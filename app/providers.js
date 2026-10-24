@@ -85,7 +85,9 @@ let dir = null, ctx = null, mem = null, memMode = 'free';
 const overrides = new Map(); // test-only: presetId -> {baseUrl, modelsUrl?, messagesUrl?, pricingUrl?} on this machine
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const round = (n, d = 6) => Math.round(n * 10 ** d) / 10 ** d;
-const keyFor = slot => require('./agent').keyFor(slot); // main's key source (the environment first for anthropic)
+const keyFor = (slot, P) => require('./agent').keyFor(slot, P); // main's key source: P's own key, else the shared one (the environment first for anthropic)
+// The settings of profile P (17.9); a caller without one (plain-Node checks, deprecated callers) gets the fallback profile's.
+const settingsOf = P => { const ss = require('./settings-store'); return P ? ss.of(P) : ss; };
 
 /** @returns {object|null} the preset for an id, else null. */
 function preset(id) { return BY_ID.get(String(id)) || null; }
@@ -234,12 +236,12 @@ const errText = (b, key) => {
  * Live GET of a preset's model list; write-through to the cache with a timestamp and the source URL.
  * Only on demand (key added, refresh pressed). @returns {Promise<{ok:true, models:Row[], at:number, source:string}|{ok:false,error,message}>}
  */
-async function fetchModels({ id, key, baseUrl, signal, probing = false } = {}) {
+async function fetchModels({ id, key, baseUrl, signal, probing = false, profile } = {}) {
   const p = preset(id);
   if (!p) return { ok: false, error: 'bad-input', message: 'unknown provider' };
   const e = resolve(baseUrl || effectiveBase(id));
   if (!e || e.id !== id) return { ok: false, error: 'bad-input', message: 'that base URL is not one of this provider\'s' };
-  if (key === undefined) key = keyFor(e.slot);
+  if (key === undefined) key = keyFor(e.slot, profile);
   if (p.needsKey && !key && !e.loopback) return { ok: false, error: 'no-key', message: `no API key for ${p.label} · add one in settings` };
   let r;
   try { r = await getJson(e.models, authHeaders(e, key), signal); }
@@ -247,7 +249,7 @@ async function fetchModels({ id, key, baseUrl, signal, probing = false } = {}) {
   if (!r.ok) {
     const msg = errText(r.body, key);
     if (isKeyRejection(r.status, msg)) {
-      if (!probing) keyRejected(e.slot, e.host, msg || `HTTP ${r.status}`); // a wrong probe candidate says nothing about the key
+      if (!probing) keyRejected(e.slot, e.host, msg || `HTTP ${r.status}`, profile); // a wrong probe candidate says nothing about the key
       return { ok: false, error: /expired/i.test(msg) ? 'expired' : 'no-key', message: `${p.label} rejected the key${msg ? ': ' + msg : ''}` };
     }
     if (r.status === 429) return { ok: false, error: 'quota', message: `${p.label} is rate-limiting · try again shortly` };
@@ -262,18 +264,18 @@ async function fetchModels({ id, key, baseUrl, signal, probing = false } = {}) {
   const s = store();
   s[id] = { models: merge(rows, s[id]), at, source: e.models, ...(p.probe ? { baseUrl: e.base } : {}) };
   saveStore();
-  keyAccepted(e.slot);
-  if (ctx && ctx.sendTo) ctx.sendTo('chat', 'chat:update', { kind: 'models', provider: id }); // an open chat picker re-reads
+  keyAccepted(e.slot, profile);
+  everyWindow(c => c.sendTo('chat', 'chat:update', { kind: 'models', provider: id })); // an open chat picker re-reads (models.json is shared)
   return { ok: true, models: s[id].models.map(x => ({ ...x })), at, source: e.models };
 }
 
 /** Try each probe candidate's /models with the key; keep (and cache) the first that answers. */
-async function probeBaseUrl({ id, key, signal } = {}) {
+async function probeBaseUrl({ id, key, signal, profile } = {}) {
   const p = preset(id);
   if (!p || !p.probe) return { ok: false, error: 'bad-input', message: 'this provider has nothing to probe' };
   let last = null;
   for (const c of overrides.has(id) ? [overrides.get(id)] : p.probe) {
-    const r = await fetchModels({ id, key, baseUrl: c.baseUrl, signal, probing: true });
+    const r = await fetchModels({ id, key, baseUrl: c.baseUrl, signal, probing: true, profile });
     if (r.ok) return { ...r, baseUrl: norm(c.baseUrl) };
     if (r.error === 'stopped') return r;
     last = r;
@@ -355,7 +357,7 @@ function applyLookup(id, found, source, at) {
   return n;
 }
 
-async function lookupPrices(id, { signal, log = () => {} } = {}) {
+async function lookupPrices(id, { signal, log = () => {}, profile } = {}) {
   const p = preset(id), e = endpoints(id);
   const want = ((store()[id] || {}).models || []).filter(r => r.priceSource === 'est').map(r => r.id);
   if (!want.length) return { ok: true, updated: 0, message: 'every model already has a price' };
@@ -363,11 +365,11 @@ async function lookupPrices(id, { signal, log = () => {} } = {}) {
   if (ctx && ctx.isTest && !(resolve(e.pricing) || {}).loopback) return { ok: false, error: 'not-found', message: 'test mode: no real pricing pages' };
   let g;
   try {
-    const tabs = require('./tabs');
-    g = require('./ghost').open({ owner: `price lookup · ${p.label}`, ownerKind: 'agent', space: tabs.currentSpace(), isolated: true, taskCount: 0 });
+    const P = profile || require('./profiles').fallback(), m = require('./tabs').of(P); // the ghost opens in that profile's window
+    g = require('./ghost').open({ owner: `price lookup · ${p.label}`, ownerKind: 'agent', space: m ? m.currentSpace() : undefined, isolated: true, taskCount: 0, profile: P });
   } catch (err) { return { ok: false, error: 'internal', message: `no ghost tab for the price lookup: ${err.message}` }; }
   try {
-    const r = await require('./pricing-lookup').lookup({ preset: { ...p, pricingUrl: e.pricing }, ghost: g, models: want, log, signal });
+    const r = await require('./pricing-lookup').lookup({ preset: { ...p, pricingUrl: e.pricing }, ghost: g, models: want, log, signal, profile });
     if (!r.ok) return r;
     return { ok: true, updated: applyLookup(id, r.models, r.source, r.at), source: r.source, at: r.at };
   } finally { try { g.close(); } catch {} }
@@ -377,36 +379,38 @@ async function lookupPrices(id, { signal, log = () => {} } = {}) {
  * Refresh one preset: probe (OpenCode) or fetch its /models; with lookup, then read the pricing page for models still
  * priced "est." (refresh button only, never on key add).
  */
-async function refresh(id, { signal, lookup = false } = {}) {
+async function refresh(id, { signal, lookup = false, profile } = {}) {
   const p = preset(id);
   if (!p) return { ok: false, error: 'bad-input', message: 'unknown provider' };
-  const r = p.probe && !overrides.has(id) ? await probeBaseUrl({ id, signal }) : await fetchModels({ id, signal });
+  const r = p.probe && !overrides.has(id) ? await probeBaseUrl({ id, signal, profile }) : await fetchModels({ id, signal, profile });
   if (!r.ok) return r;
-  const looked = lookup ? await lookupPrices(id, { signal }) : null;
+  const looked = lookup ? await lookupPrices(id, { signal, profile }) : null;
   const e = store()[id];
-  return { ok: true, provider: id, baseUrl: effectiveBase(id), at: e.at, source: e.source, models: modelsFor(id), ...(looked ? { lookup: looked } : {}) };
+  return { ok: true, provider: id, baseUrl: effectiveBase(id), at: e.at, source: e.source, models: modelsFor(id, mode(profile)), ...(looked ? { lookup: looked } : {}) };
 }
 
 // ---- Free / Paid ----
-/** 'free' | 'paid' (settings key 'ai.mode'; memory until SETTINGS adds it). */
-function mode() {
+/** P's mode, 'free' | 'paid' (its settings key 'ai.mode', 17.9). */
+function mode(P) {
   let v;
-  try { const ss = require('./settings-store'); v = ss.get('ai.mode'); if (v === undefined) v = (ss.get('ai') || {}).mode; } catch {}
+  try { const ss = settingsOf(P); v = ss.get('ai.mode'); if (v === undefined) v = (ss.get('ai') || {}).mode; } catch {}
   if (v === undefined) v = memMode;
   return v === 'paid' ? 'paid' : 'free';
 }
-function setMode(m) {
+/** setMode(P, m), or setMode(m) for the fallback profile (deprecated, pass 4.5). @returns {'free'|'paid'} */
+function setMode(a, b) {
+  const [P, m] = b === undefined && typeof a === 'string' ? [null, a] : [a, b];
   if (m !== 'free' && m !== 'paid') throw fail('bad-input', 'mode is free or paid');
   let r;
-  try { r = require('./settings-store').set('ai.mode', m); } catch {}
+  try { r = settingsOf(P).set('ai.mode', m); } catch {}
   if (!r || !r.ok) memMode = m;
-  return mode();
+  return mode(P);
 }
-/** Free-mode fallback: the first free-tier preset with a key and a free model, never Ollama. @returns {{id, model}|null} */
-function freePick() {
+/** Free-mode fallback for P: the first free-tier preset with a key and a free model, never Ollama. @returns {{id, model}|null} */
+function freePick(P) {
   for (const id of FREE_ORDER) {
     const e = endpoints(id);
-    if (!e || !(keyFor(e.slot) || e.loopback)) continue;
+    if (!e || !(keyFor(e.slot, P) || e.loopback)) continue;
     const m = modelsFor(id, 'free')[0];
     if (m) return { id, model: m.id };
   }
@@ -427,26 +431,36 @@ function setWarnDays(n) {
   if (!r || !r.ok) require('./keys').warnDays(n);
 }
 const hostOfSlot = slot => { if (slot === 'anthropic') return 'api.anthropic.com'; try { return new URL(slot.split('@')[1]).host; } catch { return slot; } };
-/** Warn (bar card + notification + key:expiring) for each key within its warn window; once per key per day. */
+/** fn(pctx, P) for every profile with an open window (key cards and events reach every open window, 17.9). */
+function everyWindow(fn) {
+  if (!ctx) return;
+  const pr = require('./profiles'), open = typeof ctx.forProfile === 'function' ? pr.list().filter(P => pr.windowOf(P)) : [];
+  if (!open.length) { try { fn(ctx, null); } catch {} return; }
+  for (const P of open) { try { fn(ctx.forProfile(P), P); } catch {} }
+}
+/** Warn (bar card + notification + key:expiring) for each key within its warn window, in every open window that uses
+ * it; once per key per day (the notification once per key). */
 function scanExpiry(now = Date.now()) {
   if (!ctx) return [];
   const keys = require('./keys');
   const out = [];
-  for (const k of keys.expiringSoon(warnDays(), now)) {
-    const tag = `${k.slot}|${k.expires}|${new Date(now).toDateString()}`;
-    if (warned.has(tag)) continue;
-    warned.add(tag);
-    const host = hostOfSlot(k.slot);
-    const when = k.days < 0 ? `expired on ${k.expires}` : k.days === 0 ? 'expires today' : `expires in ${k.days} day${k.days === 1 ? '' : 's'} (${k.expires})`;
-    const ev = { slot: k.slot, expires: k.expires, host, days: k.days };
-    ctx.notify({ title: 'Dot · API key', body: `Your ${host} key ${when}` });
-    ctx.send('key:expiring', ev);
-    if (ctx.sendTo) ctx.sendTo('settings', 'key:expiring', ev);
-    Promise.resolve(ctx.prompt({ kind: 'key', origin: host, text: `API key ${when} · replace it in settings`,
-      choices: [{ id: 'settings', label: 'open settings' }, { id: 'dismiss', label: 'dismiss' }], safe: 'dismiss' }))
-      .then(c => { if (c === 'settings') require('./tabs').openSettings(); }).catch(() => {});
-    out.push(ev);
-  }
+  everyWindow((c, P) => {
+    for (const k of keys.expiringSoon(warnDays(), now, P || undefined)) {
+      const day = `${k.slot}|${k.expires}|${new Date(now).toDateString()}`, tag = `${P ? P.id : ''}|${day}`;
+      if (warned.has(tag)) continue;
+      warned.add(tag);
+      const host = hostOfSlot(k.slot);
+      const when = k.days < 0 ? `expired on ${k.expires}` : k.days === 0 ? 'expires today' : `expires in ${k.days} day${k.days === 1 ? '' : 's'} (${k.expires})`;
+      const ev = { slot: k.slot, expires: k.expires, host, days: k.days };
+      if (!warned.has('note|' + day)) { warned.add('note|' + day); ctx.notify({ title: 'Dot · API key', body: `Your ${host} key ${when}` }); }
+      c.send('key:expiring', ev);
+      if (c.sendTo) c.sendTo('settings', 'key:expiring', ev);
+      Promise.resolve(c.prompt({ kind: 'key', origin: host, text: `API key ${when} · replace it in settings`,
+        choices: [{ id: 'settings', label: 'open settings' }, { id: 'dismiss', label: 'dismiss' }], safe: 'dismiss' }))
+        .then(choice => { const m = P && require('./tabs').of(P); if (choice === 'settings' && m) m.openSettings(); }).catch(() => {});
+      if (!out.some(x => x.slot === ev.slot && x.expires === ev.expires)) out.push(ev);
+    }
+  });
   return out;
 }
 /**
@@ -460,75 +474,74 @@ function isKeyRejection(status, message) {
     && !/\b(model|plan|region|country|quota|tier|subscription|not included|not available)\b/i.test(m);
 }
 /** A call with this key worked: a rejected mark goes, and a later rejection notifies again. */
-function keyAccepted(slot) {
+function keyAccepted(slot, P) {
   if (!slot) return;
   let had = false;
-  try { had = require('./keys').clearRejected(slot); } catch {}
+  try { had = require('./keys').clearRejected(slot, P || undefined); } catch {}
   warned.delete('rejected|' + slot);
-  if (had && ctx && ctx.sendTo) ctx.sendTo('settings', 'key:rejected', { slot, host: hostOfSlot(slot), cleared: true });
+  if (had) everyWindow(c => { if (c.sendTo) c.sendTo('settings', 'key:rejected', { slot, host: hostOfSlot(slot), cleared: true }); });
 }
 /** A provider rejected a key (isKeyRejection): flag it at once (settings shows it), key:rejected, one notification per slot. */
-function keyRejected(slot, host, message) {
+function keyRejected(slot, host, message, P) {
   if (!slot) return;
   const msg = String(message || '').replace(/\bsk-[\w-]{8,}/g, 'sk-…').slice(0, 200);
-  try { require('./keys').flagRejected(slot, msg); } catch {}
+  try { require('./keys').flagRejected(slot, msg, P || undefined); } catch {}
   if (!ctx) return;
   const ev = { slot, host: host || hostOfSlot(slot), message: msg };
-  ctx.send('key:rejected', ev);
-  if (ctx.sendTo) ctx.sendTo('settings', 'key:rejected', ev);
+  everyWindow(c => { c.send('key:rejected', ev); if (c.sendTo) c.sendTo('settings', 'key:rejected', ev); });
   if (!warned.has('rejected|' + slot)) { warned.add('rejected|' + slot); ctx.notify({ title: 'Dot · API key', body: `${ev.host} rejected your key${msg ? ': ' + msg : ''}` }); }
 }
 
 // ---- IPC ----
-function publicPresets(m = mode()) {
+function publicPresets(m = mode(), P) {
   const keys = require('./keys');
   return PRESETS.map(p => {
     const e = endpoints(p.id), c = store()[p.id] || {};
     const models = modelsFor(p.id, m);
     return {
       id: p.id, label: p.label, kind: p.kind, free: p.free, needsKey: p.needsKey && !e.loopback, baseUrl: effectiveBase(p.id),
-      pricingUrl: e.pricing || '', docsUrl: p.docsUrl || '', keySet: !!keyFor(e.slot), ...keys.info(e.slot),
+      pricingUrl: e.pricing || '', docsUrl: p.docsUrl || '', keySet: !!keyFor(e.slot, P), ...keys.info(e.slot, P),
       offered: m === 'paid' || models.length > 0, at: c.at || 0, source: c.source || '', models
     };
   });
 }
-/** The preset the AI settings point at now ('' for a custom endpoint). */
-function currentPresetId() {
+/** The preset P's AI settings point at now ('' for a custom endpoint). */
+function currentPresetId(P) {
   let ai = {};
-  try { ai = require('./settings-store').get('ai') || {}; } catch {}
+  try { ai = settingsOf(P).get('ai') || {}; } catch {}
   const pr = preset(ai.provider);
   if (ai.provider === 'anthropic' || (pr && pr.kind === 'anthropic')) return 'anthropic';
   const e = resolve(ai.baseUrl || (pr && pr.baseUrl));
   return (e && e.id) || '';
 }
 
-/** ai:providers, ai:refresh-models, ai:mode, ai:set-price, ai:key-expiry (shell and settings). */
+/** ai:providers, ai:refresh-models, ai:mode, ai:set-price, ai:key-expiry (shell and settings), on the sender's profile. */
 function register(c) {
-  ctx = c; dir = c.userData; mem = null;
-  const providerArg = v => { const id = typeof v === 'string' && v ? v.trim().toLowerCase() : currentPresetId(); if (!preset(id)) throw fail('bad-input', 'unknown provider'); return id; };
-  c.handle('ai:providers', () => {
-    const m = mode();
+  ctx = c; dir = c.root || c.userData; mem = null; // models.json is shared: the userData root (17.9)
+  const providerArg = (v, P) => { const id = typeof v === 'string' && v ? v.trim().toLowerCase() : currentPresetId(P); if (!preset(id)) throw fail('bad-input', 'unknown provider'); return id; };
+  c.handle('ai:providers', (_p, { profile } = {}) => {
+    const m = mode(profile);
     let ai = {};
-    try { ai = require('./settings-store').get('ai') || {}; } catch {}
-    return { ok: true, mode: m, current: { preset: currentPresetId(), model: String(ai.model || '') }, free: [...FREE_IDS], paid: [...PAID_IDS], presets: publicPresets(m) };
+    try { ai = settingsOf(profile).get('ai') || {}; } catch {}
+    return { ok: true, mode: m, current: { preset: currentPresetId(profile), model: String(ai.model || '') }, free: [...FREE_IDS], paid: [...PAID_IDS], presets: publicPresets(m, profile) };
   }, 'both');
-  c.handle('ai:refresh-models', ({ provider }) => refresh(providerArg(provider), { lookup: true }), 'both');
-  c.handle('ai:mode', ({ mode: m }) => ({ ok: true, mode: m === undefined ? mode() : setMode(m) }), 'both');
-  c.handle('ai:set-price', p => ({ ok: true, price: setPrice({ ...p, provider: providerArg(p.provider) }) }), 'both');
-  c.handle('ai:key-expiry', ({ provider, expires, warnDays: days }) => {
+  c.handle('ai:refresh-models', ({ provider }, { profile } = {}) => refresh(providerArg(provider, profile), { lookup: true, profile }), 'both');
+  c.handle('ai:mode', ({ mode: m }, { profile } = {}) => ({ ok: true, mode: m === undefined ? mode(profile) : setMode(profile, m) }), 'both');
+  c.handle('ai:set-price', (p, { profile } = {}) => ({ ok: true, price: setPrice({ ...p, provider: providerArg(p.provider, profile) }) }), 'both');
+  c.handle('ai:key-expiry', ({ provider, expires, warnDays: days }, { profile } = {}) => {
     const keys = require('./keys');
-    const slot = slotOf(providerArg(provider));
-    if (expires !== undefined) keys.setExpiry(slot, expires === '' ? null : expires);
+    const slot = slotOf(providerArg(provider, profile));
+    if (expires !== undefined) keys.setExpiry(slot, expires === '' ? null : expires, profile);
     if (days !== undefined) setWarnDays(days);
     scanExpiry();
-    return { ok: true, expires: keys.expiry(slot), warnDays: warnDays() };
+    return { ok: true, expires: keys.expiry(slot, profile), warnDays: warnDays() };
   }, 'both');
   // A key added for a preset: fetch its live model list (OpenCode: probe its endpoints first). Tests only reach fakes.
-  require('./keys').onChange((slot, isSet) => {
-    if (!isSet) { if (c.sendTo) c.sendTo('chat', 'chat:update', { kind: 'models' }); return; } // a cleared key: the chat picker drops it
+  require('./keys').onChange((slot, isSet, P) => {
+    if (!isSet) { everyWindow(x => x.sendTo('chat', 'chat:update', { kind: 'models' })); return; } // a cleared key: the chat picker drops it
     for (const p of PRESETS) {
       const e = endpoints(p.id);
-      if (e && e.slot === slot && (!c.isTest || e.loopback)) refresh(p.id).catch(() => {});
+      if (e && e.slot === slot && (!c.isTest || e.loopback)) refresh(p.id, { profile: P || undefined }).catch(() => {});
     }
   });
   const t1 = setTimeout(() => scanExpiry(), 3000), t2 = setInterval(() => scanExpiry(), DAY); // local dates only, no network

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- dot://import. OWNER: IMPORT builder (pass 4). Contract: ../ARCHITECTURE.md 16.5. Keep this CSP: no inline script or style. -->
+<!-- dot://import. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 16.5 and 17.10. Keep this CSP: no inline script or style. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>import</title>
@@ -18,8 +18,17 @@
 
   <p id="absent" class="note" hidden>the import bridge is not available on this page</p>
 
+  <section id="s-into" aria-labelledby="h-into" hidden>
+    <h2 id="h-into"><span class="n">01</span>import into</h2>
+    <div class="body">
+      <p class="lede">the Dot profile that gets the passwords, bookmarks and history</p>
+      <select id="intoProfile" class="field" aria-labelledby="h-into"></select>
+      <p id="intoNote" class="sub note-line"></p>
+    </div>
+  </section>
+
   <section aria-labelledby="h-browsers">
-    <h2 id="h-browsers"><span class="n">01</span>from a browser</h2>
+    <h2 id="h-browsers"><span class="n">02</span>from a browser</h2>
     <div class="body">
       <p class="lede">passwords, bookmarks and history from Chrome, Brave, Edge, Arc, Vivaldi, Comet and other Chromium browsers</p>
       <div id="browsers" class="rows"></div>
@@ -38,7 +47,7 @@
   </section>
 
   <section aria-labelledby="h-files">
-    <h2 id="h-files"><span class="n">02</span>from a file</h2>
+    <h2 id="h-files"><span class="n">03</span>from a file</h2>
     <div class="body">
       <p class="lede">an exported passwords <span class="mono">.csv</span> or bookmarks <span class="mono">.html</span>; drop it here or on the bar</p>
       <div id="drop" class="drop" tabindex="-1"><span class="mono">drop a file</span></div>

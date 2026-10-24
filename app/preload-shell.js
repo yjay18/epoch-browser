@@ -79,7 +79,8 @@ contextBridge.exposeInMainWorld('dot', {
     create: name => call('spaces:create', { name }),
     rename: (id, label) => call('spaces:rename', { name: id, label })
   },
-  settings: { open: () => call('settings:open', {}) },
+  // section (pass 4.5): 'profiles' | 'startpage' opens settings scrolled there
+  settings: { open: section => call('settings:open', typeof section === 'string' ? { section } : {}) },
   // pass 4 (ARCHITECTURE.md 16)
   chat: { open: () => call('chat:open', {}), toggle: () => call('chat:toggle', {}) },
   ghosts: { list: () => call('ghosts:list', {}), open: () => call('ghosts:open', {}) },

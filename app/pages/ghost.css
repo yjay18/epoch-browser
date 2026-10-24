@@ -1,4 +1,4 @@
-/* dot://ghosts. OWNER: GHOST builder (pass 4). Contract: ../ARCHITECTURE.md 16.4. The shell's language: calm, no motion. */
+/* dot://ghosts. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 16.4 and 17.6.4. The shell's language: calm, no motion. */
 :root {
   color-scheme: dark;
   --bg: #09090a; --fg: #ecebe6; --muted: #8b8982; --soft: #c4c2bb;
@@ -68,6 +68,25 @@ main { max-width: 1080px; margin: 0 auto; padding: 28px 24px 72px; }
 .btn.quiet:hover:not(:disabled) { color: var(--fg); }
 .btn.small { height: 26px; padding: 0 9px; font-size: 11.5px; }
 
+/* ---------- pass 4.5: paused / hand back ---------- */
+button, input { font: inherit; color: inherit; }
+::placeholder { color: var(--muted); }
+.ghost .actions { flex-wrap: wrap; }
+.ghost.held { border-color: rgba(255,106,43,.35); }
+.paused { color: var(--accent); font-size: 11.5px; overflow-wrap: anywhere; }
+.paused.muted { color: var(--muted); }
+.hand { display: flex; gap: 6px; padding: 0 14px 8px; }
+.field { flex: 1; min-width: 0; height: 26px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: rgba(255,255,255,.025);
+         color: var(--fg); outline: none; font: 11.5px var(--mono); }
+.field:focus { border-color: rgba(255,106,43,.55); }
+/* the see toggle: a small LED checkbox, as on dot://settings */
+.see { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 4px; color: var(--muted); font-size: 11.5px; cursor: pointer; }
+.see input { appearance: none; margin: 0; width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--line-strong); display: grid; place-items: center; cursor: pointer; }
+.see input:checked { border-color: rgba(255,106,43,.7); }
+.see input:checked::after { content: ''; width: 5px; height: 5px; border-radius: 1px; background: var(--accent); }
+.see input:disabled { opacity: .5; cursor: default; }
+.see:has(:checked) { color: var(--fg); }
+
 /* docked beside a page: the picture goes to the left, so several ghosts fit on screen */
 @media (max-width: 560px) {
   .top { padding: 0 16px; }
@@ -75,8 +94,9 @@ main { max-width: 1080px; margin: 0 auto; padding: 28px 24px 72px; }
   .addr, #peekUrl { display: none; }
   .grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .ghost { display: grid; grid-template-columns: 112px minmax(0, 1fr); }
-  .thumb { grid-row: 1 / span 2; aspect-ratio: auto; min-height: 100%; border-bottom: 0; border-right: 1px solid var(--line); }
+  .thumb { grid-row: 1 / span 3; aspect-ratio: auto; min-height: 100%; border-bottom: 0; border-right: 1px solid var(--line); }
   .meta { padding: 10px 12px 6px; }
   .step { min-height: 0; font-size: 12.5px; }
   .ghost .actions { grid-column: 2; padding: 0 12px 10px; }
+  .hand { grid-column: 2; padding: 0 12px 6px; }
 }

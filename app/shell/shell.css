@@ -1,4 +1,4 @@
-/* OWNER: UI builder. Contract: ../ARCHITECTURE.md (13.1 for the stacked bar, 14.10 for pass 3, 16.8 for pass 4). */
+/* OWNER: UI builder. Contract: ../ARCHITECTURE.md (13.1 for the stacked bar, 14.10 for pass 3, 16.8 for pass 4, 17.13 for pass 4.5). */
 :root {
   --bar-h: 89px; /* = BAR_H in main.js: row 1 (40) + row 2 (48) + hairline (1). Smoke checks they match */
   --bg: #09090a; --fg: #ecebe6; --muted: #8b8982; --soft: #c4c2bb;
@@ -112,6 +112,27 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .stop:hover { background: rgba(255,106,43,.1); }
 .stop:disabled { opacity: .5; }
 
+/* Quiet mono text buttons in row 2: pause, see, start page; also the agent panel's own pause */
+.tk { flex: none; height: 22px; padding: 0 7px; border: 0; border-radius: 5px; background: none; color: var(--muted); font: 11.5px var(--mono); white-space: nowrap; }
+.tk:hover:not(:disabled), .tk[aria-expanded="true"] { color: var(--fg); background: var(--hover); }
+.tk:disabled { opacity: .8; } /* "pausing · finishing the current step" */
+
+/* Paused: the strip takes the box like the prompt card (which still goes first), and the page is the owner's. */
+.term.paused:not(.prompting) { border-color: rgba(255,106,43,.45); background: rgba(255,106,43,.06); }
+.term.paused > :is(.prompt, #cmd, #key, #find, .findtools, .hint, .chip, .meter, .tk) { display: none; }
+.term.paused .stop kbd { display: none; } /* Esc never stops a paused task */
+.tkstrip { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.tkstrip::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+#takeoverText { flex: 0 1 auto; max-width: 55%; }
+#handNote { flex: 1 1 0; min-width: 90px; height: 24px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 6px;
+            background: rgba(9,9,10,.35); color: var(--fg); font: 12px var(--sans); }
+#handNote:focus { border-color: rgba(255,106,43,.55); }
+.tk.keep { display: inline-flex; align-items: center; gap: 6px; }
+.tk.keep::before { content: ''; width: 7px; height: 7px; border: 1px solid currentColor; border-radius: 2px; }
+.tk.keep[aria-pressed="true"] { color: var(--fg); }
+.tk.keep[aria-pressed="true"]::before { background: var(--accent); border-color: var(--accent); }
+#handBack { height: 24px; padding: 0 10px; }
+
 /* find (⌘F): count and ‹ › replace the "/" hint */
 .findtools { flex: none; display: flex; align-items: center; gap: 2px; }
 .count { min-width: 5ch; margin-right: 6px; color: var(--muted); font: 12px var(--mono); text-align: right; white-space: nowrap; }
@@ -130,11 +151,11 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .meter button { height: 22px; padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--muted); font: 11.5px var(--mono); white-space: nowrap; }
 .meter button:hover, #mode[aria-expanded="true"] { color: var(--fg); background: var(--hover); }
 #mode.warn::after { content: ''; display: inline-block; width: 5px; height: 5px; margin: 0 0 1px 6px; border-radius: 50%; background: var(--warn); }
-.term.keymode .meter, .term.findmode .meter { display: none; }
+.term.keymode .meter, .term.findmode .meter, .term:is(.keymode, .findmode, .paused) #startpage { display: none; }
 
 /* A site asks (download or permission): the card takes the box, like /key mode, and never takes focus. */
 .term.prompting { border-color: rgba(255,106,43,.45); background: rgba(255,106,43,.06); }
-.term.prompting > :is(.prompt, #cmd, #key, #find, .findtools, .hint, .stop, .chip, .meter) { display: none; }
+.term.prompting > :is(.prompt, #cmd, #key, #find, .findtools, .hint, .stop, .chip, .meter, .tk, #takeover) { display: none; }
 .pcard { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .pcard::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 .ptext { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--soft); font: 12.5px var(--sans); }
@@ -152,7 +173,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 
 /* Hangs from the box's left edge, where the typing is, at the agent panel's width: a full-width menu was a dark slab
    over most of the scene with every row's text in its left third. */
-#menu, #suggest { position: absolute; top: calc(100% + 6px); z-index: 3; margin: 0; padding: 6px; list-style: none; overflow-y: auto;
+#menu, #suggest, #profileMenu { position: absolute; top: calc(100% + 6px); z-index: 3; margin: 0; padding: 6px; list-style: none; overflow-y: auto;
         border-radius: 12px; border: 1px solid var(--line-strong); background: var(--menu); box-shadow: 0 18px 48px rgba(0,0,0,.45); }
 #menu { left: -1px; width: min(560px, calc(100% + 2px)); max-height: min(440px, calc(100vh - var(--bar-h) - 24px)); }
 #menu li, #suggest li { position: relative; display: flex; gap: 16px; padding: 7px 10px; border-radius: 8px; white-space: nowrap; }
@@ -173,7 +194,26 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 #suggest li[data-kind="command"] .t { min-width: 20ch; font: 12.5px var(--mono); }
 #suggest .u { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font: 11.5px var(--mono); }
 #suggest li[data-kind="command"] .u { font: 12px var(--sans); }
-#menu li.sep::before { content: ''; position: absolute; left: 10px; right: 10px; top: -5px; border-top: 1px solid var(--line); }
+#menu li.sep::before, #profileMenu li.sep::before { content: ''; position: absolute; left: 10px; right: 10px; top: -5px; border-top: 1px solid var(--line); }
+/* A hidden plugin command typed in full or in part: one quiet line says where it lives (17.8.2). Not an option. */
+#menu li.note { color: var(--muted); font: 12.5px var(--sans); white-space: normal; }
+
+/* ---------- profile badge and menu (row 1, right end) ---------- */
+.prof { position: relative; flex: none; }
+.profile { height: 24px; display: inline-flex; align-items: center; gap: 7px; padding: 0 8px; border: 1px solid transparent; border-radius: 7px;
+           background: none; color: var(--muted); font: 11.5px var(--mono); white-space: nowrap; }
+.profile:hover, .profile[aria-expanded="true"] { color: var(--fg); border-color: var(--line-strong); }
+.pdot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+#profileMenu { right: -1px; z-index: 4; width: 260px; max-height: min(440px, calc(100vh - 64px)); }
+#profileMenu li { position: relative; }
+#profileMenu li.sep { margin-top: 9px; }
+#profileMenu button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: 8px; background: none;
+                      color: var(--fg); font: 12.5px var(--sans); text-align: left; }
+#profileMenu button:hover { background: var(--hover); }
+#profileMenu .n { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#profileMenu .s { flex: none; color: var(--muted); font: 11px var(--mono); }
+#profileMenu li.current .s { color: var(--accent); }
+#profileMenu li:not([data-id]) button { color: var(--soft); }
 
 /* ---------- agent panel: hangs from the box's right edge ---------- */
 .agent { position: absolute; top: calc(100% + 6px); right: -1px; z-index: 2; width: min(560px, calc(100% + 2px));
@@ -186,6 +226,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .esc { flex: none; padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 5px; background: none; color: var(--muted); font: 11px var(--mono); }
 .esc:hover { color: var(--fg); }
 .term.busy #agent .esc { display: none; } /* while busy, Esc means stop */
+.agent-head .tk { height: 20px; margin: -2px 0; }
 .log { list-style: none; margin: 8px 0 0; padding: 0; color: var(--muted); }
 .log:empty { display: none; }
 .log li { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -217,6 +258,24 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 #listItems .act:hover { color: var(--fg); }
 .foot { padding: 8px 8px 2px; color: var(--muted); }
 .foot:empty { display: none; }
+
+/* ---------- start page panel: the agent panel's look, one row per setting ---------- */
+.agent.start { z-index: 3; }
+#startBody { margin-top: 8px; }
+.sp-row { display: flex; align-items: center; gap: 12px; padding: 4px 0; }
+.sp-row .l { flex: none; width: 11ch; color: var(--muted); white-space: nowrap; }
+.sp-row .v { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.sp-row .num { min-width: 7ch; color: var(--soft); text-align: right; }
+.sp-row .num.unset { color: var(--muted); }
+.sp-chip, .sp-reset { height: 22px; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 5px; background: none; color: var(--muted); font: 11px var(--mono); }
+.sp-chip:hover, .sp-reset:hover { color: var(--fg); }
+.sp-chip[aria-pressed="true"] { color: var(--accent); border-color: rgba(255,106,43,.55); }
+.sp-reset { flex: none; border-color: transparent; }
+.sw { width: 18px; height: 18px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; }
+.sw[aria-pressed="true"] { outline: 1.5px solid var(--fg); outline-offset: 2px; }
+#startPanel input[type="range"] { flex: 1; width: auto; min-width: 80px; height: 16px; accent-color: var(--accent); }
+#startPanel input[type="range"]:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 2px; }
+#startPanel .msg { color: var(--muted); }
 
 /* While a card waits for an answer it is the panel's only state: no "working" pulse under it. */
 .confirm:not([hidden]) ~ .out { display: none; }

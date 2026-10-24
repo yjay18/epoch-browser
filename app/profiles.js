@@ -1,38 +1,142 @@
 // Browser profiles (Chromium-style, one window per profile): the registry, folders, window binding, sender -> profile,
 // create/rename/recolour/lock/delete and the Touch ID lock. Main process; Electron is required inside functions.
-// OWNER: PROFILES-CORE builder (pass 4.5). Contract: ARCHITECTURE.md 17.2-17.5.
-// STUB (architect): one profile, 'default', whose dir is the userData root (the pass-4 layout) until migrate.js lands.
-// The exports below are final: names, shapes and the scoped(create) pattern. Self-check: node profiles.js
+// OWNER: PROFILES-CORE builder (pass 4.5). Contract: ARCHITECTURE.md 17.2-17.5. Self-check: node profiles.js
 'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { readJson, writePrivate } = require('./store');
+const { PROFILES_DIRNAME } = require('./paths');
 
 const DEFAULT_ID = 'default';
 const PALETTE = Object.freeze(['#ff6a2b', '#5aa9e6', '#7bc47f', '#c792ea', '#e6c35a', '#e06c75', '#ecebe6']);
-const NOT_YET = { ok: false, error: 'internal', message: 'more profiles are coming in pass 4.5' };
+const ID_RE = /^(default|[a-z0-9]{8})$/;
+const REGISTRY = 'profiles.json', META = 'profile.json';
+const MAX_NAME = 32;
+const CTRL = /[\u0000-\u001f\u007f-\u009f]/;
+// what profiles.json.trash may name: a partition folder of a deleted profile (17.3.6); anything else is ignored
+const TRASHABLE = /^Partitions\/(space-[a-z0-9]{1,16}|p-[a-z0-9]{8}-[a-z0-9]{1,16})$/;
 
 let root = null;
 let ctx = null;
 const records = new Map();  // id -> Profile: the same object for the app's life (name/color/locked change in place)
+let order = [];             // display order of ids
+let recent = [];            // most recently used first (the launch fallback when the last one stays locked)
+let trash = [];             // partition folders queued for the Trash at the next launch
+let last = null;            // the most recently focused profile id
 const tags = new Map();     // webContents id -> profile id
 const windows = new Map();  // profile id -> the window record main.js binds (17.3.1)
-let last = DEFAULT_ID;      // the most recently focused profile
+const unlocked = new Set(); // locked profiles opened with Touch ID this run (until their window closes)
 let touchId = null;         // test hook: async reason -> boolean
+let trashFn = null;         // test hook: async absolutePath -> void (throws on failure)
+let opener = null;          // main: async P -> void, opens (or focuses) P's window
 
-/** Sync, before any store: the profile list. Stub: the one default profile living at the root. */
+const codeErr = (code, message) => Object.assign(new Error(message), { code });
+const fail = (error, message) => ({ ok: false, error, message });
+const dirOf = id => path.join(root, PROFILES_DIRNAME, id);
+const rawJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return undefined; } };
+
+/** 1–32 characters, trimmed, no control characters; else null. */
+function cleanName(v) {
+  if (typeof v !== 'string') return null;
+  const s = v.trim();
+  return s && s.length <= MAX_NAME && !CTRL.test(s) ? s : null;
+}
+const nameTaken = (name, except) => [...records.values()].some(P => P !== except && P.name.toLowerCase() === name.toLowerCase());
+
+/** profile.json, rewritten in place: fields this module does not own (migrated) are kept. */
+function writeMeta(P) {
+  const file = path.join(P.dir, META), cur = rawJson(file);
+  writePrivate(file, JSON.stringify({ ...(cur && typeof cur === 'object' && !Array.isArray(cur) ? cur : {}),
+    v: 1, id: P.id, name: P.name, color: P.color, locked: P.locked, createdAt: P.createdAt }));
+}
+function writeRegistry() {
+  writePrivate(path.join(root, REGISTRY), JSON.stringify({ v: 1, order, last, trash, recent }));
+}
+
+function readMeta(id) {
+  const m = readJson(path.join(dirOf(id), META), 64 * 1024); // unreadable -> profile.json.bad, rebuilt below
+  if (!m || typeof m !== 'object' || m.id !== id) return null;
+  return { id, name: cleanName(m.name) || (id === DEFAULT_ID ? 'main' : 'profile ' + id), color: PALETTE.includes(m.color) ? m.color : PALETTE[0],
+    locked: m.locked === true, dir: dirOf(id), createdAt: Number.isFinite(m.createdAt) ? m.createdAt : 0 };
+}
+
+/**
+ * Sync, before any store: the profile list from Profiles/<id>/profile.json (profiles.json only keeps the order, the
+ * last-used one and the Trash queue, and is rebuilt when lost). A profile folder whose profile.json is missing or
+ * unreadable keeps its data and gets a fresh profile.json. With no profile at all (plain-Node checks; in the app
+ * migrate.js always leaves one) a fresh default is made. Returns a promise that settles once the Trash queue from an
+ * earlier delete is emptied (never rejects; awaiting it is optional, those partitions are never used again).
+ */
 function init(r) {
   root = r;
-  records.clear();
-  records.set(DEFAULT_ID, { id: DEFAULT_ID, name: 'main', color: PALETTE[0], locked: false, createdAt: 0, dir: r });
-  last = DEFAULT_ID;
+  records.clear(); tags.clear(); windows.clear(); unlocked.clear();
+  const reg = readJson(path.join(root, REGISTRY), 1024 * 1024);
+  let ids = [];
+  try { ids = fs.readdirSync(path.join(root, PROFILES_DIRNAME), { withFileTypes: true }).filter(d => d.isDirectory() && ID_RE.test(d.name)).map(d => d.name); } catch {}
+  for (const id of ids) {
+    let P = readMeta(id);
+    if (!P) { P = { id, name: id === DEFAULT_ID ? 'main' : 'profile ' + id, color: PALETTE[0], locked: false, dir: dirOf(id), createdAt: 0 }; writeMeta(P); }
+    records.set(id, P);
+  }
+  if (!records.size) {
+    const P = { id: DEFAULT_ID, name: 'main', color: PALETTE[0], locked: false, dir: dirOf(DEFAULT_ID), createdAt: Date.now() };
+    fs.mkdirSync(P.dir, { recursive: true });
+    writeMeta(P);
+    writePrivate(path.join(P.dir, 'spaces.json'), JSON.stringify({ v: 1, spaces: [{ id: 'home', name: 'home' }] }));
+    records.set(P.id, P);
+  }
+  for (const P of records.values()) for (const other of records.values()) // names stay unique even after a hand edit
+    if (other !== P && other.createdAt <= P.createdAt && other.name.toLowerCase() === P.name.toLowerCase()) { P.name = (P.name.slice(0, MAX_NAME - 9) + ' ' + P.id).slice(0, MAX_NAME); break; }
+  const ok = reg && reg.v === 1 && typeof reg === 'object';
+  const listed = ok && Array.isArray(reg.order) ? reg.order.filter(id => records.has(id)) : [];
+  const rest = [...records.values()].filter(P => !listed.includes(P.id)).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1)).map(P => P.id);
+  order = [...new Set([...listed, ...rest])];
+  last = ok && records.has(reg.last) ? reg.last : order[0];
+  recent = ok && Array.isArray(reg.recent) ? [...new Set(reg.recent.filter(id => records.has(id)))] : [];
+  trash = ok && Array.isArray(reg.trash) ? [...new Set(reg.trash.filter(p => typeof p === 'string' && TRASHABLE.test(p)))] : [];
+  if (!ok || JSON.stringify([reg.order, reg.last]) !== JSON.stringify([order, last])) writeRegistry();
+  return emptyTrash();
+}
+
+/** Moves the queued partition folders of deleted profiles to the Trash. Failures stay queued for the next launch. */
+async function emptyTrash() {
+  if (!trash.length) return;
+  const keep = [];
+  for (const rel of trash) {
+    const abs = path.join(root, ...rel.split('/'));
+    if (!fs.existsSync(abs)) continue;
+    try { await toTrash(abs); } catch { keep.push(rel); }
+  }
+  trash = keep;
+  try { writeRegistry(); } catch {}
+}
+
+/** The macOS Trash (shell.trashItem; never rm). Tests inject one; test modes without one move it inside userData. */
+async function toTrash(abs) {
+  if (trashFn) return trashFn(abs);
+  if (ctx && ctx.isTest) {
+    const bin = path.join(root, '.test-trash');
+    fs.mkdirSync(bin, { recursive: true });
+    return fs.renameSync(abs, path.join(bin, `${path.basename(abs)}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`));
+  }
+  return require('electron').shell.trashItem(abs);
 }
 
 /** @returns {object[]} every profile, in order */
-function list() { return [...records.values()]; }
+function list() { return order.map(id => records.get(id)).filter(Boolean); }
 /** @returns {object|null} */
 function get(id) { return (typeof id === 'string' && records.get(id)) || null; }
 /** The most recently focused profile (else the first): the deprecated unscoped ctx calls use its window. */
-function fallback() { return records.get(last) || records.values().next().value || null; }
+function fallback() { return records.get(last) || list()[0] || null; }
 function lastUsed() { return fallback(); }
-function setLast(P) { if (P && records.get(P.id) === P) last = P.id; }
+function setLast(P) {
+  if (!P || records.get(P.id) !== P) return;
+  const was = JSON.stringify([last, recent]);
+  last = P.id;
+  recent = [P.id, ...recent.filter(id => id !== P.id && records.has(id))];
+  if (JSON.stringify([last, recent]) !== was && root) { try { writeRegistry(); } catch {} }
+}
 
 /** Tag a WebContents Dot created with its profile (17.3.2); untagged again when it is destroyed. */
 function tag(wc, P) {
@@ -47,21 +151,25 @@ function ofWebContents(wc) {
   const id = tags.get(wc.id);
   return id ? get(id) : null;
 }
-/**
- * The sender's profile for an IPC event. Stub: an untagged sender falls back to the only profile (main's from-check
- * still decides); PROFILES-CORE makes an untagged sender null, which main answers with 'forbidden'.
- */
-function ofSender(e) { return (e && ofWebContents(e.sender)) || (e && e.sender ? fallback() : null); }
+/** The sender's profile for an IPC event; null for an untagged sender (main answers 'forbidden'). */
+function ofSender(e) { return (e && ofWebContents(e.sender)) || null; }
 
 function bindWindow(P, w) { if (P) windows.set(P.id, w); }
-function unbindWindow(P) { if (P) windows.delete(P.id); }
+/** Its window closed: a locked profile asks Touch ID again next time (17.3.5). */
+function unbindWindow(P) { if (!P) return; windows.delete(P.id); unlocked.delete(P.id); }
 /** @returns {object|null} the window record main bound for this profile */
 function windowOf(P) { return (P && windows.get(P.id)) || null; }
+/** main: async P -> void, opens P's window, or focuses it when it is open (17.3.3). */
+function setOpener(fn) { opener = typeof fn === 'function' ? fn : null; }
+
+/** False for a locked profile that has not been opened with Touch ID: none of its stores may be read. */
+function isUnlocked(P) { return !!P && (!P.locked || unlocked.has(P.id)); }
 
 /**
  * Per-profile instances (17.2): of(P) -> create(ctx.forProfile(P)), made once per profile and kept until it is
- * deleted (of.drop(id) calls the instance's dispose()). Without a registered ctx (plain-Node self-checks) create gets
- * a minimal { profile, userData: P.dir, dir: P.dir, isTest: true }.
+ * deleted (of.drop(id) calls the instance's dispose()). A locked profile's instance is never made before it is
+ * unlocked (throws code 'locked'). Without a registered ctx (plain-Node self-checks) create gets a minimal
+ * { profile, userData: P.dir, dir: P.dir, isTest: true }.
  */
 function scoped(create) {
   const made = new Map();
@@ -69,6 +177,7 @@ function scoped(create) {
     if (!P || typeof P.id !== 'string') throw new Error('a profile is required');
     let inst = made.get(P.id);
     if (!inst) {
+      if (!isUnlocked(P)) throw codeErr('locked', `the "${P.name}" profile is locked`);
       inst = create(ctx && ctx.forProfile ? ctx.forProfile(P) : { profile: P, userData: P.dir, dir: P.dir, isTest: true });
       made.set(P.id, inst);
     }
@@ -86,54 +195,321 @@ function view(P, current) {
   return { id: P.id, name: P.name, color: P.color, locked: !!P.locked, open: windows.has(P.id), current: !!current && current.id === P.id };
 }
 
-/** Touch ID before opening a locked profile (17.3.5). Stub: nothing is ever locked. @returns {Promise<boolean>} */
-async function unlock(P) { if (!P || !P.locked) return true; return touchId ? !!(await touchId(`open the "${P.name}" profile`)) : false; }
+// ---- Touch ID (17.3.5): tests inject it; under ctx.isTest the real prompt is never called ----
+function canTouch() {
+  if (touchId) return true;
+  if (ctx && ctx.isTest) return false;
+  try { return !!require('electron').systemPreferences.canPromptTouchID(); } catch { return false; }
+}
+async function touch(reason) {
+  if (touchId) { try { return !!(await touchId(reason)); } catch { return false; } }
+  if (!canTouch()) return false;
+  try { await require('electron').systemPreferences.promptTouchID(reason); return true; } catch { return false; }
+}
 function _setTouchId(fn) { touchId = typeof fn === 'function' ? fn : null; }
+function _setTrash(fn) { trashFn = typeof fn === 'function' ? fn : null; }
 
-// Management (17.3.6). Stub: not built yet; each resolves a Result and never throws.
-async function create(_o) { return NOT_YET; }        // {name?, color?, open?} -> {ok, id}
-async function rename(_id, _name) { return NOT_YET; }
-async function recolour(_id, _color) { return NOT_YET; }
-async function setLocked(_id, _on) { return NOT_YET; } // asks Touch ID first
-async function remove(_id) { return NOT_YET; }       // window closed, instances dropped, folder to the Trash, partitions queued
-
-/** IPC (17.11). Stub: list/open answer for the one profile; create/update/delete are not built yet. */
-function register(c) {
-  ctx = c;
-  c.handle('profiles:list', (_p, { profile } = {}) => ({ ok: true, current: profile ? profile.id : null, profiles: list().map(P => view(P, profile)) }), ['shell', 'settings', 'import']);
-  c.handle('profiles:open', ({ id }, { profile } = {}) => (get(id) ? (profile && profile.id === id ? { ok: true } : NOT_YET) : { ok: false, error: 'not-found', message: 'that profile is gone' }), ['shell', 'settings']);
-  c.handle('profiles:create', () => NOT_YET, ['shell', 'settings']);
-  c.handle('profiles:update', () => NOT_YET, 'settings');
-  c.handle('profiles:delete', () => NOT_YET, 'settings');
+/** Touch ID before a locked profile opens (a profile already open stays open). @returns {Promise<boolean>} */
+async function unlock(P) {
+  if (!P) return false;
+  if (isUnlocked(P)) return true;
+  if (!(await touch(`open the "${P.name}" profile`))) return false;
+  unlocked.add(P.id);
+  return true;
 }
 
-module.exports = { DEFAULT_ID, PALETTE, init, list, get, fallback, lastUsed, setLast, tag, ofWebContents, ofSender,
-  bindWindow, unbindWindow, windowOf, scoped, view, unlock, create, rename, recolour, setLocked, remove, register, _setTouchId };
+/** Opens or focuses P's window, after Touch ID when it is locked. @returns {Promise<Result>} */
+async function open(id) {
+  const P = get(id);
+  if (!P) return fail('not-found', 'that profile is gone');
+  const W = windows.get(P.id);
+  if (W && !opener) { try { W.win.focus(); } catch {} return { ok: true }; }
+  if (!opener) return fail('no-window', 'Dot cannot open another window yet');
+  if (!(await unlock(P))) return fail('locked', `the "${P.name}" profile stays locked · Touch ID was not confirmed`);
+  await opener(P);
+  return { ok: true };
+}
 
-// node profiles.js : the stub's one profile, tags, scoped instances and the IPC shapes (no Electron).
+/**
+ * The profile to open at launch (17.3.3, 17.3.5): --profile=<id> when it exists, else the last used; when its Touch ID
+ * is declined, the most recently used unlocked profile; null means none (Dot quits). The one returned is unlocked.
+ */
+async function launchProfile(preferId) {
+  const first = get(preferId) || fallback();
+  if (first && await unlock(first)) return first;
+  const rest = [...recent, ...order].map(get).filter(P => P && P !== first && !P.locked);
+  return rest[0] || null;
+}
+
+function broadcast() {
+  const tabs = require('./tabs');
+  for (const [id, W] of windows) {
+    const P = records.get(id);
+    if (!P || !W) continue;
+    const data = { current: P.id, profiles: list().map(x => view(x, P)) };
+    const wcs = [];
+    if (W.shellView && W.shellView.webContents) wcs.push(W.shellView.webContents);
+    const m = W.tabs || tabs.of(P);
+    if (m) wcs.push(...m.internalContents('settings'), ...m.internalContents('import'));
+    for (const wc of wcs) { try { if (!wc.isDestroyed()) wc.send('profiles:update', data); } catch {} }
+  }
+}
+
+// ---- managing profiles (17.3.6); each resolves a Result and never rejects for bad input ----
+
+function newId() {
+  for (;;) {
+    const id = [...crypto.randomBytes(8)].map(b => (b % 36).toString(36)).join('');
+    if (!records.has(id) && !fs.existsSync(dirOf(id)) && !trash.some(p => p.includes(`p-${id}-`))) return id;
+  }
+}
+
+/** {name?, color?} -> {ok, id}: Profiles/<id>/ with profile.json and one space (home), built aside then renamed in. */
+async function create({ name, color } = {}) {
+  let n = name === undefined ? null : cleanName(name);
+  if (name !== undefined && !n) return fail('bad-input', 'a profile name is 1–32 characters');
+  if (n && nameTaken(n)) return fail('bad-input', 'another profile has that name');
+  for (let i = records.size + 1; !n; i++) if (!nameTaken('profile ' + i)) n = 'profile ' + i;
+  if (color !== undefined && !PALETTE.includes(color)) return fail('bad-input', 'pick one of the profile colours');
+  const used = new Set([...records.values()].map(P => P.color));
+  const c = color || PALETTE.find(x => !used.has(x)) || PALETTE[records.size % PALETTE.length];
+  const id = newId(), staging = path.join(root, PROFILES_DIRNAME, `.${id}.staging`);
+  const P = { id, name: n, color: c, locked: false, dir: dirOf(id), createdAt: Date.now() };
+  fs.rmSync(staging, { recursive: true, force: true }); // only ever a half-built profile of this same id
+  fs.mkdirSync(staging, { recursive: true });
+  writeMeta({ ...P, dir: staging });
+  writePrivate(path.join(staging, 'spaces.json'), JSON.stringify({ v: 1, spaces: [{ id: 'home', name: 'home' }] }));
+  fs.renameSync(staging, P.dir);
+  records.set(id, P);
+  order.push(id);
+  writeRegistry();
+  broadcast();
+  return { ok: true, id };
+}
+
+async function rename(id, name) {
+  const P = get(id), n = cleanName(name);
+  if (!P) return fail('not-found', 'that profile is gone');
+  if (!n) return fail('bad-input', 'a profile name is 1–32 characters');
+  if (nameTaken(n, P)) return fail('bad-input', 'another profile has that name');
+  P.name = n;
+  writeMeta(P);
+  broadcast();
+  return { ok: true };
+}
+
+async function recolour(id, color) {
+  const P = get(id);
+  if (!P) return fail('not-found', 'that profile is gone');
+  if (!PALETTE.includes(color)) return fail('bad-input', 'pick one of the profile colours');
+  P.color = color;
+  writeMeta(P);
+  broadcast();
+  return { ok: true };
+}
+
+/** Turning the lock on or off asks Touch ID first. */
+async function setLocked(id, on) {
+  const P = get(id);
+  if (!P) return fail('not-found', 'that profile is gone');
+  if (typeof on !== 'boolean') return fail('bad-input', 'locked is on or off');
+  if (P.locked === on) return { ok: true };
+  if (!canTouch()) return fail('no-touch-id', 'Touch ID is not available on this Mac');
+  if (!(await touch(`${on ? 'lock' : 'unlock'} the "${P.name}" profile`))) return fail('locked', 'Touch ID was not confirmed');
+  P.locked = on;
+  if (on && windows.has(P.id)) unlocked.add(P.id); // its open window keeps working; the next open asks
+  writeMeta(P);
+  broadcast();
+  return { ok: true };
+}
+
+/**
+ * Refused for the last profile. Closes its window (opening another profile first when it is the only window), drops
+ * its instances, moves Profiles/<id> to the Trash and queues its partition folders for the next launch, then clears
+ * its live sessions. A failed Trash move leaves the profile in place and says so.
+ */
+async function remove(id) {
+  const P = get(id);
+  if (!P) return fail('not-found', 'that profile is gone');
+  if (records.size < 2) return fail('bad-input', 'Dot needs at least one profile');
+  if (!(await unlock(P))) return fail('locked', `the "${P.name}" profile is locked · Touch ID was not confirmed`);
+  const W = windows.get(P.id);
+  if (W && windows.size === 1) { // closing the only window would quit Dot: open another profile first
+    const next = [...recent, ...order].map(get).find(x => x && x !== P && !x.locked) || list().find(x => x !== P);
+    const r = await open(next.id);
+    if (!r.ok) return r;
+  }
+  if (W && W.win && !W.win.isDestroyed()) {
+    await new Promise(resolve => { const t = setTimeout(resolve, 5000); W.win.once('closed', () => { clearTimeout(t); resolve(); }); W.win.close(); });
+  }
+  unbindWindow(P);
+  const spaces = require('./spaces');
+  let gone = { partitions: [], sessions: [] };
+  try { gone = spaces.forget(P); } catch {}
+  for (const of of scopes) of.drop(P.id);
+  try { await toTrash(P.dir); }
+  catch { return fail('internal', 'the profile folder could not be moved to the Trash · nothing was deleted'); }
+  records.delete(P.id);
+  order = order.filter(x => x !== P.id);
+  recent = recent.filter(x => x !== P.id);
+  if (last === P.id) last = recent[0] || order[0];
+  trash = [...new Set([...trash, ...gone.partitions])];
+  writeRegistry();
+  for (const ses of gone.sessions) { try { await ses.clearStorageData(); await ses.clearCache(); } catch {} }
+  broadcast();
+  return { ok: true };
+}
+
+const BAD_ID = fail('bad-input', 'unknown profile');
+const idOk = v => typeof v === 'string' && ID_RE.test(v);
+
+/** IPC (17.11). Every result is about profiles' metadata only; never a folder. */
+function register(c) {
+  ctx = c;
+  c.handle('profiles:list', (_p, { profile }) => ({ ok: true, current: profile.id, profiles: list().map(P => view(P, profile)) }), ['shell', 'settings', 'import']);
+  c.handle('profiles:open', ({ id }) => (idOk(id) ? open(id) : BAD_ID), ['shell', 'settings']);
+  c.handle('profiles:create', async ({ name, color, open: openIt }) => {
+    const r = await create({ ...(name !== undefined ? { name } : {}), ...(color !== undefined ? { color } : {}) });
+    if (r.ok && openIt === true) await open(r.id); // a refused window still leaves the new profile listed
+    return r;
+  }, ['shell', 'settings']);
+  c.handle('profiles:update', async ({ id, name, color, locked }, { profile }) => {
+    if (!idOk(id)) return BAD_ID;
+    if (!get(id)) return fail('not-found', 'that profile is gone');
+    if (locked !== undefined && typeof locked !== 'boolean') return fail('bad-input', 'locked is on or off');
+    if (color !== undefined && !PALETTE.includes(color)) return fail('bad-input', 'pick one of the profile colours');
+    if (name !== undefined && !cleanName(name)) return fail('bad-input', 'a profile name is 1–32 characters');
+    for (const r of [name !== undefined && await rename(id, name), color !== undefined && await recolour(id, color),
+      locked !== undefined && await setLocked(id, locked)]) if (r && !r.ok) return r;
+    return { ok: true, profile: view(get(id), profile) };
+  }, 'settings');
+  c.handle('profiles:delete', ({ id, confirmed }) => (!idOk(id) ? BAD_ID : confirmed !== true ? fail('bad-input', 'confirm first') : remove(id)), 'settings');
+}
+
+module.exports = { DEFAULT_ID, PALETTE, ID_RE, init, list, get, fallback, lastUsed, setLast, tag, ofWebContents, ofSender,
+  bindWindow, unbindWindow, windowOf, setOpener, isUnlocked, scoped, view, unlock, open, launchProfile, emptyTrash,
+  create, rename, recolour, setLocked, remove, register, _setTouchId, _setTrash };
+
+// node profiles.js : registry, management, lock, delete, tags and scoped instances, in temp dirs (no Electron).
 if (require.main === module) {
   const assert = require('node:assert/strict');
-  init('/tmp/dot-root');
-  const P = fallback();
-  assert.equal(P.id, DEFAULT_ID); assert.equal(P.dir, '/tmp/dot-root'); assert.ok(PALETTE.includes(P.color));
-  assert.equal(get('nope'), null); assert.equal(get(DEFAULT_ID), P);
-  // tags: a tagged WebContents resolves; destroyed untags it
-  const ev = {}; const wc = { id: 7, once: (n, fn) => { ev[n] = fn; } };
-  tag(wc, P); assert.equal(ofWebContents(wc), P); assert.equal(ofSender({ sender: wc }), P);
-  ev.destroyed(); assert.equal(ofWebContents(wc), null);
-  assert.equal(ofSender(null), null);
-  // scoped: one instance per profile, dropped with dispose()
-  let made = 0, disposed = 0;
-  const of = scoped(c => { made++; return { dir: c.userData, dispose: () => disposed++ }; });
-  assert.equal(of(P), of(P)); assert.equal(made, 1); assert.equal(of(P).dir, P.dir);
-  of.drop(P.id); assert.equal(disposed, 1); assert.ok(!of.has(P.id));
-  assert.throws(() => of(null), /profile is required/);
-  // views never carry the folder
-  assert.deepEqual(Object.keys(view(P, P)).sort(), ['color', 'current', 'id', 'locked', 'name', 'open']);
-  const h = {};
-  register({ handle: (ch, fn, from) => { h[ch] = { fn, from }; } });
-  assert.deepEqual(h['profiles:list'].fn({}, { profile: P }).profiles.map(x => x.id), [DEFAULT_ID]);
-  assert.equal(h['profiles:open'].fn({ id: 'nope' }, { profile: P }).error, 'not-found');
-  assert.equal(h['profiles:update'].from, 'settings');
-  (async () => { assert.equal(await unlock(P), true); console.log('profiles self-check ok (stub)'); })();
+  const os = require('node:os');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-profiles-'));
+  (async () => {
+    try {
+      // a fresh root gets one default profile with one space
+      await init(tmp);
+      const D = fallback();
+      assert.equal(D.id, DEFAULT_ID); assert.equal(D.name, 'main'); assert.equal(D.dir, path.join(tmp, 'Profiles', 'default'));
+      assert.deepEqual(rawJson(path.join(D.dir, 'spaces.json')), { v: 1, spaces: [{ id: 'home', name: 'home' }] });
+      assert.equal(get('nope'), null); assert.equal(get(DEFAULT_ID), D);
+      // IPC wiring with a fake ctx (handlers get meta.profile from main)
+      const h = {}, sent = [];
+      register({ isTest: true, handle: (ch, fn, from) => { h[ch] = { fn, from }; } });
+      assert.equal(h['profiles:update'].from, 'settings'); assert.equal(h['profiles:delete'].from, 'settings');
+      // create: default names and colours, unique names, bad input, a folder built aside then renamed in
+      let r = await h['profiles:create'].fn({ name: 'Work', color: '#5aa9e6' }, { profile: D });
+      assert.ok(r.ok && /^[a-z0-9]{8}$/.test(r.id), JSON.stringify(r));
+      const W = get(r.id);
+      assert.deepEqual([W.name, W.color, W.locked], ['Work', '#5aa9e6', false]);
+      assert.deepEqual(rawJson(path.join(W.dir, 'spaces.json')).spaces, [{ id: 'home', name: 'home' }]);
+      assert.equal(rawJson(path.join(W.dir, 'profile.json')).id, W.id);
+      assert.equal((fs.statSync(path.join(W.dir, 'profile.json')).mode & 0o777), 0o600);
+      assert.ok(!fs.readdirSync(path.join(tmp, 'Profiles')).some(f => f.startsWith('.')), 'no staging left');
+      r = await create({}); const X = get(r.id);
+      assert.equal(X.name, 'profile 3'); assert.ok(PALETTE.includes(X.color) && X.color !== D.color && X.color !== W.color);
+      for (const bad of [{ name: 'work' }, { name: ' ' }, { name: 'x'.repeat(33) }, { name: 'a\u0007b' }, { name: 42 }, { color: 'red' }]) {
+        assert.equal((await create(bad)).error, 'bad-input', JSON.stringify(bad));
+      }
+      assert.deepEqual(list().map(P => P.id), [DEFAULT_ID, W.id, X.id]);
+      // rename / recolour, persisted (and profile.json keeps fields it does not own)
+      fs.writeFileSync(path.join(D.dir, 'profile.json'), JSON.stringify({ ...rawJson(path.join(D.dir, 'profile.json')), migrated: { at: 1, backup: 'Backup-4.5-x', files: [] } }));
+      r = await h['profiles:update'].fn({ id: DEFAULT_ID, name: 'Personal', color: '#7bc47f' }, { profile: D });
+      assert.ok(r.ok && r.profile.name === 'Personal' && r.profile.current && !('dir' in r.profile), JSON.stringify(r));
+      assert.deepEqual(rawJson(path.join(D.dir, 'profile.json')).migrated, { at: 1, backup: 'Backup-4.5-x', files: [] });
+      assert.equal((await rename(W.id, 'personal')).error, 'bad-input'); // taken, any case
+      assert.ok((await rename(W.id, 'Work')).ok);                        // its own name is fine
+      assert.equal((await h['profiles:update'].fn({ id: 'zzzzzzzz' }, { profile: D })).error, 'not-found');
+      assert.equal((await h['profiles:update'].fn({ id: '../x' }, { profile: D })).error, 'bad-input');
+      assert.equal((await h['profiles:update'].fn({ id: W.id, locked: 'yes' }, { profile: D })).error, 'bad-input');
+      // the registry survives a relaunch: same order, last used, names and colours; a lost profiles.json is rebuilt
+      setLast(W);
+      await init(tmp); register({ isTest: true, handle: (ch, fn, from) => { h[ch] = { fn, from }; } });
+      assert.deepEqual(list().map(P => [P.id, P.name, P.color]), [[DEFAULT_ID, 'Personal', '#7bc47f'], [W.id, 'Work', '#5aa9e6'], [X.id, 'profile 3', X.color]]);
+      assert.equal(fallback().id, W.id);
+      fs.rmSync(path.join(tmp, 'profiles.json'));
+      await init(tmp);
+      assert.equal(list().length, 3); assert.ok(fs.existsSync(path.join(tmp, 'profiles.json')));
+      // a damaged profile.json: the profile and its data stay, with a rebuilt profile.json
+      fs.writeFileSync(path.join(dirOf(X.id), 'profile.json'), '{nope'); fs.writeFileSync(path.join(dirOf(X.id), 'history.json'), '{}');
+      const err = process.stderr.write; process.stderr.write = () => true;
+      try { await init(tmp); } finally { process.stderr.write = err; }
+      assert.ok(get(X.id) && fs.existsSync(path.join(dirOf(X.id), 'history.json')) && rawJson(path.join(dirOf(X.id), 'profile.json')).id === X.id);
+      register({ isTest: true, handle: (ch, fn, from) => { h[ch] = { fn, from }; } });
+      const Dp = get(DEFAULT_ID), Wp = get(W.id);
+      // tags: a tagged WebContents resolves; destroyed untags it; an untagged sender has no profile
+      const ev = {}; const wc = { id: 7, once: (n, fn) => { ev[n] = fn; } };
+      tag(wc, Wp); assert.equal(ofWebContents(wc), Wp); assert.equal(ofSender({ sender: wc }), Wp);
+      ev.destroyed(); assert.equal(ofWebContents(wc), null); assert.equal(ofSender({ sender: wc }), null);
+      assert.equal(ofSender(null), null); assert.equal(ofSender({ sender: { id: 99 } }), null);
+      // scoped: one instance per profile, separate per profile, dropped with dispose()
+      let made = 0, disposed = 0;
+      const of = scoped(c => { made++; return { dir: c.userData, dispose: () => disposed++ }; });
+      assert.equal(of(Dp), of(Dp)); assert.equal(made, 1); assert.equal(of(Dp).dir, Dp.dir); assert.notEqual(of(Wp), of(Dp));
+      of.drop(Dp.id); assert.equal(disposed, 1); assert.ok(!of.has(Dp.id));
+      assert.throws(() => of(null), /profile is required/);
+      // the Touch ID lock: no Touch ID -> no-touch-id; declined -> locked; a locked profile's stores stay closed until unlocked
+      assert.equal((await setLocked(Wp.id, true)).error, 'no-touch-id');
+      let answer = false; const asked = [];
+      _setTouchId(async reason => { asked.push(reason); return answer; });
+      assert.equal((await h['profiles:update'].fn({ id: Wp.id, locked: true }, { profile: Dp })).error, 'locked');
+      answer = true;
+      assert.ok((await h['profiles:update'].fn({ id: Wp.id, locked: true }, { profile: Dp })).ok && Wp.locked);
+      assert.equal(rawJson(path.join(Wp.dir, 'profile.json')).locked, true);
+      of.drop(Wp.id);
+      assert.throws(() => of(Wp), e => e.code === 'locked');
+      answer = false; assert.equal(await unlock(Wp), false); assert.throws(() => of(Wp), e => e.code === 'locked');
+      answer = true; assert.equal(await unlock(Wp), true); assert.ok(of(Wp));
+      unbindWindow(Wp); assert.ok(!isUnlocked(Wp), 'locks again when its window closes');
+      assert.ok(asked.every(s => /profile/.test(s)));
+      // opening: no window opener yet -> no-window; with one, a locked profile asks first
+      assert.equal((await h['profiles:open'].fn({ id: Wp.id }, { profile: Dp })).error, 'no-window');
+      const opened = []; setOpener(async P => { opened.push(P.id); bindWindow(P, { profile: P, win: null }); });
+      answer = false; assert.equal((await open(Wp.id)).error, 'locked'); assert.deepEqual(opened, []);
+      answer = true; assert.ok((await open(Wp.id)).ok); assert.deepEqual(opened, [Wp.id]);
+      assert.ok(view(Wp, Dp).open && !view(Wp, Dp).current);
+      // the launch pick: a declined unlock falls back to the most recently used unlocked profile
+      unbindWindow(Wp); setLast(get(X.id)); setLast(Wp); answer = false;
+      assert.equal((await launchProfile(Wp.id)).id, X.id);
+      answer = true; assert.equal((await launchProfile(Wp.id)).id, Wp.id);
+      // delete: confirm first; last profile refused; folder to the (fake) Trash; partitions queued; a failed Trash keeps everything
+      assert.equal((await h['profiles:delete'].fn({ id: X.id }, { profile: Dp })).error, 'bad-input');
+      const binned = [];
+      _setTrash(async abs => { throw new Error('no trash ' + abs.length); });
+      assert.equal((await h['profiles:delete'].fn({ id: X.id, confirmed: true }, { profile: Dp })).error, 'internal');
+      assert.ok(get(X.id) && fs.existsSync(dirOf(X.id)));
+      _setTrash(async abs => { binned.push(path.relative(tmp, abs)); fs.renameSync(abs, path.join(os.tmpdir(), path.basename(tmp) + '-bin-' + binned.length)); });
+      const xid = X.id;
+      assert.ok((await h['profiles:delete'].fn({ id: xid, confirmed: true }, { profile: Dp })).ok);
+      assert.equal(get(xid), null); assert.ok(!fs.existsSync(dirOf(xid))); assert.deepEqual(binned, [path.join('Profiles', xid)]);
+      assert.deepEqual(rawJson(path.join(tmp, 'profiles.json')).trash, [`Partitions/p-${xid}-home`]);
+      assert.ok(!list().some(P => P.id === xid));
+      // the queued partition goes to the Trash at the next launch; a name outside Partitions/ is never touched
+      fs.mkdirSync(path.join(tmp, 'Partitions', `p-${xid}-home`), { recursive: true });
+      const reg = rawJson(path.join(tmp, 'profiles.json')); reg.trash.push('../../etc', 'Profiles/default');
+      fs.writeFileSync(path.join(tmp, 'profiles.json'), JSON.stringify(reg));
+      await init(tmp);
+      assert.deepEqual(binned.slice(1), [path.join('Partitions', `p-${xid}-home`)]);
+      assert.deepEqual(rawJson(path.join(tmp, 'profiles.json')).trash, []);
+      assert.ok(fs.existsSync(dirOf(DEFAULT_ID)));
+      // the last profile cannot go
+      register({ isTest: true, handle: (ch, fn, from) => { h[ch] = { fn, from }; } });
+      _setTouchId(async () => true);
+      assert.ok((await remove(W.id)).ok);
+      assert.equal((await remove(DEFAULT_ID)).error, 'bad-input');
+      for (const f of fs.readdirSync(os.tmpdir()).filter(f => f.startsWith(path.basename(tmp) + '-bin-'))) fs.rmSync(path.join(os.tmpdir(), f), { recursive: true, force: true });
+      void sent;
+      console.log('profiles self-check ok');
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  })().catch(e => { console.error(e); process.exit(1); });
 }

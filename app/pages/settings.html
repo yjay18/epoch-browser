@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- dot://settings. OWNER: SETTINGS builder. Contract: ../ARCHITECTURE.md 14.7 and 16.8. Keep this CSP: no inline script or style. -->
+<!-- dot://settings. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 14.7, 16.8 and 17.10. Keep this CSP: no inline script or style. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>settings</title>
@@ -13,11 +13,41 @@
 <main id="settings">
   <header class="top">
     <h1><span class="mark" aria-hidden="true"></span>settings</h1>
-    <p class="addr">dot://settings</p>
+    <p class="addr"><span id="who" class="who" hidden><span class="pdot" aria-hidden="true"></span><span id="whoName"></span></span>dot://settings</p>
   </header>
+  <p class="sub scopenote">everything here belongs to this profile, except what says <span class="badge">shared</span></p>
+
+  <section id="s-profiles" aria-labelledby="h-profiles">
+    <h2 id="h-profiles"><span class="n">01</span>profiles</h2>
+    <div class="body">
+      <p class="lede">each profile is a browser of its own: tabs, spaces, history, bookmarks, passwords, chats, settings and cookies. AI keys, the spend caps and the downloads folder are shared.</p>
+      <ul id="profiles" class="rows" aria-label="Profiles"></ul>
+      <div id="delConfirm" class="confirm" role="alertdialog" aria-labelledby="delWhat" aria-describedby="delSub" hidden>
+        <p id="delWhat"></p>
+        <p id="delSub" class="sub"></p>
+        <div class="actions"><button id="delNo" class="btn quiet" type="button">cancel</button><button id="delYes" class="btn danger" type="button">move to Trash</button></div>
+      </div>
+      <h3 id="h-newProfile">new profile</h3>
+      <form id="newProfile" class="inline wrap" aria-labelledby="h-newProfile">
+        <input id="newName" class="field" type="text" maxlength="32" placeholder="a name, like Work" aria-label="New profile name" spellcheck="false" autocomplete="off">
+        <div id="newColor" class="swatches" role="radiogroup" aria-label="New profile colour"></div>
+        <button class="btn" type="submit">create</button>
+      </form>
+      <p class="sub note">lock: Touch ID is asked when that profile's window opens · a privacy lock, not encryption: its files stay readable to your macOS account</p>
+      <p class="status" id="st-profiles" aria-live="polite"></p>
+
+      <h3 id="h-spaces">this profile's spaces</h3>
+      <ul id="spaces" class="rows" aria-labelledby="h-spaces"></ul>
+      <form id="newSpace" class="inline">
+        <input id="newSpaceName" class="field" type="text" maxlength="24" placeholder="a new space, like Errands" aria-label="New space name" spellcheck="false" autocomplete="off">
+        <button class="btn" type="submit">add space</button>
+      </form>
+      <p class="status" id="st-spaces" aria-live="polite"></p>
+    </div>
+  </section>
 
   <section id="s-search" aria-labelledby="h-search">
-    <h2 id="h-search"><span class="n">01</span>search engine</h2>
+    <h2 id="h-search"><span class="n">02</span>search engine</h2>
     <div class="body">
       <p class="lede">where plain words typed in the address bar go</p>
       <div id="engines" class="choices" role="radiogroup" aria-labelledby="h-search"></div>
@@ -29,10 +59,43 @@
     </div>
   </section>
 
-  <section id="s-downloads" aria-labelledby="h-downloads">
-    <h2 id="h-downloads"><span class="n">02</span>downloads</h2>
+  <section id="s-startpage" aria-labelledby="h-startpage">
+    <h2 id="h-startpage"><span class="n">03</span>start page</h2>
     <div class="body">
-      <p class="lede">every download asks first, then saves here</p>
+      <p class="lede">the road on every home tab · applied to each open home tab and saved for this profile</p>
+      <label class="switch-row">
+        <span><span class="label">show in bar</span><span class="sub">its /time, /weather, /car and /pull also run from the bar · /work, /personal, /studio and /home always do</span></span>
+        <input id="spShow" type="checkbox" role="switch" class="switch">
+      </label>
+      <form id="spForm" class="grid sp">
+        <label class="k" for="spTime">time</label>
+        <div><select id="spTime" class="field mono" data-key="time"></select></div>
+        <label class="k" for="spWeather">weather</label>
+        <div><select id="spWeather" class="field mono" data-key="weather"></select></div>
+        <label class="k" for="spCar">car</label>
+        <div><select id="spCar" class="field mono" data-key="car"></select></div>
+        <label class="k" for="spPull">cursor effect</label>
+        <div><select id="spPull" class="field mono" data-key="pull"></select></div>
+        <label class="k" for="spSpeed">speed</label>
+        <div class="range"><input id="spSpeed" type="range" data-key="speed"><output id="spSpeedV" class="sub mono" for="spSpeed"></output></div>
+        <label class="k" for="spDepth">depth</label>
+        <div class="range"><input id="spDepth" type="range" data-key="depth"><output id="spDepthV" class="sub mono" for="spDepth"></output></div>
+        <label class="k" for="spDot">dot size</label>
+        <div class="range"><input id="spDot" type="range" data-key="dot"><output id="spDotV" class="sub mono" for="spDot"></output></div>
+        <label class="k" for="spForce">full version</label>
+        <div><select id="spForce" class="field mono" data-key="force"></select></div>
+        <span class="k" id="k-accent">accent</span>
+        <div id="spAccent" class="swatches" role="radiogroup" aria-labelledby="k-accent"></div>
+      </form>
+      <p class="sub note" id="spNote"></p>
+      <p class="status" id="st-startpage" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <section id="s-downloads" aria-labelledby="h-downloads">
+    <h2 id="h-downloads"><span class="n">04</span>downloads</h2>
+    <div class="body">
+      <p class="lede">every download asks first, then saves here · <span class="badge">shared</span> by every profile</p>
       <div class="path">
         <code id="dlDir" class="mono"></code>
         <span id="dlDefault" class="tag" hidden>default</span>
@@ -46,7 +109,7 @@
   </section>
 
   <section id="s-blocking" aria-labelledby="h-blocking">
-    <h2 id="h-blocking"><span class="n">03</span>blocking</h2>
+    <h2 id="h-blocking"><span class="n">05</span>blocking</h2>
     <div class="body">
       <label class="switch-row">
         <span><span class="label">block ads and trackers</span><span class="sub">a bundled list of third-party hosts; first-party requests always load</span></span>
@@ -60,7 +123,7 @@
   </section>
 
   <section id="s-permissions" aria-labelledby="h-permissions">
-    <h2 id="h-permissions"><span class="n">04</span>site permissions</h2>
+    <h2 id="h-permissions"><span class="n">06</span>site permissions</h2>
     <div class="body">
       <p class="lede">what you told sites when they asked; revoke and they ask again</p>
       <ul id="perms" class="rows"></ul>
@@ -70,7 +133,7 @@
   </section>
 
   <section id="s-ai" aria-labelledby="h-ai">
-    <h2 id="h-ai"><span class="n">05</span>ai</h2>
+    <h2 id="h-ai"><span class="n">07</span>ai</h2>
     <div class="body">
       <p class="lede">API keys only · the models behind /ask, /do, /tldr and chat</p>
       <div class="moderow">
@@ -101,7 +164,7 @@
       <p class="status" id="st-ai" aria-live="polite"></p>
 
       <h3>providers</h3>
-      <p class="sub">open one to add its key, an optional expiry date and its models. Keys are stored in the macOS Keychain and never shown again. Prices are dollars per million tokens, in · out; "est." is Dot's own guess. When a list has no prices, refresh also reads the provider's pricing page in a ghost tab, and that lookup's cost is counted.</p>
+      <p class="sub">open one to add its key, an optional expiry date and its models. Keys are <span class="badge">shared</span> by every profile unless one gets its own; they are stored encrypted with the macOS Keychain and never shown again. Prices are dollars per million tokens, in · out; "est." is Dot's own guess. When a list has no prices, refresh also reads the provider's pricing page in a ghost tab, and that lookup's cost is counted.</p>
       <ul id="provList" class="plist"></ul>
       <div class="inline">
         <label class="k" for="warnDays">warn</label>
@@ -113,26 +176,26 @@
   </section>
 
   <section id="s-spending" aria-labelledby="h-spending">
-    <h2 id="h-spending"><span class="n">06</span>spending</h2>
+    <h2 id="h-spending"><span class="n">08</span>spending</h2>
     <div class="body">
-      <p class="lede">caps in US dollars · 0 means no cap</p>
+      <p class="lede">caps in US dollars · 0 means no cap · <span class="badge">shared</span> by every profile</p>
       <form id="capsForm" class="grid caps">
         <label class="k" for="capTask">per task</label>
         <div class="money"><span class="cur">$</span><input id="capTask" class="field mono num" type="number" min="0" step="0.01"><span class="sub">each run of Dot's own agents</span></div>
         <label class="k" for="capMonth">per month</label>
-        <div class="money"><span class="cur">$</span><input id="capMonth" class="field mono num" type="number" min="0" step="0.01"><span class="sub">each provider, this calendar month</span></div>
+        <div class="money"><span class="cur">$</span><input id="capMonth" class="field mono num" type="number" min="0" step="0.01"><span class="sub">each provider, this calendar month, every profile together</span></div>
         <label class="k" for="capBrowser">whole browser</label>
-        <div class="money"><span class="cur">$</span><input id="capBrowser" class="field mono num" type="number" min="0" step="0.01"><span class="sub">all of Dot's spend this month, every provider</span></div>
+        <div class="money"><span class="cur">$</span><input id="capBrowser" class="field mono num" type="number" min="0" step="0.01"><span class="sub">all of Dot's spend this month, every provider and profile</span></div>
         <span></span>
         <div class="actions"><button class="btn" type="submit">save</button></div>
       </form>
-      <p class="sub note">at a cap the task or chat pauses, a notification and a card ask: continue (raise cap) · take over · stop</p>
+      <p class="sub note">at a cap the task or chat pauses, a notification and a card ask: continue (raise cap) · take over (pause it, you drive, then hand back) · stop</p>
       <p class="status" id="st-caps" aria-live="polite"></p>
     </div>
   </section>
 
   <section id="s-usage" aria-labelledby="h-usage">
-    <h2 id="h-usage"><span class="n">07</span>plans &amp; usage</h2>
+    <h2 id="h-usage"><span class="n">09</span>plans &amp; usage</h2>
     <div class="body">
       <p class="lede">what each plan allows, and what Dot itself has spent · nothing is fetched from providers</p>
       <ul id="plans" class="rows"></ul>
@@ -151,13 +214,14 @@
         <div><h4>by provider · this month</h4><dl id="byProvider" class="about mono"></dl></div>
         <div><h4>by model · this month</h4><dl id="byModel" class="about mono"></dl></div>
         <div><h4>by feature · this month</h4><dl id="byFeature" class="about mono"></dl></div>
+        <div><h4>by profile · this month</h4><dl id="byProfile" class="about mono"></dl></div>
       </div>
       <p class="status" id="st-usage" aria-live="polite"></p>
     </div>
   </section>
 
   <section id="s-chat" aria-labelledby="h-chat">
-    <h2 id="h-chat"><span class="n">08</span>chat</h2>
+    <h2 id="h-chat"><span class="n">10</span>chat</h2>
     <div class="body">
       <p class="lede">how long chats are kept · they are always encrypted on this Mac</p>
       <div id="retention" class="choices" role="radiogroup" aria-labelledby="h-chat"></div>
@@ -166,7 +230,7 @@
   </section>
 
   <section id="s-ghost" aria-labelledby="h-ghost">
-    <h2 id="h-ghost"><span class="n">09</span>ghost tabs</h2>
+    <h2 id="h-ghost"><span class="n">11</span>ghost tabs</h2>
     <div class="body">
       <p class="lede">hidden tabs AIs work in while you watch · the ◌ badge in the bar shows them</p>
       <div class="inline">
@@ -181,7 +245,7 @@
   </section>
 
   <section id="s-vault" aria-labelledby="h-vault">
-    <h2 id="h-vault"><span class="n">10</span>passwords</h2>
+    <h2 id="h-vault"><span class="n">12</span>passwords</h2>
     <div class="body">
       <label class="switch-row">
         <span><span class="label">offer to save logins</span><span class="sub">when you sign in on a page · never on payment forms</span></span>
@@ -200,7 +264,7 @@
   </section>
 
   <section id="s-import" aria-labelledby="h-import">
-    <h2 id="h-import"><span class="n">11</span>bookmarks &amp; import</h2>
+    <h2 id="h-import"><span class="n">13</span>bookmarks &amp; import</h2>
     <div class="body">
       <label class="switch-row">
         <span><span class="label">show the bookmarks bar</span><span class="sub">⌘D bookmarks the page · /bookmarks lists them</span></span>
@@ -215,15 +279,15 @@
   </section>
 
   <section id="s-agents" aria-labelledby="h-agents">
-    <h2 id="h-agents"><span class="n">12</span>outside agents</h2>
+    <h2 id="h-agents"><span class="n">14</span>outside agents</h2>
     <div class="body">
-      <p class="lede">other AIs (Claude Code, plugins) that may drive Dot's ghost tabs through its local MCP bridge</p>
+      <p class="lede">other AIs (Claude Code, plugins) that may drive this profile's ghost tabs through Dot's local MCP bridge · each is approved per profile and reaches only that one</p>
       <ul id="agents" class="rows"></ul>
       <p id="noAgents" class="empty" hidden>none approved</p>
       <h3>connect one</h3>
       <ol class="howto">
         <li>add Dot as a stdio MCP server, for Claude Code:<code id="mcpCmd" class="cmd mono"></code></li>
-        <li>keep Dot open. The first time the agent connects, a card in the bar asks you to approve it.</li>
+        <li>keep Dot open. The first time the agent connects, a card in the bar asks you to approve it for that window's profile.</li>
         <li>approved agents can open, read, click and type in ghost tabs and sign in through the vault. They never see passwords, keys or your history, and cannot pay for anything. Revoke one here at any time.</li>
       </ol>
       <p class="status" id="st-agents" aria-live="polite"></p>
@@ -231,7 +295,7 @@
   </section>
 
   <section id="s-clear" aria-labelledby="h-clear">
-    <h2 id="h-clear"><span class="n">13</span>clear browsing data</h2>
+    <h2 id="h-clear"><span class="n">15</span>clear browsing data</h2>
     <div class="body">
       <div class="checks">
         <label><input type="checkbox" id="cHistory" checked><span>history</span></label>
@@ -240,7 +304,7 @@
       </div>
       <div class="inline">
         <label class="k" for="cSpace">from</label>
-        <select id="cSpace" class="field mono"><option value="all">all spaces</option></select>
+        <select id="cSpace" class="field mono"><option value="all">all of this profile's spaces</option></select>
         <button id="clearAsk" class="btn" type="button">clear…</button>
       </div>
       <div id="clearConfirm" class="confirm" role="alertdialog" aria-labelledby="clearWhat" hidden>
@@ -253,7 +317,7 @@
   </section>
 
   <section id="s-about" aria-labelledby="h-about">
-    <h2 id="h-about"><span class="n">14</span>about</h2>
+    <h2 id="h-about"><span class="n">16</span>about</h2>
     <div class="body">
       <dl id="about" class="about mono"></dl>
     </div>

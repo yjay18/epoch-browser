@@ -1,4 +1,4 @@
-/* dot://import. OWNER: IMPORT builder (pass 4). Contract: ../ARCHITECTURE.md 16.5. Same language as dot://settings. */
+/* dot://import. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 16.5 and 17.10. Same language as dot://settings. */
 :root {
   color-scheme: dark;
   --bg: #09090a; --fg: #ecebe6; --muted: #8b8982; --soft: #c4c2bb;
@@ -80,3 +80,7 @@ input[type=checkbox]:disabled { opacity: .35; cursor: default; }
 .file + .file { border-top: 1px solid var(--line); }
 .file .head { display: flex; align-items: center; gap: 10px; }
 .file .head .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* pass 4.5: import into a profile */
+#intoProfile { min-width: 240px; height: 30px; }
+.note-line { margin-top: 8px; }

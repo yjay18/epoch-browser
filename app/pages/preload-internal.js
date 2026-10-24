@@ -1,5 +1,6 @@
 // Preload for two internal pages: pages/settings.html and pages/import.html. Web tabs never get a preload.
-// OWNER: SETTINGS builder. Contract: ARCHITECTURE.md 14.7 and 16.8. Main checks every call's sender too (tabs.isInternalSender).
+// OWNER: PAGES builder (pass 4.5). Contract: ARCHITECTURE.md 14.7, 16.8 and 17.10. Main checks every call's sender and
+// its profile too (tabs.isInternalSender, profiles.ofSender): a page only ever reaches its own window's profile.
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 // Defense in depth: expose nothing unless this document is one of the two pages, and each page only its own calls.
@@ -12,15 +13,21 @@ if (page) {
   const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
   // A dropped File -> its absolute path (webUtils); never a path the page's own text supplied.
   const pathOf = f => { try { return f ? webUtils.getPathForFile(f) : ''; } catch { return ''; } };
+  // a key's scope (17.9): 'shared' (every profile) or 'profile' (this profile's own); anything else = main's default
+  const scoped = s => (s === 'shared' || s === 'profile' ? { scope: s } : {});
+  const str = v => (typeof v === 'string' ? v : '');
+  const profilesList = () => call('profiles:list', {});
 
   const api = page === 'import' ? {
     // dot://import (IMPORT builder's page): detect browsers, preview, apply ticked items, dropped files.
     import: {
       detect: () => call('import:detect', {}),
       preview: opts => call('import:preview', plain(opts)),
+      // opts.profile stays the other browser's profile folder (pass 4); opts.target is the Dot profile to import into (17.9)
       apply: opts => call('import:apply', plain(opts)),
       files: files => call('import:files', { paths: Array.from(files || []).map(pathOf).filter(Boolean) })
-    }
+    },
+    profiles: { list: profilesList }
   } : {
     settings: {
       get: () => call('settings:get', {}),
@@ -51,9 +58,34 @@ if (page) {
     },
     // The key goes in once and never comes back: results only say whether a key is set.
     keys: {
-      status: provider => call('keys:status', prov(provider)),
-      set: (key, provider) => call('keys:set', { key: typeof key === 'string' ? key : '', ...prov(provider) }),
-      clear: provider => call('keys:clear', prov(provider))
+      status: (provider, scope) => call('keys:status', { ...prov(provider), ...scoped(scope) }),
+      set: (key, provider, scope) => call('keys:set', { key: typeof key === 'string' ? key : '', ...prov(provider), ...scoped(scope) }),
+      clear: (provider, scope) => call('keys:clear', { ...prov(provider), ...scoped(scope) })
+    },
+    // Profiles (17.3.6): metadata only, never a folder. remove() is called only after the page's own two-step confirm.
+    profiles: {
+      list: profilesList,
+      create: ({ name, color } = {}) => call('profiles:create', strs({ name, color })),
+      update: (id, { name, color, locked } = {}) => call('profiles:update', { id: str(id), ...strs({ name, color }),
+        ...(typeof locked === 'boolean' ? { locked } : {}) }),
+      remove: id => call('profiles:delete', { id: str(id), confirmed: true }),
+      open: id => call('profiles:open', { id: str(id) })
+    },
+    // This profile's spaces (17.3.7): ids stay fixed, labels change
+    spaces: {
+      list: () => call('spaces:list', {}),
+      create: name => call('spaces:create', { name: str(name) }),
+      rename: (id, label) => call('spaces:rename', { name: str(id), label: str(label) })
+    },
+    sources: {
+      list: () => call('sources:list', {}),
+      set: (id, on) => call('sources:set', { id: str(id), showInBar: on === true })
+    },
+    // The start page's own settings (17.8.3): main checks every value against the options it read from a home tab
+    startPage: {
+      get: () => call('startpage:get', {}),
+      set: (key, value) => call('startpage:set', { key: str(key),
+        value: value === null || ['string', 'number', 'boolean'].includes(typeof value) ? value : null })
     },
     usage: {
       get: () => call('usage:get', {}),
@@ -74,7 +106,8 @@ if (page) {
     // The page asks "are you sure?" first and only then passes confirmed: true.
     privacy: { clear: opts => call('privacy:clear', plain(opts)) }
   };
-  const EVENTS = page === 'import' ? ['import:update'] : ['settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'mcp:update'];
+  const EVENTS = page === 'import' ? ['import:update', 'profiles:update']
+    : ['settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update'];
   api.on = (event, cb) => {
     if (!EVENTS.includes(event)) throw new Error('dotInternal.on: unknown event ' + event);
     const handler = (_e, data) => cb(data);

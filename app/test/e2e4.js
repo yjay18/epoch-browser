@@ -12,7 +12,8 @@ const M = name => require(path.join(APP, name));
 
 module.exports = async function pass4(h) {
   const { S, shell, check, until, sleep, tabs, agent, BASE, posts, invoke, W, loaded, esc, visible, app, userData,
-    mainExports, card, answerCard, shellH, win, F } = h;
+    mainExports, card, answerCard, shellH, win, F, pdir, P0 } = h; // pdir: the profile's own folder (pass 4.5); userData: the shared root
+  const takeover = M('takeover');
   const providers = M('providers'), usage = M('usage'), ghost = M('ghost'), vault = M('vault'), bookmarks = M('bookmarks');
   const settings = M('settings-store'), importers = M('importers'), keys = M('keys');
   const { fakeServers } = M('test/real-keys.js');
@@ -147,7 +148,7 @@ module.exports = async function pass4(h) {
   check('the spend counter is pinned at the top of the chat', !!await until(async () => {
     const t = await D(`document.querySelector('#spend').textContent`); return t !== '$0' && Math.abs(Number(t.replace('$', '')) - sum) < 0.001;
   }), await D(`document.querySelector('#spend').textContent`));
-  const chatsBin = path.join(userData, 'chats.bin');
+  const chatsBin = path.join(pdir, 'chats.bin');
   const rawChats = fs.existsSync(chatsBin) ? fs.readFileSync(chatsBin) : Buffer.alloc(0);
   check('chats are saved encrypted, owner-only', rawChats.length > 0 && (fs.statSync(chatsBin).mode & 0o777) === 0o600
     && !rawChats.includes('PONG') && !rawChats.includes('tangerine') && !rawChats.includes('secret phrase'));
@@ -201,13 +202,22 @@ module.exports = async function pass4(h) {
   check('the cost counter adds up per session, provider and feature', u.ok && u.session.usd - spend0.usd >= 0.15 && u.byProvider.fake && u.byProvider.fake.usd > 0
     && u.byFeature.agent && u.byFeature.agent.usd >= 0.15, { session: u.session, byProvider: u.byProvider });
   check('the bar shows today\'s spend', !!await until(() => S(`/^\\$\\d+\\.\\d\\d$/.test(document.querySelector('#spend').textContent)`)));
+  // pass 4.5 (17.6.2): the cap card's "take over" pauses the task; handing back raises the cap like "continue"
   const before = tabs.list().tabs.length;
   const run2 = S(`dot.agent.do('keep reading the page')`);
   await capCard(); await answerCard('takeover');
+  const tcap = await until(() => takeover.list(P0).find(t => t.state === 'paused' && t.why === 'cap'));
+  const callsAt = calls;
+  await sleep(800);
+  check('take over at the cap pauses the task: its ghost shows as a tab, nothing more is spent', !!tcap && tcap.capRaise === true && calls === callsAt
+    && tabs.list().tabs.length === before + 1 && ghost.list().some(g => g.shownAs != null), { tcap, calls, callsAt });
+  check('the strip offers "hand back · raises the cap"', !!await until(() => S(`!document.querySelector('#takeover').hidden && document.querySelector('#handBack').textContent === 'hand back · raises the cap'`)));
+  await S(`document.querySelector('#handBack').click()`);
+  c = await capCard();
+  check('hand back raises the cap and the task goes on', !!c && calls > callsAt && tabs.list().tabs.length === before, { calls, callsAt });
+  await answerCard('stop');
   r = await run2;
-  const taken = tabs.list().tabs.find(t => t.url === BASE + '/' && t.id !== F);
-  check('take over at the cap: the ghost becomes a normal tab', r.error === 'paused' && /yours now/.test(r.message) && tabs.list().tabs.length === before + 1 && !!taken, r);
-  if (taken) tabs.close(taken.id);
+  check('and stop at the next card ends it as paused', r.error === 'paused' && !!await until(() => ghost.list().length === 0), r);
   await S(`dot.tabs.activate(${F})`);
   // a chat crossing the whole-browser cap pauses too (no "take over" for a chat)
   await I(`dotInternal.usage.caps({ task: 0.25, month: 0, browser: ${usage.totals({ by: 'month' }).usd + 0.0000001} })`);
@@ -308,7 +318,7 @@ module.exports = async function pass4(h) {
   await until(() => posts.length > pw0); await loaded(L); await sleep(1500);
   check('a rejected sign-in (the form comes back) offers nothing', (await S(`document.querySelector('#prompt').hidden || document.querySelector('#prompt').dataset.kind !== 'login'`)) === true
     && posts.slice(pw0).some(p => p.url === '/login?wrong'));
-  const vbin = path.join(userData, 'vault.bin');
+  const vbin = path.join(pdir, 'vault.bin');
   check('vault.bin is encrypted and owner-only', fs.existsSync(vbin) && (fs.statSync(vbin).mode & 0o777) === 0o600 && !fs.readFileSync(vbin).includes(PW) && !fs.readFileSync(vbin).includes('ann@x.test'));
   const posted = posts.length;
   await S(`dot.nav.go(${JSON.stringify(BASE + '/pay')})`); await loaded(L); await sleep(400);

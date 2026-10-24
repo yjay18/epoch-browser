@@ -1,9 +1,11 @@
 // Session restore: which tabs were open (URL only), which one was active, per space. Main process, no Electron.
-// OWNER: SPACES builder (pass 3). Contract: ARCHITECTURE.md 13.4 and 14.6. Never stores titles, favicons, history, form data or cookies.
+// OWNER: SPACES builder (pass 3); PROFILES-CORE in pass 4.5. Contract: ARCHITECTURE.md 13.4, 14.6 and 17.3.7.
+// Never stores titles, favicons, history, form data or cookies. Pass 4.5: one file per profile folder, keyed by that
+// profile's space ids (the ids argument; pass 3's four names when omitted).
 const fs = require('node:fs');
 const path = require('node:path');
 const { normalizeInput, isAllowedUrl, isSettingsUrl, HOME_URL, HOME_LABEL } = require('./tabs');
-const { NAMES, isSpace } = require('./spaces');
+const { NAMES } = require('./spaces');
 
 const FILE = 'session.json';
 const MAX_TABS = 50;
@@ -50,35 +52,43 @@ function save(dir, list) {
 // ---- pass 3 (14.6): per-space restore. main.js calls only loadAll / saveAll. ----
 // File v2: {"v":2,"current":"work","spaces":{"home":{"tabs":[{"url":"dot://home","active":false}]},"work":{…}}}
 
+/** The profile's space ids (spaces.of(P).ids()); pass 3's four when omitted. Home first when it is one of them. */
+const known = ids => (Array.isArray(ids) && ids.length && ids.every(x => typeof x === 'string') ? ids : NAMES);
+const first = ids => (ids.includes('home') ? 'home' : ids[0]);
+
 /**
- * A v1 file loads as the home space. Unknown space names are dropped, spaces with no saved tabs left out, a bad
- * `current` becomes home. Any read error -> a fresh start; the file is left alone (no .bad rename, 14.11).
+ * A v1 file loads as the home space (else the first). Unknown space ids are dropped, spaces with no saved tabs left
+ * out, a bad `current` becomes the first space. Any read error -> a fresh start; the file is left alone (14.11).
+ * @param {string} dir the profile's folder  @param {string[]} [ids] its space ids
  * @returns {{ current: string, spaces: Object<string, {url:string, active:boolean}[]> }}
  */
-function loadAll(dir) {
-  const data = readFile(dir), spaces = {};
+function loadAll(dir, ids) {
+  const names = known(ids), data = readFile(dir), spaces = {};
   if (data && data.v === 1) {
     const home = clean(data.tabs);
-    return { current: 'home', spaces: home.length ? { home } : {} };
+    return { current: first(names), spaces: home.length ? { [first(names)]: home } : {} };
   }
-  if (!data || data.v !== 2 || !data.spaces || typeof data.spaces !== 'object') return { current: 'home', spaces };
-  for (const name of NAMES) { // only known names, in the fixed order; never walks the parsed object's own keys
+  if (!data || data.v !== 2 || !data.spaces || typeof data.spaces !== 'object') return { current: first(names), spaces };
+  for (const name of names) { // only known ids, in the profile's order; never walks the parsed object's own keys
     const s = Object.hasOwn(data.spaces, name) ? data.spaces[name] : null;
     if (!s || !Array.isArray(s.tabs) || !s.tabs.length) continue;
     const list = clean(s.tabs);
     if (list.length) spaces[name] = list;
   }
-  return { current: isSpace(data.current) ? data.current : 'home', spaces };
+  return { current: names.includes(data.current) ? data.current : first(names), spaces };
 }
 
-/** @param {{current:string, spaces:Object<string,{tabs:{id:number,url:string}[], activeId:number|null}>}} all  tabs.listAll(). Synchronous (runs in win 'close'). */
-function saveAll(dir, { current, spaces = {} }) {
-  const out = {};
-  for (const name of NAMES) {
+/**
+ * @param {{current:string, spaces:Object<string,{tabs:{id:number,url:string}[], activeId:number|null}>}} all  a TabManager's listAll().
+ * @param {string[]} [ids] the profile's space ids. Synchronous (runs in win 'close').
+ */
+function saveAll(dir, { current, spaces = {} }, ids) {
+  const names = known(ids), out = {};
+  for (const name of names) {
     const tabs = Object.hasOwn(spaces, name) ? keep(spaces[name]) : [];
     if (tabs.length) out[name] = { tabs };
   }
-  writePrivate(path.join(dir, FILE), JSON.stringify({ v: 2, current: isSpace(current) ? current : 'home', spaces: out }));
+  writePrivate(path.join(dir, FILE), JSON.stringify({ v: 2, current: names.includes(current) ? current : first(names), spaces: out }));
 }
 
 module.exports = { load, save, loadAll, saveAll, writePrivate };
@@ -153,6 +163,28 @@ if (require.main === module) {
     // saveAll copes with a bad current and unknown spaces
     saveAll(dir, { current: 'nope', spaces: { nope: { activeId: 1, tabs: [{ id: 1, url: 'https://n.com/' }] } } });
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { v: 2, current: 'home', spaces: {} });
+
+    // ---- pass 4.5 (17.3.7): a profile's own space ids, one file per profile folder
+    const ids = ['home', 'sa1b2c3d'], pa = path.join(dir, 'pa'), pb = path.join(dir, 'pb');
+    fs.mkdirSync(pa); fs.mkdirSync(pb);
+    saveAll(pa, { current: 'sa1b2c3d', spaces: {
+      home: { activeId: 1, tabs: [{ id: 1, url: HOME_LABEL }] },
+      sa1b2c3d: { activeId: 3, tabs: [{ id: 2, url: HOME_LABEL }, { id: 3, url: 'https://garden.example/' }] },
+      work: { activeId: 4, tabs: [{ id: 4, url: 'https://w.example/' }] } } }, ids);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(pa, FILE), 'utf8')), { v: 2, current: 'sa1b2c3d', spaces: {
+      home: { tabs: [{ url: HOME_LABEL, active: true }] },
+      sa1b2c3d: { tabs: [{ url: HOME_LABEL, active: false }, { url: 'https://garden.example/', active: true }] } } }, 'a space the profile lacks is not saved');
+    assert.deepStrictEqual(loadAll(pa, ids), { current: 'sa1b2c3d', spaces: {
+      home: [{ url: HOME_URL, active: true }], sa1b2c3d: [{ url: HOME_URL, active: false }, { url: 'https://garden.example/', active: true }] } });
+    assert.deepStrictEqual(loadAll(pb, ids), { current: 'home', spaces: {} }, 'profiles never read each other\'s file');
+    assert.deepStrictEqual(loadAll(pa, ['home']), { current: 'home', spaces: { home: [{ url: HOME_URL, active: true }] } }, 'unknown ids dropped');
+    // a profile without a home space: v1 and a bad current land in its first space
+    fs.writeFileSync(path.join(pb, FILE), JSON.stringify({ v: 1, tabs: [{ url: 'https://one.example/' }] }));
+    assert.deepStrictEqual(loadAll(pb, ['sx']), { current: 'sx', spaces: { sx: [{ url: HOME_URL, active: true }, { url: 'https://one.example/', active: false }] } });
+    saveAll(pb, { current: 'nope', spaces: {} }, ['sx']);
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(pb, FILE), 'utf8')).current, 'sx');
+    // a bad ids argument means pass 3's four
+    assert.deepStrictEqual(loadAll(pa, 'home').spaces, { home: [{ url: HOME_URL, active: true }] });
     console.log('session self-check ok');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }

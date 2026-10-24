@@ -34,19 +34,21 @@ function shouldBlock(reqUrl, topUrl, { list, enabled, exceptions = [] } = {}) {
   return false;
 }
 
-/** Session hook (webRequest.onBeforeRequest), IPC (shell): blocker:toggle-site. */
+/** Session hook (webRequest.onBeforeRequest, each session with its own profile's settings), IPC (shell): blocker:toggle-site. */
 function register(ctx) {
   const settings = require('./settings-store'), tabs = require('./tabs'), spaces = require('./spaces');
   let list = new Set();
   try { list = parseList(fs.readFileSync(P.BLOCKLIST_FILE, 'utf8')); }
   catch (e) { process.stderr.write(`blocklist not loaded: ${e.code || 'error'}\n`); }
-  let cfg = settings.get('blocker');
-  settings.onChange(key => { if (key === 'blocker') cfg = settings.get('blocker'); });
+  const cfgs = new Map(); // profile id -> its 'blocker' setting (read once, refreshed on change: requests are many)
+  const cfgOf = Pr => { const k = Pr ? Pr.id : ''; if (!cfgs.has(k)) cfgs.set(k, Pr ? settings.of(Pr).get('blocker') : settings.get('blocker')); return cfgs.get(k); };
+  if (settings.onAnyChange) settings.onAnyChange((Pr, key) => { if (key === 'blocker') cfgs.delete(Pr.id); });
 
-  spaces.onSession(ses => ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (d, cb) => {
+  spaces.onSession((ses, _space, Pr) => ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (d, cb) => {
     if (d.resourceType === 'mainFrame') return cb({});
     let top = '';
     try { top = d.webContents && !d.webContents.isDestroyed() ? d.webContents.getURL() : ''; } catch {}
+    const cfg = cfgOf(Pr);
     if (shouldBlock(d.url, top || d.referrer || '', { list, enabled: cfg.enabled, exceptions: cfg.exceptions })) {
       if (d.webContentsId != null) tabs.noteBlocked(d.webContentsId);
       return cb({ cancel: true });
@@ -55,18 +57,20 @@ function register(ctx) {
   }));
 
   // Flip blocking for the active tab's site (an exception means nothing is blocked there), then reload it.
-  ctx.handle('blocker:toggle-site', () => {
-    const id = tabs.activeId(), wc = id == null ? null : tabs.wcOf(id);
+  ctx.handle('blocker:toggle-site', (_p, { profile } = {}) => {
+    const m = profile ? tabs.of(profile) : tabs, store = profile ? settings.of(profile) : settings;
+    const id = m ? m.activeId() : null, wc = id == null ? null : m.wcOf(id);
     const site = siteOf(wc ? wc.getURL() : '');
     if (!site) return { ok: false, error: 'no-page', message: 'open a web page first' };
-    const cur = settings.get('blocker'), excepted = cur.exceptions.includes(site);
+    const cur = store.get('blocker'), excepted = cur.exceptions.includes(site);
     // with blocking off everywhere, a per-site flip would change nothing anyone can see: say so instead
     if (!cur.enabled) return { ok: false, error: 'blocking-off', message: 'blocking is off in settings' };
     const exceptions = excepted ? cur.exceptions.filter(s => s !== site) : [...cur.exceptions, site];
-    const r = settings.set('blocker', { ...cur, exceptions });
+    const r = store.set('blocker', { ...cur, exceptions });
     if (!r.ok) return r;
-    cfg = settings.get('blocker');
-    tabs.reload(id);
+    cfgs.delete(profile ? profile.id : '');
+    const cfg = store.get('blocker');
+    m.reload(id);
     return { ok: true, site, blocking: cfg.enabled && excepted };
   });
 }

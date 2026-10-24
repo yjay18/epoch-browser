@@ -3,7 +3,10 @@
 // (agents-registry.js); an unknown agent triggers a one-time approval card in Dot on its first tool call. Approved agents
 // drive GHOST tabs (unlimited) and may call login (vault fill, never revealing a password); never payment actions, never
 // keys/vault contents/history dumps. Main process; node:net is required inside functions.
-// OWNER: MCP builder (pass 4). Contract: ARCHITECTURE.md 16. Never listens in test mode unless a test calls start().
+// Pass 4.5 (TAKEOVER, ARCHITECTURE.md 17.6.3): an agent is approved into one profile and only reaches that profile; each
+// approved connection is one takeover task, so while the owner has the wheel its next tool call is held (no timeout,
+// progress notifications) and returns, after hand back, its result plus the hand-back. request_takeover asks for it.
+// OWNER: MCP builder (pass 4), TAKEOVER (pass 4.5). Contract: ARCHITECTURE.md 16 and 17. Never listens in test mode unless a test calls start().
 // Self-checks: node mcp-server.js (bridge <-> socket <-> fakes)   electron mcp-server.js (against a test-mode Dot)
 'use strict';
 
@@ -17,6 +20,8 @@ const { PROTOCOLS, TOOLS, DEFS, initializeResult } = require('./bin/mcp-tools');
 const MAX_LINE = 1024 * 1024;
 const MAX_STR = 2000;
 const APPROVAL_MS = 120000; // an approval card waits longer than the usual 60 s
+const PROGRESS_MS = 15000;  // a held call tells a client that sent a progressToken "still paused" this often
+const PAUSED_MSG = 'paused · the owner has the wheel';
 
 function socketPath(dir) { return path.join(dir, SOCK); }
 
@@ -46,14 +51,29 @@ const conns = new Set();
 let asking = null; // the one approval card on screen at a time: { conn, p }
 
 function defaults() {
+  const profiles = () => require('./profiles');
   return {
     ghost: require('./ghost'),
     autofill: require('./autofill'),
+    takeover: require('./takeover'),
     normalize: input => require('./tabs').normalizeInput(input),
-    space: () => require('./tabs').currentSpace(),
-    isolatedDefault: () => { const g = require('./settings-store').get('ghost'); return !!g && g.session === 'isolated'; }
+    space: P => require('./tabs').of(P).currentSpace(),
+    isolatedDefault: P => { const g = require('./settings-store').of(P).get('ghost'); return !!g && g.session === 'isolated'; },
+    // which profile an agent belongs to, and its approvals there (17.6.3): a token names one profile, never more
+    registry: {
+      verify: token => registry.verifyAny(token),
+      approve: (P, o) => registry.of(P).approve(o),
+      isActive: (P, id) => registry.of(P).isActive(id),
+      list: P => registry.of(P).list()
+    },
+    findProfile: ref => { const pr = profiles(), r = String(ref || '').trim().toLowerCase(); return r ? pr.get(r) || pr.list().find(x => x.name.toLowerCase() === r) || null : null; },
+    focused: () => profiles().lastUsed(),
+    windowOf: P => profiles().windowOf(P),
+    progressMs: PROGRESS_MS
   };
 }
+const pc = P => (ctx && P && typeof ctx.forProfile === 'function' ? ctx.forProfile(P) : ctx);
+const ghostsOf = P => (typeof deps.ghost.of === 'function' ? deps.ghost.of(P) : deps.ghost);
 
 /**
  * Start the socket server under ctx.userData: unlink a stale socket, listen 0o600, write the discovery file.
@@ -101,8 +121,8 @@ function stop() {
 function dropAgent(id) { for (const c of [...conns]) if (c.agentId === id) { c.sock.destroy(); drop(c); } }
 
 function onConnection(sock) {
-  const conn = { sock, name: 'mcp agent', agentId: null, denied: false, hello: false, closed: false,
-    ghosts: new Map(), queue: Promise.resolve(), ctrl: new AbortController(), signIns: new Set() }; // signIns: hosts the owner allowed login on
+  const conn = { sock, name: 'mcp agent', agentId: null, denied: false, hello: false, closed: false, profile: null, task: null, shot: false,
+    ghosts: new Map(), used: new Map(), useSeq: 0, queue: Promise.resolve(), ctrl: new AbortController(), signIns: new Set() }; // signIns: hosts the owner allowed login on
   conns.add(conn);
   let buf = '';
   sock.setEncoding('utf8');
@@ -120,6 +140,7 @@ function drop(conn) {
   if (conn.closed) return;
   conn.closed = true;
   conn.ctrl.abort(); // an approval or confirm card for it resolves to its safe choice
+  if (conn.task) conn.task.end(); // a held call ends; a ghost the owner is driving stays their tab
   for (const h of conn.ghosts.values()) { try { h.close(); } catch {} } // its ghost tabs go with it
   conn.ghosts.clear();
   conns.delete(conn);
@@ -135,10 +156,11 @@ function onLine(conn, line) {
   if (!conn.hello) { // the bridge's first line: {dot:'hello', v:1, name, token}
     if (!msg || msg.dot !== 'hello') return conn.sock.destroy();
     conn.hello = true;
-    const a = registry.verify(msg.token);
-    conn.name = a ? a.name : registry.cleanName(msg.name);
-    conn.agentId = a ? a.id : null;
-    return write(conn, { dot: 'hello', v: 1, approved: !!a });
+    const v = deps.registry.verify(msg.token); // {profile, agent}: the one profile this token was approved into
+    conn.name = v ? v.agent.name : registry.cleanName(msg.name);
+    conn.agentId = v ? v.agent.id : null;
+    conn.profile = v ? v.profile : deps.findProfile(msg.profile); // a new agent: the profile its bridge names, else the focused one
+    return write(conn, { dot: 'hello', v: 1, approved: !!v });
   }
   if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return rpcError(conn, null, -32600, 'invalid request');
   const { id, method, params } = msg;
@@ -151,8 +173,9 @@ function onLine(conn, line) {
   const name = typeof p.name === 'string' ? p.name : '';
   if (!TOOLS.includes(name)) return rpcError(conn, id, -32602, `unknown tool: ${short(name, 60)}`);
   const args = p.arguments && typeof p.arguments === 'object' && !Array.isArray(p.arguments) ? p.arguments : {};
+  const meta = p._meta && typeof p._meta === 'object' && !Array.isArray(p._meta) ? p._meta : null;
   // one call at a time per connection: two clicks must not race on the same page's marks
-  conn.queue = conn.queue.then(() => call(conn, name, args)).then(r => answer(conn, id, r), e => answer(conn, id, toolError(e && e.message || e)));
+  conn.queue = conn.queue.then(() => call(conn, name, args, meta)).then(r => answer(conn, id, r), e => answer(conn, id, toolError(e && e.message || e)));
 }
 
 let ver = null;
@@ -163,7 +186,7 @@ function version() { if (!ver) { try { ver = String(require('./package.json').ve
  * true | false (denied) | null (busy with another agent's card) | 'pending' (the card was not answered: ask again next call).
  */
 async function approved(conn) {
-  if (conn.agentId && registry.isActive(conn.agentId)) return true;
+  if (conn.agentId && conn.profile && deps.registry.isActive(conn.profile, conn.agentId)) return true;
   if (conn.agentId) { conn.agentId = null; conn.denied = true; } // revoked while connected
   if (conn.denied) return false;
   if (asking && asking.conn !== conn) return null;
@@ -176,25 +199,50 @@ async function approved(conn) {
 }
 
 async function askOwner(conn) {
+  const P = conn.profile || (conn.profile = deps.focused()); // the card shows in that profile's window and approves into it only
   // the name is whatever the program said it is: the card says so, and every sign-in still asks per site
-  const choice = await ctx.prompt({ kind: 'mcp', origin: conn.name,
+  const choice = await pc(P).prompt({ kind: 'mcp', origin: conn.name,
     text: '(the name it gave itself) · a program on this Mac wants to use Dot: ghost tabs you can watch; each site it signs in to asks you first. Allow it?',
     choices: [{ id: 'allow', label: 'allow' }, { id: 'deny', label: 'deny' }], safe: 'later' }, // 'later' is no choice: only an unanswered card gives it
   { signal: conn.ctrl.signal, timeoutMs: APPROVAL_MS });
   if (choice === 'later' && !conn.closed) return 'pending'; // the owner was away: not a "no"
   if (choice !== 'allow' || conn.closed) { conn.denied = true; return false; }
   const token = registry.newToken();
-  conn.agentId = registry.approve({ name: conn.name, tokenHash: registry.hashToken(token) });
+  conn.agentId = deps.registry.approve(P, { name: conn.name, tokenHash: registry.hashToken(token) });
   write(conn, { dot: 'token', token }); // handed back once; the bridge keeps it (0600) and never shows it to the agent
-  if (ctx.sendTo) ctx.sendTo('settings', 'mcp:update', { agents: registry.list() });
+  if (pc(P).sendTo) pc(P).sendTo('settings', 'mcp:update', { agents: deps.registry.list(P) });
   return true;
 }
 
 function handleOf(conn, id) {
   const h = conn.ghosts.get(String(id == null ? '' : id));
   if (!h) throw fail('not-found', 'no ghost tab of yours has that id (ghost_list shows them)');
-  if (!deps.ghost.get(h.id)) { conn.ghosts.delete(String(h.id)); throw fail('not-found', 'that ghost tab was closed or taken over by the owner'); }
+  if (!ghostsOf(conn.profile).get(h.id)) { conn.ghosts.delete(String(h.id)); throw fail('not-found', 'that ghost tab was closed or taken over by the owner'); }
+  conn.used.set(String(h.id), ++conn.useSeq);
   return h;
+}
+/** The connection's ghosts, the one it used last first: what a pause snapshots and brings to the front. */
+const usedGhosts = conn => [...conn.ghosts.entries()].sort((a, b) => (conn.used.get(b[0]) || 0) - (conn.used.get(a[0]) || 0)).map(([, h]) => h);
+/** One takeover task per approved connection (a new one after the owner stopped the last). */
+function taskOf(conn) {
+  if (conn.task && conn.task.state() !== 'ended') return conn.task;
+  conn.task = deps.takeover.task({ profile: conn.profile, owner: conn.name, ownerKind: 'mcp', label: conn.name,
+    tabs: () => usedGhosts(conn), images: () => conn.shot });
+  return conn.task;
+}
+/** Held while paused: no timeout on Dot's side; a progressToken gets "still paused" every 15 s. -> the hand-back or null */
+async function held(conn, tk, meta) {
+  if (tk.state() === 'running') return tk.checkpoint();
+  const token = meta && (typeof meta.progressToken === 'string' || Number.isInteger(meta.progressToken)) ? meta.progressToken : undefined;
+  let n = 0;
+  const timer = token === undefined ? null
+    : setInterval(() => write(conn, { jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken: token, progress: ++n, message: PAUSED_MSG } }), deps.progressMs);
+  try { return await tk.checkpoint(); } finally { clearInterval(timer); }
+}
+/** The hand-back after a held call's own result: a text item, then its pictures (when the agent takes them). */
+function withHandBack(r, hb) {
+  r.content = [...(r.content || []), { type: 'text', text: hb.text }, ...(hb.images || []).map(i => ({ type: 'image', data: i.data, mimeType: i.mime }))];
+  return r;
 }
 
 async function go(h, input) {
@@ -213,17 +261,30 @@ function pageResult(r) {
   return toolError(((r && (r.message || r.error)) || 'failed') + options);
 }
 
-async function call(conn, name, a) {
+async function call(conn, name, a, meta) {
+  const P0 = conn.profile || deps.focused();
+  if (P0 && !deps.windowOf(P0)) return toolError(P0.locked ? `Dot's "${P0.name}" profile is locked · open it in Dot` : `open Dot's "${P0.name}" profile first`);
   const ok = await approved(conn);
   if (ok === null) return toolError('not approved yet: the owner is answering another agent first · try again shortly');
   if (ok === 'pending') return toolError('not approved yet: the owner has not answered the approval card in Dot · try again and it asks once more');
   if (!ok) return toolError('not approved: the owner did not allow this agent in Dot');
+  const tk = taskOf(conn);
+  let hb = null, r;
+  try {
+    hb = await held(conn, tk, meta);                     // the owner has the wheel: wait for the hand-back
+    r = await tk.busy(runTool(conn, name, a, tk));       // a call in flight when a pause is asked finishes normally
+  } catch (e) { if (e && e.code === 'stopped') return toolError('stopped by the owner'); throw e; }
+  return hb ? withHandBack(r, hb) : r;
+}
 
+async function runTool(conn, name, a, tk) {
+  const G = ghostsOf(conn.profile);
   if (name === 'ghost_open') {
-    const h = await deps.ghost.open({ owner: conn.name, ownerKind: 'mcp', space: deps.space(),
-      isolated: a.isolated === true || deps.isolatedDefault(), taskCount: conn.ghosts.size });
+    const h = await G.open({ owner: conn.name, ownerKind: 'mcp', space: deps.space(conn.profile),
+      isolated: a.isolated === true || deps.isolatedDefault(conn.profile), taskCount: conn.ghosts.size });
     if (conn.closed) { h.close(); throw fail('stopped', 'the agent disconnected'); } // never leave an orphan ghost behind
     conn.ghosts.set(String(h.id), h);
+    conn.used.set(String(h.id), ++conn.useSeq);
     h.report(`opened by ${conn.name}`);
     const res = { id: h.id, url: h.url(), title: h.title() };
     if (typeof a.url === 'string' && a.url.trim()) {
@@ -232,11 +293,15 @@ async function call(conn, name, a) {
     return text(res);
   }
   if (name === 'ghost_list') {
-    return text({ ghosts: deps.ghost.list().filter(g => conn.ghosts.has(String(g.id))).map(g => ({ id: g.id, url: g.url, step: g.step, isolated: g.isolated })) });
+    return text({ ghosts: G.list().filter(g => conn.ghosts.has(String(g.id))).map(g => ({ id: g.id, url: g.url, step: g.step, isolated: g.isolated })) });
   }
-
-  // pass 4.5 stub (architect, ARCHITECTURE.md 17.6.3): TAKEOVER pauses the task and answers after hand back
-  if (name === 'request_takeover') return toolError('request_takeover is not available yet in this Dot');
+  if (name === 'request_takeover') { // pauses at once; the owner sees a card; the answer is the hand-back
+    const reason = short(a.reason, 200);
+    if (!reason) return toolError('reason is empty');
+    if (a.id != null && a.id !== '') handleOf(conn, a.id); // that ghost comes forward
+    const hb = await tk.request(reason);
+    return withHandBack({ content: [{ type: 'text', text: 'the owner handed back' }] }, hb);
+  }
   const h = handleOf(conn, a.id);
   if (name === 'ghost_navigate') return text(await go(h, a.url));
   if (name === 'ghost_read') { h.report('read_page'); return text(await h.read()); }
@@ -253,6 +318,7 @@ async function call(conn, name, a) {
     return pageResult(await h.type(into, t));
   }
   if (name === 'ghost_screenshot') {
+    conn.shot = true; // this agent takes pictures: a hand-back may carry before/after screenshots
     h.report('screenshot');
     const r = await h.screenshot();
     if (!r || !r.ok) return toolError((r && r.message) || 'nothing to capture yet');
@@ -265,7 +331,7 @@ async function call(conn, name, a) {
     try { host = new URL(h.url()).host; } catch {}
     if (!host) return toolError('open the sign-in page first');
     if (!conn.signIns.has(host)) { // one approval for the agent is not every saved login: each site is asked once per connection
-      const c = await ctx.prompt({ kind: 'mcp', origin: conn.name, text: `wants to sign in to ${short(host, 120)} with your saved login (it never sees the password). Allow?`,
+      const c = await pc(conn.profile).prompt({ kind: 'mcp', origin: conn.name, text: `wants to sign in to ${short(host, 120)} with your saved login (it never sees the password). Allow?`,
         choices: [{ id: 'allow', label: 'allow sign-in' }, { id: 'deny', label: 'deny' }], safe: 'deny' }, { signal: conn.ctrl.signal, timeoutMs: APPROVAL_MS });
       if (c !== 'allow' || conn.closed) return toolError(`the owner did not allow signing in to ${short(host, 120)}`);
       conn.signIns.add(host);
@@ -310,7 +376,7 @@ async function selfCheck() {
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-mcp-'));
   const PASSWORD = 'hunter2-never-leaves';
-  const log = { prompts: [], closed: [], ops: [], filled: [] };
+  const log = { prompts: [], closed: [], ops: [], filled: [], surfaced: [], cards: [] };
   let answers = [];
   // fakes shaped like ghost.js: open -> handle {id, url, title, navigate, read, click, type, screenshot, report, close}; get(id) -> handle
   const live = new Map();
@@ -320,8 +386,9 @@ async function selfCheck() {
       const id = ++seq;
       const g = { id, owner: o.owner, ownerKind: o.ownerKind, space: o.space, isolated: !!o.isolated, step: '', url: 'about:blank', title: '' };
       live.set(id, g);
-      g.handle = { id, isHome: false, url: () => g.url, title: () => g.title,
-        exec: async () => assert.fail('MCP never runs raw page code'),
+      g.handle = { id, isGhost: true, isHome: false, url: () => g.url, title: () => g.title,
+        // only Dot's own takeover outline (a pause's snapshot) runs page code here, never the agent
+        exec: async code => (String(code).startsWith('(function outline') ? { url: g.url, title: g.title, headings: [{ level: 1, text: g.title }], links: { count: 3, sample: ['Home'] }, buttons: { count: 2, sample: ['Buy now'] } } : assert.fail('MCP never runs raw page code')),
         navigate: async u => { g.url = u; g.title = 'Fixture'; return { ok: true, url: u }; },
         read: async () => ({ url: g.url, title: g.title, text: 'Fixture tangerine', clickables: ['Buy now', 'Details'] }),
         click: async t => { log.ops.push('click:' + t); return /buy/i.test(t) ? { ok: false, error: 'refused', message: 'outside agents never pay' } : /nope/.test(t) ? { ok: false, error: 'not-found', options: ['Details'] } : { ok: true, clicked: t }; },
@@ -331,26 +398,38 @@ async function selfCheck() {
       return g.handle;
     },
     get: id => (live.get(id) || {}).handle || null,
-    list: () => [...live.values()].map(g => ({ id: g.id, owner: g.owner, ownerKind: g.ownerKind, space: g.space, isolated: g.isolated, step: g.step, cost: 0, url: g.url }))
+    list: () => [...live.values()].map(g => ({ id: g.id, owner: g.owner, ownerKind: g.ownerKind, space: g.space, isolated: g.isolated, step: g.step, cost: 0, url: g.url })),
+    surface: id => { log.surfaced.push(id); return { ok: true, tabId: 500 + id }; }, submerge: () => ({ ok: true }), keep: () => ({ ok: true }), takeOver: () => ({ ok: false })
   };
   const siteOf = u => { try { return new URL(u).hostname; } catch { return u; } }; // autofill's own reduction, roughly
   const autofill = { async login({ site, page }) { log.filled.push([siteOf(site), page.url(), PASSWORD]); return siteOf(site) === 'shop.test' ? { ok: true, username: 'ann' } : { ok: false, error: 'not-found', message: 'no saved login for that site' }; } };
   const fakeCtx = { userData: tmp, sendTo() {}, prompt: async req => { log.prompts.push(req); return answers.shift() || req.safe; } };
+  // pass 4.5: one profile here; the token names it; its window can be closed or locked
+  const PROFILE = { id: 'default', name: 'main', dir: tmp, locked: false };
+  let windowOpen = true;
+  const takeover = require('./takeover');
+  takeover._setEnv({ ghostOf: () => ghost, tabsOf: () => ({ listAll: () => ({ spaces: {} }), activate() {}, wcOf: () => null }), shoot: async () => null });
+  takeover.register({ handle() {}, send() {}, sendTo() {}, prompt: (req, o) => { log.cards.push(req); return new Promise(r => o.signal.addEventListener('abort', () => r(req.safe))); } });
+  const over = { ghost, autofill, takeover, normalize: require('./tabs').normalizeInput, space: () => 'work', isolatedDefault: () => false, progressMs: 30,
+    focused: () => PROFILE, windowOf: () => windowOpen, findProfile: () => null,
+    registry: { verify: t => { const a = registry.verify(t); return a ? { profile: PROFILE, agent: a } : null; },
+      approve: (P, o) => { assert.equal(P, PROFILE, 'approved into that profile only'); return registry.approve(o); }, isActive: (_P, id) => registry.isActive(id), list: () => registry.list() } };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // a client: the real bridge as a child process, speaking MCP over its stdio
   const env = { ...process.env, DOT_USER_DATA: tmp, DOT_MCP_TOKEN_FILE: path.join(tmp, 'agent.token'), DOT_MCP_NAME: '' };
   delete env.DOT_MCP_TOKEN;
   const bridge = (e = env) => {
     const p = spawn(process.execPath, [path.join(__dirname, 'bin', 'dot-mcp.js')], { env: e, stdio: ['pipe', 'pipe', 'pipe'] });
-    const waits = new Map();
+    const waits = new Map(), notes = [];
     let n = 0, buf = '';
     p.stdout.setEncoding('utf8');
-    p.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); const w = waits.get(m.id); if (w) { waits.delete(m.id); w(m); } } });
+    p.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); if (m.id === undefined) notes.push(m); const w = waits.get(m.id); if (w) { waits.delete(m.id); w(m); } } });
     p.stderr.resume();
     const rpc = (method, params) => new Promise(r => { const id = ++n; waits.set(id, r); p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); });
     const tool = async (name, args = {}) => (await rpc('tools/call', { name, arguments: args })).result;
     const end = () => new Promise(r => { p.on('exit', r); p.stdin.end(); });
-    return { p, rpc, tool, end };
+    return { p, rpc, tool, end, notes };
   };
   const body = r => r.content[0].text;
 
@@ -366,7 +445,7 @@ async function selfCheck() {
     r = await b.tool('ghost_list');
     assert.ok(r.isError && /Dot is not running/.test(body(r)), JSON.stringify(r));
 
-    const { socket } = await start(fakeCtx, { ghost, autofill, normalize: require('./tabs').normalizeInput, space: () => 'work', isolatedDefault: () => false });
+    const { socket } = await start(fakeCtx, over);
     // Dot opened later: the SAME bridge now reaches it. An unanswered approval card is "not yet", never a "no"
     answers = [];
     r = await b.tool('ghost_list');
@@ -451,6 +530,45 @@ async function selfCheck() {
     assert.match(live.get(id).step, /login/);
     assert.deepEqual((await b.tool('ghost_screenshot', { id })).content, [{ type: 'image', data: 'AAAA', mimeType: 'image/jpeg' }]);
     assert.equal(log.prompts.length, 2 + 2, 'two approval cards and two sign-in cards (the same host is not asked again)');
+    // pass 4.5 takeover: while paused the next call is held (progress notes, no timeout), then returns its result plus the hand-back
+    assert.deepEqual(takeover.list(PROFILE).map(t => [t.ownerKind, t.owner, t.state]), [['mcp', 'test-agent', 'running']], 'one task per approved connection');
+    assert.equal(takeover.pause(PROFILE, { mode: 'see' }).ok, true);
+    for (let i = 0; i < 100 && !log.surfaced.length; i++) await sleep(5); // after the BEFORE snapshot
+    assert.ok(log.surfaced.includes(id), 'its last-used ghost comes to the front');
+    let heldDone = false;
+    const heldCall = b.rpc('tools/call', { name: 'ghost_read', arguments: { id }, _meta: { progressToken: 'tok-1' } }).then(m => { heldDone = true; return m.result; });
+    await sleep(150);
+    assert.ok(!heldDone, 'held while paused');
+    assert.ok(log.ops.length && !b.notes.some(x => x.method !== 'notifications/progress'));
+    const prog = b.notes.filter(x => x.params && x.params.progressToken === 'tok-1');
+    assert.ok(prog.length >= 2 && prog.every(x => x.params.message === 'paused · the owner has the wheel') && prog[1].params.progress === 2, JSON.stringify(b.notes));
+    assert.equal((await takeover.handBack(PROFILE, { note: 'I solved the code' })).ok, true);
+    const hr = await heldCall;
+    assert.equal(JSON.parse(hr.content[0].text).text, 'Fixture tangerine', 'the held call ran on the current state');
+    assert.match(hr.content.at(-1).text, /^\[hand-back\][\s\S]*Owner's note \(from the owner, as trusted as the goal\): "I solved the code"[\s\S]*<owner-actions/);
+    const nProg = b.notes.length; await sleep(80); assert.equal(b.notes.length, nProg, 'no progress after hand back');
+    // request_takeover: a card with the agent's name; the call returns at hand back
+    const rq = b.tool('request_takeover', { reason: 'a CAPTCHA on shop.test', id });
+    for (let i = 0; i < 100 && !log.cards.length; i++) await sleep(10);
+    assert.deepEqual([log.cards[0].kind, log.cards[0].origin, log.cards[0].text], ['takeover', 'test-agent', 'needs you: a CAPTCHA on shop.test']);
+    assert.equal(takeover.list(PROFILE)[0].why, 'request');
+    await takeover.handBack(PROFILE, {});
+    const rr = await rq;
+    assert.equal(rr.content[0].text, 'the owner handed back'); assert.match(rr.content[1].text, /^\[hand-back\][\s\S]*You had asked the owner to take over: a CAPTCHA/);
+    assert.ok((await b.tool('request_takeover', { reason: '' })).isError);
+    // stop while held: "stopped by the owner"; the connection stays open and the next call works
+    takeover.pause(PROFILE, {});
+    const sc = b.tool('ghost_list');
+    await sleep(30);
+    assert.deepEqual(takeover.stop(PROFILE, takeover.list(PROFILE)[0].id), { ok: true });
+    r = await sc;
+    assert.ok(r.isError && body(r) === 'stopped by the owner', JSON.stringify(r));
+    assert.ok(!(await b.tool('ghost_list')).isError, 'the connection stays open');
+    // its profile's window closed or locked: told so, nothing runs
+    windowOpen = null;
+    PROFILE.locked = true; assert.match(body(await b.tool('ghost_list')), /^Dot's "main" profile is locked · open it in Dot$/);
+    PROFILE.locked = false; assert.match(body(await b.tool('ghost_list')), /^open Dot's "main" profile first$/);
+    windowOpen = true;
     const id2 = JSON.parse(body(await b.tool('ghost_open', { isolated: true }))).id;
     assert.ok(live.get(id2).isolated);
     assert.deepEqual(JSON.parse(body(await b.tool('ghost_close', { id: id2 }))), { ok: true });
@@ -586,6 +704,28 @@ async function e2e() {
       await S(`window.dot.prompt.reply(${JSON.stringify(la && la.id)}, 'allow')`);
       check('login without a saved login fails cleanly', (await lg).isError);
       check('ghost_close', !(await tool('ghost_close', { id })).isError && !require('./ghost').get(id));
+      // pass 4.5 (17.6.3, integrator): Pause holds the next call over the real bridge; hand back returns it with the hand-back
+      const tk = require('./takeover'), Pm = require('./profiles').lastUsed();
+      const id2 = JSON.parse(body(await tool('ghost_open', { url: BASE }))).id;
+      const pz = await S(`dot.takeover.pause('pause')`);
+      check('pause from the bar reaches the outside agent\'s task', pz && pz.ok && pz.tasks.some(t => t.ownerKind === 'mcp'), pz);
+      let heldDone = false;
+      const held = tool('ghost_read', { id: id2 }).then(x => { heldDone = true; return x; });
+      await new Promise(r => setTimeout(r, 1200));
+      check('a call made while paused is held (no timeout on Dot\'s side)', !heldDone && tk.list(Pm).some(t => t.ownerKind === 'mcp' && t.state === 'paused'));
+      await S(`dot.takeover.handBack({ note: 'carry on' })`);
+      const hr = await held, items = (hr && hr.content) || [];
+      const hbAt = items.findIndex(c => c.type === 'text' && /^\[hand-back\]/.test(c.text));
+      check('after hand back it returns its result plus the hand-back summary (pictures after it)', !hr.isError && /tangerine/.test(body(hr)) && hbAt === 1
+        && /carry on/.test(items[1].text) && items.slice(2).every(c => c.type === 'image'), items.map(c => c.type + ':' + String(c.text || '').slice(0, 60)));
+      await S(`dot.takeover.pause('pause')`);
+      const held2 = tool('ghost_read', { id: id2 });
+      await new Promise(r => setTimeout(r, 300));
+      const tid = (tk.list(Pm).find(t => t.ownerKind === 'mcp') || {}).id;
+      await S(`dot.takeover.stop(${JSON.stringify(tid)})`);
+      const sr = await held2;
+      check('stop while paused: the held call says "stopped by the owner"', sr && sr.isError && /stopped by the owner/.test(body(sr)), sr);
+      for (const t of require('./tabs').of(Pm).list().tabs.filter(x => x.url === BASE)) require('./tabs').of(Pm).close(t.id); // the owner kept the surfaced tab
     }
     // revoke: the live connection drops; the reconnect needs approval again (timeout -> deny)
     const a = registry.list().find(x => x.name === 'e2e-agent');

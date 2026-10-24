@@ -1,8 +1,11 @@
 // Save-login detection + credential fill. MAIN fills username/password into the page's own fields; the model/renderer
 // only ever learns "signed in as <username>" or a failure reason — never the password, never card/payment fields.
-// Main process; Electron is required inside functions. OWNER: VAULT builder (pass 4). Contract: ARCHITECTURE.md 16.6.
-// Self-check: node autofill.js
+// Main process; Electron is required inside functions. OWNER: VAULT builder (pass 4); PROFILES-STORES in pass 4.5.
+// Contract: ARCHITECTURE.md 16.6 and 17.9. Per profile: every fill and save offer uses that profile's vault, settings,
+// window and 1Password switch (P from the tab hook, or the agent task's profile). Self-check: node autofill.js
 'use strict';
+
+const profiles = require('./profiles');
 
 // A page's submitted-credential capture lives in its own isolated world (WORLD) as window.__dotLastSubmit; main takes
 // it when the tab starts its next navigation or changes URL in-page. WORLD is not the agent's 1001, so no agent or MCP
@@ -19,7 +22,7 @@ const ANSWER_MS = 15000;    // after a sign-in submit: how long to wait for the 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 let ctx = null;
-const offering = new Set(); // tab ids with a save card waiting: one at a time per tab
+const offering = new Set(); // tab ids with a save card waiting: one at a time per tab (tab ids are unique across windows)
 const nonces = new WeakMap(); // WebContents -> the bridge event name its capture world answers on
 
 /** Would a submitted form look like a sign-in (a password field, no payment fields)? Pure. */
@@ -109,7 +112,12 @@ function inPage(op, a) {
 const PAGE_SRC = String(inPage);
 const src = (op, a = {}) => `(${PAGE_SRC})(${JSON.stringify(op)},${JSON.stringify({ pay: PAYMENT.source, user: USERNAME.source, ...a })})`;
 
-const enabled = () => { try { const v = require('./settings-store').get('vault'); return !(v && v.enabled === false); } catch { return true; } };
+// P's own stores and window (the shims answer with the module itself); without a profile, the deprecated module-level ones
+const ofP = (mod, P) => { const m = require(mod); return P && typeof m.of === 'function' ? m.of(P) : m; };
+const vaultOf = P => ofP('./vault', P);
+const tabsOf = P => ofP('./tabs', P);
+const pctx = P => (ctx && P && typeof ctx.forProfile === 'function' ? ctx.forProfile(P) : ctx);
+const enabled = P => { try { const v = ofP('./settings-store', P).get('vault'); return !(v && v.enabled === false); } catch { return true; } };
 const secure = url => { try { const u = new URL(url); return u.protocol === 'https:' || (u.protocol === 'http:' && LOOPBACK.has(u.hostname)); } catch { return false; } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const bridge = nonce => `(() => { const el = document.createElement('i');
@@ -118,32 +126,32 @@ const bridge = nonce => `(() => { const el = document.createElement('i');
 // ---------------------------------------------------------------------------------------------
 // Save offer
 
-/** On each main-frame load of a web tab: watch its navigations once, and hook this document's form submits. */
-function onNavigated(tabId, url) {
-  const tabs = require('./tabs');
-  const wc = tabs.wcOf(tabId);
-  if (!wc || !tabs.pageFor(tabId) || !/^https?:/i.test(String(url)) || !enabled()) return; // web tabs only, never internal pages
+/** On each main-frame load of a web tab of P's window: watch its navigations once, and hook this document's form submits. */
+function onNavigated(tabId, url, P = profiles.fallback()) {
+  const tabs = tabsOf(P);
+  const wc = tabs && tabs.wcOf(tabId);
+  if (!wc || !tabs.pageFor(tabId) || !/^https?:/i.test(String(url)) || !enabled(P)) return; // web tabs only, never internal pages
   if (!nonces.has(wc)) {
     nonces.set(wc, 'dot-' + require('node:crypto').randomBytes(12).toString('hex'));
     wc.on('did-start-navigation', (d, _u, inPlace, isMain) => { // Electron 45: details object; older: positional args
       const main = d && d.isMainFrame !== undefined ? d.isMainFrame : isMain;
       const same = d && d.isSameDocument !== undefined ? d.isSameDocument : inPlace;
-      if (main && !same) take(tabId, wc, true);
+      if (main && !same) take(tabId, wc, true, P);
     });
-    wc.on('did-navigate-in-page', (_e, _u, isMain) => { if (isMain) take(tabId, wc, false); }); // a single-page app's sign-in
-    wc.on('dom-ready', () => hook(wc));
+    wc.on('did-navigate-in-page', (_e, _u, isMain) => { if (isMain) take(tabId, wc, false, P); }); // a single-page app's sign-in
+    wc.on('dom-ready', () => hook(wc, P));
   }
-  hook(wc);
+  hook(wc, P);
 }
 
-function hook(wc) {
-  if (wc.isDestroyed() || !/^https?:/i.test(wc.getURL()) || !enabled()) return;
+function hook(wc, P) {
+  if (wc.isDestroyed() || !/^https?:/i.test(wc.getURL()) || !enabled(P)) return;
   wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: src('hook', { nonce: nonces.get(wc) }) }]).catch(() => {});
 }
 
 /** Read (and clear) a submitted login from the page, then offer to save it. early: at navigation start (the bridge). */
-async function take(tabId, wc, early) {
-  if (wc.isDestroyed() || offering.has(tabId) || !enabled()) return;
+async function take(tabId, wc, early, P) {
+  if (wc.isDestroyed() || offering.has(tabId) || !enabled(P)) return;
   let c, timer;
   try {
     if (early) { // a frame torn down mid-call may never answer: give up after 2 s
@@ -156,7 +164,7 @@ async function take(tabId, wc, early) {
   const fieldNames = Array.isArray(c.fieldNames) ? c.fieldNames.filter(n => typeof n === 'string').slice(0, 80) : [];
   if (!isLoginForm({ hasPassword: true, fieldNames })) return;
   if (await formBack(wc, c.origin)) return; // the site showed its sign-in form again: a wrong password is never offered
-  offerSave({ tabId, origin: c.origin, username: c.username.trim().slice(0, 256), password: c.password });
+  offerSave({ tabId, origin: c.origin, username: c.username.trim().slice(0, 256), password: c.password, profile: P });
 }
 
 /** After a sign-in submit, wait for the site's answer: true when the same site shows a password field again (rejected). */
@@ -177,25 +185,25 @@ async function formBack(wc, origin) {
  * The password stays in this closure (main) until the card settles. Never rejects.
  * @returns {Promise<'saved'|'updated'|'same'|'dismissed'|'skipped'|'failed'>}
  */
-async function offerSave({ tabId, origin, username = '', password } = {}) {
-  const vault = require('./vault');
-  if (!ctx || !password) return 'skipped';
+async function offerSave({ tabId, origin, username = '', password, profile = profiles.fallback() } = {}) {
+  const { siteKeyOf, isCard } = require('./vault'), vault = vaultOf(profile), pc = pctx(profile);
+  if (!pc || !password) return 'skipped';
   await vault.ready;
-  const site = vault.siteKeyOf(origin);
-  if (!site || vault.isCard(password) || vault.isCard(username)) return 'skipped'; // the vault never stores cards
+  const site = siteKeyOf(origin);
+  if (!site || isCard(password) || isCard(username)) return 'skipped'; // the vault never stores cards
   const known = vault.listFor(site).find(l => l.username === username);
   if (known && (await vault.secret(known.id)) === password) return 'same'; // e.g. Dot's own fill just submitted it
   offering.add(tabId);
   try {
     const who = username ? username.slice(0, 80) : 'this site';
-    const choice = await ctx.prompt({ kind: 'login', origin: site,
+    const choice = await pc.prompt({ kind: 'login', origin: site,
       text: known ? `update the saved password for ${who}?` : `save the password for ${who} in Dot?`,
       choices: [{ id: 'save', label: known ? 'update' : 'save' }, { id: 'not-now', label: 'not now' }], safe: 'not-now' });
     if (choice !== 'save') return 'dismissed';
     await vault.save({ origin, username, password });
     return known ? 'updated' : 'saved';
   } catch (e) { // no Keychain, vault full: nothing saved, nothing logged
-    if (e && e.code === 'locked' && ctx.notify) ctx.notify({ title: 'Dot · login vault', body: 'Not saved: the macOS Keychain did not unlock the vault · try again' });
+    if (e && e.code === 'locked' && pc.notify) pc.notify({ title: 'Dot · login vault', body: 'Not saved: the macOS Keychain did not unlock the vault · try again' });
     return 'failed';
   }
   finally { offering.delete(tabId); }
@@ -204,29 +212,30 @@ async function offerSave({ tabId, origin, username = '', password } = {}) {
 // ---------------------------------------------------------------------------------------------
 // AI / MCP sign-in
 
-async function credentialFor(site, username) {
-  const vault = require('./vault');
+async function credentialFor(site, username, P) {
+  const vault = vaultOf(P);
   await vault.ready;
   const l = vault.listFor(site).find(x => !username || x.username === username); // newest first
   if (l) { const password = await vault.secret(l.id); if (password) return { username: l.username, password }; }
-  const op = require('./onepassword');
-  return (await op.available()) ? op.fetchItem(site, username) : null;
+  const op = require('./onepassword'); // P: that profile's own 1Password switch (17.9)
+  return (await op.available(P)) ? op.fetchItem(site, username, P) : null;
 }
 
 /**
  * AI / MCP sign-in tool: Dot itself fills the vault credential (or 1Password's, when enabled) for `site` into the page's
  * fields and submits. The model gets back only "signed in as <username>" or a failure reason, never a password.
  * Refuses: another site than the page's, a non-https page, any form with payment fields.
- * @param {{ site:string, page:{url:()=>string, exec:(code:string)=>Promise<any>}, username?:string }} req
+ * @param {{ site:string, page:{url:()=>string, exec:(code:string)=>Promise<any>}, username?:string, profile?:object }} req
+ *   profile: the task's profile (its vault only); omitted = the fallback profile (deprecated, pass 4.5)
  * @returns {Promise<{ok:true, username:string, message:string}|{ok:false, error:string, message:string}>}
  */
-async function login({ site, page, username } = {}) {
-  const vault = require('./vault');
+async function login({ site, page, username, profile = profiles.fallback() } = {}) {
+  const vault = require('./vault'); // siteKeyOf only: pure
   const no = (error, message) => ({ ok: false, error, message });
   const asked = vault.siteKeyOf(typeof site === 'string' ? site.slice(0, 300) : '');
   if (!asked) return no('bad-input', 'name the site to sign in to, like example.com');
   if (!page || typeof page.exec !== 'function' || typeof page.url !== 'function') return no('no-page', 'there is no page to sign in on');
-  if (!enabled()) return no('refused', 'the login vault is turned off in settings');
+  if (!enabled(profile)) return no('refused', 'the login vault is turned off in settings');
   const want = typeof username === 'string' && username.trim() ? username.trim().slice(0, 256) : undefined;
   // the login is looked up for the PAGE's own host (the vault key); the named site only has to contain that page
   const key = vault.siteKeyOf(page.url());
@@ -242,7 +251,7 @@ async function login({ site, page, username } = {}) {
   let p = await run('probe');
   if (p && p.ok) p = p.payment ? { error: 'payment' } : !p.password && !p.username ? { error: 'no-form' } : p;
   if (!p || !p.ok) return why(p);
-  const cred = await credentialFor(key, want);
+  const cred = await credentialFor(key, want, profile);
   if (!cred) return no('not-found', `no saved login for ${key}${want ? ' as ' + want : ''}`);
   if (!p.password) { // two-step sign-in: the username page first, then wait for the password page on the same site
     if (!cred.username) return no('not-found', 'this page asks for a username first and the saved login has none');
@@ -271,7 +280,7 @@ function within(k, named) {
   return (h === nh || h.endsWith('.' + nh)) && (!np || np === p);
 }
 
-/** register(ctx): keeps ctx for ctx.prompt. No IPC of its own (save-offer uses the shared prompt card). */
+/** register(ctx): keeps ctx for each profile's prompt card. No IPC of its own (save-offer uses the shared prompt card). */
 function register(c) { ctx = c; }
 
 /**
@@ -290,8 +299,7 @@ function isSensitiveField(f) {
   return names.some(n => SECRET.test(n));
 }
 
-/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
- * PROFILES-STORES makes it a per-profile instance (profiles.scoped) with the same method names. */
+/** pass 4.5: autofill keeps no per-profile state (each call names its profile); of(P) stays for shim callers. */
 function of(_P) { return module.exports; }
 
 module.exports = { of, isSensitiveField, WORLD, PAYMENT, USERNAME, isLoginForm, onNavigated, offerSave, login, register, _src: src };
@@ -311,8 +319,16 @@ if (require.main === module) {
   const vault = require('./vault');
   const saved = [];
   let logins = [{ id: 'aaaaaaaaaaaaaaaa', site: 'example.com', origin: 'https://example.com', username: 'ann', at: 2 }];
-  Object.assign(vault, { ready: Promise.resolve(), listFor: s => logins.filter(l => l.site === vault.siteKeyOf(s)),
-    secret: async id => (/^[ab]{16}$/.test(id) ? PW : null), save: async l => { saved.push(l); } });
+  // profile A's vault holds the logins; profile B's is empty and its own (each call names its profile)
+  const PA = { id: 'a' }, PB = { id: 'b' }, bSaved = [];
+  const vaultA = { ready: Promise.resolve(), listFor: s => logins.filter(l => l.site === vault.siteKeyOf(s)),
+    secret: async id => (/^[ab]{16}$/.test(id) ? PW : null), save: async l => { saved.push(l); } };
+  const vaultB = { ready: Promise.resolve(), listFor: () => [], secret: async () => null, save: async l => { bSaved.push(l); } };
+  vault.of = P => (P.id === 'a' ? vaultA : vaultB);
+  require('./settings-store').of = () => ({ get: () => ({ enabled: true, onepassword: false }) });
+  require('./onepassword').available = async () => false;
+  const realLogin = login;
+  const loginA = req => realLogin({ profile: PA, ...req }); // the self-check below signs in as profile A
   // A fake page: answers each op from a script and records every snippet it was sent.
   const fakePage = (url, answers) => {
     const sent = [];
@@ -326,68 +342,77 @@ if (require.main === module) {
   (async () => {
     // refused before any page code runs: wrong site, plain http, no site
     let pg = fakePage('https://evil.test/login', {});
-    assert.equal((await login({ site: 'example.com', page: pg })).error, 'refused'); assert.equal(pg.sent.length, 0);
+    assert.equal((await loginA({ site: 'example.com', page: pg })).error, 'refused'); assert.equal(pg.sent.length, 0);
     pg = fakePage('http://example.com/login', {});
-    assert.equal((await login({ site: 'example.com', page: pg })).error, 'refused'); assert.equal(pg.sent.length, 0);
-    assert.equal((await login({ site: '', page: pg })).error, 'bad-input');
+    assert.equal((await loginA({ site: 'example.com', page: pg })).error, 'refused'); assert.equal(pg.sent.length, 0);
+    assert.equal((await loginA({ site: '', page: pg })).error, 'bad-input');
     // a payment form: refused, and the password never left main
     pg = fakePage('https://www.example.com/pay', { probe: { ok: true, password: true, username: true, payment: true } });
-    assert.deepEqual(await login({ site: 'example.com', page: pg }), { ok: false, error: 'refused', message: 'this form asks for payment details · Dot never fills those' });
+    assert.deepEqual(await loginA({ site: 'example.com', page: pg }), { ok: false, error: 'refused', message: 'this form asks for payment details · Dot never fills those' });
     assert.ok(pg.sent.every(s => !s.code.includes(PW)));
     // one-step: probe (no secret), then one fill; the result never carries the password
     pg = fakePage('https://www.example.com/login', { probe: { ok: true, password: true, username: true, payment: false }, fill: { ok: true, submitted: true } });
-    const r = await login({ site: 'https://example.com', page: pg });
+    const r = await loginA({ site: 'https://example.com', page: pg });
     assert.deepEqual(r, { ok: true, username: 'ann', message: 'signed in as ann' });
     assert.deepEqual(pg.sent.map(s => s.op), ['probe', 'fill']);
     assert.ok(!pg.sent[0].code.includes(PW) && pg.sent[1].code.includes(JSON.stringify(PW)), 'only the fill carries the value');
     // the page refusing at fill time (fields swapped to a payment form) is still a refusal
     pg = fakePage('https://example.com/login', { probe: { ok: true, password: true, username: true, payment: false }, fill: { ok: false, error: 'payment' } });
-    assert.equal((await login({ site: 'example.com', page: pg })).error, 'refused');
+    assert.equal((await loginA({ site: 'example.com', page: pg })).error, 'refused');
     // two-step: the username page (no password sent), then the password page
     pg = fakePage('https://example.com/signin', { probe: [{ ok: true, password: false, username: true, payment: false }, { ok: true, password: true, username: false, payment: false }],
       fill: [{ ok: true, submitted: true }, { ok: true, submitted: true }] });
-    assert.equal((await login({ site: 'example.com', page: pg })).ok, true);
+    assert.equal((await loginA({ site: 'example.com', page: pg })).ok, true);
     assert.deepEqual(pg.sent.map(s => s.op), ['probe', 'fill', 'probe', 'fill']);
     assert.ok(!pg.sent[1].code.includes(PW) && pg.sent[3].code.includes(PW));
     // no form, no page answer, no saved login (1Password off by default)
     pg = fakePage('https://example.com/', { probe: { ok: true, password: false, username: false, payment: false } });
-    assert.equal((await login({ site: 'example.com', page: pg })).error, 'not-found');
+    assert.equal((await loginA({ site: 'example.com', page: pg })).error, 'not-found');
     pg = fakePage('https://example.com/', { probe: null });
-    assert.equal((await login({ site: 'example.com', page: pg })).error, 'timeout');
+    assert.equal((await loginA({ site: 'example.com', page: pg })).error, 'timeout');
     pg = fakePage('https://example.com/', { probe: { ok: true, password: true, username: true, payment: false } });
-    assert.equal((await login({ site: 'example.com', page: pg, username: 'bob' })).error, 'not-found');
+    assert.equal((await loginA({ site: 'example.com', page: pg, username: 'bob' })).error, 'not-found');
     pg = fakePage('https://other.test/', { probe: { ok: true, password: true, username: true, payment: false } });
-    assert.equal((await login({ site: 'other.test', page: pg })).message, 'no saved login for other.test');
+    assert.equal((await loginA({ site: 'other.test', page: pg })).message, 'no saved login for other.test');
     // shared hosting: a login saved for alice.github.io is never filled on attacker.github.io, whatever site is named
     logins.push({ id: 'bbbbbbbbbbbbbbbb', site: 'alice.github.io', origin: 'https://alice.github.io', username: 'alice', at: 3 });
     const form = { probe: { ok: true, password: true, username: true, payment: false }, fill: { ok: true, submitted: true } };
     for (const s of ['attacker.github.io', 'github.io', 'https://attacker.github.io/login', 'alice.github.io']) {
       pg = fakePage('https://attacker.github.io/login', { ...form });
-      assert.equal((await login({ site: s, page: pg })).ok, false, s);
+      assert.equal((await loginA({ site: s, page: pg })).ok, false, s);
       assert.ok(!pg.sent.some(x => x.code.includes(PW)), 'the password never reached ' + s);
     }
     pg = fakePage('http://localhost:4000/login', { ...form });
     logins.push({ id: 'abababababababab', site: 'localhost:3000', origin: 'http://localhost:3000', username: 'dev', at: 4 });
-    assert.equal((await login({ site: 'localhost', page: pg })).error, 'not-found', 'another port is another site');
+    assert.equal((await loginA({ site: 'localhost', page: pg })).error, 'not-found', 'another port is another site');
     pg = fakePage('http://localhost:3000/login', { ...form });
-    assert.equal((await login({ site: 'localhost', page: pg })).ok, true, 'the saved host and port fill');
+    assert.equal((await loginA({ site: 'localhost', page: pg })).ok, true, 'the saved host and port fill');
     logins.splice(1);
+
+    // profile B never fills A's login, even on the same page
+    pg = fakePage('https://www.example.com/login', { probe: { ok: true, password: true, username: true, payment: false }, fill: { ok: true, submitted: true } });
+    assert.deepEqual(await realLogin({ site: 'example.com', page: pg, profile: PB }), { ok: false, error: 'not-found', message: 'no saved login for example.com' });
+    assert.ok(!pg.sent.some(x => x.code.includes(PW)), 'A\'s password never reached B\'s page');
 
     // save offer: a card with the site + username, password kept in main; known login with the same password: no card
     const asked = [];
     let answer = 'save';
-    register({ prompt: async req => { asked.push(req); return answer; } });
-    assert.equal(await offerSave({ tabId: 1, origin: 'https://example.com', username: 'ann', password: PW }), 'same');
+    register({ prompt: async req => { asked.push(req); return answer; }, forProfile: P => ({ prompt: async req => { asked.push({ ...req, to: P.id }); return answer; } }) });
+    assert.equal(await offerSave({ profile: PA, tabId: 1, origin: 'https://example.com', username: 'ann', password: PW }), 'same');
     assert.equal(asked.length, 0);
-    assert.equal(await offerSave({ tabId: 1, origin: 'https://example.com', username: 'ann', password: 'changed' }), 'updated');
+    assert.equal(await offerSave({ profile: PA, tabId: 1, origin: 'https://example.com', username: 'ann', password: 'changed' }), 'updated');
     assert.equal(asked[0].kind, 'login'); assert.equal(asked[0].origin, 'example.com'); assert.equal(asked[0].safe, 'not-now');
     assert.ok(!JSON.stringify(asked).includes('changed'), 'the card never shows the password');
-    assert.equal(await offerSave({ tabId: 2, origin: 'https://new.test', username: 'zed', password: 'pw' }), 'saved');
+    assert.equal(await offerSave({ profile: PA, tabId: 2, origin: 'https://new.test', username: 'zed', password: 'pw' }), 'saved');
     assert.deepEqual(saved.map(s => s.username), ['ann', 'zed']);
     answer = 'not-now';
-    assert.equal(await offerSave({ tabId: 2, origin: 'https://new.test', username: 'amy', password: 'pw' }), 'dismissed');
-    assert.equal(await offerSave({ tabId: 2, origin: 'https://shop.test', username: 'amy', password: '4111 1111 1111 1111' }), 'skipped');
+    assert.equal(await offerSave({ profile: PA, tabId: 2, origin: 'https://new.test', username: 'amy', password: 'pw' }), 'dismissed');
+    assert.equal(await offerSave({ profile: PA, tabId: 2, origin: 'https://shop.test', username: 'amy', password: '4111 1111 1111 1111' }), 'skipped');
     assert.equal(saved.length, 2);
+    assert.ok(asked.every(a => a.to === 'a'), 'A\'s cards go to A\'s window');
+    answer = 'save';
+    assert.equal(await offerSave({ profile: PB, tabId: 3, origin: 'https://example.com', username: 'ann', password: PW }), 'saved', 'B knows nothing of A\'s login');
+    assert.equal(asked.at(-1).to, 'b'); assert.equal(bSaved.length, 1); assert.equal(saved.length, 2, 'and saves into B only');
     // the page snippet is valid source that embeds only JSON literals
     new Function(src('fill', { site: 'x', username: 'a"b', password: ' </script>' })); // parses
     console.log('autofill self-check ok');

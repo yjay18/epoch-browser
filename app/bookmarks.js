@@ -1,19 +1,16 @@
-// Bookmarks: storage, the bookmarks panel/bar, /bookmarks, ⌘D, and omnibox suggestions. Per space. Not secret, so plain
-// JSON (store.js). Main process; no Electron at the top level. OWNER: IMPORT builder (pass 4). Contract: ARCHITECTURE.md 16.
+// Bookmarks: storage, the bookmarks panel/bar, /bookmarks, ⌘D, and omnibox suggestions. Per profile, per space. Not
+// secret, so plain JSON (store.js). Main process; no Electron at the top level. OWNER: IMPORT builder (pass 4);
+// PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 16 and 17.9. File: <profile>/bookmarks.json.
 // Self-check: node bookmarks.js
 'use strict';
 
 const path = require('node:path');
 const { readJson, writePrivate } = require('./store');
+const profiles = require('./profiles');
 
 const FILE = 'bookmarks.json'; // { v:1, items:[Bookmark] }
 const MAX = 10000;
 /** @typedef {{ id:number, url:string, title:string, folder:string, space:string, at:number }} Bookmark  (id: positive int, as the preload sends it) */
-
-let file = null;  // null until init with a dir: changes stay in memory (plain-Node tests)
-let items = [];
-let seq = 0;
-let ctxRef = null;
 
 /** Only http(s), hash stripped, de-duplicated by space+url. Pure. */
 function normalize(url) {
@@ -25,110 +22,141 @@ function normalize(url) {
 const clip = (s, n) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n);
 const hostOf = u => { try { return new URL(u).host; } catch { return u; } };
 const isSpace = s => typeof s === 'string' && s.length > 0 && s.length <= 64;
-const find = (url, space) => items.find(b => b.url === url && b.space === space);
+/** One profile's bookmarks (17.2): <c.userData>/bookmarks.json, or memory only without a folder. */
+function create(c = {}) {
+  const P = c.profile || null;
+  const file = c.userData ? path.join(c.userData, FILE) : null;
+  let items = [];
+  let seq = 0;
 
-/** Load <dir>/bookmarks.json, dropping malformed or duplicate items, at most MAX. */
-function init(d) {
-  file = d ? path.join(d, FILE) : null; items = []; seq = 0;
-  const raw = file ? readJson(file) : undefined;
-  const seen = new Set();
-  for (const b of raw && Array.isArray(raw.items) ? raw.items : []) {
-    if (items.length >= MAX) break;
-    const url = b && normalize(b.url);
-    if (!url || !Number.isInteger(b.id) || b.id <= 0 || !isSpace(b.space) || seen.has(b.space + ' ' + url)) continue;
-    seen.add(b.space + ' ' + url);
-    items.push({ id: b.id, url, title: clip(b.title, 300) || hostOf(url), folder: clip(b.folder, 300), space: b.space, at: Number(b.at) || 0 });
-    seq = Math.max(seq, b.id);
+  const find = (url, space) => items.find(b => b.url === url && b.space === space);
+
+  /** Load <dir>/bookmarks.json, dropping malformed or duplicate items, at most MAX. */
+  function load() {
+    items = []; seq = 0;
+    const raw = file ? readJson(file) : undefined;
+    const seen = new Set();
+    for (const b of raw && Array.isArray(raw.items) ? raw.items : []) {
+      if (items.length >= MAX) break;
+      const url = b && normalize(b.url);
+      if (!url || !Number.isInteger(b.id) || b.id <= 0 || !isSpace(b.space) || seen.has(b.space + ' ' + url)) continue;
+      seen.add(b.space + ' ' + url);
+      items.push({ id: b.id, url, title: clip(b.title, 300) || hostOf(url), folder: clip(b.folder, 300), space: b.space, at: Number(b.at) || 0 });
+      seq = Math.max(seq, b.id);
+    }
   }
-}
-function save() { if (file) writePrivate(file, JSON.stringify({ v: 1, items })); }
-/** bookmarks:update {space, count, url?, bookmarked?} to the bar; the bar re-reads bookmarks:list. */
-function changed(space, extra = {}) {
-  if (ctxRef) ctxRef.send('bookmarks:update', { space, count: list(space).length, ...extra });
+  function save() { if (file) writePrivate(file, JSON.stringify({ v: 1, items })); }
+  /** bookmarks:update {space, count, url?, bookmarked?} to the bar; the bar re-reads bookmarks:list. */
+  function changed(space, extra = {}) {
+    const pc = pctx(P);
+    if (pc) pc.send('bookmarks:update', { space, count: list(space).length, ...extra });
+  }
+
+  /** Bookmarks for a space (or all). */
+  function list(space) { return items.filter(b => !space || b.space === space); }
+
+  function put({ url, title, folder, space }) {
+    const u = normalize(url);
+    if (!u || !isSpace(space)) return { error: 'bad-input', message: 'only http(s) pages can be bookmarked' };
+    const have = find(u, space);
+    if (have) return { bookmark: have, existed: true };
+    if (items.length >= MAX) return { error: 'bad-input', message: `bookmarks are full (${MAX})` };
+    const b = { id: ++seq, url: u, title: clip(title, 300) || hostOf(u), folder: clip(folder, 300), space, at: Date.now() };
+    items.push(b);
+    return { bookmark: b };
+  }
+  /** Add one bookmark (an existing space+url is returned as is). */
+  function add(b = {}) {
+    const r = put(b);
+    if (r.error) return { ok: false, error: r.error, message: r.message };
+    if (!r.existed) { save(); changed(b.space, { url: r.bookmark.url, bookmarked: true }); }
+    return { ok: true, bookmark: r.bookmark, ...(r.existed ? { existed: true } : {}) };
+  }
+  /** Import: many at once, one write. @returns {{added:number, skipped:number}} */
+  function addMany(list_, space) {
+    let added = 0, skipped = 0;
+    for (const b of list_) { const r = put({ ...b, space }); if (r.error || r.existed) skipped++; else added++; }
+    if (added) { save(); changed(space); }
+    return { added, skipped };
+  }
+  /** By numeric id, or by url within a space. @returns {{ok:true, removed:boolean}} */
+  function remove(idOrUrl, space) {
+    const u = typeof idOrUrl === 'string' ? normalize(idOrUrl) : null;
+    const i = items.findIndex(b => (typeof idOrUrl === 'number' ? b.id === idOrUrl : b.url === u) && (!space || b.space === space));
+    if (i < 0) return { ok: true, removed: false };
+    const [b] = items.splice(i, 1);
+    save(); changed(b.space, { url: b.url, bookmarked: false });
+    return { ok: true, removed: true };
+  }
+
+  /** Omnibox feed: bookmarks whose url/title contains the text, for the current space. The NAV omnibox folds these in. */
+  function suggest(text, { space, limit = 3 } = {}) {
+    const q = String(text).trim().toLowerCase();
+    if (!q || q.startsWith('/') || q.length > 200) return [];
+    return list(space).filter(b => b.url.toLowerCase().includes(q) || b.title.toLowerCase().includes(q))
+      .slice(0, limit).map(b => ({ kind: 'bookmark', title: b.title, url: b.url }));
+  }
+
+  /** ⌘D: bookmark (or un-bookmark) the active tab. Main's menu calls this with the active tab id. */
+  function bookmarkActive(tabId) {
+    const m = tabsOf(P), t = m && m.list().tabs.find(x => x.id === tabId);
+    const url = t && !t.isHome && !t.internal && !t.error ? normalize(t.url) : null;
+    if (!url) return { ok: false, error: 'bad-input', message: 'only web pages can be bookmarked' };
+    const have = find(url, t.space);
+    if (have) { remove(have.id); return { ok: true, bookmarked: false, url }; }
+    const r = add({ url, title: t.title, space: t.space });
+    return r.ok ? { ok: true, bookmarked: true, bookmark: r.bookmark } : r;
+  }
+
+  load();
+  return { profile: P, list, add, addMany, remove, suggest, bookmarkActive, changed, dispose() {} };
 }
 
-/** Bookmarks for a space (or all). */
-function list(space) { return items.filter(b => !space || b.space === space); }
+const of = profiles.scoped(create);
+let ctxRef = null;
+const pctx = P => (ctxRef && P && typeof ctxRef.forProfile === 'function' ? ctxRef.forProfile(P) : ctxRef);
+/** The tab manager of P's window (the shim: the module itself); null when P has no window. */
+const tabsOf = P => { const t = require('./tabs'); return P && typeof t.of === 'function' ? t.of(P) : t; };
 
-function put({ url, title, folder, space }) {
-  const u = normalize(url);
-  if (!u || !isSpace(space)) return { error: 'bad-input', message: 'only http(s) pages can be bookmarked' };
-  const have = find(u, space);
-  if (have) return { bookmark: have, existed: true };
-  if (items.length >= MAX) return { error: 'bad-input', message: `bookmarks are full (${MAX})` };
-  const b = { id: ++seq, url: u, title: clip(title, 300) || hostOf(u), folder: clip(folder, 300), space, at: Date.now() };
-  items.push(b);
-  return { bookmark: b };
-}
-/** Add one bookmark (an existing space+url is returned as is). */
-function add(b = {}) {
-  const r = put(b);
-  if (r.error) return { ok: false, error: r.error, message: r.message };
-  if (!r.existed) { save(); changed(b.space, { url: r.bookmark.url, bookmarked: true }); }
-  return { ok: true, bookmark: r.bookmark, ...(r.existed ? { existed: true } : {}) };
-}
-/** Import: many at once, one write. @returns {{added:number, skipped:number}} */
-function addMany(list_, space) {
-  let added = 0, skipped = 0;
-  for (const b of list_) { const r = put({ ...b, space }); if (r.error || r.existed) skipped++; else added++; }
-  if (added) { save(); changed(space); }
-  return { added, skipped };
-}
-/** By numeric id, or by url within a space. @returns {{ok:true, removed:boolean}} */
-function remove(idOrUrl, space) {
-  const u = typeof idOrUrl === 'string' ? normalize(idOrUrl) : null;
-  const i = items.findIndex(b => (typeof idOrUrl === 'number' ? b.id === idOrUrl : b.url === u) && (!space || b.space === space));
-  if (i < 0) return { ok: true, removed: false };
-  const [b] = items.splice(i, 1);
-  save(); changed(b.space, { url: b.url, bookmarked: false });
-  return { ok: true, removed: true };
-}
+// ---- deprecated (pass 4.5): the fallback profile's bookmarks; plain-Node callers without a profile get one loose
+// instance (memory only, or the folder init(dir) named). No new call site uses these.
+let loose = null;
+const legacy = () => { const P = profiles.fallback(); return P ? of(P) : (loose || (loose = create({}))); };
+function init(d) { if (profiles.fallback()) return void legacy(); loose = create({ userData: d || null }); } // deprecated (pass 4.5)
+const list = s => legacy().list(s);                // deprecated (pass 4.5)
+const add = b => legacy().add(b);                  // deprecated (pass 4.5)
+const addMany = (l, s) => legacy().addMany(l, s);  // deprecated (pass 4.5)
+const remove = (x, s) => legacy().remove(x, s);    // deprecated (pass 4.5)
+const suggest = (t, o) => legacy().suggest(t, o);  // deprecated (pass 4.5)
+const bookmarkActive = id => legacy().bookmarkActive(id); // deprecated (pass 4.5); main: of(P).bookmarkActive on the focused window
 
-/** Omnibox feed: bookmarks whose url/title contains the text, for the current space. The NAV omnibox folds these in. */
-function suggest(text, { space, limit = 3 } = {}) {
-  const q = String(text).trim().toLowerCase();
-  if (!q || q.startsWith('/') || q.length > 200) return [];
-  return list(space).filter(b => b.url.toLowerCase().includes(q) || b.title.toLowerCase().includes(q))
-    .slice(0, limit).map(b => ({ kind: 'bookmark', title: b.title, url: b.url }));
-}
-
-/** ⌘D: bookmark (or un-bookmark) the active tab. Main's menu calls this with the active tab id. */
-function bookmarkActive(tabId) {
-  const t = require('./tabs').list().tabs.find(x => x.id === tabId);
-  const url = t && !t.isHome && !t.internal && !t.error ? normalize(t.url) : null;
-  if (!url) return { ok: false, error: 'bad-input', message: 'only web pages can be bookmarked' };
-  const have = find(url, t.space);
-  if (have) { remove(have.id); return { ok: true, bookmarked: false, url }; }
-  const r = add({ url, title: t.title, space: t.space });
-  return r.ok ? { ok: true, bookmarked: true, bookmark: r.bookmark } : r;
-}
-
-/** bookmarks:list {} -> {items, bar}, :add {url,title}, :remove {id}|{url}, :toggle {} (active tab) — the shell, current space. */
+/** bookmarks:list {} -> {items, bar}, :add {url,title}, :remove {id}|{url}, :toggle {} (active tab): the shell, its profile's current space. */
 function register(ctx) {
   ctxRef = ctx;
-  init(ctx.userData);
-  const tabs = () => require('./tabs');
   const BAD = { ok: false, error: 'bad-input' };
+  const space = P => { const m = tabsOf(P); return m ? m.currentSpace() : null; };
   const settings = require('./settings-store');
-  const bar = () => { try { return !!(settings.get('bookmarks') || {}).bar; } catch { return false; } }; // the optional bar (a setting)
-  settings.onChange(key => { if (key === 'bookmarks') changed(tabs().currentSpace()); }); // the bar re-reads bookmarks:list
-  ctx.handle('bookmarks:list', () => ({ ok: true, items: list(tabs().currentSpace()), bar: bar() }));
-  ctx.handle('bookmarks:add', ({ url, title }) => {
+  const bar = P => { try { return !!(settings.of(P).get('bookmarks') || {}).bar; } catch { return false; } }; // the optional bar (a setting)
+  settings.onAnyChange((P, key) => { if (key === 'bookmarks' && space(P) != null) of(P).changed(space(P)); }); // the bar re-reads bookmarks:list
+  ctx.handle('bookmarks:list', (_p, { profile } = {}) => ({ ok: true, items: space(profile) == null ? [] : of(profile).list(space(profile)), bar: bar(profile) }));
+  ctx.handle('bookmarks:add', ({ url, title }, { profile } = {}) => {
     if (typeof url !== 'string' || (title != null && typeof title !== 'string')) return BAD;
-    return add({ url: url.trim(), title, space: tabs().currentSpace() });
+    return space(profile) == null ? { ok: false, error: 'no-window' } : of(profile).add({ url: url.trim(), title, space: space(profile) });
   });
-  ctx.handle('bookmarks:remove', ({ id, url }) => {
-    if (Number.isInteger(id) && id > 0) return remove(id, tabs().currentSpace());
-    return typeof url === 'string' && normalize(url.trim()) ? remove(url.trim(), tabs().currentSpace()) : BAD;
+  ctx.handle('bookmarks:remove', ({ id, url }, { profile } = {}) => {
+    const s = space(profile);
+    if (s == null) return { ok: false, error: 'no-window' };
+    if (Number.isInteger(id) && id > 0) return of(profile).remove(id, s);
+    return typeof url === 'string' && normalize(url.trim()) ? of(profile).remove(url.trim(), s) : BAD;
   });
-  ctx.handle('bookmarks:toggle', () => { const id = tabs().activeId(); return id == null ? { ok: false, error: 'no-tab' } : bookmarkActive(id); });
+  ctx.handle('bookmarks:toggle', (_p, { profile } = {}) => {
+    const m = tabsOf(profile), id = m && m.activeId();
+    return id == null ? { ok: false, error: 'no-tab' } : of(profile).bookmarkActive(id);
+  });
 }
 
-/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
- * PROFILES-STORES makes it a per-profile instance (profiles.scoped) with the same method names. */
-function of(_P) { return module.exports; }
-
-module.exports = { of, FILE, MAX, normalize, init, list, add, addMany, remove, suggest, bookmarkActive, register };
+module.exports = { of, create, FILE, MAX, normalize, register,
+  init, list, add, addMany, remove, suggest, bookmarkActive }; // the last seven: deprecated (pass 4.5)
 
 // node bookmarks.js : storage round-trip in a temp dir, de-dup, removal, the suggestion filter.
 if (require.main === module) {
@@ -138,6 +166,12 @@ if (require.main === module) {
   assert.equal(normalize('javascript:alert(1)'), null);
   assert.equal(normalize('https://a.com/' + 'x'.repeat(2048)), null);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-bm-'));
+  const PA = { id: 'a', dir }, PB = { id: 'b', dir: path.join(dir, 'B') };
+  fs.mkdirSync(PB.dir);
+  let M = null; // profile A's instance; init re-reads its file
+  const init = () => { M = create({ profile: PA, userData: dir }); };
+  const add = b => M.add(b), addMany = (l, s) => M.addMany(l, s), list = s => M.list(s), remove = (x, s) => M.remove(x, s),
+    suggest = (t, o) => M.suggest(t, o), bookmarkActive = id => M.bookmarkActive(id);
   try {
     init(dir);
     const sent = []; ctxRef = { send: (ch, d) => sent.push([ch, d]) };
@@ -162,7 +196,9 @@ if (require.main === module) {
     assert.deepEqual(remove(2), { ok: true, removed: true });
     assert.deepEqual(remove(99), { ok: true, removed: false });
     // ⌘D toggles the active web tab; home/internal/error pages are refused
-    require('./tabs').list = () => ({ tabs: [{ id: 5, url: 'https://cmd-d.test/a#x', title: 'Cmd D', space: 'work' },
+    const tabsMod = require('./tabs');
+    tabsMod.of = () => tabsMod;
+    tabsMod.list = () => ({ tabs: [{ id: 5, url: 'https://cmd-d.test/a#x', title: 'Cmd D', space: 'work' },
       { id: 6, url: 'dot://settings', title: 'settings', space: 'work', internal: 'settings' }, { id: 7, url: 'dot://home', isHome: true, space: 'work' }] });
     assert.equal(bookmarkActive(5).bookmarked, true);
     assert.equal(list('work').some(b => b.url === 'https://cmd-d.test/a' && b.title === 'Cmd D'), true);
@@ -171,6 +207,26 @@ if (require.main === module) {
     fs.writeFileSync(path.join(dir, FILE), JSON.stringify({ v: 1, items: [{ id: 1, url: 'javascript:x', space: 'home' }, { id: 'x', url: 'https://a.test/', space: 'home' }, { id: 3, url: 'https://ok.test/', space: 'home', title: '' }] }));
     init(dir);
     assert.deepEqual(list().map(b => [b.id, b.title]), [[3, 'ok.test']]); // malformed dropped, empty title -> host
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); ctxRef = null; init(null); }
+
+    // two profiles: B's bookmarks live in B's folder; A's never show in B (list, suggest, ⌘D, IPC), and back
+    const h = {};
+    sent.length = 0;
+    register({ handle: (ch, fn) => { h[ch] = fn; }, forProfile: P => ({ send: (ch, d) => sent.push([P.id, ch, d]) }) });
+    tabsMod.currentSpace = () => 'home'; tabsMod.activeId = () => 5;
+    assert.ok(of(PA).add({ url: 'https://a-only.test/', space: 'home' }).ok);
+    assert.equal(h['bookmarks:list']({}, { profile: PB }).items.length, 0);
+    assert.equal(of(PB).suggest('a-only', { space: 'home' }).length, 0);
+    const bb = h['bookmarks:add']({ url: 'https://b-only.test/', title: 'B' }, { profile: PB });
+    assert.ok(bb.ok && bb.bookmark.id === 1, 'ids are per profile');
+    assert.deepEqual(sent.at(-1).slice(0, 2), ['b', 'bookmarks:update'], 'B\'s bar hears it, not A\'s');
+    assert.ok(!of(PA).list().some(b => b.url === 'https://b-only.test/'));
+    assert.ok(fs.readFileSync(path.join(PB.dir, FILE), 'utf8').includes('b-only') && !fs.readFileSync(path.join(dir, FILE), 'utf8').includes('b-only'));
+    assert.deepEqual(h['bookmarks:remove']({ url: 'https://a-only.test/' }, { profile: PB }), { ok: true, removed: false }, 'B cannot remove A\'s');
+    assert.equal(h['bookmarks:toggle']({}, { profile: PB }).bookmarked, true); // tab 5 into B only
+    assert.ok(of(PB).list('work').some(b => b.url === 'https://cmd-d.test/a') && !of(PA).list('work').some(b => b.url === 'https://cmd-d.test/a'));
+    of.drop(PB.id);
+    assert.equal(of(PB).list().length, 2, 'B reloads from its own file');
+    assert.deepEqual(h['bookmarks:remove']({ url: 'ftp://x' }, { profile: PB }), { ok: false, error: 'bad-input' });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); ctxRef = null; of.drop(PA.id); of.drop(PB.id); }
   console.log('bookmarks self-check ok');
 }

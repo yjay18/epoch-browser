@@ -1,13 +1,15 @@
 // Import orchestrator: the IPC the import page and drag-drop use, routing to importers/chromium.js (direct) and
-// importers/files.js (CSV/HTML), then writing into the vault (logins), bookmarks and history (never cookies/sessions).
-// Main process; Electron is required inside functions. OWNER: IMPORT builder (pass 4). Contract: ARCHITECTURE.md 16.
-// Self-check: node importers/index.js
+// importers/files.js (CSV/HTML), then writing into the vault (logins), bookmarks and history (never cookies/sessions)
+// of ONE chosen Dot profile (17.9: the sender's by default; a locked one asks Touch ID first).
+// Main process; Electron is required inside functions. OWNER: IMPORT builder (pass 4); PROFILES-STORES in pass 4.5.
+// Contract: ARCHITECTURE.md 16 and 17.9. Self-check: node importers/index.js
 'use strict';
 
 const fs = require('node:fs');
 const path = require('node:path');
 const chromium = require('./chromium');
 const files = require('./files');
+const profiles = require('../profiles');
 
 // Injectable for tests: a fixture profile base + a fake Keychain secret provider, so no real profile or `security` CLI
 // is ever touched. In real use these come from the owner picking a browser and macOS prompting for the Safe Storage secret.
@@ -18,7 +20,8 @@ const MAX_FILE = 20 * 1024 * 1024;
 const SAMPLES = 5;
 const BAD = msg => ({ ok: false, error: 'bad-input', ...(msg ? { message: msg } : {}) });
 const err = (code, message) => Object.assign(new Error(message), { code });
-const pending = new Map(); // dropped files: id -> { id, name, type, path, counts, samples }. Paths come only from webUtils.
+const dropped = new Map(); // profile id -> Map(id -> { id, name, type, path, counts, samples }): files dropped in that profile's window. Paths come only from webUtils.
+const pendingOf = P => { let m = dropped.get(P.id); if (!m) dropped.set(P.id, m = new Map()); return m; };
 let fileSeq = 0;
 let ctxRef = null;
 let running = false;
@@ -36,10 +39,11 @@ function detect() {
   return found;
 }
 
+const BROWSER_PROFILE = /^(Default|Profile \d{1,3})$/; // Chromium's own profile folder names
 /** {browserId, profile?} -> the args chromium.preview/read take; throws bad-input for an unknown browser. */
 function sourceArgs({ browserId, profile }) {
   if (typeof browserId !== 'string' || !(browserId in chromium.MAC_PROFILES || browserId in (overrides.profilePaths || {}))) throw err('bad-input', 'unknown browser');
-  if (profile != null && (typeof profile !== 'string' || !/^(Default|Profile \d{1,3})$/.test(profile))) throw err('bad-input', 'unknown profile');
+  if (profile != null && (typeof profile !== 'string' || !BROWSER_PROFILE.test(profile))) throw err('bad-input', 'unknown profile');
   const profilePath = (overrides.profilePaths || {})[browserId];
   return profilePath ? { browserId, profilePath } : { browserId, appSupport: appSupport(), profile: profile || 'Default' };
 }
@@ -71,9 +75,9 @@ function filePreview(entry) {
 }
 const publicFile = e => ({ id: e.id, name: e.name, type: e.type, counts: e.counts, samples: e.samples });
 
-/** Write the ticked records into Dot. Logins go to the vault in one batch (it refuses cards); passwords are dropped after. */
-async function write(data, w, space) {
-  const vault = require('../vault'), bookmarks = require('../bookmarks'), history = require('../history');
+/** Write the ticked records into profile T. Logins go to its vault in one batch (it refuses cards); passwords are dropped after. */
+async function write(data, w, space, T) {
+  const vault = require('../vault').of(T), bookmarks = require('../bookmarks').of(T), history = require('../history').of(T);
   const out = { imported: { logins: 0, bookmarks: 0, history: 0 }, skipped: { logins: 0, bookmarks: 0, history: 0 } };
   if (w.bookmarks) { const r = bookmarks.addMany(data.bookmarks, space); out.imported.bookmarks = r.added; out.skipped.bookmarks = r.skipped; }
   if (w.history) { // the original visit times and counts; a page Dot already knows is merged, not counted twice
@@ -92,36 +96,59 @@ async function write(data, w, space) {
   return out;
 }
 
-async function apply({ browserId, profile, fileId, want }) {
+/** The space imports land in for profile T: its window's current space, else its first space. */
+function spaceFor(T) {
+  let m = null;
+  try { const tabs = require('../tabs'); m = typeof tabs.of === 'function' ? tabs.of(T) : tabs; } catch {}
+  if (m) return m.currentSpace();
+  return require('../spaces').of(T).defaultId();
+}
+
+/** The Dot profile an import writes into: `id` (any profile, chosen on the page), else the sender's. -> {T} | {err} */
+async function target(id, sender) {
+  if (id == null) return { T: sender };
+  const T = typeof id === 'string' ? profiles.get(id) : null;
+  if (!T) return { err: { ok: false, error: 'not-found', message: 'that profile is gone' } };
+  if (!(await profiles.unlock(T))) return { err: { ok: false, error: 'locked', message: `the "${T.name}" profile stays locked · Touch ID was not confirmed` } };
+  return { T };
+}
+
+// `profile` stays the other BROWSER's profile folder ("Default", "Profile 2"), as in pass 4; the Dot profile it goes into
+// is `target` (the import page), or a `profile` that is not a browser folder name (17.11's spelling).
+async function apply({ browserId, profile, target: to, fileId, want }, { profile: sender } = {}) {
   const w = want3(want);
   if (!w.logins && !w.bookmarks && !w.history) return BAD('tick something to import');
-  const space = require('../tabs').currentSpace();
+  const browserProfile = profile != null && BROWSER_PROFILE.test(String(profile)) ? profile : undefined;
+  const { T, err: e } = await target(to != null ? to : profile != null && browserProfile === undefined ? profile : undefined, sender);
+  if (e) return e;
+  const space = spaceFor(T);
   if (fileId != null) {
-    const entry = pending.get(fileId);
+    const pending = pendingOf(sender), entry = pending.get(fileId);
     if (!entry) return { ok: false, error: 'not-found', message: 'that file is no longer waiting to import' };
-    const r = await write(parseFile(entry), w, space);
+    const r = await write(parseFile(entry), w, space, T);
     pending.delete(fileId);
-    sendUpdate();
-    return { ok: true, ...r, failed: { logins: 0 }, space };
+    sendUpdate(sender);
+    return { ok: true, ...r, failed: { logins: 0 }, space, profile: T.id };
   }
-  const src = sourceArgs({ browserId, profile });
+  const src = sourceArgs({ browserId, profile: browserProfile });
   // bookmarks + history first: a Keychain "deny" for passwords must not lose them
   const rest = (w.bookmarks || w.history) ? await chromium.read({ ...src, want: { ...w, logins: false } }) : { logins: [], bookmarks: [], history: [] };
-  const r = await write(rest, { ...w, logins: false }, space);
+  const r = await write(rest, { ...w, logins: false }, space, T);
   let failed = 0, loginsError;
   if (w.logins) {
     try {
       const l = await chromium.read({ ...src, want: { logins: true }, secretProvider: secretProvider() });
       failed = l.failed;
-      const lr = await write(l, { logins: true }, space);
+      const lr = await write(l, { logins: true }, space, T);
       r.imported.logins = lr.imported.logins; r.skipped.logins = lr.skipped.logins;
     } catch (e) { loginsError = String(e && e.message || 'passwords could not be read'); }
   }
-  return { ok: true, ...r, failed: { logins: failed }, ...(loginsError ? { errors: { logins: loginsError } } : {}), space };
+  return { ok: true, ...r, failed: { logins: failed }, ...(loginsError ? { errors: { logins: loginsError } } : {}), space, profile: T.id };
 }
 
-/** Dropped paths -> pending previews. Unknown types are skipped; the same path twice keeps one entry. */
-function addFiles(paths) {
+/** Dropped paths -> P's pending previews. Unknown types are skipped; the same path twice keeps one entry. */
+function addFiles(paths, P) {
+  const pending = pendingOf(P);
   const out = []; let skipped = 0;
   for (const p of (Array.isArray(paths) ? paths : []).slice(0, 20)) {
     const type = typeof p === 'string' ? typeOf(p) : null;
@@ -136,41 +163,49 @@ function addFiles(paths) {
   }
   return { files: out, skipped };
 }
-function sendUpdate() { if (ctxRef && ctxRef.sendTo) ctxRef.sendTo('import', 'import:update', { files: [...pending.values()].map(publicFile) }); }
+function sendUpdate(P) {
+  const pc = ctxRef && P && typeof ctxRef.forProfile === 'function' ? ctxRef.forProfile(P) : ctxRef;
+  if (pc && pc.sendTo) pc.sendTo('import', 'import:update', { files: [...pendingOf(P).values()].map(publicFile) });
+}
 
 /** Serialise imports: a double click never imports twice. */
-const once = fn => async p => {
+const once = fn => async (p, meta) => {
   if (running) return { ok: false, error: 'busy', message: 'an import is already running' };
   running = true;
-  try { return await fn(p); } finally { running = false; }
+  try { return await fn(p, meta); } finally { running = false; }
 };
 
 /**
- * import:detect {} -> {browsers:[{id,name,profiles}], files:[pending drops]} (directory names only, never contents)
- * import:preview {browserId, profile?} | {fileId} -> {source, counts, samples} (no password ever)
- * import:apply {browserId, profile?, want} | {fileId, want} -> {imported, skipped, failed, errors?} (counts only)
- * import:files {paths} -> {files, skipped}; from the shell it also opens dot://import
+ * import:detect {} -> {browsers:[{id,name,profiles}], files:[pending drops], profiles: ProfileView[], current} (directory names only, never contents)
+ * import:preview {browserId, profile?} | {fileId} -> {source, counts, samples, space} (no password ever; space: the sender's)
+ * import:apply {browserId, profile?, want, target?} | {fileId, want, target?} -> {imported, skipped, failed, errors?, space, profile}
+ *   (counts only); target = the Dot profile id it goes into (default: the sender's; locked: Touch ID first; unknown: not-found)
+ * import:files {paths} -> {files, skipped}; from the shell it also opens dot://import. Drops are the sender's profile's.
  */
 function register(ctx) {
   ctxRef = ctx;
   const FROM = ['shell', 'import'];
-  ctx.handle('import:detect', () => ({ ok: true, browsers: detect(), files: [...pending.values()].map(publicFile) }), FROM);
-  ctx.handle('import:preview', async ({ browserId, profile, fileId }) => {
+  ctx.handle('import:detect', (_p, { profile } = {}) => ({ ok: true, browsers: detect(), files: [...pendingOf(profile).values()].map(publicFile),
+    profiles: profiles.list().map(P => profiles.view(P, profile)), current: profile.id }), FROM);
+  ctx.handle('import:preview', async ({ browserId, profile: bp, fileId }, { profile } = {}) => {
     if (fileId != null) {
-      const entry = pending.get(fileId);
-      return entry ? { ok: true, source: { kind: 'file', id: entry.id, name: entry.name, type: entry.type }, ...filePreview(entry), space: require('../tabs').currentSpace() }
+      const entry = pendingOf(profile).get(fileId);
+      return entry ? { ok: true, source: { kind: 'file', id: entry.id, name: entry.name, type: entry.type }, ...filePreview(entry), space: spaceFor(profile) }
         : { ok: false, error: 'not-found', message: 'that file is no longer waiting to import' };
     }
-    const src = sourceArgs({ browserId, profile });
+    const src = sourceArgs({ browserId, profile: bp });
     const p = await chromium.preview(src);
     return { ok: true, source: { kind: 'browser', browserId, name: chromium.NAMES[browserId] || browserId, profile: src.profile || 'Default' }, ...p,
-      space: require('../tabs').currentSpace() }; // bookmarks and history go into the space open now: the page says which
+      space: spaceFor(profile) }; // bookmarks and history go into the space open now: the page says which
   }, FROM);
   ctx.handle('import:apply', once(apply), FROM);
-  ctx.handle('import:files', ({ paths }, { from }) => {
+  ctx.handle('import:files', ({ paths }, { from, profile } = {}) => {
     if (!Array.isArray(paths)) return BAD();
-    const r = addFiles(paths);
-    if (r.files.length) { if (from === 'shell') require('../tabs').openImport(); sendUpdate(); }
+    const r = addFiles(paths, profile);
+    if (r.files.length) {
+      if (from === 'shell') { const tabs = require('../tabs'); (typeof tabs.of === 'function' ? tabs.of(profile) : tabs).openImport(); }
+      sendUpdate(profile);
+    }
     return { ok: true, ...r };
   }, FROM);
 }
@@ -182,14 +217,25 @@ module.exports = { register, _setOverrides };
 if (require.main === module) {
   const assert = require('node:assert/strict');
   const { fixture } = require('./fixture');
-  const saved = [], visits = [];
-  Object.assign(require('../vault'), { saveMany: async list => { saved.push(...list.map(l => ({ ...l }))); return { saved: list.length, skipped: 0 }; } });
-  Object.assign(require('../history'), { importMany: (list, space) => { visits.push(...list.map(v => ({ ...v, space }))); return { added: list.length, merged: 0, skipped: 0 }; } });
-  Object.assign(require('../tabs'), { currentSpace: () => 'home', openImport: () => 7 });
-  const bookmarks = require('../bookmarks'); bookmarks.init(null);
+  // two Dot profiles: A (the sender) and B (a locked one, picked under "import into"); fake vault/history per profile,
+  // the real bookmarks store in memory per profile
+  const PA = { id: 'aaaaaaaa', name: 'work', color: '#ff6a2b', locked: false }, PB = { id: 'bbbbbbbb', name: 'home', color: '#5aa9e6', locked: true };
+  const saved = [], visits = [], savedB = [], visitsB = [];
+  const fakeVault = out => ({ saveMany: async list => { out.push(...list.map(l => ({ ...l }))); return { saved: list.length, skipped: 0 }; } });
+  const fakeHistory = out => ({ importMany: (list, space) => { out.push(...list.map(v => ({ ...v, space }))); return { added: list.length, merged: 0, skipped: 0 }; } });
+  require('../vault').of = P => (P === PA ? fakeVault(saved) : fakeVault(savedB));
+  require('../history').of = P => (P === PA ? fakeHistory(visits) : fakeHistory(visitsB));
+  const bookmarks = require('../bookmarks'), bms = new Map([[PA.id, bookmarks.create({ profile: PA })], [PB.id, bookmarks.create({ profile: PB })]]);
+  bookmarks.of = P => bms.get(P.id);
+  const tabsMod = require('../tabs');
+  Object.assign(tabsMod, { of: P => (P === PA ? tabsMod : null), currentSpace: () => 'home', openImport: () => 7 }); // B has no window
+  require('../spaces').of = () => ({ defaultId: () => 'home' });
+  const profilesMod = require('../profiles');
+  let touch = false;
+  Object.assign(profilesMod, { list: () => [PA, PB], get: id => [PA, PB].find(P => P.id === id) || null, unlock: async P => !P.locked || touch });
   const h = {}, sent = [];
   register({ isTest: true, handle: (ch, fn, from) => { h[ch] = { fn, from }; }, sendTo: (...a) => sent.push(a), send() {} });
-  const call = (ch, p = {}, from = 'import') => h[ch].fn(p, { from });
+  const call = (ch, p = {}, from = 'import') => h[ch].fn(p, { from, profile: PA });
   for (const ch of ['import:detect', 'import:preview', 'import:apply', 'import:files']) assert.deepEqual(h[ch].from, ['shell', 'import'], ch);
 
   (async () => {
@@ -218,7 +264,8 @@ if (require.main === module) {
       assert.ok(visits.every(v => v.space === 'home' && v.last > 0 && v.count >= 1), 'their own visit times and counts');
       assert.equal(r.space, 'home', 'the result names the space they went into');
       assert.equal(p.space, 'home', 'so does the preview');
-      assert.equal(bookmarks.list('home').length, 3);
+      assert.equal(bms.get(PA.id).list('home').length, 3);
+      assert.equal(r.profile, PA.id);
 
       // Keychain denied: bookmarks still import, logins report the reason
       _setOverrides({ appSupport: fx.appSupport, secretProvider: () => null });
@@ -244,6 +291,26 @@ if (require.main === module) {
       assert.equal((await call('import:apply', { fileId: csvId, want: { logins: true } })).error, 'not-found'); // consumed
       assert.equal((await call('import:apply', { fileId: htmlId, want: { bookmarks: true } })).imported.bookmarks, 2);
       assert.equal((await call('import:detect')).files.length, 0);
+
+      // import into another profile: B is locked (Touch ID first), has no window (its first space); A gets nothing
+      const det = await call('import:detect');
+      assert.deepEqual(det.profiles.map(p => [p.id, p.current]), [[PA.id, true], [PB.id, false]]); assert.equal(det.current, PA.id);
+      assert.ok(det.profiles.every(p => !('dir' in p)), 'never a folder');
+      _setOverrides({ appSupport: fx.appSupport, secretProvider: () => fx.secret });
+      const n = saved.length, nb = bms.get(PA.id).list().length;
+      const locked = await call('import:apply', { browserId: 'brave', profile: 'Default', want: { logins: true, bookmarks: true }, target: PB.id });
+      assert.equal(locked.error, 'locked'); assert.equal(savedB.length, 0);
+      touch = true;
+      const rb = await call('import:apply', { browserId: 'brave', profile: 'Default', want: { logins: true, bookmarks: true, history: true }, target: PB.id });
+      assert.ok(rb.ok && rb.profile === PB.id && rb.space === 'home', JSON.stringify(rb));
+      assert.equal(savedB.length, 2); assert.equal(visitsB.length, 2); assert.equal(bms.get(PB.id).list('home').length, 3);
+      assert.equal(saved.length, n, 'nothing into A'); assert.equal(bms.get(PA.id).list().length, nb);
+      assert.equal((await call('import:apply', { browserId: 'brave', want: { history: true }, target: 'cccccccc' })).error, 'not-found');
+      assert.equal((await call('import:apply', { browserId: 'brave', want: { history: true }, profile: PB.id })).profile, PB.id, '17.11\'s spelling');
+      // a file dropped in A's window is A's: B's import page never lists it
+      const fB = await call('import:files', { paths: [fx.htmlPath] });
+      assert.equal((await h['import:detect'].fn({}, { from: 'import', profile: PB })).files.length, 0);
+      assert.equal((await call('import:apply', { fileId: fB.files[0].id, want: { bookmarks: true }, target: PB.id })).imported.bookmarks, 2);
       console.log('importers-index self-check ok');
     } finally { fx.cleanup(); }
   })().catch(e => { console.error(e); process.exit(1); });

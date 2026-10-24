@@ -1,18 +1,19 @@
 // Outside-agent registry: each MCP agent (Claude Code, other AIs, plugins) is APPROVED once in Dot and gets a per-agent
 // token. Approvals + token HASHES are stored on disk; the raw token is shown once at approval and never stored in clear.
-// Main process; node:crypto is required inside functions. OWNER: MCP builder (pass 4). Contract: ARCHITECTURE.md 16.
+// Main process; node:crypto is required inside functions. OWNER: MCP builder (pass 4); PROFILES-STORES in pass 4.5.
+// Contract: ARCHITECTURE.md 16 and 17.9. Approvals are per profile (<profile>/mcp-agents.json): an agent approved in one
+// profile only ever reaches that profile; verifyAny(token) names the one profile a token belongs to.
 // Self-check: node agents-registry.js
 'use strict';
 
 const path = require('node:path');
 const store = require('./store');
+const profiles = require('./profiles');
 
 const FILE = 'mcp-agents.json'; // { v:1, agents:[{ id, name, tokenHash, approvedAt, revoked? }] }
 const MAX_AGENTS = 64;
 const HASH = /^[0-9a-f]{64}$/;
 const ID = /^[0-9a-f]{16}$/;
-let dir = null;
-let agents = [];
 
 /** SHA-256 hex of a token (constant-time compare on verify). */
 function hashToken(token) { return require('node:crypto').createHash('sha256').update(String(token)).digest('hex'); }
@@ -25,56 +26,22 @@ function cleanName(name) {
   return String(name == null ? '' : name).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'mcp agent';
 }
 
-const fileOf = () => path.join(dir, FILE);
-function save() { if (dir) store.writePrivate(fileOf(), JSON.stringify({ v: 1, agents })); }
-
-/** Load the registry; malformed rows are dropped. */
-function init(d) {
-  dir = d || null;
-  agents = [];
-  if (!dir) return;
-  const data = store.readJson(fileOf(), 1024 * 1024);
+/** The rows of <dir>/mcp-agents.json; malformed rows are dropped. Pure read (verifyAny uses it for a locked profile). */
+function readRows(dir) {
+  if (!dir) return [];
+  const data = store.readJson(path.join(dir, FILE), 1024 * 1024);
   const rows = data && data.v === 1 && Array.isArray(data.agents) ? data.agents : [];
-  agents = rows.filter(a => a && ID.test(a.id) && typeof a.name === 'string' && HASH.test(a.tokenHash) && Number.isFinite(a.approvedAt))
+  return rows.filter(a => a && ID.test(a.id) && typeof a.name === 'string' && HASH.test(a.tokenHash) && Number.isFinite(a.approvedAt))
     .map(a => ({ id: a.id, name: cleanName(a.name), tokenHash: a.tokenHash, approvedAt: a.approvedAt, ...(a.revoked === true ? { revoked: true } : {}) }))
     .slice(-MAX_AGENTS);
 }
 
-/** Renderer/settings-safe list: never the token or its hash. */
-function list() { return agents.filter(a => !a.revoked).map(a => ({ id: a.id, name: a.name, approvedAt: a.approvedAt })); }
-
-/**
- * Record an approval (name + token hash), persist, return the agent id. Called after the owner approves the card.
- * Each approval is its own row: a name is only what the agent says it is, so a second "claude-code" (another session,
- * or another program using that name) never replaces, and so never locks out, one approved before. Settings revokes each.
- */
-function approve({ name, tokenHash } = {}) {
-  if (!HASH.test(String(tokenHash))) throw Object.assign(new Error('bad token hash'), { code: 'bad-input' });
-  const n = cleanName(name);
-  const id = require('node:crypto').randomBytes(8).toString('hex');
-  agents = [...agents.filter(a => !a.revoked), { id, name: n, tokenHash, approvedAt: Date.now() }].slice(-MAX_AGENTS);
-  save();
-  return id;
-}
-
-/** Revoke by id, persist. @returns {boolean} false when there is no live agent with that id. */
-function revoke(id) {
-  const a = agents.find(x => x.id === id && !x.revoked);
-  if (!a) return false;
-  a.revoked = true;
-  save();
-  return true;
-}
-
-/** Still approved (not revoked)? Checked on every tool call, so a revoke takes effect at once. */
-function isActive(id) { return agents.some(a => a.id === id && !a.revoked); }
-
-/** Verify a presented token against a stored hash, constant-time. @returns {object|null} the agent row, else null. */
-function verify(token) {
+/** The live row a presented token matches, constant-time per stored hash, else null. */
+function match(rows, token) {
   if (typeof token !== 'string' || token.length < 20 || token.length > 200) return null;
   const { timingSafeEqual } = require('node:crypto');
   const h = Buffer.from(hashToken(token));
-  for (const a of agents) {
+  for (const a of rows) {
     if (a.revoked) continue;
     const stored = Buffer.from(String(a.tokenHash));
     if (stored.length === h.length && timingSafeEqual(stored, h)) return a;
@@ -82,37 +49,90 @@ function verify(token) {
   return null;
 }
 
-/** Settings only: mcp:list {}, mcp:revoke {id}. New-agent approval is a ctx.prompt card from mcp-server. */
-function register(ctx) {
-  init(ctx.userData);
-  ctx.handle('mcp:list', () => ({ ok: true, agents: list() }), 'settings');
-  ctx.handle('mcp:revoke', ({ id }) => {
-    if (typeof id !== 'string' || !ID.test(id)) return { ok: false, error: 'bad-input' };
-    if (!revoke(id)) return { ok: false, error: 'not-found' };
-    require('./mcp-server').dropAgent(id); // its live connections end and their ghost tabs close at once
-    ctx.sendTo('settings', 'mcp:update', { agents: list() });
-    return { ok: true, agents: list() };
-  }, 'settings');
+/** One profile's approvals (17.2): <c.userData>/mcp-agents.json, or memory only without a folder. */
+function create(c = {}) {
+  const P = c.profile || null;
+  const dir = c.userData || null;
+  let agents = readRows(dir);
+  function save() { if (dir) store.writePrivate(path.join(dir, FILE), JSON.stringify({ v: 1, agents })); }
+
+  /** Renderer/settings-safe list: never the token or its hash. */
+  function list() { return agents.filter(a => !a.revoked).map(a => ({ id: a.id, name: a.name, approvedAt: a.approvedAt })); }
+
+  /**
+   * Record an approval (name + token hash), persist, return the agent id. Called after the owner approves the card.
+   * Each approval is its own row: a name is only what the agent says it is, so a second "claude-code" (another session,
+   * or another program using that name) never replaces, and so never locks out, one approved before. Settings revokes each.
+   */
+  function approve({ name, tokenHash } = {}) {
+    if (!HASH.test(String(tokenHash))) throw Object.assign(new Error('bad token hash'), { code: 'bad-input' });
+    const n = cleanName(name);
+    const id = require('node:crypto').randomBytes(8).toString('hex');
+    agents = [...agents.filter(a => !a.revoked), { id, name: n, tokenHash, approvedAt: Date.now() }].slice(-MAX_AGENTS);
+    save();
+    return id;
+  }
+
+  /** Revoke by id, persist. @returns {boolean} false when there is no live agent with that id. */
+  function revoke(id) {
+    const a = agents.find(x => x.id === id && !x.revoked);
+    if (!a) return false;
+    a.revoked = true;
+    save();
+    return true;
+  }
+
+  /** Still approved (not revoked)? Checked on every tool call, so a revoke takes effect at once. */
+  function isActive(id) { return agents.some(a => a.id === id && !a.revoked); }
+
+  /** Verify a presented token against a stored hash, constant-time. @returns {object|null} the agent row, else null. */
+  function verify(token) { return match(agents, token); }
+
+  return { profile: P, list, approve, revoke, isActive, verify, dispose() {} };
 }
 
+const of = profiles.scoped(create);
+
 /**
- * pass 4.5 (architect first version, ARCHITECTURE.md 17.6.3): which profile an outside agent's token belongs to.
- * One profile today; PROFILES-STORES checks every profile's registry (hashes only) and returns the one that matches.
+ * Which profile an outside agent's token belongs to (17.6.3): every profile's registry is checked (hashes only). A
+ * locked profile's registry is only read from disk, never opened as a store: mcp-server refuses its agents upstream.
  * @returns {{profile:object, agent:object}|null}
  */
 function verifyAny(token) {
-  const agent = verify(token);
-  if (!agent) return null;
-  let profile = null;
-  try { profile = require('./profiles').fallback(); } catch {}
-  return profile ? { profile, agent } : null;
+  for (const P of profiles.list()) {
+    const shut = typeof profiles.isUnlocked === 'function' ? !profiles.isUnlocked(P) : !!P.locked;
+    const agent = shut && !of.has(P.id) ? match(readRows(P.dir), token) : of(P).verify(token);
+    if (agent) return { profile: P, agent };
+  }
+  return null;
 }
 
-/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
- * PROFILES-STORES makes it a per-profile instance (profiles.scoped) with the same method names. */
-function of(_P) { return module.exports; }
+// ---- deprecated (pass 4.5): the fallback profile's registry; plain-Node callers without a profile get one loose
+// instance (memory only, or the folder init(dir) named). No new call site uses these.
+let loose = null;
+const legacy = () => { const P = profiles.fallback(); return P ? of(P) : (loose || (loose = create({}))); };
+function init(d) { if (profiles.fallback()) return void legacy(); loose = create({ userData: d || null }); } // deprecated (pass 4.5)
+const list = () => legacy().list();             // deprecated (pass 4.5)
+const approve = o => legacy().approve(o);       // deprecated (pass 4.5)
+const revoke = id => legacy().revoke(id);       // deprecated (pass 4.5)
+const isActive = id => legacy().isActive(id);   // deprecated (pass 4.5)
+const verify = t => legacy().verify(t);         // deprecated (pass 4.5)
 
-module.exports = { of, verifyAny, FILE, hashToken, newToken, cleanName, init, list, approve, revoke, isActive, verify, register };
+/** Settings only: mcp:list {}, mcp:revoke {id}, on the sender's profile. New-agent approval is a ctx.prompt card from mcp-server. */
+function register(ctx) {
+  ctx.handle('mcp:list', (_p, { profile } = {}) => ({ ok: true, agents: of(profile).list() }), 'settings');
+  ctx.handle('mcp:revoke', ({ id }, { profile, ctx: pc } = {}) => {
+    if (typeof id !== 'string' || !ID.test(id)) return { ok: false, error: 'bad-input' };
+    const reg = of(profile);
+    if (!reg.revoke(id)) return { ok: false, error: 'not-found' };
+    require('./mcp-server').dropAgent(id); // its live connections end and their ghost tabs close at once
+    (pc || ctx).sendTo('settings', 'mcp:update', { agents: reg.list() });
+    return { ok: true, agents: reg.list() };
+  }, 'settings');
+}
+
+module.exports = { of, create, verifyAny, FILE, hashToken, newToken, cleanName, register,
+  init, list, approve, revoke, isActive, verify }; // the last six: deprecated (pass 4.5)
 
 // node agents-registry.js : token hashing, constant-time verify, approve/revoke on a temp dir (hashes only on disk).
 if (require.main === module) {
@@ -127,6 +147,9 @@ if (require.main === module) {
   assert.equal(cleanName('x'.repeat(99)).length, 60);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-agents-'));
+  let R = null; // a fresh read of tmp's registry each init
+  const init = d => { R = create({ userData: d }); };
+  const list = () => R.list(), approve = o => R.approve(o), revoke = id => R.revoke(id), isActive = id => R.isActive(id), verify = t => R.verify(t);
   try {
     init(tmp);
     assert.deepEqual(list(), []);
@@ -154,7 +177,7 @@ if (require.main === module) {
     data.agents.push({ id: 'bad', name: 'x', tokenHash: 'zz', approvedAt: 1 }, null);
     fs.writeFileSync(path.join(tmp, FILE), JSON.stringify(data));
     init(tmp);
-    assert.equal(agents.filter(a => !a.revoked).length, 1);
+    assert.equal(list().length, 1);
     assert.equal(verify(t2).id, id2);
 
     // revoke: never verifies again, hidden from the list, survives a reload
@@ -167,15 +190,38 @@ if (require.main === module) {
     init(tmp);
     assert.equal(verify(t2), null);
 
-    // IPC: settings-only, payload checked
-    const handlers = {};
+    // IPC: settings-only, payload checked, on the sender's profile
+    const PA = { id: 'a', dir: tmp, locked: false }, PB = { id: 'b', dir: path.join(tmp, 'B'), locked: false };
+    fs.mkdirSync(PB.dir);
+    const handlers = {}, told = [];
     register({ userData: tmp, handle: (ch, fn, from) => { handlers[ch] = { fn, from }; }, sendTo() {} });
+    require('./mcp-server').dropAgent = id => told.push(id);
+    const A = { profile: PA, ctx: { sendTo: () => {} } }, B = { profile: PB, ctx: { sendTo: () => {} } };
     assert.equal(handlers['mcp:list'].from, 'settings');
     assert.equal(handlers['mcp:revoke'].from, 'settings');
-    assert.deepEqual(handlers['mcp:revoke'].fn({ id: '../x' }), { ok: false, error: 'bad-input' });
-    assert.deepEqual(handlers['mcp:revoke'].fn({ id: id2 }), { ok: false, error: 'not-found' });
-    const id3 = approve({ name: 'Codex', tokenHash: hashToken(newToken()) });
-    assert.deepEqual(handlers['mcp:revoke'].fn({ id: id3 }), { ok: true, agents: [] });
-  } finally { fs.rmSync(tmp, { recursive: true, force: true }); dir = null; agents = []; }
+    assert.deepEqual(handlers['mcp:revoke'].fn({ id: '../x' }, A), { ok: false, error: 'bad-input' });
+    assert.deepEqual(handlers['mcp:revoke'].fn({ id: id2 }, A), { ok: false, error: 'not-found' });
+    const id3 = of(PA).approve({ name: 'Codex', tokenHash: hashToken(newToken()) });
+    assert.deepEqual(handlers['mcp:revoke'].fn({ id: id3 }, B), { ok: false, error: 'not-found' }, 'B cannot revoke A\'s agent');
+    assert.deepEqual(handlers['mcp:revoke'].fn({ id: id3 }, A), { ok: true, agents: [] });
+    assert.deepEqual(told, [id3]);
+
+    // two profiles: an approval in A reaches A only; verifyAny names the token's own profile, also a locked one
+    const profilesMod = require('./profiles');
+    const realList = profilesMod.list;
+    profilesMod.list = () => [PA, PB];
+    try {
+      const tA = newToken(), tB = newToken();
+      of(PA).approve({ name: 'claude-code', tokenHash: hashToken(tA) });
+      of(PB).approve({ name: 'claude-code', tokenHash: hashToken(tB) });
+      assert.equal(handlers['mcp:list'].fn({}, B).agents.length, 1);
+      assert.equal(of(PB).verify(tA), null, 'A\'s token never opens B');
+      assert.equal(verifyAny(tA).profile, PA); assert.equal(verifyAny(tB).profile, PB);
+      assert.equal(verifyAny('x'.repeat(43)), null);
+      of.drop(PB.id); PB.locked = true; // locked: read from disk for the lookup only, never opened as a store
+      assert.equal(verifyAny(tB).profile, PB); assert.ok(!of.has(PB.id));
+      assert.equal(verifyAny(tB).agent.name, 'claude-code');
+    } finally { profilesMod.list = realList; }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   console.log('agents-registry self-check ok');
 }

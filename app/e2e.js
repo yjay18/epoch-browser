@@ -12,6 +12,7 @@ const net = require('node:net');
 const { execFile } = require('node:child_process');
 delete process.env.ANTHROPIC_API_KEY;
 const PROBE = process.argv.includes('--relaunch-probe'); // child run: print the restored tabs, then exit
+const MIG_PROBE = process.argv.includes('--migrate-probe'); // child run (pass 4.5): print what a migrated folder reads as, then exit
 process.argv.push('--smoke');
 const { app, webContents, BaseWindow, ipcMain, session } = require('electron');
 // No real network for the pass-3 checks: a listed tracker host resolves to the local fixture server, and a test name never resolves.
@@ -25,11 +26,17 @@ let smokeDone; const smokeP = new Promise(r => (smokeDone = r));
 const realExit = app.exit.bind(app);
 app.exit = code => smokeDone(code);
 const mainExports = require(APP + '/main.js');
-const tabs = require(APP + '/tabs.js');
+const tabsMod = require(APP + '/tabs.js');
+const profiles = require(APP + '/profiles.js');
+// pass 4.5: the checks drive the first window's tab manager (its profile's), plus the module's constants and pure helpers
+let tabs = tabsMod;
+const bindTabs = () => { tabs = { ...tabsMod, ...tabsMod.of(profiles.lastUsed()) }; return tabs; };
 const agent = require(APP + '/agent.js');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const results = [];
+const uncaught = []; // main-process errors nobody caught (main.js also writes them out in test mode)
+process.on('uncaughtException', e => uncaught.push(String((e && e.stack) || e).slice(0, 600)));
 const check = (name, cond, info) => { results.push({ name, ok: !!cond }); process.stderr.write(`${cond ? 'PASS' : 'FAIL'} ${name}${info !== undefined ? ' :: ' + JSON.stringify(info) : ''}\n`); };
 /** Runs this Electron binary as a child; resolves {code, out, err}, never rejects. */
 const child = (args, env, ms) => new Promise(resolve => execFile(process.execPath, args, { cwd: APP, env: { ...process.env, ...env }, timeout: ms },
@@ -85,9 +92,12 @@ async function main() {
 
   const code = await smokeP;
   check('smoke exit code 0', code === 0, code);
+  bindTabs();
+  const P0 = profiles.lastUsed(), pdir = P0.dir; // the first (fresh) profile: its own files live in Profiles/default
+  check('a fresh install is one profile, "main", with one space', P0.id === 'default' && P0.name === 'main' && JSON.stringify(tabs.spaces.ids()) === '["home"]', tabs.spaces.ids());
   const shell = webContents.getAllWebContents().find(w => w.getURL().endsWith('/shell/index.html'));
   const S = js => shell.executeJavaScript(js, true);
-  const shellH = () => BaseWindow.getAllWindows()[0].contentView.children.find(v => v.webContents === shell).getBounds().height;
+  const shellH = () => mainExports.firstWindow().shellView.getBounds().height; // the first window's bar (a second profile's window opens later)
   const consoleMsgs = [];
   shell.on('console-message', (e) => consoleMsgs.push(e.message || String(e)));
 
@@ -97,7 +107,7 @@ async function main() {
   check('mac class', await S(`document.documentElement.classList.contains('mac')`));
 
   // --- stacked bar: 89 px shell view, tab views start at y=89, the command box is its own full-width row
-  const win = BaseWindow.getAllWindows()[0], BAR_H = 89;
+  const win = mainExports.firstWindow().win, BAR_H = 89;
   const tabViews = () => win.contentView.children.filter(v => v.webContents !== shell);
   const [winW, winH] = win.getContentSize();
   check('shell view is 89 tall', shellH() === BAR_H, shellH());
@@ -121,6 +131,9 @@ async function main() {
   r = await S(`dot.tabs.close(-1)`); check('tabs:close bad id', r.error === 'bad-input', r);
   r = await S(`dot.tabs.activate(999)`); check('tabs:activate unknown', r.error === 'no-tab', r);
   r = await S(`dot.home.state()`); check('home:state', r.ok && r.state.commands.length > 0, r.ok && r.state.commands.map(c => c.c));
+  r = await S(`dot.home.command('/time night')`);
+  check('home:command: a start-page command is hidden by default', r.error === 'hidden-command' && /Show in bar/.test(r.message), r);
+  r = await S(`dot.sources.set('start-page', true)`); check('Show in bar on (start page)', r.ok && r.sources.find(x => x.id === 'start-page').showInBar === true, r);
   r = await S(`dot.home.command('/time   NIGHT')`); check('home:command /time night', r.ok && r.state.time === 'night', r.ok ? r.state : r);
   r = await S(`dot.home.command('/bogus')`); check('home:command unknown', r.error === 'unknown-command', r);
   r = await S(`dot.agent.ask('hi')`); check('agent:ask no key (free mode by default)', r.error === 'no-key' && /^free mode · add a free key/.test(r.message), r);
@@ -331,7 +344,7 @@ async function main() {
   const seenBySettings = await SW.executeJavaScript(`dotInternal.keys.status().then(s => JSON.stringify(s) + document.documentElement.outerHTML
     + [...document.querySelectorAll('input')].map(i => i.value).join('|'))`);
   keyResults.push(seenBySettings);
-  check('settings page knows only "set", never the key', seenBySettings.startsWith('{"ok":true,"set":true}') && !seenBySettings.includes(KEY));
+  check('settings page knows only "set" (and its scope), never the key', seenBySettings.startsWith('{"ok":true,"set":true,"scope":"shared"}') && !seenBySettings.includes(KEY));
   const bin = fs.existsSync(keyFile) ? fs.readFileSync(keyFile) : null;
   check('keys.bin is owner-only and encrypted', !!bin && (fs.statSync(keyFile).mode & 0o777) === 0o600 && !bin.includes(KEY) && !bin.includes('sk-ant-'));
   r = await K(`dot.keys.status()`); check('keys:status says set', r.ok && r.set === true, r);
@@ -382,7 +395,7 @@ async function main() {
   const invoke = (channel, sender, payload = {}) => ipcMain._invokeHandlers.get(channel)({ sender, senderFrame: sender.mainFrame }, payload);
   const esc = () => { shell.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); shell.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); };
   const visible = sel => S(`(e => !!e && !e.hidden && e.getClientRects().length > 0)(document.querySelector(${JSON.stringify(sel)}))`);
-  const readJson = f => { try { return JSON.parse(fs.readFileSync(path.join(userData, f), 'utf8')); } catch { return null; } };
+  const readJson = f => { try { return JSON.parse(fs.readFileSync(path.join(pdir, f), 'utf8')); } catch { return null; } }; // the profile's own files
 
   // --- settings page (14.7, 14.4): only it gets dotInternal; settings-only channels refuse the shell and web tabs
   check('the shell has no dotInternal', await S(`typeof dotInternal`) === 'undefined');
@@ -390,7 +403,7 @@ async function main() {
   for (const ch of ['settings:get', 'settings:set', 'permissions:list', 'privacy:clear']) forbidden.push((await invoke(ch, shell, { confirmed: true, history: true, spaces: 'all' })).error);
   check('settings-only channels are forbidden to the shell', forbidden.every(e => e === 'forbidden'), forbidden);
   r = await SW.executeJavaScript(`dotInternal.settings.get()`);
-  check('settings:get from the page', r.ok && r.settings.search.engine === 'duckduckgo' && JSON.stringify(r.spaces) === JSON.stringify(spaces.NAMES)
+  check('settings:get from the page', r.ok && r.settings.search.engine === 'duckduckgo' && JSON.stringify(r.spaces) === '[{"name":"home","label":"home"}]' && r.profile.id === P0.id && !('dir' in r.profile)
     && r.about.electron === process.versions.electron && typeof r.defaultsDownloadsDir === 'string', r.ok ? r.settings : r);
   await SW.executeJavaScript(`document.querySelector('#engine-kagi').click()`);
   check('picking Kagi on the page changes the search engine', await until(() => settings.get('search').engine === 'kagi'
@@ -399,7 +412,7 @@ async function main() {
   check('a plain-http custom engine is refused', r.ok === false && r.error === 'bad-input', r);
   r = await SW.executeJavaScript(`dotInternal.settings.set('search', { engine: 'duckduckgo', custom: '' })`);
   check('engine back to DuckDuckGo', r.ok && tabs.normalizeInput('dot art').url.startsWith('https://duckduckgo.com/'), r);
-  check('settings.json is owner-only', (fs.statSync(path.join(userData, 'settings.json')).mode & 0o777) === 0o600);
+  check('settings.json is the profile\'s own, owner-only', (fs.statSync(path.join(pdir, 'settings.json')).mode & 0o777) === 0o600 && !fs.existsSync(path.join(userData, 'settings.json')));
   r = await S(`dot.settings.open()`); check('one settings tab per space', r.ok && r.id === setId, r);
   check('the agent never gets a settings page handle', tabs.pageFor(setId) === null);
   r = await S(`dot.nav.go(${JSON.stringify(BASE + '/next')})`);
@@ -483,16 +496,16 @@ async function main() {
   check('nav:go hands the keyboard to the page', r.ok && focused > 0, focused);
   delete fw.focus; await loaded(F);
   r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/next?saved-soon')})`);
-  check('tabs are saved within 2 s of a change (a crash keeps them)', !!await until(() => fs.readFileSync(path.join(userData, 'session.json'), 'utf8').includes('saved-soon'), 3000));
+  check('tabs are saved within 2 s of a change (a crash keeps them)', !!await until(() => fs.readFileSync(path.join(pdir, 'session.json'), 'utf8').includes('saved-soon'), 3000));
   tabs.close(r.id); await S(`dot.tabs.activate(${F})`);
 
   // --- reopen closed tab (⌘⇧T) and the page context menu's items
   r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/next?reopen')})`); await loaded(r.id); await S(`dot.tabs.close(${r.id})`);
-  const R = navExtras.reopen();
+  const R = navExtras.reopen(P0);
   check('⌘⇧T reopens the closed tab in its space', R && R !== r.id && tabs.activeId() === R && tabs.spaceOf(R) === 'home'
     && !!await until(() => stateOf(R) && stateOf(R).url === BASE + '/next?reopen'));
   tabs.close(R);
-  const labels = p => navExtras.contextMenuItems(F, p).map(i => i.type === 'separator' ? '-' : i.label);
+  const labels = p => navExtras.contextMenuItems(F, p, P0).map(i => i.type === 'separator' ? '-' : i.label);
   check('context menu: every item when all apply, in order', JSON.stringify(labels({ linkURL: BASE + '/next', mediaType: 'image', srcURL: BASE + '/i.png',
     isEditable: true, editFlags: { canCopy: true, canPaste: true }, x: 1, y: 1 })) === JSON.stringify(['Open Link in New Tab', 'Copy Link', '-', 'Save Image', 'Copy', 'Paste', '-', 'Inspect Element']));
   check('context menu: only Inspect Element on plain page space', JSON.stringify(labels({ x: 1, y: 1, editFlags: {} })) === '["Inspect Element"]');
@@ -579,7 +592,7 @@ async function main() {
   // --- downloads (14.5): always asked in the bar; cancel leaves nothing; save lands under a unique name
   await S(`dot.tabs.activate(${F})`);
   await S(`window.__asks = []; dot.on('prompt:ask', p => __asks.push(p.kind)); true`);
-  const staging = path.join(userData, 'downloads-staging');
+  const staging = path.join(pdir, 'downloads-staging');
   const card = () => S(`(p => p.hidden ? null : { text: document.querySelector('#promptText').textContent, origin: document.querySelector('#promptText b').textContent,
     choices: [...p.querySelectorAll('button[data-choice]')].map(b => b.dataset.choice + ':' + b.textContent + ':' + b.className) })(document.querySelector('#prompt'))`);
   const clickCard = choice => S(`document.querySelector('#prompt button[data-choice=${choice}]').click(); true`);
@@ -674,32 +687,40 @@ async function main() {
 
   // --- spaces (14.6): /work from the bar, isolated cookies, switching
   r = await S(`dot.spaces.list()`);
-  check('spaces:list', r.ok && r.current === 'home' && JSON.stringify(r.spaces.map(s => s.name)) === JSON.stringify(spaces.NAMES), r);
+  check('spaces:list (a fresh profile: home only)', r.ok && r.current === 'home' && JSON.stringify(r.spaces.map(s => s.name)) === '["home"]', r);
+  // pass 4.5 (17.3.7): spaces are made per profile; ids stay fixed, names are labels
+  r = await SW2.executeJavaScript(`dotInternal.spaces.create('work')`); const WORK = r.space;
+  const r2s = await SW2.executeJavaScript(`dotInternal.spaces.create('personal')`), PERSONAL = r2s.space;
+  check('spaces:create gives a new id (s + 7) for a name', r.ok && /^s[a-z0-9]{7}$/.test(WORK) && r2s.ok && WORK !== PERSONAL && tabs.currentSpace() === 'home', [r, r2s]);
+  r = await SW2.executeJavaScript(`dotInternal.spaces.create('Work')`); check('space names are unique in a profile (any case)', r.error === 'bad-input', r);
+  check('a new space of the first profile keeps the legacy partition scheme', tabs.spaces.partitionOf(WORK) === 'persist:space-' + WORK);
   await S(`run('/work')`);
-  check('/work switches to the work space with a home tab', !!await until(async () => tabs.currentSpace() === 'work'
+  check('/work switches to the work space with a home tab', !!await until(async () => tabs.currentSpace() === WORK
     && await S(`document.querySelector('#space').textContent === 'work' && document.querySelectorAll('#tabs .tab').length === 1 && document.querySelector('.tab .t').textContent === 'home'`)));
   r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/?work')})`); const WK = r.id; await loaded(WK);
   await W(WK).executeJavaScript(`document.cookie = 'who=work; max-age=600'; true`);
   check('a cookie set in work', /who=work/.test(await W(WK).executeJavaScript('document.cookie')));
   await S(`run('/space personal')`);
-  await until(() => tabs.currentSpace() === 'personal');
+  await until(() => tabs.currentSpace() === PERSONAL);
   r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/?personal')})`); const PS = r.id; await loaded(PS);
   check('is invisible in personal (page and server)', await W(PS).executeJavaScript('document.cookie') === ''
     && hits.filter(h => h.url === '/?personal').every(h => !h.cookie.includes('who=work')));
   check('the spaces use different sessions', W(PS).session !== W(WK).session && W(F).session !== W(WK).session);
   r = await S(`dot.spaces.switch('mars')`); check('spaces:switch to an unknown space is bad-input', r.error === 'bad-input', r);
   await S(`dot.tabs.activate(${WK})`);
-  check('activating a tab of another space switches space', tabs.currentSpace() === 'work');
+  check('activating a tab of another space switches space', tabs.currentSpace() === WORK);
   r = await S(`dot.spaces.switch('home')`);
   check('back to home shows only its tabs', r.ok && r.space === 'home' && !!await until(async () => await S(`document.querySelector('#space').textContent === 'home'
     && document.querySelectorAll('#tabs .tab').length === ${tabs.list().tabs.length}`)));
-  for (const t of tabs.listAll().spaces.personal.tabs) tabs.close(t.id);
+  r = await SW2.executeJavaScript(`dotInternal.spaces.rename(${JSON.stringify(PERSONAL)}, 'side')`);
+  check('spaces:rename changes the label only', r.ok && tabs.spaces.labelOf(PERSONAL) === 'side' && tabs.spaces.has(PERSONAL), r);
+  for (const t of tabs.listAll().spaces[PERSONAL].tabs) tabs.close(t.id);
 
   // --- clear browsing data (14.5): settings page only, confirmed
-  r = await SW2.executeJavaScript(`dotInternal.privacy.clear({ cookies: true, spaces: ['work'] })`);
+  r = await SW2.executeJavaScript(`dotInternal.privacy.clear({ cookies: true, spaces: [${JSON.stringify(WORK)}] })`);
   check('privacy:clear without confirmed is bad-input', r.error === 'bad-input', r);
-  r = await SW2.executeJavaScript(`dotInternal.privacy.clear({ cookies: true, spaces: ['work'], confirmed: true })`);
-  check('clearing work cookies', r.ok && r.cleared.cookies && !r.cleared.history && JSON.stringify(r.spaces) === '["work"]'
+  r = await SW2.executeJavaScript(`dotInternal.privacy.clear({ cookies: true, spaces: [${JSON.stringify(WORK)}], confirmed: true })`);
+  check('clearing work cookies', r.ok && r.cleared.cookies && !r.cleared.history && JSON.stringify(r.spaces) === JSON.stringify([WORK])
     && await W(WK).executeJavaScript('document.cookie') === '', r);
   r = await SW2.executeJavaScript(`dotInternal.privacy.clear({ history: true, spaces: 'all', confirmed: true })`);
   const left = await S(`dot.history.search('')`);
@@ -785,8 +806,14 @@ async function main() {
   // ======================= pass 4 (ARCHITECTURE.md 16.10): fakes, fixtures and the throwaway profile only =======================
   try {
     await require(APP + '/test/e2e4.js')({ S, shell, check, until, sleep, tabs, agent, BASE, posts, invoke, W, loaded, esc, visible, app, userData,
-      mainExports, card, answerCard, shellH, win, F });
+      mainExports, card, answerCard, shellH, win, F, pdir, P0 });
   } catch (e) { check('pass 4 checks ran to the end', false, e.stack); }
+  // ======================= pass 4.5 (ARCHITECTURE.md 17.14): bar, start page, takeover, profiles =======================
+  let PB = null;
+  try {
+    ({ PB } = await require(APP + '/test/e2e45.js')({ S, shell, check, until, sleep, tabs, agent, BASE, hits, posts, invoke, W, loaded, esc, visible, app,
+      userData, pdir, P0, mainExports, card, answerCard, shellH, win, F }) || {});
+  } catch (e) { check('pass 4.5 checks ran to the end', false, e.stack); }
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}
@@ -800,16 +827,14 @@ async function main() {
   check('paths resolve in packaged mode', !!P && P.PACKAGED === true && !!P.rp && P.HOME_FILE === path.join(P.rp, 'site', 'road.html')
     && P.SETTINGS_FILE === path.join(APP, 'pages', 'settings.html') && P.BLOCKLIST_FILE === path.join(APP, 'data', 'blocklist.txt'), P || pp.err.slice(-300));
   const built = path.join(APP, 'dist', process.arch === 'arm64' ? 'mac-arm64' : 'mac', 'Dot.app', 'Contents', 'MacOS', 'Dot');
+  // pass 4.5: the packaged Dot.app is never launched by a test (owner's rule: it would run under the real account); only its fuses are read.
   if (fs.existsSync(built)) {
-    const smoke = await new Promise(res => execFile(built, ['--smoke'], { timeout: 60000 },
-      (e, out, err) => res({ code: e ? (e.code ?? e.signal) : 0, out: String(out), err: String(err) })));
-    check('the built Dot.app passes --smoke', smoke.code === 0 && /"ok":true/.test(smoke.out), smoke.out.trim() || smoke.err.slice(-300));
     // RunAsNode off, cookie encryption on, NODE_OPTIONS off, --inspect off, asar integrity on, app only from the asar. The
     // file:// extra rights stay on: without them the bar, settings and error pages cannot load from inside app.asar.
     const wire = await require('@electron/fuses').getCurrentFuseWire(path.dirname(path.dirname(path.dirname(built)))).catch(e => ({ error: e.message }));
     const want = { 0: 48, 1: 49, 2: 48, 3: 48, 4: 49, 5: 49 }; // 48 = off, 49 = on
     check('the built Dot.app has the hardening fuses', Object.entries(want).every(([k, v]) => wire[k] === v), wire);
-  } else check('the built Dot.app passes --smoke (run npm run dist first)', false, built);
+  }
 
   check('no shell console errors (CSP etc.)', !consoleMsgs.some(m => /refused|violat|error/i.test(m)), consoleMsgs);
 
@@ -833,31 +858,46 @@ async function main() {
   r = await S(`dot.zoom.set('in')`); check('zoom in before the relaunch', r.ok && r.zoom === 110, r);
   await S(`dot.tabs.activate(${WK})`); // the work space is current when the window closes
   app.removeAllListeners('window-all-closed'); app.on('window-all-closed', () => {}); // keep the harness alive
+  // the second profile's window (pass 4.5) closes first; each window saves its own profile's session
+  const WB = PB && mainExports.windowOf(PB);
+  if (WB) { const c2 = new Promise(res => WB.win.once('closed', res)); WB.win.close(); await c2; }
   const closed = new Promise(res => win.once('closed', res));
   win.close(); await closed;
-  const saved = JSON.parse(fs.readFileSync(path.join(userData, 'session.json'), 'utf8'));
-  check('session.json v2 holds only urls + active, per space', JSON.stringify(saved) === JSON.stringify({ v: 2, current: 'work', spaces: {
+  const saved = JSON.parse(fs.readFileSync(path.join(pdir, 'session.json'), 'utf8'));
+  check('session.json v2 holds only urls + active, per space id', JSON.stringify(saved) === JSON.stringify({ v: 2, current: WORK, spaces: {
     home: { tabs: [{ url: 'dot://home', active: false }, { url: BASE + '/', active: true }, { url: BASE + '/next', active: false }] },
-    work: { tabs: [{ url: 'dot://home', active: false }, { url: BASE + '/?work', active: true }] } } }), saved);
-  check('session.json is owner-only', (fs.statSync(path.join(userData, 'session.json')).mode & 0o777) === 0o600);
-  const relaunch = await child(['e2e.js', '--relaunch-probe'], { DOT_TEST_USER_DATA: userData }, 60000);
+    [WORK]: { tabs: [{ url: 'dot://home', active: false }, { url: BASE + '/?work', active: true }] } } }), saved);
+  check('session.json is the profile\'s own, owner-only', (fs.statSync(path.join(pdir, 'session.json')).mode & 0o777) === 0o600 && !fs.existsSync(path.join(userData, 'session.json')));
+  const relaunch = await child(['e2e.js', '--relaunch-probe', '--profile=default'], { DOT_TEST_USER_DATA: userData }, 60000);
   let back = null; try { back = JSON.parse(relaunch.out.trim().split('\n').pop()); } catch {}
   const urls = s => back && back.spaces[s] && back.spaces[s].map(t => t.url), act = s => back && back.spaces[s] && (back.spaces[s].find(t => t.active) || {}).url;
+  check('relaunch (--profile=default) opens that profile', !!back && back.profile === 'default' && back.windows === 1, back);
   check('relaunch restores both spaces in order', JSON.stringify(urls('home')) === JSON.stringify(['dot://home', BASE + '/', BASE + '/next'])
-    && JSON.stringify(urls('work')) === JSON.stringify(['dot://home', BASE + '/?work']), back || relaunch.err.slice(-400));
-  check('relaunch restores the active tabs and the current space', act('home') === BASE + '/' && act('work') === BASE + '/?work' && back.current === 'work', back);
+    && JSON.stringify(urls(WORK)) === JSON.stringify(['dot://home', BASE + '/?work']), back || relaunch.err.slice(-400));
+  check('relaunch restores the active tabs and the current space', act('home') === BASE + '/' && act(WORK) === BASE + '/?work' && back.current === WORK, back);
   check('relaunch keeps the zoom per host', !!back && back.spaces.home[1].zoom === 110 && back.spaces.home[2].zoom === 110, back && back.spaces.home);
   check('relaunch loads only the active tab of a space; the rest load when shown', !!back && JSON.stringify(back.spaces.home.map(t => t.started)) === '[false,true,false]', back && back.spaces.home);
+  if (PB) { // pass 4.5: --profile=<id> opens that profile's own window, with its own tabs
+    const rb = await child(['e2e.js', '--relaunch-probe', '--profile=' + PB.id], { DOT_TEST_USER_DATA: userData }, 60000);
+    let bb = null; try { bb = JSON.parse(rb.out.trim().split('\n').pop()); } catch {}
+    check('--profile=<id> opens the second profile with its own tabs restored', !!bb && bb.profile === PB.id && bb.windows === 1
+      && JSON.stringify(bb.spaces.home && bb.spaces.home.map(t => t.url)) === JSON.stringify(['dot://home', BASE + '/?iso-b']), bb || rb.err.slice(-400));
+  }
 
-  // --- screenshot mode: a separate run that must write 24 PNGs (5 scenes at two sizes, 6 pass-3 and 8 pass-4 scenes at the first)
+  // ======================= pass 4.5 migration (17.5, 17.14): the old commits' own data, launched on copies =======================
+  try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
+  catch (e) { check('migration checks ran to the end', false, e.stack); }
+
+  // --- screenshot mode: a separate run that must write 31 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4 and 7 pass-4.5 scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
-    const shot = await child(['.', '--shot', shotDir], {}, 150000);
+    const shot = await child(['.', '--shot', shotDir], {}, 200000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 24 PNGs', shot.code === 0 && out && out.ok && out.files.length === 24 && pngs.length === 24
+    check('--shot exits 0 with 31 PNGs', shot.code === 0 && out && out.ok && out.files.length === 31 && pngs.length === 31
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
+  check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);
   server.close();
   const failed = results.filter(x => !x.ok).map(x => x.name);
   process.stdout.write(JSON.stringify({ ok: !failed.length, passed: results.length - failed.length, failed }) + '\n', () => realExit(failed.length ? 1 : 0));
@@ -865,6 +905,8 @@ async function main() {
 // Child run: note which restored tabs started loading at launch, then show each once (so it loads and gets its zoom),
 // and print every space's tabs, then exit.
 if (PROBE) smokeP.then(async code => {
+  const first = mainExports.firstWindow();
+  tabs = first.tabs; // the launch window's (its --profile's) tab manager
   const all = tabs.listAll(), started = {};
   for (const [name, s] of Object.entries(all.spaces)) started[name] = s.tabs.map(t => { const w = tabs.wcOf(t.id); return !!w && (!!w.getURL() || w.isLoading()); });
   for (const s of Object.values(all.spaces)) for (const t of s.tabs) tabs.activate(t.id);
@@ -874,9 +916,15 @@ if (PROBE) smokeP.then(async code => {
   for (const [name, s] of Object.entries(now.spaces)) if (s.tabs.length) {
     spaces[name] = s.tabs.map((t, i) => ({ url: t.url, active: t.id === all.spaces[name].activeId, zoom: t.zoom, started: started[name][i] }));
   }
-  process.stdout.write(JSON.stringify({ code, current: all.current, spaces }) + '\n', () => realExit(0));
+  process.stdout.write(JSON.stringify({ code, current: all.current, spaces, profile: first.profile.id, windows: BaseWindow.getAllWindows().length }) + '\n', () => realExit(0));
+});
+else if (MIG_PROBE) smokeP.then(async code => {
+  let out = { ok: false, code };
+  try { if (code === 0) out = { ok: true, ...(await require(APP + '/test/e2e45.js').migrateProbe({ until })) }; }
+  catch (e) { out = { ok: false, error: String(e && e.stack || e) }; }
+  process.stdout.write(JSON.stringify(out) + '\n', () => realExit(0));
 });
 else {
-  setTimeout(() => { process.stdout.write('{"ok":false,"error":"harness-timeout"}\n', () => realExit(2)); }, 900000);
+  setTimeout(() => { process.stdout.write('{"ok":false,"error":"harness-timeout"}\n', () => realExit(2)); }, 1500000);
   main().catch(e => { process.stderr.write('harness crashed: ' + e.stack + '\n'); realExit(3); });
 }

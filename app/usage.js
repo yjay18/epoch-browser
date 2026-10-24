@@ -1,12 +1,15 @@
 // Spend tracking: per-call tokens + USD, rolled up by task, chat, session, today, month, provider, model and feature;
 // per-task / monthly / whole-browser caps with a pause flow; per-provider plan allowances. Main process; no Electron
-// at the top level. OWNER: AI builder (pass 4). Contract: ARCHITECTURE.md 16.2.
+// at the top level. OWNER: AI builder (pass 4); PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 16.2 and 17.9.
+// ONE shared store for the whole browser (at the userData root): every row names the profile that spent it, so the
+// views break spend down per profile while the caps (browser, month) cover every profile together.
 // None of this is secret, so it is plain JSON (store.js), not encrypted. Counters are Dot's own: no provider usage API.
 // Self-check (temp dir, fake ctx): node usage.js
 'use strict';
 
 const path = require('node:path');
 const { readJson, writePrivate } = require('./store');
+const profiles = require('./profiles');
 
 const FILE = 'usage.json'; // { v:1, month:'YYYY-MM', spend:[Spend], lifetime:{provider:usd}, caps, plans, rate, warned, raised }
 // The owner's own numbers again, apart from the spend log: a damaged usage.json never silently turns the caps off.
@@ -18,7 +21,10 @@ const MAX_ROWS = 20000;
 const SAVE_MS = 1000;
 const MAX_CAP = 100000;     // USD
 
-/** @typedef {{ at:number, provider:string, model:string, feature:string, inTokens:number, outTokens:number, usd:number, taskId?:string, chatId?:string }} Spend */
+/** @typedef {{ at:number, provider:string, model:string, feature:string, inTokens:number, outTokens:number, usd:number, profile:string, taskId?:string, chatId?:string }} Spend
+ *  profile: the spending profile's id (a pass-4 row without one counts as 'default', the migrated profile) */
+const LEGACY_PROFILE = 'default';
+const PROFILE_ID = /^[a-z0-9]{1,32}$/;
 
 const DEFAULT_CAPS = Object.freeze({ task: 0.25, month: 0, browser: 0 }); // USD; 0 = no cap. task: Dot's own agents.
 // month: this month's spend on the provider in use. browser: this month's spend across every provider (all of Dot).
@@ -54,11 +60,14 @@ const startOfMonth = t => { const d = new Date(t); return new Date(d.getFullYear
 // ---- validation ----
 const nonNeg = (v, max) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : null);
 const label = v => (typeof v === 'string' && v.trim() && v.length <= 200 ? v.trim() : '');
-function toRow(s) {
+// a profile id, or a Profile object (its id); anything else -> null
+const profileId = p => { const id = p && typeof p === 'object' ? p.id : p; return typeof id === 'string' && PROFILE_ID.test(id) ? id : null; };
+function toRow(s, fallbackProfile = LEGACY_PROFILE) {
   if (!s || typeof s !== 'object' || !FEATURES.includes(s.feature)) return null;
   const r = {
     at: nonNeg(s.at, 1e15) ?? Date.now(), provider: label(s.provider) || 'unknown', model: label(s.model), feature: s.feature,
-    inTokens: Math.round(nonNeg(s.inTokens, 1e9) ?? 0), outTokens: Math.round(nonNeg(s.outTokens, 1e9) ?? 0), usd: round(nonNeg(s.usd, 1e6) ?? 0)
+    inTokens: Math.round(nonNeg(s.inTokens, 1e9) ?? 0), outTokens: Math.round(nonNeg(s.outTokens, 1e9) ?? 0), usd: round(nonNeg(s.usd, 1e6) ?? 0),
+    profile: profileId(s.profile) || fallbackProfile
   };
   if (label(s.taskId)) r.taskId = label(s.taskId);
   if (label(s.chatId)) r.chatId = label(s.chatId);
@@ -100,7 +109,7 @@ function init(d) {
   dirty = false;
   const data = readJson(file);
   if (data && data.v === 1 && typeof data === 'object') {
-    if (Array.isArray(data.spend)) state.spend = data.spend.map(toRow).filter(Boolean).slice(-MAX_ROWS);
+    if (Array.isArray(data.spend)) state.spend = data.spend.map(s => toRow(s)).filter(Boolean).slice(-MAX_ROWS); // pass-4 rows: 'default'
     if (data.lifetime && typeof data.lifetime === 'object') for (const [k, v] of Object.entries(data.lifetime)) if (label(k) && nonNeg(v, 1e9) != null) state.lifetime[k] = v;
     own(data);
     if (data.warned && typeof data.warned === 'object') for (const [k, v] of Object.entries(data.warned)) if (typeof v === 'string') state.warned[k] = v;
@@ -144,8 +153,8 @@ const sum = rows => {
 const since = t => state.spend.filter(r => r.at >= t);
 
 /**
- * Totals for one axis. provider / model / feature are for this month. Unknown axis: zeros.
- * @param {{ by:'task'|'chat'|'session'|'today'|'month'|'week'|'provider'|'model'|'feature'|'all', id?:string, now?:number }} q
+ * Totals for one axis. provider / model / feature / profile are for this month. Unknown axis: zeros.
+ * @param {{ by:'task'|'chat'|'session'|'today'|'month'|'week'|'provider'|'model'|'feature'|'profile'|'all', id?:string, now?:number }} q
  * @returns {{ usd:number, inTokens:number, outTokens:number, calls:number }}
  */
 function totals({ by, id, now = Date.now() } = {}) {
@@ -155,11 +164,11 @@ function totals({ by, id, now = Date.now() } = {}) {
     session: r => r.at >= startedAt, today: r => r.at >= startOfDay(now), month: r => r.at >= month,
     week: r => r.at >= now - 7 * DAY, all: () => true,
     provider: r => r.provider === id && r.at >= month, model: r => r.model === id && r.at >= month,
-    feature: r => r.feature === id && r.at >= month
+    feature: r => r.feature === id && r.at >= month, profile: r => r.profile === id && r.at >= month
   }[by];
   return sum(pick ? state.spend.filter(pick) : []);
 }
-/** This month's spend grouped by provider | model | feature. */
+/** This month's spend grouped by provider | model | feature | profile. */
 function breakdown(key, now = Date.now()) {
   const groups = {};
   for (const r of since(startOfMonth(now))) (groups[r[key]] ||= []).push(r);
@@ -169,10 +178,10 @@ function breakdown(key, now = Date.now()) {
 /**
  * Record one model call. Returns the stored row (or null for a bad shape). Persists (debounced), warns once per plan
  * period at the plan's warn level, and tells the bar and settings (usage:update, throttled).
- * @param {Spend} spend
+ * @param {Spend} spend  spend.profile: the profile's id (or the Profile); omitted = the fallback profile (deprecated)
  */
 function record(spend) {
-  const r = toRow(spend);
+  const r = toRow(spend, (profiles.fallback() || {}).id || LEGACY_PROFILE);
   if (!r) return null;
   state.spend.push(r);
   state.lifetime[r.provider] = round((state.lifetime[r.provider] || 0) + r.usd);
@@ -184,13 +193,26 @@ function record(spend) {
   return { ...r };
 }
 function summary() { return { session: totals({ by: 'session' }), today: totals({ by: 'today' }), month: totals({ by: 'month' }) }; }
+/** One profile's own share: { session, today, month } from its rows only. */
+function profileSummary(id, now = Date.now()) {
+  const mine = state.spend.filter(r => r.profile === id);
+  const from = { session: startedAt, today: startOfDay(now), month: startOfMonth(now) };
+  return Object.fromEntries(Object.entries(from).map(([k, t]) => [k, sum(mine.filter(r => r.at >= t))]));
+}
+const pctx = P => (ctx && P && typeof ctx.forProfile === 'function' ? ctx.forProfile(P) : ctx);
+/** usage:update to every open window's bar and settings, each with its own profile's share. */
 function updateSoon() {
   if (!ctx || updateTimer) return;
   updateTimer = setTimeout(() => {
     updateTimer = null;
     const s = summary();
-    ctx.send('usage:update', s);
-    if (ctx.sendTo) ctx.sendTo('settings', 'usage:update', s);
+    const open = typeof ctx.forProfile === 'function' ? profiles.list().filter(P => profiles.windowOf(P)) : [];
+    if (!open.length) { ctx.send('usage:update', s); if (ctx.sendTo) ctx.sendTo('settings', 'usage:update', s); return; }
+    for (const P of open) {
+      const pc = ctx.forProfile(P), d = { ...s, profile: profileSummary(P.id) };
+      pc.send('usage:update', d);
+      if (pc.sendTo) pc.sendTo('settings', 'usage:update', d);
+    }
   }, 250);
   updateTimer.unref?.();
 }
@@ -256,36 +278,43 @@ function raise({ cap, taskId, limit, spent }, usd = 0) {
 
 /**
  * The pause flow every caller shares (agent before each model call, chat before and during a reply).
- * No cap crossed -> 'ok'. Otherwise a macOS notification and the cap card in the bar:
+ * No cap crossed -> 'ok'. Otherwise a macOS notification and the cap card in the bar of the caller's profile's window:
  * continue (raise cap) -> the cap is raised, 'continue'; take over (agent only) -> 'takeover'; stop -> 'stop'.
- * Without a ctx (plain node) a crossed cap is always 'stop'.
- * @param {{ kind:'agent'|'chat', taskId?:string, chatId?:string, provider?:string, origin?:string, usd?:number, signal?:AbortSignal }} q
+ * Without a ctx (plain node) a crossed cap is always 'stop'. The caps themselves are browser-wide (every profile).
+ * @param {{ kind:'agent'|'chat', taskId?:string, chatId?:string, provider?:string, origin?:string, usd?:number, signal?:AbortSignal,
+ *           profile?:object|string }} q  profile: whose window shows the card (omitted: the fallback profile's)
  * @returns {Promise<'ok'|'continue'|'takeover'|'stop'>}
  */
 async function capGate(q) {
   const hit = checkCap(q);
   if (!hit) return 'ok';
-  if (!ctx) return 'stop';
+  const pc = pctx(q.profile && typeof q.profile === 'object' ? q.profile : profiles.get(q.profile));
+  if (!pc) return 'stop';
   const what = hit.cap === 'task' ? `the next step would pass this task's ${money(hit.limit)} spending cap`
     : hit.cap === 'month' ? `the next step would pass ${hit.provider}'s ${money(hit.limit)} cap for this month`
       : `the next step would pass Dot's ${money(hit.limit)} spending cap for this month`;
-  ctx.notify({ title: 'Dot paused', body: what[0].toUpperCase() + what.slice(1) });
+  pc.notify({ title: 'Dot paused', body: what[0].toUpperCase() + what.slice(1) });
   const choices = [{ id: 'continue', label: 'continue (raise cap)' }];
   if (q.kind === 'agent') choices.push({ id: 'takeover', label: 'take over' });
   choices.push({ id: 'stop', label: 'stop' });
   // Paused means paused: an unanswered card goes back in the queue (other cards get their turn) until the owner answers
   // or stops the task. 'later' is no choice, so only the card's own clock or an abort gives it.
   let choice;
-  do choice = await ctx.prompt({ kind: 'cap', origin: q.origin || q.provider || 'Dot', text: `paused · ${what} · ${money(hit.spent)} spent`, choices, safe: 'later' }, { signal: q.signal });
+  do choice = await pc.prompt({ kind: 'cap', origin: q.origin || q.provider || 'Dot', text: `paused · ${what} · ${money(hit.spent)} spent`, choices, safe: 'later' }, { signal: q.signal });
   while (choice === 'later' && !(q.signal && q.signal.aborted));
   if (choice === 'continue') { raise({ ...hit, taskId: q.taskId }, q.usd || 0); return 'continue'; }
   return choice === 'takeover' && q.kind === 'agent' ? 'takeover' : 'stop';
 }
 
-/** Everything the settings Usage section, /usage and the bar readout show. Never a key. */
-function report() {
+/**
+ * Everything the settings Usage section, /usage and the bar readout show. Never a key. P given: also that profile's own
+ * share (`profile`), and every profile's this month (`byProfile`, ids only: settings names them from profiles:list).
+ */
+function report(P) {
+  const id = profileId(P);
   return {
-    ...summary(), byProvider: breakdown('provider'), byModel: breakdown('model'), byFeature: breakdown('feature'),
+    ...summary(), ...(id ? { profile: profileSummary(id) } : {}), byProfile: breakdown('profile'),
+    byProvider: breakdown('provider'), byModel: breakdown('model'), byFeature: breakdown('feature'),
     caps: caps(), ...(state.raised.period === monthKey(Date.now()) ? { raised: { ...state.raised } } : {}), plans: plans(), rate: state.rate
   };
 }
@@ -294,7 +323,7 @@ function report() {
 function register(c) {
   ctx = c;
   init(c.userData);
-  c.handle('usage:get', () => ({ ok: true, ...report() }), 'both');
+  c.handle('usage:get', (_p, { profile } = {}) => ({ ok: true, ...report(profile) }), 'both');
   c.handle('usage:caps', ({ caps: next }) => {
     if (next !== undefined) { state.caps = validCaps(next, state.caps); state.raised = {}; saveOwn(); } // the owner's own caps replace any raise
     return { ok: true, caps: caps() };
@@ -307,7 +336,7 @@ function register(c) {
   }, 'both');
 }
 
-module.exports = { DEFAULT_CAPS, DEFAULT_PLANS, USD_EUR, FEATURES, init, flush, record, totals, breakdown, plans, caps, checkCap, raise, capGate, report, register };
+module.exports = { DEFAULT_CAPS, DEFAULT_PLANS, USD_EUR, FEATURES, init, flush, record, totals, breakdown, profileSummary, plans, caps, checkCap, raise, capGate, report, register };
 
 // node usage.js : counters, windows, caps + the pause flow (fake ctx), plans + EUR, persistence. Temp dir only.
 if (require.main === module) {
@@ -400,6 +429,31 @@ if (require.main === module) {
       assert.throws(() => handlers['usage:plans'].fn({ plans: { 'Bad Id': { allowance: 1, currency: 'USD', reset: 'none' } } }), e => e.code === 'bad-input');
       assert.throws(() => handlers['usage:plans'].fn({ plans: { x: { allowance: 1, currency: 'GBP', reset: 'none' } } }));
 
+      // profiles: each row names its profile; the caps stay browser-wide; usage:get adds the sender's share and every profile's
+      const before = totals({ by: 'month' }).usd;
+      record({ provider: 'anthropic', model: 'm', feature: 'chat', usd: 0.5, profile: 'work1234' });
+      record({ provider: 'anthropic', model: 'm', feature: 'chat', usd: 0.25, profile: { id: 'home5678', dir: '/never/shown' } });
+      assert.equal(record({ provider: 'x', model: 'm', feature: 'chat', usd: 0, profile: '../evil' }).profile, 'default', 'a bad id is not trusted');
+      assert.equal(state.spend[0].profile, 'default', 'a row recorded without a profile counts as the migrated one');
+      assert.equal(totals({ by: 'profile', id: 'work1234' }).usd, 0.5);
+      assert.equal(round(totals({ by: 'month' }).usd - before), 0.75, 'the month total covers every profile');
+      const P1 = { id: 'work1234' };
+      const rp = handlers['usage:get'].fn({}, { profile: P1 });
+      assert.equal(rp.profile.month.usd, 0.5); assert.equal(rp.profile.today.calls, 1);
+      assert.equal(rp.byProfile.work1234.usd, 0.5); assert.equal(rp.byProfile.home5678.usd, 0.25); assert.ok(rp.byProfile.default.usd > 0);
+      assert.ok(!JSON.stringify(rp).includes('/never/shown'), 'never a folder');
+      assert.ok(!('profile' in handlers['usage:get'].fn({}, {})), 'no profile, no share');
+      handlers['usage:caps'].fn({ caps: { browser: round(totals({ by: 'month' }).usd + 0.01, 2) } });
+      assert.equal(checkCap({ kind: 'chat', usd: 0.2 }).cap, 'browser', 'one browser cap for all profiles');
+      // the cap card goes to the asking profile's window
+      const cards = [];
+      const P2 = { id: 'home5678' };
+      ctx = { ...fakeCtx, forProfile: P => ({ notify() {}, prompt: async req => { cards.push([P.id, req.kind]); return 'stop'; } }) };
+      assert.equal(await capGate({ kind: 'chat', provider: 'anthropic', usd: 0.2, profile: P2 }), 'stop');
+      assert.deepEqual(cards, [['home5678', 'cap']]);
+      ctx = fakeCtx;
+      handlers['usage:caps'].fn({ caps: { browser: 0 } });
+
       // report + usage:update + persistence (0o600, survives a reload, bad file -> defaults)
       const rep = handlers['usage:get'].fn({});
       assert.ok(rep.ok && rep.today.usd > 0 && rep.byProvider.anthropic && rep.byFeature.agent && rep.caps && rep.plans);
@@ -408,9 +462,10 @@ if (require.main === module) {
       flush();
       const f = path.join(tmp, FILE);
       assert.equal(fs.statSync(f).mode & 0o777, 0o600);
-      const before = totals({ by: 'all' });
+      const all0 = totals({ by: 'all' });
       init(tmp);
-      assert.deepEqual(totals({ by: 'all' }), before);
+      assert.deepEqual(totals({ by: 'all' }), all0);
+      assert.equal(totals({ by: 'profile', id: 'work1234' }).usd, 0.5, 'profiles survive a reload');
       assert.deepEqual(Object.keys(plans()), ['opencode']);
       handlers['usage:caps'].fn({ caps: { task: 0.5, month: 20, browser: 30 } });
       flush();

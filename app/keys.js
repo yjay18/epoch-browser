@@ -1,165 +1,270 @@
 // Stored API keys, one per slot, encrypted with the OS keychain (Electron safeStorage). Main process only.
-// OWNER: AI builder (pass 3). Contract: ARCHITECTURE.md 13.5 and 14.8.
+// OWNER: AI builder (pass 3); PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 13.5, 14.8 and 17.9.
 // Slots: 'anthropic' and 'openai-compatible@<origin>' (agent.keySlot), so a key is only ever sent to the origin it was
 // saved for. keys.bin = encrypted JSON {slot: key}; a pass-2 file ({"anthropic": …}) reads as-is.
-// The key never goes to a log, a result, stdout/stderr or any file other than the encrypted keys.bin.
+// The key never goes to a log, a result, stdout/stderr or any file other than an encrypted keys.bin.
 // Pass 4: key-meta.json (plain, not secret) holds per slot an optional expiry date, when it was added and whether the
 // provider rejected it: {v:1, warnDays, slots:{slot:{expires:'YYYY-MM-DD', addedAt, rejected?:{at, message}}}}.
-// Self-check (fake safeStorage, temp dir, no Keychain): node keys.js
+// Pass 4.5: the SHARED keys stay at the userData root (load(root), where pass 4 put them; every profile uses them), and
+// a profile may OVERRIDE a slot with its own key in Profiles/<id>/keys.bin + key-meta.json (loadProfile(P)). For P a
+// slot's key is P's override, else the shared key; `scope` says which ('profile' | 'shared' | null).
+// Self-check (fake safeStorage, temp dirs, no Keychain): node keys.js
 const fs = require('node:fs');
 const path = require('node:path');
 const { writePrivate, readJson, readSealed } = require('./store');
+const profiles = require('./profiles');
 
 const FILE = 'keys.bin';
 const META = 'key-meta.json';
 const DAY = 86400000;
 const SLOT = /^(anthropic|openai-compatible@https?:\/\/[a-z0-9.:[\]-]+)$/;
 const safe = () => require('electron').safeStorage; // looked up per call, so the self-check can swap in a fake
-let dir = null;
-let keys = Object.create(null); // slot -> key, in memory only
-let state = 'ok'; // 'locked': keys.bin exists but the Keychain would not decrypt it, so no write may replace it (retried per write)
-let meta = { v: 1, warnDays: 7, slots: {} }; // not secret: expiry dates, added/rejected marks
 const listeners = new Set();
-let settle;
-/** Settles when load() finishes, also on failure. */
-const ready = new Promise(resolve => { settle = resolve; });
-let queue = ready; // set/clear run one at a time, so two saves never drop each other's slot
 
 const badSlot = () => Object.assign(new Error('unknown key slot'), { code: 'bad-input' });
 const valid = slot => typeof slot === 'string' && SLOT.test(slot);
-const serial = fn => { const p = queue.then(fn); queue = p.catch(() => {}); return p; };
-
-/** At startup, not awaited (a Keychain prompt must not hold the window). Never rejects. */
-async function load(d) {
-  dir = d;
-  keys = Object.create(null);
-  loadMeta();
-  try { await read(); } finally { settle(); }
-}
-async function read(quiet) {
-  const r = await readSealed(path.join(dir, FILE), safe(), 1024 * 1024);
-  state = r.state === 'locked' ? 'locked' : 'ok';
-  keys = Object.create(null);
-  if (r.state === 'ok' && r.data && typeof r.data === 'object') for (const [slot, k] of Object.entries(r.data)) if (valid(slot) && typeof k === 'string' && k) keys[slot] = k;
-  if (r.state === 'locked' && !quiet) process.stderr.write('stored key could not be read\n'); // Keychain denied: none in memory, file kept
-}
-// Before a write: keys.bin that the Keychain would not unlock is read again; still locked -> nothing is written over it.
-async function unlocked() {
-  if (state === 'locked') await read(true);
-  if (state === 'locked') throw Object.assign(new Error('the macOS Keychain did not unlock your saved keys · nothing was changed · try again'), { code: 'locked' });
-}
-/** true while keys.bin exists but could not be decrypted (settings says so). */
-const locked = () => state === 'locked';
-
-/** @param {string} [slot] @returns {string|null} */
-function get(slot = 'anthropic') { return (valid(slot) && keys[slot]) || null; }
-
-// Writes the whole map; an empty map removes the file.
-async function save(next) {
-  const file = path.join(dir, FILE);
-  if (!Object.keys(next).length) { fs.rmSync(file, { force: true }); return; }
-  if (!await safe().isAsyncEncryptionAvailable()) throw Object.assign(new Error('the macOS Keychain is not available'), { code: 'no-keychain' });
-  writePrivate(file, await safe().encryptStringAsync(JSON.stringify(next)));
-}
-
-/** Store (or replace) the key for one slot; the other slots are kept. */
-function set(k, slot = 'anthropic') {
-  if (!valid(slot)) return Promise.reject(badSlot());
-  return serial(async () => { // after ready: a late load() must not overwrite the new key with the old one
-    await unlocked();
-    const next = { ...keys, [slot]: k };
-    await save(next);
-    keys = Object.assign(Object.create(null), next);
-    const m = slotMeta(slot);
-    m.addedAt = Date.now(); delete m.rejected; // a new key starts clean
-    saveMeta();
-    emit(slot, true);
-  });
-}
-
-/** Forget one slot (file rewritten, or removed when it was the last). */
-function clear(slot = 'anthropic') {
-  if (!valid(slot)) return Promise.reject(badSlot());
-  return serial(async () => {
-    await unlocked();
-    const next = { ...keys };
-    delete next[slot];
-    await save(next);
-    keys = Object.assign(Object.create(null), next);
-    if (meta.slots[slot]) { delete meta.slots[slot]; saveMeta(); }
-    emit(slot, false);
-  });
-}
-
-// ---- key-meta.json: expiry, added, rejected (never the key) ----
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const validDate = s => typeof s === 'string' && DATE.test(s) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s;
-function loadMeta() {
-  meta = { v: 1, warnDays: 7, slots: {} };
-  const m = dir && readJson(path.join(dir, META), 256 * 1024);
-  if (!m || m.v !== 1 || !m.slots || typeof m.slots !== 'object') return;
-  if (Number.isInteger(m.warnDays) && m.warnDays >= 0 && m.warnDays <= 90) meta.warnDays = m.warnDays;
-  for (const [slot, v] of Object.entries(m.slots)) {
-    if (!valid(slot) || !v || typeof v !== 'object') continue;
-    const o = {};
-    if (validDate(v.expires)) o.expires = v.expires;
-    if (Number.isFinite(v.addedAt)) o.addedAt = v.addedAt;
-    if (v.rejected && Number.isFinite(v.rejected.at)) o.rejected = { at: v.rejected.at, message: String(v.rejected.message || '').slice(0, 200) };
-    meta.slots[slot] = o;
-  }
-}
-function saveMeta() { if (dir) writePrivate(path.join(dir, META), JSON.stringify(meta)); }
-const slotMeta = slot => (meta.slots[slot] ||= {});
-function emit(slot, isSet) { for (const fn of [...listeners]) { try { fn(slot, isSet); } catch (e) { process.stderr.write(`keys listener failed: ${e.message}\n`); } } }
+function emit(slot, isSet, P) { for (const fn of [...listeners]) { try { fn(slot, isSet, P || null); } catch (e) { process.stderr.write(`keys listener failed: ${e.message}\n`); } } }
 
-/** fn(slot, isSet) after every successful set/clear. @returns unsubscribe */
+/** One folder's key map (keys.bin) and its meta (key-meta.json). owner: the profile for an override, null when shared. */
+function makeStore(owner) {
+  let dir = null;
+  let keys = Object.create(null); // slot -> key, in memory only
+  let state = 'ok'; // 'locked': keys.bin exists but the Keychain would not decrypt it, so no write may replace it (retried per write)
+  let meta = { v: 1, warnDays: 7, slots: {} }; // not secret: expiry dates, added/rejected marks
+  let settle;
+  /** Settles when load() finishes, also on failure. */
+  const ready = new Promise(resolve => { settle = resolve; });
+  let queue = ready; // set/clear run one at a time, so two saves never drop each other's slot
+  const serial = fn => { const p = queue.then(fn); queue = p.catch(() => {}); return p; };
+
+  /** Not awaited by callers that must not wait on a Keychain prompt. Never rejects. */
+  async function load(d) {
+    dir = d || null;
+    keys = Object.create(null);
+    loadMeta();
+    try { if (dir) await read(); } finally { settle(); }
+  }
+  async function read(quiet) {
+    const r = await readSealed(path.join(dir, FILE), safe(), 1024 * 1024);
+    state = r.state === 'locked' ? 'locked' : 'ok';
+    keys = Object.create(null);
+    if (r.state === 'ok' && r.data && typeof r.data === 'object') for (const [slot, k] of Object.entries(r.data)) if (valid(slot) && typeof k === 'string' && k) keys[slot] = k;
+    if (r.state === 'locked' && !quiet) process.stderr.write('stored key could not be read\n'); // Keychain denied: none in memory, file kept
+  }
+  // Before a write: keys.bin that the Keychain would not unlock is read again; still locked -> nothing is written over it.
+  async function unlocked() {
+    if (state === 'locked') await read(true);
+    if (state === 'locked') throw Object.assign(new Error('the macOS Keychain did not unlock your saved keys · nothing was changed · try again'), { code: 'locked' });
+  }
+  const get = slot => (valid(slot) && keys[slot]) || null;
+
+  // Writes the whole map; an empty map removes the file.
+  async function save(next) {
+    if (!dir) throw Object.assign(new Error('keys are not loaded'), { code: 'internal' });
+    const file = path.join(dir, FILE);
+    if (!Object.keys(next).length) { fs.rmSync(file, { force: true }); return; }
+    if (!await safe().isAsyncEncryptionAvailable()) throw Object.assign(new Error('the macOS Keychain is not available'), { code: 'no-keychain' });
+    writePrivate(file, await safe().encryptStringAsync(JSON.stringify(next)));
+  }
+  function set(k, slot) {
+    if (!valid(slot)) return Promise.reject(badSlot());
+    return serial(async () => { // after ready: a late load() must not overwrite the new key with the old one
+      await unlocked();
+      const next = { ...keys, [slot]: k };
+      await save(next);
+      keys = Object.assign(Object.create(null), next);
+      const m = slotMeta(slot);
+      m.addedAt = Date.now(); delete m.rejected; // a new key starts clean
+      saveMeta();
+      emit(slot, true, owner);
+    });
+  }
+  function clear(slot) {
+    if (!valid(slot)) return Promise.reject(badSlot());
+    return serial(async () => {
+      await unlocked();
+      const next = { ...keys };
+      delete next[slot];
+      await save(next);
+      keys = Object.assign(Object.create(null), next);
+      if (meta.slots[slot]) { delete meta.slots[slot]; saveMeta(); }
+      emit(slot, false, owner);
+    });
+  }
+
+  // ---- key-meta.json: expiry, added, rejected (never the key) ----
+  function loadMeta() {
+    meta = { v: 1, warnDays: 7, slots: {} };
+    const m = dir && readJson(path.join(dir, META), 256 * 1024);
+    if (!m || m.v !== 1 || !m.slots || typeof m.slots !== 'object') return;
+    if (Number.isInteger(m.warnDays) && m.warnDays >= 0 && m.warnDays <= 90) meta.warnDays = m.warnDays;
+    for (const [slot, v] of Object.entries(m.slots)) {
+      if (!valid(slot) || !v || typeof v !== 'object') continue;
+      const o = {};
+      if (validDate(v.expires)) o.expires = v.expires;
+      if (Number.isFinite(v.addedAt)) o.addedAt = v.addedAt;
+      if (v.rejected && Number.isFinite(v.rejected.at)) o.rejected = { at: v.rejected.at, message: String(v.rejected.message || '').slice(0, 200) };
+      meta.slots[slot] = o;
+    }
+  }
+  function saveMeta() { if (dir) writePrivate(path.join(dir, META), JSON.stringify(meta)); }
+  const slotMeta = slot => (meta.slots[slot] ||= {});
+  function setExpiry(slot, date) {
+    if (!valid(slot)) throw badSlot();
+    if (date != null && !validDate(date)) throw Object.assign(new Error('the expiry must be a date like 2026-12-31'), { code: 'bad-input' });
+    if (date == null) { if (meta.slots[slot]) delete meta.slots[slot].expires; }
+    else slotMeta(slot).expires = date;
+    saveMeta();
+  }
+  const expiry = slot => (valid(slot) && meta.slots[slot] && meta.slots[slot].expires) || null;
+  function warnDays(n) {
+    if (n !== undefined) {
+      if (!Number.isInteger(n) || n < 0 || n > 90) throw Object.assign(new Error('warn days: 0 to 90'), { code: 'bad-input' });
+      meta.warnDays = n; saveMeta();
+    }
+    return meta.warnDays;
+  }
+  function expiringSoon(days, now) {
+    const today = Date.parse(new Date(now).toISOString().slice(0, 10) + 'T00:00:00Z');
+    const out = [];
+    for (const [slot, m] of Object.entries(meta.slots)) {
+      if (!m.expires) continue;
+      const left = Math.round((Date.parse(m.expires + 'T00:00:00Z') - today) / DAY);
+      if (left <= days) out.push({ slot, expires: m.expires, days: left });
+    }
+    return out;
+  }
+  function flagRejected(slot, message) {
+    if (!valid(slot)) return;
+    slotMeta(slot).rejected = { at: Date.now(), message: String(message || '').slice(0, 200) };
+    saveMeta();
+  }
+  function clearRejected(slot) {
+    if (!valid(slot) || !meta.slots[slot] || !meta.slots[slot].rejected) return false;
+    delete meta.slots[slot].rejected; saveMeta();
+    return true;
+  }
+  function info(slot) { const m = (valid(slot) && meta.slots[slot]) || {}; return { expires: m.expires || null, addedAt: m.addedAt || null, rejected: m.rejected || null }; }
+  return { ready, load, dir: () => dir, locked: () => state === 'locked', has: slot => !!get(slot), get, set, clear,
+    setExpiry, expiry, warnDays, expiringSoon, flagRejected, clearRejected, info, dispose() {} };
+}
+
+// ---- the shared keys (the userData root) ----
+const shared = makeStore(null);
+/** At startup, not awaited (a Keychain prompt must not hold the window). Never rejects. d: the userData root. */
+function load(d) { return shared.load(d); }
+/** Settles when the shared keys' load() finishes, also on failure. */
+const ready = shared.ready;
+
+// ---- per-profile overrides: Profiles/<id>/keys.bin (made by loadProfile when the profile's window opens) ----
+const overrides = profiles.scoped(c => {
+  const s = makeStore(c.profile);
+  const own = c.userData && (!shared.dir() || path.resolve(c.userData) !== path.resolve(shared.dir())) ? c.userData : null;
+  s.own = !!own; // false while a profile still lives at the root (the pass-4 layout): its keys ARE the shared ones
+  s.load(own);
+  return s;
+});
+const overrideOf = P => (P && overrides.has(P.id) ? overrides(P) : null);
+/** Start reading P's own keys (when its window opens). @returns {Promise<void>} settles when read, also on failure */
+function loadProfile(P) { try { return overrides(P).ready; } catch { return Promise.resolve(); } } // a locked profile: none yet
+/** Settles when the shared keys and P's own are read. */
+function readyFor(P) { return P ? Promise.all([ready, loadProfile(P)]).then(() => {}) : ready; }
+/** The store P's key for `slot` comes from: P's override when it has that slot, else the shared one. */
+const storeFor = (slot, P) => { const o = overrideOf(P); return o && o.has(slot) ? o : shared; };
+
+/** @returns {'profile'|'shared'|null} where P's key for this slot comes from (null: none stored) */
+function scopeOf(slot, P) { const o = overrideOf(P); return o && o.has(slot) ? 'profile' : shared.has(slot) ? 'shared' : null; }
+/** true while a keys.bin P uses exists but could not be decrypted (settings says so). */
+function locked(P) { const o = overrideOf(P); return shared.locked() || !!(o && o.locked()); }
+/** @param {string} [slot] @param {object} [P] @returns {string|null} P's override, else the shared key */
+function get(slot = 'anthropic', P) { return storeFor(slot, P).get(slot); }
+/** The key a call for P uses: the environment's ANTHROPIC_API_KEY wins for anthropic (main's key source, 17.9). */
+function keyFor(slot, P) { return (!slot || slot === 'anthropic' ? process.env.ANTHROPIC_API_KEY || get('anthropic', P) : get(slot, P)) || null; }
+
+const noOwn = () => Object.assign(new Error('this profile cannot keep its own keys yet'), { code: 'bad-input' });
+/** Store (or replace) the key for one slot; the other slots are kept. opts.profile: P's own override, else the shared key. */
+function set(k, slot = 'anthropic', { profile } = {}) {
+  if (!profile) return shared.set(k, slot);
+  if (!valid(slot)) return Promise.reject(badSlot());
+  let o; try { o = overrides(profile); } catch (e) { return Promise.reject(e); }
+  return o.own ? o.set(k, slot) : Promise.reject(noOwn());
+}
+/** Forget one slot (file rewritten, or removed when it was the last). opts.profile: P's override, else the shared key. */
+function clear(slot = 'anthropic', { profile } = {}) {
+  if (!profile) return shared.clear(slot);
+  if (!valid(slot)) return Promise.reject(badSlot());
+  let o; try { o = overrides(profile); } catch (e) { return Promise.reject(e); }
+  return o.own ? o.clear(slot) : Promise.resolve(); // nothing of its own to clear
+}
+
+/** fn(slot, isSet, P|null) after every successful set/clear (P: a profile's override; null: the shared key). @returns unsubscribe */
 function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
-/** Optional expiry for a slot: 'YYYY-MM-DD', or null to remove it. Throws bad-input on a bad slot or date. */
-function setExpiry(slot, date) {
-  if (!valid(slot)) throw badSlot();
-  if (date != null && !validDate(date)) throw Object.assign(new Error('the expiry must be a date like 2026-12-31'), { code: 'bad-input' });
-  if (date == null) { if (meta.slots[slot]) delete meta.slots[slot].expires; }
-  else slotMeta(slot).expires = date;
-  saveMeta();
-}
+/** Optional expiry for a slot ('YYYY-MM-DD', or null to remove it), on the key P uses. Throws bad-input on a bad slot or date. */
+function setExpiry(slot, date, P) { storeFor(slot, P).setExpiry(slot, date); }
 /** @returns {string|null} 'YYYY-MM-DD' */
-function expiry(slot) { return (valid(slot) && meta.slots[slot] && meta.slots[slot].expires) || null; }
-/** Days before expiry to warn (owner-editable, default 7). */
-function warnDays(n) {
-  if (n !== undefined) {
-    if (!Number.isInteger(n) || n < 0 || n > 90) throw Object.assign(new Error('warn days: 0 to 90'), { code: 'bad-input' });
-    meta.warnDays = n; saveMeta();
-  }
-  return meta.warnDays;
-}
-/** Slots whose expiry is within `days` (or already past). @returns {{slot:string, expires:string, days:number}[]} */
-function expiringSoon(days = meta.warnDays, now = Date.now()) {
-  const today = Date.parse(new Date(now).toISOString().slice(0, 10) + 'T00:00:00Z');
-  const out = [];
-  for (const [slot, m] of Object.entries(meta.slots)) {
-    if (!m.expires) continue;
-    const left = Math.round((Date.parse(m.expires + 'T00:00:00Z') - today) / DAY);
-    if (left <= days) out.push({ slot, expires: m.expires, days: left });
-  }
-  return out;
+function expiry(slot, P) { return storeFor(slot, P).expiry(slot); }
+/** Days before expiry to warn (owner-editable, default 7; browser-wide). */
+function warnDays(n) { return shared.warnDays(n); }
+/** Slots whose expiry is within `days` (or already past): the shared keys, or the keys P uses. @returns {{slot, expires, days}[]} */
+function expiringSoon(days = shared.warnDays(), now = Date.now(), P) {
+  const o = overrideOf(P);
+  return [...shared.expiringSoon(days, now).filter(k => !(o && o.has(k.slot))), ...(o ? o.expiringSoon(days, now) : [])];
 }
 /** The provider said this key is invalid or expired (a 401/403). Kept until the key is replaced. */
-function flagRejected(slot, message) {
-  if (!valid(slot)) return;
-  slotMeta(slot).rejected = { at: Date.now(), message: String(message || '').slice(0, 200) };
-  saveMeta();
-}
+function flagRejected(slot, message, P) { storeFor(slot, P).flagRejected(slot, message); }
 /** A later success with this key: the rejected mark goes. @returns {boolean} whether there was one */
-function clearRejected(slot) {
-  if (!valid(slot) || !meta.slots[slot] || !meta.slots[slot].rejected) return false;
-  delete meta.slots[slot].rejected; saveMeta();
-  return true;
-}
-/** Public meta for one slot (no key): {expires, addedAt, rejected}. */
-function info(slot) { const m = (valid(slot) && meta.slots[slot]) || {}; return { expires: m.expires || null, addedAt: m.addedAt || null, rejected: m.rejected || null }; }
+function clearRejected(slot, P) { return storeFor(slot, P).clearRejected(slot); }
+/** Public meta for one slot as P sees it (no key): {expires, addedAt, rejected, scope}. */
+function info(slot, P) { return { ...storeFor(slot, P).info(slot), scope: scopeOf(slot, P) }; }
 
-module.exports = { load, ready, locked, get, set, clear, onChange, setExpiry, expiry, expiringSoon, warnDays, flagRejected, clearRejected, info };
+/**
+ * keys:status, keys:set, keys:clear (shell and settings), on the sender's profile (17.9). main passes its slotFor
+ * (provider -> slot) and drops its own three handlers. scope?: 'shared' | 'profile'. set's default writes the shared key
+ * unless P already has its own for that slot; clear's default clears the scope in use. The key never comes back.
+ */
+function register(ctx, slotFor) {
+  const BAD = { ok: false, error: 'bad-input' };
+  const BAD_KEY = { ok: false, error: 'bad-input', message: 'that does not look like an API key' };
+  const scopeArg = s => (s === undefined || s === 'shared' || s === 'profile' ? s : null);
+  const fails = (e, what) => (e && e.code === 'no-keychain' ? { ok: false, error: 'no-keychain', message: 'the macOS Keychain is not available' }
+    : e && e.code === 'locked' && /Keychain/.test(e.message) ? { ok: false, error: 'no-keychain', message: e.message }
+      : e && (e.code === 'bad-input' || e.code === 'locked') ? { ok: false, error: e.code, message: e.message }
+        : { ok: false, error: 'internal', message: what });
+  ctx.handle('keys:status', async ({ provider, scope }, { profile } = {}) => {
+    const sc = scopeArg(scope), slot = slotFor(provider, profile);
+    if (sc === null || !slot) return BAD;
+    await readyFor(profile);
+    const o = overrideOf(profile);
+    const isSet = sc === 'profile' ? !!(o && o.has(slot)) : sc === 'shared' ? shared.has(slot) || (slot === 'anthropic' && !!process.env.ANTHROPIC_API_KEY) : !!keyFor(slot, profile);
+    return { ok: true, set: isSet, scope: scopeOf(slot, profile), ...(locked(profile) ? { locked: true } : {}) }; // locked: the Keychain would not unlock a keys.bin
+  }, 'both');
+  ctx.handle('keys:set', async ({ key, provider, scope }, { profile } = {}) => {
+    const k = typeof key === 'string' ? key.trim() : '';
+    if (k.length < 20 || k.length > 512 || !/^[\x21-\x7e]+$/.test(k)) return BAD_KEY;
+    const sc = scopeArg(scope), slot = slotFor(provider, profile);
+    if (sc === null || !slot) return BAD;
+    await readyFor(profile);
+    const own = sc === 'profile' || (sc === undefined && scopeOf(slot, profile) === 'profile');
+    try { await set(k, slot, own ? { profile } : {}); }
+    catch (e) { return fails(e, 'the key could not be saved'); }
+    return { ok: true, set: true, scope: own ? 'profile' : 'shared' };
+  }, 'both');
+  ctx.handle('keys:clear', async ({ provider, scope }, { profile } = {}) => {
+    const sc = scopeArg(scope), slot = slotFor(provider, profile);
+    if (sc === null || !slot) return BAD;
+    await readyFor(profile);
+    const own = sc === 'profile' || (sc === undefined && scopeOf(slot, profile) === 'profile');
+    try { await clear(slot, own ? { profile } : {}); }
+    catch (e) { return fails(e, 'the stored key could not be removed'); }
+    return { ok: true, set: !!keyFor(slot, profile), scope: scopeOf(slot, profile) };
+  }, 'both');
+}
+
+module.exports = { load, ready, loadProfile, readyFor, locked, get, keyFor, scopeOf, set, clear, onChange, setExpiry, expiry,
+  expiringSoon, warnDays, flagRejected, clearRejected, info, register };
 
 // ---------------------------------------------------------------------------------------------
 if (require.main === module) {
@@ -262,6 +367,62 @@ if (require.main === module) {
       assert.equal(warnDays(), 7); warnDays(3); assert.equal(warnDays(), 3); assert.throws(() => warnDays(-1));
       await clear(OR); // clearing forgets the meta too
       assert.equal(expiry(OR), null); assert.deepEqual(changes.at(-1), [OR, false]);
+
+      // pass 4.5: shared keys at the root, a profile's own override in its folder; B never sees A's override
+      const PA = { id: 'a', dir: path.join(tmp, 'A') }, PB = { id: 'b', dir: path.join(tmp, 'B') }, PR = { id: 'r', dir: tmp };
+      fs.mkdirSync(PA.dir); fs.mkdirSync(PB.dir);
+      const A2 = 'sk-ant-test-' + 'z'.repeat(28);
+      await set(A); // the shared anthropic key
+      await Promise.all([readyFor(PA), readyFor(PB), readyFor(PR)]);
+      assert.equal(get('anthropic', PA), A); assert.equal(scopeOf('anthropic', PA), 'shared');
+      const who = []; const offWho = onChange((slot, isSet, P) => who.push([slot, isSet, P]));
+      await set(A2, 'anthropic', { profile: PA });
+      assert.deepEqual(who, [['anthropic', true, PA]], 'the change names the profile');
+      offWho();
+      assert.equal(get('anthropic', PA), A2, 'A uses its own'); assert.equal(get('anthropic', PB), A, 'B the shared one');
+      assert.equal(get('anthropic'), A, 'no profile: the shared key');
+      assert.equal(info('anthropic', PA).scope, 'profile'); assert.equal(info('anthropic', PB).scope, 'shared');
+      assert.equal(scopeOf(OR, PA), null);
+      const own = path.join(PA.dir, FILE);
+      assert.ok(fs.existsSync(own) && !fs.readFileSync(own, 'utf8').includes('sk-'), 'the override is encrypted, in A\'s folder');
+      assert.equal(JSON.parse((await fake.decryptStringAsync(fs.readFileSync(file))).result).anthropic, A, 'the shared file is untouched');
+      assert.ok(!fs.existsSync(path.join(PB.dir, FILE)));
+      // expiry and rejected marks follow the key in use
+      setExpiry('anthropic', '2026-11-02', PA);
+      assert.equal(expiry('anthropic', PA), '2026-11-02'); assert.equal(expiry('anthropic', PB), null);
+      assert.deepEqual(expiringSoon(30, now, PA), [{ slot: 'anthropic', expires: '2026-11-02', days: 7 }]);
+      assert.deepEqual(expiringSoon(30, now, PB), []);
+      flagRejected('anthropic', 'nope', PA); assert.ok(info('anthropic', PA).rejected && !info('anthropic', PB).rejected);
+      // a restart reads the override back
+      overrides.drop(PA.id);
+      assert.equal(get('anthropic', PA), A, 'not read yet: the shared key');
+      await readyFor(PA);
+      assert.equal(get('anthropic', PA), A2); assert.equal(expiry('anthropic', PA), '2026-11-02');
+      // a profile still at the root (pass-4 layout) has no keys of its own: its keys are the shared ones
+      await assert.rejects(set(A2, 'anthropic', { profile: PR }), e => e.code === 'bad-input');
+      assert.equal(scopeOf('anthropic', PR), 'shared');
+
+      // IPC: scope defaults (set: the shared key unless the profile overrides that slot; clear: the scope in use)
+      const h = {};
+      register({ handle: (ch, fn, from) => { assert.equal(from, 'both'); h[ch] = fn; } }, p => (p === undefined || p === 'anthropic' ? 'anthropic' : p === 'or' ? OR : null));
+      const call = (ch, p, P) => h[ch](p, { profile: P });
+      assert.deepEqual(await call('keys:status', {}, PA), { ok: true, set: true, scope: 'profile' });
+      assert.deepEqual(await call('keys:status', { scope: 'shared' }, PA), { ok: true, set: true, scope: 'profile' });
+      assert.deepEqual(await call('keys:status', { provider: 'or' }, PB), { ok: true, set: false, scope: null });
+      assert.deepEqual(await call('keys:status', { scope: 'mine' }, PB), { ok: false, error: 'bad-input' });
+      assert.deepEqual(await call('keys:set', { key: R, provider: 'or' }, PA), { ok: true, set: true, scope: 'shared' }, 'no override for that slot: shared');
+      assert.equal(get(OR, PB), R);
+      const A3 = 'sk-ant-test-' + 'y'.repeat(28);
+      assert.deepEqual(await call('keys:set', { key: A3 }, PA), { ok: true, set: true, scope: 'profile' }, 'A already overrides anthropic: its own');
+      assert.equal(get('anthropic', PA), A3); assert.equal(get('anthropic', PB), A);
+      assert.deepEqual(await call('keys:set', { key: A3, provider: 'or', scope: 'profile' }, PB), { ok: true, set: true, scope: 'profile' });
+      assert.equal(get(OR, PB), A3); assert.equal(get(OR, PA), R);
+      assert.deepEqual(await call('keys:set', { key: 'short' }, PA), { ok: false, error: 'bad-input', message: 'that does not look like an API key' });
+      assert.deepEqual(await call('keys:clear', {}, PA), { ok: true, set: true, scope: 'shared' }, '"use the shared key": the override goes');
+      assert.equal(get('anthropic', PA), A); assert.ok(fs.existsSync(file), 'the shared key stays');
+      assert.deepEqual(await call('keys:clear', { provider: 'or', scope: 'profile' }, PB), { ok: true, set: true, scope: 'shared' });
+      const results = JSON.stringify(Object.values(h).length) + JSON.stringify(await call('keys:status', {}, PB));
+      assert.ok(![A, A2, A3, R].some(k => results.includes(k)), 'no key in any result');
       off();
       console.log('keys self-check ok');
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }

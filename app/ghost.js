@@ -1,7 +1,9 @@
 // Ghost-tab manager: hidden WebContentsViews that AIs (Dot's own agent, plugins, MCP) drive instead of the owner's
 // visible tabs. Ghosts are VISIBLE to the owner through a count badge + ghost panel (live thumbnail, owner, current step,
 // cost, Stop / Take over / Peek). Main process; Electron is required inside functions. OWNER: GHOST builder (pass 4).
-// Contract: ARCHITECTURE.md 16.4. Self-check: node ghost.js
+// Contract: ARCHITECTURE.md 16.4; pass 4.5 (TAKEOVER, 17.6.4): per-profile (of(P)), and a paused task's ghost is shown as a
+// visible tab (surface), goes back to being a ghost at hand back (submerge) or stays a tab the agent goes on driving (keep).
+// Self-check: node ghost.js
 'use strict';
 
 const DOT_AGENT_CAP = 4;   // Dot's own agents: at most this many ghost tabs per task (settings ghost.cap). MCP/plugins: unlimited.
@@ -16,28 +18,35 @@ const NOT_FOUND = { ok: false, error: 'not-found', message: 'that ghost tab is g
 const codeErr = (code, message) => Object.assign(new Error(message), { code });
 const clip = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
 
-// A ghost: { id, owner, ownerKind, space, isolated, step, cost, url, title, view, wc, ses, gate, listeners, handle, onEnd, closed, kill }
-let seq = 0;
+// A ghost: { id, profile, owner, ownerKind, space, isolated, step, cost, url, title, view, wc, ses, gate, listeners, handle,
+//   onEnd, closed, kill, shownAs?: tabId while surfaced, kept?: true once it is the owner's tab for good }
+let seq = 0;              // one counter for every profile: ghost ids are unique across windows
 const ghosts = new Map(); // id -> ghost
+const kept = new Map();   // id -> ghost kept as a normal tab at hand back: no longer listed, its handle valid until released
 let ctx = null;
 let peeking = null;       // { id, timer } while one ghost is shown full-size
-let thumbTimer = null, emitTimer = null, resizeHooked = false;
+let thumbTimer = null, emitTimer = null;
+const hooked = new WeakSet(); // windows whose resize re-lays-out the ghosts
+const fallbackP = () => { try { return require('./profiles').fallback(); } catch { return null; } };
+const same = (g, P) => !P || !g.profile || g.profile.id === P.id;
+const pc = P => (ctx && P && typeof ctx.forProfile === 'function' ? ctx.forProfile(P) : ctx);
+const T = P => require('./tabs').of(P);
 
 /** Owners are capped only for Dot's own agents. @returns {boolean} */
 function underCap(ownerKind, taskCount, cap = DOT_AGENT_CAP) { return ownerKind !== 'agent' || taskCount < cap; }
 
 /** The owner's ghost settings (settings-store `ghost`), re-checked here; missing or bad -> defaults. */
-function prefs() {
-  let s; try { s = require('./settings-store').get('ghost'); } catch {}
+function prefs(P) {
+  let s; try { const ss = require('./settings-store'); s = (P ? ss.of(P) : ss).get('ghost'); } catch {}
   s = s && typeof s === 'object' ? s : {};
   return { cap: Number.isInteger(s.cap) && s.cap >= 1 && s.cap <= 16 ? s.cap : DOT_AGENT_CAP, session: s.session === 'isolated' ? 'isolated' : 'space' };
 }
 
 /** Pure: the session a new ghost gets. Shared = its space's persist: partition (logins carry); isolated = in-memory throwaway. */
-function pickSession({ space, isolated }, def = 'space') {
+function pickSession({ space, isolated }, def = 'space', partitionOf = require('./spaces').partitionOf) {
   const iso = typeof isolated === 'boolean' ? isolated : def === 'isolated';
   return iso ? { isolated: true, partition: 'ghost-' + require('node:crypto').randomUUID() }
-    : { isolated: false, partition: require('./spaces').partitionOf(space) };
+    : { isolated: false, partition: partitionOf(space) };
 }
 
 /** An isolated ghost's session asks nobody: every permission denied, every download cancelled. */
@@ -48,17 +57,27 @@ function lockDown(ses) {
   return ses;
 }
 
-/** Public list for the badge, the panel and MCP. No WebContents leaks out. */
-function list() {
-  return [...ghosts.values()].map(g => ({ id: g.id, owner: g.owner, ownerKind: g.ownerKind, space: g.space,
-    isolated: g.isolated, step: g.step, cost: g.cost, url: g.url, title: g.title }));
+const taskOf = id => { try { return require('./takeover').ghostInfo(id); } catch { return null; } };
+/** Public list for the badge, the panel and MCP (P's ghosts; none given = all). No WebContents leaks out. */
+function list(P) {
+  return [...ghosts.values()].filter(g => same(g, P)).map(g => {
+    const t = taskOf(g.id);
+    return { id: g.id, owner: g.owner, ownerKind: g.ownerKind, space: g.space, isolated: g.isolated, step: g.step, cost: g.cost, url: g.url, title: g.title,
+      task: t ? t.task : null, paused: !!(t && t.paused), ...(g.shownAs != null ? { shownAs: g.shownAs } : {}) };
+  });
 }
-const state = () => ({ ghosts: list(), cap: prefs().cap, peek: peeking ? peeking.id : null });
+const state = P => ({ ghosts: list(P), cap: prefs().cap, peek: peeking && (!P || same(ghosts.get(peeking.id) || {}, P)) ? peeking.id : null });
 
-/** ghosts:update {ghosts, cap, peek} to the bar and every ghost panel, at most every 100 ms. */
+/** ghosts:update {ghosts, cap, peek} to each profile's bar and ghost panels, at most every 100 ms. */
+const touched = new Map(); // profile id -> profile that had ghosts: it hears when the last one goes
 function emitSoon() {
   if (emitTimer || !ctx) return;
-  emitTimer = setTimeout(() => { emitTimer = null; const s = state(); ctx.send('ghosts:update', s); ctx.sendTo('ghosts', 'ghosts:update', s); }, 100);
+  emitTimer = setTimeout(() => {
+    emitTimer = null;
+    for (const g of ghosts.values()) if (g.profile) touched.set(g.profile.id, g.profile);
+    const Ps = touched.size ? [...touched.values()] : [fallbackP()];
+    for (const P of Ps) { const c = pc(P) || ctx, s = state(P); c.send('ghosts:update', s); c.sendTo('ghosts', 'ghosts:update', s); }
+  }, 100);
 }
 
 // ---- in-page code for click/type (outside agents via MCP) ---------------------------------------------------------
@@ -122,23 +141,26 @@ const inPage = (op, arg) => `(${String(ghostTool)})(${JSON.stringify(op)},${JSON
 
 // ---- views --------------------------------------------------------------------------------------------------------
 
-/** The tab area (the active tab's bounds), where hidden ghosts lay out at a realistic size. */
-function area() {
-  const tabs = require('./tabs'), v = tabs.viewOf(tabs.activeId());
+const winOf = P => { const c = pc(P); return c && c.win ? c.win() : null; };
+/** The tab area of P's window (the active tab's bounds), where hidden ghosts lay out at a realistic size. */
+function area(P) {
+  const tabs = T(P), v = tabs && tabs.viewOf(tabs.activeId()), win = winOf(P);
   if (v) return v.getBounds();
-  const [width, height] = ctx.win().getContentSize();
+  const [width, height] = win && !win.isDestroyed() ? win.getContentSize() : [1280, 731];
   return { x: 0, y: 0, width, height };
 }
 /** Over the active tab; on the ghost panel itself, below its header strip so back / take over / stop stay clickable. */
-function peekBounds() {
-  const tabs = require('./tabs'), b = area(), a = tabs.activeId();
+function peekBounds(P) {
+  const tabs = T(P), b = area(P), a = tabs.activeId();
   return tabs.list().tabs.some(t => t.id === a && t.internal === 'ghosts') ? { ...b, y: b.y + PEEK_TOP, height: Math.max(0, b.height - PEEK_TOP) } : b;
 }
-function relayout() { for (const g of ghosts.values()) g.view.setBounds(peeking && peeking.id === g.id ? peekBounds() : area()); }
+function relayout() { for (const g of ghosts.values()) if (g.shownAs == null) g.view.setBounds(peeking && peeking.id === g.id ? peekBounds(g.profile) : area(g.profile)); }
 
-/** Is a ghost panel the tab on screen? Thumbnails are captured only then. */
-function watched() {
-  const tabs = require('./tabs'), a = tabs.activeId();
+/** Is a ghost panel the tab on screen in P's window? Thumbnails are captured only then. */
+function watched(P) {
+  const tabs = T(P);
+  if (!tabs) return false;
+  const a = tabs.activeId();
   return tabs.internalContents('ghosts').some(wc => tabs.idOf(wc) === a);
 }
 async function thumb(g) {
@@ -147,7 +169,7 @@ async function thumb(g) {
   try {
     const img = await g.wc.capturePage();
     if (!img.isEmpty() && ghosts.get(g.id) === g) {
-      ctx.sendTo('ghosts', 'ghosts:thumb', { id: g.id, dataUrl: 'data:image/jpeg;base64,' + img.resize({ width: THUMB_W }).toJPEG(70).toString('base64') });
+      pc(g.profile).sendTo('ghosts', 'ghosts:thumb', { id: g.id, dataUrl: 'data:image/jpeg;base64,' + img.resize({ width: THUMB_W }).toJPEG(70).toString('base64') });
     }
   } catch {} // no display surface yet (or a headless host): the card keeps its last picture
   finally { g.capturing = false; }
@@ -159,33 +181,34 @@ async function thumb(g) {
  * isolated omitted = the settings default (ghost.session); space omitted = the current space.
  * onEnd(reason) runs once when the ghost goes away: 'closed' (handle/close), 'stop' (owner), 'takeover', 'gone'.
  */
-function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd } = {}) {
-  if (!ctx || !ctx.win()) throw codeErr('internal', 'no window yet');
+function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, profile } = {}) {
+  const P = profile || fallbackP(), win = ctx && winOf(P);
+  if (!win) throw codeErr('internal', 'no window yet');
   if (!KINDS.includes(ownerKind)) throw codeErr('bad-input', 'unknown owner kind');
-  const who = clip(owner, 80) || ownerKind, p = prefs();
-  const n = Number.isInteger(taskCount) ? taskCount : [...ghosts.values()].filter(g => g.ownerKind === ownerKind && g.owner === who).length;
+  const who = clip(owner, 80) || ownerKind, p = prefs(P);
+  const n = Number.isInteger(taskCount) ? taskCount : [...ghosts.values()].filter(g => same(g, P) && g.ownerKind === ownerKind && g.owner === who).length;
   if (!underCap(ownerKind, n, p.cap)) throw codeErr('quota', `ghost tab limit reached (${p.cap} per task)`);
-  const tabs = require('./tabs'), spaces = require('./spaces'), { WebContentsView, session } = require('electron');
-  const sp = spaces.isSpace(space) ? space : tabs.currentSpace();
-  const pick = pickSession({ space: sp, isolated }, p.session);
+  const spaces = require('./spaces').of(P), { WebContentsView, session } = require('electron');
+  const sp = spaces.has(space) ? space : T(P).currentSpace();
+  const pick = pickSession({ space: sp, isolated }, p.session, spaces.partitionOf);
   const ses = pick.isolated ? lockDown(session.fromPartition(pick.partition)) : spaces.sessionFor(sp);
   // No preload, no IPC. Test modes render offscreen so capturePage works without a window server.
   const view = new WebContentsView({ webPreferences: { ...(ctx.isTest ? { offscreen: true } : {}), session: ses, sandbox: true,
     contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true } });
-  const g = { id: ++seq, owner: who, ownerKind, space: sp, isolated: pick.isolated, step: '', cost: 0, url: '', title: '',
+  const g = { id: ++seq, profile: P, owner: who, ownerKind, space: sp, isolated: pick.isolated, step: '', cost: 0, url: '', title: '',
     view, wc: view.webContents, ses, gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false };
+  try { require('./profiles').tag(g.wc, P); } catch {} // 17.3.2: every WebContents Dot makes names its profile
   g.closed = new Promise((_, reject) => { g.kill = reject; });
   g.closed.catch(() => {});
   wire(g);
   g.handle = handleOf(g);
   ghosts.set(g.id, g);
-  const win = ctx.win();
   view.setVisible(false);
-  view.setBounds(area());
+  view.setBounds(area(P));
   win.contentView.addChildView(view);
-  ctx.raiseShell();
-  if (!resizeHooked) { win.on('resize', relayout); resizeHooked = true; }
-  if (!thumbTimer) thumbTimer = setInterval(() => { if (watched()) for (const x of ghosts.values()) thumb(x); }, THUMB_MS);
+  pc(P).raiseShell();
+  if (!hooked.has(win)) { win.on('resize', relayout); hooked.add(win); }
+  if (!thumbTimer) thumbTimer = setInterval(() => { for (const x of ghosts.values()) if (x.shownAs == null && watched(x.profile)) thumb(x); }, THUMB_MS);
   emitSoon();
   return g.handle;
 }
@@ -209,7 +232,7 @@ function wire(g) {
 
 function handleOf(g) {
   const wc = g.wc;
-  const alive = () => { if (ghosts.get(g.id) !== g || wc.isDestroyed()) throw new Error('ghost tab closed'); };
+  const alive = () => { if ((ghosts.get(g.id) !== g && kept.get(g.id) !== g) || wc.isDestroyed()) throw new Error('ghost tab closed'); };
   const bounded = p => {
     let timer;
     return Promise.race([p, g.closed, new Promise((_, rej) => { timer = setTimeout(rej, WAIT_MS, codeErr('timeout', 'page did not respond')); })])
@@ -219,11 +242,17 @@ function handleOf(g) {
   return {
     id: g.id, owner: g.owner, ownerKind: g.ownerKind, isGhost: true,
     isHome: false,
+    /** set once the owner kept it as a normal tab at hand back: the visible tab it is (takeover brings that forward) */
+    get tabId() { return g.kept ? g.shownAs : undefined; },
     url: () => (wc.isDestroyed() ? '' : wc.getURL()),
     title: () => (wc.isDestroyed() ? '' : wc.getTitle()),
     exec,
-    /** fn(url) -> boolean decides every main-frame navigation and redirect; null removes it (as tabs.pageFor). */
-    setGate(fn) { g.gate = typeof fn === 'function' ? fn : null; },
+    /** fn(url) -> boolean decides every main-frame navigation and redirect; null removes it (as tabs.pageFor). While the
+     * ghost is a visible tab (surfaced or kept) the tab's own guard holds it. */
+    setGate(fn) {
+      g.gate = typeof fn === 'function' ? fn : null;
+      if (g.shownAs != null) { const pg = T(g.profile).pageFor(g.shownAs); if (pg) pg.setGate(g.gate); }
+    },
     async navigate(input) {
       alive();
       const n = require('./tabs').normalizeInput(String(input));
@@ -258,20 +287,21 @@ function handleOf(g) {
       const out = img.getSize().width > SHOT_W ? img.resize({ width: SHOT_W }) : img;
       return { ok: true, mime: 'image/jpeg', data: out.toJPEG(80).toString('base64'), ...out.getSize() };
     },
-    close: () => { end(g, 'closed'); }
+    close: () => { if (kept.get(g.id) === g) release(g); else end(g, 'closed'); }
   };
 }
 
-/** Removes a ghost once. destroy:false = its view lives on as a normal tab (takeover). */
+/** Removes a ghost once. destroy:false = its view lives on as a normal tab (takeover); a surfaced ghost is a tab already. */
 function end(g, reason, destroy = true) {
   if (ghosts.get(g.id) !== g) return;
   ghosts.delete(g.id);
+  if (g.shownAs != null) destroy = false; // the owner is using it: stopping the task leaves it as a normal tab
   if (peeking && peeking.id === g.id) unpeek();
   for (const [ev, fn] of g.listeners) g.wc.removeListener(ev, fn);
   g.listeners = [];
   g.kill(new Error('ghost tab closed'));
   if (destroy) {
-    const win = ctx.win();
+    const win = winOf(g.profile);
     if (win && !win.isDestroyed()) win.contentView.removeChildView(g.view);
     if (!g.wc.isDestroyed()) g.wc.close();
     if (g.isolated) { g.ses.clearStorageData().catch(() => {}); g.ses.clearCache().catch(() => {}); } // the throwaway's cookies go with it
@@ -281,27 +311,86 @@ function end(g, reason, destroy = true) {
   if (g.onEnd) { try { g.onEnd(reason); } catch {} }
 }
 
-/** {owner, ownerKind} when wc is a live ghost tab's page, else null: downloads name the AI, permissions are never given. */
+/** {owner, ownerKind} when wc is a live ghost tab's page, else null: downloads name the AI, permissions are never given.
+ * A surfaced ghost is the owner's tab while paused, so it is not a ghost here. */
 function ownerOf(wc) {
   if (!wc) return null;
-  for (const g of ghosts.values()) if (g.wc === wc) return { owner: g.owner, ownerKind: g.ownerKind };
+  for (const g of ghosts.values()) if (g.wc === wc && g.shownAs == null) return { owner: g.owner, ownerKind: g.ownerKind };
   return null;
 }
 
-/** The handle of a live ghost (the same object open() returned), else null. */
-function get(id) { const g = ghosts.get(id); return g ? g.handle : null; }
+/** The handle of a live ghost (the same object open() returned; a kept one too, until released), else null. */
+function get(id, P) { const g = ghosts.get(id) || kept.get(id); return g && same(g, P) ? g.handle : null; }
 /** @returns {boolean} false if unknown */
-function close(id, reason = 'closed') { const g = ghosts.get(id); if (!g) return false; end(g, reason); return true; }
+function close(id, reason = 'closed', P) { const g = ghosts.get(id); if (!g || !same(g, P)) return false; end(g, reason); return true; }
+
+// ---- pass 4.5: a paused task's ghost as a visible tab (17.6.4) ----------------------------------------------------
+
+/** The ghost's own view becomes a visible tab in its space; the record and its handle stay (exec, navigate, read …). */
+function surface(id, { activate = true } = {}, P) {
+  const g = ghosts.get(id);
+  if (!g || !same(g, P)) return NOT_FOUND;
+  if (g.shownAs != null) { if (activate) T(g.profile).activate(g.shownAs); return { ok: true, tabId: g.shownAs }; }
+  const tabs = T(g.profile), url = g.wc.getURL();
+  if (!tabs) return { ok: false, error: 'no-window', message: 'its window is closed' };
+  if (peeking && peeking.id === id) unpeek();
+  for (const [ev, fn] of g.listeners) g.wc.removeListener(ev, fn); // before tabs wires its own
+  g.listeners = [];
+  const tabId = tabs.create({ url: /^https?:/i.test(url) ? url : undefined, space: g.space, view: g.view, activate });
+  if (tabs.viewOf(tabId) !== g.view) { tabs.close(tabId); wire(g); return { ok: false, error: 'internal', message: 'the ghost could not be shown as a tab' }; }
+  g.shownAs = tabId;
+  const gone = () => end(g, 'gone'); // the owner closed it while paused
+  g.wc.on('destroyed', gone); g.listeners.push(['destroyed', gone]);
+  g.wc.setAudioMuted(false);
+  emitSoon();
+  return { ok: true, tabId };
+}
+/** Hand back: the visible tab goes back to being a hidden ghost (same page, no reload). */
+function submerge(id, P) {
+  const g = ghosts.get(id);
+  if (!g || !same(g, P)) return NOT_FOUND;
+  if (g.shownAs == null) return { ok: true };
+  const view = T(g.profile).detach(g.shownAs);
+  if (!view) return NOT_FOUND;
+  for (const [ev, fn] of g.listeners) g.wc.removeListener(ev, fn);
+  g.listeners = [];
+  g.shownAs = null;
+  g.gate = null;
+  wire(g);
+  if (!g.wc.isDestroyed()) { g.url = g.wc.getURL(); g.title = clip(g.wc.getTitle(), 200); } // the owner may have moved it while it was a tab
+  view.setVisible(false);
+  view.setBounds(area(g.profile));
+  emitSoon();
+  return { ok: true };
+}
+/** Hand back with "keep this tab": it stays a normal tab, leaves the ghost list, and its handle works until released. */
+function keep(id, P) {
+  const g = ghosts.get(id);
+  if (!g || !same(g, P)) return NOT_FOUND;
+  if (g.shownAs == null) { const r = surface(id, { activate: false }, P); if (!r.ok) return r; }
+  ghosts.delete(id);
+  for (const [ev, fn] of g.listeners) g.wc.removeListener(ev, fn);
+  g.listeners = [];
+  g.kept = true;
+  kept.set(id, g);
+  g.wc.once('destroyed', () => release(g));
+  if (!ghosts.size) { clearInterval(thumbTimer); thumbTimer = null; }
+  emitSoon();
+  return { ok: true, tabId: g.shownAs };
+}
+/** The task holding a kept ghost ended: the tab is simply the owner's now (never closed). */
+function release(g) { if (kept.get(g.id) === g) { kept.delete(g.id); g.kill(new Error('ghost tab closed')); } }
 
 /**
  * Take over: the ghost becomes a normal, visible tab in its space and its owner loses it (onEnd 'takeover').
  * Electron refuses to re-wrap a WebContents that was ever in a window, so tabs.create must adopt the ghost's own VIEW
  * (`view` option, integrator); until it does, tabs.create ignores `view` and the page reloads in a new tab instead.
  */
-function takeOver(id) {
+function takeOver(id, P) {
   const g = ghosts.get(id);
-  if (!g) return NOT_FOUND;
-  const tabs = require('./tabs'), url = g.wc.getURL();
+  if (!g || !same(g, P)) return NOT_FOUND;
+  if (g.shownAs != null) { const tabId = g.shownAs; end(g, 'takeover', false); return { ok: true, tabId, adopted: true }; } // a tab already
+  const tabs = T(g.profile), url = g.wc.getURL();
   if (peeking && peeking.id === id) unpeek();
   for (const [ev, fn] of g.listeners) g.wc.removeListener(ev, fn); // before tabs wires its own
   g.listeners = [];
@@ -312,16 +401,18 @@ function takeOver(id) {
 }
 
 /** Peek: show one ghost full-size over the active tab, under the bar, until un-peek, Esc, or another tab comes up. */
-function peek(id, on) {
+function peek(id, on, P) {
   unpeek();
   if (!on) return { ok: true, peek: null };
   const g = ghosts.get(id);
-  if (!g) return NOT_FOUND;
-  const tabs = require('./tabs'), tabId = tabs.activeId();
-  g.view.setBounds(peekBounds());
-  ctx.win().contentView.addChildView(g.view); // re-adding moves it to the top
+  if (!g || !same(g, P)) return NOT_FOUND;
+  const tabs = T(g.profile);
+  if (g.shownAs != null) { tabs.activate(g.shownAs); return { ok: true, peek: null, tabId: g.shownAs }; } // a visible tab while paused
+  const tabId = tabs.activeId();
+  g.view.setBounds(peekBounds(g.profile));
+  winOf(g.profile).contentView.addChildView(g.view); // re-adding moves it to the top
   g.view.setVisible(true);
-  ctx.raiseShell();
+  pc(g.profile).raiseShell();
   peeking = { id, timer: setInterval(() => { if (tabs.activeId() !== tabId) unpeek(); }, 400) };
   emitSoon();
   return { ok: true, peek: id };
@@ -331,7 +422,7 @@ function unpeek() {
   clearInterval(peeking.timer);
   const g = ghosts.get(peeking.id);
   peeking = null;
-  if (g) { g.view.setVisible(false); g.view.setBounds(area()); }
+  if (g && g.shownAs == null) { g.view.setVisible(false); g.view.setBounds(area(g.profile)); }
   emitSoon();
 }
 
@@ -342,23 +433,43 @@ function unpeek() {
 function register(c) {
   ctx = c;
   const idOf = p => (Number.isInteger(p.id) && p.id > 0 ? p.id : null);
-  c.handle('ghosts:list', (_p, { from } = {}) => {
-    if (from === 'ghosts') for (const g of ghosts.values()) thumb(g);
-    return { ok: true, ...state() };
+  // every call acts on the sender's profile only: another profile's ghost id is "gone"
+  c.handle('ghosts:list', (_p, { from, profile } = {}) => {
+    if (from === 'ghosts') for (const g of ghosts.values()) if (same(g, profile) && g.shownAs == null) thumb(g);
+    return { ok: true, ...state(profile) };
   }, ['shell', 'ghosts']);
-  c.handle('ghosts:open', () => ({ ok: true, id: require('./tabs').openGhosts() }), ['shell', 'ghosts']);
-  c.handle('ghosts:stop', p => (idOf(p) ? (close(idOf(p), 'stop') ? { ok: true } : NOT_FOUND) : BAD), 'ghosts');
-  c.handle('ghosts:take-over', p => (idOf(p) ? takeOver(idOf(p)) : BAD), 'ghosts');
-  c.handle('ghosts:peek', p => (typeof p.on !== 'boolean' ? BAD : !p.on ? peek(null, false) : idOf(p) ? peek(idOf(p), true) : BAD), 'ghosts');
-  // pass 4.5 stub (architect, ARCHITECTURE.md 17.6.4): the panel's "take over" pauses the ghost's task; TAKEOVER builds it
-  c.handle('ghosts:pause', () => ({ ok: false, error: 'internal', message: 'pausing is coming in pass 4.5' }), 'ghosts');
+  c.handle('ghosts:open', (_p, { profile } = {}) => ({ ok: true, id: T(profile).openGhosts() }), ['shell', 'ghosts']);
+  c.handle('ghosts:stop', (p, { profile } = {}) => (idOf(p) ? (close(idOf(p), 'stop', profile) ? { ok: true } : NOT_FOUND) : BAD), 'ghosts');
+  // pass 4.5: shown as "keep this tab, end task" (pass 4's take over)
+  c.handle('ghosts:take-over', (p, { profile } = {}) => (idOf(p) ? takeOver(idOf(p), profile) : BAD), 'ghosts');
+  c.handle('ghosts:peek', (p, { profile } = {}) => (typeof p.on !== 'boolean' ? BAD : !p.on ? peek(null, false) : idOf(p) ? peek(idOf(p), true, profile) : BAD), 'ghosts');
+  // pass 4.5 (17.6.4): the panel's "take over" pauses the ghost's task (mode pause | see); hand back is takeover:hand-back
+  c.handle('ghosts:pause', (p, { profile } = {}) => {
+    const mode = p.mode === undefined ? 'pause' : p.mode;
+    if (!idOf(p) || !['pause', 'see'].includes(mode)) return BAD;
+    const g = ghosts.get(idOf(p));
+    if (!g || !same(g, profile)) return NOT_FOUND;
+    return require('./takeover').pause(profile || g.profile, { ghostId: g.id, mode });
+  }, 'ghosts');
 }
 
-/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
- * TAKEOVER makes it a per-profile instance (profiles.scoped) with the same method names. */
-function of(_P) { return module.exports; }
+/** Re-send ghosts:update soon (takeover calls it when a task pauses or resumes). */
+function refresh() { emitSoon(); }
+/** P's window is closing: every ghost of P goes ('gone' to its owner), and a kept one is released. */
+function closeAll(P) {
+  for (const g of [...ghosts.values()]) if (same(g, P)) end(g, 'gone');
+  for (const g of [...kept.values()]) if (same(g, P)) release(g);
+}
 
-module.exports = { of, DOT_AGENT_CAP, underCap, pickSession, list, open, get, close, takeOver, peek, ownerOf, register };
+/** pass 4.5 (17.2): the ghost manager as profile P sees it: the same method names, bound to P (P's window, its spaces,
+ * only its ghosts). Ghost records stay in one map so ids are unique across windows and ownerOf works on any WebContents. */
+function of(P) {
+  return { list: () => list(P), open: o => open({ ...o, profile: P }), get: id => get(id, P), close: (id, reason) => close(id, reason, P),
+    takeOver: id => takeOver(id, P), peek: (id, on) => peek(id, on, P), surface: (id, o) => surface(id, o, P), submerge: id => submerge(id, P),
+    keep: id => keep(id, P), closeAll: () => closeAll(P), ownerOf, refresh, underCap, pickSession, DOT_AGENT_CAP };
+}
+
+module.exports = { of, DOT_AGENT_CAP, underCap, pickSession, list, open, get, close, takeOver, peek, surface, submerge, keep, refresh, closeAll, ownerOf, register };
 
 // node ghost.js : cap logic, the public list() shape, session choice, IPC payload rules and the in-page refusals.
 if (require.main === module) {
@@ -378,8 +489,16 @@ if (require.main === module) {
   assert.deepEqual(list(), []);
   ghosts.set(7, { id: 7, owner: 'claude-code', ownerKind: 'mcp', space: 'home', isolated: true, step: 'reading', cost: 0.01,
     url: 'https://a.test/', title: 'A', view: {}, wc: {}, ses: {}, handle: {}, listeners: [] });
-  assert.deepEqual(list(), [{ id: 7, owner: 'claude-code', ownerKind: 'mcp', space: 'home', isolated: true, step: 'reading', cost: 0.01, url: 'https://a.test/', title: 'A' }]);
+  assert.deepEqual(list(), [{ id: 7, owner: 'claude-code', ownerKind: 'mcp', space: 'home', isolated: true, step: 'reading', cost: 0.01, url: 'https://a.test/', title: 'A', task: null, paused: false }]);
   assert.equal(get(7), ghosts.get(7).handle);
+  // pass 4.5: per profile. A ghost of profile A is invisible and unreachable from B; a surfaced one says which tab it is
+  const A = { id: 'default' }, B = { id: 'b2345678' };
+  ghosts.get(7).profile = A; ghosts.get(7).shownAs = 12;
+  assert.deepEqual(of(A).list().map(g => [g.id, g.shownAs]), [[7, 12]]); assert.deepEqual(of(B).list(), []);
+  assert.equal(of(B).get(7), null); assert.equal(of(A).get(7), ghosts.get(7).handle);
+  for (const fn of ['surface', 'submerge', 'keep', 'takeOver']) assert.deepEqual(of(B)[fn](7), NOT_FOUND, fn);
+  assert.equal(of(B).close(7), false);
+  assert.equal(ownerOf(ghosts.get(7).wc), null, 'a surfaced ghost is the owner\'s tab while paused');
   ghosts.clear();
   // IPC payload rules (fake ctx; nothing here touches Electron)
   const h = {}, sent = [];
@@ -394,6 +513,9 @@ if (require.main === module) {
   assert.deepEqual(h['ghosts:peek'].fn({ on: true }), BAD);
   assert.deepEqual(h['ghosts:peek'].fn({ id: 99, on: true }), NOT_FOUND);
   assert.deepEqual(h['ghosts:peek'].fn({ on: false }), { ok: true, peek: null });
+  assert.equal(h['ghosts:pause'].from, 'ghosts');
+  for (const p of [{}, { id: 0 }, { id: 3, mode: 'watch' }]) assert.deepEqual(h['ghosts:pause'].fn(p, {}), BAD, JSON.stringify(p));
+  assert.deepEqual(h['ghosts:pause'].fn({ id: 99, mode: 'see' }, {}), NOT_FOUND);
   assert.throws(() => open({ ownerKind: 'agent' }), e => e.code === 'internal'); // no window: refused, nothing created
   // in-page refusals (the pure 'kind' op of the code that runs in the page)
   const kind = f => ghostTool('kind', { type: '', autocomplete: '', names: [], label: '', ...f });

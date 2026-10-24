@@ -1,5 +1,5 @@
-// Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3 and
-// eight pass-4 scenes at the first size (24 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
+// eight pass-4 and seven pass-4.5 scenes at the first size (31 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -59,7 +59,7 @@ function composite(s, t, W, H, y0, layers = []) {
 }
 
 /** @returns {Promise<{scale:number, files:string[]}>} rejects on any failure */
-async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent, barH, dir, prompt, setDock, dockView }) {
+async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent, barH, dir, prompt, setDock, dockView, profile }) {
   fs.mkdirSync(dir, { recursive: true });
   const swc = shellView.webContents;
   // The window is never focused, so :focus styles would be missing from every shot; Puppeteer uses the same switch.
@@ -130,8 +130,12 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const tab = tabs.viewOf(tabs.activeId());
     if (!tab) throw new Error('no active tab');
     const [si, ti, ...xi] = await Promise.all([swc.capturePage(), tab.webContents.capturePage(), ...extra.map(v => v.webContents.capturePage())]);
-    const [s, t] = [si, ti].map(pixels);
+    const s = pixels(si);
     scale = s.w / shellView.getBounds().width;
+    // a surfaced ghost (pass 4.5) renders at 1x in test modes: bring the tab image to the window's device pixels
+    const tb = tab.getBounds(), want = Math.round(tb.width * scale);
+    let t = pixels(ti);
+    if (Math.abs(t.w - want) > 2) t = pixels(ti.resize({ width: want, height: Math.round(tb.height * scale) }));
     const [cw, ch] = win.getContentSize(), W = Math.round(cw * scale), H = Math.round(ch * scale);
     // a fitted layer captures at its own size (a ghost renders at 1x in test modes): bring it to the window's device pixels
     const xs = xi.map((img, i) => { const b = extra[i].getBounds(); return pixels(img.resize({ width: Math.round(b.width * scale), height: Math.round(b.height * scale) })); });
@@ -250,6 +254,82 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     void wc;
   }
 
+  /** Pass-4.5 scenes (17.14), first size only: profile menu, settings › profiles and start page, the start-page panel,
+   * the paused strip (See), the takeover-request card, the ghost panel while paused. */
+  async function pass45(p, web) {
+    const profiles = require('./profiles'), takeover = require('./takeover');
+    // a second profile (no window): the badge's menu lists both
+    await profiles.create({ name: 'Work', color: '#5aa9e6' });
+    tabs.activate(web);
+    await S(`document.querySelector('#profile').click(); true`);
+    await until('#profileMenu', () => S(`!document.querySelector('#profileMenu').hidden && document.querySelectorAll('#profileMenu li[data-id]').length === 2`));
+    await overlay(true);
+    await sleep(SETTLE_MS);
+    await shoot(p + '20-profile-menu');
+    press('Escape'); await gone('#profileMenu'); await overlay(false);
+
+    // settings › profiles and › start page (the page scrolls to its #hash)
+    for (const [name, hash] of [['21-settings-profiles', 'profiles'], ['22-settings-startpage', 'startpage']]) {
+      const set = tabs.openSettings(), swv = tabs.viewOf(set).webContents;
+      await until('the settings page', () => !swv.isLoading() && swv.executeJavaScript(`document.fonts.ready.then(() => !!document.querySelector('#s-${hash}'))`));
+      await swv.executeJavaScript(`location.hash = '#${hash}'; document.getElementById('s-${hash}').scrollIntoView(); true`);
+      await sleep(900);
+      await shoot(p + name);
+      tabs.close(set);
+    }
+
+    // the start-page panel, on the home tab
+    const home = tabs.homeTab({ create: true });
+    tabs.activate(home);
+    await tabs.homeState(home);
+    await until('#startpage', () => visible('#startpage'));
+    await S(`document.querySelector('#startpage').click(); true`);
+    await until('the start-page panel', () => S(`!document.querySelector('#startPanel').hidden && document.querySelectorAll('#startBody .sp-row').length >= 9`));
+    await overlay(true);
+    await sleep(SETTLE_MS);
+    await shoot(p + '23-startpage-panel');
+    press('Escape'); await gone('#startPanel'); await overlay(false);
+
+    // a paused /do in See mode: the ghost shows as a tab, the strip holds row 2
+    tabs.activate(web);
+    let open = () => {};
+    const gate = new Promise(r => { open = r; });
+    let n = 0;
+    agent.setProvider({ name: 'shot', available: () => true, complete: () => (n++ === 0
+      ? gate.then(() => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'p1', name: 'read_page', input: {} }] })) : new Promise(() => {})) });
+    agent.setGhost(null);
+    const run = S(`dot.agent.do('check the account page')`);
+    try {
+      await until('the run', () => require('./ghost').list().length === 1 && n === 1);
+      await S(`dot.takeover.pause('see')`);
+      open();
+      await until('paused', () => takeover.list(profile).some(t => t.state === 'paused' && t.tabs.length));
+      await until('the strip', () => visible('#takeover'));
+      for (let i = 0; i < 3 && await visible('#agent'); i++) { press('Escape'); await sleep(120); }
+      await sleep(600);
+      await shoot(p + '24-paused-strip');
+      // the takeover-request card (the agent's own request_takeover)
+      const done = prompt({ kind: 'takeover', origin: 'Dot agent', text: 'needs you: sign in to example.com: no saved login',
+        choices: [{ id: 'takeover', label: 'take over' }, { id: 'later', label: 'later' }], safe: 'later' }, { timeoutMs: 0 });
+      await until('the request card', () => visible('#prompt'));
+      await sleep(SETTLE_MS);
+      await shoot(p + '25-takeover-card');
+      press('Escape'); await done; await gone('#prompt');
+      // the ghost panel while paused: "hand back" with a note field
+      const gp = tabs.openGhosts(), gwc = tabs.viewOf(gp).webContents;
+      await until('the ghost panel', () => !gwc.isLoading() && gwc.executeJavaScript(`document.querySelectorAll('#list li').length === 1 && /paused/.test(document.querySelector('#list').textContent)`), 15000);
+      await sleep(700);
+      await shoot(p + '26-ghost-paused');
+      tabs.close(gp);
+    } finally {
+      for (const t of takeover.list(profile)) takeover.stop(profile, t.id);
+      stopAgent();
+      await run.catch(() => {});
+      agent.setProvider(agent.providers.anthropic);
+      agent.setGhost(false);
+    }
+  }
+
   const server = http.createServer((req, res) => {
     // pass-4 chat fake: a model list with prices and a streaming OpenAI-compatible reply (markdown with a code block)
     if (req.url === '/v1/models') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ data: [{ id: 'dot-demo', pricing: { prompt: '0.000001', completion: '0.000004' } }] })); }
@@ -345,7 +425,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); }
       tabs.close(web);
     }
     return { scale, files };

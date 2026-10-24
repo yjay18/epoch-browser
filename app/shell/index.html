@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- OWNER: UI builder. Contract: ../ARCHITECTURE.md (13 for pass 2, 14.10 for pass 3, 16.8 for pass 4). Keep this CSP; widen only via the contract. -->
+<!-- OWNER: UI builder. Contract: ../ARCHITECTURE.md (13 for pass 2, 14.10 for pass 3, 16.8 for pass 4, 17.7, 17.8 and 17.13 for pass 4.5). Keep this CSP; widen only via the contract. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <title>dot</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
@@ -30,7 +30,7 @@
     <button id="newtab" class="icon" aria-label="New tab" title="New tab  ⌘T"><svg aria-hidden="true"><use href="#g-plus"/></svg></button>
     <div class="url">
       <span class="led" aria-hidden="true"></span>
-      <input id="address" aria-label="Address" spellcheck="false" autocomplete="off"
+      <input id="address" aria-label="Address" placeholder="search or type a web address" spellcheck="false" autocomplete="off"
              role="combobox" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false">
       <button id="blocked" class="badge" hidden></button>
       <button id="zoom" class="badge" title="Zoom · click to reset  ⌘0" hidden></button>
@@ -40,12 +40,17 @@
     <!-- pass 4: ghost tabs (AIs at work out of sight; click to watch) and the chat panel -->
     <button id="ghosts" class="chip" hidden></button>
     <button id="chat" class="icon" aria-label="Chat" title="Chat  /chat" aria-pressed="false"><svg aria-hidden="true"><use href="#g-chat"/></svg></button>
+    <!-- pass 4.5: this window's profile (colour + name); the menu switches, adds and manages profiles. Overlay. -->
+    <div class="prof">
+      <button id="profile" class="profile" aria-haspopup="true" aria-expanded="false" aria-controls="profileMenu" hidden><i class="pdot" aria-hidden="true"></i><span class="pn"></span></button>
+      <ul id="profileMenu" aria-label="Profiles" hidden></ul>
+    </div>
   </div>
   <!-- row 2 (48 px): the command box, full width. The bar's last pixel row is the dotted hairline (.bar::after). -->
   <div class="row2">
     <div class="term" id="term">
       <span class="prompt" aria-hidden="true">›</span>
-      <input id="cmd" placeholder="type / for commands, or ask anything" aria-label="Command" autocomplete="off" spellcheck="false"
+      <input id="cmd" placeholder="search or type a web address · / for commands" aria-label="Command" autocomplete="off" spellcheck="false"
              role="combobox" aria-autocomplete="list" aria-controls="menu" aria-expanded="false">
       <!-- /key mode: the key lives only in this field, and only until Enter, Esc or blur. -->
       <input id="key" type="password" autocomplete="off" spellcheck="false" aria-label="API key" hidden>
@@ -63,10 +68,22 @@
         <span id="promptChoices" class="pchoices"></span>
         <span id="promptMore" class="more"></span>
       </div>
+      <!-- pass 4.5: an AI task is paused and the owner drives; row 2 is the strip until hand back. Never takes focus, no overlay. -->
+      <div id="takeover" class="tkstrip" role="group" aria-label="You have the wheel" hidden>
+        <p id="takeoverText" class="ptext" aria-live="polite"></p>
+        <input id="handNote" placeholder="note for the agent (optional)" aria-label="Note for the agent" maxlength="1000" autocomplete="off" spellcheck="false">
+        <button id="keepTab" class="tk keep" aria-pressed="false" title="after hand back, the agent's tab stays a normal tab" hidden>keep this tab</button>
+        <button id="handBack" class="btn lead">hand back</button>
+      </div>
       <button id="dl" class="chip" title="Downloads" hidden></button>
       <!-- pass 4: AI mode (free/paid, click to switch) and Dot's own spend today (click = /usage) -->
       <span class="meter"><button id="mode" title="AI mode · click to switch" hidden></button><button id="spend" hidden></button></span>
+      <!-- pass 4.5: the start page's own controls, only while the active tab is home -->
+      <button id="startpage" class="tk" title="start page · time, weather, car, cursor effect, tweaks" aria-expanded="false" aria-controls="startPanel" hidden>start page</button>
       <kbd class="hint" aria-hidden="true">/</kbd>
+      <!-- pass 4.5: while an AI task of this profile runs (Dot's /do or an outside agent): pause, or pause and let it see -->
+      <button id="pause" class="tk" title="pause the agent and take the wheel · hand back when you are done" hidden>pause</button>
+      <button id="see" class="tk" title="pause, and let the agent see what you do · passwords and payment fields are never recorded" hidden>see</button>
       <button id="stop" class="stop" title="Stop the agent" hidden>stop <kbd>esc</kbd></button>
       <ul id="menu" role="listbox" aria-label="Commands" hidden></ul>
       <!-- One panel for lists: downloads, history, /model, spaces. Overlay. -->
@@ -77,7 +94,7 @@
       </section>
       <!-- Agent answers, step log and confirm card. Shown only while the overlay is open. -->
       <section id="agent" class="agent" aria-label="Agent" tabindex="-1" hidden>
-        <div class="agent-head"><span id="agentQ" class="q"></span><button id="agentClose" class="esc" aria-label="Close agent panel">esc</button></div>
+        <div class="agent-head"><span id="agentQ" class="q"></span><button id="agentPause" class="tk" title="pause the agent and take the wheel" hidden>pause</button><button id="agentClose" class="esc" aria-label="Close agent panel">esc</button></div>
         <ol id="agentLog" class="log" aria-live="polite"></ol>
         <div id="confirm" class="confirm" role="alertdialog" aria-labelledby="confirmWhat" aria-describedby="confirmWhy" tabindex="-1" hidden>
           <p class="ask">the agent wants to</p>
@@ -86,6 +103,12 @@
           <div class="row"><button id="deny" class="btn">cancel <kbd>esc</kbd></button><button id="allow" class="btn primary">allow <kbd>↵</kbd></button></div>
         </div>
         <div id="agentOut" class="out" aria-live="polite"></div>
+      </section>
+      <!-- pass 4.5: the start page panel (17.8.3): every start-page command's function, plus Show in bar. Overlay. -->
+      <section id="startPanel" class="agent start" aria-label="Start page" hidden>
+        <div class="agent-head"><span class="q">start page</span><button id="startClose" class="esc" aria-label="Close start page panel">esc</button></div>
+        <div id="startBody"></div>
+        <p id="startFoot" class="foot"></p>
       </section>
     </div>
   </div>

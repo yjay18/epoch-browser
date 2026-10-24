@@ -1,4 +1,4 @@
-// Top bar UI. OWNER: UI builder. Contract: ../ARCHITECTURE.md (13 for pass 2, 14.10 for pass 3, 16.8 for pass 4).
+// Top bar UI. OWNER: UI builder. Contract: ../ARCHITECTURE.md (13 for pass 2, 14.10 for pass 3, 16.8 for pass 4, 17.7, 17.8, 17.13 for pass 4.5).
 // Talks to main only through window.dot (preload-shell.js). No other globals, no network.
 'use strict';
 // `dot` is the global from preload-shell.js; contextBridge makes it non-configurable, so redeclaring it is a SyntaxError.
@@ -21,16 +21,17 @@ const findEl = $('#find'), findTools = $('#findTools'), findCount = $('#findCoun
 const promptEl = $('#prompt'), promptText = $('#promptText'), promptChoices = $('#promptChoices'), promptMore = $('#promptMore');
 const dlChip = $('#dl'), list = $('#list'), listTitle = $('#listTitle'), listItems = $('#listItems'), listFoot = $('#listFoot');
 const chatBtn = $('#chat'), ghostsBtn = $('#ghosts'), modeBtn = $('#mode'), spendBtn = $('#spend'), bmEl = $('#bookmarks');
+const profileBtn = $('#profile'), profileMenu = $('#profileMenu'), startBtn = $('#startpage'), startPanel = $('#startPanel'), startBody = $('#startBody');
+const pauseBtn = $('#pause'), seeBtn = $('#see'), agentPauseBtn = $('#agentPause'), tkText = $('#takeoverText'), handNote = $('#handNote');
+const keepTabBtn = $('#keepTab'), handBackBtn = $('#handBack');
 document.documentElement.classList.toggle('mac', dot.platform === 'darwin');
 
-let tabs = [], activeId = 0, space = 'home', spaces = [], homeCmds = [], homeLoading = null;
+let tabs = [], activeId = 0, space = 'home', spaceLabel = '', spaces = [], homeCmds = [], homeLoading = null;
+let tasks = [], paused = [];   // this profile's takeover tasks (TaskView[]) and the paused ones among them
 let agentBusy = false, overlayOn = false, keyMode = false, findMode = false;
 const active = () => tabs.find(t => t.id === activeId);
 const norm = s => String(s).trim().toLowerCase().replace(/\s+/g, ' ');
 const isEditable = n => !!n && n.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
-// Mirrors URL rules 3-6 in tabs.normalizeInput: scheme://…, localhost, IPv4, name.tld; never anything with spaces.
-const looksLikeUrl = s => !/\s/.test(s) &&
-  /^(?:[a-z][a-z0-9+.-]*:\/\/\S+|(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|[^/:?#]+\.[a-z]{2,})(?::\d+)?(?:[/?#]\S*)?)$/i.test(s);
 // Same as main's guard: a pasted key never becomes a search, an address, a suggestion or a prompt.
 const KEYISH = /\b(?:sk-[A-Za-z0-9_-]{20,}|(?:gsk|fw|hf)_[A-Za-z0-9]{20,}|(?:xai|pplx)-[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{30,})/;
 
@@ -53,31 +54,41 @@ const ERR = {
   'not-found': 'that is gone',
   paused: 'paused · a spend cap was reached',
   'not-approved': 'not approved',
-  expired: 'that API key has expired · /key replaces it'
+  expired: 'that API key has expired · /key replaces it',
+  locked: 'that profile is locked · Touch ID was not confirmed'
 };
+const SP_HINT = 'start-page command · turn on Show in bar in Settings › Start page';   // = start-page.HINT, if main sends no hint
 // no-key and no-model: main's message names the provider or the fix, so it wins over ours.
 const errText = r => (r.error === 'no-key' && (r.message || 'no API key · type /key to add one')) ||
   (r.error === 'no-model' && (r.message || 'no model set · type /model')) ||
   (r.error === 'quota' && (r.message || 'the provider is rate-limiting · try again shortly')) ||   // free tier: main names the provider
+  (r.error === 'hidden-command' && (r.message || SP_HINT)) ||
   ERR[r.error] || r.message || r.error || 'something went wrong';
 
 const PLACEHOLDER = cmd.placeholder, FIND_PH = findEl.placeholder;
 // name: provider label ('Anthropic', 'OpenRouter', …) or '' while unknown.
 const keyPhFor = (name, set) => (set ? `your ${name ? name + ' ' : ''}key is set · paste a new one to replace it · esc cancels`
   : `paste your ${name ? name + ' ' : ''}API key · enter saves to Keychain · esc cancels`);
-let keyPh = keyPhFor('', false), echoTimer = 0;
-// road.html's echo line is hidden in embed mode, so short feedback lives in the placeholder of row 2's visible field.
+let keyPh = keyPhFor('', false), echoTimer = 0, tkEcho = false;
+// road.html's echo line is hidden in embed mode, so short feedback lives in the placeholder of row 2's visible field
+// (or, while the paused strip has row 2, in its text).
 function echo(text, ms = 2200) {
   clearTimeout(echoTimer); unecho();
-  (keyMode ? keyEl : findMode ? findEl : cmd).placeholder = text; term.classList.add('echo');
+  if (paused.length && !shownPrompt) { tkEcho = true; tkText.textContent = text; }
+  else (keyMode ? keyEl : findMode ? findEl : cmd).placeholder = text;
+  term.classList.add('echo');
   echoTimer = setTimeout(unecho, ms);
 }
-function unecho() { cmd.placeholder = PLACEHOLDER; keyEl.placeholder = keyPh; findEl.placeholder = FIND_PH; term.classList.remove('echo'); }
+function unecho() {
+  cmd.placeholder = PLACEHOLDER; keyEl.placeholder = keyPh; findEl.placeholder = FIND_PH; term.classList.remove('echo');
+  if (tkEcho) { tkEcho = false; renderTakeover(); }
+}
 
 // The shell view can only paint below the bar while main has stretched it over the whole window.
-// Only the menu, the agent panel (which holds the confirm card), the omnibox list and the list panel ask for it.
+// Only the menu, the agent panel (which holds the confirm card), the omnibox list, the list panel, the profile menu
+// and the start page panel ask for it (never the paused strip: the page underneath is the owner's then).
 function syncOverlay() {
-  const want = !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden;
+  const want = !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden;
   document.body.classList.toggle('overlay', want);
   if (want !== overlayOn) { overlayOn = want; call(dot.ui.overlay(want)); }
 }
@@ -140,7 +151,7 @@ function renderNav() {
   $('#back').disabled = !t?.canGoBack; $('#forward').disabled = !t?.canGoForward; $('#reload').disabled = !t;
   urlBox.classList.toggle('busy', !!t?.loading); urlBox.classList.toggle('home', !!t?.isHome); urlBox.classList.toggle('err', !!t?.error);
   bar.classList.toggle('loading', !!t?.loading);   // the dotted hairline sweeps while the active tab loads
-  spaceBtn.textContent = space; spaceBtn.classList.toggle('away', space !== 'home');
+  spaceBtn.textContent = spaceLabel || labelOf(space); spaceBtn.classList.toggle('away', space !== 'home');
   const b = t?.blocked > 0 ? t.blocked : 0;
   blockedBtn.hidden = !b;
   if (b) { blockedBtn.textContent = '⦸ ' + b; blockedBtn.title = `${b} blocked on this page · click to stop blocking on this site`; }
@@ -256,7 +267,9 @@ const BROWSER = [
   { c: '/tldr', d: 'the gist of this page', run: () => agent('tldr', '') },
   { c: '/history', opt: 'text', d: 'search what you visited in this space', run: showHistory },
   { c: '/downloads', d: 'show downloads', run: showDownloads },
-  { c: '/space', opt: 'name', d: 'switch space · home, work, personal, studio', run: spaceCmd },
+  { c: '/space', opt: 'name', d: 'switch space · alone, it lists this profile’s spaces', run: spaceCmd },
+  { c: '/space new', arg: 'name', d: 'add a space to this profile' },
+  { c: '/space rename', arg: 'name', d: 'rename the current space' },
   { c: '/block', d: 'turn tracker blocking off or on for this site', run: toggleBlock },
   { c: '/model', opt: 'provider model', d: 'choose the AI provider and model', run: modelCmd },
   { c: '/key', d: 'add or replace the API key for the current provider', run: enterKeyMode },
@@ -264,17 +277,37 @@ const BROWSER = [
   { c: '/mode', opt: 'free|paid', d: 'free-tier models only ($0), or your paid keys', run: modeCmd },
   { c: '/chat', d: 'chat beside this page', run: opener(() => dot.chat.open()) },
   { c: '/ghosts', d: 'watch the ghost tabs AIs are working in', run: opener(() => dot.ghosts.open()) },
+  { c: '/pause', d: 'pause the running agent and take the wheel · hand back when you are done', run: () => pauseTasks('pause') },
+  { c: '/see', d: 'pause, and the agent sees your clicks and typing at hand back · never passwords', run: () => pauseTasks('see') },
   { c: '/usage', d: 'what Dot has spent on AI · today, this month, by provider', run: showUsage },
   { c: '/bookmarks', opt: 'text', d: 'your bookmarks in this space · ⌘D adds this page', run: showBookmarks },
   { c: '/import', d: 'bring passwords, bookmarks and history over from Chrome, Arc, Brave…', run: opener(() => dot.import.open()) },
   { c: '/settings', d: 'open settings', run: openSettings }
 ];
 const WITH_ARGS = /^\/(space|history|model|mode|bookmarks)\s+(\S[\s\S]*)$/i;
+// Command sources (17.8): every command has one. Dot's own (no source, or 'dot') always show; any other source's
+// commands show and run from the bar only while its Show in bar is on for this profile (sources:list / sources:update).
+const srcs = new Map();   // source id -> { on, hint }
+const shownCmd = x => !x.source || x.source === 'dot' || srcs.get(x.source)?.on === true;
+const hintOf = x => srcs.get(x.source)?.hint || SP_HINT;
+const hiddenFor = q => (q.length > 1 ? homeCmds.find(x => !shownCmd(x) && x.c.startsWith(q)) : null);   // typed in full or in part
+function setSources(list) {
+  if (!Array.isArray(list)) return;
+  srcs.clear();
+  for (const x of list) if (typeof x?.id === 'string') srcs.set(x.id, { on: x.showInBar === true, hint: typeof x.hint === 'string' ? x.hint.slice(0, 200) : '' });
+  if (!menu.hidden || document.activeElement === cmd) renderMenu();
+  renderStart();
+}
+// The start page is the first source: its dashboards stay Dot's (= start-page.CORE_COMMANDS), the rest are 'start-page'.
+const CORE_HOME = ['/work', '/personal', '/studio', '/home'];
 function setHomeCmds(state) {
   if (!Array.isArray(state?.commands)) return;
-  homeCmds = state.commands
-    .filter(x => typeof x?.c === 'string' && norm(x.c) !== '/tweak')   // the tweak panel is hidden in embed mode
-    .map(x => ({ c: norm(x.c), d: String(x.d || ''), home: true }));
+  homeCmds = state.commands.filter(x => typeof x?.c === 'string').map(x => {
+    const c = norm(x.c);
+    // the page's tweak panel is hidden in embed mode, so /tweak is never listed and opens the start page panel instead
+    if (c === '/tweak') return { c, d: 'speed, depth, dot size and accent', source: 'start-page', unlisted: true, run: () => openStartPanel() };
+    return { c, d: String(x.d || ''), home: true, source: CORE_HOME.includes(c) ? 'dot' : 'start-page' };
+  });
 }
 function loadHomeCmds() {
   if (homeCmds.length || homeLoading) return;
@@ -285,7 +318,7 @@ function loadHomeCmds() {
 }
 // Home commands are listed only on the home tab, where its own /home (leave a dashboard) replaces ours.
 function commands() {
-  const home = active()?.isHome ? homeCmds : [];
+  const home = active()?.isHome ? homeCmds.filter(x => shownCmd(x) && !x.unlisted) : [];
   return [...home, ...BROWSER.filter(b => !home.some(h => h.c === b.c))];
 }
 
@@ -294,6 +327,7 @@ function renderMenu() {
   const q = norm(cmd.value);
   if (q.startsWith('/') && active()?.isHome) loadHomeCmds();
   matches = q.startsWith('/') && document.activeElement === cmd ? commands().filter(x => x.c.startsWith(q)) : [];
+  const hidden = !matches.length && q.startsWith('/') && document.activeElement === cmd ? hiddenFor(q) : null;
   sel = Math.min(sel, Math.max(0, matches.length - 1));
   menu.replaceChildren(...matches.map((x, i) => {
     const li = el('li'); li.id = 'opt' + i; li.dataset.i = i;
@@ -304,8 +338,8 @@ function renderMenu() {
     else if (x.opt) c.append(el('span', 'arg', ' [' + x.opt + ']'));
     li.append(c, el('span', 'd', x.d));
     return li;
-  }));
-  menu.hidden = !matches.length;
+  }), ...(hidden ? [Object.assign(el('li', 'note', hintOf(hidden)), { role: 'option', ariaDisabled: 'true' })] : []));
+  menu.hidden = !matches.length && !hidden;
   cmd.setAttribute('aria-expanded', String(!menu.hidden));
   if (matches.length) cmd.setAttribute('aria-activedescendant', 'opt' + sel); else cmd.removeAttribute('aria-activedescendant');
   syncOverlay();
@@ -332,14 +366,16 @@ async function run(raw, pick) {
   if (KEYISH.test(text)) return echo(ERR['key-in-text'], 4000);   // sent nowhere, shown nowhere
   const m = /^\/(ask|do)\s+(\S[\s\S]*)$/i.exec(text);
   if (m) return agent(m[1].toLowerCase(), m[2].trim());
-  const a = WITH_ARGS.exec(text);
-  if (a) return BROWSER.find(b => b.c === '/' + a[1].toLowerCase()).run(a[2].trim());
-  const hit = commands().find(x => x.c === q) || homeCmds.find(x => x.c === q) || (q.startsWith('/') ? pick : null);
+  const a = WITH_ARGS.exec(text), partial = pick && pick.c !== q && pick.c.startsWith(q);   // "/space n" + Enter on "/space new"
+  if (a && !partial) return BROWSER.find(b => b.c === '/' + a[1].toLowerCase()).run(a[2].trim());
+  const hit = commands().find(x => x.c === q) || homeCmds.find(x => x.c === q && shownCmd(x)) || (q.startsWith('/') ? pick : null);
   if (!hit) {
-    if (q.startsWith('/')) return echo(ERR['unknown-command']);
-    return looksLikeUrl(text) ? go(text) : agent('ask', text);
+    // search-first (17.7): plain text opens an address or searches the web, never the agent; chat is /chat or the icon
+    if (!q.startsWith('/')) return go(text);
+    const hidden = hiddenFor(q);
+    return hidden ? echo(hintOf(hidden), 4000) : echo(ERR['unknown-command']);
   }
-  if (hit.arg) return focusCmd(hit.c + ' ');   // /ask and /do need their text first
+  if (hit.arg) return focusCmd(hit.c + ' ');   // /ask, /do and /space new need their text first
   if (hit.home) return homeCommand(hit.c);
   return hit.run('');
 }
@@ -373,23 +409,34 @@ menu.addEventListener('click', e => {
 // ---------- browser commands ----------
 // An internal page or panel main opens (settings, chat, ghosts, import); only a failure is worth a word.
 function opener(open) { return async () => { const r = await call(open()); if (!r.ok) echo(errText(r)); return r; }; }
-function openSettings() { return opener(() => dot.settings.open())(); }   // a declaration: BROWSER above refers to it
+// section: a settings section ('profiles'); main may ignore it. A declaration: BROWSER above refers to it.
+function openSettings(section) { return opener(() => dot.settings.open(typeof section === 'string' && section ? section : undefined))(); }
 async function toggleBlock() {
   const r = await call(dot.blocker.toggleSite());
   if (!r.ok) return echo(errText(r));
   echo(r.blocking ? '✓ blocking on · ' + r.site : '✓ blocking off · ' + r.site + ' · reloaded', 3200);
 }
-async function spaceCmd(name) {
-  if (!name) return showSpaces();
-  const r = await call(dot.spaces.switch(name.toLowerCase()));
-  if (!r.ok) return echo(r.error === 'bad-input' ? 'unknown space · ' + (spaces.map(s => s.name).join(', ') || 'type /space') : errText(r), 3200);
+// Spaces belong to the profile (17.3.7): `name` is the stable id, `label` what the owner calls it.
+const labelOf = id => spaces.find(s => s.name === id)?.label || id;
+async function spaceCmd(arg) {
+  if (!arg) return showSpaces();
+  const m = /^(new|rename)(?:\s+(\S[\s\S]*))?$/i.exec(arg), verb = m?.[1].toLowerCase(), name = m?.[2]?.trim();
+  if (m && !name) return focusCmd('/space ' + verb + ' ');
+  if (m) {
+    const r = await call(verb === 'new' ? dot.spaces.create(name) : dot.spaces.rename(space, name));
+    if (!r.ok) return echo(errText(r), 3200);
+    closeList();
+    return echo((verb === 'new' ? '✓ new space · ' : '✓ space renamed · ') + name);
+  }
+  const r = await call(dot.spaces.switch(arg));
+  if (!r.ok) return echo(r.error === 'bad-input' ? 'unknown space · ' + (spaces.map(s => s.label).join(', ') || 'type /space') : errText(r), 3200);
   closeList();
-  echo('✓ space · ' + r.space);
+  echo('✓ space · ' + labelOf(r.space));
 }
-const spaceRows = () => spaces.map(s => ({
-  key: s.name, title: s.name, sub: s.tabs ? s.tabs + (s.tabs === 1 ? ' tab' : ' tabs') : 'no tabs yet', current: s.name === space,
+const spaceRows = () => [...spaces.map(s => ({
+  key: s.name, title: s.label, sub: s.tabs ? s.tabs + (s.tabs === 1 ? ' tab' : ' tabs') : 'no tabs yet', current: s.name === space,
   open: () => spaceCmd(s.name)
-}));
+})), { key: ' new', title: 'new space…', sub: '/space new <name>', open: () => { closeList(); focusCmd('/space new '); } }];
 function showSpaces() { openList('spaces', 'spaces', spaceRows(), 'no spaces', '/work, /personal and /studio also drive there on the road'); }
 
 function ago(ms) {
@@ -688,6 +735,7 @@ function renderList(rows, empty = listEmpty) {
 }
 function openList(kind, title, rows, empty, foot = '') {
   if (!panel.hidden && !agentBusy && !pending) closePanel();   // a running agent keeps its panel; the list sits beside it
+  closeStartPanel(); closeProfileMenu();
   listKind = kind; listTitle.textContent = title; listFoot.textContent = foot;
   renderList(rows, empty);
   list.hidden = false;
@@ -705,7 +753,7 @@ $('#listClose').onclick = closeList;
 // ---------- find in page (⌘F): takes the command box's place, no overlay ----------
 let findTab = 0, findTimer = 0, findLive = false;
 function enterFind() {
-  if (shownPrompt) return;   // the card has row 2 until it is answered
+  if (shownPrompt || paused.length) return;   // the card, or the paused strip, has row 2 until it is answered
   leaveKeyMode(); closeMenu(); closeSuggest();
   if (!findMode) {
     findMode = true; findTab = activeId; findCount.textContent = '';
@@ -756,7 +804,7 @@ let shownPrompt = null, promptAt = 0;
 // the next one that takes its place (a page can queue a download and then a permission request behind it).
 const PROMPT_ARM_MS = 500;
 // Pass-4 cards are labelled by the shell itself, so a name an outside agent or a page picked cannot pose as Dot.
-const KIND_TAG = { cap: 'spend cap', login: 'save login', mcp: 'outside agent', key: 'api key', data: 'dot data' };
+const KIND_TAG = { cap: 'spend cap', login: 'save login', mcp: 'outside agent', key: 'api key', data: 'dot data', takeover: 'takeover' };
 function renderPrompt() {
   const p = prompts[0] || null;
   if (!p) {
@@ -809,7 +857,7 @@ dot.on('prompt:settled', d => dropPrompt(d?.id));
 
 // ---------- /key: the key goes from this field straight to main, and nowhere else ----------
 function enterKeyMode() {
-  if (shownPrompt) return;
+  if (shownPrompt || paused.length) return;
   closeMenu(); leaveFind();
   keyMode = true; keyEl.value = ''; keyPh = keyPhFor('', false); unecho();
   keyEl.setAttribute('aria-label', 'API key');
@@ -848,18 +896,23 @@ async function clearKey() {
 
 // ---------- agent panel ----------
 let pending = null, pendingAt = 0, pendingTimer = 0;
-function showPanel() { closeList(); panel.hidden = false; syncOverlay(); }
+function showPanel() { closeList(); closeStartPanel(); panel.hidden = false; syncOverlay(); }
 function closePanel() { answer(false); panel.hidden = true; syncOverlay(); }   // closing with a confirm open means no
 function clearConfirm() { pending = null; clearTimeout(pendingTimer); confirmEl.hidden = true; }
 function note(kind, text) { agentLog.append(el('li', kind, text)); agentLog.lastChild.scrollIntoView({ block: 'nearest' }); }
-function setBusy(on) { agentBusy = on; term.classList.toggle('busy', on); stopBtn.hidden = !on; stopBtn.disabled = false; }
+function setBusy(on) { agentBusy = on; term.classList.toggle('busy', on); stopBtn.disabled = false; syncStop(); }
+const syncStop = () => { stopBtn.hidden = !agentBusy && !paused.length; };
 // Main aborts the run and settles any open confirm with "no"; the run's own result then says "stopped".
 function stopRun() {
   if (!agentBusy) return;
   clearConfirm(); stopBtn.disabled = true;
   call(dot.agent.stop?.());
 }
-stopBtn.onclick = stopRun;
+// While a task is paused, stop ends the paused tasks (Dot's own run and outside agents alike); otherwise it stops /ask, /do, /tldr.
+stopBtn.onclick = () => {
+  if (!paused.length) return stopRun();
+  for (const t of paused) call(dot.takeover.stop(t.id)).then(r => { if (!r.ok) echo(errText(r)); });
+};
 
 // Setup problems say what to do in the bar instead of opening an empty panel.
 const SETUP = new Set(['no-key', 'no-model', 'no-page']);
@@ -910,10 +963,207 @@ confirmEl.addEventListener('keydown', e => {
   if (performance.now() - pendingAt > 400) answer(true);   // an Enter already on its way while typing is not a yes
 });
 
+// ---------- takeover (17.6, 17.13): pause, see, hand back ----------
+// Tasks are this profile's pausable AI tasks (Dot's /do run, each approved outside agent). The shell only shows their
+// state and sends the owner's choices; main decides everything. Nothing here ever hands back by itself.
+let keepTab = false, panelHeld = false, dotPaused = false;
+const setKeep = on => { keepTab = on; keepTabBtn.setAttribute('aria-pressed', String(on)); };
+const ownersOf = list => [...new Set(list.map(t => String(t.owner || 'the agent').slice(0, 60)))].join(', ');
+function setTasks(list) {
+  if (!Array.isArray(list)) return;
+  tasks = list.filter(t => typeof t?.id === 'string' && typeof t.state === 'string' && t.state !== 'ended');
+  renderTakeover();
+}
+function renderTakeover() {
+  const running = tasks.filter(t => t.state === 'running'), pausing = tasks.some(t => t.state === 'pausing');
+  const was = paused.length > 0;
+  paused = tasks.filter(t => t.state === 'paused');
+  const on = paused.length > 0;
+  pauseBtn.hidden = on || (!running.length && !pausing);
+  pauseBtn.disabled = !running.length;   // only "pausing": nothing left to pause
+  pauseBtn.textContent = running.length ? 'pause' : 'pausing · finishing the current step';
+  seeBtn.hidden = on || !running.length;
+  agentPauseBtn.hidden = tasks.find(t => t.ownerKind === 'agent')?.state !== 'running';
+  // Dot's own run paused: its panel (and any confirm card) gets out of the owner's way, and comes back at hand back.
+  const dp = paused.some(t => t.ownerKind === 'agent');
+  if (dp && !dotPaused && !panel.hidden) { panelHeld = true; clearConfirm(); panel.hidden = true; syncOverlay(); }
+  if (!dp && dotPaused) { if (panelHeld && agentBusy) showPanel(); panelHeld = false; }
+  dotPaused = dp;
+  if (on && !was) {   // the strip takes row 2: whatever was half-typed in the box waits, a half-typed key is dropped
+    leaveKeyMode(); leaveFind(); closeMenu();
+    if (document.activeElement === cmd) cmd.blur();
+  }
+  if (!on && was) { handNote.value = ''; setKeep(false); }
+  term.classList.toggle('paused', on); $('#takeover').hidden = !on;
+  syncStop();
+  keepTabBtn.hidden = !paused.some(t => Array.isArray(t.ghosts) && t.ghosts.length);   // a ghost is out as a visible tab
+  handBackBtn.textContent = paused.some(t => t.why === 'cap') ? 'hand back · raises the cap' : 'hand back';
+  if (!on || tkEcho) return;   // an echo holds the text until it times out
+  const who = ownersOf(paused), req = paused.find(t => t.why === 'request' && typeof t.reason === 'string' && t.reason);
+  tkText.replaceChildren(...(paused.some(t => t.mode === 'see')
+    ? ['watching · ', el('b', null, who), ' gets your clicks and typing at hand back, never passwords']
+    : req ? ['paused · ', el('b', null, String(req.owner || 'the agent').slice(0, 60)), ' needs you: ' + req.reason.slice(0, 200)]
+      : ['paused · ', el('b', null, who), ' · you have the wheel']));
+}
+// mode 'pause' | 'see'; no taskId = every running task of this profile
+async function pauseTasks(mode, taskId) {
+  const r = await call(dot.takeover.pause(mode, taskId));
+  if (!r.ok) return echo(r.error === 'not-found' ? 'nothing is running' : errText(r));
+  setTasks(r.tasks);
+}
+pauseBtn.onclick = () => pauseTasks('pause');
+seeBtn.onclick = () => pauseTasks('see');
+agentPauseBtn.onclick = () => pauseTasks('pause', tasks.find(t => t.ownerKind === 'agent')?.id);
+keepTabBtn.onclick = () => setKeep(!keepTab);
+handBackBtn.onclick = async () => {
+  const note = handNote.value.trim();
+  if (KEYISH.test(note)) { handNote.value = ''; return echo(ERR['key-in-text'], 4000); }   // sent nowhere
+  handBackBtn.disabled = true;
+  const r = await call(dot.takeover.handBack({ note, keepTab }));
+  handBackBtn.disabled = false;
+  if (!r.ok) return echo(r.error === 'not-found' ? 'nothing is paused' : errText(r), 4000);
+  handNote.value = ''; setKeep(false);
+};
+dot.on('takeover:update', d => setTasks(d?.tasks));
+
+// ---------- start page panel (17.8.3): the start page's controls, shown from its own button on the home tab ----------
+let sp = null;   // the last startpage:get answer ({prefs, options}) or {error}; null while loading
+const SP_ROWS = [['time', 'time'], ['weather', 'weather'], ['car', 'car'], ['pull', 'cursor'], ['speed', 'speed'], ['depth', 'depth'],
+  ['dot', 'dot size'], ['force', 'force'], ['accent', 'accent']];
+const HEX = /^#[0-9a-f]{3,8}$/i;
+const isRange = o => !!o && [o.min, o.max, o.step].every(Number.isFinite) && o.max > o.min && o.step > 0;
+function spButton(cls, k, v, label, on) {
+  const b = el('button', cls, label); b.type = 'button'; b.dataset.k = k; b.dataset.v = String(v); b.spValue = v;
+  if (on != null) b.setAttribute('aria-pressed', String(on));
+  return b;
+}
+function renderStart() {
+  if (startPanel.hidden) return;
+  const f = document.activeElement, again = startPanel.contains(f) && f.dataset.k ? [f.dataset.k, f.dataset.v] : null;
+  const prefs = sp?.prefs && typeof sp.prefs === 'object' ? sp.prefs : {}, o = sp?.options && typeof sp.options === 'object' ? sp.options : null;
+  const rows = [];
+  const row = (k, label, ...ctl) => {
+    const v = el('div', 'v'); v.append(...ctl);
+    const n = el('div', 'sp-row'); n.append(el('span', 'l', label), v);
+    if (k === 'showInBar') return rows.push(n);
+    const reset = n.appendChild(spButton('sp-reset', k, null, 'reset'));   // back to the page's own default
+    if (prefs[k] == null) reset.style.visibility = 'hidden';   // keeps the rows aligned; not focusable while hidden
+    reset.title = 'use the start page’s own ' + label;
+    rows.push(n);
+  };
+  for (const [k, label] of o ? SP_ROWS : []) {
+    if (k === 'force') row(k, label, spButton('sp-chip', k, true, 'on', prefs.force === true), spButton('sp-chip', k, false, 'off', prefs.force === false));
+    else if (k === 'accent') {
+      const cs = Array.isArray(o.accents) ? o.accents.filter(c => typeof c === 'string' && HEX.test(c)) : [];
+      if (cs.length) row(k, label, ...cs.map(c => { const b = spButton('sw', k, c, '', prefs.accent === c); b.style.background = c; b.setAttribute('aria-label', 'accent ' + c); return b; }));
+    } else if (Array.isArray(o[k])) {
+      const vs = o[k].filter(v => typeof v === 'string');
+      if (vs.length) row(k, label, ...vs.map(v => spButton('sp-chip', k, v, v, prefs[k] === v)));
+    } else if (isRange(o[k])) {
+      const r = o[k], cur = Number.isFinite(prefs[k]) ? prefs[k] : null, inp = el('input');
+      inp.type = 'range'; inp.min = r.min; inp.max = r.max; inp.step = r.step; inp.dataset.k = k; inp.dataset.v = 'range';
+      inp.value = cur ?? (r.min + r.max) / 2; inp.setAttribute('aria-label', label);
+      const num = el('span', cur == null ? 'num unset' : 'num', cur == null ? 'default' : String(cur));
+      inp.oninput = () => { num.textContent = inp.value; num.className = 'num'; };
+      inp.onchange = () => setPref(k, Number(inp.value));
+      row(k, label, inp, num);
+    }
+  }
+  const on = srcs.get('start-page')?.on === true;
+  row('showInBar', 'show in bar', spButton('sp-chip', 'showInBar', !on, on ? 'on' : 'off', on));
+  startBody.replaceChildren(...(sp?.error ? [el('p', 'msg', sp.error)] : !sp ? [el('p', 'msg', 'reading the start page…')]
+    : !o ? [el('p', 'msg', 'open the start page once so Dot can read its options')] : []), ...rows);
+  $('#startFoot').textContent = on ? '/time, /weather, /car and /pull are in the / menu · /work, /personal, /studio and /home always are'
+    : '/time, /weather, /car and /pull live here · /work, /personal, /studio and /home are always in the bar';
+  if (again) [...startBody.querySelectorAll('[data-k]')].find(n => n.dataset.k === again[0] && n.dataset.v === again[1])?.focus();
+}
+async function setPref(key, value) {
+  const r = await call(key === 'showInBar' ? dot.sources.set('start-page', value) : dot.startPage.set(key, value));
+  if (!r.ok) return echo(errText(r), 4000);
+  if (key === 'showInBar') return setSources(r.sources);
+  if (sp?.prefs && r.prefs && typeof r.prefs === 'object') sp.prefs = r.prefs;
+  renderStart();
+}
+startBody.addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (b) setPref(b.dataset.k, b.spValue); });
+async function openStartPanel() {
+  if (!panel.hidden && !agentBusy && !pending) closePanel();
+  closeMenu(); closeList(); closeProfileMenu();
+  startPanel.hidden = false; startBtn.setAttribute('aria-expanded', 'true'); syncOverlay();
+  sp = null; renderStart();
+  const r = await call(dot.startPage.get());
+  if (startPanel.hidden) return;
+  sp = r.ok ? { prefs: r.prefs, options: r.options } : { error: errText(r) };
+  if (r.ok && typeof r.showInBar === 'boolean') srcs.set('start-page', { ...srcs.get('start-page'), on: r.showInBar });
+  renderStart();
+}
+function closeStartPanel() {
+  if (startPanel.hidden) return;
+  startPanel.hidden = true; startBody.replaceChildren(); startBtn.setAttribute('aria-expanded', 'false'); syncOverlay();
+}
+startBtn.onclick = () => (startPanel.hidden ? openStartPanel() : closeStartPanel());
+$('#startClose').onclick = closeStartPanel;
+dot.on('startpage:update', d => { if (sp?.prefs && d?.prefs && typeof d.prefs === 'object') { sp.prefs = d.prefs; renderStart(); } });
+dot.on('sources:update', d => setSources(d?.sources));
+
+// ---------- profile badge (17.13): this window's profile; the menu switches, adds and manages ----------
+let profiles = [];
+const COLOR = /^#[0-9a-f]{6}$/i;
+const paint = (n, c) => { if (COLOR.test(c)) n.style.background = c; return n; };
+function setProfiles(d) {
+  if (!Array.isArray(d?.profiles)) return;
+  profiles = d.profiles.filter(p => typeof p?.id === 'string' && typeof p.name === 'string')
+    .map(p => ({ id: p.id, name: p.name.slice(0, 64), color: p.color, locked: p.locked === true, open: p.open === true, current: p.current === true || p.id === d.current }));
+  const me = profiles.find(p => p.current);
+  profileBtn.hidden = !me;
+  if (me) {
+    profileBtn.querySelector('.pn').textContent = me.name.length > 12 ? me.name.slice(0, 11) + '…' : me.name;
+    paint(profileBtn.querySelector('.pdot'), me.color);
+    profileBtn.title = 'profile · ' + me.name + ' · click to switch';
+  }
+  if (!profileMenu.hidden) renderProfileMenu();
+}
+function renderProfileMenu() {
+  const item = (data, cls, ...kids) => {
+    const li = el('li', cls), b = el('button'); b.type = 'button'; b.append(...kids); li.append(b);
+    Object.assign(li.dataset, data);
+    return li;
+  };
+  profileMenu.replaceChildren(...profiles.map(p => {
+    const li = item({ id: p.id }, p.current ? 'current' : '', paint(el('i', 'pdot'), p.color), el('span', 'n', p.name),
+      el('span', 's', p.current ? 'this window' : p.locked ? 'locked' : p.open ? 'open' : ''));
+    if (p.current) li.setAttribute('aria-current', 'true');
+    return li;
+  }), item({ act: 'new' }, 'sep', el('span', 'n', 'new profile')), item({ act: 'manage' }, '', el('span', 'n', 'manage profiles…')));
+}
+function openProfileMenu() {
+  closeSuggest(); closeStartPanel();
+  renderProfileMenu(); profileMenu.hidden = false; profileBtn.setAttribute('aria-expanded', 'true'); syncOverlay();
+  profileMenu.querySelector('button')?.focus();
+  call(dot.profiles.list()).then(r => { if (r.ok) setProfiles(r); });
+}
+function closeProfileMenu() {
+  if (profileMenu.hidden) return;
+  const had = profileMenu.contains(document.activeElement);
+  profileMenu.hidden = true; profileMenu.replaceChildren(); profileBtn.setAttribute('aria-expanded', 'false'); syncOverlay();
+  if (had) profileBtn.focus();
+}
+profileBtn.onclick = () => (profileMenu.hidden ? openProfileMenu() : closeProfileMenu());
+profileMenu.addEventListener('click', async e => {
+  const li = e.target.closest('li'); if (!li) return;
+  const { id, act } = li.dataset;
+  closeProfileMenu();
+  if (act === 'manage') return openSettings('profiles');
+  const r = await call(id ? dot.profiles.open(id) : dot.profiles.create({}));   // create also opens its window
+  if (!r.ok) echo(errText(r), 4000);
+});
+dot.on('profiles:update', setProfiles);
+
 // ---------- main → shell ----------
 function onTabs() {
   if (findMode && activeId !== findTab) leaveFind();   // a tab switch ends the search
   renderTabs(); renderNav(); renderChat();
+  startBtn.hidden = !active()?.isHome;   // the start page's own button, only on its tab
+  if (startBtn.hidden) closeStartPanel();
   if (bmSpace !== null && bmSpace !== space) loadBookmarks();   // bookmarks are per space
   if (tabs.some(t => t.isHome)) loadHomeCmds();
   if (!menu.hidden) renderMenu();
@@ -921,7 +1171,9 @@ function onTabs() {
 dot.on('tabs:update', d => {
   tabs = Array.isArray(d?.tabs) ? d.tabs : []; activeId = d?.activeId ?? activeId;
   if (typeof d?.space === 'string') space = d.space;
-  if (Array.isArray(d?.spaces)) spaces = d.spaces.filter(s => typeof s?.name === 'string');
+  spaceLabel = typeof d?.spaceLabel === 'string' ? d.spaceLabel : '';
+  if (Array.isArray(d?.spaces)) spaces = d.spaces.filter(s => typeof s?.name === 'string')
+    .map(s => ({ name: s.name, label: typeof s.label === 'string' && s.label ? s.label : s.name, tabs: Number(s.tabs) || 0 }));
   onTabs();
   if (listKind === 'spaces') renderList(spaceRows());
 });
@@ -956,16 +1208,20 @@ dot.on('downloads:update', d => {
 });
 
 // ---------- global keys and clicks ----------
-// Esc, anywhere in the shell; the first match wins (contract 13.2 + 14.10). Leaving /key mode comes first.
+// Esc, anywhere in the shell; the first match wins (contract 13.2, 14.10, 17.13). Leaving /key mode comes first.
+// Esc never hands back and never stops a paused task: in the hand-back note it only blurs.
 function onEscape() {
+  if (document.activeElement === handNote) return handNote.blur();
   if (keyMode) return leaveKeyMode();
   if (shownPrompt) return replyPrompt(shownPrompt, shownPrompt.safe);
   if (findMode) return leaveFind();
   if (!suggest.hidden) return closeSuggest();
+  if (!profileMenu.hidden) return closeProfileMenu();
+  if (!startPanel.hidden) return closeStartPanel();
   if (!menu.hidden) { cmd.value = ''; return closeMenu(); }
   if (!list.hidden) return closeList();
   if (pending) return answer(false);
-  if (agentBusy) return stopRun();   // the panel stays open to show "stopped"
+  if (agentBusy && !paused.length) return stopRun();   // the panel stays open to show "stopped"
   if (!panel.hidden) return closePanel();
   document.activeElement?.blur();
 }
@@ -975,8 +1231,15 @@ addEventListener('keydown', e => {
   if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditable(document.activeElement)) { e.preventDefault(); focusCmd('/'); }
 });
 // A press on the empty, transparent part of the overlay closes whatever hangs below the bar.
-document.addEventListener('mousedown', e => { if (!e.target.closest('.bar')) { closeMenu(); closeSuggest(); closeList(); closePanel(); } });
+document.addEventListener('mousedown', e => {
+  if (!e.target.closest('.bar')) { closeMenu(); closeSuggest(); closeList(); closePanel(); closeStartPanel(); }
+  if (!e.target.closest('.prof')) closeProfileMenu();
+});
 
 // ---------- start: pass-4 state that no tabs:update carries ----------
 loadMode(); loadUsage(); loadBookmarks();
 call(dot.ghosts?.list()).then(r => { if (r.ok) renderGhosts(r.ghosts); });
+// pass 4.5: this window's profile, which commands each source shows, and any task already running or paused
+call(dot.profiles?.list()).then(r => { if (r.ok) setProfiles(r); });
+call(dot.sources?.list()).then(r => { if (r.ok) setSources(r.sources); });
+call(dot.takeover?.list()).then(r => { if (r.ok) setTasks(r.tasks); });

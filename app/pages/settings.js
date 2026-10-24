@@ -1,12 +1,15 @@
 // dot://settings. Talks to main only through window.dotInternal (preload-internal.js); main checks the sender too.
-// OWNER: SETTINGS builder. Contract: ../ARCHITECTURE.md 14.7 and 16.8. textContent only: nothing here is ever parsed as HTML.
+// OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 14.7, 16.8 and 17.10. textContent only: nothing here is
+// ever parsed as HTML. Everything on this page is the sender window's profile; main never lets it reach another one.
 'use strict';
 
 const api = window.dotInternal;
 const $ = id => document.getElementById(id);
 // last known state from main; the Maps/Sets belong to the providers list (open panels, key chips, expiry fields, rejected slots)
 const S = { settings: null, defaultsDir: '', pendingCustom: false, presets: [], plans: {}, provSig: null, loadedMode: null, warnDays: null,
-  open: new Set(), chips: new Map(), dates: new Map(), keyState: new Map(), rejected: new Set() };
+  open: new Set(), chips: new Map(), dates: new Map(), keyState: new Map(), rejected: new Set(), scopes: new Map(),
+  // pass 4.5: profiles (ProfileView[]), the row being edited / deleted, this profile's spaces, the start page's {prefs, options, showInBar}
+  profiles: [], me: null, palette: null, editing: null, deleting: null, spaces: [], space: null, renaming: null, sp: null };
 
 const ENGINES = [
   ['duckduckgo', 'DuckDuckGo', 'duckduckgo.com'],
@@ -19,7 +22,8 @@ const PERM_NAMES = { camera: 'camera', microphone: 'microphone', geolocation: 'l
   'clipboard-read': 'clipboard', midi: 'MIDI', 'display-capture': 'screen' };
 const ERRORS = { forbidden: 'not allowed here', internal: 'something went wrong', 'not-found': 'that is gone',
   'no-keychain': 'the macOS Keychain is not available', busy: 'a folder picker is already open', 'bad-input': 'that did not work',
-  cancelled: 'cancelled', 'not-approved': 'not approved', expired: 'that key has expired', quota: 'over the provider\'s limit', paused: 'paused at a cap' };
+  cancelled: 'cancelled', 'not-approved': 'not approved', expired: 'that key has expired', quota: 'over the provider\'s limit', paused: 'paused at a cap',
+  locked: 'Touch ID was not confirmed · nothing changed', 'no-touch-id': 'this Mac cannot ask for Touch ID', 'no-window': 'that profile has no window open' };
 
 /** <tag class>text</tag>, children appended. Text always goes in as textContent. */
 function el(tag, cls, text, ...kids) {
@@ -51,7 +55,212 @@ function say(name, text, kind = 'ok') {
 const fail = (name, r) => say(name, (r && (r.message || ERRORS[r.error] || r.error)) || 'something went wrong', 'err');
 const call = async p => { try { return await p; } catch { return { ok: false, error: 'internal' }; } }; // an invoke never rejects in practice
 
-// ---------- 1. search engine ----------
+// ---------- 1. profiles · this profile's spaces ----------
+// mirrors profiles.PALETTE (profiles.js); a palette sent with profiles:list wins
+const PALETTE = ['#ff6a2b', '#5aa9e6', '#7bc47f', '#c792ea', '#e6c35a', '#e06c75', '#ecebe6'];
+const COLOURS = { '#ff6a2b': 'orange', '#5aa9e6': 'blue', '#7bc47f': 'green', '#c792ea': 'violet', '#e6c35a': 'yellow', '#e06c75': 'red', '#ecebe6': 'white' };
+const HEX = /^#[0-9a-f]{3,8}$/i;
+const colourName = c => COLOURS[String(c).toLowerCase()] || String(c);
+const palette = () => S.palette || PALETTE;
+/** Colour a dot or swatch through a CSS variable (CSSOM, allowed by the CSP); only a checked hex colour gets in. */
+function paint(node, c) { if (HEX.test(c)) node.style.setProperty('--c', c); return node; }
+// 1–max characters, no control characters (main checks again)
+const nameOk = (n, max) => n.length >= 1 && n.length <= max && !/[\u0000-\u001f\u007f]/.test(n);
+/** A radio group of colour swatches; the current pick is the checked radio. */
+function swatches(box, name, value, colours, label) {
+  box.replaceChildren(...colours.filter(c => HEX.test(c)).map(c => {
+    const r = paint(el('input', 'sw'), c);
+    r.type = 'radio'; r.name = name; r.value = c; r.checked = c === value;
+    r.setAttribute('aria-label', label(c));
+    return r;
+  }));
+  return box;
+}
+const picked = box => { const r = box.querySelector('input:checked'); return r ? r.value : ''; };
+const nextColour = () => palette().find(c => !S.profiles.some(p => p.color === c)) || palette()[S.profiles.length % palette().length];
+function newColours() { swatches($('newColor'), 'newColor', nextColour(), palette(), c => 'colour ' + colourName(c)); }
+
+async function loadProfiles() {
+  const r = await call(api.profiles.list());
+  r.ok ? setProfiles(r) : fail('profiles', r);
+}
+/** profiles:list and profiles:update share one shape: {current, profiles: ProfileView[]} (current: true marks this window's). */
+function setProfiles(d) {
+  if (!d || !Array.isArray(d.profiles)) return;
+  S.profiles = d.profiles.filter(p => p && typeof p.id === 'string' && typeof p.name === 'string');
+  if (Array.isArray(d.palette) && d.palette.some(c => HEX.test(c))) S.palette = d.palette.filter(c => HEX.test(c));
+  S.me = S.profiles.find(p => p.current) || S.profiles.find(p => p.id === d.current) || S.me;
+  if (S.editing && !S.profiles.some(p => p.id === S.editing)) S.editing = null;
+  if (S.deleting && !S.profiles.some(p => p.id === S.deleting)) closeDelete(false);
+  renderProfiles();
+  if (!$('newName').value && !$('newProfile').contains(document.activeElement)) newColours(); // the next unused colour, unless one is being picked
+  loadUsage(); // byProfile names
+}
+function renderProfiles() {
+  const me = S.me;
+  $('who').hidden = !me;
+  if (me) { paint($('who'), me.color); $('whoName').textContent = me.name; $('who').title = 'this window\'s profile'; }
+  if (S.editing && document.activeElement && document.activeElement.closest('#profiles .edit')) return; // never rebuild a name being typed
+  $('profiles').replaceChildren(...S.profiles.map(profileRow));
+}
+function profileRow(p) {
+  const li = el('li', 'profile');
+  li.dataset.id = p.id;
+  if (S.editing === p.id) { li.append(editProfile(p)); return li; }
+  const lock = el('input', 'switch');
+  lock.type = 'checkbox'; lock.checked = p.locked === true;
+  lock.setAttribute('role', 'switch'); lock.setAttribute('aria-label', `Lock the ${p.name} profile with Touch ID`);
+  lock.addEventListener('change', () => setLock(p, lock));
+  const del = button('delete…', 'btn quiet small', `Delete the ${p.name} profile`, () => askDelete(p));
+  if (S.profiles.length <= 1) { del.disabled = true; del.title = 'the last profile cannot be deleted'; }
+  li.append(...[paint(el('span', 'pdot'), p.color), el('span', 'label', p.name),
+    el('span', 'tags', null, p.current ? el('span', 'badge on', 'this window') : p.open ? el('span', 'badge', 'open') : null,
+      p.locked ? el('span', 'badge', 'locked') : null),
+    p.current ? null : button(p.open ? 'switch' : 'open', 'btn small', p.open ? `Switch to the ${p.name} window` : `Open the ${p.name} profile in its own window`, () => openProfile(p)),
+    button('edit', 'btn quiet small', `Rename or recolour the ${p.name} profile`, () => {
+      S.editing = p.id; renderProfiles();
+      const f = $('profiles').querySelector('.edit input[type=text]'); if (f) { f.focus(); f.select(); }
+    }),
+    el('label', 'lockrow', null, el('span', 'sub', 'lock'), lock), del].filter(Boolean)); // append() would print a null
+  return li;
+}
+function editProfile(p) {
+  const name = el('input', 'field');
+  name.type = 'text'; name.maxLength = 32; name.value = p.name; name.autocomplete = 'off'; name.spellcheck = false;
+  name.setAttribute('aria-label', `New name for the ${p.name} profile`);
+  const colours = el('div', 'swatches');
+  colours.setAttribute('role', 'radiogroup'); colours.setAttribute('aria-label', `Colour of the ${p.name} profile`);
+  swatches(colours, 'edit-' + p.id, p.color, palette(), c => 'colour ' + colourName(c));
+  const cancel = () => { S.editing = null; renderProfiles(); };
+  const f = el('form', 'inline wrap edit', null, name, colours, submit('save', 'btn small'), button('cancel', 'btn quiet small', 'Cancel the rename', cancel));
+  f.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); } });
+  f.addEventListener('submit', async e => {
+    e.preventDefault();
+    const n = name.value.trim(), c = picked(colours), next = {};
+    if (!nameOk(n, 32)) { say('profiles', 'a profile name is 1 to 32 characters', 'note'); name.focus(); return; }
+    if (n !== p.name) next.name = n;
+    if (c && c !== p.color) next.color = c;
+    if (!Object.keys(next).length) { cancel(); return; }
+    const r = await call(api.profiles.update(p.id, next));
+    if (!r.ok) { fail('profiles', r); return; }
+    S.editing = null;
+    say('profiles', `✓ ${(r.profile && r.profile.name) || n}${next.color ? ' · ' + colourName(next.color) : ''}`);
+    loadProfiles();
+  });
+  return f;
+}
+async function setLock(p, input) {
+  const on = input.checked;
+  input.disabled = true; // Touch ID asks first; one question at a time
+  const r = await call(api.profiles.update(p.id, { locked: on }));
+  input.disabled = false;
+  if (!r.ok) { input.checked = !on; fail('profiles', r); return; }
+  say('profiles', on ? `✓ ${p.name} asks for Touch ID when its window opens` : `✓ ${p.name} opens without Touch ID`);
+  loadProfiles();
+}
+async function openProfile(p) {
+  const r = await call(api.profiles.open(p.id));
+  r.ok ? say('profiles', `✓ ${p.name} is in its own window`) : fail('profiles', r);
+  loadProfiles();
+}
+function askDelete(p) {
+  S.deleting = p.id;
+  $('delWhat').textContent = `move the “${p.name}” profile to the Trash?`;
+  $('delSub').textContent = 'its tabs, spaces, history, bookmarks, passwords, chats, settings and cookies go to the macOS Trash'
+    + (p.current ? ' · this window closes' : p.open ? ' · its window closes' : '') + ' · the shared AI keys and the downloads folder stay';
+  $('delConfirm').hidden = false;
+  $('delNo').focus(); // the safe choice has focus
+}
+function closeDelete(focus) {
+  const id = S.deleting;
+  S.deleting = null;
+  $('delConfirm').hidden = true;
+  const b = focus && id && $('profiles').querySelector(`li[data-id="${CSS.escape(id)}"] button:last-child`);
+  if (b) b.focus();
+}
+function wireProfiles() {
+  $('newProfile').addEventListener('submit', async e => {
+    e.preventDefault();
+    const name = $('newName').value.trim(), color = picked($('newColor'));
+    if (name && !nameOk(name, 32)) { say('profiles', 'a profile name is 1 to 32 characters', 'note'); $('newName').focus(); return; }
+    const r = await call(api.profiles.create({ name: name || undefined, color: color || undefined })); // no name: main picks "profile <n>"
+    if (!r.ok) { fail('profiles', r); return; }
+    $('newName').value = '';
+    say('profiles', `✓ created ${name || 'a new profile'} · open it from its row`);
+    await loadProfiles();
+    newColours();
+  });
+  $('delNo').addEventListener('click', () => closeDelete(true));
+  $('delYes').addEventListener('click', async () => {
+    const p = S.profiles.find(x => x.id === S.deleting);
+    closeDelete(false);
+    if (!p) return;
+    const r = await call(api.profiles.remove(p.id));
+    r.ok ? say('profiles', `✓ “${p.name}” is in the Trash`) : fail('profiles', r);
+    loadProfiles();
+  });
+  $('newSpace').addEventListener('submit', async e => {
+    e.preventDefault();
+    const name = $('newSpaceName').value.trim();
+    if (!nameOk(name, 24)) { say('spaces', 'a space name is 1 to 24 characters', 'note'); $('newSpaceName').focus(); return; }
+    const r = await call(api.spaces.create(name));
+    if (!r.ok) { fail('spaces', r); return; }
+    $('newSpaceName').value = '';
+    say('spaces', `✓ added ${name} · /space in the bar switches to it`);
+    loadSpaces();
+  });
+}
+
+/** settings:get's spaces (pass 4: names; 4.5: {name: id, label}) and spaces:list's ({name: id, label, tabs}) -> {id, label, tabs}. */
+function normSpaces(list) {
+  return (Array.isArray(list) ? list : []).map(x => (typeof x === 'string' ? { name: x } : x))
+    .filter(x => x && typeof x.name === 'string' && x.name)
+    .map(x => ({ id: x.name, label: typeof x.label === 'string' && x.label ? x.label : x.name, tabs: num(x.tabs) }));
+}
+async function loadSpaces() {
+  const r = await call(api.spaces.list());
+  if (!r.ok) { fail('spaces', r); return; }
+  S.spaces = normSpaces(r.spaces);
+  S.space = typeof r.current === 'string' ? r.current : null;
+  renderSpaces();
+}
+function renderSpaces() {
+  if (!(S.renaming && document.activeElement && document.activeElement.closest('#spaces form'))) $('spaces').replaceChildren(...S.spaces.map(spaceRow));
+  fillClearSpaces();
+}
+function spaceRow(sp) {
+  const li = el('li', 'space');
+  li.dataset.id = sp.id;
+  if (S.renaming === sp.id) {
+    const input = el('input', 'field');
+    input.type = 'text'; input.maxLength = 24; input.value = sp.label; input.autocomplete = 'off'; input.spellcheck = false;
+    input.setAttribute('aria-label', `New name for the ${sp.label} space`);
+    const cancel = () => { S.renaming = null; renderSpaces(); };
+    const f = el('form', 'inline edit', null, input, submit('save', 'btn small'), button('cancel', 'btn quiet small', 'Cancel the rename', cancel));
+    f.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); } });
+    f.addEventListener('submit', async e => {
+      e.preventDefault();
+      const label = input.value.trim();
+      if (!nameOk(label, 24)) { say('spaces', 'a space name is 1 to 24 characters', 'note'); input.focus(); return; }
+      const r = await call(api.spaces.rename(sp.id, label));
+      if (!r.ok) { fail('spaces', r); return; }
+      S.renaming = null;
+      say('spaces', `✓ ${sp.label} is now ${label}`);
+      loadSpaces();
+    });
+    li.append(f);
+    return li;
+  }
+  li.append(el('span', 'label', sp.label), el('span', 'tags', null, sp.id === S.space ? el('span', 'badge on', 'current') : null,
+    sp.tabs != null ? el('span', 'sub mono', `${sp.tabs} tab${sp.tabs === 1 ? '' : 's'}`) : null),
+    button('rename', 'btn quiet small', `Rename the ${sp.label} space`, () => {
+      S.renaming = sp.id; renderSpaces();
+      const i = $('spaces').querySelector('form input'); if (i) { i.focus(); i.select(); }
+    }));
+  return li;
+}
+
+// ---------- 2. search engine ----------
 function buildEngines() {
   for (const [id, name, host] of ENGINES) {
     const r = el('input'); r.type = 'radio'; r.name = 'engine'; r.value = id; r.id = 'engine-' + id;
@@ -81,7 +290,98 @@ function renderSearch() {
   if (document.activeElement !== $('customUrl')) $('customUrl').value = s.custom;
 }
 
-// ---------- 2. downloads ----------
+// ---------- 3. start page (the first command source, 17.8) ----------
+// Every value goes to main, which checks it against the options it read from a home tab; nothing here runs on the page.
+const SP_LABEL = { time: 'time', weather: 'weather', car: 'car', pull: 'cursor effect', speed: 'speed', depth: 'depth', dot: 'dot size',
+  force: 'full version', accent: 'accent' };
+const SP_SELECTS = [['spTime', 'time'], ['spWeather', 'weather'], ['spCar', 'car'], ['spPull', 'pull']];
+const SP_RANGES = [['spSpeed', 'speed'], ['spDepth', 'depth'], ['spDot', 'dot']];
+const SP_FORCE = [['', 'page default'], ['on', 'on, even on a repeat visit'], ['off', 'off']];
+const SP_SOURCE = 'start-page';
+/** an options list: strings, or {value|id, label} */
+const optList = a => (Array.isArray(a) ? a : []).map(x => (typeof x === 'string' ? [x, x]
+  : x && typeof (x.value ?? x.id) === 'string' ? [x.value ?? x.id, typeof x.label === 'string' ? x.label : x.value ?? x.id] : null)).filter(Boolean);
+const rangeOf = o => (o && [o.min, o.max, o.step].every(v => num(v) != null) && o.min < o.max && o.step > 0 ? o : null);
+const times = v => (num(v) == null ? 'page default' : Number(v.toFixed(2)) + '×');
+const spShown = (key, v) => (v == null ? 'the page\'s own' : key === 'force' ? (v ? 'on' : 'off') : num(v) != null ? times(v) : key === 'accent' ? colourName(v) : String(v));
+
+async function loadStartPage() {
+  const [r, src] = await Promise.all([call(api.startPage.get()), call(api.sources.list())]);
+  const fromSources = src.ok && Array.isArray(src.sources) ? src.sources.find(x => x && x.id === SP_SOURCE) : null;
+  S.sp = { prefs: r.ok && r.prefs && typeof r.prefs === 'object' ? r.prefs : {}, options: r.ok && r.options && typeof r.options === 'object' ? r.options : null,
+    showInBar: fromSources ? fromSources.showInBar === true : r.ok && r.showInBar === true, error: r.ok ? null : r };
+  renderStartPage();
+}
+function renderStartPage() {
+  const d = S.sp || { prefs: {}, options: null, showInBar: false }, o = d.options, prefs = d.prefs;
+  $('spShow').checked = d.showInBar;
+  for (const [id, key] of SP_SELECTS) {
+    const sel = $(id), items = optList(o && o[key]), cur = prefs[key];
+    if (typeof cur === 'string' && !items.some(([v]) => v === cur)) items.push([cur, cur]);
+    if (document.activeElement !== sel) {
+      sel.replaceChildren(option('', 'page default'), ...items.map(([v, t]) => option(v, t)));
+      sel.value = typeof cur === 'string' ? cur : '';
+    }
+    sel.disabled = !o;
+  }
+  $('spForce').replaceChildren(...SP_FORCE.map(([v, t]) => option(v, t)));
+  $('spForce').value = prefs.force === true ? 'on' : prefs.force === false ? 'off' : '';
+  $('spForce').disabled = !o;
+  for (const [id, key] of SP_RANGES) {
+    const r = $(id), lim = rangeOf(o && o[key]);
+    r.disabled = !lim;
+    if (lim) { r.min = lim.min; r.max = lim.max; r.step = lim.step; }
+    if (document.activeElement !== r) r.value = num(prefs[key]) ?? (lim ? Math.min(lim.max, Math.max(lim.min, 1)) : 1);
+    $(id + 'V').textContent = times(prefs[key]);
+    r.parentElement.querySelector('button').disabled = !lim || num(prefs[key]) == null;
+  }
+  const accents = ((o && Array.isArray(o.accents)) ? o.accents : []).filter(c => typeof c === 'string' && HEX.test(c));
+  if (!$('spAccent').contains(document.activeElement)) renderAccents(accents, prefs.accent, !o);
+  $('spNote').textContent = d.error ? '' : o ? 'a home tab opened later gets these too' : 'open a home tab once and Dot reads the start page\'s own choices from it';
+  if (d.error) fail('startpage', d.error);
+}
+function renderAccents(accents, cur, off) {
+  swatches($('spAccent'), 'spAccent', cur, accents, c => 'accent ' + colourName(c));
+  const def = el('input', 'sw none');
+  def.type = 'radio'; def.name = 'spAccent'; def.value = ''; def.checked = !accents.includes(cur);
+  def.setAttribute('aria-label', 'the page\'s own accent');
+  $('spAccent').prepend(def);
+  for (const r of $('spAccent').querySelectorAll('input')) r.disabled = off;
+}
+async function setStartPage(key, value) {
+  const r = await call(api.startPage.set(key, value));
+  if (!r.ok) { fail('startpage', r); renderStartPage(); return; }
+  if (S.sp && r.prefs && typeof r.prefs === 'object') S.sp.prefs = r.prefs;
+  renderStartPage();
+  say('startpage', `✓ ${SP_LABEL[key]} · ${spShown(key, value)}`);
+}
+function wireStartPage() {
+  for (const [id, key] of SP_SELECTS) $(id).addEventListener('change', () => setStartPage(key, $(id).value || null));
+  $('spForce').addEventListener('change', () => { const v = $('spForce').value; setStartPage('force', v === 'on' ? true : v === 'off' ? false : null); });
+  for (const [id, key] of SP_RANGES) {
+    const r = $(id);
+    r.setAttribute('aria-label', SP_LABEL[key]);
+    r.addEventListener('input', () => { $(id + 'V').textContent = times(Number(r.value)); }); // shown while dragging, saved on release
+    r.addEventListener('change', () => setStartPage(key, Number(r.value)));
+    r.parentElement.append(button('reset', 'btn quiet small', `Use the page's own ${SP_LABEL[key]}`, () => setStartPage(key, null)));
+  }
+  $('spAccent').addEventListener('change', e => { if (e.target.name === 'spAccent') setStartPage('accent', e.target.value || null); });
+  $('spShow').addEventListener('change', async e => {
+    const on = e.target.checked, r = await call(api.sources.set(SP_SOURCE, on));
+    if (!r.ok) { e.target.checked = !on; fail('startpage', r); return; }
+    setSourceState(r.sources);
+    say('startpage', on ? '✓ /time, /weather, /car and /pull run from the bar too' : '✓ start-page commands stay on the start page');
+  });
+}
+/** sources:set's result and the sources:update event: [{id, showInBar}] */
+function setSourceState(list) {
+  const s = Array.isArray(list) ? list.find(x => x && x.id === SP_SOURCE) : null;
+  if (!s) return;
+  if (S.sp) S.sp.showInBar = s.showInBar === true;
+  $('spShow').checked = s.showInBar === true;
+}
+
+// ---------- 4. downloads ----------
 function renderDownloads() {
   const dir = S.settings.downloads.dir;
   $('dlDir').textContent = dir || S.defaultsDir || 'Downloads';
@@ -101,7 +401,7 @@ function wireDownloads() {
   });
 }
 
-// ---------- 3. blocking ----------
+// ---------- 5. blocking ----------
 async function setBlocker(next, okText) {
   const r = await call(api.settings.set('blocker', { ...S.settings.blocker, ...next }));
   if (!r.ok) { fail('blocking', r); renderBlocker(); return; }
@@ -116,7 +416,7 @@ function renderBlocker() {
   $('noExceptions').hidden = b.exceptions.length > 0;
 }
 
-// ---------- 4. site permissions ----------
+// ---------- 6. site permissions ----------
 async function loadPerms() {
   const r = await call(api.permissions.list());
   if (!r.ok) { $('perms').replaceChildren(); $('noPerms').hidden = true; fail('permissions', r); return; }
@@ -141,7 +441,7 @@ async function revoke(origin, perm, name) {
   loadPerms();
 }
 
-// ---------- 5. ai: mode, default model, providers (keys, expiry, models, prices) ----------
+// ---------- 7. ai: mode, default model, providers (keys and their scope, expiry, models, prices) ----------
 // Everything here comes from main as data and goes into the page as textContent. A key goes in once and never comes back.
 const CUSTOM = 'custom';
 const DAY = 86400000;
@@ -299,7 +599,7 @@ async function renderKey() {
   st.textContent = !r.ok ? 'unavailable' : r.locked ? 'locked' : r.set ? 'set' : local ? 'not needed' : 'not set';
   st.className = 'state ' + (r.ok && (r.set || local) ? 'on' : 'off');
   $('keyFor').textContent = `for ${labelOf(a)}` + (r.ok && r.locked ? ' · the macOS Keychain did not unlock your saved keys · they are kept, and Dot tries again on the next save'
-    : r.ok && !r.set && !local ? ' · add it under providers below' : '');
+    : r.ok && !r.set && !local ? ' · add it under providers below' : r.ok && r.set ? (r.scope === 'profile' ? ' · this profile\'s own key' : ' · shared by every profile') : '');
 }
 
 function customPreset() {
@@ -312,7 +612,7 @@ function renderProviders() {
   S.provSig = a.mode + '|' + cur + '|' + a.baseUrl;
   const list = [...S.presets].sort((x, y) => (a.mode === 'free' ? allowed(y) - allowed(x) : 0));
   if (cur === CUSTOM && a.baseUrl) list.push(customPreset());
-  S.chips.clear(); S.dates.clear();
+  S.chips.clear(); S.dates.clear(); S.scopes.clear();
   $('provList').replaceChildren(...list.map(providerRow));
   loadKeyStates();
 }
@@ -340,19 +640,38 @@ function fillProvider(p, body) {
     const input = el('input', 'field mono');
     input.type = 'password'; input.autocomplete = 'off'; input.spellcheck = false;
     input.placeholder = `paste your ${p.label} API key`; input.setAttribute('aria-label', `${p.label} API key`);
-    const f = el('form', 'inline', null, input, submit('save'), button('clear', 'btn quiet', `Remove the stored ${p.label} key`, () => clearKey(p)));
-    f.addEventListener('submit', e => { e.preventDefault(); saveKey(p, input); });
+    const clear = button('clear', 'btn quiet', `Remove the shared ${p.label} key, for every profile`, () => clearKey(p));
+    const f = el('form', 'inline', null, input, submit('save'), clear);
+    // a key is shared by every profile unless this profile gets its own (17.9); "use the shared key" drops the override
+    const own = el('input'); own.type = 'checkbox';
+    const ownRow = el('label', 'chk', null, own, el('span', null, 'use a key just for this profile'));
+    const back = button('use the shared key', 'btn quiet small', `Drop this profile's own ${p.label} key and use the shared one`, () => clearKey(p, 'profile'));
+    const where = el('span', 'sub');
+    S.scopes.set(p.id, { label: p.label, own, ownRow, back, where, clear });
+    f.addEventListener('submit', e => { e.preventDefault(); saveKey(p, input, own.checked ? 'profile' : undefined); });
     const date = el('input', 'field mono date');
     date.type = 'date'; date.setAttribute('aria-label', `${p.label} key expiry date`);
     const known = S.keyState.get(p.id);
     date.value = known && typeof known.expires === 'string' ? known.expires : '';
     date.addEventListener('change', () => setExpiry(p, date.value));
     S.dates.set(p.id, date);
-    parts.push(f, el('div', 'inline', null, el('span', 'k', 'expires'), date, el('span', 'sub', 'optional · Dot warns before it')));
+    parts.push(f, el('div', 'inline scope', null, where, ownRow, back),
+      el('div', 'inline', null, el('span', 'k', 'expires'), date, el('span', 'sub', 'optional · Dot warns before it')));
     if (p.docsUrl) parts.push(el('p', 'sub keyhint', 'keys: ', el('span', 'mono', shortUrl(p.docsUrl))));
   }
   parts.push(modelsBlock(p));
   body.replaceChildren(...parts);
+  renderScope(p.id, S.keyState.get(p.id));
+}
+/** Which key a provider uses in this profile: the shared one, this profile's own, or none yet. */
+function renderScope(id, r) {
+  const s = S.scopes.get(id);
+  if (!s) return;
+  const scope = r && r.ok && r.set ? (r.scope === 'profile' ? 'profile' : 'shared') : null;
+  s.where.textContent = scope === 'profile' ? 'this profile\'s own key · other profiles use the shared one' : scope === 'shared' ? 'shared by every profile' : 'no key yet';
+  s.ownRow.hidden = scope === 'profile';
+  s.back.hidden = scope !== 'profile';
+  s.clear.hidden = scope === 'profile'; // for an override, "use the shared key" is the clear
 }
 function modelsBlock(p) {
   const btn = button('refresh', 'btn small', `Refresh the ${p.label} model list and prices`, () => refreshModels(p, btn));
@@ -430,24 +749,25 @@ async function refreshModels(p, btn) {
   else say('prov', `✓ ${p.label} · models refreshed`);
   loadProviders();
 }
-async function saveKey(p, input) {
+async function saveKey(p, input, scope) {
   const pending = input.value;
   input.value = ''; // cleared before the call, so the page never holds the key while waiting
   if (!pending.trim()) { say('prov', 'paste a key first', 'note'); return; }
-  const r = await call(api.keys.set(pending, p.id));
+  const r = await call(api.keys.set(pending, p.id, scope));
   if (!r.ok) { fail('prov', r); return; }
   S.rejected.delete(slotOf(p));
-  say('prov', `✓ ${p.label} key saved to Keychain · fetching its models`);
+  say('prov', `✓ ${p.label} key saved${r.scope === 'profile' || scope === 'profile' ? ' for this profile only' : ' · shared by every profile'} · fetching its models`);
   renderKey();
   loadProviders();
   // main fetches the new key's model list in the background (no pricing lookup); show it once it has landed.
   // shortcut: one delayed re-read, upgrade to a models event if slow providers make it miss
   setTimeout(() => { if (!$('provList').querySelector('input[type=password]:not(:placeholder-shown)')) loadProviders(); }, 4000); // never wipe a key being typed
 }
-async function clearKey(p) {
-  const r = await call(api.keys.clear(p.id));
+async function clearKey(p, scope) {
+  const r = await call(api.keys.clear(p.id, scope));
   if (!r.ok) { fail('prov', r); return; }
-  say('prov', r.set && p.kind === 'anthropic' ? '✓ stored key removed · ANTHROPIC_API_KEY from the environment is still used' : `✓ ${p.label} key removed`);
+  say('prov', scope === 'profile' ? `✓ this profile uses the shared ${p.label} key again${r.set ? '' : ' · there is none yet'}`
+    : r.set && p.kind === 'anthropic' ? '✓ stored key removed · ANTHROPIC_API_KEY from the environment is still used' : `✓ ${p.label} key removed, for every profile`);
   renderKey();
   loadProviders();
 }
@@ -465,17 +785,20 @@ function keyChip(p, r) {
   if (left < 0) return ['expired', 'warn'];
   if (left === 0) return ['expires today', 'warn'];
   if (left <= warnDays()) return [`expires in ${left}d`, 'warn'];
-  return ['set', 'on'];
+  return [r.scope === 'profile' ? 'this profile' : 'shared', 'on'];
 }
 async function loadKeyStates() {
   await Promise.all([...S.chips].map(async ([id, { p, chip }]) => {
     if (p.needsKey === false) return;
     // ai:providers carries each preset's key state (never the key); the custom endpoint asks keys:status
-    const r = typeof p.keySet === 'boolean' ? { ok: true, set: p.keySet, expires: p.expires, rejected: p.rejected } : await call(api.keys.status(id));
+    // pass 4.5: scope (keys.info) says whose key it is; a pass-4 answer without it only ever meant the shared key
+    const r = typeof p.keySet === 'boolean' ? { ok: true, set: p.keySet, expires: p.expires, rejected: p.rejected, scope: p.scope } : await call(api.keys.status(id));
     S.keyState.set(id, r);
     const [text, kind] = keyChip(p, r);
     chip.textContent = text;
     chip.className = 'state ' + kind;
+    chip.title = r.ok && r.set ? (r.scope === 'profile' ? 'this profile\'s own key' : 'the shared key, used by every profile without its own') : '';
+    renderScope(id, r);
     const d = S.dates.get(id);
     if (d && document.activeElement !== d) d.value = r.ok && typeof r.expires === 'string' ? r.expires : '';
   }));
@@ -497,7 +820,7 @@ async function save(key, value, name, okText) {
   return r;
 }
 
-// ---------- 6. spending caps ----------
+// ---------- 8. spending caps ----------
 const CAP_FIELDS = [['capTask', 'task'], ['capMonth', 'month'], ['capBrowser', 'browser']];
 async function loadCaps() {
   const r = await call(api.usage.caps());
@@ -522,7 +845,7 @@ function wireCaps() {
   });
 }
 
-// ---------- 7. plans & usage ----------
+// ---------- 9. plans & usage ----------
 const RESETS = [['monthly', 'resets monthly'], ['weekly', 'resets weekly'], ['none', 'no reset']];
 const CURRENCIES = [['EUR', 'EUR'], ['USD', 'USD']];
 const FEATURES = { chat: 'chat', agent: 'agents', 'price-lookup': 'price lookups' };
@@ -577,13 +900,16 @@ function wirePlans() {
 async function loadUsage() {
   const r = await call(api.usage.get());
   if (!r.ok) { fail('usage', r); return; }
-  const top = [['today', r.today], ['this month', r.month], ['this session', r.session]].filter(([, v]) => v != null);
+  const mine = r.profile && typeof r.profile === 'object' ? r.profile.month : null; // pass 4.5: this profile's share
+  const top = [['today', r.today], ['this month', r.month], ['this session', r.session],
+    [S.profiles.length > 1 && S.me ? `${S.me.name} · this month` : null, mine]].filter(([k, v]) => k && v != null);
   $('spendTop').replaceChildren(...top.map(([k, v]) => el('div', 'stat', null, el('dt', null, k), el('dd', null, money(usdOf(v))),
     tokensOf(v) ? el('dd', 'sub', tokensOf(v)) : null)));
   const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
   const groups = [['byProvider', obj(r.byProvider), k => (presetById(k) || {}).label || k],
     ['byModel', obj(r.byModel), k => k],
-    ['byFeature', { chat: 0, agent: 0, 'price-lookup': 0, ...obj(r.byFeature) }, k => FEATURES[k] || k]];
+    ['byFeature', { chat: 0, agent: 0, 'price-lookup': 0, ...obj(r.byFeature) }, k => FEATURES[k] || k],
+    ['byProfile', obj(r.byProfile), k => { const p = S.profiles.find(x => x.id === k); return p ? p.name : S.profiles.length ? 'a deleted profile' : k; }]];
   for (const [id, data, name] of groups) {
     const rows = Object.entries(data).map(([k, v]) => [k, usdOf(v)]).sort((a, b) => b[1] - a[1]).slice(0, 12);
     $(id).replaceChildren(...(rows.length ? rows.flatMap(([k, u]) => [el('dt', null, name(k)), el('dd', null, money(u))])
@@ -591,7 +917,7 @@ async function loadUsage() {
   }
 }
 
-// ---------- 8. chat · 9. ghost tabs · 10. passwords · 11. bookmarks & import · 12. outside agents ----------
+// ---------- 10. chat · 11. ghost tabs · 12. passwords · 13. bookmarks & import · 14. outside agents ----------
 const RETENTION = [['1d', '1 day'], ['7d', '7 days'], ['30d', '30 days'], ['forever', 'keep forever'], ['never', 'never save', 'chats vanish when closed']];
 const SESSIONS = [['space', 'use this space\'s logins', 'ghost tabs are signed in like your tabs'], ['isolated', 'a throwaway session', 'signed out, gone when the ghost closes']];
 function radios(box, name, items, onPick) {
@@ -678,18 +1004,24 @@ function wireSections() {
   $('importOpen').addEventListener('click', async () => { const r = await call(api.import.open()); if (!r.ok) fail('import', r); });
 }
 
-// ---------- 13. clear browsing data ----------
+// ---------- 15. clear browsing data ----------
 const CLEAR_WORDS = [['cHistory', 'history'], ['cCookies', 'cookies and site data'], ['cCache', 'cached files']];
 function clearChoice() {
-  const space = $('cSpace').value;
+  const space = $('cSpace').value, sp = S.spaces.find(x => x.id === space);
   return { history: $('cHistory').checked, cookies: $('cCookies').checked, cache: $('cCache').checked,
     spaces: space === 'all' ? 'all' : [space],
     words: CLEAR_WORDS.filter(([id]) => $(id).checked).map(([, w]) => w),
-    where: space === 'all' ? 'every space' : `the ${space} space` };
+    where: space === 'all' ? 'every space of this profile' : `the ${sp ? sp.label : space} space` };
 }
 function closeClear(focus) { $('clearConfirm').hidden = true; if (focus) $('clearAsk').focus(); }
-function wireClear(spaces) {
-  for (const n of spaces) { const o = el('option', null, n); o.value = n; $('cSpace').append(o); }
+/** the "from" list: all of this profile's spaces, then each by its label (the value is the space id) */
+function fillClearSpaces() {
+  const sel = $('cSpace'), was = sel.value;
+  sel.replaceChildren(sel.options[0], ...S.spaces.map(sp => option(sp.id, sp.label)));
+  sel.value = S.spaces.some(sp => sp.id === was) ? was : 'all';
+  if (sel.value !== was) closeClear(false); // what the card asked about is what gets cleared
+}
+function wireClear() {
   $('clearAsk').addEventListener('click', () => {
     const c = clearChoice();
     if (!c.words.length) { say('clear', 'pick at least one thing to clear', 'note'); return; }
@@ -706,10 +1038,14 @@ function wireClear(spaces) {
     const r = await call(api.privacy.clear({ history: c.history, cookies: c.cookies, cache: c.cache, spaces: c.spaces, confirmed: true }));
     r.ok ? say('clear', `✓ cleared ${c.words.join(', ')} · ${c.where}`) : fail('clear', r);
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('clearConfirm').hidden) closeClear(true); });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if (!$('clearConfirm').hidden) closeClear(true);
+    if (!$('delConfirm').hidden) closeDelete(true);
+  });
 }
 
-// ---------- 14. about ----------
+// ---------- 16. about ----------
 function renderAbout(a) {
   const rows = [['dot', a.app], ['electron', a.electron], ['chromium', a.chrome], ['node', a.node],
     ['platform', [a.platform, a.arch].filter(Boolean).join(' ')]];
@@ -729,8 +1065,11 @@ async function start() {
   S.loadedMode = r.settings.ai.mode;
   // --scope user: every project folder, not only the one Claude Code was in; --name: the name the approval card shows
   $('mcpCmd').textContent = 'claude mcp add --scope user dot -- node ' + JSON.stringify(typeof r.mcpBridge === 'string' ? r.mcpBridge : 'bin/dot-mcp.js') + ' --name claude-code';
-  buildEngines(); wireDownloads(); wireAi(); wireCaps(); wirePlans(); wireSections();
-  wireClear(Array.isArray(r.spaces) ? r.spaces.filter(n => typeof n === 'string') : []);
+  // pass 4.5: settings:get names this window's profile and its spaces; the lists below refresh themselves
+  if (r.profile && typeof r.profile.id === 'string') { S.me = { ...r.profile, current: true }; S.profiles = [S.me]; renderProfiles(); }
+  S.spaces = normSpaces(r.spaces);
+  buildEngines(); wireProfiles(); wireStartPage(); wireDownloads(); wireAi(); wireCaps(); wirePlans(); wireSections();
+  wireClear(); fillClearSpaces();
   $('blockOn').addEventListener('change', e => setBlocker({ enabled: e.target.checked }, e.target.checked ? '✓ blocking ads and trackers' : '✓ blocking is off'));
   renderAbout(r.about || {});
   for (const fn of Object.values(RENDER)) fn();
@@ -738,20 +1077,27 @@ async function start() {
   api.on('usage:update', () => loadUsage());
   api.on('key:expiring', () => loadProviders());
   api.on('mcp:update', d => renderAgents(d && d.agents));
+  api.on('profiles:update', setProfiles);
+  api.on('sources:update', d => setSourceState(d && d.sources));
+  api.on('startpage:update', d => { if (S.sp && d && d.prefs && typeof d.prefs === 'object') { S.sp.prefs = d.prefs; renderStartPage(); } });
   api.on('key:rejected', ({ slot, host, message, cleared } = {}) => {
     if (cleared) { S.rejected.delete(slot); return loadProviders(); } // the key worked again
     if (typeof slot === 'string') S.rejected.add(slot);
     say('prov', `${host || 'a provider'} rejected its key${message ? ' · ' + message : ''} · paste a new one`, 'err');
     loadProviders();
   });
+  newColours(); renderStartPage();
+  loadProfiles(); loadSpaces(); loadStartPage();
   loadPerms(); loadWarnDays(); loadCaps(); loadPlans(); loadUsage(); loadVault(); loadAgents();
   // things change in the bar while this tab is hidden: refresh when it comes back; a revealed password never outlives a hide
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { loadVault(); return; }
-    loadPerms(); loadProviders(); loadUsage(); loadPlans(); loadAgents();
+    loadPerms(); loadProviders(); loadUsage(); loadPlans(); loadAgents(); loadProfiles(); loadSpaces(); loadStartPage();
   });
-  const section = $('s-' + location.hash.slice(1)); // dot://settings#usage etc.
-  if (section && location.hash) section.scrollIntoView();
+  // dot://settings#usage, #profiles, #startpage …; a hash set on an open page (the bar's "manage profiles…") scrolls too
+  const toHash = () => { const section = location.hash && $('s-' + location.hash.slice(1)); if (section) section.scrollIntoView(); };
+  window.addEventListener('hashchange', toHash);
+  toHash();
 }
 
 start();

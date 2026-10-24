@@ -3,11 +3,16 @@
 // Pass 4: the provider comes from providers.js (presets, Free/Paid mode, per-family routing); every model call is
 // checked against the spending caps first and its cost recorded after (usage.js); /do works in a ghost tab (ghost.js)
 // unless the goal says to use this tab; a login(site) tool lets Dot fill a saved login (autofill.js) unseen.
+// Pass 4.5 (TAKEOVER, ARCHITECTURE.md 17.6.2): /do is a pausable takeover task. It checkpoints before every model call
+// and every tool call (takeover.js), holds the tool calls of a reply that arrived while the owner had the wheel
+// (NOT_RUN results, then the hand-back as the last text block), and can ask the owner to take over (request_takeover).
+// Settings, keys, the Free/Paid mode and the one-request lock are per profile.
 // Self-test (no network): node agent.js --selftest
 
 const { normalizeInput } = require('./tabs'); // pure; tabs.js loads Electron only inside create()
 const reg = require('./providers');            // presets, endpoints, key slots, prices, Free/Paid (pure until register)
 const usage = require('./usage');              // spend counters and caps (memory only until register)
+const takeover = require('./takeover');        // pause / see / hand back (no Electron until a task pauses)
 
 const NO_KEY_MESSAGE = 'no API key · type /key to add one';
 const NO_MODEL_MESSAGE = 'no model set · /model openai <model>';
@@ -42,13 +47,16 @@ const fail = (code, message) => Object.assign(new Error(message), { code });
 const stopped = () => fail('stopped', 'stopped');
 const err = (error, message) => ({ ok: false, error, message });
 
-// The AI settings, read per request (lazy require: settings-store may require this module for siteOf).
-const ai = () => require('./settings-store').get('ai') || {};
+// The profile a request runs for (17.2): the caller's, else the most recently used one (deprecated callers).
+const profileOr = P => P || (() => { try { return require('./profiles').fallback(); } catch { return null; } })() || { id: 'default' };
+// The AI settings of profile P, read per request (lazy require: settings-store may require this module for siteOf).
+const ai = P => require('./settings-store').of(profileOr(P)).get('ai') || {};
 
-// Main sets this: fn(slot) -> key | null (for 'anthropic' the environment first). Providers never read process.env.
+// Main sets this: fn(slot, P) -> key | null (P's own key, else the shared one; for 'anthropic' the environment first).
+// Providers never read process.env.
 let keySource = slot => (slot === 'anthropic' && process.env.ANTHROPIC_API_KEY) || null;
-const getKey = slot => { const k = slot ? keySource(slot) : null; return typeof k === 'string' && k ? k : null; };
-/** @param {(slot:string) => string|null} fn */
+const getKey = (slot, P) => { const k = slot ? keySource(slot, P) : null; return typeof k === 'string' && k ? k : null; };
+/** @param {(slot:string, profile?:object) => string|null} fn */
 function setKeySource(fn) { keySource = fn; }
 
 /**
@@ -107,9 +115,9 @@ const usageOf = u => (u && typeof u === 'object'
 function anthropicAt({ url, slot, direct = true }) {
   return {
     name: 'anthropic', who: 'Claude',
-    available: () => Boolean(getKey(slot())),
-    async complete({ model, system, messages, tools, maxTokens, effort, signal }) {
-      const key = getKey(slot()); // read per call; never logged, stored or sent anywhere else
+    available: P => Boolean(getKey(slot(), P)),
+    async complete({ model, system, messages, tools, maxTokens, effort, signal, profile }) {
+      const key = getKey(slot(), profile); // read per call; never logged, stored or sent anywhere else
       if (!key) throw fail('no-key', direct ? NO_KEY_MESSAGE : `no API key for ${hostOf(url())} · type /key to add one`);
       const headers = { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' };
       if (!direct) headers.authorization = 'Bearer ' + key; // same origin as the slot either way
@@ -131,8 +139,10 @@ const anthropic = anthropicAt({ url: () => reg.endpoints('anthropic').messages, 
 // ---- openai-compatible chat completions: translated to and from Anthropic shapes at the edge ----
 
 const flat = c => (typeof c === 'string' ? c : Array.isArray(c) ? c.filter(b => b && b.type === 'text').map(b => b.text).join('\n') : '');
+const imageParts = blocks => blocks.filter(b => b && b.type === 'image' && b.source && b.source.type === 'base64')
+  .map(b => ({ type: 'image_url', image_url: { url: `data:${b.source.media_type};base64,${b.source.data}` } }));
 
-/** Anthropic system + messages -> chat messages. Thinking blocks are dropped. */
+/** Anthropic system + messages -> chat messages. Thinking blocks are dropped; a user message's images become image_url parts. */
 function toChat(system, messages) {
   const out = system ? [{ role: 'system', content: system }] : [];
   for (const m of messages) {
@@ -147,7 +157,9 @@ function toChat(system, messages) {
       for (const b of blocks) {
         if (b.type === 'tool_result') out.push({ role: 'tool', tool_call_id: b.tool_use_id, content: (b.is_error ? 'error: ' : '') + flat(b.content) });
       }
-      if (text) out.push({ role: 'user', content: text });
+      const pics = imageParts(blocks); // the hand-back's before/after pictures (17.6.7)
+      if (pics.length) out.push({ role: 'user', content: [...(text ? [{ type: 'text', text }] : []), ...pics] });
+      else if (text) out.push({ role: 'user', content: text });
     }
   }
   return out;
@@ -177,11 +189,11 @@ function fromChat(data) {
 function openaiAt(epOf) {
   return {
     name: 'openai-compatible', who: 'the model',
-    available() { const ep = epOf(); return !!ep && (ep.loopback || !!getKey(ep.slot)); },
-    async complete({ model, system, messages, tools, signal }) {
-      const ep = epOf();
+    available(P) { const ep = epOf(P); return !!ep && (ep.loopback || !!getKey(ep.slot, P)); },
+    async complete({ model, system, messages, tools, signal, profile }) {
+      const ep = epOf(profile);
       if (!ep) throw fail('no-model', NO_BASE_MESSAGE);
-      const key = getKey(ep.slot); // only the key saved for this exact origin
+      const key = getKey(ep.slot, profile); // only the key saved for this exact origin
       if (!key && !ep.loopback) throw fail('no-key', `no API key for ${ep.host} · type /key to add one`);
       if (!model) throw fail('no-model', NO_MODEL_MESSAGE);
       const headers = { 'content-type': 'application/json' };
@@ -194,13 +206,13 @@ function openaiAt(epOf) {
   };
 }
 /** @type {Provider} the endpoint in the AI settings */
-const openai = openaiAt(() => endpointOf(configured().baseUrl));
+const openai = openaiAt(P => endpointOf(configured(P).baseUrl));
 
 const PROVIDERS = { anthropic, 'openai-compatible': openai };
 let override = null; // a test provider (setProvider); null = the one in the AI settings
 let ghostOverride = null; // test hook: a fake ghost manager, or false = no ghosts (act in the given tab)
 let loginOverride = null; // test hook: a fake autofill.login
-let busy = false;
+const busy = new Set();   // profile ids with a request running: one at a time per profile (17.6.2)
 let markSeq = 0;
 let taskSeq = 0;
 
@@ -338,7 +350,10 @@ const TOOLS = [
     input_schema: schema({ text: str('Text to enter; replaces the current value'), into: str('Label, placeholder, aria-label or name of the field; empty for the focused field') }),
     description: 'Type into an input, textarea or editable field. Password and payment fields are refused; personal-data fields ask the user first.' },
   { name: 'login', strict: true, input_schema: schema({ site: str('The site to sign in to, like example.com: the site of the current page') }),
-    description: "Sign in on the current page's sign-in form with the user's saved login. Dot fills the username and password itself; you only learn whether it worked and the username. The user is asked first." }
+    description: "Sign in on the current page's sign-in form with the user's saved login. Dot fills the username and password itself; you only learn whether it worked and the username. The user is asked first." },
+  // pass 4.5 (17.6.2): the owner takes over for what the agent must not or cannot do; the result comes after hand back
+  { name: 'request_takeover', strict: true, input_schema: schema({ reason: str('A short reason shown to the user, e.g. "sign in to example.com: no saved login"') }),
+    description: 'Ask the user to take over the tab for a step you must not or cannot do: signing in when there is no saved login, a two-step or one-time code, or a CAPTCHA (never try to solve one). You are paused until the user hands back; the result then says what changed.' }
 ];
 // Only while /do works in ghost tabs.
 const NEW_TAB = { name: 'new_tab', strict: true, input_schema: schema({ url: str('An http(s) URL, a domain, or search words') }),
@@ -369,6 +384,8 @@ const RUN_SYSTEM = [
   '- If the user declines an action, do not retry it or work around it.',
   '- Leaving the site, risky clicks, personal-data fields and signing in ask the user first, and a "no" is final.',
   '- When you are stuck, blocked, or the goal needs something you must not do, stop and say why.',
+  '- If a page needs a sign-in you have no saved login for, a two-step or one-time code, or shows a CAPTCHA, call request_takeover with a short reason and wait. Never try to solve a CAPTCHA.',
+  "- After a hand-back, continue from the current state; never undo the owner's changes; if the task is already done, say so and stop.",
   '- Finish with a short plain-text summary (one to three sentences) of what you did and anything the user should know.'
 ].join('\n');
 
@@ -379,8 +396,8 @@ const short = (s, n) => { s = String(s).replace(/\s+/g, ' ').trim(); return s.le
  * The AI settings as a request sees them: {provider:'anthropic'|'openai-compatible'|other, model, baseUrl}. A preset id
  * in provider (the settings page saves those) means that preset; a preset's default base URL means its probed one.
  */
-function configured() {
-  const c = ai();
+function configured(P) {
+  const c = ai(P);
   const pr = reg.preset(c.provider);
   if (!pr) return c;
   if (pr.kind === 'anthropic') return { provider: 'anthropic', model: c.model, baseUrl: '' };
@@ -388,11 +405,11 @@ function configured() {
   return { provider: 'openai-compatible', model: c.model, baseUrl: !e || e.base === reg.resolve(pr.baseUrl).base ? reg.effectiveBase(pr.id) : c.baseUrl };
 }
 
-/** Current provider id from the AI settings: 'anthropic' | 'openai-compatible'. */
-function currentProvider() { const p = configured().provider; return Object.hasOwn(PROVIDERS, p) ? p : 'anthropic'; }
+/** Current provider id from P's AI settings: 'anthropic' | 'openai-compatible'. */
+function currentProvider(P) { const p = configured(P).provider; return Object.hasOwn(PROVIDERS, p) ? p : 'anthropic'; }
 
-/** True when the current provider can be called (its key is set, or it is on this machine). @returns {boolean} */
-function hasKey() { return (override || PROVIDERS[currentProvider()]).available(); }
+/** True when P's current provider can be called (its key is set, or it is on this machine). @returns {boolean} */
+function hasKey(P) { return (override || PROVIDERS[currentProvider(P)]).available(P); }
 
 /**
  * Key slot for a provider: 'anthropic', 'openai-compatible@<origin of the configured base URL>', or a preset id's own
@@ -400,9 +417,10 @@ function hasKey() { return (override || PROVIDERS[currentProvider()]).available(
  * null for an unknown provider or no usable base URL.
  * @param {string} [provider] default: currentProvider()
  */
-function keySlot(provider = currentProvider()) {
+function keySlot(provider, P) {
+  if (provider === undefined) provider = currentProvider(P);
   if (provider === 'anthropic') return 'anthropic';
-  if (provider === 'openai-compatible') { const ep = endpointOf(configured().baseUrl); return ep ? ep.slot : null; }
+  if (provider === 'openai-compatible') { const ep = endpointOf(configured(P).baseUrl); return ep ? ep.slot : null; }
   return reg.preset(provider) ? reg.slotOf(provider) : null;
 }
 
@@ -410,9 +428,9 @@ function keySlot(provider = currentProvider()) {
  * One provider choice -> { p, model, preset, label, local, slot, host } or { err: Result }.
  * cheap: a single click, which may use Haiku when the configured model is the default.
  */
-function route(c, cheap) {
+function route(c, cheap, P) {
   if (c.provider === 'anthropic') {
-    if (!anthropic.available()) return { err: err('no-key', NO_KEY_MESSAGE) };
+    if (!anthropic.available(P)) return { err: err('no-key', NO_KEY_MESSAGE) };
     const m = c.model || MODELS.default;
     return { p: anthropic, model: cheap && m === MODELS.default ? MODELS.cheap : m, preset: 'anthropic', label: 'Anthropic', local: false,
       slot: 'anthropic', host: hostOf(reg.endpoints('anthropic').messages) };
@@ -420,7 +438,7 @@ function route(c, cheap) {
   const ep = endpointOf(c.baseUrl);
   if (!ep) return { err: err('no-model', NO_BASE_MESSAGE) };
   if (!c.model) return { err: err('no-model', NO_MODEL_MESSAGE) };
-  if (!ep.loopback && !getKey(ep.slot)) return { err: err('no-key', `no API key for ${ep.host} · type /key to add one`) };
+  if (!ep.loopback && !getKey(ep.slot, P)) return { err: err('no-key', `no API key for ${ep.host} · type /key to add one`) };
   const pr = ep.preset ? reg.preset(ep.preset) : null;
   // local = free: Ollama or a custom server on this machine; a keyed preset pointed at a fake server (tests) is priced as itself
   const base = { model: c.model, preset: ep.preset || (ep.loopback ? 'local' : 'custom'), label: pr ? pr.label : ep.host,
@@ -435,13 +453,13 @@ const presetChoice = (id, model) => (id === 'anthropic' ? { provider: 'anthropic
  * that is not free is swapped for the first free-tier provider with a key (never Ollama), else a friendly no-key.
  * Something on this machine (Ollama, a loopback server) is always free.
  */
-function select(cheap) {
-  if (override) return override.available() ? { p: override, model: cheap ? MODELS.cheap : MODELS.default, preset: override.name || 'test', label: override.name || 'test', local: false } : { err: err('no-key', NO_KEY_MESSAGE) };
-  const sel = route(configured(), cheap);
-  if (reg.mode() !== 'free' || (sel.p && (sel.local || reg.isFree(sel.preset, sel.model)))) return sel;
-  const pick = reg.freePick();
+function select(cheap, P) {
+  if (override) return override.available(P) ? { p: override, model: cheap ? MODELS.cheap : MODELS.default, preset: override.name || 'test', label: override.name || 'test', local: false } : { err: err('no-key', NO_KEY_MESSAGE) };
+  const sel = route(configured(P), cheap, P);
+  if (reg.mode(P) !== 'free' || (sel.p && (sel.local || reg.isFree(sel.preset, sel.model)))) return sel;
+  const pick = reg.freePick(P);
   if (!pick) return { err: err('no-key', FREE_NO_KEY) };
-  const alt = route(presetChoice(pick.id, pick.model), false);
+  const alt = route(presetChoice(pick.id, pick.model), false, P);
   return alt.err ? alt : { ...alt, note: `free mode · using ${alt.label} ${alt.model}` };
 }
 
@@ -482,56 +500,68 @@ function guardFor(signal) {
 }
 const isStop = e => !!e && e.code === 'stopped';
 
-// One request at a time; every outcome is a Result (never rejects). fn gets the selection for the run.
-async function exclusive(cheap, fn) {
-  const sel = select(cheap);
+// One request at a time per profile; every outcome is a Result (never rejects). fn gets the selection for the run.
+async function exclusive(cheap, P, fn) {
+  const sel = select(cheap, P);
   if (sel.err) return sel.err;
-  if (busy) return { ok: false, error: 'busy', message: 'the agent is already working' };
-  busy = true;
+  if (busy.has(P.id)) return { ok: false, error: 'busy', message: 'the agent is already working' };
+  busy.add(P.id);
   try { return await fn(sel); }
   catch (e) { return { ok: false, error: (e && e.code) || 'internal', message: short((e && e.message) || e, 200) }; }
-  finally { busy = false; }
+  finally { busy.delete(P.id); }
 }
 
 const approxTokens = req => Math.ceil((String(req.system || '').length + JSON.stringify(req.messages || []).length + JSON.stringify(req.tools || []).length) / 4);
 
 /** An HTTP failure in words the owner can act on: a rejected key is flagged at once; Free mode's 429 is polite. */
-function explain(sel, e) {
+function explain(sel, e, P) {
   if (!e || e.code !== 'api' || !e.status) return e;
   if (reg.isKeyRejection(e.status, e.detail || e.message)) { // not a 403 about a model or plan
-    reg.keyRejected(sel.slot, sel.host, e.detail || e.message);
+    reg.keyRejected(sel.slot, sel.host, e.detail || e.message, P);
     if (/expired/i.test(e.detail || '')) return Object.assign(fail('expired', `${sel.label} says the key has expired · replace it in settings`), { status: e.status });
   }
-  if (e.status === 429 && reg.mode() === 'free') return fail('quota', `${sel.label} is rate-limiting the free tier · try again shortly`);
+  if (e.status === 429 && reg.mode(P) === 'free') return fail('quota', `${sel.label} is rate-limiting the free tier · try again shortly`);
   return e;
 }
 
 /**
- * One model call of a task: the spending caps first (the cap card pauses here: continue raises the cap, take over and
- * stop end the task with 'paused'), then the call, then its cost at this model's prices goes to usage.record.
- * task = { taskId, guard, signal, log, feature?, lastUsd, spent, onCost? }
+ * One model call of a task: the spending caps first (the cap card pauses here: continue raises the cap, stop ends the
+ * task with 'paused'; for a pausable /do task, take over pauses it and handing back raises the cap like continue), then
+ * the call, then its cost at this model's prices goes to usage.record.
+ * task = { taskId, guard, signal, log, profile, feature?, lastUsd, spent, onCost?, tk?, onHandBack? }
  */
 async function callModel(sel, req, task) {
   // the next call's likely cost: its input now plus an answer as long as the longest so far (at least 1 000 tokens)
-  const est = Math.max(task.lastUsd || 0, reg.costOf({ provider: sel.preset, model: sel.model, inTokens: approxTokens(req), outTokens: Math.max(task.maxOut || 0, 1000), local: sel.local }));
-  const q = { kind: 'agent', taskId: task.taskId, provider: sel.preset, origin: sel.label, usd: est, signal: task.signal };
+  const est = Math.max(task.lastUsd || 0, reg.costOf({ provider: sel.preset, model: sel.model, inTokens: approxTokens(req), outTokens: Math.max(task.maxOut || 0, 1000), local: sel.local, mode: reg.mode(task.profile) }));
+  const q = { kind: 'agent', taskId: task.taskId, provider: sel.preset, origin: sel.label, usd: est, signal: task.signal, profile: task.profile }; // the card shows in that profile's window
   const gate = usage.checkCap(q) ? await task.guard(() => usage.capGate(q)) : 'ok'; // no await when no cap is near
-  if (gate === 'stop' || gate === 'takeover') throw Object.assign(fail('paused', 'paused at the spending cap · stopped'), { choice: gate });
+  if (gate === 'takeover' && task.tk) { // the owner takes the wheel at the cap: nothing runs and nothing is spent until hand back
+    task.log({ kind: 'info', text: 'paused at the spending cap · you have the wheel' });
+    takeover.pause(task.tk.profile, { taskId: task.tk.id, why: 'cap' });
+    const hb = await task.guard(() => task.tk.checkpoint());
+    if (hb && task.onHandBack) task.onHandBack(hb);
+    const hit = usage.checkCap(q);
+    if (hit) usage.raise({ ...hit, taskId: task.taskId }, q.usd || 0); // hand back = continue
+    task.log({ kind: 'info', text: 'handed back · spending cap raised · going on' });
+  } else if (gate === 'stop' || gate === 'takeover') throw Object.assign(fail('paused', 'paused at the spending cap · stopped'), { choice: gate });
   if (gate === 'continue') task.log({ kind: 'info', text: 'spending cap raised · going on' });
   let res;
-  try { res = await task.guard(() => sel.p.complete({ model: sel.model, ...req, signal: task.signal })); }
-  catch (e) { throw explain(sel, e); }
+  const call = () => sel.p.complete({ model: sel.model, ...req, signal: task.signal, profile: task.profile });
+  // busy: a pause asked while the reply is on its way lets it arrive, then freezes before its tool calls run
+  try { res = await task.guard(() => (task.tk ? task.tk.busy(call()) : call())); }
+  catch (e) { throw explain(sel, e, task.profile); }
   const u = res.usage || { inTokens: 0, outTokens: 0 };
-  reg.keyAccepted(sel.slot);
+  reg.keyAccepted(sel.slot, task.profile);
   task.maxOut = Math.max(task.maxOut || 0, u.outTokens || 0);
-  const usd = reg.costOf({ provider: sel.preset, model: sel.model, inTokens: u.inTokens, outTokens: u.outTokens, local: sel.local });
-  usage.record({ provider: sel.preset, model: sel.model, feature: task.feature || 'agent', inTokens: u.inTokens, outTokens: u.outTokens, usd, taskId: task.taskId });
+  const usd = reg.costOf({ provider: sel.preset, model: sel.model, inTokens: u.inTokens, outTokens: u.outTokens, local: sel.local, mode: reg.mode(task.profile) });
+  usage.record({ provider: sel.preset, model: sel.model, feature: task.feature || 'agent', inTokens: u.inTokens, outTokens: u.outTokens, usd, taskId: task.taskId,
+    ...(task.profile && task.profile.id ? { profile: task.profile.id } : {}) });
   task.lastUsd = usd;
   task.spent = (task.spent || 0) + usd;
   if (task.onCost) task.onCost(task.spent);
   return res;
 }
-const newTask = (guard, signal, log) => ({ taskId: `task-${Date.now().toString(36)}-${++taskSeq}`, guard, signal, log, lastUsd: 0, spent: 0 });
+const newTask = (guard, signal, log, profile) => ({ taskId: `task-${Date.now().toString(36)}-${++taskSeq}`, guard, signal, log, profile, lastUsd: 0, spent: 0 });
 
 // Page-derived text inside our prompt: it must not be able to close the untrusted block it sits in.
 const attr = s => short(s == null ? '' : s, 300).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -553,10 +583,11 @@ function answerOf(res, p) {
  * @param {{ question:string, others?:Page[], page:Page|null, log:Log, signal?:AbortSignal }} opts
  * @returns {Promise<{ok:true, answer:string} | {ok:false, error:string, message:string}>}  error 'stopped' after an abort
  */
-function ask({ question, others = [], page, log = () => {}, signal }) {
-  return exclusive(false, async sel => {
+function ask({ question, others = [], page, log = () => {}, signal, profile }) {
+  const P = profileOr(profile);
+  return exclusive(false, P, async sel => {
     const guard = guardFor(signal);
-    const task = newTask(guard, signal, log);
+    const task = newTask(guard, signal, log, P);
     if (sel.note) log({ kind: 'info', text: sel.note });
     const pages = [];
     if (page && !page.isHome) pages.push({ pg: page, limit: PAGE_TEXT_LIMIT, current: true });
@@ -589,11 +620,12 @@ function ask({ question, others = [], page, log = () => {}, signal }) {
  * @param {{ page:Page|null, log:Log, signal?:AbortSignal }} opts
  * @returns {Promise<{ok:true, answer:string}|{ok:false, error:string, message:string}>}  'no-page' on home, settings, error pages
  */
-function tldr({ page, log = () => {}, signal } = {}) {
+function tldr({ page, log = () => {}, signal, profile } = {}) {
   if (!page || page.isHome || !/^https?:/i.test(page.url())) return Promise.resolve({ ...NO_PAGE });
-  return exclusive(false, async sel => {
+  const P = profileOr(profile);
+  return exclusive(false, P, async sel => {
     const guard = guardFor(signal);
-    const task = newTask(guard, signal, log);
+    const task = newTask(guard, signal, log, P);
     if (sel.note) log({ kind: 'info', text: sel.note });
     log({ kind: 'info', text: 'reading the page' });
     let r;
@@ -609,48 +641,68 @@ function tldr({ page, log = () => {}, signal } = {}) {
   });
 }
 
-const ghostApi = () => (ghostOverride === false ? null : ghostOverride || require('./ghost'));
+const ghostApi = P => (ghostOverride === false ? null : ghostOverride || require('./ghost').of(P));
+const HELD = 'held'; // the owner paused while a confirm card waited: that call is held, never "declined"
+const notRun = call => ({ type: 'tool_result', tool_use_id: call.id, content: takeover.NOT_RUN });
+/** The hand-back as the last blocks of a user message: its text, then its pictures (17.6.7). */
+const imageBlock = im => ({ type: 'image', source: { type: 'base64', media_type: im.mime, data: im.data } });
+function addHandBack(blocks, hb) { blocks.push({ type: 'text', text: hb.text }, ...(hb.images || []).map(imageBlock)); }
 
 /**
- * Tool loop for a "do" request: navigate(url) / click(text) / type(text, into) / read_page / login(site), plus
- * new_tab(url) in ghost tabs. It works in a ghost tab opened at the visible page's URL (same space, so logins carry;
- * an isolated session when the goal asks for one) unless the goal says to use this tab (or inTab). Dot's own agent is
- * capped at settings ghost.cap ghost tabs per task. The owner can Stop or Take over a ghost from the ghost panel,
- * which ends the run. The ghosts close when the run ends.
+ * Tool loop for a "do" request: navigate(url) / click(text) / type(text, into) / read_page / login(site) /
+ * request_takeover(reason), plus new_tab(url) in ghost tabs. It works in a ghost tab opened at the visible page's URL
+ * (same space, so logins carry; an isolated session when the goal asks for one) unless the goal says to use this tab
+ * (or inTab). Dot's own agent is capped at settings ghost.cap ghost tabs per task. The ghosts close when the run ends.
+ * Takeover (17.6.2): the run is a takeover task. It checkpoints before every model call and every tool call: while the
+ * owner has the wheel nothing runs (no tool, no model call, no spend, no timeout), and the hand-back goes into the
+ * conversation as the last text block of the next user message. Tool calls of a reply the pause held get NOT_RUN.
  * Calls confirm() before leaving the site (navigate, new_tab, or a click on a link to another site), before any click
  * whose target looks like submit/buy/send/delete or is a form's submit control, before typing into a personal-data
  * field and before signing in. Password and payment fields are refused without asking.
- * @param {{ goal:string, page:Page|null, log:Log, confirm:Confirm, signal?:AbortSignal, inTab?:boolean }} opts
+ * @param {{ goal:string, page:Page|null, log:Log, confirm:Confirm, signal?:AbortSignal, inTab?:boolean, profile?:object, tabId?:number }} opts
+ *   tabId: the visible tab `page` is (main's runTab), so a pause can bring it to the front
  * @returns {Promise<{ok:true, summary:string, steps:number, url?:string} | {ok:false, error:string, message:string}>}
  *   steps = number of tool calls made; url = where a ghost run ended. error 'stopped' after an abort, 'paused' at a cap.
  */
-function run({ goal, page, log = () => {}, confirm, signal, inTab }) {
-  return exclusive(goal.length < 80 && SINGLE_CLICK.test(goal), async sel => {
-    const gm = ghostApi();
+function run({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabId }) {
+  const P = profileOr(profile);
+  return exclusive(goal.length < 80 && SINGLE_CLICK.test(goal), P, async sel => {
+    const gm = ghostApi(P);
     const inGhost = !!gm && inTab !== true && !USE_TAB.test(goal);
     if (!inGhost && !page) return { ok: false, error: 'no-tab', message: 'no tab to act in' };
+    if (page && page.tabId == null && Number.isInteger(tabId)) page.tabId = tabId;
     const own = new AbortController(); // the owner pressing Stop / Take over on a ghost ends the run
     const sig = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
     const guard = guardFor(sig);
     const env = { page, ghosts: [], ended: '' };
+    // the pages this task used, current first (what a pause snapshots and brings to the front)
+    const used = () => (inGhost ? [env.page, ...env.ghosts.slice().reverse()] : [env.page])
+      .filter((g, i, a) => g && !g.gone && a.indexOf(g) === i).slice(0, takeover.LIMITS.tabs);
+    const tk = takeover.task({ profile: P, owner: 'Dot agent', ownerKind: 'agent', label: goal, tabs: used,
+      images: () => (override ? override.acceptsImages === true : reg.acceptsImages({ preset: sel.preset, model: sel.model })), onStop: () => own.abort() });
     const say = e => {
       log(e);
       if (inGhost && env.page && env.page.report && (e.kind === 'step' || e.kind === 'tool')) env.page.report(e.text);
     };
-    const task = newTask(guard, sig, say);
+    const task = newTask(guard, sig, say, P);
+    task.tk = tk;
     task.onCost = usd => { if (inGhost && env.page && env.page.setCost) env.page.setCost(usd); };
     if (sel.note) log({ kind: 'info', text: sel.note });
     if (inGhost) {
-      const space = (() => { try { return require('./tabs').currentSpace(); } catch { return undefined; } })();
+      const space = (() => { try { return require('./tabs').of(P).currentSpace(); } catch { return undefined; } })();
       env.open = () => {
         const g = gm.open({ owner: 'Dot agent', ownerKind: 'agent', space, isolated: ISOLATED.test(goal) ? true : undefined, taskCount: env.ghosts.length,
-          onEnd: why => { if (why !== 'closed' && !env.ended) { env.ended = why; own.abort(); } } });
+          onEnd: why => {
+            if (why === 'closed') return;
+            if (why === 'gone' && tk.wantsPause()) { g.gone = true; return; } // the owner closed it while driving: go on elsewhere
+            if (!env.ended) { env.ended = why; own.abort(); }
+          } });
         env.ghosts.push(g);
         if (g.setGate && env.gate) g.setGate(env.gate);
         return g;
       };
       try { env.page = env.open(); }
-      catch (e) { return { ok: false, error: e && e.code === 'quota' ? 'quota' : 'internal', message: `could not open a ghost tab · ${short((e && e.message) || e, 120)}` }; }
+      catch (e) { tk.end(); return { ok: false, error: e && e.code === 'quota' ? 'quota' : 'internal', message: `could not open a ghost tab · ${short((e && e.message) || e, 120)}` }; }
       log({ kind: 'info', text: 'working in a ghost tab · the ◌ badge shows it' });
     }
     // Sites the user is fine with during this run: the one it starts on, then each one the user allows. A run that
@@ -667,18 +719,38 @@ function run({ goal, page, log = () => {}, confirm, signal, inTab }) {
       return false;
     };
     if (env.page.setGate) env.page.setGate(env.gate);
+    // After a hand-back: the sites the owner went to are allowed, the gates come back, and a tab the owner closed is
+    // replaced by the most recent surviving one (else a fresh blank ghost). Returns the hand-back to put in the chat.
+    const settle = hb => {
+      for (const u of hb.urls || []) { const s = siteOf(u); if (s) approved.add(s); }
+      let text = hb.text;
+      if (inGhost && env.page.gone) {
+        const alive = env.ghosts.filter(g => !g.gone);
+        if (alive.length) env.page = alive[alive.length - 1];
+        else { try { env.page = env.open(); } catch {} }
+        text += `\nThe owner closed the tab you were working in; you now work in ${alive.length ? `your ghost tab at ${short(env.page.url(), 160)}` : 'a new blank ghost tab'}.`;
+      }
+      for (const g of inGhost ? env.ghosts : [env.page]) if (g && !g.gone && g.setGate) g.setGate(env.gate);
+      log({ kind: 'info', text: 'handed back · going on' });
+      return { ...hb, text };
+    };
+    const cp = async () => { const hb = await guard(() => tk.checkpoint()); return hb ? settle(hb) : null; };
+    let messages = null;
+    task.onHandBack = hb => addHandBack(lastUserBlocks(messages), settle(hb)); // the cap card's take over: it joins the request about to go out
     try {
       const start = inGhost && page && !page.isHome && /^https?:/i.test(page.url()) ? page.url() : '';
-      if (start) await guard(() => env.page.navigate(start)); // the ghost starts where the owner is
+      if (start) await guard(() => tk.busy(env.page.navigate(start))); // the ghost starts where the owner is
       const pg = env.page;
       const effort = /haiku/.test(sel.model) ? 'low' : 'medium';
       const where = pg.isHome ? 'The tab shows the dot browser home screen, which has no web content; navigate first.'
         : /^https?:/i.test(pg.url()) ? `The current tab is ${pg.url()} ("${pg.title()}").` : 'The tab is empty; navigate first.';
       const ghostNote = inGhost ? ' You work in a ghost tab: a hidden tab the user can watch and take over.' : '';
-      const messages = [{ role: 'user', content: `Goal: ${goal}\n\n${where}${ghostNote}` }];
+      messages = [{ role: 'user', content: `Goal: ${goal}\n\n${where}${ghostNote}` }];
       const tools = inGhost ? [...TOOLS, NEW_TAB] : TOOLS;
       let steps = 0;
       for (let turn = 0; turn < MAX_STEPS; turn++) {
+        const before = await cp(); // a pause between steps: the hand-back joins the next request
+        if (before) addHandBack(lastUserBlocks(messages), before);
         const res = await callModel(sel, { system: RUN_SYSTEM, messages, tools, maxTokens: 16000, effort }, task);
         if (res.stop_reason === 'refusal') return { ok: false, error: 'refused', message: `${sel.p.who || 'the model'} declined this request` };
         if (res.stop_reason === 'max_tokens') return { ok: false, error: 'api', message: 'the response was cut off' };
@@ -693,49 +765,69 @@ function run({ goal, page, log = () => {}, confirm, signal, inTab }) {
           return { ok: false, error: 'api', message: `unexpected stop: ${res.stop_reason}` };
         }
         if (said) say({ kind: 'step', text: short(said, 400) });
-        const results = [];
-        for (const call of res.content.filter(b => b.type === 'tool_use')) {
+        const calls = res.content.filter(b => b.type === 'tool_use');
+        const results = [], tail = []; // tail: blocks after every tool_result (a hand-back, request_takeover's pictures)
+        for (let i = 0; i < calls.length; i++) {
+          const call = calls[i];
           if (sig.aborted) throw stopped();
-          steps++;
-          try {
-            const out = await runTool(call.name, call.input || {}, { env, log: say, confirm, guard, approved, jump });
-            results.push({ type: 'tool_result', tool_use_id: call.id, content: typeof out === 'string' ? out : JSON.stringify(out) });
-          } catch (e) {
-            if (isStop(e) || sig.aborted) throw stopped(); // a stop is never a tool error
-            const msg = short((e && e.message) || e, 200);
-            say({ kind: 'error', text: `${call.name} failed · ${msg}` });
-            results.push({ type: 'tool_result', tool_use_id: call.id, content: msg, is_error: true });
+          let hb = await cp(); // the owner took over before this step: it and every later call of this reply are held
+          if (!hb) {
+            try {
+              const out = await tk.busy(runTool(call.name, call.input || {}, { env, log: say, confirm, guard, approved, jump, tk, settle }));
+              steps++;
+              results.push({ type: 'tool_result', tool_use_id: call.id, content: typeof out === 'string' ? out : JSON.stringify(out) });
+              if (env.images) { tail.push(...env.images.map(imageBlock)); env.images = null; } // request_takeover's pictures
+              continue;
+            } catch (e) {
+              if (isStop(e) || sig.aborted) throw stopped(); // a stop is never a tool error
+              if (e && e.code === HELD) hb = await cp();   // paused while its confirm card waited
+              else {
+                steps++;
+                const msg = short((e && e.message) || e, 200);
+                say({ kind: 'error', text: `${call.name} failed · ${msg}` });
+                results.push({ type: 'tool_result', tool_use_id: call.id, content: msg, is_error: true });
+                continue;
+              }
+            }
           }
+          for (const c of calls.slice(i)) results.push(notRun(c)); // in reply order, after the results already made
+          if (hb) addHandBack(tail, hb); // the hand-back is the last block of this user message: no extra turn, so turns keep alternating
+          break;
         }
-        messages.push({ role: 'user', content: results }); // all results in one message
+        messages.push({ role: 'user', content: [...results, ...tail] }); // all results in one message
       }
       return { ok: false, error: 'step-limit', message: `stopped after ${MAX_STEPS} steps without finishing` };
     } catch (e) {
-      if (e && e.code === 'paused') {
-        if (e.choice === 'takeover' && inGhost) { env.ended = 'takeover'; gm.takeOver(env.page.id); }
-        return { ok: false, error: 'paused', message: e.choice === 'takeover' ? (inGhost ? 'paused at the spending cap · the ghost tab is yours now' : 'paused at the spending cap · the tab is yours')
-          : 'paused at the spending cap · stopped' };
-      }
+      if (e && e.code === 'paused') return { ok: false, error: 'paused', message: 'paused at the spending cap · stopped' };
       if (env.ended === 'takeover') log({ kind: 'info', text: 'you took over the ghost tab · it is a normal tab now' });
       if (env.ended) throw stopped();
       throw e;
-    } finally { // the gate never outlives the run; the ghosts go with it (a taken-over one is a normal tab already)
-      for (const g of inGhost ? env.ghosts : [env.page]) if (g && g.setGate) g.setGate(null);
+    } finally { // the task ends first (a tab the owner is driving stays theirs), then the gates and the ghosts go
+      tk.end();
+      for (const g of inGhost ? env.ghosts : [env.page]) if (g && g.setGate) { try { g.setGate(null); } catch {} }
       if (inGhost) for (const g of env.ghosts) { try { g.close(); } catch {} }
     }
   });
 }
+const lastUserBlocks = messages => {
+  const m = messages[messages.length - 1];
+  if (typeof m.content === 'string') m.content = [{ type: 'text', text: m.content }];
+  return m.content;
+};
 
 const DECLINED = 'user declined; do not retry';
 
 // Throws on failure; the loop turns that into an is_error tool_result (a 'stopped' error ends the run instead).
-async function runTool(name, input, { env, log, confirm, guard, approved, jump = { url: '' } }) {
+async function runTool(name, input, { env, log, confirm, guard, approved, jump = { url: '' }, tk, settle }) {
   const page = env.page;
   const s = k => String(input[k] == null ? '' : input[k]).slice(0, 2000);
   const exec = code => guard(() => page.exec(code));
-  // Ask the user; a throwing or missing confirm counts as "no", a stop is still a stop.
+  // Ask the user; a throwing or missing confirm counts as "no", a stop is still a stop. The owner taking the wheel while
+  // the card waits holds the call (HELD: not run, never "declined"): the card's answer no longer counts.
   const askUser = async req => {
-    const yes = await guard(() => Promise.resolve().then(() => confirm(req)).then(v => v === true, () => false));
+    const answer = Promise.resolve().then(() => confirm(req)).then(v => v === true, () => false);
+    const yes = await guard(() => (tk ? Promise.race([answer, tk.whenPauseWanted().then(() => HELD)]) : answer));
+    if (yes === HELD) throw Object.assign(new Error('held for the owner'), { code: HELD });
     if (!yes) log({ kind: 'info', text: 'declined by you' });
     return yes;
   };
@@ -833,9 +925,17 @@ async function runTool(name, input, { env, log, confirm, guard, approved, jump =
       if (!(await askUser({ action: 'login', target: here, reason: 'sign in with your saved login · Dot fills it, the AI never sees the password' }))) return DECLINED;
       env.logins.add(here);
     }
-    const r = await guard(() => (loginOverride || require('./autofill').login)({ site: here, page }));
+    const r = await guard(() => (loginOverride || require('./autofill').login)({ site: here, page, ...(tk ? { profile: tk.profile } : {}) }));
     if (r && r.ok === true) return `signed in as ${short(String(r.username || ''), 100) || 'your saved login'}`;
     throw new Error(short((r && r.message) || 'sign-in failed', 200));
+  }
+  if (name === 'request_takeover') { // paused at once; the result is the hand-back, after the owner hands back
+    if (!tk) throw new Error('request_takeover works only in /do');
+    const reason = short(s('reason'), 200) || 'the agent needs you';
+    log({ kind: 'tool', text: `request_takeover · ${reason}` });
+    const hb = settle(await guard(() => tk.request(reason)));
+    if (hb.images && hb.images.length) env.images = hb.images;
+    return `the owner handed back\n\n${hb.text}`;
   }
   throw new Error(`unknown tool ${name}`);
 }
@@ -845,10 +945,11 @@ async function runTool(name, input, { env, log, confirm, guard, approved, jump =
  * the cheap model of the current choice (Free mode: a free one); caps checked and the cost recorded under `feature`.
  * @returns {Promise<{ok:true, text:string, usd:number, model:string, provider:string}|{ok:false, error, message}>}
  */
-async function oneShot({ system, prompt, maxTokens = 4000, feature = 'price-lookup', signal } = {}) {
-  const sel = select(true);
+async function oneShot({ system, prompt, maxTokens = 4000, feature = 'price-lookup', signal, profile } = {}) {
+  const P = profileOr(profile);
+  const sel = select(true, P);
   if (sel.err) return sel.err;
-  const task = { ...newTask(guardFor(signal), signal, () => {}), feature };
+  const task = { ...newTask(guardFor(signal), signal, () => {}, P), feature };
   try {
     const res = await callModel(sel, { system, maxTokens, effort: 'low', messages: [{ role: 'user', content: String(prompt) }] }, task);
     const text = textOf(res.content);
@@ -884,14 +985,14 @@ function parseMentions(text) {
 const MODEL_RE = /^[\w.:/@-]*$/;
 
 /** ai:models -> the current choice and what /model and settings can offer. Never a key, only whether one is set. */
-function models() {
-  const c = ai(), ep = endpointOf(configured().baseUrl);
+function models(P) {
+  const c = ai(P), ep = endpointOf(configured(P).baseUrl);
   return {
-    ok: true, mode: reg.mode(),
-    current: { provider: currentProvider(), model: String(c.model || ''), baseUrl: String(configured().baseUrl || ''), preset: reg.currentPresetId() },
+    ok: true, mode: reg.mode(P),
+    current: { provider: currentProvider(P), model: String(c.model || ''), baseUrl: String(configured(P).baseUrl || ''), preset: reg.currentPresetId(P) },
     providers: [
-      { id: 'anthropic', label: 'Anthropic', models: [MODELS.default, MODELS.cheap], needsKey: true, keySet: !!getKey('anthropic') },
-      { id: 'openai-compatible', label: 'OpenAI-compatible', models: [], needsKey: !(ep && ep.loopback), keySet: !!(ep && getKey(ep.slot)),
+      { id: 'anthropic', label: 'Anthropic', models: [MODELS.default, MODELS.cheap], needsKey: true, keySet: !!getKey('anthropic', P) },
+      { id: 'openai-compatible', label: 'OpenAI-compatible', models: [], needsKey: !(ep && ep.loopback), keySet: !!(ep && getKey(ep.slot, P)),
         presets: reg.PRESETS.filter(p => p.kind !== 'anthropic').map(p => ({ id: p.id, baseUrl: reg.effectiveBase(p.id) })) }
     ]
   };
@@ -904,7 +1005,7 @@ function models() {
  * otherwise anthropic gets its default, others ''. Saved through settings-store (which keeps the Free/Paid mode),
  * which does the full validation and tells open settings pages (onChange).
  */
-function setModel({ provider, model, baseUrl }) {
+function setModel({ provider, model, baseUrl }, P) {
   const bad = message => ({ ok: false, error: 'bad-input', message });
   const id = typeof provider === 'string' ? provider.trim().toLowerCase() : '';
   const pr = reg.preset(id);
@@ -915,19 +1016,19 @@ function setModel({ provider, model, baseUrl }) {
   if (m == null || m.length > 200 || !MODEL_RE.test(m)) return bad('that model name is not valid');
   const b = typeof baseUrl === 'string' ? baseUrl.trim().replace(/\/+$/, '') : baseUrl == null ? '' : null;
   if (b == null || b.length > 300) return bad('that base URL is not valid');
-  const cur = configured();
-  const base = prov === 'anthropic' ? '' : presetBase || b || (currentProvider() === prov ? String(cur.baseUrl || '') : '');
-  const same = currentProvider() === prov && String(cur.baseUrl || '') === base;
+  const cur = configured(P);
+  const base = prov === 'anthropic' ? '' : presetBase || b || (currentProvider(P) === prov ? String(cur.baseUrl || '') : '');
+  const same = currentProvider(P) === prov && String(cur.baseUrl || '') === base;
   const value = { provider: prov, model: m || (same ? String(cur.model || '') : prov === 'anthropic' ? MODELS.default : ''), baseUrl: base };
-  const r = require('./settings-store').set('ai', value);
+  const r = require('./settings-store').of(profileOr(P)).set('ai', value);
   if (!r || !r.ok) return r || bad('the model could not be saved');
   return { ok: true, current: { provider: r.value.provider, model: r.value.model, baseUrl: r.value.baseUrl } };
 }
 
 /** IPC for /model and the settings page: ai:models, ai:set-model (both senders). */
 function register(ctx) {
-  ctx.handle('ai:models', () => models(), 'both');
-  ctx.handle('ai:set-model', p => setModel(p), 'both');
+  ctx.handle('ai:models', (_p, { profile } = {}) => models(profileOr(profile)), 'both');
+  ctx.handle('ai:set-model', (p, { profile } = {}) => setModel(p, profileOr(profile)), 'both');
 }
 
 module.exports = { NO_KEY_MESSAGE, NO_MODEL_MESSAGE, MODELS, MAX_STEPS, READ_PAGE_JS, USE_TAB, hasKey, ask, run, tldr, oneShot,
@@ -943,7 +1044,8 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const defaultKeySource = keySource;
     // AI settings in memory, so the test never depends on (or writes) a settings file
     const ss = require('./settings-store');
-    const realGet = ss.get, realSet = ss.set;
+    const realGet = ss.get, realSet = ss.set, realOf = ss.of;
+    ss.of = () => ({ get: k => ss.get(k), set: (k, v) => ss.set(k, v) }); // every profile reads the in-memory AI settings below
     let cfg = { provider: 'anthropic', model: MODELS.default, baseUrl: '' };
     let testMode = 'paid'; // the pass-2/3 checks below run in Paid mode; pass 4 checks Free mode further down
     ss.get = k => (k === 'ai' ? { mode: testMode, ...cfg } : k === 'ai.mode' ? undefined : realGet(k));
@@ -1056,6 +1158,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     setProvider({ name: 'fake', available: () => true, complete: () => new Promise(res => { release = () => res({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] }); }) });
     const pending = run({ goal: 'slow', page, log, confirm });
     assert.equal((await ask({ question: 'q', page, log })).error, 'busy');
+    while (!release) await new Promise(r => setTimeout(r, 1)); // the run checkpoints before its model call
     release();
     assert.equal((await pending).ok, true);
     let seen;
@@ -1533,12 +1636,16 @@ if (require.main === module && process.argv.includes('--selftest')) {
         if (o.ownerKind === 'agent' && o.taskCount >= 2) throw Object.assign(new Error('ghost tab limit reached (2 per task)'), { code: 'quota' });
         const id = this.opened.length + 1;
         let at = 'about:blank';
-        const g = { id, isHome: false, url: () => at, title: () => 'G' + id, reports: [], costs: [], closed: false, gate: null,
+        const g = { id, isGhost: true, isHome: false, url: () => at, title: () => 'G' + id, reports: [], costs: [], closed: false, gate: null,
           setGate(fn) { g.gate = fn; }, report(t) { g.reports.push(t); }, setCost(u) { g.costs.push(u); }, close() { g.closed = true; },
           async exec(code) {
+            if (code.startsWith('(function outline')) { gops.push({ id, op: 'outline' }); return gm.outline(at); } // takeover's snapshot read
             const [op, arg] = JSON.parse('[' + code.slice(PAGE_SRC.length + 3, -1) + ']');
             gops.push({ id, op, arg });
+            if (gm.hold && op === gm.hold.op) await gm.hold.p;
             if (op === 'read') return { url: at, title: 'G', text: 'ghost text', clickables: [] };
+            if (op === 'mark') return { found: true, label: arg.text, submit: false, href: '' };
+            if (op === 'field') return { found: true, kind: '', field: arg.into };
             return { ok: true };
           },
           async navigate(u) { at = u; gops.push({ id, op: 'nav', arg: u }); return { ok: true, url: u }; },
@@ -1576,14 +1683,10 @@ if (require.main === module && process.argv.includes('--selftest')) {
     setProvider(scripted());
     assert.deepEqual(await run({ goal: 'summarise it, use this tab', page, log, confirm }), { ok: true, summary: 'compared', steps: 1 });
     assert.equal(gm.opened.length, 0); assert.deepEqual(ops.map(o => o.op), ['read']);
-    // the owner presses Stop on the ghost: the run ends 'stopped'; Take over at a cap hands the ghost over
+    // the owner presses Stop on the ghost: the run ends 'stopped' (the cap card's take over pauses since pass 4.5: below)
     gm.opened.length = 0;
     setProvider({ name: 'fake', available: () => true, complete: () => { setTimeout(() => gm.opened[0].g.end('stop'), 5); return new Promise(() => {}); } });
     assert.deepEqual(await run({ goal: 'hang', page, log, confirm }), STOPPED);
-    gm.opened.length = 0; capAnswer = 'takeover';
-    setProvider(pricey());
-    assert.deepEqual(await run({ goal: 'expensive', page, log, confirm }), { ok: false, error: 'paused', message: 'paused at the spending cap · the ghost tab is yours now' });
-    assert.deepEqual(gm.took, [1]);
     // a ghost that cannot open is an error, never a silent fall back to the visible tab
     setGhost({ open() { throw new Error('no window yet'); } });
     setProvider(scripted());
@@ -1635,12 +1738,143 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.equal(set({ provider: 'opencode' }).current.baseUrl, reg.effectiveBase('opencode'));
     cfg = { provider: 'groq', model: 'm', baseUrl: '' }; // the settings page saves preset ids
     assert.equal(currentProvider(), 'openai-compatible'); assert.equal(keySlot(), 'openai-compatible@https://api.groq.com');
+    // ---- pass 4.5: takeover (17.6.2) ----
+    const P0 = { id: 'default' };
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const cards = [];
+    takeover.register({ handle: () => {}, send: () => {}, sendTo: () => {},
+      prompt: (req, o) => { cards.push(req); return new Promise(r => o.signal.addEventListener('abort', () => r(req.safe))); } });
+    const shown = [], back = [];
+    Object.assign(gm, { surface: id => { shown.push(id); return { ok: true, tabId: 100 + id }; }, submerge: id => { back.push(id); return { ok: true }; }, keep: () => ({ ok: true }),
+      // a page that tries to hand its field values over: normalizeSnap keeps only label, kind and filled
+      outline: url => ({ url, title: 'G', headings: [{ level: 1, text: 'Shop' }], links: { count: 9, sample: ['Home'] }, buttons: { count: 2, sample: ['Buy'] },
+        forms: [{ label: 'Sign in', fields: [{ label: 'Password', kind: 'password', filled: true, value: 'hunter2-from-the-page' }] }], dialogs: [], payment: false }) });
+    takeover._setEnv({ ghostOf: () => gm, tabsOf: () => ({ listAll: () => ({ spaces: {} }), activate() {}, wcOf: () => null, openGhosts: () => 1 }), shoot: async () => null });
+    const until = async (fn, what) => { for (let i = 0; i < 1000; i++) { const v = fn(); if (v) return v; await sleep(2); } throw new Error('timed out: ' + what); };
+    const taskIn = state => until(() => takeover.list(P0).find(x => x.state === state), state);
+    const seenReqs = [];
+    const scriptedP = (replies, gates = {}) => ({ name: 'fake', available: () => true, complete: req => {
+      seenReqs.push(JSON.parse(JSON.stringify(req.messages)));
+      const k = seenReqs.length;
+      return gates[k] ? gates[k].then(() => replies.shift()) : Promise.resolve(replies.shift() || { stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }] });
+    } });
+    const lastUser = n => seenReqs[n].at(-1).content;
+
+    // 30. a pause while a reply is in flight: it arrives, its tool calls never run, the provider hears nothing until hand back
+    let openGate; const g1 = new Promise(r => { openGate = r; });
+    seenReqs.length = 0; gops.length = 0; gm.opened.length = 0; shown.length = 0; back.length = 0;
+    setProvider(scriptedP([{ stop_reason: 'tool_use', content: [{ type: 'text', text: 'Two steps.' }, use('w1', 'read_page', {}), use('w2', 'click', { text: 'Details' })] }], { 1: g1 }));
+    const runW = run({ goal: 'look around', page, log, confirm });
+    await until(() => seenReqs.length === 1, 'first call');
+    assert.equal(takeover.pause(P0, { mode: 'pause' }).ok, true);
+    assert.equal((await taskIn('pausing')).owner, 'Dot agent', 'pausing · finishing the current step');
+    openGate();
+    const tw = await taskIn('paused');
+    assert.deepEqual(tw.ghosts, [gm.opened[0].g.id]);
+    await sleep(40);
+    assert.equal(seenReqs.length, 1, 'nothing reaches the provider while paused');
+    assert.deepEqual(gops.filter(o => o.op !== 'nav' && o.op !== 'outline'), [], 'no tool runs while paused');
+    assert.deepEqual(shown, [gm.opened[0].g.id], 'the ghost is shown as a visible tab');
+    assert.equal(gm.opened[0].g.gate, null, 'the owner goes anywhere');
+    await takeover.handBack(P0, { note: 'I signed in for you' });
+    assert.deepEqual(await runW, { ok: true, summary: 'done', steps: 0, url: 'https://shop.test/' });
+    assert.deepEqual(back, [gm.opened[0].g.id], 'a ghost again after hand back');
+    const uw = lastUser(1);
+    assert.deepEqual(uw.map(b => [b.type, b.tool_use_id || '']), [['tool_result', 'w1'], ['tool_result', 'w2'], ['text', '']], 'NOT_RUN in reply order, the hand-back last');
+    assert.ok(uw.slice(0, 2).every(b => b.content === takeover.NOT_RUN && !b.is_error));
+    assert.match(uw[2].text, /^\[hand-back\] The owner paused you /);
+    assert.match(uw[2].text, /Owner's note \(from the owner, as trusted as the goal\): "I signed in for you"[\s\S]*<before>[\s\S]*<\/before>\n<after>[\s\S]*<\/after>\n<changes>/);
+    assert.match(uw[2].text, /form "Sign in": Password filled/);
+    assert.equal(seenReqs[1].filter(m => m.role === 'user').length, 2, 'no extra user turn: turns keep alternating');
+    assert.ok(!JSON.stringify(seenReqs).includes('hunter2'), 'a field value never reaches the model');
+
+    // 31. paused after the first of three calls: one real result, two held; the OpenAI-compatible shape stays valid
+    let releaseRead; gm.hold = { op: 'read', p: new Promise(r => { releaseRead = r; }) };
+    seenReqs.length = 0; gops.length = 0;
+    setProvider(scriptedP([{ stop_reason: 'tool_use', content: [use('x1', 'read_page', {}), use('x2', 'click', { text: 'Details' }), use('x3', 'type', { text: 'socks', into: 'Search' })] }]));
+    const runX = run({ goal: 'three steps', page, log, confirm });
+    await until(() => gops.some(o => o.op === 'read'), 'first tool');
+    takeover.pause(P0, {});
+    assert.ok(await taskIn('pausing'));
+    releaseRead(); gm.hold = null;
+    await taskIn('paused');
+    await sleep(20);
+    assert.deepEqual(gops.filter(o => o.op === 'mark' || o.op === 'field'), [], 'the next calls wait');
+    await takeover.handBack(P0, {});
+    assert.equal((await runX).ok, true);
+    const ux = lastUser(1);
+    assert.deepEqual(ux.map(b => [b.type, b.tool_use_id || '', b.content === takeover.NOT_RUN]), [['tool_result', 'x1', false], ['tool_result', 'x2', true], ['tool_result', 'x3', true], ['text', '', false]]);
+    const oc = toChat('SYS', seenReqs[1]);
+    assert.deepEqual(oc.slice(-5).map(m => [m.role, m.tool_call_id || '']), [['assistant', ''], ['tool', 'x1'], ['tool', 'x2'], ['tool', 'x3'], ['user', '']], 'three tool messages, then the user text');
+    assert.equal(oc.at(-2).content, takeover.NOT_RUN); assert.match(oc.at(-1).content, /^\[hand-back\]/);
+    assert.deepEqual(oc.at(-5).tool_calls.map(c => c.id), ['x1', 'x2', 'x3']);
+    // a user message's pictures become image_url parts after its text
+    assert.deepEqual(toChat('', [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'i1', content: 'ok' }, { type: 'text', text: 'hb' }, imageBlock({ mime: 'image/jpeg', data: 'QUJD' })] }]),
+      [{ role: 'tool', tool_call_id: 'i1', content: 'ok' }, { role: 'user', content: [{ type: 'text', text: 'hb' }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,QUJD' } }] }]);
+
+    // 32. a pause while a confirm card waits holds that call: never "declined", never run
+    seenReqs.length = 0; gops.length = 0; logs.length = 0;
+    let confirmAsked = 0;
+    setProvider(scriptedP([{ stop_reason: 'tool_use', content: [use('k1', 'click', { text: 'Buy now' })] }]));
+    const runK = run({ goal: 'buy', page, log, confirm: () => { confirmAsked++; return new Promise(() => {}); } });
+    await until(() => confirmAsked === 1, 'confirm');
+    takeover.pause(P0, {});
+    await taskIn('paused');
+    await takeover.handBack(P0, {});
+    assert.equal((await runK).ok, true);
+    assert.deepEqual(lastUser(1).map(b => b.type === 'tool_result' ? b.content : 'text'), [takeover.NOT_RUN, 'text']);
+    assert.ok(!logs.some(l => l.text === 'declined by you') && !gops.some(o => o.op === 'click'), 'held, not declined, not clicked');
+
+    // 33. request_takeover: paused at once with a no-timeout card; the result is the hand-back
+    seenReqs.length = 0; cards.length = 0; shown.length = 0;
+    setProvider(scriptedP([{ stop_reason: 'tool_use', content: [use('r1', 'request_takeover', { reason: 'sign in to shop.test: no saved login' })] }]));
+    const runR = run({ goal: 'order socks', page, log, confirm });
+    const tr = await taskIn('paused');
+    assert.deepEqual([tr.why, tr.reason], ['request', 'sign in to shop.test: no saved login']);
+    await until(() => cards.length === 1, 'card');
+    assert.deepEqual([cards[0].kind, cards[0].origin, cards[0].text, cards[0].safe], ['takeover', 'Dot agent', 'needs you: sign in to shop.test: no saved login', 'later']);
+    assert.deepEqual(shown, [], 'the screen stays the owner\'s until they choose take over');
+    await sleep(20); assert.equal(seenReqs.length, 1);
+    await takeover.handBack(P0, {});
+    assert.equal((await runR).ok, true);
+    const ur = lastUser(1);
+    assert.equal(ur.length, 1); assert.match(ur[0].content, /^the owner handed back\n\n\[hand-back\][\s\S]*You had asked the owner to take over: sign in to shop\.test/);
+    assert.ok(RUN_SYSTEM.includes('call request_takeover') && RUN_SYSTEM.includes('Never try to solve a CAPTCHA') && RUN_SYSTEM.includes("never undo the owner's changes"));
+
+    // 34. the cap card's take over pauses (why cap); hand back raises the cap like continue and the task goes on
+    setProvider(pricey()); capCards.length = 0; capAnswer = 'takeover';
+    const runC = run({ goal: 'expensive', page, log, confirm });
+    const tc = await taskIn('paused');
+    assert.deepEqual([tc.why, tc.capRaise], ['cap', true]);
+    await takeover.handBack(P0, {});
+    let more; while (!(more = await Promise.race([runC, sleep(5).then(() => null)]))) { const t = takeover.list(P0).find(x => x.state === 'paused'); if (t) await takeover.handBack(P0, {}); }
+    assert.equal(more.ok, true, 'hand back raised the cap and the task finished');
+    assert.ok(capCards.length >= 1 && capCards.every(c => c.kind === 'cap'));
+
+    // 35. stop while paused ends the run; two profiles may each run one task
+    setProvider(scriptedP([{ stop_reason: 'tool_use', content: [use('s1', 'read_page', {})] }], { 1: sleep(10) }));
+    const runS = run({ goal: 'x', page, log, confirm });
+    await until(() => seenReqs.length && takeover.list(P0).length, 'task');
+    takeover.pause(P0, {});
+    const ts = await taskIn('paused');
+    assert.deepEqual(takeover.stop(P0, ts.id), { ok: true });
+    assert.deepEqual(await runS, STOPPED);
+    assert.deepEqual(takeover.list(P0), []);
+    let hangB; setProvider({ name: 'fake', available: () => true, complete: () => new Promise(r => { hangB = r; }) });
+    const runA2 = run({ goal: 'x', page, log, confirm, profile: { id: 'aaaaaaaa' } });
+    assert.equal((await ask({ question: 'q', page, log, profile: { id: 'aaaaaaaa' } })).error, 'busy');
+    setProvider({ name: 'fake', available: () => true, complete: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'B' }] }) });
+    assert.deepEqual(await ask({ question: 'q', page, log, profile: { id: 'bbbbbbbb' } }), { ok: true, answer: 'B' }, 'another profile is not busy');
+    await until(() => hangB, 'A call'); hangB({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'A' }] });
+    assert.equal((await runA2).ok, true);
+    takeover._setEnv({ ghostOf: P => require('./ghost').of(P), tabsOf: P => require('./tabs').of(P) });
+
     usage.flush(); // nothing pending, so the exit-time flush writes nothing into the removed folder
     fsT.rmSync(tmpU, { recursive: true, force: true });
 
     setGhost(null);
     setKeySource(defaultKeySource);
-    ss.get = realGet; ss.set = realSet;
+    ss.get = realGet; ss.set = realSet; ss.of = realOf;
     setProvider(anthropic);
     globalThis.fetch = realFetch;
     if (savedKey === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = savedKey;

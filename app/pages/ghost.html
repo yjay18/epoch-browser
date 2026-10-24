@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- dot://ghosts, the ghost panel. OWNER: GHOST builder (pass 4). Contract: ../ARCHITECTURE.md 16.4. Keep this CSP: no inline script or style. -->
+<!-- dot://ghosts, the ghost panel. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 16.4 and 17.6.4. Keep this CSP: no inline script or style. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ghost tabs</title>
@@ -20,13 +20,14 @@
     <p class="peeking"><span class="mark" aria-hidden="true"></span><span class="mono">peeking</span><span id="peekWho"></span><span class="mono sub" id="peekUrl"></span></p>
     <div class="actions">
       <button class="btn" id="peekBack" type="button">back <span class="key">esc</span></button>
-      <button class="btn" id="peekTake" type="button">take over</button>
+      <button class="btn" id="peekTake" type="button" title="pause the agent and drive this tab yourself, then hand back">take over</button>
       <button class="btn quiet" id="peekStop" type="button">stop</button>
     </div>
   </div>
 </header>
 <main>
   <p class="lede">when an AI uses the browser it works in a ghost tab: hidden from your tabs, never hidden from you</p>
+  <p class="sub">take over pauses the agent and brings its tab to the front; you drive, then hand back and it carries on from there</p>
   <p class="sub mono" id="cap"></p>
   <p class="empty" id="empty">no ghost tabs right now</p>
   <ul class="grid" id="list" aria-label="ghost tabs"></ul>
@@ -40,10 +41,17 @@
       <p class="url mono"></p>
       <p class="step"></p>
       <p class="facts mono"><span class="cost"></span><span class="space"></span><span class="iso"></span></p>
+      <p class="paused mono" hidden></p>
     </div>
+    <form class="hand" hidden>
+      <input class="field" type="text" maxlength="1000" placeholder="note for the agent (optional)" aria-label="Note for the agent, sent with the hand-back" autocomplete="off" spellcheck="false">
+      <button class="btn small" data-act="hand" type="submit">hand back</button>
+    </form>
     <div class="actions">
       <button class="btn small" data-act="peek" type="button">peek</button>
-      <button class="btn small" data-act="take" type="button">take over</button>
+      <button class="btn small" data-act="take" type="button" title="pause the agent and drive this tab yourself, then hand back">take over</button>
+      <label class="see" title="pause, and let the agent see what you do · passwords and payment fields are never recorded"><input type="checkbox" data-act="see"><span class="mono">see</span></label>
+      <button class="btn small quiet" data-act="keep" type="button" title="the page becomes one of your tabs and the agent's task ends">keep this tab, end task</button>
       <button class="btn small quiet" data-act="stop" type="button">stop</button>
     </div>
   </li>

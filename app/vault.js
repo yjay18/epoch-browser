@@ -1,30 +1,22 @@
-// Login vault: Dot's own encrypted store of site logins (safeStorage, like keys.bin). Passwords are NEVER shown to any
-// AI and NEVER returned to a renderer; reveal in settings needs Touch ID. Main process; Electron is required inside
-// functions. OWNER: VAULT builder (pass 4). Contract: ARCHITECTURE.md 16.6. Self-check (fake safeStorage, temp dir,
-// no Keychain, no Touch ID): node vault.js
+// Login vault: Dot's own encrypted store of site logins (safeStorage, like keys.bin), one per profile. Passwords are
+// NEVER shown to any AI and NEVER returned to a renderer; reveal in settings needs Touch ID. Main process; Electron is
+// required inside functions. OWNER: VAULT builder (pass 4); PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 16.6
+// and 17.9. File: <profile>/vault.bin. Self-check (fake safeStorage, temp dirs, no Keychain, no Touch ID): node vault.js
 'use strict';
 
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { writePrivate, readSealed } = require('./store');
+const profiles = require('./profiles');
 
 const FILE = 'vault.bin'; // safeStorage-encrypted JSON: { v:1, logins:[Login] }
 const MAX_LOGINS = 10000;
 /** @typedef {{ id:string, site:string, origin:string, username:string, password:string, at:number }} Login  (password never leaves main) */
 
 const safe = () => require('electron').safeStorage; // looked up per call, so the self-check can swap in a fake
-let dir = null;
 let isTest = false;
 let touchId = null;   // test hook (e2e): async reason -> boolean; never the real sheet in a test
-let logins = [];      // Login[], main memory only
-let state = 'ok';     // 'locked': vault.bin exists but the Keychain would not decrypt it (no write may replace it; retried
-                      // before each write) · 'reset': vault.bin was damaged and moved to vault.bin.bad this run
-let settle;
-/** Settles when load() finishes, also on failure. */
-const ready = new Promise(resolve => { settle = resolve; });
-let queue = ready;    // writes run one at a time, so two saves never drop each other
-const serial = fn => { const p = queue.then(fn); queue = p.catch(() => {}); return p; };
 const fail = (code, message) => Object.assign(new Error(message), { code });
 
 /**
@@ -75,92 +67,137 @@ const validId = id => typeof id === 'string' && /^[0-9a-f]{16}$/.test(id);
 const okLogin = l => l && validId(l.id) && [l.site, l.origin, l.username, l.password].every(v => typeof v === 'string') &&
   l.site && l.password && Number.isFinite(l.at);
 
-/** Decrypt the vault, drop malformed entries. At startup, not awaited. Never rejects. */
-async function load(d = dir) {
-  dir = d;
-  logins = [];
-  try { await read(); } finally { settle(); }
-}
-async function read(quiet) {
-  const r = await readSealed(path.join(dir, FILE), safe());
-  state = r.state === 'locked' ? 'locked' : r.state === 'reset' ? 'reset' : 'ok';
-  const obj = r.state === 'ok' ? r.data : null;
-  // site keys are re-derived from each saved origin (older vaults keyed whole registrable domains)
-  logins = obj && obj.v === 1 && Array.isArray(obj.logins) ? obj.logins.filter(okLogin).slice(0, MAX_LOGINS).map(l => ({ ...l, site: siteKeyOf(l.origin) || l.site })) : [];
-  if (r.state === 'locked' && !quiet) process.stderr.write('the login vault could not be read\n'); // Keychain denied: none shown, file kept
-}
-// Before any write: a vault the Keychain would not unlock is read again; still locked -> nothing is written over it.
-async function unlocked() {
-  if (state === 'locked') await read(true);
-  if (state === 'locked') throw fail('locked', 'the macOS Keychain did not unlock the login vault · nothing was saved · try again');
-}
+/**
+ * One profile's vault (17.2): <c.userData>/vault.bin, or memory only without a folder. Loading starts at once (a Keychain
+ * prompt must not hold anything): wait for `ready`. A locked profile's vault is never made before it is unlocked.
+ */
+function create(c = {}) {
+  const P = c.profile || null;
+  const dir = c.userData || null;
+  let logins = [];      // Login[], main memory only
+  let state = 'ok';     // 'locked': vault.bin exists but the Keychain would not decrypt it (no write may replace it; retried
+                        // before each write) · 'reset': vault.bin was damaged and moved to vault.bin.bad this run
+  let settle;
+  /** Settles when load() finishes, also on failure. */
+  let ready = new Promise(resolve => { settle = resolve; });
+  let queue = ready;    // writes run one at a time, so two saves never drop each other
+  const serial = fn => { const p = queue.then(fn); queue = p.catch(() => {}); return p; };
 
-// Writes the whole vault; an empty vault removes the file.
-async function write(next) {
-  const file = path.join(dir, FILE);
-  if (!next.length) { fs.rmSync(file, { force: true }); return; }
-  if (!await safe().isAsyncEncryptionAvailable()) throw fail('no-keychain', 'the macOS Keychain is not available');
-  writePrivate(file, await safe().encryptStringAsync(JSON.stringify({ v: 1, logins: next })));
-}
+  /** Decrypt the vault, drop malformed entries. When the instance is made, not awaited. Never rejects. */
+  async function load() {
+    logins = [];
+    try { if (dir) await read(); } finally { settle(); }
+  }
+  async function read(quiet) {
+    const r = await readSealed(path.join(dir, FILE), safe());
+    state = r.state === 'locked' ? 'locked' : r.state === 'reset' ? 'reset' : 'ok';
+    const obj = r.state === 'ok' ? r.data : null;
+    // site keys are re-derived from each saved origin (older vaults keyed whole registrable domains)
+    logins = obj && obj.v === 1 && Array.isArray(obj.logins) ? obj.logins.filter(okLogin).slice(0, MAX_LOGINS).map(l => ({ ...l, site: siteKeyOf(l.origin) || l.site })) : [];
+    if (r.state === 'locked' && !quiet) process.stderr.write('the login vault could not be read\n'); // Keychain denied: none shown, file kept
+  }
+  // Before any write: a vault the Keychain would not unlock is read again; still locked -> nothing is written over it.
+  async function unlocked() {
+    if (state === 'locked') await read(true);
+    if (state === 'locked') throw fail('locked', 'the macOS Keychain did not unlock the login vault · nothing was saved · try again');
+  }
 
-/** Logins for an origin, URL or site (all of them when empty), newest first, password excluded. */
-function listFor(originOrSite) {
-  const site = originOrSite ? siteKeyOf(originOrSite) : '';
-  if (originOrSite && !site) return [];
-  return logins.filter(l => !site || l.site === site).sort((a, b) => b.at - a.at).map(publicView);
-}
+  // Writes the whole vault; an empty vault removes the file. No folder: memory only.
+  async function write(next) {
+    if (!dir) return;
+    const file = path.join(dir, FILE);
+    if (!next.length) { fs.rmSync(file, { force: true }); return; }
+    if (!await safe().isAsyncEncryptionAvailable()) throw fail('no-keychain', 'the macOS Keychain is not available');
+    writePrivate(file, await safe().encryptStringAsync(JSON.stringify({ v: 1, logins: next })));
+  }
 
-// Insert or update by site + username (or by id when given). One encrypted write for the whole batch.
-// keep: an existing site + username is left as it is and counted (import never overwrites a login Dot already has).
-function upsert(items, { keep = false } = {}) {
-  return serial(async () => {
-    await unlocked();
-    const next = logins.slice();
-    const out = [];
-    let skipped = 0, existing = 0;
-    for (const item of items) {
-      let l;
-      try { l = clean(item); } catch (e) { if (items.length === 1) throw e; skipped++; continue; }
-      const i = item.id != null ? next.findIndex(x => x.id === item.id) : next.findIndex(x => x.site === l.site && x.username === l.username);
-      if (keep && i >= 0) { existing++; continue; }
-      if (item.id != null && i < 0) throw fail('not-found', 'that login is gone');
-      if (i < 0 && next.length >= MAX_LOGINS) throw fail('refused', `the vault holds at most ${MAX_LOGINS} logins`);
-      const row = { id: i < 0 ? crypto.randomBytes(8).toString('hex') : next[i].id, ...l, at: Date.now() };
-      if (i < 0) next.push(row); else next[i] = row;
-      out.push(publicView(row));
-    }
-    if (out.length) await write(next);
-    logins = next;
-    return { out, skipped, existing };
+  /** Logins for an origin, URL or site (all of them when empty), newest first, password excluded. */
+  function listFor(originOrSite) {
+    const site = originOrSite ? siteKeyOf(originOrSite) : '';
+    if (originOrSite && !site) return [];
+    return logins.filter(l => !site || l.site === site).sort((a, b) => b.at - a.at).map(publicView);
+  }
+
+  // Insert or update by site + username (or by id when given). One encrypted write for the whole batch.
+  // keep: an existing site + username is left as it is and counted (import never overwrites a login Dot already has).
+  function upsert(items, { keep = false } = {}) {
+    return serial(async () => {
+      await unlocked();
+      const next = logins.slice();
+      const out = [];
+      let skipped = 0, existing = 0;
+      for (const item of items) {
+        let l;
+        try { l = clean(item); } catch (e) { if (items.length === 1) throw e; skipped++; continue; }
+        const i = item.id != null ? next.findIndex(x => x.id === item.id) : next.findIndex(x => x.site === l.site && x.username === l.username);
+        if (keep && i >= 0) { existing++; continue; }
+        if (item.id != null && i < 0) throw fail('not-found', 'that login is gone');
+        if (i < 0 && next.length >= MAX_LOGINS) throw fail('refused', `the vault holds at most ${MAX_LOGINS} logins`);
+        const row = { id: i < 0 ? crypto.randomBytes(8).toString('hex') : next[i].id, ...l, at: Date.now() };
+        if (i < 0) next.push(row); else next[i] = row;
+        out.push(publicView(row));
+      }
+      if (out.length) await write(next);
+      logins = next;
+      return { out, skipped, existing };
+    });
+  }
+
+  /** Save or update one login (encrypted write). Called by autofill's save-offer and by settings. -> publicView */
+  async function save(login) { return (await upsert([login])).out[0]; }
+  /** Many logins in one write (import). Bad rows are skipped, not thrown; logins Dot already has are kept. -> { saved, skipped, existing } */
+  async function saveMany(list) {
+    const { out, skipped, existing } = await upsert(Array.isArray(list) ? list.slice(0, MAX_LOGINS) : [], { keep: true });
+    return { saved: out.length, skipped, existing };
+  }
+
+  /** Delete one login. -> true if it was there. */
+  function remove(id) {
+    return serial(async () => {
+      await unlocked();
+      const next = logins.filter(l => l.id !== id);
+      if (next.length === logins.length) return false;
+      await write(next);
+      logins = next;
+      return true;
+    });
+  }
+
+  /** A login's password, to MAIN ONLY (autofill's fill, the Touch-ID-gated reveal). Never put it in a Result or a log. */
+  async function secret(id) {
+    await ready;
+    const l = logins.find(x => x.id === id);
+    return l ? l.password : null;
+  }
+
+  /** 'ok' | 'locked' | 'reset' (see `state`). */
+  const status = () => state;
+  /** Read the file again (tests; a Keychain that unlocked later is also picked up by the next write). */
+  const reload = () => { ready = new Promise(resolve => { settle = resolve; }); queue = ready; return load().then(() => ready); };
+  const inst = { profile: P, get ready() { return ready; }, listFor, save, saveMany, remove, secret, status, reload,
+    _find: id => logins.find(x => x.id === id), dispose() {} };
+  load().then(() => { // told once, in that profile's window
+    const pc = pctx(P);
+    if (state === 'reset' && pc && pc.notify) pc.notify({ title: 'Dot · login vault', body: 'The vault file was damaged and was set aside (vault.bin.bad) · new logins save normally' });
   });
+  return inst;
 }
 
-/** Save or update one login (encrypted write). Called by autofill's save-offer and by settings. -> publicView */
-async function save(login) { return (await upsert([login])).out[0]; }
-/** Many logins in one write (import). Bad rows are skipped, not thrown; logins Dot already has are kept. -> { saved, skipped, existing } */
-async function saveMany(list) {
-  const { out, skipped, existing } = await upsert(Array.isArray(list) ? list.slice(0, MAX_LOGINS) : [], { keep: true });
-  return { saved: out.length, skipped, existing };
-}
+const of = profiles.scoped(create);
+let ctxRef = null;
+const pctx = P => (ctxRef && P && typeof ctxRef.forProfile === 'function' ? ctxRef.forProfile(P) : ctxRef);
 
-/** Delete one login. -> true if it was there. */
-function remove(id) {
-  return serial(async () => {
-    await unlocked();
-    const next = logins.filter(l => l.id !== id);
-    if (next.length === logins.length) return false;
-    await write(next);
-    logins = next;
-    return true;
-  });
-}
-
-/** A login's password, to MAIN ONLY (autofill's fill, the Touch-ID-gated reveal). Never put it in a Result or a log. */
-async function secret(id) {
-  await ready;
-  const l = logins.find(x => x.id === id);
-  return l ? l.password : null;
-}
+// ---- deprecated (pass 4.5): the fallback profile's vault; plain-Node callers without a profile get a memory-only one.
+let loose = null;
+const legacy = () => { const P = profiles.fallback(); return P ? of(P) : (loose || (loose = create({}))); };
+const listFor = o => legacy().listFor(o);       // deprecated (pass 4.5)
+const save = l => legacy().save(l);             // deprecated (pass 4.5)
+const saveMany = l => legacy().saveMany(l);     // deprecated (pass 4.5)
+const remove = id => legacy().remove(id);       // deprecated (pass 4.5)
+const secret = id => legacy().secret(id);       // deprecated (pass 4.5)
+const status = () => legacy().status();         // deprecated (pass 4.5)
+/** deprecated (pass 4.5): plain-Node callers read <d>/vault.bin as the loose vault. */
+async function load(d) { const P = profiles.fallback(); if (P) return legacy().reload(); loose = create({ userData: d || null }); await loose.ready; }
 
 /** Touch ID before a reveal. Tests never show the real sheet: they deny unless e2e injects a fake via _setTouchId. */
 async function confirmOwner(reason) {
@@ -176,45 +213,47 @@ function _setTouchId(fn) { touchId = typeof fn === 'function' ? fn : null; }
 
 /**
  * vault:list {}, vault:delete {id}, vault:reveal {id} (Touch ID first; the value goes ONLY to the settings page that
- * asked, as this handler's reply), vault:save {origin, username, password, id?} for a manual add or edit. Settings only.
- * AI sign-in goes through autofill.login(site), which never returns the password.
+ * asked, as this handler's reply), vault:save {origin, username, password, id?} for a manual add or edit. Settings only,
+ * each on the sender's profile's vault. AI sign-in goes through autofill.login(site), which never returns the password.
  */
 function register(ctx) {
+  ctxRef = ctx;
   isTest = !!ctx.isTest;
-  load(ctx.userData).then(() => { // not awaited: a Keychain prompt must not hold the window
-    if (state === 'reset' && ctx.notify) ctx.notify({ title: 'Dot · login vault', body: 'The vault file was damaged and was set aside (vault.bin.bad) · new logins save normally' });
-  });
   const BAD = { ok: false, error: 'bad-input' };
-  ctx.handle('vault:list', async () => { await ready; return { ok: true, logins: listFor(), ...(state !== 'ok' ? { [state]: true } : {}) }; }, 'settings');
-  ctx.handle('vault:delete', async ({ id }) => {
-    if (!validId(id)) return BAD;
-    await ready;
-    return (await remove(id)) ? { ok: true } : { ok: false, error: 'not-found' };
+  ctx.handle('vault:list', async (_p, { profile } = {}) => {
+    const v = of(profile);
+    await v.ready;
+    return { ok: true, logins: v.listFor(), ...(v.status() !== 'ok' ? { [v.status()]: true } : {}) };
   }, 'settings');
-  ctx.handle('vault:reveal', async ({ id }) => {
+  ctx.handle('vault:delete', async ({ id }, { profile } = {}) => {
     if (!validId(id)) return BAD;
-    await ready;
-    const l = logins.find(x => x.id === id);
+    const v = of(profile);
+    await v.ready;
+    return (await v.remove(id)) ? { ok: true } : { ok: false, error: 'not-found' };
+  }, 'settings');
+  ctx.handle('vault:reveal', async ({ id }, { profile } = {}) => {
+    if (!validId(id)) return BAD;
+    const v = of(profile);
+    await v.ready;
+    const l = v._find(id);
     if (!l) return { ok: false, error: 'not-found' };
     if (!await confirmOwner(`reveal the saved password for ${l.site}`)) return { ok: false, error: 'not-approved', message: 'Touch ID did not confirm' };
-    const password = await secret(id);
+    const password = await v.secret(id);
     return password ? { ok: true, password } : { ok: false, error: 'not-found' };
   }, 'settings');
-  ctx.handle('vault:save', async ({ id, origin, username, password }) => {
+  ctx.handle('vault:save', async ({ id, origin, username, password }, { profile } = {}) => {
     if (id != null && !validId(id)) return BAD;
-    await ready;
-    return { ok: true, login: await save({ id: id == null ? undefined : id, origin, username, password }) };
+    const v = of(profile);
+    await v.ready;
+    return { ok: true, login: await v.save({ id: id == null ? undefined : id, origin, username, password }) };
   }, 'settings');
 }
 
-/** 'ok' | 'locked' | 'reset' (see `state`). */
-const status = () => state;
-
-/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
- * PROFILES-STORES makes it a per-profile instance (profiles.scoped) with the same method names. */
-function of(_P) { return module.exports; }
-
-module.exports = { of, ready, siteKeyOf, publicView, isCard, load, status, listFor, save, saveMany, remove, secret, register, _setTouchId };
+module.exports = { of, create, siteKeyOf, publicView, isCard, register, _setTouchId,
+  load, status, listFor, save, saveMany, remove, secret }; // the last seven (and `ready`): deprecated (pass 4.5)
+// deprecated (pass 4.5): the fallback profile's `ready`; assignable, so old tests that stub it keep working
+Object.defineProperty(module.exports, 'ready', { configurable: true, enumerable: true,
+  get: () => legacy().ready, set(v) { Object.defineProperty(module.exports, 'ready', { value: v, writable: true, configurable: true, enumerable: true }); } });
 
 // ---------------------------------------------------------------------------------------------
 if (require.main === module) {
@@ -247,11 +286,16 @@ if (require.main === module) {
 
   (async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-vault-'));
+    const PA = { id: 'a', dir: tmp }, PB = { id: 'b', dir: path.join(tmp, 'B') };
+    fs.mkdirSync(PB.dir);
     try {
-      const handlers = {};
-      const ctx = { userData: tmp, isTest: true, handle: (ch, fn, from) => { assert.equal(from, 'settings', ch + ' is settings-only'); handlers[ch] = fn; } };
+      const handlers = {}, h = {};
+      const ctx = { userData: tmp, isTest: true, handle: (ch, fn, from) => { assert.equal(from, 'settings', ch + ' is settings-only'); h[ch] = fn; } };
       register(ctx);
-      await ready;
+      for (const ch of Object.keys(h)) handlers[ch] = p => h[ch](p, { profile: PA }); // the settings page of profile A
+      const V = of(PA);
+      const { save, saveMany, listFor, secret, remove, status } = V, load = () => V.reload();
+      await V.ready;
       const PW = 'correct horse battery';
       const r = await handlers['vault:save']({ origin: 'https://www.example.com/login?x=1', username: ' ann@example.com ', password: PW });
       assert.equal(r.ok, true);
@@ -322,6 +366,22 @@ if (require.main === module) {
       assert.equal(status(), 'reset'); assert.equal(listFor().length, 0); assert.ok(fs.existsSync(file + '.bad') && !fs.existsSync(file));
       await save({ origin: 'https://after.test', username: 'a', password: 'p' });
       assert.equal(listFor().length, 1);
+
+      // two profiles: B's vault is its own file; A's logins never show, fill or reveal in B, and B cannot delete them
+      const B = of(PB);
+      await B.ready;
+      assert.equal(B.listFor().length, 0);
+      const aId = listFor()[0].id;
+      assert.equal(await B.secret(aId), null, 'B never hands out A\'s password');
+      assert.deepEqual(await h['vault:reveal']({ id: aId }, { profile: PB }), { ok: false, error: 'not-found' });
+      assert.deepEqual(await h['vault:delete']({ id: aId }, { profile: PB }), { ok: false, error: 'not-found' });
+      assert.equal((await h['vault:list']({}, { profile: PB })).logins.length, 0);
+      assert.equal((await h['vault:save']({ origin: 'https://b.test', username: 'bee', password: 'b-pw' }, { profile: PB })).ok, true);
+      assert.ok(fs.existsSync(path.join(PB.dir, FILE)));
+      assert.ok(!listFor().some(l => l.username === 'bee') && listFor().length === 1);
+      of.drop(PB.id);
+      await of(PB).ready;
+      assert.deepEqual(of(PB).listFor().map(l => l.username), ['bee'], 'B reads back only its own');
       console.log('vault self-check ok');
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   })().catch(e => { console.error(e); process.exit(1); });

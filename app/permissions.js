@@ -53,14 +53,12 @@ function textFor(names) {
     ? 'your camera and microphone' : parts.join(' and '));
 }
 
-// ---- store: origin -> { name: 'allow'|'deny' }; Map order = oldest change first ----
-const origins = new Map();
-let file = null;
-
-function load(dir) {
-  file = path.join(dir, 'permissions.json');
-  origins.clear();
-  const data = store.readJson(file);
+// ---- store (per profile, 17.9): origin -> { name: 'allow'|'deny' }; Map order = oldest change first ----
+/** One profile's decisions: <c.userData>/permissions.json (memory only without a folder). */
+function create(c = {}) {
+  const origins = new Map();
+  const file = c.userData ? path.join(c.userData, 'permissions.json') : null;
+  const data = file ? store.readJson(file) : null;
   const raw = data && data.v === 1 && data.origins && typeof data.origins === 'object' && !Array.isArray(data.origins) ? data.origins : {};
   for (const [o, d] of Object.entries(raw)) {
     if (askableOrigin(o) !== o || !d || typeof d !== 'object' || Array.isArray(d)) continue;
@@ -69,22 +67,22 @@ function load(dir) {
     if (Object.keys(clean).length) origins.set(o, clean);
   }
   while (origins.size > MAX_ORIGINS) origins.delete(origins.keys().next().value);
+  function save() {
+    if (!file) return;
+    try { store.writePrivate(file, JSON.stringify({ v: 1, origins: Object.fromEntries(origins) })); }
+    catch (e) { process.stderr.write(`permissions not saved: ${e.code || 'error'}\n`); }
+  }
+  function remember(origin, names, value) {
+    const d = { ...(origins.get(origin) || {}) };
+    for (const n of names) if (n !== ONCE_ONLY || value === 'deny') d[n] = value;
+    origins.delete(origin); // re-insert as the newest
+    origins.set(origin, d);
+    while (origins.size > MAX_ORIGINS) origins.delete(origins.keys().next().value);
+    save();
+  }
+  return { origins, save, remember, dispose() {} };
 }
-
-function save() {
-  if (!file) return;
-  try { store.writePrivate(file, JSON.stringify({ v: 1, origins: Object.fromEntries(origins) })); }
-  catch (e) { process.stderr.write(`permissions not saved: ${e.code || 'error'}\n`); }
-}
-
-function remember(origin, names, value) {
-  const d = { ...(origins.get(origin) || {}) };
-  for (const n of names) if (n !== ONCE_ONLY || value === 'deny') d[n] = value;
-  origins.delete(origin); // re-insert as the newest
-  origins.set(origin, d);
-  while (origins.size > MAX_ORIGINS) origins.delete(origins.keys().next().value);
-  save();
-}
+const of = require('./profiles').scoped(create);
 
 // "allow once": kept in memory for that tab while it stays on that origin (closing it or leaving the origin ends it)
 const onceGrants = new Map(); // `${webContents id} ${origin}` -> Set of names
@@ -109,8 +107,8 @@ const hasOnce = (wc, origin, names) => {
  * Resolves to true (allow) or false. Only an explicit "always" or "deny" is remembered; a timeout, a closed tab or a
  * navigation denies this once. Screen sharing offers only "allow once" and "deny", and is asked every time.
  */
-async function request(ctx, { origin, names, wc }) {
-  const verdict = decide(origins.get(origin), names);
+async function request(ctx, st, { origin, names, wc }) {
+  const verdict = decide(st.origins.get(origin), names);
   if (verdict !== 'ask') return verdict === 'allow';
   const screen = names.includes(ONCE_ONLY);
   if (!screen && hasOnce(wc, origin, names)) return true;
@@ -129,8 +127,8 @@ async function request(ctx, { origin, names, wc }) {
       choices: [{ id: 'once', label: 'allow once' }, ...(screen ? [] : [{ id: 'always', label: 'always allow' }]), { id: 'deny', label: 'deny' }], safe: 'deny'
     }, { signal: ctrl.signal, timeoutMs: ASK_MS + 5000, onShow: () => { timer = setTimeout(abort, ASK_MS); } }); // ours fires first: a timeout is never stored
     if (ctrl.signal.aborted) return false;
-    if (choice === 'always' && !screen) remember(origin, names, 'allow');
-    if (choice === 'deny') remember(origin, names, 'deny');
+    if (choice === 'always' && !screen) st.remember(origin, names, 'allow');
+    if (choice === 'deny') st.remember(origin, names, 'deny');
     if (choice === 'once' && !screen && !wc.isDestroyed()) grantOnce(wc, origin, names);
     return choice === 'once' || (choice === 'always' && !screen);
   } finally {
@@ -144,13 +142,16 @@ const isGhost = wc => { try { return !!require('./ghost').ownerOf(wc); } catch {
 /** Origin of the top page in wc, or null. */
 function topOrigin(wc) { try { return wc && !wc.isDestroyed() ? new URL(wc.getURL()).origin : null; } catch { return null; } }
 
-/** Session hook (request, check and display-media handlers), IPC (settings): permissions:list, permissions:revoke. */
+/** Session hook (request, check and display-media handlers, each bound to its profile's decisions and window), IPC
+ * (settings): permissions:list, permissions:revoke on the sender's profile. */
 function register(ctx) {
-  load(ctx.userData);
+  looseDir = ctx.userData || null;
+  const pc = P => (P && typeof ctx.forProfile === 'function' ? ctx.forProfile(P) : ctx);
   // A display-capture request that the request handler just allowed is not asked again by the display-media handler.
   const displayOk = new Map(); // webContents id -> { origin, until }
 
-  require('./spaces').onSession(ses => {
+  require('./spaces').onSession((ses, _space, P) => {
+    const mine = () => st(P);
     ses.setPermissionRequestHandler((wc, permission, callback, details = {}) => {
       if (isGhost(wc)) return callback(false); // an AI's hidden ghost tab never gets a permission, not even an "always" one
       if (SILENT.has(permission)) return callback(true);
@@ -159,7 +160,7 @@ function register(ctx) {
       try { origin = askableOrigin(details.securityOrigin || details.requestingUrl || wc.getURL()); } catch {}
       if (!names.length || !origin) return callback(false);
       if (details.isMainFrame === false && origin !== topOrigin(wc)) return callback(false); // cross-origin iframe
-      request(ctx, { origin, names, wc }).then(ok => {
+      request(pc(P), mine(), { origin, names, wc }).then(ok => {
         if (ok && names.includes('display-capture') && wc && !wc.isDestroyed()) displayOk.set(wc.id, { origin, until: Date.now() + 10000 });
         callback(ok);
       }, () => callback(false));
@@ -172,7 +173,7 @@ function register(ctx) {
       const origin = askableOrigin(details.securityOrigin || requestingOrigin || '');
       if (!names.length || !origin) return false;
       if (details.isMainFrame === false && details.embeddingOrigin && askableOrigin(details.embeddingOrigin) !== origin) return false;
-      const verdict = decide(origins.get(origin), names);
+      const verdict = decide(mine().origins.get(origin), names);
       if (verdict !== 'ask') return verdict === 'allow';
       return hasOnce(wc, origin, names) || names.every(n => ASK_FIRST.has(n));
     });
@@ -189,7 +190,7 @@ function register(ctx) {
       if (frame.top && frame !== frame.top && askableOrigin(frame.top.url) !== origin) return deny(); // cross-origin iframe
       const pre = wc && displayOk.get(wc.id);
       if (wc) displayOk.delete(wc.id);
-      const asked = pre && pre.origin === origin && pre.until > Date.now() ? Promise.resolve(true) : request(ctx, { origin, names: ['display-capture'], wc });
+      const asked = pre && pre.origin === origin && pre.until > Date.now() ? Promise.resolve(true) : request(pc(P), mine(), { origin, names: ['display-capture'], wc });
       asked.then(async ok => {
         if (!ok) return deny();
         const sources = await require('electron').desktopCapturer.getSources({ types: ['screen'] });
@@ -199,8 +200,9 @@ function register(ctx) {
     });
   });
 
-  ctx.handle('permissions:list', () => ({ ok: true, origins: Object.fromEntries([...origins].map(([o, d]) => [o, { ...d }])) }), 'settings');
-  ctx.handle('permissions:revoke', ({ origin, permission }) => {
+  ctx.handle('permissions:list', (_p, { profile } = {}) => ({ ok: true, origins: Object.fromEntries([...st(profile).origins].map(([o, d]) => [o, { ...d }])) }), 'settings');
+  ctx.handle('permissions:revoke', ({ origin, permission }, { profile } = {}) => {
+    const { origins, save } = st(profile);
     const o = typeof origin === 'string' && origin.length <= 300 ? askableOrigin(origin.trim()) : null;
     if (!o || (permission !== undefined && !NAMES.includes(permission))) return { ok: false, error: 'bad-input' };
     const d = origins.get(o);
@@ -212,11 +214,12 @@ function register(ctx) {
   }, 'settings');
 }
 
-/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
- * PROFILES-STORES makes it a per-profile instance (profiles.scoped) with the same method names. */
-function of(_P) { return module.exports; }
+// A caller without a profile (plain-Node checks): one loose store, in the folder register's ctx named.
+let looseStore = null, looseDir = null;
+const loose = () => looseStore || (looseStore = create({ userData: looseDir }));
+const st = P => (P ? of(P) : loose());
 
-module.exports = { of, NAMES, decide, namesFor, askableOrigin, textFor, register };
+module.exports = { of, create, NAMES, decide, namesFor, askableOrigin, textFor, register };
 
 // `node permissions.js`: assert-based self-check in a temp dir (no Electron).
 if (require.main === module) {
@@ -317,8 +320,8 @@ if (require.main === module) {
       // persisted 0600; a fresh load sees the same decisions
       assert.strictEqual(fs.statSync(f).mode & 0o777, 0o600);
       assert.deepStrictEqual(JSON.parse(fs.readFileSync(f, 'utf8')).origins['https://meet.example'], { camera: 'deny', microphone: 'deny' });
-      load(dir);
-      assert.strictEqual(decide(origins.get('https://maps.example'), ['geolocation']), 'allow');
+      looseStore = null;
+      assert.strictEqual(decide(loose().origins.get('https://maps.example'), ['geolocation']), 'allow');
       // a closed tab is never asked; a timeout, a navigation or a closed tab during the card denies once and stores nothing
       const n = asked.length;
       const dead = { ...wc, isDestroyed: () => true };
@@ -344,13 +347,17 @@ if (require.main === module) {
         assert.strictEqual(h['permissions:revoke'](p).error, 'bad-input', JSON.stringify(p));
       }
       // the cap drops the oldest origin
-      for (let i = 0; i < MAX_ORIGINS + 3; i++) remember(`https://o${i}.example`, ['midi'], 'deny');
-      assert.strictEqual(origins.size, MAX_ORIGINS);
-      assert.ok(!origins.has('https://o2.example') && origins.has('https://o3.example'));
+      for (let i = 0; i < MAX_ORIGINS + 3; i++) loose().remember(`https://o${i}.example`, ['midi'], 'deny');
+      assert.strictEqual(loose().origins.size, MAX_ORIGINS);
+      assert.ok(!loose().origins.has('https://o2.example') && loose().origins.has('https://o3.example'));
       // a corrupt file is moved aside and the store starts empty
       fs.writeFileSync(f, '{nope');
-      load(dir);
-      assert.strictEqual(origins.size, 0); assert.ok(fs.existsSync(f + '.bad'));
+      looseStore = null;
+      assert.strictEqual(loose().origins.size, 0); assert.ok(fs.existsSync(f + '.bad'));
+      // per profile (17.9): two profiles' folders never share a decision
+      const dA = path.join(dir, 'A'), dB = path.join(dir, 'B'); fs.mkdirSync(dA); fs.mkdirSync(dB);
+      create({ userData: dA }).remember('https://a.example', ['camera'], 'deny');
+      assert.ok(create({ userData: dA }).origins.has('https://a.example') && !create({ userData: dB }).origins.has('https://a.example'));
       console.log('permissions self-check ok');
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   })().catch(e => { console.error(e); process.exit(1); });

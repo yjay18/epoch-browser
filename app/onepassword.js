@@ -22,12 +22,12 @@ function run(args) {
   });
 }
 
-/** Turned on in settings (vault.onepassword; off by default). */
-function enabled() { try { const v = require('./settings-store').get('vault'); return !!(v && v.onepassword); } catch { return false; } }
+/** Turned on in P's settings (vault.onepassword; off by default; per profile, 17.9). */
+function enabled(P) { try { const ss = require('./settings-store'), v = (P ? ss.of(P) : ss).get('vault'); return !!(v && v.onepassword); } catch { return false; } }
 /** Does the `op` CLI answer? */
 async function installed() { return /^\d+\.\d+/.test((await run(['--version'])) || ''); }
 /** Is the `op` CLI available and enabled in settings? */
-async function available() { return enabled() && installed(); }
+async function available(P) { return enabled(P) && installed(); }
 
 /** Build the argv for a read, so tests can assert it without running `op`. Pure. */
 function readArgs(ref) { return ['read', String(ref)]; }

@@ -1,5 +1,6 @@
 // Find in page, per-site zoom, page context menu, devtools, reopen closed tab. Main process.
-// OWNER: NAV builder. Contract: ARCHITECTURE.md 14.3. File: <userData>/zoom.json. Electron is required inside functions.
+// OWNER: NAV builder; per profile since pass 4.5 (17.9). Contract: ARCHITECTURE.md 14.3. File: <profile>/zoom.json.
+// Electron is required inside functions.
 const path = require('node:path');
 const store = require('./store');
 const tabs = require('./tabs');
@@ -12,11 +13,9 @@ const BAD = { ok: false, error: 'bad-input' };
 const NO_TAB = { ok: false, error: 'no-tab' };
 
 let ctx = null;
-let zoomFile = null;
-const hosts = new Map();        // host -> zoom factor (never 1); Map order = oldest change first
-const closed = [];              // {url, space} of closed tabs, newest last
 const findHooked = new WeakSet(); // WebContents that already report found-in-page
-let findWc = null;              // the WebContents the current search runs in
+const pc = P => (ctx && P && typeof ctx.forProfile === 'function' ? ctx.forProfile(P) : ctx);
+const T = P => tabs.of(P); // the profile's window's tab manager (null while it has none)
 
 /** Lower-case hostname of an http(s) URL, else ''. */
 function hostOf(url) {
@@ -30,87 +29,94 @@ function step(f, dir) {
     : [...FACTORS].reverse().find(x => x < f - 1e-3) ?? FACTORS[0];
 }
 
-function loadZoom(file) {
-  zoomFile = file;
-  hosts.clear();
-  const data = store.readJson(file);
+/**
+ * One profile's zoom levels (<c.userData>/zoom.json), reopen stack and find state (17.9). c = the profile-bound context.
+ */
+function create(c) {
+  const zoomFile = c.userData ? path.join(c.userData, 'zoom.json') : null;
+  const hosts = new Map(); // host -> zoom factor (never 1); Map order = oldest change first
+  const closed = [];       // {url, space} of closed tabs, newest last
+  let findWc = null;       // the WebContents the current search runs in
+  const data = zoomFile ? store.readJson(zoomFile) : null;
   const h = data && data.v === 1 && data.hosts && typeof data.hosts === 'object' && !Array.isArray(data.hosts) ? data.hosts : {};
   for (const [host, f] of Object.entries(h)) {
     if (hosts.size < MAX_HOSTS && /^[a-z0-9._\-[\]:]{1,255}$/.test(host) && f !== 1 && FACTORS.includes(f)) hosts.set(host, f);
   }
+  function saveZoom() {
+    if (!zoomFile) return;
+    try { store.writePrivate(zoomFile, JSON.stringify({ v: 1, hosts: Object.fromEntries(hosts) })); }
+    catch (e) { process.stderr.write(`zoom not saved: ${e.code || 'error'}\n`); }
+  }
+  /** Remember f for host (1 forgets it). @returns {boolean} changed */
+  function remember(host, f) {
+    if (!host || (hosts.get(host) ?? 1) === f) return false;
+    hosts.delete(host); // re-insert: the oldest change is dropped first
+    if (f !== 1) hosts.set(host, f);
+    while (hosts.size > MAX_HOSTS) hosts.delete(hosts.keys().next().value);
+    return true;
+  }
+  return { hosts, closed, remember, saveZoom, get findWc() { return findWc; }, set findWc(w) { findWc = w; }, dispose() {} };
 }
+const of = require('./profiles').scoped(create);
 
-function saveZoom() {
-  if (!zoomFile) return;
-  try { store.writePrivate(zoomFile, JSON.stringify({ v: 1, hosts: Object.fromEntries(hosts) })); }
-  catch (e) { process.stderr.write(`zoom not saved: ${e.code || 'error'}\n`); }
-}
-
-/** Remember f for host (1 forgets it). @returns {boolean} changed */
-function remember(host, f) {
-  if (!host || (hosts.get(host) ?? 1) === f) return false;
-  hosts.delete(host); // re-insert: the oldest change is dropped first
-  if (f !== 1) hosts.set(host, f);
-  while (hosts.size > MAX_HOSTS) hosts.delete(hosts.keys().next().value);
-  return true;
-}
-
-/** Zoom one tab in, out or back to 100 %, and remember it for the page's host. @returns {number|null} percent */
-function zoomTab(id, dir) {
-  const wc = tabs.wcOf(id);
+/** Zoom one of P's tabs in, out or back to 100 %, and remember it for the page's host. @returns {number|null} percent */
+function zoomTab(P, id, dir) {
+  const m = T(P), wc = m && m.wcOf(id);
   if (!wc) return null;
-  const f = step(wc.getZoomFactor(), dir);
+  const f = step(wc.getZoomFactor(), dir), z = of(P);
   wc.setZoomFactor(f);
-  if (remember(hostOf(wc.getURL()), f)) saveZoom();
-  tabs.refresh();
+  if (z.remember(hostOf(wc.getURL()), f)) z.saveZoom();
+  m.refresh();
   return Math.round(f * 100);
 }
 
-function startFind(id, text, { forward = true, findNext = false } = {}) {
-  const wc = tabs.wcOf(id);
+function startFind(P, id, text, { forward = true, findNext = false } = {}) {
+  const m = T(P), wc = m && m.wcOf(id), z = of(P);
   if (!wc) return null;
   if (!findHooked.has(wc)) {
     findHooked.add(wc);
     wc.on('found-in-page', (_e, r) => {
-      if (ctx) ctx.send('find:result', { tabId: id, matches: r.matches, active: r.activeMatchOrdinal, final: r.finalUpdate });
+      const c = pc(P);
+      if (c) c.send('find:result', { tabId: id, matches: r.matches, active: r.activeMatchOrdinal, final: r.finalUpdate });
     });
   }
-  if (findWc && findWc !== wc && !findWc.isDestroyed()) findWc.stopFindInPage('clearSelection');
-  findWc = wc;
+  if (z.findWc && z.findWc !== wc && !z.findWc.isDestroyed()) z.findWc.stopFindInPage('clearSelection');
+  z.findWc = wc;
   // Electron's findNext means "start a new session": the opposite of the contract's findNext ("go to the next match")
   return wc.findInPage(text, { forward, findNext: !findNext });
 }
 
-/** IPC (shell): find:start, find:stop, zoom:set. Loads zoom.json. */
+/** IPC (shell): find:start, find:stop, zoom:set, each on the sender's window's active tab. */
 function register(c) {
   ctx = c;
-  loadZoom(path.join(c.userData, 'zoom.json'));
-  c.handle('find:start', ({ text, forward, findNext }) => {
+  c.handle('find:start', ({ text, forward, findNext }, { profile }) => {
     const t = typeof text === 'string' ? text.trim() : '';
     if (!t || t.length > 200 || ![forward, findNext].every(v => v === undefined || typeof v === 'boolean')) return BAD;
-    const requestId = startFind(tabs.activeId(), t, { forward: forward !== false, findNext: findNext === true });
+    const m = T(profile);
+    const requestId = m ? startFind(profile, m.activeId(), t, { forward: forward !== false, findNext: findNext === true }) : null;
     return requestId == null ? NO_TAB : { ok: true, requestId };
   });
-  c.handle('find:stop', () => {
-    if (findWc && !findWc.isDestroyed()) findWc.stopFindInPage('keepSelection');
-    findWc = null;
+  c.handle('find:stop', (_p, { profile }) => {
+    const z = of(profile);
+    if (z.findWc && !z.findWc.isDestroyed()) z.findWc.stopFindInPage('keepSelection');
+    z.findWc = null;
     return { ok: true };
   });
-  c.handle('zoom:set', ({ dir }) => {
+  c.handle('zoom:set', ({ dir }, { profile }) => {
     if (!DIRS.has(dir)) return BAD;
-    const zoom = zoomTab(tabs.activeId(), dir);
+    const m = T(profile), zoom = m ? zoomTab(profile, m.activeId(), dir) : null;
     return zoom == null ? NO_TAB : { ok: true, zoom };
   });
 }
 
 /**
- * tabs.js hook after a main-frame navigation: the stored zoom for the URL's host, else 100 %. Web pages only: every
+ * tabs.js hook after a main-frame navigation: the stored zoom (P's) for the URL's host, else 100 %. Web pages only: every
  * local page (home, error pages) shares one Chromium zoom level, so setting it here would undo a zoomed home tab.
  */
-function onNavigated(tabId, url) {
-  const wc = tabs.wcOf(tabId);
+function onNavigated(tabId, url, P) {
+  const m = T(P), wc = m && m.wcOf(tabId);
   if (!wc || !/^https?:/i.test(url)) return;
-  const f = hosts.get(hostOf(url)) || 1;
+  const f = of(P).hosts.get(hostOf(url)) || 1;
   if (Math.abs(wc.getZoomFactor() - f) > 1e-3) wc.setZoomFactor(f);
 }
 
@@ -121,12 +127,13 @@ function inspect(wc, x, y) {
 }
 
 /** The page menu's template, only the items that apply (14.3 order). It never navigates the current tab. */
-function contextMenuItems(tabId, p) {
-  const live = fn => () => { const wc = tabs.wcOf(tabId); if (wc) fn(wc); }; // the tab may close while the menu is open
+function contextMenuItems(tabId, p, P) {
+  const m = () => T(P) || tabs.managerOf(tabId);
+  const live = fn => () => { const x = m(), wc = x && x.wcOf(tabId); if (wc) fn(wc); }; // the tab may close while the menu is open
   const http = u => typeof u === 'string' && /^https?:\/\//i.test(u);
   const link = [], edit = [];
   if (http(p.linkURL) && tabs.isAllowedUrl(p.linkURL)) {
-    link.push({ label: 'Open Link in New Tab', click: () => tabs.create({ url: p.linkURL, activate: false, space: tabs.spaceOf(tabId) }) });
+    link.push({ label: 'Open Link in New Tab', click: () => { const x = m(); if (x) x.create({ url: p.linkURL, activate: false, space: x.spaceOf(tabId) }); } });
   }
   if (p.linkURL) link.push({ label: 'Copy Link', click: () => require('electron').clipboard.writeText(p.linkURL) });
   if (p.mediaType === 'image' && (http(p.srcURL) || /^data:image\//i.test(p.srcURL || ''))) {
@@ -139,43 +146,44 @@ function contextMenuItems(tabId, p) {
   return [link, edit, inspectItem].filter(g => g.length).flatMap((g, i) => (i ? [{ type: 'separator' }, ...g] : g));
 }
 
-/** tabs.js hook: right-click in a page. */
-function onContextMenu(tabId, params) {
-  if (!ctx || !tabs.wcOf(tabId)) return;
+/** tabs.js hook: right-click in one of P's pages; the menu opens over P's window. */
+function onContextMenu(tabId, params, P) {
+  const m = T(P), c = pc(P);
+  if (!c || !m || !m.wcOf(tabId)) return;
   const { Menu } = require('electron');
-  const win = ctx.win();
-  Menu.buildFromTemplate(contextMenuItems(tabId, params || {})).popup({ ...(win ? { window: win } : {}), ...(params && params.frame ? { frame: params.frame } : {}) });
+  const win = c.win();
+  Menu.buildFromTemplate(contextMenuItems(tabId, params || {}, P)).popup({ ...(win ? { window: win } : {}), ...(params && params.frame ? { frame: params.frame } : {}) });
 }
 
-/** tabs.js hook before a tab closes: remember it for reopen (last 25, memory only). */
-function onClosed({ url, space } = {}) {
-  if (typeof url !== 'string' || !url) return;
+/** tabs.js hook before one of P's tabs closes: remember it for reopen (last 25 per profile, memory only). */
+function onClosed({ url, space } = {}, P) {
+  if (typeof url !== 'string' || !url || !P) return;
+  const closed = of(P).closed;
   closed.push({ url, space });
   if (closed.length > MAX_CLOSED) closed.shift();
 }
 
-/** ⌘⇧T: reopen the most recently closed tab in its space (which becomes the current one). @returns {number|null} new tab id */
-function reopen() {
+/** ⌘⇧T: reopen P's most recently closed tab in its space (which becomes the current one). @returns {number|null} new tab id */
+function reopen(P) {
+  const m = T(P);
+  if (!m) return null;
+  const closed = of(P).closed;
   while (closed.length) {
-    const c = closed.pop(), n = tabs.normalizeInput(c.url);
-    if (n.ok) return tabs.create({ url: n.url, space: c.space });
+    const c = closed.pop(), n = m.normalizeInput(c.url);
+    if (n.ok) return m.create({ url: n.url, space: c.space });
   }
   return null;
 }
 
-/** ⌘+ ⌘- ⌘0 on the active tab. @param {'in'|'out'|'reset'} dir */
-function zoom(dir) { if (DIRS.has(dir)) zoomTab(tabs.activeId(), dir); }
+/** ⌘+ ⌘- ⌘0 on the active tab of P's window. @param {'in'|'out'|'reset'} dir */
+function zoom(dir, P) { const m = T(P); if (DIRS.has(dir) && m) zoomTab(P, m.activeId(), dir); }
 
-/** ⌘⌥I: toggle detached devtools on the active tab (tabs only, never the shell view). */
-function devtools() {
-  const wc = tabs.wcOf(tabs.activeId());
+/** ⌘⌥I: toggle detached devtools on the active tab of P's window (tabs only, never the shell view). */
+function devtools(P) {
+  const m = T(P), wc = m && m.wcOf(m.activeId());
   if (!wc) return;
   if (wc.isDevToolsOpened()) wc.closeDevTools();
   else wc.openDevTools({ mode: 'detach' });
 }
 
-/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
- * PROFILES-STORES makes it a per-profile instance (profiles.scoped) with the same method names. */
-function of(_P) { return module.exports; }
-
-module.exports = { of, register, onNavigated, onContextMenu, onClosed, reopen, zoom, devtools, contextMenuItems };
+module.exports = { of, create, register, onNavigated, onContextMenu, onClosed, reopen, zoom, devtools, contextMenuItems };

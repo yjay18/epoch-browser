@@ -1,4 +1,4 @@
-# dot browser (fourth pass)
+# dot browser (pass 4.5)
 
 A small desktop web browser whose home screen is the dot-art road scene (`../road.html`). It is built on
 Electron, which packages Chromium (Google Chrome's engine) inside a desktop app. The top bar has two rows: the
@@ -16,8 +16,12 @@ tabs**: hidden tabs you can always watch, stop or take over. Dot keeps its own e
 Chrome-family browsers, has **bookmarks**, and outside agents such as Claude Code can drive ghost tabs through a local
 **MCP** bridge (MCP, the Model Context Protocol, is the standard way AI agents call tools).
 
+Pass 4.5 adds **browser profiles** (separate identities such as Work and Personal, each in its own window, with
+your existing data moved safely into the first one), **taking over from an agent** without confusing it (pause, see,
+hand back), a **search-first** bar, and start-page commands that stay out of the `/` menu until you ask for them.
+
 How the pieces fit, what each file owns and the full message contract are in `ARCHITECTURE.md` (section 14 for
-pass 3, section 16 for this pass).
+pass 3, section 16 for pass 4, section 17 for pass 4.5).
 
 ## Run it
 
@@ -48,15 +52,35 @@ plain Node (`ELECTRON_RUN_AS_NODE`), ignores `NODE_OPTIONS` and `--inspect`, loa
 `app.asar` and checks that file has not been edited, and encrypts cookies on disk with a key in the Keychain. So
 another program running as you cannot borrow Dot to read stored keys or cookies.
 
+## Profiles
+
+A **profile** is a whole browser identity: its own passwords, history, bookmarks, chats, settings (Free or Paid
+included), start-page settings, approved outside agents, open tabs and cookies. Each open profile has its own window,
+and several can be open at once. The small coloured name at the right end of the top row is this window's profile;
+click it to switch to another (its window opens or comes forward), make a new one, or manage them in Settings ›
+Profiles (rename, recolour, delete, which moves the profile's folder to the macOS Trash). AI keys, the plugin folder
+(for later) and the downloads folder are shared by every profile; a profile can use a key of its own instead
+("use a key just for this profile" in Settings › AI keys). The whole-browser spending cap counts every profile
+together, and the usage view shows each profile's share. A profile can be locked with Touch ID (off by default): its
+window then asks before it opens. It is a privacy lock, not encryption.
+
+`npm start -- --profile=<id>` (or the packaged app with `--profile=<id>`) opens that profile's window. Only the
+last-used profile opens at launch.
+
+**Your existing data.** The first launch of this version moves what earlier versions saved into the first profile,
+called **main**, with its four spaces, tabs, settings, history, bookmarks, logins, chats, keys and cookies. It copies
+each file, checks the copy byte for byte (and that the encrypted ones still open), switches over in one step, and
+then keeps the originals in a dated `Backup-4.5-<date>` folder inside the app's data folder. If anything fails,
+nothing is changed and Dot says so and quits; the next launch tries again. It never runs twice.
+
 ## Spaces
 
-There are four fixed spaces: **home** (the default), **work**, **personal** and **studio**, the start page's
-dashboards. Each has its own tabs, history, cookies and site storage, so being signed in somewhere in work does not
-carry over to personal. The space name sits at the left of the tab row; click it to switch. `/space work` does the
-same, and `/work`, `/personal` and `/studio` also drive there on the road. The tab row only ever shows the current
-space's tabs.
-
-Site permissions and per-site zoom are shared by all spaces.
+A profile holds spaces: each has its own tabs, history and cookies, so being signed in somewhere in one does not
+carry over to another. A new profile starts with one space, **home**; the migrated profile keeps **home**, **work**,
+**personal** and **studio**. `/space new <name>` adds one, `/space rename <name>` renames the current one (Settings ›
+Profiles has the same). The space name sits at the left of the tab row; click it to switch, or `/space <name>`.
+`/work`, `/personal` and `/studio` drive there on the road, and switch to a space of that name when there is one.
+Two profiles' spaces never share cookies, even when they have the same name.
 
 ## Your tabs come back
 
@@ -264,11 +288,13 @@ closes.
 
 | Command | What it does |
 |---|---|
-| `/work`, `/personal`, `/studio` | switch to that space and drive there on the road |
+| `/work`, `/personal`, `/studio` | drive there on the road (and switch to a space of that name, if there is one) |
 | `/home` | back to the road (on a web tab: open the home screen) |
-| `/time …`, `/weather …`, `/car …`, `/pull …` | home-screen previews (listed in the menu on the home tab) |
+| `/time …`, `/weather …`, `/car …`, `/pull …` | start-page previews: hidden until Settings › Start page › Show in bar is on |
 | `/new`, `/close`, `/reload` | tab basics |
 | `/space [name]` | list the spaces, or switch to one |
+| `/space new <name>`, `/space rename <name>` | add a space to this profile, or rename the current one |
+| `/pause`, `/see` | take over from every running agent task of this profile (see below) |
 | `/history [words]` | this space's history, or search it |
 | `/downloads` | this run's downloads |
 | `/block` | turn tracker blocking off or on for this site |
@@ -285,8 +311,22 @@ closes.
 | `/do <task>` | let the agent do a task, in a ghost tab that starts on the current page (`use this tab` keeps it in yours) |
 | `/key`, `/key clear` | add, replace or remove the key for the current provider |
 
-Plain text that is not an address works like `/ask`. The home-screen commands come from the page itself
-(`window.dotState()`), so new ones show up in the menu with no change to the shell.
+Plain text in either row (the address field or the command box) opens an address or searches the web, never the
+chat or the agent: the chat opens with `/chat` or the chat icon, the agent with `/ask`, `/do` or `/tldr`. The
+home-screen commands come from the page itself (`window.dotState()`). Its dashboards (`/work`, `/personal`,
+`/studio`, `/home`) are always in the menu; the rest stay hidden until you turn on **Show in bar** (Settings › Start
+page, or the **start page** button on the home tab, which also sets time, weather, car, cursor effect and the tweak
+values for this profile). Typing a hidden one says where to turn it on.
+
+**Taking over from an agent.** While an agent task runs (`/do`, or an outside agent through MCP), **pause** and
+**see** sit next to `stop`. The agent finishes the one step it is in the middle of, then freezes: no more clicks,
+model calls, spending or timeouts. Its tab comes to the front (a ghost tab shows as a normal tab), and you drive.
+**see** also writes down what you do (pages, clicks, what you type into ordinary fields; never passwords, codes or
+card numbers, only "typed 8 chars"). **hand back** (with an optional note) gives the agent a before-and-after outline
+of each page it used, what changed, your note and, after see, the list of your actions, all at once, and it carries
+on from where things are now without undoing anything you did. `keep this tab` leaves the page as your tab. The agent
+can also ask you to take over (for a sign-in it has no login for, a one-time code or a CAPTCHA, which it never
+solves). The ghost panel's **take over** pauses that ghost; **keep this tab, end task** is the old take over.
 
 **What `/do` asks you first.** A card appears under the command box, and nothing happens until you answer
 (`allow ↵` or `cancel esc`; no answer in 60 seconds counts as no). It asks before leaving the current site, before a
@@ -312,7 +352,7 @@ from settings). Only http, https and files inside this project folder can open.
 npm run check            # plain Node, no Electron: every module's own self-check
 npm run smoke            # boots the real app hidden; prints one JSON line, exit 0 = pass
 npm run e2e              # end-to-end checks through the real IPC, shell UI, pages and agent loop (hidden window)
-npm run shot -- <dir>    # 24 screenshots into <dir>
+npm run shot -- <dir>    # 31 screenshots into <dir>
 npm run dist             # the Mac app and disk image (see above)
 ```
 
@@ -325,7 +365,7 @@ npm run dist             # the Mac app and disk image (see above)
   relaunch), reopen, the right-click menu items, every kind of error page (a self-signed certificate made with
   `openssl` in a temp folder), the blocker, downloads, a notifications permission, clearing data, `/model` with a
   fake OpenAI-compatible server driving one `/do` tool call, `/tldr`, `@2`, packaged paths and the built
-  `Dot.app`'s smoke test and its fuses (run `npm run dist` first). It also proves the review fixes: the agent cannot
+  `Dot.app`'s fuses (read from the file; no test ever launches the packaged app). It also proves the review fixes: the agent cannot
   carry page data to another site through home, a local file, an error page or a redirect; pop-ups; the leave-page
   sheet; quarantined downloads; the half-second card guard; favicons; a crashed bar or settings page coming back;
   saving soon after a change; and restored tabs loading only when shown. It relaunches the app once on its own
@@ -341,11 +381,25 @@ npm run dist             # the Mac app and disk image (see above)
   ID reveal), key expiry and a rejected key, importing a **made-up** Chromium profile and CSV/HTML files (it checks
   that no real browser profile is opened and the `security` Keychain tool never runs), ⌘D, bookmark suggestions and
   the bookmarks bar. A separate run drives the real MCP bridge against a test-mode Dot: approval, ghost tools, a
-  refused password field, card number and pay button, `login`, revoke. Notifications are only recorded, never shown.
+  refused password field, card number and pay button, `login`, a call held while paused and returned with the
+  hand-back, revoke. Notifications are only recorded, never shown.
+- The pass-4.5 part (`test/e2e45.js`) covers the search-first bar in both rows, hidden start-page commands and the
+  Show in bar switch, the start-page panel reaching the home tab and being kept per profile, takeover (a pause while
+  a model reply with two tool calls is on its way: nothing runs while paused, the held calls come back as "not run",
+  the hand-back has before, after, changes and the See log with password, one-time-code and card fields masked;
+  screenshots only when nothing clear changed and never with a card field on screen; the agent's own request; the
+  ghost panel; stop and keep this tab; the spend cap's take over), and profiles (a second window, cookies, history,
+  bookmarks, settings, logins, chats, site permissions and agent approvals never crossing; shared keys and a
+  per-profile key; the whole-browser cap over both; a mocked Touch ID lock; delete to a fake Trash; `--profile`
+  relaunches restoring each profile's own tabs). For the move of existing data it checks out the pass-3 and pass-4
+  commits into temporary git worktrees (`test/make-legacy.js`), lets that old code write a realistic data folder in
+  test mode, starts this version on copies, and checks every item survives, a second start changes nothing, and a
+  crash at each of the six steps recovers to the same result.
 - `npm run shot` writes five scenes at 1280x800 and 1440x900 (home, `/` menu, a web page, an agent card, `/key`)
-  plus fourteen at 1280x800 (address suggestions, find, a download card, a permission card, the space list, the
+  plus twenty-one at 1280x800 (address suggestions, find, a download card, a permission card, the space list, the
   settings page, the chat panel, the chat tab, the ghost panel, a peek, the spend-cap card, the save-login card, the
-  import preview, the bookmarks bar). It runs from `app/`, so pass an absolute `<dir>`. The screenshots are drawn offscreen at 2x, so
+  import preview, the bookmarks bar, the profile menu, Settings › Profiles and › Start page, the start-page panel,
+  the paused strip, the takeover-request card, the ghost panel while paused). It runs from `app/`, so pass an absolute `<dir>`. The screenshots are drawn offscreen at 2x, so
   no window appears; macOS draws the traffic lights itself, so their space shows empty.
 
 ## Known gaps for the next pass

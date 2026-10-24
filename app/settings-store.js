@@ -1,8 +1,12 @@
 // Typed settings with defaults and validation, shared by every main-process module. No Electron at the top level.
-// OWNER: SETTINGS builder. Contract: ARCHITECTURE.md 14.7. File: <userData>/settings.json.
+// OWNER: SETTINGS builder; PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 14.7 and 17.9.
+// Files: <profile>/settings.json (one per profile: of(P)), and <root>/Shared/settings.json for the browser-wide keys
+// (SHARED_KEYS: the downloads folder), which every profile reads and any profile's set() changes for all of them.
 const fs = require('node:fs');
 const path = require('node:path');
 const { readJson, writePrivate } = require('./store');
+const profiles = require('./profiles');
+const { SHARED_DIRNAME } = require('./paths');
 
 const DEFAULTS = Object.freeze({
   search: { engine: 'duckduckgo', custom: '' },                 // engine: duckduckgo|google|brave|kagi|custom; custom = https URL with one %s
@@ -24,10 +28,9 @@ const FILE = 'settings.json';
 const MAX_FILE = 256 * 1024;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+const SHARED_KEYS = Object.freeze(['downloads']); // browser-wide: Shared/settings.json, never a profile's file
+
 const copy = v => JSON.parse(JSON.stringify(v));
-const listeners = new Set();
-let file = null;            // null until init: set() then changes memory only (plain-Node tests)
-let values = copy(DEFAULTS);
 
 class Bad extends Error {}
 const bad = msg => { throw new Bad(msg); };
@@ -85,13 +88,13 @@ const VALIDATE = {
     }
     return { enabled: v.enabled, exceptions: out };
   },
-  ai(v) {
+  ai(v, { prev }) {
     obj(v);
     const provider = v.provider;
     const preset = typeof provider === 'string' ? require('./providers').preset(provider) : null; // pass 4: a preset id is a provider too
     if (provider !== 'anthropic' && provider !== 'openai-compatible' && !preset) bad('unknown provider');
     // omitted = keep the current mode: ai:set-model and /model save {provider, model, baseUrl} only
-    const mode = oneOf(v.mode === undefined ? values.ai.mode : v.mode, ['free', 'paid'], 'mode');
+    const mode = oneOf(v.mode === undefined ? ((prev && prev.mode) || DEFAULTS.ai.mode) : v.mode, ['free', 'paid'], 'mode');
     const model = text(v.model == null ? '' : v.model, 200, 'model');
     if (!/^[\w.:/@-]*$/.test(model)) bad('model: letters, digits and . : / @ - _ only');
     if (provider === 'anthropic' || (preset && preset.kind === 'anthropic')) return { provider, model, baseUrl: '', mode };
@@ -112,89 +115,161 @@ const VALIDATE = {
   bookmarks(v) { v = withDefaults('bookmarks', v); return { bar: bool(v.bar, 'bar') }; }
 };
 
-/** @returns {{ok:true, value}|{ok:false, error:'bad-input', message:string}} */
-function validate(key, value, disk) {
+/** @returns {{ok:true, value}|{ok:false, error:'bad-input', message:string}} prev: the key's current value */
+function validate(key, value, disk, prev) {
   if (!Object.hasOwn(VALIDATE, key)) return { ok: false, error: 'bad-input', message: 'unknown setting' };
-  try { return { ok: true, value: VALIDATE[key](value, { disk }) }; }
+  try { return { ok: true, value: VALIDATE[key](value, { disk, prev }) }; }
   catch (e) { if (e instanceof Bad) return { ok: false, error: 'bad-input', message: e.message }; throw e; }
 }
 
-/** Sync load of <dir>/settings.json; each key validated alone, a bad or missing key falls back to its default. */
-function init(dir) {
-  file = path.join(dir, FILE);
-  values = copy(DEFAULTS);
-  const data = readJson(file, MAX_FILE); // unparsable or oversized -> moved to .bad by store.js
-  if (!data || typeof data !== 'object' || Array.isArray(data) || data.v !== 1) return;
-  for (const key of Object.keys(DEFAULTS)) {
-    if (!Object.hasOwn(data, key)) continue;
-    const r = validate(key, data[key], false);
-    if (r.ok) values[key] = r.value;
+/** Sync read of one settings file: each key validated alone, a bad or missing key falls back to its default. */
+function readFile(f, keys) {
+  const out = {};
+  for (const k of keys) out[k] = copy(DEFAULTS[k]);
+  const data = f ? readJson(f, MAX_FILE) : undefined; // unparsable or oversized -> moved to .bad by store.js
+  if (!data || typeof data !== 'object' || Array.isArray(data) || data.v !== 1) return out;
+  for (const k of keys) {
+    if (!Object.hasOwn(data, k)) continue;
+    const r = validate(k, data[k], false, out[k]);
+    if (r.ok) out[k] = r.value;
   }
+  return out;
 }
 
 // 'ai.mode', 'chat.retention': one field of a key (other modules use both spellings)
 const split = key => (typeof key === 'string' && key.includes('.') ? key.split('.', 2) : [key, null]);
-const has = (key, field) => Object.hasOwn(values, key) && (field == null || Object.hasOwn(values[key], field));
+const OWN_KEYS = Object.keys(DEFAULTS).filter(k => !SHARED_KEYS.includes(k));
+const anyListeners = new Set(); // fn(P, key, value) after any profile's change (a shared key: once per open profile)
+const live = new Set();         // every instance, so a shared change reaches each profile's listeners
 
-/** @param {'search'|'downloads'|'blocker'|'ai'|'chat'|'ghost'|'vault'|'bookmarks'|'ai.mode'|…} key @returns a deep copy */
-function get(key) {
-  const [k, f] = split(key);
-  return has(k, f) ? copy(f == null ? values[k] : values[k][f]) : undefined;
+// ---- the browser-wide keys: <root>/Shared/settings.json ----
+let root = null;   // the userData root (register / the deprecated init); null: shared keys live in memory only
+let sharedVals = null;
+const sharedFile = () => (root ? path.join(root, SHARED_DIRNAME, FILE) : null);
+function sharedValues() { return sharedVals || (sharedVals = readFile(sharedFile(), SHARED_KEYS)); }
+function setRoot(r) { if (typeof r === 'string' && r && r !== root) { root = r; sharedVals = null; } }
+/** settings.shared: the browser-wide keys, read and written for every profile at once. */
+const shared = {
+  get: key => (SHARED_KEYS.includes(key) ? copy(sharedValues()[key]) : undefined),
+  /** Validate, write Shared/settings.json, notify every profile. */
+  set(key, value) {
+    if (!SHARED_KEYS.includes(key)) return { ok: false, error: 'bad-input', message: 'unknown setting' };
+    const r = validate(key, value, true, sharedValues()[key]);
+    if (!r.ok) return r;
+    const next = { ...sharedValues(), [key]: r.value }, f = sharedFile();
+    if (f) { fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 }); writePrivate(f, JSON.stringify({ v: 1, ...next }, null, 1)); }
+    sharedVals = next;
+    for (const inst of [...live]) inst._emit(key, r.value);
+    return { ok: true, value: copy(r.value) };
+  }
+};
+
+/**
+ * One profile's settings (17.2): <c.userData>/settings.json, or memory only without a folder. The shared keys read and
+ * write Shared/settings.json through `shared`.
+ */
+function create(c = {}) {
+  const P = c.profile || null;
+  const file = c.userData ? path.join(c.userData, FILE) : null;
+  let values = readFile(file, OWN_KEYS);
+  const listeners = new Set();
+  const has = (key, field) => (Object.hasOwn(values, key) || SHARED_KEYS.includes(key)) && (field == null || Object.hasOwn(cur(key), field));
+  const cur = key => (SHARED_KEYS.includes(key) ? sharedValues()[key] : values[key]);
+  const inst = {
+    profile: P,
+    /** @param {'search'|'downloads'|'blocker'|'ai'|'chat'|'ghost'|'vault'|'bookmarks'|'ai.mode'|…} key @returns a deep copy */
+    get(key) {
+      const [k, f] = split(key);
+      return has(k, f) ? copy(f == null ? cur(k) : cur(k)[f]) : undefined;
+    },
+    /** @returns every setting (deep copy), shared keys included, in DEFAULTS order */
+    all() { return Object.fromEntries(Object.keys(DEFAULTS).map(k => [k, copy(cur(k))])); },
+    /** Validate, persist (sync, 0o600), notify. @returns {{ok:true, value}|{ok:false, error:'bad-input', message:string}} */
+    set(key, value) {
+      const [k, f] = split(key);
+      if (f != null) return has(k, f) ? inst.set(k, { ...cur(k), [f]: value }) : { ok: false, error: 'bad-input', message: 'unknown setting' };
+      if (SHARED_KEYS.includes(key)) return shared.set(key, value);
+      const r = validate(key, value, true, values[key]);
+      if (!r.ok) return r;
+      const next = { ...values, [key]: r.value };
+      if (file) writePrivate(file, JSON.stringify({ v: 1, ...next }, null, 1)); // disk first: memory never claims what was not saved
+      values = next;
+      inst._emit(key, r.value);
+      return { ok: true, value: copy(r.value) };
+    },
+    /** @param {(key:string, value:any)=>void} fn @returns {() => void} unsubscribe */
+    onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    /** The search URL template for this profile's tabs (always https, exactly one %s). */
+    searchTemplate() { const s = values.search; return s.engine === 'custom' && s.custom ? s.custom : ENGINES[s.engine] || ENGINES.duckduckgo; },
+    _emit(key, value) {
+      for (const fn of [...listeners]) { try { fn(key, copy(value)); } catch (e) { process.stderr.write(`settings listener failed: ${e.message}\n`); } }
+      if (P) for (const fn of [...anyListeners]) { try { fn(P, key, copy(value)); } catch (e) { process.stderr.write(`settings listener failed: ${e.message}\n`); } }
+    },
+    flush() {}, // every set() is already on disk
+    dispose() { listeners.clear(); live.delete(inst); }
+  };
+  live.add(inst);
+  return inst;
 }
-/** @returns every setting (deep copy) */
-function all() { return copy(values); }
 
-/** Validate, persist (sync, 0o600), notify. @returns {{ok:true, value}|{ok:false, error:'bad-input', message:string}} */
-function set(key, value) {
-  const [k, f] = split(key);
-  if (f != null) return has(k, f) ? set(k, { ...values[k], [f]: value }) : { ok: false, error: 'bad-input', message: 'unknown setting' };
-  const r = validate(key, value, true);
-  if (!r.ok) return r;
-  const next = { ...values, [key]: r.value };
-  if (file) writePrivate(file, JSON.stringify({ v: 1, ...next }, null, 1)); // disk first: memory never claims what was not saved
-  values = next;
-  for (const fn of [...listeners]) { try { fn(key, copy(r.value)); } catch (e) { process.stderr.write(`settings listener failed: ${e.message}\n`); } }
-  return { ok: true, value: copy(r.value) };
+const of = profiles.scoped(create);
+/** fn(P, key, value) after any profile's settings change (main: each window's search template and bar; blocker). */
+function onAnyChange(fn) { anyListeners.add(fn); return () => anyListeners.delete(fn); }
+
+// ---- deprecated (pass 4.5): module-level calls act on the fallback profile; plain-Node callers without a profile
+// get one loose instance (memory only, or the folder init(dir) named). No new call site uses these.
+let loose = null;
+const legacy = () => { const P = profiles.fallback(); return P ? of(P) : (loose || (loose = create({}))); };
+/** deprecated (pass 4.5): main passes the userData root (shared keys); a profile reads its own folder by itself. */
+function init(dir) {
+  setRoot(dir);
+  if (profiles.fallback()) { legacy(); return; }
+  if (loose) loose.dispose();
+  loose = create({ userData: dir });
 }
+function get(key) { return legacy().get(key); }          // deprecated (pass 4.5)
+function all() { return legacy().all(); }                // deprecated (pass 4.5)
+function set(key, value) { return legacy().set(key, value); } // deprecated (pass 4.5)
+function onChange(fn) { return legacy().onChange(fn); }  // deprecated (pass 4.5)
+function searchTemplate() { return legacy().searchTemplate(); } // deprecated (pass 4.5)
 
-/** @param {(key:string, value:any)=>void} fn @returns {() => void} unsubscribe */
-function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
-/** The search URL template for tabs.setSearchTemplate (always https, exactly one %s). */
-function searchTemplate() { const s = values.search; return s.engine === 'custom' && s.custom ? s.custom : ENGINES[s.engine] || ENGINES.duckduckgo; }
+let ctxRef = null;
+const pctx = P => (ctxRef && P && typeof ctxRef.forProfile === 'function' ? ctxRef.forProfile(P) : ctxRef);
 
-/** IPC for the settings page: settings:get, settings:set, settings:pick-downloads-dir; settings:changed to every settings page. */
+/** IPC for the settings page: settings:get, settings:set, settings:pick-downloads-dir; settings:changed to that profile's settings pages. */
 function register(ctx) {
-  // every change, from the page or from another module (blocker:toggle-site, ai:set-model), reaches open settings pages
-  onChange((key, value) => ctx.sendInternal('settings:changed', { key, value }));
-  ctx.handle('settings:get', () => ({
-    ok: true, settings: all(), defaultsDownloadsDir: ctx.app.getPath('downloads'), spaces: [...require('./spaces').NAMES],
+  ctxRef = ctx;
+  setRoot(ctx.root || ctx.userData);
+  // every change, from the page or from another module (blocker:toggle-site, ai:set-model), reaches that profile's open settings pages
+  onAnyChange((P, key, value) => { const pc = pctx(P); if (pc && pc.sendInternal) pc.sendInternal('settings:changed', { key, value }); });
+  ctx.handle('settings:get', (_p, { profile } = {}) => ({
+    ok: true, settings: of(profile).all(), defaultsDownloadsDir: ctx.app.getPath('downloads'),
+    profile: profiles.view(profile, profile),
+    spaces: require('./spaces').of(profile).list().map(s => ({ name: s.id, label: s.name })), // 17.9: {name: id, label}
     mcpBridge: path.join(__dirname, 'bin', 'dot-mcp.js').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`), // system node cannot read app.asar; shown in "outside agents" so the owner can add it to Claude Code
     about: { app: require('./package.json').version, // app.getVersion() is Electron's when run as `electron e2e.js`
       electron: process.versions.electron, chrome: process.versions.chrome,
       node: process.versions.node, platform: process.platform, arch: process.arch }
   }), 'settings');
-  ctx.handle('settings:set', ({ key, value }) => (typeof key === 'string' ? set(key, value) : { ok: false, error: 'bad-input', message: 'unknown setting' }), 'settings');
-  let picking = false; // one folder dialog at a time
-  ctx.handle('settings:pick-downloads-dir', async () => {
-    if (picking) return { ok: false, error: 'busy' };
-    picking = true;
+  ctx.handle('settings:set', ({ key, value }, { profile } = {}) => (typeof key === 'string' ? of(profile).set(key, value) : { ok: false, error: 'bad-input', message: 'unknown setting' }), 'settings');
+  const picking = new Set(); // one folder dialog at a time per profile
+  ctx.handle('settings:pick-downloads-dir', async (_p, { profile, ctx: pc } = {}) => {
+    if (picking.has(profile.id)) return { ok: false, error: 'busy' };
+    picking.add(profile.id);
     try {
       const { dialog } = require('electron');
       const opts = { properties: ['openDirectory', 'createDirectory'] };
-      const w = ctx.win();
+      const w = (pc || ctx).win();
       const r = await (w ? dialog.showOpenDialog(w, opts) : dialog.showOpenDialog(opts));
       if (r.canceled || !r.filePaths.length) return { ok: false, error: 'cancelled' };
-      const s = set('downloads', { dir: r.filePaths[0] });
+      const s = of(profile).set('downloads', { dir: r.filePaths[0] });
       return s.ok ? { ok: true, dir: s.value.dir } : s;
-    } finally { picking = false; }
+    } finally { picking.delete(profile.id); }
   }, 'settings');
 }
 
-/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
- * PROFILES-STORES makes it a per-profile instance (profiles.scoped) with the same method names. */
-function of(_P) { return module.exports; }
-
-module.exports = { of, DEFAULTS, ENGINES, init, get, all, set, onChange, searchTemplate, register };
+module.exports = { of, create, shared, SHARED_KEYS, DEFAULTS, ENGINES, onAnyChange, register,
+  init, get, all, set, onChange, searchTemplate }; // the last six: deprecated (pass 4.5)
 
 // node settings-store.js : defaults, validation, round trip, bad keys, corrupt file, notify. Temp dirs only.
 if (require.main === module) {
@@ -204,7 +279,14 @@ if (require.main === module) {
   const errWrite = process.stderr.write.bind(process.stderr);
   process.stderr.write = () => true; // store.js reports the .bad move; keep the check's output to one line
   try {
-    const f = path.join(tmp, FILE);
+    // profile A lives in tmp/A, profile B in tmp/B; the shared keys in tmp/Shared
+    const PA = { id: 'a', dir: path.join(tmp, 'A') }, PB = { id: 'b', dir: path.join(tmp, 'B') };
+    fs.mkdirSync(PA.dir); fs.mkdirSync(PB.dir);
+    setRoot(tmp);
+    const f = path.join(PA.dir, FILE);
+    let S = null;
+    const init = () => { if (S) S.dispose(); S = create({ profile: PA, userData: PA.dir }); }; // a fresh read of A's file
+    const get = k => S.get(k), all = () => S.all(), set = (k, v) => S.set(k, v), onChange = fn => S.onChange(fn), searchTemplate = () => S.searchTemplate();
     const bad = (k, v) => { const r = set(k, v); assert.strictEqual(r.ok, false, `${k} ${JSON.stringify(v)} should fail`); assert.strictEqual(r.error, 'bad-input'); assert.ok(r.message); };
 
     // missing file -> defaults; get/all are copies
@@ -331,9 +413,11 @@ if (require.main === module) {
     assert.strictEqual(JSON.parse(fs.readFileSync(f, 'utf8')).v, 1);
 
     // each key alone: a bad key falls back to its default, the good ones stay, unknown keys are dropped
-    fs.writeFileSync(f, JSON.stringify({ v: 1, search: { engine: 'bing' }, downloads: { dir: '/no/such/folder' },
+    fs.writeFileSync(f, JSON.stringify({ v: 1, search: { engine: 'bing' }, downloads: { dir: '/ignored/in/a/profile' },
       blocker: { enabled: false, exceptions: ['www.x.com'] }, ai: { provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: '' },
       ghost: { cap: 99, session: 'space' }, vault: { enabled: false, onepassword: false }, evil: 1 }));
+    fs.writeFileSync(path.join(tmp, SHARED_DIRNAME, FILE), JSON.stringify({ v: 1, downloads: { dir: '/no/such/folder' } }));
+    sharedVals = null; // re-read the shared file too
     init(tmp);
     assert.deepStrictEqual(get('search'), DEFAULTS.search);
     assert.deepStrictEqual(get('downloads'), { dir: '/no/such/folder' }); // shape only at startup: never a silent other folder
@@ -344,6 +428,10 @@ if (require.main === module) {
     assert.deepStrictEqual(get('vault'), { enabled: false, onepassword: false });
     assert.ok(set('search', { engine: 'brave' }).ok);
     assert.ok(!('evil' in JSON.parse(fs.readFileSync(f, 'utf8'))));
+    // a damaged shared file: the default folder, and it is set aside like any other
+    fs.writeFileSync(path.join(tmp, SHARED_DIRNAME, FILE), '{nope'); sharedVals = null;
+    assert.deepStrictEqual(get('downloads'), DEFAULTS.downloads);
+    assert.ok(fs.existsSync(path.join(tmp, SHARED_DIRNAME, FILE + '.bad')));
 
     // wrong version, corrupt and oversized files: defaults; unreadable ones moved aside to .bad
     fs.writeFileSync(f, JSON.stringify({ v: 2, search: { engine: 'kagi', custom: '' } }));
@@ -355,9 +443,51 @@ if (require.main === module) {
     init(tmp); assert.deepStrictEqual(all(), copy(DEFAULTS));
     assert.ok(!fs.existsSync(f));
 
-    // no init (plain Node callers): memory only, nothing written
-    file = null; values = copy(DEFAULTS);
+    // no folder (plain Node callers): memory only, nothing written
+    S.dispose(); S = create({ profile: PA });
     assert.ok(set('search', { engine: 'google' }).ok && get('search').engine === 'google');
+    assert.ok(!fs.existsSync(f), 'nothing written');
+    S.dispose();
+
+    // two profiles: each its own file and listeners; a write in A never shows in B; the shared downloads folder is both's
+    fs.rmSync(f, { force: true }); fs.rmSync(path.join(tmp, SHARED_DIRNAME), { recursive: true, force: true }); sharedVals = null;
+    const A = of(PA), B = of(PB);
+    assert.strictEqual(of(PA), A, 'one instance per profile');
+    const heard = [], offAny = onAnyChange((P, k, v) => heard.push([P.id, k, v]));
+    const heardB = []; B.onChange((k, v) => heardB.push([k, v]));
+    assert.ok(A.set('search', { engine: 'kagi' }).ok && A.set('ai.mode', 'paid').ok);
+    assert.strictEqual(A.searchTemplate(), ENGINES.kagi); assert.strictEqual(B.searchTemplate(), ENGINES.duckduckgo);
+    assert.strictEqual(A.get('ai.mode'), 'paid'); assert.strictEqual(B.get('ai.mode'), 'free', 'Free/Paid is per profile');
+    assert.ok(!fs.existsSync(path.join(PB.dir, FILE)), 'B\'s folder is never written by A');
+    assert.deepStrictEqual(heardB, [], 'B hears nothing of A');
+    of.drop(PB.id); assert.strictEqual(of(PB).get('search').engine, 'duckduckgo', 'B reloaded from its own file');
+    of(PB).onChange((k, v) => heardB.push([k, v]));
+    const dl2 = fs.mkdtempSync(path.join(tmp, 'dl2-'));
+    assert.ok(of(PB).set('downloads', { dir: dl2 }).ok);
+    assert.deepStrictEqual(A.get('downloads'), { dir: dl2 }, 'the downloads folder is browser-wide');
+    assert.deepStrictEqual(shared.get('downloads'), { dir: dl2 });
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(tmp, SHARED_DIRNAME, FILE), 'utf8')), { v: 1, downloads: { dir: dl2 } });
+    assert.ok(!('downloads' in JSON.parse(fs.readFileSync(path.join(PA.dir, FILE), 'utf8'))), 'never in a profile\'s own file');
+    assert.deepStrictEqual(heardB, [['downloads', { dir: dl2 }]]);
+    assert.deepStrictEqual(heard.filter(h => h[1] === 'downloads').map(h => h[0]).sort(), ['a', 'b'], 'every profile is told');
+    assert.deepStrictEqual(heard.filter(h => h[1] === 'search').map(h => h[0]), ['a']);
+    assert.strictEqual(A.all().downloads.dir, dl2);
+    offAny(); of.drop(PA.id); of.drop(PB.id);
+
+    // IPC: each handler acts on the sender's profile; settings:changed goes to that profile's pages only
+    const h = {}, pages = [];
+    const ctx = { root: tmp, userData: tmp, app: { getPath: () => '/Downloads' },
+      handle: (ch, fn, from) => { h[ch] = { fn, from }; },
+      forProfile: P => ({ sendInternal: (ch, d) => pages.push([P.id, ch, d]), win: () => null }) };
+    register(ctx);
+    assert.strictEqual(h['settings:set'].from, 'settings');
+    assert.ok(h['settings:set'].fn({ key: 'search', value: { engine: 'brave' } }, { profile: PB }).ok);
+    assert.strictEqual(of(PB).get('search').engine, 'brave'); assert.strictEqual(of(PA).get('search').engine, 'kagi');
+    assert.deepStrictEqual(pages, [['b', 'settings:changed', { key: 'search', value: { engine: 'brave', custom: '' } }]]);
+    const g = h['settings:get'].fn({}, { profile: PA });
+    assert.strictEqual(g.settings.search.engine, 'kagi'); assert.strictEqual(g.profile.id, 'a'); assert.ok(!('dir' in g.profile), 'never the folder');
+    assert.deepStrictEqual(g.spaces[0], { name: 'home', label: 'home' });
+    assert.deepStrictEqual(h['settings:set'].fn({ key: 42 }, { profile: PA }).error, 'bad-input');
   } finally {
     process.stderr.write = errWrite;
     fs.rmSync(tmp, { recursive: true, force: true });

@@ -1,7 +1,10 @@
 // Downloads: always confirmed in the bar, saved to the folder from the settings, progress, cancel, open/reveal.
-// OWNER: SAFETY builder. Contract: ARCHITECTURE.md 14.5. Nothing persisted; staging under <userData>/downloads-staging.
+// OWNER: SAFETY builder; PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 14.5 and 17.9. Per profile: its own
+// list, staging under <profile>/downloads-staging (emptied when the profile's downloads first start), the card in its
+// window; the folder itself is browser-wide (Shared/settings.json). Nothing persisted.
 const fs = require('node:fs');
 const path = require('node:path');
+const profiles = require('./profiles');
 
 const MAX_ITEMS = 100;
 const TICK_MS = 250;
@@ -68,19 +71,23 @@ const hostOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.
 
 const ghostOwner = wc => { try { return require('./ghost').ownerOf(wc); } catch { return null; } };
 
-/** Session hook (spaces.onSession) for will-download, IPC (shell): downloads:list, :cancel, :open, :reveal. */
-function register(ctx) {
+/**
+ * One profile's downloads (17.2): c = that profile's context (its folder, its window's prompt card and bar).
+ * onDownload(item, wc) runs for every will-download on the profile's space sessions.
+ */
+function create(c) {
+  const P = c.profile || null;
   const settings = require('./settings-store');
-  const staging = path.join(ctx.userData, 'downloads-staging');
+  const staging = path.join(c.userData, 'downloads-staging');
   fs.rmSync(staging, { recursive: true, force: true }); // leftovers from a run that ended mid-download
   fs.mkdirSync(staging, { recursive: true, mode: 0o700 });
-  const folder = () => settings.get('downloads').dir || ctx.app.getPath('downloads');
+  const folder = () => (P ? settings.of(P) : settings).get('downloads').dir || (c.app || require('electron').app).getPath('downloads'); // browser-wide
 
   let seq = 0;
   const items = []; // newest last: { d: DownloadState, item, file? }
   const emit = d => {
-    ctx.send('downloads:update', { ...d });
-    for (const fn of updateHooks) { try { fn(profileOf(), { ...d }); } catch {} } // pass 4.5: takeover lists downloads made during a pause
+    c.send('downloads:update', { ...d });
+    for (const fn of updateHooks) { try { fn(P, { ...d }); } catch {} } // pass 4.5: takeover lists downloads made during a pause
   };
   const find = id => (Number.isInteger(id) && id > 0 ? items.find(x => x.d.id === id) : undefined);
 
@@ -96,7 +103,7 @@ function register(ctx) {
     let ended = null; // 'completed' | 'cancelled' | 'interrupted' once the item is done
     const failed = new AbortController();
     item.once('done', (_e, state) => { ended = state; if (state !== 'completed') failed.abort(); }); // nothing left to save
-    const choice = await ctx.prompt({
+    const choice = await c.prompt({
       kind: 'download', origin: host, text: `${ai ? `· in a ghost tab driven by ${ai.owner} (an AI, not you) · ` : ''}wants to save “${filename}”${size ? ' · ' + size : ''}`,
       choices: [{ id: 'save', label: `save to ${path.basename(folder()) || folder()}` }, { id: 'cancel', label: 'cancel' }], safe: 'cancel'
     }, { signal: failed.signal });
@@ -139,54 +146,62 @@ function register(ctx) {
     item.resume();
   }
 
-  require('./spaces').onSession(ses => ses.on('will-download', (_e, item, wc) => {
-    require('./tabs').downloadStarted(wc); // a tab opened only for this download closes
-    onDownload(item, wc).catch(err => {
+  const done = id => {
+    const x = find(id);
+    return x && x.d.state === 'completed' && x.file && fs.existsSync(x.file) ? x : null;
+  };
+  return {
+    profile: P, onDownload,
+    list: () => items.map(x => ({ ...x.d })).reverse(),
+    cancel(id) {
+      const x = find(id);
+      if (!x || (x.d.state !== 'progressing' && x.d.state !== 'paused') || x.item.getState() !== 'progressing') return false;
+      x.item.cancel();
+      return true;
+    },
+    done, // id -> { d, file } of a completed download still on disk, else null
+    dispose() { for (const x of items) { try { if (x.item.getState() === 'progressing') x.item.cancel(); } catch {} } }
+  };
+}
+
+const of = profiles.scoped(create);
+
+/** Session hook (spaces.onSession) for will-download, IPC (shell): downloads:list, :cancel, :open, :reveal on the sender's profile. */
+function register(ctx) {
+  require('./spaces').onSession((ses, _space, P) => ses.on('will-download', (_e, item, wc) => {
+    try { require('./tabs').downloadStarted(wc); } catch {} // a tab opened only for this download closes
+    let inst;
+    try { inst = of(P || profiles.fallback()); } catch { inst = null; } // a deleted or locked profile: nothing is saved
+    if (!inst) { item.cancel(); return; }
+    inst.onDownload(item, wc).catch(err => {
       process.stderr.write(`download failed: ${err && err.code || 'error'}\n`);
       try { item.cancel(); } catch {}
     });
   }));
 
-  ctx.handle('downloads:list', () => ({ ok: true, items: items.map(x => ({ ...x.d })).reverse() }));
-  ctx.handle('downloads:cancel', ({ id }) => {
-    const x = find(id);
-    if (!x || (x.d.state !== 'progressing' && x.d.state !== 'paused') || x.item.getState() !== 'progressing') {
-      return { ok: false, error: 'not-found', message: 'that is gone' };
-    }
-    x.item.cancel();
-    return { ok: true };
-  });
-  const done = id => {
-    const x = find(id);
-    return x && x.d.state === 'completed' && x.file && fs.existsSync(x.file) ? x : null;
-  };
-  ctx.handle('downloads:open', async ({ id }) => {
-    const x = done(id), { shell } = require('electron');
+  ctx.handle('downloads:list', (_p, { profile } = {}) => ({ ok: true, items: of(profile).list() }));
+  ctx.handle('downloads:cancel', ({ id }, { profile } = {}) => (of(profile).cancel(id) ? { ok: true } : { ok: false, error: 'not-found', message: 'that is gone' }));
+  ctx.handle('downloads:open', async ({ id }, { profile } = {}) => {
+    const x = of(profile).done(id), { shell } = require('electron');
     if (!x) return { ok: false, error: 'not-found', message: 'that is gone' };
     if (isRisky(x.file)) { shell.showItemInFolder(x.file); return { ok: true, revealed: true }; }
     const err = await shell.openPath(x.file);
     return err ? { ok: false, error: 'internal', message: 'it could not be opened' } : { ok: true, revealed: false };
   });
-  ctx.handle('downloads:reveal', ({ id }) => {
-    const x = done(id);
+  ctx.handle('downloads:reveal', ({ id }, { profile } = {}) => {
+    const x = of(profile).done(id);
     if (!x) return { ok: false, error: 'not-found', message: 'that is gone' };
     require('electron').shell.showItemInFolder(x.file);
     return { ok: true };
   });
 }
 
-// pass 4.5 (architect, ARCHITECTURE.md 17.9): fn(profile, DownloadState) on every downloads:update, for takeover.js.
+// pass 4.5 (ARCHITECTURE.md 17.9): fn(profile, DownloadState) on every downloads:update, for takeover.js.
 const updateHooks = new Set();
 /** @returns {() => void} unsubscribe */
 function onUpdate(fn) { updateHooks.add(fn); return () => updateHooks.delete(fn); }
-// shim: every download belongs to the one profile until PROFILES-STORES makes downloads per profile
-const profileOf = () => { try { return require('./profiles').fallback(); } catch { return null; } };
 
-/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
- * PROFILES-STORES makes it a per-profile instance (profiles.scoped) with the same method names. */
-function of(_P) { return module.exports; }
-
-module.exports = { of, onUpdate, register, cleanName, formatSize, isRisky, place, quarantine };
+module.exports = { of, create, onUpdate, register, cleanName, formatSize, isRisky, place, quarantine };
 
 // `node downloads.js`: assert-based self-check of the pure parts in a temp dir (no Electron).
 if (require.main === module) {
@@ -229,6 +244,35 @@ if (require.main === module) {
       assert.match(require('node:child_process').execFileSync('/usr/bin/xattr', ['-p', 'com.apple.quarantine', path.join(out, name)], { encoding: 'utf8' }), /^0083;[0-9a-f]+;Dot;/);
       assert.throws(() => quarantine(path.join(dir, 'missing.part')));
     }
-    console.log('downloads self-check ok');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    // two profiles: each its own staging folder, list, prompt card and bar; a download in A never shows in B
+    (async () => {
+      const PA = { id: 'a', dir: path.join(dir, 'A') }, PB = { id: 'b', dir: path.join(dir, 'B') };
+      fs.mkdirSync(PA.dir); fs.mkdirSync(PB.dir);
+      fs.mkdirSync(path.join(PA.dir, 'downloads-staging')); fs.writeFileSync(path.join(PA.dir, 'downloads-staging', '9.part'), 'old');
+      const sent = [], cards = [], hooked = [];
+      require('./settings-store').of = () => ({ get: () => ({ dir: out }) });
+      const ctxOf = P => ({ profile: P, userData: P.dir, app: { getPath: () => out }, send: (ch, d) => sent.push([P.id, ch, d.state]),
+        prompt: async req => { cards.push([P.id, req.kind]); return 'save'; } });
+      const A = create(ctxOf(PA)), B = create(ctxOf(PB));
+      assert.deepStrictEqual(fs.readdirSync(path.join(PA.dir, 'downloads-staging')), [], 'leftovers from a crash are emptied');
+      const off = onUpdate((P, d) => hooked.push([P.id, d.state]));
+      const fakeItem = () => {
+        const ev = {}; let savePath = null;
+        return { setSavePath: p => { savePath = p; fs.writeFileSync(p, 'body'); }, pause() {}, resume() { setImmediate(() => ev.done.forEach(f => f({}, 'completed'))); },
+          isPaused: () => false, getState: () => 'completed', getFilename: () => 'r.txt', getURL: () => 'https://files.test/r.txt',
+          getTotalBytes: () => 4, getReceivedBytes: () => 4, cancel() {}, on() {},
+          once: (n, f) => { (ev[n] ||= []).push(f); }, get savePath() { return savePath; } };
+      };
+      await A.onDownload(fakeItem(), null);
+      await new Promise(r => setTimeout(r, 20));
+      assert.deepStrictEqual(cards, [['a', 'download']], 'A\'s card in A\'s window');
+      assert.ok(sent.every(s => s[0] === 'a') && sent.some(s => s[2] === 'completed'));
+      assert.deepStrictEqual(hooked.at(-1), ['a', 'completed']);
+      assert.strictEqual(A.list().length, 1); assert.strictEqual(B.list().length, 0, 'B never sees A\'s download');
+      assert.strictEqual(B.done(A.list()[0].id), null, 'B cannot open or reveal it');
+      assert.ok(A.done(A.list()[0].id).file.startsWith(out), 'saved to the shared folder');
+      off();
+      console.log('downloads self-check ok');
+    })().catch(e => { console.error(e); process.exit(1); }).finally(() => fs.rmSync(dir, { recursive: true, force: true }));
+  } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; }
 }

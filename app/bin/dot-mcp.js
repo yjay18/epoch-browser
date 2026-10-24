@@ -8,7 +8,7 @@
 //
 // The bridge answers initialize, ping and tools/list itself and connects to Dot only for a tool call, so an agent that
 // starts before Dot still works once Dot is open (a missing Dot is a tool error, not a failed server).
-// Bridge <-> Dot wire: line-delimited JSON. First line from the bridge: {dot:'hello', v:1, name, token|null}; Dot
+// Bridge <-> Dot wire: line-delimited JSON. First line from the bridge: {dot:'hello', v:1, name, token|null, profile?}; Dot
 // answers {dot:'hello', approved}. After that every line is MCP JSON-RPC, except {dot:'token', token} from Dot (sent
 // once, when the owner approves this agent), which the bridge saves to its token file and never passes to the agent.
 'use strict';
@@ -30,9 +30,16 @@ function candidates() {
 function discoveryPath() { return candidates()[0]; }
 
 const slug = name => String(name).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|-+$/g, '').slice(0, 60) || 'agent';
-/** The token Dot issued to this agent name is kept here (0600). DOT_MCP_TOKEN_FILE overrides. */
+/** The Dot profile to approve into (pass 4.5, 17.6.3): --profile <id|name>, else DOT_MCP_PROFILE, else Dot's focused one. */
+function profileOf(argv = process.argv.slice(2)) {
+  const i = argv.indexOf('--profile');
+  const v = i > -1 && argv[i + 1] ? argv[i + 1] : process.env.DOT_MCP_PROFILE || '';
+  return String(v).trim().slice(0, 64) || null;
+}
+/** The token Dot issued to this agent name (in that profile) is kept here (0600). DOT_MCP_TOKEN_FILE overrides. */
 function tokenFile(name) {
-  return process.env.DOT_MCP_TOKEN_FILE || path.join(os.homedir(), '.config', 'dot', 'mcp', slug(name) + '.token');
+  const p = profileOf();
+  return process.env.DOT_MCP_TOKEN_FILE || path.join(os.homedir(), '.config', 'dot', 'mcp', slug(name) + (p ? '@' + slug(p) : '') + '.token');
 }
 function readToken(name) {
   if (process.env.DOT_MCP_TOKEN) return process.env.DOT_MCP_TOKEN.trim();
@@ -98,7 +105,7 @@ async function main(argv = process.argv.slice(2)) {
   function up() {
     if (link) return link;
     link = connectDot().then(s => {
-      s.write(JSON.stringify({ dot: 'hello', v: 1, name, token: readToken(name) }) + '\n');
+      s.write(JSON.stringify({ dot: 'hello', v: 1, name, token: readToken(name), ...(profileOf(argv) ? { profile: profileOf(argv) } : {}) }) + '\n');
       lines(s, l => {
         let m; try { m = JSON.parse(l); } catch { return; }
         if (m && m.dot === 'token' && typeof m.token === 'string') {

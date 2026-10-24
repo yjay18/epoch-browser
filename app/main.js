@@ -1,4 +1,6 @@
-// Main process entry. OWNER: INTEGRATOR (pre-wired by the pass-3 architect). Contract: ARCHITECTURE.md (section 14).
+// Main process entry. OWNER: INTEGRATOR. Contract: ARCHITECTURE.md (sections 14, 16 and 17).
+// Pass 4.5: one window per open profile (17.3.1). Each window record W holds that profile's bar, tab manager, chat
+// panel, prompt queue and agent runs; every IPC call resolves its profile from the sender and acts in that window only.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -16,7 +18,7 @@ const downloads = require('./downloads');
 const permissions = require('./permissions');
 const blocker = require('./blocker');
 const privacy = require('./privacy');
-// pass 4 modules (ARCHITECTURE.md 16): each exports register(ctx); pre-wired here so builders never edit main.js
+// pass 4 modules (ARCHITECTURE.md 16)
 const providers = require('./providers');
 const usage = require('./usage');
 const chatStore = require('./chat-store');
@@ -43,10 +45,11 @@ const SHOT_AT = process.argv.indexOf('--shot');
 const SHOT = SHOT_AT > -1;
 const SHOT_ARG = SHOT ? process.argv[SHOT_AT + 1] : undefined;
 const SHOT_DIR = SHOT_ARG && !SHOT_ARG.startsWith('-') ? path.resolve(process.cwd(), SHOT_ARG) : null;
-// --profile=<id>: open that profile's window (17.3.3; tests use it). Read now; the integrator opens it.
-const PROFILE_ARG = (process.argv.find(a => a.startsWith('--profile=')) || '').slice('--profile='.length) || null;
+/** --profile=<id>: open that profile's window (17.3.3; tests use it). */
+const profileArg = argv => (argv.find(a => typeof a === 'string' && a.startsWith('--profile=')) || '').slice('--profile='.length) || null;
+const PROFILE_ARG = profileArg(process.argv);
 const SMOKE_TIMEOUT_MS = 15000;
-const SHOT_TIMEOUT_MS = 90000;
+const SHOT_TIMEOUT_MS = 150000;
 // --shot renders every view offscreen at 2x: capturePage then needs no visible window, and also works where the
 // window server is out of reach (a real but invisible window fails there with "display surface not available").
 const OFFSCREEN = SHOT ? { offscreen: { deviceScaleFactor: 2 } } : {};
@@ -61,6 +64,8 @@ const CODES = new Set(['forbidden', 'bad-input', 'command', 'blocked-url', 'no-t
 const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…, xai-…, AIza…, pplx-…, fw_…, hf_…
 const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'takeover:hand-back']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
+const FORBIDDEN = { ok: false, error: 'forbidden' };
+const SECTIONS = new Set(['profiles', 'startpage']); // settings:open {section}: the settings page scrolls there (#hash)
 
 // Test modes never touch the real session, keys or cookies: a throwaway profile, set before the app is ready.
 if (SMOKE || SHOT) {
@@ -72,6 +77,8 @@ if (SMOKE || SHOT) {
   app.setPath('downloads', path.join(tmp, 'downloads'));
   // and never the real Keychain: safeStorage (keys.bin) and cookie encryption use Chromium's fixed test key instead
   app.commandLine.appendSwitch('use-mock-keychain');
+  // a main-process error is written out, never a modal "JavaScript error" box that would hang a hidden test run
+  process.on('uncaughtException', e => process.stderr.write(`uncaught: ${(e && e.stack) || e}\n`));
   if (!given) process.on('exit', () => {
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
     // Chromium writes profile files while it shuts down, after this runs: a detached shell removes the folder once we are gone
@@ -79,154 +86,195 @@ if (SMOKE || SHOT) {
   });
 }
 
+// One Dot per userData (17.3.3): a second launch hands its --profile to the running app, which opens or focuses it.
+// Test modes skip the lock: e2e's relaunch child reuses the folder of a harness that is still running.
+const SOLE = SMOKE || SHOT || app.requestSingleInstanceLock();
+if (!SOLE) app.quit();
+
 // Web tabs present themselves as the Chrome they are: sites (Google sign-in among them) refuse browsers that say "Electron".
 app.userAgentFallback = app.userAgentFallback.replace(/ Electron\/\S+/, '').replace(/\(KHTML, like Gecko\) .*?Chrome\//, '(KHTML, like Gecko) Chrome/');
 
-let win = null;        // BaseWindow
-let shellView = null;  // WebContentsView running shell/index.html
-let overlayOpen = false;
-let shellReady = null; // resolves on the shell's first did-finish-load
-let barH = BAR_H;      // BAR_H, or BAR_H + BOOKMARKS_H while the bookmarks-bar setting is on
-let dock = null;       // WebContentsView running pages/chat.html?dock=1, made on first open
-let dockOpen = false;
-let ctx = null;        // the app-wide module context (set in whenReady; handlers read it at call time)
-let winProfile = null; // pass 4.5 stub: the one window's profile (the integrator keeps a window record per profile, 17.3.1)
-const wantBarH = () => { try { return (settings.get('bookmarks') || {}).bar ? BAR_H + BOOKMARKS_H : BAR_H; } catch { return BAR_H; } };
+let ctx = null;            // the app-wide module context (set in whenReady; handlers read it at call time)
+let first = null;          // the launch window's record (smoke, shot and e2e drive it)
+const windows = new Map(); // profile id -> W: { profile, win, shellView, tabs, dock, dockOpen, overlayOpen, barH, prompts, … }
+const Wof = P => (P && windows.get(P.id)) || null;
+/** The window the deprecated unscoped ctx calls use: the most recently focused profile's, else any open one. */
+const fallbackW = () => Wof(profiles.fallback()) || windows.values().next().value || null;
+/** Menu accelerators act on the focused window, else on the last-used profile's. */
+function focusedW() {
+  const f = BaseWindow.getFocusedWindow();
+  for (const W of windows.values()) if (W.win === f) return W;
+  return Wof(profiles.lastUsed()) || fallbackW();
+}
+const alive = W => !!W && !!W.win && !W.win.isDestroyed();
+const wantBarH = P => { try { return (settings.of(P).get('bookmarks') || {}).bar ? BAR_H + BOOKMARKS_H : BAR_H; } catch { return BAR_H; } };
+
+/** Opens P's window, or focuses it when it is open (never two windows for one profile). profiles.open unlocks first. */
+function openWindow(P) {
+  const W = Wof(P);
+  if (alive(W)) { if (!SMOKE && !SHOT) W.win.focus(); return W; }
+  return createWindow(P);
+}
 
 function createWindow(P) {
-  winProfile = P;
-  win = new BaseWindow({
-    width: 1280, height: 820, minWidth: 760, minHeight: 480,
-    backgroundColor: '#09090a', show: !SMOKE && !SHOT, title: 'dot',
+  const W = { profile: P, win: null, shellView: null, tabs: null, dock: null, dockOpen: false, overlayOpen: false, barH: BAR_H,
+    prompts: new Map(), shellReady: null, saveTimer: null, live: new Set(), pending: new Map() };
+  windows.set(P.id, W);
+  const n = windows.size - 1; // a second window opens a little down and right of the first
+  const win = W.win = new BaseWindow({
+    width: 1280, height: 820, minWidth: 760, minHeight: 480, ...(n ? { x: 80 + 28 * n, y: 60 + 28 * n } : {}),
+    backgroundColor: '#09090a', show: !SMOKE && !SHOT, title: 'dot · ' + P.name,
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 14 } } : {})
   });
 
-  shellView = new WebContentsView({
+  const shellView = W.shellView = new WebContentsView({
     webPreferences: { ...OFFSCREEN, preload: path.join(__dirname, 'preload-shell.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
   });
   shellView.setBackgroundColor('#00000000'); // the page paints only the bar; the rest is see-through for the overlay
   win.contentView.addChildView(shellView);
   const swc = shellView.webContents;
   profiles.tag(swc, P); // 17.3.2: every IPC resolves its profile from the sender
-  profiles.bindWindow(P, { profile: P, win, shellView });
   win.on('focus', () => profiles.setLast(P));
   swc.on('will-navigate', e => e.preventDefault());
   swc.on('will-redirect', e => e.preventDefault());
   swc.setWindowOpenHandler(() => ({ action: 'deny' }));
-  shellReady = new Promise(resolve => swc.on('did-finish-load', () => {
-    send('tabs:update', tabs.list());
-    send('tab:active', { id: tabs.activeId() });
-    for (const p of prompts.values()) send('prompt:ask', p.ask); // a reloaded bar shows what still waits
+  W.shellReady = new Promise(resolve => swc.on('did-finish-load', () => {
+    send(W, 'tabs:update', W.tabs.list());
+    send(W, 'tab:active', { id: W.tabs.activeId() });
+    for (const p of W.prompts.values()) send(W, 'prompt:ask', p.ask); // a reloaded bar shows what still waits
     resolve();
   }));
   // The bar's renderer died: a dead full-window overlay would block every click, so shrink it and bring the bar back.
   swc.on('render-process-gone', (_e, d) => {
-    if (d.reason === 'clean-exit' || !win || win.isDestroyed()) return;
-    overlayOpen = false;
-    layout();
+    if (d.reason === 'clean-exit' || !alive(W)) return;
+    W.overlayOpen = false;
+    layout(W);
     setImmediate(() => { if (!swc.isDestroyed()) swc.reload(); });
   });
   swc.loadFile(path.join(__dirname, 'shell', 'index.html')).catch(e => process.stderr.write(`shell load failed: ${e.message}\n`));
 
-  barH = wantBarH();
-  tabs.init({
-    win, barHeight: barH, viewPrefs: OFFSCREEN, profile: P,
-    spaceNames: spaces.NAMES, sessionFor: spaces.sessionFor,
-    onChange: s => { send('tabs:update', s); saveSoon(); },
+  W.barH = wantBarH(P);
+  const m = W.tabs = tabs.createManager({
+    win, barHeight: W.barH, viewPrefs: OFFSCREEN, profile: P, spaces: spaces.of(P),
+    onChange: s => { send(W, 'tabs:update', s); saveSoon(W); },
     onActive: id => {
-      send('tab:active', { id });
-      if (dockOpen && tabs.list().tabs.some(t => t.id === id && t.internal === 'chat')) setDock(false); // expanded: the chat tab replaces the panel
+      send(W, 'tab:active', { id });
+      if (W.dockOpen && m.list().tabs.some(t => t.id === id && t.internal === 'chat')) setDock(W, false); // expanded: the chat tab replaces the panel
     },
-    raiseShell: () => win.contentView.addChildView(shellView), // re-adding moves it to the top
-    onSlash: () => focusShell('command', '/'),
-    onVisit: v => history.add(v),
-    onTitle: v => history.title(v),
+    raiseShell: () => raiseShell(W), // re-adding moves it to the top
+    onSlash: () => focusShell(W, 'command', '/'),
+    onVisit: v => history.of(P).add(v),
+    onTitle: v => history.of(P).title(v),
     // autofill watches for sign-in forms; takeover's See mode records navigations and re-injects its recorder (17.6.6)
     onNavigated: (id, url) => { navExtras.onNavigated(id, url, P); autofill.onNavigated(id, url, P); takeover.onNavigated(id, url, P); },
     onHomeReady: id => startPage.apply(P, id), // 17.8.3: the profile's start-page prefs on every home load
     onContextMenu: (id, params) => navExtras.onContextMenu(id, params, P),
     onClosed: c => navExtras.onClosed(c, P)
   });
-  win.on('resize', layout);
+  m.setSearchTemplate(settings.of(P).searchTemplate()); // each window searches with its own profile's engine
+  profiles.bindWindow(P, W);
+  win.on('resize', () => layout(W));
   // 'close' fires for the red button and for Cmd+Q while the tabs are still alive
   win.on('close', () => {
-    clearTimeout(saveTimer); saveTimer = null;
-    saveSession();
-    try { history.flush(); } catch (e) { process.stderr.write(`history not saved: ${e.code || e.message}\n`); }
+    clearTimeout(W.saveTimer); W.saveTimer = null;
+    saveSession(W);
+    for (const mod of [history, bookmarks, chatStore]) {
+      try { if (mod.of.has(P.id)) { const s = mod.of(P); if (s.flush) s.flush(); } } catch (e) { process.stderr.write(`not saved: ${e.code || e.message}\n`); }
+    }
   });
-  layout();
-  // Per-space restore (14.6): each space gets its saved tabs and active tab, then the saved current space is shown.
-  const saved = tabSession.loadAll(app.getPath('userData'));
+  win.on('closed', () => closeWindow(W));
+  layout(W);
+  // Per-space restore (14.6, 17.3.7): each of the profile's spaces gets its saved tabs and active tab, then the saved current one.
+  const saved = tabSession.loadAll(P.dir, m.spaces.ids());
   for (const [space, list] of Object.entries(saved.spaces)) {
-    if (!spaces.isSpace(space) || !list.length) continue;
-    const ids = list.map(t => tabs.create({ url: t.url, activate: false, space, lazy: true })); // each loads when first shown
-    tabs.activate(ids[Math.max(0, list.findIndex(t => t.active))]);
+    if (!m.spaces.has(space) || !list.length) continue;
+    const ids = list.map(t => m.create({ url: t.url, activate: false, space, lazy: true })); // each loads when first shown
+    m.activate(ids[Math.max(0, list.findIndex(t => t.active))]);
   }
-  if (tabs.activeId() == null) tabs.create();
-  else tabs.setSpace(spaces.isSpace(saved.current) ? saved.current : spaces.NAMES[0]);
+  if (m.activeId() == null) m.create();
+  else m.setSpace(m.spaces.has(saved.current) ? saved.current : m.spaces.defaultId());
+  // what pass 4 read at launch, per profile now: its own keys, vault, chats and downloads list (each loads itself)
+  keys.loadProfile(P);
+  for (const mod of [vault, chatStore, downloads]) { try { mod.of(P); } catch (e) { process.stderr.write(`profile store not opened: ${e.code || e.message}\n`); } }
+  return W;
+}
+
+/** P's window is gone: its runs, cards, ghosts and tasks end, its pages close, and a locked profile locks again. */
+function closeWindow(W) {
+  const P = W.profile;
+  if (windows.get(P.id) === W) windows.delete(P.id);
+  for (const c of W.live) c.abort();
+  for (const resolve of [...W.pending.values()]) resolve(false);
+  for (const p of [...W.prompts.values()]) p.finish(p.ask.safe);
+  try { ghost.closeAll(P); } catch {}
+  try { takeover.endProfile(P); } catch {}
+  try { W.tabs.dispose(); } catch {}
+  for (const v of [W.shellView, W.dock]) { try { if (v && !v.webContents.isDestroyed()) v.webContents.close(); } catch {} }
+  profiles.unbindWindow(P);
 }
 
 // Tabs are saved shortly after every change, not only on close, so a crash or a force quit keeps them.
 const SAVE_MS = 1500;
-let saveTimer = null;
-function saveSession() {
-  try { tabSession.saveAll(app.getPath('userData'), tabs.listAll()); }
+function saveSession(W) {
+  try { tabSession.saveAll(W.profile.dir, W.tabs.listAll(), W.tabs.spaces.ids()); }
   catch (e) { process.stderr.write(`session not saved: ${e.code || e.message}\n`); }
 }
-function saveSoon() {
-  if (saveTimer || !win || win.isDestroyed()) return;
-  saveTimer = setTimeout(() => { saveTimer = null; if (win && !win.isDestroyed()) saveSession(); }, SAVE_MS);
+function saveSoon(W) {
+  if (W.saveTimer || !alive(W)) return;
+  W.saveTimer = setTimeout(() => { W.saveTimer = null; if (alive(W)) saveSession(W); }, SAVE_MS);
 }
 
-function layout() {
-  if (!win || win.isDestroyed()) return;
-  const [width, height] = win.getContentSize();
-  const right = dockOpen ? Math.min(DOCK_W, Math.floor(width / 2)) : 0;
-  shellView.setBounds({ x: 0, y: 0, width, height: overlayOpen ? height : barH });
-  tabs.setFrame({ barHeight: barH, right });
-  tabs.layout();
-  if (dock) dock.setBounds({ x: width - right, y: barH, width: right, height: Math.max(0, height - barH) });
+function layout(W) {
+  if (!alive(W)) return;
+  const [width, height] = W.win.getContentSize();
+  const right = W.dockOpen ? Math.min(DOCK_W, Math.floor(width / 2)) : 0;
+  W.shellView.setBounds({ x: 0, y: 0, width, height: W.overlayOpen ? height : W.barH });
+  W.tabs.setFrame({ barHeight: W.barH, right });
+  W.tabs.layout();
+  if (W.dock) W.dock.setBounds({ x: width - right, y: W.barH, width: right, height: Math.max(0, height - W.barH) });
 }
 
 /** The chat side panel beside the current page: the same chat page, docked (?dock=1), with the chat preload. */
-function setDock(open) {
-  if (open && !dock && win && !win.isDestroyed()) {
-    dock = new WebContentsView({ webPreferences: { ...OFFSCREEN, preload: path.join(__dirname, 'pages', 'preload-chat.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+function setDock(W, open) {
+  if (open && !W.dock && alive(W)) {
+    const dock = W.dock = new WebContentsView({ webPreferences: { ...OFFSCREEN, preload: path.join(__dirname, 'pages', 'preload-chat.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
     const wc = dock.webContents;
-    profiles.tag(wc, winProfile);
-    tabs.dockView('chat', wc); // its main frame passes the 'chat' sender check; ctx.sendTo('chat') reaches it
+    profiles.tag(wc, W.profile);
+    W.tabs.dockView('chat', wc); // its main frame passes the 'chat' sender check; ctx.sendTo('chat') reaches it
     wc.on('will-navigate', e => e.preventDefault());
     wc.on('will-redirect', e => e.preventDefault());
     wc.setWindowOpenHandler(() => ({ action: 'deny' })); // links in replies open through chat:open-link
     wc.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') setImmediate(() => { if (!wc.isDestroyed()) wc.reload(); }); });
     dock.setBackgroundColor('#09090a');
     dock.setVisible(false);
-    win.contentView.addChildView(dock);
-    raiseShell();
-    dockOpen = true;
-    layout(); // sized before the first load: an offscreen view (--shot) keeps the size it first rendered at
+    W.win.contentView.addChildView(dock);
+    raiseShell(W);
+    W.dockOpen = true;
+    layout(W); // sized before the first load: an offscreen view (--shot) keeps the size it first rendered at
     wc.loadURL(tabs.CHAT_URL + '?dock=1').catch(e => process.stderr.write(`chat panel load failed: ${e.message}\n`));
   }
-  dockOpen = !!open && !!dock;
-  if (dock) dock.setVisible(dockOpen);
-  layout();
-  if (dockOpen) dock.webContents.focus();
-  send('chat:update', { open: dockOpen });
-  return dockOpen;
+  W.dockOpen = !!open && !!W.dock;
+  if (W.dock) W.dock.setVisible(W.dockOpen);
+  layout(W);
+  if (W.dockOpen) W.dock.webContents.focus();
+  send(W, 'chat:update', { open: W.dockOpen });
+  return W.dockOpen;
 }
 
-function send(channel, data) {
-  if (shellView && !shellView.webContents.isDestroyed()) shellView.webContents.send(channel, data);
+// ---- main -> one window (W); the profile-bound ctx (17.2) uses these with its own window ----
+function send(W, channel, data) {
+  if (W && W.shellView && !W.shellView.webContents.isDestroyed()) W.shellView.webContents.send(channel, data);
 }
-
-/** main -> every open settings page (preload-internal events). */
-function sendInternal(channel, data) {
-  for (const wc of tabs.settingsContents()) wc.send(channel, data);
+/** main -> every open internal page of one kind ('settings'|'chat'|'import'|'ghosts') of W. */
+function sendTo(W, name, channel, data) {
+  if (W && W.tabs) for (const wc of W.tabs.internalContents(name)) if (!wc.isDestroyed()) wc.send(channel, data);
 }
-
-/** main -> every open internal page of one kind ('settings'|'chat'|'import'|'ghosts'); for chat/ghost/import events. */
-function sendTo(name, channel, data) {
-  for (const wc of tabs.internalContents(name)) if (!wc.isDestroyed()) wc.send(channel, data);
+/** Keep the shell view the topmost child (a ghost peek re-adds a ghost view, so it must raise the bar again). */
+function raiseShell(W) { if (alive(W) && W.shellView) W.win.contentView.addChildView(W.shellView); }
+function focusShell(W, target, text) {
+  if (!W || !W.shellView || W.shellView.webContents.isDestroyed()) return;
+  W.shellView.webContents.focus();
+  send(W, 'ui:focus', text ? { target, text } : { target });
 }
 
 /** A macOS notification (cap reached, key expiring, …). Tests never raise real notifications: they are only recorded. */
@@ -237,277 +285,257 @@ function notify({ title, body } = {}) {
   catch (e) { process.stderr.write(`notify failed: ${e.message}\n`); }
 }
 
-/** Keep the shell view the topmost child (pass-4 ghost peek re-adds a ghost view, so it must raise the bar again). */
-function raiseShell() { if (win && !win.isDestroyed() && shellView) win.contentView.addChildView(shellView); }
-
-function focusShell(target, text) {
-  if (!shellView || shellView.webContents.isDestroyed()) return;
-  shellView.webContents.focus();
-  send('ui:focus', text ? { target, text } : { target });
-}
-
 /**
- * Every handler: sender must be allowed; payload validated by fn; resolves { ok, ... } and never throws.
- * from: 'shell' (the bar), 'settings' (the main frame of a settings tab, tabs.isSettingsSender) or 'both'.
- * fn(payload, { from: 'shell'|'settings' }).
+ * Every handler: the sender's profile first (17.3.2): none, or locked and not unlocked -> forbidden. The from-check then
+ * runs against THAT profile's window only: 'shell' = its bar; an internal kind = its tabs' (and dock's) main frame of that
+ * page. from: 'shell' | 'settings' | 'chat' | 'import' | 'ghosts' | 'both' (= shell+settings) | an array of those.
+ * fn(payload, { from, profile, ctx: pctx }) resolves a Result and never throws.
  */
 function handle(channel, fn, from = 'shell') {
-  // from: 'shell' | 'settings' | 'chat' | 'import' | 'ghosts' | 'both' (= shell+settings) | an array of those.
   const froms = Array.isArray(from) ? from : from === 'both' ? ['shell', 'settings'] : [from];
   ipcMain.handle(channel, async (e, payload) => {
-    // pass 4.5 (17.3.2): the sender's profile first; the from-check then runs against that profile's window
-    // (stub: one window, so against the only shell view and tab manager). fn gets meta {from, profile, ctx: pctx}.
-    const profile = profiles.ofSender(e);
-    if (!profile) return { ok: false, error: 'forbidden' };
+    const P = profiles.ofSender(e);
+    if (!P || !profiles.isUnlocked(P)) return FORBIDDEN;
+    const W = windows.get(P.id);
+    if (!W || !W.tabs) return FORBIDDEN;
     let via = null;
     for (const f of froms) {
-      if (f === 'shell') { if (shellView && e.sender === shellView.webContents) { via = 'shell'; break; } }
-      else if (tabs.isInternalSender(e, f)) { via = f; break; } // 'settings'|'chat'|'import'|'ghosts'
+      if (f === 'shell') { if (e.sender === W.shellView.webContents) { via = 'shell'; break; } }
+      else if (W.tabs.isInternalSender(e, f)) { via = f; break; }
     }
-    if (!via) return { ok: false, error: 'forbidden' };
+    if (!via) return FORBIDDEN;
     const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
     if (KEY_GUARDED.has(channel) && Object.values(p).some(v => typeof v === 'string' && KEYISH.test(v))) return KEY_IN_TEXT;
-    try { return await fn(p, { from: via, profile, ctx: ctx ? ctx.forProfile(profile) : null }); }
+    try { return await fn(p, { from: via, profile: P, ctx: ctx.forProfile(P) }); }
     catch (err) { return { ok: false, error: CODES.has(err && err.code) ? err.code : 'internal', message: String(err && err.message || err) }; }
+    finally { if (channel.startsWith('profiles:')) for (const x of windows.values()) if (alive(x)) x.win.setTitle('dot · ' + x.profile.name); }
   });
 }
 
-// ---- prompts in the bar (14.2): downloads and permissions ask through here ----
+// ---- prompts in the bar (14.2): downloads, permissions, caps, logins and takeover requests ask through here ----
 let promptSeq = 0;
-const prompts = new Map(); // id -> { ids: string[], finish(choice) }
 /**
- * Shows a prompt card in the bar and resolves to the chosen choice id. Never rejects. Resolves to req.safe after
- * PROMPT_TIMEOUT_MS (or opts.timeoutMs) on screen, or when opts.signal aborts. The bar shows the oldest card first, so a
- * card's time starts when it reaches the screen; opts.onShow() runs then. timeoutMs 0 = no timeout (pass 4.5: the
- * takeover-request card waits for the owner, 17.6.2).
- * @param {{kind:'download'|'permission', origin:string, text:string, choices:{id:string,label:string}[], safe:string}} req
+ * Shows a prompt card in W's bar and resolves to the chosen choice id. Never rejects. Resolves to req.safe after
+ * PROMPT_TIMEOUT_MS (or opts.timeoutMs) on screen, when opts.signal aborts, or at once when W is gone. The bar shows the
+ * oldest card first, so a card's time starts when it reaches the screen; opts.onShow() runs then. timeoutMs 0 = no
+ * timeout (the takeover-request card waits for the owner, 17.6.2).
+ * @param {{kind:string, origin:string, text:string, choices:{id:string,label:string}[], safe:string}} req
  * @param {{signal?:AbortSignal, timeoutMs?:number, onShow?:()=>void}} [opts]
  * @returns {Promise<string>}
  */
-function prompt(req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow } = {}) {
+function prompt(W, req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow } = {}) {
+  if (!alive(W)) return Promise.resolve(req.safe);
   return new Promise(resolve => {
     const id = 'p' + (++promptSeq);
     const onAbort = () => finish(req.safe);
     let timer = null, started = false;
     function finish(choice) {
-      if (!prompts.has(id)) return;
-      prompts.delete(id); clearTimeout(timer);
+      if (!W.prompts.has(id)) return;
+      W.prompts.delete(id); clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', onAbort);
-      send('prompt:settled', { id, choice });
+      send(W, 'prompt:settled', { id, choice });
       resolve(choice);
-      startPromptClock();
+      startPromptClock(W);
     }
     const ask = { id, kind: req.kind, origin: String(req.origin), text: String(req.text),
       choices: req.choices.map(c => ({ id: String(c.id), label: String(c.label) })), safe: String(req.safe) };
     // the bar shows one card at a time, oldest first: each card's time runs only while it is the one on screen
-    prompts.set(id, { ids: req.choices.map(c => c.id), finish, ask, start() {
+    W.prompts.set(id, { ids: req.choices.map(c => c.id), finish, ask, start() {
       if (started) return;
       started = true;
       if (timeoutMs > 0) timer = setTimeout(onAbort, timeoutMs);
       if (onShow) onShow();
     } });
     if (signal) { if (signal.aborted) return onAbort(); signal.addEventListener('abort', onAbort, { once: true }); }
-    send('prompt:ask', ask);
-    startPromptClock();
+    send(W, 'prompt:ask', ask);
+    startPromptClock(W);
   });
 }
-/** Starts the timeout of the card the bar shows now (the oldest one waiting). */
-function startPromptClock() { const head = prompts.values().next().value; if (head) head.start(); }
+/** Starts the timeout of the card W's bar shows now (the oldest one waiting). */
+function startPromptClock(W) { const head = W.prompts.values().next().value; if (head) head.start(); }
 
 const BAD = { ok: false, error: 'bad-input' };
 const str = v => (typeof v === 'string' ? v.trim().slice(0, MAX_STR) : null);
 const posInt = v => (Number.isInteger(v) && v > 0 ? v : null);
 const normCmd = s => s.trim().toLowerCase().replace(/\s+/g, ' ');
 
-// ---- agent wiring ----
+// ---- agent wiring (one request at a time per profile: agent.js; runs, confirms and stop per window) ----
 let runSeq = 0;
-const pending = new Map(); // confirm id -> resolve(boolean)
-const live = new Set();    // AbortController per running ask/do
 
-/** args: already-validated fields for the agent function (question, others, goal). */
-async function agentCall(fn, args) {
-  await keys.ready;
-  const runId = ++runSeq;
+/** args: already-validated fields for the agent function (question, others, goal). The run is P's, in W. */
+async function agentCall(W, P, fn, args) {
+  await keys.readyFor(P);
+  const runId = ++runSeq, m = W.tabs;
   let n = 0;
-  const log = e => send('agent:log', { runId, at: Date.now(), kind: e.kind, text: String(e.text ?? '') });
-  const runTab = tabs.activeId(); // the run stays bound to the tab active at the start, even if the user switches
+  const log = e => send(W, 'agent:log', { runId, at: Date.now(), kind: e.kind, text: String(e.text ?? '') });
+  const runTab = m.activeId(); // the run stays bound to the tab active at the start, even if the user switches
   const confirm = req => new Promise(resolve => {
     const id = `${runId}:${++n}`;
-    const timer = setTimeout(() => { pending.delete(id); resolve(false); }, CONFIRM_TIMEOUT_MS);
-    pending.set(id, ok => { clearTimeout(timer); pending.delete(id); resolve(ok); });
+    const timer = setTimeout(() => { W.pending.delete(id); resolve(false); }, CONFIRM_TIMEOUT_MS);
+    W.pending.set(id, ok => { clearTimeout(timer); W.pending.delete(id); resolve(ok); });
     // asked while another tab (or space) is on screen: name the tab the answer is for
-    const t = runTab !== tabs.activeId() && tabs.listAll().spaces[tabs.spaceOf(runTab)]?.tabs.find(x => x.id === runTab);
-    const where = t ? `in ${t.space} · ${String(t.title).slice(0, 60)} · ` : '';
-    send('agent:confirm', { id, runId, action: req.action, target: String(req.target ?? ''), reason: where + String(req.reason ?? '') });
+    const t = runTab !== m.activeId() && m.listAll().spaces[m.spaceOf(runTab)]?.tabs.find(x => x.id === runTab);
+    const where = t ? `in ${m.spaces.labelOf(t.space) || t.space} · ${String(t.title).slice(0, 60)} · ` : '';
+    send(W, 'agent:confirm', { id, runId, action: req.action, target: String(req.target ?? ''), reason: where + String(req.reason ?? '') });
   });
-  const page = tabs.pageFor(runTab);
+  const page = m.pageFor(runTab);
   const ctrl = new AbortController();
-  live.add(ctrl);
+  W.live.add(ctrl);
   const stopped = () => { log({ kind: 'info', text: 'stopped' }); return { ok: false, runId, error: 'stopped', message: 'stopped' }; };
   try {
-    const r = await fn({ ...args, page, log, confirm, signal: ctrl.signal });
+    const r = await fn({ ...args, page, log, confirm, signal: ctrl.signal, profile: P, tabId: runTab });
     // the log line goes out before the invoke resolves: the shell drops log lines after that
     return r && r.error === 'stopped' ? stopped() : { ...r, runId };
   } catch (err) {
     return ctrl.signal.aborted ? stopped() : { ok: false, runId, error: 'internal', message: String(err && err.message || err) };
-  } finally { live.delete(ctrl); }
+  } finally { W.live.delete(ctrl); }
 }
 
-/** Aborts every running ask/do and answers every open confirm with "no". Does not stop page loads. */
-function stopAgent() {
-  const stopped = live.size > 0;
-  for (const c of live) c.abort();
-  for (const resolve of [...pending.values()]) resolve(false);
+/** Aborts every running ask/do of W and answers its open confirms with "no". Does not stop page loads. */
+function stopAgent(W) {
+  const stopped = W.live.size > 0;
+  for (const c of W.live) c.abort();
+  for (const resolve of [...W.pending.values()]) resolve(false);
   return { ok: true, stopped };
 }
 
-// Key slots (14.8): 'anthropic' or 'openai-compatible@<origin>'; the environment key counts for anthropic only.
-const keyFor = slot => (!slot || slot === 'anthropic' ? process.env.ANTHROPIC_API_KEY || keys.get('anthropic') : keys.get(slot)) || null;
-const keySet = slot => !!keyFor(slot);
-/** provider omitted = the current one; an unknown provider gives null. */
-const slotFor = provider => (provider === undefined ? agent.keySlot() : typeof provider === 'string' ? (providers.slotOf(provider) || agent.keySlot(provider)) : null);
-const BAD_KEY = { ok: false, error: 'bad-input', message: 'that does not look like an API key' };
+/** provider omitted = P's current one; an unknown provider gives null. Key slots: 'anthropic' or 'openai-compatible@<origin>'. */
+const slotFor = (provider, P) => (provider === undefined ? agent.keySlot(undefined, P)
+  : typeof provider === 'string' ? (providers.slotOf(provider) || agent.keySlot(provider, P)) : null);
 
 function registerIpc() {
-  handle('tabs:new', ({ url }) => {
-    if (url == null) return { ok: true, id: tabs.create() };
+  const M = ({ profile }) => Wof(profile).tabs; // the sender's window's tab manager (handle() made sure it exists)
+  handle('tabs:new', ({ url }, meta) => {
+    const m = M(meta);
+    if (url == null) return { ok: true, id: m.create() };
     const input = str(url);
     if (input == null) return BAD;
-    const n = tabs.normalizeInput(input);
-    return n.ok ? { ok: true, id: tabs.create({ url: n.url }) } : n;
+    const n = m.normalizeInput(input);
+    return n.ok ? { ok: true, id: m.create({ url: n.url }) } : n;
   });
-  handle('tabs:close', ({ id }) => (posInt(id) ? (tabs.close(id) ? { ok: true } : { ok: false, error: 'no-tab' }) : BAD));
-  handle('tabs:activate', ({ id }) => (posInt(id) ? (tabs.activate(id) ? { ok: true } : { ok: false, error: 'no-tab' }) : BAD));
+  handle('tabs:close', ({ id }, meta) => (posInt(id) ? (M(meta).close(id) ? { ok: true } : { ok: false, error: 'no-tab' }) : BAD));
+  handle('tabs:activate', ({ id }, meta) => (posInt(id) ? (M(meta).activate(id) ? { ok: true } : { ok: false, error: 'no-tab' }) : BAD));
 
-  handle('nav:go', ({ input }) => {
-    const s = str(input);
+  handle('nav:go', ({ input }, meta) => {
+    const m = M(meta), s = str(input);
     if (s == null) return BAD;
-    const n = tabs.normalizeInput(s);
+    const n = m.normalizeInput(s);
     if (!n.ok) return n;
-    if (!tabs.navigate(tabs.activeId(), n.url)) return { ok: false, error: 'no-tab' };
-    const wc = tabs.wcOf(tabs.activeId());
+    if (!m.navigate(m.activeId(), n.url)) return { ok: false, error: 'no-tab' };
+    const wc = m.wcOf(m.activeId());
     if (wc) wc.focus(); // the keyboard goes to the page (space, arrows, PageDown scroll it), as after a tab switch
     return { ok: true, url: n.home ? tabs.HOME_LABEL : n.url };
   });
-  for (const [ch, fn] of [['nav:back', tabs.back], ['nav:forward', tabs.forward], ['nav:reload', tabs.reload]]) {
-    handle(ch, () => (fn(tabs.activeId()) ? { ok: true } : { ok: false, error: 'no-tab' }));
+  for (const [ch, name] of [['nav:back', 'back'], ['nav:forward', 'forward'], ['nav:reload', 'reload']]) {
+    handle(ch, (_p, meta) => { const m = M(meta); return m[name](m.activeId()) ? { ok: true } : { ok: false, error: 'no-tab' }; });
   }
 
-  handle('home:command', async ({ text }) => {
-    const t = str(text);
+  // The start page's commands (17.8.2): a hidden one (not a dashboard, Show in bar off) is refused, nothing driven.
+  handle('home:command', async ({ text }, meta) => {
+    const m = M(meta), P = meta.profile, t = str(text);
     if (!t) return BAD;
-    const space = normCmd(t).slice(1);
-    if (space !== 'home' && spaces.isSpace(space)) tabs.setSpace(space); // /work, /personal, /studio also switch space (14.6)
-    const tabId = tabs.homeTab({ create: true });
-    tabs.activate(tabId);
-    const match = (await tabs.homeState(tabId)).commands.find(c => normCmd(c.c) === normCmd(t));
+    const known = await m.homeState(m.homeTab() ?? m.create({ activate: false }));
+    const match = known.commands.find(c => normCmd(c.c) === normCmd(t));
     if (!match) return { ok: false, error: 'unknown-command' };
-    await tabs.homeRun(tabId, match.c); // the page's own canonical spelling
-    return { ok: true, tabId, state: await tabs.homeState(tabId) };
+    if (!startPage.isCore(match.c) && !commandSources.showInBar(P, startPage.SOURCE_ID)) return { ok: false, error: 'hidden-command', message: startPage.HINT };
+    // /work, /personal, /studio first switch to the profile's space of that id or name, if there is one (17.3.7)
+    const word = normCmd(match.c).slice(1), space = startPage.isCore(match.c) && word !== 'home' ? m.spaces.resolve(word) : null;
+    if (space) m.setSpace(space);
+    const tabId = m.homeTab({ create: true });
+    m.activate(tabId);
+    await m.homeRun(tabId, match.c); // the page's own canonical spelling
+    return { ok: true, tabId, state: await m.homeState(tabId) };
   });
-  handle('home:state', async () => {
-    const tabId = tabs.homeTab();
+  handle('home:state', async (_p, meta) => {
+    const m = M(meta), tabId = m.homeTab();
     if (tabId == null) return { ok: false, error: 'no-home' };
-    return { ok: true, tabId, state: await tabs.homeState(tabId) };
+    return { ok: true, tabId, state: await m.homeState(tabId) };
   });
 
   // "@2" / "@github" pull other tabs of this space into /ask (14.8): at most 4, never the active one, never internal pages
-  handle('agent:ask', ({ question }) => {
-    const q = str(question);
+  handle('agent:ask', ({ question }, meta) => {
+    const m = M(meta), q = str(question);
     if (!q) return BAD;
-    const m = agent.parseMentions(q), here = tabs.activeId();
-    const ids = [...new Set(m.refs.map(tabs.resolveRef))].filter(id => id != null && id !== here).slice(0, 4);
-    return agentCall(agent.ask, { question: m.question.trim() || q, others: ids.map(tabs.pageFor).filter(Boolean) });
+    const mt = agent.parseMentions(q), here = m.activeId();
+    const ids = [...new Set(mt.refs.map(m.resolveRef))].filter(id => id != null && id !== here).slice(0, 4);
+    return agentCall(Wof(meta.profile), meta.profile, agent.ask, { question: mt.question.trim() || q, others: ids.map(m.pageFor).filter(Boolean) });
   });
-  handle('agent:do', ({ goal }) => { const g = str(goal); return g ? agentCall(agent.run, { goal: g }) : BAD; });
-  handle('agent:tldr', () => agentCall(agent.tldr, {}));
-  handle('agent:stop', () => stopAgent());
-  handle('agent:confirm-reply', ({ id, ok }) => {
+  handle('agent:do', ({ goal }, meta) => { const g = str(goal); return g ? agentCall(Wof(meta.profile), meta.profile, agent.run, { goal: g }) : BAD; });
+  handle('agent:tldr', (_p, meta) => agentCall(Wof(meta.profile), meta.profile, agent.tldr, {}));
+  handle('agent:stop', (_p, meta) => stopAgent(Wof(meta.profile)));
+  handle('agent:confirm-reply', ({ id, ok }, meta) => {
     if (!str(id) || typeof ok !== 'boolean') return BAD;
-    const resolve = pending.get(id);
+    const resolve = Wof(meta.profile).pending.get(id);
     if (!resolve) return { ok: false, error: 'unknown-id' };
     resolve(ok);
     return { ok: true };
   });
 
-  // The shell and the settings page only ever learn whether a key is set; the key never comes back, not even in an error.
-  handle('keys:status', async ({ provider }) => {
-    await keys.ready;
-    const slot = slotFor(provider);
-    return slot ? { ok: true, set: keySet(slot), ...(keys.locked() ? { locked: true } : {}) } : BAD; // locked: the Keychain would not unlock keys.bin
-  }, 'both');
-  handle('keys:set', async ({ key, provider }) => {
-    const k = typeof key === 'string' ? key.trim() : '';
-    if (k.length < 20 || k.length > 512 || !/^[\x21-\x7e]+$/.test(k)) return BAD_KEY;
-    const slot = slotFor(provider);
-    if (!slot) return BAD;
-    try { await keys.set(k, slot); }
-    catch (e) {
-      return e && e.code === 'no-keychain' ? { ok: false, error: 'no-keychain', message: 'the macOS Keychain is not available' }
-        : e && e.code === 'locked' ? { ok: false, error: 'no-keychain', message: e.message }
-          : { ok: false, error: 'internal', message: 'the key could not be saved' };
-    }
-    return { ok: true, set: true };
-  }, 'both');
-  handle('keys:clear', async ({ provider }) => {
-    const slot = slotFor(provider);
-    if (!slot) return BAD;
-    try { await keys.clear(slot); }
-    catch (e) { return e && e.code === 'locked' ? { ok: false, error: 'no-keychain', message: e.message } : { ok: false, error: 'internal', message: 'the stored key could not be removed' }; }
-    return { ok: true, set: keySet(slot) };
-  }, 'both');
-
-  handle('prompt:reply', ({ id, choice }) => {
-    const p = typeof id === 'string' ? prompts.get(id) : null;
+  handle('prompt:reply', ({ id, choice }, meta) => {
+    const p = typeof id === 'string' ? Wof(meta.profile).prompts.get(id) : null;
     if (!p) return { ok: false, error: 'unknown-id' };
     if (!p.ids.includes(choice)) return BAD;
     p.finish(choice);
     return { ok: true };
   });
-  handle('settings:open', () => ({ ok: true, id: tabs.openSettings() }));
-  // pass 4 (ARCHITECTURE.md 16.9): /chat and the bar's chat icon open the side panel beside the page; its "expand"
-  // (chat:expand) opens the full dot://chat tab, which then replaces the panel.
-  handle('chat:open', () => ({ ok: true, open: setDock(true) }));
-  handle('chat:toggle', () => ({ ok: true, open: setDock(!dockOpen) }));
-  handle('import:open', () => ({ ok: true, id: tabs.openImport() }), ['shell', 'settings']);
+  // section (optional): 'profiles' | 'startpage', the settings page scrolls there (its #hash)
+  handle('settings:open', async ({ section }, meta) => {
+    if (section !== undefined && !SECTIONS.has(section)) return BAD;
+    const m = M(meta), id = m.openSettings();
+    if (section) {
+      const wc = m.wcOf(id);
+      if (wc) {
+        const go = () => wc.executeJavaScript(`location.hash = ${JSON.stringify('#' + section)}`).catch(() => {});
+        if (wc.isLoading() || !wc.getURL()) wc.once('did-finish-load', go); else go();
+      }
+    }
+    return { ok: true, id };
+  });
+  // pass 4 (16.9): /chat and the bar's chat icon open the side panel beside the page; its "expand" (chat:expand) opens
+  // the full dot://chat tab, which then replaces the panel.
+  handle('chat:open', (_p, meta) => ({ ok: true, open: setDock(Wof(meta.profile), true) }));
+  handle('chat:toggle', (_p, meta) => { const W = Wof(meta.profile); return { ok: true, open: setDock(W, !W.dockOpen) }; });
+  handle('import:open', (_p, meta) => ({ ok: true, id: M(meta).openImport() }), ['shell', 'settings']);
 
-  handle('ui:overlay', ({ open }) => {
+  handle('ui:overlay', ({ open }, meta) => {
     if (typeof open !== 'boolean') return BAD;
-    overlayOpen = open;
-    layout();
+    const W = Wof(meta.profile);
+    W.overlayOpen = open;
+    layout(W);
     return { ok: true };
   });
 }
 
 function buildMenu() {
-  const onActive = fn => () => { const id = tabs.activeId(); if (id != null) fn(id); };
+  const on = fn => () => { const W = focusedW(); if (W) fn(W, W.profile); };
+  const onActive = fn => on(W => { const id = W.tabs.activeId(); if (id != null) fn(W, id); });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
     { role: 'editMenu' }, // copy/paste need it on macOS
     {
       label: 'Tab',
       submenu: [
-        { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: () => { if (win) { tabs.create(); focusShell('command'); } } },
-        { label: 'Reopen Closed Tab', accelerator: 'CmdOrCtrl+Shift+T', click: () => navExtras.reopen() },
-        { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: onActive(tabs.close) },
-        { label: 'Open Location', accelerator: 'CmdOrCtrl+L', click: () => focusShell('address') },
-        { label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', click: onActive(id => bookmarks.bookmarkActive(id)) }, // pass 4 (ARCHITECTURE.md 16)
-        { label: 'Reload Page', accelerator: 'CmdOrCtrl+R', click: onActive(tabs.reload) } // not role:'reload', which reloads the shell
+        { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: on(W => { W.tabs.create(); focusShell(W, 'command'); }) },
+        { label: 'Reopen Closed Tab', accelerator: 'CmdOrCtrl+Shift+T', click: on((_W, P) => navExtras.reopen(P)) },
+        { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: onActive((W, id) => W.tabs.close(id)) },
+        { label: 'Open Location', accelerator: 'CmdOrCtrl+L', click: on(W => focusShell(W, 'address')) },
+        { label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', click: onActive((W, id) => bookmarks.of(W.profile).bookmarkActive(id)) },
+        { label: 'Reload Page', accelerator: 'CmdOrCtrl+R', click: onActive((W, id) => W.tabs.reload(id)) } // not role:'reload', which reloads the shell
       ]
     },
     {
       label: 'Page',
       submenu: [
-        { label: 'Find…', accelerator: 'CmdOrCtrl+F', click: () => focusShell('find') },
+        { label: 'Find…', accelerator: 'CmdOrCtrl+F', click: on(W => focusShell(W, 'find')) },
         { type: 'separator' },
-        { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => navExtras.zoom('in') },
-        { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', visible: false, acceleratorWorksWhenHidden: true, click: () => navExtras.zoom('in') },
-        { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => navExtras.zoom('out') },
-        { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => navExtras.zoom('reset') },
+        { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: on((_W, P) => navExtras.zoom('in', P)) },
+        { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', visible: false, acceleratorWorksWhenHidden: true, click: on((_W, P) => navExtras.zoom('in', P)) },
+        { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: on((_W, P) => navExtras.zoom('out', P)) },
+        { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: on((_W, P) => navExtras.zoom('reset', P)) },
         { type: 'separator' },
-        { label: 'Developer Tools', accelerator: 'Alt+CmdOrCtrl+I', click: () => navExtras.devtools() },
+        { label: 'Developer Tools', accelerator: 'Alt+CmdOrCtrl+I', click: on((_W, P) => navExtras.devtools(P)) },
         { type: 'separator' },
-        { label: 'Settings', click: () => { if (win) tabs.openSettings(); } } // no accelerator: pass 3 adds only the listed shortcuts
+        { label: 'Settings', click: on(W => W.tabs.openSettings()) } // no accelerator: pass 3 adds only the listed shortcuts
       ]
     }
   ]));
@@ -521,37 +549,39 @@ function report(obj) {
   process.stdout.write(JSON.stringify(obj) + '\n', () => app.exit(obj.ok ? 0 : 1)); // macOS pipes are async: flush before exit
 }
 
-function runSmoke() {
+function runSmoke(W) {
   const checks = { shell: false, preload: false, home: false, dotRun: false, barH: false };
   const finish = (ok, error) => report(ok ? { ok, checks } : { ok, checks, error });
   setTimeout(() => finish(false, 'timeout'), SMOKE_TIMEOUT_MS);
+  const S = js => W.shellView.webContents.executeJavaScript(js);
   (async () => {
-    await shellReady;
+    await W.shellReady;
     // did-finish-load alone passes even when shell.js throws; also require that it rendered a tab
     for (let i = 0; i < 40 && !checks.shell; i++) {
-      checks.shell = await shellView.webContents.executeJavaScript("document.querySelectorAll('#tabs .tab').length > 0") === true;
+      checks.shell = await S("document.querySelectorAll('#tabs .tab').length > 0") === true;
       if (!checks.shell) await new Promise(r => setTimeout(r, 50));
     }
-    checks.preload = await shellView.webContents.executeJavaScript("typeof window.dot?.nav?.go === 'function'") === true;
-    // --bar-h matches BAR_H, and the command box sits in row 2: below the address field, inside the bar
-    checks.barH = await shellView.webContents.executeJavaScript(`(() => {
+    checks.preload = await S("typeof window.dot?.nav?.go === 'function'") === true;
+    // --bar-h matches the bar, and the command box sits in row 2: below the address field, inside the bar
+    checks.barH = await S(`(() => {
       const c = document.querySelector('#cmd')?.getBoundingClientRect(), a = document.querySelector('#address')?.getBoundingClientRect();
-      return getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim() === '${barH}px'
-        && !!c && !!a && c.height > 0 && c.top >= a.bottom && c.bottom <= ${barH};
+      return getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim() === '${W.barH}px'
+        && !!c && !!a && c.height > 0 && c.top >= a.bottom && c.bottom <= ${W.barH};
     })()`) === true;
-    const state = await tabs.homeState(tabs.homeTab());
+    const state = await W.tabs.homeState(W.tabs.homeTab({ create: true }));
     checks.home = true;
     checks.dotRun = !!state && Array.isArray(state.commands) && state.commands.length > 0;
     finish(Object.values(checks).every(Boolean), 'check-failed');
   })().catch(e => { process.stderr.write(`smoke: ${e.message}\n`); finish(false, e.code || 'error'); });
 }
 
-function runShot() {
+function runShot(W) {
   const fail = e => report({ ok: false, error: String(e && e.message || e) });
   setTimeout(() => fail('timeout'), SHOT_TIMEOUT_MS);
-  shellReady
-    .then(() => require('./shot').run({ win, shellView, tabs, agent, layout, focusShell, stopAgent, barH: BAR_H, dir: SHOT_DIR,
-      prompt, setDock, dockView: () => dock }))
+  W.shellReady
+    .then(() => require('./shot').run({ win: W.win, shellView: W.shellView, tabs: W.tabs, agent, layout: () => layout(W),
+      focusShell: (t, x) => focusShell(W, t, x), stopAgent: () => stopAgent(W), barH: BAR_H, dir: SHOT_DIR,
+      prompt: (req, o) => prompt(W, req, o), setDock: open => setDock(W, open), dockView: () => W.dock, profile: W.profile }))
     .then(({ scale, files }) => report({ ok: true, scale, files }), fail);
 }
 
@@ -560,19 +590,20 @@ const DATA_NAMES = { 'usage.json': 'spend counters', 'usage-caps.json': 'spendin
   'key-meta.json': 'key expiry dates', 'settings.json': 'settings', 'bookmarks.json': 'bookmarks', 'history.json': 'history',
   'permissions.json': 'site permissions', 'mcp-agents.json': 'outside-agent approvals',
   'profiles.json': 'profile list', 'profile.json': 'profile details', 'spaces.json': 'spaces', 'start-page.json': 'start-page settings' }; // pass 4.5
-function reportDamaged() {
+function reportDamaged(W) {
   providers.cache(); // models.json is read lazily: read it now, so a damaged one is told with the rest
   const lost = [...require('./store').readJson.damaged].map(f => DATA_NAMES[f] || f);
   if (!lost.length) return;
   const names = lost.length > 1 ? `${lost.slice(0, -1).join(', ')} and ${lost.at(-1)}` : lost[0];
   const what = `your saved ${names} could not be read, so ${lost.length > 1 ? 'they' : 'it'} started fresh · a copy was kept as .bad · check settings`;
   notify({ title: 'Dot · saved data', body: what[0].toUpperCase() + what.slice(1) });
-  shellReady.then(() => prompt({ kind: 'data', origin: 'Dot', text: what,
+  W.shellReady.then(() => prompt(W, { kind: 'data', origin: 'Dot', text: what,
     choices: [{ id: 'settings', label: 'open settings' }, { id: 'dismiss', label: 'dismiss' }], safe: 'dismiss' }))
-    .then(c => { if (c === 'settings') tabs.openSettings(); }).catch(() => {});
+    .then(c => { if (c === 'settings' && alive(W)) W.tabs.openSettings(); }).catch(() => {});
 }
 
 app.whenReady().then(async () => {
+  if (!SOLE) return;
   if (SHOT && !SHOT_DIR) return report({ ok: false, error: 'usage: electron . --shot <dir>' });
   const userData = app.getPath('userData');
   // pass 4.5 (17.5): the one-time, verified move of pass-3/4 data into the first profile, before any store reads a file.
@@ -584,44 +615,73 @@ app.whenReady().then(async () => {
     require('electron').dialog.showErrorBox('Dot could not update its saved data', `Nothing was changed. Dot will quit; try again, and if it keeps failing keep this message: ${why}`);
     return app.exit(1);
   }
-  profiles.init(userData);
-  // stub: the one profile; the integrator opens PROFILE_ARG (if known) else profiles.lastUsed(), after Touch ID when locked
-  const firstProfile = (PROFILE_ARG && profiles.get(PROFILE_ARG)) || profiles.lastUsed();
-  // The default session holds only the shell and the settings page: nothing is allowed, nothing downloads.
-  // Web tabs use their space's session (spaces.sessionFor), set up by the modules' onSession hooks.
+  // The default session holds only the shells and internal pages: nothing is allowed, nothing downloads.
+  // Web tabs use their profile's space sessions (spaces.of(P).sessionFor), set up by the modules' onSession hooks.
   const allowed = new Set(['fullscreen', 'clipboard-sanitized-write']);
   session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(allowed.has(perm)));
   session.defaultSession.setPermissionCheckHandler((_wc, perm) => allowed.has(perm));
   session.defaultSession.on('will-download', e => e.preventDefault());
-  agent.setKeySource(keyFor); // called with a slot; the environment wins for anthropic
-  keys.load(userData); // not awaited; ask, do and keys:status wait for keys.ready
-  settings.init(userData);
-  tabs.setSearchTemplate(settings.searchTemplate());
-  settings.onChange(key => {
-    if (key === 'search') tabs.setSearchTemplate(settings.searchTemplate());
-    if (key === 'bookmarks' && wantBarH() !== barH) { barH = wantBarH(); layout(); } // the bar re-reads bookmarks:list itself
-    if (key === 'ai' || key === 'ai.mode') send('usage:update', { ...usage.report(), mode: providers.mode() }); // the bar's free/paid
+
+  // The module context (17.2). ctx.root is the userData root (shared stores); ctx.forProfile(P) is the profile-bound
+  // context (userData = P.dir; send/prompt/… bound to P's window, no-ops while it is closed) that handlers get as
+  // meta.ctx. The unscoped send/prompt/… are deprecated: they go to the fallback profile's window.
+  const pctxs = new Map();
+  ctx = { app, userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
+    send: (ch, d) => send(fallbackW(), ch, d),
+    sendInternal: (ch, d) => sendTo(fallbackW(), 'settings', ch, d),
+    sendTo: (name, ch, d) => sendTo(fallbackW(), name, ch, d),
+    focusShell: (t, x) => focusShell(fallbackW(), t, x),
+    prompt: (req, o) => prompt(fallbackW(), req, o),
+    raiseShell: () => raiseShell(fallbackW()),
+    win: () => { const W = fallbackW(); return alive(W) ? W.win : null; },
+    forProfile: P => {
+      if (!pctxs.has(P.id)) {
+        const W = () => Wof(P);
+        pctxs.set(P.id, { ...ctx, profile: P, userData: P.dir, dir: P.dir,
+          send: (ch, d) => send(W(), ch, d),
+          sendInternal: (ch, d) => sendTo(W(), 'settings', ch, d),
+          sendTo: (name, ch, d) => sendTo(W(), name, ch, d),
+          focusShell: (t, x) => focusShell(W(), t, x),
+          prompt: (req, o) => prompt(W(), req, o),
+          raiseShell: () => raiseShell(W()),
+          win: () => { const w = W(); return alive(w) ? w.win : null; } });
+      }
+      return pctxs.get(P.id);
+    } };
+  // profiles first: it knows test mode (its Trash is a folder inside userData) before init empties the Trash queue
+  profiles.register(ctx);
+  await profiles.init(userData);
+  profiles.setOpener(async P => { openWindow(P); });
+  agent.setKeySource((slot, P) => keys.keyFor(slot, P)); // P's own key, else the shared one; the environment wins for anthropic
+  keys.load(userData); // the shared keys, not awaited; ask, do and keys:status wait for keys.readyFor(P)
+  settings.onAnyChange((P, key) => {
+    const W = Wof(P);
+    if (!W) return;
+    if (key === 'search') W.tabs.setSearchTemplate(settings.of(P).searchTemplate());
+    if (key === 'bookmarks' && wantBarH(P) !== W.barH) { W.barH = wantBarH(P); layout(W); } // the bar re-reads bookmarks:list itself
+    if (key === 'ai') send(W, 'usage:update', { ...usage.report(P), mode: providers.mode(P) }); // the bar's free/paid
   });
   registerIpc();
   // Every module registers before the first window: session hooks must exist before the first space session.
-  // pass 4.5 (17.2): ctx.root is the userData root (shared stores); ctx.forProfile(P) is the profile-bound context
-  // (userData = P.dir, send/prompt/… bound to P's window) that handlers get as meta.ctx. The unscoped send/prompt/… stay
-  // for unconverted callers, bound to the fallback profile's window (deprecated).
-  const pctxs = new Map();
-  ctx = { app, userData, root: userData, isTest: SMOKE || SHOT, handle, send, sendInternal, sendTo, focusShell, prompt, notify, raiseShell,
-    win: () => win, profiles,
-    // stub: one window, so every profile-bound call goes to it; the integrator binds each to its profile's window record
-    forProfile: P => { if (!pctxs.has(P.id)) pctxs.set(P.id, { ...ctx, profile: P, userData: P.dir, dir: P.dir }); return pctxs.get(P.id); } };
-  for (const m of [profiles, spaces, permissions, downloads, blocker, history, navExtras, privacy, agent, settings,
-    // pass 4 (ARCHITECTURE.md 16): registered after the pass-3 modules; mcpServer skips its socket in test mode.
+  for (const m of [spaces, permissions, downloads, blocker, history, navExtras, privacy, agent, settings,
     providers, usage, chatStore, ghost, vault, autofill, onepassword, bookmarks, agentsRegistry, importers, mcpServer,
-    // pass 4.5 (17): takeover after ghost and mcpServer; the start page adds itself to the command sources
     takeover, commandSources, startPage]) m.register(ctx);
+  keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
-  createWindow(firstProfile);
-  reportDamaged();
-  if (SMOKE) runSmoke();
-  else if (SHOT) runShot();
+  app.on('second-instance', (_e, argv) => {
+    const P = profiles.get(profileArg(argv)) || profiles.lastUsed();
+    if (P) profiles.open(P.id).catch(() => {});
+  });
+  // --profile=<id> when it exists, else the last used; a declined Touch ID falls back to another unlocked profile
+  const P = await profiles.launchProfile(PROFILE_ARG);
+  if (!P) {
+    if (SMOKE || SHOT) return report({ ok: false, error: 'locked' });
+    return app.quit();
+  }
+  first = openWindow(P);
+  reportDamaged(first);
+  if (SMOKE) runSmoke(first);
+  else if (SHOT) runShot(first);
 });
 
 // A site asking for a client (identity) certificate never gets one: Electron's default would send the first match.
@@ -633,4 +693,7 @@ app.on('web-contents-created', (_e, wc) => {
 
 app.on('window-all-closed', () => app.quit());
 
-module.exports = { prompt, notified, dockView: () => dock, dockOpen: () => dockOpen }; // for e2e; nothing else imports main.js
+// for e2e and shot; nothing else imports main.js
+module.exports = { prompt: (req, o) => prompt(fallbackW(), req, o), promptIn: (P, req, o) => prompt(Wof(P), req, o), notified,
+  windowOf: P => Wof(P), firstWindow: () => first, dockView: () => { const W = fallbackW(); return W && W.dock; },
+  dockOpen: () => { const W = fallbackW(); return !!W && W.dockOpen; } };

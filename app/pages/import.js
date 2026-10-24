@@ -1,6 +1,7 @@
 // dot://import: Chromium profiles + dropped CSV/HTML files -> logins (vault), bookmarks, history. Only ticked categories
 // are imported. textContent only: every name, title and URL here came from another browser's files. No password ever
-// reaches this page. OWNER: IMPORT builder (pass 4). Bridge: dotInternal.import (preload-internal.js). Contract: ARCHITECTURE.md 16.5.
+// reaches this page. OWNER: PAGES builder (pass 4.5). Bridge: dotInternal.import and .profiles (preload-internal.js).
+// Contract: ARCHITECTURE.md 16.5 and 17.9-17.10: everything is written into the Dot profile picked under "import into".
 'use strict';
 
 const api = window.dotInternal && window.dotInternal.import;
@@ -50,10 +51,42 @@ function summary(r) {
   if (r.failed && r.failed.logins) s += ` · ${count(r.failed.logins, 'logins')} could not be decrypted`;
   if (r.errors && r.errors.logins) s += ` · passwords: ${r.errors.logins}`;
   if (typeof r.space === 'string' && (r.imported.bookmarks || r.imported.history)) s += ` · bookmarks and history went into the “${r.space}” space`;
+  if (intoOther()) s += ` · in the ${targetOf().name} profile`;
   return s;
 }
 
-// ---- 01 from a browser ----
+// ---- 01 import into: a Dot profile (default this window's); main asks Touch ID first for a locked one ----
+let profiles = [], target = null;
+const targetOf = () => profiles.find(p => p.id === target) || null;
+const intoOther = () => { const t = targetOf(); return !!t && !t.current; };
+/** import:detect's {profiles, current} and the profiles:update event: ProfileView[] with current: true for this window's */
+function setProfiles(d) {
+  if (!d || !Array.isArray(d.profiles)) return;
+  profiles = d.profiles.filter(p => p && typeof p.id === 'string' && typeof p.name === 'string');
+  const me = profiles.find(p => p.current) || profiles.find(p => p.id === d.current);
+  if (!profiles.some(p => p.id === target)) target = me ? me.id : profiles.length ? profiles[0].id : null;
+  const sel = $('intoProfile');
+  sel.replaceChildren(...profiles.map(p => {
+    const o = el('option', null, p.name + (p.current ? ' · this window' : '') + (p.locked ? ' · locked' : ''));
+    o.value = p.id;
+    return o;
+  }));
+  sel.value = target || '';
+  $('s-into').hidden = !profiles.length;
+  intoNote();
+}
+function intoNote() {
+  const t = targetOf();
+  $('intoNote').textContent = !t ? '' : t.locked ? `${t.name} is locked · Touch ID asks before anything goes in`
+    : t.current ? 'this window\'s profile' : `into ${t.name}, not this window's profile`;
+  if ($('preview').hidden === false && current) $('pProfile').textContent = current.label + spaceLine(current.space);
+}
+$('intoProfile').addEventListener('change', () => { target = $('intoProfile').value || null; intoNote(); });
+// the space the preview names is this window's; another profile puts them in its own space
+const spaceLine = space => (intoOther() ? ` · into ${targetOf().name}` : typeof space === 'string' ? ` · bookmarks and history go into the “${space}” space` : '');
+const into = () => (target ? { target } : {});
+
+// ---- 02 from a browser ----
 let current = null, wantOf = null;
 
 function renderBrowsers(list) {
@@ -83,9 +116,9 @@ async function preview(b, profile) {
   const r = await api.preview({ browserId: b.id, profile });
   if (!r || !r.ok) { $('preview').hidden = true; return status('stBrowser', fail(r), true); }
   status('stBrowser', '');
-  current = { browserId: b.id, profile };
+  current = { browserId: b.id, profile, label: r.source.profile || '', space: r.space };
   $('pName').textContent = r.source.name;
-  $('pProfile').textContent = (r.source.profile || '') + (typeof r.space === 'string' ? ` · bookmarks and history go into the “${r.space}” space` : '');
+  $('pProfile').textContent = current.label + spaceLine(r.space);
   const hint = () => { $('pKeychain').hidden = !(wantOf && wantOf().logins); };
   wantOf = renderCats($('pCats'), r, CATS, hint);
   hint();
@@ -101,14 +134,14 @@ $('pGo').addEventListener('click', async () => {
   const btn = $('pGo');
   btn.disabled = true;
   status('stBrowser', want.logins ? 'importing… macOS may ask about the passwords' : 'importing…');
-  const r = await api.apply({ ...current, want });
+  const r = await api.apply({ browserId: current.browserId, profile: current.profile, want, ...into() }); // profile: the other browser's
   btn.disabled = false;
   if (!r || !r.ok) return status('stBrowser', fail(r), true);
   $('preview').hidden = true; current = null;
   status('stBrowser', summary(r), !!(r.errors && r.errors.logins));
 });
 
-// ---- 02 from a file ----
+// ---- 03 from a file ----
 function renderFiles(list) {
   const box = $('files');
   box.replaceChildren();
@@ -124,7 +157,7 @@ function renderFiles(list) {
       if (!want()[cat]) return status('stFiles', 'tick something to import', true);
       go.disabled = true;
       status('stFiles', 'importing…');
-      const r = await api.apply({ fileId: f.id, want: want() });
+      const r = await api.apply({ fileId: f.id, want: want(), ...into() });
       if (!r || !r.ok) { go.disabled = false; return status('stFiles', fail(r), true); }
       status('stFiles', `${f.name}: ${summary(r)}`);
       refreshFiles();
@@ -156,9 +189,12 @@ drop.addEventListener('drop', async e => {
 (async () => {
   if (!api) { $('absent').hidden = false; return; }
   try { window.dotInternal.on('import:update', d => renderFiles(d && d.files)); } catch {} // a drop on the bar while open
+  try { window.dotInternal.on('profiles:update', setProfiles); } catch {}
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshFiles(); });
   const r = await api.detect();
   if (!r || !r.ok) return status('stBrowser', fail(r), true);
+  if (Array.isArray(r.profiles)) setProfiles(r);
+  else if (window.dotInternal.profiles) window.dotInternal.profiles.list().then(p => { if (p && p.ok) setProfiles(p); }, () => {});
   renderBrowsers(r.browsers || []);
   renderFiles(r.files);
 })();

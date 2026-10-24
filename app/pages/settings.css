@@ -1,4 +1,4 @@
-/* dot://settings. OWNER: SETTINGS builder. Contract: ../ARCHITECTURE.md 14.7. The shell's language: calm, no motion. */
+/* dot://settings. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 14.7 and 17.10. The shell's language: calm, no motion. */
 :root {
   color-scheme: dark;
   --bg: #09090a; --fg: #ecebe6; --muted: #8b8982; --soft: #c4c2bb;
@@ -240,4 +240,46 @@ input[type=number].field { -moz-appearance: textfield; }
   .prov .host { display: none; }
   .prov summary .state { margin-left: auto; }
   .grid.caps { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------- pass 4.5: profiles, spaces, start page, key scope ---------- */
+.addr { display: flex; align-items: center; gap: 14px; }
+/* a profile's colour: --c, set through CSSOM from a checked hex value */
+.who { display: inline-flex; align-items: center; gap: 7px; color: var(--soft); font: 12px var(--mono); }
+.pdot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--c, var(--muted)); }
+.scopenote { margin-top: 14px; }
+.badge.on { color: var(--fg); border-color: var(--line-strong); }
+.tags { display: inline-flex; gap: 6px; }
+.inline.wrap { flex-wrap: wrap; }
+.inline.wrap > .field { flex: 1 1 180px; }
+.rows .label { color: var(--soft); }
+.profile .label, .space .label { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.profile .tags, .space .tags { margin-right: auto; align-items: center; }
+.profile .edit, .space .edit { flex: 1; margin-top: 0; }
+.lockrow { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+/* colour swatches are radios: a filled dot, ringed when picked */
+.swatches { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+input[type=radio].sw { width: 18px; height: 18px; border: 1px solid transparent; background: var(--c, transparent); }
+input[type=radio].sw:checked { border-color: var(--fg); box-shadow: 0 0 0 2px var(--bg) inset; }
+input[type=radio].sw:checked::after { display: none; }
+input[type=radio].sw.none { border-color: var(--line-strong); background: none; }
+input[type=radio].sw.none:checked { border-color: var(--fg); }
+input[type=radio].sw:disabled, .field:disabled, input[type=range]:disabled { opacity: .35; cursor: default; }
+/* start page */
+.grid.sp { grid-template-columns: 112px minmax(0, 1fr); margin-top: 18px; }
+.grid.sp select.field { min-width: 200px; }
+.range { display: flex; align-items: center; gap: 10px; }
+.range output { min-width: 84px; }
+/* a quiet slider: a hairline track and one dot */
+input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; max-width: 280px; height: 18px; margin: 0; background: none; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: var(--line-strong); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4.5px; border: 0; border-radius: 50%; background: var(--soft); }
+input[type=range]:hover:not(:disabled)::-webkit-slider-thumb { background: var(--fg); }
+input[type=range]:focus-visible { outline: none; }
+input[type=range]:focus-visible::-webkit-slider-thumb { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+.inline.scope { flex-wrap: wrap; }
+.inline.scope .sub { margin-right: 6px; }
+@media (max-width: 820px) {
+  .grid.sp { grid-template-columns: minmax(0, 1fr); }
+  .profile { flex-wrap: wrap; }
 }
