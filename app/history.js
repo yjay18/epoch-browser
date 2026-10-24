@@ -105,7 +105,7 @@ function search(text, { space, limit = 50 } = {}) {
 }
 
 /** @returns {{kind:'url'|'search'|'tab'|'history', title:string, url:string, tabId?:number}[]} at most 8, no URL twice */
-function suggest(text, { space, tabs: open = [] } = {}) {
+function suggest(text, { space, tabs: open = [], bookmarks = [] } = {}) {
   const s = typeof text === 'string' ? text.trim() : '';
   if (!s || s.startsWith('/') || s.length > 200) return [];
   const tabs = require('./tabs'), out = [], seen = new Set();
@@ -129,6 +129,7 @@ function suggest(text, { space, tabs: open = [] } = {}) {
   const q = s.toLowerCase();
   open.filter(t => t && (String(t.title).toLowerCase().includes(q) || String(t.url).toLowerCase().includes(q))).slice(0, 3)
     .forEach(t => push({ kind: 'tab', title: String(t.title), url: String(t.url), tabId: t.id }));
+  for (const b of bookmarks) push({ kind: 'bookmark', title: String(b.title), url: String(b.url) }); // pass 4: bookmarks.suggest, before history
   for (const h of search(s, { space, limit: 16 })) push({ kind: 'history', title: h.title, url: h.url });
   return out;
 }
@@ -172,7 +173,7 @@ function register(ctx) {
     const q = text(t, MAX_URL);
     if (q == null) return BAD;
     const l = tabs.list();
-    return { ok: true, items: suggest(q, { space: l.space, tabs: l.tabs }) };
+    return { ok: true, items: suggest(q, { space: l.space, tabs: l.tabs, bookmarks: require('./bookmarks').suggest(q, { space: l.space, limit: 3 }) }) };
   });
 }
 

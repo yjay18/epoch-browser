@@ -2,14 +2,14 @@
   "name": "dot-browser",
   "version": "0.1.0",
   "private": true,
-  "description": "A design-led desktop browser whose identity is dot art. Third pass.",
+  "description": "A design-led desktop browser whose identity is dot art. Fourth pass.",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "smoke": "electron . --smoke",
     "e2e": "electron e2e.js",
     "shot": "electron . --shot",
-    "check": "node tabs.js && node session.js && node agent.js --selftest && node settings-store.js && node history.js && node blocker.js && node permissions.js && node spaces.js && node downloads.js && node privacy.js && node keys.js && node shot.js",
+    "check": "node tabs.js && node session.js && node agent.js --selftest && node settings-store.js && node history.js && node blocker.js && node permissions.js && node spaces.js && node downloads.js && node privacy.js && node keys.js && node shot.js && node providers.js && node usage.js && node pricing-lookup.js && node test/real-keys.js --selftest && node chat-store.js && node ghost.js && node vault.js && node autofill.js && node onepassword.js && node bookmarks.js && node importers/chromium.js && node importers/files.js && node importers/index.js && node agents-registry.js && node bin/dot-mcp.js --selftest && node mcp-server.js",
     "dist": "electron build/make-icon.js && electron-builder --mac --publish never"
   },
   "devDependencies": {
@@ -31,10 +31,16 @@
       "!e2e.js",
       "!shot.js",
       "providers/**",
+      "importers/**",
+      "!importers/fixture.js",
+      "bin/**",
       "shell/**",
       "pages/**",
       "data/**",
       "package.json"
+    ],
+    "asarUnpack": [
+      "bin/**"
     ],
     "extraResources": [
       {

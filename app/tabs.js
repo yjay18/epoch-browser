@@ -143,6 +143,9 @@ const tabs = new Map(); // id -> { id, view, pending, favicon, closed, space, in
 let active = null;      // active tab of the current space
 let current = 'home';   // current space
 const lastActive = new Map(); // space -> tab id last active there
+const lastWeb = new Map();    // space -> web (non-internal) tab id last active there: the chat tab's @page
+const docked = new Map();     // internal kind -> Set of WebContents shown outside a tab (the chat side panel, 16.9)
+let insetRight = 0;           // px the chat side panel takes from the right of the tab area
 let nextId = 1;
 
 /** @param {typeof opts} o */
@@ -201,7 +204,12 @@ function currentSpace() { return current; }
 
 function place(view) {
   const [width, height] = opts.win.getContentSize();
-  view.setBounds({ x: 0, y: opts.barHeight, width, height: Math.max(0, height - opts.barHeight) });
+  view.setBounds({ x: 0, y: opts.barHeight, width: Math.max(0, width - insetRight), height: Math.max(0, height - opts.barHeight) });
+}
+/** The bar's height (89, or 117 with the bookmarks bar) and the side panel's width; call layout() after. */
+function setFrame({ barHeight, right } = {}) {
+  if (Number.isInteger(barHeight) && barHeight > 0) opts.barHeight = barHeight;
+  if (Number.isInteger(right) && right >= 0) insetRight = right;
 }
 
 /** Tabs fill everything below the bar. Call on window resize. */
@@ -300,7 +308,7 @@ function wire(t) {
   });
   wc.on('render-process-gone', (_e, d) => {
     if (d.reason === 'clean-exit') return;
-    if (t.internal) { setImmediate(() => { if (mine()) load(t, SETTINGS_URL); }); return; } // the settings page just comes back
+    if (t.internal) { setImmediate(() => { if (mine()) load(t, INTERNAL[t.internal].url); }); return; } // an internal page just comes back
     const url = wc.getURL() || t.pending;
     if (errorOf(url)) return;
     setImmediate(() => { if (mine()) load(t, errorPageUrl({ kind: 'crash', code: d.exitCode, url })); });
@@ -348,7 +356,7 @@ function wire(t) {
  * The settings page gets its own preload and the default session; every other tab gets its space's session and no preload.
  * Activates it unless activate:false. @returns {number} id
  */
-function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest } = {}) {
+function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt } = {}) {
   const { WebContentsView } = require('electron');
   if (!opts.spaceNames.includes(space)) space = current;
   const internal = internalOf(url); // 'settings'|'chat'|'import'|'ghosts'|null
@@ -358,7 +366,8 @@ function create({ url = HOME_URL, activate: act = true, space, lazy = false, web
   if (internal) prefs.preload = INTERNAL[internal].preload;
   else if (opts.sessionFor) prefs.session = opts.sessionFor(space);
   // guest: a pop-up's WebContents, already set up by Chromium from its opener (same session, no preload); it loads itself
-  const view = new WebContentsView(guest && !internal ? { webContents: guest } : { webPreferences: prefs });
+  // adopt: a ghost tab's own view (ghost.takeOver), page and session kept; Electron cannot re-wrap its WebContents
+  const view = adopt && !internal ? adopt : new WebContentsView(guest && !internal ? { webContents: guest } : { webPreferences: prefs });
   const t = { id: nextId++, view, pending: url, favicon: undefined, closed: null, space, internal, blocked: 0, lazy: false, gestureAt: 0, gate: null };
   tabs.set(t.id, t);
   wire(t);
@@ -366,7 +375,7 @@ function create({ url = HOME_URL, activate: act = true, space, lazy = false, web
   opts.win.contentView.addChildView(view);
   opts.raiseShell(); // the shell view must stay the topmost child
   place(view);
-  if (guest && !internal) view.setBackgroundColor('#ffffff');
+  if ((adopt || guest) && !internal) view.setBackgroundColor('#ffffff');
   else if (lazy && !act) t.lazy = true; // session restore: loads on first activate
   else load(t, url);
   if (act || (active == null && !t.lazy)) activate(t.id); else emit(); // restore activates the saved active tab itself
@@ -397,6 +406,7 @@ function activate(id) {
   active = id;
   current = t.space;
   lastActive.set(t.space, id);
+  if (!t.internal) lastWeb.set(t.space, id);
   if (t.lazy) load(t, t.pending);
   for (const x of tabs.values()) x.view.setVisible(x === t);
   t.view.webContents.focus();
@@ -474,8 +484,25 @@ function wcOf(id) { const t = tabs.get(id); return t && alive(t) ? t.view.webCon
 function noteBlocked(webContentsId) { const t = tabOfWc(webContentsId); if (t) { t.blocked++; if (t.space === current) emitSoon(); } }
 /** Re-send tabs:update (after a zoom change, for example). */
 function refresh() { emit(); }
-/** WebContents of every open internal tab of this kind (main sends internal events to them). */
-function internalContents(name) { return [...tabs.values()].filter(t => t.internal === name && alive(t)).map(t => t.view.webContents); }
+/** WebContents of every open internal page of this kind, tabs and docked views (main sends internal events to them). */
+function internalContents(name) {
+  return [...tabs.values()].filter(t => t.internal === name && alive(t)).map(t => t.view.webContents)
+    .concat([...(docked.get(name) || [])].filter(wc => !wc.isDestroyed()));
+}
+/** An internal page shown outside a tab (the chat side panel): its sender passes isInternalSender for that kind. */
+function dockView(name, wc) {
+  if (!Object.hasOwn(INTERNAL, name)) throw new Error('unknown internal page');
+  if (!docked.has(name)) docked.set(name, new Set());
+  docked.get(name).add(wc);
+  wc.once('destroyed', () => docked.get(name).delete(wc));
+}
+/** The web tab @page means: the active tab, or (on an internal page such as dot://chat) the last web tab shown in this space. */
+function lastWebTab() {
+  const a = tabs.get(active);
+  if (a && !a.internal) return a.id;
+  const t = tabs.get(lastWeb.get(current));
+  return t && alive(t) && t.space === current && !t.internal ? t.id : null;
+}
 /** WebContents of every open settings tab (main sends settings:changed to them). */
 function settingsContents() { return internalContents('settings'); }
 /** downloads.js: a tab whose first navigation became a download has nothing to show, so it closes (as in Chrome). */
@@ -488,7 +515,8 @@ function downloadStarted(wc) {
 function isInternalSender(e, name) {
   const t = tabOfWc(e && e.sender);
   const f = e && e.senderFrame;
-  return !!t && t.internal === name && !!f && f === e.sender.mainFrame && internalOf(f.url) === name;
+  const ours = t ? t.internal === name : !!e && !!e.sender && !!(docked.get(name) || new Set()).has(e.sender);
+  return ours && !!f && f === e.sender.mainFrame && internalOf(f.url) === name;
 }
 /** True only for an IPC event from the main frame of a settings tab that shows pages/settings.html. */
 function isSettingsSender(e) { return isInternalSender(e, 'settings'); }
@@ -569,7 +597,7 @@ function pageFor(id) {
       alive();
       const n = normalizeInput(String(input));
       if (!n.ok) return n;
-      if (isSettingsUrl(n.url)) return fail('blocked-url');
+      if (n.internal || isInternalUrl(n.url)) return fail('blocked-url');
       try { await bounded(load(t, n.url)); }
       catch (e) { // ERR_ABORTED = replaced by a redirect or a client-side navigation: still a success
         alive();
@@ -588,7 +616,7 @@ module.exports = {
   CHAT_URL, CHAT_LABEL, IMPORT_URL, IMPORT_LABEL, GHOSTS_URL, GHOSTS_LABEL,
   normalizeInput, isAllowedUrl, isHomeUrl, isSettingsUrl, isInternalUrl, internalOf, setSearchTemplate, errorPageUrl, errorOf, errorKind,
   init, create, close, activate, list, listAll, activeId, currentSpace, setSpace,
-  navigate, back, forward, reload, layout, openInternal, openSettings, openChat, openImport, openGhosts, resolveRef,
+  navigate, back, forward, reload, layout, setFrame, dockView, lastWebTab, openInternal, openSettings, openChat, openImport, openGhosts, resolveRef,
   idOf, spaceOf, wcOf, noteBlocked, refresh, settingsContents, internalContents, isSettingsSender, isInternalSender, downloadStarted,
   homeTab, homeState, homeRun, pageFor, viewOf
 };

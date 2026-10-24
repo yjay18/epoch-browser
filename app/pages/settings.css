@@ -112,7 +112,7 @@ input.switch:checked::after { left: 17px; width: 10px; height: 10px; border-radi
 /* ---------- ai ---------- */
 .grid { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 12px 16px; align-items: center; }
 .grid > :nth-child(odd) { align-self: start; padding-top: 7px; }
-.k { font: 12px var(--mono); color: var(--muted); }
+.k { font: 12px var(--mono); color: var(--muted); white-space: nowrap; }
 .seg { display: inline-flex; width: max-content; padding: 2px; gap: 2px; border-radius: 9px; border: 1px solid var(--line); }
 .seg label { position: relative; }
 .seg input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
@@ -155,3 +155,89 @@ input.switch:checked::after { left: 17px; width: 10px; height: 10px; border-radi
 .about { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 6px 16px; font-size: 12.5px; }
 .about dt { color: var(--muted); }
 .about dd { color: var(--soft); overflow-wrap: anywhere; }
+
+/* ---------- pass 4: shared bits ---------- */
+h4 { margin: 0 0 6px; font: 11.5px var(--mono); color: var(--muted); font-weight: 400; }
+.note { margin-top: 12px; }
+.badge { padding: 0 7px; border-radius: 9px; border: 1px solid var(--line); color: var(--muted); font: 10.5px/17px var(--mono); white-space: nowrap; }
+.badge.free { color: var(--accent); border-color: rgba(255,106,43,.45); }
+.badge.dim { opacity: .6; }
+.state.warn { color: var(--warn); }
+.state.warn::before { border-color: var(--warn); background: var(--warn); }
+.field.num { width: 96px; flex: none; }
+.field.date { width: 150px; flex: none; color-scheme: dark; }
+input[type=number].field { -moz-appearance: textfield; }
+.btn.armed { color: var(--accent); }
+
+/* ---------- ai: mode + providers ---------- */
+.moderow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.moderow .seg span { padding: 4px 16px; }
+#provider { width: 100%; }
+.plist { list-style: none; padding: 0; margin-top: 10px; }
+.plist > li { border-bottom: 1px solid var(--line); }
+.plist > li:first-child { border-top: 1px solid var(--line); }
+.prov summary { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 6px 0; cursor: pointer; list-style: none; }
+.prov summary::-webkit-details-marker { display: none; }
+.prov summary::before { content: '+'; width: 12px; flex: none; font: 13px var(--mono); color: var(--muted); }
+.prov[open] summary::before { content: '−'; }
+.prov summary .label { color: var(--soft); }
+.prov[open] summary .label, .prov summary:hover .label { color: var(--fg); }
+.prov .tags { display: inline-flex; gap: 6px; }
+.prov .host { margin-left: auto; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.prov summary .state { flex: none; min-width: 96px; justify-content: flex-end; font-size: 11.5px; }
+.pbody { padding: 2px 0 18px 22px; }
+.pbody > .inline:first-child { margin-top: 4px; }
+.keyhint { margin-top: 8px; }
+.mblock { margin-top: 18px; }
+.mblock > .field { margin: 8px 0 4px; }
+.mhead { display: flex; align-items: center; gap: 10px; }
+.mhead .sub { flex: 1; min-width: 0; font-size: 11.5px; overflow-wrap: anywhere; }
+.models { list-style: none; padding: 0; margin: 6px 0; }
+.model { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 32px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.model .mid { flex: 1 1 200px; min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
+.model .price { font-size: 11.5px; color: var(--soft); }
+.src { font: 10.5px var(--mono); color: var(--muted); }
+.src.est { color: var(--warn); }
+.src.manual { color: var(--accent); }
+.ovr { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 0 6px; }
+.ovr .field.num { width: 80px; height: 28px; }
+.chk { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; margin-right: 6px; }
+
+/* ---------- spending + plans ---------- */
+.grid.caps { grid-template-columns: 112px minmax(0, 1fr); }
+.money { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cur { font: 12.5px var(--mono); color: var(--muted); }
+.plan { flex-wrap: wrap; }
+.plan .label { flex: 1 1 140px; color: var(--soft); }
+.pfields { display: flex; gap: 6px; flex-wrap: wrap; }
+.pfields select.field { min-width: 0; }
+.meter { flex: 1 1 100%; display: flex; flex-direction: column; gap: 5px; }
+.meter .track { display: block; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.meter .fill { display: block; height: 100%; background: var(--soft); }
+.meter.warn .fill { background: var(--warn); }
+.meter.warn .sub { color: var(--warn); }
+.stats { display: flex; flex-wrap: wrap; gap: 10px 36px; }
+.stat dt { color: var(--muted); font-size: 11.5px; }
+.stat dd { font-size: 18px; color: var(--fg); }
+.stat dd.sub { font-size: 11px; color: var(--muted); }
+.by { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 18px 24px; margin-top: 18px; }
+.by .about { grid-template-columns: minmax(0, 1fr) auto; font-size: 12px; }
+.by .about dd { text-align: right; }
+
+/* ---------- passwords + outside agents ---------- */
+.login { flex-wrap: wrap; }
+.login .site { flex: 0 1 auto; }
+.login .user { flex: 1; min-width: 0; color: var(--soft); font-size: 13px; overflow-wrap: anywhere; }
+.secret { flex: 1 1 100%; order: 9; padding: 6px 10px; border-radius: 7px; border: 1px solid rgba(255,106,43,.45);
+          font-size: 12.5px; color: var(--fg); overflow-wrap: anywhere; user-select: all; }
+#s-vault .switch-row + h3 { margin-top: 22px; }
+#s-vault .note + .switch-row { margin-top: 18px; }
+.howto { margin: 0; padding-left: 18px; color: var(--soft); font-size: 13px; display: grid; gap: 8px; }
+.howto li::marker { font: 11.5px var(--mono); color: var(--muted); }
+.cmd { display: block; margin-top: 6px; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--line);
+       background: rgba(255,255,255,.025); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
+@media (max-width: 820px) {
+  .prov .host { display: none; }
+  .prov summary .state { margin-left: auto; }
+  .grid.caps { grid-template-columns: minmax(0, 1fr); }
+}

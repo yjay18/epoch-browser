@@ -1,4 +1,4 @@
-/* OWNER: UI builder. Contract: ../ARCHITECTURE.md (13.1 for the stacked bar, 14.10 for pass 3). */
+/* OWNER: UI builder. Contract: ../ARCHITECTURE.md (13.1 for the stacked bar, 14.10 for pass 3, 16.8 for pass 4). */
 :root {
   --bar-h: 89px; /* = BAR_H in main.js: row 1 (40) + row 2 (48) + hairline (1). Smoke checks they match */
   --bg: #09090a; --fg: #ecebe6; --muted: #8b8982; --soft: #c4c2bb;
@@ -11,6 +11,7 @@
   --dots: linear-gradient(90deg, #000 1px, transparent 1px) 0 0 / 3px 1px; /* one LED every 3 px */
 }
 .mac { --lights: 78px; } /* room for the traffic lights */
+:root.bmbar { --bar-h: 117px; } /* bookmarks bar on: main sizes the views to BAR_H + 28 (16.8) */
 * { box-sizing: border-box; }
 /* The view is transparent: below the bar the active tab shows through while the overlay is open. */
 html, body { margin: 0; height: 100%; background: transparent; color: var(--fg); font: 13px/1.4 var(--sans);
@@ -42,6 +43,7 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 .icon svg { width: 14px; height: 14px; fill: currentColor; }
 .icon:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
 .icon:disabled { opacity: .3; }
+.icon[aria-pressed="true"] { color: var(--fg); background: rgba(255,255,255,.055); } /* chat panel open */
 
 /* ---------- row 1 (40): ‹ › ↻, tabs, +, address ---------- */
 .row1 { height: 40px; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 var(--lights); }
@@ -123,13 +125,22 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .chip:hover { background: rgba(255,106,43,.1); }
 .term.keymode .chip { display: none; }
 
+/* AI mode and today's spend: quiet mono text at the right of the box; mode gets a warn dot when a key expires or is refused */
+.meter { flex: none; display: flex; align-items: center; gap: 1px; }
+.meter button { height: 22px; padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--muted); font: 11.5px var(--mono); white-space: nowrap; }
+.meter button:hover, #mode[aria-expanded="true"] { color: var(--fg); background: var(--hover); }
+#mode.warn::after { content: ''; display: inline-block; width: 5px; height: 5px; margin: 0 0 1px 6px; border-radius: 50%; background: var(--warn); }
+.term.keymode .meter, .term.findmode .meter { display: none; }
+
 /* A site asks (download or permission): the card takes the box, like /key mode, and never takes focus. */
 .term.prompting { border-color: rgba(255,106,43,.45); background: rgba(255,106,43,.06); }
-.term.prompting > :is(.prompt, #cmd, #key, #find, .findtools, .hint, .stop, .chip) { display: none; }
+.term.prompting > :is(.prompt, #cmd, #key, #find, .findtools, .hint, .stop, .chip, .meter) { display: none; }
 .pcard { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .pcard::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 .ptext { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--soft); font: 12.5px var(--sans); }
 .ptext b { font: 500 12.5px var(--mono); color: var(--fg); }
+.ptext .tag { margin-right: 8px; color: var(--muted); font: 11px var(--mono); } /* the shell's own label: "spend cap", "outside agent" */
+.pcard[data-kind="cap"]::before { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
 .pchoices { flex: none; display: flex; gap: 6px; }
 .pchoices .btn { height: 24px; padding: 0 10px; }
 .btn.lead { border-color: var(--accent); color: var(--accent); }
@@ -155,7 +166,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 #menu li.sep { margin-top: 9px; }
 /* Omnibox: hangs from the address field's right edge, over row 2. Kind marker, title, muted URL. */
 #suggest { right: -1px; z-index: 4; width: min(560px, calc(100vw - 24px)); max-height: min(440px, calc(100vh - 64px)); font: 12.5px var(--sans); }
-#suggest .k { flex: none; width: 7ch; color: var(--muted); font: 11px var(--mono); }
+#suggest .k { flex: none; width: 8ch; color: var(--muted); font: 11px var(--mono); }
 #suggest li[aria-selected="true"] .k { color: var(--accent); }
 #suggest .t { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
 #suggest li[data-kind="command"] .k { display: none; }
@@ -198,7 +209,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
                    background: none; color: var(--fg); font: inherit; text-align: left; }
 #listItems .t { flex: none; max-width: 55%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 12.5px var(--sans); }
 #listItems .s { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }
-#listItems .m { flex: none; color: var(--muted); }
+#listItems .m { flex: none; margin-left: auto; color: var(--muted); } /* right-aligned even with no sub text (/usage) */
 #listItems button.main:hover .t { color: var(--accent); }
 #listItems li.current .main::before { content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 #listItems .act { flex: none; height: 22px; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 5px; background: none;
@@ -224,6 +235,14 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 500; }
 .btn.primary:hover { background: #ff7d45; }
 .btn.primary kbd { color: var(--bg); border-color: rgba(9,9,10,.35); }
+
+/* ---------- bookmarks bar: optional row 3 under the command box ---------- */
+.bms { height: 28px; display: flex; gap: 2px; padding: 0 12px 6px; overflow: hidden; }
+.bms .bm { flex: none; max-width: 180px; height: 22px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--muted);
+           font: 12px/22px var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bms .bm::before { content: ''; display: inline-block; width: 4px; height: 4px; margin: 0 7px 2px 0; border-radius: 50%; background: currentColor; opacity: .6; }
+.bms .bm:hover { background: var(--hover); color: var(--fg); }
+.bms .empty { padding: 0 8px; color: var(--muted); font: 11.5px/22px var(--mono); }
 
 @media (prefers-reduced-motion: reduce) {
   .bar.loading::before { animation: none; background: var(--accent); opacity: .6; }

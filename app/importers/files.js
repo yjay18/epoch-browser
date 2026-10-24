@@ -8,7 +8,7 @@
  * @returns {{ url:string, username:string, password:string }[]}  password kept in memory only; never logged.
  */
 function parsePasswordsCsv(text) {
-  const rows = parseCsv(String(text));
+  const rows = parseCsv(String(text).replace(/^\uFEFF/, '')); // exports may start with a BOM
   if (!rows.length) return [];
   const head = rows[0].map(h => h.trim().toLowerCase());
   const col = n => head.indexOf(n);
@@ -61,7 +61,13 @@ function parseBookmarksHtml(text) {
   }
   return out;
 }
-const decode = s => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+// one pass, so "&amp;lt;" stays "&lt;" (no double decoding)
+const decode = s => s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]+);/gi, (m, e) => {
+  if (e[0] !== '#') return NAMED[e.toLowerCase()] ?? m;
+  const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+  return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
+});
 
 module.exports = { parsePasswordsCsv, parseBookmarksHtml, parseCsv };
 
@@ -77,5 +83,10 @@ if (require.main === module) {
   const bm = parseBookmarksHtml(html);
   assert.equal(bm.length, 1);
   assert.deepEqual(bm[0], { url: 'https://a.test/1', title: 'One & Two', folder: 'Bar' });
-  console.log('files-import stub self-check ok');
+  assert.equal(decode('&amp;lt; &#39;x&#x27; &copy;'), "&lt; 'x' &copy;");
+  assert.equal(parsePasswordsCsv('\uFEFFurl,username,password\nhttps://b.test,u,p').length, 1);
+  assert.deepEqual(parsePasswordsCsv('name,url\nx,https://a.test'), []); // no password column
+  const nested = parseBookmarksHtml('<DL><DT><H3>A</H3><DL><DT><H3>B</H3><DL><DT><A HREF="https://n.test/">n</A></DL><DT><A HREF="https://m.test/">m</A></DL></DL>');
+  assert.deepEqual(nested.map(b => b.folder), ['A/B', 'A']);
+  console.log('files-import self-check ok');
 }

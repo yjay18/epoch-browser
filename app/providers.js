@@ -1,93 +1,695 @@
-// Provider registry, free/paid presets, live model lists (cache + manual refresh), free flags, base-URL probing and
-// per-model-family routing. Main process; no Electron at the top level (require it inside functions).
-// OWNER: AI builder (pass 4). Contract: ARCHITECTURE.md 16 (AI builder). STUB: replace the TODO bodies, keep the exports.
-// Self-check (plain node, no network): node providers.js
+// Provider registry, free/paid presets, live model lists (cache + manual refresh), prices and free flags with their
+// provenance, base-URL probing, per-model-family routing, Free/Paid mode, key-expiry and rejected-key warnings.
+// Main process; no Electron at the top level. OWNER: AI builder (pass 4). Contract: ARCHITECTURE.md 16.2.
+// Model lists are fetched only when a key is added or the owner presses refresh: never polled.
+// Self-check (fake fetch, temp dir, no network): node providers.js
 'use strict';
 
-// Each preset: { id, label, kind, baseUrl, modelsUrl?, pricingUrl?, docsUrl?, free, needsKey, probe? }.
-// kind: 'anthropic' (Messages API), 'openai-compatible' (/chat/completions), 'mixed' (route by model family, Command Code).
-// Base URLs marked "unverified" must be confirmed against official docs before shipping.
+const path = require('node:path');
+const { readJson, writePrivate } = require('./store');
+const { sane } = require('./pricing-lookup');
+
+// Each preset: { id, label, kind, baseUrl, modelsUrl?, messagesUrl?, pricingUrl?, docsUrl?, free, needsKey, probe?, recommended }.
+// kind: 'anthropic' (Messages API), 'openai-compatible' (/chat/completions), 'mixed' (route by model family).
+// modelsUrl / messagesUrl: relative to baseUrl, or absolute. probe: candidate {baseUrl, modelsUrl, messagesUrl} sets.
+// Checked against the providers' docs on 2026-10-24 unless marked unverified.
+// Pinned on top when the live list has them (before any fetch, they are the list). Anthropic: never Opus.
+const RECOMMENDED = Object.freeze({
+  anthropic: ['claude-sonnet-5-5', 'claude-haiku-5-5'], openai: ['gpt-5-mini', 'gpt-5'], deepseek: ['deepseek-chat'],
+  commandcode: ['claude-haiku-5-5', 'deepseek/deepseek-v4-flash'], gemini: ['gemini-2.5-flash'], groq: ['llama-3.3-70b-versatile'],
+  cerebras: ['llama-3.3-70b'], mistral: ['mistral-small-latest'], ollama: ['llama3.2']
+});
+const OC = 'https://opencode.ai';
 const PRESETS = Object.freeze([
   // --- paid ---
-  { id: 'anthropic', label: 'Anthropic', kind: 'anthropic', baseUrl: '', free: false, needsKey: true,
+  { id: 'anthropic', label: 'Anthropic', kind: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', modelsUrl: '/models', free: false, needsKey: true,
     docsUrl: 'https://docs.anthropic.com', pricingUrl: 'https://www.anthropic.com/pricing' },
   { id: 'openai', label: 'OpenAI', kind: 'openai-compatible', baseUrl: 'https://api.openai.com/v1', free: false, needsKey: true,
-    modelsUrl: '/models', pricingUrl: 'https://openai.com/api/pricing' },
+    pricingUrl: 'https://openai.com/api/pricing' },
   { id: 'openrouter', label: 'OpenRouter', kind: 'openai-compatible', baseUrl: 'https://openrouter.ai/api/v1', free: false, needsKey: true,
-    modelsUrl: '/models', pricingUrl: 'https://openrouter.ai/models' }, // OpenRouter /models exposes per-token prices and ":free" ids
+    pricingUrl: 'https://openrouter.ai/models' }, // /models carries per-token prices and ":free" ids
   { id: 'deepseek', label: 'DeepSeek', kind: 'openai-compatible', baseUrl: 'https://api.deepseek.com/v1', free: false, needsKey: true,
-    modelsUrl: '/models', pricingUrl: 'https://api-docs.deepseek.com/quick_start/pricing' },
-  { id: 'opencode', label: 'OpenCode', kind: 'openai-compatible', baseUrl: 'https://opencode.ai/zen/v1', free: false, needsKey: true,
-    modelsUrl: '/models', docsUrl: 'https://opencode.ai/auth',
-    probe: ['https://opencode.ai/zen/go/v1', 'https://opencode.ai/zen/v1'] }, // Go/Zen base disagree in sources; probe /models on both
-  { id: 'commandcode', label: 'Command Code', kind: 'mixed', baseUrl: 'https://api.commandcode.ai/provider/v1', free: false, needsKey: true,
-    modelsUrl: '/models', docsUrl: 'https://commandcode.ai' }, // Anthropic /messages for claude* models, openai /chat/completions otherwise
-  // --- free-tier (owner's free keys); base URLs are the OpenAI-compatible endpoints ---
+    pricingUrl: 'https://api-docs.deepseek.com/quick_start/pricing' },
+  // OpenCode (key from opencode.ai/auth). Its docs now list /inference/... endpoints (Go and Zen); older sources say
+  // /zen/go/v1 or /zen/v1. On key entry Dot probes each candidate's /models and keeps the first that answers.
+  // Claude models go to the Anthropic /messages endpoint, everything else to /chat/completions.
+  { id: 'opencode', label: 'OpenCode', kind: 'mixed', baseUrl: `${OC}/inference/go/openai/v1`, modelsUrl: `${OC}/inference/go/v1/models`,
+    messagesUrl: `${OC}/inference/go/anthropic/v1/messages`, free: false, needsKey: true,
+    docsUrl: `${OC}/auth`, pricingUrl: `${OC}/docs/go/`,
+    probe: [
+      { baseUrl: `${OC}/inference/go/openai/v1`, modelsUrl: `${OC}/inference/go/v1/models`, messagesUrl: `${OC}/inference/go/anthropic/v1/messages`, pricingUrl: `${OC}/docs/go/` },
+      { baseUrl: `${OC}/inference/openai/v1`, modelsUrl: `${OC}/inference/v1/models`, messagesUrl: `${OC}/inference/anthropic/v1/messages`, pricingUrl: `${OC}/docs/zen/` },
+      { baseUrl: `${OC}/zen/go/v1` }, // older docs (unverified)
+      { baseUrl: `${OC}/zen/v1` }     // older docs (unverified)
+    ] },
+  // Command Code (key from Command Code Studio): Anthropic Messages for Claude models, OpenAI chat completions otherwise;
+  // a model sent to the wrong endpoint gets a request error. Bearer auth on both.
+  { id: 'commandcode', label: 'Command Code', kind: 'mixed', baseUrl: 'https://api.commandcode.ai/provider/v1', messagesUrl: '/messages',
+    free: false, needsKey: true, docsUrl: 'https://commandcode.ai/blog/command-code-provider-api', pricingUrl: 'https://commandcode.ai/pricing' },
+  // --- free tier (the owner's free keys) ---
   { id: 'gemini', label: 'Google Gemini', kind: 'openai-compatible', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', free: true, needsKey: true,
-    modelsUrl: '/models', pricingUrl: 'https://ai.google.dev/pricing' }, // unverified: confirm the OpenAI-compatible base from official docs
+    pricingUrl: 'https://ai.google.dev/gemini-api/docs/pricing', docsUrl: 'https://ai.google.dev/gemini-api/docs/openai' },
   { id: 'groq', label: 'Groq', kind: 'openai-compatible', baseUrl: 'https://api.groq.com/openai/v1', free: true, needsKey: true,
-    modelsUrl: '/models', pricingUrl: 'https://groq.com/pricing' },
+    pricingUrl: 'https://groq.com/pricing' }, // docs page refused the fetch (403); this base is Groq's long-standing one
   { id: 'cerebras', label: 'Cerebras', kind: 'openai-compatible', baseUrl: 'https://api.cerebras.ai/v1', free: true, needsKey: true,
-    modelsUrl: '/models', pricingUrl: 'https://inference-docs.cerebras.ai' }, // unverified
+    pricingUrl: 'https://www.cerebras.ai/pricing', docsUrl: 'https://inference-docs.cerebras.ai/resources/openai' },
   { id: 'mistral', label: 'Mistral', kind: 'openai-compatible', baseUrl: 'https://api.mistral.ai/v1', free: true, needsKey: true,
-    modelsUrl: '/models', pricingUrl: 'https://mistral.ai/technology/#pricing' },
-  { id: 'github-models', label: 'GitHub Models', kind: 'openai-compatible', baseUrl: 'https://models.github.ai/inference', free: true, needsKey: true,
-    modelsUrl: '/models', docsUrl: 'https://docs.github.com/github-models' }, // unverified
-  { id: 'ollama', label: 'Ollama (local)', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:11434/v1', free: true, needsKey: false,
-    modelsUrl: '/models' } // local option, never the default
-]);
+    pricingUrl: 'https://mistral.ai/pricing' },
+  // GitHub Models was retired on 2026-07-30 (docs.github.com), so it is not offered.
+  { id: 'ollama', label: 'Ollama (local)', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:11434/v1', free: true, needsKey: false } // an option, never the default
+].map(p => Object.freeze({ ...p, recommended: Object.freeze([...(RECOMMENDED[p.id] || [])]),
+  ...(p.probe ? { probe: Object.freeze(p.probe.map(c => Object.freeze(c))) } : {}) })));
 const BY_ID = new Map(PRESETS.map(p => [p.id, p]));
-
 const FREE_IDS = Object.freeze(PRESETS.filter(p => p.free).map(p => p.id));
 const PAID_IDS = Object.freeze(PRESETS.filter(p => !p.free).map(p => p.id));
+// Free mode picks from these, in order, when the chosen model is not free (Ollama is never picked for the owner).
+const FREE_ORDER = ['gemini', 'groq', 'cerebras', 'mistral', 'openrouter', 'opencode', 'commandcode'];
+// "est." prices, USD per 1M tokens [in, out], first match wins. Anthropic from the Claude API reference (2026-10);
+// the rest are rough. An unknown model is priced like a mid-tier one so caps still protect (over-estimates cheap ones).
+const EST = [
+  [/claude-haiku-5/, 0.1, 0.5], [/claude-sonnet-5/, 2, 10], [/claude-opus-5-5/, 4, 20], [/claude-(opus-5|opus-4)/, 5, 25],
+  [/claude-(fable|mythos)/, 10, 50], [/claude-sonnet-4/, 3, 15], [/claude-haiku-4/, 1, 5],
+  [/gpt-5[\w.-]*nano/, 0.05, 0.4], [/gpt-5[\w.-]*mini/, 0.25, 2], [/gpt-5/, 1.25, 10], [/gpt-4o-mini|gpt-4\.1-mini/, 0.4, 1.6],
+  [/deepseek-v4[\w.-]*flash/, 0.15, 0.6], [/deepseek/, 0.3, 1.2]
+];
+const EST_DEFAULT = [3, 15];
+const MODEL_RE = /^[\w.:/@-]{1,200}$/;
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+const CACHE_FILE = 'models.json'; // { [presetId]: { models:[Row], at, source, baseUrl? } }
+const FETCH_MS = 20000;
+const DAY = 86400000;
+
+/** @typedef {{ id:string, free:boolean, inPrice:number|null, outPrice:number|null, priceSource:'provider'|'pricing-page'|'est'|'manual', source?:string, at?:number }} Row */
+
+let dir = null, ctx = null, mem = null, memMode = 'free';
+const overrides = new Map(); // test-only: presetId -> {baseUrl, modelsUrl?, messagesUrl?, pricingUrl?} on this machine
+const fail = (code, message) => Object.assign(new Error(message), { code });
+const round = (n, d = 6) => Math.round(n * 10 ** d) / 10 ** d;
+const keyFor = slot => require('./agent').keyFor(slot); // main's key source (the environment first for anthropic)
 
 /** @returns {object|null} the preset for an id, else null. */
 function preset(id) { return BY_ID.get(String(id)) || null; }
 
 /**
- * Which HTTP shape to use for a model under a preset. For 'mixed' (Command Code): Anthropic Messages for claude*,
- * openai chat completions otherwise. @returns {'anthropic'|'openai-compatible'}
+ * Which HTTP shape to use for a model under a preset. 'mixed' (Command Code, OpenCode): Anthropic Messages for Claude
+ * models (claude-…, anthropic/claude-…), OpenAI chat completions otherwise. @returns {'anthropic'|'openai-compatible'}
  */
 function routeFor(model, presetOrId) {
   const p = typeof presetOrId === 'string' ? preset(presetOrId) : presetOrId;
   if (!p || p.kind !== 'mixed') return p && p.kind === 'anthropic' ? 'anthropic' : 'openai-compatible';
-  return /(^|\/)claude|anthropic/i.test(String(model)) ? 'anthropic' : 'openai-compatible';
+  return /(^|\/)claude|^anthropic\//i.test(String(model)) ? 'anthropic' : 'openai-compatible';
 }
 
-// Cached model lists: <userData>/models.json. Shape per preset id:
-// { models:[{id, free, inPrice, outPrice, priceSource:'provider'|'pricing-page'|'est'|'manual'}], at:<ms>, source:<url> }
-const CACHE_FILE = 'models.json';
-let dir = null;
+// ---- endpoints ----
+const norm = u => { try { const x = new URL(String(u)); return (x.origin + x.pathname).replace(/\/+$/, ''); } catch { return ''; } };
+const candidates = p => (overrides.has(p.id) ? [overrides.get(p.id)] : [p, ...(p.probe || [])]);
+/**
+ * Everything a request needs for a base URL: which preset it is (null = custom), its chat / messages / models URLs and
+ * its key slot (the base URL's own origin, so a key only ever goes back where it was saved for). null for anything but
+ * https, or http to this machine, and for URLs with a user name or password.
+ */
+function resolve(baseUrl) {
+  let u;
+  try { u = new URL(String(baseUrl || '')); } catch { return null; }
+  const loopback = LOOPBACK.has(u.hostname);
+  if (!(u.protocol === 'https:' || (u.protocol === 'http:' && loopback)) || u.username || u.password) return null;
+  const b = norm(u.href);
+  for (const p of PRESETS) for (const c of candidates(p)) if (norm(c.baseUrl) === b) return build(p, c, u, loopback);
+  return build(null, { baseUrl: b }, u, loopback);
+}
+function build(p, c, u, loopback) {
+  const base = norm(c.baseUrl);
+  const abs = (x, d) => (!x ? base + d : /^https?:\/\//.test(x) ? x : base + x);
+  return {
+    id: p ? p.id : null, kind: p ? p.kind : 'openai-compatible', base, chat: base + '/chat/completions', messages: abs(c.messagesUrl, '/messages'),
+    models: abs(c.modelsUrl, '/models'), pricing: c.pricingUrl || (p && p.pricingUrl) || '',
+    slot: p && p.kind === 'anthropic' ? 'anthropic' : 'openai-compatible@' + u.origin, host: u.host, loopback
+  };
+}
+/** The base URL a preset uses now: a test override, else the probed one, else its default. */
+function effectiveBase(id) {
+  const p = preset(id);
+  if (!p) return '';
+  if (overrides.has(id)) return overrides.get(id).baseUrl;
+  const probed = (store()[id] || {}).baseUrl;
+  return probed && candidates(p).some(c => norm(c.baseUrl) === norm(probed)) ? probed : p.baseUrl;
+}
+/** resolve(effectiveBase(id)) */
+function endpoints(id) { return resolve(effectiveBase(id)); }
+/** The key slot for a preset id: 'anthropic' | 'openai-compatible@<origin>' | null. */
+function slotOf(id) { const e = endpoints(id); return e ? e.slot : null; }
+/** Test only: point a preset at a fake server on this machine (never a remote host). */
+function _setBase(id, urls) {
+  if (urls == null) { overrides.delete(id); return; }
+  const e = resolve(urls.baseUrl);
+  if (!preset(id) || !e || !e.loopback) throw new Error('test overrides must be http://127.0.0.1-style URLs');
+  overrides.set(id, { ...urls });
+}
 
-/** TODO(AI): read the cached model lists from <userData>/models.json via store.readJson. */
-function cache() { return {}; }
-/** TODO(AI): live-fetch a preset's /models endpoint; write-through to the cache with a timestamp. Refresh only on demand. */
-async function fetchModels(/* { id, key, baseUrl, signal } */) { throw Object.assign(new Error('not built'), { code: 'internal' }); }
-/** TODO(AI): probe a preset's `probe` base-URL candidates with the key; keep the one whose /models answers. */
-async function probeBaseUrl(/* { id, key, signal } */) { throw Object.assign(new Error('not built'), { code: 'internal' }); }
+// ---- model cache: <userData>/models.json ----
+const priceSources = new Set(['provider', 'pricing-page', 'est', 'manual']);
+const num = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1000 ? v : null);
+function cleanRow(r) {
+  if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !MODEL_RE.test(r.id)) return null;
+  const row = { id: r.id, free: r.free === true, inPrice: num(r.inPrice), outPrice: num(r.outPrice), priceSource: priceSources.has(r.priceSource) ? r.priceSource : 'est' };
+  if (typeof r.source === 'string' && /^https?:\/\//.test(r.source)) row.source = r.source.slice(0, 500);
+  if (Number.isFinite(r.at)) row.at = r.at;
+  return row;
+}
+function store() {
+  if (mem) return mem;
+  mem = {};
+  const data = dir ? readJson(path.join(dir, CACHE_FILE), 8 * 1024 * 1024) : undefined;
+  if (data && typeof data === 'object') {
+    for (const p of PRESETS) {
+      const e = data[p.id];
+      if (!e || !Array.isArray(e.models)) continue;
+      mem[p.id] = { models: e.models.map(cleanRow).filter(Boolean).slice(0, 5000), at: Number.isFinite(e.at) ? e.at : 0,
+        source: typeof e.source === 'string' ? e.source.slice(0, 500) : '', ...(typeof e.baseUrl === 'string' && resolve(e.baseUrl) ? { baseUrl: e.baseUrl } : {}) };
+    }
+  }
+  return mem;
+}
+function saveStore() { if (dir) writePrivate(path.join(dir, CACHE_FILE), JSON.stringify(store())); }
+/** The cached model lists (a copy). */
+function cache() { return JSON.parse(JSON.stringify(store())); }
+
+const est = id => (EST.find(([re]) => re.test(id)) || [null, ...EST_DEFAULT]).slice(1);
+/** One model object from a provider's /models -> Row with provider prices and free flag when the data has them. */
+function parseModel(m) {
+  const id = String((m && (m.id || m.name)) || '').trim().replace(/^models\//, ''); // Gemini lists "models/<id>"
+  if (!MODEL_RE.test(id)) return null;
+  const pr = m.pricing && typeof m.pricing === 'object' ? m.pricing : null;
+  let price = null;
+  if (pr && pr.prompt != null) price = sane({ in: Number(pr.prompt) * 1e6, out: Number(pr.completion) * 1e6 }); // OpenRouter: USD per token
+  else if (m.cost && typeof m.cost === 'object' && m.cost.input != null) price = sane({ in: Number(m.cost.input), out: Number(m.cost.output) }); // per 1M
+  else if (pr && pr.input != null) price = sane({ in: Number(pr.input), out: Number(pr.output) }); // per 1M
+  const free = m.free === true || m.is_free === true || /[-:_]free$/i.test(id) || /\bfree\b/i.test(String(m.name || m.display_name || ''))
+    || (!!price && price.in === 0 && price.out === 0);
+  return price ? { id, free, inPrice: round(price.in), outPrice: round(price.out), priceSource: 'provider' } : { id, free, inPrice: null, outPrice: null, priceSource: null };
+}
+/** New live rows + the old entry: the owner's manual rows always win, provider prices next, then a looked-up price, then est. */
+function merge(rows, old) {
+  const prev = new Map(((old && old.models) || []).map(r => [r.id, r]));
+  const out = rows.map(m => {
+    const o = prev.get(m.id);
+    if (o && o.priceSource === 'manual') return o;
+    if (m.priceSource === 'provider') return m;
+    if (o && o.priceSource === 'pricing-page') return { ...o, free: o.free || m.free };
+    const [i, x] = est(m.id);
+    return { id: m.id, free: m.free, inPrice: i, outPrice: x, priceSource: 'est' };
+  });
+  for (const o of prev.values()) if (o.priceSource === 'manual' && !out.some(r => r.id === o.id)) out.push(o);
+  return out;
+}
+
+function authHeaders(e, key) {
+  if (e.kind === 'anthropic') return key ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' } : {};
+  return key ? { authorization: 'Bearer ' + key } : {};
+}
+async function getJson(url, headers, signal) {
+  const timeout = AbortSignal.timeout(FETCH_MS);
+  let res;
+  try { res = await fetch(url, { headers, redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout }); }
+  catch (e) {
+    if (signal && signal.aborted) throw fail('stopped', 'stopped');
+    throw fail(e && e.name === 'TimeoutError' ? 'timeout' : 'api', e && e.name === 'TimeoutError' ? 'the provider did not answer' : 'could not reach the provider');
+  }
+  let body = null;
+  try { body = await res.json(); } catch {}
+  return { status: res.status, ok: res.ok, body };
+}
+// Server error text, minus the key that was sent (servers echo it) and anything else key-shaped.
+const errText = (b, key) => {
+  const e = b && b.error;
+  const t = String((e && typeof e === 'object' ? e.message : e) || (b && b.message) || '');
+  return (key ? t.split(key).join('…') : t).replace(/\bsk-[\w-]{8,}/g, 'sk-…').slice(0, 160);
+};
 
 /**
- * TODO(AI): register ai:providers (list + free/paid + keySet per preset + cached models),
- * ai:refresh-models {provider} (live fetch, then the ghost-tab pricing lookup for free flags/prices), ai:mode {}/{mode}.
- * Both the shell and settings page are senders.
+ * Live GET of a preset's model list; write-through to the cache with a timestamp and the source URL.
+ * Only on demand (key added, refresh pressed). @returns {Promise<{ok:true, models:Row[], at:number, source:string}|{ok:false,error,message}>}
  */
-function register(ctx) {
-  dir = ctx.userData;
-  ctx.handle('ai:providers', () => ({ ok: true, mode: 'free', free: [...FREE_IDS], paid: [...PAID_IDS], presets: PRESETS.map(p => ({ ...p })) }), 'both');
-  ctx.handle('ai:refresh-models', () => ({ ok: false, error: 'internal', message: 'model refresh not built yet' }), 'both');
-  ctx.handle('ai:mode', () => ({ ok: true, mode: 'free' }), 'both');
+async function fetchModels({ id, key, baseUrl, signal } = {}) {
+  const p = preset(id);
+  if (!p) return { ok: false, error: 'bad-input', message: 'unknown provider' };
+  const e = resolve(baseUrl || effectiveBase(id));
+  if (!e || e.id !== id) return { ok: false, error: 'bad-input', message: 'that base URL is not one of this provider\'s' };
+  if (key === undefined) key = keyFor(e.slot);
+  if (p.needsKey && !key && !e.loopback) return { ok: false, error: 'no-key', message: `no API key for ${p.label} · add one in settings` };
+  let r;
+  try { r = await getJson(e.models, authHeaders(e, key), signal); }
+  catch (err) { return { ok: false, error: err.code, message: err.message }; }
+  if (!r.ok) {
+    const msg = errText(r.body, key);
+    if (r.status === 401 || r.status === 403) {
+      keyRejected(e.slot, e.host, msg || `HTTP ${r.status}`);
+      return { ok: false, error: /expired/i.test(msg) ? 'expired' : 'no-key', message: `${p.label} rejected the key${msg ? ': ' + msg : ''}` };
+    }
+    if (r.status === 429) return { ok: false, error: 'quota', message: `${p.label} is rate-limiting · try again shortly` };
+    return { ok: false, error: 'api', message: `${p.label} model list: HTTP ${r.status}${msg ? ' · ' + msg : ''}` };
+  }
+  const b = r.body;
+  const list = Array.isArray(b) ? b : Array.isArray(b && b.data) ? b.data : Array.isArray(b && b.models) ? b.models : null;
+  if (!list) return { ok: false, error: 'api', message: `${p.label} sent no model list` };
+  const seen = new Set();
+  const rows = list.slice(0, 5000).map(parseModel).filter(m => m && !seen.has(m.id) && seen.add(m.id));
+  const at = Date.now();
+  const s = store();
+  s[id] = { models: merge(rows, s[id]), at, source: e.models, ...(p.probe ? { baseUrl: e.base } : {}) };
+  saveStore();
+  return { ok: true, models: s[id].models.map(x => ({ ...x })), at, source: e.models };
 }
 
-module.exports = { PRESETS, FREE_IDS, PAID_IDS, preset, routeFor, cache, fetchModels, probeBaseUrl, register };
+/** Try each probe candidate's /models with the key; keep (and cache) the first that answers. */
+async function probeBaseUrl({ id, key, signal } = {}) {
+  const p = preset(id);
+  if (!p || !p.probe) return { ok: false, error: 'bad-input', message: 'this provider has nothing to probe' };
+  let last = null;
+  for (const c of overrides.has(id) ? [overrides.get(id)] : p.probe) {
+    const r = await fetchModels({ id, key, baseUrl: c.baseUrl, signal });
+    if (r.ok) return { ...r, baseUrl: norm(c.baseUrl) };
+    if (r.error === 'stopped') return r;
+    last = r;
+  }
+  return last && last.error !== 'api' ? last : { ok: false, error: 'api', message: `none of the ${p.label} endpoints answered` };
+}
 
-// node providers.js : the pure parts (presets table, routing). No network, no Electron.
+// ---- prices ----
+/** Free under this preset? Free-tier presets: every model (the owner's free key). Others: models flagged free. */
+const freeEligible = (p, r) => !!p && (p.free || !!(r && r.free));
+/** The owner's view of a preset's models: recommended pinned first, then by id; Free mode shows only free ones. */
+function modelsFor(id, m = mode()) {
+  const p = preset(id);
+  if (!p) return [];
+  const rec = RECOMMENDED[id] || [];
+  const e = store()[id];
+  let rows = e ? e.models.map(r => ({ ...r })) : rec.map(mid => { const [i, x] = est(mid); return { id: mid, free: false, inPrice: i, outPrice: x, priceSource: 'est' }; });
+  rows = rows.map(r => ({ ...r, est: r.priceSource === 'est', pinned: rec.includes(r.id) }));
+  if (m === 'free') rows = rows.filter(r => freeEligible(p, r));
+  const rank = r => (r.pinned ? rec.indexOf(r.id) : rec.length);
+  return rows.sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
+}
+/** Price row for a model (cached, else est). */
+function priceOf(id, model) {
+  const row = ((store()[id] || {}).models || []).find(r => r.id === model);
+  if (row && row.inPrice != null && row.outPrice != null) return { ...row };
+  const [i, x] = est(String(model));
+  return { id: String(model), free: !!(row && row.free), inPrice: i, outPrice: x, priceSource: 'est' };
+}
+/** USD for one call at that model's own prices. Free mode, free models and anything on this machine cost $0. */
+function costOf({ provider, model, inTokens = 0, outTokens = 0, local = false, mode: m = mode() }) {
+  if (m === 'free' || local) return 0;
+  const p = priceOf(provider, model);
+  if (p.free) return 0;
+  return round((Math.max(0, inTokens) * p.inPrice + Math.max(0, outTokens) * p.outPrice) / 1e6);
+}
+/** Is this preset + model allowed in Free mode? (custom endpoints: only on this machine) */
+function isFree(id, model) { const p = preset(id); return freeEligible(p, priceOf(id, model)); }
+
+/** The owner's hand-set price / free flag (priceSource 'manual', never overwritten by a refresh); clear -> back to est. */
+function setPrice({ provider, model, inPrice, outPrice, free, clear } = {}) {
+  if (!preset(provider)) throw fail('bad-input', 'unknown provider');
+  if (typeof model !== 'string' || !MODEL_RE.test(model)) throw fail('bad-input', 'that model name is not valid');
+  const s = store();
+  const e = (s[provider] ||= { models: [], at: 0, source: '' });
+  let row = e.models.find(r => r.id === model);
+  if (clear) {
+    if (row && row.priceSource === 'manual') Object.assign(row, { inPrice: est(model)[0], outPrice: est(model)[1], priceSource: 'est', free: false });
+  } else {
+    const i = inPrice === undefined ? (row ? row.inPrice : null) : num(inPrice), o = outPrice === undefined ? (row ? row.outPrice : null) : num(outPrice);
+    if ((inPrice !== undefined && i == null) || (outPrice !== undefined && o == null)) throw fail('bad-input', 'prices are USD per 1M tokens, 0 to 1000');
+    if (free !== undefined && typeof free !== 'boolean') throw fail('bad-input', 'free must be true or false');
+    if (!row) { row = { id: model }; e.models.push(row); }
+    Object.assign(row, { inPrice: i ?? est(model)[0], outPrice: o ?? est(model)[1], free: free === undefined ? !!row.free : free, priceSource: 'manual', at: Date.now() });
+    delete row.source;
+  }
+  saveStore();
+  return { ...priceOf(provider, model) };
+}
+
+/** Prices read from a pricing page (pricing-lookup.js): fill rows that have no provider or manual price. */
+function applyLookup(id, found, source, at) {
+  const e = store()[id];
+  if (!e) return 0;
+  const key = s => String(s).toLowerCase().replace(/^[\w.-]+\//, '');
+  const byKey = new Map(Object.entries(found).map(([k, v]) => [key(k), v]));
+  let n = 0;
+  for (const r of e.models) {
+    if (r.priceSource === 'manual' || r.priceSource === 'provider') continue;
+    const f = byKey.get(key(r.id));
+    if (!f) continue;
+    Object.assign(r, { inPrice: f.in, outPrice: f.out, free: !!f.free, priceSource: 'pricing-page', source, at });
+    n++;
+  }
+  if (n) saveStore();
+  return n;
+}
+
+async function lookupPrices(id, { signal, log = () => {} } = {}) {
+  const p = preset(id), e = endpoints(id);
+  const want = ((store()[id] || {}).models || []).filter(r => r.priceSource === 'est').map(r => r.id);
+  if (!want.length) return { ok: true, updated: 0, message: 'every model already has a price' };
+  if (!e.pricing) return { ok: false, error: 'not-found', message: `no pricing page known for ${p.label}` };
+  if (ctx && ctx.isTest && !(resolve(e.pricing) || {}).loopback) return { ok: false, error: 'not-found', message: 'test mode: no real pricing pages' };
+  let g;
+  try {
+    const tabs = require('./tabs');
+    g = require('./ghost').open({ owner: `price lookup · ${p.label}`, ownerKind: 'agent', space: tabs.currentSpace(), isolated: true, taskCount: 0 });
+  } catch (err) { return { ok: false, error: 'internal', message: `no ghost tab for the price lookup: ${err.message}` }; }
+  try {
+    const r = await require('./pricing-lookup').lookup({ preset: { ...p, pricingUrl: e.pricing }, ghost: g, models: want, log, signal });
+    if (!r.ok) return r;
+    return { ok: true, updated: applyLookup(id, r.models, r.source, r.at), source: r.source, at: r.at };
+  } finally { try { g.close(); } catch {} }
+}
+
+/**
+ * Refresh one preset: probe (OpenCode) or fetch its /models; with lookup, then read the pricing page for models still
+ * priced "est." (refresh button only, never on key add).
+ */
+async function refresh(id, { signal, lookup = false } = {}) {
+  const p = preset(id);
+  if (!p) return { ok: false, error: 'bad-input', message: 'unknown provider' };
+  const r = p.probe && !overrides.has(id) ? await probeBaseUrl({ id, signal }) : await fetchModels({ id, signal });
+  if (!r.ok) return r;
+  const looked = lookup ? await lookupPrices(id, { signal }) : null;
+  const e = store()[id];
+  return { ok: true, provider: id, baseUrl: effectiveBase(id), at: e.at, source: e.source, models: modelsFor(id), ...(looked ? { lookup: looked } : {}) };
+}
+
+// ---- Free / Paid ----
+/** 'free' | 'paid' (settings key 'ai.mode'; memory until SETTINGS adds it). */
+function mode() {
+  let v;
+  try { const ss = require('./settings-store'); v = ss.get('ai.mode'); if (v === undefined) v = (ss.get('ai') || {}).mode; } catch {}
+  if (v === undefined) v = memMode;
+  return v === 'paid' ? 'paid' : 'free';
+}
+function setMode(m) {
+  if (m !== 'free' && m !== 'paid') throw fail('bad-input', 'mode is free or paid');
+  let r;
+  try { r = require('./settings-store').set('ai.mode', m); } catch {}
+  if (!r || !r.ok) memMode = m;
+  return mode();
+}
+/** Free-mode fallback: the first free-tier preset with a key and a free model, never Ollama. @returns {{id, model}|null} */
+function freePick() {
+  for (const id of FREE_ORDER) {
+    const e = endpoints(id);
+    if (!e || !(keyFor(e.slot) || e.loopback)) continue;
+    const m = modelsFor(id, 'free')[0];
+    if (m) return { id, model: m.id };
+  }
+  return null;
+}
+
+// ---- key expiry and rejected keys ----
+const warned = new Set();
+/** Days before a key's expiry to warn: settings 'keys.warnDays' (SETTINGS), else key-meta.json's own copy. */
+function warnDays() {
+  try { const v = require('./settings-store').get('keys'); if (v && Number.isInteger(v.warnDays)) return v.warnDays; } catch {}
+  return require('./keys').warnDays();
+}
+function setWarnDays(n) {
+  let r;
+  try { const ss = require('./settings-store'); r = ss.set('keys', { ...(ss.get('keys') || {}), warnDays: n }); } catch {}
+  if (r && !r.ok && r.message !== 'unknown setting') throw fail('bad-input', r.message);
+  if (!r || !r.ok) require('./keys').warnDays(n);
+}
+const hostOfSlot = slot => { if (slot === 'anthropic') return 'api.anthropic.com'; try { return new URL(slot.split('@')[1]).host; } catch { return slot; } };
+/** Warn (bar card + notification + key:expiring) for each key within its warn window; once per key per day. */
+function scanExpiry(now = Date.now()) {
+  if (!ctx) return [];
+  const keys = require('./keys');
+  const out = [];
+  for (const k of keys.expiringSoon(warnDays(), now)) {
+    const tag = `${k.slot}|${k.expires}|${new Date(now).toDateString()}`;
+    if (warned.has(tag)) continue;
+    warned.add(tag);
+    const host = hostOfSlot(k.slot);
+    const when = k.days < 0 ? `expired on ${k.expires}` : k.days === 0 ? 'expires today' : `expires in ${k.days} day${k.days === 1 ? '' : 's'} (${k.expires})`;
+    const ev = { slot: k.slot, expires: k.expires, host, days: k.days };
+    ctx.notify({ title: 'Dot · API key', body: `Your ${host} key ${when}` });
+    ctx.send('key:expiring', ev);
+    if (ctx.sendTo) ctx.sendTo('settings', 'key:expiring', ev);
+    Promise.resolve(ctx.prompt({ kind: 'key', origin: host, text: `API key ${when} · replace it in settings`,
+      choices: [{ id: 'settings', label: 'open settings' }, { id: 'dismiss', label: 'dismiss' }], safe: 'dismiss' }))
+      .then(c => { if (c === 'settings') require('./tabs').openSettings(); }).catch(() => {});
+    out.push(ev);
+  }
+  return out;
+}
+/** A provider rejected a key (401/403): flag it at once (settings shows it), key:rejected, one notification per slot. */
+function keyRejected(slot, host, message) {
+  if (!slot) return;
+  const msg = String(message || '').replace(/\bsk-[\w-]{8,}/g, 'sk-…').slice(0, 200);
+  try { require('./keys').flagRejected(slot, msg); } catch {}
+  if (!ctx) return;
+  const ev = { slot, host: host || hostOfSlot(slot), message: msg };
+  ctx.send('key:rejected', ev);
+  if (ctx.sendTo) ctx.sendTo('settings', 'key:rejected', ev);
+  if (!warned.has('rejected|' + slot)) { warned.add('rejected|' + slot); ctx.notify({ title: 'Dot · API key', body: `${ev.host} rejected your key${msg ? ': ' + msg : ''}` }); }
+}
+
+// ---- IPC ----
+function publicPresets(m = mode()) {
+  const keys = require('./keys');
+  return PRESETS.map(p => {
+    const e = endpoints(p.id), c = store()[p.id] || {};
+    const models = modelsFor(p.id, m);
+    return {
+      id: p.id, label: p.label, kind: p.kind, free: p.free, needsKey: p.needsKey && !e.loopback, baseUrl: effectiveBase(p.id),
+      pricingUrl: e.pricing || '', docsUrl: p.docsUrl || '', keySet: !!keyFor(e.slot), ...keys.info(e.slot),
+      offered: m === 'paid' || models.length > 0, at: c.at || 0, source: c.source || '', models
+    };
+  });
+}
+/** The preset the AI settings point at now ('' for a custom endpoint). */
+function currentPresetId() {
+  let ai = {};
+  try { ai = require('./settings-store').get('ai') || {}; } catch {}
+  const pr = preset(ai.provider);
+  if (ai.provider === 'anthropic' || (pr && pr.kind === 'anthropic')) return 'anthropic';
+  const e = resolve(ai.baseUrl || (pr && pr.baseUrl));
+  return (e && e.id) || '';
+}
+
+/** ai:providers, ai:refresh-models, ai:mode, ai:set-price, ai:key-expiry (shell and settings). */
+function register(c) {
+  ctx = c; dir = c.userData; mem = null;
+  const providerArg = v => { const id = typeof v === 'string' && v ? v.trim().toLowerCase() : currentPresetId(); if (!preset(id)) throw fail('bad-input', 'unknown provider'); return id; };
+  c.handle('ai:providers', () => {
+    const m = mode();
+    let ai = {};
+    try { ai = require('./settings-store').get('ai') || {}; } catch {}
+    return { ok: true, mode: m, current: { preset: currentPresetId(), model: String(ai.model || '') }, free: [...FREE_IDS], paid: [...PAID_IDS], presets: publicPresets(m) };
+  }, 'both');
+  c.handle('ai:refresh-models', ({ provider }) => refresh(providerArg(provider), { lookup: true }), 'both');
+  c.handle('ai:mode', ({ mode: m }) => ({ ok: true, mode: m === undefined ? mode() : setMode(m) }), 'both');
+  c.handle('ai:set-price', p => ({ ok: true, price: setPrice({ ...p, provider: providerArg(p.provider) }) }), 'both');
+  c.handle('ai:key-expiry', ({ provider, expires, warnDays: days }) => {
+    const keys = require('./keys');
+    const slot = slotOf(providerArg(provider));
+    if (expires !== undefined) keys.setExpiry(slot, expires === '' ? null : expires);
+    if (days !== undefined) setWarnDays(days);
+    scanExpiry();
+    return { ok: true, expires: keys.expiry(slot), warnDays: warnDays() };
+  }, 'both');
+  // A key added for a preset: fetch its live model list (OpenCode: probe its endpoints first). Tests only reach fakes.
+  require('./keys').onChange((slot, isSet) => {
+    if (!isSet) return;
+    for (const p of PRESETS) {
+      const e = endpoints(p.id);
+      if (e && e.slot === slot && (!c.isTest || e.loopback)) refresh(p.id).catch(() => {});
+    }
+  });
+  const t1 = setTimeout(() => scanExpiry(), 3000), t2 = setInterval(() => scanExpiry(), DAY); // local dates only, no network
+  t1.unref?.(); t2.unref?.();
+}
+
+module.exports = { PRESETS, FREE_IDS, PAID_IDS, FREE_ORDER, RECOMMENDED, preset, routeFor, resolve, endpoints, effectiveBase, slotOf,
+  cache, fetchModels, probeBaseUrl, refresh, modelsFor, priceOf, costOf, isFree, setPrice, applyLookup, mode, setMode, freePick,
+  currentPresetId, scanExpiry, keyRejected, register, _setBase };
+
+// node providers.js : presets, routing, endpoints + slots, model lists (cache, provenance, merge), probing, prices,
+// free mode, expiry events. Fake fetch and a temp dir; no network, no Electron.
 if (require.main === module) {
   const assert = require('node:assert/strict');
-  assert.ok(preset('anthropic') && preset('opencode').probe.length === 2 && preset('nope') === null);
-  assert.ok(FREE_IDS.includes('groq') && FREE_IDS.includes('ollama') && PAID_IDS.includes('anthropic'));
-  assert.equal(routeFor('claude-sonnet-5-5', 'commandcode'), 'anthropic');
-  assert.equal(routeFor('gpt-4o-mini', 'commandcode'), 'openai-compatible');
-  assert.equal(routeFor('x', 'anthropic'), 'anthropic');
-  assert.equal(routeFor('x', 'groq'), 'openai-compatible');
-  console.log('providers stub self-check ok');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-prov-'));
+  const realFetch = globalThis.fetch;
+  (async () => {
+    try {
+      const agent = require('./agent');
+      const vault = { 'openai-compatible@https://openrouter.ai': 'sk-or-v1-test-' + 'r'.repeat(30), 'openai-compatible@https://opencode.ai': 'oc-test-key-0123456789abcdef',
+        'openai-compatible@https://api.groq.com': 'gsk_test_' + 'g'.repeat(30) };
+      agent.setKeySource(slot => vault[slot] || null);
+      const handlers = {}, events = [], cards = [];
+      register({ userData: tmp, isTest: true, handle: (ch, fn, from) => { handlers[ch] = { fn, from }; }, send: (ch, d) => events.push([ch, d]),
+        sendTo: () => {}, notify: () => {}, prompt: async req => { cards.push(req); return 'dismiss'; } });
+
+      // presets, routing per family
+      assert.ok(preset('anthropic') && preset('opencode').probe.length === 4 && preset('nope') === null && !preset('github-models'));
+      assert.ok(FREE_IDS.includes('groq') && FREE_IDS.includes('ollama') && PAID_IDS.includes('anthropic') && !FREE_ORDER.includes('ollama'));
+      assert.equal(routeFor('claude-sonnet-5-5', 'commandcode'), 'anthropic');
+      assert.equal(routeFor('anthropic/claude-haiku-5-5', 'commandcode'), 'anthropic');
+      assert.equal(routeFor('deepseek/deepseek-v4-flash', 'commandcode'), 'openai-compatible');
+      assert.equal(routeFor('gpt-5-mini', 'commandcode'), 'openai-compatible');
+      assert.equal(routeFor('claude-haiku-4-5', 'opencode'), 'anthropic');
+      assert.equal(routeFor('x', 'anthropic'), 'anthropic');
+      assert.equal(routeFor('claude-x', 'groq'), 'openai-compatible', 'only mixed presets route by family');
+      // endpoints + key slots
+      assert.equal(endpoints('anthropic').messages, 'https://api.anthropic.com/v1/messages');
+      assert.equal(slotOf('anthropic'), 'anthropic');
+      assert.equal(endpoints('commandcode').messages, 'https://api.commandcode.ai/provider/v1/messages');
+      assert.equal(endpoints('commandcode').chat, 'https://api.commandcode.ai/provider/v1/chat/completions');
+      assert.equal(slotOf('commandcode'), 'openai-compatible@https://api.commandcode.ai');
+      assert.equal(endpoints('opencode').models, 'https://opencode.ai/inference/go/v1/models');
+      assert.equal(resolve('https://opencode.ai/zen/v1').messages, 'https://opencode.ai/zen/v1/messages');
+      assert.equal(resolve('https://opencode.ai/zen/v1').id, 'opencode');
+      assert.equal(resolve('https://evil.test/v1').id, null);
+      assert.equal(resolve('http://evil.test/v1'), null);
+      assert.equal(resolve('https://u:p@openrouter.ai/api/v1'), null);
+      assert.equal(resolve('http://127.0.0.1:11434/v1').id, 'ollama');
+      assert.ok(resolve('http://127.0.0.1:11434/v1').loopback);
+      assert.throws(() => _setBase('groq', { baseUrl: 'https://evil.test/v1' }));
+
+      // fetchModels: provider prices + :free flags (OpenRouter shape), write-through cache, provenance
+      const calls = [];
+      let answer = () => ({ status: 200, body: { data: [] } });
+      globalThis.fetch = async (url, init) => {
+        calls.push({ url, headers: init.headers, redirect: init.redirect });
+        const a = answer(url);
+        return new Response(JSON.stringify(a.body), { status: a.status });
+      };
+      answer = () => ({ status: 200, body: { data: [
+        { id: 'meta/llama-4:free', pricing: { prompt: '0', completion: '0' } },
+        { id: 'anthropic/claude-sonnet-5-5', pricing: { prompt: '0.000002', completion: '0.00001' } },
+        { id: 'openrouter/auto', pricing: { prompt: '-1', completion: '-1' } },
+        { id: 'bad id with spaces' }, { id: 'meta/llama-4:free' }
+      ] } });
+      const fr = await fetchModels({ id: 'openrouter' });
+      assert.ok(fr.ok);
+      assert.equal(calls[0].url, 'https://openrouter.ai/api/v1/models');
+      assert.equal(calls[0].redirect, 'error');
+      assert.equal(calls[0].headers.authorization, 'Bearer ' + vault['openai-compatible@https://openrouter.ai']);
+      const byId = Object.fromEntries(fr.models.map(m => [m.id, m]));
+      assert.deepEqual(Object.keys(byId).sort(), ['anthropic/claude-sonnet-5-5', 'meta/llama-4:free', 'openrouter/auto']);
+      assert.deepEqual(byId['meta/llama-4:free'], { id: 'meta/llama-4:free', free: true, inPrice: 0, outPrice: 0, priceSource: 'provider' });
+      assert.deepEqual(byId['anthropic/claude-sonnet-5-5'], { id: 'anthropic/claude-sonnet-5-5', free: false, inPrice: 2, outPrice: 10, priceSource: 'provider' });
+      assert.equal(byId['openrouter/auto'].priceSource, 'est', 'a nonsense price falls back to est');
+      const disk = JSON.parse(fs.readFileSync(path.join(tmp, CACHE_FILE), 'utf8'));
+      assert.ok(disk.openrouter.at > 0 && disk.openrouter.source === 'https://openrouter.ai/api/v1/models');
+      assert.equal(fs.statSync(path.join(tmp, CACHE_FILE)).mode & 0o777, 0o600);
+      assert.ok(!JSON.stringify(disk).includes('sk-'), 'no key in the cache');
+      // Free mode lists only free models (and only free presets' models are all free)
+      setMode('free');
+      assert.deepEqual(modelsFor('openrouter').map(m => m.id), ['meta/llama-4:free']);
+      setMode('paid');
+      assert.equal(modelsFor('openrouter').length, 3);
+      // manual override survives a refresh; pricing-page rows fill est ones
+      setPrice({ provider: 'openrouter', model: 'openrouter/auto', inPrice: 1, outPrice: 2 });
+      assert.equal(applyLookup('openrouter', { 'Auto': { in: 9, out: 9, free: false } }, 'https://openrouter.ai/models', 1), 0, 'manual wins over a lookup');
+      await fetchModels({ id: 'openrouter' });
+      assert.deepEqual([priceOf('openrouter', 'openrouter/auto').inPrice, priceOf('openrouter', 'openrouter/auto').priceSource], [1, 'manual']);
+      setPrice({ provider: 'openrouter', model: 'openrouter/auto', clear: true });
+      assert.equal(applyLookup('openrouter', { 'openrouter/AUTO': { in: 0.5, out: 1.5, free: false } }, 'https://openrouter.ai/models', 7), 1);
+      const looked = priceOf('openrouter', 'openrouter/auto');
+      assert.deepEqual([looked.inPrice, looked.outPrice, looked.priceSource, looked.source, looked.at], [0.5, 1.5, 'pricing-page', 'https://openrouter.ai/models', 7]);
+      await fetchModels({ id: 'openrouter' });
+      assert.equal(priceOf('openrouter', 'openrouter/auto').priceSource, 'pricing-page', 'a refresh keeps a looked-up price');
+      assert.throws(() => setPrice({ provider: 'openrouter', model: 'x', inPrice: 5000 }), e => e.code === 'bad-input');
+      // cost math at each model's own prices; Free mode and free models cost $0
+      assert.equal(costOf({ provider: 'openrouter', model: 'anthropic/claude-sonnet-5-5', inTokens: 1e6, outTokens: 1e5, mode: 'paid' }), 3);
+      assert.equal(costOf({ provider: 'anthropic', model: 'claude-haiku-5-5', inTokens: 2e6, outTokens: 2e6, mode: 'paid' }), 1.2, 'est table');
+      assert.equal(costOf({ provider: 'openrouter', model: 'meta/llama-4:free', inTokens: 1e6, outTokens: 1e6, mode: 'paid' }), 0);
+      assert.equal(costOf({ provider: 'anthropic', model: 'claude-sonnet-5-5', inTokens: 1e6, outTokens: 1e6, mode: 'free' }), 0);
+      assert.equal(costOf({ provider: '', model: 'llama3.2', inTokens: 1e6, local: true, mode: 'paid' }), 0);
+      assert.equal(costOf({ provider: 'anthropic', model: 'mystery-model', inTokens: 1e6, mode: 'paid' }), EST_DEFAULT[0]);
+      // cache read back from disk (new process view)
+      mem = null;
+      assert.equal(cache().openrouter.models.length, 3);
+
+      // probing OpenCode: the first candidate that answers is kept
+      calls.length = 0;
+      answer = url => (url.startsWith('https://opencode.ai/inference/v1/') ? { status: 200, body: { data: [{ id: 'claude-haiku-4-5' }, { id: 'big-pickle', free: true }] } } : { status: 404, body: { error: 'nope' } });
+      const pr = await probeBaseUrl({ id: 'opencode' });
+      assert.ok(pr.ok, JSON.stringify(pr));
+      assert.equal(pr.baseUrl, 'https://opencode.ai/inference/openai/v1');
+      assert.deepEqual(calls.map(c => c.url), ['https://opencode.ai/inference/go/v1/models', 'https://opencode.ai/inference/v1/models']);
+      assert.equal(effectiveBase('opencode'), 'https://opencode.ai/inference/openai/v1');
+      assert.equal(endpoints('opencode').messages, 'https://opencode.ai/inference/anthropic/v1/messages');
+      assert.equal(slotOf('opencode'), 'openai-compatible@https://opencode.ai');
+      assert.ok(isFree('opencode', 'big-pickle') && !isFree('opencode', 'claude-haiku-4-5'));
+      answer = () => ({ status: 404, body: {} });
+      assert.equal((await probeBaseUrl({ id: 'opencode' })).ok, false);
+      assert.equal(effectiveBase('opencode'), 'https://opencode.ai/inference/openai/v1', 'a failed probe keeps the last good base');
+
+      // a rejected key: flagged, key:rejected, never the key in the message
+      answer = () => ({ status: 401, body: { error: { message: 'API key expired: ' + vault['openai-compatible@https://api.groq.com'] } } });
+      const rj = await fetchModels({ id: 'groq' });
+      assert.equal(rj.error, 'expired');
+      const ev = events.find(([ch]) => ch === 'key:rejected');
+      assert.ok(ev && ev[1].slot === 'openai-compatible@https://api.groq.com' && ev[1].host === 'api.groq.com');
+      assert.ok(!JSON.stringify(events).includes('gggggggg') && !rj.message.includes('gggggggg'), 'no key in events or messages');
+      assert.ok(require('./keys').info('openai-compatible@https://api.groq.com').rejected);
+      assert.equal((await fetchModels({ id: 'gemini' })).error, 'no-key', 'no key: no request');
+      answer = () => ({ status: 429, body: {} });
+      assert.equal((await fetchModels({ id: 'openrouter' })).error, 'quota');
+
+      // Free-mode fallback pick: the first free-tier preset with a key, never ollama
+      answer = () => ({ status: 200, body: { data: [{ id: 'llama-3.3-70b-versatile' }, { id: 'qwen-3' }] } });
+      await fetchModels({ id: 'groq' });
+      assert.deepEqual(freePick(), { id: 'groq', model: 'llama-3.3-70b-versatile' }, 'recommended model pinned first');
+
+      // IPC: ai:providers never carries a key; ai:mode; ai:key-expiry fires key:expiring + a card
+      const P = handlers['ai:providers'].fn({});
+      assert.equal(handlers['ai:providers'].from, 'both');
+      assert.ok(P.ok && P.presets.length === PRESETS.length);
+      assert.ok(!JSON.stringify(P).includes('sk-or') && !JSON.stringify(P).includes('oc-test'), 'no key in ai:providers');
+      assert.equal(P.presets.find(p => p.id === 'groq').keySet, true);
+      assert.equal(P.presets.find(p => p.id === 'ollama').needsKey, false);
+      assert.equal(handlers['ai:mode'].fn({ mode: 'free' }).mode, 'free');
+      assert.ok(handlers['ai:providers'].fn({}).presets.find(p => p.id === 'anthropic').offered === false, 'free mode: anthropic offers nothing');
+      await assert.rejects(async () => handlers['ai:mode'].fn({ mode: 'cheap' }), e => e.code === 'bad-input');
+      const soon = new Date(Date.now() + 3 * DAY).toISOString().slice(0, 10);
+      const kx = handlers['ai:key-expiry'].fn({ provider: 'opencode', expires: soon });
+      assert.equal(kx.expires, soon);
+      const exp = events.find(([ch]) => ch === 'key:expiring');
+      assert.ok(exp && exp[1].slot === 'openai-compatible@https://opencode.ai' && exp[1].host === 'opencode.ai');
+      assert.equal(cards.at(-1).kind, 'key');
+      assert.equal(scanExpiry().length, 0, 'warned once per day');
+      handlers['ai:key-expiry'].fn({ provider: 'opencode', expires: '' });
+      assert.equal(require('./keys').expiry('openai-compatible@https://opencode.ai'), null);
+      // refresh with lookup: live list, then the pricing page read in a ghost tab fills the est. rows (refresh only)
+      _setBase('deepseek', { baseUrl: 'http://127.0.0.1:9/v1', pricingUrl: 'http://127.0.0.1:9/pricing' });
+      vault['openai-compatible@http://127.0.0.1:9'] = 'ds-test-key-0123456789';
+      answer = () => ({ status: 200, body: { data: [{ id: 'deepseek-chat' }, { id: 'deepseek-reasoner' }] } });
+      const ghostMod = require('./ghost'), realOpen = ghostMod.open, ghostCalls = [];
+      ghostMod.open = o => { ghostCalls.push(o); return { closed: false, report() {}, close() { this.closed = true; ghostCalls.push('closed'); },
+        navigate: async u => ({ ok: true, url: u }), exec: async () => ({ url: 'http://127.0.0.1:9/pricing', title: 'P', text: 'deepseek-chat $0.28 in / $0.42 out per 1M' }) }; };
+      agent.setProvider({ name: 'fake', available: () => true, complete: async () => ({ stop_reason: 'end_turn',
+        content: [{ type: 'text', text: '{"unit":"per_1m","models":[{"id":"deepseek-chat","in":0.28,"out":0.42}]}' }], usage: { inTokens: 500, outTokens: 50 } }) });
+      const rf = await handlers['ai:refresh-models'].fn({ provider: 'deepseek' });
+      ghostMod.open = realOpen; agent.setProvider(null);
+      assert.ok(rf.ok && rf.lookup && rf.lookup.ok, JSON.stringify(rf));
+      assert.equal(rf.lookup.updated, 1);
+      assert.equal(ghostCalls[0].ownerKind, 'agent'); assert.equal(ghostCalls[0].isolated, true); assert.equal(ghostCalls.at(-1), 'closed');
+      const ds = priceOf('deepseek', 'deepseek-chat');
+      assert.deepEqual([ds.inPrice, ds.outPrice, ds.priceSource, ds.source], [0.28, 0.42, 'pricing-page', 'http://127.0.0.1:9/pricing']);
+      assert.equal(priceOf('deepseek', 'deepseek-reasoner').priceSource, 'est', 'not on the page: stays est.');
+      assert.ok(require('./usage').totals({ by: 'feature', id: 'price-lookup' }).calls >= 1, "the lookup's own cost is counted");
+      _setBase('deepseek', null);
+      // a test override points a preset at a fake server on this machine
+      _setBase('groq', { baseUrl: 'http://127.0.0.1:9/v1' });
+      assert.equal(endpoints('groq').chat, 'http://127.0.0.1:9/v1/chat/completions');
+      _setBase('groq', null);
+      console.log('providers self-check ok');
+    } finally {
+      globalThis.fetch = realFetch;
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  })().catch(e => { console.error(e); process.exit(1); });
 }

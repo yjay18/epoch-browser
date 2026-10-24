@@ -1,13 +1,25 @@
 // Save-login detection + credential fill. MAIN fills username/password into the page's own fields; the model/renderer
 // only ever learns "signed in as <username>" or a failure reason — never the password, never card/payment fields.
-// Main process; Electron is required inside functions. OWNER: VAULT builder (pass 4). Contract: ARCHITECTURE.md 16.
+// Main process; Electron is required inside functions. OWNER: VAULT builder (pass 4). Contract: ARCHITECTURE.md 16.6.
 // Self-check: node autofill.js
 'use strict';
 
-// A page's submitted-credential capture lives in isolated world 1001 as window.__dotLastSubmit; main reads it on the
-// next main-frame navigation. Payment forms are ignored (never offer to save). These regexes classify fields.
-const PAYMENT = /card.?(num|no)|credit.?card|cvv|cvc|csc|\bexp(iry|iration)?\b|iban|routing|account.?number/i;
+// A page's submitted-credential capture lives in its own isolated world (WORLD) as window.__dotLastSubmit; main takes
+// it when the tab starts its next navigation or changes URL in-page. WORLD is not the agent's 1001, so no agent or MCP
+// page snippet can ever read a captured password. At navigation start Electron defers isolated-world scripts until
+// the load ends (the old document is gone by then), so main asks through a main-world bridge instead: it dispatches a
+// per-tab random event carrying a detached element, and the WORLD listener writes the capture onto it. The page could
+// see that answer, but it is the page's own form it already holds; nothing reaches a model or another origin.
+// Payment forms are ignored (never offer to save, never fill). These regexes classify field names/labels/autocomplete.
+const WORLD = 1003;
+const PAYMENT = /card.?(num|no)|credit.?card|cvv|cvc|csc|\bexp(iry|iration)?\b|iban|routing|account.?number|\bcc-|cardholder|name.?on.?card/i;
 const USERNAME = /user|email|login|account|phone/i;
+const STEP_WAIT_MS = 10000; // a two-step sign-in: how long to wait for the password page after the username page
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+let ctx = null;
+const offering = new Set(); // tab ids with a save card waiting: one at a time per tab
+const nonces = new WeakMap(); // WebContents -> the bridge event name its capture world answers on
 
 /** Would a submitted form look like a sign-in (a password field, no payment fields)? Pure. */
 function isLoginForm({ hasPassword, fieldNames = [] } = {}) {
@@ -15,33 +27,307 @@ function isLoginForm({ hasPassword, fieldNames = [] } = {}) {
   return !fieldNames.some(n => PAYMENT.test(String(n)));
 }
 
-/** TODO(VAULT): on each main-frame load of a web tab, inject a capture-phase submit listener into isolated world 1001
- *  (via tabs.wcOf(id).executeJavaScriptInIsolatedWorld) that records a candidate {origin, username, password} into
- *  window.__dotLastSubmit for a login form only; never for a payment form. Main reads it here. */
-function onNavigated(/* tabId, url */) {}
+// ---------------------------------------------------------------------------------------------
+// In-page code, sent as source text into an isolated world. Self-contained; returns JSON-safe values; NEVER returns a
+// field value except the 'take' capture (to main only, from WORLD). Values for 'fill' arrive as arguments, once.
+function inPage(op, a) {
+  const PAY = new RegExp(a.pay, 'i'), USER = new RegExp(a.user, 'i');
+  const clean = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  const names = el => [el.name, el.id, el.getAttribute('autocomplete'), el.getAttribute('placeholder'), el.getAttribute('aria-label'),
+    ...Array.from(el.labels || [], l => l.innerText)].map(clean).filter(Boolean);
+  const ac = el => String(el.getAttribute('autocomplete') || '').toLowerCase();
+  const isPay = el => el.type !== 'hidden' && names(el).some(n => PAY.test(n));
+  const usable = el => !el.disabled && !el.readOnly && el.getClientRects().length > 0;
+  const inputs = scope => Array.from(scope.querySelectorAll('input'));
+  const payIn = scope => Array.from(scope.querySelectorAll('input, select')).some(isPay);
+  // The username field: before the password field, strongly named first; with no password field only a strong match.
+  const userOf = (scope, pw, filled) => {
+    const c = inputs(scope).filter(el => /^(text|email|tel)$/.test(el.type) && !isPay(el) && (filled ? !!el.value.trim() : usable(el)) &&
+      (!pw || !!(el.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING)));
+    const strong = c.filter(el => /\b(username|email)\b/.test(ac(el)) || el.type === 'email' || names(el).some(n => USER.test(n)));
+    return strong[strong.length - 1] || (pw ? c[c.length - 1] : null) || null;
+  };
 
-/** TODO(VAULT): after a submit is detected, offer to save through ctx.prompt({kind:'login', ...}); on "save", vault.save. */
-function offerSave(/* { tabId, origin, username } */) {}
+  const takeIt = () => {
+    const c = window.__dotLastSubmit || null;
+    window.__dotLastSubmit = null;
+    return c && Date.now() - c.at < 120000 ? c : null;
+  };
+  if (op === 'hook') { // the save-offer capture, once per document
+    if (window.__dotHooked) return true;
+    window.__dotHooked = true;
+    document.addEventListener(a.nonce, e => { // main's bridge, at navigation start
+      const c = takeIt();
+      if (c && e.relatedTarget && e.relatedTarget.setAttribute) e.relatedTarget.setAttribute('data-v', JSON.stringify(c));
+    }, true);
+    window.addEventListener('submit', e => {
+      const form = e.target;
+      if (!(form instanceof HTMLFormElement) || payIn(form)) return; // a payment form is never offered
+      const pws = inputs(form).filter(el => el.type === 'password' && el.value && !isPay(el));
+      if (!pws.length) return;
+      const pw = pws.find(el => ac(el).includes('new-password')) || pws[0]; // sign-up / change password: the new one
+      const u = userOf(form, pw, true);
+      window.__dotLastSubmit = { origin: location.origin, username: u ? u.value.trim() : '', password: pw.value, at: Date.now(),
+        fieldNames: inputs(form).filter(el => el.type !== 'hidden').flatMap(names).slice(0, 80) };
+    }, true);
+    return true;
+  }
+  if (op === 'take') return takeIt();
+
+  const h = location.hostname.toLowerCase();
+  if (!a.site || !(h === a.site || h.endsWith('.' + a.site))) return { ok: false, error: 'off-site' };
+  const pws = inputs(document).filter(el => el.type === 'password' && usable(el) && !isPay(el));
+  const pw = pws.find(el => ac(el).includes('current-password')) || pws[0] || null;
+  let scope = (pw && pw.form) || document;
+  const user = userOf(scope, pw, false);
+  if (!pw && user && user.form) scope = user.form;
+  if (op === 'probe') return { ok: true, password: !!pw, username: !!user, payment: payIn(scope) };
+  if (op === 'fill') {
+    if (payIn(scope)) return { ok: false, error: 'payment' };
+    if (!pw && !user) return { ok: false, error: 'no-form' };
+    if (a.password && !pw) return { ok: false, error: 'no-password-field' };
+    const put = (el, v) => { // native setter, so frameworks that track .value (React) see the change
+      el.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    if (user && a.username && user.value !== a.username) put(user, a.username);
+    if (pw && a.password) put(pw, a.password);
+    const form = (pw || user).form;
+    const btns = Array.from(scope.querySelectorAll('button, input[type=submit], input[type=image], [role=button]')).filter(usable);
+    const btn = (form && btns.find(el => el.form === form && el.type === 'submit')) || btns.find(el => el.type === 'submit') ||
+      btns.find(el => /sign.?in|log.?in|continue|next|submit/i.test(clean(el.innerText || el.value || el.getAttribute('aria-label'))));
+    let submitted = true;
+    if (btn) btn.click(); else if (form) form.requestSubmit(); else submitted = false;
+    return { ok: true, submitted };
+  }
+  return { ok: false, error: 'unknown op' };
+}
+const PAGE_SRC = String(inPage);
+const src = (op, a = {}) => `(${PAGE_SRC})(${JSON.stringify(op)},${JSON.stringify({ pay: PAYMENT.source, user: USERNAME.source, ...a })})`;
+
+const enabled = () => { try { const v = require('./settings-store').get('vault'); return !(v && v.enabled === false); } catch { return true; } };
+const secure = url => { try { const u = new URL(url); return u.protocol === 'https:' || (u.protocol === 'http:' && LOOPBACK.has(u.hostname)); } catch { return false; } };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const bridge = nonce => `(() => { const el = document.createElement('i');
+  document.dispatchEvent(new MouseEvent(${JSON.stringify(nonce)}, { relatedTarget: el })); return el.getAttribute('data-v'); })()`;
+
+// ---------------------------------------------------------------------------------------------
+// Save offer
+
+/** On each main-frame load of a web tab: watch its navigations once, and hook this document's form submits. */
+function onNavigated(tabId, url) {
+  const tabs = require('./tabs');
+  const wc = tabs.wcOf(tabId);
+  if (!wc || !tabs.pageFor(tabId) || !/^https?:/i.test(String(url)) || !enabled()) return; // web tabs only, never internal pages
+  if (!nonces.has(wc)) {
+    nonces.set(wc, 'dot-' + require('node:crypto').randomBytes(12).toString('hex'));
+    wc.on('did-start-navigation', (d, _u, inPlace, isMain) => { // Electron 45: details object; older: positional args
+      const main = d && d.isMainFrame !== undefined ? d.isMainFrame : isMain;
+      const same = d && d.isSameDocument !== undefined ? d.isSameDocument : inPlace;
+      if (main && !same) take(tabId, wc, true);
+    });
+    wc.on('did-navigate-in-page', (_e, _u, isMain) => { if (isMain) take(tabId, wc, false); }); // a single-page app's sign-in
+    wc.on('dom-ready', () => hook(wc));
+  }
+  hook(wc);
+}
+
+function hook(wc) {
+  if (wc.isDestroyed() || !/^https?:/i.test(wc.getURL()) || !enabled()) return;
+  wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: src('hook', { nonce: nonces.get(wc) }) }]).catch(() => {});
+}
+
+/** Read (and clear) a submitted login from the page, then offer to save it. early: at navigation start (the bridge). */
+async function take(tabId, wc, early) {
+  if (wc.isDestroyed() || offering.has(tabId) || !enabled()) return;
+  let c, timer;
+  try {
+    if (early) { // a frame torn down mid-call may never answer: give up after 2 s
+      const s = await Promise.race([wc.mainFrame.executeJavaScript(bridge(nonces.get(wc))), new Promise(r => { timer = setTimeout(r, 2000, null); })]);
+      c = typeof s === 'string' && s.length < 64 * 1024 ? JSON.parse(s) : null;
+    } else c = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: src('take') }]);
+  } catch { return; } finally { clearTimeout(timer); }
+  if (!c || typeof c !== 'object' || typeof c.origin !== 'string' || !/^https?:\/\//i.test(c.origin)) return;
+  if (typeof c.password !== 'string' || !c.password || c.password.length > 1024 || typeof c.username !== 'string') return;
+  const fieldNames = Array.isArray(c.fieldNames) ? c.fieldNames.filter(n => typeof n === 'string').slice(0, 80) : [];
+  if (!isLoginForm({ hasPassword: true, fieldNames })) return;
+  offerSave({ tabId, origin: c.origin, username: c.username.trim().slice(0, 256), password: c.password });
+}
 
 /**
- * AI / MCP sign-in tool: Dot itself fills the vault credential for `site` into the page's fields (main-driven, isolated
- * world 1001). The model gets back only "signed in as <username>" or a failure reason. Refuses to fill any payment field.
- * TODO(VAULT): implement with vault.secret(id) (never returned to the renderer) + a page fill snippet.
- * @returns {Promise<{ok:true, username:string}|{ok:false, error:string, message:string}>}
+ * After a sign-in submit: offer to save through the shared prompt card (kind 'login'); on "save", vault.save.
+ * The password stays in this closure (main) until the card settles. Never rejects.
+ * @returns {Promise<'saved'|'updated'|'same'|'dismissed'|'skipped'|'failed'>}
  */
-async function login(/* { site, page } */) { return { ok: false, error: 'internal', message: 'autofill not built yet' }; }
+async function offerSave({ tabId, origin, username = '', password } = {}) {
+  const vault = require('./vault');
+  if (!ctx || !password) return 'skipped';
+  await vault.ready;
+  const site = vault.siteKeyOf(origin);
+  if (!site || vault.isCard(password) || vault.isCard(username)) return 'skipped'; // the vault never stores cards
+  const known = vault.listFor(site).find(l => l.username === username);
+  if (known && (await vault.secret(known.id)) === password) return 'same'; // e.g. Dot's own fill just submitted it
+  offering.add(tabId);
+  try {
+    const who = username ? username.slice(0, 80) : 'this site';
+    const choice = await ctx.prompt({ kind: 'login', origin: site,
+      text: known ? `update the saved password for ${who}?` : `save the password for ${who} in Dot?`,
+      choices: [{ id: 'save', label: known ? 'update' : 'save' }, { id: 'not-now', label: 'not now' }], safe: 'not-now' });
+    if (choice !== 'save') return 'dismissed';
+    await vault.save({ origin, username, password });
+    return known ? 'updated' : 'saved';
+  } catch { return 'failed'; } // no Keychain, vault full: nothing saved, nothing logged
+  finally { offering.delete(tabId); }
+}
 
-/** register(ctx): keeps ctx for ctx.prompt/send. No IPC of its own (save-offer uses the shared prompt card). */
-function register(ctx) { register.ctx = ctx; }
+// ---------------------------------------------------------------------------------------------
+// AI / MCP sign-in
 
-module.exports = { PAYMENT, USERNAME, isLoginForm, onNavigated, offerSave, login, register };
+async function credentialFor(site, username) {
+  const vault = require('./vault');
+  await vault.ready;
+  const l = vault.listFor(site).find(x => !username || x.username === username); // newest first
+  if (l) { const password = await vault.secret(l.id); if (password) return { username: l.username, password }; }
+  const op = require('./onepassword');
+  return (await op.available()) ? op.fetchItem(site, username) : null;
+}
 
-// node autofill.js : the pure login-vs-payment classifier.
+/**
+ * AI / MCP sign-in tool: Dot itself fills the vault credential (or 1Password's, when enabled) for `site` into the page's
+ * fields and submits. The model gets back only "signed in as <username>" or a failure reason, never a password.
+ * Refuses: another site than the page's, a non-https page, any form with payment fields.
+ * @param {{ site:string, page:{url:()=>string, exec:(code:string)=>Promise<any>}, username?:string }} req
+ * @returns {Promise<{ok:true, username:string, message:string}|{ok:false, error:string, message:string}>}
+ */
+async function login({ site, page, username } = {}) {
+  const vault = require('./vault');
+  const no = (error, message) => ({ ok: false, error, message });
+  const key = vault.siteKeyOf(typeof site === 'string' ? site.slice(0, 300) : '');
+  if (!key) return no('bad-input', 'name the site to sign in to, like example.com');
+  if (!page || typeof page.exec !== 'function' || typeof page.url !== 'function') return no('no-page', 'there is no page to sign in on');
+  if (!enabled()) return no('refused', 'the login vault is turned off in settings');
+  const want = typeof username === 'string' && username.trim() ? username.trim().slice(0, 256) : undefined;
+  const onSite = () => vault.siteKeyOf(page.url()) === key && secure(page.url());
+  if (vault.siteKeyOf(page.url()) !== key) return no('refused', `this page is not on ${key} · open its sign-in page first`);
+  if (!secure(page.url())) return no('refused', 'Dot fills passwords only on https pages');
+  const run = async (op, a) => { try { return await page.exec(src(op, { site: key, ...a })); } catch { return null; } }; // no page error text
+  const why = r => (!r ? no('timeout', 'the page did not respond')
+    : r.error === 'payment' ? no('refused', 'this form asks for payment details · Dot never fills those')
+    : r.error === 'off-site' ? no('refused', `the page left ${key}`)
+    : no('not-found', 'no sign-in form on this page'));
+
+  let p = await run('probe');
+  if (p && p.ok) p = p.payment ? { error: 'payment' } : !p.password && !p.username ? { error: 'no-form' } : p;
+  if (!p || !p.ok) return why(p);
+  const cred = await credentialFor(key, want);
+  if (!cred) return no('not-found', `no saved login for ${key}${want ? ' as ' + want : ''}`);
+  if (!p.password) { // two-step sign-in: the username page first, then wait for the password page on the same site
+    if (!cred.username) return no('not-found', 'this page asks for a username first and the saved login has none');
+    const f = await run('fill', { username: cred.username });
+    if (!f || !f.ok) return why(f);
+    p = null;
+    for (const t0 = Date.now(); Date.now() - t0 < STEP_WAIT_MS && !p; await sleep(400)) {
+      if (!onSite()) return no('refused', `the page left ${key}`);
+      const q = await run('probe');
+      if (q && q.ok && q.password) p = q;
+    }
+    if (!p) return no('timeout', 'entered the username, but no password field appeared');
+    if (p.payment) return why({ error: 'payment' });
+  }
+  if (!onSite()) return no('refused', `the page left ${key}`);
+  const f = await run('fill', { username: cred.username, password: cred.password });
+  if (!f || !f.ok) return why(f);
+  const as = cred.username || 'the saved login';
+  return { ok: true, username: cred.username, message: f.submitted ? `signed in as ${as}` : `filled the sign-in form as ${as} · press its sign-in button` };
+}
+
+/** register(ctx): keeps ctx for ctx.prompt. No IPC of its own (save-offer uses the shared prompt card). */
+function register(c) { ctx = c; }
+
+module.exports = { WORLD, PAYMENT, USERNAME, isLoginForm, onNavigated, offerSave, login, register, _src: src };
+
+// ---------------------------------------------------------------------------------------------
+// node autofill.js : the classifier, and login/offerSave against a fake page and a fake vault (no Electron, no DOM).
 if (require.main === module) {
   const assert = require('node:assert/strict');
   assert.ok(isLoginForm({ hasPassword: true, fieldNames: ['email', 'password'] }));
   assert.ok(!isLoginForm({ hasPassword: false, fieldNames: ['email'] }));
   assert.ok(!isLoginForm({ hasPassword: true, fieldNames: ['cardNumber', 'cvv', 'password'] })); // payment: never offered
-  assert.ok(PAYMENT.test('cc-number') === false && PAYMENT.test('card number'));
-  console.log('autofill stub self-check ok');
+  assert.ok(!isLoginForm({ hasPassword: true, fieldNames: ['username', 'cc-csc'] }));
+  assert.ok(PAYMENT.test('cc-number') && PAYMENT.test('card number') && PAYMENT.test('Name on card') && !PAYMENT.test('access-token'));
+  assert.ok(!PAYMENT.test('username') && !PAYMENT.test('current-password') && !PAYMENT.test('email'));
+
+  const PW = 'pa55-w0rd-secret';
+  const vault = require('./vault');
+  const saved = [];
+  let logins = [{ id: 'aaaaaaaaaaaaaaaa', site: 'example.com', origin: 'https://example.com', username: 'ann', at: 2 }];
+  Object.assign(vault, { ready: Promise.resolve(), listFor: s => logins.filter(l => l.site === vault.siteKeyOf(s)),
+    secret: async id => (id === 'aaaaaaaaaaaaaaaa' ? PW : null), save: async l => { saved.push(l); } });
+  // A fake page: answers each op from a script and records every snippet it was sent.
+  const fakePage = (url, answers) => {
+    const sent = [];
+    return { sent, url: () => url, async exec(code) {
+      const op = ['probe', 'fill'].find(o => code.includes(`)(${JSON.stringify(o)},`));
+      sent.push({ op, code });
+      const a = answers[op];
+      return typeof a === 'function' ? a(code) : Array.isArray(a) ? a.shift() : a;
+    } };
+  };
+  (async () => {
+    // refused before any page code runs: wrong site, plain http, no site
+    let pg = fakePage('https://evil.test/login', {});
+    assert.equal((await login({ site: 'example.com', page: pg })).error, 'refused'); assert.equal(pg.sent.length, 0);
+    pg = fakePage('http://example.com/login', {});
+    assert.equal((await login({ site: 'example.com', page: pg })).error, 'refused'); assert.equal(pg.sent.length, 0);
+    assert.equal((await login({ site: '', page: pg })).error, 'bad-input');
+    // a payment form: refused, and the password never left main
+    pg = fakePage('https://www.example.com/pay', { probe: { ok: true, password: true, username: true, payment: true } });
+    assert.deepEqual(await login({ site: 'example.com', page: pg }), { ok: false, error: 'refused', message: 'this form asks for payment details · Dot never fills those' });
+    assert.ok(pg.sent.every(s => !s.code.includes(PW)));
+    // one-step: probe (no secret), then one fill; the result never carries the password
+    pg = fakePage('https://www.example.com/login', { probe: { ok: true, password: true, username: true, payment: false }, fill: { ok: true, submitted: true } });
+    const r = await login({ site: 'https://example.com', page: pg });
+    assert.deepEqual(r, { ok: true, username: 'ann', message: 'signed in as ann' });
+    assert.deepEqual(pg.sent.map(s => s.op), ['probe', 'fill']);
+    assert.ok(!pg.sent[0].code.includes(PW) && pg.sent[1].code.includes(JSON.stringify(PW)), 'only the fill carries the value');
+    // the page refusing at fill time (fields swapped to a payment form) is still a refusal
+    pg = fakePage('https://example.com/login', { probe: { ok: true, password: true, username: true, payment: false }, fill: { ok: false, error: 'payment' } });
+    assert.equal((await login({ site: 'example.com', page: pg })).error, 'refused');
+    // two-step: the username page (no password sent), then the password page
+    pg = fakePage('https://example.com/signin', { probe: [{ ok: true, password: false, username: true, payment: false }, { ok: true, password: true, username: false, payment: false }],
+      fill: [{ ok: true, submitted: true }, { ok: true, submitted: true }] });
+    assert.equal((await login({ site: 'example.com', page: pg })).ok, true);
+    assert.deepEqual(pg.sent.map(s => s.op), ['probe', 'fill', 'probe', 'fill']);
+    assert.ok(!pg.sent[1].code.includes(PW) && pg.sent[3].code.includes(PW));
+    // no form, no page answer, no saved login (1Password off by default)
+    pg = fakePage('https://example.com/', { probe: { ok: true, password: false, username: false, payment: false } });
+    assert.equal((await login({ site: 'example.com', page: pg })).error, 'not-found');
+    pg = fakePage('https://example.com/', { probe: null });
+    assert.equal((await login({ site: 'example.com', page: pg })).error, 'timeout');
+    pg = fakePage('https://example.com/', { probe: { ok: true, password: true, username: true, payment: false } });
+    assert.equal((await login({ site: 'example.com', page: pg, username: 'bob' })).error, 'not-found');
+    pg = fakePage('https://other.test/', { probe: { ok: true, password: true, username: true, payment: false } });
+    assert.equal((await login({ site: 'other.test', page: pg })).message, 'no saved login for other.test');
+
+    // save offer: a card with the site + username, password kept in main; known login with the same password: no card
+    const asked = [];
+    let answer = 'save';
+    register({ prompt: async req => { asked.push(req); return answer; } });
+    assert.equal(await offerSave({ tabId: 1, origin: 'https://example.com', username: 'ann', password: PW }), 'same');
+    assert.equal(asked.length, 0);
+    assert.equal(await offerSave({ tabId: 1, origin: 'https://example.com', username: 'ann', password: 'changed' }), 'updated');
+    assert.equal(asked[0].kind, 'login'); assert.equal(asked[0].origin, 'example.com'); assert.equal(asked[0].safe, 'not-now');
+    assert.ok(!JSON.stringify(asked).includes('changed'), 'the card never shows the password');
+    assert.equal(await offerSave({ tabId: 2, origin: 'https://new.test', username: 'zed', password: 'pw' }), 'saved');
+    assert.deepEqual(saved.map(s => s.username), ['ann', 'zed']);
+    answer = 'not-now';
+    assert.equal(await offerSave({ tabId: 2, origin: 'https://new.test', username: 'amy', password: 'pw' }), 'dismissed');
+    assert.equal(await offerSave({ tabId: 2, origin: 'https://shop.test', username: 'amy', password: '4111 1111 1111 1111' }), 'skipped');
+    assert.equal(saved.length, 2);
+    // the page snippet is valid source that embeds only JSON literals
+    new Function(src('fill', { site: 'x', username: 'a"b', password: ' </script>' })); // parses
+    console.log('autofill self-check ok');
+  })().catch(e => { console.error(e); process.exit(1); });
 }

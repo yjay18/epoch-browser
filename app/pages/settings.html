@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- dot://settings. OWNER: SETTINGS builder. Contract: ../ARCHITECTURE.md 14.7. Keep this CSP: no inline script or style. -->
+<!-- dot://settings. OWNER: SETTINGS builder. Contract: ../ARCHITECTURE.md 14.7 and 16.8. Keep this CSP: no inline script or style. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>settings</title>
@@ -72,46 +72,166 @@
   <section id="s-ai" aria-labelledby="h-ai">
     <h2 id="h-ai"><span class="n">05</span>ai</h2>
     <div class="body">
-      <p class="lede">the model behind /ask, /do and /tldr</p>
+      <p class="lede">API keys only · the models behind /ask, /do, /tldr and chat</p>
+      <div class="moderow">
+        <div id="modeSeg" class="seg" role="radiogroup" aria-label="AI mode">
+          <label><input type="radio" name="mode" value="free"><span>free</span></label>
+          <label><input type="radio" name="mode" value="paid"><span>paid</span></label>
+        </div>
+        <span id="modeNote" class="sub"></span>
+      </div>
+      <p class="status" id="st-mode" aria-live="polite"></p>
+
+      <h3>default model</h3>
       <form id="aiForm" class="grid">
-        <span class="k" id="l-provider">provider</span>
-        <div id="providers" class="seg" role="radiogroup" aria-labelledby="l-provider">
-          <label><input type="radio" name="provider" value="anthropic"><span>Anthropic</span></label>
-          <label><input type="radio" name="provider" value="openai-compatible"><span>OpenAI-compatible</span></label>
-        </div>
+        <label class="k" for="provider">provider</label>
+        <div><select id="provider" class="field mono"></select></div>
         <label class="k" for="baseUrl" data-oc>base URL</label>
-        <div data-oc>
-          <input id="baseUrl" class="field mono" type="text" inputmode="url" placeholder="https://api.example.com/v1" spellcheck="false" autocomplete="off">
-          <div id="presets" class="presets" aria-label="Presets"></div>
-        </div>
+        <div data-oc><input id="baseUrl" class="field mono" type="text" inputmode="url" placeholder="https://api.example.com/v1" spellcheck="false" autocomplete="off"></div>
         <label class="k" for="model">model</label>
         <div>
           <input id="model" class="field mono" list="models" spellcheck="false" autocomplete="off">
           <datalist id="models"></datalist>
         </div>
+        <span class="k">key</span>
+        <p class="keyline"><span id="keyState" class="state"></span><span id="keyFor" class="sub"></span></p>
         <span></span>
         <div class="actions"><button class="btn" type="submit">save</button><span id="aiDirty" class="sub" hidden>not saved yet</span></div>
       </form>
       <p class="status" id="st-ai" aria-live="polite"></p>
 
-      <form id="keyForm" class="grid key">
-        <span class="k">API key</span>
-        <div>
-          <p class="keyline"><span id="keyState" class="state"></span><span id="keyFor" class="sub"></span></p>
-          <!-- The key lives only in this field, and only until save: the page never gets it back. -->
-          <div class="inline">
-            <input id="keyIn" class="field mono" type="password" autocomplete="off" spellcheck="false" aria-label="API key">
-            <button class="btn" type="submit">save</button>
-            <button id="keyClear" class="btn quiet" type="button">clear</button>
-          </div>
-        </div>
+      <h3>providers</h3>
+      <p class="sub">open one to add its key, an optional expiry date and its models. Keys are stored in the macOS Keychain and never shown again. Prices are dollars per million tokens, in · out; "est." is Dot's own guess. When a list has no prices, refresh also reads the provider's pricing page in a ghost tab, and that lookup's cost is counted.</p>
+      <ul id="provList" class="plist"></ul>
+      <div class="inline">
+        <label class="k" for="warnDays">warn</label>
+        <input id="warnDays" class="field mono num" type="number" min="1" max="90" step="1">
+        <span class="sub">days before a key expires · a bar card and a notification</span>
+      </div>
+      <p class="status" id="st-prov" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <section id="s-spending" aria-labelledby="h-spending">
+    <h2 id="h-spending"><span class="n">06</span>spending</h2>
+    <div class="body">
+      <p class="lede">caps in US dollars · 0 means no cap</p>
+      <form id="capsForm" class="grid caps">
+        <label class="k" for="capTask">per task</label>
+        <div class="money"><span class="cur">$</span><input id="capTask" class="field mono num" type="number" min="0" step="0.01"><span class="sub">each run of Dot's own agents</span></div>
+        <label class="k" for="capMonth">per month</label>
+        <div class="money"><span class="cur">$</span><input id="capMonth" class="field mono num" type="number" min="0" step="0.01"><span class="sub">each provider, this calendar month</span></div>
+        <label class="k" for="capBrowser">whole browser</label>
+        <div class="money"><span class="cur">$</span><input id="capBrowser" class="field mono num" type="number" min="0" step="0.01"><span class="sub">all of Dot's spend this month, every provider</span></div>
+        <span></span>
+        <div class="actions"><button class="btn" type="submit">save</button></div>
       </form>
-      <p class="status" id="st-key" aria-live="polite"></p>
+      <p class="sub note">at a cap the task or chat pauses, a notification and a card ask: continue (raise cap) · take over · stop</p>
+      <p class="status" id="st-caps" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <section id="s-usage" aria-labelledby="h-usage">
+    <h2 id="h-usage"><span class="n">07</span>plans &amp; usage</h2>
+    <div class="body">
+      <p class="lede">what each plan allows, and what Dot itself has spent · nothing is fetched from providers</p>
+      <ul id="plans" class="rows"></ul>
+      <p id="noPlans" class="empty" hidden>no plans</p>
+      <div class="inline">
+        <label class="k" for="rate">1 USD =</label>
+        <input id="rate" class="field mono num" type="number" min="0.01" max="100" step="0.01">
+        <span class="sub">EUR · used to compare dollar spend with euro plans</span>
+        <button id="plansSave" class="btn" type="button">save</button>
+      </div>
+      <p class="status" id="st-plans" aria-live="polite"></p>
+
+      <h3>Dot's spend</h3>
+      <dl id="spendTop" class="stats mono"></dl>
+      <div class="by">
+        <div><h4>by provider · this month</h4><dl id="byProvider" class="about mono"></dl></div>
+        <div><h4>by model · this month</h4><dl id="byModel" class="about mono"></dl></div>
+        <div><h4>by feature · this month</h4><dl id="byFeature" class="about mono"></dl></div>
+      </div>
+      <p class="status" id="st-usage" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <section id="s-chat" aria-labelledby="h-chat">
+    <h2 id="h-chat"><span class="n">08</span>chat</h2>
+    <div class="body">
+      <p class="lede">how long chats are kept · they are always encrypted on this Mac</p>
+      <div id="retention" class="choices" role="radiogroup" aria-labelledby="h-chat"></div>
+      <p class="status" id="st-chat" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <section id="s-ghost" aria-labelledby="h-ghost">
+    <h2 id="h-ghost"><span class="n">09</span>ghost tabs</h2>
+    <div class="body">
+      <p class="lede">hidden tabs AIs work in while you watch · the ◌ badge in the bar shows them</p>
+      <div class="inline">
+        <label class="k" for="ghostCap">at most</label>
+        <input id="ghostCap" class="field mono num" type="number" min="1" max="16" step="1">
+        <span class="sub">ghost tabs per task for Dot's own agents · plugins and outside agents are not capped</span>
+      </div>
+      <h3>logins in ghost tabs</h3>
+      <div id="ghostSession" class="choices" role="radiogroup" aria-label="Ghost tab session"></div>
+      <p class="status" id="st-ghost" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <section id="s-vault" aria-labelledby="h-vault">
+    <h2 id="h-vault"><span class="n">10</span>passwords</h2>
+    <div class="body">
+      <label class="switch-row">
+        <span><span class="label">offer to save logins</span><span class="sub">when you sign in on a page · never on payment forms</span></span>
+        <input id="vaultOn" type="checkbox" role="switch" class="switch">
+      </label>
+      <h3>saved logins</h3>
+      <ul id="logins" class="rows"></ul>
+      <p id="noLogins" class="empty" hidden>none yet</p>
+      <p class="sub note">AI sign-in: Dot fills the fields itself, the model only hears "signed in as …". No AI ever sees a password. Showing one asks for Touch ID.</p>
+      <label class="switch-row">
+        <span><span class="label">use 1Password</span><span class="sub">needs the op command line tool · you approve each use in 1Password</span></span>
+        <input id="opOn" type="checkbox" role="switch" class="switch">
+      </label>
+      <p class="status" id="st-vault" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <section id="s-import" aria-labelledby="h-import">
+    <h2 id="h-import"><span class="n">11</span>bookmarks &amp; import</h2>
+    <div class="body">
+      <label class="switch-row">
+        <span><span class="label">show the bookmarks bar</span><span class="sub">⌘D bookmarks the page · /bookmarks lists them</span></span>
+        <input id="bmBar" type="checkbox" role="switch" class="switch">
+      </label>
+      <h3>import</h3>
+      <p class="lede">passwords, bookmarks and history from Chrome, Comet, Brave, Edge, Arc, Vivaldi and other Chromium browsers. You pick what comes over; the other browser is never changed, and cookies never move.</p>
+      <div class="actions"><button id="importOpen" class="btn" type="button">import from a browser…</button></div>
+      <p class="sub note">or drop an exported passwords .csv or bookmarks .html onto Dot</p>
+      <p class="status" id="st-import" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <section id="s-agents" aria-labelledby="h-agents">
+    <h2 id="h-agents"><span class="n">12</span>outside agents</h2>
+    <div class="body">
+      <p class="lede">other AIs (Claude Code, plugins) that may drive Dot's ghost tabs through its local MCP bridge</p>
+      <ul id="agents" class="rows"></ul>
+      <p id="noAgents" class="empty" hidden>none approved</p>
+      <h3>connect one</h3>
+      <ol class="howto">
+        <li>add Dot as a stdio MCP server, for Claude Code:<code id="mcpCmd" class="cmd mono"></code></li>
+        <li>keep Dot open. The first time the agent connects, a card in the bar asks you to approve it.</li>
+        <li>approved agents can open, read, click and type in ghost tabs and sign in through the vault. They never see passwords, keys or your history, and cannot pay for anything. Revoke one here at any time.</li>
+      </ol>
+      <p class="status" id="st-agents" aria-live="polite"></p>
     </div>
   </section>
 
   <section id="s-clear" aria-labelledby="h-clear">
-    <h2 id="h-clear"><span class="n">06</span>clear browsing data</h2>
+    <h2 id="h-clear"><span class="n">13</span>clear browsing data</h2>
     <div class="body">
       <div class="checks">
         <label><input type="checkbox" id="cHistory" checked><span>history</span></label>
@@ -133,7 +253,7 @@
   </section>
 
   <section id="s-about" aria-labelledby="h-about">
-    <h2 id="h-about"><span class="n">07</span>about</h2>
+    <h2 id="h-about"><span class="n">14</span>about</h2>
     <div class="body">
       <dl id="about" class="about mono"></dl>
     </div>

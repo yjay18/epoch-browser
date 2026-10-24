@@ -1,4 +1,478 @@
-// STUB: the ChatGPT-style chat page (side panel + full tab). OWNER: CHAT builder (pass 4). Contract: ARCHITECTURE.md 16.
+// dot://chat and the docked chat panel (?dock=1): history sidebar, Free/Paid + provider/model picker, streaming replies,
+// safe Markdown, code copy, per-message cost, a pinned per-chat spend counter, opt-in @page / @tab n context.
+// Talks to main only through window.dotChat (preload-chat.js). OWNER: CHAT builder (pass 4). Contract: ../ARCHITECTURE.md 16.3.
+// Safety: model, page and chat text only ever go into the DOM as textContent / createElement nodes, never as HTML.
 'use strict';
-document.querySelector('.stub-title').textContent = 'chat';
-document.querySelector('.stub-note').textContent = 'pass 4 · built by the CHAT builder (dotChat bridge ' + (window.dotChat ? 'ready' : 'absent') + ')';
+
+const api = window.dotChat;
+const $ = id => document.getElementById(id);
+const DOCK = new URLSearchParams(location.search).get('dock') === '1';
+const S = {
+  chatId: null, chats: [], cat: null, provider: '', model: '',
+  messages: [],              // the open chat's messages (as main sends them)
+  live: null,                // { chatId, messageId } of the reply streaming into the open chat
+  nonce: '', busy: false
+};
+const ERRORS = { forbidden: 'not allowed here', internal: 'something went wrong', 'not-found': 'that is gone', busy: 'still answering' };
+
+/** <tag class>text</tag>, children appended. Text always goes in as textContent. */
+function el(tag, cls, text, ...kids) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  for (const k of kids) if (k) e.append(k);
+  return e;
+}
+function button(text, cls, label, onClick) {
+  const b = el('button', cls, text);
+  b.type = 'button';
+  if (label) b.setAttribute('aria-label', label);
+  b.addEventListener('click', onClick);
+  return b;
+}
+const call = async p => { try { return await p; } catch { return { ok: false, error: 'internal' }; } };
+const errText = r => (r && (r.message || ERRORS[r.error] || r.error)) || 'something went wrong';
+const status = (text, err) => { const p = $('status'); p.textContent = text || ''; p.classList.toggle('err', !!err); };
+
+// ---------- money and numbers ----------
+function usd(v) {
+  if (v == null || !Number.isFinite(v)) return '$?';
+  if (v === 0) return '$0';
+  if (v < 0.01) return '$' + v.toFixed(4);
+  return '$' + v.toFixed(v < 1 ? 3 : 2);
+}
+const kTok = n => (n >= 10000 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n));
+const per1M = m => (m.free ? 'free' : Number.isFinite(m.inPrice) && Number.isFinite(m.outPrice)
+  ? `${m.priceSource === 'est' ? 'est. ' : ''}$${+m.inPrice.toFixed(3)}/$${+m.outPrice.toFixed(3)}` : '');
+function ago(at) {
+  const s = Math.max(0, (Date.now() - at) / 1000);
+  return s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : Math.floor(s / 86400) + 'd';
+}
+
+// ---------- safe Markdown: a small block + inline parser that builds DOM nodes ----------
+const INLINE = /(`+)([^`][\s\S]*?)\1(?!`)|\*\*([^*]+?)\*\*|__([^_]+?)__|(?<![\w*])\*([^*\s][^*]*?)\*(?!\w)|(?<!\w)_([^_\s][^_]*?)_(?!\w)|~~([^~]+?)~~|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"\]])/g;
+
+function link(text, url) {
+  const a = el('a', 'link', text);
+  a.href = url; // only http(s) reaches here (the pattern above); a click opens a new web tab through main
+  a.title = url;
+  a.addEventListener('click', e => { e.preventDefault(); call(api.openLink(url)).then(r => { if (!r.ok) status(errText(r), true); }); });
+  return a;
+}
+function inline(parent, text) {
+  let last = 0;
+  for (const m of text.matchAll(INLINE)) {
+    if (m.index > last) parent.append(text.slice(last, m.index));
+    last = m.index + m[0].length;
+    if (m[1]) parent.append(el('code', 'ic', m[2].replace(/^ (.*) $/, '$1')));
+    else if (m[3] || m[4]) inline(parent.appendChild(el('strong')), m[3] || m[4]);
+    else if (m[5] || m[6]) inline(parent.appendChild(el('em')), m[5] || m[6]);
+    else if (m[7]) inline(parent.appendChild(el('s')), m[7]);
+    else if (m[8]) parent.append(link(m[8], m[9]));
+    else if (m[10]) parent.append(link(m[10], m[10]));
+  }
+  if (last < text.length) parent.append(text.slice(last));
+}
+/** Lines of a paragraph keep their breaks (chat replies use single newlines on purpose). */
+function inlineLines(parent, lines) {
+  lines.forEach((l, i) => { if (i) parent.append(el('br')); inline(parent, l); });
+  return parent;
+}
+function codeBlock(lang, text) {
+  const copy = button('copy', 'copy mono', 'Copy code', async () => {
+    try { await navigator.clipboard.writeText(text); copy.textContent = 'copied'; }
+    catch { const r = document.createRange(); r.selectNodeContents(pre); getSelection().removeAllRanges(); getSelection().addRange(r); copy.textContent = 'press ⌘C'; }
+    setTimeout(() => { copy.textContent = 'copy'; }, 1500);
+  });
+  const pre = el('pre', null, null, el('code', null, text));
+  return el('div', 'code', null, el('div', 'code-head', null, el('span', 'lang mono', lang || 'code'), copy), pre);
+}
+const FENCE = /^\s{0,3}(`{3,}|~{3,})\s*([\w+#.-]*)/;
+const LIST = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
+const HEAD = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
+const isBlockStart = l => FENCE.test(l) || HEAD.test(l) || RULE.test(l) || /^\s*>/.test(l) || /^\s*\|/.test(l) || LIST.test(l);
+
+/** Markdown text -> DocumentFragment. Unclosed fences (a reply still streaming) render as code so far. */
+function md(src) {
+  const frag = document.createDocumentFragment();
+  const lines = String(src).replace(/\r\n?/g, '\n').split('\n');
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i];
+    const f = FENCE.exec(line);
+    if (f) {
+      const body = [];
+      for (i++; i < lines.length && !new RegExp('^\\s{0,3}' + f[1][0] + '{' + f[1].length + ',}\\s*$').test(lines[i]); i++) body.push(lines[i]);
+      i++;
+      frag.append(codeBlock(f[2], body.join('\n')));
+      continue;
+    }
+    if (!line.trim()) { i++; continue; }
+    const h = HEAD.exec(line);
+    if (h) { frag.append(inlineLines(el('h' + Math.min(h[1].length + 2, 6), 'h'), [h[2]])); i++; continue; }
+    if (RULE.test(line)) { frag.append(el('hr')); i++; continue; }
+    if (/^\s*>/.test(line)) {
+      const q = [];
+      for (; i < lines.length && /^\s*>/.test(lines[i]); i++) q.push(lines[i].replace(/^\s*>\s?/, ''));
+      frag.append(el('blockquote', null, null, md(q.join('\n'))));
+      continue;
+    }
+    if (/^\s*\|/.test(line)) { // tables stay aligned as monospace text (shortcut: no cell layout; upgrade if replies need it)
+      const t = [];
+      for (; i < lines.length && /^\s*\|/.test(lines[i]); i++) t.push(lines[i].trim());
+      frag.append(el('pre', 'table', t.join('\n')));
+      continue;
+    }
+    const li = LIST.exec(line);
+    if (li) { // shortcut: nested items are shown flat with their indent; upgrade to real nesting if replies need it
+      const ordered = /\d/.test(li[2]);
+      const list = el(ordered ? 'ol' : 'ul');
+      if (ordered && parseInt(li[2], 10) > 1) list.start = parseInt(li[2], 10);
+      for (; i < lines.length; i++) {
+        const m = LIST.exec(lines[i]);
+        if (m && /\d/.test(m[2]) === ordered) {
+          const item = inlineLines(el('li'), [m[3]]);
+          if (m[1].length >= 2) item.className = 'nest';
+          list.append(item);
+        } else if (lines[i].trim() && !isBlockStart(lines[i]) && list.lastChild) { list.lastChild.append(el('br')); inline(list.lastChild, lines[i].trim()); }
+        else break;
+      }
+      frag.append(list);
+      continue;
+    }
+    const para = [];
+    for (; i < lines.length && lines[i].trim() && (!para.length || !isBlockStart(lines[i])); i++) para.push(lines[i]);
+    frag.append(inlineLines(el('p'), para));
+  }
+  return frag;
+}
+
+// ---------- messages ----------
+function metaOf(m) {
+  if (m.streaming) return [m.model, 'answering…'].filter(Boolean).join(' · ');
+  const bits = [m.model];
+  if (m.inTokens || m.outTokens) bits.push(`${kTok(m.inTokens || 0)} in · ${kTok(m.outTokens || 0)} out`);
+  bits.push(m.free ? 'free · $0' : usd(m.usd || 0));
+  if (m.est && !m.free) bits.push('est.');
+  return bits.filter(Boolean).join(' · ');
+}
+function noteOf(m) {
+  if (m.paused) return `paused at the ${m.paused} spending cap · the partial reply is kept`;
+  if (m.error) return m.error;
+  if (m.stopped) return 'stopped';
+  if (m.cut) return 'the reply was cut off';
+  return '';
+}
+function msgNode(m) {
+  if (m.role === 'user') {
+    const node = el('div', 'msg user', null, el('div', 'bubble', m.text));
+    if (m.refs && m.refs.length) {
+      const refs = el('ul', 'refs mono');
+      for (const r of m.refs) refs.append(el('li', r.ok ? '' : 'bad', (r.ok ? '' : 'not read · ') + (r.title || r.url || 'tab')));
+      node.append(refs);
+    }
+    return node;
+  }
+  const node = el('div', 'msg ai');
+  node.dataset.id = m.id;
+  fillReply(node, m);
+  return node;
+}
+function fillReply(node, m) {
+  const body = el('div', 'md');
+  if (m.text) body.append(md(m.text));
+  else if (m.streaming) body.append(el('p', 'wait', 'thinking…'));
+  const note = noteOf(m);
+  node.setAttribute('aria-busy', String(!!m.streaming)); // screen readers hear the reply once it is complete
+  node.replaceChildren(body, ...(note ? [el('p', 'note' + (m.error ? ' err' : ''), note)] : []), el('p', 'meta mono', metaOf(m)));
+}
+const replyNode = id => document.querySelector(`.msg.ai[data-id="${CSS.escape(id)}"]`);
+
+let emptyEl = null; // the "ask anything" note, shown while a chat has no messages
+function renderLog() {
+  const log = $('log');
+  log.replaceChildren(...(S.messages.length ? S.messages.map(msgNode) : [emptyEl]));
+  log.scrollTop = log.scrollHeight;
+  renderSpend();
+}
+function renderSpend() {
+  // each message at its own model's prices (a chat may switch models), as main recorded it
+  $('spend').textContent = usd(S.messages.reduce((s, m) => s + (Number.isFinite(m.usd) ? m.usd : 0), 0));
+}
+const near = () => { const l = $('log'); return l.scrollHeight - l.scrollTop - l.clientHeight < 80; };
+
+let frame = 0;
+function paintLive() { // one repaint per animation frame while text streams in
+  if (frame) return;
+  frame = requestAnimationFrame(() => {
+    frame = 0;
+    const m = S.live && S.messages.find(x => x.id === S.live.messageId);
+    const node = m && replyNode(m.id);
+    if (!node) return;
+    const stick = near();
+    fillReply(node, m);
+    if (stick) $('log').scrollTop = $('log').scrollHeight;
+  });
+}
+
+// ---------- the sidebar ----------
+async function loadList() {
+  const r = await call(api.list($('search').value));
+  if (!r.ok) return;
+  S.chats = r.chats;
+  const kept = { '1d': 'chats are kept 1 day', '7d': 'chats are kept 7 days', '30d': 'chats are kept 30 days', forever: 'chats are kept until you delete them', never: 'chats are not saved' };
+  $('kept').textContent = (kept[r.retention] || '') + ' · change in settings';
+  renderList();
+}
+function renderList() {
+  const ul = $('chats');
+  if (!S.chats.length) { ul.replaceChildren(el('li', 'none', $('search').value ? 'no chat matches' : 'no chats yet')); return; }
+  ul.replaceChildren(...S.chats.map(c => {
+    const open = button(null, 'item', null, () => openChat(c.id));
+    open.append(el('span', 'name', c.title), el('span', 'sub mono', `${ago(c.at)} · ${usd(c.usd)}`));
+    if (c.id === S.chatId) open.setAttribute('aria-current', 'true');
+    const ren = button('rename', 'act mono', 'Rename ' + c.title, () => renameRow(li, c));
+    const del = button('delete', 'act mono', 'Delete ' + c.title, async () => {
+      if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'sure?'; setTimeout(() => { del.dataset.armed = ''; del.textContent = 'delete'; }, 3000); return; }
+      const r = await call(api.delete(c.id));
+      if (!r.ok) return status(errText(r), true);
+      if (S.chatId === c.id) newChat();
+      loadList();
+    });
+    const li = el('li', null, null, open, el('span', 'acts', null, ren, del));
+    return li;
+  }));
+}
+function renameRow(li, c) {
+  const f = el('input', 'field');
+  f.value = c.title;
+  f.setAttribute('aria-label', 'Chat name');
+  const done = async save => {
+    if (!f.isConnected) return;
+    if (save && f.value.trim() && f.value.trim() !== c.title) {
+      const r = await call(api.rename(c.id, f.value));
+      if (!r.ok) status(errText(r), true);
+      else if (c.id === S.chatId) $('title').textContent = r.title;
+    }
+    loadList();
+  };
+  f.addEventListener('keydown', e => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+  f.addEventListener('blur', () => done(true));
+  li.replaceChildren(f);
+  f.focus();
+  f.select();
+}
+
+async function openChat(id) {
+  const r = await call(api.get(id));
+  if (!r.ok) { status(errText(r), true); return loadList(); }
+  S.chatId = r.chat.id;
+  S.messages = r.chat.messages;
+  const live = S.messages.find(m => m.streaming);
+  S.live = live ? { chatId: S.chatId, messageId: live.id } : null;
+  $('title').textContent = r.chat.title;
+  if (r.chat.provider && r.chat.model) selectModel(r.chat.provider, r.chat.model);
+  setBusy(!!live);
+  renderLog();
+  renderList();
+  closeSide();
+  $('input').focus();
+}
+function newChat() {
+  S.chatId = null; S.messages = []; S.live = null;
+  $('title').textContent = 'new chat';
+  setBusy(false);
+  renderLog();
+  renderList();
+  closeSide();
+  $('input').focus();
+}
+
+// ---------- Free / Paid and the model picker ----------
+async function loadModels() {
+  const r = await call(api.ai.providers());
+  if (!r.ok) return status(errText(r), true);
+  S.cat = r;
+  for (const b of $('modeSw').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.mode === r.mode));
+  const sel = $('provider');
+  sel.replaceChildren(...r.providers.map(p => {
+    const o = new Option(p.label + (p.keySet ? '' : ' · no key') + (p.local ? ' · local' : ''), p.id);
+    o.disabled = !p.keySet;
+    return o;
+  }));
+  if (!r.providers.length) sel.append(new Option(r.mode === 'free' ? 'no free provider' : 'no provider', ''));
+  const want = [S.provider && { provider: S.provider, model: S.model }, r.pick].filter(Boolean);
+  const usable = id => r.providers.find(p => p.id === id && p.keySet);
+  // Ollama and other local servers are an option, never the default
+  const first = r.providers.find(p => p.keySet && !p.local && p.models.length) || r.providers.find(p => p.keySet && !p.local);
+  const pick = want.find(w => usable(w.provider)) || (first ? { provider: first.id, model: '' } : null);
+  if (pick) selectModel(pick.provider, pick.model);
+  else { sel.value = ''; fillModels(null); status(r.mode === 'free' ? 'add a free key (Gemini, Groq, …) in settings, or switch to paid' : 'add an API key in settings first'); }
+}
+function fillModels(p, want) {
+  const sel = $('model');
+  const opts = [];
+  const rec = p ? p.models.filter(m => m.recommended) : [], rest = p ? p.models.filter(m => !m.recommended) : [];
+  const opt = m => new Option(m.id + (per1M(m) ? '  ·  ' + per1M(m) : ''), m.id);
+  if (rec.length) { const g = el('optgroup'); g.label = 'recommended'; g.append(...rec.map(opt)); opts.push(g); }
+  if (rest.length) { const g = el('optgroup'); g.label = rec.length ? 'all models' : 'models'; g.append(...rest.map(opt)); opts.push(g); }
+  opts.push(new Option(p && p.models.length ? 'other model…' : 'type a model id…', '__other'));
+  sel.replaceChildren(...opts);
+  const known = p && p.models.some(m => m.id === want);
+  // free mode never falls back to a typed (maybe paid) model when a free one is listed
+  sel.value = known ? want : p && p.models.length && (!want || S.cat.mode === 'free') ? p.models[0].id : '__other';
+  $('other').hidden = sel.value !== '__other';
+  if (sel.value === '__other') $('other').value = want || '';
+  S.model = sel.value === '__other' ? $('other').value.trim() : sel.value;
+  sel.title = p && p.refreshedAt ? 'model list from ' + new Date(p.refreshedAt).toLocaleDateString() + ' · refresh it in settings' : 'refresh model lists in settings';
+}
+function selectModel(providerId, model) {
+  const p = S.cat && S.cat.providers.find(x => x.id === providerId);
+  if (!p) return;
+  S.provider = p.id;
+  $('provider').value = p.id;
+  fillModels(p, model);
+}
+const currentModel = () => ($('model').value === '__other' ? $('other').value.trim() : $('model').value);
+function rememberModel() {
+  S.model = currentModel();
+  if (S.provider && S.model) call(api.ai.setModel(S.provider, S.model));
+}
+
+// ---------- attachments preview (@page, @tab n) ----------
+let ctxTimer = 0;
+function previewContext() {
+  clearTimeout(ctxTimer);
+  const text = $('input').value;
+  if (!text.includes('@')) { $('attach').hidden = true; return; }
+  ctxTimer = setTimeout(async () => {
+    const r = await call(api.context(text));
+    const ul = $('attach');
+    if (!r.ok || !r.refs.length) { ul.hidden = true; return; }
+    ul.replaceChildren(...r.refs.map(x => el('li', 'mono' + (x.ok ? '' : ' bad'),
+      x.ok ? `${x.ref === 'page' ? 'this page' : '@' + x.ref} · ${x.title}${x.host ? ' · ' + x.host : ''}`
+        : `${x.ref === 'page' ? '@page' : '@' + x.ref} · ${x.ref === 'page' ? 'no web page here (open the chat beside a page, or use @tab n)' : 'no web tab there'}`)));
+    ul.hidden = false;
+  }, 200);
+}
+
+// ---------- send / stop ----------
+function setBusy(on) {
+  S.busy = on;
+  $('send').hidden = on;
+  $('stop').hidden = !on;
+}
+async function send() {
+  const text = $('input').value.trim();
+  if (!text || S.busy) return;
+  S.model = currentModel();
+  if (!S.provider || !S.model) return status('pick a provider and a model first', true);
+  status('');
+  S.nonce = Math.random().toString(36).slice(2);
+  setBusy(true);
+  const sentFor = S.chatId;
+  const r = await call(api.send(text, { chatId: S.chatId || undefined, provider: S.provider, model: S.model, nonce: S.nonce }));
+  if (S.chatId === (r.chatId || sentFor)) setBusy(false); // the reply itself arrives through chat:update 'done'
+  if (!r.ok && r.error !== 'stopped') status(errText(r), true); // before the start event the draft stays in the box
+  loadList();
+}
+function stop() { if (S.chatId) call(api.stop(S.chatId)); }
+
+// ---------- events from main ----------
+function listen() {
+  api.on('chat:update', d => {
+    if (!d) return;
+    if (d.kind === 'start' && d.nonce && d.nonce === S.nonce) { // our own send: adopt the chat and show both turns
+      S.chatId = d.chatId;
+      $('title').textContent = d.title;
+      S.messages.push(d.user, d.reply);
+      S.live = { chatId: d.chatId, messageId: d.reply.id };
+      $('input').value = '';
+      autosize();
+      $('attach').hidden = true;
+      renderLog();
+      return loadList();
+    }
+    if (d.kind === 'done' && d.chatId === S.chatId && d.message) {
+      const i = S.messages.findIndex(m => m.id === d.message.id);
+      if (i >= 0) { S.messages[i] = d.message; const node = replyNode(d.message.id); if (node) fillReply(node, d.message); }
+      if (S.live && S.live.messageId === d.message.id) S.live = null;
+      renderSpend();
+      setBusy(false);
+    }
+    if (d.kind === 'start' && d.chatId === S.chatId && d.nonce !== S.nonce) return openChat(S.chatId); // sent from the other view
+    if (d.kind === 'mode') return loadModels();
+    if (d.kind === 'list' && d.deleted && d.deleted === S.chatId) newChat();
+    loadList();
+  });
+  api.on('chat:delta', d => {
+    if (!d || !S.live || d.messageId !== S.live.messageId) return;
+    const m = S.messages.find(x => x.id === d.messageId);
+    if (!m) return;
+    m.text += d.text;
+    paintLive();
+  });
+}
+
+// ---------- wiring ----------
+function autosize() { const t = $('input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; }
+function openSide() { document.body.classList.add('side-open'); $('sideBtn').setAttribute('aria-expanded', 'true'); }
+function closeSide() { document.body.classList.remove('side-open'); $('sideBtn').setAttribute('aria-expanded', 'false'); }
+
+function init() {
+  if (!api) { status('this page only works inside Dot', true); return; }
+  emptyEl = $('empty');
+  listen();
+  document.body.classList.toggle('dock', DOCK);
+  $('expand').hidden = !DOCK;
+  $('expand').addEventListener('click', () => call(api.expand()));
+  $('new').addEventListener('click', newChat);
+  $('newTop').addEventListener('click', newChat);
+  $('sideBtn').addEventListener('click', () => (document.body.classList.contains('side-open') ? closeSide() : openSide()));
+  let searchTimer = 0;
+  $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadList, 150); });
+  for (const b of $('modeSw').querySelectorAll('button')) {
+    b.addEventListener('click', async () => {
+      const r = await call(api.ai.mode(b.dataset.mode));
+      if (!r.ok) return status(errText(r), true);
+      status('');
+      loadModels();
+    });
+  }
+  $('provider').addEventListener('change', () => {
+    const p = S.cat && S.cat.providers.find(x => x.id === $('provider').value);
+    if (!p) return;
+    S.provider = p.id;
+    fillModels(p, '');
+    rememberModel();
+  });
+  $('model').addEventListener('change', () => {
+    $('other').hidden = $('model').value !== '__other';
+    if (!$('other').hidden) $('other').focus();
+    rememberModel();
+  });
+  $('other').addEventListener('change', rememberModel);
+  $('addPage').addEventListener('click', () => {
+    const t = $('input');
+    if (!/(^|\s)@page\b/.test(t.value)) t.value = ('@page ' + t.value).trimEnd() + ' ';
+    t.focus();
+    autosize();
+    previewContext();
+  });
+  $('composer').addEventListener('submit', e => { e.preventDefault(); send(); });
+  $('stop').addEventListener('click', stop);
+  $('input').addEventListener('input', () => { autosize(); previewContext(); });
+  $('input').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if (S.busy) stop();
+    else if (document.body.classList.contains('side-open')) closeSide();
+  });
+  renderLog();
+  loadList();
+  loadModels();
+  $('input').focus();
+}
+init();

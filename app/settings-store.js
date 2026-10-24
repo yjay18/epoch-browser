@@ -8,7 +8,11 @@ const DEFAULTS = Object.freeze({
   search: { engine: 'duckduckgo', custom: '' },                 // engine: duckduckgo|google|brave|kagi|custom; custom = https URL with one %s
   downloads: { dir: '' },                                       // '' = app.getPath('downloads')
   blocker: { enabled: true, exceptions: [] },                   // exceptions: sites (siteOf) where nothing is blocked
-  ai: { provider: 'anthropic', model: 'claude-sonnet-5-5', baseUrl: '' }
+  ai: { provider: 'anthropic', model: 'claude-sonnet-5-5', baseUrl: '', mode: 'free' }, // pass 4: mode free|paid (16.2)
+  chat: { retention: '7d' },                                    // chat-store RETENTIONS
+  ghost: { cap: 4, session: 'space' },                          // cap: ghost tabs per task for Dot's own agents; session: space|isolated
+  vault: { enabled: true, onepassword: false },                 // enabled: offer to save logins; onepassword: ask the op CLI
+  bookmarks: { bar: false }                                     // show the bookmarks bar under the shell bar
 });
 const ENGINES = {
   duckduckgo: 'https://duckduckgo.com/?q=%s',
@@ -30,6 +34,10 @@ const bad = msg => { throw new Bad(msg); };
 const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : bad('expected an object'));
 const text = (v, max, what) => (typeof v === 'string' && v.trim().length <= max ? v.trim() : bad(`${what}: text of at most ${max} characters`));
 const parseUrl = s => { try { return new URL(s); } catch { return bad('not a valid URL'); } };
+const bool = (v, what) => (typeof v === 'boolean' ? v : bad(`${what} must be true or false`));
+const int = (v, lo, hi, what) => (Number.isInteger(v) && v >= lo && v <= hi ? v : bad(`${what}: a whole number from ${lo} to ${hi}`));
+const oneOf = (v, list, what) => (list.includes(v) ? v : bad(`${what}: one of ${list.join(', ')}`));
+const withDefaults = (key, v) => ({ ...DEFAULTS[key], ...obj(v) }); // pass-4 keys: a missing field takes its default
 
 /**
  * One validator per key: (value, {disk}) -> the normalised value, or throws Bad.
@@ -80,18 +88,28 @@ const VALIDATE = {
   ai(v) {
     obj(v);
     const provider = v.provider;
-    if (provider !== 'anthropic' && provider !== 'openai-compatible') bad('unknown provider');
+    const preset = typeof provider === 'string' ? require('./providers').preset(provider) : null; // pass 4: a preset id is a provider too
+    if (provider !== 'anthropic' && provider !== 'openai-compatible' && !preset) bad('unknown provider');
+    // omitted = keep the current mode: ai:set-model and /model save {provider, model, baseUrl} only
+    const mode = oneOf(v.mode === undefined ? values.ai.mode : v.mode, ['free', 'paid'], 'mode');
     const model = text(v.model == null ? '' : v.model, 200, 'model');
     if (!/^[\w.:/@-]*$/.test(model)) bad('model: letters, digits and . : / @ - _ only');
-    if (provider === 'anthropic') return { provider, model, baseUrl: '' };
-    const raw = text(v.baseUrl == null ? '' : v.baseUrl, 300, 'base URL');
+    if (provider === 'anthropic' || (preset && preset.kind === 'anthropic')) return { provider, model, baseUrl: '', mode };
+    const raw = text(v.baseUrl == null || v.baseUrl === '' ? (preset ? preset.baseUrl : '') : v.baseUrl, 300, 'base URL');
     if (!raw) bad('enter a base URL, or pick a preset');
     if (/[?#]/.test(raw)) bad('the base URL cannot have a query or #');
     const u = parseUrl(raw);
     if (u.username || u.password) bad('the base URL cannot hold a user name or password');
     if (u.protocol !== 'https:' && !(u.protocol === 'http:' && LOOPBACK.has(u.hostname))) bad('the base URL must be https://, or http:// to this computer');
-    return { provider, model, baseUrl: (u.origin + u.pathname).replace(/\/+$/, '') };
-  }
+    return { provider, model, baseUrl: (u.origin + u.pathname).replace(/\/+$/, ''), mode };
+  },
+  chat(v) { v = withDefaults('chat', v); return { retention: oneOf(v.retention, require('./chat-store').RETENTIONS, 'retention') }; },
+  ghost(v) {
+    v = withDefaults('ghost', v);
+    return { cap: int(v.cap, 1, 16, 'ghost tab cap'), session: oneOf(v.session, ['space', 'isolated'], 'session') };
+  },
+  vault(v) { v = withDefaults('vault', v); return { enabled: bool(v.enabled, 'enabled'), onepassword: bool(v.onepassword, 'onepassword') }; },
+  bookmarks(v) { v = withDefaults('bookmarks', v); return { bar: bool(v.bar, 'bar') }; }
 };
 
 /** @returns {{ok:true, value}|{ok:false, error:'bad-input', message:string}} */
@@ -114,13 +132,22 @@ function init(dir) {
   }
 }
 
-/** @param {'search'|'downloads'|'blocker'|'ai'} key @returns a deep copy */
-function get(key) { return Object.hasOwn(values, key) ? copy(values[key]) : undefined; }
+// 'ai.mode', 'chat.retention': one field of a key (other modules use both spellings)
+const split = key => (typeof key === 'string' && key.includes('.') ? key.split('.', 2) : [key, null]);
+const has = (key, field) => Object.hasOwn(values, key) && (field == null || Object.hasOwn(values[key], field));
+
+/** @param {'search'|'downloads'|'blocker'|'ai'|'chat'|'ghost'|'vault'|'bookmarks'|'ai.mode'|…} key @returns a deep copy */
+function get(key) {
+  const [k, f] = split(key);
+  return has(k, f) ? copy(f == null ? values[k] : values[k][f]) : undefined;
+}
 /** @returns every setting (deep copy) */
 function all() { return copy(values); }
 
 /** Validate, persist (sync, 0o600), notify. @returns {{ok:true, value}|{ok:false, error:'bad-input', message:string}} */
 function set(key, value) {
+  const [k, f] = split(key);
+  if (f != null) return has(k, f) ? set(k, { ...values[k], [f]: value }) : { ok: false, error: 'bad-input', message: 'unknown setting' };
   const r = validate(key, value, true);
   if (!r.ok) return r;
   const next = { ...values, [key]: r.value };
@@ -141,6 +168,7 @@ function register(ctx) {
   onChange((key, value) => ctx.sendInternal('settings:changed', { key, value }));
   ctx.handle('settings:get', () => ({
     ok: true, settings: all(), defaultsDownloadsDir: ctx.app.getPath('downloads'), spaces: [...require('./spaces').NAMES],
+    mcpBridge: path.join(__dirname, 'bin', 'dot-mcp.js').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`), // system node cannot read app.asar; shown in "outside agents" so the owner can add it to Claude Code
     about: { app: require('./package.json').version, // app.getVersion() is Electron's when run as `electron e2e.js`
       electron: process.versions.electron, chrome: process.versions.chrome,
       node: process.versions.node, platform: process.platform, arch: process.arch }
@@ -236,12 +264,24 @@ if (require.main === module) {
 
     // ai
     assert.deepStrictEqual(set('ai', { provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: 'https://ignored.example' }).value,
-      { provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: '' });
+      { provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: '', mode: 'free' });
     assert.deepStrictEqual(set('ai', { provider: 'openai-compatible', model: 'openai/gpt-x:free', baseUrl: 'https://OpenRouter.ai/api/v1/' }).value,
-      { provider: 'openai-compatible', model: 'openai/gpt-x:free', baseUrl: 'https://openrouter.ai/api/v1' });
+      { provider: 'openai-compatible', model: 'openai/gpt-x:free', baseUrl: 'https://openrouter.ai/api/v1', mode: 'free' });
+    // mode: set explicitly, then kept when a caller (ai:set-model, /model) leaves it out
+    assert.strictEqual(set('ai', { ...get('ai'), mode: 'paid' }).value.mode, 'paid');
+    assert.strictEqual(set('ai', { provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: '' }).value.mode, 'paid');
+    bad('ai', { provider: 'anthropic', model: '', baseUrl: '', mode: 'cheap' });
+    // a preset id is a provider: its base URL fills in, anthropic-kind gets none, the URL rules still hold
+    assert.deepStrictEqual(set('ai', { provider: 'groq', model: 'llama-x' }).value,
+      { provider: 'groq', model: 'llama-x', baseUrl: require('./providers').preset('groq').baseUrl, mode: 'paid' });
+    assert.strictEqual(set('ai', { provider: 'commandcode', model: 'claude-x', baseUrl: '' }).value.baseUrl, 'https://api.commandcode.ai/provider/v1');
+    assert.strictEqual(set('ai', { provider: 'opencode', model: 'm', baseUrl: 'https://opencode.ai/zen/go/v1/' }).value.baseUrl, 'https://opencode.ai/zen/go/v1');
+    bad('ai', { provider: 'groq', model: 'm', baseUrl: 'http://evil.example/v1' });
+    assert.ok(set('ai', { provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: '', mode: 'free' }).ok);
     for (const u of ['http://127.0.0.1:11434/v1', 'http://localhost:8080', 'http://[::1]:1234/v1'])
       assert.strictEqual(set('ai', { provider: 'openai-compatible', model: 'llama', baseUrl: u }).value.baseUrl, u);
-    bad('ai', { provider: 'openai', model: '', baseUrl: '' });
+    bad('ai', { provider: 'pluto', model: '', baseUrl: '' });
+    bad('ai', { provider: 42, model: '', baseUrl: '' });
     bad('ai', { provider: 'openai-compatible', model: 'm', baseUrl: '' });
     bad('ai', { provider: 'openai-compatible', model: 'm', baseUrl: 'http://example.com/v1' });
     bad('ai', { provider: 'openai-compatible', model: 'm', baseUrl: 'http://192.168.1.2/v1' });
@@ -253,6 +293,28 @@ if (require.main === module) {
     bad('ai', { provider: 'anthropic', model: 'bad model', baseUrl: '' });
     bad('ai', { provider: 'anthropic', model: 'm'.repeat(201), baseUrl: '' });
     bad('nope', {});
+
+    // dotted keys: one field of a key, validated as the whole key
+    assert.strictEqual(get('ai.mode'), 'free');
+    assert.deepStrictEqual(set('ai.mode', 'paid').value, { ...get('ai'), mode: 'paid' });
+    assert.strictEqual(get('ai.mode'), 'paid');
+    bad('ai.mode', 'cheap'); bad('ai.nope', 1); bad('nope.x', 1); bad('ai.constructor', 1);
+    assert.strictEqual(get('ai.nope'), undefined); assert.strictEqual(get('nope.x'), undefined); assert.strictEqual(get('ai.toString'), undefined);
+    assert.ok(set('ai.mode', 'free').ok);
+    assert.strictEqual(get('chat.retention'), '7d');
+
+    // pass-4 keys: each field typed and bounded; a missing field takes its default
+    for (const r of ['1d', '7d', '30d', 'forever', 'never']) assert.deepStrictEqual(set('chat', { retention: r }).value, { retention: r });
+    bad('chat', { retention: '2d' }); bad('chat', null);
+    assert.deepStrictEqual(set('chat', {}).value, { retention: '7d' });
+    assert.deepStrictEqual(set('ghost', { cap: 16, session: 'isolated' }).value, { cap: 16, session: 'isolated' });
+    assert.deepStrictEqual(set('ghost', { cap: 2 }).value, { cap: 2, session: 'space' });
+    for (const c of [0, 17, 1.5, '4']) bad('ghost', { cap: c, session: 'space' });
+    bad('ghost', { cap: 4, session: 'incognito' });
+    assert.deepStrictEqual(set('vault', { enabled: false, onepassword: true }).value, { enabled: false, onepassword: true });
+    bad('vault', { enabled: 'yes', onepassword: false }); bad('vault', { enabled: true, onepassword: 1 });
+    assert.deepStrictEqual(set('bookmarks', { bar: true }).value, { bar: true });
+    bad('bookmarks', { bar: 'on' }); bad('bookmarks', []);
     assert.strictEqual(seen.length > 5, true);
     off();
     const n = seen.length; set('ai', { provider: 'anthropic', model: '', baseUrl: '' }); assert.strictEqual(seen.length, n);
@@ -266,12 +328,16 @@ if (require.main === module) {
 
     // each key alone: a bad key falls back to its default, the good ones stay, unknown keys are dropped
     fs.writeFileSync(f, JSON.stringify({ v: 1, search: { engine: 'bing' }, downloads: { dir: '/no/such/folder' },
-      blocker: { enabled: false, exceptions: ['www.x.com'] }, ai: { provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: '' }, evil: 1 }));
+      blocker: { enabled: false, exceptions: ['www.x.com'] }, ai: { provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: '' },
+      ghost: { cap: 99, session: 'space' }, vault: { enabled: false, onepassword: false }, evil: 1 }));
     init(tmp);
     assert.deepStrictEqual(get('search'), DEFAULTS.search);
     assert.deepStrictEqual(get('downloads'), { dir: '/no/such/folder' }); // shape only at startup: never a silent other folder
     assert.deepStrictEqual(get('blocker'), DEFAULTS.blocker);
     assert.strictEqual(get('ai').model, 'claude-haiku-5-5');
+    assert.strictEqual(get('ai').mode, 'free'); // a pass-3 file has no mode: the default
+    assert.deepStrictEqual(get('ghost'), DEFAULTS.ghost);
+    assert.deepStrictEqual(get('vault'), { enabled: false, onepassword: false });
     assert.ok(set('search', { engine: 'brave' }).ok);
     assert.ok(!('evil' in JSON.parse(fs.readFileSync(f, 'utf8'))));
 

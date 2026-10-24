@@ -1,21 +1,34 @@
 // Preload for the chat internal page (pages/chat.html) only. Web tabs never get a preload. OWNER: CHAT builder (pass 4).
-// Contract: ARCHITECTURE.md 16. Main checks every call's sender too (tabs.isInternalSender(e, 'chat')).
+// Contract: ARCHITECTURE.md 16.3. Main checks every call's sender too (tabs.isInternalSender(e, 'chat')).
+// Every channel here is chat-store's own ('chat' sender), so the page never needs a shell or settings channel.
 const { contextBridge, ipcRenderer } = require('electron');
 
 // Defense in depth: expose nothing unless this document is the chat page itself.
 if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathname)) {
-  const EVENTS = ['chat:delta', 'chat:update', 'usage:update']; // streamed assistant text, chat-list changes, spend updates
+  const EVENTS = ['chat:delta', 'chat:update']; // streamed reply text; chat start/done, list, mode changes
   const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
+  const s = v => (typeof v === 'string' ? v : undefined);
   contextBridge.exposeInMainWorld('dotChat', {
-    // send streams 'chat:delta' events, then resolves with the final message's cost
-    send: (text, opts = {}) => call('chat:send', { text: typeof text === 'string' ? text : '', ...(opts && typeof opts === 'object' ? opts : {}) }),
-    list: () => call('chat:list', {}),
-    get: id => call('chat:get', { id }),
-    rename: (id, title) => call('chat:rename', { id, title }),
-    delete: id => call('chat:delete', { id }),
+    // send streams 'chat:delta' events, then resolves with the reply's cost; opts: { chatId?, provider, model, nonce? }
+    send: (text, opts = {}) => {
+      const o = opts && typeof opts === 'object' ? opts : {};
+      return call('chat:send', { text: s(text) || '', chatId: s(o.chatId), provider: s(o.provider), model: s(o.model), nonce: s(o.nonce) });
+    },
+    stop: chatId => call('chat:stop', { chatId: s(chatId) }),
+    list: query => call('chat:list', { query: s(query) }),
     history: () => call('chat:history', {}),
-    ai: { models: () => call('ai:models', {}), providers: () => call('ai:providers', {}), setModel: (p, m, b) => call('ai:set-model', { provider: p, model: m, baseUrl: b }) },
-    usage: () => call('usage:get', {}),
+    get: id => call('chat:get', { id: s(id) }),
+    rename: (id, title) => call('chat:rename', { id: s(id), title: s(title) }),
+    delete: id => call('chat:delete', { id: s(id) }),
+    context: text => call('chat:context', { text: s(text) }),   // which tabs @page / @tab n would attach (titles only)
+    openLink: url => call('chat:open-link', { url: s(url) }),   // a link in a reply opens in a new web tab
+    expand: () => call('chat:expand', {}),                      // docked panel -> the full dot://chat tab
+    ai: {
+      providers: () => call('chat:models', {}),
+      models: () => call('chat:models', {}),
+      setModel: (provider, model) => call('chat:set-model', { provider: s(provider), model: s(model) }),
+      mode: m => call('chat:mode', m === undefined ? {} : { mode: s(m) })
+    },
     on(event, cb) {
       if (!EVENTS.includes(event)) throw new Error('dotChat.on: unknown event ' + event);
       const handler = (_e, data) => cb(data);

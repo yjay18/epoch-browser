@@ -30,6 +30,8 @@ const importers = require('./importers');
 const mcpServer = require('./mcp-server');
 
 const BAR_H = 89;                 // row 1 (40) + row 2 (48) + hairline (1); must equal --bar-h in shell/shell.css
+const BOOKMARKS_H = 28;           // the optional bookmarks bar (row 3): --bar-h is 117px under :root.bmbar
+const DOCK_W = 400;               // the chat side panel (16.9), right of the tab area
 const SMOKE = process.argv.includes('--smoke');
 const SHOT_AT = process.argv.indexOf('--shot');
 const SHOT = SHOT_AT > -1;
@@ -75,6 +77,10 @@ let win = null;        // BaseWindow
 let shellView = null;  // WebContentsView running shell/index.html
 let overlayOpen = false;
 let shellReady = null; // resolves on the shell's first did-finish-load
+let barH = BAR_H;      // BAR_H, or BAR_H + BOOKMARKS_H while the bookmarks-bar setting is on
+let dock = null;       // WebContentsView running pages/chat.html?dock=1, made on first open
+let dockOpen = false;
+const wantBarH = () => { try { return (settings.get('bookmarks') || {}).bar ? BAR_H + BOOKMARKS_H : BAR_H; } catch { return BAR_H; } };
 
 function createWindow() {
   win = new BaseWindow({
@@ -107,11 +113,15 @@ function createWindow() {
   });
   swc.loadFile(path.join(__dirname, 'shell', 'index.html')).catch(e => process.stderr.write(`shell load failed: ${e.message}\n`));
 
+  barH = wantBarH();
   tabs.init({
-    win, barHeight: BAR_H, viewPrefs: OFFSCREEN,
+    win, barHeight: barH, viewPrefs: OFFSCREEN,
     spaceNames: spaces.NAMES, sessionFor: spaces.sessionFor,
     onChange: s => { send('tabs:update', s); saveSoon(); },
-    onActive: id => send('tab:active', { id }),
+    onActive: id => {
+      send('tab:active', { id });
+      if (dockOpen && tabs.list().tabs.some(t => t.id === id && t.internal === 'chat')) setDock(false); // expanded: the chat tab replaces the panel
+    },
     raiseShell: () => win.contentView.addChildView(shellView), // re-adding moves it to the top
     onSlash: () => focusShell('command', '/'),
     onVisit: v => history.add(v),
@@ -155,8 +165,37 @@ function saveSoon() {
 function layout() {
   if (!win || win.isDestroyed()) return;
   const [width, height] = win.getContentSize();
-  shellView.setBounds({ x: 0, y: 0, width, height: overlayOpen ? height : BAR_H });
+  const right = dockOpen ? Math.min(DOCK_W, Math.floor(width / 2)) : 0;
+  shellView.setBounds({ x: 0, y: 0, width, height: overlayOpen ? height : barH });
+  tabs.setFrame({ barHeight: barH, right });
   tabs.layout();
+  if (dock) dock.setBounds({ x: width - right, y: barH, width: right, height: Math.max(0, height - barH) });
+}
+
+/** The chat side panel beside the current page: the same chat page, docked (?dock=1), with the chat preload. */
+function setDock(open) {
+  if (open && !dock && win && !win.isDestroyed()) {
+    dock = new WebContentsView({ webPreferences: { ...OFFSCREEN, preload: path.join(__dirname, 'pages', 'preload-chat.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+    const wc = dock.webContents;
+    tabs.dockView('chat', wc); // its main frame passes the 'chat' sender check; ctx.sendTo('chat') reaches it
+    wc.on('will-navigate', e => e.preventDefault());
+    wc.on('will-redirect', e => e.preventDefault());
+    wc.setWindowOpenHandler(() => ({ action: 'deny' })); // links in replies open through chat:open-link
+    wc.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') setImmediate(() => { if (!wc.isDestroyed()) wc.reload(); }); });
+    dock.setBackgroundColor('#09090a');
+    dock.setVisible(false);
+    win.contentView.addChildView(dock);
+    raiseShell();
+    dockOpen = true;
+    layout(); // sized before the first load: an offscreen view (--shot) keeps the size it first rendered at
+    wc.loadURL(tabs.CHAT_URL + '?dock=1').catch(e => process.stderr.write(`chat panel load failed: ${e.message}\n`));
+  }
+  dockOpen = !!open && !!dock;
+  if (dock) dock.setVisible(dockOpen);
+  layout();
+  if (dockOpen) dock.webContents.focus();
+  send('chat:update', { open: dockOpen });
+  return dockOpen;
 }
 
 function send(channel, data) {
@@ -173,9 +212,10 @@ function sendTo(name, channel, data) {
   for (const wc of tabs.internalContents(name)) if (!wc.isDestroyed()) wc.send(channel, data);
 }
 
-/** A macOS notification (cap reached, key expiring, …). Tests never raise real notifications. */
+/** A macOS notification (cap reached, key expiring, …). Tests never raise real notifications: they are only recorded. */
+const notified = [];
 function notify({ title, body } = {}) {
-  if (SMOKE || SHOT) return;
+  if (SMOKE || SHOT) { notified.push({ title: String(title || 'Dot'), body: String(body || '') }); return; }
   try { const { Notification } = require('electron'); if (Notification.isSupported()) new Notification({ title: String(title || 'Dot'), body: String(body || '') }).show(); }
   catch (e) { process.stderr.write(`notify failed: ${e.message}\n`); }
 }
@@ -302,7 +342,7 @@ function stopAgent() {
 const keyFor = slot => (!slot || slot === 'anthropic' ? process.env.ANTHROPIC_API_KEY || keys.get('anthropic') : keys.get(slot)) || null;
 const keySet = slot => !!keyFor(slot);
 /** provider omitted = the current one; an unknown provider gives null. */
-const slotFor = provider => (provider === undefined ? agent.keySlot() : typeof provider === 'string' ? agent.keySlot(provider) : null);
+const slotFor = provider => (provider === undefined ? agent.keySlot() : typeof provider === 'string' ? (providers.slotOf(provider) || agent.keySlot(provider)) : null);
 const BAD_KEY = { ok: false, error: 'bad-input', message: 'that does not look like an API key' };
 
 function registerIpc() {
@@ -400,11 +440,11 @@ function registerIpc() {
     return { ok: true };
   });
   handle('settings:open', () => ({ ok: true, id: tabs.openSettings() }));
-  // pass 4 (ARCHITECTURE.md 16): the bar's chat icon / ghost badge open the internal pages. The side-panel docking of
-  // the chat page is the integrator's later job; here chat:open/toggle open it as a full internal tab.
-  handle('chat:open', () => ({ ok: true, id: tabs.openChat() }));
-  handle('chat:toggle', () => ({ ok: true, id: tabs.openChat() }));
-  handle('import:open', () => ({ ok: true, id: tabs.openImport() }));
+  // pass 4 (ARCHITECTURE.md 16.9): /chat and the bar's chat icon open the side panel beside the page; its "expand"
+  // (chat:expand) opens the full dot://chat tab, which then replaces the panel.
+  handle('chat:open', () => ({ ok: true, open: setDock(true) }));
+  handle('chat:toggle', () => ({ ok: true, open: setDock(!dockOpen) }));
+  handle('import:open', () => ({ ok: true, id: tabs.openImport() }), ['shell', 'settings']);
 
   handle('ui:overlay', ({ open }) => {
     if (typeof open !== 'boolean') return BAD;
@@ -471,8 +511,8 @@ function runSmoke() {
     // --bar-h matches BAR_H, and the command box sits in row 2: below the address field, inside the bar
     checks.barH = await shellView.webContents.executeJavaScript(`(() => {
       const c = document.querySelector('#cmd')?.getBoundingClientRect(), a = document.querySelector('#address')?.getBoundingClientRect();
-      return getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim() === '${BAR_H}px'
-        && !!c && !!a && c.height > 0 && c.top >= a.bottom && c.bottom <= ${BAR_H};
+      return getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim() === '${barH}px'
+        && !!c && !!a && c.height > 0 && c.top >= a.bottom && c.bottom <= ${barH};
     })()`) === true;
     const state = await tabs.homeState(tabs.homeTab());
     checks.home = true;
@@ -485,7 +525,8 @@ function runShot() {
   const fail = e => report({ ok: false, error: String(e && e.message || e) });
   setTimeout(() => fail('timeout'), SHOT_TIMEOUT_MS);
   shellReady
-    .then(() => require('./shot').run({ win, shellView, tabs, agent, layout, focusShell, stopAgent, barH: BAR_H, dir: SHOT_DIR }))
+    .then(() => require('./shot').run({ win, shellView, tabs, agent, layout, focusShell, stopAgent, barH: BAR_H, dir: SHOT_DIR,
+      prompt, setDock, dockView: () => dock }))
     .then(({ scale, files }) => report({ ok: true, scale, files }), fail);
 }
 
@@ -502,7 +543,11 @@ app.whenReady().then(() => {
   keys.load(userData); // not awaited; ask, do and keys:status wait for keys.ready
   settings.init(userData);
   tabs.setSearchTemplate(settings.searchTemplate());
-  settings.onChange(key => { if (key === 'search') tabs.setSearchTemplate(settings.searchTemplate()); });
+  settings.onChange(key => {
+    if (key === 'search') tabs.setSearchTemplate(settings.searchTemplate());
+    if (key === 'bookmarks' && wantBarH() !== barH) { barH = wantBarH(); layout(); } // the bar re-reads bookmarks:list itself
+    if (key === 'ai' || key === 'ai.mode') send('usage:update', { ...usage.report(), mode: providers.mode() }); // the bar's free/paid
+  });
   registerIpc();
   // Every module registers before the first window: session hooks must exist before the first space session.
   const ctx = { app, userData, isTest: SMOKE || SHOT, handle, send, sendInternal, sendTo, focusShell, prompt, notify, raiseShell, win: () => win };
@@ -524,4 +569,4 @@ app.on('web-contents-created', (_e, wc) => {
 
 app.on('window-all-closed', () => app.quit());
 
-module.exports = { prompt }; // for e2e (the card queue's timing); nothing else imports main.js
+module.exports = { prompt, notified, dockView: () => dock, dockOpen: () => dockOpen }; // for e2e; nothing else imports main.js

@@ -1,31 +1,170 @@
 #!/usr/bin/env node
 // Dot MCP bridge: a tiny stdio <-> Unix-socket relay that an outside agent (Claude Code, etc.) launches. It finds the
 // running Dot via the discovery file under Dot's userData, connects to the local socket, presents its per-agent token
-// (DOT_MCP_TOKEN env, or asks Dot to approve on first run), and relays JSON-RPC between the agent's stdio and Dot.
-// It holds NO secrets of its own and performs no browser actions itself — Dot does. OWNER: MCP builder (pass 4).
-// Contract: ARCHITECTURE.md 16. See the README for adding it to Claude Code. Self-check: node bin/dot-mcp.js --selftest
+// (DOT_MCP_TOKEN env, or the token file Dot handed it at approval), and relays MCP JSON-RPC lines between the agent's
+// stdio and Dot. Dot itself speaks MCP (initialize, tools/list, tools/call); the bridge performs no browser actions.
+// OWNER: MCP builder (pass 4). Contract: ARCHITECTURE.md 16. Plain Node >= 18, no dependencies.
+// Self-check: node bin/dot-mcp.js --selftest   (the bridge <-> Dot round trip is tested by `node mcp-server.js`)
+//
+// Bridge <-> Dot wire: line-delimited JSON. First line from the bridge: {dot:'hello', v:1, name, token|null}; Dot
+// answers {dot:'hello', approved}. After that every line is MCP JSON-RPC, except {dot:'token', token} from Dot (sent
+// once, when the owner approves this agent), which the bridge saves to its token file and never passes to the agent.
 'use strict';
 
+const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-// Where Dot writes its discovery file (userData). macOS default; override with DOT_USER_DATA.
-function discoveryPath() {
-  if (process.env.DOT_USER_DATA) return path.join(process.env.DOT_USER_DATA, 'mcp.json');
-  return path.join(os.homedir(), 'Library', 'Application Support', 'Dot', 'mcp.json');
+const APP_DIRS = ['Dot', 'dot-browser']; // the packaged app's userData, then `electron .` (named after package.json)
+
+/** Discovery files to try, in order. DOT_USER_DATA (a Dot userData folder) overrides; tests always set it. */
+function candidates() {
+  if (process.env.DOT_USER_DATA) return [path.join(process.env.DOT_USER_DATA, 'mcp.json')];
+  const base = path.join(os.homedir(), 'Library', 'Application Support');
+  return APP_DIRS.map(d => path.join(base, d, 'mcp.json'));
+}
+/** Where Dot writes its discovery file (the first candidate). */
+function discoveryPath() { return candidates()[0]; }
+
+const slug = name => String(name).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|-+$/g, '').slice(0, 60) || 'agent';
+/** The token Dot issued to this agent name is kept here (0600). DOT_MCP_TOKEN_FILE overrides. */
+function tokenFile(name) {
+  return process.env.DOT_MCP_TOKEN_FILE || path.join(os.homedir(), '.config', 'dot', 'mcp', slug(name) + '.token');
+}
+function readToken(name) {
+  if (process.env.DOT_MCP_TOKEN) return process.env.DOT_MCP_TOKEN.trim();
+  try { return fs.readFileSync(tokenFile(name), 'utf8').trim() || null; } catch { return null; }
+}
+function saveToken(name, token) {
+  const f = tokenFile(name);
+  fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 });
+  const tmp = f + '.tmp';
+  fs.rmSync(tmp, { force: true });
+  fs.writeFileSync(tmp, token + '\n', { mode: 0o600 });
+  fs.renameSync(tmp, f);
 }
 
-/** TODO(MCP): read the discovery file, connect to the socket, do the token handshake, relay stdio <-> socket as JSON-RPC. */
-async function main() { throw new Error('dot-mcp bridge not built yet'); }
+/** The agent's own name: --name, DOT_MCP_NAME, else clientInfo.name from its MCP initialize request. */
+function nameOf(argv, firstMsg) {
+  const i = argv.indexOf('--name');
+  if (i > -1 && argv[i + 1]) return argv[i + 1];
+  if (process.env.DOT_MCP_NAME) return process.env.DOT_MCP_NAME;
+  const c = firstMsg && firstMsg.method === 'initialize' && firstMsg.params && firstMsg.params.clientInfo;
+  return (c && typeof c.name === 'string' && c.name) || 'mcp agent';
+}
 
-module.exports = { discoveryPath, main };
+/** Splits a stream into lines; calls onLine for each non-empty one. Over `max` bytes without a newline: onOverflow. */
+function lines(stream, onLine, max, onOverflow) {
+  let buf = '';
+  stream.setEncoding('utf8');
+  stream.on('data', chunk => {
+    buf += chunk;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); if (l.trim()) onLine(l); }
+    if (buf.length > max) { buf = ''; onOverflow(); }
+  });
+}
+
+function connect(socket) {
+  return new Promise((resolve, reject) => {
+    const s = require('node:net').createConnection(socket);
+    s.once('connect', () => { s.off('error', reject); resolve(s); });
+    s.once('error', reject);
+  });
+}
+
+/** The first discovery file whose socket answers. Rejects with a plain message when Dot is not running. */
+async function connectDot() {
+  for (const f of candidates()) {
+    let d;
+    try { d = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { continue; }
+    if (!d || typeof d.socket !== 'string') continue;
+    try { return await connect(d.socket); } catch {}
+  }
+  throw new Error('Dot is not running · open Dot, then try again');
+}
+
+async function main(argv = process.argv.slice(2)) {
+  const out = obj => process.stdout.write((typeof obj === 'string' ? obj : JSON.stringify(obj)) + '\n');
+  const note = s => process.stderr.write('dot-mcp: ' + s + '\n');
+  let name = null;
+  let link = null;              // Promise<socket> while connected or connecting
+  const waiting = new Set();    // ids of agent requests Dot has not answered yet
+  const failAll = message => { for (const id of waiting) out({ jsonrpc: '2.0', id, error: { code: -32000, message } }); waiting.clear(); };
+
+  function up() {
+    if (link) return link;
+    link = connectDot().then(s => {
+      s.write(JSON.stringify({ dot: 'hello', v: 1, name, token: readToken(name) }) + '\n');
+      lines(s, l => {
+        let m; try { m = JSON.parse(l); } catch { return; }
+        if (m && m.dot === 'token' && typeof m.token === 'string') {
+          try { saveToken(name, m.token); note(`approved in Dot · token saved to ${tokenFile(name)}${process.env.DOT_MCP_TOKEN ? ' (unset DOT_MCP_TOKEN to use it)' : ''}`); }
+          catch (e) { note(`approved in Dot, but the token could not be saved: ${e.code || e.message}`); }
+          return;
+        }
+        if (m && m.dot === 'hello') { if (!m.approved) note('Dot will ask its owner to approve this agent on the first tool call'); return; }
+        if (m && m.id !== undefined) waiting.delete(m.id);
+        out(l); // MCP JSON-RPC from Dot, verbatim
+      }, 64 * 1024 * 1024, () => s.destroy());
+      s.on('close', () => { link = null; failAll('Dot closed the connection · try again'); });
+      s.on('error', () => {});
+      return s;
+    }, e => { link = null; throw e; });
+    return link;
+  }
+
+  let chain = Promise.resolve(); // agent lines reach Dot in order
+  lines(process.stdin, l => {
+    chain = chain.then(async () => {
+      let m = null;
+      try { m = JSON.parse(l); } catch {}
+      if (name == null) name = nameOf(argv, m);
+      const isRequest = m && typeof m.method === 'string' && m.id !== undefined;
+      try {
+        const s = await up();
+        if (isRequest) waiting.add(m.id);
+        s.write(l + '\n');
+      } catch (e) {
+        if (isRequest) out({ jsonrpc: '2.0', id: m.id, error: { code: -32000, message: e.message } });
+      }
+    });
+  }, 4 * 1024 * 1024, () => note('dropped an oversized line'));
+  process.stdin.on('end', () => chain.then(() => link && link.then(s => s.end(), () => {})).then(() => process.exit(0)));
+}
+
+module.exports = { candidates, discoveryPath, tokenFile, nameOf, main };
 
 if (require.main === module) {
   if (process.argv.includes('--selftest')) {
     const assert = require('node:assert/strict');
-    const p = discoveryPath();
-    assert.ok(p.endsWith(path.join('Dot', 'mcp.json')) || p.endsWith(path.join(process.env.DOT_USER_DATA || 'Dot', 'mcp.json')));
-    console.log('dot-mcp stub self-check ok');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-mcp-bin-'));
+    try {
+      // never the real profile: an override folder, and the token file in a temp dir
+      process.env.DOT_USER_DATA = tmp;
+      assert.deepEqual(candidates(), [path.join(tmp, 'mcp.json')]);
+      assert.equal(discoveryPath(), path.join(tmp, 'mcp.json'));
+      delete process.env.DOT_MCP_TOKEN_FILE;
+      assert.ok(tokenFile('Claude Code').endsWith(path.join('.config', 'dot', 'mcp', 'claude-code.token')));
+      assert.ok(tokenFile('../../etc').endsWith(path.join('mcp', 'etc.token')), 'a name never escapes the token folder');
+      process.env.DOT_MCP_TOKEN_FILE = path.join(tmp, 'sub', 't.token');
+      delete process.env.DOT_MCP_TOKEN;
+      assert.equal(readToken('x'), null);
+      saveToken('x', 'tok-123');
+      assert.equal(readToken('x'), 'tok-123');
+      assert.equal(fs.statSync(tokenFile('x')).mode & 0o777, 0o600);
+      assert.equal(fs.statSync(path.dirname(tokenFile('x'))).mode & 0o777, 0o700);
+      process.env.DOT_MCP_TOKEN = 'from-env';
+      assert.equal(readToken('x'), 'from-env');
+      delete process.env.DOT_MCP_TOKEN;
+      delete process.env.DOT_MCP_NAME;
+      const init = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'claude-code', version: '2' } } };
+      assert.equal(nameOf([], init), 'claude-code');
+      assert.equal(nameOf(['--name', 'mine'], init), 'mine');
+      assert.equal(nameOf([], { method: 'ping' }), 'mcp agent');
+      assert.equal(nameOf([], null), 'mcp agent');
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+    console.log('dot-mcp self-check ok');
   } else {
     main().catch(e => { process.stderr.write(String(e && e.message || e) + '\n'); process.exit(1); });
   }

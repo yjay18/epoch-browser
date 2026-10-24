@@ -49,8 +49,10 @@ const FIXTURE = `<!doctype html><title>Fixture</title><body>
 let BASE = '';
 async function main() {
   const hits = []; // every request the fixture server saw: { url, host, cookie }
+  const posts = []; // pass 4: form posts the fixture server saw: { url, body }
   const server = http.createServer((req, res) => {
     hits.push({ url: req.url, host: req.headers.host || '', cookie: req.headers.cookie || '' });
+    if (req.method === 'POST') { let b = ''; req.on('data', d => (b += d)); req.on('end', () => { posts.push({ url: req.url, body: b }); res.setHeader('content-type', 'text/html'); res.end('<!doctype html><title>Welcome</title><p>signed in</p>'); }); return; }
     const p = req.url.split('?')[0], port = server.address().port;
     if (p === '/report.txt') {
       res.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="report.txt"', 'content-length': 11 });
@@ -64,6 +66,11 @@ async function main() {
     if (p === '/guard') return res.end(`<!doctype html><title>Guard</title><textarea>unsaved</textarea><script>addEventListener('beforeunload', e => { e.preventDefault(); e.returnValue = ''; });</script>`);
     if (p === '/steal') return res.end('<!doctype html><title>Got it</title>');
     if (p === '/next') return res.end('<!doctype html><title>Next</title><p>next page</p>');
+    // pass 4 vault fixtures: a sign-in form and a payment form (both post back to this server)
+    if (p === '/login') return res.end('<!doctype html><title>Sign in</title><form method="post" action="/login"><label>Email <input name="user" type="email" autocomplete="username"></label>'
+      + '<label>Password <input name="pass" type="password" autocomplete="current-password"></label><button>Sign in</button></form>');
+    if (p === '/pay') return res.end('<!doctype html><title>Pay</title><form method="post" action="/paid"><label>Name <input name="user"></label><label>PIN <input name="pin" type="password"></label>'
+      + '<label>Card number <input name="cardnumber" autocomplete="cc-number"></label><button>Pay</button></form>');
     // a listed third-party tracker (mapped to this server) next to a first-party script
     if (p === '/track') return res.end(`<!doctype html><title>Track</title><p>track</p><script src="/local.js"></script><script src="http://www.quantserve.com:${port}/collect.js"></script>`);
     if (p === '/self') return res.end('<!doctype html><title>Self</title><script src="/collect.js?self"></script>');
@@ -112,7 +119,7 @@ async function main() {
   r = await S(`dot.home.state()`); check('home:state', r.ok && r.state.commands.length > 0, r.ok && r.state.commands.map(c => c.c));
   r = await S(`dot.home.command('/time   NIGHT')`); check('home:command /time night', r.ok && r.state.time === 'night', r.ok ? r.state : r);
   r = await S(`dot.home.command('/bogus')`); check('home:command unknown', r.error === 'unknown-command', r);
-  r = await S(`dot.agent.ask('hi')`); check('agent:ask no key', r.error === 'no-key' && r.message === agent.NO_KEY_MESSAGE, r);
+  r = await S(`dot.agent.ask('hi')`); check('agent:ask no key (free mode by default)', r.error === 'no-key' && /^free mode · add a free key/.test(r.message), r);
   r = await S(`dot.agent.confirmReply('9:9', true)`); check('confirm-reply unknown id', r.error === 'unknown-id', r);
 
   // --- overlay resizes the shell view
@@ -160,7 +167,9 @@ async function main() {
   check('web page cannot window.open a project file', await S(`document.querySelectorAll('.tab').length===2`));
   await S(`dot.tabs.activate(2)`);
 
-  // --- agent loop with a fake provider, through the shell UI (confirm card), against the real page
+  // --- agent loop with a fake provider, through the shell UI (confirm card), against the real page.
+  // These pass-3 checks drive the visible tab; pass 4 (test/e2e4.js) turns ghost tabs back on.
+  agent.setGhost(false);
   const script = [
     { stop_reason: 'tool_use', content: [{ type: 'text', text: 'reading' }, { type: 'tool_use', id: 't1', name: 'read_page', input: {} }] },
     { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't2', name: 'type', input: { text: 'dots', into: 'Search' } },
@@ -714,7 +723,7 @@ async function main() {
   const AI_BASE = `http://127.0.0.1:${aiServer.address().port}/v1`;
   await S(`dot.tabs.activate(${F})`);
   await S(`run(${JSON.stringify('/model openai-compatible m ' + AI_BASE)})`);
-  check('/model switches to an openai-compatible server', !!await until(() => JSON.stringify(settings.get('ai')) === JSON.stringify({ provider: 'openai-compatible', model: 'm', baseUrl: AI_BASE })), settings.get('ai'));
+  check('/model switches to an openai-compatible server', !!await until(() => JSON.stringify(settings.get('ai')) === JSON.stringify({ provider: 'openai-compatible', model: 'm', baseUrl: AI_BASE, mode: 'free' })), settings.get('ai'));
   agent.setProvider(null);
   check('a loopback server needs no key', agent.hasKey() === true && agent.keySlot() === 'openai-compatible@' + new URL(AI_BASE).origin);
   r = await S(`run('/do read the page and tell me the secret')`);
@@ -727,7 +736,7 @@ async function main() {
     && q2.body.messages.some(m => m.role === 'assistant' && m.tool_calls && m.tool_calls[0].id === 'call_1'), toolMsg);
   await S(`closePanel()`); aiServer.close();
   await S(`run('/model anthropic')`);
-  check('/model anthropic goes back to the default', !!await until(() => JSON.stringify(settings.get('ai')) === JSON.stringify({ provider: 'anthropic', model: 'claude-sonnet-5-5', baseUrl: '' })), settings.get('ai'));
+  check('/model anthropic goes back to the default', !!await until(() => JSON.stringify(settings.get('ai')) === JSON.stringify({ provider: 'anthropic', model: 'claude-sonnet-5-5', baseUrl: '', mode: 'free' })), settings.get('ai'));
   r = await S(`dot.ai.setModel('pluto')`); check('ai:set-model with an unknown provider is bad-input', r.error === 'bad-input' && !!r.message, r);
   const asked = [];
   agent.setProvider({ name: 'fake', available: () => true, async complete(req) { asked.push(JSON.parse(JSON.stringify(req.messages))); return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'gist' }] }; } });
@@ -768,6 +777,17 @@ async function main() {
   await S(`dot.nav.go(${JSON.stringify(BASE + '/next?left')})`);
   check('"Leave" goes on to the new address', !!await until(() => W(GU) && W(GU).getURL() === BASE + '/next?left'), W(GU) && W(GU).getURL());
   sheet.answer = 1; tabs.close(GU);
+
+  // ======================= pass 4 (ARCHITECTURE.md 16.10): fakes, fixtures and the throwaway profile only =======================
+  try {
+    await require(APP + '/test/e2e4.js')({ S, shell, check, until, sleep, tabs, agent, BASE, posts, invoke, W, loaded, esc, visible, app, userData,
+      mainExports, card, answerCard, shellH, win, F });
+  } catch (e) { check('pass 4 checks ran to the end', false, e.stack); }
+  // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
+  const mcp = await child(['mcp-server.js'], {}, 100000);
+  let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}
+  check('MCP bridge end to end (approve, ghost tools, no secrets or payments, revoke)', mcp.code === 0 && !!mcpOut && mcpOut.ok === true && mcpOut.failed.length === 0,
+    mcpOut || mcp.out.slice(-300) + mcp.err.slice(-300));
 
   // --- packaged paths (14.9): pages stay in the app, the start page comes from Resources/site
   // Electron run as plain Node has a resourcesPath and no defaultApp, like the packaged app
@@ -825,13 +845,13 @@ async function main() {
   check('relaunch keeps the zoom per host', !!back && back.spaces.home[1].zoom === 110 && back.spaces.home[2].zoom === 110, back && back.spaces.home);
   check('relaunch loads only the active tab of a space; the rest load when shown', !!back && JSON.stringify(back.spaces.home.map(t => t.started)) === '[false,true,false]', back && back.spaces.home);
 
-  // --- screenshot mode: a separate run that must write 16 PNGs (5 scenes at two sizes, 6 pass-3 scenes at the first)
+  // --- screenshot mode: a separate run that must write 24 PNGs (5 scenes at two sizes, 6 pass-3 and 8 pass-4 scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 150000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 16 PNGs', shot.code === 0 && out && out.ok && out.files.length === 16 && pngs.length === 16
+    check('--shot exits 0 with 24 PNGs', shot.code === 0 && out && out.ok && out.files.length === 24 && pngs.length === 24
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   server.close();
@@ -853,6 +873,6 @@ if (PROBE) smokeP.then(async code => {
   process.stdout.write(JSON.stringify({ code, current: all.current, spaces }) + '\n', () => realExit(0));
 });
 else {
-  setTimeout(() => { process.stdout.write('{"ok":false,"error":"harness-timeout"}\n', () => realExit(2)); }, 420000);
+  setTimeout(() => { process.stdout.write('{"ok":false,"error":"harness-timeout"}\n', () => realExit(2)); }, 900000);
   main().catch(e => { process.stderr.write('harness crashed: ' + e.stack + '\n'); realExit(3); });
 }

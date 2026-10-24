@@ -3,16 +3,22 @@
 // Slots: 'anthropic' and 'openai-compatible@<origin>' (agent.keySlot), so a key is only ever sent to the origin it was
 // saved for. keys.bin = encrypted JSON {slot: key}; a pass-2 file ({"anthropic": …}) reads as-is.
 // The key never goes to a log, a result, stdout/stderr or any file other than the encrypted keys.bin.
+// Pass 4: key-meta.json (plain, not secret) holds per slot an optional expiry date, when it was added and whether the
+// provider rejected it: {v:1, warnDays, slots:{slot:{expires:'YYYY-MM-DD', addedAt, rejected?:{at, message}}}}.
 // Self-check (fake safeStorage, temp dir, no Keychain): node keys.js
 const fs = require('node:fs');
 const path = require('node:path');
-const { writePrivate } = require('./store');
+const { writePrivate, readJson } = require('./store');
 
 const FILE = 'keys.bin';
+const META = 'key-meta.json';
+const DAY = 86400000;
 const SLOT = /^(anthropic|openai-compatible@https?:\/\/[a-z0-9.:[\]-]+)$/;
 const safe = () => require('electron').safeStorage; // looked up per call, so the self-check can swap in a fake
 let dir = null;
 let keys = Object.create(null); // slot -> key, in memory only
+let meta = { v: 1, warnDays: 7, slots: {} }; // not secret: expiry dates, added/rejected marks
+const listeners = new Set();
 let settle;
 /** Settles when load() finishes, also on failure. */
 const ready = new Promise(resolve => { settle = resolve; });
@@ -26,6 +32,7 @@ const serial = fn => { const p = queue.then(fn); queue = p.catch(() => {}); retu
 async function load(d) {
   dir = d;
   keys = Object.create(null);
+  loadMeta();
   try {
     let buf;
     try { buf = fs.readFileSync(path.join(dir, FILE)); } catch { return; } // no file: no keys
@@ -54,6 +61,10 @@ function set(k, slot = 'anthropic') {
     const next = { ...keys, [slot]: k };
     await save(next);
     keys = Object.assign(Object.create(null), next);
+    const m = slotMeta(slot);
+    m.addedAt = Date.now(); delete m.rejected; // a new key starts clean
+    saveMeta();
+    emit(slot, true);
   });
 }
 
@@ -65,10 +76,74 @@ function clear(slot = 'anthropic') {
     delete next[slot];
     await save(next);
     keys = Object.assign(Object.create(null), next);
+    if (meta.slots[slot]) { delete meta.slots[slot]; saveMeta(); }
+    emit(slot, false);
   });
 }
 
-module.exports = { load, ready, get, set, clear };
+// ---- key-meta.json: expiry, added, rejected (never the key) ----
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const validDate = s => typeof s === 'string' && DATE.test(s) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s;
+function loadMeta() {
+  meta = { v: 1, warnDays: 7, slots: {} };
+  const m = dir && readJson(path.join(dir, META), 256 * 1024);
+  if (!m || m.v !== 1 || !m.slots || typeof m.slots !== 'object') return;
+  if (Number.isInteger(m.warnDays) && m.warnDays >= 0 && m.warnDays <= 90) meta.warnDays = m.warnDays;
+  for (const [slot, v] of Object.entries(m.slots)) {
+    if (!valid(slot) || !v || typeof v !== 'object') continue;
+    const o = {};
+    if (validDate(v.expires)) o.expires = v.expires;
+    if (Number.isFinite(v.addedAt)) o.addedAt = v.addedAt;
+    if (v.rejected && Number.isFinite(v.rejected.at)) o.rejected = { at: v.rejected.at, message: String(v.rejected.message || '').slice(0, 200) };
+    meta.slots[slot] = o;
+  }
+}
+function saveMeta() { if (dir) writePrivate(path.join(dir, META), JSON.stringify(meta)); }
+const slotMeta = slot => (meta.slots[slot] ||= {});
+function emit(slot, isSet) { for (const fn of [...listeners]) { try { fn(slot, isSet); } catch (e) { process.stderr.write(`keys listener failed: ${e.message}\n`); } } }
+
+/** fn(slot, isSet) after every successful set/clear. @returns unsubscribe */
+function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+
+/** Optional expiry for a slot: 'YYYY-MM-DD', or null to remove it. Throws bad-input on a bad slot or date. */
+function setExpiry(slot, date) {
+  if (!valid(slot)) throw badSlot();
+  if (date != null && !validDate(date)) throw Object.assign(new Error('the expiry must be a date like 2026-12-31'), { code: 'bad-input' });
+  if (date == null) { if (meta.slots[slot]) delete meta.slots[slot].expires; }
+  else slotMeta(slot).expires = date;
+  saveMeta();
+}
+/** @returns {string|null} 'YYYY-MM-DD' */
+function expiry(slot) { return (valid(slot) && meta.slots[slot] && meta.slots[slot].expires) || null; }
+/** Days before expiry to warn (owner-editable, default 7). */
+function warnDays(n) {
+  if (n !== undefined) {
+    if (!Number.isInteger(n) || n < 0 || n > 90) throw Object.assign(new Error('warn days: 0 to 90'), { code: 'bad-input' });
+    meta.warnDays = n; saveMeta();
+  }
+  return meta.warnDays;
+}
+/** Slots whose expiry is within `days` (or already past). @returns {{slot:string, expires:string, days:number}[]} */
+function expiringSoon(days = meta.warnDays, now = Date.now()) {
+  const today = Date.parse(new Date(now).toISOString().slice(0, 10) + 'T00:00:00Z');
+  const out = [];
+  for (const [slot, m] of Object.entries(meta.slots)) {
+    if (!m.expires) continue;
+    const left = Math.round((Date.parse(m.expires + 'T00:00:00Z') - today) / DAY);
+    if (left <= days) out.push({ slot, expires: m.expires, days: left });
+  }
+  return out;
+}
+/** The provider said this key is invalid or expired (a 401/403). Kept until the key is replaced. */
+function flagRejected(slot, message) {
+  if (!valid(slot)) return;
+  slotMeta(slot).rejected = { at: Date.now(), message: String(message || '').slice(0, 200) };
+  saveMeta();
+}
+/** Public meta for one slot (no key): {expires, addedAt, rejected}. */
+function info(slot) { const m = (valid(slot) && meta.slots[slot]) || {}; return { expires: m.expires || null, addedAt: m.addedAt || null, rejected: m.rejected || null }; }
+
+module.exports = { load, ready, get, set, clear, onChange, setExpiry, expiry, expiringSoon, warnDays, flagRejected, info };
 
 // ---------------------------------------------------------------------------------------------
 if (require.main === module) {
@@ -126,6 +201,35 @@ if (require.main === module) {
       process.stderr.write = s => { said += s; return true; };
       try { await load(tmp); } finally { process.stderr.write = write; }
       assert.equal(said, 'stored key could not be read\n'); assert.equal(get(), null); assert.ok(fs.existsSync(file));
+
+      // pass 4: expiry + rejected marks in key-meta.json (plain, never the key), change hooks
+      fs.rmSync(file, { force: true });
+      await load(tmp);
+      const changes = [];
+      const off = onChange((slot, isSet) => changes.push([slot, isSet]));
+      await set(R, OR);
+      assert.deepEqual(changes, [[OR, true]]);
+      assert.equal(expiry(OR), null);
+      setExpiry(OR, '2026-11-01');
+      assert.throws(() => setExpiry(OR, '2026-02-30'), e => e.code === 'bad-input');
+      assert.throws(() => setExpiry('nope', '2026-11-01'), e => e.code === 'bad-input');
+      const now = Date.parse('2026-10-26T15:00:00Z');
+      assert.deepEqual(expiringSoon(7, now), [{ slot: OR, expires: '2026-11-01', days: 6 }]);
+      assert.deepEqual(expiringSoon(5, now), []);
+      assert.deepEqual(expiringSoon(0, Date.parse('2026-11-03T00:00:00Z')), [{ slot: OR, expires: '2026-11-01', days: -2 }], 'past expiry still listed');
+      flagRejected(OR, 'key expired');
+      assert.equal(info(OR).rejected.message, 'key expired');
+      const metaFile = path.join(tmp, 'key-meta.json');
+      assert.equal(fs.statSync(metaFile).mode & 0o777, 0o600);
+      assert.ok(!fs.readFileSync(metaFile, 'utf8').includes('sk-'), 'key-meta holds no key');
+      await load(tmp); // meta survives a reload
+      assert.equal(expiry(OR), '2026-11-01'); assert.ok(info(OR).rejected);
+      await set(R, OR); // a new key clears the rejected mark, keeps the expiry
+      assert.equal(info(OR).rejected, null); assert.equal(expiry(OR), '2026-11-01');
+      assert.equal(warnDays(), 7); warnDays(3); assert.equal(warnDays(), 3); assert.throws(() => warnDays(-1));
+      await clear(OR); // clearing forgets the meta too
+      assert.equal(expiry(OR), null); assert.deepEqual(changes.at(-1), [OR, false]);
+      off();
       console.log('keys self-check ok');
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   })().catch(e => { console.error(e); process.exit(1); });

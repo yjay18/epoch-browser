@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- STUB page for pass 4. OWNER: see ARCHITECTURE.md 16 file ownership. Keep this CSP: no inline script or style. -->
+<!-- dot://chat (full tab) and the docked side panel (?dock=1). OWNER: CHAT builder (pass 4). Contract: ../ARCHITECTURE.md 16.3.
+     Keep this CSP: no inline script or style. Model and page text only ever go in as textContent. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>chat</title>
@@ -10,10 +11,52 @@
 <link rel="stylesheet" href="chat.css">
 </head>
 <body>
-<main id="root">
-  <h1 class="stub-title"></h1>
-  <p class="stub-note"></p>
-</main>
+<div id="app">
+  <aside id="side" aria-label="Chats">
+    <div class="side-top">
+      <button id="new" class="btn wide" type="button">new chat</button>
+    </div>
+    <input id="search" class="field" type="search" placeholder="search chats" aria-label="Search chats" spellcheck="false" autocomplete="off">
+    <ul id="chats"></ul>
+    <p id="kept" class="kept mono"></p>
+  </aside>
+
+  <main id="main">
+    <header id="top">
+      <button id="sideBtn" class="icon" type="button" aria-label="Show chats" aria-expanded="false"><span class="dots" aria-hidden="true"></span></button>
+      <h1 id="title">new chat</h1>
+      <span id="spend" class="spend mono" title="what this chat has cost, each message at its own model's prices">$0</span>
+      <button id="newTop" class="icon plus" type="button" aria-label="New chat">+</button>
+      <button id="expand" class="btn small" type="button" hidden>expand</button>
+    </header>
+
+    <div id="log" role="log" aria-live="polite" aria-relevant="additions">
+      <div id="empty" class="empty">
+        <p class="hello">ask anything</p>
+        <p class="hint mono">@page adds the page you are on · @tab 2 adds another tab · nothing is sent until you add it</p>
+      </div>
+    </div>
+
+    <form id="composer" autocomplete="off">
+      <ul id="attach" class="attach" aria-label="Attached tabs" hidden></ul>
+      <textarea id="input" rows="1" placeholder="message" aria-label="Message" spellcheck="true"></textarea>
+      <div class="row">
+        <div id="modeSw" class="seg mono" role="radiogroup" aria-label="Free or paid models">
+          <button type="button" role="radio" data-mode="free" aria-checked="true">free</button>
+          <button type="button" role="radio" data-mode="paid" aria-checked="false">paid</button>
+        </div>
+        <select id="provider" class="field pick" aria-label="Provider"></select>
+        <select id="model" class="field pick" aria-label="Model"></select>
+        <input id="other" class="field pick mono" type="text" placeholder="model id" aria-label="Model id" spellcheck="false" hidden>
+        <span class="grow"></span>
+        <button id="addPage" class="btn small quiet" type="button" title="attach the page you are on">@page</button>
+        <button id="stop" class="btn small" type="button" hidden>stop</button>
+        <button id="send" class="btn small accent" type="submit">send</button>
+      </div>
+      <p id="status" class="status mono" aria-live="polite"></p>
+    </form>
+  </main>
+</div>
 <script src="chat.js"></script>
 </body>
 </html>

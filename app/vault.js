@@ -1,52 +1,276 @@
 // Login vault: Dot's own encrypted store of site logins (safeStorage, like keys.bin). Passwords are NEVER shown to any
 // AI and NEVER returned to a renderer; reveal in settings needs Touch ID. Main process; Electron is required inside
-// functions. OWNER: VAULT builder (pass 4). Contract: ARCHITECTURE.md 16. Self-check: node vault.js
+// functions. OWNER: VAULT builder (pass 4). Contract: ARCHITECTURE.md 16.6. Self-check (fake safeStorage, temp dir,
+// no Keychain, no Touch ID): node vault.js
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { writePrivate } = require('./store');
+
 const FILE = 'vault.bin'; // safeStorage-encrypted JSON: { v:1, logins:[Login] }
+const MAX_LOGINS = 10000;
 /** @typedef {{ id:string, site:string, origin:string, username:string, password:string, at:number }} Login  (password never leaves main) */
 
+const safe = () => require('electron').safeStorage; // looked up per call, so the self-check can swap in a fake
 let dir = null;
+let isTest = false;
+let touchId = null;   // test hook (e2e): async reason -> boolean; never the real sheet in a test
+let logins = [];      // Login[], main memory only
+let settle;
+/** Settles when load() finishes, also on failure. */
+const ready = new Promise(resolve => { settle = resolve; });
+let queue = ready;    // writes run one at a time, so two saves never drop each other
+const serial = fn => { const p = queue.then(fn); queue = p.catch(() => {}); return p; };
+const fail = (code, message) => Object.assign(new Error(message), { code });
 
-/** The vault site key: registrable site of an origin (reuse agent.siteOf), lower-cased. */
-function siteKeyOf(origin) { try { return require('./agent').siteOf(origin); } catch { return ''; } }
+/** The vault site key: registrable site of an origin, URL or bare host ("example.com"), lower-cased. '' if none. */
+function siteKeyOf(origin) {
+  const s = String(origin || '').trim();
+  if (!s) return '';
+  try { return require('./agent').siteOf(/^[a-z][a-z0-9+.-]*:/i.test(s) ? s : 'https://' + s); } catch { return ''; }
+}
 
 /** A renderer/AI-safe view of a login: no password, ever. */
 const publicView = l => ({ id: l.id, site: l.site, origin: l.origin, username: l.username, at: l.at });
 
-/** TODO(VAULT): decrypt the vault, drop malformed entries. Never caches a password where a renderer can read it. */
-async function load() {}
-/** TODO(VAULT): logins for an origin/site, password excluded. */
-function listFor() { return []; }
-/** TODO(VAULT): save / update / delete a login (encrypted write). Called by autofill's save-offer and by settings. */
-function save(/* { site, origin, username, password } */) {}
-/**
- * TODO(VAULT): return a login's password to MAIN ONLY, for autofill.fill. Requires Touch ID
- * (systemPreferences.promptTouchID) for the settings "reveal"; autofill.fill uses it without revealing to any renderer.
- */
-async function secret(/* id */) { return null; }
-
-/**
- * TODO(VAULT): register (settings page only) vault:list {}, vault:delete {id}, vault:reveal {id} (Touch ID, then the
- * value goes ONLY to the settings page that asked, never to a web tab, chat, agent or log), vault:save {...} for a
- * manual add. AI sign-in goes through autofill.login(site), which never returns the password.
- */
-function register(ctx) {
-  dir = ctx.userData;
-  ctx.handle('vault:list', () => ({ ok: true, logins: listFor().map(publicView) }), 'settings');
-  ctx.handle('vault:delete', () => ({ ok: true }), 'settings');
-  ctx.handle('vault:reveal', () => ({ ok: false, error: 'internal', message: 'reveal not built yet' }), 'settings');
-  ctx.handle('vault:save', () => ({ ok: false, error: 'internal', message: 'vault not built yet' }), 'settings');
+// A card number (13-19 digits passing Luhn) is never stored, as a username or as a password.
+function isCard(s) {
+  const d = String(s).replace(/[\s-]/g, '');
+  if (!/^\d{13,19}$/.test(d)) return false;
+  let sum = 0;
+  for (let i = 0; i < d.length; i++) {
+    let n = +d[d.length - 1 - i];
+    if (i % 2) { n *= 2; if (n > 9) n -= 9; }
+    sum += n;
+  }
+  return sum % 10 === 0;
 }
 
-module.exports = { siteKeyOf, publicView, load, listFor, save, secret, register };
+/** Validated login fields from an untrusted payload (settings, import, save-offer). Throws bad-input / refused. */
+function clean({ origin, username = '', password } = {}) {
+  let u;
+  try { u = new URL(String(origin || '').trim()); } catch { throw fail('bad-input', 'the site must be a web address'); }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw fail('bad-input', 'the site must be a web address');
+  const site = siteKeyOf(u.origin);
+  if (!site) throw fail('bad-input', 'the site must be a web address');
+  if (typeof username !== 'string' || username.trim().length > 256 || /[\0-\x1f]/.test(username)) throw fail('bad-input', 'the username is too long or has control characters');
+  if (typeof password !== 'string' || !password || password.length > 1024 || password.includes('\0')) throw fail('bad-input', 'the password must be 1-1024 characters');
+  if (isCard(username) || isCard(password)) throw fail('refused', 'the vault never stores card numbers');
+  return { site, origin: u.origin, username: username.trim(), password };
+}
 
-// node vault.js : the pure helpers (no password ever appears in a public view).
+const validId = id => typeof id === 'string' && /^[0-9a-f]{16}$/.test(id);
+const okLogin = l => l && validId(l.id) && [l.site, l.origin, l.username, l.password].every(v => typeof v === 'string') &&
+  l.site && l.password && Number.isFinite(l.at);
+
+/** Decrypt the vault, drop malformed entries. At startup, not awaited. Never rejects. */
+async function load(d = dir) {
+  dir = d;
+  logins = [];
+  try {
+    let buf;
+    try { buf = fs.readFileSync(path.join(dir, FILE)); } catch { return; } // no file: empty vault
+    try {
+      const obj = JSON.parse((await safe().decryptStringAsync(buf)).result);
+      if (obj && obj.v === 1 && Array.isArray(obj.logins)) logins = obj.logins.filter(okLogin).slice(0, MAX_LOGINS);
+    } catch { process.stderr.write('the login vault could not be read\n'); } // Keychain denied or corrupt: empty, file kept
+  } finally { settle(); }
+}
+
+// Writes the whole vault; an empty vault removes the file.
+async function write(next) {
+  const file = path.join(dir, FILE);
+  if (!next.length) { fs.rmSync(file, { force: true }); return; }
+  if (!await safe().isAsyncEncryptionAvailable()) throw fail('no-keychain', 'the macOS Keychain is not available');
+  writePrivate(file, await safe().encryptStringAsync(JSON.stringify({ v: 1, logins: next })));
+}
+
+/** Logins for an origin, URL or site (all of them when empty), newest first, password excluded. */
+function listFor(originOrSite) {
+  const site = originOrSite ? siteKeyOf(originOrSite) : '';
+  if (originOrSite && !site) return [];
+  return logins.filter(l => !site || l.site === site).sort((a, b) => b.at - a.at).map(publicView);
+}
+
+// Insert or update by site + username (or by id when given). One encrypted write for the whole batch.
+function upsert(items) {
+  return serial(async () => {
+    const next = logins.slice();
+    const out = [];
+    let skipped = 0;
+    for (const item of items) {
+      let l;
+      try { l = clean(item); } catch (e) { if (items.length === 1) throw e; skipped++; continue; }
+      const i = item.id != null ? next.findIndex(x => x.id === item.id) : next.findIndex(x => x.site === l.site && x.username === l.username);
+      if (item.id != null && i < 0) throw fail('not-found', 'that login is gone');
+      if (i < 0 && next.length >= MAX_LOGINS) throw fail('refused', `the vault holds at most ${MAX_LOGINS} logins`);
+      const row = { id: i < 0 ? crypto.randomBytes(8).toString('hex') : next[i].id, ...l, at: Date.now() };
+      if (i < 0) next.push(row); else next[i] = row;
+      out.push(publicView(row));
+    }
+    await write(next);
+    logins = next;
+    return { out, skipped };
+  });
+}
+
+/** Save or update one login (encrypted write). Called by autofill's save-offer and by settings. -> publicView */
+async function save(login) { return (await upsert([login])).out[0]; }
+/** Many logins in one write (import). Bad rows are skipped, not thrown. -> { saved, skipped } */
+async function saveMany(list) {
+  const { out, skipped } = await upsert(Array.isArray(list) ? list.slice(0, MAX_LOGINS) : []);
+  return { saved: out.length, skipped };
+}
+
+/** Delete one login. -> true if it was there. */
+function remove(id) {
+  return serial(async () => {
+    const next = logins.filter(l => l.id !== id);
+    if (next.length === logins.length) return false;
+    await write(next);
+    logins = next;
+    return true;
+  });
+}
+
+/** A login's password, to MAIN ONLY (autofill's fill, the Touch-ID-gated reveal). Never put it in a Result or a log. */
+async function secret(id) {
+  await ready;
+  const l = logins.find(x => x.id === id);
+  return l ? l.password : null;
+}
+
+/** Touch ID before a reveal. Tests never show the real sheet: they deny unless e2e injects a fake via _setTouchId. */
+async function confirmOwner(reason) {
+  if (touchId) return !!(await touchId(reason));
+  if (isTest) return false;
+  const { systemPreferences } = require('electron');
+  if (!systemPreferences.canPromptTouchID()) throw fail('refused', 'Touch ID is not available on this Mac, so passwords cannot be revealed');
+  try { await systemPreferences.promptTouchID(reason); return true; } catch { return false; }
+}
+
+/** For e2e only: a fake Touch ID (async reason -> boolean). null restores the real one. */
+function _setTouchId(fn) { touchId = typeof fn === 'function' ? fn : null; }
+
+/**
+ * vault:list {}, vault:delete {id}, vault:reveal {id} (Touch ID first; the value goes ONLY to the settings page that
+ * asked, as this handler's reply), vault:save {origin, username, password, id?} for a manual add or edit. Settings only.
+ * AI sign-in goes through autofill.login(site), which never returns the password.
+ */
+function register(ctx) {
+  isTest = !!ctx.isTest;
+  load(ctx.userData); // not awaited: a Keychain prompt must not hold the window
+  const BAD = { ok: false, error: 'bad-input' };
+  ctx.handle('vault:list', async () => { await ready; return { ok: true, logins: listFor() }; }, 'settings');
+  ctx.handle('vault:delete', async ({ id }) => {
+    if (!validId(id)) return BAD;
+    await ready;
+    return (await remove(id)) ? { ok: true } : { ok: false, error: 'not-found' };
+  }, 'settings');
+  ctx.handle('vault:reveal', async ({ id }) => {
+    if (!validId(id)) return BAD;
+    await ready;
+    const l = logins.find(x => x.id === id);
+    if (!l) return { ok: false, error: 'not-found' };
+    if (!await confirmOwner(`reveal the saved password for ${l.site}`)) return { ok: false, error: 'not-approved', message: 'Touch ID did not confirm' };
+    const password = await secret(id);
+    return password ? { ok: true, password } : { ok: false, error: 'not-found' };
+  }, 'settings');
+  ctx.handle('vault:save', async ({ id, origin, username, password }) => {
+    if (id != null && !validId(id)) return BAD;
+    await ready;
+    return { ok: true, login: await save({ id: id == null ? undefined : id, origin, username, password }) };
+  }, 'settings');
+}
+
+module.exports = { ready, siteKeyOf, publicView, isCard, load, listFor, save, saveMany, remove, secret, register, _setTouchId };
+
+// ---------------------------------------------------------------------------------------------
 if (require.main === module) {
   const assert = require('node:assert/strict');
+  const os = require('node:os');
+  // Plain node: 'electron' is only the binary's path, so stand in a reversible fake safeStorage. Never the Keychain.
+  const fake = {
+    isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async s => Buffer.from('ENC:' + Buffer.from(s).toString('base64')),
+    decryptStringAsync: async b => {
+      const s = b.toString();
+      if (!s.startsWith('ENC:')) throw new Error('bad');
+      return { result: Buffer.from(s.slice(4), 'base64').toString(), shouldReEncrypt: false };
+    }
+  };
+  require('electron');
+  require.cache[require.resolve('electron')].exports = { safeStorage: fake, systemPreferences: { canPromptTouchID: () => { throw new Error('real Touch ID touched in a test'); } } };
+
   assert.equal(siteKeyOf('https://www.example.com/login'), 'example.com');
+  assert.equal(siteKeyOf('accounts.example.co.uk'), 'example.co.uk');
+  assert.equal(siteKeyOf('javascript:alert(1)'), '');
   const v = publicView({ id: '1', site: 'example.com', origin: 'https://example.com', username: 'ann', password: 'hunter2', at: 5 });
   assert.ok(!('password' in v), 'public view must never carry the password');
   assert.deepEqual(v, { id: '1', site: 'example.com', origin: 'https://example.com', username: 'ann', at: 5 });
-  console.log('vault stub self-check ok');
+  assert.ok(isCard('4111 1111 1111 1111') && isCard('5500-0000-0000-0004') && !isCard('4111111111111112') && !isCard('hunter2'));
+
+  (async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-vault-'));
+    try {
+      const handlers = {};
+      const ctx = { userData: tmp, isTest: true, handle: (ch, fn, from) => { assert.equal(from, 'settings', ch + ' is settings-only'); handlers[ch] = fn; } };
+      register(ctx);
+      await ready;
+      const PW = 'correct horse battery';
+      const r = await handlers['vault:save']({ origin: 'https://www.example.com/login?x=1', username: ' ann@example.com ', password: PW });
+      assert.equal(r.ok, true);
+      assert.deepEqual(Object.keys(r.login).sort(), ['at', 'id', 'origin', 'site', 'username']);
+      assert.equal(r.login.origin, 'https://www.example.com'); assert.equal(r.login.site, 'example.com'); assert.equal(r.login.username, 'ann@example.com');
+      // the file is encrypted, private, and holds no plaintext password
+      const file = path.join(tmp, FILE);
+      assert.ok(!fs.readFileSync(file, 'utf8').includes(PW)); assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+      // same site + username updates in place; another username adds
+      const again = await save({ origin: 'https://example.com', username: 'ann@example.com', password: 'new pw' });
+      assert.equal(again.id, r.login.id);
+      await save({ origin: 'https://example.com', username: 'bob', password: 'b0b' });
+      assert.equal(listFor('example.com').length, 2); assert.equal(listFor('https://other.test').length, 0);
+      assert.ok(listFor().every(l => !('password' in l)));
+      const list = await handlers['vault:list']({});
+      assert.ok(list.ok && list.logins.length === 2 && !JSON.stringify(list).includes('new pw') && !JSON.stringify(list).includes('b0b'));
+      assert.equal(await secret(r.login.id), 'new pw');
+      // cards and junk are refused; batches skip bad rows in one write
+      await assert.rejects(save({ origin: 'https://shop.test', username: 'ann', password: '4111 1111 1111 1111' }), e => e.code === 'refused');
+      await assert.rejects(save({ origin: 'android://hash@com.app/', username: 'a', password: 'x' }), e => e.code === 'bad-input');
+      await assert.rejects(save({ origin: 'https://a.test', username: 'a', password: '' }), e => e.code === 'bad-input');
+      assert.deepEqual(await saveMany([{ origin: 'https://a.test', username: 'a', password: 'x' }, { origin: 'ftp://b', password: 'y' },
+        { origin: 'https://c.test', username: '4111111111111111', password: 'z' }]), { saved: 1, skipped: 2 });
+      // reveal: Touch ID first; tests deny unless faked; the real sheet is never touched
+      const denied = await handlers['vault:reveal']({ id: r.login.id });
+      assert.deepEqual(denied, { ok: false, error: 'not-approved', message: 'Touch ID did not confirm' });
+      let reason = '';
+      _setTouchId(async why => { reason = why; return true; });
+      assert.deepEqual(await handlers['vault:reveal']({ id: r.login.id }), { ok: true, password: 'new pw' });
+      assert.equal(reason, 'reveal the saved password for example.com');
+      _setTouchId(async () => false);
+      assert.equal((await handlers['vault:reveal']({ id: r.login.id })).ok, false);
+      _setTouchId(null);
+      assert.deepEqual(await handlers['vault:reveal']({ id: 'nope' }), { ok: false, error: 'bad-input' });
+      assert.deepEqual(await handlers['vault:reveal']({ id: '0123456789abcdef' }), { ok: false, error: 'not-found' });
+      // a reload sees every login; delete; an edit by id; the last delete removes the file
+      await load(tmp);
+      assert.equal(listFor().length, 3);
+      assert.deepEqual(await handlers['vault:delete']({ id: r.login.id }), { ok: true });
+      assert.deepEqual(await handlers['vault:delete']({ id: r.login.id }), { ok: false, error: 'not-found' });
+      const bob = listFor('example.com')[0];
+      assert.equal((await handlers['vault:save']({ id: bob.id, origin: 'https://example.com', username: 'robert', password: 'b0b2' })).login.id, bob.id);
+      assert.equal(listFor('example.com')[0].username, 'robert');
+      for (const l of listFor()) await remove(l.id);
+      assert.ok(!fs.existsSync(file));
+      // an unreadable file: empty vault, file kept, one stderr line without content
+      fs.writeFileSync(file, 'garbage');
+      const w = process.stderr.write; let said = '';
+      process.stderr.write = s => { said += s; return true; };
+      try { await load(tmp); } finally { process.stderr.write = w; }
+      assert.equal(said, 'the login vault could not be read\n'); assert.equal(listFor().length, 0); assert.ok(fs.existsSync(file));
+      console.log('vault self-check ok');
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  })().catch(e => { console.error(e); process.exit(1); });
 }

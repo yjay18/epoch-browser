@@ -1,5 +1,8 @@
-// Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3 scenes
-// at the first size (16 PNGs), each one PNG of the whole window (tab view + shell view composited). OWNER: MAIN builder. Contract: ARCHITECTURE.md 13.6.
+// Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3 and
+// eight pass-4 scenes at the first size (24 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
+// Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
+// throwaway profile's mock keychain); nothing real is called.
 // Drives the app only through public hooks: focusShell (ui:focus), sendInputEvent keys and the 13.8 DOM hooks.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -39,10 +42,13 @@ function pixels(img) {
  * toBitmap() is BGRA with premultiplied alpha, so per channel out = s + d * (255 - sA) / 255.
  * @param {{buf:Buffer,w:number,h:number}} s shell  @param {{buf:Buffer,w:number,h:number}} t tab
  */
-function composite(s, t, W, H, y0) {
+function composite(s, t, W, H, y0, layers = []) {
   const out = Buffer.alloc(W * H * 4, Buffer.from([0x0a, 0x09, 0x09, 0xff]));
-  const row = Math.min(t.w, W) * 4;
-  for (let y = 0; y < t.h && y0 + y < H; y++) t.buf.copy(out, (y0 + y) * W * 4, y * t.w * 4, y * t.w * 4 + row);
+  // the tab at (0, y0), then opaque layers on top (the chat side panel, a peeked ghost) at their own (x0, y0)
+  for (const { px: l, x0, y0: ly } of [{ px: t, x0: 0, y0 }, ...layers]) {
+    const row = Math.max(0, Math.min(l.w, W - x0)) * 4;
+    for (let y = 0; y < l.h && ly + y < H; y++) l.buf.copy(out, ((ly + y) * W + x0) * 4, y * l.w * 4, y * l.w * 4 + row);
+  }
   for (let y = 0, sw = Math.min(s.w, W); y < Math.min(s.h, H); y++) {
     for (let x = 0; x < sw; x++) {
       const i = (y * s.w + x) * 4, o = (y * W + x) * 4, k = 255 - s.buf[i + 3];
@@ -53,7 +59,7 @@ function composite(s, t, W, H, y0) {
 }
 
 /** @returns {Promise<{scale:number, files:string[]}>} rejects on any failure */
-async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent, barH, dir }) {
+async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent, barH, dir, prompt, setDock, dockView }) {
   fs.mkdirSync(dir, { recursive: true });
   const swc = shellView.webContents;
   // The window is never focused, so :focus styles would be missing from every shot; Puppeteer uses the same switch.
@@ -119,13 +125,18 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     tabs.close(set);
   }
 
-  async function shoot(name) {
+  /** extra: views drawn over the tab at their own bounds (the chat side panel, a peeked ghost). */
+  async function shoot(name, extra = []) {
     const tab = tabs.viewOf(tabs.activeId());
     if (!tab) throw new Error('no active tab');
-    const [s, t] = (await Promise.all([swc.capturePage(), tab.webContents.capturePage()])).map(pixels);
+    const [si, ti, ...xi] = await Promise.all([swc.capturePage(), tab.webContents.capturePage(), ...extra.map(v => v.webContents.capturePage())]);
+    const [s, t] = [si, ti].map(pixels);
     scale = s.w / shellView.getBounds().width;
     const [cw, ch] = win.getContentSize(), W = Math.round(cw * scale), H = Math.round(ch * scale);
-    const out = composite(s, t, W, H, Math.round(barH * scale));
+    // a fitted layer captures at its own size (a ghost renders at 1x in test modes): bring it to the window's device pixels
+    const xs = xi.map((img, i) => { const b = extra[i].getBounds(); return pixels(img.resize({ width: Math.round(b.width * scale), height: Math.round(b.height * scale) })); });
+    const at = v => ({ x0: Math.round(v.getBounds().x * scale), y0: Math.round(v.getBounds().y * scale) });
+    const out = composite(s, t, W, H, Math.round(tab.getBounds().y * scale), xs.map((px, i) => ({ px, ...at(extra[i]) })));
     const png = nativeImage.createFromBitmap(out, { width: W, height: H, scaleFactor: scale }).toPNG({ scaleFactor: scale });
     if (!png.length) throw new Error('empty PNG for ' + name);
     const file = path.join(dir, name + '.png');
@@ -133,7 +144,128 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     files.push(file);
   }
 
+  /** --shot only: lay a page out at its view's real size (offscreen frames are always window-sized). */
+  async function fit(w, b) {
+    if (!w.debugger.isAttached()) w.debugger.attach();
+    await w.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: b.width, height: b.height, deviceScaleFactor: 0, mobile: false });
+    await sleep(SETTLE_MS);
+  }
+  async function unfit(w) { await w.debugger.sendCommand('Emulation.clearDeviceMetricsOverride'); w.debugger.detach(); }
+
+  /** Pass-4 scenes (16.10), first size only: chat panel, chat tab, ghost panel, peek, cap card, save-login card, import, bookmarks bar. */
+  async function pass4(p, web, wc) {
+    const providers = require('./providers'), keys = require('./keys'), ghost = require('./ghost'), settings = require('./settings-store');
+    // chat: a preset pointed at the local fake, a fake key in the throwaway profile; the model list comes from the fake's /models
+    providers._setBase('openrouter', { baseUrl: url + 'v1' });
+    providers.setMode('paid');
+    await keys.ready;
+    await keys.set('sk-or-v1-shot-' + 'x'.repeat(30), providers.slotOf('openrouter'));
+    await until('the fake model list', () => ((providers.cache().openrouter || {}).models || []).length > 0);
+    tabs.activate(web);
+    setDock(true);
+    const dwc = dockView().webContents, D = js => dwc.executeJavaScript(js, true);
+    await until('the chat panel', () => !dwc.isLoading() && D(`typeof dotChat === 'object' && typeof loadModels === 'function'`));
+    // Offscreen views (--shot only) always render at the window's size, whatever their bounds: emulate the real sizes
+    await fit(dwc, dockView().getBounds()); await fit(wc, tabs.viewOf(web).getBounds());
+    if (await D('innerWidth') !== dockView().getBounds().width) throw new Error('the chat panel did not take its 400 px width');
+    await D(`(async () => { await dotChat.ai.setModel('openrouter', 'dot-demo'); S.provider = ''; await loadModels(); return true; })()`);
+    for (const q of ['@page what is this page for?', 'how would I script the search box?']) {
+      await D(`(t => { t.value = ${JSON.stringify(q)}; t.dispatchEvent(new Event('input')); document.querySelector('#composer').requestSubmit(); return true; })(document.querySelector('#input'))`);
+      await until('the reply', () => D(`!S.busy && !S.live && document.querySelectorAll('.msg.ai .md').length > 0`));
+      await sleep(200);
+    }
+    await D(`document.fonts.ready.then(() => true)`);
+    await sleep(SETTLE_MS);
+    await shoot(p + '12-chat-panel', [dockView()]);
+    await unfit(wc);
+    await D(`dotChat.expand()`);
+    await until('the chat tab', () => tabs.list().tabs.some(t => t.id === tabs.activeId() && t.internal === 'chat'));
+    const chatTab = tabs.activeId(), cwc = tabs.viewOf(chatTab).webContents;
+    await until('the chat tab page', () => !cwc.isLoading() && cwc.executeJavaScript(`document.querySelectorAll('#chats .item').length > 0`));
+    await cwc.executeJavaScript(`openChat(document.querySelector('#chats .item') && S.chats[0] ? S.chats[0].id : null).then(() => true)`).catch(() => {});
+    await sleep(600);
+    await shoot(p + '13-chat-tab');
+    tabs.close(chatTab);
+
+    // ghost panel: Dot's agent and an outside agent, each in its own ghost on the fixture page
+    tabs.activate(web);
+    const g1 = ghost.open({ owner: 'Dot agent', ownerKind: 'agent', taskCount: 0 }), g2 = ghost.open({ owner: 'claude-code', ownerKind: 'mcp', isolated: true });
+    await Promise.all([g1.navigate(url), g2.navigate(url + '?account')]);
+    g1.report('Looking for the delete button.'); g1.setCost(0.0123);
+    g2.report('read_page'); g2.setCost(0);
+    const gp = tabs.openGhosts(), gwc = tabs.viewOf(gp).webContents;
+    await until('ghost thumbnails', () => !gwc.isLoading() && gwc.executeJavaScript(`document.querySelectorAll('#list li.has-thumb').length === 2`), 15000);
+    await until('the ghost badge', () => S(`document.querySelector('#ghosts').textContent === '◌ 2'`));
+    await sleep(SETTLE_MS);
+    await shoot(p + '14-ghosts');
+    ghost.peek(g1.id, true);
+    const peeked0 = win.contentView.children.find(v => v !== shellView && v.getVisible && v.getVisible() && v.getBounds().y > tabs.viewOf(gp).getBounds().y);
+    if (peeked0) await fit(peeked0.webContents, peeked0.getBounds());
+    const peeked = win.contentView.children.find(v => v !== shellView && v.getVisible && v.getVisible() && v.getBounds().y > tabs.viewOf(gp).getBounds().y);
+    await until('the peek bar', () => gwc.executeJavaScript(`!document.querySelector('#peekbar').hidden`));
+    await sleep(SETTLE_MS);
+    await shoot(p + '15-peek', peeked ? [peeked] : []);
+    ghost.peek(null, false); g1.close(); g2.close(); tabs.close(gp); // a closed ghost takes its emulation with it
+
+    // the pass-4 cards: spend cap, save login (the shell labels them; Esc picks the safe choice)
+    tabs.activate(web);
+    for (const [name, req] of [
+      ['16-cap-card', { kind: 'cap', origin: 'Anthropic', text: 'paused · this task reached its $0.25 spending cap · $0.25 spent',
+        choices: [{ id: 'continue', label: 'continue (raise cap)' }, { id: 'takeover', label: 'take over' }, { id: 'stop', label: 'stop' }], safe: 'stop' }],
+      ['17-login-card', { kind: 'login', origin: '127.0.0.1', text: 'save the password for ann@example.com in Dot?',
+        choices: [{ id: 'save', label: 'save' }, { id: 'not-now', label: 'not now' }], safe: 'not-now' }]]) {
+      const done = prompt(req);
+      await until(name, () => visible('#prompt'));
+      await sleep(SETTLE_MS);
+      await shoot(p + name);
+      press('Escape'); await done; await gone('#prompt');
+    }
+
+    // import: a FIXTURE Brave profile (fake Safe Storage key), previewed
+    const fx = require('./importers/fixture.js').fixture();
+    require('./importers')._setOverrides({ appSupport: fx.appSupport, secretProvider: () => fx.secret });
+    try {
+      const ip = tabs.openImport(), iwc = tabs.viewOf(ip).webContents;
+      await until('the import page', () => !iwc.isLoading() && iwc.executeJavaScript(`!!document.querySelector('#browsers .row button')`));
+      await iwc.executeJavaScript(`document.querySelector('#browsers .row button').click(); true`);
+      await until('the import preview', () => iwc.executeJavaScript(`!document.querySelector('#preview').hidden && document.querySelectorAll('#pCats .cat').length === 3`));
+      await sleep(SETTLE_MS);
+      await shoot(p + '18-import');
+      tabs.close(ip);
+    } finally { require('./importers')._setOverrides({}); fx.cleanup(); }
+
+    // the optional bookmarks bar (row 3), with the setting on
+    const bm = require('./bookmarks');
+    for (const [u, t] of [[url, TITLE], ['https://example.com/', 'Example'], ['https://dot.test/notes', 'Dot notes']]) bm.add({ url: u, title: t, space: tabs.currentSpace() });
+    settings.set('bookmarks', { bar: true });
+    tabs.activate(web);
+    await until('the bookmarks bar', () => S(`!document.querySelector('#bookmarks').hidden && document.querySelectorAll('#bookmarks a, #bookmarks button').length >= 3`));
+    await until('the page below it', () => tabs.viewOf(web).getBounds().y === barH + 28);
+    await sleep(SETTLE_MS);
+    await shoot(p + '19-bookmarks-bar');
+    settings.set('bookmarks', { bar: false });
+    await until('the bar back to its height', () => tabs.viewOf(web).getBounds().y === barH);
+    providers._setBase('openrouter', null);
+    providers.setMode('free');
+    void wc;
+  }
+
   const server = http.createServer((req, res) => {
+    // pass-4 chat fake: a model list with prices and a streaming OpenAI-compatible reply (markdown with a code block)
+    if (req.url === '/v1/models') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ data: [{ id: 'dot-demo', pricing: { prompt: '0.000001', completion: '0.000004' } }] })); }
+    if (req.url === '/v1/chat/completions') {
+      let body = ''; req.on('data', d => (body += d));
+      return req.on('end', () => {
+        const ask = String((JSON.parse(body || '{}').messages || []).filter(m => m.role === 'user').pop()?.content || '');
+        const text = /script/.test(ask) ? 'Give the field a value and fire an **input** event, so the page notices:\n\n```js\nconst q = document.querySelector(\'#q\');\nq.value = \'billing\';\nq.dispatchEvent(new Event(\'input\', { bubbles: true }));\n```\n\nThe page has no submit button for search, so that is all it needs.'
+          : 'It is an **account settings** page with two things on it:\n\n- a *Search settings* box\n- a red **Delete account** button\n\nNothing on it is real: it is a fixture for the screenshot run.';
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        for (const piece of text.match(/[\s\S]{1,24}/g)) res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 1840, completion_tokens: 96 } })}\n\ndata: [DONE]\n\n`);
+        res.end();
+      });
+    }
     if (req.url === '/report.pdf') { // a download for the prompt card scene; it is always cancelled
       res.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="report.pdf"', 'content-length': 2300000 });
       return res.end(Buffer.alloc(2300000));
@@ -213,7 +345,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) await pass3(p, wc);
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); }
       tabs.close(web);
     }
     return { scale, files };

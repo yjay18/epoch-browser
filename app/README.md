@@ -1,4 +1,4 @@
-# dot browser (third pass)
+# dot browser (fourth pass)
 
 A small desktop web browser whose home screen is the dot-art road scene (`../road.html`). It is built on
 Electron, which packages Chromium (Google Chrome's engine) inside a desktop app. The top bar has two rows: the
@@ -10,8 +10,14 @@ right-click menu, reopening closed tabs, friendly error pages, downloads and sit
 first, a bundled tracker blocker, four separate spaces, a settings page, more AI providers (including Ollama on
 your own machine) and a packaged Mac app.
 
+The fourth pass is the AI pass. The AI now runs on API keys only, in a **free** or **paid** mode with spending
+counters and caps. There is a chat beside the page (or in its own tab), and AIs that use the browser work in **ghost
+tabs**: hidden tabs you can always watch, stop or take over. Dot keeps its own encrypted **login vault**, imports from
+Chrome-family browsers, has **bookmarks**, and outside agents such as Claude Code can drive ghost tabs through a local
+**MCP** bridge (MCP, the Model Context Protocol, is the standard way AI agents call tools).
+
 How the pieces fit, what each file owns and the full message contract are in `ARCHITECTURE.md` (section 14 for
-this pass).
+pass 3, section 16 for this pass).
 
 ## Run it
 
@@ -121,43 +127,131 @@ everywhere and list the exceptions; while it is off everywhere, `/block` says so
 
 ## Settings
 
-`/settings` (or the app menu's Page → Settings) opens `dot://settings` in a tab. It has seven sections: the
-search engine (DuckDuckGo, Google, Brave, Kagi or your own https URL with `%s`), the downloads folder, blocking
-and its exceptions, site permissions, AI provider, model and key, clearing browsing data (history, cookies and site
-data, cache; for one space or all, asked twice), and version numbers. Settings are stored in `settings.json`.
+`/settings` (or the app menu's Page → Settings) opens `dot://settings` in a tab. Its sections: the search engine
+(DuckDuckGo, Google, Brave, Kagi or your own https URL with `%s`), the downloads folder, blocking and its exceptions,
+site permissions, **AI** (free or paid, the default model, and one row per provider with its key, an optional expiry
+date, its model list with prices and a refresh button), **spending caps**, **plans & usage**, **chat** (how long chats
+are kept), **ghost tabs**, **passwords** (the login vault), **bookmarks & import**, **outside agents**, clearing
+browsing data (history, cookies and site data, cache; for one space or all, asked twice), and version numbers.
+Settings are stored in `settings.json`.
 
 The settings page is a local file with its own tiny bridge to the app; web pages never get it, and the AI agent
 can never read or drive it.
 
 ## Turn on the AI
 
-`/model` shows the current provider and model and the choices. There are two kinds of provider:
+The AI uses API keys only (no command-line AI tools are run). It has two modes; the bar shows which one is on
+(`free` or `paid` at the right of the command box), and `/mode free` or `/mode paid` switches.
 
-| Provider | Set it with | Key |
-|---|---|---|
-| Anthropic (default, `claude-sonnet-5-5`) | `/model anthropic` or `/model anthropic claude-haiku-5-5` | needed |
-| OpenAI | `/model openai <model>` | needed |
-| OpenRouter | `/model openrouter <model>`, for example `/model openrouter anthropic/claude-sonnet-5-5` | needed |
-| Ollama on this computer | `/model ollama <model>`, for example `/model ollama llama3.2` (Ollama must be running) | none |
-| any OpenAI-compatible server | `/model openai-compatible <model> <base URL>` (https, or http on this computer) | depends |
+- **Free** (the default) uses only free-tier providers with your own free keys, and only free models. Every cost
+  shows `$0`. When a free tier is busy the answer says so politely (`Groq is rate-limiting the free tier · try again
+  shortly`) instead of failing. Free providers: Google Gemini, Groq, Cerebras, Mistral, OpenRouter's `:free` models,
+  and Ollama on your own computer (offered, never picked for you). GitHub Models is left out: GitHub retired it on
+  30 July 2026.
+- **Paid** lets you use any model from any provider you have a key for: Anthropic, OpenAI, OpenRouter, DeepSeek,
+  OpenCode, Command Code, the free-tier ones above, or any OpenAI-compatible address (https, or http on this
+  computer).
 
-The settings page has the same choices, with the three presets as buttons.
+**Keys.** Add them in settings (one row per provider) or with `/key` in the command box. A key is encrypted with the
+macOS Keychain and saved in the app's data folder; the app only ever says whether a key is set, never shows it back.
+Each key is tied to the exact site it was saved for and requests never follow a redirect. A key can have an expiry
+date: Dot warns 7 days before (a card in the bar and a macOS notification), and flags a key at once if the provider
+rejects it. For Anthropic, `ANTHROPIC_API_KEY` in the environment wins over a stored key.
 
-**Keys.** Type `/key` and press Enter. The command box turns into a hidden password field that names the provider
-(`paste your OpenRouter API key …`). Paste and press Enter. The key is encrypted with the macOS Keychain and saved in
-the app's data folder; the app only ever says whether a key is set, never shows it back. `/key clear` removes the
-current provider's key. Each key is tied to the exact site it was saved for, so an OpenRouter key is never sent to
-OpenAI or anywhere else, and requests never follow a redirect. For Anthropic, `ANTHROPIC_API_KEY` in the
-environment wins over a stored key:
+**Models and prices.** Adding a key fetches that provider's live model list; after that it changes only when you
+press refresh (it is never fetched on a timer). A few recommended models are pinned on top. Prices come from the
+provider when it publishes them (OpenRouter does); otherwise refresh asks a cheap model to read the provider's own
+pricing page in a ghost tab (never its own memory), checks the numbers, and keeps them with the page address and the
+date. Anything else uses a small built-in table, marked `est.`. You can set any price or "free" flag by hand.
+OpenCode tries its known addresses when you add the key and keeps the one that answers. Command Code and OpenCode send
+Claude models to Anthropic's message format and every other model to the OpenAI format.
 
-```sh
-export ANTHROPIC_API_KEY=sk-ant-...
-npm start
-```
+**Spending.** Dot counts its own spend (tokens and dollars per call, per task, per chat, per session, today, by
+provider, by model and by feature: chat, agent, price lookups); `/usage` lists it and the bar shows today's total.
+There are three caps: per task for Dot's own agent (default $0.25), per month, and for the whole browser this month.
+When one is reached the task or chat **pauses**, a macOS notification goes out, and a card offers
+`continue (raise cap)`, `take over` (the agent's ghost tab becomes yours) or `stop`. Settings → plans & usage holds
+your allowances (Command Code about €80 a month, OpenCode Go about €60 a month, Anthropic a $200 balance), shows what
+is left against Dot's own count (dollars turned into euros at a rate you can edit) and warns at 80 %.
+
+`/model` still works for a quick switch:
+
+| Provider | Set it with |
+|---|---|
+| Anthropic (`claude-sonnet-5-5`, or `claude-haiku-5-5`) | `/model anthropic` or `/model anthropic claude-haiku-5-5` |
+| a preset (openai, openrouter, deepseek, opencode, commandcode, gemini, groq, cerebras, mistral, ollama) | `/model <preset> <model>` |
+| any OpenAI-compatible server | `/model openai-compatible <model> <base URL>` |
 
 If you paste something that looks like a key into the address field or the command box, it is dropped on the spot
-(nothing is searched or sent) and the bar says `that looks like an API key · use /key`. With no key, `/ask`, `/do`
-and `/tldr` reply `no API key · type /key to add one`, and everything else works as normal.
+and the bar says `that looks like an API key · use /key`.
+
+## Chat
+
+`/chat` or the speech-bubble icon at the right of the address field opens a chat **beside the page**. `expand` turns
+it into a full chat tab (`dot://chat`) with your past chats on the left (search, rename, delete). Replies stream in,
+are shown as formatted text (lists, bold, links, code blocks with a copy button; never raw HTML), and each one shows
+its tokens and cost. The total for the chat is pinned at the top; it adds up each message at its own model's prices,
+so switching models mid-chat stays correct. Nothing from your tabs is sent unless you ask: `@page` adds the page
+beside the chat (in the chat tab, the last web page you looked at), `@tab 2` or `@2` or `@github` adds another tab.
+Chats are saved encrypted and deleted after 7 days; settings can change that to 1 day, 30 days, forever or never save.
+
+## Ghost tabs
+
+When an AI uses the browser it works in a **ghost tab**, a hidden tab, unless you say otherwise in the request (for
+example `/do … use this tab`). Ghost tabs use the current space's logins by default; settings can switch them to a
+throwaway session. The bar shows how many are open (`◌ 3`); clicking it opens the ghost panel with a live picture of
+each one, who owns it, what it is doing and what it has cost, and `peek` (show it full size; Esc goes back),
+`take over` (it becomes a normal tab, page and all) and `stop`. Dot's own agent may open at most 4 ghost tabs per
+task (settings); outside agents have no limit.
+
+## Login vault
+
+When you sign in on a page, Dot offers to save the login (never on a payment form). Logins are encrypted with the
+macOS Keychain. Settings → passwords lists them, deletes them, and shows a password only after Touch ID. AIs never see
+a password: they get a `login(site)` tool, Dot fills your saved username and password into the page itself, and the
+AI only hears "signed in as <username>" or why it failed. Dot never fills or saves card or payment details. If the
+1Password command-line tool `op` is installed and you turn it on in settings, Dot can ask 1Password for a login instead
+(you approve it in 1Password); the same rule holds.
+
+## Import and bookmarks
+
+`/import` (or settings → bookmarks & import) opens `dot://import`. It finds Chrome, Brave, Edge, Arc, Vivaldi, Comet
+and other Chromium browsers on this Mac, shows how many passwords, bookmarks and history entries each profile has
+(with a few examples, never a password), and imports only what you tick. It reads copies of the files and never
+changes the other browser; for passwords macOS asks you once to let Dot read that browser's "Safe Storage" key.
+Cookies and sign-in sessions are never imported. You can also drop a passwords `.csv` or a bookmarks `.html` export
+onto the bar.
+
+⌘D bookmarks the page (⌘D again removes it). `/bookmarks [words]` lists and searches them, bookmarks show up in the
+address suggestions, and settings can turn on a bookmarks bar under the command box.
+
+## Use Dot from Claude Code (MCP)
+
+Outside agents reach Dot through a small bridge program that talks to the running Dot over a private local socket.
+Open Dot, then add it to Claude Code:
+
+```sh
+claude mcp add dot -- node ~/temp/dot-browser/app/bin/dot-mcp.js --name claude-code
+# packaged app:
+claude mcp add dot -- node "/Applications/Dot.app/Contents/Resources/app.asar.unpacked/bin/dot-mcp.js" --name claude-code
+```
+
+The agent's first tool call shows an approval card in Dot's bar. After you allow it, the bridge keeps its own token
+in `~/.config/dot/mcp/claude-code.token`; settings → outside agents lists approved agents and revokes them (a revoke
+cuts a live connection at once). Tools: `ghost_open`, `ghost_list`, `ghost_navigate`, `ghost_read`, `ghost_click`,
+`ghost_type`, `ghost_screenshot`, `ghost_close` and `login`. An outside agent never sees passwords, keys, the vault or
+your history, cannot type into password or card fields, and cannot press pay or buy buttons.
+
+## Real-key test (run by hand)
+
+Everything above was checked against local fakes. A separate script runs the real thing with your keys from
+`~/.config/dot/test-keys.env` (`ANTHROPIC_API_KEY`, `OPENCODE_API_KEY`, `COMMANDCODE_API_KEY`), never printing them,
+with a hard budget, in a throwaway profile, and prints a table of results, steps, time, tokens and cost:
+
+```sh
+npx electron app/test/real-keys.js --budget 2.00 --models anthropic:claude-haiku-5-5,opencode:<model>,commandcode:<model>
+npx electron app/test/real-keys.js --fake      # the same run against local fakes, $0
+```
 
 ## Commands
 
@@ -176,9 +270,15 @@ closes.
 | `/block` | turn tracker blocking off or on for this site |
 | `/settings` | open the settings page |
 | `/model [provider [model]]` | show or choose the AI provider and model |
+| `/mode [free\|paid]` | show or switch the AI mode |
+| `/usage` | what Dot has spent: today, this month, this session, by provider and feature |
+| `/chat` | the chat beside the page |
+| `/ghosts` | the ghost-tab panel |
+| `/bookmarks [words]` | this space's bookmarks, or search them |
+| `/import` | bring passwords, bookmarks and history over from another browser |
 | `/ask <question>` | ask about the current page; `@2` or `@github` in the question adds that tab's text (up to 4 tabs) |
 | `/tldr` | a one-line gist and up to five bullets for the current page |
-| `/do <task>` | let the agent act on the current page |
+| `/do <task>` | let the agent do a task, in a ghost tab that starts on the current page (`use this tab` keeps it in yours) |
 | `/key`, `/key clear` | add, replace or remove the key for the current provider |
 
 Plain text that is not an address works like `/ask`. The home-screen commands come from the page itself
@@ -187,7 +287,8 @@ Plain text that is not an address works like `/ask`. The home-screen commands co
 **What `/do` asks you first.** A card appears under the command box, and nothing happens until you answer
 (`allow ↵` or `cancel esc`; no answer in 60 seconds counts as no). It asks before leaving the current site, before a
 click that looks like buy, send, publish, delete or submit, and before typing into a field that looks like personal
-data. Password, one-time-code and payment fields are refused outright. A "no" is final for that run.
+data, and before signing in with a saved login. Password, one-time-code and payment fields are refused outright. A
+"no" is final for that run.
 
 **Stopping.** While `/ask`, `/do` or `/tldr` runs, `stop esc` replaces the `/` hint. Click it or press Esc.
 
@@ -196,7 +297,7 @@ safe choice, close find, close the address suggestions, close the menu, close a 
 running agent, close the agent panel, leave the focused field.
 
 **Keyboard:** ⌘T new tab, ⌘W close tab, ⌘⇧T reopen closed tab, ⌘L address field, ⌘R reload, ⌘F find,
-⌘+ ⌘- ⌘0 zoom, ⌘⌥I developer tools. No others.
+⌘D bookmark, ⌘+ ⌘- ⌘0 zoom, ⌘⌥I developer tools. No others.
 
 The address field takes URLs, `localhost:4173`, bare domains such as `example.com`, or search words (the engine
 from settings). Only http, https and files inside this project folder can open.
@@ -207,7 +308,7 @@ from settings). Only http, https and files inside this project folder can open.
 npm run check            # plain Node, no Electron: every module's own self-check
 npm run smoke            # boots the real app hidden; prints one JSON line, exit 0 = pass
 npm run e2e              # end-to-end checks through the real IPC, shell UI, pages and agent loop (hidden window)
-npm run shot -- <dir>    # 16 screenshots of the bar into <dir>
+npm run shot -- <dir>    # 24 screenshots into <dir>
 npm run dist             # the Mac app and disk image (see above)
 ```
 
@@ -227,15 +328,37 @@ npm run dist             # the Mac app and disk image (see above)
   throwaway folder to prove both spaces come back, and runs the screenshot mode once. Smoke, e2e and shot run with
   Chromium's mock keychain, so neither the key checks (a fake test key, stored encrypted, then removed) nor cookie
   encryption ever touch your real Keychain.
+- The pass-4 part of e2e (`test/e2e4.js`) uses fake Anthropic and OpenAI-compatible servers on 127.0.0.1 and refuses
+  any other address from the app's own code. It covers free and paid mode, live model lists that change only on
+  refresh, prices from the provider and from a pricing page, routing by model family, the chat panel and tab
+  (streaming, per-message cost, the spend counter, `@page`, encrypted history, retention, expand), the cost counters,
+  every cap card choice, ghost tabs (badge, panel thumbnails, peek, stop, take over, the per-task limit), the vault
+  (save offer, no offer on a payment form, `login(site)` without the password ever reaching the model, a mocked Touch
+  ID reveal), key expiry and a rejected key, importing a **made-up** Chromium profile and CSV/HTML files (it checks
+  that no real browser profile is opened and the `security` Keychain tool never runs), ⌘D, bookmark suggestions and
+  the bookmarks bar. A separate run drives the real MCP bridge against a test-mode Dot: approval, ghost tools, a
+  refused password field, card number and pay button, `login`, revoke. Notifications are only recorded, never shown.
 - `npm run shot` writes five scenes at 1280x800 and 1440x900 (home, `/` menu, a web page, an agent card, `/key`)
-  plus six at 1280x800 (address suggestions, find, a download card, a permission card, the space list, the
-  settings page). It runs from `app/`, so pass an absolute `<dir>`. The screenshots are drawn offscreen at 2x, so
+  plus fourteen at 1280x800 (address suggestions, find, a download card, a permission card, the space list, the
+  settings page, the chat panel, the chat tab, the ghost panel, a peek, the spend-cap card, the save-login card, the
+  import preview, the bookmarks bar). It runs from `app/`, so pass an absolute `<dir>`. The screenshots are drawn offscreen at 2x, so
   no window appears; macOS draws the traffic lights itself, so their space shows empty.
 
 ## Known gaps for the next pass
 
-- **Real APIs never called.** Anthropic, OpenAI, OpenRouter and Ollama have only been checked against fakes and a
-  local fake server. The first real `/ask` with each is the real test.
+- **Real APIs never called.** Every provider has only been checked against local fakes. `test/real-keys.js` is the
+  first real test (run it by hand with a budget). Some addresses could not be checked against the providers' own
+  docs: Groq's (its docs refused the fetch) and the older OpenCode Zen ones are marked unverified in `providers.js`.
+- **The agent stops after 8 model calls.** Long real tasks may hit that; it has not been raised.
+- **Touch ID, 1Password and macOS notifications were mocked in every test.** The real prompts are untested.
+- **A ghost tab you take over keeps alert dialogs switched off,** and one from a throwaway session cannot download.
+- **The save offer misses sign-ins that never submit a form** (a button that signs in by script), and a two-page
+  sign-in saves an empty username. Login forms inside a frame from another site are not filled.
+- **An approved outside agent can sign in to any saved site and take screenshots,** so a page with a "show password"
+  button could show a filled password in a screenshot. Any program running as you can read the bridge's token file.
+- **Imported history gets today's date,** not the original visit times.
+- **In the screenshot mode the chat panel and peeked ghosts are drawn at their sizes by emulation:** offscreen views
+  always render at the window's size, so a few pixels may differ from the real window.
 - **Window dragging, the traffic lights, the real right-click menu, devtools and the folder picker are untested
   by e2e.** They need a visible window and a mouse; every test here runs hidden.
 - **Location, camera, microphone and screen sharing are untested end to end.** In the unsigned dev build a
@@ -269,5 +392,6 @@ npm run dist             # the Mac app and disk image (see above)
   first launch.
 - **The start page has no Content-Security-Policy** (a browser rule that limits what a page may load). The shell,
   settings and error pages have strict ones, but `road.html` is outside this folder and was not changed.
-- **Out of scope:** bookmarks, your own spaces, sync, extensions, passwords and autofill, printing, more than one
-  window, tab dragging, streamed agent output, auto-update, signing and notarization, other platforms.
+- **Out of scope:** your own spaces, sync (of chats, keys or the vault), extensions, a password generator, card
+  autofill, Firefox or Safari import, cookie import, printing, more than one window or chat panel, tab dragging,
+  auto-update, signing and notarization, other platforms.

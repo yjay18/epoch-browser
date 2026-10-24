@@ -2,18 +2,52 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- STUB page for pass 4. OWNER: see ARCHITECTURE.md 16 file ownership. Keep this CSP: no inline script or style. -->
+<!-- dot://ghosts, the ghost panel. OWNER: GHOST builder (pass 4). Contract: ../ARCHITECTURE.md 16.4. Keep this CSP: no inline script or style. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ghost</title>
+<title>ghost tabs</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="ghost.css">
 </head>
 <body>
-<main id="root">
-  <h1 class="stub-title"></h1>
-  <p class="stub-note"></p>
+<!-- The header is exactly --peek-top tall: a peek covers the page below it, so these buttons stay reachable. -->
+<header class="top">
+  <div class="bar" id="normal">
+    <h1><span class="mark" aria-hidden="true"></span>ghost tabs<span class="count mono" id="count"></span></h1>
+    <p class="addr mono">dot://ghosts</p>
+  </div>
+  <div class="bar" id="peekbar" hidden>
+    <p class="peeking"><span class="mark" aria-hidden="true"></span><span class="mono">peeking</span><span id="peekWho"></span><span class="mono sub" id="peekUrl"></span></p>
+    <div class="actions">
+      <button class="btn" id="peekBack" type="button">back <span class="key">esc</span></button>
+      <button class="btn" id="peekTake" type="button">take over</button>
+      <button class="btn quiet" id="peekStop" type="button">stop</button>
+    </div>
+  </div>
+</header>
+<main>
+  <p class="lede">when an AI uses the browser it works in a ghost tab: hidden from your tabs, never hidden from you</p>
+  <p class="sub mono" id="cap"></p>
+  <p class="empty" id="empty">no ghost tabs right now</p>
+  <ul class="grid" id="list" aria-label="ghost tabs"></ul>
+  <p class="status" id="status" role="status" aria-live="polite"></p>
 </main>
+<template id="card">
+  <li class="ghost">
+    <div class="thumb"><img alt=""><span class="nothumb mono">no picture yet</span></div>
+    <div class="meta">
+      <p class="who"><span class="kind mono"></span><span class="owner"></span></p>
+      <p class="url mono"></p>
+      <p class="step"></p>
+      <p class="facts mono"><span class="cost"></span><span class="space"></span><span class="iso"></span></p>
+    </div>
+    <div class="actions">
+      <button class="btn small" data-act="peek" type="button">peek</button>
+      <button class="btn small" data-act="take" type="button">take over</button>
+      <button class="btn small quiet" data-act="stop" type="button">stop</button>
+    </div>
+  </li>
+</template>
 <script src="ghost.js"></script>
 </body>
 </html>

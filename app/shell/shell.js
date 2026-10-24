@@ -1,4 +1,4 @@
-// Top bar UI. OWNER: UI builder. Contract: ../ARCHITECTURE.md (13 for pass 2, 14.10 for pass 3).
+// Top bar UI. OWNER: UI builder. Contract: ../ARCHITECTURE.md (13 for pass 2, 14.10 for pass 3, 16.8 for pass 4).
 // Talks to main only through window.dot (preload-shell.js). No other globals, no network.
 'use strict';
 // `dot` is the global from preload-shell.js; contextBridge makes it non-configurable, so redeclaring it is a SyntaxError.
@@ -20,6 +20,7 @@ const spaceBtn = $('#space'), blockedBtn = $('#blocked'), zoomBtn = $('#zoom'), 
 const findEl = $('#find'), findTools = $('#findTools'), findCount = $('#findCount');
 const promptEl = $('#prompt'), promptText = $('#promptText'), promptChoices = $('#promptChoices'), promptMore = $('#promptMore');
 const dlChip = $('#dl'), list = $('#list'), listTitle = $('#listTitle'), listItems = $('#listItems'), listFoot = $('#listFoot');
+const chatBtn = $('#chat'), ghostsBtn = $('#ghosts'), modeBtn = $('#mode'), spendBtn = $('#spend'), bmEl = $('#bookmarks');
 document.documentElement.classList.toggle('mac', dot.platform === 'darwin');
 
 let tabs = [], activeId = 0, space = 'home', spaces = [], homeCmds = [], homeLoading = null;
@@ -49,11 +50,15 @@ const ERR = {
   'step-limit': 'stopped · step limit reached',
   'no-page': 'open a web page first',
   cancelled: 'cancelled',
-  'not-found': 'that is gone'
+  'not-found': 'that is gone',
+  paused: 'paused · a spend cap was reached',
+  'not-approved': 'not approved',
+  expired: 'that API key has expired · /key replaces it'
 };
 // no-key and no-model: main's message names the provider or the fix, so it wins over ours.
 const errText = r => (r.error === 'no-key' && (r.message || 'no API key · type /key to add one')) ||
   (r.error === 'no-model' && (r.message || 'no model set · type /model')) ||
+  (r.error === 'quota' && (r.message || 'the provider is rate-limiting · try again shortly')) ||   // free tier: main names the provider
   ERR[r.error] || r.message || r.error || 'something went wrong';
 
 const PLACEHOLDER = cmd.placeholder, FIND_PH = findEl.placeholder;
@@ -188,7 +193,7 @@ async function go(input) {
 }
 
 // ---------- omnibox: suggestions under the address field ----------
-const KIND = { url: 'open', search: 'web', tab: 'tab', history: 'history' };   // main's kinds; 'command' is the shell's own
+const KIND = { url: 'open', search: 'web', tab: 'tab', bookmark: 'bookmark', history: 'history' };   // main's kinds; 'command' is the shell's own
 let sugItems = [], sugSel = -1, sugTimer = 0, sugSeq = 0;
 function renderSuggest() {
   suggest.replaceChildren(...sugItems.map((s, i) => {
@@ -256,9 +261,15 @@ const BROWSER = [
   { c: '/model', opt: 'provider model', d: 'choose the AI provider and model', run: modelCmd },
   { c: '/key', d: 'add or replace the API key for the current provider', run: enterKeyMode },
   { c: '/key clear', d: 'remove the stored key', run: clearKey },
+  { c: '/mode', opt: 'free|paid', d: 'free-tier models only ($0), or your paid keys', run: modeCmd },
+  { c: '/chat', d: 'chat beside this page', run: opener(() => dot.chat.open()) },
+  { c: '/ghosts', d: 'watch the ghost tabs AIs are working in', run: opener(() => dot.ghosts.open()) },
+  { c: '/usage', d: 'what Dot has spent on AI · today, this month, by provider', run: showUsage },
+  { c: '/bookmarks', opt: 'text', d: 'your bookmarks in this space · ⌘D adds this page', run: showBookmarks },
+  { c: '/import', d: 'bring passwords, bookmarks and history over from Chrome, Arc, Brave…', run: opener(() => dot.import.open()) },
   { c: '/settings', d: 'open settings', run: openSettings }
 ];
-const WITH_ARGS = /^\/(space|history|model)\s+(\S[\s\S]*)$/i;
+const WITH_ARGS = /^\/(space|history|model|mode|bookmarks)\s+(\S[\s\S]*)$/i;
 function setHomeCmds(state) {
   if (!Array.isArray(state?.commands)) return;
   homeCmds = state.commands
@@ -360,7 +371,9 @@ menu.addEventListener('click', e => {
 });
 
 // ---------- browser commands ----------
-async function openSettings() { const r = await call(dot.settings.open()); if (!r.ok) echo(errText(r)); }
+// An internal page or panel main opens (settings, chat, ghosts, import); only a failure is worth a word.
+function opener(open) { return async () => { const r = await call(open()); if (!r.ok) echo(errText(r)); return r; }; }
+function openSettings() { return opener(() => dot.settings.open())(); }   // a declaration: BROWSER above refers to it
 async function toggleBlock() {
   const r = await call(dot.blocker.toggleSite());
   if (!r.ok) return echo(errText(r));
@@ -445,6 +458,165 @@ async function modelCmd(args = '') {
   openList('model', 'model · ' + describe(cur), rows, 'no providers', '/model openrouter <model> · /model ollama <model> · /key adds a key');
 }
 
+// ---------- AI mode (free / paid) and Dot's own spend ----------
+let mode = '', spend = null;   // spend = { today, session } in USD, Dot's own counters
+const keyWarns = new Map();    // host -> our own sentence, this run only (never a key, never main's message)
+const usdOf = v => Math.max(0, typeof v === 'number' ? v : Number(v?.usd) || 0);
+const money = n => (!n ? '$0' : n < 0.01 ? '<$0.01' : '$' + n.toFixed(2));
+function renderMeter() {
+  modeBtn.hidden = !mode; modeBtn.textContent = mode;
+  modeBtn.classList.toggle('warn', keyWarns.size > 0);
+  modeBtn.title = ['AI mode · click to switch', ...keyWarns.values()].join('\n');
+  spendBtn.hidden = !spend;
+  if (spend) {
+    spendBtn.textContent = money(spend.today);
+    spendBtn.title = `spent today ${money(spend.today)} · this session ${money(spend.session)} · /usage`;
+  }
+}
+function takeUsage(u) {
+  if (!u || typeof u !== 'object' || u.today == null) return false;
+  spend = { today: usdOf(u.today), session: usdOf(u.session) };
+  renderMeter();
+  return true;
+}
+async function loadUsage() { const r = await call(dot.usage?.get()); if (r.ok) takeUsage(r); }
+async function loadMode() {
+  const r = await call(dot.ai?.mode());
+  if (r.ok && (r.mode === 'free' || r.mode === 'paid')) { mode = r.mode; renderMeter(); }
+}
+const MODES = [
+  { id: 'free', sub: 'free-tier providers and free models only · every cost $0' },
+  { id: 'paid', sub: 'your paid keys · any model · spend is counted and capped' }
+];
+function showModes() {
+  const warns = [...keyWarns].map(([host, text]) => ({ key: 'warn ' + host, title: host + ' key', sub: text, open: () => { closeList(); openSettings(); } }));
+  openList('mode', 'AI mode · ' + (mode || 'unknown'),
+    [...MODES.map(m => ({ key: m.id, title: m.id, sub: m.sub, current: m.id === mode, open: () => setMode(m.id) })), ...warns],
+    '', 'keys, Ollama (local), caps and plans are in /settings');
+}
+async function setMode(m) {
+  const r = await call(dot.ai.mode(m));
+  if (!r.ok) return echo(errText(r), 4000);
+  mode = r.mode === 'free' || r.mode === 'paid' ? r.mode : m; renderMeter(); closeList();
+  echo(mode === 'free' ? '✓ free mode · free-tier models only, $0' : '✓ paid mode · your keys, spend counted against your caps', 3200);
+}
+function modeCmd(arg = '') {
+  if (!arg) return showModes();
+  const m = arg.toLowerCase();
+  return m === 'free' || m === 'paid' ? setMode(m) : echo('the mode is free or paid · /mode free', 3200);
+}
+modeBtn.onclick = () => (listKind === 'mode' ? closeList() : showModes());
+spendBtn.onclick = () => (listKind === 'usage' ? closeList() : showUsage());
+
+// /usage: Dot's own spend counters (no provider-reported usage); plans, caps and the rest live in settings.
+async function showUsage() {
+  const r = await call(dot.usage.get());
+  if (!r.ok) return echo(errText(r));
+  takeUsage(r);
+  const row = (key, title, v, sub) => ({ key, title, sub, meta: money(usdOf(v)) });
+  const by = (axis, o) => Object.entries(o && typeof o === 'object' && !Array.isArray(o) ? o : {})
+    .sort((a, b) => usdOf(b[1]) - usdOf(a[1])).map(([k, v]) => row(axis + ' ' + k, k, v, 'by ' + axis));
+  const rows = [row('today', 'today', r.today), ...(r.month != null ? [row('month', 'this month', r.month)] : []), row('session', 'this session', r.session),
+    ...by('provider', r.byProvider), ...by('feature', r.byFeature),
+    { key: 'settings', title: 'plans & usage', sub: 'allowances, caps and every counter · settings', open: () => { closeList(); openSettings(); } }];
+  openList('usage', 'usage · what Dot has spent', rows, '', 'Dot counts its own calls · free mode costs $0');
+}
+
+// ---------- key warnings: our own words only, never the key or the provider's message ----------
+const hostOf = d => (typeof d?.host === 'string' && d.host && d.host.length <= 200 ? d.host : 'a provider');
+function keyWarn(host, text) { keyWarns.set(host, text); renderMeter(); echo(text, 6000); }
+dot.on('key:expiring', d => keyWarn(hostOf(d), `your ${hostOf(d)} key expires ${/^\d{4}-\d{2}-\d{2}$/.test(d?.expires) ? d.expires : 'soon'} · replace it in /settings`));
+dot.on('key:rejected', d => keyWarn(hostOf(d), `${hostOf(d)} refused its key · /key or /settings replaces it`));
+dot.on('usage:update', d => {
+  if (d?.mode === 'free' || d?.mode === 'paid') { mode = d.mode; renderMeter(); }
+  if (!takeUsage(d)) loadUsage();
+});
+
+// ---------- ghost tabs: the badge says how many AIs are working out of sight ----------
+function renderGhosts(g) {
+  if (!Array.isArray(g)) return;
+  const n = g.length, who = [...new Set(g.map(x => String(x?.owner || x?.ownerKind || '')).filter(Boolean))].join(', ');
+  ghostsBtn.hidden = !n;
+  ghostsBtn.textContent = '◌ ' + n;
+  ghostsBtn.title = `${n} ghost tab${n === 1 ? '' : 's'}${who ? ' · ' + who : ''} · click to watch, stop or take over`;
+}
+dot.on('ghosts:update', d => renderGhosts(Array.isArray(d) ? d : d?.ghosts));
+ghostsBtn.onclick = opener(() => dot.ghosts.open());
+
+// ---------- chat: the icon opens and closes the side panel ----------
+let chatOpen = false;
+const renderChat = () => chatBtn.setAttribute('aria-pressed', String(chatOpen || active()?.internal === 'chat'));
+chatBtn.onclick = async () => {
+  const r = await opener(() => dot.chat.toggle())();
+  if (r.ok && typeof r.open === 'boolean') { chatOpen = r.open; renderChat(); }
+};
+dot.on('chat:update', d => { if (typeof d?.open === 'boolean') { chatOpen = d.open; renderChat(); } });
+
+// ---------- bookmarks: storage is main's (per space); here the panel, the optional bar and ⌘D's feedback ----------
+let bms = [], bmBar = false, bmSpace = null;
+const bmKey = u => String(u).replace(/#.*$/, '');
+// fromEvent: a change main announced (⌘D, an import, another page); only then is a flip on the active page said aloud.
+async function loadBookmarks(fromEvent = false) {
+  const at = space, r = await call(dot.bookmarks?.list());   // the space the answer belongs to
+  if (!r.ok) return;
+  const items = (Array.isArray(r.items) ? r.items : []).filter(b => typeof b?.url === 'string' && /^https?:/i.test(b.url));
+  const t = active(), u = t && !t.internal && !t.isHome && t.url ? bmKey(t.url) : '';
+  const had = !!u && bms.some(b => bmKey(b.url) === u), has = !!u && items.some(b => bmKey(b.url) === u);
+  if (fromEvent && bmSpace === at && had !== has) echo(has ? '✓ bookmarked · ⌘D again removes it' : 'bookmark removed', 2600);
+  bms = items; bmSpace = at;
+  if (typeof r.bar === 'boolean') bmBar = r.bar;
+  renderBookmarks();
+  if (listKind === 'bookmarks') renderList(bmRows(listFilter));
+}
+function renderBookmarks() {
+  document.documentElement.classList.toggle('bmbar', bmBar);
+  bmEl.hidden = !bmBar;
+  bmEl.replaceChildren(...(!bmBar ? [] : bms.length ? bms.slice(0, 60).map(b => {
+    const n = el('button', 'bm', b.title || b.url.replace(/^https?:\/\//, '')); n.type = 'button'; n.dataset.url = b.url; n.title = b.url;
+    return n;
+  }) : [el('span', 'empty', '⌘D bookmarks this page')]));
+}
+bmEl.addEventListener('click', e => { const n = e.target.closest('.bm'); if (n) go(n.dataset.url); });
+bmEl.addEventListener('auxclick', e => { const n = e.button === 1 && e.target.closest('.bm'); if (n) call(dot.tabs.new(n.dataset.url)); });
+let listFilter = '';
+const BM_ROWS = 300;   // the panel shows the first 300 matches; /bookmarks <text> narrows
+function bmRows(text = '') {
+  const q = text.toLowerCase(), hits = q ? bms.filter(b => b.url.toLowerCase().includes(q) || String(b.title || '').toLowerCase().includes(q)) : bms;
+  return hits.slice(0, BM_ROWS).map(b => ({
+    key: b.url, title: b.title || b.url, sub: b.url.replace(/^https?:\/\//, ''), meta: typeof b.folder === 'string' ? b.folder : '',
+    open: () => { closeList(); go(b.url); },
+    actions: [{ act: 'del', label: '×', aria: 'Remove bookmark', fn: async () => {
+      const d = await call(dot.bookmarks.remove(b.url));
+      if (!d.ok) return echo(errText(d));
+      bms = bms.filter(x => x.url !== b.url); renderBookmarks(); renderList(bmRows(listFilter));
+    } }]
+  }));
+}
+async function showBookmarks(text = '') {
+  if (KEYISH.test(text)) return echo(ERR['key-in-text'], 4000);
+  await loadBookmarks();
+  listFilter = text;
+  openList('bookmarks', text ? 'bookmarks · ' + text : 'bookmarks', bmRows(text), text ? 'nothing matches' : 'no bookmarks in this space yet',
+    (bms.length > BM_ROWS && !text ? `first ${BM_ROWS} of ${bms.length} · /bookmarks <text> narrows · ` : '') + '⌘D bookmarks this page · /import brings them over');
+}
+dot.on('bookmarks:update', () => loadBookmarks(true));
+
+// ---------- import: a passwords .csv or bookmarks .html dropped on the bar opens the import preview ----------
+const IMPORTABLE = /\.(csv|html?)$/i;
+const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });   // never navigate the bar to a file
+addEventListener('dragenter', e => { if (hasFiles(e) && !shownPrompt) echo('drop a passwords .csv or a bookmarks .html to import it', 1500); });
+addEventListener('drop', async e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  const files = [...e.dataTransfer.files].filter(f => IMPORTABLE.test(f.name));
+  if (!files.length) return echo('only a passwords .csv or a bookmarks .html can be imported', 4000);
+  const r = await call(dot.import.files(files));   // the preload turns each File into its path; nothing is read here
+  if (!r.ok) return echo(errText(r), 4000);
+  call(dot.import.open());   // the preview lives on the import page; nothing is imported until ticked there
+  echo('✓ ' + (files.length === 1 ? files[0].name : files.length + ' files') + ' · tick what to import', 3200);
+});
+
 // ---------- downloads ----------
 const dls = new Map();   // id -> DownloadState, this run only (main keeps the last 100 too)
 const running = d => d.state === 'progressing' || d.state === 'paused';
@@ -516,13 +688,13 @@ function openList(kind, title, rows, empty, foot = '') {
   listKind = kind; listTitle.textContent = title; listFoot.textContent = foot;
   renderList(rows, empty);
   list.hidden = false;
-  spaceBtn.setAttribute('aria-expanded', String(kind === 'spaces'));
+  spaceBtn.setAttribute('aria-expanded', String(kind === 'spaces')); modeBtn.setAttribute('aria-expanded', String(kind === 'mode'));
   syncOverlay();
 }
 function closeList() {
   if (list.hidden) return;
   listKind = ''; listRows = []; list.hidden = true; listItems.replaceChildren();
-  spaceBtn.setAttribute('aria-expanded', 'false');
+  spaceBtn.setAttribute('aria-expanded', 'false'); modeBtn.setAttribute('aria-expanded', 'false');
   syncOverlay();
 }
 $('#listClose').onclick = closeList;
@@ -580,6 +752,8 @@ let shownPrompt = null, promptAt = 0;
 // Clicks land only once a card has been up this long: the second half of a double-click on one card must never answer
 // the next one that takes its place (a page can queue a download and then a permission request behind it).
 const PROMPT_ARM_MS = 500;
+// Pass-4 cards are labelled by the shell itself, so a name an outside agent or a page picked cannot pose as Dot.
+const KIND_TAG = { cap: 'spend cap', login: 'save login', mcp: 'outside agent', key: 'api key' };
 function renderPrompt() {
   const p = prompts[0] || null;
   if (!p) {
@@ -592,7 +766,7 @@ function renderPrompt() {
       if (document.activeElement === cmd) cmd.blur();
     }
     shownPrompt = p; promptAt = performance.now();
-    promptText.replaceChildren(el('b', null, p.origin), ' ' + p.text);
+    promptText.replaceChildren(...(KIND_TAG[p.kind] ? [el('span', 'tag', KIND_TAG[p.kind])] : []), el('b', null, p.origin), ' ' + p.text);
     promptEl.dataset.kind = p.kind;
     let lead = false;
     promptChoices.replaceChildren(...p.choices.map(c => {
@@ -708,13 +882,15 @@ async function agent(kind, text) {
   else {
     agentOut.append(el('div', 'answer', String((kind === 'do' ? r.summary : r.answer) || 'done')));
     const n = Array.isArray(r.steps) ? r.steps.length : Number(r.steps) || 0;
-    if (kind === 'do' && n) agentOut.append(el('p', 'meta', n + (n === 1 ? ' step' : ' steps')));
+    const meta = [kind === 'do' && n ? n + (n === 1 ? ' step' : ' steps') : '', typeof r.usd === 'number' ? money(usdOf(r.usd)) : ''].filter(Boolean);
+    if (meta.length) agentOut.append(el('p', 'meta', meta.join(' · ')));
   }
+  loadUsage();   // the run's spend, in case no usage:update arrived
   showPanel();   // reopen if it was closed mid-run: the answer was asked for
   return r;
 }
 
-const VERB = { click: 'click', type: 'type into', navigate: 'go to' };
+const VERB = { click: 'click', type: 'type into', navigate: 'go to', login: 'sign in on' };
 function answer(ok) {
   const req = pending; if (!req) return;
   clearConfirm();
@@ -734,7 +910,8 @@ confirmEl.addEventListener('keydown', e => {
 // ---------- main → shell ----------
 function onTabs() {
   if (findMode && activeId !== findTab) leaveFind();   // a tab switch ends the search
-  renderTabs(); renderNav();
+  renderTabs(); renderNav(); renderChat();
+  if (bmSpace !== null && bmSpace !== space) loadBookmarks();   // bookmarks are per space
   if (tabs.some(t => t.isHome)) loadHomeCmds();
   if (!menu.hidden) renderMenu();
 }
@@ -745,7 +922,7 @@ dot.on('tabs:update', d => {
   onTabs();
   if (listKind === 'spaces') renderList(spaceRows());
 });
-dot.on('tab:active', d => { activeId = d?.id ?? activeId; onTabs(); });
+dot.on('tab:active', d => { activeId = d?.id ?? activeId; onTabs(); loadMode(); });   // back from settings: the mode may have changed
 dot.on('ui:focus', d => {
   if (d?.target === 'address') { address.focus(); address.select(); }
   else if (d?.target === 'command') focusCmd(d.text);
@@ -796,3 +973,7 @@ addEventListener('keydown', e => {
 });
 // A press on the empty, transparent part of the overlay closes whatever hangs below the bar.
 document.addEventListener('mousedown', e => { if (!e.target.closest('.bar')) { closeMenu(); closeSuggest(); closeList(); closePanel(); } });
+
+// ---------- start: pass-4 state that no tabs:update carries ----------
+loadMode(); loadUsage(); loadBookmarks();
+call(dot.ghosts?.list()).then(r => { if (r.ok) renderGhosts(r.ghosts); });
