@@ -76,10 +76,9 @@ async function write(data, w, space) {
   const vault = require('../vault'), bookmarks = require('../bookmarks'), history = require('../history');
   const out = { imported: { logins: 0, bookmarks: 0, history: 0 }, skipped: { logins: 0, bookmarks: 0, history: 0 } };
   if (w.bookmarks) { const r = bookmarks.addMany(data.bookmarks, space); out.imported.bookmarks = r.added; out.skipped.bookmarks = r.skipped; }
-  if (w.history) {
-    // oldest first, so the most recent visit ends up most recent in Dot's history
-    for (const h of data.history.slice().reverse()) history.add({ tabId: -1, space, url: h.url, title: h.title });
-    out.imported.history = data.history.length;
+  if (w.history) { // the original visit times and counts; a page Dot already knows is merged, not counted twice
+    const r = history.importMany(data.history, space);
+    out.imported.history = r.added; out.skipped.history = r.merged + r.skipped;
   }
   if (w.logins && data.logins.length) {
     const rows = data.logins.map(l => ({ origin: l.origin, username: l.username, password: l.password }));
@@ -87,7 +86,7 @@ async function write(data, w, space) {
       let r;
       try { r = await vault.saveMany(rows); } // one encrypted write; bad rows (cards, junk) are skipped
       catch (e) { if (rows.length === 1 && (e.code === 'bad-input' || e.code === 'refused')) r = { saved: 0, skipped: 1 }; else throw e; }
-      out.imported.logins = r.saved; out.skipped.logins = r.skipped;
+      out.imported.logins = r.saved; out.skipped.logins = r.skipped + (r.existing || 0); // a login Dot has is never overwritten
     } finally { for (const l of [...rows, ...data.logins]) l.password = ''; }
   }
   return out;
@@ -103,7 +102,7 @@ async function apply({ browserId, profile, fileId, want }) {
     const r = await write(parseFile(entry), w, space);
     pending.delete(fileId);
     sendUpdate();
-    return { ok: true, ...r, failed: { logins: 0 } };
+    return { ok: true, ...r, failed: { logins: 0 }, space };
   }
   const src = sourceArgs({ browserId, profile });
   // bookmarks + history first: a Keychain "deny" for passwords must not lose them
@@ -118,7 +117,7 @@ async function apply({ browserId, profile, fileId, want }) {
       r.imported.logins = lr.imported.logins; r.skipped.logins = lr.skipped.logins;
     } catch (e) { loginsError = String(e && e.message || 'passwords could not be read'); }
   }
-  return { ok: true, ...r, failed: { logins: failed }, ...(loginsError ? { errors: { logins: loginsError } } : {}) };
+  return { ok: true, ...r, failed: { logins: failed }, ...(loginsError ? { errors: { logins: loginsError } } : {}), space };
 }
 
 /** Dropped paths -> pending previews. Unknown types are skipped; the same path twice keeps one entry. */
@@ -159,12 +158,13 @@ function register(ctx) {
   ctx.handle('import:preview', async ({ browserId, profile, fileId }) => {
     if (fileId != null) {
       const entry = pending.get(fileId);
-      return entry ? { ok: true, source: { kind: 'file', id: entry.id, name: entry.name, type: entry.type }, ...filePreview(entry) }
+      return entry ? { ok: true, source: { kind: 'file', id: entry.id, name: entry.name, type: entry.type }, ...filePreview(entry), space: require('../tabs').currentSpace() }
         : { ok: false, error: 'not-found', message: 'that file is no longer waiting to import' };
     }
     const src = sourceArgs({ browserId, profile });
     const p = await chromium.preview(src);
-    return { ok: true, source: { kind: 'browser', browserId, name: chromium.NAMES[browserId] || browserId, profile: src.profile || 'Default' }, ...p };
+    return { ok: true, source: { kind: 'browser', browserId, name: chromium.NAMES[browserId] || browserId, profile: src.profile || 'Default' }, ...p,
+      space: require('../tabs').currentSpace() }; // bookmarks and history go into the space open now: the page says which
   }, FROM);
   ctx.handle('import:apply', once(apply), FROM);
   ctx.handle('import:files', ({ paths }, { from }) => {
@@ -184,7 +184,7 @@ if (require.main === module) {
   const { fixture } = require('./fixture');
   const saved = [], visits = [];
   Object.assign(require('../vault'), { saveMany: async list => { saved.push(...list.map(l => ({ ...l }))); return { saved: list.length, skipped: 0 }; } });
-  Object.assign(require('../history'), { add: v => visits.push(v) });
+  Object.assign(require('../history'), { importMany: (list, space) => { visits.push(...list.map(v => ({ ...v, space }))); return { added: list.length, merged: 0, skipped: 0 }; } });
   Object.assign(require('../tabs'), { currentSpace: () => 'home', openImport: () => 7 });
   const bookmarks = require('../bookmarks'); bookmarks.init(null);
   const h = {}, sent = [];
@@ -214,7 +214,10 @@ if (require.main === module) {
       assert.deepEqual(r.failed, { logins: 1 });
       assert.ok(!JSON.stringify(r).includes(fx.passwords[0]), 'the apply result never carries a password');
       assert.deepEqual(saved.map(s => [s.origin, s.username, s.password]), [['https://shop.test', 'ann', fx.passwords[0]], ['https://mail.test', 'bob@mail.test', fx.passwords[1]]]);
-      assert.deepEqual(visits.map(v => v.url), ['https://old.test/page', 'https://news.test/']); // oldest first
+      assert.deepEqual(visits.map(v => v.url).sort(), ['https://news.test/', 'https://old.test/page']);
+      assert.ok(visits.every(v => v.space === 'home' && v.last > 0 && v.count >= 1), 'their own visit times and counts');
+      assert.equal(r.space, 'home', 'the result names the space they went into');
+      assert.equal(p.space, 'home', 'so does the preview');
       assert.equal(bookmarks.list('home').length, 3);
 
       // Keychain denied: bookmarks still import, logins report the reason

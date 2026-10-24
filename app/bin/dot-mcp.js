@@ -6,6 +6,8 @@
 // OWNER: MCP builder (pass 4). Contract: ARCHITECTURE.md 16. Plain Node >= 18, no dependencies.
 // Self-check: node bin/dot-mcp.js --selftest   (the bridge <-> Dot round trip is tested by `node mcp-server.js`)
 //
+// The bridge answers initialize, ping and tools/list itself and connects to Dot only for a tool call, so an agent that
+// starts before Dot still works once Dot is open (a missing Dot is a tool error, not a failed server).
 // Bridge <-> Dot wire: line-delimited JSON. First line from the bridge: {dot:'hello', v:1, name, token|null}; Dot
 // answers {dot:'hello', approved}. After that every line is MCP JSON-RPC, except {dot:'token', token} from Dot (sent
 // once, when the owner approves this agent), which the bridge saves to its token file and never passes to the agent.
@@ -14,6 +16,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { DEFS, initializeResult } = require('./mcp-tools');
 
 const APP_DIRS = ['Dot', 'dot-browser']; // the packaged app's userData, then `electron .` (named after package.json)
 
@@ -120,18 +123,28 @@ async function main(argv = process.argv.slice(2)) {
       let m = null;
       try { m = JSON.parse(l); } catch {}
       if (name == null) name = nameOf(argv, m);
-      const isRequest = m && typeof m.method === 'string' && m.id !== undefined;
+      const isRequest = m && typeof m.method === 'string' && m.id !== undefined && m.id !== null;
+      const local = m && typeof m.method === 'string' && ({ initialize: () => initializeResult(m.params, version()), ping: () => ({}), 'tools/list': () => ({ tools: DEFS }) })[m.method];
+      if (local) { if (isRequest) out({ jsonrpc: '2.0', id: m.id, result: local() }); return; }
+      if (m && typeof m.method === 'string' && m.method.startsWith('notifications/') && !link) return; // nothing for Dot to hear yet
       try {
         const s = await up();
         if (isRequest) waiting.add(m.id);
         s.write(l + '\n');
       } catch (e) {
-        if (isRequest) out({ jsonrpc: '2.0', id: m.id, error: { code: -32000, message: e.message } });
+        if (!isRequest) return;
+        // a tool call while Dot is closed is the tool's error (the agent can tell its user), not a broken server
+        if (m.method === 'tools/call') out({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: e.message }], isError: true } });
+        else out({ jsonrpc: '2.0', id: m.id, error: { code: -32000, message: e.message } });
       }
     });
   }, 4 * 1024 * 1024, () => note('dropped an oversized line'));
   process.stdin.on('end', () => chain.then(() => link && link.then(s => s.end(), () => {})).then(() => process.exit(0)));
 }
+
+let ver = null;
+/** Dot's version when the bridge runs from the source tree; '0' in the packaged app (package.json stays in the archive). */
+function version() { if (ver == null) { try { ver = String(require('../package.json').version); } catch { ver = '0'; } } return ver; }
 
 module.exports = { candidates, discoveryPath, tokenFile, nameOf, main };
 

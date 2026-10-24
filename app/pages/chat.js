@@ -221,7 +221,9 @@ async function loadList() {
   if (!r.ok) return;
   S.chats = r.chats;
   const kept = { '1d': 'chats are kept 1 day', '7d': 'chats are kept 7 days', '30d': 'chats are kept 30 days', forever: 'chats are kept until you delete them', never: 'chats are not saved' };
-  $('kept').textContent = (kept[r.retention] || '') + ' · change in settings';
+  $('kept').textContent = r.store === 'locked' ? 'chats are not being saved: the macOS Keychain did not unlock them · Dot tries again on the next reply'
+    : (r.store === 'reset' ? 'older chats could not be read and were set aside · ' : '') + (kept[r.retention] || '') + ' · change in settings';
+  $('kept').classList.toggle('err', r.store === 'locked');
   renderList();
 }
 function renderList() {
@@ -401,7 +403,7 @@ function listen() {
       setBusy(false);
     }
     if (d.kind === 'start' && d.chatId === S.chatId && d.nonce !== S.nonce) return openChat(S.chatId); // sent from the other view
-    if (d.kind === 'mode') return loadModels();
+    if (d.kind === 'mode' || d.kind === 'models') return loadModels(); // a key added or cleared, a list refreshed
     if (d.kind === 'list' && d.deleted && d.deleted === S.chatId) newChat();
     loadList();
   });

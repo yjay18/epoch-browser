@@ -66,6 +66,8 @@ function folderOk(dir) {
 
 const hostOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.host : ''; } catch { return ''; } };
 
+const ghostOwner = wc => { try { return require('./ghost').ownerOf(wc); } catch { return null; } };
+
 /** Session hook (spaces.onSession) for will-download, IPC (shell): downloads:list, :cancel, :open, :reveal. */
 function register(ctx) {
   const settings = require('./settings-store');
@@ -87,11 +89,12 @@ function register(ctx) {
     try { pageUrl = wc && !wc.isDestroyed() ? wc.getURL() : ''; } catch {}
     const filename = cleanName(item.getFilename()), host = hostOf(item.getURL()) || hostOf(pageUrl) || 'this page';
     const size = formatSize(item.getTotalBytes());
+    const ai = ghostOwner(wc); // a ghost tab's download is the AI's doing, and the card says so
     let ended = null; // 'completed' | 'cancelled' | 'interrupted' once the item is done
     const failed = new AbortController();
     item.once('done', (_e, state) => { ended = state; if (state !== 'completed') failed.abort(); }); // nothing left to save
     const choice = await ctx.prompt({
-      kind: 'download', origin: host, text: `wants to save “${filename}”${size ? ' · ' + size : ''}`,
+      kind: 'download', origin: host, text: `${ai ? `· in a ghost tab driven by ${ai.owner} (an AI, not you) · ` : ''}wants to save “${filename}”${size ? ' · ' + size : ''}`,
       choices: [{ id: 'save', label: `save to ${path.basename(folder()) || folder()}` }, { id: 'cancel', label: 'cancel' }], safe: 'cancel'
     }, { signal: failed.signal });
     if (choice !== 'save' || failed.signal.aborted) {

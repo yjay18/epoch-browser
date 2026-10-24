@@ -49,6 +49,7 @@ function summary(r) {
   if (skipped) s += ` · ${skipped.toLocaleString('en')} already here or unusable`;
   if (r.failed && r.failed.logins) s += ` · ${count(r.failed.logins, 'logins')} could not be decrypted`;
   if (r.errors && r.errors.logins) s += ` · passwords: ${r.errors.logins}`;
+  if (typeof r.space === 'string' && (r.imported.bookmarks || r.imported.history)) s += ` · bookmarks and history went into the “${r.space}” space`;
   return s;
 }
 
@@ -84,7 +85,7 @@ async function preview(b, profile) {
   status('stBrowser', '');
   current = { browserId: b.id, profile };
   $('pName').textContent = r.source.name;
-  $('pProfile').textContent = r.source.profile || '';
+  $('pProfile').textContent = (r.source.profile || '') + (typeof r.space === 'string' ? ` · bookmarks and history go into the “${r.space}” space` : '');
   const hint = () => { $('pKeychain').hidden = !(wantOf && wantOf().logins); };
   wantOf = renderCats($('pCats'), r, CATS, hint);
   hint();

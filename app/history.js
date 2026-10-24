@@ -80,6 +80,30 @@ function add({ tabId, space, url, title: t, inPage } = {}) {
   save(false);
 }
 
+/**
+ * Import visits from another browser: their own last-visit time and count. A page already in Dot's history keeps the
+ * larger count and the later time (importing twice changes nothing). @returns {{added:number, merged:number, skipped:number}}
+ */
+function importMany(list, space) {
+  let added = 0, merged = 0, skipped = 0;
+  if (!isSpaceName(space)) return { added, merged, skipped: Array.isArray(list) ? list.length : 0 };
+  for (const h of Array.isArray(list) ? list : []) {
+    const u = clean(h && h.url);
+    if (!u || keyIn(u)) { skipped++; continue; }
+    const last = Number.isFinite(h.last) && h.last > 0 ? Math.min(h.last, Date.now()) : Date.now();
+    const count = Number.isInteger(h.count) && h.count > 0 ? Math.min(h.count, 1e6) : 1;
+    const k = keyOf(space, u), e = entries.get(k);
+    if (e) { e.count = Math.max(e.count, count); e.last = Math.max(e.last, last); e.title = e.title || realTitle(h.title, u) || hostOf(u); merged++; }
+    else { entries.set(k, { url: u, title: realTitle(h.title, u) || hostOf(u), last, count, space }); added++; }
+  }
+  // keep the Map least recent first, at most MAX_ENTRIES
+  const all = [...entries.values()].sort((a, b) => a.last - b.last).slice(-MAX_ENTRIES);
+  entries.clear();
+  for (const e of all) entries.set(keyOf(e.space, e.url), e);
+  if (added || merged) save(false);
+  return { added, merged, skipped };
+}
+
 /** A title for a visit already recorded (tabs.js onTitle). */
 function title({ space, url, title: t } = {}) {
   const u = clean(url), e = u && entries.get(keyOf(space, u)), real = e && realTitle(t, u);
@@ -177,7 +201,7 @@ function register(ctx) {
   });
 }
 
-module.exports = { KEYISH, init, add, title, search, suggest, remove, clear, flush, register };
+module.exports = { KEYISH, init, add, importMany, title, search, suggest, remove, clear, flush, register };
 
 // `node history.js`: assert-based self-check in a temp dir (no Electron).
 if (require.main === module) {
@@ -251,6 +275,18 @@ if (require.main === module) {
     for (let i = 0; i < MAX_ENTRIES + 5; i++) add({ tabId: 1, space: 'home', url: 'https://cap.test/' + i });
     assert.strictEqual(search('', { limit: 200 }).length, 200);
     assert.strictEqual(entries.size, MAX_ENTRIES); assert.ok(!entries.has(keyOf('home', 'https://cap.test/4')) && entries.has(keyOf('home', 'https://cap.test/5')));
+    clear();
+    // import: the other browser's own times and counts; a second import of the same pages changes nothing
+    add({ tabId: 1, space: 'home', url: 'https://known.test/' });
+    const old = Date.now() - 30 * 86400000;
+    const imp = [{ url: 'https://imported.test/a', title: 'A', last: old, count: 7 }, { url: 'https://known.test/', title: 'K', last: old, count: 3 }, { url: 'ftp://x' }];
+    assert.deepStrictEqual(importMany(imp, 'home'), { added: 1, merged: 1, skipped: 1 });
+    let got = Object.fromEntries(search('', { space: 'home' }).map(e => [e.url, e]));
+    assert.deepStrictEqual([got['https://imported.test/a'].last, got['https://imported.test/a'].count], [old, 7], 'not today, not 1');
+    assert.ok(got['https://known.test/'].last > old && got['https://known.test/'].count === 3, 'the larger count and the later time');
+    assert.deepStrictEqual(importMany(imp, 'home'), { added: 0, merged: 2, skipped: 1 });
+    got = Object.fromEntries(search('', { space: 'home' }).map(e => [e.url, e]));
+    assert.deepStrictEqual([got['https://imported.test/a'].count, got['https://known.test/'].count], [7, 3], 'importing twice doubles nothing');
     clear();
     // a corrupt file is moved aside and history starts empty
     fs.writeFileSync(f, '{nope');

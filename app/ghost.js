@@ -281,6 +281,13 @@ function end(g, reason, destroy = true) {
   if (g.onEnd) { try { g.onEnd(reason); } catch {} }
 }
 
+/** {owner, ownerKind} when wc is a live ghost tab's page, else null: downloads name the AI, permissions are never given. */
+function ownerOf(wc) {
+  if (!wc) return null;
+  for (const g of ghosts.values()) if (g.wc === wc) return { owner: g.owner, ownerKind: g.ownerKind };
+  return null;
+}
+
 /** The handle of a live ghost (the same object open() returned), else null. */
 function get(id) { const g = ghosts.get(id); return g ? g.handle : null; }
 /** @returns {boolean} false if unknown */
@@ -345,7 +352,7 @@ function register(c) {
   c.handle('ghosts:peek', p => (typeof p.on !== 'boolean' ? BAD : !p.on ? peek(null, false) : idOf(p) ? peek(idOf(p), true) : BAD), 'ghosts');
 }
 
-module.exports = { DOT_AGENT_CAP, underCap, pickSession, list, open, get, close, takeOver, peek, register };
+module.exports = { DOT_AGENT_CAP, underCap, pickSession, list, open, get, close, takeOver, peek, ownerOf, register };
 
 // node ghost.js : cap logic, the public list() shape, session choice, IPC payload rules and the in-page refusals.
 if (require.main === module) {

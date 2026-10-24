@@ -296,9 +296,10 @@ async function renderKey() {
   const local = id === CUSTOM ? isLoopback(a.baseUrl) : !!p && p.needsKey === false;
   const r = await call(api.keys.status());
   const st = $('keyState');
-  st.textContent = !r.ok ? 'unavailable' : r.set ? 'set' : local ? 'not needed' : 'not set';
+  st.textContent = !r.ok ? 'unavailable' : r.locked ? 'locked' : r.set ? 'set' : local ? 'not needed' : 'not set';
   st.className = 'state ' + (r.ok && (r.set || local) ? 'on' : 'off');
-  $('keyFor').textContent = `for ${labelOf(a)}` + (r.ok && !r.set && !local ? ' · add it under providers below' : '');
+  $('keyFor').textContent = `for ${labelOf(a)}` + (r.ok && r.locked ? ' · the macOS Keychain did not unlock your saved keys · they are kept, and Dot tries again on the next save'
+    : r.ok && !r.set && !local ? ' · add it under providers below' : '');
 }
 
 function customPreset() {
@@ -425,7 +426,8 @@ async function refreshModels(p, btn) {
   const r = await call(api.ai.refreshModels(p.id));
   btn.disabled = false; btn.textContent = 'refresh';
   if (!r.ok) { fail('prov', r); return; }
-  say('prov', `✓ ${p.label} · models refreshed`);
+  if (r.lookup && !r.lookup.ok) say('prov', `${p.label} · the model list is new, but its prices were not looked up: ${r.lookup.message || r.lookup.error}`, 'note');
+  else say('prov', `✓ ${p.label} · models refreshed`);
   loadProviders();
 }
 async function saveKey(p, input) {
@@ -613,7 +615,9 @@ async function loadVault() {
   if (!r.ok) { $('logins').replaceChildren(); $('noLogins').hidden = true; fail('vault', r); return; }
   const logins = (Array.isArray(r.logins) ? r.logins : []).filter(l => l && (typeof l.id === 'string' || typeof l.id === 'number'));
   $('logins').replaceChildren(...logins.map(loginRow));
-  $('noLogins').hidden = logins.length > 0;
+  $('noLogins').hidden = logins.length > 0 || !!r.locked;
+  if (r.locked) say('vault', 'the macOS Keychain did not unlock the vault · your logins are kept, not shown · Dot tries again on the next save', 'note');
+  else if (r.reset) say('vault', 'the vault file was damaged and was set aside as vault.bin.bad · new logins save normally', 'note');
 }
 function loginRow(l) {
   const site = String(l.site || hostOf(l.origin) || ''), user = String(l.username || '');
@@ -723,7 +727,8 @@ async function start() {
   S.defaultsDir = typeof r.defaultsDownloadsDir === 'string' ? r.defaultsDownloadsDir : '';
   S.presets = pr.ok ? normProviders(pr) : FALLBACK();
   S.loadedMode = r.settings.ai.mode;
-  $('mcpCmd').textContent = 'claude mcp add dot -- node ' + JSON.stringify(typeof r.mcpBridge === 'string' ? r.mcpBridge : 'bin/dot-mcp.js');
+  // --scope user: every project folder, not only the one Claude Code was in; --name: the name the approval card shows
+  $('mcpCmd').textContent = 'claude mcp add --scope user dot -- node ' + JSON.stringify(typeof r.mcpBridge === 'string' ? r.mcpBridge : 'bin/dot-mcp.js') + ' --name claude-code';
   buildEngines(); wireDownloads(); wireAi(); wireCaps(); wirePlans(); wireSections();
   wireClear(Array.isArray(r.spaces) ? r.spaces.filter(n => typeof n === 'string') : []);
   $('blockOn').addEventListener('change', e => setBlocker({ enabled: e.target.checked }, e.target.checked ? '✓ blocking ads and trackers' : '✓ blocking is off'));
@@ -733,7 +738,8 @@ async function start() {
   api.on('usage:update', () => loadUsage());
   api.on('key:expiring', () => loadProviders());
   api.on('mcp:update', d => renderAgents(d && d.agents));
-  api.on('key:rejected', ({ slot, host, message } = {}) => {
+  api.on('key:rejected', ({ slot, host, message, cleared } = {}) => {
+    if (cleared) { S.rejected.delete(slot); return loadProviders(); } // the key worked again
     if (typeof slot === 'string') S.rejected.add(slot);
     say('prov', `${host || 'a provider'} rejected its key${message ? ' · ' + message : ''} · paste a new one`, 'err');
     loadProviders();

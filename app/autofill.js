@@ -15,6 +15,7 @@ const WORLD = 1003;
 const PAYMENT = /card.?(num|no)|credit.?card|cvv|cvc|csc|\bexp(iry|iration)?\b|iban|routing|account.?number|\bcc-|cardholder|name.?on.?card/i;
 const USERNAME = /user|email|login|account|phone/i;
 const STEP_WAIT_MS = 10000; // a two-step sign-in: how long to wait for the password page after the username page
+const ANSWER_MS = 15000;    // after a sign-in submit: how long to wait for the site's answer before offering to save
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 let ctx = null;
@@ -74,8 +75,9 @@ function inPage(op, a) {
   }
   if (op === 'take') return takeIt();
 
-  const h = location.hostname.toLowerCase();
-  if (!a.site || !(h === a.site || h.endsWith('.' + a.site))) return { ok: false, error: 'off-site' };
+  // the vault's site key (vault.siteKeyOf): this exact host and port, minus "www."
+  const here = location.host.toLowerCase().replace(/\.(?=:|$)/, '').replace(/^www\./, '');
+  if (!a.site || here !== a.site) return { ok: false, error: 'off-site' };
   const pws = inputs(document).filter(el => el.type === 'password' && usable(el) && !isPay(el));
   const pw = pws.find(el => ac(el).includes('current-password')) || pws[0] || null;
   let scope = (pw && pw.form) || document;
@@ -153,7 +155,21 @@ async function take(tabId, wc, early) {
   if (typeof c.password !== 'string' || !c.password || c.password.length > 1024 || typeof c.username !== 'string') return;
   const fieldNames = Array.isArray(c.fieldNames) ? c.fieldNames.filter(n => typeof n === 'string').slice(0, 80) : [];
   if (!isLoginForm({ hasPassword: true, fieldNames })) return;
+  if (await formBack(wc, c.origin)) return; // the site showed its sign-in form again: a wrong password is never offered
   offerSave({ tabId, origin: c.origin, username: c.username.trim().slice(0, 256), password: c.password });
+}
+
+/** After a sign-in submit, wait for the site's answer: true when the same site shows a password field again (rejected). */
+async function formBack(wc, origin) {
+  if (!wc.isDestroyed() && wc.isLoading()) {
+    await new Promise(r => { const t = setTimeout(r, ANSWER_MS); wc.once('did-stop-loading', () => { clearTimeout(t); r(); }); });
+  }
+  await sleep(300); // a single-page app draws its "wrong password" after the load
+  if (wc.isDestroyed()) return true; // the tab is gone: nobody to ask
+  const vault = require('./vault'), site = vault.siteKeyOf(origin);
+  if (vault.siteKeyOf(wc.getURL()) !== site) return false;
+  const p = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: src('probe', { site }) }]).catch(() => null);
+  return !!(p && p.ok && p.password);
 }
 
 /**
@@ -178,7 +194,10 @@ async function offerSave({ tabId, origin, username = '', password } = {}) {
     if (choice !== 'save') return 'dismissed';
     await vault.save({ origin, username, password });
     return known ? 'updated' : 'saved';
-  } catch { return 'failed'; } // no Keychain, vault full: nothing saved, nothing logged
+  } catch (e) { // no Keychain, vault full: nothing saved, nothing logged
+    if (e && e.code === 'locked' && ctx.notify) ctx.notify({ title: 'Dot · login vault', body: 'Not saved: the macOS Keychain did not unlock the vault · try again' });
+    return 'failed';
+  }
   finally { offering.delete(tabId); }
 }
 
@@ -204,13 +223,15 @@ async function credentialFor(site, username) {
 async function login({ site, page, username } = {}) {
   const vault = require('./vault');
   const no = (error, message) => ({ ok: false, error, message });
-  const key = vault.siteKeyOf(typeof site === 'string' ? site.slice(0, 300) : '');
-  if (!key) return no('bad-input', 'name the site to sign in to, like example.com');
+  const asked = vault.siteKeyOf(typeof site === 'string' ? site.slice(0, 300) : '');
+  if (!asked) return no('bad-input', 'name the site to sign in to, like example.com');
   if (!page || typeof page.exec !== 'function' || typeof page.url !== 'function') return no('no-page', 'there is no page to sign in on');
   if (!enabled()) return no('refused', 'the login vault is turned off in settings');
   const want = typeof username === 'string' && username.trim() ? username.trim().slice(0, 256) : undefined;
+  // the login is looked up for the PAGE's own host (the vault key); the named site only has to contain that page
+  const key = vault.siteKeyOf(page.url());
+  if (!key || !within(key, asked)) return no('refused', `this page is not on ${asked} · open its sign-in page first`);
   const onSite = () => vault.siteKeyOf(page.url()) === key && secure(page.url());
-  if (vault.siteKeyOf(page.url()) !== key) return no('refused', `this page is not on ${key} · open its sign-in page first`);
   if (!secure(page.url())) return no('refused', 'Dot fills passwords only on https pages');
   const run = async (op, a) => { try { return await page.exec(src(op, { site: key, ...a })); } catch { return null; } }; // no page error text
   const why = r => (!r ? no('timeout', 'the page did not respond')
@@ -243,6 +264,13 @@ async function login({ site, page, username } = {}) {
   return { ok: true, username: cred.username, message: f.submitted ? `signed in as ${as}` : `filled the sign-in form as ${as} · press its sign-in button` };
 }
 
+// host[:port] keys: is page key k the named site's host or one of its subdomains (same port when one is named)?
+const hostPort = k => { const m = /^(.*?)(?::(\d+))?$/.exec(k); return [m[1], m[2] || '']; };
+function within(k, named) {
+  const [h, p] = hostPort(k), [nh, np] = hostPort(named);
+  return (h === nh || h.endsWith('.' + nh)) && (!np || np === p);
+}
+
 /** register(ctx): keeps ctx for ctx.prompt. No IPC of its own (save-offer uses the shared prompt card). */
 function register(c) { ctx = c; }
 
@@ -264,7 +292,7 @@ if (require.main === module) {
   const saved = [];
   let logins = [{ id: 'aaaaaaaaaaaaaaaa', site: 'example.com', origin: 'https://example.com', username: 'ann', at: 2 }];
   Object.assign(vault, { ready: Promise.resolve(), listFor: s => logins.filter(l => l.site === vault.siteKeyOf(s)),
-    secret: async id => (id === 'aaaaaaaaaaaaaaaa' ? PW : null), save: async l => { saved.push(l); } });
+    secret: async id => (/^[ab]{16}$/.test(id) ? PW : null), save: async l => { saved.push(l); } });
   // A fake page: answers each op from a script and records every snippet it was sent.
   const fakePage = (url, answers) => {
     const sent = [];
@@ -310,6 +338,20 @@ if (require.main === module) {
     assert.equal((await login({ site: 'example.com', page: pg, username: 'bob' })).error, 'not-found');
     pg = fakePage('https://other.test/', { probe: { ok: true, password: true, username: true, payment: false } });
     assert.equal((await login({ site: 'other.test', page: pg })).message, 'no saved login for other.test');
+    // shared hosting: a login saved for alice.github.io is never filled on attacker.github.io, whatever site is named
+    logins.push({ id: 'bbbbbbbbbbbbbbbb', site: 'alice.github.io', origin: 'https://alice.github.io', username: 'alice', at: 3 });
+    const form = { probe: { ok: true, password: true, username: true, payment: false }, fill: { ok: true, submitted: true } };
+    for (const s of ['attacker.github.io', 'github.io', 'https://attacker.github.io/login', 'alice.github.io']) {
+      pg = fakePage('https://attacker.github.io/login', { ...form });
+      assert.equal((await login({ site: s, page: pg })).ok, false, s);
+      assert.ok(!pg.sent.some(x => x.code.includes(PW)), 'the password never reached ' + s);
+    }
+    pg = fakePage('http://localhost:4000/login', { ...form });
+    logins.push({ id: 'abababababababab', site: 'localhost:3000', origin: 'http://localhost:3000', username: 'dev', at: 4 });
+    assert.equal((await login({ site: 'localhost', page: pg })).error, 'not-found', 'another port is another site');
+    pg = fakePage('http://localhost:3000/login', { ...form });
+    assert.equal((await login({ site: 'localhost', page: pg })).ok, true, 'the saved host and port fill');
+    logins.splice(1);
 
     // save offer: a card with the site + username, password kept in main; known login with the same password: no card
     const asked = [];

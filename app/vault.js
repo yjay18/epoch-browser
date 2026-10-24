@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { writePrivate } = require('./store');
+const { writePrivate, readSealed } = require('./store');
 
 const FILE = 'vault.bin'; // safeStorage-encrypted JSON: { v:1, logins:[Login] }
 const MAX_LOGINS = 10000;
@@ -18,6 +18,8 @@ let dir = null;
 let isTest = false;
 let touchId = null;   // test hook (e2e): async reason -> boolean; never the real sheet in a test
 let logins = [];      // Login[], main memory only
+let state = 'ok';     // 'locked': vault.bin exists but the Keychain would not decrypt it (no write may replace it; retried
+                      // before each write) · 'reset': vault.bin was damaged and moved to vault.bin.bad this run
 let settle;
 /** Settles when load() finishes, also on failure. */
 const ready = new Promise(resolve => { settle = resolve; });
@@ -25,11 +27,19 @@ let queue = ready;    // writes run one at a time, so two saves never drop each 
 const serial = fn => { const p = queue.then(fn); queue = p.catch(() => {}); return p; };
 const fail = (code, message) => Object.assign(new Error(message), { code });
 
-/** The vault site key: registrable site of an origin, URL or bare host ("example.com"), lower-cased. '' if none. */
+/**
+ * The vault site key: the HOST (with its port, minus a leading "www.") of an origin, URL or bare host, lower-cased; ''
+ * if none. Deliberately not the registrable domain: alice.github.io and attacker.github.io (or localhost:3000 and
+ * localhost:4000) are different sites to the vault, so a login is only ever filled where it was saved.
+ */
 function siteKeyOf(origin) {
   const s = String(origin || '').trim();
-  if (!s) return '';
-  try { return require('./agent').siteOf(/^[a-z][a-z0-9+.-]*:/i.test(s) ? s : 'https://' + s); } catch { return ''; }
+  if (!s || s.length > 2048) return '';
+  const href = /^https?:\/\//i.test(s) ? s : /^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? null : 'https://' + s;
+  let u;
+  try { u = new URL(href); } catch { return ''; }
+  if ((u.protocol !== 'http:' && u.protocol !== 'https:') || !u.hostname) return '';
+  return u.host.toLowerCase().replace(/\.(?=:|$)/, '').replace(/^www\./, '');
 }
 
 /** A renderer/AI-safe view of a login: no password, ever. */
@@ -69,14 +79,20 @@ const okLogin = l => l && validId(l.id) && [l.site, l.origin, l.username, l.pass
 async function load(d = dir) {
   dir = d;
   logins = [];
-  try {
-    let buf;
-    try { buf = fs.readFileSync(path.join(dir, FILE)); } catch { return; } // no file: empty vault
-    try {
-      const obj = JSON.parse((await safe().decryptStringAsync(buf)).result);
-      if (obj && obj.v === 1 && Array.isArray(obj.logins)) logins = obj.logins.filter(okLogin).slice(0, MAX_LOGINS);
-    } catch { process.stderr.write('the login vault could not be read\n'); } // Keychain denied or corrupt: empty, file kept
-  } finally { settle(); }
+  try { await read(); } finally { settle(); }
+}
+async function read(quiet) {
+  const r = await readSealed(path.join(dir, FILE), safe());
+  state = r.state === 'locked' ? 'locked' : r.state === 'reset' ? 'reset' : 'ok';
+  const obj = r.state === 'ok' ? r.data : null;
+  // site keys are re-derived from each saved origin (older vaults keyed whole registrable domains)
+  logins = obj && obj.v === 1 && Array.isArray(obj.logins) ? obj.logins.filter(okLogin).slice(0, MAX_LOGINS).map(l => ({ ...l, site: siteKeyOf(l.origin) || l.site })) : [];
+  if (r.state === 'locked' && !quiet) process.stderr.write('the login vault could not be read\n'); // Keychain denied: none shown, file kept
+}
+// Before any write: a vault the Keychain would not unlock is read again; still locked -> nothing is written over it.
+async function unlocked() {
+  if (state === 'locked') await read(true);
+  if (state === 'locked') throw fail('locked', 'the macOS Keychain did not unlock the login vault · nothing was saved · try again');
 }
 
 // Writes the whole vault; an empty vault removes the file.
@@ -95,38 +111,42 @@ function listFor(originOrSite) {
 }
 
 // Insert or update by site + username (or by id when given). One encrypted write for the whole batch.
-function upsert(items) {
+// keep: an existing site + username is left as it is and counted (import never overwrites a login Dot already has).
+function upsert(items, { keep = false } = {}) {
   return serial(async () => {
+    await unlocked();
     const next = logins.slice();
     const out = [];
-    let skipped = 0;
+    let skipped = 0, existing = 0;
     for (const item of items) {
       let l;
       try { l = clean(item); } catch (e) { if (items.length === 1) throw e; skipped++; continue; }
       const i = item.id != null ? next.findIndex(x => x.id === item.id) : next.findIndex(x => x.site === l.site && x.username === l.username);
+      if (keep && i >= 0) { existing++; continue; }
       if (item.id != null && i < 0) throw fail('not-found', 'that login is gone');
       if (i < 0 && next.length >= MAX_LOGINS) throw fail('refused', `the vault holds at most ${MAX_LOGINS} logins`);
       const row = { id: i < 0 ? crypto.randomBytes(8).toString('hex') : next[i].id, ...l, at: Date.now() };
       if (i < 0) next.push(row); else next[i] = row;
       out.push(publicView(row));
     }
-    await write(next);
+    if (out.length) await write(next);
     logins = next;
-    return { out, skipped };
+    return { out, skipped, existing };
   });
 }
 
 /** Save or update one login (encrypted write). Called by autofill's save-offer and by settings. -> publicView */
 async function save(login) { return (await upsert([login])).out[0]; }
-/** Many logins in one write (import). Bad rows are skipped, not thrown. -> { saved, skipped } */
+/** Many logins in one write (import). Bad rows are skipped, not thrown; logins Dot already has are kept. -> { saved, skipped, existing } */
 async function saveMany(list) {
-  const { out, skipped } = await upsert(Array.isArray(list) ? list.slice(0, MAX_LOGINS) : []);
-  return { saved: out.length, skipped };
+  const { out, skipped, existing } = await upsert(Array.isArray(list) ? list.slice(0, MAX_LOGINS) : [], { keep: true });
+  return { saved: out.length, skipped, existing };
 }
 
 /** Delete one login. -> true if it was there. */
 function remove(id) {
   return serial(async () => {
+    await unlocked();
     const next = logins.filter(l => l.id !== id);
     if (next.length === logins.length) return false;
     await write(next);
@@ -161,9 +181,11 @@ function _setTouchId(fn) { touchId = typeof fn === 'function' ? fn : null; }
  */
 function register(ctx) {
   isTest = !!ctx.isTest;
-  load(ctx.userData); // not awaited: a Keychain prompt must not hold the window
+  load(ctx.userData).then(() => { // not awaited: a Keychain prompt must not hold the window
+    if (state === 'reset' && ctx.notify) ctx.notify({ title: 'Dot · login vault', body: 'The vault file was damaged and was set aside (vault.bin.bad) · new logins save normally' });
+  });
   const BAD = { ok: false, error: 'bad-input' };
-  ctx.handle('vault:list', async () => { await ready; return { ok: true, logins: listFor() }; }, 'settings');
+  ctx.handle('vault:list', async () => { await ready; return { ok: true, logins: listFor(), ...(state !== 'ok' ? { [state]: true } : {}) }; }, 'settings');
   ctx.handle('vault:delete', async ({ id }) => {
     if (!validId(id)) return BAD;
     await ready;
@@ -185,19 +207,23 @@ function register(ctx) {
   }, 'settings');
 }
 
-module.exports = { ready, siteKeyOf, publicView, isCard, load, listFor, save, saveMany, remove, secret, register, _setTouchId };
+/** 'ok' | 'locked' | 'reset' (see `state`). */
+const status = () => state;
+
+module.exports = { ready, siteKeyOf, publicView, isCard, load, status, listFor, save, saveMany, remove, secret, register, _setTouchId };
 
 // ---------------------------------------------------------------------------------------------
 if (require.main === module) {
   const assert = require('node:assert/strict');
   const os = require('node:os');
   // Plain node: 'electron' is only the binary's path, so stand in a reversible fake safeStorage. Never the Keychain.
+  let deny = false; // a Keychain "Deny": nothing decrypts
   const fake = {
     isAsyncEncryptionAvailable: async () => true,
     encryptStringAsync: async s => Buffer.from('ENC:' + Buffer.from(s).toString('base64')),
     decryptStringAsync: async b => {
       const s = b.toString();
-      if (!s.startsWith('ENC:')) throw new Error('bad');
+      if (deny || !s.startsWith('ENC:')) throw new Error('bad');
       return { result: Buffer.from(s.slice(4), 'base64').toString(), shouldReEncrypt: false };
     }
   };
@@ -205,8 +231,11 @@ if (require.main === module) {
   require.cache[require.resolve('electron')].exports = { safeStorage: fake, systemPreferences: { canPromptTouchID: () => { throw new Error('real Touch ID touched in a test'); } } };
 
   assert.equal(siteKeyOf('https://www.example.com/login'), 'example.com');
-  assert.equal(siteKeyOf('accounts.example.co.uk'), 'example.co.uk');
-  assert.equal(siteKeyOf('javascript:alert(1)'), '');
+  assert.equal(siteKeyOf('accounts.example.co.uk'), 'accounts.example.co.uk', 'a host, not a registrable domain');
+  assert.notEqual(siteKeyOf('https://alice.github.io'), siteKeyOf('https://attacker.github.io'), 'shared hosting: one site per host');
+  assert.equal(siteKeyOf('http://localhost:3000/login'), 'localhost:3000'); assert.equal(siteKeyOf('localhost:3000'), 'localhost:3000');
+  assert.notEqual(siteKeyOf('http://127.0.0.1:3000'), siteKeyOf('http://127.0.0.1:4000'), 'ports are different sites');
+  assert.equal(siteKeyOf('javascript:alert(1)'), ''); assert.equal(siteKeyOf('android://hash@com.app/'), '');
   const v = publicView({ id: '1', site: 'example.com', origin: 'https://example.com', username: 'ann', password: 'hunter2', at: 5 });
   assert.ok(!('password' in v), 'public view must never carry the password');
   assert.deepEqual(v, { id: '1', site: 'example.com', origin: 'https://example.com', username: 'ann', at: 5 });
@@ -241,7 +270,10 @@ if (require.main === module) {
       await assert.rejects(save({ origin: 'android://hash@com.app/', username: 'a', password: 'x' }), e => e.code === 'bad-input');
       await assert.rejects(save({ origin: 'https://a.test', username: 'a', password: '' }), e => e.code === 'bad-input');
       assert.deepEqual(await saveMany([{ origin: 'https://a.test', username: 'a', password: 'x' }, { origin: 'ftp://b', password: 'y' },
-        { origin: 'https://c.test', username: '4111111111111111', password: 'z' }]), { saved: 1, skipped: 2 });
+        { origin: 'https://c.test', username: '4111111111111111', password: 'z' }]), { saved: 1, skipped: 2, existing: 0 });
+      // an import never overwrites a login the vault already has
+      assert.deepEqual(await saveMany([{ origin: 'https://a.test/', username: 'a', password: 'other' }]), { saved: 0, skipped: 0, existing: 1 });
+      assert.equal(await secret(listFor('a.test')[0].id), 'x');
       // reveal: Touch ID first; tests deny unless faked; the real sheet is never touched
       const denied = await handlers['vault:reveal']({ id: r.login.id });
       assert.deepEqual(denied, { ok: false, error: 'not-approved', message: 'Touch ID did not confirm' });
@@ -264,12 +296,28 @@ if (require.main === module) {
       assert.equal(listFor('example.com')[0].username, 'robert');
       for (const l of listFor()) await remove(l.id);
       assert.ok(!fs.existsSync(file));
-      // an unreadable file: empty vault, file kept, one stderr line without content
-      fs.writeFileSync(file, 'garbage');
+      // a Keychain "Deny": none shown, the file is kept and no save may replace it until it unlocks again
+      await save({ origin: 'https://keep.test', username: 'k1', password: 'p1' });
+      await save({ origin: 'https://keep.test', username: 'k2', password: 'p2' });
+      const sealed = fs.readFileSync(file);
+      deny = true;
       const w = process.stderr.write; let said = '';
       process.stderr.write = s => { said += s; return true; };
       try { await load(tmp); } finally { process.stderr.write = w; }
-      assert.equal(said, 'the login vault could not be read\n'); assert.equal(listFor().length, 0); assert.ok(fs.existsSync(file));
+      assert.equal(said, 'the login vault could not be read\n'); assert.equal(listFor().length, 0); assert.equal(status(), 'locked');
+      assert.equal((await handlers['vault:list']({})).locked, true, 'settings is told');
+      await assert.rejects(save({ origin: 'https://new.test', username: 'n', password: 'p' }), e => e.code === 'locked');
+      assert.deepEqual(fs.readFileSync(file), sealed, 'a locked vault.bin is never overwritten');
+      deny = false; // unlocked later: the next save reads the old logins first and keeps them
+      await save({ origin: 'https://new.test', username: 'n', password: 'p' });
+      assert.deepEqual(listFor().map(l => l.username).sort(), ['k1', 'k2', 'n']); assert.equal(status(), 'ok');
+      // a damaged file (the Keychain works): moved to vault.bin.bad, saving works again
+      fs.writeFileSync(file, 'garbage');
+      process.stderr.write = () => true;
+      try { await load(tmp); } finally { process.stderr.write = w; }
+      assert.equal(status(), 'reset'); assert.equal(listFor().length, 0); assert.ok(fs.existsSync(file + '.bad') && !fs.existsSync(file));
+      await save({ origin: 'https://after.test', username: 'a', password: 'p' });
+      assert.equal(listFor().length, 1);
       console.log('vault self-check ok');
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   })().catch(e => { console.error(e); process.exit(1); });

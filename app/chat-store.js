@@ -10,7 +10,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { writePrivate } = require('./store');
+const { writePrivate, readSealed } = require('./store');
 
 const RETENTIONS = Object.freeze(['1d', '7d', '30d', 'forever', 'never']); // 'never' = do not save to disk at all
 const DAY = 86400000;
@@ -141,7 +141,8 @@ let settle;
 let ready = Promise.resolve();
 let queue = Promise.resolve();
 let warned = false;
-let locked = false;    // chats.bin exists but could not be read: never overwrite it this session (next start retries)
+let locked = false;    // chats.bin exists but the Keychain would not decrypt it: never overwrite it (each save retries the read)
+let reset = false;     // chats.bin was damaged (the Keychain works) and was moved to chats.bin.bad this run
 const streams = new Map(); // chatId -> AbortController of the reply being streamed
 
 function setting(dotted) { // settings-store key 'chat.retention', or a nested { chat: { retention } }
@@ -175,22 +176,22 @@ function clean(c) {
 
 /** Decrypt <userData>/chats.bin, drop malformed chats, purge by retention. Never rejects. */
 async function load() {
-  chats = []; pick = null; locked = false;
+  chats = []; pick = null; locked = false; reset = false;
   try {
-    const file = path.join(dir, FILE);
-    let buf;
-    try { if (fs.statSync(file).size > MAX_FILE) throw new Error('too big'); buf = fs.readFileSync(file); }
-    catch (e) { if (e.code !== 'ENOENT') { locked = true; process.stderr.write('chats could not be read\n'); } return; }
-    try {
-      const obj = JSON.parse((await deps().safe().decryptStringAsync(buf)).result);
-      chats = (Array.isArray(obj && obj.chats) ? obj.chats : []).map(clean).filter(Boolean).slice(0, MAX_CHATS);
-      if (obj && obj.pick && typeof obj.pick.provider === 'string' && typeof obj.pick.model === 'string') pick = { provider: obj.pick.provider, model: obj.pick.model };
-    } catch { locked = true; process.stderr.write('chats could not be read\n'); return; } // Keychain denied or corrupt: none, file kept
-    const r = retention();
+    const r = await readSealed(path.join(dir, FILE), deps().safe(), MAX_FILE);
+    if (r.state === 'locked') { locked = true; process.stderr.write('chats could not be read\n'); return; } // Keychain denied: none, file kept
+    reset = r.state === 'reset'; // damaged: moved to chats.bin.bad, new chats save normally
+    if (r.state === 'ok') adopt(r.data);
     const before = chats.length;
-    chats = purge(chats, r).sort((a, b) => b.at - a.at);
-    if (r === 'never' || chats.length !== before) persist(); // 'never' removes the file
+    chats = purge(chats, retention()).sort((a, b) => b.at - a.at);
+    if (retention() === 'never' || chats.length !== before) persist(); // 'never' removes the file
   } finally { if (settle) settle(); }
+}
+/** Chats read from disk join the ones in memory (a store that unlocked late keeps this session's chats too). */
+function adopt(obj) {
+  const old = (Array.isArray(obj && obj.chats) ? obj.chats : []).map(clean).filter(Boolean);
+  chats = [...chats, ...old.filter(o => !chats.some(c => c.id === o.id))].slice(0, MAX_CHATS);
+  if (!pick && obj && obj.pick && typeof obj.pick.provider === 'string' && typeof obj.pick.model === 'string') pick = { provider: obj.pick.provider, model: obj.pick.model };
 }
 
 /** Write every chat (encrypted), one write at a time. 'never' removes the file; no Keychain = nothing written. */
@@ -202,8 +203,15 @@ function persist() {
     return json;
   };
   queue = queue.then(async () => {
-    if (!dir || locked) return;
+    if (!dir) return;
     const file = path.join(dir, FILE);
+    if (locked) { // read again first: still locked -> nothing written over the old chats
+      const r = await readSealed(file, deps().safe(), MAX_FILE);
+      if (r.state === 'locked') return;
+      locked = false;
+      if (r.state === 'ok') { adopt(r.data); chats = purge(chats, retention()).sort((a, b) => b.at - a.at); emit('chat:update', { kind: 'list' }); }
+      else reset = r.state === 'reset';
+    }
     if (retention() === 'never' || !chats.length) { fs.rmSync(file, { force: true }); return; }
     const safe = deps().safe();
     if (!await safe.isAsyncEncryptionAvailable()) {
@@ -350,7 +358,7 @@ async function httpError(res, sel, key) {
     return fail('quota', sel.freeTier ? `${sel.label} is rate-limiting the free tier · try again shortly`
       : `${sel.label} is rate-limiting · try again shortly`);
   }
-  if (res.status === 401 || res.status === 403) {
+  if (P().isKeyRejection(res.status, detail)) { // not a 403 about a model or plan
     const message = `${sel.e.host} rejected the key${/expir/i.test(detail) ? ' (expired)' : ''} · update it in settings`;
     try { P().keyRejected(sel.e.slot, sel.e.host, message); } catch { /* the reply still reports it */ } // flags it, key:rejected (slot + host only)
     return fail('expired', message);
@@ -397,6 +405,7 @@ async function stream({ sel, key, system, messages, signal, onText }) {
       break;
     }
     if (!res.ok) throw await httpError(res, sel, key);
+    try { P().keyAccepted(sel.e.slot); } catch { /* a stale rejected mark is only cosmetic */ }
     const dec = new TextDecoder(), feed = sse();
     try {
       for await (const chunk of res.body) {
@@ -489,7 +498,7 @@ async function send(p) {
       if (sel.free) return true;
       const q = { kind: 'chat', chatId: chat.id, provider: sel.id, origin: sel.label, usd: costFor(sel, estIn, estTokens(reply.text)), signal: ctrl.signal };
       let choice = 'ok';
-      try { choice = await usage.capGate(q); } catch { /* a broken cap check must not lose the reply */ }
+      try { choice = await usage.capGate(q); } catch { choice = 'stop'; } // a broken cap check pauses (fails closed); the partial reply is kept
       if (choice === 'ok' || choice === 'continue') return true;
       const hit = (() => { try { return usage.checkCap(q); } catch { return null; } })();
       paused = (hit && hit.cap) || 'spending';
@@ -556,7 +565,8 @@ function register(c) {
   const H = (ch, fn) => c.handle(ch, fn, 'chat');
   H('chat:send', p => send(p));
   H('chat:stop', ({ chatId }) => { const s = streams.get(idArg(chatId)); if (s) s.abort(); return { ok: true, stopped: !!s }; });
-  H('chat:list', async ({ query }) => { await ready; return { ok: true, chats: list(typeof query === 'string' ? query : ''), retention: retention() }; });
+  // store: 'locked' (the Keychain would not unlock chats.bin: new chats are not saved yet) | 'reset' (it was damaged, set aside) | 'ok'
+  H('chat:list', async ({ query }) => { await ready; return { ok: true, chats: list(typeof query === 'string' ? query : ''), retention: retention(), store: locked ? 'locked' : reset ? 'reset' : 'ok' }; });
   H('chat:history', async () => { await ready; return { ok: true, chats: list(), retention: retention() }; });
   H('chat:get', async ({ id }) => {
     await ready;
@@ -654,7 +664,7 @@ if (require.main === module) {
   const fakeSafe = { available: true,
     isAsyncEncryptionAvailable: async () => fakeSafe.available,
     encryptStringAsync: async s => Buffer.from('ENC:' + Buffer.from(s).toString('base64')),
-    decryptStringAsync: async b => { const s = b.toString(); if (!s.startsWith('ENC:')) throw new Error('bad'); return { result: Buffer.from(s.slice(4), 'base64').toString() }; } };
+    decryptStringAsync: async b => { const s = b.toString(); if (fakeSafe.deny || !s.startsWith('ENC:')) throw new Error('bad'); return { result: Buffer.from(s.slice(4), 'base64').toString() }; } };
   const keyStore = { anthropic: 'sk-ant-test-' + 'k'.repeat(30) };
   const keys = { ready: Promise.resolve(), get: s => keyStore[s] || null };
   const spent = [], prompts = [];
@@ -810,22 +820,41 @@ if (require.main === module) {
       settings.set('chat.retention', '7d');
       // no Keychain: nothing is written in plaintext
       fakeSafe.available = false;
-      const write = process.stderr.write; let said = '';
+      const write = process.stderr.write; let said = '', sealed;
       process.stderr.write = s => { said += s; return true; };
       try {
         await handlers['chat:send']({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'unsaved' });
         await queue;
         assert.ok(!fs.existsSync(file));
-        // a corrupt file: no chats, the file is kept and never overwritten this session
+        // a Keychain "Deny": no chats, the file is kept and never overwritten; once it unlocks, old and new chats are kept
         fakeSafe.available = true;
-        fs.writeFileSync(file, 'garbage');
+        await handlers['chat:send']({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'before the deny' });
+        await queue;
+        sealed = fs.readFileSync(file);
+        fakeSafe.deny = true;
         said = '';
         await load();
       } finally { process.stderr.write = write; }
       assert.equal(said, 'chats could not be read\n'); assert.equal(chats.length, 0); assert.ok(fs.existsSync(file));
+      assert.equal((await handlers['chat:list']({})).store, 'locked', 'the chat panel is told');
+      await handlers['chat:send']({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'during the deny' });
+      await queue;
+      assert.deepEqual(fs.readFileSync(file), sealed, 'a locked store is never overwritten');
+      fakeSafe.deny = false;
+      await handlers['chat:send']({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'after the deny' });
+      await queue;
+      assert.equal((await handlers['chat:list']({})).store, 'ok');
+      assert.equal(list().length, 4, 'unlocked: the two saved before and both new ones are kept');
+      // a damaged file (the Keychain works): set aside as chats.bin.bad, and new chats save again
+      fs.writeFileSync(file, 'garbage');
+      process.stderr.write = () => true;
+      try { await load(); } finally { process.stderr.write = write; }
+      assert.equal(chats.length, 0); assert.ok(fs.existsSync(file + '.bad') && !fs.existsSync(file));
+      assert.equal((await handlers['chat:list']({})).store, 'reset');
       await handlers['chat:send']({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'after a bad read' });
       await queue;
-      assert.equal(fs.readFileSync(file, 'utf8'), 'garbage', 'an unreadable store is never overwritten');
+      await load();
+      assert.equal(list().length, 1, 'a chat made after the file went bad survives a restart');
       // validation
       assert.equal((await handlers['chat:send']({ provider: 'anthropic', model: 'claude-haiku-5-5', text: '' })).error, 'bad-input');
       assert.equal((await handlers['chat:send']({ provider: 'anthropic', model: 'bad model!', text: 'x' })).error, 'no-model');

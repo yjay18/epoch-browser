@@ -228,17 +228,21 @@ address suggestions, and settings can turn on a bookmarks bar under the command 
 ## Use Dot from Claude Code (MCP)
 
 Outside agents reach Dot through a small bridge program that talks to the running Dot over a private local socket.
-Open Dot, then add it to Claude Code:
+Add it to Claude Code once, for every project folder (`--scope user`):
 
 ```sh
-claude mcp add dot -- node ~/temp/dot-browser/app/bin/dot-mcp.js --name claude-code
+claude mcp add --scope user dot -- node ~/temp/dot-browser/app/bin/dot-mcp.js --name claude-code
 # packaged app:
-claude mcp add dot -- node "/Applications/Dot.app/Contents/Resources/app.asar.unpacked/bin/dot-mcp.js" --name claude-code
+claude mcp add --scope user dot -- node "/Applications/Dot.app/Contents/Resources/app.asar.unpacked/bin/dot-mcp.js" --name claude-code
 ```
 
-The agent's first tool call shows an approval card in Dot's bar. After you allow it, the bridge keeps its own token
-in `~/.config/dot/mcp/claude-code.token`; settings → outside agents lists approved agents and revokes them (a revoke
-cuts a live connection at once). Tools: `ghost_open`, `ghost_list`, `ghost_navigate`, `ghost_read`, `ghost_click`,
+Claude Code can start before Dot: the bridge answers Claude Code's handshake itself, and a tool call made while Dot is
+closed says "open Dot" instead of breaking the connection. The agent's first tool call shows an approval card in Dot's
+bar; the name on it is the one the program gave itself, so allow only what you just started. A card left unanswered is
+asked again on the next call (it is not a "no"). After you allow it, the bridge keeps its own token in
+`~/.config/dot/mcp/claude-code.token`, and each site it signs in to with `login` asks you once more. A second Claude
+Code session under the same name gets its own approval and never locks out the first. Settings → outside agents lists
+approved agents and revokes them (a revoke cuts a live connection at once). Tools: `ghost_open`, `ghost_list`, `ghost_navigate`, `ghost_read`, `ghost_click`,
 `ghost_type`, `ghost_screenshot`, `ghost_close` and `login`. An outside agent never sees passwords, keys, the vault or
 your history, cannot type into password or card fields, and cannot press pay or buy buttons.
 
@@ -354,9 +358,25 @@ npm run dist             # the Mac app and disk image (see above)
 - **A ghost tab you take over keeps alert dialogs switched off,** and one from a throwaway session cannot download.
 - **The save offer misses sign-ins that never submit a form** (a button that signs in by script), and a two-page
   sign-in saves an empty username. Login forms inside a frame from another site are not filled.
-- **An approved outside agent can sign in to any saved site and take screenshots,** so a page with a "show password"
+- **An approved outside agent can take screenshots after a sign-in you allowed,** so a page with a "show password"
   button could show a filled password in a screenshot. Any program running as you can read the bridge's token file.
-- **Imported history gets today's date,** not the original visit times.
+- **The approval card trusts the name a program gives itself.** It says so on the card, every sign-in site is asked
+  separately, and a second program using the same name cannot replace or lock out the first, but Dot does not check
+  which program is on the other end of the socket.
+- **The vault fills only on the exact host and port a login was saved on.** A login saved on `accounts.example.com`
+  is not filled on `example.com` (and never on another `github.io` or `localhost` site). Older saved logins are
+  re-keyed this way when the vault loads. The vault also does not check where the sign-in form posts before it submits.
+- **"Leaving the site" uses a short list of shared-hosting domains** (github.io, vercel.app, netlify.app, …), not the
+  full Public Suffix List, so a rarer shared host still counts as one site for the agent's "leave this site?" question.
+- **Spending caps are checked before each call with an estimate** (the input plus an answer as long as the longest so
+  far), so one call with an unusually long answer can still go a little past a cap; the next call then pauses.
+  A paused task's card goes back in the queue every minute until you answer it, so it can blink.
+- **A real macOS Keychain "Deny" was never tried.** Tests fake it. If the Keychain refuses, Dot keeps `vault.bin`,
+  `keys.bin` and `chats.bin` untouched and tries again on the next save; if the Keychain works but a file is damaged,
+  the file is moved to `<name>.bad` (never deleted) and Dot starts that store fresh. A damaged `keys.bin` only shows as
+  "not set" in settings; the other damaged files raise a card and a notification.
+- **A ghost tab's download card names the AI behind it, but you can still save the file.** Outside agents' downloads
+  are not cancelled on their own; ghost tabs never get camera, microphone, location or notification permission.
 - **In the screenshot mode the chat panel and peeked ghosts are drawn at their sizes by emulation:** offscreen views
   always render at the window's size, so a few pixels may differ from the real window.
 - **Window dragging, the traffic lights, the real right-click menu, devtools and the folder picker are untested

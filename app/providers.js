@@ -149,9 +149,12 @@ function _setBase(id, urls) {
 // ---- model cache: <userData>/models.json ----
 const priceSources = new Set(['provider', 'pricing-page', 'est', 'manual']);
 const num = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1000 ? v : null);
+// A measured price (the provider's own data or its pricing page) above zero: such a model bills, whatever a free flag says.
+const billed = r => (r.priceSource === 'provider' || r.priceSource === 'pricing-page') && (r.inPrice > 0 || r.outPrice > 0);
 function cleanRow(r) {
   if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !MODEL_RE.test(r.id)) return null;
   const row = { id: r.id, free: r.free === true, inPrice: num(r.inPrice), outPrice: num(r.outPrice), priceSource: priceSources.has(r.priceSource) ? r.priceSource : 'est' };
+  if (row.free && billed(row)) row.free = false; // a contradictory cache row (or a hand-edited models.json) is not free
   if (typeof r.source === 'string' && /^https?:\/\//.test(r.source)) row.source = r.source.slice(0, 500);
   if (Number.isFinite(r.at)) row.at = r.at;
   return row;
@@ -184,8 +187,9 @@ function parseModel(m) {
   if (pr && pr.prompt != null) price = sane({ in: Number(pr.prompt) * 1e6, out: Number(pr.completion) * 1e6 }); // OpenRouter: USD per token
   else if (m.cost && typeof m.cost === 'object' && m.cost.input != null) price = sane({ in: Number(m.cost.input), out: Number(m.cost.output) }); // per 1M
   else if (pr && pr.input != null) price = sane({ in: Number(pr.input), out: Number(pr.output) }); // per 1M
-  const free = m.free === true || m.is_free === true || /[-:_]free$/i.test(id) || /\bfree\b/i.test(String(m.name || m.display_name || ''))
-    || (!!price && price.in === 0 && price.out === 0);
+  // a real price above zero wins over any free flag or "free" in the name: that model bills, so it is metered
+  const free = price ? price.in === 0 && price.out === 0
+    : m.free === true || m.is_free === true || /[-:_]free$/i.test(id) || /\bfree\b/i.test(String(m.name || m.display_name || ''));
   return price ? { id, free, inPrice: round(price.in), outPrice: round(price.out), priceSource: 'provider' } : { id, free, inPrice: null, outPrice: null, priceSource: null };
 }
 /** New live rows + the old entry: the owner's manual rows always win, provider prices next, then a looked-up price, then est. */
@@ -230,7 +234,7 @@ const errText = (b, key) => {
  * Live GET of a preset's model list; write-through to the cache with a timestamp and the source URL.
  * Only on demand (key added, refresh pressed). @returns {Promise<{ok:true, models:Row[], at:number, source:string}|{ok:false,error,message}>}
  */
-async function fetchModels({ id, key, baseUrl, signal } = {}) {
+async function fetchModels({ id, key, baseUrl, signal, probing = false } = {}) {
   const p = preset(id);
   if (!p) return { ok: false, error: 'bad-input', message: 'unknown provider' };
   const e = resolve(baseUrl || effectiveBase(id));
@@ -242,8 +246,8 @@ async function fetchModels({ id, key, baseUrl, signal } = {}) {
   catch (err) { return { ok: false, error: err.code, message: err.message }; }
   if (!r.ok) {
     const msg = errText(r.body, key);
-    if (r.status === 401 || r.status === 403) {
-      keyRejected(e.slot, e.host, msg || `HTTP ${r.status}`);
+    if (isKeyRejection(r.status, msg)) {
+      if (!probing) keyRejected(e.slot, e.host, msg || `HTTP ${r.status}`); // a wrong probe candidate says nothing about the key
       return { ok: false, error: /expired/i.test(msg) ? 'expired' : 'no-key', message: `${p.label} rejected the key${msg ? ': ' + msg : ''}` };
     }
     if (r.status === 429) return { ok: false, error: 'quota', message: `${p.label} is rate-limiting · try again shortly` };
@@ -258,6 +262,8 @@ async function fetchModels({ id, key, baseUrl, signal } = {}) {
   const s = store();
   s[id] = { models: merge(rows, s[id]), at, source: e.models, ...(p.probe ? { baseUrl: e.base } : {}) };
   saveStore();
+  keyAccepted(e.slot);
+  if (ctx && ctx.sendTo) ctx.sendTo('chat', 'chat:update', { kind: 'models', provider: id }); // an open chat picker re-reads
   return { ok: true, models: s[id].models.map(x => ({ ...x })), at, source: e.models };
 }
 
@@ -267,7 +273,7 @@ async function probeBaseUrl({ id, key, signal } = {}) {
   if (!p || !p.probe) return { ok: false, error: 'bad-input', message: 'this provider has nothing to probe' };
   let last = null;
   for (const c of overrides.has(id) ? [overrides.get(id)] : p.probe) {
-    const r = await fetchModels({ id, key, baseUrl: c.baseUrl, signal });
+    const r = await fetchModels({ id, key, baseUrl: c.baseUrl, signal, probing: true });
     if (r.ok) return { ...r, baseUrl: norm(c.baseUrl) };
     if (r.error === 'stopped') return r;
     last = r;
@@ -297,11 +303,14 @@ function priceOf(id, model) {
   const [i, x] = est(String(model));
   return { id: String(model), free: !!(row && row.free), inPrice: i, outPrice: x, priceSource: 'est' };
 }
-/** USD for one call at that model's own prices. Free mode, free models and anything on this machine cost $0. */
+/**
+ * USD for one call at that model's own prices. Free mode, free models and anything on this machine cost $0, except a
+ * model with a measured price above zero: it bills whatever its flag says, so it is counted and the caps still hold.
+ */
 function costOf({ provider, model, inTokens = 0, outTokens = 0, local = false, mode: m = mode() }) {
-  if (m === 'free' || local) return 0;
+  if (local) return 0;
   const p = priceOf(provider, model);
-  if (p.free) return 0;
+  if (!billed(p) && (m === 'free' || p.free)) return 0;
   return round((Math.max(0, inTokens) * p.inPrice + Math.max(0, outTokens) * p.outPrice) / 1e6);
 }
 /** Is this preset + model allowed in Free mode? (custom endpoints: only on this machine) */
@@ -339,7 +348,7 @@ function applyLookup(id, found, source, at) {
     if (r.priceSource === 'manual' || r.priceSource === 'provider') continue;
     const f = byKey.get(key(r.id));
     if (!f) continue;
-    Object.assign(r, { inPrice: f.in, outPrice: f.out, free: !!f.free, priceSource: 'pricing-page', source, at });
+    Object.assign(r, { inPrice: f.in, outPrice: f.out, free: !!f.free && !(f.in > 0 || f.out > 0), priceSource: 'pricing-page', source, at });
     n++;
   }
   if (n) saveStore();
@@ -440,7 +449,25 @@ function scanExpiry(now = Date.now()) {
   }
   return out;
 }
-/** A provider rejected a key (401/403): flag it at once (settings shows it), key:rejected, one notification per slot. */
+/**
+ * Does an HTTP answer say the KEY is bad? Any 401; a 403 only when its text is about the key (invalid, expired, revoked,
+ * unauthorized), never one about a model, plan, region or quota ("model x is not included in your plan").
+ */
+function isKeyRejection(status, message) {
+  const m = String(message || '');
+  if (status === 401) return true;
+  return status === 403 && /\b(api.?key|key|token|credential|auth\w*|expired|invalid|revoked|unauthori[sz]ed)\b/i.test(m)
+    && !/\b(model|plan|region|country|quota|tier|subscription|not included|not available)\b/i.test(m);
+}
+/** A call with this key worked: a rejected mark goes, and a later rejection notifies again. */
+function keyAccepted(slot) {
+  if (!slot) return;
+  let had = false;
+  try { had = require('./keys').clearRejected(slot); } catch {}
+  warned.delete('rejected|' + slot);
+  if (had && ctx && ctx.sendTo) ctx.sendTo('settings', 'key:rejected', { slot, host: hostOfSlot(slot), cleared: true });
+}
+/** A provider rejected a key (isKeyRejection): flag it at once (settings shows it), key:rejected, one notification per slot. */
 function keyRejected(slot, host, message) {
   if (!slot) return;
   const msg = String(message || '').replace(/\bsk-[\w-]{8,}/g, 'sk-…').slice(0, 200);
@@ -498,7 +525,7 @@ function register(c) {
   }, 'both');
   // A key added for a preset: fetch its live model list (OpenCode: probe its endpoints first). Tests only reach fakes.
   require('./keys').onChange((slot, isSet) => {
-    if (!isSet) return;
+    if (!isSet) { if (c.sendTo) c.sendTo('chat', 'chat:update', { kind: 'models' }); return; } // a cleared key: the chat picker drops it
     for (const p of PRESETS) {
       const e = endpoints(p.id);
       if (e && e.slot === slot && (!c.isTest || e.loopback)) refresh(p.id).catch(() => {});
@@ -510,7 +537,7 @@ function register(c) {
 
 module.exports = { PRESETS, FREE_IDS, PAID_IDS, FREE_ORDER, RECOMMENDED, preset, routeFor, resolve, endpoints, effectiveBase, slotOf,
   cache, fetchModels, probeBaseUrl, refresh, modelsFor, priceOf, costOf, isFree, setPrice, applyLookup, mode, setMode, freePick,
-  currentPresetId, scanExpiry, keyRejected, register, _setBase };
+  currentPresetId, scanExpiry, isKeyRejection, keyRejected, keyAccepted, register, _setBase };
 
 // node providers.js : presets, routing, endpoints + slots, model lists (cache, provenance, merge), probing, prices,
 // free mode, expiry events. Fake fetch and a temp dir; no network, no Electron.
@@ -524,7 +551,7 @@ if (require.main === module) {
     try {
       const agent = require('./agent');
       const vault = { 'openai-compatible@https://openrouter.ai': 'sk-or-v1-test-' + 'r'.repeat(30), 'openai-compatible@https://opencode.ai': 'oc-test-key-0123456789abcdef',
-        'openai-compatible@https://api.groq.com': 'gsk_test_' + 'g'.repeat(30) };
+        'openai-compatible@https://api.groq.com': 'gsk_test_' + 'g'.repeat(30), 'openai-compatible@https://api.commandcode.ai': 'cc-test-key-0123456789abcdef' };
       agent.setKeySource(slot => vault[slot] || null);
       const handlers = {}, events = [], cards = [];
       register({ userData: tmp, isTest: true, handle: (ch, fn, from) => { handlers[ch] = { fn, from }; }, send: (ch, d) => events.push([ch, d]),
@@ -623,6 +650,17 @@ if (require.main === module) {
       assert.equal(endpoints('opencode').messages, 'https://opencode.ai/inference/anthropic/v1/messages');
       assert.equal(slotOf('opencode'), 'openai-compatible@https://opencode.ai');
       assert.ok(isFree('opencode', 'big-pickle') && !isFree('opencode', 'claude-haiku-4-5'));
+      // a probe candidate answering 401 says nothing about the key; a 403 about a model or plan is not about the key either
+      const ocSlot = 'openai-compatible@https://opencode.ai', ccSlot = 'openai-compatible@https://api.commandcode.ai';
+      answer = url => (url.startsWith('https://opencode.ai/inference/go/') ? { status: 401, body: { error: { message: 'This key is for OpenCode Zen, not Go' } } }
+        : url.startsWith('https://opencode.ai/inference/v1/') ? { status: 200, body: { data: [{ id: 'claude-haiku-4-5' }, { id: 'big-pickle', free: true }] } } : { status: 404, body: {} });
+      assert.ok((await probeBaseUrl({ id: 'opencode' })).ok);
+      assert.equal(require('./keys').info(ocSlot).rejected, null, 'a probe miss never flags the key');
+      answer = () => ({ status: 403, body: { error: { message: 'Model gpt-5 is not included in your plan' } } });
+      assert.equal((await fetchModels({ id: 'commandcode' })).ok, false);
+      assert.equal(require('./keys').info(ccSlot).rejected, null, 'a plan/model 403 is not a rejected key');
+      assert.ok(isKeyRejection(401, '') && isKeyRejection(403, 'Invalid API key provided') && isKeyRejection(403, 'token expired'));
+      assert.ok(!isKeyRejection(403, 'Model gpt-5 is not included in your plan') && !isKeyRejection(403, 'not available in your region') && !isKeyRejection(429, 'key'));
       answer = () => ({ status: 404, body: {} });
       assert.equal((await probeBaseUrl({ id: 'opencode' })).ok, false);
       assert.equal(effectiveBase('opencode'), 'https://opencode.ai/inference/openai/v1', 'a failed probe keeps the last good base');
@@ -643,6 +681,7 @@ if (require.main === module) {
       answer = () => ({ status: 200, body: { data: [{ id: 'llama-3.3-70b-versatile' }, { id: 'qwen-3' }] } });
       await fetchModels({ id: 'groq' });
       assert.deepEqual(freePick(), { id: 'groq', model: 'llama-3.3-70b-versatile' }, 'recommended model pinned first');
+      assert.equal(require('./keys').info('openai-compatible@https://api.groq.com').rejected, null, 'a later success clears the rejected mark');
 
       // IPC: ai:providers never carries a key; ai:mode; ai:key-expiry fires key:expiring + a card
       const P = handlers['ai:providers'].fn({});
@@ -682,6 +721,15 @@ if (require.main === module) {
       assert.equal(priceOf('deepseek', 'deepseek-reasoner').priceSource, 'est', 'not on the page: stays est.');
       assert.ok(require('./usage').totals({ by: 'feature', id: 'price-lookup' }).calls >= 1, "the lookup's own cost is counted");
       _setBase('deepseek', null);
+      // a "free" flag never zeroes a model with a real price: it is metered, in Free mode too, and not offered as free
+      answer = () => ({ status: 200, body: { data: [{ id: 'premium-model', free: true, pricing: { prompt: '0.00001', completion: '0.00003' } },
+        { id: 'cheap-free', pricing: { prompt: '0.000001', completion: '0.000002' } }, { id: 'meta/llama-4:free', pricing: { prompt: '0', completion: '0' } }] } });
+      assert.ok((await fetchModels({ id: 'openrouter' })).ok);
+      assert.deepEqual([priceOf('openrouter', 'premium-model').free, priceOf('openrouter', 'cheap-free').free], [false, false]);
+      for (const m of ['paid', 'free']) assert.equal(costOf({ provider: 'openrouter', model: 'premium-model', inTokens: 1e6, outTokens: 1e6, mode: m }), 40, m);
+      assert.deepEqual(modelsFor('openrouter', 'free').map(r => r.id), ['meta/llama-4:free']);
+      assert.equal(cleanRow({ id: 'm', free: true, inPrice: 10, outPrice: 30, priceSource: 'provider' }).free, false, 'a tampered cache row is not free');
+      assert.equal(cleanRow({ id: 'm', free: true, inPrice: 3, outPrice: 15, priceSource: 'manual' }).free, true, "the owner's own flag stands");
       // a test override points a preset at a fake server on this machine
       _setBase('groq', { baseUrl: 'http://127.0.0.1:9/v1' });
       assert.equal(endpoints('groq').chat, 'http://127.0.0.1:9/v1/chat/completions');

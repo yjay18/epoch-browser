@@ -139,6 +139,8 @@ async function request(ctx, { origin, names, wc }) {
   }
 }
 
+const isGhost = wc => { try { return !!require('./ghost').ownerOf(wc); } catch { return false; } };
+
 /** Origin of the top page in wc, or null. */
 function topOrigin(wc) { try { return wc && !wc.isDestroyed() ? new URL(wc.getURL()).origin : null; } catch { return null; } }
 
@@ -150,6 +152,7 @@ function register(ctx) {
 
   require('./spaces').onSession(ses => {
     ses.setPermissionRequestHandler((wc, permission, callback, details = {}) => {
+      if (isGhost(wc)) return callback(false); // an AI's hidden ghost tab never gets a permission, not even an "always" one
       if (SILENT.has(permission)) return callback(true);
       const names = namesFor(permission, details.mediaTypes);
       let origin = null;
@@ -163,6 +166,7 @@ function register(ctx) {
     });
 
     ses.setPermissionCheckHandler((wc, permission, requestingOrigin, details = {}) => {
+      if (isGhost(wc)) return false;
       if (SILENT.has(permission)) return true;
       const names = namesFor(permission, details.mediaType ? [details.mediaType] : []);
       const origin = askableOrigin(details.securityOrigin || requestingOrigin || '');
@@ -181,6 +185,7 @@ function register(ctx) {
       if (!frame || !origin) return deny();
       let wc = null;
       try { wc = require('electron').webContents.fromFrame(frame); } catch {}
+      if (isGhost(wc)) return deny();
       if (frame.top && frame !== frame.top && askableOrigin(frame.top.url) !== origin) return deny(); // cross-origin iframe
       const pre = wc && displayOk.get(wc.id);
       if (wc) displayOk.delete(wc.id);

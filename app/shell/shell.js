@@ -568,10 +568,13 @@ async function loadBookmarks(fromEvent = false) {
   renderBookmarks();
   if (listKind === 'bookmarks') renderList(bmRows(listFilter));
 }
+// The bar shows an imported "Bookmarks bar" folder's own items and every bookmark made in Dot (no folder), newest first.
+const BAR_FOLDER = /^(bookmarks|favorites|favourites)[ _-]?(bar|toolbar)$/i;
 function renderBookmarks() {
   document.documentElement.classList.toggle('bmbar', bmBar);
   bmEl.hidden = !bmBar;
-  bmEl.replaceChildren(...(!bmBar ? [] : bms.length ? bms.slice(0, 60).map(b => {
+  const bar = bms.filter(b => !b.folder || BAR_FOLDER.test(b.folder)).sort((a, b) => (b.at || 0) - (a.at || 0));
+  bmEl.replaceChildren(...(!bmBar ? [] : bar.length ? bar.slice(0, 60).map(b => {
     const n = el('button', 'bm', b.title || b.url.replace(/^https?:\/\//, '')); n.type = 'button'; n.dataset.url = b.url; n.title = b.url;
     return n;
   }) : [el('span', 'empty', '⌘D bookmarks this page')]));
@@ -753,7 +756,7 @@ let shownPrompt = null, promptAt = 0;
 // the next one that takes its place (a page can queue a download and then a permission request behind it).
 const PROMPT_ARM_MS = 500;
 // Pass-4 cards are labelled by the shell itself, so a name an outside agent or a page picked cannot pose as Dot.
-const KIND_TAG = { cap: 'spend cap', login: 'save login', mcp: 'outside agent', key: 'api key' };
+const KIND_TAG = { cap: 'spend cap', login: 'save login', mcp: 'outside agent', key: 'api key', data: 'dot data' };
 function renderPrompt() {
   const p = prompts[0] || null;
   if (!p) {

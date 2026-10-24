@@ -186,7 +186,7 @@ module.exports = async function pass4(h) {
   const capCard = () => until(async () => { const c = await card(); return c && (await S(`document.querySelector('#prompt').dataset.kind`)) === 'cap' && c; }, 10000);
   const run1 = S(`dot.agent.do('keep reading the page')`);
   let c = await capCard();
-  check('a task reaching its cap pauses on the cap card', !!c && /this task reached its \$0\.08 spending cap/.test(c.text)
+  check('a task reaching its cap pauses on the cap card', !!c && /the next step would pass this task's \$0\.08 spending cap/.test(c.text)
     && JSON.stringify(c.choices.map(x => x.split(':')[0])) === '["continue","takeover","stop"]' && /quiet/.test(c.choices[2]), c);
   check('the cap card is labelled by the shell', await S(`document.querySelector('#promptText .tag')?.textContent`) === 'spend cap');
   check('and a notification goes out (recorded in test mode)', mainExports.notified.slice(nOff).some(n => n.title === 'Dot paused'), mainExports.notified.slice(nOff));
@@ -214,7 +214,7 @@ module.exports = async function pass4(h) {
   await S(`run('/chat')`); await until(() => mainExports.dockOpen());
   const chatRun = D(`dotChat.send('PONG', { provider: 'anthropic', model: 'claude-haiku-5-5' })`);
   c = await capCard();
-  check('a chat at the browser cap shows continue / stop only', !!c && /Dot reached this month/.test(c.text) && JSON.stringify(c.choices.map(x => x.split(':')[0])) === '["continue","stop"]', c);
+  check('a chat at the browser cap shows continue / stop only', !!c && /would pass Dot's .* cap for this month/.test(c.text) && JSON.stringify(c.choices.map(x => x.split(':')[0])) === '["continue","stop"]', c);
   await answerCard('stop');
   r = await chatRun;
   check('and stops the chat as paused', r.error === 'paused', r);
@@ -277,6 +277,17 @@ module.exports = async function pass4(h) {
   iso.close();
   check('ghost list() carries no WebContents', ghost.list().length === 0 && !JSON.stringify(ghost.open({ owner: 'x', ownerKind: 'plugin' }) && ghost.list()).includes('webContents'));
   for (const g of ghost.list()) ghost.close(g.id);
+  // a ghost tab never gets a permission (no card, no stored "always"); its download card names the AI that caused it
+  const dg = ghost.open({ owner: 'outside dl', ownerKind: 'mcp' });
+  await dg.navigate(BASE + '/');
+  const perm = await dg.exec(`Notification.requestPermission()`).catch(e => String(e));
+  check('a ghost tab never gets a permission and asks nobody', perm === 'denied'
+    && (await S(`document.querySelector('#prompt').hidden || document.querySelector('#prompt').dataset.kind !== 'permission'`)), perm);
+  dg.exec(`location.href = '/report.txt'; true`).catch(() => {});
+  c = await until(async () => { const x = await card(); return x && (await S(`document.querySelector('#prompt').dataset.kind`)) === 'download' && x; }, 8000);
+  check("a ghost tab's download card names the AI behind it", !!c && /ghost tab driven by outside dl \(an AI, not you\)/.test(c.text), c);
+  if (c) await answerCard('cancel');
+  dg.close();
 
   // ---------------- login vault: save offer, payment refusal, fill via login(site), Touch ID reveal ----------------
   const PW = 'hunter2-Secret-' + Date.now().toString(36);
@@ -287,7 +298,16 @@ module.exports = async function pass4(h) {
   check('signing in on a page offers to save the login', !!c && /save the password for ann@x\.test in Dot\?/.test(c.text) && await S(`document.querySelector('#promptText .tag')?.textContent`) === 'save login', c);
   check('the card never shows the password', !!c && !JSON.stringify(c).includes(PW));
   await answerCard('save');
-  check('save puts it in the vault', !!await until(() => vault.listFor('127.0.0.1').some(l => l.username === 'ann@x.test')));
+  check('save puts it in the vault', !!await until(() => vault.listFor(BASE).some(l => l.username === 'ann@x.test')));
+  check('the vault keys a login by its own host and port', vault.listFor(BASE)[0].site === new URL(BASE).host && vault.listFor('127.0.0.1').length === 0);
+  // a mistyped password: the site shows its sign-in form again, so nothing is offered (no "update" over the good one)
+  await S(`dot.nav.go(${JSON.stringify(BASE + '/login-wrong')})`); await loaded(L); await sleep(400);
+  const pw0 = posts.length;
+  await W(L).executeJavaScript(`document.querySelector('[name=user]').value = 'ann@x.test'; document.querySelector('[name=pass]').value = 'mistyped-pw';
+    document.querySelector('form').requestSubmit(); true`, true);
+  await until(() => posts.length > pw0); await loaded(L); await sleep(1500);
+  check('a rejected sign-in (the form comes back) offers nothing', (await S(`document.querySelector('#prompt').hidden || document.querySelector('#prompt').dataset.kind !== 'login'`)) === true
+    && posts.slice(pw0).some(p => p.url === '/login?wrong'));
   const vbin = path.join(userData, 'vault.bin');
   check('vault.bin is encrypted and owner-only', fs.existsSync(vbin) && (fs.statSync(vbin).mode & 0o777) === 0o600 && !fs.readFileSync(vbin).includes(PW) && !fs.readFileSync(vbin).includes('ann@x.test'));
   const posted = posts.length;
@@ -297,7 +317,7 @@ module.exports = async function pass4(h) {
   await until(() => posts.length > posted); await sleep(1200);
   check('a payment form never offers to save', (await S(`document.querySelector('#prompt').hidden || document.querySelector('#prompt').dataset.kind !== 'login'`)) === true);
   let refused = null; try { await vault.save({ origin: BASE, username: 'card', password: '4242 4242 4242 4242' }); } catch (e) { refused = e.code || e.message; }
-  check('the vault refuses to store a card number', !!refused && !vault.listFor('127.0.0.1').some(l => l.username === 'card'), refused);
+  check('the vault refuses to store a card number', !!refused && !vault.listFor(BASE).some(l => l.username === 'card'), refused);
   r = await I(`dotInternal.vault.list()`);
   check('settings lists logins without passwords', r.ok && r.logins.length === 1 && r.logins[0].username === 'ann@x.test' && !JSON.stringify(r).includes(PW) && !('password' in r.logins[0]), r);
   const vid = r.logins[0].id;
@@ -387,7 +407,13 @@ module.exports = async function pass4(h) {
     const csv = r.files.find(f => f.type === 'passwords'), html = r.files.find(f => f.type === 'bookmarks');
     r = await IW(`dotInternal.import.apply({ fileId: ${csv.id}, want: { logins: true } })`);
     const r2 = await IW(`dotInternal.import.apply({ fileId: ${html.id}, want: { bookmarks: true } })`);
-    check('CSV and HTML imports apply', r.ok && r.imported.logins === 1 && r2.ok && r2.imported.bookmarks === 2 && bookmarks.list('home').some(b => b.url === 'https://html.test/one'), [r, r2]);
+    const shopAnn = vault.listFor('shop.test').find(l => l.username === 'ann');
+    check('CSV and HTML imports apply; a login Dot has is kept, not overwritten', r.ok && r.imported.logins === 0 && r.skipped.logins === 1
+      && !!shopAnn && await vault.secret(shopAnn.id) === fx.passwords[0] && r2.ok && r2.imported.bookmarks === 2 && bookmarks.list('home').some(b => b.url === 'https://html.test/one'), [r, r2]);
+    const hn = M('history').search('old.test', { space: 'home' })[0];
+    r = await IW(`dotInternal.import.apply({ browserId: 'brave', profile: 'Default', want: { history: true } })`);
+    check('importing history again adds nothing and keeps the visit counts', r.ok && r.imported.history === 0 && r.space === 'home'
+      && M('history').search('old.test', { space: 'home' })[0].count === 2 && hn.count === 2 && hn.last < Date.now() - 2 * 86400e3, { r, hn }); // its own time, 3 days ago
     tabs.close(IP);
   } finally { for (const f of unspy) f(); cp.execFile = realExecFile; importers._setOverrides({}); fx.cleanup(); }
   check('import never touched a real browser profile or the security CLI', touched.length === 0 && !ran.some(f => /security/.test(f)), { touched, ran });
@@ -411,6 +437,9 @@ module.exports = async function pass4(h) {
   r = await I(`dotInternal.settings.set('bookmarks', { bar: true })`);
   check('the bookmarks bar grows the bar to 117 px and moves the page down', r.ok && !!await until(async () => shellH() === 117 && tabs.viewOf(F).getBounds().y === 117
     && await S(`getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim() === '117px' && !document.querySelector('#bookmarks').hidden`)), shellH());
+  const barUrls = await until(async () => { const u = await S(`[...document.querySelectorAll('#bookmarks .bm')].map(b => b.dataset.url)`); return u.length && u; });
+  check('the bar: newest Dot bookmark first, the imported bar folder, never other imported folders', !!barUrls && barUrls[0] === BASE + '/next?bm'
+    && barUrls.includes('https://a.test/') && !barUrls.includes('https://other.test/') && !barUrls.includes('https://dev.test/docs'), barUrls);
   await I(`dotInternal.settings.set('bookmarks', { bar: false })`);
   check('and back to 89 px', !!await until(() => shellH() === 89 && tabs.viewOf(F).getBounds().y === 89));
   await S(`dot.bookmarks.remove(${JSON.stringify(BASE + '/next?bm')})`);

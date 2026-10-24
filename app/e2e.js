@@ -37,6 +37,9 @@ const child = (args, env, ms) => new Promise(resolve => execFile(process.execPat
 async function until(fn, ms = 6000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { try { const v = await fn(); if (v) return v; } catch {} await sleep(80); } return null; }
 
 const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+// pass 4 vault fixture: a sign-in form posting to `action` (a POST to a URL with "wrong" in it answers with the form again)
+const LOGIN_FORM = (action, note = '') => `<!doctype html><title>Sign in</title>${note}<form method="post" action="${action}"><label>Email <input name="user" type="email" autocomplete="username"></label>`
+  + '<label>Password <input name="pass" type="password" autocomplete="current-password"></label><button>Sign in</button></form>';
 const FIXTURE = `<!doctype html><title>Fixture</title><body>
 <h1>Fixture page</h1><p>secret phrase: tangerine</p><p>kumquat one, kumquat two, kumquat three</p>
 <form onsubmit="event.preventDefault();document.title='submitted'"><label>Search <input name="q"></label><button>Go</button></form>
@@ -52,7 +55,8 @@ async function main() {
   const posts = []; // pass 4: form posts the fixture server saw: { url, body }
   const server = http.createServer((req, res) => {
     hits.push({ url: req.url, host: req.headers.host || '', cookie: req.headers.cookie || '' });
-    if (req.method === 'POST') { let b = ''; req.on('data', d => (b += d)); req.on('end', () => { posts.push({ url: req.url, body: b }); res.setHeader('content-type', 'text/html'); res.end('<!doctype html><title>Welcome</title><p>signed in</p>'); }); return; }
+    if (req.method === 'POST') { let b = ''; req.on('data', d => (b += d)); req.on('end', () => { posts.push({ url: req.url, body: b }); res.setHeader('content-type', 'text/html');
+      res.end(req.url.includes('wrong') ? LOGIN_FORM('/login?wrong', '<p>Wrong password</p>') : '<!doctype html><title>Welcome</title><p>signed in</p>'); }); return; } // ?wrong: the site rejects the password
     const p = req.url.split('?')[0], port = server.address().port;
     if (p === '/report.txt') {
       res.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="report.txt"', 'content-length': 11 });
@@ -67,8 +71,8 @@ async function main() {
     if (p === '/steal') return res.end('<!doctype html><title>Got it</title>');
     if (p === '/next') return res.end('<!doctype html><title>Next</title><p>next page</p>');
     // pass 4 vault fixtures: a sign-in form and a payment form (both post back to this server)
-    if (p === '/login') return res.end('<!doctype html><title>Sign in</title><form method="post" action="/login"><label>Email <input name="user" type="email" autocomplete="username"></label>'
-      + '<label>Password <input name="pass" type="password" autocomplete="current-password"></label><button>Sign in</button></form>');
+    if (p === '/login') return res.end(LOGIN_FORM('/login'));
+    if (p === '/login-wrong') return res.end(LOGIN_FORM('/login?wrong'));
     if (p === '/pay') return res.end('<!doctype html><title>Pay</title><form method="post" action="/paid"><label>Name <input name="user"></label><label>PIN <input name="pin" type="password"></label>'
       + '<label>Card number <input name="cardnumber" autocomplete="cc-number"></label><button>Pay</button></form>');
     // a listed third-party tracker (mapped to this server) next to a first-party script

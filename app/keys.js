@@ -8,7 +8,7 @@
 // Self-check (fake safeStorage, temp dir, no Keychain): node keys.js
 const fs = require('node:fs');
 const path = require('node:path');
-const { writePrivate, readJson } = require('./store');
+const { writePrivate, readJson, readSealed } = require('./store');
 
 const FILE = 'keys.bin';
 const META = 'key-meta.json';
@@ -17,6 +17,7 @@ const SLOT = /^(anthropic|openai-compatible@https?:\/\/[a-z0-9.:[\]-]+)$/;
 const safe = () => require('electron').safeStorage; // looked up per call, so the self-check can swap in a fake
 let dir = null;
 let keys = Object.create(null); // slot -> key, in memory only
+let state = 'ok'; // 'locked': keys.bin exists but the Keychain would not decrypt it, so no write may replace it (retried per write)
 let meta = { v: 1, warnDays: 7, slots: {} }; // not secret: expiry dates, added/rejected marks
 const listeners = new Set();
 let settle;
@@ -33,15 +34,22 @@ async function load(d) {
   dir = d;
   keys = Object.create(null);
   loadMeta();
-  try {
-    let buf;
-    try { buf = fs.readFileSync(path.join(dir, FILE)); } catch { return; } // no file: no keys
-    try {
-      const obj = JSON.parse((await safe().decryptStringAsync(buf)).result);
-      for (const [slot, k] of Object.entries(obj)) if (valid(slot) && typeof k === 'string' && k) keys[slot] = k;
-    } catch { process.stderr.write('stored key could not be read\n'); } // Keychain denied or corrupt: no keys, file kept
-  } finally { settle(); }
+  try { await read(); } finally { settle(); }
 }
+async function read(quiet) {
+  const r = await readSealed(path.join(dir, FILE), safe(), 1024 * 1024);
+  state = r.state === 'locked' ? 'locked' : 'ok';
+  keys = Object.create(null);
+  if (r.state === 'ok' && r.data && typeof r.data === 'object') for (const [slot, k] of Object.entries(r.data)) if (valid(slot) && typeof k === 'string' && k) keys[slot] = k;
+  if (r.state === 'locked' && !quiet) process.stderr.write('stored key could not be read\n'); // Keychain denied: none in memory, file kept
+}
+// Before a write: keys.bin that the Keychain would not unlock is read again; still locked -> nothing is written over it.
+async function unlocked() {
+  if (state === 'locked') await read(true);
+  if (state === 'locked') throw Object.assign(new Error('the macOS Keychain did not unlock your saved keys · nothing was changed · try again'), { code: 'locked' });
+}
+/** true while keys.bin exists but could not be decrypted (settings says so). */
+const locked = () => state === 'locked';
 
 /** @param {string} [slot] @returns {string|null} */
 function get(slot = 'anthropic') { return (valid(slot) && keys[slot]) || null; }
@@ -58,6 +66,7 @@ async function save(next) {
 function set(k, slot = 'anthropic') {
   if (!valid(slot)) return Promise.reject(badSlot());
   return serial(async () => { // after ready: a late load() must not overwrite the new key with the old one
+    await unlocked();
     const next = { ...keys, [slot]: k };
     await save(next);
     keys = Object.assign(Object.create(null), next);
@@ -72,6 +81,7 @@ function set(k, slot = 'anthropic') {
 function clear(slot = 'anthropic') {
   if (!valid(slot)) return Promise.reject(badSlot());
   return serial(async () => {
+    await unlocked();
     const next = { ...keys };
     delete next[slot];
     await save(next);
@@ -140,23 +150,29 @@ function flagRejected(slot, message) {
   slotMeta(slot).rejected = { at: Date.now(), message: String(message || '').slice(0, 200) };
   saveMeta();
 }
+/** A later success with this key: the rejected mark goes. @returns {boolean} whether there was one */
+function clearRejected(slot) {
+  if (!valid(slot) || !meta.slots[slot] || !meta.slots[slot].rejected) return false;
+  delete meta.slots[slot].rejected; saveMeta();
+  return true;
+}
 /** Public meta for one slot (no key): {expires, addedAt, rejected}. */
 function info(slot) { const m = (valid(slot) && meta.slots[slot]) || {}; return { expires: m.expires || null, addedAt: m.addedAt || null, rejected: m.rejected || null }; }
 
-module.exports = { load, ready, get, set, clear, onChange, setExpiry, expiry, expiringSoon, warnDays, flagRejected, info };
+module.exports = { load, ready, locked, get, set, clear, onChange, setExpiry, expiry, expiringSoon, warnDays, flagRejected, clearRejected, info };
 
 // ---------------------------------------------------------------------------------------------
 if (require.main === module) {
   const assert = require('node:assert/strict');
   const os = require('node:os');
   // Plain node: 'electron' is only the binary's path, so stand in a reversible fake safeStorage. Never the Keychain.
-  let available = true;
+  let available = true, deny = false;
   const fake = {
     isAsyncEncryptionAvailable: async () => available,
     encryptStringAsync: async s => Buffer.from('ENC:' + Buffer.from(s).toString('base64')),
     decryptStringAsync: async b => {
       const s = b.toString();
-      if (!s.startsWith('ENC:')) throw new Error('bad');
+      if (deny || !s.startsWith('ENC:')) throw new Error('bad');
       return { result: Buffer.from(s.slice(4), 'base64').toString(), shouldReEncrypt: false };
     }
   };
@@ -195,12 +211,27 @@ if (require.main === module) {
       await assert.rejects(set(A), e => e.code === 'no-keychain');
       assert.equal(get(), null, 'a failed save keeps nothing in memory');
       available = true;
-      // an unreadable file: no keys, file kept, one stderr line without key material
-      fs.writeFileSync(file, 'garbage');
+      // a Keychain "Deny": no keys in memory, the file is kept and no write may replace it until it unlocks again
+      await set(A); await set(R, OR);
+      const sealed = fs.readFileSync(file);
+      deny = true;
       const write = process.stderr.write; let said = '';
       process.stderr.write = s => { said += s; return true; };
       try { await load(tmp); } finally { process.stderr.write = write; }
-      assert.equal(said, 'stored key could not be read\n'); assert.equal(get(), null); assert.ok(fs.existsSync(file));
+      assert.equal(said, 'stored key could not be read\n'); assert.equal(get(), null); assert.ok(locked());
+      await assert.rejects(set(O, OAI), e => e.code === 'locked');
+      await assert.rejects(clear(OR), e => e.code === 'locked');
+      assert.deepEqual(fs.readFileSync(file), sealed, 'a locked keys.bin is never overwritten');
+      deny = false; // unlocked later: the next write reads the old keys first and keeps them
+      await set(O, OAI);
+      assert.ok(!locked()); assert.equal(get(), A); assert.equal(get(OR), R); assert.equal(get(OAI), O);
+      // a damaged file (the Keychain works): moved to keys.bin.bad, saving works again
+      fs.writeFileSync(file, 'garbage');
+      process.stderr.write = () => true;
+      try { await load(tmp); } finally { process.stderr.write = write; }
+      assert.equal(get(), null); assert.ok(!locked()); assert.ok(fs.existsSync(file + '.bad') && !fs.existsSync(file));
+      await set(A); assert.equal(get(), A);
+      await clear('anthropic');
 
       // pass 4: expiry + rejected marks in key-meta.json (plain, never the key), change hooks
       fs.rmSync(file, { force: true });
@@ -219,6 +250,8 @@ if (require.main === module) {
       assert.deepEqual(expiringSoon(0, Date.parse('2026-11-03T00:00:00Z')), [{ slot: OR, expires: '2026-11-01', days: -2 }], 'past expiry still listed');
       flagRejected(OR, 'key expired');
       assert.equal(info(OR).rejected.message, 'key expired');
+      assert.ok(clearRejected(OR) && info(OR).rejected === null && !clearRejected(OR), 'a later success clears the mark');
+      flagRejected(OR, 'key expired');
       const metaFile = path.join(tmp, 'key-meta.json');
       assert.equal(fs.statSync(metaFile).mode & 0o777, 0o600);
       assert.ok(!fs.readFileSync(metaFile, 'utf8').includes('sk-'), 'key-meta holds no key');

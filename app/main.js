@@ -411,7 +411,7 @@ function registerIpc() {
   handle('keys:status', async ({ provider }) => {
     await keys.ready;
     const slot = slotFor(provider);
-    return slot ? { ok: true, set: keySet(slot) } : BAD;
+    return slot ? { ok: true, set: keySet(slot), ...(keys.locked() ? { locked: true } : {}) } : BAD; // locked: the Keychain would not unlock keys.bin
   }, 'both');
   handle('keys:set', async ({ key, provider }) => {
     const k = typeof key === 'string' ? key.trim() : '';
@@ -421,14 +421,16 @@ function registerIpc() {
     try { await keys.set(k, slot); }
     catch (e) {
       return e && e.code === 'no-keychain' ? { ok: false, error: 'no-keychain', message: 'the macOS Keychain is not available' }
-        : { ok: false, error: 'internal', message: 'the key could not be saved' };
+        : e && e.code === 'locked' ? { ok: false, error: 'no-keychain', message: e.message }
+          : { ok: false, error: 'internal', message: 'the key could not be saved' };
     }
     return { ok: true, set: true };
   }, 'both');
   handle('keys:clear', async ({ provider }) => {
     const slot = slotFor(provider);
     if (!slot) return BAD;
-    try { await keys.clear(slot); } catch { return { ok: false, error: 'internal', message: 'the stored key could not be removed' }; }
+    try { await keys.clear(slot); }
+    catch (e) { return e && e.code === 'locked' ? { ok: false, error: 'no-keychain', message: e.message } : { ok: false, error: 'internal', message: 'the stored key could not be removed' }; }
     return { ok: true, set: keySet(slot) };
   }, 'both');
 
@@ -530,6 +532,22 @@ function runShot() {
     .then(({ scale, files }) => report({ ok: true, scale, files }), fail);
 }
 
+// A store file that could not be read was moved aside (<file>.bad) and started fresh: say so once, never silently.
+const DATA_NAMES = { 'usage.json': 'spend counters', 'usage-caps.json': 'spending caps and plans', 'models.json': 'model lists and hand-set prices',
+  'key-meta.json': 'key expiry dates', 'settings.json': 'settings', 'bookmarks.json': 'bookmarks', 'history.json': 'history',
+  'permissions.json': 'site permissions', 'mcp-agents.json': 'outside-agent approvals' };
+function reportDamaged() {
+  providers.cache(); // models.json is read lazily: read it now, so a damaged one is told with the rest
+  const lost = [...require('./store').readJson.damaged].map(f => DATA_NAMES[f] || f);
+  if (!lost.length) return;
+  const names = lost.length > 1 ? `${lost.slice(0, -1).join(', ')} and ${lost.at(-1)}` : lost[0];
+  const what = `your saved ${names} could not be read, so ${lost.length > 1 ? 'they' : 'it'} started fresh · a copy was kept as .bad · check settings`;
+  notify({ title: 'Dot · saved data', body: what[0].toUpperCase() + what.slice(1) });
+  shellReady.then(() => prompt({ kind: 'data', origin: 'Dot', text: what,
+    choices: [{ id: 'settings', label: 'open settings' }, { id: 'dismiss', label: 'dismiss' }], safe: 'dismiss' }))
+    .then(c => { if (c === 'settings') tabs.openSettings(); }).catch(() => {});
+}
+
 app.whenReady().then(() => {
   if (SHOT && !SHOT_DIR) return report({ ok: false, error: 'usage: electron . --shot <dir>' });
   // The default session holds only the shell and the settings page: nothing is allowed, nothing downloads.
@@ -556,6 +574,7 @@ app.whenReady().then(() => {
     providers, usage, chatStore, ghost, vault, autofill, onepassword, bookmarks, agentsRegistry, importers, mcpServer]) m.register(ctx);
   buildMenu();
   createWindow();
+  reportDamaged();
   if (SMOKE) runSmoke();
   else if (SHOT) runShot();
 });

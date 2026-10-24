@@ -446,9 +446,13 @@ function select(cheap) {
 }
 
 const SLD = new Set(['co', 'com', 'net', 'org', 'gov', 'edu', 'ac', 'or', 'ne', 'go', 'gob', 'mil']);
+// Shared-hosting suffixes where every subdomain belongs to someone else (the busiest private PSL entries).
+const SHARED = new Set(['github.io', 'gitlab.io', 'vercel.app', 'netlify.app', 'pages.dev', 'workers.dev', 'web.app', 'firebaseapp.com',
+  'herokuapp.com', 'blogspot.com', 'appspot.com', 'glitch.me', 'onrender.com', 'fly.dev', 'azurewebsites.net', 'cloudfront.net',
+  'ngrok.io', 'ngrok-free.app', 's3.amazonaws.com', 'wordpress.com', 'myshopify.com', 'substack.com', 'notion.site', 'replit.app', 'surge.sh']);
 /**
  * Registrable site of a URL, for "leaving the site" checks. '' unless http(s).
- * shortcut: heuristic instead of the Public Suffix List, so github.io-style private suffixes count as one site; upgrade if a PSL is ever bundled
+ * shortcut: heuristic plus a short shared-hosting list instead of the Public Suffix List, so a rarer private suffix still counts as one site; upgrade if a PSL is ever bundled
  * @param {string} url @returns {string}
  */
 function siteOf(url) {
@@ -458,6 +462,7 @@ function siteOf(url) {
   const host = u.hostname.toLowerCase().replace(/\.$/, '');
   if (host.startsWith('[') || /^\d+(\.\d+){3}$/.test(host) || !host.includes('.')) return host;
   const l = host.split('.');
+  for (let i = 1; i < l.length - 1; i++) if (SHARED.has(l.slice(i).join('.'))) return l.slice(i - 1).join('.'); // me.github.io
   const three = l.length >= 3 && /^[a-z]{2}$/.test(l[l.length - 1]) && SLD.has(l[l.length - 2]);
   return l.slice(three ? -3 : -2).join('.');
 }
@@ -493,7 +498,7 @@ const approxTokens = req => Math.ceil((String(req.system || '').length + JSON.st
 /** An HTTP failure in words the owner can act on: a rejected key is flagged at once; Free mode's 429 is polite. */
 function explain(sel, e) {
   if (!e || e.code !== 'api' || !e.status) return e;
-  if (e.status === 401 || e.status === 403) {
+  if (reg.isKeyRejection(e.status, e.detail || e.message)) { // not a 403 about a model or plan
     reg.keyRejected(sel.slot, sel.host, e.detail || e.message);
     if (/expired/i.test(e.detail || '')) return Object.assign(fail('expired', `${sel.label} says the key has expired · replace it in settings`), { status: e.status });
   }
@@ -507,7 +512,8 @@ function explain(sel, e) {
  * task = { taskId, guard, signal, log, feature?, lastUsd, spent, onCost? }
  */
 async function callModel(sel, req, task) {
-  const est = task.lastUsd || reg.costOf({ provider: sel.preset, model: sel.model, inTokens: approxTokens(req), local: sel.local });
+  // the next call's likely cost: its input now plus an answer as long as the longest so far (at least 1 000 tokens)
+  const est = Math.max(task.lastUsd || 0, reg.costOf({ provider: sel.preset, model: sel.model, inTokens: approxTokens(req), outTokens: Math.max(task.maxOut || 0, 1000), local: sel.local }));
   const q = { kind: 'agent', taskId: task.taskId, provider: sel.preset, origin: sel.label, usd: est, signal: task.signal };
   const gate = usage.checkCap(q) ? await task.guard(() => usage.capGate(q)) : 'ok'; // no await when no cap is near
   if (gate === 'stop' || gate === 'takeover') throw Object.assign(fail('paused', 'paused at the spending cap · stopped'), { choice: gate });
@@ -516,6 +522,8 @@ async function callModel(sel, req, task) {
   try { res = await task.guard(() => sel.p.complete({ model: sel.model, ...req, signal: task.signal })); }
   catch (e) { throw explain(sel, e); }
   const u = res.usage || { inTokens: 0, outTokens: 0 };
+  reg.keyAccepted(sel.slot);
+  task.maxOut = Math.max(task.maxOut || 0, u.outTokens || 0);
   const usd = reg.costOf({ provider: sel.preset, model: sel.model, inTokens: u.inTokens, outTokens: u.outTokens, local: sel.local });
   usage.record({ provider: sel.preset, model: sel.model, feature: task.feature || 'agent', inTokens: u.inTokens, outTokens: u.outTokens, usd, taskId: task.taskId });
   task.lastUsd = usd;
@@ -1065,7 +1073,8 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const sites = {
       'https://www.example.com/x': 'example.com', 'https://a.b.example.co.uk/': 'example.co.uk', 'https://bbc.co.uk/': 'bbc.co.uk',
       'http://127.0.0.1:8080/': '127.0.0.1', 'http://localhost:4173/road.html': 'localhost', 'http://[::1]:3000/': '[::1]',
-      'https://Example.COM./': 'example.com', 'https://news.ycombinator.com/': 'ycombinator.com', 'https://me.github.io/': 'github.io',
+      'https://Example.COM./': 'example.com', 'https://news.ycombinator.com/': 'ycombinator.com', 'https://me.github.io/': 'me.github.io',
+      'https://a.b.me.github.io/': 'me.github.io', 'https://github.io/': 'github.io', 'https://x.y.s3.amazonaws.com/': 'y.s3.amazonaws.com',
       'file:///x': '', 'javascript:alert(1)': '', 'not a url': ''
     };
     for (const [u, want] of Object.entries(sites)) assert.equal(siteOf(u), want, u);
@@ -1509,9 +1518,9 @@ if (require.main === module && process.argv.includes('--selftest')) {
     capCards.length = 0; capAnswer = 'stop';
     assert.deepEqual(await run({ goal: 'expensive', page, log, confirm }), { ok: false, error: 'paused', message: 'paused at the spending cap · stopped' });
     assert.equal(capCards.length, 1);
-    assert.equal(capCards[0].kind, 'cap'); assert.equal(capCards[0].safe, 'stop');
+    assert.equal(capCards[0].kind, 'cap'); assert.equal(capCards[0].safe, 'later', 'an unanswered cap card keeps the task paused');
     assert.deepEqual(capCards[0].choices.map(c => c.id), ['continue', 'takeover', 'stop']);
-    assert.match(capCards[0].text, /this task reached its \$0\.25 spending cap/);
+    assert.match(capCards[0].text, /the next step would pass this task's \$0\.25 spending cap/);
     setProvider(pricey()); capCards.length = 0; capAnswer = 'continue';
     assert.equal((await run({ goal: 'expensive', page, log, confirm })).ok, true, 'continue raises the cap and the task goes on');
     assert.ok(capCards.length >= 1);

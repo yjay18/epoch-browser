@@ -45,13 +45,14 @@ function list() { return agents.filter(a => !a.revoked).map(a => ({ id: a.id, na
 
 /**
  * Record an approval (name + token hash), persist, return the agent id. Called after the owner approves the card.
- * One row per name: approving a name again replaces its old row, so the old token stops working.
+ * Each approval is its own row: a name is only what the agent says it is, so a second "claude-code" (another session,
+ * or another program using that name) never replaces, and so never locks out, one approved before. Settings revokes each.
  */
 function approve({ name, tokenHash } = {}) {
   if (!HASH.test(String(tokenHash))) throw Object.assign(new Error('bad token hash'), { code: 'bad-input' });
   const n = cleanName(name);
   const id = require('node:crypto').randomBytes(8).toString('hex');
-  agents = [...agents.filter(a => a.name !== n), { id, name: n, tokenHash, approvedAt: Date.now() }].slice(-MAX_AGENTS);
+  agents = [...agents.filter(a => !a.revoked), { id, name: n, tokenHash, approvedAt: Date.now() }].slice(-MAX_AGENTS);
   save();
   return id;
 }
@@ -123,19 +124,20 @@ if (require.main === module) {
     assert.equal(fs.statSync(path.join(tmp, FILE)).mode & 0o777, 0o600);
     assert.throws(() => approve({ name: 'x', tokenHash: 'nope' }), /bad token hash/);
 
-    // re-approving the same name replaces the old row: the old token stops working
+    // a second approval under the same name is its own row: the first agent keeps working (no lock-out, no spoof revoke)
     const t2 = newToken();
     const id2 = approve({ name: 'Claude Code', tokenHash: hashToken(t2) });
-    assert.equal(verify(t), null);
+    assert.equal(verify(t).id, id);
     assert.equal(verify(t2).id, id2);
-    assert.equal(list().length, 1);
+    assert.equal(list().length, 2);
+    assert.ok(revoke(id) && verify(t) === null && verify(t2).id === id2, 'each one is revoked on its own');
 
     // persists; malformed rows are dropped on load
     const data = JSON.parse(fs.readFileSync(path.join(tmp, FILE), 'utf8'));
     data.agents.push({ id: 'bad', name: 'x', tokenHash: 'zz', approvedAt: 1 }, null);
     fs.writeFileSync(path.join(tmp, FILE), JSON.stringify(data));
     init(tmp);
-    assert.equal(agents.length, 1);
+    assert.equal(agents.filter(a => !a.revoked).length, 1);
     assert.equal(verify(t2).id, id2);
 
     // revoke: never verifies again, hidden from the list, survives a reload
