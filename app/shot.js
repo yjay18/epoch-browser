@@ -1,5 +1,5 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
-// eight pass-4 and seven pass-4.5 scenes at the first size (31 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size (36 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -254,6 +254,49 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     void wc;
   }
 
+  /** Pass-4.6 scenes (section 18), first size only: the step-cap and check-in cards, a provider's model list (free and
+   * estimated rows), the spending section with the step settings, plans & usage with a plan-covered spend. */
+  async function pass46(p, web) {
+    const providers = require('./providers'), usage = require('./usage'), keys = require('./keys');
+    tabs.activate(web);
+    for (const [name, req] of [
+      ['27-step-card', { kind: 'steps', origin: 'Dot agent', text: 'paused · this task reached its 100-step cap · $0.42 so far',
+        choices: [{ id: 'continue', label: 'continue (+50 steps)' }, { id: 'takeover', label: 'take over' }, { id: 'stop', label: 'stop' }], safe: 'later' }],
+      ['28-checkin-card', { kind: 'checkin', origin: 'Dot agent', text: 'has taken 30 steps on “compare the three kettles” · $0.011 · plan so far · still working',
+        choices: [{ id: 'continue', label: 'continue' }, { id: 'takeover', label: 'take over' }, { id: 'stop', label: 'stop' }], safe: 'continue' }]]) {
+      const done = prompt(req);
+      await until(name, () => visible('#prompt'));
+      await sleep(SETTLE_MS);
+      await shoot(p + name);
+      press('Escape'); await done; await gone('#prompt');
+    }
+    // the settings page: a provider's models (priced, free, estimated), the step settings, plans & usage
+    providers._setBase('openrouter', { baseUrl: url + 'v1' });
+    providers.setMode('paid');
+    await keys.ready;
+    await providers.refresh('openrouter');
+    const now = Date.now();
+    usage.record({ at: now, provider: 'opencode', model: 'deepseek-v4-flash', feature: 'agent', inTokens: 182000, outTokens: 9100, usd: 0.0112,
+      charged: 0, list: 0.0112, allowance: 0.0084, billing: 'go', plan: true, profile: profile.id });
+    usage.record({ at: now, provider: 'commandcode', model: 'reflection/beam:free', feature: 'chat', inTokens: 2400, outTokens: 300, usd: 0, free: true, profile: profile.id });
+    usage.record({ at: now, provider: 'anthropic', model: 'claude-haiku-5-5', feature: 'chat', inTokens: 4200, outTokens: 600, usd: 0.0007, profile: profile.id });
+    const set = tabs.openSettings(), swv = tabs.viewOf(set).webContents;
+    await until('the settings page', () => !swv.isLoading() && swv.executeJavaScript(`document.fonts.ready.then(() => !!document.querySelector('#provList details'))`));
+    await swv.executeJavaScript(`(d => { d.open = true; return true; })([...document.querySelectorAll('#provList details')].find(d => d.querySelector('summary .label').textContent === 'OpenRouter'))`);
+    await until('the OpenRouter models', () => swv.executeJavaScript(`[...document.querySelectorAll('#provList .model .mid')].some(n => n.textContent === 'reflection/beam:free')`));
+    await swv.executeJavaScript(`[...document.querySelectorAll('#provList details')].find(d => d.open).scrollIntoView(); scrollBy(0, -12); true`);
+    await sleep(900);
+    await shoot(p + '29-settings-models');
+    for (const [name, hash] of [['30-settings-spending', 's-spending'], ['31-settings-usage', 's-usage']]) {
+      await swv.executeJavaScript(`loadUsage && loadUsage(); loadPlans && loadPlans(); document.getElementById('${hash}').scrollIntoView(); true`);
+      await sleep(900);
+      await shoot(p + name);
+    }
+    tabs.close(set);
+    providers._setBase('openrouter', null);
+    providers.setMode('free');
+  }
+
   /** Pass-4.5 scenes (17.14), first size only: profile menu, settings › profiles and start page, the start-page panel,
    * the paused strip (See), the takeover-request card, the ghost panel while paused. */
   async function pass45(p, web) {
@@ -309,7 +352,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await sleep(600);
       await shoot(p + '24-paused-strip');
       // the takeover-request card (the agent's own request_takeover)
-      const done = prompt({ kind: 'takeover', origin: 'Dot agent', text: 'needs you: sign in to example.com: no saved login',
+      const done = prompt({ kind: 'takeover', origin: 'Dot agent', text: 'needs you to sign in to example.com (no saved login)',
         choices: [{ id: 'takeover', label: 'take over' }, { id: 'later', label: 'later' }], safe: 'later' }, { timeoutMs: 0 });
       await until('the request card', () => visible('#prompt'));
       await sleep(SETTLE_MS);
@@ -332,7 +375,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
   const server = http.createServer((req, res) => {
     // pass-4 chat fake: a model list with prices and a streaming OpenAI-compatible reply (markdown with a code block)
-    if (req.url === '/v1/models') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ data: [{ id: 'dot-demo', pricing: { prompt: '0.000001', completion: '0.000004' } }] })); }
+    // pass 4.6: a free model (only ever "free") and one with no known price (an estimate, labelled so) beside the priced one
+    if (req.url === '/v1/models') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ data: [{ id: 'dot-demo', pricing: { prompt: '0.000001', completion: '0.000004' } }, { id: 'reflection/beam:free' }, { id: 'mystery-pro' }] })); }
     if (req.url === '/v1/chat/completions') {
       let body = ''; req.on('data', d => (body += d));
       return req.on('end', () => {
@@ -425,7 +469,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); }
       tabs.close(web);
     }
     return { scale, files };

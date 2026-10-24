@@ -149,7 +149,7 @@ function clean(c) {
     for (const k of ['provider', 'model', 'paused', 'error']) if (typeof m[k] === 'string') x[k] = m[k].slice(0, 300);
     for (const k of ['inTokens', 'outTokens']) if (num(m[k]) !== undefined) x[k] = num(m[k]);
     if (num(m.usd) !== undefined) x.usd = m.usd;
-    for (const k of ['est', 'free', 'stopped', 'cut']) if (m[k] === true) x[k] = true;
+    for (const k of ['est', 'free', 'plan', 'stopped', 'cut']) if (m[k] === true) x[k] = true; // plan: a subscription covered it (pass 4.6)
     messages.push(x);
   }
   return { id: c.id, title: short(c.title, MAX_TITLE) || 'chat', at: num(c.at) || 0, createdAt: num(c.createdAt) || num(c.at) || 0,
@@ -157,6 +157,11 @@ function clean(c) {
 }
 
 const chatUsd = c => c.messages.reduce((s, m) => s + (Number.isFinite(m.usd) ? m.usd : 0), 0);
+/** A chat's spend as the counters word it (usage.spendTag): {usd, planUsd, calls, freeCalls} over its costed replies. */
+function chatSpend(c) {
+  const costed = c.messages.filter(m => m.role === 'assistant' && Number.isFinite(m.usd) && (m.inTokens || m.outTokens || m.usd > 0));
+  return { usd: chatUsd(c), planUsd: costed.reduce((t, m) => t + (m.plan ? m.usd : 0), 0), calls: costed.length, freeCalls: costed.filter(m => m.free).length };
+}
 const pub = m => { const { context, ...rest } = m; return rest; }; // attached page text stays in main
 
 // ---- streaming HTTP ---------------------------------------------------------------------------------
@@ -182,10 +187,11 @@ async function httpError(res, sel, key) {
  * One streamed call. onText(delta) may return a promise (the cap gate pauses reading); returning false stops the stream.
  * @returns {Promise<{ inTokens:number|null, outTokens:number|null, stop:string }>}
  */
-async function stream({ sel, key, system, messages, signal, onText }) {
+async function stream({ sel, key, system, messages, signal, onText, session }) {
   const anth = sel.route === 'anthropic';
   const url = anth ? sel.e.messages : sel.e.chat;
-  const headers = { 'content-type': 'application/json', accept: 'text/event-stream' };
+  // session: this chat's id; OpenCode routes every request of one conversation by it (x-opencode-session, pass 4.6)
+  const headers = { 'content-type': 'application/json', accept: 'text/event-stream', ...P().sessionHeaders(sel.e, session) };
   if (anth) {
     headers['anthropic-version'] = '2023-06-01';
     if (key) headers['x-api-key'] = key;
@@ -197,7 +203,8 @@ async function stream({ sel, key, system, messages, signal, onText }) {
   let timer = null;
   const poke = () => { clearTimeout(timer); timer = setTimeout(() => idle.abort(), IDLE_MS); };
   const sig = AbortSignal.any([signal, idle.signal]);
-  const out = { inTokens: null, outTokens: null, stop: 'end_turn' };
+  const out = { inTokens: null, outTokens: null, stop: 'end_turn', reported: {} }; // reported: the provider's own cost numbers
+  const report = u => { try { Object.assign(out.reported, P().reportedCost(u)); } catch { /* cost info is optional */ } };
   try {
     poke();
     let res;
@@ -229,10 +236,11 @@ async function stream({ sel, key, system, messages, signal, onText }) {
           let text = '';
           if (anth) {
             if (j.type === 'error') throw fail('api', 'API error: ' + scrub((j.error && j.error.message) || 'stream failed', key).slice(0, 160));
-            if (j.type === 'message_start' && j.message && j.message.usage) out.inTokens = num(j.message.usage.input_tokens) ?? null;
+            if (j.type === 'message_start' && j.message && j.message.usage) { out.inTokens = num(j.message.usage.input_tokens) ?? null; report(j.message.usage); }
             if (j.type === 'content_block_delta' && j.delta && j.delta.type === 'text_delta') text = String(j.delta.text || '');
             if (j.type === 'message_delta') {
               if (j.usage && num(j.usage.output_tokens) !== undefined) out.outTokens = j.usage.output_tokens;
+              if (j.usage) report(j.usage);
               if (j.delta && j.delta.stop_reason) out.stop = j.delta.stop_reason;
             }
             if (j.type === 'message_stop') return out;
@@ -241,7 +249,12 @@ async function stream({ sel, key, system, messages, signal, onText }) {
             const c = Array.isArray(j.choices) ? j.choices[0] : null;
             if (c && c.delta && typeof c.delta.content === 'string') text = c.delta.content;
             if (c && c.finish_reason) out.stop = c.finish_reason === 'length' ? 'max_tokens' : c.finish_reason === 'content_filter' ? 'refusal' : 'end_turn';
-            if (j.usage) { out.inTokens = num(j.usage.prompt_tokens) ?? out.inTokens; out.outTokens = num(j.usage.completion_tokens) ?? out.outTokens; }
+            if (j.usage) { // reasoning counts as output: included in completion_tokens by OpenAI's rule, added when a server lists more apart
+              const done = num(j.usage.completion_tokens), why = num(j.usage.completion_tokens_details && j.usage.completion_tokens_details.reasoning_tokens) || 0;
+              out.inTokens = num(j.usage.prompt_tokens) ?? out.inTokens;
+              out.outTokens = done === undefined ? out.outTokens : done >= why ? done : done + why;
+              report(j.usage);
+            }
           }
           if (text && await onText(text) === false) return out;
         }
@@ -350,7 +363,7 @@ function create(c = {}) {
     return persist();
   }
 
-  const summary = c => ({ id: c.id, title: c.title, at: c.at, provider: c.provider, model: c.model, usd: chatUsd(c),
+  const summary = c => ({ id: c.id, title: c.title, at: c.at, provider: c.provider, model: c.model, usd: chatUsd(c), spend: chatSpend(c),
     count: c.messages.length, streaming: streams.has(c.id) });
 
   /** Summaries, newest first; query matches the title or any message text (case-insensitive). */
@@ -417,6 +430,9 @@ function create(c = {}) {
   }
   /** USD for tokens at this model's own prices (providers.costOf: $0 in Free mode, for free models and on this machine). */
   const costFor = (sel, inTokens, outTokens) => P().costOf({ provider: sel.id, model: sel.model, inTokens, outTokens, local: sel.local, mode: sel.freeTier ? 'free' : 'paid' });
+  /** providers.worth for a finished reply: {usd, free, plan, charged?, list?, allowance?, billing?} */
+  const worthOf = (sel, inTokens, outTokens, reported) => P().worth({ provider: sel.id, model: sel.model, inTokens, outTokens, local: sel.local,
+    mode: sel.freeTier ? 'free' : 'paid', reported: reported || {} });
 
   // ---- page context (@page, @tab n, @name) ----------------------------------------------------------
 
@@ -523,12 +539,12 @@ function create(c = {}) {
         paused = (hit && hit.cap) || 'spending';
         return false;
       };
-      let res = { inTokens: null, outTokens: null, stop: 'end_turn' };
+      let res = { inTokens: null, outTokens: null, stop: 'end_turn', reported: {} };
       let error = null, called = false;
       if (await gate()) {
         called = true;
         try {
-          res = await stream({ sel, key, system: SYSTEM, messages: wire, signal: ctrl.signal, async onText(d) {
+          res = await stream({ sel, key, system: SYSTEM, messages: wire, signal: ctrl.signal, session: chat.id, async onText(d) {
             if (reply.text.length + d.length > MAX_REPLY) { reply.cut = true; return false; }
             reply.text += d;
             emit('chat:delta', { chatId: chat.id, messageId: reply.id, text: d });
@@ -542,13 +558,19 @@ function create(c = {}) {
       est = res.inTokens == null || res.outTokens == null;
       inTokens = res.inTokens ?? (called && (reply.text || !error) ? estIn : 0); // nothing sent, or refused before a reply: nothing used
       outTokens = res.outTokens ?? estTokens(reply.text);
-      const c = sel.free ? 0 : costFor(sel, inTokens, outTokens);
+      // what it is worth: the provider's own list cost when it reports one (OpenCode), else this model's prices (pass 4.6)
+      const w = worthOf(sel, inTokens, outTokens, res.reported);
+      const c = w.usd, free = w.free || (sel.free && c === 0);
       usd = c;
-      Object.assign(reply, { usd: c, inTokens, outTokens, ...(est ? { est: true } : {}), ...(sel.free ? { free: true } : {}),
-        ...(sel.est ? { est: true } : {}) });
+      // a free model shows only "free": never a price, never an estimate
+      Object.assign(reply, { usd: c, inTokens, outTokens, ...(free ? { free: true } : (est || sel.est) && !res.reported.list ? { est: true } : {}),
+        ...(w.plan ? { plan: true } : {}) });
       if (inTokens || outTokens) {
-        try { usage.record({ at: Date.now(), provider: sel.id, model: sel.model, feature: 'chat', inTokens, outTokens, usd: c, chatId: chat.id, ...(prof ? { profile: prof.id } : {}) }); }
-        catch { /* spend tracking must not lose the reply */ }
+        try {
+          usage.record({ at: Date.now(), provider: sel.id, model: sel.model, feature: 'chat', inTokens, outTokens, usd: c, chatId: chat.id, ...(prof ? { profile: prof.id } : {}),
+            ...Object.fromEntries(['charged', 'list', 'allowance', 'billing'].filter(k => w[k] !== undefined).map(k => [k, w[k]])),
+            ...(w.plan ? { plan: true } : {}), ...(free ? { free: true } : {}) });
+        } catch { /* spend tracking must not lose the reply */ }
       }
       if (res.stop === 'max_tokens') reply.cut = true;
       if (paused) reply.paused = paused;
@@ -558,7 +580,7 @@ function create(c = {}) {
       const result = paused ? { ok: false, error: 'paused', message: `paused at the ${paused} spending cap · the partial reply is kept` }
         : error && error.code !== 'stopped' ? { ok: false, error: error.code || 'api', message: short(error.message, 300) }
         : { ok: true, ...(reply.stopped ? { stopped: true } : {}) };
-      return { ...result, chatId: chat.id, messageId: reply.id, usd, inTokens, outTokens, total: chatUsd(chat) };
+      return { ...result, chatId: chat.id, messageId: reply.id, usd, inTokens, outTokens, total: chatUsd(chat), ...(reply.plan ? { plan: true } : {}), ...(reply.free ? { free: true } : {}) };
     } catch (e) { // stopped while reading the attached pages: nothing was sent
       if (!chat.messages.length) chats = chats.filter(c => c !== chat);
       return e && e.code === 'stopped' ? { ok: false, error: 'stopped', message: 'stopped' } : { ok: false, error: 'internal', message: short(e && e.message, 200) };
@@ -759,17 +781,21 @@ if (require.main === module) {
       if (mode429) { res.writeHead(429, { 'content-type': 'application/json' }); return res.end('{"error":{"message":"slow down"}}'); }
       if (mode401) { res.writeHead(401, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: { message: 'key expired: ' + (req.headers['x-api-key'] || req.headers.authorization) } })); }
       if (body.stream_options && rejectOpts) { res.writeHead(422); return res.end('{"error":"extra field"}'); }
+      // a fake OpenCode: refuses a request without its conversation header, and reports the call's cost (pass 4.6)
+      const oc = req.url.startsWith('/oc/');
+      if (oc && !req.headers['x-opencode-session']) { res.writeHead(400, { 'content-type': 'application/json' }); return res.end(JSON.stringify(require('./test/real-keys').MISSING_SESSION)); }
+      const ocCost = /free/.test(body.model) ? { cost: 0, opencode: { billing_source: 'free', list_cost: 0, allowance: 0 } } : { cost: 0, opencode: { billing_source: 'go', list_cost: 0.0042, allowance: 0.0031 } };
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const w = s => res.write(s);
       if (req.url.endsWith('/messages')) {
         w('event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":1000}}}\n\n');
         for (const piece of ['Hel', 'lo **wor', 'ld**']) w(`event: content_block_delta\ndata: ${JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text: piece } })}\n\n`);
-        w('event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2000}}\n\n');
+        w(`event: message_delta\ndata: ${JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 2000, ...(oc ? ocCost : {}) } })}\n\n`);
         w('event: message_stop\ndata: {"type":"message_stop"}\n\n');
         return res.end();
       }
       for (const piece of ['Free ', 'answer']) w(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`);
-      if (body.stream_options) w('data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}\n\n');
+      if (body.stream_options) w(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, ...(oc ? { completion_tokens_details: { reasoning_tokens: 9 }, ...ocCost } : {}) } })}\n\n`);
       w('data: [DONE]\n\n');
       res.end();
     });
@@ -856,6 +882,34 @@ if (require.main === module) {
       assert.deepEqual(rejected.at(-1).slice(0, 2), ['anthropic', new URL(base).host]);
       assert.ok(!JSON.stringify([rejected, sent, r5]).includes(keyStore.anthropic), 'the key never leaks');
       mode401 = false;
+
+      // pass 4.6 · OpenCode: every streamed request carries x-opencode-session, one stable id per chat, on both routes; the
+      // reply is worth the provider's list cost and says "plan" when the Go plan paid; a free model is only ever free
+      realProviders._setBase('opencode', { baseUrl: base.replace('/v1', '/oc/openai/v1'), messagesUrl: base.replace('/v1', '/oc/anthropic/v1/messages') });
+      keyStore[realProviders.slotOf('opencode')] = 'oc-test-' + 'o'.repeat(30);
+      const raw400 = await fetch(base.replace('/v1', '/oc/openai/v1/chat/completions'), { method: 'POST', body: '{}' });
+      assert.deepEqual([raw400.status, (await raw400.json()).error.type], [400, 'MissingSessionID'], 'the fake refuses a request without the header');
+      const o1 = await handlers['chat:send']({ provider: 'opencode', model: 'deepseek-flash', text: 'hi' });
+      const o2 = await handlers['chat:send']({ chatId: o1.chatId, provider: 'opencode', model: 'claude-haiku-4-5', text: 'again' });
+      const o3 = await handlers['chat:send']({ provider: 'opencode', model: 'deepseek-flash', text: 'another chat' });
+      assert.ok(o1.ok && o2.ok && o3.ok, JSON.stringify([o1, o2, o3]));
+      const ocReqs = reqs.filter(q => q.url.startsWith('/oc/')).slice(-3);
+      assert.deepEqual(ocReqs.map(q => q.url.endsWith('/messages')), [false, true, false], 'both routes');
+      const sid = ocReqs.map(q => q.headers['x-opencode-session']);
+      assert.ok(sid[0] && sid[0] === sid[1] && sid[2] && sid[2] !== sid[0], 'one stable id per chat, another for another chat');
+      assert.ok(!reqs.filter(q => !q.url.startsWith('/oc/')).some(q => q.headers['x-opencode-session']), 'never sent to anyone else');
+      assert.deepEqual([o1.usd, o1.plan, o2.usd, o2.plan], [0.0042, true, 0.0042, true], 'worth = the list cost; the plan paid');
+      assert.equal(o1.outTokens, 14, 'reasoning listed apart counts as output');
+      const ocRec = spent.find(r => r.chatId === o1.chatId);
+      assert.deepEqual([ocRec.usd, ocRec.charged, ocRec.list, ocRec.allowance, ocRec.billing, ocRec.plan], [0.0042, 0, 0.0042, 0.0031, 'go', true], 'charged, list and allowance in the ledger');
+      const om = (await handlers['chat:get']({ id: o1.chatId })).chat;
+      assert.ok(om.messages.filter(m => m.role === 'assistant').every(m => m.plan === true && !m.est));
+      assert.deepEqual(om.spend, { usd: 0.0084, planUsd: 0.0084, calls: 2, freeCalls: 0 });
+      const of1 = await handlers['chat:send']({ provider: 'opencode', model: 'beam-free', text: 'free one' });
+      assert.deepEqual([of1.ok, of1.usd, of1.free, of1.plan], [true, 0, true, undefined]);
+      const fm = (await handlers['chat:get']({ id: of1.chatId })).chat.messages.at(-1);
+      assert.deepEqual([fm.free, fm.est, fm.usd], [true, undefined, 0], 'a free model: only "free", never an estimate');
+      realProviders._setBase('opencode', null);
 
       // a cap crossed mid-reply pauses on the cap card; stop keeps the partial reply
       trip = true; firstUsd = null; answer = 'stop';

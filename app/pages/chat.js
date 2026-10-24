@@ -42,8 +42,21 @@ function usd(v) {
   return '$' + v.toFixed(v < 1 ? 3 : 2);
 }
 const kTok = n => (n >= 10000 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n));
+// a free model shows only "free"; a paid one with no known price shows Dot's estimate, marked as one
 const per1M = m => (m.free ? 'free' : Number.isFinite(m.inPrice) && Number.isFinite(m.outPrice)
-  ? `${m.priceSource === 'est' ? 'est. ' : ''}$${+m.inPrice.toFixed(3)}/$${+m.outPrice.toFixed(3)}` : '');
+  ? `${m.priceSource === 'est' ? '≈' : ''}$${+m.inPrice.toFixed(3)}/$${+m.outPrice.toFixed(3)}${m.priceSource === 'est' ? ' estimated' : ''}` : '');
+/** A spend as every counter says it (pass 4.6): "free" when every reply was free, "· plan" when a subscription paid. */
+function spendText(t) {
+  if (!t || !(t.usd > 0)) return t && t.calls > 0 && t.freeCalls === t.calls ? 'free' : usd(t ? t.usd || 0 : 0);
+  const pl = t.planUsd || 0;
+  return usd(t.usd) + (pl > 0 ? (pl >= t.usd - 1e-12 ? ' · plan' : ` · ${usd(pl)} plan`) : '');
+}
+/** The messages' spend: {usd, planUsd, calls, freeCalls} over the replies that cost or used something. */
+function spendOf(msgs) {
+  const costed = msgs.filter(m => m.role === 'assistant' && Number.isFinite(m.usd) && (m.inTokens || m.outTokens || m.usd > 0));
+  return { usd: costed.reduce((t, m) => t + m.usd, 0), planUsd: costed.reduce((t, m) => t + (m.plan ? m.usd : 0), 0),
+    calls: costed.length, freeCalls: costed.filter(m => m.free).length };
+}
 function ago(at) {
   const s = Math.max(0, (Date.now() - at) / 1000);
   return s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : Math.floor(s / 86400) + 'd';
@@ -152,8 +165,8 @@ function metaOf(m) {
   if (m.streaming) return [m.model, 'answering…'].filter(Boolean).join(' · ');
   const bits = [m.model];
   if (m.inTokens || m.outTokens) bits.push(`${kTok(m.inTokens || 0)} in · ${kTok(m.outTokens || 0)} out`);
-  bits.push(m.free ? 'free · $0' : usd(m.usd || 0));
-  if (m.est && !m.free) bits.push('est.');
+  bits.push(m.free ? 'free' : usd(m.usd || 0) + (m.plan ? ' · plan' : '')); // free: never a price; plan: a subscription paid
+  if (m.est && !m.free) bits.push('estimated');
   return bits.filter(Boolean).join(' · ');
 }
 function noteOf(m) {
@@ -197,7 +210,7 @@ function renderLog() {
 }
 function renderSpend() {
   // each message at its own model's prices (a chat may switch models), as main recorded it
-  $('spend').textContent = usd(S.messages.reduce((s, m) => s + (Number.isFinite(m.usd) ? m.usd : 0), 0));
+  $('spend').textContent = spendText(spendOf(S.messages));
 }
 const near = () => { const l = $('log'); return l.scrollHeight - l.scrollTop - l.clientHeight < 80; };
 
@@ -231,7 +244,7 @@ function renderList() {
   if (!S.chats.length) { ul.replaceChildren(el('li', 'none', $('search').value ? 'no chat matches' : 'no chats yet')); return; }
   ul.replaceChildren(...S.chats.map(c => {
     const open = button(null, 'item', null, () => openChat(c.id));
-    open.append(el('span', 'name', c.title), el('span', 'sub mono', `${ago(c.at)} · ${usd(c.usd)}`));
+    open.append(el('span', 'name', c.title), el('span', 'sub mono', `${ago(c.at)} · ${c.spend ? spendText(c.spend) : usd(c.usd)}`));
     if (c.id === S.chatId) open.setAttribute('aria-current', 'true');
     const ren = button('rename', 'act mono', 'Rename ' + c.title, () => renameRow(li, c));
     const del = button('delete', 'act mono', 'Delete ' + c.title, async () => {

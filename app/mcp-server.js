@@ -589,7 +589,7 @@ async function selfCheck() {
     // request_takeover: a card with the agent's name; the call returns at hand back
     const rq = b.tool('request_takeover', { reason: 'a CAPTCHA on shop.test', id });
     for (let i = 0; i < 100 && !log.cards.length; i++) await sleep(10);
-    assert.deepEqual([log.cards[0].kind, log.cards[0].origin, log.cards[0].text], ['takeover', 'test-agent', 'needs you: a CAPTCHA on shop.test']);
+    assert.deepEqual([log.cards[0].kind, log.cards[0].origin, log.cards[0].text], ['takeover', 'test-agent', 'needs you · a CAPTCHA on shop.test']);
     assert.equal(takeover.list(PROFILE)[0].why, 'request');
     await takeover.handBack(PROFILE, {});
     const rr = await rq;

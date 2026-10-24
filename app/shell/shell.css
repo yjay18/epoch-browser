@@ -260,7 +260,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .foot:empty { display: none; }
 
 /* ---------- start page panel: the agent panel's look, one row per setting ---------- */
-.agent.start { z-index: 3; }
+.agent.start { z-index: 3; width: min(600px, calc(100% + 2px)); } /* wide enough that the seven /pull choices fit one line */
 #startBody { margin-top: 8px; }
 .sp-row { display: flex; align-items: center; gap: 12px; padding: 4px 0; }
 .sp-row .l { flex: none; width: 11ch; color: var(--muted); white-space: nowrap; }
@@ -269,13 +269,20 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .sp-row .num.unset { color: var(--muted); }
 .sp-chip, .sp-reset { height: 22px; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 5px; background: none; color: var(--muted); font: 11px var(--mono); }
 .sp-chip:hover, .sp-reset:hover { color: var(--fg); }
-.sp-chip[aria-pressed="true"] { color: var(--accent); border-color: rgba(255,106,43,.55); }
+.sp-chip[aria-pressed="true"] { color: var(--accent); border-color: rgba(255,106,43,.55); background: rgba(255,106,43,.12); } /* the current choice, filled */
 .sp-reset { flex: none; border-color: transparent; }
 .sw { width: 18px; height: 18px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; }
 .sw[aria-pressed="true"] { outline: 1.5px solid var(--fg); outline-offset: 2px; }
 #startPanel input[type="range"] { flex: 1; width: auto; min-width: 80px; height: 16px; accent-color: var(--accent); }
 #startPanel input[type="range"]:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 2px; }
 #startPanel .msg { color: var(--muted); }
+#startFoot { padding: 10px 0 0; margin-top: 6px; border-top: 1px solid var(--line); } /* flush with the rows above */
+/* on/off switch: a track with one dot, as on dot://settings (Settings › Profiles › lock) */
+#startPanel input.switch { appearance: none; margin: 0; flex: none; width: 32px; height: 18px; border-radius: 9px; position: relative;
+  border: 1px solid var(--line-strong); background: rgba(255,255,255,.04); cursor: pointer; }
+#startPanel input.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+#startPanel input.switch:checked { border-color: rgba(255,106,43,.55); background: rgba(255,106,43,.12); }
+#startPanel input.switch:checked::after { left: 17px; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 
 /* While a card waits for an answer it is the panel's only state: no "working" pulse under it. */
 .confirm:not([hidden]) ~ .out { display: none; }

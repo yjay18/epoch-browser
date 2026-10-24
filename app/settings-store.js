@@ -16,7 +16,8 @@ const DEFAULTS = Object.freeze({
   chat: { retention: '7d' },                                    // chat-store RETENTIONS
   ghost: { cap: 4, session: 'space' },                          // cap: ghost tabs per task for Dot's own agents; session: space|isolated
   vault: { enabled: true, onepassword: false },                 // enabled: offer to save logins; onepassword: ask the op CLI
-  bookmarks: { bar: false }                                     // show the bookmarks bar under the shell bar
+  bookmarks: { bar: false },                                    // show the bookmarks bar under the shell bar
+  agent: { steps: 100, checkIn: 30 }                            // pass 4.6: /do's step cap (model calls; pauses, never ends) and check-in every N (0 = off)
 });
 const ENGINES = {
   duckduckgo: 'https://duckduckgo.com/?q=%s',
@@ -112,7 +113,11 @@ const VALIDATE = {
     return { cap: int(v.cap, 1, 16, 'ghost tab cap'), session: oneOf(v.session, ['space', 'isolated'], 'session') };
   },
   vault(v) { v = withDefaults('vault', v); return { enabled: bool(v.enabled, 'enabled'), onepassword: bool(v.onepassword, 'onepassword') }; },
-  bookmarks(v) { v = withDefaults('bookmarks', v); return { bar: bool(v.bar, 'bar') }; }
+  bookmarks(v) { v = withDefaults('bookmarks', v); return { bar: bool(v.bar, 'bar') }; },
+  agent(v) {
+    v = withDefaults('agent', v);
+    return { steps: int(v.steps, 10, 1000, 'step cap'), checkIn: v.checkIn === 0 ? 0 : int(v.checkIn, 5, 1000, 'check-in (0 = off)') };
+  }
 };
 
 /** @returns {{ok:true, value}|{ok:false, error:'bad-input', message:string}} prev: the key's current value */
@@ -401,6 +406,11 @@ if (require.main === module) {
     bad('vault', { enabled: 'yes', onepassword: false }); bad('vault', { enabled: true, onepassword: 1 });
     assert.deepStrictEqual(set('bookmarks', { bar: true }).value, { bar: true });
     bad('bookmarks', { bar: 'on' }); bad('bookmarks', []);
+    assert.deepStrictEqual(get('agent'), { steps: 100, checkIn: 30 }, 'pass 4.6: a 100-step cap, a check-in every 30');
+    assert.deepStrictEqual(set('agent', { steps: 250 }).value, { steps: 250, checkIn: 30 });
+    assert.deepStrictEqual(set('agent', { steps: 10, checkIn: 0 }).value, { steps: 10, checkIn: 0 }, '0 = no check-ins');
+    for (const v of [{ steps: 9 }, { steps: 1001 }, { steps: 50.5 }, { checkIn: 3 }, { checkIn: -1 }, { checkIn: '30' }]) bad('agent', v);
+    set('agent', { steps: 100, checkIn: 30 });
     assert.strictEqual(seen.length > 5, true);
     off();
     const n = seen.length; set('ai', { provider: 'anthropic', model: '', baseUrl: '' }); assert.strictEqual(seen.length, n);

@@ -43,16 +43,24 @@
       <p class="facts mono"><span class="cost"></span><span class="space"></span><span class="iso"></span></p>
       <p class="paused mono" hidden></p>
     </div>
+    <!-- while paused: an optional note that goes with the hand-back (Enter hands back too) -->
     <form class="hand" hidden>
       <input class="field" type="text" maxlength="1000" placeholder="note for the agent (optional)" aria-label="Note for the agent, sent with the hand-back" autocomplete="off" spellcheck="false">
-      <button class="btn small" data-act="hand" type="submit">hand back</button>
     </form>
+    <!-- first the one thing to do (take over, or hand back), then how you take over (pause or see), then peek -->
     <div class="actions">
-      <button class="btn small" data-act="peek" type="button">peek</button>
-      <button class="btn small" data-act="take" type="button" title="pause the agent and drive this tab yourself, then hand back">take over</button>
-      <label class="see" title="pause, and let the agent see what you do · passwords and payment fields are never recorded"><input type="checkbox" data-act="see"><span class="mono">see</span></label>
+      <button class="btn small primary" data-act="take" type="button" title="pause the agent and drive this tab yourself, then hand back">take over</button>
+      <button class="btn small primary" data-act="hand" type="button" hidden>hand back</button>
+      <div class="seg mono" role="group" aria-label="How you take over">
+        <button type="button" data-mode="pause" aria-pressed="true" title="pause: you drive, the agent reads the page again at hand back">pause</button>
+        <button type="button" data-mode="see" aria-pressed="false" title="see: you drive, and the agent gets your clicks and typing at hand back · passwords and payment fields are never recorded">see</button>
+      </div>
+      <button class="btn small quiet" data-act="peek" type="button">peek</button>
+    </div>
+    <!-- ending the task: secondary, apart from the rest -->
+    <div class="ends">
       <button class="btn small quiet" data-act="keep" type="button" title="the page becomes one of your tabs and the agent's task ends">keep this tab, end task</button>
-      <button class="btn small quiet" data-act="stop" type="button">stop</button>
+      <button class="btn small quiet" data-act="stop" type="button" title="end the agent's task and close its ghost tab">stop</button>
     </div>
   </li>
 </template>

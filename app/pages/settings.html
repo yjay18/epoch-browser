@@ -74,7 +74,7 @@
         <div><select id="spWeather" class="field mono" data-key="weather"></select></div>
         <label class="k" for="spCar">car</label>
         <div><select id="spCar" class="field mono" data-key="car"></select></div>
-        <label class="k" for="spPull">cursor effect</label>
+        <label class="k" for="spPull" title="cursor effect">pull · cursor</label>
         <div><select id="spPull" class="field mono" data-key="pull"></select></div>
         <label class="k" for="spSpeed">speed</label>
         <div class="range"><input id="spSpeed" type="range" data-key="speed"><output id="spSpeedV" class="sub mono" for="spSpeed"></output></div>
@@ -191,13 +191,24 @@
       </form>
       <p class="sub note">at a cap the task or chat pauses, a notification and a card ask: continue (raise cap) · take over (pause it, you drive, then hand back) · stop</p>
       <p class="status" id="st-caps" aria-live="polite"></p>
+
+      <h3>long tasks · this profile</h3>
+      <form id="stepsForm" class="grid caps">
+        <label class="k" for="agentSteps">step cap</label>
+        <div class="money"><input id="agentSteps" class="field mono num" type="number" min="10" max="1000" step="1"><span class="sub">model calls per /do task, 10 to 1000 · reaching it pauses the task: continue (+50 steps) · take over · stop</span></div>
+        <label class="k" for="agentCheckIn">check in every</label>
+        <div class="money"><input id="agentCheckIn" class="field mono num" type="number" min="0" max="1000" step="1"><span class="sub">steps · a card and a notification with what it has spent; the agent keeps working · 0 = never</span></div>
+        <span></span>
+        <div class="actions"><button class="btn" type="submit">save</button></div>
+      </form>
+      <p class="status" id="st-steps" aria-live="polite"></p>
     </div>
   </section>
 
   <section id="s-usage" aria-labelledby="h-usage">
     <h2 id="h-usage"><span class="n">09</span>plans &amp; usage</h2>
     <div class="body">
-      <p class="lede">what each plan allows, and what Dot itself has spent · nothing is fetched from providers</p>
+      <p class="lede">what each plan allows, and what Dot has spent · a plan whose provider reports its own usage (OpenCode) counts that · spend tagged “plan” was covered by a subscription</p>
       <ul id="plans" class="rows"></ul>
       <p id="noPlans" class="empty" hidden>no plans</p>
       <div class="inline">

@@ -293,7 +293,7 @@ function renderSearch() {
 
 // ---------- 3. start page (the first command source, 17.8) ----------
 // Every value goes to main, which checks it against the options it read from a home tab; nothing here runs on the page.
-const SP_LABEL = { time: 'time', weather: 'weather', car: 'car', pull: 'cursor effect', speed: 'speed', depth: 'depth', dot: 'dot size',
+const SP_LABEL = { time: 'time', weather: 'weather', car: 'car', pull: 'pull (cursor effect)', speed: 'speed', depth: 'depth', dot: 'dot size',
   force: 'full version', accent: 'accent' };
 const SP_SELECTS = [['spTime', 'time'], ['spWeather', 'weather'], ['spCar', 'car'], ['spPull', 'pull']];
 const SP_RANGES = [['spSpeed', 'speed'], ['spDepth', 'depth'], ['spDot', 'dot']];
@@ -447,7 +447,7 @@ async function revoke(origin, perm, name) {
 const CUSTOM = 'custom';
 const DAY = 86400000;
 const MAX_MODELS = 80;
-const SRC = { provider: 'from provider', 'pricing-page': 'pricing page', est: 'est.', manual: 'set by you' };
+const SRC = { provider: 'from provider', 'pricing-page': 'pricing page', est: 'estimated', manual: 'set by you' };
 
 /** ai:providers -> presets, each with its cached models [{id, free, inPrice, outPrice, priceSource, source?, at?}], at, source, rec. */
 function normProviders(r) {
@@ -697,9 +697,8 @@ function modelsBlock(p) {
   return el('div', 'mblock', null, ...kids);
 }
 function priceText(p, m) {
-  if (shownFree(p, m)) return '$0';
-  const i = num(m.inPrice), o = num(m.outPrice);
-  return i == null && o == null ? 'no price yet' : `${per1M(i)} · ${per1M(o)}`;
+  const i = num(m.inPrice), o = num(m.outPrice), e = m.priceSource === 'est' ? '≈' : ''; // an estimate reads as one
+  return i == null && o == null ? 'no price yet' : `${e}${per1M(i)} · ${e}${per1M(o)}`;
 }
 function sourceTag(m) {
   if (!Object.hasOwn(SRC, m.priceSource)) return null;
@@ -708,8 +707,9 @@ function sourceTag(m) {
   return t;
 }
 function modelRow(p, m) {
+  const free = shownFree(p, m); // a free model shows only "free": never a price, never an estimate (pass 4.6)
   const li = el('li', 'model', null, el('span', 'mid mono', m.id), p.rec.has(m.id) ? el('span', 'badge', 'recommended') : null,
-    shownFree(p, m) ? el('span', 'badge free', 'free') : null, el('span', 'price mono', priceText(p, m)), sourceTag(m));
+    free ? el('span', 'badge free', 'free') : null, free ? null : el('span', 'price mono', priceText(p, m)), free ? null : sourceTag(m));
   li.append(button('edit', 'btn quiet small', `Set the price of ${m.id} by hand`, () => openOverride(p, m, li)));
   return li;
 }
@@ -851,6 +851,12 @@ const RESETS = [['monthly', 'resets monthly'], ['weekly', 'resets weekly'], ['no
 const CURRENCIES = [['EUR', 'EUR'], ['USD', 'USD']];
 const FEATURES = { chat: 'chat', agent: 'agents', 'price-lookup': 'price lookups' };
 const usdOf = v => (typeof v === 'number' ? v : v && typeof v.usd === 'number' ? v.usd : 0);
+/** A spend as every counter says it (pass 4.6): "free" when every call was free, "· plan" when a subscription paid. */
+function spendText(v) {
+  const u = usdOf(v), pl = v && typeof v === 'object' && num(v.planUsd) > 0 ? v.planUsd : 0;
+  if (u === 0 && v && v.calls > 0 && v.freeCalls === v.calls) return 'free';
+  return money(u) + (pl > 0 ? (pl >= u - 1e-9 ? ' · plan' : ` · ${money(pl)} plan`) : '');
+}
 const kTok = n => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n));
 const tokensOf = v => (v && num(v.inTokens) != null && num(v.outTokens) != null ? `${kTok(v.inTokens)} in · ${kTok(v.outTokens)} out` : '');
 
@@ -880,7 +886,7 @@ function planMeter(p) {
   const fill = el('span', 'fill');
   fill.style.width = (used * 100).toFixed(1) + '%'; // CSSOM, allowed by the CSP (no inline style attribute)
   return el('div', 'meter' + (warn ? ' warn' : ''), null, el('span', 'track', null, fill),
-    el('span', 'sub mono', `${money(left, c)} left of ${money(a, c)} · ${Math.round(used * 100)}% used${warn ? ' · nearly out' : ''}`));
+    el('span', 'sub mono', `${money(left, c)} left of ${money(a, c)} · ${Math.round(used * 100)}% used${p.reported ? ' · as the provider reports' : ''}${warn ? ' · nearly out' : ''}`));
 }
 function wirePlans() {
   $('plansSave').addEventListener('click', async () => {
@@ -904,7 +910,7 @@ async function loadUsage() {
   const mine = r.profile && typeof r.profile === 'object' ? r.profile.month : null; // pass 4.5: this profile's share
   const top = [['today', r.today], ['this month', r.month], ['this session', r.session],
     [S.profiles.length > 1 && S.me ? `${S.me.name} · this month` : null, mine]].filter(([k, v]) => k && v != null);
-  $('spendTop').replaceChildren(...top.map(([k, v]) => el('div', 'stat', null, el('dt', null, k), el('dd', null, money(usdOf(v))),
+  $('spendTop').replaceChildren(...top.map(([k, v]) => el('div', 'stat', null, el('dt', null, k), el('dd', null, spendText(v)),
     tokensOf(v) ? el('dd', 'sub', tokensOf(v)) : null)));
   const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
   const groups = [['byProvider', obj(r.byProvider), k => (presetById(k) || {}).label || k],
@@ -912,8 +918,8 @@ async function loadUsage() {
     ['byFeature', { chat: 0, agent: 0, 'price-lookup': 0, ...obj(r.byFeature) }, k => FEATURES[k] || k],
     ['byProfile', obj(r.byProfile), k => { const p = S.profiles.find(x => x.id === k); return p ? p.name : S.profiles.length ? 'a deleted profile' : k; }]];
   for (const [id, data, name] of groups) {
-    const rows = Object.entries(data).map(([k, v]) => [k, usdOf(v)]).sort((a, b) => b[1] - a[1]).slice(0, 12);
-    $(id).replaceChildren(...(rows.length ? rows.flatMap(([k, u]) => [el('dt', null, name(k)), el('dd', null, money(u))])
+    const rows = Object.entries(data).map(([k, v]) => [k, usdOf(v), v]).sort((a, b) => b[1] - a[1]).slice(0, 12);
+    $(id).replaceChildren(...(rows.length ? rows.flatMap(([k, , v]) => [el('dt', null, name(k)), el('dd', null, spendText(v))])
       : [el('dt', null, 'nothing yet')]));
   }
 }
@@ -1053,8 +1059,26 @@ function renderAbout(a) {
   $('about').replaceChildren(...rows.filter(([, v]) => v).flatMap(([k, v]) => [el('dt', null, k), el('dd', null, String(v))]));
 }
 
+// ---------- 8b. long tasks (pass 4.6): /do's step cap and check-ins, this profile's ----------
+const STEP_DEFAULTS = { steps: 100, checkIn: 30 };
+function renderSteps() {
+  const a = { ...STEP_DEFAULTS, ...(S.settings.agent && typeof S.settings.agent === 'object' ? S.settings.agent : {}) };
+  if (document.activeElement !== $('agentSteps')) $('agentSteps').value = a.steps;
+  if (document.activeElement !== $('agentCheckIn')) $('agentCheckIn').value = a.checkIn;
+}
+function wireSteps() {
+  $('stepsForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const steps = Number($('agentSteps').value), checkIn = $('agentCheckIn').value.trim() === '' ? 0 : Number($('agentCheckIn').value);
+    if (!Number.isInteger(steps) || steps < 10 || steps > 1000) { say('steps', 'the step cap is a whole number from 10 to 1000', 'note'); $('agentSteps').focus(); return; }
+    if (!Number.isInteger(checkIn) || (checkIn !== 0 && (checkIn < 5 || checkIn > 1000))) { say('steps', 'check in every 5 to 1000 steps, or 0 for never', 'note'); $('agentCheckIn').focus(); return; }
+    const r = await save('agent', { steps, checkIn }, 'steps', `✓ /do pauses after ${steps} steps · ${checkIn ? `checks in every ${checkIn}` : 'no check-ins'}`);
+    if (r.ok) { S.settings.agent = r.value || { steps, checkIn }; renderSteps(); }
+  });
+}
+
 const RENDER = { search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi,
-  chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks };
+  chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, agent: renderSteps };
 
 async function start() {
   if (!api) { $('settings').replaceChildren(el('p', 'empty', 'settings open only inside dot')); return; }
@@ -1069,7 +1093,7 @@ async function start() {
   // pass 4.5: settings:get names this window's profile and its spaces; the lists below refresh themselves
   if (r.profile && typeof r.profile.id === 'string') { S.me = { ...r.profile, current: true }; S.profiles = [S.me]; renderProfiles(); }
   S.spaces = normSpaces(r.spaces);
-  buildEngines(); wireProfiles(); wireStartPage(); wireDownloads(); wireAi(); wireCaps(); wirePlans(); wireSections();
+  buildEngines(); wireProfiles(); wireStartPage(); wireDownloads(); wireAi(); wireCaps(); wireSteps(); wirePlans(); wireSections();
   wireClear(); fillClearSpaces();
   $('blockOn').addEventListener('change', e => setBlocker({ enabled: e.target.checked }, e.target.checked ? '✓ blocking ads and trackers' : '✓ blocking is off'));
   renderAbout(r.about || {});

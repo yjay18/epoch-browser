@@ -21,8 +21,13 @@ const MAX_ROWS = 20000;
 const SAVE_MS = 1000;
 const MAX_CAP = 100000;     // USD
 
-/** @typedef {{ at:number, provider:string, model:string, feature:string, inTokens:number, outTokens:number, usd:number, profile:string, taskId?:string, chatId?:string }} Spend
- *  profile: the spending profile's id (a pass-4 row without one counts as 'default', the migrated profile) */
+/** @typedef {{ at:number, provider:string, model:string, feature:string, inTokens:number, outTokens:number, usd:number, profile:string, taskId?:string, chatId?:string,
+ *   charged?:number, list?:number, allowance?:number, billing?:string, plan?:true, free?:true }} Spend
+ *  profile: the spending profile's id (a pass-4 row without one counts as 'default', the migrated profile)
+ *  usd: what the call is WORTH (the provider's list cost when it reports one, else the price table): counters and caps count it.
+ *  pass 4.6, only when the provider reports them: charged (what it billed), list (its list cost), allowance (what it took
+ *  from a subscription's allowance), billing (its billing source, e.g. "go"); plan: billed nothing, a plan covered it;
+ *  free: a free model, Free mode or this machine. Older rows simply lack them. */
 const LEGACY_PROFILE = 'default';
 const PROFILE_ID = /^[a-z0-9]{1,32}$/;
 
@@ -66,11 +71,15 @@ function toRow(s, fallbackProfile = LEGACY_PROFILE) {
   if (!s || typeof s !== 'object' || !FEATURES.includes(s.feature)) return null;
   const r = {
     at: nonNeg(s.at, 1e15) ?? Date.now(), provider: label(s.provider) || 'unknown', model: label(s.model), feature: s.feature,
-    inTokens: Math.round(nonNeg(s.inTokens, 1e9) ?? 0), outTokens: Math.round(nonNeg(s.outTokens, 1e9) ?? 0), usd: round(nonNeg(s.usd, 1e6) ?? 0),
+    inTokens: Math.round(nonNeg(s.inTokens, 1e9) ?? 0), outTokens: Math.round(nonNeg(s.outTokens, 1e9) ?? 0), usd: round(nonNeg(s.usd, 1e6) ?? 0, 9), // 9 places: one OpenCode call can be worth $0.00001305
     profile: profileId(s.profile) || fallbackProfile
   };
   if (label(s.taskId)) r.taskId = label(s.taskId);
   if (label(s.chatId)) r.chatId = label(s.chatId);
+  for (const k of ['charged', 'list', 'allowance']) if (nonNeg(s[k], 1e6) != null) r[k] = round(s[k], 9);
+  if (typeof s.billing === 'string' && /^[\w.-]{1,32}$/.test(s.billing)) r.billing = s.billing;
+  if (s.plan === true) r.plan = true;
+  if (s.free === true && r.usd === 0) r.free = true;
   return r;
 }
 function validCaps(c, base = DEFAULT_CAPS) {
@@ -144,12 +153,25 @@ function flush() {
 const saveSoon = () => { dirty = true; if (file && !saveTimer) { saveTimer = setTimeout(flush, SAVE_MS); saveTimer.unref?.(); } };
 
 // ---- counters ----
+// planUsd: the part of usd a subscription covered (shown "· plan"); freeCalls: calls on free models (all free = "free")
 const sum = rows => {
-  const t = { usd: 0, inTokens: 0, outTokens: 0, calls: rows.length };
-  for (const r of rows) { t.usd += r.usd; t.inTokens += r.inTokens; t.outTokens += r.outTokens; }
-  t.usd = round(t.usd);
+  const t = { usd: 0, inTokens: 0, outTokens: 0, calls: rows.length, planUsd: 0, freeCalls: 0 };
+  for (const r of rows) { t.usd += r.usd; t.inTokens += r.inTokens; t.outTokens += r.outTokens; if (r.plan) t.planUsd += r.usd; if (r.free) t.freeCalls++; }
+  t.usd = round(t.usd, 9); t.planUsd = round(t.planUsd, 9);
   return t;
 };
+const money3 = n => (n === 0 ? '$0' : n < 0.001 ? '<$0.001' : n < 1 ? '$' + +n.toFixed(3) : '$' + n.toFixed(2));
+/**
+ * The words every counter, card and usage view uses for a spend: "free" when every call was on a free model, a plan tag
+ * when a subscription covered it ("$0.011 · plan", or "$0.05 · $0.011 plan" when only part was), else the amount. Pure.
+ * @param {{usd?:number, planUsd?:number, calls?:number, freeCalls?:number}} t
+ */
+function spendTag(t = {}) {
+  const usd = Number(t.usd) || 0, plan = Number(t.planUsd) || 0;
+  if (usd === 0 && t.calls > 0 && t.freeCalls === t.calls) return 'free';
+  if (!(plan > 0)) return money3(usd);
+  return plan >= usd - 1e-9 ? `${money3(usd)} · plan` : `${money3(usd)} · ${money3(plan)} plan`;
+}
 const since = t => state.spend.filter(r => r.at >= t);
 
 /**
@@ -218,19 +240,26 @@ function updateSoon() {
 }
 
 // ---- plans ----
+/**
+ * What a plan has used, in USD: a row the provider reported an allowance for counts that allowance (what it took from the
+ * subscription, pass 4.6); any other row counts what it is worth (Dot's own count). reported: some rows were the provider's.
+ */
 function planSpentUsd(id, reset, now) {
-  if (reset === 'none') return state.lifetime[id] || 0;
-  const from = reset === 'weekly' ? now - 7 * DAY : startOfMonth(now);
-  return sum(state.spend.filter(r => r.provider === id && r.at >= from)).usd;
+  const from = reset === 'none' ? -Infinity : reset === 'weekly' ? now - 7 * DAY : startOfMonth(now);
+  const rows = state.spend.filter(r => r.provider === id && r.at >= from);
+  const reported = rows.some(r => r.allowance !== undefined);
+  // reset 'none': lifetime totals outlive the 100-day log; the log's own rows say how much of it the provider reported
+  const own = reset === 'none' ? Math.max(0, (state.lifetime[id] || 0) - sum(rows).usd) : 0;
+  return { usd: own + rows.reduce((t, r) => t + (r.allowance !== undefined ? r.allowance : r.usd), 0), reported };
 }
-/** { [provider]: { allowance, currency, reset, warnAt, spent, remaining, used (0–1), warn } } in each plan's currency. */
+/** { [provider]: { allowance, currency, reset, warnAt, spent, remaining, used (0–1), warn, reported } } in each plan's currency. */
 function plans(now = Date.now()) {
   const out = {};
   for (const [id, p] of Object.entries(state.plans)) {
-    const usd = planSpentUsd(id, p.reset, now);
+    const { usd, reported } = planSpentUsd(id, p.reset, now);
     const spent = round(p.currency === 'EUR' ? usd * state.rate : usd, 4);
     const used = p.allowance > 0 ? spent / p.allowance : 0;
-    out[id] = { ...p, spent, remaining: round(p.allowance - spent, 4), used: round(used, 4), warn: p.allowance > 0 && used >= p.warnAt };
+    out[id] = { ...p, spent, remaining: round(p.allowance - spent, 4), used: round(used, 4), warn: p.allowance > 0 && used >= p.warnAt, reported };
   }
   return out;
 }
@@ -300,7 +329,9 @@ async function capGate(q) {
   // Paused means paused: an unanswered card goes back in the queue (other cards get their turn) until the owner answers
   // or stops the task. 'later' is no choice, so only the card's own clock or an abort gives it.
   let choice;
-  do choice = await pc.prompt({ kind: 'cap', origin: q.origin || q.provider || 'Dot', text: `paused · ${what} · ${money(hit.spent)} spent`, choices, safe: 'later' }, { signal: q.signal });
+  const scope = hit.cap === 'task' ? totals({ by: 'task', id: q.taskId }) : hit.cap === 'month' ? totals({ by: 'provider', id: hit.provider }) : totals({ by: 'month' });
+  const spent = scope.planUsd > 0 ? spendTag(scope) : money(hit.spent); // a plan-covered spend says so
+  do choice = await pc.prompt({ kind: 'cap', origin: q.origin || q.provider || 'Dot', text: `paused · ${what} · ${spent} spent`, choices, safe: 'later' }, { signal: q.signal });
   while (choice === 'later' && !(q.signal && q.signal.aborted));
   if (choice === 'continue') { raise({ ...hit, taskId: q.taskId }, q.usd || 0); return 'continue'; }
   return choice === 'takeover' && q.kind === 'agent' ? 'takeover' : 'stop';
@@ -336,7 +367,7 @@ function register(c) {
   }, 'both');
 }
 
-module.exports = { DEFAULT_CAPS, DEFAULT_PLANS, USD_EUR, FEATURES, init, flush, record, totals, breakdown, profileSummary, plans, caps, checkCap, raise, capGate, report, register };
+module.exports = { DEFAULT_CAPS, DEFAULT_PLANS, USD_EUR, FEATURES, init, flush, record, totals, breakdown, profileSummary, plans, caps, checkCap, raise, capGate, report, register, spendTag };
 
 // node usage.js : counters, windows, caps + the pause flow (fake ctx), plans + EUR, persistence. Temp dir only.
 if (require.main === module) {
@@ -369,7 +400,7 @@ if (require.main === module) {
       assert.equal(totals({ by: 'provider', id: 'groq' }).calls, 0, 'provider totals are this month');
       assert.deepEqual(Object.keys(breakdown('feature')).sort(), ['agent', 'chat']);
       assert.equal(breakdown('model')['claude-haiku-5-5'].inTokens, 1000);
-      assert.deepEqual(Object.keys(totals({ by: 'bogus' })).sort(), ['calls', 'inTokens', 'outTokens', 'usd']);
+      assert.deepEqual(Object.keys(totals({ by: 'bogus' })).sort(), ['calls', 'freeCalls', 'inTokens', 'outTokens', 'planUsd', 'usd']);
 
       // caps: per task (agent only), month per provider, whole browser; >= the limit pauses
       assert.equal(checkCap({ kind: 'agent', taskId: 't1', provider: 'anthropic', usd: 0.1 }), null);
@@ -424,6 +455,23 @@ if (require.main === module) {
       record({ provider: 'opencode', model: 'm', feature: 'agent', usd: 1 });
       assert.equal(notes.filter(n => /plan usage/.test(n.title)).length, warns, 'warned once per period');
       assert.equal(warns, 1);
+      // pass 4.6: a call the provider says a plan covered counts what it is worth (its list cost), tagged "plan"; the plan's
+      // usage counts the allowance the provider took; charged, list and allowance stay in the ledger row
+      const ocBefore = plans().opencode.spent;
+      const pr = record({ provider: 'opencode', model: 'deepseek-flash', feature: 'chat', inTokens: 35, outTokens: 13, usd: 0.00001305,
+        charged: 0, list: 0.00001305, allowance: 0.00000979, billing: 'go', plan: true, chatId: 'oc1' });
+      assert.deepEqual([pr.charged, pr.list, pr.allowance, pr.billing, pr.plan], [0, 0.00001305, 0.00000979, 'go', true]);
+      assert.equal(totals({ by: 'chat', id: 'oc1' }).planUsd, 0.00001305);
+      record({ provider: 'opencode', model: 'deepseek-flash', feature: 'agent', inTokens: 9e5, outTokens: 1e5, usd: 1, charged: 0, list: 1, allowance: 0.75, billing: 'go', plan: true });
+      assert.equal(round(plans().opencode.spent - ocBefore, 4), round(0.75 * USD_EUR, 4), "the plan's usage is the allowance the provider took, not the list cost");
+      assert.equal(plans().opencode.reported, true); assert.equal(plans().commandcode.reported, false);
+      assert.equal(record({ provider: 'x', model: 'm', feature: 'chat', usd: 0, free: true, billing: 'bad source!', allowance: -1 }).billing, undefined, 'bad fields are dropped');
+      assert.equal(record({ provider: 'x', model: 'm', feature: 'chat', usd: 0.5, free: true }).free, undefined, 'a call that cost something is never "free"');
+      assert.equal(spendTag({ usd: 0.011, planUsd: 0.011, calls: 2, freeCalls: 0 }), '$0.011 · plan');
+      assert.equal(spendTag({ usd: 0.05, planUsd: 0.011, calls: 3 }), '$0.05 · $0.011 plan');
+      assert.equal(spendTag({ usd: 0, calls: 3, freeCalls: 3 }), 'free');
+      assert.equal(spendTag({ usd: 0, calls: 0, freeCalls: 0 }), '$0', 'nothing spent yet is not "free"');
+      assert.equal(spendTag({ usd: 1.234 }), '$1.23');
       handlers['usage:plans'].fn({ plans: { opencode: { allowance: 100, currency: 'USD', reset: 'monthly' } }, rate: 0.9 });
       assert.deepEqual(Object.keys(plans()), ['opencode']);
       assert.throws(() => handlers['usage:plans'].fn({ plans: { 'Bad Id': { allowance: 1, currency: 'USD', reset: 'none' } } }), e => e.code === 'bad-input');

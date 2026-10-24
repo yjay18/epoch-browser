@@ -67,6 +67,10 @@ function tweakSnippet(prefs) {
   const a = ${JSON.stringify(accent)}, sw = document.getElementById('swatches'), b = a && sw && [...sw.querySelectorAll('button[data-c]')].find(x => x.dataset.c.toLowerCase() === a);
   if (b && typeof sw.onclick === 'function') sw.onclick({ target: b }); return true; })()`;
 }
+// What the scene shows now (pass 4.6: the panel marks the current choice even when the owner never set one). Read only,
+// from the page's own state object; every value is checked against the options before it leaves main.
+const CURRENT_READ = `/* scene state */ (() => { try { const s = typeof S === 'object' && S ? S : null;
+  return s ? { time: s.time, weather: s.weather, car: s.car, pull: s.pull, speed: s.speed, depth: s.depth, dot: s.dot, force: s.force, accent: s.accent } : null; } catch { return null; } })()`;
 const TWEAK_READ = `(() => { const r = id => { const e = document.getElementById(id); return e ? { min: +e.min, max: +e.max, step: +e.step } : null; };
   return { speed: r('speed'), depth: r('depth'), dot: r('spacing'), accents: [...document.querySelectorAll('#swatches button[data-c]')].map(b => b.dataset.c) }; })()`;
 
@@ -113,11 +117,25 @@ async function readOptions(P, tabId) {
   return options.get(P.id) || null;
 }
 
+/** The scene's current values from one of P's home tabs, each checked (a value off the options reads null). @returns {Promise<object|null>} */
+async function readCurrent(P, tabId) {
+  const m = tabsOf(P), o = P && options.get(P.id);
+  if (!m || !o) return null;
+  for (const id of tabId != null ? [tabId] : homeTabs(P)) {
+    try {
+      const wc = m.wcOf(id), raw = wc ? await wc.executeJavaScript(CURRENT_READ) : null;
+      if (raw && typeof raw === 'object') return Object.fromEntries(PREF_KEYS.map(k => [k, check(k, raw[k], o) ?? null]));
+    } catch {}
+  }
+  return null;
+}
+
 /**
  * tabs' onHomeReady (main): apply P's saved prefs to that home tab: exact page commands for time, weather, car and
  * cursor effect, then one snippet for the tweak values. Every value is checked against the page's options first.
+ * Then the bar's panel hears what the scene shows (startpage:update {prefs, current}), unless quiet (set() says it).
  */
-async function apply(P, tabId) {
+async function apply(P, tabId, { quiet = false } = {}) {
   const m = tabsOf(P);
   if (!m || !P) return;
   let st;
@@ -133,8 +151,11 @@ async function apply(P, tabId) {
     const checked = Object.fromEntries(['speed', 'depth', 'dot', 'force', 'accent'].map(k => [k, check(k, st.prefs[k], o) ?? null]));
     const code = tweakSnippet(checked), wc = m.wcOf(tabId);
     if (code && wc) await wc.executeJavaScript(code);
+    if (!quiet) tell(P, { prefs: { ...st.prefs }, current: await readCurrent(P, tabId) });
   } catch {} // the tab closed or navigated meanwhile
 }
+/** startpage:update to P's bar and settings. */
+function tell(P, data) { const c = pc(P); if (c) { try { c.send('startpage:update', data); c.sendTo('settings', 'startpage:update', data); } catch {} } }
 
 const pc = P => (ctx && P && typeof ctx.forProfile === 'function' ? ctx.forProfile(P) : ctx);
 
@@ -149,13 +170,14 @@ async function set(P, key, value) {
   S.state.prefs = { ...S.state.prefs, [key]: v };
   S.save();
   const m = tabsOf(P);
+  let reloading = false;
   for (const id of homeTabs(P)) {
-    if (v === null && was !== null && m) m.reload(id); // onHomeReady applies the rest after the reload
-    else await apply(P, id);
+    if (v === null && was !== null && m) { m.reload(id); reloading = true; } // onHomeReady applies the rest after the reload, and says what shows
+    else await apply(P, id, { quiet: true });
   }
-  const prefs = { ...S.state.prefs }, c = pc(P);
-  if (c) { try { c.send('startpage:update', { prefs }); c.sendTo('settings', 'startpage:update', { prefs }); } catch {} }
-  return { ok: true, prefs };
+  const prefs = { ...S.state.prefs }, current = reloading ? null : await readCurrent(P);
+  tell(P, { prefs, ...(current ? { current } : {}) });
+  return { ok: true, prefs, ...(current ? { current } : {}) };
 }
 
 function register(c) {
@@ -165,7 +187,8 @@ function register(c) {
     setShowInBar: (P, on) => { const S = of(P); S.state.showInBar = on === true; S.save(); } });
   c.handle('startpage:get', async (_p, { profile } = {}) => {
     const S = of(profile), o = options.get(profile.id) || await readOptions(profile);
-    return { ok: true, prefs: { ...S.state.prefs }, options: o, showInBar: S.state.showInBar };
+    // current: what the scene shows now (null when no home tab could be read), so the panel can mark it
+    return { ok: true, prefs: { ...S.state.prefs }, options: o, showInBar: S.state.showInBar, current: await readCurrent(profile) };
   }, ['shell', 'settings']);
   c.handle('startpage:set', ({ key, value }, { profile } = {}) => set(profile, key, value), ['shell', 'settings']);
 }
@@ -206,7 +229,10 @@ if (require.main === module) {
       const A = pr.fallback(), B = (await pr.create({ name: 'B' })) && pr.list()[1];
       // fake tab managers: one home tab each; record what runs in the page
       const ran = { [A.id]: [], [B.id]: [] }, reloads = [];
-      const page = id => ({ executeJavaScript: async js => { ran[id].push(js.includes('getElementById(id); return e ?') ? 'read' : 'snippet'); return js.includes('return e ?') ? tweak : true; } });
+      const scene = { time: 'auto', weather: 'clear', car: 'retro', pull: 'wave', speed: 1, depth: 1, dot: 1, force: false, accent: '#FF6A2B', extra: 'x' };
+      const page = id => ({ executeJavaScript: async js => {
+        if (js.includes('/* scene state */')) { ran[id].push('current'); return { ...scene }; }
+        ran[id].push(js.includes('getElementById(id); return e ?') ? 'read' : 'snippet'); return js.includes('return e ?') ? tweak : true; } });
       const fake = P => ({ listAll: () => ({ spaces: { home: { tabs: [{ id: 1, isHome: true }, { id: 2, isHome: false }] } } }),
         homeState: async () => ({ commands }), wcOf: () => page(P.id), homeRun: async (_id, cmd) => ran[P.id].push(cmd), reload: id => reloads.push([P.id, id]) });
       require('./tabs').of = P => (P === A || P === B ? fake(P) : null);
@@ -215,6 +241,9 @@ if (require.main === module) {
         forProfile: P => ({ send: (ch, d) => sent.push([P.id, ch, d]), sendTo: (k, ch, d) => sent.push([P.id, k + ' ' + ch, d]) }) });
       let r = await h['startpage:get'].fn({}, { profile: A });
       assert.ok(r.ok && r.showInBar === false && r.options.car.includes('van') && Object.values(r.prefs).every(v => v === null));
+      // pass 4.6: what the scene shows now, checked against the options (an unknown value reads null, nothing extra)
+      assert.deepEqual(r.current, { time: 'auto', weather: null, car: 'retro', pull: 'wave', speed: 1, depth: 1, dot: 1, force: false, accent: '#ff6a2b' });
+      scene.car = 'van';
       assert.equal((await h['startpage:set'].fn({ key: 'car', value: 'bus' }, { profile: A })).error, 'bad-input');
       ran[A.id].length = 0;
       r = await h['startpage:set'].fn({ key: 'car', value: 'van' }, { profile: A });
@@ -223,6 +252,7 @@ if (require.main === module) {
       r = await h['startpage:set'].fn({ key: 'speed', value: 1.5 }, { profile: A });
       assert.ok(r.ok && ran[A.id].includes('snippet'));
       assert.deepEqual(sent.filter(s => s[1] === 'startpage:update').map(s => s[0]), [A.id, A.id], 'to A\'s bar only');
+      assert.equal(sent.filter(s => s[1] === 'startpage:update')[0][2].current.car, 'van', 'the panel hears what the scene shows');
       assert.ok(sent.some(s => s[1] === 'settings startpage:update'));
       // persisted per profile; B untouched
       assert.deepEqual(JSON.parse(fs.readFileSync(path.join(A.dir, FILE), 'utf8')).prefs.car, 'van');
@@ -240,8 +270,10 @@ if (require.main === module) {
       ran[B.id].length = 0;
       await h['startpage:set'].fn({ key: 'time', value: 'dusk' }, { profile: B });
       ran[B.id].length = 0;
+      sent.length = 0;
       await apply(B, 1);
       assert.deepEqual(ran[B.id].filter(x => x.startsWith('/')), ['/time dusk']);
+      assert.deepEqual(sent.filter(s => s[1] === 'startpage:update').map(s => [s[0], s[2].prefs.time, !!s[2].current]), [[B.id, 'dusk', true]], 'a home load tells B\'s bar');
       // a hand-edited file with junk keeps only well-shaped values
       fs.writeFileSync(path.join(B.dir, FILE), JSON.stringify({ v: 1, showInBar: 'yes', prefs: { car: 'x y', speed: 'fast', force: true, accent: '#zzzzzz' } }));
       const fresh = create({ userData: B.dir });

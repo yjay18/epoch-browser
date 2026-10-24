@@ -243,7 +243,7 @@ module.exports = async function pass45(h) {
     await S(`__asks.length = 0; true`);
     const run2 = S(`dot.agent.do('order socks')`);
     const ask = await until(() => S(`__asks.find(a => a.kind === 'takeover') || null`));
-    check('request_takeover shows "needs you" with take over / later', !!ask && ask.origin === 'Dot agent' && ask.text === 'needs you: sign in to shop.test: no saved login'
+    check('request_takeover shows "needs you" with take over / later', !!ask && ask.origin === 'Dot agent' && ask.text === 'needs you to sign in to shop.test (no saved login)'
       && ask.safe === 'later' && JSON.stringify(ask.choices.map(c => c.id)) === '["takeover","later"]', ask);
     check('the screen is not taken before "take over"; the task is paused already', T.activeId() === F && ghost.list().length === 1 && ghost.list()[0].shownAs === undefined
       && takeover.list(P).some(t => t.state === 'paused' && t.why === 'request'), ghost.list());

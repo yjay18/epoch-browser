@@ -9,7 +9,8 @@ const path = require('node:path');
 const { readJson, writePrivate } = require('./store');
 const { sane } = require('./pricing-lookup');
 
-// Each preset: { id, label, kind, baseUrl, modelsUrl?, messagesUrl?, pricingUrl?, docsUrl?, free, needsKey, probe?, recommended }.
+// Each preset: { id, label, kind, baseUrl, modelsUrl?, messagesUrl?, pricingUrl?, pricingAlt?, docsUrl?, free, needsKey, probe?, recommended }.
+// pricingAlt: a second page the price lookup reads when the first one yields no price.
 // kind: 'anthropic' (Messages API), 'openai-compatible' (/chat/completions), 'mixed' (route by model family).
 // modelsUrl / messagesUrl: relative to baseUrl, or absolute. probe: candidate {baseUrl, modelsUrl, messagesUrl} sets.
 // Checked against the providers' docs on 2026-10-24 unless marked unverified.
@@ -44,8 +45,10 @@ const PRESETS = Object.freeze([
     ] },
   // Command Code (key from Command Code Studio): Anthropic Messages for Claude models, OpenAI chat completions otherwise;
   // a model sent to the wrong endpoint gets a request error. Bearer auth on both.
+  // Its /pricing page lists plans only; /models and the pricing-limits doc page carry per-model prices (pass 4.6).
   { id: 'commandcode', label: 'Command Code', kind: 'mixed', baseUrl: 'https://api.commandcode.ai/provider/v1', messagesUrl: '/messages',
-    free: false, needsKey: true, docsUrl: 'https://commandcode.ai/blog/command-code-provider-api', pricingUrl: 'https://commandcode.ai/pricing' },
+    free: false, needsKey: true, docsUrl: 'https://commandcode.ai/blog/command-code-provider-api', pricingUrl: 'https://commandcode.ai/models',
+    pricingAlt: 'https://commandcode.ai/docs/resources/pricing-limits' },
   // --- free tier (the owner's free keys) ---
   { id: 'gemini', label: 'Google Gemini', kind: 'openai-compatible', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', free: true, needsKey: true,
     pricingUrl: 'https://ai.google.dev/gemini-api/docs/pricing', docsUrl: 'https://ai.google.dev/gemini-api/docs/openai' },
@@ -124,7 +127,7 @@ function build(p, c, u, loopback) {
   const abs = (x, d) => (!x ? base + d : /^https?:\/\//.test(x) ? x : base + x);
   return {
     id: p ? p.id : null, kind: p ? p.kind : 'openai-compatible', base, chat: base + '/chat/completions', messages: abs(c.messagesUrl, '/messages'),
-    models: abs(c.modelsUrl, '/models'), pricing: c.pricingUrl || (p && p.pricingUrl) || '',
+    models: abs(c.modelsUrl, '/models'), pricing: c.pricingUrl || (p && p.pricingUrl) || '', pricingAlt: c.pricingAlt || (!c.pricingUrl && p && p.pricingAlt) || '',
     slot: p && p.kind === 'anthropic' ? 'anthropic' : 'openai-compatible@' + u.origin, host: u.host, loopback
   };
 }
@@ -180,6 +183,8 @@ function saveStore() { if (dir) writePrivate(path.join(dir, CACHE_FILE), JSON.st
 function cache() { return JSON.parse(JSON.stringify(store())); }
 
 const est = id => (EST.find(([re]) => re.test(id)) || [null, ...EST_DEFAULT]).slice(1);
+/** A model id that names itself free: OpenRouter "x:free", OpenCode "beam-free", Command Code "reflection/beam:free". Pure. */
+const isFreeId = id => /[-:_]free$/i.test(String(id || ''));
 /** One model object from a provider's /models -> Row with provider prices and free flag when the data has them. */
 function parseModel(m) {
   const id = String((m && (m.id || m.name)) || '').trim().replace(/^models\//, ''); // Gemini lists "models/<id>"
@@ -191,7 +196,7 @@ function parseModel(m) {
   else if (pr && pr.input != null) price = sane({ in: Number(pr.input), out: Number(pr.output) }); // per 1M
   // a real price above zero wins over any free flag or "free" in the name: that model bills, so it is metered
   const free = price ? price.in === 0 && price.out === 0
-    : m.free === true || m.is_free === true || /[-:_]free$/i.test(id) || /\bfree\b/i.test(String(m.name || m.display_name || ''));
+    : m.free === true || m.is_free === true || isFreeId(id) || /\bfree\b/i.test(String(m.name || m.display_name || ''));
   return price ? { id, free, inPrice: round(price.in), outPrice: round(price.out), priceSource: 'provider' } : { id, free, inPrice: null, outPrice: null, priceSource: null };
 }
 /** New live rows + the old entry: the owner's manual rows always win, provider prices next, then a looked-up price, then est. */
@@ -202,7 +207,7 @@ function merge(rows, old) {
     if (o && o.priceSource === 'manual') return o;
     if (m.priceSource === 'provider') return m;
     if (o && o.priceSource === 'pricing-page') return { ...o, free: o.free || m.free };
-    const [i, x] = est(m.id);
+    const [i, x] = m.free ? [0, 0] : est(m.id); // a free model is never given an estimated price
     return { id: m.id, free: m.free, inPrice: i, outPrice: x, priceSource: 'est' };
   });
   for (const o of prev.values()) if (o.priceSource === 'manual' && !out.some(r => r.id === o.id)) out.push(o);
@@ -292,8 +297,9 @@ function modelsFor(id, m = mode()) {
   if (!p) return [];
   const rec = RECOMMENDED[id] || [];
   const e = store()[id];
-  let rows = e ? e.models.map(r => ({ ...r })) : rec.map(mid => { const [i, x] = est(mid); return { id: mid, free: false, inPrice: i, outPrice: x, priceSource: 'est' }; });
-  rows = rows.map(r => ({ ...r, est: r.priceSource === 'est', pinned: rec.includes(r.id) }));
+  let rows = e ? e.models.map(r => ({ ...r })) : rec.map(mid => ({ ...priceOf(id, mid) }));
+  // free: only "free" is ever shown, never a price (pass 4.6); est: a paid model's price is Dot's estimate
+  rows = rows.map(r => ({ ...r, ...(r.free ? { inPrice: 0, outPrice: 0 } : {}), est: r.priceSource === 'est' && !r.free, pinned: rec.includes(r.id) }));
   if (m === 'free') rows = rows.filter(r => freeEligible(p, r));
   const rank = r => (r.pinned ? rec.indexOf(r.id) : rec.length);
   return rows.sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
@@ -301,9 +307,12 @@ function modelsFor(id, m = mode()) {
 /** Price row for a model (cached, else est). */
 function priceOf(id, model) {
   const row = ((store()[id] || {}).models || []).find(r => r.id === model);
+  // a model flagged free (by the provider, by its id, or by the owner) is $0, unless a measured price says it bills
+  if (row && (row.free || (isFreeId(model) && !billed(row) && row.priceSource !== 'manual'))) return { ...row, free: true, inPrice: 0, outPrice: 0 };
   if (row && row.inPrice != null && row.outPrice != null) return { ...row };
+  if (!row && isFreeId(model)) return { id: String(model), free: true, inPrice: 0, outPrice: 0, priceSource: 'est' };
   const [i, x] = est(String(model));
-  return { id: String(model), free: !!(row && row.free), inPrice: i, outPrice: x, priceSource: 'est' };
+  return { id: String(model), free: false, inPrice: i, outPrice: x, priceSource: 'est' };
 }
 /**
  * USD for one call at that model's own prices. Free mode, free models and anything on this machine cost $0, except a
@@ -315,6 +324,78 @@ function costOf({ provider, model, inTokens = 0, outTokens = 0, local = false, m
   if (!billed(p) && (m === 'free' || p.free)) return 0;
   return round((Math.max(0, inTokens) * p.inPrice + Math.max(0, outTokens) * p.outPrice) / 1e6);
 }
+/**
+ * What the provider itself reported about a call's cost, from either API's usage object (OpenCode adds
+ * {cost, opencode:{billing_source, list_cost, allowance}}). Absent fields stay undefined. Pure.
+ * @returns {{charged?:number, list?:number, allowance?:number, billing?:string}}
+ */
+function reportedCost(u) {
+  const out = {}, oc = u && typeof u === 'object' && u.opencode && typeof u.opencode === 'object' ? u.opencode : {};
+  const n = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1e4 ? v : undefined);
+  if (!u || typeof u !== 'object') return out;
+  if (n(u.cost) !== undefined) out.charged = n(u.cost);
+  if (n(oc.list_cost) !== undefined) out.list = n(oc.list_cost);
+  if (n(oc.allowance) !== undefined) out.allowance = n(oc.allowance);
+  if (typeof oc.billing_source === 'string' && /^[\w.-]{1,32}$/.test(oc.billing_source)) out.billing = oc.billing_source;
+  return out;
+}
+/**
+ * What one call is WORTH, the number every counter and cap counts (pass 4.6): the provider's list cost when it reports
+ * one, else what it charged (when above zero), else the price table (or est.). plan: the provider billed nothing because
+ * a subscription covered it (cost 0 with a billing source like "go"); free: a free model, Free mode or this machine.
+ * @param {{provider:string, model:string, inTokens:number, outTokens:number, local?:boolean, mode?:'free'|'paid', reported?:object}} q
+ * @returns {{usd:number, free:boolean, plan:boolean, charged?:number, list?:number, allowance?:number, billing?:string}}
+ */
+function worth({ provider, model, inTokens = 0, outTokens = 0, local = false, mode: m, reported = {} } = {}) {
+  const r = reported || {}, md = m === undefined ? mode() : m, p = priceOf(provider, model);
+  const table = costOf({ provider, model, inTokens, outTokens, local, mode: md });
+  const usd = round(r.list !== undefined ? r.list : r.charged > 0 ? r.charged : table, 9); // one call can be worth $0.00001305
+  const plan = usd > 0 && r.charged === 0 && !!r.billing && !/free/i.test(r.billing);
+  const freeKind = local || r.list === 0 || (!billed(p) && (md === 'free' || p.free)); // free by model or mode, never by a zero count
+  const out = { usd, free: usd === 0 && freeKind, plan };
+  for (const k of ['charged', 'list', 'allowance', 'billing']) if (r[k] !== undefined) out[k] = r[k];
+  return out;
+}
+
+// ---- OpenCode routes requests by conversation: every call carries x-opencode-session (pass 4.6) ----
+const OPENCODE_HOST = /(^|\.)opencode\.ai$/i;
+/** Is this endpoint OpenCode's? e: a resolve()/endpointOf() result (preset id under `id` or `preset`, host). */
+const isOpenCode = e => !!e && (e.id === 'opencode' || e.preset === 'opencode' || OPENCODE_HOST.test(String(e.host || '').replace(/:\d+$/, '')));
+/** A stable UUID for a conversation id (the same id always gives the same UUID; nothing to store). Pure. */
+function sessionUuid(id) {
+  if (typeof id !== 'string' || !id) return require('node:crypto').randomUUID();
+  const h = require('node:crypto').createHash('sha256').update('dot-session:' + id).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${'89ab'[parseInt(h[16], 16) & 3]}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+/** Extra request headers for one call: x-opencode-session for OpenCode only (session: the chat / task / lookup id). */
+function sessionHeaders(e, session) { return isOpenCode(e) ? { 'x-opencode-session': sessionUuid(session) } : {}; }
+
+/**
+ * The cheapest capable model P has a key for, for one-off work like the price lookup: among each keyed preset's
+ * recommended models (only ones its cached list still has) and the model P's AI settings name, the lowest price for a
+ * page-sized read (about 20 input tokens per output token; free = 0). Ollama and other local endpoints are never picked.
+ * Free mode: null (the caller's free selection already is the cheapest). @returns {{id, model}|null}
+ */
+function cheapPick(P) {
+  if (mode(P) === 'free') return null;
+  let ai = {};
+  try { ai = settingsOf(P).get('ai') || {}; } catch {}
+  const cur = currentPresetId(P), out = [];
+  for (const p of PRESETS) {
+    const e = endpoints(p.id);
+    if (!e || p.id === 'ollama' || !keyFor(e.slot, P)) continue;
+    const listed = store()[p.id] ? new Set(store()[p.id].models.map(r => r.id)) : null;
+    const ids = [...RECOMMENDED[p.id] || [], ...(p.id === cur && typeof ai.model === 'string' && ai.model ? [ai.model] : [])];
+    for (const model of new Set(ids)) {
+      if (listed && !listed.has(model)) continue;
+      const pr = priceOf(p.id, model), cost = pr.free && !billed(pr) ? 0 : pr.inPrice * 20 + pr.outPrice;
+      out.push({ id: p.id, model, cost, rank: p.id === cur ? 0 : 1 });
+    }
+  }
+  out.sort((a, b) => a.cost - b.cost || a.rank - b.rank);
+  return out.length ? { id: out[0].id, model: out[0].model } : null;
+}
+
 /** Is this preset + model allowed in Free mode? (custom endpoints: only on this machine) */
 function isFree(id, model) { const p = preset(id); return freeEligible(p, priceOf(id, model)); }
 
@@ -369,7 +450,7 @@ async function lookupPrices(id, { signal, log = () => {}, profile } = {}) {
     g = require('./ghost').open({ owner: `price lookup · ${p.label}`, ownerKind: 'agent', space: m ? m.currentSpace() : undefined, isolated: true, taskCount: 0, profile: P });
   } catch (err) { return { ok: false, error: 'internal', message: `no ghost tab for the price lookup: ${err.message}` }; }
   try {
-    const r = await require('./pricing-lookup').lookup({ preset: { ...p, pricingUrl: e.pricing }, ghost: g, models: want, log, signal, profile });
+    const r = await require('./pricing-lookup').lookup({ preset: { ...p, pricingUrl: e.pricing, pricingAlt: e.pricingAlt }, ghost: g, models: want, log, signal, profile });
     if (!r.ok) return r;
     return { ok: true, updated: applyLookup(id, r.models, r.source, r.at), source: r.source, at: r.at };
   } finally { try { g.close(); } catch {} }
@@ -559,7 +640,8 @@ function acceptsImages({ model } = {}) {
 }
 
 module.exports = { acceptsImages, PRESETS, FREE_IDS, PAID_IDS, FREE_ORDER, RECOMMENDED, preset, routeFor, resolve, endpoints, effectiveBase, slotOf,
-  cache, fetchModels, probeBaseUrl, refresh, modelsFor, priceOf, costOf, isFree, setPrice, applyLookup, mode, setMode, freePick,
+  cache, fetchModels, probeBaseUrl, refresh, modelsFor, priceOf, costOf, isFree, isFreeId, setPrice, applyLookup, mode, setMode, freePick,
+  reportedCost, worth, isOpenCode, sessionUuid, sessionHeaders, cheapPick,
   currentPresetId, scanExpiry, isKeyRejection, keyRejected, keyAccepted, register, _setBase };
 
 // node providers.js : presets, routing, endpoints + slots, model lists (cache, provenance, merge), probing, prices,
@@ -753,6 +835,45 @@ if (require.main === module) {
       assert.deepEqual(modelsFor('openrouter', 'free').map(r => r.id), ['meta/llama-4:free']);
       assert.equal(cleanRow({ id: 'm', free: true, inPrice: 10, outPrice: 30, priceSource: 'provider' }).free, false, 'a tampered cache row is not free');
       assert.equal(cleanRow({ id: 'm', free: true, inPrice: 3, outPrice: 15, priceSource: 'manual' }).free, true, "the owner's own flag stands");
+      // pass 4.6: free models are only ever "free" (never a price or an est. price), whatever list they came from
+      for (const id of ['beam-free', 'reflection/beam:free', 'poolside/laguna-s-2.1-free', 'stealth/glyph-cluster:free', 'meta/x:free']) assert.ok(isFreeId(id), id);
+      assert.ok(!isFreeId('freebie-pro') && !isFreeId('free-model-pro'));
+      answer = () => ({ status: 200, body: { data: [{ id: 'reflection/beam:free' }, { id: 'poolside/laguna-s-2.1-free' }, { id: 'claude-haiku-5-5' }, { id: 'mystery-pro' }] } });
+      assert.ok((await fetchModels({ id: 'commandcode' })).ok);
+      const cc = Object.fromEntries(modelsFor('commandcode', 'paid').map(r => [r.id, r]));
+      for (const id of ['reflection/beam:free', 'poolside/laguna-s-2.1-free']) assert.deepEqual([cc[id].free, cc[id].inPrice, cc[id].outPrice, cc[id].est], [true, 0, 0, false], id);
+      assert.deepEqual([cc['mystery-pro'].free, cc['mystery-pro'].est, cc['mystery-pro'].inPrice > 0], [false, true, true], 'an unknown paid model keeps an est. price, marked est');
+      assert.deepEqual([priceOf('opencode', 'beam-free').free, priceOf('opencode', 'beam-free').inPrice], [true, 0], 'free by its id before any list');
+      assert.equal(costOf({ provider: 'commandcode', model: 'stealth/glyph-cluster:free', inTokens: 1e6, outTokens: 1e6, mode: 'paid' }), 0);
+      // provider-reported cost: worth = its list cost; billed nothing under a plan = "plan"; reasoning is the caller's
+      const oc = { prompt_tokens: 35, completion_tokens: 13, completion_tokens_details: { reasoning_tokens: 10 }, cost: 0,
+        opencode: { billing_source: 'go', list_cost: 0.00001305, allowance: 0.00000979, tokens: {} } };
+      assert.deepEqual(reportedCost(oc), { charged: 0, list: 0.00001305, allowance: 0.00000979, billing: 'go' });
+      assert.deepEqual(reportedCost({ input_tokens: 5, output_tokens: 2 }), {}, 'Anthropic and Command Code report no cost');
+      assert.deepEqual(reportedCost({ cost: -1, opencode: { list_cost: 'x', billing_source: '<b>' } }), {});
+      const wp = worth({ provider: 'opencode', model: 'deepseek-flash', inTokens: 35, outTokens: 13, mode: 'paid', reported: reportedCost(oc) });
+      assert.deepEqual(wp, { usd: 0.00001305, free: false, plan: true, charged: 0, list: 0.00001305, allowance: 0.00000979, billing: 'go' });
+      const wt = worth({ provider: 'anthropic', model: 'claude-haiku-5-5', inTokens: 1e6, outTokens: 0, mode: 'paid' });
+      assert.deepEqual(wt, { usd: 0.1, free: false, plan: false }, 'no report: the price table');
+      assert.equal(worth({ provider: 'openrouter', model: 'x', inTokens: 1, mode: 'paid', reported: { charged: 0.02 } }).usd, 0.02, 'a charge counts when no list cost');
+      assert.equal(worth({ provider: 'opencode', model: 'beam-free', inTokens: 1e5, outTokens: 1e5, mode: 'paid', reported: { charged: 0, list: 0, billing: 'go' } }).free, true);
+      assert.equal(worth({ provider: 'anthropic', model: 'claude-haiku-5-5', inTokens: 0, outTokens: 0, mode: 'paid' }).free, false, 'a paid model is never "free" because it used nothing');
+      // x-opencode-session: OpenCode only (its hosts, or the preset pointed at a fake), a stable UUID per conversation
+      const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+      const h1 = sessionHeaders(resolve('https://opencode.ai/zen/v1'), 'chat-1')['x-opencode-session'];
+      assert.ok(UUID.test(h1) && h1 === sessionUuid('chat-1') && h1 !== sessionUuid('chat-2'), 'stable per id, different per conversation');
+      assert.equal(sessionHeaders(endpoints('opencode'), 'chat-1')['x-opencode-session'], h1);
+      assert.ok(UUID.test(sessionHeaders({ host: 'api.opencode.ai' }, '')['x-opencode-session']), 'no id: still a header (a fresh one)');
+      for (const e of [endpoints('anthropic'), endpoints('commandcode'), resolve('https://evil.test/v1'), resolve('https://opencode.ai.evil.test/v1'), null]) assert.deepEqual(sessionHeaders(e, 'chat-1'), {});
+      // Command Code: per-model prices from /models, then the pricing-limits doc page (its /pricing lists plans only)
+      assert.deepEqual([endpoints('commandcode').pricing, endpoints('commandcode').pricingAlt], ['https://commandcode.ai/models', 'https://commandcode.ai/docs/resources/pricing-limits']);
+      assert.deepEqual([resolve('https://opencode.ai/inference/go/openai/v1').pricing, endpoints('opencode').pricingAlt], ['https://opencode.ai/docs/go/', '']);
+      // the cheapest capable model P has a key for: recommended ones still in the list, or the configured one; free is cheapest
+      setMode('paid');
+      assert.deepEqual(cheapPick(), { id: 'commandcode', model: 'claude-haiku-5-5' }, 'Haiku (est. $0.10/$0.50) beats deepseek-v4-flash, not listed here');
+      setMode('free');
+      assert.equal(cheapPick(), null, 'Free mode keeps its own free choice');
+      setMode('paid');
       // a test override points a preset at a fake server on this machine
       _setBase('groq', { baseUrl: 'http://127.0.0.1:9/v1' });
       assert.equal(endpoints('groq').chat, 'http://127.0.0.1:9/v1/chat/completions');

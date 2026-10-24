@@ -20,7 +20,11 @@ const NO_BASE_MESSAGE = 'no base URL set · /model openai, openrouter or ollama'
 const FREE_NO_KEY = 'free mode · add a free key (Gemini, Groq, Cerebras, Mistral or OpenRouter) in settings, or /mode paid';
 const NO_PAGE = { ok: false, error: 'no-page', message: 'open a web page first' };
 const MODELS = { default: 'claude-sonnet-5-5', cheap: 'claude-haiku-5-5' };
-const MAX_STEPS = 8;            // /do tool-loop cap (model calls)
+// /do's step cap and check-ins count model calls (pass 4.6; settings 'agent'). The cap pauses the task, never ends it.
+const STEPS = Object.freeze({ cap: 100, checkIn: 30, raise: 50 });
+const MAX_STEPS = STEPS.cap;     // deprecated name (pass 4.6): the default step cap
+const HISTORY_CHARS = 120000;    // a /do request's history is compacted past this (older page reads first, then the oldest steps)
+const KEEP_READS = 2;            // the newest user turns whose tool results stay whole
 const PAGE_TEXT_LIMIT = 30000;  // chars of the current page's text sent to the model
 const OTHER_PAGE_LIMIT = 8000;  // chars of each @-mentioned tab
 const MAX_OTHERS = 4;
@@ -101,25 +105,32 @@ async function post(url, headers, body, { signal, who, key }) {
 }
 
 const count = v => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
-/** Token counts from either API's usage object (Anthropic input incl. cache writes/reads; OpenAI prompt/completion). */
-const usageOf = u => (u && typeof u === 'object'
-  ? { inTokens: count(u.input_tokens) + count(u.cache_creation_input_tokens) + count(u.cache_read_input_tokens) + count(u.prompt_tokens),
-    outTokens: count(u.output_tokens) + count(u.completion_tokens) }
-  : { inTokens: 0, outTokens: 0 });
+/**
+ * Token counts from either API's usage object (Anthropic input incl. cache writes/reads; OpenAI prompt/completion), plus
+ * what the provider reported about the cost (providers.reportedCost: OpenCode's list cost, charge and plan allowance).
+ * Reasoning tokens count as output: OpenAI-style counts already include them; a server that lists more reasoning than
+ * completion tokens counts them apart, so they are added.
+ */
+function usageOf(u) {
+  if (!u || typeof u !== 'object') return { inTokens: 0, outTokens: 0, reported: {} };
+  const done = count(u.completion_tokens), why = count(u.completion_tokens_details && u.completion_tokens_details.reasoning_tokens);
+  return { inTokens: count(u.input_tokens) + count(u.cache_creation_input_tokens) + count(u.cache_read_input_tokens) + count(u.prompt_tokens),
+    outTokens: count(u.output_tokens) + (done >= why ? done : done + why), reported: reg.reportedCost(u) };
+}
 
 /**
  * An Anthropic Messages provider. direct: api.anthropic.com (x-api-key, effort, fallbacks). Otherwise a 'mixed' preset's
  * own /messages (Command Code, OpenCode): the plain request shape, Bearer as documented, the key of that origin's slot.
  * @returns {Provider}
  */
-function anthropicAt({ url, slot, direct = true }) {
+function anthropicAt({ url, slot, direct = true, ep = null }) {
   return {
     name: 'anthropic', who: 'Claude',
     available: P => Boolean(getKey(slot(), P)),
-    async complete({ model, system, messages, tools, maxTokens, effort, signal, profile }) {
+    async complete({ model, system, messages, tools, maxTokens, effort, signal, profile, session }) {
       const key = getKey(slot(), profile); // read per call; never logged, stored or sent anywhere else
       if (!key) throw fail('no-key', direct ? NO_KEY_MESSAGE : `no API key for ${hostOf(url())} · type /key to add one`);
-      const headers = { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' };
+      const headers = { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', ...reg.sessionHeaders(ep, session) };
       if (!direct) headers.authorization = 'Bearer ' + key; // same origin as the slot either way
       const body = { model, max_tokens: maxTokens, system, messages };
       if (tools && tools.length) { body.tools = tools; body.tool_choice = { type: 'auto' }; }
@@ -190,13 +201,13 @@ function openaiAt(epOf) {
   return {
     name: 'openai-compatible', who: 'the model',
     available(P) { const ep = epOf(P); return !!ep && (ep.loopback || !!getKey(ep.slot, P)); },
-    async complete({ model, system, messages, tools, signal, profile }) {
+    async complete({ model, system, messages, tools, signal, profile, session }) {
       const ep = epOf(profile);
       if (!ep) throw fail('no-model', NO_BASE_MESSAGE);
       const key = getKey(ep.slot, profile); // only the key saved for this exact origin
       if (!key && !ep.loopback) throw fail('no-key', `no API key for ${ep.host} · type /key to add one`);
       if (!model) throw fail('no-model', NO_MODEL_MESSAGE);
-      const headers = { 'content-type': 'application/json' };
+      const headers = { 'content-type': 'application/json', ...reg.sessionHeaders(ep, session) }; // OpenCode: its conversation id
       if (key) headers.authorization = 'Bearer ' + key;
       const body = { model, messages: toChat(system, messages) };
       if (tools && tools.length) { body.tools = tools.map(toFunction); body.tool_choice = 'auto'; }
@@ -352,7 +363,7 @@ const TOOLS = [
   { name: 'login', strict: true, input_schema: schema({ site: str('The site to sign in to, like example.com: the site of the current page') }),
     description: "Sign in on the current page's sign-in form with the user's saved login. Dot fills the username and password itself; you only learn whether it worked and the username. The user is asked first." },
   // pass 4.5 (17.6.2): the owner takes over for what the agent must not or cannot do; the result comes after hand back
-  { name: 'request_takeover', strict: true, input_schema: schema({ reason: str('A short reason shown to the user, e.g. "sign in to example.com: no saved login"') }),
+  { name: 'request_takeover', strict: true, input_schema: schema({ reason: str('What the user should do, shown as "needs you to <reason>", e.g. "sign in to example.com (no saved login)"') }),
     description: 'Ask the user to take over the tab for a step you must not or cannot do: signing in when there is no saved login, a two-step or one-time code, or a CAPTCHA (never try to solve one). You are paused until the user hands back; the result then says what changed.' }
 ];
 // Only while /do works in ghost tabs.
@@ -443,7 +454,7 @@ function route(c, cheap, P) {
   // local = free: Ollama or a custom server on this machine; a keyed preset pointed at a fake server (tests) is priced as itself
   const base = { model: c.model, preset: ep.preset || (ep.loopback ? 'local' : 'custom'), label: pr ? pr.label : ep.host,
     local: ep.loopback && !(pr && pr.needsKey), slot: ep.slot, host: ep.host };
-  if (pr && reg.routeFor(c.model, pr) === 'anthropic') return { ...base, p: anthropicAt({ url: () => ep.messages, slot: () => ep.slot, direct: false }) };
+  if (pr && reg.routeFor(c.model, pr) === 'anthropic') return { ...base, p: anthropicAt({ url: () => ep.messages, slot: () => ep.slot, direct: false, ep }) };
   return { ...base, p: openaiAt(() => ep) };
 }
 const presetChoice = (id, model) => (id === 'anthropic' ? { provider: 'anthropic', model } : { provider: 'openai-compatible', model, baseUrl: reg.effectiveBase(id) });
@@ -550,22 +561,32 @@ async function callModel(sel, req, task) {
     if (hb && task.onHandBack) task.onHandBack(hb);
   }
   let res;
-  const call = () => sel.p.complete({ model: sel.model, ...req, signal: task.signal, profile: task.profile });
+  // session: one id per conversation (this task, this lookup): OpenCode routes requests by it
+  const call = () => sel.p.complete({ model: sel.model, ...req, signal: task.signal, profile: task.profile, session: task.session || task.taskId });
   // busy: a pause asked while the reply is on its way lets it arrive, then freezes before its tool calls run
   try { res = await task.guard(() => (task.tk ? task.tk.busy(call()) : call())); }
   catch (e) { throw explain(sel, e, task.profile); }
   const u = res.usage || { inTokens: 0, outTokens: 0 };
   reg.keyAccepted(sel.slot, task.profile);
   task.maxOut = Math.max(task.maxOut || 0, u.outTokens || 0);
-  const usd = reg.costOf({ provider: sel.preset, model: sel.model, inTokens: u.inTokens, outTokens: u.outTokens, local: sel.local, mode: reg.mode(task.profile) });
+  // what the call is worth: the provider's own list cost when it says (OpenCode), else the price table (pass 4.6)
+  const w = reg.worth({ provider: sel.preset, model: sel.model, inTokens: u.inTokens, outTokens: u.outTokens, local: sel.local, mode: reg.mode(task.profile), reported: u.reported });
+  const { usd } = w;
   usage.record({ provider: sel.preset, model: sel.model, feature: task.feature || 'agent', inTokens: u.inTokens, outTokens: u.outTokens, usd, taskId: task.taskId,
-    ...(task.profile && task.profile.id ? { profile: task.profile.id } : {}) });
+    ...(task.profile && task.profile.id ? { profile: task.profile.id } : {}),
+    ...Object.fromEntries(['charged', 'list', 'allowance', 'billing'].filter(k => w[k] !== undefined).map(k => [k, w[k]])),
+    ...(w.plan ? { plan: true } : {}), ...(w.free ? { free: true } : {}) });
   task.lastUsd = usd;
   task.spent = (task.spent || 0) + usd;
-  if (task.onCost) task.onCost(task.spent);
+  task.planUsd = (task.planUsd || 0) + (w.plan ? usd : 0);
+  task.calls = (task.calls || 0) + 1;
+  task.freeCalls = (task.freeCalls || 0) + (w.free ? 1 : 0);
+  if (task.onCost) task.onCost(task.spent, spendOf(task));
   return res;
 }
 const newTask = (guard, signal, log, profile) => ({ taskId: `task-${Date.now().toString(36)}-${++taskSeq}`, guard, signal, log, profile, lastUsd: 0, spent: 0 });
+/** A task's spend as the counters show it: {usd, planUsd, calls, freeCalls} (usage.spendTag words it). */
+const spendOf = t => ({ usd: Math.round((t.spent || 0) * 1e9) / 1e9, planUsd: Math.round((t.planUsd || 0) * 1e9) / 1e9, calls: t.calls || 0, freeCalls: t.freeCalls || 0 });
 
 // Page-derived text inside our prompt: it must not be able to close the untrusted block it sits in.
 const attr = s => short(s == null ? '' : s, 300).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -646,6 +667,77 @@ function tldr({ page, log = () => {}, signal, profile } = {}) {
 }
 
 const ghostApi = P => (ghostOverride === false ? null : ghostOverride || require('./ghost').of(P));
+
+// ---- long tasks (pass 4.6): the step cap, check-ins, and a bounded history ----
+let actx = null; // register(ctx): the step cards and check-ins show in the task's profile's window
+const pctxOf = P => (actx && P && typeof actx.forProfile === 'function' ? actx.forProfile(P) : actx);
+/** P's /do step settings: {cap, checkIn} (settings 'agent': steps 10–1000, checkIn 0 = off). */
+function stepSettings(P) {
+  let a = {};
+  try { a = require('./settings-store').of(profileOr(P)).get('agent') || {}; } catch {}
+  return { cap: Number.isInteger(a.steps) && a.steps > 0 ? a.steps : STEPS.cap, checkIn: Number.isInteger(a.checkIn) && a.checkIn >= 0 ? a.checkIn : STEPS.checkIn };
+}
+/**
+ * The step cap: the task pauses on a card like the spend cap's, continue (+50 steps) / take over / stop. An unanswered
+ * card goes back in the queue (the task stays paused) until the owner answers or stops the task. No window: stop.
+ * @returns {Promise<'continue'|'takeover'|'stop'>}
+ */
+async function stepGate({ P, goal, limit, task, signal }) {
+  const pc = pctxOf(P);
+  if (!pc || typeof pc.prompt !== 'function') return 'stop';
+  const spent = usage.spendTag(spendOf(task)), what = `this task reached its ${limit}-step cap`;
+  try { pc.notify({ title: 'Dot paused', body: `The agent ${what} on “${short(goal, 60)}” · ${spent} so far` }); } catch {}
+  const choices = [{ id: 'continue', label: `continue (+${STEPS.raise} steps)` }, { id: 'takeover', label: 'take over' }, { id: 'stop', label: 'stop' }];
+  let choice;
+  do choice = await pc.prompt({ kind: 'steps', origin: 'Dot agent', text: `paused · ${what} · ${spent} so far`, choices, safe: 'later' }, { signal });
+  while (choice === 'later' && !(signal && signal.aborted));
+  return choice === 'continue' || choice === 'takeover' ? choice : 'stop';
+}
+/**
+ * A check-in (every N steps): a card and a notification; the agent keeps working. Take over pauses the task, stop ends
+ * it, continue (or no answer) changes nothing. Returns the card's AbortController (the next check-in or the end drops it).
+ */
+function checkIn({ P, tk, goal, n, task, prev }) {
+  if (prev) prev.abort();
+  const pc = pctxOf(P);
+  if (!pc || typeof pc.prompt !== 'function') return null;
+  const spent = usage.spendTag(spendOf(task));
+  try { pc.notify({ title: 'Dot · agent check-in', body: `the agent has taken ${n} steps on “${short(goal, 60)}” · ${spent} so far` }); } catch {}
+  const ac = new AbortController();
+  Promise.resolve(pc.prompt({ kind: 'checkin', origin: 'Dot agent', text: `has taken ${n} steps on “${short(goal, 80)}” · ${spent} so far · still working`,
+    choices: [{ id: 'continue', label: 'continue' }, { id: 'takeover', label: 'take over' }, { id: 'stop', label: 'stop' }], safe: 'continue' }, { signal: ac.signal }))
+    .then(choice => { if (choice === 'takeover') takeover.pause(P, { taskId: tk.id }); else if (choice === 'stop') takeover.stop(P, tk.id); })
+    .catch(() => {});
+  return ac;
+}
+const DROPPED = /^\[(\d+) earlier steps were left out to keep the request small\]$/;
+/** A long tool result (a page read) as a one-line stub that names the page; the agent can read it again. */
+function stub(text) {
+  let j = null;
+  try { j = JSON.parse(text); } catch {}
+  if (j && typeof j === 'object' && typeof j.url === 'string') return `[earlier page read, left out to save space: ${short(j.url, 200)} · "${short(j.title || '', 80)}" · read_page again if you need it]`;
+  return short(text, 600) + ' [… cut to save space]';
+}
+/**
+ * Keeps each model call's input bounded on a long /do (pass 4.6), in place: tool results older than the newest KEEP_READS
+ * user turns shrink to stubs when long (page reads) and older pictures go; then, while the history is still over
+ * HISTORY_CHARS, the oldest steps leave in pairs (an assistant turn and the user turn with its results, so every tool
+ * call keeps its result and turns keep alternating) and the goal message says how many. Idempotent.
+ */
+function compact(messages) {
+  const users = messages.map((m, i) => (i > 0 && m.role === 'user' && Array.isArray(m.content) ? i : -1)).filter(i => i > 0);
+  for (const i of users.slice(0, -KEEP_READS)) {
+    messages[i].content = messages[i].content.map(b => (b && b.type === 'image' ? { type: 'text', text: '[an earlier picture, left out to save space]' }
+      : b && b.type === 'tool_result' && typeof b.content === 'string' && b.content.length > 1200 ? { ...b, content: stub(b.content) } : b));
+  }
+  let dropped = 0;
+  while (messages.length > 5 && JSON.stringify(messages).length > HISTORY_CHARS) { messages.splice(1, 2); dropped++; }
+  if (!dropped) return 0;
+  const goal = lastUserBlocks([messages[0]]), at = goal.findIndex(b => b && b.type === 'text' && DROPPED.test(b.text));
+  const n = dropped + (at > -1 ? Number(DROPPED.exec(goal[at].text)[1]) : 0), text = `[${n} earlier steps were left out to keep the request small]`;
+  if (at > -1) goal[at] = { type: 'text', text }; else goal.push({ type: 'text', text });
+  return dropped;
+}
 /** Is a visible tab still in P's window? (unknown = yes: plain-Node checks have no tab manager) */
 const tabAlive = (P, id) => { try { const m = require('./tabs').of(P); return !m || !!m.pageFor(id); } catch { return true; } };
 const HELD = 'held'; // the owner paused while a confirm card waited: that call is held, never "declined"
@@ -692,7 +784,7 @@ function run({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabI
     };
     const task = newTask(guard, sig, say, P);
     task.tk = tk;
-    task.onCost = usd => { if (inGhost && env.page && env.page.setCost) env.page.setCost(usd); };
+    task.onCost = (usd, spend) => { if (inGhost && env.page && env.page.setCost) env.page.setCost(usd, spend); };
     if (sel.note) log({ kind: 'info', text: sel.note });
     const space = (() => { try { return require('./tabs').of(P).currentSpace(); } catch { return undefined; } })();
     const openGhost = () => {
@@ -748,7 +840,7 @@ function run({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabI
       return { ...hb, text };
     };
     const cp = async () => { const hb = await guard(() => tk.checkpoint()); return hb ? settle(hb) : null; };
-    let messages = null;
+    let messages = null, checkCard = null;
     task.onHandBack = hb => addHandBack(lastUserBlocks(messages), settle(hb)); // the cap card's take over: it joins the request about to go out
     try {
       const start = inGhost && page && !page.isHome && /^https?:/i.test(page.url()) ? page.url() : '';
@@ -760,10 +852,26 @@ function run({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabI
       const ghostNote = inGhost ? ' You work in a ghost tab: a hidden tab the user can watch and take over.' : '';
       messages = [{ role: 'user', content: `Goal: ${goal}\n\n${where}${ghostNote}` }];
       const tools = inGhost ? [...TOOLS, NEW_TAB] : TOOLS;
-      let steps = 0;
-      for (let turn = 0; turn < MAX_STEPS; turn++) {
+      const cfg = stepSettings(P);
+      let steps = 0, limit = cfg.cap;
+      for (let turn = 0; ; turn++) { // turn = model calls made so far: the step cap and the check-ins count those
         const before = await cp(); // a pause between steps: the hand-back joins the next request
         if (before) addHandBack(lastUserBlocks(messages), before);
+        if (turn >= limit) { // the step cap pauses the task (never ends it): the owner decides
+          if (checkCard) { checkCard.abort(); checkCard = null; }
+          const choice = await guard(() => stepGate({ P, goal, limit, task, signal: sig }));
+          if (sig.aborted) throw stopped();
+          if (choice === 'stop') return { ok: false, error: 'step-limit', message: `stopped at the ${limit}-step cap`, steps, spend: spendOf(task) };
+          if (choice === 'takeover') { // you drive; handing back raises the cap like continue
+            say({ kind: 'info', text: 'paused at the step cap · you have the wheel' });
+            takeover.pause(P, { taskId: tk.id, why: 'steps' });
+            const hb = await cp();
+            if (hb) addHandBack(lastUserBlocks(messages), hb);
+          }
+          limit += STEPS.raise;
+          say({ kind: 'info', text: `step cap raised to ${limit} · going on` });
+        } else if (cfg.checkIn > 0 && turn > 0 && turn % cfg.checkIn === 0) checkCard = checkIn({ P, tk, goal, n: turn, task, prev: checkCard });
+        compact(messages); // long tasks: older page reads become stubs, so each call's input stays bounded
         const res = await callModel(sel, { system: RUN_SYSTEM, messages, tools, maxTokens: 16000, effort }, task);
         if (res.stop_reason === 'refusal') return { ok: false, error: 'refused', message: `${sel.p.who || 'the model'} declined this request` };
         if (res.stop_reason === 'max_tokens') return { ok: false, error: 'api', message: 'the response was cut off' };
@@ -771,9 +879,9 @@ function run({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabI
         const said = textOf(res.content);
         if (res.stop_reason !== 'tool_use') {
           if (res.stop_reason === 'end_turn' || res.stop_reason === 'stop_sequence') {
-            if (!inGhost) return { ok: true, summary: said || 'done', steps };
+            if (!inGhost) return { ok: true, summary: said || 'done', steps, spend: spendOf(task) };
             log({ kind: 'info', text: `finished in a ghost tab at ${short(env.page.url(), 160)}` });
-            return { ok: true, summary: said || 'done', steps, url: env.page.url() };
+            return { ok: true, summary: said || 'done', steps, url: env.page.url(), spend: spendOf(task) };
           }
           return { ok: false, error: 'api', message: `unexpected stop: ${res.stop_reason}` };
         }
@@ -809,13 +917,13 @@ function run({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabI
         }
         messages.push({ role: 'user', content: [...results, ...tail] }); // all results in one message
       }
-      return { ok: false, error: 'step-limit', message: `stopped after ${MAX_STEPS} steps without finishing` };
     } catch (e) {
       if (e && e.code === 'paused') return { ok: false, error: 'paused', message: 'paused at the spending cap · stopped' };
       if (env.ended === 'takeover') log({ kind: 'info', text: 'you took over the ghost tab · it is a normal tab now' });
       if (env.ended) throw stopped();
       throw e;
     } finally { // the task ends first (a tab the owner is driving stays theirs), then the gates and the ghosts go
+      if (checkCard) checkCard.abort();
       tk.end();
       for (const g of inGhost ? env.ghosts : [env.page]) if (g && g.setGate) { try { g.setGate(null); } catch {} }
       for (const g of env.ghosts) { try { g.close(); } catch {} } // a "here" run has one only when its tab was closed while paused
@@ -958,16 +1066,29 @@ async function runTool(name, input, { env, log, confirm, guard, approved, jump =
  * the cheap model of the current choice (Free mode: a free one); caps checked and the cost recorded under `feature`.
  * @returns {Promise<{ok:true, text:string, usd:number, model:string, provider:string}|{ok:false, error, message}>}
  */
-async function oneShot({ system, prompt, maxTokens = 4000, feature = 'price-lookup', signal, profile } = {}) {
+async function oneShot({ system, prompt, maxTokens = 4000, feature = 'price-lookup', signal, profile, session } = {}) {
   const P = profileOr(profile);
-  const sel = select(true, P);
-  if (sel.err) return sel.err;
+  const fallback = select(true, P);
+  // the cheapest capable model P has a key for (pass 4.6), then the usual cheap choice if that one fails
+  const pick = override ? null : reg.cheapPick(P);
+  const cheap = pick ? route(presetChoice(pick.id, pick.model), false, P) : null;
+  const sels = [cheap && !cheap.err ? cheap : null, fallback.err ? null : fallback]
+    .filter((x, i, a) => x && a.findIndex(y => y && y.preset === x.preset && y.model === x.model) === i);
+  if (!sels.length) return fallback.err || { ok: false, error: 'no-key', message: NO_KEY_MESSAGE };
   const task = { ...newTask(guardFor(signal), signal, () => {}, P), feature };
-  try {
-    const res = await callModel(sel, { system, maxTokens, effort: 'low', messages: [{ role: 'user', content: String(prompt) }] }, task);
-    const text = textOf(res.content);
-    return text ? { ok: true, text, usd: task.spent, model: sel.model, provider: sel.preset } : { ok: false, error: 'api', message: 'empty answer' };
-  } catch (e) { return { ok: false, error: (e && e.code) || 'internal', message: short((e && e.message) || e, 200) }; }
+  task.session = session || task.taskId; // one id for the whole lookup, however many calls it makes
+  let out = null;
+  for (const sel of sels) {
+    try {
+      const res = await callModel(sel, { system, maxTokens, effort: 'low', messages: [{ role: 'user', content: String(prompt) }] }, task);
+      const text = textOf(res.content);
+      return text ? { ok: true, text, usd: task.spent, model: sel.model, provider: sel.preset } : { ok: false, error: 'api', message: 'empty answer' };
+    } catch (e) {
+      out = { ok: false, error: (e && e.code) || 'internal', message: short((e && e.message) || e, 200) };
+      if (isStop(e) || (e && e.code === 'paused')) return out; // a stop or a spend-cap stop is final
+    }
+  }
+  return out;
 }
 
 /**
@@ -1040,11 +1161,12 @@ function setModel({ provider, model, baseUrl }, P) {
 
 /** IPC for /model and the settings page: ai:models, ai:set-model (both senders). */
 function register(ctx) {
+  actx = ctx;
   ctx.handle('ai:models', (_p, { profile } = {}) => models(profileOr(profile)), 'both');
   ctx.handle('ai:set-model', (p, { profile } = {}) => setModel(p, profileOr(profile)), 'both');
 }
 
-module.exports = { NO_KEY_MESSAGE, NO_MODEL_MESSAGE, MODELS, MAX_STEPS, READ_PAGE_JS, USE_TAB, hasKey, ask, run, tldr, oneShot,
+module.exports = { NO_KEY_MESSAGE, NO_MODEL_MESSAGE, MODELS, MAX_STEPS, STEPS, READ_PAGE_JS, USE_TAB, hasKey, ask, run, tldr, oneShot, compact,
   setProvider, setKeySource, setGhost, setLogin, keyFor: getKey, siteOf, currentProvider, keySlot, parseMentions, register, providers: PROVIDERS };
 
 // node agent.js --selftest : tool loop, risky-click confirm, request shape, retry, step limit,
@@ -1066,6 +1188,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     ss.set = (k, v) => { if (k !== 'ai') return realSet(k, v); cfg = { ...v }; return { ok: true, value: { ...cfg } }; };
     const logs = [];
     const log = e => logs.push(e);
+    const noSpend = r => { const { spend, ...rest } = r || {}; return rest; }; // pass 4.6 results also say what they spent
 
     // Fake tab: answers pageTool ops with canned results and records them.
     const ops = [];
@@ -1112,7 +1235,9 @@ if (require.main === module && process.argv.includes('--selftest')) {
       msg('end_turn', { type: 'text', text: 'Opened Details; did not buy.' })
     ];
     const r = await run({ goal: 'buy the socks', page, log, confirm });
-    assert.deepEqual(r, { ok: true, summary: 'Opened Details; did not buy.', steps: 4 });
+    assert.deepEqual({ ...r, spend: undefined }, { ok: true, summary: 'Opened Details; did not buy.', steps: 4, spend: undefined });
+    assert.deepEqual(Object.keys(r.spend).sort(), ['calls', 'freeCalls', 'planUsd', 'usd'], 'the run says what it spent');
+    assert.equal(r.spend.calls, 4);
     assert.equal(sent.length, 5, 'one retry after 429');
     const first = sent[0];
     assert.equal(first.url, 'https://api.anthropic.com/v1/messages');
@@ -1163,8 +1288,8 @@ if (require.main === module && process.argv.includes('--selftest')) {
     // 6. Fake provider: step limit, refusal, busy, tool errors.
     let calls = 0;
     setProvider({ name: 'fake', available: () => true, complete: async () => { calls++; return { stop_reason: 'tool_use', content: [use('x' + calls, 'read_page', {})] }; } });
-    assert.equal((await run({ goal: 'loop forever', page, log, confirm })).error, 'step-limit');
-    assert.equal(calls, MAX_STEPS);
+    assert.equal((await run({ goal: 'loop forever', page, log, confirm })).error, 'step-limit', 'no window for the step card: it stops');
+    assert.equal(calls, STEPS.cap, 'pass 4.6: 100 model calls by default');
     setProvider({ name: 'fake', available: () => true, complete: async () => ({ stop_reason: 'refusal', content: [] }) });
     assert.equal((await run({ goal: 'x', page, log, confirm })).error, 'refused');
     let release;
@@ -1382,7 +1507,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
       [200, chat({ content: 'Reading.', tool_calls: [fn('call_1', 'read_page', '{}')] }, 'tool_calls')],
       [200, chat({ content: 'Done.' }, 'stop')]
     ];
-    assert.deepEqual(await run({ goal: 'read it', page, log, confirm }), { ok: true, summary: 'Done.', steps: 1 });
+    assert.deepEqual(noSpend(await run({ goal: 'read it', page, log, confirm })), { ok: true, summary: 'Done.', steps: 1 });
     assert.equal(sent.length, 2);
     assert.equal(sent[0].url, 'https://openrouter.ai/api/v1/chat/completions');
     assert.equal(sent[0].redirect, 'error');
@@ -1679,7 +1804,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     } });
     setProvider(scripted());
     const rg = await run({ goal: 'compare prices', page, log, confirm });
-    assert.deepEqual(rg, { ok: true, summary: 'compared', steps: 3, url: 'https://shop.test/other' });
+    assert.deepEqual(noSpend(rg), { ok: true, summary: 'compared', steps: 3, url: 'https://shop.test/other' });
     assert.equal(gm.opened[0].o.ownerKind, 'agent'); assert.equal(gm.opened[0].o.taskCount, 0); assert.equal(gm.opened[1].o.taskCount, 1);
     assert.deepEqual(gops.slice(0, 2).map(x => [x.id, x.op, x.op === 'nav' ? x.arg : '']), [[1, 'nav', 'https://shop.test/'], [1, 'read', '']], 'the ghost starts where the owner is');
     assert.equal(ops.length, 0, 'the visible tab was never touched');
@@ -1694,7 +1819,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     gm.opened.length = 0; ops.length = 0;
     turnsG = [[use('t1', 'read_page', {})]];
     setProvider(scripted());
-    assert.deepEqual(await run({ goal: 'summarise it, use this tab', page, log, confirm }), { ok: true, summary: 'compared', steps: 1 });
+    assert.deepEqual(noSpend(await run({ goal: 'summarise it, use this tab', page, log, confirm })), { ok: true, summary: 'compared', steps: 1 });
     assert.equal(gm.opened.length, 0); assert.deepEqual(ops.map(o => o.op), ['read']);
     // the owner presses Stop on the ghost: the run ends 'stopped' (the cap card's take over pauses since pass 4.5: below)
     gm.opened.length = 0;
@@ -1790,7 +1915,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepEqual(shown, [gm.opened[0].g.id], 'the ghost is shown as a visible tab');
     assert.equal(gm.opened[0].g.gate, null, 'the owner goes anywhere');
     await takeover.handBack(P0, { note: 'I signed in for you' });
-    assert.deepEqual(await runW, { ok: true, summary: 'done', steps: 0, url: 'https://shop.test/' });
+    assert.deepEqual({ ...await runW, spend: undefined }, { ok: true, summary: 'done', steps: 0, url: 'https://shop.test/', spend: undefined });
     assert.deepEqual(back, [gm.opened[0].g.id], 'a ghost again after hand back');
     const uw = lastUser(1);
     assert.deepEqual(uw.map(b => [b.type, b.tool_use_id || '']), [['tool_result', 'w1'], ['tool_result', 'w2'], ['text', '']], 'NOT_RUN in reply order, the hand-back last');
@@ -1845,7 +1970,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const tr = await taskIn('paused');
     assert.deepEqual([tr.why, tr.reason], ['request', 'sign in to shop.test: no saved login']);
     await until(() => cards.length === 1, 'card');
-    assert.deepEqual([cards[0].kind, cards[0].origin, cards[0].text, cards[0].safe], ['takeover', 'Dot agent', 'needs you: sign in to shop.test: no saved login', 'later']);
+    assert.deepEqual([cards[0].kind, cards[0].origin, cards[0].text, cards[0].safe], ['takeover', 'Dot agent', 'needs you to sign in to shop.test (no saved login)', 'later']);
     assert.deepEqual(shown, [], 'the screen stays the owner\'s until they choose take over');
     await sleep(20); assert.equal(seenReqs.length, 1);
     await takeover.handBack(P0, {});
@@ -1915,6 +2040,121 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.match(lastUser(1).at(-1).text, /you now work in a new blank ghost tab/);
     assert.equal(gm.opened.length, 1, 'one fresh ghost'); assert.ok(gm.opened[0].g.closed, 'closed when the run ends');
     tabsMod.of = realTabsOf;
+
+    // ---- pass 4.6 ----
+    // 38. OpenCode: every request carries x-opencode-session, one stable id per task (both routes); its reported cost is
+    // what the call is worth, tagged "plan" when the Go plan paid; reasoning tokens count as output
+    setProvider(null);
+    keys4['openai-compatible@https://opencode.ai'] = 'oc-test-' + 'o'.repeat(30);
+    cfg = { provider: 'openai-compatible', model: 'deepseek-flash', baseUrl: reg.effectiveBase('opencode') };
+    const ocUsage = { prompt_tokens: 35, completion_tokens: 3, completion_tokens_details: { reasoning_tokens: 10 }, cost: 0,
+      opencode: { billing_source: 'go', list_cost: 0.00001305, allowance: 0.00000979 } };
+    const fnCall = (id, name) => ({ id, type: 'function', function: { name, arguments: '{}' } });
+    sent.length = 0;
+    replies = [reply(200, { choices: [{ message: { content: '', tool_calls: [fnCall('o1', 'read_page')] }, finish_reason: 'tool_calls' }], usage: ocUsage }),
+      reply(200, { choices: [{ message: { content: 'read it' }, finish_reason: 'stop' }], usage: ocUsage })];
+    const ocRun = await run({ goal: 'read the shop', page, log, confirm, inTab: true });
+    assert.equal(ocRun.ok, true);
+    const ocSess = sent.map(x => x.headers['x-opencode-session']);
+    assert.ok(/^[0-9a-f-]{36}$/.test(ocSess[0]) && ocSess[0] === ocSess[1], 'one stable session id for the whole task');
+    assert.ok(/\/chat\/completions$/.test(sent[0].url));
+    assert.deepEqual([ocRun.spend.usd, ocRun.spend.planUsd, ocRun.spend.calls], [0.0000261, 0.0000261, 2], 'worth = the list cost, covered by the plan');
+    const ocRow = usage.totals({ by: 'task', id: 'nope' }) && usage.breakdown('model')['deepseek-flash'];
+    assert.equal(ocRow.outTokens, 2 * 13, 'reasoning listed apart is counted as output');
+    assert.equal(usage.spendTag(ocRun.spend), '<$0.001 · plan');
+    cfg.model = 'claude-haiku-4-5'; // the Anthropic route of the same preset
+    sent.length = 0;
+    replies = [reply(200, { content: [{ type: 'text', text: 'hi' }], stop_reason: 'end_turn', usage: { input_tokens: 5, output_tokens: 2 } })];
+    assert.equal((await ask({ question: 'q', page: null, log })).ok, true);
+    assert.ok(/\/messages$/.test(sent[0].url) && /^[0-9a-f-]{36}$/.test(sent[0].headers['x-opencode-session']) && sent[0].headers['x-opencode-session'] !== ocSess[0],
+      '/messages carries it too; a new task is a new conversation');
+    cfg = { provider: 'anthropic', model: MODELS.default, baseUrl: '' };
+    sent.length = 0;
+    replies = [reply(200, { content: [{ type: 'text', text: 'hi' }], stop_reason: 'end_turn' })];
+    await ask({ question: 'q', page: null, log });
+    assert.ok(!('x-opencode-session' in sent[0].headers), 'never to anyone but OpenCode');
+
+    // 39. the step cap pauses (continue +50, an unanswered card is asked again); check-ins every N steps never pause
+    const stepCards = [], stepNotes = [], ciSignals = [];
+    let stepAnswers = [], agentCfg = null;
+    const getNow = ss.get;
+    ss.get = k => (k === 'agent' && agentCfg ? agentCfg : getNow(k));
+    register({ handle: () => {}, notify: n => stepNotes.push(n), prompt: (req, o = {}) => {
+      stepCards.push(req);
+      if (req.kind === 'checkin') { ciSignals.push(o.signal); return new Promise(r => o.signal.addEventListener('abort', () => r(req.safe))); }
+      return Promise.resolve(stepAnswers.length ? stepAnswers.shift() : 'stop');
+    } });
+    let loops = 0;
+    const looper = { name: 'fake', available: () => true, complete: async () => { loops++; return { stop_reason: 'tool_use', content: [use('l' + loops, 'read_page', {})], usage: { inTokens: 10, outTokens: 1 } }; } };
+    setProvider(looper);
+    agentCfg = { steps: 12, checkIn: 5 }; stepAnswers = ['later', 'continue', 'stop'];
+    const r39 = await run({ goal: 'loop for a while', page, log, confirm, inTab: true });
+    assert.deepEqual([r39.ok, r39.error, loops], [false, 'step-limit', 62], 'paused at 12, +50 once, stopped at 62');
+    const sc = stepCards.filter(c => c.kind === 'steps');
+    assert.equal(sc.length, 3, 'an unanswered step card is asked again');
+    assert.match(sc[0].text, /^paused · this task reached its 12-step cap · .+ so far$/);
+    assert.deepEqual([sc[0].choices.map(c => c.id), sc[0].choices[0].label, sc[0].safe, sc[0].origin], [['continue', 'takeover', 'stop'], 'continue (+50 steps)', 'later', 'Dot agent']);
+    assert.match(sc[2].text, /62-step cap/);
+    const ci = stepCards.filter(c => c.kind === 'checkin');
+    assert.equal(ci.length, 12, 'a check-in at 5, 10 … 60 steps; none of them paused the agent');
+    assert.ok(ciSignals.every(sg => sg.aborted), 'each check-in card goes when the next one (or the end) comes');
+    assert.deepEqual(ci[0].choices.map(c => c.id), ['continue', 'takeover', 'stop']);
+    assert.ok(stepNotes.some(n => /^the agent has taken 5 steps on “loop for a while” · (<?\$[\d.]+|free) so far$/.test(n.body)), stepNotes.map(n => n.body));
+    // 40. take over at the step cap: nothing runs while the owner drives; hand back raises the cap by 50
+    loops = 0; stepCards.length = 0; seenReqs.length = 0;
+    agentCfg = { steps: 10, checkIn: 0 }; stepAnswers = ['takeover', 'stop'];
+    setProvider({ ...looper, complete: req => { seenReqs.push(JSON.parse(JSON.stringify(req.messages))); return looper.complete(req); } });
+    const run40 = run({ goal: 'loop again', page, log, confirm, inTab: true });
+    const t40 = await taskIn('paused');
+    assert.equal(t40.why, 'steps');
+    await sleep(30);
+    assert.equal(loops, 10, 'no model call while the owner drives');
+    await takeover.handBack(P0, { note: 'carry on' });
+    const r40 = await run40;
+    assert.deepEqual([r40.error, loops, stepCards.filter(c => c.kind === 'checkin').length], ['step-limit', 60, 0], 'checkIn 0 = no check-ins');
+    assert.match(JSON.stringify(seenReqs[10]), /You had reached the step cap; handing back raised it\.[\s\S]*carry on/);
+    // 41. a check-in's stop ends the task; its take over pauses it
+    loops = 0; agentCfg = { steps: 100, checkIn: 5 };
+    register({ handle: () => {}, notify: () => {}, prompt: req => Promise.resolve(req.kind === 'checkin' ? 'stop' : 'continue') });
+    setProvider(looper);
+    assert.deepEqual(await run({ goal: 'stop me', page, log, confirm, inTab: true }), STOPPED);
+    assert.ok(loops >= 5 && loops <= 7, String(loops));
+    loops = 0;
+    register({ handle: () => {}, notify: () => {}, prompt: req => Promise.resolve(req.kind === 'checkin' ? 'takeover' : 'continue') });
+    const run41 = run({ goal: 'pause me', page, log, confirm, inTab: true });
+    await taskIn('paused');
+    const atPause = loops;
+    await sleep(20);
+    assert.ok(atPause >= 5 && loops === atPause, 'the check-in\'s take over pauses the task');
+    takeover.stop(P0, takeover.list(P0)[0].id);
+    assert.deepEqual(await run41, STOPPED);
+    // 42. long tasks stay bounded: older page reads become stubs, then the oldest steps go (in pairs), the goal says so
+    const big = 'x'.repeat(30000), bigPage = { ...page, exec: async () => ({ url: 'https://shop.test/p', title: 'P', text: big, clickables: [] }) };
+    let biggest = 0; loops = 0;
+    agentCfg = { steps: 40, checkIn: 0 };
+    register({ handle: () => {}, notify: () => {}, prompt: () => Promise.resolve('stop') });
+    setProvider({ ...looper, complete: req => { biggest = Math.max(biggest, JSON.stringify(req.messages).length); return looper.complete(req); } });
+    assert.equal((await run({ goal: 'read a lot', page: bigPage, log, confirm, inTab: true })).error, 'step-limit');
+    assert.ok(biggest < 40 * 1000 + KEEP_READS * 31000, `each request stays small: ${biggest} chars after 40 page reads of 30 000`);
+    const hist42 = [{ role: 'user', content: 'Goal: g' }];
+    for (let i = 0; i < 8; i++) hist42.push({ role: 'assistant', content: [use('h' + i, 'read_page', {})] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'h' + i, content: JSON.stringify({ url: 'https://a.test/' + i, title: 'T' + i, text: 'y'.repeat(50000) }) }] });
+    assert.equal(compact(hist42), 0, 'stubs are enough here: no step dropped');
+    const kept42 = hist42.filter(m => m.role === 'user').slice(1).map(m => m.content[0].content);
+    assert.ok(kept42.slice(0, -KEEP_READS).every(c => /^\[earlier page read, left out to save space: https:\/\/a\.test\/\d · "T\d"/.test(c)) && kept42.slice(-KEEP_READS).every(c => c.length > 50000));
+    const many = [{ role: 'user', content: 'Goal: g' }];
+    for (let i = 0; i < 150; i++) many.push({ role: 'assistant', content: [use('m' + i, 'click', { text: 'next' })] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'm' + i, content: 'z'.repeat(1100) }] });
+    const dropped = compact(many);
+    assert.ok(dropped > 0 && JSON.stringify(many).length <= HISTORY_CHARS, 'still over the budget: the oldest steps go');
+    assert.ok(many.every((m, i) => m.role === (i % 2 ? 'assistant' : 'user')), 'turns still alternate');
+    assert.ok(many.slice(1).every((m, i) => m.role === 'assistant' || m.content[0].tool_use_id === many[i].content[0].id), 'each result follows its call');
+    assert.equal(many[0].content.at(-1).text, `[${dropped} earlier steps were left out to keep the request small]`);
+    const snap42 = JSON.stringify(many);
+    assert.equal(compact(many), 0); assert.equal(JSON.stringify(many), snap42, 'idempotent');
+    ss.get = getNow;
+    register({ handle: () => {} });
+
     takeover._setEnv({ ghostOf: P => require('./ghost').of(P), tabsOf: P => require('./tabs').of(P) });
 
     usage.flush(); // nothing pending, so the exit-time flush writes nothing into the removed folder

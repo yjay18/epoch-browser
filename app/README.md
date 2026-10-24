@@ -1,4 +1,4 @@
-# dot browser (pass 4.5)
+# dot browser (pass 4.6)
 
 A small desktop web browser whose home screen is the dot-art road scene (`../road.html`). It is built on
 Electron, which packages Chromium (Google Chrome's engine) inside a desktop app. The top bar has two rows: the
@@ -20,8 +20,14 @@ Pass 4.5 adds **browser profiles** (separate identities such as Work and Persona
 your existing data moved safely into the first one), **taking over from an agent** without confusing it (pause, see,
 hand back), a **search-first** bar, and start-page commands that stay out of the `/` menu until you ask for them.
 
+Pass 4.6 fixes what the first run with real keys found: OpenCode requests now carry the conversation header OpenCode
+requires, spend counts what each call is worth by the provider's own report (and says "plan" when your subscription
+paid), long agent tasks get a 100-step cap that pauses instead of stopping, with check-ins along the way, Command Code's
+prices are read from the right page, free models only ever say "free", and the start-page panel and ghost panel read
+more clearly.
+
 How the pieces fit, what each file owns and the full message contract are in `ARCHITECTURE.md` (section 14 for
-pass 3, section 16 for pass 4, section 17 for pass 4.5).
+pass 3, section 16 for pass 4, section 17 for pass 4.5, section 18 for pass 4.6).
 
 ## Run it
 
@@ -192,17 +198,31 @@ rejects it. For Anthropic, `ANTHROPIC_API_KEY` in the environment wins over a st
 press refresh (it is never fetched on a timer). A few recommended models are pinned on top. Prices come from the
 provider when it publishes them (OpenRouter does); otherwise refresh asks a cheap model to read the provider's own
 pricing page in a ghost tab (never its own memory), checks the numbers, and keeps them with the page address and the
-date. Anything else uses a small built-in table, marked `est.`. You can set any price or "free" flag by hand.
-OpenCode tries its known addresses when you add the key and keeps the one that answers. Command Code and OpenCode send
-Claude models to Anthropic's message format and every other model to the OpenAI format.
+date (for Command Code, its models page, then its pricing-limits page if the first has no prices). The lookup uses the
+cheapest suitable model you have a key for. Anything else uses a small built-in table, shown as an estimate
+(`≈$3 · ≈$15`, marked `estimated`). A free model never shows a price at all, only "free". You can set any price or
+"free" flag by hand. OpenCode tries its known addresses when you add the key and keeps the one that answers, and every
+request to it names its conversation (a chat, a task, a price lookup), as OpenCode requires. Command Code and OpenCode
+send Claude models to Anthropic's message format and every other model to the OpenAI format.
 
-**Spending.** Dot counts its own spend (tokens and dollars per call, per task, per chat, per session, today, by
-provider, by model and by feature: chat, agent, price lookups); `/usage` lists it and the bar shows today's total.
+**Spending.** Dot counts spend per call, per task, per chat, per session, today, by provider, by model and by feature
+(chat, agent, price lookups); `/usage` lists it and the bar shows today's total. A call counts what it is worth: the
+provider's own figure when it reports one (OpenCode does), else the model's price. When your subscription paid for it
+(OpenCode Go reports a charge of $0 for those), the amount is still shown and counted, tagged `· plan`
+(`$0.011 · plan`). Calls on free models show as `free`. Reasoning tokens count as output.
 There are three caps: per task for Dot's own agent (default $0.25), per month, and for the whole browser this month.
 When one is reached the task or chat **pauses**, a macOS notification goes out, and a card offers
 `continue (raise cap)`, `take over` (the agent's ghost tab becomes yours) or `stop`. Settings → plans & usage holds
 your allowances (Command Code about €80 a month, OpenCode Go about €60 a month, Anthropic a $200 balance), shows what
-is left against Dot's own count (dollars turned into euros at a rate you can edit) and warns at 80 %.
+is left (OpenCode's own report of what it took from your plan where it gives one, else Dot's own count; dollars turned
+into euros at a rate you can edit) and warns at 80 %.
+
+**Long tasks.** `/do` may take up to 100 steps (one step is one model call; Settings → spending → long tasks, 10 to
+1000). Every 30 steps (0 turns it off) a card and a notification check in, "the agent has taken 30 steps on … · $0.40
+so far", while the agent keeps working; you can take over or stop from there. At the cap the task **pauses** on a card:
+`continue (+50 steps)`, `take over` (handing back adds 50 steps) or `stop`; an unanswered card keeps it paused. The
+per-task spending cap still limits the money. On long tasks Dot shortens older page reads in what it sends, so each
+call stays a manageable size.
 
 `/model` still works for a quick switch:
 
@@ -230,9 +250,11 @@ Chats are saved encrypted and deleted after 7 days; settings can change that to 
 When an AI uses the browser it works in a **ghost tab**, a hidden tab, unless you say otherwise in the request (for
 example `/do … use this tab`). Ghost tabs use the current space's logins by default; settings can switch them to a
 throwaway session. The bar shows how many are open (`◌ 3`); clicking it opens the ghost panel with a live picture of
-each one, who owns it, what it is doing and what it has cost, and `peek` (show it full size; Esc goes back),
-`take over` (it becomes a normal tab, page and all) and `stop`. Dot's own agent may open at most 4 ghost tabs per
-task (settings); outside agents have no limit.
+each one, who owns it, what it is doing and what it has cost. `take over` pauses the agent and brings its tab to you
+(the `pause | see` switch beside it picks whether the agent later sees your clicks and typing, never passwords);
+while you drive, the card says `paused · you’re driving` and `hand back` (with an optional note) lets the agent go on.
+`peek` shows it full size (Esc goes back); `keep this tab, end task` and `stop` sit apart below. Dot's own agent may
+open at most 4 ghost tabs per task (settings); outside agents have no limit.
 
 ## Login vault
 
@@ -280,7 +302,9 @@ your history, cannot type into password or card fields, and cannot press pay or 
 
 Everything above was checked against local fakes. A separate script runs the real thing with your keys from
 `~/.config/dot/test-keys.env` (`ANTHROPIC_API_KEY`, `OPENCODE_API_KEY`, `COMMANDCODE_API_KEY`), never printing them,
-with a hard budget, in a throwaway profile, and prints a table of results, steps, time, tokens and cost:
+with a hard budget, in a throwaway profile, and prints a table of results, steps, time, tokens and cost (tagged
+`· plan` where a subscription paid), how many OpenCode requests carried the conversation header (it should say every
+one), and how much of the OpenCode Go plan OpenCode reports as used:
 
 ```sh
 npx electron app/test/real-keys.js --budget 2.00 --models anthropic:claude-haiku-5-5,opencode:<model>,commandcode:<model>
@@ -358,7 +382,7 @@ from settings). Only http, https and files inside this project folder can open.
 npm run check            # plain Node, no Electron: every module's own self-check
 npm run smoke            # boots the real app hidden; prints one JSON line, exit 0 = pass
 npm run e2e              # end-to-end checks through the real IPC, shell UI, pages and agent loop (hidden window)
-npm run shot -- <dir>    # 31 screenshots into <dir>
+npm run shot -- <dir>    # 36 screenshots into <dir>
 npm run dist             # the Mac app and disk image (see above)
 ```
 
@@ -401,14 +425,32 @@ npm run dist             # the Mac app and disk image (see above)
   commits into temporary git worktrees (`test/make-legacy.js`), lets that old code write a realistic data folder in
   test mode, starts this version on copies, and checks every item survives, a second start changes nothing, and a
   crash at each of the six steps recovers to the same result.
+- The pass-4.6 part (`test/e2e46.js`) covers the start-page panel marking what the scene shows, OpenCode's refusal of a
+  request without its conversation header and the header on every chat and `/do` request (one value per chat or task,
+  never sent elsewhere), costs from OpenCode's own report tagged `plan` and its plan usage in settings, free models
+  shown only as "free", the Command Code price lookup falling back to its second page, check-ins that never pause, and
+  the step cap pausing with continue, take over (the ghost card while paused) and stop.
 - `npm run shot` writes five scenes at 1280x800 and 1440x900 (home, `/` menu, a web page, an agent card, `/key`)
   plus twenty-one at 1280x800 (address suggestions, find, a download card, a permission card, the space list, the
   settings page, the chat panel, the chat tab, the ghost panel, a peek, the spend-cap card, the save-login card, the
   import preview, the bookmarks bar, the profile menu, Settings › Profiles and › Start page, the start-page panel,
-  the paused strip, the takeover-request card, the ghost panel while paused). It runs from `app/`, so pass an absolute `<dir>`. The screenshots are drawn offscreen at 2x, so
+  the paused strip, the takeover-request card, the ghost panel while paused) and five pass-4.6 ones (the step-cap card,
+  a check-in card, a provider's model list with free and estimated rows, Settings › spending with the step settings,
+  plans & usage with a plan-covered spend). It runs from `app/`, so pass an absolute `<dir>`. The screenshots are drawn offscreen at 2x, so
   no window appears; macOS draws the traffic lights itself, so their space shows empty.
 
 ## Known gaps for the next pass
+
+Pass 4.6 (real-key fixes):
+
+- **Checked against fakes only.** The OpenCode header, its cost report and the Command Code pages are built to what the
+  owner's real-key run showed; `test/real-keys.js` reruns the real thing by hand.
+- **OpenCode's plan allowance is read as dollars** (OpenCode does not name the unit) and turned into euros like the rest.
+- **A check-in card left unanswered goes after a minute on screen** (the notification stays); the agent never waits for it.
+- **Very long tasks drop their oldest steps** from what they send once older page reads are already shortened; the
+  agent is told how many were left out, not what they did.
+- **The start-page panel reads the scene's current settings from the start page's own state** (read only); a future
+  start page that renames it would only lose the "current" marks.
 
 Pass 4.5 (profiles, takeover, the search-first bar), after the review fixes:
 
@@ -444,7 +486,6 @@ Earlier passes:
 - **Real APIs never called.** Every provider has only been checked against local fakes. `test/real-keys.js` is the
   first real test (run it by hand with a budget). Some addresses could not be checked against the providers' own
   docs: Groq's (its docs refused the fetch) and the older OpenCode Zen ones are marked unverified in `providers.js`.
-- **The agent stops after 8 model calls.** Long real tasks may hit that; it has not been raised.
 - **Touch ID, 1Password and macOS notifications were mocked in every test.** The real prompts are untested.
 - **A ghost tab you take over keeps alert dialogs switched off,** and one from a throwaway session cannot download.
 - **The save offer misses sign-ins that never submit a form** (a button that signs in by script), and a two-page

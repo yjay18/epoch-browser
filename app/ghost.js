@@ -63,7 +63,8 @@ function list(P) {
   return [...ghosts.values()].filter(g => same(g, P)).map(g => {
     const t = taskOf(g.id);
     return { id: g.id, owner: g.owner, ownerKind: g.ownerKind, space: g.space, isolated: g.isolated, step: g.step, cost: g.cost, url: g.url, title: g.title,
-      task: t ? t.task : null, paused: !!(t && t.paused), ...(g.shownAs != null ? { shownAs: g.shownAs } : {}) };
+      task: t ? t.task : null, paused: !!(t && t.paused), ...(g.shownAs != null ? { shownAs: g.shownAs } : {}),
+      ...(g.planUsd > 0 ? { planUsd: g.planUsd } : {}), ...(g.free ? { free: true } : {}) }; // pass 4.6: "· plan" / "free" in the panel
   });
 }
 const state = P => ({ ghosts: list(P), cap: prefs().cap, peek: peeking && (!P || same(ghosts.get(peeking.id) || {}, P)) ? peeking.id : null });
@@ -267,7 +268,16 @@ function handleOf(g) {
     },
     /** What the panel shows as this ghost's current step (model text: the panel renders it with textContent). */
     report(step) { g.step = clip(step, 200); emitSoon(); },
-    setCost(usd) { const n = Number(usd); if (Number.isFinite(n) && n >= 0) { g.cost = n; emitSoon(); } },
+    /** spend (optional, agent.js): {planUsd, calls, freeCalls}: the panel tags a plan-covered or free spend (pass 4.6) */
+    setCost(usd, spend) {
+      const n = Number(usd);
+      if (!(Number.isFinite(n) && n >= 0)) return;
+      g.cost = n;
+      const pl = spend && Number(spend.planUsd);
+      g.planUsd = Number.isFinite(pl) && pl > 0 ? pl : 0;
+      g.free = !!spend && n === 0 && spend.calls > 0 && spend.freeCalls === spend.calls;
+      emitSoon();
+    },
     /** -> {url, title, text, clickables} (agent.READ_PAGE_JS) */
     read: () => exec(require('./agent').READ_PAGE_JS),
     /** Click the visible link/button whose label matches text. Refuses payment actions. */

@@ -79,13 +79,23 @@ button, input { font: inherit; color: inherit; }
 .field { flex: 1; min-width: 0; height: 26px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: rgba(255,255,255,.025);
          color: var(--fg); outline: none; font: 11.5px var(--mono); }
 .field:focus { border-color: rgba(255,106,43,.55); }
-/* the see toggle: a small LED checkbox, as on dot://settings */
-.see { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 4px; color: var(--muted); font-size: 11.5px; cursor: pointer; }
-.see input { appearance: none; margin: 0; width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--line-strong); display: grid; place-items: center; cursor: pointer; }
-.see input:checked { border-color: rgba(255,106,43,.7); }
-.see input:checked::after { content: ''; width: 5px; height: 5px; border-radius: 1px; background: var(--accent); }
-.see input:disabled { opacity: .5; cursor: default; }
-.see:has(:checked) { color: var(--fg); }
+/* the primary action (take over / hand back): the bar's lead button, accent outline */
+.btn.primary { border-color: rgba(255,106,43,.55); color: var(--accent); }
+.btn.primary:hover:not(:disabled) { background: rgba(255,106,43,.1); }
+/* pause | see: one two-state switch, the chosen half filled */
+.seg { display: inline-flex; flex: none; height: 26px; padding: 2px; gap: 2px; border: 1px solid var(--line-strong); border-radius: 7px; }
+.seg button { height: 20px; padding: 0 8px; border: 0; border-radius: 5px; background: none; color: var(--muted); font: 11.5px var(--mono); cursor: pointer; }
+.seg button:hover:not(:disabled) { color: var(--fg); }
+.seg button[aria-pressed="true"] { background: rgba(255,106,43,.12); color: var(--accent); }
+.seg button:disabled { opacity: .45; cursor: default; }
+.seg button[aria-pressed="true"]:disabled { opacity: 1; } /* See stays on until hand back: shown on, not greyed */
+.kind:empty { display: none; }
+/* ending the task, apart from the rest and quieter */
+.ghost .ends { display: flex; flex-wrap: wrap; gap: 2px; margin: 0 14px; padding: 6px 0 10px; border-top: 1px solid var(--line); }
+.ghost .ends .btn { padding: 0 6px; }
+.ghost .actions { padding-bottom: 10px; }
+.hand { padding: 0 14px 8px; }
+.hand .field { width: 100%; }
 
 /* docked beside a page: the picture goes to the left, so several ghosts fit on screen */
 @media (max-width: 560px) {
@@ -94,9 +104,10 @@ button, input { font: inherit; color: inherit; }
   .addr, #peekUrl { display: none; }
   .grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .ghost { display: grid; grid-template-columns: 112px minmax(0, 1fr); }
-  .thumb { grid-row: 1 / span 3; aspect-ratio: auto; min-height: 100%; border-bottom: 0; border-right: 1px solid var(--line); }
+  .thumb { grid-row: 1 / span 4; aspect-ratio: auto; min-height: 100%; border-bottom: 0; border-right: 1px solid var(--line); }
   .meta { padding: 10px 12px 6px; }
   .step { min-height: 0; font-size: 12.5px; }
-  .ghost .actions { grid-column: 2; padding: 0 12px 10px; }
+  .ghost .actions { grid-column: 2; padding: 0 12px 8px; }
+  .ghost .ends { grid-column: 2; margin: 0 12px; }
   .hand { grid-column: 2; padding: 0 12px 6px; }
 }

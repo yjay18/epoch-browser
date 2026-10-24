@@ -377,7 +377,7 @@ async function run(raw, pick) {
     // no start page loaded yet (none open in this space): main reads one and runs the command, or says it is hidden
     if (!homeCmds.length) {
       const r = await call(dot.home.command(text));
-      if (r.ok) { setHomeCmds(r.state); return echo('✓ ' + q); }
+      if (r.ok) { setHomeCmds(r.state); loadStart(); return echo('✓ ' + q); }
       if (r.error === 'hidden-command') return echo(r.message || SP_HINT, 4000);
     }
     return echo(ERR['unknown-command']);
@@ -388,7 +388,7 @@ async function run(raw, pick) {
 }
 async function homeCommand(c) {
   const r = await call(dot.home.command(c));   // main switches to (or opens) a home tab first; /work etc. switch space
-  if (r.ok) setHomeCmds(r.state);
+  if (r.ok) { setHomeCmds(r.state); loadStart(); }
   echo(r.ok ? '✓ ' + c : errText(r));
 }
 
@@ -517,19 +517,26 @@ let mode = '', spend = null;   // spend = { today, session } in USD, Dot's own c
 const keyWarns = new Map();    // host -> our own sentence, this run only (never a key, never main's message)
 const usdOf = v => Math.max(0, typeof v === 'number' ? v : Number(v?.usd) || 0);
 const money = n => (!n ? '$0' : n < 0.01 ? '<$0.01' : '$' + n.toFixed(2));
+// A spend as every counter says it (pass 4.6): "free" when every call was on a free model, "· plan" when a subscription
+// (OpenCode Go) covered it, else the amount. v: a number, or {usd, planUsd, calls, freeCalls}.
+function spendText(v) {
+  const u = usdOf(v), pl = Math.max(0, Number(v?.planUsd) || 0);
+  if (u === 0 && v?.calls > 0 && v?.freeCalls === v?.calls) return 'free';
+  return money(u) + (pl > 0 ? (pl >= u - 1e-9 ? ' · plan' : ' · ' + money(pl) + ' plan') : '');
+}
 function renderMeter() {
   modeBtn.hidden = !mode; modeBtn.textContent = mode;
   modeBtn.classList.toggle('warn', keyWarns.size > 0);
   modeBtn.title = ['AI mode · click to switch', ...keyWarns.values()].join('\n');
   spendBtn.hidden = !spend;
   if (spend) {
-    spendBtn.textContent = money(spend.today);
-    spendBtn.title = `spent today ${money(spend.today)} · this session ${money(spend.session)} · /usage`;
+    spendBtn.textContent = spendText(spend.today);
+    spendBtn.title = `spent today ${spendText(spend.today)} · this session ${spendText(spend.session)} · /usage`;
   }
 }
 function takeUsage(u) {
   if (!u || typeof u !== 'object' || u.today == null) return false;
-  spend = { today: usdOf(u.today), session: usdOf(u.session) };
+  spend = { today: u.today, session: u.session };
   renderMeter();
   return true;
 }
@@ -567,7 +574,7 @@ async function showUsage() {
   const r = await call(dot.usage.get());
   if (!r.ok) return echo(errText(r));
   takeUsage(r);
-  const row = (key, title, v, sub) => ({ key, title, sub, meta: money(usdOf(v)) });
+  const row = (key, title, v, sub) => ({ key, title, sub, meta: spendText(v) });
   const by = (axis, o) => Object.entries(o && typeof o === 'object' && !Array.isArray(o) ? o : {})
     .sort((a, b) => usdOf(b[1]) - usdOf(a[1])).map(([k, v]) => row(axis + ' ' + k, k, v, 'by ' + axis));
   const rows = [row('today', 'today', r.today), ...(r.month != null ? [row('month', 'this month', r.month)] : []), row('session', 'this session', r.session),
@@ -811,7 +818,8 @@ let shownPrompt = null, promptAt = 0;
 // the next one that takes its place (a page can queue a download and then a permission request behind it).
 const PROMPT_ARM_MS = 500;
 // Pass-4 cards are labelled by the shell itself, so a name an outside agent or a page picked cannot pose as Dot.
-const KIND_TAG = { cap: 'spend cap', login: 'save login', mcp: 'outside agent', key: 'api key', data: 'dot data', takeover: 'takeover' };
+const KIND_TAG = { cap: 'spend cap', login: 'save login', mcp: 'outside agent', key: 'api key', data: 'dot data', takeover: 'takeover',
+  steps: 'step cap', checkin: 'check-in' };
 function renderPrompt() {
   const p = prompts[0] || null;
   if (!p) {
@@ -948,7 +956,7 @@ async function agent(kind, text) {
   else {
     agentOut.append(el('div', 'answer', String((kind === 'do' ? r.summary : r.answer) || 'done')));
     const n = Array.isArray(r.steps) ? r.steps.length : Number(r.steps) || 0;
-    const meta = [kind === 'do' && n ? n + (n === 1 ? ' step' : ' steps') : '', typeof r.usd === 'number' ? money(usdOf(r.usd)) : ''].filter(Boolean);
+    const meta = [kind === 'do' && n ? n + (n === 1 ? ' step' : ' steps') : '', r.spend ? spendText(r.spend) : typeof r.usd === 'number' ? money(usdOf(r.usd)) : ''].filter(Boolean);
     if (meta.length) agentOut.append(el('p', 'meta', meta.join(' · ')));
   }
   loadUsage();   // the run's spend, in case no usage:update arrived
@@ -1010,13 +1018,13 @@ function renderTakeover() {
   if (keepTabBtn.hidden) setKeep(false);
   // after "later" on a request card (or a pause from elsewhere) the agent's ghost is still hidden: one click brings it out
   showTabBtn.hidden = !paused.some(t => Array.isArray(t.ghosts) && t.ghosts.length && t.surfaced !== true);
-  handBackBtn.textContent = paused.some(t => t.why === 'cap') ? 'hand back · raises the cap' : 'hand back';
+  handBackBtn.textContent = paused.some(t => t.why === 'cap') ? 'hand back · raises the cap' : paused.some(t => t.why === 'steps') ? 'hand back · +50 steps' : 'hand back';
   if (!on || tkEcho) return;   // an echo holds the text until it times out
   const who = ownersOf(paused), req = paused.find(t => t.why === 'request' && typeof t.reason === 'string' && t.reason);
   const off = paused.some(t => t.surfaced === true);   // a ghost view never shows dialogs (made so while hidden)
   tkText.replaceChildren(...(paused.some(t => t.mode === 'see')
     ? ['watching · ', el('b', null, who), ' gets your clicks and typing at hand back, never passwords']
-    : req ? ['paused · ', el('b', null, String(req.owner || 'the agent').slice(0, 60)), ' needs you: ' + req.reason.slice(0, 200)]
+    : req ? ['paused · ', el('b', null, String(req.owner || 'the agent').slice(0, 60)), ' ' + (typeof req.needs === 'string' ? req.needs : 'needs you · ' + req.reason).slice(0, 220)]
       : ['paused · ', el('b', null, who), ' · you have the wheel']),
     ...(off ? [' · site alerts off here'] : []));
   tkText.title = off ? "the agent's tab never shows the site's alert and confirm dialogs, also while you drive it" : '';
@@ -1050,8 +1058,11 @@ dot.on('takeover:update', d => setTasks(d?.tasks));
 
 // ---------- start page panel (17.8.3): the start page's controls, shown from its own button on the home tab ----------
 let sp = null;   // the last startpage:get answer ({prefs, options}) or {error}; null while loading
-const SP_ROWS = [['time', 'time'], ['weather', 'weather'], ['car', 'car'], ['pull', 'cursor'], ['speed', 'speed'], ['depth', 'depth'],
+// rows carry the start page's own command names (/time, /weather, /car, /pull), as the footer does
+const SP_ROWS = [['time', 'time'], ['weather', 'weather'], ['car', 'car'], ['pull', 'pull'], ['speed', 'speed'], ['depth', 'depth'],
   ['dot', 'dot size'], ['force', 'force'], ['accent', 'accent']];
+const SP_TITLE = { time: '/time · the scene’s time of day', weather: '/weather', car: '/car · the car on the road', pull: '/pull · how the dots follow the cursor',
+  force: 'always play the full drive, even when repeated', dot: 'the size of the dots' };
 const HEX = /^#[0-9a-f]{3,8}$/i;
 const isRange = o => !!o && [o.min, o.max, o.step].every(Number.isFinite) && o.max > o.min && o.step > 0;
 function spButton(cls, k, v, label, on) {
@@ -1063,10 +1074,13 @@ function renderStart() {
   if (startPanel.hidden) return;
   const f = document.activeElement, again = startPanel.contains(f) && f.dataset.k ? [f.dataset.k, f.dataset.v] : null;
   const prefs = sp?.prefs && typeof sp.prefs === 'object' ? sp.prefs : {}, o = sp?.options && typeof sp.options === 'object' ? sp.options : null;
+  const cur = sp?.current && typeof sp.current === 'object' ? sp.current : {};
+  const shown = k => (prefs[k] != null ? prefs[k] : cur[k] ?? null);   // the owner's choice, else what the scene shows now
   const rows = [];
   const row = (k, label, ...ctl) => {
     const v = el('div', 'v'); v.append(...ctl);
-    const n = el('div', 'sp-row'); n.append(el('span', 'l', label), v);
+    const l = el('span', 'l', label); if (SP_TITLE[k]) l.title = SP_TITLE[k];
+    const n = el('div', 'sp-row'); n.append(l, v);
     if (k === 'showInBar') return rows.push(n);
     const reset = n.appendChild(spButton('sp-reset', k, null, 'reset'));   // back to the page's own default
     if (prefs[k] == null) reset.style.visibility = 'hidden';   // keeps the rows aligned; not focusable while hidden
@@ -1074,25 +1088,31 @@ function renderStart() {
     rows.push(n);
   };
   for (const [k, label] of o ? SP_ROWS : []) {
-    if (k === 'force') row(k, label, spButton('sp-chip', k, true, 'on', prefs.force === true), spButton('sp-chip', k, false, 'off', prefs.force === false));
+    if (k === 'force') row(k, label, spButton('sp-chip', k, true, 'on', shown('force') === true), spButton('sp-chip', k, false, 'off', shown('force') === false));
     else if (k === 'accent') {
       const cs = Array.isArray(o.accents) ? o.accents.filter(c => typeof c === 'string' && HEX.test(c)) : [];
-      if (cs.length) row(k, label, ...cs.map(c => { const b = spButton('sw', k, c, '', prefs.accent === c); b.style.background = c; b.setAttribute('aria-label', 'accent ' + c); return b; }));
+      const a = String(shown('accent') || '').toLowerCase();
+      if (cs.length) row(k, label, ...cs.map(c => { const b = spButton('sw', k, c, '', a === c.toLowerCase()); b.style.background = c; b.setAttribute('aria-label', 'accent ' + c); return b; }));
     } else if (Array.isArray(o[k])) {
       const vs = o[k].filter(v => typeof v === 'string');
-      if (vs.length) row(k, label, ...vs.map(v => spButton('sp-chip', k, v, v, prefs[k] === v)));
+      if (vs.length) row(k, label, ...vs.map(v => spButton('sp-chip', k, v, v, shown(k) === v)));
     } else if (isRange(o[k])) {
-      const r = o[k], cur = Number.isFinite(prefs[k]) ? prefs[k] : null, inp = el('input');
+      const r = o[k], mine = Number.isFinite(prefs[k]) ? prefs[k] : null, now = mine ?? (Number.isFinite(cur[k]) ? cur[k] : null), inp = el('input');
       inp.type = 'range'; inp.min = r.min; inp.max = r.max; inp.step = r.step; inp.dataset.k = k; inp.dataset.v = 'range';
-      inp.value = cur ?? (r.min + r.max) / 2; inp.setAttribute('aria-label', label);
-      const num = el('span', cur == null ? 'num unset' : 'num', cur == null ? 'default' : String(cur));
+      inp.value = now ?? (r.min + r.max) / 2; inp.setAttribute('aria-label', label);
+      const num = el('span', mine == null ? 'num unset' : 'num', now == null ? 'default' : String(now));   // muted: the page's own value
+      if (mine == null && now != null) num.title = 'the start page’s own';
       inp.oninput = () => { num.textContent = inp.value; num.className = 'num'; };
       inp.onchange = () => setPref(k, Number(inp.value));
       row(k, label, inp, num);
     }
   }
   const on = srcs.get('start-page')?.on === true;
-  row('showInBar', 'show in bar', spButton('sp-chip', 'showInBar', !on, on ? 'on' : 'off', on));
+  const sw = el('input', 'switch');   // the same on/off switch as Settings › Profiles › lock
+  sw.type = 'checkbox'; sw.checked = on; sw.dataset.k = 'showInBar'; sw.dataset.v = 'switch';
+  sw.setAttribute('role', 'switch'); sw.setAttribute('aria-label', 'show /time, /weather, /car and /pull in the / menu');
+  sw.onchange = () => setPref('showInBar', sw.checked);
+  row('showInBar', 'show in bar', sw);
   startBody.replaceChildren(...(sp?.error ? [el('p', 'msg', sp.error)] : !sp ? [el('p', 'msg', 'reading the start page…')]
     : !o ? [el('p', 'msg', 'open the start page once so Dot can read its options')] : []), ...rows);
   $('#startFoot').textContent = on ? '/time, /weather, /car and /pull are in the / menu · /work, /personal, /studio and /home always are'
@@ -1101,9 +1121,10 @@ function renderStart() {
 }
 async function setPref(key, value) {
   const r = await call(key === 'showInBar' ? dot.sources.set('start-page', value) : dot.startPage.set(key, value));
-  if (!r.ok) return echo(errText(r), 4000);
+  if (!r.ok) { renderStart(); return echo(errText(r), 4000); }
   if (key === 'showInBar') return setSources(r.sources);
   if (sp?.prefs && r.prefs && typeof r.prefs === 'object') sp.prefs = r.prefs;
+  if (sp && r.current && typeof r.current === 'object') sp.current = r.current;
   renderStart();
 }
 startBody.addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (b) setPref(b.dataset.k, b.spValue); });
@@ -1112,9 +1133,14 @@ async function openStartPanel() {
   closeMenu(); closeList(); closeProfileMenu();
   startPanel.hidden = false; startBtn.setAttribute('aria-expanded', 'true'); syncOverlay();
   sp = null; renderStart();
+  await loadStart();
+}
+/** Reads the panel's state again (open only): the owner's prefs, the options and what the scene shows now. */
+async function loadStart() {
+  if (startPanel.hidden) return;
   const r = await call(dot.startPage.get());
   if (startPanel.hidden) return;
-  sp = r.ok ? { prefs: r.prefs, options: r.options } : { error: errText(r) };
+  sp = r.ok ? { prefs: r.prefs, options: r.options, current: r.current } : { error: errText(r) };
   if (r.ok && typeof r.showInBar === 'boolean') srcs.set('start-page', { ...srcs.get('start-page'), on: r.showInBar });
   renderStart();
 }
@@ -1124,7 +1150,12 @@ function closeStartPanel() {
 }
 startBtn.onclick = () => (startPanel.hidden ? openStartPanel() : closeStartPanel());
 $('#startClose').onclick = closeStartPanel;
-dot.on('startpage:update', d => { if (sp?.prefs && d?.prefs && typeof d.prefs === 'object') { sp.prefs = d.prefs; renderStart(); } });
+dot.on('startpage:update', d => {
+  if (!sp?.prefs || !d?.prefs || typeof d.prefs !== 'object') return;
+  sp.prefs = d.prefs;
+  if (d.current && typeof d.current === 'object') sp.current = d.current;   // the scene changed (a home tab loaded)
+  renderStart();
+});
 dot.on('sources:update', d => setSources(d?.sources));
 
 // ---------- profile badge (17.13): this window's profile; the menu switches, adds and manages ----------

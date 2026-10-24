@@ -78,6 +78,13 @@ const FAKE_MODELS = [ // with and without prices, a :free one (OpenRouter style)
 ];
 const PRICING_HTML = '<!doctype html><title>Pricing</title><h1>Pricing</h1><table><tr><td>Plain Model</td><td>$0.50 input / $1.50 output per 1M tokens</td></tr>' +
   '<tr><td>Fake Pro</td><td>$1.00 / $2.00 per 1M tokens</td></tr><tr><td>Fake Free</td><td>free</td></tr></table>';
+// pass 4.6: a plans-only page (like commandcode.ai/pricing): no model prices on it, so the lookup reads the next page
+const PLANS_HTML = '<!doctype html><title>Plans</title><h1>Plans</h1><p>Starter $10 / month · Pro $40 / month · Teams: talk to us</p>';
+// OpenCode Go refuses a request without x-opencode-session (seen with real keys); the fakes answer exactly the same
+const MISSING_SESSION = { type: 'error', error: { type: 'MissingSessionID', message: 'Request is missing x-opencode-session and cannot be routed efficiently. Please see https://opencode.ai/docs/go/#where-can-i-use-it' } };
+/** OpenCode's cost report in a usage object: list cost and plan allowance from the tokens; free models list $0. */
+const ocCost = (model, inTok, outTok) => { const list = /free/.test(model) ? 0 : Math.round((inTok * 0.3 + outTok * 1.2)) / 1e6;
+  return { cost: 0, opencode: { billing_source: list ? 'go' : 'free', list_cost: list, allowance: Math.round(list * 0.75 * 1e9) / 1e9, tokens: {} } }; };
 
 let callN = 0;
 /**
@@ -87,8 +94,9 @@ let callN = 0;
  * @returns {{ text:string, calls:{id:string,name:string,input:object}[] }}
  */
 function brain({ system, userText, results, hasTools }) {
-  if (/pricing page/i.test(system || '')) {
-    return { text: JSON.stringify({ unit: 'per_1m', models: [{ id: 'plain-model', in: 0.5, out: 1.5 }, { id: 'fake-pro', in: 1, out: 2 }] }), calls: [] };
+  if (/pricing page/i.test(system || '')) { // only the models the page names (a plans-only page names none)
+    const on = [[/Plain Model/i, { id: 'plain-model', in: 0.5, out: 1.5 }], [/Fake Pro/i, { id: 'fake-pro', in: 1, out: 2 }]].filter(([re]) => re.test(userText)).map(([, m]) => m);
+    return { text: JSON.stringify({ unit: 'per_1m', models: on }), calls: [] };
   }
   if (!hasTools) {
     if (/pong/i.test(userText)) return { text: 'PONG', calls: [] };
@@ -108,7 +116,10 @@ const flatText = c => (typeof c === 'string' ? c : Array.isArray(c) ? c.map(b =>
 
 /**
  * Start the fake APIs on 127.0.0.1. Any path ending in /messages answers as Anthropic (needs x-api-key or Bearer),
- * /chat/completions as OpenAI, /models with FAKE_MODELS, /pricing with a pricing page. stream:true streams (SSE).
+ * /chat/completions as OpenAI, /models with FAKE_MODELS, /pricing with a pricing page, /plans with a plans-only page
+ * and /pricing-limits with the pricing page again (Command Code's fallback). stream:true streams (SSE).
+ * Paths under /oc/ are OpenCode (pass 4.6): a call without x-opencode-session gets OpenCode's exact 400, every answer
+ * carries its cost report (cost 0, list_cost, allowance, billing_source "go"), and its model list adds beam-free.
  * opts.status: force an HTTP status for the next calls (e.g. 429, 401) — set it on the returned object.
  * @returns {Promise<{ base:string, requests:object[], status:number, close:()=>Promise<void> }>}
  */
@@ -117,11 +128,14 @@ async function fakeServers() {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     const auth = req.headers['x-api-key'] || String(req.headers.authorization || '').replace(/^Bearer /, '');
-    if (req.method === 'GET' && url.pathname.endsWith('/pricing')) return send(res, 200, PRICING_HTML, 'text/html');
-    if (req.method === 'GET' && url.pathname.endsWith('/models')) return auth ? send(res, 200, { object: 'list', data: FAKE_MODELS }) : send(res, 401, { error: { message: 'no key' } });
+    const oc = url.pathname.startsWith('/oc/');
+    if (req.method === 'GET' && /\/(pricing|pricing-limits)$/.test(url.pathname)) return send(res, 200, PRICING_HTML, 'text/html');
+    if (req.method === 'GET' && url.pathname.endsWith('/plans')) return send(res, 200, PLANS_HTML, 'text/html');
+    if (req.method === 'GET' && url.pathname.endsWith('/models')) return auth ? send(res, 200, { object: 'list', data: oc ? [...FAKE_MODELS, { id: 'beam-free' }] : FAKE_MODELS }) : send(res, 401, { error: { message: 'no key' } });
     if (req.method !== 'POST') return send(res, 404, { error: 'not found' });
     const body = await readBody(req);
     state.requests.push({ path: url.pathname, headers: { ...req.headers, authorization: req.headers.authorization ? 'Bearer (set)' : undefined, 'x-api-key': req.headers['x-api-key'] ? '(set)' : undefined }, body });
+    if (oc && !req.headers['x-opencode-session']) return send(res, 400, MISSING_SESSION);
     if (!auth) return send(res, 401, { error: { message: 'missing key' } });
     if (state.status) return send(res, state.status, { error: { message: `fake ${state.status}` } });
     if (url.pathname.endsWith('/messages')) { // Anthropic Messages
@@ -130,6 +144,7 @@ async function fakeServers() {
       const userText = (body.messages || []).filter(m => m.role === 'user').map(m => flatText(m.content)).join('\n');
       const out = brain({ system: body.system, userText, results, hasTools: !!(body.tools && body.tools.length) });
       const usage = { input_tokens: Math.ceil(JSON.stringify(body).length / 4), output_tokens: Math.ceil(out.text.length / 4) + 20 * out.calls.length };
+      if (oc) Object.assign(usage, ocCost(body.model, usage.input_tokens, usage.output_tokens));
       const content = [{ type: 'text', text: out.text }, ...out.calls.map(c => ({ type: 'tool_use', id: c.id, name: c.name, input: c.input }))];
       const stop = out.calls.length ? 'tool_use' : 'end_turn';
       if (!body.stream) return send(res, 200, { id: 'msg_fake', type: 'message', role: 'assistant', model: body.model, content, stop_reason: stop, usage });
@@ -139,7 +154,7 @@ async function fakeServers() {
         ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: out.text.slice(0, half) } }],
         ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: out.text.slice(half) } }],
         ['content_block_stop', { type: 'content_block_stop', index: 0 }],
-        ['message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: usage.output_tokens } }],
+        ['message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: usage.output_tokens, ...(oc ? ocCost(body.model, usage.input_tokens, usage.output_tokens) : {}) } }],
         ['message_stop', { type: 'message_stop' }]]);
     }
     if (url.pathname.endsWith('/chat/completions')) { // OpenAI-compatible
@@ -150,6 +165,7 @@ async function fakeServers() {
       const system = (msgs.find(m => m.role === 'system') || {}).content || '';
       const out = brain({ system, userText, results, hasTools: !!(body.tools && body.tools.length) });
       const usage = { prompt_tokens: Math.ceil(JSON.stringify(body).length / 4), completion_tokens: Math.ceil(out.text.length / 4) + 20 * out.calls.length };
+      if (oc) Object.assign(usage, { completion_tokens_details: { reasoning_tokens: 4 } }, ocCost(body.model, usage.prompt_tokens, usage.completion_tokens));
       const tool_calls = out.calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.input) } }));
       if (!body.stream) return send(res, 200, { choices: [{ message: { role: 'assistant', content: out.text, ...(tool_calls.length ? { tool_calls } : {}) }, finish_reason: tool_calls.length ? 'tool_calls' : 'stop' }], usage });
       const half = Math.ceil(out.text.length / 2);
@@ -211,7 +227,10 @@ async function run({ budget, models, tasks, env, fake }) {
   app.setPath('downloads', path.join(tmp, 'downloads'));
   app.commandLine.appendSwitch('use-mock-keychain');
   process.on('exit', () => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} });
+  const noDock = () => { try { if (app.dock) app.dock.hide(); } catch {} }; // a test run never shows a Dock icon or takes focus
+  noDock();
   await app.whenReady();
+  noDock();
   // Electron's default app quits when the last window closes, and each task closes its page window: keep one open.
   const keeper = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
   void keeper;
@@ -223,14 +242,23 @@ async function run({ budget, models, tasks, env, fake }) {
   const reg = require(path.join(APP, 'providers'));
   const usage = require(path.join(APP, 'usage'));
   const agent = require(path.join(APP, 'agent'));
-  const settings = require(path.join(APP, 'settings-store'));
+  const profiles = require(path.join(APP, 'profiles'));
   let apis = null;
+  // Every OpenCode request must carry x-opencode-session (pass 4.6): count them (never a value), and how many
+  // conversations they made. In fake mode nothing but 127.0.0.1 is reachable at all.
+  const oc = { requests: 0, withSession: 0, sessions: new Set() };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (url, init = {}) => {
+    const u = new URL(String(url && url.url ? url.url : url));
+    if (fake && u.hostname !== '127.0.0.1') return Promise.reject(new TypeError(`fake mode: no real network (${u.host})`));
+    if ((/(^|\.)opencode\.ai$/.test(u.hostname) || u.pathname.startsWith('/oc/')) && (init.method || 'GET') === 'POST') {
+      const sid = init.headers && init.headers['x-opencode-session'];
+      oc.requests++;
+      if (sid) { oc.withSession++; oc.sessions.add(sid); }
+    }
+    return realFetch(url, init);
+  };
   if (fake) { // the same flow against local fakes: a throwaway env file, never the real one, and no network but 127.0.0.1
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = (url, init) => {
-      const u = new URL(String(url && url.url ? url.url : url));
-      return u.hostname === '127.0.0.1' ? realFetch(url, init) : Promise.reject(new TypeError(`fake mode: no real network (${u.host})`));
-    };
     apis = await fakeServers();
     env = path.join(tmp, 'fake-keys.env');
     fs.writeFileSync(env, 'ANTHROPIC_API_KEY=sk-ant-fake-' + 'a'.repeat(30) + '\nOPENCODE_API_KEY=oc-fake-' + 'o'.repeat(30) + '\nCOMMANDCODE_API_KEY=cc-fake-' + 'c'.repeat(30) + '\n', { mode: 0o600 });
@@ -243,12 +271,16 @@ async function run({ budget, models, tasks, env, fake }) {
   say(`keys: ${Object.entries(keys.present).map(([n, v]) => `${n} ${v ? 'set' : 'not set'}`).join(' · ')}`);
   say(`budget: $${budget.toFixed(2)} (hard stop) · ${fake ? 'FAKE servers, no real calls' : 'REAL API calls'} · profile ${tmp}`);
 
-  settings.init(tmp);
+  // pass 4.5: settings, chats and runs belong to a profile; this throwaway folder gets the one default profile
+  await profiles.init(tmp);
+  const P = profiles.fallback();
+  const settings = require(path.join(APP, 'settings-store')).of(P);
   const slotKey = {};
   for (const [id, name] of Object.entries(NAMES)) slotKey[reg.slotOf(id)] = name;
   const keyOf = slot => (slotKey[slot] ? keys._get(slotKey[slot]) || null : null);
   agent.setKeySource(keyOf);
-  reg.setMode('paid');
+  agent.setGhost(false); // every task here runs in the harness's own hidden page
+  reg.setMode(P, 'paid');
   // The harness ctx: caps answer "stop" (the budget is a hard stop), no notifications, no windows of Dot's own.
   const handlers = {}, events = [];
   const capHits = [];
@@ -285,6 +317,7 @@ async function run({ budget, models, tasks, env, fake }) {
   const confirm = async req => req.action === 'click' && !/leaves/.test(req.reason);
 
   const rows = [];
+  const usd6 = n => '$' + n.toFixed(n > 0 && n < 0.001 ? 6 : 4); // sub-cent calls stay readable
   for (const spec of models) {
     const [preset, ...rest] = spec.split(':');
     const model = rest.join(':');
@@ -309,20 +342,20 @@ async function run({ budget, models, tasks, env, fake }) {
         if (task === 'ask') {
           const o = await openPage(site.base + '/about');
           w = o.w;
-          r = await agent.ask({ question: 'Who founded the shop, and in which year?', page: o.page, signal: ac.signal });
+          r = await agent.ask({ question: 'Who founded the shop, and in which year?', page: o.page, signal: ac.signal, profile: P });
           ok = !!(r.ok && /1987/.test(r.answer) && /Verhoef/i.test(r.answer));
           note = r.ok ? r.answer : r.message;
         } else if (task === 'do') {
           const o = await openPage(site.base + '/');
           w = o.w;
-          r = await agent.run({ goal: 'Find the Copper Kettle in this shop\'s catalog, open it and tell me its price.', page: o.page, confirm, signal: ac.signal, inTab: true });
+          r = await agent.run({ goal: 'Find the Copper Kettle in this shop\'s catalog, open it and tell me its price.', page: o.page, confirm, signal: ac.signal, inTab: true, profile: P });
           ok = !!(r.ok && /37[.,]50/.test(r.summary));
           steps = r.steps || 0;
           note = r.ok ? r.summary : r.message;
         } else if (task === 'chat') {
           if (!chat) throw new Error('chat-store not loaded');
           const deltas = events.length;
-          r = await handlers['chat:send']({ provider: preset, model, text: 'Reply with exactly the word PONG.' });
+          r = await handlers['chat:send']({ provider: preset, model, text: 'Reply with exactly the word PONG.' }, { profile: P });
           const chunks = events.slice(deltas).filter(([ch]) => ch === 'chat:delta').length;
           const got = events.slice(deltas).filter(([ch]) => ch === 'chat:delta').map(([, d]) => d.text).join('');
           ok = !!(r.ok && /PONG/.test(got));
@@ -331,26 +364,33 @@ async function run({ budget, models, tasks, env, fake }) {
       } catch (e) { note = (e && e.message) || String(e); }
       finally { clearTimeout(timer); if (w && !w.isDestroyed()) w.destroy(); }
       const after = usage.totals({ by: 'session' });
+      // cost = what the calls are worth (the provider's list cost when it reports one), "· plan" when a subscription paid
+      const spend = { usd: after.usd - before.usd, planUsd: after.planUsd - before.planUsd, calls: after.calls - before.calls, freeCalls: after.freeCalls - before.freeCalls };
       rows.push({ spec, task, ok: ok ? 'ok' : 'FAIL', steps, ms: Date.now() - t0, inTokens: after.inTokens - before.inTokens,
-        outTokens: after.outTokens - before.outTokens, usd: after.usd - before.usd, note: String(note || '').replace(/\s+/g, ' ').slice(0, 70) });
+        outTokens: after.outTokens - before.outTokens, usd: spend.usd, note: String(note || '').replace(/\s+/g, ' ').slice(0, 70),
+        cost: usage.spendTag(spend) === 'free' ? 'free' : usd6(spend.usd) + (spend.planUsd > 0 ? (spend.planUsd >= spend.usd - 1e-9 ? ' · plan' : ` · ${usd6(spend.planUsd)} plan`) : '') });
     }
   }
   const total = usage.totals({ by: 'session' });
   const head = ['model', 'task', 'result', 'steps', 'time', 'in tok', 'out tok', 'cost', 'note'];
   const table = [head, ...rows.map(r => [r.spec, r.task, r.ok, r.steps ?? '', r.ms != null ? (r.ms / 1000).toFixed(1) + ' s' : '',
-    r.inTokens ?? '', r.outTokens ?? '', r.usd != null ? '$' + r.usd.toFixed(4) : '', r.note || ''].map(String))];
+    r.inTokens ?? '', r.outTokens ?? '', r.cost || (r.usd != null ? '$' + r.usd.toFixed(4) : ''), r.note || ''].map(String))];
   const width = head.map((_, i) => Math.max(...table.map(r => r[i].length)));
   say('');
   for (const r of table) say(r.map((c, i) => c.padEnd(width[i])).join('  ').trimEnd());
   say(`\ntotal: ${total.calls} calls · ${total.inTokens} in / ${total.outTokens} out tokens · $${total.usd.toFixed(4)} of $${budget.toFixed(2)}`);
   if (capHits.length) say(`paused at the budget ${capHits.length} time(s)`);
+  if (oc.requests) say(`opencode: ${oc.requests} requests · ${oc.withSession === oc.requests ? 'every one' : `ONLY ${oc.withSession}`} with x-opencode-session · ${oc.sessions.size} conversation(s)`);
+  const plan = usage.plans().opencode;
+  if (plan && plan.reported) say(`opencode plan: ${plan.spent} ${plan.currency} of ${plan.allowance} used (as OpenCode reports)`);
+  globalThis.fetch = realFetch;
   usage.flush();
   await site.close();
   if (apis) await apis.close();
-  return { rows, total };
+  return { rows, total, opencode: { requests: oc.requests, withSession: oc.withSession, sessions: oc.sessions.size } };
 }
 
-module.exports = { args, loadKeys, run, fakeServers, fixtureSite, brain, ENV_FILE, FAKE_MODELS };
+module.exports = { args, loadKeys, run, fakeServers, fixtureSite, brain, ENV_FILE, FAKE_MODELS, MISSING_SESSION, PLANS_HTML };
 
 // `electron test/real-keys.js` loads this file from Electron's default app, so require.main is not this module there.
 const asScript = require.main === module || (!!process.versions.electron && process.argv.some(a => /real-keys\.js$/.test(a)));
@@ -386,6 +426,19 @@ if (asScript && process.argv.includes('--selftest')) {
       assert.equal((await j('/anthropic/v1/messages', {})).status, 429);
       assert.ok((await (await fetch(f.base + '/pricing')).text()).includes('per 1M'));
       assert.ok(f.requests.every(r => r.headers['x-api-key'] !== 'k'), 'requests are recorded without key values');
+      f.status = 0;
+      // pass 4.6: the fake OpenCode refuses a call without x-opencode-session exactly as the real one does, on both routes
+      for (const p of ['/oc/openai/v1/chat/completions', '/oc/anthropic/v1/messages']) {
+        const no = await j(p, { model: 'm', messages: [{ role: 'user', content: 'hi' }] });
+        assert.equal(no.status, 400); assert.deepEqual(await no.json(), MISSING_SESSION);
+      }
+      const okc = await (await j('/oc/openai/v1/chat/completions', { model: 'm', messages: [{ role: 'user', content: 'PONG' }] }, { authorization: 'Bearer k', 'x-opencode-session': '0b0e7c1e-1111-4222-8333-444455556666' })).json();
+      assert.ok(okc.usage.cost === 0 && okc.usage.opencode.billing_source === 'go' && okc.usage.opencode.list_cost > 0 && okc.usage.opencode.allowance > 0, 'its cost report');
+      const oks = await (await j('/oc/anthropic/v1/messages', { model: 'claude-haiku-5-5', stream: true, messages: [{ role: 'user', content: 'PONG' }] }, { 'x-api-key': 'k', 'x-opencode-session': 's' })).text();
+      assert.ok(/"list_cost":[\d.e-]+/.test(oks), 'streamed too');
+      assert.ok((await (await fetch(f.base + '/oc/v1/models', { headers: { authorization: 'Bearer k' } })).json()).data.some(x => x.id === 'beam-free'));
+      assert.ok(!(await (await fetch(f.base + '/plans')).text()).includes('per 1M'), 'a plans-only page');
+      assert.deepEqual(JSON.parse(brain({ system: 'pricing page', userText: PLANS_HTML, results: [] }).text).models, [], 'nothing priced on a plans page');
     } finally { await f.close(); }
     console.log('real-keys self-check ok');
   })().catch(e => { console.error(e); process.exit(1); });

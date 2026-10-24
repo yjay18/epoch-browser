@@ -814,6 +814,10 @@ async function main() {
     ({ PB } = await require(APP + '/test/e2e45.js')({ S, shell, check, until, sleep, tabs, agent, BASE, hits, posts, invoke, W, loaded, esc, visible, app,
       userData, pdir, P0, mainExports, card, answerCard, shellH, win, F }) || {});
   } catch (e) { check('pass 4.5 checks ran to the end', false, e.stack); }
+  // ======================= pass 4.6 (ARCHITECTURE.md 18): OpenCode sessions, provider cost, free models, long tasks, lookup =======================
+  try {
+    await require(APP + '/test/e2e46.js')({ S, check, until, sleep, tabs, agent, W, loaded, F, P0, mainExports, card, answerCard, esc, visible });
+  } catch (e) { check('pass 4.6 checks ran to the end', false, e.stack); }
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}
@@ -888,13 +892,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 31 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4 and 7 pass-4.5 scenes at the first)
+  // --- screenshot mode: a separate run that must write 36 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5 and 5 pass-4.6 scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 200000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 31 PNGs', shot.code === 0 && out && out.ok && out.files.length === 31 && pngs.length === 31
+    check('--shot exits 0 with 36 PNGs', shot.code === 0 && out && out.ok && out.files.length === 36 && pngs.length === 36
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

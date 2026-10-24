@@ -8,10 +8,12 @@
 const api = window.dotGhost;
 const $ = id => document.getElementById(id);
 const KIND = { agent: 'dot agent', plugin: 'plugin', mcp: 'outside agent' };
-const cards = new Map(); // ghost id -> { li, img, kind, owner, url, step, cost, space, iso, peek, take, see, keep, paused, hand, note }
+const cards = new Map(); // ghost id -> { li, img, kind, owner, url, step, cost, space, iso, peek, take, handBtn, modes, keep, paused, hand, note, mode }
 let ghosts = [], tasks = [], peekId = null, sayTimer = null;
 
 const money = usd => (!(usd > 0) ? '$0' : usd < 0.0001 ? '<$0.0001' : '$' + (usd < 1 ? String(+usd.toFixed(4)) : usd.toFixed(2)));
+// pass 4.6: a free model's work is only "free"; a subscription-covered spend says "· plan"
+const costText = g => (g.free ? 'free' : money(g.cost) + (g.planUsd > 0 ? (g.planUsd >= g.cost - 1e-9 ? ' · plan' : ` · ${money(g.planUsd)} plan`) : ''));
 const where = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? (u.host + u.pathname).replace(/\/$/, '') : 'blank page'; } catch { return 'blank page'; } };
 const who = g => (KIND[g.ownerKind] || g.ownerKind) + ' · ' + g.owner;
 
@@ -28,13 +30,21 @@ function stateOf(g) {
   const t = taskOf(g);
   return { t, pausable: !!t || g.task != null, state: t ? t.state : g.paused ? 'paused' : 'running' };
 }
-function pausedLine(g, t, state) {
+/** The card's status line: what the agent does now, or that the owner is driving. */
+function statusLine(g, t, state) {
   if (state === 'pausing') return 'pausing · finishing the current step';
-  if (!t) return 'paused · you have the wheel';
-  if (t.why === 'request') return 'needs you' + (t.reason ? ': ' + t.reason : '') + ' · you have the wheel';
-  if (t.why === 'cap') return 'paused at the spend cap · you have the wheel';
-  if (t.mode === 'see') return `watching · ${g.owner} gets your clicks and typing at hand back, never passwords`;
-  return 'paused · you have the wheel';
+  if (state !== 'paused') return g.step || 'starting';
+  if (t && g.shownAs == null) return 'paused · waiting for you'; // "later" on its request: the tab is not out yet
+  return t && t.mode === 'see' ? 'watching · you’re driving' : 'paused · you’re driving';
+}
+/** The accent line under it while held: why it stopped, or what See records (empty: nothing to add). */
+function heldNote(g, t, state) {
+  if (state !== 'paused' || !t) return '';
+  if (t.why === 'request') return typeof t.needs === 'string' ? t.needs : 'needs you' + (t.reason ? ' · ' + t.reason : '');
+  if (t.why === 'cap') return 'stopped at the spend cap · hand back raises it';
+  if (t.why === 'steps') return 'stopped at the step cap · hand back adds 50 steps';
+  if (t.mode === 'see') return `${g.owner} gets your clicks and typing at hand back, never passwords`;
+  return '';
 }
 
 function card(g) {
@@ -42,21 +52,26 @@ function card(g) {
   if (!c) {
     const li = $('card').content.firstElementChild.cloneNode(true), q = s => li.querySelector(s);
     c = { li, img: q('img'), kind: q('.kind'), owner: q('.owner'), url: q('.url'), step: q('.step'), cost: q('.cost'), space: q('.space'),
-      iso: q('.iso'), peek: q('[data-act=peek]'), take: q('[data-act=take]'), see: q('[data-act=see]'), keep: q('[data-act=keep]'),
-      paused: q('.paused'), hand: q('.hand'), handBtn: q('[data-act=hand]'), note: q('.hand input') };
-    li.addEventListener('click', e => { const b = e.target.closest('button[data-act]'); if (b && b.type === 'button') act(b.dataset.act, g.id); });
-    c.see.addEventListener('change', () => { if (stateOf(ghosts.find(x => x.id === g.id) || g).state === 'paused' && c.see.checked) act('see', g.id); });
+      iso: q('.iso'), peek: q('[data-act=peek]'), take: q('[data-act=take]'), keep: q('[data-act=keep]'), modes: [...li.querySelectorAll('[data-mode]')],
+      paused: q('.paused'), hand: q('.hand'), handBtn: q('[data-act=hand]'), note: q('.hand input'), mode: 'pause' };
+    li.addEventListener('click', e => {
+      const b = e.target.closest('button[data-act], button[data-mode]');
+      if (!b || b.disabled) return;
+      if (b.dataset.act) act(b.dataset.act, g.id);
+      else pickMode(g.id, b.dataset.mode);
+    });
     c.hand.addEventListener('submit', e => { e.preventDefault(); act('hand', g.id); });
     c.note.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); c.note.blur(); } }); // Esc never hands back
     cards.set(g.id, c);
   }
   const { t, pausable, state } = stateOf(g), held = state === 'paused' || state === 'pausing';
-  c.kind.textContent = KIND[g.ownerKind] || g.ownerKind;
+  const kind = KIND[g.ownerKind] || g.ownerKind;
+  c.kind.textContent = String(g.owner).toLowerCase() === String(kind).toLowerCase() ? '' : kind; // "Dot agent" once, not "dot agent Dot agent"
   c.owner.textContent = g.owner;
   c.url.textContent = where(g.url);
   c.url.title = g.title || g.url || '';
-  c.step.textContent = g.step || 'starting';
-  c.cost.textContent = money(g.cost);
+  c.step.textContent = statusLine(g, t, state);
+  c.cost.textContent = costText(g);
   c.space.textContent = g.space;
   c.iso.textContent = g.shownAs != null ? 'a visible tab while paused' : g.isolated ? 'isolated session' : '';
   c.peek.textContent = peekId === g.id ? 'un-peek' : 'peek';
@@ -65,17 +80,23 @@ function card(g) {
   const hidden = state === 'paused' && g.shownAs == null && !!t;
   c.take.hidden = !pausable || (held && !hidden);
   c.take.textContent = hidden ? 'go to its tab' : 'take over';
-  c.take.title = hidden ? "bring the agent's tab to the front" : 'pause the agent and drive this tab yourself, then hand back';
-  c.see.closest('label').hidden = !pausable;
-  c.see.disabled = state === 'pausing' || (state === 'paused' && t && t.mode === 'see'); // recording runs until hand back
-  if (held && t) c.see.checked = t.mode === 'see';
-  else if (c.wasHeld && !held) c.see.checked = false; // handed back (here or in the bar): the next take over starts as a plain pause
+  c.take.title = hidden ? "bring the agent's tab to the front" : `${c.mode === 'see' ? 'see' : 'pause'}: drive this tab yourself, then hand back`;
+  // pause | see: before a take over it says how the next one pauses; while paused it shows the mode, and See can still
+  // be turned on (recording runs until hand back, so it never goes back to pause)
+  if (held && t) c.mode = t.mode === 'see' ? 'see' : 'pause';
+  else if (c.wasHeld && !held) c.mode = 'pause'; // handed back (here or in the bar): the next take over starts as a plain pause
   c.wasHeld = held;
-  c.paused.hidden = !held;
-  c.paused.textContent = held ? pausedLine(g, t, state) : '';
-  c.paused.classList.toggle('muted', state === 'pausing');
+  c.modes[0].closest('.seg').hidden = !pausable;
+  for (const b of c.modes) {
+    b.setAttribute('aria-pressed', String(b.dataset.mode === c.mode));
+    b.disabled = state === 'pausing' || (state === 'paused' && (c.mode === 'see' || b.dataset.mode === 'pause'));
+  }
+  const note = heldNote(g, t, state);
+  c.paused.hidden = !note;
+  c.paused.textContent = note;
   c.hand.hidden = state !== 'paused';
-  c.handBtn.textContent = t && t.why === 'cap' ? 'hand back · raises the cap' : 'hand back';
+  c.handBtn.hidden = state !== 'paused';
+  c.handBtn.textContent = t && t.why === 'cap' ? 'hand back · raises the cap' : t && t.why === 'steps' ? 'hand back · +50 steps' : 'hand back';
   c.li.classList.toggle('peeked', peekId === g.id);
   c.li.classList.toggle('held', held);
   return c.li;
@@ -115,6 +136,15 @@ const refresh = () => {
   if (typeof api.tasks === 'function') api.tasks().then(r => { if (r && r.ok) setTasks(r.tasks); });
 };
 
+/** pause | see: how the next take over pauses; while paused in pause mode, see starts recording from now. */
+function pickMode(id, mode) {
+  const c = cards.get(id), g = ghosts.find(x => x.id === id);
+  if (!c || !g || (mode !== 'pause' && mode !== 'see')) return;
+  if (stateOf(g).state === 'paused') { if (mode === 'see' && c.mode !== 'see') act('see', id); return; }
+  c.mode = mode;
+  draw();
+}
+
 async function act(what, id) {
   const c = cards.get(id);
   let r;
@@ -125,13 +155,13 @@ async function act(what, id) {
     r = t && typeof api.show === 'function' ? await api.show(t.id) : null;
     if (r && r.ok) { say('its tab is in front · you have the wheel'); refresh(); return; }
   }
-  else if (what === 'take') r = await api.pause(id, c && c.see.checked ? 'see' : 'pause');
+  else if (what === 'take') r = await api.pause(id, c && c.mode === 'see' ? 'see' : 'pause');
   else if (what === 'see') r = await api.pause(id, 'see'); // already paused: only the mode changes, recording starts now
   else if (what === 'hand') r = await api.handBack(id, c ? c.note.value.trim() : '');
   else r = await api.peek(id, peekId !== id);
-  if (!r || !r.ok) { say((r && r.message) || 'that did not work'); if (what === 'see' && c) c.see.checked = false; }
+  if (!r || !r.ok) { say((r && r.message) || 'that did not work'); if (what === 'see' && c) { c.mode = 'pause'; draw(); } }
   else if (what === 'keep') say(r.adopted ? 'it is a normal tab now · the task ended' : 'opened as a normal tab · the task ended');
-  else if (what === 'take') say(c && c.see.checked ? 'paused · the agent will see your clicks and typing, never passwords' : 'paused · its tab is in front, you have the wheel');
+  else if (what === 'take') say(c && c.mode === 'see' ? 'paused · the agent will see your clicks and typing, never passwords' : 'paused · its tab is in front, you have the wheel');
   else if (what === 'see') say('the agent will see what you do from now on, never passwords');
   else if (what === 'hand') { if (c) c.note.value = ''; say('handed back · the agent carries on from here'); }
   if (r && r.ok && Array.isArray(r.tasks)) setTasks(r.tasks);
