@@ -1,13 +1,17 @@
 // Preload for the shell view (the top bar) only. Web tabs get no preload; the settings page has its own (pages/).
 // This file is the shell<->main contract (ARCHITECTURE.md sections 5, 13.8 and 14.10). OWNER: architect; change it only with the contract.
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 // main -> shell events the shell may subscribe to; anything else is refused.
 const EVENTS = ['tabs:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:focus',
-  'find:result', 'prompt:ask', 'prompt:settled', 'downloads:update'];
+  'find:result', 'prompt:ask', 'prompt:settled', 'downloads:update',
+  // pass 4 (ARCHITECTURE.md 16): ghost tabs, chat spend, key expiry/rejection, spend counters, bookmarks bar
+  'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update'];
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
+// A dropped File -> its absolute path (webUtils); never a path a page's text supplied. Guarded for older runtimes.
+const pathOf = f => { try { return webUtils && f ? webUtils.getPathForFile(f) : ''; } catch { return ''; } };
 
 contextBridge.exposeInMainWorld('dot', {
   platform: process.platform,
@@ -35,7 +39,11 @@ contextBridge.exposeInMainWorld('dot', {
   },
   ai: {
     models: () => call('ai:models', {}),
-    setModel: (provider, model, baseUrl) => call('ai:set-model', { provider, model, baseUrl })
+    setModel: (provider, model, baseUrl) => call('ai:set-model', { provider, model, baseUrl }),
+    // pass 4 (ARCHITECTURE.md 16): free/paid mode, the provider registry, and on-demand model-list refresh
+    providers: () => call('ai:providers', {}),
+    mode: m => call('ai:mode', typeof m === 'string' ? { mode: m } : {}),
+    refreshModels: provider => call('ai:refresh-models', prov(provider))
   },
   // The key goes in once and never comes back: results only say whether a key is set.
   keys: {
@@ -66,6 +74,22 @@ contextBridge.exposeInMainWorld('dot', {
     switch: name => call('spaces:switch', { name })
   },
   settings: { open: () => call('settings:open', {}) },
+  // pass 4 (ARCHITECTURE.md 16)
+  chat: { open: () => call('chat:open', {}), toggle: () => call('chat:toggle', {}) },
+  ghosts: { list: () => call('ghosts:list', {}), open: () => call('ghosts:open', {}) },
+  bookmarks: {
+    list: () => call('bookmarks:list', {}),
+    add: (url, title) => call('bookmarks:add', { url, title }),
+    remove: idOrUrl => call('bookmarks:remove', typeof idOrUrl === 'number' ? { id: idOrUrl } : { url: idOrUrl }),
+    toggle: () => call('bookmarks:toggle', {})
+  },
+  usage: { get: () => call('usage:get', {}) },
+  import: {
+    open: () => call('import:open', {}),
+    detect: () => call('import:detect', {}),
+    // Dropped files: the preload turns File objects into paths (webUtils); main reads only the paths.
+    files: files => call('import:files', { paths: (Array.isArray(files) ? files : []).map(pathOf).filter(Boolean) })
+  },
   ui: {
     overlay: open => call('ui:overlay', { open: open === true })
   },

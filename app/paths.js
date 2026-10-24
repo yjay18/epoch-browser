@@ -13,6 +13,12 @@ module.exports = {
   HOME_FILE: path.join(SITE_DIR, 'road.html'),
   SETTINGS_FILE: path.join(PAGES_DIR, 'settings.html'),
   ERROR_FILE: path.join(PAGES_DIR, 'error.html'),
+  // pass 4 internal pages (ARCHITECTURE.md 16): chat, import, ghost panel
+  CHAT_FILE: path.join(PAGES_DIR, 'chat.html'),
+  IMPORT_FILE: path.join(PAGES_DIR, 'import.html'),
+  GHOSTS_FILE: path.join(PAGES_DIR, 'ghost.html'),
   PRELOAD_INTERNAL: path.join(PAGES_DIR, 'preload-internal.js'),
+  PRELOAD_CHAT: path.join(PAGES_DIR, 'preload-chat.js'),
+  PRELOAD_GHOST: path.join(PAGES_DIR, 'preload-ghost.js'),
   BLOCKLIST_FILE: path.join(APP_DIR, 'data', 'blocklist.txt')
 };

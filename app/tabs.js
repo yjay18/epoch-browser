@@ -12,6 +12,17 @@ const HOME_LABEL = 'dot://home';
 const SETTINGS_URL = pathToFileURL(P.SETTINGS_FILE).href;
 const SETTINGS_LABEL = 'dot://settings';
 const ERROR_URL = pathToFileURL(P.ERROR_FILE).href;
+// Internal pages (local files, each with a minimal preload). Pass 4 (ARCHITECTURE.md 16) adds chat, import, ghosts.
+// Keep 'settings' exactly as pass 3 had it; the others are additive.
+const INTERNAL = {
+  settings: { label: SETTINGS_LABEL, url: SETTINGS_URL, file: P.SETTINGS_FILE, preload: P.PRELOAD_INTERNAL, title: 'settings' },
+  chat: { label: 'dot://chat', url: pathToFileURL(P.CHAT_FILE).href, file: P.CHAT_FILE, preload: P.PRELOAD_CHAT, title: 'chat' },
+  import: { label: 'dot://import', url: pathToFileURL(P.IMPORT_FILE).href, file: P.IMPORT_FILE, preload: P.PRELOAD_INTERNAL, title: 'import' },
+  ghosts: { label: 'dot://ghosts', url: pathToFileURL(P.GHOSTS_FILE).href, file: P.GHOSTS_FILE, preload: P.PRELOAD_GHOST, title: 'ghost tabs' }
+};
+const CHAT_URL = INTERNAL.chat.url, CHAT_LABEL = INTERNAL.chat.label;
+const IMPORT_URL = INTERNAL.import.url, IMPORT_LABEL = INTERNAL.import.label;
+const GHOSTS_URL = INTERNAL.ghosts.url, GHOSTS_LABEL = INTERNAL.ghosts.label;
 const SEARCH_URL = 'https://duckduckgo.com/?q=';
 const LOAD_WAIT_MS = 5000;   // home tab load wait
 const AGENT_WAIT_MS = 15000; // agent navigate / exec wait
@@ -26,7 +37,7 @@ const ICON_WORLD = 1002; // isolated world for drawing favicons (the agent uses 
 /**
  * @typedef {{ id:number, title:string, url:string, loading:boolean, canGoBack:boolean, canGoForward:boolean,
  *             isHome:boolean, favicon?:string, space:string, blocked:number, zoom:number,
- *             internal?:'settings', error?:'offline'|'dns'|'cert'|'crash'|'failed' }} TabState
+ *             internal?:'settings'|'chat'|'import'|'ghosts', error?:'offline'|'dns'|'cert'|'crash'|'failed' }} TabState
  * @typedef {{ mode:'home'|'enter'|'dash'|'exit', dashboard:string|null, time:'day'|'dusk'|'night',
  *             commands:{c:string,d:string}[] }} HomeState
  * @typedef {{ ok:true, url:string, home:boolean, internal?:'settings' } | { ok:false, error:'bad-input'|'command'|'blocked-url' }} Normalized
@@ -47,7 +58,12 @@ function inside(dir, u) {
 const insideProject = u => inside(PROJECT_DIR, u) || inside(P.PAGES_DIR, u);
 
 function isHomeUrl(url) { return fileOf(parse(url)) === HOME_FILE; }
-function isSettingsUrl(url) { return fileOf(parse(url)) === P.SETTINGS_FILE; }
+/** Internal-page key for a file: URL, else null. @returns {'settings'|'chat'|'import'|'ghosts'|null} */
+function internalOf(url) { const f = fileOf(parse(url)); if (!f) return null; for (const k in INTERNAL) if (INTERNAL[k].file === f) return k; return null; }
+/** Internal-page key for a `dot://…` label (case-insensitive), else null. */
+function internalByLabel(s) { const t = String(s).trim().toLowerCase(); for (const k in INTERNAL) if (INTERNAL[k].label === t) return k; return null; }
+function isSettingsUrl(url) { return internalOf(url) === 'settings'; }
+function isInternalUrl(url) { return internalOf(url) !== null; }
 
 /** Chromium net error code -> error page kind. */
 function errorKind(code) {
@@ -85,7 +101,7 @@ function normalizeInput(input) {
   const s = input.trim();
   if (s.length > MAX_INPUT) return fail('bad-input');
   if (['', HOME_LABEL, 'about:home'].includes(s.toLowerCase())) return { ok: true, url: HOME_URL, home: true }; // 1
-  if (s.toLowerCase() === SETTINGS_LABEL) return { ok: true, url: SETTINGS_URL, home: false, internal: 'settings' }; // 1b
+  { const ik = internalByLabel(s); if (ik) return { ok: true, url: INTERNAL[ik].url, home: false, internal: ik }; } // 1b: dot://settings|chat|import|ghosts
   if (s.startsWith('/')) return fail('command');                                                            // 2
   if (/^https?:\/\//i.test(s)) { const u = parse(s); return u ? { ok: true, url: u.href, home: false } : fail('bad-input'); } // 3
   if (/^file:\/\//i.test(s)) {                                                                               // 4
@@ -143,10 +159,10 @@ const inSpace = s => [...tabs.values()].filter(t => t.space === s && alive(t));
 /** @returns {TabState} */
 function stateOf(t) {
   const wc = t.view.webContents, raw = wc.getURL() || t.pending, home = isHomeUrl(raw), err = errorOf(raw), title = wc.getTitle();
-  const url = home ? HOME_LABEL : t.internal ? SETTINGS_LABEL : err ? (isHomeUrl(err.url) ? HOME_LABEL : err.url) : raw;
+  const url = home ? HOME_LABEL : t.internal ? INTERNAL[t.internal].label : err ? (isHomeUrl(err.url) ? HOME_LABEL : err.url) : raw;
   return {
     id: t.id,
-    title: home ? 'home' : t.internal ? 'settings' : err ? hostOf(err.url) : (title && title !== raw ? title : hostOf(raw)),
+    title: home ? 'home' : t.internal ? INTERNAL[t.internal].title : err ? hostOf(err.url) : (title && title !== raw ? title : hostOf(raw)),
     url,
     loading: wc.isLoading(),
     canGoBack: wc.navigationHistory.canGoBack(),
@@ -195,7 +211,7 @@ function layout() { for (const t of tabs.values()) place(t.view); }
 function load(t, url) {
   t.pending = url;
   t.lazy = false;
-  t.view.setBackgroundColor(isHomeUrl(url) || errorOf(url) || isSettingsUrl(url) ? '#09090a' : '#ffffff'); // no white flash on our pages
+  t.view.setBackgroundColor(isHomeUrl(url) || errorOf(url) || isInternalUrl(url) ? '#09090a' : '#ffffff'); // no white flash on our pages
   const p = t.view.webContents.loadURL(url);
   p.catch(() => {}); // ERR_ABORTED etc.; the tab state events still report what happened
   return p;
@@ -335,11 +351,11 @@ function wire(t) {
 function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest } = {}) {
   const { WebContentsView } = require('electron');
   if (!opts.spaceNames.includes(space)) space = current;
-  const internal = isSettingsUrl(url) ? 'settings' : null;
-  const open = internal && inSpace(space).find(x => x.internal === internal); // one settings tab per space (⌘⇧T, tabs:new)
+  const internal = internalOf(url); // 'settings'|'chat'|'import'|'ghosts'|null
+  const open = internal && inSpace(space).find(x => x.internal === internal); // one of each internal page per space (⌘⇧T, tabs:new)
   if (open) { if (act || active == null) activate(open.id); return open.id; }
   const prefs = { ...opts.viewPrefs, sandbox: true, contextIsolation: true, nodeIntegration: false };
-  if (internal) prefs.preload = P.PRELOAD_INTERNAL;
+  if (internal) prefs.preload = INTERNAL[internal].preload;
   else if (opts.sessionFor) prefs.session = opts.sessionFor(space);
   // guest: a pop-up's WebContents, already set up by Chromium from its opener (same session, no preload); it loads itself
   const view = new WebContentsView(guest && !internal ? { webContents: guest } : { webPreferences: prefs });
@@ -405,8 +421,9 @@ const withTab = (id, fn) => { const t = tabs.get(id); if (!t) return false; fn(t
 function navigate(id, url) {
   const t = tabs.get(id);
   if (!t) return false;
-  if (isSettingsUrl(url)) { if (!t.internal) openSettings(); return true; }
-  if (t.internal) { create({ url, space: t.space }); close(id); return true; }
+  const ik = internalOf(url);
+  if (ik) { if (t.internal !== ik) openInternal(ik); return true; } // internal pages never load in a web view
+  if (t.internal) { create({ url, space: t.space }); close(id); return true; } // web content never loads in an internal view
   load(t, url);
   return true;
 }
@@ -417,12 +434,18 @@ function reload(id) {
   return withTab(id, (wc, t) => { const err = errorOf(wc.getURL()); if (err && isAllowedUrl(err.url)) load(t, err.url); else wc.reload(); });
 }
 
-/** The settings tab of the current space (activated), else a new one. @returns {number} id */
-function openSettings() {
-  const t = inSpace(current).find(x => x.internal === 'settings');
+/** The named internal tab of the current space (activated), else a new one. @returns {number} id */
+function openInternal(name) {
+  if (!Object.hasOwn(INTERNAL, name)) throw new Error('unknown internal page');
+  const t = inSpace(current).find(x => x.internal === name);
   if (t) { activate(t.id); return t.id; }
-  return create({ url: SETTINGS_URL });
+  return create({ url: INTERNAL[name].url });
 }
+/** The settings tab of the current space (activated), else a new one. @returns {number} id */
+function openSettings() { return openInternal('settings'); }
+function openChat() { return openInternal('chat'); }
+function openImport() { return openInternal('import'); }
+function openGhosts() { return openInternal('ghosts'); }
 
 /** "@2" = 2nd tab of the current space's strip; "@word" = first tab there whose title or host contains word. @returns {number|null} */
 function resolveRef(ref) {
@@ -451,20 +474,24 @@ function wcOf(id) { const t = tabs.get(id); return t && alive(t) ? t.view.webCon
 function noteBlocked(webContentsId) { const t = tabOfWc(webContentsId); if (t) { t.blocked++; if (t.space === current) emitSoon(); } }
 /** Re-send tabs:update (after a zoom change, for example). */
 function refresh() { emit(); }
+/** WebContents of every open internal tab of this kind (main sends internal events to them). */
+function internalContents(name) { return [...tabs.values()].filter(t => t.internal === name && alive(t)).map(t => t.view.webContents); }
 /** WebContents of every open settings tab (main sends settings:changed to them). */
-function settingsContents() { return [...tabs.values()].filter(t => t.internal === 'settings' && alive(t)).map(t => t.view.webContents); }
+function settingsContents() { return internalContents('settings'); }
 /** downloads.js: a tab whose first navigation became a download has nothing to show, so it closes (as in Chrome). */
 function downloadStarted(wc) {
   const t = tabOfWc(wc);
   const blank = () => { const u = t.view.webContents.getURL(); return !u || u === 'about:blank'; };
   if (t && !t.internal && blank()) setImmediate(() => { if (tabs.get(t.id) === t && alive(t) && blank()) close(t.id); });
 }
-/** True only for an IPC event from the main frame of a settings tab that shows pages/settings.html. */
-function isSettingsSender(e) {
+/** True only for an IPC event from the main frame of an internal tab of this kind showing its own page file. */
+function isInternalSender(e, name) {
   const t = tabOfWc(e && e.sender);
   const f = e && e.senderFrame;
-  return !!t && t.internal === 'settings' && !!f && f === e.sender.mainFrame && isSettingsUrl(f.url);
+  return !!t && t.internal === name && !!f && f === e.sender.mainFrame && internalOf(f.url) === name;
 }
+/** True only for an IPC event from the main frame of a settings tab that shows pages/settings.html. */
+function isSettingsSender(e) { return isInternalSender(e, 'settings'); }
 
 // ---- home bridge -----------------------------------------------------------------------------------
 
@@ -558,10 +585,11 @@ function viewOf(id) { const t = tabs.get(id); return t ? t.view : null; }
 
 module.exports = {
   PROJECT_DIR, HOME_URL, HOME_LABEL, SETTINGS_URL, SETTINGS_LABEL, SEARCH_URL,
-  normalizeInput, isAllowedUrl, isHomeUrl, isSettingsUrl, setSearchTemplate, errorPageUrl, errorOf, errorKind,
+  CHAT_URL, CHAT_LABEL, IMPORT_URL, IMPORT_LABEL, GHOSTS_URL, GHOSTS_LABEL,
+  normalizeInput, isAllowedUrl, isHomeUrl, isSettingsUrl, isInternalUrl, internalOf, setSearchTemplate, errorPageUrl, errorOf, errorKind,
   init, create, close, activate, list, listAll, activeId, currentSpace, setSpace,
-  navigate, back, forward, reload, layout, openSettings, resolveRef,
-  idOf, spaceOf, wcOf, noteBlocked, refresh, settingsContents, isSettingsSender, downloadStarted,
+  navigate, back, forward, reload, layout, openInternal, openSettings, openChat, openImport, openGhosts, resolveRef,
+  idOf, spaceOf, wcOf, noteBlocked, refresh, settingsContents, internalContents, isSettingsSender, isInternalSender, downloadStarted,
   homeTab, homeState, homeRun, pageFor, viewOf
 };
 

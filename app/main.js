@@ -16,6 +16,18 @@ const downloads = require('./downloads');
 const permissions = require('./permissions');
 const blocker = require('./blocker');
 const privacy = require('./privacy');
+// pass 4 modules (ARCHITECTURE.md 16): each exports register(ctx); pre-wired here so builders never edit main.js
+const providers = require('./providers');
+const usage = require('./usage');
+const chatStore = require('./chat-store');
+const ghost = require('./ghost');
+const vault = require('./vault');
+const autofill = require('./autofill');
+const onepassword = require('./onepassword');
+const bookmarks = require('./bookmarks');
+const agentsRegistry = require('./agents-registry');
+const importers = require('./importers');
+const mcpServer = require('./mcp-server');
 
 const BAR_H = 89;                 // row 1 (40) + row 2 (48) + hairline (1); must equal --bar-h in shell/shell.css
 const SMOKE = process.argv.includes('--smoke');
@@ -33,9 +45,10 @@ const MAX_STR = 4000;
 const PROMPT_TIMEOUT_MS = 60000;  // unanswered prompt:ask counts as its safe choice
 const CODES = new Set(['forbidden', 'bad-input', 'command', 'blocked-url', 'no-tab', 'no-home', 'unknown-command',
   'timeout', 'no-key', 'busy', 'api', 'refused', 'step-limit', 'unknown-id', 'internal', 'stopped', 'no-keychain', 'key-in-text',
-  'no-page', 'no-model', 'cancelled', 'not-found']);
+  'no-page', 'no-model', 'cancelled', 'not-found',
+  'quota', 'paused', 'not-approved', 'expired']); // pass 4 (ARCHITECTURE.md 16)
 const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…, xai-…, AIza…, pplx-…, fw_…, hf_…
-const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest']); // a pasted key must not become a search or a prompt
+const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send']); // a pasted key must not become a search or a prompt
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 
 // Test modes never touch the real session, keys or cookies: a throwaway profile, set before the app is ready.
@@ -103,7 +116,8 @@ function createWindow() {
     onSlash: () => focusShell('command', '/'),
     onVisit: v => history.add(v),
     onTitle: v => history.title(v),
-    onNavigated: (id, url) => navExtras.onNavigated(id, url),
+    onNavigated: (id, url) => { navExtras.onNavigated(id, url); autofill.onNavigated(id, url); }, // autofill watches for sign-in forms
+
     onContextMenu: (id, params) => navExtras.onContextMenu(id, params),
     onClosed: c => navExtras.onClosed(c)
   });
@@ -154,6 +168,21 @@ function sendInternal(channel, data) {
   for (const wc of tabs.settingsContents()) wc.send(channel, data);
 }
 
+/** main -> every open internal page of one kind ('settings'|'chat'|'import'|'ghosts'); for chat/ghost/import events. */
+function sendTo(name, channel, data) {
+  for (const wc of tabs.internalContents(name)) if (!wc.isDestroyed()) wc.send(channel, data);
+}
+
+/** A macOS notification (cap reached, key expiring, …). Tests never raise real notifications. */
+function notify({ title, body } = {}) {
+  if (SMOKE || SHOT) return;
+  try { const { Notification } = require('electron'); if (Notification.isSupported()) new Notification({ title: String(title || 'Dot'), body: String(body || '') }).show(); }
+  catch (e) { process.stderr.write(`notify failed: ${e.message}\n`); }
+}
+
+/** Keep the shell view the topmost child (pass-4 ghost peek re-adds a ghost view, so it must raise the bar again). */
+function raiseShell() { if (win && !win.isDestroyed() && shellView) win.contentView.addChildView(shellView); }
+
 function focusShell(target, text) {
   if (!shellView || shellView.webContents.isDestroyed()) return;
   shellView.webContents.focus();
@@ -166,13 +195,18 @@ function focusShell(target, text) {
  * fn(payload, { from: 'shell'|'settings' }).
  */
 function handle(channel, fn, from = 'shell') {
+  // from: 'shell' | 'settings' | 'chat' | 'import' | 'ghosts' | 'both' (= shell+settings) | an array of those.
+  const froms = Array.isArray(from) ? from : from === 'both' ? ['shell', 'settings'] : [from];
   ipcMain.handle(channel, async (e, payload) => {
-    const shell = from !== 'settings' && !!shellView && e.sender === shellView.webContents;
-    const internal = !shell && from !== 'shell' && tabs.isSettingsSender(e);
-    if (!shell && !internal) return { ok: false, error: 'forbidden' };
+    let via = null;
+    for (const f of froms) {
+      if (f === 'shell') { if (shellView && e.sender === shellView.webContents) { via = 'shell'; break; } }
+      else if (tabs.isInternalSender(e, f)) { via = f; break; } // 'settings'|'chat'|'import'|'ghosts'
+    }
+    if (!via) return { ok: false, error: 'forbidden' };
     const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
     if (KEY_GUARDED.has(channel) && Object.values(p).some(v => typeof v === 'string' && KEYISH.test(v))) return KEY_IN_TEXT;
-    try { return await fn(p, { from: shell ? 'shell' : 'settings' }); }
+    try { return await fn(p, { from: via }); }
     catch (err) { return { ok: false, error: CODES.has(err && err.code) ? err.code : 'internal', message: String(err && err.message || err) }; }
   });
 }
@@ -366,6 +400,11 @@ function registerIpc() {
     return { ok: true };
   });
   handle('settings:open', () => ({ ok: true, id: tabs.openSettings() }));
+  // pass 4 (ARCHITECTURE.md 16): the bar's chat icon / ghost badge open the internal pages. The side-panel docking of
+  // the chat page is the integrator's later job; here chat:open/toggle open it as a full internal tab.
+  handle('chat:open', () => ({ ok: true, id: tabs.openChat() }));
+  handle('chat:toggle', () => ({ ok: true, id: tabs.openChat() }));
+  handle('import:open', () => ({ ok: true, id: tabs.openImport() }));
 
   handle('ui:overlay', ({ open }) => {
     if (typeof open !== 'boolean') return BAD;
@@ -387,6 +426,7 @@ function buildMenu() {
         { label: 'Reopen Closed Tab', accelerator: 'CmdOrCtrl+Shift+T', click: () => navExtras.reopen() },
         { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: onActive(tabs.close) },
         { label: 'Open Location', accelerator: 'CmdOrCtrl+L', click: () => focusShell('address') },
+        { label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', click: onActive(id => bookmarks.bookmarkActive(id)) }, // pass 4 (ARCHITECTURE.md 16)
         { label: 'Reload Page', accelerator: 'CmdOrCtrl+R', click: onActive(tabs.reload) } // not role:'reload', which reloads the shell
       ]
     },
@@ -465,8 +505,10 @@ app.whenReady().then(() => {
   settings.onChange(key => { if (key === 'search') tabs.setSearchTemplate(settings.searchTemplate()); });
   registerIpc();
   // Every module registers before the first window: session hooks must exist before the first space session.
-  const ctx = { app, userData, isTest: SMOKE || SHOT, handle, send, sendInternal, focusShell, prompt, win: () => win };
-  for (const m of [spaces, permissions, downloads, blocker, history, navExtras, privacy, agent, settings]) m.register(ctx);
+  const ctx = { app, userData, isTest: SMOKE || SHOT, handle, send, sendInternal, sendTo, focusShell, prompt, notify, raiseShell, win: () => win };
+  for (const m of [spaces, permissions, downloads, blocker, history, navExtras, privacy, agent, settings,
+    // pass 4 (ARCHITECTURE.md 16): registered after the pass-3 modules; mcpServer skips its socket in test mode.
+    providers, usage, chatStore, ghost, vault, autofill, onepassword, bookmarks, agentsRegistry, importers, mcpServer]) m.register(ctx);
   buildMenu();
   createWindow();
   if (SMOKE) runSmoke();

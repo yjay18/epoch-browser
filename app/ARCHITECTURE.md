@@ -1,7 +1,10 @@
 # dot browser: app shell contract
 
+> **Pass 4 is section 16** (the AI pass: API-key providers with a free/paid toggle, chat panel + tab, ghost tabs, login
+> vault, browser import, bookmarks, and a local MCP bridge). Where it differs from earlier sections, section 16 wins.
 > **Pass 3 is section 14.** Where it differs from sections 1–13, section 14 wins (file ownership, spaces, internal
-> pages, the module `register(ctx)` pattern, new IPC and storage). **Pass 2 is section 13** and still holds where 14 is silent.
+> pages, the module `register(ctx)` pattern, new IPC and storage). **Pass 2 is section 13** and still holds where later
+> sections are silent. (There is no section 15; pass 4 is section 16 by the owner's numbering.)
 
 Electron 45 desktop browser. The home / new-tab page is the existing start page, loaded from disk as
 `file://<project>/road.html?embed=1` (`embed` hides the page's own top bar; this shell provides it).
@@ -1110,3 +1113,442 @@ Bookmarks, user-created or renamed spaces, sync, extensions, a password manager 
 viewer changes, more than one window, tab drag, streamed agent output, certificate bypass, ctrl+wheel and pinch
 zoom, per-space site permissions, an `OPENAI_API_KEY` environment key, auto-update, code signing and notarization,
 packaging for anything but macOS.
+
+## 16. Pass 4 contract (overrides sections 1–14 where they differ)
+
+The AI pass. Dot's AI stops being one Anthropic key and a page agent: it becomes API-keyed providers (free and paid),
+a chat panel and chat tab, ghost tabs that AIs work in while the owner watches, an encrypted login vault, importers for
+other browsers, bookmarks, and a local MCP bridge so outside agents can drive Dot. Seven builders work in parallel, then
+an integrator. Nobody edits another owner's file; if this contract lacks something, say so in your report instead of
+working around it. Section numbering skips 15 on purpose: pass 4 is section 16.
+
+Everything in 14.0 (look, security, no-Electron-at-top-level, self-checks, test isolation, dependencies) still holds.
+Additions for this pass:
+
+- **AI = API keys only.** No local CLI wrappers, no shelling out to `claude`/`codex`/`opencode`. The only local process
+  Dot ever launches is `bin/dot-mcp.js` (the MCP bridge, which connects *into* Dot, never the reverse) and, optionally,
+  the `op` CLI for 1Password. Ollama is reached over HTTP like any other OpenAI-compatible endpoint.
+- **No search APIs.** The agent and chat search by browsing: open a search-engine results page in a ghost tab and read it.
+- **No real API calls, real profiles, real Keychain browser secrets, real vault/1Password or real notifications in any
+  test.** Use the fake servers, fixture profiles, injected secret providers and the `op` shim named below. `--smoke`,
+  `--shot` and e2e already get a throwaway `userData`, a throwaway downloads dir and `use-mock-keychain`; `ctx.notify`
+  and `mcp-server` are no-ops under `ctx.isTest`.
+- **Dependencies:** still none beyond `electron` and `electron-builder`. SQLite reading uses Electron 45's built-in
+  `node:sqlite` (`new (require('node:sqlite').DatabaseSync)(path)`; verified present on this machine, Node 24.22) — do
+  not add `better-sqlite3` or similar.
+- **Shortcuts:** pass 4 adds exactly one, **⌘D** (bookmark the active page), already an app-menu accelerator in main.js.
+  Add no others.
+
+### 16.0 File ownership
+
+| Owner | Files |
+|---|---|
+| AI | `agent.js`, `keys.js` (+ expiry), `providers.js`, `usage.js`, `pricing-lookup.js`, `test/real-keys.js` |
+| CHAT | `pages/chat.html`, `pages/chat.css`, `pages/chat.js`, `pages/preload-chat.js`, `chat-store.js` |
+| GHOST | `ghost.js`, `pages/ghost.html`, `pages/ghost.css`, `pages/ghost.js`, `pages/preload-ghost.js` |
+| VAULT | `vault.js`, `autofill.js`, `onepassword.js` |
+| IMPORT | `importers/chromium.js`, `importers/files.js`, `importers/index.js`, `bookmarks.js`, `pages/import.html`, `pages/import.css`, `pages/import.js` |
+| MCP | `mcp-server.js`, `bin/dot-mcp.js`, `agents-registry.js` |
+| UI | `shell/index.html`, `shell/shell.css`, `shell/shell.js` |
+| SETTINGS | `pages/settings.html`, `pages/settings.css`, `pages/settings.js`, `pages/preload-internal.js`, `settings-store.js` |
+| INTEGRATOR (later) | `main.js`, `tabs.js`, `e2e.js`, `shot.js`, `README.md`, `package.json` |
+| architect (frozen) | `ARCHITECTURE.md`, `preload-shell.js`, `paths.js`, `store.js` |
+
+Every new file already exists as a stub that exports the names below (with `register(ctx)` where shown) and carries a
+`require.main === module` self-check; replace the `TODO(<OWNER>)` bodies and keep the export names and shapes.
+`main.js`, `tabs.js` and the three preloads are **pre-wired** (16.1); no builder edits them. The IMPORT page reuses
+`dotInternal` — SETTINGS widens `preload-internal.js` to expose on `settings.html` **and** `import.html` and adds the
+`import`, `usage`, `vault`, `mcp` and `ai.mode`/`ai.providers` namespaces. The INTEGRATOR adds each new module's
+self-check to the `check` script and docks the chat/ghost pages (16.9).
+
+### 16.1 Shared plumbing (main.js, tabs.js, preloads — done)
+
+**Module pattern unchanged (14.2).** `main.js` requires and `register(ctx)`s the pass-4 modules after the pass-3 ones,
+in this order: `providers, usage, chatStore, ghost, vault, autofill, onepassword, bookmarks, agentsRegistry, importers,
+mcpServer`. Each installs its IPC before returning; `mcp-server` skips its socket when `ctx.isTest`.
+
+**`ctx` gains** (on top of 14.2):
+
+```js
+ctx.sendTo(name, channel, data)   // main -> every open internal page of one kind: 'settings'|'chat'|'import'|'ghosts'
+ctx.notify({ title, body })       // a macOS Notification; a no-op under ctx.isTest (never real notifications in tests)
+ctx.raiseShell()                  // re-raise the bar above any view (ghost peek adds a view, then calls this)
+```
+
+**`handle(channel, fn, from)`** now takes `from` as `'shell' | 'settings' | 'chat' | 'import' | 'ghosts' | 'both'`
+(= shell+settings) **or an array** of those; the sender must match one. Internal senders are checked with
+`tabs.isInternalSender(e, name)` (sender is a tab of that internal kind, its main frame, and that frame's URL is the
+kind's own file). `KEY_GUARDED` gains `chat:send`. `Code` gains `'quota' | 'paused' | 'not-approved' | 'expired'`.
+
+**Internal pages (tabs.js).** The pass-3 single internal page (`settings`) is generalised to an `INTERNAL` table with
+four kinds, each a local file with its own minimal preload:
+
+| Kind | Label | Page file | Preload |
+|---|---|---|---|
+| `settings` | `dot://settings` | `pages/settings.html` | `preload-internal.js` |
+| `chat` | `dot://chat` | `pages/chat.html` | `preload-chat.js` |
+| `import` | `dot://import` | `pages/import.html` | `preload-internal.js` |
+| `ghosts` | `dot://ghosts` | `pages/ghost.html` | `preload-ghost.js` |
+
+`normalizeInput` resolves each `dot://…` label; `TabState.internal` is now one of the four keys; `tabs.pageFor` returns
+`null` for all of them (the agent never reads or drives an internal page); session restore never saves them (their
+labels are not `isAllowedUrl`). New tabs.js exports: `CHAT_URL/CHAT_LABEL`, `IMPORT_URL/IMPORT_LABEL`,
+`GHOSTS_URL/GHOSTS_LABEL`, `internalOf(url)`, `isInternalUrl(url)`, `internalContents(name)`, `isInternalSender(e,name)`,
+`openInternal(name)`, `openChat()`, `openImport()`, `openGhosts()`. `openSettings`/`isSettingsSender`/`settingsContents`
+stay (thin wrappers). paths.js gains `CHAT_FILE`, `IMPORT_FILE`, `GHOSTS_FILE`, `PRELOAD_CHAT`, `PRELOAD_GHOST`.
+
+**Preload surface (preload-shell.js — done).** New `window.dot` groups:
+
+```js
+dot.ai.providers(), dot.ai.mode(m?), dot.ai.refreshModels(provider?)   // 16.2
+dot.usage.get()                                                        // 16.2
+dot.chat.open(), dot.chat.toggle()                                     // 16.3 (open the chat page)
+dot.ghosts.list(), dot.ghosts.open()                                   // 16.4 (badge count + open the ghost panel)
+dot.bookmarks.list(), .add(url,title), .remove(id|url), .toggle()      // 16.5
+dot.import.open(), .detect(), .files(fileList)                         // 16.5 (files: webUtils resolves dropped File -> path)
+// events add: 'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update'
+```
+
+`dot.import.files` turns dropped `File` objects into absolute paths with `webUtils.getPathForFile` in the preload, so a
+page's text can never inject a path. The pass-4 cap card and save-login card reuse the existing `prompt:ask`/`prompt:reply`
+flow (new `kind`s), so no new bar IPC for them.
+
+**Menu.** ⌘D → `bookmarks.bookmarkActive(activeId)`. `onNavigated` fans out to both `navExtras.onNavigated` and
+`autofill.onNavigated` (autofill watches web-tab loads for sign-in forms).
+
+### 16.2 AI builder: providers, usage, keys (+ expiry), pricing, agent, test harness
+
+**Free / Paid mode.** A new setting `ai.mode: 'free' | 'paid'` (default `'free'`; SETTINGS adds it to
+`settings-store.js`). The shell and chat show the mode and a toggle; `ai:mode` reads/sets it.
+- **FREE** offers only free-tier providers with the owner's free keys and only free models; every cost shows `$0`; a
+  rate-limit (429) is explained politely ("<provider> is rate-limiting the free tier · try again shortly"), never as a
+  hard error. Free presets: `gemini` (Google, via its OpenAI-compatible endpoint), `groq`, `openrouter` `:free` models,
+  `cerebras`, `mistral`, `github-models`, and `ollama` (local — an **option**, never the default). Base URLs are in
+  `providers.PRESETS`; ones the builder cannot confirm against official docs stay commented `// unverified`.
+- **PAID** lets the owner add keys for `anthropic`, `openai`, `openrouter`, `deepseek`, `mistral`, `groq`, `gemini`,
+  `opencode`, `commandcode`, or any OpenAI-compatible base URL, and pick any model.
+
+**providers.js** (new; owns the registry, model lists, free flags, base-URL probing, routing):
+
+```js
+PRESETS, FREE_IDS, PAID_IDS                 // PRESETS: [{id,label,kind,baseUrl,modelsUrl?,pricingUrl?,docsUrl?,free,needsKey,probe?}]
+preset(id)                                  // kind: 'anthropic' | 'openai-compatible' | 'mixed' (Command Code)
+routeFor(model, preset)                     // 'mixed' -> 'anthropic' for claude*/anthropic models, else 'openai-compatible'
+cache()                                     // <userData>/models.json, read via store.readJson
+fetchModels({ id, key, baseUrl, signal })   // live GET <baseUrl><modelsUrl>; write-through to the cache with a timestamp
+probeBaseUrl({ id, key, signal })           // try each preset.probe candidate's /models, keep the one that answers
+register(ctx)                               // ai:providers, ai:refresh-models, ai:mode  (both senders)
+```
+
+- **Preset base URLs** of note: OpenCode `https://opencode.ai/zen/v1`, probing `…/zen/go/v1` and `…/zen/v1` on key entry
+  and keeping the one whose `/models` answers; Command Code `https://api.commandcode.ai/provider/v1`, `kind:'mixed'` —
+  route Claude-family models to the Anthropic Messages `/messages` shape and everything else to openai
+  `/chat/completions` (a wrong route returns a request error, so `routeFor` must be right). Anthropic test models are
+  Haiku/Sonnet, never Opus.
+- **Live model lists.** Fetched from each provider's `/models` endpoint **only** when a key is added or the owner presses
+  refresh — never polled. Cached on disk with a timestamp and a source URL. A few recommended models are pinned on top
+  (per preset, a short built-in list). The cache is what `ai:models`/`ai:providers` serve between refreshes.
+- **Prices + free flags provenance.** Each cached model carries
+  `{ id, free:boolean, inPrice, outPrice, priceSource }` where `priceSource ∈ 'provider' | 'pricing-page' | 'est' |
+  'manual'` plus, for a looked-up price, `source` (the page URL) and `at` (ms). Order of preference:
+  1. The provider's own model data when it carries prices/flags (OpenRouter `/models` exposes per-token prices and
+     `:free` ids) → `priceSource:'provider'`.
+  2. Otherwise, **only when the owner presses refresh**, `pricing-lookup.js` reads the provider's official pricing/models
+     page in a ghost tab (never the model's memory), sanity-checks ranges/units, stores with the source URL + date →
+     `priceSource:'pricing-page'`. The lookup's own token cost is counted (`usage.record({feature:'price-lookup'})`).
+  3. Otherwise a small built-in price table → `priceSource:'est'` (shown with an "est." badge).
+  The owner may override any price or free flag by hand → `priceSource:'manual'` (never overwritten by a refresh).
+
+**usage.js** (new; spend, caps, plans, per-chat data):
+
+```js
+record({ at, provider, model, feature, inTokens, outTokens, usd, taskId?, chatId? })  // feature: 'chat'|'agent'|'price-lookup'
+totals({ by, id? })       // by: 'task'|'chat'|'session'|'today'|'provider'|'model'|'feature' -> { usd, inTokens, outTokens }
+plans()                   // { [provider]: { allowance, currency, reset, warnAt, remaining } }
+caps()                    // { task, month, browser } in USD; 0 = no cap
+checkCap({ kind, taskId, usd })   // the cap this spend would cross, else null
+register(ctx)             // usage:get, usage:caps, usage:plans  (both senders)
+```
+
+- **Cost counter.** Per call: tokens in/out + USD at that call's model's prices. Rolled up per task, per chat, per
+  session, today, by provider, by model, by feature. `/usage` (bar) reads `usage:get`. A per-message spend line in chat
+  (16.3) is the sum of each message's own cost at its own model's prices (a chat may switch models).
+- **Caps.** `task` (default **$0.25**, Dot's own agents), `month`, and `browser` (all of Dot's own spend this month
+  across providers). All owner-editable in settings. On reaching any cap the task/chat **pauses**, Dot fires
+  `ctx.notify(…)` and a `ctx.prompt({kind:'cap', origin:<provider>, text:'…', choices:[{id:'continue',label:'continue (raise cap)'},{id:'takeover',label:'take over'},{id:'stop',label:'stop'}], safe:'stop'})`.
+  `continue` raises the crossed cap (by the default step or to the task's need) and resumes; `takeover` turns the agent's
+  ghost tab into a normal tab (16.4) and stops the agent; `stop` ends the run with `error:'paused'`. The same card and
+  flow apply to a **chat** that crosses a cap mid-reply (pause the stream, keep the partial message).
+- **Plans & usage (settings; the owner's decision — usage lives in settings, plain spend counters).** `plans()` is
+  prefilled and editable: Command Code ≈ €80/month (€10 plan), OpenCode Go ≈ €60/month (€10 plan), Anthropic $200 balance
+  (`reset:'none'`). `remaining = allowance − Dot's own tracked spend` (USD→EUR with an owner-editable rate, default
+  ~0.92); warn at 80 %. No provider-reported usage is fetched — counters are Dot's own. A settings **Usage** section
+  shows today / this month / by provider / by model / by feature (chat · agent · price lookups).
+
+**keys.js (+ expiry).** Slots unchanged (`anthropic`, `openai-compatible@<origin>`); pass-4 presets that are
+openai-compatible all share that slot scheme by origin, so `commandcode`/`opencode`/`groq`/… keys are
+`openai-compatible@<their origin>`. Add an optional **expiry** per slot, stored in a parallel plain file
+`<userData>/key-meta.json` (not secret): `{ v:1, slots:{ "<slot>": { expires:'YYYY-MM-DD', addedAt } } }`. New exports:
+`setExpiry(slot, dateOrNull)`, `expiry(slot)`, `expiringSoon(days = 7) -> [{slot, expires}]`. **Key-expiry warning
+events:** on startup and once a day `providers.register` scans `expiringSoon(settings warnDays, default 7)` and, for each,
+emits a bar card + `ctx.notify` and sends `key:expiring {slot, expires, host}`; when a provider rejects a key as
+expired/invalid (a 401/403 whose body says so), the caller emits `key:rejected {slot, host, message}` at once and flags
+that key in settings. Keys never appear in any of these events — only the slot/host.
+
+**agent.js (ghost-first + caps + mode).** Dot's own `/do`/`/ask`/`/tldr` agent now works in a **ghost tab** (16.4), not
+the visible tab, **unless** the goal says to use the current tab (e.g. contains "use this tab"/"on this page"/"here") —
+then it keeps the passed `page`. It asks `ghost.open({owner:'agent', ownerKind:'agent', space, taskCount})` for each
+ghost it needs, honouring the per-task ghost cap (16.4). Provider/model come from the Free/Paid mode + settings
+(`providers`/`keys`); before and after each model call it records cost (`usage.record`) and checks the per-task cap
+(`usage.checkCap`), pausing via the cap card. It still never types passwords/payment/personal data and still asks before
+leaving a site, risky clicks and personal-data fields. The provider objects stay Anthropic-shaped at the edge; for a
+`mixed` preset, `agent` picks the request shape from `providers.routeFor(model, preset)`.
+
+**pricing-lookup.js** (new): `sane(row)` (drop out-of-range prices; USD per 1M tokens, 0–1000) and
+`lookup({preset, ghost, model, log, signal})` — the ghost-tab read described above. Owned by AI, called from
+`providers` on refresh.
+
+**test/real-keys.js** (new; **built now, run later by the main session, never in this workflow**). Reads
+`~/.config/dot/test-keys.env` (`ANTHROPIC_API_KEY`, `OPENCODE_API_KEY`, `COMMANDCODE_API_KEY`) **without ever printing a
+value** (`loadKeys` returns booleans + a private getter), takes a hard `--budget <USD>` and `--models <list>`, runs
+`/ask`, `/chat` and long `/do` tasks in a throwaway test-mode profile (fake notifications), and prints one results table
+(success, steps, time, tokens, cost). It stops before any call that would cross `--budget`. Do **not** run it with real
+keys in this workflow, and never read that file's values any other way.
+
+**No real AI calls in this pass.** Build against local fake servers (an OpenAI-compatible one and an Anthropic one) that
+support streaming, tool calls, model lists with/without prices and free flags, and a fake pricing page for the lookup.
+The AI self-tests cover: `routeFor` per family, free/paid model selection, the cost math, cap crossing → pause, the
+price/free-flag provenance shape, model-list cache read/write, and base-URL probing (OpenCode Go/Zen).
+
+### 16.3 CHAT builder: chat panel, chat tab, chat store
+
+A chat **icon** in the bar and a `/chat` command open a **side panel** beside the current page, expandable to a full
+ChatGPT-style **chat tab** (`dot://chat`). Both render the same page (`pages/chat.html`, preload `preload-chat.js`,
+bridge `window.dotChat`).
+
+- **Layout.** The page works both docked (narrow, right of the active tab) and full-width (the internal tab). The
+  INTEGRATOR mounts the docked view (16.9); the CHAT builder develops against the full `dot://chat` tab and a
+  `?dock=1` width mode. A **history sidebar** lists past chats (search, rename, delete); a **provider/model picker**
+  respects Free/Paid (`dotChat.ai.providers()`/`models()`/`setModel()`); replies **stream** (`chat:send` emits
+  `chat:delta` events, then resolves with the final message's cost).
+- **Rendering.** Markdown rendered **safely** — no raw HTML, no `innerHTML` with model or page text; build nodes with
+  `textContent`/`createElement`. Code blocks get a copy button. Each assistant message shows its **per-message cost**; a
+  **spend counter** is pinned at the top of every chat (sum of each message's cost at that message's model's prices).
+- **Page context, opt-in.** `@page` adds the active tab's text; `@tab n` / `@<name>` add another tab (resolved exactly
+  like the agent's `@` mentions, via main). Settings pages are never included. Nothing is sent until the owner adds it.
+- **Caps.** `chat:send` checks the per-chat/session/month/browser caps (usage.js) and pauses on the cap card (16.2),
+  keeping the partial message.
+
+**chat-store.js** (new; encrypted local storage):
+
+```js
+RETENTIONS = ['1d','7d','30d','forever','never']   // 'never' = never written to disk
+windowMs(retention), purge(chats, retention, now)  // pure
+load(), list(), register(ctx)                       // chat:send/list/get/rename/delete/history (from 'chat')
+```
+
+Chats are saved **encrypted** with `safeStorage` in `<userData>/chats.bin` (same pattern as `keys.bin`), **auto-deleted
+after 7 days** unless retention is changed in settings (`1 day`, `7 days`, `30 days`, `forever`, `never save`). Store
+plain text + per-message cost/token fields only — never raw HTML, never page content beyond what the owner attached.
+`chat:open`/`chat:toggle` are main-side (open the page); everything else is from the `'chat'` sender.
+
+### 16.4 GHOST builder: ghost-tab manager + panel
+
+**Ghost tabs** are hidden `WebContentsView`s that AIs drive instead of the owner's visible tabs. They are always
+**visible to the owner**.
+
+**ghost.js** (new; the manager shared by Dot's agent, plugins (future) and MCP):
+
+```js
+DOT_AGENT_CAP = 4
+underCap(ownerKind, taskCount, cap?)     // pure: 'agent' is capped per task; plugins/mcp unlimited
+list()                                   // [{id, owner, ownerKind, space, isolated, step, cost, url}] — no WebContents leaks
+open({ owner, ownerKind, space, isolated, taskCount })  // -> a ghost handle shaped like tabs.pageFor + report(step), setCost(usd)
+get(id), close(id), takeOver(id)         // takeOver: hand the WebContents to tabs.create({webContents}) as a normal tab
+register(ctx)                            // ghosts:list/open (shell+ghosts), ghosts:stop/take-over/peek (ghosts)
+```
+
+- **Handle.** `open(...)` returns `{ isHome, url(), title(), exec(code), navigate(input), report(step), setCost(usd),
+  close() }` — the same surface the agent already uses from `tabs.pageFor`, so the agent is provider-agnostic about where
+  it runs. `exec` runs in isolated world 1001; the ghost never gets a preload or IPC (security).
+- **Session.** By default a ghost uses the **current space's** session (so logins carry), via `spaces.sessionFor(space)`.
+  A per-task / per-agent flag `isolated:true` switches to a throwaway in-memory session
+  (`session.fromPartition('ghost-'+rand)`, no `persist:`), gone when the ghost closes.
+- **Limits.** Dot's own agents: at most **4** ghost tabs per task (configurable in settings `ghost.cap`). Plugins and
+  outside agents (MCP): unlimited.
+- **Badge + panel.** A ghost **count badge** in the bar (e.g. `◌ 3`, from `ghosts:update`/`ghosts:list`); clicking it
+  opens the **ghost panel** (`dot://ghosts`, `pages/ghost.html`, preload `preload-ghost.js`, `window.dotGhost`). The panel
+  shows, per ghost: a **live thumbnail** (`capturePage()` pushed as `ghosts:thumb {id,dataUrl}`), which agent owns it,
+  its current **step**, **cost so far**, and **Stop** / **Take over** (→ a normal tab in that space) / **Peek** (show it
+  full-size over the active tab, below the shell via `ctx.raiseShell`, until un-peek).
+- Self-test covers the cap logic, the public `list()` shape (no WebContents), and isolated-vs-shared session choice.
+
+### 16.5 IMPORT builder: importers + bookmarks
+
+**Import** from Comet, Chrome, Brave, Edge, Arc, Vivaldi and other Chromium browsers. Passwords, bookmarks and history
+only — **never cookies or sessions**, and the source browser is never modified.
+
+- **(a) Direct** (`importers/chromium.js`). Copy the profile's `Login Data`, `Bookmarks` and `History` files to a temp
+  dir first (they may be locked), then read the copies: `Bookmarks` is JSON; `History` is SQLite (`node:sqlite`);
+  `Login Data` is SQLite whose passwords are AES-GCM-encrypted with the browser's **"<Name> Safe Storage"** Keychain
+  secret (macOS prompts the owner to approve). Show a **preview** of counts and sample items; import only what the owner
+  ticks. **Hard rule:** never open the owner's real profiles and never call the real `security` Keychain CLI in a test —
+  `preview`/`read` take an override `profilePath` (a fixture) and an injected `secretProvider(account) -> base64 secret`.
+  `profileDir(browserId, {appSupport, override})` returns the fixture when given, else the macOS default (used only when
+  the owner explicitly starts an import).
+- **(b) Files** (`importers/files.js`, pure parsers): a passwords **CSV** (`parsePasswordsCsv`) and a bookmarks **HTML**
+  export (`parseBookmarksHtml`) dropped onto Dot. The shell turns dropped files into paths (`dot.import.files`, webUtils);
+  `importers/index.js` classifies `.csv` (passwords) / `.html` (bookmarks), previews, then applies on confirm.
+- **importers/index.js** (orchestrator): `register(ctx)` installs `import:detect` / `import:preview` / `import:apply` /
+  `import:files` (from `'shell'` and `'import'`); `_setOverrides({appSupport, profilePaths, secretProvider})` for tests.
+  Applied logins go to `vault.save`, bookmarks to `bookmarks.add`, history to `history.add`.
+- **The import page** (`pages/import.html|css|js`): reachable from a settings entry and from a drop; uses `dotInternal`
+  (SETTINGS widens `preload-internal.js` to `import.html` and adds `dotInternal.import`). It lists detected browsers and
+  the two file drops, shows counts, and imports only ticked items.
+
+**Bookmarks** (`bookmarks.js`, plain JSON, per space):
+
+```js
+normalize(url)                     // http(s) only, hash stripped
+init(dir), list(space), add(...), remove(idOrUrl, space)
+suggest(text, { space, limit })    // -> [{kind:'bookmark', title, url}] for the omnibox (NAV folds these into omni:suggest)
+bookmarkActive(tabId)              // ⌘D: toggle a bookmark for the active tab
+register(ctx)                      // bookmarks:list/add/remove/toggle (shell)
+```
+
+Dot gets bookmark **storage** (`<userData>/bookmarks.json`, ≤10 000), a **bookmarks panel** and an optional **bookmarks
+bar** (a setting), `/bookmarks`, **⌘D** to bookmark, and bookmark results in the omnibox. The INTEGRATOR folds
+`bookmarks.suggest` into NAV's `omni:suggest` (a new `kind:'bookmark'`, after open-tab matches, before history) so NAV's
+`history.js` is not edited by IMPORT.
+
+### 16.6 VAULT builder: login vault + autofill + 1Password
+
+**vault.js** (new; Dot's own encrypted login store, `safeStorage`, `<userData>/vault.bin`):
+
+```js
+siteKeyOf(origin), publicView(login)     // publicView NEVER carries the password
+load(), listFor(originOrSite), save({site, origin, username, password}), secret(id)   // secret() -> main only
+register(ctx)                            // vault:list/delete/reveal/save (settings only)
+```
+
+- **Save offer.** When the owner signs in on a page, Dot offers to save the login — detected by a password-form submit
+  (`autofill.js`), **never** on a payment form. The offer is the shared prompt card (`kind:'login'`).
+- **Settings.** List logins, delete, and **reveal** a password **only after Touch ID** (`systemPreferences.promptTouchID`);
+  the revealed value goes only to the settings page that asked, never to any web tab, chat, agent or log. A password is
+  **never shown to any AI.**
+- **AI sign-in.** Agents and MCP get a `login(site)` tool: **Dot itself** fills username + password into the page's
+  fields (main-driven fill into isolated world 1001); the model only ever receives `"signed in as <username>"` or a
+  failure reason. It **never** receives passwords, and **never** card/payment details — `autofill.login` refuses to fill
+  any payment field and the vault refuses to save cards.
+
+**autofill.js** (new): `isLoginForm({hasPassword, fieldNames})` (pure; a password field and no payment fields),
+`onNavigated(tabId, url)` (inject a capture-phase submit listener into isolated world 1001 that records a candidate
+`{origin, username, password}` in `window.__dotLastSubmit` for a login form only; main reads it on the next navigation
+and offers to save), `offerSave(...)` (the prompt card), and `login({site, page})` (the vault fill described above).
+`register(ctx)` keeps `ctx` for the prompt/send; autofill owns no IPC (the save-offer is the shared card).
+
+**onepassword.js** (new; optional): when the `op` CLI is installed and the owner enables it, `login(site)` may ask
+1Password to supply the credential (the owner approves in 1Password); same never-visible rule — the value reaches main
+only. `available()`, `fetchItem(site)`, `readArgs(ref)` (pure, testable), `_setOpPath(p)` (a fake shim for tests; the
+real `op` is never run in a test).
+
+**Vault fill protocol (how main fills fields without exposing values).** The password lives only in main. To fill, main
+runs a snippet in isolated world 1001 that is handed the values as arguments and sets them with the native setter +
+`input`/`change` events — the snippet runs in the page's isolated world (no page script sees it), the values are passed
+once and never stored in a page global, and no value is ever returned to the renderer, logged, or sent to the model. The
+model's tool result is only `{ok:true, username}` or `{ok:false, error, message}`. Payment fields (`autofill.PAYMENT`)
+are refused before any value is handled.
+
+### 16.7 MCP builder: local bridge for outside agents
+
+Outside agents (Claude Code, other AIs, plugins) reach Dot through a **local MCP server** over a Unix-domain socket.
+
+- **bin/dot-mcp.js** (new): a tiny stdio ⇄ socket relay the agent launches. It finds the running Dot via a discovery
+  file under Dot's `userData` (`mcp.json` = `{socket, pid, startedAt}`, `0o600`), connects to the socket, presents its
+  per-agent token (`DOT_MCP_TOKEN`, or triggers approval on first run), and relays JSON-RPC. It holds no secrets and
+  performs no browser actions itself — Dot does.
+- **mcp-server.js** (new; main): on `register` (skipped when `ctx.isTest`) it creates the socket (`<userData>/mcp.sock`,
+  unlink stale first, `0o600`), writes the discovery file, and accepts line-delimited JSON-RPC. Each new agent must be
+  **approved once** in Dot — an unknown token triggers `ctx.prompt({kind:'mcp', …})`; on approval `agents-registry.approve`
+  stores the name + token **hash** and the raw token is handed back once. Tools (allow-list, `TOOLS`): ghost tab
+  `open/list/navigate/read/click/type/screenshot/close` and `login(site)` (vault fill, never revealing). **No payment
+  actions, no access to keys, vault contents or history dumps.** Approved outside agents get **unlimited** ghost tabs
+  (ghosts owned `ownerKind:'mcp'`, uncapped). Ghost tabs use the current space's session by default.
+- **agents-registry.js** (new): `hashToken`, `newToken` (base64url, 32 bytes), `verify(token)` (constant-time, skips
+  revoked), `list()` (name + approvedAt; never the token or its hash), `approve`/`revoke`, `register(ctx)` →
+  `mcp:list` / `mcp:revoke` (settings only). File `<userData>/mcp-agents.json` holds names + token **hashes** only.
+- The README explains how to add the bridge to Claude Code (a stdio MCP server command pointing at `bin/dot-mcp.js`).
+
+### 16.8 UI + SETTINGS builders
+
+**UI (the shell).** Additions to the 89 px bar and its panels (keep the pass-2/3 DOM hooks; add the ones below):
+- **Chat icon** in row 1 (`#chat`) → `dot.chat.open()`; `/chat` command does the same.
+- **Ghost badge** (`#ghosts`, e.g. `◌ 3`, shown when any ghost exists, from `ghosts:update`) → `dot.ghosts.open()`.
+- **Free/Paid indicator** (`#mode`, mono, muted; `free`/`paid`) → opens the mode toggle; reflects `dot.ai.mode()`.
+- **Bookmarks bar** (optional, a setting) under the bar; a bookmarks panel in `#list`; `/bookmarks`.
+- **Save-login card** and **cap card**: rendered by the existing prompt-card code for the new `kind`s `login`, `cap`,
+  `mcp` (the card already renders any `{origin, text, choices, safe}`); the cap card's `continue`/`takeover`/`stop`
+  choices and the login card's `save`/`not now` are just choices.
+- **Import entry**: a `/import` command / a bar affordance → `dot.import.open()`; the shell is the drop target for
+  password-CSV / bookmarks-HTML files → `dot.import.files(files)`.
+- Spend: a small session/today spend readout near the command box (from `usage:update`/`dot.usage.get()`); `/usage`
+  opens the settings Usage section (or lists counters in `#list`).
+- New commands in the `/` menu: `/chat`, `/ghosts`, `/bookmarks`, `/import`, `/usage`, `/mode [free|paid]` (plus the
+  pass-3 set). `/key` and `/model` already name the current provider.
+- Stable DOM hooks added: `#chat`, `#ghosts`, `#mode`, `#bookmarks` (bar), `#spend`.
+
+**SETTINGS.** `settings-store.js` gains keys (each validated alone, bad → default): `ai.mode` (`'free'|'paid'`, default
+`'free'`), `chat.retention` (`RETENTIONS`, default `'7d'`), `ghost` (`{cap:int 1–16 default 4, session:'space'|'isolated'
+default 'space'}`), `vault` (`{enabled:bool, onepassword:bool}`), `mcp` (handled by `agents-registry`, listed read-only
+here), `blocker`/`downloads`/`search`/`ai` unchanged, plus `usage` caps/plans/rate (or a dedicated `usage.js` store — the
+AI builder owns the numbers; SETTINGS only renders and edits them through `usage:*`). `pages/preload-internal.js` widens
+its document guard to `settings.html|import.html` and adds `dotInternal.import`, `dotInternal.usage`, `dotInternal.vault`,
+`dotInternal.mcp`, and `dotInternal.ai.mode/providers/refreshModels`. New settings sections: **AI** (Free/Paid, per-
+provider keys with add/clear + expiry date, model pickers with a refresh button and recommended-pinned + est.-badged
+prices), **Plans & usage** (editable allowances + currency + reset + USD→EUR rate; a Usage readout of Dot's own spend),
+**Chat** (retention), **Ghost tabs** (cap + default session), **Login vault** (list/delete/reveal-after-Touch-ID,
+1Password toggle), **Import** (entry to the import page), **Outside agents** (the MCP approvals list, revoke).
+
+### 16.9 Storage under userData (adds to 14.11)
+
+| File | Owner | Format | Secret? |
+|---|---|---|---|
+| `keys.bin` | AI | safeStorage JSON, slot → key | yes |
+| `key-meta.json` | AI | `{v:1, slots:{slot:{expires,addedAt}}}` | no |
+| `models.json` | AI | `{ [presetId]: {models:[{id,free,inPrice,outPrice,priceSource,source?,at?}], at, source} }` | no |
+| `usage.json` | AI | `{v:1, month, spend:[…], caps, plans}` | no |
+| `chats.bin` | CHAT | safeStorage JSON `{v:1, chats:[…]}`; retention 1d/7d/30d/forever/never | yes |
+| `vault.bin` | VAULT | safeStorage JSON `{v:1, logins:[{id,site,origin,username,password,at}]}` | yes |
+| `bookmarks.json` | IMPORT | `{v:1, items:[…]}`, ≤10 000 | no |
+| `mcp-agents.json` | MCP | `{v:1, agents:[{id,name,tokenHash,approvedAt,revoked?}]}` | hashes only |
+| `mcp.sock` + `mcp.json` | MCP | Unix socket + discovery `{socket,pid,startedAt}`, `0o600` | no |
+
+All through `store.js` (`0o600`); encrypted files use `safeStorage` like `keys.bin`. Nothing in any of them is ever
+logged. Ghost-tab state and the MCP connections live in memory only.
+
+### 16.10 Integrator (after the builders)
+
+Owns `main.js`, `tabs.js`, `e2e.js`, `shot.js`, `README.md`, `package.json`. Merge order: AI (keys/providers/usage) →
+VAULT → IMPORT (bookmarks) → GHOST → CHAT → MCP → UI → SETTINGS. Then:
+- Add each new module's self-check to the `check` script.
+- Dock the chat page as a right-hand side panel (and the expand-to-tab path) and wire the ghost panel to the badge;
+  update `shot.js` with chat/ghost/import scenes.
+- Fold `bookmarks.suggest` into NAV's `omni:suggest`.
+- New e2e checks (throwaway profile, fake servers/fixtures only): a fake OpenAI-compatible + a fake Anthropic server
+  drive `/ask`, `/chat` (streaming, per-message cost) and a long `/do` in a ghost tab; Free mode offers only free models
+  and shows `$0`; a per-task cap crosses → the cap card pauses the run; `providers.routeFor` sends a Claude model to
+  `/messages` and others to `/chat/completions`; a key marked expiring fires `key:expiring`; the vault saves a login from
+  a fixture sign-in form, refuses a payment form, fills on `login(site)` without the password reaching the renderer and
+  reveals only after a (mocked) Touch ID; the Chromium importer reads a **fixture** profile (fixture Login Data encrypted
+  with a fake key, fixture Bookmarks JSON, fixture History SQLite) via an injected secret provider and never touches a
+  real profile or `security`; CSV/HTML file imports parse; `⌘D` bookmarks and a bookmark shows in the omnibox; the MCP
+  bridge connects over the socket, an unknown agent needs approval, an approved agent opens a ghost tab and cannot call
+  any payment/key/vault tool; ghosts show a badge, Peek/Take over/Stop work; retention purges a chat; `npm run dist`
+  still builds `Dot.app` and its `--smoke` passes. The `test/real-keys.js` harness is **built, not run** here.
+
+### 16.11 Still out of scope
+
+Local CLI AI wrappers; search APIs; a provider-reported usage API; non-Chromium import (Firefox/Safari); importing
+cookies or sessions; syncing chats/keys/vault across devices; Windows/Linux of any pass-4 feature; auto-refreshing model
+lists or prices on a timer; a password generator; editing bookmarks into nested folders beyond the imported path; more
+than one chat panel at a time.

@@ -1,0 +1,8 @@
+/* STUB styles for pass 4; the owning builder replaces this. Shell language: dark, calm, Geist. */
+:root { --bg:#09090a; --text:#ecebe6; --muted:#8b8982; --accent:#ff6a2b; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 "Geist", system-ui, sans-serif; }
+#root { max-width:720px; margin:0 auto; padding:72px 24px; }
+.stub-title { font-size:20px; font-weight:600; margin:0 0 8px; }
+.stub-title::before { content:""; display:inline-block; width:10px; height:10px; margin-right:10px; border-radius:50%; background:var(--accent); vertical-align:middle; }
+.stub-note { color:var(--muted); font-family:"Geist Mono", ui-monospace, monospace; font-size:13px; }
