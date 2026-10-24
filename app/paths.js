@@ -1,5 +1,5 @@
 // Where things live, in development and inside the packaged app. No Electron import (node tabs.js uses it).
-// OWNER: PACKAGING builder. Contract: ARCHITECTURE.md 14.9.
+// OWNER: PACKAGING builder (pass 3); PROFILES-CORE in pass 4.5. Contract: ARCHITECTURE.md 14.9 and 17.4.
 const path = require('node:path');
 
 // `electron .` and `electron e2e.js` set process.defaultApp; plain node has no resourcesPath.
@@ -20,5 +20,7 @@ module.exports = {
   PRELOAD_INTERNAL: path.join(PAGES_DIR, 'preload-internal.js'),
   PRELOAD_CHAT: path.join(PAGES_DIR, 'preload-chat.js'),
   PRELOAD_GHOST: path.join(PAGES_DIR, 'preload-ghost.js'),
-  BLOCKLIST_FILE: path.join(APP_DIR, 'data', 'blocklist.txt')
+  BLOCKLIST_FILE: path.join(APP_DIR, 'data', 'blocklist.txt'),
+  // pass 4.5 (ARCHITECTURE.md 17.4): folder names under userData (profiles.js and migrate.js build the paths)
+  PROFILES_DIRNAME: 'Profiles', SHARED_DIRNAME: 'Shared', PLUGINS_DIRNAME: 'plugins'
 };

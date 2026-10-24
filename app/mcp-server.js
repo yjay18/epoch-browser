@@ -235,6 +235,8 @@ async function call(conn, name, a) {
     return text({ ghosts: deps.ghost.list().filter(g => conn.ghosts.has(String(g.id))).map(g => ({ id: g.id, url: g.url, step: g.step, isolated: g.isolated })) });
   }
 
+  // pass 4.5 stub (architect, ARCHITECTURE.md 17.6.3): TAKEOVER pauses the task and answers after hand back
+  if (name === 'request_takeover') return toolError('request_takeover is not available yet in this Dot');
   const h = handleOf(conn, a.id);
   if (name === 'ghost_navigate') return text(await go(h, a.url));
   if (name === 'ghost_read') { h.report('read_page'); return text(await h.read()); }

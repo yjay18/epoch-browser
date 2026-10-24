@@ -17,27 +17,46 @@ function sessionFor(name) {
   if (!ses) {
     ses = require('electron').session.fromPartition(partitionOf(name));
     prepared.set(name, ses);
-    for (const fn of hooks) fn(ses, name);
+    for (const fn of hooks) fn(ses, name, profileOf());
   }
   return ses;
 }
-/** fn(session, name) for every space session, including ones created before the call. */
-function onSession(fn) { hooks.push(fn); for (const [name, ses] of prepared) fn(ses, name); }
+/**
+ * fn(session, spaceId, profile) for every space session, including ones created before the call. pass 4.5 (17.2): the
+ * third argument is the session's profile, so a hook binds the session to that profile's stores.
+ */
+function onSession(fn) { hooks.push(fn); for (const [name, ses] of prepared) fn(ses, name, profileOf()); }
+// pass 4.5 shim (architect): every session belongs to the one profile until PROFILES-CORE keys sessions by profile + space
+const profileOf = () => { try { return require('./profiles').fallback(); } catch { return null; } };
+
+/**
+ * pass 4.5 shim (architect, 17.3.7): the profile's spaces. Today every profile has the four fixed pass-3 spaces;
+ * PROFILES-CORE makes them per profile (spaces.json), nameable, with create/rename and per-profile partitions.
+ */
+function of(_P) {
+  return { list: () => NAMES.map(id => ({ id, name: id })), ids: () => [...NAMES], has: isSpace,
+    resolve: n => { const t = typeof n === 'string' ? n.trim().toLowerCase() : ''; return isSpace(t) ? t : null; },
+    defaultId: () => NAMES[0], partitionOf, sessionFor, create: () => null, rename: () => false };
+}
 
 const BAD = { ok: false, error: 'bad-input', message: 'unknown space' };
+const NOT_YET = { ok: false, error: 'internal', message: 'your own spaces are coming in pass 4.5' };
 
 /** IPC (shell): spaces:list {} -> {ok, current, spaces:[{name, tabs}]}; spaces:switch {name} -> {ok, space} | bad-input. */
 function register(ctx) {
   const tabs = require('./tabs');
-  ctx.handle('spaces:list', () => { const l = tabs.list(); return { ok: true, current: l.space, spaces: l.spaces }; });
+  // pass 4.5: each space also has a label (its name; the id stays in `name` for pass-4 callers, 17.3.7)
+  ctx.handle('spaces:list', () => { const l = tabs.list(); return { ok: true, current: l.space, spaces: l.spaces.map(x => ({ ...x, label: x.label || x.name })) }; }, ['shell', 'settings']);
   ctx.handle('spaces:switch', ({ name }) => {
     const n = typeof name === 'string' ? name.trim().toLowerCase() : '';
     if (!isSpace(n) || !tabs.setSpace(n)) return BAD;
     return { ok: true, space: tabs.currentSpace() };
   });
+  ctx.handle('spaces:create', () => NOT_YET, ['shell', 'settings']); // pass 4.5 stubs (PROFILES-CORE, 17.11)
+  ctx.handle('spaces:rename', () => NOT_YET, ['shell', 'settings']);
 }
 
-module.exports = { NAMES, isSpace, partitionOf, sessionFor, onSession, register };
+module.exports = { NAMES, isSpace, partitionOf, sessionFor, onSession, of, register };
 
 // `node spaces.js`: assert-based self-check of the names and the IPC payload rules (fake ctx, tabs calls stubbed).
 if (require.main === module) {

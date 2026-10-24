@@ -1,15 +1,18 @@
 // Preload for the shell view (the top bar) only. Web tabs get no preload; the settings page has its own (pages/).
-// This file is the shell<->main contract (ARCHITECTURE.md sections 5, 13.8 and 14.10). OWNER: architect; change it only with the contract.
+// This file is the shell<->main contract (ARCHITECTURE.md sections 5, 13.8, 14.10, 16.1 and 17.12). OWNER: architect; change it only with the contract.
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 // main -> shell events the shell may subscribe to; anything else is refused.
 const EVENTS = ['tabs:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:focus',
   'find:result', 'prompt:ask', 'prompt:settled', 'downloads:update',
   // pass 4 (ARCHITECTURE.md 16): ghost tabs, chat spend, key expiry/rejection, spend counters, bookmarks bar
-  'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update'];
+  'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update',
+  // pass 4.5 (ARCHITECTURE.md 17.12): takeover state, the profile list, command sources, the start-page panel
+  'takeover:update', 'profiles:update', 'sources:update', 'startpage:update'];
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
+const opt = (k, v) => (typeof v === 'string' ? { [k]: v } : {});   // a string field, or nothing
 // A dropped File -> its absolute path (webUtils); never a path a page's text supplied. Guarded for older runtimes.
 const pathOf = f => { try { return webUtils && f ? webUtils.getPathForFile(f) : ''; } catch { return ''; } };
 
@@ -71,7 +74,10 @@ contextBridge.exposeInMainWorld('dot', {
   blocker: { toggleSite: () => call('blocker:toggle-site', {}) },
   spaces: {
     list: () => call('spaces:list', {}),
-    switch: name => call('spaces:switch', { name })
+    switch: name => call('spaces:switch', { name }),
+    // pass 4.5 (17.3.7): this profile's own spaces; name/label = what the owner sees, id = the space's stable id
+    create: name => call('spaces:create', { name }),
+    rename: (id, label) => call('spaces:rename', { name: id, label })
   },
   settings: { open: () => call('settings:open', {}) },
   // pass 4 (ARCHITECTURE.md 16)
@@ -89,6 +95,28 @@ contextBridge.exposeInMainWorld('dot', {
     detect: () => call('import:detect', {}),
     // Dropped files: the preload turns File objects into paths (webUtils); main reads only the paths.
     files: files => call('import:files', { paths: (Array.isArray(files) ? files : []).map(pathOf).filter(Boolean) })
+  },
+  // pass 4.5 (ARCHITECTURE.md 17.6, 17.8, 17.12): agent takeover, profiles, command sources, the start-page panel
+  takeover: {
+    list: () => call('takeover:list', {}),
+    pause: (mode, taskId) => call('takeover:pause', { mode: mode === 'see' ? 'see' : 'pause', ...opt('taskId', taskId) }),
+    handBack: ({ note, keepTab, taskId } = {}) => call('takeover:hand-back', { note: typeof note === 'string' ? note : '', keepTab: keepTab === true, ...opt('taskId', taskId) }),
+    show: taskId => call('takeover:show', opt('taskId', taskId)),
+    end: taskId => call('takeover:end', opt('taskId', taskId)),   // keep this tab, end the task
+    stop: taskId => call('takeover:stop', opt('taskId', taskId))
+  },
+  profiles: {
+    list: () => call('profiles:list', {}),
+    open: id => call('profiles:open', { id }),
+    create: ({ name, color } = {}) => call('profiles:create', { ...opt('name', name), ...opt('color', color), open: true })
+  },
+  sources: {
+    list: () => call('sources:list', {}),
+    set: (id, on) => call('sources:set', { id, showInBar: on === true })
+  },
+  startPage: {
+    get: () => call('startpage:get', {}),
+    set: (key, value) => call('startpage:set', { key, value })
   },
   ui: {
     overlay: open => call('ui:overlay', { open: open === true })

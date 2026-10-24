@@ -201,7 +201,11 @@ function register(ctx) {
   });
 }
 
-module.exports = { KEYISH, init, add, importMany, title, search, suggest, remove, clear, flush, register };
+/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
+ * PROFILES-STORES makes it a per-profile instance (profiles.scoped) with the same method names. */
+function of(_P) { return module.exports; }
+
+module.exports = { of, KEYISH, init, add, importMany, title, search, suggest, remove, clear, flush, register };
 
 // `node history.js`: assert-based self-check in a temp dir (no Electron).
 if (require.main === module) {

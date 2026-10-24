@@ -535,7 +535,17 @@ function register(c) {
   t1.unref?.(); t2.unref?.();
 }
 
-module.exports = { PRESETS, FREE_IDS, PAID_IDS, FREE_ORDER, RECOMMENDED, preset, routeFor, resolve, endpoints, effectiveBase, slotOf,
+/**
+ * pass 4.5 (architect first version, ARCHITECTURE.md 17.6.7): does this model take pictures? Hand-back screenshots are
+ * attached only when it does. Conservative: known vision families only; anything unknown is false. Pure.
+ * @param {{preset?:string, model?:string}} sel
+ */
+function acceptsImages({ model } = {}) {
+  const m = String(model || '').toLowerCase().replace(/^[\w.-]+\//, ''); // openrouter-style "vendor/model"
+  return /^claude-/.test(m) || /^(gpt-4o|gpt-4\.1|gpt-5|o3|o4)/.test(m) || /^gemini-/.test(m);
+}
+
+module.exports = { acceptsImages, PRESETS, FREE_IDS, PAID_IDS, FREE_ORDER, RECOMMENDED, preset, routeFor, resolve, endpoints, effectiveBase, slotOf,
   cache, fetchModels, probeBaseUrl, refresh, modelsFor, priceOf, costOf, isFree, setPrice, applyLookup, mode, setMode, freePick,
   currentPresetId, scanExpiry, isKeyRejection, keyRejected, keyAccepted, register, _setBase };
 

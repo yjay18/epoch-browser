@@ -212,7 +212,11 @@ function register(ctx) {
   }, 'settings');
 }
 
-module.exports = { NAMES, decide, namesFor, askableOrigin, textFor, register };
+/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
+ * PROFILES-STORES makes it a per-profile instance (profiles.scoped) with the same method names. */
+function of(_P) { return module.exports; }
+
+module.exports = { of, NAMES, decide, namesFor, askableOrigin, textFor, register };
 
 // `node permissions.js`: assert-based self-check in a temp dir (no Electron).
 if (require.main === module) {

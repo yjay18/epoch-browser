@@ -210,7 +210,11 @@ function register(ctx) {
 /** 'ok' | 'locked' | 'reset' (see `state`). */
 const status = () => state;
 
-module.exports = { ready, siteKeyOf, publicView, isCard, load, status, listFor, save, saveMany, remove, secret, register, _setTouchId };
+/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
+ * PROFILES-STORES makes it a per-profile instance (profiles.scoped) with the same method names. */
+function of(_P) { return module.exports; }
+
+module.exports = { of, ready, siteKeyOf, publicView, isCard, load, status, listFor, save, saveMany, remove, secret, register, _setTouchId };
 
 // ---------------------------------------------------------------------------------------------
 if (require.main === module) {

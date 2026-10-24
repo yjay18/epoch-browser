@@ -78,7 +78,10 @@ function register(ctx) {
 
   let seq = 0;
   const items = []; // newest last: { d: DownloadState, item, file? }
-  const emit = d => ctx.send('downloads:update', { ...d });
+  const emit = d => {
+    ctx.send('downloads:update', { ...d });
+    for (const fn of updateHooks) { try { fn(profileOf(), { ...d }); } catch {} } // pass 4.5: takeover lists downloads made during a pause
+  };
   const find = id => (Number.isInteger(id) && id > 0 ? items.find(x => x.d.id === id) : undefined);
 
   async function onDownload(item, wc) {
@@ -172,7 +175,18 @@ function register(ctx) {
   });
 }
 
-module.exports = { register, cleanName, formatSize, isRisky, place, quarantine };
+// pass 4.5 (architect, ARCHITECTURE.md 17.9): fn(profile, DownloadState) on every downloads:update, for takeover.js.
+const updateHooks = new Set();
+/** @returns {() => void} unsubscribe */
+function onUpdate(fn) { updateHooks.add(fn); return () => updateHooks.delete(fn); }
+// shim: every download belongs to the one profile until PROFILES-STORES makes downloads per profile
+const profileOf = () => { try { return require('./profiles').fallback(); } catch { return null; } };
+
+/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
+ * PROFILES-STORES makes it a per-profile instance (profiles.scoped) with the same method names. */
+function of(_P) { return module.exports; }
+
+module.exports = { of, onUpdate, register, cleanName, formatSize, isRisky, place, quarantine };
 
 // `node downloads.js`: assert-based self-check of the pure parts in a temp dir (no Electron).
 if (require.main === module) {

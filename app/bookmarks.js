@@ -124,7 +124,11 @@ function register(ctx) {
   ctx.handle('bookmarks:toggle', () => { const id = tabs().activeId(); return id == null ? { ok: false, error: 'no-tab' } : bookmarkActive(id); });
 }
 
-module.exports = { FILE, MAX, normalize, init, list, add, addMany, remove, suggest, bookmarkActive, register };
+/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
+ * PROFILES-STORES makes it a per-profile instance (profiles.scoped) with the same method names. */
+function of(_P) { return module.exports; }
+
+module.exports = { of, FILE, MAX, normalize, init, list, add, addMany, remove, suggest, bookmarkActive, register };
 
 // node bookmarks.js : storage round-trip in a temp dir, de-dup, removal, the suggestion filter.
 if (require.main === module) {

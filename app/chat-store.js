@@ -626,7 +626,11 @@ function register(c) {
   setInterval(() => { ready.then(purgeNow); }, 3600e3).unref(); // auto-delete keeps working while Dot stays open
 }
 
-module.exports = { RETENTIONS, windowMs, purge, parseRefs, sse, toWire, load, list, register, _setDeps };
+/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
+ * PROFILES-STORES makes it a per-profile instance (profiles.scoped) with the same method names. */
+function of(_P) { return module.exports; }
+
+module.exports = { of, RETENTIONS, windowMs, purge, parseRefs, sse, toWire, load, list, register, _setDeps };
 
 // ---------------------------------------------------------------------------------------------
 // node chat-store.js : retention, parsing, encryption round trip, and real streams against local fake servers (Anthropic

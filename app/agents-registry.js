@@ -95,7 +95,24 @@ function register(ctx) {
   }, 'settings');
 }
 
-module.exports = { FILE, hashToken, newToken, cleanName, init, list, approve, revoke, isActive, verify, register };
+/**
+ * pass 4.5 (architect first version, ARCHITECTURE.md 17.6.3): which profile an outside agent's token belongs to.
+ * One profile today; PROFILES-STORES checks every profile's registry (hashes only) and returns the one that matches.
+ * @returns {{profile:object, agent:object}|null}
+ */
+function verifyAny(token) {
+  const agent = verify(token);
+  if (!agent) return null;
+  let profile = null;
+  try { profile = require('./profiles').fallback(); } catch {}
+  return profile ? { profile, agent } : null;
+}
+
+/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
+ * PROFILES-STORES makes it a per-profile instance (profiles.scoped) with the same method names. */
+function of(_P) { return module.exports; }
+
+module.exports = { of, verifyAny, FILE, hashToken, newToken, cleanName, init, list, approve, revoke, isActive, verify, register };
 
 // node agents-registry.js : token hashing, constant-time verify, approve/revoke on a temp dir (hashes only on disk).
 if (require.main === module) {

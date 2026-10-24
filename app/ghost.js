@@ -350,9 +350,15 @@ function register(c) {
   c.handle('ghosts:stop', p => (idOf(p) ? (close(idOf(p), 'stop') ? { ok: true } : NOT_FOUND) : BAD), 'ghosts');
   c.handle('ghosts:take-over', p => (idOf(p) ? takeOver(idOf(p)) : BAD), 'ghosts');
   c.handle('ghosts:peek', p => (typeof p.on !== 'boolean' ? BAD : !p.on ? peek(null, false) : idOf(p) ? peek(idOf(p), true) : BAD), 'ghosts');
+  // pass 4.5 stub (architect, ARCHITECTURE.md 17.6.4): the panel's "take over" pauses the ghost's task; TAKEOVER builds it
+  c.handle('ghosts:pause', () => ({ ok: false, error: 'internal', message: 'pausing is coming in pass 4.5' }), 'ghosts');
 }
 
-module.exports = { DOT_AGENT_CAP, underCap, pickSession, list, open, get, close, takeOver, peek, ownerOf, register };
+/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
+ * TAKEOVER makes it a per-profile instance (profiles.scoped) with the same method names. */
+function of(_P) { return module.exports; }
+
+module.exports = { of, DOT_AGENT_CAP, underCap, pickSession, list, open, get, close, takeOver, peek, ownerOf, register };
 
 // node ghost.js : cap logic, the public list() shape, session choice, IPC payload rules and the in-page refusals.
 if (require.main === module) {

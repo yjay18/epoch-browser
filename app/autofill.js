@@ -274,7 +274,27 @@ function within(k, named) {
 /** register(ctx): keeps ctx for ctx.prompt. No IPC of its own (save-offer uses the shared prompt card). */
 function register(c) { ctx = c; }
 
-module.exports = { WORLD, PAYMENT, USERNAME, isLoginForm, onNavigated, offerSave, login, register, _src: src };
+/**
+ * pass 4.5 (architect first version, ARCHITECTURE.md 17.6.6 and 17.9): is this field one whose typing must always be
+ * masked (password, one-time code, card/payment, PIN, SSN, …)? f = { type, autocomplete, names: [label, name, id, …] }.
+ * SELF-CONTAINED on purpose (no outside references): takeover injects String(isSensitiveField) into pages, so widen it
+ * here, never narrow it, and keep it dependency-free.
+ */
+function isSensitiveField(f) {
+  const clean = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase();
+  const type = clean(f && f.type), ac = clean(f && f.autocomplete).split(' ');
+  const names = Array.isArray(f && f.names) ? f.names.map(clean) : [];
+  if (type === 'password' || type === 'hidden') return true;
+  if (ac.some(t => t.startsWith('cc-') || t === 'current-password' || t === 'new-password' || t === 'one-time-code')) return true;
+  const SECRET = /pass(word|wd|code|phrase)|\bpin\b|card.?(num|no)|credit.?card|cvv|cvc|csc|\bexp(iry|iration)?\b|iban|routing|account.?number|cardholder|name.?on.?card|\bssn\b|social.?security|\botp\b|one.?time|verification.?code|security.?code|\b2fa\b|\bmfa\b|\btan\b/;
+  return names.some(n => SECRET.test(n));
+}
+
+/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
+ * PROFILES-STORES makes it a per-profile instance (profiles.scoped) with the same method names. */
+function of(_P) { return module.exports; }
+
+module.exports = { of, isSensitiveField, WORLD, PAYMENT, USERNAME, isLoginForm, onNavigated, offerSave, login, register, _src: src };
 
 // ---------------------------------------------------------------------------------------------
 // node autofill.js : the classifier, and login/offerSave against a fake page and a fake vault (no Electron, no DOM).

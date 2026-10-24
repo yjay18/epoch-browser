@@ -174,4 +174,8 @@ function devtools() {
   else wc.openDevTools({ mode: 'detach' });
 }
 
-module.exports = { register, onNavigated, onContextMenu, onClosed, reopen, zoom, devtools, contextMenuItems };
+/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
+ * PROFILES-STORES makes it a per-profile instance (profiles.scoped) with the same method names. */
+function of(_P) { return module.exports; }
+
+module.exports = { of, register, onNavigated, onContextMenu, onClosed, reopen, zoom, devtools, contextMenuItems };

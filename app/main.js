@@ -28,8 +28,14 @@ const bookmarks = require('./bookmarks');
 const agentsRegistry = require('./agents-registry');
 const importers = require('./importers');
 const mcpServer = require('./mcp-server');
+// pass 4.5 (ARCHITECTURE.md 17): profiles + the one-time migration, agent takeover, command sources and the start-page panel
+const profiles = require('./profiles');
+const migrate = require('./migrate');
+const takeover = require('./takeover');
+const commandSources = require('./command-sources');
+const startPage = require('./start-page');
 
-const BAR_H = 89;                 // row 1 (40) + row 2 (48) + hairline (1); must equal --bar-h in shell/shell.css
+const BAR_H = 89;                // row 1 (40) + row 2 (48) + hairline (1); must equal --bar-h in shell/shell.css
 const BOOKMARKS_H = 28;           // the optional bookmarks bar (row 3): --bar-h is 117px under :root.bmbar
 const DOCK_W = 400;               // the chat side panel (16.9), right of the tab area
 const SMOKE = process.argv.includes('--smoke');
@@ -37,6 +43,8 @@ const SHOT_AT = process.argv.indexOf('--shot');
 const SHOT = SHOT_AT > -1;
 const SHOT_ARG = SHOT ? process.argv[SHOT_AT + 1] : undefined;
 const SHOT_DIR = SHOT_ARG && !SHOT_ARG.startsWith('-') ? path.resolve(process.cwd(), SHOT_ARG) : null;
+// --profile=<id>: open that profile's window (17.3.3; tests use it). Read now; the integrator opens it.
+const PROFILE_ARG = (process.argv.find(a => a.startsWith('--profile=')) || '').slice('--profile='.length) || null;
 const SMOKE_TIMEOUT_MS = 15000;
 const SHOT_TIMEOUT_MS = 90000;
 // --shot renders every view offscreen at 2x: capturePage then needs no visible window, and also works where the
@@ -48,9 +56,10 @@ const PROMPT_TIMEOUT_MS = 60000;  // unanswered prompt:ask counts as its safe ch
 const CODES = new Set(['forbidden', 'bad-input', 'command', 'blocked-url', 'no-tab', 'no-home', 'unknown-command',
   'timeout', 'no-key', 'busy', 'api', 'refused', 'step-limit', 'unknown-id', 'internal', 'stopped', 'no-keychain', 'key-in-text',
   'no-page', 'no-model', 'cancelled', 'not-found',
-  'quota', 'paused', 'not-approved', 'expired']); // pass 4 (ARCHITECTURE.md 16)
+  'quota', 'paused', 'not-approved', 'expired', // pass 4 (ARCHITECTURE.md 16)
+  'locked', 'no-touch-id', 'no-window', 'hidden-command']); // pass 4.5 (17.11)
 const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…, xai-…, AIza…, pplx-…, fw_…, hf_…
-const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send']); // a pasted key must not become a search or a prompt
+const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'takeover:hand-back']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 
 // Test modes never touch the real session, keys or cookies: a throwaway profile, set before the app is ready.
@@ -80,9 +89,12 @@ let shellReady = null; // resolves on the shell's first did-finish-load
 let barH = BAR_H;      // BAR_H, or BAR_H + BOOKMARKS_H while the bookmarks-bar setting is on
 let dock = null;       // WebContentsView running pages/chat.html?dock=1, made on first open
 let dockOpen = false;
+let ctx = null;        // the app-wide module context (set in whenReady; handlers read it at call time)
+let winProfile = null; // pass 4.5 stub: the one window's profile (the integrator keeps a window record per profile, 17.3.1)
 const wantBarH = () => { try { return (settings.get('bookmarks') || {}).bar ? BAR_H + BOOKMARKS_H : BAR_H; } catch { return BAR_H; } };
 
-function createWindow() {
+function createWindow(P) {
+  winProfile = P;
   win = new BaseWindow({
     width: 1280, height: 820, minWidth: 760, minHeight: 480,
     backgroundColor: '#09090a', show: !SMOKE && !SHOT, title: 'dot',
@@ -95,6 +107,9 @@ function createWindow() {
   shellView.setBackgroundColor('#00000000'); // the page paints only the bar; the rest is see-through for the overlay
   win.contentView.addChildView(shellView);
   const swc = shellView.webContents;
+  profiles.tag(swc, P); // 17.3.2: every IPC resolves its profile from the sender
+  profiles.bindWindow(P, { profile: P, win, shellView });
+  win.on('focus', () => profiles.setLast(P));
   swc.on('will-navigate', e => e.preventDefault());
   swc.on('will-redirect', e => e.preventDefault());
   swc.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -115,7 +130,7 @@ function createWindow() {
 
   barH = wantBarH();
   tabs.init({
-    win, barHeight: barH, viewPrefs: OFFSCREEN,
+    win, barHeight: barH, viewPrefs: OFFSCREEN, profile: P,
     spaceNames: spaces.NAMES, sessionFor: spaces.sessionFor,
     onChange: s => { send('tabs:update', s); saveSoon(); },
     onActive: id => {
@@ -126,10 +141,11 @@ function createWindow() {
     onSlash: () => focusShell('command', '/'),
     onVisit: v => history.add(v),
     onTitle: v => history.title(v),
-    onNavigated: (id, url) => { navExtras.onNavigated(id, url); autofill.onNavigated(id, url); }, // autofill watches for sign-in forms
-
-    onContextMenu: (id, params) => navExtras.onContextMenu(id, params),
-    onClosed: c => navExtras.onClosed(c)
+    // autofill watches for sign-in forms; takeover's See mode records navigations and re-injects its recorder (17.6.6)
+    onNavigated: (id, url) => { navExtras.onNavigated(id, url, P); autofill.onNavigated(id, url, P); takeover.onNavigated(id, url, P); },
+    onHomeReady: id => startPage.apply(P, id), // 17.8.3: the profile's start-page prefs on every home load
+    onContextMenu: (id, params) => navExtras.onContextMenu(id, params, P),
+    onClosed: c => navExtras.onClosed(c, P)
   });
   win.on('resize', layout);
   // 'close' fires for the red button and for Cmd+Q while the tabs are still alive
@@ -177,6 +193,7 @@ function setDock(open) {
   if (open && !dock && win && !win.isDestroyed()) {
     dock = new WebContentsView({ webPreferences: { ...OFFSCREEN, preload: path.join(__dirname, 'pages', 'preload-chat.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
     const wc = dock.webContents;
+    profiles.tag(wc, winProfile);
     tabs.dockView('chat', wc); // its main frame passes the 'chat' sender check; ctx.sendTo('chat') reaches it
     wc.on('will-navigate', e => e.preventDefault());
     wc.on('will-redirect', e => e.preventDefault());
@@ -238,6 +255,10 @@ function handle(channel, fn, from = 'shell') {
   // from: 'shell' | 'settings' | 'chat' | 'import' | 'ghosts' | 'both' (= shell+settings) | an array of those.
   const froms = Array.isArray(from) ? from : from === 'both' ? ['shell', 'settings'] : [from];
   ipcMain.handle(channel, async (e, payload) => {
+    // pass 4.5 (17.3.2): the sender's profile first; the from-check then runs against that profile's window
+    // (stub: one window, so against the only shell view and tab manager). fn gets meta {from, profile, ctx: pctx}.
+    const profile = profiles.ofSender(e);
+    if (!profile) return { ok: false, error: 'forbidden' };
     let via = null;
     for (const f of froms) {
       if (f === 'shell') { if (shellView && e.sender === shellView.webContents) { via = 'shell'; break; } }
@@ -246,7 +267,7 @@ function handle(channel, fn, from = 'shell') {
     if (!via) return { ok: false, error: 'forbidden' };
     const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
     if (KEY_GUARDED.has(channel) && Object.values(p).some(v => typeof v === 'string' && KEYISH.test(v))) return KEY_IN_TEXT;
-    try { return await fn(p, { from: via }); }
+    try { return await fn(p, { from: via, profile, ctx: ctx ? ctx.forProfile(profile) : null }); }
     catch (err) { return { ok: false, error: CODES.has(err && err.code) ? err.code : 'internal', message: String(err && err.message || err) }; }
   });
 }
@@ -257,7 +278,8 @@ const prompts = new Map(); // id -> { ids: string[], finish(choice) }
 /**
  * Shows a prompt card in the bar and resolves to the chosen choice id. Never rejects. Resolves to req.safe after
  * PROMPT_TIMEOUT_MS (or opts.timeoutMs) on screen, or when opts.signal aborts. The bar shows the oldest card first, so a
- * card's time starts when it reaches the screen; opts.onShow() runs then.
+ * card's time starts when it reaches the screen; opts.onShow() runs then. timeoutMs 0 = no timeout (pass 4.5: the
+ * takeover-request card waits for the owner, 17.6.2).
  * @param {{kind:'download'|'permission', origin:string, text:string, choices:{id:string,label:string}[], safe:string}} req
  * @param {{signal?:AbortSignal, timeoutMs?:number, onShow?:()=>void}} [opts]
  * @returns {Promise<string>}
@@ -266,7 +288,7 @@ function prompt(req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow } = {}) {
   return new Promise(resolve => {
     const id = 'p' + (++promptSeq);
     const onAbort = () => finish(req.safe);
-    let timer = null;
+    let timer = null, started = false;
     function finish(choice) {
       if (!prompts.has(id)) return;
       prompts.delete(id); clearTimeout(timer);
@@ -279,8 +301,9 @@ function prompt(req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow } = {}) {
       choices: req.choices.map(c => ({ id: String(c.id), label: String(c.label) })), safe: String(req.safe) };
     // the bar shows one card at a time, oldest first: each card's time runs only while it is the one on screen
     prompts.set(id, { ids: req.choices.map(c => c.id), finish, ask, start() {
-      if (timer) return;
-      timer = setTimeout(onAbort, timeoutMs);
+      if (started) return;
+      started = true;
+      if (timeoutMs > 0) timer = setTimeout(onAbort, timeoutMs);
       if (onShow) onShow();
     } });
     if (signal) { if (signal.aborted) return onAbort(); signal.addEventListener('abort', onAbort, { once: true }); }
@@ -535,7 +558,8 @@ function runShot() {
 // A store file that could not be read was moved aside (<file>.bad) and started fresh: say so once, never silently.
 const DATA_NAMES = { 'usage.json': 'spend counters', 'usage-caps.json': 'spending caps and plans', 'models.json': 'model lists and hand-set prices',
   'key-meta.json': 'key expiry dates', 'settings.json': 'settings', 'bookmarks.json': 'bookmarks', 'history.json': 'history',
-  'permissions.json': 'site permissions', 'mcp-agents.json': 'outside-agent approvals' };
+  'permissions.json': 'site permissions', 'mcp-agents.json': 'outside-agent approvals',
+  'profiles.json': 'profile list', 'profile.json': 'profile details', 'spaces.json': 'spaces', 'start-page.json': 'start-page settings' }; // pass 4.5
 function reportDamaged() {
   providers.cache(); // models.json is read lazily: read it now, so a damaged one is told with the rest
   const lost = [...require('./store').readJson.damaged].map(f => DATA_NAMES[f] || f);
@@ -548,15 +572,27 @@ function reportDamaged() {
     .then(c => { if (c === 'settings') tabs.openSettings(); }).catch(() => {});
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (SHOT && !SHOT_DIR) return report({ ok: false, error: 'usage: electron . --shot <dir>' });
+  const userData = app.getPath('userData');
+  // pass 4.5 (17.5): the one-time, verified move of pass-3/4 data into the first profile, before any store reads a file.
+  // A failed migration changed nothing: open no window and say so (tests get the one JSON line).
+  const mig = await migrate.run(userData, { safe: require('electron').safeStorage, isTest: SMOKE || SHOT });
+  if (!mig || mig.ok !== true) {
+    const why = `migration: ${(mig && (mig.error || mig.message)) || 'failed'}`;
+    if (SMOKE || SHOT) return report({ ok: false, error: why });
+    require('electron').dialog.showErrorBox('Dot could not update its saved data', `Nothing was changed. Dot will quit; try again, and if it keeps failing keep this message: ${why}`);
+    return app.exit(1);
+  }
+  profiles.init(userData);
+  // stub: the one profile; the integrator opens PROFILE_ARG (if known) else profiles.lastUsed(), after Touch ID when locked
+  const firstProfile = (PROFILE_ARG && profiles.get(PROFILE_ARG)) || profiles.lastUsed();
   // The default session holds only the shell and the settings page: nothing is allowed, nothing downloads.
   // Web tabs use their space's session (spaces.sessionFor), set up by the modules' onSession hooks.
   const allowed = new Set(['fullscreen', 'clipboard-sanitized-write']);
   session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(allowed.has(perm)));
   session.defaultSession.setPermissionCheckHandler((_wc, perm) => allowed.has(perm));
   session.defaultSession.on('will-download', e => e.preventDefault());
-  const userData = app.getPath('userData');
   agent.setKeySource(keyFor); // called with a slot; the environment wins for anthropic
   keys.load(userData); // not awaited; ask, do and keys:status wait for keys.ready
   settings.init(userData);
@@ -568,12 +604,21 @@ app.whenReady().then(() => {
   });
   registerIpc();
   // Every module registers before the first window: session hooks must exist before the first space session.
-  const ctx = { app, userData, isTest: SMOKE || SHOT, handle, send, sendInternal, sendTo, focusShell, prompt, notify, raiseShell, win: () => win };
-  for (const m of [spaces, permissions, downloads, blocker, history, navExtras, privacy, agent, settings,
+  // pass 4.5 (17.2): ctx.root is the userData root (shared stores); ctx.forProfile(P) is the profile-bound context
+  // (userData = P.dir, send/prompt/… bound to P's window) that handlers get as meta.ctx. The unscoped send/prompt/… stay
+  // for unconverted callers, bound to the fallback profile's window (deprecated).
+  const pctxs = new Map();
+  ctx = { app, userData, root: userData, isTest: SMOKE || SHOT, handle, send, sendInternal, sendTo, focusShell, prompt, notify, raiseShell,
+    win: () => win, profiles,
+    // stub: one window, so every profile-bound call goes to it; the integrator binds each to its profile's window record
+    forProfile: P => { if (!pctxs.has(P.id)) pctxs.set(P.id, { ...ctx, profile: P, userData: P.dir, dir: P.dir }); return pctxs.get(P.id); } };
+  for (const m of [profiles, spaces, permissions, downloads, blocker, history, navExtras, privacy, agent, settings,
     // pass 4 (ARCHITECTURE.md 16): registered after the pass-3 modules; mcpServer skips its socket in test mode.
-    providers, usage, chatStore, ghost, vault, autofill, onepassword, bookmarks, agentsRegistry, importers, mcpServer]) m.register(ctx);
+    providers, usage, chatStore, ghost, vault, autofill, onepassword, bookmarks, agentsRegistry, importers, mcpServer,
+    // pass 4.5 (17): takeover after ghost and mcpServer; the start page adds itself to the command sources
+    takeover, commandSources, startPage]) m.register(ctx);
   buildMenu();
-  createWindow();
+  createWindow(firstProfile);
   reportDamaged();
   if (SMOKE) runSmoke();
   else if (SHOT) runShot();

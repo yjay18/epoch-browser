@@ -269,8 +269,11 @@ function wire(t) {
   const wc = t.view.webContents;
   const mine = () => tabs.get(t.id) === t && !wc.isDestroyed();
   const changed = () => { if (tabs.get(t.id) === t) emit(); };
+  // every listener is recorded, so detach() can hand the page back to a ghost without closing it (pass 4.5, 17.6.4)
+  t.listeners = [];
+  const on = (ev, fn) => { wc.on(ev, fn); t.listeners.push([ev, fn]); };
   // registered before `changed` so the resets are reported
-  wc.on('did-navigate', (_e, url) => {
+  on('did-navigate', (_e, url) => {
     t.favicon = undefined; t.blocked = 0;
     const err = errorOf(url), target = err ? err.url : url;
     // Drop what failed loads of this URL left behind just before it: the blank entry Chromium commits for a failed URL
@@ -290,23 +293,23 @@ function wire(t) {
     if (opts.onVisit) opts.onVisit({ tabId: t.id, space: t.space, url, title: wc.getTitle(), inPage: false });
     if (opts.onNavigated) opts.onNavigated(t.id, url);
   });
-  wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
+  on('did-navigate-in-page', (_e, url, isMainFrame) => {
     if (isMainFrame && opts.onVisit) opts.onVisit({ tabId: t.id, space: t.space, url, title: wc.getTitle(), inPage: true });
   });
-  wc.on('page-title-updated', (_e, title) => { if (opts.onTitle) opts.onTitle({ tabId: t.id, space: t.space, url: wc.getURL(), title }); });
-  for (const ev of ['did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page', 'page-title-updated']) wc.on(ev, changed);
-  wc.on('page-favicon-updated', (_e, favicons) => {
+  on('page-title-updated', (_e, title) => { if (opts.onTitle) opts.onTitle({ tabId: t.id, space: t.space, url: wc.getURL(), title }); });
+  for (const ev of ['did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page', 'page-title-updated']) on(ev, changed);
+  on('page-favicon-updated', (_e, favicons) => {
     const u = favicons.find(f => /^(https?:|data:image\/)/i.test(f)), page = wc.getURL();
     if (u) iconOf(wc, u).then(d => { if (mine() && wc.getURL() === page && d !== t.favicon) { t.favicon = d; changed(); } }, () => {});
   });
-  wc.on('context-menu', (_e, params) => { if (opts.onContextMenu) opts.onContextMenu(t.id, params); });
+  on('context-menu', (_e, params) => { if (opts.onContextMenu) opts.onContextMenu(t.id, params); });
   // Error pages (14.4): a failed main-frame load or a crashed renderer shows pages/error.html in the same tab.
   // Certificate errors are never bypassed: with no 'certificate-error' handler Electron rejects them and the load fails here.
-  wc.on('did-fail-load', (_e, code, _desc, url, isMainFrame) => {
+  on('did-fail-load', (_e, code, _desc, url, isMainFrame) => {
     if (!isMainFrame || code === -3 || t.internal || errorOf(url)) return; // -3 ERR_ABORTED: replaced, stopped or a download
     setImmediate(() => { if (mine()) load(t, errorPageUrl({ kind: errorKind(code), code, url })); });
   });
-  wc.on('render-process-gone', (_e, d) => {
+  on('render-process-gone', (_e, d) => {
     if (d.reason === 'clean-exit') return;
     if (t.internal) { setImmediate(() => { if (mine()) load(t, INTERNAL[t.internal].url); }); return; } // an internal page just comes back
     const url = wc.getURL() || t.pending;
@@ -319,15 +322,15 @@ function wire(t) {
     const u = e.url || url;
     if (t.internal || !isAllowedUrl(u) || (t.gate && e.isMainFrame !== false && !t.gate(u))) e.preventDefault();
   };
-  wc.on('will-navigate', guard);
-  wc.on('will-redirect', guard);
+  on('will-navigate', guard);
+  on('will-redirect', guard);
   // A page leaving with unsaved changes (beforeunload): the event is synchronous, so a native sheet asks, not the bar.
-  wc.on('will-prevent-unload', e => {
+  on('will-prevent-unload', e => {
     const leave = require('electron').dialog.showMessageBoxSync(opts.win, { type: 'question', buttons: ['Leave', 'Stay'],
       defaultId: 1, cancelId: 1, message: `Leave ${hostOf(wc.getURL())}?`, detail: 'Changes you made may not be saved.' }) === 0;
     if (leave) e.preventDefault();
   });
-  wc.on('input-event', (_e, i) => { if (GESTURES.has(i.type)) t.gestureAt = Date.now(); });
+  on('input-event', (_e, i) => { if (GESTURES.has(i.type)) t.gestureAt = Date.now(); });
   // window.open and target=_blank: a real tab that keeps its opener (sign-in and payment pop-ups need it), at most one
   // per click or key press in the page, in the opener's space. Never from internal pages, never to settings or a file.
   wc.setWindowOpenHandler(({ url, disposition }) => {
@@ -341,12 +344,14 @@ function wire(t) {
       createWindow: o => tabs.get(create({ url: blank ? 'about:blank' : url, activate: disposition !== 'background-tab', space: t.space, webContents: o.webContents })).view.webContents
     };
   });
-  wc.on('before-input-event', (e, input) => {
+  on('before-input-event', (e, input) => {
     if (input.type === 'keyDown' && input.key === '/' && !input.meta && !input.control && !input.alt && isHomeUrl(wc.getURL())) {
       e.preventDefault();
       opts.onSlash();
     }
   });
+  // pass 4.5 (17.8.3): the start page finished loading in this tab; main applies the profile's start-page prefs
+  on('did-finish-load', () => { if (opts.onHomeReady && mine() && isHomeUrl(wc.getURL())) { try { opts.onHomeReady(t.id); } catch {} } });
   t.closed = new Promise((_, reject) => wc.once('destroyed', () => reject(new Error('tab closed'))));
   t.closed.catch(() => {});
 }
@@ -370,6 +375,7 @@ function create({ url = HOME_URL, activate: act = true, space, lazy = false, web
   const view = adopt && !internal ? adopt : new WebContentsView(guest && !internal ? { webContents: guest } : { webPreferences: prefs });
   const t = { id: nextId++, view, pending: url, favicon: undefined, closed: null, space, internal, blocked: 0, lazy: false, gestureAt: 0, gate: null };
   tabs.set(t.id, t);
+  require('./profiles').tag(view.webContents, opts.profile || require('./profiles').fallback()); // 17.3.2: sender -> profile
   wire(t);
   view.setVisible(false);
   opts.win.contentView.addChildView(view);
@@ -397,6 +403,32 @@ function close(id) {
   if (next) activate(next.id);
   else { active = null; create({ space: t.space }); }
   return true;
+}
+
+/**
+ * pass 4.5 (17.6.4): take a web tab out of the strip WITHOUT closing its page, for ghost.submerge (a surfaced ghost
+ * going back to being a ghost after hand back). Its listeners come off and its pop-ups are refused; the view stays in
+ * the window, hidden, and the caller re-wires it. The usual neighbour (or a new home tab) takes over when it was active.
+ * @returns {import('electron').WebContentsView|null} null for an unknown, internal or closed tab
+ */
+function detach(id) {
+  const t = tabs.get(id);
+  if (!t || t.internal || !alive(t)) return null;
+  const sib = inSpace(t.space), i = sib.indexOf(t), wc = t.view.webContents;
+  tabs.delete(id);
+  if (lastActive.get(t.space) === id) lastActive.delete(t.space);
+  if (lastWeb.get(t.space) === id) lastWeb.delete(t.space);
+  for (const [ev, fn] of t.listeners || []) wc.removeListener(ev, fn);
+  t.listeners = [];
+  t.gate = null;
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  t.view.setVisible(false);
+  if (active === id) {
+    const next = sib[i + 1] || sib[i - 1];
+    if (next) activate(next.id);
+    else { active = null; create({ space: t.space }); }
+  } else emit();
+  return t.view;
 }
 
 /** Activating a tab of another space switches to that space. @returns {boolean} false if unknown */
@@ -611,7 +643,14 @@ function pageFor(id) {
 /** For shot.js only (screen capture). Never hand this to the agent. @returns {import('electron').WebContentsView|null} */
 function viewOf(id) { const t = tabs.get(id); return t ? t.view : null; }
 
+/**
+ * pass 4.5 shim (architect, 17.2): the tab manager of P's window. One window today, so the module itself; PROFILES-CORE
+ * turns tabs into one TabManager per window (createManager) and this into the lookup.
+ */
+function of(_P) { return module.exports; }
+
 module.exports = {
+  of, detach,
   PROJECT_DIR, HOME_URL, HOME_LABEL, SETTINGS_URL, SETTINGS_LABEL, SEARCH_URL,
   CHAT_URL, CHAT_LABEL, IMPORT_URL, IMPORT_LABEL, GHOSTS_URL, GHOSTS_LABEL,
   normalizeInput, isAllowedUrl, isHomeUrl, isSettingsUrl, isInternalUrl, internalOf, setSearchTemplate, errorPageUrl, errorOf, errorKind,

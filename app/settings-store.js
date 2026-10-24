@@ -190,7 +190,11 @@ function register(ctx) {
   }, 'settings');
 }
 
-module.exports = { DEFAULTS, ENGINES, init, get, all, set, onChange, searchTemplate, register };
+/** pass 4.5 shim (architect, ARCHITECTURE.md 17.2): this store for profile P. One profile today, so the module itself;
+ * PROFILES-STORES makes it a per-profile instance (profiles.scoped) with the same method names. */
+function of(_P) { return module.exports; }
+
+module.exports = { of, DEFAULTS, ENGINES, init, get, all, set, onChange, searchTemplate, register };
 
 // node settings-store.js : defaults, validation, round trip, bad keys, corrupt file, notify. Temp dirs only.
 if (require.main === module) {

@@ -1,14 +1,18 @@
 // Preload for the ghost-panel internal page (pages/ghost.html) only. Web tabs never get a preload. OWNER: GHOST builder
-// (pass 4). Contract: ARCHITECTURE.md 16. Main checks every call's sender too (tabs.isInternalSender(e, 'ghosts')).
+// (pass 4). Contract: ARCHITECTURE.md 16 and 17.6.4 (pass 4.5). Main checks every call's sender too (tabs.isInternalSender(e, 'ghosts')).
 const { contextBridge, ipcRenderer } = require('electron');
 
 if (location.protocol === 'file:' && /\/pages\/ghost\.html$/.test(location.pathname)) {
-  const EVENTS = ['ghosts:update', 'ghosts:thumb']; // ghost list changes, and per-ghost live thumbnails
+  // ghost list changes, per-ghost live thumbnails, and (pass 4.5) which tasks are paused
+  const EVENTS = ['ghosts:update', 'ghosts:thumb', 'takeover:update'];
   const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
   contextBridge.exposeInMainWorld('dotGhost', {
     list: () => call('ghosts:list', {}),
     stop: id => call('ghosts:stop', { id }),
-    takeOver: id => call('ghosts:take-over', { id }),
+    takeOver: id => call('ghosts:take-over', { id }),   // pass 4.5: shown as "keep this tab, end task" (17.6.4)
+    // pass 4.5 (ARCHITECTURE.md 17.6.4): "take over" pauses the ghost's task (mode 'pause' | 'see'); hand back resumes it
+    pause: (id, mode) => call('ghosts:pause', { id, mode: mode === 'see' ? 'see' : 'pause' }),
+    handBack: (id, note) => call('takeover:hand-back', { ghostId: id, note: typeof note === 'string' ? note : '' }),
     peek: (id, on) => call('ghosts:peek', { id, on: on === true }),
     on(event, cb) {
       if (!EVENTS.includes(event)) throw new Error('dotGhost.on: unknown event ' + event);
