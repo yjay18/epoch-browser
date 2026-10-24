@@ -373,7 +373,7 @@ function createManager(o) {
         action: 'allow', outlivesOpener: true,
         overrideBrowserWindowOptions: { webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } },
         // o.webContents is the new page that keeps window.opener; it is absent for noopener, then the tab loads url itself
-        createWindow: o => tabs.get(create({ url: blank ? 'about:blank' : url, activate: disposition !== 'background-tab', space: t.space, webContents: o.webContents })).view.webContents
+        createWindow: o => tabs.get(create({ url: blank ? 'about:blank' : url, activate: disposition !== 'background-tab', space: t.space, webContents: o.webContents, opener: t.id })).view.webContents
       };
     });
     on('before-input-event', (e, input) => {
@@ -393,7 +393,7 @@ function createManager(o) {
    * An internal page gets its own preload and the default session; every other tab gets its space's session and no preload.
    * Activates it unless activate:false. @returns {number} id
    */
-  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt } = {}) {
+  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null } = {}) {
     const { WebContentsView } = require('electron');
     if (!sp.has(space)) space = current;
     const internal = internalOf(url); // 'settings'|'chat'|'import'|'ghosts'|null
@@ -405,7 +405,8 @@ function createManager(o) {
     // guest: a pop-up's WebContents, already set up by Chromium from its opener (same session, no preload); it loads itself
     // adopt: a ghost tab's own view (ghost.takeOver / surface), page and session kept; Electron cannot re-wrap its WebContents
     const view = adopt && !internal ? adopt : new WebContentsView(guest && !internal ? { webContents: guest } : { webPreferences: prefs });
-    const t = { id: nextId++, view, pending: url, favicon: undefined, closed: null, space, internal, blocked: 0, lazy: false, gestureAt: 0, gate: null };
+    const t = { id: nextId++, view, pending: url, favicon: undefined, closed: null, space, internal, blocked: 0, lazy: false, gestureAt: 0, gate: null,
+      opener: Number.isInteger(opener) ? opener : null }; // the tab whose page opened this one (takeover ties pop-ups to a task)
     tabs.set(t.id, t);
     const profiles = require('./profiles');
     profiles.tag(view.webContents, opts.profile || profiles.fallback()); // 17.3.2: sender -> profile
@@ -422,10 +423,10 @@ function createManager(o) {
   }
 
   /** Closing the last tab of the current space opens a fresh home tab there. @returns {boolean} false if unknown */
-  function close(id) {
+  function close(id, { quiet = false } = {}) { // quiet: a tab Dot opened for itself, not one ⌘⇧T should bring back
     const t = tabs.get(id);
     if (!t) return false;
-    if (opts.onClosed && alive(t)) { try { opts.onClosed({ url: stateOf(t).url, space: t.space }); } catch {} }
+    if (!quiet && opts.onClosed && alive(t)) { try { opts.onClosed({ url: stateOf(t).url, space: t.space }); } catch {} }
     const sib = inSpace(t.space), i = sib.indexOf(t);
     tabs.delete(id);
     if (lastActive.get(t.space) === id) lastActive.delete(t.space);
@@ -682,7 +683,7 @@ function createManager(o) {
     dockView, lastWebTab, openInternal, openSettings: () => openInternal('settings'), openChat: () => openInternal('chat'),
     openImport: () => openInternal('import'), openGhosts: () => openInternal('ghosts'), resolveRef, spaceOf, wcOf, refresh,
     settingsContents: () => internalContents('settings'), internalContents, isSettingsSender: e => isInternalSender(e, 'settings'),
-    isInternalSender, homeTab, homeState, homeRun, pageFor, viewOf, detach,
+    isInternalSender, homeTab, homeState, homeRun, pageFor, viewOf, detach, openerOf: id => (tabs.get(id) || {}).opener ?? null,
     idOf, noteBlocked, downloadStarted, owns, has: id => tabs.has(id), dispose
   };
   managers.add(m);

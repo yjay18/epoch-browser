@@ -545,6 +545,10 @@ async function callModel(sel, req, task) {
     task.log({ kind: 'info', text: 'handed back · spending cap raised · going on' });
   } else if (gate === 'stop' || gate === 'takeover') throw Object.assign(fail('paused', 'paused at the spending cap · stopped'), { choice: gate });
   if (gate === 'continue') task.log({ kind: 'info', text: 'spending cap raised · going on' });
+  if (task.tk) { // paused (/pause, the ghost panel) while the cap card waited: nothing goes out until hand back
+    const hb = await task.guard(() => task.tk.checkpoint());
+    if (hb && task.onHandBack) task.onHandBack(hb);
+  }
   let res;
   const call = () => sel.p.complete({ model: sel.model, ...req, signal: task.signal, profile: task.profile });
   // busy: a pause asked while the reply is on its way lets it arrive, then freezes before its tool calls run
@@ -642,6 +646,8 @@ function tldr({ page, log = () => {}, signal, profile } = {}) {
 }
 
 const ghostApi = P => (ghostOverride === false ? null : ghostOverride || require('./ghost').of(P));
+/** Is a visible tab still in P's window? (unknown = yes: plain-Node checks have no tab manager) */
+const tabAlive = (P, id) => { try { const m = require('./tabs').of(P); return !m || !!m.pageFor(id); } catch { return true; } };
 const HELD = 'held'; // the owner paused while a confirm card waited: that call is held, never "declined"
 const notRun = call => ({ type: 'tool_result', tool_use_id: call.id, content: takeover.NOT_RUN });
 /** The hand-back as the last blocks of a user message: its text, then its pictures (17.6.7). */
@@ -688,19 +694,20 @@ function run({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabI
     task.tk = tk;
     task.onCost = usd => { if (inGhost && env.page && env.page.setCost) env.page.setCost(usd); };
     if (sel.note) log({ kind: 'info', text: sel.note });
+    const space = (() => { try { return require('./tabs').of(P).currentSpace(); } catch { return undefined; } })();
+    const openGhost = () => {
+      const g = gm.open({ owner: 'Dot agent', ownerKind: 'agent', space, isolated: ISOLATED.test(goal) ? true : undefined, taskCount: env.ghosts.length,
+        onEnd: why => {
+          if (why === 'closed') return;
+          if (why === 'gone' && tk.wantsPause()) { g.gone = true; return; } // the owner closed it while driving: go on elsewhere
+          if (!env.ended) { env.ended = why; own.abort(); }
+        } });
+      env.ghosts.push(g);
+      if (g.setGate && env.gate) g.setGate(env.gate);
+      return g;
+    };
     if (inGhost) {
-      const space = (() => { try { return require('./tabs').of(P).currentSpace(); } catch { return undefined; } })();
-      env.open = () => {
-        const g = gm.open({ owner: 'Dot agent', ownerKind: 'agent', space, isolated: ISOLATED.test(goal) ? true : undefined, taskCount: env.ghosts.length,
-          onEnd: why => {
-            if (why === 'closed') return;
-            if (why === 'gone' && tk.wantsPause()) { g.gone = true; return; } // the owner closed it while driving: go on elsewhere
-            if (!env.ended) { env.ended = why; own.abort(); }
-          } });
-        env.ghosts.push(g);
-        if (g.setGate && env.gate) g.setGate(env.gate);
-        return g;
-      };
+      env.open = openGhost;
       try { env.page = env.open(); }
       catch (e) { tk.end(); return { ok: false, error: e && e.code === 'quota' ? 'quota' : 'internal', message: `could not open a ghost tab · ${short((e && e.message) || e, 120)}` }; }
       log({ kind: 'info', text: 'working in a ghost tab · the ◌ badge shows it' });
@@ -729,6 +736,12 @@ function run({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabI
         if (alive.length) env.page = alive[alive.length - 1];
         else { try { env.page = env.open(); } catch {} }
         text += `\nThe owner closed the tab you were working in; you now work in ${alive.length ? `your ghost tab at ${short(env.page.url(), 160)}` : 'a new blank ghost tab'}.`;
+      } else if (!inGhost && Number.isInteger(env.page.tabId) && !tabAlive(P, env.page.tabId)) { // a "here" run's tab was closed
+        let g = null;
+        try { g = gm ? openGhost() : null; } catch {}
+        if (g) env.page = g;
+        text += g ? '\nThe owner closed the tab you were working in; you now work in a new blank ghost tab.'
+          : '\nThe owner closed the tab you were working in and there is no other tab to act in: say so and stop.';
       }
       for (const g of inGhost ? env.ghosts : [env.page]) if (g && !g.gone && g.setGate) g.setGate(env.gate);
       log({ kind: 'info', text: 'handed back · going on' });
@@ -805,7 +818,7 @@ function run({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabI
     } finally { // the task ends first (a tab the owner is driving stays theirs), then the gates and the ghosts go
       tk.end();
       for (const g of inGhost ? env.ghosts : [env.page]) if (g && g.setGate) { try { g.setGate(null); } catch {} }
-      if (inGhost) for (const g of env.ghosts) { try { g.close(); } catch {} }
+      for (const g of env.ghosts) { try { g.close(); } catch {} } // a "here" run has one only when its tab was closed while paused
     }
   });
 }
@@ -1867,6 +1880,41 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepEqual(await ask({ question: 'q', page, log, profile: { id: 'bbbbbbbb' } }), { ok: true, answer: 'B' }, 'another profile is not busy');
     await until(() => hangB, 'A call'); hangB({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'A' }] });
     assert.equal((await runA2).ok, true);
+
+    // 36. paused (/pause, the ghost panel) while the cap card waits, then "continue": no model call and no spend until
+    // hand back, and the hand-back goes out with that call
+    const pp = pricey(), states = [], sentMsgs = [];
+    setProvider({ ...pp, complete: req => { states.push((takeover.list(P0)[0] || {}).state); sentMsgs.push(JSON.stringify(req.messages)); return pp.complete(req); } });
+    let answerCap; capCards.length = 0; capAnswer = new Promise(r => { answerCap = r; });
+    const runCP = run({ goal: 'expensive', page, log, confirm });
+    await until(() => capCards.length === 1, 'cap card');
+    takeover.pause(P0, {}); await taskIn('paused');
+    const callsAtPause = states.length, spentAtPause = usage.totals({ by: 'all' }).usd;
+    answerCap('continue'); capAnswer = 'continue';
+    await sleep(40);
+    assert.equal(states.length, callsAtPause, 'no model call while paused after the cap card');
+    assert.equal(usage.totals({ by: 'all' }).usd, spentAtPause, 'nothing spent while paused');
+    await takeover.handBack(P0, { note: 'go on after the cap' });
+    let doneCP; while (!(doneCP = await Promise.race([runCP, sleep(5).then(() => null)]))) { const t = takeover.list(P0).find(x => x.state === 'paused'); if (t) await takeover.handBack(P0, {}); }
+    assert.equal(doneCP.ok, true); assert.ok(!states.includes('paused'), 'never called while paused');
+    assert.match(sentMsgs[callsAtPause], /go on after the cap/, 'the hand-back went out with the held call');
+
+    // 37. a "here" run whose tab the owner closed while paused goes on in a new blank ghost, and the hand-back says so
+    const tabsMod = require('./tabs'), realTabsOf = tabsMod.of, liveTabs = new Set([5]);
+    tabsMod.of = () => ({ pageFor: id => (liveTabs.has(id) ? {} : null), currentSpace: () => 'home' });
+    let open37; const g37 = new Promise(r => { open37 = r; });
+    seenReqs.length = 0; gm.opened.length = 0;
+    setProvider(scriptedP([{ stop_reason: 'tool_use', content: [use('h1', 'read_page', {})] }], { 1: g37 }));
+    const runH = run({ goal: 'read this page here', page: { ...page }, log, confirm, inTab: true, tabId: 5 });
+    await until(() => seenReqs.length === 1, 'first call');
+    takeover.pause(P0, {}); open37();
+    await taskIn('paused');
+    liveTabs.delete(5); // the owner closes the tab while driving
+    await takeover.handBack(P0, {});
+    assert.equal((await runH).ok, true);
+    assert.match(lastUser(1).at(-1).text, /you now work in a new blank ghost tab/);
+    assert.equal(gm.opened.length, 1, 'one fresh ghost'); assert.ok(gm.opened[0].g.closed, 'closed when the run ends');
+    tabsMod.of = realTabsOf;
     takeover._setEnv({ ghostOf: P => require('./ghost').of(P), tabsOf: P => require('./tabs').of(P) });
 
     usage.flush(); // nothing pending, so the exit-time flush writes nothing into the removed folder

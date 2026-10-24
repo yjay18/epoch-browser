@@ -121,6 +121,10 @@ async function apply({ browserId, profile, target: to, fileId, want }, { profile
   const browserProfile = profile != null && BROWSER_PROFILE.test(String(profile)) ? profile : undefined;
   const { T, err: e } = await target(to != null ? to : profile != null && browserProfile === undefined ? profile : undefined, sender);
   if (e) return e;
+  try { return await applyInto(T, { browserId, browserProfile, fileId, w }, sender); }
+  finally { if (T !== sender && typeof profiles.relock === 'function') profiles.relock(T); } // Touch ID for this import only
+}
+async function applyInto(T, { browserId, browserProfile, fileId, w }, sender) {
   const space = spaceFor(T);
   if (fileId != null) {
     const pending = pendingOf(sender), entry = pending.get(fileId);

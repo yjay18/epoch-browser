@@ -61,7 +61,11 @@ function card(g) {
   c.iso.textContent = g.shownAs != null ? 'a visible tab while paused' : g.isolated ? 'isolated session' : '';
   c.peek.textContent = peekId === g.id ? 'un-peek' : 'peek';
   c.peek.hidden = held; // while paused it is a visible tab: no need to peek
-  c.take.hidden = !pausable || held;
+  // paused but still hidden (the owner said "later" to its request): take over turns into "go to its tab"
+  const hidden = state === 'paused' && g.shownAs == null && !!t;
+  c.take.hidden = !pausable || (held && !hidden);
+  c.take.textContent = hidden ? 'go to its tab' : 'take over';
+  c.take.title = hidden ? "bring the agent's tab to the front" : 'pause the agent and drive this tab yourself, then hand back';
   c.see.closest('label').hidden = !pausable;
   c.see.disabled = state === 'pausing' || (state === 'paused' && t && t.mode === 'see'); // recording runs until hand back
   if (held && t) c.see.checked = t.mode === 'see';
@@ -116,6 +120,11 @@ async function act(what, id) {
   let r;
   if (what === 'stop') r = await api.stop(id);
   else if (what === 'keep') r = await api.takeOver(id); // pass 4's take over: the page becomes a normal tab and the task ends
+  else if (what === 'take' && stateOf(ghosts.find(x => x.id === id) || {}).state === 'paused') { // already paused: bring it out
+    const t = stateOf(ghosts.find(x => x.id === id) || {}).t;
+    r = t && typeof api.show === 'function' ? await api.show(t.id) : null;
+    if (r && r.ok) { say('its tab is in front · you have the wheel'); refresh(); return; }
+  }
   else if (what === 'take') r = await api.pause(id, c && c.see.checked ? 'see' : 'pause');
   else if (what === 'see') r = await api.pause(id, 'see'); // already paused: only the mode changes, recording starts now
   else if (what === 'hand') r = await api.handBack(id, c ? c.note.value.trim() : '');

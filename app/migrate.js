@@ -1,6 +1,9 @@
 // The one-time, zero-loss move of the pass-3/pass-4 data at the userData root into the first profile (Profiles/default):
-// stage copies, verify them (hash, parse, decrypt), commit with one atomic rename (the committed profile.json is the
-// marker), then move the originals into a dated backup folder. Idempotent and crash-safe. Main process, no Electron.
+// stage copies, verify them (size, hash, parse), commit with one atomic rename (the committed profile.json is the
+// marker), then move the originals into a dated backup folder. Idempotent and crash-safe; one run at a time (a lock
+// file); after the commit a launch never fails. Data an older Dot writes at the root later is noticed: an original it
+// changed before the cleanup is carried into the profile, anything else goes to a dated "late" folder and the owner is
+// told. Main process, no Electron.
 // OWNER: PROFILES-CORE builder (pass 4.5). Contract: ARCHITECTURE.md 17.5. Self-check: node migrate.js
 'use strict';
 const fs = require('node:fs');
@@ -24,7 +27,9 @@ const FIRST_COLOR = '#ff6a2b'; // profiles.PALETTE[0]
 const STAGING = '.default.staging';
 const ID_RE = /^(default|[a-z0-9]{8})$/;
 const BACKUP_RE = /^Backup-4\.5-\d{8}-\d{6}$/;
-const DECRYPT_MS = 20000; // a Keychain prompt nobody answers must not hold the launch forever: it counts as locked
+const LATE_PREFIX = 'Backup-4.5-late-';
+const LOCK = '.migrate.lock';
+const LOCK_STALE_MS = 10 * 60 * 1000; // a lock older than this, or whose process is gone, was left by a crash
 
 class Crash extends Error {} // self-checks only: stands for the process dying at a crash point
 
@@ -39,7 +44,28 @@ function stampOf(now) {
   const d = new Date(now);
   return `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
 }
-const withTimeout = p => { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(rej, DECRYPT_MS, new Error('timeout')); })]).finally(() => clearTimeout(t)); };
+const readable = f => { try { fs.closeSync(fs.openSync(f, 'r')); return true; } catch { return false; } };
+const push = (notes, k, v) => { (notes[k] = notes[k] || []).push(v); };
+
+/** One migration at a time per folder (two launches, a test mode and the app): -> release() | null (another holds it). */
+function takeLock(root) {
+  const f = path.join(root, LOCK);
+  for (let i = 0; i < 2; i++) {
+    try {
+      const fd = fs.openSync(f, 'wx', 0o600);
+      try { fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now() })); } finally { fs.closeSync(fd); }
+      return () => { try { if ((rawJson(f) || {}).pid === process.pid) fs.rmSync(f, { force: true }); } catch {} };
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      let age = 0, pid = 0;
+      try { age = Date.now() - fs.statSync(f).mtimeMs; pid = (rawJson(f) || {}).pid; } catch { continue; }
+      const alive = (() => { if (!Number.isInteger(pid) || pid <= 0) return true; try { process.kill(pid, 0); return true; } catch (k) { return k.code === 'EPERM'; } })();
+      if (alive && age < LOCK_STALE_MS) return null;
+      fs.rmSync(f, { force: true }); // its holder died mid-run: the steps below are crash-safe, so start again
+    }
+  }
+  return null;
+}
 
 /**
  * Committed profiles: a folder Profiles/<id> (never a dot-folder: staging and broken copies start with '.') whose
@@ -65,18 +91,54 @@ function writeRegistry(root, ids, crashAt) {
   writePrivate(file, data);
 }
 
-/** Step 8: move each copied original into the backup, once. A tampered profile.json can never name another file. */
-function cleanup(root, migrated, crashAt) {
+/** Moves a root file into dir/name (made when missing), never over an existing one. -> true when moved */
+function moveInto(root, f, dirName) {
+  const dest = path.join(root, dirName, f);
+  fs.mkdirSync(path.join(root, dirName), { recursive: true });
+  if (fs.existsSync(dest)) return false;
+  fs.renameSync(path.join(root, f), dest); // same folder tree, same volume: atomic per file
+  return true;
+}
+
+/**
+ * Step 8 (and every later launch): move each copied original into the backup, once, and notice what an older Dot wrote
+ * at the root since. A file failing to move stays where it is (notes.pending) and never fails the launch: the profile
+ * is already committed. A tampered profile.json can never name another file or folder.
+ *  - an original an older build changed after the commit (sha differs) while the profile's copy is untouched: the newer
+ *    root file becomes the profile's copy (notes.adopted); when both changed, the root one goes to the backup
+ *    (notes.conflict) and the profile keeps its own;
+ *  - a legacy file written after the cleanup (its backup copy exists, or it was never migrated): moved to a dated
+ *    Backup-4.5-late-<stamp> folder (notes.late, notes.lateDir), so it is kept and the owner is told once.
+ */
+function cleanup(root, migrated, { crashAt, notes = {}, now = Date.now(), dir } = {}) {
   if (!migrated || typeof migrated.backup !== 'string' || !BACKUP_RE.test(migrated.backup) || !Array.isArray(migrated.files)) return 0;
   const files = migrated.files.filter(f => LEGACY_FILES.includes(f));
-  const todo = files.filter(f => isFile(path.join(root, f)) && !fs.existsSync(path.join(root, migrated.backup, f)));
-  if (!todo.length) return 0;
-  fs.mkdirSync(path.join(root, migrated.backup), { recursive: true });
+  const sums = migrated.sha && typeof migrated.sha === 'object' ? migrated.sha : {};
+  const atRoot = LEGACY_FILES.filter(f => isFile(path.join(root, f)));
+  const todo = atRoot.filter(f => files.includes(f) && !fs.existsSync(path.join(root, migrated.backup, f)));
+  const skipped = Array.isArray(migrated.skipped) ? migrated.skipped : []; // unreadable originals: they stay at the root
+  const late = atRoot.filter(f => !todo.includes(f) && !skipped.includes(f));
+  let moved = 0;
   todo.forEach((f, i) => {
-    fs.renameSync(path.join(root, f), path.join(root, migrated.backup, f)); // same folder tree, same volume: atomic per file
+    try {
+      const want = typeof sums[f] === 'string' ? sums[f] : null, mine = dir && path.join(dir, f);
+      if (want && sha(path.join(root, f)) !== want) { // an older Dot kept writing the original after the commit
+        if (mine && isFile(mine) && sha(mine) === want) { // the profile never changed its copy: take the newer one
+          fs.copyFileSync(path.join(root, f), mine + '.late');
+          fs.chmodSync(mine + '.late', 0o600);
+          fs.renameSync(mine + '.late', mine);
+          push(notes, 'adopted', f);
+        } else push(notes, 'conflict', f);
+      }
+      if (moveInto(root, f, migrated.backup)) moved++; else push(notes, 'pending', f);
+    } catch { push(notes, 'pending', f); }
     if (i === 0 && crashAt === 'C6') throw new Crash('C6');
   });
-  return todo.length;
+  if (late.length) {
+    const lateDir = LATE_PREFIX + stampOf(now);
+    for (const f of late) { try { if (moveInto(root, f, lateDir)) { push(notes, 'late', f); notes.lateDir = lateDir; } else push(notes, 'pending', f); } catch { push(notes, 'pending', f); } }
+  }
+  return moved;
 }
 
 /** Step 7: the one atomic rename. A Profiles/default that is not a committed profile is moved aside, never deleted. */
@@ -90,20 +152,6 @@ function commit(pdir, staging, stamp) {
   fs.renameSync(staging, dflt);
 }
 
-/** The outcome of decrypting a staged .bin copy: 'ok', 'locked' (the Keychain said no) or 'unreadable'. Never throws. */
-async function decryptOutcome(safe, file) {
-  if (!safe) return 'locked';
-  try {
-    if (!(await withTimeout(Promise.resolve(safe.isAsyncEncryptionAvailable())))) return 'locked';
-    JSON.parse((await withTimeout(safe.decryptStringAsync(fs.readFileSync(file)))).result);
-    return 'ok';
-  } catch {}
-  try { // a Keychain that round-trips now means the file itself is bad; one that does not is only locked
-    if ((await withTimeout(safe.decryptStringAsync(await withTimeout(safe.encryptStringAsync('dot'))))).result === 'dot') return 'unreadable';
-  } catch {}
-  return 'locked';
-}
-
 function sharedSettings(root, legacySettings) {
   const shared = path.join(root, SHARED_DIRNAME, 'settings.json');
   if (fs.existsSync(shared) || !legacySettings) return;
@@ -113,23 +161,34 @@ function sharedSettings(root, legacySettings) {
   writePrivate(shared, JSON.stringify({ v: 1, downloads: { dir } }));
 }
 
-async function migrate(root, { safe, now = Date.now(), crashAt } = {}) {
+// Shared/plugins (pass 5's library) is made when missing; a stray file in its way is noted, never fatal.
+function plugins(root, notes) { try { fs.mkdirSync(path.join(root, SHARED_DIRNAME, PLUGINS_DIRNAME), { recursive: true }); } catch (e) { notes.shared = e.code || 'failed'; } }
+const withNotes = (r, notes) => (Object.keys(notes).length ? { ...r, notes } : r);
+
+async function migrate(root, { now = Date.now(), crashAt, onStaged } = {}) { // onStaged: self-checks only
   const pdir = path.join(root, PROFILES_DIRNAME), staging = path.join(pdir, STAGING);
   const crash = point => { if (crashAt === point) throw new Crash(point); };
-  const plugins = path.join(root, SHARED_DIRNAME, PLUGINS_DIRNAME);
+  const notes = {};
 
-  // 1. Already done: finish an interrupted cleanup, make sure the registry and Shared/plugins exist, change nothing else.
+  // 1. Already done: finish an interrupted cleanup (noticing what an older build wrote since), make sure the registry and
+  // Shared/plugins exist, change nothing else. Nothing here fails a launch: the profile is committed.
   const done = committed(pdir);
   if (done.length) {
     let moved = 0, last = null;
-    for (const c of done) if (c.meta && c.meta.migrated) { moved += cleanup(root, c.meta.migrated, crashAt); last = c.meta.migrated; }
-    if (!fs.existsSync(path.join(root, 'profiles.json'))) writeRegistry(root, done.map(c => c.id).sort((a, b) => (a === DEFAULT_ID ? -1 : b === DEFAULT_ID ? 1 : a < b ? -1 : 1)));
-    fs.mkdirSync(plugins, { recursive: true });
-    return moved ? { ok: true, state: 'migrated', backup: last.backup, files: last.files.filter(f => LEGACY_FILES.includes(f)) } : { ok: true, state: 'done' };
+    for (const c of done) if (c.meta && c.meta.migrated) { moved += cleanup(root, c.meta.migrated, { crashAt, notes, now, dir: path.join(pdir, c.id) }); last = c.meta.migrated; }
+    try { if (!fs.existsSync(path.join(root, 'profiles.json'))) writeRegistry(root, done.map(c => c.id).sort((a, b) => (a === DEFAULT_ID ? -1 : b === DEFAULT_ID ? 1 : a < b ? -1 : 1))); }
+    catch (e) { if (e instanceof Crash) throw e; notes.registry = e.code || 'failed'; } // profiles.js rebuilds it
+    plugins(root, notes);
+    return withNotes(moved ? { ok: true, state: 'migrated', backup: last.backup, files: last.files.filter(f => LEGACY_FILES.includes(f)) } : { ok: true, state: 'done' }, notes);
   }
+  // a plain file named Profiles would stop every launch: set it aside (kept), then go on
+  if (fs.existsSync(pdir) && !isDir(pdir)) fs.renameSync(pdir, `${pdir}.not-a-folder-${stampOf(now)}`);
 
-  // 2. Detect pass-3/4 data at the root.
-  const present = LEGACY_FILES.filter(f => isFile(path.join(root, f)));
+  // 2. Detect pass-3/4 data at the root. An original Dot cannot read (owned by root, mode 000) is left where it is, like
+  // a damaged one in pass 4: that store starts fresh and the owner is told; it never blocks the launch.
+  const unreadable = LEGACY_FILES.filter(f => isFile(path.join(root, f)) && !readable(path.join(root, f)));
+  const present = LEGACY_FILES.filter(f => isFile(path.join(root, f)) && !unreadable.includes(f));
+  if (unreadable.length) notes.unreadable = unreadable;
   const legacy = present.length > 0 || LEGACY_SPACES.some(s => isDir(path.join(root, 'Partitions', 'space-' + s)));
   const stamp = stampOf(now);
   const meta = extra => JSON.stringify({ v: 1, id: DEFAULT_ID, name: 'main', color: FIRST_COLOR, locked: false, createdAt: now, ...extra });
@@ -141,9 +200,9 @@ async function migrate(root, { safe, now = Date.now(), crashAt } = {}) {
     writePrivate(path.join(staging, 'profile.json'), meta({}));
     writePrivate(path.join(staging, 'spaces.json'), JSON.stringify({ v: 1, spaces: [{ id: 'home', name: 'home' }] }));
     commit(pdir, staging, stamp);
-    fs.mkdirSync(plugins, { recursive: true });
-    writeRegistry(root, [DEFAULT_ID]);
-    return { ok: true, state: 'fresh' };
+    plugins(root, notes);
+    try { writeRegistry(root, [DEFAULT_ID]); } catch (e) { notes.registry = e.code || 'failed'; }
+    return withNotes({ ok: true, state: 'fresh' }, notes);
   }
 
   // 4. Stage (C1): copies only; the root is only read.
@@ -155,35 +214,37 @@ async function migrate(root, { safe, now = Date.now(), crashAt } = {}) {
     if (i === 0) crash('C1');
   });
   crash('C1');
+  if (typeof onStaged === 'function') onStaged();
 
-  // 5. Verify (C2): same size and bytes; a JSON copy parses exactly when its original does; a .bin copy is decrypted,
-  // and the outcome only goes into notes (the bytes are identical, so a Keychain refusal never blocks or overwrites).
-  const notes = {};
+  // 5. Verify (C2): same size and bytes; a JSON copy parses exactly when its original does. Encrypted copies are not
+  // decrypted here: their bytes are proven identical, and a Keychain prompt must never hold the launch before a window.
+  const sums = {};
   for (const [i, f] of present.entries()) {
     const a = path.join(root, f), b = path.join(staging, f);
-    const same = fs.statSync(a).size === fs.statSync(b).size && sha(a) === sha(b) && (!f.endsWith('.json') || parses(a) === parses(b));
+    const same = fs.statSync(a).size === fs.statSync(b).size && (sums[f] = sha(a)) === sha(b) && (!f.endsWith('.json') || parses(a) === parses(b));
     if (!same) { fs.rmSync(staging, { recursive: true, force: true }); return { ok: false, error: 'verify', message: f }; }
-    if (f.endsWith('.bin')) notes[f] = await decryptOutcome(safe, b);
     if (i === 0) crash('C2');
   }
   crash('C2');
 
   // 6. Describe (C3): the marker-to-be, the four legacy spaces, the shared folder.
   const backup = BACKUP_PREFIX + stamp;
-  writePrivate(path.join(staging, 'profile.json'), meta({ migrated: { at: now, backup, files: present } }));
+  // sha: each original's checksum, so a later launch can tell an original an older build changed after the commit
+  writePrivate(path.join(staging, 'profile.json'), meta({ migrated: { at: now, backup, files: present, sha: sums, ...(unreadable.length ? { skipped: unreadable } : {}) } }));
   crash('C3');
   writePrivate(path.join(staging, 'spaces.json'), JSON.stringify({ v: 1, spaces: LEGACY_SPACES.map(id => ({ id, name: id })) }));
-  fs.mkdirSync(plugins, { recursive: true });
-  sharedSettings(root, present.includes('settings.json') ? path.join(root, 'settings.json') : null);
+  plugins(root, notes);
+  try { sharedSettings(root, present.includes('settings.json') ? path.join(root, 'settings.json') : null); }
+  catch (e) { notes.shared = e.code || 'failed'; } // the downloads folder falls back to the default
 
-  // 7. Commit (C4), then the registry (C5; not critical, rebuilt when missing).
+  // 7. Commit (C4), then the registry (C5; not critical, rebuilt when missing). From here on nothing fails the launch.
   commit(pdir, staging, stamp);
   crash('C4');
-  writeRegistry(root, [DEFAULT_ID], crashAt);
+  try { writeRegistry(root, [DEFAULT_ID], crashAt); } catch (e) { if (e instanceof Crash) throw e; notes.registry = e.code || 'failed'; }
 
   // 8. Cleanup (C6): the originals into the dated backup. Nothing is ever deleted; partitions are never moved.
-  cleanup(root, { backup, files: present }, crashAt);
-  return { ok: true, state: 'migrated', backup, files: present, notes };
+  cleanup(root, { backup, files: present, sha: sums, skipped: unreadable }, { crashAt, notes, now, dir: path.join(pdir, DEFAULT_ID) });
+  return withNotes({ ok: true, state: 'migrated', backup, files: present }, notes);
 }
 
 /**
@@ -193,14 +254,21 @@ async function migrate(root, { safe, now = Date.now(), crashAt } = {}) {
  *   | {ok:false, error:string, message:string}>}  never rejects
  */
 async function run(root, opts = {}) {
-  try { return await migrate(root, opts); }
-  catch (e) {
+  let release = null;
+  try {
+    release = takeLock(root);
+    if (!release) return { ok: false, error: 'busy', message: 'another Dot is updating this folder' };
+    return await migrate(root, opts);
+  } catch (e) {
     if (e instanceof Crash) return { ok: false, error: 'crash', message: e.message };
+    // after the commit nothing throws (each step is caught), so this is always "nothing was changed"
+    const committedNow = committed(path.join(root, PROFILES_DIRNAME)).length > 0;
+    if (committedNow) return { ok: true, state: 'done', notes: { error: String((e && (e.code || e.message)) || e) } };
     return { ok: false, error: 'internal', message: String((e && (e.code || e.message)) || e) };
-  }
+  } finally { if (release) release(); }
 }
 
-module.exports = { LEGACY_FILES, SHARED_FILES, LEGACY_SPACES, BACKUP_PREFIX, CRASH_POINTS, run, stampOf };
+module.exports = { LEGACY_FILES, SHARED_FILES, LEGACY_SPACES, BACKUP_PREFIX, LATE_PREFIX, CRASH_POINTS, run, stampOf };
 
 // node migrate.js : 17.5.5 over temp fixture folders with a fake safeStorage (never the real Keychain).
 if (require.main === module) {
@@ -283,7 +351,7 @@ if (require.main === module) {
           assert.ok(!fs.existsSync(path.join(root, f)), `${f} left the root`);
         }
         const meta = rawJson(path.join(D, 'profile.json'));
-        assert.deepEqual(meta, { v: 1, id: 'default', name: 'main', color: FIRST_COLOR, locked: false, createdAt: NOW, migrated: { at: NOW, backup: r.backup, files } });
+        assert.deepEqual(meta, { v: 1, id: 'default', name: 'main', color: FIRST_COLOR, locked: false, createdAt: NOW, migrated: { at: NOW, backup: r.backup, files, sha: hashes } });
         assert.deepEqual(rawJson(path.join(D, 'spaces.json')).spaces.map(s => s.id), [...LEGACY_SPACES]);
         assert.deepEqual(rawJson(path.join(root, 'Shared', 'settings.json')), { v: 1, downloads: { dir: '/Users/someone/Desktop' } });
         // shared files, partitions and everything else at the root are untouched
@@ -292,19 +360,26 @@ if (require.main === module) {
         // nothing lost: every original file's bytes are still somewhere
         const all = new Set(Object.values(now).map(h => h.split(':')[0]));
         for (const [rel, h] of Object.entries(orig)) if (h !== 'dir') assert.ok(all.has(h.split(':')[0]), `${rel} survives`);
-        if (kind === 'pass4') {
-          assert.deepEqual(r.notes, { 'chats.bin': 'unreadable', 'vault.bin': 'ok' });
-          assert.equal(fs.readFileSync(path.join(D, 'bookmarks.json'), 'utf8'), '{"v":1,"items":[', 'a corrupt JSON goes across as it is');
-        } else assert.deepEqual(r.notes, {});
+        assert.equal(r.notes, undefined, 'nothing to tell: encrypted copies are never decrypted before a window opens');
+        if (kind === 'pass4') assert.equal(fs.readFileSync(path.join(D, 'bookmarks.json'), 'utf8'), '{"v":1,"items":[', 'a corrupt JSON goes across as it is');
         // a second run is done and changes nothing; a root file an older build writes later is left alone
         before = tree(root);
         assert.deepEqual(await run(root, { safe: fakeSafe(), now: NOW + 5000 }), { ok: true, state: 'done' });
         assert.deepEqual(tree(root), before);
+        // an older build run again later wrote root files: kept in a dated "late" folder, the owner is told, the
+        // profile never migrates twice
         fs.writeFileSync(path.join(root, 'settings.json'), '{"v":1,"written":"by pass 4 later"}');
         fs.writeFileSync(path.join(root, 'bookmarks.json'), '{"v":1,"items":[]}');
+        const profBefore = tree(D);
+        r = await run(root, { safe: fakeSafe(), now: NOW + 9000 });
+        const LATE = LATE_PREFIX + stampOf(NOW + 9000);
+        assert.deepEqual(r, { ok: true, state: 'done', notes: { late: ['settings.json', 'bookmarks.json'], lateDir: LATE } });
+        assert.equal(fs.readFileSync(path.join(root, LATE, 'settings.json'), 'utf8'), '{"v":1,"written":"by pass 4 later"}');
+        assert.ok(!fs.existsSync(path.join(root, 'settings.json')) && !fs.existsSync(path.join(root, 'bookmarks.json')));
+        assert.deepEqual(tree(D), profBefore, 'never migrates twice');
         before = tree(root);
-        assert.deepEqual(await run(root, { safe: fakeSafe(), now: NOW + 9000 }), { ok: true, state: 'done' });
-        assert.deepEqual(tree(root), before, 'never migrates twice');
+        assert.deepEqual(await run(root, { safe: fakeSafe(), now: NOW + 9500 }), { ok: true, state: 'done' });
+        assert.deepEqual(tree(root), before, 'then nothing more');
 
         // a crash at every point, then a rerun: exactly the crash-free tree
         const want = (() => { const x = fixture(kind); return x; })();
@@ -325,18 +400,17 @@ if (require.main === module) {
         }
       }
 
-      // a locked Keychain only goes into notes: the migration still happens, byte for byte
+      // a locked Keychain changes nothing: the migration never decrypts, it compares bytes
       root = fixture('pass4');
       r = await run(root, { safe: fakeSafe(false), now: NOW });
-      assert.equal(r.state, 'migrated'); assert.deepEqual(r.notes, { 'chats.bin': 'locked', 'vault.bin': 'locked' });
+      assert.equal(r.state, 'migrated');
       r = await (async () => { const x = fixture('pass4'); return run(x, { now: NOW }); })(); // no safeStorage at all
       assert.equal(r.state, 'migrated');
 
       // a verify mismatch (an original changed between copy and check) leaves the root untouched
       root = fixture('pass4');
-      const tampered = { ...fakeSafe(), decryptStringAsync: async b => { fs.appendFileSync(path.join(root, 'mcp-agents.json'), ' '); return fakeSafe().decryptStringAsync(b); } };
       const pre = tree(root);
-      r = await run(root, { safe: tampered, now: NOW });
+      r = await run(root, { safe: fakeSafe(), now: NOW, onStaged: () => fs.appendFileSync(path.join(root, 'mcp-agents.json'), ' ') });
       assert.deepEqual(r, { ok: false, error: 'verify', message: 'mcp-agents.json' });
       const post = tree(root);
       delete pre['mcp-agents.json']; delete post['mcp-agents.json'];
@@ -373,6 +447,66 @@ if (require.main === module) {
       assert.ok(!fs.existsSync(path.join(root, '..', 'evil')));
       // never throws
       assert.equal((await run(path.join(tmp, 'missing', '\0bad'))).ok, false);
+
+      // pass 4.5 fixes ------------------------------------------------------------------------------------------
+      // after the commit a failing move never fails a launch (a file where the backup folder goes): it waits, noted
+      root = fixture('pass4');
+      fs.writeFileSync(path.join(root, BACKUP_PREFIX + STAMP), 'in the way');
+      for (let i = 0; i < 2; i++) {
+        r = await run(root, { now: NOW });
+        assert.equal(r.ok, true, JSON.stringify(r)); assert.ok(r.notes.pending.includes('history.json'), JSON.stringify(r));
+      }
+      assert.ok(isFile(path.join(root, 'Profiles', 'default', 'history.json')) && isFile(path.join(root, 'history.json')), 'nothing lost, nothing moved');
+      fs.rmSync(path.join(root, BACKUP_PREFIX + STAMP));
+      r = await run(root, { now: NOW });
+      assert.ok(r.ok && !r.notes && !isFile(path.join(root, 'history.json')) && isFile(path.join(root, BACKUP_PREFIX + STAMP, 'history.json')), 'then it finishes');
+      // an original Dot cannot read is left at the root (like a damaged one) and never blocks the launch
+      if (process.getuid && process.getuid() !== 0) {
+        root = fixture('pass4');
+        fs.chmodSync(path.join(root, 'zoom.json'), 0o000);
+        try {
+          r = await run(root, { now: NOW });
+          assert.equal(r.state, 'migrated'); assert.deepEqual(r.notes.unreadable, ['zoom.json']); assert.ok(!r.files.includes('zoom.json'));
+          assert.equal((await run(root, { now: NOW })).ok, true, 'and the next launch too');
+        } finally { fs.chmodSync(path.join(root, 'zoom.json'), 0o600); }
+        assert.ok(isFile(path.join(root, 'zoom.json')), 'left where it was');
+      }
+      // Shared or Profiles as a plain file: noted or set aside, the migration still happens
+      root = fixture('pass3'); fs.writeFileSync(path.join(root, 'Shared'), 'x');
+      r = await run(root, { now: NOW }); assert.equal(r.state, 'migrated'); assert.ok(r.notes.shared);
+      root = fixture('pass3'); fs.writeFileSync(path.join(root, 'Profiles'), 'x');
+      r = await run(root, { now: NOW }); assert.equal(r.state, 'migrated');
+      assert.equal(fs.readFileSync(path.join(root, `Profiles.not-a-folder-${STAMP}`), 'utf8'), 'x');
+      // a crash after the commit, then the OLD build changed an original before the cleanup: the profile takes the newer
+      // copy when its own is untouched; when both changed, both are kept and the owner is told
+      for (const both of [false, true]) {
+        root = fixture('pass4');
+        assert.equal((await run(root, { now: NOW, crashAt: 'C5' })).error, 'crash');
+        const newer = '{"v":1,"items":[{"url":"https://new.example/","title":"saved in pass 4 later"}]}';
+        fs.writeFileSync(path.join(root, 'bookmarks.json'), newer);
+        const mine = path.join(root, 'Profiles', 'default', 'bookmarks.json');
+        if (both) fs.writeFileSync(mine, '{"v":1,"items":[{"url":"https://mine.example/"}]}');
+        r = await run(root, { now: NOW });
+        assert.equal(r.state, 'migrated');
+        assert.deepEqual(r.notes, both ? { conflict: ['bookmarks.json'] } : { adopted: ['bookmarks.json'] });
+        assert.equal(fs.readFileSync(mine, 'utf8'), both ? '{"v":1,"items":[{"url":"https://mine.example/"}]}' : newer);
+        assert.equal(fs.readFileSync(path.join(root, r.backup, 'bookmarks.json'), 'utf8'), newer, 'the older build\'s copy is kept');
+        assert.equal(fs.statSync(mine).mode & 0o777, 0o600);
+      }
+      // one run at a time: a live lock -> busy (nothing touched); a lock its process left behind is taken over
+      root = fixture('pass3');
+      fs.writeFileSync(path.join(root, LOCK), JSON.stringify({ pid: process.pid, at: Date.now() }));
+      const held = tree(root);
+      assert.deepEqual(await run(root, { now: NOW }), { ok: false, error: 'busy', message: 'another Dot is updating this folder' });
+      assert.deepEqual(tree(root), held);
+      const dead = require('node:child_process').spawnSync(process.execPath, ['-e', '0']).pid;
+      fs.writeFileSync(path.join(root, LOCK), JSON.stringify({ pid: dead, at: Date.now() }));
+      r = await run(root, { now: NOW }); assert.equal(r.state, 'migrated'); assert.ok(!fs.existsSync(path.join(root, LOCK)), 'released');
+      // two runs at once on one folder: one migrates, the other is busy; the complete profile is never stranded
+      root = fixture('pass4');
+      const [ra, rb] = await Promise.all([run(root, { now: NOW }), run(root, { now: NOW })]);
+      assert.deepEqual([ra.ok, rb.ok].sort(), [false, true]); assert.equal((ra.ok ? rb : ra).error, 'busy');
+      assert.deepEqual(fs.readdirSync(path.join(root, 'Profiles')), ['default']);
       console.log('migrate self-check ok');
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   })().catch(e => { console.error(e); process.exit(1); });

@@ -434,10 +434,14 @@ function registerIpc() {
   handle('home:command', async ({ text }, meta) => {
     const m = M(meta), P = meta.profile, t = str(text);
     if (!t) return BAD;
-    const known = await m.homeState(m.homeTab() ?? m.create({ activate: false }));
+    // no home tab yet: one is opened in the background to read the page's commands, and closed again when nothing runs
+    const had = m.homeTab(), probe = had ?? m.create({ activate: false });
+    const refuse = r => { if (had == null) m.close(probe, { quiet: true }); return r; };
+    let known;
+    try { known = await m.homeState(probe); } catch (e) { refuse(null); throw e; }
     const match = known.commands.find(c => normCmd(c.c) === normCmd(t));
-    if (!match) return { ok: false, error: 'unknown-command' };
-    if (!startPage.isCore(match.c) && !commandSources.showInBar(P, startPage.SOURCE_ID)) return { ok: false, error: 'hidden-command', message: startPage.HINT };
+    if (!match) return refuse({ ok: false, error: 'unknown-command' });
+    if (!startPage.isCore(match.c) && !commandSources.showInBar(P, startPage.SOURCE_ID)) return refuse({ ok: false, error: 'hidden-command', message: startPage.HINT });
     // /work, /personal, /studio first switch to the profile's space of that id or name, if there is one (17.3.7)
     const word = normCmd(match.c).slice(1), space = startPage.isCore(match.c) && word !== 'home' ? m.spaces.resolve(word) : null;
     if (space) m.setSpace(space);
@@ -602,7 +606,25 @@ function reportDamaged(W) {
     .then(c => { if (c === 'settings' && alive(W)) W.tabs.openSettings(); }).catch(() => {});
 }
 
+/** What the migration (17.5) wants the owner to know, once, as a card in the first window: never a failure. */
+function reportMigration(W, mig) {
+  const n = mig && mig.notes;
+  if (!n || typeof n !== 'object') return;
+  const names = a => { const l = (Array.isArray(a) ? a : []).map(f => DATA_NAMES[f] || String(f)); return l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] || ''; };
+  const bits = [];
+  if (n.late) bits.push(`an older Dot saved ${names(n.late)} here after the update · kept in the ${n.lateDir} folder in Dot's data folder, not merged`);
+  if (n.conflict) bits.push(`your ${names(n.conflict)} changed in both versions · this one is kept, the older Dot's copy is in the backup folder`);
+  if (n.adopted) bits.push(`your ${names(n.adopted)} from an older Dot were carried over`);
+  if (n.unreadable) bits.push(`your saved ${names(n.unreadable)} could not be read (file permissions), so ${n.unreadable.length > 1 ? 'they' : 'it'} started fresh · the old file is still in Dot's data folder`);
+  for (const k of ['pending', 'shared', 'registry', 'error']) if (n[k]) process.stderr.write(`migration: ${k} ${JSON.stringify(n[k]).slice(0, 300)}\n`); // retried at the next launch
+  if (!bits.length) return;
+  const what = bits.join(' · ');
+  notify({ title: 'Dot · saved data', body: what[0].toUpperCase() + what.slice(1) });
+  W.shellReady.then(() => prompt(W, { kind: 'data', origin: 'Dot', text: what, choices: [{ id: 'dismiss', label: 'dismiss' }], safe: 'dismiss' })).catch(() => {});
+}
+
 app.whenReady().then(async () => {
+  if ((SMOKE || SHOT) && app.dock) { try { app.dock.hide(); } catch {} } // test runs never show a Dock icon or take focus
   if (!SOLE) return;
   if (SHOT && !SHOT_DIR) return report({ ok: false, error: 'usage: electron . --shot <dir>' });
   const userData = app.getPath('userData');
@@ -680,6 +702,7 @@ app.whenReady().then(async () => {
   }
   first = openWindow(P);
   reportDamaged(first);
+  reportMigration(first, mig);
   if (SMOKE) runSmoke(first);
   else if (SHOT) runShot(first);
 });

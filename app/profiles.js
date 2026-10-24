@@ -15,7 +15,9 @@ const REGISTRY = 'profiles.json', META = 'profile.json';
 const MAX_NAME = 32;
 const CTRL = /[\u0000-\u001f\u007f-\u009f]/;
 // what profiles.json.trash may name: a partition folder of a deleted profile (17.3.6); anything else is ignored
-const TRASHABLE = /^Partitions\/(space-[a-z0-9]{1,16}|p-[a-z0-9]{8}-[a-z0-9]{1,16})$/;
+const TRASHABLE = /^(Partitions\/(space-[a-z0-9]{1,16}|p-[a-z0-9]{8}-[a-z0-9]{1,16})|Backup-4\.5-[a-z0-9-]{1,40}|Profiles\/\.default\.broken-[0-9-]{1,40})$/;
+// what deleting the first (migrated) profile also sends to the Trash: the migration's copies of its old data
+const MIGRATION_LEFTOVERS = [['', /^Backup-4\.5-[a-z0-9-]{1,40}$/], [PROFILES_DIRNAME, /^\.default\.broken-[0-9-]{1,40}$/]];
 
 let root = null;
 let ctx = null;
@@ -50,8 +52,8 @@ function writeMeta(P) {
   writePrivate(file, JSON.stringify({ ...(cur && typeof cur === 'object' && !Array.isArray(cur) ? cur : {}),
     v: 1, id: P.id, name: P.name, color: P.color, locked: P.locked, createdAt: P.createdAt }));
 }
-function writeRegistry() {
-  writePrivate(path.join(root, REGISTRY), JSON.stringify({ v: 1, order, last, trash, recent }));
+function writeRegistry() { // locks: kept here too, so a damaged profile.json never quietly unlocks a profile
+  writePrivate(path.join(root, REGISTRY), JSON.stringify({ v: 1, order, last, trash, recent, locks: list().filter(P => P.locked).map(P => P.id) }));
 }
 
 function readMeta(id) {
@@ -72,11 +74,13 @@ function init(r) {
   root = r;
   records.clear(); tags.clear(); windows.clear(); unlocked.clear();
   const reg = readJson(path.join(root, REGISTRY), 1024 * 1024);
+  const locks = reg && typeof reg === 'object' && Array.isArray(reg.locks) ? reg.locks : [];
   let ids = [];
   try { ids = fs.readdirSync(path.join(root, PROFILES_DIRNAME), { withFileTypes: true }).filter(d => d.isDirectory() && ID_RE.test(d.name)).map(d => d.name); } catch {}
   for (const id of ids) {
     let P = readMeta(id);
-    if (!P) { P = { id, name: id === DEFAULT_ID ? 'main' : 'profile ' + id, color: PALETTE[0], locked: false, dir: dirOf(id), createdAt: 0 }; writeMeta(P); }
+    if (!P) { P = { id, name: id === DEFAULT_ID ? 'main' : 'profile ' + id, color: PALETTE[0], locked: locks.includes(id), dir: dirOf(id), createdAt: 0 }; writeMeta(P); }
+    else if (locks.includes(id) && !P.locked) { P.locked = true; writeMeta(P); } // fail closed: either file saying locked wins
     records.set(id, P);
   }
   if (!records.size) {
@@ -95,7 +99,7 @@ function init(r) {
   last = ok && records.has(reg.last) ? reg.last : order[0];
   recent = ok && Array.isArray(reg.recent) ? [...new Set(reg.recent.filter(id => records.has(id)))] : [];
   trash = ok && Array.isArray(reg.trash) ? [...new Set(reg.trash.filter(p => typeof p === 'string' && TRASHABLE.test(p)))] : [];
-  if (!ok || JSON.stringify([reg.order, reg.last]) !== JSON.stringify([order, last])) writeRegistry();
+  if (!ok || JSON.stringify([reg.order, reg.last, locks]) !== JSON.stringify([order, last, list().filter(P => P.locked).map(P => P.id)])) writeRegistry();
   return emptyTrash();
 }
 
@@ -176,6 +180,9 @@ function scoped(create) {
   const of = P => {
     if (!P || typeof P.id !== 'string') throw new Error('a profile is required');
     let inst = made.get(P.id);
+    // shortcut: a cached instance outlives a re-lock (its window closed); late saves after the close need it. Callers that
+    // look at a locked profile without a window check isUnlocked first (agentsRegistry.verifyAny). Upgrade when a
+    // non-IPC caller reads stores of closed profiles.
     if (!inst) {
       if (!isUnlocked(P)) throw codeErr('locked', `the "${P.name}" profile is locked`);
       inst = create(ctx && ctx.forProfile ? ctx.forProfile(P) : { profile: P, userData: P.dir, dir: P.dir, isTest: true });
@@ -208,6 +215,9 @@ async function touch(reason) {
 }
 function _setTouchId(fn) { touchId = typeof fn === 'function' ? fn : null; }
 function _setTrash(fn) { trashFn = typeof fn === 'function' ? fn : null; }
+
+/** A one-off unlock (an import into a closed locked profile) is over: it asks Touch ID again next time. */
+function relock(P) { if (P && !windows.has(P.id)) unlocked.delete(P.id); }
 
 /** Touch ID before a locked profile opens (a profile already open stays open). @returns {Promise<boolean>} */
 async function unlock(P) {
@@ -319,6 +329,7 @@ async function setLocked(id, on) {
   P.locked = on;
   if (on && windows.has(P.id)) unlocked.add(P.id); // its open window keeps working; the next open asks
   writeMeta(P);
+  writeRegistry();
   broadcast();
   return { ok: true };
 }
@@ -349,6 +360,13 @@ async function remove(id) {
   for (const of of scopes) of.drop(P.id);
   try { await toTrash(P.dir); }
   catch { return fail('internal', 'the profile folder could not be moved to the Trash · nothing was deleted'); }
+  if (P.id === DEFAULT_ID) { // the migration's backup still holds its old passwords, chats and history: it goes too
+    for (const [dir, re] of MIGRATION_LEFTOVERS) {
+      let names = [];
+      try { names = fs.readdirSync(path.join(root, dir), { withFileTypes: true }).filter(d => d.isDirectory() && re.test(d.name)).map(d => d.name); } catch {}
+      for (const n of names) { const rel = dir ? `${dir}/${n}` : n; try { await toTrash(path.join(root, dir, n)); } catch { gone.partitions.push(rel); } } // retried at the next launch
+    }
+  }
   records.delete(P.id);
   order = order.filter(x => x !== P.id);
   recent = recent.filter(x => x !== P.id);
@@ -387,7 +405,7 @@ function register(c) {
 }
 
 module.exports = { DEFAULT_ID, PALETTE, ID_RE, init, list, get, fallback, lastUsed, setLast, tag, ofWebContents, ofSender,
-  bindWindow, unbindWindow, windowOf, setOpener, isUnlocked, scoped, view, unlock, open, launchProfile, emptyTrash,
+  bindWindow, unbindWindow, windowOf, setOpener, isUnlocked, scoped, view, unlock, relock, open, launchProfile, emptyTrash,
   create, rename, recolour, setLocked, remove, register, _setTouchId, _setTrash };
 
 // node profiles.js : registry, management, lock, delete, tags and scoped instances, in temp dirs (no Electron).
@@ -502,11 +520,29 @@ if (require.main === module) {
       assert.deepEqual(binned.slice(1), [path.join('Partitions', `p-${xid}-home`)]);
       assert.deepEqual(rawJson(path.join(tmp, 'profiles.json')).trash, []);
       assert.ok(fs.existsSync(dirOf(DEFAULT_ID)));
+      // a damaged profile.json never quietly unlocks a profile: profiles.json keeps the lock too (fail closed)
+      assert.equal(get(W.id).locked, true);
+      assert.deepEqual(rawJson(path.join(tmp, 'profiles.json')).locks, [W.id]);
+      fs.writeFileSync(path.join(dirOf(W.id), 'profile.json'), '{nope');
+      process.stderr.write = () => true;
+      try { await init(tmp); } finally { process.stderr.write = err; }
+      assert.equal(get(W.id).locked, true); assert.equal(rawJson(path.join(dirOf(W.id), 'profile.json')).locked, true);
+      // an import's one-off unlock of a closed profile ends with the import
+      _setTouchId(async () => true);
+      assert.ok(await unlock(get(W.id))); relock(get(W.id)); assert.ok(!isUnlocked(get(W.id)), 'relocked');
       // the last profile cannot go
       register({ isTest: true, handle: (ch, fn, from) => { h[ch] = { fn, from }; } });
       _setTouchId(async () => true);
       assert.ok((await remove(W.id)).ok);
       assert.equal((await remove(DEFAULT_ID)).error, 'bad-input');
+      // deleting the first (migrated) profile also bins the migration's backups and set-aside copies (its old passwords)
+      const yid = (await create({ name: 'Y' })).id;
+      for (const d of ['Backup-4.5-20260101-000000', 'Backup-4.5-late-20260102-000000', path.join('Profiles', '.default.broken-20260101-000000')]) fs.mkdirSync(path.join(tmp, d), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'Backup-4.5-notes.txt'), 'a file, never ours');
+      const n0 = binned.length;
+      assert.ok((await remove(DEFAULT_ID)).ok);
+      assert.deepEqual(binned.slice(n0).sort(), [path.join('Backup-4.5-20260101-000000'), 'Backup-4.5-late-20260102-000000', path.join('Profiles', '.default.broken-20260101-000000'), path.join('Profiles', 'default')]);
+      assert.ok(fs.existsSync(path.join(tmp, 'Backup-4.5-notes.txt')) && get(yid));
       for (const f of fs.readdirSync(os.tmpdir()).filter(f => f.startsWith(path.basename(tmp) + '-bin-'))) fs.rmSync(path.join(os.tmpdir(), f), { recursive: true, force: true });
       void sent;
       console.log('profiles self-check ok');

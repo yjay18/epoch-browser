@@ -15,6 +15,7 @@ const NOTHING_PAUSED = { ok: false, error: 'not-found', message: 'nothing is pau
 const BAD = { ok: false, error: 'bad-input' };
 const SNAP_MS = 3000;  // one outline read waits at most this long (a page stuck in alert() must not hold up a pause)
 const DRAIN_MS = 1000; // See: main reads the recorder's buffer this often
+const IDLE_MS = 30000; // an outside agent with no call for this long is idle: a plain pause leaves it alone
 // the same payment names as autofill.PAYMENT: a screenshot is never taken while one of these fields is on screen
 const PAYMENT_SRC = 'card.?(num|no)|credit.?card|cvv|cvc|csc|\\bexp(iry|iration)?\\b|iban|routing|account.?number|\\bcc-|cardholder|name.?on.?card';
 const SECRET_KEY = /code|token|state|session|sig|key|auth|pass/i; // a query value under such a key is never shown
@@ -54,7 +55,7 @@ function task({ profile, owner = '', ownerKind = 'agent', label = '', tabs = () 
     onStop: typeof onStop === 'function' ? onStop : null,
     state: 'running', mode: null, why: null, reason: '', since: 0, inflight: 0, waiters: [], wants: [], focus: null, front: true,
     prep: null, before: null, beforeShot: null, tabsAt: new Map(), surfaced: new Map(), own: new Set(), see: null,
-    downloads: new Map(), stopped: false, card: null, resuming: null };
+    downloads: new Map(), stopped: false, card: null, resuming: null, lastBusy: env.now(), idleTimer: null };
   T.handle = {
     id: T.id, profile, owner: T.owner, ownerKind: T.ownerKind, label: T.label,
     state: () => T.state, mode: () => T.mode, why: () => T.why,
@@ -79,9 +80,19 @@ function checkpoint(T) {
 }
 
 function busy(T, p) {
+  const woke = idle(T);
   T.inflight++;
-  return Promise.resolve(p).finally(() => { T.inflight--; if (T.state === 'pausing' && !T.inflight) enter(T); });
+  T.lastBusy = env.now();
+  if (woke) emit(T.profile); // the bar shows pause and see again
+  return Promise.resolve(p).finally(() => {
+    T.inflight--;
+    T.lastBusy = env.now();
+    if (T.state === 'pausing' && !T.inflight) enter(T);
+    if (T.ownerKind === 'mcp') { clearTimeout(T.idleTimer); T.idleTimer = setTimeout(() => { if (T.state !== 'ended') emit(T.profile); }, IDLE_MS + 50); T.idleTimer.unref?.(); }
+  });
 }
+/** An outside agent that is connected but has not acted lately: not "running" for a plain pause or the bar. */
+const idle = T => T.ownerKind === 'mcp' && T.state === 'running' && !T.inflight && env.now() - T.lastBusy >= IDLE_MS;
 
 const usedPages = (T, all = false) => { try { const l = (T.tabsFn() || []).filter(Boolean); return all ? l : l.slice(0, LIMITS.tabs); } catch { return []; } };
 const sameProfile = (T, P) => !!P && !!T.profile && T.profile.id === P.id;
@@ -90,10 +101,10 @@ function pick(P, { taskId, ghostId } = {}, states) {
   const mine = [...tasks.values()].filter(T => sameProfile(T, P) && T.state !== 'ended');
   if (taskId != null) return mine.filter(T => T.id === taskId);
   if (ghostId != null) return mine.filter(T => usedPages(T, true).some(p => p.isGhost && p.id === ghostId));
-  return mine.filter(T => states.includes(T.state));
+  return mine.filter(T => states.includes(T.state) && !idle(T)); // an idle outside agent is never grabbed by a plain pause
 }
 
-function wantPause(T, { mode = 'pause', why = 'owner', reason = '', focus = null, now = false } = {}) {
+function wantPause(T, { mode = 'pause', why = 'owner', reason = '', focus = null, now = false, front } = {}) {
   if (T.state === 'pausing' || T.state === 'paused') { // already paused: only the mode changes (pause -> see records from now on)
     if (mode === 'see' && T.mode !== 'see') { T.mode = 'see'; if (T.state === 'paused') T.prep.then(() => { if (T.state === 'paused' && !T.see) startSee(T); }); }
     emit(T.profile);
@@ -103,7 +114,7 @@ function wantPause(T, { mode = 'pause', why = 'owner', reason = '', focus = null
   T.why = WHYS.includes(why) ? why : 'owner';
   T.reason = clip(reason, 200);
   T.focus = focus;
-  T.front = T.why !== 'request'; // the agent asking never yanks the owner's screen: its card's "take over" does
+  T.front = front !== undefined ? !!front : T.why !== 'request'; // the agent asking never yanks the owner's screen: its card's "take over" does
   for (const r of T.wants.splice(0)) r();
   if (T.inflight && !now) { T.state = 'pausing'; emit(T.profile); } else enter(T);
 }
@@ -120,10 +131,10 @@ async function prepare(T) {
   const P = T.profile, pages = usedPages(T);
   for (const pg of pages) { try { if (pg.setGate) pg.setGate(null); } catch {} } // the owner goes anywhere
   T.before = await sessionOf(pages);
-  T.tabsAt = webTabs(P);
+  T.tabsAt = webTabs(P, T);
   T.downloads = new Map();
   T.beforeShot = null;
-  if (pages[0] && T.imagesFn() && !T.before.tabs.some(t => t.snap.payment)) T.beforeShot = await env.shoot(pages[0], P);
+  if (pages[0] && T.imagesFn() && !unsafeShot(T.before)) T.beforeShot = await env.shoot(pages[0], P);
   if (T.state !== 'paused') return;
   if (T.front) bringFront(T);
   if (T.mode === 'see') startSee(T);
@@ -139,7 +150,7 @@ function bringFront(T) {
       const known = T.surfaced.get(target.id);
       if (known != null) { env.tabsOf(T.profile).activate(known); return known; }
       const r = env.ghostOf(T.profile).surface(target.id, { activate: true });
-      if (r && r.ok) { T.surfaced.set(target.id, r.tabId); T.own.add(r.tabId); return r.tabId; }
+      if (r && r.ok) { T.surfaced.set(target.id, r.tabId); T.own.add(r.tabId); emit(T.profile); return r.tabId; } // the bar's "keep this tab"
       return null;
     }
     if (target.tabId != null) { env.tabsOf(T.profile).activate(target.tabId); return target.tabId; }
@@ -147,12 +158,15 @@ function bringFront(T) {
   return null;
 }
 
-/** pause(P, {taskId?, ghostId?, mode, why}): no id = every running task of P. -> {ok, tasks} | not-found */
+/** pause(P, {taskId?, ghostId?, mode, why}): no id = every running task of P (see: also switches paused ones to See). */
 function pause(P, { taskId, ghostId, mode = 'pause', why = 'owner', reason } = {}) {
   if (!MODES.includes(mode)) return BAD;
-  const hit = pick(P, { taskId, ghostId }, ['running']);
+  const hit = pick(P, { taskId, ghostId }, mode === 'see' ? ['running', 'pausing', 'paused'] : ['running']);
   if (!hit.length) return NOTHING;
-  for (const T of hit) wantPause(T, { mode, why, reason, focus: ghostId != null ? ghostId : null });
+  // several at once (/pause, the bar): only one tab comes to the front, Dot's own run first, else the one that acted last;
+  // the others stay where they are ("go to its tab" shows them)
+  const lead = hit.find(T => T.ownerKind === 'agent') || hit.slice().sort((a, b) => b.lastBusy - a.lastBusy)[0];
+  for (const T of hit) wantPause(T, { mode, why, reason, focus: ghostId != null ? ghostId : null, ...(hit.length > 1 && T !== lead ? { front: false } : {}) });
   return { ok: true, tasks: list(P) };
 }
 
@@ -163,6 +177,8 @@ function request(T, reason) {
   wantPause(T, { mode: 'pause', why: 'request', reason: why, now: true });
   const c = pctx(T.profile);
   if (c && typeof c.prompt === 'function' && T.why === 'request') {
+    // the card has no timeout and may sit in a window the owner is not looking at: say so once outside Dot too
+    try { if (typeof c.notify === 'function') c.notify({ title: 'Dot · the agent needs you', body: `${T.owner || 'an agent'}: ${why}` }); } catch {}
     const ctrl = new AbortController();
     T.card = ctrl;
     Promise.resolve(c.prompt({ kind: 'takeover', origin: T.owner || 'agent', text: `needs you: ${why}`,
@@ -192,14 +208,13 @@ function resume(T, { note, keepTab }) {
     const log = T.see ? await stopSee(T) : null;
     const pages = usedPages(T);
     const after = await sessionOf(pages);
-    const now = webTabs(P);
+    const now = webTabs(P, T); // only the task's own tabs and tabs opened from them: the owner's other tabs never go to the model
     for (const [id, t] of now) if (!T.tabsAt.has(id) && !T.own.has(id)) after.opened.push(t);
     for (const [id, t] of T.tabsAt) if (!now.has(id) && !T.own.has(id)) after.closed.push(t);
     after.downloads = [...T.downloads.values()];
     const d = diff(T.before, after);
     const images = [];
-    const payment = s => s.tabs.some(t => t.snap.payment);
-    if (d.ambiguous && pages[0] && T.imagesFn() && !payment(T.before) && !payment(after)) {
+    if (d.ambiguous && pages[0] && T.imagesFn() && !unsafeShot(T.before) && !unsafeShot(after)) {
       const a = await env.shoot(pages[0], P);
       if (T.beforeShot) images.push(T.beforeShot);
       if (a) images.push(a);
@@ -233,6 +248,7 @@ function release(T) {
 function end(T) {
   if (T.state === 'ended') return;
   release(T);
+  clearTimeout(T.idleTimer);
   T.state = 'ended';
   tasks.delete(T.id);
   const err = stoppedErr();
@@ -282,7 +298,8 @@ function viewOf(T) {
   return { id: T.id, owner: T.owner, ownerKind: T.ownerKind, state: T.state, mode: T.mode, why: T.why,
     ...(T.reason ? { reason: T.reason } : {}), label: T.label,
     tabs: [...new Set([...pages.filter(p => p.tabId != null).map(p => p.tabId), ...T.surfaced.values()])],
-    ghosts: pages.filter(p => p.isGhost).map(p => p.id),
+    ghosts: pages.filter(p => p.isGhost).map(p => p.id), surfaced: T.surfaced.size > 0, // a ghost is out as a visible tab
+    ...(idle(T) ? { idle: true } : {}),
     ...(T.state === 'paused' && T.since ? { since: T.since } : {}), ...(T.why === 'cap' ? { capRaise: true } : {}) };
 }
 /** @returns {object[]} TaskView[] for one profile */
@@ -373,6 +390,17 @@ function outline(a) {
   }
   const loose = all(FIELDS).filter(el => !el.form && !(el.parentElement && el.parentElement.isContentEditable));
   if (loose.length && forms.length < 6) forms.push(formOf('(no form)', loose));
+  // frames: a same-site one is searched for payment fields too; one Dot cannot look into (another site's, as hosted card
+  // fields are) makes the page unsafe to photograph. Tiny frames (trackers) cannot show a card number.
+  let framePay = false, opaque = false;
+  for (const f of all('iframe, frame, embed, object')) {
+    const r = f.getBoundingClientRect();
+    if (r.width * r.height < 400) continue;
+    let d = null;
+    try { d = f.contentDocument; } catch {}
+    if (!d) { opaque = true; continue; }
+    try { if (Array.from(d.querySelectorAll(FIELDS)).some(payField)) framePay = true; } catch { opaque = true; }
+  }
   const dialogs = Array.from(document.querySelectorAll('dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]')).filter(shown).slice(0, 3)
     .map(el => { const h = el.querySelector('h1, h2, h3, h4, [role=heading]');
       return cut(el.getAttribute('aria-label') || byIds(el.getAttribute('aria-labelledby')) || (h && !h.isContentEditable && h.innerText)
@@ -380,7 +408,7 @@ function outline(a) {
     .filter(Boolean);
   return { url: location.href, title: document.title, signedIn, signedInHint, headings, landmarks,
     links: { count: links.length, sample: sample(links) }, buttons: { count: buttons.length, sample: sample(buttons) },
-    forms, dialogs, payment: all(FIELDS).some(payField) };
+    forms, dialogs, payment: framePay || all(FIELDS).some(payField), opaque };
 }
 const OUTLINE_JS = `(${String(outline)})(${JSON.stringify({ pay: PAYMENT_SRC })})`;
 
@@ -402,6 +430,7 @@ function normalizeSnap(raw, base = {}) {
       fields: arr(f && f.fields, 15).map(x => ({ label: str(x && x.label, 60) || 'field', kind: /^[a-z-]{1,20}$/.test(x && x.kind) ? x.kind : 'text', filled: !!(x && x.filled) })) })),
     dialogs: arr(r.dialogs, 3).map(s => str(s, 120)).filter(Boolean),
     payment: r.payment === true,
+    ...(r.opaque === true ? { opaque: true } : {}),
     ...(raw && typeof raw === 'object' ? {} : { unreadable: true }),
     ...(base.gone ? { gone: true } : {})
   };
@@ -496,19 +525,31 @@ function diff(before, after) {
   return { text: text.replace(/\n$/, ''), lines: count, ambiguous, shown };
 }
 
+/** Never photograph a page that had a payment field, a frame Dot could not look into, or that could not be read at all. */
+const unsafeShot = s => sessionTabs(s).some(t => t.snap.payment || t.snap.opaque || (t.snap.unreadable && !t.snap.gone));
 const keyOf = (pg, i) => (pg.isGhost ? 'g' + pg.id : pg.tabId != null ? 't' + pg.tabId : 'p' + i);
 const labelOf = (pg, i) => `tab ${i + 1} · ${pg.isGhost ? 'ghost' : 'visible'}`;
 async function sessionOf(pages) {
   const tabs = await Promise.all(pages.slice(0, LIMITS.tabs).map(async (pg, i) => ({ key: keyOf(pg, i), label: labelOf(pg, i), snap: await snapshot(pg) })));
   return { tabs, opened: [], closed: [], downloads: [] };
 }
-/** Every web tab of P's window (all spaces): id -> {url, title}. */
-function webTabs(P) {
+/**
+ * The web tabs of P's window that belong to task T: the visible tabs it used, its ghosts out as tabs, and tabs opened
+ * from those (window.open, target=_blank), however deep. The owner's other tabs are never listed, logged or recorded.
+ * id -> {url, title, opener}
+ */
+function webTabs(P, T) {
   const m = new Map();
   try {
-    const all = env.tabsOf(P).listAll();
-    for (const s of Object.values((all && all.spaces) || {})) for (const t of s.tabs || []) if (!t.internal && /^https?:/i.test(t.url)) m.set(t.id, { url: cleanUrl(t.url), title: clip(t.title, 120) });
+    const mgr = env.tabsOf(P), all = mgr.listAll();
+    for (const s of Object.values((all && all.spaces) || {})) for (const t of s.tabs || []) if (!t.internal && /^https?:/i.test(t.url))
+      m.set(t.id, { url: cleanUrl(t.url), title: clip(t.title, 120), opener: typeof mgr.openerOf === 'function' ? mgr.openerOf(t.id) : null });
   } catch {}
+  if (!T) return m;
+  const roots = new Set([...usedPages(T, true).filter(p => p.tabId != null).map(p => p.tabId), ...T.surfaced.values(), ...T.own]);
+  const known = id => m.get(id) || (T.tabsAt && T.tabsAt.get(id)) || null; // a closed opener is remembered from the pause
+  const mine = id => { for (let k = 0, at = id; at != null && k < 20; k++) { if (roots.has(at)) return true; const t = known(at); at = t ? t.opener : null; } return false; };
+  for (const id of [...m.keys()]) if (!mine(id)) m.delete(id);
   return m;
 }
 
@@ -608,9 +649,16 @@ const DRAIN_JS = 'window.__dotSee ? window.__dotSee.splice(0) : []';
 const OFF_JS = 'window.__dotSeeOff = true; true';
 
 const KEYISH = /\b(?:sk-[A-Za-z0-9_-]{20,}|(?:gsk|fw|hf)_[A-Za-z0-9]{20,}|(?:xai|pplx)-[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{30,})/; // = history.KEYISH
-/** Typed text that looks like a card number (13-19 digits passing Luhn) or an API key is masked like a password. */
-function secretText(t) {
+// a field whose name hints at a code: the classifier's floor (isSensitiveField) misses plain "Code" or "Enter the 6-digit code"
+const CODEISH = /code|digit|verif|otp|one.?time|passcode|\bpin\b|token|2fa|two.?(step|factor)|security|auth/i;
+/**
+ * Typed text that looks like a card number (13-19 digits passing Luhn), an API key, or a one-time code (digits only, in
+ * a code-like field, or 4-10 of them in a field with no real name) is masked like a password.
+ */
+function secretText(t, field = '') {
   if (KEYISH.test(t)) return true;
+  const v = String(t).trim();
+  if (/^\d(?:[ -]?\d){0,11}$/.test(v) && (CODEISH.test(field) || (v.replace(/\D/g, '').length >= 4 && /^(input|textarea|a field|field|editable text)?$/i.test(String(field).trim())))) return true;
   for (const m of String(t).match(/\d(?:[ -]?\d){12,18}/g) || []) {
     const d = m.replace(/\D/g, '');
     let sum = 0;
@@ -629,15 +677,15 @@ function addEvents(T, evs) {
     if (e.t === 'click') T.see.events.push({ t: 'click', role: str(e.role, 20) || 'element', name: str(e.name, 80), at });
     else if (e.t === 'type') {
       const field = str(e.field, 80) || 'a field', text = typeof e.text === 'string' ? e.text : '';
-      if (e.masked === true || secretText(text)) T.see.events.push({ t: 'type', field, masked: true, chars: Number.isInteger(e.chars) && e.chars >= 0 ? Math.min(e.chars, 1e5) : text.length, at });
+      if (e.masked === true || secretText(text, field)) T.see.events.push({ t: 'type', field, masked: true, chars: Number.isInteger(e.chars) && e.chars >= 0 ? Math.min(e.chars, 1e5) : text.length, at });
       else T.see.events.push({ t: 'type', field, text: str(text, 200), at });
     } else if (e.t === 'submit') T.see.events.push({ t: 'submit', form: str(e.form, 80) || 'form', at });
   }
 }
 
-function seeTabs(T) { // [tabId, wc] of every web tab of P's window
+function seeTabs(T) { // [tabId, wc] of the task's web tabs (17.6.6 records only those)
   const out = [];
-  try { const t = env.tabsOf(T.profile); for (const id of webTabs(T.profile).keys()) { const wc = t.wcOf(id); if (wc && !wc.isDestroyed()) out.push([id, wc]); } } catch {}
+  try { const t = env.tabsOf(T.profile); for (const id of webTabs(T.profile, T).keys()) { const wc = t.wcOf(id); if (wc && !wc.isDestroyed()) out.push([id, wc]); } } catch {}
   return out;
 }
 const inject = wc => { try { if (/^https?:/i.test(wc.getURL())) wc.executeJavaScriptInIsolatedWorld(SEE_WORLD, [{ code: seeSource() }]).catch(() => {}); } catch {} };
@@ -667,7 +715,7 @@ function logNav(T, url) {
   if (!(last && last.t === 'nav' && last.url === u)) T.see.events.push({ t: 'nav', url: u, at: env.now() });
 }
 function startSee(T) {
-  T.see = { events: [], wired: new Map(), tabs: webTabs(T.profile), done: new Set() };
+  T.see = { events: [], wired: new Map(), tabs: webTabs(T.profile, T), done: new Set() };
   for (const [, wc] of seeTabs(T)) wireSee(T, wc);
   if (!drainTimer) drainTimer = setInterval(tick, DRAIN_MS);
 }
@@ -683,7 +731,7 @@ function tick() {
   if (!any) { clearInterval(drainTimer); drainTimer = null; }
 }
 function noteTabs(T) {
-  const now = webTabs(T.profile), at = env.now();
+  const now = webTabs(T.profile, T), at = env.now();
   for (const [id, t] of now) if (!T.see.tabs.has(id) && !T.own.has(id)) T.see.events.push({ t: 'tab-open', url: t.url, at });
   for (const [id, t] of T.see.tabs) if (!now.has(id) && !T.own.has(id)) T.see.events.push({ t: 'tab-close', url: t.url, at });
   T.see.tabs = now;
@@ -723,7 +771,7 @@ function logText(events, since) {
 /** main's tabs fan-out: while a See task of P is paused, a navigation is logged and the recorder re-injected. */
 function onNavigated(tabId, url, P) {
   for (const T of tasks.values()) {
-    if (!T.see || T.state !== 'paused' || !sameProfile(T, P)) continue;
+    if (!T.see || T.state !== 'paused' || !sameProfile(T, P) || !webTabs(P, T).has(tabId)) continue; // another tab of the owner's
     logNav(T, url);
     try { const wc = env.tabsOf(P).wcOf(tabId); if (wc) { wireSee(T, wc); inject(wc); } } catch {}
   }
@@ -789,7 +837,7 @@ function register(c) {
     if (!o || (p.note !== undefined && (typeof p.note !== 'string' || p.note.length > LIMITS.noteChars)) || (p.keepTab !== undefined && typeof p.keepTab !== 'boolean')) return BAD;
     return handBack(profile, { ...o, note: p.note, keepTab: p.keepTab });
   }, from);
-  c.handle('takeover:show', (p, { profile } = {}) => (tid(p.taskId) ? show(profile, p.taskId) : BAD), 'shell');
+  c.handle('takeover:show', (p, { profile } = {}) => (tid(p.taskId) ? show(profile, p.taskId) : BAD), from); // the bar's and the ghost panel's "go to its tab"
   c.handle('takeover:end', (p, { profile } = {}) => (tid(p.taskId) ? keepAndEnd(profile, p.taskId) : BAD), from);
   c.handle('takeover:stop', (p, { profile } = {}) => (tid(p.taskId) ? stop(profile, p.taskId) : BAD), from);
   try { require('./downloads').onUpdate(onDownload); } catch {}
@@ -962,8 +1010,7 @@ if (require.main === module) {
     // 8. IPC payload rules
     const h = {};
     register({ ...ctx, handle: (ch, fn, f) => { h[ch] = { fn, from: f }; } });
-    for (const ch of ['takeover:list', 'takeover:pause', 'takeover:hand-back', 'takeover:end', 'takeover:stop']) assert.deepEqual(h[ch].from, ['shell', 'ghosts'], ch);
-    assert.equal(h['takeover:show'].from, 'shell');
+    for (const ch of ['takeover:list', 'takeover:pause', 'takeover:hand-back', 'takeover:show', 'takeover:end', 'takeover:stop']) assert.deepEqual(h[ch].from, ['shell', 'ghosts'], ch);
     const meta = { profile: P };
     assert.deepEqual(h['takeover:list'].fn({}, meta), { ok: true, tasks: [] });
     assert.deepEqual(h['takeover:pause'].fn({}, meta), NOTHING);
@@ -971,6 +1018,74 @@ if (require.main === module) {
     for (const p of [{ note: 5 }, { note: 'n'.repeat(1001) }, { keepTab: 'yes' }, { taskId: {} }]) assert.deepEqual(await h['takeover:hand-back'].fn(p, meta), BAD, JSON.stringify(p));
     assert.deepEqual(await h['takeover:hand-back'].fn({ note: 'ok' }, meta), NOTHING_PAUSED);
     for (const ch of ['takeover:show', 'takeover:end', 'takeover:stop']) { assert.deepEqual(h[ch].fn({}, meta), BAD); assert.deepEqual(h[ch].fn({ taskId: 't999' }, meta), NOTHING); }
+    // 9. pass 4.5 fixes: one-time codes the classifier misses, frames, unrelated tabs, idle outside agents, /see while
+    // paused, the request notification, the surfaced flag
+    const T9 = { see: { events: [] } };
+    addEvents(T9, [{ t: 'type', field: 'Enter the 6-digit code', text: '483920' }, { t: 'type', field: 'Code', text: '4839 20' }, { t: 'type', field: 'Digit 1 of 6', text: '4' },
+      { t: 'type', field: 'input', text: '55120' }, { t: 'type', field: 'Quantity', text: '2' }, { t: 'type', field: 'Phone', text: '5551234567' }, { t: 'type', field: 'First name', text: 'Ada' }]);
+    assert.deepEqual(T9.see.events.map(e => !!e.masked), [true, true, true, true, false, false, false], JSON.stringify(T9.see.events));
+    const notes = []; ctx.notify = n => notes.push(n);
+    for (const [name, o] of [['a cross-site frame', { opaque: true }], ['a card field in a same-site frame', { payment: true }]]) {
+      const pg = fakePage(20, url => ({ ...OUT, url, ...o }));
+      const tf = task({ profile: P, owner: 'x', tabs: () => [pg], images: () => true });
+      pause(P, { taskId: tf.id }); await tick0(5);
+      let hf; const cf = tf.checkpoint().then(x => { hf = x; });
+      await handBack(P, { taskId: tf.id }); await cf;
+      assert.deepEqual(hf.images, [], `no screenshot with ${name}`);
+      tf.end();
+    }
+    const blind = { ...fakePage(21, () => null), exec: async () => null }; // a page that could not be read
+    const tb = task({ profile: P, owner: 'x', tabs: () => [blind], images: () => true });
+    pause(P, { taskId: tb.id }); await tick0(5);
+    let hbb; const cb = tb.checkpoint().then(x => { hbb = x; });
+    await handBack(P, { taskId: tb.id }); await cb;
+    assert.deepEqual(hbb.images, [], 'no screenshot of a page Dot could not read'); tb.end();
+    assert.equal(normalizeSnap({ opaque: true }).opaque, true);
+    // only the task's tab and tabs opened from it reach the hand-back; the owner's bank tab in another space does not
+    const strip = new Map([[1, { id: 1, url: 'https://shop.test/cart', title: 'Cart', opener: null }]]);
+    _setEnv({ tabsOf: () => ({ listAll: () => ({ spaces: { home: { tabs: [...strip.values()].filter(t => t.id !== 3) }, work: { tabs: [...strip.values()].filter(t => t.id === 3) } } }),
+      openerOf: id => (strip.get(id) || {}).opener ?? null, activate() {}, wcOf: () => null }) });
+    const vis = { tabId: 1, isGhost: false, isHome: false, url: () => 'https://shop.test/cart', title: () => 'Cart', exec: async () => ({ ...OUT, url: 'https://shop.test/cart' }) };
+    const tv = task({ profile: P, owner: 'Dot agent', tabs: () => [vis] });
+    pause(P, { taskId: tv.id }); await tick0(5);
+    strip.set(2, { id: 2, url: 'https://pay.test/popup', title: 'Pay', opener: 1 });
+    strip.set(4, { id: 4, url: 'https://pay.test/next', title: 'Next', opener: 2 });
+    strip.set(3, { id: 3, url: 'https://bank.test/', title: 'My Bank · balance $12,345', opener: null });
+    let hv; const cv = tv.checkpoint().then(x => { hv = x; });
+    await handBack(P, { taskId: tv.id }); await cv;
+    assert.ok(/opened tab https:\/\/pay\.test\/popup/.test(hv.text) && /opened tab https:\/\/pay\.test\/next/.test(hv.text), hv.text);
+    assert.ok(!/bank|Bank/.test(hv.text), 'an unrelated tab never reaches the model');
+    tv.end();
+    // an idle outside agent is not grabbed by a plain pause (nor shown as running), an explicit one still is
+    const tm = task({ profile: P, owner: 'idle-agent', ownerKind: 'mcp', tabs: () => [] });
+    clock += IDLE_MS + 1;
+    assert.equal(list(P).find(x => x.id === tm.id).idle, true);
+    assert.deepEqual(pause(P, {}), NOTHING, 'only an idle outside agent: nothing is running');
+    await tm.busy(Promise.resolve()); assert.ok(!list(P).find(x => x.id === tm.id).idle, 'a call wakes it');
+    assert.equal(pause(P, {}).ok, true); await tick0(5); assert.equal(tm.state(), 'paused');
+    // /see while paused switches the mode
+    assert.equal(pause(P, { mode: 'see' }).ok, true); assert.equal(tm.mode(), 'see');
+    await handBack(P, { taskId: tm.id }); tm.end();
+    // the agent asking: one notification outside Dot; the surfaced flag says when its ghost is out as a tab
+    const tn = task({ profile: P, owner: 'Dot agent', tabs: () => [fakePage(22, u => ({ ...OUT, url: u }))] });
+    _setEnv({ ghostOf: () => ({ surface: () => ({ ok: true, tabId: 99 }), submerge: () => ({ ok: true }), keep: () => ({ ok: true }) }) });
+    const rn = tn.busy(tn.request('two-step code')).catch(() => {});
+    await tick0(5);
+    assert.equal(notes.length, 1); assert.match(notes[0].body, /two-step code/);
+    assert.equal(list(P).find(x => x.id === tn.id).surfaced, false, 'a request never yanks the screen');
+    show(P, tn.id); assert.equal(list(P).find(x => x.id === tn.id).surfaced, true, '"go to its tab" brings it out');
+    await handBack(P, { taskId: tn.id }); await rn; tn.end();
+    // several tasks paused at once: only Dot's own run comes to the front; the outside agent's ghost waits for "go to its tab"
+    const out9 = [];
+    _setEnv({ ghostOf: () => ({ surface: id => { out9.push(id); return { ok: true, tabId: 200 + id }; }, submerge: () => ({ ok: true }), keep: () => ({ ok: true }) }) });
+    const ta = task({ profile: P, owner: 'Dot agent', tabs: () => [fakePage(30, u => ({ ...OUT, url: u }))] });
+    const tx = task({ profile: P, owner: 'busy-agent', ownerKind: 'mcp', tabs: () => [fakePage(31, u => ({ ...OUT, url: u }))] });
+    await tx.busy(Promise.resolve());
+    assert.equal(pause(P, {}).ok, true); await tick0(10);
+    assert.deepEqual([ta.state(), tx.state(), out9], ['paused', 'paused', [30]]);
+    assert.equal(list(P).find(x => x.id === tx.id).surfaced, false);
+    await handBack(P, {}); ta.end(); tx.end();
+    delete ctx.notify;
     clearInterval(drainTimer); drainTimer = null;
     console.log('takeover self-check ok');
   })().catch(e => { console.error(e); process.exit(1); });

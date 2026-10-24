@@ -69,9 +69,15 @@ last-used profile opens at launch.
 
 **Your existing data.** The first launch of this version moves what earlier versions saved into the first profile,
 called **main**, with its four spaces, tabs, settings, history, bookmarks, logins, chats, keys and cookies. It copies
-each file, checks the copy byte for byte (and that the encrypted ones still open), switches over in one step, and
-then keeps the originals in a dated `Backup-4.5-<date>` folder inside the app's data folder. If anything fails,
-nothing is changed and Dot says so and quits; the next launch tries again. It never runs twice.
+each file, checks the copy byte for byte, switches over in one step, and then keeps the originals in a dated
+`Backup-4.5-<date>` folder inside the app's data folder. Only one launch does this at a time. If anything fails
+before the switch, nothing is changed and Dot says so and quits; the next launch tries again. After the switch a
+launch never fails: an original that cannot be moved into the backup yet stays where it is and is moved next time,
+and a file Dot cannot read at all (wrong permissions) is left in place while that store starts fresh, and you are
+told. It never runs twice. If you open an older Dot on the same data afterwards, whatever it saves is kept in a dated
+`Backup-4.5-late-<date>` folder (or, when it only changed an original before the backup was made, carried into main)
+and Dot tells you once. Deleting the main profile also sends those backup folders to the Trash, since they hold its
+old passwords and chats.
 
 ## Spaces
 
@@ -309,7 +315,7 @@ closes.
 | `/ask <question>` | ask about the current page; `@2` or `@github` in the question adds that tab's text (up to 4 tabs) |
 | `/tldr` | a one-line gist and up to five bullets for the current page |
 | `/do <task>` | let the agent do a task, in a ghost tab that starts on the current page (`use this tab` keeps it in yours) |
-| `/key`, `/key clear` | add, replace or remove the key for the current provider |
+| `/key`, `/key clear` | add, replace or remove the key for the current provider · the shared one (every profile's) unless this profile has its own; the bar says which |
 
 Plain text in either row (the address field or the command box) opens an address or searches the web, never the
 chat or the agent: the chat opens with `/chat` or the chat icon, the agent with `/ask`, `/do` or `/tldr`. The
@@ -403,6 +409,37 @@ npm run dist             # the Mac app and disk image (see above)
   no window appears; macOS draws the traffic lights itself, so their space shows empty.
 
 ## Known gaps for the next pass
+
+Pass 4.5 (profiles, takeover, the search-first bar), after the review fixes:
+
+- **Touch ID, the macOS Trash, the Keychain and 1Password were simulated in every test,** and "one Dot per data
+  folder" is off in test modes. A by-hand run on the real Mac app should cover a real Touch ID prompt, a real delete
+  going to the Trash, and the first launch over real saved data.
+- **Only the last-used profile opens at launch,** not every profile that was open at quit.
+- **An older Dot run after the update is not merged back.** What it saves is kept in `Backup-4.5-late-<date>` and
+  you are told, but its history, bookmarks and logins are not combined into main by themselves. An older Dot also
+  rewrites the shared spend log without the profile tag, so those rows count as main's.
+- **A locked profile's open stores stay in memory after its window closes** (nothing reaches them: every IPC call
+  is checked, and outside agents' tokens are checked against the file on disk), until Dot quits.
+- **An outside agent counts as working for 30 seconds after its last call.** In that time a plain pause pauses it
+  too (its tab stays where it is; "go to its tab" in the strip shows it); after that it is idle and left alone, and
+  the bar hides pause and see for it.
+- **A held outside-agent call runs after hand back on the page as it is then,** unless its client cancelled it
+  (then it never runs, and the hand-back goes with the agent's next call). A confirm card hidden during a pause
+  still counts down its 60 seconds.
+- **Site alerts and confirms stay off in an agent's tab,** also while you drive it and after "keep this tab"; the
+  paused strip says so. Ghost views are made that way so a hidden page can never put a dialog on your screen.
+- **See mode never looks inside frames from another site,** and about a second of actions just before a page
+  navigates can be lost. Whether text typed into the last field before you press hand back (never leaving the
+  field) is logged depends on the field losing focus, which the hidden test windows could not show. One-time codes
+  are masked by the field's name and by being digits only; a code with letters in a field with an unrelated name
+  would still be logged as typed.
+- **No hand-back screenshot is taken of a page with a large frame from another site** (hosted card fields live in
+  one) or of a page Dot could not read, so the agent gets only the text outline there.
+- **A key rejected during chat is flagged on the shared key,** not on a profile's own key.
+- **The old module-wide shortcuts from before profiles are still in place** for tests and the screenshot script.
+
+Earlier passes:
 
 - **Real APIs never called.** Every provider has only been checked against local fakes. `test/real-keys.js` is the
   first real test (run it by hand with a budget). Some addresses could not be checked against the providers' own

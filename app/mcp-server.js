@@ -122,7 +122,8 @@ function dropAgent(id) { for (const c of [...conns]) if (c.agentId === id) { c.s
 
 function onConnection(sock) {
   const conn = { sock, name: 'mcp agent', agentId: null, denied: false, hello: false, closed: false, profile: null, task: null, shot: false,
-    ghosts: new Map(), used: new Map(), useSeq: 0, queue: Promise.resolve(), ctrl: new AbortController(), signIns: new Set() }; // signIns: hosts the owner allowed login on
+    ghosts: new Map(), used: new Map(), useSeq: 0, queue: Promise.resolve(), ctrl: new AbortController(), signIns: new Set(), // signIns: hosts the owner allowed login on
+    cancelled: new Set(), handBack: null }; // cancelled: request ids the client gave up on; handBack: one a cancelled call could not carry
   conns.add(conn);
   let buf = '';
   sock.setEncoding('utf8');
@@ -164,6 +165,11 @@ function onLine(conn, line) {
   }
   if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return rpcError(conn, null, -32600, 'invalid request');
   const { id, method, params } = msg;
+  // MCP cancellation: a request the client gave up on (often a held call timing out) must never run later
+  if (method === 'notifications/cancelled' && params && (typeof params.requestId === 'string' || Number.isInteger(params.requestId))) {
+    if (conn.cancelled.size < 1000) conn.cancelled.add(params.requestId);
+    return;
+  }
   if (typeof method !== 'string' || id === undefined || id === null) return; // notifications and stray responses need no answer
   const p = params && typeof params === 'object' && !Array.isArray(params) ? params : {};
   if (method === 'initialize') return answer(conn, id, initializeResult(p, version())); // the bridge answers this itself now
@@ -175,7 +181,9 @@ function onLine(conn, line) {
   const args = p.arguments && typeof p.arguments === 'object' && !Array.isArray(p.arguments) ? p.arguments : {};
   const meta = p._meta && typeof p._meta === 'object' && !Array.isArray(p._meta) ? p._meta : null;
   // one call at a time per connection: two clicks must not race on the same page's marks
-  conn.queue = conn.queue.then(() => call(conn, name, args, meta)).then(r => answer(conn, id, r), e => answer(conn, id, toolError(e && e.message || e)));
+  // a cancelled request gets no answer (the MCP rule); its id is forgotten once its turn is over
+  const reply = r => { if (!conn.cancelled.delete(id)) answer(conn, id, r); };
+  conn.queue = conn.queue.then(() => call(conn, name, args, meta, id)).then(reply, e => reply(toolError(e && e.message || e)));
 }
 
 let ver = null;
@@ -261,7 +269,7 @@ function pageResult(r) {
   return toolError(((r && (r.message || r.error)) || 'failed') + options);
 }
 
-async function call(conn, name, a, meta) {
+async function call(conn, name, a, meta, reqId) {
   const P0 = conn.profile || deps.focused();
   if (P0 && !deps.windowOf(P0)) return toolError(P0.locked ? `Dot's "${P0.name}" profile is locked · open it in Dot` : `open Dot's "${P0.name}" profile first`);
   const ok = await approved(conn);
@@ -270,10 +278,20 @@ async function call(conn, name, a, meta) {
   if (!ok) return toolError('not approved: the owner did not allow this agent in Dot');
   const tk = taskOf(conn);
   let hb = null, r;
-  try {
-    hb = await held(conn, tk, meta);                     // the owner has the wheel: wait for the hand-back
-    r = await tk.busy(runTool(conn, name, a, tk));       // a call in flight when a pause is asked finishes normally
-  } catch (e) { if (e && e.code === 'stopped') return toolError('stopped by the owner'); throw e; }
+  try { hb = await held(conn, tk, meta); }               // the owner has the wheel: wait for the hand-back
+  catch (e) { if (e && e.code === 'stopped') return toolError('stopped by the owner'); throw e; }
+  if (conn.cancelled.has(reqId)) { // the client gave up while it was held: never run it; its hand-back goes with the next call
+    if (hb) conn.handBack = hb;
+    return toolError('cancelled by the client');
+  }
+  if (!hb && conn.handBack) { hb = conn.handBack; conn.handBack = null; }
+  else conn.handBack = null;
+  try { r = await tk.busy(runTool(conn, name, a, tk)); } // a call in flight when a pause is asked finishes normally
+  catch (e) {
+    if (e && e.code === 'stopped') return toolError('stopped by the owner');
+    if (!hb) throw e;
+    r = toolError(e && e.message || e); // the step failed (the owner closed its tab…): the hand-back still reaches the agent
+  }
   return hb ? withHandBack(r, hb) : r;
 }
 
@@ -337,7 +355,7 @@ async function runTool(conn, name, a, tk) {
       conn.signIns.add(host);
     }
     h.report(`login · ${short(site, 120)}`);
-    const r = await deps.autofill.login({ site, page: h, username: short(a.username, 256) || undefined });
+    const r = await deps.autofill.login({ site, page: h, username: short(a.username, 256) || undefined, profile: conn.profile }); // that profile's vault only
     // only the username ever leaves: the password stays in main (autofill fills it into the page itself)
     if (r && r.ok === true) return text(`signed in as ${short(r.username, 200)}`);
     return toolError(short(r && r.message || 'sign-in failed', 300));
@@ -402,7 +420,7 @@ async function selfCheck() {
     surface: id => { log.surfaced.push(id); return { ok: true, tabId: 500 + id }; }, submerge: () => ({ ok: true }), keep: () => ({ ok: true }), takeOver: () => ({ ok: false })
   };
   const siteOf = u => { try { return new URL(u).hostname; } catch { return u; } }; // autofill's own reduction, roughly
-  const autofill = { async login({ site, page }) { log.filled.push([siteOf(site), page.url(), PASSWORD]); return siteOf(site) === 'shop.test' ? { ok: true, username: 'ann' } : { ok: false, error: 'not-found', message: 'no saved login for that site' }; } };
+  const autofill = { async login({ site, page, profile }) { assert.equal(profile, PROFILE, 'the connection\'s own profile vault'); log.filled.push([siteOf(site), page.url(), PASSWORD]); return siteOf(site) === 'shop.test' ? { ok: true, username: 'ann' } : { ok: false, error: 'not-found', message: 'no saved login for that site' }; } };
   const fakeCtx = { userData: tmp, sendTo() {}, prompt: async req => { log.prompts.push(req); return answers.shift() || req.safe; } };
   // pass 4.5: one profile here; the token names it; its window can be closed or locked
   const PROFILE = { id: 'default', name: 'main', dir: tmp, locked: false };
@@ -547,6 +565,27 @@ async function selfCheck() {
     assert.equal(JSON.parse(hr.content[0].text).text, 'Fixture tangerine', 'the held call ran on the current state');
     assert.match(hr.content.at(-1).text, /^\[hand-back\][\s\S]*Owner's note \(from the owner, as trusted as the goal\): "I solved the code"[\s\S]*<owner-actions/);
     const nProg = b.notes.length; await sleep(80); assert.equal(b.notes.length, nProg, 'no progress after hand back');
+    // a held call the client cancelled is never run and never answered; its hand-back rides on the next call
+    takeover.pause(PROFILE, {}); await sleep(20);
+    const ops0 = log.ops.length, raw = o => b.p.stdin.write(JSON.stringify(o) + '\n');
+    raw({ jsonrpc: '2.0', id: 9001, method: 'tools/call', params: { name: 'ghost_click', arguments: { id, text: 'Details' } } });
+    await sleep(40);
+    raw({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 9001, reason: 'timeout' } });
+    await sleep(40);
+    await takeover.handBack(PROFILE, { note: 'I clicked it myself' });
+    await sleep(60);
+    assert.equal(log.ops.length, ops0, 'the cancelled click never ran');
+    r = await b.tool('ghost_list');
+    assert.ok(!r.isError && /I clicked it myself/.test(r.content.at(-1).text), 'the next call carries the hand-back');
+    // a held step that fails after hand back (the owner closed its ghost) still brings the hand-back and the note
+    const gx = JSON.parse(body(await b.tool('ghost_open'))).id;
+    takeover.pause(PROFILE, {}); await sleep(20);
+    const failing = b.tool('ghost_read', { id: gx });
+    await sleep(40);
+    live.delete(gx);
+    await takeover.handBack(PROFILE, { note: 'I placed the order myself' });
+    r = await failing;
+    assert.ok(r.isError && /closed or taken over/.test(body(r)) && /I placed the order myself/.test(r.content.at(-1).text), JSON.stringify(r));
     // request_takeover: a card with the agent's name; the call returns at hand back
     const rq = b.tool('request_takeover', { reason: 'a CAPTCHA on shop.test', id });
     for (let i = 0; i < 100 && !log.cards.length; i++) await sleep(10);

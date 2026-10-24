@@ -15,6 +15,7 @@ if (location.protocol === 'file:' && /\/pages\/ghost\.html$/.test(location.pathn
     handBack: (id, note) => call('takeover:hand-back', { ghostId: id, note: typeof note === 'string' ? note : '' }),
     peek: (id, on) => call('ghosts:peek', { id, on: on === true }),
     tasks: () => call('takeover:list', {}),   // pass 4.5: this profile's paused/pausing tasks, for a panel opened mid-pause
+    show: taskId => call('takeover:show', { taskId: typeof taskId === 'string' ? taskId : '' }), // a paused task's tab to the front
     on(event, cb) {
       if (!EVENTS.includes(event)) throw new Error('dotGhost.on: unknown event ' + event);
       const handler = (_e, data) => cb(data);

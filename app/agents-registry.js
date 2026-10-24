@@ -101,7 +101,7 @@ const of = profiles.scoped(create);
 function verifyAny(token) {
   for (const P of profiles.list()) {
     const shut = typeof profiles.isUnlocked === 'function' ? !profiles.isUnlocked(P) : !!P.locked;
-    const agent = shut && !of.has(P.id) ? match(readRows(P.dir), token) : of(P).verify(token);
+    const agent = shut ? match(readRows(P.dir), token) : of(P).verify(token); // a locked profile's store is never read, cached or not
     if (agent) return { profile: P, agent };
   }
   return null;

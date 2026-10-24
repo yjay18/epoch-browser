@@ -23,7 +23,7 @@ const dlChip = $('#dl'), list = $('#list'), listTitle = $('#listTitle'), listIte
 const chatBtn = $('#chat'), ghostsBtn = $('#ghosts'), modeBtn = $('#mode'), spendBtn = $('#spend'), bmEl = $('#bookmarks');
 const profileBtn = $('#profile'), profileMenu = $('#profileMenu'), startBtn = $('#startpage'), startPanel = $('#startPanel'), startBody = $('#startBody');
 const pauseBtn = $('#pause'), seeBtn = $('#see'), agentPauseBtn = $('#agentPause'), tkText = $('#takeoverText'), handNote = $('#handNote');
-const keepTabBtn = $('#keepTab'), handBackBtn = $('#handBack');
+const keepTabBtn = $('#keepTab'), handBackBtn = $('#handBack'), showTabBtn = $('#showTab');
 document.documentElement.classList.toggle('mac', dot.platform === 'darwin');
 
 let tabs = [], activeId = 0, space = 'home', spaceLabel = '', spaces = [], homeCmds = [], homeLoading = null;
@@ -273,7 +273,7 @@ const BROWSER = [
   { c: '/block', d: 'turn tracker blocking off or on for this site', run: toggleBlock },
   { c: '/model', opt: 'provider model', d: 'choose the AI provider and model', run: modelCmd },
   { c: '/key', d: 'add or replace the API key for the current provider', run: enterKeyMode },
-  { c: '/key clear', d: 'remove the stored key', run: clearKey },
+  { c: '/key clear', d: 'remove the stored key · the shared one is every profile\'s, unless this profile has its own', run: clearKey },
   { c: '/mode', opt: 'free|paid', d: 'free-tier models only ($0), or your paid keys', run: modeCmd },
   { c: '/chat', d: 'chat beside this page', run: opener(() => dot.chat.open()) },
   { c: '/ghosts', d: 'watch the ghost tabs AIs are working in', run: opener(() => dot.ghosts.open()) },
@@ -373,7 +373,14 @@ async function run(raw, pick) {
     // search-first (17.7): plain text opens an address or searches the web, never the agent; chat is /chat or the icon
     if (!q.startsWith('/')) return go(text);
     const hidden = hiddenFor(q);
-    return hidden ? echo(hintOf(hidden), 4000) : echo(ERR['unknown-command']);
+    if (hidden) return echo(hintOf(hidden), 4000);
+    // no start page loaded yet (none open in this space): main reads one and runs the command, or says it is hidden
+    if (!homeCmds.length) {
+      const r = await call(dot.home.command(text));
+      if (r.ok) { setHomeCmds(r.state); return echo('✓ ' + q); }
+      if (r.error === 'hidden-command') return echo(r.message || SP_HINT, 4000);
+    }
+    return echo(ERR['unknown-command']);
   }
   if (hit.arg) return focusCmd(hit.c + ' ');   // /ask, /do and /space new need their text first
   if (hit.home) return homeCommand(hit.c);
@@ -885,13 +892,16 @@ keyEl.addEventListener('keydown', async e => {
   if (!value.trim()) return;
   const r = await call(dot.keys?.set(value));
   // Our own wording only: the shell never shows anything main says back about a key.
-  echo(r.ok ? '✓ key saved to Keychain' : r.error === 'bad-input' ? 'that does not look like an API key' : errText(r), r.ok ? 2200 : 4000);
+  echo(r.ok ? (r.scope === 'profile' ? '✓ key saved to Keychain · this profile only' : '✓ key saved to Keychain · shared by every profile')
+    : r.error === 'bad-input' ? 'that does not look like an API key' : errText(r), r.ok ? 3000 : 4000);
 });
 keyEl.addEventListener('blur', leaveKeyMode);
 async function clearKey() {
+  const was = await call(dot.keys?.status());   // which key goes: this profile's own, or the one every profile shares
   const r = await call(dot.keys?.clear());
   if (!r.ok) return echo(errText(r));
-  echo(r.set ? '✓ stored key removed · ANTHROPIC_API_KEY from the environment is still used' : '✓ stored key removed', r.set ? 4500 : 2200);
+  const what = was.ok && was.scope === 'profile' ? "✓ this profile's key removed" : '✓ shared key removed · every profile';
+  echo(r.set ? what + (r.scope === 'shared' ? ' · the shared key is used now' : ' · ANTHROPIC_API_KEY from the environment is still used') : what, r.set ? 4500 : 3000);
 }
 
 // ---------- agent panel ----------
@@ -975,7 +985,7 @@ function setTasks(list) {
   renderTakeover();
 }
 function renderTakeover() {
-  const running = tasks.filter(t => t.state === 'running'), pausing = tasks.some(t => t.state === 'pausing');
+  const running = tasks.filter(t => t.state === 'running' && !t.idle), pausing = tasks.some(t => t.state === 'pausing');   // idle: an outside agent not acting now
   const was = paused.length > 0;
   paused = tasks.filter(t => t.state === 'paused');
   const on = paused.length > 0;
@@ -996,14 +1006,20 @@ function renderTakeover() {
   if (!on && was) { handNote.value = ''; setKeep(false); }
   term.classList.toggle('paused', on); $('#takeover').hidden = !on;
   syncStop();
-  keepTabBtn.hidden = !paused.some(t => Array.isArray(t.ghosts) && t.ghosts.length);   // a ghost is out as a visible tab
+  keepTabBtn.hidden = !paused.some(t => t.surfaced === true);   // only while a ghost is out as a visible tab
+  if (keepTabBtn.hidden) setKeep(false);
+  // after "later" on a request card (or a pause from elsewhere) the agent's ghost is still hidden: one click brings it out
+  showTabBtn.hidden = !paused.some(t => Array.isArray(t.ghosts) && t.ghosts.length && t.surfaced !== true);
   handBackBtn.textContent = paused.some(t => t.why === 'cap') ? 'hand back · raises the cap' : 'hand back';
   if (!on || tkEcho) return;   // an echo holds the text until it times out
   const who = ownersOf(paused), req = paused.find(t => t.why === 'request' && typeof t.reason === 'string' && t.reason);
+  const off = paused.some(t => t.surfaced === true);   // a ghost view never shows dialogs (made so while hidden)
   tkText.replaceChildren(...(paused.some(t => t.mode === 'see')
     ? ['watching · ', el('b', null, who), ' gets your clicks and typing at hand back, never passwords']
     : req ? ['paused · ', el('b', null, String(req.owner || 'the agent').slice(0, 60)), ' needs you: ' + req.reason.slice(0, 200)]
-      : ['paused · ', el('b', null, who), ' · you have the wheel']));
+      : ['paused · ', el('b', null, who), ' · you have the wheel']),
+    ...(off ? [' · site alerts off here'] : []));
+  tkText.title = off ? "the agent's tab never shows the site's alert and confirm dialogs, also while you drive it" : '';
 }
 // mode 'pause' | 'see'; no taskId = every running task of this profile
 async function pauseTasks(mode, taskId) {
@@ -1015,6 +1031,12 @@ pauseBtn.onclick = () => pauseTasks('pause');
 seeBtn.onclick = () => pauseTasks('see');
 agentPauseBtn.onclick = () => pauseTasks('pause', tasks.find(t => t.ownerKind === 'agent')?.id);
 keepTabBtn.onclick = () => setKeep(!keepTab);
+showTabBtn.onclick = async () => {
+  const t = paused.find(x => Array.isArray(x.ghosts) && x.ghosts.length && x.surfaced !== true);
+  if (!t) return;
+  const r = await call(dot.takeover.show(t.id));
+  if (!r.ok) echo(errText(r), 4000);
+};
 handBackBtn.onclick = async () => {
   const note = handNote.value.trim();
   if (KEYISH.test(note)) { handNote.value = ''; return echo(ERR['key-in-text'], 4000); }   // sent nowhere

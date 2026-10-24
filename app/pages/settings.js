@@ -167,6 +167,7 @@ function askDelete(p) {
   S.deleting = p.id;
   $('delWhat').textContent = `move the “${p.name}” profile to the Trash?`;
   $('delSub').textContent = 'its tabs, spaces, history, bookmarks, passwords, chats, settings and cookies go to the macOS Trash'
+    + (p.id === 'default' ? ', with the backup Dot kept of your older data when it updated' : '')
     + (p.current ? ' · this window closes' : p.open ? ' · its window closes' : '') + ' · the shared AI keys and the downloads folder stay';
   $('delConfirm').hidden = false;
   $('delNo').focus(); // the safe choice has focus
