@@ -1,0 +1,18 @@
+// Where things live, in development and inside the packaged app. No Electron import (node tabs.js uses it).
+// OWNER: PACKAGING builder. Contract: ARCHITECTURE.md 14.9.
+const path = require('node:path');
+
+// `electron .` and `electron e2e.js` set process.defaultApp; plain node has no resourcesPath.
+const PACKAGED = !!process.resourcesPath && !process.defaultApp;
+const APP_DIR = __dirname;                                  // app code (inside app.asar when packaged)
+const SITE_DIR = PACKAGED ? path.join(process.resourcesPath, 'site') : path.resolve(__dirname, '..'); // road.html, cars/
+const PAGES_DIR = path.join(APP_DIR, 'pages');              // internal pages: settings, error
+
+module.exports = {
+  PACKAGED, APP_DIR, SITE_DIR, PAGES_DIR,
+  HOME_FILE: path.join(SITE_DIR, 'road.html'),
+  SETTINGS_FILE: path.join(PAGES_DIR, 'settings.html'),
+  ERROR_FILE: path.join(PAGES_DIR, 'error.html'),
+  PRELOAD_INTERNAL: path.join(PAGES_DIR, 'preload-internal.js'),
+  BLOCKLIST_FILE: path.join(APP_DIR, 'data', 'blocklist.txt')
+};

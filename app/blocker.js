@@ -1,0 +1,143 @@
+// Tracker/ad blocking from the bundled data/blocklist.txt (no network fetch). First-party requests are never blocked.
+// OWNER: SAFETY builder. Contract: ARCHITECTURE.md 14.5. The only module allowed to use ses.webRequest.
+const fs = require('node:fs');
+const P = require('./paths');
+const { siteOf } = require('./agent'); // pure
+
+/** Parse the list file: one lower-case domain per line, '#' comments and blank lines ignored. @returns {Set<string>} */
+function parseList(text) {
+  const set = new Set();
+  for (const raw of String(text).split('\n')) {
+    const d = raw.replace(/#.*/, '').trim().toLowerCase();
+    if (d) set.add(d);
+  }
+  return set;
+}
+
+/**
+ * Pure: should a request to reqUrl, made by a page at topUrl, be blocked?
+ * False when disabled, when the top site is an exception, or when the request is first-party; true when the request
+ * host or any parent domain with at least 2 labels is listed.
+ * @param {string} reqUrl @param {string} topUrl
+ * @param {{list: Set<string>, enabled: boolean, exceptions: string[]}} opts
+ */
+function shouldBlock(reqUrl, topUrl, { list, enabled, exceptions = [] } = {}) {
+  if (!enabled || !list || !list.size) return false;
+  let host;
+  try { host = new URL(reqUrl).hostname.toLowerCase().replace(/\.$/, ''); } catch { return false; }
+  const top = siteOf(topUrl);
+  if (top && exceptions.includes(top)) return false;
+  const req = siteOf(String(reqUrl).replace(/^ws(s?):/i, 'http$1:')); // siteOf knows only http(s)
+  if (!req || req === top) return false;
+  const labels = host.split('.');
+  for (let i = 0; i <= labels.length - 2; i++) if (list.has(labels.slice(i).join('.'))) return true;
+  return false;
+}
+
+/** Session hook (webRequest.onBeforeRequest), IPC (shell): blocker:toggle-site. */
+function register(ctx) {
+  const settings = require('./settings-store'), tabs = require('./tabs'), spaces = require('./spaces');
+  let list = new Set();
+  try { list = parseList(fs.readFileSync(P.BLOCKLIST_FILE, 'utf8')); }
+  catch (e) { process.stderr.write(`blocklist not loaded: ${e.code || 'error'}\n`); }
+  let cfg = settings.get('blocker');
+  settings.onChange(key => { if (key === 'blocker') cfg = settings.get('blocker'); });
+
+  spaces.onSession(ses => ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (d, cb) => {
+    if (d.resourceType === 'mainFrame') return cb({});
+    let top = '';
+    try { top = d.webContents && !d.webContents.isDestroyed() ? d.webContents.getURL() : ''; } catch {}
+    if (shouldBlock(d.url, top || d.referrer || '', { list, enabled: cfg.enabled, exceptions: cfg.exceptions })) {
+      if (d.webContentsId != null) tabs.noteBlocked(d.webContentsId);
+      return cb({ cancel: true });
+    }
+    cb({});
+  }));
+
+  // Flip blocking for the active tab's site (an exception means nothing is blocked there), then reload it.
+  ctx.handle('blocker:toggle-site', () => {
+    const id = tabs.activeId(), wc = id == null ? null : tabs.wcOf(id);
+    const site = siteOf(wc ? wc.getURL() : '');
+    if (!site) return { ok: false, error: 'no-page', message: 'open a web page first' };
+    const cur = settings.get('blocker'), excepted = cur.exceptions.includes(site);
+    // with blocking off everywhere, a per-site flip would change nothing anyone can see: say so instead
+    if (!cur.enabled) return { ok: false, error: 'blocking-off', message: 'blocking is off in settings' };
+    const exceptions = excepted ? cur.exceptions.filter(s => s !== site) : [...cur.exceptions, site];
+    const r = settings.set('blocker', { ...cur, exceptions });
+    if (!r.ok) return r;
+    cfg = settings.get('blocker');
+    tabs.reload(id);
+    return { ok: true, site, blocking: cfg.enabled && excepted };
+  });
+}
+
+module.exports = { shouldBlock, parseList, register };
+
+// `node blocker.js`: assert-based self-check (no Electron).
+if (require.main === module) {
+  const assert = require('node:assert');
+  const list = parseList(fs.readFileSync(P.BLOCKLIST_FILE, 'utf8'));
+  const on = { list, enabled: true, exceptions: [] };
+  const top = 'https://news.example.org/story';
+
+  // the bundled list: a few hundred well-formed, lower-case domains, no duplicates
+  const lines = fs.readFileSync(P.BLOCKLIST_FILE, 'utf8').split('\n').map(l => l.replace(/#.*/, '').trim()).filter(Boolean);
+  assert.strictEqual(lines.length, list.size, 'duplicate domains in blocklist.txt');
+  assert.ok(list.size >= 200 && list.size <= 1000, `list size ${list.size}`);
+  for (const d of list) assert.ok(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d), `bad line: ${d}`);
+  assert.deepStrictEqual([...parseList('# c\n\n  Ads.Example.COM  # note\nx.test\n')], ['ads.example.com', 'x.test']);
+
+  // listed hosts and their subdomains are blocked from a third-party page, over http(s) and ws(s)
+  for (const u of ['https://www.google-analytics.com/g/collect', 'https://stats.g.doubleclick.net/x', 'http://doubleclick.net/',
+    'https://securepubads.g.doubleclick.net/tag/js/gpt.js', 'https://static.hotjar.com/c/hotjar.js', 'wss://ws.hotjar.com/api',
+    'https://bat.bing.com/bat.js', 'https://snap.licdn.com/li.lms-analytics/insight.min.js', 'https://DOUBLECLICK.NET./x']) {
+    assert.strictEqual(shouldBlock(u, top, on), true, u);
+  }
+  // never: the platforms, CDNs, logins, payments and captchas next to listed hosts (no parent-domain or label leaks)
+  for (const h of ['google.com', 'www.google.com', 'accounts.google.com', 'apis.google.com', 'gstatic.com', 'fonts.googleapis.com',
+    'imasdk.googleapis.com', 'youtube.com', 'i.ytimg.com', 'facebook.com', 'connect.facebook.net', 'static.xx.fbcdn.net',
+    'appleid.apple.com', 'login.microsoftonline.com', 'bing.com', 'www.bing.com', 'github.com', 'avatars.githubusercontent.com',
+    'cdnjs.cloudflare.com', 'challenges.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com', 'a248.e.akamai.net', 'x.akamaized.net',
+    'foo.fastly.net', 'd1.cloudfront.net', 's3.amazonaws.com', 'js.stripe.com', 'm.stripe.network', 'www.paypal.com',
+    'www.paypalobjects.com', 'assets.braintreegateway.com', 'checkoutshopper-live.adyen.com', 'x.klarnacdn.net', 'dev-1.okta.com',
+    'tenant.auth0.com', 'www.recaptcha.net', 'js.hcaptcha.com', 'twitter.com', 'x.com', 'abs.twimg.com', 'www.linkedin.com',
+    'static.licdn.com', 'www.pinterest.com', 'www.reddit.com', 'www.redditstatic.com', 'i0.wp.com', 'wordpress.com',
+    'cdn.shopify.com', 'www.amazon.com', 'm.media-amazon.com', 's.yimg.com', 'www.yahoo.com', 'www.baidu.com', 'yandex.ru',
+    'mail.ru', 'www.tiktok.com', 'www.snapchat.com', 'js.hsforms.net', 'app-ab12.marketo.com', 'go.pardot.com', 'unity3d.com',
+    'cdn.optimizely.com', 'tags.tiqcdn.com', 'assets.adobedtm.com', 'cdn.segment.io.example', 'news.example.org']) {
+    assert.strictEqual(shouldBlock(`https://${h}/x.js`, top, on), false, h);
+  }
+  // first-party is never blocked: a listed company's own site, and a tracker subdomain of the page's own site
+  assert.strictEqual(shouldBlock('https://www.google-analytics.com/x', 'https://analytics.google-analytics.com/', on), false);
+  assert.strictEqual(shouldBlock('https://pixel.wp.com/g.gif', 'https://wordpress.wp.com/post', on), false);
+  assert.strictEqual(shouldBlock('https://pixel.wp.com/g.gif', 'https://blog.example.com/', on), true);
+  // off, excepted top site, unknown top (blocked: a listed host is never first-party to nothing), junk input
+  assert.strictEqual(shouldBlock('https://doubleclick.net/', top, { ...on, enabled: false }), false);
+  assert.strictEqual(shouldBlock('https://doubleclick.net/', top, { ...on, exceptions: ['example.org'] }), false);
+  assert.strictEqual(shouldBlock('https://doubleclick.net/', 'https://other.example.net/', { ...on, exceptions: ['example.org'] }), true);
+  assert.strictEqual(shouldBlock('https://doubleclick.net/', '', on), true);
+  assert.strictEqual(shouldBlock('not a url', top, on), false);
+  assert.strictEqual(shouldBlock('https://doubleclick.net/', top, { list: new Set(), enabled: true }), false);
+  assert.strictEqual(shouldBlock('https://doubleclick.net/', top), false);
+  assert.strictEqual(shouldBlock('http://127.0.0.1:8080/x', top, on), false);
+
+  // toggle-site with fake settings and tabs (no Electron): adds, then removes the exception, reloads each time
+  const settings = require('./settings-store'), tabs = require('./tabs'), spaces = require('./spaces');
+  let stored = { enabled: true, exceptions: [] }, reloads = 0, url = 'https://www.example.co.uk/a';
+  Object.assign(settings, { get: () => JSON.parse(JSON.stringify(stored)), set: (k, v) => { stored = v; return { ok: true, value: v }; }, onChange: () => () => {} });
+  Object.assign(tabs, { activeId: () => 1, wcOf: () => ({ getURL: () => url }), reload: () => { reloads++; return true; } });
+  spaces.onSession = () => {};
+  const h = {};
+  register({ handle: (ch, fn) => { h[ch] = fn; } });
+  assert.deepStrictEqual(h['blocker:toggle-site']({}), { ok: true, site: 'example.co.uk', blocking: false });
+  assert.deepStrictEqual(stored.exceptions, ['example.co.uk']);
+  assert.deepStrictEqual(h['blocker:toggle-site']({}), { ok: true, site: 'example.co.uk', blocking: true });
+  assert.deepStrictEqual(stored.exceptions, []);
+  assert.strictEqual(reloads, 2);
+  url = 'file:///x/road.html';
+  assert.strictEqual(h['blocker:toggle-site']({}).error, 'no-page');
+  url = 'https://www.example.co.uk/a'; stored = { enabled: false, exceptions: [] };
+  assert.deepStrictEqual(h['blocker:toggle-site']({}), { ok: false, error: 'blocking-off', message: 'blocking is off in settings' });
+  assert.deepStrictEqual(stored.exceptions, []); assert.strictEqual(reloads, 2, 'nothing flipped, nothing reloaded');
+  console.log(`blocker self-check ok (${list.size} domains)`);
+}

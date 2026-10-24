@@ -1,0 +1,64 @@
+// OWNER: NAV builder. Contract: ../ARCHITECTURE.md 14.4. No preload, no IPC.
+// Query params are untrusted (the failed URL comes from the web): textContent only; follow only http(s) URLs.
+'use strict';
+(() => {
+  const q = new URLSearchParams(location.search);
+  const kind = ['offline', 'dns', 'cert', 'crash', 'failed'].includes(q.get('kind')) ? q.get('kind') : 'failed';
+  const code = Number(q.get('code')) || 0;
+  let url = null;
+  try { url = new URL((q.get('url') || '').slice(0, 2048)); } catch {}
+  const web = !!url && (url.protocol === 'http:' || url.protocol === 'https:');
+  const host = web ? url.host : 'this page';
+
+  const NET = { '-2': 'FAILED', '-7': 'TIMED_OUT', '-100': 'CONNECTION_CLOSED', '-101': 'CONNECTION_RESET',
+    '-102': 'CONNECTION_REFUSED', '-104': 'CONNECTION_FAILED', '-105': 'NAME_NOT_RESOLVED', '-106': 'INTERNET_DISCONNECTED',
+    '-109': 'ADDRESS_UNREACHABLE', '-118': 'CONNECTION_TIMED_OUT', '-137': 'NAME_RESOLUTION_FAILED',
+    '-200': 'CERT_COMMON_NAME_INVALID', '-201': 'CERT_DATE_INVALID', '-202': 'CERT_AUTHORITY_INVALID', '-207': 'CERT_INVALID',
+    '-310': 'TOO_MANY_REDIRECTS', '-324': 'EMPTY_RESPONSE' };
+  const mono = () => {
+    const s = document.createElement('span');
+    s.className = 'mono';
+    s.textContent = NET[code] ? 'ERR_' + NET[code] : 'error ' + code;
+    return s;
+  };
+  const COPY = {
+    offline: ["you're offline", ['check the connection, then try again']],
+    dns: [`can't find ${host}`, ['check the address for typos']],
+    cert: ["this connection isn't private", [`${host}'s certificate can't be trusted (`, mono(), ')']],
+    crash: ['this tab stopped working', ['reload to try again (⌘R)']],
+    failed: [`${host} didn't load`, [mono()]]
+  };
+  const [what, where] = COPY[kind];
+  document.title = what;
+  document.getElementById('what').textContent = what;
+  document.getElementById('where').append(...where); // strings become text nodes
+  if (kind === 'crash') document.getElementById('hint').hidden = true; // the line above already says it
+
+  // try again: only to an http(s) URL, and never for a certificate error (no "proceed anyway")
+  const retry = document.getElementById('retry');
+  if (web && kind !== 'cert') { retry.href = url.href; retry.hidden = false; }
+  // tabs.js drops the blank entry of the failed URL right after this page commits (not for a crash), but the page's
+  // history.length keeps counting it until the next load: on a fresh navigation, count one less
+  const nav = performance.getEntriesByType('navigation')[0];
+  const length = history.length - (kind !== 'crash' && (!nav || nav.type === 'navigate') ? 1 : 0);
+  const back = document.getElementById('back');
+  if (length >= 2) { back.hidden = false; back.addEventListener('click', () => history.back()); }
+
+  // a 9x9 dot-matrix glyph per kind: '#' lit, '*' accent, '.' a faint dot
+  const G = {
+    offline: ['.........', '..#####..', '.#.....#.', '#..###..#', '..#...#..', '.........', '....*....', '.........', '.........'],
+    dns: ['...###...', '..#...#..', '......#..', '.....#...', '....#....', '....#....', '.........', '....*....', '.........'],
+    cert: ['...###...', '..#...#..', '..#...#..', '.#######.', '.#######.', '.###*###.', '.###*###.', '.#######.', '.........'],
+    crash: ['....#....', '....#....', '....#....', '....#....', '....#....', '.........', '....*....', '.........', '.........'],
+    failed: ['#.......#', '.#.....#.', '..#...#..', '...#.#...', '....*....', '...#.#...', '..#...#..', '.#.....#.', '#.......#']
+  };
+  const svg = document.getElementById('glyph'), NS = 'http://www.w3.org/2000/svg';
+  G[kind].forEach((row, y) => [...row].forEach((ch, x) => {
+    const c = document.createElementNS(NS, 'circle');
+    c.setAttribute('cx', String(x * 10 + 5));
+    c.setAttribute('cy', String(y * 10 + 5));
+    c.setAttribute('r', '2.6');
+    if (ch !== '.') c.setAttribute('class', ch === '*' ? 'hot' : 'on');
+    svg.append(c);
+  }));
+})();

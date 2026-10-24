@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dot Road Gallery</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #09090a; --fg: #ecebe6; --muted: #8b8982; --line: rgba(255,255,255,.1); --accent: #ff6a2b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.5 "Geist Mono", ui-monospace, monospace; padding: 28px 24px 48px; }
+  h1 { margin: 0 0 4px; font-size: 15px; font-weight: 500; }
+  h2 { margin: 36px 0 12px; font-size: 12px; font-weight: 500; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); }
+  p { margin: 0; color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; }
+  figure { margin: 0; }
+  .view { position: relative; aspect-ratio: 16 / 10; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: #000; }
+  .view iframe { position: absolute; top: 0; left: 0; width: 1280px; height: 800px; border: 0; transform-origin: 0 0; transform: scale(var(--k, .3)); } /* full-size page, scaled down so the dot grid keeps its real proportions */
+  figcaption { display: flex; justify-content: space-between; gap: 12px; padding: 8px 2px 0; }
+  figcaption b { font-weight: 500; color: var(--accent); }
+  figcaption span { color: var(--muted); text-align: right; }
+</style>
+</head>
+<body>
+<h1>Dot road · options</h1>
+<p>Hover any frame to try its cursor effect. Each is the live page at dusk.</p>
+<h2>Car styles</h2>
+<div class="grid" id="cars"></div>
+<h2>Cursor effects</h2>
+<div class="grid" id="pulls"></div>
+<script>
+const CARS = [['classic', 'current car, rim-lit outline'], ['coupe', 'low sports coupe, full-width light strip'], ['retro', '80s boxy estate, square lights, roof box'],
+  ['round', 'bubble-roof vintage, round lights'], ['ghost', 'abstract: no outline, backlit halftone volume']];
+const PULLS = [['attract', 'dots lean toward the cursor (current)'], ['repel', 'dots part around the cursor'], ['swirl', 'dots twist around the cursor'],
+  ['ripple', 'rings pulse outward from the cursor'], ['spotlight', 'dots swell under the cursor, no movement'], ['wave', 'dots ripple like water near the cursor']];
+const frame = (q, name, note) => `<figure><div class="view"><iframe title="${name}" src="road.html?${q}&time=dusk&embed=1&v=${Date.now()}"></iframe></div><figcaption><b>${name}</b><span>${note}</span></figcaption></figure>`;
+document.getElementById('cars').innerHTML = CARS.map(([n, d]) => frame(`car=${n}&pull=attract`, n, d)).join('');
+document.getElementById('pulls').innerHTML = PULLS.map(([n, d]) => frame(`car=classic&pull=${n}`, n, d)).join('');
+const fit = () => document.querySelectorAll('.view').forEach(v => v.style.setProperty('--k', v.clientWidth / 1280));
+new ResizeObserver(fit).observe(document.body); fit();
+</script>
+</body>
+</html>

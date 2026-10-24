@@ -1,0 +1,272 @@
+// Browsing history (per space) and omnibox suggestions. No Electron at the top level.
+// OWNER: NAV builder. Contract: ARCHITECTURE.md 14.3. File: <userData>/history.json.
+const path = require('node:path');
+const store = require('./store');
+
+const MAX_ENTRIES = 20000;
+const MAX_URL = 2048;
+const MAX_TITLE = 300;
+const SAVE_DELAY_MS = 2000;
+
+/** @typedef {{url:string, title:string, last:number, count:number, space:string}} Entry */
+/** @type {Map<string, Entry>} space + '\n' + url -> entry; Map order = least recent first */
+const entries = new Map();
+const lastByTab = new Map(); // tabId -> last recorded URL (no hash), for in-page visits
+let file = null;
+let timer = null;
+
+// An API key typed or pasted as text (sk-ant-, sk-proj-, sk-or-v1-, gsk_, xai-, AIza…, pplx-, fw_, hf_). main.js guards
+// IPC text with it, and history never keeps a URL that holds one (a key typed into the address bar became a search).
+const KEYISH = /\b(?:sk-[A-Za-z0-9_-]{20,}|(?:gsk|fw|hf)_[A-Za-z0-9]{20,}|(?:xai|pplx)-[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{30,})/;
+const keyIn = url => { try { return KEYISH.test(decodeURIComponent(url)); } catch { return KEYISH.test(url); } };
+const keyOf = (space, url) => space + '\n' + url;
+const parse = s => { try { return new URL(s); } catch { return null; } };
+const isSpaceName = s => typeof s === 'string' && s.length > 0 && s.length <= 64;
+
+/** http(s) URL without its #hash, at most MAX_URL chars, else null. */
+function clean(url) {
+  const u = typeof url === 'string' && url.length <= MAX_URL ? parse(url) : null;
+  if (!u || (u.protocol !== 'http:' && u.protocol !== 'https:')) return null;
+  u.hash = '';
+  return u.href.length <= MAX_URL ? u.href : null;
+}
+/** A real page title, or '' when it is missing or just Chromium's fallback (the URL itself). */
+function realTitle(title, url) {
+  const t = typeof title === 'string' ? title.replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE) : '';
+  return t === url || t === url.replace(/^https?:\/\//, '') || t === url.replace(/^https?:\/\//, '').replace(/\/$/, '') ? '' : t;
+}
+const hostOf = url => parse(url).host;
+
+function save(now) {
+  if (!file) return;
+  clearTimeout(timer);
+  timer = null;
+  if (!now) { timer = setTimeout(() => save(true), SAVE_DELAY_MS); timer.unref?.(); return; }
+  try { store.writePrivate(file, JSON.stringify({ v: 1, entries: [...entries.values()] })); }
+  catch (e) { process.stderr.write(`history not saved: ${e.code || 'error'}\n`); }
+}
+
+/** Load <dir>/history.json (bad entries dropped; an unreadable file is moved aside by store.readJson). */
+function init(dir) {
+  file = path.join(dir, 'history.json');
+  entries.clear();
+  const data = store.readJson(file);
+  const list = data && data.v === 1 && Array.isArray(data.entries) ? data.entries : [];
+  const good = [];
+  for (const e of list) {
+    if (!e || typeof e !== 'object') continue;
+    const url = clean(e.url);
+    if (!url || url !== e.url || !isSpaceName(e.space) || typeof e.title !== 'string'
+      || !Number.isFinite(e.last) || e.last < 0 || !Number.isInteger(e.count) || e.count < 1) continue;
+    good.push({ url, title: e.title.slice(0, MAX_TITLE) || hostOf(url), last: e.last, count: e.count, space: e.space });
+  }
+  good.sort((a, b) => a.last - b.last);
+  for (const e of good.slice(-MAX_ENTRIES)) entries.set(keyOf(e.space, e.url), e);
+}
+
+/** A main-frame visit (tabs.js onVisit). Only http(s) URLs are kept; an in-page visit counts only when the URL (no hash) changed. */
+function add({ tabId, space, url, title: t, inPage } = {}) {
+  const u = clean(url);
+  if (!u || !isSpaceName(space) || keyIn(u)) { lastByTab.delete(tabId); return; }
+  if (inPage && lastByTab.get(tabId) === u) return;
+  lastByTab.set(tabId, u);
+  const k = keyOf(space, u), e = entries.get(k) || { url: u, title: '', last: 0, count: 0, space };
+  entries.delete(k); // re-insert: the Map stays ordered least recent first
+  e.count++;
+  e.last = Date.now();
+  e.title = realTitle(t, u) || e.title || hostOf(u);
+  entries.set(k, e);
+  if (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value);
+  save(false);
+}
+
+/** A title for a visit already recorded (tabs.js onTitle). */
+function title({ space, url, title: t } = {}) {
+  const u = clean(url), e = u && entries.get(keyOf(space, u)), real = e && realTitle(t, u);
+  if (real && real !== e.title) { e.title = real; save(false); }
+}
+
+/** @returns {{url:string,title:string,last:number,count:number}[]} */
+function search(text, { space, limit = 50 } = {}) {
+  const q = typeof text === 'string' ? text.trim().toLowerCase() : '';
+  const n = Math.max(1, Math.min(200, Number.isInteger(limit) ? limit : 50));
+  const mine = [...entries.values()].filter(e => space === undefined || e.space === space);
+  let hits;
+  if (!q) hits = mine.sort((a, b) => b.last - a.last);
+  else {
+    hits = [];
+    for (const e of mine) {
+      const url = e.url.toLowerCase(), prefix = url.replace(/^https?:\/\//, '').replace(/^www\./, '').startsWith(q);
+      if (prefix || url.includes(q) || e.title.toLowerCase().includes(q)) hits.push({ e, score: (prefix ? 2 : 1) * (1 + Math.log2(e.count)) });
+    }
+    hits = hits.sort((a, b) => b.score - a.score || b.e.last - a.e.last).map(h => h.e);
+  }
+  return hits.slice(0, n).map(({ url, title: t, last, count }) => ({ url, title: t, last, count }));
+}
+
+/** @returns {{kind:'url'|'search'|'tab'|'history', title:string, url:string, tabId?:number}[]} at most 8, no URL twice */
+function suggest(text, { space, tabs: open = [] } = {}) {
+  const s = typeof text === 'string' ? text.trim() : '';
+  if (!s || s.startsWith('/') || s.length > 200) return [];
+  const tabs = require('./tabs'), out = [], seen = new Set();
+  const push = item => { if (out.length < 8 && !seen.has(item.url)) { seen.add(item.url); out.push(item); } };
+  // Inline completion: text that starts a visited host (scheme and www. ignored) comes first, marked `complete`, and the
+  // shell highlights it so Enter opens that site: "git" -> github.com, "en.wiki" -> en.wikipedia.org, not a search.
+  const bare = s.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '');
+  if (/^[a-z0-9-]+(\.[a-z0-9-]*)*$/.test(bare)) {
+    const site = search(bare, { space, limit: 50 }).map(h => parse(h.url)).find(u => u.host.replace(/^www\./, '').startsWith(bare));
+    if (site) push({ kind: 'url', title: site.host, url: site.origin + '/', complete: true });
+  }
+  const n = tabs.normalizeInput(s);
+  if (n.ok) {
+    // the engine template is private to tabs.js: a search for s is the probe's search URL with s swapped in
+    const probe = 'dot search probe', searchUrl = tabs.normalizeInput(probe).url.replace(encodeURIComponent(probe), () => encodeURIComponent(s));
+    if (n.home) push({ kind: 'url', title: tabs.HOME_LABEL, url: tabs.HOME_LABEL });
+    else if (n.internal) push({ kind: 'url', title: tabs.SETTINGS_LABEL, url: tabs.SETTINGS_LABEL });
+    else if (n.url === searchUrl) push({ kind: 'search', title: `search “${s}”`, url: n.url });
+    else push({ kind: 'url', title: n.url, url: n.url });
+  }
+  const q = s.toLowerCase();
+  open.filter(t => t && (String(t.title).toLowerCase().includes(q) || String(t.url).toLowerCase().includes(q))).slice(0, 3)
+    .forEach(t => push({ kind: 'tab', title: String(t.title), url: String(t.url), tabId: t.id }));
+  for (const h of search(s, { space, limit: 16 })) push({ kind: 'history', title: h.title, url: h.url });
+  return out;
+}
+
+/** Forget one URL (hash ignored) in a space. Written at once. */
+function remove(url, space) {
+  const u = clean(url);
+  if (u && entries.delete(keyOf(space, u))) save(true);
+}
+
+/** @param {{spaces?: string[]}} [opts] omit spaces = every space. Written at once. */
+function clear({ spaces } = {}) {
+  if (!Array.isArray(spaces)) entries.clear();
+  else for (const [k, e] of entries) if (spaces.includes(e.space)) entries.delete(k);
+  lastByTab.clear();
+  save(true);
+}
+
+/** Synchronous write of pending changes (main calls it on window close). */
+function flush() { if (timer) save(true); }
+
+const BAD = { ok: false, error: 'bad-input' };
+const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : null);
+
+/** IPC (shell): history:search, history:delete, omni:suggest. All for the current space. */
+function register(ctx) {
+  const tabs = require('./tabs');
+  init(ctx.userData);
+  ctx.handle('history:search', ({ text: t = '', limit }) => {
+    const q = text(t, MAX_URL);
+    if (q == null || (limit !== undefined && !(Number.isInteger(limit) && limit > 0))) return BAD;
+    return { ok: true, items: search(q, { space: tabs.currentSpace(), limit: Math.min(limit || 50, 200) }) };
+  });
+  ctx.handle('history:delete', ({ url }) => {
+    const u = text(url, MAX_URL);
+    if (!u) return BAD;
+    remove(u, tabs.currentSpace());
+    return { ok: true };
+  });
+  ctx.handle('omni:suggest', ({ text: t }) => {
+    const q = text(t, MAX_URL);
+    if (q == null) return BAD;
+    const l = tabs.list();
+    return { ok: true, items: suggest(q, { space: l.space, tabs: l.tabs }) };
+  });
+}
+
+module.exports = { KEYISH, init, add, title, search, suggest, remove, clear, flush, register };
+
+// `node history.js`: assert-based self-check in a temp dir (no Electron).
+if (require.main === module) {
+  const assert = require('node:assert');
+  const fs = require('node:fs'), os = require('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-history-'));
+  try {
+    const f = path.join(dir, 'history.json');
+    init(dir);
+    // only http(s), hash stripped, counted per space + URL
+    add({ tabId: 1, space: 'home', url: 'https://www.example.com/a#x', title: '  Example \n  A ', inPage: false });
+    add({ tabId: 1, space: 'home', url: 'https://www.example.com/a#y', title: 'Example A', inPage: true }); // same URL: no count
+    add({ tabId: 1, space: 'home', url: 'file:///etc/passwd', title: 'x' });
+    add({ tabId: 2, space: 'home', url: 'javascript:alert(1)' });
+    for (const k of ['gsk_' + 'a'.repeat(24), 'xai-' + 'b'.repeat(24), 'AIza' + 'c'.repeat(35), 'pplx-' + 'd'.repeat(24), 'hf_' + 'e'.repeat(24), 'sk-ant-' + 'f'.repeat(24)]) {
+      assert.ok(KEYISH.test(k), k);
+      add({ tabId: 2, space: 'home', url: 'https://duckduckgo.com/?q=' + encodeURIComponent(k) }); // a key typed as a search is never kept
+    }
+    assert.ok(!KEYISH.test('me@example.com') && !KEYISH.test('sk-short') && !KEYISH.test('the hf_ prefix'));
+    add({ tabId: 2, space: 'home', url: 'https://x.com/' + 'a'.repeat(MAX_URL) });
+    add({ tabId: 1, space: 'home', url: 'https://www.example.com/a', title: 'https://www.example.com/a' }); // fallback title: keeps the real one
+    assert.deepStrictEqual(search('', { space: 'home' }).map(e => [e.url, e.title, e.count]), [['https://www.example.com/a', 'Example A', 2]]);
+    add({ tabId: 3, space: 'home', url: 'https://docs.example.org/guide', title: '' }); // empty title -> host
+    assert.strictEqual(search('docs', { space: 'home' })[0].title, 'docs.example.org');
+    title({ tabId: 3, space: 'home', url: 'https://docs.example.org/guide#top', title: 'The Guide' });
+    assert.strictEqual(search('docs', { space: 'home' })[0].title, 'The Guide');
+    add({ tabId: 4, space: 'work', url: 'https://example.com/work', title: 'Work page' });
+    // prefix (scheme and www. ignored) ranks above substring; spaces are separate
+    for (let i = 0; i < 3; i++) add({ tabId: 5, space: 'home', url: 'https://news.site/example', title: 'news' });
+    assert.deepStrictEqual(search('exa', { space: 'home' }).map(e => e.url), ['https://www.example.com/a', 'https://news.site/example', 'https://docs.example.org/guide']);
+    assert.deepStrictEqual(search('GUIDE', { space: 'home' }).map(e => e.url), ['https://docs.example.org/guide']);
+    assert.deepStrictEqual(search('work', { space: 'home' }), []);
+    assert.strictEqual(search('', { space: 'home', limit: 1 }).length, 1);
+    assert.strictEqual(search('').length, 4); // no space = every space
+    // suggest: url or search first, then open tabs, then history; '/' and long text -> []
+    const tabsMod = require('./tabs');
+    const sg = suggest('exa', { space: 'home', tabs: [{ id: 9, title: 'Exam notes', url: 'https://notes.app/1' }] });
+    assert.deepStrictEqual(sg.map(x => x.kind), ['url', 'search', 'tab', 'history', 'history', 'history']);
+    assert.deepStrictEqual(sg[0], { kind: 'url', title: 'www.example.com', url: 'https://www.example.com/', complete: true }); // a visited host completes
+    assert.strictEqual(sg[1].url, tabsMod.SEARCH_URL + 'exa'); assert.strictEqual(sg[1].title, 'search “exa”'); assert.strictEqual(sg[2].tabId, 9);
+    assert.strictEqual(suggest('docs.exa', { space: 'home' })[0].url, 'https://docs.example.org/');
+    assert.strictEqual(suggest('wor', { space: 'home' })[0].kind, 'search', 'another space\'s history never completes');
+    assert.strictEqual(suggest('kumquat', { space: 'home' })[0].kind, 'search');
+    assert.deepStrictEqual(suggest('example.com/work', { space: 'home' })[0], { kind: 'url', title: 'https://example.com/work', url: 'https://example.com/work' });
+    assert.strictEqual(suggest('www.example.com/a', { space: 'home' }).length, 1); // the url item and the history entry are the same URL
+    assert.strictEqual(suggest('dot://home', {})[0].url, 'dot://home');
+    assert.strictEqual(suggest('dot://settings', {})[0].url, 'dot://settings');
+    assert.ok(tabsMod.setSearchTemplate('https://kagi.com/search?q=%s'));
+    assert.strictEqual(suggest('$& x', {})[0].url, 'https://kagi.com/search?q=' + encodeURIComponent('$& x'));
+    assert.ok(tabsMod.setSearchTemplate(tabsMod.SEARCH_URL + '%s'));
+    assert.deepStrictEqual(suggest('javascript:alert(1)', {}), []);
+    for (const t of ['/time dusk', 'x'.repeat(201), '', '   ']) assert.deepStrictEqual(suggest(t, { space: 'home' }), [], t);
+    assert.ok(suggest('e', { space: 'home', tabs: Array.from({ length: 9 }, (_, i) => ({ id: i + 1, title: 'e' + i, url: 'https://e.com/' + i })) }).length <= 8);
+    // persistence: debounced write, flush writes now, mode 0600, bad entries dropped on load
+    flush();
+    assert.strictEqual(fs.statSync(f).mode & 0o777, 0o600);
+    const raw = JSON.parse(fs.readFileSync(f, 'utf8'));
+    raw.entries.push({ url: 'javascript:x', title: '', last: 1, count: 1, space: 'home' }, { url: 'https://ok.com/', title: 3, last: 1, count: 1, space: 'home' }, null);
+    fs.writeFileSync(f, JSON.stringify(raw));
+    init(dir);
+    assert.strictEqual(search('').length, 4);
+    // remove and clear write at once
+    remove('https://docs.example.org/guide#anything', 'home');
+    assert.strictEqual(JSON.parse(fs.readFileSync(f, 'utf8')).entries.length, 3);
+    clear({ spaces: ['work'] });
+    assert.deepStrictEqual(search('', { space: 'work' }), []);
+    assert.strictEqual(search('', { space: 'home' }).length, 2);
+    clear();
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(f, 'utf8')), { v: 1, entries: [] });
+    // the cap drops the least recent
+    for (let i = 0; i < MAX_ENTRIES + 5; i++) add({ tabId: 1, space: 'home', url: 'https://cap.test/' + i });
+    assert.strictEqual(search('', { limit: 200 }).length, 200);
+    assert.strictEqual(entries.size, MAX_ENTRIES); assert.ok(!entries.has(keyOf('home', 'https://cap.test/4')) && entries.has(keyOf('home', 'https://cap.test/5')));
+    clear();
+    // a corrupt file is moved aside and history starts empty
+    fs.writeFileSync(f, '{nope');
+    init(dir);
+    assert.ok(fs.existsSync(f + '.bad')); assert.deepStrictEqual(search(''), []);
+    // IPC payload rules (fake ctx)
+    const h = {};
+    Object.assign(tabsMod, { currentSpace: () => 'home', list: () => ({ space: 'home', tabs: [] }) });
+    register({ userData: dir, handle: (ch, fn) => { h[ch] = fn; } });
+    add({ tabId: 1, space: 'home', url: 'https://ipc.test/', title: 'IPC' });
+    assert.deepStrictEqual(h['history:search']({ text: 'ipc' }).items.map(i => i.url), ['https://ipc.test/']);
+    for (const p of [{ text: 3 }, { limit: 0 }, { limit: 1.5 }, { limit: '5' }]) assert.deepStrictEqual(h['history:search'](p), BAD, JSON.stringify(p));
+    assert.deepStrictEqual(h['omni:suggest']({ text: 'ipc' }).items.map(i => i.kind), ['url', 'search']); // the completion is that history row
+    assert.deepStrictEqual(h['omni:suggest']({}), BAD);
+    assert.deepStrictEqual(h['history:delete']({ url: '' }), BAD);
+    assert.deepStrictEqual(h['history:delete']({ url: 'https://ipc.test/' }), { ok: true });
+    assert.deepStrictEqual(search(''), []);
+    console.log('history self-check ok');
+  } finally { clearTimeout(timer); fs.rmSync(dir, { recursive: true, force: true }); }
+}

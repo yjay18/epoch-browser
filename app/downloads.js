@@ -1,0 +1,217 @@
+// Downloads: always confirmed in the bar, saved to the folder from the settings, progress, cancel, open/reveal.
+// OWNER: SAFETY builder. Contract: ARCHITECTURE.md 14.5. Nothing persisted; staging under <userData>/downloads-staging.
+const fs = require('node:fs');
+const path = require('node:path');
+
+const MAX_ITEMS = 100;
+const TICK_MS = 250;
+// opened with "reveal in Finder" instead of being run; '' = no extension (could be a bare executable)
+const RISKY = new Set(['', 'app', 'command', 'sh', 'bash', 'zsh', 'csh', 'pkg', 'mpkg', 'dmg', 'terminal', 'tool', 'workflow', 'scpt',
+  'applescript', 'jar', 'py', 'rb', 'pl', 'exe', 'msi', 'bat', 'cmd', 'webloc', 'inetloc', 'fileloc',
+  'mobileconfig', 'shortcut', 'prefpane', 'saver', 'kext', 'plugin', 'bundle', 'osax', 'dylib', 'wflow', 'action', 'scptd', 'xpc',
+  'widget', 'html', 'htm', 'svg', 'webarchive', 'iso', 'img', 'xip']);
+
+/**
+ * Safe file name: basename only, no control chars or / \ :, no bidi or zero-width characters (so "invoice\u202Efdp.app"
+ * cannot show as "invoiceppa.pdf"), no leading dots, at most 200 chars, else 'download'.
+ */
+function cleanName(name) {
+  const s = path.basename(String(name || '')).replace(/[\u0000-\u001f\u007f/\\:\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+    .replace(/^\.+/, '').trim().slice(0, 200);
+  return s || 'download';
+}
+
+/** macOS quarantine flag, so Gatekeeper and XProtect check the file when it is opened. Throws when it cannot be set. */
+function quarantine(file) {
+  if (process.platform !== 'darwin') return;
+  const stamp = Math.floor(Date.now() / 1000).toString(16);
+  require('node:child_process').execFileSync('/usr/bin/xattr', ['-w', 'com.apple.quarantine', `0083;${stamp};Dot;`, file], { stdio: 'ignore', timeout: 5000 });
+}
+
+/** 2.3 MB style (1000-based, like Finder). */
+function formatSize(n) {
+  if (!(n > 0)) return '';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0, v = n;
+  while (v >= 1000 && i < units.length - 1) { v /= 1000; i++; }
+  return `${i === 0 ? v : v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
+}
+
+const isRisky = name => RISKY.has(path.extname(name).slice(1).toLowerCase());
+
+/**
+ * Moves `part` into `dir` as `filename`, or `name (1).ext`, `name (2).ext` … when taken. Never overwrites: a hard link
+ * fails on an existing name, and a copy to another volume uses COPYFILE_EXCL. @returns {string} the name used
+ */
+function place(part, dir, filename) {
+  const ext = path.extname(filename), base = filename.slice(0, filename.length - ext.length);
+  for (let i = 0; i < 10000; i++) {
+    const name = i ? `${base} (${i})${ext}` : filename, dest = path.join(dir, name);
+    try { fs.linkSync(part, dest); }
+    catch (e) {
+      if (e.code === 'EEXIST') continue;
+      try { fs.copyFileSync(part, dest, fs.constants.COPYFILE_EXCL); } // EXDEV, or a volume without hard links
+      catch (e2) { if (e2.code === 'EEXIST') continue; throw e2; }
+    }
+    fs.rmSync(part, { force: true });
+    return name;
+  }
+  throw Object.assign(new Error('no free name'), { code: 'EEXIST' });
+}
+
+function folderOk(dir) {
+  try { return path.isAbsolute(dir) && fs.statSync(dir).isDirectory() && (fs.accessSync(dir, fs.constants.W_OK), true); }
+  catch { return false; }
+}
+
+const hostOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.host : ''; } catch { return ''; } };
+
+/** Session hook (spaces.onSession) for will-download, IPC (shell): downloads:list, :cancel, :open, :reveal. */
+function register(ctx) {
+  const settings = require('./settings-store');
+  const staging = path.join(ctx.userData, 'downloads-staging');
+  fs.rmSync(staging, { recursive: true, force: true }); // leftovers from a run that ended mid-download
+  fs.mkdirSync(staging, { recursive: true, mode: 0o700 });
+  const folder = () => settings.get('downloads').dir || ctx.app.getPath('downloads');
+
+  let seq = 0;
+  const items = []; // newest last: { d: DownloadState, item, file? }
+  const emit = d => ctx.send('downloads:update', { ...d });
+  const find = id => (Number.isInteger(id) && id > 0 ? items.find(x => x.d.id === id) : undefined);
+
+  async function onDownload(item, wc) {
+    const id = ++seq, part = path.join(staging, id + '.part');
+    item.setSavePath(part); // both synchronous: nothing is written outside staging until "save"
+    item.pause();           // a small file can still finish here (its body came with the headers); it waits in staging
+    let pageUrl = '';
+    try { pageUrl = wc && !wc.isDestroyed() ? wc.getURL() : ''; } catch {}
+    const filename = cleanName(item.getFilename()), host = hostOf(item.getURL()) || hostOf(pageUrl) || 'this page';
+    const size = formatSize(item.getTotalBytes());
+    let ended = null; // 'completed' | 'cancelled' | 'interrupted' once the item is done
+    const failed = new AbortController();
+    item.once('done', (_e, state) => { ended = state; if (state !== 'completed') failed.abort(); }); // nothing left to save
+    const choice = await ctx.prompt({
+      kind: 'download', origin: host, text: `wants to save “${filename}”${size ? ' · ' + size : ''}`,
+      choices: [{ id: 'save', label: `save to ${path.basename(folder()) || folder()}` }, { id: 'cancel', label: 'cancel' }], safe: 'cancel'
+    }, { signal: failed.signal });
+    if (choice !== 'save' || failed.signal.aborted) {
+      if (!ended) setImmediate(() => { try { item.cancel(); } catch {} }); // Chromium removes its own partial file
+      fs.rmSync(part, { force: true });
+      return;
+    }
+    const x = { d: { id, filename, host, state: 'progressing', received: item.getReceivedBytes(), total: item.getTotalBytes(), at: Date.now() }, item };
+    items.push(x);
+    if (items.length > MAX_ITEMS) items.shift();
+    const finish = state => {
+      Object.assign(x.d, { received: item.getReceivedBytes(), total: item.getTotalBytes() });
+      if (state === 'completed') {
+        const dir = folder();
+        try {
+          if (!folderOk(dir)) throw new Error('folder unavailable');
+          // set before the file shows up in the folder; the flag moves with it (and survives a copy)
+          try { quarantine(part); } catch { throw new Error('not marked for Gatekeeper'); }
+          x.d.filename = place(part, dir, filename);
+          x.file = path.join(dir, x.d.filename);
+          x.d.state = 'completed';
+        } catch (e) {
+          // never falls back to another folder, and never keeps a file that Gatekeeper would not check
+          Object.assign(x.d, { state: 'interrupted', error: /Gatekeeper/.test(e && e.message) ? e.message : 'folder unavailable' });
+        }
+      } else x.d.state = state;
+      fs.rmSync(part, { force: true });
+      emit(x.d);
+    };
+    if (ended) return finish(ended); // finished while the card was up
+    let last = 0;
+    item.on('updated', (_e, state) => {
+      const s = item.isPaused() ? 'paused' : state, changed = s !== x.d.state;
+      Object.assign(x.d, { state: s, received: item.getReceivedBytes(), total: item.getTotalBytes() });
+      if (changed || Date.now() - last >= TICK_MS) { last = Date.now(); emit(x.d); }
+    });
+    item.once('done', (_e, state) => finish(state));
+    emit(x.d);
+    item.resume();
+  }
+
+  require('./spaces').onSession(ses => ses.on('will-download', (_e, item, wc) => {
+    require('./tabs').downloadStarted(wc); // a tab opened only for this download closes
+    onDownload(item, wc).catch(err => {
+      process.stderr.write(`download failed: ${err && err.code || 'error'}\n`);
+      try { item.cancel(); } catch {}
+    });
+  }));
+
+  ctx.handle('downloads:list', () => ({ ok: true, items: items.map(x => ({ ...x.d })).reverse() }));
+  ctx.handle('downloads:cancel', ({ id }) => {
+    const x = find(id);
+    if (!x || (x.d.state !== 'progressing' && x.d.state !== 'paused') || x.item.getState() !== 'progressing') {
+      return { ok: false, error: 'not-found', message: 'that is gone' };
+    }
+    x.item.cancel();
+    return { ok: true };
+  });
+  const done = id => {
+    const x = find(id);
+    return x && x.d.state === 'completed' && x.file && fs.existsSync(x.file) ? x : null;
+  };
+  ctx.handle('downloads:open', async ({ id }) => {
+    const x = done(id), { shell } = require('electron');
+    if (!x) return { ok: false, error: 'not-found', message: 'that is gone' };
+    if (isRisky(x.file)) { shell.showItemInFolder(x.file); return { ok: true, revealed: true }; }
+    const err = await shell.openPath(x.file);
+    return err ? { ok: false, error: 'internal', message: 'it could not be opened' } : { ok: true, revealed: false };
+  });
+  ctx.handle('downloads:reveal', ({ id }) => {
+    const x = done(id);
+    if (!x) return { ok: false, error: 'not-found', message: 'that is gone' };
+    require('electron').shell.showItemInFolder(x.file);
+    return { ok: true };
+  });
+}
+
+module.exports = { register, cleanName, formatSize, isRisky, place, quarantine };
+
+// `node downloads.js`: assert-based self-check of the pure parts in a temp dir (no Electron).
+if (require.main === module) {
+  const assert = require('node:assert'), os = require('node:os');
+  assert.strictEqual(cleanName('report.pdf'), 'report.pdf');
+  assert.strictEqual(cleanName('../../etc/passwd'), 'passwd');
+  assert.strictEqual(cleanName('a\\b:c\u0007d.txt'), 'abcd.txt');
+  assert.strictEqual(cleanName('...hidden'), 'hidden');
+  assert.strictEqual(cleanName('.'), 'download');
+  assert.strictEqual(cleanName(''), 'download');
+  assert.strictEqual(cleanName('x'.repeat(300)).length, 200);
+  assert.strictEqual(cleanName('invoice\u202efdp.terminal'), 'invoicefdp.terminal'); // no right-to-left override
+  assert.strictEqual(cleanName('a\u200b\u2066b\ufeff.pdf'), 'ab.pdf');
+  assert.strictEqual(formatSize(0), '');
+  assert.strictEqual(formatSize(512), '512 B');
+  assert.strictEqual(formatSize(2300000), '2.3 MB');
+  assert.strictEqual(formatSize(45600), '46 KB');
+  assert.strictEqual(formatSize(1.5e9), '1.5 GB');
+  for (const n of ['x.dmg', 'Setup.PKG', 'run.command', 'a.webloc', 'tool', 'x.py', 'p.mobileconfig', 'a.shortcut', 'page.html', 'x.svg', 'y.xip']) assert.ok(isRisky(n), n);
+  for (const n of ['photo.jpg', 'notes.pdf', 'a.tar.gz', 'song.mp3']) assert.ok(!isRisky(n), n);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-dl-'));
+  try {
+    const stage = path.join(dir, 'staging'), out = path.join(dir, 'out');
+    fs.mkdirSync(stage); fs.mkdirSync(out);
+    const part = n => { const p = path.join(stage, n + '.part'); fs.writeFileSync(p, 'data' + n); return p; };
+    fs.writeFileSync(path.join(out, 'a.txt'), 'mine');
+    assert.strictEqual(place(part(1), out, 'a.txt'), 'a (1).txt');
+    assert.strictEqual(place(part(2), out, 'a.txt'), 'a (2).txt');
+    assert.strictEqual(place(part(3), out, 'b'), 'b');
+    assert.strictEqual(place(part(4), out, 'b'), 'b (1)');
+    assert.strictEqual(fs.readFileSync(path.join(out, 'a.txt'), 'utf8'), 'mine'); // never overwritten
+    assert.strictEqual(fs.readFileSync(path.join(out, 'a (2).txt'), 'utf8'), 'data2');
+    assert.deepStrictEqual(fs.readdirSync(stage), []); // every .part moved out
+    assert.ok(folderOk(out));
+    assert.ok(!folderOk(path.join(dir, 'missing')) && !folderOk('relative/dir') && !folderOk(path.join(out, 'a.txt')));
+    assert.throws(() => place(part(5), path.join(dir, 'missing'), 'c.txt'));
+    if (process.platform === 'darwin') { // the quarantine flag is set and travels with the file
+      const q = part(6); quarantine(q);
+      const name = place(q, out, 'q.zip');
+      assert.match(require('node:child_process').execFileSync('/usr/bin/xattr', ['-p', 'com.apple.quarantine', path.join(out, name)], { encoding: 'utf8' }), /^0083;[0-9a-f]+;Dot;/);
+      assert.throws(() => quarantine(path.join(dir, 'missing.part')));
+    }
+    console.log('downloads self-check ok');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}

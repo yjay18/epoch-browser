@@ -1,0 +1,348 @@
+// Per-site permission prompts (allow once / always / deny), remembered per origin. Everything not listed is denied.
+// OWNER: SAFETY builder. Contract: ARCHITECTURE.md 14.5. File: <userData>/permissions.json.
+const path = require('node:path');
+const store = require('./store');
+
+const SILENT = new Set(['fullscreen', 'clipboard-sanitized-write']); // allowed without asking
+const NAMES = ['camera', 'microphone', 'geolocation', 'notifications', 'clipboard-read', 'midi', 'display-capture'];
+// Electron name -> ours ('media' is split below). Chromium now asks for plain requestMIDIAccess() as midiSysex: one MIDI card.
+const SIMPLE = { geolocation: 'geolocation', 'geolocation-approximate': 'geolocation', notifications: 'notifications',
+  'clipboard-read': 'clipboard-read', midi: 'midi', midiSysex: 'midi', 'display-capture': 'display-capture' };
+// Electron's check handler can only answer yes or no, and a "no" reads as "blocked" to sites, which then never ask.
+// These are asked by the request handler before any access, so before a decision their check says yes.
+const ASK_FIRST = new Set(['camera', 'microphone', 'geolocation']);
+const ONCE_ONLY = 'display-capture'; // screen sharing is asked every time: never "always", never remembered
+const TEXT = { camera: 'your camera', microphone: 'your microphone', geolocation: 'your location', notifications: 'notifications',
+  'clipboard-read': 'your clipboard', midi: 'your MIDI devices', 'display-capture': 'your screen' };
+const MAX_ORIGINS = 1000;
+const ASK_MS = 60000;
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** Our names for an Electron permission request or check ([] = deny without asking). */
+function namesFor(permission, mediaTypes) {
+  if (permission === 'media') {
+    const t = Array.isArray(mediaTypes) ? mediaTypes : [];
+    return [...(t.includes('video') ? ['camera'] : []), ...(t.includes('audio') ? ['microphone'] : [])];
+  }
+  return Object.hasOwn(SIMPLE, permission) ? [SIMPLE[permission]] : [];
+}
+
+/** Canonical origin when it may be asked at all (https, or http on a loopback host), else null. */
+function askableOrigin(url) {
+  let u;
+  try { u = new URL(url); } catch { return null; }
+  if (u.protocol === 'https:' || (u.protocol === 'http:' && LOOPBACK.has(u.hostname))) return u.origin;
+  return null;
+}
+
+/** Pure: 'deny' if any name is denied (or none given), 'allow' if every name is allowed, else 'ask'. */
+function decide(stored, names) {
+  const s = stored || {};
+  if (!names.length || names.some(n => s[n] === 'deny')) return 'deny';
+  return names.every(n => s[n] === 'allow') ? 'allow' : 'ask';
+}
+
+/** 'wants to use your camera and microphone' etc. */
+function textFor(names) {
+  if (names.length === 1 && names[0] === 'notifications') return 'wants to show notifications';
+  if (names.length === 1 && names[0] === 'geolocation') return 'wants to know your location';
+  if (names.length === 1 && names[0] === 'clipboard-read') return 'wants to read your clipboard';
+  if (names.length === 1 && names[0] === 'display-capture') return 'wants to share your screen';
+  const parts = names.map(n => TEXT[n]);
+  return 'wants to use ' + (parts.length === 2 && names[0] === 'camera' && names[1] === 'microphone'
+    ? 'your camera and microphone' : parts.join(' and '));
+}
+
+// ---- store: origin -> { name: 'allow'|'deny' }; Map order = oldest change first ----
+const origins = new Map();
+let file = null;
+
+function load(dir) {
+  file = path.join(dir, 'permissions.json');
+  origins.clear();
+  const data = store.readJson(file);
+  const raw = data && data.v === 1 && data.origins && typeof data.origins === 'object' && !Array.isArray(data.origins) ? data.origins : {};
+  for (const [o, d] of Object.entries(raw)) {
+    if (askableOrigin(o) !== o || !d || typeof d !== 'object' || Array.isArray(d)) continue;
+    const clean = {};
+    for (const n of NAMES) if (d[n] === 'deny' || (d[n] === 'allow' && n !== ONCE_ONLY)) clean[n] = d[n];
+    if (Object.keys(clean).length) origins.set(o, clean);
+  }
+  while (origins.size > MAX_ORIGINS) origins.delete(origins.keys().next().value);
+}
+
+function save() {
+  if (!file) return;
+  try { store.writePrivate(file, JSON.stringify({ v: 1, origins: Object.fromEntries(origins) })); }
+  catch (e) { process.stderr.write(`permissions not saved: ${e.code || 'error'}\n`); }
+}
+
+function remember(origin, names, value) {
+  const d = { ...(origins.get(origin) || {}) };
+  for (const n of names) if (n !== ONCE_ONLY || value === 'deny') d[n] = value;
+  origins.delete(origin); // re-insert as the newest
+  origins.set(origin, d);
+  while (origins.size > MAX_ORIGINS) origins.delete(origins.keys().next().value);
+  save();
+}
+
+// "allow once": kept in memory for that tab while it stays on that origin (closing it or leaving the origin ends it)
+const onceGrants = new Map(); // `${webContents id} ${origin}` -> Set of names
+function grantOnce(wc, origin, names) {
+  const k = wc.id + ' ' + origin;
+  if (!onceGrants.has(k)) {
+    onceGrants.set(k, new Set());
+    const onNav = (_e, url) => { if (askableOrigin(url) !== origin) drop(); };
+    const drop = () => { onceGrants.delete(k); if (!wc.isDestroyed()) wc.removeListener('did-navigate', onNav); };
+    wc.on('did-navigate', onNav);
+    wc.once('destroyed', drop);
+  }
+  for (const n of names) onceGrants.get(k).add(n);
+}
+const hasOnce = (wc, origin, names) => {
+  const g = wc && !wc.isDestroyed() && onceGrants.get(wc.id + ' ' + origin);
+  return !!g && names.every(n => g.has(n));
+};
+
+/**
+ * The decision for one request: stored answers first, then this tab's "allow once", else a card in the bar.
+ * Resolves to true (allow) or false. Only an explicit "always" or "deny" is remembered; a timeout, a closed tab or a
+ * navigation denies this once. Screen sharing offers only "allow once" and "deny", and is asked every time.
+ */
+async function request(ctx, { origin, names, wc }) {
+  const verdict = decide(origins.get(origin), names);
+  if (verdict !== 'ask') return verdict === 'allow';
+  const screen = names.includes(ONCE_ONLY);
+  if (!screen && hasOnce(wc, origin, names)) return true;
+  if (!wc || wc.isDestroyed()) return false; // nobody left to answer for
+  const ctrl = new AbortController(), abort = () => ctrl.abort();
+  const nav = (e, url, inPlace, isMainFrame) => { // details object on Electron 45, positional args before that
+    const main = e && e.isMainFrame !== undefined ? e.isMainFrame : isMainFrame, same = e && e.isSameDocument !== undefined ? e.isSameDocument : inPlace;
+    if (main && !same) abort();
+  };
+  let timer = null; // runs once the card is on screen (cards queue in the bar)
+  wc.once('destroyed', abort);
+  wc.on('did-start-navigation', nav);
+  try {
+    const choice = await ctx.prompt({
+      kind: 'permission', origin: new URL(origin).host, text: textFor(names),
+      choices: [{ id: 'once', label: 'allow once' }, ...(screen ? [] : [{ id: 'always', label: 'always allow' }]), { id: 'deny', label: 'deny' }], safe: 'deny'
+    }, { signal: ctrl.signal, timeoutMs: ASK_MS + 5000, onShow: () => { timer = setTimeout(abort, ASK_MS); } }); // ours fires first: a timeout is never stored
+    if (ctrl.signal.aborted) return false;
+    if (choice === 'always' && !screen) remember(origin, names, 'allow');
+    if (choice === 'deny') remember(origin, names, 'deny');
+    if (choice === 'once' && !screen && !wc.isDestroyed()) grantOnce(wc, origin, names);
+    return choice === 'once' || (choice === 'always' && !screen);
+  } finally {
+    clearTimeout(timer);
+    if (!wc.isDestroyed()) { wc.removeListener('destroyed', abort); wc.removeListener('did-start-navigation', nav); }
+  }
+}
+
+/** Origin of the top page in wc, or null. */
+function topOrigin(wc) { try { return wc && !wc.isDestroyed() ? new URL(wc.getURL()).origin : null; } catch { return null; } }
+
+/** Session hook (request, check and display-media handlers), IPC (settings): permissions:list, permissions:revoke. */
+function register(ctx) {
+  load(ctx.userData);
+  // A display-capture request that the request handler just allowed is not asked again by the display-media handler.
+  const displayOk = new Map(); // webContents id -> { origin, until }
+
+  require('./spaces').onSession(ses => {
+    ses.setPermissionRequestHandler((wc, permission, callback, details = {}) => {
+      if (SILENT.has(permission)) return callback(true);
+      const names = namesFor(permission, details.mediaTypes);
+      let origin = null;
+      try { origin = askableOrigin(details.securityOrigin || details.requestingUrl || wc.getURL()); } catch {}
+      if (!names.length || !origin) return callback(false);
+      if (details.isMainFrame === false && origin !== topOrigin(wc)) return callback(false); // cross-origin iframe
+      request(ctx, { origin, names, wc }).then(ok => {
+        if (ok && names.includes('display-capture') && wc && !wc.isDestroyed()) displayOk.set(wc.id, { origin, until: Date.now() + 10000 });
+        callback(ok);
+      }, () => callback(false));
+    });
+
+    ses.setPermissionCheckHandler((wc, permission, requestingOrigin, details = {}) => {
+      if (SILENT.has(permission)) return true;
+      const names = namesFor(permission, details.mediaType ? [details.mediaType] : []);
+      const origin = askableOrigin(details.securityOrigin || requestingOrigin || '');
+      if (!names.length || !origin) return false;
+      if (details.isMainFrame === false && details.embeddingOrigin && askableOrigin(details.embeddingOrigin) !== origin) return false;
+      const verdict = decide(origins.get(origin), names);
+      if (verdict !== 'ask') return verdict === 'allow';
+      return hasOnce(wc, origin, names) || names.every(n => ASK_FIRST.has(n));
+    });
+
+    // getDisplayMedia: the first screen when allowed, never the system picker.
+    ses.setDisplayMediaRequestHandler((req, callback) => {
+      const deny = () => { try { callback(null); } catch {} };
+      const frame = req.frame;
+      const origin = askableOrigin(req.securityOrigin || (frame && frame.url) || '');
+      if (!frame || !origin) return deny();
+      let wc = null;
+      try { wc = require('electron').webContents.fromFrame(frame); } catch {}
+      if (frame.top && frame !== frame.top && askableOrigin(frame.top.url) !== origin) return deny(); // cross-origin iframe
+      const pre = wc && displayOk.get(wc.id);
+      if (wc) displayOk.delete(wc.id);
+      const asked = pre && pre.origin === origin && pre.until > Date.now() ? Promise.resolve(true) : request(ctx, { origin, names: ['display-capture'], wc });
+      asked.then(async ok => {
+        if (!ok) return deny();
+        const sources = await require('electron').desktopCapturer.getSources({ types: ['screen'] });
+        if (!sources.length) return deny();
+        try { callback({ video: sources[0] }); } catch {}
+      }).catch(deny);
+    });
+  });
+
+  ctx.handle('permissions:list', () => ({ ok: true, origins: Object.fromEntries([...origins].map(([o, d]) => [o, { ...d }])) }), 'settings');
+  ctx.handle('permissions:revoke', ({ origin, permission }) => {
+    const o = typeof origin === 'string' && origin.length <= 300 ? askableOrigin(origin.trim()) : null;
+    if (!o || (permission !== undefined && !NAMES.includes(permission))) return { ok: false, error: 'bad-input' };
+    const d = origins.get(o);
+    if (!d || (permission !== undefined && !(permission in d))) return { ok: false, error: 'not-found', message: 'that is gone' };
+    if (permission === undefined) origins.delete(o);
+    else { delete d[permission]; if (!Object.keys(d).length) origins.delete(o); }
+    save();
+    return { ok: true };
+  }, 'settings');
+}
+
+module.exports = { NAMES, decide, namesFor, askableOrigin, textFor, register };
+
+// `node permissions.js`: assert-based self-check in a temp dir (no Electron).
+if (require.main === module) {
+  const assert = require('node:assert');
+  const fs = require('node:fs'), os = require('node:os');
+  // decide
+  assert.strictEqual(decide(undefined, ['camera']), 'ask');
+  assert.strictEqual(decide({ camera: 'allow' }, ['camera']), 'allow');
+  assert.strictEqual(decide({ camera: 'allow' }, ['camera', 'microphone']), 'ask');
+  assert.strictEqual(decide({ camera: 'allow', microphone: 'deny' }, ['camera', 'microphone']), 'deny');
+  assert.strictEqual(decide({ camera: 'allow', microphone: 'allow' }, ['camera', 'microphone']), 'allow');
+  assert.strictEqual(decide({ camera: 'allow' }, []), 'deny');
+  // names: prompted ones map, everything else is denied without asking
+  assert.deepStrictEqual(namesFor('media', ['video', 'audio']), ['camera', 'microphone']);
+  assert.deepStrictEqual(namesFor('media', ['audio']), ['microphone']);
+  assert.deepStrictEqual(namesFor('media', []), []);
+  assert.deepStrictEqual(namesFor('media'), []);
+  for (const p of ['geolocation', 'notifications', 'clipboard-read', 'midi', 'display-capture']) assert.deepStrictEqual(namesFor(p), [p]);
+  assert.deepStrictEqual(namesFor('midiSysex'), ['midi']); // what requestMIDIAccess() arrives as now
+  for (const p of ['pointerLock', 'keyboardLock', 'openExternal', 'hid', 'usb', 'serial', 'storage-access', 'idle-detection',
+    'window-management', 'local-fonts', 'fullscreen', 'unknown', 'fileSystem', '__proto__', 'constructor']) assert.deepStrictEqual(namesFor(p), [], p);
+  // origins: https, or http on loopback only
+  assert.strictEqual(askableOrigin('https://Meet.Example/room?x=1'), 'https://meet.example');
+  assert.strictEqual(askableOrigin('https://meet.example/'), 'https://meet.example');
+  for (const u of ['http://localhost:3000/a', 'http://127.0.0.1/', 'http://[::1]:8080/']) assert.ok(askableOrigin(u), u);
+  for (const u of ['http://example.com/', 'http://192.168.1.2/', 'file:///x/road.html', 'data:text/html,x', 'null', '', 'chrome://gpu']) assert.strictEqual(askableOrigin(u), null, u);
+  assert.strictEqual(textFor(['camera', 'microphone']), 'wants to use your camera and microphone');
+  assert.strictEqual(textFor(['microphone']), 'wants to use your microphone');
+  assert.strictEqual(textFor(['geolocation']), 'wants to know your location');
+
+  (async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-perm-'));
+    try {
+      const f = path.join(dir, 'permissions.json');
+      fs.writeFileSync(f, JSON.stringify({ v: 1, origins: {
+        'https://ok.example': { camera: 'allow', bogus: 'allow', microphone: 'maybe', 'display-capture': 'allow' },
+        'http://plain.example': { camera: 'allow' }, 'https://x.example/': { camera: 'allow' }, 'https://empty.example': {}
+      } }));
+      // fake ctx and session: drive the real handlers
+      const h = {}, asked = [];
+      let answer = 'deny';
+      const ctx = { userData: dir, handle: (ch, fn) => { h[ch] = fn; },
+        prompt: async req => { asked.push(req); return answer; } };
+      const ses = {};
+      for (const k of ['setPermissionRequestHandler', 'setPermissionCheckHandler', 'setDisplayMediaRequestHandler']) ses[k] = fn => { ses[k] = fn; };
+      require('./spaces').onSession = fn => fn(ses, 'home');
+      register(ctx);
+      assert.deepStrictEqual(h['permissions:list']({}).origins, { 'https://ok.example': { camera: 'allow' } }); // bad shapes dropped
+      const req = ses.setPermissionRequestHandler, check = ses.setPermissionCheckHandler;
+      const tabEars = {};
+      const wc = { id: 7, isDestroyed: () => false, getURL: () => 'https://meet.example/room', once(ev, fn) { tabEars[ev] = fn; }, on(ev, fn) { tabEars[ev] = fn; }, removeListener() {} };
+      const ask = (perm, details) => new Promise(r => req(wc, perm, r, details));
+      // silent, unlisted, non-https and cross-origin-iframe requests never ask
+      assert.strictEqual(await ask('fullscreen', {}), true);
+      assert.strictEqual(await ask('hid', { requestingUrl: 'https://meet.example/' }), false);
+      assert.strictEqual(await ask('geolocation', { requestingUrl: 'http://meet.example/' }), false);
+      assert.strictEqual(await ask('geolocation', { requestingUrl: 'https://ads.example/', isMainFrame: false }), false);
+      assert.strictEqual(asked.length, 0);
+      // deny is remembered and then answered without asking
+      assert.strictEqual(await ask('media', { mediaTypes: ['video', 'audio'], securityOrigin: 'https://meet.example/', isMainFrame: true }), false);
+      assert.deepStrictEqual(asked.map(a => [a.kind, a.origin, a.text, a.safe, a.choices.map(c => c.id).join()]),
+        [['permission', 'meet.example', 'wants to use your camera and microphone', 'deny', 'once,always,deny']]);
+      assert.strictEqual(await ask('media', { mediaTypes: ['video'], securityOrigin: 'https://meet.example/', isMainFrame: true }), false);
+      assert.strictEqual(asked.length, 1);
+      // before any decision: notifications read "no"; camera, microphone and location read "yes" (still asked on request)
+      assert.strictEqual(check(wc, 'notifications', 'https://news2.example', { isMainFrame: true }), false);
+      assert.strictEqual(check(wc, 'media', 'https://cam.example', { mediaType: 'video', isMainFrame: true }), true);
+      assert.strictEqual(check(wc, 'geolocation', 'https://maps.example', { isMainFrame: true }), true);
+      assert.strictEqual(check(wc, 'media', 'https://meet.example', { mediaType: 'video', isMainFrame: true }), false, 'a stored deny reads no');
+      // once allows and stores nothing, but holds for that tab on that origin until it leaves it
+      answer = 'once';
+      assert.strictEqual(await ask('notifications', { requestingUrl: 'https://maps.example/', isMainFrame: true }), true);
+      assert.strictEqual(h['permissions:list']({}).origins['https://maps.example'], undefined);
+      assert.strictEqual(check(wc, 'notifications', 'https://maps.example', { isMainFrame: true }), true);
+      assert.strictEqual(check({ ...wc, id: 8 }, 'notifications', 'https://maps.example', { isMainFrame: true }), false, 'another tab');
+      const n1 = asked.length;
+      assert.strictEqual(await ask('notifications', { requestingUrl: 'https://maps.example/', isMainFrame: true }), true);
+      assert.strictEqual(asked.length, n1, 'not asked again in the same tab');
+      tabEars['did-navigate']({}, 'https://maps.example/other');
+      assert.strictEqual(check(wc, 'notifications', 'https://maps.example', { isMainFrame: true }), true, 'same origin keeps it');
+      tabEars['did-navigate']({}, 'https://elsewhere.example/');
+      assert.strictEqual(check(wc, 'notifications', 'https://maps.example', { isMainFrame: true }), false, 'leaving the origin ends it');
+      // screen sharing: only "allow once" or "deny", asked every time, never remembered (an old stored allow was dropped)
+      const sh = () => ask('display-capture', { requestingUrl: 'https://ok.example/', isMainFrame: true });
+      assert.strictEqual(await sh(), true);
+      assert.strictEqual(asked.at(-1).choices.map(c => c.id).join(), 'once,deny');
+      assert.strictEqual(await sh(), true); assert.strictEqual(asked.length, n1 + 2, 'asked again');
+      answer = 'always';
+      assert.strictEqual(await sh(), false, 'always is not on offer for the screen');
+      assert.ok(!('display-capture' in h['permissions:list']({}).origins['https://ok.example']));
+      assert.strictEqual(await ask('geolocation', { requestingUrl: 'https://maps.example/', isMainFrame: true }), true);
+      assert.strictEqual(check(wc, 'geolocation', 'https://maps.example', { isMainFrame: true }), true);
+      assert.strictEqual(check(wc, 'geolocation', 'https://maps.example', { isMainFrame: false, embeddingOrigin: 'https://evil.example' }), false);
+      assert.strictEqual(check(wc, 'media', 'https://ok.example', { mediaType: 'video', isMainFrame: true }), true);
+      assert.strictEqual(check(wc, 'media', 'https://ok.example', { mediaType: 'audio', isMainFrame: true }), true); // undecided: asked on request
+      assert.strictEqual(check(null, 'clipboard-sanitized-write', '', {}), true);
+      assert.strictEqual(check(null, 'hid', 'https://ok.example', {}), false);
+      // persisted 0600; a fresh load sees the same decisions
+      assert.strictEqual(fs.statSync(f).mode & 0o777, 0o600);
+      assert.deepStrictEqual(JSON.parse(fs.readFileSync(f, 'utf8')).origins['https://meet.example'], { camera: 'deny', microphone: 'deny' });
+      load(dir);
+      assert.strictEqual(decide(origins.get('https://maps.example'), ['geolocation']), 'allow');
+      // a closed tab is never asked; a timeout, a navigation or a closed tab during the card denies once and stores nothing
+      const n = asked.length;
+      const dead = { ...wc, isDestroyed: () => true };
+      assert.strictEqual(await new Promise(r => req(dead, 'notifications', r, { requestingUrl: 'https://news.example/', isMainFrame: true })), false);
+      assert.strictEqual(asked.length, n);
+      const ears = {};
+      const leaving = { ...wc, once: (ev, fn) => { ears[ev] = fn; }, on: (ev, fn) => { ears[ev] = fn; } };
+      ctx.prompt = (r, { signal }) => new Promise(res => { asked.push(r); signal.addEventListener('abort', () => res(r.safe)); });
+      const pending = new Promise(r => req(leaving, 'notifications', r, { requestingUrl: 'https://news.example/', isMainFrame: true }));
+      ears['did-start-navigation']({ isMainFrame: true, isSameDocument: true }); // pushState: the card stays
+      ears['did-start-navigation']({ isMainFrame: false, isSameDocument: false }); // an iframe: the card stays
+      assert.strictEqual(asked.length, n + 1);
+      ears['did-start-navigation']({ isMainFrame: true, isSameDocument: false });
+      assert.strictEqual(await pending, false);
+      assert.strictEqual(h['permissions:list']({}).origins['https://news.example'], undefined);
+      // revoke one decision, then the whole origin; bad input and unknown origins
+      assert.deepStrictEqual(h['permissions:revoke']({ origin: 'https://meet.example', permission: 'camera' }), { ok: true });
+      assert.deepStrictEqual(h['permissions:list']({}).origins['https://meet.example'], { microphone: 'deny' });
+      assert.deepStrictEqual(h['permissions:revoke']({ origin: 'https://meet.example/' }), { ok: true });
+      assert.strictEqual(h['permissions:list']({}).origins['https://meet.example'], undefined);
+      assert.strictEqual(h['permissions:revoke']({ origin: 'https://meet.example' }).error, 'not-found');
+      for (const p of [{}, { origin: 3 }, { origin: 'http://plain.example' }, { origin: 'https://ok.example', permission: 'usb' }]) {
+        assert.strictEqual(h['permissions:revoke'](p).error, 'bad-input', JSON.stringify(p));
+      }
+      // the cap drops the oldest origin
+      for (let i = 0; i < MAX_ORIGINS + 3; i++) remember(`https://o${i}.example`, ['midi'], 'deny');
+      assert.strictEqual(origins.size, MAX_ORIGINS);
+      assert.ok(!origins.has('https://o2.example') && origins.has('https://o3.example'));
+      // a corrupt file is moved aside and the store starts empty
+      fs.writeFileSync(f, '{nope');
+      load(dir);
+      assert.strictEqual(origins.size, 0); assert.ok(fs.existsSync(f + '.bad'));
+      console.log('permissions self-check ok');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  })().catch(e => { console.error(e); process.exit(1); });
+}

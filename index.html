@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dot Browser Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Doto:wght@700;900&family=Geist:wght@400;500;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #09090a; --fg: #ecebe6; --muted: #8b8982;
+    --line: rgba(255,255,255,.08); --line-strong: rgba(255,255,255,.14);
+    --panel: rgba(16,16,18,.55); --panel-strong: rgba(14,14,16,.74);
+    --hover: rgba(255,255,255,.06); --grid: rgba(255,255,255,.07); --menu: rgba(14,14,16,.97);
+    --accent: #ff6a2b; --glow: .6;
+    --mono: "Geist Mono", ui-monospace, Menlo, monospace;
+    --sans: Geist, system-ui, -apple-system, sans-serif;
+  }
+  :root[data-theme="light"] {
+    --bg: #eeebe3; --fg: #1b1a17; --muted: #6f6c64;
+    --line: rgba(0,0,0,.1); --line-strong: rgba(0,0,0,.16);
+    --panel: rgba(250,248,243,.6); --panel-strong: rgba(250,248,243,.82);
+    --hover: rgba(0,0,0,.05); --grid: rgba(0,0,0,.08); --menu: rgba(250,248,243,.97);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--fg); font: 14px/1.45 var(--sans); overflow: hidden; }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 1.5px solid var(--accent); outline-offset: 2px; }
+
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #glow { filter: blur(6px); opacity: var(--glow); mix-blend-mode: screen; }
+  [data-theme="light"] #glow { display: none; }
+
+  .fade { opacity: 0; transition: opacity .7s ease; }
+  .ready .fade { opacity: 1; }
+
+  /* frame */
+  .chrome { position: fixed; top: 0; left: 0; right: 0; z-index: 3; padding: 10px 14px 0; display: grid; gap: 10px; }
+  .topbar { display: flex; align-items: center; gap: 14px; height: 34px; }
+  .lights { display: flex; gap: 7px; }
+  .lights i { width: 11px; height: 11px; border-radius: 50%; background: var(--line-strong); }
+  .nav { display: flex; gap: 2px; }
+  .nav button { width: 28px; height: 28px; border: 0; background: none; border-radius: 7px; color: var(--muted); cursor: pointer; font-size: 18px; line-height: 1; }
+  .nav button:hover { background: var(--hover); color: var(--fg); }
+  .url { flex: 1; max-width: 620px; margin: 0 auto; height: 32px; display: flex; align-items: center; gap: 9px; padding: 0 12px;
+         border-radius: 9px; background: var(--panel); border: 1px solid var(--line); backdrop-filter: blur(14px); }
+  .url input { flex: 1; border: 0; background: none; outline: none; font: 12.5px var(--mono); color: var(--fg); }
+  .url input::placeholder { color: var(--muted); }
+  .led { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  .spacer { width: 120px; }
+
+  .term { position: relative; width: 100%; max-width: 760px; margin: 0 auto; height: 46px; display: flex; align-items: center; gap: 10px;
+          padding: 0 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--panel-strong);
+          backdrop-filter: blur(18px) saturate(1.2); font: 14px var(--mono); }
+  .term .prompt { color: var(--accent); font-weight: 500; }
+  .term input { flex: 1; border: 0; background: none; outline: none; caret-color: var(--accent); }
+  .term input::placeholder { color: var(--muted); }
+  .term kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-strong); border-radius: 5px; padding: 1px 6px; }
+  #menu { position: absolute; top: calc(100% + 6px); left: 0; right: 0; margin: 0; padding: 6px; list-style: none;
+          border-radius: 12px; border: 1px solid var(--line-strong); background: var(--menu); }
+  #menu li { display: flex; justify-content: space-between; gap: 16px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+  #menu li span:last-child { color: var(--muted); font-family: var(--sans); font-size: 13px; }
+  #menu li[aria-selected="true"] { background: var(--hover); }
+  #menu li[aria-selected="true"] span:first-child { color: var(--accent); }
+  .echo { width: 100%; max-width: 760px; margin: 0 auto; min-height: 18px; padding-left: 16px; font: 12px var(--mono); color: var(--muted); }
+
+  /* dashboard */
+  .dash { position: fixed; inset: 150px 32px 32px; z-index: 2; display: grid; grid-template-rows: auto 1fr auto; pointer-events: none; }
+  .clock { font: 900 clamp(64px, 10.5vw, 164px)/.9 Doto, var(--mono); letter-spacing: -.01em; }
+  .clock .colon { transition: opacity .2s; }
+  .meta { margin-top: 10px; display: flex; gap: 14px; font: 12px var(--mono); text-transform: uppercase; letter-spacing: .12em; color: var(--muted); }
+  .meta b { color: var(--accent); font-weight: 500; }
+  .widgets { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; max-width: 980px; pointer-events: auto; }
+  .w { padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); backdrop-filter: blur(14px); }
+  .w h3 { margin: 0 0 8px; display: flex; align-items: center; gap: 8px; font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .12em; color: var(--muted); }
+  .w h3::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+  .w ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+  .w b { font: 500 12.5px var(--mono); color: var(--accent); margin-right: 8px; }
+  .w .big { font: 900 44px/1 Doto, var(--mono); }
+
+  /* art controls */
+  #tweak { position: fixed; right: 16px; bottom: 16px; z-index: 4; width: 268px; padding: 14px; display: grid; gap: 12px;
+           border-radius: 14px; border: 1px solid var(--line-strong); background: var(--panel-strong); backdrop-filter: blur(18px); font-size: 12.5px; }
+  #tweak[hidden] { display: none; }
+  #tweak h2 { margin: 0; font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .12em; color: var(--muted); display: flex; justify-content: space-between; }
+  #tweak h2 button { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0; }
+  .seg { display: flex; gap: 4px; flex-wrap: wrap; }
+  .seg button { flex: 1; padding: 5px 6px; border-radius: 7px; border: 1px solid var(--line); background: none; cursor: pointer; font: 11.5px var(--mono); }
+  .seg button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  .row { display: grid; gap: 4px; }
+  .row label { display: flex; justify-content: space-between; color: var(--muted); font-family: var(--mono); font-size: 11.5px; }
+  .row input[type=range] { width: 100%; accent-color: var(--accent); }
+  .swatches { display: flex; gap: 8px; }
+  .swatches button { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+  .swatches button[aria-pressed="true"] { border-color: var(--fg); }
+  .file { font: 11.5px var(--mono); color: var(--muted); }
+  .file input { display: block; margin-top: 6px; width: 100%; font-size: 11px; }
+
+  #bootlog { position: fixed; left: 32px; bottom: 28px; z-index: 5; margin: 0; font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre; transition: opacity .5s; }
+  body.dropping::after { content: "drop PNG layers  ·  file names sort far → near  ·  white = lit, transparent = see-through";
+    position: fixed; inset: 12px; z-index: 9; display: grid; place-items: center; border: 1.5px dashed var(--accent); border-radius: 16px;
+    background: rgba(0,0,0,.45); font: 13px var(--mono); color: var(--fg); }
+  @media (prefers-reduced-motion: reduce) { .fade { transition: none; } }
+</style>
+</head>
+<body>
+<canvas id="art" aria-hidden="true"></canvas>
+<canvas id="glow" aria-hidden="true"></canvas>
+
+<div class="chrome fade">
+  <header class="topbar">
+    <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="nav"><button aria-label="Back">‹</button><button aria-label="Forward">›</button></div>
+    <label class="url"><span class="led" aria-hidden="true"></span><input id="url" placeholder="Search or enter address" aria-label="Address"></label>
+    <div class="spacer"></div>
+  </header>
+  <div class="term">
+    <span class="prompt" aria-hidden="true">›</span>
+    <input id="cmd" placeholder="type / for commands, or ask anything" aria-label="Command" autocomplete="off" spellcheck="false"
+           role="combobox" aria-controls="menu" aria-expanded="false">
+    <kbd aria-hidden="true">/</kbd>
+    <ul id="menu" role="listbox" hidden></ul>
+  </div>
+  <div id="echo" class="echo" aria-live="polite"></div>
+</div>
+
+<main id="dash" class="dash fade">
+  <section>
+    <div class="clock" id="clock">00<span class="colon">:</span>00</div>
+    <div class="meta"><b id="dashName">/home</b><span id="date"></span></div>
+  </section>
+  <div></div>
+  <section class="widgets" id="widgets"></section>
+</main>
+
+<aside id="tweak" hidden aria-label="Art controls">
+  <h2>art controls <button id="closeTweak" aria-label="Close art controls">✕</button></h2>
+  <div class="seg" id="sceneSeg"></div>
+  <div class="seg" id="modeSeg">
+    <button data-mode="fixed">fixed grid</button><button data-mode="sliding">sliding layers</button>
+  </div>
+  <div class="row"><label for="spacing">dot spacing <span id="spacingV"></span></label><input id="spacing" type="range" min="5" max="18" step="1"></div>
+  <div class="row"><label for="parallax">parallax <span id="parallaxV"></span></label><input id="parallax" type="range" min="0" max="60" step="1"></div>
+  <div class="row"><label for="glowR">glow <span id="glowRV"></span></label><input id="glowR" type="range" min="0" max="1" step="0.05"></div>
+  <div class="seg"><button id="gridBtn">LED base grid</button><button id="themeBtn">light / dark</button></div>
+  <div class="swatches" id="swatches"></div>
+  <label class="file">your art: PNG layers (or drag onto the window)<input id="files" type="file" accept="image/*" multiple></label>
+</aside>
+
+<pre id="bootlog" aria-hidden="true"></pre>
+
+<script>
+const BRAND = 'dotbrowser'; // placeholder name
+const TAU = Math.PI * 2;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $ = s => document.querySelector(s);
+const art = $('#art'), glow = $('#glow');
+const ctx = art.getContext('2d'), gctx = glow.getContext('2d');
+const root = document.documentElement;
+const S = { scene: 'terrain', mode: 'fixed', spacing: 9, parallax: 26, glow: 0.6, grid: true, accent: '#ff6a2b', theme: 'dark' };
+const ACCENTS = ['#ff6a2b', '#6dff8b', '#7cc8ff', '#f2efe8'];
+let W = 0, H = 0, dpr = 1, layers = [], gridCanvas = null;
+
+// ---------- noise ----------
+const hash = n => { n = Math.sin(n * 127.1) * 43758.5453; return n - Math.floor(n); };
+const hash2 = (x, y) => hash(x * 57.3 + y * 311.7);
+function noise1(x) { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return hash(i) * (1 - u) + hash(i + 1) * u; }
+const fbm1 = x => noise1(x) * .6 + noise1(x * 2.1 + 5) * .28 + noise1(x * 4.3 + 11) * .12;
+function noise2(x, y) {
+  const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+  return (hash2(i, j) * (1 - ux) + hash2(i + 1, j) * ux) * (1 - uy) + (hash2(i, j + 1) * (1 - ux) + hash2(i + 1, j + 1) * ux) * uy;
+}
+
+// ---------- layers: sample(x, y, t) sets C (coverage 0..1) and T (brightness 0..1) ----------
+let C = 0, T = 0;
+const stars = () => ({ depth: .05, sample(x, y, t) {
+  const cs = 44, i = Math.floor(x / cs), j = Math.floor(y / cs), h = hash2(i, j);
+  const px = (i + .2 + .6 * hash(h * 91)) * cs, py = (j + .2 + .6 * hash(h * 37)) * cs; // one star per cell, jittered
+  if (h > .55 && y < H * .75 && Math.abs(x - px) < S.spacing / 2 && Math.abs(y - py) < S.spacing / 2) { C = 1; T = .15 + .45 * (.5 + .5 * Math.sin(t * 1.5 + h * 60)); } else C = 0;
+}});
+const moon = depth => ({ depth, sample(x, y) {
+  const r = H * .12, dx = (x - W * .7) / r, dy = (y - H * .3) / r, d = Math.hypot(dx, dy);
+  if (d < 1) { const nz = Math.sqrt(1 - d * d); C = 1; T = .12 + .88 * Math.max(0, -.55 * dx - .35 * dy + .76 * nz); }
+  else if (d < 1.9) { C = 1; T = .16 * ((1.9 - d) / .9) ** 2; } else C = 0;
+}});
+const ridge = (depth, base, amp, freq, seed, crest, body) => ({ depth, sample(x, y) {
+  const h = H * (base - amp * fbm1(x * freq + seed));
+  if (y < h) { C = 0; return; }
+  C = 1; const d = y - h;
+  T = d < S.spacing * 1.2 ? crest : body + (crest * .5 - body) * Math.max(0, 1 - d / (H * .2));
+}});
+const orbGeo = () => ({ cx: W * .5, cy: H * .56, r: Math.min(W, H) * .3 });
+const orb = depth => ({ depth, sample(x, y, t) {
+  const { cx, cy, r } = orbGeo(), dx = (x - cx) / r, dy = (y - cy) / r, d2 = dx * dx + dy * dy;
+  if (d2 >= 1) { const d = Math.sqrt(d2); if (d < 1.25) { C = 1; T = .12 * (1 - (d - 1) / .25); } else C = 0; return; }
+  const nz = Math.sqrt(1 - d2), lon = Math.atan2(dx, nz) + t * .12, lat = Math.asin(dy);
+  const land = noise2(lon * 2.2 + 10, lat * 3.1) * .65 + noise2(lon * 5 + 3, lat * 6) * .35;
+  C = 1; T = Math.max(.06, -.45 * dx - .35 * dy + .82 * nz) * (land > .55 ? 1 : .3);
+}});
+const satellite = depth => ({ depth, sample(x, y, t) {
+  const { cx, cy, r: R } = orbGeo(), a = t * .4, s = Math.min(W, H);
+  const px = cx + Math.cos(a) * s * .44, py = cy + Math.sin(a) * s * .12, r = s * .025;
+  const behind = Math.sin(a) < 0 && Math.hypot(x - cx, y - cy) < R;
+  if (!behind && Math.hypot(x - px, y - py) < r) { C = 1; T = .95; } else C = 0;
+}});
+const wave = (i, n) => { const depth = .15 + .8 * i / (n - 1); return { depth, sample(x, y, t) {
+  const y0 = H * (.3 + .6 * i / (n - 1)), u = (x - W * .5) / (W * .3), env = Math.exp(-u * u * 1.6);
+  const h = y0 - H * .12 * env * (noise1(x * .012 + i * 7.3 + t * .35) * .7 + noise1(x * .03 + i * 3.1 - t * .2) * .3);
+  if (y < h) { C = 0; return; }
+  C = 1; T = y - h < S.spacing * 1.1 ? .35 + .6 * depth : 0;
+}}; };
+
+// terrain flyover: rows of a heightfield in perspective, scrolling toward the camera
+let SX = 0, SY = 0; // current parallax shift, for scenes that do their own per-row parallax
+const terrain = () => { const N = 26, zN = 1, zF = 14, step = (zF - zN) / N, camH = 1.6, hMax = 1.2; return { depth: 0, sample(x, y, t) {
+  const fl = H * .55, horizon = H * .44 - SY * .4, travel = t * .8, ph = travel % step;
+  if (y < horizon + (camH - hMax) * fl / zF) { C = 0; return; }
+  for (let i = 0; i < N; i++) { // near → far: the first row whose crest sits above y is the visible surface
+    const z = zN + (i + 1) * step - ph;
+    if (y < horizon + (camH - hMax) * fl / z) continue; // this row can't reach y, skip the noise
+    const wx = (x - W * .5 - SX * 2 / z) * z / fl, wz = z + travel - ph;
+    let h = noise2(wx * .35 + 50, wz * .35) * .7 + noise2(wx * .9 + 5, wz * .9) * .3;
+    h *= hMax * (.25 + .75 * Math.min(1, Math.abs(wx) / 2.5)); // a low valley down the middle to fly through
+    const crest = horizon + (camH - h) * fl / z;
+    if (y < crest) continue;
+    const fog = 1 - (z - zN) / (zF - zN), fadeIn = Math.min(1, (zF - z) / step);
+    C = 1; T = y - crest < S.spacing ? (.15 + .85 * fog ** 1.3) * fadeIn : 0; return;
+  }
+  C = 0;
+}}; };
+const haze = () => ({ depth: .1, sample(x, y) {
+  const hz = H * .44 - SY * .4, d = (hz - y) / (H * .1);
+  if (d > 0 && d < 1) { C = 1; T = .1 * (1 - d); } else C = 0;
+}});
+
+// topographic map: contour lines of a slowly shifting heightfield
+const topo = () => ({ depth: .35, sample(x, y, t) {
+  const s = .0032, L = 14, ht = (px, py) => noise2(px * s, py * s + t * .015) * .7 + noise2(px * s * 2.3 + 7, py * s * 2.3 - t * .01) * .3;
+  const v = ht(x, y) * L, gx = ht(x + 2, y) * L - v, gy = ht(x, y + 2) * L - v;
+  const f = v - Math.floor(v), d = Math.min(f, 1 - f) / Math.max(1e-4, Math.hypot(gx, gy) / 2); // px distance to nearest contour
+  if (d < S.spacing * .55) { C = 1; T = Math.round(v) % 5 === 0 ? .95 : .2 + .4 * v / L; return; }
+  if ((x % 120) < S.spacing * .5 || (y % 120) < S.spacing * .5) { C = 1; T = .08; return; } // map graticule
+  C = 0;
+}});
+const marker = depth => ({ depth, sample(x, y, t) {
+  const d = Math.hypot(x - W * .7, y - H * .46), p = (t * .5) % 1, r = 10 + p * 70;
+  if (d < 8) { C = 1; T = 1; } else if (Math.abs(d - r) < S.spacing * .5) { C = 1; T = .8 * (1 - p); } else C = 0;
+}});
+
+// radar: rings, crosshair, a sweeping beam, and blips that flare when the beam passes
+const radarGeo = () => ({ cx: W * .66, cy: H * .5, R: Math.min(W, H) * .4 });
+const radar = depth => ({ depth, sample(x, y, t) {
+  const { cx, cy, R } = radarGeo(), dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy), half = S.spacing * .5;
+  if (d > R + half) { C = 0; return; }
+  let v = 0;
+  for (let k = 1; k <= 4; k++) if (Math.abs(d - k * R / 4) < half) v = k === 4 ? .35 : .16;
+  if (Math.abs(dx) < half || Math.abs(dy) < half) v = Math.max(v, .1);
+  const behind = ((t * 1.1 - Math.atan2(dy, dx)) % TAU + TAU) % TAU;
+  if (behind < 2.4 && d < R) v = Math.max(v, .85 * Math.exp(-behind * 2));
+  C = v > 0 ? 1 : 0; T = v;
+}});
+const blips = depth => ({ depth, sample(x, y, t) {
+  const { cx, cy, R } = radarGeo(); C = 0;
+  for (let i = 0; i < 7; i++) {
+    const a = hash(i + 1) * TAU + t * .02, r = R * (.2 + .75 * hash(i + 9)), bx = cx + Math.cos(a) * r, by = cy + Math.sin(a) * r;
+    if (Math.hypot(x - bx, y - by) < S.spacing * 1.6) {
+      const since = ((t * 1.1 - a) % TAU + TAU) % TAU;
+      C = 1; T = .15 + .85 * Math.exp(-since * .9); return;
+    }
+  }
+}});
+
+// custom PNG layers: your art, far → near by file name
+let customImgs = [], customData = [], bw = 0, bh = 0;
+function buildCustom() {
+  bw = Math.ceil(W * 1.12); bh = Math.ceil(H * 1.12); // 12% bleed so parallax never shows an edge
+  const oc = document.createElement('canvas'); oc.width = bw; oc.height = bh;
+  const o = oc.getContext('2d', { willReadFrequently: true });
+  customData = customImgs.map(img => {
+    o.clearRect(0, 0, bw, bh);
+    const k = Math.max(bw / img.width, bh / img.height), iw = img.width * k, ih = img.height * k;
+    o.drawImage(img, (bw - iw) / 2, (bh - ih) / 2, iw, ih);
+    return o.getImageData(0, 0, bw, bh).data;
+  });
+}
+const customLayers = () => customData.map((d, i, all) => ({
+  depth: all.length === 1 ? .5 : .08 + .84 * i / (all.length - 1),
+  sample(x, y) {
+    const ix = (x + (bw - W) / 2) | 0, iy = (y + (bh - H) / 2) | 0;
+    if (ix < 0 || iy < 0 || ix >= bw || iy >= bh) { C = 0; return; }
+    const p = (iy * bw + ix) * 4;
+    C = d[p + 3] / 255; T = (.2126 * d[p] + .7152 * d[p + 1] + .0722 * d[p + 2]) / 255;
+  }
+}));
+
+const SCENES = {
+  terrain: () => [stars(), haze(), terrain()],
+  topo: () => [topo(), marker(.8)],
+  radar: () => [radar(.3), blips(.65)],
+  ridge: () => [stars(), moon(.12), ridge(.3, .58, .12, .0022, 3, .42, .1), ridge(.55, .7, .12, .0035, 9, .62, .07), ridge(.9, .86, .09, .005, 17, .95, .03)],
+  orb: () => [stars(), orb(.45), satellite(.85)],
+  tide: () => Array.from({ length: 12 }, (_, i) => wave(i, 12)),
+  custom: () => customLayers(),
+};
+
+// ---------- render ----------
+const buckets = Array.from({ length: 9 }, () => []);
+function flush(maxR, alpha) {
+  for (let k = 1; k <= 8; k++) {
+    const b = buckets[k]; if (!b.length) continue;
+    const r = maxR * Math.sqrt(k / 8);
+    ctx.globalAlpha = alpha * (.3 + .7 * k / 8);
+    ctx.beginPath();
+    for (let n = 0; n < b.length; n += 2) { ctx.moveTo(b[n] + r, b[n + 1]); ctx.arc(b[n], b[n + 1], r, 0, TAU); }
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawFixed(t, sx, sy, sp, maxR, alpha) {
+  buckets.forEach(b => b.length = 0);
+  for (let y = sp / 2; y < H + sp; y += sp) for (let x = sp / 2; x < W + sp; x += sp) {
+    let v = 0;
+    for (const L of layers) { L.sample(x - sx * L.depth, y - sy * L.depth, t); if (C > 0) v = v * (1 - C) + T * C; }
+    const k = Math.round(Math.min(1, v) * 8); if (k > 0) buckets[k].push(x, y);
+  }
+  flush(maxR, alpha);
+}
+function drawSliding(t, sx, sy, sp, maxR, alpha) {
+  layers.forEach((L, li) => {
+    buckets.forEach(b => b.length = 0);
+    const dx = sx * L.depth, dy = sy * L.depth, gx = ((dx % sp) + sp) % sp, gy = ((dy % sp) + sp) % sp;
+    for (let y = gy - sp / 2; y < H + sp; y += sp) for (let x = gx - sp / 2; x < W + sp; x += sp) {
+      L.sample(x - dx, y - dy, t); if (C < .5) continue;
+      const v = T; let hidden = false;
+      // shortcut: only checks the next 4 nearer layers for occlusion; fine for ≤5-layer art, raise if dots leak through
+      for (let m = li + 1; m < Math.min(layers.length, li + 5) && !hidden; m++) {
+        const M = layers[m]; M.sample(x - sx * M.depth, y - sy * M.depth, t); hidden = C > .5;
+      }
+      const k = Math.round(Math.min(1, v) * 8); if (!hidden && k > 0) buckets[k].push(x, y);
+    }
+    flush(maxR * (.55 + .45 * L.depth), alpha * (.45 + .55 * L.depth));
+  });
+}
+function buildGrid() {
+  gridCanvas = document.createElement('canvas'); gridCanvas.width = W * dpr; gridCanvas.height = H * dpr;
+  const g = gridCanvas.getContext('2d'); g.scale(dpr, dpr);
+  g.fillStyle = getComputedStyle(root).getPropertyValue('--grid'); g.beginPath();
+  const sp = S.spacing;
+  for (let y = sp / 2; y < H; y += sp) for (let x = sp / 2; x < W; x += sp) { g.moveTo(x + .8, y); g.arc(x, y, .8, 0, TAU); }
+  g.fill();
+}
+function resize() {
+  W = innerWidth; H = innerHeight; dpr = Math.min(devicePixelRatio || 1, 2);
+  art.width = W * dpr; art.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  glow.width = W / 2; glow.height = H / 2;
+  buildGrid(); if (customImgs.length) buildCustom();
+  layers = SCENES[S.scene]();
+}
+
+// ---------- boot ----------
+let boot = null, sceneAlpha = 1;
+const BOOTLOG = [`› ${BRAND} 0.1 — cold start`, '› restoring 3 spaces ........ ok', '› agent link ................ standby', '› painting /home ............ ok'];
+async function startBoot() {
+  if (reduce) { document.body.classList.add('ready'); return; }
+  document.body.classList.remove('ready'); sceneAlpha = 0;
+  await document.fonts.load('700 100px Geist').catch(() => {});
+  const oc = document.createElement('canvas'); oc.width = W; oc.height = H;
+  const o = oc.getContext('2d', { willReadFrequently: true });
+  let size = 200; o.font = `700 ${size}px Geist, system-ui, sans-serif`;
+  size = Math.min(size * W * .7 / o.measureText(BRAND).width, H * .28);
+  o.font = `700 ${size}px Geist, system-ui, sans-serif`; o.textAlign = 'center'; o.textBaseline = 'middle';
+  o.fillText(BRAND, W / 2, H * .47);
+  const data = o.getImageData(0, 0, W, H).data, sp = S.spacing, pts = [];
+  for (let y = sp / 2; y < H; y += sp) for (let x = sp / 2; x < W; x += sp)
+    if (data[((y | 0) * W + (x | 0)) * 4 + 3] > 128) pts.push({ x, y, sx: Math.random() * W, sy: Math.random() * H, d: Math.random() * .35 });
+  boot = { pts, start: performance.now() };
+  const log = $('#bootlog'), text = BOOTLOG.join('\n'); log.style.opacity = 1; log.textContent = '';
+  let i = 0; const typer = setInterval(() => { log.textContent = text.slice(0, i += 3); if (i >= text.length) clearInterval(typer); }, 16);
+}
+function drawBoot(now, maxR) {
+  const e = (now - boot.start) / 1000, ease = p => 1 - (1 - p) ** 3;
+  sceneAlpha = Math.min(1, Math.max(0, (e - 1.9) / .8));
+  if (e > 2.0) { document.body.classList.add('ready'); $('#bootlog').style.opacity = 0; }
+  if (e > 2.7) { boot = null; return; }
+  const a = e < 2 ? 1 : 1 - (e - 2) / .6, scatter = e > 2 ? (e - 2) * 40 : 0;
+  ctx.globalAlpha = Math.max(0, a); ctx.beginPath();
+  for (const p of boot.pts) {
+    const k = ease(Math.min(1, Math.max(0, (e - p.d) / .9)));
+    const x = p.sx + (p.x - p.sx) * k + (p.x - W / 2) * scatter * .004, y = p.sy + (p.y - p.sy) * k - scatter * .3;
+    ctx.moveTo(x + maxR * .85, y); ctx.arc(x, y, maxR * .85, 0, TAU);
+  }
+  ctx.fill(); ctx.globalAlpha = 1;
+}
+const skipBoot = () => { if (boot) boot.start = performance.now() - 2000; };
+
+// ---------- loop ----------
+let ox = 0, oy = 0, mx = 0, my = 0;
+const t0 = performance.now();
+function frame(now) {
+  const t = reduce ? 0 : (now - t0) / 1000;
+  const tx = mx + (reduce ? 0 : Math.sin(t * .21) * .12), ty = my + (reduce ? 0 : Math.cos(t * .17) * .08);
+  ox += (tx - ox) * .06; oy += (ty - oy) * .06;
+  const P = reduce ? 0 : S.parallax, sx = -ox * P, sy = -oy * P, sp = S.spacing, maxR = sp * .46;
+  SX = sx; SY = sy;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = S.theme === 'light' ? '#22201c' : S.accent;
+  if (sceneAlpha > 0) (S.mode === 'fixed' ? drawFixed : drawSliding)(t, sx, sy, sp, maxR, sceneAlpha);
+  if (boot) drawBoot(now, maxR);
+  gctx.clearRect(0, 0, glow.width, glow.height); gctx.drawImage(art, 0, 0, glow.width, glow.height);
+  if (S.grid) { ctx.globalCompositeOperation = 'destination-over'; ctx.drawImage(gridCanvas, 0, 0, W, H); ctx.globalCompositeOperation = 'source-over'; }
+  requestAnimationFrame(frame);
+}
+
+// ---------- dashboards ----------
+const DASHES = {
+  home: [
+    { title: 'Today', body: '<ul><li><b>10:00</b>Design review</li><li><b>14:30</b>Gym</li><li><b>19:00</b>Dinner, Koji</li></ul>' },
+    { title: 'Notes', body: 'Dot icon set on a 7×7 grid. Compare halftone vs LED for the hero.' },
+    { title: 'Recent', body: '<ul><li><b>01</b>figma.com — browser frame</li><li><b>02</b>github.com — dotbrowser</li></ul>' },
+  ],
+  work: [
+    { title: 'Pull requests', body: '<ul><li><b>#142</b>parallax shader</li><li><b>#139</b>slash menu</li></ul>' },
+    { title: 'Focus', body: '<div class="big">25:00</div>' },
+    { title: 'Routines', body: '<ul><li><b>/standup</b>summarise yesterday</li><li><b>/triage</b>sort inbox</li></ul>' },
+  ],
+};
+function setDash(name) {
+  $('#dashName').textContent = '/' + name;
+  $('#widgets').innerHTML = DASHES[name].map(w => `<article class="w"><h3>${w.title}</h3>${w.body}</article>`).join('');
+}
+function tickClock() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  $('#clock').innerHTML = `${p(d.getHours())}<span class="colon" style="opacity:${reduce || d.getSeconds() % 2 ? 1 : .25}">:</span>${p(d.getMinutes())}`;
+  $('#date').textContent = d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' });
+}
+
+// ---------- art controls ----------
+function setScene(name) {
+  if (name === 'custom' && !customImgs.length) { echo('no art loaded yet — drop PNG layers on the window or use /tweak'); return; }
+  S.scene = name; layers = SCENES[name]();
+  document.querySelectorAll('#sceneSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.scene === name));
+}
+function syncControls() {
+  document.querySelectorAll('#modeSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === S.mode));
+  $('#gridBtn').setAttribute('aria-pressed', S.grid);
+  document.querySelectorAll('#swatches button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === S.accent));
+  for (const [id, key, fmt] of [['spacing', 'spacing', v => v + 'px'], ['parallax', 'parallax', v => v + 'px'], ['glowR', 'glow', v => Math.round(v * 100) + '%']]) {
+    $('#' + id).value = S[key]; $('#' + id + 'V').textContent = fmt(S[key]);
+  }
+  root.style.setProperty('--accent', S.accent); root.style.setProperty('--glow', S.glow);
+}
+$('#sceneSeg').innerHTML = Object.keys(SCENES).map(n => `<button data-scene="${n}">${n}</button>`).join('');
+$('#sceneSeg').onclick = e => e.target.dataset.scene && setScene(e.target.dataset.scene);
+$('#modeSeg').onclick = e => { if (e.target.dataset.mode) { S.mode = e.target.dataset.mode; syncControls(); } };
+$('#swatches').innerHTML = ACCENTS.map(c => `<button data-c="${c}" style="background:${c}" aria-label="Accent ${c}"></button>`).join('');
+$('#swatches').onclick = e => { if (e.target.dataset.c) { S.accent = e.target.dataset.c; syncControls(); } };
+$('#spacing').oninput = e => { S.spacing = +e.target.value; buildGrid(); syncControls(); };
+$('#parallax').oninput = e => { S.parallax = +e.target.value; syncControls(); };
+$('#glowR').oninput = e => { S.glow = +e.target.value; syncControls(); };
+$('#gridBtn').onclick = () => { S.grid = !S.grid; syncControls(); };
+$('#themeBtn').onclick = () => toggleTheme();
+$('#closeTweak').onclick = () => $('#tweak').hidden = true;
+function toggleTheme() { S.theme = S.theme === 'dark' ? 'light' : 'dark'; root.dataset.theme = S.theme; buildGrid(); }
+
+async function loadCustom(files) {
+  const imgs = [...files].filter(f => f.type.startsWith('image/'))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  if (!imgs.length) return;
+  customImgs = await Promise.all(imgs.map(f => createImageBitmap(f)));
+  buildCustom(); setScene('custom');
+  echo(`✓ loaded ${imgs.length} layer${imgs.length > 1 ? 's' : ''}, far → near: ${imgs.map(f => f.name).join(', ')}`);
+}
+$('#files').onchange = e => loadCustom(e.target.files);
+addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dropping'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dropping'); });
+addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('dropping'); loadCustom(e.dataTransfer.files); });
+
+// ---------- command bar ----------
+const CMDS = [
+  { c: '/home', d: 'switch to home dashboard', run: () => setDash('home') },
+  { c: '/work', d: 'switch to work dashboard', run: () => setDash('work') },
+  { c: '/scene terrain', d: 'art: dot terrain flyover', run: () => setScene('terrain') },
+  { c: '/scene topo', d: 'art: topographic map', run: () => setScene('topo') },
+  { c: '/scene radar', d: 'art: radar sweep', run: () => setScene('radar') },
+  { c: '/scene ridge', d: 'art: layered mountains', run: () => setScene('ridge') },
+  { c: '/scene orb', d: 'art: dot globe', run: () => setScene('orb') },
+  { c: '/scene tide', d: 'art: wave lines', run: () => setScene('tide') },
+  { c: '/scene custom', d: 'art: your PNG layers', run: () => setScene('custom') },
+  { c: '/tweak', d: 'show art controls', run: () => { $('#tweak').hidden = false; } },
+  { c: '/boot', d: 'replay startup', run: () => startBoot() },
+  { c: '/theme', d: 'toggle light / dark', run: () => toggleTheme() },
+];
+const cmd = $('#cmd'), menu = $('#menu');
+let matches = [], sel = 0;
+const echoEl = $('#echo');
+function echo(msg) { echoEl.textContent = msg; }
+function renderMenu() {
+  const q = cmd.value.trim().toLowerCase();
+  matches = q.startsWith('/') ? CMDS.filter(x => x.c.startsWith(q) || x.c.includes(q.slice(1))) : [];
+  sel = Math.min(sel, Math.max(0, matches.length - 1));
+  menu.hidden = !matches.length; cmd.setAttribute('aria-expanded', !menu.hidden);
+  menu.innerHTML = matches.map((x, i) => `<li role="option" id="opt${i}" aria-selected="${i === sel}" data-i="${i}"><span>${x.c}</span><span>${x.d}</span></li>`).join('');
+  cmd.setAttribute('aria-activedescendant', matches.length ? 'opt' + sel : '');
+}
+function run(x) { x.run(); echo('✓ ' + x.c); cmd.value = ''; renderMenu(); }
+cmd.addEventListener('input', () => { sel = 0; renderMenu(); });
+cmd.addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { if (!matches.length) return; e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length; renderMenu(); }
+  else if (e.key === 'Escape') { cmd.value = ''; renderMenu(); cmd.blur(); }
+  else if (e.key === 'Enter') {
+    if (matches.length) run(matches[sel]);
+    else if (cmd.value.trim()) { echo(`→ would send to agent: "${cmd.value.trim()}" (not wired in this prototype)`); cmd.value = ''; }
+  }
+});
+menu.addEventListener('mousedown', e => { const li = e.target.closest('li'); if (li) { e.preventDefault(); run(matches[+li.dataset.i]); } });
+addEventListener('keydown', e => {
+  if (boot) skipBoot();
+  if (e.key === '/' && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); cmd.focus(); cmd.value = '/'; renderMenu(); }
+});
+addEventListener('pointerdown', skipBoot);
+addEventListener('pointermove', e => { mx = (e.clientX / W - .5) * 2; my = (e.clientY / H - .5) * 2; });
+document.addEventListener('pointerleave', () => { mx = my = 0; });
+addEventListener('resize', resize);
+
+// ---------- start ----------
+resize(); setDash('home'); setScene('terrain'); syncControls(); tickClock(); setInterval(tickClock, 1000);
+requestAnimationFrame(frame); startBoot();
+</script>
+</body>
+</html>
