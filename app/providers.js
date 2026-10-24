@@ -206,7 +206,7 @@ function merge(rows, old) {
     const o = prev.get(m.id);
     if (o && o.priceSource === 'manual') return o;
     if (m.priceSource === 'provider') return m;
-    if (o && o.priceSource === 'pricing-page') return { ...o, free: o.free || m.free };
+    if (o && o.priceSource === 'pricing-page') return { ...o, free: (o.free || m.free) && !billed(o) }; // a price above zero wins over a list's flag
     const [i, x] = m.free ? [0, 0] : est(m.id); // a free model is never given an estimated price
     return { id: m.id, free: m.free, inPrice: i, outPrice: x, priceSource: 'est' };
   });
@@ -308,7 +308,7 @@ function modelsFor(id, m = mode()) {
 function priceOf(id, model) {
   const row = ((store()[id] || {}).models || []).find(r => r.id === model);
   // a model flagged free (by the provider, by its id, or by the owner) is $0, unless a measured price says it bills
-  if (row && (row.free || (isFreeId(model) && !billed(row) && row.priceSource !== 'manual'))) return { ...row, free: true, inPrice: 0, outPrice: 0 };
+  if (row && !billed(row) && (row.free || (isFreeId(model) && row.priceSource !== 'manual'))) return { ...row, free: true, inPrice: 0, outPrice: 0 };
   if (row && row.inPrice != null && row.outPrice != null) return { ...row };
   if (!row && isFreeId(model)) return { id: String(model), free: true, inPrice: 0, outPrice: 0, priceSource: 'est' };
   const [i, x] = est(String(model));
@@ -340,19 +340,22 @@ function reportedCost(u) {
   return out;
 }
 /**
- * What one call is WORTH, the number every counter and cap counts (pass 4.6): the provider's list cost when it reports
- * one, else what it charged (when above zero), else the price table (or est.). plan: the provider billed nothing because
- * a subscription covered it (cost 0 with a billing source like "go"); free: a free model, Free mode or this machine.
- * @param {{provider:string, model:string, inTokens:number, outTokens:number, local?:boolean, mode?:'free'|'paid', reported?:object}} q
- * @returns {{usd:number, free:boolean, plan:boolean, charged?:number, list?:number, allowance?:number, billing?:string}}
+ * What one call is WORTH, the number every counter and cap counts (pass 4.6): OpenCode's own numbers when it reports
+ * them (the higher of its list cost and its charge), else the price table (or est.). Only an OpenCode endpoint's report
+ * counts (any other server could send the same fields), and a reported 0 never makes a paid model free: it is counted
+ * at its table price. plan: OpenCode billed nothing because a subscription covered it (cost 0 with a billing source like
+ * "go"); free: a free model, Free mode or this machine; est: priced at Dot's estimate (no known price).
+ * @param {{provider:string, model:string, inTokens:number, outTokens:number, local?:boolean, mode?:'free'|'paid', reported?:object, host?:string}} q
+ * @returns {{usd:number, free:boolean, plan:boolean, est?:true, charged?:number, list?:number, allowance?:number, billing?:string}}
  */
-function worth({ provider, model, inTokens = 0, outTokens = 0, local = false, mode: m, reported = {} } = {}) {
-  const r = reported || {}, md = m === undefined ? mode() : m, p = priceOf(provider, model);
+function worth({ provider, model, inTokens = 0, outTokens = 0, local = false, mode: m, reported = {}, host } = {}) {
+  const r = reported && isOpenCode({ id: provider, host }) ? reported : {}, md = m === undefined ? mode() : m, p = priceOf(provider, model);
   const table = costOf({ provider, model, inTokens, outTokens, local, mode: md });
-  const usd = round(r.list !== undefined ? r.list : r.charged > 0 ? r.charged : table, 9); // one call can be worth $0.00001305
+  const said = Math.max(r.list || 0, r.charged || 0);
+  const usd = round(said > 0 ? said : table, 9); // one call can be worth $0.00001305
   const plan = usd > 0 && r.charged === 0 && !!r.billing && !/free/i.test(r.billing);
-  const freeKind = local || r.list === 0 || (!billed(p) && (md === 'free' || p.free)); // free by model or mode, never by a zero count
-  const out = { usd, free: usd === 0 && freeKind, plan };
+  const freeKind = local || (!billed(p) && (md === 'free' || p.free)); // free by model or mode, never by a zero count
+  const out = { usd, free: usd === 0 && freeKind, plan, ...(!(said > 0) && usd > 0 && p.priceSource === 'est' ? { est: true } : {}) };
   for (const k of ['charged', 'list', 'allowance', 'billing']) if (r[k] !== undefined) out[k] = r[k];
   return out;
 }
@@ -845,6 +848,14 @@ if (require.main === module) {
       assert.deepEqual([cc['mystery-pro'].free, cc['mystery-pro'].est, cc['mystery-pro'].inPrice > 0], [false, true, true], 'an unknown paid model keeps an est. price, marked est');
       assert.deepEqual([priceOf('opencode', 'beam-free').free, priceOf('opencode', 'beam-free').inPrice], [true, 0], 'free by its id before any list');
       assert.equal(costOf({ provider: 'commandcode', model: 'stealth/glyph-cluster:free', inTokens: 1e6, outTokens: 1e6, mode: 'paid' }), 0);
+      // pass 4.6 review: a looked-up price above zero wins over a later list's "free" flag, before any restart
+      applyLookup('commandcode', { 'mystery-pro': { free: false, in: 1, out: 2 } }, 'https://commandcode.ai/models', Date.now());
+      answer = () => ({ status: 200, body: { data: [{ id: 'reflection/beam:free' }, { id: 'poolside/laguna-s-2.1-free' }, { id: 'claude-haiku-5-5' }, { id: 'mystery-pro', free: true, name: 'Mystery Pro (free tier available)' }] } });
+      assert.ok((await fetchModels({ id: 'commandcode' })).ok);
+      assert.deepEqual([priceOf('commandcode', 'mystery-pro').free, costOf({ provider: 'commandcode', model: 'mystery-pro', inTokens: 1e6, outTokens: 1e6, mode: 'paid' }), isFree('commandcode', 'mystery-pro')],
+        [false, 3, false], 'still priced and metered, not offered in Free mode');
+      store().commandcode.models.find(r => r.id === 'mystery-pro').free = true; // a contradictory row in memory
+      assert.equal(priceOf('commandcode', 'mystery-pro').inPrice, 1, 'priceOf: a price above zero wins');
       // provider-reported cost: worth = its list cost; billed nothing under a plan = "plan"; reasoning is the caller's
       const oc = { prompt_tokens: 35, completion_tokens: 13, completion_tokens_details: { reasoning_tokens: 10 }, cost: 0,
         opencode: { billing_source: 'go', list_cost: 0.00001305, allowance: 0.00000979, tokens: {} } };
@@ -854,8 +865,16 @@ if (require.main === module) {
       const wp = worth({ provider: 'opencode', model: 'deepseek-flash', inTokens: 35, outTokens: 13, mode: 'paid', reported: reportedCost(oc) });
       assert.deepEqual(wp, { usd: 0.00001305, free: false, plan: true, charged: 0, list: 0.00001305, allowance: 0.00000979, billing: 'go' });
       const wt = worth({ provider: 'anthropic', model: 'claude-haiku-5-5', inTokens: 1e6, outTokens: 0, mode: 'paid' });
-      assert.deepEqual(wt, { usd: 0.1, free: false, plan: false }, 'no report: the price table');
-      assert.equal(worth({ provider: 'openrouter', model: 'x', inTokens: 1, mode: 'paid', reported: { charged: 0.02 } }).usd, 0.02, 'a charge counts when no list cost');
+      assert.deepEqual(wt, { usd: 0.1, free: false, plan: false, est: true }, 'no report: the price table (Dot\'s, so marked est)');
+      // pass 4.6 review: only OpenCode's own report counts; never below what it charged; a reported 0 is not "free"
+      const orTable = costOf({ provider: 'openrouter', model: 'openai/gpt-5', inTokens: 2e5, outTokens: 2e4, mode: 'paid' });
+      for (const rp of [{ charged: 0, list: 0, billing: 'free' }, { charged: 0.0001 }]) assert.equal(worth({ provider: 'openrouter', model: 'openai/gpt-5', inTokens: 2e5, outTokens: 2e4, mode: 'paid', reported: rp }).usd, orTable, 'not OpenCode: its numbers are ignored');
+      assert.equal(worth({ provider: 'custom', host: 'opencode.ai', model: 'x', inTokens: 1, mode: 'paid', reported: { charged: 0.02 } }).usd, 0.02, 'an opencode.ai endpoint counts');
+      assert.equal(worth({ provider: 'opencode', model: 'x', inTokens: 1, mode: 'paid', reported: { charged: 5, list: 0.001 } }).usd, 5, 'never less than it charged');
+      const z = worth({ provider: 'opencode', model: 'deepseek-flash', inTokens: 2e5, outTokens: 2e4, mode: 'paid', reported: { charged: 2, list: 0 } });
+      assert.deepEqual([z.usd, z.free], [2, false]);
+      const z0 = worth({ provider: 'opencode', model: 'deepseek-flash', inTokens: 2e5, outTokens: 2e4, mode: 'paid', reported: { charged: 0, list: 0, billing: 'go' } });
+      assert.ok(z0.usd > 0 && z0.free === false && z0.plan === true, 'a reported 0 for a paid model: its table price, covered by the plan');
       assert.equal(worth({ provider: 'opencode', model: 'beam-free', inTokens: 1e5, outTokens: 1e5, mode: 'paid', reported: { charged: 0, list: 0, billing: 'go' } }).free, true);
       assert.equal(worth({ provider: 'anthropic', model: 'claude-haiku-5-5', inTokens: 0, outTokens: 0, mode: 'paid' }).free, false, 'a paid model is never "free" because it used nothing');
       // x-opencode-session: OpenCode only (its hosts, or the preset pointed at a fake), a stable UUID per conversation

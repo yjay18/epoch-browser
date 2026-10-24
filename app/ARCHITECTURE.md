@@ -2356,22 +2356,30 @@ OpenCode's usage object carries `cost` (what it billed), `opencode.list_cost` (w
 and in the last streamed usage chunk. Command Code and Anthropic report none.
 
 - `providers.reportedCost(usage)` → `{charged?, list?, allowance?, billing?}` (validated numbers, a short word).
-- `providers.worth({provider, model, inTokens, outTokens, local, mode, reported})` → `{usd, free, plan, charged?, list?,
-  allowance?, billing?}`. **usd = what the call is worth**: the provider's `list` when it reports one, else what it
-  charged when above zero, else the price table (or est.). Every counter and every cap counts `usd`. `plan` = it billed
-  nothing (`charged === 0`) because a subscription covered it (a billing source that is not `free`) while the call is
-  worth something. `free` = $0 because of the model or the mode (a free model, Free mode, this machine, or a reported
-  list cost of 0), never merely because nothing was used.
+- `providers.worth({provider, model, inTokens, outTokens, local, mode, reported, host})` → `{usd, free, plan, est?,
+  charged?, list?, allowance?, billing?}`. **usd = what the call is worth**: when the endpoint is OpenCode's
+  (`isOpenCode({id: provider, host})`) and it reports a number above zero, the higher of its `list` and what it
+  `charged`; else the price table (or est.). **Only OpenCode's report counts**: any other server could send the same
+  fields (an OpenRouter-style `cost` may be only a fee), so theirs are ignored. A reported 0 never makes a paid model
+  free: it is counted at its table price. Every counter and every cap counts `usd`. `plan` = it billed nothing
+  (`charged === 0`) because a subscription covered it (a billing source that is not `free`) while the call is worth
+  something. `free` = $0 because of the model or the mode (a free model, Free mode, this machine), never because of a
+  reported 0 or because nothing was used. `est` = priced from Dot's own table (`priceSource 'est'`, no report).
 - **Reasoning tokens count as output.** OpenAI-style counts already include them in `completion_tokens`; when a server
   lists more reasoning tokens than completion tokens it counts them apart, so they are added.
-- **The ledger** (`usage.json` rows) keeps `charged`, `list`, `allowance` and `billing` when reported, plus `plan: true`
-  and `free: true`; older rows simply lack them (backward compatible both ways). `usd` keeps 9 decimal places (one
-  OpenCode call can be worth $0.00001305). `totals()`/`breakdown()` add `planUsd` (the part a plan covered) and
-  `freeCalls`.
+- **The ledger** (`usage.json` rows) keeps `charged`, `list`, `allowance` and `billing` when reported, plus `plan: true`,
+  `free: true` and `est: true`; older rows simply lack them (backward compatible both ways). `usd` keeps 9 decimal
+  places (one OpenCode call can be worth $0.00001305). A count or cost above the ledger's ceiling (1e9 tokens, $1e6) is
+  held at the ceiling, never zeroed, so a huge reported usage still trips the caps; token counts read from a reply
+  (reasoning included) are held at 1e9 the same way. `totals()`/`breakdown()` add `planUsd` (the part a plan covered),
+  `freeCalls` and `estCalls`.
 - **Plans & usage:** a plan's usage counts, per row, the `allowance` the provider reported, else what the row is worth
   (Dot's own count); `plans()` adds `reported: true` when any row of the period was the provider's.
-- **The words** (`usage.spendTag`, mirrored in the bar, chat, ghost panel and settings): `free` when every call was on a
-  free model; `$0.011 · plan` when a plan covered all of it, `$0.05 · $0.011 plan` when part; else the amount. They
+- **The words**: one formatter, `pages/spend-words.js` (`money`, `spendTag`), required by `usage.js` and loaded with a
+  `<script>` tag by the bar, the chat, the ghost panel and settings. `free` when every call was on a free model;
+  `$0.011 · plan` when a plan covered all of it (or the uncovered part rounds away); `$0.039 + $0.011 plan` when part
+  (the uncovered part first); `≈` in front when any call was priced at Dot's estimate; else the amount. Money reads
+  `$0`, `<$0.0001`, `$0.0017`, `$0.011`, `$0.25`, `$2.40` everywhere. They
   appear on the bar's spend readout, `/usage`, the agent panel's result line (`run()` results carry `spend: {usd,
   planUsd, calls, freeCalls}`), each chat message and the chat's counter and history list (`chat:get` and the list carry
   `spend`), each ghost's cost (`ghosts:list` entries add `planUsd`, `free`), the spend-cap card when a plan is involved,
@@ -2388,7 +2396,9 @@ before).
   and a bar card (`kind: 'checkin'`, tag `check-in`, choices `continue` / `take over` / `stop`, safe `continue`, the
   normal 60 s card clock). It **never pauses**: the agent keeps working while it shows. `take over` pauses the task
   (`takeover.pause`, why `owner`); `stop` ends it (`takeover.stop`); `continue` or no answer changes nothing. The next
-  check-in, a step-cap card or the end of the task takes it away, so it never sits in front of other cards.
+  check-in, a step-cap card, a pause of the task or the end of the task takes it away, and `main.js` `prompt()` settles
+  a waiting check-in (as `continue`) the moment any other card is asked in that window, so it never sits in front of a
+  spend-cap, step-cap, confirm, takeover-request, download or permission card.
 - **The step cap pauses, never ends.** Before the call that would pass it: a notification and a card like the spend
   cap's (`kind: 'steps'`, tag `step cap`, "paused · this task reached its 100-step cap · $X so far", choices
   `continue (+50 steps)` / `take over` / `stop`, safe `later`). An unanswered card goes back in the queue and the task
@@ -2396,14 +2406,34 @@ before).
   over` pauses the task with why `steps` (the bar and the ghost panel offer `hand back · +50 steps`; the hand-back says
   "You had reached the step cap; handing back raised it.") and handing back raises it by 50; `stop` ends the run with
   `step-limit`. Without a window for the card (plain-Node checks, the real-key harness) the cap stops the task.
+- **One stop, one card:** when the next call would also pass the spend cap, the step card says so ("…100-step cap, and
+  the next step would pass its $0.25 spending cap"; `continue (+50 steps, raise cap)`) and continue (or a hand-back
+  after take over) raises both, so the spend-cap card does not follow it at once.
+- **While a step-cap or spend-cap card waits** the takeover task carries `waiting: 'steps' | 'cap'` (`TaskView.waiting`,
+  `tk.waiting(why)`): the ghost panel says `paused at the step cap · answer in the bar` (or `… spending cap …`). A pause
+  from the bar or the ghost panel meanwhile answers that card as its `take over` (the pause takes the card's reason as
+  its why, so hand back raises the cap and the buttons say so).
+- **Settings reach a running task:** the step cap and the check-in interval are read again before every step; a higher
+  step cap applies at once (a lower one never cuts a task below the cap it already has).
 - The per-task **spend cap stays the money limit**. Outside (MCP) agents have no step cap.
-- **Bounded input** (`agent.compact`, before every call of a `/do`, in place and idempotent): tool results older than
-  the newest two user turns that are over 1 200 characters (page reads) become a one-line stub naming the page's URL and
-  title ("read_page again if you need it"), and older pictures become a line of text. If the history is still over
-  120 000 characters, the oldest steps leave in pairs (an assistant turn and the user turn with its results, so every
-  tool call keeps its result and turns keep alternating) and the goal message carries "[n earlier steps were left out to
-  keep the request small]". Measured: a 100-step task that reads a 30 000-character page at every step sends at most
-  about 88 000 characters per call (without compaction the last call would carry about 3 million).
+- **Bounded input** (`agent.compact`, before every call of a `/do`, in place and idempotent). The size it budgets is
+  `agent.sizeOf`: the JSON length with each picture counted as 3 000 characters (about what it costs), never its base64
+  length, so a hand-back's two screenshots do not push steps out.
+  1. Tool results older than the newest two user turns that are over 1 200 characters shrink: a page read becomes a
+     one-line stub naming the page's URL and title ("read_page again if you need it"); a hand-back (request_takeover's
+     result, or the hand-back text block) keeps its head, the agent's reason and the **owner's note word for word** and
+     loses only its page outlines; older pictures become a line of text.
+  2. Still over 120 000 characters: the second-newest turn shrinks the same way. If the newest turns alone are still
+     over it (a reply that read several near-limit pages at once), each long page read of the newest turn is cut to its
+     share of the budget (still JSON, marked "cut to keep the request small"). Older steps never go for their sake.
+  3. Still over: the oldest steps leave in pairs (an assistant turn and the user turn with its results, so every tool
+     call keeps its result and turns keep alternating); the goal message carries "[n earlier steps were left out to keep
+     the request small]" and, for each owner's note those steps carried, "[kept from an earlier hand-back] Owner's note
+     …". Notes are taken only from Dot's own hand-back words (a line of their own, before the page outlines, in a
+     hand-back text block or a request_takeover result), never from a page read or an agent's reason.
+  Measured: a 100-step task that reads a 30 000-character page at every step sends at most about 88 000 characters per
+  call (without compaction the last call would carry about 3 million); 30 turns that each read two near-limit pages
+  keep every step (as stubs) at about 80 000 characters.
 
 ### 18.4 The price lookup
 
@@ -2411,8 +2441,10 @@ before).
   `https://commandcode.ai/docs/resources/pricing-limits`, is read when the first page yields no price (its `/pricing`
   page lists plans only). `endpoints()` exposes `pricingAlt`; a test override names its own pages. OpenCode keeps
   `https://opencode.ai/docs/go/`.
-- `pricing-lookup.lookup` reads the first page and, when it found nothing (or could not be read), the second, in the
-  same ghost tab and one session; the result names the page the prices came from, and the cost of both reads counts.
+- `pricing-lookup.lookup` reads the first page and, when it was read and had no price or could not be opened (no
+  text), the second, in the same ghost tab and one session; the result names the page the prices came from, and the
+  cost of both reads counts. Any other failure ends the lookup at once: a stop at the spend-cap card (`paused`), a
+  stop, a missing or expired key, a rate limit.
 - **The cheapest capable model** (`providers.cheapPick(P)`): among the presets P has a key for (never Ollama or another
   local endpoint), the models Dot recommends for that preset that its cached list still has, plus the model P's AI
   settings name; cheapest for a page-sized read (input price × 20 + output price; free = 0), the current preset first on
@@ -2424,7 +2456,9 @@ before).
 `providers.isFreeId(id)` (`…-free`, `…:free`, `…_free`: OpenCode `beam-free`, Command Code `reflection/beam:free`,
 `poolside/laguna-s-2.1-free`, `stealth/glyph-cluster:free`, any OpenRouter `:free`). A model flagged free by its
 provider, its id or the owner is priced 0/0 (`priceOf`, `modelsFor`, the merged cache rows), never given an estimate,
-and `est` is false for it; a measured price above zero still wins (it bills). Everywhere it shows **only "free"**: the
+and `est` is false for it; a measured price above zero (provider or pricing page) still wins (it bills), in `priceOf`
+and when a later model list flags a looked-up model free (`merge`), not only at load. A "free" model's chat replies are
+still checked against the caps (only something on this machine skips them): its provider may bill it after all. Everywhere it shows **only "free"**: the
 settings model list (a `free` badge, no price, no source tag), the chat picker, each chat message, the chat counter and
 list, the ghost panel, the bar. A paid model with no known price keeps Dot's estimate, written `≈$3 · ≈$15` with the tag
 `estimated` in settings and `≈$3/$15 estimated` in the chat picker.
@@ -2457,9 +2491,11 @@ list, the ghost panel, the bar. A paid model with no known price keeps Dot's est
 |---|---|
 | settings key `agent` | new: `{steps: 10–1000 (100), checkIn: 0 or 5–1000 (30)}`, per profile |
 | prompt kinds | `steps` (the step-cap card), `checkin` (the check-in card) |
-| `takeover` | why `steps`; `TaskView.needs` |
-| `agent.run` result | adds `spend: {usd, planUsd, calls, freeCalls}`; `step-limit` now only when the owner stops at the cap |
-| `usage` rows / totals | rows add `charged, list, allowance, billing, plan, free`; totals add `planUsd, freeCalls`; plans add `reported`; `spendTag()` |
+| `takeover` | why `steps`; `TaskView.needs`, `TaskView.waiting` (`steps` / `cap`), handle `waiting(why)` |
+| `agent.run` result | adds `spend: {usd, planUsd, calls, freeCalls, estCalls}` (a `paused` result too); `step-limit` now only when the owner stops at the cap |
+| `usage` rows / totals | rows add `charged, list, allowance, billing, plan, free, est`; totals add `planUsd, freeCalls, estCalls`; plans add `reported`; `spendTag()` |
+| `pages/spend-words.js` | new: `money`, `spendTag`, the one formatter (main and every page) |
+| `ghosts:list` entries (again) | add `est` when any of a ghost's spend was estimated |
 | `chat:send` result, chat summaries | add `plan`, `free`; summaries add `spend` |
 | `ghosts:list` entries | add `planUsd`, `free` when set |
 | `startpage:get` / `startpage:set` / `startpage:update` | add `current` |
@@ -2484,6 +2520,12 @@ list, the ghost panel, the bar. A paid model with no known price keeps Dot's est
 - `test/real-keys.js --fake` runs against the fakes with the profile API and prints, besides the table (costs tagged
   `· plan`), how many OpenCode requests carried the header and in how many conversations, and the Go plan's reported
   usage; the main session reruns it with real keys.
+- After the review: agent (one card for the step and spend caps, the waiting state and a pause answering the step card,
+  a check-in going on a pause, settings reaching a running task, compaction with pictures, two near-limit reads a turn,
+  five reads at once, the owner's note kept and never a page's), providers (only OpenCode's report, never below its
+  charge, a reported 0 for a paid model, a looked-up price winning over a later free flag), usage (ceilings, `est`),
+  chat-store (a "free" model is capped), pricing-lookup (final errors end it, an unopenable first page), spend-words;
+  e2e: a waiting check-in gives way at once to a cap card; the ghost panel says the task waits on its step card.
 - Shots add the step-cap and check-in cards, a provider's model list (priced, free, estimated), Settings › Spending
   with the step settings, and Plans & usage with a plan-covered spend (36 PNGs).
 
@@ -2493,8 +2535,13 @@ list, the ghost panel, the bar. A paid model with no known price keeps Dot's est
   the owner's rate like the rest.
 - A provider that reports a charge but no list cost is counted at that charge; one that reports neither is counted at the
   price table, as before.
-- A check-in card left unanswered disappears after its 60 s on screen (the notification stays in macOS).
+- A check-in card left unanswered disappears after its 60 s on screen (the notification stays in macOS), or at once
+  when another card is asked.
+- A chat reply on a model priced $0 is estimated at $0 before it goes, so the one reply that crosses a cap still goes
+  through; the next one pauses.
+- Notifications for the step cap and check-ins do not name the profile; the card shows in that profile's window.
 - The step cap counts model calls, not tool calls (a reply with three tool calls is one step).
-- Compaction drops the oldest steps of very long tasks entirely; the agent is told how many but not what they did.
+- Compaction drops the oldest steps of very long tasks entirely (after every shorter form); the agent is told how many
+  and keeps the owner's notes they carried, but not what the steps did.
 - The start-page panel reads the scene's current values from the page's own state object (`S` in road.html, read only);
   if a later road.html renames it, the panel falls back to marking only the owner's own choices.

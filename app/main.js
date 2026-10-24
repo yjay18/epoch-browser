@@ -347,6 +347,8 @@ function prompt(W, req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow } = {}) 
       if (onShow) onShow();
     } });
     if (signal) { if (signal.aborted) return onAbort(); signal.addEventListener('abort', onAbort, { once: true }); }
+    // a check-in never pauses anything, so it never sits in front of a card that asks something (18.3): it goes
+    if (req.kind !== 'checkin') for (const p of [...W.prompts.values()]) if (p.ask.kind === 'checkin') p.finish(p.ask.safe);
     send(W, 'prompt:ask', ask);
     startPromptClock(W);
   });

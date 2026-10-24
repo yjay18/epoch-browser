@@ -11,9 +11,8 @@ const KIND = { agent: 'dot agent', plugin: 'plugin', mcp: 'outside agent' };
 const cards = new Map(); // ghost id -> { li, img, kind, owner, url, step, cost, space, iso, peek, take, handBtn, modes, keep, paused, hand, note, mode }
 let ghosts = [], tasks = [], peekId = null, sayTimer = null;
 
-const money = usd => (!(usd > 0) ? '$0' : usd < 0.0001 ? '<$0.0001' : '$' + (usd < 1 ? String(+usd.toFixed(4)) : usd.toFixed(2)));
-// pass 4.6: a free model's work is only "free"; a subscription-covered spend says "· plan"
-const costText = g => (g.free ? 'free' : money(g.cost) + (g.planUsd > 0 ? (g.planUsd >= g.cost - 1e-9 ? ' · plan' : ` · ${money(g.planUsd)} plan`) : ''));
+// pass 4.6: a free model's work is only "free"; a subscription-covered spend says "· plan" (pages/spend-words.js, shared)
+const costText = g => (g.free ? 'free' : window.spendWords.spendTag({ usd: g.cost, planUsd: g.planUsd, estCalls: g.est ? 1 : 0 }));
 const where = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? (u.host + u.pathname).replace(/\/$/, '') : 'blank page'; } catch { return 'blank page'; } };
 const who = g => (KIND[g.ownerKind] || g.ownerKind) + ' · ' + g.owner;
 
@@ -33,6 +32,7 @@ function stateOf(g) {
 /** The card's status line: what the agent does now, or that the owner is driving. */
 function statusLine(g, t, state) {
   if (state === 'pausing') return 'pausing · finishing the current step';
+  if (state !== 'paused' && t && t.waiting) return t.waiting === 'steps' ? 'paused at the step cap · answer in the bar' : 'paused at the spending cap · answer in the bar';
   if (state !== 'paused') return g.step || 'starting';
   if (t && g.shownAs == null) return 'paused · waiting for you'; // "later" on its request: the tab is not out yet
   return t && t.mode === 'see' ? 'watching · you’re driving' : 'paused · you’re driving';

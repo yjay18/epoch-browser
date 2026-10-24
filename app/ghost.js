@@ -64,7 +64,7 @@ function list(P) {
     const t = taskOf(g.id);
     return { id: g.id, owner: g.owner, ownerKind: g.ownerKind, space: g.space, isolated: g.isolated, step: g.step, cost: g.cost, url: g.url, title: g.title,
       task: t ? t.task : null, paused: !!(t && t.paused), ...(g.shownAs != null ? { shownAs: g.shownAs } : {}),
-      ...(g.planUsd > 0 ? { planUsd: g.planUsd } : {}), ...(g.free ? { free: true } : {}) }; // pass 4.6: "· plan" / "free" in the panel
+      ...(g.planUsd > 0 ? { planUsd: g.planUsd } : {}), ...(g.free ? { free: true } : {}), ...(g.est ? { est: true } : {}) }; // pass 4.6: "· plan" / "free" / "≈" in the panel
   });
 }
 const state = P => ({ ghosts: list(P), cap: prefs().cap, peek: peeking && (!P || same(ghosts.get(peeking.id) || {}, P)) ? peeking.id : null });
@@ -276,6 +276,7 @@ function handleOf(g) {
       const pl = spend && Number(spend.planUsd);
       g.planUsd = Number.isFinite(pl) && pl > 0 ? pl : 0;
       g.free = !!spend && n === 0 && spend.calls > 0 && spend.freeCalls === spend.calls;
+      g.est = !!spend && spend.estCalls > 0;
       emitSoon();
     },
     /** -> {url, title, text, clickables} (agent.READ_PAGE_JS) */

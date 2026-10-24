@@ -851,12 +851,8 @@ const RESETS = [['monthly', 'resets monthly'], ['weekly', 'resets weekly'], ['no
 const CURRENCIES = [['EUR', 'EUR'], ['USD', 'USD']];
 const FEATURES = { chat: 'chat', agent: 'agents', 'price-lookup': 'price lookups' };
 const usdOf = v => (typeof v === 'number' ? v : v && typeof v.usd === 'number' ? v.usd : 0);
-/** A spend as every counter says it (pass 4.6): "free" when every call was free, "· plan" when a subscription paid. */
-function spendText(v) {
-  const u = usdOf(v), pl = v && typeof v === 'object' && num(v.planUsd) > 0 ? v.planUsd : 0;
-  if (u === 0 && v && v.calls > 0 && v.freeCalls === v.calls) return 'free';
-  return money(u) + (pl > 0 ? (pl >= u - 1e-9 ? ' · plan' : ` · ${money(pl)} plan`) : '');
-}
+/** A spend as every counter says it: "free", "· plan", "+ $x plan", "≈" for an estimate (pages/spend-words.js, shared). */
+const spendText = v => window.spendWords.spendTag(typeof v === 'number' ? { usd: v } : v || {});
 const kTok = n => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n));
 const tokensOf = v => (v && num(v.inTokens) != null && num(v.outTokens) != null ? `${kTok(v.inTokens)} in · ${kTok(v.outTokens)} out` : '');
 

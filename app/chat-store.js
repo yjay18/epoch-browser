@@ -157,10 +157,11 @@ function clean(c) {
 }
 
 const chatUsd = c => c.messages.reduce((s, m) => s + (Number.isFinite(m.usd) ? m.usd : 0), 0);
-/** A chat's spend as the counters word it (usage.spendTag): {usd, planUsd, calls, freeCalls} over its costed replies. */
+/** A chat's spend as the counters word it (usage.spendTag): {usd, planUsd, calls, freeCalls, estCalls} over its costed replies. */
 function chatSpend(c) {
   const costed = c.messages.filter(m => m.role === 'assistant' && Number.isFinite(m.usd) && (m.inTokens || m.outTokens || m.usd > 0));
-  return { usd: chatUsd(c), planUsd: costed.reduce((t, m) => t + (m.plan ? m.usd : 0), 0), calls: costed.length, freeCalls: costed.filter(m => m.free).length };
+  return { usd: chatUsd(c), planUsd: costed.reduce((t, m) => t + (m.plan ? m.usd : 0), 0), calls: costed.length, freeCalls: costed.filter(m => m.free).length,
+    estCalls: costed.filter(m => m.est).length };
 }
 const pub = m => { const { context, ...rest } = m; return rest; }; // attached page text stays in main
 
@@ -250,8 +251,9 @@ async function stream({ sel, key, system, messages, signal, onText, session }) {
             if (c && c.delta && typeof c.delta.content === 'string') text = c.delta.content;
             if (c && c.finish_reason) out.stop = c.finish_reason === 'length' ? 'max_tokens' : c.finish_reason === 'content_filter' ? 'refusal' : 'end_turn';
             if (j.usage) { // reasoning counts as output: included in completion_tokens by OpenAI's rule, added when a server lists more apart
-              const done = num(j.usage.completion_tokens), why = num(j.usage.completion_tokens_details && j.usage.completion_tokens_details.reasoning_tokens) || 0;
-              out.inTokens = num(j.usage.prompt_tokens) ?? out.inTokens;
+              const cap = v => (v === undefined ? v : Math.min(v, 1e9)); // a huge count is held at the ledger's ceiling, never zeroed
+              const done = cap(num(j.usage.completion_tokens)), why = cap(num(j.usage.completion_tokens_details && j.usage.completion_tokens_details.reasoning_tokens)) || 0;
+              out.inTokens = cap(num(j.usage.prompt_tokens)) ?? out.inTokens;
               out.outTokens = done === undefined ? out.outTokens : done >= why ? done : done + why;
               report(j.usage);
             }
@@ -432,7 +434,7 @@ function create(c = {}) {
   const costFor = (sel, inTokens, outTokens) => P().costOf({ provider: sel.id, model: sel.model, inTokens, outTokens, local: sel.local, mode: sel.freeTier ? 'free' : 'paid' });
   /** providers.worth for a finished reply: {usd, free, plan, charged?, list?, allowance?, billing?} */
   const worthOf = (sel, inTokens, outTokens, reported) => P().worth({ provider: sel.id, model: sel.model, inTokens, outTokens, local: sel.local,
-    mode: sel.freeTier ? 'free' : 'paid', reported: reported || {} });
+    mode: sel.freeTier ? 'free' : 'paid', reported: reported || {}, host: sel.e && sel.e.host });
 
   // ---- page context (@page, @tab n, @name) ----------------------------------------------------------
 
@@ -530,7 +532,7 @@ function create(c = {}) {
       let paused = null, lastCheck = 0;
       const estIn = estTokens(SYSTEM) + wire.reduce((s, m) => s + estTokens(m.content), 0);
       const gate = async () => {
-        if (sel.free) return true;
+        if (sel.local) return true; // only this machine costs nothing for sure: a "free" model can still bill, so its replies are capped too
         const q = { kind: 'chat', chatId: chat.id, provider: sel.id, origin: sel.label, usd: costFor(sel, estIn, estTokens(reply.text)), signal: ctrl.signal, profile: prof };
         let choice = 'ok';
         try { choice = await usage.capGate(q); } catch { choice = 'stop'; } // a broken cap check pauses (fails closed); the partial reply is kept
@@ -569,7 +571,7 @@ function create(c = {}) {
         try {
           usage.record({ at: Date.now(), provider: sel.id, model: sel.model, feature: 'chat', inTokens, outTokens, usd: c, chatId: chat.id, ...(prof ? { profile: prof.id } : {}),
             ...Object.fromEntries(['charged', 'list', 'allowance', 'billing'].filter(k => w[k] !== undefined).map(k => [k, w[k]])),
-            ...(w.plan ? { plan: true } : {}), ...(free ? { free: true } : {}) });
+            ...(w.plan ? { plan: true } : {}), ...(free ? { free: true } : {}), ...(reply.est ? { est: true } : {}) });
         } catch { /* spend tracking must not lose the reply */ }
       }
       if (res.stop === 'max_tokens') reply.cut = true;
@@ -750,10 +752,11 @@ if (require.main === module) {
     decryptStringAsync: async b => { const s = b.toString(); if (fakeSafe.deny || !s.startsWith('ENC:')) throw new Error('bad'); return { result: Buffer.from(s.slice(4), 'base64').toString() }; } };
   const keyStore = { anthropic: 'sk-ant-test-' + 'k'.repeat(30) };
   const keys = { ready: Promise.resolve(), get: s => keyStore[s] || null };
-  const spent = [], prompts = [];
+  const spent = [], prompts = [], gated = [];
   let trip = false, answer = 'stop', firstUsd = null;
   const usage = { record: r => spent.push(r), checkCap: () => ({ cap: 'month', limit: 1, spent: 1 }),
     async capGate(q) { // trips once the running cost passes what it was before the reply started
+      gated.push(q.chatId);
       if (!trip) return 'ok';
       if (firstUsd == null) { firstUsd = q.usd; return 'ok'; }
       if (q.usd <= firstUsd) return 'ok';
@@ -904,11 +907,12 @@ if (require.main === module) {
       assert.deepEqual([ocRec.usd, ocRec.charged, ocRec.list, ocRec.allowance, ocRec.billing, ocRec.plan], [0.0042, 0, 0.0042, 0.0031, 'go', true], 'charged, list and allowance in the ledger');
       const om = (await handlers['chat:get']({ id: o1.chatId })).chat;
       assert.ok(om.messages.filter(m => m.role === 'assistant').every(m => m.plan === true && !m.est));
-      assert.deepEqual(om.spend, { usd: 0.0084, planUsd: 0.0084, calls: 2, freeCalls: 0 });
+      assert.deepEqual(om.spend, { usd: 0.0084, planUsd: 0.0084, calls: 2, freeCalls: 0, estCalls: 0 });
       const of1 = await handlers['chat:send']({ provider: 'opencode', model: 'beam-free', text: 'free one' });
       assert.deepEqual([of1.ok, of1.usd, of1.free, of1.plan], [true, 0, true, undefined]);
       const fm = (await handlers['chat:get']({ id: of1.chatId })).chat.messages.at(-1);
       assert.deepEqual([fm.free, fm.est, fm.usd], [true, undefined, 0], 'a free model: only "free", never an estimate');
+      assert.ok(gated.includes(of1.chatId), 'a "free" model is still capped: its provider may bill it (pass 4.6 review)');
       realProviders._setBase('opencode', null);
 
       // a cap crossed mid-reply pauses on the cap card; stop keeps the partial reply

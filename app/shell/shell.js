@@ -516,14 +516,10 @@ async function modelCmd(args = '') {
 let mode = '', spend = null;   // spend = { today, session } in USD, Dot's own counters
 const keyWarns = new Map();    // host -> our own sentence, this run only (never a key, never main's message)
 const usdOf = v => Math.max(0, typeof v === 'number' ? v : Number(v?.usd) || 0);
-const money = n => (!n ? '$0' : n < 0.01 ? '<$0.01' : '$' + n.toFixed(2));
-// A spend as every counter says it (pass 4.6): "free" when every call was on a free model, "· plan" when a subscription
-// (OpenCode Go) covered it, else the amount. v: a number, or {usd, planUsd, calls, freeCalls}.
-function spendText(v) {
-  const u = usdOf(v), pl = Math.max(0, Number(v?.planUsd) || 0);
-  if (u === 0 && v?.calls > 0 && v?.freeCalls === v?.calls) return 'free';
-  return money(u) + (pl > 0 ? (pl >= u - 1e-9 ? ' · plan' : ' · ' + money(pl) + ' plan') : '');
-}
+// A spend as every counter says it (pages/spend-words.js, the one formatter main and every page use): "free", "· plan",
+// "+ $x plan", "≈" for an estimate. v: a number, or {usd, planUsd, calls, freeCalls, estCalls}.
+const { money } = window.spendWords;
+const spendText = v => window.spendWords.spendTag(typeof v === 'number' ? { usd: usdOf(v) } : v || {});
 function renderMeter() {
   modeBtn.hidden = !mode; modeBtn.textContent = mode;
   modeBtn.classList.toggle('warn', keyWarns.size > 0);

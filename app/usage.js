@@ -10,6 +10,7 @@
 const path = require('node:path');
 const { readJson, writePrivate } = require('./store');
 const profiles = require('./profiles');
+const words = require('./pages/spend-words'); // the one formatter the bar, chat, ghost panel and settings load too
 
 const FILE = 'usage.json'; // { v:1, month:'YYYY-MM', spend:[Spend], lifetime:{provider:usd}, caps, plans, rate, warned, raised }
 // The owner's own numbers again, apart from the spend log: a damaged usage.json never silently turns the caps off.
@@ -27,7 +28,7 @@ const MAX_CAP = 100000;     // USD
  *  usd: what the call is WORTH (the provider's list cost when it reports one, else the price table): counters and caps count it.
  *  pass 4.6, only when the provider reports them: charged (what it billed), list (its list cost), allowance (what it took
  *  from a subscription's allowance), billing (its billing source, e.g. "go"); plan: billed nothing, a plan covered it;
- *  free: a free model, Free mode or this machine. Older rows simply lack them. */
+ *  free: a free model, Free mode or this machine; est: priced at Dot's estimate (no known price). Older rows simply lack them. */
 const LEGACY_PROFILE = 'default';
 const PROFILE_ID = /^[a-z0-9]{1,32}$/;
 
@@ -64,6 +65,8 @@ const startOfMonth = t => { const d = new Date(t); return new Date(d.getFullYear
 
 // ---- validation ----
 const nonNeg = (v, max) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : null);
+// a count or a cost: too big is held at the ceiling, never zeroed (a huge reported usage must still trip the caps)
+const clamp = (v, max) => (typeof v === 'number' && v >= 0 ? Math.min(v, max) : 0);
 const label = v => (typeof v === 'string' && v.trim() && v.length <= 200 ? v.trim() : '');
 // a profile id, or a Profile object (its id); anything else -> null
 const profileId = p => { const id = p && typeof p === 'object' ? p.id : p; return typeof id === 'string' && PROFILE_ID.test(id) ? id : null; };
@@ -71,7 +74,7 @@ function toRow(s, fallbackProfile = LEGACY_PROFILE) {
   if (!s || typeof s !== 'object' || !FEATURES.includes(s.feature)) return null;
   const r = {
     at: nonNeg(s.at, 1e15) ?? Date.now(), provider: label(s.provider) || 'unknown', model: label(s.model), feature: s.feature,
-    inTokens: Math.round(nonNeg(s.inTokens, 1e9) ?? 0), outTokens: Math.round(nonNeg(s.outTokens, 1e9) ?? 0), usd: round(nonNeg(s.usd, 1e6) ?? 0, 9), // 9 places: one OpenCode call can be worth $0.00001305
+    inTokens: Math.round(clamp(s.inTokens, 1e9)), outTokens: Math.round(clamp(s.outTokens, 1e9)), usd: round(clamp(s.usd, 1e6), 9), // 9 places: one OpenCode call can be worth $0.00001305
     profile: profileId(s.profile) || fallbackProfile
   };
   if (label(s.taskId)) r.taskId = label(s.taskId);
@@ -80,6 +83,7 @@ function toRow(s, fallbackProfile = LEGACY_PROFILE) {
   if (typeof s.billing === 'string' && /^[\w.-]{1,32}$/.test(s.billing)) r.billing = s.billing;
   if (s.plan === true) r.plan = true;
   if (s.free === true && r.usd === 0) r.free = true;
+  if (s.est === true && r.usd > 0) r.est = true;
   return r;
 }
 function validCaps(c, base = DEFAULT_CAPS) {
@@ -153,25 +157,21 @@ function flush() {
 const saveSoon = () => { dirty = true; if (file && !saveTimer) { saveTimer = setTimeout(flush, SAVE_MS); saveTimer.unref?.(); } };
 
 // ---- counters ----
-// planUsd: the part of usd a subscription covered (shown "· plan"); freeCalls: calls on free models (all free = "free")
+// planUsd: the part of usd a subscription covered (shown "· plan"); freeCalls: calls on free models (all free = "free");
+// estCalls: calls priced at Dot's estimate (shown "≈")
 const sum = rows => {
-  const t = { usd: 0, inTokens: 0, outTokens: 0, calls: rows.length, planUsd: 0, freeCalls: 0 };
-  for (const r of rows) { t.usd += r.usd; t.inTokens += r.inTokens; t.outTokens += r.outTokens; if (r.plan) t.planUsd += r.usd; if (r.free) t.freeCalls++; }
+  const t = { usd: 0, inTokens: 0, outTokens: 0, calls: rows.length, planUsd: 0, freeCalls: 0, estCalls: 0 };
+  for (const r of rows) { t.usd += r.usd; t.inTokens += r.inTokens; t.outTokens += r.outTokens; if (r.plan) t.planUsd += r.usd; if (r.free) t.freeCalls++; if (r.est) t.estCalls++; }
   t.usd = round(t.usd, 9); t.planUsd = round(t.planUsd, 9);
   return t;
 };
-const money3 = n => (n === 0 ? '$0' : n < 0.001 ? '<$0.001' : n < 1 ? '$' + +n.toFixed(3) : '$' + n.toFixed(2));
 /**
- * The words every counter, card and usage view uses for a spend: "free" when every call was on a free model, a plan tag
- * when a subscription covered it ("$0.011 · plan", or "$0.05 · $0.011 plan" when only part was), else the amount. Pure.
- * @param {{usd?:number, planUsd?:number, calls?:number, freeCalls?:number}} t
+ * The words every counter, card and usage view uses for a spend (pages/spend-words.js, shared with the renderers): "free"
+ * when every call was on a free model, "$0.011 · plan" when a subscription covered it, "$0.04 + $0.011 plan" when only
+ * part was, "≈" when Dot estimated any of it, else the amount. Pure.
+ * @param {{usd?:number, planUsd?:number, calls?:number, freeCalls?:number, estCalls?:number}} t
  */
-function spendTag(t = {}) {
-  const usd = Number(t.usd) || 0, plan = Number(t.planUsd) || 0;
-  if (usd === 0 && t.calls > 0 && t.freeCalls === t.calls) return 'free';
-  if (!(plan > 0)) return money3(usd);
-  return plan >= usd - 1e-9 ? `${money3(usd)} · plan` : `${money3(usd)} · ${money3(plan)} plan`;
-}
+const spendTag = (t = {}) => words.spendTag(t);
 const since = t => state.spend.filter(r => r.at >= t);
 
 /**
@@ -330,7 +330,7 @@ async function capGate(q) {
   // or stops the task. 'later' is no choice, so only the card's own clock or an abort gives it.
   let choice;
   const scope = hit.cap === 'task' ? totals({ by: 'task', id: q.taskId }) : hit.cap === 'month' ? totals({ by: 'provider', id: hit.provider }) : totals({ by: 'month' });
-  const spent = scope.planUsd > 0 ? spendTag(scope) : money(hit.spent); // a plan-covered spend says so
+  const spent = spendTag(scope); // a plan-covered spend says so; an estimate says "≈"
   do choice = await pc.prompt({ kind: 'cap', origin: q.origin || q.provider || 'Dot', text: `paused · ${what} · ${spent} spent`, choices, safe: 'later' }, { signal: q.signal });
   while (choice === 'later' && !(q.signal && q.signal.aborted));
   if (choice === 'continue') { raise({ ...hit, taskId: q.taskId }, q.usd || 0); return 'continue'; }
@@ -400,7 +400,7 @@ if (require.main === module) {
       assert.equal(totals({ by: 'provider', id: 'groq' }).calls, 0, 'provider totals are this month');
       assert.deepEqual(Object.keys(breakdown('feature')).sort(), ['agent', 'chat']);
       assert.equal(breakdown('model')['claude-haiku-5-5'].inTokens, 1000);
-      assert.deepEqual(Object.keys(totals({ by: 'bogus' })).sort(), ['calls', 'freeCalls', 'inTokens', 'outTokens', 'planUsd', 'usd']);
+      assert.deepEqual(Object.keys(totals({ by: 'bogus' })).sort(), ['calls', 'estCalls', 'freeCalls', 'inTokens', 'outTokens', 'planUsd', 'usd']);
 
       // caps: per task (agent only), month per provider, whole browser; >= the limit pauses
       assert.equal(checkCap({ kind: 'agent', taskId: 't1', provider: 'anthropic', usd: 0.1 }), null);
@@ -468,7 +468,7 @@ if (require.main === module) {
       assert.equal(record({ provider: 'x', model: 'm', feature: 'chat', usd: 0, free: true, billing: 'bad source!', allowance: -1 }).billing, undefined, 'bad fields are dropped');
       assert.equal(record({ provider: 'x', model: 'm', feature: 'chat', usd: 0.5, free: true }).free, undefined, 'a call that cost something is never "free"');
       assert.equal(spendTag({ usd: 0.011, planUsd: 0.011, calls: 2, freeCalls: 0 }), '$0.011 · plan');
-      assert.equal(spendTag({ usd: 0.05, planUsd: 0.011, calls: 3 }), '$0.05 · $0.011 plan');
+      assert.equal(spendTag({ usd: 0.05, planUsd: 0.011, calls: 3 }), '$0.039 + $0.011 plan');
       assert.equal(spendTag({ usd: 0, calls: 3, freeCalls: 3 }), 'free');
       assert.equal(spendTag({ usd: 0, calls: 0, freeCalls: 0 }), '$0', 'nothing spent yet is not "free"');
       assert.equal(spendTag({ usd: 1.234 }), '$1.23');
@@ -527,6 +527,14 @@ if (require.main === module) {
       process.stderr.write = () => true;
       try { init(tmp); } finally { process.stderr.write = w; }
       assert.deepEqual(caps(), { ...DEFAULT_CAPS });
+      // pass 4.6 review: a huge or out-of-range usage is held at the ceiling, never zeroed; an estimate is kept on the row
+      const huge = record({ provider: 'x', model: 'm', feature: 'agent', inTokens: 2e11, outTokens: 5e10, usd: 2e7, taskId: 'huge' });
+      assert.deepEqual([huge.inTokens, huge.outTokens, huge.usd], [1e9, 1e9, 1e6], 'too big is the ceiling, not 0');
+      assert.ok(checkCap({ kind: 'agent', taskId: 'huge' }), 'so the caps still see it');
+      assert.equal(record({ provider: 'x', model: 'm', feature: 'agent', inTokens: 1, outTokens: 1, usd: NaN }).usd, 0);
+      const estRow = record({ provider: 'x', model: 'm', feature: 'agent', inTokens: 1, outTokens: 1, usd: 0.4, est: true, taskId: 'est1' });
+      assert.equal(estRow.est, true);
+      assert.equal(spendTag(totals({ by: 'task', id: 'est1' })), '≈$0.40');
       console.log('usage self-check ok');
     } finally { file = null; fs.rmSync(tmp, { recursive: true, force: true }); }
   })().catch(e => { console.error(e); process.exit(1); });

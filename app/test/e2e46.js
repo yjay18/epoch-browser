@@ -118,11 +118,21 @@ module.exports = async function pass46(h) {
     check('the step cap and check-ins are settings (this profile)', r.ok && r.value.steps === 12 && r.value.checkIn === 5, r);
     r = await I(`dotInternal.settings.set('agent', { steps: 5, checkIn: 5 })`);
     check('a step cap under 10 is refused', r.ok === false && r.error === 'bad-input', r);
+    // pass 4.6 review: a check-in never sits in front of a card that asks (the spend cap, a confirm, a takeover request)
+    const kindNow = () => S(`document.querySelector('#prompt').hidden ? '' : document.querySelector('#prompt').dataset.kind`);
+    const ciP = mainExports.promptIn(P0, { kind: 'checkin', origin: 'Dot agent', text: 'has taken 30 steps · still working', choices: [{ id: 'continue', label: 'continue' }, { id: 'stop', label: 'stop' }], safe: 'continue' });
+    await until(async () => (await kindNow()) === 'checkin', 4000);
+    const capAc = new AbortController();
+    const capP = mainExports.promptIn(P0, { kind: 'cap', origin: 'Dot agent', text: 'paused · the next step would pass this task\'s $0.25 spending cap · $0.23 spent',
+      choices: [{ id: 'continue', label: 'continue (raise cap)' }, { id: 'stop', label: 'stop' }], safe: 'later' }, { signal: capAc.signal });
+    check('pass 4.6 review: a waiting check-in gives way at once to a card that asks', await ciP === 'continue' && !!await until(async () => (await kindNow()) === 'cap', 4000)
+      && await S(`document.querySelector('#promptMore').textContent`) === '', await kindNow());
+    capAc.abort(); await capP;
+    await until(async () => !(await kindNow()), 4000);
     let calls = 0;
     agent.setProvider({ name: 'fake', available: () => true, async complete() { // a little slow, so each check-in card is on screen a while
       calls++; await sleep(50); return { stop_reason: 'tool_use', usage: { inTokens: 50, outTokens: 5 }, content: [{ type: 'tool_use', id: 'z' + calls, name: 'read_page', input: {} }] }; } });
     const nOff = mainExports.notified.length;
-    const kindNow = () => S(`document.querySelector('#prompt').hidden ? '' : document.querySelector('#prompt').dataset.kind`);
     const run = S(`dot.agent.do('read the page again and again')`);
     const ci = await until(async () => (await kindNow()) === 'checkin' && card(), 8000);
     check('a check-in card every 5 steps: continue / take over / stop', !!ci && /^check-in\s*Dot agent has taken (5|10) steps on “read the page again and again” · .+ so far · still working$/.test(ci.text)
@@ -138,14 +148,16 @@ module.exports = async function pass46(h) {
     await answerCard('continue');
     const sc2 = await until(async () => (await kindNow()) === 'steps' && card(), 15000);
     check('continue gives 50 more steps, then it pauses again', !!sc2 && calls === 62 && /62-step cap/.test(sc2.text), { calls });
+    const GP = (await S(`dot.ghosts.open()`)).id; await loaded(GP);
+    const G = js => W(GP).executeJavaScript(js, true);
+    const waitLine = await until(() => G(`(li => li && li.querySelector('.step').textContent)(document.querySelector('#list li'))`).then(t => (t === 'paused at the step cap · answer in the bar' ? t : null)), 8000);
+    check('pass 4.6 review: while the step card waits, the ghost panel says so (not the last step)', !!waitLine, await G(`document.querySelector('#list li .step')?.textContent`));
     await answerCard('takeover');
     const tv = await until(() => takeover.list(P0).find(t => t.state === 'paused' && t.why === 'steps'), 8000);
     await sleep(500);
     check('take over at the step cap pauses the task (why steps); nothing runs', !!tv && calls === 62, { tv, calls });
     check('the strip offers "hand back · +50 steps"', !!await until(() => S(`!document.querySelector('#takeover').hidden && document.querySelector('#handBack').textContent === 'hand back · +50 steps'`)));
     // the ghost panel while paused: one owner name, "paused · you're driving", hand back first, pause | see, the end actions apart
-    const GP = (await S(`dot.ghosts.open()`)).id; await loaded(GP);
-    const G = js => W(GP).executeJavaScript(js, true);
     const gcard = await until(() => G(`(li => li && /driving/.test(li.querySelector('.step').textContent) ? { kind: li.querySelector('.kind').textContent, owner: li.querySelector('.owner').textContent,
       step: li.querySelector('.step').textContent, hand: li.querySelector('[data-act=hand]').hidden ? '' : li.querySelector('[data-act=hand]').textContent,
       modes: [...li.querySelectorAll('[data-mode]')].map(b => b.dataset.mode + ':' + b.getAttribute('aria-pressed')), ends: [...li.querySelectorAll('.ends button')].map(b => b.textContent),

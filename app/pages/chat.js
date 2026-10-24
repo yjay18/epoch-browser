@@ -35,27 +35,19 @@ const errText = r => (r && (r.message || ERRORS[r.error] || r.error)) || 'someth
 const status = (text, err) => { const p = $('status'); p.textContent = text || ''; p.classList.toggle('err', !!err); };
 
 // ---------- money and numbers ----------
-function usd(v) {
-  if (v == null || !Number.isFinite(v)) return '$?';
-  if (v === 0) return '$0';
-  if (v < 0.01) return '$' + v.toFixed(4);
-  return '$' + v.toFixed(v < 1 ? 3 : 2);
-}
+// money and spend words: pages/spend-words.js, the one formatter main and every page use
+const usd = v => (v == null || !Number.isFinite(v) ? '$?' : window.spendWords.money(v));
 const kTok = n => (n >= 10000 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n));
 // a free model shows only "free"; a paid one with no known price shows Dot's estimate, marked as one
 const per1M = m => (m.free ? 'free' : Number.isFinite(m.inPrice) && Number.isFinite(m.outPrice)
   ? `${m.priceSource === 'est' ? '≈' : ''}$${+m.inPrice.toFixed(3)}/$${+m.outPrice.toFixed(3)}${m.priceSource === 'est' ? ' estimated' : ''}` : '');
-/** A spend as every counter says it (pass 4.6): "free" when every reply was free, "· plan" when a subscription paid. */
-function spendText(t) {
-  if (!t || !(t.usd > 0)) return t && t.calls > 0 && t.freeCalls === t.calls ? 'free' : usd(t ? t.usd || 0 : 0);
-  const pl = t.planUsd || 0;
-  return usd(t.usd) + (pl > 0 ? (pl >= t.usd - 1e-12 ? ' · plan' : ` · ${usd(pl)} plan`) : '');
-}
-/** The messages' spend: {usd, planUsd, calls, freeCalls} over the replies that cost or used something. */
+/** A spend as every counter says it: "free", "· plan", "+ $x plan", "≈" for an estimate. */
+const spendText = t => window.spendWords.spendTag(t || {});
+/** The messages' spend: {usd, planUsd, calls, freeCalls, estCalls} over the replies that cost or used something. */
 function spendOf(msgs) {
   const costed = msgs.filter(m => m.role === 'assistant' && Number.isFinite(m.usd) && (m.inTokens || m.outTokens || m.usd > 0));
   return { usd: costed.reduce((t, m) => t + m.usd, 0), planUsd: costed.reduce((t, m) => t + (m.plan ? m.usd : 0), 0),
-    calls: costed.length, freeCalls: costed.filter(m => m.free).length };
+    calls: costed.length, freeCalls: costed.filter(m => m.free).length, estCalls: costed.filter(m => m.est && !m.free).length };
 }
 function ago(at) {
   const s = Math.max(0, (Date.now() - at) / 1000);

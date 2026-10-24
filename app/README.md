@@ -428,8 +428,9 @@ npm run dist             # the Mac app and disk image (see above)
 - The pass-4.6 part (`test/e2e46.js`) covers the start-page panel marking what the scene shows, OpenCode's refusal of a
   request without its conversation header and the header on every chat and `/do` request (one value per chat or task,
   never sent elsewhere), costs from OpenCode's own report tagged `plan` and its plan usage in settings, free models
-  shown only as "free", the Command Code price lookup falling back to its second page, check-ins that never pause, and
-  the step cap pausing with continue, take over (the ghost card while paused) and stop.
+  shown only as "free", the Command Code price lookup falling back to its second page, check-ins that never pause (and
+  give way at once to a card that asks), and the step cap pausing with continue, take over (the ghost card while it
+  waits and while paused) and stop.
 - `npm run shot` writes five scenes at 1280x800 and 1440x900 (home, `/` menu, a web page, an agent card, `/key`)
   plus twenty-one at 1280x800 (address suggestions, find, a download card, a permission card, the space list, the
   settings page, the chat panel, the chat tab, the ghost panel, a peek, the spend-cap card, the save-login card, the
@@ -446,9 +447,17 @@ Pass 4.6 (real-key fixes):
 - **Checked against fakes only.** The OpenCode header, its cost report and the Command Code pages are built to what the
   owner's real-key run showed; `test/real-keys.js` reruns the real thing by hand.
 - **OpenCode's plan allowance is read as dollars** (OpenCode does not name the unit) and turned into euros like the rest.
-- **A check-in card left unanswered goes after a minute on screen** (the notification stays); the agent never waits for it.
-- **Very long tasks drop their oldest steps** from what they send once older page reads are already shortened; the
-  agent is told how many were left out, not what they did.
+- **A check-in card left unanswered goes after a minute on screen** (the notification stays), or at once when another
+  card asks something; the agent never waits for it.
+- **Very long tasks drop their oldest steps** from what they send once older page reads and hand-backs are shortened;
+  the agent is told how many were left out and keeps your hand-back notes, but not what those steps did.
+- **Only OpenCode's own cost report is used.** Other providers' cost fields are ignored and their calls are counted at
+  Dot's price table; amounts priced from Dot's own table (no looked-up or reported price) show `≈`, which includes
+  Anthropic models until a price lookup has run.
+- **A chat on a model priced $0 is estimated at $0 before it sends,** so if the provider bills it after all, the one
+  reply that crosses a cap still goes through; the next one pauses.
+- **Step-cap and check-in notifications do not name the profile;** with two profiles open, the card is in the window of
+  the profile that runs the task.
 - **The start-page panel reads the scene's current settings from the start page's own state** (read only); a future
   start page that renames it would only lose the "current" marks.
 

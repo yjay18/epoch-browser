@@ -66,6 +66,8 @@ function task({ profile, owner = '', ownerKind = 'agent', label = '', tabs = () 
     wantsPause: () => T.state === 'pausing' || T.state === 'paused',
     whenPauseWanted: () => (T.handle.wantsPause() || T.stopped ? Promise.resolve() : new Promise(r => T.wants.push(r))),
     request: reason => request(T, reason),
+    /** 'steps' | 'cap' while the task waits on its step-cap or spend-cap card (the panel says so); null when it goes on */
+    waiting: why => { T.waiting = why === 'steps' || why === 'cap' ? why : null; emit(T.profile); },
     end: () => end(T)
   };
   tasks.set(T.id, T);
@@ -111,7 +113,7 @@ function wantPause(T, { mode = 'pause', why = 'owner', reason = '', focus = null
     return;
   }
   T.mode = MODES.includes(mode) ? mode : 'pause';
-  T.why = WHYS.includes(why) ? why : 'owner';
+  T.why = !WHYS.includes(why) ? 'owner' : why === 'owner' && T.waiting ? T.waiting : why; // a pause while its cap card waits answers that card
   T.reason = clip(reason, 200);
   T.focus = focus;
   T.front = front !== undefined ? !!front : T.why !== 'request'; // the agent asking never yanks the owner's screen: its card's "take over" does
@@ -314,7 +316,8 @@ function viewOf(T) {
     tabs: [...new Set([...pages.filter(p => p.tabId != null).map(p => p.tabId), ...T.surfaced.values()])],
     ghosts: pages.filter(p => p.isGhost).map(p => p.id), surfaced: T.surfaced.size > 0, // a ghost is out as a visible tab
     ...(idle(T) ? { idle: true } : {}),
-    ...(T.state === 'paused' && T.since ? { since: T.since } : {}), ...(T.why === 'cap' ? { capRaise: true } : {}) };
+    ...(T.state === 'paused' && T.since ? { since: T.since } : {}), ...(T.why === 'cap' ? { capRaise: true } : {}),
+    ...(T.waiting && T.state === 'running' ? { waiting: T.waiting } : {}) };
 }
 /** @returns {object[]} TaskView[] for one profile */
 function list(P) { return [...tasks.values()].filter(T => sameProfile(T, P) && T.state !== 'ended').map(viewOf); }
