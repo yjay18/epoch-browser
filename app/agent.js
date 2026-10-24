@@ -133,7 +133,9 @@ function anthropicAt({ url, slot, direct = true, ep = null }) {
       if (!key) throw fail('no-key', direct ? NO_KEY_MESSAGE : `no API key for ${hostOf(url())} · type /key to add one`);
       const headers = { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', ...reg.sessionHeaders(ep, session) };
       if (!direct) headers.authorization = 'Bearer ' + key; // same origin as the slot either way
-      const body = { model, max_tokens: maxTokens, system, messages };
+      const plain = messages.map(m => (Array.isArray(m.content) && m.content.some(b => b && b.type === 'reasoning')
+        ? { ...m, content: m.content.filter(b => !b || b.type !== 'reasoning') } : m)); // reasoning blocks are the chat route's only
+      const body = { model, max_tokens: maxTokens, system, messages: plain };
       if (tools && tools.length) { body.tools = tools; body.tool_choice = { type: 'auto' }; }
       if (direct && effort) body.output_config = { effort };
       if (direct && model.startsWith('claude-sonnet')) { // server-side retry on a safety decline; Haiku has none, so never there
@@ -154,8 +156,11 @@ const flat = c => (typeof c === 'string' ? c : Array.isArray(c) ? c.filter(b => 
 const imageParts = blocks => blocks.filter(b => b && b.type === 'image' && b.source && b.source.type === 'base64')
   .map(b => ({ type: 'image_url', image_url: { url: `data:${b.source.media_type};base64,${b.source.data}` } }));
 
-/** Anthropic system + messages -> chat messages. Thinking blocks are dropped; a user message's images become image_url parts. */
-function toChat(system, messages) {
+/**
+ * Anthropic system + messages -> chat messages. Thinking blocks are dropped; a user message's images become image_url parts.
+ * withReasoning: echo each assistant turn's own reasoning back as reasoning_content (models that demand it, see openaiAt).
+ */
+function toChat(system, messages, withReasoning = false) {
   const out = system ? [{ role: 'system', content: system }] : [];
   for (const m of messages) {
     if (typeof m.content === 'string') { out.push({ role: m.role, content: m.content }); continue; }
@@ -164,7 +169,8 @@ function toChat(system, messages) {
     if (m.role === 'assistant') {
       const calls = blocks.filter(b => b.type === 'tool_use')
         .map(b => ({ id: b.id, type: 'function', function: { name: b.name, arguments: JSON.stringify(b.input || {}) } }));
-      out.push({ role: 'assistant', content: text || null, ...(calls.length ? { tool_calls: calls } : {}) });
+      const said = withReasoning ? { reasoning_content: blocks.filter(b => b.type === 'reasoning').map(b => b.text).join('\n') } : {};
+      out.push({ role: 'assistant', content: text || null, ...said, ...(calls.length ? { tool_calls: calls } : {}) });
     } else {
       for (const b of blocks) {
         if (b.type === 'tool_result') out.push({ role: 'tool', tool_call_id: b.tool_use_id, content: (b.is_error ? 'error: ' : '') + flat(b.content) });
@@ -178,6 +184,9 @@ function toChat(system, messages) {
 }
 const toFunction = t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } });
 
+/** A chat message's own reasoning, whichever field the server uses (reasoning_content, reasoning, reasoning_details). */
+const reasoningOf = m => (typeof m.reasoning_content === 'string' && m.reasoning_content) || (typeof m.reasoning === 'string' && m.reasoning)
+  || (Array.isArray(m.reasoning_details) ? m.reasoning_details.map(d => (d && typeof d.text === 'string' ? d.text : '')).join('') : '');
 const FINISH = Object.assign(Object.create(null), { tool_calls: 'tool_use', stop: 'end_turn', length: 'max_tokens', content_filter: 'refusal' });
 let callSeq = 0;
 /** Chat completion -> { content: Anthropic blocks, stop_reason }. */
@@ -185,6 +194,9 @@ function fromChat(data) {
   const c = Array.isArray(data.choices) ? data.choices[0] || {} : {};
   const m = c.message || {};
   const content = typeof m.content === 'string' && m.content ? [{ type: 'text', text: m.content }] : [];
+  // kept in the history only so it can be echoed back; never shown, never sent to an Anthropic route
+  const why = reasoningOf(m);
+  if (why) content.unshift({ type: 'reasoning', text: why });
   for (const t of Array.isArray(m.tool_calls) ? m.tool_calls : []) {
     const f = (t && t.function) || {};
     let input;
@@ -197,6 +209,7 @@ function fromChat(data) {
   return { content, stop_reason: stop };
 }
 
+const ECHO_REASONING = new Set(); // 'url\nmodel' of models that asked for their reasoning back
 /** An openai-compatible provider for whatever endpoint epOf() gives. @returns {Provider} */
 function openaiAt(epOf) {
   return {
@@ -210,9 +223,19 @@ function openaiAt(epOf) {
       if (!model) throw fail('no-model', NO_MODEL_MESSAGE);
       const headers = { 'content-type': 'application/json', ...reg.sessionHeaders(ep, session) }; // OpenCode: its conversation id
       if (key) headers.authorization = 'Bearer ' + key;
-      const body = { model, messages: toChat(system, messages) };
+      const echo = ep.url + '\n' + model;
+      const body = { model, messages: toChat(system, messages, ECHO_REASONING.has(echo)) };
       if (tools && tools.length) { body.tools = tools.map(toFunction); body.tool_choice = 'auto'; }
-      const data = await post(ep.url, headers, body, { signal, who: 'the model', key });
+      let data;
+      try { data = await post(ep.url, headers, body, { signal, who: 'the model', key }); }
+      catch (e) {
+        // some thinking models (e.g. Command Code's beam) refuse a history without their earlier reasoning; others refuse it
+        // with it, so it is sent back only after the model asked, and remembered for that endpoint + model
+        if (ECHO_REASONING.has(echo) || e.status !== 400 || !/reasoning_content/.test(String(e.detail || e.message))) throw e;
+        ECHO_REASONING.add(echo);
+        body.messages = toChat(system, messages, true);
+        data = await post(ep.url, headers, body, { signal, who: 'the model', key });
+      }
       return { ...fromChat(data), usage: usageOf(data.usage) };
     }
   };
@@ -1577,6 +1600,15 @@ if (require.main === module && process.argv.includes('--selftest')) {
       ['function_call', 'end_turn'], [undefined, 'end_turn'], ['constructor', 'end_turn']]) assert.equal(fromChat(chat({ content: 'x' }, fr)).stop_reason, want, String(fr));
     assert.equal(fromChat(chat({ content: null, tool_calls: [{ id: 'c4', function: { name: 'read_page', arguments: '' } }] }, 'stop')).stop_reason, 'tool_use', "'stop' with tool calls still runs them");
     assert.deepEqual(fromChat({}), { content: [], stop_reason: 'end_turn' });
+    // reasoning_content: kept as a reasoning block, echoed back only when asked, never as text
+    const rsn = fromChat(chat({ content: null, reasoning_content: 'look first', tool_calls: [fn('r1', 'read_page', '{}')] }, 'tool_calls'));
+    assert.deepEqual(rsn.content, [{ type: 'reasoning', text: 'look first' }, use('r1', 'read_page', {})]);
+    const rh = [{ role: 'user', content: 'Goal: g' }, { role: 'assistant', content: rsn.content }, { role: 'assistant', content: [{ type: 'text', text: 'done' }] }];
+    assert.ok(!('reasoning_content' in toChat('', rh)[1]), 'not sent unless the model asked');
+    assert.deepEqual(toChat('', rh, true).slice(1).map(m => m.reasoning_content), ['look first', ''], 'every assistant turn carries its own (or empty)');
+    assert.equal(textOf(rsn.content), '', 'reasoning is never answer text');
+    for (const alt of [{ reasoning: 'look first' }, { reasoning_details: [{ type: 'reasoning.text', text: 'look ' }, { type: 'reasoning.text', text: 'first' }] }])
+      assert.deepEqual(fromChat(chat({ content: 'x', ...alt }, 'stop')).content[0], { type: 'reasoning', text: 'look first' }, Object.keys(alt)[0]);
 
     // 12. openai-compatible /do: one tool call through the translation, key only as a Bearer to its own origin.
     setProvider(null);

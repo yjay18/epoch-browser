@@ -99,7 +99,7 @@ function toWire(msgs) {
     const content = m.role === 'user' && m.context ? m.context + '\n\n' + m.text : m.text;
     if (out.length && content.length > budget) break;
     budget -= content.length;
-    out.unshift({ role: m.role, content });
+    out.unshift({ role: m.role, content, ...(m.role === 'assistant' && m.reasoning ? { reasoning: m.reasoning } : {}) });
   }
   while (out.length && out[0].role !== 'user') out.shift();
   return out;
@@ -163,7 +163,8 @@ function chatSpend(c) {
   return { usd: chatUsd(c), planUsd: costed.reduce((t, m) => t + (m.plan ? m.usd : 0), 0), calls: costed.length, freeCalls: costed.filter(m => m.free).length,
     estCalls: costed.filter(m => m.est).length };
 }
-const pub = m => { const { context, ...rest } = m; return rest; }; // attached page text stays in main
+const ECHO_REASONING = new Set(); // 'url\nmodel' of models that asked for their reasoning back
+const pub = m => { const { context, reasoning, ...rest } = m; return rest; }; // attached page text and model reasoning stay in main
 
 // ---- streaming HTTP ---------------------------------------------------------------------------------
 
@@ -198,26 +199,39 @@ async function stream({ sel, key, system, messages, signal, onText, session }) {
     if (key) headers['x-api-key'] = key;
     if (key && sel.e.kind === 'mixed') headers.authorization = 'Bearer ' + key; // Command Code / OpenCode: same origin, either header
   } else if (key) headers.authorization = 'Bearer ' + key;
-  const body = anth ? { model: sel.model, max_tokens: MAX_TOKENS, system, messages, stream: true }
-    : { model: sel.model, messages: [{ role: 'system', content: system }, ...messages], stream: true, stream_options: { include_usage: true } };
+  // some thinking models (e.g. Command Code's beam) refuse a history without their earlier reasoning and others refuse it
+  // with it: sent back only after the model asked, then remembered for that endpoint + model
+  const echoKey = url + '\n' + sel.model;
+  let echo = ECHO_REASONING.has(echoKey);
+  const wireOf = () => messages.map(({ reasoning, ...m }) => (echo && !anth && m.role === 'assistant' ? { ...m, reasoning_content: reasoning || '' } : m));
+  const body = anth ? { model: sel.model, max_tokens: MAX_TOKENS, system, messages: wireOf(), stream: true }
+    : { model: sel.model, messages: [{ role: 'system', content: system }, ...wireOf()], stream: true, stream_options: { include_usage: true } };
   const idle = new AbortController();
   let timer = null;
   const poke = () => { clearTimeout(timer); timer = setTimeout(() => idle.abort(), IDLE_MS); };
   const sig = AbortSignal.any([signal, idle.signal]);
-  const out = { inTokens: null, outTokens: null, stop: 'end_turn', reported: {} }; // reported: the provider's own cost numbers
+  const out = { inTokens: null, outTokens: null, stop: 'end_turn', reported: {}, reasoning: '' }; // reported: the provider's own cost numbers
   const report = u => { try { Object.assign(out.reported, P().reportedCost(u)); } catch { /* cost info is optional */ } };
   try {
     poke();
-    let res;
-    for (let attempt = 0; ; attempt++) {
+    let res, plainTried = false;
+    for (;;) {
       try { res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: sig }); }
       catch (e) {
         if (signal.aborted) throw fail('stopped', 'stopped');
         if (idle.signal.aborted) throw fail('timeout', `${sel.label} did not answer within 60 s`);
         throw fail('api', /redirect/i.test(String(e && e.cause && e.cause.message)) ? 'the API answered with a redirect; not followed' : `could not reach ${sel.e.host}`);
       }
+      if (!res.ok && !anth && !echo && res.status === 400 && /reasoning_content/.test(await res.clone().text().catch(() => ''))) {
+        await res.text().catch(() => {});
+        echo = true;
+        ECHO_REASONING.add(echoKey);
+        body.messages = [{ role: 'system', content: system }, ...wireOf()];
+        continue;
+      }
       // some OpenAI-compatible servers reject stream_options: ask once more without it
-      if (!res.ok && !anth && attempt === 0 && (res.status === 400 || res.status === 422) && body.stream_options) {
+      if (!res.ok && !anth && !plainTried && (res.status === 400 || res.status === 422) && body.stream_options) {
+        plainTried = true;
         await res.text().catch(() => {});
         delete body.stream_options;
         continue;
@@ -249,6 +263,8 @@ async function stream({ sel, key, system, messages, signal, onText, session }) {
             if (j.error) throw fail('api', 'API error: ' + scrub((j.error && j.error.message) || j.error, key).slice(0, 160));
             const c = Array.isArray(j.choices) ? j.choices[0] : null;
             if (c && c.delta && typeof c.delta.content === 'string') text = c.delta.content;
+            const why = c && c.delta && (typeof c.delta.reasoning_content === 'string' ? c.delta.reasoning_content : typeof c.delta.reasoning === 'string' ? c.delta.reasoning : '');
+            if (why && out.reasoning.length < MAX_REPLY) out.reasoning += why; // servers name it reasoning_content or reasoning
             if (c && c.finish_reason) out.stop = c.finish_reason === 'length' ? 'max_tokens' : c.finish_reason === 'content_filter' ? 'refusal' : 'end_turn';
             if (j.usage) { // reasoning counts as output: included in completion_tokens by OpenAI's rule, added when a server lists more apart
               const cap = v => (v === undefined ? v : Math.min(v, 1e9)); // a huge count is held at the ledger's ceiling, never zeroed
@@ -574,6 +590,7 @@ function create(c = {}) {
             ...(w.plan ? { plan: true } : {}), ...(free ? { free: true } : {}), ...(reply.est ? { est: true } : {}) });
         } catch { /* spend tracking must not lose the reply */ }
       }
+      if (res.reasoning) reply.reasoning = res.reasoning; // kept (encrypted with the chat) only to echo back; never shown
       if (res.stop === 'max_tokens') reply.cut = true;
       if (paused) reply.paused = paused;
       if (error && error.code === 'stopped') reply.stopped = true;
@@ -774,7 +791,7 @@ if (require.main === module) {
   _setDeps({ settings: { of: P => (P.id === 'a' ? settings : settingsB) }, keys, usage, providers, tabs, safe: () => fakeSafe, agent: { READ_PAGE_JS: 'read' } });
 
   const reqs = [];
-  let mode429 = false, mode401 = false, rejectOpts = false;
+  let mode429 = false, mode401 = false, rejectOpts = false, thinker = false;
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', d => { raw += d; });
@@ -784,6 +801,11 @@ if (require.main === module) {
       if (mode429) { res.writeHead(429, { 'content-type': 'application/json' }); return res.end('{"error":{"message":"slow down"}}'); }
       if (mode401) { res.writeHead(401, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: { message: 'key expired: ' + (req.headers['x-api-key'] || req.headers.authorization) } })); }
       if (body.stream_options && rejectOpts) { res.writeHead(422); return res.end('{"error":"extra field"}'); }
+      // a thinking model that refuses a history without its earlier reasoning (Command Code's beam does this)
+      if (thinker && (body.messages || []).some(m => m.role === 'assistant' && typeof m.reasoning_content !== 'string')) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ error: { message: "Missing required parameter: 'messages[2].reasoning_content'. This model needs the reasoning of every earlier assistant message" } }));
+      }
       // a fake OpenCode: refuses a request without its conversation header, and reports the call's cost (pass 4.6)
       const oc = req.url.startsWith('/oc/');
       if (oc && !req.headers['x-opencode-session']) { res.writeHead(400, { 'content-type': 'application/json' }); return res.end(JSON.stringify(require('./test/real-keys').MISSING_SESSION)); }
@@ -797,6 +819,7 @@ if (require.main === module) {
         w('event: message_stop\ndata: {"type":"message_stop"}\n\n');
         return res.end();
       }
+      if (thinker) w(`data: ${JSON.stringify({ choices: [{ delta: { reasoning: 'pondering' } }] })}\n\n`); // Command Code streams it as "reasoning"
       for (const piece of ['Free ', 'answer']) w(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`);
       if (body.stream_options) w(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, ...(oc ? { completion_tokens_details: { reasoning_tokens: 9 }, ...ocCost } : {}) } })}\n\n`);
       w('data: [DONE]\n\n');
@@ -876,6 +899,21 @@ if (require.main === module) {
       const r4 = await handlers['chat:send']({ provider: 'groq', model: groqModel, text: 'again' });
       assert.equal(r4.error, 'quota'); assert.match(r4.message, /rate-limiting the free tier · try again shortly/);
       mode429 = false;
+      // a model that wants its earlier reasoning back gets it after asking once, and from then on; the page never sees it
+      thinker = true;
+      const t1 = await handlers['chat:send']({ provider: 'groq', model: groqModel, text: 'think once' });
+      assert.equal(t1.ok, true, JSON.stringify(t1));
+      const n1 = reqs.length;
+      const t2 = await handlers['chat:send']({ chatId: t1.chatId, provider: 'groq', model: groqModel, text: 'think twice' });
+      assert.equal(t2.ok, true, JSON.stringify(t2));
+      assert.equal(reqs.length, n1 + 2, 'refused once, then sent with the reasoning');
+      assert.ok(!('reasoning_content' in reqs.at(-2).body.messages.find(m => m.role === 'assistant')), 'not sent before the model asked');
+      assert.equal(reqs.at(-1).body.messages.find(m => m.role === 'assistant').reasoning_content, 'pondering');
+      await handlers['chat:send']({ chatId: t1.chatId, provider: 'groq', model: groqModel, text: 'think thrice' });
+      assert.equal(reqs.length, n1 + 3, 'remembered: no second refusal');
+      const seen = (await handlers['chat:get']({ id: t1.chatId })).chat.messages;
+      assert.ok(seen.every(m => !('reasoning' in m)) && !JSON.stringify(sent).includes('pondering'), 'reasoning never reaches the page');
+      thinker = false;
 
       // a rejected key is flagged with its slot and host only, never the key
       settings.set('ai.mode', 'paid');
