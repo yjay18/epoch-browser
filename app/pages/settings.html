@@ -99,6 +99,15 @@
   <section id="s-startpage" aria-labelledby="h-startpage">
     <h2 id="h-startpage"><span class="n">05</span>Start page</h2>
     <div class="body">
+      <label class="switch-row"><span><span class="label">Show weather</span><span class="sub">Open-Meteo, every 30 minutes while Dot is open</span></span><input id="wxShow" type="checkbox" role="switch" class="switch"></label>
+      <div class="grid sp">
+        <label class="k" for="wxCity">City</label>
+        <form id="wxForm" class="inline"><input id="wxCity" class="field" type="text" maxlength="80" placeholder="City" spellcheck="false" autocomplete="off"><button id="wxFind" class="btn" type="submit">Find</button></form>
+        <label class="k" for="wxUnits">Units</label>
+        <div><select id="wxUnits" class="field mono"><option value="">Automatic</option><option value="c">°C</option><option value="f">°F</option></select></div>
+      </div>
+      <p class="sub note" id="wxNow" aria-live="polite"></p>
+      <h3>Road</h3>
       <label class="switch-row">
         <span><span class="label">Show in bar</span></span>
         <input id="spShow" type="checkbox" role="switch" class="switch">

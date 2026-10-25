@@ -5,15 +5,15 @@ const WORLD = 1005, MAX_MS = 10000, views = new Set(), transitions = new Map(), 
 const MIME = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav', woff2: 'font/woff2' };
 const BRIDGE = `(() => { const contexts = new Set(), settingsListeners = new Set(); let context = null;
   const send = (type, value) => window.postMessage({dotPlugin:1,type,value}, '*');
-  window.dotPlugin = Object.freeze({ready:()=>send('ready'), done:()=>send('done'), getContext:()=>context,
+  window.dotPlugin = Object.freeze({ready:()=>send('ready'), done:()=>send('done'), openDashboard:name=>send('open',String(name).slice(0,64)), getContext:()=>context,
     onContext: cb => {if(typeof cb!=='function')return ()=>{}; contexts.add(cb);if(context)cb(context);return ()=>contexts.delete(cb);},
     settings:()=>context?.settings || {}, onSettings:cb=>{if(typeof cb!=='function')return ()=>{};settingsListeners.add(cb);if(context)cb(context.settings);return ()=>settingsListeners.delete(cb);},log:v=>send('log',String(v).slice(0,300))});
   addEventListener('message', e=>{if(e.source!==window || e.data?.dotHost!==1 || e.data.type!=='context')return;
     context=e.data.value;for(const cb of contexts)try{cb(context)}catch{};for(const cb of settingsListeners)try{cb(context.settings)}catch{};});
 })();`;
 const COLLECT = `(() => {if(window.__dotMessages)return;window.__dotMessages=[];addEventListener('message',e=>{
-  if(e.source!==window || e.data?.dotPlugin!==1 || !['ready','done','log'].includes(e.data.type) || window.__dotMessages.length>=16)return;
-  window.__dotMessages.push({type:e.data.type});});})()`;
+  if(e.source!==window || e.data?.dotPlugin!==1 || !['ready','done','log','open'].includes(e.data.type) || window.__dotMessages.length>=16)return;
+  window.__dotMessages.push(e.data.type==='open'?{type:'open',value:String(e.data.value).slice(0,64)}:{type:e.data.type});});})()`;
 function allowed(url, id) { try { const u = new URL(url); return u.protocol === 'dot-plugin:' && u.hostname === id && !u.username && !u.password && !u.port; } catch { return false; } }
 function csp(id, nonce, sound) { return `default-src 'none'; script-src dot-plugin://${id} 'nonce-${nonce}'; style-src dot-plugin://${id} 'unsafe-inline'; img-src dot-plugin://${id} data:; font-src dot-plugin://${id}; media-src dot-plugin://${id}; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`; }
 function response(snapshot, request, { home = false, sound = false } = {}) {
@@ -54,11 +54,11 @@ function make(P, id, slot, { preview = false, prefs = {}, context = {} } = {}) {
   // No privileged preload or sender-kind registration: even a profile-tagged background fails the IPC kind check.
   const block = e => e.preventDefault(); wc.on('will-navigate', block); wc.on('will-redirect', block); wc.on('will-frame-navigate', block);
   wc.setWindowOpenHandler(() => ({ action: 'deny' })); wc.setAudioMuted(!(state.sound && snapshot.manifest.capabilities.includes('sound')));
-  wc.on('before-mouse-event', e => { if (!plugins.entries.has(id) || !store.state(id).interactive || !snapshot.manifest.capabilities.includes('interactive')) e.preventDefault(); });
+  wc.on('before-mouse-event', (e, m) => { if (!plugins.entries.has(id) || !store.state(id).interactive || !snapshot.manifest.capabilities.includes('interactive')) e.preventDefault(); else if (m.type === 'mouseUp') rec.clickAt = Date.now(); });
   wc.on('before-input-event', (e, i) => { if (i.key !== 'Escape' && (!store.state(id).interactive || !snapshot.manifest.capabilities.includes('interactive'))) e.preventDefault(); });
   const rec = { P, id, slot, preview, view, snapshot, context, close: null, update: null, stop: null };
   let closed = false, poll = null, polling = false;
-  const scene = () => ({ from: String(rec.context.from || '').slice(0, 32), to: String(rec.context.to || '').slice(0, 32),
+  const scene = () => ({ ...live(P, snapshot.manifest.capabilities.includes('scene'), (slot !== 'background' || view.getVisible()) && !rec.context.dashboard), visible: slot !== 'background' || view.getVisible(), from: String(rec.context.from || '').slice(0, 32), to: String(rec.context.to || '').slice(0, 32),
     timeOfDay: new Date().getHours() < 7 || new Date().getHours() >= 19 ? 'night' : new Date().getHours() >= 17 ? 'dusk' : 'day',
     profile: snapshot.manifest.capabilities.includes('scene') ? P.name : undefined, settings: Object.fromEntries(Object.entries(snapshot.manifest.settings).map(([k,def])=>{try{return [k,F.setting(def,store.state(id).settings[k] ?? def.default)];}catch{return [k,def.default];}})), interactive: store.state(id).interactive && snapshot.manifest.capabilities.includes('interactive') });
   rec.update = () => { if (!closed && !wc.isDestroyed() && plugins.entries.has(id)) { wc.setAudioMuted(!(store.state(id).sound && snapshot.manifest.capabilities.includes('sound'))); return wc.executeJavaScript(`window.postMessage({dotHost:1,type:'context',value:${JSON.stringify(scene())}}, '*')`).catch(() => {}); } };
@@ -68,7 +68,7 @@ function make(P, id, slot, { preview = false, prefs = {}, context = {} } = {}) {
     if (polling || closed || wc.isDestroyed()) return; polling = true;
     try {
       const messages = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: 'window.__dotMessages?.splice(0) || []' }]);
-      for (const m of messages || []) { if (m.type === 'ready') rec.update(); if (m.type === 'done' && slot === 'transition') rec.stop?.('done'); }
+      for (const m of messages || []) { if (m.type === 'ready') { rec.update(); rec.release?.(); } if (m.type === 'done' && slot === 'transition') rec.stop?.('done'); if (m.type === 'open') openFrom(rec, m.value); }
       if (slot==='background' && !preview && !rec.context.dashboard && view.getVisible()) {
         const to=await wc.executeJavaScript(`(() => {const s=typeof dotState==='function'?dotState():null;return s&&typeof s.dashboard==='string'?s.dashboard.slice(0,32):'home';})()`);
         const from=rec.dashboard || 'home'; rec.dashboard=to;
@@ -84,22 +84,51 @@ function make(P, id, slot, { preview = false, prefs = {}, context = {} } = {}) {
   rec.url = 'dot-plugin://' + id + '/' + (slot === 'background' ? '__dot_home__.html?embed=1' : slot==='data-preview' ? '__dot_data_preview__.html' : snapshot.manifest.entries[slot]);
   return rec;
 }
+/** Live scene fields: the time and date always; the weather and the profile's dashboard names only with the scene capability.
+ * shown: the scene is on screen, so a due weather request may go out (a hidden start page waits until it is shown). */
+function live(P, scene, shown) {
+  const SI = require('./scene-info'), now = new Date(), out = { time: SI.timeText(now, SI.hour12()), date: SI.dateText(now, SI.country()) };
+  if (!scene) return out;
+  try { out.weather = SI.weather(P, shown); } catch { out.weather = null; }
+  try { out.dashboards = require('./dashboards').of(P).state.dashboards.slice(0, 40).map(d => ({ name: d.name, slug: d.slug })); } catch { out.dashboards = []; }
+  return out;
+}
+/** A start-page background may open one of the profile's own dashboards, by name, right after a real click in it. Nothing else. */
+function openFrom(rec, name) {
+  if (rec.slot !== 'background' || rec.preview || rec.context.dashboard || typeof name !== 'string' || !rec.view.getVisible() || Date.now() - (rec.clickAt || 0) > 1500) return false;
+  const ds = require('./dashboards'), want = name.trim().toLowerCase(), d = ds.of(rec.P).state.dashboards.find(x => x.slug === want || x.name.toLowerCase() === want);
+  if (!d) return false;
+  rec.clickAt = 0; // one click opens one dashboard
+  try { ds.open(rec.P, d.id); return true; } catch { return false; }
+}
+/** Sends every open scene of P (or of every profile) its context again: a new minute, new weather, renamed dashboards, shown or hidden. */
+function refresh(P) { for (const r of views) if (!P || r.P.id === P.id) r.update?.(); }
+const held = (P, view) => !!view && !!transitions.get(P.id)?.held?.has(view);
+let ticker = null;
+function tick() { clearTimeout(ticker); ticker = setTimeout(() => { refresh(); tick(); }, 60000 - Date.now() % 60000 + 200); ticker.unref?.(); }
 function background(P, prefs, chosen) {
   if (!plugins.isInitialized()) return null;
   const s = plugins.of(P), id = chosen === undefined ? s.data.background : chosen;
   if (!id || !plugins.entries.has(id) || !s.state(id).enabled || !s.current(id).manifest.provides.includes('background')) return null;
   return make(P, id, 'background', { prefs });
 }
-function startTransition(P, from, to) {
+// hold: the views showing where the owner came from stay on screen under the overlay until its first frame (ready), so a
+// scene that starts from the same picture (the street, from its start page) begins without a cut.
+function startTransition(P, from, to, { hold = [] } = {}) {
   endTransition(P, 'replaced'); if (from === to) return null;
   const id = plugins.transition(P, from, to); if (!id) return null;
   const W = require('./profiles').windowOf(P); if (!W || W.win.isDestroyed()) return null;
   let r; try { r = make(P, id, 'transition', { prefs: W.viewPrefs, context: { from, to } }); } catch { return null; }
   transitions.set(P.id, r);
   let timer;
-  r.stop = reason => { if (transitions.get(P.id) !== r) return; transitions.delete(P.id); clearTimeout(timer); try { W.win.contentView.removeChildView(r.view); } catch {} r.close(); W.shellView.webContents.send('transition:update', { active: false, reason }); W.tabs.wcOf(W.tabs.activeId())?.focus(); };
+  r.stop = reason => { if (transitions.get(P.id) !== r) return; transitions.delete(P.id); clearTimeout(timer); r.release(); try { W.win.contentView.removeChildView(r.view); } catch {} r.close(); W.shellView.webContents.send('transition:update', { active: false, reason }); W.tabs.wcOf(W.tabs.activeId())?.focus(); };
+  const live = v => !!v?.webContents && !v.webContents.isDestroyed(); // a held view can close while held (a replaced start page)
+  r.held = new Set(hold.filter(v => live(v) && v !== W.tabs.viewOf(W.tabs.activeId())));
+  r.release = () => { clearTimeout(r.releaseTimer); if (!r.held.size) return; const active = W.tabs.viewOf(W.tabs.activeId()); for (const v of r.held) if (v !== active && live(v)) v.setVisible(false); r.held.clear(); require('./dashboards').syncBackground(P); refresh(P); };
+  r.releaseTimer = setTimeout(r.release, 1500); r.releaseTimer.unref?.();
   // Deadline starts before load: a hung load, busy JS thread or absent done() cannot hold the destination.
   timer = setTimeout(() => r.stop('timeout'), MAX_MS); timer.unref();
+  for (const v of r.held) { W.win.contentView.addChildView(v); v.setVisible(true); }
   W.win.contentView.addChildView(r.view); layout(P); W.win.contentView.addChildView(W.shellView);
   r.view.webContents.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && input.key === 'Escape') { e.preventDefault(); r.stop('skip'); } else if (!plugins.of(P).state(id).interactive) e.preventDefault(); });
   W.shellView.webContents.send('transition:update', { active: true, from, to, id });
@@ -119,18 +148,23 @@ function closePreview(P) { const r = previews.get(P.id); if (!r) return; preview
 function layout(P) { const W = require('./profiles').windowOf(P); if (!W) return; const b = W.tabs.viewOf(W.tabs.activeId())?.getBounds(); if (b) for (const r of [transitions.get(P.id), previews.get(P.id)]) r?.view.setBounds(b); }
 function closeProfile(P) { endTransition(P, 'closed'); closePreview(P); for (const r of [...views]) if (r.P.id === P.id) r.close(); }
 function register(c) {
+  tick();
   c.handle('transition:skip', (_p, { profile }) => { endTransition(profile); return { ok: true }; });
   c.handle('plugins:preview', (p, { profile }) => preview(profile, p.id), 'settings');
   c.handle('plugins:close-preview', (_p, { profile }) => { closePreview(profile); return { ok: true }; }, ['settings', 'shell']);
   c.handle('plugins:preview-resolve', (p, { profile }) => { if (typeof p.apply !== 'boolean') return { ok: false, error: 'bad-input' }; const r = previews.get(profile.id); if (!r) return { ok: false, error: 'not-found' }; const out = plugins.of(profile).resolve(r.id, p.apply); closePreview(profile); return out; }, ['settings', 'shell']);
   plugins.onChange((P, kind) => { for (const r of views) if (r.P.id === P.id && !r.preview) { if(!plugins.entries.has(r.id)) { if(r.slot==='transition')r.stop?.('removed'); } else r.update(); } if (kind === 'code') closePreview(P); });
 }
-module.exports = { WORLD, MAX_MS, BRIDGE, allowed, csp, response, make, background, startTransition, endTransition, preview, closePreview, closeProfile, layout, register, transitions, previews };
+module.exports = { WORLD, MAX_MS, BRIDGE, allowed, csp, response, make, background, startTransition, endTransition, preview, closePreview, closeProfile, layout, register, refresh, held, openFrom, transitions, previews };
 if (require.main === module) {
   const a = require('node:assert/strict');
   a.ok(allowed('dot-plugin://fade/transition.html', 'fade')); for (const u of ['https://fade/x', 'file:///tmp/x', 'dot-plugin://road/x', 'dot-plugin://fade:12/x']) a.ok(!allowed(u, 'fade'));
   const s = { manifest: { id: 'fade', entries: { transition: 'x.html' } }, files: { 'x.html': Buffer.from('<head></head><script>dotPlugin.ready()</script>').toString('base64') } };
   a.equal(response(s, { url: 'dot-plugin://road/x.html' }).status, 403); a.equal(response(s, { url: 'dot-plugin://fade/../secret' }).status, 404);
   const r = response(s, { url: 'dot-plugin://fade/x.html' }); a.match(r.headers.get('content-security-policy'), /connect-src 'none'/); a.match(r.headers.get('content-security-policy'), /frame-src 'none'/);
+  // openDashboard: only a shown start-page background, right after a real click in it (the dashboard lookup comes last)
+  const bg = { slot: 'background', preview: false, context: {}, view: { getVisible: () => true }, P: { id: 'x' }, clickAt: Date.now() };
+  for (const r of [{ ...bg, slot: 'transition' }, { ...bg, preview: true }, { ...bg, context: { dashboard: true } }, { ...bg, clickAt: Date.now() - 2000 }, { ...bg, view: { getVisible: () => false } }]) a.equal(openFrom(r, 'work'), false);
+  a.match(BRIDGE, /openDashboard:name=>send\('open'/); a.match(COLLECT, /'open'/);
   r.text().then(html => { a.match(html, /__dot_bridge__/); a.match(html, /nonce=/); console.log('plugin-host self-check ok'); });
 }

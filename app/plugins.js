@@ -13,11 +13,12 @@ function emit(P, kind = 'look') {
   for (const fn of listeners) fn(P, kind);
 }
 function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+const LATER = new Set(['hk-street']); // starters added after the first set: an existing library gets them once (.starters-v2)
 function seed() {
-  const marker = path.join(library, '.starters-v1'); if (fs.existsSync(marker)) return;
-  const starters = path.join(__dirname, 'plugin-starters');
+  const marker = path.join(library, '.starters-v1'), v2 = path.join(library, '.starters-v2'); if (fs.existsSync(v2)) return;
+  const starters = path.join(__dirname, 'plugin-starters'), fresh = !fs.existsSync(marker);
   for (const id of fs.readdirSync(starters)) {
-    const dest = path.join(library, id); if (fs.existsSync(dest)) continue;
+    const dest = path.join(library, id); if (fs.existsSync(dest) || !fresh && !LATER.has(id)) continue;
     fs.cpSync(path.join(starters, id), dest, { recursive: true });
     if (id === 'road') {
       fs.copyFileSync(require('./paths').HOME_FILE, path.join(dest, 'background.html'));
@@ -27,7 +28,8 @@ function seed() {
       writePrivate(path.join(dest, 'dot-plugin.json'), JSON.stringify(m));
     }
   }
-  writePrivate(marker, '1');
+  if (fresh) writePrivate(marker, '1');
+  writePrivate(v2, '1');
 }
 function watch(id, dir) {
   if (watchers.has(id)) { const w = watchers.get(id); w.close(); }
@@ -70,7 +72,7 @@ function loadUnpacked(folder) {
   for (const st of instances.values()) emit(st.P, 'library');
   return { ok: true, id };
 }
-function defaults() { return { v: 1, liveEditing: true, theme: 'dot-dark', background: 'road', skins: {}, layout: { position: 'top', autoHide: false, verticalTabs: false, compact: false }, auto: { mode: 'off', day: 'dot-light', night: 'dot-dark', schedule: [] }, transitions: { default: 'fade', random: [], pairs: {} }, lookVersions: [], plugins: {} }; }
+function defaults() { return { v: 1, starters: 2, liveEditing: true, theme: 'dot-dark', background: 'hk-street', skins: {}, layout: { position: 'top', autoHide: false, verticalTabs: false, compact: false }, auto: { mode: 'off', day: 'dot-light', night: 'dot-dark', schedule: [] }, transitions: { default: 'hk-street', random: [], pairs: {} }, lookVersions: [], plugins: {} }; }
 function options(value) {
   const d = defaults(), out = {};
   for (const [k, v] of Object.entries(value)) {
@@ -96,6 +98,8 @@ function create(c) {
   if (saved && saved.v === 1) {
     for (const k of ['liveEditing', 'theme', 'background', 'skins', 'layout', 'auto', 'transitions']) try { Object.assign(data, options({ [k]: saved[k] })); } catch {}
     if (F.plain(saved.plugins)) for (const [id, v] of Object.entries(saved.plugins)) if (F.ID.test(id) && F.plain(v)) data.plugins[id] = { enabled: v.enabled === true, showInBar: v.showInBar === true, interactive: v.interactive !== false, sound: v.sound === true, settings: F.plain(v.settings) ? v.settings : {} };
+    // Once per profile: the start page and transition still on the first starters' defaults move to the street (24.6).
+    if (saved.starters !== 2 && entries.get('hk-street')?.snapshot) { if (data.background === 'road') data.background = 'hk-street'; if (data.transitions.default === 'fade') data.transitions.default = 'hk-street'; }
     if (Array.isArray(saved.lookVersions)) for (const row of saved.lookVersions.slice(-N)) try { data.lookVersions.push({ id: String(row.id).slice(0,40), at: Number(row.at), options: options(row.options) }); } catch {}
   }
   const edits = new Map(), editDir = path.join(c.userData, 'plugin-versions'); fs.mkdirSync(editDir, { recursive: true, mode: 0o700 });
@@ -104,7 +108,7 @@ function create(c) {
     const item = entries.get(id); if (!item?.snapshot) F.error(item?.error || 'plugin not found');
     if (!Object.hasOwn(data.plugins, id)) {
       const legacy = id === 'road' ? readJson(path.join(c.userData, 'start-page.json'), 65536) : null;
-      data.plugins[id] = { enabled: require('./skills').builtin(id) || ['dot-dark', 'dot-light', 'road', 'fade', 'dot-dissolve'].includes(id), showInBar: legacy?.showInBar === true, interactive: true, sound: false, settings: F.plain(legacy?.prefs) ? Object.fromEntries(Object.entries(legacy.prefs).filter(([,v]) => v !== null)) : {} };
+      data.plugins[id] = { enabled: require('./skills').builtin(id) || ['dot-dark', 'dot-light', 'road', 'hk-street', 'fade', 'dot-dissolve'].includes(id), showInBar: legacy?.showInBar === true, interactive: true, sound: false, settings: F.plain(legacy?.prefs) ? Object.fromEntries(Object.entries(legacy.prefs).filter(([,v]) => v !== null)) : {} };
     }
     if(require('./skills').builtin(id))data.plugins[id].enabled=true;
     const s = data.plugins[id], schema = current(id).manifest.settings;
@@ -249,7 +253,15 @@ if (require.main === module) {
   (async () => { try {
     const profiles = require('./profiles'); await profiles.init(tmp); init(tmp);
     const A = profiles.fallback(), B = { id: 'testbbbb', name: 'other', dir: path.join(tmp, 'Profiles/testbbbb') }; fs.mkdirSync(B.dir);
-    const x = of(A), y = of(B); a.equal(x.list().length, 15); a.equal(y.list().length, 15); a.equal(x.data.liveEditing, true);
+    const x = of(A), y = of(B); a.equal(x.list().length, 16); a.equal(y.list().length, 16); a.equal(x.data.liveEditing, true);
+    a.equal(x.data.background, 'hk-street'); a.equal(x.data.transitions.default, 'hk-street'); a.equal(x.state('hk-street').enabled, true); a.equal(transition(A, 'home', 'work'), 'hk-street');
+    a.deepEqual(x.current('hk-street').manifest.provides, ['background', 'transition']); a.ok(fs.existsSync(path.join(library, '.starters-v2')));
+    // an older profile on the first starters' defaults moves to the street once; a later choice of Road stays
+    const C = { id: 'testcccc', name: 'older', dir: path.join(tmp, 'Profiles/testcccc') }; fs.mkdirSync(C.dir); fs.writeFileSync(path.join(C.dir, 'plugins.json'), JSON.stringify({ v: 1, background: 'road', transitions: { default: 'fade', random: [], pairs: {} } }));
+    const z = of(C); a.equal(z.data.background, 'hk-street'); a.equal(z.data.transitions.default, 'hk-street'); z.configure({ background: 'road' }); a.equal(create({ profile: C, userData: C.dir }).data.background, 'road');
+    // a library seeded by the first starter set gets the street once, and never again after the owner removes it
+    const lib2 = path.join(tmp, 'lib2'), keep = library; fs.mkdirSync(path.join(lib2, 'Shared/plugins'), { recursive: true }); fs.writeFileSync(path.join(lib2, 'Shared/plugins/.starters-v1'), '1');
+    library = path.join(lib2, 'Shared/plugins'); seed(); a.deepEqual(fs.readdirSync(library).filter(f => !f.startsWith('.')), ['hk-street']); fs.rmSync(path.join(library, 'hk-street'), { recursive: true }); seed(); a.ok(!fs.existsSync(path.join(library, 'hk-street'))); library = keep;
     a.equal(x.state('road').enabled, true); a.equal(x.state('road').showInBar, false);
     const road = x.current('road'); a.ok(Buffer.from(road.files['background.html'], 'base64').equals(fs.readFileSync(require('./paths').HOME_FILE)), 'protected road copied byte for byte');
     a.equal(look(A).tokens.bg, '#09090a'); x.configure({ theme: 'dot-light' }); a.equal(look(A).tokens.bg, '#f7f5ef'); a.equal(look(B).tokens.bg, '#09090a');

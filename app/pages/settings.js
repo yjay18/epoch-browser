@@ -383,6 +383,34 @@ function setSourceState(list) {
   $('spShow').checked = s.showInBar === true;
 }
 
+// The start page's weather: on or off, the city (blank = the time zone's own) and units. Off means no request at all.
+function renderWeather() {
+  const w = S.settings.weather || { show: true, city: '', units: '' };
+  $('wxShow').checked = w.show !== false;
+  if (document.activeElement !== $('wxCity')) $('wxCity').value = w.city || '';
+  $('wxUnits').value = w.units || '';
+  for (const id of ['wxCity', 'wxUnits', 'wxFind']) $(id).disabled = w.show === false;
+}
+async function loadWeather(fresh = false) {
+  const r = await call(api.weather.get(fresh));
+  if (!r.ok) return;
+  const pl = r.place || {}, v = r.weather;
+  $('wxCity').placeholder = pl.auto && pl.city ? pl.city + ' · from the time zone' : 'City';
+  $('wxNow').textContent = !r.settings.show ? 'Off · no requests' : !pl.city ? 'Type a city' : v && typeof v.temp === 'number' ? `${pl.city} · ${v.temp}°${v.unit} · ${v.condition}` : `${pl.city} · —`;
+}
+function wireWeather() {
+  const set = async (patch, text) => { const r = await save('weather', { ...S.settings.weather, ...patch }, 'startpage', text); if (r.ok) { S.settings.weather = r.value; renderWeather(); loadWeather(true); } };
+  $('wxShow').addEventListener('change', e => set({ show: e.target.checked }, e.target.checked ? '✓ weather on' : '✓ weather off · no requests'));
+  $('wxUnits').addEventListener('change', e => set({ units: e.target.value }, '✓ units · ' + (e.target.value ? '°' + e.target.value.toUpperCase() : 'automatic')));
+  $('wxForm').addEventListener('submit', async e => {
+    e.preventDefault(); const city = $('wxCity').value.trim(); $('wxFind').disabled = true;
+    const r = await call(api.weather.find(city)); $('wxFind').disabled = false;
+    if (!r.ok) { fail('startpage', r); return; }
+    S.settings.weather = r.settings; renderWeather(); loadWeather();
+    say('startpage', city ? `✓ ${r.place.city}${r.place.country ? ', ' + r.place.country : ''}` : '✓ city from the time zone');
+  });
+}
+
 // ---------- 4. downloads ----------
 function renderDownloads() {
   const dir = S.settings.downloads.dir;
@@ -1091,7 +1119,7 @@ function wireSteps() {
 }
 
 const RENDER = { search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi,
-  chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, agent: renderSteps };
+  chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, agent: renderSteps, weather: renderWeather };
 
 async function start() {
   if (!api) { $('settings').replaceChildren(el('p', 'empty', 'Open in Dot')); return; }
@@ -1106,7 +1134,7 @@ async function start() {
   // pass 4.5: settings:get names this window's profile and its spaces; the lists below refresh themselves
   if (r.profile && typeof r.profile.id === 'string') { S.me = { ...r.profile, current: true }; S.profiles = [S.me]; renderProfiles(); }
   S.spaces = normSpaces(r.spaces);
-  buildEngines(); wireProfiles(); wireStartPage(); wireDownloads(); wireAi(); wireCaps(); wireSteps(); wirePlans(); wireSections();
+  buildEngines(); wireProfiles(); wireStartPage(); wireWeather(); wireDownloads(); wireAi(); wireCaps(); wireSteps(); wirePlans(); wireSections();
   wireClear(); fillClearSpaces();
   $('blockOn').addEventListener('change', e => setBlocker({ enabled: e.target.checked }, e.target.checked ? '✓ blocking ads and trackers' : '✓ blocking is off'));
   renderAbout(r.about || {});
@@ -1126,12 +1154,12 @@ async function start() {
     loadProviders();
   });
   newColours(); renderStartPage();
-  loadProfiles(); loadSpaces(); loadStartPage();
+  loadProfiles(); loadSpaces(); loadStartPage(); loadWeather();
   loadPerms(); loadWarnDays(); loadCaps(); loadPlans(); loadUsage(); loadVault(); loadAgents();
   // things change in the bar while this tab is hidden: refresh when it comes back; a revealed password never outlives a hide
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { loadVault(); return; }
-    loadPerms(); loadProviders(); loadUsage(); loadPlans(); loadAgents(); loadProfiles(); loadSpaces(); loadStartPage();
+    loadPerms(); loadProviders(); loadUsage(); loadPlans(); loadAgents(); loadProfiles(); loadSpaces(); loadStartPage(); loadWeather();
   });
   // dot://settings#usage, #profiles, #startpage …; a hash set on an open page (the bar's "manage profiles…") scrolls too
   const toHash = () => { const section = location.hash && $('s-' + location.hash.slice(1)); if (section) section.scrollIntoView(); };

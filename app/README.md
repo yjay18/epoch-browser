@@ -34,7 +34,7 @@ previews code changes and restores versions. The library is shared, while enable
 to each profile. No marketplace or network installs. The original road and car files are untouched.
 
 How the pieces fit, what each file owns and the full message contract are in `ARCHITECTURE.md` (section 14 for
-pass 3, section 16 for pass 4, section 17 for pass 4.5, section 18 for pass 4.6, section 19 for pass 5a, section 20 for pass 5b, section 21 for pass 5c).
+pass 3, section 16 for pass 4, section 17 for pass 4.5, section 18 for pass 4.6, section 19 for pass 5a, section 20 for pass 5b, section 21 for pass 5c, section 24 for the street start page).
 
 ## Skills and the lab
 
@@ -291,9 +291,27 @@ source folder alone. Settings and the old Start page panel both control the wrap
 stay hidden unless **Show in bar** is on.
 
 Plugins can draw canvas, WebGL, SVG, video or HTML/CSS, but cannot read browser data, call IPC/Node, reach other
-profiles, or use the network. Their only browser API is `dotPlugin.ready/done/getContext/onContext/settings/onSettings/log`.
-Requested sound needs the owner's switch; interactive controls can also be switched off. The bundled transitions
-are Fade (0.4 s) and Dot dissolve (about 1.5 s), which makes dots from space names without reading page pictures.
+profiles, or use the network. Their only browser API is `dotPlugin.ready/done/getContext/onContext/settings/onSettings/log`,
+plus `openDashboard(name)`, which Dot honours only for a start-page background right after a real click and only for
+one of your own dashboards. Requested sound needs the owner's switch; interactive controls can also be switched off.
+The bundled transitions are the Hong Kong street (the default), Fade (0.4 s) and Dot dissolve (about 1.5 s), which
+makes dots from space names without reading page pictures.
+
+## The start page: a Hong Kong street
+
+The default start page looks down a night street in Hong Kong drawn in dots. Neon frames on the roofs show the time
+(in your Mac's 12- or 24-hour style), the date and the weather; your dashboards hang over the street as shop signs.
+Hover one to light it up, click it to open that dashboard; `/work` and the other `/` commands still work from the bar.
+Going to a dashboard flies down from that same view, turns to the shop with the dashboard's name, opens its glass
+doors and walks you through into the light (about 9 seconds; Esc skips). `/home` fades back. With Reduce motion on in
+macOS, the street stands still and the transition is a short fade. Road is still in Settings › Looks.
+
+**Privacy: the weather is Dot's only call for the start page.** Settings › Start page has **Show weather** (on),
+**City** (blank uses your time zone's city, worked out on your Mac) and **Units**. While a start page is open, Dot asks
+[Open-Meteo](https://open-meteo.com) for the current weather at that city's coordinates at most every 30 minutes,
+with no key, account or cookies; typing a city and pressing Find looks its name up there once. Nothing is sent while
+Dot is closed or no street is on screen, and nothing at all when Show weather is off. The last reading is kept in
+your profile folder for up to two hours; offline, the sign shows a dash.
 
 AI live editing is on by default under Plugins. **`/look a softer orange accent`** uses the configured model to return
 a checked JSON look patch; the existing usage ledger counts it under **look edits**. Chat and the agent also have a
@@ -528,7 +546,7 @@ from settings). Only http, https and files inside this project folder can open.
 npm run check            # plain Node, no Electron: every module's own self-check
 npm run smoke            # boots the real app hidden; prints one JSON line, exit 0 = pass
 npm run e2e              # end-to-end checks through the real IPC, shell UI, pages and agent loop (hidden window)
-npm run shot -- <dir>    # 56 screenshots into <dir>
+npm run shot -- <dir>    # 68 screenshots into <dir>
 npm run dist             # the Mac app and disk image (see above)
 ```
 

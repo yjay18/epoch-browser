@@ -1436,7 +1436,8 @@ function setLookLayout(l) {
 dot.on('layout:update', setLookLayout);
 dot.on('looks:update', l => { setLookLayout(l.layout); });
 async function loadPluginCommands() { const r = await call(dot.plugins.list()); if (r.ok) pluginCmds = r.commands || []; }
-dot.on('plugins:update', () => { loadPluginCommands(); call(dot.sources.list()).then(r => {if(r.ok)setSources(r.sources);}); });
+// a new start page brings its own commands: read them again (kept until the new list arrives; none open: read on the next one)
+dot.on('plugins:update', () => { loadPluginCommands(); if (homeCmds.length) call(dot.home.state()).then(r => { if (r.ok) setHomeCmds(r.state); else if (r.error === 'no-home') homeCmds = []; }); call(dot.sources.list()).then(r => {if(r.ok)setSources(r.sources);}); });
 loadPluginCommands(); call(dot.looks.get()).then(r => {if(r.ok)setLookLayout(r.layout);});
 let transitionActive = false;
 const skipTransition = document.createElement('button'); skipTransition.id='skipTransition'; skipTransition.className='tk'; skipTransition.textContent='Skip · Esc'; skipTransition.hidden=true; document.querySelector('.row2 .term').append(skipTransition);

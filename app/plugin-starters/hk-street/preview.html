@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hong Kong street · preview</title>
+<link rel="stylesheet" href="street.css">
+<style>html,body{background:#000}#hud{position:fixed;left:16px;bottom:12px;z-index:2;font:11px ui-monospace,Menlo,monospace;color:#8b8982;letter-spacing:.04em}</style>
+</head><body><div id="stage"><canvas aria-hidden="true"></canvas></div><div id="hud"></div>
+<script>
+// Runs the plugin outside Dot. ?mode=background shows the start page; the default plays the transition.
+// ?to=<name> &from=home &t=<seconds> freezes one frame (&play=1 plays live, the default), &reduce=1 previews reduced motion,
+// &weather=off|none (Show weather off, or no reply yet), &h12=1 a 12-hour clock.
+const Q = new URLSearchParams(location.search), frozen = Q.has('t') && Q.get('play') !== '1';
+document.body.dataset.mode = Q.get('mode') === 'background' ? 'background' : 'transition';
+window.hkPreview = { t: frozen ? Number(Q.get('t')) || 0 : null, reduce: Q.get('reduce') === '1' };
+const now = new Date(), w = Q.get('weather');
+const context = { from: Q.get('from') || 'home', to: Q.has('to') ? Q.get('to') : 'work', timeOfDay: 'night', settings: {}, interactive: true, visible: true,
+  time: Q.get('h12') === '1' ? now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+  date: now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
+  weather: w === 'off' ? null : w === 'none' ? { city: 'Lisbon', temp: null } : { city: 'Lisbon', temp: 12, unit: 'C', condition: 'cloudy', icon: 'cloud', day: false },
+  dashboards: [{ name: 'Work', slug: 'work' }, { name: 'Personal', slug: 'personal' }, { name: 'Studio', slug: 'studio' }, { name: 'Reading list', slug: 'reading-list' }] };
+const hud = document.getElementById('hud'), say = text => { if (!frozen) hud.textContent = text; };
+window.dotPlugin = Object.freeze({
+  ready: () => say(document.body.dataset.mode + (document.body.dataset.mode === 'transition' ? ' to ' + context.to : '') + ' · playing'),
+  done: () => { say('done · replaying'); setTimeout(() => location.reload(), 1500); },
+  openDashboard: name => say('open ' + name),
+  getContext: () => context, onContext: cb => { setTimeout(() => cb(context)); return () => {}; },
+  settings: () => ({}), onSettings: () => () => {}, log: () => {}
+});
+</script>
+<script src="street.js"></script>
+</body></html>

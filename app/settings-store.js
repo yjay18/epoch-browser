@@ -17,7 +17,8 @@ const DEFAULTS = Object.freeze({
   ghost: { cap: 4, session: 'space' },                          // cap: ghost tabs per task for Dot's own agents; session: space|isolated
   vault: { enabled: true, onepassword: false },                 // enabled: offer to save logins; onepassword: ask the op CLI
   bookmarks: { bar: false },                                    // show the bookmarks bar under the shell bar
-  agent: { steps: 100, checkIn: 30 }                            // pass 4.6: /do's step cap (model calls; pauses, never ends) and check-in every N (0 = off)
+  agent: { steps: 100, checkIn: 30 },                           // pass 4.6: /do's step cap (model calls; pauses, never ends) and check-in every N (0 = off)
+  weather: { show: true, city: '', lat: null, lon: null, units: '' } // 24: city '' = the time zone's city; units '' = the locale's (c|f)
 });
 const ENGINES = {
   duckduckgo: 'https://duckduckgo.com/?q=%s',
@@ -114,6 +115,11 @@ const VALIDATE = {
   },
   vault(v) { v = withDefaults('vault', v); return { enabled: bool(v.enabled, 'enabled'), onepassword: bool(v.onepassword, 'onepassword') }; },
   bookmarks(v) { v = withDefaults('bookmarks', v); return { bar: bool(v.bar, 'bar') }; },
+  weather(v) {
+    v = withDefaults('weather', v);
+    const city = text(v.city == null ? '' : v.city, 80, 'city'), coord = (x, lim) => (typeof x === 'number' && Math.abs(x) <= lim ? Math.round(x * 1e4) / 1e4 : bad('a city needs its coordinates'));
+    return { show: bool(v.show, 'show'), city, lat: city ? coord(v.lat, 90) : null, lon: city ? coord(v.lon, 180) : null, units: oneOf(v.units, ['', 'c', 'f'], 'units') };
+  },
   agent(v) {
     v = withDefaults('agent', v);
     return { steps: int(v.steps, 10, 1000, 'step cap'), checkIn: v.checkIn === 0 ? 0 : int(v.checkIn, 5, 1000, 'check-in (0 = off)') };
@@ -406,6 +412,9 @@ if (require.main === module) {
     bad('vault', { enabled: 'yes', onepassword: false }); bad('vault', { enabled: true, onepassword: 1 });
     assert.deepStrictEqual(set('bookmarks', { bar: true }).value, { bar: true });
     bad('bookmarks', { bar: 'on' }); bad('bookmarks', []);
+    assert.deepStrictEqual(set('weather', { show: false, city: 'Porto', lat: 41.14961, lon: -8.61099, units: 'f' }).value, { show: false, city: 'Porto', lat: 41.1496, lon: -8.611, units: 'f' });
+    assert.deepStrictEqual(set('weather', { show: true, city: '', lat: 1, lon: 2 }).value, { show: true, city: '', lat: null, lon: null, units: '' });
+    bad('weather', { city: 'Nowhere' }); bad('weather', { units: 'k' }); bad('weather', { show: 1 }); bad('weather', { city: 'X', lat: 91, lon: 0 });
     assert.deepStrictEqual(get('agent'), { steps: 100, checkIn: 30 }, 'pass 4.6: a 100-step cap, a check-in every 30');
     assert.deepStrictEqual(set('agent', { steps: 250 }).value, { steps: 250, checkIn: 30 });
     assert.deepStrictEqual(set('agent', { steps: 10, checkIn: 0 }).value, { steps: 10, checkIn: 0 }, '0 = no check-ins');

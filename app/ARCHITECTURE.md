@@ -3418,3 +3418,109 @@ host completion while typing, Backspace, Delete, Enter, no completion on a (synt
 tab, Shift+Delete, top sites on an empty bar, Ask mode, imported history, profile isolation and 50 000-entry speed.
 The `e2e.js` omnibox checks now expect a path to complete and the active tab as a plain row. `shot.js` adds
 `57-bar-suggest` (62 PNGs).
+
+## 24. Pass 5f: the Hong Kong street start page, live signs, weather
+
+No new dependency, shortcut or IPC channel beyond the two below. The protected root files are unchanged. The only new
+network call is the weather (24.5).
+
+### 24.1 The plugin (`plugin-starters/hk-street`)
+
+One package provides both slots: `background.html` and `transition.html` load the same `street.js` and pick their mode
+from `body[data-mode]`; capabilities `interactive` and `scene`. The city is ~670 k precomputed dots in WebGL2 from a
+fixed seed, so both slots build the identical world. No Chinese decorative signs remain: shop words are short English
+(OPEN, NOODLES, TAILOR, DOT …) in the 5×7 dot font, which gains `°`, `—` and seven 7-dot weather icons (sun, moon,
+cloud, rain, fog, snow, wind). A name outside the font (a dashboard called 日常) still falls back to the system font.
+
+- **Live signs.** Three rooftop frames face the opening shot: the time, the date, the weather (`☂ 12° RAIN`; `—`
+  without a reply; a plain HOTEL sign when Show weather is off). Up to eight hanging signs carry the profile's
+  dashboards in list order (14 characters, cut), nearest first; an empty slot keeps a dim shop word. Live-sign letters
+  are never thinned by the halftone screen, so far words merge into solid tubes instead of breaking up; decorative
+  signs that would hide a dashboard sign from the opening shot are left out. Signs rebuild only when their words change.
+- **Start page** (background, home tab): the opening frame of the flight, `cam(0)`, plus a slight cursor parallax
+  (a damped spring; back to rest when the pointer rests 4 s or leaves). Neon flicker, the antenna lights and traffic
+  run on the wall clock; vehicles loop the street out of sight at both ends. Hovering a dashboard sign brightens it
+  (×1.55) and shows a pointer; a click settles the parallax and the highlight (320 ms) and calls
+  `dotPlugin.openDashboard(slug)`. Battery: frames are scheduled with `setTimeout` + one `requestAnimationFrame`,
+  30 fps while the pointer moved in the last 4 s, else 15 fps; nothing is drawn while `document.hidden` or
+  `context.visible === false`; the buffer is capped at 4.2 MP and the context asks for `low-power`. Behind a dashboard
+  (`context.dashboard`) it draws one still, dim field of warm dots on a 2D canvas, with no world built.
+- **Transition** to a dashboard (`to` is one of `context.dashboards`): from `cam(0)` the camera flies down (0–4.6 s),
+  turns right to the shop (to 6.5 s) whose sign ignites with the dashboard's name (4.9–6 s); the destination's street
+  sign lights up as it sets off. The door step: `hkStreet.setDoor(0…1)` slides the glass leaves apart (6.5–7.3 s), the
+  camera pushes through the doorway into a 5 m lit vestibule (6.8–8.3 s), the light floods the frame (exposure up,
+  7.4–8.15 s) and the overlay fades out over the dashboard already behind it (8.0–8.5 s); `done()` at 8.5 s from a
+  timer, so the end keeps time even when no frame is drawn. During the flight a vehicle that would share the lens's
+  space or stand between it and the shop eases to a stop short of its zone (or, already inside, speeds clear before
+  the camera arrives); at t = 0 every vehicle is where the start page drew it. From home the first frame is drawn at
+  full strength (seamless); from elsewhere it fades in from black (0.35 s). To `home` (or a space) it is a dark cover
+  that fades out over 0.7 s, revealing the start page; no world is built.
+- **Reduced motion** (`prefers-reduced-motion`): the start page is still (no flicker, traffic or parallax; drawn only
+  when something changes, and the clock is fixed so both slots agree); the transition fades from the street to black
+  (0.4 s), up on the shop with the lit name (0.4 s), holds, and fades into the dashboard (ends at 2.8 s).
+- Test hooks on `window.hkStreet`: `state()`, `signRects()`, `hold({t, clock})` (fixed frames for screenshots, the
+  video and tests), `setDoor`, `END`. `preview.html?mode=background|transition&to=&t=&play=&reduce=&weather=off|none`
+  runs either slot outside Dot.
+
+### 24.2 Scene context
+
+`plugin-host` adds `time` (the system's 12/24-hour habit: macOS `AppleICUForce24HourTime`/`…12HourTime`, else the
+system locale), `date` (`Sun 25 Oct`; `Sun Oct 25` in the US) and `visible` (a background's view is shown) to every
+plugin's context; `weather` and `dashboards` (`[{name, slug}]`, ≤ 40) only with the `scene` capability, like
+`profile`. A host timer on each minute boundary re-sends every open plugin view its context; so do a weather reply,
+any dashboard store write and every tab activation (`main.js` `onActive`). Nothing else about the profile is sent.
+
+### 24.3 `dotPlugin.openDashboard(name)`
+
+The bridge gains one method, posting `{type:'open', value}` (≤ 64 characters) through the existing isolated-world
+queue. Main honours it only when all hold: the sender is a **background** view (not a preview, not a transition, not
+a dashboard's background), its view is visible, a real `mouseUp` reached that view (`before-mouse-event`, so only
+with the interactive switch on) within the last 1.5 s, and the name equals one of the profile's own dashboard slugs or
+names. Then it runs `dashboards.open`, exactly as `/name` from the bar; one click opens at most one dashboard.
+
+### 24.4 A transition that starts where the page is
+
+`startTransition(P, from, to, {hold})`: `dashboards.open` and `dashboards:home` pass the views on screen before the
+switch (the start page; or a dashboard and its background). They stay visible above the destination, under the
+overlay, until the transition reports `ready` (hk-street sends it once its first frame is up), on stop, or after
+1.5 s; `syncBackground` leaves a held view alone. With the street, the overlay's first frame equals the start page's
+frame pixel for pixel, so the switch is invisible. The 10 s host deadline, Esc and skip are unchanged.
+
+### 24.5 Weather (`scene-info.js`)
+
+Settings › Start page: **Show weather** (on by default), **City** (blank = the time zone's own city and coordinates
+from the system zone table, e.g. Europe/Lisbon → Lisbon, no request), **Units** (automatic = °F in the US and a few
+other countries, else °C). A typed city is looked up with Open-Meteo's geocoding API
+(`geocoding-api.open-meteo.com/v1/search?name=…&count=1`) only when the owner presses Find. The forecast is
+`api.open-meteo.com/v1/forecast?latitude=…&longitude=…&current=temperature_2m,weather_code,is_day,wind_speed_10m`
+(+ Fahrenheit/mph when chosen): no key, no account, no cookies (`credentials: 'omit'`), 10 s timeout, 64 KB cap,
+reply checked (numbers, WMO code 0–99). It is asked only while a scene with the scene capability is on screen (a
+shown start page or a transition; a hidden home tab or a dashboard's background never asks), at most once per 30 minutes per profile (5 minutes after a failure), one
+request at a time; a settings change asks again at once. The last reply and its city key are kept in
+`<P.dir>/weather.json` (0600) and shown for up to 2 hours; after that, or with no reply, the sign shows `—`. With Show
+weather off nothing is requested at all. Settings use `settings.json` key `weather {show, city, lat, lon, units}`.
+IPC (settings page only): `weather:get {fresh?}` (the place, units and current value; `fresh` waits for a request in
+flight) and `weather:find {city}` (geocode and save; `''` returns to the time zone's city). Test modes never reach
+the network: without a test base URL (`_setBase`) no request is made.
+
+### 24.6 Defaults
+
+`hk-street` is the default background and the default transition (`plugins.defaults`); it handles every pair itself
+(flight to a dashboard, calm fade to home or a space). Road, Fade and Dot dissolve stay in Settings › Looks. An
+existing library gets the new starter once (`.starters-v2`; removing it later is respected). A profile saved before
+this pass that still has Road and Fade (the first defaults) moves to the street once (`plugins.json` `starters: 2`);
+any later choice stays.
+
+### 24.7 Verification
+
+`npm run check` adds `node scene-info.js` (zone table, WMO mapping, parsing, refusals, 12/24-hour text and dates), the
+`weather` setting checks in `settings-store.js`, and in `plugins.js` the starter count (16), the street defaults,
+the once-only profile move and the v2 seeding. `test/e2e5f.js` (after 5e; views made there render offscreen so the
+scene draws in the hidden window, against a local Open-Meteo stand-in) covers the street start page, its context and
+signs, request URLs, Fahrenheit/snow parsing, Find in Settings and an unknown city, no-reply `—`, Show weather off
+with no request, pause while hidden and the 30 fps cap, the held source and a pixel-identical first frame, hover,
+clicks (no click, a non-dashboard name, a dashboard's background and a transition are all refused; a real click on a
+sign opens it), the full flight with the door step and `done()` inside 10 s, `/home`'s fade, Esc, and reduced motion
+for both slots. The suites before 5f choose Road first (they test its own APIs). `shot.js` adds `58-start-page`,
+`59-start-page-hover`, `60-transition-fly`, `61-transition-door`, `62-dashboard-handoff`, `63-settings-startpage`
+(68 PNGs); its earlier scenes keep Road.

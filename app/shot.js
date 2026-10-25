@@ -1,5 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
-// eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, seven pass-5b, seven pass-5c and five pass-5d scenes (61 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, seven pass-5b, seven pass-5c, five pass-5d,
+// one pass-5e and six pass-5f scenes (68 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -533,6 +534,53 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     } finally { if (mark.ok) B.remove(mark.bookmark.id); }
   }
 
+  /** Pass 5f (24): the Hong Kong street start page, a hovered sign, the flight, the door step, the hand-off, Settings › Start page. */
+  async function pass5f(p, web) {
+    const plugins = require('./plugins'), host = require('./plugin-host'), SI = require('./scene-info'), D = require('./dashboards'), settings = require('./settings-store').of(profile);
+    const store = plugins.of(profile), saved = JSON.parse(JSON.stringify(store.data)), savedW = settings.get('weather');
+    let set = null;
+    SI._setBase(url.replace(/\/$/, '')); // the local server below stands in for Open-Meteo
+    try {
+      settings.set('weather', { show: true, city: 'Lisbon', lat: 38.7223, lon: -9.1393, units: 'c' });
+      store.configure({ background: 'hk-street', transitions: { default: 'hk-street', random: [], pairs: {} } });
+      await SI.refresh(profile);
+      const work = D.of(profile).get('work');
+      if (!work.widgets.length) for (const w of [{ type: 'note', title: 'This week', data: { text: '**Ship the street.** Start page, transition, weather.\n\n- Review frames\n- Write section 24' }, grid: { x: 0, y: 0, w: 6, h: 4 } },
+        { type: 'checklist', title: 'Today', data: { items: [{ text: 'Morning pages', done: true }, { text: 'Design review', done: false }] }, grid: { x: 6, y: 0, w: 3, h: 4 } },
+        { type: 'clock', title: 'Clocks', data: { zones: ['Europe/Lisbon', 'Asia/Hong_Kong'] }, grid: { x: 9, y: 0, w: 3, h: 4 } }]) D.of(profile).add(work.id, w);
+      const home = tabs.homeTab({ create: true }); tabs.activate(home);
+      const hwc = () => tabs.wcOf(home), H = js => hwc().executeJavaScript(js);
+      await until('the street', async () => hwc().getURL().startsWith('dot-plugin://hk-street/') && await H('!!(window.hkStreet && hkStreet.ready) && hkStreet.state().signs["info:weather"] !== "—"'), 20000);
+      await fit(hwc(), tabs.viewOf(home).getBounds()); await sleep(600);
+      const C = Date.now() / 1000; await H(`hkStreet.hold({ clock: ${C} })`); await sleep(SETTLE_MS);
+      await shoot(p + '58-start-page');
+      const sign = (await H('hkStreet.signRects()')).find(r => r.slug === 'work');
+      hwc().sendInputEvent({ type: 'mouseMove', x: Math.round(sign.x + sign.w / 2), y: Math.round(sign.y + sign.h / 2) });
+      await until('the hovered sign', () => H(`hkStreet.state().gains[${JSON.stringify(sign.key)}] > 1.5`)); await sleep(SETTLE_MS);
+      await shoot(p + '59-start-page-hover');
+      hwc().sendInputEvent({ type: 'mouseMove', x: 4, y: 4 });
+      await S(`dot.dashboards.open('work')`);
+      const tr = host.transitions.get(profile.id), stop = tr.stop; tr.stop = reason => (reason === 'timeout' ? null : stop(reason)); // held frames outlast the 10 s limit
+      const twc = tr.view.webContents, T = js => twc.executeJavaScript(js);
+      await until('the flight', () => T('!!(window.hkStreet && hkStreet.ready)'));
+      await fit(twc, tr.view.getBounds());
+      for (const [t, name] of [[2.6, '60-transition-fly'], [7.05, '61-transition-door']]) { await T(`hkStreet.hold({ t: ${t}, clock: ${C} + ${t} })`); await sleep(SETTLE_MS); await shoot(p + name); }
+      await T('hkStreet.hold({ t: hkStreet.END })'); await until('the hand-off', () => !host.transitions.has(profile.id));
+      const dash = tabs.activeId(), dwc = tabs.wcOf(dash);
+      await until('the Work dashboard', () => dwc.executeJavaScript(`document.querySelectorAll('.widget-card').length >= 3`)); await fit(dwc, tabs.viewOf(dash).getBounds()); await sleep(SETTLE_MS);
+      await shoot(p + '62-dashboard-handoff'); await unfit(dwc);
+      set = tabs.openSettings(); const swc = tabs.wcOf(set);
+      await until('Settings › Start page', () => !swc.isLoading() && swc.executeJavaScript(`document.getElementById('wxNow').textContent.startsWith('Lisbon · ')`));
+      await swc.executeJavaScript(`document.getElementById('s-startpage').scrollIntoView(); true`); await sleep(SETTLE_MS);
+      await shoot(p + '63-settings-startpage');
+      await unfit(hwc());
+    } finally {
+      host.endTransition(profile); SI._setBase(null); settings.set('weather', savedW);
+      store.configure({ background: saved.background, transitions: saved.transitions });
+      if (set) tabs.close(set); tabs.activate(web);
+    }
+  }
+
   async function pass5c(p, web) {
     const lab = require('./lab'),
       LW = require('./lab-workspace'),
@@ -711,6 +759,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   }
 
   const server = http.createServer((req, res) => {
+    if (req.url.startsWith('/v1/forecast')) { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ current: { temperature_2m: 11.6, weather_code: 3, is_day: 0, wind_speed_10m: 14 } })); } // pass 5f: an Open-Meteo stand-in
     if(req.url==='/widget-art.svg'){res.setHeader('content-type','image/svg+xml');res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 90"><defs><pattern id="d" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.5" fill="%23ff6a2b"/></pattern></defs><rect width="240" height="90" fill="url(%23d)"/></svg>'.replaceAll('%23','#'));return;}
     // pass-4 chat fake: a model list with prices and a streaming OpenAI-compatible reply (markdown with a code block)
     // pass 4.6: a free model (only ever "free") and one with no known price (an estimate, labelled so) beside the priced one
@@ -736,6 +785,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   });
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}/`;
+  // The scenes before pass 5f document the Road start page and its own controls; pass5f shows the street (the default).
+  require('./plugins').of(profile).configure({ background: 'road', transitions: { default: 'fade', random: [], pairs: {} } });
   try {
     for (const [w, h] of SIZES) {
       const p = `${w}x${h}-`;
@@ -747,6 +798,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       // 1 · home tab idle
       const home = tabs.homeTab({ create: true });
       tabs.activate(home);
+      await until('the Road start page', () => tabs.wcOf(home).getURL().startsWith('dot-plugin://road/') && !tabs.wcOf(home).isLoading());
       await tabs.homeState(home);
       await overlay(false);
       await S('document.fonts.ready.then(() => true)');
@@ -812,7 +864,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); }
       tabs.close(web);
     }
     return { scale, files };

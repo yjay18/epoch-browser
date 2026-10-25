@@ -176,7 +176,7 @@ function createWindow(P) {
     onChange: s => { send(W, 'tabs:update', s); saveSoon(W); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); },
     onActive: id => {
       send(W, 'tab:active', { id });
-      setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); });
+      setImmediate(() => { if (alive(W)) { dashboards.syncBackground(P); pluginHost.refresh(P); } }); // a start page that was hidden or shown hears it
       if (W.dockOpen && m.list().tabs.some(t => t.id === id && t.internal === 'chat')) setDock(W, false); // expanded: the chat tab replaces the panel
     },
     raiseShell: () => raiseShell(W), // re-adding moves it to the top
@@ -831,7 +831,7 @@ app.whenReady().then(async () => {
   // Every module registers before the first window: session hooks must exist before the first space session.
   for (const m of [spaces, permissions, downloads, blocker, history, navExtras, privacy, agent, settings,
     providers, usage, chatStore, ghost, vault, autofill, onepassword, bookmarks, agentsRegistry, importers, mcpServer,
-    takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab')]) m.register(ctx);
+    takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info')]) m.register(ctx);
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
   app.on('second-instance', (_e, argv, cwd) => {

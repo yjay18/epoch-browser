@@ -99,6 +99,8 @@ if (page) {
       set: (key, value) => call('startpage:set', { key: str(key),
         value: value === null || ['string', 'number', 'boolean'].includes(typeof value) ? value : null })
     },
+    // Settings › Start page: the weather's city (main looks it up on Open-Meteo) and what the scenes show now
+    weather: { get: fresh => call('weather:get', { fresh: fresh === true }), find: city => call('weather:find', { city: str(city) }) },
     usage: {
       get: () => call('usage:get', {}),
       caps: next => call('usage:caps', next && typeof next === 'object' ? { caps: next } : {}),

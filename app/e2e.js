@@ -95,6 +95,12 @@ async function main() {
   bindTabs();
   const P0 = profiles.lastUsed(), pdir = P0.dir; // the first (fresh) profile: its own files live in Profiles/default
   check('a fresh install is one profile, "main", with one space', P0.id === 'default' && P0.name === 'main' && JSON.stringify(tabs.spaces.ids()) === '["home"]', tabs.spaces.ids());
+  // Pass 5f (24): a fresh profile starts on the Hong Kong street. The suites before 5f test the Road start page's own
+  // APIs and controls, so they choose Road first; test/e2e5f.js checks the street.
+  { const looks = require(APP + '/plugins.js').of(P0);
+    check('a fresh profile starts on the street, which is also its transition', looks.data.background === 'hk-street' && looks.data.transitions.default === 'hk-street', looks.data.background);
+    looks.configure({ background: 'road', transitions: { default: 'fade', random: [], pairs: {} } });
+    await until(() => webContents.getAllWebContents().some(w => w.getURL().startsWith('dot-plugin://road/__dot_home__.html') && !w.isLoading()), 15000); }
   const shell = webContents.getAllWebContents().find(w => w.getURL().endsWith('/shell/index.html'));
   const S = js => shell.executeJavaScript(js, true);
   const shellH = () => mainExports.firstWindow().shellView.getBounds().height; // the first window's bar (a second profile's window opens later)
@@ -828,6 +834,7 @@ async function main() {
   // ======================= pass 5d (ARCHITECTURE.md 22): the one bar, the chat model button, the key import =======================
   try { await require(APP + '/test/e2e5d.js')({ S, shell, check, until, sleep, tabs, W, loaded, P0, mainExports, card, answerCard, BASE, esc, visible, app }); } catch (e) { check('pass 5d checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2e5e.js')({ S, shell, check, until, sleep, tabs, W, loaded, P0, PB, BASE, esc, visible }); } catch (e) { check('pass 5e checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2e5f.js')({ S, check, until, sleep, tabs, P0, mainExports, esc }); } catch (e) { check('pass 5f checks ran to the end', false, e.stack); }
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}
@@ -902,13 +909,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 61 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 7 pass-5b, 7 pass-5c and 5 pass-5d scenes at the first)
+  // --- screenshot mode: a separate run that must write 68 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 7 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e and 6 pass-5f scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 320000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 62 PNGs', shot.code === 0 && out && out.ok && out.files.length === 62 && pngs.length === 62
+    check('--shot exits 0 with 68 PNGs', shot.code === 0 && out && out.ok && out.files.length === 68 && pngs.length === 68
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);
