@@ -8,7 +8,9 @@ const EVENTS = ['tabs:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:f
   // pass 4 (ARCHITECTURE.md 16): ghost tabs, chat spend, key expiry/rejection, spend counters, bookmarks bar
   'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update',
   // pass 4.5 (ARCHITECTURE.md 17.12): takeover state, the profile list, command sources, the start-page panel
-  'takeover:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'looks:update', 'layout:update', 'transition:update', 'plugin:preview', 'dashboards:update', 'watch:picked', 'commands:execute'];
+  'takeover:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'looks:update', 'layout:update', 'transition:update', 'plugin:preview', 'dashboards:update', 'watch:picked', 'commands:execute',
+  // pass D1 (ARCHITECTURE.md 25.10): split view and the incognito window's state
+  'split:update', 'incognito:update'];
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
@@ -24,8 +26,24 @@ contextBridge.exposeInMainWorld('dot', {
   tabs: {
     new: url => call('tabs:new', { url }),
     close: id => call('tabs:close', { id }),
-    activate: id => call('tabs:activate', { id })
+    activate: id => call('tabs:activate', { id }),
+    menu: id => call('tabs:menu', { id })   // pass D1: the tab's native context menu (Split with…, swap, leave split, close)
   },
+  // pass D1 (ARCHITECTURE.md 25.10): picture in picture, incognito windows, split view, print and PDF
+  pip: { toggle: () => call('pip:toggle', {}) },
+  incognito: {
+    open: () => call('incognito:open', {}),
+    state: () => call('incognito:state', {}),
+    setAi: on => call('incognito:set-ai', { on: on === true })
+  },
+  split: {
+    new: (withId, ref) => call('split:new', { ...(Number.isInteger(withId) ? { with: withId } : {}), ...opt('ref', ref) }),
+    close: id => call('split:close', Number.isInteger(id) ? { id } : {}),
+    swap: () => call('split:swap', {}),
+    ratio: r => call('split:ratio', { ratio: Number(r) }),
+    drag: active => call('split:drag', { active: active === true })
+  },
+  print: { print: () => call('print:print', {}), pdf: () => call('print:pdf', {}) },
   nav: {
     go: input => call('nav:go', { input }),
     back: () => call('nav:back', {}),
@@ -75,7 +93,7 @@ contextBridge.exposeInMainWorld('dot', {
     open: id => call('downloads:open', { id }),
     reveal: id => call('downloads:reveal', { id })
   },
-  blocker: { toggleSite: () => call('blocker:toggle-site', {}) },
+  blocker: { toggleSite: () => call('blocker:toggle-site', {}), status: () => call('blocker:status', {}) }, // status: pass D1 (25.8)
   spaces: {
     list: () => call('spaces:list', {}),
     switch: name => call('spaces:switch', { name }),

@@ -78,7 +78,8 @@ const ghostOwner = wc => { try { return require('./ghost').ownerOf(wc); } catch 
 function create(c) {
   const P = c.profile || null;
   const settings = require('./settings-store');
-  const staging = path.join(c.userData, 'downloads-staging');
+  // pass D1 (25.4): an incognito window's .part files wait in its parent's folder, emptied here and when it closes
+  const staging = P && P.incognito ? path.join(P.parent.dir, 'downloads-staging-incognito', P.id) : path.join(c.userData, 'downloads-staging');
   fs.rmSync(staging, { recursive: true, force: true }); // leftovers from a run that ended mid-download
   fs.mkdirSync(staging, { recursive: true, mode: 0o700 });
   const folder = () => (P ? settings.of(P) : settings).get('downloads').dir || (c.app || require('electron').app).getPath('downloads'); // browser-wide

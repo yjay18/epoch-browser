@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { readJson, writePrivate } = require('./store');
-const { PROFILES_DIRNAME } = require('./paths');
+const { PROFILES_DIRNAME, EPHEMERAL_ROOT } = require('./paths');
 
 const DEFAULT_ID = 'default';
 const PALETTE = Object.freeze(['#ff6a2b', '#5aa9e6', '#7bc47f', '#c792ea', '#e6c35a', '#e06c75', '#ecebe6']);
@@ -32,6 +32,7 @@ const unlocked = new Set(); // locked profiles opened with Touch ID this run (un
 let touchId = null;         // test hook: async reason -> boolean
 let trashFn = null;         // test hook: async absolutePath -> void (throws on failure)
 let opener = null;          // main: async P -> void, opens (or focuses) P's window
+const ephemerals = new Map(); // pass D1 (25.4): id -> an incognito pseudo-profile; resolvable by tag, never listed or saved
 
 const codeErr = (code, message) => Object.assign(new Error(message), { code });
 const fail = (error, message) => ({ ok: false, error, message });
@@ -72,7 +73,7 @@ function readMeta(id) {
  */
 function init(r) {
   root = r;
-  records.clear(); tags.clear(); windows.clear(); unlocked.clear();
+  records.clear(); tags.clear(); windows.clear(); unlocked.clear(); ephemerals.clear();
   const reg = readJson(path.join(root, REGISTRY), 1024 * 1024);
   const locks = reg && typeof reg === 'object' && Array.isArray(reg.locks) ? reg.locks : [];
   let ids = [];
@@ -153,7 +154,32 @@ function tag(wc, P) {
 function ofWebContents(wc) {
   if (!wc || typeof wc.id !== 'number') return null;
   const id = tags.get(wc.id);
-  return id ? get(id) : null;
+  return id ? get(id) || ephemerals.get(id) || null : null;
+}
+
+// ---- incognito pseudo-profiles (pass D1, ARCHITECTURE.md 25.4) ----
+const rand36 = n => [...crypto.randomBytes(n)].map(b => (b % 36).toString(36)).join('');
+/**
+ * A new incognito pseudo-profile of `parent`: its folder is under EPHEMERAL_ROOT (memory only, see store.js), its
+ * partition is in memory (no persist:). Its id fails ID_RE, so no profiles:* call can name it; it is never listed.
+ */
+function ephemeral(parent, partition = 'incognito-' + crypto.randomBytes(8).toString('hex')) {
+  if (!parent || parent.incognito || records.get(parent.id) !== parent) throw new Error('an incognito window needs a saved profile');
+  let id;
+  do id = 'incognito-' + rand36(8); while (ephemerals.has(id));
+  const Pi = { id, name: 'Incognito', color: parent.color, locked: false, dir: path.join(EPHEMERAL_ROOT, id), createdAt: Date.now(),
+    incognito: true, parent, partition };
+  ephemerals.set(id, Pi);
+  return Pi;
+}
+/** The profile whose saved data P reads: an incognito window's parent, else P itself. */
+function base(P) { return P && P.incognito ? P.parent : P; }
+/** Forget an incognito pseudo-profile and drop every instance made for it (its memory stores go with them). */
+function dropEphemeral(Pi) {
+  if (!Pi || ephemerals.get(Pi.id) !== Pi) return;
+  for (const of of scopes) of.drop(Pi.id);
+  ephemerals.delete(Pi.id);
+  tags.forEach((pid, wid) => { if (pid === Pi.id) tags.delete(wid); });
 }
 /** The sender's profile for an IPC event; null for an untagged sender (main answers 'forbidden'). */
 function ofSender(e) { return (e && ofWebContents(e.sender)) || null; }
@@ -174,11 +200,14 @@ function isUnlocked(P) { return !!P && (!P.locked || unlocked.has(P.id)); }
  * deleted (of.drop(id) calls the instance's dispose()). A locked profile's instance is never made before it is
  * unlocked (throws code 'locked'). Without a registered ctx (plain-Node self-checks) create gets a minimal
  * { profile, userData: P.dir, dir: P.dir, isTest: true }.
+ * Incognito (pass D1, 25.4): opts.incognito 'memory' (default) makes the incognito window its own instance, whose
+ * folder is memory only; 'base' hands it the parent's instance. opts.seed(mine, parents) fills a fresh memory instance.
  */
-function scoped(create) {
+function scoped(create, { incognito = 'memory', seed = null } = {}) {
   const made = new Map();
   const of = P => {
     if (!P || typeof P.id !== 'string') throw new Error('a profile is required');
+    if (P.incognito && incognito === 'base') return of(P.parent);
     let inst = made.get(P.id);
     // shortcut: a cached instance outlives a re-lock (its window closed); late saves after the close need it. Callers that
     // look at a locked profile without a window check isUnlocked first (agentsRegistry.verifyAny). Upgrade when a
@@ -187,11 +216,12 @@ function scoped(create) {
       if (!isUnlocked(P)) throw codeErr('locked', `the "${P.name}" profile is locked`);
       inst = create(ctx && ctx.forProfile ? ctx.forProfile(P) : { profile: P, userData: P.dir, dir: P.dir, isTest: true });
       made.set(P.id, inst);
+      if (P.incognito && seed) seed(inst, of(P.parent));
     }
     return inst;
   };
   of.drop = id => { const inst = made.get(id); made.delete(id); if (inst && typeof inst.dispose === 'function') { try { inst.dispose(); } catch {} } };
-  of.has = id => made.has(id);
+  of.has = id => made.has(id) || (incognito === 'base' && ephemerals.has(id) && made.has(ephemerals.get(id).parent.id));
   scopes.add(of);
   return of;
 }
@@ -344,6 +374,7 @@ async function remove(id) {
   if (!P) return fail('not-found', 'that profile is gone');
   if (records.size < 2) return fail('bad-input', 'Dot needs at least one profile');
   if (!(await unlock(P))) return fail('locked', `the "${P.name}" profile is locked · Touch ID was not confirmed`);
+  try { await require('./incognito').closeFor(P); } catch {} // pass D1: its incognito window closes first
   const W = windows.get(P.id);
   if (W && windows.size === 1) { // closing the only window would quit Dot: open another profile first
     const next = [...recent, ...order].map(get).find(x => x && x !== P && !x.locked) || list().find(x => x !== P);
@@ -406,6 +437,7 @@ function register(c) {
 
 module.exports = { DEFAULT_ID, PALETTE, ID_RE, init, list, get, fallback, lastUsed, setLast, tag, ofWebContents, ofSender,
   bindWindow, unbindWindow, windowOf, setOpener, isUnlocked, scoped, view, unlock, relock, open, launchProfile, emptyTrash,
+  ephemeral, base, dropEphemeral, // pass D1 (25.4): incognito pseudo-profiles
   create, rename, recolour, setLocked, remove, register, _setTouchId, _setTrash };
 
 // node profiles.js : registry, management, lock, delete, tags and scoped instances, in temp dirs (no Electron).
@@ -544,6 +576,24 @@ if (require.main === module) {
       assert.deepEqual(binned.slice(n0).sort(), [path.join('Backup-4.5-20260101-000000'), 'Backup-4.5-late-20260102-000000', path.join('Profiles', '.default.broken-20260101-000000'), path.join('Profiles', 'default')]);
       assert.ok(fs.existsSync(path.join(tmp, 'Backup-4.5-notes.txt')) && get(yid));
       for (const f of fs.readdirSync(os.tmpdir()).filter(f => f.startsWith(path.basename(tmp) + '-bin-'))) fs.rmSync(path.join(os.tmpdir(), f), { recursive: true, force: true });
+      // pass D1 (25.4): an incognito pseudo-profile resolves by tag, is never listed, and scoped stores follow their mode
+      const Y = get(yid), Pi = ephemeral(Y);
+      assert.ok(Pi.incognito && Pi.parent === Y && !ID_RE.test(Pi.id) && !list().includes(Pi) && get(Pi.id) === null);
+      assert.ok(base(Pi) === Y && base(Y) === Y && Pi.dir.startsWith(EPHEMERAL_ROOT + '/') && !Pi.partition.startsWith('persist:'));
+      assert.throws(() => ephemeral(Pi), /saved profile/);
+      const wcI = { id: 990001, once() {} };
+      tag(wcI, Pi);
+      assert.equal(ofSender({ sender: wcI }), Pi);
+      setLast(Pi);
+      assert.notEqual(lastUsed().id, Pi.id, 'an incognito window is never the last-used profile');
+      const mem = scoped(c => ({ dir: c.userData })), bas = scoped(c => ({ dir: c.userData }), { incognito: 'base' });
+      const sd = scoped(() => ({ v: 0 }), { seed: (mine, parents) => { mine.v = parents.v + 1; } });
+      assert.ok(mem(Pi).dir === Pi.dir && mem(Pi) !== mem(Y), 'memory: its own instance on the memory-only folder');
+      assert.ok(bas(Pi) === bas(Y) && bas.has(Pi.id), 'base: the parent\'s instance');
+      sd(Y).v = 5;
+      assert.equal(sd(Pi).v, 6, 'seed: made from the parent\'s instance');
+      dropEphemeral(Pi);
+      assert.ok(ofSender({ sender: wcI }) === null && !mem.has(Pi.id) && bas.has(Y.id), 'dropping it leaves the parent alone');
       void sent;
       console.log('profiles self-check ok');
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }

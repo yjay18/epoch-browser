@@ -143,7 +143,11 @@ function contextMenuItems(tabId, p, P) {
   if (flags.canCopy) edit.push({ label: 'Copy', click: live(wc => wc.copy()) });
   if (p.isEditable && flags.canPaste) edit.push({ label: 'Paste', click: live(wc => wc.paste()) });
   const inspectItem = [{ label: 'Inspect element', click: live(wc => inspect(wc, p.x, p.y)) }];
-  return [link, edit, inspectItem].filter(g => g.length).flatMap((g, i) => (i ? [{ type: 'separator' }, ...g] : g));
+  // pass D1 (25.2): spelling and print entries (print.js) and picture in picture on a video (pip.js); a failure adds nothing
+  const extra = (mod, fallback) => { try { return require(mod).menuItems(tabId, p, P) || fallback; } catch { return fallback; } };
+  const pr = extra('./print', {}), pip = extra('./pip', []);
+  const groups = [Array.isArray(pr.top) ? pr.top : [], link, [...edit, ...(Array.isArray(pip) ? pip : [])], Array.isArray(pr.bottom) ? pr.bottom : [], inspectItem];
+  return groups.filter(g => g.length).flatMap((g, i) => (i ? [{ type: 'separator' }, ...g] : g));
 }
 
 /** tabs.js hook: right-click in one of P's pages; the menu opens over P's window. */

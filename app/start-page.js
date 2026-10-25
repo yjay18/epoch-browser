@@ -94,7 +94,7 @@ function create(c = {}) {
   const save = () => { if (file) writePrivate(file, JSON.stringify({ v: 1, showInBar: state.showInBar, prefs: state.prefs })); };
   return { state, save, dispose() {} };
 }
-const of = require('./profiles').scoped(create);
+const of = require('./profiles').scoped(create, { incognito: 'base' }); // incognito: the parent's start-page prefs
 
 /** Every home tab of P's window (all spaces). */
 function homeTabs(P) {

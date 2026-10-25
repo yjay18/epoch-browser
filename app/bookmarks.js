@@ -112,7 +112,7 @@ function create(c = {}) {
   return { profile: P, list, add, addMany, remove, suggest, bookmarkActive, changed, dispose() {} };
 }
 
-const of = profiles.scoped(create);
+const of = profiles.scoped(create, { incognito: 'base' }); // incognito: the parent's bookmarks (as Chrome)
 let ctxRef = null;
 const pctx = P => (ctxRef && P && typeof ctxRef.forProfile === 'function' ? ctxRef.forProfile(P) : ctxRef);
 /** The tab manager of P's window (the shim: the module itself); null when P has no window. */

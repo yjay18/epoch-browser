@@ -128,6 +128,7 @@ const bridge = nonce => `(() => { const el = document.createElement('i');
 
 /** On each main-frame load of a web tab of P's window: watch its navigations once, and hook this document's form submits. */
 function onNavigated(tabId, url, P = profiles.fallback()) {
+  if (P && P.incognito) return; // pass D1 (25.4): an incognito window never captures a sign-in or offers to save it
   const tabs = tabsOf(P);
   const wc = tabs && tabs.wcOf(tabId);
   if (!wc || !tabs.pageFor(tabId) || !/^https?:/i.test(String(url)) || !enabled(P)) return; // web tabs only, never internal pages

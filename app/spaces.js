@@ -23,7 +23,10 @@ const codeErr = (code, message) => Object.assign(new Error(message), { code });
 const cleanName = v => { const s = typeof v === 'string' ? v.trim() : ''; return s && s.length <= MAX_NAME && !CTRL.test(s) ? s : null; };
 
 /** The partition of a profile's space (17.3.4): the legacy names for the default profile, per-profile names otherwise. */
-function partitionFor(P, id) { return P.id === profiles.DEFAULT_ID ? 'persist:space-' + id : `persist:p-${P.id}-${id}`; }
+function partitionFor(P, id) {
+  if (P.incognito) return P.partition; // pass D1 (25.4): an incognito window's one space lives in memory (no persist:)
+  return P.id === profiles.DEFAULT_ID ? 'persist:space-' + id : `persist:p-${P.id}-${id}`;
+}
 
 /** A session for (P, id); every onSession hook runs on it once, before its first request. No membership check. */
 function sessionOf(P, id) {
@@ -191,6 +194,10 @@ if (require.main === module) {
     // partitions: legacy names for default, per-profile names otherwise (two profiles' "home" never share cookies)
     assert.equal(of(D).partitionOf('home'), 'persist:space-home'); assert.equal(of(A).partitionOf('home'), 'persist:p-abcd1234-home');
     assert.notEqual(of(D).partitionOf('home'), of(A).partitionOf('home'));
+    // pass D1 (25.4): an incognito window has one space, on its in-memory partition; its spaces.json is never written
+    const I = { id: 'incognito-abcd1234', name: 'Incognito', incognito: true, parent: A, partition: 'incognito-00ff', dir: path.join(require('./paths').EPHEMERAL_ROOT, 'incognito-abcd1234') };
+    assert.deepEqual(of(I).ids(), ['home']); assert.equal(of(I).partitionOf('home'), 'incognito-00ff');
+    of(I).create('Elsewhere'); // memory only: no throw, nothing on disk
     assert.throws(() => of(A).sessionFor('work'), /unknown space/);
     // create / rename: ids fixed, names unique within the profile (against names and ids), persisted 0o600
     const id = of(A).create('  Reading ');

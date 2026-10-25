@@ -198,7 +198,7 @@ function create(c) {
   const api = { P, data, save, markPreview(id, snapshot) { const e = edit(id); if (e.pending && (!snapshot || hash(snapshot) === hash(e.pending))) e.previewed = hash(e.pending); }, list, state, edit, current, sync, set, configure, restoreLook, patch, resolve, restore, undo, dispose() { instances.delete(P.id); } };
   instances.set(P.id, api); return api;
 }
-const of = require('./profiles').scoped(create);
+const of = require('./profiles').scoped(create, { incognito: 'base' }); // incognito shows the parent's look and art
 function codeChanged(a, b) { if([a,b].every(s=>s.manifest.provides.every(k=>['theme','skin'].includes(k))))return false; const looks = new Set([a.manifest.entries.theme, ...Object.values(a.manifest.entries.skin || {})]); return JSON.stringify(a.manifest) !== JSON.stringify(b.manifest) || Object.keys({ ...a.files, ...b.files }).some(f => !looks.has(f) && a.files[f] !== b.files[f]); }
 function autoTheme(s, date = new Date(), dark = false) {
   const a = s.data.auto, enabled = id => entries.has(id) && !!entries.get(id).snapshot && s.current(id).manifest.provides.includes('theme') && s.state(id).enabled;

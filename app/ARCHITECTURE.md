@@ -1,5 +1,7 @@
 # dot browser: app shell contract
 
+> **Pass D1 is section 25** (picture in picture, incognito windows, split view, PDF and print, spellcheck, ad and tracker
+> blocking with filter lists). Where it differs from earlier sections, section 25 wins.
 > **Pass 4.6 is section 18** (fixes from the first real-key run: OpenCode's session header, provider-reported cost and
 > plan usage, a 100-step cap that pauses with check-ins, the Command Code price pages, free models shown as free, UI
 > polish). Where it differs from earlier sections, section 18 wins.
@@ -3524,3 +3526,533 @@ sign opens it), the full flight with the door step and `done()` inside 10 s, `/h
 for both slots. The suites before 5f choose Road first (they test its own APIs). `shot.js` adds `58-start-page`,
 `59-start-page-hover`, `60-transition-fly`, `61-transition-door`, `62-dashboard-handoff`, `63-settings-startpage`
 (68 PNGs); its earlier scenes keep Road.
+
+## 25. Pass D1 contract: picture in picture, incognito, split view, PDF and print, spellcheck, ad blocking
+
+Mainstream daily-driver features. Six builders work in parallel, each on its own files, then the integrator. Nobody
+edits another owner's file; if this contract lacks something, say so in your report instead of working around it.
+Every hook below is **already pre-wired** under its final name and shape (stubs answer
+`{ok:false, error:'internal', message:'… coming in pass D1'}` or do nothing); replace the stub bodies, keep the names.
+Where this section differs from earlier ones, it wins. Sections 14.0, 16, 17.0 and 19–24 stand otherwise.
+
+### 25.0 Hard rules (every builder, every test)
+
+- **Never touch the owner's real data**: `~/Library/Application Support/Dot` (used daily now), `…/dot-browser`, real
+  browser profiles, the real Keychain, 1Password, the real Downloads folder, and the macOS spelling dictionary
+  (`~/Library/Spelling`). Electron only in test mode: `npm run smoke`, `--shot`, `npx electron e2e.js` or an ad-hoc
+  script that pushes `--smoke` and requires `main.js` the way `e2e.js` does (throwaway `userData`, throwaway downloads,
+  mock keychain). Never launch the packaged `Dot.app`; never run `npm run dist` (the main session builds).
+- **Do not disturb the owner.** Every Electron window stays hidden or offscreen in tests; never call `show()` or
+  `focus()` on a visible window; no real notifications; never run `open`. These real OS surfaces are **never** reached
+  in a test, only their fakes: the Picture-in-Picture window (`pip._setFake`), the system print dialog
+  (`print._setPrinter`), the save panel (`print._setSaveDialog`), the macOS spelling dictionary (`print._setDictionary`),
+  the filter-list download (`blocker._setListUrls`, local server only). Under `ctx.isTest` each fake is the default.
+- **No real network in tests.** The only network Dot itself adds is the weekly filter-list fetch (25.8), and tests serve
+  fixture lists from a 127.0.0.1 server. The ADBLOCK builder fetches the shipped lists **once**, by hand, outside any
+  test, to commit them. No real AI call anywhere.
+- **Security (14.0, 17.0 stand):** `sandbox` + `contextIsolation` on and `nodeIntegration` off for every view
+  (including the new splitter view); web tabs never get a preload or IPC (so the adblocker's own
+  `enableBlockingInSession`, `registerPreloadScript` and `setPreloads` are **never** called); every IPC handler is
+  sender- and profile-checked by `main.handle` and validates its payload; no `innerHTML` with page or model text
+  (native menu labels and `textContent` only); secrets never logged; page data never flows into a script Dot runs (every
+  injected snippet is a constant that returns only booleans, numbers or bounded strings).
+- **Look and copy:** sentence case, no filler explanation lines, the calm look (Geist / Geist Mono, one accent
+  `#ff6a2b`, existing radii and chips, no motion beyond 13.9). **The only new shortcut is ⌘P** (Print, standard macOS),
+  already a menu accelerator in `main.js`. No other new accelerators.
+- Never edit `road.html`, `cars/`, `gallery.html`, `index.html`.
+- Git: commit as the repo's configured identity with plain messages. Do not push.
+- `npm run check`, `npm run smoke` and `npx electron e2e.js` pass on your branch. When your change legitimately alters
+  what an existing e2e check expects, name the check in your report; the integrator updates e2e.
+
+### 25.1 File ownership
+
+| Owner | Files |
+|---|---|
+| PIP | `pip.js` (replace the stub) |
+| INCOGNITO | `incognito.js` (replace the stub); **incognito guard lines only** (lines that test `P.incognito` or call `profiles.base`) in `downloads.js`, `usage.js`, `bookmarks.js`, `start-page.js`, `history.js`, `vault.js`, `autofill.js`, `chat-store.js`, `permissions.js`, `settings-store.js`, `dashboards.js`, `command-sources.js`, `scene-info.js`, `skills.js`, `plugin-host.js`, `looks.js`, `ghost.js`, and the incognito parts of `profiles.js` and `spaces.js` |
+| SPLIT | `split.js` (replace the stub); `tabs.js` split parts (the pre-wired stubs `split` … `isSplitter`, `place`/`layout`, `activate`'s `visibleIds`, focus tracking, `stateOf`'s `split`, the splitter view); `session.js` (the `splits` key) |
+| PRINT+SPELL | `print.js` (replace the stub): print, Save as PDF, the PDF viewer flag (`TAB_PREFS`), spellcheck, and the page context-menu entries through the pre-wired `print.menuItems` hook |
+| ADBLOCK | `blocker.js` (replace/extend), `adblock-lists/` (new: shipped lists, `SOURCES.json`, `fixture/`, an optional `adblock-lists/worker.js`), `package.json` (the one dependency + `package-lock.json`) |
+| UI | `shell/index.html`, `shell/shell.css`, `shell/shell.js`, `pages/settings.html`, `pages/settings.css`, `pages/settings.js` |
+| INTEGRATOR (later) | `main.js`, `preload-shell.js`, `pages/preload-internal.js`, `e2e.js`, `test/e2eD1.js` (new), `shot.js`, `README.md` |
+| architect (frozen) | `ARCHITECTURE.md`, `store.js`, `paths.js`, `command-list.js`, `nav-extras.js` (the extras hook) |
+
+**Pre-wired by the architect** (code against these; edit only what you own):
+- `paths.js` `EPHEMERAL_ROOT`; `store.js` ephemeral short-circuit; `profiles.js` `ephemeral`/`base`/`dropEphemeral`,
+  ephemeral sender lookup and `scoped(create, {incognito, seed})`; `spaces.js` in-memory incognito partitions;
+  `settings-store.js` keys `pip`, `spellcheck` and the incognito seed; the `incognito: 'base'` mode in `history.js`,
+  `bookmarks.js`, `vault.js`, `plugins.js`, `start-page.js`, `keys.js`; `autofill.js` never captures in incognito;
+  `downloads.js` incognito staging folder (25.4).
+- `tabs.js`: options `onWebContents`, `onDeactivate`, `blockingOf`, `onSplit`; `m.setMeta`; TabState `video`, `pip`,
+  `blocking`, `split`; `TAB_PREFS` from `print.js` on every web tab and pop-up; the split stubs.
+- `nav-extras.js`: `contextMenuItems` folds in `print.menuItems` and `pip.menuItems`.
+- `main.js`: requires and registers `incognito`, `pip`, `split`, `print` (after every earlier module); the incognito gate
+  and the splitter sender in `handle()`; the incognito window (title, opener, no history, no session save, the wipe on
+  close); the tabs hooks fan-out (`pip.watch` + `blocker.watch`, `pip.leave`, `pip.arrive`, `blocker.blockingFor`,
+  `split:update`); split restore from `session.loadAll(...).splits`; `settings:open` from incognito opens the parent's
+  settings; menu items **New incognito window** (no accelerator), **Print…** (⌘P), **Save as PDF…**; code `incognito`.
+- `preload-shell.js` and `pages/preload-internal.js` carry every new call (25.10); `command-list.js` lists the new
+  commands; `package.json` `check` runs `node store.js`, `node pip.js`, `node incognito.js`, `node split.js`,
+  `node print.js`, and `build.files` includes `adblock-lists/**` (not `adblock-lists/fixture/**`).
+- Stubs with their final exports and a self-check each: `pip.js`, `incognito.js` (its gate, lists and AI flag already
+  work), `split.js`, `print.js`; `blocker.js` gains a no-op `watch`, a real `blockingFor` (a `blocker` settings change
+  now also refreshes that window's tab list), `blocker:status` over the domain list and a stub `blocker:update`.
+
+Merge order for the integrator: ADBLOCK → INCOGNITO → SPLIT → PRINT+SPELL → PIP → UI.
+
+### 25.2 Shared plumbing (pre-wired)
+
+**Tab hooks** (`tabs.createManager` options; main passes them for every window):
+
+| Option | When | Main wires it to |
+|---|---|---|
+| `onWebContents(tabId, wc)` | every time a tab's WebContents is wired: create, a home/web renderer swap (`replaceView`), an adopted ghost view | `pip.watch(P, tabId, wc)` and `blocker.watch(P, tabId, wc)` |
+| `onDeactivate(tabId)` | a tab **stops being visible** (another tab or space is shown), called before its view is hidden; not on a mere focus change between the two sides of a split | `pip.leave(P, tabId)` |
+| `onActive(id)` (existing) | the active tab changed (also a focus change between split sides) | adds `pip.arrive(P, id)` |
+| `blockingOf(url)` | in `stateOf`, for http(s) tabs only | `blocker.blockingFor(P, url)`: must be cheap |
+| `onSplit(state)` | a split appears, changes or goes (`state` = the inner object below, or `null`) | `send(W, 'split:update', {split: state})` |
+
+`m.setMeta(tabId, patch)` merges event-driven fields into a tab's state (only `video` and `pip`, booleans; anything else is
+ignored) and emits `tabs:update` when something changed. **TabState gains**
+`video?: boolean` (a picture-in-picture-capable video is playing, or is in PiP), `pip?: boolean` (this tab's video is in
+PiP now), `blocking?: boolean` (http(s) tabs: false when blocking is off or the site is an exception),
+`split?: { with: number, side: 'left'|'right', ratio: number }`.
+
+**Context-menu extras** (`nav-extras.contextMenuItems`): `print.menuItems(tabId, params, P) -> {top: [], bottom: []}`
+(spelling suggestions first; Print… / Save as PDF… before Inspect) and `pip.menuItems(tabId, params, P) -> []` (after
+Copy/Paste). Each returns Electron menu item templates; a throw or a missing module adds nothing.
+
+**Isolated worlds**: 1001 agent, 1002 favicons, 1003 autofill, 1004 See, 1005 plugin bridge, 1010 watch, **1006 ad
+blocking's cosmetic collector**, **1007 picture in picture**.
+
+**Settings keys** (`settings-store.js`, per profile, each validated alone, bad → default):
+`pip: { auto: boolean = true }` (pop out a playing video when you switch away), `spellcheck: { enabled: boolean = true }`.
+`blocker: {enabled, exceptions}` is unchanged (the per-site allowlist, per profile).
+
+**Codes** add `'incognito'` (refused in an incognito window; the message says why).
+
+**Commands** (`command-list.js`, source `dot`; the shell runs them, UI builder): `/pip` (this tab's video), `/split`
+with an optional tab (`/split 3`, `/split github`), `/print`, `/pdf`, `/incognito`. `/print`, `/pdf` and `/incognito` are
+owner-only (`secret: true`: the commands skill never runs them); `/split` is marked `changes`. The rows are listed already;
+each needs its entry in `shell.js` `commandHandlers` (UI builder; until then running one throws in the bar).
+
+### 25.3 Picture in picture (PIP): `pip.js`
+
+```js
+WORLD = 1007
+watch(P, tabId, wc)          // tabs onWebContents: attach media-started-playing, media-paused, did-navigate(-in-page), destroyed
+leave(P, tabId)              // tabs onDeactivate: maybe auto-PiP
+arrive(P, tabId)             // tabs onActive: maybe end an auto-PiP
+toggle(P, tabId) -> Result   // the bar button, /pip, the context menu
+menuItems(tabId, params, P)  // 'Picture in picture' on a video (params.mediaType === 'video' && mediaFlags.canShowPictureInPicture)
+register(ctx)                // pip:toggle (shell); reads settings pip.auto per profile
+_setFake(on)                 // tests: never a real PiP window; under ctx.isTest the default is on
+```
+
+**How.** Chromium's video PiP: `video.requestPictureInPicture()` / `document.exitPictureInPicture()`, which need a user
+gesture, so main runs a constant snippet with `wc.executeJavaScriptInIsolatedWorld(1007, [{code}], true)`
+(`userGesture = true`). Never a preload, never page-world code in the top document. **Frames:** same-origin iframes are
+reached from the top document's isolated world (`contentDocument`); a cross-origin iframe (a YouTube embed) has no
+isolated-world call in Electron 45 (`WebFrameMain` offers only `executeJavaScript(code, userGesture)`), so Dot runs the
+same constant snippet in that frame's main world with `frame.executeJavaScript(code, true)`; it carries no page data
+(at most the click's checked integer coordinates) and returns only `{video, playing, pip}` booleans, so a page can at
+most refuse or lie about PiP. **Which video:** the
+largest visible `<video>` with `readyState >= 2`, `videoWidth > 0`, no `disablePictureInPicture` and no `mediaKeys`
+(EME / DRM); a context-menu request takes the one under the click (`elementFromPoint` at `params.x/y`).
+
+**State machine** (per tab; only one tab in the whole app is `pip` at a time, Chromium's rule):
+
+```
+idle     --media-started-playing and the probe finds a capable video--> ready        (TabState.video = true)
+ready    --media-paused / navigation and the probe finds none-------> idle           (video = false)
+ready    --toggle (bar #pip, /pip, context menu)---------------------> entering(auto = false)
+ready    --leave(tab), pip.auto on, the video is playing, no other tab is pip--> entering(auto = true)
+entering --resolved---------------------------------------------------> pip          (TabState.pip = true; another tab's PiP ends)
+entering --refused (no capable video, DRM, disabled, rejected)--------> ready | idle (a toggle answers not-found, 'no video to pop out here')
+pip      --toggle on that tab-------------------------------------------> leaving
+pip      --arrive(tab) and auto-------------------------------------------> leaving   (a manual PiP stays when you come back, as in Chrome)
+pip      --the owner closed the floating window, or the page left PiP (probe)--> ready | idle
+pip      --navigation, tab closed, window closed, renderer gone-------------> idle
+leaving  --done----------------------------------------------------------> ready
+```
+
+The probe runs on `media-started-playing`, `media-paused`, main-frame navigations, before every transition, and every
+2 s while a tab is `pip` (so closing the floating window shows within about 2 s). Auto-PiP needs a web tab (not home,
+an internal page or a plugin view), a playing video and the profile's `pip.auto`; it fires on tab and space switches
+inside the window (including ⌘T), never for a split side that stays visible, never over another tab's PiP, and not when
+the whole window is hidden or minimised (known limit). The floating window is Chromium's own always-on-top PiP window
+with its play/pause and back-to-tab controls.
+
+**Document Picture-in-Picture.** Check, in a hidden test window, whether Electron 45 exposes
+`window.documentPictureInPicture` in a web tab (read the property only; never call `requestWindow()` in a test, it would
+open a real window). If it exists, sites that use it (Meet-style apps) call it themselves on a click and Dot does not
+stand in the way; if not, Dot offers video PiP only. Either way Dot's own button uses video PiP. Say which in the report;
+the integrator writes it in the README.
+
+**Test fake** (`_setFake(true)`, the default under `ctx.isTest`): the snippet picks the video exactly as above but marks
+it `data-dot-pip="1"` instead of calling the PiP API, and the probe reads that mark. No real PiP window ever opens in a
+test. **Self-check** (`node pip.js`): the state machine against a fake WebContents (manual, auto, back, a manual PiP that
+stays, one PiP at a time, closing the floating window, navigation, `pip.auto` off), video choice rules on a fake DOM
+(largest, `disablePictureInPicture`, `mediaKeys`), and that the snippets are constants (no interpolated page data).
+Known limits: DRM video never gets PiP (stock Electron has no Widevine, so such sites do not play at all); a page that
+draws its video into a canvas has no `<video>` to pop out; auto-PiP does not react to window hiding.
+
+### 25.4 Incognito windows (INCOGNITO): `incognito.js` + guards
+
+**Model.** An incognito window belongs to a parent profile `B` and has its own **ephemeral pseudo-profile**:
+
+```js
+Pi = profiles.ephemeral(B, partition)
+   = { id: 'incognito-<8 base-36>', name: 'Incognito', color: B.color, locked: false, createdAt,
+       dir: path.join(EPHEMERAL_ROOT, id),     // '/dev/null/dot-incognito/<id>': nothing can ever be created under it
+       incognito: true, parent: B, partition }  // partition 'incognito-<16 hex>': in-memory (no persist:), never reused
+profiles.base(P) -> P.parent || P              // whose saved data P reads
+profiles.dropEphemeral(Pi)                     // forget it and drop every scoped instance made for it
+```
+
+`profiles.ofWebContents`/`ofSender` resolve `Pi` (so every handler gets it as `meta.profile`; `profiles:list` from it
+answers `current: Pi.id`, which is not in the list); it is never in `list()`,
+`profiles.json`, the profile menu, `lastUsed`, launch or `--profile`; `setLast` ignores it; its id fails `ID_RE`, so no
+`profiles:*` call can name it. **One incognito window per parent profile**: `incognito:open` from a window whose base is
+`B` opens `B`'s incognito window, or focuses it when it is open (Dot's one-window-per-profile rule); new private tabs
+open in it with ⌘T. Windows of different profiles each have their own.
+
+**Nothing reaches disk.** `store.js` treats every path under `EPHEMERAL_ROOT` as memory: `writePrivate` does nothing,
+`readJson` answers `undefined`, `readSealed` answers `{state:'none'}`, and nothing is set aside or reported as damaged.
+A module that writes with raw `fs` under `Pi.dir` fails with `ENOTDIR` instead of writing (fail closed); INCOGNITO
+finds and fixes such a path. `profiles.scoped(create, {incognito, seed})` picks each store's behaviour:
+
+| Store | Mode | In an incognito window |
+|---|---|---|
+| `settings-store` | memory + `seed` | a copy of `B`'s settings made when the window opens; changes last until it closes (`downloads` stays the shared folder) |
+| `history` | base | suggestions, `/history` and search read `B`'s history; **nothing is recorded** (main skips `onVisit`, `onTitle`, `markTyped`); `history:delete` is refused |
+| `bookmarks` | base | `B`'s bookmarks; ⌘D and `bookmarks:add` add to `B`'s, as Chrome does (guard: `bookmarkActive` finds the tab with `tabs.managerOf`) |
+| `vault` | base | saved logins may be **filled** (the agent's `login(site)`, only while AI is on); `autofill` never captures a submit or offers to save (pre-wired) |
+| `plugins`, `looks` | base | `B`'s look and art: the start page and themes show as usual |
+| `start-page` | base | `B`'s start-page prefs are applied (guard: `apply` uses `tabs.managerOf(tabId)`); `startpage:set` / `sources:set` refused |
+| `keys` (overrides) | base | `B`'s keys, for AI only when it is on |
+| `spaces` | memory | one space `home` on `Pi.partition` (pre-wired) |
+| `session` (main) | none | never saved or restored |
+| `nav-extras` | memory | zoom per host and the reopen stack in memory |
+| `permissions` | memory | starts empty; decisions last until it closes |
+| `downloads` | memory | the list in memory; `.part` files wait in `<B.dir>/downloads-staging-incognito/<Pi.id>/` (pre-wired; removed at open and on close); the file goes to the Downloads folder like any download |
+| `chat-store` | memory | chats never written |
+| `dashboards` | memory | blank work, personal, studio in memory |
+| `agents-registry` | memory | none: outside (MCP) agents never reach an incognito window |
+| `command-sources` (bar mode), `scene-info` (weather), `skills` (approvals) | sentinel | read nothing, write nothing (the weather is asked fresh while shown) |
+| `usage` | shared | spend rows carry `B`'s id (guard in `usage.record`); caps still count it |
+| `lab` | off | refused (a workspace needs a saved profile) |
+
+**AI and agents off by default.** `incognito.refuse(channel, Pi)` (pre-wired into `main.handle` after the sender check)
+returns `{ok:false, error:'incognito', message}` or `null`:
+- `AI_CHANNELS`, refused unless the owner turned AI on **for that window** (`incognito:set-ai {on:true}`; resets when it
+  closes): `agent:*`, `chat:*`, `ghosts:*`, `takeover:*`, `looks:change`, `widget:generate`, `widget:refresh`,
+  `widget:estimate`, `dashboard:generate`, `watch:*`, `dashboards:offer`, `ai:refresh-models`, `commands:result`.
+  Message `AI is off in this window`.
+- `OFF_CHANNELS`, always refused in incognito: `lab:*`, `keys:set`, `keys:clear`, `keys:import`, `import:*`,
+  `profiles:create`, `profiles:update`, `profiles:delete`, `spaces:create`, `spaces:rename`, `vault:*`, `mcp:*`,
+  `skills:approve`, `privacy:clear`, `history:delete`, `startpage:set`, `sources:set`, and every `plugins:*` that writes
+  (`load`, `reload`, `remove`, `set`, `configure`, `patch`, `resolve`, `restore`, `undo`, `restore-look`, `preview`,
+  `preview-resolve`, `close-preview`, `review-skill`, `command`), `ai:set-price`, `ai:key-expiry`,
+  `settings:pick-downloads-dir`, `usage:caps`, `usage:plans`. Message `not in an incognito window`.
+- The rule behind the lists: a channel is off when it would write anything outside the window's memory (bookmarks
+  excepted). INCOGNITO reviews every `ctx.handle` channel against it and keeps the lists complete.
+- Extensions and plugin art still show; ad blocking stays on with the copied `blocker` settings; spellcheck works,
+  without **Add to dictionary** (an in-memory session cannot keep words).
+
+**Settings.** `settings:open` (the bar, `/settings`, the menu) from an incognito window opens Settings in `B`'s window
+(pre-wired in main). Typing `dot://settings` in incognito opens a settings tab on the window's memory copy, which is
+harmless.
+
+**Window and wipe.** Title `dot · incognito`; no Dock or launch restore. Closing the window (red button, ⌘W on its last
+tab closes only the tab, as today) runs, after main's usual close: `incognito.closed(Pi)` →
+1. cancel its downloads in progress (finished files stay in Downloads) and remove its staging folder;
+2. `spaces.forget(Pi)` → for each session: `clearStorageData()`, `clearCache()`, `clearAuthCache()`,
+   `clearHostResolverCache()`, `closeAllConnections()`;
+3. `profiles.dropEphemeral(Pi)` (every memory store goes); forget the AI flag and `B → Pi`.
+
+Closing `B`'s window leaves its incognito window open, except when `B` is locked (Touch ID): then it closes too
+(`incognito.parentClosed(B)`, pre-wired). Deleting `B` closes it first (`incognito.closeFor(B)` from `profiles.remove`).
+
+**incognito.js exports** (stubbed now): `register(ctx)` (`incognito:open`, `incognito:state`, `incognito:set-ai`;
+`incognito:update` through `pctx.send`, which reaches that window's shell and tab rail), `open(B) -> Promise<Result>`, `refuse(channel, P)`,
+`aiOn(P)`, `setAi(P, on)`, `closed(Pi)`, `parentClosed(B)`, `closeFor(B)`, `setOpener(fn)` (main: `P => openWindow(P)`),
+`AI_CHANNELS`, `OFF_CHANNELS`. **Self-check** (`node incognito.js`): the gate lists against a fake handle registry, the AI
+toggle, the sentinel (a real temp profile's file count unchanged after an incognito store's writes), a seeded settings
+copy that never writes, `base` stores reading the parent, and the wipe order against fake sessions. Known limits: two
+windows of one profile's incognito share nothing because there is only one; a look change in `B` reaches its incognito
+window when that window is reopened; Electron keeps an emptied in-memory session object until Dot quits; there is no
+owner-facing password fill in Dot yet (only the agent's `login`), so "filled" means that path.
+
+### 25.5 Split view (SPLIT): `split.js` + `tabs.js` + `session.js`
+
+**Tab model.** A split is a pair `{left, right, ratio}` of two different tabs of one space (any tabs: web, home, or an
+internal page), each tab in at most one split; `ratio` 0.2–0.8 (default 0.5), and neither pane narrower than 240 px.
+The manager's `active` is always the **focused side**, so everything that acts on `activeId()` (the bar's address and
+`nav:go`, back/forward/reload, find, zoom, `/block`, the agent's run tab, print, PiP, bookmarks, the blocked badge, the
+start-page panel) acts on the focused side with no change. The other side is the partner: visible, not active.
+
+- Bounds: the content frame (`setFrame`: below/above the bar, right of the vertical rail, left of the chat dock) splits
+  at `ratio` with a 6 px gap holding the **splitter view**; vertical tabs, the bottom bar and the dock work unchanged.
+- **Focus**: a click or a key in a side's page (`wc` `focus` event / `input-event`) makes it active: `onActive` and
+  `tab:active` fire, no visibility change, no `onDeactivate`. The shell then shows that side's address.
+- **Showing**: activating either member shows both; activating any other tab (or space) hides both and fires
+  `onDeactivate` for each. The split survives: activating a member again brings the pair back.
+- **Ending**: closing a member (⌘W on the focused side, `/close`, ×) closes that tab and the other fills the frame;
+  `split:close {id}` takes a member out of the split and keeps both tabs. Making a split moves the right tab to just
+  after the left one in the strip.
+- **The splitter view**: a trusted `WebContentsView` that tabs.js owns (created when a split is shown, hidden when
+  not): `shell/index.html?split=1`, `preload-shell.js`, `sandbox`/`contextIsolation` on, transparent background,
+  tagged with the profile (`profiles.tag`), `looks.attach(wc, P, 'shell')`, navigation and `window.open` refused.
+  `m.isSplitter(wc)` lets `main.handle` count it as a `shell` sender (pre-wired), like the tab rail. While dragging
+  (`split:drag {active:true}`) it covers the content frame exactly, so the ratio is `clientX / innerWidth`; on release
+  it shrinks back to the gap. Double-click resets to 0.5.
+
+**tabs.js API** (stubs pre-wired; SPLIT fills them): `m.split(a, b, {ratio, focus: 'left'|'right', activate = true})
+-> {ok, left, right}` (a = left; `activate: false`, as session restore passes it, pairs the tabs without showing them),
+`m.unsplit(id) -> boolean`, `m.swapSplit(id) -> boolean`, `m.setSplitRatio(id, r) -> ratio|null`,
+`m.splitOf(id) -> {left, right, ratio}|null`, `m.splitDrag(on) -> boolean`, `m.isSplitter(wc) -> boolean`; option
+`onSplit(state)`; `visibleIds()` inside `activate` returns both members. `split:update` payload:
+`{ split: null | { left: {id, x, width}, right: {id, x, width}, ratio, focused: 'left'|'right', dragging } }`
+(x and width in window pixels, so the bar can mark the focused side).
+
+**split.js** (`register(ctx)`; every handler uses `tabs.of(meta.profile)`):
+- `split:new {with?: tabId, ref?: string}` (shell): split the active tab (left) with `with`, else `ref` resolved by
+  `m.resolveRef` (`/split 3`, `/split github`), else the most recently active other tab of the space, else a new home
+  tab (right) → `{ok, left, right}`; already split → it re-pairs.
+- `split:close {id?}` (default: the focused side) · `split:swap {}` · `split:ratio {ratio}` (number) ·
+  `split:drag {active}` (boolean) → `{ok}`.
+- `tabs:menu {id}` (shell): a native menu over the window at the mouse: **Split with…** ▸ the space's other tabs by
+  title (≤ 20, titles cut to 60 characters), then **Swap sides** and **Leave split** when that tab is in a split, a
+  separator, **Close tab**. Clicks act on that tab.
+
+**Session restore** (`session.js`): v2 gains an optional per-space `splits: [{a, b, ratio}]`, indices into that space's
+saved `tabs` array as written; `loadAll(dir, ids)` adds `splits: {<spaceId>: [{a, b, ratio}]}` with indices remapped
+through `clean()` (home moved first, invalid URLs dropped) and drops pairs that no longer resolve; older builds ignore
+the key. `saveAll` derives pairs from `TabState.split`. Main (pre-wired) re-creates each pair after a space's tabs are
+restored. **Self-checks**: `node split.js` (handlers against a fake manager), `node session.js` (round trip with splits,
+remapping, junk), the `tabs.js` check (bounds of both panes and the gap at several sizes and with a rail / dock / bottom
+bar, focus switching, show/hide with `onDeactivate`, close a side, swap, ratio clamp).
+
+### 25.6 PDF and print (PRINT+SPELL): `print.js`
+
+```js
+TAB_PREFS                    // extra webPreferences for web tabs and pop-ups (tabs.js spreads it; the security ones always win)
+print(P, tabId) -> Promise<Result>     // ⌘P, /print, the context menu
+savePdf(P, tabId) -> Promise<Result>   // /pdf, the context menu, Page › Save as PDF…
+menuItems(tabId, params, P) -> { top, bottom }
+register(ctx)                // print:print, print:pdf (shell); spellcheck on every space session (25.7)
+_setPrinter(fn), _setSaveDialog(fn), _setDictionary(fn)   // tests; under ctx.isTest the fakes are the defaults
+```
+
+- **PDF viewer.** Chromium's built-in viewer shows PDFs inside the tab when web tabs get `plugins: true`: set
+  `TAB_PREFS = Object.freeze({ plugins: true })` once verified on Electron 45 with `sandbox: true`: a fixture PDF
+  (`Content-Type: application/pdf`) renders inline (no download card), the tab's URL and history are the PDF's URL, a
+  `Content-Disposition: attachment` PDF still asks to download, the global `will-attach-webview` block and the blocker
+  leave the viewer alone (its frames are `chrome-extension:`, not http(s)), and web tabs still get no preload. If any of
+  that fails, keep `{}` and report it; never loosen the webview block or add a preload.
+- **Print**: web pages and project files only (not home, internal pages or plugin views → `no-page`):
+  `wc.print({ silent: false, printBackground: true }, (ok, reason) => …)` opens the macOS print dialog;
+  `cancelled` → `{ok:false, error:'cancelled'}`. PDF tabs: check that printing from Dot works; if it prints blank, the
+  viewer's own print button is the way and the report says so.
+- **Save as PDF**: `dialog.showSaveDialog(win, {defaultPath: <Downloads folder>/<title>.pdf, filters: PDF, properties:
+  ['createDirectory', 'showOverwriteConfirmation']})` (the title cleaned like `downloads.cleanName`) →
+  `wc.printToPDF({ printBackground: true, preferCSSPageSize: true })` → written through a temp file and `rename` →
+  `{ok, file: <basename>}`; the bar echoes `✓ saved <name>`. In an incognito window the same (a deliberate save).
+- **Context menu**: `bottom` = **Print…**, **Save as PDF…** for printable pages.
+- **Test fakes** (defaults under `ctx.isTest`): the printer records `{tabId, url}` and answers `{ok:true}`; the save
+  dialog answers its `defaultPath`, which is inside the throwaway downloads folder. **Self-check** (`node print.js`):
+  name cleaning, refusal for internal pages, menu items for each `params` shape (25.7 too), the fakes, and a written
+  file that starts with `%PDF-` from a fake `printToPDF`.
+
+### 25.7 Spellcheck (PRINT+SPELL): `print.js`
+
+- On every space session (`spaces.onSession((ses, id, P) => …)`, incognito included): `ses.setSpellCheckerEnabled(
+  settings.of(P).get('spellcheck').enabled)`, re-applied to that profile's sessions on `settings.onAnyChange`
+  (`spellcheck`). macOS uses its own system spellchecker automatically; never call `setSpellCheckerLanguages`.
+  `webPreferences.spellcheck` stays at Electron's default (on).
+- `print.menuItems` `top`, when `params.misspelledWord`: up to five `params.dictionarySuggestions` (each →
+  `wc.replaceMisspelling(s)`), or a disabled **No suggestions**; then **Add to dictionary** when the session is
+  persistent (`ses.isPersistent()`, so never in incognito) → `addWord(ses, word)`: the real
+  `ses.addWordToSpellCheckerDictionary(word)` writes the macOS learned-words list, so tests use `_setDictionary` and
+  never reach it; then a separator.
+- Settings › Browsing (25.9): **Check spelling** switch (`spellcheck.enabled`).
+
+### 25.8 Ad and tracker blocking (ADBLOCK): `blocker.js` + `adblock-lists/`
+
+**Dependency.** `@ghostery/adblocker-electron` **2.20.1** (published 2026-10-09), exact, in `dependencies` (packaged), the
+one justified new dependency of D1. `package-lock.json` pins every transitive package; none may be newer than two weeks
+(`npm view <pkg> time`); hold `@ghostery/adblocker` at the same release with `overrides` when needed. Required lazily,
+inside functions, so `node blocker.js` runs under plain Node. Dot uses its engine (`ElectronBlocker`/`FiltersEngine`
+`parse`, `serialize`/`deserialize`, `match`, `getCosmeticsFilters`) and its `fromElectronDetails` request mapping; it
+**never** calls `enableBlockingInSession` or any session-wiring helper (they add a page preload, IPC and their own
+`webRequest` listeners, all forbidden here).
+
+**Lists** (`LISTS`, ids fixed): EasyList, EasyPrivacy, uBlock filters, uBlock privacy, uBlock unbreak, uBlock quick fixes,
+from their official URLs, plus the old `data/blocklist.txt` folded in as `||<domain>^$third-party` (kept, so nothing the
+316-domain list blocked is lost). Shipped in `adblock-lists/<id>.txt` with each list's own header (it names its license)
+and `adblock-lists/SOURCES.json` (`{id, name, url, fetchedAt, sha256, bytes}`), fetched once by hand by the builder.
+`adblock-lists/fixture/` holds tiny lists for tests (not packaged).
+
+**Engine, cache, updates** (one engine per install, shared by every profile and incognito):
+- Startup never waits for it. Load `<root>/Shared/adblock/engine.bin` when `lists.json.engineVersion` matches the
+  package's; else build from the shipped lists in a `worker_threads` Worker (`adblock-lists/worker.js` if separate) and
+  cache it. Until an engine is ready the old domain matcher (`shouldBlock`) applies.
+- Only hiding rules: filters carrying a custom style (`:style(…)`, `#$#`), scriptlets (`+js(…)`), HTML filtering and
+  procedural/extended selectors are dropped when the engine is built, so list text can never inject `url()` CSS or run
+  code in a page. `$redirect` answers only with the pinned package's own `data:` resources; anything else is blocked.
+  `$csp`, `$removeparam` and `$popup` are not applied (known limit).
+- **Weekly update while Dot is open**: an hourly check (never in test modes unless `_setListUrls` is set); when
+  `fetchedAt` is older than 7 days, fetch every list with Node's `fetch` (`credentials: 'omit'`, https only and the
+  final URL still https on the list's host, 30 s timeout, 15 MB cap, `If-None-Match`/`If-Modified-Since` when known),
+  check each (text, a `[Adblock` or `!` header, at least 100 filter lines), build in the worker, swap the engine in one
+  step, then write `engine.bin` and `lists.json` with `writePrivate`. Any failure keeps the current engine and retries
+  after 6 h. `blocker:update` (settings) runs it now. Test hooks: `_setListUrls({id: url} | null)`, `_setNow(fn)`.
+
+**Request path** (still the only `ses.webRequest` user, one `onBeforeRequest` per session, bound to its profile):
+1. never a `mainFrame` (a navigation is never blocked);
+2. nothing when the profile's `blocker.enabled` is off or `siteOf(top)` is in its `exceptions`;
+3. never for sign-in, single sign-on, captcha and payment flows: requests to `AUTH_HOSTS`, and every request from a page
+   whose site is in `AUTH_SITES` (accounts.google.com, appleid.apple.com, login.microsoftonline.com, login.live.com,
+   github.com sign-in, *.okta.com, *.auth0.com, id.atlassian.com, login.yahoo.com, challenges.cloudflare.com,
+   hcaptcha.com, recaptcha.net, google.com/recaptcha, js.stripe.com, *.paypal.com, …; the never-block hosts of today's
+   self-check are the test set);
+4. else `engine.match(request)` with `sourceUrl` = the tab's top URL (else the referrer): a match without an exception
+   cancels (or redirects to a `data:` resource) and counts `tabs.noteBlocked(webContentsId)`. The engine's
+   `$third-party`/`$first-party` options now decide first-party requests (14.5's "first-party is never blocked" is
+   replaced by rules 1–3); name the e2e checks this changes.
+
+**Cosmetic filtering without page preloads** (`watch(P, tabId, wc)`, from the tabs hook): on each main-frame `dom-ready`
+of an http(s) page that is not excepted, `getCosmeticsFilters({url, hostname, domain, getBaseRules: true,
+getRulesFromHostname: true, getRulesFromDOM: false, getInjectionRules: false, getExtendedRules: false})` →
+`wc.insertCSS(styles, {cssOrigin: 'user'})`; then a constant collector in isolated world 1006 returns the page's class
+names, ids and link hrefs (≤ 5 000 / 5 000 / 1 000, each ≤ 200 characters) → `getRulesFromDOM: true` rules →
+`insertCSS`. Again at `did-stop-loading` and once 2.5 s later. Top documents only; ghost tabs get network blocking but no
+cosmetics (known limits).
+
+**Per site, per profile.** `blocker:toggle-site` (unchanged, `settings.blocker.exceptions` of the sender's profile;
+incognito: its memory copy) and `blockingFor(P, url) -> boolean` for `TabState.blocking` (pre-wired as a real, cheap
+function). `blocker:status {}` (shell, settings) → `{ok, source: 'cache'|'shipped'|'domains', updatedAt, nextCheck,
+rules, lists: [{id, name, rules}]}`; `blocker:update {}` (settings) → `{ok, updatedAt}` · `busy` · `api`.
+**Self-check** (`node blocker.js`): the fixture lists parse; a third-party tracker is blocked and an exception wins;
+`AUTH_*` never; main frames never; dropped style/scriptlet filters; a generated stylesheet holds only
+`display: none !important` hiding rules (no `url(`); cache round trip and a corrupt or version-mismatched cache falling
+back to the shipped lists; the update schedule with a fake clock against a local server only (every fetched URL is
+127.0.0.1); `blockingFor`; and today's domain-list checks still pass.
+
+### 25.9 UI (UI builder): bar, tabs, settings
+
+- **PiP**: `#pip`, a small button inside the bar field's right end next to `#blocked` and `#zoom` (a rectangle-in-
+  rectangle glyph, `aria-label="Picture in picture"`, `aria-pressed` while the active tab's `pip`), shown while the
+  active tab has `video || pip`; click → `dot.pip.toggle()`, a refusal echoes its message. A tab whose video is in PiP
+  shows the same small glyph in the strip (and the rail). `/pip` runs the same call.
+- **Incognito**: `dot.incognito.state()` at load and `incognito:update` → `:root.incognito`: a fixed dark violet-grey
+  wash over the bar (a pseudo-element, not a theme token, so every look shows it; the accent stays the one accent) and
+  the word `incognito` (mono) in place of the profile name in `#profile`. Its `#profileMenu` shows **AI in this window**
+  (a switch → `dot.incognito.setAi(on)`), **Open <parent name>** (`dot.profiles.open(id)`) and nothing that would create
+  or change a profile. A normal window's `#profileMenu` gains **New incognito window** → `dot.incognito.open()`.
+  `/incognito` does the same. AI-gated actions echo the refusal (`AI is off in this window`).
+- **Split**: the shell in `?split=1` mode (like `?rail=1`) renders only the divider: a 1 px hairline with a small dotted
+  grip, `cursor: col-resize`; pointerdown → `dot.split.drag(true)`, move → `dot.split.ratio(clientX / innerWidth)`,
+  up → `dot.split.drag(false)`, double-click → `ratio(0.5)`. The main bar marks the focused side with a 2 px accent
+  segment on the hairline row over that side's `x`/`width` from `split:update`. The strip draws a split pair as one
+  joined group (`.tab.split-left`, `.tab.split-right`). Every `.tab` gets `contextmenu` → `dot.tabs.menu(id)` (preventDefault).
+  `/split [tab]` → `dot.split.new(undefined, ref)`.
+- **Shield**: `#blocked` becomes the shield on every http(s) tab: `⦸ 12` while blocking, `⦸ off` (muted) when
+  `blocking === false`. Click → `#shieldMenu` (overlay, hanging like `#suggest`): `<n> blocked on this page`, a check
+  item **Don't block on this site** (→ `dot.blocker.toggleSite()`, then the page reloads), and a muted
+  `lists updated <date>` from `dot.blocker.status()`. Esc ladder: `#shieldMenu` closes right after `#profileMenu`.
+- **Print**: `/print` → `dot.print.print()`, `/pdf` → `dot.print.pdf()` (echo `✓ saved <file>`).
+- **Settings** (`pages/settings.*`): a new **Browsing** section (`#s-browsing`, right after Downloads; the section
+  numbers stay sequential) with **Picture in picture** · *Pop out playing videos when switching tabs* (`pip.auto`) and
+  **Check spelling** (`spellcheck.enabled`), both `input.switch[role=switch]`; Blocking gains a
+  **Filter lists** row (names, rule count, `updated <date>`, **Update now** → `dotInternal.blocker.update()`), keeping
+  the on/off switch and the exceptions list.
+- Stable DOM hooks added: `#pip`, `#shieldMenu`, `:root.incognito`, `.tab.split-left`, `.tab.split-right`,
+  `#splitMark` (the focus segment), the splitter's `#divider`. Keep every earlier hook and `run(text)` / `closePanel()`.
+
+### 25.10 IPC, preload and events
+
+| Channel | From | Payload | Result | Owner |
+|---|---|---|---|---|
+| `pip:toggle` | shell | `{}` | `{ok, pip}` · `not-found` (`no video to pop out here`) · `no-tab` | PIP |
+| `incognito:open` | shell, settings | `{}` | `{ok}` | INCOGNITO |
+| `incognito:state` | shell | `{}` | `{ok, incognito, ai, parent: {id, name, color} \| null}` | INCOGNITO |
+| `incognito:set-ai` | shell | `{on}` | `{ok, ai}` · `bad-input` (not an incognito window) | INCOGNITO |
+| `split:new` | shell | `{with?, ref?}` | `{ok, left, right}` | SPLIT |
+| `split:close` · `split:swap` | shell | `{id?}` · `{}` | `{ok}` | SPLIT |
+| `split:ratio` · `split:drag` | shell (splitter) | `{ratio}` · `{active}` | `{ok}` | SPLIT |
+| `tabs:menu` | shell | `{id}` | `{ok}` (the menu is shown) · `no-tab` | SPLIT |
+| `print:print` · `print:pdf` | shell | `{}` | `{ok}` · `{ok, file}` · `cancelled` · `no-page` | PRINT+SPELL |
+| `blocker:status` | shell, settings | `{}` | 25.8 | ADBLOCK |
+| `blocker:update` | settings | `{}` | `{ok, updatedAt}` · `busy` · `api` | ADBLOCK |
+| `blocker:toggle-site` | shell | unchanged | unchanged | ADBLOCK |
+
+Events (main →): `split:update {split}` (that window's shell and tab rail; tabs.js sends its splitter view the same
+itself), `incognito:update {incognito, ai, parent}` (the incognito window's shell and tab rail; main's `send` forwards
+both to the rail). `tabs:update` carries the new TabState fields.
+
+Preload additions (`preload-shell.js`, written):
+
+```js
+dot.pip.toggle()
+dot.incognito.open(), dot.incognito.state(), dot.incognito.setAi(on)
+dot.split.new(withId?, ref?), .close(id?), .swap(), .ratio(r), .drag(active)
+dot.tabs.menu(id)
+dot.print.print(), dot.print.pdf()
+dot.blocker.status()                      // next to toggleSite()
+// events add: 'split:update', 'incognito:update'
+```
+
+`pages/preload-internal.js` (settings page, written): `dotInternal.blocker.status()`, `dotInternal.blocker.update()`.
+
+### 25.11 Storage
+
+| Path | Owner | What | Scope |
+|---|---|---|---|
+| `<root>/Shared/adblock/engine.bin` | ADBLOCK | the serialized engine (the package's own format, versioned) | install, 0600 |
+| `<root>/Shared/adblock/lists.json` | ADBLOCK | `{v:1, engineVersion, fetchedAt, checkedAt, lists: {<id>: {url, etag?, lastModified?, bytes, sha256, rules}}}` | install, 0600 |
+| `app/adblock-lists/*.txt`, `SOURCES.json` | ADBLOCK | shipped lists (in the app bundle) | read only |
+| `Profiles/<id>/session.json` | SPLIT | v2 + per-space `splits` | profile |
+| `Profiles/<id>/settings.json` | settings-store | adds `pip`, `spellcheck` | profile |
+| `<B.dir>/downloads-staging-incognito/<Pi.id>/` | INCOGNITO | `.part` files of an incognito download, removed at open and close | transient |
+| incognito | INCOGNITO | **nothing** (`EPHEMERAL_ROOT` is memory; the session partition is in memory) | none |
+
+### 25.12 Verification and the integrator
+
+- Each builder: `npm run check` (its own self-check, real, replacing the stub's), `npm run smoke`, `npx electron e2e.js`
+  on its branch, plus the native checks it can run headless in an ad-hoc test-mode script; screenshots only offscreen.
+  Baseline: check and smoke pass. e2e has two timing-sensitive checks that fail now and then on an unchanged tree:
+  `5e focusing an empty bar shows the most visited sites, one per site` (failed once before D1) and `wrapped Road plugin
+  settings drive its unchanged dotRun/dotState scene` (failed in two of five runs of the pre-wired tree; the other three
+  passed all 822 checks). Rerun before you blame your change on either; any other failure is yours.
+- **Integrator** (`main.js`, `preload-shell.js`, `pages/preload-internal.js`, `e2e.js`, new `test/e2eD1.js` wired after
+  5f, `shot.js`, `README.md`): suggested checks, all on throwaway data and local servers:
+  1. PiP (fake mode): a fixture `<video>` (canvas `captureStream`) shows `#pip`; toggle → `pip: true` and the video
+     marked; switching tabs pops out (auto) and coming back ends it; a manual PiP stays; `pip.auto` off → no auto; a
+     cross-origin iframe video (a `*.test` host); `disablePictureInPicture` refused; one PiP at a time.
+  2. Incognito: `incognito:open` gives a window titled `dot · incognito` whose tabs use a non-`persist:` partition; a
+     cookie set there is invisible to the parent and the reverse; a visit is not in the parent's history; the file tree
+     under userData is unchanged by an incognito session (except `Shared/adblock`); AI channels refused until
+     `set-ai`; `OFF_CHANNELS` refused; a download lands in the throwaway Downloads folder; closing wipes the session
+     (reopen: the cookie is gone); the bar has `:root.incognito`.
+  3. Split: `split:new` places two views and the splitter at the right bounds (top bar, bottom bar, vertical tabs, chat
+     dock); focusing a side changes `tab:active` and the bar's address; find, zoom and `/block` act on it; swap,
+     ratio drag through the splitter's IPC, close a side, ⌘W; a split survives a relaunch (the relaunch child).
+  4. PDF and print: a fixture PDF renders inline (no `prompt:ask` download card); an attachment PDF still asks; the fake
+     printer gets the focused tab; `/pdf` writes a file starting `%PDF-` in the throwaway Downloads folder.
+  5. Spellcheck: the switch flips `ses.isSpellCheckerEnabled()`; `contextMenuItems` with a misspelled-word `params`
+     lists suggestions and Add to dictionary (recorded by the fake), none of it in incognito.
+  6. Ad blocking: fixture lists from the local server; a third-party fixture tracker blocked and counted; a
+     `##.ad-box` element hidden (`getComputedStyle(...).display === 'none'`); an auth host never blocked; Don't block on
+     this site; incognito blocks too; an update with a fake clock fetches only from 127.0.0.1 and writes
+     `Shared/adblock`; a corrupt cache falls back to the shipped lists.
+  7. Every earlier check still passes; `npm run shot` adds scenes for `#pip`, an incognito bar, a split with the focus
+     mark, the shield menu and the new settings rows.
+
+### 25.13 Out of scope and known limits
+
+Several incognito windows of one profile; owner-facing password autofill; scriptlets, `$csp`, `$removeparam`, `$popup`
+and cosmetic filtering inside frames or ghost tabs; DRM video in PiP (stock Electron has no Widevine) and auto-PiP on
+window hide or minimise; splits of more than two tabs or across spaces and windows; tab drag; printing settings beyond
+the system dialog; a custom spelling dictionary inside Dot; new keyboard shortcuts other than ⌘P.

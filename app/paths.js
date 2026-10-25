@@ -26,5 +26,8 @@ module.exports = {
   PRELOAD_GHOST: path.join(PAGES_DIR, 'preload-ghost.js'),
   BLOCKLIST_FILE: path.join(APP_DIR, 'data', 'blocklist.txt'),
   // pass 4.5 (ARCHITECTURE.md 17.4): folder names under userData (profiles.js and migrate.js build the paths)
-  PROFILES_DIRNAME: 'Profiles', SHARED_DIRNAME: 'Shared', PLUGINS_DIRNAME: 'plugins'
+  PROFILES_DIRNAME: 'Profiles', SHARED_DIRNAME: 'Shared', PLUGINS_DIRNAME: 'plugins',
+  // pass D1 (ARCHITECTURE.md 25.4): an incognito window's folder. Under /dev/null nothing can ever be created, and
+  // store.js treats every path below it as memory only, so an incognito store reads nothing and writes nothing.
+  EPHEMERAL_ROOT: '/dev/null/dot-incognito'
 };

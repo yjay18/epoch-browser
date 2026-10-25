@@ -34,15 +34,27 @@ function shouldBlock(reqUrl, topUrl, { list, enabled, exceptions = [] } = {}) {
   return false;
 }
 
+const cfgs = new Map(); // profile id -> its 'blocker' setting (read once, refreshed on change: requests are many)
+const cfgOf = Pr => {
+  const settings = require('./settings-store'), k = Pr ? Pr.id : '';
+  if (!cfgs.has(k)) cfgs.set(k, Pr ? settings.of(Pr).get('blocker') : settings.get('blocker'));
+  return cfgs.get(k);
+};
+/** pass D1 (25.8): TabState.blocking for an http(s) page of P: false when blocking is off or its site is an exception. Cheap. */
+function blockingFor(Pr, url) {
+  const site = siteOf(url), c = cfgOf(Pr);
+  return !!c.enabled && !(site && c.exceptions.includes(site));
+}
+/** pass D1 (25.8): cosmetic filtering per tab (tabs onWebContents). ADBLOCK builds it; the domain list has none. */
+function watch(_Pr, _tabId, _wc) {}
+
 /** Session hook (webRequest.onBeforeRequest, each session with its own profile's settings), IPC (shell): blocker:toggle-site. */
 function register(ctx) {
   const settings = require('./settings-store'), tabs = require('./tabs'), spaces = require('./spaces');
   let list = new Set();
   try { list = parseList(fs.readFileSync(P.BLOCKLIST_FILE, 'utf8')); }
   catch (e) { process.stderr.write(`blocklist not loaded: ${e.code || 'error'}\n`); }
-  const cfgs = new Map(); // profile id -> its 'blocker' setting (read once, refreshed on change: requests are many)
-  const cfgOf = Pr => { const k = Pr ? Pr.id : ''; if (!cfgs.has(k)) cfgs.set(k, Pr ? settings.of(Pr).get('blocker') : settings.get('blocker')); return cfgs.get(k); };
-  if (settings.onAnyChange) settings.onAnyChange((Pr, key) => { if (key === 'blocker') cfgs.delete(Pr.id); });
+  if (settings.onAnyChange) settings.onAnyChange((Pr, key) => { if (key === 'blocker') { cfgs.delete(Pr.id); const m = tabs.of(Pr); if (m) m.refresh(); } });
 
   spaces.onSession((ses, _space, Pr) => ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (d, cb) => {
     if (d.resourceType === 'mainFrame') return cb({});
@@ -73,9 +85,13 @@ function register(ctx) {
     m.reload(id);
     return { ok: true, site, blocking: cfg.enabled && excepted };
   });
+  // pass D1 (25.8): the filter lists' state and a manual update; stubs over the domain list until ADBLOCK lands
+  ctx.handle('blocker:status', () => ({ ok: true, source: 'domains', updatedAt: null, nextCheck: null, rules: list.size,
+    lists: [{ id: 'dot-domains', name: 'Dot tracker list', rules: list.size }] }), ['shell', 'settings']);
+  ctx.handle('blocker:update', () => ({ ok: false, error: 'internal', message: 'filter list updates are coming in pass D1' }), 'settings');
 }
 
-module.exports = { shouldBlock, parseList, register };
+module.exports = { shouldBlock, parseList, register, blockingFor, watch };
 
 // `node blocker.js`: assert-based self-check (no Electron).
 if (require.main === module) {
@@ -143,5 +159,11 @@ if (require.main === module) {
   url = 'https://www.example.co.uk/a'; stored = { enabled: false, exceptions: [] };
   assert.deepStrictEqual(h['blocker:toggle-site']({}), { ok: false, error: 'blocking-off', message: 'blocking is off in settings' });
   assert.deepStrictEqual(stored.exceptions, []); assert.strictEqual(reloads, 2, 'nothing flipped, nothing reloaded');
+  // pass D1: TabState.blocking (no profile: the deprecated module-level settings)
+  stored = { enabled: true, exceptions: ['example.co.uk'] }; cfgs.clear();
+  assert.deepStrictEqual([blockingFor(null, 'https://www.example.co.uk/a'), blockingFor(null, 'https://other.test/')], [false, true]);
+  stored = { enabled: false, exceptions: [] }; cfgs.clear();
+  assert.strictEqual(blockingFor(null, 'https://other.test/'), false);
+  assert.strictEqual(h['blocker:status']({}).ok, true);
   console.log(`blocker self-check ok (${list.size} domains)`);
 }

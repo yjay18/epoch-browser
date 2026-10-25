@@ -1,9 +1,14 @@
 // Tiny shared file helpers for everything under userData. OWNER: architect (frozen). Contract: ARCHITECTURE.md 14.2.
 const fs = require('node:fs');
 const path = require('node:path');
+const { EPHEMERAL_ROOT } = require('./paths');
+
+/** An incognito window's file (ARCHITECTURE.md 25.4): memory only, so it is never read, written or set aside. */
+const isEphemeral = f => typeof f === 'string' && (f === EPHEMERAL_ROOT || f.startsWith(EPHEMERAL_ROOT + '/'));
 
 /** Owner-only file, swapped in whole so a crash never leaves half a file. */
 function writePrivate(file, data) {
+  if (isEphemeral(file)) return;
   const tmp = file + '.tmp';
   fs.rmSync(tmp, { force: true }); // a leftover tmp would keep its old mode
   fs.writeFileSync(tmp, data, { mode: 0o600 });
@@ -15,6 +20,7 @@ function writePrivate(file, data) {
  * An unreadable or oversized file is moved aside to <file>.bad (one stderr line, no content), so the next write starts clean.
  */
 function readJson(file, maxBytes = 16 * 1024 * 1024) {
+  if (isEphemeral(file)) return undefined;
   let text;
   try {
     if (fs.statSync(file).size > maxBytes) throw new Error('too big');
@@ -45,6 +51,7 @@ function setAside(file) {
  * to <file>.bad, so nothing is lost and saving works again).
  */
 async function readSealed(file, safe, maxBytes = 64 * 1024 * 1024) {
+  if (isEphemeral(file)) return { state: 'none' };
   let buf = null;
   try { if (fs.statSync(file).size > maxBytes) throw new Error('too big'); buf = fs.readFileSync(file); }
   catch (e) { if (e.code === 'ENOENT') return { state: 'none' }; }
@@ -56,4 +63,24 @@ async function readSealed(file, safe, maxBytes = 64 * 1024 * 1024) {
   return { state: 'reset' };
 }
 
-module.exports = { writePrivate, readJson, readSealed, setAside };
+module.exports = { writePrivate, readJson, readSealed, setAside, isEphemeral };
+
+// node store.js : an incognito path is never touched on disk; an ordinary one round-trips.
+if (require.main === module) {
+  const assert = require('node:assert/strict');
+  const os = require('node:os');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-store-'));
+  try {
+    const f = path.join(EPHEMERAL_ROOT, 'incognito-abcdefgh', 'history.json');
+    assert.ok(isEphemeral(f) && isEphemeral(EPHEMERAL_ROOT) && !isEphemeral(EPHEMERAL_ROOT + 'x/a') && !isEphemeral(path.join(tmp, 'a')));
+    writePrivate(f, '{"v":1}'); // no throw, nothing written
+    assert.equal(readJson(f), undefined);
+    assert.equal(readJson.damaged.size, 0, 'an incognito path is never reported as damaged');
+    assert.throws(() => fs.mkdirSync(path.dirname(f), { recursive: true }), e => e.code === 'ENOTDIR', 'raw fs fails closed under /dev/null');
+    const g = path.join(tmp, 'a.json');
+    writePrivate(g, '{"v":1}');
+    assert.deepEqual(readJson(g), { v: 1 });
+    assert.equal(fs.statSync(g).mode & 0o777, 0o600);
+    readSealed(f, null).then(r => { assert.deepEqual(r, { state: 'none' }); console.log('store self-check ok'); });
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}

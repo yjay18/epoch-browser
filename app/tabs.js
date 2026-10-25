@@ -195,8 +195,15 @@ async function iconOf(wc, url) {
  *          onVisit?:(v:{tabId:number,space:string,url:string,title:string,inPage:boolean})=>void,
  *          onTitle?:(v:{tabId:number,space:string,url:string,title:string})=>void,
  *          onNavigated?:(tabId:number,url:string)=>void, onContextMenu?:(tabId:number,params:object)=>void,
- *          onClosed?:(c:{url:string,space:string})=>void }} ManagerOptions
+ *          onClosed?:(c:{url:string,space:string})=>void,
+ *          onWebContents?:(tabId:number,wc:object)=>void, onDeactivate?:(tabId:number)=>void,
+ *          blockingOf?:(url:string)=>boolean, onSplit?:(state:object|null)=>void }} ManagerOptions
+ * Pass D1 (ARCHITECTURE.md 25.2): onWebContents runs whenever a tab's WebContents is wired (pip, blocker); onDeactivate
+ * when a tab stops being visible, before its view hides (pip); blockingOf fills TabState.blocking; onSplit sends split:update.
  */
+const META_KEYS = ['video', 'pip']; // pass D1: the event-driven TabState fields m.setMeta may set (booleans)
+/** Extra webPreferences for web tabs and pop-ups (print.js: the PDF viewer). The security ones are applied after it. */
+const tabPrefs = () => { try { return require('./print').TAB_PREFS || {}; } catch { return {}; } };
 const managers = new Set(); // every open window's TabManager, in creation order
 let nextId = 1;             // tab ids stay unique across all windows
 
@@ -247,9 +254,13 @@ function createManager(o) {
       blocked: t.blocked,
       zoom: Math.round(wc.getZoomFactor() * 100),
       ...(t.internal ? { internal: t.internal } : {}),
-      ...(err ? { error: err.kind } : {})
+      ...(err ? { error: err.kind } : {}),
+      ...(t.meta || {}), // pass D1: video, pip (setMeta)
+      ...(opts.blockingOf && !t.internal && !err && /^https?:/i.test(url) ? { blocking: blockingOf(url) } : {}),
+      ...(splitOf(t.id) ? { split: splitState(t.id) } : {})
     };
   }
+  const blockingOf = url => { try { return opts.blockingOf(url) !== false; } catch { return true; } };
 
   /**
    * Current space only. spaces[].name is the space id (pass-4 callers keep working); label is what the owner sees.
@@ -378,7 +389,7 @@ function createManager(o) {
       t.gestureAt = 0;
       return {
         action: 'allow', outlivesOpener: true,
-        overrideBrowserWindowOptions: { webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } },
+        overrideBrowserWindowOptions: { webPreferences: { ...tabPrefs(), sandbox: true, contextIsolation: true, nodeIntegration: false } },
         // o.webContents is the new page that keeps window.opener; it is absent for noopener, then the tab loads url itself
         createWindow: o => tabs.get(create({ url: blank ? 'about:blank' : url, activate: disposition !== 'background-tab', space: t.space, webContents: o.webContents, opener: t.id })).view.webContents
       };
@@ -393,6 +404,8 @@ function createManager(o) {
     on('did-finish-load', () => { if (opts.onHomeReady && mine() && isHomeUrl(wc.getURL())) { try { opts.onHomeReady(t.id); } catch {} } });
     t.closed = new Promise((_, reject) => wc.once('destroyed', () => reject(new Error('tab closed'))));
     t.closed.catch(() => {});
+    // pass D1 (25.2): picture in picture and the blocker's cosmetic filtering watch every tab's page (they add their own listeners)
+    if (opts.onWebContents) { try { opts.onWebContents(t.id, wc); } catch (e) { process.stderr.write(`tab hook failed: ${e.message}\n`); } }
   }
 
   /**
@@ -406,7 +419,7 @@ function createManager(o) {
     const internal = internalOf(url); // 'settings'|'chat'|'import'|'ghosts'|null
     const open = internal && inSpace(space).find(x => x.internal === internal); // one of each internal page per space (⌘⇧T, tabs:new)
     if (open) { if (act || active == null) activate(open.id); return open.id; }
-    const prefs = { ...opts.viewPrefs, sandbox: true, contextIsolation: true, nodeIntegration: false };
+    const prefs = { ...opts.viewPrefs, ...(internal ? {} : tabPrefs()), sandbox: true, contextIsolation: true, nodeIntegration: false };
     if (internal) prefs.preload = INTERNAL[internal].preload;
     else if (sp.sessionFor) prefs.session = sp.sessionFor(space);
     // guest: a pop-up's WebContents, already set up by Chromium from its opener (same session, no preload); it loads itself
@@ -441,7 +454,7 @@ function createManager(o) {
     if (t.plugin) t.plugin.close(); else if (!wc.isDestroyed()) wc.close();
     const home = isHomeUrl(url), plugin = !fallback && home && opts.profile && require('./plugins').isInitialized() ? require('./plugin-host').background(opts.profile, opts.viewPrefs) : null;
     t.plugin = plugin; t.backgroundId = plugin?.id || null;
-    t.view = plugin ? plugin.view : new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, session: sp.sessionFor(t.space), sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    t.view = plugin ? plugin.view : new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, ...tabPrefs(), session: sp.sessionFor(t.space), sandbox: true, contextIsolation: true, nodeIntegration: false } });
     require('./profiles').tag(t.view.webContents, opts.profile);
     wire(t); opts.win.contentView.addChildView(t.view); place(t.view); t.view.setVisible(t.id === active); opts.raiseShell();
     t.lazy=false;t.pending=url;
@@ -505,19 +518,52 @@ function createManager(o) {
   function activate(id) {
     const t = tabs.get(id);
     if (!t) return false;
-    const previous = current;
+    const previous = current, wasVisible = visibleIds();
     active = id;
     current = t.space;
     if (previous !== current && opts.onSpaceChange) opts.onSpaceChange(sp.labelOf(previous) || previous, sp.labelOf(current) || current);
     lastActive.set(t.space, id);
     if (!t.internal) lastWeb.set(t.space, id);
     if (t.lazy) load(t, t.pending);
-    for (const x of tabs.values()) x.view.setVisible(x === t);
+    const shown = visibleIds();
+    // pass D1 (25.2): tabs that stop being visible hear it before their view hides (auto picture in picture)
+    if (opts.onDeactivate) for (const x of wasVisible) if (!shown.includes(x) && tabs.has(x)) { try { opts.onDeactivate(x); } catch {} }
+    for (const x of tabs.values()) x.view.setVisible(shown.includes(x.id));
     t.view.webContents.focus();
     opts.onActive(id);
     emit();
     return true;
   }
+  /** The tabs on screen: the active one, plus its split partner (SPLIT). */
+  function visibleIds() { return active == null ? [] : [active]; }
+
+  /** pass D1 (25.2): event-driven TabState fields (video, pip); anything else is ignored. @returns {boolean} false if unknown */
+  function setMeta(id, patch) {
+    const t = tabs.get(id);
+    if (!t || !patch || typeof patch !== 'object') return false;
+    const next = { ...(t.meta || {}) };
+    for (const k of META_KEYS) if (typeof patch[k] === 'boolean') next[k] = patch[k];
+    if (JSON.stringify(next) !== JSON.stringify(t.meta || {})) { t.meta = next; if (t.space === current) emit(); }
+    return true;
+  }
+
+  // ---- split view (pass D1, ARCHITECTURE.md 25.5): the SPLIT builder fills these in; stubs until then ----
+  const SPLIT_NOT_BUILT = { ok: false, error: 'internal', message: 'split view is coming in pass D1' };
+  /** a = left, b = right. @returns {{ok:true, left:number, right:number}|{ok:false, error:string, message?:string}} */
+  function split(_a, _b, _o = {}) { return SPLIT_NOT_BUILT; }
+  /** Take a member (and its partner) out of the split; both tabs stay. @returns {boolean} */
+  function unsplit(_id) { return false; }
+  function swapSplit(_id) { return false; }
+  /** @returns {number|null} the clamped ratio */
+  function setSplitRatio(_id, _r) { return null; }
+  /** @returns {{left:number, right:number, ratio:number}|null} */
+  function splitOf(_id) { return null; }
+  /** TabState.split for a member: {with, side, ratio} */
+  function splitState(id) { const s = splitOf(id); return s ? { with: s.left === id ? s.right : s.left, side: s.left === id ? 'left' : 'right', ratio: s.ratio } : undefined; }
+  /** The splitter view covers the content frame while dragging. @returns {boolean} */
+  function splitDrag(_on) { return false; }
+  /** True for this window's splitter view (main.handle counts it as a shell sender). */
+  function isSplitter(_wc) { return false; }
 
   /** Show a space (by id): its last active tab, else its first, else a new home tab there. @returns {boolean} false if unknown */
   function setSpace(name) {
@@ -747,7 +793,8 @@ function createManager(o) {
     openImport: () => openInternal('import'), openGhosts: () => openInternal('ghosts'), resolveRef, spaceOf, wcOf, refresh,
     settingsContents: () => internalContents('settings'), internalContents, isSettingsSender: e => isInternalSender(e, 'settings'),
     isInternalSender, homeTab, homeState, homeRun, pageFor, viewOf, detach, openerOf: id => (tabs.get(id) || {}).opener ?? null,
-    refreshBackgrounds, idOf, noteBlocked, downloadStarted, owns, has: id => tabs.has(id), dispose
+    refreshBackgrounds, idOf, noteBlocked, downloadStarted, owns, has: id => tabs.has(id), dispose,
+    setMeta, split, unsplit, swapSplit, setSplitRatio, splitOf, splitDrag, isSplitter // pass D1 (25.2, 25.5)
   };
   managers.add(m);
   return m;
@@ -921,6 +968,18 @@ if (require.main === module) {
   B.refresh(); assert.strictEqual(changes.b, n, 'a disposed window sends nothing');
   A.dispose();
   assert.deepStrictEqual(module.exports.list().tabs, []); assert.throws(() => module.exports.create(), e => e.code === 'no-window');
+  // pass D1 hooks (25.2): onWebContents for every tab, onDeactivate when a tab stops showing, setMeta, blockingOf
+  const wired = [], gone = [];
+  const C = createManager({ ...base, profile: { id: 'cccccccc', name: 'c' }, spaces: mkSpaces(['home'], 'c-'), onChange() {},
+    onWebContents: id => wired.push(id), onDeactivate: id => gone.push(id), blockingOf: url => !url.includes('excepted') });
+  const c1 = C.create({ url: 'https://a.example/' }), c2 = C.create({ url: 'https://excepted.example/' });
+  assert.deepStrictEqual([wired, gone], [[c1, c2], [c1]], 'the first tab stopped showing when the second opened');
+  C.activate(c2); assert.deepStrictEqual(gone, [c1], 'activating the shown tab again hides nothing');
+  assert.ok(C.setMeta(c2, { video: true, pip: 'yes', junk: 1 }) && !C.setMeta(999, { video: true }));
+  const st = id => C.list().tabs.find(t => t.id === id);
+  assert.deepStrictEqual([st(c2).video, st(c2).pip, st(c2).junk, st(c2).blocking, st(c1).blocking], [true, undefined, undefined, false, true]);
+  assert.strictEqual(C.split(c1, c2).ok, false, 'split view is a stub until the SPLIT builder lands');
+  C.dispose();
   delete require.cache[require.resolve('electron')];
   console.log('tabs self-check ok');
 }

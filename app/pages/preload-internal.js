@@ -39,6 +39,7 @@ if (page) {
       reviewSkill:id=>call('plugins:review-skill',{id}),preview: id => call('plugins:preview', { id }), closePreview: () => call('plugins:close-preview', {}),
       undo: id => call('plugins:undo', { id }), restore: (id, version) => call('plugins:restore', { id, version }), remove: id => call('plugins:remove', { id, confirmed: true })
     },
+    blocker: { status: () => call('blocker:status', {}), update: () => call('blocker:update', {}) }, // pass D1 (25.8): filter lists
     settings: {
       get: () => call('settings:get', {}),
       set: (key, value) => call('settings:set', { key, value }),

@@ -165,7 +165,7 @@ const overrides = profiles.scoped(c => {
   s.own = !!own; // false while a profile still lives at the root (the pass-4 layout): its keys ARE the shared ones
   s.load(own);
   return s;
-});
+}, { incognito: 'base' }); // pass D1: an incognito window uses its parent's keys (AI only when the owner turns it on there)
 const overrideOf = P => (P && overrides.has(P.id) ? overrides(P) : null);
 /** Start reading P's own keys (when its window opens). @returns {Promise<void>} settles when read, also on failure */
 function loadProfile(P) { try { return overrides(P).ready; } catch { return Promise.resolve(); } } // a locked profile: none yet

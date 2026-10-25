@@ -183,7 +183,7 @@ function create(c = {}) {
   return inst;
 }
 
-const of = profiles.scoped(create);
+const of = profiles.scoped(create, { incognito: 'base' }); // incognito may fill saved logins; autofill never offers a save there
 let ctxRef = null;
 const pctx = P => (ctxRef && P && typeof ctxRef.forProfile === 'function' ? ctxRef.forProfile(P) : ctxRef);
 

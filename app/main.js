@@ -38,6 +38,8 @@ const commandSources = require('./command-sources');
 const startPage = require('./start-page');
 const dashboards = require('./dashboards'), widgetService = require('./widget-service');
 const plugins = require('./plugins'), pluginHost = require('./plugin-host'), looks = require('./looks');
+// pass D1 (ARCHITECTURE.md 25): incognito windows, picture in picture, split view, print/PDF/spellcheck (ad blocking is blocker.js)
+const incognito = require('./incognito'), pip = require('./pip'), split = require('./split'), print = require('./print');
 require('electron').protocol.registerSchemesAsPrivileged([{ scheme:'dot-lab', privileges:{standard:true,secure:true,supportFetchAPI:true} }, { scheme: 'dot-plugin', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
 const BAR_H = 89;                // row 1 (40) + row 2 (48) + hairline (1); must equal --bar-h in shell/shell.css
@@ -75,7 +77,8 @@ const CODES = new Set(['forbidden', 'bad-input', 'command', 'blocked-url', 'no-t
   'timeout', 'no-key', 'busy', 'api', 'refused', 'step-limit', 'unknown-id', 'internal', 'stopped', 'no-keychain', 'key-in-text',
   'no-page', 'no-model', 'cancelled', 'not-found',
   'quota', 'paused', 'not-approved', 'expired', // pass 4 (ARCHITECTURE.md 16)
-  'locked', 'no-touch-id', 'no-window', 'hidden-command']); // pass 4.5 (17.11)
+  'locked', 'no-touch-id', 'no-window', 'hidden-command', // pass 4.5 (17.11)
+  'incognito']); // pass D1 (25.2): refused in an incognito window
 const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…, xai-…, AIza…, pplx-…, fw_…, hf_…
 const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'chat:bar', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
@@ -110,6 +113,7 @@ if (!SOLE) app.quit();
 app.userAgentFallback = app.userAgentFallback.replace(/ Electron\/\S+/, '').replace(/\(KHTML, like Gecko\) .*?Chrome\//, '(KHTML, like Gecko) Chrome/');
 
 let ctx = null;            // the app-wide module context (set in whenReady; handlers read it at call time)
+const pctxs = new Map();   // profile id -> its profile-bound context (17.2); an incognito one goes when its window closes
 let first = null;          // the launch window's record (smoke, shot and e2e drive it)
 const windows = new Map(); // profile id -> W: { profile, win, shellView, tabs, dock, dockOpen, overlayOpen, barH, prompts, … }
 const Wof = P => (P && windows.get(P.id)) || null;
@@ -138,7 +142,7 @@ function createWindow(P) {
   const n = windows.size - 1; // a second window opens a little down and right of the first
   const win = W.win = new BaseWindow({
     width: 1280, height: 820, minWidth: 760, minHeight: 480, ...(n ? { x: 80 + 28 * n, y: 60 + 28 * n } : {}),
-    backgroundColor: '#09090a', show: !SMOKE && !SHOT, title: 'dot · ' + P.name,
+    backgroundColor: '#09090a', show: !SMOKE && !SHOT, title: titleOf(P),
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 14 } } : {})
   });
 
@@ -176,13 +180,19 @@ function createWindow(P) {
     onChange: s => { send(W, 'tabs:update', s); saveSoon(W); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); },
     onActive: id => {
       send(W, 'tab:active', { id });
+      try { pip.arrive(P, id); } catch {} // pass D1: back on a tab whose video popped out by itself
       setImmediate(() => { if (alive(W)) { dashboards.syncBackground(P); pluginHost.refresh(P); } }); // a start page that was hidden or shown hears it
       if (W.dockOpen && m.list().tabs.some(t => t.id === id && t.internal === 'chat')) setDock(W, false); // expanded: the chat tab replaces the panel
     },
     raiseShell: () => raiseShell(W), // re-adding moves it to the top
     onSlash: () => focusShell(W, 'command', '/'),
-    onVisit: v => history.of(P).add(v),
-    onTitle: v => history.of(P).title(v),
+    onVisit: v => { if (!P.incognito) history.of(P).add(v); },   // pass D1: an incognito window records nothing
+    onTitle: v => { if (!P.incognito) history.of(P).title(v); },
+    // pass D1 (25.2): picture in picture and cosmetic filtering watch each tab; auto PiP when one stops showing; the shield's state
+    onWebContents: (id, wc) => { pip.watch(P, id, wc); blocker.watch(P, id, wc); },
+    onDeactivate: id => pip.leave(P, id),
+    blockingOf: url => blocker.blockingFor(P, url),
+    onSplit: state => send(W, 'split:update', { split: state || null }),
     // autofill watches for sign-in forms; takeover's See mode records navigations and re-injects its recorder (17.6.6)
     onNavigated: (id, url) => { navExtras.onNavigated(id, url, P); autofill.onNavigated(id, url, P); takeover.onNavigated(id, url, P); },
     onHomeReady: id => startPage.apply(P, id),
@@ -198,6 +208,7 @@ function createWindow(P) {
   // 'close' fires for the red button and for Cmd+Q while the tabs are still alive
   win.on('close', () => {
     clearTimeout(W.saveTimer); W.saveTimer = null;
+    if (P.incognito) return; // pass D1 (25.4): nothing of an incognito window is saved
     saveSession(W);
     for (const mod of [history, bookmarks, chatStore]) {
       try { if (mod.of.has(P.id)) { const s = mod.of(P); if (s.flush) s.flush(); } } catch (e) { process.stderr.write(`not saved: ${e.code || e.message}\n`); }
@@ -211,6 +222,8 @@ function createWindow(P) {
     if (!m.spaces.has(space) || !list.length) continue;
     const ids = list.map(t => m.create({ url: t.url, activate: false, space, lazy: true })); // each loads when first shown
     m.activate(ids[Math.max(0, list.findIndex(t => t.active))]);
+    // pass D1 (25.5): the space's split pairs, indices into its restored list
+    for (const p of (saved.splits && saved.splits[space]) || []) if (ids[p.a] != null && ids[p.b] != null) m.split(ids[p.a], ids[p.b], { ratio: p.ratio, activate: false });
   }
   if (m.activeId() == null) m.create();
   else m.setSpace(m.spaces.has(saved.current) ? saved.current : m.spaces.defaultId());
@@ -234,7 +247,10 @@ function closeWindow(W) {
   try { W.tabs.dispose(); } catch {}
   for (const v of [W.shellView, W.dock, W.tabRail]) { try { if (v && !v.webContents.isDestroyed()) v.webContents.close(); } catch {} }
   profiles.unbindWindow(P);
+  // pass D1 (25.4): an incognito window's session and memory stores are wiped; a locked parent takes its incognito window along
+  try { if (P.incognito) { pctxs.delete(P.id); incognito.closed(P); } else incognito.parentClosed(P); } catch (e) { process.stderr.write(`incognito close: ${e.message}\n`); }
 }
+const titleOf = P => (P.incognito ? 'dot · incognito' : 'dot · ' + P.name);
 
 // Tabs are saved shortly after every change, not only on close, so a crash or a force quit keeps them.
 const SAVE_MS = 1500;
@@ -305,7 +321,7 @@ function setDock(W, open) {
 // ---- main -> one window (W); the profile-bound ctx (17.2) uses these with its own window ----
 function send(W, channel, data) {
   if (W && W.shellView && !W.shellView.webContents.isDestroyed()) W.shellView.webContents.send(channel, data);
-  if (W?.tabRail && !W.tabRail.webContents.isDestroyed() && ['tabs:update', 'looks:update', 'layout:update'].includes(channel)) W.tabRail.webContents.send(channel, data);
+  if (W?.tabRail && !W.tabRail.webContents.isDestroyed() && ['tabs:update', 'looks:update', 'layout:update', 'split:update', 'incognito:update'].includes(channel)) W.tabRail.webContents.send(channel, data);
 }
 /** main -> every open internal page of one kind ('settings'|'chat'|'import'|'ghosts') of W. */
 function sendTo(W, name, channel, data) {
@@ -379,15 +395,17 @@ function handle(channel, fn, from = 'shell') {
     if (!W || !W.tabs) return FORBIDDEN;
     let via = null;
     for (const f of froms) {
-      if (f === 'shell') { if ((e.sender === W.shellView.webContents || e.sender === W.tabRail?.webContents) && e.senderFrame === e.sender.mainFrame) { via = 'shell'; break; } }
+      // the bar, the vertical tab rail and the split divider (pass D1) are this window's trusted shell views
+      if (f === 'shell') { if ((e.sender === W.shellView.webContents || e.sender === W.tabRail?.webContents || W.tabs.isSplitter(e.sender)) && e.senderFrame === e.sender.mainFrame) { via = 'shell'; break; } }
       else if (W.tabs.isInternalSender(e, f)) { via = f; break; }
     }
     if (!via) return FORBIDDEN;
+    if (P.incognito) { const no = incognito.refuse(channel, P); if (no) return no; } // pass D1 (25.4): AI off, nothing persisted
     const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
     if (KEY_GUARDED.has(channel) && Object.values(p).some(v => typeof v === 'string' && KEYISH.test(v))) return KEY_IN_TEXT;
     try { return await fn(p, { from: via, profile: P, ctx: ctx.forProfile(P) }); }
     catch (err) { return { ok: false, error: CODES.has(err && err.code) ? err.code : 'internal', message: String(err && err.message || err) }; }
-    finally { if (channel.startsWith('profiles:')) for (const x of windows.values()) if (alive(x)) x.win.setTitle('dot · ' + x.profile.name); }
+    finally { if (channel.startsWith('profiles:')) for (const x of windows.values()) if (alive(x)) x.win.setTitle(titleOf(x.profile)); }
   });
 }
 
@@ -555,7 +573,7 @@ function registerIpc() {
     if (s == null) return BAD;
     const n = m.normalizeInput(s);
     if (!n.ok) return n;
-    history.of(meta.profile).markTyped(m.activeId()); // typed or picked in the bar: weighs more in the bar's suggestions
+    if (!meta.profile.incognito) history.of(meta.profile).markTyped(m.activeId()); // typed or picked in the bar: weighs more in the bar's suggestions
     if (!m.navigate(m.activeId(), n.url)) return { ok: false, error: 'no-tab' };
     const wc = m.wcOf(m.activeId());
     if (wc) wc.focus(); // the keyboard goes to the page (space, arrows, PageDown scroll it), as after a tab switch
@@ -604,7 +622,9 @@ function registerIpc() {
   // section (optional): 'profiles' | 'startpage', the settings page scrolls there (its #hash)
   handle('settings:open', async ({ section }, meta) => {
     if (section !== undefined && !SECTIONS.has(section)) return BAD;
-    const m = M(meta), id = m.openSettings();
+    const B = profiles.base(meta.profile); // pass D1 (25.4): an incognito window's settings open in its parent's window
+    if (B !== meta.profile) { const r = await profiles.open(B.id); if (!r.ok) return r; }
+    const m = Wof(B).tabs, id = m.openSettings();
     if (section) {
       const wc = m.wcOf(id);
       if (wc) {
@@ -658,6 +678,7 @@ function buildMenu() {
       label: 'Tab',
       submenu: [
         { label: 'New tab', accelerator: 'CmdOrCtrl+T', click: on(W => { W.tabs.create(); focusShell(W, 'command'); }) },
+        { label: 'New incognito window', click: on(W => incognito.open(profiles.base(W.profile))) }, // pass D1: no shortcut
         { label: 'Reopen closed tab', accelerator: 'CmdOrCtrl+Shift+T', click: on((_W, P) => navExtras.reopen(P)) },
         { label: 'Close tab', accelerator: 'CmdOrCtrl+W', click: onActive((W, id) => W.tabs.close(id)) },
         { label: 'Open location', accelerator: 'CmdOrCtrl+L', click: on(W => focusShell(W, 'address')) },
@@ -674,6 +695,10 @@ function buildMenu() {
         { label: 'Zoom in', accelerator: 'CmdOrCtrl+=', visible: false, acceleratorWorksWhenHidden: true, click: on((_W, P) => navExtras.zoom('in', P)) },
         { label: 'Zoom out', accelerator: 'CmdOrCtrl+-', click: on((_W, P) => navExtras.zoom('out', P)) },
         { label: 'Actual size', accelerator: 'CmdOrCtrl+0', click: on((_W, P) => navExtras.zoom('reset', P)) },
+        { type: 'separator' },
+        // pass D1 (25.6): ⌘P is the one new shortcut (the standard macOS print)
+        { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: onActive((W, id) => print.print(W.profile, id)) },
+        { label: 'Save as PDF…', click: onActive((W, id) => print.savePdf(W.profile, id)) },
         { type: 'separator' },
         { label: 'Developer tools', accelerator: 'Alt+CmdOrCtrl+I', click: on((_W, P) => navExtras.devtools(P)) },
         { type: 'separator' },
@@ -786,7 +811,6 @@ app.whenReady().then(async () => {
   // The module context (17.2). ctx.root is the userData root (shared stores); ctx.forProfile(P) is the profile-bound
   // context (userData = P.dir; send/prompt/… bound to P's window, no-ops while it is closed) that handlers get as
   // meta.ctx. The unscoped send/prompt/… are deprecated: they go to the fallback profile's window.
-  const pctxs = new Map();
   ctx = { homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
     send: (ch, d) => send(fallbackW(), ch, d),
     sendInternal: (ch, d) => sendTo(fallbackW(), 'settings', ch, d),
@@ -814,6 +838,7 @@ app.whenReady().then(async () => {
   profiles.register(ctx);
   await profiles.init(userData);
   profiles.setOpener(async P => { openWindow(P); });
+  incognito.setOpener(P => openWindow(P)); // pass D1: an incognito pseudo-profile's window (25.4)
   agent.setKeySource((slot, P) => keys.keyFor(slot, P)); // P's own key, else the shared one; the environment wins for anthropic
   keys.load(userData); // the shared keys, not awaited; ask, do and keys:status wait for keys.readyFor(P)
   settings.onAnyChange((P, key) => {
@@ -831,7 +856,8 @@ app.whenReady().then(async () => {
   // Every module registers before the first window: session hooks must exist before the first space session.
   for (const m of [spaces, permissions, downloads, blocker, history, navExtras, privacy, agent, settings,
     providers, usage, chatStore, ghost, vault, autofill, onepassword, bookmarks, agentsRegistry, importers, mcpServer,
-    takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info')]) m.register(ctx);
+    takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info'),
+    incognito, pip, split, print]) m.register(ctx); // pass D1 last: their session hooks see every space session
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
   app.on('second-instance', (_e, argv, cwd) => {

@@ -340,7 +340,7 @@ function create(c = {}) {
 }
 
 const live = new Set();
-const of = profiles.scoped(create);
+const of = profiles.scoped(create, { incognito: 'base' }); // incognito reads the parent's history; main never records it
 /** Every profile's pending history to disk (main, on quit). */
 function flushAll() { for (const inst of live) { try { inst.flush(); } catch (e) { process.stderr.write(`history not saved: ${e.code || e.message}\n`); } } }
 /** The tab manager of P's window (the shim: the module itself); null when P has no window. */

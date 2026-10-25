@@ -14,6 +14,32 @@ const DotCommands = Object.freeze([
     c: '/reload',
     d: 'Reload this page'
   },
+  // pass D1 (ARCHITECTURE.md 25.2)
+  {
+    c: '/incognito',
+    d: 'Open an incognito window',
+    secret: true
+  },
+  {
+    c: '/split',
+    d: 'Show this tab beside another',
+    opt: 'tab',
+    changes: true
+  },
+  {
+    c: '/pip',
+    d: 'Picture in picture for this video'
+  },
+  {
+    c: '/print',
+    d: 'Print this page',
+    secret: true
+  },
+  {
+    c: '/pdf',
+    d: 'Save this page as a PDF',
+    secret: true
+  },
   {
     c: '/home',
     d: 'Back to the start page'

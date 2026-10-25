@@ -18,7 +18,9 @@ const DEFAULTS = Object.freeze({
   vault: { enabled: true, onepassword: false },                 // enabled: offer to save logins; onepassword: ask the op CLI
   bookmarks: { bar: false },                                    // show the bookmarks bar under the shell bar
   agent: { steps: 100, checkIn: 30 },                           // pass 4.6: /do's step cap (model calls; pauses, never ends) and check-in every N (0 = off)
-  weather: { show: true, city: '', lat: null, lon: null, units: '' } // 24: city '' = the time zone's city; units '' = the locale's (c|f)
+  weather: { show: true, city: '', lat: null, lon: null, units: '' }, // 24: city '' = the time zone's city; units '' = the locale's (c|f)
+  pip: { auto: true },                                          // pass D1 (25.3): pop out a playing video when the owner switches away
+  spellcheck: { enabled: true }                                 // pass D1 (25.7): the macOS spellchecker in web forms
 });
 const ENGINES = {
   duckduckgo: 'https://duckduckgo.com/?q=%s',
@@ -120,6 +122,8 @@ const VALIDATE = {
     const city = text(v.city == null ? '' : v.city, 80, 'city'), coord = (x, lim) => (typeof x === 'number' && Math.abs(x) <= lim ? Math.round(x * 1e4) / 1e4 : bad('a city needs its coordinates'));
     return { show: bool(v.show, 'show'), city, lat: city ? coord(v.lat, 90) : null, lon: city ? coord(v.lon, 180) : null, units: oneOf(v.units, ['', 'c', 'f'], 'units') };
   },
+  pip(v) { v = withDefaults('pip', v); return { auto: bool(v.auto, 'auto') }; },
+  spellcheck(v) { v = withDefaults('spellcheck', v); return { enabled: bool(v.enabled, 'enabled') }; },
   agent(v) {
     v = withDefaults('agent', v);
     return { steps: int(v.steps, 10, 1000, 'step cap'), checkIn: v.checkIn === 0 ? 0 : int(v.checkIn, 5, 1000, 'check-in (0 = off)') };
@@ -216,6 +220,10 @@ function create(c = {}) {
       for (const fn of [...listeners]) { try { fn(key, copy(value)); } catch (e) { process.stderr.write(`settings listener failed: ${e.message}\n`); } }
       if (P) for (const fn of [...anyListeners]) { try { fn(P, key, copy(value)); } catch (e) { process.stderr.write(`settings listener failed: ${e.message}\n`); } }
     },
+    /** pass D1 (25.4): an incognito window's copy of its parent's settings, in memory; nothing is written or announced. */
+    _seed(all) {
+      for (const k of OWN_KEYS) { const r = validate(k, all && all[k], false, values[k]); if (r.ok) values = { ...values, [k]: r.value }; }
+    },
     flush() {}, // every set() is already on disk
     dispose() { listeners.clear(); live.delete(inst); }
   };
@@ -223,7 +231,7 @@ function create(c = {}) {
   return inst;
 }
 
-const of = profiles.scoped(create);
+const of = profiles.scoped(create, { seed: (mine, parents) => mine._seed(parents.all()) }); // incognito: a memory copy
 /** fn(P, key, value) after any profile's settings change (main: each window's search template and bar; blocker). */
 function onAnyChange(fn) { anyListeners.add(fn); return () => anyListeners.delete(fn); }
 
@@ -421,6 +429,19 @@ if (require.main === module) {
     for (const v of [{ steps: 9 }, { steps: 1001 }, { steps: 50.5 }, { checkIn: 3 }, { checkIn: -1 }, { checkIn: '30' }]) bad('agent', v);
     set('agent', { steps: 100, checkIn: 30 });
     assert.strictEqual(seen.length > 5, true);
+    // pass D1: picture in picture pops out on a tab switch by default; spelling is checked by default
+    assert.deepStrictEqual([get('pip'), get('spellcheck')], [{ auto: true }, { enabled: true }]);
+    assert.deepStrictEqual(set('pip', { auto: false }).value, { auto: false });
+    assert.deepStrictEqual(set('spellcheck.enabled', false).value, { enabled: false });
+    for (const v of [{ auto: 'yes' }, null, []]) bad('pip', v);
+    bad('spellcheck', { enabled: 1 });
+    set('pip', { auto: true }); set('spellcheck', { enabled: true });
+    // pass D1 (25.4): an incognito copy starts from the parent's values and never writes
+    const I = create({ profile: { id: 'incognito-abcd1234', incognito: true }, userData: path.join(require('./paths').EPHEMERAL_ROOT, 'incognito-abcd1234') });
+    set('pip', { auto: false }); I._seed(S.all());
+    assert.deepStrictEqual(I.get('pip'), { auto: false }); assert.ok(I.set('pip', { auto: true }).ok);
+    assert.deepStrictEqual([I.get('pip'), get('pip')], [{ auto: true }, { auto: false }], 'the copy changes alone');
+    I.dispose(); set('pip', { auto: true });
     off();
     const n = seen.length; set('ai', { provider: 'anthropic', model: '', baseUrl: '' }); assert.strictEqual(seen.length, n);
 
