@@ -32,13 +32,14 @@
       heading.append(title, node('span', p.error ? 'Needs attention' : p.enabled ? 'On' : 'Off', 'plugin-state mono'), node('span', p.version, 'plugin-release sub mono')); card.append(heading);
       if (p.error) card.append(node('p', p.error, 'status'));
       if (!p.provides) { card.append(button('Reload',()=>run(api.plugins.reload(p.id)))); let confirmed=false; const remove=button('Remove…',()=>{if(!confirmed){confirmed=true;remove.textContent='Move to Trash';}else run(api.plugins.remove(p.id));});card.append(remove);return card; }
+      if(p.readOnly){card.append(node('span','Built in · read-only','sub'));return card;}
       card.append(node('p', `${p.description} · ${p.author}${p.dev ? ' · unpacked' : ''}`, 'sub'));
       card.append(check('Enabled in this profile', p.enabled, enabled => run(api.plugins.set(p.id, { enabled }))));
       card.append(check('Show in bar', p.showInBar, showInBar => run(p.id === 'road' ? api.sources.set('start-page', showInBar) : api.plugins.set(p.id, { showInBar }))));
       for (const k of ['interactive', 'sound']) if (p.capabilities.includes(k)) card.append(check(k === 'sound' ? 'Allow sound' : 'Interactive features', p[k], value => run(api.plugins.set(p.id, { [k]: value }))));
       const grid = node('div', undefined, 'grid'); for (const [k, def] of Object.entries(p.settingsSchema || {})) grid.append(...settingsControl(p, k, def)); card.append(grid);
       const actions = node('div', undefined, 'actions'); actions.append(button('Reload', () => run(api.plugins.reload(p.id))), button('Undo', () => run(api.plugins.undo(p.id))));
-      if (p.pending) actions.append(button('Preview code', () => run(api.plugins.preview(p.id))), button('Apply', () => run(api.plugins.resolve(p.id, true))), button('Discard', () => run(api.plugins.resolve(p.id, false))));
+      if (p.pending) actions.append(p.entries?.skill&&p.provides.length===1?button('Review skill',async()=>{const r=await api.plugins.reviewSkill(p.id);if(r.ok){const pre=node('pre',r.instructions+'\n'+JSON.stringify({actions:r.actions,apis:r.apis},null,2));card.append(pre);}else status(r);}):button('Preview code', () => run(api.plugins.preview(p.id))), button('Apply', () => run(api.plugins.resolve(p.id, true))), button('Discard', () => run(api.plugins.resolve(p.id, false))));
       let confirming = false;
       actions.append(button('Remove…', () => {})); const remove = actions.lastChild;
       remove.addEventListener('click', () => { if (!confirming) { confirming = true; remove.textContent = 'Move shared plugin to Trash'; return; } run(api.plugins.remove(p.id)); });

@@ -1,4 +1,4 @@
-# Dot browser (pass 5b)
+# Dot browser (pass 5c)
 
 A small desktop web browser whose home screen is the dot-art road scene (`../road.html`). It is built on
 Electron, which packages Chromium (Google Chrome's engine) inside a desktop app. The top bar has two rows: the
@@ -32,7 +32,40 @@ previews code changes and restores versions. The library is shared, while enable
 to each profile. No marketplace or network installs. The original road and car files are untouched.
 
 How the pieces fit, what each file owns and the full message contract are in `ARCHITECTURE.md` (section 14 for
-pass 3, section 16 for pass 4, section 17 for pass 4.5, section 18 for pass 4.6, section 19 for pass 5a, section 20 for pass 5b).
+pass 3, section 16 for pass 4, section 17 for pass 4.5, section 18 for pass 4.6, section 19 for pass 5a, section 20 for pass 5b, section 21 for pass 5c).
+
+## Skills and the lab
+
+Chat and `/do` load app knowledge on demand through `use_skill` and `skill_call`. The tool list stays fixed. The
+built-in browsing, settings, looks, dashboards, watch, lab, bookmarks/history and logins skills are read-only.
+Settings › Skills lists them and lets you approve individual declared APIs for owner plugins. Updating a plugin
+invalidates those approvals. Unused instructions stay out of the conversation.
+
+Turn on **Lab** in the chat composer or agent panel, or use `/lab <task>`. The agent can also ask **Use the lab for
+this? Yes / No**. `/files` opens the lab panel: jobs, cost, command log, Stop all, Pause/See and Files. Workspaces
+belong to the profile at `Workspaces/<name>`, default `main`. Files opens text, CSV, JSON and images in Dot, saves
+text edits, creates files and moves deletions to Trash. Export requires Yes and a Save dialog.
+
+JavaScript uses `await workspace.read(path)`, `await workspace.write(path,text)` and a JSON return value. Python uses
+`/workspace` and a final expression; pinned Pyodide 0.29.3 is bundled for offline startup. Jobs have fresh memory,
+a 30-second wall limit, bounded memory/output and a kill switch. Workspace files persist. Commands run automatically
+under macOS sandbox-exec with a scrubbed environment and a private job workspace; there is no unsandboxed fallback.
+Successful validated files replace the workspace, while failures or concurrent owner changes preserve the old files.
+Public networking is on; local web endpoints need a separate Yes. See the security limits below.
+
+In Files, select a script and choose **Use as a computed widget**. Yes approves a stat/chart/table/list widget for
+that script hash. Changing the script needs a new approval. JavaScript/Python return kit JSON; commands print it.
+Refresh is manual by default or scheduled while the profile window is open. Last good data survives a failure.
+Local execution has no model charge; the agent's reasoning uses the existing spending/step caps.
+
+The leading bar icon switches **Search** and **Ask**. Search is the default; the mode is saved per profile.
+In Ask, plain words stream a reply in the chat panel. Addresses still open directly and `/` still opens commands.
+The commands skill can find all browser, dashboard and enabled plugin/skill commands, including hidden start-page
+commands. Changes retain Yes/No cards. Key entry, key clearing and imports are owner-only.
+
+Measured default request fixtures: plain chat **2,244 → 1,572 UTF-8 bytes**; `/do` **5,461 → 1,723 bytes**. These
+include the fixed tools and exclude HTTP headers, keys and attached page content; they are not token counts.
+Architecture section 21 gives the complete contract, changed-file map and native probes.
 
 ## Dashboards and widgets
 
@@ -463,7 +496,7 @@ from settings). Only http, https and files inside this project folder can open.
 npm run check            # plain Node, no Electron: every module's own self-check
 npm run smoke            # boots the real app hidden; prints one JSON line, exit 0 = pass
 npm run e2e              # end-to-end checks through the real IPC, shell UI, pages and agent loop (hidden window)
-npm run shot -- <dir>    # 42 screenshots into <dir>
+npm run shot -- <dir>    # 56 screenshots into <dir>
 npm run dist             # the Mac app and disk image (see above)
 ```
 
@@ -527,6 +560,28 @@ automatic themes, fake-provider AI edits, code previews, versions, profiles and 
 `--shot` to **42 PNGs**. Plain-Node checks do not prove native rendering or visual quality.
 
 ## Known gaps for the next pass
+
+Pass 5c:
+
+- JavaScript runs in a Chromium V8 worker, **not a WebAssembly JavaScript interpreter**. Python runs in WebAssembly.
+  V8 was accepted in the round-two brief; no additional JS interpreter dependency was introduced.
+- The second native run passed smoke/56 shots; e2e had 705 passes and five failures, and sandbox probes passed
+  20/23. The current follow-up fixes need a main-session rerun. Node passing
+  is not native proof. Run `node test/lab-native-probes.js --native` only outside the builder sandbox; it uses fixture
+  home/SSH/Library/Dot/vault files, a fake environment key and local fixture sockets.
+- SBPL denies localhost and unix sockets except the exact system mDNSResponder socket needed for DNS. Dot MCP
+  stays denied. SBPL cannot guarantee a raw command cannot connect to LAN/link-local IPs.
+  The 192.168 probe is informational. Code requests check literal and DNS-resolved private addresses, but Chromium's
+  later DNS resolution is not pinned against rebinding. Local-network Yes adds no other unix-socket access.
+- Stop now sweeps own-UID descendants, random job markers and workspace cwds, including detached processes.
+  It requires repeated quiet sweeps and refuses new jobs if cleanup is incomplete. Native probes cover double-fork,
+  setsid, closed pipes and cleared environments. Polling is not a kernel process container: a malicious child that
+  clears its marker, changes cwd and reparents between samples may evade it. Private command copies are sealed
+  before adoption so no child shares the main file bridge's writable namespace. Native cleanup and limits need rerun.
+- JavaScript's 384 MiB renderer memory ceiling is sampled, not a hard V8 heap quota. Python's imported Wasm memory
+  has a 256 MiB maximum. Memory spikes can precede watchdog sampling. Recognized secret patterns are masked; this
+  does not make arbitrary workspace text a safe place to store credentials.
+
 
 Pass 5a:
 

@@ -1,0 +1,165 @@
+{
+  "id": "skill-lab",
+  "name": "Lab",
+  "version": "1.0.0",
+  "author": "Dot",
+  "description": "Local workspace code, commands and files",
+  "provides": [
+    "skill"
+  ],
+  "entries": {
+    "skill": {
+      "instructions": "instructions.md",
+      "actions": [
+        {
+          "name": "request",
+          "description": "Ask permission to enable the lab.",
+          "api": "lab.request",
+          "input_schema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "files",
+          "description": "List workspace files.",
+          "api": "lab.files",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "workspace": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "workspace"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "read",
+          "description": "Read a workspace text file.",
+          "api": "lab.read",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "workspace": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "workspace",
+              "path"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "write",
+          "description": "Write a workspace text file.",
+          "api": "lab.write",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "workspace": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "workspace",
+              "path",
+              "text"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "run",
+          "description": "Run code or a shell command in the lab.",
+          "api": "lab.run",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "workspace": {
+                "type": "string"
+              },
+              "layer": {
+                "type": "string",
+                "enum": [
+                  "javascript",
+                  "python",
+                  "command"
+                ]
+              },
+              "code": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "workspace",
+              "layer",
+              "code"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "network",
+          "description": "Ask to allow local network access for this task.",
+          "api": "lab.network",
+          "input_schema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "export",
+          "description": "Ask to export a workspace file.",
+          "api": "lab.export",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "workspace": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "workspace",
+              "path"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ],
+      "apis": [
+        "lab.request",
+        "lab.files",
+        "lab.read",
+        "lab.write",
+        "lab.run",
+        "lab.network",
+        "lab.export"
+      ]
+    }
+  },
+  "assets": [],
+  "settings": {},
+  "capabilities": []
+}

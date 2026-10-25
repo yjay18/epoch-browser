@@ -1,0 +1,1 @@
+/watch uses the owner's pointer to select a safe page value. Watches use original-space ghost sessions, free locator fallbacks and no AI by default. Never watch passwords, codes, payment controls or secret data. Re-finding with AI keeps the existing estimate and confirmation.

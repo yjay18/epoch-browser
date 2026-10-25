@@ -11,6 +11,7 @@
 <body>
 <!-- Toolbar glyphs on a 7x7 LED grid, drawn once and reused with <use>. -->
 <svg class="defs" aria-hidden="true">
+  <symbol id="g-search" viewBox="0 0 14 14"><circle cx="5" cy="1" r=".8"/><circle cx="3" cy="2" r=".8"/><circle cx="1" cy="4" r=".8"/><circle cx="1" cy="6" r=".8"/><circle cx="3" cy="8" r=".8"/><circle cx="5" cy="9" r=".8"/><circle cx="7" cy="8" r=".8"/><circle cx="9" cy="6" r=".8"/><circle cx="9" cy="4" r=".8"/><circle cx="7" cy="2" r=".8"/><circle cx="9" cy="9" r=".8"/><circle cx="11" cy="11" r=".8"/><circle cx="13" cy="13" r=".8"/></symbol>
   <symbol id="g-back" viewBox="0 0 14 14"><circle cx="9" cy="1" r=".8"/><circle cx="7" cy="3" r=".8"/><circle cx="5" cy="5" r=".8"/><circle cx="3" cy="7" r=".8"/><circle cx="5" cy="9" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="9" cy="13" r=".8"/></symbol>
   <symbol id="g-forward" viewBox="0 0 14 14"><circle cx="5" cy="1" r=".8"/><circle cx="7" cy="3" r=".8"/><circle cx="9" cy="5" r=".8"/><circle cx="11" cy="7" r=".8"/><circle cx="9" cy="9" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="5" cy="13" r=".8"/></symbol>
   <symbol id="g-reload" viewBox="0 0 14 14"><circle cx="5" cy="1" r=".8"/><circle cx="7" cy="1" r=".8"/><circle cx="9" cy="1" r=".8"/><circle cx="3" cy="3" r=".8"/><circle cx="11" cy="3" r=".8"/><circle cx="13" cy="3" r=".8"/><circle cx="1" cy="5" r=".8"/><circle cx="9" cy="5" r=".8"/><circle cx="11" cy="5" r=".8"/><circle cx="13" cy="5" r=".8"/><circle cx="1" cy="7" r=".8"/><circle cx="1" cy="9" r=".8"/><circle cx="3" cy="11" r=".8"/><circle cx="11" cy="11" r=".8"/><circle cx="5" cy="13" r=".8"/><circle cx="7" cy="13" r=".8"/><circle cx="9" cy="13" r=".8"/></symbol>
@@ -49,7 +50,7 @@
   <!-- row 2 (48 px): the command box, full width. The bar's last pixel row is the dotted hairline (.bar::after). -->
   <div class="row2">
     <div class="term" id="term">
-      <span class="prompt" aria-hidden="true">›</span>
+      <button id="barMode" class="prompt mode-toggle" type="button" aria-label="Ask mode" aria-pressed="false" title="Switch to Ask"><svg aria-hidden="true"><use href="#g-chat"/></svg></button>
       <input id="cmd" placeholder="Search or enter address · / for commands" aria-label="Command" autocomplete="off" spellcheck="false"
              role="combobox" aria-autocomplete="list" aria-controls="menu" aria-expanded="false">
       <!-- /key mode: the key lives only in this field, and only until Enter, Esc or blur. -->
@@ -95,7 +96,7 @@
       </section>
       <!-- Agent answers, step log and confirm card. Shown only while the overlay is open. -->
       <section id="agent" class="agent" aria-label="Agent" tabindex="-1" hidden>
-        <div class="agent-head"><span id="agentQ" class="q"></span><button id="agentPause" class="tk" title="Pause the agent and take the wheel" hidden>Pause</button><button id="agentClose" class="esc" aria-label="Close agent panel">Esc</button></div>
+        <div class="agent-head"><span id="agentQ" class="q"></span><label class="lab-toggle"><input id="agentLab" type="checkbox" role="switch">Lab</label><button id="openLab" class="tk">Files</button><button id="agentPause" class="tk" title="Pause the agent and take the wheel" hidden>Pause</button><button id="agentClose" class="esc" aria-label="Close agent panel">Esc</button></div>
         <ol id="agentLog" class="log" aria-live="polite"></ol>
         <div id="confirm" class="confirm" role="alertdialog" aria-labelledby="confirmWhat" aria-describedby="confirmWhy" tabindex="-1" hidden>
           <p class="ask">The agent wants to</p>
@@ -118,6 +119,7 @@
 </header>
 <script src="../pages/ui-copy.js"></script>
 <script src="../pages/spend-words.js"></script>
+<script src="../command-list.js"></script>
 <script src="shell.js"></script>
 </body>
 </html>

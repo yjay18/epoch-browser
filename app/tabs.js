@@ -15,6 +15,7 @@ const ERROR_URL = pathToFileURL(P.ERROR_FILE).href;
 // Internal pages (local files, each with a minimal preload). Pass 4 (ARCHITECTURE.md 16) adds chat, import, ghosts.
 // Keep 'settings' exactly as pass 3 had it; the others are additive.
 const INTERNAL = {
+  lab: {label:'dot://lab',url:pathToFileURL(P.LAB_FILE).href,file:P.LAB_FILE,preload:P.PRELOAD_LAB,title:'Lab'},
   dashboard: { label: 'dot://dashboard', url: pathToFileURL(P.DASHBOARD_FILE).href, file: P.DASHBOARD_FILE, preload: P.PRELOAD_DASHBOARD, title: 'Dashboard' },
   settings: { label: SETTINGS_LABEL, url: SETTINGS_URL, file: P.SETTINGS_FILE, preload: P.PRELOAD_INTERNAL, title: 'Settings' },
   chat: { label: 'dot://chat', url: pathToFileURL(P.CHAT_FILE).href, file: P.CHAT_FILE, preload: P.PRELOAD_CHAT, title: 'Chat' },

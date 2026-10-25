@@ -275,6 +275,7 @@ async function openChat(id) {
   const r = await call(api.get(id));
   if (!r.ok) { status(errText(r), true); return loadList(); }
   S.chatId = r.chat.id;
+  $('lab').checked=r.chat.lab===true;document.body.classList.toggle('lab-on',$('lab').checked);
   S.messages = r.chat.messages;
   const live = S.messages.find(m => m.streaming);
   S.live = live ? { chatId: S.chatId, messageId: live.id } : null;
@@ -288,6 +289,7 @@ async function openChat(id) {
 }
 function newChat() {
   S.chatId = null; S.messages = []; S.live = null;
+  $('lab').checked=false;document.body.classList.remove('lab-on');
   $('title').textContent = 'New chat';
   setBusy(false);
   renderLog();
@@ -379,7 +381,8 @@ async function send() {
   S.nonce = Math.random().toString(36).slice(2);
   setBusy(true);
   const sentFor = S.chatId;
-  const r = await call(api.send(text, { chatId: S.chatId || undefined, provider: S.provider, model: S.model, nonce: S.nonce }));
+  if(/^\/lab\s/i.test(text)){$('lab').checked=true;document.body.classList.add('lab-on');}
+  const r = await call(api.send(text, { chatId: S.chatId || undefined, provider: S.provider, model: S.model, nonce: S.nonce,lab:document.getElementById('lab').checked }));
   if (S.chatId === (r.chatId || sentFor)) setBusy(false); // the reply itself arrives through chat:update 'done'
   if (!r.ok && r.error !== 'stopped') status(errText(r), true); // before the start event the draft stays in the box
   loadList();
@@ -390,7 +393,8 @@ function stop() { if (S.chatId) call(api.stop(S.chatId)); }
 function listen() {
   api.on('chat:update', d => {
     if (!d) return;
-    if (d.kind === 'start' && d.nonce && d.nonce === S.nonce) { // our own send: adopt the chat and show both turns
+    if (d.kind === 'start' && (d.fromBar || d.nonce && d.nonce === S.nonce)) { // our own send: adopt the chat and show both turns
+      if(d.fromBar){if(S.chatId!==d.chatId)S.messages=[];setBusy(true);$('lab').checked=d.lab===true;document.body.classList.toggle('lab-on',d.lab===true);}
       S.chatId = d.chatId;
       $('title').textContent = d.title;
       S.messages.push(d.user, d.reply);
@@ -401,6 +405,7 @@ function listen() {
       renderLog();
       return loadList();
     }
+    if(d.kind==='lab'&&d.chatId===S.chatId){$('lab').checked=d.lab===true;document.body.classList.toggle('lab-on',$('lab').checked);}
     if (d.kind === 'done' && d.chatId === S.chatId && d.message) {
       const i = S.messages.findIndex(m => m.id === d.message.id);
       if (i >= 0) { S.messages[i] = d.message; const node = replyNode(d.message.id); if (node) fillReply(node, d.message); }
@@ -484,3 +489,8 @@ function init() {
   $('input').focus();
 }
 init();
+
+$('lab').onchange=()=>{document.body.classList.toggle('lab-on',$('lab').checked);if(S.chatId)call(api.setLab(S.chatId,$('lab').checked));};
+$('labFiles').onclick=()=>call(api.lab());
+function labCard(p){if(!p.kind?.startsWith('lab')||document.querySelector('[data-prompt="'+p.id+'"]'))return;const at=performance.now();const card=document.createElement('div');card.className='lab-card';card.dataset.prompt=p.id;card.dataset.kind=p.kind;const text=document.createElement('p');text.textContent=p.text;card.append(text);for(const c of p.choices){const b=document.createElement('button');b.className='btn';b.textContent=c.label;b.onclick=()=>{if(performance.now()-at>=500)call(api.reply(p.id,c.id));};card.append(b);}document.getElementById('log').append(card);}
+api.on('prompt:ask',labCard);api.on('prompt:settled',p=>{const c=document.querySelector('[data-prompt="'+p.id+'"]');if(c?.dataset.kind==='lab'&&p.choice==='yes'){$('lab').checked=true;document.body.classList.add('lab-on');}c?.remove();});api.prompts().then(r=>(r.prompts||[]).forEach(labCard));

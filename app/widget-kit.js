@@ -3,7 +3,7 @@
   'use strict';
   const TYPES = ['stat','chart','table','list','feed','note','checklist','timer','countdown','clock','links','image','watch','ai'];
   const LABELS = Object.fromEntries(TYPES.map(t => [t, t === 'ai' ? 'AI summary' : t[0].toUpperCase() + t.slice(1)]));
-  const minHeight = w => w.type === 'watch' ? 5 : w.recipe ? 4 : w.type === 'clock' ? Math.max(3, Math.ceil((w.data?.zones?.length || 1) * 50 / 68) + 1) : 3;
+  const minHeight = w => w.type === 'watch' ? 5 : (w.recipe||w.computed) ? 4 : w.type === 'clock' ? Math.max(3, Math.ceil((w.data?.zones?.length || 1) * 50 / 68) + 1) : 3;
   function layout(widgets) {
     const placed = [];
     for (const w of [...widgets].sort((a,b) => a.grid.y-b.grid.y || a.grid.x-b.grid.x)) {
@@ -31,7 +31,7 @@
       case 'note': case 'ai': return { text: str(d.text || '', 12000) };
       case 'checklist': return { items: array(d.items).map(x => ({ text: str(x.text, 500), done: x.done === true })) };
       case 'timer': case 'countdown': return { seconds: Math.max(0, Math.min(31536000, number(d.seconds ?? 1500))), startedAt: Math.max(0, number(d.startedAt || 0)), running: d.running === true };
-      case 'clock': return { zones: array(d.zones, 8).map(z => { str(z, 80); try { new Intl.DateTimeFormat('en', { timeZone: z }).format(); } catch { bad('unknown time zone'); } return z; }) };
+      case 'clock': return { zones: array(d.zones, 8).map(z => { str(z, 80); try { new Intl.DateTimeFormat(undefined, { timeZone: z }).format(); } catch { bad('unknown time zone'); } return z; }) };
       case 'image': return { url: d.url ? url(d.url) : '', alt: str(d.alt || '', 500) };
       case 'watch': return { value: str(d.value || '', 2000) };
     }
@@ -52,6 +52,7 @@
   function widget(w) {
     if (!plain(w)) bad('invalid widget');
     const out = { id: str(w.id, 80), type: str(w.type, 20), title: str(w.title || w.type, 120), grid: grid(w.grid), data: data(w.type, w.data || defaults(w.type)) };
+    if (w.computed) { const c=w.computed;if(!plain(c)||!['stat','chart','table','list'].includes(w.type)||!['javascript','python','command'].includes(c.layer)||!/^[a-z][a-z0-9-]{0,47}$/.test(c.workspace)||typeof c.script!=='string'||!c.script||c.script.length>240||c.script.startsWith('/')||['.jobs','.home','.tmp'].includes(c.script.split('/')[0])||c.script.split('/').some(p=>!p||p==='..'||p==='.'||/[\\:\x00-\x1f]/.test(p))||!/^[a-f0-9]{64}$/.test(c.digest))bad('invalid computed widget');out.computed={workspace:c.workspace,script:c.script,layer:c.layer,digest:c.digest};out.schedule=interval(w.schedule??120);}
     if (w.recipe) { out.recipe = recipe(w.recipe); if (!out.recipe.urls.length) bad('a recipe needs a start URL'); out.schedule = interval(w.schedule ?? 120); out.space = str(w.space || 'home',80); }
     return out;
   }
@@ -86,12 +87,12 @@
       case 'note':case 'ai':markdown(d.text);break;
       case 'checklist':d.items.forEach((x,i)=>{const l=el('label','widget-check'),input=el('input');input.type='checkbox';input.checked=x.done;input.onchange=()=>act('check',{index:i,done:input.checked});l.append(input,el('span','',x.text));content.append(l);});break;
       case 'timer':case 'countdown': {const sec=Math.max(0,Math.ceil(d.seconds-(d.running?(now-d.startedAt)/1000:0)));content.append(el('div','widget-number',Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')));actions.append(button(d.running?'Pause':'Start','timer'));break;}
-      case 'clock':d.zones.forEach(z=>{const row=el('div','widget-clock-row');row.append(el('div','widget-time',new Intl.DateTimeFormat('en-GB',{timeZone:z,hour:'2-digit',minute:'2-digit'}).format(now)),el('small','widget-meta',z));content.append(row);});break;
+      case 'clock':d.zones.forEach(z=>{const row=el('div','widget-clock-row');row.append(el('div','widget-time',new Intl.DateTimeFormat(undefined,{timeZone:z,hour:'2-digit',minute:'2-digit'}).format(now)),el('small','widget-meta',z));content.append(row);});break;
       case 'image':if(d.url){const img=el('img');img.src=url(d.url);img.alt=d.alt;img.referrerPolicy='no-referrer';content.append(img);}else content.append(el('p','widget-meta',d.alt));break;
       case 'watch': {const v=w.watch;content.append(el('div','widget-number watch-value',d.value||'—'),el('p','widget-meta',v?.status==='lost'?'Value lost':v?.changedAt?'Changed '+new Date(v.changedAt).toLocaleString():'No changes'));
         if(w.runtime?.error)content.append(el('p','widget-meta',w.runtime.error));if(v){if(v.checkedAt)content.append(el('p','widget-meta','Checked '+new Date(v.checkedAt).toLocaleString()));const ns=(v.history||[]).map(x=>x.number).filter(Number.isFinite);if(ns.length>1)content.append(plot(ns,'sparkline'));else {const ul=el('ul','widget-list');(v.history||[]).slice(-4).reverse().forEach(x=>ul.append(el('li','widget-meta',x.value)));content.append(ul);}actions.append(button('Check now','refresh'));if(v.status==='lost')actions.append(button('Re-find with AI','refind'),button('Pick again','pick'));}break;}
     }
-    if(w.recipe){actions.append(button('Refresh','refresh'));content.append(el('p','widget-meta',w.runtime?.status==='paused'?'Paused at spending cap':w.runtime?.status==='refreshing'?'Refreshing…':w.runtime?.error|| (w.runtime?.checkedAt?'Refreshed '+new Date(w.runtime.checkedAt).toLocaleString():'Not refreshed yet')));}
+    if(w.recipe||w.computed){actions.append(button('Refresh','refresh'));content.append(el('p','widget-meta',w.runtime?.status==='paused'?'Paused at spending cap':w.runtime?.status==='refreshing'?'Refreshing…':w.runtime?.error|| (w.runtime?.checkedAt?'Refreshed '+new Date(w.runtime.checkedAt).toLocaleString():'Not refreshed yet')));}
     if(actions.children.length)box.append(actions);
     return box;
   }

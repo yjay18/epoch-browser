@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const ID = /^[a-z][a-z0-9-]{0,47}$/;
-const SLOTS = ['theme', 'skin', 'background', 'transition'];
+const SLOTS = ['theme', 'skin', 'background', 'transition', 'skill'];
 const SURFACES = ['bar', 'tabs', 'search', 'chat', 'ghosts', 'settings', 'cards'];
 const TOKENS = { bg: 'color', fg: 'color', muted: 'color', soft: 'color', line: 'color', 'line-strong': 'color', hover: 'color', menu: 'color', panel: 'color', accent: 'color', warn: 'color', sans: 'font', mono: 'font', radius: 'radius', spacing: 'spacing', motion: 'motion', 'bar-height': 'bar', 'color-scheme': 'scheme' };
 const error = message => { throw Object.assign(new Error(message), { code: 'bad-input' }); };
@@ -88,7 +88,8 @@ function manifest(m) {
   keys(m.entries, SLOTS, 'entries');
   if (Object.keys(m.entries).length !== m.provides.length) error('entries must match provides');
   for (const slot of m.provides) {
-    if (slot === 'skin') { keys(m.entries.skin, SURFACES, 'skin surfaces'); const names=Object.values(m.entries.skin); if (!names.length || names.some(x => !fileName(x) || !x.endsWith('.css')) || new Set(names).size!==names.length) error('skin entries must use a separate CSS file per surface'); }
+    if (slot === 'skill') require('./skill-format').entry(m.entries.skill);
+    else if (slot === 'skin') { keys(m.entries.skin, SURFACES, 'skin surfaces'); const names=Object.values(m.entries.skin); if (!names.length || names.some(x => !fileName(x) || !x.endsWith('.css')) || new Set(names).size!==names.length) error('skin entries must use a separate CSS file per surface'); }
     else if (!fileName(m.entries[slot]) || !m.entries[slot].endsWith(slot === 'theme' ? '.json' : '.html')) error('invalid entry for ' + slot);
   }
   if (!Array.isArray(m.assets) || m.assets.length > 256 || m.assets.some(x => !fileName(x)) || new Set(m.assets).size !== m.assets.length) error('invalid assets');
@@ -100,7 +101,7 @@ function manifest(m) {
   }
   return JSON.parse(JSON.stringify(m));
 }
-function files(m) { return [...new Set([...m.provides.flatMap(k => k === 'skin' ? Object.values(m.entries.skin) : [m.entries[k]]), ...m.assets])]; }
+function files(m) { return [...new Set([...m.provides.flatMap(k => k === 'skill' ? [m.entries.skill.instructions] : k === 'skin' ? Object.values(m.entries.skin) : [m.entries[k]]), ...m.assets])]; }
 function snapshot(root) {
   const mf = safeFile(root, 'dot-plugin.json'); if (fs.statSync(mf).size > 65536) error('manifest is too large');
   const m = manifest(JSON.parse(fs.readFileSync(mf, 'utf8'))), data = {}; let size = 0;
@@ -112,6 +113,7 @@ function validateSnapshot(s) {
   if (!plain(s.files) || Object.keys(s.files).length !== allowed.length || Object.keys(s.files).some(k => !allowed.includes(k))) error('snapshot files do not match manifest');
   let bytes = 0;
   for (const k of allowed) { const v = s.files[k]; if (typeof v !== 'string' || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(v) || (bytes += Buffer.byteLength(v, 'base64')) > 24 * 1024 * 1024) error('invalid snapshot file'); }
+  if (m.provides.includes('skill') && Buffer.byteLength(s.files[m.entries.skill.instructions], 'base64') > 24000) error('skill instructions are too long');
   if (m.provides.includes('theme')) tokens(JSON.parse(Buffer.from(s.files[m.entries.theme], 'base64').toString()));
   if (m.provides.includes('skin')) for (const f of Object.values(m.entries.skin)) css(Buffer.from(s.files[f], 'base64').toString());
   return { manifest: m, files: { ...s.files } };

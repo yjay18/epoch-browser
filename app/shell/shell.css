@@ -342,3 +342,12 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .row2 { height: var(--row2-height,48px); padding-bottom: 4px; }
 .term { height: var(--term-height,34px); }
 .dashboard-offer{padding:12px;border:1px solid var(--line);border-radius:var(--radius,8px);margin-top:16px}.dashboard-offer .btn{margin:8px 8px 0 0}
+
+.lab-toggle{display:inline-flex;align-items:center;gap:6px;font:12px var(--mono,monospace);white-space:nowrap}.lab-toggle input{accent-color:var(--accent)}.lab-on .lab-toggle{color:var(--accent)}.lab-card{padding:14px;margin:12px 0;border:1px solid var(--accent);border-radius:10px}.lab-card button{margin-right:8px}
+
+/* Search/Ask is a sticky mode of the existing bar, not a second input. */
+.term .mode-toggle { display:grid; place-items:center; flex:0 0 20px; width:20px; height:24px; padding:0; border:0; border-radius:4px; background:none; color:var(--muted); cursor:pointer; }
+.mode-toggle svg { width:14px; height:14px; fill:currentColor; }
+.term .mode-toggle:hover, .term.ask-mode .mode-toggle { color:var(--accent); }
+.term .mode-toggle:focus-visible { outline:1px solid var(--accent); outline-offset:2px; }
+.term:is(.keymode,.findmode) .mode-toggle { display:none; }

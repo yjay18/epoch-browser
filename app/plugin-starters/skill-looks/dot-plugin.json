@@ -1,0 +1,56 @@
+{
+  "id": "skill-looks",
+  "name": "Looks",
+  "version": "1.0.0",
+  "author": "Dot",
+  "description": "Change themes, skins and art",
+  "provides": [
+    "skill"
+  ],
+  "entries": {
+    "skill": {
+      "instructions": "instructions.md",
+      "actions": [
+        {
+          "name": "context",
+          "description": "Read the public look catalogue.",
+          "api": "looks.context",
+          "input_schema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "change_look",
+          "description": "Apply a JSON look patch. Code waits for preview and Apply.",
+          "api": "change_look",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "patch": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "patch"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ],
+      "apis": [
+        "looks.context",
+        "change_look"
+      ]
+    }
+  },
+  "assets": [],
+  "settings": {},
+  "capabilities": []
+}

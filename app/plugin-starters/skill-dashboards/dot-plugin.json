@@ -1,0 +1,123 @@
+{
+  "id": "skill-dashboards",
+  "name": "Dashboards",
+  "version": "1.0.0",
+  "author": "Dot",
+  "description": "Kit widgets, dashboards and AI recipes",
+  "provides": [
+    "skill"
+  ],
+  "entries": {
+    "skill": {
+      "instructions": "instructions.md",
+      "actions": [
+        {
+          "name": "list",
+          "description": "List dashboards.",
+          "api": "dashboards.list",
+          "input_schema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "create_widget",
+          "description": "Add a checked kit widget spec, with an optional AI recipe.",
+          "api": "create_widget",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "spec": {}
+            },
+            "required": [
+              "spec"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "create_dashboard",
+          "description": "Create an explicitly requested dashboard from checked kit widget specs.",
+          "api": "dashboards.create",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "widgets": {
+                "type": "array",
+                "items": {},
+                "maxItems": 8
+              }
+            },
+            "required": [
+              "name",
+              "widgets"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "computed_widget",
+          "description": "Offer a workspace script as a computed widget.",
+          "api": "lab.widget",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "workspace": {
+                "type": "string"
+              },
+              "script": {
+                "type": "string"
+              },
+              "layer": {
+                "type": "string",
+                "enum": [
+                  "javascript",
+                  "python",
+                  "command"
+                ]
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "stat",
+                  "chart",
+                  "table",
+                  "list"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "schedule": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "workspace",
+              "script",
+              "layer",
+              "type",
+              "title",
+              "schedule"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ],
+      "apis": [
+        "dashboards.list",
+        "create_widget",
+        "dashboards.create",
+        "lab.widget"
+      ]
+    }
+  },
+  "assets": [],
+  "settings": {},
+  "capabilities": []
+}

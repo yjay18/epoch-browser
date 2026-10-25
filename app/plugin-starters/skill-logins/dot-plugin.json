@@ -1,0 +1,40 @@
+{
+  "id": "skill-logins",
+  "name": "Logins",
+  "version": "1.0.0",
+  "author": "Dot",
+  "description": "Fill a saved login without revealing it",
+  "provides": [
+    "skill"
+  ],
+  "entries": {
+    "skill": {
+      "instructions": "instructions.md",
+      "actions": [
+        {
+          "name": "login",
+          "description": "Fill the current site login with owner confirmation.",
+          "api": "login",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "site": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "site"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ],
+      "apis": [
+        "login"
+      ]
+    }
+  },
+  "assets": [],
+  "settings": {},
+  "capabilities": []
+}

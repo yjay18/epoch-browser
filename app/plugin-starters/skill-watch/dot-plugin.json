@@ -1,0 +1,52 @@
+{
+  "id": "skill-watch",
+  "name": "Watch",
+  "version": "1.0.0",
+  "author": "Dot",
+  "description": "Watch page values without AI",
+  "provides": [
+    "skill"
+  ],
+  "entries": {
+    "skill": {
+      "instructions": "instructions.md",
+      "actions": [
+        {
+          "name": "list",
+          "description": "List watched values.",
+          "api": "watch.list",
+          "input_schema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "refresh",
+          "description": "Check a saved widget.",
+          "api": "watch.refresh",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ],
+      "apis": [
+        "watch.list",
+        "watch.refresh"
+      ]
+    }
+  },
+  "assets": [],
+  "settings": {},
+  "capabilities": []
+}

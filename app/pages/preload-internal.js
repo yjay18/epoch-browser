@@ -29,13 +29,14 @@ if (page) {
     },
     profiles: { list: profilesList }
   } : {
+    skills:{list:()=>call('skills:list',{}),approve:(id,apis)=>call('skills:approve',{id,apis})},
     dashboards: { list: () => call('dashboards:list', {}), configure: patch => call('dashboards:configure', { patch }), widget: (id, patch) => call('widget:configure', { id, patch }), refresh: id => call('widget:refresh', { id }), estimate: id => call('widget:estimate', { id }) },
     looks: { get: () => call('looks:get', {}), change: (request, id) => call('looks:change', { request, id }) },
     plugins: {
       list: () => call('plugins:list', {}), restoreLook: version => call('plugins:restore-look', { version }), read: id => call('plugins:read', { id }), configure: patch => call('plugins:configure', { patch }),
       set: (id, patch) => call('plugins:set', { id, patch }), load: () => call('plugins:load', {}), reload: id => call('plugins:reload', { id }),
       patch: (id, patch) => call('plugins:patch', { id, patch }), resolve: (id, apply) => call('plugins:resolve', { id, apply }),
-      preview: id => call('plugins:preview', { id }), closePreview: () => call('plugins:close-preview', {}),
+      reviewSkill:id=>call('plugins:review-skill',{id}),preview: id => call('plugins:preview', { id }), closePreview: () => call('plugins:close-preview', {}),
       undo: id => call('plugins:undo', { id }), restore: (id, version) => call('plugins:restore', { id, version }), remove: id => call('plugins:remove', { id, confirmed: true })
     },
     settings: {

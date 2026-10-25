@@ -755,7 +755,7 @@ async function main() {
   check('/do through the openai-compatible translation', r && r.ok && r.summary === 'the secret is tangerine' && oai.length === 2, r);
   const [q1, q2] = oai;
   check('chat request shape: system, tools, tool_choice auto, no key', !!q1 && q1.url === '/v1/chat/completions' && q1.body.model === 'm' && q1.body.messages[0].role === 'system'
-    && q1.body.tool_choice === 'auto' && q1.body.tools.some(t => t.type === 'function' && t.function.name === 'read_page') && !q1.auth && !(q2 && q2.auth), q1 && q1.body.tools);
+    && q1.body.tool_choice === 'auto' && q1.body.tools.map(t=>t.function.name).join(',')==='use_skill,skill_call' && !q1.auth && !(q2 && q2.auth), q1 && q1.body.tools);
   const toolMsg = q2 && q2.body.messages.find(m => m.role === 'tool');
   check('the tool result goes back as a role:tool message', !!toolMsg && toolMsg.tool_call_id === 'call_1' && /tangerine/.test(toolMsg.content)
     && q2.body.messages.some(m => m.role === 'assistant' && m.tool_calls && m.tool_calls[0].id === 'call_1'), toolMsg);
@@ -820,6 +820,7 @@ async function main() {
   } catch (e) { check('pass 4.6 checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2e5a.js')({ S, shell, check, until, sleep, tabs, agent, W, loaded, F, P0, PB, mainExports, invoke, BASE, hits, app }); } catch(e) { check('pass 5a checks ran to the end',false,e.stack); }
   try { await require(APP + '/test/e2e5b.js')({ S, shell, check, until, sleep, tabs, agent, W, loaded, P0, PB, mainExports, invoke, card, answerCard }); } catch(e) { check('pass 5b checks ran to the end',false,e.stack); }
+  try { await require(APP + '/test/e2e5c.js')({S,shell,check,until,sleep,tabs,agent,W,loaded,P0,PB,mainExports,invoke,card,answerCard,BASE}); } catch(e) {check('pass 5c checks ran to the end',false,e.stack);}
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}
@@ -894,13 +895,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 49 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5 and 5 pass-4.6 scenes at the first)
+  // --- screenshot mode: a separate run that must write 56 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5 and 5 pass-4.6 scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
-    const shot = await child(['.', '--shot', shotDir], {}, 260000);
+    const shot = await child(['.', '--shot', shotDir], {}, 320000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 49 PNGs', shot.code === 0 && out && out.ok && out.files.length === 49 && pngs.length === 49
+    check('--shot exits 0 with 56 PNGs', shot.code === 0 && out && out.ok && out.files.length === 56 && pngs.length === 56
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

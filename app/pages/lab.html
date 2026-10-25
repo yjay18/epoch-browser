@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Lab</title>
+    <link rel="stylesheet" href="lab.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Lab</h1>
+      <button id="kill" disabled>Stop all</button>
+    </header>
+    <nav aria-label="Lab views">
+      <div class="tabs">
+        <button id="jobsTab" aria-pressed="true">Jobs</button
+        ><button id="filesTab" aria-pressed="false">Files</button>
+      </div>
+      <label>Workspace <input id="workspace" value="main" maxlength="48" pattern="[a-z][a-z0-9-]*" /></label>
+      <button id="reload">Refresh</button><span id="cost"></span>
+    </nav>
+    <div id="cards" role="log" aria-live="polite"></div>
+    <p id="status" role="status"></p>
+    <main>
+      <section id="jobsView" aria-label="Jobs">
+        <div id="tasks"></div>
+        <form id="run">
+          <div class="actions">
+            <select id="layer" aria-label="Language">
+              <option value="javascript">JavaScript</option>
+              <option value="python">Python</option>
+              <option value="command">Command</option></select
+            ><button type="submit">Run</button>
+          </div>
+          <textarea
+            id="code"
+            aria-label="Code or command"
+            placeholder="return { value: 42, label: 'Total' };"
+            spellcheck="false"
+          ></textarea>
+        </form>
+        <ol id="jobs"></ol>
+      </section>
+      <section id="filesView" aria-label="Workspace files" hidden>
+        <div class="file-layout">
+          <aside>
+            <ul id="files"></ul>
+            <form id="newFile">
+              <input
+                id="newPath"
+                aria-label="New file path"
+                placeholder="analysis.js"
+                maxlength="240"
+                required
+              /><button>Create file</button>
+            </form>
+          </aside>
+          <article>
+            <h2 id="filename">Select a file</h2>
+            <img id="image" alt="Workspace image" hidden />
+            <textarea id="text" aria-label="File contents" spellcheck="false" disabled></textarea>
+            <div class="actions">
+              <button id="save" disabled>Save</button><button id="trash" disabled>Move to Trash</button
+              ><button id="export" disabled>Export…</button>
+            </div>
+            <details id="computedDetails">
+              <summary>Use as a computed widget</summary>
+              <form id="computed">
+                <input id="widgetTitle" aria-label="Widget title" placeholder="Title" required />
+                <select id="widgetType" aria-label="Widget type">
+                  <option value="stat">Stat</option>
+                  <option value="chart">Chart</option>
+                  <option value="table">Table</option>
+                  <option value="list">List</option>
+                </select>
+                <select id="widgetLayer" aria-label="Script language">
+                  <option value="javascript">JavaScript</option>
+                  <option value="python">Python</option>
+                  <option value="command">Command</option>
+                </select>
+                <select id="schedule" aria-label="Refresh schedule">
+                  <option value="0">Manual only</option>
+                  <option value="120">2 hours</option>
+                  <option value="15">15 minutes</option>
+                  <option value="1440">24 hours</option>
+                </select>
+                <button>Use in dashboard…</button>
+              </form>
+            </details>
+          </article>
+        </div>
+      </section>
+    </main>
+    <script src="lab.js"></script>
+  </body>
+</html>

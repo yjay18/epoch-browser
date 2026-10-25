@@ -1,0 +1,52 @@
+{
+  "id": "skill-bookmarks-history",
+  "name": "Bookmarks & history",
+  "version": "1.0.0",
+  "author": "Dot",
+  "description": "Find saved links and browsing history",
+  "provides": [
+    "skill"
+  ],
+  "entries": {
+    "skill": {
+      "instructions": "instructions.md",
+      "actions": [
+        {
+          "name": "bookmarks",
+          "description": "List saved bookmarks.",
+          "api": "bookmarks.list",
+          "input_schema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "history",
+          "description": "Search this space history.",
+          "api": "history.search",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ],
+      "apis": [
+        "bookmarks.list",
+        "history.search"
+      ]
+    }
+  },
+  "assets": [],
+  "settings": {},
+  "capabilities": []
+}

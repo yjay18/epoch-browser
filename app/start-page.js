@@ -188,6 +188,7 @@ async function set(P, key, value, { fromPlugin = false } = {}) {
 function register(c) {
   ctx = c;
   require('./command-sources').add({ id: SOURCE_ID, label: 'Start page', hint: HINT,
+    commands: c.homeCommands, run:c.homeCommand,
     showInBar: P => !!P && of(P).state.showInBar === true && (!require('./plugins').isInitialized() || require('./plugins').entries.has('road') && require('./plugins').of(P).state('road').enabled),
     setShowInBar: (P, on) => { const S = of(P); S.state.showInBar = on === true; S.save(); if (require('./plugins').entries.has('road')) require('./plugins').of(P).set('road', { showInBar: on === true }, { fromRoad: true }); } });
   c.handle('startpage:get', async (_p, { profile } = {}) => {

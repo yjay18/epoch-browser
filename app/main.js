@@ -38,7 +38,7 @@ const commandSources = require('./command-sources');
 const startPage = require('./start-page');
 const dashboards = require('./dashboards'), widgetService = require('./widget-service');
 const plugins = require('./plugins'), pluginHost = require('./plugin-host'), looks = require('./looks');
-require('electron').protocol.registerSchemesAsPrivileged([{ scheme: 'dot-plugin', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
+require('electron').protocol.registerSchemesAsPrivileged([{ scheme:'dot-lab', privileges:{standard:true,secure:true,supportFetchAPI:true} }, { scheme: 'dot-plugin', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
 const BAR_H = 89;                // row 1 (40) + row 2 (48) + hairline (1); must equal --bar-h in shell/shell.css
 const BOOKMARKS_H = 28;           // the optional bookmarks bar (row 3): --bar-h is 117px under :root.bmbar
@@ -52,7 +52,7 @@ const SHOT_DIR = SHOT_ARG && !SHOT_ARG.startsWith('-') ? path.resolve(process.cw
 const profileArg = argv => (argv.find(a => typeof a === 'string' && a.startsWith('--profile=')) || '').slice('--profile='.length) || null;
 const PROFILE_ARG = profileArg(process.argv);
 const SMOKE_TIMEOUT_MS = 15000;
-const SHOT_TIMEOUT_MS = 210000;
+const SHOT_TIMEOUT_MS = 260000;
 // --shot renders every view offscreen at 2x: capturePage then needs no visible window, and also works where the
 // window server is out of reach (a real but invisible window fails there with "display surface not available").
 const OFFSCREEN = SHOT ? { offscreen: { deviceScaleFactor: 2 } } : {};
@@ -65,10 +65,10 @@ const CODES = new Set(['forbidden', 'bad-input', 'command', 'blocked-url', 'no-t
   'quota', 'paused', 'not-approved', 'expired', // pass 4 (ARCHITECTURE.md 16)
   'locked', 'no-touch-id', 'no-window', 'hidden-command']); // pass 4.5 (17.11)
 const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…, xai-…, AIza…, pplx-…, fw_…, hf_…
-const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick']); // a pasted key must not become a search, a prompt or a note
+const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'chat:bar', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 const FORBIDDEN = { ok: false, error: 'forbidden' };
-const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins', 'widgets']); // settings:open {section}: the settings page scrolls there (#hash)
+const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins', 'widgets', 'skills']); // settings:open {section}: the settings page scrolls there (#hash)
 
 // Test modes never touch the real session, keys or cookies: a throwaway profile, set before the app is ready.
 if (SMOKE || SHOT) {
@@ -215,7 +215,7 @@ function closeWindow(W) {
   for (const c of W.live) c.abort();
   for (const resolve of [...W.pending.values()]) resolve(false);
   for (const p of [...W.prompts.values()]) p.finish(p.ask.safe);
-  try { widgetService.close(P); dashboards.closeBackground(P); } catch {}
+  try { require('./lab').close(P); widgetService.close(P); dashboards.closeBackground(P); } catch {}
   try { pluginHost.closeProfile(P); } catch {}
   try { ghost.closeAll(P); } catch {}
   try { takeover.endProfile(P); } catch {}
@@ -364,7 +364,7 @@ function prompt(W, req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow } = {}) 
       if (!W.prompts.has(id)) return;
       W.prompts.delete(id); clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', onAbort);
-      send(W, 'prompt:settled', { id, choice });
+      send(W, 'prompt:settled', { id, choice }); if(req.kind.startsWith('lab')){sendTo(W,'chat','prompt:settled',{id,choice});sendTo(W,'lab','prompt:settled',{id,choice});}
       resolve(choice);
       startPromptClock(W);
     }
@@ -380,7 +380,7 @@ function prompt(W, req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow } = {}) 
     if (signal) { if (signal.aborted) return onAbort(); signal.addEventListener('abort', onAbort, { once: true }); }
     // a check-in never pauses anything, so it never sits in front of a card that asks something (18.3): it goes
     if (req.kind !== 'checkin') for (const p of [...W.prompts.values()]) if (p.ask.kind === 'checkin') p.finish(p.ask.safe);
-    send(W, 'prompt:ask', ask);
+    send(W, 'prompt:ask', ask); if(req.kind.startsWith('lab')){sendTo(W,'chat','prompt:ask',ask);sendTo(W,'lab','prompt:ask',ask);}
     startPromptClock(W);
   });
 }
@@ -391,6 +391,59 @@ const BAD = { ok: false, error: 'bad-input' };
 const str = v => (typeof v === 'string' ? v.trim().slice(0, MAX_STR) : null);
 const posInt = v => (Number.isInteger(v) && v > 0 ? v : null);
 const normCmd = s => s.trim().toLowerCase().replace(/\s+/g, ' ');
+
+async function homeCommand(P, text, model = false) {
+  if (model && normCmd(text) === '/tweak') return commandSources.inShell(P, '/tweak');
+  const m = tabs.of(P),
+    t = str(text);
+  if (!t) return BAD;
+  const dash = dashboards.of(P).get(normCmd(t).slice(1));
+  if (dash) return dashboards.open(P, dash.id);
+  // no home tab yet: one is opened in the background to read the page's commands, and closed again when nothing runs
+  const had = m.homeTab(),
+    probe = had ?? m.create({ activate: false });
+  const refuse = r => {
+    if (had == null) m.close(probe, { quiet: true });
+    return r;
+  };
+  let known;
+  try {
+    known = await m.homeState(probe);
+  } catch (e) {
+    refuse(null);
+    throw e;
+  }
+  const match = known.commands.find(c => normCmd(c.c) === normCmd(t));
+  if (!match) return refuse({ ok: false, error: 'unknown-command' });
+  if (!model && !startPage.isCore(match.c) && !commandSources.showInBar(P, startPage.SOURCE_ID))
+    return refuse({ ok: false, error: 'hidden-command', message: startPage.HINT });
+  // /work, /personal, /studio first switch to the profile's space of that id or name, if there is one (17.3.7)
+  const word = normCmd(match.c).slice(1),
+    space = startPage.isCore(match.c) && word !== 'home' ? m.spaces.resolve(word) : null;
+  if (space) m.setSpace(space);
+  const tabId = m.homeTab({ create: true });
+  m.activate(tabId);
+  const before = known.dashboard || 'home';
+  await m.homeRun(tabId, match.c);
+  if (startPage.isCore(match.c) && !space) pluginHost.startTransition(P, before, word); // the page's own canonical spelling
+  return { ok: true, tabId, state: await m.homeState(tabId) };
+}
+async function homeCommands(P) {
+  const m = tabs.of(P),
+    had = m.homeTab(),
+    probe = had ?? m.create({ activate: false });
+  try {
+    return (await m.homeState(probe)).commands.map(row => ({
+      ...row,
+      changes: !startPage.isCore(row.c) && row.c !== '/tweak'
+    }));
+  } catch {
+    return [];
+  } finally {
+    // An unavailable background must not hide the browser's other commands.
+    if (had == null) m.close(probe, { quiet: true });
+  }
+}
 
 // ---- agent wiring (one request at a time per profile: agent.js; runs, confirms and stop per window) ----
 let runSeq = 0;
@@ -464,29 +517,7 @@ function registerIpc() {
   }
 
   // The start page's commands (17.8.2): a hidden one (not a dashboard, Show in bar off) is refused, nothing driven.
-  handle('home:command', async ({ text }, meta) => {
-    const m = M(meta), P = meta.profile, t = str(text);
-    if (!t) return BAD;
-    const dash = dashboards.of(P).get(normCmd(t).slice(1));
-    if (dash) return dashboards.open(P, dash.id);
-    // no home tab yet: one is opened in the background to read the page's commands, and closed again when nothing runs
-    const had = m.homeTab(), probe = had ?? m.create({ activate: false });
-    const refuse = r => { if (had == null) m.close(probe, { quiet: true }); return r; };
-    let known;
-    try { known = await m.homeState(probe); } catch (e) { refuse(null); throw e; }
-    const match = known.commands.find(c => normCmd(c.c) === normCmd(t));
-    if (!match) return refuse({ ok: false, error: 'unknown-command' });
-    if (!startPage.isCore(match.c) && !commandSources.showInBar(P, startPage.SOURCE_ID)) return refuse({ ok: false, error: 'hidden-command', message: startPage.HINT });
-    // /work, /personal, /studio first switch to the profile's space of that id or name, if there is one (17.3.7)
-    const word = normCmd(match.c).slice(1), space = startPage.isCore(match.c) && word !== 'home' ? m.spaces.resolve(word) : null;
-    if (space) m.setSpace(space);
-    const tabId = m.homeTab({ create: true });
-    m.activate(tabId);
-    const before = known.dashboard || 'home';
-    await m.homeRun(tabId, match.c);
-    if (startPage.isCore(match.c) && !space) pluginHost.startTransition(P, before, word); // the page's own canonical spelling
-    return { ok: true, tabId, state: await m.homeState(tabId) };
-  });
+  handle('home:command', ({text}, {profile}) => homeCommand(profile,text));
   handle('home:state', async (_p, meta) => {
     const m = M(meta), tabId = m.homeTab();
     if (tabId == null) return { ok: false, error: 'no-home' };
@@ -501,7 +532,7 @@ function registerIpc() {
     const ids = [...new Set(mt.refs.map(m.resolveRef))].filter(id => id != null && id !== here).slice(0, 4);
     return agentCall(Wof(meta.profile), meta.profile, agent.ask, { question: mt.question.trim() || q, others: ids.map(m.pageFor).filter(Boolean) });
   });
-  handle('agent:do', async ({ goal }, meta) => { const g = str(goal); if (!g) return BAD; const r = await agentCall(Wof(meta.profile), meta.profile, agent.run, { goal: g }); if (r.ok) { const offer = dashboards.offer(meta.profile, g, r.summary || ''); if (offer) r.dashboardOffer = offer; } return r; });
+  handle('agent:do', async ({ goal, lab }, meta) => { const g = str(goal); if (!g) return BAD; const r = await agentCall(Wof(meta.profile), meta.profile, agent.run, { goal: g, lab:lab===true }); if (r.ok) { const offer = dashboards.offer(meta.profile, g, r.summary || ''); if (offer) r.dashboardOffer = offer; } return r; });
   handle('agent:tldr', (_p, meta) => agentCall(Wof(meta.profile), meta.profile, agent.tldr, {}));
   handle('agent:stop', (_p, meta) => stopAgent(Wof(meta.profile)));
   handle('agent:confirm-reply', ({ id, ok }, meta) => {
@@ -512,13 +543,15 @@ function registerIpc() {
     return { ok: true };
   });
 
+  handle('prompt:list',(_,{profile})=>({ok:true,prompts:[...Wof(profile).prompts.values()].map(p=>p.ask).filter(p=>p.kind.startsWith('lab'))}),['chat','lab']);
   handle('prompt:reply', ({ id, choice }, meta) => {
     const p = typeof id === 'string' ? Wof(meta.profile).prompts.get(id) : null;
     if (!p) return { ok: false, error: 'unknown-id' };
+    if(meta.from!=='shell'&&!p.ask.kind.startsWith('lab'))return FORBIDDEN;
     if (!p.ids.includes(choice)) return BAD;
     p.finish(choice);
     return { ok: true };
-  });
+  }, ['shell','chat','lab']);
   // section (optional): 'profiles' | 'startpage', the settings page scrolls there (its #hash)
   handle('settings:open', async ({ section }, meta) => {
     if (section !== undefined && !SECTIONS.has(section)) return BAD;
@@ -535,6 +568,14 @@ function registerIpc() {
   // pass 4 (16.9): /chat and the bar's chat icon open the side panel beside the page; its "expand" (chat:expand) opens
   // the full dot://chat tab, which then replaces the panel.
   handle('chat:open', (_p, meta) => ({ ok: true, open: setDock(Wof(meta.profile), true) }));
+  handle('chat:bar', async ({text},{profile}) => {
+    if(typeof text!=='string'||!text.trim()||text.length>16000)return BAD;
+    const W=Wof(profile);
+    setDock(W,true);
+    const wc=W.dock.webContents;
+    if(wc.isLoading())await new Promise(resolve=>wc.once('did-finish-load',resolve));
+    return chatStore.of(profile).barSend(text);
+  });
   handle('chat:toggle', (_p, meta) => { const W = Wof(meta.profile); return { ok: true, open: setDock(W, !W.dockOpen) }; });
   handle('import:open', (_p, meta) => ({ ok: true, id: M(meta).openImport() }), ['shell', 'settings']);
 
@@ -687,7 +728,7 @@ app.whenReady().then(async () => {
   // context (userData = P.dir; send/prompt/… bound to P's window, no-ops while it is closed) that handlers get as
   // meta.ctx. The unscoped send/prompt/… are deprecated: they go to the fallback profile's window.
   const pctxs = new Map();
-  ctx = { app, userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
+  ctx = { homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
     send: (ch, d) => send(fallbackW(), ch, d),
     sendInternal: (ch, d) => sendTo(fallbackW(), 'settings', ch, d),
     sendTo: (name, ch, d) => sendTo(fallbackW(), name, ch, d),
@@ -723,11 +764,15 @@ app.whenReady().then(async () => {
     if (key === 'bookmarks' && wantBarH(P) !== W.barH) { W.barH = wantBarH(P); layout(W); } // the bar re-reads bookmarks:list itself
     if (key === 'ai') send(W, 'usage:update', { ...usage.report(P), mode: providers.mode(P) }); // the bar's free/paid
   });
+  commandSources.setCore({
+    commands:P=>[...require('./command-list'),...dashboards.of(P).list().dashboards.map(d=>({c:'/'+d.slug,d:'Open '+d.name}))],
+    run:(P,text)=>commandSources.inShell(P,text)
+  });
   registerIpc();
   // Every module registers before the first window: session hooks must exist before the first space session.
   for (const m of [spaces, permissions, downloads, blocker, history, navExtras, privacy, agent, settings,
     providers, usage, chatStore, ghost, vault, autofill, onepassword, bookmarks, agentsRegistry, importers, mcpServer,
-    takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService]) m.register(ctx);
+    takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab')]) m.register(ctx);
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
   app.on('second-instance', (_e, argv) => {

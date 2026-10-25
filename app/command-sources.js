@@ -1,26 +1,57 @@
 // Where the bar's commands come from, and whether each source's commands show in the bar, per profile. Dot's own
 // commands (source 'dot') always show; any other source (the start page now, plugins in pass 5) shows only while its
-// "Show in bar" is on for that profile. Each source keeps its own setting; this module only gathers and flips them.
+// "Show in bar" is on for that profile. The model can discover/run hidden commands through the same sources.
 // Main process, no Electron. OWNER: BAR builder (pass 4.5; written complete by the architect). Contract: ARCHITECTURE.md 17.8.1.
 'use strict';
 
 const ID = /^[a-z0-9][a-z0-9:._-]{0,63}$/;
 const BAD = { ok: false, error: 'bad-input', message: 'unknown command source' };
+let core = null,
+  context;
+const pending = new Map();
 const sources = new Map(); // id -> { id, label, hint, showInBar(P), setShowInBar(P, on) }
 
 /** A source registers itself once (start-page.js; pass 5's plugin host per plugin). Re-adding an id replaces it. */
-function add({ id, label, hint = '', showInBar, setShowInBar } = {}) {
+function add({ id, label, hint = '', showInBar, setShowInBar, commands, run } = {}) {
   if (typeof id !== 'string' || !ID.test(id) || id === 'dot') throw new Error('bad command source id');
-  if (typeof showInBar !== 'function' || typeof setShowInBar !== 'function') throw new Error('a source needs showInBar and setShowInBar');
-  sources.set(id, { id, label: String(label || id).slice(0, 60), hint: String(hint).slice(0, 200), showInBar, setShowInBar });
+  if (typeof showInBar !== 'function' || typeof setShowInBar !== 'function')
+    throw new Error('a source needs showInBar and setShowInBar');
+  sources.set(id, {
+    id,
+    label: String(label || id).slice(0, 60),
+    hint: String(hint).slice(0, 200),
+    showInBar,
+    setShowInBar,
+    commands,
+    run
+  });
 }
-function remove(id) { return sources.delete(id); }
+function remove(id) {
+  return sources.delete(id);
+}
 
-const shown = (s, P) => { try { return s.showInBar(P) === true; } catch { return false; } };
+const shown = (s, P) => {
+  try {
+    return s.showInBar(P) === true;
+  } catch {
+    return false;
+  }
+};
 /** @returns {{id:string, label:string, hint:string, showInBar:boolean}[]} for one profile */
-function list(P) { return [...sources.values()].map(s => ({ id: s.id, label: s.label, hint: s.hint, showInBar: shown(s, P) })); }
+function list(P) {
+  return [...sources.values()].map(s => ({
+    id: s.id,
+    label: s.label,
+    hint: s.hint,
+    showInBar: shown(s, P)
+  }));
+}
 /** @returns {boolean} whether this source's commands show in P's bar ('dot' always does) */
-function showInBar(P, id) { if (id === 'dot') return true; const s = sources.get(id); return !!s && shown(s, P); }
+function showInBar(P, id) {
+  if (id === 'dot') return true;
+  const s = sources.get(id);
+  return !!s && shown(s, P);
+}
 /** @returns {{ok:true, sources}|{ok:false, error:'bad-input', message}} */
 function set(P, id, on) {
   const s = typeof id === 'string' ? sources.get(id) : null;
@@ -29,35 +60,186 @@ function set(P, id, on) {
   return { ok: true, sources: list(P) };
 }
 
-/** IPC: sources:list {} and sources:set {id, showInBar} (shell + settings); sources:update to that profile's bar and settings. */
-function register(ctx) {
-  ctx.handle('sources:list', (_p, { profile } = {}) => ({ ok: true, sources: list(profile) }), ['shell', 'settings']);
-  ctx.handle('sources:set', ({ id, showInBar: on }, { profile, ctx: pc } = {}) => {
-    const r = set(profile, id, on);
-    if (r.ok && pc) { pc.send('sources:update', { sources: r.sources }); pc.sendTo('settings', 'sources:update', { sources: r.sources }); }
-    return r;
-  }, ['shell', 'settings']);
+// Bar visibility is a presentation preference. The model index includes every enabled source.
+function setCore(provider) {
+  core = provider;
+}
+async function index(P) {
+  const rows = core ? await core.commands(P) : [];
+  const result = rows.map(row => ({ ...row, source: 'dot' }));
+  for (const source of sources.values())
+    if (source.commands) {
+      for (const row of await source.commands(P)) result.push({ ...row, source: source.id });
+    }
+  return result
+    .filter(row => typeof row.c === 'string' && row.c.startsWith('/') && row.c.length <= 160)
+    .map(({ c, d, arg, opt, source, secret, changes }) => ({
+      c,
+      d: String(d || '').slice(0, 200),
+      ...(arg ? { arg } : {}),
+      ...(opt ? { opt } : {}),
+      source,
+      ownerOnly: secret === true,
+      changes: changes === true
+    }));
+}
+async function run(P, input, state = {}) {
+  const text = typeof input.command === 'string' ? input.command.trim() : '';
+  if (!text || text.length > 2000 || /[\r\n\0]/.test(text) || require('./history').KEYISH.test(text))
+    throw new Error('invalid command');
+  // This guard runs before source lookup: a plugin cannot shadow a secret command.
+  if (/^\/(?:key|import)(?:\s|$)/i.test(text)) throw new Error('this command is owner-only');
+  const norm = value => value.toLowerCase().replace(/\s+/g, ' ');
+  const q = norm(text);
+  const row = (await index(P))
+    .filter(row => !input.source || row.source === input.source)
+    .sort((a, b) => b.c.length - a.c.length)
+    .find(row => norm(row.c) === q || ((row.arg || row.opt) && q.startsWith(norm(row.c) + ' ')));
+  if (!row) throw new Error('unknown command');
+  if (row.ownerOnly) throw new Error('this command is owner-only');
+  if (row.arg && q === norm(row.c)) throw new Error('this command needs ' + row.arg);
+  if (state.signal?.aborted) throw new Error('stopped');
+  const key = String(state.goal || '') + '\0' + row.source + '\0' + q;
+  state.commandDeclines ||= new Set();
+  if (state.commandDeclines.has(key))
+    return { ok: false, error: 'declined', message: 'Declined by you; do not retry' };
+  if (row.changes) {
+    const prompt = state.prompt || context?.forProfile(P).prompt;
+    const answer = await prompt?.(
+      {
+        kind: 'command',
+        origin: 'Dot',
+        text: 'Run ' + text + '?',
+        choices: [
+          { id: 'yes', label: 'Yes' },
+          { id: 'no', label: 'No' }
+        ],
+        safe: 'no'
+      },
+      { signal: state.signal }
+    );
+    if (answer !== 'yes') {
+      state.commandDeclines.add(key);
+      return { ok: false, error: 'declined', message: 'Declined by you; do not retry' };
+    }
+  }
+  if (state.signal?.aborted) throw new Error('stopped');
+  const provider = row.source === 'dot' ? core : sources.get(row.source);
+  if (!provider?.run) throw new Error('command source is unavailable');
+  return provider.run(P, text, row);
+}
+// Only the trusted shell receives these requests, using the same handlers as a typed slash command.
+function inShell(P, command) {
+  return new Promise(resolve => {
+    const id = require('node:crypto').randomUUID();
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      resolve({ ok: false, error: 'timeout' });
+    }, 60000);
+    pending.set(id, {
+      profile: P.id,
+      finish: r => {
+        clearTimeout(timer);
+        pending.delete(id);
+        resolve(r);
+      }
+    });
+    context.forProfile(P).send('commands:execute', { id, command });
+  });
 }
 
-module.exports = { add, remove, list, showInBar, set, register };
+// Persist only this UI preference, per profile; Search is the default for an existing or new profile.
+function barMode(P, mode) {
+  const file = require('node:path').join(P.dir, 'bar-mode.json'),
+    { readJson, writePrivate } = require('./store');
+  if (mode !== undefined) {
+    if (!['search', 'ask'].includes(mode)) return BAD;
+    writePrivate(file, JSON.stringify({ mode }));
+  }
+  return { ok: true, mode: readJson(file, 1024)?.mode === 'ask' ? 'ask' : 'search' };
+}
+
+/** IPC: sources:list {} and sources:set {id, showInBar} (shell + settings); sources:update to that profile's bar and settings. */
+function register(ctx) {
+  context = ctx;
+  ctx.handle('bar:mode', ({ mode }, { profile }) => barMode(profile, mode), 'shell');
+  ctx.handle(
+    'commands:result',
+    ({ id, result }, { profile }) => {
+      const request = pending.get(id);
+      if (!request || request.profile !== profile.id) return BAD;
+      request.finish({
+        ok: result?.ok === true,
+        ...(typeof result?.error === 'string' ? { error: result.error.slice(0, 80) } : {}),
+        ...(typeof result?.message === 'string' ? { message: result.message.slice(0, 300) } : {})
+      });
+      return { ok: true };
+    },
+    'shell'
+  );
+  ctx.handle('sources:list', (_p, { profile } = {}) => ({ ok: true, sources: list(profile) }), [
+    'shell',
+    'settings'
+  ]);
+  ctx.handle(
+    'sources:set',
+    ({ id, showInBar: on }, { profile, ctx: pc } = {}) => {
+      const r = set(profile, id, on);
+      if (r.ok && pc) {
+        pc.send('sources:update', { sources: r.sources });
+        pc.sendTo('settings', 'sources:update', { sources: r.sources });
+      }
+      return r;
+    },
+    ['shell', 'settings']
+  );
+}
+
+module.exports = { add, remove, list, showInBar, set, register, setCore, index, run, inShell, barMode };
 
 // node command-sources.js : add/list/set per profile, bad input, the IPC shapes.
 if (require.main === module) {
   const assert = require('node:assert/strict');
-  const A = { id: 'a' }, B = { id: 'b' }, flags = new Map();
-  add({ id: 'start-page', label: 'Start page', hint: 'turn it on', showInBar: P => flags.get(P.id) === true, setShowInBar: (P, on) => flags.set(P.id, on) });
+  const A = { id: 'a' },
+    B = { id: 'b' },
+    flags = new Map();
+  add({
+    id: 'start-page',
+    label: 'Start page',
+    hint: 'turn it on',
+    showInBar: P => flags.get(P.id) === true,
+    setShowInBar: (P, on) => flags.set(P.id, on)
+  });
   assert.throws(() => add({ id: 'dot', showInBar() {}, setShowInBar() {} }), /bad command source id/);
   assert.throws(() => add({ id: 'x' }), /needs showInBar/);
-  assert.deepEqual(list(A), [{ id: 'start-page', label: 'Start page', hint: 'turn it on', showInBar: false }]);
+  assert.deepEqual(list(A), [
+    { id: 'start-page', label: 'Start page', hint: 'turn it on', showInBar: false }
+  ]);
   assert.ok(showInBar(A, 'dot') && !showInBar(A, 'start-page') && !showInBar(A, 'nope'));
   assert.equal(set(A, 'start-page', true).ok, true);
   assert.ok(showInBar(A, 'start-page') && !showInBar(B, 'start-page'), 'per profile');
-  for (const [id, on] of [['nope', true], ['start-page', 'yes'], [42, true]]) assert.deepEqual(set(A, id, on), BAD);
-  const h = {}, sent = [];
-  register({ handle: (ch, fn, from) => { h[ch] = { fn, from }; } });
+  for (const [id, on] of [
+    ['nope', true],
+    ['start-page', 'yes'],
+    [42, true]
+  ])
+    assert.deepEqual(set(A, id, on), BAD);
+  const h = {},
+    sent = [];
+  register({
+    handle: (ch, fn, from) => {
+      h[ch] = { fn, from };
+    }
+  });
   const pc = { send: (ch, d) => sent.push(['shell', ch, d]), sendTo: (k, ch, d) => sent.push([k, ch, d]) };
-  assert.deepEqual(h['sources:set'].fn({ id: 'start-page', showInBar: false }, { profile: A, ctx: pc }).sources[0].showInBar, false);
-  assert.deepEqual(sent.map(s => s[0] + ' ' + s[1]), ['shell sources:update', 'settings sources:update']);
+  assert.deepEqual(
+    h['sources:set'].fn({ id: 'start-page', showInBar: false }, { profile: A, ctx: pc }).sources[0].showInBar,
+    false
+  );
+  assert.deepEqual(
+    sent.map(s => s[0] + ' ' + s[1]),
+    ['shell sources:update', 'settings sources:update']
+  );
   assert.deepEqual(h['sources:list'].fn({}, { profile: B }).sources[0].showInBar, false);
   console.log('command-sources self-check ok');
 }

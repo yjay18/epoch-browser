@@ -68,6 +68,31 @@ const errText = r => (r.error === 'no-key' && (r.message || 'No API key · type 
   ERR[r.error] || r.message || r.error || 'Something went wrong';
 
 const PLACEHOLDER = cmd.placeholder, FIND_PH = findEl.placeholder;
+let askMode = false,
+  modeChanges = 0;
+const barMode = $('#barMode');
+function setAskMode(on, save = true) {
+  askMode = on === true;
+  if (save) {
+    modeChanges++;
+    call(dot.commands.mode(askMode ? 'ask' : 'search'));
+  }
+  barMode.setAttribute('aria-pressed', String(askMode));
+  barMode.title = askMode ? 'Switch to Search' : 'Switch to Ask';
+  term.classList.toggle('ask-mode', askMode);
+  barMode.querySelector('use').setAttribute('href', askMode ? '#g-chat' : '#g-search');
+  unecho();
+}
+barMode.onclick = () => {
+  setAskMode(!askMode);
+  cmd.focus();
+};
+// Explicit addresses stay navigation in either mode. Words and sentences are Ask input only in Ask mode.
+const typedAddress = text =>
+  /^[a-z][a-z0-9+.-]*:(?!\s|$)/i.test(text) ||
+  /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3})(?::\d{1,5})?(?:[/?#]\S*)?$/i.test(text) ||
+  /^[^\s/:?#.@]+(?:\.[^\s/:?#.@]+)*\.[a-z]{2,}(?::\d{1,5})?(?:[/?#]\S*)?$/i.test(text);
+
 // name: provider label ('Anthropic', 'OpenRouter', …) or '' while unknown.
 const keyPhFor = (name, set) => (set ? `Replace ${name ? name + ' ' : ''}API key · Enter saves · Esc cancels`
   : `Paste ${name ? name + ' ' : ''}API key · Enter saves · Esc cancels`);
@@ -82,7 +107,7 @@ function echo(text, ms = 2200) {
   echoTimer = setTimeout(unecho, ms);
 }
 function unecho() {
-  cmd.placeholder = PLACEHOLDER; keyEl.placeholder = keyPh; findEl.placeholder = FIND_PH; term.classList.remove('echo');
+  cmd.placeholder = askMode ? 'Ask Dot…' : PLACEHOLDER; keyEl.placeholder = keyPh; findEl.placeholder = FIND_PH; term.classList.remove('echo');
   if (tkEcho) { tkEcho = false; renderTakeover(); }
 }
 
@@ -259,38 +284,32 @@ suggest.addEventListener('click', e => {
 });
 
 // ---------- row 2: commands ----------
-const BROWSER = [
-  { c: '/new', d: 'Open a new tab', run: newTab },
-  { c: '/close', d: 'Close this tab', run: () => activeId && call(dot.tabs.close(activeId)) },
-  { c: '/reload', d: 'Reload this page', run: () => call(dot.nav.reload()) },
-  { c: '/home', d: 'Back to the start page', run: () => call(dot.dashboards.home()) },
-  { c: '/watch', opt: 'note', d: 'Pick a page value to watch' },
-  { c: '/widget', arg: 'idea', d: 'Create an AI widget' },
-  { c: '/dash', arg: 'goal', d: 'Build a dashboard with AI' },
-  { c: '/dash new', arg: 'name', d: 'Create an empty dashboard' },
-  { c: '/look', arg: 'change', d: 'Change the look' },
-  { c: '/ask', arg: 'question', d: 'Ask about this page' },
-  { c: '/do', arg: 'task', d: 'Run a task' },
-  { c: '/tldr', d: 'Summarize this page', run: () => agent('tldr', '') },
-  { c: '/history', opt: 'text', d: 'Search history', run: showHistory },
-  { c: '/downloads', d: 'Show downloads', run: showDownloads },
-  { c: '/space', opt: 'name', d: 'Switch space', run: spaceCmd },
-  { c: '/space new', arg: 'name', d: 'Add a space to this profile' },
-  { c: '/space rename', arg: 'name', d: 'Rename the current space' },
-  { c: '/block', d: 'Toggle blocking for this site', run: toggleBlock },
-  { c: '/model', opt: 'provider model', d: 'Choose the AI provider and model', run: modelCmd },
-  { c: '/key', d: 'Add or replace the API key for the current provider', run: enterKeyMode },
-  { c: '/key clear', d: 'Remove the API key', run: clearKey },
-  { c: '/mode', opt: 'free|paid', d: 'Choose Free or Paid mode', run: modeCmd },
-  { c: '/chat', d: 'Chat beside this page', run: opener(() => dot.chat.open()) },
-  { c: '/ghosts', d: 'Open ghost tabs', run: opener(() => dot.ghosts.open()) },
-  { c: '/pause', d: 'Pause and take control', run: () => pauseTasks('pause') },
-  { c: '/see', d: 'Pause and record actions', run: () => pauseTasks('see') },
-  { c: '/usage', d: 'Show AI spending', run: showUsage },
-  { c: '/bookmarks', opt: 'text', d: 'Open bookmarks', run: showBookmarks },
-  { c: '/import', d: 'Import browser data', run: opener(() => dot.import.open()) },
-  { c: '/settings', d: 'Open settings', run: openSettings }
-];
+const commandHandlers = {
+  '/new': newTab,
+  '/close': () => activeId && call(dot.tabs.close(activeId)),
+  '/reload': () => call(dot.nav.reload()),
+  '/home': () => call(dot.dashboards.home()),
+  '/files': () => dot.lab.open(),
+  '/tldr': () => agent('tldr', ''),
+  '/history': showHistory,
+  '/downloads': showDownloads,
+  '/space': spaceCmd,
+  '/block': toggleBlock,
+  '/model': modelCmd,
+  '/key': enterKeyMode,
+  '/key clear': clearKey,
+  '/mode': modeCmd,
+  '/chat': opener(() => dot.chat.open()),
+  '/ghosts': opener(() => dot.ghosts.open()),
+  '/pause': () => pauseTasks('pause'),
+  '/see': () => pauseTasks('see'),
+  '/usage': showUsage,
+  '/bookmarks': showBookmarks,
+  '/import': opener(() => dot.import.open()),
+  '/settings': openSettings
+};
+const BROWSER = DotCommands.map(command => ({ ...command, run: commandHandlers[command.c] }));
+
 const WITH_ARGS = /^\/(space|history|model|mode|bookmarks)\s+(\S[\s\S]*)$/i;
 // Command sources (17.8): every command has one. Dot's own (no source, or 'dot') always show; any other source's
 // commands show and run from the bar only while its Show in bar is on for this profile (sources:list / sources:update).
@@ -383,14 +402,19 @@ async function run(raw, pick) {
   if (/^\/look\s+\S/i.test(text)) { const r = await call(dot.looks.change(text.replace(/^\/look\s+/i, ''))); echo(r.ok ? '✓ look updated · undo in Settings › Plugins' : r.message || r.error, 4000); return r; }
   const pluginCommand = pluginCmds.find(c => c.c === q);
   if (pluginCommand) { const r = await call(dot.plugins.command(pluginCommand.id, pluginCommand.c)); echo(r.ok ? '✓ ' + q : r.message || r.error); return r; }
-  const m = /^\/(ask|do)\s+(\S[\s\S]*)$/i.exec(text);
+  const m = /^\/(ask|do|lab)\s+(\S[\s\S]*)$/i.exec(text);
   if (m) return agent(m[1].toLowerCase(), m[2].trim());
   const a = WITH_ARGS.exec(text), partial = pick && pick.c !== q && pick.c.startsWith(q);   // "/space n" + Enter on "/space new"
   if (a && !partial) return BROWSER.find(b => b.c === '/' + a[1].toLowerCase()).run(a[2].trim());
   const hit = commands().find(x => x.c === q) || homeCmds.find(x => x.c === q && shownCmd(x)) || (q.startsWith('/') ? pick : null);
   if (!hit) {
-    // search-first (17.7): plain text opens an address or searches the web, never the agent; chat is /chat or the icon
-    if (!q.startsWith('/')) return go(text);
+    // Search keeps plain text as web navigation; Ask sends words to the streamed chat panel.
+    if (!q.startsWith('/')) {
+      if(!askMode||typedAddress(text))return go(text);
+      const r=await call(dot.chat.ask(text));
+      if(!r.ok)echo(errText(r),4000);
+      return r;
+    }
     const hidden = hiddenFor(q);
     if (hidden) return echo(hintOf(hidden), 4000);
     // no start page loaded yet (none open in this space): main reads one and runs the command, or says it is hidden
@@ -834,7 +858,7 @@ let shownPrompt = null, promptAt = 0;
 const PROMPT_ARM_MS = 500;
 // Pass-4 cards are labelled by the shell itself, so a name an outside agent or a page picked cannot pose as Dot.
 const KIND_TAG = { cap: 'Spend cap', login: 'Save login', mcp: 'Outside agent', key: 'API key', data: 'Dot data', takeover: 'Takeover',
-  steps: 'Step cap', checkin: 'Check-in' };
+  steps: 'Step cap', checkin: 'Check-in', lab:'Lab', 'lab-export':'Export', 'lab-widget':'Dashboard', 'lab-network':'Local network' };
 function renderPrompt() {
   const p = prompts[0] || null;
   if (!p) {
@@ -847,7 +871,7 @@ function renderPrompt() {
       if (document.activeElement === cmd) cmd.blur();
     }
     shownPrompt = p; promptAt = performance.now();
-    promptText.replaceChildren(...(KIND_TAG[p.kind] ? [el('span', 'tag', KIND_TAG[p.kind]), ' '] : []), el('b', null, p.origin), ' ' + sentence(p.text));
+    promptText.replaceChildren(...(KIND_TAG[p.kind] ? [el('span', 'tag', KIND_TAG[p.kind]), ' '] : []), ...(p.origin !== KIND_TAG[p.kind] ? [el('b', null, p.origin)] : []), ' ' + sentence(p.text));
     promptEl.dataset.kind = p.kind;
     let lead = false;
     promptChoices.replaceChildren(...p.choices.map(c => {
@@ -883,7 +907,7 @@ dot.on('prompt:ask', p => {
     safe: choices.some(c => c.id === p.safe) ? p.safe : choices[choices.length - 1].id });
   renderPrompt();
 });
-dot.on('prompt:settled', d => dropPrompt(d?.id));
+dot.on('prompt:settled', d => {if(prompts.find(p=>p.id===d?.id)?.kind==='lab'&&d.choice==='yes'){document.getElementById('agentLab').checked=true;panel.classList.add('lab-on');}dropPrompt(d?.id);});
 
 // ---------- /key: the key goes from this field straight to main, and nowhere else ----------
 function enterKeyMode() {
@@ -950,7 +974,10 @@ stopBtn.onclick = () => {
 // Setup problems say what to do in the bar instead of opening an empty panel.
 const SETUP = new Set(['no-key', 'no-model', 'no-page']);
 // kind: 'ask' | 'do' | 'tldr'
+document.getElementById('openLab').onclick=()=>call(dot.lab.open());
+document.getElementById('agentLab').onchange=e=>panel.classList.toggle('lab-on',e.target.checked);
 async function agent(kind, text) {
+  if(kind==='lab'){document.getElementById('agentLab').checked=true;panel.classList.add('lab-on');kind='do';}
   if (agentBusy) return echo(ERR.busy);
   setBusy(true);
   agentQ.textContent = kind === 'do' ? '/do ' + text : kind === 'tldr' ? '/tldr' : text;
@@ -958,7 +985,7 @@ async function agent(kind, text) {
   const wait = el('p', 'thinking'); wait.append(el('i', 'led'), kind === 'do' ? 'Working…' : kind === 'tldr' ? 'Reading…' : 'Thinking…');
   agentOut.replaceChildren(wait);
   showPanel();
-  const r = await call(kind === 'do' ? dot.agent.do(text) : kind === 'tldr' ? dot.agent.tldr() : dot.agent.ask(text));
+  const r = await call(kind === 'do' ? dot.agent.do(text,document.getElementById('agentLab').checked) : kind === 'tldr' ? dot.agent.tldr() : dot.agent.ask(text));
   setBusy(false); clearConfirm();   // main has settled any confirm by now
   agentOut.replaceChildren();
   if (!r.ok && SETUP.has(r.error)) { closePanel(); echo(errText(r), 4500); return r; }
@@ -1347,3 +1374,23 @@ function dashboardOfferCard(offer) {
 }
 async function loadDashboards(){const r=await call(dot.dashboards.list());if(r.ok){dashboardCmds=r.dashboards.map(d=>({c:'/'+d.slug,d:'Open '+d.name+' dashboard',source:'dot',run:()=>dot.dashboards.open(d.id)}));if(!menu.hidden)renderMenu();}}
 dot.on('dashboards:update',loadDashboards);dot.on('watch:picked',r=>echo(r.ok?'✓ watch added to your dashboard':r.message||'Could not save the watch',4000));loadDashboards();
+
+// Main selects a checked registry entry; the normal bar path keeps its validation and cards.
+dot.on('commands:execute', async ({ id, command }) => {
+  let result;
+  try {
+    if (command === '/tweak') {
+      openStartPanel();
+      result = { ok: true };
+    } else result = await run(command);
+    if (!result) result = { ok: true };
+  } catch {
+    result = { ok: false, error: 'command' };
+  }
+  dot.commands.result(id, result);
+});
+
+setAskMode(false, false);
+call(dot.commands.mode()).then(r => {
+  if (r.ok && !modeChanges) setAskMode(r.mode === 'ask', false);
+});

@@ -2963,3 +2963,318 @@ the visible Cursor label; interaction and layout assertions remain. README uses 
 then Undo without an update event. It also covers card actions, chart bounds, packing, literal-safe copy and native
 Escape cleanup, including a result arriving after cancellation. These are Node regressions, not fresh Electron
 or screenshot proof. The main session must rerun native e2e and screenshots on this tree.
+
+## 21. Pass 5c
+
+Pass 5c adds on-demand skills, a profile-local lab, Files and computed kit widgets. The protected repository-root
+`road.html`, `cars/`, `gallery.html` and `index.html` are unchanged. No new shortcut, commit, push, real AI call,
+real profile, vault, Keychain, 1Password or Downloads access is part of this implementation or its checks.
+
+**Accepted runtime choice:** Python runs in WebAssembly. JavaScript runs in Chromium's sandboxed V8 Web
+Worker; the owner accepted V8 instead of a Wasm JavaScript interpreter in the round-two brief. No second
+interpreter dependency was added. Native execution and the revised UI still need the main session's rerun.
+SBPL's inability to express arbitrary LAN-address denies remains the explicitly anticipated platform gap.
+
+### 21.1 Skills and the fixed request prefix
+
+`skill-format.js` validates bounded action schemas and the closed core API vocabulary. The existing package format
+gains `provides:["skill"]` and `entries.skill:{instructions:"instructions.md",apis:[...],actions:[...]}`. Each action
+has exactly `{name,description,input_schema,api}`. The instructions file must be declared, local Markdown, at most
+24 KB. The settings/art slots keep their existing format. Unknown APIs, action APIs missing from `apis`, unsafe paths,
+symlinks, excessive schemas and undeclared call input are refused. Schemas support objects with declared properties,
+arrays, primitives, enum and bounds; executable schemas, references and arbitrary validators are not supported.
+
+The starter pack includes `skill-browsing`, `skill-settings`, `skill-looks`, `skill-dashboards`, `skill-watch`,
+`skill-lab`, `skill-bookmarks-history`, `skill-logins` and `skill-commands`. Built-ins are always enabled, read from the packaged
+canonical snapshots, and read-only in both main and Settings. They cannot be patched, removed, reloaded, restored or
+replaced through a plugin action. Existing profiles acquire the new starters without reinstalling removed art.
+
+`skills.js` pins an index per conversation and exposes exactly two provider tools: `use_skill(name)` and
+`skill_call(skill,action,input)`. The small system prompt contains identity, safety and one-line skill descriptions.
+`use_skill` returns instructions and action schemas as an appended tool result; neither system nor tools changes.
+Unused instructions and public look context are absent. The looks skill's `context` action fetches that catalogue
+only when needed. Every call checks loaded state, the pinned snapshot, current enabled state, declared API,
+profile approval and action input before dispatch. Disabling/revoking a plugin takes effect in a live conversation.
+
+Owner-plugin approvals are `<P.dir>/skill-approvals.json`, atomic/0600, bound to the **whole snapshot hash** and the
+subset of declared APIs the owner selected in Settings › Skills. Installation/enabling alone grants no API access.
+An updated skill-only package has a text/schema Review skill flow before Apply; new content invalidates its grant.
+Mixed executable-art packages retain their existing sandboxed code preview. Built-in APIs continue through the
+existing guarded browser, look, widget, history, bookmark and login services. Dashboard skill actions accept checked
+kit data/recipes directly from the outer model, avoiding a nested model call while /do owns the profile lock; the
+explicit /widget and /dash commands retain their existing generators. Settings actions allow only search,
+`blocker.enabled` and `bookmarks.bar`; keys, vault reveal, caps and outside-agent approvals remain owner controls.
+
+`agent.js` routes /do through this interface. `chat-store.js` now loops over streamed tool calls in both API formats,
+records every round's provider worth, checks caps and honors Pause/See before calls. Instructions/tool transcripts
+stay in main/encrypted chat storage and are omitted from chat renderer responses. A live chat retains its fixed
+index and loaded skills between user turns. A restored chat may need to load a skill again. Chat and agent have the
+existing configurable 100-model-step cap, 30-step check-ins and +50-step continuation. A narrow compatibility path
+accepts pre-5c built-in tool names from old provider fixtures/turns, loading their owning skill; legacy chat widget requests keep the validated generator path. Those names are
+never advertised. Chat now uses `agent.browserTools`, a lazy browser session around the same `runTool` guards as
+/do: ghost tabs by default, the visible tab only when explicitly requested, site gates, secret-field refusal,
+risky-action cards and owner takeover. It binds to the page at Send, clears gates and closes its ghosts at turn end.
+
+### 21.2 Lab authority, workspace and Files
+
+The composer and agent panel have a Lab switch; `/lab <task>` runs /do with Lab on, and `/files` opens `dot://lab`.
+Chat Lab state is saved with that chat and resets for a new chat. The agent can load lab and call `request`; only
+an owner Yes enables it. A No is final for that request. Local-network authority is separate and resets per task.
+Lab cards appear in the bar and the chat/lab page, use text nodes and the existing profile-bound prompt queue;
+new page buttons retain the half-second guard. Turning chat Lab off stops that chat's active lab job.
+
+Workspaces live at `<P.dir>/Workspaces/<name>/`, default `main`, at most 32 names. `lab-workspace.js` checks every
+relative component and refuses traversal, absolute paths, symlinks, hardlinks and special files. Files opens bounded
+text/CSV/JSON/source files as text, and PNG/JPEG/GIF/WebP as data images inside Dot. HTML is text; SVG is not executed.
+Owner text editing/new files is supported. Delete uses macOS Trash; test modes substitute a profile-local fixture
+Trash. Export first asks Yes, then a native Save dialog chooses the destination; no model-supplied destination is
+accepted. File operations are refused while a job owns the profile's workspace lock.
+
+`lab.js` owns ephemeral jobs (last 40 per profile), live command output, cost, Stop all and the per-profile job lock.
+The lab panel includes Files, the command/code log and Pause/See/Hand back. It reuses `takeover.js`; before/after
+workspace filenames, sizes and hashes plus owner file actions join the bounded hand-back as untrusted metadata.
+No file contents are silently attached. Existing browser See recording is unchanged. Pause waits for an in-flight
+job to reach its bounded boundary; Stop aborts it immediately. Profile close aborts work. Computed scripts and
+manual code jobs do not make model calls or have a local execution charge.
+
+`lab-sanitize.js` masks recognized API keys, password/token fields and payment-number patterns from model-facing
+workspace results and job logs. It is defense in depth, not a universal secret detector. No host environment or
+vault-reading API is available. Owner file contents remain readable in Files, subject to the path boundary.
+
+New IPC still uses `main.handle`: profile from the unlocked sender, open window and main frame; payload profile IDs
+are ignored. Runtime workers receive none of these bridges.
+
+| Channels | Senders | Authority |
+|---|---|---|
+| `skills:list`, `skills:approve` | settings | profile API grants |
+| `lab:open`, `lab:list`, `lab:stop` | shell, chat, lab | own profile panel/jobs |
+| `lab:files/read/write/trash/export/run/widget` | lab | checked workspace operations |
+| `chat:lab` | chat | that chat's switch |
+| `prompt:list` | chat, lab | lab cards only |
+| `prompt:reply` | shell; chat/lab for lab cards only | existing one-use prompt id |
+| `takeover:*` | shell, ghosts, chat, lab | existing own-profile task guards |
+| `plugins:review-skill` | settings | pending skill text/schema preview |
+
+Events are `lab:update`, lab-only mirrored `prompt:ask/settled`, the existing chat events and `takeover:update`.
+
+### 21.3 Code renderer and offline Python
+
+`lab-code.js` creates a fresh memory-only session and disposable renderer/worker per job. It has `sandbox:true`,
+`contextIsolation:true`, `nodeIntegration:false`, no preload, no Node in workers, no popups, navigation, downloads,
+webviews or permissions. The `dot-lab://runtime/` handler serves an exact allowlist of bundled bytes, never arbitrary
+paths. Main supplies a bounded workspace snapshot; the worker returns checked files/JSON. Only successful jobs write
+back. There is no privileged renderer IPC, host filesystem mount or model-generated HTML.
+
+JavaScript uses async function bodies with `workspace.read`, `workspace.write`, `workspace.list`, `console.log` and
+a JSON return value. Python uses a virtual `/workspace`, standard library imports and a final expression. Its virtual
+filesystem may also contain Python's own runtime files; these are memory-only, never the owner's filesystem. Only
+`/workspace` output is eligible for persistence. Each job has a fresh memory session; files persist between jobs.
+
+Pyodide **0.29.3**, including CPython 3.13.2, is pinned and vendored in `lab-runtime/pyodide` (about 12 MB). This is the
+only added runtime dependency. It supplies Python without invoking a host interpreter or requiring an install.
+`provenance.json` records the npm archive SHA-512, source URL and individual SHA-256 hashes; main verifies those hashes
+before execution and the worker checks the runtime version. MPL and Python licenses are included. The upstream
+lock metadata has an older development-version label; the actual runtime reports 0.29.3 and its bytes are unchanged.
+Core loading uses the local custom origin; there is no CDN fallback or package installer. See the upstream
+[Pyodide usage contract](https://pyodide.org/en/stable/usage/index.html).
+
+Limits: 30 seconds wall time including startup; 64 KB output/result; 2 MB per bridged file, 8 MB/128 visible files
+per workspace snapshot. Pyodide's factory receives an imported WebAssembly.Memory capped at 256 MiB and verifies
+that the module actually uses it. A 250 ms main-process watchdog uses Electron 45's `app.getAppMetrics()`, matches
+`wc.getOSProcessId()` and converts `memory.workingSetSize` from KB to bytes; it kills a renderer above 384 MiB. A runaway or
+aborted worker is ended by crashing/closing its disposable renderer. JavaScript allocation control is a watchdog,
+not a hard V8 heap quota; an allocation spike can precede a sample. Native renderer isolation/termination and actual
+resident-memory behavior remain to be verified by the main session.
+
+The renderer request filter allows public HTTP(S)/WS(S), checks normalized literal addresses and all DNS answers,
+and blocks loopback, private IPv4, link-local, ULA, mapped IPv4, local names, file URLs and non-web protocols by
+default. A separate Yes allows local web endpoints for that task. DNS checking precedes Chromium's own connection;
+this does not pin the subsequent DNS resolution against rebinding. No claim of a kernel LAN firewall is made.
+
+### 21.4 Command layer
+
+`lab-sandbox.js` launches **only** `/usr/bin/sandbox-exec`; unavailable or failed sandbox/limit setup fails closed.
+SBPL denies by default, then imports Apple's `system.sb` for dyld/libSystem startup. Explicit rules preserve
+workspace-only writes, Keychain-file denial, loopback denial and unix-socket denial (except the exact system DNS socket) after that import. Read access is limited to `/usr`, `/bin`, `/sbin`, `/System`, `/Library`, `/opt/homebrew`,
+`/usr/local` (including the standard Xcode CLT locations), resolver/random devices, shell-selection paths `/private/var/select` and `/var/select`, SSL configuration/certs
+under `/private/etc/ssl` and `/etc/ssl`, public system roots under `/System/Library/Keychains`, timezone/localtime
+paths and the job workspace. Xcode shim lookup may read the exact `/private/var/db/xcode_select_link` and
+`/var/db/xcode_select_link` aliases and system `xcrun_db`; `/Library/Developer`, `/Applications/Xcode.app` and
+anchored `/Applications/Xcode-*.app` bundles permit read/mapping only. No general Applications or home-directory
+data grant is added. No owner Keychain gets a data grant.
+Ancestor directories have metadata-only access, not enumeration or data reads. Writes are limited to the job
+workspace and `/dev/null`. The owner's home, Dot data, vault, SSH/config/Library and MCP socket get no data grant.
+
+The environment is freshly constructed: PATH, HOME, TMPDIR, LANG, LC_CTYPE, LC_MESSAGES and SHELL, plus private
+`CFFIXED_USER_HOME`/`XDG_CACHE_HOME` paths and the documented `xcrun_nocache=1` flag, plus a random per-job
+`DOT_LAB_JOB` marker. The marker carries no host data or authority. HOME and private tmp are
+inside the job workspace; Foundation and XDG cache paths also point there. xcrun bypasses host cache lookup
+and may refresh only within the private HOME/TMPDIR; host cache writes still fail closed. `LC_MESSAGES=C` makes
+fork diagnostics stable. No inherited key/token, proxy, agent socket, DYLD, NODE_OPTIONS or host credential is
+forwarded. Shell setup fails on a rejected limit: hard CPU 10 seconds, 8 MiB per output file, 128 descriptors and a
+per-user process ceiling equal to the initial owner process count plus 32. The process ceiling is per UID, not a
+private cgroup. A 100 ms process/RSS census additionally kills an observed tree above 32 processes or 384 MiB;
+wall timeout is 30 seconds, output cap 64 KB. `lab-processes.js` reads the own-UID process table (PID, PPID, process group, session, start time, RSS and launch
+environment), records identities, follows descendant links and identifies reparented processes by the random
+job marker or a workspace cwd from NUL-delimited lsof records. Environment/cwd census bytes are never exposed
+in model output or logs. Stop kills the verified original group and every identified PID. Root exit starts cleanup
+even if a detached child still holds stdout open. Three consecutive quiet sweeps are required before releasing
+the command lease. Failed observation/stragglers fail closed; a background reaper keeps sweeping and new jobs are
+refused while stragglers remain. Start-time matching avoids killing an unrelated process that reused a PID.
+
+`lab-command.js` gives each command a **private copy** inside the workspace's hidden job area, not the directory used
+by the privileged file bridge. On completion it renames that directory to a sealed path outside the child's SBPL
+write grant, validates every output, checks for concurrent owner changes, then swaps a separately constructed clean
+workspace into place. Failed/stopped/invalid commands retain previous files. Symlinks/links are never adopted.
+A private journal restores the previous folder after an interrupted swap. This namespace separation prevents a
+command from racing the main file bridge's path checks, independently of the supervisor's cleanup.
+
+Public network is on. SBPL explicitly denies localhost outbound IP and unix sockets, then allows outbound to
+exactly `/private/var/run/mDNSResponder` for macOS DNS. The existing `com.apple.dnssd.service` Mach lookup remains
+available. Every other unix socket, including Dot MCP, stays denied. The local-network card removes the localhost
+denial for this task; it adds no unix-socket authority.
+macOS SBPL's address vocabulary cannot reliably encode the arbitrary IPv4/IPv6/CIDR deny list. Thus raw command
+connections to LAN/link-local addresses are **not guaranteed blocked**, unlike the renderer URL filter. Arbitrary
+IP filtering would need a stronger native execution boundary. Repeated process sweeps now cover double-fork/setsid
+and environment-scrubbed processes that retain a workspace cwd. This is still polling, not a kernel job container:
+a deliberately evasive child that removes its marker, leaves the workspace and reparents entirely between samples
+can evade identification. The new native probes exercise ordinary detached and scrubbed-environment cases; passing
+them must not be described as a proof against every malicious daemonization technique. The sealed namespace remains
+an independent write boundary. Apple's XNU rejects recursive kqueue process tracking flags
+([source](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_event.c)).
+
+### 21.5 Computed widgets and review fixes
+
+A computed widget retains its ordinary kit `type` (`stat/chart/table/list`) and adds
+`computed:{workspace,script,layer,digest}` plus the existing schedule/runtime. It is marked Computed in the UI.
+The lab card must get Yes before creating it; the primary script hash is the authority. Changed scripts need a new
+approval. Dashboard drafts and AI widget/dashboard output cannot invent or modify this authority. Refresh runs the
+script, validates its returned JSON through `widget-kit.data`, retains last good data on error and records the check
+time. Commands return JSON on stdout; JavaScript/Python return a JSON value. Input data files may change normally.
+
+The existing one-at-a-time widget scheduler handles computed jobs: manual or 15–1440 minutes, only while the profile
+window is open; Pause all, close and abort prevent late application. The default schedule shown by Files is Manual
+only. There is no helper or closed-app backlog. Local execution has $0 scheduled model cost; agent reasoning stays
+in the existing usage ledger/cap gate. Primary-script approval does not grant host access or local-network authority.
+
+Search engine reads **Custom**. Kit clock formatting and date/time presentation use the owner's default Intl locale;
+watch/card/settings timestamps retain locale defaults. New controls use sentence case without introduction lines.
+
+### 21.6 Verification, context size and native handoff
+
+`npm run check` includes `test/pass5c.js` in addition to all previous checks. The 172 new assertions use throwaway
+profiles, fake providers/commands, the production worker and real local Pyodide under plain Node. They cover fixed
+tools/prefixes, load-before-call, both streamed provider formats and multi-turn retention, read-only starters,
+undeclared/revoked/plugin-profile APIs, Files isolation and hostile paths/links, environment/network rules, consent,
+secret masking, kill/lock behavior, real offline Python, output limits, computed Yes/No/hash/last-good/open-only,
+sealed command adoption, concurrent owner edits and interrupted-swap recovery. No Electron or sandbox-exec was run
+by the builder. Passing these checks does not establish kernel or native UI behavior.
+
+`test/context-before5c.json` freezes the original 59dd1c8 system/tool definitions. `test/context-size.js` compares the
+same compact serialized Anthropic request shapes with default starters, no attached page, no HTTP headers/keys and
+no owner skills. The plain chat is Hello; /do is an empty ghost requesting a headline. This is **UTF-8 request bytes**,
+not provider-reported tokens or a claim about cache-hit rate:
+
+| Request | Before (5b) | After (5c) | Reduction |
+|---|---:|---:|---:|
+| Plain chat | 2,244 | 1,572 | 29.9% |
+| /do | 5,461 | 1,723 | 68.4% |
+
+`test/e2e5c.js` extends the native harness with sender/profile guards, actual renderer/Python jobs, private network
+refusals, runaway code termination, Files/Trash, consent cards, computed authority and native refresh, /do skill calls,
+a real fake-SSE chat skill loop and Settings. Existing behavior assertions remain; the old advertised-tool assertion
+now expects the two skill tools and screenshot count now expects 56. The shared fake provider recognizes the fixed
+non-streaming agent interface separately from streaming chat.
+
+`shot.js` adds seven first-size scenes: `45-chat-lab`, `46-lab-panel`, `47-lab-files`, `48-use-lab`,
+`49-computed-widget`, `50-skills-settings`, `51-ask-bar` (56 total PNGs). The main session must run, outside this sandbox:
+
+```sh
+cd app
+npm run smoke
+npx electron e2e.js
+npm run shot -- /private/tmp/dot-pass5c-round2-shots
+node test/lab-native-probes.js --native
+```
+
+The last command runs the production sandbox-exec path against **fixture** home/SSH/Library/Dot/vault folders,
+never the owner's real ones. Exact probes are defined there: `printf lab-ready`; `cat` each forbidden fixture;
+outside redirection; symlink escape; `env` with a fake inherited key; workspace write/read; `nc -z -G 1 127.0.0.1
+<fixture-port>` before/after local permission; `nc -w 1 -U <fixture-dot-mcp.sock>`; `yes endless`; a busy loop with
+200 ms timeout; an 80-child bounded fork stressor with 500 ms timeout; a delayed descendant write after Stop;
+two double-fork/setsid jobs with closed pipes (one clears its environment), cwd/shell startup,
+`curl https://example.com`, Python urllib HTTPS, and `nc -z -G 1 192.168.0.1 9`. The last is reported as an **informational known-gap probe**, not a passing LAN
+firewall assertion. Review its actual result. Verify SBPL syntax and limit behavior, DNS/public egress, all process
+cleanup, Pause/See workspace hand-backs, actual save-picker export and every new screenshot. Retain native failures
+for follow-up; do not weaken the assertions or claim the original 643 e2e checks passed on this tree yet.
+
+Changed-file map: core `agent.js`, `chat-store.js`, `main.js`, `paths.js`, `tabs.js`, `takeover.js`, `looks.js`;
+plugins `plugin-format.js`, `plugins.js`, `skills.js`, `skill-format.js` and all nine `plugin-starters/skill-*/`
+manifest/instructions pairs; lab `lab.js`, `lab-workspace.js`, `lab-sandbox.js`, `lab-command.js`, `lab-code.js`,
+`lab-processes.js`, `lab-sanitize.js`, `lab-runtime/{runner.html,runner.js,worker.js,provenance.json,pyodide/*}`; UI
+`shell/{index.html,shell.js,shell.css}`, `preload-shell.js`, `pages/{chat.html,chat.js,chat.css,preload-chat.js,
+settings.html,settings.css,settings.js,preload-internal.js,plugins-settings.js,skills-settings.js,lab.html,lab.js,lab.css,
+preload-lab.js,dashboard.js,widgets-settings.js}`; widgets `widget-kit.js`, `widget-service.js`, `dashboards.js`;
+checks `package.json`, `e2e.js`, `shot.js`, `test/{pass5b.js,real-keys.js,pass5c.js,e2e5c.js,lab-native-probes.js,
+pass5c-round2.js,pass5c-native-followup.js,context-size.js,context-before5c.json}`; commands `command-list.js`, `command-sources.js`, `start-page.js`; docs `README.md`, `ARCHITECTURE.md`.
+
+### 21.7 Round-two commands, Ask mode and native review
+
+`command-list.js` is the shared metadata for the bar's built-ins and `command-sources.js` is also the model command
+registry. The read-only commands skill supplies `index` and `run`. Index includes all core, dashboard and enabled
+plugin/skill commands, plus the start page's exact command list regardless of Show in bar. Running a hidden command
+does not flip its visibility preference. Source IDs disambiguate duplicate names. The checked source runs exact
+commands through its existing implementation; built-ins go through a profile-bound request/result bridge to the
+trusted shell, using its normal slash handler. Only that profile's shell can settle the one-use request ID.
+`/key`, `/key clear`, `/import`, their arguments and secret-looking text are refused before routing; listing them
+marks them owner-only. Changes have the existing prompt-queue Yes/No cards, abort checks and a per-goal decline lock.
+The model cannot approve the cards itself.
+
+The small leading Search/Ask icon switches plain words between existing search/navigation and streamed chat.
+Search is the default; the choice is saved per profile in `bar-mode.json` and remains until toggled. Ask has an
+accent icon, `aria-pressed=true` and the placeholder **Ask Dot…**. Explicit web addresses still navigate, and slash
+menus/handlers work in both modes. There is no shortcut. `chat:bar` is shell-only and key-guarded; main opens/waits
+for the dock and the chat store continues its bar conversation with the selected provider/model. Chat's normal
+stream, tools, spending checks and Stop control handle the reply. The original page is bound before any command
+switches tabs. `bar:mode` and `commands:result` are shell-only; they grant no general IPC dispatch capability.
+
+Visual follow-up: the screenshot compositor now includes/fits the chat layer (the old scene captured an empty
+right-hand area); Lab has a compact composer and list, no duplicate running-Lab task row, disabled idle Stop all,
+inline file sizes, a visible creation form beside the editor and a viewport-sized editor with reachable actions.
+Consent is captured in chat with Lab off; the bar no longer repeats “Lab Lab”. Computed stats only compare against
+an actual successful previous result (`runtime.hasValue`), and their controls say Schedule. Skills use display
+names and compact access rows; Settings numbering is sequential with About last. All handwritten new 5c JavaScript
+and runtime wrappers are formatted as readable multiline functions; vendored runtime bytes are unchanged.
+
+The main session reported the original 5c tree: Node/smoke/55-shot runs passed, native e2e **673 passed / 2 failed**
+(sandbox startup and uncaught memory-watchdog errors), and standalone sandbox probes exited 1. Those are prior-tree
+results. This round fixes those code paths, adds process cleanup probes and Ask/command e2e assertions, and prepares
+56 screenshots. The builder ran only Node checks, not Electron, sandbox-exec, the HTTPS native probes or a new native
+visual review. A main-session rerun is required before calling the revised tree natively verified.
+
+### 21.8 Second native run follow-up
+
+The main session reported Node/smoke success and 56 generated screenshots, native e2e **705 passed / 5 failed**,
+and native sandbox probes **20/23 passed**. The denies, timeout/output handling and detached-process reaping held.
+These are results for the prior tree, not proof of this follow-up. The updated builder checks remain Node-only.
+
+The Search-mode assertion inspected a placeholder that can temporarily carry feedback; it now waits for normal
+feedback expiry, still asserts the exact Search mode/icon/placeholder, and logs their state. The Ask browsing
+transcript showed “Ghost tabs are unavailable”: an earlier native fixture left `agent.setGhost(false)` active.
+The 5c fixture explicitly enables real ghosts and restores the previous override in `finally`; the test hook now
+returns its previous value for scoped restoration. The actual command/page assertions are retained, with concise
+failure details. The reviewed Ask screenshot has the intended accent icon and visible dock, but carried the prior
+consent draft and an unconfigured Free-mode picker. Scene 51 now clears that draft, selects the existing local fake
+provider/model, shows the **Ask Dot…** placeholder and restores its temporary settings afterward. No live provider
+is used.
+
+DNS now has the exact resolver-socket exception described above; unix/MCP denials remain in place. Xcode selection,
+read-only toolchain paths, private cache environment and mapping grants let the system python3 shim reach its actual
+interpreter without owner-home access. These paths and the documented xcrun flag were checked against local Apple
+service metadata and tool manuals; actual sandbox execution and HTTPS still need the main-session rerun.
+
+The command supervisor retains sampled per-UID ceiling evidence and peak job size across cleanup. A nonzero exit
+with a fatal fork/posix_spawn resource diagnostic is `process-limit`; a silent exit 128 requires sampled UID-ceiling
+evidence. An ordinary `exit 128` is not blindly relabelled. Classification occurs after the normal repeated tree
+cleanup; the native fork probe requires a released lease and records bounded output for diagnosis. The main
+session’s TCP/unix fixture socket error handlers are preserved, including their ECONNRESET handling.

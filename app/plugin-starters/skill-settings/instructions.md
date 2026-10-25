@@ -1,0 +1,1 @@
+Use only the settings the owner requested. AI provider keys, vault, privacy, spending caps and outside-agent permissions cannot be changed through this skill. Supported keys: search, blocker.enabled, bookmarks.bar. Use the existing validation.

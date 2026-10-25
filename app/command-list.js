@@ -1,0 +1,161 @@
+// Shared names and help for the bar and the model's command index.
+'use strict';
+const DotCommands = Object.freeze([
+  {
+    c: '/new',
+    d: 'Open a new tab'
+  },
+  {
+    c: '/close',
+    d: 'Close this tab',
+    changes: true
+  },
+  {
+    c: '/reload',
+    d: 'Reload this page'
+  },
+  {
+    c: '/home',
+    d: 'Back to the start page'
+  },
+  {
+    c: '/watch',
+    d: 'Pick a page value to watch',
+    opt: 'note'
+  },
+  {
+    c: '/widget',
+    d: 'Create an AI widget',
+    arg: 'idea',
+    changes: true
+  },
+  {
+    c: '/dash',
+    d: 'Build a dashboard with AI',
+    arg: 'goal',
+    changes: true
+  },
+  {
+    c: '/dash new',
+    d: 'Create an empty dashboard',
+    arg: 'name',
+    changes: true
+  },
+  {
+    c: '/look',
+    d: 'Change the look',
+    arg: 'change',
+    changes: true
+  },
+  {
+    c: '/ask',
+    d: 'Ask about this page',
+    arg: 'question'
+  },
+  {
+    c: '/do',
+    d: 'Run a task',
+    arg: 'task'
+  },
+  {
+    c: '/lab',
+    d: 'Run a lab task',
+    arg: 'task'
+  },
+  {
+    c: '/files',
+    d: 'Open workspace files'
+  },
+  {
+    c: '/tldr',
+    d: 'Summarize this page'
+  },
+  {
+    c: '/history',
+    d: 'Search history',
+    opt: 'text'
+  },
+  {
+    c: '/downloads',
+    d: 'Show downloads'
+  },
+  {
+    c: '/space',
+    d: 'Switch space',
+    opt: 'name'
+  },
+  {
+    c: '/space new',
+    d: 'Add a space to this profile',
+    arg: 'name',
+    changes: true
+  },
+  {
+    c: '/space rename',
+    d: 'Rename the current space',
+    arg: 'name',
+    changes: true
+  },
+  {
+    c: '/block',
+    d: 'Toggle blocking for this site',
+    changes: true
+  },
+  {
+    c: '/model',
+    d: 'Choose the AI provider and model',
+    opt: 'provider model',
+    changes: true
+  },
+  {
+    c: '/key',
+    d: 'Add or replace the API key for the current provider',
+    secret: true
+  },
+  {
+    c: '/key clear',
+    d: 'Remove the API key',
+    secret: true
+  },
+  {
+    c: '/mode',
+    d: 'Choose Free or Paid mode',
+    opt: 'free|paid',
+    changes: true
+  },
+  {
+    c: '/chat',
+    d: 'Chat beside this page'
+  },
+  {
+    c: '/ghosts',
+    d: 'Open ghost tabs'
+  },
+  {
+    c: '/pause',
+    d: 'Pause and take control'
+  },
+  {
+    c: '/see',
+    d: 'Pause and record actions'
+  },
+  {
+    c: '/usage',
+    d: 'Show AI spending'
+  },
+  {
+    c: '/bookmarks',
+    d: 'Open bookmarks',
+    opt: 'text'
+  },
+  {
+    c: '/import',
+    d: 'Import browser data',
+    secret: true
+  },
+  {
+    c: '/settings',
+    d: 'Open settings'
+  }
+]);
+if (typeof module !== 'undefined') module.exports = DotCommands;

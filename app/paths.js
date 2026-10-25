@@ -12,6 +12,8 @@ module.exports = {
   PACKAGED, APP_DIR, SITE_DIR, PAGES_DIR,
   HOME_FILE: path.join(SITE_DIR, 'road.html'),
   SETTINGS_FILE: path.join(PAGES_DIR, 'settings.html'),
+  LAB_FILE: path.join(PAGES_DIR,'lab.html'),
+  PRELOAD_LAB: path.join(PAGES_DIR,'preload-lab.js'),
   DASHBOARD_FILE: path.join(PAGES_DIR, 'dashboard.html'),
   PRELOAD_DASHBOARD: path.join(PAGES_DIR, 'preload-dashboard.js'),
   ERROR_FILE: path.join(PAGES_DIR, 'error.html'),

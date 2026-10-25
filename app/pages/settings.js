@@ -17,7 +17,7 @@ const ENGINES = [
   ['google', 'Google', 'google.com'],
   ['brave', 'Brave', 'search.brave.com'],
   ['kagi', 'Kagi', 'kagi.com'],
-  ['custom', 'custom', 'Your own URL']
+  ['custom', 'Custom', 'Your own URL']
 ];
 const PERM_NAMES = { camera: 'camera', microphone: 'microphone', geolocation: 'location', notifications: 'notifications',
   'clipboard-read': 'clipboard', midi: 'MIDI', 'display-capture': 'screen' };

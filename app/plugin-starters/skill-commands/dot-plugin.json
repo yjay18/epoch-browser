@@ -1,0 +1,57 @@
+{
+  "id": "skill-commands",
+  "name": "Commands",
+  "version": "1.0.0",
+  "author": "Dot",
+  "description": "Find and run any browser, dashboard or plugin command",
+  "provides": [
+    "skill"
+  ],
+  "entries": {
+    "skill": {
+      "instructions": "instructions.md",
+      "apis": [
+        "commands.index",
+        "commands.run"
+      ],
+      "actions": [
+        {
+          "name": "index",
+          "description": "List every command, including commands hidden from the bar.",
+          "api": "commands.index",
+          "input_schema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "run",
+          "description": "Run an indexed command. Changes ask the owner; secret commands are refused.",
+          "api": "commands.run",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "source": {
+                "type": "string",
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
+  },
+  "assets": [],
+  "settings": {},
+  "capabilities": []
+}

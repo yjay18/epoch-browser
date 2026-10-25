@@ -115,7 +115,7 @@ function brain({ system, userText, results, hasTools }) {
 const flatText = c => (typeof c === 'string' ? c : Array.isArray(c) ? c.map(b => (b && b.type === 'text' ? b.text : '')).join('\n') : '');
 // Chat also advertises change_look. Only a declared read_page tool permits the fixture browser-agent route;
 // the fake must never invent browser calls for a chat that cannot execute them (Anthropic or OpenAI format).
-const hasBrowserTools = body => (body.tools || []).some(t => (t.name || t.function?.name) === 'read_page');
+const hasBrowserTools = body => (body.tools || []).some(t => (t.name || t.function?.name) === 'read_page') || !body.stream && (body.tools||[]).some(t=>(t.name||t.function?.name)==='skill_call');
 
 /**
  * Start the fake APIs on 127.0.0.1. Any path ending in /messages answers as Anthropic (needs x-api-key or Bearer),

@@ -1,5 +1,5 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
-// eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a scenes and seven pass-5b scenes (49 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a scenes and seven pass-5b scenes and seven pass-5c scenes (56 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -446,6 +446,183 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }finally{WS.close(profile);host.endTransition(profile);Object.assign(looks.data,saved);looks.save();require('./looks').refresh(profile);if(tab)tabs.close(tab);tabs.activate(web);}
   }
 
+  async function pass5c(p, web) {
+    const lab = require('./lab'),
+      LW = require('./lab-workspace'),
+      D = require('./dashboards'),
+      host = require('./plugin-host'),
+      settings = require('./settings-store').of(profile),
+      providers = require('./providers'),
+      savedAI = settings.get('ai');
+    let tab, set;
+    try {
+      setDock(true);
+      const dock = dockView();
+      await fit(dock.webContents, dock.getBounds());
+      const webWC = tabs.wcOf(web);
+      await fit(webWC, tabs.viewOf(web).getBounds());
+      await until(
+        'chat lab',
+        () =>
+          dock &&
+          !dock.webContents.isLoading() &&
+          dock.webContents.executeJavaScript(`!!document.getElementById('lab')`)
+      );
+      await dock.webContents.executeJavaScript(
+        `document.getElementById('lab').checked=true;document.body.classList.add('lab-on');document.getElementById('input').value='Analyze the weekly totals';true`
+      );
+      await sleep(SETTLE_MS);
+      await shoot(p + '45-chat-lab', [dock]);
+      await unfit(webWC);
+      setDock(false);
+      const workspace = LW.folder(profile, 'weekly');
+      LW.write(
+        workspace,
+        'report.csv',
+        'Week,Orders\nMonday,12\nTuesday,18\nWednesday,23\nThursday,17\nFriday,24'
+      );
+      LW.write(
+        workspace,
+        'total.js',
+        'const rows=(await workspace.read("report.csv")).split("\\n").slice(1);return {value:rows.reduce((sum,row)=>sum+Number(row.split(",")[1]),0),label:"Orders this week"};'
+      );
+      await lab.run(
+        profile,
+        {
+          workspace: 'weekly',
+          layer: 'javascript',
+          code: 'console.log("Five rows analyzed");return {value:94,label:"Orders this week"};'
+        },
+        { lab: true }
+      );
+      tab = tabs.openInternal('lab');
+      const wc = tabs.wcOf(tab),
+        L = js => wc.executeJavaScript(js);
+      await until('lab panel', () => !wc.isLoading() && L(`document.getElementById('jobs').children.length>0`));
+      await L(`document.getElementById('workspace').value='weekly';true`);
+      const running = lab.run(
+        profile,
+        {
+          workspace: 'weekly',
+          layer: 'javascript',
+          code: 'await new Promise(resolve=>setTimeout(resolve,4000));return {value:94};'
+        },
+        { lab: true }
+      );
+      await until('running lab job', () =>
+        L(`document.getElementById('jobs').textContent.includes('running')`)
+      );
+      await sleep(SETTLE_MS);
+      await shoot(p + '46-lab-panel');
+      lab.stop(profile);
+      await running;
+      await L(`document.getElementById('filesTab').click();true`);
+      await until('lab files', () => L(`document.getElementById('files').textContent.includes('report.csv')`));
+      await L(`open('report.csv')`);
+      await sleep(SETTLE_MS);
+      await shoot(p + '47-lab-files');
+      tabs.activate(web);
+      setDock(true);
+      await fit(dock.webContents, dock.getBounds());
+      await fit(webWC, tabs.viewOf(web).getBounds());
+      await dock.webContents.executeJavaScript(
+        `newChat();document.getElementById('input').value='Analyze report.csv';true`
+      );
+      const consent = prompt(
+        {
+          kind: 'lab',
+          origin: 'Lab',
+          text: 'Use the lab for this?',
+          choices: [
+            { id: 'yes', label: 'Yes' },
+            { id: 'no', label: 'No' }
+          ],
+          safe: 'no'
+        },
+        { timeoutMs: 0 }
+      );
+      await until('lab card', () =>
+        dock.webContents.executeJavaScript(
+          `document.getElementById('log').textContent.includes('Use the lab for this?')`
+        )
+      );
+      await sleep(SETTLE_MS);
+      await shoot(p + '48-use-lab', [dock]);
+      for (const q of require('./profiles').windowOf(profile).prompts.values())
+        if (q.ask.kind === 'lab') q.finish('no');
+      await consent;
+      await unfit(webWC);
+      setDock(false);
+      const d = D.of(profile).create('Workspace totals');
+      D.open(profile, d.id);
+      host.endTransition(profile);
+      const widget = await lab.computed(
+        profile,
+        {
+          workspace: 'weekly',
+          script: 'total.js',
+          layer: 'javascript',
+          type: 'stat',
+          title: 'Weekly orders',
+          schedule: 0
+        },
+        { lab: true, prompt: async () => 'yes' }
+      );
+      await require('./widget-service').refresh(profile, widget.widget.id);
+      const db = tabs.wcOf(tabs.activeId());
+      await until(
+        'computed widget',
+        () =>
+          !db.isLoading() &&
+          db.executeJavaScript(`document.querySelector('.widget-card')?.textContent.includes('94')`)
+      );
+      await sleep(SETTLE_MS);
+      await shoot(p + '49-computed-widget');
+      set = tabs.openSettings();
+      const sw = tabs.wcOf(set);
+      await until(
+        'skills settings',
+        () => !sw.isLoading() && sw.executeJavaScript(`document.getElementById('skillList').children.length>=8`)
+      );
+      await sw.executeJavaScript(`document.getElementById('s-skills').scrollIntoView();true`);
+      await sleep(SETTLE_MS);
+      await shoot(p + '50-skills-settings');
+      tabs.activate(web);
+      setDock(true);
+      await fit(dock.webContents, dock.getBounds());
+      await fit(webWC, tabs.viewOf(web).getBounds());
+      // Use the local fake's existing model list/key; no stale consent draft or unconfigured picker in this scene.
+      providers._setBase('openrouter', { baseUrl: url + 'v1' });
+      providers.setMode(profile, 'paid');
+      await dock.webContents.executeJavaScript(
+        `(async()=>{await dotChat.ai.setModel('openrouter','dot-demo');S.provider='';await loadModels();newChat();document.getElementById('input').value='';autosize();status('');return true;})()`
+      );
+      await until('Ask scene model', () =>
+        dock.webContents.executeJavaScript(
+          `S.provider==='openrouter'&&S.model==='dot-demo'&&!S.busy&&document.getElementById('input').value===''&&document.getElementById('other').hidden&&!document.getElementById('status').textContent`
+        )
+      );
+      await swc.executeJavaScript(`setAskMode(true);document.getElementById('cmd').value='';true`);
+      await until('Ask mode placeholder', () =>
+        S(`askMode&&document.getElementById('cmd').placeholder==='Ask Dot…'`)
+      );
+      await sleep(SETTLE_MS);
+      await shoot(p + '51-ask-bar', [dock]);
+      await swc.executeJavaScript(`setAskMode(false);document.getElementById('cmd').value='';true`);
+      await unfit(webWC);
+      await unfit(dock.webContents);
+    } finally {
+      lab.close(profile);
+      providers._setBase('openrouter', null);
+      settings.set('ai', savedAI);
+      host.endTransition(profile);
+      if (tab) tabs.close(tab);
+      if (set) tabs.close(set);
+      setDock(false);
+      tabs.activate(web);
+    }
+  }
+
   const server = http.createServer((req, res) => {
     if(req.url==='/widget-art.svg'){res.setHeader('content-type','image/svg+xml');res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 90"><defs><pattern id="d" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.5" fill="%23ff6a2b"/></pattern></defs><rect width="240" height="90" fill="url(%23d)"/></svg>'.replaceAll('%23','#'));return;}
     // pass-4 chat fake: a model list with prices and a streaming OpenAI-compatible reply (markdown with a code block)
@@ -548,7 +725,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); }
       tabs.close(web);
     }
     return { scale, files };

@@ -49,9 +49,10 @@ function scan() {
 }
 function init(root, { starters = true } = {}) {
   library = path.join(root, 'Shared', 'plugins'); fs.mkdirSync(library, { recursive: true, mode: 0o700 });
-  if (starters) seed(); scan();
+  if (starters) { seed(); for(const name of require('./skills').BUILTINS){ const id='skill-'+name,dest=path.join(library,id); if(!fs.existsSync(dest))fs.cpSync(path.join(__dirname,'plugin-starters',id),dest,{recursive:true}); } } scan();
 }
 function reload(id) {
+  if(require('./skills').builtin(id))F.error('built-in skills are read-only');
   const item = entries.get(id); if (!item) F.error('plugin not found');
   const s = F.snapshot(item.source || item.dir); if (s.manifest.id !== id) F.error('plugin id cannot change on reload');
   item.snapshot = s; delete item.error;
@@ -103,8 +104,9 @@ function create(c) {
     const item = entries.get(id); if (!item?.snapshot) F.error(item?.error || 'plugin not found');
     if (!Object.hasOwn(data.plugins, id)) {
       const legacy = id === 'road' ? readJson(path.join(c.userData, 'start-page.json'), 65536) : null;
-      data.plugins[id] = { enabled: ['dot-dark', 'dot-light', 'road', 'fade', 'dot-dissolve'].includes(id), showInBar: legacy?.showInBar === true, interactive: true, sound: false, settings: F.plain(legacy?.prefs) ? Object.fromEntries(Object.entries(legacy.prefs).filter(([,v]) => v !== null)) : {} };
+      data.plugins[id] = { enabled: require('./skills').builtin(id) || ['dot-dark', 'dot-light', 'road', 'fade', 'dot-dissolve'].includes(id), showInBar: legacy?.showInBar === true, interactive: true, sound: false, settings: F.plain(legacy?.prefs) ? Object.fromEntries(Object.entries(legacy.prefs).filter(([,v]) => v !== null)) : {} };
     }
+    if(require('./skills').builtin(id))data.plugins[id].enabled=true;
     const s = data.plugins[id], schema = current(id).manifest.settings;
     s.settings = Object.fromEntries(Object.entries(schema).map(([k, def]) => { try { return [k, F.setting(def, s.settings[k] ?? def.default)]; } catch { return [k, def.default]; } }));
     return s;
@@ -129,7 +131,7 @@ function create(c) {
     return edits.get(id);
   }
   function persist(id) { writePrivate(path.join(editDir, id + '.json'), JSON.stringify(edit(id))); save(); }
-  function current(id) { const e = edit(id); return e.versions.at(-1)?.snapshot || entries.get(id)?.snapshot || F.error('plugin not found'); }
+  function current(id) { if(require('./skills').builtin(id))return F.snapshot(path.join(__dirname,'plugin-starters',id)); const e = edit(id); return e.versions.at(-1)?.snapshot || entries.get(id)?.snapshot || F.error('plugin not found'); }
   function record(id, snapshot, label) {
     F.validateSnapshot(snapshot); if (snapshot.manifest.id !== id) F.error('patch cannot change plugin id');
     const e = edit(id); e.undoTarget = null; e.versions.push({ id: crypto.randomUUID(), at: Date.now(), label: String(label).slice(0, 80), snapshot: copy(snapshot) }); e.versions = e.versions.slice(-N); persist(id);
@@ -147,10 +149,11 @@ function create(c) {
     return [...entries].map(([id, item]) => {
       if (!item.snapshot) return { id, error: item.error, name: id };
       sync(id); const s = state(id), m = current(id).manifest, e = edit(id);
-      return { ...m, ...copy(s), settingsSchema: copy(m.settings), dev: item.dev, error: item.error, pending: !!e.pending, versions: e.versions.map(({ snapshot, ...v }) => ({ ...v, version: snapshot.manifest.version })) };
+      return { ...m, readOnly:require('./skills').builtin(id), ...copy(s), settingsSchema: copy(m.settings), dev: item.dev, error: item.error, pending: !!e.pending, versions: e.versions.map(({ snapshot, ...v }) => ({ ...v, version: snapshot.manifest.version })) };
     });
   }
   function set(id, patch, { fromRoad = false } = {}) {
+    if(require('./skills').builtin(id))F.error('built-in skills are read-only');
     const s = state(id); if (!F.plain(patch)) F.error('invalid plugin options');
     const next = copy(s);
     for (const [k, v] of Object.entries(patch)) {
@@ -173,6 +176,7 @@ function create(c) {
   function configure(patch) { const valid = options(patch); for(const kind of ['theme','background'])if(valid[kind]&&!current(valid[kind]).manifest.provides.includes(kind))F.error('apply the pending plugin version before selecting this slot'); data.lookVersions.push({id:crypto.randomUUID(),at:Date.now(),options:coreOptions()}); data.lookVersions=data.lookVersions.slice(-N); Object.assign(data, valid); for (const id of [valid.theme, valid.background].filter(Boolean)) state(id).enabled = true; save(); emit(P); return { ok: true }; }
   function restoreLook(id) { const row=id ? data.lookVersions.find(r=>r.id===id) : data.lookVersions.at(-1); if(!row)F.error('no earlier look'); return configure(row.options); }
   function patch(id, patch, label = 'look edit') {
+    if(require('./skills').builtin(id))F.error('built-in skills are read-only');
     const before = current(id), s = copy(before);
     if (!F.plain(patch) || !Object.keys(patch).length || Object.keys(patch).some(k => !['tokens', 'css', 'files'].includes(k))) F.error('invalid plugin patch');
     if (patch.tokens !== undefined) { if (!s.manifest.entries.theme) F.error('this plugin has no theme'); const f = s.manifest.entries.theme; s.files[f] = Buffer.from(JSON.stringify({ ...JSON.parse(bytes(s, f)), ...F.tokens(patch.tokens) })).toString('base64'); }
@@ -182,8 +186,8 @@ function create(c) {
     if (codeChanged(before, s)) { e.pending = s; e.previewed = null; persist(id); emit(P, 'preview'); return { ok: true, preview: true }; }
     record(id, s, label); emit(P); return { ok: true, preview: false };
   }
-  function resolve(id, apply) { const e = edit(id); if (apply && e.previewed !== hash(e.pending)) F.error('open the code preview before Apply'); if (!e.pending) F.error('no preview waiting'); if (apply) record(id, e.pending, 'applied preview'); e.pending = null; persist(id); emit(P, 'code'); return { ok: true }; }
-  function restore(id, version) { const e = edit(id), v = e.versions.find(x => x.id === version); if (!v) F.error('version not found'); const snap = copy(v.snapshot), prefs = v.prefs && copy(v.prefs); record(id, snap, 'restored ' + v.label); if (prefs) data.plugins[id] = prefs; e.pending = null; persist(id);
+  function resolve(id, apply) { if(require('./skills').builtin(id))F.error('built-in skills are read-only'); const e = edit(id); if (apply && e.previewed !== hash(e.pending)) F.error('open the code preview before Apply'); if (!e.pending) F.error('no preview waiting'); if (apply) record(id, e.pending, 'applied preview'); e.pending = null; persist(id); emit(P, 'code'); return { ok: true }; }
+  function restore(id, version) { if(require('./skills').builtin(id))F.error('built-in skills are read-only'); const e = edit(id), v = e.versions.find(x => x.id === version); if (!v) F.error('version not found'); const snap = copy(v.snapshot), prefs = v.prefs && copy(v.prefs); record(id, snap, 'restored ' + v.label); if (prefs) data.plugins[id] = prefs; e.pending = null; persist(id);
     if (id === 'road' && prefs) { const sp = require('./start-page').of(P); sp.state.showInBar = prefs.showInBar; sp.save(); for (const [k,v] of Object.entries(prefs.settings)) require('./start-page').set(P, k, v, { fromPlugin: true }).catch(() => {}); }
     emit(P, 'code'); return { ok: true }; }
   function undo(id) { const e = edit(id), index = e.undoTarget ? e.versions.findIndex(v=>v.id===e.undoTarget) : e.versions.length-1; if (index < 1) F.error('no earlier version'); const target=e.versions[index-1].id, r=restore(id,target); e.undoTarget=target; persist(id); return r; }
@@ -206,9 +210,15 @@ function look(P, date, dark) {
   return { theme: id, tokens, skins, layout: copy(s.data.layout) };
 }
 function transition(P, from, to, random = Math.random) { const s = of(P), t = s.data.transitions, valid=id=>entries.get(id)?.snapshot&&s.current(id).manifest.provides.includes('transition')&&s.state(id).enabled, pair = t.pairs[from + '>' + to], pool = t.random.filter(valid), id = pair !== undefined ? pair : pool.length ? pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))] : t.default; return id && valid(id) ? id : null; }
-function addSource(id) { require('./command-sources').add({ id: 'plugin:' + id, label: entries.get(id)?.snapshot?.manifest.name || id, hint: 'plugin command · turn on Show in bar in Settings › Plugins', showInBar: P => entries.has(id) && of(P).state(id).enabled && of(P).state(id).showInBar, setShowInBar: (P, on) => of(P).set(id, { showInBar: on }) }); }
+function addSource(id) { require('./command-sources').add({ id: 'plugin:' + id, label: entries.get(id)?.snapshot?.manifest.name || id, hint: 'plugin command · turn on Show in bar in Settings › Plugins', commands:P=>commands(P).filter(c=>c.id===id).map(c=>({...c,changes:true})), run:(P,text)=>runCommand(P,id,text,{model:true}), showInBar: P => entries.has(id) && of(P).state(id).enabled && of(P).state(id).showInBar, setShowInBar: (P, on) => of(P).set(id, { showInBar: on }) }); }
+function runCommand(P,id,text,{model=false}={}) {
+  const s=of(P),m=s.current(id).manifest,command=m.commands?.find(c=>c.command.toLowerCase()===text.toLowerCase());
+  if(!command||!s.state(id).enabled||!model&&!s.state(id).showInBar)return {ok:false,error:'hidden-command',message:'Turn on Show in bar in Settings › Plugins'};
+  return s.set(id,{settings:{[command.setting]:command.value}});
+}
 function commands(P) { return of(P).list().flatMap(m => m.enabled ? (m.commands || []).map(c => ({ c: c.command, d: c.description, source: 'plugin:' + m.id, id: m.id })) : []); }
 async function remove(id) {
+  if(require('./skills').builtin(id))F.error('built-in skills are read-only');
   const item = entries.get(id); if (!item) F.error('plugin not found');
   await (trash || (p => require('electron').shell.trashItem(p)))(item.dir);
   watchers.get(id)?.close(); watchers.delete(id); entries.delete(id); require('./command-sources').remove('plugin:' + id);
@@ -219,7 +229,8 @@ function register(c) {
   ctx = c; init(c.root); for (const id of entries.keys()) addSource(id);
   if(c.isTest && !trash) trash = async dir => { const dest=path.join(c.root,'plugin-test-trash',path.basename(dir)+'-'+crypto.randomUUID()); fs.mkdirSync(path.dirname(dest),{recursive:true}); fs.renameSync(dir,dest); };
   const ipc = (name, fn, from = 'settings') => c.handle('plugins:' + name, async (p, { profile }) => { try { return await fn(of(profile), p, profile); } catch (e) { return fail(e); } }, from);
-  ipc('read', (s,p) => { const snap=s.current(p.id); return {ok:true, manifest:snap.manifest, files:Object.fromEntries(Object.entries(snap.files).filter(([f])=>/\.(json|css|js|html)$/.test(f)).map(([f,b])=>[f,Buffer.from(b,'base64').toString()]))}; });
+  ipc('review-skill',(s,p)=>{const snap=s.edit(p.id).pending;if(!snap?.manifest.entries.skill||snap.manifest.provides.some(k=>k!=='skill'))F.error('review executable art with Preview code');s.markPreview(p.id,snap);const e=snap.manifest.entries.skill;return {ok:true,instructions:bytes(snap,e.instructions),actions:e.actions,apis:e.apis};});
+  ipc('read', (s,p) => { const snap=s.current(p.id); return {ok:true, manifest:snap.manifest, files:Object.fromEntries(Object.entries(snap.files).filter(([f])=>/\.(json|css|js|html|md)$/.test(f)).map(([f,b])=>[f,Buffer.from(b,'base64').toString()]))}; });
   ipc('list', s => ({ ok: true, plugins: s.list(), options: copy({ ...s.data, plugins: undefined }), commands: commands(s.P) }), ['shell', 'settings', 'dashboard']);
   ipc('set', (s, p) => s.set(p.id, p.patch)); ipc('configure', (s, p) => s.configure(p.patch));
   ipc('restore-look',(s,p)=>s.restoreLook(p.version));
@@ -228,7 +239,7 @@ function register(c) {
   ipc('restore', (s, p) => s.restore(p.id, p.version)); ipc('undo', (s, p) => s.undo(p.id));
   ipc('remove', (_s, p) => { if (p.confirmed !== true) F.error('confirm move to Trash'); return remove(p.id); });
   ipc('load', async (_s, p, P) => { let dir = p.folder; if (dir !== undefined && !c.isTest) F.error('use the folder picker'); if (!dir) { const r = await require('electron').dialog.showOpenDialog(c.forProfile(P).win(), { properties: ['openDirectory'], title: 'Load unpacked Dot plugin' }); if (r.canceled) return { ok: false, error: 'cancelled' }; dir = r.filePaths[0]; } return loadUnpacked(dir); });
-  ipc('command', (s, p) => { const m = s.current(p.id).manifest, command = m.commands?.find(x => x.command === p.command); if (!command || !s.state(p.id).enabled || !s.state(p.id).showInBar) return { ok: false, error: 'hidden-command', message: 'turn on Show in bar in Settings › Plugins' }; return s.set(p.id, { settings: { [command.setting]: command.value } }); }, 'shell');
+  ipc('command', (s,p)=>runCommand(s.P,p.id,p.command), 'shell');
   c.handle('looks:get', (_p, { profile }) => ({ ok: true, ...look(profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors) }), ['shell', 'settings', 'chat', 'ghosts', 'import']);
 }
 function dispose() { for (const w of watchers.values()) w.close(); watchers.clear(); }
@@ -238,7 +249,7 @@ if (require.main === module) {
   (async () => { try {
     const profiles = require('./profiles'); await profiles.init(tmp); init(tmp);
     const A = profiles.fallback(), B = { id: 'testbbbb', name: 'other', dir: path.join(tmp, 'Profiles/testbbbb') }; fs.mkdirSync(B.dir);
-    const x = of(A), y = of(B); a.equal(x.list().length, 6); a.equal(y.list().length, 6); a.equal(x.data.liveEditing, true);
+    const x = of(A), y = of(B); a.equal(x.list().length, 15); a.equal(y.list().length, 15); a.equal(x.data.liveEditing, true);
     a.equal(x.state('road').enabled, true); a.equal(x.state('road').showInBar, false);
     const road = x.current('road'); a.ok(Buffer.from(road.files['background.html'], 'base64').equals(fs.readFileSync(require('./paths').HOME_FILE)), 'protected road copied byte for byte');
     a.equal(look(A).tokens.bg, '#09090a'); x.configure({ theme: 'dot-light' }); a.equal(look(A).tokens.bg, '#f7f5ef'); a.equal(look(B).tokens.bg, '#09090a');

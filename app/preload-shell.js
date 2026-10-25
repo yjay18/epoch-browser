@@ -8,7 +8,7 @@ const EVENTS = ['tabs:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:f
   // pass 4 (ARCHITECTURE.md 16): ghost tabs, chat spend, key expiry/rejection, spend counters, bookmarks bar
   'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update',
   // pass 4.5 (ARCHITECTURE.md 17.12): takeover state, the profile list, command sources, the start-page panel
-  'takeover:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'looks:update', 'layout:update', 'transition:update', 'plugin:preview', 'dashboards:update', 'watch:picked'];
+  'takeover:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'looks:update', 'layout:update', 'transition:update', 'plugin:preview', 'dashboards:update', 'watch:picked', 'commands:execute'];
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
@@ -18,6 +18,7 @@ const pathOf = f => { try { return webUtils && f ? webUtils.getPathForFile(f) : 
 
 contextBridge.exposeInMainWorld('dot', {
   platform: process.platform,
+  commands:{mode:mode=>call('bar:mode',{mode}),result:(id,result)=>call('commands:result',{id,result})},
   dashboards: { home: () => call('dashboards:home', {}), list: () => call('dashboards:list', {}), open: id => call('dashboards:open', { id }), create: name => call('dashboards:new', { name }), generate: goal => call('dashboard:generate', { goal }), offer: (id, yes) => call('dashboards:offer', { id, yes }) },
   widgets: { generate: request => call('widget:generate', { request }), pick: note => call('watch:pick', { note }) },
   tabs: {
@@ -35,9 +36,10 @@ contextBridge.exposeInMainWorld('dot', {
     command: text => call('home:command', { text }),
     state: () => call('home:state', {})
   },
+  lab: {open:()=>call('lab:open',{}),list:()=>call('lab:list',{}),stop:id=>call('lab:stop',{id})},
   agent: {
     ask: question => call('agent:ask', { question }),
-    do: goal => call('agent:do', { goal }),
+    do: (goal,lab=false) => call('agent:do', { goal,lab:lab===true }),
     tldr: () => call('agent:tldr', {}),
     confirmReply: (id, ok) => call('agent:confirm-reply', { id, ok: ok === true }),
     stop: () => call('agent:stop', {})
@@ -84,7 +86,7 @@ contextBridge.exposeInMainWorld('dot', {
   // section (pass 4.5): 'profiles' | 'startpage' opens settings scrolled there
   settings: { open: section => call('settings:open', typeof section === 'string' ? { section } : {}) },
   // pass 4 (ARCHITECTURE.md 16)
-  chat: { open: () => call('chat:open', {}), toggle: () => call('chat:toggle', {}) },
+  chat: { ask:text=>call('chat:bar',{text}), open: () => call('chat:open', {}), toggle: () => call('chat:toggle', {}) },
   ghosts: { list: () => call('ghosts:list', {}), open: () => call('ghosts:open', {}) },
   bookmarks: {
     list: () => call('bookmarks:list', {}),

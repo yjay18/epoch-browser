@@ -1,0 +1,60 @@
+{
+  "id": "skill-settings",
+  "name": "Settings",
+  "version": "1.0.0",
+  "author": "Dot",
+  "description": "Read and change browser settings",
+  "provides": [
+    "skill"
+  ],
+  "entries": {
+    "skill": {
+      "instructions": "instructions.md",
+      "actions": [
+        {
+          "name": "get",
+          "description": "Read browser settings.",
+          "api": "settings.get",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "set",
+          "description": "Change a setting the owner requested.",
+          "api": "settings.set",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "value": {}
+            },
+            "required": [
+              "key",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ],
+      "apis": [
+        "settings.get",
+        "settings.set"
+      ]
+    }
+  },
+  "assets": [],
+  "settings": {},
+  "capabilities": []
+}

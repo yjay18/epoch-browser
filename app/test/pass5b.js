@@ -59,7 +59,7 @@ doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
     return new Response(chunks.map(c=>'data: '+JSON.stringify(c)+'\n\n').join('')+'data: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}});
    };
    const c=chat.create({profile:P});await c.ready;const count=s.state.dashboards.flatMap(d=>d.widgets).length;
-   r=await c.send({provider,model:provider==='anthropic'?'claude-haiku-5-5':'fixture-model',text:'Please create a widget for my reading'});check(r.ok&&s.state.dashboards.flatMap(d=>d.widgets).length===count+1,'streamed chat widget creation '+provider);check(advertised.includes('create_widget'),'chat advertises widget tool '+provider);
+   r=await c.send({provider,model:provider==='anthropic'?'claude-haiku-5-5':'fixture-model',text:'Please create a widget for my reading'});check(r.ok&&s.state.dashboards.flatMap(d=>d.widgets).length===count+1,'streamed chat widget creation '+provider);check(advertised.join(',')==='use_skill,skill_call','chat advertises skill tools '+provider);
    r=await c.send({provider,model:provider==='anthropic'?'claude-haiku-5-5':'fixture-model',text:'What is a widget?'});check(r.ok&&s.state.dashboards.flatMap(d=>d.widgets).length===count+1,'chat rejects unsolicited widget creation '+provider);
    tool=false;const dashboardsBefore=s.state.dashboards.length;r=await c.send({provider,model:provider==='anthropic'?'claude-haiku-5-5':'fixture-model',text:'Compare these options and list findings'});const answer=(await c.getChat(r.chatId)).chat.messages.at(-1);check(r.ok&&!!answer.dashboardOffer&&s.state.dashboards.length===dashboardsBefore,'chat findings offer waits for Yes '+provider);await D.respond(P,answer.dashboardOffer.id,false);
    await c.queue;

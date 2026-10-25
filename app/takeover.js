@@ -49,8 +49,9 @@ const pctx = P => (ctx && P && typeof ctx.forProfile === 'function' ? ctx.forPro
  * One pausable task. tabs() -> the Page handles it used (ghost handles or tabs.pageFor pages, a visible one carrying
  * tabId), current first; images() -> whether its model takes pictures. onStop (optional): the owner stopped it from Dot.
  */
-function task({ profile, owner = '', ownerKind = 'agent', label = '', tabs = () => [], images = () => false, onStop } = {}) {
+function task({ profile, owner = '', ownerKind = 'agent', label = '', tabs = () => [], images = () => false, onStop, workspaceSnapshot } = {}) {
   const T = { id: 't' + (++seq), profile, owner: clip(owner, 80), ownerKind: ownerKind === 'mcp' ? 'mcp' : 'agent', label: clip(label, 200),
+    workspaceSnapshot:typeof workspaceSnapshot==='function'?workspaceSnapshot:null,workspaceBefore:'',
     tabsFn: typeof tabs === 'function' ? tabs : () => [], imagesFn: typeof images === 'function' ? images : () => false,
     onStop: typeof onStop === 'function' ? onStop : null,
     state: 'running', mode: null, why: null, reason: '', since: 0, inflight: 0, waiters: [], wants: [], focus: null, front: true,
@@ -133,6 +134,7 @@ async function prepare(T) {
   const P = T.profile, pages = usedPages(T);
   for (const pg of pages) { try { if (pg.setGate) pg.setGate(null); } catch {} } // the owner goes anywhere
   T.before = await sessionOf(pages);
+  if(T.workspaceSnapshot)T.workspaceBefore=String(await T.workspaceSnapshot()).slice(0,18000);
   T.tabsAt = webTabs(P, T);
   T.downloads = new Map();
   T.beforeShot = null;
@@ -240,6 +242,7 @@ function resume(T, { note, keepTab }) {
     for (const [gid] of T.surfaced) { try { const g = env.ghostOf(P); if (keepTab) g.keep(gid); else g.submerge(gid); } catch {} }
     const hb = { ...buildHandBack({ task: T, before: T.before, after, log, note, images }), keepTab, why: T.why,
       urls: pages.map(p => { try { return p.url(); } catch { return ''; } }).filter(Boolean) };
+    if(T.workspaceSnapshot){const after=String(await T.workspaceSnapshot()).slice(0,5500);if(T.workspaceBefore||after){const changes='\nLab workspace before pause (untrusted metadata): '+T.workspaceBefore.slice(0,5500)+'\nLab workspace after owner hand-back (untrusted metadata): '+after+'\nKeep owner edits. Re-read needed files before continuing.';hb.text=hb.text.slice(0,Math.max(0,LIMITS.totalChars-changes.length))+changes;}}
     const waiters = T.waiters.splice(0);
     reset(T);
     for (const w of waiters) w.resolve(hb);
@@ -332,7 +335,7 @@ function emit(P) {
   if (c) {
     const data = { tasks: list(P) };
     try { if (c.send) c.send('takeover:update', data); } catch {}
-    try { if (c.sendTo) c.sendTo('ghosts', 'takeover:update', data); } catch {}
+    try { if (c.sendTo) { c.sendTo('ghosts', 'takeover:update', data); c.sendTo('lab','takeover:update',data); c.sendTo('chat','takeover:update',data); } } catch {}
   }
   env.ghostRefresh(); // the ghost list's paused flags
 }
@@ -840,7 +843,7 @@ function buildHandBack({ task: t, before, after, log = null, note = '', images =
 /** IPC (17.11); takeover:update goes to P's shell and P's ghost panels. */
 function register(c) {
   ctx = c;
-  const from = ['shell', 'ghosts'];
+  const from = ['shell', 'ghosts', 'lab', 'chat'];
   const tid = v => (typeof v === 'string' && /^t\d{1,9}$/.test(v) ? v : null);
   const gid = v => (Number.isInteger(v) && v > 0 ? v : null);
   const ids = p => ((p.taskId !== undefined && !tid(p.taskId)) || (p.ghostId !== undefined && !gid(p.ghostId)) ? null
@@ -1033,7 +1036,7 @@ if (require.main === module) {
     // 8. IPC payload rules
     const h = {};
     register({ ...ctx, handle: (ch, fn, f) => { h[ch] = { fn, from: f }; } });
-    for (const ch of ['takeover:list', 'takeover:pause', 'takeover:hand-back', 'takeover:show', 'takeover:end', 'takeover:stop']) assert.deepEqual(h[ch].from, ['shell', 'ghosts'], ch);
+    for (const ch of ['takeover:list', 'takeover:pause', 'takeover:hand-back', 'takeover:show', 'takeover:end', 'takeover:stop']) assert.deepEqual(h[ch].from, ['shell', 'ghosts', 'lab', 'chat'], ch);
     const meta = { profile: P };
     assert.deepEqual(h['takeover:list'].fn({}, meta), { ok: true, tasks: [] });
     assert.deepEqual(h['takeover:pause'].fn({}, meta), NOTHING);

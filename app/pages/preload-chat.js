@@ -5,15 +5,16 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 // Defense in depth: expose nothing unless this document is the chat page itself.
 if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathname)) {
-  const EVENTS = ['chat:delta', 'chat:update']; // streamed reply text; chat start/done, list, mode changes
+  const EVENTS = ['chat:delta', 'chat:update','prompt:ask','prompt:settled']; // streamed reply text; chat start/done, list, mode changes
   const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
   const s = v => (typeof v === 'string' ? v : undefined);
   contextBridge.exposeInMainWorld('dotChat', {
     // send streams 'chat:delta' events, then resolves with the reply's cost; opts: { chatId?, provider, model, nonce? }
     send: (text, opts = {}) => {
       const o = opts && typeof opts === 'object' ? opts : {};
-      return call('chat:send', { text: s(text) || '', chatId: s(o.chatId), provider: s(o.provider), model: s(o.model), nonce: s(o.nonce) });
+      return call('chat:send', { text: s(text) || '', chatId: s(o.chatId), provider: s(o.provider), model: s(o.model), nonce: s(o.nonce),lab:typeof o.lab==='boolean'?o.lab:undefined });
     },
+    setLab:(chatId,on)=>call('chat:lab',{chatId,on}),lab:()=>call('lab:open',{}),prompts:()=>call('prompt:list',{}),reply:(id,choice)=>call('prompt:reply',{id,choice}),
     stop: chatId => call('chat:stop', { chatId: s(chatId) }),
     list: query => call('chat:list', { query: s(query) }),
     history: () => call('chat:history', {}),
