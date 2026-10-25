@@ -39,11 +39,12 @@ function refresh(P) {
   const W = require('./profiles').windowOf(P); if (!W) return;
   apply(W.shellView.webContents, P, 'shell');
   if (W.tabRail) apply(W.tabRail.webContents, P, 'shell');
-  for (const surface of ['settings', 'chat', 'ghosts', 'import']) for (const wc of W.tabs.internalContents(surface)) apply(wc, P, surface);
+  for (const surface of ['settings', 'chat', 'ghosts', 'import', 'dashboard']) for (const wc of W.tabs.internalContents(surface)) apply(wc, P, surface);
   ctx?.forProfile(P).applyLookLayout?.();
+  require('./dashboards').syncBackground(P);
 }
 function register(c) {
-  ctx = c; plugins.onChange((P, kind) => { refresh(P); if (['code', 'settings', 'look'].includes(kind)) { const m = require('./tabs').of(P); m?.refreshBackgrounds?.(); } });
+  ctx = c; plugins.onChange((P, kind) => { if (kind === 'code') require('./dashboards').closeBackground(P); refresh(P); if (['code', 'settings', 'look'].includes(kind)) { const m = require('./tabs').of(P); m?.refreshBackgrounds?.(); } });
   const update = () => { for (const P of c.profiles.list()) if (c.profiles.windowOf(P)) refresh(P); };
   require('electron').nativeTheme.on('updated', update);
   const timer = setInterval(update, 30000); timer.unref();

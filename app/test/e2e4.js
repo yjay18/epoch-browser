@@ -40,9 +40,9 @@ module.exports = async function pass4(h) {
   // ---------------- Free / Paid, live model lists, refresh only on click, price provenance ----------------
   r = await S(`dot.ai.mode()`);
   check('pass 4: Free mode is the default', r.ok && r.mode === 'free' && providers.mode() === 'free', r);
-  check('the bar shows the mode', await until(() => S(`document.querySelector('#mode').textContent.trim() === 'free'`)));
+  check('the bar shows the mode', await until(() => S(`document.querySelector('#mode').textContent.trim() === 'Free'`)));
   await S(`run('/mode paid')`);
-  check('/mode paid switches mode and the bar', !!await until(async () => providers.mode() === 'paid' && await S(`document.querySelector('#mode').textContent.trim() === 'paid'`)));
+  check('/mode paid switches mode and the bar', !!await until(async () => providers.mode() === 'paid' && await S(`document.querySelector('#mode').textContent.trim() === 'Paid'`)));
   await S(`run('/mode free')`);
   check('/mode free switches back', !!await until(() => providers.mode() === 'free'));
 
@@ -187,9 +187,10 @@ module.exports = async function pass4(h) {
   const capCard = () => until(async () => { const c = await card(); return c && (await S(`document.querySelector('#prompt').dataset.kind`)) === 'cap' && c; }, 10000);
   const run1 = S(`dot.agent.do('keep reading the page')`);
   let c = await capCard();
-  check('a task reaching its cap pauses on the cap card', !!c && /the next step would pass this task's \$0\.08 spending cap/.test(c.text)
+  check('a task reaching its cap pauses on the cap card', !!c && c.text.startsWith('Spend cap ' + c.origin + ' Paused · ')
+    && /the next step would pass this task's \$0\.08 spending cap/i.test(c.text)
     && JSON.stringify(c.choices.map(x => x.split(':')[0])) === '["continue","takeover","stop"]' && /quiet/.test(c.choices[2]), c);
-  check('the cap card is labelled by the shell', await S(`document.querySelector('#promptText .tag')?.textContent`) === 'spend cap');
+  check('the cap card is labelled by the shell', await S(`document.querySelector('#promptText .tag')?.textContent`) === 'Spend cap');
   check('and a notification goes out (recorded in test mode)', mainExports.notified.slice(nOff).some(n => n.title === 'Dot paused'), mainExports.notified.slice(nOff));
   await answerCard('continue');
   c = await capCard();
@@ -211,7 +212,7 @@ module.exports = async function pass4(h) {
   await sleep(800);
   check('take over at the cap pauses the task: its ghost shows as a tab, nothing more is spent', !!tcap && tcap.capRaise === true && calls === callsAt
     && tabs.list().tabs.length === before + 1 && ghost.list().some(g => g.shownAs != null), { tcap, calls, callsAt });
-  check('the strip offers "hand back · raises the cap"', !!await until(() => S(`!document.querySelector('#takeover').hidden && document.querySelector('#handBack').textContent === 'hand back · raises the cap'`)));
+  check('the strip offers "hand back · raises the cap"', !!await until(() => S(`!document.querySelector('#takeover').hidden && document.querySelector('#handBack').textContent === 'Hand back · raises the cap'`)));
   await S(`document.querySelector('#handBack').click()`);
   c = await capCard();
   check('hand back raises the cap and the task goes on', !!c && calls > callsAt && tabs.list().tabs.length === before, { calls, callsAt });
@@ -305,7 +306,7 @@ module.exports = async function pass4(h) {
   await W(L).executeJavaScript(`document.querySelector('[name=user]').value = 'ann@x.test'; document.querySelector('[name=pass]').value = ${JSON.stringify(PW)};
     document.querySelector('form').requestSubmit(); true`, true);
   c = await until(async () => { const x = await card(); return x && (await S(`document.querySelector('#prompt').dataset.kind`)) === 'login' && x; }, 8000);
-  check('signing in on a page offers to save the login', !!c && /save the password for ann@x\.test in Dot\?/.test(c.text) && await S(`document.querySelector('#promptText .tag')?.textContent`) === 'save login', c);
+  check('signing in on a page offers to save the login', !!c && /Save the password for ann@x\.test in Dot\?/.test(c.text) && await S(`document.querySelector('#promptText .tag')?.textContent`) === 'Save login', c);
   check('the card never shows the password', !!c && !JSON.stringify(c).includes(PW));
   await answerCard('save');
   check('save puts it in the vault', !!await until(() => vault.listFor(BASE).some(l => l.username === 'ann@x.test')));
@@ -374,7 +375,7 @@ module.exports = async function pass4(h) {
     && !!await until(async () => (await S('__kx')).some(d => d.expires === ymd && d.slot === 'anthropic'))
     && mainExports.notified.slice(nK).some(n => /API key/.test(n.title)), await S('__kx'));
   c = await until(async () => { const x = await card(); return x && (await S(`document.querySelector('#prompt').dataset.kind`)) === 'key' && x; });
-  check('the key card is labelled by the shell', !!c && await S(`document.querySelector('#promptText .tag')?.textContent`) === 'api key', c);
+  check('the key card is labelled by the shell', !!c && await S(`document.querySelector('#promptText .tag')?.textContent`) === 'API key', c);
   await answerCard('dismiss');
   await I(`dotInternal.ai.keyExpiry('anthropic', { expires: '' })`);
   fake.status = 401;
@@ -435,14 +436,14 @@ module.exports = async function pass4(h) {
   const cmdD = Menu.getApplicationMenu().items.find(i => i.label === 'Tab').submenu.items.find(i => i.accelerator === 'CmdOrCtrl+D');
   cmdD.click();
   check('⌘D bookmarks the active page', !!await until(() => bookmarks.list('home').some(b => b.url === BASE + '/')));
-  check('the bar confirms it', !!await until(() => S(`/bookmarked/.test(document.querySelector('#cmd').placeholder + document.querySelector('#echo')?.textContent)`)));
+  check('the bar confirms it', !!await until(() => S(`/Bookmarked/.test(document.querySelector('#cmd').placeholder + document.querySelector('#echo')?.textContent)`)));
   cmdD.click();
   check('⌘D again removes it', !!await until(() => !bookmarks.list('home').some(b => b.url === BASE + '/')));
   r = await S(`dot.bookmarks.add(${JSON.stringify(BASE + '/next?bm')}, 'Kumquat notes')`);
   const sg = await S(`dot.omni.suggest('kumquat')`);
   check('bookmarks feed the omnibox', r.ok && sg.ok && sg.items.some(i => i.kind === 'bookmark' && i.url === BASE + '/next?bm'), sg.items);
   await S(`run('/bookmarks')`);
-  check('/bookmarks lists them', !!await until(async () => await visible('#list') && (await S(`document.querySelector('#listTitle').textContent`)).startsWith('bookmarks')));
+  check('/bookmarks lists them', !!await until(async () => await visible('#list') && (await S(`document.querySelector('#listTitle').textContent`)).startsWith('Bookmarks')));
   esc(); await until(async () => !await visible('#list'));
   r = await I(`dotInternal.settings.set('bookmarks', { bar: true })`);
   check('the bookmarks bar grows the bar to 117 px and moves the page down', r.ok && !!await until(async () => shellH() === 117 && tabs.viewOf(F).getBounds().y === 117

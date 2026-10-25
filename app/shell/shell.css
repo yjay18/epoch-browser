@@ -341,3 +341,4 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .row1 { height: var(--row1-height,40px); }
 .row2 { height: var(--row2-height,48px); padding-bottom: 4px; }
 .term { height: var(--term-height,34px); }
+.dashboard-offer{padding:12px;border:1px solid var(--line);border-radius:var(--radius,8px);margin-top:16px}.dashboard-offer .btn{margin:8px 8px 0 0}

@@ -5,129 +5,122 @@
 <!-- dot://settings. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 14.7, 16.8 and 17.10. Keep this CSP: no inline script or style. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>settings</title>
+<title>Settings</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="settings.css">
 </head>
 <body>
 <main id="settings">
   <header class="top">
-    <h1><span class="mark" aria-hidden="true"></span>settings</h1>
+    <h1><span class="mark" aria-hidden="true"></span>Settings</h1>
     <p class="addr"><span id="who" class="who" hidden><span class="pdot" aria-hidden="true"></span><span id="whoName"></span></span>dot://settings</p>
   </header>
-  <p class="sub scopenote">everything here belongs to this profile, except what says <span class="badge">shared</span></p>
 
   <section id="s-profiles" aria-labelledby="h-profiles">
-    <h2 id="h-profiles"><span class="n">01</span>profiles</h2>
+    <h2 id="h-profiles"><span class="n">01</span>Profiles</h2>
     <div class="body">
-      <p class="lede">each profile is a browser of its own: tabs, spaces, history, bookmarks, passwords, chats, settings and cookies. AI keys, the spend caps and the downloads folder are shared.</p>
       <ul id="profiles" class="rows" aria-label="Profiles"></ul>
       <div id="delConfirm" class="confirm" role="alertdialog" aria-labelledby="delWhat" aria-describedby="delSub" hidden>
         <p id="delWhat"></p>
         <p id="delSub" class="sub"></p>
-        <div class="actions"><button id="delNo" class="btn quiet" type="button">cancel</button><button id="delYes" class="btn danger" type="button">move to Trash</button></div>
+        <div class="actions"><button id="delNo" class="btn quiet" type="button">Cancel</button><button id="delYes" class="btn danger" type="button">Move to Trash</button></div>
       </div>
-      <h3 id="h-newProfile">new profile</h3>
+      <h3 id="h-newProfile">New profile</h3>
       <form id="newProfile" class="inline wrap" aria-labelledby="h-newProfile">
-        <input id="newName" class="field" type="text" maxlength="32" placeholder="a name, like Work" aria-label="New profile name" spellcheck="false" autocomplete="off">
+        <input id="newName" class="field" type="text" maxlength="32" placeholder="Profile name" aria-label="New profile name" spellcheck="false" autocomplete="off">
         <div id="newColor" class="swatches" role="radiogroup" aria-label="New profile colour"></div>
-        <button class="btn" type="submit">create</button>
+        <button class="btn" type="submit">Create</button>
       </form>
-      <p class="sub note">lock: Touch ID is asked when that profile's window opens · a privacy lock, not encryption: its files stay readable to your macOS account</p>
       <p class="status" id="st-profiles" aria-live="polite"></p>
 
-      <h3 id="h-spaces">this profile's spaces</h3>
+      <h3 id="h-spaces">Spaces</h3>
       <ul id="spaces" class="rows" aria-labelledby="h-spaces"></ul>
       <form id="newSpace" class="inline">
-        <input id="newSpaceName" class="field" type="text" maxlength="24" placeholder="a new space, like Errands" aria-label="New space name" spellcheck="false" autocomplete="off">
-        <button class="btn" type="submit">add space</button>
+        <input id="newSpaceName" class="field" type="text" maxlength="24" placeholder="Space name" aria-label="New space name" spellcheck="false" autocomplete="off">
+        <button class="btn" type="submit">Add space</button>
       </form>
       <p class="status" id="st-spaces" aria-live="polite"></p>
     </div>
   </section>
 
   <section id="s-search" aria-labelledby="h-search">
-    <h2 id="h-search"><span class="n">02</span>search engine</h2>
+    <h2 id="h-search"><span class="n">02</span>Search engine</h2>
     <div class="body">
-      <p class="lede">where plain words typed in the address bar go</p>
       <div id="engines" class="choices" role="radiogroup" aria-labelledby="h-search"></div>
       <form id="customForm" class="inline" hidden>
         <input id="customUrl" class="field mono" type="text" inputmode="url" placeholder="https://example.com/search?q=%s" aria-label="Custom search URL, %s marks the words" spellcheck="false" autocomplete="off">
-        <button class="btn" type="submit">save</button>
+        <button class="btn" type="submit">Save</button>
       </form>
       <p class="status" id="st-search" aria-live="polite"></p>
     </div>
   </section>
 
   <section id="s-looks" aria-labelledby="h-looks">
-    <h2 id="h-looks"><span class="n">03</span>looks</h2>
+    <h2 id="h-looks"><span class="n">03</span>Looks</h2>
     <div class="body" id="lookControls">
-      <p class="lede">a look for this profile · changes preview live across Dot</p>
       <div class="grid">
-        <label class="k" for="lookTheme">theme</label><select id="lookTheme" class="field"></select>
-        <label class="k" for="lookBackground">background</label><select id="lookBackground" class="field"></select>
-        <label class="k" for="lookPosition">bar position</label><select id="lookPosition" class="field"><option value="top">top</option><option value="bottom">bottom</option></select>
+        <label class="k" for="lookTheme">Theme</label><select id="lookTheme" class="field"></select>
+        <label class="k" for="lookBackground">Background</label><select id="lookBackground" class="field"></select>
+        <label class="k" for="lookPosition">Bar position</label><select id="lookPosition" class="field"><option value="top">Top</option><option value="bottom">Bottom</option></select>
       </div>
-      <label class="switch-row"><span><span class="label">auto-hide bar</span><span class="sub">reveal at the edge or with ⌘L</span></span><input id="lookAutoHide" type="checkbox" class="switch" role="switch"></label>
-      <label class="switch-row"><span>vertical tabs</span><input id="lookVertical" type="checkbox" class="switch" role="switch"></label>
-      <label class="switch-row"><span>compact bar</span><input id="lookCompact" type="checkbox" class="switch" role="switch"></label>
-      <h3>skins by surface</h3><div id="lookSkins"></div>
-      <h3>automatic theme</h3>
+      <label class="switch-row"><span><span class="label">Auto-hide bar</span><span class="sub">Reveal at the edge or with ⌘L</span></span><input id="lookAutoHide" type="checkbox" class="switch" role="switch"></label>
+      <label class="switch-row"><span>Vertical tabs</span><input id="lookVertical" type="checkbox" class="switch" role="switch"></label>
+      <label class="switch-row"><span>Compact bar</span><input id="lookCompact" type="checkbox" class="switch" role="switch"></label>
+      <h3>Skins by surface</h3><div id="lookSkins"></div>
+      <h3>Automatic theme</h3>
       <div class="grid">
-        <label class="k" for="lookAuto">switch by</label><select id="lookAuto" class="field"><option value="off">off</option><option value="time">time · day 07:00–19:00</option><option value="system">macOS light / dark</option><option value="schedule">schedule</option></select>
+        <label class="k" for="lookAuto">Switch by</label><select id="lookAuto" class="field"><option value="off">Off</option><option value="time">Time · day 07:00–19:00</option><option value="system">macOS light / dark</option><option value="schedule">Schedule</option></select>
       </div>
       <div id="lookDayNight" class="grid look-dependent" hidden>
-        <label class="k" for="lookDay">day / light</label><select id="lookDay" class="field"></select>
-        <label class="k" for="lookNight">night / dark</label><select id="lookNight" class="field"></select>
+        <label class="k" for="lookDay">Day / light</label><select id="lookDay" class="field"></select>
+        <label class="k" for="lookNight">Night / dark</label><select id="lookNight" class="field"></select>
       </div>
       <div id="lookScheduleControls" class="look-dependent" hidden>
-        <label for="lookSchedule" class="sub">one local time and theme per line · e.g. 07:00 dot-light</label><textarea id="lookSchedule" class="field mono" aria-label="Theme schedule" placeholder="07:00 dot-light&#10;19:00 dot-dark" spellcheck="false"></textarea><button id="saveSchedule" class="btn">save schedule</button>
+        <label for="lookSchedule" class="sub">Local time and theme per line</label><textarea id="lookSchedule" class="field mono" aria-label="Theme schedule" placeholder="07:00 dot-light&#10;19:00 dot-dark" spellcheck="false"></textarea><button id="saveSchedule" class="btn">Save schedule</button>
       </div>
-      <h3>transitions</h3>
-      <div class="grid"><label class="k" for="transitionDefault">default</label><select id="transitionDefault" class="field"></select></div>
+      <h3>Transitions</h3>
+      <div class="grid"><label class="k" for="transitionDefault">Default</label><select id="transitionDefault" class="field"></select></div>
       <div id="transitionRandom" aria-label="Random transition set"></div>
-      <details class="look-detail"><summary>transitions between specific spaces</summary><label for="transitionPairs" class="sub">one from &gt; to = plugin per line · leave the plugin blank to skip</label><textarea id="transitionPairs" class="field mono" aria-label="Transition pairs" placeholder="home > work = dot-dissolve" spellcheck="false"></textarea><button id="savePairs" class="btn">save pairs</button></details>
-      <details class="look-detail"><summary>look history · theme, skins and layout</summary><div id="lookVersions"></div></details>
-      <h3>change the look</h3><form id="lookEdit" class="inline"><input id="lookRequest" class="field" maxlength="4000" placeholder="a softer orange accent" aria-label="Describe a look change"><button class="btn">change live</button></form>
+      <details class="look-detail"><summary>Transitions between specific spaces</summary><label for="transitionPairs" class="sub">From &gt; To = plugin; blank skips</label><textarea id="transitionPairs" class="field mono" aria-label="Transition pairs" placeholder="home > work = dot-dissolve" spellcheck="false"></textarea><button id="savePairs" class="btn">Save pairs</button></details>
+      <details class="look-detail"><summary>Look history</summary><div id="lookVersions"></div></details>
+      <h3>Change the look</h3><form id="lookEdit" class="inline"><input id="lookRequest" class="field" maxlength="4000" placeholder="Describe the change" aria-label="Describe a look change"><button class="btn">Change live</button></form>
       <p id="lookStatus" class="status" aria-live="polite"></p>
     </div>
   </section>
   <section id="s-plugins" aria-labelledby="h-plugins">
-    <h2 id="h-plugins"><span class="n">04</span>plugins</h2>
+    <h2 id="h-plugins"><span class="n">04</span>Plugins</h2>
     <div class="body">
-      <p class="lede">a shared local library · enabled plugins, settings and versions belong to this profile</p>
-      <label class="switch-row"><span><span class="label">AI live editing</span><span class="sub">looks apply live with undo · code always waits for preview and Apply</span></span><input id="pluginLive" type="checkbox" class="switch" role="switch" checked></label>
-      <div class="actions"><button id="pluginLoad" class="btn">load unpacked…</button><span class="sub">local folders only · watches files for changes</span></div>
+      <label class="switch-row"><span><span class="label">AI live editing</span><span class="sub">Code changes require Apply</span></span><input id="pluginLive" type="checkbox" class="switch" role="switch" checked></label>
+      <div class="actions"><button id="pluginLoad" class="btn">Load unpacked…</button><span class="sub">Local folders</span></div>
       <p id="pluginStatus" class="status" aria-live="polite"></p><div id="pluginLibrary"></div>
     </div>
   </section>
 
   <section id="s-startpage" aria-labelledby="h-startpage">
-    <h2 id="h-startpage"><span class="n">05</span>start page</h2>
+    <h2 id="h-startpage"><span class="n">05</span>Start page</h2>
     <div class="body">
-      <p class="lede">the road on every home tab · applied to each open home tab and saved for this profile</p>
       <label class="switch-row">
-        <span><span class="label">show in bar</span><span class="sub">its /time, /weather, /car and /pull also run from the bar · /work, /personal, /studio and /home always do</span></span>
+        <span><span class="label">Show in bar</span></span>
         <input id="spShow" type="checkbox" role="switch" class="switch">
       </label>
       <form id="spForm" class="grid sp">
-        <label class="k" for="spTime">time</label>
+        <label class="k" for="spTime">Time</label>
         <div><select id="spTime" class="field mono" data-key="time"></select></div>
-        <label class="k" for="spWeather">weather</label>
+        <label class="k" for="spWeather">Weather</label>
         <div><select id="spWeather" class="field mono" data-key="weather"></select></div>
-        <label class="k" for="spCar">car</label>
+        <label class="k" for="spCar">Car</label>
         <div><select id="spCar" class="field mono" data-key="car"></select></div>
-        <label class="k" for="spPull" title="cursor effect">pull · cursor</label>
+        <label class="k" for="spPull" title="Cursor effect">Cursor</label>
         <div><select id="spPull" class="field mono" data-key="pull"></select></div>
-        <label class="k" for="spSpeed">speed</label>
+        <label class="k" for="spSpeed">Speed</label>
         <div class="range"><input id="spSpeed" type="range" data-key="speed"><output id="spSpeedV" class="sub mono" for="spSpeed"></output></div>
-        <label class="k" for="spDepth">depth</label>
+        <label class="k" for="spDepth">Depth</label>
         <div class="range"><input id="spDepth" type="range" data-key="depth"><output id="spDepthV" class="sub mono" for="spDepth"></output></div>
-        <label class="k" for="spDot">dot size</label>
+        <label class="k" for="spDot">Dot size</label>
         <div class="range"><input id="spDot" type="range" data-key="dot"><output id="spDotV" class="sub mono" for="spDot"></output></div>
-        <label class="k" for="spForce">full version</label>
+        <label class="k" for="spForce">Replay drive</label>
         <div><select id="spForce" class="field mono" data-key="force"></select></div>
-        <span class="k" id="k-accent">accent</span>
+        <span class="k" id="k-accent">Accent</span>
         <div id="spAccent" class="swatches" role="radiogroup" aria-labelledby="k-accent"></div>
       </form>
       <p class="sub note" id="spNote"></p>
@@ -136,181 +129,172 @@
   </section>
 
   <section id="s-downloads" aria-labelledby="h-downloads">
-    <h2 id="h-downloads"><span class="n">06</span>downloads</h2>
+    <h2 id="h-downloads"><span class="n">06</span>Downloads</h2>
     <div class="body">
-      <p class="lede">every download asks first, then saves here · <span class="badge">shared</span> by every profile</p>
       <div class="path">
         <code id="dlDir" class="mono"></code>
-        <span id="dlDefault" class="tag" hidden>default</span>
+        <span id="dlDefault" class="tag" hidden>Default</span>
       </div>
       <div class="actions">
-        <button id="dlPick" class="btn" type="button">choose…</button>
-        <button id="dlReset" class="btn quiet" type="button" hidden>use Downloads</button>
+        <button id="dlPick" class="btn" type="button">Choose…</button>
+        <button id="dlReset" class="btn quiet" type="button" hidden>Use Downloads</button>
       </div>
       <p class="status" id="st-downloads" aria-live="polite"></p>
     </div>
   </section>
 
   <section id="s-blocking" aria-labelledby="h-blocking">
-    <h2 id="h-blocking"><span class="n">07</span>blocking</h2>
+    <h2 id="h-blocking"><span class="n">07</span>Blocking</h2>
     <div class="body">
       <label class="switch-row">
-        <span><span class="label">block ads and trackers</span><span class="sub">a bundled list of third-party hosts; first-party requests always load</span></span>
+        <span><span class="label">Block ads and trackers</span></span>
         <input id="blockOn" type="checkbox" role="switch" class="switch">
       </label>
-      <h3>sites where nothing is blocked</h3>
+      <h3>Exceptions</h3>
       <ul id="exceptions" class="rows"></ul>
-      <p id="noExceptions" class="empty" hidden>none · type /block on a site to add it</p>
+      <p id="noExceptions" class="empty" hidden>No exceptions</p>
       <p class="status" id="st-blocking" aria-live="polite"></p>
     </div>
   </section>
 
   <section id="s-permissions" aria-labelledby="h-permissions">
-    <h2 id="h-permissions"><span class="n">08</span>site permissions</h2>
+    <h2 id="h-permissions"><span class="n">08</span>Site permissions</h2>
     <div class="body">
-      <p class="lede">what you told sites when they asked; revoke and they ask again</p>
       <ul id="perms" class="rows"></ul>
-      <p id="noPerms" class="empty" hidden>no site has a saved decision</p>
+      <p id="noPerms" class="empty" hidden>No saved permissions</p>
       <p class="status" id="st-permissions" aria-live="polite"></p>
     </div>
   </section>
 
   <section id="s-ai" aria-labelledby="h-ai">
-    <h2 id="h-ai"><span class="n">09</span>ai</h2>
+    <h2 id="h-ai"><span class="n">09</span>AI</h2>
     <div class="body">
-      <p class="lede">API keys only · the models behind /ask, /do, /tldr and chat</p>
       <div class="moderow">
         <div id="modeSeg" class="seg" role="radiogroup" aria-label="AI mode">
-          <label><input type="radio" name="mode" value="free"><span>free</span></label>
-          <label><input type="radio" name="mode" value="paid"><span>paid</span></label>
+          <label><input type="radio" name="mode" value="free"><span>Free</span></label>
+          <label><input type="radio" name="mode" value="paid"><span>Paid</span></label>
         </div>
         <span id="modeNote" class="sub"></span>
       </div>
       <p class="status" id="st-mode" aria-live="polite"></p>
 
-      <h3>default model</h3>
+      <h3>Default model</h3>
       <form id="aiForm" class="grid">
-        <label class="k" for="provider">provider</label>
+        <label class="k" for="provider">Provider</label>
         <div><select id="provider" class="field mono"></select></div>
-        <label class="k" for="baseUrl" data-oc>base URL</label>
+        <label class="k" for="baseUrl" data-oc>Base URL</label>
         <div data-oc><input id="baseUrl" class="field mono" type="text" inputmode="url" placeholder="https://api.example.com/v1" spellcheck="false" autocomplete="off"></div>
-        <label class="k" for="model">model</label>
+        <label class="k" for="model">Model</label>
         <div>
           <input id="model" class="field mono" list="models" spellcheck="false" autocomplete="off">
           <datalist id="models"></datalist>
         </div>
-        <span class="k">key</span>
+        <span class="k">Key</span>
         <p class="keyline"><span id="keyState" class="state"></span><span id="keyFor" class="sub"></span></p>
         <span></span>
-        <div class="actions"><button class="btn" type="submit">save</button><span id="aiDirty" class="sub" hidden>not saved yet</span></div>
+        <div class="actions"><button class="btn" type="submit">Save</button><span id="aiDirty" class="sub" hidden>Not saved yet</span></div>
       </form>
       <p class="status" id="st-ai" aria-live="polite"></p>
 
-      <h3>providers</h3>
-      <p class="sub">open one to add its key, an optional expiry date and its models. Keys are <span class="badge">shared</span> by every profile unless one gets its own; they are stored encrypted with the macOS Keychain and never shown again. Prices are dollars per million tokens, in · out; "est." is Dot's own guess. When a list has no prices, refresh also reads the provider's pricing page in a ghost tab, and that lookup's cost is counted.</p>
+      <h3>Providers</h3>
       <ul id="provList" class="plist"></ul>
       <div class="inline">
-        <label class="k" for="warnDays">warn</label>
+        <label class="k" for="warnDays">Warn</label>
         <input id="warnDays" class="field mono num" type="number" min="1" max="90" step="1">
-        <span class="sub">days before a key expires · a bar card and a notification</span>
+        <span class="sub">Days before expiry</span>
       </div>
       <p class="status" id="st-prov" aria-live="polite"></p>
     </div>
   </section>
 
   <section id="s-spending" aria-labelledby="h-spending">
-    <h2 id="h-spending"><span class="n">10</span>spending</h2>
+    <h2 id="h-spending"><span class="n">10</span>Spending</h2>
     <div class="body">
-      <p class="lede">caps in US dollars · 0 means no cap · <span class="badge">shared</span> by every profile</p>
+      <p class="sub">USD · 0 = No cap · Shared</p>
       <form id="capsForm" class="grid caps">
-        <label class="k" for="capTask">per task</label>
-        <div class="money"><span class="cur">$</span><input id="capTask" class="field mono num" type="number" min="0" step="0.01"><span class="sub">each run of Dot's own agents</span></div>
-        <label class="k" for="capMonth">per month</label>
-        <div class="money"><span class="cur">$</span><input id="capMonth" class="field mono num" type="number" min="0" step="0.01"><span class="sub">each provider, this calendar month, every profile together</span></div>
-        <label class="k" for="capBrowser">whole browser</label>
-        <div class="money"><span class="cur">$</span><input id="capBrowser" class="field mono num" type="number" min="0" step="0.01"><span class="sub">all of Dot's spend this month, every provider and profile</span></div>
+        <label class="k" for="capTask">Per task</label>
+        <div class="money"><span class="cur">$</span><input id="capTask" class="field mono num" type="number" min="0" step="0.01"><span class="sub">USD per task</span></div>
+        <label class="k" for="capMonth">Per month</label>
+        <div class="money"><span class="cur">$</span><input id="capMonth" class="field mono num" type="number" min="0" step="0.01"><span class="sub">Per provider</span></div>
+        <label class="k" for="capBrowser">Whole browser</label>
+        <div class="money"><span class="cur">$</span><input id="capBrowser" class="field mono num" type="number" min="0" step="0.01"><span class="sub">All providers</span></div>
         <span></span>
-        <div class="actions"><button class="btn" type="submit">save</button></div>
+        <div class="actions"><button class="btn" type="submit">Save</button></div>
       </form>
-      <p class="sub note">at a cap the task or chat pauses, a notification and a card ask: continue (raise cap) · take over (pause it, you drive, then hand back) · stop</p>
       <p class="status" id="st-caps" aria-live="polite"></p>
 
-      <h3>long tasks · this profile</h3>
+      <h3>Long tasks · this profile</h3>
       <form id="stepsForm" class="grid caps">
-        <label class="k" for="agentSteps">step cap</label>
-        <div class="money"><input id="agentSteps" class="field mono num" type="number" min="10" max="1000" step="1"><span class="sub">model calls per /do task, 10 to 1000 · reaching it pauses the task: continue (+50 steps) · take over · stop</span></div>
-        <label class="k" for="agentCheckIn">check in every</label>
-        <div class="money"><input id="agentCheckIn" class="field mono num" type="number" min="0" max="1000" step="1"><span class="sub">steps · a card and a notification with what it has spent; the agent keeps working · 0 = never</span></div>
+        <label class="k" for="agentSteps">Step cap</label>
+        <div class="money"><input id="agentSteps" class="field mono num" type="number" min="10" max="1000" step="1"><span class="sub">Calls per /do task</span></div>
+        <label class="k" for="agentCheckIn">Check in every</label>
+        <div class="money"><input id="agentCheckIn" class="field mono num" type="number" min="0" max="1000" step="1"><span class="sub">Steps · 0 = Off</span></div>
         <span></span>
-        <div class="actions"><button class="btn" type="submit">save</button></div>
+        <div class="actions"><button class="btn" type="submit">Save</button></div>
       </form>
       <p class="status" id="st-steps" aria-live="polite"></p>
     </div>
   </section>
 
   <section id="s-usage" aria-labelledby="h-usage">
-    <h2 id="h-usage"><span class="n">11</span>plans &amp; usage</h2>
+    <h2 id="h-usage"><span class="n">11</span>Plans &amp; usage</h2>
     <div class="body">
-      <p class="lede">what each plan allows, and what Dot has spent · a plan whose provider reports its own usage (OpenCode) counts that · spend tagged “plan” was covered by a subscription</p>
       <ul id="plans" class="rows"></ul>
-      <p id="noPlans" class="empty" hidden>no plans</p>
+      <p id="noPlans" class="empty" hidden>No plans</p>
       <div class="inline">
         <label class="k" for="rate">1 USD =</label>
         <input id="rate" class="field mono num" type="number" min="0.01" max="100" step="0.01">
-        <span class="sub">EUR · used to compare dollar spend with euro plans</span>
-        <button id="plansSave" class="btn" type="button">save</button>
+        <span class="sub">EUR</span>
+        <button id="plansSave" class="btn" type="button">Save</button>
       </div>
       <p class="status" id="st-plans" aria-live="polite"></p>
 
       <h3>Dot's spend</h3>
       <dl id="spendTop" class="stats mono"></dl>
       <div class="by">
-        <div><h4>by provider · this month</h4><dl id="byProvider" class="about mono"></dl></div>
-        <div><h4>by model · this month</h4><dl id="byModel" class="about mono"></dl></div>
-        <div><h4>by feature · this month</h4><dl id="byFeature" class="about mono"></dl></div>
-        <div><h4>by profile · this month</h4><dl id="byProfile" class="about mono"></dl></div>
+        <div><h4>By provider · this month</h4><dl id="byProvider" class="about mono"></dl></div>
+        <div><h4>By model · this month</h4><dl id="byModel" class="about mono"></dl></div>
+        <div><h4>By feature · this month</h4><dl id="byFeature" class="about mono"></dl></div>
+        <div><h4>By profile · this month</h4><dl id="byProfile" class="about mono"></dl></div>
       </div>
       <p class="status" id="st-usage" aria-live="polite"></p>
     </div>
   </section>
 
   <section id="s-chat" aria-labelledby="h-chat">
-    <h2 id="h-chat"><span class="n">12</span>chat</h2>
+    <h2 id="h-chat"><span class="n">12</span>Chat</h2>
     <div class="body">
-      <p class="lede">how long chats are kept · they are always encrypted on this Mac</p>
       <div id="retention" class="choices" role="radiogroup" aria-labelledby="h-chat"></div>
       <p class="status" id="st-chat" aria-live="polite"></p>
     </div>
   </section>
 
   <section id="s-ghost" aria-labelledby="h-ghost">
-    <h2 id="h-ghost"><span class="n">13</span>ghost tabs</h2>
+    <h2 id="h-ghost"><span class="n">13</span>Ghost tabs</h2>
     <div class="body">
-      <p class="lede">hidden tabs AIs work in while you watch · the ◌ badge in the bar shows them</p>
       <div class="inline">
-        <label class="k" for="ghostCap">at most</label>
+        <label class="k" for="ghostCap">At most</label>
         <input id="ghostCap" class="field mono num" type="number" min="1" max="16" step="1">
-        <span class="sub">ghost tabs per task for Dot's own agents · plugins and outside agents are not capped</span>
+        <span class="sub">Ghost tabs per Dot task</span>
       </div>
-      <h3>logins in ghost tabs</h3>
+      <h3>Ghost tab session</h3>
       <div id="ghostSession" class="choices" role="radiogroup" aria-label="Ghost tab session"></div>
       <p class="status" id="st-ghost" aria-live="polite"></p>
     </div>
   </section>
 
   <section id="s-vault" aria-labelledby="h-vault">
-    <h2 id="h-vault"><span class="n">14</span>passwords</h2>
+    <h2 id="h-vault"><span class="n">14</span>Passwords</h2>
     <div class="body">
       <label class="switch-row">
-        <span><span class="label">offer to save logins</span><span class="sub">when you sign in on a page · never on payment forms</span></span>
+        <span><span class="label">Offer to save logins</span></span>
         <input id="vaultOn" type="checkbox" role="switch" class="switch">
       </label>
-      <h3>saved logins</h3>
+      <h3>Saved logins</h3>
       <ul id="logins" class="rows"></ul>
-      <p id="noLogins" class="empty" hidden>none yet</p>
-      <p class="sub note">AI sign-in: Dot fills the fields itself, the model only hears "signed in as …". No AI ever sees a password. Showing one asks for Touch ID.</p>
+      <p id="noLogins" class="empty" hidden>None yet</p>
       <label class="switch-row">
-        <span><span class="label">use 1Password</span><span class="sub">needs the op command line tool · you approve each use in 1Password</span></span>
+        <span><span class="label">Use 1Password</span><span class="sub">Requires the op CLI</span></span>
         <input id="opOn" type="checkbox" role="switch" class="switch">
       </label>
       <p class="status" id="st-vault" aria-live="polite"></p>
@@ -318,67 +302,70 @@
   </section>
 
   <section id="s-import" aria-labelledby="h-import">
-    <h2 id="h-import"><span class="n">15</span>bookmarks &amp; import</h2>
+    <h2 id="h-import"><span class="n">15</span>Bookmarks &amp; import</h2>
     <div class="body">
       <label class="switch-row">
-        <span><span class="label">show the bookmarks bar</span><span class="sub">⌘D bookmarks the page · /bookmarks lists them</span></span>
+        <span><span class="label">Show bookmarks bar</span></span>
         <input id="bmBar" type="checkbox" role="switch" class="switch">
       </label>
-      <h3>import</h3>
-      <p class="lede">passwords, bookmarks and history from Chrome, Comet, Brave, Edge, Arc, Vivaldi and other Chromium browsers. You pick what comes over; the other browser is never changed, and cookies never move.</p>
-      <div class="actions"><button id="importOpen" class="btn" type="button">import from a browser…</button></div>
-      <p class="sub note">or drop an exported passwords .csv or bookmarks .html onto Dot</p>
+      <h3>Import</h3>
+      <div class="actions"><button id="importOpen" class="btn" type="button">Import from a browser…</button></div>
       <p class="status" id="st-import" aria-live="polite"></p>
     </div>
   </section>
 
   <section id="s-agents" aria-labelledby="h-agents">
-    <h2 id="h-agents"><span class="n">16</span>outside agents</h2>
+    <h2 id="h-agents"><span class="n">16</span>Outside agents</h2>
     <div class="body">
-      <p class="lede">other AIs (Claude Code, plugins) that may drive this profile's ghost tabs through Dot's local MCP bridge · each is approved per profile and reaches only that one</p>
       <ul id="agents" class="rows"></ul>
-      <p id="noAgents" class="empty" hidden>none approved</p>
-      <h3>connect one</h3>
-      <ol class="howto">
-        <li>add Dot as a stdio MCP server, for Claude Code:<code id="mcpCmd" class="cmd mono"></code></li>
-        <li>keep Dot open. The first time the agent connects, a card in the bar asks you to approve it for that window's profile.</li>
-        <li>approved agents can open, read, click and type in ghost tabs and sign in through the vault. They never see passwords, keys or your history, and cannot pay for anything. Revoke one here at any time.</li>
-      </ol>
+      <p id="noAgents" class="empty" hidden>No approved agents</p>
+      <h3>Connect one</h3>
+      <p class="sub">MCP server command</p><code id="mcpCmd" class="cmd mono"></code>
       <p class="status" id="st-agents" aria-live="polite"></p>
     </div>
   </section>
 
   <section id="s-clear" aria-labelledby="h-clear">
-    <h2 id="h-clear"><span class="n">17</span>clear browsing data</h2>
+    <h2 id="h-clear"><span class="n">17</span>Clear browsing data</h2>
     <div class="body">
       <div class="checks">
-        <label><input type="checkbox" id="cHistory" checked><span>history</span></label>
-        <label><input type="checkbox" id="cCookies"><span>cookies and site data</span><span class="sub">signs you out of sites</span></label>
-        <label><input type="checkbox" id="cCache" checked><span>cached files</span></label>
+        <label><input type="checkbox" id="cHistory" checked><span>History</span></label>
+        <label><input type="checkbox" id="cCookies"><span>Cookies and site data</span><span class="sub">Signs you out of sites</span></label>
+        <label><input type="checkbox" id="cCache" checked><span>Cached files</span></label>
       </div>
       <div class="inline">
-        <label class="k" for="cSpace">from</label>
-        <select id="cSpace" class="field mono"><option value="all">all of this profile's spaces</option></select>
-        <button id="clearAsk" class="btn" type="button">clear…</button>
+        <label class="k" for="cSpace">From</label>
+        <select id="cSpace" class="field mono"><option value="all">All spaces</option></select>
+        <button id="clearAsk" class="btn" type="button">Clear…</button>
       </div>
       <div id="clearConfirm" class="confirm" role="alertdialog" aria-labelledby="clearWhat" hidden>
         <p id="clearWhat"></p>
-        <p class="sub">this can't be undone</p>
-        <div class="actions"><button id="clearNo" class="btn quiet" type="button">cancel</button><button id="clearYes" class="btn danger" type="button">clear now</button></div>
+        <div class="actions"><button id="clearNo" class="btn quiet" type="button">Cancel</button><button id="clearYes" class="btn danger" type="button">Clear now</button></div>
       </div>
       <p class="status" id="st-clear" aria-live="polite"></p>
     </div>
   </section>
 
+  <section id="s-widgets" aria-labelledby="h-widgets">
+    <h2 id="h-widgets"><span class="n">19</span>Dashboards &amp; widgets</h2>
+    <div class="body">
+      <div id="widgetDefaults" class="widget-defaults"></div>
+      <p id="widgetStatus" class="note" role="status"></p>
+      <ul id="scheduledWidgets" class="rows" aria-label="Watches and AI widgets"></ul>
+    </div>
+  </section>
+
   <section id="s-about" aria-labelledby="h-about">
-    <h2 id="h-about"><span class="n">18</span>about</h2>
+    <h2 id="h-about"><span class="n">18</span>About</h2>
     <div class="body">
       <dl id="about" class="about mono"></dl>
     </div>
   </section>
 </main>
+<script src="ui-copy.js"></script>
 <script src="spend-words.js"></script>
 <script src="settings.js"></script>
 <script src="plugins-settings.js"></script>
+<script src="widgets-settings.js"></script>
 </body>
 </html>

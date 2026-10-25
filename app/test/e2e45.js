@@ -55,7 +55,7 @@ module.exports = async function pass45(h) {
   agent.setProvider({ name: 'fake', available: () => true, async complete(req) { asked.push(req); return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'answer' }] }; } });
   await S(`dot.tabs.activate(${F})`); await loaded(F);
   const html = fs.readFileSync(path.join(APP, 'shell', 'index.html'), 'utf8');
-  check('placeholders read search-first in both rows', html.includes('search or type a web address · / for commands') && html.includes('placeholder="search or type a web address"'));
+  check('placeholders read search-first in both rows', html.includes('Search or enter address · / for commands') && html.includes('placeholder="Search or enter address"'));
   const urlOf = id => (tabs.list().tabs.find(t => t.id === id) || {}).url;
   await S(`run('dot art please')`);
   check('plain text in the command box searches the web, never the agent or chat', !!await until(() => urlOf(F) === 'https://search.test/?q=dot%20art%20please')
@@ -85,7 +85,7 @@ module.exports = async function pass45(h) {
   const H = js => W(homeId).executeJavaScript(js, true);
   const t0 = (await S(`dot.home.state()`)).state.time;
   await S(`run('/time ${t0 === 'dusk' ? 'day' : 'dusk'}')`);
-  check('a hidden start-page command shows the hint, runs nothing', /^start-page command · turn on Show in bar in Settings › Start page/.test(await S(`document.querySelector('#cmd').placeholder`))
+  check('a hidden start-page command shows the hint, runs nothing', /^Start-page command · turn on Show in bar in Settings › Start page/.test(await S(`document.querySelector('#cmd').placeholder`))
     && (await S(`dot.home.state()`)).state.time === t0, await S(`document.querySelector('#cmd').placeholder`));
   await S(`focusCmd('/')`);
   let items = await S(`[...document.querySelectorAll('#menu li .c')].map(n => n.textContent)`);
@@ -168,7 +168,7 @@ module.exports = async function pass45(h) {
     check('paused once the reply arrived; the ghost is a visible, active tab', !!tabId && T.activeId() === tabId && ghost.list()[0].shownAs === tabId
       && T.list().tabs.some(t => t.id === tabId && t.url === SHOPB + '/shop'), { tv, g: ghost.list() });
     check('the paused strip takes row 2 (See wording)', !!await until(async () => await visible('#takeover') && await visible('#handBack')
-      && /^watching · Dot agent gets your clicks and typing at hand back, never passwords/.test(await S(`document.querySelector('#takeoverText').textContent`))));
+      && /^Recording actions · Dot agent/.test(await S(`document.querySelector('#takeoverText').textContent`))));
     const wc = T.wcOf(tabId);
     const rect = sel => wc.executeJavaScript(`(r => ({ x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }))(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect())`);
     const click = async sel => { const { x, y } = await rect(sel); wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 }); wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 }); await sleep(120); };

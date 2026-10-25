@@ -15,7 +15,7 @@ const words = require('./pages/spend-words'); // the one formatter the bar, chat
 const FILE = 'usage.json'; // { v:1, month:'YYYY-MM', spend:[Spend], lifetime:{provider:usd}, caps, plans, rate, warned, raised }
 // The owner's own numbers again, apart from the spend log: a damaged usage.json never silently turns the caps off.
 const OWN_FILE = 'usage-caps.json'; // { v:1, caps, plans, rate }
-const FEATURES = ['chat', 'agent', 'price-lookup', 'look'];
+const FEATURES = ['chat', 'agent', 'price-lookup', 'look', 'widget', 'dashboard', 'watch-refind'];
 const DAY = 86400000;
 const KEEP_MS = 100 * DAY;  // rows kept for today / week / month views; lifetime totals are kept separately
 const MAX_ROWS = 20000;
@@ -469,7 +469,7 @@ if (require.main === module) {
       assert.equal(record({ provider: 'x', model: 'm', feature: 'chat', usd: 0.5, free: true }).free, undefined, 'a call that cost something is never "free"');
       assert.equal(spendTag({ usd: 0.011, planUsd: 0.011, calls: 2, freeCalls: 0 }), '$0.011 · plan');
       assert.equal(spendTag({ usd: 0.05, planUsd: 0.011, calls: 3 }), '$0.039 + $0.011 plan');
-      assert.equal(spendTag({ usd: 0, calls: 3, freeCalls: 3 }), 'free');
+      assert.equal(spendTag({ usd: 0, calls: 3, freeCalls: 3 }), 'Free');
       assert.equal(spendTag({ usd: 0, calls: 0, freeCalls: 0 }), '$0', 'nothing spent yet is not "free"');
       assert.equal(spendTag({ usd: 1.234 }), '$1.23');
       handlers['usage:plans'].fn({ plans: { opencode: { allowance: 100, currency: 'USD', reset: 'monthly' } }, rate: 0.9 });

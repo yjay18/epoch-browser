@@ -206,7 +206,7 @@ async function stream({ sel, key, system, messages, signal, onText, session, loo
   const wireOf = () => messages.map(({ reasoning, ...m }) => (echo && !anth && m.role === 'assistant' ? { ...m, reasoning_content: reasoning || '' } : m));
   const body = anth ? { model: sel.model, max_tokens: MAX_TOKENS, system, messages: wireOf(), stream: true }
     : { model: sel.model, messages: [{ role: 'system', content: system }, ...wireOf()], stream: true, stream_options: { include_usage: true } };
-  if (lookTool) { const tool = require('./look-editor').TOOL; body.tools = anth ? [tool] : [{ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.input_schema } }]; body.tool_choice = anth ? { type: 'auto' } : 'auto'; }
+  if (lookTool) { const tools = [require('./look-editor').TOOL, {name:'create_widget',description:'Only when the owner explicitly asks to create a widget. request is their request. Never create dashboards from findings; the owner gets a Yes/No card.',input_schema:{type:'object',properties:{request:{type:'string'}},required:['request'],additionalProperties:false}}]; body.tools = anth ? tools : tools.map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.input_schema } })); body.tool_choice = anth ? { type: 'auto' } : 'auto'; }
   const idle = new AbortController();
   let timer = null;
   const poke = () => { clearTimeout(timer); timer = setTimeout(() => idle.abort(), IDLE_MS); };
@@ -597,9 +597,10 @@ function create(c = {}) {
         } catch { /* spend tracking must not lose the reply */ }
       }
       if (!error && !paused && !ctrl.signal.aborted && res.stop !== 'refusal' && res.stop !== 'max_tokens') for (const t of (res.tools || []).slice(0, 1)) {
-        let status; try { if (t.name !== 'change_look') throw new Error('unknown tool'); const result = require('./look-editor').tool(prof, JSON.parse(t.args)); status = result.preview ? 'Code preview is ready in Settings › Plugins; Apply or Discard there.' : 'Look updated live · undo in Settings › Plugins.'; } catch (e) { status = 'Look unchanged: ' + short(e.message, 180); }
+        let status; try { if(t.name==='create_widget'){if(!/(?:\b(?:create|make|add|build|want|need)\b[^.!?]{0,120}\bwidget\b|^\/widget\b)/i.test(text)||/\b(?:don.t|do not|never)\s+(?:create|make|add|build)\b/i.test(text))throw new Error('ask to create a widget first');const r=await require('./widget-service').generateWidget(prof,JSON.parse(t.args).request);if(!r.ok)throw new Error(r.message||r.error);status='Widget added to your dashboard.';} else {if (t.name !== 'change_look') throw new Error('unknown tool'); const result = require('./look-editor').tool(prof, JSON.parse(t.args)); status = result.preview ? 'Code preview is ready in Settings › Plugins; Apply or Discard there.' : 'Look updated live · undo in Settings › Plugins.';} } catch (e) { status = (t.name==='create_widget'?'Widget unchanged: ':'Look unchanged: ') + short(e.message, 180); }
         reply.text += (reply.text ? '\n' : '') + status; emit('chat:delta', { chatId: chat.id, messageId: reply.id, text: '\n' + status });
       }
+      if(prof && !error && !paused && !ctrl.signal.aborted){const offer=require('./dashboards').offer(prof,text,reply.text);if(offer)reply.dashboardOffer=offer;}
       if (res.reasoning) reply.reasoning = res.reasoning; // kept (encrypted with the chat) only to echo back; never shown
       if (res.stop === 'max_tokens') reply.cut = true;
       if (paused) reply.paused = paused;
@@ -1069,7 +1070,7 @@ if (require.main === module) {
           const deltas = sent.filter(([ch]) => ch === 'chat:delta').map(([, d]) => d.text), q = fake.requests.at(-1);
           assert.equal(deltas.join(''), 'PONG'); assert.ok(deltas.length >= 2);
           assert.equal(q.path, route); assert.equal(q.body.stream, true);
-          assert.deepEqual(q.body.tools.map(t => t.name || t.function?.name), ['change_look']);
+          assert.deepEqual(q.body.tools.map(t => t.name || t.function?.name), ['change_look', 'create_widget']);
           assert.equal((await handlers['chat:get']({ id: r.chatId })).chat.messages.at(-1).text, 'PONG');
         }
         await C.queue;

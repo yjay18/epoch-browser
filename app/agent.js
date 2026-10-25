@@ -588,6 +588,7 @@ async function holdOn(tk, why, signal, ask) {
 }
 async function callModel(sel, req, task) {
   const q = capQuery(sel, req, task);
+  if (usage.checkCap(q)) task.onCap?.();
   const gate = usage.checkCap(q) ? await task.guard(() => holdOn(task.tk, 'cap', q.signal, signal => usage.capGate({ ...q, signal }))) : 'ok'; // no await when no cap is near
   if (gate === 'takeover' && task.tk) { // the owner takes the wheel at the cap: nothing runs and nothing is spent until hand back
     task.log({ kind: 'info', text: 'paused at the spending cap · you have the wheel' });
@@ -1175,19 +1176,21 @@ async function runTool(name, input, { env, log, confirm, guard, approved, jump =
  * the cheap model of the current choice (Free mode: a free one); caps checked and the cost recorded under `feature`.
  * @returns {Promise<{ok:true, text:string, usd:number, model:string, provider:string}|{ok:false, error, message}>}
  */
-async function oneShot({ system, prompt, maxTokens = 4000, feature = 'price-lookup', signal, profile, session, current = false } = {}) {
+async function oneShot({ system, prompt, maxTokens = 4000, feature = 'price-lookup', signal, profile, session, current = false, choice, onCap, single = false } = {}) {
   const P = profileOr(profile);
-  const fallback = select(!current, P);
+  if (reg.mode(P) === 'free') choice = null; // a saved paid widget model cannot override Free mode
+  const fallback = choice && !override ? route(presetChoice(choice.id, choice.model), false, P) : select(!current, P);
   // the cheapest capable model P has a key for (pass 4.6), then the usual cheap choice if that one fails
-  const pick = override || current ? null : reg.cheapPick(P);
+  const pick = override || current || choice ? null : reg.cheapPick(P);
   const cheap = pick ? route(presetChoice(pick.id, pick.model), false, P) : null;
   const sels = [cheap && !cheap.err ? cheap : null, fallback.err ? null : fallback]
     .filter((x, i, a) => x && a.findIndex(y => y && y.preset === x.preset && y.model === x.model) === i);
   if (!sels.length) return fallback.err || { ok: false, error: 'no-key', message: NO_KEY_MESSAGE };
   const task = { ...newTask(guardFor(signal), signal, () => {}, P), feature };
+  task.onCap = onCap;
   task.session = session || task.taskId; // one id for the whole lookup, however many calls it makes
   let out = null;
-  for (const sel of sels) {
+  for (const sel of (single ? sels.slice(0, 1) : sels)) {
     try {
       const res = await callModel(sel, { system, maxTokens, effort: 'low', messages: [{ role: 'user', content: String(prompt) }] }, task);
       const text = textOf(res.content);

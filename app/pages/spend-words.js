@@ -16,7 +16,7 @@
   function spendTag(t) {
     t = t && typeof t === 'object' ? t : { usd: t };
     const usd = Math.max(0, Number(t.usd) || 0), plan = Math.min(usd, Math.max(0, Number(t.planUsd) || 0)), est = t.estCalls > 0 ? '≈' : '';
-    if (usd === 0 && t.calls > 0 && t.freeCalls === t.calls) return 'free';
+    if (usd === 0 && t.calls > 0 && t.freeCalls === t.calls) return 'Free';
     if (!(plan > 0)) return est + money(usd);
     const rest = usd - plan;
     return rest < 1e-9 || money(usd) === money(plan) ? `${money(usd)} · plan` : `${est}${money(rest)} + ${money(plan)} plan`;
@@ -27,7 +27,7 @@
   if (typeof require === 'function' && typeof module === 'object' && require.main === module) {
     const assert = require('node:assert/strict');
     assert.deepEqual([0, 0.00001305, 0.0017, 0.011, 0.25, 0.983414, 2.4].map(money), ['$0', '<$0.0001', '$0.0017', '$0.011', '$0.25', '$0.983', '$2.40']);
-    assert.equal(spendTag({ usd: 0, calls: 2, freeCalls: 2 }), 'free');
+    assert.equal(spendTag({ usd: 0, calls: 2, freeCalls: 2 }), 'Free');
     assert.equal(spendTag({ usd: 0.011, planUsd: 0.011, calls: 2 }), '$0.011 · plan');
     assert.equal(spendTag({ usd: 0.2507, planUsd: 0.2505, calls: 3 }), '$0.251 · plan', 'an uncovered part that rounds away');
     assert.equal(spendTag({ usd: 0.05, planUsd: 0.011, calls: 3 }), '$0.039 + $0.011 plan');

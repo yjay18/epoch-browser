@@ -69,7 +69,7 @@ function make(P, id, slot, { preview = false, prefs = {}, context = {} } = {}) {
     try {
       const messages = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: 'window.__dotMessages?.splice(0) || []' }]);
       for (const m of messages || []) { if (m.type === 'ready') rec.update(); if (m.type === 'done' && slot === 'transition') rec.stop?.('done'); }
-      if (slot==='background' && !preview && view.getVisible()) {
+      if (slot==='background' && !preview && !rec.context.dashboard && view.getVisible()) {
         const to=await wc.executeJavaScript(`(() => {const s=typeof dotState==='function'?dotState():null;return s&&typeof s.dashboard==='string'?s.dashboard.slice(0,32):'home';})()`);
         const from=rec.dashboard || 'home'; rec.dashboard=to;
         if(from!==to && rec.context.to!==to) { rec.context={from,to}; rec.update(); startTransition(P,from,to); }
@@ -84,9 +84,9 @@ function make(P, id, slot, { preview = false, prefs = {}, context = {} } = {}) {
   rec.url = 'dot-plugin://' + id + '/' + (slot === 'background' ? '__dot_home__.html?embed=1' : slot==='data-preview' ? '__dot_data_preview__.html' : snapshot.manifest.entries[slot]);
   return rec;
 }
-function background(P, prefs) {
+function background(P, prefs, chosen) {
   if (!plugins.isInitialized()) return null;
-  const s = plugins.of(P), id = s.data.background;
+  const s = plugins.of(P), id = chosen === undefined ? s.data.background : chosen;
   if (!id || !plugins.entries.has(id) || !s.state(id).enabled || !s.current(id).manifest.provides.includes('background')) return null;
   return make(P, id, 'background', { prefs });
 }

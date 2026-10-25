@@ -4,20 +4,21 @@
 // 16.4 and 17.6.4. Every string here (owner names, steps, URLs, titles, reasons) can come from a model or a page:
 // textContent only, never innerHTML.
 'use strict';
+const sentence=window.DotCopy?.sentence||(text=>text);
 
 const api = window.dotGhost;
 const $ = id => document.getElementById(id);
-const KIND = { agent: 'dot agent', plugin: 'plugin', mcp: 'outside agent' };
+const KIND = { agent: 'Dot agent', plugin: 'Plugin', mcp: 'Outside agent' };
 const cards = new Map(); // ghost id -> { li, img, kind, owner, url, step, cost, space, iso, peek, take, handBtn, modes, keep, paused, hand, note, mode }
 let ghosts = [], tasks = [], peekId = null, sayTimer = null;
 
 // pass 4.6: a free model's work is only "free"; a subscription-covered spend says "· plan" (pages/spend-words.js, shared)
-const costText = g => (g.free ? 'free' : window.spendWords.spendTag({ usd: g.cost, planUsd: g.planUsd, estCalls: g.est ? 1 : 0 }));
-const where = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? (u.host + u.pathname).replace(/\/$/, '') : 'blank page'; } catch { return 'blank page'; } };
+const costText = g => (g.free ? 'Free' : window.spendWords.spendTag({ usd: g.cost, planUsd: g.planUsd, estCalls: g.est ? 1 : 0 }));
+const where = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? (u.host + u.pathname).replace(/\/$/, '') : 'Blank page'; } catch { return 'Blank page'; } };
 const who = g => (KIND[g.ownerKind] || g.ownerKind) + ' · ' + g.owner;
 
 function say(text) {
-  $('status').textContent = text;
+  $('status').textContent = sentence(text);
   clearTimeout(sayTimer);
   sayTimer = setTimeout(() => { $('status').textContent = ''; }, 4000);
 }
@@ -31,19 +32,19 @@ function stateOf(g) {
 }
 /** The card's status line: what the agent does now, or that the owner is driving. */
 function statusLine(g, t, state) {
-  if (state === 'pausing') return 'pausing · finishing the current step';
-  if (state !== 'paused' && t && t.waiting) return t.waiting === 'steps' ? 'paused at the step cap · answer in the bar' : 'paused at the spending cap · answer in the bar';
-  if (state !== 'paused') return g.step || 'starting';
-  if (t && g.shownAs == null) return 'paused · waiting for you'; // "later" on its request: the tab is not out yet
-  return t && t.mode === 'see' ? 'watching · you’re driving' : 'paused · you’re driving';
+  if (state === 'pausing') return 'Pausing · finishing the current step';
+  if (state !== 'paused' && t && t.waiting) return t.waiting === 'steps' ? 'Paused at the step cap · answer in the bar' : 'Paused at the spending cap · answer in the bar';
+  if (state !== 'paused') return sentence(g.step || 'Starting');
+  if (t && g.shownAs == null) return 'Paused · waiting for you'; // "later" on its request: the tab is not out yet
+  return t && t.mode === 'see' ? 'Watching · you’re driving' : 'Paused · you’re driving';
 }
 /** The accent line under it while held: why it stopped, or what See records (empty: nothing to add). */
 function heldNote(g, t, state) {
   if (state !== 'paused' || !t) return '';
-  if (t.why === 'request') return typeof t.needs === 'string' ? t.needs : 'needs you' + (t.reason ? ' · ' + t.reason : '');
-  if (t.why === 'cap') return 'stopped at the spend cap · hand back raises it';
-  if (t.why === 'steps') return 'stopped at the step cap · hand back adds 50 steps';
-  if (t.mode === 'see') return `${g.owner} gets your clicks and typing at hand back, never passwords`;
+  if (t.why === 'request') return typeof t.needs === 'string' ? t.needs : 'Needs you' + (t.reason ? ' · ' + t.reason : '');
+  if (t.why === 'cap') return 'Stopped at the spend cap · hand back raises it';
+  if (t.why === 'steps') return 'Stopped at the step cap · hand back adds 50 steps';
+  if (t.mode === 'see') return 'Recording actions';
   return '';
 }
 
@@ -73,14 +74,14 @@ function card(g) {
   c.step.textContent = statusLine(g, t, state);
   c.cost.textContent = costText(g);
   c.space.textContent = g.space;
-  c.iso.textContent = g.shownAs != null ? 'a visible tab while paused' : g.isolated ? 'isolated session' : '';
-  c.peek.textContent = peekId === g.id ? 'un-peek' : 'peek';
+  c.iso.textContent = g.shownAs != null ? 'Visible tab' : g.isolated ? 'Isolated session' : '';
+  c.peek.textContent = peekId === g.id ? 'Close preview' : 'Preview';
   c.peek.hidden = held; // while paused it is a visible tab: no need to peek
   // paused but still hidden (the owner said "later" to its request): take over turns into "go to its tab"
   const hidden = state === 'paused' && g.shownAs == null && !!t;
   c.take.hidden = !pausable || (held && !hidden);
-  c.take.textContent = hidden ? 'go to its tab' : 'take over';
-  c.take.title = hidden ? "bring the agent's tab to the front" : `${c.mode === 'see' ? 'see' : 'pause'}: drive this tab yourself, then hand back`;
+  c.take.textContent = hidden ? 'Go to its tab' : 'Take over';
+  c.take.title = hidden ? "Bring the agent's tab to the front" : c.mode === 'see' ? 'Record your actions' : 'Pause and take control';
   // pause | see: before a take over it says how the next one pauses; while paused it shows the mode, and See can still
   // be turned on (recording runs until hand back, so it never goes back to pause)
   if (held && t) c.mode = t.mode === 'see' ? 'see' : 'pause';
@@ -96,7 +97,7 @@ function card(g) {
   c.paused.textContent = note;
   c.hand.hidden = state !== 'paused';
   c.handBtn.hidden = state !== 'paused';
-  c.handBtn.textContent = t && t.why === 'cap' ? 'hand back · raises the cap' : t && t.why === 'steps' ? 'hand back · +50 steps' : 'hand back';
+  c.handBtn.textContent = t && t.why === 'cap' ? 'Hand back · raises the cap' : t && t.why === 'steps' ? 'Hand back · +50 steps' : 'Hand back';
   c.li.classList.toggle('peeked', peekId === g.id);
   c.li.classList.toggle('held', held);
   return c.li;
@@ -117,7 +118,7 @@ function draw(cap = lastCap) {
   for (const g of ghosts) list.appendChild(card(g)); // appendChild moves a kept card into order
   $('empty').hidden = ghosts.length > 0;
   $('count').textContent = ghosts.length ? String(ghosts.length) : '';
-  $('cap').textContent = `dot agents: up to ${Number(cap) || 4} ghost tabs per task · outside agents: no limit`;
+  $('cap').textContent = '';
   const p = ghosts.find(g => g.id === peekId);
   $('normal').hidden = !!p;
   $('peekbar').hidden = !p;
@@ -153,23 +154,23 @@ async function act(what, id) {
   else if (what === 'take' && stateOf(ghosts.find(x => x.id === id) || {}).state === 'paused') { // already paused: bring it out
     const t = stateOf(ghosts.find(x => x.id === id) || {}).t;
     r = t && typeof api.show === 'function' ? await api.show(t.id) : null;
-    if (r && r.ok) { say('its tab is in front · you have the wheel'); refresh(); return; }
+    if (r && r.ok) { say('Tab opened'); refresh(); return; }
   }
   else if (what === 'take') r = await api.pause(id, c && c.mode === 'see' ? 'see' : 'pause');
   else if (what === 'see') r = await api.pause(id, 'see'); // already paused: only the mode changes, recording starts now
   else if (what === 'hand') r = await api.handBack(id, c ? c.note.value.trim() : '');
   else r = await api.peek(id, peekId !== id);
-  if (!r || !r.ok) { say((r && r.message) || 'that did not work'); if (what === 'see' && c) { c.mode = 'pause'; draw(); } }
-  else if (what === 'keep') say(r.adopted ? 'it is a normal tab now · the task ended' : 'opened as a normal tab · the task ended');
-  else if (what === 'take') say(c && c.mode === 'see' ? 'paused · the agent will see your clicks and typing, never passwords' : 'paused · its tab is in front, you have the wheel');
-  else if (what === 'see') say('the agent will see what you do from now on, never passwords');
-  else if (what === 'hand') { if (c) c.note.value = ''; say('handed back · the agent carries on from here'); }
+  if (!r || !r.ok) { say((r && r.message) || 'That did not work'); if (what === 'see' && c) { c.mode = 'pause'; draw(); } }
+  else if (what === 'keep') say(r.adopted ? 'Task ended' : 'Task ended');
+  else if (what === 'take') say(c && c.mode === 'see' ? 'Recording actions' : 'Paused');
+  else if (what === 'see') say('Recording actions');
+  else if (what === 'hand') { if (c) c.note.value = ''; say('Handed back'); }
   if (r && r.ok && Array.isArray(r.tasks)) setTasks(r.tasks);
   refresh();
 }
 
 if (!api) {
-  $('empty').textContent = 'open this page from dot to see ghost tabs';
+  $('empty').textContent = 'Open in Dot';
 } else {
   api.on('ghosts:update', render);
   api.on('takeover:update', d => setTasks(d && d.tasks));

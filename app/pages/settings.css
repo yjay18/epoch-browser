@@ -317,3 +317,4 @@ input[type=range]:focus-visible::-webkit-slider-thumb { background: var(--accent
 .look-detail > summary { color: var(--soft); font: 12px/1.6 var(--mono); }
 .look-detail[open] > summary { margin-bottom: 12px; }
 #s-plugins .actions { flex-wrap: wrap; }
+.widget-defaults{display:grid;gap:12px}.widget-setting{display:flex;align-items:center;justify-content:space-between;gap:12px;font:11px var(--mono);color:var(--muted)}.widget-setting select{max-width:260px}.widget-schedule-row{display:flex!important;flex-wrap:wrap;align-items:center;gap:12px;padding-block:16px!important}.widget-schedule-row>div:first-child{flex:1 1 100%}.widget-schedule-row small{display:block;margin-top:5px}

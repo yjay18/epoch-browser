@@ -8,7 +8,7 @@ const EVENTS = ['tabs:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:f
   // pass 4 (ARCHITECTURE.md 16): ghost tabs, chat spend, key expiry/rejection, spend counters, bookmarks bar
   'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update',
   // pass 4.5 (ARCHITECTURE.md 17.12): takeover state, the profile list, command sources, the start-page panel
-  'takeover:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'looks:update', 'layout:update', 'transition:update', 'plugin:preview'];
+  'takeover:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'looks:update', 'layout:update', 'transition:update', 'plugin:preview', 'dashboards:update', 'watch:picked'];
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
@@ -18,6 +18,8 @@ const pathOf = f => { try { return webUtils && f ? webUtils.getPathForFile(f) : 
 
 contextBridge.exposeInMainWorld('dot', {
   platform: process.platform,
+  dashboards: { home: () => call('dashboards:home', {}), list: () => call('dashboards:list', {}), open: id => call('dashboards:open', { id }), create: name => call('dashboards:new', { name }), generate: goal => call('dashboard:generate', { goal }), offer: (id, yes) => call('dashboards:offer', { id, yes }) },
+  widgets: { generate: request => call('widget:generate', { request }), pick: note => call('watch:pick', { note }) },
   tabs: {
     new: url => call('tabs:new', { url }),
     close: id => call('tabs:close', { id }),

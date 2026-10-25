@@ -220,7 +220,7 @@ function register(c) {
   if(c.isTest && !trash) trash = async dir => { const dest=path.join(c.root,'plugin-test-trash',path.basename(dir)+'-'+crypto.randomUUID()); fs.mkdirSync(path.dirname(dest),{recursive:true}); fs.renameSync(dir,dest); };
   const ipc = (name, fn, from = 'settings') => c.handle('plugins:' + name, async (p, { profile }) => { try { return await fn(of(profile), p, profile); } catch (e) { return fail(e); } }, from);
   ipc('read', (s,p) => { const snap=s.current(p.id); return {ok:true, manifest:snap.manifest, files:Object.fromEntries(Object.entries(snap.files).filter(([f])=>/\.(json|css|js|html)$/.test(f)).map(([f,b])=>[f,Buffer.from(b,'base64').toString()]))}; });
-  ipc('list', s => ({ ok: true, plugins: s.list(), options: copy({ ...s.data, plugins: undefined }), commands: commands(s.P) }), ['shell', 'settings']);
+  ipc('list', s => ({ ok: true, plugins: s.list(), options: copy({ ...s.data, plugins: undefined }), commands: commands(s.P) }), ['shell', 'settings', 'dashboard']);
   ipc('set', (s, p) => s.set(p.id, p.patch)); ipc('configure', (s, p) => s.configure(p.patch));
   ipc('restore-look',(s,p)=>s.restoreLook(p.version));
   ipc('reload', (_s, p) => reload(p.id)); ipc('patch', (s, p) => s.patch(p.id, p.patch));

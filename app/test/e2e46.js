@@ -34,18 +34,18 @@ module.exports = async function pass46(h) {
   const sceneCar = await W(home).executeJavaScript('S.car');
   check('pass 4.6: the start-page panel marks the scene\'s current car, time and pull (none set by the owner)', !!await until(async () => {
     const [car, time, pull] = [await pressed('car'), await pressed('time'), await pressed('pull')];
-    return car.length === 1 && car[0] === sceneCar && time.length === 1 && pull.length === 1;
+    return car.length === 1 && car[0] === sceneCar[0].toUpperCase()+sceneCar.slice(1) && time.length === 1 && pull.length === 1;
   }), { car: await pressed('car'), sceneCar });
   const lay = await S(`({ labels: [...document.querySelectorAll('#startBody .sp-row .l')].map(n => n.textContent), sw: !!document.querySelector('#startBody input.switch[role="switch"][data-k="showInBar"]'),
     chip: !!document.querySelector('#startBody .sp-chip[data-k="showInBar"]'), foot: document.querySelector('#startFoot').textContent,
-    pullRow: (r => r && new Set([...r.querySelectorAll('.sp-chip')].map(b => Math.round(b.getBoundingClientRect().top))).size)([...document.querySelectorAll('#startBody .sp-row')].find(r => r.querySelector('.l').textContent === 'pull')) })`);
-  check('one name (pull) in the rows and the note; Show in bar is a switch; the pull choices fit one line', lay.labels.includes('pull') && !lay.labels.includes('cursor')
-    && /\/pull/.test(lay.foot) && lay.sw && !lay.chip && lay.pullRow === 1, lay);
+    pullRow: (r => r && new Set([...r.querySelectorAll('.sp-chip')].map(b => Math.round(b.getBoundingClientRect().top))).size)([...document.querySelectorAll('#startBody .sp-row')].find(r => r.querySelector('.l').textContent === 'Cursor')) })`);
+  check('Cursor label, no filler footer, Show in bar switch and one row of cursor choices', lay.labels.includes('Cursor') && !lay.labels.includes('Pull')
+    && lay.foot === '' && lay.sw && !lay.chip && lay.pullRow === 1, lay);
   const other = (await S(`dot.startPage.get()`)).options.car.find(c => c !== sceneCar);
   await S(`dot.startPage.set('car', ${JSON.stringify(other)})`);
-  check('choosing another car moves the mark with the scene', !!await until(async () => JSON.stringify(await pressed('car')) === JSON.stringify([other])), await pressed('car'));
+  check('choosing another car moves the mark with the scene', !!await until(async () => JSON.stringify(await pressed('car')) === JSON.stringify([other[0].toUpperCase()+other.slice(1)])), await pressed('car'));
   await S(`dot.startPage.set('car', null)`);
-  check('a reset marks the page\'s own car again (after the home tab reloads)', !!await until(async () => JSON.stringify(await pressed('car')) === JSON.stringify([sceneCar]), 8000), await pressed('car'));
+  check('a reset marks the page\'s own car again (after the home tab reloads)', !!await until(async () => JSON.stringify(await pressed('car')) === JSON.stringify([sceneCar[0].toUpperCase()+sceneCar.slice(1)]), 8000), await pressed('car'));
   esc(); await until(async () => !await visible('#startPanel'));
   await S(`dot.tabs.activate(${F})`);
 
@@ -97,7 +97,7 @@ module.exports = async function pass46(h) {
     await D(`openChat(${JSON.stringify(fr.chatId)})`);
     const fmeta = await until(() => D(`(n => n && !S.live ? n.textContent : null)(document.querySelector('.msg.ai .meta'))`));
     check('a free model\'s reply: "free", never a price', fr.ok && fr.free === true && fr.usd === 0 && / · free$/.test(fmeta) && !/\$/.test(fmeta)
-      && (await D(`document.querySelector('#spend').textContent`)) === 'free', { fr, fmeta });
+      && (await D(`document.querySelector('#spend').textContent`)) === 'Free', { fr, fmeta });
     const opts = await D(`(async () => { await loadModels(); selectModel('opencode', 'beam-free'); return [...document.querySelectorAll('#model option')].map(o => o.textContent); })()`);
     check('the chat picker: free models read "free" only; an unknown price is marked estimated', opts.includes('beam-free  ·  free')
       && opts.some(t => /^plain-model {2}· {2}≈\$[\d.]+\/\$[\d.]+ estimated$/.test(t)), opts);
@@ -105,7 +105,7 @@ module.exports = async function pass46(h) {
       d.open = true; await new Promise(r => setTimeout(r, 50));
       return [...d.querySelectorAll('.model')].map(li => ({ id: li.querySelector('.mid').textContent, free: !!li.querySelector('.badge.free'), price: li.querySelector('.price')?.textContent || '', src: li.querySelector('.src')?.textContent || '' })); })()`);
     const bf = rows.find(x => x.id === 'beam-free'), pm = rows.find(x => x.id === 'plain-model');
-    check('settings model list: a free model shows only "free"; an estimate is labelled', !!bf && bf.free && !bf.price && !bf.src && !!pm && /^≈\$/.test(pm.price) && pm.src === 'estimated', rows);
+    check('settings model list: a free model shows only "free"; an estimate is labelled', !!bf && bf.free && !bf.price && !bf.src && !!pm && /^≈\$/.test(pm.price) && pm.src === 'Estimated', rows);
     // ---------------- 4. price lookup: Command Code's plans-only page yields nothing, so the docs page is read ----------------
     r = await I(`dotInternal.ai.refreshModels('commandcode')`);
     const ccPlain = ((providers.cache().commandcode || {}).models || []).find(m => m.id === 'plain-model') || {};
@@ -135,14 +135,14 @@ module.exports = async function pass46(h) {
     const nOff = mainExports.notified.length;
     const run = S(`dot.agent.do('read the page again and again')`);
     const ci = await until(async () => (await kindNow()) === 'checkin' && card(), 8000);
-    check('a check-in card every 5 steps: continue / take over / stop', !!ci && /^check-in\s*Dot agent has taken (5|10) steps on “read the page again and again” · .+ so far · still working$/.test(ci.text)
+    check('a check-in card every 5 steps: continue / take over / stop', !!ci && /^Check-in\s+Dot agent Has taken (5|10) steps on “read the page again and again” · .+ so far · still working$/.test(ci.text)
       && JSON.stringify(ci.choices.map(x => x.split(':')[0])) === '["continue","takeover","stop"]', ci);
     check('…and a notification: the agent has taken 5 steps on <task> · $X so far', mainExports.notified.slice(nOff).some(n => n.title === 'Dot · agent check-in'
       && /^the agent has taken 5 steps on “read the page again and again” · .+ so far$/.test(n.body)), mainExports.notified.slice(nOff));
     const sc = await until(async () => (await kindNow()) === 'steps' && card(), 8000);
     check('a check-in never pauses: the agent went on to the step cap unanswered', !!sc && calls === 12, { calls });
-    check('the step cap pauses on a card: continue (+50 steps) / take over / stop', !!sc && /^step cap\s*Dot agent paused · this task reached its 12-step cap · .+ so far$/.test(sc.text)
-      && /^continue:continue \(\+50 steps\)/.test(sc.choices[0]) && JSON.stringify(sc.choices.map(x => x.split(':')[0])) === '["continue","takeover","stop"]', sc);
+    check('the step cap pauses on a card: continue (+50 steps) / take over / stop', !!sc && /^Step cap\s+Dot agent Paused · this task reached its 12-step cap · .+ so far$/.test(sc.text)
+      && /^continue:Continue \(\+50 steps\)/.test(sc.choices[0]) && JSON.stringify(sc.choices.map(x => x.split(':')[0])) === '["continue","takeover","stop"]', sc);
     await sleep(1200);
     check('while the card waits, nothing runs', calls === 12, { calls });
     await answerCard('continue');
@@ -150,21 +150,21 @@ module.exports = async function pass46(h) {
     check('continue gives 50 more steps, then it pauses again', !!sc2 && calls === 62 && /62-step cap/.test(sc2.text), { calls });
     const GP = (await S(`dot.ghosts.open()`)).id; await loaded(GP);
     const G = js => W(GP).executeJavaScript(js, true);
-    const waitLine = await until(() => G(`(li => li && li.querySelector('.step').textContent)(document.querySelector('#list li'))`).then(t => (t === 'paused at the step cap · answer in the bar' ? t : null)), 8000);
+    const waitLine = await until(() => G(`(li => li && li.querySelector('.step').textContent)(document.querySelector('#list li'))`).then(t => (t === 'Paused at the step cap · answer in the bar' ? t : null)), 8000);
     check('pass 4.6 review: while the step card waits, the ghost panel says so (not the last step)', !!waitLine, await G(`document.querySelector('#list li .step')?.textContent`));
     await answerCard('takeover');
     const tv = await until(() => takeover.list(P0).find(t => t.state === 'paused' && t.why === 'steps'), 8000);
     await sleep(500);
     check('take over at the step cap pauses the task (why steps); nothing runs', !!tv && calls === 62, { tv, calls });
-    check('the strip offers "hand back · +50 steps"', !!await until(() => S(`!document.querySelector('#takeover').hidden && document.querySelector('#handBack').textContent === 'hand back · +50 steps'`)));
+    check('the strip offers "hand back · +50 steps"', !!await until(() => S(`!document.querySelector('#takeover').hidden && document.querySelector('#handBack').textContent === 'Hand back · +50 steps'`)));
     // the ghost panel while paused: one owner name, "paused · you're driving", hand back first, pause | see, the end actions apart
     const gcard = await until(() => G(`(li => li && /driving/.test(li.querySelector('.step').textContent) ? { kind: li.querySelector('.kind').textContent, owner: li.querySelector('.owner').textContent,
       step: li.querySelector('.step').textContent, hand: li.querySelector('[data-act=hand]').hidden ? '' : li.querySelector('[data-act=hand]').textContent,
       modes: [...li.querySelectorAll('[data-mode]')].map(b => b.dataset.mode + ':' + b.getAttribute('aria-pressed')), ends: [...li.querySelectorAll('.ends button')].map(b => b.textContent),
       note: li.querySelector('.hand input').placeholder, take: li.querySelector('[data-act=take]').hidden } : null)(document.querySelector('#list li'))`), 8000);
     check('ghost panel while paused: the owner once, "paused · you’re driving", hand back first, a pause | see switch, the end actions grouped', !!gcard && gcard.kind === '' && gcard.owner === 'Dot agent'
-      && gcard.step === 'paused · you’re driving' && gcard.hand === 'hand back · +50 steps' && gcard.take === true && JSON.stringify(gcard.modes) === '["pause:true","see:false"]'
-      && JSON.stringify(gcard.ends) === '["keep this tab, end task","stop"]', gcard);
+      && gcard.step === 'Paused · you’re driving' && gcard.hand === 'Hand back · +50 steps' && gcard.take === true && JSON.stringify(gcard.modes) === '["pause:true","see:false"]'
+      && JSON.stringify(gcard.ends) === '["Keep this tab, end task","Stop"]', gcard);
     tabs.close(GP);
     await S(`dot.takeover.handBack({})`);
     const sc3 = await until(async () => (await kindNow()) === 'steps' && card(), 15000);

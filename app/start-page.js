@@ -10,7 +10,7 @@ const path = require('node:path');
 const { readJson, writePrivate } = require('./store');
 
 const SOURCE_ID = 'start-page';
-const HINT = 'start-page command · turn on Show in bar in Settings › Start page';
+const HINT = 'Start-page command · turn on Show in bar in Settings › Start page';
 const CORE_COMMANDS = Object.freeze(['/work', '/personal', '/studio', '/home']); // dashboards: always in the bar (source 'dot')
 const PREF_KEYS = Object.freeze(['time', 'weather', 'car', 'pull', 'speed', 'depth', 'dot', 'force', 'accent']);
 const WORD_KEYS = ['time', 'weather', 'car', 'pull'];      // set by an exact command: '/time dusk'

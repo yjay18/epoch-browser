@@ -1,0 +1,31 @@
+// Execute the production isolated-world script against a small hostile page DOM, under plain Node.
+'use strict';
+const assert=require('node:assert/strict'),vm=require('node:vm'),{script}=require('../watch-page');
+const listeners=new Map(),nodes=[];
+function node(tag,text='',attrs={}){
+ const n={localName:tag,nodeType:1,children:[],dataset:{},style:{},textContent:text,labels:[],attrs,
+   get outerHTML(){return '<'+tag+' '+Object.entries(attrs).map(([k,v])=>k+'="'+v+'"').join(' ')+'>';},
+   get id(){return attrs.id||'';},getAttribute:k=>attrs[k]||null,contains(other){return this===other||this.children.includes(other);},getClientRects:()=>[{}],getBoundingClientRect:()=>({x:1,y:2,width:30,height:20}),
+   matches:s=>['input','textarea','select'].includes(tag)&&s.includes(tag),
+   closest:s=>s.startsWith('form')?n.form||null:null,querySelectorAll:()=>[],querySelector:()=>null,
+   append(...xs){this.children.push(...xs);},attachShadow:()=>({append(){}}),remove(){this.removed=true;}};return n;
+}
+const document={querySelectorAll:css=>css==='*'||css.includes('h1,h2')?nodes:css.startsWith('#')?nodes.filter(n=>n.id===css.slice(1)):nodes.filter(n=>{const m=/^\[([^=]+)="([^"]+)"\]$/.exec(css);return m&&n.attrs[m[1]]===m[2];}),createElement:tag=>node(tag),documentElement:node('html'),addEventListener:(e,f)=>listeners.set(e,f),removeEventListener:e=>listeners.delete(e)};
+const context=vm.createContext({window:{},document,CSS:{escape:s=>s}}),run=(op,arg)=>vm.runInContext(script(op,arg),context);
+const anchor=node('p','Price'),price=node('span','$12',{id:'price','data-testid':'metric'}),parent=node('section');parent.children=[anchor,price];price.parentElement=parent;price.previousElementSibling=anchor;nodes.push(anchor,price);
+const loc={css:'#price',tag:'span',attrs:{id:'price','data-testid':'metric'},anchor:'Price',pattern:{kind:'number',prefix:'$',suffix:''}};
+assert.equal(run('read',{locator:loc}).value,'$12');
+price.attrs.id='redesigned';price.localName='strong';assert.equal(run('read',{locator:loc}).via,'attribute');
+delete price.attrs['data-testid'];assert.equal(run('read',{locator:loc}).via,'anchor');
+anchor.textContent='New layout';assert.equal(run('read',{locator:loc}).via,'pattern');
+price.textContent='€14';assert.equal(run('read',{locator:loc}),null);
+price.textContent='$14';const duplicate=node('b','$20');nodes.push(duplicate);assert.equal(run('read',{locator:loc}),null,'ambiguous value pattern stays lost');nodes.pop();
+for(const [type,attrs]of [['password',{type:'password'}],['card',{autocomplete:'cc-number'}],['otp',{autocomplete:'one-time-code'}]]){
+ const field=node('input','',{id:type,...attrs});nodes.push(field);run('pick');listeners.get('click')({target:field,preventDefault(){},stopImmediatePropagation(){}});assert.equal(run('result'),null,type+' refused in picker');run('cleanup');nodes.pop();
+}
+const password=node('input','',{type:'password'}),secret=node('span','never show this'),form=node('form');form.querySelector=()=>password;secret.form=form;nodes.push(secret);assert.ok(!JSON.stringify(run('outline')).includes('never show this'),'outline excludes sensitive form descendants');nodes.pop();
+nodes.push(node('span','Card number: 4111 1111 1111 1111'),node('p','Password: very-secret'));assert.ok(!JSON.stringify(run('outline')).includes('very-secret'));assert.ok(!JSON.stringify(run('outline')).includes('4111'));nodes.splice(-2);
+run('pick');listeners.get('click')({target:price,preventDefault(){},stopImmediatePropagation(){}});assert.equal(run('result').value,'$14');assert.equal(run('result').locator.css,'#redesigned');assert.ok(!listeners.has('click'),'picker removes all handlers after pick');
+run('pick');listeners.get('keydown')({key:'Escape',preventDefault(){},stopImmediatePropagation(){}});assert.equal(run('result').cancelled,true);assert.ok(!listeners.has('keydown'),'Escape cleans up');
+assert.equal(run('candidate',{css:'input[type="password"]'}),null);
+console.log('watch-page isolated-world self-check ok · 18 checks');

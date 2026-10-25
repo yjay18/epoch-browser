@@ -1,5 +1,5 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
-// eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a scenes (42 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a scenes and seven pass-5b scenes (49 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -128,19 +128,29 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   }
 
   /** extra: views drawn over the tab at their own bounds (the chat side panel, a peeked ghost). */
-  async function shoot(name, extra = []) {
+  async function shoot(name, extra = [], { fullPage = false } = {}) {
     const windowRecord = require('./profiles').windowOf(profile), tr = require('./plugin-host').transitions.get(profile.id);
     extra = [...new Set([...extra, ...(windowRecord.tabRail?.getVisible() ? [windowRecord.tabRail] : []), ...(tr ? [tr.view] : [])])];
     const tab = tabs.viewOf(tabs.activeId());
     if (!tab) throw new Error('no active tab');
-    const [si, ti, ...xi] = await Promise.all([swc.capturePage(), tab.webContents.capturePage(), ...extra.map(v => v.webContents.capturePage())]);
+    let [si, ti, ...xi] = await Promise.all([swc.capturePage(), tab.webContents.capturePage(), ...extra.map(v => v.webContents.capturePage())]);
+    if(fullPage){
+      const wc=tab.webContents, metrics=await wc.debugger.sendCommand('Page.getLayoutMetrics');
+      const size=metrics.cssContentSize, capture=await wc.debugger.sendCommand('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,fromSurface:true,clip:{x:0,y:0,width:Math.ceil(size.width),height:Math.ceil(size.height),scale:1}});
+      ti=nativeImage.createFromBuffer(Buffer.from(capture.data,'base64'));
+    }
     const s = pixels(si);
     scale = s.w / shellView.getBounds().width;
     // a surfaced ghost (pass 4.5) renders at 1x in test modes: bring the tab image to the window's device pixels
     const tb = tab.getBounds(), want = Math.round(tb.width * scale);
     let t = pixels(ti);
-    if (Math.abs(t.w - want) > 2) t = pixels(ti.resize({ width: want, height: Math.round(tb.height * scale) }));
-    const [cw, ch] = win.getContentSize(), W = Math.round(cw * scale), H = Math.round(ch * scale);
+    if (Math.abs(t.w - want) > 2) t = pixels(ti.resize({ width: want, height: fullPage ? Math.round(t.h*want/t.w) : Math.round(tb.height * scale) }));
+    const bg=require('./dashboards').backgrounds.get(profile.id);
+    if(bg?.view.getVisible()&&tabs.list().tabs.find(x=>x.id===tabs.activeId())?.internal==='dashboard'){
+      const bp=pixels((await bg.view.webContents.capturePage()).resize({width:t.w,height:t.h}));
+      if(bp.w===t.w&&bp.h===t.h)for(let i=0;i<t.buf.length;i+=4){const k=255-t.buf[i+3];for(let c=0;c<4;c++)t.buf[i+c]=Math.min(255,t.buf[i+c]+Math.round(bp.buf[i+c]*k/255));}
+    }
+    const [cw, ch] = win.getContentSize(), W = Math.round(cw * scale), H = fullPage ? Math.max(Math.round(ch*scale),Math.round(tb.y*scale)+t.h) : Math.round(ch * scale);
     // a fitted layer captures at its own size (a ghost renders at 1x in test modes): bring it to the window's device pixels
     const xs = xi.map((img, i) => { const b = extra[i].getBounds(); return pixels(img.resize({ width: Math.round(b.width * scale), height: Math.round(b.height * scale) })); });
     const at = v => ({ x0: Math.round(v.getBounds().x * scale), y0: Math.round(v.getBounds().y * scale) });
@@ -367,7 +377,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape'); await done; await gone('#prompt');
       // the ghost panel while paused: "hand back" with a note field
       const gp = tabs.openGhosts(), gwc = tabs.viewOf(gp).webContents;
-      await until('the ghost panel', () => !gwc.isLoading() && gwc.executeJavaScript(`document.querySelectorAll('#list li').length === 1 && /paused/.test(document.querySelector('#list').textContent)`), 15000);
+      await until('the ghost panel', () => !gwc.isLoading() && gwc.executeJavaScript(`document.querySelectorAll('#list li').length === 1 && /paused|watching/i.test(document.querySelector('#list li .step')?.textContent || '')`), 15000);
       await sleep(700);
       await shoot(p + '26-ghost-paused');
       tabs.close(gp);
@@ -406,7 +416,38 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     } finally { host.endTransition(profile);Object.assign(store.data,saved);store.save();require('./looks').refresh(profile);layout();tabs.close(set);tabs.activate(web); }
   }
 
+  async function pass5b(p,web) {
+    const D=require('./dashboards'),K=require('./widget-kit'),WS=require('./widget-service'),host=require('./plugin-host'),store=D.of(profile),looks=require('./plugins').of(profile),saved=structuredClone(looks.data);
+    const d=store.create('Daily rhythm'),now=Date.now();store.save(d.id,{...d,background:null},store.state.revision);
+    for(const [i,type]of K.TYPES.entries()){
+      let data=K.defaults(type);const extras={};
+      if(type==='stat')data={value:128,label:'Saved ideas',previous:116};
+      if(type==='chart')data={style:'bar',values:[4,7,5,8,6,10,9],labels:[]};
+      if(type==='table')data={columns:['Project','State'],rows:[['Dot','Building'],['Studio','Ready']]};
+      if(['list','feed','links'].includes(type))data={items:[{title:'The morning read',url:url,meta:'Reading list'},{title:'Studio notes',url:url,meta:'Updated today'}]};
+      if(type==='note')data={text:'**Sprint notes**\nReview layouts.\nFinish export.'};
+      if(type==='ai'){data={text:'Three launch tasks.\nReview copy. Check layout. Export.'};extras.recipe={urls:[url],instructions:'Summarize ideas',shape:'{text:string}'};extras.schedule=120;extras.runtime={costs:[.0012],checkedAt:now,status:'idle'};}
+      if(type==='clock')data={zones:['Europe/Lisbon','America/New_York']};
+      if(type==='image')data={url:url+'widget-art.svg',alt:'A field of dots'};
+      if(type==='checklist')data={items:[{text:'Review layouts',done:true},{text:'Finish export',done:false}]};
+      if(type==='watch'){data={value:'€42'};extras.watch={url,space:tabs.currentSpace(),locator:{css:'#price',tag:'span',attrs:{id:'price'},anchor:'Price',pattern:{kind:'number',prefix:'€',suffix:''}},interval:30,status:'ok',checkedAt:now,changedAt:now-3600000,alert:{kind:'change'},history:[{at:now-7200000,value:'€48',number:48},{at:now-3600000,value:'€45',number:45},{at:now,value:'€42',number:42}]};}
+      store.add(d.id,{type,title:type==='watch'?'On your radar':type==='ai'?'A small daily brief':type,data,grid:{x:i%4*3,y:Math.floor(i/4)*3,w:3,h:3},...extras});
+    }
+    let tab;
+    try{
+      const r=D.open(profile,d.id);tab=r.tabId;const wc=tabs.wcOf(tab),B=js=>wc.executeJavaScript(js);await until('dashboard kit',()=>!wc.isLoading()&&B(`document.querySelectorAll('.widget-card').length===14`));host.endTransition(profile);
+      await fit(wc,tabs.viewOf(tab).getBounds());
+      for(const [theme,name]of [['dot-dark','38-dashboard-dark'],['dot-light','39-dashboard-light']]){looks.configure({theme});await until('dashboard theme',()=>B(`document.documentElement.dataset.dotTheme===${JSON.stringify(theme)}`));await sleep(SETTLE_MS);await shoot(p+name,[],{fullPage:true});}
+      looks.configure({theme:'dot-dark'});await B(`document.getElementById('edit').click();draft.widgets=draft.widgets.slice(0,3);draft.widgets.forEach((w,i)=>w.grid={x:i*4,y:0,w:4,h:4});render();true`);await sleep(SETTLE_MS);await shoot(p+'40-dashboard-edit');await B(`document.getElementById('cancel').click();true`);
+      const watched=store.get(d.id).widgets.find(w=>w.watch);store.update(watched.id,w=>{w.watch.status='lost';w.grid.h=4;});await B(`load()`);await B(`document.querySelector('[data-type="watch"]').scrollIntoView({block:'center'});true`);await sleep(SETTLE_MS);await shoot(p+'42-watch-lost');await unfit(wc);
+      tabs.activate(web);const webWC=tabs.wcOf(web);await WS.pick(profile,'Keep an eye on this');await fit(webWC,tabs.viewOf(web).getBounds());const at=await webWC.executeJavaScript(`(()=>{const r=document.querySelector('h1').getBoundingClientRect();return{x:Math.round(r.x+20),y:Math.round(r.y+10)}})()`);webWC.sendInputEvent({type:'mouseMove',...at});await sleep(SETTLE_MS);await shoot(p+'41-watch-picker');WS.close(profile);await unfit(webWC);
+      const offer=D.offer(profile,'compare my findings','A comparison of useful things. '.repeat(8));await S(`agentQ.textContent='Compare the findings';agentLog.replaceChildren();agentOut.replaceChildren(dashboardOfferCard(${JSON.stringify(offer)}));showPanel();true`);await sleep(SETTLE_MS);await shoot(p+'43-dashboard-offer');await S(`closePanel();true`);
+      const set=tabs.openSettings(),setWC=tabs.wcOf(set);await until('widget settings',()=>!setWC.isLoading()&&setWC.executeJavaScript(`document.getElementById('scheduledWidgets').children.length>0`));await setWC.executeJavaScript(`document.getElementById('s-widgets').scrollIntoView();true`);await sleep(SETTLE_MS);await shoot(p+'44-widget-settings');tabs.close(set);
+    }finally{WS.close(profile);host.endTransition(profile);Object.assign(looks.data,saved);looks.save();require('./looks').refresh(profile);if(tab)tabs.close(tab);tabs.activate(web);}
+  }
+
   const server = http.createServer((req, res) => {
+    if(req.url==='/widget-art.svg'){res.setHeader('content-type','image/svg+xml');res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 90"><defs><pattern id="d" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.5" fill="%23ff6a2b"/></pattern></defs><rect width="240" height="90" fill="url(%23d)"/></svg>'.replaceAll('%23','#'));return;}
     // pass-4 chat fake: a model list with prices and a streaming OpenAI-compatible reply (markdown with a code block)
     // pass 4.6: a free model (only ever "free") and one with no known price (an estimate, labelled so) beside the priced one
     if (req.url === '/v1/models') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ data: [{ id: 'dot-demo', pricing: { prompt: '0.000001', completion: '0.000004' } }, { id: 'reflection/beam:free' }, { id: 'mystery-pro' }] })); }
@@ -507,7 +548,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); }
       tabs.close(web);
     }
     return { scale, files };

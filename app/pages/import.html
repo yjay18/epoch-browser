@@ -5,41 +5,39 @@
 <!-- dot://import. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 16.5 and 17.10. Keep this CSP: no inline script or style. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>import</title>
+<title>Import</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="import.css">
 </head>
 <body>
 <main id="import">
   <header class="top">
-    <h1><span class="mark" aria-hidden="true"></span>import</h1>
+    <h1><span class="mark" aria-hidden="true"></span>Import</h1>
     <p class="addr">dot://import</p>
   </header>
 
-  <p id="absent" class="note" hidden>the import bridge is not available on this page</p>
+  <p id="absent" class="note" hidden>The import bridge is not available on this page</p>
 
   <section id="s-into" aria-labelledby="h-into" hidden>
-    <h2 id="h-into"><span class="n">01</span>import into</h2>
+    <h2 id="h-into"><span class="n">01</span>Import into</h2>
     <div class="body">
-      <p class="lede">the Dot profile that gets the passwords, bookmarks and history</p>
       <select id="intoProfile" class="field" aria-labelledby="h-into"></select>
       <p id="intoNote" class="sub note-line"></p>
     </div>
   </section>
 
   <section aria-labelledby="h-browsers">
-    <h2 id="h-browsers"><span class="n">02</span>from a browser</h2>
+    <h2 id="h-browsers"><span class="n">02</span>From a browser</h2>
     <div class="body">
-      <p class="lede">passwords, bookmarks and history from Chrome, Brave, Edge, Arc, Vivaldi, Comet and other Chromium browsers</p>
       <div id="browsers" class="rows"></div>
-      <p id="noBrowsers" class="empty" hidden>no Chromium browser found on this Mac</p>
+      <p id="noBrowsers" class="empty" hidden>No Chromium browser found on this Mac</p>
       <div id="preview" class="preview" hidden>
         <p class="ptitle"><span id="pName"></span> <span id="pProfile" class="mono sub"></span></p>
         <div id="pCats" class="cats"></div>
-        <p id="pKeychain" class="sub" hidden>for passwords, macOS asks you to let Dot read this browser's “Safe Storage” key once</p>
+        <p id="pKeychain" class="sub" hidden>macOS approval required for passwords</p>
         <div class="actions">
-          <button id="pGo" class="btn" type="button">import ticked</button>
-          <button id="pCancel" class="btn quiet" type="button">cancel</button>
+          <button id="pGo" class="btn" type="button">Import selected</button>
+          <button id="pCancel" class="btn quiet" type="button">Cancel</button>
         </div>
       </div>
       <p class="status" id="stBrowser" aria-live="polite"></p>
@@ -47,17 +45,16 @@
   </section>
 
   <section aria-labelledby="h-files">
-    <h2 id="h-files"><span class="n">03</span>from a file</h2>
+    <h2 id="h-files"><span class="n">03</span>From a file</h2>
     <div class="body">
-      <p class="lede">an exported passwords <span class="mono">.csv</span> or bookmarks <span class="mono">.html</span>; drop it here or on the bar</p>
-      <div id="drop" class="drop" tabindex="-1"><span class="mono">drop a file</span></div>
+      <p class="sub">Passwords (.csv) or bookmarks (.html)</p>
+      <div id="drop" class="drop" tabindex="-1"><span class="mono">Drop a file</span></div>
       <div id="files" class="rows"></div>
       <p class="status" id="stFiles" aria-live="polite"></p>
     </div>
   </section>
-
-  <p class="foot sub">Dot only reads a copy: the other browser is never changed. Cookies and sessions are never imported, and passwords go straight into Dot's encrypted vault, never to any AI.</p>
 </main>
+<script src="ui-copy.js"></script>
 <script src="import.js"></script>
 </body>
 </html>

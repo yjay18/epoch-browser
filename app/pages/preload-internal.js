@@ -29,6 +29,7 @@ if (page) {
     },
     profiles: { list: profilesList }
   } : {
+    dashboards: { list: () => call('dashboards:list', {}), configure: patch => call('dashboards:configure', { patch }), widget: (id, patch) => call('widget:configure', { id, patch }), refresh: id => call('widget:refresh', { id }), estimate: id => call('widget:estimate', { id }) },
     looks: { get: () => call('looks:get', {}), change: (request, id) => call('looks:change', { request, id }) },
     plugins: {
       list: () => call('plugins:list', {}), restoreLook: version => call('plugins:restore-look', { version }), read: id => call('plugins:read', { id }), configure: patch => call('plugins:configure', { patch }),
@@ -115,7 +116,7 @@ if (page) {
     privacy: { clear: opts => call('privacy:clear', plain(opts)) }
   };
   const EVENTS = page === 'import' ? ['import:update', 'profiles:update']
-    : ['settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update'];
+    : ['settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'dashboards:update'];
   api.on = (event, cb) => {
     if (!EVENTS.includes(event)) throw new Error('dotInternal.on: unknown event ' + event);
     const handler = (_e, data) => cb(data);

@@ -2768,3 +2768,198 @@ from foreground tokens, keeping selection/hover states visible in both themes. D
 work around its sandbox. The main session runs `npm run smoke`, `npx electron e2e.js`, and `npm run shot -- <tmpdir>`
 and reviews the 42 PNGs before claiming native behavior or visual QA. No real AI call, profile, Keychain, 1Password,
 Downloads, notification, install, commit or push is part of this pass.
+
+## 20. Pass 5b
+
+This section replaces the old road-dashboard routing. `/work`, `/personal`, `/studio` and every saved `/<slug>`
+open profile-owned dashboards, from any tab, with the pass-5a transition. `/home` activates a start-page tab with a
+return transition. `/space <name>` remains the explicit browser-space operation. No new accelerators, dependencies,
+OS helpers, generated executable artifacts or changes to the original artwork.
+
+### 20.1 Kit and trust boundaries
+
+`widget-kit.js` is a Node/browser data contract and safe DOM renderer. Types are `stat`, `chart`, `table`, `list`,
+`feed`, `note`, `checklist`, `timer`, `countdown`, `clock`, `links`, `image`, `watch`, `ai`. Charts are SVG paths/bars;
+notes are a deliberately small Markdown subset assembled with text nodes. Links/images accept credential-free
+HTTP(S) only. Arrays, strings, numbers, time zones, grid coordinates and recipe output are checked before use.
+There is no model/page/plugin `innerHTML`, eval or model-generated script. Every widget uses active theme variables
+for fills, strokes, type, radii and spacing. The picker receives checked theme colors.
+
+The later custom-widget extension point is **outside** this kit renderer: introduce a data descriptor that mounts
+a `plugin-host.make` sandbox, using the existing isolated session, declared-file protocol, CSP, bounded bridge,
+no-preload/no-IPC/no-network contract and code preview/Apply rules. Never add executable data to `widget-kit.render`
+or expose `dotDashboard` to a custom renderer. This pass implements no custom code slot.
+
+`pages/dashboard.*` is a trusted internal page, with a named, file-guarded `preload-dashboard.js`. `tabs.INTERNAL`
+recognizes it; `pageFor` refuses it, so agents cannot drive/read it. `looks` applies tokens to it. A separate plugin
+background view is mounted **below** the transparent dashboard view, in its own pass-5a sandbox; neither gets the
+other's data or bridge. A dashboard may inherit the profile background, choose an enabled background, or use quiet
+core background. Background views hide on tab switch, follow native bounds and close with the profile. Their scene
+poller cannot launch an unrelated Road transition. Screenshot compositing blends the background below the dashboard.
+
+### 20.2 Profile store, editing and routing
+
+`dashboards.js` owns `<P.dir>/dashboards.json`, v1, atomic `writePrivate`, 0600. It contains monotonic `revision`,
+`prefs`, named dashboards and the previous ten configurations. A dashboard has `{id,name,slug,background,widgets}`.
+A widget has `{id,type,title,data,grid:{x,y,w,h},recipe?,space?,schedule?,watch?,runtime?}`. Defaults create empty
+work/personal/studio dashboards lazily. Command-name collisions and duplicate widget ids are refused. Names become
+lower-case hyphenated commands. Limits: 40 dashboards, 64 widgets each, a 12-column grid, row/size bounds, 100 watch
+history entries and ten cost samples. Before writing, oldest undo versions are removed to fit 12 MB; a current
+configuration still over that limit is refused, retaining the previous file (the reader allows 16 MB).
+
+Edit mode keeps a renderer-local draft. Add/remove, content, rename, background, pointer move/resize and ordinary
+focusable direction/size controls all edit that draft. Placement snaps and moves down to an unoccupied grid cell.
+Done saves the whole draft in one versioned operation. Cancel reloads saved state. A revision mismatch refuses a
+stale draft; it cannot overwrite a scheduled refresh or another edit. Runtime refreshes do not fill the undo stack.
+Undo restores a previous configuration. Widget checklist/timer actions validate again in main and persist directly.
+One internal dashboard tab per browser space displays the profile's selected dashboard id; it is not saved as a web
+URL in `session.json`. Definitions and schedules survive relaunch in the profile store.
+
+`/dash new <name>` creates an empty dashboard; `/dash <goal>` is explicit permission for a whole AI dashboard.
+The shell loads its own dashboard command list independently of home/plugin commands, always source `dot`.
+The existing space isolation check uses `/space work` now; it continues to test the same cookie/session behavior.
+
+### 20.3 Watches
+
+`watch-page.js` is a self-contained function injected into isolated world **1010** through main's WebContents;
+web tabs still have **no preload**. A closed shadow root draws the highlight/label, captures pointer/click/Esc, and
+queues only a bounded result in that isolated world. Main polls every 150 ms while picking; pick, Esc, navigation,
+profile close or a two-minute deadline removes handlers and overlay. A page cannot call a watch IPC channel.
+
+Form controls themselves are never values. Password, one-time-code and payment controls, containers containing
+them and their sensitive form descendants are refused. Text containing recognizable password/payment data or
+long card-number patterns is excluded. Script/style/frame/hidden elements and API-key patterns are excluded from
+outlines. No input value, password or payment detail goes to AI. Picker results and AI proposals are validated
+again in main. A locator records CSS path, tag, allow-listed stable attributes, a nearby text anchor and a numeric
+prefix/suffix or text pattern. Read order: CSS with attributes checked, unique stable attribute, unique nearby anchor,
+then unique value pattern. Ambiguous matches stay lost; no model call is made by the default path.
+
+A watch keeps source URL and **original space id**, first/current value, 5–1440 minute interval (default 30), paused
+flag, alert rule, `autoRefind:false`, check/change times, status, up to 100 history samples and optional proposal.
+Number histories are SVG sparklines; text histories show recent changes. Check now uses the same code as scheduling.
+Alert rules: any change, number crossing above/below a threshold, text starting/stopping containment. At most one
+card plus one optional notification per watch per check, including auto re-find checks. `ctx.notify` remains a no-op
+in test modes. The Dashboards notification toggle controls watch alerts, not the existing safety/cap notifications.
+
+A lost widget exposes Pick again and Re-find with AI. Manual re-find first presents an estimated-cost card, then
+one bounded, cheap extraction over a sanitized outline. A unique safe proposed element is stored separately; only
+an owner Yes applies it. Auto re-find is separately opted in per watch and applies its unique safe result without
+that second confirmation, under the same cap gate. Failed/invalid proposals leave the previous value intact.
+
+### 20.4 AI recipes, schedules and money
+
+`widget-service.js` owns one interval while Dot runs, one active widget task/controller per profile and active
+pickers. Every tick and async boundary checks that profile's window is open and pause-all is off. No module starts
+an OS helper. Tick checks one due widget per 30-second round, avoiding a catch-up burst. Profile close/pause aborts
+controllers, closes associated ghosts and prevents late results from applying. A manual-only recipe is never due.
+
+A generated widget spec is one checked kit type plus `{urls,instructions,shape}` recipe, original space and schedule.
+Default AI schedule is 120 minutes; 15–1440 or 0 for manual only. Refresh opens the existing pass-4 ghost with
+`isolated:false` and that space (login session), follows only each explicit source origin, and collects bounded,
+sanitized outlines from up to five start URLs. It performs **one extraction call**, never clicks/types/submits and
+accepts only `widget-kit.data(type, JSON.parse(reply))`. Stat refresh retains the old numeric value as `previous`.
+Last good data survives load/provider/JSON/validation errors. The ghost closes in `finally` and on abort.
+
+Model work reuses `agent.oneShot`; it gains optional caller-selected `{id,model}` choice, a single-call option and `onCap`
+notification. Free mode overrides a saved paid widget choice. Auto choice uses the existing cheapest keyed capable
+model. `callModel` still computes likely input/output cost, invokes the existing pause/raise/stop card and records
+provider-reported worth. Added usage features: `widget`, `dashboard`, `watch-refind`. These bounded tasks have one
+model step (no unbounded agent loop), below the minimum configured step/check-in thresholds. Existing `/do` step
+caps/check-ins are unchanged.
+
+While a cap card waits, the widget says paused and the per-profile lock prevents any further refresh. A cap Stop
+persists paused runtime; all scheduled widgets in that profile wait until owner Resume/manual retry. Pause all is
+independent. Monthly estimate = mean of last ten billed refresh costs (including rejected JSON) × 30 days / interval; before any sample,
+model input/output prices × a 5000-input/800-output token estimate. Manual-only is $0 scheduled cost. Manual re-find
+shows the same token-price estimate per attempt. Estimates are displayed with an approximate mark; actual calls
+remain ledger-accounted, including invalid JSON. Model changes apply on the next call.
+
+### 20.5 Findings offers and settings
+
+A successful `/do` or chat answer with comparison/research/tracking/list findings (goal match and over 80 characters)
+gets an expiring-in-process, profile-bound, one-use offer id. The trusted agent/chat panel displays **Make a dashboard
+from this? Yes / No**. No merely renders a dismissal; Yes consumes that id and builds from those findings. Payload
+profile ids cannot redirect the offer. No dashboard model call occurs before Yes. Explicit `/dash` already carries
+permission. Chat advertises `create_widget` in both provider tool formats; main additionally requires the user's
+explicit widget-creation wording, then runs the same validated recipe generator. No dashboard-creation chat tool is
+advertised. Offers are held in memory (last 100), not treated as permanent authority after restart.
+
+Settings › Dashboards & widgets (`widgets-settings.js`) owns defaults for watch interval, AI schedule and model,
+watch notifications and pause all, plus each watch/AI recipe's schedule, last check, cost and manual check. It reads
+the profile store, never a scene or live page. Widget views expose alert rules, auto re-find, proposed-value
+confirmation, schedule/cost and resume. Default changes apply to subsequently created widgets.
+
+### 20.6 IPC and verification
+
+Every channel uses `main.handle`: profile from sender, unlocked/open window, allowed sender kind and main frame.
+No caller-supplied profile is consulted. Preloads expose named methods/events only.
+
+| Channels | Senders | Purpose |
+|---|---|---|
+| `dashboards:list`, `dashboards:open` | shell, settings, dashboard | own definitions / route |
+| `dashboards:current` | dashboard | selected id and own state |
+| `dashboards:home` | shell | activate home and transition |
+| `dashboards:new` | shell, dashboard | named empty dashboard |
+| `dashboards:save` | dashboard | validated revision-checked draft |
+| `dashboards:undo` | dashboard, settings | previous configuration |
+| `dashboards:configure` | settings | checked profile defaults/pause all |
+| `dashboards:offer` | shell, chat | consume profile-bound offer, boolean Yes/No |
+| `dashboard:link`, `widget:interact` | dashboard | checked web URL / checklist or timer action |
+| `watch:pick` | shell, dashboard | start/re-pick isolated picker |
+| `watch:refind`, `watch:confirm` | dashboard | cost card / owner-applied proposal |
+| `widget:generate` | shell, chat, dashboard | explicit widget request |
+| `dashboard:generate` | shell | explicit dashboard goal |
+| `widget:refresh`, `widget:estimate` | shell, settings, dashboard | manual check / bounded estimate |
+| `widget:configure` | settings, dashboard | validated schedule/alerts/auto flag/resume |
+
+`plugins:list` additionally allows dashboard metadata reads. Events: `dashboards:update` to own shell/dashboard/
+settings and `watch:picked` to own shell. API-key-looking text is refused on generation/picker request channels.
+
+`npm run check` includes `test/pass5b.js` (72 checks) and `test/watch-page.js` (18 isolated-world assertions), in
+addition to all prior self-checks. Tests use temporary profiles, fake ghosts, a fake provider, the real cap-aware
+oneShot and usage ledger, real production render/controller functions under a minimal DOM, and the production
+watch script in a Node VM. They cover every type, validation and safe Markdown, stores/undo/revisions/isolation,
+free checks/history/alerts, free locator fallbacks/ambiguity/sensitive refusals/Esc, schedules/open-only/late aborts,
+recipe JSON/retained values/price/monthly math/caps, re-find proposal confirmation, both streamed chat tool formats and Yes/No offers.
+
+`test/e2e5b.js` extends the existing native harness with real internal/plugin/web/ghost views, pointer dragging and
+resizing, both themes, sender guards, cookie session checks, real picker refusals/Esc, stable attribute/value-pattern
+relocation, lost/proposal/confirm/auto re-find, real fake-provider recipes, schedules, pause/caps, dashboard generation,
+findings cards and settings. The existing space check retains its coverage using the now-explicit space command.
+`shot.js` adds seven scenes (49 PNGs total): every kit type dark/light, edit mode, picker overlay, lost watch, findings
+offer and settings. The shot deadline is extended for these scenes. All fixture URLs/providers/profile files are
+throwaway; no owner's data or real notification/AI service is part of a test.
+
+**Validation boundary:** this builder runs plain Node only. It must not launch Electron. Native smoke/e2e and the 49
+screenshots remain for the main session outside this sandbox; passing Node checks does not establish native input,
+compositing, notifications or visual quality. No commit/push/install/publication is authorized by this pass.
+
+### 20.7 Main-session follow-up
+
+The native run reported 635 passes and nine failures. Save and Undo responses now update the renderer immediately,
+including Undo availability, instead of waiting for an asynchronous update event. The native test waits for the
+save to finish before clicking Undo. Its subsequent kit-count and command-list failures were consequences of
+that same race. Native picker Escape uses `before-input-event`, with idempotent cleanup on cancel, replacement,
+timeout or profile close; a pending poll cannot create a watch after cancellation.
+
+Three harness defects were corrected without relaxing the contracts: the Euro fixture declares UTF-8; the Settings
+predicate returns a boolean instead of an uncloneable DOM node; cleanup restores validated look options instead
+of passing the raw plugin store (including `v`) to `configure`. Every 5b check has a third argument with current
+store/result values and relevant DOM observations. The Settings check now explicitly verifies costs and schedules.
+
+Widget actions remain outside the scrollable content region. Minimum heights and collision packing preserve
+controls, clocks and watch recovery actions. Edit/view share one row scale, and drag reads the rendered grid scale.
+Bar rectangles fit their SVG viewBox. Card headings omit duplicate type labels, including `ai / ai`. The canvas
+is opaque in the active theme without a selected background. Dark/light kit shots capture full scrollable content
+without special CSS hiding controls; edit/lost/picker/offer/Settings shots retain viewport framing.
+
+The copy pass covers core pages, every Settings section, bar lists/cards/menus, native menus and plugin/start-page
+controls. Labels use sentence case and short action wording. `pages/ui-copy.js` formats status prose at presentation
+boundaries; commands, URLs, model IDs, code and user content retain their spelling. Introductory prose and redundant
+footer hints are removed. The old e2e assertion for the removed start-page footer now requires an empty footer and
+the visible Cursor label; interaction and layout assertions remain. README uses the same labels.
+
+`test/dashboard-ui.js` runs the production dashboard controller through an update arriving before a save response,
+then Undo without an update event. It also covers card actions, chart bounds, packing, literal-safe copy and native
+Escape cleanup, including a result arriving after cancellation. These are Node regressions, not fresh Electron
+or screenshot proof. The main session must rerun native e2e and screenshots on this tree.

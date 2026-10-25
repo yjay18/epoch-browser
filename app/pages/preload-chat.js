@@ -22,6 +22,7 @@ if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathna
     delete: id => call('chat:delete', { id: s(id) }),
     context: text => call('chat:context', { text: s(text) }),   // which tabs @page / @tab n would attach (titles only)
     openLink: url => call('chat:open-link', { url: s(url) }),   // a link in a reply opens in a new web tab
+    dashboardOffer: (id, yes) => call('dashboards:offer', { id, yes }),
     expand: () => call('chat:expand', {}),                      // docked panel -> the full dot://chat tab
     ai: {
       providers: () => call('chat:models', {}),

@@ -102,7 +102,7 @@ async function main() {
   shell.on('console-message', (e) => consoleMsgs.push(e.message || String(e)));
 
   // --- shell rendering
-  check('shell renders one home tab', await until(() => S(`document.querySelectorAll('.tab').length===1 && document.querySelector('.tab .t').textContent==='home'`)));
+  check('shell renders one home tab', await until(() => S(`document.querySelectorAll('.tab').length===1 && document.querySelector('.tab .t').textContent==='Home'`)));
   check('address shows dot://home', await S(`document.querySelector('#address').value`) === 'dot://home');
   check('mac class', await S(`document.documentElement.classList.contains('mac')`));
 
@@ -228,11 +228,11 @@ async function main() {
   const run2 = S(`run('/do stay here')`);
   const leaveCard = await until(() => S(`!document.querySelector('#confirm').hidden && document.querySelector('#confirmWhat b')?.textContent`));
   check('leaving the site asks, target localhost', leaveCard === 'localhost', leaveCard);
-  check('leave card reason names both ends', /^leaves 127\.0\.0\.1 · http:\/\/localhost:\d+\/next$/.test(await S(`document.querySelector('#confirmWhy').textContent`)));
+  check('leave card reason names both ends', /^Leaves 127\.0\.0\.1 · http:\/\/localhost:\d+\/next$/.test(await S(`document.querySelector('#confirmWhy').textContent`)));
   shell.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); shell.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
   const mailCard = await until(() => S(`!document.querySelector('#confirm').hidden && document.querySelector('#confirmWhat').textContent.includes('Email') && document.querySelector('#confirmWhat').textContent`));
-  check('email field asks first', mailCard === 'type into “Email”', mailCard);
-  check('email card says what will be typed', /looks like personal data · will type “me@x\.test”/.test(await S(`document.querySelector('#confirmWhy').textContent`)));
+  check('email field asks first', mailCard === 'Type into “Email”', mailCard);
+  check('email card says what will be typed', /Looks like personal data · will type “me@x\.test”/.test(await S(`document.querySelector('#confirmWhy').textContent`)));
   await S(`document.querySelector('#deny').click()`);
   const r2 = await run2;
   check('run ends after the declines', r2 && r2.ok === true, r2);
@@ -242,7 +242,7 @@ async function main() {
   check('email tool result says declined', res3[0].content === 'user declined; do not retry' && !res3[0].is_error, res3[0]);
   check('"Card number" (name=f1) refused, no card', res3[1].is_error === true && /refused/.test(res3[1].content), res3[1]);
   check('password still refused', res3[2].is_error === true && /refused/.test(res3[2].content), res3[2]);
-  check('only two cards were shown', JSON.stringify(await S('__cards')) === JSON.stringify(['go to localhost', 'type into “Email”']), await S('__cards'));
+  check('only two cards were shown', JSON.stringify(await S('__cards')) === JSON.stringify(['Go to localhost', 'Type into “Email”']), await S('__cards'));
   check('nothing typed into email or card', await web.executeJavaScript(`document.querySelector('[name=em]').value + document.querySelector('[name=f1]').value`) === '');
   check('typed text never logged', !(await S(`document.querySelector('#agentLog').textContent`)).includes('4242'));
   await S(`closePanel()`);
@@ -294,7 +294,7 @@ async function main() {
   let t0 = Date.now(); await S(`document.querySelector('#stop').click()`);
   r = await run3; let took = Date.now() - t0;
   check('stop button ends the run within 1 s', r && r.error === 'stopped' && took < 1000, { r, took });
-  check('last log line is "stopped"', await until(() => S(`document.querySelector('#agentLog li:last-child')?.textContent === 'stopped'`)));
+  check('last log line is "stopped"', await until(() => S(`document.querySelector('#agentLog li:last-child')?.textContent === 'Stopped'`)));
   check('#stop hidden after the run', await until(() => S(`document.querySelector('#stop').hidden`)));
   r = await S(`dot.agent.ask('again')`); check('next ask is not busy', r.ok === true, r);
   const run4 = S(`run('/do y')`);
@@ -318,12 +318,12 @@ async function main() {
   // --- shell command box: exact home command and /home from a web tab
   await S(`dot.tabs.activate(2)`); await sleep(150);
   await S(`run('/time day')`);
-  check('/time day from web tab switches to home', await until(() => S(`document.querySelector('.tab[aria-selected=true] .t').textContent==='home' && document.querySelector('#cmd').placeholder`)), await S(`document.querySelector('#cmd').placeholder`));
+  check('/time day from web tab switches to home', await until(() => S(`document.querySelector('.tab[aria-selected=true] .t').textContent==='Home' && document.querySelector('#cmd').placeholder`)), await S(`document.querySelector('#cmd').placeholder`));
   r = await S(`dot.home.state()`); check('time now day', r.ok && r.state.time === 'day', r.state && r.state.time);
 
   // --- closing every tab leaves a fresh home tab
   await S(`dot.tabs.close(2)`); await S(`dot.tabs.close(1)`);
-  check('closing last tab opens home', await until(() => S(`document.querySelectorAll('.tab').length===1 && document.querySelector('.tab .t').textContent==='home'`)));
+  check('closing last tab opens home', await until(() => S(`document.querySelectorAll('.tab').length===1 && document.querySelector('.tab .t').textContent==='Home'`)));
 
   // --- stored API key: real safeStorage into the throwaway profile's keys.bin; ask is never called meanwhile. Test modes
   // run with Chromium's mock keychain, so neither this nor cookie encryption ever touches the owner's real Keychain.
@@ -333,7 +333,7 @@ async function main() {
   // the settings page is open during the key checks: it must never hold the key (14.7)
   r = await S(`dot.settings.open()`); const setId = r.id;
   check('settings:open gives a dot://settings tab', r.ok && !!await until(() => {
-    const t = tabs.list().tabs.find(x => x.id === setId); return t && t.url === 'dot://settings' && t.internal === 'settings' && t.title === 'settings';
+    const t = tabs.list().tabs.find(x => x.id === setId); return t && t.url === 'dot://settings' && t.internal === 'settings' && t.title === 'Settings';
   }), r);
   const SW = tabs.wcOf(setId);
   check('settings page gets dotInternal', await until(() => SW.executeJavaScript(`typeof dotInternal === 'object' && !!document.querySelector('#keyState')`)));
@@ -362,7 +362,7 @@ async function main() {
   check('other providers\' keys are never a search either', otherKeys.every(e => e === 'key-in-text'), otherKeys);
   check('the shell spots the same keys as main', await S(`KEYISH.source`) === require(APP + '/history.js').KEYISH.source);
   await S(`run(${FAKE})`);
-  check('shell guard: echo only, no panel', await S(`document.querySelector('#cmd').placeholder === 'that looks like an API key · use /key' && document.querySelector('#agent').hidden`));
+  check('shell guard: echo only, no panel', await S(`document.querySelector('#cmd').placeholder === 'That looks like an API key · use /key' && document.querySelector('#agent').hidden`));
   await S(`run('/key')`);
   check('/key shows a password field', await until(() => S(`(k => !k.hidden && k.type === 'password' && document.activeElement === k && document.querySelector('#cmd').hidden)(document.querySelector('#key'))`)));
   await S(`document.querySelector('#key').value = 'typed-but-cancelled'`);
@@ -507,9 +507,9 @@ async function main() {
   tabs.close(R);
   const labels = p => navExtras.contextMenuItems(F, p, P0).map(i => i.type === 'separator' ? '-' : i.label);
   check('context menu: every item when all apply, in order', JSON.stringify(labels({ linkURL: BASE + '/next', mediaType: 'image', srcURL: BASE + '/i.png',
-    isEditable: true, editFlags: { canCopy: true, canPaste: true }, x: 1, y: 1 })) === JSON.stringify(['Open Link in New Tab', 'Copy Link', '-', 'Save Image', 'Copy', 'Paste', '-', 'Inspect Element']));
-  check('context menu: only Inspect Element on plain page space', JSON.stringify(labels({ x: 1, y: 1, editFlags: {} })) === '["Inspect Element"]');
-  check('context menu: no "open" for a javascript: link', !labels({ linkURL: 'javascript:alert(1)', editFlags: {} }).includes('Open Link in New Tab'));
+    isEditable: true, editFlags: { canCopy: true, canPaste: true }, x: 1, y: 1 })) === JSON.stringify(['Open link in new tab', 'Copy link', '-', 'Save image', 'Copy', 'Paste', '-', 'Inspect element']));
+  check('context menu: only Inspect element on plain page space', JSON.stringify(labels({ x: 1, y: 1, editFlags: {} })) === '["Inspect element"]');
+  check('context menu: no "open" for a javascript: link', !labels({ linkURL: 'javascript:alert(1)', editFlags: {} }).includes('Open link in new tab'));
 
   // --- error pages (14.4): failed, retry with ⌘R, dns, cert (no way past), offline, crash
   r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/next?e')})`); const E = r.id; await loaded(E);
@@ -536,7 +536,7 @@ async function main() {
   revived.close();
   await S(`dot.nav.go('http://nope.invalid/')`);
   check('a name that cannot resolve shows "dns"', !!await until(() => stateOf(E).error === 'dns' && !stateOf(E).loading));
-  pg = await until(() => page()); check('dns page copy', pg && pg[0] === "can't find nope.invalid", pg);
+  pg = await until(() => page()); check('dns page copy', pg && pg[0] === "Cannot find nope.invalid", pg);
   // a self-signed certificate from a throwaway folder: Chromium refuses it and there is no way past
   const certDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-cert-'));
   let tls = null;
@@ -548,7 +548,7 @@ async function main() {
     await S(`dot.nav.go('https://127.0.0.1:${tls.address().port}/')`);
     check('an untrusted certificate shows "cert"', !!await until(() => stateOf(E).error === 'cert' && !stateOf(E).loading), stateOf(E));
     pg = await until(() => page());
-    check('cert page: no try again, never "proceed"', pg && pg[0] === "this connection isn't private" && /ERR_CERT_(AUTHORITY|COMMON_NAME)_INVALID/.test(pg[1]) && pg[2] === false
+    check('cert page: no try again, never "proceed"', pg && pg[0] === "This connection isn't private" && /ERR_CERT_(AUTHORITY|COMMON_NAME)_INVALID/.test(pg[1]) && pg[2] === false
       && !/proceed/i.test(await W(E).executeJavaScript('document.body.textContent')), pg);
   } catch (e) { check('cert error page', false, e.message); }
   finally { if (tls) tls.close(); fs.rmSync(certDir, { recursive: true, force: true }); }
@@ -599,8 +599,8 @@ async function main() {
   const answerCard = async choice => { await sleep(550); return clickCard(choice); }; // a card takes clicks only after half a second
   W(F).downloadURL(BASE + '/report.txt');
   let c = await until(card);
-  check('a download asks first, with name and size', !!c && c.origin === `127.0.0.1:${PORT}` && c.text === `127.0.0.1:${PORT} wants to save “report.txt” · 11 B`
-    && JSON.stringify(c.choices) === JSON.stringify(['save:save to downloads:btn lead', 'cancel:cancel:btn quiet']), c);
+  check('a download asks first, with name and size', !!c && c.origin === `127.0.0.1:${PORT}` && c.text === `127.0.0.1:${PORT} Wants to save “report.txt” · 11 B`
+    && JSON.stringify(c.choices) === JSON.stringify(['save:Save to downloads:btn lead', 'cancel:Cancel:btn quiet']), c);
   check('the card takes no overlay', shellH() === BAR_H);
   await clickCard('cancel'); await sleep(150);
   check('a card ignores clicks in its first half second', !!await card());
@@ -638,7 +638,7 @@ async function main() {
     for (const type of ['mouseDown', 'mouseUp']) shell.sendInputEvent({ type, x: at[0], y: at[1], button: 'left', clickCount: n });
     await sleep(140);
   }
-  c = await until(async () => { const x = await card(); return x && /wants to show notifications$/.test(x.text) && x; }, 3000);
+  c = await until(async () => { const x = await card(); return x && /Wants to show notifications$/.test(x.text) && x; }, 3000);
   check('a double-click on one card never answers the card behind it', !!c && !readJson('permissions.json'), [c, await card()]);
   await answerCard('once'); tabs.close(G); await S(`dot.tabs.activate(${F})`);
   // a queued card's time starts when it reaches the screen, not when it was queued
@@ -656,8 +656,8 @@ async function main() {
   check('before any decision, camera and location read as askable, notifications do not', JSON.stringify(pre) === '["granted","granted","denied","denied"]', pre);
   let p1 = askPerm();
   c = await until(card);
-  check('a permission request shows the card', !!c && c.text === `127.0.0.1:${PORT} wants to show notifications`
-    && JSON.stringify(c.choices) === JSON.stringify(['once:allow once:btn lead', 'always:always allow:btn', 'deny:deny:btn quiet']), c);
+  check('a permission request shows the card', !!c && c.text === `127.0.0.1:${PORT} Wants to show notifications`
+    && JSON.stringify(c.choices) === JSON.stringify(['once:Allow once:btn lead', 'always:Always allow:btn', 'deny:Deny:btn quiet']), c);
   await answerCard('deny');
   check('deny reaches the page', await p1 === 'denied');
   check('deny is stored for the origin', JSON.stringify((readJson('permissions.json') || {}).origins) === JSON.stringify({ [ORIGIN]: { notifications: 'deny' } }), readJson('permissions.json'));
@@ -681,7 +681,7 @@ async function main() {
     && await askPerm() === 'granted' && (await S('__asks')).length === asksNow);
   const midi = W(F).executeJavaScript(`navigator.requestMIDIAccess().then(() => 'granted', e => e.name)`, true);
   c = await until(card);
-  check('requestMIDIAccess asks with the MIDI card', !!c && /wants to use your MIDI devices$/.test(c.text), c);
+  check('requestMIDIAccess asks with the MIDI card', !!c && /Wants to use your MIDI devices$/.test(c.text), c);
   await answerCard('deny');
   check('a MIDI deny reaches the page', await midi === 'NotAllowedError');
 
@@ -694,9 +694,9 @@ async function main() {
   check('spaces:create gives a new id (s + 7) for a name', r.ok && /^s[a-z0-9]{7}$/.test(WORK) && r2s.ok && WORK !== PERSONAL && tabs.currentSpace() === 'home', [r, r2s]);
   r = await SW2.executeJavaScript(`dotInternal.spaces.create('Work')`); check('space names are unique in a profile (any case)', r.error === 'bad-input', r);
   check('a new space of the first profile keeps the legacy partition scheme', tabs.spaces.partitionOf(WORK) === 'persist:space-' + WORK);
-  await S(`run('/work')`);
-  check('/work switches to the work space with a home tab', !!await until(async () => tabs.currentSpace() === WORK
-    && await S(`document.querySelector('#space').textContent === 'work' && document.querySelectorAll('#tabs .tab').length === 1 && document.querySelector('.tab .t').textContent === 'home'`)));
+  await S(`run('/space work')`);
+  check('/space work switches to the work space with a home tab', !!await until(async () => tabs.currentSpace() === WORK
+    && await S(`document.querySelector('#space').textContent === 'work' && document.querySelectorAll('#tabs .tab').length === 1 && document.querySelector('.tab .t').textContent === 'Home'`)));
   r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/?work')})`); const WK = r.id; await loaded(WK);
   await W(WK).executeJavaScript(`document.cookie = 'who=work; max-age=600'; true`);
   check('a cookie set in work', /who=work/.test(await W(WK).executeJavaScript('document.cookie')));
@@ -731,7 +731,7 @@ async function main() {
   await S(`dot.tabs.activate(${tabs.list().tabs[0].id})`);
   r = await S(`dot.agent.tldr()`); check('/tldr on the home tab is no-page', r.error === 'no-page' && r.message === 'open a web page first', r);
   await S(`run('/model')`);
-  check('/model lists providers and models', !!await until(async () => await visible('#list') && /^model · Anthropic/.test(await S(`document.querySelector('#listTitle').textContent`))
+  check('/model lists providers and models', !!await until(async () => await visible('#list') && /^Model · Anthropic/.test(await S(`document.querySelector('#listTitle').textContent`))
     && await S(`[...document.querySelectorAll('#list li .t')].map(n => n.textContent).includes('claude-haiku-5-5')`)));
   esc(); await until(async () => !await visible('#list'));
   const oai = [];
@@ -819,6 +819,7 @@ async function main() {
     await require(APP + '/test/e2e46.js')({ S, check, until, sleep, tabs, agent, W, loaded, F, P0, mainExports, card, answerCard, esc, visible });
   } catch (e) { check('pass 4.6 checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2e5a.js')({ S, shell, check, until, sleep, tabs, agent, W, loaded, F, P0, PB, mainExports, invoke, BASE, hits, app }); } catch(e) { check('pass 5a checks ran to the end',false,e.stack); }
+  try { await require(APP + '/test/e2e5b.js')({ S, shell, check, until, sleep, tabs, agent, W, loaded, P0, PB, mainExports, invoke, card, answerCard }); } catch(e) { check('pass 5b checks ran to the end',false,e.stack); }
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}
@@ -893,13 +894,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 42 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5 and 5 pass-4.6 scenes at the first)
+  // --- screenshot mode: a separate run that must write 49 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5 and 5 pass-4.6 scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
-    const shot = await child(['.', '--shot', shotDir], {}, 200000);
+    const shot = await child(['.', '--shot', shotDir], {}, 260000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 42 PNGs', shot.code === 0 && out && out.ok && out.files.length === 42 && pngs.length === 42
+    check('--shot exits 0 with 49 PNGs', shot.code === 0 && out && out.ok && out.files.length === 49 && pngs.length === 49
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

@@ -8,7 +8,7 @@
   let url = null;
   try { url = new URL((q.get('url') || '').slice(0, 2048)); } catch {}
   const web = !!url && (url.protocol === 'http:' || url.protocol === 'https:');
-  const host = web ? url.host : 'this page';
+  const host = web ? url.host : 'This page';
 
   const NET = { '-2': 'FAILED', '-7': 'TIMED_OUT', '-100': 'CONNECTION_CLOSED', '-101': 'CONNECTION_RESET',
     '-102': 'CONNECTION_REFUSED', '-104': 'CONNECTION_FAILED', '-105': 'NAME_NOT_RESOLVED', '-106': 'INTERNET_DISCONNECTED',
@@ -18,14 +18,14 @@
   const mono = () => {
     const s = document.createElement('span');
     s.className = 'mono';
-    s.textContent = NET[code] ? 'ERR_' + NET[code] : 'error ' + code;
+    s.textContent = NET[code] ? 'ERR_' + NET[code] : 'Error ' + code;
     return s;
   };
   const COPY = {
-    offline: ["you're offline", ['check the connection, then try again']],
-    dns: [`can't find ${host}`, ['check the address for typos']],
-    cert: ["this connection isn't private", [`${host}'s certificate can't be trusted (`, mono(), ')']],
-    crash: ['this tab stopped working', ['reload to try again (⌘R)']],
+    offline: ["You're offline", ['Check your connection']],
+    dns: [`Cannot find ${host}`, ['Check the address']],
+    cert: ["This connection isn't private", [`${host}'s certificate can't be trusted (`, mono(), ')']],
+    crash: ['This tab stopped working', ['Reload to try again (⌘R)']],
     failed: [`${host} didn't load`, [mono()]]
   };
   const [what, where] = COPY[kind];

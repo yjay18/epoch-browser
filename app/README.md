@@ -1,4 +1,4 @@
-# dot browser (pass 5a)
+# Dot browser (pass 5b)
 
 A small desktop web browser whose home screen is the dot-art road scene (`../road.html`). It is built on
 Electron, which packages Chromium (Google Chrome's engine) inside a desktop app. The top bar has two rows: the
@@ -10,7 +10,7 @@ right-click menu, reopening closed tabs, friendly error pages, downloads and sit
 first, a bundled tracker blocker, four separate spaces, a settings page, more AI providers (including Ollama on
 your own machine) and a packaged Mac app.
 
-The fourth pass is the AI pass. The AI now runs on API keys only, in a **free** or **paid** mode with spending
+The fourth pass is the AI pass. The AI now runs on API keys only, in a **Free** or **Paid** mode with spending
 counters and caps. There is a chat beside the page (or in its own tab), and AIs that use the browser work in **ghost
 tabs**: hidden tabs you can always watch, stop or take over. Dot keeps its own encrypted **login vault**, imports from
 Chrome-family browsers, has **bookmarks**, and outside agents such as Claude Code can drive ghost tabs through a local
@@ -23,7 +23,7 @@ hand back), a **search-first** bar, and start-page commands that stay out of the
 Pass 4.6 fixes what the first run with real keys found: OpenCode requests now carry the conversation header OpenCode
 requires, spend counts what each call is worth by the provider's own report (and says "plan" when your subscription
 paid), long agent tasks get a 100-step cap that pauses instead of stopping, with check-ins along the way, Command Code's
-prices are read from the right page, free models only ever say "free", and the start-page panel and ghost panel read
+prices are read from the right page, free models only ever say "Free", and the start-page panel and ghost panel read
 more clearly.
 
 Pass 5a makes **looks and art local plugins**. Settings › Looks picks a theme, skins, background, bar position,
@@ -32,7 +32,56 @@ previews code changes and restores versions. The library is shared, while enable
 to each profile. No marketplace or network installs. The original road and car files are untouched.
 
 How the pieces fit, what each file owns and the full message contract are in `ARCHITECTURE.md` (section 14 for
-pass 3, section 16 for pass 4, section 17 for pass 4.5, section 18 for pass 4.6, section 19 for pass 5a).
+pass 3, section 16 for pass 4, section 17 for pass 4.5, section 18 for pass 4.6, section 19 for pass 5a, section 20 for pass 5b).
+
+## Dashboards and widgets
+
+`/work`, `/personal` and `/studio` are saved dashboards for this profile. `/home` returns to the start page.
+`/dash new Reading desk` creates an empty dashboard; `/reading-desk` opens it from any tab. Dashboard commands always
+appear in the `/` menu. **Edit dashboard** adds kit widgets, renames the dashboard and chooses its background plugin.
+Drag a move grip or the lower-right resize handle to snap to the 12-column grid. Direction buttons and width/height
+fields provide the same controls with the keyboard. **Done · save** persists the draft; **Undo** restores a prior
+configuration (up to ten). Conflicting edits are refused so a stale draft cannot replace a newer refresh.
+
+The kit includes stat with a last-value delta, SVG line/bar/sparkline charts, tables, lists, feeds, safe Markdown
+notes, checklists, timers/countdowns, multi-zone clocks, bookmark links, images, watches and AI summaries. All use
+the active theme tokens. **Edit content** accepts each widget's bounded JSON data. Generated executable artifacts are
+reserved for a future custom slot in the existing plugin sandbox.
+
+On a web page, `/watch optional note` highlights the element under the pointer. Click a value; Esc cancels.
+Passwords, one-time codes, payment fields and sensitive containers are refused. Dot saves CSS, stable attributes,
+a nearby text anchor and the value pattern. Checks use a hidden ghost with the **original space's login session**;
+the normal checks use no AI. The widget shows the last value, change time and a numeric sparkline or text history.
+Its schedule is 30 minutes by default (5 minutes–24 hours), with **Check now** and change/threshold/text alert rules.
+An alert has one card and, if enabled, one notification per check.
+
+A lost watch first tries the other locator parts for free. **Re-find with AI** shows an estimated price before one
+bounded extraction, then shows a proposed value for your confirmation. **Pick again** reopens the source page.
+**Auto re-find with AI** is off until you enable it and uses the same spending caps.
+
+`/widget what you want` creates a kit widget and a recipe: source URLs, extraction instructions and an output
+shape. You can also explicitly ask chat to make a widget. Refresh reads sanitized page outlines in a ghost tab,
+uses the cheapest available model (or your chosen widget model), validates JSON and retains the previous value on
+failure. Schedules default to two hours, allow 15 minutes–one day or **Manual only**, and show an estimated monthly
+cost based on model prices before a first refresh and the last ten billed refresh costs afterwards. A cap pauses the
+profile's widget refreshes while its existing cap card waits. Stop retains the pause until you resume the widget.
+These are bounded read-only extractions, below the agent's minimum step/check-in limits; recipes do not click or
+fill forms. Page text is untrusted data.
+
+`/dash your goal` asks AI to build a dashboard of kit widgets. For comparison, research, tracking or list findings,
+chat and `/do` offer **Make a dashboard from this?** with **Yes / No**; nothing is created before Yes.
+Settings › **Dashboards & widgets** controls default intervals, model, watch notifications and **Pause all**, and lists
+watches/recipes with their schedule, last check and monthly estimate. Everything is per profile. Checks run only
+while that profile's window is open, with one widget task at a time; closing it aborts work. There is no closed-app
+helper or catch-up backlog.
+
+Controls, headings, menus and placeholders use sentence case. Commands, URLs, model IDs and user content keep
+their spelling. Settings and panels omit introductory prose; short hints remain for units, hidden controls,
+import approval and actions that affect saved data.
+
+Widget content can scroll while its actions stay visible. Minimum card heights and grid packing prevent controls
+from being cut off or cards from overlapping. Edit and view modes use the same grid. The dark/light kit screenshots
+capture the full scrollable dashboard at the stated viewport width, with every control present.
 
 ## Run it
 
@@ -70,7 +119,7 @@ included), start-page settings, approved outside agents, open tabs and cookies. 
 and several can be open at once. The small coloured name at the right end of the top row is this window's profile;
 click it to switch to another (its window opens or comes forward), make a new one, or manage them in Settings ›
 Profiles (rename, recolour, delete, which moves the profile's folder to the macOS Trash). AI keys, the local plugin library and the downloads folder are shared by every profile; a profile can use a key of its own instead
-("use a key just for this profile" in Settings › AI keys). The whole-browser spending cap counts every profile
+("Use a key just for this profile" in Settings › AI keys). The whole-browser spending cap counts every profile
 together, and the usage view shows each profile's share. A profile can be locked with Touch ID (off by default): its
 window then asks before it opens. It is a privacy lock, not encryption.
 
@@ -95,7 +144,7 @@ A profile holds spaces: each has its own tabs, history and cookies, so being sig
 carry over to another. A new profile starts with one space, **home**; the migrated profile keeps **home**, **work**,
 **personal** and **studio**. `/space new <name>` adds one, `/space rename <name>` renames the current one (Settings ›
 Profiles has the same). The space name sits at the left of the tab row; click it to switch, or `/space <name>`.
-`/work`, `/personal` and `/studio` drive there on the road, and switch to a space of that name when there is one.
+`/work`, `/personal` and `/studio` open dashboards. Use `/space work` to switch browser spaces.
 Two profiles' spaces never share cookies, even when they have the same name.
 
 ## Your tabs come back
@@ -200,7 +249,7 @@ are Fade (0.4 s) and Dot dissolve (about 1.5 s), which makes dots from space nam
 
 AI live editing is on by default under Plugins. **`/look a softer orange accent`** uses the configured model to return
 a checked JSON look patch; the existing usage ledger counts it under **look edits**. Chat and the agent also have a
-`change_look` tool. Look edits apply live; code always needs preview and Apply. Every plugin has **undo** and its
+`change_look` tool. Look edits apply live; code always needs preview and Apply. Every plugin has **Undo** and its
 version list, and Looks has a separate configuration history. Turn the AI switch off to block model edits; your own
 local theme/CSS edits still reload. Package format, limits and the exact security contract are in section 19 of
 `ARCHITECTURE.md`.
@@ -208,7 +257,7 @@ local theme/CSS edits still reload. Package format, limits and the exact securit
 ## Turn on the AI
 
 The AI uses API keys only (no command-line AI tools are run). It has two modes; the bar shows which one is on
-(`free` or `paid` at the right of the command box), and `/mode free` or `/mode paid` switches.
+(`Free` or `Paid` at the right of the command box), and `/mode free` or `/mode paid` switches.
 
 - **Free** (the default) uses only free-tier providers with your own free keys, and only free models. Every cost
   shows `$0`. When a free tier is busy the answer says so politely (`Groq is rate-limiting the free tier · try again
@@ -231,7 +280,7 @@ provider when it publishes them (OpenRouter does); otherwise refresh asks a chea
 pricing page in a ghost tab (never its own memory), checks the numbers, and keeps them with the page address and the
 date (for Command Code, its models page, then its pricing-limits page if the first has no prices). The lookup uses the
 cheapest suitable model you have a key for. Anything else uses a small built-in table, shown as an estimate
-(`≈$3 · ≈$15`, marked `estimated`). A free model never shows a price at all, only "free". You can set any price or
+(`≈$3 · ≈$15`, marked `Estimated`). A free model never shows a price at all, only "Free". You can set any price or
 "free" flag by hand. OpenCode tries its known addresses when you add the key and keeps the one that answers, and every
 request to it names its conversation (a chat, a task, a price lookup), as OpenCode requires. Command Code and OpenCode
 send Claude models to Anthropic's message format and every other model to the OpenAI format.
@@ -240,7 +289,7 @@ send Claude models to Anthropic's message format and every other model to the Op
 (chat, agent, price lookups); `/usage` lists it and the bar shows today's total. A call counts what it is worth: the
 provider's own figure when it reports one (OpenCode does), else the model's price. When your subscription paid for it
 (OpenCode Go reports a charge of $0 for those), the amount is still shown and counted, tagged `· plan`
-(`$0.011 · plan`). Calls on free models show as `free`. Reasoning tokens count as output.
+(`$0.011 · plan`). Calls on free models show as `Free`. Reasoning tokens count as output.
 There are three caps: per task for Dot's own agent (default $0.25), per month, and for the whole browser this month.
 When one is reached the task or chat **pauses**, a macOS notification goes out, and a card offers
 `continue (raise cap)`, `take over` (the agent's ghost tab becomes yours) or `stop`. Settings → plans & usage holds
@@ -284,13 +333,13 @@ throwaway session. The bar shows how many are open (`◌ 3`); clicking it opens 
 each one, who owns it, what it is doing and what it has cost. `take over` pauses the agent and brings its tab to you
 (the `pause | see` switch beside it picks whether the agent later sees your clicks and typing, never passwords);
 while you drive, the card says `paused · you’re driving` and `hand back` (with an optional note) lets the agent go on.
-`peek` shows it full size (Esc goes back); `keep this tab, end task` and `stop` sit apart below. Dot's own agent may
+**Preview** shows it full size (Esc goes back); **Keep this tab, end task** and **Stop** sit apart below. Dot's own agent may
 open at most 4 ghost tabs per task (settings); outside agents have no limit.
 
 ## Login vault
 
 When you sign in on a page, Dot offers to save the login (never on a payment form). Logins are encrypted with the
-macOS Keychain. Settings → passwords lists them, deletes them, and shows a password only after Touch ID. AIs never see
+macOS Keychain. Settings → Passwords lists them, deletes them, and shows a password only after Touch ID. AIs never see
 a password: they get a `login(site)` tool, Dot fills your saved username and password into the page itself, and the
 AI only hears "signed in as <username>" or why it failed. Dot never fills or saves card or payment details. If the
 1Password command-line tool `op` is installed and you turn it on in settings, Dot can ask 1Password for a login instead
@@ -377,13 +426,13 @@ Plain text in either row (the address field or the command box) opens an address
 chat or the agent: the chat opens with `/chat` or the chat icon, the agent with `/ask`, `/do` or `/tldr`. The
 home-screen commands come from the page itself (`window.dotState()`). Its dashboards (`/work`, `/personal`,
 `/studio`, `/home`) are always in the menu; the rest stay hidden until you turn on **Show in bar** (Settings › Start
-page, or the **start page** button on the home tab, which also sets time, weather, car, cursor effect and the tweak
+page, or the **Start page** button on the home tab, which also sets time, weather, car, cursor effect and the tweak
 values for this profile). Typing a hidden one says where to turn it on.
 
-**Taking over from an agent.** While an agent task runs (`/do`, or an outside agent through MCP), **pause** and
-**see** sit next to `stop`. The agent finishes the one step it is in the middle of, then freezes: no more clicks,
+**Taking over from an agent.** While an agent task runs (`/do`, or an outside agent through MCP), **Pause** and
+**See** sit next to **Stop**. The agent finishes the one step it is in the middle of, then freezes: no more clicks,
 model calls, spending or timeouts. Its tab comes to the front (a ghost tab shows as a normal tab), and you drive.
-**see** also writes down what you do (pages, clicks, what you type into ordinary fields; never passwords, codes or
+**See** also writes down what you do (pages, clicks, what you type into ordinary fields; never passwords, codes or
 card numbers, only "typed 8 chars"). **hand back** (with an optional note) gives the agent a before-and-after outline
 of each page it used, what changed, your note and, after see, the list of your actions, all at once, and it carries
 on from where things are now without undoing anything you did. `keep this tab` leaves the page as your tab. The agent
@@ -460,7 +509,7 @@ npm run dist             # the Mac app and disk image (see above)
 - The pass-4.6 part (`test/e2e46.js`) covers the start-page panel marking what the scene shows, OpenCode's refusal of a
   request without its conversation header and the header on every chat and `/do` request (one value per chat or task,
   never sent elsewhere), costs from OpenCode's own report tagged `plan` and its plan usage in settings, free models
-  shown only as "free", the Command Code price lookup falling back to its second page, check-ins that never pause (and
+  shown only as "Free", the Command Code price lookup falling back to its second page, check-ins that never pause (and
   give way at once to a card that asks), and the step cap pausing with continue, take over (the ghost card while it
   waits and while paused) and stop.
 - `npm run shot` writes five scenes at 1280x800 and 1440x900 (home, `/` menu, a web page, an agent card, `/key`)
@@ -468,7 +517,7 @@ npm run dist             # the Mac app and disk image (see above)
   settings page, the chat panel, the chat tab, the ghost panel, a peek, the spend-cap card, the save-login card, the
   import preview, the bookmarks bar, the profile menu, Settings › Profiles and › Start page, the start-page panel,
   the paused strip, the takeover-request card, the ghost panel while paused) and five pass-4.6 ones (the step-cap card,
-  a check-in card, a provider's model list with free and estimated rows, Settings › spending with the step settings,
+  a check-in card, a provider's model list with free and estimated rows, Settings › Spending with the step settings,
   plans & usage with a plan-covered spend). It runs from `app/`, so pass an absolute `<dir>`. The screenshots are drawn offscreen at 2x, so
   no window appears; macOS draws the traffic lights itself, so their space shows empty.
 
@@ -521,7 +570,7 @@ Pass 4.5 (profiles, takeover, the search-first bar), after the review fixes:
 - **A locked profile's open stores stay in memory after its window closes** (nothing reaches them: every IPC call
   is checked, and outside agents' tokens are checked against the file on disk), until Dot quits.
 - **An outside agent counts as working for 30 seconds after its last call.** In that time a plain pause pauses it
-  too (its tab stays where it is; "go to its tab" in the strip shows it); after that it is idle and left alone, and
+  too (its tab stays where it is; "Go to its tab" in the strip shows it); after that it is idle and left alone, and
   the bar hides pause and see for it.
 - **A held outside-agent call runs after hand back on the page as it is then,** unless its client cancelled it
   (then it never runs, and the hand-back goes with the agent's next call). A confirm card hidden during a pause

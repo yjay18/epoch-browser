@@ -3,6 +3,7 @@
 // reaches this page. OWNER: PAGES builder (pass 4.5). Bridge: dotInternal.import and .profiles (preload-internal.js).
 // Contract: ARCHITECTURE.md 16.5 and 17.9-17.10: everything is written into the Dot profile picked under "import into".
 'use strict';
+const sentence=window.DotCopy?.sentence||(text=>text);
 
 const api = window.dotInternal && window.dotInternal.import;
 const $ = id => document.getElementById(id);
@@ -10,8 +11,8 @@ const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls)
 const CATS = ['logins', 'bookmarks', 'history'];
 const NOUN = { logins: ['password', 'passwords'], bookmarks: ['bookmark', 'bookmarks'], history: ['history entry', 'history entries'] };
 const count = (n, cat) => `${n.toLocaleString('en')} ${NOUN[cat][n === 1 ? 0 : 1]}`;
-const status = (id, text, bad) => { const s = $(id); s.textContent = text || ''; s.classList.toggle('bad', !!bad); };
-const fail = r => (r && r.message) || (r && r.error === 'busy' ? 'an import is already running' : 'that did not work');
+const status = (id, text, bad) => { const s = $(id); s.textContent = sentence(text || ''); s.classList.toggle('bad', !!bad); };
+const fail = r => (r && r.message) || (r && r.error === 'busy' ? 'An import is already running' : 'That did not work');
 
 // A stray drop anywhere must never navigate the page.
 for (const ev of ['dragover', 'drop']) document.addEventListener(ev, e => e.preventDefault());
@@ -45,7 +46,7 @@ function renderCats(box, p, cats, onChange) {
 
 function summary(r) {
   const parts = CATS.filter(c => r.imported && r.imported[c]).map(c => count(r.imported[c], c));
-  let s = parts.length ? 'imported ' + parts.join(', ') : 'nothing new to import';
+  let s = parts.length ? 'Imported ' + parts.join(', ') : 'Nothing new to import';
   const skipped = CATS.reduce((a, c) => a + ((r.skipped && r.skipped[c]) || 0), 0);
   if (skipped) s += ` · ${skipped.toLocaleString('en')} already here or unusable`;
   if (r.failed && r.failed.logins) s += ` · ${count(r.failed.logins, 'logins')} could not be decrypted`;
@@ -77,13 +78,13 @@ function setProfiles(d) {
 }
 function intoNote() {
   const t = targetOf();
-  $('intoNote').textContent = !t ? '' : t.locked ? `${t.name} is locked · Touch ID asks before anything goes in`
-    : t.current ? 'this window\'s profile' : `into ${t.name}, not this window's profile`;
+  $('intoNote').textContent = !t ? '' : t.locked ? 'Touch ID required'
+    : t.current ? 'This window\'s profile' : `Into ${t.name}`;
   if ($('preview').hidden === false && current) $('pProfile').textContent = current.label + spaceLine(current.space);
 }
 $('intoProfile').addEventListener('change', () => { target = $('intoProfile').value || null; intoNote(); });
 // the space the preview names is this window's; another profile puts them in its own space
-const spaceLine = space => (intoOther() ? ` · into ${targetOf().name}` : typeof space === 'string' ? ` · bookmarks and history go into the “${space}” space` : '');
+const spaceLine = space => (intoOther() ? ` · into ${targetOf().name}` : typeof space === 'string' ? ` · Space: ${space}` : '');
 const into = () => (target ? { target } : {});
 
 // ---- 02 from a browser ----
@@ -103,7 +104,7 @@ function renderBrowsers(list) {
       for (const p of b.profiles) { const o = el('option', null, p); o.value = p; sel.append(o); }
       row.append(sel);
     } else row.append(el('span', 'kind', b.profiles[0]));
-    const go = el('button', 'btn small', 'preview');
+    const go = el('button', 'btn small', 'Preview');
     go.type = 'button';
     go.addEventListener('click', () => preview(b, sel ? sel.value : b.profiles[0]));
     row.append(go);
@@ -112,7 +113,7 @@ function renderBrowsers(list) {
 }
 
 async function preview(b, profile) {
-  status('stBrowser', 'reading a copy…');
+  status('stBrowser', 'Reading a copy…');
   const r = await api.preview({ browserId: b.id, profile });
   if (!r || !r.ok) { $('preview').hidden = true; return status('stBrowser', fail(r), true); }
   status('stBrowser', '');
@@ -130,10 +131,10 @@ $('pCancel').addEventListener('click', () => { $('preview').hidden = true; curre
 $('pGo').addEventListener('click', async () => {
   if (!current || !wantOf) return;
   const want = wantOf();
-  if (!CATS.some(c => want[c])) return status('stBrowser', 'tick something to import', true);
+  if (!CATS.some(c => want[c])) return status('stBrowser', 'Tick something to import', true);
   const btn = $('pGo');
   btn.disabled = true;
-  status('stBrowser', want.logins ? 'importing… macOS may ask about the passwords' : 'importing…');
+  status('stBrowser', want.logins ? 'Importing… macOS may ask about the passwords' : 'Importing…');
   const r = await api.apply({ browserId: current.browserId, profile: current.profile, want, ...into() }); // profile: the other browser's
   btn.disabled = false;
   if (!r || !r.ok) return status('stBrowser', fail(r), true);
@@ -148,15 +149,15 @@ function renderFiles(list) {
   for (const f of list || []) {
     const cat = f.type === 'passwords' ? 'logins' : 'bookmarks';
     const card = el('div', 'file'), head = el('div', 'head'), cats = el('div', 'cats');
-    const go = el('button', 'btn small', 'import');
+    const go = el('button', 'btn small', 'Import');
     go.type = 'button';
-    head.append(el('span', 'name mono', f.name), el('span', 'kind', f.type === 'passwords' ? 'passwords csv' : 'bookmarks html'), go);
+    head.append(el('span', 'name mono', f.name), el('span', 'kind', f.type === 'passwords' ? 'Passwords CSV' : 'Bookmarks HTML'), go);
     const want = renderCats(cats, f, [cat]);
     go.disabled = !f.counts || !f.counts[cat];
     go.addEventListener('click', async () => {
-      if (!want()[cat]) return status('stFiles', 'tick something to import', true);
+      if (!want()[cat]) return status('stFiles', 'Tick something to import', true);
       go.disabled = true;
-      status('stFiles', 'importing…');
+      status('stFiles', 'Importing…');
       const r = await api.apply({ fileId: f.id, want: want(), ...into() });
       if (!r || !r.ok) { go.disabled = false; return status('stFiles', fail(r), true); }
       status('stFiles', `${f.name}: ${summary(r)}`);
@@ -181,7 +182,7 @@ drop.addEventListener('drop', async e => {
   if (!list.length || !api || typeof api.files !== 'function') return;
   const r = await api.files(list); // the preload turns File objects into paths; this page never names a path
   if (!r || !r.ok) return status('stFiles', fail(r), true);
-  status('stFiles', r.files.length ? '' : 'only a passwords .csv or a bookmarks .html export can be imported', !r.files.length);
+  status('stFiles', r.files.length ? '' : 'Only a passwords .csv or a bookmarks .html export can be imported', !r.files.length);
   refreshFiles();
 });
 

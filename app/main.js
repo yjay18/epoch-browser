@@ -36,6 +36,7 @@ const migrate = require('./migrate');
 const takeover = require('./takeover');
 const commandSources = require('./command-sources');
 const startPage = require('./start-page');
+const dashboards = require('./dashboards'), widgetService = require('./widget-service');
 const plugins = require('./plugins'), pluginHost = require('./plugin-host'), looks = require('./looks');
 require('electron').protocol.registerSchemesAsPrivileged([{ scheme: 'dot-plugin', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
@@ -51,7 +52,7 @@ const SHOT_DIR = SHOT_ARG && !SHOT_ARG.startsWith('-') ? path.resolve(process.cw
 const profileArg = argv => (argv.find(a => typeof a === 'string' && a.startsWith('--profile=')) || '').slice('--profile='.length) || null;
 const PROFILE_ARG = profileArg(process.argv);
 const SMOKE_TIMEOUT_MS = 15000;
-const SHOT_TIMEOUT_MS = 150000;
+const SHOT_TIMEOUT_MS = 210000;
 // --shot renders every view offscreen at 2x: capturePage then needs no visible window, and also works where the
 // window server is out of reach (a real but invisible window fails there with "display surface not available").
 const OFFSCREEN = SHOT ? { offscreen: { deviceScaleFactor: 2 } } : {};
@@ -64,10 +65,10 @@ const CODES = new Set(['forbidden', 'bad-input', 'command', 'blocked-url', 'no-t
   'quota', 'paused', 'not-approved', 'expired', // pass 4 (ARCHITECTURE.md 16)
   'locked', 'no-touch-id', 'no-window', 'hidden-command']); // pass 4.5 (17.11)
 const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…, xai-…, AIza…, pplx-…, fw_…, hf_…
-const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'takeover:hand-back', 'looks:change']); // a pasted key must not become a search, a prompt or a note
+const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 const FORBIDDEN = { ok: false, error: 'forbidden' };
-const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins']); // settings:open {section}: the settings page scrolls there (#hash)
+const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins', 'widgets']); // settings:open {section}: the settings page scrolls there (#hash)
 
 // Test modes never touch the real session, keys or cookies: a throwaway profile, set before the app is ready.
 if (SMOKE || SHOT) {
@@ -160,9 +161,10 @@ function createWindow(P) {
   W.barH = wantBarH(P);
   const m = W.tabs = tabs.createManager({
     win, barHeight: W.barH, viewPrefs: OFFSCREEN, profile: P, spaces: spaces.of(P),
-    onChange: s => { send(W, 'tabs:update', s); saveSoon(W); },
+    onChange: s => { send(W, 'tabs:update', s); saveSoon(W); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); },
     onActive: id => {
       send(W, 'tab:active', { id });
+      setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); });
       if (W.dockOpen && m.list().tabs.some(t => t.id === id && t.internal === 'chat')) setDock(W, false); // expanded: the chat tab replaces the panel
     },
     raiseShell: () => raiseShell(W), // re-adding moves it to the top
@@ -213,6 +215,7 @@ function closeWindow(W) {
   for (const c of W.live) c.abort();
   for (const resolve of [...W.pending.values()]) resolve(false);
   for (const p of [...W.prompts.values()]) p.finish(p.ask.safe);
+  try { widgetService.close(P); dashboards.closeBackground(P); } catch {}
   try { pluginHost.closeProfile(P); } catch {}
   try { ghost.closeAll(P); } catch {}
   try { takeover.endProfile(P); } catch {}
@@ -256,6 +259,7 @@ function layout(W) {
   if (W.dock) W.dock.setBounds({ x: width - right, y: bottom ? 0 : visibleH, width: right, height: Math.max(0, height - visibleH) });
   W.shellView.webContents.send('layout:update', { ...options, barHeight: W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar, revealed: visibleH > 4 });
   pluginHost.layout(W.profile);
+  dashboards.syncBackground(W.profile);
 }
 
 /** The chat side panel beside the current page: the same chat page, docked (?dock=1), with the chat preload. */
@@ -463,6 +467,8 @@ function registerIpc() {
   handle('home:command', async ({ text }, meta) => {
     const m = M(meta), P = meta.profile, t = str(text);
     if (!t) return BAD;
+    const dash = dashboards.of(P).get(normCmd(t).slice(1));
+    if (dash) return dashboards.open(P, dash.id);
     // no home tab yet: one is opened in the background to read the page's commands, and closed again when nothing runs
     const had = m.homeTab(), probe = had ?? m.create({ activate: false });
     const refuse = r => { if (had == null) m.close(probe, { quiet: true }); return r; };
@@ -495,7 +501,7 @@ function registerIpc() {
     const ids = [...new Set(mt.refs.map(m.resolveRef))].filter(id => id != null && id !== here).slice(0, 4);
     return agentCall(Wof(meta.profile), meta.profile, agent.ask, { question: mt.question.trim() || q, others: ids.map(m.pageFor).filter(Boolean) });
   });
-  handle('agent:do', ({ goal }, meta) => { const g = str(goal); return g ? agentCall(Wof(meta.profile), meta.profile, agent.run, { goal: g }) : BAD; });
+  handle('agent:do', async ({ goal }, meta) => { const g = str(goal); if (!g) return BAD; const r = await agentCall(Wof(meta.profile), meta.profile, agent.run, { goal: g }); if (r.ok) { const offer = dashboards.offer(meta.profile, g, r.summary || ''); if (offer) r.dashboardOffer = offer; } return r; });
   handle('agent:tldr', (_p, meta) => agentCall(Wof(meta.profile), meta.profile, agent.tldr, {}));
   handle('agent:stop', (_p, meta) => stopAgent(Wof(meta.profile)));
   handle('agent:confirm-reply', ({ id, ok }, meta) => {
@@ -552,12 +558,12 @@ function buildMenu() {
     {
       label: 'Tab',
       submenu: [
-        { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: on(W => { W.tabs.create(); focusShell(W, 'command'); }) },
-        { label: 'Reopen Closed Tab', accelerator: 'CmdOrCtrl+Shift+T', click: on((_W, P) => navExtras.reopen(P)) },
-        { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: onActive((W, id) => W.tabs.close(id)) },
-        { label: 'Open Location', accelerator: 'CmdOrCtrl+L', click: on(W => focusShell(W, 'address')) },
-        { label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', click: onActive((W, id) => bookmarks.of(W.profile).bookmarkActive(id)) },
-        { label: 'Reload Page', accelerator: 'CmdOrCtrl+R', click: onActive((W, id) => W.tabs.reload(id)) } // not role:'reload', which reloads the shell
+        { label: 'New tab', accelerator: 'CmdOrCtrl+T', click: on(W => { W.tabs.create(); focusShell(W, 'command'); }) },
+        { label: 'Reopen closed tab', accelerator: 'CmdOrCtrl+Shift+T', click: on((_W, P) => navExtras.reopen(P)) },
+        { label: 'Close tab', accelerator: 'CmdOrCtrl+W', click: onActive((W, id) => W.tabs.close(id)) },
+        { label: 'Open location', accelerator: 'CmdOrCtrl+L', click: on(W => focusShell(W, 'address')) },
+        { label: 'Bookmark this page', accelerator: 'CmdOrCtrl+D', click: onActive((W, id) => bookmarks.of(W.profile).bookmarkActive(id)) },
+        { label: 'Reload page', accelerator: 'CmdOrCtrl+R', click: onActive((W, id) => W.tabs.reload(id)) } // not role:'reload', which reloads the shell
       ]
     },
     {
@@ -565,12 +571,12 @@ function buildMenu() {
       submenu: [
         { label: 'Find…', accelerator: 'CmdOrCtrl+F', click: on(W => focusShell(W, 'find')) },
         { type: 'separator' },
-        { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: on((_W, P) => navExtras.zoom('in', P)) },
-        { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', visible: false, acceleratorWorksWhenHidden: true, click: on((_W, P) => navExtras.zoom('in', P)) },
-        { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: on((_W, P) => navExtras.zoom('out', P)) },
-        { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: on((_W, P) => navExtras.zoom('reset', P)) },
+        { label: 'Zoom in', accelerator: 'CmdOrCtrl+Plus', click: on((_W, P) => navExtras.zoom('in', P)) },
+        { label: 'Zoom in', accelerator: 'CmdOrCtrl+=', visible: false, acceleratorWorksWhenHidden: true, click: on((_W, P) => navExtras.zoom('in', P)) },
+        { label: 'Zoom out', accelerator: 'CmdOrCtrl+-', click: on((_W, P) => navExtras.zoom('out', P)) },
+        { label: 'Actual size', accelerator: 'CmdOrCtrl+0', click: on((_W, P) => navExtras.zoom('reset', P)) },
         { type: 'separator' },
-        { label: 'Developer Tools', accelerator: 'Alt+CmdOrCtrl+I', click: on((_W, P) => navExtras.devtools(P)) },
+        { label: 'Developer tools', accelerator: 'Alt+CmdOrCtrl+I', click: on((_W, P) => navExtras.devtools(P)) },
         { type: 'separator' },
         { label: 'Settings', click: on(W => W.tabs.openSettings()) } // no accelerator: pass 3 adds only the listed shortcuts
       ]
@@ -721,7 +727,7 @@ app.whenReady().then(async () => {
   // Every module registers before the first window: session hooks must exist before the first space session.
   for (const m of [spaces, permissions, downloads, blocker, history, navExtras, privacy, agent, settings,
     providers, usage, chatStore, ghost, vault, autofill, onepassword, bookmarks, agentsRegistry, importers, mcpServer,
-    takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor')]) m.register(ctx);
+    takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService]) m.register(ctx);
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
   app.on('second-instance', (_e, argv) => {

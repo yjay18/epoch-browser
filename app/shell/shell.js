@@ -1,6 +1,7 @@
 // Top bar UI. OWNER: UI builder. Contract: ../ARCHITECTURE.md (13 for pass 2, 14.10 for pass 3, 16.8 for pass 4, 17.7, 17.8, 17.13 for pass 4.5).
 // Talks to main only through window.dot (preload-shell.js). No other globals, no network.
 'use strict';
+const sentence=window.DotCopy.sentence;
 // `dot` is the global from preload-shell.js; contextBridge makes it non-configurable, so redeclaring it is a SyntaxError.
 const $ = s => document.querySelector(s);
 // Titles, URLs and agent text only ever reach the DOM through textContent.
@@ -26,7 +27,7 @@ const pauseBtn = $('#pause'), seeBtn = $('#see'), agentPauseBtn = $('#agentPause
 const keepTabBtn = $('#keepTab'), handBackBtn = $('#handBack'), showTabBtn = $('#showTab');
 document.documentElement.classList.toggle('mac', dot.platform === 'darwin');
 
-let pluginCmds = [];
+let pluginCmds = [], dashboardCmds = ['/work','/personal','/studio'].map(c=>({c,d:'Open dashboard',source:'dot',run:()=>dot.dashboards.open(c.slice(1))}));
 let tabs = [], activeId = 0, space = 'home', spaceLabel = '', spaces = [], homeCmds = [], homeLoading = null;
 let tasks = [], paused = [];   // this profile's takeover tasks (TaskView[]) and the paused ones among them
 let agentBusy = false, overlayOn = false, keyMode = false, findMode = false;
@@ -38,45 +39,45 @@ const KEYISH = /\b(?:sk-[A-Za-z0-9_-]{20,}|(?:gsk|fw|hf)_[A-Za-z0-9]{20,}|(?:xai
 
 // ---------- feedback ----------
 const ERR = {
-  'no-keychain': 'the macOS Keychain is not available',
-  'key-in-text': 'that looks like an API key · use /key',
+  'no-keychain': 'The macOS Keychain is not available',
+  'key-in-text': 'That looks like an API key · use /key',
   stopped: 'stopped',
-  'blocked-url': 'blocked · only http, https and project files',
-  'bad-input': 'that does not look like an address',
-  'unknown-command': 'unknown command · type / to see the menu',
-  'no-home': 'no home tab is open',
-  'no-tab': 'that tab is gone',
-  timeout: 'that took too long',
-  busy: 'the agent is busy · one task at a time',
-  refused: 'declined · the model would not do that',
-  'step-limit': 'stopped · step limit reached',
-  'no-page': 'open a web page first',
+  'blocked-url': 'Blocked · only http, https and project files',
+  'bad-input': 'That does not look like an address',
+  'unknown-command': 'Unknown command · type / to see the menu',
+  'no-home': 'No home tab is open',
+  'no-tab': 'That tab is gone',
+  timeout: 'That took too long',
+  busy: 'The agent is busy · one task at a time',
+  refused: 'Declined · the model would not do that',
+  'step-limit': 'Stopped · step limit reached',
+  'no-page': 'Open a web page first',
   cancelled: 'cancelled',
-  'not-found': 'that is gone',
-  paused: 'paused · a spend cap was reached',
-  'not-approved': 'not approved',
-  expired: 'that API key has expired · /key replaces it',
-  locked: 'that profile is locked · Touch ID was not confirmed'
+  'not-found': 'That is gone',
+  paused: 'Paused · a spend cap was reached',
+  'not-approved': 'Not approved',
+  expired: 'That API key has expired · /key replaces it',
+  locked: 'That profile is locked · Touch ID was not confirmed'
 };
-const SP_HINT = 'start-page command · turn on Show in bar in Settings › Start page';   // = start-page.HINT, if main sends no hint
+const SP_HINT = 'Start-page command · turn on Show in bar in Settings › Start page';   // = start-page.HINT, if main sends no hint
 // no-key and no-model: main's message names the provider or the fix, so it wins over ours.
-const errText = r => (r.error === 'no-key' && (r.message || 'no API key · type /key to add one')) ||
-  (r.error === 'no-model' && (r.message || 'no model set · type /model')) ||
-  (r.error === 'quota' && (r.message || 'the provider is rate-limiting · try again shortly')) ||   // free tier: main names the provider
+const errText = r => (r.error === 'no-key' && (r.message || 'No API key · type /key to add one')) ||
+  (r.error === 'no-model' && (r.message || 'No model set · type /model')) ||
+  (r.error === 'quota' && (r.message || 'The provider is rate-limiting · try again shortly')) ||   // free tier: main names the provider
   (r.error === 'hidden-command' && (r.message || SP_HINT)) ||
-  ERR[r.error] || r.message || r.error || 'something went wrong';
+  ERR[r.error] || r.message || r.error || 'Something went wrong';
 
 const PLACEHOLDER = cmd.placeholder, FIND_PH = findEl.placeholder;
 // name: provider label ('Anthropic', 'OpenRouter', …) or '' while unknown.
-const keyPhFor = (name, set) => (set ? `your ${name ? name + ' ' : ''}key is set · paste a new one to replace it · esc cancels`
-  : `paste your ${name ? name + ' ' : ''}API key · enter saves to Keychain · esc cancels`);
+const keyPhFor = (name, set) => (set ? `Replace ${name ? name + ' ' : ''}API key · Enter saves · Esc cancels`
+  : `Paste ${name ? name + ' ' : ''}API key · Enter saves · Esc cancels`);
 let keyPh = keyPhFor('', false), echoTimer = 0, tkEcho = false;
 // road.html's echo line is hidden in embed mode, so short feedback lives in the placeholder of row 2's visible field
 // (or, while the paused strip has row 2, in its text).
 function echo(text, ms = 2200) {
   clearTimeout(echoTimer); unecho();
-  if (paused.length && !shownPrompt) { tkEcho = true; tkText.textContent = text; }
-  else (keyMode ? keyEl : findMode ? findEl : cmd).placeholder = text;
+  if (paused.length && !shownPrompt) { tkEcho = true; tkText.textContent = sentence(text); }
+  else (keyMode ? keyEl : findMode ? findEl : cmd).placeholder = sentence(text);
   term.classList.add('echo');
   echoTimer = setTimeout(unecho, ms);
 }
@@ -119,7 +120,7 @@ function renderTabs() {
     let n = tabNodes.get(t.id);
     if (!n) tabNodes.set(t.id, n = makeTab(t.id));
     if (tabsEl.children[i] !== n) tabsEl.insertBefore(n, tabsEl.children[i] || null);
-    const on = t.id === activeId, title = t.title || t.url || 'new tab';
+    const on = t.id === activeId, title = t.title || t.url || 'New tab';
     n.setAttribute('aria-selected', String(on)); n.tabIndex = on ? 0 : -1;
     n.classList.toggle('loading', !!t.loading); n.classList.toggle('home', !!t.isHome); n.classList.toggle('err', !!t.error);
     n.title = t.error === 'crash' ? title + ' · stopped working' : t.error ? title + ' · did not load' : title;
@@ -155,7 +156,7 @@ function renderNav() {
   spaceBtn.textContent = spaceLabel || labelOf(space); spaceBtn.classList.toggle('away', space !== 'home');
   const b = t?.blocked > 0 ? t.blocked : 0;
   blockedBtn.hidden = !b;
-  if (b) { blockedBtn.textContent = '⦸ ' + b; blockedBtn.title = `${b} blocked on this page · click to stop blocking on this site`; }
+  if (b) { blockedBtn.textContent = '⦸ ' + b; blockedBtn.title = `${b} blocked · Click to disable`; }
   const z = Number(t?.zoom) || 100;
   zoomBtn.hidden = z === 100;
   if (z !== 100) zoomBtn.textContent = z + '%';
@@ -205,7 +206,7 @@ async function go(input) {
 }
 
 // ---------- omnibox: suggestions under the address field ----------
-const KIND = { url: 'open', search: 'web', tab: 'tab', bookmark: 'bookmark', history: 'history' };   // main's kinds; 'command' is the shell's own
+const KIND = { url: 'Open', search: 'Web', tab: 'Tab', bookmark: 'Bookmark', history: 'History' };   // main's kinds; 'command' is the shell's own
 let sugItems = [], sugSel = -1, sugTimer = 0, sugSeq = 0;
 function renderSuggest() {
   suggest.replaceChildren(...sugItems.map((s, i) => {
@@ -259,32 +260,36 @@ suggest.addEventListener('click', e => {
 
 // ---------- row 2: commands ----------
 const BROWSER = [
-  { c: '/new', d: 'open a new tab', run: newTab },
-  { c: '/close', d: 'close this tab', run: () => activeId && call(dot.tabs.close(activeId)) },
-  { c: '/reload', d: 'reload this page', run: () => call(dot.nav.reload()) },
-  { c: '/home', d: 'back to the road', run: () => go('dot://home') },
-  { c: '/look', arg: 'change', d: 'change the look live · versioned with undo' },
-  { c: '/ask', arg: 'question', d: 'ask about this page · @2 or @name adds another tab' },
-  { c: '/do', arg: 'task', d: 'let the agent do a task here' },
-  { c: '/tldr', d: 'the gist of this page', run: () => agent('tldr', '') },
-  { c: '/history', opt: 'text', d: 'search what you visited in this space', run: showHistory },
-  { c: '/downloads', d: 'show downloads', run: showDownloads },
-  { c: '/space', opt: 'name', d: 'switch space · alone, it lists this profile’s spaces', run: spaceCmd },
-  { c: '/space new', arg: 'name', d: 'add a space to this profile' },
-  { c: '/space rename', arg: 'name', d: 'rename the current space' },
-  { c: '/block', d: 'turn tracker blocking off or on for this site', run: toggleBlock },
-  { c: '/model', opt: 'provider model', d: 'choose the AI provider and model', run: modelCmd },
-  { c: '/key', d: 'add or replace the API key for the current provider', run: enterKeyMode },
-  { c: '/key clear', d: 'remove the stored key · the shared one is every profile\'s, unless this profile has its own', run: clearKey },
-  { c: '/mode', opt: 'free|paid', d: 'free-tier models only ($0), or your paid keys', run: modeCmd },
-  { c: '/chat', d: 'chat beside this page', run: opener(() => dot.chat.open()) },
-  { c: '/ghosts', d: 'watch the ghost tabs AIs are working in', run: opener(() => dot.ghosts.open()) },
-  { c: '/pause', d: 'pause the running agent and take the wheel · hand back when you are done', run: () => pauseTasks('pause') },
-  { c: '/see', d: 'pause, and the agent sees your clicks and typing at hand back · never passwords', run: () => pauseTasks('see') },
-  { c: '/usage', d: 'what Dot has spent on AI · today, this month, by provider', run: showUsage },
-  { c: '/bookmarks', opt: 'text', d: 'your bookmarks in this space · ⌘D adds this page', run: showBookmarks },
-  { c: '/import', d: 'bring passwords, bookmarks and history over from Chrome, Arc, Brave…', run: opener(() => dot.import.open()) },
-  { c: '/settings', d: 'open settings', run: openSettings }
+  { c: '/new', d: 'Open a new tab', run: newTab },
+  { c: '/close', d: 'Close this tab', run: () => activeId && call(dot.tabs.close(activeId)) },
+  { c: '/reload', d: 'Reload this page', run: () => call(dot.nav.reload()) },
+  { c: '/home', d: 'Back to the start page', run: () => call(dot.dashboards.home()) },
+  { c: '/watch', opt: 'note', d: 'Pick a page value to watch' },
+  { c: '/widget', arg: 'idea', d: 'Create an AI widget' },
+  { c: '/dash', arg: 'goal', d: 'Build a dashboard with AI' },
+  { c: '/dash new', arg: 'name', d: 'Create an empty dashboard' },
+  { c: '/look', arg: 'change', d: 'Change the look' },
+  { c: '/ask', arg: 'question', d: 'Ask about this page' },
+  { c: '/do', arg: 'task', d: 'Run a task' },
+  { c: '/tldr', d: 'Summarize this page', run: () => agent('tldr', '') },
+  { c: '/history', opt: 'text', d: 'Search history', run: showHistory },
+  { c: '/downloads', d: 'Show downloads', run: showDownloads },
+  { c: '/space', opt: 'name', d: 'Switch space', run: spaceCmd },
+  { c: '/space new', arg: 'name', d: 'Add a space to this profile' },
+  { c: '/space rename', arg: 'name', d: 'Rename the current space' },
+  { c: '/block', d: 'Toggle blocking for this site', run: toggleBlock },
+  { c: '/model', opt: 'provider model', d: 'Choose the AI provider and model', run: modelCmd },
+  { c: '/key', d: 'Add or replace the API key for the current provider', run: enterKeyMode },
+  { c: '/key clear', d: 'Remove the API key', run: clearKey },
+  { c: '/mode', opt: 'free|paid', d: 'Choose Free or Paid mode', run: modeCmd },
+  { c: '/chat', d: 'Chat beside this page', run: opener(() => dot.chat.open()) },
+  { c: '/ghosts', d: 'Open ghost tabs', run: opener(() => dot.ghosts.open()) },
+  { c: '/pause', d: 'Pause and take control', run: () => pauseTasks('pause') },
+  { c: '/see', d: 'Pause and record actions', run: () => pauseTasks('see') },
+  { c: '/usage', d: 'Show AI spending', run: showUsage },
+  { c: '/bookmarks', opt: 'text', d: 'Open bookmarks', run: showBookmarks },
+  { c: '/import', d: 'Import browser data', run: opener(() => dot.import.open()) },
+  { c: '/settings', d: 'Open settings', run: openSettings }
 ];
 const WITH_ARGS = /^\/(space|history|model|mode|bookmarks)\s+(\S[\s\S]*)$/i;
 // Command sources (17.8): every command has one. Dot's own (no source, or 'dot') always show; any other source's
@@ -307,7 +312,7 @@ function setHomeCmds(state) {
   homeCmds = state.commands.filter(x => typeof x?.c === 'string').map(x => {
     const c = norm(x.c);
     // the page's tweak panel is hidden in embed mode, so /tweak is never listed and opens the start page panel instead
-    if (c === '/tweak') return { c, d: 'speed, depth, dot size and accent', source: 'start-page', unlisted: true, run: () => openStartPanel() };
+    if (c === '/tweak') return { c, d: 'Speed, depth, dot size and accent', source: 'start-page', unlisted: true, run: () => openStartPanel() };
     return { c, d: String(x.d || ''), home: true, source: CORE_HOME.includes(c) ? 'dot' : 'start-page' };
   });
 }
@@ -320,8 +325,8 @@ function loadHomeCmds() {
 }
 // Home commands are listed only on the home tab, where its own /home (leave a dashboard) replaces ours.
 function commands() {
-  const home = active()?.isHome ? homeCmds.filter(x => shownCmd(x) && !x.unlisted) : [];
-  return [...home, ...pluginCmds.filter(shownCmd), ...BROWSER.filter(b => !home.some(h => h.c === b.c))];
+  const home = active()?.isHome ? homeCmds.filter(x => shownCmd(x) && !x.unlisted && !CORE_HOME.includes(x.c)) : [];
+  return [...dashboardCmds, ...home, ...pluginCmds.filter(shownCmd), ...BROWSER.filter(b => !home.some(h => h.c === b.c))];
 }
 
 let matches = [], sel = 0;
@@ -364,8 +369,17 @@ async function run(raw, pick) {
   const text = String(raw).trim(), q = norm(text);
   if (!text) return;
   // "/key <anything>": the argument may be the key itself, so it is dropped unread and the hidden field opens.
-  if (/^\/key\s/i.test(text) && q !== '/key clear') { enterKeyMode(); return echo('paste the key into the hidden field'); }
+  if (/^\/key\s/i.test(text) && q !== '/key clear') { enterKeyMode(); return echo('Paste the key into the hidden field'); }
   if (KEYISH.test(text)) return echo(ERR['key-in-text'], 4000);   // sent nowhere, shown nowhere
+  const widgetCommand = /^\/(watch|widget|dash)(?:\s+([\s\S]*))?$/i.exec(text);
+  if (widgetCommand) {
+    const kind=widgetCommand[1].toLowerCase(), arg=(widgetCommand[2]||'').trim();
+    if(kind!=='watch'&&!arg)return focusCmd('/'+kind+' ');
+    if(kind==='dash'&&arg.toLowerCase()==='new')return focusCmd('/dash new ');
+    const r=await call(kind==='watch'?dot.widgets.pick(arg):kind==='widget'?dot.widgets.generate(arg):/^new\s+/i.test(arg)?dot.dashboards.create(arg.replace(/^new\s+/i,'')):dot.dashboards.generate(arg));
+    echo(r.ok?(kind==='watch'?'Click a value on the page · Esc cancels':'✓ dashboard ready'):r.message||r.error,4000);return r;
+  }
+  const dash=dashboardCmds.find(c=>c.c===q);if(dash)return call(dot.dashboards.open(q.slice(1)));
   if (/^\/look\s+\S/i.test(text)) { const r = await call(dot.looks.change(text.replace(/^\/look\s+/i, ''))); echo(r.ok ? '✓ look updated · undo in Settings › Plugins' : r.message || r.error, 4000); return r; }
   const pluginCommand = pluginCmds.find(c => c.c === q);
   if (pluginCommand) { const r = await call(dot.plugins.command(pluginCommand.id, pluginCommand.c)); echo(r.ok ? '✓ ' + q : r.message || r.error); return r; }
@@ -441,20 +455,20 @@ async function spaceCmd(arg) {
     return echo((verb === 'new' ? '✓ new space · ' : '✓ space renamed · ') + name);
   }
   const r = await call(dot.spaces.switch(arg));
-  if (!r.ok) return echo(r.error === 'bad-input' ? 'unknown space · ' + (spaces.map(s => s.label).join(', ') || 'type /space') : errText(r), 3200);
+  if (!r.ok) return echo(r.error === 'bad-input' ? 'Unknown space · ' + (spaces.map(s => s.label).join(', ') || 'Type /space') : errText(r), 3200);
   closeList();
   echo('✓ space · ' + labelOf(r.space));
 }
 const spaceRows = () => [...spaces.map(s => ({
-  key: s.name, title: s.label, sub: s.tabs ? s.tabs + (s.tabs === 1 ? ' tab' : ' tabs') : 'no tabs yet', current: s.name === space,
+  key: s.name, title: s.label, sub: s.tabs ? s.tabs + (s.tabs === 1 ? ' tab' : ' tabs') : 'No tabs yet', current: s.name === space,
   open: () => spaceCmd(s.name)
-})), { key: ' new', title: 'new space…', sub: '/space new <name>', open: () => { closeList(); focusCmd('/space new '); } }];
-function showSpaces() { openList('spaces', 'spaces', spaceRows(), 'no spaces', '/work, /personal and /studio also drive there on the road'); }
+})), { key: ' new', title: 'New space…', sub: '/space new <name>', open: () => { closeList(); focusCmd('/space new '); } }];
+function showSpaces() { openList('spaces', 'Spaces', spaceRows(), 'No spaces', '/work, /personal and /studio also drive there on the road'); }
 
 function ago(ms) {
   const s = (Date.now() - ms) / 1000;
   if (!(s >= 0)) return '';
-  if (s < 60) return 'just now';
+  if (s < 60) return 'Just now';
   if (s < 3600) return Math.floor(s / 60) + ' min ago';
   if (s < 86400) return Math.floor(s / 3600) + ' h ago';
   if (s < 86400 * 30) return Math.floor(s / 86400) + ' d ago';
@@ -473,7 +487,7 @@ async function showHistory(text = '') {
       renderList(listRows.filter(x => x.key !== h.url));
     } }]
   }));
-  openList('history', text ? 'history · ' + text : 'history', rows, text ? 'nothing matches' : 'nothing visited in this space yet');
+  openList('history', text ? 'History · ' + text : 'History', rows, text ? 'Nothing matches' : 'Nothing visited in this space yet');
 }
 
 // ---------- AI provider and model ----------
@@ -486,10 +500,10 @@ function providerLabel(cur) {
   if (u.port === '11434') return 'Ollama';
   return u.host;
 }
-const describe = cur => providerLabel(cur) + ' · ' + (cur?.model || 'no model set');
+const describe = cur => providerLabel(cur) + ' · ' + (cur?.model || 'No model set');
 async function pickModel(provider, model, baseUrl) {
   const r = await call(dot.ai.setModel(provider, model, baseUrl));
-  if (!r.ok) return echo(r.error === 'bad-input' ? r.message || 'unknown provider or model · type /model' : errText(r), 4000);
+  if (!r.ok) return echo(r.error === 'bad-input' ? r.message || 'Unknown provider or model · type /model' : errText(r), 4000);
   closeList();
   echo(r.current?.model ? '✓ ' + describe(r.current) : `✓ ${providerLabel(r.current)} · now pick a model: /model ${provider} <model>`, 4000);
 }
@@ -499,7 +513,7 @@ async function modelCmd(args = '') {
   if (!r.ok) return echo(errText(r));
   const cur = r.current || {}, rows = [];
   for (const p of Array.isArray(r.providers) ? r.providers : []) {
-    const key = p.needsKey === false ? 'no key needed' : p.keySet ? 'key set' : 'no key · /key';
+    const key = p.needsKey === false ? 'No key needed' : p.keySet ? 'Key set' : 'No key · /key';
     for (const m of Array.isArray(p.models) ? p.models : []) {
       if (typeof m !== 'string') continue;
       rows.push({ key: p.id + ' ' + m, title: m, sub: String(p.label || p.id) + (cur.provider === p.id ? ' · ' + key : ''),
@@ -507,14 +521,14 @@ async function modelCmd(args = '') {
     }
     if (p.id !== 'openai-compatible') continue;
     if (cur.provider === p.id && !(p.models || []).includes(cur.model)) {
-      rows.push({ key: 'current', title: cur.model || 'no model set', sub: providerLabel(cur) + ' · ' + key, current: true });
+      rows.push({ key: 'current', title: cur.model || 'No model set', sub: providerLabel(cur) + ' · ' + key, current: true });
     }
     for (const pr of Array.isArray(p.presets) ? p.presets : []) {
       if (typeof pr?.id !== 'string') continue;
-      rows.push({ key: 'preset ' + pr.id, title: PRESET[pr.id] || pr.id, sub: String(pr.baseUrl || ''), open: () => pickModel(pr.id) });
+      rows.push({ key: 'Preset ' + pr.id, title: PRESET[pr.id] || pr.id, sub: String(pr.baseUrl || ''), open: () => pickModel(pr.id) });
     }
   }
-  openList('model', 'model · ' + describe(cur), rows, 'no providers', '/model openrouter <model> · /model ollama <model> · /key adds a key');
+  openList('model', 'Model · ' + describe(cur), rows, 'No providers', '/model openrouter <model> · /model ollama <model> · /key adds a key');
 }
 
 // ---------- AI mode (free / paid) and Dot's own spend ----------
@@ -526,13 +540,13 @@ const usdOf = v => Math.max(0, typeof v === 'number' ? v : Number(v?.usd) || 0);
 const { money } = window.spendWords;
 const spendText = v => window.spendWords.spendTag(typeof v === 'number' ? { usd: usdOf(v) } : v || {});
 function renderMeter() {
-  modeBtn.hidden = !mode; modeBtn.textContent = mode;
+  modeBtn.hidden = !mode; modeBtn.textContent = sentence(mode);
   modeBtn.classList.toggle('warn', keyWarns.size > 0);
   modeBtn.title = ['AI mode · click to switch', ...keyWarns.values()].join('\n');
   spendBtn.hidden = !spend;
   if (spend) {
     spendBtn.textContent = spendText(spend.today);
-    spendBtn.title = `spent today ${spendText(spend.today)} · this session ${spendText(spend.session)} · /usage`;
+    spendBtn.title = `Spent today ${spendText(spend.today)} · this session ${spendText(spend.session)} · /usage`;
   }
 }
 function takeUsage(u) {
@@ -547,25 +561,25 @@ async function loadMode() {
   if (r.ok && (r.mode === 'free' || r.mode === 'paid')) { mode = r.mode; renderMeter(); }
 }
 const MODES = [
-  { id: 'free', sub: 'free-tier providers and free models only · every cost $0' },
-  { id: 'paid', sub: 'your paid keys · any model · spend is counted and capped' }
+  { id: 'free', sub: 'Free models' },
+  { id: 'paid', sub: 'All models' }
 ];
 function showModes() {
-  const warns = [...keyWarns].map(([host, text]) => ({ key: 'warn ' + host, title: host + ' key', sub: text, open: () => { closeList(); openSettings(); } }));
+  const warns = [...keyWarns].map(([host, text]) => ({ key: 'Warn ' + host, title: host + ' key', sub: text, open: () => { closeList(); openSettings(); } }));
   openList('mode', 'AI mode · ' + (mode || 'unknown'),
-    [...MODES.map(m => ({ key: m.id, title: m.id, sub: m.sub, current: m.id === mode, open: () => setMode(m.id) })), ...warns],
+    [...MODES.map(m => ({ key: m.id, title: sentence(m.id), sub: m.sub, current: m.id === mode, open: () => setMode(m.id) })), ...warns],
     '', 'keys, Ollama (local), caps and plans are in /settings');
 }
 async function setMode(m) {
   const r = await call(dot.ai.mode(m));
   if (!r.ok) return echo(errText(r), 4000);
   mode = r.mode === 'free' || r.mode === 'paid' ? r.mode : m; renderMeter(); closeList();
-  echo(mode === 'free' ? '✓ free mode · free-tier models only, $0' : '✓ paid mode · your keys, spend counted against your caps', 3200);
+  echo(mode === 'free' ? 'Free mode' : 'Paid mode', 3200);
 }
 function modeCmd(arg = '') {
   if (!arg) return showModes();
   const m = arg.toLowerCase();
-  return m === 'free' || m === 'paid' ? setMode(m) : echo('the mode is free or paid · /mode free', 3200);
+  return m === 'free' || m === 'paid' ? setMode(m) : echo('The mode is free or paid · /mode free', 3200);
 }
 modeBtn.onclick = () => (listKind === 'mode' ? closeList() : showModes());
 spendBtn.onclick = () => (listKind === 'usage' ? closeList() : showUsage());
@@ -577,11 +591,11 @@ async function showUsage() {
   takeUsage(r);
   const row = (key, title, v, sub) => ({ key, title, sub, meta: spendText(v) });
   const by = (axis, o) => Object.entries(o && typeof o === 'object' && !Array.isArray(o) ? o : {})
-    .sort((a, b) => usdOf(b[1]) - usdOf(a[1])).map(([k, v]) => row(axis + ' ' + k, k, v, 'by ' + axis));
-  const rows = [row('today', 'today', r.today), ...(r.month != null ? [row('month', 'this month', r.month)] : []), row('session', 'this session', r.session),
+    .sort((a, b) => usdOf(b[1]) - usdOf(a[1])).map(([k, v]) => row(axis + ' ' + k, k, v, 'By ' + axis));
+  const rows = [row('today', 'Today', r.today), ...(r.month != null ? [row('month', 'This month', r.month)] : []), row('session', 'This session', r.session),
     ...by('provider', r.byProvider), ...by('feature', r.byFeature),
-    { key: 'settings', title: 'plans & usage', sub: 'allowances, caps and every counter · settings', open: () => { closeList(); openSettings(); } }];
-  openList('usage', 'usage · what Dot has spent', rows, '', 'Dot counts its own calls · free mode costs $0');
+    { key: 'settings', title: 'Plans & usage', sub: 'Allowances and caps', open: () => { closeList(); openSettings(); } }];
+  openList('usage', 'Usage', rows, '', 'Dot counts its own calls · free mode costs $0');
 }
 
 // ---------- key warnings: our own words only, never the key or the provider's message ----------
@@ -624,7 +638,7 @@ async function loadBookmarks(fromEvent = false) {
   const items = (Array.isArray(r.items) ? r.items : []).filter(b => typeof b?.url === 'string' && /^https?:/i.test(b.url));
   const t = active(), u = t && !t.internal && !t.isHome && t.url ? bmKey(t.url) : '';
   const had = !!u && bms.some(b => bmKey(b.url) === u), has = !!u && items.some(b => bmKey(b.url) === u);
-  if (fromEvent && bmSpace === at && had !== has) echo(has ? '✓ bookmarked · ⌘D again removes it' : 'bookmark removed', 2600);
+  if (fromEvent && bmSpace === at && had !== has) echo(has ? '✓ bookmarked · ⌘D again removes it' : 'Bookmark removed', 2600);
   bms = items; bmSpace = at;
   if (typeof r.bar === 'boolean') bmBar = r.bar;
   renderBookmarks();
@@ -661,7 +675,7 @@ async function showBookmarks(text = '') {
   if (KEYISH.test(text)) return echo(ERR['key-in-text'], 4000);
   await loadBookmarks();
   listFilter = text;
-  openList('bookmarks', text ? 'bookmarks · ' + text : 'bookmarks', bmRows(text), text ? 'nothing matches' : 'no bookmarks in this space yet',
+  openList('bookmarks', text ? 'Bookmarks · ' + text : 'Bookmarks', bmRows(text), text ? 'Nothing matches' : 'No bookmarks in this space yet',
     (bms.length > BM_ROWS && !text ? `first ${BM_ROWS} of ${bms.length} · /bookmarks <text> narrows · ` : '') + '⌘D bookmarks this page · /import brings them over');
 }
 dot.on('bookmarks:update', () => loadBookmarks(true));
@@ -670,12 +684,12 @@ dot.on('bookmarks:update', () => loadBookmarks(true));
 const IMPORTABLE = /\.(csv|html?)$/i;
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
 addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });   // never navigate the bar to a file
-addEventListener('dragenter', e => { if (hasFiles(e) && !shownPrompt) echo('drop a passwords .csv or a bookmarks .html to import it', 1500); });
+addEventListener('dragenter', e => { if (hasFiles(e) && !shownPrompt) echo('Drop a passwords .csv or a bookmarks .html to import it', 1500); });
 addEventListener('drop', async e => {
   if (!hasFiles(e)) return;
   e.preventDefault();
   const files = [...e.dataTransfer.files].filter(f => IMPORTABLE.test(f.name));
-  if (!files.length) return echo('only a passwords .csv or a bookmarks .html can be imported', 4000);
+  if (!files.length) return echo('Only a passwords .csv or a bookmarks .html can be imported', 4000);
   const r = await call(dot.import.files(files));   // the preload turns each File into its path; nothing is read here
   if (!r.ok) return echo(errText(r), 4000);
   call(dot.import.open());   // the preview lives on the import page; nothing is imported until ticked there
@@ -703,7 +717,7 @@ function dlRows() {
       : d.state === 'completed' ? 'saved' : d.state === 'interrupted' ? 'failed' + (d.error ? ' · ' + d.error : '') : d.state;
     const act = (a, ok) => ({ act: a, label: a, fn: async () => { const r = await call(dot.downloads[a](d.id)); if (!r.ok) echo(errText(r)); else ok?.(r); } });
     const actions = running(d) ? [act('cancel')] : d.state === 'completed'
-      ? [act('open', r => r.revealed && echo('shown in Finder · this kind of file does not open from here', 4000)), act('reveal')] : [];
+      ? [act('open', r => r.revealed && echo('Shown in Finder · this kind of file does not open from here', 4000)), act('reveal')] : [];
     return { key: String(d.id), title: d.filename, sub: [d.host, state].filter(Boolean).join(' · '), actions };
   });
 }
@@ -711,12 +725,12 @@ function renderDl() {
   const live = [...dls.values()].filter(running);
   dlChip.hidden = !live.length;
   if (live.length) dlChip.textContent = '↓ ' + (live.length > 1 ? live.length : pct(live[0]));
-  if (listKind === 'downloads') renderList(dlRows(), 'no downloads yet');
+  if (listKind === 'downloads') renderList(dlRows(), 'No downloads yet');
 }
 async function showDownloads() {
   const r = await call(dot.downloads.list());
   if (r.ok && Array.isArray(r.items)) for (const d of r.items) keepDownload(d);
-  openList('downloads', 'downloads', dlRows(), 'no downloads yet', 'every download asks first · the folder is in /settings');
+  openList('downloads', 'Downloads', dlRows(), 'No downloads yet', 'Every download asks first · the folder is in /settings');
   renderDl();
 }
 dlChip.onclick = () => (listKind === 'downloads' ? closeList() : showDownloads());
@@ -751,7 +765,7 @@ function renderList(rows, empty = listEmpty) {
 function openList(kind, title, rows, empty, foot = '') {
   if (!panel.hidden && !agentBusy && !pending) closePanel();   // a running agent keeps its panel; the list sits beside it
   closeStartPanel(); closeProfileMenu();
-  listKind = kind; listTitle.textContent = title; listFoot.textContent = foot;
+  listKind = kind; listTitle.textContent = title; listFoot.textContent = '';
   renderList(rows, empty);
   list.hidden = false;
   spaceBtn.setAttribute('aria-expanded', String(kind === 'spaces')); modeBtn.setAttribute('aria-expanded', String(kind === 'mode'));
@@ -789,7 +803,7 @@ function startFind(next, back = false) {
   if (!text) { findCount.textContent = ''; if (findLive) { findLive = false; call(dot.find.stop()); } return; }
   findLive = true;
   call(dot.find.start(text, next ? { forward: !back, findNext: true } : {})).then(r => {
-    if (!r.ok && findMode && r.error !== 'bad-input') findCount.textContent = ERR[r.error] || 'cannot search here';
+    if (!r.ok && findMode && r.error !== 'bad-input') findCount.textContent = ERR[r.error] || 'Cannot search here';
   });
 }
 findEl.addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(() => startFind(false), 120); });
@@ -809,7 +823,7 @@ $('#findClose').onclick = leaveFind;
 dot.on('find:result', d => {
   if (!findMode || !d || d.tabId !== findTab) return;
   const n = Number(d.matches) || 0;
-  findCount.textContent = n ? (Number(d.active) || 0) + '/' + n : d.final ? 'no matches' : '';
+  findCount.textContent = n ? (Number(d.active) || 0) + '/' + n : d.final ? 'No matches' : '';
 });
 
 // ---------- prompt card: a site asks (download, permission). Oldest first, one at a time. ----------
@@ -819,8 +833,8 @@ let shownPrompt = null, promptAt = 0;
 // the next one that takes its place (a page can queue a download and then a permission request behind it).
 const PROMPT_ARM_MS = 500;
 // Pass-4 cards are labelled by the shell itself, so a name an outside agent or a page picked cannot pose as Dot.
-const KIND_TAG = { cap: 'spend cap', login: 'save login', mcp: 'outside agent', key: 'api key', data: 'dot data', takeover: 'takeover',
-  steps: 'step cap', checkin: 'check-in' };
+const KIND_TAG = { cap: 'Spend cap', login: 'Save login', mcp: 'Outside agent', key: 'API key', data: 'Dot data', takeover: 'Takeover',
+  steps: 'Step cap', checkin: 'Check-in' };
 function renderPrompt() {
   const p = prompts[0] || null;
   if (!p) {
@@ -833,11 +847,11 @@ function renderPrompt() {
       if (document.activeElement === cmd) cmd.blur();
     }
     shownPrompt = p; promptAt = performance.now();
-    promptText.replaceChildren(...(KIND_TAG[p.kind] ? [el('span', 'tag', KIND_TAG[p.kind])] : []), el('b', null, p.origin), ' ' + p.text);
+    promptText.replaceChildren(...(KIND_TAG[p.kind] ? [el('span', 'tag', KIND_TAG[p.kind]), ' '] : []), el('b', null, p.origin), ' ' + sentence(p.text));
     promptEl.dataset.kind = p.kind;
     let lead = false;
     promptChoices.replaceChildren(...p.choices.map(c => {
-      const b = el('button', 'btn', c.label); b.type = 'button'; b.dataset.choice = c.id;
+      const b = el('button', 'btn', sentence(c.label)); b.type = 'button'; b.dataset.choice = c.id;
       if (c.id === p.safe) b.classList.add('quiet');
       else if (!lead) { lead = true; b.classList.add('lead'); }
       return b;
@@ -902,7 +916,7 @@ keyEl.addEventListener('keydown', async e => {
   const r = await call(dot.keys?.set(value));
   // Our own wording only: the shell never shows anything main says back about a key.
   echo(r.ok ? (r.scope === 'profile' ? '✓ key saved to Keychain · this profile only' : '✓ key saved to Keychain · shared by every profile')
-    : r.error === 'bad-input' ? 'that does not look like an API key' : errText(r), r.ok ? 3000 : 4000);
+    : r.error === 'bad-input' ? 'That does not look like an API key' : errText(r), r.ok ? 3000 : 4000);
 });
 keyEl.addEventListener('blur', leaveKeyMode);
 async function clearKey() {
@@ -918,7 +932,7 @@ let pending = null, pendingAt = 0, pendingTimer = 0;
 function showPanel() { closeList(); closeStartPanel(); panel.hidden = false; syncOverlay(); }
 function closePanel() { answer(false); panel.hidden = true; syncOverlay(); }   // closing with a confirm open means no
 function clearConfirm() { pending = null; clearTimeout(pendingTimer); confirmEl.hidden = true; }
-function note(kind, text) { agentLog.append(el('li', kind, text)); agentLog.lastChild.scrollIntoView({ block: 'nearest' }); }
+function note(kind, text) { agentLog.append(el('li', kind, sentence(text))); agentLog.lastChild.scrollIntoView({ block: 'nearest' }); }
 function setBusy(on) { agentBusy = on; term.classList.toggle('busy', on); stopBtn.disabled = false; syncStop(); }
 const syncStop = () => { stopBtn.hidden = !agentBusy && !paused.length; };
 // Main aborts the run and settles any open confirm with "no"; the run's own result then says "stopped".
@@ -941,7 +955,7 @@ async function agent(kind, text) {
   setBusy(true);
   agentQ.textContent = kind === 'do' ? '/do ' + text : kind === 'tldr' ? '/tldr' : text;
   agentLog.replaceChildren(); clearConfirm();
-  const wait = el('p', 'thinking'); wait.append(el('i', 'led'), kind === 'do' ? 'working' : kind === 'tldr' ? 'reading' : 'thinking');
+  const wait = el('p', 'thinking'); wait.append(el('i', 'led'), kind === 'do' ? 'Working…' : kind === 'tldr' ? 'Reading…' : 'Thinking…');
   agentOut.replaceChildren(wait);
   showPanel();
   const r = await call(kind === 'do' ? dot.agent.do(text) : kind === 'tldr' ? dot.agent.tldr() : dot.agent.ask(text));
@@ -950,27 +964,28 @@ async function agent(kind, text) {
   if (!r.ok && SETUP.has(r.error)) { closePanel(); echo(errText(r), 4500); return r; }
   if (r.error === 'stopped') {
     if (panel.hidden) { echo(ERR.stopped); return r; }   // stopped from the bar with the panel closed: say it there
-    if (agentLog.lastChild?.textContent !== 'stopped') agentOut.append(el('p', 'meta', ERR.stopped));   // main usually logged it already
+    if (agentLog.lastChild?.textContent !== 'Stopped') agentOut.append(el('p', 'meta', sentence(ERR.stopped)));   // main usually logged it already
     return r;
   }
-  if (!r.ok) agentOut.append(el('p', 'err', errText(r)));
+  if (!r.ok) agentOut.append(el('p', 'err', sentence(errText(r))));
   else {
-    agentOut.append(el('div', 'answer', String((kind === 'do' ? r.summary : r.answer) || 'done')));
+    agentOut.append(el('div', 'answer', String((kind === 'do' ? r.summary : r.answer) || 'Done')));
     const n = Array.isArray(r.steps) ? r.steps.length : Number(r.steps) || 0;
     const meta = [kind === 'do' && n ? n + (n === 1 ? ' step' : ' steps') : '', r.spend ? spendText(r.spend) : typeof r.usd === 'number' ? money(usdOf(r.usd)) : ''].filter(Boolean);
     if (meta.length) agentOut.append(el('p', 'meta', meta.join(' · ')));
+    if (r.dashboardOffer) agentOut.append(dashboardOfferCard(r.dashboardOffer));
   }
   loadUsage();   // the run's spend, in case no usage:update arrived
   showPanel();   // reopen if it was closed mid-run: the answer was asked for
   return r;
 }
 
-const VERB = { click: 'click', type: 'type into', navigate: 'go to', login: 'sign in on' };
+const VERB = { click: 'Click', type: 'Type into', navigate: 'Go to', login: 'Sign in on' };
 function answer(ok) {
   const req = pending; if (!req) return;
   clearConfirm();
   call(dot.agent.confirmReply(req.id, ok));
-  if (ok) note('info', 'allowed · ' + (VERB[req.action] || req.action) + ' ' + req.target);   // a "no" is logged by the agent
+  if (ok) note('info', 'Allowed · ' + (VERB[req.action] || req.action) + ' ' + req.target);   // a "no" is logged by the agent
   if (!panel.hidden) panel.focus();
 }
 $('#allow').onclick = () => answer(true);
@@ -987,7 +1002,7 @@ confirmEl.addEventListener('keydown', e => {
 // state and sends the owner's choices; main decides everything. Nothing here ever hands back by itself.
 let keepTab = false, panelHeld = false, dotPaused = false;
 const setKeep = on => { keepTab = on; keepTabBtn.setAttribute('aria-pressed', String(on)); };
-const ownersOf = list => [...new Set(list.map(t => String(t.owner || 'the agent').slice(0, 60)))].join(', ');
+const ownersOf = list => [...new Set(list.map(t => String(t.owner || 'The agent').slice(0, 60)))].join(', ');
 function setTasks(list) {
   if (!Array.isArray(list)) return;
   tasks = list.filter(t => typeof t?.id === 'string' && typeof t.state === 'string' && t.state !== 'ended');
@@ -1000,7 +1015,7 @@ function renderTakeover() {
   const on = paused.length > 0;
   pauseBtn.hidden = on || (!running.length && !pausing);
   pauseBtn.disabled = !running.length;   // only "pausing": nothing left to pause
-  pauseBtn.textContent = running.length ? 'pause' : 'pausing · finishing the current step';
+  pauseBtn.textContent = running.length ? 'Pause' : 'Pausing · finishing the current step';
   seeBtn.hidden = on || !running.length;
   agentPauseBtn.hidden = tasks.find(t => t.ownerKind === 'agent')?.state !== 'running';
   // Dot's own run paused: its panel (and any confirm card) gets out of the owner's way, and comes back at hand back.
@@ -1019,21 +1034,21 @@ function renderTakeover() {
   if (keepTabBtn.hidden) setKeep(false);
   // after "later" on a request card (or a pause from elsewhere) the agent's ghost is still hidden: one click brings it out
   showTabBtn.hidden = !paused.some(t => Array.isArray(t.ghosts) && t.ghosts.length && t.surfaced !== true);
-  handBackBtn.textContent = paused.some(t => t.why === 'cap') ? 'hand back · raises the cap' : paused.some(t => t.why === 'steps') ? 'hand back · +50 steps' : 'hand back';
+  handBackBtn.textContent = paused.some(t => t.why === 'cap') ? 'Hand back · raises the cap' : paused.some(t => t.why === 'steps') ? 'Hand back · +50 steps' : 'Hand back';
   if (!on || tkEcho) return;   // an echo holds the text until it times out
   const who = ownersOf(paused), req = paused.find(t => t.why === 'request' && typeof t.reason === 'string' && t.reason);
   const off = paused.some(t => t.surfaced === true);   // a ghost view never shows dialogs (made so while hidden)
   tkText.replaceChildren(...(paused.some(t => t.mode === 'see')
-    ? ['watching · ', el('b', null, who), ' gets your clicks and typing at hand back, never passwords']
-    : req ? ['paused · ', el('b', null, String(req.owner || 'the agent').slice(0, 60)), ' ' + (typeof req.needs === 'string' ? req.needs : 'needs you · ' + req.reason).slice(0, 220)]
-      : ['paused · ', el('b', null, who), ' · you have the wheel']),
+    ? ['Recording actions · ', el('b', null, who)]
+    : req ? ['Paused · ', el('b', null, String(req.owner || 'The agent').slice(0, 60)), ' ' + (typeof req.needs === 'string' ? req.needs : 'Needs you · ' + req.reason).slice(0, 220)]
+      : ['Paused · ', el('b', null, who), '']),
     ...(off ? [' · site alerts off here'] : []));
-  tkText.title = off ? "the agent's tab never shows the site's alert and confirm dialogs, also while you drive it" : '';
+  tkText.title = off ? "Site dialogs disabled during takeover" : '';
 }
 // mode 'pause' | 'see'; no taskId = every running task of this profile
 async function pauseTasks(mode, taskId) {
   const r = await call(dot.takeover.pause(mode, taskId));
-  if (!r.ok) return echo(r.error === 'not-found' ? 'nothing is running' : errText(r));
+  if (!r.ok) return echo(r.error === 'not-found' ? 'Nothing is running' : errText(r));
   setTasks(r.tasks);
 }
 pauseBtn.onclick = () => pauseTasks('pause');
@@ -1052,18 +1067,18 @@ handBackBtn.onclick = async () => {
   handBackBtn.disabled = true;
   const r = await call(dot.takeover.handBack({ note, keepTab }));
   handBackBtn.disabled = false;
-  if (!r.ok) return echo(r.error === 'not-found' ? 'nothing is paused' : errText(r), 4000);
+  if (!r.ok) return echo(r.error === 'not-found' ? 'Nothing is paused' : errText(r), 4000);
   handNote.value = ''; setKeep(false);
 };
 dot.on('takeover:update', d => setTasks(d?.tasks));
 
 // ---------- start page panel (17.8.3): the start page's controls, shown from its own button on the home tab ----------
 let sp = null;   // the last startpage:get answer ({prefs, options}) or {error}; null while loading
-// rows carry the start page's own command names (/time, /weather, /car, /pull), as the footer does
-const SP_ROWS = [['time', 'time'], ['weather', 'weather'], ['car', 'car'], ['pull', 'pull'], ['speed', 'speed'], ['depth', 'depth'],
-  ['dot', 'dot size'], ['force', 'force'], ['accent', 'accent']];
+// Rows keep the start page command keys while displaying sentence case labels.
+const SP_ROWS = [['time', 'Time'], ['weather', 'Weather'], ['car', 'Car'], ['pull', 'Cursor'], ['speed', 'Speed'], ['depth', 'Depth'],
+  ['dot', 'Dot size'], ['force', 'Replay drive'], ['accent', 'Accent']];
 const SP_TITLE = { time: '/time · the scene’s time of day', weather: '/weather', car: '/car · the car on the road', pull: '/pull · how the dots follow the cursor',
-  force: 'always play the full drive, even when repeated', dot: 'the size of the dots' };
+  force: 'Always play the full drive, even when repeated', dot: 'The size of the dots' };
 const HEX = /^#[0-9a-f]{3,8}$/i;
 const isRange = o => !!o && [o.min, o.max, o.step].every(Number.isFinite) && o.max > o.min && o.step > 0;
 function spButton(cls, k, v, label, on) {
@@ -1083,26 +1098,26 @@ function renderStart() {
     const l = el('span', 'l', label); if (SP_TITLE[k]) l.title = SP_TITLE[k];
     const n = el('div', 'sp-row'); n.append(l, v);
     if (k === 'showInBar') return rows.push(n);
-    const reset = n.appendChild(spButton('sp-reset', k, null, 'reset'));   // back to the page's own default
+    const reset = n.appendChild(spButton('sp-reset', k, null, 'Reset'));   // back to the page's own default
     if (prefs[k] == null) reset.style.visibility = 'hidden';   // keeps the rows aligned; not focusable while hidden
-    reset.title = 'use the start page’s own ' + label;
+    reset.title = 'Use the start page’s own ' + label;
     rows.push(n);
   };
   for (const [k, label] of o ? SP_ROWS : []) {
-    if (k === 'force') row(k, label, spButton('sp-chip', k, true, 'on', shown('force') === true), spButton('sp-chip', k, false, 'off', shown('force') === false));
+    if (k === 'force') row(k, label, spButton('sp-chip', k, true, 'On', shown('force') === true), spButton('sp-chip', k, false, 'Off', shown('force') === false));
     else if (k === 'accent') {
       const cs = Array.isArray(o.accents) ? o.accents.filter(c => typeof c === 'string' && HEX.test(c)) : [];
       const a = String(shown('accent') || '').toLowerCase();
-      if (cs.length) row(k, label, ...cs.map(c => { const b = spButton('sw', k, c, '', a === c.toLowerCase()); b.style.background = c; b.setAttribute('aria-label', 'accent ' + c); return b; }));
+      if (cs.length) row(k, label, ...cs.map(c => { const b = spButton('sw', k, c, '', a === c.toLowerCase()); b.style.background = c; b.setAttribute('aria-label', 'Accent ' + c); return b; }));
     } else if (Array.isArray(o[k])) {
       const vs = o[k].filter(v => typeof v === 'string');
-      if (vs.length) row(k, label, ...vs.map(v => spButton('sp-chip', k, v, v, shown(k) === v)));
+      if (vs.length) row(k, label, ...vs.map(v => spButton('sp-chip', k, v, sentence(v), shown(k) === v)));
     } else if (isRange(o[k])) {
       const r = o[k], mine = Number.isFinite(prefs[k]) ? prefs[k] : null, now = mine ?? (Number.isFinite(cur[k]) ? cur[k] : null), inp = el('input');
       inp.type = 'range'; inp.min = r.min; inp.max = r.max; inp.step = r.step; inp.dataset.k = k; inp.dataset.v = 'range';
       inp.value = now ?? (r.min + r.max) / 2; inp.setAttribute('aria-label', label);
-      const num = el('span', mine == null ? 'num unset' : 'num', now == null ? 'default' : String(now));   // muted: the page's own value
-      if (mine == null && now != null) num.title = 'the start page’s own';
+      const num = el('span', mine == null ? 'num unset' : 'num', now == null ? 'Default' : String(now));   // muted: the page's own value
+      if (mine == null && now != null) num.title = 'The start page’s own';
       inp.oninput = () => { num.textContent = inp.value; num.className = 'num'; };
       inp.onchange = () => setPref(k, Number(inp.value));
       row(k, label, inp, num);
@@ -1111,13 +1126,12 @@ function renderStart() {
   const on = srcs.get('start-page')?.on === true;
   const sw = el('input', 'switch');   // the same on/off switch as Settings › Profiles › lock
   sw.type = 'checkbox'; sw.checked = on; sw.dataset.k = 'showInBar'; sw.dataset.v = 'switch';
-  sw.setAttribute('role', 'switch'); sw.setAttribute('aria-label', 'show /time, /weather, /car and /pull in the / menu');
+  sw.setAttribute('role', 'switch'); sw.setAttribute('aria-label', 'Show /time, /weather, /car and /pull in the / menu');
   sw.onchange = () => setPref('showInBar', sw.checked);
-  row('showInBar', 'show in bar', sw);
-  startBody.replaceChildren(...(sp?.error ? [el('p', 'msg', sp.error)] : !sp ? [el('p', 'msg', 'reading the start page…')]
-    : !o ? [el('p', 'msg', 'open the start page once so Dot can read its options')] : []), ...rows);
-  $('#startFoot').textContent = on ? '/time, /weather, /car and /pull are in the / menu · /work, /personal, /studio and /home always are'
-    : '/time, /weather, /car and /pull live here · /work, /personal, /studio and /home are always in the bar';
+  row('showInBar', 'Show in bar', sw);
+  startBody.replaceChildren(...(sp?.error ? [el('p', 'msg', sp.error)] : !sp ? [el('p', 'msg', 'Reading the start page…')]
+    : !o ? [el('p', 'msg', 'Open a home tab to load controls')] : []), ...rows);
+  $('#startFoot').textContent = '';
   if (again) [...startBody.querySelectorAll('[data-k]')].find(n => n.dataset.k === again[0] && n.dataset.v === again[1])?.focus();
 }
 async function setPref(key, value) {
@@ -1172,7 +1186,7 @@ function setProfiles(d) {
   if (me) {
     profileBtn.querySelector('.pn').textContent = me.name.length > 12 ? me.name.slice(0, 11) + '…' : me.name;
     paint(profileBtn.querySelector('.pdot'), me.color);
-    profileBtn.title = 'profile · ' + me.name + ' · click to switch';
+    profileBtn.title = 'Profile · ' + me.name + ' · click to switch';
   }
   if (!profileMenu.hidden) renderProfileMenu();
 }
@@ -1184,10 +1198,10 @@ function renderProfileMenu() {
   };
   profileMenu.replaceChildren(...profiles.map(p => {
     const li = item({ id: p.id }, p.current ? 'current' : '', paint(el('i', 'pdot'), p.color), el('span', 'n', p.name),
-      el('span', 's', p.current ? 'this window' : p.locked ? 'locked' : p.open ? 'open' : ''));
+      el('span', 's', p.current ? 'This window' : p.locked ? 'Locked' : p.open ? 'Open' : ''));
     if (p.current) li.setAttribute('aria-current', 'true');
     return li;
-  }), item({ act: 'new' }, 'sep', el('span', 'n', 'new profile')), item({ act: 'manage' }, '', el('span', 'n', 'manage profiles…')));
+  }), item({ act: 'new' }, 'sep', el('span', 'n', 'New profile')), item({ act: 'manage' }, '', el('span', 'n', 'Manage profiles…')));
 }
 function openProfileMenu() {
   closeSuggest(); closeStartPanel();
@@ -1247,17 +1261,17 @@ dot.on('agent:confirm', req => {
   const leave = req.action === 'navigate', target = String(req.target);
   // navigate: target is the destination host and reason is "leaves <host> · <url>"
   $('#confirmWhat').replaceChildren((VERB[req.action] || String(req.action)) + ' ', el('b', null, leave ? target : '“' + target + '”'));
-  $('#confirmWhy').textContent = req.reason ? String(req.reason) : '';
+  $('#confirmWhy').textContent = req.reason ? sentence(String(req.reason)) : '';
   confirmEl.classList.toggle('leave', leave);
   confirmEl.hidden = false; showPanel(); confirmEl.focus();
   // main counts no answer within 60 s as no; drop the card at the same time
-  pendingTimer = setTimeout(() => { if (pending === req) { clearConfirm(); note('info', 'no answer in 60 s'); } }, 60000);
+  pendingTimer = setTimeout(() => { if (pending === req) { clearConfirm(); note('info', 'No answer in 60 s'); } }, 60000);
 });
 dot.on('downloads:update', d => {
   const prev = keepDownload(d);
   if (!prev) return;
   if (prev.state !== d.state && d.state === 'completed') echo('✓ saved “' + String(d.filename || 'download') + '”', 3200);
-  if (prev.state !== d.state && d.state === 'interrupted') echo('download failed · ' + String(d.error || 'interrupted'), 4000);
+  if (prev.state !== d.state && d.state === 'interrupted') echo('Download failed · ' + String(d.error || 'interrupted'), 4000);
   renderDl();
 });
 
@@ -1314,7 +1328,7 @@ async function loadPluginCommands() { const r = await call(dot.plugins.list()); 
 dot.on('plugins:update', () => { loadPluginCommands(); call(dot.sources.list()).then(r => {if(r.ok)setSources(r.sources);}); });
 loadPluginCommands(); call(dot.looks.get()).then(r => {if(r.ok)setLookLayout(r.layout);});
 let transitionActive = false;
-const skipTransition = document.createElement('button'); skipTransition.id='skipTransition'; skipTransition.className='tk'; skipTransition.textContent='skip · esc'; skipTransition.hidden=true; document.querySelector('.row2 .term').append(skipTransition);
+const skipTransition = document.createElement('button'); skipTransition.id='skipTransition'; skipTransition.className='tk'; skipTransition.textContent='Skip · Esc'; skipTransition.hidden=true; document.querySelector('.row2 .term').append(skipTransition);
 skipTransition.addEventListener('click', () => dot.transition.skip());
 dot.on('transition:update', d => {transitionActive=!!d.active;skipTransition.hidden=!transitionActive;});
 window.addEventListener('keydown', e => {if(e.key==='Escape' && transitionActive){e.preventDefault();e.stopImmediatePropagation();dot.transition.skip();}}, true);
@@ -1326,3 +1340,10 @@ let hideBarTimer;
 document.addEventListener('mouseenter',()=>{clearTimeout(hideBarTimer);if(!isRail&&document.documentElement.classList.contains('auto-hide'))dot.ui.revealBar(true);});
 document.addEventListener('mouseleave',()=>{if(!isRail&&document.documentElement.classList.contains('auto-hide'))hideBarTimer=setTimeout(()=>{if(!document.hasFocus())dot.ui.revealBar(false);},500);});
 window.addEventListener('blur',()=>{if(!isRail&&document.documentElement.classList.contains('auto-hide'))dot.ui.revealBar(false);});
+
+function dashboardOfferCard(offer) {
+ const card=el('div','card dashboard-offer');card.append(el('p',null,'Make a dashboard from this?'));
+ for(const [text,yes] of [['Yes',true],['No',false]]){const b=el('button','btn',text);b.onclick=async()=>{for(const n of card.querySelectorAll('button'))n.disabled=true;const r=await call(dot.dashboards.offer(offer.id,yes));if(r.ok)card.replaceChildren(el('p',null,yes?'Dashboard ready':'Kept in this conversation'));else{card.querySelector('p').textContent=errText(r);for(const n of card.querySelectorAll('button'))n.disabled=false;}};card.append(b);}return card;
+}
+async function loadDashboards(){const r=await call(dot.dashboards.list());if(r.ok){dashboardCmds=r.dashboards.map(d=>({c:'/'+d.slug,d:'Open '+d.name+' dashboard',source:'dot',run:()=>dot.dashboards.open(d.id)}));if(!menu.hidden)renderMenu();}}
+dot.on('dashboards:update',loadDashboards);dot.on('watch:picked',r=>echo(r.ok?'✓ watch added to your dashboard':r.message||'Could not save the watch',4000));loadDashboards();

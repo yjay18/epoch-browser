@@ -2,6 +2,7 @@
 // OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 14.7, 16.8 and 17.10. textContent only: nothing here is
 // ever parsed as HTML. Everything on this page is the sender window's profile; main never lets it reach another one.
 'use strict';
+const sentence=window.DotCopy?.sentence||(text=>text);
 
 const api = window.dotInternal;
 const $ = id => document.getElementById(id);
@@ -16,14 +17,14 @@ const ENGINES = [
   ['google', 'Google', 'google.com'],
   ['brave', 'Brave', 'search.brave.com'],
   ['kagi', 'Kagi', 'kagi.com'],
-  ['custom', 'custom', 'your own URL']
+  ['custom', 'custom', 'Your own URL']
 ];
 const PERM_NAMES = { camera: 'camera', microphone: 'microphone', geolocation: 'location', notifications: 'notifications',
   'clipboard-read': 'clipboard', midi: 'MIDI', 'display-capture': 'screen' };
-const ERRORS = { forbidden: 'not allowed here', internal: 'something went wrong', 'not-found': 'that is gone',
-  'no-keychain': 'the macOS Keychain is not available', busy: 'a folder picker is already open', 'bad-input': 'that did not work',
-  cancelled: 'cancelled', 'not-approved': 'not approved', expired: 'that key has expired', quota: 'over the provider\'s limit', paused: 'paused at a cap',
-  locked: 'Touch ID was not confirmed · nothing changed', 'no-touch-id': 'this Mac cannot ask for Touch ID', 'no-window': 'that profile has no window open' };
+const ERRORS = { forbidden: 'Not allowed here', internal: 'Something went wrong', 'not-found': 'That is gone',
+  'no-keychain': 'The macOS Keychain is not available', busy: 'A folder picker is already open', 'bad-input': 'That did not work',
+  cancelled: 'cancelled', 'not-approved': 'Not approved', expired: 'That key has expired', quota: 'Over the provider\'s limit', paused: 'Paused at a cap',
+  locked: 'Touch ID was not confirmed · nothing changed', 'no-touch-id': 'This Mac cannot ask for Touch ID', 'no-window': 'That profile has no window open' };
 
 /** <tag class>text</tag>, children appended. Text always goes in as textContent. */
 function el(tag, cls, text, ...kids) {
@@ -34,7 +35,7 @@ function el(tag, cls, text, ...kids) {
   return e;
 }
 function button(text, cls, label, onClick) {
-  const b = el('button', cls, text);
+  const b = el('button', cls, sentence(text));
   b.type = 'button';
   if (label) b.setAttribute('aria-label', label);
   b.addEventListener('click', onClick);
@@ -48,11 +49,11 @@ const timers = {};
 function say(name, text, kind = 'ok') {
   const p = $('st-' + name);
   clearTimeout(timers[name]);
-  p.textContent = text || '';
+  p.textContent = sentence(text || '');
   p.className = 'status ' + kind;
   if (kind === 'ok' && text) timers[name] = setTimeout(() => { p.textContent = ''; }, 5000);
 }
-const fail = (name, r) => say(name, (r && (r.message || ERRORS[r.error] || r.error)) || 'something went wrong', 'err');
+const fail = (name, r) => say(name, (r && (r.message || ERRORS[r.error] || r.error)) || 'Something went wrong', 'err');
 const call = async p => { try { return await p; } catch { return { ok: false, error: 'internal' }; } }; // an invoke never rejects in practice
 
 // ---------- 1. profiles · this profile's spaces ----------
@@ -78,7 +79,7 @@ function swatches(box, name, value, colours, label) {
 }
 const picked = box => { const r = box.querySelector('input:checked'); return r ? r.value : ''; };
 const nextColour = () => palette().find(c => !S.profiles.some(p => p.color === c)) || palette()[S.profiles.length % palette().length];
-function newColours() { swatches($('newColor'), 'newColor', nextColour(), palette(), c => 'colour ' + colourName(c)); }
+function newColours() { swatches($('newColor'), 'newColor', nextColour(), palette(), c => 'Colour ' + colourName(c)); }
 
 async function loadProfiles() {
   const r = await call(api.profiles.list());
@@ -99,7 +100,7 @@ function setProfiles(d) {
 function renderProfiles() {
   const me = S.me;
   $('who').hidden = !me;
-  if (me) { paint($('who'), me.color); $('whoName').textContent = me.name; $('who').title = 'this window\'s profile'; }
+  if (me) { paint($('who'), me.color); $('whoName').textContent = me.name; $('who').title = 'This window\'s profile'; }
   if (S.editing && document.activeElement && document.activeElement.closest('#profiles .edit')) return; // never rebuild a name being typed
   $('profiles').replaceChildren(...S.profiles.map(profileRow));
 }
@@ -111,17 +112,17 @@ function profileRow(p) {
   lock.type = 'checkbox'; lock.checked = p.locked === true;
   lock.setAttribute('role', 'switch'); lock.setAttribute('aria-label', `Lock the ${p.name} profile with Touch ID`);
   lock.addEventListener('change', () => setLock(p, lock));
-  const del = button('delete…', 'btn quiet small', `Delete the ${p.name} profile`, () => askDelete(p));
-  if (S.profiles.length <= 1) { del.disabled = true; del.title = 'the last profile cannot be deleted'; }
+  const del = button('Delete…', 'btn quiet small', `Delete the ${p.name} profile`, () => askDelete(p));
+  if (S.profiles.length <= 1) { del.disabled = true; del.title = 'The last profile cannot be deleted'; }
   li.append(...[paint(el('span', 'pdot'), p.color), el('span', 'label', p.name),
-    el('span', 'tags', null, p.current ? el('span', 'badge on', 'this window') : p.open ? el('span', 'badge', 'open') : null,
-      p.locked ? el('span', 'badge', 'locked') : null),
-    p.current ? null : button(p.open ? 'switch' : 'open', 'btn small', p.open ? `Switch to the ${p.name} window` : `Open the ${p.name} profile in its own window`, () => openProfile(p)),
-    button('edit', 'btn quiet small', `Rename or recolour the ${p.name} profile`, () => {
+    el('span', 'tags', null, p.current ? el('span', 'badge on', 'This window') : p.open ? el('span', 'badge', 'Open') : null,
+      p.locked ? el('span', 'badge', 'Locked') : null),
+    p.current ? null : button(p.open ? 'Switch' : 'Open', 'btn small', p.open ? `Switch to the ${p.name} window` : `Open the ${p.name} profile in its own window`, () => openProfile(p)),
+    button('Edit', 'btn quiet small', `Rename or recolour the ${p.name} profile`, () => {
       S.editing = p.id; renderProfiles();
       const f = $('profiles').querySelector('.edit input[type=text]'); if (f) { f.focus(); f.select(); }
     }),
-    el('label', 'lockrow', null, el('span', 'sub', 'lock'), lock), del].filter(Boolean)); // append() would print a null
+    el('label', 'lockrow', null, el('span', 'sub', 'Lock'), lock), del].filter(Boolean)); // append() would print a null
   return li;
 }
 function editProfile(p) {
@@ -130,14 +131,14 @@ function editProfile(p) {
   name.setAttribute('aria-label', `New name for the ${p.name} profile`);
   const colours = el('div', 'swatches');
   colours.setAttribute('role', 'radiogroup'); colours.setAttribute('aria-label', `Colour of the ${p.name} profile`);
-  swatches(colours, 'edit-' + p.id, p.color, palette(), c => 'colour ' + colourName(c));
+  swatches(colours, 'edit-' + p.id, p.color, palette(), c => 'Colour ' + colourName(c));
   const cancel = () => { S.editing = null; renderProfiles(); };
-  const f = el('form', 'inline wrap edit', null, name, colours, submit('save', 'btn small'), button('cancel', 'btn quiet small', 'Cancel the rename', cancel));
+  const f = el('form', 'inline wrap edit', null, name, colours, submit('Save', 'btn small'), button('Cancel', 'btn quiet small', 'Cancel the rename', cancel));
   f.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); } });
   f.addEventListener('submit', async e => {
     e.preventDefault();
     const n = name.value.trim(), c = picked(colours), next = {};
-    if (!nameOk(n, 32)) { say('profiles', 'a profile name is 1 to 32 characters', 'note'); name.focus(); return; }
+    if (!nameOk(n, 32)) { say('profiles', 'A profile name is 1 to 32 characters', 'note'); name.focus(); return; }
     if (n !== p.name) next.name = n;
     if (c && c !== p.color) next.color = c;
     if (!Object.keys(next).length) { cancel(); return; }
@@ -165,8 +166,8 @@ async function openProfile(p) {
 }
 function askDelete(p) {
   S.deleting = p.id;
-  $('delWhat').textContent = `move the “${p.name}” profile to the Trash?`;
-  $('delSub').textContent = 'its tabs, spaces, history, bookmarks, passwords, chats, settings and cookies go to the macOS Trash'
+  $('delWhat').textContent = `Move the “${p.name}” profile to the Trash?`;
+  $('delSub').textContent = 'Its tabs, spaces, history, bookmarks, passwords, chats, settings and cookies go to the macOS Trash'
     + (p.id === 'default' ? ', with the backup Dot kept of your older data when it updated' : '')
     + (p.current ? ' · this window closes' : p.open ? ' · its window closes' : '') + ' · the shared AI keys and the downloads folder stay';
   $('delConfirm').hidden = false;
@@ -183,7 +184,7 @@ function wireProfiles() {
   $('newProfile').addEventListener('submit', async e => {
     e.preventDefault();
     const name = $('newName').value.trim(), color = picked($('newColor'));
-    if (name && !nameOk(name, 32)) { say('profiles', 'a profile name is 1 to 32 characters', 'note'); $('newName').focus(); return; }
+    if (name && !nameOk(name, 32)) { say('profiles', 'A profile name is 1 to 32 characters', 'note'); $('newName').focus(); return; }
     const r = await call(api.profiles.create({ name: name || undefined, color: color || undefined })); // no name: main picks "profile <n>"
     if (!r.ok) { fail('profiles', r); return; }
     $('newName').value = '';
@@ -203,7 +204,7 @@ function wireProfiles() {
   $('newSpace').addEventListener('submit', async e => {
     e.preventDefault();
     const name = $('newSpaceName').value.trim();
-    if (!nameOk(name, 24)) { say('spaces', 'a space name is 1 to 24 characters', 'note'); $('newSpaceName').focus(); return; }
+    if (!nameOk(name, 24)) { say('spaces', 'A space name is 1 to 24 characters', 'note'); $('newSpaceName').focus(); return; }
     const r = await call(api.spaces.create(name));
     if (!r.ok) { fail('spaces', r); return; }
     $('newSpaceName').value = '';
@@ -237,12 +238,12 @@ function spaceRow(sp) {
     input.type = 'text'; input.maxLength = 24; input.value = sp.label; input.autocomplete = 'off'; input.spellcheck = false;
     input.setAttribute('aria-label', `New name for the ${sp.label} space`);
     const cancel = () => { S.renaming = null; renderSpaces(); };
-    const f = el('form', 'inline edit', null, input, submit('save', 'btn small'), button('cancel', 'btn quiet small', 'Cancel the rename', cancel));
+    const f = el('form', 'inline edit', null, input, submit('Save', 'btn small'), button('Cancel', 'btn quiet small', 'Cancel the rename', cancel));
     f.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); } });
     f.addEventListener('submit', async e => {
       e.preventDefault();
       const label = input.value.trim();
-      if (!nameOk(label, 24)) { say('spaces', 'a space name is 1 to 24 characters', 'note'); input.focus(); return; }
+      if (!nameOk(label, 24)) { say('spaces', 'A space name is 1 to 24 characters', 'note'); input.focus(); return; }
       const r = await call(api.spaces.rename(sp.id, label));
       if (!r.ok) { fail('spaces', r); return; }
       S.renaming = null;
@@ -252,9 +253,9 @@ function spaceRow(sp) {
     li.append(f);
     return li;
   }
-  li.append(el('span', 'label', sp.label), el('span', 'tags', null, sp.id === S.space ? el('span', 'badge on', 'current') : null,
+  li.append(el('span', 'label', sp.label), el('span', 'tags', null, sp.id === S.space ? el('span', 'badge on', 'Current') : null,
     sp.tabs != null ? el('span', 'sub mono', `${sp.tabs} tab${sp.tabs === 1 ? '' : 's'}`) : null),
-    button('rename', 'btn quiet small', `Rename the ${sp.label} space`, () => {
+    button('Rename', 'btn quiet small', `Rename the ${sp.label} space`, () => {
       S.renaming = sp.id; renderSpaces();
       const i = $('spaces').querySelector('form input'); if (i) { i.focus(); i.select(); }
     }));
@@ -279,7 +280,7 @@ function buildEngines() {
 async function pickEngine(id) {
   const s = S.settings.search;
   S.pendingCustom = id === 'custom' && !s.custom; // picked, but nothing to save until there is a URL
-  if (S.pendingCustom) { renderSearch(); $('customUrl').focus(); say('search', 'enter a URL with %s where the words go, then save', 'note'); return; }
+  if (S.pendingCustom) { renderSearch(); $('customUrl').focus(); say('search', 'Enter a URL with %s where the words go, then save', 'note'); return; }
   const r = await call(api.settings.set('search', { engine: id, custom: s.custom }));
   if (!r.ok) { fail('search', r); renderSearch(); return; }
   say('search', `✓ searching with ${id === 'custom' ? hostOf(r.value.custom.replace('%s', 'x')) : ENGINES.find(x => x[0] === id)[1]}`);
@@ -293,18 +294,18 @@ function renderSearch() {
 
 // ---------- 3. start page (the first command source, 17.8) ----------
 // Every value goes to main, which checks it against the options it read from a home tab; nothing here runs on the page.
-const SP_LABEL = { time: 'time', weather: 'weather', car: 'car', pull: 'pull (cursor effect)', speed: 'speed', depth: 'depth', dot: 'dot size',
-  force: 'full version', accent: 'accent' };
+const SP_LABEL = { time: 'Time', weather: 'Weather', car: 'Car', pull: 'Cursor', speed: 'Speed', depth: 'Depth', dot: 'Dot size',
+  force: 'Replay drive', accent: 'accent' };
 const SP_SELECTS = [['spTime', 'time'], ['spWeather', 'weather'], ['spCar', 'car'], ['spPull', 'pull']];
 const SP_RANGES = [['spSpeed', 'speed'], ['spDepth', 'depth'], ['spDot', 'dot']];
-const SP_FORCE = [['', 'page default'], ['on', 'on, even on a repeat visit'], ['off', 'off']];
+const SP_FORCE = [['', 'Page default'], ['on', 'On'], ['off', 'Off']];
 const SP_SOURCE = 'start-page';
 /** an options list: strings, or {value|id, label} */
 const optList = a => (Array.isArray(a) ? a : []).map(x => (typeof x === 'string' ? [x, x]
   : x && typeof (x.value ?? x.id) === 'string' ? [x.value ?? x.id, typeof x.label === 'string' ? x.label : x.value ?? x.id] : null)).filter(Boolean);
 const rangeOf = o => (o && [o.min, o.max, o.step].every(v => num(v) != null) && o.min < o.max && o.step > 0 ? o : null);
-const times = v => (num(v) == null ? 'page default' : Number(v.toFixed(2)) + '×');
-const spShown = (key, v) => (v == null ? 'the page\'s own' : key === 'force' ? (v ? 'on' : 'off') : num(v) != null ? times(v) : key === 'accent' ? colourName(v) : String(v));
+const times = v => (num(v) == null ? 'Page default' : Number(v.toFixed(2)) + '×');
+const spShown = (key, v) => (v == null ? 'The page\'s own' : key === 'force' ? (v ? 'On' : 'Off') : num(v) != null ? times(v) : key === 'accent' ? colourName(v) : String(v));
 
 async function loadStartPage() {
   const [r, src] = await Promise.all([call(api.startPage.get()), call(api.sources.list())]);
@@ -320,7 +321,7 @@ function renderStartPage() {
     const sel = $(id), items = optList(o && o[key]), cur = prefs[key];
     if (typeof cur === 'string' && !items.some(([v]) => v === cur)) items.push([cur, cur]);
     if (document.activeElement !== sel) {
-      sel.replaceChildren(option('', 'page default'), ...items.map(([v, t]) => option(v, t)));
+      sel.replaceChildren(option('', 'Page default'), ...items.map(([v, t]) => option(v, sentence(t))));
       sel.value = typeof cur === 'string' ? cur : '';
     }
     sel.disabled = !o;
@@ -338,14 +339,14 @@ function renderStartPage() {
   }
   const accents = ((o && Array.isArray(o.accents)) ? o.accents : []).filter(c => typeof c === 'string' && HEX.test(c));
   if (!$('spAccent').contains(document.activeElement)) renderAccents(accents, prefs.accent, !o);
-  $('spNote').textContent = d.error ? '' : o ? 'a home tab opened later gets these too' : 'open a home tab once and Dot reads the start page\'s own choices from it';
+  $('spNote').textContent = d.error || o ? '' : 'Open a home tab to load controls';
   if (d.error) fail('startpage', d.error);
 }
 function renderAccents(accents, cur, off) {
-  swatches($('spAccent'), 'spAccent', cur, accents, c => 'accent ' + colourName(c));
+  swatches($('spAccent'), 'spAccent', cur, accents, c => 'Accent ' + colourName(c));
   const def = el('input', 'sw none');
   def.type = 'radio'; def.name = 'spAccent'; def.value = ''; def.checked = !accents.includes(cur);
-  def.setAttribute('aria-label', 'the page\'s own accent');
+  def.setAttribute('aria-label', 'The page\'s own accent');
   $('spAccent').prepend(def);
   for (const r of $('spAccent').querySelectorAll('input')) r.disabled = off;
 }
@@ -364,7 +365,7 @@ function wireStartPage() {
     r.setAttribute('aria-label', SP_LABEL[key]);
     r.addEventListener('input', () => { $(id + 'V').textContent = times(Number(r.value)); }); // shown while dragging, saved on release
     r.addEventListener('change', () => setStartPage(key, Number(r.value)));
-    r.parentElement.append(button('reset', 'btn quiet small', `Use the page's own ${SP_LABEL[key]}`, () => setStartPage(key, null)));
+    r.parentElement.append(button('Reset', 'btn quiet small', `Use the page's own ${SP_LABEL[key]}`, () => setStartPage(key, null)));
   }
   $('spAccent').addEventListener('change', e => { if (e.target.name === 'spAccent') setStartPage('accent', e.target.value || null); });
   $('spShow').addEventListener('change', async e => {
@@ -412,7 +413,7 @@ function renderBlocker() {
   const b = S.settings.blocker;
   $('blockOn').checked = b.enabled;
   $('exceptions').replaceChildren(...b.exceptions.map(site => el('li', null, null, el('span', 'site mono', site),
-    button('remove', 'btn quiet small', 'Block on ' + site + ' again',
+    button('Remove', 'btn quiet small', 'Block on ' + site + ' again',
       () => setBlocker({ exceptions: S.settings.blocker.exceptions.filter(x => x !== site) }, `✓ blocking on ${site} again`)))));
   $('noExceptions').hidden = b.exceptions.length > 0;
 }
@@ -427,11 +428,11 @@ async function loadPerms() {
     if (!decisions.length) return null;
     const chips = el('div', 'chips', null, ...decisions.map(([perm, v]) => {
       const name = PERM_NAMES[perm] || perm;
-      return el('span', 'chip ' + v, null, el('span', null, name), el('span', 'v', v === 'allow' ? 'allowed' : 'blocked'),
+      return el('span', 'chip ' + v, null, el('span', null, name), el('span', 'v', v === 'allow' ? 'Allowed' : 'Blocked'),
         button('×', 'x', `Forget ${name} for ${origin}`, () => revoke(origin, perm, name)));
     }));
     return el('li', 'perm', null, el('span', 'origin mono', origin), chips,
-      button('revoke all', 'btn quiet small', 'Forget every decision for ' + origin, () => revoke(origin, undefined, 'everything')));
+      button('Revoke all', 'btn quiet small', 'Forget every decision for ' + origin, () => revoke(origin, undefined, 'everything')));
   }).filter(Boolean);
   $('perms').replaceChildren(...rows);
   $('noPerms').hidden = rows.length > 0;
@@ -447,7 +448,7 @@ async function revoke(origin, perm, name) {
 const CUSTOM = 'custom';
 const DAY = 86400000;
 const MAX_MODELS = 80;
-const SRC = { provider: 'from provider', 'pricing-page': 'pricing page', est: 'estimated', manual: 'set by you' };
+const SRC = { provider: 'From provider', 'pricing-page': 'Pricing page', est: 'Estimated', manual: 'Set by you' };
 
 /** ai:providers -> presets, each with its cached models [{id, free, inPrice, outPrice, priceSource, source?, at?}], at, source, rec. */
 function normProviders(r) {
@@ -489,12 +490,13 @@ function numInput(v, label) {
   i.setAttribute('aria-label', label); return i;
 }
 function select(items, value, label) {
-  const s = el('select', 'field mono', null, ...items.map(([v, t]) => option(v, t)));
+  const s = el('select', 'field mono', null, ...items.map(([v, t]) => option(v, sentence(t))));
   s.value = value; s.setAttribute('aria-label', label); return s;
 }
-function submit(text, cls = 'btn') { const b = el('button', cls, text); b.type = 'submit'; return b; }
+function submit(text, cls = 'btn') { const b = el('button', cls, sentence(text)); b.type = 'submit'; return b; }
 /** A destructive button that asks once more on the button itself: first click arms it for 4 s. */
 function confirmButton(text, label, fn) {
+  text = sentence(text);
   const b = button(text, 'btn quiet small', label, () => {
     if (b.classList.contains('armed')) { clearTimeout(b._t); fn(); return; }
     b.classList.add('armed'); b.textContent = text + '?';
@@ -521,7 +523,7 @@ function showProvider(id) {
   const p = presetById(id);
   for (const n of document.querySelectorAll('[data-oc]')) n.hidden = id !== CUSTOM;
   const choices = p ? modelChoices(p) : [];
-  $('model').placeholder = choices[0] || 'model id, as the provider names it';
+  $('model').placeholder = choices[0] || 'Model ID';
   $('models').replaceChildren(...choices.map(m => option(m, '')));
 }
 /** The saved shape stays pass-3's {provider: anthropic|openai-compatible, baseUrl, model}; a preset is its base URL. */
@@ -537,10 +539,9 @@ function markDirty() {
 function renderAi() {
   const a = S.settings.ai, cur = presetIdOf(a);
   for (const r of document.querySelectorAll('input[name=mode]')) r.checked = r.value === a.mode;
-  $('modeNote').textContent = a.mode === 'free' ? 'free-tier providers and free models only · costs show $0'
-    : 'any provider and model · spend counts toward your caps';
+  $('modeNote').textContent = '';
   const opts = S.presets.filter(p => allowed(p) || p.id === cur).map(p => option(p.id, p.label + (allowed(p) ? '' : ' · paid')));
-  if (a.mode === 'paid' || cur === CUSTOM) opts.push(option(CUSTOM, 'custom · OpenAI-compatible'));
+  if (a.mode === 'paid' || cur === CUSTOM) opts.push(option(CUSTOM, 'Custom · OpenAI-compatible'));
   $('provider').replaceChildren(...opts);
   $('provider').value = cur;
   $('baseUrl').value = cur === CUSTOM ? a.baseUrl : '';
@@ -555,7 +556,7 @@ async function setMode(m) {
   const r = await call(api.ai.mode(m));
   if (!r.ok) { fail('mode', r); renderAi(); return; }
   if (r.mode === 'free' || r.mode === 'paid') S.settings.ai = { ...S.settings.ai, mode: r.mode }; // settings:changed may come later
-  say('mode', r.mode === m ? `✓ ${m} mode` : `still in ${r.mode} mode`, r.mode === m ? 'ok' : 'err');
+  say('mode', r.mode === m ? `✓ ${m} mode` : `Still in ${r.mode} mode`, r.mode === m ? 'ok' : 'err');
   loadProviders();
 }
 function wireAi() {
@@ -566,7 +567,7 @@ function wireAi() {
     $('baseUrl').value = id === CUSTOM && same ? a.baseUrl : '';
     showProvider(id);
     markDirty();
-    if (id === CUSTOM && !same) say('ai', 'enter the base URL of an OpenAI-compatible server, then save', 'note');
+    if (id === CUSTOM && !same) say('ai', 'Enter the base URL of an OpenAI-compatible server, then save', 'note');
   });
   $('aiForm').addEventListener('input', markDirty);
   $('aiForm').addEventListener('submit', async e => {
@@ -597,15 +598,15 @@ async function renderKey() {
   const local = id === CUSTOM ? isLoopback(a.baseUrl) : !!p && p.needsKey === false;
   const r = await call(api.keys.status());
   const st = $('keyState');
-  st.textContent = !r.ok ? 'unavailable' : r.locked ? 'locked' : r.set ? 'set' : local ? 'not needed' : 'not set';
+  st.textContent = !r.ok ? 'Unavailable' : r.locked ? 'Locked' : r.set ? 'Set' : local ? 'Not needed' : 'Not set';
   st.className = 'state ' + (r.ok && (r.set || local) ? 'on' : 'off');
-  $('keyFor').textContent = `for ${labelOf(a)}` + (r.ok && r.locked ? ' · the macOS Keychain did not unlock your saved keys · they are kept, and Dot tries again on the next save'
-    : r.ok && !r.set && !local ? ' · add it under providers below' : r.ok && r.set ? (r.scope === 'profile' ? ' · this profile\'s own key' : ' · shared by every profile') : '');
+  $('keyFor').textContent = `For ${labelOf(a)}` + (r.ok && r.locked ? ' · Keychain locked'
+    : r.ok && !r.set && !local ? '' : r.ok && r.set ? (r.scope === 'profile' ? ' · Profile key' : ' · Shared key') : '');
 }
 
 function customPreset() {
   const a = S.settings.ai;
-  return { id: 'openai-compatible', label: 'custom', kind: 'openai-compatible', baseUrl: a.baseUrl, free: false,
+  return { id: 'openai-compatible', label: 'Custom', kind: 'openai-compatible', baseUrl: a.baseUrl, free: false,
     needsKey: !isLoopback(a.baseUrl), models: [], rec: new Set(), at: null, source: '' };
 }
 function renderProviders() {
@@ -619,12 +620,12 @@ function renderProviders() {
 }
 function providerRow(p) {
   const d = el('details', 'prov'), body = el('div', 'pbody');
-  const chip = el('span', p.needsKey === false ? 'state on' : 'state off', p.needsKey === false ? 'no key needed' : '…');
+  const chip = el('span', p.needsKey === false ? 'state on' : 'state off', p.needsKey === false ? 'No key needed' : '…');
   S.chips.set(p.id, { p, chip });
   const tags = el('span', 'tags', null,
-    p.free ? el('span', 'badge free', 'free tier') : null,
-    !p.free && p.models.some(m => m.free === true) ? el('span', 'badge', 'free models') : null,
-    allowed(p) ? null : el('span', 'badge dim', 'paid mode'));
+    p.free ? el('span', 'badge free', 'Free tier') : null,
+    !p.free && p.models.some(m => m.free === true) ? el('span', 'badge', 'Free models') : null,
+    allowed(p) ? null : el('span', 'badge dim', 'Paid mode'));
   const host = hostOf(p.baseUrl) || (p.kind === 'anthropic' ? 'api.anthropic.com' : '');
   d.append(el('summary', null, null, el('span', 'label', p.label), tags, el('span', 'host sub mono', host), chip), body);
   const fill = () => { if (d.open && !body.childElementCount) fillProvider(p, body); };
@@ -635,18 +636,18 @@ function providerRow(p) {
 }
 function fillProvider(p, body) {
   const parts = [];
-  if (p.needsKey === false) parts.push(el('p', 'sub', 'runs on this computer · no key needed'));
+  if (p.needsKey === false) parts.push(el('p', 'sub', 'Local · No key required'));
   else {
     // The key lives only in this field, and only until save: the page never gets it back.
     const input = el('input', 'field mono');
     input.type = 'password'; input.autocomplete = 'off'; input.spellcheck = false;
-    input.placeholder = `paste your ${p.label} API key`; input.setAttribute('aria-label', `${p.label} API key`);
-    const clear = button('clear', 'btn quiet', `Remove the shared ${p.label} key, for every profile`, () => clearKey(p));
-    const f = el('form', 'inline', null, input, submit('save'), clear);
+    input.placeholder = `Paste your ${p.label} API key`; input.setAttribute('aria-label', `${p.label} API key`);
+    const clear = button('Clear', 'btn quiet', `Remove the shared ${p.label} key, for every profile`, () => clearKey(p));
+    const f = el('form', 'inline', null, input, submit('Save'), clear);
     // a key is shared by every profile unless this profile gets its own (17.9); "use the shared key" drops the override
     const own = el('input'); own.type = 'checkbox';
-    const ownRow = el('label', 'chk', null, own, el('span', null, 'use a key just for this profile'));
-    const back = button('use the shared key', 'btn quiet small', `Drop this profile's own ${p.label} key and use the shared one`, () => clearKey(p, 'profile'));
+    const ownRow = el('label', 'chk', null, own, el('span', null, 'Use a key just for this profile'));
+    const back = button('Use the shared key', 'btn quiet small', `Drop this profile's own ${p.label} key and use the shared one`, () => clearKey(p, 'profile'));
     const where = el('span', 'sub');
     S.scopes.set(p.id, { label: p.label, own, ownRow, back, where, clear });
     f.addEventListener('submit', e => { e.preventDefault(); saveKey(p, input, own.checked ? 'profile' : undefined); });
@@ -657,8 +658,8 @@ function fillProvider(p, body) {
     date.addEventListener('change', () => setExpiry(p, date.value));
     S.dates.set(p.id, date);
     parts.push(f, el('div', 'inline scope', null, where, ownRow, back),
-      el('div', 'inline', null, el('span', 'k', 'expires'), date, el('span', 'sub', 'optional · Dot warns before it')));
-    if (p.docsUrl) parts.push(el('p', 'sub keyhint', 'keys: ', el('span', 'mono', shortUrl(p.docsUrl))));
+      el('div', 'inline', null, el('span', 'k', 'Expires'), date, el('span', 'sub', 'Optional')));
+    if (p.docsUrl) parts.push(el('p', 'sub keyhint', 'Keys: ', el('span', 'mono', shortUrl(p.docsUrl))));
   }
   parts.push(modelsBlock(p));
   body.replaceChildren(...parts);
@@ -669,26 +670,26 @@ function renderScope(id, r) {
   const s = S.scopes.get(id);
   if (!s) return;
   const scope = r && r.ok && r.set ? (r.scope === 'profile' ? 'profile' : 'shared') : null;
-  s.where.textContent = scope === 'profile' ? 'this profile\'s own key · other profiles use the shared one' : scope === 'shared' ? 'shared by every profile' : 'no key yet';
+  s.where.textContent = scope === 'profile' ? 'Profile key' : scope === 'shared' ? 'Shared key' : 'No key';
   s.ownRow.hidden = scope === 'profile';
   s.back.hidden = scope !== 'profile';
   s.clear.hidden = scope === 'profile'; // for an override, "use the shared key" is the clear
 }
 function modelsBlock(p) {
-  const btn = button('refresh', 'btn small', `Refresh the ${p.label} model list and prices`, () => refreshModels(p, btn));
-  const when = p.at ? `refreshed ${stamp(p.at)}` + (p.source ? ` · ${shortUrl(p.source)}` : '') : 'not fetched yet';
-  const kids = [el('div', 'mhead', null, el('span', 'k', `models · ${p.models.length}`), el('span', 'sub mono', when), btn)];
+  const btn = button('Refresh', 'btn small', `Refresh the ${p.label} model list and prices`, () => refreshModels(p, btn));
+  const when = p.at ? `refreshed ${stamp(p.at)}` + (p.source ? ` · ${shortUrl(p.source)}` : '') : 'Not fetched yet';
+  const kids = [el('div', 'mhead', null, el('span', 'k', `Models · ${p.models.length}`), el('span', 'sub mono', when), btn)];
   const ul = el('ul', 'models'), more = el('p', 'sub');
   let q = '';
   const draw = () => {
     const ms = p.models.filter(m => !q || m.id.toLowerCase().includes(q)).sort((x, y) => p.rec.has(y.id) - p.rec.has(x.id));
     ul.replaceChildren(...ms.slice(0, MAX_MODELS).map(m => modelRow(p, m)));
-    more.textContent = ms.length > MAX_MODELS ? `${ms.length - MAX_MODELS} more · filter to find them`
-      : p.models.length ? '' : S.settings.ai.mode === 'free' && p.at ? 'no free models here · paid mode lists them all' : 'refresh fetches the list from the provider';
+    more.textContent = ms.length > MAX_MODELS ? `${ms.length - MAX_MODELS} more`
+      : p.models.length ? '' : S.settings.ai.mode === 'free' && p.at ? 'No free models' : 'No models';
   };
   if (p.models.length > 12) {
     const filter = el('input', 'field mono');
-    filter.type = 'search'; filter.placeholder = 'filter models'; filter.setAttribute('aria-label', `Filter ${p.label} models`);
+    filter.type = 'search'; filter.placeholder = 'Filter models'; filter.setAttribute('aria-label', `Filter ${p.label} models`);
     filter.addEventListener('input', () => { q = filter.value.trim().toLowerCase(); draw(); });
     kids.push(filter);
   }
@@ -698,7 +699,7 @@ function modelsBlock(p) {
 }
 function priceText(p, m) {
   const i = num(m.inPrice), o = num(m.outPrice), e = m.priceSource === 'est' ? '≈' : ''; // an estimate reads as one
-  return i == null && o == null ? 'no price yet' : `${e}${per1M(i)} · ${e}${per1M(o)}`;
+  return i == null && o == null ? 'No price yet' : `${e}${per1M(i)} · ${e}${per1M(o)}`;
 }
 function sourceTag(m) {
   if (!Object.hasOwn(SRC, m.priceSource)) return null;
@@ -708,9 +709,9 @@ function sourceTag(m) {
 }
 function modelRow(p, m) {
   const free = shownFree(p, m); // a free model shows only "free": never a price, never an estimate (pass 4.6)
-  const li = el('li', 'model', null, el('span', 'mid mono', m.id), p.rec.has(m.id) ? el('span', 'badge', 'recommended') : null,
-    free ? el('span', 'badge free', 'free') : null, free ? null : el('span', 'price mono', priceText(p, m)), free ? null : sourceTag(m));
-  li.append(button('edit', 'btn quiet small', `Set the price of ${m.id} by hand`, () => openOverride(p, m, li)));
+  const li = el('li', 'model', null, el('span', 'mid mono', m.id), p.rec.has(m.id) ? el('span', 'badge', 'Recommended') : null,
+    free ? el('span', 'badge free', 'Free') : null, free ? null : el('span', 'price mono', priceText(p, m)), free ? null : sourceTag(m));
+  li.append(button('Edit', 'btn quiet small', `Set the price of ${m.id} by hand`, () => openOverride(p, m, li)));
   return li;
 }
 /** A hand-set price or free flag: kept across refreshes until "use theirs" drops it. */
@@ -719,16 +720,16 @@ function openOverride(p, m, li) {
   const free = el('input'); free.type = 'checkbox'; free.checked = m.free === true;
   const inP = numInput(m.inPrice, `${m.id} input price, dollars per million tokens`);
   const outP = numInput(m.outPrice, `${m.id} output price, dollars per million tokens`);
-  const f = el('form', 'ovr', null, el('label', 'chk', null, free, el('span', null, 'free')),
-    el('span', 'k', 'in $'), inP, el('span', 'k', 'out $'), outP, el('span', 'sub', 'per 1M'), submit('save', 'btn small'),
-    m.priceSource === 'manual' ? button('use theirs', 'btn quiet small', `Drop your price for ${m.id}`, () => savePrice(p, m, null)) : null,
-    button('cancel', 'btn quiet small', 'Cancel', () => f.remove()));
+  const f = el('form', 'ovr', null, el('label', 'chk', null, free, el('span', null, 'Free')),
+    el('span', 'k', 'In $'), inP, el('span', 'k', 'Out $'), outP, el('span', 'sub', 'Per 1M'), submit('Save', 'btn small'),
+    m.priceSource === 'manual' ? button('Use theirs', 'btn quiet small', `Drop your price for ${m.id}`, () => savePrice(p, m, null)) : null,
+    button('Cancel', 'btn quiet small', 'Cancel', () => f.remove()));
   f.addEventListener('submit', e => {
     e.preventDefault();
     const val = i => (i.value.trim() === '' ? undefined : Number(i.value));
     const price = { free: free.checked, inPrice: val(inP), outPrice: val(outP) };
     if (![price.inPrice, price.outPrice].every(n => n === undefined || (Number.isFinite(n) && n >= 0 && n <= 1000))) {
-      say('prov', 'prices are dollars per million tokens, 0 to 1000', 'note'); return;
+      say('prov', 'Prices are dollars per million tokens, 0 to 1000', 'note'); return;
     }
     savePrice(p, m, price);
   });
@@ -742,9 +743,9 @@ async function savePrice(p, m, price) {
   loadProviders();
 }
 async function refreshModels(p, btn) {
-  btn.disabled = true; btn.textContent = 'refreshing…';
+  btn.disabled = true; btn.textContent = 'Refreshing…';
   const r = await call(api.ai.refreshModels(p.id));
-  btn.disabled = false; btn.textContent = 'refresh';
+  btn.disabled = false; btn.textContent = 'Refresh';
   if (!r.ok) { fail('prov', r); return; }
   if (r.lookup && !r.lookup.ok) say('prov', `${p.label} · the model list is new, but its prices were not looked up: ${r.lookup.message || r.lookup.error}`, 'note');
   else say('prov', `✓ ${p.label} · models refreshed`);
@@ -753,11 +754,11 @@ async function refreshModels(p, btn) {
 async function saveKey(p, input, scope) {
   const pending = input.value;
   input.value = ''; // cleared before the call, so the page never holds the key while waiting
-  if (!pending.trim()) { say('prov', 'paste a key first', 'note'); return; }
+  if (!pending.trim()) { say('prov', 'Paste a key first', 'note'); return; }
   const r = await call(api.keys.set(pending, p.id, scope));
   if (!r.ok) { fail('prov', r); return; }
   S.rejected.delete(slotOf(p));
-  say('prov', `✓ ${p.label} key saved${r.scope === 'profile' || scope === 'profile' ? ' for this profile only' : ' · shared by every profile'} · fetching its models`);
+  say('prov', `✓ ${p.label} key saved${r.scope === 'profile' || scope === 'profile' ? ' for this profile only' : ' · Shared key'} · fetching its models`);
   renderKey();
   loadProviders();
   // main fetches the new key's model list in the background (no pricing lookup); show it once it has landed.
@@ -779,14 +780,14 @@ async function setExpiry(p, date) {
   loadProviders();
 }
 function keyChip(p, r) {
-  if (!r.ok) return ['unavailable', 'off'];
-  if (r.rejected || S.rejected.has(slotOf(p))) return ['rejected', 'warn'];
-  if (!r.set) return ['not set', 'off'];
+  if (!r.ok) return ['Unavailable', 'off'];
+  if (r.rejected || S.rejected.has(slotOf(p))) return ['Rejected', 'warn'];
+  if (!r.set) return ['Not set', 'off'];
   const left = typeof r.expires === 'string' ? Math.ceil((Date.parse(r.expires + 'T00:00:00') - Date.now()) / DAY) : NaN;
-  if (left < 0) return ['expired', 'warn'];
-  if (left === 0) return ['expires today', 'warn'];
-  if (left <= warnDays()) return [`expires in ${left}d`, 'warn'];
-  return [r.scope === 'profile' ? 'this profile' : 'shared', 'on'];
+  if (left < 0) return ['Expired', 'warn'];
+  if (left === 0) return ['Expires today', 'warn'];
+  if (left <= warnDays()) return [`Expires in ${left}d`, 'warn'];
+  return [r.scope === 'profile' ? 'This profile' : 'Shared', 'on'];
 }
 async function loadKeyStates() {
   await Promise.all([...S.chips].map(async ([id, { p, chip }]) => {
@@ -798,7 +799,7 @@ async function loadKeyStates() {
     const [text, kind] = keyChip(p, r);
     chip.textContent = text;
     chip.className = 'state ' + kind;
-    chip.title = r.ok && r.set ? (r.scope === 'profile' ? 'this profile\'s own key' : 'the shared key, used by every profile without its own') : '';
+    chip.title = r.ok && r.set ? (r.scope === 'profile' ? 'This profile\'s own key' : 'The shared key, used by every profile without its own') : '';
     renderScope(id, r);
     const d = S.dates.get(id);
     if (d && document.activeElement !== d) d.value = r.ok && typeof r.expires === 'string' ? r.expires : '';
@@ -835,7 +836,7 @@ function wireCaps() {
     const caps = {};
     for (const [id, k] of CAP_FIELDS) {
       const v = $(id).value.trim() === '' ? 0 : Number($(id).value);
-      if (!Number.isFinite(v) || v < 0 || v > 100000) { say('caps', 'a cap is dollars, from 0 (no cap) to 100000', 'note'); $(id).focus(); return; }
+      if (!Number.isFinite(v) || v < 0 || v > 100000) { say('caps', 'A cap is dollars, from 0 (no cap) to 100000', 'note'); $(id).focus(); return; }
       caps[k] = Math.round(v * 100) / 100;
     }
     const r = await call(api.usage.caps(caps));
@@ -847,9 +848,9 @@ function wireCaps() {
 }
 
 // ---------- 9. plans & usage ----------
-const RESETS = [['monthly', 'resets monthly'], ['weekly', 'resets weekly'], ['none', 'no reset']];
+const RESETS = [['monthly', 'Resets monthly'], ['weekly', 'Resets weekly'], ['none', 'No reset']];
 const CURRENCIES = [['EUR', 'EUR'], ['USD', 'USD']];
-const FEATURES = { chat: 'chat', agent: 'agents', 'price-lookup': 'price lookups', look: 'look edits' };
+const FEATURES = { chat: 'Chat', agent: 'Agents', 'price-lookup': 'Price lookups', look: 'Look edits', widget: 'Widgets', dashboard: 'Dashboards' };
 const usdOf = v => (typeof v === 'number' ? v : v && typeof v.usd === 'number' ? v.usd : 0);
 /** A spend as every counter says it: "free", "· plan", "+ $x plan", "≈" for an estimate (pages/spend-words.js, shared). */
 const spendText = v => window.spendWords.spendTag(typeof v === 'number' ? { usd: v } : v || {});
@@ -877,7 +878,7 @@ function planRow(id, p) {
 }
 function planMeter(p) {
   const a = num(p.allowance), left = num(p.remaining), c = p.currency;
-  if (!a || left == null) return el('span', 'sub meter', a ? 'nothing spent yet' : 'no allowance');
+  if (!a || left == null) return el('span', 'sub meter', a ? 'Nothing spent yet' : 'No allowance');
   const used = Math.min(1, Math.max(0, (a - left) / a)), warn = typeof p.warn === 'boolean' ? p.warn : used >= (num(p.warnAt) ?? 0.8);
   const fill = el('span', 'fill');
   fill.style.width = (used * 100).toFixed(1) + '%'; // CSSOM, allowed by the CSP (no inline style attribute)
@@ -889,11 +890,11 @@ function wirePlans() {
     const plans = {};
     for (const li of $('plans').children) {
       const [amount, cur, reset] = li.querySelectorAll('input, select'), v = Number(amount.value);
-      if (amount.value.trim() === '' || !Number.isFinite(v) || v < 0 || v > 1e6) { say('plans', 'an allowance is a number, 0 or more', 'note'); amount.focus(); return; }
+      if (amount.value.trim() === '' || !Number.isFinite(v) || v < 0 || v > 1e6) { say('plans', 'An allowance is a number, 0 or more', 'note'); amount.focus(); return; }
       plans[li.dataset.id] = { allowance: v, currency: cur.value, reset: reset.value, warnAt: num(S.plans[li.dataset.id].warnAt) ?? 0.8 };
     }
     const rate = Number($('rate').value);
-    if (!Number.isFinite(rate) || rate <= 0 || rate > 100) { say('plans', 'the rate is euros per dollar, like 0.92', 'note'); $('rate').focus(); return; }
+    if (!Number.isFinite(rate) || rate <= 0 || rate > 100) { say('plans', 'The rate is euros per dollar, like 0.92', 'note'); $('rate').focus(); return; }
     const r = await call(api.usage.plans(plans, rate));
     if (!r.ok) { fail('plans', r); return; }
     say('plans', '✓ plans saved');
@@ -904,7 +905,7 @@ async function loadUsage() {
   const r = await call(api.usage.get());
   if (!r.ok) { fail('usage', r); return; }
   const mine = r.profile && typeof r.profile === 'object' ? r.profile.month : null; // pass 4.5: this profile's share
-  const top = [['today', r.today], ['this month', r.month], ['this session', r.session],
+  const top = [['today', r.today], ['This month', r.month], ['This session', r.session],
     [S.profiles.length > 1 && S.me ? `${S.me.name} · this month` : null, mine]].filter(([k, v]) => k && v != null);
   $('spendTop').replaceChildren(...top.map(([k, v]) => el('div', 'stat', null, el('dt', null, k), el('dd', null, spendText(v)),
     tokensOf(v) ? el('dd', 'sub', tokensOf(v)) : null)));
@@ -912,17 +913,17 @@ async function loadUsage() {
   const groups = [['byProvider', obj(r.byProvider), k => (presetById(k) || {}).label || k],
     ['byModel', obj(r.byModel), k => k],
     ['byFeature', { chat: 0, agent: 0, 'price-lookup': 0, ...obj(r.byFeature) }, k => FEATURES[k] || k],
-    ['byProfile', obj(r.byProfile), k => { const p = S.profiles.find(x => x.id === k); return p ? p.name : S.profiles.length ? 'a deleted profile' : k; }]];
+    ['byProfile', obj(r.byProfile), k => { const p = S.profiles.find(x => x.id === k); return p ? p.name : S.profiles.length ? 'A deleted profile' : k; }]];
   for (const [id, data, name] of groups) {
     const rows = Object.entries(data).map(([k, v]) => [k, usdOf(v), v]).sort((a, b) => b[1] - a[1]).slice(0, 12);
     $(id).replaceChildren(...(rows.length ? rows.flatMap(([k, , v]) => [el('dt', null, name(k)), el('dd', null, spendText(v))])
-      : [el('dt', null, 'nothing yet')]));
+      : [el('dt', null, 'Nothing yet')]));
   }
 }
 
 // ---------- 10. chat · 11. ghost tabs · 12. passwords · 13. bookmarks & import · 14. outside agents ----------
-const RETENTION = [['1d', '1 day'], ['7d', '7 days'], ['30d', '30 days'], ['forever', 'keep forever'], ['never', 'never save', 'chats vanish when closed']];
-const SESSIONS = [['space', 'use this space\'s logins', 'ghost tabs are signed in like your tabs'], ['isolated', 'a throwaway session', 'signed out, gone when the ghost closes']];
+const RETENTION = [['1d', '1 day'], ['7d', '7 days'], ['30d', '30 days'], ['forever', 'Keep forever'], ['never', 'Never save']];
+const SESSIONS = [['space', 'Use this space\'s logins'], ['isolated', 'Temporary session', 'Signed out']];
 function radios(box, name, items, onPick) {
   box.replaceChildren(...items.map(([id, label, sub]) => {
     const r = el('input'); r.type = 'radio'; r.name = name; r.value = id;
@@ -945,19 +946,19 @@ async function loadVault() {
   const logins = (Array.isArray(r.logins) ? r.logins : []).filter(l => l && (typeof l.id === 'string' || typeof l.id === 'number'));
   $('logins').replaceChildren(...logins.map(loginRow));
   $('noLogins').hidden = logins.length > 0 || !!r.locked;
-  if (r.locked) say('vault', 'the macOS Keychain did not unlock the vault · your logins are kept, not shown · Dot tries again on the next save', 'note');
-  else if (r.reset) say('vault', 'the vault file was damaged and was set aside as vault.bin.bad · new logins save normally', 'note');
+  if (r.locked) say('vault', 'Keychain locked', 'note');
+  else if (r.reset) say('vault', 'The vault file was damaged and was set aside as vault.bin.bad · new logins save normally', 'note');
 }
 function loginRow(l) {
   const site = String(l.site || hostOf(l.origin) || ''), user = String(l.username || '');
   const secret = el('code', 'secret mono');
   secret.hidden = true;
-  const show = button('show', 'btn quiet small', `Show the password for ${user} on ${site}`, () => reveal(l, secret, show));
+  const show = button('Show', 'btn quiet small', `Show the password for ${user} on ${site}`, () => reveal(l, secret, show));
   return el('li', 'login', null, el('span', 'site mono', site), el('span', 'user', user || '(no user name)'),
     typeof l.at === 'number' ? el('span', 'sub', day(l.at)) : null, secret, show,
     confirmButton('delete', `Delete the login for ${user} on ${site}`, () => deleteLogin(l, site)));
 }
-function hideSecret(secret, btn) { clearTimeout(secret._t); secret.textContent = ''; secret.hidden = true; btn.textContent = 'show'; }
+function hideSecret(secret, btn) { clearTimeout(secret._t); secret.textContent = ''; secret.hidden = true; btn.textContent = 'Show'; }
 /** Touch ID in main first; the value shows here for 30 s, never anywhere else, and is wiped when the tab hides. */
 async function reveal(l, secret, btn) {
   if (!secret.hidden) { hideSecret(secret, btn); return; }
@@ -967,7 +968,7 @@ async function reveal(l, secret, btn) {
   if (!r.ok || typeof r.password !== 'string') { fail('vault', r.ok ? { error: 'internal' } : r); return; }
   secret.textContent = r.password;
   secret.hidden = false;
-  btn.textContent = 'hide';
+  btn.textContent = 'Hide';
   secret._t = setTimeout(() => hideSecret(secret, btn), 30000);
 }
 async function deleteLogin(l, site) {
@@ -983,8 +984,8 @@ async function loadAgents() {
 function renderAgents(list) {
   const agents = (Array.isArray(list) ? list : []).filter(a => a && a.id != null);
   $('agents').replaceChildren(...agents.map(a => el('li', null, null, el('span', 'site', String(a.name || 'agent')),
-    typeof a.approvedAt === 'number' ? el('span', 'sub', 'approved ' + day(a.approvedAt)) : null,
-    button('revoke', 'btn quiet small', `Revoke ${a.name}`, async () => {
+    typeof a.approvedAt === 'number' ? el('span', 'sub', 'Approved ' + day(a.approvedAt)) : null,
+    button('Revoke', 'btn quiet small', `Revoke ${a.name}`, async () => {
       const x = await call(api.mcp.revoke(a.id));
       x.ok ? say('agents', `✓ ${a.name} can no longer use Dot · it has to be approved again`) : fail('agents', x);
       loadAgents();
@@ -1027,8 +1028,8 @@ function fillClearSpaces() {
 function wireClear() {
   $('clearAsk').addEventListener('click', () => {
     const c = clearChoice();
-    if (!c.words.length) { say('clear', 'pick at least one thing to clear', 'note'); return; }
-    $('clearWhat').textContent = `clear ${c.words.join(', ')} from ${c.where}?`;
+    if (!c.words.length) { say('clear', 'Pick at least one thing to clear', 'note'); return; }
+    $('clearWhat').textContent = `Clear ${c.words.join(', ')} from ${c.where}?`;
     $('clearConfirm').hidden = false;
     $('clearNo').focus(); // the safe choice has focus
   });
@@ -1066,8 +1067,8 @@ function wireSteps() {
   $('stepsForm').addEventListener('submit', async e => {
     e.preventDefault();
     const steps = Number($('agentSteps').value), checkIn = $('agentCheckIn').value.trim() === '' ? 0 : Number($('agentCheckIn').value);
-    if (!Number.isInteger(steps) || steps < 10 || steps > 1000) { say('steps', 'the step cap is a whole number from 10 to 1000', 'note'); $('agentSteps').focus(); return; }
-    if (!Number.isInteger(checkIn) || (checkIn !== 0 && (checkIn < 5 || checkIn > 1000))) { say('steps', 'check in every 5 to 1000 steps, or 0 for never', 'note'); $('agentCheckIn').focus(); return; }
+    if (!Number.isInteger(steps) || steps < 10 || steps > 1000) { say('steps', 'The step cap is a whole number from 10 to 1000', 'note'); $('agentSteps').focus(); return; }
+    if (!Number.isInteger(checkIn) || (checkIn !== 0 && (checkIn < 5 || checkIn > 1000))) { say('steps', 'Check in every 5 to 1000 steps, or 0 for never', 'note'); $('agentCheckIn').focus(); return; }
     const r = await save('agent', { steps, checkIn }, 'steps', `✓ /do pauses after ${steps} steps · ${checkIn ? `checks in every ${checkIn}` : 'no check-ins'}`);
     if (r.ok) { S.settings.agent = r.value || { steps, checkIn }; renderSteps(); }
   });
@@ -1077,9 +1078,9 @@ const RENDER = { search: renderSearch, downloads: renderDownloads, blocker: rend
   chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, agent: renderSteps };
 
 async function start() {
-  if (!api) { $('settings').replaceChildren(el('p', 'empty', 'settings open only inside dot')); return; }
+  if (!api) { $('settings').replaceChildren(el('p', 'empty', 'Open in Dot')); return; }
   const [r, pr] = await Promise.all([call(api.settings.get()), call(api.ai.providers())]);
-  if (!r.ok) { $('settings').replaceChildren(el('p', 'empty', 'settings could not load')); return; }
+  if (!r.ok) { $('settings').replaceChildren(el('p', 'empty', 'Settings could not load')); return; }
   S.settings = r.settings;
   S.defaultsDir = typeof r.defaultsDownloadsDir === 'string' ? r.defaultsDownloadsDir : '';
   S.presets = pr.ok ? normProviders(pr) : FALLBACK();

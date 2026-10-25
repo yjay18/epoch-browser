@@ -5,7 +5,7 @@
 <!-- dot://ghosts, the ghost panel. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 16.4 and 17.6.4. Keep this CSP: no inline script or style. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ghost tabs</title>
+<title>Ghost tabs</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="ghost.css">
 </head>
@@ -13,29 +13,27 @@
 <!-- The header is exactly --peek-top tall: a peek covers the page below it, so these buttons stay reachable. -->
 <header class="top">
   <div class="bar" id="normal">
-    <h1><span class="mark" aria-hidden="true"></span>ghost tabs<span class="count mono" id="count"></span></h1>
+    <h1><span class="mark" aria-hidden="true"></span>Ghost tabs<span class="count mono" id="count"></span></h1>
     <p class="addr mono">dot://ghosts</p>
   </div>
   <div class="bar" id="peekbar" hidden>
-    <p class="peeking"><span class="mark" aria-hidden="true"></span><span class="mono">peeking</span><span id="peekWho"></span><span class="mono sub" id="peekUrl"></span></p>
+    <p class="peeking"><span class="mark" aria-hidden="true"></span><span class="mono">Peeking</span><span id="peekWho"></span><span class="mono sub" id="peekUrl"></span></p>
     <div class="actions">
-      <button class="btn" id="peekBack" type="button">back <span class="key">esc</span></button>
-      <button class="btn" id="peekTake" type="button" title="pause the agent and drive this tab yourself, then hand back">take over</button>
-      <button class="btn quiet" id="peekStop" type="button">stop</button>
+      <button class="btn" id="peekBack" type="button">Back <span class="key">Esc</span></button>
+      <button class="btn" id="peekTake" type="button" title="Pause and take control">Take over</button>
+      <button class="btn quiet" id="peekStop" type="button">Stop</button>
     </div>
   </div>
 </header>
 <main>
-  <p class="lede">when an AI uses the browser it works in a ghost tab: hidden from your tabs, never hidden from you</p>
-  <p class="sub">take over pauses the agent and brings its tab to the front; you drive, then hand back and it carries on from there</p>
   <p class="sub mono" id="cap"></p>
-  <p class="empty" id="empty">no ghost tabs right now</p>
-  <ul class="grid" id="list" aria-label="ghost tabs"></ul>
+  <p class="empty" id="empty">No ghost tabs</p>
+  <ul class="grid" id="list" aria-label="Ghost tabs"></ul>
   <p class="status" id="status" role="status" aria-live="polite"></p>
 </main>
 <template id="card">
   <li class="ghost">
-    <div class="thumb"><img alt=""><span class="nothumb mono">no picture yet</span></div>
+    <div class="thumb"><img alt=""><span class="nothumb mono">No preview</span></div>
     <div class="meta">
       <p class="who"><span class="kind mono"></span><span class="owner"></span></p>
       <p class="url mono"></p>
@@ -45,25 +43,26 @@
     </div>
     <!-- while paused: an optional note that goes with the hand-back (Enter hands back too) -->
     <form class="hand" hidden>
-      <input class="field" type="text" maxlength="1000" placeholder="note for the agent (optional)" aria-label="Note for the agent, sent with the hand-back" autocomplete="off" spellcheck="false">
+      <input class="field" type="text" maxlength="1000" placeholder="Note for the agent (optional)" aria-label="Note for the agent, sent with the hand-back" autocomplete="off" spellcheck="false">
     </form>
     <!-- first the one thing to do (take over, or hand back), then how you take over (pause or see), then peek -->
     <div class="actions">
-      <button class="btn small primary" data-act="take" type="button" title="pause the agent and drive this tab yourself, then hand back">take over</button>
-      <button class="btn small primary" data-act="hand" type="button" hidden>hand back</button>
+      <button class="btn small primary" data-act="take" type="button" title="Pause and take control">Take over</button>
+      <button class="btn small primary" data-act="hand" type="button" hidden>Hand back</button>
       <div class="seg mono" role="group" aria-label="How you take over">
-        <button type="button" data-mode="pause" aria-pressed="true" title="pause: you drive, the agent reads the page again at hand back">pause</button>
-        <button type="button" data-mode="see" aria-pressed="false" title="see: you drive, and the agent gets your clicks and typing at hand back · passwords and payment fields are never recorded">see</button>
+        <button type="button" data-mode="pause" aria-pressed="true" title="Pause and take control">Pause</button>
+        <button type="button" data-mode="see" aria-pressed="false" title="Record your actions for hand-back">See</button>
       </div>
-      <button class="btn small quiet" data-act="peek" type="button">peek</button>
+      <button class="btn small quiet" data-act="peek" type="button">Peek</button>
     </div>
     <!-- ending the task: secondary, apart from the rest -->
     <div class="ends">
-      <button class="btn small quiet" data-act="keep" type="button" title="the page becomes one of your tabs and the agent's task ends">keep this tab, end task</button>
-      <button class="btn small quiet" data-act="stop" type="button" title="end the agent's task and close its ghost tab">stop</button>
+      <button class="btn small quiet" data-act="keep" type="button" title="Keep tab and stop task">Keep this tab, end task</button>
+      <button class="btn small quiet" data-act="stop" type="button" title="Stop task and close tab">Stop</button>
     </div>
   </li>
 </template>
+<script src="ui-copy.js"></script>
 <script src="spend-words.js"></script>
 <script src="ghost.js"></script>
 </body>

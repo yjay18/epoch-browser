@@ -133,16 +133,16 @@ function contextMenuItems(tabId, p, P) {
   const http = u => typeof u === 'string' && /^https?:\/\//i.test(u);
   const link = [], edit = [];
   if (http(p.linkURL) && tabs.isAllowedUrl(p.linkURL)) {
-    link.push({ label: 'Open Link in New Tab', click: () => { const x = m(); if (x) x.create({ url: p.linkURL, activate: false, space: x.spaceOf(tabId) }); } });
+    link.push({ label: 'Open link in new tab', click: () => { const x = m(); if (x) x.create({ url: p.linkURL, activate: false, space: x.spaceOf(tabId) }); } });
   }
-  if (p.linkURL) link.push({ label: 'Copy Link', click: () => require('electron').clipboard.writeText(p.linkURL) });
+  if (p.linkURL) link.push({ label: 'Copy link', click: () => require('electron').clipboard.writeText(p.linkURL) });
   if (p.mediaType === 'image' && (http(p.srcURL) || /^data:image\//i.test(p.srcURL || ''))) {
-    edit.push({ label: 'Save Image', click: live(wc => wc.downloadURL(p.srcURL)) }); // goes through the download prompt
+    edit.push({ label: 'Save image', click: live(wc => wc.downloadURL(p.srcURL)) }); // goes through the download prompt
   }
   const flags = p.editFlags || {};
   if (flags.canCopy) edit.push({ label: 'Copy', click: live(wc => wc.copy()) });
   if (p.isEditable && flags.canPaste) edit.push({ label: 'Paste', click: live(wc => wc.paste()) });
-  const inspectItem = [{ label: 'Inspect Element', click: live(wc => inspect(wc, p.x, p.y)) }];
+  const inspectItem = [{ label: 'Inspect element', click: live(wc => inspect(wc, p.x, p.y)) }];
   return [link, edit, inspectItem].filter(g => g.length).flatMap((g, i) => (i ? [{ type: 'separator' }, ...g] : g));
 }
 
