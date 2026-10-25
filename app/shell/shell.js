@@ -25,6 +25,8 @@ const chatBtn = $('#chat'), ghostsBtn = $('#ghosts'), modeTag = $('#mode'), spen
 const profileBtn = $('#profile'), profileMenu = $('#profileMenu'), startBtn = $('#startpage'), startPanel = $('#startPanel'), startBody = $('#startBody');
 const pauseBtn = $('#pause'), seeBtn = $('#see'), agentPauseBtn = $('#agentPause'), tkText = $('#takeoverText'), handNote = $('#handNote');
 const keepTabBtn = $('#keepTab'), handBackBtn = $('#handBack'), showTabBtn = $('#showTab');
+const takeOverBtn = $('#takeOver'), takeOverMenu = $('#takeOverMenu'), watchBtn = $('#watch'), workingEl = $('#working');
+let ghostPeek = null;   // the ghost shown full size right now (ghosts:update), so Watch can say Stop watching
 document.documentElement.classList.toggle('mac', dot.platform === 'darwin');
 
 let pluginCmds = [], dashboardCmds = ['/work','/personal','/studio'].map(c=>({c,d:'Open dashboard',source:'dot',run:()=>dot.dashboards.open(c.slice(1))}));
@@ -118,7 +120,7 @@ function unecho() {
 // Only the menu, the agent panel (which holds the confirm card), the omnibox list, the list panel, the profile menu
 // and the start page panel ask for it (never the paused strip: the page underneath is the owner's then).
 function syncOverlay() {
-  const want = !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden;
+  const want = !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !takeOverMenu.hidden;
   document.body.classList.toggle('overlay', want);
   if (want !== overlayOn) { overlayOn = want; call(dot.ui.overlay(want)); }
 }
@@ -720,7 +722,7 @@ function renderGhosts(g) {
   ghostsBtn.textContent = '◌ ' + n;
   ghostsBtn.title = `${n} ghost tab${n === 1 ? '' : 's'}${who ? ' · ' + who : ''} · click to watch, stop or take over`;
 }
-dot.on('ghosts:update', d => renderGhosts(Array.isArray(d) ? d : d?.ghosts));
+dot.on('ghosts:update', d => { renderGhosts(Array.isArray(d) ? d : d?.ghosts); ghostPeek = Number.isInteger(d?.peek) ? d.peek : null; renderTakeover(); });
 ghostsBtn.onclick = opener(() => dot.ghosts.open());
 
 // ---------- chat: the icon opens and closes the side panel ----------
@@ -938,7 +940,8 @@ let shownPrompt = null, promptAt = 0;
 const PROMPT_ARM_MS = 500;
 // Pass-4 cards are labelled by the shell itself, so a name an outside agent or a page picked cannot pose as Dot.
 const KIND_TAG = { cap: 'Spend cap', login: 'Save login', mcp: 'Outside agent', key: 'API key', data: 'Dot data', takeover: 'Takeover',
-  steps: 'Step cap', checkin: 'Check-in', lab:'Lab', 'lab-export':'Export', 'lab-widget':'Dashboard', 'lab-network':'Local network' };
+  steps: 'Step cap', checkin: 'Check-in', lab:'Lab', 'lab-export':'Export', 'lab-widget':'Dashboard', 'lab-network':'Local network',
+  background: 'Background', ghosts: 'Background tabs' };
 function renderPrompt() {
   const p = prompts[0] || null;
   if (!p) {
@@ -1120,10 +1123,21 @@ function renderTakeover() {
   const was = paused.length > 0;
   paused = tasks.filter(t => t.state === 'paused');
   const on = paused.length > 0;
-  pauseBtn.hidden = on || (!running.length && !pausing);
-  pauseBtn.disabled = !running.length;   // only "pausing": nothing left to pause
-  pauseBtn.textContent = running.length ? 'Pause' : 'Pausing · finishing the current step';
-  seeBtn.hidden = on || !running.length;
+  // one Take over (its menu: pause, or show the agent what you do), Watch for a task in background tabs, the live step
+  takeOverBtn.hidden = on || (!running.length && !pausing);
+  takeOverBtn.disabled = !running.length;   // only "pausing": nothing left to pause
+  takeOverBtn.textContent = running.length ? 'Take over' : 'Pausing · finishing the current step';
+  if (takeOverBtn.hidden || takeOverBtn.disabled) closeTakeOverMenu();
+  const bg = running.find(t => Array.isArray(t.ghosts) && t.ghosts.length && t.surfaced !== true);
+  watchBtn.hidden = on || !bg;
+  const watching = !!bg && ghostPeek != null && bg.ghosts.includes(ghostPeek);
+  watchBtn.textContent = watching ? 'Stop watching' : 'Watch';
+  watchBtn.setAttribute('aria-pressed', String(watching));
+  const lead = running.find(t => t.ownerKind === 'agent') || running[0];
+  workingEl.hidden = on || !lead;
+  term.classList.toggle('agent-at-work', !workingEl.hidden);
+  workingEl.querySelector('.wt').textContent = lead ? (typeof lead.step === 'string' && lead.step ? lead.step : 'Working') : '';
+  workingEl.title = lead ? `${String(lead.owner || 'The agent').slice(0, 60)} · ${String(lead.label || '').slice(0, 120)}` : '';
   agentPauseBtn.hidden = tasks.find(t => t.ownerKind === 'agent')?.state !== 'running';
   // Dot's own run paused: its panel (and any confirm card) gets out of the owner's way, and comes back at hand back.
   const dp = paused.some(t => t.ownerKind === 'agent');
@@ -1146,9 +1160,9 @@ function renderTakeover() {
   const who = ownersOf(paused), req = paused.find(t => t.why === 'request' && typeof t.reason === 'string' && t.reason);
   const off = paused.some(t => t.surfaced === true);   // a ghost view never shows dialogs (made so while hidden)
   tkText.replaceChildren(...(paused.some(t => t.mode === 'see')
-    ? ['Recording actions · ', el('b', null, who)]
+    ? ['Paused · ', el('b', null, who), ' sees what you do · never passwords']
     : req ? ['Paused · ', el('b', null, String(req.owner || 'The agent').slice(0, 60)), ' ' + (typeof req.needs === 'string' ? req.needs : 'Needs you · ' + req.reason).slice(0, 220)]
-      : ['Paused · ', el('b', null, who), '']),
+      : ['Paused · you’re driving · ', el('b', null, who)]),
     ...(off ? [' · site alerts off here'] : []));
   tkText.title = off ? "Site dialogs disabled during takeover" : '';
 }
@@ -1158,8 +1172,30 @@ async function pauseTasks(mode, taskId) {
   if (!r.ok) return echo(r.error === 'not-found' ? 'Nothing is running' : errText(r));
   setTasks(r.tasks);
 }
-pauseBtn.onclick = () => pauseTasks('pause');
-seeBtn.onclick = () => pauseTasks('see');
+function openTakeOverMenu() {
+  closeSuggest(); closeProfileMenu(); closeStartPanel();
+  takeOverMenu.hidden = false; takeOverBtn.setAttribute('aria-expanded', 'true'); syncOverlay();
+  pauseBtn.focus();
+}
+function closeTakeOverMenu() {
+  if (takeOverMenu.hidden) return;
+  const had = takeOverMenu.contains(document.activeElement);
+  takeOverMenu.hidden = true; takeOverBtn.setAttribute('aria-expanded', 'false'); syncOverlay();
+  if (had && !takeOverBtn.hidden) takeOverBtn.focus();
+}
+takeOverBtn.onclick = () => (takeOverMenu.hidden ? openTakeOverMenu() : closeTakeOverMenu());
+takeOverMenu.addEventListener('keydown', e => {
+  const items = [pauseBtn, seeBtn], i = items.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+});
+pauseBtn.onclick = () => { closeTakeOverMenu(); pauseTasks('pause'); };
+seeBtn.onclick = () => { closeTakeOverMenu(); pauseTasks('see'); };
+watchBtn.onclick = async () => {
+  const t = tasks.find(x => x.state === 'running' && Array.isArray(x.ghosts) && x.ghosts.length);
+  const on = watchBtn.getAttribute('aria-pressed') !== 'true';
+  const r = await call(dot.takeover.watch(t?.id, on));
+  if (!r.ok) echo(errText(r), 4000);
+};
 agentPauseBtn.onclick = () => pauseTasks('pause', tasks.find(t => t.ownerKind === 'agent')?.id);
 keepTabBtn.onclick = () => setKeep(!keepTab);
 showTabBtn.onclick = async () => {
@@ -1396,6 +1432,7 @@ function onEscape() {
   }
   if (!suggest.hidden) return closeSuggest();
   if (!profileMenu.hidden) return closeProfileMenu();
+  if (!takeOverMenu.hidden) return closeTakeOverMenu();
   if (!startPanel.hidden) return closeStartPanel();
   if (!menu.hidden) return closeMenu();
   if (!list.hidden) return closeList();
@@ -1413,6 +1450,7 @@ addEventListener('keydown', e => {
 document.addEventListener('mousedown', e => {
   if (!e.target.closest('.bar')) { closeMenu(); closeSuggest(); closeList(); closePanel(); closeStartPanel(); }
   if (!e.target.closest('.prof')) closeProfileMenu();
+  if (!e.target.closest('.tkwrap')) closeTakeOverMenu();
 });
 
 // ---------- start: pass-4 state that no tabs:update carries ----------

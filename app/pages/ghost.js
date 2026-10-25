@@ -1,5 +1,5 @@
 // The ghost panel (dot://ghosts): one card per ghost tab with a live thumbnail, who owns it, its current step and cost,
-// and Peek / Take over (pause, optionally See) / Keep this tab, end task / Stop. While its task is paused the card says so
+// and Watch (pass 6: the old Peek, shows it live without pausing) / Take over (pause, optionally Show what I do) / Keep this tab, end task / Stop. While its task is paused the card says so
 // and Take over turns into Hand back with an optional note. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md
 // 16.4 and 17.6.4. Every string here (owner names, steps, URLs, titles, reasons) can come from a model or a page:
 // textContent only, never innerHTML.
@@ -36,7 +36,7 @@ function statusLine(g, t, state) {
   if (state !== 'paused' && t && t.waiting) return t.waiting === 'steps' ? 'Paused at the step cap · answer in the bar' : 'Paused at the spending cap · answer in the bar';
   if (state !== 'paused') return sentence(g.step || 'Starting');
   if (t && g.shownAs == null) return 'Paused · waiting for you'; // "later" on its request: the tab is not out yet
-  return t && t.mode === 'see' ? 'Watching · you’re driving' : 'Paused · you’re driving';
+  return 'Paused · you’re driving';
 }
 /** The accent line under it while held: why it stopped, or what See records (empty: nothing to add). */
 function heldNote(g, t, state) {
@@ -44,7 +44,7 @@ function heldNote(g, t, state) {
   if (t.why === 'request') return typeof t.needs === 'string' ? t.needs : 'Needs you' + (t.reason ? ' · ' + t.reason : '');
   if (t.why === 'cap') return 'Stopped at the spend cap · hand back raises it';
   if (t.why === 'steps') return 'Stopped at the step cap · hand back adds 50 steps';
-  if (t.mode === 'see') return 'Recording actions';
+  if (t.mode === 'see') return 'Sees what you do · never passwords';
   return '';
 }
 
@@ -67,7 +67,7 @@ function card(g) {
   }
   const { t, pausable, state } = stateOf(g), held = state === 'paused' || state === 'pausing';
   const kind = KIND[g.ownerKind] || g.ownerKind;
-  c.kind.textContent = String(g.owner).toLowerCase() === String(kind).toLowerCase() ? '' : kind; // "Dot agent" once, not "dot agent Dot agent"
+  c.kind.textContent = String(g.owner).toLowerCase() === String(kind).toLowerCase() || (g.ownerKind === 'agent' && /^dot\b/i.test(g.owner)) ? '' : kind; // "Dot agent" once, not "dot agent Dot agent"
   c.owner.textContent = g.owner;
   c.url.textContent = where(g.url);
   c.url.title = g.title || g.url || '';
@@ -75,8 +75,11 @@ function card(g) {
   c.cost.textContent = costText(g);
   c.space.textContent = g.space;
   c.iso.textContent = g.shownAs != null ? 'Visible tab' : g.isolated ? 'Isolated session' : '';
-  c.peek.textContent = peekId === g.id ? 'Close preview' : 'Preview';
-  c.peek.hidden = held; // while paused it is a visible tab: no need to peek
+  c.peek.textContent = peekId === g.id ? 'Stop watching' : 'Watch';
+  c.peek.title = peekId === g.id ? 'Back to this panel' : 'Show this tab here, live · the agent keeps working';
+  c.peek.hidden = held; // while paused it is a visible tab: no need to watch it
+  // until the first picture arrives the card names the page (never "No preview" while one is loaded)
+  c.li.querySelector('.nothumb').textContent = /^https?:/i.test(g.url || '') ? where(g.url).split('/')[0] : 'Blank page';
   // paused but still hidden (the owner said "later" to its request): take over turns into "go to its tab"
   const hidden = state === 'paused' && g.shownAs == null && !!t;
   c.take.hidden = !pausable || (held && !hidden);
@@ -162,8 +165,8 @@ async function act(what, id) {
   else r = await api.peek(id, peekId !== id);
   if (!r || !r.ok) { say((r && r.message) || 'That did not work'); if (what === 'see' && c) { c.mode = 'pause'; draw(); } }
   else if (what === 'keep') say(r.adopted ? 'Task ended' : 'Task ended');
-  else if (what === 'take') say(c && c.mode === 'see' ? 'Recording actions' : 'Paused');
-  else if (what === 'see') say('Recording actions');
+  else if (what === 'take') say(c && c.mode === 'see' ? 'Paused · the agent sees what you do' : 'Paused');
+  else if (what === 'see') say('The agent sees what you do');
   else if (what === 'hand') { if (c) c.note.value = ''; say('Handed back'); }
   if (r && r.ok && Array.isArray(r.tasks)) setTasks(r.tasks);
   refresh();

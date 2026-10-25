@@ -127,11 +127,11 @@ const DotCommands = Object.freeze([
   },
   {
     c: '/pause',
-    d: 'Pause and take control'
+    d: 'Pause the agent'
   },
   {
     c: '/see',
-    d: 'Pause and record actions'
+    d: 'Show the agent what I do'
   },
   {
     c: '/usage',

@@ -135,7 +135,7 @@ module.exports = async function pass46(h) {
     agent.setProvider({ name: 'fake', available: () => true, async complete() { // a little slow, so each check-in card is on screen a while
       calls++; await sleep(50); return { stop_reason: 'tool_use', usage: { inTokens: 50, outTokens: 5 }, content: [{ type: 'tool_use', id: 'z' + calls, name: 'read_page', input: {} }] }; } });
     const nOff = mainExports.notified.length;
-    const run = S(`dot.agent.do('read the page again and again')`);
+    const run = S(`dot.agent.do('read the page again and again', false, true)`); // Background on: the ghost panel shows it
     const ci = await until(async () => (await kindNow()) === 'checkin' && card(), 8000);
     check('a check-in card every 5 steps: continue / take over / stop', !!ci && /^Check-in\s+Dot agent Has taken (5|10) steps on “read the page again and again” · .+ so far · still working$/.test(ci.text)
       && JSON.stringify(ci.choices.map(x => x.split(':')[0])) === '["continue","takeover","stop"]', ci);

@@ -195,6 +195,7 @@ async function iconOf(wc, url) {
  *          onVisit?:(v:{tabId:number,space:string,url:string,title:string,inPage:boolean})=>void,
  *          onTitle?:(v:{tabId:number,space:string,url:string,title:string})=>void,
  *          onNavigated?:(tabId:number,url:string)=>void, onContextMenu?:(tabId:number,params:object)=>void,
+ *          onInput?:(tabId:number,input:{type:string,modifiers?:string[]})=>void,
  *          onClosed?:(c:{url:string,space:string})=>void }} ManagerOptions
  */
 const managers = new Set(); // every open window's TabManager, in creation order
@@ -297,7 +298,7 @@ function createManager(o) {
     t.pending = url;
     t.lazy = false;
     t.view.setBackgroundColor(isHomeUrl(url) || errorOf(url) || isInternalUrl(url) ? '#09090a' : '#ffffff'); // no white flash on our pages
-    const p = t.view.webContents.loadURL(t.plugin && isHomeUrl(url) ? t.plugin.url : url);
+    const p = t.loading = t.view.webContents.loadURL(t.plugin && isHomeUrl(url) ? t.plugin.url : url);
     p.catch(() => {}); // ERR_ABORTED etc.; the tab state events still report what happened
     return p;
   }
@@ -369,7 +370,10 @@ function createManager(o) {
         defaultId: 1, cancelId: 1, message: `Leave ${hostOf(wc.getURL())}?`, detail: 'Changes you made may not be saved.' }) === 0;
       if (leave) e.preventDefault();
     });
-    on('input-event', (_e, i) => { if (GESTURES.has(i.type)) t.gestureAt = Date.now(); });
+    on('input-event', (_e, i) => {
+      if (GESTURES.has(i.type)) t.gestureAt = Date.now();
+      if (opts.onInput) opts.onInput(t.id, i); // the owner clicked, scrolled or typed here: an agent working in this tab pauses (takeover)
+    });
     // window.open and target=_blank: a real tab that keeps its opener (sign-in and payment pop-ups need it), at most one
     // per click or key press in the page, in the opener's space. Never from internal pages, never to settings or a file.
     wc.setWindowOpenHandler(({ url, disposition }) => {
@@ -691,8 +695,9 @@ function createManager(o) {
   function pageFor(id) {
     const t = tabs.get(id);
     if (!t || t.internal) return null;
-    const wc = t.view.webContents;
-    const alive = () => { if (wc.isDestroyed() || tabs.get(id) !== t) throw new Error('tab closed'); };
+    // the tab's current page: leaving the start page swaps the view (replaceView), so it is read on every call
+    const W = () => t.view.webContents;
+    const alive = () => { if (W().isDestroyed() || tabs.get(id) !== t) throw new Error('tab closed'); };
     // a page stuck in alert() or a slow load must not hang the agent forever (stop only aborts the agent's wait)
     const bounded = p => {
       let timer;
@@ -700,13 +705,14 @@ function createManager(o) {
         .finally(() => clearTimeout(timer));
     };
     return {
-      get isHome() { return !wc.isDestroyed() && isHomeUrl(wc.getURL() || t.pending); },
-      url: () => (wc.isDestroyed() ? '' : wc.getURL()),
-      title: () => (wc.isDestroyed() ? '' : wc.getTitle()),
+      tabId: id,
+      get isHome() { const wc = W(); return !wc.isDestroyed() && isHomeUrl(wc.getURL() || t.pending); },
+      url: () => (W().isDestroyed() ? '' : W().getURL()),
+      title: () => (W().isDestroyed() ? '' : W().getTitle()),
       async exec(code) {
         alive();
         if (t.lazy) await waitLoad(t, AGENT_WAIT_MS); // an @-mentioned tab restored but never shown
-        return bounded(wc.executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true));
+        return bounded(W().executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true));
       },
       /** fn(url) -> boolean decides every main-frame navigation and redirect in this tab; null removes it. */
       setGate(fn) { t.gate = typeof fn === 'function' ? fn : null; },
@@ -715,12 +721,19 @@ function createManager(o) {
         const n = norm(String(input));
         if (!n.ok) return n;
         if (n.internal || isInternalUrl(n.url)) return fail('blocked-url');
-        try { await bounded(load(t, n.url)); }
-        catch (e) { // ERR_ABORTED = replaced by a redirect or a client-side navigation: still a success
+        try {
+          if (t.plugin && !n.home) { // the start page is its own view: leave it as the bar does (a new view), then wait for the page
+            const before = t.view;
+            navigate(id, n.url);
+            await new Promise(r => { const i = setInterval(() => { if (t.view !== before || tabs.get(id) !== t) { clearInterval(i); r(); } }, 40); setTimeout(() => { clearInterval(i); r(); }, AGENT_WAIT_MS); });
+            alive();
+            await bounded(t.loading);
+          } else await bounded(load(t, n.url));
+        } catch (e) { // ERR_ABORTED = replaced by a redirect or a client-side navigation: still a success
           alive();
-          if (e.code !== 'ERR_ABORTED') return { ok: false, error: e.code === 'timeout' ? 'timeout' : 'load-failed', url: wc.getURL() };
+          if (e.code !== 'ERR_ABORTED') return { ok: false, error: e.code === 'timeout' ? 'timeout' : 'load-failed', url: W().getURL() };
         }
-        return { ok: true, url: n.home ? HOME_LABEL : wc.getURL() };
+        return { ok: true, url: n.home ? HOME_LABEL : W().getURL() };
       }
     };
   }

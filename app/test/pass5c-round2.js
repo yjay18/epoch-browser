@@ -230,9 +230,16 @@ module.exports = async ({ P, check, reject }) => {
     }
   });
   try {
+    // front screen first (pass 6): chat acts on the visible page the owner was on; no ghost at all
+    const front = agent.browserTools({ profile: P, goal: 'Read this page', confirm: async () => false, onStop: () => {} });
+    const seen = await front.call('read_page', {});
+    front.close();
+    check(seen.text === 'Fixture page' && opened === 0 && closed === 0, 'chat browsing works on the visible page by default, no ghost');
+    // the composer's Background switch on: a ghost, opened at the original page, closed after the turn
     const browser = agent.browserTools({
       profile: P,
       goal: 'Read this page',
+      background: true,
       confirm: async () => false,
       onStop: () => {}
     });
@@ -240,7 +247,7 @@ module.exports = async ({ P, check, reject }) => {
     const result = await browser.call('read_page', {});
     check(
       result.text === 'Fixture page' && opened === 1 && events.includes('https://fixture.test/original'),
-      'chat browsing starts on the original page'
+      'chat browsing with Background on starts a ghost on the original page'
     );
     await reject(
       () => browser.call('type', { into: 'Password', text: 'never-filled' }),
@@ -253,6 +260,7 @@ module.exports = async ({ P, check, reject }) => {
     const here = agent.browserTools({
       profile: P,
       goal: 'Read this page, use this tab',
+      background: true,
       confirm: async () => false,
       onStop: () => {}
     });

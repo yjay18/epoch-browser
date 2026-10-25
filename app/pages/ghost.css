@@ -111,3 +111,6 @@ button, input { font: inherit; color: inherit; }
   .ghost .ends { grid-column: 2; margin: 0 12px; }
   .hand { grid-column: 2; padding: 0 12px 6px; }
 }
+
+/* pass 6: Watch (the old peek) on the live picture: the tab full size, the agent keeps working */
+.thumb .watch { position: absolute; right: 8px; bottom: 8px; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(6px); }

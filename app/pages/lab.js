@@ -112,8 +112,8 @@ async function load() {
           row.append(el('span', t.label || t.owner), el('small', t.state, 'meta'));
           if (t.state === 'running')
             row.append(
-              button('Pause', () => call(api.pause(t.id, 'pause'))),
-              button('See', () => call(api.pause(t.id, 'see')))
+              button('Pause the agent', () => call(api.pause(t.id, 'pause'))),
+              button('Show the agent what I do', () => call(api.pause(t.id, 'see')))
             );
           else if (t.state === 'paused')
             row.append(button('Hand back', () => call(api.handBack(t.id, 'Workspace reviewed in Lab'))));

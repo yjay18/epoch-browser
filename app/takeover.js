@@ -54,7 +54,7 @@ function task({ profile, owner = '', ownerKind = 'agent', label = '', tabs = () 
     workspaceSnapshot:typeof workspaceSnapshot==='function'?workspaceSnapshot:null,workspaceBefore:'',
     tabsFn: typeof tabs === 'function' ? tabs : () => [], imagesFn: typeof images === 'function' ? images : () => false,
     onStop: typeof onStop === 'function' ? onStop : null,
-    state: 'running', mode: null, why: null, reason: '', since: 0, inflight: 0, waiters: [], wants: [], focus: null, front: true,
+    state: 'running', mode: null, why: null, reason: '', step: '', auto: false, since: 0, inflight: 0, waiters: [], wants: [], focus: null, front: true,
     prep: null, before: null, beforeShot: null, tabsAt: new Map(), surfaced: new Map(), own: new Set(), see: null,
     downloads: new Map(), stopped: false, card: null, resuming: null, lastBusy: env.now(), idleTimer: null };
   T.handle = {
@@ -69,6 +69,8 @@ function task({ profile, owner = '', ownerKind = 'agent', label = '', tabs = () 
     request: reason => request(T, reason),
     /** 'steps' | 'cap' while the task waits on its step-cap or spend-cap card (the panel says so); null when it goes on */
     waiting: why => { T.waiting = why === 'steps' || why === 'cap' ? why : null; emit(T.profile); },
+    /** the live step line the chat and the bar show ("Opening youtube.com"); model or page words, shown as text only */
+    step: text => { const v = clip(text, 160); if (v !== T.step) { T.step = v; emit(T.profile); } },
     end: () => end(T)
   };
   tasks.set(T.id, T);
@@ -253,7 +255,7 @@ function resume(T, { note, keepTab }) {
 
 function reset(T) {
   if (T.card) { T.card.abort(); T.card = null; }
-  T.state = 'running'; T.mode = null; T.why = null; T.reason = ''; T.since = 0; T.focus = null;
+  T.state = 'running'; T.mode = null; T.why = null; T.reason = ''; T.since = 0; T.focus = null; T.auto = false;
   T.before = null; T.beforeShot = null; T.surfaced = new Map(); T.own = new Set(); T.see = null;
 }
 
@@ -297,6 +299,37 @@ function keepAndEnd(P, taskId) {
   halt(T);
   return { ok: true, ...(tabId != null ? { tabId } : {}) };
 }
+// The owner's own hand in the tab an agent works in (front screen): a click, a scroll or typing, never a mouse move or a
+// ⌘/Ctrl shortcut. The agent's own actions are scripted (el.click(), loadURL) and never arrive as input events.
+const OWNER_INPUT = new Set(['mouseDown', 'mouseWheel', 'gestureScrollBegin', 'rawKeyDown', 'keyDown', 'touchStart']);
+/**
+ * tabs' input hook (main): a running Dot task (chat, Ask, /do) that works in visible tab tabId pauses itself, exactly as
+ * Pause does (the action in flight finishes first), and the bar and the chat offer Hand back.
+ */
+function onOwnerInput(tabId, input, P) {
+  if (!input || !OWNER_INPUT.has(input.type)) return false;
+  if (/^(raw)?keyDown$/.test(input.type) && Array.isArray(input.modifiers) && input.modifiers.some(m => m === 'meta' || m === 'control')) return false;
+  let hit = false;
+  for (const T of tasks.values()) {
+    if (!sameProfile(T, P) || T.state !== 'running' || T.ownerKind !== 'agent') continue;
+    if (!usedPages(T, true).some(p => p && !p.isGhost && p.tabId === tabId)) continue;
+    T.auto = true;
+    wantPause(T, { mode: 'pause', why: 'owner', front: false }); // the tab is the one on screen already
+    hit = true;
+  }
+  return hit;
+}
+/** Watch: a background (ghost) task's current tab shown full size over the active tab, without pausing it (the ghost peek). */
+function watch(P, taskId, on) {
+  if (on === false) { try { env.ghostOf(P).peek(null, false); } catch {} return { ok: true, watching: null }; }
+  const T = one(P, taskId);
+  if (!T) return NOTHING;
+  const g = usedPages(T, true).find(p => p && p.isGhost && p.tabId == null);
+  if (!g) return { ok: false, error: 'not-found', message: 'this task works on a visible tab' };
+  const r = env.ghostOf(P).peek(g.id, true);
+  return r && r.ok ? { ok: true, watching: g.id } : r || NOTHING;
+}
+
 /** Show: a paused task's tab comes to the front; a running ghost task opens the ghost panel. */
 function show(P, taskId) {
   const T = one(P, taskId);
@@ -320,7 +353,8 @@ function viewOf(T) {
     ghosts: pages.filter(p => p.isGhost).map(p => p.id), surfaced: T.surfaced.size > 0, // a ghost is out as a visible tab
     ...(idle(T) ? { idle: true } : {}),
     ...(T.state === 'paused' && T.since ? { since: T.since } : {}), ...(T.why === 'cap' ? { capRaise: true } : {}),
-    ...(T.waiting && T.state === 'running' ? { waiting: T.waiting } : {}) };
+    ...(T.waiting && T.state === 'running' ? { waiting: T.waiting } : {}),
+    ...(T.step ? { step: T.step } : {}), ...(T.auto ? { auto: true } : {}) };
 }
 /** @returns {object[]} TaskView[] for one profile */
 function list(P) { return [...tasks.values()].filter(T => sameProfile(T, P) && T.state !== 'ended').map(viewOf); }
@@ -861,10 +895,11 @@ function register(c) {
   c.handle('takeover:show', (p, { profile } = {}) => (tid(p.taskId) ? show(profile, p.taskId) : BAD), from); // the bar's and the ghost panel's "go to its tab"
   c.handle('takeover:end', (p, { profile } = {}) => (tid(p.taskId) ? keepAndEnd(profile, p.taskId) : BAD), from);
   c.handle('takeover:stop', (p, { profile } = {}) => (tid(p.taskId) ? stop(profile, p.taskId) : BAD), from);
+  c.handle('takeover:watch', (p, { profile } = {}) => (p.on === false ? watch(profile, null, false) : p.on === true && tid(p.taskId) ? watch(profile, p.taskId, true) : BAD), from);
   try { require('./downloads').onUpdate(onDownload); } catch {}
 }
 
-module.exports = { NOT_RUN, needsText, MODES, SEE_WORLD, LIMITS, task, list, pause, handBack, show, keepAndEnd, stop, endProfile, onNavigated, ghostInfo,
+module.exports = { NOT_RUN, needsText, MODES, SEE_WORLD, LIMITS, task, list, pause, handBack, show, keepAndEnd, stop, endProfile, onNavigated, onOwnerInput, watch, ghostInfo,
   snapshot, render, diff, seeSource, buildHandBack, cleanUrl, register, _setEnv };
 
 // node takeover.js : the state machine on fakes, hand-back and diff bounds and escaping, the URL cleaner, the masking
@@ -1111,6 +1146,33 @@ if (require.main === module) {
     assert.deepEqual([ta.state(), tx.state(), out9], ['paused', 'paused', [30]]);
     assert.equal(list(P).find(x => x.id === tx.id).surfaced, false);
     await handBack(P, {}); ta.end(); tx.end();
+    // front screen: the owner's click, scroll or typing in the visible tab a Dot task works in pauses it at once (no
+    // tab switch); a mouse move, a ⌘ shortcut, another tab, another profile or an outside agent's ghost never does
+    const front = { tabId: 41, isHome: false, url: () => 'https://a.test/', title: () => 'A', exec: async () => ({ ...OUT, url: 'https://a.test/' }) };
+    const tf = task({ profile: P, owner: 'Dot chat', tabs: () => [front] });
+    tf.step('Opening a.test');
+    assert.equal(list(P).find(x => x.id === tf.id).step, 'Opening a.test', 'the live step line');
+    for (const i of [{ type: 'mouseMove' }, { type: 'keyDown', modifiers: ['meta'] }, { type: 'mouseUp' }]) assert.equal(onOwnerInput(41, i, P), false, i.type);
+    assert.equal(onOwnerInput(42, { type: 'mouseDown' }, P), false, 'another tab');
+    assert.equal(onOwnerInput(41, { type: 'mouseDown' }, Q), false, 'another profile');
+    activated.length = 0;
+    assert.equal(onOwnerInput(41, { type: 'mouseWheel' }, P), true);
+    await tick0(10);
+    const vf = list(P).find(x => x.id === tf.id);
+    assert.deepEqual([vf.state, vf.mode, vf.why, vf.auto, vf.tabs], ['paused', 'pause', 'owner', true, [41]]);
+    assert.deepEqual(activated, [], 'the tab is already on screen');
+    assert.equal(onOwnerInput(41, { type: 'mouseDown' }, P), false, 'already paused');
+    await handBack(P, { taskId: tf.id });
+    assert.equal(list(P).find(x => x.id === tf.id).auto, undefined, 'hand back clears it');
+    assert.deepEqual(watch(P, tf.id, true).error, 'not-found', 'a front-screen task has nothing to watch');
+    const peeks = [];
+    _setEnv({ ghostOf: () => ({ peek: (id, on) => { peeks.push([id, on]); return { ok: true, peek: on ? id : null }; } }) });
+    const tg = task({ profile: P, owner: 'Dot chat', tabs: () => [fakePage(60, u => ({ ...OUT, url: u }))] });
+    assert.deepEqual(watch(P, tg.id, true), { ok: true, watching: 60 });
+    assert.equal(tg.state(), 'running', 'watching never pauses');
+    assert.deepEqual(watch(P, null, false), { ok: true, watching: null });
+    assert.deepEqual(peeks, [[60, true], [null, false]]);
+    tf.end(); tg.end();
     delete ctx.notify;
     clearInterval(drainTimer); drainTimer = null;
     console.log('takeover self-check ok');

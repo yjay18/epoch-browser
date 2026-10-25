@@ -3524,3 +3524,73 @@ sign opens it), the full flight with the door step and `done()` inside 10 s, `/h
 for both slots. The suites before 5f choose Road first (they test its own APIs). `shot.js` adds `58-start-page`,
 `59-start-page-hover`, `60-transition-fly`, `61-transition-door`, `62-dashboard-handoff`, `63-settings-startpage`
 (68 PNGs); its earlier scenes keep Road.
+
+## 25. Front screen first (overrides sections 16.2, 16.4, 17.6 and 21.1 where they differ)
+
+The owner's decisions after the first packaged run: "open youtube" opened about five ghost tabs that vanished, and the
+bar's **See** (which pauses) read as "show me what the agent does". No new dependency, shortcut or protected-file change.
+
+### 25.1 Where Dot's agent works
+
+- **Chat, Ask mode and `/do` act on the visible browser** (`agent.frontTabs`): the tab active at Send / at the start
+  of the run (a Dot page, never driven, gets a new visible tab), and `new_tab` opens a visible tab and activates it. The
+  start page, a new tab or a blank tab is reused; a tab of the task (or the current one) already showing the URL is
+  activated instead of opening another; at most 4 new visible tabs per task. `tabs.pageFor` handles carry `tabId`
+  and follow the start page's view swap (navigating away from a plugin home view goes through `navigate`, then waits).
+- **Ghost tabs only when asked**: the chat composer's **Background** switch (`chat:send {background}`, saved per chat,
+  off for a new chat), `agent:do {background:true}` / `dot.agent.do(goal, lab, background)`, the goal words
+  `in the background` / `in|use|with background|ghost tabs` (`agent.BACKGROUND`), or the browsing skill's
+  `use_background {reason}` action: a prompt card `kind:'background'` ("Work in background tabs? <reason>", Yes / No,
+  safe No), mirrored into the chat. Only a Yes switches the task to ghosts (later `new_tab`s); a No is final.
+- **Ghosts stay the mechanism** for plugins, AI widgets, `/watch`, MCP outside agents and price lookups (unchanged).
+  No setting or default selects a swarm mode (not built).
+- **End of a background task** (`settleGhosts`): its ghosts close with a one-line note (chat: the reply's `note`,
+  `/do`: an info log line); when it finished with two or more web pages open, a card `kind:'ghosts'`
+  (`Keep these tabs` / `Close them`, safe close, mirrored into the chat) turns them into normal tabs on Keep.
+- The browsing skill's instructions now say front screen first; `use_background` joins `skill-format.APIS`.
+
+### 25.2 Simple commands are instant
+
+`agent.quickIntent(text)` (pure) recognises `open|go to|visit|… <site>`, `… <name> dashboard`, `open settings`,
+`open a new tab` and `search (for)|google|look up <words>`, with an optional `in a new tab` / `here`. `agent.quick`
+runs it with no model call and no key: a bare name resolves to the owner's visited host of exactly that name, else
+`<name>.com`; a search uses the profile's engine; a dashboard opens through `dashboards.open` (the owner's own
+dashboard wins over a site of the same name). Tab rule: reuse the active tab when it is the start page, a new tab or
+blank, or with `here`; otherwise a new visible tab that comes to the front; the page already shown is never reopened
+("Already on …"). `/do`, chat and Ask (`chat:bar`) try it first; the chat reply is the one line, `instant: true`, $0.
+
+### 25.3 Takeover on the front screen
+
+- tabs' `input-event` hook (`onInput`) → `takeover.onOwnerInput(tabId, input, P)`: a mouse-down, wheel, scroll
+  gesture, touch or key-down (not with ⌘/Ctrl) in a visible tab a running Dot task uses pauses it exactly as Pause
+  does (`why:'owner'`, `front:false`, `TaskView.auto`). The agent's own actions are scripted and never input events.
+- The bar: `#pause` and `#see` are now the items of one **Take over** button's menu (`#takeOver`, `#takeOverMenu`,
+  an overlay; "Pause the agent", "Show the agent what I do"); `#working` shows the leading task's step; `#watch`
+  ("Watch" / "Stop watching") peeks a running background task's ghost without pausing (`takeover:watch {taskId, on}`,
+  shell and chat). The paused strip reads `Paused · you’re driving · <owner>` (See: `Paused · <owner> sees what you do`).
+- `TaskView` adds `step` (set by `tk.step(text)`, the live words "Opening youtube.com", "Reading x.com", "Clicking
+  Next page") and `auto`. The chat page gets `takeover:update` and `dotChat.takeover.{list, handBack, watch}`; a
+  streaming reply carries its `taskId` and shows the step line, or **Paused · you’re driving** with **Hand back**.
+- The lab panel's task row says the same: **Pause the agent** / **Show the agent what I do**.
+- The composer row is model, Lab, Background, Files, @page, Send; in the 400 px docked panel Files shows only with Lab
+  on (it is the lab's workspace; `/files` still opens it), so the model button keeps room beside Background.
+
+### 25.4 Ghost thumbnails
+
+A ghost view hidden with `setVisible(false)` has no display surface, so in the packaged app `capturePage` failed
+("Current display surface not available") and every card said "No preview"; only the test modes' offscreen views
+painted. While a profile's ghost panel is the tab on screen, each ghost is shown at the bottom of the window stack
+(`addChildView(view, 0)`) under the panel's opaque view, so it paints; it is hidden again when the panel is not on
+screen. Captures time out after 3 s and retry briefly; until a picture arrives the card names the page's host.
+The panel's Peek is now **Watch** (on the picture); its See is **Show what I do**.
+
+### 25.5 Verification
+
+`node agent.js --selftest` adds sections 48–50 (instant commands and the tab rule, the front-screen loop, Background
+only after Yes, Keep these tabs, step words); `node takeover.js` adds owner-input pauses and Watch; the pass-5c round-two
+check covers chat browsing on the visible page and with Background. `test/e2e6.js` (after 5f) drives the real app with a
+local fake streaming model: instant commands on the start page and from a web page, `in a new tab`, search, `/do`;
+live step lines in chat and bar; the Take over menu; a scroll in the agent's tab pausing it with Hand back in chat and
+bar; Background with Watch; ghost thumbnails painted under the panel; the agent's card with ghosts only after Yes and
+Keep these tabs. Earlier ghost-path e2e checks now pass `background`. `shot.js` adds `64-chat-steps`, `65-chat-paused`,
+`66-takeover-menu`, `67-background-watch` and `68-background-ask` (73 PNGs).

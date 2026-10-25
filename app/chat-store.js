@@ -148,11 +148,12 @@ function clean(c) {
     for (const k of ['provider', 'model', 'paused', 'error']) if (typeof m[k] === 'string') x[k] = m[k].slice(0, 300);
     for (const k of ['inTokens', 'outTokens']) if (num(m[k]) !== undefined) x[k] = num(m[k]);
     if (num(m.usd) !== undefined) x.usd = m.usd;
-    for (const k of ['est', 'free', 'plan', 'stopped', 'cut']) if (m[k] === true) x[k] = true; // plan: a subscription covered it (pass 4.6)
+    for (const k of ['est', 'free', 'plan', 'stopped', 'cut', 'instant']) if (m[k] === true) x[k] = true; // plan: a subscription covered it (pass 4.6)
+    if (typeof m.note === 'string') x.note = m.note.slice(0, 200);
     messages.push(x);
   }
   return { id: c.id, title: short(c.title, MAX_TITLE) || 'chat', at: num(c.at) || 0, createdAt: num(c.createdAt) || num(c.at) || 0,
-    ...(c.lab===true?{lab:true}:{}),provider: short(c.provider, 60), model: short(c.model, 200), messages };
+    ...(c.lab===true?{lab:true}:{}),...(c.background===true?{background:true}:{}),provider: short(c.provider, 60), model: short(c.model, 200), messages };
 }
 
 const chatUsd = c => c.messages.reduce((s, m) => s + (Number.isFinite(m.usd) ? m.usd : 0), 0);
@@ -386,7 +387,7 @@ function create(c = {}) {
     return persist();
   }
 
-  const summary = c => ({ ...(c.lab?{lab:true}:{}),id: c.id, title: c.title, at: c.at, provider: c.provider, model: c.model, usd: chatUsd(c), spend: chatSpend(c),
+  const summary = c => ({ ...(c.lab?{lab:true}:{}),...(c.background?{background:true}:{}),id: c.id, title: c.title, at: c.at, provider: c.provider, model: c.model, usd: chatUsd(c), spend: chatSpend(c),
     count: c.messages.length, streaming: streams.has(c.id) });
 
   /** Summaries, newest first; query matches the title or any message text (case-insensitive). */
@@ -509,6 +510,35 @@ function create(c = {}) {
    * each piece of the reply, chat:update {kind:'done'}; resolves { ok, chatId, messageId, usd, inTokens, outTokens, total }.
    */
   const skillSessions=new Map();
+  /** One instant turn: the command runs (agent.quick), the reply is its one line. null = not a simple command after all. */
+  async function instant(p, text, nonce) {
+    let chat = null;
+    if (p.chatId != null) {
+      chat = chats.find(c => c.id === p.chatId);
+      if (!chat) return { ok: false, error: 'not-found', message: 'that chat is gone' };
+      if (streams.has(chat.id)) return { ok: false, error: 'busy', message: 'still answering · stop it first' };
+      if (chat.messages.length >= MAX_MSGS - 1) return bad('this chat is full · start a new one');
+    }
+    const r = await require('./agent').quick({ text, profile: prof });
+    if (!r) return null;
+    const now = Date.now(), provider = typeof p.provider === 'string' ? short(p.provider, 60) : '', model = typeof p.model === 'string' ? short(p.model.trim(), 200) : '';
+    if (!chat) {
+      chat = { id: hex(8), title: titleOf(text), at: now, createdAt: now, provider, model, messages: [] };
+      chats.unshift(chat);
+      if (chats.length > MAX_CHATS) chats.length = MAX_CHATS;
+    }
+    if (typeof p.background === 'boolean') chat.background = p.background;
+    const user = { id: 'm' + hex(4), role: 'user', text, at: now };
+    const reply = { id: 'm' + hex(4), role: 'assistant', text: r.ok ? r.summary : '', at: now, usd: 0, instant: true, ...(r.ok ? {} : { error: short(r.message || 'that did not work', 300) }) };
+    chat.messages.push(user, reply);
+    chats = [chat, ...chats.filter(c => c !== chat)];
+    chat.at = now;
+    if (p.fromBar) barChatId = chat.id;
+    emit('chat:update', { kind: 'start', chatId: chat.id, nonce, fromBar: p.fromBar === true, lab: chat.lab === true, title: chat.title, user: pub(user), reply: pub(reply) });
+    persist();
+    emit('chat:update', { kind: 'done', chatId: chat.id, message: pub(reply) });
+    return { ok: r.ok, ...(r.ok ? {} : { error: r.error, message: r.message }), instant: true, chatId: chat.id, messageId: reply.id, usd: 0, inTokens: 0, outTokens: 0, total: chatUsd(chat) };
+  }
   async function send(p) {
     await ready;
     await keysReady();
@@ -516,6 +546,11 @@ function create(c = {}) {
     if (!text) return bad('type a message first');
     if (text.length > MAX_TEXT) return bad('that message is too long (16 000 characters at most)');
     const nonce = typeof p.nonce === 'string' ? p.nonce.slice(0, 40) : '';
+    // a simple command ("open youtube", "search for X") runs at once on the visible browser: no model call, no key needed
+    if (prof && p.lab !== true && !/^\/lab\s/i.test(text) && require('./agent').quickIntent(text)) {
+      const done = await instant(p, text, nonce);
+      if (done) return done;
+    }
     const { sel, err } = choose(
       typeof p.provider === 'string' ? p.provider : '',
       typeof p.model === 'string' ? p.model.trim() : ''
@@ -572,17 +607,20 @@ function create(c = {}) {
             onStop: () => ctrl.abort()
           })
         : null;
+      if (tk) reply.taskId = tk.id; // while it streams: the chat page finds this reply's live step and paused state
       skills = skillSessions.get(chat.id);
       if (!skills) {
         skills = require('./skills').session(prof);
         skillSessions.set(chat.id, skills);
       }
       if (prof) {
+        if (typeof p.background === 'boolean') chat.background = p.background;
         browser = require('./agent').browserTools({
           profile: prof,
           goal: text,
           signal: ctrl.signal,
           tk,
+          background: chat.background === true,
           onStop: () => ctrl.abort(),
           confirm: async req =>
             (await pctx(prof)?.prompt(
@@ -635,6 +673,8 @@ function create(c = {}) {
         nonce,
         fromBar: p.fromBar === true,
         lab: chat.lab === true,
+        background: chat.background === true,
+        ...(tk ? { taskId: tk.id } : {}), // the chat shows this task's live step line and its paused state (takeover:update)
         title: chat.title,
         user: pub(user),
         reply: pub(reply)
@@ -953,8 +993,10 @@ function create(c = {}) {
         emit('chat:update', { kind: 'lab', chatId: chat.id, lab: chat.lab });
       }
       tk?.end();
-      browser?.close();
+      // background tabs close with a one-line note, or the owner may keep them when the turn finished
+      browser?.close({ ok: !reply.error && !reply.stopped && !reply.paused, note: text => { if (reply.streaming) reply.note = text; } });
       delete reply.streaming;
+      delete reply.taskId;
       streams.delete(chat.id);
       chat.at = Date.now();
       persist();
