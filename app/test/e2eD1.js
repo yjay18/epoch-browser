@@ -493,6 +493,11 @@ module.exports = async h => {
       const all = flat(Menu.getApplicationMenu().items), pr = all.find(i => i.label === 'Print…'), sp = all.find(i => i.label === 'Save as PDF…'), ni = all.find(i => i.label === 'New incognito window');
       check('the menu has Print… on ⌘P (the one new shortcut), Save as PDF… and New incognito window without one', !!pr && pr.accelerator === 'CmdOrCtrl+P'
         && !!sp && !sp.accelerator && !!ni && !ni.accelerator, [pr && pr.accelerator, sp && sp.accelerator, ni && ni.accelerator]);
+      const echoNow = () => S(`document.getElementById('echo').textContent`);
+      await S(`document.getElementById('echo').textContent = ''; true`); pr.click();
+      check('⌘P on the start page says so in the bar, as /print does', !!await until(async () => (await echoNow()) === 'Open a web page first', 5000), await echoNow());
+      tabs.activate(Y); const n2 = print._hooks().printed.length; pr.click();
+      check('⌘P on a page prints the active tab', !!await until(() => print._hooks().printed.length === n2 + 1) && print._hooks().printed.at(-1).tabId === Y);
       close(X); close(Y);
     }
 

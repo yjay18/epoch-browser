@@ -345,7 +345,7 @@ back after a relaunch.
   sends as a download still asks first, like any download.
 - **Print** (⌘P, `/print` or the right-click menu of a page) opens the macOS print dialog for the page. **Save as
   PDF…** (the Page menu, `/pdf` or the right-click menu) asks where to save, in Downloads by default, named after the
-  page (an untitled page after its host). On the start page or a Dot page the bar says "nothing to print here".
+  page (an untitled page after its host). On the start page or a Dot page the bar asks for a web page.
 - **Spelling** in web forms uses macOS's own spellchecker: right-click an underlined word for up to five suggestions
   and **Add to dictionary**. Settings › Browsing › **Check spelling in web pages** turns it off.
 
