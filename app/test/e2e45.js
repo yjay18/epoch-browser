@@ -55,15 +55,15 @@ module.exports = async function pass45(h) {
   agent.setProvider({ name: 'fake', available: () => true, async complete(req) { asked.push(req); return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'answer' }] }; } });
   await S(`dot.tabs.activate(${F})`); await loaded(F);
   const html = fs.readFileSync(path.join(APP, 'shell', 'index.html'), 'utf8');
-  check('placeholders read search-first in both rows', html.includes('Search or enter address · / for commands') && html.includes('placeholder="Search or enter address"'));
+  check('the one bar reads search-first, and there is no second field', html.includes('Search or enter address · / for commands') && !html.includes('id="address"'));
   const urlOf = id => (tabs.list().tabs.find(t => t.id === id) || {}).url;
   await S(`run('dot art please')`);
   check('plain text in the command box searches the web, never the agent or chat', !!await until(() => urlOf(F) === 'https://search.test/?q=dot%20art%20please')
     && asked.length === 0 && await S(`document.querySelector('#agent').hidden`) && !mainExports.dockOpen(), { url: urlOf(F), asked: asked.length });
   await S(`run('example.test/page')`);
   check('an address in the command box opens it', !!await until(() => /^https:\/\/example\.test\/page/.test(urlOf(F) || '')), urlOf(F));
-  await S(`(a => { a.focus(); a.value = 'kumquat jam'; a.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })(document.querySelector('#address'))`);
-  check('plain text in the address row searches too', !!await until(() => urlOf(F) === 'https://search.test/?q=kumquat%20jam') && asked.length === 0, urlOf(F));
+  await S(`(a => { a.focus(); a.value = 'kumquat jam'; a.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })(document.querySelector('#cmd'))`);
+  check('Enter on plain text in the bar searches', !!await until(() => urlOf(F) === 'https://search.test/?q=kumquat%20jam') && asked.length === 0, urlOf(F));
   await S(`document.activeElement.blur(); true`);
   await S(`run('/chat')`);
   check('/chat opens the chat panel', !!await until(() => mainExports.dockOpen()));

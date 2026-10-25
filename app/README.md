@@ -1,8 +1,10 @@
-# Dot browser (pass 5c)
+# Dot browser (pass 5d)
 
 A small desktop web browser whose home screen is the dot-art road scene (`../road.html`). It is built on
 Electron, which packages Chromium (Google Chrome's engine) inside a desktop app. The top bar has two rows: the
-space, tabs and address field on top, and a full-width, terminal-style command box below. An optional AI agent can
+space and tabs on top, and one full-width, terminal-style bar below. Idle, the bar shows the page's address (the
+host bright, so a look-alike address stands out); click it and the whole address is selected, so typing replaces it
+with a search, a new address or a `/` command, and a second click places the caret to edit the address. An optional AI agent can
 answer questions about the page you are on (`/ask`, `/tldr`) and carry out small tasks on it (`/do`).
 
 The third pass adds the everyday browser parts: history and address suggestions, find in page, zoom, a page
@@ -59,7 +61,9 @@ Refresh is manual by default or scheduled while the profile window is open. Last
 Local execution has no model charge; the agent's reasoning uses the existing spending/step caps.
 
 The leading bar icon switches **Search** and **Ask**. Search is the default; the mode is saved per profile.
-In Ask, plain words stream a reply in the chat panel. Addresses still open directly and `/` still opens commands.
+In Ask, clicking into the bar gives an empty `Ask Dot…` prompt and plain words stream a reply in the chat panel;
+idle, the bar still shows the address, with the icon in the accent colour. Addresses still open directly and `/`
+still opens commands. ⌘L selects the address in either mode.
 The commands skill can find all browser, dashboard and enabled plugin/skill commands, including hidden start-page
 commands. Changes retain Yes/No cards. Key entry, key clearing and imports are owner-only.
 
@@ -191,12 +195,13 @@ page content, and never the settings page. If the file is missing or damaged, th
 
 ## Browsing
 
-- **Address suggestions.** While you type in the address field, a list hangs below it: what you typed (as an
+- **Address suggestions.** While you type in the bar (Search mode), a list hangs below it: what you typed (as an
   address or a search), up to three open tabs that match, then pages from this space's history. When what you type
   starts a site you have visited (`git` → github.com), that site comes first and is already highlighted, so Enter
-  goes there; ↑ un-highlights it to search for the words instead. ↑ ↓ pick one, Enter opens it, Esc closes the
-  list (a second Esc puts the address back). Text starting with `/` lists commands. After Enter the keyboard goes to
-  the page, so space and the arrow keys scroll it.
+  goes there; ↑ un-highlights it to search for the words instead. ↑ ↓ pick one, Enter opens it, Esc puts the
+  address back and leaves the bar (so does clicking away). Text starting with `/` lists commands instead. A blocked
+  address stays in the bar with the reason beside it, so it can be fixed. After Enter the keyboard goes to the page,
+  so space and the arrow keys scroll it.
 - **Pop-ups.** A page may open a new tab only right after you click or press a key in it, one tab per click. The
   new tab keeps its link to the page that opened it, so "sign in with …" and payment pop-ups work.
 - **Leaving a page with unsaved changes.** If a page asks to keep you (a half-written message), a small macOS sheet
@@ -206,7 +211,7 @@ page content, and never the settings page. If the file is missing or damaged, th
   20 000 pages).
 - **Find in page.** ⌘F turns the command box into a find field with a `3/12` count and ‹ › buttons. Enter goes
   to the next match, Shift+Enter to the previous one, Esc closes it.
-- **Zoom.** ⌘+ ⌘- ⌘0. The zoom is remembered per site; a `110%` badge appears in the address field, and clicking it
+- **Zoom.** ⌘+ ⌘- ⌘0. The zoom is remembered per site; a `110%` badge appears at the right of the bar, and clicking it
   resets to 100 %.
 - **Right-click menu.** Open link in new tab, copy link, save image (asks first, like any download), copy, paste
   and inspect element, showing only what applies.
@@ -243,7 +248,7 @@ page content, and never the settings page. If the file is missing or damaged, th
 
 A bundled list of about 300 ad and tracker hosts (in `data/blocklist.txt`, never fetched from the network) is
 blocked on every page. A site's own requests are never blocked, and the list leaves out content networks, sign-in,
-payment and captcha hosts. The address field shows `⦸ 12` when something was blocked on the page; clicking it, or
+payment and captcha hosts. The bar shows `⦸ 12` when something was blocked on the page; clicking it, or
 `/block`, turns blocking off for that site (and reloads); again turns it back on. Settings can switch blocking off
 everywhere and list the exceptions; while it is off everywhere, `/block` says so instead of changing anything.
 
@@ -289,8 +294,8 @@ local theme/CSS edits still reload. Package format, limits and the exact securit
 
 ## Turn on the AI
 
-The AI uses API keys only (no command-line AI tools are run). It has two modes; the bar shows which one is on
-(`Free` or `Paid` at the right of the command box), and `/mode free` or `/mode paid` switches.
+The AI uses API keys only (no command-line AI tools are run). It has two modes, set in Settings › AI (`/mode free` or
+`/mode paid` also switches); in Free mode a quiet `Free` label sits beside the spend at the right of the bar.
 
 - **Free** (the default) uses only free-tier providers with your own free keys, and only free models. Every cost
   shows `$0`. When a free tier is busy the answer says so politely (`Groq is rate-limiting the free tier · try again
@@ -345,18 +350,36 @@ call stays a manageable size.
 | a preset (openai, openrouter, deepseek, opencode, commandcode, gemini, groq, cerebras, mistral, ollama) | `/model <preset> <model>` |
 | any OpenAI-compatible server | `/model openai-compatible <model> <base URL>` |
 
-If you paste something that looks like a key into the address field or the command box, it is dropped on the spot
-and the bar says `that looks like an API key · use /key`.
+If you paste something that looks like a key into the bar, it is dropped on the spot and the bar says
+`that looks like an API key · use /key`.
+
+**Importing keys from a file.** Settings › AI › **Import keys from a file…** reads a `.env` file you pick (lines like
+`ANTHROPIC_API_KEY=…`; also `OPENCODE_API_KEY`, `COMMANDCODE_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`,
+`DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY` or `GOOGLE_API_KEY`, `CEREBRAS_API_KEY`; other
+names are ignored). A card in the bar names the providers it found and asks first; Import saves each key exactly as
+if you had typed it in Settings (encrypted with your Mac's keychain, shared by every profile) and fetches their model
+lists. The file is never changed, and a value is never shown, logged or sent anywhere else. A file over 64 KB, or one
+that is not `NAME=value` lines, is refused. The same works on the running app from a terminal:
+
+```sh
+open -n -a Dot --args --import-keys ~/.config/dot/test-keys.env   # -n: hand it to the Dot that is already open
+```
 
 ## Chat
 
-`/chat` or the speech-bubble icon at the right of the address field opens a chat **beside the page**. `expand` turns
+`/chat` or the speech-bubble icon at the right of the tabs opens a chat **beside the page**. `expand` turns
 it into a full chat tab (`dot://chat`) with your past chats on the left (search, rename, delete). Replies stream in,
 are shown as formatted text (lists, bold, links, code blocks with a copy button; never raw HTML), and each one shows
 its tokens and cost. The total for the chat is pinned at the top; it adds up each message at its own model's prices,
 so switching models mid-chat stays correct. Nothing from your tabs is sent unless you ask: `@page` adds the page
 beside the chat (in the chat tab, the last web page you looked at), `@tab 2` or `@2` or `@github` adds another tab.
 Chats are saved encrypted and deleted after 7 days; settings can change that to 1 day, 30 days, forever or never save.
+
+Under the message box sits one row: the **model button**, Lab, Files, `@page` and Send. The button names the current
+model and its provider; click it (or press ↓ on it) for a menu of the providers that have a key, each showing its
+models when you point at it or press → (recommended first, a search box when the list is long; free ones say
+"free"). Pick one and the menu closes. Free or Paid comes from Settings › AI (or `/mode`); with no key yet the button
+reads **Add a key** and opens Settings › AI.
 
 ## Ghost tabs
 
@@ -455,7 +478,7 @@ closes.
 | `/do <task>` | let the agent do a task, in a ghost tab that starts on the current page (`use this tab` keeps it in yours) |
 | `/key`, `/key clear` | add, replace or remove the key for the current provider · the shared one (every profile's) unless this profile has its own; the bar says which |
 
-Plain text in either row (the address field or the command box) opens an address or searches the web, never the
+Plain text in the bar (Search mode) opens an address or searches the web, never the
 chat or the agent: the chat opens with `/chat` or the chat icon, the agent with `/ask`, `/do` or `/tldr`. The
 home-screen commands come from the page itself (`window.dotState()`). Its dashboards (`/work`, `/personal`,
 `/studio`, `/home`) are always in the menu; the rest stay hidden until you turn on **Show in bar** (Settings › Start
@@ -481,13 +504,13 @@ data, and before signing in with a saved login. Password, one-time-code and paym
 **Stopping.** While `/ask`, `/do` or `/tldr` runs, `stop esc` replaces the `/` hint. Click it or press Esc.
 
 **Esc** does the first thing that applies: leave the `/key` field, answer a download or permission card with its
-safe choice, close find, close the address suggestions, close the menu, close a list, decline an agent card, stop a
+safe choice, close find, put the address back in a bar you were typing in, close the menu, close a list, decline an agent card, stop a
 running agent, close the agent panel, leave the focused field.
 
-**Keyboard:** ⌘T new tab, ⌘W close tab, ⌘⇧T reopen closed tab, ⌘L address field, ⌘R reload, ⌘F find,
+**Keyboard:** ⌘T new tab, ⌘W close tab, ⌘⇧T reopen closed tab, ⌘L select the address, ⌘R reload, ⌘F find,
 ⌘D bookmark, ⌘+ ⌘- ⌘0 zoom, ⌘⌥I developer tools. No others.
 
-The address field takes URLs, `localhost:4173`, bare domains such as `example.com`, or search words (the engine
+The bar takes URLs, `localhost:4173`, bare domains such as `example.com`, or search words (the engine
 from settings). Only http, https and files inside this project folder can open.
 
 ## Checks

@@ -98,9 +98,11 @@ module.exports = async function pass46(h) {
     const fmeta = await until(() => D(`(n => n && !S.live ? n.textContent : null)(document.querySelector('.msg.ai .meta'))`));
     check('a free model\'s reply: "free", never a price', fr.ok && fr.free === true && fr.usd === 0 && / · free$/.test(fmeta) && !/\$/.test(fmeta)
       && (await D(`document.querySelector('#spend').textContent`)) === 'Free', { fr, fmeta });
-    const opts = await D(`(async () => { await loadModels(); selectModel('opencode', 'beam-free'); return [...document.querySelectorAll('#model option')].map(o => o.textContent); })()`);
-    check('the chat picker: free models read "free" only; an unknown price is marked estimated', opts.includes('beam-free  ·  free')
-      && opts.some(t => /^plain-model {2}· {2}≈\$[\d.]+\/\$[\d.]+ estimated$/.test(t)), opts);
+    const opts = await D(`(async () => { await loadModels(); selectModel('opencode', 'beam-free'); openMenu(); showProvider('opencode');
+      const rows = [...document.querySelectorAll('#modelPane li[data-k=m]')].map(li => li.querySelector('.t').textContent + ' · ' + (li.querySelector('.tag')?.textContent || '') + ' · ' + li.title);
+      closeMenu(); return rows; })()`);
+    check('the chat picker: free models read "free" only; an unknown price is marked estimated', opts.some(t => t.startsWith('beam-free · free · ') && !t.includes('$'))
+      && opts.some(t => /^plain-model · ≈\$[\d.]+\/\$[\d.]+ · .* estimated per 1M tokens/.test(t)), opts);
     const rows = await I(`(async () => { await loadProviders(); const d = [...document.querySelectorAll('#provList details')].find(x => x.querySelector('summary .label').textContent === 'OpenCode');
       d.open = true; await new Promise(r => setTimeout(r, 50));
       return [...d.querySelectorAll('.model')].map(li => ({ id: li.querySelector('.mid').textContent, free: !!li.querySelector('.badge.free'), price: li.querySelector('.price')?.textContent || '', src: li.querySelector('.src')?.textContent || '' })); })()`);

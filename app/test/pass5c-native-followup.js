@@ -129,6 +129,7 @@ module.exports = async ({ P, check }) => {
     FIND_PH: 'Find in page',
     keyPh: 'Key',
     cmd: {},
+    echoEl: {},
     keyEl: {},
     findEl: {},
     term: { classList: { add: v => classes.add(v), remove: v => classes.delete(v) } },
@@ -149,12 +150,12 @@ module.exports = async ({ P, check }) => {
   vm.runInContext(feedback, state);
   state.echo('Done');
   check(
-    classes.has('echo') && state.cmd.placeholder === 'Done' && !state.askMode,
-    'temporary feedback can replace the Search placeholder without changing mode'
+    classes.has('echo') && state.cmd.placeholder === 'Done' && state.echoEl.textContent === 'Done' && !state.askMode,
+    'temporary feedback can replace the Search placeholder without changing mode (and shows beside an address)'
   );
   expiry();
   check(
-    !classes.has('echo') && state.cmd.placeholder === state.PLACEHOLDER,
+    !classes.has('echo') && state.cmd.placeholder === state.PLACEHOLDER && state.echoEl.textContent === '',
     'Search default is inspected after normal feedback expiry'
   );
   state.askMode = true;

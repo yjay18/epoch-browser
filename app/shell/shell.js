@@ -14,14 +14,14 @@ function el(tag, cls, text) {
 // Every dot call should resolve to a Result; this also covers a handler or preload method main never registered.
 const call = p => Promise.resolve(p).then(r => r || { ok: false, error: 'internal' }, () => ({ ok: false, error: 'internal' }));
 
-const bar = $('.bar'), tabsEl = $('#tabs'), address = $('#address'), urlBox = $('.url'), cmd = $('#cmd'), term = $('#term'), menu = $('#menu');
+const bar = $('.bar'), tabsEl = $('#tabs'), cmd = $('#cmd'), urlView = $('#urlView'), echoEl = $('#echo'), term = $('#term'), menu = $('#menu');
 const keyEl = $('#key'), stopBtn = $('#stop');
 const panel = $('#agent'), agentQ = $('#agentQ'), agentLog = $('#agentLog'), agentOut = $('#agentOut'), confirmEl = $('#confirm');
 const spaceBtn = $('#space'), blockedBtn = $('#blocked'), zoomBtn = $('#zoom'), suggest = $('#suggest');
 const findEl = $('#find'), findTools = $('#findTools'), findCount = $('#findCount');
 const promptEl = $('#prompt'), promptText = $('#promptText'), promptChoices = $('#promptChoices'), promptMore = $('#promptMore');
 const dlChip = $('#dl'), list = $('#list'), listTitle = $('#listTitle'), listItems = $('#listItems'), listFoot = $('#listFoot');
-const chatBtn = $('#chat'), ghostsBtn = $('#ghosts'), modeBtn = $('#mode'), spendBtn = $('#spend'), bmEl = $('#bookmarks');
+const chatBtn = $('#chat'), ghostsBtn = $('#ghosts'), modeTag = $('#mode'), spendBtn = $('#spend'), bmEl = $('#bookmarks');
 const profileBtn = $('#profile'), profileMenu = $('#profileMenu'), startBtn = $('#startpage'), startPanel = $('#startPanel'), startBody = $('#startBody');
 const pauseBtn = $('#pause'), seeBtn = $('#see'), agentPauseBtn = $('#agentPause'), tkText = $('#takeoverText'), handNote = $('#handNote');
 const keepTabBtn = $('#keepTab'), handBackBtn = $('#handBack'), showTabBtn = $('#showTab');
@@ -83,9 +83,11 @@ function setAskMode(on, save = true) {
   barMode.querySelector('use').setAttribute('href', askMode ? '#g-chat' : '#g-search');
   unecho();
 }
+barMode.addEventListener('mousedown', e => e.preventDefault());   // the bar keeps focus (and its text) while the mode flips
 barMode.onclick = () => {
   setAskMode(!askMode);
-  cmd.focus();
+  cmd.value = askMode ? '' : barText();   // Ask: an empty prompt; Search: the address, selected
+  if (document.activeElement === cmd) enterBar(); else cmd.focus();
 };
 // Explicit addresses stay navigation in either mode. Words and sentences are Ask input only in Ask mode.
 const typedAddress = text =>
@@ -103,11 +105,12 @@ function echo(text, ms = 2200) {
   clearTimeout(echoTimer); unecho();
   if (paused.length && !shownPrompt) { tkEcho = true; tkText.textContent = sentence(text); }
   else (keyMode ? keyEl : findMode ? findEl : cmd).placeholder = sentence(text);
+  if (!keyMode && !findMode) echoEl.textContent = sentence(text);   // shown instead while the field holds an address or words
   term.classList.add('echo');
   echoTimer = setTimeout(unecho, ms);
 }
 function unecho() {
-  cmd.placeholder = askMode ? 'Ask Dot…' : PLACEHOLDER; keyEl.placeholder = keyPh; findEl.placeholder = FIND_PH; term.classList.remove('echo');
+  cmd.placeholder = askMode ? 'Ask Dot…' : PLACEHOLDER; keyEl.placeholder = keyPh; findEl.placeholder = FIND_PH; term.classList.remove('echo'); echoEl.textContent = '';
   if (tkEcho) { tkEcho = false; renderTakeover(); }
 }
 
@@ -170,13 +173,28 @@ tabsEl.addEventListener('keydown', e => {
 });
 function newTab() { call(dot.tabs.new()).then(() => focusCmd()); }
 
-// ---------- row 1: space, navigation, address ----------
+// ---------- row 1: space and navigation; the page's address lives in the bar (row 2) ----------
 let shown = { id: 0, url: '' }, submitted = false, freshClick = false;
-function restoreAddress() { const t = active(); shown = { id: t?.id || 0, url: t?.url || '' }; address.value = shown.url; }
+// What the idle bar shows: a web page's full URL, a Dot page's dot:// name; the start page and new tabs nothing (the placeholder).
+const barText = () => { const t = active(); return !t || t.isHome || !t.url || t.url === 'dot://home' ? '' : t.url; };
+// The idle address in three tones: scheme (and any user@ part) and path muted, host bright. Text nodes only.
+// leaving: called on the way out of the field (focus may not have moved yet)
+function paintUrl(leaving = false) {
+  const idle = (leaving || document.activeElement !== cmd) && !!cmd.value && cmd.value === barText();
+  term.classList.toggle('url-idle', idle);
+  if (!idle) return urlView.replaceChildren();
+  let u = null; try { u = new URL(cmd.value); } catch {}
+  const line = el('span');
+  if (u && /^https?:$/.test(u.protocol) && u.href === cmd.value) {
+    const who = u.username ? u.username + (u.password ? ':' + u.password : '') + '@' : '';
+    line.append(u.protocol + '//' + who, el('span', 'h', u.host), u.pathname + u.search + u.hash);
+  } else line.append(el('span', /^dot:\/\//.test(cmd.value) ? 'i' : '', cmd.value));
+  urlView.replaceChildren(line);
+}
+function restoreBar(leaving) { const t = active(); shown = { id: t?.id || 0, url: t?.url || '' }; cmd.value = barText(); paintUrl(leaving); }
 function renderNav() {
   const t = active();
   $('#back').disabled = !t?.canGoBack; $('#forward').disabled = !t?.canGoForward; $('#reload').disabled = !t;
-  urlBox.classList.toggle('busy', !!t?.loading); urlBox.classList.toggle('home', !!t?.isHome); urlBox.classList.toggle('err', !!t?.error);
   bar.classList.toggle('loading', !!t?.loading);   // the dotted hairline sweeps while the active tab loads
   spaceBtn.textContent = spaceLabel || labelOf(space); spaceBtn.classList.toggle('away', space !== 'home');
   const b = t?.blocked > 0 ? t.blocked : 0;
@@ -187,35 +205,8 @@ function renderNav() {
   if (z !== 100) zoomBtn.textContent = z + '%';
   // Never overwrite while focused; otherwise only when the tab or its URL changed, so a just-typed address
   // is not flashed back to the old URL by did-start-loading.
-  if (document.activeElement !== address && (t?.id !== shown.id || t?.url !== shown.url)) restoreAddress();
+  if (document.activeElement !== cmd && (t?.id !== shown.id || t?.url !== shown.url)) restoreBar();
 }
-// The field was a <label>; a press on its padding or LED still focuses the address.
-urlBox.addEventListener('mousedown', e => { if (e.target === urlBox || e.target.classList.contains('led')) { e.preventDefault(); address.focus(); } });
-address.addEventListener('focus', () => address.select());
-address.addEventListener('mousedown', () => { freshClick = document.activeElement !== address; });
-address.addEventListener('mouseup', e => { if (freshClick) { e.preventDefault(); address.select(); freshClick = false; } });
-address.addEventListener('input', updateSuggest);
-address.addEventListener('keydown', async e => {
-  if (e.key === 'Escape') { if (suggest.hidden) restoreAddress(); return; }   // then the global Esc ladder runs
-  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && sugItems.length) {
-    e.preventDefault();
-    const n = sugItems.length;   // -1 = no highlight: Enter does what the typed text says
-    sugSel = e.key === 'ArrowDown' ? (sugSel + 1 >= n ? -1 : sugSel + 1) : (sugSel < 0 ? n - 1 : sugSel - 1);
-    renderSuggest(); $('#sug' + sugSel)?.scrollIntoView({ block: 'nearest' });
-    return;
-  }
-  if (e.key !== 'Enter' || e.isComposing) return;
-  e.preventDefault();
-  const pick = sugSel >= 0 ? sugItems[sugSel] : null;
-  closeSuggest();
-  if (pick) return openSuggestion(pick);
-  const v = address.value.trim();
-  if (KEYISH.test(v)) { restoreAddress(); address.blur(); return echo(ERR['key-in-text'], 4000); }
-  if (v.startsWith('/')) { restoreAddress(); address.blur(); return run(v); }
-  submitted = true;
-  if (await go(v)) address.blur(); else submitted = false;   // keep focus on a blocked address so it can be fixed
-});
-address.addEventListener('blur', () => { closeSuggest(); if (!submitted) restoreAddress(); submitted = false; });
 $('#back').onclick = () => call(dot.nav.back());
 $('#forward').onclick = () => call(dot.nav.forward());
 $('#reload').onclick = () => call(dot.nav.reload());
@@ -230,9 +221,72 @@ async function go(input) {
   return r.ok;
 }
 
-// ---------- omnibox: suggestions under the address field ----------
-const KIND = { url: 'Open', search: 'Web', tab: 'Tab', bookmark: 'Bookmark', history: 'History' };   // main's kinds; 'command' is the shell's own
+// ---------- the bar: focus, select, type, submit ----------
+// Focus: Search mode selects the whole address (typing replaces it); Ask mode starts an empty "Ask Dot…" prompt.
+function enterBar() {
+  term.classList.remove('url-idle'); urlView.replaceChildren();
+  if (askMode && cmd.value === barText()) cmd.value = '';
+  else if (!askMode && !cmd.value) cmd.value = barText();
+  cmd.select();
+  closeSuggest(); sel = 0; renderMenu();
+}
+// ⌘L (Open location): the address, selected, in either mode
+function focusAddress() {
+  leaveKeyMode(); leaveFind();
+  if (document.activeElement !== cmd) cmd.focus();
+  cmd.value = barText(); cmd.select(); closeSuggest(); closeMenu();
+}
+// A first click selects everything; a second click, with all of it selected, places the caret where it lands.
+cmd.addEventListener('mousedown', () => { freshClick = document.activeElement !== cmd; });
+cmd.addEventListener('mouseup', e => { if (freshClick) { e.preventDefault(); cmd.select(); freshClick = false; } });
+cmd.addEventListener('focus', enterBar);
+cmd.addEventListener('blur', e => {
+  if (!term.contains(e.relatedTarget)) closeMenu();
+  closeSuggest();
+  if (!submitted) restoreBar(true); else paintUrl(true);   // a just-submitted address stays until the page's own URL arrives
+  submitted = false;
+});
+cmd.addEventListener('input', () => { sel = 0; if (term.classList.contains('echo')) unecho(); renderMenu(); updateSuggest(); });
+cmd.addEventListener('keydown', e => {
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && matches.length) {
+    e.preventDefault();
+    sel = (sel + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length;
+    renderMenu(); $('#opt' + sel)?.scrollIntoView({ block: 'nearest' });
+  } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && sugItems.length) {
+    e.preventDefault();
+    const n = sugItems.length;   // -1 = no highlight: Enter does what the typed text says
+    sugSel = e.key === 'ArrowDown' ? (sugSel + 1 >= n ? -1 : sugSel + 1) : (sugSel < 0 ? n - 1 : sugSel - 1);
+    renderSuggest(); $('#sug' + sugSel)?.scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'Enter' && !e.isComposing) {
+    e.preventDefault();
+    const v = cmd.value, pick = matches[sel], sug = !matches.length && sugSel >= 0 ? sugItems[sugSel] : null;
+    closeMenu(); closeSuggest();
+    if (sug) return openSuggestion(sug);
+    submit(v, pick);
+  }
+});
+// Words and addresses keep their text on a refusal (a blocked address stays, so it can be fixed); commands and keys clear it.
+async function submit(v, pick) {
+  const text = v.trim();
+  if (!text || text.startsWith('/') || KEYISH.test(text) || (askMode && !typedAddress(text))) {
+    cmd.value = '';
+    const r = run(v, pick);
+    if (document.activeElement === cmd && !cmd.value) cmd.blur();   // done: the address comes back (a command that wants more text refilled it)
+    return r;
+  }
+  submitted = true;
+  if (await go(text)) cmd.blur(); else submitted = false;
+}
+
+// ---------- omnibox: suggestions under the bar while typing words or an address ----------
+const KIND = { url: 'Open', search: 'Web', tab: 'Tab', bookmark: 'Bookmark', history: 'History' };   // main's kinds
 let sugItems = [], sugSel = -1, sugTimer = 0, sugSeq = 0;
+// one combobox, two lists: the / menu and the suggestions never show together
+function syncCombo() {
+  cmd.setAttribute('aria-expanded', String(!menu.hidden || !suggest.hidden));
+  const id = matches.length ? 'opt' + sel : sugSel >= 0 && sugItems.length ? 'sug' + sugSel : '';
+  if (id) cmd.setAttribute('aria-activedescendant', id); else cmd.removeAttribute('aria-activedescendant');
+}
 function renderSuggest() {
   suggest.replaceChildren(...sugItems.map((s, i) => {
     const li = el('li'); li.id = 'sug' + i; li.dataset.i = i; li.dataset.kind = s.kind;
@@ -241,8 +295,7 @@ function renderSuggest() {
     return li;
   }));
   suggest.hidden = !sugItems.length;
-  address.setAttribute('aria-expanded', String(!suggest.hidden));
-  if (sugSel >= 0 && sugItems.length) address.setAttribute('aria-activedescendant', 'sug' + sugSel); else address.removeAttribute('aria-activedescendant');
+  syncCombo();
   syncOverlay();
 }
 function closeSuggest() {
@@ -252,17 +305,12 @@ function closeSuggest() {
 }
 function updateSuggest() {
   clearTimeout(sugTimer);
-  const text = address.value.trim(), seq = ++sugSeq;
-  if (!text || text.length > 200 || KEYISH.test(text) || document.activeElement !== address) return closeSuggest();
-  if (text.startsWith('/')) {   // the shell's own commands; main is not asked
-    const q = norm(text);
-    if (active()?.isHome) loadHomeCmds();
-    sugItems = commands().filter(x => x.c.startsWith(q)).slice(0, 8).map(x => ({ kind: 'command', title: x.c, url: x.d, cmd: x }));
-    sugSel = -1; return renderSuggest();
-  }
+  const text = cmd.value.trim(), seq = ++sugSeq;
+  // commands have the / menu; Ask words are a question, not a place
+  if (!text || askMode || text.startsWith('/') || text.length > 200 || KEYISH.test(text) || document.activeElement !== cmd) return closeSuggest();
   sugTimer = setTimeout(async () => {
     const r = await call(dot.omni.suggest(text));
-    if (seq !== sugSeq || document.activeElement !== address) return;   // the text changed or the field was left meanwhile
+    if (seq !== sugSeq || document.activeElement !== cmd) return;   // the text changed or the field was left meanwhile
     sugItems = r.ok && Array.isArray(r.items)
       ? r.items.filter(s => s && typeof s.title === 'string' && typeof s.url === 'string' && Object.hasOwn(KIND, s.kind)).slice(0, 8) : [];
     sugSel = sugItems[0]?.complete === true ? 0 : -1;   // a visited site the text starts: Enter opens it (↑ for the typed text)
@@ -270,12 +318,11 @@ function updateSuggest() {
   }, 80);
 }
 async function openSuggestion(s) {
-  if (s.kind === 'command') { restoreAddress(); address.blur(); return run(s.title, s.cmd); }
-  if (s.kind === 'tab' && Number.isInteger(s.tabId)) { address.blur(); return call(dot.tabs.activate(s.tabId)); }
-  address.value = s.url; submitted = true;
-  if (await go(s.url)) address.blur(); else submitted = false;
+  if (s.kind === 'tab' && Number.isInteger(s.tabId)) { cmd.blur(); return call(dot.tabs.activate(s.tabId)); }
+  cmd.value = s.url; submitted = true;
+  if (await go(s.url)) cmd.blur(); else submitted = false;
 }
-suggest.addEventListener('mousedown', e => e.preventDefault());   // keep focus in the address
+suggest.addEventListener('mousedown', e => e.preventDefault());   // keep focus in the bar
 suggest.addEventListener('click', e => {
   const li = e.target.closest('li'); if (!li) return;
   const s = sugItems[+li.dataset.i];
@@ -366,13 +413,12 @@ function renderMenu() {
     return li;
   }), ...(hidden ? [Object.assign(el('li', 'note', hintOf(hidden)), { role: 'option', ariaDisabled: 'true' })] : []));
   menu.hidden = !matches.length && !hidden;
-  cmd.setAttribute('aria-expanded', String(!menu.hidden));
-  if (matches.length) cmd.setAttribute('aria-activedescendant', 'opt' + sel); else cmd.removeAttribute('aria-activedescendant');
+  syncCombo();
   syncOverlay();
 }
 function closeMenu() {
   matches = []; menu.hidden = true; menu.replaceChildren();
-  cmd.setAttribute('aria-expanded', 'false'); cmd.removeAttribute('aria-activedescendant');
+  syncCombo();
   syncOverlay();
 }
 function focusCmd(text) {
@@ -435,25 +481,11 @@ async function homeCommand(c) {
   echo(r.ok ? '✓ ' + c : errText(r));
 }
 
-cmd.addEventListener('input', () => { sel = 0; renderMenu(); });
-cmd.addEventListener('focus', renderMenu);
-cmd.addEventListener('blur', e => { if (!term.contains(e.relatedTarget)) closeMenu(); });
-cmd.addEventListener('keydown', e => {
-  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && matches.length) {
-    e.preventDefault();
-    sel = (sel + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length;
-    renderMenu(); $('#opt' + sel)?.scrollIntoView({ block: 'nearest' });
-  } else if (e.key === 'Enter' && !e.isComposing) {
-    e.preventDefault();
-    const v = cmd.value, pick = matches[sel];
-    cmd.value = ''; closeMenu(); run(v, pick);
-  }
-});
-menu.addEventListener('mousedown', e => e.preventDefault());   // keep focus in the box
+menu.addEventListener('mousedown', e => e.preventDefault());   // keep focus in the bar
 menu.addEventListener('click', e => {
   const li = e.target.closest('li'); if (!li) return;
   const pick = matches[+li.dataset.i];
-  cmd.value = ''; closeMenu(); run(pick.c, pick);
+  closeMenu(); submit(pick.c, pick);
 });
 
 // ---------- browser commands ----------
@@ -555,7 +587,7 @@ async function modelCmd(args = '') {
   openList('model', 'Model · ' + describe(cur), rows, 'No providers', '/model openrouter <model> · /model ollama <model> · /key adds a key');
 }
 
-// ---------- AI mode (free / paid) and Dot's own spend ----------
+// ---------- Dot's own spend, and a quiet "Free" tag (Free/Paid is set in Settings › AI; /mode still works) ----------
 let mode = '', spend = null;   // spend = { today, session } in USD, Dot's own counters
 const keyWarns = new Map();    // host -> our own sentence, this run only (never a key, never main's message)
 const usdOf = v => Math.max(0, typeof v === 'number' ? v : Number(v?.usd) || 0);
@@ -564,14 +596,11 @@ const usdOf = v => Math.max(0, typeof v === 'number' ? v : Number(v?.usd) || 0);
 const { money } = window.spendWords;
 const spendText = v => window.spendWords.spendTag(typeof v === 'number' ? { usd: usdOf(v) } : v || {});
 function renderMeter() {
-  modeBtn.hidden = !mode; modeBtn.textContent = sentence(mode);
-  modeBtn.classList.toggle('warn', keyWarns.size > 0);
-  modeBtn.title = ['AI mode · click to switch', ...keyWarns.values()].join('\n');
   spendBtn.hidden = !spend;
-  if (spend) {
-    spendBtn.textContent = spendText(spend.today);
-    spendBtn.title = `Spent today ${spendText(spend.today)} · this session ${spendText(spend.session)} · /usage`;
-  }
+  spendBtn.classList.toggle('warn', keyWarns.size > 0);   // a key expiring or refused: the row is in /usage
+  if (spend) spendBtn.title = [`Spent today ${spendText(spend.today)} · this session ${spendText(spend.session)} · /usage`, ...keyWarns.values()].join('\n');
+  if (spend) spendBtn.textContent = spendText(spend.today);
+  modeTag.hidden = mode !== 'free' || (!!spend && /^free$/i.test(spendBtn.textContent.trim()));   // never "Free Free"
 }
 function takeUsage(u) {
   if (!u || typeof u !== 'object' || u.today == null) return false;
@@ -605,7 +634,6 @@ function modeCmd(arg = '') {
   const m = arg.toLowerCase();
   return m === 'free' || m === 'paid' ? setMode(m) : echo('The mode is free or paid · /mode free', 3200);
 }
-modeBtn.onclick = () => (listKind === 'mode' ? closeList() : showModes());
 spendBtn.onclick = () => (listKind === 'usage' ? closeList() : showUsage());
 
 // /usage: Dot's own spend counters (no provider-reported usage); plans, caps and the rest live in settings.
@@ -618,7 +646,8 @@ async function showUsage() {
     .sort((a, b) => usdOf(b[1]) - usdOf(a[1])).map(([k, v]) => row(axis + ' ' + k, k, v, 'By ' + axis));
   const rows = [row('today', 'Today', r.today), ...(r.month != null ? [row('month', 'This month', r.month)] : []), row('session', 'This session', r.session),
     ...by('provider', r.byProvider), ...by('feature', r.byFeature),
-    { key: 'settings', title: 'Plans & usage', sub: 'Allowances and caps', open: () => { closeList(); openSettings(); } }];
+    { key: 'settings', title: 'Plans & usage', sub: 'Allowances and caps', open: () => { closeList(); openSettings(); } },
+    ...[...keyWarns].map(([host, text]) => ({ key: 'Warn ' + host, title: host + ' key', sub: text, open: () => { closeList(); openSettings('ai'); } }))];
   openList('usage', 'Usage', rows, '', 'Dot counts its own calls · free mode costs $0');
 }
 
@@ -792,13 +821,13 @@ function openList(kind, title, rows, empty, foot = '') {
   listKind = kind; listTitle.textContent = title; listFoot.textContent = '';
   renderList(rows, empty);
   list.hidden = false;
-  spaceBtn.setAttribute('aria-expanded', String(kind === 'spaces')); modeBtn.setAttribute('aria-expanded', String(kind === 'mode'));
+  spaceBtn.setAttribute('aria-expanded', String(kind === 'spaces')); spendBtn.setAttribute('aria-expanded', String(kind === 'usage'));
   syncOverlay();
 }
 function closeList() {
   if (list.hidden) return;
   listKind = ''; listRows = []; list.hidden = true; listItems.replaceChildren();
-  spaceBtn.setAttribute('aria-expanded', 'false'); modeBtn.setAttribute('aria-expanded', 'false');
+  spaceBtn.setAttribute('aria-expanded', 'false'); spendBtn.setAttribute('aria-expanded', 'false');
   syncOverlay();
 }
 $('#listClose').onclick = closeList;
@@ -1274,7 +1303,7 @@ dot.on('tabs:update', d => {
 });
 dot.on('tab:active', d => { activeId = d?.id ?? activeId; onTabs(); loadMode(); });   // back from settings: the mode may have changed
 dot.on('ui:focus', d => {
-  if (d?.target === 'address') { address.focus(); address.select(); }
+  if (d?.target === 'address') focusAddress();
   else if (d?.target === 'command') focusCmd(d.text);
   else if (d?.target === 'find') enterFind();
 });
@@ -1310,10 +1339,14 @@ function onEscape() {
   if (keyMode) return leaveKeyMode();
   if (shownPrompt) return replyPrompt(shownPrompt, shownPrompt.safe);
   if (findMode) return leaveFind();
+  // in the bar with a list open or the text changed: the address comes back and the bar lets go
+  if (document.activeElement === cmd && (!suggest.hidden || !menu.hidden || cmd.value !== (askMode ? '' : barText()))) {
+    closeSuggest(); closeMenu(); cmd.blur(); return restoreBar(true);
+  }
   if (!suggest.hidden) return closeSuggest();
   if (!profileMenu.hidden) return closeProfileMenu();
   if (!startPanel.hidden) return closeStartPanel();
-  if (!menu.hidden) { cmd.value = ''; return closeMenu(); }
+  if (!menu.hidden) return closeMenu();
   if (!list.hidden) return closeList();
   if (pending) return answer(false);
   if (agentBusy && !paused.length) return stopRun();   // the panel stays open to show "stopped"

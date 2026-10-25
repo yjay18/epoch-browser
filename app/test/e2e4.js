@@ -40,9 +40,9 @@ module.exports = async function pass4(h) {
   // ---------------- Free / Paid, live model lists, refresh only on click, price provenance ----------------
   r = await S(`dot.ai.mode()`);
   check('pass 4: Free mode is the default', r.ok && r.mode === 'free' && providers.mode() === 'free', r);
-  check('the bar shows the mode', await until(() => S(`document.querySelector('#mode').textContent.trim() === 'Free'`)));
+  check('the bar has a quiet Free label, not a mode button', await until(() => S(`(t => t.tagName === 'SPAN' && (!t.hidden || /^free$/i.test(document.querySelector('#spend').textContent.trim())) && t.textContent.trim() === 'Free' && !document.querySelector('.meter #mode[role=button], button#mode'))(document.querySelector('#mode'))`)));
   await S(`run('/mode paid')`);
-  check('/mode paid switches mode and the bar', !!await until(async () => providers.mode() === 'paid' && await S(`document.querySelector('#mode').textContent.trim() === 'Paid'`)));
+  check('/mode paid switches mode and the bar drops the label', !!await until(async () => providers.mode() === 'paid' && await S(`document.querySelector('#mode').hidden`)));
   await S(`run('/mode free')`);
   check('/mode free switches back', !!await until(() => providers.mode() === 'free'));
 
@@ -123,7 +123,7 @@ module.exports = async function pass4(h) {
   await D(`dotChat.ai.mode('paid')`); await until(() => providers.mode() === 'paid');
   await D(`window.__deltas = []; dotChat.on('chat:delta', d => __deltas.push(d.text)); true`);
   await D(`(async () => { await dotChat.ai.setModel('anthropic', 'claude-haiku-5-5'); S.provider = ''; await loadModels(); return true; })()`);
-  check('the picker follows the chosen model', await until(() => D(`document.querySelector('#provider').value === 'anthropic' && currentModel() === 'claude-haiku-5-5'`)));
+  check('the picker follows the chosen model', await until(() => D(`S.provider === 'anthropic' && currentModel() === 'claude-haiku-5-5' && document.querySelector('#modelBtn').title === 'claude-haiku-5-5 · Anthropic'`)));
   await D(`(t => { t.value = 'what is this? reply PONG'; t.dispatchEvent(new Event('input')); document.querySelector('#composer').requestSubmit(); return true; })(document.querySelector('#input'))`);
   check('a reply streams into the panel', !!await until(() => D(`(m => !!m && /PONG/.test(m.textContent))(document.querySelector('.msg.ai .md')) && !S.live && !S.busy`), 8000));
   const firstReq = lastReq();

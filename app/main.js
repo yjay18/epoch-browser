@@ -51,6 +51,18 @@ const SHOT_DIR = SHOT_ARG && !SHOT_ARG.startsWith('-') ? path.resolve(process.cw
 /** --profile=<id>: open that profile's window (17.3.3; tests use it). */
 const profileArg = argv => (argv.find(a => typeof a === 'string' && a.startsWith('--profile=')) || '').slice('--profile='.length) || null;
 const PROFILE_ARG = profileArg(process.argv);
+/** --import-keys <path> (or =<path>): the owner's own .env file to import once. Chromium may reorder a second instance's argv,
+    so the path is the last plain argument after the flag. '' = the flag without a path; null = no flag. */
+function importArg(argv, cwd) {
+  const i = argv.findIndex(a => a === '--import-keys' || (typeof a === 'string' && a.startsWith('--import-keys=')));
+  if (i < 0) return null;
+  let f = argv[i].startsWith('--import-keys=') ? argv[i].slice('--import-keys='.length)
+    : argv.slice(i + 1).filter(a => typeof a === 'string' && a && !a.startsWith('-')).pop();
+  if (!f) return '';
+  if (f === '~' || f.startsWith('~/')) f = path.join(os.homedir(), f.slice(1)); // a quoted ~ the shell did not expand
+  return path.resolve(cwd || process.cwd(), f);
+}
+const IMPORT_ARG = importArg(process.argv);
 const SMOKE_TIMEOUT_MS = 15000;
 const SHOT_TIMEOUT_MS = 260000;
 // --shot renders every view offscreen at 2x: capturePage then needs no visible window, and also works where the
@@ -68,7 +80,7 @@ const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…
 const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'chat:bar', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 const FORBIDDEN = { ok: false, error: 'forbidden' };
-const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins', 'widgets', 'skills']); // settings:open {section}: the settings page scrolls there (#hash)
+const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins', 'widgets', 'skills', 'ai']); // settings:open {section}: the settings page scrolls there (#hash)
 
 // Test modes never touch the real session, keys or cookies: a throwaway profile, set before the app is ready.
 if (SMOKE || SHOT) {
@@ -306,6 +318,42 @@ function focusShell(W, target, text) {
   W.barRevealed = true; layout(W);
   W.shellView.webContents.focus();
   send(W, 'ui:focus', text ? { target, text } : { target });
+}
+
+// ---- one-time key import (Settings › AI "Import keys from a file…", or --import-keys <path>) ----
+// The file is the owner's own; its values go straight into keys.js (encrypted) and nowhere else: not a log, a result, a card.
+const importing = new Set(); // one import card per window at a time
+const andList = l => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] || '');
+async function importKeysFrom(W, file) {
+  if (!alive(W)) return { ok: false, error: 'no-window' };
+  if (typeof file !== 'string' || !file || file.length > 4096) return { ok: false, error: 'bad-input', message: 'no keys file was given' };
+  if (importing.has(W)) return { ok: false, error: 'busy', message: 'an import is already waiting for an answer' };
+  importing.add(W);
+  let r = null;
+  try {
+    r = keys.readEnvFile(file);
+    if (!r.ok) return r;
+    const label = id => (providers.preset(id) || {}).label || id, skipped = r.skipped.map(label);
+    if (!r.found.length) return { ok: false, error: 'bad-input', message: skipped.length ? `no usable key in that file · ${andList(skipped)} did not look like a key` : 'no known API keys in that file' };
+    await W.shellReady;
+    const choice = await prompt(W, { kind: 'key', origin: path.basename(file), text: `import keys for ${andList(r.found.map(x => label(x.preset)))}? They are encrypted with your Mac's keychain`,
+      choices: [{ id: 'import', label: 'Import' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' });
+    if (choice !== 'import') return { ok: false, error: 'cancelled', message: 'nothing was imported' };
+    let saved;
+    try { saved = await keys.importKeys(r.found, W.profile, slotFor); }
+    catch (e) { return { ok: false, error: e && (e.code === 'no-keychain' || e.code === 'locked') ? 'no-keychain' : 'internal', message: e && /Keychain/.test(e.message) ? e.message : 'the keys could not be saved' }; }
+    for (const X of windows.values()) { sendTo(X, 'settings', 'keys:update', {}); sendTo(X, 'chat', 'chat:update', { kind: 'models' }); } // keys are shared
+    return { ok: true, imported: saved.map(label), skipped };
+  } finally { if (r && r.found) r.found.length = 0; importing.delete(W); }
+}
+/** --import-keys: the same card, then one short card saying what happened (there is no page to say it on). */
+async function importFromFlag(W, file) {
+  const r = file ? await importKeysFrom(W, file) : { ok: false, error: 'bad-input', message: 'add the path of a .env file after --import-keys' };
+  if (r.error === 'cancelled' || r.error === 'no-window') return r;
+  const text = r.ok ? `✓ keys saved for ${andList(r.imported)}${r.skipped.length ? ` · skipped ${andList(r.skipped)}` : ''} · the file was left as it was`
+    : `keys not imported · ${r.message || r.error}`;
+  prompt(W, { kind: 'key', origin: 'Dot', text, choices: [{ id: 'ok', label: 'OK' }], safe: 'ok' }).catch(() => {});
+  return r;
 }
 
 /** A macOS notification (cap reached, key expiring, …). Tests never raise real notifications: they are only recorded. */
@@ -564,7 +612,7 @@ function registerIpc() {
       }
     }
     return { ok: true, id };
-  });
+  }, ['shell', 'chat']);
   // pass 4 (16.9): /chat and the bar's chat icon open the side panel beside the page; its "expand" (chat:expand) opens
   // the full dot://chat tab, which then replaces the panel.
   handle('chat:open', (_p, meta) => ({ ok: true, open: setDock(Wof(meta.profile), true) }));
@@ -579,6 +627,15 @@ function registerIpc() {
   handle('chat:toggle', (_p, meta) => { const W = Wof(meta.profile); return { ok: true, open: setDock(W, !W.dockOpen) }; });
   handle('import:open', (_p, meta) => ({ ok: true, id: M(meta).openImport() }), ['shell', 'settings']);
 
+  // Settings › AI: the native picker chooses the file (never a path the page supplies), then the confirm card in the bar
+  handle('keys:import', async (_p, { profile }) => {
+    const W = Wof(profile);
+    if (importing.has(W)) return { ok: false, error: 'busy', message: 'an import is already waiting for an answer' };
+    const { dialog } = require('electron');
+    const r = await dialog.showOpenDialog(W.win, { title: 'Import API keys', buttonLabel: 'Choose', properties: ['openFile', 'showHiddenFiles'] });
+    if (r.canceled || !r.filePaths || !r.filePaths[0]) return { ok: false, error: 'cancelled' };
+    return importKeysFrom(W, r.filePaths[0]);
+  }, 'settings');
   handle('ui:focus-bar', ({ target, text }, { profile }) => { if (!['address','command','find'].includes(target) || text !== undefined && (typeof text !== 'string' || text.length > 200)) return BAD; focusShell(Wof(profile),target,text); return {ok:true}; });
   handle('ui:bar-reveal', ({ open }, { profile }) => { if (typeof open !== 'boolean') return BAD; const W = Wof(profile); W.barRevealed = open; layout(W); return { ok: true }; });
   handle('ui:overlay', ({ open }, meta) => {
@@ -646,10 +703,10 @@ function runSmoke(W) {
       if (!checks.shell) await new Promise(r => setTimeout(r, 50));
     }
     checks.preload = await S("typeof window.dot?.nav?.go === 'function'") === true;
-    // --bar-h matches the bar, and the command box sits in row 2: below the address field, inside the bar
+    // --bar-h matches the bar, and the one bar (address, search, Ask, commands) sits in row 2, below the tabs, inside the bar
     checks.barH = await S(`(() => {
-      const c = document.querySelector('#cmd')?.getBoundingClientRect(), a = document.querySelector('#address')?.getBoundingClientRect();
-      return getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim() === '${W.barH}px'
+      const c = document.querySelector('#cmd')?.getBoundingClientRect(), a = document.querySelector('.row1')?.getBoundingClientRect();
+      return getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim() === '${W.barH}px' && !document.querySelector('#address')
         && !!c && !!a && c.height > 0 && c.top >= a.bottom && c.bottom <= ${W.barH};
     })()`) === true;
     const state = await W.tabs.homeState(W.tabs.homeTab({ create: true }));
@@ -665,7 +722,8 @@ function runShot(W) {
   W.shellReady
     .then(() => require('./shot').run({ win: W.win, shellView: W.shellView, tabs: W.tabs, agent, layout: () => layout(W),
       focusShell: (t, x) => focusShell(W, t, x), stopAgent: () => stopAgent(W), barH: BAR_H, dir: SHOT_DIR,
-      prompt: (req, o) => prompt(W, req, o), setDock: open => setDock(W, open), dockView: () => W.dock, profile: W.profile }))
+      prompt: (req, o) => prompt(W, req, o), setDock: open => setDock(W, open), dockView: () => W.dock, profile: W.profile,
+      importKeys: file => importKeysFrom(W, file) }))
     .then(({ scale, files }) => report({ ok: true, scale, files }), fail);
 }
 
@@ -775,9 +833,9 @@ app.whenReady().then(async () => {
     takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab')]) m.register(ctx);
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
-  app.on('second-instance', (_e, argv) => {
-    const P = profiles.get(profileArg(argv)) || profiles.lastUsed();
-    if (P) profiles.open(P.id).catch(() => {});
+  app.on('second-instance', (_e, argv, cwd) => {
+    const P = profiles.get(profileArg(argv)) || profiles.lastUsed(), file = importArg(argv, cwd);
+    if (P) profiles.open(P.id).then(() => { if (file !== null && Wof(P)) return importFromFlag(Wof(P), file); }).catch(() => {});
   });
   // --profile=<id> when it exists, else the last used; a declined Touch ID falls back to another unlocked profile
   const P = await profiles.launchProfile(PROFILE_ARG);
@@ -788,6 +846,7 @@ app.whenReady().then(async () => {
   first = openWindow(P);
   reportDamaged(first);
   reportMigration(first, mig);
+  if (IMPORT_ARG !== null) importFromFlag(first, IMPORT_ARG).catch(() => {});
   if (SMOKE) runSmoke(first);
   else if (SHOT) runShot(first);
 });
@@ -807,5 +866,6 @@ app.on('window-all-closed', () => app.quit());
 
 // for e2e and shot; nothing else imports main.js
 module.exports = { prompt: (req, o) => prompt(fallbackW(), req, o), promptIn: (P, req, o) => prompt(Wof(P), req, o), notified,
+  importKeys: (P, file) => importFromFlag(Wof(P), file), importArg,
   windowOf: P => Wof(P), firstWindow: () => first, dockView: () => { const W = fallbackW(); return W && W.dock; },
   dockOpen: () => { const W = fallbackW(); return !!W && W.dockOpen; } };

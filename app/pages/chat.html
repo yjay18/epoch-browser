@@ -40,16 +40,20 @@
     <form id="composer" autocomplete="off">
       <ul id="attach" class="attach" aria-label="Attached tabs" hidden></ul>
       <textarea id="input" rows="1" placeholder="Message" aria-label="Message" spellcheck="true"></textarea>
+      <!-- one quiet row: the model button (its menu opens upward: providers with a key, then that provider's models), Lab, Files, @page, Send -->
       <div class="row">
-        <div id="modeSw" class="seg mono" role="radiogroup" aria-label="Free or paid models">
-          <button type="button" role="radio" data-mode="free" aria-checked="true">Free</button>
-          <button type="button" role="radio" data-mode="paid" aria-checked="false">Paid</button>
+        <button id="modelBtn" class="btn small quiet pickbtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="modelMenu"><span class="mn"></span><span class="mp"></span></button>
+        <div id="modelMenu" class="pop" role="dialog" aria-label="Choose a model" hidden>
+          <ul id="provPane" class="pane" role="listbox" aria-label="Providers"></ul>
+          <div class="pane models">
+            <input id="modelFilter" class="field" type="search" placeholder="Search models" aria-label="Search models" spellcheck="false" autocomplete="off" hidden>
+            <ul id="modelPane" role="listbox" aria-label="Models"></ul>
+          </div>
         </div>
-        <select id="provider" class="field pick" aria-label="Provider"></select>
-        <select id="model" class="field pick" aria-label="Model"></select>
-        <input id="other" class="field pick mono" type="text" placeholder="Model ID" aria-label="Model ID" spellcheck="false" hidden>
-        <label class="lab-toggle"><input id="lab" type="checkbox" role="switch">Lab</label><button id="labFiles" class="btn small" type="button">Files</button><span class="grow"></span>
+        <label class="lab-toggle"><input id="lab" type="checkbox" role="switch">Lab</label>
+        <button id="labFiles" class="btn small quiet" type="button">Files</button>
         <button id="addPage" class="btn small quiet" type="button" title="Attach the page you are on">@page</button>
+        <span class="grow"></span>
         <button id="stop" class="btn small" type="button" hidden>Stop</button>
         <button id="send" class="btn small accent" type="submit">Send</button>
       </div>

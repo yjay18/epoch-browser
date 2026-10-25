@@ -3278,3 +3278,77 @@ with a fatal fork/posix_spawn resource diagnostic is `process-limit`; a silent e
 evidence. An ordinary `exit 128` is not blindly relabelled. Classification occurs after the normal repeated tree
 cleanup; the native fork probe requires a released lease and records bounded output for diagnosis. The main
 session’s TCP/unix fixture socket error handlers are preserved, including their ECONNRESET handling.
+
+## 22. Pass 5d: one bar, the chat model button, key import
+
+No new dependency, shortcut, channel name for the bar, or commit. The protected root files are unchanged.
+
+### 22.1 One bar
+
+Row 1 loses the address field (`#address`, `.url`); it keeps ‹ › ↻, the space chip, tabs, +, a drag spacer, ghosts,
+chat and the profile badge. `#cmd` in row 2 is the only text field (combobox for `#menu` and `#suggest`, which now
+both hang from the bar's left edge). `#blocked` and `#zoom` sit inside it, right of the text.
+
+- **Idle** (not focused): `cmd.value` is `barText()` = the active tab's URL; `''` for the start page, new tabs and
+  `dot://home`; `dot://settings` etc. for Dot pages; the failed URL on an error page. `.term.url-idle` makes the field's
+  text transparent and shows `#urlView` over it (CSS anchor positioning on `--bar-text`), built from text nodes: scheme
+  and any `user@` muted, `u.host` bright (punycode as the URL parser gives it), path, query and hash muted.
+- **Focus** (`enterBar`): Search selects the whole URL; Ask clears to the `Ask Dot…` prompt. A first click selects all
+  (mouseup re-selects); a second click places the caret. Typing `/` shows the command menu; other text in Search
+  shows the omnibox (never in Ask). ⌘L (`ui:focus {target:'address'}`, name kept) selects the URL in either mode.
+- **Submit** (`submit`): commands, keys and Ask words clear the field, run, then the bar blurs unless the command
+  refilled it; words and addresses keep their text while `nav:go` runs and stay focused on a refusal (blocked address).
+- **Leave**: Esc with a list open or edited text restores the URL and blurs (then the old Esc ladder); blur restores
+  unless an address was just submitted (kept until the tab's new URL arrives).
+- **Feedback**: `echo()` still writes the placeholder (tests read it) and also `#echo`, shown at the field's right end
+  only while the field holds text, so an address is never hidden by a message.
+- The Ask icon keeps focus on mousedown, flips the mode and sets the value (`''` or the URL).
+- `main.js` smoke checks `#cmd` lies below `.row1` and `#address` is gone. `looks.js` drops `.url` from its roots.
+- Free/Paid is set only in Settings › AI (and `/mode`). `#mode` is now a non-interactive `span.modetag` reading `Free`,
+  shown only in Free mode; the key-expiring/refused warn dot and tooltip moved to `#spend`, and their rows to `/usage`.
+
+### 22.2 Chat composer
+
+Free/Paid, the provider select, the model select and the Model ID field are gone from `pages/chat.*`. One row:
+`#modelBtn` (model id after the last `/`, `· Provider`, ellipsis, full name in `title`), Lab, Files, `@page`, a
+spacer, Send (flush with the input's right edge; `flex-wrap: nowrap`). `#modelMenu` opens upward: `#provPane` lists
+providers with `keySet` (`local`/`free` tags) plus **Add a key…**; hovering, focusing or choosing one fills
+`#modelPane` (Recommended, then All models; `#modelFilter` above 12; free models say `free`, others a tiny
+`$in/$out` per 1M, `≈` for an estimate). Keys: ↓/↑ on the button open; ↑ ↓ Home End move; → into models, ← back;
+Enter/Space choose; Esc closes onto the button; focus leaving or an outside press closes. Choosing sets
+`chat:set-model` and returns focus to the message box. With no keyed non-local provider and no pick the button reads
+**Add a key** and calls `settings:open {section:'ai'}` (now also allowed from the chat page; `ai` added to
+`SECTIONS`). The mode still comes from `chat:models` and `chat:update {kind:'mode'}`, so the chat follows
+Settings › AI (and the bar's `/mode`, which edits the same setting).
+
+### 22.3 Key import
+
+`keys.js`: `ENV_NAMES` (ANTHROPIC, OPENCODE, COMMANDCODE/COMMAND_CODE, OPENAI, OPENROUTER, DEEPSEEK, MISTRAL, GROQ,
+GEMINI/GOOGLE, CEREBRAS → presets), `parseEnv(text)` (blank, `#`, `[export ]NAME=value` with optional quotes and
+inline comments; any other line, control bytes or over 64 KB → `bad-input`; unknown names ignored; empty values
+ignored; a non-key value is `skipped`; last line wins), `readEnvFile(file)` (regular file, ≤ 64 KB by stat and by
+read, strict UTF-8; the buffer is zeroed), `importKeys(found, P, slotFor)` (each slot as `keys:set` would: the shared
+key unless P already overrides that slot, so `onChange` fires and providers refresh model lists, OpenCode probing).
+
+`main.js`: `importKeysFrom(W, file)` reads, then asks with a `kind:'key'` prompt card (`origin` = file name; text
+names providers only; Import / Cancel, safe Cancel, 60 s), saves, sends `keys:update` to settings pages and
+`chat:update {kind:'models'}` to chat pages of every window, and returns `{ok, imported:[labels], skipped:[labels]}`.
+One import per window at a time. `keys:import` (settings only) opens the native file dialog on the window and never
+takes a path from the page. `--import-keys <path>` / `--import-keys=<path>` (`importArg`: the last plain argument
+after the flag, since Chromium may reorder a second instance's argv; `~/` expanded; relative to the caller's cwd)
+works at launch and through `second-instance`; it adds one OK card saying what happened or why not. Values are never
+logged, echoed, returned, put in a card or written outside `keys.bin`; the file is never modified.
+
+### 22.4 Verification
+
+`npm run check` adds the `keys.js` import self-checks and the `#echo` assertion in `test/pass5c-native-followup.js`.
+`test/e2e5d.js` (wired after 5c) covers the idle URL and its overlay geometry, Dot and start-page text, click
+select-all, second-click caret, Esc and blur restore, type-to-search with suggestions, a blocked address kept with
+its reason, `/` from idle, ⌘L in both modes, the Ask icon (empty prompt, idle URL with accent icon, back to Search),
+the composer row at 400 px and in the chat tab, the model menu (keyed providers, hover, pick, remember, keyboard,
+Esc, Free/Paid following Settings, Add a key → Settings › AI), and the import (card wording, picker, Cancel,
+Import, shared scope, settings confirmation, chat refresh, file untouched, oversize/invalid/unknown files, launch
+flag parsing and second-instance forwarding, no value in stdout/stderr, consoles, prompt payloads, IPC results or
+any file in userData). Earlier checks that named `#address`, the chat `<select>`s or `#other` now use the bar and
+the model button. `shot.js` adds `52-bar-idle`, `53-bar-focused`, `54-bar-ask`, `55-model-picker`, `56-key-import`
+(61 PNGs); scene 51 focuses the bar in Ask instead of blanking it.

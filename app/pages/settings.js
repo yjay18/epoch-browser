@@ -578,6 +578,7 @@ function wireAi() {
     if (!r.ok) { fail('ai', r); return; }
     say('ai', `✓ ${labelOf(r.value)} · ${r.value.model || 'no model set yet'}`);
   });
+  $('importKeys').addEventListener('click', importKeys);
   $('warnDays').addEventListener('change', async () => {
     const r = await call(api.ai.keyExpiry('anthropic', { warnDays: Number($('warnDays').value) })); // one global setting; any preset will do
     if (!r.ok) { fail('prov', r); loadWarnDays(); return; }
@@ -764,6 +765,21 @@ async function saveKey(p, input, scope) {
   // main fetches the new key's model list in the background (no pricing lookup); show it once it has landed.
   // shortcut: one delayed re-read, upgrade to a models event if slow providers make it miss
   setTimeout(() => { if (!$('provList').querySelector('input[type=password]:not(:placeholder-shown)')) loadProviders(); }, 4000); // never wipe a key being typed
+}
+/** A .env file, picked in main's own dialog; main asks in the bar first. The page only ever hears provider names. */
+async function importKeys() {
+  const b = $('importKeys');
+  b.disabled = true;
+  say('prov', 'Pick a .env file · then confirm in the bar', 'note');
+  const r = await call(api.keys.importFile());
+  b.disabled = false;
+  if (r.ok) {
+    const names = r.imported.length > 1 ? r.imported.slice(0, -1).join(', ') + ' and ' + r.imported.at(-1) : r.imported[0];
+    say('prov', `✓ keys saved for ${names}${r.skipped && r.skipped.length ? ' · skipped ' + r.skipped.join(', ') : ''} · fetching their models`);
+    renderKey(); loadProviders();
+    setTimeout(() => { if (!$('provList').querySelector('input[type=password]:not(:placeholder-shown)')) loadProviders(); }, 4000); // as after a typed key
+  } else if (r.error === 'cancelled') say('prov', r.message || '');
+  else fail('prov', r);
 }
 async function clearKey(p, scope) {
   const r = await call(api.keys.clear(p.id, scope));
@@ -1098,6 +1114,7 @@ async function start() {
   api.on('settings:changed', ({ key, value } = {}) => { if (RENDER[key]) { S.settings[key] = value; RENDER[key](); } });
   api.on('usage:update', () => loadUsage());
   api.on('key:expiring', () => loadProviders());
+  api.on('keys:update', () => { renderKey(); loadProviders(); });
   api.on('mcp:update', d => renderAgents(d && d.agents));
   api.on('profiles:update', setProfiles);
   api.on('sources:update', d => setSourceState(d && d.sources));

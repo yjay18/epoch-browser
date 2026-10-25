@@ -70,7 +70,9 @@ if (page) {
     keys: {
       status: (provider, scope) => call('keys:status', { ...prov(provider), ...scoped(scope) }),
       set: (key, provider, scope) => call('keys:set', { key: typeof key === 'string' ? key : '', ...prov(provider), ...scoped(scope) }),
-      clear: (provider, scope) => call('keys:clear', { ...prov(provider), ...scoped(scope) })
+      clear: (provider, scope) => call('keys:clear', { ...prov(provider), ...scoped(scope) }),
+      // a .env file the owner picks in main's own file dialog; only provider names ever come back
+      importFile: () => call('keys:import', {})
     },
     // Profiles (17.3.6): metadata only, never a folder. remove() is called only after the page's own two-step confirm.
     profiles: {
@@ -117,7 +119,7 @@ if (page) {
     privacy: { clear: opts => call('privacy:clear', plain(opts)) }
   };
   const EVENTS = page === 'import' ? ['import:update', 'profiles:update']
-    : ['settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'dashboards:update'];
+    : ['settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'keys:update', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'dashboards:update'];
   api.on = (event, cb) => {
     if (!EVENTS.includes(event)) throw new Error('dotInternal.on: unknown event ' + event);
     const handler = (_e, data) => cb(data);

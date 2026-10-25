@@ -103,7 +103,7 @@ async function main() {
 
   // --- shell rendering
   check('shell renders one home tab', await until(() => S(`document.querySelectorAll('.tab').length===1 && document.querySelector('.tab .t').textContent==='Home'`)));
-  check('address shows dot://home', await S(`document.querySelector('#address').value`) === 'dot://home');
+  check('the bar is empty on the start page, with the search placeholder', await S(`(c => c.value === '' && c.placeholder === 'Search or enter address · / for commands' && !document.querySelector('#address'))(document.querySelector('#cmd'))`));
   check('mac class', await S(`document.documentElement.classList.contains('mac')`));
 
   // --- stacked bar: 89 px shell view, tab views start at y=89, the command box is its own full-width row
@@ -113,8 +113,8 @@ async function main() {
   check('shell view is 89 tall', shellH() === BAR_H, shellH());
   check('tab view starts at y=89', tabViews().length > 0 && tabViews().every(v => { const b = v.getBounds(); return b.y === BAR_H && b.height === winH - BAR_H; }), tabViews().map(v => v.getBounds()));
   const geo = await S(`(() => { const r = s => document.querySelector(s).getBoundingClientRect();
-    return { cmdTop: r('#term').top, addrBottom: r('#address').bottom, termW: r('#term').width, termBottom: r('#term').bottom, w: innerWidth }; })()`);
-  check('command box sits below the address field', geo.cmdTop >= geo.addrBottom && geo.termBottom <= BAR_H - 1, geo);
+    return { cmdTop: r('#term').top, rowBottom: r('.row1').bottom, termW: r('#term').width, termBottom: r('#term').bottom, w: innerWidth }; })()`);
+  check('the one bar sits in row 2, below the tabs', geo.cmdTop >= geo.rowBottom && geo.termBottom <= BAR_H - 1, geo);
   check('command box is >= 90% of the window width', geo.termW >= 0.9 * winW, geo);
   const fonts = await until(() => S(`document.fonts.ready.then(()=>document.fonts.check('13px Geist') && document.fonts.check('13px "Geist Mono"'))`), 8000);
   check('Geist fonts load under CSP', fonts);
@@ -148,7 +148,7 @@ async function main() {
   // --- web tab
   r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/')})`); check('tabs:new http', r.ok && r.id === 2, r);
   check('shell shows Fixture tab active', await until(() => S(`document.querySelector('.tab[aria-selected=true] .t')?.textContent==='Fixture'`)));
-  check('address shows fixture url', await until(() => S(`document.querySelector('#address').value===${JSON.stringify(BASE + '/')}`)));
+  check('the bar shows the fixture url', await until(() => S(`document.querySelector('#cmd').value===${JSON.stringify(BASE + '/')}`)));
   r = await S(`dot.nav.go('127.0.0.1:${server.address().port}/next')`); check('nav:go ipv4 rule', r.ok && r.url === BASE + '/next', r);
   check('back enabled after nav', await until(() => S(`!document.querySelector('#back').disabled && document.querySelector('.tab[aria-selected=true] .t').textContent==='Next'`)));
   await S(`dot.nav.back()`);
@@ -441,16 +441,16 @@ async function main() {
   r = await S(`dot.omni.suggest('/time')`); check('omnibox: "/" text gives []', r.ok && r.items.length === 0, r);
   r = await S(`dot.omni.suggest('sk-ant-' + 'a'.repeat(30))`); check('omnibox: a key is never suggested', r.error === 'key-in-text', r);
   shell.focus();
-  await S(`(a => { a.focus(); a.value = 'fixture'; a.dispatchEvent(new Event('input')); return true; })(document.querySelector('#address'))`);
+  await S(`(a => { a.focus(); a.value = 'fixture'; a.dispatchEvent(new Event('input')); return true; })(document.querySelector('#cmd'))`);
   const kinds = await until(() => S(`(l => l.length ? l.map(n => n.dataset.kind) : null)([...document.querySelectorAll('#suggest li[data-kind]')])`));
-  check('omnibox list shows under the address', !!kinds && kinds[0] === 'search' && kinds.includes('tab') && shellH() > 400, kinds);
+  check('omnibox list shows under the bar', !!kinds && kinds[0] === 'search' && kinds.includes('tab') && shellH() > 400, kinds);
   esc();
   check('Esc closes the suggestions and the overlay', await until(async () => await S(`document.querySelector('#suggest').hidden`) && shellH() === BAR_H));
   esc(); await S(`document.activeElement.blur(); true`);
   r = await S(`dot.omni.suggest('127.0')`);
   check('omnibox: text that starts a visited host completes to it, first', r.ok && !!r.items[0] && r.items[0].complete === true && r.items[0].url === BASE + '/', r.items);
   shell.focus();
-  await S(`(a => { a.focus(); a.value = '127.0'; a.dispatchEvent(new Event('input')); return true; })(document.querySelector('#address'))`);
+  await S(`(a => { a.focus(); a.value = '127.0'; a.dispatchEvent(new Event('input')); return true; })(document.querySelector('#cmd'))`);
   check('the bar highlights the completion, so Enter opens that site', !!await until(() => S(`(l => !!l && l.dataset.kind === 'url'
     && l.getAttribute('aria-selected') === 'true' && l.querySelector('.u').textContent === ${JSON.stringify(BASE + '/')})(document.querySelector('#suggest li'))`)));
   esc(); esc(); await S(`document.activeElement.blur(); true`);
@@ -821,6 +821,8 @@ async function main() {
   try { await require(APP + '/test/e2e5a.js')({ S, shell, check, until, sleep, tabs, agent, W, loaded, F, P0, PB, mainExports, invoke, BASE, hits, app }); } catch(e) { check('pass 5a checks ran to the end',false,e.stack); }
   try { await require(APP + '/test/e2e5b.js')({ S, shell, check, until, sleep, tabs, agent, W, loaded, P0, PB, mainExports, invoke, card, answerCard }); } catch(e) { check('pass 5b checks ran to the end',false,e.stack); }
   try { await require(APP + '/test/e2e5c.js')({S,shell,check,until,sleep,tabs,agent,W,loaded,P0,PB,mainExports,invoke,card,answerCard,BASE}); } catch(e) {check('pass 5c checks ran to the end',false,e.stack);}
+  // ======================= pass 5d (ARCHITECTURE.md 22): the one bar, the chat model button, the key import =======================
+  try { await require(APP + '/test/e2e5d.js')({ S, shell, check, until, sleep, tabs, W, loaded, P0, mainExports, card, answerCard, BASE, esc, visible, app }); } catch (e) { check('pass 5d checks ran to the end', false, e.stack); }
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}
@@ -895,13 +897,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 56 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5 and 5 pass-4.6 scenes at the first)
+  // --- screenshot mode: a separate run that must write 61 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 7 pass-5b, 7 pass-5c and 5 pass-5d scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 320000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 56 PNGs', shot.code === 0 && out && out.ok && out.files.length === 56 && pngs.length === 56
+    check('--shot exits 0 with 61 PNGs', shot.code === 0 && out && out.ok && out.files.length === 61 && pngs.length === 61
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

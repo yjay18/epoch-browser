@@ -25,6 +25,7 @@ if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathna
     openLink: url => call('chat:open-link', { url: s(url) }),   // a link in a reply opens in a new web tab
     dashboardOffer: (id, yes) => call('dashboards:offer', { id, yes }),
     expand: () => call('chat:expand', {}),                      // docked panel -> the full dot://chat tab
+    settings: section => call('settings:open', s(section) ? { section: s(section) } : {}),   // the model button with no key: Settings › AI
     ai: {
       providers: () => call('chat:models', {}),
       models: () => call('chat:models', {}),

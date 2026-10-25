@@ -1,4 +1,4 @@
-// dot://chat and the docked chat panel (?dock=1): history sidebar, Free/Paid + provider/model picker, streaming replies,
+// dot://chat and the docked chat panel (?dock=1): history sidebar, one model button (Free/Paid follows Settings), streaming replies,
 // safe Markdown, code copy, per-message cost, a pinned per-chat spend counter, opt-in @page / @tab n context.
 // Talks to main only through window.dotChat (preload-chat.js). OWNER: CHAT builder (pass 4). Contract: ../ARCHITECTURE.md 16.3.
 // Safety: model, page and chat text only ever go into the DOM as textContent / createElement nodes, never as HTML.
@@ -298,55 +298,139 @@ function newChat() {
   $('input').focus();
 }
 
-// ---------- Free / Paid and the model picker ----------
+// ---------- the model button and its menu ----------
+// Free/Paid lives in Settings › AI: the catalog main sends already follows it, and a change there reloads it here.
+// The menu lists providers that have a key (local ones need none), then the hovered or chosen provider's models.
+const shortId = id => String(id).replace(/^.*\//, '');   // "deepseek/deepseek-v4-flash" reads as its model name
+const keyed = () => !!S.cat && S.cat.providers.some(p => p.keySet && !p.local);
 async function loadModels() {
   const r = await call(api.ai.providers());
   if (!r.ok) return status(errText(r), true);
   S.cat = r;
-  for (const b of $('modeSw').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.mode === r.mode));
-  const sel = $('provider');
-  sel.replaceChildren(...r.providers.map(p => {
-    const o = new Option(p.label + (p.keySet ? '' : ' · no key') + (p.local ? ' · local' : ''), p.id);
-    o.disabled = !p.keySet;
-    return o;
-  }));
-  if (!r.providers.length) sel.append(new Option(r.mode === 'free' ? 'No free provider' : 'No provider', ''));
   const want = [S.provider && { provider: S.provider, model: S.model }, r.pick].filter(Boolean);
   const usable = id => r.providers.find(p => p.id === id && p.keySet);
   // Ollama and other local servers are an option, never the default
   const first = r.providers.find(p => p.keySet && !p.local && p.models.length) || r.providers.find(p => p.keySet && !p.local);
   const pick = want.find(w => usable(w.provider)) || (first ? { provider: first.id, model: '' } : null);
-  if (pick) selectModel(pick.provider, pick.model);
-  else { sel.value = ''; fillModels(null); status(r.mode === 'free' ? 'Add an API key in Settings' : 'Add an API key in Settings'); }
-}
-function fillModels(p, want) {
-  const sel = $('model');
-  const opts = [];
-  const rec = p ? p.models.filter(m => m.recommended) : [], rest = p ? p.models.filter(m => !m.recommended) : [];
-  const opt = m => new Option(m.id + (per1M(m) ? '  ·  ' + per1M(m) : ''), m.id);
-  if (rec.length) { const g = el('optgroup'); g.label = 'Recommended'; g.append(...rec.map(opt)); opts.push(g); }
-  if (rest.length) { const g = el('optgroup'); g.label = rec.length ? 'All models' : 'Models'; g.append(...rest.map(opt)); opts.push(g); }
-  opts.push(new Option(p && p.models.length ? 'Other model…' : 'Model ID', '__other'));
-  sel.replaceChildren(...opts);
-  const known = p && p.models.some(m => m.id === want);
-  // free mode never falls back to a typed (maybe paid) model when a free one is listed
-  sel.value = known ? want : p && p.models.length && (!want || S.cat.mode === 'free') ? p.models[0].id : '__other';
-  $('other').hidden = sel.value !== '__other';
-  if (sel.value === '__other') $('other').value = want || '';
-  S.model = sel.value === '__other' ? $('other').value.trim() : sel.value;
-  sel.title = p && p.refreshedAt ? 'Model list from ' + new Date(p.refreshedAt).toLocaleDateString() + '' : 'Refresh models in Settings';
+  if (!pick || !selectModel(pick.provider, pick.model)) { S.provider = ''; S.model = ''; renderPick(); }
+  if (!$('modelMenu').hidden) renderMenu();
 }
 function selectModel(providerId, model) {
   const p = S.cat && S.cat.providers.find(x => x.id === providerId);
-  if (!p) return;
+  if (!p) return false;
   S.provider = p.id;
-  $('provider').value = p.id;
-  fillModels(p, model);
+  // free mode never falls back to a remembered (maybe paid) model when a free one is listed
+  S.model = p.models.some(m => m.id === model) ? model : p.models.length && (!model || S.cat.mode === 'free') ? p.models[0].id : model || '';
+  renderPick();
+  return true;
 }
-const currentModel = () => ($('model').value === '__other' ? $('other').value.trim() : $('model').value);
-function rememberModel() {
-  S.model = currentModel();
-  if (S.provider && S.model) call(api.ai.setModel(S.provider, S.model));
+const currentModel = () => S.model;
+function rememberModel() { if (S.provider && S.model) call(api.ai.setModel(S.provider, S.model)); }
+function renderPick() {
+  const b = $('modelBtn'), p = S.cat && S.cat.providers.find(x => x.id === S.provider), add = !p && !keyed();
+  b.classList.toggle('nokey', add);
+  b.querySelector('.mn').textContent = p && S.model ? shortId(S.model) : add ? 'Add a key' : 'Pick a model';
+  b.querySelector('.mp').textContent = p ? p.label : '';
+  b.title = p && S.model ? `${S.model} · ${p.label}` : add ? 'Add an API key in Settings › AI' : 'Choose a model';
+  b.setAttribute('aria-label', add ? 'Add an API key in Settings' : 'Model: ' + b.title);
+}
+
+let menuProv = ''; // the provider whose models the right-hand list shows
+const priceTag = m => per1M(m).replace(/ estimated$/, ''); // "≈" already says it is an estimate; the tooltip says it in words
+function option(kind, id, text, tag, selected) {
+  const li = el('li', null, null, el('span', 't', text), tag ? el('span', 'tag' + (tag === 'free' ? ' free' : ''), tag) : null);
+  li.setAttribute('role', 'option'); li.tabIndex = -1; li.dataset.k = kind; li.dataset.id = id;
+  li.setAttribute('aria-selected', String(!!selected));
+  return li;
+}
+function openMenu() {
+  if (!S.cat) return;
+  if (!S.provider && !keyed()) return call(api.settings('ai')); // "Add a key" opens Settings › AI
+  menuProv = S.provider || (S.cat.providers.find(p => p.keySet) || {}).id || '';
+  $('modelFilter').value = '';
+  $('modelMenu').hidden = false; $('modelBtn').setAttribute('aria-expanded', 'true');
+  renderMenu();
+  ($('provPane').querySelector('li[aria-selected="true"]') || $('provPane').querySelector('li[role="option"]'))?.focus();
+}
+function closeMenu(refocus) {
+  if ($('modelMenu').hidden) return;
+  $('modelMenu').hidden = true; $('modelBtn').setAttribute('aria-expanded', 'false');
+  if (refocus) $('modelBtn').focus();
+}
+function renderMenu() {
+  const provs = S.cat.providers.filter(p => p.keySet);
+  const add = el('li', 'add', null, el('span', 't', 'Add a key…'));
+  add.setAttribute('role', 'option'); add.tabIndex = -1; add.dataset.k = 'add';
+  $('provPane').replaceChildren(...provs.map(p => {
+    const li = option('p', p.id, p.label, p.local ? (/local/i.test(p.label) ? '' : 'local') : p.free ? 'free' : '', p.id === S.provider);
+    li.title = p.label;
+    li.classList.toggle('on', p.id === menuProv);
+    return li;
+  }), add);
+  renderModels();
+}
+function renderModels() {
+  const p = S.cat.providers.find(x => x.id === menuProv), all = p ? p.models : [], q = $('modelFilter').value.trim().toLowerCase();
+  $('modelFilter').hidden = all.length <= 12;
+  const ms = all.filter(m => !q || m.id.toLowerCase().includes(q));
+  const row = m => {
+    const li = option('m', m.id, m.id, m.free ? 'free' : priceTag(m), p.id === S.provider && m.id === S.model);
+    li.title = m.free ? m.id + ' · free' : per1M(m) ? `${m.id} · ${per1M(m)} per 1M tokens in/out` : m.id;
+    return li;
+  };
+  const grp = text => Object.assign(el('li', 'grp', text), { role: 'presentation' });
+  const rec = ms.filter(m => m.recommended), rest = ms.filter(m => !m.recommended);
+  const rows = rec.length && rest.length ? [grp('Recommended'), ...rec.map(row), grp('All models'), ...rest.map(row)] : ms.map(row);
+  $('modelPane').replaceChildren(...(rows.length ? rows : [el('li', 'none', !p ? 'No provider with a key' : q ? 'No model matches' : 'No models yet · refresh them in Settings › AI')]));
+}
+function showProvider(id) {
+  if (!id || id === menuProv) return;
+  menuProv = id;
+  for (const li of $('provPane').querySelectorAll('li[data-k="p"]')) li.classList.toggle('on', li.dataset.id === id);
+  $('modelFilter').value = '';
+  renderModels();
+}
+function choose(li) {
+  if (!li) return;
+  if (li.dataset.k === 'add') { closeMenu(); call(api.settings('ai')); return; }
+  if (li.dataset.k === 'p') { showProvider(li.dataset.id); return focusModels(); }
+  if (li.dataset.k === 'm' && selectModel(menuProv, li.dataset.id)) { rememberModel(); closeMenu(); $('input').focus(); }
+}
+const optionsIn = pane => [...pane.querySelectorAll('li[role="option"]')];
+function focusModels() {
+  if (!$('modelFilter').hidden) return $('modelFilter').focus();
+  const ms = optionsIn($('modelPane'));
+  (ms.find(li => li.getAttribute('aria-selected') === 'true') || ms[0])?.focus();
+}
+function wireMenu() {
+  const menu = $('modelMenu'), btn = $('modelBtn');
+  btn.addEventListener('click', () => ($('modelMenu').hidden ? openMenu() : closeMenu()));
+  btn.addEventListener('keydown', e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); openMenu(); } });
+  menu.addEventListener('mouseover', e => { const li = e.target.closest('#provPane li[data-k="p"]'); if (li) showProvider(li.dataset.id); });
+  menu.addEventListener('click', e => choose(e.target.closest('li[role="option"]')));
+  menu.addEventListener('focusin', e => { const li = e.target.closest('#provPane li[data-k="p"]'); if (li) showProvider(li.dataset.id); });
+  $('modelFilter').addEventListener('input', renderModels);
+  menu.addEventListener('keydown', e => {
+    const li = e.target.closest('li[role="option"]'), inFilter = e.target === $('modelFilter');
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); return closeMenu(true); }
+    if (inFilter) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); optionsIn($('modelPane'))[0]?.focus(); }
+      else if (e.key === 'Enter') { e.preventDefault(); choose(optionsIn($('modelPane'))[0]); }
+      return;
+    }
+    if (!li) return;
+    const list = optionsIn(li.parentElement), i = list.indexOf(li);
+    const to = { ArrowDown: list[i + 1], ArrowUp: list[i - 1], Home: list[0], End: list.at(-1) }[e.key];
+    if (to || ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+      e.preventDefault();
+      if (to) to.focus(); else if (e.key === 'ArrowUp' && li.parentElement === $('modelPane') && !$('modelFilter').hidden) $('modelFilter').focus();
+    } else if (e.key === 'ArrowRight' && li.dataset.k === 'p') { e.preventDefault(); showProvider(li.dataset.id); focusModels(); }
+    else if (e.key === 'ArrowLeft' && li.dataset.k === 'm') { e.preventDefault(); $('provPane').querySelector(`li.on`)?.focus(); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(li); }
+  });
+  // leaving it for something else closes it (a list re-render that drops the focused row does not)
+  menu.addEventListener('focusout', e => { if (e.relatedTarget && !menu.contains(e.relatedTarget) && e.relatedTarget !== btn) closeMenu(); });
+  document.addEventListener('mousedown', e => { if (!menu.hidden && !menu.contains(e.target) && !btn.contains(e.target)) closeMenu(); });
 }
 
 // ---------- attachments preview (@page, @tab n) ----------
@@ -376,7 +460,7 @@ async function send() {
   const text = $('input').value.trim();
   if (!text || S.busy) return;
   S.model = currentModel();
-  if (!S.provider || !S.model) return status('Pick a provider and a model first', true);
+  if (!S.provider || !S.model) return status(keyed() || S.provider ? 'Pick a model first' : 'Add an API key in Settings › AI', true);
   status('');
   S.nonce = Math.random().toString(36).slice(2);
   setBusy(true);
@@ -444,27 +528,7 @@ function init() {
   $('sideBtn').addEventListener('click', () => (document.body.classList.contains('side-open') ? closeSide() : openSide()));
   let searchTimer = 0;
   $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadList, 150); });
-  for (const b of $('modeSw').querySelectorAll('button')) {
-    b.addEventListener('click', async () => {
-      const r = await call(api.ai.mode(b.dataset.mode));
-      if (!r.ok) return status(errText(r), true);
-      status('');
-      loadModels();
-    });
-  }
-  $('provider').addEventListener('change', () => {
-    const p = S.cat && S.cat.providers.find(x => x.id === $('provider').value);
-    if (!p) return;
-    S.provider = p.id;
-    fillModels(p, '');
-    rememberModel();
-  });
-  $('model').addEventListener('change', () => {
-    $('other').hidden = $('model').value !== '__other';
-    if (!$('other').hidden) $('other').focus();
-    rememberModel();
-  });
-  $('other').addEventListener('change', rememberModel);
+  wireMenu();
   $('addPage').addEventListener('click', () => {
     const t = $('input');
     if (!/(^|\s)@page\b/.test(t.value)) t.value = ('@page ' + t.value).trimEnd() + ' ';

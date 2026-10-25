@@ -220,6 +220,63 @@ function clearRejected(slot, P) { return storeFor(slot, P).clearRejected(slot); 
 /** Public meta for one slot as P sees it (no key): {expires, addedAt, rejected, scope}. */
 function info(slot, P) { return { ...storeFor(slot, P).info(slot), scope: scopeOf(slot, P) }; }
 
+// ---- one-time import from the owner's own .env file (Settings › AI or --import-keys <path>) ----
+// Names -> provider presets. Unknown names are ignored; a value is never logged, echoed, returned or written anywhere else.
+const ENV_NAMES = Object.freeze({ ANTHROPIC_API_KEY: 'anthropic', OPENCODE_API_KEY: 'opencode', COMMANDCODE_API_KEY: 'commandcode',
+  COMMAND_CODE_API_KEY: 'commandcode', OPENAI_API_KEY: 'openai', OPENROUTER_API_KEY: 'openrouter', DEEPSEEK_API_KEY: 'deepseek',
+  MISTRAL_API_KEY: 'mistral', GROQ_API_KEY: 'groq', GEMINI_API_KEY: 'gemini', GOOGLE_API_KEY: 'gemini', CEREBRAS_API_KEY: 'cerebras' });
+const ENV_MAX = 64 * 1024;
+const keyLooksOk = k => k.length >= 20 && k.length <= 512 && /^[\x21-\x7e]+$/.test(k); // the same rule as keys:set
+const envFail = message => ({ ok: false, error: 'bad-input', message });
+/**
+ * .env text -> { ok, found: [{preset, key}] (one per preset, the last line wins), skipped: [preset] (a value that is not a key) }.
+ * Lines: blank, # comments, [export ]NAME=value with optional '…' or "…" quotes. Anything else means this is not a keys file.
+ */
+function parseEnv(text) {
+  if (typeof text !== 'string' || text.length > ENV_MAX || /[\u0000-\u0008\u000e-\u001f\u007f]/.test(text)) return envFail('that is not a text keys file');
+  const keys = new Map(), bad = new Set();
+  for (const raw of text.replace(/^\ufeff/, '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const m = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
+    if (!m) return envFail('that file is not in .env format (NAME=value lines)');
+    const preset = Object.hasOwn(ENV_NAMES, m[1]) ? ENV_NAMES[m[1]] : null;
+    if (!preset) continue;
+    let v = m[2];
+    const q = /^(["'])(.*)\1\s*(?:#.*)?$/.exec(v);
+    v = q ? q[2] : v.replace(/\s+#.*$/, '').trim();
+    if (!v) continue; // NAME= with nothing: a placeholder, not a key
+    if (keyLooksOk(v)) { keys.set(preset, v); bad.delete(preset); } else if (!keys.has(preset)) bad.add(preset);
+  }
+  return { ok: true, found: [...keys].map(([preset, key]) => ({ preset, key })), skipped: [...bad] };
+}
+/** Reads the owner-picked file: a regular file of at most 64 KB, valid UTF-8. Never says what is inside. */
+function readEnvFile(file) {
+  let st;
+  try { st = fs.statSync(file); } catch { return { ok: false, error: 'not-found', message: 'that file could not be read' }; }
+  if (!st.isFile()) return envFail('that is not a file');
+  if (st.size > ENV_MAX) return envFail('that file is over 64 KB · a keys file is a few lines');
+  let buf;
+  try { buf = fs.readFileSync(file); } catch { return { ok: false, error: 'not-found', message: 'that file could not be read' }; }
+  if (buf.length > ENV_MAX) return envFail('that file is over 64 KB · a keys file is a few lines');
+  let text;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { return envFail('that is not a text keys file'); }
+  finally { buf.fill(0); }
+  return parseEnv(text);
+}
+/** Saves parsed keys exactly like typing each one into Settings: the shared key unless P already has its own for that slot. */
+async function importKeys(found, P, slotFor) {
+  await readyFor(P);
+  const done = [];
+  for (const { preset, key } of found) {
+    const slot = slotFor(preset, P);
+    if (!slot) continue;
+    await set(key, slot, scopeOf(slot, P) === 'profile' ? { profile: P } : {}); // a throw (no Keychain, locked) stops here; earlier ones stay saved
+    done.push(preset);
+  }
+  return done;
+}
+
 /**
  * keys:status, keys:set, keys:clear (shell and settings), on the sender's profile (17.9). main passes its slotFor
  * (provider -> slot) and drops its own three handlers. scope?: 'shared' | 'profile'. set's default writes the shared key
@@ -264,7 +321,7 @@ function register(ctx, slotFor) {
 }
 
 module.exports = { load, ready, loadProfile, readyFor, locked, get, keyFor, scopeOf, set, clear, onChange, setExpiry, expiry,
-  expiringSoon, warnDays, flagRejected, clearRejected, info, register };
+  expiringSoon, warnDays, flagRejected, clearRejected, info, register, ENV_NAMES, ENV_MAX, parseEnv, readEnvFile, importKeys };
 
 // ---------------------------------------------------------------------------------------------
 if (require.main === module) {
@@ -424,6 +481,37 @@ if (require.main === module) {
       const results = JSON.stringify(Object.values(h).length) + JSON.stringify(await call('keys:status', {}, PB));
       assert.ok(![A, A2, A3, R].some(k => results.includes(k)), 'no key in any result');
       off();
+
+      // one-time import from a .env file: fixtures in the temp dir only; values never in a result or a message
+      const KA = 'sk-ant-api03-' + 'q'.repeat(30), KO = 'oc-test-' + 'o'.repeat(24), KC = 'cc_test_' + 'c'.repeat(24), KG = 'AIza' + 'g'.repeat(35);
+      const env = ['# my keys', '', `ANTHROPIC_API_KEY=${KA}`, `export OPENCODE_API_KEY="${KO}"`, `COMMANDCODE_API_KEY='${KC}'  # work`,
+        'SOMETHING_ELSE=sk-ant-api03-not-a-provider-of-ours-000', 'GROQ_API_KEY=', 'MISTRAL_API_KEY=changeme', `GEMINI_API_KEY=${KG} # free`].join('\r\n');
+      let pr = parseEnv(env);
+      assert.deepEqual(pr.found.map(x => x.preset), ['anthropic', 'opencode', 'commandcode', 'gemini']);
+      assert.deepEqual(pr.found.map(x => x.key), [KA, KO, KC, KG], 'quotes, export and inline comments are stripped');
+      assert.deepEqual(pr.skipped, ['mistral'], 'a value that is not a key is skipped and named; an empty one is ignored');
+      assert.deepEqual(parseEnv(`GOOGLE_API_KEY=${KG}\nGEMINI_API_KEY=${'AIza' + 'h'.repeat(35)}`).found, [{ preset: 'gemini', key: 'AIza' + 'h'.repeat(35) }], 'the last line wins');
+      for (const junk of ['{"ANTHROPIC_API_KEY":"' + KA + '"}', '-----BEGIN PRIVATE KEY-----\nMIIE', `ANTHROPIC_API_KEY=${KA}\u0000`, 'x'.repeat(ENV_MAX + 1)]) {
+        const j = parseEnv(junk);
+        assert.equal(j.ok, false); assert.ok(!JSON.stringify(j).includes(KA), 'a refusal never repeats the file');
+      }
+      const ef = path.join(tmp, 'fixture.env'), big = path.join(tmp, 'big.env'), bin = path.join(tmp, 'bin.env');
+      fs.writeFileSync(ef, env); fs.writeFileSync(big, `ANTHROPIC_API_KEY=${KA}\n` + '#'.repeat(ENV_MAX)); fs.writeFileSync(bin, Buffer.from([0xff, 0xfe, 0x41, 0x3d]));
+      assert.equal(readEnvFile(ef).found.length, 4);
+      assert.match(readEnvFile(big).message, /64 KB/);
+      assert.equal(readEnvFile(bin).ok, false);
+      assert.equal(readEnvFile(tmp).message, 'that is not a file');
+      assert.equal(readEnvFile(path.join(tmp, 'missing.env')).error, 'not-found');
+      const before = fs.readFileSync(ef);
+      const slots = { anthropic: 'anthropic', opencode: 'openai-compatible@https://opencode.ai', commandcode: 'openai-compatible@https://api.commandcode.ai', gemini: 'openai-compatible@https://generativelanguage.googleapis.com' };
+      const PI = { id: 'imp', dir: path.join(tmp, 'IMP') }; fs.mkdirSync(PI.dir);
+      await set('sk-ant-test-' + 'w'.repeat(28), 'anthropic', { profile: PI }); // this profile already has its own anthropic key
+      const saved = await importKeys(readEnvFile(ef).found, PI, id => slots[id] || null);
+      assert.deepEqual(saved, ['anthropic', 'opencode', 'commandcode', 'gemini']);
+      assert.equal(get('anthropic', PI), KA, 'its own key is replaced, like typing it in Settings'); assert.equal(get('anthropic'), A, 'the shared one is untouched');
+      assert.equal(get(slots.opencode, PB), KO, 'no override: shared by every profile'); assert.equal(get(slots.gemini), KG);
+      assert.deepEqual(fs.readFileSync(ef), before, 'the file is left as it was');
+      assert.ok(![KA, KO, KC, KG].some(k => fs.readFileSync(file, 'utf8').includes(k)), 'stored encrypted');
       console.log('keys self-check ok');
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   })().catch(e => { console.error(e); process.exit(1); });

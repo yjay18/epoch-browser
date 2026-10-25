@@ -2,12 +2,12 @@
 'use strict';
 const plugins = require('./plugins');
 const states = new WeakMap(); let ctx;
-const ROOTS = { bar: '.bar', tabs: '#tabs', search: '.term, .url, #suggest', chat: '[data-dot-surface="chat"]', ghosts: '[data-dot-surface="ghosts"]', settings: '[data-dot-surface="settings"]', cards: '.agent, .pcard, #profileMenu, #startPanel, #menu, #suggest, .ghost, .card, dialog' };
+const ROOTS = { bar: '.bar', tabs: '#tabs', search: '.term, #suggest', chat: '[data-dot-surface="chat"]', ghosts: '[data-dot-surface="ghosts"]', settings: '[data-dot-surface="settings"]', cards: '.agent, .pcard, #profileMenu, #startPanel, #menu, #suggest, .ghost, .card, dialog' };
 function cssFor(look, surface) {
   const declarations = Object.entries(look.tokens).filter(([k]) => !['bar-height', 'color-scheme'].includes(k)).map(([k, v]) => `--${k}:${v}!important`).join(';');
   let out = `:root{${declarations};color-scheme:${look.tokens['color-scheme'] || 'dark'}!important}\n`;
   // The radius token shapes surfaces; switches, radio dots and icon buttons retain their functional silhouettes.
-  out += `.field:not(.switch),.btn,.tab,.url,.term,.card,.agent,#input{border-radius:var(--radius,8px)!important}\n`;
+  out += `.field:not(.switch),.btn,.tab,.term,.card,.agent,#input{border-radius:var(--radius,8px)!important}\n`;
   out += `button,input,select,textarea{transition-duration:var(--motion,150ms)}\n`;
   if (surface === 'shell') out += `.row1{padding-right:var(--spacing,12px)}.row2{padding-inline:var(--spacing,12px)}\n`;
   for (const skin of look.skins) {

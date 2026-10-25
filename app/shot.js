@@ -1,5 +1,5 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
-// eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a scenes and seven pass-5b scenes and seven pass-5c scenes (56 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, seven pass-5b, seven pass-5c and five pass-5d scenes (61 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -61,7 +61,7 @@ function composite(s, t, W, H, y0, layers = [], shellOffset = { x0: 0, y0: 0 }, 
 }
 
 /** @returns {Promise<{scale:number, files:string[]}>} rejects on any failure */
-async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent, barH, dir, prompt, setDock, dockView, profile }) {
+async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent, barH, dir, prompt, setDock, dockView, profile, importKeys }) {
   fs.mkdirSync(dir, { recursive: true });
   const swc = shellView.webContents;
   // The window is never focused, so :focus styles would be missing from every shot; Puppeteer uses the same switch.
@@ -87,7 +87,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await shoot(p + '6-omnibox');
     press('Escape'); await gone('#suggest'); press('Escape');
     // the second Esc must land before find opens, or the Esc ladder closes find again (a race under load)
-    await until('the address to let go', () => S(`document.activeElement !== document.querySelector('#address')`));
+    await until('the bar to let go', () => S(`document.activeElement !== document.querySelector('#cmd')`));
     await overlay(false);
 
     focusShell('find');
@@ -201,8 +201,10 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const chatTab = tabs.activeId(), cwc = tabs.viewOf(chatTab).webContents;
     await until('the chat tab page', () => !cwc.isLoading() && cwc.executeJavaScript(`document.querySelectorAll('#chats .item').length > 0`));
     await cwc.executeJavaScript(`openChat(document.querySelector('#chats .item') && S.chats[0] ? S.chats[0].id : null).then(() => true)`).catch(() => {});
+    await fit(cwc, tabs.viewOf(chatTab).getBounds()); // its real size, so the composer sits at the bottom of the tab
     await sleep(600);
     await shoot(p + '13-chat-tab');
+    await unfit(cwc);
     tabs.close(chatTab);
 
     // ghost panel: Dot's agent and an outside agent, each in its own ghost on the fixture page
@@ -446,6 +448,63 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }finally{WS.close(profile);host.endTransition(profile);Object.assign(looks.data,saved);looks.save();require('./looks').refresh(profile);if(tab)tabs.close(tab);tabs.activate(web);}
   }
 
+  /** Pass-5d scenes: the one bar idle, focused and in Ask; the chat model menu; the key-import card. Fakes and fixtures only. */
+  async function pass5d(p, web) {
+    const providers = require('./providers'), keys = require('./keys'), os = require('node:os');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-shot-keys-'));
+    try {
+      tabs.activate(web);
+      await until('the idle address', () => S(`document.getElementById('term').classList.contains('url-idle') && document.getElementById('cmd').value === ${JSON.stringify(url)}`));
+      await sleep(SETTLE_MS);
+      await shoot(p + '52-bar-idle');
+      focusShell('address');
+      await until('the address selected', () => S(`(c => document.activeElement === c && c.selectionEnd === c.value.length && c.value.length > 0)(document.getElementById('cmd'))`));
+      await sleep(SETTLE_MS);
+      await shoot(p + '53-bar-focused');
+      press('Escape');
+      await until('the bar to let go', () => S(`document.activeElement !== document.getElementById('cmd')`));
+      await S(`setAskMode(true); true`); // idle in Ask: the address stays, the icon is the accent colour
+      await sleep(SETTLE_MS);
+      await shoot(p + '54-bar-ask');
+      await S(`setAskMode(false); true`);
+      // the chat panel's model button and its menu, over the local fake's models
+      providers._setBase('openrouter', { baseUrl: url + 'v1' });
+      providers.setMode(profile, 'paid');
+      await keys.set('sk-or-v1-shot-' + 'x'.repeat(30), providers.slotOf('openrouter'));
+      await providers.refresh('openrouter');
+      setDock(true);
+      const dock = dockView(), D = js => dock.webContents.executeJavaScript(js, true);
+      await fit(dock.webContents, dock.getBounds());
+      const webWC = tabs.wcOf(web);
+      await fit(webWC, tabs.viewOf(web).getBounds());
+      await until('the chat panel', () => !dock.webContents.isLoading() && D(`typeof openMenu === 'function'`));
+      await D(`(async () => { await dotChat.ai.setModel('openrouter', 'dot-demo'); S.provider = ''; await loadModels(); newChat(); document.getElementById('input').value = ''; status(''); openMenu(); showProvider('openrouter'); return true; })()`);
+      await until('the model menu', () => D(`!document.getElementById('modelMenu').hidden && document.querySelectorAll('#modelPane li[data-k=m]').length > 0`));
+      await sleep(SETTLE_MS);
+      await shoot(p + '55-model-picker', [dock]);
+      await D(`closeMenu(); true`);
+      await unfit(webWC);
+      await unfit(dock.webContents);
+      setDock(false);
+      providers._setBase('openrouter', null);
+      // Settings › AI's import button, and the card the import asks with (a fixture file of fake keys; Esc cancels it)
+      const set = tabs.openSettings(), swv = tabs.viewOf(set).webContents;
+      await until('the settings page', () => !swv.isLoading() && swv.executeJavaScript(`document.fonts.ready.then(() => !!document.getElementById('importKeys'))`));
+      await swv.executeJavaScript(`document.getElementById('importKeys').scrollIntoView({ block: 'center' }); true`);
+      const env = path.join(tmp, 'test-keys.env');
+      fs.writeFileSync(env, `ANTHROPIC_API_KEY=sk-ant-shot-${'a'.repeat(30)}\nOPENCODE_API_KEY=oc-shot-${'o'.repeat(30)}\nCOMMANDCODE_API_KEY=cc-shot-${'c'.repeat(30)}\n`);
+      const asked = importKeys(env);
+      await until('the import card', () => visible('#prompt'));
+      await sleep(SETTLE_MS);
+      await shoot(p + '56-key-import');
+      press('Escape'); // the card's safe choice: Cancel
+      await asked;
+      await until('the card to go', async () => !await visible('#prompt'));
+      tabs.close(set);
+      tabs.activate(web);
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  }
+
   async function pass5c(p, web) {
     const lab = require('./lab'),
       LW = require('./lab-workspace'),
@@ -599,16 +658,16 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       );
       await until('Ask scene model', () =>
         dock.webContents.executeJavaScript(
-          `S.provider==='openrouter'&&S.model==='dot-demo'&&!S.busy&&document.getElementById('input').value===''&&document.getElementById('other').hidden&&!document.getElementById('status').textContent`
+          `S.provider==='openrouter'&&S.model==='dot-demo'&&!S.busy&&document.getElementById('input').value===''&&!document.getElementById('status').textContent`
         )
       );
-      await swc.executeJavaScript(`setAskMode(true);document.getElementById('cmd').value='';true`);
+      await swc.executeJavaScript(`setAskMode(true);document.getElementById('cmd').focus();true`); // focused in Ask: the empty prompt
       await until('Ask mode placeholder', () =>
         S(`askMode&&document.getElementById('cmd').placeholder==='Ask Dot…'`)
       );
       await sleep(SETTLE_MS);
       await shoot(p + '51-ask-bar', [dock]);
-      await swc.executeJavaScript(`setAskMode(false);document.getElementById('cmd').value='';true`);
+      await swc.executeJavaScript(`setAskMode(false);document.getElementById('cmd').blur();true`);
       await unfit(webWC);
       await unfit(dock.webContents);
     } finally {
@@ -725,7 +784,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); }
       tabs.close(web);
     }
     return { scale, files };

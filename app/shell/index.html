@@ -19,7 +19,7 @@
   <symbol id="g-plus" viewBox="0 0 14 14"><circle cx="7" cy="1" r=".8"/><circle cx="7" cy="3" r=".8"/><circle cx="7" cy="5" r=".8"/><circle cx="7" cy="9" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="7" cy="13" r=".8"/><circle cx="1" cy="7" r=".8"/><circle cx="3" cy="7" r=".8"/><circle cx="5" cy="7" r=".8"/><circle cx="7" cy="7" r=".8"/><circle cx="9" cy="7" r=".8"/><circle cx="11" cy="7" r=".8"/><circle cx="13" cy="7" r=".8"/></symbol>
 </svg>
 <header class="bar">
-  <!-- row 1 (40 px): traffic-light pad, ‹ › ↻, space chip, tab strip (this space only), +, address -->
+  <!-- row 1 (40 px): traffic-light pad, ‹ › ↻, space chip, tab strip (this space only), +, then chat and profile at the right -->
   <div class="row1">
     <div class="nav">
       <button id="back" class="icon" aria-label="Back" title="Back" disabled><svg aria-hidden="true"><use href="#g-back"/></svg></button>
@@ -29,15 +29,7 @@
     <button id="space" class="space" title="Space · click to switch">Home</button>
     <div id="tabs" role="tablist" aria-label="Tabs"></div>
     <button id="newtab" class="icon" aria-label="New tab" title="New tab  ⌘T"><svg aria-hidden="true"><use href="#g-plus"/></svg></button>
-    <div class="url">
-      <span class="led" aria-hidden="true"></span>
-      <input id="address" aria-label="Address" placeholder="Search or enter address" spellcheck="false" autocomplete="off"
-             role="combobox" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false">
-      <button id="blocked" class="badge" hidden></button>
-      <button id="zoom" class="badge" title="Zoom · click to reset  ⌘0" hidden></button>
-      <!-- omnibox suggestions; overlay -->
-      <ul id="suggest" role="listbox" aria-label="Suggestions" hidden></ul>
-    </div>
+    <span class="grow" aria-hidden="true"></span>
     <!-- pass 4: ghost tabs (AIs at work out of sight; click to watch) and the chat panel -->
     <button id="ghosts" class="chip" hidden></button>
     <button id="chat" class="icon" aria-label="Chat" title="Chat  /chat" aria-pressed="false"><svg aria-hidden="true"><use href="#g-chat"/></svg></button>
@@ -47,12 +39,19 @@
       <ul id="profileMenu" aria-label="Profiles" hidden></ul>
     </div>
   </div>
-  <!-- row 2 (48 px): the command box, full width. The bar's last pixel row is the dotted hairline (.bar::after). -->
+  <!-- row 2 (48 px): the one bar, full width: the page's address while idle; search, address, Ask and / commands while typing.
+       The bar's last pixel row is the dotted hairline (.bar::after). -->
   <div class="row2">
     <div class="term" id="term">
       <button id="barMode" class="prompt mode-toggle" type="button" aria-label="Ask mode" aria-pressed="false" title="Switch to Ask"><svg aria-hidden="true"><use href="#g-chat"/></svg></button>
-      <input id="cmd" placeholder="Search or enter address · / for commands" aria-label="Command" autocomplete="off" spellcheck="false"
-             role="combobox" aria-autocomplete="list" aria-controls="menu" aria-expanded="false">
+      <input id="cmd" placeholder="Search or enter address · / for commands" aria-label="Address and search" autocomplete="off" spellcheck="false"
+             role="combobox" aria-autocomplete="list" aria-controls="menu suggest" aria-expanded="false">
+      <!-- idle: the address drawn over the field, host emphasised (never page text as HTML) -->
+      <span id="urlView" class="urlview" aria-hidden="true"></span>
+      <!-- short feedback while the field holds text (an address or typed words); otherwise it is the placeholder -->
+      <span id="echo" class="becho" aria-live="polite"></span>
+      <button id="blocked" class="badge" hidden></button>
+      <button id="zoom" class="badge" title="Zoom · click to reset  ⌘0" hidden></button>
       <!-- /key mode: the key lives only in this field, and only until Enter, Esc or blur. -->
       <input id="key" type="password" autocomplete="off" spellcheck="false" aria-label="API key" hidden>
       <!-- ⌘F: find in page takes the command box's place; no overlay -->
@@ -78,8 +77,8 @@
         <button id="handBack" class="btn lead">Hand back</button>
       </div>
       <button id="dl" class="chip" title="Downloads" hidden></button>
-      <!-- pass 4: AI mode (free/paid, click to switch) and Dot's own spend today (click = /usage) -->
-      <span class="meter"><button id="mode" title="AI mode · click to switch" hidden></button><button id="spend" hidden></button></span>
+      <!-- Dot's own spend today (click = /usage), with a quiet "Free" tag in Free mode. Free/Paid itself is set in Settings › AI. -->
+      <span class="meter"><span id="mode" class="modetag" title="Free mode · change it in Settings › AI" hidden>Free</span><button id="spend" hidden></button></span>
       <!-- pass 4.5: the start page's own controls, only while the active tab is home -->
       <button id="startpage" class="tk" title="Start page" aria-expanded="false" aria-controls="startPanel" hidden>Start page</button>
       <kbd class="hint" aria-hidden="true">/</kbd>
@@ -88,6 +87,8 @@
       <button id="see" class="tk" title="Record actions for hand-back" hidden>See</button>
       <button id="stop" class="stop" title="Stop the agent" hidden>Stop <kbd>Esc</kbd></button>
       <ul id="menu" role="listbox" aria-label="Commands" hidden></ul>
+      <!-- omnibox suggestions while typing words or an address; overlay -->
+      <ul id="suggest" role="listbox" aria-label="Suggestions" hidden></ul>
       <!-- One panel for lists: downloads, history, /model, spaces. Overlay. -->
       <section id="list" class="agent list" aria-label="List" hidden>
         <div class="agent-head"><span id="listTitle" class="q"></span><button id="listClose" class="esc" aria-label="Close list">Esc</button></div>
