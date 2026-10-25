@@ -2,10 +2,14 @@
 ! Title: Dot fixture ads (test data for blocker.js and e2e; not packaged)
 ! License: CC0, written for Dot
 !
-! blocked: a third-party tracker, a $redirect filter (Dot blocks it), and the old domain list folded in
+! blocked: a third-party tracker, a stand-in ($redirect) with a plain filter too, and the old domain list folded in;
+! a stand-in alone lets the request through; a $document rule allows a whole page
 ||tracker.test^$third-party
 @@||tracker.test/allowed.js
 ||redirect.test^$script,redirect=noop.js
+||redirect-plain.test^$script,redirect=noop.js
+||redirect-plain.test^
+@@||optout.test^$document
 ! sign-in, captcha and payment hosts: listed here so the self-check proves Dot never blocks them anyway
 ||accounts.google.com^
 ||challenges.cloudflare.com^

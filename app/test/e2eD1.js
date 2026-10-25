@@ -18,8 +18,8 @@ function makePdf(text) {
   s += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('');
   return Buffer.from(s + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`, 'latin1');
 }
-// a playing <video> with real frames: a canvas stream (no media files, no network)
-const VIDEO = (attrs = '') => `<video id=v muted autoplay playsinline ${attrs} width=640 height=360></video><script>
+// a playing <video> with real frames: a canvas stream (no media files, no network); audible unless attrs mute it
+const VIDEO = (attrs = '', w = 640, h = 360) => `<video id=v autoplay playsinline ${attrs} width=${w} height=${h}></video><script>
 const c = document.createElement('canvas'); c.width = 320; c.height = 180; const g = c.getContext('2d'); let n = 0;
 setInterval(() => { g.fillStyle = 'hsl(' + (n++ % 360) + ',80%,50%)'; g.fillRect(0, 0, 320, 180); }, 40);
 v.srcObject = c.captureStream(25); v.play().catch(() => {});</script>`;
@@ -45,9 +45,18 @@ module.exports = async h => {
     if (p === '/d1/doc.pdf') { res.writeHead(200, { 'content-type': 'application/pdf', 'content-length': pdf.length }); return res.end(pdf); }
     if (p === '/d1/dl.pdf') { res.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="dl.pdf"', 'content-length': pdf.length }); return res.end(pdf); }
     if (p === '/d1/incog.txt') { res.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="incognito-report.txt"', 'content-length': 11 }); return res.end('dot report\n'); }
+    if (p === '/d1/pixel.gif') { // a tracker pixel that sets a long-lived cookie
+      res.writeHead(200, { 'content-type': 'image/gif', 'set-cookie': 'trk=from-incognito; Max-Age=86400; Path=/', 'cache-control': 'max-age=86400' });
+      return res.end(Buffer.from('R0lGODlhAQABAAAAACw=', 'base64'));
+    }
     if (/\.(js|gif)$/.test(p)) { res.setHeader('content-type', p.endsWith('.js') ? 'text/javascript' : 'image/gif'); return res.end(p.endsWith('.js') ? '/* ok */' : Buffer.from('R0lGODlhAQABAAAAACw=', 'base64')); }
     if (p === '/d1/video') return html('Video', VIDEO());
     if (p === '/d1/video-off') return html('No PiP', VIDEO('disablepictureinpicture'));
+    if (p === '/d1/video-muted') return html('Hero', VIDEO('muted loop'));
+    if (p === '/d1/video-small') return html('Clip', VIDEO('', 160, 90));
+    // another site's player that moves the whole tab as soon as it gets a user activation (an ad or a hostile embed)
+    if (p === '/d1/busy') return html('Player', VIDEO() + `<script>setInterval(() => { if (navigator.userActivation.isActive) top.location = 'http://landing.test:${port}/d1/page?t=Landing'; }, 30);</script>`);
+    if (p === '/d1/news') return html('News', `<p>article</p><iframe src="http://embed.test:${port}/d1/busy" allow="picture-in-picture" width=700 height=400></iframe>`);
     if (p === '/d1/embed') return html('Embed', `<iframe src="http://embed.test:${port}/d1/video" allow="picture-in-picture" width=700 height=400></iframe>`);
     if (p === '/d1/set-cookie') { res.setHeader('set-cookie', `${new URL(req.url, 'http://x').searchParams.get('name') || 'secret'}=incog; Path=/; Max-Age=3600`); return html('Cookie', '<p>set</p>'); }
     if (p === '/d1/spell') return html('Spell', '<textarea id=t spellcheck=true>teh</textarea>');
@@ -92,6 +101,24 @@ module.exports = async h => {
       settings.set('pip', { auto: false }); tabs.activate(B); await sleep(900);
       check('with auto off, switching away leaves the video in the page', st(A).pip !== true && !await marked(W(A)), st(A));
       settings.set('pip', savedPip); tabs.activate(A); await sleep(200);
+      // auto picture in picture hands the page a user activation: only once the owner has used the page, and only for a
+      // video worth popping out (audible, at least 320x180)
+      await W(A).executeJavaScript(`document.getElementById('v').pause(); true`); await until(() => st(A).video === false); // A out of the way
+      const U = open(at('127.0.0.1', '/d1/video')); await until(() => st(U).video === true, 12000);
+      tabs.activate(B); await sleep(1200);
+      check('auto: never for a page the owner has not used (no gesture handed to it)', st(U).pip !== true && !await marked(W(U))
+        && await W(U).executeJavaScript('navigator.userActivation.hasBeenActive') === false, st(U));
+      tabs.activate(U); await W(U).executeJavaScript('0', true); // the test's stand-in for the owner's click in the page
+      tabs.activate(B);
+      check('auto: once the owner has used it, switching away pops the video out', !!await until(() => st(U).pip === true, 8000), st(U));
+      tabs.activate(U); await until(() => st(U).pip === false, 6000); close(U);
+      const MU = open(at('127.0.0.1', '/d1/video-muted')); await until(() => st(MU).video === true, 12000); await W(MU).executeJavaScript('0', true);
+      tabs.activate(B); await sleep(1200);
+      check('auto: a muted background video stays in the page (its button still shows)', st(MU).video === true && st(MU).pip !== true && !await marked(W(MU)), st(MU));
+      close(MU);
+      const SM = open(at('127.0.0.1', '/d1/video-small')); await loaded(SM); await sleep(1500);
+      check('a small clip (160x90) shows no picture-in-picture button', st(SM).video !== true, st(SM));
+      close(SM); tabs.activate(A); await W(A).executeJavaScript(`document.getElementById('v').play(); true`); await until(() => st(A).video === true);
       const C = open(at('127.0.0.1', '/d1/video-off')); await loaded(C); await sleep(1500);
       r = await pip.toggle(P0, C);
       check('a video with disablePictureInPicture is never popped out', r.error === 'not-found' && r.message === 'no video to pop out here' && st(C).video !== true, r);
@@ -101,7 +128,24 @@ module.exports = async h => {
       check('a video in a cross-origin frame counts', !!await until(() => st(E).video === true, 12000), st(E));
       const frame = () => W(E).mainFrame.framesInSubtree.find(f => f !== W(E).mainFrame && f.url.includes('embed.test'));
       r = await pip.toggle(P0, E);
-      check('the frame\'s video pops out', r.ok && r.pip === true && await frame().executeJavaScript(`!!document.querySelector('[data-dot-pip="1"]')`), r);
+      check('the button never hands another site\'s frame a gesture: it asks for a right-click on that video', r.error === 'not-found'
+        && r.message === 'right-click the video to pop it out' && await frame().executeJavaScript('navigator.userActivation.hasBeenActive') === false, r);
+      navExtras.contextMenuItems(E, { mediaType: 'video', mediaFlags: { canShowPictureInPicture: true }, editFlags: {}, x: 10, y: 10, frame: frame() }, P0)
+        .find(i => i.label === 'Picture in picture').click();
+      check('the right-clicked video in the frame pops out from its context menu', !!await until(() => st(E).pip === true)
+        && await frame().executeJavaScript(`!!document.querySelector('[data-dot-pip="1"]')`), st(E));
+      await pip.toggle(P0, E); await until(() => st(E).pip === false);
+      // a hostile embed that moves the whole tab once it has an activation: auto picture in picture never gives it one
+      const N = open(at('news.test', '/d1/news')); await until(() => st(N).video === true, 12000); await W(N).executeJavaScript('0', true);
+      const newsUrl = W(N).getURL(); tabs.activate(B); await sleep(2500);
+      const busy = W(N).mainFrame.framesInSubtree.find(f => f.url.includes('/d1/busy'));
+      check('auto: another site\'s frame is never popped out or activated, so it cannot move the hidden tab', W(N).getURL() === newsUrl && st(N).pip !== true
+        && !!busy && await busy.executeJavaScript('navigator.userActivation.hasBeenActive') === false && !hits.some(x => x.host === 'landing.test'), { url: W(N).getURL(), pip: st(N).pip });
+      r = await pip.toggle(P0, N);
+      check('... nor by the button', r.error === 'not-found' && W(N).getURL() === newsUrl && !hits.some(x => x.host === 'landing.test'), r);
+      close(N);
+      navExtras.contextMenuItems(E, { mediaType: 'video', mediaFlags: { canShowPictureInPicture: true }, editFlags: {}, x: 10, y: 10, frame: frame() }, P0)
+        .find(i => i.label === 'Picture in picture').click(); await until(() => st(E).pip === true);
       r = await pip.toggle(P0, A);
       check('one picture in picture at a time: a new one ends the other', r.ok && !!await until(() => st(A).pip === true && st(E).pip === false), [st(A).pip, st(E).pip]);
       const items = labels(navExtras.contextMenuItems(A, { mediaType: 'video', mediaFlags: { canShowPictureInPicture: true }, editFlags: {}, x: 10, y: 10 }, P0));
@@ -252,6 +296,22 @@ module.exports = async h => {
       await I(`dot.bookmarks.toggle()`);
       const items = labels(navExtras.contextMenuItems(id, { isEditable: true, misspelledWord: 'teh', dictionarySuggestions: ['the'], editFlags: {} }, Pi));
       check('spelling works there, without Add to dictionary (the session cannot keep words)', ses.isSpellCheckerEnabled() && items[0] === 'the' && !items.includes('Add to dictionary'), items);
+      // Settings opened from incognito edit the parent: its browsing switches reach this window's memory copy at once
+      const sPi = require('../settings-store').of(Pi), b0 = settings.get('blocker');
+      settings.set('spellcheck', { enabled: false }); settings.set('pip', { auto: false }); settings.set('blocker', { ...b0, enabled: false });
+      const followed = [ses.isSpellCheckerEnabled(), sPi.get('pip').auto, sPi.get('blocker').enabled, (m.list().tabs.find(t => t.id === id) || {}).blocking];
+      settings.set('spellcheck', savedSpell); settings.set('pip', savedPip); settings.set('blocker', b0);
+      check('the parent\'s spelling, auto picture in picture and blocking switches reach the open incognito window', JSON.stringify(followed) === '[false,false,false,false]'
+        && ses.isSpellCheckerEnabled() === true && sPi.get('blocker').enabled === b0.enabled, followed);
+      // its internal pages (a dashboard with an image widget here) never use the saved default session
+      const D = require('../dashboards'), dash = D.of(Pi).list().dashboards[0];
+      D.of(Pi).add(dash.id, { type: 'image', title: 'pic', data: { url: at('incog.test', '/d1/pixel.gif?from=incognito'), alt: 'x' } });
+      const dr = D.open(Pi, dash.id), dwc = m.wcOf(dr.tabId), dses = dwc && dwc.session;
+      check('its internal pages run in a session of their own, in memory, never the saved default session', !!dses && dses !== session.defaultSession
+        && !dses.isPersistent() && !!await until(() => hits.some(x => x.path === '/d1/pixel.gif'), 8000), dses && dses.isPersistent());
+      const dItems = labels(navExtras.contextMenuItems(dr.tabId, { isEditable: true, misspelledWord: 'teh', dictionarySuggestions: ['the'], editFlags: {} }, Pi));
+      check('nor Add to dictionary on its internal pages', dItems[0] === 'the' && !dItems.includes('Add to dictionary'), dItems);
+      m.close(dr.tabId); m.activate(id);
       await I(`dot.nav.go(${JSON.stringify(at('incog.test', '/d1/track'))})`);
       check('ad and tracker blocking stays on in incognito', !!await until(() => (m.list().tabs.find(t => t.id === id) || {}).blocked >= 1, 8000) && !hits.some(x => x.path === '/collect-d1.js'),
         m.list().tabs.find(t => t.id === id));
@@ -267,6 +327,8 @@ module.exports = async h => {
       let threw = null; try { require('../settings-store').of(Pi); } catch (e) { threw = e.code; }
       check('closing it wipes the session: no cookies, no staging folder, no stores', incognito.childOf(P0) === null && mainExports.windowOf(Pi) === null
         && (await ses.cookies.get({})).length === 0 && !fs.existsSync(path.join(P0.dir, 'downloads-staging-incognito')) && threw === 'incognito', threw);
+      check('the dashboard\'s tracker cookie never reached the saved default session', (await session.defaultSession.cookies.get({ name: 'trk' })).length === 0
+        && (await dses.cookies.get({})).length === 0);
       r = await S(`dot.incognito.open()`);
       const Pj = incognito.childOf(P0), IW2 = Pj && mainExports.windowOf(Pj);
       await IW2.shellReady;
@@ -371,7 +433,7 @@ module.exports = async h => {
       r = await S(`dot.split.close()`);
       check('split:close ends the split and keeps both tabs', r.ok && tabs.splitOf(L) === null && tabs.splitOf(T) === null && tabs.list().tabs.some(t => t.id === T));
       // auto picture in picture in a split: never for the side that stays visible
-      const V = open(at('127.0.0.1', '/d1/video')); await until(() => st(V).video === true, 12000);
+      const V = open(at('127.0.0.1', '/d1/video')); await until(() => st(V).video === true, 12000); await W(V).executeJavaScript('0', true); // the owner used it
       tabs.split(L, V, { focus: 'right' }); await sleep(200);
       tabs.activate(L); await sleep(800);
       check('focusing the other side never pops the visible video out', st(V).pip !== true, st(V));

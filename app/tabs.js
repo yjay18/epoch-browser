@@ -414,7 +414,7 @@ function createManager(o) {
 
   /**
    * New tab (home when url omitted) in `space` (default: the current one). url must already be normalized/allowed.
-   * An internal page gets its own preload and the default session; every other tab gets its space's session and no preload.
+   * An internal page gets its own preload and the default session (an incognito window's: its in-memory one); every other tab gets its space's session and no preload.
    * Activates it unless activate:false. @returns {number} id
    */
   function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null } = {}) {
@@ -426,6 +426,7 @@ function createManager(o) {
     const prefs = { ...opts.viewPrefs, ...(internal ? {} : tabPrefs()), sandbox: true, contextIsolation: true, nodeIntegration: false };
     if (internal) prefs.preload = INTERNAL[internal].preload;
     else if (sp.sessionFor) prefs.session = sp.sessionFor(space);
+    if (internal && opts.profile && opts.profile.incognito) prefs.session = require('./incognito').uiSession(opts.profile); // 25.4: never the saved default session
     // guest: a pop-up's WebContents, already set up by Chromium from its opener (same session, no preload); it loads itself
     // adopt: a ghost tab's own view (ghost.takeOver / surface), page and session kept; Electron cannot re-wrap its WebContents
     const homePlugin = !internal && !adopt && !guest && isHomeUrl(url) && opts.profile && require('./plugins').isInitialized() ? require('./plugin-host').background(opts.profile, opts.viewPrefs) : null;

@@ -154,6 +154,7 @@ function readFile(f, keys) {
 // 'ai.mode', 'chat.retention': one field of a key (other modules use both spellings)
 const split = key => (typeof key === 'string' && key.includes('.') ? key.split('.', 2) : [key, null]);
 const OWN_KEYS = Object.keys(DEFAULTS).filter(k => !SHARED_KEYS.includes(k));
+const FOLLOWED = Object.freeze(['search', 'blocker', 'pip', 'spellcheck']); // pass D1: an open incognito window follows its parent's
 const anyListeners = new Set(); // fn(P, key, value) after any profile's change (a shared key: once per open profile)
 const live = new Set();         // every instance, so a shared change reaches each profile's listeners
 
@@ -262,6 +263,12 @@ function register(ctx) {
   setRoot(ctx.root || ctx.userData);
   // every change, from the page or from another module (blocker:toggle-site, ai:set-model), reaches that profile's open settings pages
   onAnyChange((P, key, value) => { const pc = pctx(P); if (pc && pc.sendInternal) pc.sendInternal('settings:changed', { key, value }); });
+  // pass D1: Settings opened from an incognito window edit its parent, so the parent's browsing choices reach its open
+  // incognito window's memory copy too (the latest change wins; spellcheck and blocking re-apply through onAnyChange)
+  onAnyChange((P, key, value) => {
+    const Pi = !P.incognito && FOLLOWED.includes(key) ? require('./incognito').childOf(P) : null;
+    if (Pi) of(Pi).set(key, value);
+  });
   ctx.handle('settings:get', (_p, { profile } = {}) => ({
     ok: true, settings: of(profile).all(), defaultsDownloadsDir: ctx.app.getPath('downloads'),
     profile: profiles.view(profile, profile),

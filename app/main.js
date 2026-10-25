@@ -697,8 +697,9 @@ function buildMenu() {
         { label: 'Actual size', accelerator: 'CmdOrCtrl+0', click: on((_W, P) => navExtras.zoom('reset', P)) },
         { type: 'separator' },
         // pass D1 (25.6): ⌘P is the one new shortcut (the standard macOS print)
-        { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: onActive((W, id) => print.print(W.profile, id)) },
-        { label: 'Save as PDF…', click: onActive((W, id) => print.savePdf(W.profile, id)) },
+        // through the bar's own /print and /pdf, so a refusal ("nothing to print here") shows there too
+        { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: on(W => { W.shellView.webContents.executeJavaScript('printPage(false)').catch(() => {}); }) },
+        { label: 'Save as PDF…', click: on(W => { W.shellView.webContents.executeJavaScript('printPage(true)').catch(() => {}); }) },
         { type: 'separator' },
         { label: 'Developer tools', accelerator: 'Alt+CmdOrCtrl+I', click: on((_W, P) => navExtras.devtools(P)) },
         { type: 'separator' },

@@ -1,7 +1,7 @@
 // Incognito windows: one per saved profile, an in-memory session, nothing written to disk, AI and agents off until the
 // owner turns them on for that window, the session wiped when it closes.
-// OWNER: INCOGNITO builder (pass D1). Contract: ARCHITECTURE.md 25.4. Main process; Electron is never required here
-// (the window is main's opener; the sessions come from spaces.forget). Self-check: node incognito.js
+// OWNER: INCOGNITO builder (pass D1). Contract: ARCHITECTURE.md 25.4. Main process; Electron is required inside uiSession
+// only (the window is main's opener; the web sessions come from spaces.forget). Self-check: node incognito.js
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -28,6 +28,7 @@ const ai = new Set();       // incognito pseudo-profile ids whose owner turned A
 const open_ = new Map();    // parent profile id -> its open incognito pseudo-profile (one per parent)
 const parents = new Map();  // incognito id -> parent id, kept for the app's life: a late spend row still names the parent
 const wiping = new Map();   // incognito id -> the wipe in progress
+const ui = new Map();       // incognito id -> the in-memory session of its internal pages (uiSession)
 let opener = null;          // main: P => openWindow(P)
 const profiles = () => require('./profiles');
 
@@ -46,6 +47,25 @@ function childOf(B) { return (B && !B.incognito && open_.get(B.id)) || null; }
 function parentId(id) { return parents.get(id) || null; }
 const view = P => ({ incognito: !!(P && P.incognito), ai: aiOn(P),
   parent: P && P.incognito ? { id: P.parent.id, name: P.parent.name, color: P.parent.color } : null });
+
+/**
+ * The session for the internal pages of Pi's window (settings, dashboards, chat…), in memory and wiped with the window:
+ * never the default session, which is saved to disk and shared by every profile (a dashboard image would leave its
+ * cookie and cache entry there). Locked like main's default session: no permission but fullscreen and clipboard writes,
+ * no downloads.
+ */
+function uiSession(Pi) {
+  if (!Pi || !Pi.incognito) return null;
+  if (!ui.has(Pi.id)) {
+    const ses = require('electron').session.fromPartition(`${Pi.partition}-ui`); // 'incognito-<hex>-ui': no persist:
+    const allowed = new Set(['fullscreen', 'clipboard-sanitized-write']);
+    ses.setPermissionRequestHandler((_wc, perm, cb) => cb(allowed.has(perm)));
+    ses.setPermissionCheckHandler((_wc, perm) => allowed.has(perm));
+    ses.on('will-download', e => e.preventDefault());
+    ui.set(Pi.id, ses);
+  }
+  return ui.get(Pi.id);
+}
 
 /** Opens B's incognito window, or focuses it when it is open. @returns {Promise<object>} Result */
 async function open(B) {
@@ -81,6 +101,7 @@ function closed(Pi) {
     try { fs.rmSync(path.join(stage, Pi.id), { recursive: true, force: true }); fs.rmdirSync(stage); } catch {} // the parent folder only when empty
     let sessions = [];
     try { sessions = require('./spaces').forget(Pi).sessions; } catch {}
+    if (ui.has(Pi.id)) { sessions = [...sessions, ui.get(Pi.id)]; ui.delete(Pi.id); }
     for (const ses of sessions) {
       for (const m of ['clearStorageData', 'clearCache', 'clearAuthCache', 'clearHostResolverCache', 'closeAllConnections']) {
         try { await ses[m](); } catch (e) { process.stderr.write(`incognito wipe: ${m} failed\n`); }
@@ -106,6 +127,8 @@ function setOpener(fn) { opener = typeof fn === 'function' ? fn : null; }
 
 /** IPC: incognito:open (shell, settings), incognito:state and incognito:set-ai (shell); incognito:update to that window. */
 function register(ctx) {
+  // a run that ended mid-download (a crash, a force quit) left .part files of an incognito download: no window is open yet
+  for (const B of profiles().list()) if (!open_.has(B.id)) { try { fs.rmSync(path.join(B.dir, STAGING), { recursive: true, force: true }); } catch {} }
   ctx.handle('incognito:open', (_p, { profile }) => open(profiles().base(profile)), ['shell', 'settings']);
   ctx.handle('incognito:state', (_p, { profile }) => ({ ok: true, ...view(profile) }));
   ctx.handle('incognito:set-ai', ({ on }, { profile, ctx: pc }) => {
@@ -117,7 +140,7 @@ function register(ctx) {
 }
 
 module.exports = { AI_CHANNELS, OFF_CHANNELS, register, refuse, aiOn, setAi, open, closed, parentClosed, closeFor, setOpener,
-  childOf, parentId, _opener: () => opener };
+  childOf, parentId, uiSession, _opener: () => opener };
 
 // node incognito.js : the gate (every registered channel classified), the AI flag, nothing on disk, the seeded settings
 // copy, base stores, one window per profile and the wipe, in a temp dir (no Electron).
@@ -171,6 +194,11 @@ if (require.main === module) {
     const before = tree(tmp);
     assert.ok(before.includes('settings.json') && before.includes('bookmarks.json'), 'the parent\'s own files are on disk');
 
+    // a run that ended mid-download left a staging folder: the next start removes it, before any window opens
+    fs.mkdirSync(path.join(B.dir, STAGING, 'incognito-stale0'), { recursive: true }); fs.writeFileSync(path.join(B.dir, STAGING, 'incognito-stale0', '1.part'), 'x');
+    register({ handle() {} });
+    assert.ok(!fs.existsSync(path.join(B.dir, STAGING)), 'leftover incognito downloads are swept at startup');
+
     // one window per profile: a second open focuses the first; a pseudo-profile or an unknown object is refused
     const opened = [];
     setOpener(async P => { opened.push(P); });
@@ -199,6 +227,7 @@ if (require.main === module) {
     // AI flag and state
     const h = {}, sent = [];
     register({ handle: (ch, fn) => { h[ch] = fn; } });
+    assert.ok(fs.existsSync(path.join(B.dir, STAGING, Pi.id)), 'never the staging folder of an open window');
     assert.deepEqual(h['incognito:state']({}, { profile: B }), { ok: true, incognito: false, ai: false, parent: null });
     assert.equal(h['incognito:set-ai']({ on: true }, { profile: B }).error, 'bad-input');
     assert.deepEqual(h['incognito:set-ai']({ on: true }, { profile: Pi, ctx: { send: (ch, d) => sent.push([ch, d]) } }), { ok: true, ai: true });
@@ -211,12 +240,13 @@ if (require.main === module) {
     spaces.forget = P => { assert.equal(P, Pi); realForget(P); return { partitions: [], sessions: [fake('a'), fake('b')] }; };
     const wc = { id: 990002, once() {} };
     pr.tag(wc, Pi);
+    ui.set(Pi.id, fake('ui')); // its internal pages' session (uiSession needs Electron)
     process.stderr.write = () => true;
     await Promise.all([closed(Pi), closed(Pi)]); // a second call joins the first
     process.stderr.write = errWrite;
     spaces.forget = realForget;
-    assert.deepEqual(calls, ['a', 'b'].flatMap(n => ['clearStorageData', 'clearCache', 'clearAuthCache', 'clearHostResolverCache', 'closeAllConnections'].map(m => n + '.' + m)));
-    assert.ok(!aiOn(Pi) && childOf(B) === null && parentId(Pi.id) === B.id && pr.ofSender({ sender: wc }) === null);
+    assert.deepEqual(calls, ['a', 'b', 'ui'].flatMap(n => ['clearStorageData', 'clearCache', 'clearAuthCache', 'clearHostResolverCache', 'closeAllConnections'].map(m => n + '.' + m)));
+    assert.ok(!aiOn(Pi) && !ui.has(Pi.id) && childOf(B) === null && parentId(Pi.id) === B.id && pr.ofSender({ sender: wc }) === null);
     assert.throws(() => settings.of(Pi), e => e.code === 'incognito', 'a closed window\'s stores are never made again');
     assert.equal(tree(tmp), before, 'nothing of the incognito window is left on disk, and nothing was written');
     assert.deepEqual(settings.of(B).get('pip'), { auto: false });

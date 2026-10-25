@@ -273,8 +273,12 @@ the lists you have and tries again six hours later. **Settings › Blocking › 
 - **What is blocked.** Requests the lists name, in every profile and in incognito windows. A page itself is never
   blocked, and neither is anything on a sign-in, single sign-on, captcha or payment page or host (Google, Apple and
   Microsoft sign-in, GitHub's sign-in pages, Okta, Auth0, reCAPTCHA, hCaptcha, Cloudflare's challenge, Stripe,
-  PayPal, Braintree, Adyen, Klarna), so blocking never breaks a login. The lists now also decide about a site's own
-  requests (before pass D1, a site's own requests were never blocked).
+  PayPal, Braintree, Adyen, Klarna), and neither are the bot and fraud checks sign-in and checkout pages run (DataDome,
+  PerimeterX, Sift, FingerprintJS, Forter, Riskified, ThreatMetrix, Kount), so blocking never breaks a login or a
+  payment. The lists now also decide about a site's own requests (before pass D1, a site's own requests were never
+  blocked). A page the lists allow as a whole (`$document` rules, such as the advertising opt-out pages) gets nothing
+  blocked or hidden. Where uBlock would swap a script for a harmless stand-in, Dot has no stand-ins, so it lets that
+  request through unless another rule blocks it outright.
 - **Leftover ad boxes are hidden.** When a page loads, Dot adds the lists' hiding rules for it (each one is only ever
   `display: none`). The lists' scripts and restyling rules are never used, so list text can never run code in a page
   or read what you type through crafted styles.
@@ -288,15 +292,23 @@ the lists you have and tries again six hours later. **Settings › Blocking › 
 
 ## Picture in picture
 
-When the tab you are on plays a video, a small picture-in-picture button appears at the right of the bar. Click it
-(or `/pip`, or right-click the video) and the video floats in Chromium's own always-on-top window, with play and pause
-and a button back to the tab; the tab shows the same small mark in the strip. Click again to bring it back.
+When the tab you are on plays a video (at least 320 × 180, so not a thumbnail or a small clip), a small
+picture-in-picture button appears at the right of the bar. Click it (or `/pip`, or right-click the video) and the
+video floats in Chromium's own always-on-top window, with play and pause and a button back to the tab; the tab shows
+the same small mark in the strip. Click again to bring it back.
 
-**Automatic:** switch away from a tab whose video is playing (another tab, another space, ⌘T) and the video pops out
-by itself; come back and it returns to the page. A video you popped out by hand stays out when you come back, as in
-Chrome. Settings › Browsing › **Picture in picture** turns the automatic part off (per profile). Only one video floats
-at a time. It works with any `<video>` on a page, including one inside an embedded frame from another site (the
-players of YouTube, Vimeo and Twitch are built on one; the tests use local fixture pages only).
+**Automatic:** switch away from a tab whose video is playing with sound (another tab, another space, ⌘T) and the video
+pops out by itself; come back and it returns to the page. It only does this on a page you have clicked or typed in,
+and never for a muted background video. A video you popped out by hand stays out when you come back, as in Chrome.
+Settings › Browsing › **Picture in picture** turns the automatic part off (per profile). Only one video floats at a
+time. It works with any `<video>` on a page (the players of YouTube, Vimeo and Twitch are built on one; the tests use
+local fixture pages only). A video inside another site's embedded frame (a YouTube embed on a news page) pops out from
+its own right-click menu; the button says "right-click the video to pop it out" there, and the automatic part leaves
+it alone.
+
+Popping a video out needs a click signal, and the page sees that signal as one of yours (for a few seconds it may
+open a pop-up, and it may ask before you leave). So Dot hands it only to the page you are on, only after you have used
+that page, and never to another site's frame inside it, which could otherwise send the whole tab somewhere else.
 Sites that use the newer Document Picture-in-Picture (a whole small page, as video-call sites do) can use it
 themselves; Dot's own button always pops out the video.
 
@@ -312,8 +324,10 @@ tint over the bar and `incognito` where the profile name was. One per profile: a
   window". The badge menu's **AI in this window** turns it on for that window until it closes. Outside agents never
   reach it.
 - Your look, start page and art, ad blocking and spelling work as usual (spelling without **Add to dictionary**).
-  Settings opens in your profile's own window. Anything that would change your profile from there (keys, logins,
-  plugins, profiles, spaces, clearing data, the downloads folder) is refused with "not in an incognito window".
+  Settings opens in your profile's own window, and its spelling, picture-in-picture, blocking and search choices
+  reach the open incognito window at once. Dot's own pages there (settings, dashboards, chat) also keep their data in
+  that window's memory. Anything that would change your profile from there (keys, logins, plugins, profiles, spaces,
+  clearing data, the downloads folder) is refused with "not in an incognito window".
 
 ## Split view
 
@@ -329,10 +343,11 @@ back after a relaunch.
 
 - **PDFs** open in Chromium's built-in viewer inside the tab, at their own address and in history. A PDF the site
   sends as a download still asks first, like any download.
-- **Print** (⌘P, `/print` or the right-click menu) opens the macOS print dialog for the page. **Save as PDF…** (the
-  Page menu, `/pdf` or the right-click menu) asks where to save, in Downloads by default, named after the page.
+- **Print** (⌘P, `/print` or the right-click menu of a page) opens the macOS print dialog for the page. **Save as
+  PDF…** (the Page menu, `/pdf` or the right-click menu) asks where to save, in Downloads by default, named after the
+  page (an untitled page after its host). On the start page or a Dot page the bar says "nothing to print here".
 - **Spelling** in web forms uses macOS's own spellchecker: right-click an underlined word for up to five suggestions
-  and **Add to dictionary**. Settings › Browsing › **Check spelling** turns it off.
+  and **Add to dictionary**. Settings › Browsing › **Check spelling in web pages** turns it off.
 
 ## Settings
 
@@ -685,12 +700,14 @@ npm run dist             # the Mac app and disk image (see above)
   fakes for every real OS surface: picture in picture marks the video instead of opening a floating window, the
   print dialog, save panel and macOS dictionary only record. It covers picture in picture (the button, `/pip`, auto on
   a tab switch and back, a manual one staying, auto off, `disablePictureInPicture`, a video in a cross-origin frame,
-  one at a time, leaving the page, the context menu, auto in a split); ad blocking (the shipped lists loading, a
+  one at a time, leaving the page, the context menu, auto in a split, never for a page you have not used, a muted or
+  a small video, and never a gesture to another site's frame, including one that tries to move the tab); ad blocking (the shipped lists loading, a
   fake-clock update fetching fixture lists from 127.0.0.1 only, the cache, a third-party tracker blocked and counted,
   hidden ad boxes, no list styles or `url()` in a page, sign-in and payment hosts never blocked, the shield menu and
   Don't block on this site, a per-site unhide rule, a damaged cache falling back to the shipped lists in the relaunch
   child); incognito (the window and its look, an in-memory partition, cookies not crossing either way, no history,
-  AI off until turned on for the window, refused write channels, bookmarks to the parent, a download, the wipe on
+  AI off until turned on for the window, refused write channels, bookmarks to the parent, the parent's settings
+  reaching the window, its dashboards in an in-memory session with no cookie left in the saved one, a download, the wipe on
   close, a fresh window after, the data folder's file tree unchanged and no file holding the incognito host, cookie or
   ids); split view (bounds of both panes and the divider with the top bar, vertical tabs, the bottom bar and the chat
   dock, focus by a click, zoom, `/block` and print on the focused side, swap, the divider's IPC and a real pointer
@@ -713,19 +730,30 @@ Pass D1:
   a person yet: auto picture in picture from a tab being hidden, the floating window's back-to-tab button, and a
   site's own Document Picture-in-Picture window (Dot's pop-up rule might open it as a tab). DRM video never gets
   picture in picture (stock Electron has no Widevine, so such sites do not play at all), a video drawn into a canvas
-  has no video to pop out, and auto picture in picture does not react to hiding or minimising the window.
-- **The real print dialog, save panel and Add to dictionary never ran in a test.** Save as PDF from the menu or the
-  right-click menu shows no "saved" line (only `/pdf` does). Print and Save as PDF show on every right-click of a page;
-  Chrome hides them on links and in text fields.
+  has no video to pop out, and auto picture in picture does not react to hiding or minimising the window. The
+  automatic part still hands the page you used a fresh click signal for a few seconds while it is hidden (it already
+  had one from you), and a paused video shows no button (`/pip` still works on it).
+- **The real print dialog, save panel and Add to dictionary never ran in a test.** Save as PDF from the right-click
+  menu shows no "saved" line (the Page menu and `/pdf` do). The spelling switch covers web pages only: Dot's own text
+  boxes (the chat composer) keep their underlines.
 - **Ad blocking runs no list scripts and no restyling,** and ignores `$csp`, `$removeparam` and `$popup`, so many
   YouTube and anti-adblock ads still show. Ad boxes are hidden only in the top page, not inside frames or ghost tabs.
   A list rule written as `||host/path` misses an address with an explicit port. The weekly fetch ignores system proxy
-  settings. The shipped lists add about 6.5 MB to the app.
+  settings. The shipped lists add about 6.5 MB to the app. Dot has none of uBlock's stand-in scripts (Electron 45
+  also refuses to swap a request for a `data:` one), so where EasyList or EasyPrivacy block Google Tag Manager,
+  Analytics, the IMA video-ad SDK or the ad tag outright, Dot blocks them as AdBlock Plus would; those lists' own allow
+  rules cover the sites known to break, and **Don't block on this site** covers the rest. Shipping uBlock's stand-ins
+  (GPLv3) served from a Dot scheme would work in Electron 45 and is the next step if that bites. A page-wide `$document`
+  allow rule also wins over `$important` rules (uBlock lets those win). The bot and fraud checks above are allowed on
+  every page, so FingerprintJS and ThreatMetrix can see you wherever a site runs them.
 - **Incognito:** one window per profile; spend updates do not reach its bar live; a look change is refused there
   (it would be saved into the profile); the 30-second automatic theme switch skips it when its profile's window is
   closed; a wiped in-memory session object stays until Dot quits; Electron writes tiny headers (no page data) under
   `Code Cache` and `Session Storage` for Dot's own bar views. There is no password autofill for you yet, only the
-  agent's `login`, so "saved logins may be filled" means that path, with AI on.
+  agent's `login`, so "saved logins may be filled" means that path, with AI on. A choice changed inside the window
+  (its own settings tab) lasts until the parent changes the same setting. Normal windows' Dot pages (dashboards)
+  still share Electron's one saved default session across profiles, so a tracker in a dashboard image could link two
+  profiles' dashboards to each other through one cookie.
 - **Split view** pairs two tabs of one space only. A dashboard on the unfocused side loses its background; the
   start-page transition and a ghost peek cover only the focused side. Hidden test windows draw no frames, so the
   divider's drag is tested in an offscreen view; the focused divider also takes ← → (5 % steps).

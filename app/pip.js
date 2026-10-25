@@ -5,24 +5,29 @@
 // reaches same-origin frames through contentDocument) and, for a cross-origin frame (a YouTube embed), in that frame's
 // main world, because Electron 45's WebFrameMain has no isolated-world call. The snippet carries no page data (at most a
 // click's integer coordinates) and returns booleans and two numbers, so a page can at most refuse or lie about PiP.
+// The user gesture PiP needs is a real activation the page can use (pop-ups, leave-page sheets, a frame moving the whole
+// tab), so it goes only to the top document (and its same-origin frames) or to the frame the owner right-clicked, never to
+// another site's frame; auto PiP needs a page the owner has already used, and an audible video of a real size.
 'use strict';
 
 const WORLD = 1007; // isolated world for the PiP snippets (1001 agent, 1002 favicons, 1003 autofill, 1004 See, 1005 plugins, 1006 blocker)
 const NOT_FOUND = { ok: false, error: 'not-found', message: 'no video to pop out here' };
+const IN_FRAME = { ok: false, error: 'not-found', message: 'right-click the video to pop it out' }; // another site's frame
 const NO_TAB = { ok: false, error: 'no-tab', message: 'no tab' };
 const POLL_MS = 2000;   // while a tab is in PiP: notice the owner closing the floating window
 const CALL_MS = 3000;   // a page stuck in alert() never answers; give up on it
 const MAX_FRAMES = 20;  // cross-origin frames asked per tab
-const NONE = { video: false, playing: false, pip: false, score: 0, playScore: 0 };
+const NONE = { video: false, playing: false, pip: false, score: 0, playScore: 0, active: false };
 let fake = false; // tests: never a real PiP window (ctx.isTest turns it on)
 const dep = { tabs: () => require('./tabs'), settings: () => require('./settings-store') }; // the self-check swaps these
 
 // ---------------------------------------------------------------------------------------------
-// In-page code, sent as source text. op: probe | enter (largest capable video) | auto (largest playing one) | at (the
-// video under x,y, else the largest) | exit. Capable: readyState >= 2, videoWidth > 0, no disablePictureInPicture, no
-// mediaKeys (EME / DRM). Fake mode marks the video data-dot-pip="1" instead of calling the PiP API.
+// In-page code, sent as source text. op: probe | enter (largest capable video) | auto (largest audible playing one of at
+// least 320x180) | at (the video under x,y, else the largest) | exit. Capable: readyState >= 2, videoWidth > 0, no
+// disablePictureInPicture, no mediaKeys (EME / DRM). Fake mode marks the video data-dot-pip="1" instead of calling the
+// PiP API, and like the real API only with a user activation. active: the owner has used this page (sticky activation).
 async function inPage(op, fake, x, y) {
-  const MARK = 'data-dot-pip', roots = [];
+  const MARK = 'data-dot-pip', MIN = 320 * 180, roots = [];
   const walk = (root, depth) => { // the document, its open shadow roots and its same-origin frames
     roots.push(root);
     for (const el of root.querySelectorAll('*')) {
@@ -36,6 +41,10 @@ async function inPage(op, fake, x, y) {
   for (const r of roots) for (const v of r.querySelectorAll('video')) vids.push(v);
   const capable = v => v.readyState >= 2 && v.videoWidth > 0 && !v.disablePictureInPicture && !v.mediaKeys;
   const playing = v => !v.paused && !v.ended;
+  const area = v => { const r = v.getBoundingClientRect(); return r.width * r.height; };
+  const shows = v => capable(v) && playing(v) && area(v) >= MIN; // the bar's button: not for a thumbnail or a small clip
+  const audible = v => shows(v) && !v.muted && v.volume > 0;     // auto PiP: a muted background video stays in the page
+  const act = typeof navigator === 'object' && navigator ? navigator.userActivation : null;
   const inPip = v => (fake ? v.getAttribute(MARK) === '1' : v.getRootNode().pictureInPictureElement === v);
   const size = v => {
     const r = v.getBoundingClientRect(), w = v.ownerDocument.defaultView, W = (w && w.innerWidth) || 0, H = (w && w.innerHeight) || 0;
@@ -61,13 +70,13 @@ async function inPage(op, fake, x, y) {
     } else if (op !== 'probe') {
       const ok = vids.filter(capable);
       let v = op === 'at' ? under(document, x, y, 0) : null;
-      if (!v || !capable(v)) v = best(op === 'auto' ? ok.filter(playing) : ok)[0];
-      if (v && fake) { for (const o of vids) o.removeAttribute(MARK); v.setAttribute(MARK, '1'); }
+      if (!v || !capable(v)) v = best(op === 'auto' ? vids.filter(audible) : ok)[0];
+      if (v && fake) { if (!act || act.isActive) { for (const o of vids) o.removeAttribute(MARK); v.setAttribute(MARK, '1'); } }
       else if (v) await v.requestPictureInPicture();
     }
   } catch {}
-  const ok = vids.filter(capable), on = ok.filter(playing);
-  return { video: ok.length > 0, playing: on.length > 0, pip: vids.some(inPip), score: best(ok)[1], playScore: best(on)[1] };
+  const ok = vids.filter(capable);
+  return { video: ok.length > 0, playing: vids.some(shows), pip: vids.some(inPip), score: best(ok)[1], playScore: best(vids.filter(audible))[1], active: !!(act && act.hasBeenActive) };
 }
 const SRC = inPage.toString();
 const OPS = new Set(['probe', 'enter', 'auto', 'at', 'exit']);
@@ -79,12 +88,12 @@ function snippet(op, x = 0, y = 0) {
 }
 const num = n => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.min(n, 1e12) : 0);
 const clean = r => (r && typeof r === 'object'
-  ? { video: r.video === true, playing: r.playing === true, pip: r.pip === true, score: num(r.score), playScore: num(r.playScore) } : NONE);
-const merge = rs => ({ video: rs.some(r => r.video), playing: rs.some(r => r.playing), pip: rs.some(r => r.pip), score: 0, playScore: 0 });
+  ? { video: r.video === true, playing: r.playing === true, pip: r.pip === true, score: num(r.score), playScore: num(r.playScore), active: r.active === true } : NONE);
+const merge = rs => ({ video: rs.some(r => r.video), playing: rs.some(r => r.playing), pip: rs.some(r => r.pip), score: 0, playScore: 0, active: false });
 
 // Where the snippet runs: the top document's isolated world, plus each cross-origin http(s) frame its parent cannot reach.
-const topRunner = wc => ({ run: (code, g) => wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code }], g) });
-const frameRunner = f => ({ run: (code, g) => f.executeJavaScript(code, g) });
+const topRunner = wc => ({ top: true, run: (code, g) => wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code }], g) });
+const frameRunner = f => ({ top: false, run: (code, g) => f.executeJavaScript(code, g) });
 function runners(wc) {
   const out = [topRunner(wc)];
   let frames = [];
@@ -94,7 +103,7 @@ function runners(wc) {
   }
   return out;
 }
-/** One bounded call; never rejects. gesture: only for enter (requestPictureInPicture needs a user activation). */
+/** One bounded call; never rejects. gesture: only for enter (requestPictureInPicture needs a user activation; see enter). */
 function call(runner, code, gesture = false) {
   let timer;
   const late = new Promise(r => { timer = setTimeout(r, CALL_MS, null); });
@@ -151,18 +160,23 @@ function probeSoon(e) { // media events come in bursts: one queued probe at a ti
   e.probeQueued = true;
   enqueue(e, async () => { e.probeQueued = false; settle(e, await probeAll(e)); }).catch(() => {});
 }
-/** entering: pick the frame holding the best video (or the click's frame), ask it with a gesture, then look. */
+/**
+ * entering: pick the frame holding the best video (or the click's frame), ask it, then look. The user gesture goes to the
+ * top document or the frame the owner right-clicked only: with one, another site's frame could move the whole tab.
+ * Auto: the top document and its same-origin frames, once the owner has used the page. @returns true | false | 'frame'
+ */
 async function enter(e, op, at = null) {
   if (!webPage(e.wc)) { settle(e, NONE); return false; }
   let target = at && at.runner;
   if (!target) {
-    const rs = runners(e.wc), ps = await Promise.all(rs.map(r => call(r, snippet('probe'))));
+    const rs = op === 'auto' ? [topRunner(e.wc)] : runners(e.wc), ps = await Promise.all(rs.map(r => call(r, snippet('probe'))));
     let s = 0;
     ps.forEach((p, i) => { const n = op === 'auto' ? p.playScore : p.score; if (n > s) { s = n; target = rs[i]; } });
-    if (!target) { settle(e, merge(ps)); return false; }
+    if (op === 'auto') { if (!target || !ps[0].active) return false; } // the top probe alone says nothing about the frames' videos
+    else if (!target) { settle(e, merge(ps)); return false; }
   }
   e.state = 'entering';
-  await call(target, snippet(at ? at.op : op, at ? at.x : 0, at ? at.y : 0), true);
+  await call(target, snippet(at ? at.op : op, at ? at.x : 0, at ? at.y : 0), !!at || target.top === true);
   const r = await probeAll(e);
   if (r.pip) {
     e.auto = op === 'auto';
@@ -170,7 +184,7 @@ async function enter(e, op, at = null) {
     for (const o of entries.values()) if (o !== e && o.state === 'pip') enqueue(o, async () => { if (fake) await exit(o); else settle(o, await probeAll(o)); }).catch(() => {});
   }
   settle(e, r);
-  return r.pip;
+  return r.pip ? true : !at && !target.top ? 'frame' : false;
 }
 async function exit(e) {
   e.state = 'leaving';
@@ -237,7 +251,8 @@ async function toggle(P, tabId) {
     const r = await probeAll(e);
     settle(e, r);
     if (r.pip) { await exit(e); return { ok: true, pip: false }; }
-    return (await enter(e, 'enter')) ? { ok: true, pip: true } : NOT_FOUND;
+    const done = await enter(e, 'enter');
+    return done === true ? { ok: true, pip: true } : done === 'frame' ? IN_FRAME : NOT_FOUND;
   })) || NO_TAB;
 }
 /** The context menu's click: the video under the click (a cross-origin frame: its largest video). */
@@ -297,7 +312,7 @@ if (require.main === module) {
     const rectOf = ([l, t, w, h]) => ({ left: l, top: t, width: w, height: h, right: l + w, bottom: t + h });
     function vid(o = {}) {
       const a = {};
-      const v = { tagName: 'VIDEO', readyState: 4, videoWidth: 640, disablePictureInPicture: false, mediaKeys: null, paused: false, ended: false, rect: [0, 0, 640, 360], ...o,
+      const v = { tagName: 'VIDEO', readyState: 4, videoWidth: 640, disablePictureInPicture: false, mediaKeys: null, paused: false, ended: false, muted: false, volume: 1, rect: [0, 0, 640, 360], ...o,
         getBoundingClientRect() { return rectOf(v.rect); }, getAttribute: k => (k in a ? a[k] : null), setAttribute: (k, x) => { a[k] = String(x); },
         removeAttribute: k => { delete a[k]; }, getRootNode: () => v.root, requestPictureInPicture: async () => { v.root.pictureInPictureElement = v; } };
       return v;
@@ -337,6 +352,12 @@ if (require.main === module) {
       await run(d, 'auto'); assert.deepEqual(marked([paused, plays]), [false, true], 'auto: the playing video, even when a paused one is bigger');
       const still = doc([vid({ paused: true })]);
       const r = await run(still, 'auto'); assert.deepEqual([r.video, r.playing, r.pip], [true, false, false], 'auto never pops out a paused video');
+      const hero = vid({ rect: [0, 0, 1280, 800], muted: true }), quiet = vid({ rect: [0, 0, 1280, 800], volume: 0 }), clip = vid({ rect: [0, 0, 160, 90] });
+      const d2 = doc([hero, quiet, clip]);
+      let q = await run(d2, 'probe'); assert.deepEqual([q.playing, q.playScore], [true, 0], 'a muted big video shows the button but never pops out by itself');
+      await run(d2, 'auto'); assert.deepEqual(marked([hero, quiet, clip]), [false, false, false], 'auto: never a muted, silent or small video');
+      q = await run(doc([vid({ rect: [0, 0, 160, 90] })]), 'probe'); assert.deepEqual([q.video, q.playing], [true, false], 'a 160x90 clip shows no button');
+      q = await run(doc([vid({ rect: [0, 0, 160, 90] })]), 'enter'); assert.ok(q.pip, '/pip and the menu still take a small video');
     }
     {
       const inner = vid({ rect: [0, 0, 600, 300] }), id = doc([inner]);
@@ -368,14 +389,16 @@ if (require.main === module) {
     const P = { id: 'p1' }, settle0 = () => new Promise(r => setTimeout(r, 5));
     const flush = async () => { for (let i = 0; i < 6; i++) { await settle0(); await Promise.all([...entries.values()].map(e => e.q)); } };
     const calls = [];
+    // the user activation a gesture gives (transient) and keeps (sticky, `used`), as Chromium tracks it per frame
+    const nav = (o, g) => { if (g) o.used = true; return { userActivation: { isActive: !!g || !!o.clicked, hasBeenActive: !!o.used } }; };
     function fakeWc(d, url = 'https://video.example/watch', frames = []) {
       const wc = new EventEmitter(); let gone = false;
       const main = { origin: new URL(url).origin, parent: null, url, frameTreeNodeId: 1 };
       Object.assign(wc, { isDestroyed: () => gone, getURL: () => url, getZoomFactor: () => 1, mainFrame: main, kill() { gone = true; wc.emit('destroyed'); },
         nav(u) { url = u; wc.emit('did-navigate', {}, u); },
-        executeJavaScriptInIsolatedWorld: async (world, [{ code }], g) => { calls.push(['top', world, g, code.endsWith(')') && code.startsWith('(async function inPage')]); return vm.runInNewContext(code, { document: d }); } });
+        executeJavaScriptInIsolatedWorld: async (world, [{ code }], g) => { calls.push(['top', world, g, code.endsWith(')') && code.startsWith('(async function inPage')]); return vm.runInNewContext(code, { document: d, navigator: nav(d, g) }); } });
       main.framesInSubtree = [main, ...frames.map((f, i) => Object.assign(f, { parent: main, frameTreeNodeId: 10 + i,
-        executeJavaScript: async (code, g) => { calls.push(['frame', f.origin, g]); return vm.runInNewContext(code, { document: f.doc }); } }))];
+        executeJavaScript: async (code, g) => { calls.push(['frame', f.origin, g]); return vm.runInNewContext(code, { document: f.doc, navigator: nav(f, g) }); } }))];
       return wc;
     }
     const tab = (id, d, url, frames) => { const wc = fakeWc(d, url, frames); tabWc.set(id, wc); watch(P, id, wc); return wc; };
@@ -393,7 +416,9 @@ if (require.main === module) {
     assert.deepEqual(await toggle(P, 1), { ok: true, pip: false });
     assert.deepEqual([marked([vA])[0], metaOf(1)], [false, { video: true, pip: false }]);
 
-    // auto: switching away pops out, coming back ends it
+    // auto: only once the owner has used the page (here: the toggles above); switching away pops out, coming back ends it
+    active = 1; leave(P, 2); await flush();
+    assert.deepEqual([entries.get(2).state, marked([vB])[0], !!dB.used], ['ready', false, false], 'a page the owner never used gets no gesture and no PiP');
     active = 2; leave(P, 1); await flush();
     assert.deepEqual([entries.get(1).state, entries.get(1).auto, metaOf(1).pip], ['pip', true, true], 'switching away pops the playing video out');
     active = 1; arrive(P, 1); await flush();
@@ -404,7 +429,7 @@ if (require.main === module) {
     assert.deepEqual([entries.get(1).state, entries.get(1).auto], ['pip', false], 'a manual PiP stays');
 
     // auto never over another tab's PiP; one PiP at a time
-    active = 1; leave(P, 2); await flush();
+    dB.used = true; active = 1; leave(P, 2); await flush();
     assert.deepEqual([entries.get(2).state, marked([vB])[0]], ['ready', false], 'no automatic PiP over another tab\'s');
     assert.deepEqual(await toggle(P, 2), { ok: true, pip: true }); await flush();
     assert.deepEqual([entries.get(1).state, metaOf(1).pip, marked([vA])[0], entries.get(2).state], ['ready', false, false, 'pip'], 'one PiP in the app');
@@ -428,17 +453,23 @@ if (require.main === module) {
     split = { left: 1, right: 3 }; tabWc.set(3, fakeWc(doc([]))); active = 2; leave(P, 1); await flush(); assert.equal(entries.get(1).state, 'pip');
     active = 3; arrive(P, 3); await flush(); assert.equal(entries.get(1).state, 'ready', 'showing the pair again ends its auto PiP'); split = null;
 
-    // a cross-origin embed: probed without a gesture, entered in its own main world with one
+    // a cross-origin embed: never handed a gesture by the button or auto PiP (it could move the whole tab); only the
+    // video the owner right-clicked in it, from the context menu
     calls.length = 0;
     const vE = vid({ rect: [0, 0, 800, 450] }), embed = { origin: 'https://embed.example', url: 'https://embed.example/v/1', doc: doc([vE]) };
-    tab(4, doc([vid({ rect: [0, 0, 80, 45] })]), 'https://blog.example/post', [embed]); await flush();
-    assert.deepEqual(await toggle(P, 4), { ok: true, pip: true });
-    assert.deepEqual([marked([vE])[0], calls.filter(c => c[0] === 'frame' && c[2]).length, calls.filter(c => c[2]).length], [true, 1, 1], 'the embed\'s larger video, one gesture');
-    await toggle(P, 4);
-    // the context menu: the click's cross-origin frame is asked directly
+    const dT = doc([vid({ rect: [0, 0, 80, 45] })]);
+    tab(4, dT, 'https://blog.example/post', [embed]); await flush();
+    assert.deepEqual(await toggle(P, 4), IN_FRAME, 'the button asks for a right-click on another site\'s video');
+    assert.deepEqual([marked([vE])[0], calls.filter(c => c[2]).length, !!embed.used], [false, 0, false], 'no gesture reached the frame');
+    embed.clicked = true; assert.deepEqual(await toggle(P, 4), { ok: true, pip: true }, 'right after a click in the frame (its own activation) the button works'); embed.clicked = false;
+    assert.equal(calls.filter(c => c[2]).length, 0); await toggle(P, 4);
+    // the context menu: the click's cross-origin frame is asked directly, with the gesture of that right-click
     const items = menuItems(4, { mediaType: 'video', mediaFlags: { canShowPictureInPicture: true, isShowingPictureInPicture: false }, x: 5, y: 5, frame: embed }, P);
     assert.deepEqual(items.map(i => [i.label, i.type, i.checked]), [['Picture in picture', 'checkbox', false]]);
     items[0].click(); await flush(); assert.ok(marked([vE])[0], 'the menu pops out the frame\'s video'); await toggle(P, 4);
+    calls.length = 0; dT.used = true; active = 2; leave(P, 4); await flush();
+    assert.deepEqual([entries.get(4).state, marked([vE])[0], calls.filter(c => c[0] === 'frame').length], ['ready', false, 0], 'auto PiP never asks another site\'s frame');
+    active = 4; arrive(P, 4); await flush();
 
     // refusals: no capable video, unknown tab, a non-web page
     tab(5, doc([vid({ mediaKeys: {} })])); await flush();

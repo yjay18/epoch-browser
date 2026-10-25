@@ -59,9 +59,14 @@ const AUTH_SITES = Object.freeze(['accounts.google.com', 'appleid.apple.com', 'i
   'login.microsoft.com', 'login.live.com', 'github.com/login', 'github.com/session', 'okta.com', 'auth0.com', 'id.atlassian.com',
   'login.yahoo.com', 'challenges.cloudflare.com', 'hcaptcha.com', 'recaptcha.net', 'google.com/recaptcha', 'checkout.stripe.com',
   'paypal.com']);
+// The bot and fraud checks of sign-in and checkout pages count too (DataDome, PerimeterX, Sift, FingerprintJS, Forter,
+// Riskified, ThreatMetrix, Kount): blocked, they lock the owner out or fail the payment. EasyPrivacy blocks them as
+// trackers; Dot lets them through everywhere, because banks and shops run them on every page, login forms included.
 const AUTH_HOSTS = Object.freeze(['apis.google.com', 'accounts.youtube.com', 'gstatic.com/recaptcha', 'appleid.cdn-apple.com',
   'aadcdn.msauth.net', 'aadcdn.msftauth.net', 'oktacdn.com', 'js.stripe.com', 'm.stripe.network', 'paypalobjects.com',
-  'braintreegateway.com', 'braintree-api.com', 'adyen.com', 'klarna.com', 'klarnacdn.net']);
+  'braintreegateway.com', 'braintree-api.com', 'adyen.com', 'klarna.com', 'klarnacdn.net',
+  'datadome.co', 'captcha-delivery.com', 'perimeterx.net', 'px-cdn.net', 'px-cloud.net', 'sift.com', 'siftscience.com',
+  'fpnpmcdn.net', 'fpjs.io', 'forter.com', 'riskified.com', 'online-metrix.net', 'kaptcha.com']);
 const compile = l => l.map(p => { const i = p.indexOf('/'); return i < 0 ? [p, ''] : [p.slice(0, i), p.slice(i)]; });
 const AUTH_TO = compile([...AUTH_SITES, ...AUTH_HOSTS]), AUTH_FROM = compile(AUTH_SITES);
 function isAuth(url, pats) {
@@ -81,9 +86,28 @@ const CANCEL = Object.freeze({ cancel: true });
 const cacheDir = () => path.join(S.root, P.SHARED_DIRNAME, 'adblock');
 
 /**
+ * A list's page-wide allow rule (`@@||site^$document`, as on the industry opt-out pages): nothing on that page is blocked
+ * or hidden. One engine lookup per page URL, cached until the engine changes.
+ */
+const allowed = { engine: null, pages: new Map() };
+function pageAllowed(topUrl, engine = S.engine) {
+  if (!engine || !/^https?:/i.test(topUrl)) return false;
+  if (allowed.engine !== engine) { allowed.engine = engine; allowed.pages.clear(); }
+  let v = allowed.pages.get(topUrl);
+  if (v === undefined) {
+    try { v = [...engine.matchAll(W.lib().Request.fromRawDetails({ url: topUrl, type: 'mainFrame' }))].some(f => f.isException() && f.fromDocument() && !f.fromScript()); }
+    catch { v = false; } // fromScript: a plain @@ rule covers every type, $document only the page
+    if (allowed.pages.size >= 200) allowed.pages.delete(allowed.pages.keys().next().value);
+    allowed.pages.set(topUrl, v);
+  }
+  return v;
+}
+
+/**
  * What to do with one request: null lets it through, else the webRequest answer ({cancel: true}).
- * 1. never a main frame; 2. nothing when blocking is off or the page's site is an exception; 3. never sign-in, captcha
- * or payment flows; 4. the engine (the domain list until it is ready), with the page's top URL as the source.
+ * 1. never a main frame; 2. nothing when blocking is off, the page's site is an exception or a list allows the whole
+ * page; 3. never sign-in, captcha, bot-check or payment flows; 4. the engine (the domain list until it is ready), with the
+ * page's top URL as the source.
  */
 function verdict(reqUrl, topUrl, type, cfg, list = S.list, engine = S.engine) {
   if (type === 'mainFrame' || !cfg || !cfg.enabled) return null;
@@ -91,12 +115,21 @@ function verdict(reqUrl, topUrl, type, cfg, list = S.list, engine = S.engine) {
   if (top && cfg.exceptions.includes(top)) return null;
   if (isAuth(reqUrl, AUTH_TO) || isAuth(topUrl, AUTH_FROM)) return null;
   if (!engine) return shouldBlock(reqUrl, topUrl, { list, ...cfg }) ? CANCEL : null;
-  let r;
-  try { r = engine.match(W.lib().Request.fromRawDetails({ url: reqUrl, sourceUrl: topUrl, type: type || 'other' })); }
+  if (pageAllowed(topUrl, engine)) return null;
+  let r, req;
+  try { req = W.lib().Request.fromRawDetails({ url: reqUrl, sourceUrl: topUrl, type: type || 'other' }); r = engine.match(req); }
   catch { return null; } // a request the engine cannot read is let through
-  // $redirect is a block: Electron 45 fails a webRequest redirect to the package's data: resources like a cancel.
+  if (!r.match) return null;
+  // A $redirect rule asks for uBlock's harmless stand-in script, which Dot cannot serve (the package ships none, and
+  // Electron 45 fails a webRequest redirect to data:). Blocking instead breaks what uBlock meant to keep working, so a
+  // stand-in rule alone lets the request through; a plain filter on the same request still blocks it.
   // $removeparam rewrites (r.rewrite) are not applied.
-  return r.match ? CANCEL : null;
+  if (r.filter && r.filter.isRedirect()) {
+    let plain = true;
+    try { plain = [...engine.matchAll(req)].some(f => !f.isException() && !f.isRedirect() && !f.isCSP()); } catch {}
+    if (!plain) return null;
+  }
+  return CANCEL;
 }
 
 const cfgs = new Map(); // profile id -> its 'blocker' setting (read once, refreshed on change: requests are many)
@@ -160,7 +193,7 @@ function watch(Pr, _tabId, wc) {
     try {
       if (wc.isDestroyed() || !S.engine) return;
       const url = wc.getURL();
-      if (!/^https?:/i.test(url) || !blockingFor(Pr, url) || isAuth(url, AUTH_FROM)) return;
+      if (!/^https?:/i.test(url) || !blockingFor(Pr, url) || isAuth(url, AUTH_FROM) || pageAllowed(url)) return;
       const d = doc || (doc = { done: new Set(), base: false }), eng = S.engine;
       const { hostname, domain } = W.lib().Request.fromRawDetails({ url });
       const q = { url, hostname, domain, getInjectionRules: false, getExtendedRules: false };
@@ -362,7 +395,7 @@ function register(ctx) {
   if (S.root) setImmediate(() => load().then(schedule));
 }
 
-module.exports = { shouldBlock, parseList, register, blockingFor, watch, verdict, hidingSelectors, isAuth, status,
+module.exports = { shouldBlock, parseList, register, blockingFor, watch, verdict, pageAllowed, hidingSelectors, isAuth, status,
   LISTS, AUTH_HOSTS, AUTH_SITES, COSMETIC_WORLD,
   // tests: list URLs on a local server (also turns the schedule on in a test run), a fake clock, the hourly check now
   _setListUrls(map) { S.listUrls = map && typeof map === 'object' ? { ...map } : null; if (!S.listUrls && S.isTest && S.timer) { clearInterval(S.timer); S.timer = null; } schedule(); },
@@ -469,7 +502,11 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   assert.strictEqual(v('https://cdn.tracker.test/x.js', 'https://www.tracker.test/'), null, '$third-party: not on its own site');
   assert.deepStrictEqual(v('https://stats.g.doubleclick.net/x'), CANCEL, 'the old domain list, folded in');
   assert.strictEqual(v('https://stats.g.doubleclick.net/x', 'https://www.doubleclick.net/'), null, '... as third-party only');
-  assert.deepStrictEqual(v('https://redirect.test/noop.js'), CANCEL, '$redirect blocks');
+  assert.strictEqual(v('https://redirect.test/noop.js'), null, 'a stand-in ($redirect) rule alone lets the request through');
+  assert.deepStrictEqual(v('https://redirect-plain.test/noop.js'), CANCEL, '... a plain filter on it still blocks');
+  assert.strictEqual(v('https://tracker.test/x.js', 'https://optout.test/choices'), null, 'a $document rule allows its whole page');
+  assert.deepStrictEqual(v('https://tracker.test/x.js', 'https://notoptout.test/'), CANCEL);
+  assert.ok(pageAllowed('https://optout.test/', eng) && !pageAllowed('https://tracker.test/', eng) && !pageAllowed('https://news.example.org/a', eng), 'only $document rules, not a plain @@ rule');
   assert.strictEqual(v('https://removeparam.test/a?utm_source=x', undefined, 'xhr'), null, '$removeparam is not applied');
   assert.strictEqual(eng.getCSPDirectives(W.lib().Request.fromRawDetails({ url: 'https://csp.test/', type: 'main_frame' })), undefined, '$csp is not applied');
   // 1. never a main frame (frames below it can be blocked); 2. off, or the page's site excepted
@@ -482,7 +519,9 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   const AUTH_SET = ['accounts.google.com', 'apis.google.com', 'appleid.apple.com', 'login.microsoftonline.com', 'challenges.cloudflare.com',
     'js.stripe.com', 'm.stripe.network', 'www.paypal.com', 'www.paypalobjects.com', 'assets.braintreegateway.com',
     'checkoutshopper-live.adyen.com', 'x.klarnacdn.net', 'dev-1.okta.com', 'tenant.auth0.com', 'www.recaptcha.net', 'js.hcaptcha.com',
-    'login.live.com', 'id.atlassian.com', 'login.yahoo.com', 'idmsa.apple.com'];
+    'login.live.com', 'id.atlassian.com', 'login.yahoo.com', 'idmsa.apple.com',
+    'js.datadome.co', 'client.perimeterx.net', 'cdn.sift.com', 'fpnpmcdn.net', 'api.fpjs.io', 'cdn4.forter.com', 'beacon.riskified.com',
+    'h.online-metrix.net', 'ssl.kaptcha.com']; // and the bot and fraud checks of sign-in and checkout pages
   const all = W.lib().FiltersEngine.deserialize(W.build([{ id: 'all', text: [...AUTH_SET, 'github.com', 'google.com', 'gstatic.com', 'tracker.test'].map(x => `||${x}^`).join('\n') }]).bytes);
   for (const x of AUTH_SET) assert.strictEqual(v(`https://${x}/x.js`, undefined, 'script', CFG, all), null, x);
   for (const u of ['https://github.com/login/x.js', 'https://github.com/session', 'https://www.google.com/recaptcha/api.js', 'https://www.gstatic.com/recaptcha/r.js'])

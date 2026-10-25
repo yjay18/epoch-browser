@@ -53,7 +53,9 @@ function pageOf(P, tabId) {
 /** <title>.pdf, cleaned like a download name; slashes and colons become dashes instead of cutting the title. */
 function pdfName(title, url) {
   let host = ''; try { host = new URL(url).hostname; } catch {}
-  const s = String(title || '').replace(/\s*[/\\:]+\s*/g, ' - ').trim() || host;
+  let t = String(title || '');
+  if (t === String(url) || t === String(url).replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')) t = ''; // an untitled page: Chromium's title is its URL
+  const s = t.replace(/\s*[/\\:]+\s*/g, ' - ').trim() || host;
   const name = require('./downloads').cleanName(s).replace(/\.pdf$/i, '').slice(0, 196).trim();
   return (name && name !== 'download' ? name : host || 'page') + '.pdf';
 }
@@ -110,10 +112,12 @@ function menuItems(tabId, params, P) {
       .filter(s => typeof s === 'string' && s && s.length <= 100).slice(0, MAX_SUGGESTIONS);
     for (const s of list) top.push({ label: s, click: live(w => w.replaceMisspelling(s)) });
     if (!list.length) top.push({ label: 'No suggestions', enabled: false });
-    const ses = wc.session;
-    if (ses && ses.isPersistent()) top.push({ label: 'Add to dictionary', click: live(w => addWord(w.session, word)) }); // never in incognito
+    const ses = wc.session, incognito = (P && P.incognito) || require('./profiles').ofWebContents(wc)?.incognito;
+    if (ses && ses.isPersistent() && !incognito) top.push({ label: 'Add to dictionary', click: live(w => addWord(w.session, word)) }); // never in incognito
   }
-  if (printable(wc.getURL())) bottom.push({ label: 'Print…', click: () => { print(P, tabId).catch(() => {}); } },
+  // the plain page menu only: not on a link, an image or video, a text field or a selection (a calm menu)
+  const plain = !p.linkURL && (!p.mediaType || p.mediaType === 'none') && !p.isEditable && !p.selectionText;
+  if (plain && printable(wc.getURL())) bottom.push({ label: 'Print…', click: () => { print(P, tabId).catch(() => {}); } },
     { label: 'Save as PDF…', click: () => { savePdf(P, tabId).catch(() => {}); } });
   return { top, bottom };
 }
@@ -176,6 +180,8 @@ if (require.main === module) {
   assert.equal(pdfName('Quarterly report', 'https://a.example/x'), 'Quarterly report.pdf');
   assert.equal(pdfName('News / Today: Rain', 'https://a.example/'), 'News - Today - Rain.pdf');
   assert.equal(pdfName('', 'https://docs.example/x'), 'docs.example.pdf');
+  assert.equal(pdfName('names.test:64626/notitle', 'http://names.test:64626/notitle'), 'names.test.pdf', 'an untitled page: its host');
+  assert.equal(pdfName('https://docs.example/x', 'https://docs.example/x'), 'docs.example.pdf');
   assert.equal(pdfName('manual.PDF', 'https://a.example/manual.pdf'), 'manual.pdf');
   assert.equal(pdfName('..\u202eevil\u0007', 'x'), 'evil.pdf');
   assert.equal(pdfName('', 'nonsense'), 'page.pdf');
@@ -219,6 +225,8 @@ if (require.main === module) {
     // menu items: print entries on printable pages only
     const labels = g => g.map(i => i.label);
     assert.deepEqual(labels(menuItems(web, {}, P).bottom), ['Print…', 'Save as PDF…']);
+    for (const q of [{ linkURL: 'https://a.example/' }, { mediaType: 'image' }, { mediaType: 'video' }, { isEditable: true }, { selectionText: 'x' }])
+      assert.deepEqual(menuItems(web, q, P).bottom, [], `the plain page menu only, not ${JSON.stringify(q)}`);
     assert.deepEqual(menuItems(home, {}, P), { top: [], bottom: [] }); assert.deepEqual(menuItems(999, {}, P), { top: [], bottom: [] });
     assert.deepEqual(menuItems(web, null, P).top, []);
     // spelling: up to five suggestions, each replaces the word; Add to dictionary on a persistent session only
@@ -231,12 +239,15 @@ if (require.main === module) {
     m.wcOf(web).session.persistent = false; // an incognito (in-memory) session cannot keep words
     assert.deepEqual(labels(menuItems(web, { misspelledWord: 'teh', dictionarySuggestions: ['the'] }, P).top), ['the']);
     assert.equal(addWord(m.wcOf(web).session, 'teh'), false); m.wcOf(web).session.persistent = true;
+    // an incognito window's internal pages run in a saved session: the profile decides, not only the session
+    assert.deepEqual(labels(menuItems(web, { misspelledWord: 'teh', dictionarySuggestions: ['the'] }, { ...P, incognito: true }).top), ['the']);
     for (const w of ['', 'two words', 'x'.repeat(101), 5]) assert.equal(addWord(m.wcOf(web).session, w), false);
     assert.deepEqual(added, ['teh'], 'nothing else reached the dictionary');
     let real = 0; _setDictionary(() => { real++; return true; }); assert.ok(addWord(m.wcOf(web).session, 'dotty') && real === 1); _setDictionary(null);
     // nav-extras folds the entries in: suggestions first, print before Inspect
     const all = require('./nav-extras').contextMenuItems(web, { isEditable: true, misspelledWord: 'teh', dictionarySuggestions: ['the'], editFlags: {} }, P);
-    assert.deepEqual(all.map(i => i.label || i.type), ['the', 'Add to dictionary', 'separator', 'Print…', 'Save as PDF…', 'separator', 'Inspect element']);
+    assert.deepEqual(all.map(i => i.label || i.type), ['the', 'Add to dictionary', 'separator', 'Inspect element']);
+    assert.deepEqual(require('./nav-extras').contextMenuItems(web, { editFlags: {} }, P).map(i => i.label || i.type), ['Print…', 'Save as PDF…', 'separator', 'Inspect element']);
 
     // spellcheck: every space session follows the profile's switch, re-applied on change
     const spaces = require('./spaces');
