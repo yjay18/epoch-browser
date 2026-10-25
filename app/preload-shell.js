@@ -57,7 +57,7 @@ contextBridge.exposeInMainWorld('dot', {
   lab: {open:()=>call('lab:open',{}),list:()=>call('lab:list',{}),stop:id=>call('lab:stop',{id})},
   agent: {
     ask: question => call('agent:ask', { question }),
-    do: (goal,lab=false) => call('agent:do', { goal,lab:lab===true }),
+    do: (goal,lab=false,background=false) => call('agent:do', { goal,lab:lab===true,background:background===true }), // background: ghost tabs (front screen otherwise)
     tldr: () => call('agent:tldr', {}),
     confirmReply: (id, ok) => call('agent:confirm-reply', { id, ok: ok === true }),
     stop: () => call('agent:stop', {})
@@ -126,7 +126,8 @@ contextBridge.exposeInMainWorld('dot', {
     handBack: ({ note, keepTab, taskId } = {}) => call('takeover:hand-back', { note: typeof note === 'string' ? note : '', keepTab: keepTab === true, ...opt('taskId', taskId) }),
     show: taskId => call('takeover:show', opt('taskId', taskId)),
     end: taskId => call('takeover:end', opt('taskId', taskId)),   // keep this tab, end the task
-    stop: taskId => call('takeover:stop', opt('taskId', taskId))
+    stop: taskId => call('takeover:stop', opt('taskId', taskId)),
+    watch: (taskId, on) => call('takeover:watch', on === false ? { on: false } : { on: true, ...opt('taskId', taskId) }) // a background task's tab, live, never paused
   },
   profiles: {
     list: () => call('profiles:list', {}),

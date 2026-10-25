@@ -217,7 +217,7 @@ module.exports = async function pass4(h) {
   check('the bar shows today\'s spend (≈: priced at Dot\'s estimate)', !!await until(() => S(`/^≈?\\$\\d+\\.\\d{2,3}$/.test(document.querySelector('#spend').textContent)`)), await S(`document.querySelector('#spend').textContent`));
   // pass 4.5 (17.6.2): the cap card's "take over" pauses the task; handing back raises the cap like "continue"
   const before = tabs.list().tabs.length;
-  const run2 = S(`dot.agent.do('keep reading the page')`);
+  const run2 = S(`dot.agent.do('keep reading the page', false, true)`); // Background on: the ghost path
   await capCard(); await answerCard('takeover');
   const tcap = await until(() => takeover.list(P0).find(t => t.state === 'paused' && t.why === 'cap'));
   const callsAt = calls;
@@ -245,15 +245,15 @@ module.exports = async function pass4(h) {
   await S(`dot.chat.toggle()`);
   check('the chat icon closes the panel again', !!await until(() => !mainExports.dockOpen() && tabs.viewOf(F).getBounds().width === winW));
 
-  // ---------------- ghost tabs: /do default, badge, panel thumbnails, peek / stop / take over, caps ----------------
+  // ---------------- ghost tabs (/do with Background on), badge, panel thumbnails, peek / stop / take over, caps ----------------
   let hang = 0, ghostsAtCall = [];
   agent.setProvider({ name: 'fake', available: () => true, complete() {
     ghostsAtCall.push(ghost.list().length);
     return hang++ % 2 === 0 ? Promise.resolve({ stop_reason: 'tool_use', content: [{ type: 'text', text: 'Reading the fixture.' }, { type: 'tool_use', id: 'g' + hang, name: 'read_page', input: {} }] })
       : new Promise(() => {});
   } });
-  const run3 = S(`dot.agent.do('look around the fixture')`);
-  check('/do works in a ghost tab by default', !!await until(() => ghost.list().length === 1 && ghost.list()[0].owner === 'Dot agent' && ghost.list()[0].url === BASE + '/'));
+  const run3 = S(`dot.agent.do('look around the fixture', false, true)`);
+  check('/do works in a ghost tab with Background on', !!await until(() => ghost.list().length === 1 && ghost.list()[0].owner === 'Dot agent' && ghost.list()[0].url === BASE + '/'));
   check('the visible tab is left alone', W(F).getURL() === BASE + '/' && tabs.activeId() === F);
   check('the bar shows the ghost badge', await until(() => S(`(b => !b.hidden && b.textContent === '◌ 1')(document.querySelector('#ghosts'))`)));
   await S(`document.querySelector('#ghosts').click()`);
@@ -279,7 +279,7 @@ module.exports = async function pass4(h) {
   check('the badge hides with no ghosts', await until(() => S(`document.querySelector('#ghosts').hidden`)));
   hang = 0;
   await S(`dot.tabs.activate(${F})`); // the ghost starts where the owner is; the panel takes the click from its own tab
-  const run4 = S(`dot.agent.do('look around the fixture')`);
+  const run4 = S(`dot.agent.do('look around the fixture', false, true)`);
   await until(() => ghost.list().length === 1 && ghost.list()[0].url === BASE + '/');
   r = await GW(`dotGhost.takeOver(${ghost.list()[0].id})`);
   const r4 = await run4;

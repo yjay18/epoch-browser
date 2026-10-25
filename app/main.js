@@ -73,6 +73,8 @@ const OFFSCREEN = SHOT ? { offscreen: { deviceScaleFactor: 2 } } : {};
 const CONFIRM_TIMEOUT_MS = 60000; // unanswered agent:confirm counts as "no"
 const MAX_STR = 4000;
 const PROMPT_TIMEOUT_MS = 60000;  // unanswered prompt:ask counts as its safe choice
+// cards the chat (and lab) page shows too and may answer: lab consent, "Work in background tabs?", "Keep these tabs"
+const MIRRORED = kind => kind.startsWith('lab') || kind === 'background' || kind === 'ghosts';
 const CODES = new Set(['forbidden', 'bad-input', 'command', 'blocked-url', 'no-tab', 'no-home', 'unknown-command',
   'timeout', 'no-key', 'busy', 'api', 'refused', 'step-limit', 'unknown-id', 'internal', 'stopped', 'no-keychain', 'key-in-text',
   'no-page', 'no-model', 'cancelled', 'not-found',
@@ -181,7 +183,7 @@ function createWindow(P) {
     onActive: id => {
       send(W, 'tab:active', { id });
       try { pip.arrive(P, id); } catch {} // pass D1: back on a tab whose video popped out by itself
-      setImmediate(() => { if (alive(W)) { dashboards.syncBackground(P); pluginHost.refresh(P); } }); // a start page that was hidden or shown hears it
+      setImmediate(() => { if (alive(W)) { dashboards.syncBackground(P); pluginHost.refresh(P); ghost.paint(); } }); // a start page that was hidden or shown hears it; ghosts paint only under their panel
       if (W.dockOpen && m.list().tabs.some(t => t.id === id && t.internal === 'chat')) setDock(W, false); // expanded: the chat tab replaces the panel
     },
     raiseShell: () => raiseShell(W), // re-adding moves it to the top
@@ -192,9 +194,10 @@ function createWindow(P) {
     onWebContents: (id, wc) => { pip.watch(P, id, wc); blocker.watch(P, id, wc); },
     onDeactivate: id => pip.leave(P, id),
     blockingOf: url => blocker.blockingFor(P, url),
-    onSplit: state => send(W, 'split:update', { split: state || null }),
+    onSplit: state => { send(W, 'split:update', { split: state || null }); ghost.paint(); }, // ghosts under the panel follow its pane
     // autofill watches for sign-in forms; takeover's See mode records navigations and re-injects its recorder (17.6.6)
     onNavigated: (id, url) => { navExtras.onNavigated(id, url, P); autofill.onNavigated(id, url, P); takeover.onNavigated(id, url, P); },
+    onInput: (id, i) => takeover.onOwnerInput(id, i, P), // the owner's click, scroll or typing in an agent's visible tab pauses it
     onHomeReady: id => startPage.apply(P, id),
     onSpaceChange: (from, to) => pluginHost.startTransition(P, from, to),
     onDashboard: (from, to) => pluginHost.startTransition(P, from, to), // 17.8.3: the profile's start-page prefs on every home load
@@ -430,7 +433,7 @@ function prompt(W, req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow } = {}) 
       if (!W.prompts.has(id)) return;
       W.prompts.delete(id); clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', onAbort);
-      send(W, 'prompt:settled', { id, choice }); if(req.kind.startsWith('lab')){sendTo(W,'chat','prompt:settled',{id,choice});sendTo(W,'lab','prompt:settled',{id,choice});}
+      send(W, 'prompt:settled', { id, choice }); if(MIRRORED(req.kind)){sendTo(W,'chat','prompt:settled',{id,choice});sendTo(W,'lab','prompt:settled',{id,choice});}
       resolve(choice);
       startPromptClock(W);
     }
@@ -446,7 +449,7 @@ function prompt(W, req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow } = {}) 
     if (signal) { if (signal.aborted) return onAbort(); signal.addEventListener('abort', onAbort, { once: true }); }
     // a check-in never pauses anything, so it never sits in front of a card that asks something (18.3): it goes
     if (req.kind !== 'checkin') for (const p of [...W.prompts.values()]) if (p.ask.kind === 'checkin') p.finish(p.ask.safe);
-    send(W, 'prompt:ask', ask); if(req.kind.startsWith('lab')){sendTo(W,'chat','prompt:ask',ask);sendTo(W,'lab','prompt:ask',ask);}
+    send(W, 'prompt:ask', ask); if(MIRRORED(req.kind)){sendTo(W,'chat','prompt:ask',ask);sendTo(W,'lab','prompt:ask',ask);}
     startPromptClock(W);
   });
 }
@@ -520,7 +523,7 @@ async function agentCall(W, P, fn, args) {
   const runId = ++runSeq, m = W.tabs;
   let n = 0;
   const log = e => send(W, 'agent:log', { runId, at: Date.now(), kind: e.kind, text: String(e.text ?? '') });
-  const runTab = m.activeId(); // the run stays bound to the tab active at the start, even if the user switches
+  const runTab = agent.frontId(m); // the run stays bound to the tab active at the start (a split's page beside a Dot page), even if the user switches
   const confirm = req => new Promise(resolve => {
     const id = `${runId}:${++n}`;
     const timer = setTimeout(() => { W.pending.delete(id); resolve(false); }, CONFIRM_TIMEOUT_MS);
@@ -599,7 +602,7 @@ function registerIpc() {
     const ids = [...new Set(mt.refs.map(m.resolveRef))].filter(id => id != null && id !== here).slice(0, 4);
     return agentCall(Wof(meta.profile), meta.profile, agent.ask, { question: mt.question.trim() || q, others: ids.map(m.pageFor).filter(Boolean) });
   });
-  handle('agent:do', async ({ goal, lab }, meta) => { const g = str(goal); if (!g) return BAD; const r = await agentCall(Wof(meta.profile), meta.profile, agent.run, { goal: g, lab:lab===true }); if (r.ok) { const offer = dashboards.offer(meta.profile, g, r.summary || ''); if (offer) r.dashboardOffer = offer; } return r; });
+  handle('agent:do', async ({ goal, lab, background }, meta) => { const g = str(goal); if (!g) return BAD; const r = await agentCall(Wof(meta.profile), meta.profile, agent.run, { goal: g, lab:lab===true, background: background === true }); if (r.ok && !r.instant) { const offer = dashboards.offer(meta.profile, g, r.summary || ''); if (offer) r.dashboardOffer = offer; } return r; });
   handle('agent:tldr', (_p, meta) => agentCall(Wof(meta.profile), meta.profile, agent.tldr, {}));
   handle('agent:stop', (_p, meta) => stopAgent(Wof(meta.profile)));
   handle('agent:confirm-reply', ({ id, ok }, meta) => {
@@ -610,11 +613,11 @@ function registerIpc() {
     return { ok: true };
   });
 
-  handle('prompt:list',(_,{profile})=>({ok:true,prompts:[...Wof(profile).prompts.values()].map(p=>p.ask).filter(p=>p.kind.startsWith('lab'))}),['chat','lab']);
+  handle('prompt:list',(_,{profile})=>({ok:true,prompts:[...Wof(profile).prompts.values()].map(p=>p.ask).filter(p=>MIRRORED(p.kind))}),['chat','lab']);
   handle('prompt:reply', ({ id, choice }, meta) => {
     const p = typeof id === 'string' ? Wof(meta.profile).prompts.get(id) : null;
     if (!p) return { ok: false, error: 'unknown-id' };
-    if(meta.from!=='shell'&&!p.ask.kind.startsWith('lab'))return FORBIDDEN;
+    if(meta.from!=='shell'&&!MIRRORED(p.ask.kind))return FORBIDDEN;
     if (!p.ids.includes(choice)) return BAD;
     p.finish(choice);
     return { ok: true };

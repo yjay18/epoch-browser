@@ -149,7 +149,7 @@ module.exports = async function pass45(h) {
     return x.gate ? x.gate.then(() => x.reply) : Promise.resolve(x);
   } };
   agent.setProvider(fake);
-  agent.setGhost(null); // /do works in a ghost tab
+  agent.setGhost(null); // these runs use Background on: the ghost path of pass 4.5 (front screen is the default since pass 6)
   const use = (id, name, input) => ({ type: 'tool_use', id, name, input });
   const goF = async p => { T.navigate(F, SHOPB + p); await until(() => T.wcOf(F).getURL().startsWith(SHOPB + p) && !T.wcOf(F).isLoading()); T.activate(F); };
   await S(`window.__asks = []; dot.on('prompt:ask', p => __asks.push(p)); true`);
@@ -157,9 +157,9 @@ module.exports = async function pass45(h) {
     // ---- 1. See: paused while a reply with two tool calls is in flight; the owner drives; hand back with a note ----
     await goF('/shop');
     replies = [gate({ stop_reason: 'tool_use', content: [use('a1', 'read_page', {}), use('a2', 'navigate', { url: SHOPB + '/plain?held' })] })];
-    const run1 = S(`dot.agent.do('look at my cart')`);
+    const run1 = S(`dot.agent.do('look at my cart', false, true)`);
     await until(() => reqs.length === 1 && ghost.list().length === 1);
-    check('the bar shows pause and see while the task runs', !!await until(async () => await visible('#pause') && await visible('#see')));
+    check('the bar shows one Take over while the task runs (its menu: pause, or show the agent what I do)', !!await until(async () => await visible('#takeOver') && !await visible('#pause') && !await visible('#see')));
     r = await S(`dot.takeover.pause('see')`);
     check('pause while the model reply is in flight: pausing', r && r.ok && r.tasks[0].state === 'pausing' && r.tasks[0].mode === 'see', r);
     gateOpen();
@@ -168,7 +168,7 @@ module.exports = async function pass45(h) {
     check('paused once the reply arrived; the ghost is a visible, active tab', !!tabId && T.activeId() === tabId && ghost.list()[0].shownAs === tabId
       && T.list().tabs.some(t => t.id === tabId && t.url === SHOPB + '/shop'), { tv, g: ghost.list() });
     check('the paused strip takes row 2 (See wording)', !!await until(async () => await visible('#takeover') && await visible('#handBack')
-      && /^Recording actions · Dot agent/.test(await S(`document.querySelector('#takeoverText').textContent`))));
+      && /^Paused · Dot agent sees what you do · never passwords/.test(await S(`document.querySelector('#takeoverText').textContent`))));
     const wc = T.wcOf(tabId);
     const rect = sel => wc.executeJavaScript(`(r => ({ x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }))(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect())`);
     const click = async sel => { const { x, y } = await rect(sel); wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 }); wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 }); await sleep(120); };
@@ -222,7 +222,7 @@ module.exports = async function pass45(h) {
       await goF(page);
       reqs.length = 0;
       replies = [gate({ stop_reason: 'tool_use', content: [use('s1', 'read_page', {})] })];
-      const run = S(`dot.agent.do('read it')`);
+      const run = S(`dot.agent.do('read it', false, true)`);
       await until(() => reqs.length === 1 && ghost.list().length === 1 && ghost.list()[0].url.endsWith(page));
       await S(`dot.takeover.pause()`); gateOpen();
       const t = await until(() => takeover.list(P).find(x => x.state === 'paused' && x.tabs.length));
@@ -241,7 +241,7 @@ module.exports = async function pass45(h) {
     reqs.length = 0;
     replies = [{ stop_reason: 'tool_use', content: [use('q1', 'request_takeover', { reason: 'sign in to shop.test: no saved login' })] }];
     await S(`__asks.length = 0; true`);
-    const run2 = S(`dot.agent.do('order socks')`);
+    const run2 = S(`dot.agent.do('order socks', false, true)`);
     const ask = await until(() => S(`__asks.find(a => a.kind === 'takeover') || null`));
     check('request_takeover shows "needs you" with take over / later', !!ask && ask.origin === 'Dot agent' && ask.text === 'needs you to sign in to shop.test (no saved login)'
       && ask.safe === 'later' && JSON.stringify(ask.choices.map(c => c.id)) === '["takeover","later"]', ask);
@@ -261,7 +261,7 @@ module.exports = async function pass45(h) {
     await goF('/shop');
     reqs.length = 0;
     replies = [gate({ stop_reason: 'tool_use', content: [use('p1', 'read_page', {})] })];
-    const run3 = S(`dot.agent.do('panel test')`);
+    const run3 = S(`dot.agent.do('panel test', false, true)`);
     await until(() => reqs.length === 1 && ghost.list().length === 1);
     const g3 = ghost.list()[0].id;
     const GP = (await S(`dot.ghosts.open()`)).id; await loaded(GP);
@@ -281,7 +281,7 @@ module.exports = async function pass45(h) {
     T.activate(F);
     replies = [{ stop_reason: 'tool_use', content: [use('h1', 'read_page', {})] }, { gate: new Promise(() => {}), reply: null }];
     reqs.length = 0;
-    const run4 = S(`dot.agent.do('hang in a ghost')`);
+    const run4 = S(`dot.agent.do('hang in a ghost', false, true)`);
     await until(() => reqs.length === 2 && ghost.list().length === 1);
     r = await GW(`dotGhost.takeOver(${ghost.list()[0].id})`);
     const out4 = await run4;
@@ -293,7 +293,7 @@ module.exports = async function pass45(h) {
     await goF('/shop');
     reqs.length = 0;
     replies = [gate({ stop_reason: 'tool_use', content: [use('t1', 'read_page', {})] })];
-    const run5 = S(`dot.agent.do('look again')`);
+    const run5 = S(`dot.agent.do('look again', false, true)`);
     await until(() => reqs.length === 1);
     await S(`dot.takeover.pause()`); gateOpen();
     const t5 = await until(() => takeover.list(P).find(t => t.state === 'paused' && t.tabs.length));
@@ -304,7 +304,7 @@ module.exports = async function pass45(h) {
     T.activate(F);
     reqs.length = 0;
     replies = [gate({ stop_reason: 'tool_use', content: [use('k1', 'read_page', {})] }), { stop_reason: 'tool_use', content: [use('k2', 'read_page', {})] }];
-    const run6 = S(`dot.agent.do('keep going')`);
+    const run6 = S(`dot.agent.do('keep going', false, true)`);
     await until(() => reqs.length === 1);
     await S(`dot.takeover.pause()`); gateOpen();
     const t6 = await until(() => takeover.list(P).find(t => t.state === 'paused' && t.tabs.length));

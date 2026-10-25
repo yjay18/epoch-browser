@@ -7,7 +7,8 @@
 // click's integer coordinates) and returns booleans and two numbers, so a page can at most refuse or lie about PiP.
 // The user gesture PiP needs is a real activation the page can use (pop-ups, leave-page sheets, a frame moving the whole
 // tab), so it goes only to the top document (and its same-origin frames) or to the frame the owner right-clicked, never to
-// another site's frame; auto PiP needs a page the owner has already used, and an audible video of a real size.
+// another site's frame; auto PiP needs a page the owner has already used (their own click or key in the tab: an agent's
+// scripted gesture is no input event, so a video the agent started stays in its tab), and an audible video of a real size.
 'use strict';
 
 const WORLD = 1007; // isolated world for the PiP snippets (1001 agent, 1002 favicons, 1003 autofill, 1004 See, 1005 plugins, 1006 blocker)
@@ -17,6 +18,7 @@ const NO_TAB = { ok: false, error: 'no-tab', message: 'no tab' };
 const POLL_MS = 2000;   // while a tab is in PiP: notice the owner closing the floating window
 const CALL_MS = 3000;   // a page stuck in alert() never answers; give up on it
 const MAX_FRAMES = 20;  // cross-origin frames asked per tab
+const USED = new Set(['mouseDown', 'rawKeyDown', 'keyDown', 'touchStart']); // the owner's own input that activates a page
 const NONE = { video: false, playing: false, pip: false, score: 0, playScore: 0, active: false };
 let fake = false; // tests: never a real PiP window (ctx.isTest turns it on)
 const dep = { tabs: () => require('./tabs'), settings: () => require('./settings-store') }; // the self-check swaps these
@@ -192,7 +194,7 @@ async function exit(e) {
   e.auto = false;
   settle(e, await probeAll(e));
 }
-function reset(e) { e.probeQueued = false; settle(e, NONE); } // a new document or a dead renderer: its PiP ended with it
+function reset(e) { e.probeQueued = false; e.owned = false; settle(e, NONE); } // a new document or a dead renderer: its PiP ended with it
 function forget(e) {
   for (const [ev, fn] of e.ls) { try { e.wc.removeListener(ev, fn); } catch {} }
   e.ls = [];
@@ -213,9 +215,10 @@ function watch(P, tabId, wc) {
   const old = byWc.get(wc); if (old) forget(old);
   const prev = entries.get(tabId);
   if (prev && prev.wc !== wc) { forget(prev); if (prev.video || prev.pip) mgrOf(tabId)?.setMeta(tabId, { video: false, pip: false }); } // a renderer swap
-  const e = { id: tabId, P, wc, state: 'idle', auto: false, video: false, pip: false, q: Promise.resolve(), pending: 0, probeQueued: false, ls: [] };
+  const e = { id: tabId, P, wc, state: 'idle', auto: false, owned: false, video: false, pip: false, q: Promise.resolve(), pending: 0, probeQueued: false, ls: [] };
   const on = (ev, fn) => { wc.on(ev, fn); e.ls.push([ev, fn]); };
   on('media-started-playing', () => probeSoon(e));
+  on('input-event', (_ev, i) => { if (i && USED.has(i.type)) e.owned = true; });
   on('media-paused', () => probeSoon(e));
   on('did-navigate', () => reset(e));
   on('did-navigate-in-page', (_ev, _url, isMain) => { if (isMain) probeSoon(e); });
@@ -230,7 +233,7 @@ const entryFor = (P, id, wc) => { const e = entries.get(id); return e && e.wc ==
 /** tabs onDeactivate: the tab stops being visible; pops a playing video out when the profile's pip.auto is on. */
 function leave(P, tabId) {
   const e = entries.get(tabId);
-  if (!e || (e.state !== 'ready' && !e.pending) || otherPip(e) || !autoOn(P)) return;
+  if (!e || !e.owned || (e.state !== 'ready' && !e.pending) || otherPip(e) || !autoOn(P)) return;
   enqueue(e, async () => { if (e.state !== 'pip' && !otherPip(e) && !shown(e)) await enter(e, 'auto'); }).catch(() => {});
 }
 /** tabs onActive: the tab (and its split partner) is shown again; ends an automatic PiP it started. A manual one stays. */
@@ -247,6 +250,7 @@ async function toggle(P, tabId) {
   if (!wc) return NO_TAB;
   if (!webPage(wc)) return NOT_FOUND;
   const e = entryFor(P, tabId, wc);
+  e.owned = true; // the owner asked for this tab's video
   return (await enqueue(e, async () => {
     const r = await probeAll(e);
     settle(e, r);
@@ -419,6 +423,11 @@ if (require.main === module) {
     // auto: only once the owner has used the page (here: the toggles above); switching away pops out, coming back ends it
     active = 1; leave(P, 2); await flush();
     assert.deepEqual([entries.get(2).state, marked([vB])[0], !!dB.used], ['ready', false, false], 'a page the owner never used gets no gesture and no PiP');
+    dB.used = true; active = 1; leave(P, 2); await flush(); // an agent's scripted gesture: sticky activation, but no input event
+    assert.deepEqual([entries.get(2).state, marked([vB])[0]], ['ready', false], 'a page only the agent used keeps its video');
+    B.emit('input-event', {}, { type: 'mouseMove' }); leave(P, 2); await flush();
+    assert.equal(entries.get(2).state, 'ready', 'a mouse move is not the owner using the page');
+    B.emit('input-event', {}, { type: 'mouseDown' }); assert.equal(entries.get(2).owned, true, 'the owner\'s click is');
     active = 2; leave(P, 1); await flush();
     assert.deepEqual([entries.get(1).state, entries.get(1).auto, metaOf(1).pip], ['pip', true, true], 'switching away pops the playing video out');
     active = 1; arrive(P, 1); await flush();

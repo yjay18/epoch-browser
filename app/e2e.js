@@ -18,7 +18,7 @@ const { app, webContents, BaseWindow, ipcMain, session } = require('electron');
 // No real network for the pass-3 checks: a listed tracker host resolves to the local fixture server, and a test name never resolves.
 // (quantserve.com is not on Chromium's built-in HTTPS-only list, so plain http to it stays plain http.)
 // *.test names (victim, attacker, icon hosts) are the fixture server too.
-app.commandLine.appendSwitch('host-resolver-rules', 'MAP www.quantserve.com 127.0.0.1, MAP nope.invalid ~NOTFOUND, MAP *.test 127.0.0.1');
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP www.quantserve.com 127.0.0.1, MAP nope.invalid ~NOTFOUND, MAP *.test 127.0.0.1, MAP youtube.com ~NOTFOUND, MAP github.com ~NOTFOUND, MAP duckduckgo.com ~NOTFOUND'); // pass 6: "open youtube" or a search never reaches the network
 // The "leave this page?" sheet (will-prevent-unload) is a real modal in the app; here it answers from `sheet` and is recorded.
 const sheet = { answer: 1, asked: [] };
 require('electron').dialog.showMessageBoxSync = (_win, o) => { sheet.asked.push(o && o.message); return sheet.answer; };
@@ -300,7 +300,8 @@ async function main() {
   let t0 = Date.now(); await S(`document.querySelector('#stop').click()`);
   r = await run3; let took = Date.now() - t0;
   check('stop button ends the run within 1 s', r && r.error === 'stopped' && took < 1000, { r, took });
-  check('last log line is "stopped"', await until(() => S(`document.querySelector('#agentLog li:last-child')?.textContent === 'Stopped'`)));
+  check('last log line is "stopped"', await until(() => S(`document.querySelector('#agentLog li:last-child')?.textContent === 'Stopped'`)),
+    await S(`[...document.querySelectorAll('#agentLog li')].map(l => l.textContent).concat(document.querySelector('#agentOut')?.textContent || '')`));
   check('#stop hidden after the run', await until(() => S(`document.querySelector('#stop').hidden`)));
   r = await S(`dot.agent.ask('again')`); check('next ask is not busy', r.ok === true, r);
   const run4 = S(`run('/do y')`);
@@ -837,6 +838,8 @@ async function main() {
   try { await require(APP + '/test/e2e5f.js')({ S, check, until, sleep, tabs, P0, mainExports, esc }); } catch (e) { check('pass 5f checks ran to the end', false, e.stack); }
   // ======================= pass D1 (ARCHITECTURE.md 25): PiP, incognito, split view, PDF and print, spellcheck, ad blocking =======================
   try { await require(APP + '/test/e2eD1.js')({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainExports, visible, app, userData, card, clickCard, invoke }); } catch (e) { check('pass D1 checks ran to the end', false, e.stack); }
+  // ======================= pass 6 (ARCHITECTURE.md 26): front screen first =======================
+  try { await require(APP + '/test/e2e6.js')({ S, check, until, sleep, tabs, agent, W, loaded, P0, mainExports, BASE, visible, esc }); } catch (e) { check('pass 6 checks ran to the end', false, e.stack); }
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}
@@ -917,13 +920,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 75 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 7 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f and 7 pass-D1 scenes at the first)
+  // --- screenshot mode: a separate run that must write 81 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 7 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1 and 6 pass-6 scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 320000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 75 PNGs', shot.code === 0 && out && out.ok && out.files.length === 75 && pngs.length === 75
+    check('--shot exits 0 with 81 PNGs', shot.code === 0 && out && out.ok && out.files.length === 81 && pngs.length === 81
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

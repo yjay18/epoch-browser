@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, seven pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f and seven pass-D1 scenes (75 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1 and six pass-6 scenes (81 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -385,7 +385,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     agent.setProvider({ name: 'shot', available: () => true, complete: () => (n++ === 0
       ? gate.then(() => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'p1', name: 'read_page', input: {} }] })) : new Promise(() => {})) });
     agent.setGhost(null);
-    const run = S(`dot.agent.do('check the account page')`);
+    const run = S(`dot.agent.do('check the account page', false, true)`); // Background on: the ghost path
     try {
       await until('the run', () => require('./ghost').list().length === 1 && n === 1);
       await S(`dot.takeover.pause('see')`);
@@ -683,6 +683,99 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  /** Pass-6 scenes (front screen first), first size only: the chat's live step line with the bar's working line, the
+   * owner taking the wheel by using the tab (Paused · you're driving, Hand back in chat and bar), the Take over menu, a
+   * background task with Watch and its ghost card's live thumbnail, the agent asking "Work in background tabs?", and the
+   * agent at work beside pass D1's split view and picture-in-picture button. */
+  async function pass6(p, web) {
+    const takeover = require('./takeover'), ghost = require('./ghost');
+    tabs.activate(web);
+    setDock(true);
+    const dwc = dockView().webContents, D = js => dwc.executeJavaScript(js, true);
+    await until('the chat panel', () => !dwc.isLoading() && D(`typeof dotChat === 'object' && typeof paintLive === 'function'`));
+    await fit(dwc, dockView().getBounds()); await fit(tabs.wcOf(web), tabs.viewOf(web).getBounds());
+    const page = tabs.pageFor(web);
+    let tk = takeover.task({ profile, owner: 'Dot chat', label: 'Find three niche documentaries about lighthouses', tabs: () => [page] });
+    const stage = (text, step) => { if (step) tk.step(step); return D(`(() => { newChat();
+      S.messages = [{ id: 'u6', role: 'user', text: 'Find three niche documentaries about lighthouses', at: Date.now() },
+        { id: 'r6', role: 'assistant', text: ${JSON.stringify(text)}, at: Date.now(), model: 'dot-demo', streaming: true, taskId: ${JSON.stringify(tk.id)} }];
+      S.live = { chatId: 'shot', messageId: 'r6' }; S.tasks = ${JSON.stringify(takeover.list(profile))}; setBusy(true); renderLog(); return true; })()`); };
+    const tasksIn = () => D(`(S.tasks = ${JSON.stringify(takeover.list(profile))}, paintLive(), true)`);
+    let V = null;
+    try {
+      await stage('Looking through a few lists of documentaries.', 'Reading 127.0.0.1');
+      await until('the live step', () => D(`document.querySelector('.msg.ai .steps')?.textContent === 'Reading 127.0.0.1'`));
+      await until('the working line', () => visible('#working'));
+      await sleep(SETTLE_MS);
+      await shoot(p + '71-chat-steps', [dockView()]);
+      takeover.onOwnerInput(web, { type: 'mouseWheel' }, profile); // the owner scrolls the page the agent works in
+      await until('paused', () => takeover.list(profile).some(t => t.id === tk.id && t.state === 'paused'));
+      await tasksIn();
+      await until('the strips', async () => await visible('#takeover') && await D(`!!document.querySelector('.msg.ai .held button')`));
+      await sleep(400);
+      await shoot(p + '72-chat-paused', [dockView()]);
+      await takeover.handBack(profile, { taskId: tk.id });
+      await until('running again', () => takeover.list(profile).some(t => t.id === tk.id && t.state === 'running'));
+      await S(`document.querySelector('#takeOver').click(); true`);
+      await until('the Take over menu', () => visible('#takeOverMenu'));
+      await overlay(true);
+      await sleep(SETTLE_MS);
+      await shoot(p + '73-takeover-menu', [dockView()]);
+      press('Escape'); await gone('#takeOverMenu'); await overlay(false);
+      tk.end();
+      // a task with Background on: the bar's Watch, and the ghost panel's card with its live thumbnail
+      const g = ghost.open({ owner: 'Dot chat', ownerKind: 'agent', taskCount: 0 });
+      await g.navigate(url + '?documentaries');
+      tk = takeover.task({ profile, owner: 'Dot chat', label: 'Compare five lighthouse documentaries', tabs: () => [g] });
+      tk.step('Opening 127.0.0.1 in a background tab'); g.report('Opening 127.0.0.1 in a background tab'); g.setCost(0.0042);
+      setDock(false);
+      const gp = tabs.openGhosts(), gwc = tabs.viewOf(gp).webContents;
+      await until('the live thumbnail', () => !gwc.isLoading() && gwc.executeJavaScript(`document.querySelectorAll('#list li.has-thumb').length === 1`), 15000);
+      await until('Watch', () => visible('#watch'));
+      await fit(gwc, tabs.viewOf(gp).getBounds());
+      await sleep(SETTLE_MS);
+      await shoot(p + '74-background-watch');
+      await unfit(gwc);
+      tabs.close(gp); tk.end(); g.close();
+      // the agent asks first: "Work in background tabs?" in the bar and in the chat
+      tabs.activate(web); setDock(true);
+      await until('the chat panel again', () => D(`typeof paintLive === 'function'`));
+      tk = takeover.task({ profile, owner: 'Dot chat', label: 'Compare five lighthouse documentaries', tabs: () => [page] });
+      await stage('Five lists to compare. I can open them side by side.', 'Asking to work in background tabs');
+      const done = prompt({ kind: 'background', origin: 'Dot chat', text: 'Work in background tabs? Comparing five documentary lists at once',
+        choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' });
+      await until('the card', async () => await visible('#prompt') && await D(`!!document.querySelector('.prompt-card')`));
+      await sleep(SETTLE_MS);
+      await shoot(p + '75-background-ask', [dockView()]);
+      press('Escape'); await done; await gone('#prompt');
+      // with pass D1: the agent at work in the focused side of a split, on a playing video: the picture-in-picture button,
+      // the shield, the working line and Take over (its menu open) share the bar; the focus mark sits over that side
+      tk.end(); setDock(false); await unfit(dwc).catch(() => {});
+      V = tabs.create({ url: url + 'd1/video' });
+      await until('a playing video', () => tabs.list().tabs.find(t => t.id === V)?.video === true, 15000);
+      tabs.split(web, V, { focus: 'right' });
+      tk = takeover.task({ profile, owner: 'Dot chat', label: 'Find the trailer of a lighthouse documentary', tabs: () => [tabs.pageFor(V)] });
+      tk.step('Reading 127.0.0.1');
+      const sv = () => win.contentView.children.find(v => { try { return v.webContents.getURL().includes('index.html?split=1'); } catch { return false; } });
+      await until('the divider', () => !!sv() && !sv().webContents.isLoading() && sv().getBounds().width === 6);
+      await fit(tabs.wcOf(web), tabs.viewOf(web).getBounds()); await fit(tabs.wcOf(V), tabs.viewOf(V).getBounds()); await fit(sv().webContents, sv().getBounds());
+      await until('the bar at work', async () => await visible('#pip') && await visible('#working') && await visible('#takeOver') && await S(`!document.getElementById('splitMark').hidden`));
+      await S(`document.querySelector('#takeOver').click(); true`);
+      await until('the Take over menu', () => visible('#takeOverMenu'));
+      await overlay(true); await sleep(SETTLE_MS);
+      await shoot(p + '76-agent-split-pip', [tabs.viewOf(web), sv()]);
+      press('Escape'); await gone('#takeOverMenu'); await overlay(false);
+      await unfit(sv().webContents).catch(() => {}); await unfit(tabs.wcOf(V)).catch(() => {});
+    } finally {
+      for (const t of takeover.list(profile)) takeover.stop(profile, t.id);
+      await D(`newChat(); true`).catch(() => {});
+      await unfit(dwc).catch(() => {}); await unfit(tabs.wcOf(web)).catch(() => {});
+      try { tabs.unsplit(web); } catch {}
+      if (V != null) { try { tabs.close(V); } catch {} }
+      setDock(false); tabs.activate(web);
+    }
+  }
+
   async function pass5c(p, web) {
     const lab = require('./lab'),
       LW = require('./lab-workspace'),
@@ -968,7 +1061,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); }
       tabs.close(web);
     }
     return { scale, files };

@@ -164,16 +164,39 @@ function watched(P) {
   const a = tabs.activeId();
   return tabs.internalContents('ghosts').some(wc => tabs.idOf(wc) === a);
 }
-async function thumb(g) {
+/**
+ * Why the packaged app said "No preview": a view hidden with setVisible(false) gets no display surface, so capturePage
+ * fails ("Current display surface not available for capture"); only the test modes' offscreen views ever painted. While
+ * the ghost panel is the tab on screen, each ghost is shown at the very bottom of the window, under the panel's own
+ * opaque view: it paints (and its page sees itself as visible) but the owner never sees it there.
+ */
+function reveal(g, on) {
+  if (g.shownAs != null || (peeking && peeking.id === g.id) || g.wc.isDestroyed() || !!g.revealed === on) return;
+  const win = winOf(g.profile);
+  if (!win || win.isDestroyed()) return;
+  g.revealed = on;
+  if (on) { win.contentView.addChildView(g.view, 0); g.view.setBounds(area(g.profile)); }
+  g.view.setVisible(on);
+}
+async function thumb(g, tries = 3) {
   if (g.capturing || g.wc.isDestroyed()) return;
   g.capturing = true;
-  try {
-    const img = await g.wc.capturePage();
-    if (!img.isEmpty() && ghosts.get(g.id) === g) {
-      pc(g.profile).sendTo('ghosts', 'ghosts:thumb', { id: g.id, dataUrl: 'data:image/jpeg;base64,' + img.resize({ width: THUMB_W }).toJPEG(70).toString('base64') });
-    }
-  } catch {} // no display surface yet (or a headless host): the card keeps its last picture
+  let img = null;
+  try { img = await Promise.race([g.wc.capturePage(), new Promise(r => setTimeout(r, 3000, null))]); } // a capture that never answers must not stop later ones
+  catch {} // no display surface yet: the first frame after reveal() takes a moment
   finally { g.capturing = false; }
+  if (ghosts.get(g.id) !== g) return;
+  if (img && !img.isEmpty()) pc(g.profile).sendTo('ghosts', 'ghosts:thumb', { id: g.id, dataUrl: 'data:image/jpeg;base64,' + img.resize({ width: THUMB_W }).toJPEG(70).toString('base64') });
+  else if (tries > 1) setTimeout(() => thumb(g, tries - 1), 250);
+}
+/** One thumbnail round: ghosts paint (and get a picture) only while P's ghost panel is on screen. */
+function thumbRound() {
+  for (const g of ghosts.values()) {
+    if (g.shownAs != null) continue;
+    const on = watched(g.profile);
+    reveal(g, on);
+    if (on) thumb(g);
+  }
 }
 
 /**
@@ -209,7 +232,7 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
   win.contentView.addChildView(view);
   pc(P).raiseShell();
   if (!hooked.has(win)) { win.on('resize', relayout); hooked.add(win); }
-  if (!thumbTimer) thumbTimer = setInterval(() => { for (const x of ghosts.values()) if (x.shownAs == null && watched(x.profile)) thumb(x); }, THUMB_MS);
+  if (!thumbTimer) thumbTimer = setInterval(thumbRound, THUMB_MS);
   emitSoon();
   return g.handle;
 }
@@ -350,6 +373,7 @@ function surface(id, { activate = true } = {}, P) {
   const tabId = tabs.create({ url: /^https?:/i.test(url) ? url : undefined, space: g.space, view: g.view, activate });
   if (tabs.viewOf(tabId) !== g.view) { tabs.close(tabId); wire(g); return { ok: false, error: 'internal', message: 'the ghost could not be shown as a tab' }; }
   g.shownAs = tabId;
+  g.revealed = false;
   const gone = () => end(g, 'gone'); // the owner closed it while paused
   g.wc.on('destroyed', gone); g.listeners.push(['destroyed', gone]);
   g.wc.setAudioMuted(false);
@@ -420,6 +444,7 @@ function peek(id, on, P) {
   const tabs = T(g.profile);
   if (g.shownAs != null) { tabs.activate(g.shownAs); return { ok: true, peek: null, tabId: g.shownAs }; } // a visible tab while paused
   const tabId = tabs.activeId();
+  g.revealed = false; // on top now, not under the panel
   g.view.setBounds(peekBounds(g.profile));
   winOf(g.profile).contentView.addChildView(g.view); // re-adding moves it to the top
   g.view.setVisible(true);
@@ -433,7 +458,7 @@ function unpeek() {
   clearInterval(peeking.timer);
   const g = ghosts.get(peeking.id);
   peeking = null;
-  if (g && g.shownAs == null) { g.view.setVisible(false); g.view.setBounds(area(g.profile)); }
+  if (g && g.shownAs == null) { g.revealed = false; g.view.setVisible(false); g.view.setBounds(area(g.profile)); }
   emitSoon();
 }
 
@@ -446,7 +471,7 @@ function register(c) {
   const idOf = p => (Number.isInteger(p.id) && p.id > 0 ? p.id : null);
   // every call acts on the sender's profile only: another profile's ghost id is "gone"
   c.handle('ghosts:list', (_p, { from, profile } = {}) => {
-    if (from === 'ghosts') for (const g of ghosts.values()) if (same(g, profile) && g.shownAs == null) thumb(g);
+    if (from === 'ghosts' && watched(profile)) for (const g of ghosts.values()) if (same(g, profile) && g.shownAs == null) { reveal(g, true); thumb(g); }
     return { ok: true, ...state(profile) };
   }, ['shell', 'ghosts']);
   c.handle('ghosts:open', (_p, { profile } = {}) => ({ ok: true, id: T(profile).openGhosts() }), ['shell', 'ghosts']);
@@ -480,7 +505,12 @@ function of(P) {
     keep: id => keep(id, P), closeAll: () => closeAll(P), ownerOf, refresh, underCap, pickSession, DOT_AGENT_CAP };
 }
 
-module.exports = { of, DOT_AGENT_CAP, underCap, pickSession, list, open, get, close, takeOver, peek, surface, submerge, keep, refresh, closeAll, ownerOf, register };
+/** A tab came to the front or a split moved (main): ghosts paint under the ghost panel only while it is the tab on screen,
+ * sized to its pane (a stale size would show through the split's see-through divider). */
+function paint() { relayout(); thumbRound(); }
+
+module.exports = { of, DOT_AGENT_CAP, underCap, pickSession, list, open, get, close, takeOver, peek, surface, submerge, keep, refresh, closeAll, ownerOf, register, paint,
+  _views: P => [...ghosts.values()].filter(g => same(g, P)).map(g => ({ id: g.id, view: g.view, revealed: !!g.revealed })) }; // e2e: where each ghost's view is
 
 // node ghost.js : cap logic, the public list() shape, session choice, IPC payload rules and the in-page refusals.
 if (require.main === module) {

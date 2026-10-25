@@ -35,6 +35,8 @@ const RISKY = /\b(submit|buy|purchase|pay|order|checkout|send|post|publish|delet
 const SINGLE_CLICK = /^(click|press|tap)\s+\S/i;
 // The owner keeps /do in the visible tab by saying so; otherwise it works in a ghost tab.
 const USE_TAB = /\b(use|in|on) (this|the current|my current) (tab|page)\b|\bhere\b/i;
+// Ghost tabs only when asked (pass 6, front screen first): the chat's Background switch, /do's background flag, or these words.
+const BACKGROUND = /\bin (the )?background\b|\b(in|use|with|using) (background|ghost) tabs?\b/i;
 const ISOLATED = /\b(isolated|private|incognito|signed[- ]out|logged[- ]out) (ghost|tab|session|window)\b/i;
 
 /**
@@ -699,6 +701,183 @@ function tldr({ page, log = () => {}, signal, profile } = {}) {
 }
 
 const ghostApi = P => (ghostOverride === false ? null : ghostOverride || require('./ghost').of(P));
+const tabsOf = P => { try { return require('./tabs').of(P); } catch { return null; } };
+
+// ---- simple commands (front screen): one direct action, no model call, no browsing loop, no extra tab ----
+const QUICK_OPEN = /^(?:please\s+)?(?:open|go\s+to|goto|visit|show\s+me|take\s+me\s+to|launch|bring\s+up|pull\s+up|navigate\s+to)\s+(.+)$/i;
+const QUICK_SEARCH = /^(?:please\s+)?(?:search(?:\s+the\s+web)?(?:\s+for)?|google|look\s+up)\s+(.+)$/i;
+const QUICK_WHERE = /\s+(in\s+(?:a\s+)?new\s+tab|in\s+(?:this|the\s+current|the\s+same|my\s+current)\s+tab|here)$/i;
+const QUICK_SITE = /^(?:https?:\/\/)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9-]+)*(?::\d{1,5})?(?:\/\S*)?$/i;
+// one word that names something on the page or in the task, never a site
+const NOT_A_SITE = new Set(['it', 'this', 'that', 'them', 'these', 'those', 'one', 'link', 'links', 'page', 'tab', 'tabs', 'there', 'here', 'up',
+  'back', 'more', 'next', 'previous', 'first', 'last', 'result', 'results', 'file', 'files', 'menu', 'window', 'everything', 'all', 'chat', 'lab', 'home']);
+/**
+ * "open youtube", "go to my work dashboard", "open github in a new tab", "search for X" -> one intent, else null (the
+ * model handles it). Pure. where: 'new' | 'here' | '' (the tab rule decides).
+ * @returns {{kind:'site', target:string, where:string}|{kind:'search', query:string, where:string}|{kind:'dashboard', name:string, where:string}|{kind:'settings'|'newtab', where:string}|null}
+ */
+function quickIntent(text) {
+  if (typeof text !== 'string' || /[\n\r]/.test(text.trim())) return null;
+  let s = text.trim().replace(/[.!]+$/, '').replace(/\s+/g, ' ');
+  if (!s || s.length > 200) return null;
+  let where = '';
+  const w = QUICK_WHERE.exec(s);
+  if (w) { where = /new/i.test(w[1]) ? 'new' : 'here'; s = s.slice(0, w.index); }
+  const sm = QUICK_SEARCH.exec(s);
+  if (sm) {
+    const query = sm[1].trim().replace(/^["“'](.+)["”']$/, '$1');
+    return query && query.split(' ').length <= 12 ? { kind: 'search', query, where } : null;
+  }
+  const om = QUICK_OPEN.exec(s);
+  if (!om) return null;
+  const t = om[1].trim().replace(/^(?:my|the|a)\s+/i, '');
+  const dash = /^(.+?)\s+dashboard$/i.exec(t) || /^dashboard\s+(.+)$/i.exec(t);
+  if (dash) return { kind: 'dashboard', name: dash[1].replace(/^(?:my|the)\s+/i, '').trim(), where };
+  if (/^settings$/i.test(t)) return { kind: 'settings', where };
+  if (/^new\s+tab$/i.test(t)) return { kind: 'newtab', where: 'new' };
+  if (QUICK_SITE.test(t) && !NOT_A_SITE.has(t.toLowerCase())) return { kind: 'site', target: t, where };
+  return null;
+}
+/** A bare name ("youtube"): the owner's own visited site of exactly that name, else <name>.com. Otherwise the URL rules. */
+function siteUrl(P, m, target) {
+  const bare = target.replace(/^https?:\/\//i, '');
+  if (/^[a-z0-9-]+$/i.test(bare)) {
+    const name = bare.toLowerCase();
+    try {
+      const hit = require('./history').of(P).suggest(name, { space: m.currentSpace() }).find(r => r.complete);
+      const host = hit && new URL(hit.url).hostname.replace(/^www\./, '');
+      if (host && host.split('.')[0] === name) return new URL(hit.url).origin + '/';
+    } catch {}
+    const n = m.normalizeInput(name + '.com');
+    return n.ok ? n.url : null;
+  }
+  const n = m.normalizeInput(target);
+  return n.ok && /^https?:/i.test(n.url) ? n.url : null;
+}
+/**
+ * The tab the agent drives on the front screen: the active (focused) one, or, when that is a Dot page such as the chat
+ * tab beside a page in a split view (ARCHITECTURE.md 25.5), the page beside it, which is what the owner sees.
+ */
+function frontId(m) {
+  const id = m.activeId(), s = typeof m.splitOf === 'function' ? m.splitOf(id) : null;
+  const other = s && (s.left === id ? s.right : s.left);
+  return s && !m.pageFor(id) && m.pageFor(other) ? other : id;
+}
+/**
+ * Runs a simple command at once on the visible browser: null when text is not one (or there is no window). The tab rule:
+ * reuse the active tab when it is the start page, a new tab or blank (or "here" was said), else a new visible tab that
+ * comes to the front; the page already on screen is never opened twice.
+ * @returns {Promise<null|{ok:true, summary:string, url?:string, tabId?:number}|{ok:false, error:string, message:string}>}
+ */
+async function quick({ text, profile, log = () => {} } = {}) {
+  const q = quickIntent(text);
+  const P = profileOr(profile), m = q && tabsOf(P);
+  if (!q || !m) return null;
+  const dashboards = (() => { try { return require('./dashboards').of(P).state.dashboards; } catch { return []; } })();
+  const dash = name => dashboards.find(d => d.slug === name.toLowerCase() || d.name.toLowerCase() === name.toLowerCase());
+  const d = q.kind === 'dashboard' ? dash(q.name) : q.kind === 'site' && !q.where && !/[./:]/.test(q.target) ? dash(q.target) : null; // "go to work": the owner's own dashboard first
+  if (q.kind === 'dashboard' && !d) return { ok: false, error: 'not-found', message: `No dashboard called “${short(q.name, 40)}”` };
+  if (d) { log({ kind: 'tool', text: `dashboard · ${d.name}` }); require('./dashboards').open(P, d.id); return { ok: true, summary: `Opened your ${d.name} dashboard` }; }
+  if (q.kind === 'settings') { log({ kind: 'tool', text: 'settings' }); m.openSettings(); return { ok: true, summary: 'Opened Settings' }; }
+  if (q.kind === 'newtab') { const id = m.create(); return { ok: true, summary: 'Opened a new tab', tabId: id }; }
+  let url;
+  if (q.kind === 'search') {
+    let tpl = null;
+    try { tpl = require('./settings-store').of(P).searchTemplate(); } catch {}
+    const n = m.normalizeInput(q.query);
+    url = tpl && /%s/.test(tpl) ? tpl.replace('%s', () => encodeURIComponent(q.query)) : n.ok ? n.url : null;
+  } else url = siteUrl(P, m, q.target);
+  if (!url) return null;
+  const host = hostOf(url).replace(/^www\./, '');
+  const id = frontId(m), cur = m.list().tabs.find(t => t.id === id);
+  const summary = q.kind === 'search' ? `Searched for “${short(q.query, 60)}”` : `Opened ${host}`;
+  log({ kind: 'tool', text: `${q.kind === 'search' ? 'search' : 'navigate'} · ${short(url, 120)}` });
+  if (cur && !cur.internal && cur.url === url && q.where !== 'new') return { ok: true, summary: `Already on ${host}`, url, tabId: id };
+  const reuse = cur && !cur.internal && q.where !== 'new' && (q.where === 'here' || cur.isHome || !/^https?:/i.test(cur.url));
+  if (reuse) { m.navigate(id, url); return { ok: true, summary, url, tabId: id }; }
+  return { ok: true, summary, url, tabId: m.create({ url }) };
+}
+/** The words of the live step line for one tool call (the chat and the bar show it; names come from pages: text only). */
+function stepWords(name, input, extra = {}) {
+  const u = String(input && input.url || '').trim(), h = (hostOf(normalizeInput(u).url || '') || short(u, 60)).replace(/^www\./, '');
+  const words = /\s/.test(u) || (!u.includes('.') && !/^(https?:|localhost)/i.test(u)); // plain words: navigate searches
+  switch (name) {
+    case 'navigate': return words ? `Searching for “${short(u, 60)}”` : `Opening ${h}`;
+    case 'new_tab': return `Opening ${h} in ${extra.ghost ? 'a background tab' : 'a new tab'}`;
+    case 'read_page': return extra.host ? `Reading ${extra.host}` : 'Reading the page';
+    case 'click': return `Clicking ${short(extra.label || input.text || '', 60)}`;
+    case 'type': return `Typing into ${short(extra.field || input.into || 'the field', 60)}`;
+    case 'login': return `Signing in to ${short(extra.site || input.site || '', 60)}`;
+    case 'request_takeover': return 'Waiting for you';
+    case 'use_background': return 'Asking to work in background tabs';
+    default: return '';
+  }
+}
+/**
+ * The visible tabs a front-screen task works in (owner decision: the owner sees every step). It starts on the tab the
+ * owner was on (a new visible tab when that is a Dot page, which is never driven), opens a new tab visibly and switches
+ * to it, reuses the start page or a blank tab, and never opens a second tab for a page it already has open.
+ */
+const FRONT_CAP = 4; // new visible tabs one task may open
+function frontTabs(P, startId) {
+  const opened = []; // page handles of the visible tabs this task opened (each carries tabId)
+  const pageOf = id => { const m = tabsOf(P), pg = m && m.pageFor(id); if (pg && pg.tabId == null) pg.tabId = id; return pg || null; };
+  const live = pg => { const m = tabsOf(P); return !!pg && Number.isInteger(pg.tabId) && !!m && !!m.pageFor(pg.tabId); };
+  const blank = pg => pg.isHome || !/^https?:/i.test(pg.url());
+  const fresh = () => {
+    const m = tabsOf(P);
+    if (!m) throw new Error('no window');
+    if (opened.filter(live).length >= FRONT_CAP) throw Object.assign(new Error(`tab limit reached (${FRONT_CAP} new tabs per task)`), { code: 'quota' });
+    const pg = pageOf(m.create({ url: 'about:blank' }));
+    if (!pg) throw new Error('could not open a tab');
+    opened.push(pg);
+    return pg;
+  };
+  return {
+    opened,
+    first: () => (startId != null && pageOf(startId)) || fresh(),
+    /** the visible tab new_tab(dest) works in, brought to the front: the start page or a blank tab it is on, a tab of
+     * this task already showing dest, else a new one */
+    open(dest, current) {
+      const m = tabsOf(P);
+      if (!m) throw new Error('no window');
+      if (current && !current.gone && !current.isGhost && live(current) && (blank(current) || current.url() === dest)) { m.activate(current.tabId); return current; }
+      const same = opened.find(pg => live(pg) && pg.url() === dest);
+      if (same) { m.activate(same.tabId); return same; }
+      return fresh();
+    }
+  };
+}
+/** The "Work in background tabs?" card (the agent asks when a task is clearly parallel research). Yes = true. */
+async function askBackground(P, origin, reason, signal) {
+  const pc = pctxOf(P);
+  if (!pc || typeof pc.prompt !== 'function') return false;
+  return (await pc.prompt({ kind: 'background', origin, text: `Work in background tabs?${reason ? ' ' + short(reason, 160) : ''}`,
+    choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }, { signal })) === 'yes';
+}
+/**
+ * A background task ended: its ghost tabs close with a one-line note, or, when it finished with several pages open (parallel
+ * research), the owner gets "Keep these tabs" (they become normal tabs). Never awaited by the task.
+ * shortcut: "worth keeping" = finished and two or more web pages open; upgrade if the agent should judge it itself.
+ */
+async function settleGhosts({ P, ghosts, ok, origin, note = () => {} }) {
+  const live = ghosts.filter(g => g && !g.gone && /^https?:/i.test(g.url()));
+  const closeAll = () => { for (const g of ghosts) { try { g.close(); } catch {} } };
+  const pc = pctxOf(P), gm = ghostApi(P);
+  if (!ok || live.length < 2 || !pc || typeof pc.prompt !== 'function' || !gm || typeof gm.takeOver !== 'function') {
+    closeAll();
+    if (live.length) note(`Closed ${live.length} background tab${live.length > 1 ? 's' : ''}`);
+    return 'closed';
+  }
+  const hosts = [...new Set(live.map(g => hostOf(g.url()).replace(/^www\./, '')))].slice(0, 3).join(', ');
+  const choice = await pc.prompt({ kind: 'ghosts', origin, text: `${live.length} background tab${live.length > 1 ? 's' : ''} · ${hosts}`,
+    choices: [{ id: 'keep', label: 'Keep these tabs' }, { id: 'close', label: 'Close them' }], safe: 'close' });
+  if (choice !== 'keep') { closeAll(); note(`Closed ${live.length} background tab${live.length > 1 ? 's' : ''}`); return 'closed'; }
+  for (const g of live) { try { gm.takeOver(g.id); } catch {} }
+  for (const g of ghosts) if (!live.includes(g)) { try { g.close(); } catch {} }
+  note(`Kept ${live.length} tab${live.length > 1 ? 's' : ''}`);
+  return 'kept';
+}
 
 // ---- long tasks (pass 4.6): the step cap, check-ins, and a bounded history ----
 let actx = null; // register(ctx): the step cards and check-ins show in the task's profile's window
@@ -835,44 +1014,56 @@ function addHandBack(blocks, hb) { blocks.push({ type: 'text', text: hb.text }, 
 
 /**
  * Tool loop for a "do" request: navigate(url) / click(text) / type(text, into) / read_page / login(site) /
- * request_takeover(reason), plus new_tab(url) in ghost tabs. It works in a ghost tab opened at the visible page's URL
- * (same space, so logins carry; an isolated session when the goal asks for one) unless the goal says to use this tab
- * (or inTab). Dot's own agent is capped at settings ghost.cap ghost tabs per task. The ghosts close when the run ends.
+ * request_takeover(reason) / new_tab(url) / use_background(reason). Front screen first (owner decision, pass 6): it acts on
+ * the visible tab the owner was on (`page`, main's runTab) and opens new visible tabs it switches to (frontTabs). Ghost tabs
+ * only with Background on (`background`, or the goal says "in the background"), or after the owner says Yes to the
+ * agent's "Work in background tabs?" card; Dot's own agent is capped at settings ghost.cap ghosts per task. When a task
+ * that used ghosts ends, they close with a note or the owner may keep them (settleGhosts). A simple command ("open
+ * youtube") runs at once with no model call (quick).
  * Takeover (17.6.2): the run is a takeover task. It checkpoints before every model call and every tool call: while the
  * owner has the wheel nothing runs (no tool, no model call, no spend, no timeout), and the hand-back goes into the
- * conversation as the last text block of the next user message. Tool calls of a reply the pause held get NOT_RUN.
+ * conversation as the last text block of the next user message. Tool calls of a reply the pause held get NOT_RUN. The
+ * owner's own click, scroll or typing in the visible tab pauses it the same way (takeover.onOwnerInput).
  * Calls confirm() before leaving the site (navigate, new_tab, or a click on a link to another site), before any click
  * whose target looks like submit/buy/send/delete or is a form's submit control, before typing into a personal-data
  * field and before signing in. Password and payment fields are refused without asking.
- * @param {{ goal:string, page:Page|null, log:Log, confirm:Confirm, signal?:AbortSignal, inTab?:boolean, profile?:object, tabId?:number }} opts
+ * @param {{ goal:string, page:Page|null, log:Log, confirm:Confirm, signal?:AbortSignal, inTab?:boolean, profile?:object, tabId?:number, background?:boolean }} opts
  *   tabId: the visible tab `page` is (main's runTab), so a pause can bring it to the front
- * @returns {Promise<{ok:true, summary:string, steps:number, url?:string} | {ok:false, error:string, message:string}>}
+ * @returns {Promise<{ok:true, summary:string, steps:number, url?:string, instant?:true} | {ok:false, error:string, message:string}>}
  *   steps = number of tool calls made; url = where a ghost run ended. error 'stopped' after an abort, 'paused' at a cap.
  */
-function run({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabId, lab = false }) {
+async function run(opts) {
+  if (!opts.lab && quickIntent(opts.goal)) { // simple commands are instant: one direct action, no browsing loop
+    const r = await quick({ text: opts.goal, profile: opts.profile, log: opts.log || (() => {}) });
+    if (r) return r.ok ? { ...r, steps: 1, instant: true, spend: spendOf({}) } : r;
+  }
+  return runLoop(opts);
+}
+function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabId, lab = false, background = false }) {
   const P = profileOr(profile);
   return exclusive(goal.length < 80 && SINGLE_CLICK.test(goal), P, async sel => {
     const gm = ghostApi(P);
-    const inGhost = !!gm && inTab !== true && !USE_TAB.test(goal);
-    if (!inGhost && !page && !lab) return { ok: false, error: 'no-tab', message: 'no tab to act in' };
+    const inGhost = !!gm && inTab !== true && (background === true || BACKGROUND.test(goal)) && !USE_TAB.test(goal);
     if (page && page.tabId == null && Number.isInteger(tabId)) page.tabId = tabId;
+    const front = frontTabs(P, page ? page.tabId : null);
+    if (!inGhost && !page && !lab && !tabsOf(P)) return { ok: false, error: 'no-tab', message: 'no tab to act in' };
     const own = new AbortController(); // the owner pressing Stop / Take over on a ghost ends the run
     const sig = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
     const guard = guardFor(sig);
-    const env = { page:page||{isHome:true,url:()=>'',title:()=>''}, ghosts: [], ended: '' };
+    const env = { page: page || { isHome: true, url: () => '', title: () => '' }, ghosts: [], ended: '', background: inGhost, front };
     // the pages this task used, current first (what a pause snapshots and brings to the front)
-    const used = () => (inGhost ? [env.page, ...env.ghosts.slice().reverse()] : [env.page])
-      .filter((g, i, a) => g && !g.gone && a.indexOf(g) === i).slice(0, takeover.LIMITS.tabs);
+    const all = () => [env.page, ...env.ghosts.slice().reverse(), ...front.opened.slice().reverse(), env.start];
+    const used = () => all().filter((g, i, a) => g && !g.gone && g.exec && a.indexOf(g) === i).slice(0, takeover.LIMITS.tabs);
     let skillSession;
     const tk = takeover.task({ workspaceSnapshot:()=>skillSession?.state.lab?require('./lab').snapshot(P):'',profile: P, owner: 'Dot agent', ownerKind: 'agent', label: goal, tabs: used,
       images: () => (override ? override.acceptsImages === true : reg.acceptsImages({ preset: sel.preset, model: sel.model })), onStop: () => own.abort() });
     const say = e => {
       log(e);
-      if (inGhost && env.page && env.page.report && (e.kind === 'step' || e.kind === 'tool')) env.page.report(e.text);
+      if (env.page && env.page.report && (e.kind === 'step' || e.kind === 'tool')) env.page.report(e.text);
     };
     const task = newTask(guard, sig, say, P);
     task.tk = tk;
-    task.onCost = (usd, spend) => { require('./lab').cost(P,tk.id,usd); if (inGhost && env.page && env.page.setCost) env.page.setCost(usd, spend); };
+    task.onCost = (usd, spend) => { require('./lab').cost(P,tk.id,usd); for (const g of env.ghosts) if (g.setCost) g.setCost(usd, spend); };
     if (sel.note) log({ kind: 'info', text: sel.note });
     const space = (() => { try { return require('./tabs').of(P).currentSpace(); } catch { return undefined; } })();
     const openGhost = () => {
@@ -886,11 +1077,21 @@ function run({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabI
       if (g.setGate && env.gate) g.setGate(env.gate);
       return g;
     };
+    // new_tab(dest): a background tab with Background on (or after the owner's Yes), else a visible one it switches to
+    env.open = dest => {
+      if (env.background) { if (!gm) throw new Error('background tabs are unavailable'); return openGhost(); }
+      const pg = front.open(dest, env.page);
+      if (pg.setGate && env.gate) pg.setGate(env.gate);
+      return pg;
+    };
+    if (gm) env.askBackground = reason => askBackground(P, 'Dot agent', reason, sig);
     if (inGhost) {
-      env.open = openGhost;
-      try { env.page = env.open(); }
+      try { env.page = openGhost(); }
       catch (e) { tk.end(); return { ok: false, error: e && e.code === 'quota' ? 'quota' : 'internal', message: `could not open a ghost tab · ${short((e && e.message) || e, 120)}` }; }
       log({ kind: 'info', text: 'working in a ghost tab · the ◌ badge shows it' });
+    } else if (!page) {
+      try { env.page = front.first(); } // a Dot page (settings, the chat tab) is never driven: a new visible tab
+      catch { if (!lab) { tk.end(); return { ok: false, error: 'no-tab', message: 'no tab to act in' }; } }
     }
     // Sites the user is fine with during this run: the one it starts on, then each one the user allows. A run that
     // starts on a page with no site (home, an error page) has read nothing yet, so its first destination is allowed too.
@@ -905,25 +1106,27 @@ function run({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabI
       log({ kind: 'info', text: `stopped a jump to ${hostOf(url)} · not allowed in this run` });
       return false;
     };
+    env.start = env.page;
     if (env.page.setGate) env.page.setGate(env.gate);
     // After a hand-back: the sites the owner went to are allowed, the gates come back, and a tab the owner closed is
-    // replaced by the most recent surviving one (else a fresh blank ghost). Returns the hand-back to put in the chat.
+    // replaced by the most recent surviving one (else a fresh blank tab). Returns the hand-back to put in the chat.
     const settle = hb => {
       for (const u of hb.urls || []) { const s = siteOf(u); if (s) approved.add(s); }
       let text = hb.text;
-      if (inGhost && env.page.gone) {
+      if (env.page.isGhost && env.page.gone) {
         const alive = env.ghosts.filter(g => !g.gone);
         if (alive.length) env.page = alive[alive.length - 1];
-        else { try { env.page = env.open(); } catch {} }
+        else { try { env.page = openGhost(); } catch {} }
         text += `\nThe owner closed the tab you were working in; you now work in ${alive.length ? `your ghost tab at ${short(env.page.url(), 160)}` : 'a new blank ghost tab'}.`;
-      } else if (!inGhost && Number.isInteger(env.page.tabId) && !tabAlive(P, env.page.tabId)) { // a "here" run's tab was closed
-        let g = null;
-        try { g = gm ? openGhost() : null; } catch {}
+      } else if (!env.page.isGhost && Number.isInteger(env.page.tabId) && !tabAlive(P, env.page.tabId)) { // a visible tab the owner closed
+        const alive = front.opened.filter(pg => pg !== env.page && Number.isInteger(pg.tabId) && tabAlive(P, pg.tabId));
+        let g = alive.at(-1) || null;
+        if (!g) { try { g = front.first(); } catch {} }
         if (g) env.page = g;
-        text += g ? '\nThe owner closed the tab you were working in; you now work in a new blank ghost tab.'
+        text += g ? `\nThe owner closed the tab you were working in; you now work in ${alive.length ? `your tab at ${short(g.url(), 160)}` : 'a new blank tab'}.`
           : '\nThe owner closed the tab you were working in and there is no other tab to act in: say so and stop.';
       }
-      for (const g of inGhost ? env.ghosts : [env.page]) if (g && !g.gone && g.setGate) g.setGate(env.gate);
+      for (const g of new Set(all())) if (g && !g.gone && g.setGate) g.setGate(env.gate);
       log({ kind: 'info', text: 'handed back · going on' });
       return { ...hb, text };
     };
@@ -941,7 +1144,8 @@ function run({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabI
       const effort = /haiku/.test(sel.model) ? 'low' : 'medium';
       const where = pg.isHome ? 'The tab shows the dot browser home screen, which has no web content; navigate first.'
         : /^https?:/i.test(pg.url()) ? `The current tab is ${pg.url()} ("${pg.title()}").` : 'The tab is empty; navigate first.';
-      const ghostNote = inGhost ? ' You work in a ghost tab: a hidden tab the user can watch and take over.' : '';
+      const ghostNote = inGhost ? ' You work in a ghost tab: a hidden tab the user can watch and take over.'
+        : ' You work on the visible screen: the user sees every step and may take over.';
       messages = [{ role: 'user', content: `Goal: ${goal}\n\n${where}${ghostNote}${lab?' Lab is on for this task.':''}` }];
       skillSession = require('./skills').session(P,{goal,lab,signal:sig,dispatch:(name,input)=>runTool(name,input,{env,log:say,confirm,guard,approved,jump,tk,settle})});
       skillSession.state.taskId=tk.id;
@@ -978,7 +1182,8 @@ function run({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabI
         const said = textOf(res.content);
         if (res.stop_reason !== 'tool_use') {
           if (res.stop_reason === 'end_turn' || res.stop_reason === 'stop_sequence') {
-            if (!inGhost) return { ok: true, summary: said || 'done', steps, spend: spendOf(task) };
+            env.done = true;
+            if (!env.page.isGhost) return { ok: true, summary: said || 'done', steps, spend: spendOf(task) };
             log({ kind: 'info', text: `finished in a ghost tab at ${short(env.page.url(), 160)}` });
             return { ok: true, summary: said || 'done', steps, url: env.page.url(), spend: spendOf(task) };
           }
@@ -1022,24 +1227,30 @@ function run({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabI
       if (env.ended === 'takeover') log({ kind: 'info', text: 'you took over the ghost tab · it is a normal tab now' });
       if (env.ended) throw stopped();
       throw e;
-    } finally { // the task ends first (a tab the owner is driving stays theirs), then the gates and the ghosts go
+    } finally { // the task ends first (a tab the owner is driving stays theirs), then the gates go; the ghosts close or are kept
       if (checkCard) checkCard.abort();
       tk.end();
-      for (const g of inGhost ? env.ghosts : [env.page]) if (g && g.setGate) { try { g.setGate(null); } catch {} }
-      for (const g of env.ghosts) { try { g.close(); } catch {} } // a "here" run has one only when its tab was closed while paused
+      for (const g of new Set(all())) if (g && g.setGate) { try { g.setGate(null); } catch {} }
+      if (env.ghosts.length) settleGhosts({ P, ghosts: env.ghosts, ok: env.done === true && !env.ended, origin: 'Dot agent', note: text => log({ kind: 'info', text }) });
     }
   });
 }
-// Chat owns the model loop; this lazy browser session shares /do's tool boundary, gates and takeover task.
-function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {} }) {
-  const guard = guardFor(signal), env = { page: null, ghosts: [] }, approved = new Set(), jump = { url: '' };
+// Chat owns the model loop; this lazy browser session shares /do's tool boundary, gates and takeover task. Front screen
+// first, as /do: the visible tab the owner was on at Send (a new visible tab when that is a Dot page, such as the chat
+// tab), new visible tabs for new_tab; ghosts only with the composer's Background switch on, or after the owner's Yes.
+function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false }) {
+  const guard = guardFor(signal), env = { page: null, ghosts: [], background: background === true || BACKGROUND.test(goal) }, approved = new Set(), jump = { url: '' };
   let initialized = false, startingPage = null, startURL = '', space;
   try {
     const m = require('./tabs').of(profile);
-    startingPage = m.pageFor(m.activeId());
+    const fid = frontId(m);
+    startingPage = m.pageFor(fid);
+    if (startingPage && startingPage.tabId == null) startingPage.tabId = fid;
     space = m.currentSpace();
     if (startingPage && !startingPage.isHome && /^https?:/i.test(startingPage.url())) startURL = startingPage.url();
   } catch {}
+  const front = frontTabs(profile, startingPage ? startingPage.tabId : null);
+  env.front = front;
   const inTab = !!startingPage && USE_TAB.test(goal);
   const gate = url => {
     const site = siteOf(url);
@@ -1047,7 +1258,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     jump.url = url;
     return false;
   };
-  const open = () => {
+  const openGhost = () => {
     const gm = ghostApi(profile);
     if (!gm) throw new Error('Ghost tabs are unavailable');
     const g = gm.open({ owner: 'Dot chat', ownerKind: 'agent', space, taskCount: env.ghosts.length,
@@ -1061,33 +1272,42 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     g.setGate?.(gate);
     return g;
   };
-  env.open = open;
+  env.open = dest => {
+    if (env.background) return openGhost();
+    const pg = front.open(dest, env.page);
+    pg.setGate?.(gate);
+    return pg;
+  };
+  if (ghostApi(profile)) env.askBackground = reason => askBackground(profile, 'Dot chat', reason, signal);
   const settle = hb => {
     for (const url of hb.urls || []) { const site = siteOf(url); if (site) approved.add(site); }
-    if (env.page?.gone || inTab && env.page?.tabId && !tabAlive(profile, env.page.tabId))
-      env.page = env.ghosts.filter(g => !g.gone).at(-1) || open();
-    for (const g of [env.page, ...env.ghosts]) if (g && !g.gone) g.setGate?.(gate);
+    if (env.page?.gone) env.page = env.ghosts.filter(g => !g.gone).at(-1) || openGhost();
+    else if (env.page && !env.page.isGhost && Number.isInteger(env.page.tabId) && !tabAlive(profile, env.page.tabId))
+      env.page = front.opened.filter(pg => pg !== env.page && tabAlive(profile, pg.tabId)).at(-1) || front.first();
+    for (const g of new Set([env.page, env.start, ...env.ghosts, ...front.opened])) if (g && !g.gone) g.setGate?.(gate);
     return hb;
   };
   async function initialize() {
     if (initialized) return;
     // Bind to the page at Send, even if a commands skill has since switched the visible tab.
-    env.page = inTab ? startingPage : open();
+    env.page = env.start = env.background && !inTab ? openGhost() : front.first();
     if (startURL) approved.add(siteOf(startURL));
     env.page.setGate?.(gate);
-    if (!inTab && startURL) await guard(() => env.page.navigate(startURL));
+    if (env.page.isGhost && startURL) await guard(() => env.page.navigate(startURL));
     initialized = true;
   }
   return {
-    tabs: () => [env.page, ...env.ghosts.slice().reverse()].filter((g,i,a) => g && !g.gone && a.indexOf(g) === i),
+    tabs: () => [env.page, ...env.ghosts.slice().reverse(), ...front.opened.slice().reverse(), env.start].filter((g,i,a) => g && !g.gone && a.indexOf(g) === i),
     settle,
     async call(name, input) {
       await initialize();
       return runTool(name, input, { env, log, confirm, guard, approved, jump, tk, settle });
     },
-    close() {
-      try { env.page?.setGate?.(null); } catch {}
-      for (const g of env.ghosts) { try { g.setGate?.(null); g.close(); } catch {} }
+    /** The turn ended: gates off; background tabs close with a note, or the owner may keep them (ok: it finished). */
+    close({ ok = false, note } = {}) {
+      for (const g of new Set([env.page, env.start, ...env.ghosts, ...front.opened])) { try { g?.setGate?.(null); } catch {} }
+      if (env.ghosts.length) return settleGhosts({ P: profile, ghosts: env.ghosts, ok, origin: 'Dot chat', note: typeof note === 'function' ? note : () => {} });
+      return Promise.resolve(null);
     }
   };
 }
@@ -1105,6 +1325,7 @@ async function runTool(name, input, { env, log, confirm, guard, approved, jump =
   const page = env.page;
   const s = k => String(input[k] == null ? '' : input[k]).slice(0, 2000);
   const exec = code => guard(() => page.exec(code));
+  const step = (extra = {}) => { try { const w = stepWords(name, input, extra); if (w && tk && tk.step) tk.step(w); } catch {} }; // the live step line
   // Ask the user; a throwing or missing confirm counts as "no", a stop is still a stop. The owner taking the wheel while
   // the card waits holds the call (HELD: not run, never "declined"): the card's answer no longer counts.
   const askUser = async req => {
@@ -1141,28 +1362,46 @@ async function runTool(name, input, { env, log, confirm, guard, approved, jump =
   if (name === 'change_look') return require('./look-editor').tool(tk?.profile, input);
   if (name === 'read_page') {
     log({ kind: 'tool', text: 'read_page' });
+    step({ host: hostOf(page.url()).replace(/^www\./, '') });
     return exec(READ_PAGE_JS);
   }
   if (name === 'navigate') {
     const url = s('url').trim();
     if (!url) throw new Error('url is empty');
     log({ kind: 'tool', text: `navigate · ${short(url, 120)}` });
+    step();
     const dest = await destination(url, 'navigate');
     if (!dest) return DECLINED;
     return { ok: true, url: await load(page, dest) };
   }
   if (name === 'new_tab') {
     const url = s('url').trim();
-    if (!env.open) throw new Error('new_tab works only in ghost tabs');
+    if (!env.open) throw new Error('new_tab works only in /do and chat');
     if (!url) throw new Error('url is empty');
     log({ kind: 'tool', text: `new_tab · ${short(url, 120)}` });
+    step({ ghost: env.background === true });
     const dest = await destination(url, 'navigate');
     if (!dest) return DECLINED;
     let g;
-    try { g = env.open(); }
-    catch (e) { throw new Error(e && e.code === 'quota' ? `${e.message}; keep working in the current tab` : 'could not open another ghost tab'); }
+    try { g = env.open(dest); }
+    catch (e) { throw new Error(e && e.code === 'quota' ? `${e.message}; keep working in the current tab` : `could not open another ${env.background ? 'background ' : ''}tab`); }
     env.page = g;
-    return { ok: true, tab: env.ghosts.length, url: await load(g, dest) };
+    return { ok: true, tab: g.isGhost ? env.ghosts.length : (env.front ? env.front.opened.indexOf(g) + 1 : 1), ...(g.isGhost ? { background: true } : {}), url: await load(g, dest) };
+  }
+  if (name === 'use_background') { // the agent asks first; ghosts only after the owner's Yes (pass 6)
+    if (env.background) return 'already working in background tabs: new_tab opens one';
+    if (!env.askBackground) throw new Error('background tabs are not available here; keep working in the visible tab');
+    if (env.backgroundAsked) return 'the owner already said no: keep working in the visible tab';
+    const reason = short(s('reason'), 160);
+    log({ kind: 'tool', text: `use_background · ${reason}` });
+    step();
+    const answer = Promise.resolve().then(() => env.askBackground(reason)).then(v => v === true, () => false);
+    const yes = await guard(() => (tk ? Promise.race([answer, tk.whenPauseWanted().then(() => HELD)]) : answer));
+    if (yes === HELD) throw Object.assign(new Error('held for the owner'), { code: HELD });
+    env.backgroundAsked = true;
+    if (!yes) { log({ kind: 'info', text: 'declined by you' }); return 'the owner said no: keep working in the visible tab, one site at a time'; }
+    env.background = true;
+    return 'yes: new_tab now opens background tabs (hidden tabs the owner can watch); the visible tab stays as it is';
   }
   if (name === 'click') {
     const text = s('text').trim();
@@ -1172,6 +1411,7 @@ async function runTool(name, input, { env, log, confirm, guard, approved, jump =
     if (!m || !m.found) throw new Error(`no visible link or button matches "${short(text, 80)}". Visible: ${((m && m.options) || []).join(' | ')}`);
     const href = typeof m.href === 'string' ? m.href : '';
     log({ kind: 'tool', text: `click · ${m.label}` });
+    step({ label: m.label });
     const word = (m.label.match(RISKY) || [])[0];
     const there = leaving(href);
     const reasons = [
@@ -1192,6 +1432,7 @@ async function runTool(name, input, { env, log, confirm, guard, approved, jump =
     const token = String(++markSeq);
     const f = await exec(inPage('field', { into, token }));
     if (!f || !f.found) throw new Error(`no matching field${f && f.options ? '. Fields: ' + f.options.join(' | ') : ''}`);
+    step({ field: f.field });
     if (f.kind === 'secret') throw new Error('refused: password or payment field');
     if (f.kind === 'personal' && !(await askUser({ action: 'type', target: f.field, reason: `looks like personal data · will type “${short(text, 60)}”` }))) return DECLINED;
     const r = await exec(inPage('type', { token, text, field: f.field, kind: f.kind }));
@@ -1202,6 +1443,7 @@ async function runTool(name, input, { env, log, confirm, guard, approved, jump =
     const here = siteOf(page.url());
     const want = siteOf('https://' + s('site').trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0] + '/');
     log({ kind: 'tool', text: `login · ${want || 'no site'}` });
+    step({ site: want });
     if (!here) throw new Error('open the site\'s sign-in page first');
     if (want !== here) throw new Error(`login signs in on the page that is open (${here}); navigate to ${want || 'the site'}'s sign-in page first`);
     env.logins = env.logins || new Set();
@@ -1217,6 +1459,7 @@ async function runTool(name, input, { env, log, confirm, guard, approved, jump =
     if (!tk) throw new Error('request_takeover works only in /do');
     const reason = short(s('reason'), 200) || 'the agent needs you';
     log({ kind: 'tool', text: `request_takeover · ${reason}` });
+    step();
     const hb = settle(await guard(() => tk.request(reason)));
     if (hb.images && hb.images.length) env.images = hb.images;
     return `the owner handed back\n\n${hb.text}`;
@@ -1331,7 +1574,7 @@ function register(ctx) {
   ctx.handle('ai:set-model', (p, { profile } = {}) => setModel(p, profileOr(profile)), 'both');
 }
 
-module.exports = { NO_KEY_MESSAGE, NO_MODEL_MESSAGE, MODELS, MAX_STEPS, STEPS, READ_PAGE_JS, USE_TAB, hasKey, ask, run, tldr, oneShot, compact, sizeOf,
+module.exports = { NO_KEY_MESSAGE, NO_MODEL_MESSAGE, MODELS, MAX_STEPS, STEPS, READ_PAGE_JS, USE_TAB, BACKGROUND, hasKey, ask, run, quick, quickIntent, frontId, stepWords, tldr, oneShot, compact, sizeOf,
   toChat, stepSettings, browserTools, setProvider, setKeySource, setGhost, setLogin, keyFor: getKey, siteOf, currentProvider, keySlot, parseMentions, register, providers: PROVIDERS };
 
 // node agent.js --selftest : tool loop, risky-click confirm, request shape, retry, step limit,
@@ -1942,7 +2185,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.equal((await run({ goal: 'expensive', page, log, confirm })).ok, true, 'continue raises the cap and the task goes on');
     assert.ok(capCards.length >= 1);
 
-    // 26. Ghost tabs: /do works in a ghost opened at the visible page, reports steps and cost, closes at the end
+    // 26. Ghost tabs (Background on): /do works in a ghost opened at the visible page, reports steps and cost, closes at the end
     const gops = [];
     const gm = {
       opened: [], took: [],
@@ -1979,7 +2222,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
         : { stop_reason: 'end_turn', content: [{ type: 'text', text: 'compared' }] };
     } });
     setProvider(scripted());
-    const rg = await run({ goal: 'compare prices', page, log, confirm });
+    const rg = await run({ goal: 'compare prices', page, log, confirm, background: true });
     assert.deepEqual(noSpend(rg), { ok: true, summary: 'compared', steps: 3, url: 'https://shop.test/other' });
     assert.equal(gm.opened[0].o.ownerKind, 'agent'); assert.equal(gm.opened[0].o.taskCount, 0); assert.equal(gm.opened[1].o.taskCount, 1);
     assert.deepEqual(gops.slice(0, 2).map(x => [x.id, x.op, x.op === 'nav' ? x.arg : '']), [[1, 'nav', 'https://shop.test/'], [1, 'read', '']], 'the ghost starts where the owner is');
@@ -2000,11 +2243,11 @@ if (require.main === module && process.argv.includes('--selftest')) {
     // the owner presses Stop on the ghost: the run ends 'stopped' (the cap card's take over pauses since pass 4.5: below)
     gm.opened.length = 0;
     setProvider({ name: 'fake', available: () => true, complete: () => { setTimeout(() => gm.opened[0].g.end('stop'), 5); return new Promise(() => {}); } });
-    assert.deepEqual(await run({ goal: 'hang', page, log, confirm }), STOPPED);
+    assert.deepEqual(await run({ goal: 'hang', page, log, confirm, background: true }), STOPPED);
     // a ghost that cannot open is an error, never a silent fall back to the visible tab
     setGhost({ open() { throw new Error('no window yet'); } });
     setProvider(scripted());
-    assert.deepEqual(await run({ goal: 'x', page, log, confirm }), { ok: false, error: 'internal', message: 'could not open a ghost tab · no window yet' });
+    assert.deepEqual(await run({ goal: 'x', page, log, confirm, background: true }), { ok: false, error: 'internal', message: 'could not open a ghost tab · no window yet' });
     setGhost(gm);
 
     // 27. login(site): the owner is asked once per site; Dot fills; the model sees only "signed in as <username>"
@@ -2014,7 +2257,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     turnsG = [[use('l1', 'login', { site: 'shop.test' }), use('l2', 'login', { site: 'https://www.shop.test/login' }), use('l3', 'login', { site: 'evil.test' })]];
     answers.length = 0; answers.push(true);
     setProvider(scripted());
-    assert.equal((await run({ goal: 'sign in', page, log, confirm: confirm2 })).ok, true);
+    assert.equal((await run({ goal: 'sign in', page, log, confirm: confirm2 , background: true })).ok, true);
     assert.deepEqual(asked.map(a => [a.action, a.target]), [['login', 'shop.test']], 'asked once for the site');
     assert.deepEqual(logins, [['shop.test', 'https://shop.test/'], ['shop.test', 'https://shop.test/']]);
     assert.equal(resG('l1').content, 'signed in as ann');
@@ -2025,7 +2268,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     turnsG = [[use('l4', 'login', { site: 'shop.test' })]];
     answers.push(true);
     setProvider(scripted());
-    await run({ goal: 'sign in', page, log, confirm: confirm2 });
+    await run({ goal: 'sign in', page, log, confirm: confirm2 , background: true });
     assert.match(resG('l4').content, /payment details/); assert.ok(resG('l4').is_error);
     setLogin(null);
 
@@ -2078,7 +2321,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     let openGate; const g1 = new Promise(r => { openGate = r; });
     seenReqs.length = 0; gops.length = 0; gm.opened.length = 0; shown.length = 0; back.length = 0;
     setProvider(scriptedP([{ stop_reason: 'tool_use', content: [{ type: 'text', text: 'Two steps.' }, use('w1', 'read_page', {}), use('w2', 'click', { text: 'Details' })] }], { 1: g1 }));
-    const runW = run({ goal: 'look around', page, log, confirm });
+    const runW = run({ goal: 'look around', page, log, confirm , background: true });
     await until(() => seenReqs.length === 1, 'first call');
     assert.equal(takeover.pause(P0, { mode: 'pause' }).ok, true);
     assert.equal((await taskIn('pausing')).owner, 'Dot agent', 'pausing · finishing the current step');
@@ -2106,7 +2349,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     let releaseRead; gm.hold = { op: 'read', p: new Promise(r => { releaseRead = r; }) };
     seenReqs.length = 0; gops.length = 0;
     setProvider(scriptedP([{ stop_reason: 'tool_use', content: [use('x1', 'read_page', {}), use('x2', 'click', { text: 'Details' }), use('x3', 'type', { text: 'socks', into: 'Search' })] }]));
-    const runX = run({ goal: 'three steps', page, log, confirm });
+    const runX = run({ goal: 'three steps', page, log, confirm , background: true });
     await until(() => gops.some(o => o.op === 'read'), 'first tool');
     takeover.pause(P0, {});
     assert.ok(await taskIn('pausing'));
@@ -2130,7 +2373,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     seenReqs.length = 0; gops.length = 0; logs.length = 0;
     let confirmAsked = 0;
     setProvider(scriptedP([{ stop_reason: 'tool_use', content: [use('k1', 'click', { text: 'Buy now' })] }]));
-    const runK = run({ goal: 'buy', page, log, confirm: () => { confirmAsked++; return new Promise(() => {}); } });
+    const runK = run({ goal: 'buy', page, log, confirm: () => { confirmAsked++; return new Promise(() => {}); } , background: true });
     await until(() => confirmAsked === 1, 'confirm');
     takeover.pause(P0, {});
     await taskIn('paused');
@@ -2142,7 +2385,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     // 33. request_takeover: paused at once with a no-timeout card; the result is the hand-back
     seenReqs.length = 0; cards.length = 0; shown.length = 0;
     setProvider(scriptedP([{ stop_reason: 'tool_use', content: [use('r1', 'request_takeover', { reason: 'sign in to shop.test: no saved login' })] }]));
-    const runR = run({ goal: 'order socks', page, log, confirm });
+    const runR = run({ goal: 'order socks', page, log, confirm , background: true });
     const tr = await taskIn('paused');
     assert.deepEqual([tr.why, tr.reason], ['request', 'sign in to shop.test: no saved login']);
     await until(() => cards.length === 1, 'card');
@@ -2157,7 +2400,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
 
     // 34. the cap card's take over pauses (why cap); hand back raises the cap like continue and the task goes on
     setProvider(pricey()); capCards.length = 0; capAnswer = 'takeover';
-    const runC = run({ goal: 'expensive', page, log, confirm });
+    const runC = run({ goal: 'expensive', page, log, confirm , background: true });
     const tc = await taskIn('paused');
     assert.deepEqual([tc.why, tc.capRaise], ['cap', true]);
     await takeover.handBack(P0, {});
@@ -2167,7 +2410,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
 
     // 35. stop while paused ends the run; two profiles may each run one task
     setProvider(scriptedP([{ stop_reason: 'tool_use', content: [use('s1', 'read_page', {})] }], { 1: sleep(10) }));
-    const runS = run({ goal: 'x', page, log, confirm });
+    const runS = run({ goal: 'x', page, log, confirm , background: true });
     await until(() => seenReqs.length && takeover.list(P0).length, 'task');
     takeover.pause(P0, {});
     const ts = await taskIn('paused');
@@ -2175,7 +2418,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepEqual(await runS, STOPPED);
     assert.deepEqual(takeover.list(P0), []);
     let hangB; setProvider({ name: 'fake', available: () => true, complete: () => new Promise(r => { hangB = r; }) });
-    const runA2 = run({ goal: 'x', page, log, confirm, profile: { id: 'aaaaaaaa' } });
+    const runA2 = run({ goal: 'x', page, log, confirm, profile: { id: 'aaaaaaaa' } , background: true });
     assert.equal((await ask({ question: 'q', page, log, profile: { id: 'aaaaaaaa' } })).error, 'busy');
     setProvider({ name: 'fake', available: () => true, complete: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'B' }] }) });
     assert.deepEqual(await ask({ question: 'q', page, log, profile: { id: 'bbbbbbbb' } }), { ok: true, answer: 'B' }, 'another profile is not busy');
@@ -2187,7 +2430,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const pp = pricey(), states = [], sentMsgs = [];
     setProvider({ ...pp, complete: req => { states.push((takeover.list(P0)[0] || {}).state); sentMsgs.push(JSON.stringify(req.messages)); return pp.complete(req); } });
     let answerCap; capCards.length = 0; capAnswer = new Promise(r => { answerCap = r; });
-    const runCP = run({ goal: 'expensive', page, log, confirm });
+    const runCP = run({ goal: 'expensive', page, log, confirm , background: true });
     await until(() => capCards.length === 1, 'cap card');
     takeover.pause(P0, {}); await taskIn('paused');
     const callsAtPause = states.length, spentAtPause = usage.totals({ by: 'all' }).usd;
@@ -2200,9 +2443,12 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.equal(doneCP.ok, true); assert.ok(!states.includes('paused'), 'never called while paused');
     assert.match(sentMsgs[callsAtPause], /go on after the cap/, 'the hand-back went out with the held call');
 
-    // 37. a "here" run whose tab the owner closed while paused goes on in a new blank ghost, and the hand-back says so
-    const tabsMod = require('./tabs'), realTabsOf = tabsMod.of, liveTabs = new Set([5]);
-    tabsMod.of = () => ({ pageFor: id => (liveTabs.has(id) ? {} : null), currentSpace: () => 'home' });
+    // 37. a front-screen run whose tab the owner closed while paused goes on in a new blank visible tab (never a ghost),
+    // and the hand-back says so
+    const tabsMod = require('./tabs'), realTabsOf = tabsMod.of, liveTabs = new Set([5]), made37 = [];
+    const blankPage = () => ({ isHome: false, url: () => 'about:blank', title: () => '', setGate() {}, exec: async () => ({ url: 'about:blank', title: '', text: '', clickables: [] }) });
+    tabsMod.of = () => ({ pageFor: id => (liveTabs.has(id) ? (id === 5 ? {} : blankPage()) : null), currentSpace: () => 'home', activate() {},
+      create: o => { made37.push(o); liveTabs.add(9); return 9; } });
     let open37; const g37 = new Promise(r => { open37 = r; });
     seenReqs.length = 0; gm.opened.length = 0;
     setProvider(scriptedP([{ stop_reason: 'tool_use', content: [use('h1', 'read_page', {})] }], { 1: g37 }));
@@ -2213,8 +2459,8 @@ if (require.main === module && process.argv.includes('--selftest')) {
     liveTabs.delete(5); // the owner closes the tab while driving
     await takeover.handBack(P0, {});
     assert.equal((await runH).ok, true);
-    assert.match(lastUser(1).at(-1).text, /you now work in a new blank ghost tab/);
-    assert.equal(gm.opened.length, 1, 'one fresh ghost'); assert.ok(gm.opened[0].g.closed, 'closed when the run ends');
+    assert.match(lastUser(1).at(-1).text, /you now work in a new blank tab\./);
+    assert.equal(gm.opened.length, 0, 'no ghost'); assert.deepEqual(made37, [{ url: 'about:blank' }], 'one new visible tab');
     tabsMod.of = realTabsOf;
 
     // ---- pass 4.6 ----
@@ -2414,6 +2660,101 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.ok(!/evil\.test|"fake"/.test(goal47), 'never a note a page or an agent wrote');
     assert.deepEqual(usageOf({ completion_tokens: 1, completion_tokens_details: { reasoning_tokens: 2e11 } }).outTokens, 1e9 + 1, 'a huge count is held at the ceiling');
     ss.get = getNow;
+
+    // ---- pass 6: front screen first ----
+    // 48. simple commands are one direct action; the tab rule; nothing for the model
+    const QI = t => quickIntent(t);
+    assert.deepEqual(QI('open youtube'), { kind: 'site', target: 'youtube', where: '' });
+    assert.deepEqual(QI('Open GitHub in a new tab.'), { kind: 'site', target: 'GitHub', where: 'new' });
+    assert.deepEqual(QI('go to my work dashboard'), { kind: 'dashboard', name: 'work', where: '' });
+    assert.deepEqual(QI('search for niche documentaries'), { kind: 'search', query: 'niche documentaries', where: '' });
+    assert.deepEqual(QI('visit example.com/a?b=1 here'), { kind: 'site', target: 'example.com/a?b=1', where: 'here' });
+    assert.deepEqual(QI('open settings'), { kind: 'settings', where: '' });
+    for (const t of ['open it', 'open the first result', 'find niche documentaries', 'open youtube and play lofi', 'compare these two shops', 'open', 'go to the next page', 'what is youtube'])
+      assert.equal(QI(t), null, t);
+    const tabsMod48 = require('./tabs'), realOf48 = tabsMod48.of;
+    const T48 = { recs: new Map(), active: 1, seq: 10, made: [], navs: [], activated: [], settings: 0 };
+    const rec = (id, at) => T48.recs.set(id, { id, at });
+    const handleOf = id => { const r = T48.recs.get(id); if (!r) return null; return { tabId: id, get isHome() { return r.at === 'dot://home'; }, url: () => (r.at === 'dot://home' ? '' : r.at), title: () => 'T' + id,
+      setGate(fn) { r.gate = fn; }, exec: async () => ({ url: r.at, title: 'T' + id, text: 'page ' + id, clickables: [] }), navigate: async u => { const n = tabsMod48.normalizeInput(u); r.at = n.url; T48.navs.push([id, n.url]); return { ok: true, url: n.url }; } }; };
+    const fakeM = { pageFor: handleOf, activeId: () => T48.active, currentSpace: () => 'home', normalizeInput: s => tabsMod48.normalizeInput(s), openSettings: () => { T48.settings++; },
+      list: () => ({ tabs: [...T48.recs.values()].map(r => ({ id: r.id, url: r.at, isHome: r.at === 'dot://home' })) }),
+      navigate: (id, url) => { T48.recs.get(id).at = url; T48.navs.push([id, url]); return true; },
+      create: (o = {}) => { const id = ++T48.seq; rec(id, o.url || 'dot://home'); T48.made.push(o.url || 'home'); T48.active = id; return id; },
+      activate: id => { T48.activated.push(id); T48.active = id; } };
+    tabsMod48.of = () => fakeM;
+    const reset48 = (at = 'dot://home') => { T48.recs.clear(); rec(1, at); T48.active = 1; T48.seq = 10; T48.made.length = 0; T48.navs.length = 0; T48.activated.length = 0; };
+    reset48();
+    assert.deepEqual(await quick({ text: 'open youtube' }), { ok: true, summary: 'Opened youtube.com', url: 'https://youtube.com/', tabId: 1 });
+    assert.deepEqual([T48.navs, T48.made], [[[1, 'https://youtube.com/']], []], 'the start page is reused: one navigate, no new tab');
+    assert.equal((await quick({ text: 'open youtube' })).summary, 'Already on youtube.com', 'never the same page twice');
+    reset48('https://a.test/');
+    const gh48 = await quick({ text: 'open github' });
+    assert.deepEqual([gh48.summary, T48.navs, T48.made], ['Opened github.com', [], ['https://github.com/']], 'a web page stays: a new visible tab');
+    reset48();
+    await quick({ text: 'open github in a new tab' });
+    assert.deepEqual([T48.navs, T48.made], [[], ['https://github.com/']], '"in a new tab" always opens one');
+    reset48('https://a.test/');
+    await quick({ text: 'go to example.org here' });
+    assert.deepEqual([T48.navs, T48.made], [[[1, 'https://example.org/']], []], '"here" reuses the tab');
+    reset48('https://a.test/');
+    const s48 = await quick({ text: 'search for niche documentaries' });
+    assert.ok(s48.ok && /niche%20documentaries/.test(T48.made[0]) && s48.summary === 'Searched for “niche documentaries”', JSON.stringify(s48));
+    const dashMod = require('./dashboards'), realDashOf = dashMod.of, realDashOpen = dashMod.open, opened48 = [];
+    dashMod.of = () => ({ state: { dashboards: [{ id: 'd1', name: 'work', slug: 'work' }] } });
+    dashMod.open = (_P, id) => { opened48.push(id); return { ok: true }; };
+    assert.deepEqual(await quick({ text: 'go to my work dashboard' }), { ok: true, summary: 'Opened your work dashboard' });
+    assert.deepEqual(await quick({ text: 'go to work' }), { ok: true, summary: 'Opened your work dashboard' }, 'the owner\'s own dashboard before work.com');
+    assert.deepEqual(opened48, ['d1', 'd1']);
+    assert.deepEqual(await quick({ text: 'open my garden dashboard' }), { ok: false, error: 'not-found', message: 'No dashboard called “garden”' });
+    assert.deepEqual(await quick({ text: 'open settings' }), { ok: true, summary: 'Opened Settings' }); assert.equal(T48.settings, 1);
+    dashMod.of = realDashOf; dashMod.open = realDashOpen;
+    // /do "open youtube": instant, no model call, no ghost, no extra tab
+    reset48(); gm.opened.length = 0;
+    setProvider({ name: 'fake', available: () => true, complete: () => { throw new Error('no model call for a simple command'); } });
+    const i48 = await run({ goal: 'open youtube', page: handleOf(1), log, confirm, tabId: 1 });
+    assert.deepEqual([i48.ok, i48.instant, i48.steps, i48.summary, gm.opened.length, T48.made.length, T48.navs], [true, true, 1, 'Opened youtube.com', 0, 0, [[1, 'https://youtube.com/']]]);
+    // pass D1's split view: the chat tab focused beside a page makes that page the front screen; otherwise the active tab
+    let split48 = null; fakeM.splitOf = id => (split48 && (split48.left === id || split48.right === id) ? split48 : null);
+    reset48('https://a.test/'); T48.active = 7; split48 = { left: 7, right: 1 }; // 7: the chat tab (a Dot page: no page handle)
+    assert.equal(frontId(fakeM), 1, 'a Dot page focused in a split: the page beside it');
+    assert.deepEqual([(await quick({ text: 'go to example.org here' })).tabId, T48.made], [1, []], 'an instant command acts there, no new tab');
+    rec(2, 'https://b.test/'); T48.active = 2; split48 = { left: 1, right: 2 };
+    assert.equal(frontId(fakeM), 2, 'two pages: the focused side');
+    split48 = null; T48.active = 7; assert.equal(frontId(fakeM), 7, 'no split: the active tab'); delete fakeM.splitOf;
+    // 49. the loop works on the visible screen: new_tab reuses the start page, switches to a new visible tab, never opens one twice
+    const cards48 = [], answers48 = { background: 'no', ghosts: 'keep' };
+    register({ handle: () => {}, notify: () => {}, prompt: req => { cards48.push(req.kind); return Promise.resolve(answers48[req.kind] || req.safe); } });
+    const loop48 = turns => ({ name: 'fake', available: () => true, complete: async () => (turns.length ? { stop_reason: 'tool_use', content: turns.shift() }
+      : { stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }] }) });
+    reset48(); gm.opened.length = 0;
+    setProvider(loop48([[use('f1', 'new_tab', { url: 'https://a.test/x' })], [use('f2', 'new_tab', { url: 'https://a.test/x' })], [use('f3', 'new_tab', { url: 'https://b.test/' })], [use('f4', 'read_page', {})]]));
+    const f48 = await run({ goal: 'compare two shops', page: handleOf(1), log, confirm: async () => true, tabId: 1 });
+    assert.equal(f48.ok, true, JSON.stringify(f48));
+    assert.deepEqual(T48.navs, [[1, 'https://a.test/x'], [1, 'https://a.test/x'], [11, 'https://b.test/']], 'the start page first, the same page again in the same tab, then a new tab');
+    assert.deepEqual([T48.made, gm.opened.length], [['about:blank'], 0], 'one new visible tab, no ghost');
+    assert.ok(T48.activated.includes(1) && T48.active === 11, 'each tab it works in comes to the front');
+    assert.equal(T48.recs.get(1).gate, null, 'gates off at the end');
+    // 50. Background only after the owner's Yes; a No keeps it on the visible tab; when it ends the owner may keep the tabs
+    reset48(); gm.opened.length = 0; gm.took.length = 0; cards48.length = 0;
+    setProvider(loop48([[use('b1', 'use_background', { reason: 'compare five shops at once' })], [use('b2', 'new_tab', { url: 'https://c.test/' })]]));
+    assert.equal((await run({ goal: 'research shops', page: handleOf(1), log, confirm: async () => true, tabId: 1 })).ok, true);
+    assert.deepEqual([cards48, gm.opened.length, T48.navs], [['background'], 0, [[1, 'https://c.test/']]], 'No: no ghost, the visible tab');
+    reset48(); cards48.length = 0; answers48.background = 'yes';
+    const order48 = [];
+    const gmOpen = gm.open.bind(gm); gm.open = o => { order48.push('ghost'); return gmOpen(o); };
+    register({ handle: () => {}, notify: () => {}, prompt: req => { cards48.push(req.kind); order48.push(req.kind); return Promise.resolve(answers48[req.kind] || req.safe); } });
+    setProvider(loop48([[use('y1', 'use_background', { reason: 'compare five shops at once' })], [use('y2', 'new_tab', { url: 'https://c.test/' })], [use('y3', 'new_tab', { url: 'https://d.test/' })]]));
+    assert.equal((await run({ goal: 'research shops', page: handleOf(1), log, confirm: async () => true, tabId: 1 })).ok, true);
+    await sleep(5);
+    assert.deepEqual(order48, ['background', 'ghost', 'ghost', 'ghosts'], 'the card first, ghosts only after Yes, then "Keep these tabs"');
+    assert.deepEqual([T48.made, gm.took], [[], [1, 2]], 'kept: both become normal tabs');
+    gm.open = gmOpen;
+    assert.ok(BACKGROUND.test('compare prices in the background') && BACKGROUND.test('use ghost tabs') && !BACKGROUND.test('open the background image'));
+    assert.deepEqual([stepWords('navigate', { url: 'youtube.com' }), stepWords('navigate', { url: 'niche documentaries' }), stepWords('new_tab', { url: 'https://www.b.test/x' }, { ghost: true }),
+      stepWords('click', { text: 'Next' }, { label: 'Next page' }), stepWords('read_page', {}, { host: 'a.test' })],
+    ['Opening youtube.com', 'Searching for “niche documentaries”', 'Opening b.test in a background tab', 'Clicking Next page', 'Reading a.test']);
+    tabsMod48.of = realOf48;
     register({ handle: () => {} });
 
     takeover._setEnv({ ghostOf: P => require('./ghost').of(P), tabsOf: P => require('./tabs').of(P) });

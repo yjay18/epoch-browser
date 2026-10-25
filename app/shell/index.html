@@ -86,9 +86,17 @@
       <!-- pass 4.5: the start page's own controls, only while the active tab is home -->
       <button id="startpage" class="tk" title="Start page" aria-expanded="false" aria-controls="startPanel" hidden>Start page</button>
       <kbd class="hint" aria-hidden="true">/</kbd>
-      <!-- pass 4.5: while an AI task of this profile runs (Dot's /do or an outside agent): pause, or pause and let it see -->
-      <button id="pause" class="tk" title="Pause and take control" hidden>Pause</button>
-      <button id="see" class="tk" title="Record actions for hand-back" hidden>See</button>
+      <!-- pass 6: while an AI task of this profile works: its live step, Watch for a background (ghost) task, and one Take over
+           whose menu says what each way of taking over does (pass 4.5's pause and see). The menu is an overlay. -->
+      <span id="working" class="working" hidden><i aria-hidden="true"></i><span class="wt"></span></span>
+      <button id="watch" class="tk" aria-pressed="false" title="Show the agent's background tab here, live · it keeps working" hidden>Watch</button>
+      <div class="tkwrap">
+        <button id="takeOver" class="tk" aria-haspopup="menu" aria-expanded="false" aria-controls="takeOverMenu" title="Take the wheel from the agent" hidden>Take over</button>
+        <div id="takeOverMenu" class="tkmenu" role="menu" aria-label="Take over" hidden>
+          <button id="pause" role="menuitem" type="button"><span class="n">Pause the agent</span><span class="s">You drive until you hand back</span></button>
+          <button id="see" role="menuitem" type="button"><span class="n">Show the agent what I do</span><span class="s">Your clicks and typing, never passwords</span></button>
+        </div>
+      </div>
       <button id="stop" class="stop" title="Stop the agent" hidden>Stop <kbd>Esc</kbd></button>
       <ul id="menu" role="listbox" aria-label="Commands" hidden></ul>
       <!-- pass D1: the shield's menu, hanging from the box's right end; overlay -->

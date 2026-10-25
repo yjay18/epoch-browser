@@ -33,6 +33,8 @@ module.exports = async h => {
   const plugins = require('../plugins'), profiles = require('../profiles');
   const Wr = mainExports.windowOf(P0), dl = app.getPath('downloads'), FIX = path.join(__dirname, '..', 'adblock-lists', 'fixture'), pdf = makePdf('Dot fixture PDF');
   const hits = []; // { host, path, cookie }
+  // the owner's own click, in the page margin (never on a frame): a real input event, which an agent's scripted step is not
+  const ownerClick = async wc => { for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x: 4, y: 4, button: 'left', clickCount: 1 }); await sleep(150); };
   const server = http.createServer((req, res) => {
     const host = String(req.headers.host || '').split(':')[0], p = req.url.split('?')[0], port = server.address().port;
     hits.push({ host, path: p, url: req.url, cookie: req.headers.cookie || '' });
@@ -108,11 +110,14 @@ module.exports = async h => {
       tabs.activate(B); await sleep(1200);
       check('auto: never for a page the owner has not used (no gesture handed to it)', st(U).pip !== true && !await marked(W(U))
         && await W(U).executeJavaScript('navigator.userActivation.hasBeenActive') === false, st(U));
-      tabs.activate(U); await W(U).executeJavaScript('0', true); // the test's stand-in for the owner's click in the page
+      tabs.activate(U); await W(U).executeJavaScript('0', true); // what the agent's scripted step gives a visible tab: an activation, no input
+      tabs.activate(B); await sleep(1200);
+      check('auto: never for a video only the agent used (front-screen agent: a scripted gesture is not the owner)', st(U).pip !== true && !await marked(W(U)), st(U));
+      tabs.activate(U); await ownerClick(W(U));
       tabs.activate(B);
       check('auto: once the owner has used it, switching away pops the video out', !!await until(() => st(U).pip === true, 8000), st(U));
       tabs.activate(U); await until(() => st(U).pip === false, 6000); close(U);
-      const MU = open(at('127.0.0.1', '/d1/video-muted')); await until(() => st(MU).video === true, 12000); await W(MU).executeJavaScript('0', true);
+      const MU = open(at('127.0.0.1', '/d1/video-muted')); await until(() => st(MU).video === true, 12000); await ownerClick(W(MU));
       tabs.activate(B); await sleep(1200);
       check('auto: a muted background video stays in the page (its button still shows)', st(MU).video === true && st(MU).pip !== true && !await marked(W(MU)), st(MU));
       close(MU);
@@ -136,7 +141,7 @@ module.exports = async h => {
         && await frame().executeJavaScript(`!!document.querySelector('[data-dot-pip="1"]')`), st(E));
       await pip.toggle(P0, E); await until(() => st(E).pip === false);
       // a hostile embed that moves the whole tab once it has an activation: auto picture in picture never gives it one
-      const N = open(at('news.test', '/d1/news')); await until(() => st(N).video === true, 12000); await W(N).executeJavaScript('0', true);
+      const N = open(at('news.test', '/d1/news')); await until(() => st(N).video === true, 12000); await ownerClick(W(N));
       const newsUrl = W(N).getURL(); tabs.activate(B); await sleep(2500);
       const busy = W(N).mainFrame.framesInSubtree.find(f => f.url.includes('/d1/busy'));
       check('auto: another site\'s frame is never popped out or activated, so it cannot move the hidden tab', W(N).getURL() === newsUrl && st(N).pip !== true
@@ -433,7 +438,7 @@ module.exports = async h => {
       r = await S(`dot.split.close()`);
       check('split:close ends the split and keeps both tabs', r.ok && tabs.splitOf(L) === null && tabs.splitOf(T) === null && tabs.list().tabs.some(t => t.id === T));
       // auto picture in picture in a split: never for the side that stays visible
-      const V = open(at('127.0.0.1', '/d1/video')); await until(() => st(V).video === true, 12000); await W(V).executeJavaScript('0', true); // the owner used it
+      const V = open(at('127.0.0.1', '/d1/video')); await until(() => st(V).video === true, 12000); await ownerClick(W(V)); // the owner used it
       tabs.split(L, V, { focus: 'right' }); await sleep(200);
       tabs.activate(L); await sleep(800);
       check('focusing the other side never pops the visible video out', st(V).pip !== true, st(V));
@@ -471,7 +476,7 @@ module.exports = async h => {
       const DLP = open(at('127.0.0.1', '/d1/dl.pdf'));
       const c = await until(card, 8000);
       check('an attachment PDF still asks to download', !!c && /dl\.pdf/.test(c.text), c);
-      if (c) await clickCard('cancel');
+      if (c) { await sleep(550); await clickCard('cancel'); await until(async () => !await card(), 5000); } // a card takes clicks only after half a second; none may outlive this suite
       await until(() => !tabs.list().tabs.some(t => t.id === DLP), 5000); opened.delete(DLP);
       const Y = open(at('127.0.0.1', '/d1/page?t=Print%20me%20%2F%20now')); await loaded(Y);
       await until(() => S(`document.querySelector('.tab[aria-selected=true] .t')?.textContent === 'Print me / now'`));

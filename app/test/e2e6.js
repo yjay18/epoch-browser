@@ -1,0 +1,211 @@
+// Pass 6 (ARCHITECTURE.md 26): front screen first. Chat, Ask and /do act on the visible browser; simple commands are one
+// direct action; the owner's own click, scroll or typing pauses the agent with Hand back in the chat and the bar; one Take
+// over with its menu; Watch for background tasks; ghost thumbnails painted under the panel; ghosts only with Background on
+// or after the owner's Yes. A local fake streaming server stands in for the model; nothing real is called.
+'use strict';
+const http = require('node:http');
+module.exports = async h => {
+  const { S, check, until, sleep, tabs, agent, W, loaded, P0, mainExports, BASE, visible } = h;
+  const ghost = require('../ghost'), takeover = require('../takeover'), settings = require('../settings-store').of(P0);
+  const savedAI = settings.get('ai'), savedSearch = settings.get('search'), savedGhosts = agent.setGhost(null);
+  const wire = [], script = [];
+  let hold = null; // release() for a reply the server is holding back
+  const release = () => { const r = hold; hold = null; if (r) r(); };
+  const sse = x => 'data: ' + JSON.stringify(x) + '\n\ndata: [DONE]\n\n';
+  const tool = (name, input) => ({ name, input });
+  const server = http.createServer((req, res) => {
+    let text = '';
+    req.on('data', b => (text += b));
+    req.on('end', async () => {
+      wire.push(JSON.parse(text));
+      const next = script.shift() || { text: 'Done.' };
+      if (next.hold) await new Promise(r => { hold = r; });
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end(sse(next.name
+        ? { choices: [{ delta: { tool_calls: [{ index: 0, id: 'f' + wire.length, function: { name: next.name, arguments: JSON.stringify(next.input) } }] }, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 20, completion_tokens: 10 } }
+        : { choices: [{ delta: { content: next.text }, finish_reason: 'stop' }], usage: { prompt_tokens: 20, completion_tokens: 10 } }));
+    });
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const Wr = mainExports.windowOf(P0);
+  const opened = [];
+  const ids = () => Object.values(tabs.listAll().spaces).flatMap(x => x.tabs.map(t => t.id));
+  const had = new Set(ids()), wasActive = tabs.activeId(); // every tab this suite opens goes at the end
+  const active = () => tabs.list().tabs.find(t => t.id === tabs.activeId());
+  try {
+    settings.set('ai', { provider: 'openai-compatible', model: 'front-chat', baseUrl: `http://127.0.0.1:${server.address().port}/v1`, mode: 'paid' });
+    settings.set('search', { engine: 'custom', custom: 'https://search.test/?q=%s' }); // a *.test name: never a real search engine
+    if (!Wr.dockOpen) await S('dot.chat.toggle()');
+    const dwc = () => mainExports.windowOf(P0).dock.webContents, D = js => dwc().executeJavaScript(js, true);
+    await until(() => !dwc().isLoading() && D(`typeof send === 'function' && typeof dotChat === 'object'`));
+    // the composer as the owner uses it: type, then send (simple commands need no model)
+    const say = async (text, { background = false } = {}) => {
+      await D(`(() => { newChat(); S.provider = 'custom'; S.model = 'front-chat'; setBg(${background}); const t = document.getElementById('input'); t.value = ${JSON.stringify(text)}; send(); return true; })()`);
+    };
+    const lastReply = () => D(`(n => n ? { text: n.querySelector('.md').textContent, meta: n.querySelector('.meta').textContent, note: n.querySelector('.note')?.textContent || '' } : null)([...document.querySelectorAll('.msg.ai')].at(-1))`);
+    const idle = () => until(() => D('!S.busy && !S.live'), 15000);
+
+    // ---- 1. simple commands: one direct action on the visible browser, no model call, no ghost, no extra tab ----
+    const home = tabs.create(); // a new tab of its own (a start page), so the earlier suites' tabs stay as they were
+    opened.push(home);
+    await until(() => active() && active().id === home && active().isHome);
+    let n0 = wire.length, count = tabs.list().tabs.length;
+    await say('open youtube');
+    await idle();
+    let a = await until(() => { const t = active(); return t && t.id === home && /^https:\/\/youtube\.com\/$/.test(t.url) && t; }, 8000);
+    let rep = await lastReply();
+    check('6 "open youtube" in chat: one navigate on the front tab (the start page), no model call', !!a && wire.length === n0 && rep && rep.text === 'Opened youtube.com', { a, rep, calls: wire.length - n0 });
+    check('6 …no new tab and no ghost tab', tabs.list().tabs.length === count && ghost.list().length === 0, { tabs: tabs.list().tabs.length, count });
+    check('6 …the reply says it took no model call', /^instant · no model call$/.test(rep && rep.meta), rep);
+    await say('open youtube');
+    await idle();
+    rep = await lastReply();
+    check('6 never the same page twice: "Already on youtube.com"', rep && rep.text === 'Already on youtube.com' && tabs.list().tabs.length === count, rep);
+    const web = tabs.create({ url: BASE + '/next' }); opened.push(web);
+    await loaded(web); count = tabs.list().tabs.length;
+    await say('open youtube');
+    await idle();
+    a = await until(() => { const t = active(); return t && t.id !== web && /youtube\.com/.test(t.url) && t; });
+    check('6 tab rule: from a web page a new visible tab opens and comes to the front; the page stays', !!a && tabs.list().tabs.length === count + 1
+      && W(web).getURL() === BASE + '/next', { a, url: W(web).getURL() });
+    if (a) opened.push(a.id);
+    const fresh = tabs.create(); opened.push(fresh); count = tabs.list().tabs.length;
+    await say('open github in a new tab');
+    await idle();
+    a = await until(() => { const t = active(); return t && t.id !== fresh && /github\.com/.test(t.url) && t; });
+    check('6 "in a new tab" opens one even from the start page', !!a && tabs.list().tabs.length === count + 1 && tabs.list().tabs.find(t => t.id === fresh).isHome, a);
+    if (a) opened.push(a.id);
+    tabs.activate(web); await sleep(100);
+    await say('search for niche documentaries');
+    await idle();
+    a = await until(() => { const t = active(); return t && t.url === 'https://search.test/?q=niche%20documentaries' && t; });
+    check('6 "search for X" is one search with the profile\'s engine', !!a && a.id !== web, a || active());
+    if (a) opened.push(a.id);
+    n0 = wire.length;
+    const d0 = await S(`dot.agent.do('open github')`);
+    check('6 /do "open github" is instant too', d0.ok && d0.instant === true && d0.summary === 'Opened github.com' && wire.length === n0, d0);
+    if (d0.tabId) opened.push(d0.tabId);
+    agent.setProvider(null);
+
+    // ---- 2. the model's own loop on the front screen: live steps, Take over, the owner's hand pauses it ----
+    tabs.activate(web); await sleep(100);
+    script.push(tool('use_skill', { name: 'browsing' }), tool('skill_call', { skill: 'browsing', action: 'read_page', input: {} }),
+      { ...tool('skill_call', { skill: 'browsing', action: 'read_page', input: {} }), hold: true }, { text: 'It is a short page.' });
+    n0 = wire.length;
+    await say('what does this page say about the next page?');
+    await until(() => hold, 10000);
+    const step = await until(() => D(`document.querySelector('.msg.ai .steps')?.textContent || null`));
+    check('6 chat shows a live step line under the answer', step === 'Reading 127.0.0.1', step || await D(`({ live: S.live, tasks: S.tasks, last: S.messages.at(-1), html: [...document.querySelectorAll('.msg.ai')].at(-1)?.outerHTML.slice(0, 400) })`));
+    check('6 the bar shows the same step, quietly', await until(async () => (await S(`document.querySelector('#working .wt').textContent`)) === 'Reading 127.0.0.1' && visible('#working')));
+    check('6 front screen: no ghost tab, the visible tab is the one read', ghost.list().length === 0 && active().id === web && JSON.stringify(wire.at(-1)).includes(BASE + '/next'));
+    check('6 one Take over in the bar (no separate Pause / See)', await visible('#takeOver') && !await visible('#pause') && !await visible('#see')
+      && await S(`document.querySelector('#takeOver').textContent`) === 'Take over');
+    await S(`document.querySelector('#takeOver').click(); true`);
+    const menu = await until(async () => (await visible('#takeOverMenu')) && S(`[...document.querySelectorAll('#takeOverMenu [role=menuitem] .n')].map(n => n.textContent)`));
+    check('6 its menu: "Pause the agent" and "Show the agent what I do"', JSON.stringify(menu) === '["Pause the agent","Show the agent what I do"]', menu);
+    const over = await until(() => Wr.overlayOpen && Wr.shellView.getBounds().height > Wr.barH);
+    h.esc();
+    check('6 the menu hangs over the page (overlay), Esc closes it', !!over && !!await until(async () => !await visible('#takeOverMenu') && !Wr.overlayOpen));
+    // the owner scrolls the page the agent works in: it pauses itself, Hand back in chat and in the bar
+    W(web).sendInputEvent({ type: 'mouseWheel', x: 200, y: 200, deltaX: 0, deltaY: -60 });
+    const tv = await until(() => takeover.list(P0).find(t => t.state === 'paused' && t.auto), 6000);
+    check('6 the owner\'s scroll in its tab pauses the agent (no tab switch)', !!tv && tv.owner === 'Dot chat' && active().id === web, tv);
+    release(); // the reply in flight arrives; its tool call is held
+    const held = await until(() => D(`(n => n && { text: n.querySelector('p').textContent, button: n.querySelector('button').textContent })(document.querySelector('.msg.ai .held'))`));
+    check('6 chat: "Paused · you’re driving" with Hand back right there', !!held && held.text === 'Paused · you’re driving' && held.button === 'Hand back', held);
+    check('6 bar: the paused strip with Hand back', await until(async () => await visible('#takeover') && await visible('#handBack')
+      && /^Paused · you’re driving · Dot chat/.test(await S(`document.querySelector('#takeoverText').textContent`))));
+    const before = wire.length;
+    await sleep(600);
+    check('6 nothing reaches the model while the owner drives', wire.length === before);
+    await D(`document.querySelector('.msg.ai .held button').click(); true`);
+    await idle();
+    const resumed = JSON.stringify(wire.at(-1));
+    check('6 Hand back from the chat: the agent gets the before/after summary and goes on', wire.length === before + 1 && resumed.includes('[hand-back]')
+      && resumed.includes(takeover.NOT_RUN.slice(0, 20)) && (await lastReply()).text.includes('It is a short page.'), { calls: wire.length - before });
+    // a mouse move or a ⌘ shortcut is never the owner taking over
+    check('6 a mouse move or a ⌘ key is not a takeover', !takeover.onOwnerInput(web, { type: 'mouseMove' }, P0) && !takeover.onOwnerInput(web, { type: 'keyDown', modifiers: ['meta'] }, P0));
+
+    // ---- 3. Background on: a ghost tab, Watch without pausing, a live thumbnail under the panel ----
+    tabs.activate(web); await sleep(100);
+    script.push(tool('use_skill', { name: 'browsing' }), tool('skill_call', { skill: 'browsing', action: 'read_page', input: {} }), { text: 'Read it in the background.', hold: true });
+    await say('read this page', { background: true });
+    await until(() => hold, 10000);
+    const gl = ghost.list();
+    check('6 Background on: the chat works in a ghost tab; the visible tab is left alone', gl.length === 1 && gl[0].owner === 'Dot chat' && gl[0].url === BASE + '/next'
+      && active().id === web && W(web).getURL() === BASE + '/next', gl);
+    check('6 the bar offers Watch for a background task', await until(() => visible('#watch')) && await S(`document.querySelector('#watch').textContent`) === 'Watch');
+    await S(`document.querySelector('#watch').click(); true`);
+    const peeked = await until(async () => (await S(`dot.ghosts.list()`)).peek === gl[0].id);
+    check('6 Watch shows the ghost live, without pausing it', peeked && takeover.list(P0).some(t => t.state === 'running' && t.ghosts.includes(gl[0].id))
+      && await until(async () => (await S(`document.querySelector('#watch').textContent`)) === 'Stop watching'));
+    await S(`document.querySelector('#watch').click(); true`);
+    check('6 Stop watching hides it again', !!await until(async () => (await S(`dot.ghosts.list()`)).peek === null));
+    const GP = (await S('dot.ghosts.open()')).id; await loaded(GP);
+    const G = js => W(GP).executeJavaScript(js, true);
+    const thumb = await until(() => G(`(li => li && li.classList.contains('has-thumb') && li.querySelector('img').src.startsWith('data:image/jpeg'))(document.querySelector('#list li'))`), 10000);
+    const view = () => ghost._views(P0).find(v => v.id === gl[0].id);
+    check('6 the ghost card has a live thumbnail (never "No preview" while a page is loaded)', !!thumb && await G(`document.querySelector('#list li .nothumb').textContent`) !== 'No preview');
+    check('6 while the panel is on screen the ghost paints under it (shown, at the bottom of the window)', !!await until(() => { const v = view(); return v && v.revealed && v.view.getVisible() && Wr.win.contentView.children[0] === v.view; }));
+    tabs.activate(web);
+    check('6 …and is hidden again when the panel is not on screen', !!await until(() => { const v = view(); return v && !v.revealed && !v.view.getVisible(); }, 4000));
+    tabs.close(GP);
+    release();
+    await idle();
+    rep = await lastReply();
+    check('6 the task ends: its one background tab closes with a one-line note', !!await until(() => ghost.list().length === 0) && rep.note === 'Closed 1 background tab', rep);
+
+    // ---- 4. the agent asks first: ghosts only after the owner's Yes; then "Keep these tabs" ----
+    tabs.activate(web); await sleep(100);
+    script.push(tool('use_skill', { name: 'browsing' }), tool('skill_call', { skill: 'browsing', action: 'use_background', input: { reason: 'compare two lists at once' } }),
+      tool('skill_call', { skill: 'browsing', action: 'new_tab', input: { url: BASE + '/next?a' } }), tool('skill_call', { skill: 'browsing', action: 'new_tab', input: { url: BASE + '/next?b' } }),
+      { text: 'Both lists are open.' });
+    count = tabs.list().tabs.length;
+    await say('compare the two documentary lists');
+    const askCard = await until(() => D(`(c => c && { text: c.querySelector('p').textContent, kind: c.dataset.kind })(document.querySelector('.prompt-card'))`), 10000);
+    check('6 the agent asks first: "Work in background tabs?" in the chat (and the bar)', !!askCard && askCard.kind === 'background' && /^Work in background tabs\? compare two lists at once$/.test(askCard.text)
+      && await S(`document.querySelector('#prompt').dataset.kind`) === 'background', askCard);
+    check('6 no ghost before the owner answers', ghost.list().length === 0);
+    await sleep(550); // a card takes clicks only after half a second
+    await D(`[...document.querySelectorAll('.prompt-card button')].find(b => b.textContent === 'Yes').click(); true`);
+    const keep = await until(() => D(`(c => c && c.dataset.kind === 'ghosts' && c.querySelector('p').textContent)(document.querySelector('.prompt-card'))`), 10000);
+    check('6 after Yes the agent works in background tabs (two ghosts, no new visible tab)', !!keep && ghost.list().length === 2 && ghost.list().every(g => g.owner === 'Dot chat')
+      && tabs.list().tabs.length === count, { keep, ghosts: ghost.list().length });
+    check('6 when it ends with several pages open it offers "Keep these tabs"', /^2 background tabs · 127\.0\.0\.1$/.test(keep) && await D(`[...document.querySelectorAll('.prompt-card button')].map(b => b.textContent).join('|')`) === 'Keep these tabs|Close them', keep);
+    await sleep(550);
+    await D(`[...document.querySelectorAll('.prompt-card button')].find(b => b.textContent === 'Keep these tabs').click(); true`);
+    const kept = await until(() => ghost.list().length === 0 && tabs.list().tabs.filter(t => /\/next\?(a|b)$/.test(t.url)));
+    check('6 Keep these tabs: they become normal tabs', !!kept && kept.length === 2, kept);
+    for (const t of kept || []) opened.push(t.id);
+
+    // ---- 6. with pass D1's split view: the chat tab focused beside a page; the agent acts on that page and the pair stays ----
+    const beside = tabs.create({ url: BASE + '/next?beside' }); opened.push(beside); await loaded(beside);
+    const chatTab = tabs.openChat(); opened.push(chatTab);
+    const cwc = tabs.wcOf(chatTab); await until(() => !cwc.isLoading() && cwc.executeJavaScript(`typeof send === 'function' && typeof setBg === 'function'`, true));
+    tabs.split(chatTab, beside, { focus: 'left' }); count = tabs.list().tabs.length; n0 = wire.length;
+    await cwc.executeJavaScript(`(() => { newChat(); S.provider = 'custom'; S.model = 'front-chat'; setBg(false); const t = document.getElementById('input'); t.value = ${JSON.stringify(`go to ${BASE.replace(/^https?:\/\//, '')}/next?moved here`)}; send(); return true; })()`, true);
+    const moved = await until(() => tabs.list().tabs.find(t => t.id === beside && t.url === BASE + '/next?moved'), 8000);
+    const pair = tabs.splitOf(chatTab);
+    check('6 split view: from the chat tab beside a page, an instant command acts on that page, the split stays', !!moved && wire.length === n0
+      && tabs.list().tabs.length === count && !!pair && pair.left === chatTab && pair.right === beside && tabs.activeId() === chatTab,
+      { url: moved && moved.url, pair, active: tabs.activeId(), tabs: tabs.list().tabs.length - count });
+    tabs.unsplit(chatTab);
+
+    // ---- 5. nothing defaults to swarm mode (it is not built); ghosts stay for plugins, widgets, /watch, MCP, price lookups ----
+    check('6 no setting defaults to a swarm', !/swarm/i.test(JSON.stringify(settings.all())));
+    const outside = ghost.open({ owner: 'outside', ownerKind: 'mcp' }), plugin = ghost.open({ owner: 'Dashboard widgets', ownerKind: 'agent' });
+    check('6 outside agents and widgets still open ghost tabs directly', ghost.list().length === 2);
+    outside.close(); plugin.close();
+  } catch (e) { check('pass 6 checks ran to the end', false, e.stack); }
+  finally {
+    release();
+    for (const t of takeover.list(P0)) takeover.stop(P0, t.id);
+    for (const p of [...mainExports.windowOf(P0).prompts.values()]) if (['background', 'ghosts'].includes(p.ask.kind)) p.finish(p.ask.safe);
+    agent.setGhost(savedGhosts);
+    settings.set('ai', savedAI); settings.set('search', savedSearch);
+    for (const id of new Set([...opened, ...ids()])) if (!had.has(id)) { try { tabs.close(id); } catch {} }
+    if (wasActive != null) tabs.activate(wasActive);
+    if (mainExports.windowOf(P0).dockOpen) await S('dot.chat.toggle()');
+    await new Promise(r => server.close(r));
+  }
+};

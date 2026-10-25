@@ -22,6 +22,11 @@ Pass 4.5 adds **browser profiles** (separate identities such as Work and Persona
 your existing data moved safely into the first one), **taking over from an agent** without confusing it (pause, see,
 hand back), a **search-first** bar, and start-page commands that stay out of the `/` menu until you ask for them.
 
+The front-screen pass changes how the agent drives the browser: chat, Ask mode and `/do` now work on the **visible**
+browser, so you see every step. "open youtube", "search for X" or "go to my work dashboard" happen at once, with no
+model call. Using the agent's tab yourself (a click, a scroll, typing) pauses it, with **Hand back** in the chat and the
+bar. Ghost tabs are now optional in chat: turn on **Background**, or say Yes when the agent asks to work in background tabs.
+
 Pass 4.6 fixes what the first run with real keys found: OpenCode requests now carry the conversation header OpenCode
 requires, spend counts what each call is worth by the provider's own report (and says "plan" when your subscription
 paid), long agent tasks get a 100-step cap that pauses instead of stopping, with check-ins along the way, Command Code's
@@ -39,7 +44,7 @@ nothing, **split view** (two tabs side by side), **PDFs** in the tab with **prin
 suggestions in web forms, and a full **ad and tracker blocker** built on the filter lists other browsers use.
 
 How the pieces fit, what each file owns and the full message contract are in `ARCHITECTURE.md` (section 14 for
-pass 3, section 16 for pass 4, section 17 for pass 4.5, section 18 for pass 4.6, section 19 for pass 5a, section 20 for pass 5b, section 21 for pass 5c, section 24 for the street start page, section 25 for pass D1).
+pass 3, section 16 for pass 4, section 17 for pass 4.5, section 18 for pass 4.6, section 19 for pass 5a, section 20 for pass 5b, section 21 for pass 5c, section 24 for the street start page, section 25 for pass D1, section 26 for the front-screen pass).
 
 ## Skills and the lab
 
@@ -49,7 +54,7 @@ Settings › Skills lists them and lets you approve individual declared APIs for
 invalidates those approvals. Unused instructions stay out of the conversation.
 
 Turn on **Lab** in the chat composer or agent panel, or use `/lab <task>`. The agent can also ask **Use the lab for
-this? Yes / No**. `/files` opens the lab panel: jobs, cost, command log, Stop all, Pause/See and Files. Workspaces
+this? Yes / No**. `/files` opens the lab panel: jobs, cost, command log, Stop all, Pause the agent / Show the agent what I do, and Files. Workspaces
 belong to the profile at `Workspaces/<name>`, default `main`. Files opens text, CSV, JSON and images in Dot, saves
 text edits, creates files and moves deletions to Trash. Export requires Yes and a Save dialog.
 
@@ -499,14 +504,22 @@ reads **Add a key** and opens Settings › AI.
 
 ## Ghost tabs
 
-When an AI uses the browser it works in a **ghost tab**, a hidden tab, unless you say otherwise in the request (for
-example `/do … use this tab`). Ghost tabs use the current space's logins by default; settings can switch them to a
-throwaway session. The bar shows how many are open (`◌ 3`); clicking it opens the ghost panel with a live picture of
-each one, who owns it, what it is doing and what it has cost. `take over` pauses the agent and brings its tab to you
-(the `pause | see` switch beside it picks whether the agent later sees your clicks and typing, never passwords);
-while you drive, the card says `paused · you’re driving` and `hand back` (with an optional note) lets the agent go on.
-**Preview** shows it full size (Esc goes back); **Keep this tab, end task** and **Stop** sit apart below. Dot's own agent may
-open at most 4 ghost tabs per task (settings); outside agents have no limit.
+Dot's own chat, Ask mode and `/do` work on the **visible** browser by default: the tab you are on (a new tab when
+that is a Dot page), and new tabs they open come to the front. Start page and blank tabs are reused; a page already
+open is never opened twice. A **ghost tab** is a hidden tab an AI works in. Chat uses ghosts only with the composer's
+**Background** switch on (off for every new chat), or after you say **Yes** to the agent's "Work in background tabs?"
+card, which it shows only for clearly parallel research. `/do … in the background` does the same for `/do`. Plugins,
+AI widgets, `/watch`, outside agents (MCP) and price lookups still always use ghost tabs. When a background task ends its
+ghost tab closes with a one-line note; if it left several pages open you get **Keep these tabs** (they become normal tabs).
+
+Ghost tabs use the current space's logins by default; settings can switch them to a throwaway session. The bar shows how
+many are open (`◌ 3`); clicking it opens the ghost panel with a live picture of each one, who owns it, what it is doing
+and what it has cost. `take over` pauses the agent and brings its tab to you (the `pause | show what I do` switch beside
+it picks whether the agent later sees your clicks and typing, never passwords); while you drive, the card says
+`paused · you’re driving` and `hand back` (with an optional note) lets the agent go on. **Watch**, on the picture, shows
+the tab full size and live without pausing the agent (Esc goes back); the bar has the same **Watch** while a background
+task works. **Keep this tab, end task** and **Stop** sit apart below. Dot's own agent may open at most 4 ghost tabs per
+task (settings); outside agents have no limit.
 
 ## Login vault
 
@@ -594,7 +607,7 @@ closes.
 | `/look <change>` | change theme tokens or skin CSS live, with versioned undo |
 | `/ask <question>` | ask about the current page; `@2` or `@github` in the question adds that tab's text (up to 4 tabs) |
 | `/tldr` | a one-line gist and up to five bullets for the current page |
-| `/do <task>` | let the agent do a task, in a ghost tab that starts on the current page (`use this tab` keeps it in yours) |
+| `/do <task>` | let the agent do a task on the visible browser (`in the background` uses ghost tabs); "open github" and "search for X" run at once |
 | `/key`, `/key clear` | add, replace or remove the key for the current provider · the shared one (every profile's) unless this profile has its own; the bar says which |
 
 Plain text in the bar (Search mode) opens an address or searches the web, never the
@@ -604,11 +617,14 @@ home-screen commands come from the page itself (`window.dotState()`). Its dashbo
 page, or the **Start page** button on the home tab, which also sets time, weather, car, cursor effect and the tweak
 values for this profile). Typing a hidden one says where to turn it on.
 
-**Taking over from an agent.** While an agent task runs (`/do`, or an outside agent through MCP), **Pause** and
-**See** sit next to **Stop**. The agent finishes the one step it is in the middle of, then freezes: no more clicks,
-model calls, spending or timeouts. Its tab comes to the front (a ghost tab shows as a normal tab), and you drive.
-**See** also writes down what you do (pages, clicks, what you type into ordinary fields; never passwords, codes or
-card numbers, only "typed 8 chars"). **hand back** (with an optional note) gives the agent a before-and-after outline
+**Taking over from an agent.** While an agent task runs (chat, `/do`, or an outside agent through MCP), the bar shows
+its current step ("Opening youtube.com") and one **Take over** button next to **Stop**; its menu offers **Pause the
+agent** and **Show the agent what I do**. Clicking, scrolling or typing in the tab the agent is using pauses it the same
+way, by itself. The agent finishes the one step it is in the middle of, then freezes: no more clicks, model calls,
+spending or timeouts. Its tab comes to the front (a ghost tab shows as a normal tab), and you drive; the chat says
+**Paused · you’re driving** with **Hand back** right under the answer. **Show the agent what I do** also writes down
+what you do (pages, clicks, what you type into ordinary fields; never passwords, codes or card numbers, only "typed 8
+chars"). **hand back** (with an optional note) gives the agent a before-and-after outline
 of each page it used, what changed, your note and, after see, the list of your actions, all at once, and it carries
 on from where things are now without undoing anything you did. `keep this tab` leaves the page as your tab. The agent
 can also ask you to take over (for a sign-in it has no login for, a one-time code or a CAPTCHA, which it never
@@ -716,6 +732,12 @@ npm run dist             # the Mac app and disk image (see above)
   (the setting, suggestions, Add to dictionary, none in incognito). Seven new screenshot scenes bring `--shot` to
   **75 PNGs**: the picture-in-picture button, the shield menu, a split with its focus mark, a PDF in a tab, a
   misspelling in a form, the incognito window and Settings › Browsing.
+
+The front-screen pass (`test/e2e6.js`, after D1) checks instant commands, live steps, the Take over menu, the owner's
+scroll pausing the agent, Background with Watch, ghost thumbnails and Keep these tabs, and, with D1, an instant command
+from the chat tab beside a page in a split acting on that page; D1's checks add that a video only the agent used never
+pops out by itself. Six more scenes (the last one the agent at work in a split beside the picture-in-picture button)
+bring `--shot` to **81 PNGs**.
 
 The pass-5a Electron additions (`test/e2e5a.js`) are written for the main session to run outside the builder sandbox:
 plugin validation and isolation, watched edits, all themed surfaces, layouts, transition skip/crash/timeout and mixing,

@@ -3,7 +3,7 @@
   "name": "Browsing",
   "version": "1.0.0",
   "author": "Dot",
-  "description": "Read and act in ghost tabs",
+  "description": "Read and act on the visible browser",
   "provides": [
     "skill"
   ],
@@ -24,7 +24,7 @@
         },
         {
           "name": "navigate",
-          "description": "Navigate to a URL or search words.",
+          "description": "Load a URL or search words in the current tab.",
           "api": "navigate",
           "input_schema": {
             "type": "object",
@@ -79,7 +79,7 @@
         },
         {
           "name": "new_tab",
-          "description": "Open another ghost tab.",
+          "description": "Open a URL in a new visible tab and switch to it (a background tab once Background is on).",
           "api": "new_tab",
           "input_schema": {
             "type": "object",
@@ -110,6 +110,23 @@
             ],
             "additionalProperties": false
           }
+        },
+        {
+          "name": "use_background",
+          "description": "Ask the owner first: work in background tabs for parallel research.",
+          "api": "use_background",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "additionalProperties": false
+          }
         }
       ],
       "apis": [
@@ -118,7 +135,8 @@
         "click",
         "type",
         "new_tab",
-        "request_takeover"
+        "request_takeover",
+        "use_background"
       ]
     }
   },

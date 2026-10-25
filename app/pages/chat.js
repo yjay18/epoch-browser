@@ -12,6 +12,7 @@ const S = {
   chatId: null, chats: [], cat: null, provider: '', model: '',
   messages: [],              // the open chat's messages (as main sends them)
   live: null,                // { chatId, messageId } of the reply streaming into the open chat
+  tasks: [],                 // this profile's takeover tasks (takeover:update): a reply's live step and paused state
   nonce: '', busy: false
 };
 const ERRORS = { forbidden: 'Not allowed here', internal: 'Something went wrong', 'not-found': 'That is gone', busy: 'Still answering' };
@@ -154,8 +155,10 @@ function md(src) {
 }
 
 // ---------- messages ----------
+const taskOf = m => (m && m.taskId ? S.tasks.find(t => t.id === m.taskId) : null);
 function metaOf(m) {
-  if (m.streaming) return [m.model, 'answering…'].filter(Boolean).join(' · ');
+  if (m.streaming) return [m.model, taskOf(m)?.state === 'paused' ? 'paused' : 'answering…'].filter(Boolean).join(' · ');
+  if (m.instant) return 'instant · no model call';
   const bits = [m.model];
   if (m.inTokens || m.outTokens) bits.push(`${kTok(m.inTokens || 0)} in · ${kTok(m.outTokens || 0)} out`);
   bits.push(m.free ? 'free' : usd(m.usd || 0) + (m.plan ? ' · plan' : '')); // free: never a price; plan: a subscription paid
@@ -167,7 +170,25 @@ function noteOf(m) {
   if (m.error) return m.error;
   if (m.stopped) return 'stopped';
   if (m.cut) return 'The reply was cut off';
-  return '';
+  return m.note || ''; // "Closed 2 background tabs"
+}
+/** While the reply's task works: its live step ("Opening youtube.com"); paused by the owner: who drives, and Hand back. */
+function liveNode(m) {
+  const t = m.streaming && taskOf(m);
+  if (!t) return null;
+  if (t.state === 'paused' || t.state === 'pausing') {
+    const see = t.mode === 'see';
+    const text = t.state === 'pausing' ? 'Pausing · finishing the current step'
+      : t.why === 'request' && t.needs ? 'Paused · ' + t.needs : see ? 'Paused · the agent sees what you do · never passwords' : 'Paused · you’re driving';
+    const hand = button('Hand back', 'btn small accent', 'Hand back to the agent', async () => {
+      hand.disabled = true;
+      const r = await call(api.takeover.handBack(t.id));
+      if (!r.ok) { hand.disabled = false; status(errText(r), true); }
+    });
+    hand.disabled = t.state === 'pausing';
+    return el('div', 'held', null, el('p', null, text), hand);
+  }
+  return t.step ? el('p', 'steps mono', t.step) : null;
 }
 function msgNode(m) {
   if (m.role === 'user') {
@@ -191,7 +212,8 @@ function fillReply(node, m) {
   const note = noteOf(m);
   node.setAttribute('aria-busy', String(!!m.streaming)); // screen readers hear the reply once it is complete
   if(m.dashboardOffer){const offer=el('div','card dashboard-offer',null,el('p',null,'Make a dashboard from this?'));for(const [text,yes]of [['Yes',true],['No',false]])offer.append(button(text,'btn',text,async()=>{for(const b of offer.querySelectorAll('button'))b.disabled=true;const r=await call(api.dashboardOffer(m.dashboardOffer.id,yes));if(r.ok){delete m.dashboardOffer;offer.replaceChildren(el('p',null,yes?'Dashboard ready':'Kept in this chat'));}else{offer.querySelector('p').textContent=errText(r);for(const b of offer.querySelectorAll('button'))b.disabled=false;}}));body.append(offer);}
-  node.replaceChildren(body, ...(note ? [el('p', 'note' + (m.error ? ' err' : ''), note)] : []), el('p', 'meta mono', metaOf(m)));
+  const live = liveNode(m);
+  node.replaceChildren(body, ...(live ? [live] : []), ...(note ? [el('p', 'note' + (m.error ? ' err' : ''), note)] : []), el('p', 'meta mono', metaOf(m)));
 }
 const replyNode = id => document.querySelector(`.msg.ai[data-id="${CSS.escape(id)}"]`);
 
@@ -276,6 +298,7 @@ async function openChat(id) {
   if (!r.ok) { status(errText(r), true); return loadList(); }
   S.chatId = r.chat.id;
   $('lab').checked=r.chat.lab===true;document.body.classList.toggle('lab-on',$('lab').checked);
+  setBg(r.chat.background === true);
   S.messages = r.chat.messages;
   const live = S.messages.find(m => m.streaming);
   S.live = live ? { chatId: S.chatId, messageId: live.id } : null;
@@ -290,6 +313,7 @@ async function openChat(id) {
 function newChat() {
   S.chatId = null; S.messages = []; S.live = null;
   $('lab').checked=false;document.body.classList.remove('lab-on');
+  setBg(false); // a new chat starts on the visible screen
   $('title').textContent = 'New chat';
   setBusy(false);
   renderLog();
@@ -460,18 +484,21 @@ async function send() {
   const text = $('input').value.trim();
   if (!text || S.busy) return;
   S.model = currentModel();
-  if (!S.provider || !S.model) return status(keyed() || S.provider ? 'Pick a model first' : 'Add an API key in Settings › AI', true);
+  if ((!S.provider || !S.model) && !QUICK.test(text)) return status(keyed() || S.provider ? 'Pick a model first' : 'Add an API key in Settings › AI', true);
   status('');
   S.nonce = Math.random().toString(36).slice(2);
   setBusy(true);
   const sentFor = S.chatId;
   if(/^\/lab\s/i.test(text)){$('lab').checked=true;document.body.classList.add('lab-on');}
-  const r = await call(api.send(text, { chatId: S.chatId || undefined, provider: S.provider, model: S.model, nonce: S.nonce,lab:document.getElementById('lab').checked }));
+  const r = await call(api.send(text, { chatId: S.chatId || undefined, provider: S.provider, model: S.model, nonce: S.nonce,lab:document.getElementById('lab').checked, background: $('bg').checked }));
   if (S.chatId === (r.chatId || sentFor)) setBusy(false); // the reply itself arrives through chat:update 'done'
   if (!r.ok && r.error !== 'stopped') status(errText(r), true); // before the start event the draft stays in the box
   loadList();
 }
 function stop() { if (S.chatId) call(api.stop(S.chatId)); }
+// a simple command ("open youtube", "search for …") runs without a model; main decides for sure (agent.quickIntent)
+const QUICK = /^\s*(?:please\s+)?(?:open|go\s+to|goto|visit|show\s+me|take\s+me\s+to|launch|bring\s+up|pull\s+up|navigate\s+to|search|google|look\s+up)\s+\S/i;
+function setBg(on) { $('bg').checked = on; document.body.classList.toggle('bg-on', on); }
 
 // ---------- events from main ----------
 function listen() {
@@ -481,6 +508,7 @@ function listen() {
       if(d.fromBar){if(S.chatId!==d.chatId)S.messages=[];setBusy(true);$('lab').checked=d.lab===true;document.body.classList.toggle('lab-on',d.lab===true);}
       S.chatId = d.chatId;
       $('title').textContent = d.title;
+      if (typeof d.taskId === 'string') d.reply.taskId = d.taskId;
       S.messages.push(d.user, d.reply);
       S.live = { chatId: d.chatId, messageId: d.reply.id };
       $('input').value = '';
@@ -501,6 +529,12 @@ function listen() {
     if (d.kind === 'mode' || d.kind === 'models') return loadModels(); // a key added or cleared, a list refreshed
     if (d.kind === 'list' && d.deleted && d.deleted === S.chatId) newChat();
     loadList();
+  });
+  api.on('takeover:update', d => { // the reply's live step, and whether the owner has the wheel
+    if (!d || !Array.isArray(d.tasks)) return;
+    S.tasks = d.tasks.filter(t => t && typeof t.id === 'string');
+    const m = S.live && S.messages.find(x => x.id === S.live.messageId), node = m && replyNode(m.id);
+    if (node) fillReply(node, m); // at once: a step or a pause is rare, unlike streamed text
   });
   api.on('chat:delta', d => {
     if (!d || !S.live || d.messageId !== S.live.messageId) return;
@@ -550,11 +584,13 @@ function init() {
   renderLog();
   loadList();
   loadModels();
+  call(api.takeover.list()).then(r => { if (r.ok && Array.isArray(r.tasks)) S.tasks = r.tasks; });
   $('input').focus();
 }
 init();
+$('bg').onchange = () => setBg($('bg').checked);
 
 $('lab').onchange=()=>{document.body.classList.toggle('lab-on',$('lab').checked);if(S.chatId)call(api.setLab(S.chatId,$('lab').checked));};
 $('labFiles').onclick=()=>call(api.lab());
-function labCard(p){if(!p.kind?.startsWith('lab')||document.querySelector('[data-prompt="'+p.id+'"]'))return;const at=performance.now();const card=document.createElement('div');card.className='lab-card';card.dataset.prompt=p.id;card.dataset.kind=p.kind;const text=document.createElement('p');text.textContent=p.text;card.append(text);for(const c of p.choices){const b=document.createElement('button');b.className='btn';b.textContent=c.label;b.onclick=()=>{if(performance.now()-at>=500)call(api.reply(p.id,c.id));};card.append(b);}document.getElementById('log').append(card);}
+function labCard(p){if(!(p.kind?.startsWith('lab')||p.kind==='background'||p.kind==='ghosts')||document.querySelector('[data-prompt="'+p.id+'"]'))return;const at=performance.now();const card=document.createElement('div');card.className=p.kind.startsWith('lab')?'lab-card':'prompt-card';card.dataset.prompt=p.id;card.dataset.kind=p.kind;const text=document.createElement('p');text.textContent=p.text;card.append(text);for(const c of p.choices){const b=document.createElement('button');b.className='btn small';b.textContent=c.label;b.onclick=()=>{if(performance.now()-at>=500)call(api.reply(p.id,c.id));};card.append(b);}if(emptyEl?.isConnected)emptyEl.remove();const log=document.getElementById('log');log.append(card);log.scrollTop=log.scrollHeight;}
 api.on('prompt:ask',labCard);api.on('prompt:settled',p=>{const c=document.querySelector('[data-prompt="'+p.id+'"]');if(c?.dataset.kind==='lab'&&p.choice==='yes'){$('lab').checked=true;document.body.classList.add('lab-on');}c?.remove();});api.prompts().then(r=>(r.prompts||[]).forEach(labCard));

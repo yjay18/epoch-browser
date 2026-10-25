@@ -5,14 +5,15 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 // Defense in depth: expose nothing unless this document is the chat page itself.
 if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathname)) {
-  const EVENTS = ['chat:delta', 'chat:update','prompt:ask','prompt:settled']; // streamed reply text; chat start/done, list, mode changes
+  const EVENTS = ['chat:delta', 'chat:update','prompt:ask','prompt:settled','takeover:update']; // streamed reply text; chat start/done, list, mode changes; the live step and paused state
   const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
   const s = v => (typeof v === 'string' ? v : undefined);
   contextBridge.exposeInMainWorld('dotChat', {
     // send streams 'chat:delta' events, then resolves with the reply's cost; opts: { chatId?, provider, model, nonce? }
     send: (text, opts = {}) => {
       const o = opts && typeof opts === 'object' ? opts : {};
-      return call('chat:send', { text: s(text) || '', chatId: s(o.chatId), provider: s(o.provider), model: s(o.model), nonce: s(o.nonce),lab:typeof o.lab==='boolean'?o.lab:undefined });
+      return call('chat:send', { text: s(text) || '', chatId: s(o.chatId), provider: s(o.provider), model: s(o.model), nonce: s(o.nonce),lab:typeof o.lab==='boolean'?o.lab:undefined,
+        background: typeof o.background === 'boolean' ? o.background : undefined });
     },
     setLab:(chatId,on)=>call('chat:lab',{chatId,on}),lab:()=>call('lab:open',{}),prompts:()=>call('prompt:list',{}),reply:(id,choice)=>call('prompt:reply',{id,choice}),
     stop: chatId => call('chat:stop', { chatId: s(chatId) }),
@@ -24,6 +25,12 @@ if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathna
     context: text => call('chat:context', { text: s(text) }),   // which tabs @page / @tab n would attach (titles only)
     openLink: url => call('chat:open-link', { url: s(url) }),   // a link in a reply opens in a new web tab
     dashboardOffer: (id, yes) => call('dashboards:offer', { id, yes }),
+    // the reply's own task (takeover, own profile only): its live step, Hand back when the owner paused it by using the tab
+    takeover: {
+      list: () => call('takeover:list', {}),
+      handBack: taskId => call('takeover:hand-back', { taskId: s(taskId) || '' }),
+      watch: (taskId, on) => call('takeover:watch', on === false ? { on: false } : { on: true, taskId: s(taskId) || '' })
+    },
     expand: () => call('chat:expand', {}),                      // docked panel -> the full dot://chat tab
     settings: section => call('settings:open', s(section) ? { section: s(section) } : {}),   // the model button with no key: Settings › AI
     ai: {

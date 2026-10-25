@@ -17,7 +17,7 @@
     <p class="addr mono">dot://ghosts</p>
   </div>
   <div class="bar" id="peekbar" hidden>
-    <p class="peeking"><span class="mark" aria-hidden="true"></span><span class="mono">Peeking</span><span id="peekWho"></span><span class="mono sub" id="peekUrl"></span></p>
+    <p class="peeking"><span class="mark" aria-hidden="true"></span><span class="mono">Watching</span><span id="peekWho"></span><span class="mono sub" id="peekUrl"></span></p>
     <div class="actions">
       <button class="btn" id="peekBack" type="button">Back <span class="key">Esc</span></button>
       <button class="btn" id="peekTake" type="button" title="Pause and take control">Take over</button>
@@ -33,7 +33,7 @@
 </main>
 <template id="card">
   <li class="ghost">
-    <div class="thumb"><img alt=""><span class="nothumb mono">No preview</span></div>
+    <div class="thumb"><img alt=""><span class="nothumb mono">Blank page</span><button class="btn small watch" data-act="peek" type="button">Watch</button></div>
     <div class="meta">
       <p class="who"><span class="kind mono"></span><span class="owner"></span></p>
       <p class="url mono"></p>
@@ -45,15 +45,14 @@
     <form class="hand" hidden>
       <input class="field" type="text" maxlength="1000" placeholder="Note for the agent (optional)" aria-label="Note for the agent, sent with the hand-back" autocomplete="off" spellcheck="false">
     </form>
-    <!-- first the one thing to do (take over, or hand back), then how you take over (pause or see), then peek -->
+    <!-- first the one thing to do (take over, or hand back), then how you take over (pause or show what I do); Watch is on the picture -->
     <div class="actions">
       <button class="btn small primary" data-act="take" type="button" title="Pause and take control">Take over</button>
       <button class="btn small primary" data-act="hand" type="button" hidden>Hand back</button>
       <div class="seg mono" role="group" aria-label="How you take over">
         <button type="button" data-mode="pause" aria-pressed="true" title="Pause and take control">Pause</button>
-        <button type="button" data-mode="see" aria-pressed="false" title="Record your actions for hand-back">See</button>
+        <button type="button" data-mode="see" aria-pressed="false" title="The agent gets your clicks and typing at hand back · never passwords">Show what I do</button>
       </div>
-      <button class="btn small quiet" data-act="peek" type="button">Peek</button>
     </div>
     <!-- ending the task: secondary, apart from the rest -->
     <div class="ends">
