@@ -1,4 +1,4 @@
-/* OWNER: UI builder. Contract: ../ARCHITECTURE.md (13.1 for the stacked bar, 14.10 for pass 3, 16.8 for pass 4, 17.13 for pass 4.5). */
+/* OWNER: UI builder. Contract: ../ARCHITECTURE.md (13.1 for the stacked bar, 14.10 for pass 3, 16.8 for pass 4, 17.13 for pass 4.5, 25.9 for pass D1). */
 :root {
   --bar-h: 89px; /* = BAR_H in main.js: row 1 (40) + row 2 (48) + hairline (1). Smoke checks they match */
   --bg: #09090a; --fg: #ecebe6; --muted: #8b8982; --soft: #c4c2bb;
@@ -367,3 +367,54 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .term .mode-toggle:hover, .term.ask-mode .mode-toggle { color:var(--accent); }
 .term .mode-toggle:focus-visible { outline:1px solid var(--accent); outline-offset:2px; }
 .term:is(.keymode,.findmode) .mode-toggle { display:none; }
+
+/* ---------- pass D1 (25.9): picture in picture, the shield, incognito, split view ---------- */
+/* #pip: the active tab's video; pressed (accent) while it floats. The strip marks that tab with the same glyph. */
+.badge.pipb { display: grid; place-items: center; padding: 0 5px; }
+.pipb svg, .tab .pipmark svg { width: 12px; height: 12px; fill: currentColor; }
+#pip[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tab .pipmark { flex: none; display: grid; place-items: center; color: var(--accent); }
+/* The shield: "⦸ 12" while blocking, "⦸ off" quieter when this site (or all of blocking) is off */
+#blocked.off { background: none; opacity: .7; }
+#blocked[aria-expanded="true"] { color: var(--fg); background: color-mix(in srgb, var(--fg) 10%, transparent); }
+#shieldMenu { position: absolute; top: calc(100% + 6px); right: -1px; z-index: 4; width: 260px; padding: 6px;
+              border-radius: 12px; border: 1px solid var(--line-strong); background: var(--menu); box-shadow: 0 18px 48px rgba(0,0,0,.45); font: 12.5px var(--sans); }
+:root.bar-bottom #shieldMenu { top: auto; bottom: calc(100% + 6px); }
+#shieldMenu .sm-n { padding: 6px 10px; color: var(--soft); font: 12px var(--mono); }
+#shieldMenu button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: 8px;
+                     background: none; color: var(--fg); text-align: left; }
+#shieldMenu button:hover { background: var(--hover); }
+/* an LED check, as on dot://settings: a ring, lit accent when on */
+#shieldMenu button::before { content: ''; flex: none; width: 12px; height: 12px; border: 1px solid var(--line-strong); border-radius: 3px; }
+#shieldMenu button[aria-checked="true"]::before { border-color: color-mix(in srgb, var(--accent) 70%, transparent); background: var(--accent); box-shadow: inset 0 0 0 2.5px var(--menu); }
+#shieldMenu .sm-when { padding: 6px 10px 2px; color: var(--muted); font: 11px var(--mono); }
+#shieldMenu .sm-when:empty { display: none; }
+/* Incognito: a fixed dark violet-grey wash under the bar's own content. A pseudo-element (positioned against .bar),
+   not a theme token, so every look shows it; the accent stays the one accent. */
+:root.incognito .row1::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: rgba(62, 50, 98, .38); }
+:root.incognito .profile { color: var(--soft); }
+/* the AI switch in the incognito profile menu: the start panel's track and dot */
+#profileMenu .mswitch { flex: none; width: 28px; height: 16px; border-radius: 8px; position: relative; border: 1px solid var(--line-strong); }
+#profileMenu .mswitch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+#profileMenu [aria-checked="true"] .mswitch { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+#profileMenu [aria-checked="true"] .mswitch::after { left: 14px; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+/* Split: the pair reads as one joined group in the strip (and the rail); the focused side keeps the selected look */
+.tab:is(.split-left, .split-right) { border-color: var(--line); }
+.tab:is(.split-left, .split-right):not([aria-selected="true"]) { background: color-mix(in srgb, var(--fg) 3%, transparent); }
+.tab.split-left.joined { margin-right: -4px; border-top-right-radius: 0; border-bottom-right-radius: 0; border-right-color: transparent; } /* -4px = #tabs gap */
+.tab.split-left.joined + .tab.split-right { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 1px dotted var(--line-strong); }
+:root.rail .tab.split-left.joined { margin: 0 0 -5px; border-radius: 8px 8px 0 0; border-right-color: var(--line); border-bottom-color: transparent; }
+:root.rail .tab.split-left.joined + .tab.split-right { border-radius: 0 0 8px 8px; border-left: 1px solid var(--line); border-top: 1px dotted var(--line-strong); }
+/* the focused side: a 2 px accent segment of the hairline over that side (x and width from split:update) */
+#splitMark { position: absolute; bottom: 0; height: 2px; z-index: 2; background: var(--accent); mask: var(--dots); pointer-events: none; }
+:root.bar-bottom #splitMark { bottom: auto; top: 0; } /* the edge that meets the panes */
+:root.rail #splitMark { display: none; }
+/* ?split=1: this view is only the divider. Main sizes it: the 6 px gap, or the whole content frame while dragging. */
+#divider { display: none; }
+:root.split .bar { display: none; }
+:root.split body { cursor: col-resize; }
+:root.split #divider { display: block; position: fixed; top: 0; bottom: 0; left: 50%; width: 6px; margin-left: -3px; outline: none; }
+:root.split #divider::before { content: ''; position: absolute; top: 0; bottom: 0; left: 2.5px; width: 1px; background: var(--line-strong); } /* the hairline */
+:root.split #divider::after { content: ''; position: absolute; top: 50%; left: 2px; width: 2px; height: 14px; margin-top: -7px;   /* a small dotted grip */
+                              background: radial-gradient(circle, var(--muted) .8px, transparent 1px) 0 0 / 2px 4px; }
+:root.split #divider:hover::before, :root.split.dragging #divider::before, :root.split #divider:focus-visible::before { background: color-mix(in srgb, var(--accent) 60%, transparent); }

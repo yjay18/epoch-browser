@@ -1,0 +1,3 @@
+! Title: Dot fixture include
+##.from-include
+||include-tracker.test^$third-party

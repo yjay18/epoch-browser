@@ -203,6 +203,8 @@ function breakdown(key, now = Date.now()) {
  * @param {Spend} spend  spend.profile: the profile's id (or the Profile); omitted = the fallback profile (deprecated)
  */
 function record(spend) {
+  const pid = spend && spend.profile && (spend.profile.id || spend.profile); // pass D1 (25.4): an incognito window's spend is its parent's
+  if (typeof pid === 'string' && pid.startsWith('incognito-')) spend = { ...spend, profile: require('./incognito').parentId(pid) };
   const r = toRow(spend, (profiles.fallback() || {}).id || LEGACY_PROFILE);
   if (!r) return null;
   state.spend.push(r);
@@ -354,7 +356,7 @@ function report(P) {
 function register(c) {
   ctx = c;
   init(c.userData);
-  c.handle('usage:get', (_p, { profile } = {}) => ({ ok: true, ...report(profile) }), 'both');
+  c.handle('usage:get', (_p, { profile } = {}) => ({ ok: true, ...report(profiles.base(profile)) }), 'both'); // pass D1: incognito shows its parent's share
   c.handle('usage:caps', ({ caps: next }) => {
     if (next !== undefined) { state.caps = validCaps(next, state.caps); state.raised = {}; saveOwn(); } // the owner's own caps replace any raise
     return { ok: true, caps: caps() };

@@ -196,8 +196,9 @@ if (require.main === module) {
     assert.notEqual(of(D).partitionOf('home'), of(A).partitionOf('home'));
     // pass D1 (25.4): an incognito window has one space, on its in-memory partition; its spaces.json is never written
     const I = { id: 'incognito-abcd1234', name: 'Incognito', incognito: true, parent: A, partition: 'incognito-00ff', dir: path.join(require('./paths').EPHEMERAL_ROOT, 'incognito-abcd1234') };
-    assert.deepEqual(of(I).ids(), ['home']); assert.equal(of(I).partitionOf('home'), 'incognito-00ff');
-    of(I).create('Elsewhere'); // memory only: no throw, nothing on disk
+    const SI = create({ profile: I }); // made directly: of() only serves an incognito profile profiles.ephemeral made
+    assert.deepEqual(SI.ids(), ['home']); assert.equal(SI.partitionOf('home'), 'incognito-00ff');
+    SI.create('Elsewhere'); // memory only: no throw, nothing on disk
     assert.throws(() => of(A).sessionFor('work'), /unknown space/);
     // create / rename: ids fixed, names unique within the profile (against names and ids), persisted 0o600
     const id = of(A).create('  Reading ');

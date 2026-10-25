@@ -1,4 +1,4 @@
-/* dot://settings. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 14.7 and 17.10. The shell's language: calm, no motion. */
+/* dot://settings. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 14.7, 17.10 and 25.9. The shell's language: calm, no motion. */
 :root {
   color-scheme: dark;
   --bg: #09090a; --fg: #ecebe6; --muted: #8b8982; --soft: #c4c2bb;
@@ -322,3 +322,8 @@ input[type=range]:focus-visible::-webkit-slider-thumb { background: var(--accent
 .skill-row {display:flex;align-items:baseline;justify-content:space-between;gap:20px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line);}
 .skill-row small {color:var(--muted);font:11px/1.5 var(--mono,monospace);}
 .skill-row details {flex-basis:100%;}
+
+/* pass D1 (25.9): Browsing's two switches; Blocking's filter lists */
+#s-browsing .switch-row + .switch-row { margin-top: 18px; }
+#filterLists li { min-height: 36px; }
+#filterLists + .actions { margin-top: 10px; }

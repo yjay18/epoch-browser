@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, seven pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e and six pass-5f scenes (68 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f and seven pass-D1 scenes (75 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -22,6 +22,28 @@ border-radius:8px;background:#c9302c;color:#fff}</style>
 <label for="q">Search</label><input id="q" name="q" type="search" placeholder="Search settings">
 <button type="button">Delete account</button>`;
 
+// pass D1 fixtures: a playing canvas-stream video, a reading page, a form with misspellings and a one-page PDF
+const D1_PAGES = {
+  '/d1/video': `<!doctype html><meta charset="utf-8"><title>Morning ride</title><style>body{margin:0;background:#0d0d0f;color:#ddd;font:15px system-ui;display:grid;place-items:center;height:100vh}video{width:min(80vw,960px);border-radius:10px;background:#000}</style>
+<video id=v muted autoplay playsinline width=960 height=540></video><script>const c=document.createElement('canvas');c.width=960;c.height=540;const g=c.getContext('2d');let n=0;
+setInterval(()=>{const t=n++/25;const s=g.createLinearGradient(0,0,960,540);s.addColorStop(0,'#1b2a4a');s.addColorStop(1,'#ff6a2b');g.fillStyle=s;g.fillRect(0,0,960,540);g.fillStyle='rgba(255,255,255,.85)';g.beginPath();g.arc(480+260*Math.cos(t),270+120*Math.sin(t),46,0,7);g.fill();},40);
+v.srcObject=c.captureStream(25);v.play().catch(()=>{});</script>`,
+  '/d1/read': `<!doctype html><meta charset="utf-8"><title>Reading list</title><style>body{margin:0;background:#f6f4ef;color:#222;font:16px/1.6 Georgia,serif}main{max-width:620px;margin:48px auto;padding:0 28px}h1{font:600 30px/1.2 system-ui;margin:0 0 6px}.by{color:#777;font:13px system-ui;margin-bottom:28px}</style>
+<main><h1>In defence of dense desktops</h1><p class="by">6 min read · Saved for later</p><p>Two windows side by side are the oldest trick on a desktop: the source on one side, the notes on the other.</p><p>A browser that splits a window keeps both in one place, with one bar that follows the side you are working in.</p><p>Close one side and the other takes the room back.</p></main>`,
+  '/d1/spell': `<!doctype html><meta charset="utf-8"><title>Feedback</title><style>body{margin:0;background:#fff;color:#222;font:15px system-ui}main{max-width:620px;margin:48px auto;padding:0 28px}label{display:block;font-weight:600;margin-bottom:8px}textarea{width:100%;height:160px;font:16px/1.5 system-ui;padding:12px;border:1px solid #ccc;border-radius:8px}</style>
+<main><h1>Send feedback</h1><label for=t>Your message</label><textarea id=t spellcheck=true>Teh new split view is grate, and the PDF viewr works nicely.</textarea></main>`
+};
+function D1_PDF() {
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>'];
+  const stream = 'BT /F1 28 Tf 72 700 Td (Quarterly report) Tj 0 -40 Td /F1 14 Tf (A fixture PDF shown in the tab by the built-in viewer.) Tj ET';
+  objs.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  let s = '%PDF-1.4\n'; const offs = [];
+  objs.forEach((o, i) => { offs.push(s.length); s += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const x = s.length;
+  s += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('');
+  return Buffer.from(s + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`, 'latin1');
+}
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function until(what, fn, ms = 10000) {
   for (const t0 = Date.now(); ;) {
@@ -128,34 +150,36 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     tabs.close(set);
   }
 
-  /** extra: views drawn over the tab at their own bounds (the chat side panel, a peeked ghost). */
-  async function shoot(name, extra = [], { fullPage = false } = {}) {
-    const windowRecord = require('./profiles').windowOf(profile), tr = require('./plugin-host').transitions.get(profile.id);
+  /** extra: views drawn over the tab at their own bounds (the chat side panel, a peeked ghost, a split's other pane).
+   *  on: another window's record (pass D1: the incognito window); default the first window. */
+  async function shoot(name, extra = [], { fullPage = false, on = null } = {}) {
+    const PR = on ? on.profile : profile, TB = on ? on.tabs : tabs, SV = on ? on.shellView : shellView, WIN = on ? on.win : win;
+    const windowRecord = require('./profiles').windowOf(PR), tr = require('./plugin-host').transitions.get(PR.id);
     extra = [...new Set([...extra, ...(windowRecord.tabRail?.getVisible() ? [windowRecord.tabRail] : []), ...(tr ? [tr.view] : [])])];
-    const tab = tabs.viewOf(tabs.activeId());
+    const tab = TB.viewOf(TB.activeId());
     if (!tab) throw new Error('no active tab');
-    let [si, ti, ...xi] = await Promise.all([swc.capturePage(), tab.webContents.capturePage(), ...extra.map(v => v.webContents.capturePage())]);
+    let [si, ti, ...xi] = await Promise.all([SV.webContents.capturePage(), tab.webContents.capturePage(), ...extra.map(v => v.webContents.capturePage())]);
     if(fullPage){
       const wc=tab.webContents, metrics=await wc.debugger.sendCommand('Page.getLayoutMetrics');
       const size=metrics.cssContentSize, capture=await wc.debugger.sendCommand('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,fromSurface:true,clip:{x:0,y:0,width:Math.ceil(size.width),height:Math.ceil(size.height),scale:1}});
       ti=nativeImage.createFromBuffer(Buffer.from(capture.data,'base64'));
     }
     const s = pixels(si);
-    scale = s.w / shellView.getBounds().width;
+    scale = s.w / SV.getBounds().width;
     // a surfaced ghost (pass 4.5) renders at 1x in test modes: bring the tab image to the window's device pixels
     const tb = tab.getBounds(), want = Math.round(tb.width * scale);
     let t = pixels(ti);
     if (Math.abs(t.w - want) > 2) t = pixels(ti.resize({ width: want, height: fullPage ? Math.round(t.h*want/t.w) : Math.round(tb.height * scale) }));
-    const bg=require('./dashboards').backgrounds.get(profile.id);
-    if(bg?.view.getVisible()&&tabs.list().tabs.find(x=>x.id===tabs.activeId())?.internal==='dashboard'){
+    const bg=require('./dashboards').backgrounds.get(PR.id);
+    if(bg?.view.getVisible()&&TB.list().tabs.find(x=>x.id===TB.activeId())?.internal==='dashboard'){
       const bp=pixels((await bg.view.webContents.capturePage()).resize({width:t.w,height:t.h}));
       if(bp.w===t.w&&bp.h===t.h)for(let i=0;i<t.buf.length;i+=4){const k=255-t.buf[i+3];for(let c=0;c<4;c++)t.buf[i+c]=Math.min(255,t.buf[i+c]+Math.round(bp.buf[i+c]*k/255));}
     }
-    const [cw, ch] = win.getContentSize(), W = Math.round(cw * scale), H = fullPage ? Math.max(Math.round(ch*scale),Math.round(tb.y*scale)+t.h) : Math.round(ch * scale);
+    const [cw, ch] = WIN.getContentSize(), W = Math.round(cw * scale), H = fullPage ? Math.max(Math.round(ch*scale),Math.round(tb.y*scale)+t.h) : Math.round(ch * scale);
     // a fitted layer captures at its own size (a ghost renders at 1x in test modes): bring it to the window's device pixels
     const xs = xi.map((img, i) => { const b = extra[i].getBounds(); return pixels(img.resize({ width: Math.round(b.width * scale), height: Math.round(b.height * scale) })); });
     const at = v => ({ x0: Math.round(v.getBounds().x * scale), y0: Math.round(v.getBounds().y * scale) });
-    const out = composite(s, t, W, H, Math.round(tab.getBounds().y * scale), xs.map((px, i) => ({ px, ...at(extra[i]) })), at(shellView), Math.round(tab.getBounds().x * scale));
+    const out = composite(s, t, W, H, Math.round(tab.getBounds().y * scale), xs.map((px, i) => ({ px, ...at(extra[i]) })), at(SV), Math.round(tab.getBounds().x * scale));
     const png = nativeImage.createFromBitmap(out, { width: W, height: H, scaleFactor: scale }).toPNG({ scaleFactor: scale });
     if (!png.length) throw new Error('empty PNG for ' + name);
     const file = path.join(dir, name + '.png');
@@ -581,6 +605,84 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  /** Pass D1 (25): picture in picture, the shield menu, a split with its focus mark, a PDF in a tab, a misspelling in a
+   *  form, the incognito window and Settings › Browsing. Fakes only: no floating PiP window, no network, no real dictionary. */
+  async function passD1(p, web) {
+    const pip = require('./pip'), tabsMod = require('./tabs'), incognito = require('./incognito'), main = require('./profiles');
+    const opened = [], add = u => { const id = tabs.create({ url: url + u }); opened.push(id); return id; };
+    const ready = id => until('tab ' + id, () => !tabs.wcOf(id).isLoading() && !!tabs.wcOf(id).getURL());
+    const fitted = new Set(), fitTo = async id => { const w = tabs.wcOf(id); await fit(w, tabs.viewOf(id).getBounds()); fitted.add(w); };
+    let Pi = null;
+    try {
+      // picture in picture: the bar's button pressed, the strip's glyph (the floating window is Chromium's own, never opened here)
+      const V = add('d1/video'); await ready(V);
+      await until('a playing video', () => tabs.list().tabs.find(t => t.id === V)?.video === true, 15000);
+      await pip.toggle(profile, V);
+      await until('the PiP button pressed', () => S(`document.getElementById('pip').getAttribute('aria-pressed') === 'true'`));
+      await fitTo(V); await sleep(SETTLE_MS);
+      await shoot(p + '64-pip');
+      await pip.toggle(profile, V);
+
+      // the shield's menu over a page (the count is set as the blocker sets it: no tracker request leaves the machine)
+      tabs.activate(web);
+      for (let i = 0; i < 7; i++) tabsMod.noteBlocked(tabs.wcOf(web).id);
+      await until('the shield count', () => S(`document.getElementById('blocked').textContent === '⦸ 7'`));
+      await S(`document.getElementById('blocked').click(); true`);
+      await until('#shieldMenu', () => visible('#shieldMenu')); await overlay(true); await sleep(SETTLE_MS);
+      await shoot(p + '65-shield-menu');
+      press('Escape'); await gone('#shieldMenu'); await overlay(false);
+      await S(`document.activeElement?.blur(); true`); // Esc hands focus back to the shield; the next scenes show the bar at rest
+
+      // split view: the fixture beside a reading page, focus on the right (the bar's accent segment sits over it)
+      const R = add('d1/read'); await ready(R);
+      tabs.split(web, R, { focus: 'right' });
+      const divider = () => win.contentView.children.find(v => { try { return v.webContents.getURL().includes('index.html?split=1'); } catch { return false; } });
+      await until('the divider', () => !!divider() && !divider().webContents.isLoading() && divider().getBounds().width === 6);
+      const sv = divider();
+      await fitTo(web); await fitTo(R); await fit(sv.webContents, sv.getBounds()); fitted.add(sv.webContents);
+      await until('the focus mark', () => S(`!document.getElementById('splitMark').hidden`)); await sleep(SETTLE_MS);
+      await shoot(p + '66-split', [tabs.viewOf(web), sv]);
+      tabs.unsplit(web); tabs.activate(web);
+
+      // a PDF in Chromium's viewer inside the tab
+      const X = add('d1/doc.pdf'); await ready(X);
+      await until('the PDF viewer', () => tabs.wcOf(X).mainFrame.framesInSubtree.some(f => f.url.startsWith('chrome-extension://')), 15000);
+      await fitTo(X); await sleep(2000);
+      await shoot(p + '67-pdf');
+
+      // a misspelling in a web form: the system spellchecker underlines it (its suggestions are the native right-click menu)
+      const Z = add('d1/spell'); await ready(Z); await fitTo(Z);
+      await tabs.wcOf(Z).executeJavaScript(`(t => { t.focus(); t.setSelectionRange(t.value.length, t.value.length); return true; })(document.getElementById('t'))`, true);
+      tabs.wcOf(Z).focus(); for (const ch of ' ') tabs.wcOf(Z).sendInputEvent({ type: 'char', keyCode: ch });
+      await sleep(1500);
+      await shoot(p + '68-spellcheck');
+
+      // the incognito window: its tinted bar and the incognito badge, on a page
+      await incognito.open(profile);
+      Pi = incognito.childOf(profile);
+      const IW = main.windowOf(Pi);
+      await IW.shellReady;
+      const [cw, ch] = win.getContentSize(); IW.win.setContentSize(cw, ch); IW.win.emit('resize');
+      const iid = IW.tabs.activeId(); IW.tabs.navigate(iid, url + 'd1/read');
+      await until('the incognito page', () => !IW.tabs.wcOf(iid).isLoading() && IW.tabs.wcOf(iid).getURL().endsWith('/d1/read'));
+      await until('the incognito bar', () => IW.shellView.webContents.executeJavaScript(`document.documentElement.classList.contains('incognito') && document.fonts.ready.then(() => true)`));
+      await fit(IW.tabs.wcOf(iid), IW.tabs.viewOf(iid).getBounds()); await sleep(800);
+      await shoot(p + '69-incognito', [], { on: IW });
+
+      // Settings › Browsing and the filter lists
+      const set = tabs.openSettings(); opened.push(set); const swc = tabs.wcOf(set);
+      await until('Settings › Browsing', () => !swc.isLoading() && swc.executeJavaScript(`!!document.getElementById('s-browsing') && document.querySelectorAll('#filterLists li').length > 0`), 30000);
+      await swc.executeJavaScript(`document.getElementById('s-browsing').scrollIntoView(); true`); await sleep(800);
+      await shoot(p + '70-settings-browsing');
+    } finally {
+      for (const w of fitted) await unfit(w).catch(() => {});
+      if (Pi) { const IW = main.windowOf(Pi); if (IW) { const gone2 = new Promise(r => IW.win.once('closed', r)); IW.win.close(); await gone2; } }
+      try { tabs.unsplit(web); } catch {}
+      for (const id of opened) { try { tabs.close(id); } catch {} }
+      tabs.activate(web);
+    }
+  }
+
   async function pass5c(p, web) {
     const lab = require('./lab'),
       LW = require('./lab-workspace'),
@@ -777,6 +879,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
         res.end();
       });
     }
+    if (req.url === '/d1/doc.pdf') { const pdf = D1_PDF(); res.writeHead(200, { 'content-type': 'application/pdf', 'content-length': pdf.length }); return res.end(pdf); } // pass D1
+    if (req.url.startsWith('/d1/')) { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(D1_PAGES[req.url] || FIXTURE); }
     if (req.url === '/report.pdf') { // a download for the prompt card scene; it is always cancelled
       res.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="report.pdf"', 'content-length': 2300000 });
       return res.end(Buffer.alloc(2300000));
@@ -864,7 +968,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); }
       tabs.close(web);
     }
     return { scale, files };

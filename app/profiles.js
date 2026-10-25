@@ -208,6 +208,8 @@ function scoped(create, { incognito = 'memory', seed = null } = {}) {
   const of = P => {
     if (!P || typeof P.id !== 'string') throw new Error('a profile is required');
     if (P.incognito && incognito === 'base') return of(P.parent);
+    // fail closed: a closed incognito window's stores are never made again (a late hook would recreate its staging folder)
+    if (P.incognito && ephemerals.get(P.id) !== P) throw codeErr('incognito', 'that incognito window is closed');
     let inst = made.get(P.id);
     // shortcut: a cached instance outlives a re-lock (its window closed); late saves after the close need it. Callers that
     // look at a locked profile without a window check isUnlocked first (agentsRegistry.verifyAny). Upgrade when a

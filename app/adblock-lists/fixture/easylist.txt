@@ -1,0 +1,147 @@
+[Adblock Plus 2.0]
+! Title: Dot fixture ads (test data for blocker.js and e2e; not packaged)
+! License: CC0, written for Dot
+!
+! blocked: a third-party tracker, a $redirect filter (Dot blocks it), and the old domain list folded in
+||tracker.test^$third-party
+@@||tracker.test/allowed.js
+||redirect.test^$script,redirect=noop.js
+! sign-in, captcha and payment hosts: listed here so the self-check proves Dot never blocks them anyway
+||accounts.google.com^
+||challenges.cloudflare.com^
+||js.stripe.com^
+||www.recaptcha.net^
+||auth-page.test^$third-party
+! not applied by Dot: $csp, $removeparam
+||csp.test^$csp=script-src 'none'
+||removeparam.test^$removeparam=utm_source
+! hiding rules (kept)
+##.ad-box
+fixture.test##.sponsored
+unhide.test#@#.ad-box
+##div[style*="url("]
+!#if env_chromium
+##.chromium-only
+!#endif
+!#if env_firefox
+##.firefox-only
+!#endif
+! dropped when the engine is built: custom styles, scriptlets, HTML filtering, procedural selectors
+##.styled:style(background: url(https://evil.test/leak) !important)
+##+js(nostif, ad)
+fixture.test##+js(set-constant, x, 1)
+##^script:has-text(ads)
+fixture.test#?#.ad:-abp-has(.x)
+##.gone:remove()
+!#include more.txt
+! filler, so the list passes the update check (at least 100 filters)
+||filler-001.example^
+||filler-002.example^
+||filler-003.example^
+||filler-004.example^
+||filler-005.example^
+||filler-006.example^
+||filler-007.example^
+||filler-008.example^
+||filler-009.example^
+||filler-010.example^
+||filler-011.example^
+||filler-012.example^
+||filler-013.example^
+||filler-014.example^
+||filler-015.example^
+||filler-016.example^
+||filler-017.example^
+||filler-018.example^
+||filler-019.example^
+||filler-020.example^
+||filler-021.example^
+||filler-022.example^
+||filler-023.example^
+||filler-024.example^
+||filler-025.example^
+||filler-026.example^
+||filler-027.example^
+||filler-028.example^
+||filler-029.example^
+||filler-030.example^
+||filler-031.example^
+||filler-032.example^
+||filler-033.example^
+||filler-034.example^
+||filler-035.example^
+||filler-036.example^
+||filler-037.example^
+||filler-038.example^
+||filler-039.example^
+||filler-040.example^
+||filler-041.example^
+||filler-042.example^
+||filler-043.example^
+||filler-044.example^
+||filler-045.example^
+||filler-046.example^
+||filler-047.example^
+||filler-048.example^
+||filler-049.example^
+||filler-050.example^
+||filler-051.example^
+||filler-052.example^
+||filler-053.example^
+||filler-054.example^
+||filler-055.example^
+||filler-056.example^
+||filler-057.example^
+||filler-058.example^
+||filler-059.example^
+||filler-060.example^
+||filler-061.example^
+||filler-062.example^
+||filler-063.example^
+||filler-064.example^
+||filler-065.example^
+||filler-066.example^
+||filler-067.example^
+||filler-068.example^
+||filler-069.example^
+||filler-070.example^
+||filler-071.example^
+||filler-072.example^
+||filler-073.example^
+||filler-074.example^
+||filler-075.example^
+||filler-076.example^
+||filler-077.example^
+||filler-078.example^
+||filler-079.example^
+||filler-080.example^
+||filler-081.example^
+||filler-082.example^
+||filler-083.example^
+||filler-084.example^
+||filler-085.example^
+||filler-086.example^
+||filler-087.example^
+||filler-088.example^
+||filler-089.example^
+||filler-090.example^
+||filler-091.example^
+||filler-092.example^
+||filler-093.example^
+||filler-094.example^
+||filler-095.example^
+||filler-096.example^
+||filler-097.example^
+||filler-098.example^
+||filler-099.example^
+||filler-100.example^
+||filler-101.example^
+||filler-102.example^
+||filler-103.example^
+||filler-104.example^
+||filler-105.example^
+||filler-106.example^
+||filler-107.example^
+||filler-108.example^
+||filler-109.example^
+||filler-110.example^

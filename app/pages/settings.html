@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- dot://settings. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 14.7, 16.8 and 17.10. Keep this CSP: no inline script or style. -->
+<!-- dot://settings. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 14.7, 16.8, 17.10 and 25.9. Keep this CSP: no inline script or style. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Settings</title>
@@ -152,13 +152,31 @@
     </div>
   </section>
 
+  <section id="s-browsing" aria-labelledby="h-browsing">
+    <h2 id="h-browsing"><span class="n">07</span>Browsing</h2>
+    <div class="body">
+      <label class="switch-row">
+        <span><span class="label">Picture in picture</span><span class="sub">Pop out playing videos when switching tabs</span></span>
+        <input id="pipAuto" type="checkbox" role="switch" class="switch">
+      </label>
+      <label class="switch-row">
+        <span><span class="label">Check spelling</span></span>
+        <input id="spellOn" type="checkbox" role="switch" class="switch">
+      </label>
+      <p class="status" id="st-browsing" aria-live="polite"></p>
+    </div>
+  </section>
+
   <section id="s-blocking" aria-labelledby="h-blocking">
-    <h2 id="h-blocking"><span class="n">07</span>Blocking</h2>
+    <h2 id="h-blocking"><span class="n">08</span>Blocking</h2>
     <div class="body">
       <label class="switch-row">
         <span><span class="label">Block ads and trackers</span></span>
         <input id="blockOn" type="checkbox" role="switch" class="switch">
       </label>
+      <h3>Filter lists</h3>
+      <ul id="filterLists" class="rows"></ul>
+      <div class="actions"><button id="listsUpdate" class="btn small" type="button">Update now</button><span id="listsWhen" class="sub mono"></span></div>
       <h3>Exceptions</h3>
       <ul id="exceptions" class="rows"></ul>
       <p id="noExceptions" class="empty" hidden>No exceptions</p>
@@ -167,7 +185,7 @@
   </section>
 
   <section id="s-permissions" aria-labelledby="h-permissions">
-    <h2 id="h-permissions"><span class="n">08</span>Site permissions</h2>
+    <h2 id="h-permissions"><span class="n">09</span>Site permissions</h2>
     <div class="body">
       <ul id="perms" class="rows"></ul>
       <p id="noPerms" class="empty" hidden>No saved permissions</p>
@@ -176,7 +194,7 @@
   </section>
 
   <section id="s-ai" aria-labelledby="h-ai">
-    <h2 id="h-ai"><span class="n">09</span>AI</h2>
+    <h2 id="h-ai"><span class="n">10</span>AI</h2>
     <div class="body">
       <div class="moderow">
         <div id="modeSeg" class="seg" role="radiogroup" aria-label="AI mode">
@@ -218,7 +236,7 @@
   </section>
 
   <section id="s-spending" aria-labelledby="h-spending">
-    <h2 id="h-spending"><span class="n">10</span>Spending</h2>
+    <h2 id="h-spending"><span class="n">11</span>Spending</h2>
     <div class="body">
       <p class="sub">USD · 0 = No cap · Shared</p>
       <form id="capsForm" class="grid caps">
@@ -247,7 +265,7 @@
   </section>
 
   <section id="s-usage" aria-labelledby="h-usage">
-    <h2 id="h-usage"><span class="n">11</span>Plans &amp; usage</h2>
+    <h2 id="h-usage"><span class="n">12</span>Plans &amp; usage</h2>
     <div class="body">
       <ul id="plans" class="rows"></ul>
       <p id="noPlans" class="empty" hidden>No plans</p>
@@ -272,7 +290,7 @@
   </section>
 
   <section id="s-chat" aria-labelledby="h-chat">
-    <h2 id="h-chat"><span class="n">12</span>Chat</h2>
+    <h2 id="h-chat"><span class="n">13</span>Chat</h2>
     <div class="body">
       <div id="retention" class="choices" role="radiogroup" aria-labelledby="h-chat"></div>
       <p class="status" id="st-chat" aria-live="polite"></p>
@@ -280,7 +298,7 @@
   </section>
 
   <section id="s-ghost" aria-labelledby="h-ghost">
-    <h2 id="h-ghost"><span class="n">13</span>Ghost tabs</h2>
+    <h2 id="h-ghost"><span class="n">14</span>Ghost tabs</h2>
     <div class="body">
       <div class="inline">
         <label class="k" for="ghostCap">At most</label>
@@ -294,7 +312,7 @@
   </section>
 
   <section id="s-vault" aria-labelledby="h-vault">
-    <h2 id="h-vault"><span class="n">14</span>Passwords</h2>
+    <h2 id="h-vault"><span class="n">15</span>Passwords</h2>
     <div class="body">
       <label class="switch-row">
         <span><span class="label">Offer to save logins</span></span>
@@ -312,7 +330,7 @@
   </section>
 
   <section id="s-import" aria-labelledby="h-import">
-    <h2 id="h-import"><span class="n">15</span>Bookmarks &amp; import</h2>
+    <h2 id="h-import"><span class="n">16</span>Bookmarks &amp; import</h2>
     <div class="body">
       <label class="switch-row">
         <span><span class="label">Show bookmarks bar</span></span>
@@ -325,7 +343,7 @@
   </section>
 
   <section id="s-agents" aria-labelledby="h-agents">
-    <h2 id="h-agents"><span class="n">16</span>Outside agents</h2>
+    <h2 id="h-agents"><span class="n">17</span>Outside agents</h2>
     <div class="body">
       <ul id="agents" class="rows"></ul>
       <p id="noAgents" class="empty" hidden>No approved agents</p>
@@ -336,7 +354,7 @@
   </section>
 
   <section id="s-clear" aria-labelledby="h-clear">
-    <h2 id="h-clear"><span class="n">17</span>Clear browsing data</h2>
+    <h2 id="h-clear"><span class="n">18</span>Clear browsing data</h2>
     <div class="body">
       <div class="checks">
         <label><input type="checkbox" id="cHistory" checked><span>History</span></label>
@@ -357,7 +375,7 @@
   </section>
 
   <section id="s-widgets" aria-labelledby="h-widgets">
-    <h2 id="h-widgets"><span class="n">18</span>Dashboards &amp; widgets</h2>
+    <h2 id="h-widgets"><span class="n">19</span>Dashboards &amp; widgets</h2>
     <div class="body">
       <div id="widgetDefaults" class="widget-defaults"></div>
       <p id="widgetStatus" class="note" role="status"></p>
@@ -365,9 +383,9 @@
     </div>
   </section>
 
-<section id="s-skills" aria-labelledby="h-skills"><h2 id="h-skills"><span class="n">19</span>Skills</h2><div class="body"><div id="skillList"></div><p id="skillStatus" class="status" role="status"></p></div></section>
+<section id="s-skills" aria-labelledby="h-skills"><h2 id="h-skills"><span class="n">20</span>Skills</h2><div class="body"><div id="skillList"></div><p id="skillStatus" class="status" role="status"></p></div></section>
   <section id="s-about" aria-labelledby="h-about">
-    <h2 id="h-about"><span class="n">20</span>About</h2>
+    <h2 id="h-about"><span class="n">21</span>About</h2>
     <div class="body">
       <dl id="about" class="about mono"></dl>
     </div>

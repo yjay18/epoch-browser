@@ -1,4 +1,4 @@
-# Dot browser (pass 5d)
+# Dot browser (pass D1)
 
 A small desktop web browser whose home screen is the dot-art road scene (`../road.html`). It is built on
 Electron, which packages Chromium (Google Chrome's engine) inside a desktop app. The top bar has two rows: the
@@ -33,8 +33,13 @@ vertical tabs and automatic theme rules. Settings › Plugins loads unpacked fol
 previews code changes and restores versions. The library is shared, while enabled flags, edits and settings belong
 to each profile. No marketplace or network installs. The original road and car files are untouched.
 
+Pass D1 adds the everyday parts people expect from a daily browser: **picture in picture** (a playing video pops
+out into a small always-on-top window, by hand or by itself when you switch tabs), **incognito windows** that keep
+nothing, **split view** (two tabs side by side), **PDFs** in the tab with **print** and **save as PDF**, **spelling**
+suggestions in web forms, and a full **ad and tracker blocker** built on the filter lists other browsers use.
+
 How the pieces fit, what each file owns and the full message contract are in `ARCHITECTURE.md` (section 14 for
-pass 3, section 16 for pass 4, section 17 for pass 4.5, section 18 for pass 4.6, section 19 for pass 5a, section 20 for pass 5b, section 21 for pass 5c, section 24 for the street start page).
+pass 3, section 16 for pass 4, section 17 for pass 4.5, section 18 for pass 4.6, section 19 for pass 5a, section 20 for pass 5b, section 21 for pass 5c, section 24 for the street start page, section 25 for pass D1).
 
 ## Skills and the lab
 
@@ -223,8 +228,9 @@ page content, and never the settings page. If the file is missing or damaged, th
   to the next match, Shift+Enter to the previous one, Esc closes it.
 - **Zoom.** ⌘+ ⌘- ⌘0. The zoom is remembered per site; a `110%` badge appears at the right of the bar, and clicking it
   resets to 100 %.
-- **Right-click menu.** Open link in new tab, copy link, save image (asks first, like any download), copy, paste
-  and inspect element, showing only what applies.
+- **Right-click menu.** Spelling suggestions on a misspelled word, open link in new tab, copy link, save image (asks
+  first, like any download), copy, paste, picture in picture on a video, print, save as PDF and inspect element,
+  showing only what applies.
 - **Reopen a closed tab.** ⌘⇧T, up to the last 25, in the space it came from.
 - **Developer tools.** ⌘⌥I opens them for the page in their own window (never for the bar itself).
 - **Error pages.** A page that cannot load shows a calm dot-style page that says why: offline, the address could
@@ -254,18 +260,85 @@ page content, and never the settings page. If the file is missing or damaged, th
   when it is on screen, not while it waits behind another.
 - **Client certificates.** A site asking for an identity certificate never gets one: Dot answers with none.
 
-## Tracker blocking
+## Ad and tracker blocking
 
-A bundled list of about 300 ad and tracker hosts (in `data/blocklist.txt`, never fetched from the network) is
-blocked on every page. A site's own requests are never blocked, and the list leaves out content networks, sign-in,
-payment and captcha hosts. The bar shows `⦸ 12` when something was blocked on the page; clicking it, or
-`/block`, turns blocking off for that site (and reloads); again turns it back on. Settings can switch blocking off
-everywhere and list the exceptions; while it is off everywhere, `/block` says so instead of changing anything.
+Dot blocks ads and trackers with Ghostery's open-source engine (`@ghostery/adblocker-electron`, the one library
+added in pass D1) and the same filter lists uBlock Origin uses: EasyList, EasyPrivacy and four uBlock lists (filters,
+privacy, unbreak, quick fixes), plus Dot's own list of about 300 tracker hosts (`data/blocklist.txt`). The lists ship
+inside the app (`adblock-lists/`), so blocking works offline from the first start. While Dot is open it checks every
+hour and fetches fresh lists once they are a week old (https only, no cookies sent, from the lists' own servers);
+the result is kept once for the whole install in `Shared/adblock/`, shared by every profile. Any failed update keeps
+the lists you have and tries again six hours later. **Settings › Blocking › Update now** fetches them at once.
+
+- **What is blocked.** Requests the lists name, in every profile and in incognito windows. A page itself is never
+  blocked, and neither is anything on a sign-in, single sign-on, captcha or payment page or host (Google, Apple and
+  Microsoft sign-in, GitHub's sign-in pages, Okta, Auth0, reCAPTCHA, hCaptcha, Cloudflare's challenge, Stripe,
+  PayPal, Braintree, Adyen, Klarna), so blocking never breaks a login. The lists now also decide about a site's own
+  requests (before pass D1, a site's own requests were never blocked).
+- **Leftover ad boxes are hidden.** When a page loads, Dot adds the lists' hiding rules for it (each one is only ever
+  `display: none`). The lists' scripts and restyling rules are never used, so list text can never run code in a page
+  or read what you type through crafted styles.
+- **The shield.** Every web page shows `⦸` in the bar, with the count when something was blocked (`⦸ 12`) and
+  `⦸ off` where blocking is off. Click it for the count, **Don't block on this site** (the page reloads with nothing
+  blocked) and when the lists were last updated. `/block` flips the same switch. Settings can turn blocking off
+  everywhere and lists the exceptions; exceptions belong to each profile.
+- **Refreshing the shipped lists** before a release is by hand: `node blocker.js --refresh-shipped` (the network).
+  EasyList and EasyPrivacy are licensed GPLv3 or CC BY-SA 3.0, the uBlock lists GPLv3; they ship as data with their
+  headers intact.
+
+## Picture in picture
+
+When the tab you are on plays a video, a small picture-in-picture button appears at the right of the bar. Click it
+(or `/pip`, or right-click the video) and the video floats in Chromium's own always-on-top window, with play and pause
+and a button back to the tab; the tab shows the same small mark in the strip. Click again to bring it back.
+
+**Automatic:** switch away from a tab whose video is playing (another tab, another space, ⌘T) and the video pops out
+by itself; come back and it returns to the page. A video you popped out by hand stays out when you come back, as in
+Chrome. Settings › Browsing › **Picture in picture** turns the automatic part off (per profile). Only one video floats
+at a time. It works with any `<video>` on a page, including one inside an embedded frame from another site (the
+players of YouTube, Vimeo and Twitch are built on one; the tests use local fixture pages only).
+Sites that use the newer Document Picture-in-Picture (a whole small page, as video-call sites do) can use it
+themselves; Dot's own button always pops out the video.
+
+## Incognito windows
+
+**New incognito window** (the app menu, the profile badge's menu or `/incognito`) opens a window with a dark violet
+tint over the bar and `incognito` where the profile name was. One per profile: asking again brings it forward.
+
+- **Nothing is kept.** Its cookies, cache and site data live in memory only, and closing the window wipes them. It
+  records no history, no session to restore, no suggestions, no chats; nothing of it is written to disk.
+- **Downloads** still go to your Downloads folder, as in Chrome. **Bookmarks** you make there go to your profile.
+- **AI is off** in an incognito window: the agent, chat, ghost tabs and AI dashboards say "AI is off in this
+  window". The badge menu's **AI in this window** turns it on for that window until it closes. Outside agents never
+  reach it.
+- Your look, start page and art, ad blocking and spelling work as usual (spelling without **Add to dictionary**).
+  Settings opens in your profile's own window. Anything that would change your profile from there (keys, logins,
+  plugins, profiles, spaces, clearing data, the downloads folder) is refused with "not in an incognito window".
+
+## Split view
+
+Two tabs side by side in one window: `/split` splits the current tab with the one you used last (`/split 3` or
+`/split github` picks one), or right-click a tab › **Split with…**. The bar, back and forward, find, zoom, `/block`,
+print and picture in picture all act on the side you last clicked in; a thin accent line under the bar marks it. Drag
+the divider to resize (double-click puts it back in the middle); each side keeps at least 240 px. The tab's
+right-click menu also has **Swap sides** and **Leave split**. Closing one side lets the other fill the window. The
+pair shows as one joined group in the strip, works with vertical tabs, the bottom bar and the chat panel, and comes
+back after a relaunch.
+
+## PDFs, printing and spelling
+
+- **PDFs** open in Chromium's built-in viewer inside the tab, at their own address and in history. A PDF the site
+  sends as a download still asks first, like any download.
+- **Print** (⌘P, `/print` or the right-click menu) opens the macOS print dialog for the page. **Save as PDF…** (the
+  Page menu, `/pdf` or the right-click menu) asks where to save, in Downloads by default, named after the page.
+- **Spelling** in web forms uses macOS's own spellchecker: right-click an underlined word for up to five suggestions
+  and **Add to dictionary**. Settings › Browsing › **Check spelling** turns it off.
 
 ## Settings
 
 `/settings` (or the app menu's Page → Settings) opens `dot://settings` in a tab. Its sections: the search engine
-(DuckDuckGo, Google, Brave, Kagi or your own https URL with `%s`), the downloads folder, blocking and its exceptions,
+(DuckDuckGo, Google, Brave, Kagi or your own https URL with `%s`), the downloads folder, **browsing** (automatic picture
+in picture, check spelling), blocking with its filter lists and exceptions,
 site permissions, **AI** (free or paid, the default model, and one row per provider with its key, an optional expiry
 date, its model list with prices and a refresh button), **spending caps**, **plans & usage**, **chat** (how long chats
 are kept), **ghost tabs**, **passwords** (the login vault), **bookmarks & import**, **outside agents**, clearing
@@ -491,7 +564,11 @@ closes.
 | `/pause`, `/see` | take over from every running agent task of this profile (see below) |
 | `/history [words]` | this space's history, or search it |
 | `/downloads` | this run's downloads |
-| `/block` | turn tracker blocking off or on for this site |
+| `/block` | turn ad and tracker blocking off or on for this site |
+| `/pip` | pop this tab's video out into picture in picture, or bring it back |
+| `/split [tab]` | split this tab with another (`/split 3`, `/split github`; none: the one you used last) |
+| `/print`, `/pdf` | print this page, or save it as a PDF |
+| `/incognito` | open this profile's incognito window |
 | `/settings` | open the settings page |
 | `/model [provider [model]]` | show or choose the AI provider and model |
 | `/usage` | what Dot has spent: today, this month, this session, by provider and feature |
@@ -535,7 +612,7 @@ safe choice, close find, put the address back in a bar you were typing in, close
 running agent, close the agent panel, leave the focused field.
 
 **Keyboard:** ⌘T new tab, ⌘W close tab, ⌘⇧T reopen closed tab, ⌘L select the address, ⌘R reload, ⌘F find,
-⌘D bookmark, ⌘+ ⌘- ⌘0 zoom, ⌘⌥I developer tools. No others.
+⌘D bookmark, ⌘P print, ⌘+ ⌘- ⌘0 zoom, ⌘⌥I developer tools. No others.
 
 The bar takes URLs, `localhost:4173`, bare domains such as `example.com`, or search words (the engine
 from settings). Only http, https and files inside this project folder can open.
@@ -546,7 +623,7 @@ from settings). Only http, https and files inside this project folder can open.
 npm run check            # plain Node, no Electron: every module's own self-check
 npm run smoke            # boots the real app hidden; prints one JSON line, exit 0 = pass
 npm run e2e              # end-to-end checks through the real IPC, shell UI, pages and agent loop (hidden window)
-npm run shot -- <dir>    # 68 screenshots into <dir>
+npm run shot -- <dir>    # 75 screenshots into <dir>
 npm run dist             # the Mac app and disk image (see above)
 ```
 
@@ -604,12 +681,54 @@ npm run dist             # the Mac app and disk image (see above)
   plans & usage with a plan-covered spend). It runs from `app/`, so pass an absolute `<dir>`. The screenshots are drawn offscreen at 2x, so
   no window appears; macOS draws the traffic lights itself, so their space shows empty.
 
+- The pass-D1 part (`test/e2eD1.js`) runs every new feature hidden, on throwaway data and local servers only, with
+  fakes for every real OS surface: picture in picture marks the video instead of opening a floating window, the
+  print dialog, save panel and macOS dictionary only record. It covers picture in picture (the button, `/pip`, auto on
+  a tab switch and back, a manual one staying, auto off, `disablePictureInPicture`, a video in a cross-origin frame,
+  one at a time, leaving the page, the context menu, auto in a split); ad blocking (the shipped lists loading, a
+  fake-clock update fetching fixture lists from 127.0.0.1 only, the cache, a third-party tracker blocked and counted,
+  hidden ad boxes, no list styles or `url()` in a page, sign-in and payment hosts never blocked, the shield menu and
+  Don't block on this site, a per-site unhide rule, a damaged cache falling back to the shipped lists in the relaunch
+  child); incognito (the window and its look, an in-memory partition, cookies not crossing either way, no history,
+  AI off until turned on for the window, refused write channels, bookmarks to the parent, a download, the wipe on
+  close, a fresh window after, the data folder's file tree unchanged and no file holding the incognito host, cookie or
+  ids); split view (bounds of both panes and the divider with the top bar, vertical tabs, the bottom bar and the chat
+  dock, focus by a click, zoom, `/block` and print on the focused side, swap, the divider's IPC and a real pointer
+  drag, the tab menu, `/split`, close a side, survival across a relaunch); PDFs and print (the viewer inline, an
+  attachment PDF asking, `/print`, `/pdf` writing a `%PDF-` file, non-printable pages, ⌘P on the menu); spelling
+  (the setting, suggestions, Add to dictionary, none in incognito). Seven new screenshot scenes bring `--shot` to
+  **75 PNGs**: the picture-in-picture button, the shield menu, a split with its focus mark, a PDF in a tab, a
+  misspelling in a form, the incognito window and Settings › Browsing.
+
 The pass-5a Electron additions (`test/e2e5a.js`) are written for the main session to run outside the builder sandbox:
 plugin validation and isolation, watched edits, all themed surfaces, layouts, transition skip/crash/timeout and mixing,
 automatic themes, fake-provider AI edits, code previews, versions, profiles and Trash. Six new screenshot scenes bring
 `--shot` to **42 PNGs**. Plain-Node checks do not prove native rendering or visual quality.
 
 ## Known gaps for the next pass
+
+Pass D1:
+
+- **Picture in picture was never opened for real in a test** (the rules forbid a floating window there). Not seen by
+  a person yet: auto picture in picture from a tab being hidden, the floating window's back-to-tab button, and a
+  site's own Document Picture-in-Picture window (Dot's pop-up rule might open it as a tab). DRM video never gets
+  picture in picture (stock Electron has no Widevine, so such sites do not play at all), a video drawn into a canvas
+  has no video to pop out, and auto picture in picture does not react to hiding or minimising the window.
+- **The real print dialog, save panel and Add to dictionary never ran in a test.** Save as PDF from the menu or the
+  right-click menu shows no "saved" line (only `/pdf` does). Print and Save as PDF show on every right-click of a page;
+  Chrome hides them on links and in text fields.
+- **Ad blocking runs no list scripts and no restyling,** and ignores `$csp`, `$removeparam` and `$popup`, so many
+  YouTube and anti-adblock ads still show. Ad boxes are hidden only in the top page, not inside frames or ghost tabs.
+  A list rule written as `||host/path` misses an address with an explicit port. The weekly fetch ignores system proxy
+  settings. The shipped lists add about 6.5 MB to the app.
+- **Incognito:** one window per profile; spend updates do not reach its bar live; a look change is refused there
+  (it would be saved into the profile); the 30-second automatic theme switch skips it when its profile's window is
+  closed; a wiped in-memory session object stays until Dot quits; Electron writes tiny headers (no page data) under
+  `Code Cache` and `Session Storage` for Dot's own bar views. There is no password autofill for you yet, only the
+  agent's `login`, so "saved logins may be filled" means that path, with AI on.
+- **Split view** pairs two tabs of one space only. A dashboard on the unfocused side loses its background; the
+  start-page transition and a ghost peek cover only the focused side. Hidden test windows draw no frames, so the
+  divider's drag is tested in an offscreen view; the focused divider also takes ← → (5 % steps).
 
 Pass 5c:
 
@@ -727,8 +846,6 @@ Earlier passes:
 - **Location, camera, microphone and screen sharing are untested end to end.** In the unsigned dev build a
   location request never reached the app (macOS holds it back), and allowing the others would touch real devices.
   Notifications stand in for them in e2e.
-- **The blocked badge cannot say "blocking is off here".** Nothing tells the bar whether the current site is an
-  exception, so `⦸` only appears when something was actually blocked.
 - **Small downloads finish while the card is up.** A file whose whole body arrives with the first response is
   already complete when the card shows; it waits in the private staging folder and is only moved on "save".
 - **After a failed retry on a new tab's error page,** "go back" can show although there is nowhere to go (the
@@ -756,5 +873,5 @@ Earlier passes:
 - **The start page has no Content-Security-Policy** (a browser rule that limits what a page may load). The shell,
   settings and error pages have strict ones, but `road.html` is outside this folder and was not changed.
 - **Out of scope:** your own spaces, sync (of chats, keys or the vault), extensions, a password generator, card
-  autofill, Firefox or Safari import, cookie import, printing, more than one window or chat panel, tab dragging,
+  autofill, Firefox or Safari import, cookie import, more than one window or chat panel, tab dragging,
   auto-update, signing and notarization, other platforms.

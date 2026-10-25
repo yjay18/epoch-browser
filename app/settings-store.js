@@ -203,6 +203,7 @@ function create(c = {}) {
     set(key, value) {
       const [k, f] = split(key);
       if (f != null) return has(k, f) ? inst.set(k, { ...cur(k), [f]: value }) : { ok: false, error: 'bad-input', message: 'unknown setting' };
+      if (SHARED_KEYS.includes(key) && P && P.incognito) return { ok: false, error: 'incognito', message: 'not in an incognito window' }; // pass D1: browser-wide, on disk
       if (SHARED_KEYS.includes(key)) return shared.set(key, value);
       const r = validate(key, value, true, values[key]);
       if (!r.ok) return r;

@@ -288,10 +288,13 @@ function createManager(o) {
   /** @returns {string} */
   function currentSpace() { return current; }
 
-  function place(view) {
+  /** The content frame: below (or above) the bar, right of the vertical rail, left of the chat dock. */
+  function frame() {
     const [width, height] = opts.win.getContentSize();
-    view.setBounds({ x: insetLeft, y: bottomBar ? 0 : opts.barHeight, width: Math.max(0, width - insetRight - insetLeft), height: Math.max(0, height - opts.barHeight) });
+    return { x: insetLeft, y: bottomBar ? 0 : opts.barHeight, width: Math.max(0, width - insetRight - insetLeft), height: Math.max(0, height - opts.barHeight) };
   }
+  /** A tab fills the frame, or its pane of a split (25.5). */
+  function place(t) { const s = pairs.get(t.id); t.view.setBounds(s ? panes(s)[s.left === t.id ? 'left' : 'right'] : frame()); }
   /** The bar's height (89, or 117 with the bookmarks bar) and the side panel's width; call layout() after. */
   function setFrame({ barHeight, right, left, bottom } = {}) {
     if (Number.isInteger(barHeight) && barHeight > 0) opts.barHeight = barHeight;
@@ -301,7 +304,7 @@ function createManager(o) {
   }
 
   /** Tabs fill everything below the bar. Call on window resize. */
-  function layout() { for (const t of tabs.values()) place(t.view); }
+  function layout() { for (const t of tabs.values()) place(t); syncSplit(); }
 
   /** Starts a load. The returned promise is also pre-caught, so callers that do not await it never leak a rejection. */
   function load(t, url) {
@@ -380,7 +383,8 @@ function createManager(o) {
         defaultId: 1, cancelId: 1, message: `Leave ${hostOf(wc.getURL())}?`, detail: 'Changes you made may not be saved.' }) === 0;
       if (leave) e.preventDefault();
     });
-    on('input-event', (_e, i) => { if (GESTURES.has(i.type)) t.gestureAt = Date.now(); });
+    on('input-event', (_e, i) => { if (GESTURES.has(i.type)) { t.gestureAt = Date.now(); focusSide(t); } });
+    on('focus', () => focusSide(t)); // pass D1 (25.5): a click or key in the other side of a split makes it the focused one
     // window.open and target=_blank: a real tab that keeps its opener (sign-in and payment pop-ups need it), at most one
     // per click or key press in the page, in the opener's space. Never from internal pages, never to settings or a file.
     wc.setWindowOpenHandler(({ url, disposition }) => {
@@ -438,7 +442,7 @@ function createManager(o) {
     view.setVisible(false);
     opts.win.contentView.addChildView(view);
     opts.raiseShell(); // the shell view must stay the topmost child
-    place(view);
+    place(t);
     if ((adopt || guest) && !internal) view.setBackgroundColor('#ffffff');
     else if (lazy && !act) t.lazy = true; // session restore: loads on first activate
     else load(t, url);
@@ -456,7 +460,7 @@ function createManager(o) {
     t.plugin = plugin; t.backgroundId = plugin?.id || null;
     t.view = plugin ? plugin.view : new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, ...tabPrefs(), session: sp.sessionFor(t.space), sandbox: true, contextIsolation: true, nodeIntegration: false } });
     require('./profiles').tag(t.view.webContents, opts.profile);
-    wire(t); opts.win.contentView.addChildView(t.view); place(t.view); t.view.setVisible(t.id === active); opts.raiseShell();
+    wire(t); opts.win.contentView.addChildView(t.view); place(t); t.view.setVisible(visibleIds().includes(t.id)); opts.raiseShell();
     t.lazy=false;t.pending=url;
     if(history && !plugin && t.view.webContents.navigationHistory.restore) { const restored=t.view.webContents; restored.navigationHistory.restore(history).catch(()=>{if(t.view.webContents===restored&&!restored.isDestroyed())load(t,url);}); }
     else load(t, home && !plugin ? pathToFileURL(path.join(P.PAGES_DIR, 'start.html')).href : url); emit();
@@ -476,13 +480,14 @@ function createManager(o) {
     const t = tabs.get(id);
     if (!t) return false;
     if (!quiet && opts.onClosed && alive(t)) { try { opts.onClosed({ url: stateOf(t).url, space: t.space }); } catch {} }
+    const was = visibleIds(), s = dropPair(id); // a split side closing: the other side fills the frame (25.5)
     const sib = inSpace(t.space), i = sib.indexOf(t);
     tabs.delete(id);
     if (lastActive.get(t.space) === id) lastActive.delete(t.space);
     opts.win.contentView.removeChildView(t.view);
     if (t.plugin) t.plugin.close(); else t.view.webContents.close();
-    if (active !== id) { emit(); return true; }
-    const next = sib[i + 1] || sib[i - 1];
+    if (active !== id) { if (s) showOnly(was); emit(); return true; }
+    const next = (s && tabs.get(s.left === id ? s.right : s.left)) || sib[i + 1] || sib[i - 1];
     if (next) activate(next.id);
     else { active = null; create({ space: t.space }); }
     return true;
@@ -497,7 +502,7 @@ function createManager(o) {
   function detach(id) {
     const t = tabs.get(id);
     if (!t || t.internal || !alive(t)) return null;
-    const sib = inSpace(t.space), i = sib.indexOf(t), wc = t.view.webContents;
+    const was = visibleIds(), s = dropPair(id), sib = inSpace(t.space), i = sib.indexOf(t), wc = t.view.webContents;
     tabs.delete(id);
     if (lastActive.get(t.space) === id) lastActive.delete(t.space);
     if (lastWeb.get(t.space) === id) lastWeb.delete(t.space);
@@ -507,10 +512,10 @@ function createManager(o) {
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     t.view.setVisible(false);
     if (active === id) {
-      const next = sib[i + 1] || sib[i - 1];
+      const next = (s && tabs.get(s.left === id ? s.right : s.left)) || sib[i + 1] || sib[i - 1];
       if (next) activate(next.id);
       else { active = null; create({ space: t.space }); }
-    } else emit();
+    } else { if (s) showOnly(was); emit(); }
     return t.view;
   }
 
@@ -521,21 +526,27 @@ function createManager(o) {
     const previous = current, wasVisible = visibleIds();
     active = id;
     current = t.space;
+    t.seenAt = ++seen;
     if (previous !== current && opts.onSpaceChange) opts.onSpaceChange(sp.labelOf(previous) || previous, sp.labelOf(current) || current);
     lastActive.set(t.space, id);
     if (!t.internal) lastWeb.set(t.space, id);
-    if (t.lazy) load(t, t.pending);
-    const shown = visibleIds();
-    // pass D1 (25.2): tabs that stop being visible hear it before their view hides (auto picture in picture)
-    if (opts.onDeactivate) for (const x of wasVisible) if (!shown.includes(x) && tabs.has(x)) { try { opts.onDeactivate(x); } catch {} }
-    for (const x of tabs.values()) x.view.setVisible(shown.includes(x.id));
+    showOnly(wasVisible);
     t.view.webContents.focus();
     opts.onActive(id);
     emit();
     return true;
   }
-  /** The tabs on screen: the active one, plus its split partner (SPLIT). */
-  function visibleIds() { return active == null ? [] : [active]; }
+  /** The tabs on screen: the active one, plus its split partner (25.5). */
+  function visibleIds() { const s = shownPair(); return s ? [s.left, s.right] : active == null ? [] : [active]; }
+  /** Shows exactly visibleIds() (a restored tab loads when first shown); tabs that stop showing hear it first. */
+  function showOnly(wasVisible) {
+    const shown = visibleIds();
+    for (const x of shown) { const v = tabs.get(x); if (v && v.lazy) load(v, v.pending); }
+    // pass D1 (25.2): tabs that stop being visible hear it before their view hides (auto picture in picture)
+    if (opts.onDeactivate) for (const x of wasVisible) if (!shown.includes(x) && tabs.has(x)) { try { opts.onDeactivate(x); } catch {} }
+    for (const x of tabs.values()) x.view.setVisible(shown.includes(x.id));
+    syncSplit();
+  }
 
   /** pass D1 (25.2): event-driven TabState fields (video, pip); anything else is ignored. @returns {boolean} false if unknown */
   function setMeta(id, patch) {
@@ -547,23 +558,150 @@ function createManager(o) {
     return true;
   }
 
-  // ---- split view (pass D1, ARCHITECTURE.md 25.5): the SPLIT builder fills these in; stubs until then ----
-  const SPLIT_NOT_BUILT = { ok: false, error: 'internal', message: 'split view is coming in pass D1' };
-  /** a = left, b = right. @returns {{ok:true, left:number, right:number}|{ok:false, error:string, message?:string}} */
-  function split(_a, _b, _o = {}) { return SPLIT_NOT_BUILT; }
-  /** Take a member (and its partner) out of the split; both tabs stay. @returns {boolean} */
-  function unsplit(_id) { return false; }
-  function swapSplit(_id) { return false; }
-  /** @returns {number|null} the clamped ratio */
-  function setSplitRatio(_id, _r) { return null; }
+  // ---- split view (pass D1, ARCHITECTURE.md 25.5): two tabs of one space side by side; `active` is the focused side ----
+  const SPLIT_GAP = 6, MIN_PANE = 240;
+  const pairs = new Map(); // tab id -> its pair {left, right, ratio}; both members map to the same object
+  let splitter = null, dragging = false, lastSplit = 'null', seen = 0;
+  /** 0.2–0.8, and neither pane under 240 px of `avail` when that fits (else the middle). */
+  const clampRatio = (r, avail) => {
+    const lo = Math.max(0.2, MIN_PANE / avail), hi = Math.min(0.8, 1 - MIN_PANE / avail);
+    return lo > hi ? 0.5 : Math.round(Math.min(hi, Math.max(lo, r)) * 1000) / 1000;
+  };
+  const avail = () => Math.max(0, frame().width - SPLIT_GAP);
+  /** The pair's two panes and the gap between them (the splitter), in window pixels. */
+  function panes(s) {
+    const f = frame(), a = Math.max(0, f.width - SPLIT_GAP), gap = f.width - a, lw = Math.round(a * clampRatio(s.ratio, a));
+    return { left: { ...f, width: lw }, gap: { ...f, x: f.x + lw, width: gap }, right: { ...f, x: f.x + lw + gap, width: a - lw } };
+  }
+  /** The split on screen: the active tab's pair, if it has one. */
+  const shownPair = () => (active != null && pairs.get(active)) || null;
+  /** Ends the pair holding id (both tabs stay, each placed to fill the frame). @returns {object|null} the old pair */
+  function dropPair(id) {
+    const s = pairs.get(id);
+    if (!s) return null;
+    pairs.delete(s.left); pairs.delete(s.right);
+    for (const x of [s.left, s.right]) { const t = tabs.get(x); if (t) place(t); }
+    return s;
+  }
+  /** Moves tab x to just after tab y in the strip (Map insertion order is tab order). */
+  function moveAfter(x, y) {
+    const tx = tabs.get(x), all = [...tabs.values()].filter(t => t !== tx);
+    all.splice(all.indexOf(tabs.get(y)) + 1, 0, tx);
+    tabs.clear();
+    for (const t of all) tabs.set(t.id, t);
+  }
+  /** a = left, b = right; either may already be in a split (it re-pairs). focus defaults to the active one of the two,
+   *  else left. activate:false (session restore) pairs them without showing them, unless one is on screen already.
+   *  @returns {{ok:true, left:number, right:number}|{ok:false, error:string, message?:string}} */
+  function split(a, b, { ratio = 0.5, focus, activate: act = true } = {}) {
+    const ta = tabs.get(a), tb = tabs.get(b);
+    if (!ta || !tb || !alive(ta) || !alive(tb)) return { ok: false, error: 'no-tab', message: 'that tab is gone' };
+    if (a === b || ta.space !== tb.space) return { ok: false, error: 'bad-input', message: 'pick two tabs of one space' };
+    const was = visibleIds();
+    dropPair(a); dropPair(b);
+    const s = { left: a, right: b, ratio: clampRatio(typeof ratio === 'number' && Number.isFinite(ratio) ? ratio : 0.5, avail()) };
+    pairs.set(a, s); pairs.set(b, s);
+    moveAfter(b, a);
+    place(ta); place(tb);
+    if (act) activate(focus === 'right' ? b : focus === 'left' ? a : active === b ? b : a);
+    else { showOnly(was); emit(); }
+    return { ok: true, left: a, right: b };
+  }
+  /** Ends id's split, both tabs stay; id goes out of view and the other side fills the frame. @returns {boolean} */
+  function unsplit(id) {
+    const s = pairs.get(id);
+    if (!s) return false;
+    const was = visibleIds(), other = s.left === id ? s.right : s.left;
+    dropPair(id);
+    if (active === id && was.includes(other)) activate(other);
+    else { showOnly(was); emit(); }
+    return true;
+  }
+  /** The two sides change places (the divider stays where it is). @returns {boolean} */
+  function swapSplit(id) {
+    const s = pairs.get(id);
+    if (!s) return false;
+    [s.left, s.right] = [s.right, s.left];
+    moveAfter(s.right, s.left);
+    for (const x of [s.left, s.right]) place(tabs.get(x));
+    syncSplit(); emit();
+    return true;
+  }
+  /** @returns {number|null} the clamped ratio, null when id is in no split or r is not a number */
+  function setSplitRatio(id, r) {
+    const s = pairs.get(id);
+    if (!s || typeof r !== 'number' || !Number.isFinite(r)) return null;
+    s.ratio = clampRatio(r, avail());
+    for (const x of [s.left, s.right]) place(tabs.get(x));
+    syncSplit(); emitSoon(); // a drag sends many: the tab list (and the session save) hears the last one
+    return s.ratio;
+  }
   /** @returns {{left:number, right:number, ratio:number}|null} */
-  function splitOf(_id) { return null; }
+  function splitOf(id) { const s = pairs.get(id); return s ? { left: s.left, right: s.right, ratio: s.ratio } : null; }
   /** TabState.split for a member: {with, side, ratio} */
   function splitState(id) { const s = splitOf(id); return s ? { with: s.left === id ? s.right : s.left, side: s.left === id ? 'left' : 'right', ratio: s.ratio } : undefined; }
-  /** The splitter view covers the content frame while dragging. @returns {boolean} */
-  function splitDrag(_on) { return false; }
+  /** The splitter view covers the content frame while dragging (so its ratio is clientX / innerWidth). @returns {boolean} */
+  function splitDrag(on) {
+    if (on && !shownPair()) return false;
+    const was = dragging;
+    dragging = !!on;
+    if (on) { opts.win.contentView.addChildView(splitterView()); opts.raiseShell(); } // above both panes, below the bar
+    else if (was) { const t = tabs.get(active); if (t && alive(t)) t.view.webContents.focus(); } // keys go back to the focused side
+    syncSplit();
+    return true;
+  }
   /** True for this window's splitter view (main.handle counts it as a shell sender). */
-  function isSplitter(_wc) { return false; }
+  function isSplitter(wc) { return !!wc && !!splitter && !splitter.webContents.isDestroyed() && wc === splitter.webContents; }
+  /** The other side of the split on screen got a click, a key or focus: it becomes the focused (active) side. */
+  function focusSide(t) { if (active !== t.id && tabs.get(t.id) === t && visibleIds().includes(t.id)) activate(t.id); }
+  /** The current space's most recently shown tab outside `exclude`, else its first one. @returns {number|null} */
+  function recentTab(exclude = []) {
+    let best = null;
+    for (const t of inSpace(current)) if (!exclude.includes(t.id) && (!best || (t.seenAt || 0) > (best.seenAt || 0))) best = t;
+    return best ? best.id : null;
+  }
+  /** The divider: a trusted shell view (index.html?split=1), made when a split first shows. */
+  function splitterView() {
+    if (splitter && !splitter.webContents.isDestroyed()) return splitter;
+    const { WebContentsView } = require('electron'), profiles = require('./profiles');
+    const v = splitter = new WebContentsView({ webPreferences: { ...opts.viewPrefs, preload: path.join(__dirname, 'preload-shell.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    const wc = v.webContents;
+    v.setBackgroundColor('#00000000');
+    profiles.tag(wc, opts.profile || profiles.fallback());
+    if (opts.profile) require('./looks').attach(wc, opts.profile, 'shell');
+    wc.on('will-navigate', e => e.preventDefault());
+    wc.on('will-redirect', e => e.preventDefault());
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    wc.on('did-finish-load', () => { if (!wc.isDestroyed()) wc.send('split:update', { split: splitPayload() }); });
+    // a dead divider must not cover the panes: the drag ends and the page comes back
+    wc.on('render-process-gone', (_e, d) => { if (d.reason === 'clean-exit') return; dragging = false; syncSplit(); setImmediate(() => { if (!wc.isDestroyed()) wc.reload(); }); });
+    v.setVisible(false);
+    v.setBounds(shownPair() ? panes(shownPair()).gap : frame()); // sized before the first load (an offscreen view keeps its first size)
+    opts.win.contentView.addChildView(v);
+    opts.raiseShell();
+    wc.loadFile(path.join(__dirname, 'shell', 'index.html'), { query: { split: '1' } }).catch(() => {});
+    return v;
+  }
+  /** split:update payload (x and width in window pixels), or null when no split is on screen. */
+  function splitPayload() {
+    const s = shownPair();
+    if (!s) return null;
+    const p = panes(s);
+    return { left: { id: s.left, x: p.left.x, width: p.left.width }, right: { id: s.right, x: p.right.x, width: p.right.width },
+      ratio: s.ratio, focused: active === s.left ? 'left' : 'right', dragging };
+  }
+  /** The splitter follows the split on screen; onSplit and the splitter hear every change. */
+  function syncSplit() {
+    const s = shownPair();
+    if (!s) dragging = false;
+    if (s) { const v = splitterView(); v.setBounds(dragging ? frame() : panes(s).gap); v.setVisible(true); }
+    else if (splitter && !splitter.webContents.isDestroyed()) splitter.setVisible(false);
+    const state = splitPayload(), json = JSON.stringify(state);
+    if (json === lastSplit || !managers.has(m)) return;
+    lastSplit = json;
+    if (splitter && !splitter.webContents.isDestroyed()) splitter.webContents.send('split:update', { split: state });
+    if (opts.onSplit) { try { opts.onSplit(state); } catch {} }
+  }
 
   /** Show a space (by id): its last active tab, else its first, else a new home tab there. @returns {boolean} false if unknown */
   function setSpace(name) {
@@ -583,7 +721,16 @@ function createManager(o) {
     if (!t) return false;
     const ik = internalOf(url);
     if (ik) { if (t.internal !== ik) openInternal(ik); return true; } // internal pages never load in a web view
-    if (t.internal) { create({ url, space: t.space }); close(id); return true; } // web content never loads in an internal view
+    if (t.internal) { // web content never loads in an internal view: a new tab takes its place, and its side of a split
+      const s = pairs.get(id), n = create({ url, space: t.space, activate: !s });
+      if (s) {
+        const was = visibleIds();
+        pairs.delete(id); pairs.set(n, s); s[s.left === id ? 'left' : 'right'] = n;
+        moveAfter(n, id); place(tabs.get(n));
+        if (active === id) activate(n); else { showOnly(was); emit(); }
+      }
+      close(id); return true;
+    }
     t.boundaryForward=[];
     if (t.plugin && !isHomeUrl(url) || !t.plugin && isHomeUrl(url) && !isHomeUrl(t.pending)) {
       const before=rendererState(t);
@@ -779,8 +926,10 @@ function createManager(o) {
     managers.delete(m);
     clearTimeout(emitTimer);
     for (const t of tabs.values()) { try { if (t.plugin) t.plugin.close(); else if (alive(t)) t.view.webContents.close(); } catch {} }
+    try { if (splitter && !splitter.webContents.isDestroyed()) splitter.webContents.close(); } catch {}
     tabs.clear();
     docked.clear();
+    pairs.clear();
   }
 
   const m = {
@@ -794,7 +943,7 @@ function createManager(o) {
     settingsContents: () => internalContents('settings'), internalContents, isSettingsSender: e => isInternalSender(e, 'settings'),
     isInternalSender, homeTab, homeState, homeRun, pageFor, viewOf, detach, openerOf: id => (tabs.get(id) || {}).opener ?? null,
     refreshBackgrounds, idOf, noteBlocked, downloadStarted, owns, has: id => tabs.has(id), dispose,
-    setMeta, split, unsplit, swapSplit, setSplitRatio, splitOf, splitDrag, isSplitter // pass D1 (25.2, 25.5)
+    setMeta, split, unsplit, swapSplit, setSplitRatio, splitOf, splitDrag, isSplitter, recentTab // pass D1 (25.2, 25.5)
   };
   managers.add(m);
   return m;
@@ -911,20 +1060,25 @@ if (require.main === module) {
   // ---- TabManagers (17.3.1): two windows with fake views (Electron is faked in the module cache for this check only)
   let wcSeq = 100;
   class FakeView {
-    constructor() {
-      const ev = {}, wc = this.webContents = { id: ++wcSeq, url: '', destroyed: false, mainFrame: {},
+    constructor(o = {}) {
+      this.prefs = o.webPreferences || {};
+      const ev = {}, wc = this.webContents = { id: ++wcSeq, url: '', destroyed: false, mainFrame: {}, sent: [],
         on: (n, fn) => { (ev[n] = ev[n] || []).push(fn); }, once: (n, fn) => { (ev[n] = ev[n] || []).push(fn); },
         removeListener: (n, fn) => { ev[n] = (ev[n] || []).filter(f => f !== fn); }, listeners: n => ev[n] || [],
+        emit: (n, ...a) => { for (const fn of [...(ev[n] || [])]) fn(...a); },
         isDestroyed: () => wc.destroyed, getURL: () => wc.url, getTitle: () => '', isLoading: () => false, focus() {},
         navigationHistory: { canGoBack: () => false, canGoForward: () => false }, getZoomFactor: () => 1, setWindowOpenHandler() {},
-        loadURL: u => { wc.url = u; return Promise.resolve(); }, close: () => { wc.destroyed = true; for (const fn of ev.destroyed || []) fn(); } };
+        loadURL: u => { wc.url = u; return Promise.resolve(); }, loadFile: (f, q) => { wc.url = f; wc.query = q; return Promise.resolve(); },
+        send: (ch, d) => wc.sent.push([ch, d]), reload() {},
+        close: () => { wc.destroyed = true; for (const fn of ev.destroyed || []) fn(); } };
       wc.mainFrame = { url: '' };
       this.visible = false;
     }
-    setVisible(v) { this.visible = v; } setBounds() {} setBackgroundColor() {}
+    setVisible(v) { this.visible = v; } setBounds(b) { this.bounds = b; } getBounds() { return this.bounds; } setBackgroundColor() {}
   }
   require.cache[require.resolve('electron')] = { id: 'electron', filename: require.resolve('electron'), loaded: true, exports: { WebContentsView: FakeView } };
-  const win = { getContentSize: () => [800, 600], contentView: { addChildView() {}, removeChildView() {} } };
+  const size = [800, 600], win = { getContentSize: () => size, contentView: { children: [],
+    addChildView(v) { this.children = this.children.filter(x => x !== v).concat(v); }, removeChildView(v) { this.children = this.children.filter(x => x !== v); } } };
   const mkSpaces = (ids, PA) => { const l = ids.map(id => ({ id, name: id.toUpperCase() })); return { ids: () => l.map(x => x.id), list: () => l.map(x => ({ ...x })),
     has: id => l.some(x => x.id === id), defaultId: () => l[0].id, add: id => l.push({ id, name: id }), sessionFor: id => ({ partition: PA + id }) }; };
   const PA = { id: 'default', name: 'main' }, PB = { id: 'bbbbbbbb', name: 'b' }, changes = { a: 0, b: 0 };
@@ -978,8 +1132,107 @@ if (require.main === module) {
   assert.ok(C.setMeta(c2, { video: true, pip: 'yes', junk: 1 }) && !C.setMeta(999, { video: true }));
   const st = id => C.list().tabs.find(t => t.id === id);
   assert.deepStrictEqual([st(c2).video, st(c2).pip, st(c2).junk, st(c2).blocking, st(c1).blocking], [true, undefined, undefined, false, true]);
-  assert.strictEqual(C.split(c1, c2).ok, false, 'split view is a stub until the SPLIT builder lands');
   C.dispose();
+
+  // ---- split view (pass D1, 25.5): panes and gap, focus, show/hide with onDeactivate, ratio, drag, swap, close, restore
+  const ev2 = { active: [], gone: [], split: [] };
+  const D = createManager({ ...base, profile: { id: 'dddddddd', name: 'd' }, spaces: mkSpaces(['home', 'work'], 'd-'), onChange() {},
+    onActive: id => ev2.active.push(id), onDeactivate: id => ev2.gone.push(id), onSplit: x => ev2.split.push(x) });
+  const vw = id => D.viewOf(id), shownIds = () => D.list().tabs.filter(t => vw(t.id).visible).map(t => t.id), order = () => D.list().tabs.map(t => t.id);
+  const FULL = { x: 0, y: 89, width: 800, height: 511 }, lastSplit = () => ev2.split.at(-1), reset = () => { ev2.gone.length = 0; };
+  const d1 = D.create({ url: 'https://one.example/' }), d2 = D.create({ url: 'https://two.example/' }), d3 = D.create({ url: 'https://three.example/' });
+  const dw = D.create({ url: 'https://w.example/', space: 'work', activate: false });
+  reset();
+  assert.strictEqual(D.split(d1, d1).error, 'bad-input'); assert.strictEqual(D.split(d1, 999).error, 'no-tab');
+  assert.strictEqual(D.split(d1, dw).error, 'bad-input', 'tabs of two spaces never split');
+  assert.strictEqual(D.splitOf(d1), null);
+  assert.deepStrictEqual(D.split(d3, d1), { ok: true, left: d3, right: d1 });
+  assert.deepStrictEqual(order(), [d2, d3, d1], 'the right tab moves to just after the left one');
+  assert.strictEqual(D.activeId(), d3, 'the active one of the two keeps focus');
+  assert.deepStrictEqual([shownIds(), ev2.gone], [[d3, d1], []]);
+  // 800 x 600 with an 89 px bar: a 800 x 511 frame; 794 px for the panes and a 6 px gap
+  assert.deepStrictEqual([vw(d3).bounds, vw(d1).bounds], [{ x: 0, y: 89, width: 397, height: 511 }, { x: 403, y: 89, width: 397, height: 511 }]);
+  const spl = win.contentView.children.find(v => D.isSplitter(v.webContents));
+  assert.ok(spl && spl.visible && spl.prefs.sandbox === true && spl.prefs.contextIsolation === true && spl.prefs.nodeIntegration === false && /preload-shell\.js$/.test(spl.prefs.preload));
+  assert.deepStrictEqual([spl.bounds, spl.webContents.query], [{ x: 397, y: 89, width: 6, height: 511 }, { query: { split: '1' } }]);
+  assert.ok(!D.isSplitter(vw(d3).webContents) && !D.isSplitter(null) && !A.isSplitter(spl.webContents));
+  assert.deepStrictEqual(lastSplit(), { left: { id: d3, x: 0, width: 397 }, right: { id: d1, x: 403, width: 397 }, ratio: 0.5, focused: 'left', dragging: false });
+  assert.deepStrictEqual(spl.webContents.sent.at(-1), ['split:update', { split: lastSplit() }], 'the splitter hears it too');
+  const tsplit = id => D.list().tabs.find(t => t.id === id).split;
+  assert.deepStrictEqual([tsplit(d3), tsplit(d1), tsplit(d2)], [{ with: d1, side: 'left', ratio: 0.5 }, { with: d3, side: 'right', ratio: 0.5 }, undefined]);
+  // focus: a focus or a click in the other side makes it active; nothing shows or hides
+  const nAct = ev2.active.length;
+  vw(d1).webContents.emit('focus');
+  assert.deepStrictEqual([D.activeId(), ev2.active.slice(nAct), shownIds(), ev2.gone, lastSplit().focused], [d1, [d1], [d3, d1], [], 'right']);
+  vw(d3).webContents.emit('input-event', {}, { type: 'mouseDown' }); assert.strictEqual(D.activeId(), d3);
+  vw(d2).webContents.emit('focus'); assert.strictEqual(D.activeId(), d3, 'a hidden tab taking focus changes nothing');
+  // ratio: 0.2–0.8 and neither pane under 240 px
+  assert.strictEqual(D.setSplitRatio(d3, 0.1), 0.302); assert.ok(vw(d3).bounds.width >= 240 && vw(d1).bounds.width >= 240);
+  assert.strictEqual(D.setSplitRatio(d1, 0.95), 0.698); assert.ok(vw(d1).bounds.width >= 240);
+  for (const bad of [NaN, Infinity, '0.4', null]) assert.strictEqual(D.setSplitRatio(d3, bad), null);
+  assert.strictEqual(D.setSplitRatio(d2, 0.5), null, 'not in a split');
+  size[0] = 2000; D.layout();
+  assert.strictEqual(D.setSplitRatio(d3, 0.1), 0.2, 'a wide window allows 0.2');
+  assert.deepStrictEqual([vw(d3).bounds.width, spl.bounds.x, vw(d1).bounds.x, vw(d1).bounds.width], [399, 399, 405, 1595]);
+  // a vertical rail, the chat dock and a bottom bar: the split shares the frame they leave
+  size[0] = 1400; size[1] = 900; D.setFrame({ left: 184, right: 360, bottom: true }); D.setSplitRatio(d3, 0.5); D.layout();
+  assert.deepStrictEqual([vw(d3).bounds, spl.bounds, vw(d1).bounds],
+    [{ x: 184, y: 0, width: 425, height: 811 }, { x: 609, y: 0, width: 6, height: 811 }, { x: 615, y: 0, width: 425, height: 811 }]);
+  assert.deepStrictEqual([lastSplit().left, lastSplit().right], [{ id: d3, x: 184, width: 425 }, { id: d1, x: 615, width: 425 }], 'a resize is reported');
+  D.setFrame({ right: 900 }); D.layout(); // 316 px: two 240 px panes cannot fit, so it halves
+  assert.deepStrictEqual([vw(d3).bounds.width, vw(d1).bounds.width], [155, 155]);
+  D.setFrame({ left: 0, right: 0, bottom: false }); size[0] = 800; size[1] = 600; D.layout();
+  // dragging: the splitter covers the frame, above both panes, then shrinks back to the gap
+  assert.ok(D.splitDrag(true));
+  const kids = win.contentView.children;
+  assert.deepStrictEqual([spl.bounds, lastSplit().dragging], [FULL, true]);
+  assert.ok(kids.indexOf(spl) > kids.indexOf(vw(d3)) && kids.indexOf(spl) > kids.indexOf(vw(d1)));
+  assert.ok(D.splitDrag(false)); assert.deepStrictEqual([spl.bounds, lastSplit().dragging], [{ x: 397, y: 89, width: 6, height: 511 }, false]);
+  // swap: the sides change places, the strip follows, the focus stays on the same tab
+  assert.ok(D.swapSplit(d1) && !D.swapSplit(d2));
+  assert.deepStrictEqual([D.splitOf(d3), order(), vw(d1).bounds.x, vw(d3).bounds.x, lastSplit().focused], [{ left: d1, right: d3, ratio: 0.5 }, [d2, d1, d3], 0, 403, 'right']);
+  // another tab or space hides both (each hears it); coming back to either member brings the pair back
+  D.activate(d2);
+  assert.deepStrictEqual([shownIds(), ev2.gone.sort(), spl.visible, lastSplit()], [[d2], [d1, d3].sort(), false, null]);
+  reset(); D.activate(d1);
+  assert.deepStrictEqual([shownIds(), ev2.gone, spl.visible], [[d1, d3], [d2], true]);
+  reset(); D.setSpace('work'); assert.deepStrictEqual(ev2.gone.sort(), [d1, d3].sort()); D.setSpace('home');
+  assert.deepStrictEqual([D.activeId(), shownIds()], [d1, [d1, d3]]);
+  // leaving the split: that tab goes out of view, the other fills the frame, both stay in the strip
+  reset();
+  assert.ok(D.unsplit(d1) && !D.unsplit(d1));
+  assert.deepStrictEqual([D.activeId(), shownIds(), ev2.gone, vw(d3).bounds, spl.visible, order()], [d3, [d3], [d1], FULL, false, [d2, d1, d3]]);
+  // re-pairing: a tab already in a split leaves it for the new one
+  D.split(d1, d2); D.split(d3, d2);
+  assert.deepStrictEqual([D.splitOf(d1), D.splitOf(d2).left, D.activeId(), shownIds()], [null, d3, d3, [d3, d2]]);
+  // closing the focused side: the other side takes over and fills the frame
+  D.close(d3);
+  assert.deepStrictEqual([D.activeId(), shownIds(), D.splitOf(d2), vw(d2).bounds, lastSplit()], [d2, [d2], null, FULL, null]);
+  // closing the side that is not focused: the focused one stays and fills the frame
+  D.split(d2, d1); D.close(d1);
+  assert.deepStrictEqual([D.activeId(), shownIds(), vw(d2).bounds], [d2, [d2], FULL]);
+  // session restore: lazy tabs pair without showing or loading; the partner loads when the pair first shows
+  const r1 = D.create({ url: 'https://r1.example/', activate: false, lazy: true }), r2 = D.create({ url: 'https://r2.example/', activate: false, lazy: true });
+  assert.deepStrictEqual(D.split(r1, r2, { ratio: 0.4, activate: false }), { ok: true, left: r1, right: r2 });
+  assert.deepStrictEqual([vw(r1).visible, vw(r1).webContents.getURL(), D.activeId()], [false, '', d2], 'not shown, not loaded');
+  D.activate(r2);
+  assert.deepStrictEqual([shownIds(), vw(r1).webContents.getURL(), lastSplit().focused, lastSplit().ratio], [[r1, r2], 'https://r1.example/', 'right', 0.4]);
+  // a restored pair holding the tab on screen shows its partner with it; the focus stays
+  const r3 = D.create({ url: 'https://r3.example/', activate: false, lazy: true });
+  D.split(r2, r3, { activate: false });
+  assert.deepStrictEqual([D.activeId(), shownIds(), vw(r3).webContents.getURL()], [r2, [r2, r3], 'https://r3.example/']);
+  // an address typed on a split's internal side: a new web tab takes that side
+  const sset = D.openSettings(); D.split(r3, sset);
+  assert.strictEqual(D.activeId(), sset, 'the active one of the two keeps focus');
+  D.navigate(sset, 'https://after.example/');
+  const nw = D.activeId();
+  assert.ok(nw !== sset && !D.has(sset) && D.wcOf(nw).getURL() === 'https://after.example/');
+  assert.deepStrictEqual([D.splitOf(nw), shownIds()], [{ left: r3, right: nw, ratio: 0.5 }, [r3, nw]]);
+  assert.strictEqual(D.recentTab([nw, r3]), r2, 'the most recently shown other tab');
+  // a side handed back to a ghost (detach): the other side fills the frame
+  assert.ok(D.detach(nw) && D.activeId() === r3 && D.splitOf(r3) === null);
+  assert.deepStrictEqual([shownIds(), vw(r3).bounds], [[r3], FULL]);
+  const splWc = spl.webContents; D.dispose(); assert.ok(splWc.destroyed, 'the splitter closes with its window');
   delete require.cache[require.resolve('electron')];
   console.log('tabs self-check ok');
 }

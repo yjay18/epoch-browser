@@ -1,0 +1,45 @@
+// Builds the ad-blocking engine from filter-list text in a worker thread, so startup never waits for it.
+// OWNER: ADBLOCK. Contract: ARCHITECTURE.md 25.8. blocker.js starts it; its self-check also calls build() directly.
+const fs = require('node:fs');
+const path = require('node:path');
+const { isMainThread, parentPort, workerData } = require('node:worker_threads');
+
+// Ghostery's engine, found through the one declared dependency. Its Electron wrapper is never loaded: that one wires
+// sessions with a page preload and IPC, and sets ELECTRON_DISABLE_SECURITY_WARNINGS for the whole app.
+let libCache = null;
+const lib = () => libCache || (libCache = require(require.resolve('@ghostery/adblocker',
+  { paths: [path.dirname(require.resolve('@ghostery/adblocker-electron/package.json'))] })));
+
+const RULES_V = 1; // bump when the rules below change: caches built under the old ones are then rebuilt
+const CONFIG = Object.freeze({ loadPreprocessors: true, loadExtendedSelectors: false, enableHtmlFiltering: false, loadCSPFilters: false });
+const ENV = [['env_chromium', true]]; // uBlock's `!#if` blocks: Chromium, not mobile, not Firefox, no HTML filtering
+// Hiding rules only: list text may hide an element, never style it, run a script or rewrite the page.
+const unsafe = c => c.isScriptInject() || c.hasCustomStyle() || c.isExtended() || c.isHtmlFiltering() || c.isRemove();
+/** The cache key in lists.json: the package's serialization version and these rules. */
+const engineKey = () => `${lib().ENGINE_VERSION}.${RULES_V}`;
+
+/**
+ * Parse each list (`{id, text}` or `{id, file}`), keep its network filters and safe hiding rules, and serialize one engine.
+ * @returns {{bytes: Uint8Array, rules: Object<string, number>}} rules: the filters kept per list id
+ */
+function build(lists) {
+  const { parseFilters, FiltersEngine } = lib();
+  let net = [], cos = [], pre = [];
+  const rules = {};
+  for (const l of lists) {
+    const r = parseFilters(l.text != null ? String(l.text) : fs.readFileSync(l.file, 'utf8'), CONFIG);
+    const keep = r.cosmeticFilters.filter(c => !unsafe(c));
+    rules[l.id] = r.networkFilters.length + keep.length;
+    net = net.concat(r.networkFilters); cos = cos.concat(keep); pre = pre.concat(r.preprocessors);
+  }
+  const engine = new FiltersEngine({ networkFilters: net, cosmeticFilters: cos, preprocessors: pre, config: CONFIG });
+  engine.updateEnv(new Map(ENV));
+  return { bytes: engine.serialize(), rules };
+}
+
+module.exports = { build, lib, engineKey, CONFIG };
+
+if (!isMainThread && workerData && Array.isArray(workerData.lists)) {
+  try { parentPort.postMessage({ ok: true, ...build(workerData.lists) }); }
+  catch (e) { parentPort.postMessage({ ok: false, error: String((e && e.message) || e) }); }
+}

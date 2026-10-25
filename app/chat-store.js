@@ -300,7 +300,7 @@ async function stream({ sel, key, system, messages, signal, onText, session, loo
  */
 function create(c = {}) {
   const prof = c.profile || null;
-  const dir = c.userData || null;
+  const dir = prof && prof.incognito ? null : c.userData || null; // pass D1 (25.4): an incognito window's chats live in memory only
   const settingsOf = () => { const s = deps().settings; return prof && typeof s.of === 'function' ? s.of(prof) : s; };
   const tabsOf = () => { const t = deps().tabs; return prof && typeof t.of === 'function' ? t.of(prof) : t; };
   const keysReady = () => { const k = deps().keys; return typeof k.readyFor === 'function' ? k.readyFor(prof) : k.ready; };

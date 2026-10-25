@@ -153,7 +153,7 @@ function register(c) {
   c.handle('plugins:preview', (p, { profile }) => preview(profile, p.id), 'settings');
   c.handle('plugins:close-preview', (_p, { profile }) => { closePreview(profile); return { ok: true }; }, ['settings', 'shell']);
   c.handle('plugins:preview-resolve', (p, { profile }) => { if (typeof p.apply !== 'boolean') return { ok: false, error: 'bad-input' }; const r = previews.get(profile.id); if (!r) return { ok: false, error: 'not-found' }; const out = plugins.of(profile).resolve(r.id, p.apply); closePreview(profile); return out; }, ['settings', 'shell']);
-  plugins.onChange((P, kind) => { for (const r of views) if (r.P.id === P.id && !r.preview) { if(!plugins.entries.has(r.id)) { if(r.slot==='transition')r.stop?.('removed'); } else r.update(); } if (kind === 'code') closePreview(P); });
+  plugins.onChange((P, kind) => { for (const r of views) if (require('./profiles').base(r.P).id === P.id && !r.preview) { if(!plugins.entries.has(r.id)) { if(r.slot==='transition')r.stop?.('removed'); } else r.update(); } if (kind === 'code') closePreview(P); });
 }
 module.exports = { WORLD, MAX_MS, BRIDGE, allowed, csp, response, make, background, startTransition, endTransition, preview, closePreview, closeProfile, layout, register, refresh, held, openFrom, transitions, previews };
 if (require.main === module) {

@@ -1,4 +1,4 @@
-// Top bar UI. OWNER: UI builder. Contract: ../ARCHITECTURE.md (13 for pass 2, 14.10 for pass 3, 16.8 for pass 4, 17.7, 17.8, 17.13 for pass 4.5).
+// Top bar UI. OWNER: UI builder. Contract: ../ARCHITECTURE.md (13 for pass 2, 14.10 for pass 3, 16.8 for pass 4, 17.7, 17.8, 17.13 for pass 4.5, 25.9 for pass D1).
 // Talks to main only through window.dot (preload-shell.js). No other globals, no network.
 'use strict';
 const sentence=window.DotCopy.sentence;
@@ -25,6 +25,7 @@ const chatBtn = $('#chat'), ghostsBtn = $('#ghosts'), modeTag = $('#mode'), spen
 const profileBtn = $('#profile'), profileMenu = $('#profileMenu'), startBtn = $('#startpage'), startPanel = $('#startPanel'), startBody = $('#startBody');
 const pauseBtn = $('#pause'), seeBtn = $('#see'), agentPauseBtn = $('#agentPause'), tkText = $('#takeoverText'), handNote = $('#handNote');
 const keepTabBtn = $('#keepTab'), handBackBtn = $('#handBack'), showTabBtn = $('#showTab');
+const pipBtn = $('#pip'), shieldMenu = $('#shieldMenu'), shieldSite = $('#shieldSite'), splitMark = $('#splitMark');   // pass D1
 document.documentElement.classList.toggle('mac', dot.platform === 'darwin');
 
 let pluginCmds = [], dashboardCmds = ['/work','/personal','/studio'].map(c=>({c,d:'Open dashboard',source:'dot',run:()=>dot.dashboards.open(c.slice(1))}));
@@ -115,10 +116,10 @@ function unecho() {
 }
 
 // The shell view can only paint below the bar while main has stretched it over the whole window.
-// Only the menu, the agent panel (which holds the confirm card), the omnibox list, the list panel, the profile menu
-// and the start page panel ask for it (never the paused strip: the page underneath is the owner's then).
+// Only the menu, the agent panel (which holds the confirm card), the omnibox list, the list panel, the profile menu,
+// the start page panel and the shield's menu ask for it (never the paused strip: the page underneath is the owner's then).
 function syncOverlay() {
-  const want = !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden;
+  const want = !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden;
   document.body.classList.toggle('overlay', want);
   if (want !== overlayOn) { overlayOn = want; call(dot.ui.overlay(want)); }
 }
@@ -126,10 +127,17 @@ function syncOverlay() {
 // ---------- tabs ----------
 const tabNodes = new Map();
 const favOk = u => typeof u === 'string' && u.startsWith('data:image/png;base64,');   // main draws every favicon (never a page's URL)
+// One of the LED glyphs drawn once in index.html, by its symbol id
+function glyph(id) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', '#' + id); svg.setAttribute('aria-hidden', 'true'); svg.append(use);
+  return svg;
+}
 function makeTab(id) {
   const n = el('div', 'tab'); n.setAttribute('role', 'tab'); n.dataset.id = id;
   const x = el('button', 'x', '×'); x.tabIndex = -1; x.setAttribute('aria-label', 'Close tab');
-  n.append(el('span', 'ico'), el('span', 't'), x);
+  const pm = el('span', 'pipmark'); pm.hidden = true; pm.append(glyph('g-pip'));   // pass D1: this tab's video is in picture in picture
+  n.append(el('span', 'ico'), el('span', 't'), pm, x);
   return n;
 }
 function setIcon(n, fav) {
@@ -151,8 +159,13 @@ function renderTabs() {
     const on = t.id === activeId, title = t.title || t.url || 'New tab';
     n.setAttribute('aria-selected', String(on)); n.tabIndex = on ? 0 : -1;
     n.classList.toggle('loading', !!t.loading); n.classList.toggle('home', !!t.isHome); n.classList.toggle('err', !!t.error);
-    n.title = t.error === 'crash' ? title + ' · stopped working' : t.error ? title + ' · did not load' : title;
+    n.title = (t.error === 'crash' ? title + ' · stopped working' : t.error ? title + ' · did not load' : title) + (t.pip ? ' · picture in picture' : '');
     n.querySelector('.t').textContent = title;
+    n.querySelector('.pipmark').hidden = !t.pip;
+    // pass D1: a split pair is one joined group (making a split puts the right tab just after the left)
+    const side = t.split?.side === 'left' || t.split?.side === 'right' ? t.split.side : '';
+    n.classList.toggle('split-left', side === 'left'); n.classList.toggle('split-right', side === 'right');
+    n.classList.toggle('joined', side === 'left' && tabs[i + 1]?.id === t.split.with);
     setIcon(n, !t.loading && favOk(t.favicon) ? t.favicon : '');   // the LED pulses while loading
   });
   const live = new Set(tabs.map(t => t.id));
@@ -165,6 +178,12 @@ tabsEl.addEventListener('mousedown', e => {
 });
 tabsEl.addEventListener('click', e => { const n = e.target.closest('.x') && e.target.closest('.tab'); if (n) call(dot.tabs.close(+n.dataset.id)); });
 tabsEl.addEventListener('auxclick', e => { const n = e.button === 1 && e.target.closest('.tab'); if (n) call(dot.tabs.close(+n.dataset.id)); });
+// pass D1: the tab's native menu (Split with…, Swap sides, Leave split, Close tab), shown by main at the mouse
+tabsEl.addEventListener('contextmenu', e => {
+  const n = e.target.closest('.tab'); if (!n) return;
+  e.preventDefault();
+  call(dot.tabs.menu(+n.dataset.id)).then(r => { if (!r.ok) echo(errText(r)); });
+});
 tabsEl.addEventListener('keydown', e => {
   const n = e.target.closest('.tab'); if (!n) return;
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); call(dot.tabs.activate(+n.dataset.id)); }
@@ -197,9 +216,15 @@ function renderNav() {
   $('#back').disabled = !t?.canGoBack; $('#forward').disabled = !t?.canGoForward; $('#reload').disabled = !t;
   bar.classList.toggle('loading', !!t?.loading);   // the dotted hairline sweeps while the active tab loads
   spaceBtn.textContent = spaceLabel || labelOf(space); spaceBtn.classList.toggle('away', space !== 'home');
-  const b = t?.blocked > 0 ? t.blocked : 0;
-  blockedBtn.hidden = !b;
-  if (b) { blockedBtn.textContent = '⦸ ' + b; blockedBtn.title = `${b} blocked · Click to disable`; }
+  // pass D1: the shield on every http(s) tab (blocking is set only there): the count while blocking, "off" when not
+  const b = t?.blocked > 0 ? t.blocked : 0, off = t?.blocking === false;
+  blockedBtn.hidden = typeof t?.blocking !== 'boolean' && !b;
+  blockedBtn.textContent = off ? '⦸ off' : b ? '⦸ ' + b : '⦸';
+  blockedBtn.classList.toggle('off', off);
+  blockedBtn.title = off ? 'Not blocking on this site' : `${b} blocked on this page`;
+  if (blockedBtn.hidden || t?.id !== shieldTab) closeShield(); else if (!shieldMenu.hidden) renderShield();
+  pipBtn.hidden = !t?.video && !t?.pip;   // a picture-in-picture-capable video plays here, or floats
+  pipBtn.setAttribute('aria-pressed', String(!!t?.pip));
   const z = Number(t?.zoom) || 100;
   zoomBtn.hidden = z === 100;
   if (z !== 100) zoomBtn.textContent = z + '%';
@@ -212,7 +237,8 @@ $('#forward').onclick = () => call(dot.nav.forward());
 $('#reload').onclick = () => call(dot.nav.reload());
 $('#newtab').onclick = newTab;
 spaceBtn.onclick = () => (listKind === 'spaces' ? closeList() : showSpaces());
-blockedBtn.onclick = toggleBlock;
+blockedBtn.onclick = () => (shieldMenu.hidden ? openShield() : closeShield());
+pipBtn.onclick = pipToggle;
 zoomBtn.onclick = async () => { const r = await call(dot.zoom.set('reset')); if (!r.ok) echo(errText(r)); };
 
 async function go(input) {
@@ -319,10 +345,7 @@ const bare = u => u.replace(/^https?:\/\//, '').replace(/^([^/?#]+)\/$/, '$1'); 
 const hostIn = u => { try { return new URL(u).host; } catch { return ''; } };
 function sugIcon(kind) {
   const box = el('span', 'ico');
-  if (kind === 'search') {
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-    use.setAttribute('href', '#g-search'); svg.setAttribute('aria-hidden', 'true'); svg.append(use); box.append(svg);
-  } else box.append(el('i', 'mark ' + kind));
+  box.append(kind === 'search' ? glyph('g-search') : el('i', 'mark ' + kind));
   return box;
 }
 // one combobox, two lists: the / menu and the suggestions never show together
@@ -419,11 +442,17 @@ const commandHandlers = {
   '/usage': showUsage,
   '/bookmarks': showBookmarks,
   '/import': opener(() => dot.import.open()),
-  '/settings': openSettings
+  '/settings': openSettings,
+  // pass D1 (25.2)
+  '/pip': pipToggle,
+  '/split': splitCmd,
+  '/print': () => printPage(false),
+  '/pdf': () => printPage(true),
+  '/incognito': opener(() => dot.incognito.open())
 };
 const BROWSER = DotCommands.map(command => ({ ...command, run: commandHandlers[command.c] }));
 
-const WITH_ARGS = /^\/(space|history|model|bookmarks)\s+(\S[\s\S]*)$/i;
+const WITH_ARGS = /^\/(space|history|model|bookmarks|split)\s+(\S[\s\S]*)$/i;
 // "/mode" was the bar's switch: now one line that opens Settings › AI, where Free and Paid live
 const MODE_HINT = { c: '/mode', d: 'Free or Paid is set in Settings › AI', hint: true };
 const isModeCmd = q => /^\/mode(?:\s|$)/i.test(q);
@@ -569,6 +598,42 @@ async function toggleBlock() {
   const r = await call(dot.blocker.toggleSite());
   if (!r.ok) return echo(errText(r));
   echo(r.blocking ? '✓ blocking on · ' + r.site : '✓ blocking off · ' + r.site + ' · reloaded', 3200);
+}
+// ---------- pass D1 (25.9): the shield's menu, picture in picture, split, print ----------
+let shieldTab = 0, shieldDate = '';
+function renderShield() {
+  const t = active();
+  $('#shieldCount').textContent = `${t?.blocked > 0 ? t.blocked : 0} blocked on this page`;
+  shieldSite.setAttribute('aria-checked', String(t?.blocking === false));
+  $('#shieldWhen').textContent = shieldDate ? 'lists updated ' + shieldDate : '';
+}
+function openShield() {
+  closeMenu(); closeSuggest(); closeList(); closeStartPanel(); closeProfileMenu();
+  shieldTab = activeId; renderShield();
+  shieldMenu.hidden = false; blockedBtn.setAttribute('aria-expanded', 'true'); syncOverlay();
+  shieldSite.focus();
+  call(dot.blocker.status()).then(r => {
+    const at = r.ok && r.updatedAt != null ? new Date(typeof r.updatedAt === 'number' ? r.updatedAt : Date.parse(r.updatedAt)) : null;
+    shieldDate = at && !isNaN(at) ? at.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
+    if (!shieldMenu.hidden) renderShield();
+  });
+}
+function closeShield() {
+  if (shieldMenu.hidden) return;
+  const had = shieldMenu.contains(document.activeElement);
+  shieldMenu.hidden = true; blockedBtn.setAttribute('aria-expanded', 'false'); syncOverlay();
+  if (had) blockedBtn.focus();
+}
+shieldSite.onclick = () => { closeShield(); toggleBlock(); };   // main reloads the page
+// A refusal's own words first: "no video to pop out here", "AI is off in this window"
+const refusal = r => r.message || errText(r);
+async function pipToggle() { const r = await call(dot.pip.toggle()); if (!r.ok) echo(refusal(r)); return r; }
+async function splitCmd(ref = '') { const r = await call(dot.split.new(undefined, ref || undefined)); if (!r.ok) echo(refusal(r), 3200); return r; }
+async function printPage(pdf) {
+  const r = await call(pdf ? dot.print.pdf() : dot.print.print());
+  if (r.ok && pdf) echo('✓ saved ' + (typeof r.file === 'string' ? r.file.slice(0, 120) : 'PDF'), 3200);
+  else if (!r.ok && r.error !== 'cancelled') echo(errText(r));   // a cancelled dialog needs no word
+  return r;
 }
 // Spaces belong to the profile (17.3.7): `name` is the stable id, `label` what the owner calls it.
 const labelOf = id => spaces.find(s => s.name === id)?.label || id;
@@ -1052,7 +1117,7 @@ stopBtn.onclick = () => {
 };
 
 // Setup problems say what to do in the bar instead of opening an empty panel.
-const SETUP = new Set(['no-key', 'no-model', 'no-page']);
+const SETUP = new Set(['no-key', 'no-model', 'no-page', 'incognito']);   // incognito: AI is off in this window (25.4)
 // kind: 'ask' | 'do' | 'tldr'
 document.getElementById('openLab').onclick=()=>call(dot.lab.open());
 document.getElementById('agentLab').onchange=e=>panel.classList.toggle('lab-on',e.target.checked);
@@ -1288,14 +1353,28 @@ function setProfiles(d) {
   if (!Array.isArray(d?.profiles)) return;
   profiles = d.profiles.filter(p => typeof p?.id === 'string' && typeof p.name === 'string')
     .map(p => ({ id: p.id, name: p.name.slice(0, 64), color: p.color, locked: p.locked === true, open: p.open === true, current: p.current === true || p.id === d.current }));
-  const me = profiles.find(p => p.current);
-  profileBtn.hidden = !me;
-  if (me) {
-    profileBtn.querySelector('.pn').textContent = me.name.length > 12 ? me.name.slice(0, 11) + '…' : me.name;
-    paint(profileBtn.querySelector('.pdot'), me.color);
-    profileBtn.title = 'Profile · ' + me.name + ' · click to switch';
-  }
+  renderBadge();
   if (!profileMenu.hidden) renderProfileMenu();
+}
+// pass D1 (25.4): an incognito window's state; its own pseudo-profile is never in the list, so the badge says "incognito"
+let incog = { on: false, ai: false, parent: null };
+function setIncognito(d) {
+  if (typeof d?.incognito !== 'boolean') return;
+  const p = d.parent;
+  incog = { on: d.incognito, ai: d.ai === true,
+    parent: typeof p?.id === 'string' && typeof p.name === 'string' ? { id: p.id, name: p.name.slice(0, 64), color: p.color } : null };
+  document.documentElement.classList.toggle('incognito', incog.on);
+  renderBadge();
+  if (!profileMenu.hidden) renderProfileMenu();
+}
+function renderBadge() {
+  const me = profiles.find(p => p.current), who = incog.on ? incog.parent : me;
+  profileBtn.hidden = !me && !incog.on;
+  if (profileBtn.hidden) return;
+  const name = incog.on ? 'incognito' : me.name;
+  profileBtn.querySelector('.pn').textContent = name.length > 12 ? name.slice(0, 11) + '…' : name;
+  paint(profileBtn.querySelector('.pdot'), who?.color);
+  profileBtn.title = incog.on ? 'Incognito' + (who ? ' · ' + who.name : '') : 'Profile · ' + me.name + ' · click to switch';
 }
 function renderProfileMenu() {
   const item = (data, cls, ...kids) => {
@@ -1303,12 +1382,20 @@ function renderProfileMenu() {
     Object.assign(li.dataset, data);
     return li;
   };
+  // incognito: the AI switch for this window and the way back to its profile; nothing that creates or changes a profile
+  if (incog.on) {
+    const ai = item({ act: 'ai' }, '', el('span', 'n', 'AI in this window'), el('i', 'mswitch'));
+    ai.firstChild.setAttribute('role', 'switch'); ai.firstChild.setAttribute('aria-checked', String(incog.ai));
+    const back = incog.parent ? [item({ id: incog.parent.id }, 'sep', paint(el('i', 'pdot'), incog.parent.color), el('span', 'n', 'Open ' + incog.parent.name))] : [];
+    return profileMenu.replaceChildren(ai, ...back);
+  }
   profileMenu.replaceChildren(...profiles.map(p => {
     const li = item({ id: p.id }, p.current ? 'current' : '', paint(el('i', 'pdot'), p.color), el('span', 'n', p.name),
       el('span', 's', p.current ? 'This window' : p.locked ? 'Locked' : p.open ? 'Open' : ''));
     if (p.current) li.setAttribute('aria-current', 'true');
     return li;
-  }), item({ act: 'new' }, 'sep', el('span', 'n', 'New profile')), item({ act: 'manage' }, '', el('span', 'n', 'Manage profiles…')));
+  }), item({ act: 'incognito' }, 'sep', el('span', 'n', 'New incognito window')),
+  item({ act: 'new' }, 'sep', el('span', 'n', 'New profile')), item({ act: 'manage' }, '', el('span', 'n', 'Manage profiles…')));
 }
 function openProfileMenu() {
   closeSuggest(); closeStartPanel();
@@ -1326,12 +1413,20 @@ profileBtn.onclick = () => (profileMenu.hidden ? openProfileMenu() : closeProfil
 profileMenu.addEventListener('click', async e => {
   const li = e.target.closest('li'); if (!li) return;
   const { id, act } = li.dataset;
+  if (act === 'ai') {   // a switch: the menu stays open
+    const r = await call(dot.incognito.setAi(!incog.ai));
+    if (!r.ok) return echo(errText(r), 4000);
+    incog.ai = r.ai === true; renderProfileMenu(); profileMenu.querySelector('[data-act="ai"] button')?.focus();
+    return echo(incog.ai ? '✓ AI on in this window' : '✓ AI off in this window');
+  }
   closeProfileMenu();
   if (act === 'manage') return openSettings('profiles');
+  if (act === 'incognito') return opener(() => dot.incognito.open())();
   const r = await call(id ? dot.profiles.open(id) : dot.profiles.create({}));   // create also opens its window
   if (!r.ok) echo(errText(r), 4000);
 });
 dot.on('profiles:update', setProfiles);
+dot.on('incognito:update', setIncognito);
 
 // ---------- main → shell ----------
 function onTabs() {
@@ -1396,6 +1491,7 @@ function onEscape() {
   }
   if (!suggest.hidden) return closeSuggest();
   if (!profileMenu.hidden) return closeProfileMenu();
+  if (!shieldMenu.hidden) return closeShield();
   if (!startPanel.hidden) return closeStartPanel();
   if (!menu.hidden) return closeMenu();
   if (!list.hidden) return closeList();
@@ -1413,6 +1509,7 @@ addEventListener('keydown', e => {
 document.addEventListener('mousedown', e => {
   if (!e.target.closest('.bar')) { closeMenu(); closeSuggest(); closeList(); closePanel(); closeStartPanel(); }
   if (!e.target.closest('.prof')) closeProfileMenu();
+  if (!e.target.closest('#shieldMenu, #blocked')) closeShield();
 });
 
 // ---------- start: pass-4 state that no tabs:update carries ----------
@@ -1420,13 +1517,60 @@ loadMode(); loadUsage(); loadBookmarks();
 call(dot.ghosts?.list()).then(r => { if (r.ok) renderGhosts(r.ghosts); });
 // pass 4.5: this window's profile, which commands each source shows, and any task already running or paused
 call(dot.profiles?.list()).then(r => { if (r.ok) setProfiles(r); });
+call(dot.incognito?.state()).then(r => { if (r.ok) setIncognito(r); });   // pass D1
 call(dot.sources?.list()).then(r => { if (r.ok) setSources(r.sources); });
 call(dot.takeover?.list()).then(r => { if (r.ok) setTasks(r.tasks); });
 
 // Pass 5a: core layout stays in trusted UI; no plugin script enters the shell.
-const isRail = new URLSearchParams(location.search).has('rail');
+const isRail = new URLSearchParams(location.search).has('rail'), isSplit = new URLSearchParams(location.search).has('split');
 document.documentElement.classList.toggle('rail', isRail);
-if(isRail){document.getElementById('tabs').setAttribute('aria-orientation','vertical');window.addEventListener('keydown',e=>{if(e.key==='/'&&!e.metaKey&&!e.ctrlKey&&!e.altKey){e.preventDefault();e.stopImmediatePropagation();dot.ui.focus('command','/');}},true);}
+document.documentElement.classList.toggle('split', isSplit);
+if(isRail)document.getElementById('tabs').setAttribute('aria-orientation','vertical');
+if(isRail||isSplit)window.addEventListener('keydown',e=>{if(e.key==='/'&&!e.metaKey&&!e.ctrlKey&&!e.altKey){e.preventDefault();e.stopImmediatePropagation();dot.ui.focus('command','/');}},true);
+
+// ---------- split view (25.5, 25.9) ----------
+// The bar: the focused side's segment of the hairline, in window pixels (the bar spans the window).
+dot.on('split:update', d => {
+  const s = d?.split, side = s && (s.focused === 'left' || s.focused === 'right') ? s[s.focused] : null;
+  splitMark.hidden = !(Number.isFinite(side?.x) && side.width > 0);
+  if (!splitMark.hidden) { splitMark.style.left = side.x + 'px'; splitMark.style.width = side.width + 'px'; }
+});
+// ?split=1: this view is only the divider. Main makes it the 6 px gap, or the whole content frame while dragging,
+// so there the ratio is clientX / innerWidth. Main clamps it (0.2-0.8, each pane at least 240 px).
+if (isSplit) {
+  const root = document.documentElement, div = $('#divider');
+  let ratio = 0.5, dragging = false, x = null, frame = 0;
+  const wide = () => innerWidth > 240;   // widened over the frame: two panes of 240 px or more
+  const place = () => {
+    div.style.left = dragging && wide() ? (x ?? ratio * innerWidth) + 'px' : '50%';
+    div.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
+  };
+  const end = () => {
+    if (!dragging) return;
+    dragging = false; x = null; root.classList.remove('dragging');
+    call(dot.split.drag(false)); place();
+  };
+  addEventListener('pointerdown', e => {
+    if (e.button !== 0 || dragging) return;
+    dragging = true; root.classList.add('dragging'); root.setPointerCapture(e.pointerId);
+    call(dot.split.drag(true)); place();
+  });
+  addEventListener('pointermove', e => {
+    if (!dragging) return;
+    if (!(e.buttons & 1)) return end();   // the release was lost: never leave the frame covered
+    if (!wide()) return;
+    x = e.clientX; place();
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (dragging && x != null) call(dot.split.ratio(x / innerWidth)); });
+  });
+  addEventListener('pointerup', end); addEventListener('pointercancel', end);
+  addEventListener('dblclick', () => call(dot.split.ratio(0.5)));
+  div.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); call(dot.split.ratio(ratio + (e.key === 'ArrowLeft' ? -0.05 : 0.05))); }
+  });
+  addEventListener('resize', place);
+  dot.on('split:update', d => { if (Number.isFinite(d?.split?.ratio)) ratio = d.split.ratio; place(); });
+  place();
+}
 function setLookLayout(l) {
   if (!l) return; const root = document.documentElement;
   root.classList.toggle('bar-bottom', l.position === 'bottom'); root.classList.toggle('vertical-tabs', l.verticalTabs === true);
@@ -1449,9 +1593,9 @@ for(const [label,apply] of [['Apply preview',true],['Discard',false]]){const b=d
 document.querySelector('.row2 .term').append(previewControls);
 dot.on('plugin:preview',d=>{previewControls.hidden=!d.active;});
 let hideBarTimer;
-document.addEventListener('mouseenter',()=>{clearTimeout(hideBarTimer);if(!isRail&&document.documentElement.classList.contains('auto-hide'))dot.ui.revealBar(true);});
-document.addEventListener('mouseleave',()=>{if(!isRail&&document.documentElement.classList.contains('auto-hide'))hideBarTimer=setTimeout(()=>{if(!document.hasFocus())dot.ui.revealBar(false);},500);});
-window.addEventListener('blur',()=>{if(!isRail&&document.documentElement.classList.contains('auto-hide'))dot.ui.revealBar(false);});
+document.addEventListener('mouseenter',()=>{clearTimeout(hideBarTimer);if(!isRail&&!isSplit&&document.documentElement.classList.contains('auto-hide'))dot.ui.revealBar(true);});
+document.addEventListener('mouseleave',()=>{if(!isRail&&!isSplit&&document.documentElement.classList.contains('auto-hide'))hideBarTimer=setTimeout(()=>{if(!document.hasFocus())dot.ui.revealBar(false);},500);});
+window.addEventListener('blur',()=>{if(!isRail&&!isSplit&&document.documentElement.classList.contains('auto-hide'))dot.ui.revealBar(false);});
 
 function dashboardOfferCard(offer) {
  const card=el('div','card dashboard-offer');card.append(el('p',null,'Make a dashboard from this?'));

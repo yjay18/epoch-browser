@@ -1,0 +1,18 @@
+[
+  {
+    "id": "easylist",
+    "name": "Dot fixture ads",
+    "url": "http://127.0.0.1/easylist.txt",
+    "fetchedAt": "2026-10-01T00:00:00.000Z",
+    "sha256": "816a604bb29029f475c9c8aff505fb3757d2cb7f2f1f406536abf1703ec6bcb0",
+    "bytes": 3659
+  },
+  {
+    "id": "easyprivacy",
+    "name": "Dot fixture privacy",
+    "url": "http://127.0.0.1/easyprivacy.txt",
+    "fetchedAt": "2026-10-01T00:00:00.000Z",
+    "sha256": "bfd54fa3138b9cbc2b8dc8a17e9e591f362c72a4944fadd20209230165c8284e",
+    "bytes": 3762
+  }
+]

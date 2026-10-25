@@ -517,8 +517,8 @@ async function main() {
   tabs.close(R);
   const labels = p => navExtras.contextMenuItems(F, p, P0).map(i => i.type === 'separator' ? '-' : i.label);
   check('context menu: every item when all apply, in order', JSON.stringify(labels({ linkURL: BASE + '/next', mediaType: 'image', srcURL: BASE + '/i.png',
-    isEditable: true, editFlags: { canCopy: true, canPaste: true }, x: 1, y: 1 })) === JSON.stringify(['Open link in new tab', 'Copy link', '-', 'Save image', 'Copy', 'Paste', '-', 'Inspect element']));
-  check('context menu: only Inspect element on plain page space', JSON.stringify(labels({ x: 1, y: 1, editFlags: {} })) === '["Inspect element"]');
+    isEditable: true, editFlags: { canCopy: true, canPaste: true }, x: 1, y: 1 })) === JSON.stringify(['Open link in new tab', 'Copy link', '-', 'Save image', 'Copy', 'Paste', '-', 'Print…', 'Save as PDF…', '-', 'Inspect element']));
+  check('context menu: on plain page space only Print, Save as PDF and Inspect element', JSON.stringify(labels({ x: 1, y: 1, editFlags: {} })) === '["Print…","Save as PDF…","-","Inspect element"]'); // pass D1
   check('context menu: no "open" for a javascript: link', !labels({ linkURL: 'javascript:alert(1)', editFlags: {} }).includes('Open link in new tab'));
 
   // --- error pages (14.4): failed, retry with ⌘R, dns, cert (no way past), offline, crash
@@ -596,7 +596,7 @@ async function main() {
     && JSON.stringify(settings.get('blocker').exceptions) === JSON.stringify(blockerBefore.exceptions), r);
   settings.set('blocker', blockerBefore);
   await S(`dot.nav.go(${JSON.stringify(`http://www.quantserve.com:${PORT}/self`)})`);
-  check('first-party requests are never blocked, even on a listed host', !!await until(() => saw('/collect.js?self')) && stateOf(B).blocked === 0);
+  check('a first-party request the lists allow is not blocked, even on a listed host', !!await until(() => saw('/collect.js?self')) && stateOf(B).blocked === 0);
   tabs.close(B);
 
   // --- downloads (14.5): always asked in the bar; cancel leaves nothing; save lands under a unique name
@@ -835,6 +835,8 @@ async function main() {
   try { await require(APP + '/test/e2e5d.js')({ S, shell, check, until, sleep, tabs, W, loaded, P0, mainExports, card, answerCard, BASE, esc, visible, app }); } catch (e) { check('pass 5d checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2e5e.js')({ S, shell, check, until, sleep, tabs, W, loaded, P0, PB, BASE, esc, visible }); } catch (e) { check('pass 5e checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2e5f.js')({ S, check, until, sleep, tabs, P0, mainExports, esc }); } catch (e) { check('pass 5f checks ran to the end', false, e.stack); }
+  // ======================= pass D1 (ARCHITECTURE.md 25): PiP, incognito, split view, PDF and print, spellcheck, ad blocking =======================
+  try { await require(APP + '/test/e2eD1.js')({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainExports, visible, app, userData, card, clickCard, invoke }); } catch (e) { check('pass D1 checks ran to the end', false, e.stack); }
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}
@@ -889,6 +891,9 @@ async function main() {
     home: { tabs: [{ url: 'dot://home', active: false }, { url: BASE + '/', active: true }, { url: BASE + '/next', active: false }] },
     [WORK]: { tabs: [{ url: 'dot://home', active: false }, { url: BASE + '/?work', active: true }] } } }), saved);
   check('session.json is the profile\'s own, owner-only', (fs.statSync(path.join(pdir, 'session.json')).mode & 0o777) === 0o600 && !fs.existsSync(path.join(userData, 'session.json')));
+  // pass D1 (25.8): a damaged filter-list cache falls back to the shipped lists in the relaunch child
+  const engineBin = path.join(userData, 'Shared', 'adblock', 'engine.bin'), hadCache = fs.existsSync(engineBin);
+  fs.mkdirSync(path.dirname(engineBin), { recursive: true }); fs.writeFileSync(engineBin, 'not an engine');
   const relaunch = await child(['e2e.js', '--relaunch-probe', '--profile=default'], { DOT_TEST_USER_DATA: userData }, 60000);
   let back = null; try { back = JSON.parse(relaunch.out.trim().split('\n').pop()); } catch {}
   const urls = s => back && back.spaces[s] && back.spaces[s].map(t => t.url), act = s => back && back.spaces[s] && (back.spaces[s].find(t => t.active) || {}).url;
@@ -898,24 +903,27 @@ async function main() {
   check('relaunch restores the active tabs and the current space', act('home') === BASE + '/' && act(WORK) === BASE + '/?work' && back.current === WORK, back);
   check('relaunch keeps the zoom per host', !!back && back.spaces.home[1].zoom === 110 && back.spaces.home[2].zoom === 110, back && back.spaces.home);
   check('relaunch loads only the active tab of a space; the rest load when shown', !!back && JSON.stringify(back.spaces.home.map(t => t.started)) === '[false,true,false]', back && back.spaces.home);
+  check('a damaged filter-list cache falls back to the shipped lists', hadCache && !!back && back.blocker === 'shipped', back && back.blocker);
   if (PB) { // pass 4.5: --profile=<id> opens that profile's own window, with its own tabs
     const rb = await child(['e2e.js', '--relaunch-probe', '--profile=' + PB.id], { DOT_TEST_USER_DATA: userData }, 60000);
     let bb = null; try { bb = JSON.parse(rb.out.trim().split('\n').pop()); } catch {}
     check('--profile=<id> opens the second profile with its own tabs restored', !!bb && bb.profile === PB.id && bb.windows === 1
       && JSON.stringify(bb.spaces.home && bb.spaces.home.map(t => t.url)) === JSON.stringify(['dot://home', BASE + '/?iso-b']), bb || rb.err.slice(-400));
+    // pass D1 (25.5): test/e2eD1.js paired these two tabs at 40/60 before the window closed
+    check('a split survives a relaunch, ratio and sides kept', !!bb && JSON.stringify(bb.spaces.home && bb.spaces.home.map(t => t.split && [t.split.side, t.split.ratio])) === '[["left",0.4],["right",0.4]]', bb && bb.spaces.home);
   }
 
   // ======================= pass 4.5 migration (17.5, 17.14): the old commits' own data, launched on copies =======================
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 68 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 7 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e and 6 pass-5f scenes at the first)
+  // --- screenshot mode: a separate run that must write 75 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 7 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f and 7 pass-D1 scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 320000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 68 PNGs', shot.code === 0 && out && out.ok && out.files.length === 68 && pngs.length === 68
+    check('--shot exits 0 with 75 PNGs', shot.code === 0 && out && out.ok && out.files.length === 75 && pngs.length === 75
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);
@@ -935,9 +943,10 @@ if (PROBE) smokeP.then(async code => {
   await sleep(300);
   const now = tabs.listAll(), spaces = {};
   for (const [name, s] of Object.entries(now.spaces)) if (s.tabs.length) {
-    spaces[name] = s.tabs.map((t, i) => ({ url: t.url, active: t.id === all.spaces[name].activeId, zoom: t.zoom, started: started[name][i] }));
+    spaces[name] = s.tabs.map((t, i) => ({ url: t.url, active: t.id === all.spaces[name].activeId, zoom: t.zoom, started: started[name][i], split: t.split || null }));
   }
-  process.stdout.write(JSON.stringify({ code, current: all.current, spaces, profile: first.profile.id, windows: BaseWindow.getAllWindows().length }) + '\n', () => realExit(0));
+  const blocker = require(APP + '/blocker.js'); await until(() => blocker.status().source !== 'domains', 30000); // pass D1: which engine loaded
+  process.stdout.write(JSON.stringify({ code, current: all.current, spaces, profile: first.profile.id, windows: BaseWindow.getAllWindows().length, blocker: blocker.status().source }) + '\n', () => realExit(0));
 });
 else if (MIG_PROBE) smokeP.then(async code => {
   let out = { ok: false, code };

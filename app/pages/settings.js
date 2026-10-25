@@ -1,5 +1,5 @@
 // dot://settings. Talks to main only through window.dotInternal (preload-internal.js); main checks the sender too.
-// OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 14.7, 16.8 and 17.10. textContent only: nothing here is
+// OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 14.7, 16.8, 17.10 and 25.9. textContent only: nothing here is
 // ever parsed as HTML. Everything on this page is the sender window's profile; main never lets it reach another one.
 'use strict';
 const sentence=window.DotCopy?.sentence||(text=>text);
@@ -431,6 +431,18 @@ function wireDownloads() {
   });
 }
 
+// ---------- 4b. browsing (pass D1): picture in picture, spelling ----------
+function renderBrowsing() {
+  $('pipAuto').checked = (S.settings.pip || {}).auto !== false;   // both default on (settings-store)
+  $('spellOn').checked = (S.settings.spellcheck || {}).enabled !== false;
+}
+function wireBrowsing() {
+  $('pipAuto').addEventListener('change', e => save('pip', { auto: e.target.checked }, 'browsing',
+    e.target.checked ? '✓ playing videos pop out when you switch tabs' : '✓ videos stay in their tab'));
+  $('spellOn').addEventListener('change', e => save('spellcheck', { enabled: e.target.checked }, 'browsing',
+    e.target.checked ? '✓ spelling is checked in web forms' : '✓ spelling is not checked'));
+}
+
 // ---------- 5. blocking ----------
 async function setBlocker(next, okText) {
   const r = await call(api.settings.set('blocker', { ...S.settings.blocker, ...next }));
@@ -444,6 +456,27 @@ function renderBlocker() {
     button('Remove', 'btn quiet small', 'Block on ' + site + ' again',
       () => setBlocker({ exceptions: S.settings.blocker.exceptions.filter(x => x !== site) }, `✓ blocking on ${site} again`)))));
   $('noExceptions').hidden = b.exceptions.length > 0;
+}
+// pass D1 (25.8): the filter lists Dot blocks with, and a manual update (main fetches; the page only hears names and counts)
+const dateOf = v => { const d = new Date(typeof v === 'number' ? v : Date.parse(v)); return v != null && !isNaN(d) ? day(d.getTime()) : ''; };
+const rulesText = n => (num(n) != null ? n.toLocaleString() + ' rules' : '');
+async function loadLists() {
+  const r = await call(api.blocker.status());
+  if (!r.ok) { $('filterLists').replaceChildren(); $('listsWhen').textContent = ''; return; }
+  const lists = (Array.isArray(r.lists) ? r.lists : []).filter(l => l && typeof l.name === 'string');
+  $('filterLists').replaceChildren(...lists.map(l => el('li', null, null, el('span', 'site', l.name), el('span', 'sub mono', rulesText(l.rules)))));
+  const when = dateOf(r.updatedAt);
+  $('listsWhen').textContent = [when ? 'updated ' + when : '', lists.length > 1 ? rulesText(r.rules) : ''].filter(Boolean).join(' · ');
+}
+async function updateLists() {
+  const b = $('listsUpdate');
+  b.disabled = true; b.textContent = 'Updating…';
+  const r = await call(api.blocker.update());
+  b.disabled = false; b.textContent = 'Update now';
+  if (r.ok) say('blocking', '✓ filter lists updated');
+  else if (r.error === 'busy') say('blocking', 'An update is already running', 'note');
+  else fail('blocking', r);
+  loadLists();
 }
 
 // ---------- 6. site permissions ----------
@@ -1118,7 +1151,7 @@ function wireSteps() {
   });
 }
 
-const RENDER = { search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi,
+const RENDER = { search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi, pip: renderBrowsing, spellcheck: renderBrowsing,
   chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, agent: renderSteps, weather: renderWeather };
 
 async function start() {
@@ -1134,9 +1167,10 @@ async function start() {
   // pass 4.5: settings:get names this window's profile and its spaces; the lists below refresh themselves
   if (r.profile && typeof r.profile.id === 'string') { S.me = { ...r.profile, current: true }; S.profiles = [S.me]; renderProfiles(); }
   S.spaces = normSpaces(r.spaces);
-  buildEngines(); wireProfiles(); wireStartPage(); wireWeather(); wireDownloads(); wireAi(); wireCaps(); wireSteps(); wirePlans(); wireSections();
+  buildEngines(); wireProfiles(); wireStartPage(); wireWeather(); wireDownloads(); wireBrowsing(); wireAi(); wireCaps(); wireSteps(); wirePlans(); wireSections();
   wireClear(); fillClearSpaces();
   $('blockOn').addEventListener('change', e => setBlocker({ enabled: e.target.checked }, e.target.checked ? '✓ blocking ads and trackers' : '✓ blocking is off'));
+  $('listsUpdate').addEventListener('click', updateLists);
   renderAbout(r.about || {});
   for (const fn of Object.values(RENDER)) fn();
   api.on('settings:changed', ({ key, value } = {}) => { if (RENDER[key]) { S.settings[key] = value; RENDER[key](); } });
@@ -1155,11 +1189,11 @@ async function start() {
   });
   newColours(); renderStartPage();
   loadProfiles(); loadSpaces(); loadStartPage(); loadWeather();
-  loadPerms(); loadWarnDays(); loadCaps(); loadPlans(); loadUsage(); loadVault(); loadAgents();
+  loadPerms(); loadWarnDays(); loadCaps(); loadPlans(); loadUsage(); loadVault(); loadAgents(); loadLists();
   // things change in the bar while this tab is hidden: refresh when it comes back; a revealed password never outlives a hide
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { loadVault(); return; }
-    loadPerms(); loadProviders(); loadUsage(); loadPlans(); loadAgents(); loadProfiles(); loadSpaces(); loadStartPage(); loadWeather();
+    loadPerms(); loadProviders(); loadUsage(); loadPlans(); loadAgents(); loadProfiles(); loadSpaces(); loadStartPage(); loadWeather(); loadLists();
   });
   // dot://settings#usage, #profiles, #startpage …; a hash set on an open page (the bar's "manage profiles…") scrolls too
   const toHash = () => { const section = location.hash && $('s-' + location.hash.slice(1)); if (section) section.scrollIntoView(); };

@@ -259,7 +259,7 @@ function saveSession(W) {
   catch (e) { process.stderr.write(`session not saved: ${e.code || e.message}\n`); }
 }
 function saveSoon(W) {
-  if (W.saveTimer || !alive(W)) return;
+  if (W.saveTimer || !alive(W) || W.profile.incognito) return; // pass D1: an incognito window saves nothing
   W.saveTimer = setTimeout(() => { W.saveTimer = null; if (alive(W)) saveSession(W); }, SAVE_MS);
 }
 

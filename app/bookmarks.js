@@ -50,6 +50,8 @@ function create(c = {}) {
   function changed(space, extra = {}) {
     const pc = pctx(P);
     if (pc) pc.send('bookmarks:update', { space, count: list(space).length, ...extra });
+    const Pi = require('./incognito').childOf(P), pi = Pi && pctx(Pi); // pass D1: its incognito window shows the same bookmarks
+    if (pi) pi.send('bookmarks:update', { space, count: list(space).length, ...extra });
   }
 
   /** Bookmarks for a space (or all). */
@@ -99,7 +101,8 @@ function create(c = {}) {
 
   /** ⌘D: bookmark (or un-bookmark) the active tab. Main's menu calls this with the active tab id. */
   function bookmarkActive(tabId) {
-    const m = tabsOf(P), t = m && m.list().tabs.find(x => x.id === tabId);
+    const own = require('./tabs').managerOf?.(tabId), m = own && profiles.base(own.profile) === P ? own : tabsOf(P); // pass D1: an incognito window's tab
+    const t = m && m.list().tabs.find(x => x.id === tabId);
     const url = t && !t.isHome && !t.internal && !t.error ? normalize(t.url) : null;
     if (!url) return { ok: false, error: 'bad-input', message: 'only web pages can be bookmarked' };
     const have = find(url, t.space);

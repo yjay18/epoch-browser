@@ -1,0 +1,50 @@
+[
+  {
+    "id": "easylist",
+    "name": "EasyList",
+    "url": "https://easylist.to/easylist/easylist.txt",
+    "fetchedAt": "2026-10-25T18:31:27.673Z",
+    "sha256": "8b78adbe8173f4cafa36ef07d1c306567dd8cd40d8cb177002f88f377d34c829",
+    "bytes": 2248109
+  },
+  {
+    "id": "easyprivacy",
+    "name": "EasyPrivacy",
+    "url": "https://easylist.to/easylist/easyprivacy.txt",
+    "fetchedAt": "2026-10-25T18:31:27.673Z",
+    "sha256": "92913e71fe4a8f2cfdd93a134a1476c9338524d18ca3f46a208dd5ea1f81bf9c",
+    "bytes": 1511221
+  },
+  {
+    "id": "ublock-filters",
+    "name": "uBlock filters",
+    "url": "https://ublockorigin.github.io/uAssets/filters/filters.txt",
+    "fetchedAt": "2026-10-25T18:31:27.673Z",
+    "sha256": "c7aecf86b8e1f93fda62b7930c21f273cfa6c410204de65e0d8d48636c1a7d96",
+    "bytes": 2494763
+  },
+  {
+    "id": "ublock-privacy",
+    "name": "uBlock privacy",
+    "url": "https://ublockorigin.github.io/uAssets/filters/privacy.txt",
+    "fetchedAt": "2026-10-25T18:31:27.673Z",
+    "sha256": "463924a4bb6be895dd9bc81c452507df8bd8b2c4e1bf9546040a2a3695d9534b",
+    "bytes": 193417
+  },
+  {
+    "id": "ublock-unbreak",
+    "name": "uBlock unbreak",
+    "url": "https://ublockorigin.github.io/uAssets/filters/unbreak.txt",
+    "fetchedAt": "2026-10-25T18:31:27.673Z",
+    "sha256": "1d495eceed9ae89601591ac3d94131be03423936c13f054245cacdf878450618",
+    "bytes": 281403
+  },
+  {
+    "id": "ublock-quick-fixes",
+    "name": "uBlock quick fixes",
+    "url": "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt",
+    "fetchedAt": "2026-10-25T18:31:27.673Z",
+    "sha256": "94e6b0e85ea56221591d0943b6c494cdb32ea9338399fee7b99cb3f6f0fed59c",
+    "bytes": 90410
+  }
+]
