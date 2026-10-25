@@ -26,6 +26,7 @@ const pauseBtn = $('#pause'), seeBtn = $('#see'), agentPauseBtn = $('#agentPause
 const keepTabBtn = $('#keepTab'), handBackBtn = $('#handBack'), showTabBtn = $('#showTab');
 document.documentElement.classList.toggle('mac', dot.platform === 'darwin');
 
+let pluginCmds = [];
 let tabs = [], activeId = 0, space = 'home', spaceLabel = '', spaces = [], homeCmds = [], homeLoading = null;
 let tasks = [], paused = [];   // this profile's takeover tasks (TaskView[]) and the paused ones among them
 let agentBusy = false, overlayOn = false, keyMode = false, findMode = false;
@@ -262,6 +263,7 @@ const BROWSER = [
   { c: '/close', d: 'close this tab', run: () => activeId && call(dot.tabs.close(activeId)) },
   { c: '/reload', d: 'reload this page', run: () => call(dot.nav.reload()) },
   { c: '/home', d: 'back to the road', run: () => go('dot://home') },
+  { c: '/look', arg: 'change', d: 'change the look live · versioned with undo' },
   { c: '/ask', arg: 'question', d: 'ask about this page · @2 or @name adds another tab' },
   { c: '/do', arg: 'task', d: 'let the agent do a task here' },
   { c: '/tldr', d: 'the gist of this page', run: () => agent('tldr', '') },
@@ -319,7 +321,7 @@ function loadHomeCmds() {
 // Home commands are listed only on the home tab, where its own /home (leave a dashboard) replaces ours.
 function commands() {
   const home = active()?.isHome ? homeCmds.filter(x => shownCmd(x) && !x.unlisted) : [];
-  return [...home, ...BROWSER.filter(b => !home.some(h => h.c === b.c))];
+  return [...home, ...pluginCmds.filter(shownCmd), ...BROWSER.filter(b => !home.some(h => h.c === b.c))];
 }
 
 let matches = [], sel = 0;
@@ -364,6 +366,9 @@ async function run(raw, pick) {
   // "/key <anything>": the argument may be the key itself, so it is dropped unread and the hidden field opens.
   if (/^\/key\s/i.test(text) && q !== '/key clear') { enterKeyMode(); return echo('paste the key into the hidden field'); }
   if (KEYISH.test(text)) return echo(ERR['key-in-text'], 4000);   // sent nowhere, shown nowhere
+  if (/^\/look\s+\S/i.test(text)) { const r = await call(dot.looks.change(text.replace(/^\/look\s+/i, ''))); echo(r.ok ? '✓ look updated · undo in Settings › Plugins' : r.message || r.error, 4000); return r; }
+  const pluginCommand = pluginCmds.find(c => c.c === q);
+  if (pluginCommand) { const r = await call(dot.plugins.command(pluginCommand.id, pluginCommand.c)); echo(r.ok ? '✓ ' + q : r.message || r.error); return r; }
   const m = /^\/(ask|do)\s+(\S[\s\S]*)$/i.exec(text);
   if (m) return agent(m[1].toLowerCase(), m[2].trim());
   const a = WITH_ARGS.exec(text), partial = pick && pick.c !== q && pick.c.startsWith(q);   // "/space n" + Enter on "/space new"
@@ -1292,3 +1297,32 @@ call(dot.ghosts?.list()).then(r => { if (r.ok) renderGhosts(r.ghosts); });
 call(dot.profiles?.list()).then(r => { if (r.ok) setProfiles(r); });
 call(dot.sources?.list()).then(r => { if (r.ok) setSources(r.sources); });
 call(dot.takeover?.list()).then(r => { if (r.ok) setTasks(r.tasks); });
+
+// Pass 5a: core layout stays in trusted UI; no plugin script enters the shell.
+const isRail = new URLSearchParams(location.search).has('rail');
+document.documentElement.classList.toggle('rail', isRail);
+if(isRail){document.getElementById('tabs').setAttribute('aria-orientation','vertical');window.addEventListener('keydown',e=>{if(e.key==='/'&&!e.metaKey&&!e.ctrlKey&&!e.altKey){e.preventDefault();e.stopImmediatePropagation();dot.ui.focus('command','/');}},true);}
+function setLookLayout(l) {
+  if (!l) return; const root = document.documentElement;
+  root.classList.toggle('bar-bottom', l.position === 'bottom'); root.classList.toggle('vertical-tabs', l.verticalTabs === true);
+  root.classList.toggle('compact', l.compact === true); root.classList.toggle('auto-hide', l.autoHide === true);
+  if (Number.isInteger(l.barHeight)) { root.style.setProperty('--bar-h',l.barHeight+'px'); const base=l.barHeight-(l.bookmarks?28:0),row1=base<89?34:40,row2=base-row1-1; root.style.setProperty('--row1-height',row1+'px'); root.style.setProperty('--row2-height',row2+'px'); root.style.setProperty('--term-height',Math.min(34,row2-8)+'px'); }
+}
+dot.on('layout:update', setLookLayout);
+dot.on('looks:update', l => { setLookLayout(l.layout); });
+async function loadPluginCommands() { const r = await call(dot.plugins.list()); if (r.ok) pluginCmds = r.commands || []; }
+dot.on('plugins:update', () => { loadPluginCommands(); call(dot.sources.list()).then(r => {if(r.ok)setSources(r.sources);}); });
+loadPluginCommands(); call(dot.looks.get()).then(r => {if(r.ok)setLookLayout(r.layout);});
+let transitionActive = false;
+const skipTransition = document.createElement('button'); skipTransition.id='skipTransition'; skipTransition.className='tk'; skipTransition.textContent='skip · esc'; skipTransition.hidden=true; document.querySelector('.row2 .term').append(skipTransition);
+skipTransition.addEventListener('click', () => dot.transition.skip());
+dot.on('transition:update', d => {transitionActive=!!d.active;skipTransition.hidden=!transitionActive;});
+window.addEventListener('keydown', e => {if(e.key==='Escape' && transitionActive){e.preventDefault();e.stopImmediatePropagation();dot.transition.skip();}}, true);
+const previewControls=document.createElement('span'); previewControls.id='pluginPreview';previewControls.className='preview-controls';previewControls.hidden=true;
+for(const [label,apply] of [['Apply preview',true],['Discard',false]]){const b=document.createElement('button');b.className='tk';b.textContent=label;b.addEventListener('click',()=>dot.plugins.resolvePreview(apply));previewControls.append(b);}
+document.querySelector('.row2 .term').append(previewControls);
+dot.on('plugin:preview',d=>{previewControls.hidden=!d.active;});
+let hideBarTimer;
+document.addEventListener('mouseenter',()=>{clearTimeout(hideBarTimer);if(!isRail&&document.documentElement.classList.contains('auto-hide'))dot.ui.revealBar(true);});
+document.addEventListener('mouseleave',()=>{if(!isRail&&document.documentElement.classList.contains('auto-hide'))hideBarTimer=setTimeout(()=>{if(!document.hasFocus())dot.ui.revealBar(false);},500);});
+window.addEventListener('blur',()=>{if(!isRail&&document.documentElement.classList.contains('auto-hide'))dot.ui.revealBar(false);});

@@ -390,6 +390,7 @@ const TOOLS = [
   { name: 'request_takeover', strict: true, input_schema: schema({ reason: str('What the user should do, shown as "needs you to <reason>", e.g. "sign in to example.com (no saved login)"') }),
     description: 'Ask the user to take over the tab for a step you must not or cannot do: signing in when there is no saved login, a two-step or one-time code, or a CAPTCHA (never try to solve one). You are paused until the user hands back; the result then says what changed.' }
 ];
+TOOLS.push(require('./look-editor').TOOL);
 // Only while /do works in ghost tabs.
 const NEW_TAB = { name: 'new_tab', strict: true, input_schema: schema({ url: str('An http(s) URL, a domain, or search words') }),
   description: 'Open another ghost tab (a hidden tab the user can watch) at a URL and continue there, for example to compare sites. Earlier tabs stay open until the task ends. A few per task at most.' };
@@ -1083,6 +1084,7 @@ async function runTool(name, input, { env, log, confirm, guard, approved, jump =
     return r.url || url;
   };
 
+  if (name === 'change_look') return require('./look-editor').tool(tk?.profile, input);
   if (name === 'read_page') {
     log({ kind: 'tool', text: 'read_page' });
     return exec(READ_PAGE_JS);
@@ -1173,11 +1175,11 @@ async function runTool(name, input, { env, log, confirm, guard, approved, jump =
  * the cheap model of the current choice (Free mode: a free one); caps checked and the cost recorded under `feature`.
  * @returns {Promise<{ok:true, text:string, usd:number, model:string, provider:string}|{ok:false, error, message}>}
  */
-async function oneShot({ system, prompt, maxTokens = 4000, feature = 'price-lookup', signal, profile, session } = {}) {
+async function oneShot({ system, prompt, maxTokens = 4000, feature = 'price-lookup', signal, profile, session, current = false } = {}) {
   const P = profileOr(profile);
-  const fallback = select(true, P);
+  const fallback = select(!current, P);
   // the cheapest capable model P has a key for (pass 4.6), then the usual cheap choice if that one fails
-  const pick = override ? null : reg.cheapPick(P);
+  const pick = override || current ? null : reg.cheapPick(P);
   const cheap = pick ? route(presetChoice(pick.id, pick.model), false, P) : null;
   const sels = [cheap && !cheap.err ? cheap : null, fallback.err ? null : fallback]
     .filter((x, i, a) => x && a.findIndex(y => y && y.preset === x.preset && y.model === x.model) === i);

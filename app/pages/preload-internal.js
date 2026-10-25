@@ -29,6 +29,14 @@ if (page) {
     },
     profiles: { list: profilesList }
   } : {
+    looks: { get: () => call('looks:get', {}), change: (request, id) => call('looks:change', { request, id }) },
+    plugins: {
+      list: () => call('plugins:list', {}), restoreLook: version => call('plugins:restore-look', { version }), read: id => call('plugins:read', { id }), configure: patch => call('plugins:configure', { patch }),
+      set: (id, patch) => call('plugins:set', { id, patch }), load: () => call('plugins:load', {}), reload: id => call('plugins:reload', { id }),
+      patch: (id, patch) => call('plugins:patch', { id, patch }), resolve: (id, apply) => call('plugins:resolve', { id, apply }),
+      preview: id => call('plugins:preview', { id }), closePreview: () => call('plugins:close-preview', {}),
+      undo: id => call('plugins:undo', { id }), restore: (id, version) => call('plugins:restore', { id, version }), remove: id => call('plugins:remove', { id, confirmed: true })
+    },
     settings: {
       get: () => call('settings:get', {}),
       set: (key, value) => call('settings:set', { key, value }),
@@ -107,7 +115,7 @@ if (page) {
     privacy: { clear: opts => call('privacy:clear', plain(opts)) }
   };
   const EVENTS = page === 'import' ? ['import:update', 'profiles:update']
-    : ['settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update'];
+    : ['settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update'];
   api.on = (event, cb) => {
     if (!EVENTS.includes(event)) throw new Error('dotInternal.on: unknown event ' + event);
     const handler = (_e, data) => cb(data);

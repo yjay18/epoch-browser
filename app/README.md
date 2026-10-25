@@ -1,4 +1,4 @@
-# dot browser (pass 4.6)
+# dot browser (pass 5a)
 
 A small desktop web browser whose home screen is the dot-art road scene (`../road.html`). It is built on
 Electron, which packages Chromium (Google Chrome's engine) inside a desktop app. The top bar has two rows: the
@@ -26,8 +26,13 @@ paid), long agent tasks get a 100-step cap that pauses instead of stopping, with
 prices are read from the right page, free models only ever say "free", and the start-page panel and ghost panel read
 more clearly.
 
+Pass 5a makes **looks and art local plugins**. Settings › Looks picks a theme, skins, background, bar position,
+vertical tabs and automatic theme rules. Settings › Plugins loads unpacked folders, generates their settings,
+previews code changes and restores versions. The library is shared, while enabled flags, edits and settings belong
+to each profile. No marketplace or network installs. The original road and car files are untouched.
+
 How the pieces fit, what each file owns and the full message contract are in `ARCHITECTURE.md` (section 14 for
-pass 3, section 16 for pass 4, section 17 for pass 4.5, section 18 for pass 4.6).
+pass 3, section 16 for pass 4, section 17 for pass 4.5, section 18 for pass 4.6, section 19 for pass 5a).
 
 ## Run it
 
@@ -64,8 +69,7 @@ A **profile** is a whole browser identity: its own passwords, history, bookmarks
 included), start-page settings, approved outside agents, open tabs and cookies. Each open profile has its own window,
 and several can be open at once. The small coloured name at the right end of the top row is this window's profile;
 click it to switch to another (its window opens or comes forward), make a new one, or manage them in Settings ›
-Profiles (rename, recolour, delete, which moves the profile's folder to the macOS Trash). AI keys, the plugin folder
-(for later) and the downloads folder are shared by every profile; a profile can use a key of its own instead
+Profiles (rename, recolour, delete, which moves the profile's folder to the macOS Trash). AI keys, the local plugin library and the downloads folder are shared by every profile; a profile can use a key of its own instead
 ("use a key just for this profile" in Settings › AI keys). The whole-browser spending cap counts every profile
 together, and the usage view shows each profile's share. A profile can be locked with Touch ID (off by default): its
 window then asks before it opens. It is a privacy lock, not encryption.
@@ -173,6 +177,33 @@ Settings are stored in `settings.json`.
 
 The settings page is a local file with its own tiny bridge to the app; web pages never get it, and the AI agent
 can never read or drive it.
+
+## Looks and local plugins
+
+Open Settings › **Looks** for Dot dark (the default), Dot light, Paper on the bar/tabs, or a different installed
+background. Selections preview live. Top/bottom bar, auto-hide, vertical tabs and compact mode keep the existing
+keyboard commands. Automatic switching uses local day/night (07:00–19:00), macOS appearance, or your own schedule.
+Pick a default transition, a random set, or an override for each `from > to` pair. Esc or **skip** ends one at once;
+a crashing or stuck transition is removed after ten seconds and the destination remains available.
+
+Settings › **Plugins** shows a local shared library. **Load unpacked…** chooses a directory with `dot-plugin.json`;
+Dot watches it. Themes/skins are validated data/CSS and update live with undo. Background/transition code changes
+wait for a separate sandboxed **preview**, then **Apply** or **Discard**. The last ten versions are kept separately
+for each profile; any can be restored. **Remove** moves the library entry to the macOS Trash and leaves an unpacked
+source folder alone. Settings and the old Start page panel both control the wrapped Road plugin. Its extra commands
+stay hidden unless **Show in bar** is on.
+
+Plugins can draw canvas, WebGL, SVG, video or HTML/CSS, but cannot read browser data, call IPC/Node, reach other
+profiles, or use the network. Their only browser API is `dotPlugin.ready/done/getContext/onContext/settings/onSettings/log`.
+Requested sound needs the owner's switch; interactive controls can also be switched off. The bundled transitions
+are Fade (0.4 s) and Dot dissolve (about 1.5 s), which makes dots from space names without reading page pictures.
+
+AI live editing is on by default under Plugins. **`/look a softer orange accent`** uses the configured model to return
+a checked JSON look patch; the existing usage ledger counts it under **look edits**. Chat and the agent also have a
+`change_look` tool. Look edits apply live; code always needs preview and Apply. Every plugin has **undo** and its
+version list, and Looks has a separate configuration history. Turn the AI switch off to block model edits; your own
+local theme/CSS edits still reload. Package format, limits and the exact security contract are in section 19 of
+`ARCHITECTURE.md`.
 
 ## Turn on the AI
 
@@ -336,6 +367,7 @@ closes.
 | `/ghosts` | the ghost-tab panel |
 | `/bookmarks [words]` | this space's bookmarks, or search them |
 | `/import` | bring passwords, bookmarks and history over from another browser |
+| `/look <change>` | change theme tokens or skin CSS live, with versioned undo |
 | `/ask <question>` | ask about the current page; `@2` or `@github` in the question adds that tab's text (up to 4 tabs) |
 | `/tldr` | a one-line gist and up to five bullets for the current page |
 | `/do <task>` | let the agent do a task, in a ghost tab that starts on the current page (`use this tab` keeps it in yours) |
@@ -382,7 +414,7 @@ from settings). Only http, https and files inside this project folder can open.
 npm run check            # plain Node, no Electron: every module's own self-check
 npm run smoke            # boots the real app hidden; prints one JSON line, exit 0 = pass
 npm run e2e              # end-to-end checks through the real IPC, shell UI, pages and agent loop (hidden window)
-npm run shot -- <dir>    # 36 screenshots into <dir>
+npm run shot -- <dir>    # 42 screenshots into <dir>
 npm run dist             # the Mac app and disk image (see above)
 ```
 
@@ -440,7 +472,23 @@ npm run dist             # the Mac app and disk image (see above)
   plans & usage with a plan-covered spend). It runs from `app/`, so pass an absolute `<dir>`. The screenshots are drawn offscreen at 2x, so
   no window appears; macOS draws the traffic lights itself, so their space shows empty.
 
+The pass-5a Electron additions (`test/e2e5a.js`) are written for the main session to run outside the builder sandbox:
+plugin validation and isolation, watched edits, all themed surfaces, layouts, transition skip/crash/timeout and mixing,
+automatic themes, fake-provider AI edits, code previews, versions, profiles and Trash. Six new screenshot scenes bring
+`--shot` to **42 PNGs**. Plain-Node checks do not prove native rendering or visual quality.
+
 ## Known gaps for the next pass
+
+Pass 5a:
+
+- **Electron checks and visual QA are pending the main session.** This builder runs plain Node only.
+- The CSS skin grammar deliberately permits decoration, while core owns layout/visibility/pointer behavior.
+- Local-only assets: 8 MB per file, 24 MB per package. Ten full snapshots per plugin/profile can use substantial disk
+  space; asset deduplication is deferred. Unpacked source folders stay where the owner chose them.
+- Road's remote web fonts are blocked in its sandbox and fall back to local fonts. The protected art sources are
+  copied unchanged; original standalone pages continue to work as before.
+- Dot dissolve uses space names, keeping web-page content and screenshots outside plugins.
+
 
 Pass 4.6 (real-key fixes):
 

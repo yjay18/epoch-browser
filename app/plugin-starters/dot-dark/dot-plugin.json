@@ -1,0 +1,16 @@
+{
+  "id": "dot-dark",
+  "name": "Dot dark",
+  "version": "1.0.0",
+  "author": "Dot",
+  "description": "Dot dark · calm local starter",
+  "provides": [
+    "theme"
+  ],
+  "entries": {
+    "theme": "tokens.json"
+  },
+  "assets": [],
+  "settings": {},
+  "capabilities": []
+}

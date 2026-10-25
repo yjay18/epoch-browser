@@ -189,7 +189,7 @@ async function httpError(res, sel, key) {
  * One streamed call. onText(delta) may return a promise (the cap gate pauses reading); returning false stops the stream.
  * @returns {Promise<{ inTokens:number|null, outTokens:number|null, stop:string }>}
  */
-async function stream({ sel, key, system, messages, signal, onText, session }) {
+async function stream({ sel, key, system, messages, signal, onText, session, lookTool = false }) {
   const anth = sel.route === 'anthropic';
   const url = anth ? sel.e.messages : sel.e.chat;
   // session: this chat's id; OpenCode routes every request of one conversation by it (x-opencode-session, pass 4.6)
@@ -206,11 +206,13 @@ async function stream({ sel, key, system, messages, signal, onText, session }) {
   const wireOf = () => messages.map(({ reasoning, ...m }) => (echo && !anth && m.role === 'assistant' ? { ...m, reasoning_content: reasoning || '' } : m));
   const body = anth ? { model: sel.model, max_tokens: MAX_TOKENS, system, messages: wireOf(), stream: true }
     : { model: sel.model, messages: [{ role: 'system', content: system }, ...wireOf()], stream: true, stream_options: { include_usage: true } };
+  if (lookTool) { const tool = require('./look-editor').TOOL; body.tools = anth ? [tool] : [{ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.input_schema } }]; body.tool_choice = anth ? { type: 'auto' } : 'auto'; }
   const idle = new AbortController();
   let timer = null;
   const poke = () => { clearTimeout(timer); timer = setTimeout(() => idle.abort(), IDLE_MS); };
   const sig = AbortSignal.any([signal, idle.signal]);
-  const out = { inTokens: null, outTokens: null, stop: 'end_turn', reported: {}, reasoning: '' }; // reported: the provider's own cost numbers
+  const toolCalls = new Map();
+  const out = { tools: [], inTokens: null, outTokens: null, stop: 'end_turn', reported: {}, reasoning: '' }; // reported: the provider's own cost numbers
   const report = u => { try { Object.assign(out.reported, P().reportedCost(u)); } catch { /* cost info is optional */ } };
   try {
     poke();
@@ -250,6 +252,8 @@ async function stream({ sel, key, system, messages, signal, onText, session }) {
           try { j = JSON.parse(data); } catch { continue; }
           let text = '';
           if (anth) {
+            if (j.type === 'content_block_start' && j.content_block?.type === 'tool_use') { const t = { name: j.content_block.name, args: j.content_block.input && Object.keys(j.content_block.input).length ? JSON.stringify(j.content_block.input) : '' }; toolCalls.set(j.index, t); out.tools.push(t); }
+            if (j.type === 'content_block_delta' && j.delta?.type === 'input_json_delta') { const t = toolCalls.get(j.index); if (t && t.args.length < 1048576) t.args += String(j.delta.partial_json || '').slice(0,1048576-t.args.length); }
             if (j.type === 'error') throw fail('api', 'API error: ' + scrub((j.error && j.error.message) || 'stream failed', key).slice(0, 160));
             if (j.type === 'message_start' && j.message && j.message.usage) { out.inTokens = num(j.message.usage.input_tokens) ?? null; report(j.message.usage); }
             if (j.type === 'content_block_delta' && j.delta && j.delta.type === 'text_delta') text = String(j.delta.text || '');
@@ -262,6 +266,7 @@ async function stream({ sel, key, system, messages, signal, onText, session }) {
           } else {
             if (j.error) throw fail('api', 'API error: ' + scrub((j.error && j.error.message) || j.error, key).slice(0, 160));
             const c = Array.isArray(j.choices) ? j.choices[0] : null;
+            for (const part of c?.delta?.tool_calls || []) { let t = toolCalls.get(part.index); if (!t && toolCalls.size < 4) { t = { name: '', args: '' }; toolCalls.set(part.index, t); out.tools.push(t); } if (t) { t.name = (t.name + (part.function?.name || '')).slice(0,64); if (t.args.length < 1048576) t.args += String(part.function?.arguments || '').slice(0,1048576-t.args.length); } }
             if (c && c.delta && typeof c.delta.content === 'string') text = c.delta.content;
             const why = c && c.delta && (typeof c.delta.reasoning_content === 'string' ? c.delta.reasoning_content : typeof c.delta.reasoning === 'string' ? c.delta.reasoning : '');
             if (why && out.reasoning.length < MAX_REPLY) out.reasoning += why; // servers name it reasoning_content or reasoning
@@ -546,7 +551,8 @@ function create(c = {}) {
       // the shared cap card (continue (raise cap) / stop) with a notification; a crossed cap pauses, keeping the partial reply.
       const usage = deps().usage;
       let paused = null, lastCheck = 0;
-      const estIn = estTokens(SYSTEM) + wire.reduce((s, m) => s + estTokens(m.content), 0);
+      const chatSystem = SYSTEM + (prof ? '\nYou may use change_look when the user explicitly asks to change Dot. Public look context: ' + require('./look-editor').context(prof) : '');
+      const estIn = estTokens(chatSystem) + wire.reduce((s, m) => s + estTokens(m.content), 0);
       const gate = async () => {
         if (sel.local) return true; // only this machine costs nothing for sure: a "free" model can still bill, so its replies are capped too
         const q = { kind: 'chat', chatId: chat.id, provider: sel.id, origin: sel.label, usd: costFor(sel, estIn, estTokens(reply.text)), signal: ctrl.signal, profile: prof };
@@ -562,7 +568,7 @@ function create(c = {}) {
       if (await gate()) {
         called = true;
         try {
-          res = await stream({ sel, key, system: SYSTEM, messages: wire, signal: ctrl.signal, session: chat.id, async onText(d) {
+          res = await stream({ sel, key, system: chatSystem, messages: wire, signal: ctrl.signal, session: chat.id, lookTool: !!prof, async onText(d) {
             if (reply.text.length + d.length > MAX_REPLY) { reply.cut = true; return false; }
             reply.text += d;
             emit('chat:delta', { chatId: chat.id, messageId: reply.id, text: d });
@@ -575,7 +581,7 @@ function create(c = {}) {
       // cost of what was used, measured by the provider when it says, else estimated
       est = res.inTokens == null || res.outTokens == null;
       inTokens = res.inTokens ?? (called && (reply.text || !error) ? estIn : 0); // nothing sent, or refused before a reply: nothing used
-      outTokens = res.outTokens ?? estTokens(reply.text);
+      outTokens = res.outTokens ?? estTokens(reply.text + ((res.tools || []).length ? JSON.stringify(res.tools) : ''));
       // what it is worth: the provider's own list cost when it reports one (OpenCode), else this model's prices (pass 4.6)
       const w = worthOf(sel, inTokens, outTokens, res.reported);
       const c = w.usd, free = w.free || (sel.free && c === 0);
@@ -589,6 +595,10 @@ function create(c = {}) {
             ...Object.fromEntries(['charged', 'list', 'allowance', 'billing'].filter(k => w[k] !== undefined).map(k => [k, w[k]])),
             ...(w.plan ? { plan: true } : {}), ...(free ? { free: true } : {}), ...(reply.est ? { est: true } : {}) });
         } catch { /* spend tracking must not lose the reply */ }
+      }
+      if (!error && !paused && !ctrl.signal.aborted && res.stop !== 'refusal' && res.stop !== 'max_tokens') for (const t of (res.tools || []).slice(0, 1)) {
+        let status; try { if (t.name !== 'change_look') throw new Error('unknown tool'); const result = require('./look-editor').tool(prof, JSON.parse(t.args)); status = result.preview ? 'Code preview is ready in Settings › Plugins; Apply or Discard there.' : 'Look updated live · undo in Settings › Plugins.'; } catch (e) { status = 'Look unchanged: ' + short(e.message, 180); }
+        reply.text += (reply.text ? '\n' : '') + status; emit('chat:delta', { chatId: chat.id, messageId: reply.id, text: '\n' + status });
       }
       if (res.reasoning) reply.reasoning = res.reasoning; // kept (encrypted with the chat) only to echo back; never shown
       if (res.stop === 'max_tokens') reply.cut = true;
@@ -1044,6 +1054,26 @@ if (require.main === module) {
       await of(PB).ready;
       assert.deepEqual(of(PB).list().map(c => c.id), [rb.chatId], 'B reads back only its own');
       assert.equal(settings.get('ai.mode'), 'paid', 'B\'s switch never touched A');
+
+      // Use the very same fake as e2e4: a profile chat advertises change_look, but remains a streaming chat.
+      // The fake used to treat any tools array as an agent request and streamed "Reading the page." instead.
+      const fake = await require('./test/real-keys').fakeServers();
+      try {
+        realProviders._setBase('anthropic', { baseUrl: fake.base + '/anthropic/v1' });
+        realProviders._setBase('openrouter', { baseUrl: fake.base + '/openrouter/v1' });
+        keyStore['openai-compatible@' + new URL(fake.base).origin] = 'sk-or-test-' + 'o'.repeat(30);
+        for (const [provider, model, route] of [['anthropic', 'claude-haiku-5-5', '/anthropic/v1/messages'], ['openrouter', 'x/y:free', '/openrouter/v1/chat/completions']]) {
+          sent.length = 0;
+          const r = await handlers['chat:send']({ provider, model, text: 'what is this? reply PONG' });
+          assert.equal(r.ok, true, JSON.stringify(r));
+          const deltas = sent.filter(([ch]) => ch === 'chat:delta').map(([, d]) => d.text), q = fake.requests.at(-1);
+          assert.equal(deltas.join(''), 'PONG'); assert.ok(deltas.length >= 2);
+          assert.equal(q.path, route); assert.equal(q.body.stream, true);
+          assert.deepEqual(q.body.tools.map(t => t.name || t.function?.name), ['change_look']);
+          assert.equal((await handlers['chat:get']({ id: r.chatId })).chat.messages.at(-1).text, 'PONG');
+        }
+        await C.queue;
+      } finally { await fake.close(); }
       console.log('chat-store self-check ok');
     } finally {
       server.close();

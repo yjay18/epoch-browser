@@ -1,0 +1,79 @@
+// Settings-only controls. Package/model text always becomes text nodes, never HTML.
+(() => {
+  'use strict';
+  const api = window.dotInternal; if (!api?.plugins) return;
+  const $ = id => document.getElementById(id), node = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+  let state, updating = false, queued = false;
+  const status = (r, id = 'pluginStatus') => { $(id).textContent = r?.ok ? '✓ saved for this profile' : r?.message || r?.error || 'could not save'; };
+  async function run(promise, id) { try { const r = await promise; status(r, id); if (r.ok) await load(); return r; } catch { status({ message: 'could not save' }, id); } }
+  function pick(id, items, value, blank = false) { const e = $(id); e.replaceChildren(); if (blank) { const o = node('option', 'none'); o.value = ''; e.append(o); } for (const p of items) { const o = node('option', p.name); o.value = p.id; e.append(o); } e.value = value; }
+  function check(label, value, fn) { const row = node('label', undefined, 'switch-row'), name = node('span', label), input = node('input'); input.type = 'checkbox'; input.className = 'switch'; input.setAttribute('role', 'switch'); input.checked = value; input.addEventListener('change', () => fn(input.checked)); row.append(name, input); return row; }
+  function button(label, fn) { const b = node('button', label, 'btn quiet'); b.type = 'button'; b.addEventListener('click', fn); return b; }
+  const configure = patch => run(api.plugins.configure(patch), 'lookStatus');
+  function settingsControl(p, key, def) {
+    const label = node('label', def.label, 'k'); let field;
+    if (p.id === 'road' && ['time', 'weather', 'car', 'pull', 'speed', 'depth', 'dot', 'force', 'accent'].includes(key)) {
+      // The Road plugin reuses the protected page's own validated controls through start-page.js.
+      label.title = 'also available under Start page';
+    }
+    if (def.type !== 'boolean' && Array.isArray(def.enum)) { field = node('select'); for (const val of def.enum) { const opt = node('option', String(val)); opt.value = String(val); field.append(opt); } field.value = String(p.settings[key]); }
+    else { field = node('input'); field.type = def.type === 'boolean' ? 'checkbox' : def.type === 'number' ? 'number' : 'text'; if (def.type === 'boolean') { field.checked = p.settings[key]; field.className = 'switch'; field.setAttribute('role', 'switch'); } else field.value = p.settings[key]; if (def.type === 'number') for (const a of ['min', 'max', 'step']) field[a] = def[a]; }
+    field.id = 'plugin-' + p.id + '-' + key; label.htmlFor = field.id; if (def.type !== 'boolean') field.classList.add('field');
+    field.addEventListener('change', () => run(api.plugins.set(p.id, { settings: { [key]: def.type === 'boolean' ? field.checked : def.type === 'number' ? Number(field.value) : field.value } })));
+    return [label, field];
+  }
+  function renderLibrary() {
+    const open = new Set([...$('pluginLibrary').querySelectorAll('details[open]')].map(e => e.dataset.id));
+    $('pluginLibrary').replaceChildren(...state.plugins.map(p => {
+      const card = node('details', undefined, 'plugin-card'); card.dataset.id = p.id; card.open = open.has(p.id);
+      const heading = node('summary'), title = node('span', undefined, 'plugin-title');
+      title.append(node('strong', p.name || p.id), node('span', p.provides?.join(' · ') || 'unavailable', 'sub'));
+      heading.append(title, node('span', p.error ? 'needs attention' : p.enabled ? 'on' : 'off', 'plugin-state mono'), node('span', p.version, 'plugin-release sub mono')); card.append(heading);
+      if (p.error) card.append(node('p', p.error, 'status'));
+      if (!p.provides) { card.append(button('reload',()=>run(api.plugins.reload(p.id)))); let confirmed=false; const remove=button('remove…',()=>{if(!confirmed){confirmed=true;remove.textContent='move to Trash';}else run(api.plugins.remove(p.id));});card.append(remove);return card; }
+      card.append(node('p', `${p.description} · ${p.author}${p.dev ? ' · unpacked' : ''}`, 'sub'));
+      card.append(check('enabled in this profile', p.enabled, enabled => run(api.plugins.set(p.id, { enabled }))));
+      card.append(check('show in bar', p.showInBar, showInBar => run(p.id === 'road' ? api.sources.set('start-page', showInBar) : api.plugins.set(p.id, { showInBar }))));
+      for (const k of ['interactive', 'sound']) if (p.capabilities.includes(k)) card.append(check(k === 'sound' ? 'allow sound' : 'interactive features', p[k], value => run(api.plugins.set(p.id, { [k]: value }))));
+      const grid = node('div', undefined, 'grid'); for (const [k, def] of Object.entries(p.settingsSchema || {})) grid.append(...settingsControl(p, k, def)); card.append(grid);
+      const actions = node('div', undefined, 'actions'); actions.append(button('reload', () => run(api.plugins.reload(p.id))), button('undo', () => run(api.plugins.undo(p.id))));
+      if (p.pending) actions.append(button('preview code', () => run(api.plugins.preview(p.id))), button('Apply', () => run(api.plugins.resolve(p.id, true))), button('Discard', () => run(api.plugins.resolve(p.id, false))));
+      let confirming = false;
+      actions.append(button('remove…', () => {})); const remove = actions.lastChild;
+      remove.addEventListener('click', () => { if (!confirming) { confirming = true; remove.textContent = 'move shared plugin to Trash'; return; } run(api.plugins.remove(p.id)); });
+      card.append(actions);
+      const versions = node('details'); versions.append(node('summary', `versions · last ${p.versions.length}`));
+      for (const v of [...p.versions].reverse()) { const row = node('div', undefined, 'plugin-version'); row.append(node('span', `${v.label} · ${new Date(v.at).toLocaleString()}`, 'sub'), button('restore', () => run(api.plugins.restore(p.id, v.id)))); versions.append(row); } card.append(versions);
+      const editor = node('details'); editor.append(node('summary', 'edit a look or code patch'));
+      const help = node('p', 'JSON patch: {"tokens":{"accent":"#ef7538"}}, {"css":{"bar":".bar { color: #eee; }"}}, or {"files":{"transition.js":"…"}}. Code waits for preview.', 'sub');
+      const input = node('textarea'); input.className = 'field mono'; input.setAttribute('aria-label', 'Patch for ' + p.name); input.spellcheck = false;
+      editor.append(help, button('load current files', async () => { const r=await api.plugins.read(p.id); if(r.ok) { const code=Object.fromEntries(Object.entries(r.files).filter(([f])=>/\.(js|html)$/.test(f))); input.value=JSON.stringify(p.provides.includes('theme') ? {tokens:JSON.parse(r.files[p.entries.theme])} : p.provides.includes('skin') ? {css:Object.fromEntries(Object.entries(p.entries.skin).map(([k,f])=>[k,r.files[f]]))} : {files:code},null,2); } else status(r); }), input, button('preview patch', () => { try { run(api.plugins.patch(p.id, JSON.parse(input.value))); } catch { status({ message: 'enter a valid JSON patch' }); } })); card.append(editor);
+      return card;
+    }));
+  }
+  function render() {
+    const o = state.options, themes = state.plugins.filter(p => p.provides?.includes('theme')), transitions = state.plugins.filter(p => p.provides?.includes('transition'));
+    for (const [id, value] of [['lookTheme', o.theme], ['lookDay', o.auto.day], ['lookNight', o.auto.night]]) pick(id, themes, value);
+    pick('lookBackground', state.plugins.filter(p => p.provides?.includes('background')), o.background, true); pick('transitionDefault', transitions, o.transitions.default, true);
+    $('lookPosition').value = o.layout.position; $('lookAutoHide').checked = o.layout.autoHide; $('lookVertical').checked = o.layout.verticalTabs; $('lookCompact').checked = o.layout.compact;
+    $('pluginLive').checked = o.liveEditing; $('lookAuto').value = o.auto.mode;
+    $('lookDayNight').hidden = !['time', 'system'].includes(o.auto.mode); $('lookScheduleControls').hidden = o.auto.mode !== 'schedule';
+    if (document.activeElement !== $('lookSchedule')) $('lookSchedule').value = o.auto.schedule.map(r => r.at + ' ' + r.theme).join('\n');
+    if (document.activeElement !== $('transitionPairs')) $('transitionPairs').value = Object.entries(o.transitions.pairs).map(([k, v]) => k.replace('>', ' > ') + ' = ' + v).join('\n');
+    $('lookSkins').replaceChildren(...['bar', 'tabs', 'search', 'chat', 'ghosts', 'settings', 'cards'].flatMap(surface => state.plugins.filter(p => p.entries?.skin?.[surface]).map(p => check(surface + ' · ' + p.name, (o.skins[surface] || []).includes(p.id), on => { const skins = structuredClone(o.skins), ids = skins[surface] || []; skins[surface] = on ? [...new Set([...ids, p.id])] : ids.filter(id => id !== p.id); if (on) api.plugins.set(p.id, { enabled: true }).then(() => configure({ skins })); else configure({ skins }); }))));
+    $('transitionRandom').replaceChildren(...transitions.map(p => check('random set · ' + p.name, o.transitions.random.includes(p.id), on => configure({ transitions: { ...o.transitions, random: on ? [...new Set([...o.transitions.random, p.id])] : o.transitions.random.filter(x => x !== p.id) } }))));
+    renderLibrary();
+    $('lookVersions').replaceChildren(...[...o.lookVersions].reverse().map(v=>{const row=node('div',undefined,'plugin-version');row.append(node('span',new Date(v.at).toLocaleString(),'sub'),button('restore look',()=>run(api.plugins.restoreLook(v.id),'lookStatus')));return row;}));
+  }
+  // Road's saved showInBar flag is already in the plugin list; never wait for scene execution to render Settings.
+  async function load() { if (updating) { queued = true; return; } updating = true; try { const r = await api.plugins.list(); if (r.ok) { state = r; render(); } else status(r); } finally { updating = false; if (queued) { queued = false; load(); } } }
+  $('lookTheme').onchange = e => configure({ theme: e.target.value }); $('lookBackground').onchange = e => configure({ background: e.target.value });
+  for (const [id, key] of [['lookPosition', 'position'], ['lookAutoHide', 'autoHide'], ['lookVertical', 'verticalTabs'], ['lookCompact', 'compact']]) $(id).onchange = e => configure({ layout: { ...state.options.layout, [key]: key === 'position' ? e.target.value : e.target.checked } });
+  for (const [id, key] of [['lookAuto', 'mode'], ['lookDay', 'day'], ['lookNight', 'night']]) $(id).onchange = e => configure({ auto: { ...state.options.auto, [key]: e.target.value } });
+  $('saveSchedule').onclick = () => { try { const schedule = $('lookSchedule').value.split('\n').filter(x => x.trim()).map(line => { const m = /^(\d\d:\d\d)\s+([a-z0-9-]+)$/.exec(line.trim()); if (!m) throw new Error(); return { at: m[1], theme: m[2] }; }); configure({ auto: { ...state.options.auto, schedule } }); } catch { status({ message: 'use one time and theme per line' }, 'lookStatus'); } };
+  $('transitionDefault').onchange = e => configure({ transitions: { ...state.options.transitions, default: e.target.value } });
+  $('savePairs').onclick = () => { try { const pairs = {}; for (const line of $('transitionPairs').value.split('\n').filter(x => x.trim())) { const m = /^([^>=]+)>\s*([^>=]+)=\s*([a-z0-9-]*)$/.exec(line); if (!m) throw new Error(); pairs[m[1].trim() + '>' + m[2].trim()] = m[3]; } configure({ transitions: { ...state.options.transitions, pairs } }); } catch { status({ message: 'use from > to = plugin on each line' }, 'lookStatus'); } };
+  $('pluginLive').onchange = e => run(api.plugins.configure({ liveEditing: e.target.checked })); $('pluginLoad').onclick = () => run(api.plugins.load());
+  $('lookEdit').onsubmit = async e => { e.preventDefault(); const button = $('lookEdit').querySelector('button'); button.disabled = true; try { await run(api.looks.change($('lookRequest').value), 'lookStatus'); } finally { button.disabled = false; } };
+  api.on('plugins:update', load); api.on('sources:update', load); document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); }); load();
+})();

@@ -59,8 +59,51 @@
     </div>
   </section>
 
+  <section id="s-looks" aria-labelledby="h-looks">
+    <h2 id="h-looks"><span class="n">03</span>looks</h2>
+    <div class="body" id="lookControls">
+      <p class="lede">a look for this profile · changes preview live across Dot</p>
+      <div class="grid">
+        <label class="k" for="lookTheme">theme</label><select id="lookTheme" class="field"></select>
+        <label class="k" for="lookBackground">background</label><select id="lookBackground" class="field"></select>
+        <label class="k" for="lookPosition">bar position</label><select id="lookPosition" class="field"><option value="top">top</option><option value="bottom">bottom</option></select>
+      </div>
+      <label class="switch-row"><span><span class="label">auto-hide bar</span><span class="sub">reveal at the edge or with ⌘L</span></span><input id="lookAutoHide" type="checkbox" class="switch" role="switch"></label>
+      <label class="switch-row"><span>vertical tabs</span><input id="lookVertical" type="checkbox" class="switch" role="switch"></label>
+      <label class="switch-row"><span>compact bar</span><input id="lookCompact" type="checkbox" class="switch" role="switch"></label>
+      <h3>skins by surface</h3><div id="lookSkins"></div>
+      <h3>automatic theme</h3>
+      <div class="grid">
+        <label class="k" for="lookAuto">switch by</label><select id="lookAuto" class="field"><option value="off">off</option><option value="time">time · day 07:00–19:00</option><option value="system">macOS light / dark</option><option value="schedule">schedule</option></select>
+      </div>
+      <div id="lookDayNight" class="grid look-dependent" hidden>
+        <label class="k" for="lookDay">day / light</label><select id="lookDay" class="field"></select>
+        <label class="k" for="lookNight">night / dark</label><select id="lookNight" class="field"></select>
+      </div>
+      <div id="lookScheduleControls" class="look-dependent" hidden>
+        <label for="lookSchedule" class="sub">one local time and theme per line · e.g. 07:00 dot-light</label><textarea id="lookSchedule" class="field mono" aria-label="Theme schedule" placeholder="07:00 dot-light&#10;19:00 dot-dark" spellcheck="false"></textarea><button id="saveSchedule" class="btn">save schedule</button>
+      </div>
+      <h3>transitions</h3>
+      <div class="grid"><label class="k" for="transitionDefault">default</label><select id="transitionDefault" class="field"></select></div>
+      <div id="transitionRandom" aria-label="Random transition set"></div>
+      <details class="look-detail"><summary>transitions between specific spaces</summary><label for="transitionPairs" class="sub">one from &gt; to = plugin per line · leave the plugin blank to skip</label><textarea id="transitionPairs" class="field mono" aria-label="Transition pairs" placeholder="home > work = dot-dissolve" spellcheck="false"></textarea><button id="savePairs" class="btn">save pairs</button></details>
+      <details class="look-detail"><summary>look history · theme, skins and layout</summary><div id="lookVersions"></div></details>
+      <h3>change the look</h3><form id="lookEdit" class="inline"><input id="lookRequest" class="field" maxlength="4000" placeholder="a softer orange accent" aria-label="Describe a look change"><button class="btn">change live</button></form>
+      <p id="lookStatus" class="status" aria-live="polite"></p>
+    </div>
+  </section>
+  <section id="s-plugins" aria-labelledby="h-plugins">
+    <h2 id="h-plugins"><span class="n">04</span>plugins</h2>
+    <div class="body">
+      <p class="lede">a shared local library · enabled plugins, settings and versions belong to this profile</p>
+      <label class="switch-row"><span><span class="label">AI live editing</span><span class="sub">looks apply live with undo · code always waits for preview and Apply</span></span><input id="pluginLive" type="checkbox" class="switch" role="switch" checked></label>
+      <div class="actions"><button id="pluginLoad" class="btn">load unpacked…</button><span class="sub">local folders only · watches files for changes</span></div>
+      <p id="pluginStatus" class="status" aria-live="polite"></p><div id="pluginLibrary"></div>
+    </div>
+  </section>
+
   <section id="s-startpage" aria-labelledby="h-startpage">
-    <h2 id="h-startpage"><span class="n">03</span>start page</h2>
+    <h2 id="h-startpage"><span class="n">05</span>start page</h2>
     <div class="body">
       <p class="lede">the road on every home tab · applied to each open home tab and saved for this profile</p>
       <label class="switch-row">
@@ -93,7 +136,7 @@
   </section>
 
   <section id="s-downloads" aria-labelledby="h-downloads">
-    <h2 id="h-downloads"><span class="n">04</span>downloads</h2>
+    <h2 id="h-downloads"><span class="n">06</span>downloads</h2>
     <div class="body">
       <p class="lede">every download asks first, then saves here · <span class="badge">shared</span> by every profile</p>
       <div class="path">
@@ -109,7 +152,7 @@
   </section>
 
   <section id="s-blocking" aria-labelledby="h-blocking">
-    <h2 id="h-blocking"><span class="n">05</span>blocking</h2>
+    <h2 id="h-blocking"><span class="n">07</span>blocking</h2>
     <div class="body">
       <label class="switch-row">
         <span><span class="label">block ads and trackers</span><span class="sub">a bundled list of third-party hosts; first-party requests always load</span></span>
@@ -123,7 +166,7 @@
   </section>
 
   <section id="s-permissions" aria-labelledby="h-permissions">
-    <h2 id="h-permissions"><span class="n">06</span>site permissions</h2>
+    <h2 id="h-permissions"><span class="n">08</span>site permissions</h2>
     <div class="body">
       <p class="lede">what you told sites when they asked; revoke and they ask again</p>
       <ul id="perms" class="rows"></ul>
@@ -133,7 +176,7 @@
   </section>
 
   <section id="s-ai" aria-labelledby="h-ai">
-    <h2 id="h-ai"><span class="n">07</span>ai</h2>
+    <h2 id="h-ai"><span class="n">09</span>ai</h2>
     <div class="body">
       <p class="lede">API keys only · the models behind /ask, /do, /tldr and chat</p>
       <div class="moderow">
@@ -176,7 +219,7 @@
   </section>
 
   <section id="s-spending" aria-labelledby="h-spending">
-    <h2 id="h-spending"><span class="n">08</span>spending</h2>
+    <h2 id="h-spending"><span class="n">10</span>spending</h2>
     <div class="body">
       <p class="lede">caps in US dollars · 0 means no cap · <span class="badge">shared</span> by every profile</p>
       <form id="capsForm" class="grid caps">
@@ -206,7 +249,7 @@
   </section>
 
   <section id="s-usage" aria-labelledby="h-usage">
-    <h2 id="h-usage"><span class="n">09</span>plans &amp; usage</h2>
+    <h2 id="h-usage"><span class="n">11</span>plans &amp; usage</h2>
     <div class="body">
       <p class="lede">what each plan allows, and what Dot has spent · a plan whose provider reports its own usage (OpenCode) counts that · spend tagged “plan” was covered by a subscription</p>
       <ul id="plans" class="rows"></ul>
@@ -232,7 +275,7 @@
   </section>
 
   <section id="s-chat" aria-labelledby="h-chat">
-    <h2 id="h-chat"><span class="n">10</span>chat</h2>
+    <h2 id="h-chat"><span class="n">12</span>chat</h2>
     <div class="body">
       <p class="lede">how long chats are kept · they are always encrypted on this Mac</p>
       <div id="retention" class="choices" role="radiogroup" aria-labelledby="h-chat"></div>
@@ -241,7 +284,7 @@
   </section>
 
   <section id="s-ghost" aria-labelledby="h-ghost">
-    <h2 id="h-ghost"><span class="n">11</span>ghost tabs</h2>
+    <h2 id="h-ghost"><span class="n">13</span>ghost tabs</h2>
     <div class="body">
       <p class="lede">hidden tabs AIs work in while you watch · the ◌ badge in the bar shows them</p>
       <div class="inline">
@@ -256,7 +299,7 @@
   </section>
 
   <section id="s-vault" aria-labelledby="h-vault">
-    <h2 id="h-vault"><span class="n">12</span>passwords</h2>
+    <h2 id="h-vault"><span class="n">14</span>passwords</h2>
     <div class="body">
       <label class="switch-row">
         <span><span class="label">offer to save logins</span><span class="sub">when you sign in on a page · never on payment forms</span></span>
@@ -275,7 +318,7 @@
   </section>
 
   <section id="s-import" aria-labelledby="h-import">
-    <h2 id="h-import"><span class="n">13</span>bookmarks &amp; import</h2>
+    <h2 id="h-import"><span class="n">15</span>bookmarks &amp; import</h2>
     <div class="body">
       <label class="switch-row">
         <span><span class="label">show the bookmarks bar</span><span class="sub">⌘D bookmarks the page · /bookmarks lists them</span></span>
@@ -290,7 +333,7 @@
   </section>
 
   <section id="s-agents" aria-labelledby="h-agents">
-    <h2 id="h-agents"><span class="n">14</span>outside agents</h2>
+    <h2 id="h-agents"><span class="n">16</span>outside agents</h2>
     <div class="body">
       <p class="lede">other AIs (Claude Code, plugins) that may drive this profile's ghost tabs through Dot's local MCP bridge · each is approved per profile and reaches only that one</p>
       <ul id="agents" class="rows"></ul>
@@ -306,7 +349,7 @@
   </section>
 
   <section id="s-clear" aria-labelledby="h-clear">
-    <h2 id="h-clear"><span class="n">15</span>clear browsing data</h2>
+    <h2 id="h-clear"><span class="n">17</span>clear browsing data</h2>
     <div class="body">
       <div class="checks">
         <label><input type="checkbox" id="cHistory" checked><span>history</span></label>
@@ -328,7 +371,7 @@
   </section>
 
   <section id="s-about" aria-labelledby="h-about">
-    <h2 id="h-about"><span class="n">16</span>about</h2>
+    <h2 id="h-about"><span class="n">18</span>about</h2>
     <div class="body">
       <dl id="about" class="about mono"></dl>
     </div>
@@ -336,5 +379,6 @@
 </main>
 <script src="spend-words.js"></script>
 <script src="settings.js"></script>
+<script src="plugins-settings.js"></script>
 </body>
 </html>

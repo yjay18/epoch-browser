@@ -57,7 +57,7 @@ function inside(dir, u) {
 }
 const insideProject = u => inside(PROJECT_DIR, u) || inside(P.PAGES_DIR, u);
 
-function isHomeUrl(url) { return fileOf(parse(url)) === HOME_FILE; }
+function isHomeUrl(url) { const u = parse(url); return fileOf(u) === HOME_FILE || fileOf(u) === path.join(P.PAGES_DIR, 'start.html') || !!u && u.protocol === 'dot-plugin:' && u.pathname === '/__dot_home__.html'; }
 /** Internal-page key for a file: URL, else null. @returns {'settings'|'chat'|'import'|'ghosts'|null} */
 function internalOf(url) { const f = fileOf(parse(url)); if (!f) return null; for (const k in INTERNAL) if (INTERNAL[k].file === f) return k; return null; }
 /** Internal-page key for a `dot://…` label (case-insensitive), else null. */
@@ -216,6 +216,7 @@ function createManager(o) {
   const lastActive = new Map(); // space -> tab id last active there
   const lastWeb = new Map();    // space -> web (non-internal) tab id last active there: the chat tab's @page
   const docked = new Map();     // internal kind -> Set of WebContents shown outside a tab (the chat side panel, 16.9)
+  let insetLeft = 0, bottomBar = false;
   let insetRight = 0;           // px the chat side panel takes from the right of the tab area
   let template = null;          // this window's search engine (its profile's); null = the module default
 
@@ -236,8 +237,8 @@ function createManager(o) {
       title: home ? 'home' : t.internal ? INTERNAL[t.internal].title : err ? hostOf(err.url) : (title && title !== raw ? title : hostOf(raw)),
       url,
       loading: wc.isLoading(),
-      canGoBack: wc.navigationHistory.canGoBack(),
-      canGoForward: wc.navigationHistory.canGoForward(),
+      canGoBack: wc.navigationHistory.canGoBack() || !!t.boundaryBack?.length,
+      canGoForward: wc.navigationHistory.canGoForward() || !!t.boundaryForward?.length,
       isHome: home,
       ...(t.favicon && !home && !t.internal && !err ? { favicon: t.favicon } : {}),
       space: t.space,
@@ -276,12 +277,14 @@ function createManager(o) {
 
   function place(view) {
     const [width, height] = opts.win.getContentSize();
-    view.setBounds({ x: 0, y: opts.barHeight, width: Math.max(0, width - insetRight), height: Math.max(0, height - opts.barHeight) });
+    view.setBounds({ x: insetLeft, y: bottomBar ? 0 : opts.barHeight, width: Math.max(0, width - insetRight - insetLeft), height: Math.max(0, height - opts.barHeight) });
   }
   /** The bar's height (89, or 117 with the bookmarks bar) and the side panel's width; call layout() after. */
-  function setFrame({ barHeight, right } = {}) {
+  function setFrame({ barHeight, right, left, bottom } = {}) {
     if (Number.isInteger(barHeight) && barHeight > 0) opts.barHeight = barHeight;
     if (Number.isInteger(right) && right >= 0) insetRight = right;
+    if (Number.isInteger(left) && left >= 0) insetLeft = left;
+    if (typeof bottom === 'boolean') bottomBar = bottom;
   }
 
   /** Tabs fill everything below the bar. Call on window resize. */
@@ -292,7 +295,7 @@ function createManager(o) {
     t.pending = url;
     t.lazy = false;
     t.view.setBackgroundColor(isHomeUrl(url) || errorOf(url) || isInternalUrl(url) ? '#09090a' : '#ffffff'); // no white flash on our pages
-    const p = t.view.webContents.loadURL(url);
+    const p = t.view.webContents.loadURL(t.plugin && isHomeUrl(url) ? t.plugin.url : url);
     p.catch(() => {}); // ERR_ABORTED etc.; the tab state events still report what happened
     return p;
   }
@@ -338,11 +341,13 @@ function createManager(o) {
     // Error pages (14.4): a failed main-frame load or a crashed renderer shows pages/error.html in the same tab.
     // Certificate errors are never bypassed: with no 'certificate-error' handler Electron rejects them and the load fails here.
     on('did-fail-load', (_e, code, _desc, url, isMainFrame) => {
-      if (!isMainFrame || code === -3 || t.internal || errorOf(url)) return; // -3 ERR_ABORTED: replaced, stopped or a download
+      if (!isMainFrame || code === -3 || t.internal || errorOf(url)) return;
+      if(t.plugin){setImmediate(()=>{if(mine())replaceView(t,HOME_URL,{fallback:true});});return;} // -3 ERR_ABORTED: replaced, stopped or a download
       setImmediate(() => { if (mine()) load(t, errorPageUrl({ kind: errorKind(code), code, url })); });
     });
     on('render-process-gone', (_e, d) => {
       if (d.reason === 'clean-exit') return;
+      if(t.plugin){setImmediate(()=>{if(mine())replaceView(t,HOME_URL,{fallback:true});});return;}
       if (t.internal) { setImmediate(() => { if (mine()) load(t, INTERNAL[t.internal].url); }); return; } // an internal page just comes back
       const url = wc.getURL() || t.pending;
       if (errorOf(url)) return;
@@ -352,7 +357,7 @@ function createManager(o) {
     // while an agent run holds the tab, its gate decides every main-frame navigation and redirect (agent.run).
     const guard = (e, url) => {
       const u = e.url || url;
-      if (t.internal || !isAllowedUrl(u) || (t.gate && e.isMainFrame !== false && !t.gate(u))) e.preventDefault();
+      if (t.internal || t.plugin || !isAllowedUrl(u) || (t.gate && e.isMainFrame !== false && !t.gate(u))) e.preventDefault();
     };
     on('will-navigate', guard);
     on('will-redirect', guard);
@@ -367,7 +372,7 @@ function createManager(o) {
     // per click or key press in the page, in the opener's space. Never from internal pages, never to settings or a file.
     wc.setWindowOpenHandler(({ url, disposition }) => {
       const blank = !url || url === 'about:blank';
-      if (t.internal || !(blank || (isAllowedUrl(url) && !/^file:/i.test(url))) || Date.now() - (t.gestureAt || 0) > GESTURE_MS) return { action: 'deny' };
+      if (t.internal || t.plugin || !(blank || (isAllowedUrl(url) && !/^file:/i.test(url))) || Date.now() - (t.gestureAt || 0) > GESTURE_MS) return { action: 'deny' };
       t.gestureAt = 0;
       return {
         action: 'allow', outlivesOpener: true,
@@ -404,13 +409,16 @@ function createManager(o) {
     else if (sp.sessionFor) prefs.session = sp.sessionFor(space);
     // guest: a pop-up's WebContents, already set up by Chromium from its opener (same session, no preload); it loads itself
     // adopt: a ghost tab's own view (ghost.takeOver / surface), page and session kept; Electron cannot re-wrap its WebContents
-    const view = adopt && !internal ? adopt : new WebContentsView(guest && !internal ? { webContents: guest } : { webPreferences: prefs });
-    const t = { id: nextId++, view, pending: url, favicon: undefined, closed: null, space, internal, blocked: 0, lazy: false, gestureAt: 0, gate: null,
+    const homePlugin = !internal && !adopt && !guest && isHomeUrl(url) && opts.profile && require('./plugins').isInitialized() ? require('./plugin-host').background(opts.profile, opts.viewPrefs) : null;
+    if (!internal && !adopt && !guest && isHomeUrl(url) && opts.profile && require('./plugins').isInitialized() && !homePlugin) url = pathToFileURL(path.join(P.PAGES_DIR, 'start.html')).href;
+    const view = homePlugin ? homePlugin.view : adopt && !internal ? adopt : new WebContentsView(guest && !internal ? { webContents: guest } : { webPreferences: prefs });
+    const t = { id: nextId++, view, plugin: homePlugin, backgroundId: homePlugin?.id || null, pending: url, favicon: undefined, closed: null, space, internal, blocked: 0, lazy: false, gestureAt: 0, gate: null,
       opener: Number.isInteger(opener) ? opener : null }; // the tab whose page opened this one (takeover ties pop-ups to a task)
     tabs.set(t.id, t);
     const profiles = require('./profiles');
     profiles.tag(view.webContents, opts.profile || profiles.fallback()); // 17.3.2: sender -> profile
     wire(t);
+    if (internal && opts.profile) require('./looks').attach(view.webContents, opts.profile, internal);
     view.setVisible(false);
     opts.win.contentView.addChildView(view);
     opts.raiseShell(); // the shell view must stay the topmost child
@@ -418,8 +426,33 @@ function createManager(o) {
     if ((adopt || guest) && !internal) view.setBackgroundColor('#ffffff');
     else if (lazy && !act) t.lazy = true; // session restore: loads on first activate
     else load(t, url);
+    if (t.plugin) t.plugin.view = t.view;
     if (act || (active == null && !t.lazy)) activate(t.id); else emit(); // restore activates the saved active tab itself
     return t.id;
+  }
+
+  function replaceView(t, url, {history=null,fallback=false}={}) {
+    const old = t.view, wc = old.webContents;
+    for (const [ev, fn] of t.listeners || []) wc.removeListener(ev, fn);
+    opts.win.contentView.removeChildView(old);
+    if (t.plugin) t.plugin.close(); else if (!wc.isDestroyed()) wc.close();
+    const home = isHomeUrl(url), plugin = !fallback && home && opts.profile && require('./plugins').isInitialized() ? require('./plugin-host').background(opts.profile, opts.viewPrefs) : null;
+    t.plugin = plugin; t.backgroundId = plugin?.id || null;
+    t.view = plugin ? plugin.view : new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, session: sp.sessionFor(t.space), sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    require('./profiles').tag(t.view.webContents, opts.profile);
+    wire(t); opts.win.contentView.addChildView(t.view); place(t.view); t.view.setVisible(t.id === active); opts.raiseShell();
+    t.lazy=false;t.pending=url;
+    if(history && !plugin && t.view.webContents.navigationHistory.restore) { const restored=t.view.webContents; restored.navigationHistory.restore(history).catch(()=>{if(t.view.webContents===restored&&!restored.isDestroyed())load(t,url);}); }
+    else load(t, home && !plugin ? pathToFileURL(path.join(P.PAGES_DIR, 'start.html')).href : url); emit();
+  }
+  function refreshBackgrounds() {
+    if (!opts.profile) return;
+    const store = require('./plugins').of(opts.profile), selected = store.data.background;
+    const id = selected && require('./plugins').entries.has(selected) && store.state(selected).enabled && store.current(selected).manifest.provides.includes('background') ? selected : null;
+    for (const t of tabs.values()) if (isHomeUrl(t.pending) || isHomeUrl(t.view.webContents.getURL())) {
+      const same = id === t.backgroundId && (!id || JSON.stringify(store.current(id)) === JSON.stringify(t.plugin.snapshot));
+      if (!same) replaceView(t, HOME_URL);
+    }
   }
 
   /** Closing the last tab of the current space opens a fresh home tab there. @returns {boolean} false if unknown */
@@ -431,7 +464,7 @@ function createManager(o) {
     tabs.delete(id);
     if (lastActive.get(t.space) === id) lastActive.delete(t.space);
     opts.win.contentView.removeChildView(t.view);
-    t.view.webContents.close();
+    if (t.plugin) t.plugin.close(); else t.view.webContents.close();
     if (active !== id) { emit(); return true; }
     const next = sib[i + 1] || sib[i - 1];
     if (next) activate(next.id);
@@ -469,8 +502,10 @@ function createManager(o) {
   function activate(id) {
     const t = tabs.get(id);
     if (!t) return false;
+    const previous = current;
     active = id;
     current = t.space;
+    if (previous !== current && opts.onSpaceChange) opts.onSpaceChange(sp.labelOf(previous) || previous, sp.labelOf(current) || current);
     lastActive.set(t.space, id);
     if (!t.internal) lastWeb.set(t.space, id);
     if (t.lazy) load(t, t.pending);
@@ -500,11 +535,35 @@ function createManager(o) {
     const ik = internalOf(url);
     if (ik) { if (t.internal !== ik) openInternal(ik); return true; } // internal pages never load in a web view
     if (t.internal) { create({ url, space: t.space }); close(id); return true; } // web content never loads in an internal view
+    t.boundaryForward=[];
+    if (t.plugin && !isHomeUrl(url) || !t.plugin && isHomeUrl(url) && !isHomeUrl(t.pending)) {
+      const before=rendererState(t);
+      afterUnload(t,url,()=>{t.boundaryBack=(t.boundaryBack||[]).concat(before).slice(-20);replaceView(t,url);});return true;
+    }
     load(t, url);
     return true;
   }
-  function back(id) { return withTab(id, wc => { if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack(); }); }
-  function forward(id) { return withTab(id, wc => { if (wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward(); }); }
+  function rendererState(t) {
+    const wc=t.view.webContents,home=isHomeUrl(wc.getURL()||t.pending),history=wc.navigationHistory;
+    let saved=null;
+    if(!home&&history.getAllEntries){const all=history.getAllEntries(),index=history.getActiveIndex(),start=Math.max(0,index-99);saved={entries:all.slice(start,start+100),index:index-start};}
+    return {url:home?HOME_URL:wc.getURL()||t.pending,history:saved};
+  }
+  function afterUnload(t,url,commit) {
+    const wc=t.view.webContents;
+    // Let Chromium run the existing beforeunload sheet before replacing a web renderer with a home sandbox.
+    if(!t.plugin&&!isHomeUrl(wc.getURL()||t.pending)&&isHomeUrl(url)) {
+      wc.loadURL('about:blank').then(()=>{if(tabs.get(t.id)===t&&t.view.webContents===wc&&!wc.isDestroyed()&&wc.getURL()==='about:blank')commit();}).catch(()=>{});
+    } else commit();
+  }
+  function historyStep(id,dir) { return withTab(id,(wc,t)=>{
+    const native=wc.navigationHistory,back=dir==='back',can=back?native.canGoBack():native.canGoForward();
+    if(can){back?native.goBack():native.goForward();return;}
+    const key=back?'boundaryBack':'boundaryForward',other=back?'boundaryForward':'boundaryBack',target=t[key]?.at(-1),before=rendererState(t);
+    if(target)afterUnload(t,target.url,()=>{t[key].pop();t[other]=(t[other]||[]).concat(before).slice(-20);replaceView(t,target.url,{history:target.history});});
+  }); }
+  function back(id) { return historyStep(id,'back'); }
+  function forward(id) { return historyStep(id,'forward'); }
   /** On an error page, reload retries the URL that failed. */
   function reload(id) {
     return withTab(id, (wc, t) => { const err = errorOf(wc.getURL()); if (err && isAllowedUrl(err.url)) load(t, err.url); else wc.reload(); });
@@ -614,6 +673,7 @@ function createManager(o) {
   async function homeRun(id, text) {
     const t = tabs.get(id);
     if (!t) throw codeErr('no-home', 'no home tab');
+    if (t.plugin && ['/home','/work','/personal','/studio'].includes(text)) { t.plugin.context = {from:t.plugin.context.to || 'home',to:text.slice(1)}; t.plugin.update(); }
     await t.view.webContents.executeJavaScript(`window.dotRun(${JSON.stringify(text)})`);
   }
 
@@ -669,7 +729,7 @@ function createManager(o) {
   function dispose() {
     managers.delete(m);
     clearTimeout(emitTimer);
-    for (const t of tabs.values()) { try { if (alive(t)) t.view.webContents.close(); } catch {} }
+    for (const t of tabs.values()) { try { if (t.plugin) t.plugin.close(); else if (alive(t)) t.view.webContents.close(); } catch {} }
     tabs.clear();
     docked.clear();
   }
@@ -684,7 +744,7 @@ function createManager(o) {
     openImport: () => openInternal('import'), openGhosts: () => openInternal('ghosts'), resolveRef, spaceOf, wcOf, refresh,
     settingsContents: () => internalContents('settings'), internalContents, isSettingsSender: e => isInternalSender(e, 'settings'),
     isInternalSender, homeTab, homeState, homeRun, pageFor, viewOf, detach, openerOf: id => (tabs.get(id) || {}).opener ?? null,
-    idOf, noteBlocked, downloadStarted, owns, has: id => tabs.has(id), dispose
+    refreshBackgrounds, idOf, noteBlocked, downloadStarted, owns, has: id => tabs.has(id), dispose
   };
   managers.add(m);
   return m;

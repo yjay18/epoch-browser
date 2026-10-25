@@ -15,7 +15,7 @@ p, h1, ul { margin: 0; }
 button { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
 :focus-visible { outline: 1.5px solid var(--accent); outline-offset: 2px; }
-::selection { background: rgba(255,106,43,.35); }
+::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
 .mono { font-family: var(--mono); }
 .sub { color: var(--muted); font-size: 12px; }
 
@@ -39,10 +39,10 @@ main { max-width: 1080px; margin: 0 auto; padding: 28px 24px 72px; }
 
 /* ---------- cards ---------- */
 .grid { list-style: none; padding: 0; margin-top: 22px; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
-.ghost { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: rgba(255,255,255,.015); }
-.ghost.peeked { border-color: rgba(255,106,43,.55); }
+.ghost { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: color-mix(in srgb, var(--fg) 1.5%, transparent); }
+.ghost.peeked { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .thumb { position: relative; aspect-ratio: 16 / 10; border-bottom: 1px solid var(--line);
-         background: radial-gradient(circle, rgba(255,255,255,.07) 1px, transparent 1.4px) 0 0 / 9px 9px; }
+         background: radial-gradient(circle, color-mix(in srgb, var(--fg) 7%, transparent) 1px, transparent 1.4px) 0 0 / 9px 9px; }
 .thumb img { display: none; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
 .ghost.has-thumb .thumb img { display: block; }
 .ghost.has-thumb .nothumb { display: none; }
@@ -72,21 +72,21 @@ main { max-width: 1080px; margin: 0 auto; padding: 28px 24px 72px; }
 button, input { font: inherit; color: inherit; }
 ::placeholder { color: var(--muted); }
 .ghost .actions { flex-wrap: wrap; }
-.ghost.held { border-color: rgba(255,106,43,.35); }
+.ghost.held { border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
 .paused { color: var(--accent); font-size: 11.5px; overflow-wrap: anywhere; }
 .paused.muted { color: var(--muted); }
 .hand { display: flex; gap: 6px; padding: 0 14px 8px; }
-.field { flex: 1; min-width: 0; height: 26px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: rgba(255,255,255,.025);
+.field { flex: 1; min-width: 0; height: 26px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: color-mix(in srgb, var(--fg) 2.5%, transparent);
          color: var(--fg); outline: none; font: 11.5px var(--mono); }
-.field:focus { border-color: rgba(255,106,43,.55); }
+.field:focus { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 /* the primary action (take over / hand back): the bar's lead button, accent outline */
-.btn.primary { border-color: rgba(255,106,43,.55); color: var(--accent); }
-.btn.primary:hover:not(:disabled) { background: rgba(255,106,43,.1); }
+.btn.primary { border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--accent); }
+.btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 /* pause | see: one two-state switch, the chosen half filled */
 .seg { display: inline-flex; flex: none; height: 26px; padding: 2px; gap: 2px; border: 1px solid var(--line-strong); border-radius: 7px; }
 .seg button { height: 20px; padding: 0 8px; border: 0; border-radius: 5px; background: none; color: var(--muted); font: 11.5px var(--mono); cursor: pointer; }
 .seg button:hover:not(:disabled) { color: var(--fg); }
-.seg button[aria-pressed="true"] { background: rgba(255,106,43,.12); color: var(--accent); }
+.seg button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
 .seg button:disabled { opacity: .45; cursor: default; }
 .seg button[aria-pressed="true"]:disabled { opacity: 1; } /* See stays on until hand back: shown on, not greyed */
 .kind:empty { display: none; }

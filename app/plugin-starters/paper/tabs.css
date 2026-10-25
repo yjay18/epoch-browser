@@ -1,0 +1,2 @@
+.tab { border-radius: 4px; color: #bdb6a5; }
+.tab[aria-selected="true"] { background-color: #35332c; color: #f2ead8; }

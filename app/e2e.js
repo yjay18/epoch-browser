@@ -120,8 +120,8 @@ async function main() {
   check('Geist fonts load under CSP', fonts);
 
   // --- home tab
-  const home = webContents.getAllWebContents().find(w => w.getURL().includes('road.html'));
-  check('home url has embed=1', /road\.html\?embed=1$/.test(home.getURL()), home.getURL());
+  const home = webContents.getAllWebContents().find(w => w.getURL().startsWith('dot-plugin://road/__dot_home__.html'));
+  check('home url has embed=1', /__dot_home__\.html\?embed=1$/.test(home.getURL()), home.getURL());
   check('home page own top bar hidden', await home.executeJavaScript(`[...document.querySelectorAll('.chrome,.hud')].every(n=>getComputedStyle(n).display==='none')`));
 
   // --- IPC contract through window.dot
@@ -818,6 +818,7 @@ async function main() {
   try {
     await require(APP + '/test/e2e46.js')({ S, check, until, sleep, tabs, agent, W, loaded, F, P0, mainExports, card, answerCard, esc, visible });
   } catch (e) { check('pass 4.6 checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2e5a.js')({ S, shell, check, until, sleep, tabs, agent, W, loaded, F, P0, PB, mainExports, invoke, BASE, hits, app }); } catch(e) { check('pass 5a checks ran to the end',false,e.stack); }
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}
@@ -892,13 +893,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 36 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5 and 5 pass-4.6 scenes at the first)
+  // --- screenshot mode: a separate run that must write 42 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5 and 5 pass-4.6 scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 200000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 36 PNGs', shot.code === 0 && out && out.ok && out.files.length === 36 && pngs.length === 36
+    check('--shot exits 0 with 42 PNGs', shot.code === 0 && out && out.ok && out.files.length === 42 && pngs.length === 42
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

@@ -849,7 +849,7 @@ function wireCaps() {
 // ---------- 9. plans & usage ----------
 const RESETS = [['monthly', 'resets monthly'], ['weekly', 'resets weekly'], ['none', 'no reset']];
 const CURRENCIES = [['EUR', 'EUR'], ['USD', 'USD']];
-const FEATURES = { chat: 'chat', agent: 'agents', 'price-lookup': 'price lookups' };
+const FEATURES = { chat: 'chat', agent: 'agents', 'price-lookup': 'price lookups', look: 'look edits' };
 const usdOf = v => (typeof v === 'number' ? v : v && typeof v.usd === 'number' ? v.usd : 0);
 /** A spend as every counter says it: "free", "· plan", "+ $x plan", "≈" for an estimate (pages/spend-words.js, shared). */
 const spendText = v => window.spendWords.spendTag(typeof v === 'number' ? { usd: v } : v || {});

@@ -1,0 +1,272 @@
+// Local shared library; all selections, settings, edits and undo stacks belong to the calling profile.
+'use strict';
+const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
+const F = require('./plugin-format'), { readJson, writePrivate } = require('./store');
+const N = 10, copy = x => JSON.parse(JSON.stringify(x));
+let ctx = null, library = '', trash = null;
+const entries = new Map(), watchers = new Map(), instances = new Map(), listeners = new Set();
+const fail = e => ({ ok: false, error: e.code || 'bad-input', message: e.message || String(e) });
+const hash = s => crypto.createHash('sha256').update(JSON.stringify(s)).digest('hex');
+const bytes = (s, f) => Buffer.from(s.files[f], 'base64').toString('utf8');
+function emit(P, kind = 'look') {
+  if (ctx) { const c = ctx.forProfile(P), d = { kind }; c.send('plugins:update', d); c.sendTo('settings', 'plugins:update', d); }
+  for (const fn of listeners) fn(P, kind);
+}
+function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+function seed() {
+  const marker = path.join(library, '.starters-v1'); if (fs.existsSync(marker)) return;
+  const starters = path.join(__dirname, 'plugin-starters');
+  for (const id of fs.readdirSync(starters)) {
+    const dest = path.join(library, id); if (fs.existsSync(dest)) continue;
+    fs.cpSync(path.join(starters, id), dest, { recursive: true });
+    if (id === 'road') {
+      fs.copyFileSync(require('./paths').HOME_FILE, path.join(dest, 'background.html'));
+      fs.cpSync(path.join(require('./paths').SITE_DIR, 'cars'), path.join(dest, 'cars'), { recursive: true });
+      const m = JSON.parse(fs.readFileSync(path.join(dest, 'dot-plugin.json')));
+      m.assets = fs.readdirSync(path.join(dest, 'cars')).filter(f => f.endsWith('.js')).map(f => 'cars/' + f);
+      writePrivate(path.join(dest, 'dot-plugin.json'), JSON.stringify(m));
+    }
+  }
+  writePrivate(marker, '1');
+}
+function watch(id, dir) {
+  if (watchers.has(id)) { const w = watchers.get(id); w.close(); }
+  let timer;
+  try { const w = fs.watch(dir, { recursive: true }, () => { clearTimeout(timer); timer = setTimeout(() => { try { reload(id); } catch (e) { const item = entries.get(id); if (item) item.error = e.message; for (const s of instances.values()) emit(s.P, 'error'); } }, 180); });
+    w.on('error',()=>{const item=entries.get(id);if(item)item.error='plugin folder watcher stopped · Reload to retry';clearTimeout(timer);w.close();watchers.delete(id);for(const s of instances.values())emit(s.P,'error');});
+    w.unref(); watchers.set(id, { close() { clearTimeout(timer); w.close(); } }); } catch {}
+}
+function scan() {
+  for (const d of fs.readdirSync(library, { withFileTypes: true })) if (d.isDirectory() && F.ID.test(d.name)) {
+    const dir = path.join(library, d.name); let source=dir;
+    try {
+      // A dev pointer is Dot-owned metadata in the library, never a symlink in a package.
+      const link = readJson(path.join(dir, '.unpacked.json'), 8192); source = link && typeof link.path === 'string' && path.isAbsolute(link.path) ? link.path : dir;
+      const s = F.snapshot(source); if (s.manifest.id !== d.name) F.error('manifest id differs from library folder');
+      entries.set(d.name, { dir, source, snapshot: s, dev: source !== dir }); watch(d.name, source);
+    } catch (e) { entries.set(d.name, { dir, source, dev:source!==dir, error: e.message }); }
+  }
+}
+function init(root, { starters = true } = {}) {
+  library = path.join(root, 'Shared', 'plugins'); fs.mkdirSync(library, { recursive: true, mode: 0o700 });
+  if (starters) seed(); scan();
+}
+function reload(id) {
+  const item = entries.get(id); if (!item) F.error('plugin not found');
+  const s = F.snapshot(item.source || item.dir); if (s.manifest.id !== id) F.error('plugin id cannot change on reload');
+  item.snapshot = s; delete item.error;
+  if(!watchers.has(id))watch(id, item.source || item.dir); addSource(id);
+  for (const st of instances.values()) { if (st.data.plugins[id]) st.sync(id); emit(st.P); }
+  return { ok: true };
+}
+function loadUnpacked(folder) {
+  if (typeof folder !== 'string' || !path.isAbsolute(folder)) F.error('choose a local plugin folder');
+  const source = fs.realpathSync(folder), s = F.snapshot(source), id = s.manifest.id;
+  if (entries.has(id)) F.error('a plugin with this id is already in the library; reload it instead');
+  const dir = path.join(library, id); fs.mkdirSync(dir, { mode: 0o700 });
+  writePrivate(path.join(dir, '.unpacked.json'), JSON.stringify({ path: source }));
+  entries.set(id, { dir, source, snapshot: s, dev: true }); watch(id, source); addSource(id);
+  for (const st of instances.values()) emit(st.P, 'library');
+  return { ok: true, id };
+}
+function defaults() { return { v: 1, liveEditing: true, theme: 'dot-dark', background: 'road', skins: {}, layout: { position: 'top', autoHide: false, verticalTabs: false, compact: false }, auto: { mode: 'off', day: 'dot-light', night: 'dot-dark', schedule: [] }, transitions: { default: 'fade', random: [], pairs: {} }, lookVersions: [], plugins: {} }; }
+function options(value) {
+  const d = defaults(), out = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (k === 'liveEditing') { if (typeof v !== 'boolean') F.error('live editing must be on or off'); }
+    else if (['theme', 'background'].includes(k)) { if (v !== '' && (typeof v !== 'string' || !F.ID.test(v) || !entries.get(v)?.snapshot?.manifest.provides.includes(k === 'theme' ? 'theme' : 'background'))) F.error('unknown ' + k); }
+    else if (k === 'layout') {
+      if (!F.plain(v) || Object.keys(v).some(x => !Object.hasOwn(d.layout, x)) || !['top', 'bottom'].includes(v.position) || ['autoHide', 'verticalTabs', 'compact'].some(x => typeof v[x] !== 'boolean')) F.error('invalid layout options');
+    } else if (k === 'skins') {
+      if (!F.plain(v) || Object.keys(v).some(x => !F.SURFACES.includes(x)) || Object.entries(v).some(([surface, ids]) => !Array.isArray(ids) || ids.length > 12 || new Set(ids).size !== ids.length || ids.some(id => !entries.get(id)?.snapshot?.manifest.entries.skin?.[surface]))) F.error('invalid skin selection');
+    } else if (k === 'auto') {
+      if (!F.plain(v) || Object.keys(v).some(x => !Object.hasOwn(d.auto, x)) || !['off', 'time', 'system', 'schedule'].includes(v.mode) || !themeId(v.day) || !themeId(v.night) || !Array.isArray(v.schedule) || v.schedule.length > 24 || v.schedule.some(r => !F.plain(r) || Object.keys(r).sort().join() !== 'at,theme' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(r.at) || !themeId(r.theme))) F.error('invalid automatic theme rules');
+    } else if (k === 'transitions') {
+      if (!F.plain(v) || Object.keys(v).some(x => !Object.hasOwn(d.transitions, x)) || !transitionId(v.default) || !Array.isArray(v.random) || v.random.length > 20 || v.random.some(x => !transitionId(x) || x === '') || !F.plain(v.pairs) || Object.keys(v.pairs).length > 100 || Object.entries(v.pairs).some(([pair, id]) => pair.length > 100 || !/^[^\x00-\x1f>]+>[^\x00-\x1f>]+$/.test(pair) || !transitionId(id))) F.error('invalid transition mix');
+    } else F.error('unknown plugin option: ' + k);
+    out[k] = copy(v);
+  }
+  return out;
+}
+const themeId = id => typeof id === 'string' && !!entries.get(id)?.snapshot?.manifest.provides.includes('theme');
+const transitionId = id => id === '' || typeof id === 'string' && !!entries.get(id)?.snapshot?.manifest.provides.includes('transition');
+function create(c) {
+  const P = c.profile, file = path.join(c.userData, 'plugins.json'), saved = readJson(file, 512 * 1024), data = defaults();
+  if (saved && saved.v === 1) {
+    for (const k of ['liveEditing', 'theme', 'background', 'skins', 'layout', 'auto', 'transitions']) try { Object.assign(data, options({ [k]: saved[k] })); } catch {}
+    if (F.plain(saved.plugins)) for (const [id, v] of Object.entries(saved.plugins)) if (F.ID.test(id) && F.plain(v)) data.plugins[id] = { enabled: v.enabled === true, showInBar: v.showInBar === true, interactive: v.interactive !== false, sound: v.sound === true, settings: F.plain(v.settings) ? v.settings : {} };
+    if (Array.isArray(saved.lookVersions)) for (const row of saved.lookVersions.slice(-N)) try { data.lookVersions.push({ id: String(row.id).slice(0,40), at: Number(row.at), options: options(row.options) }); } catch {}
+  }
+  const edits = new Map(), editDir = path.join(c.userData, 'plugin-versions'); fs.mkdirSync(editDir, { recursive: true, mode: 0o700 });
+  function save() { writePrivate(file, JSON.stringify(data)); }
+  function state(id) {
+    const item = entries.get(id); if (!item?.snapshot) F.error(item?.error || 'plugin not found');
+    if (!Object.hasOwn(data.plugins, id)) {
+      const legacy = id === 'road' ? readJson(path.join(c.userData, 'start-page.json'), 65536) : null;
+      data.plugins[id] = { enabled: ['dot-dark', 'dot-light', 'road', 'fade', 'dot-dissolve'].includes(id), showInBar: legacy?.showInBar === true, interactive: true, sound: false, settings: F.plain(legacy?.prefs) ? Object.fromEntries(Object.entries(legacy.prefs).filter(([,v]) => v !== null)) : {} };
+    }
+    const s = data.plugins[id], schema = current(id).manifest.settings;
+    s.settings = Object.fromEntries(Object.entries(schema).map(([k, def]) => { try { return [k, F.setting(def, s.settings[k] ?? def.default)]; } catch { return [k, def.default]; } }));
+    return s;
+  }
+  function edit(id) {
+    if (!F.ID.test(id)) F.error('invalid plugin id');
+    if (!edits.has(id)) {
+      const v = readJson(path.join(editDir, id + '.json'), 384 * 1024 * 1024); let e = { versions: [], pending: null, base: '' };
+      if (v && Array.isArray(v.versions) && v.versions.length <= N) try {
+        e.versions = v.versions.map(r => {
+          const snapshot=F.validateSnapshot(r.snapshot);
+          if(snapshot.manifest.id!==id || typeof r.id!=='string' || r.id.length>40 || !Number.isFinite(r.at) || typeof r.label!=='string' || r.label.length>80) F.error('invalid plugin version');
+          if(r.prefs && (!F.plain(r.prefs) || ['enabled','showInBar','interactive','sound'].some(k=>typeof r.prefs[k]!=='boolean') || !F.plain(r.prefs.settings))) F.error('invalid version settings');
+          return { ...r, snapshot };
+        });
+        e.base = typeof v.base === 'string' ? v.base : '';
+        if (v.pending) { e.pending = F.validateSnapshot(v.pending); if(e.pending.manifest.id!==id) F.error('invalid preview id'); }
+        if(typeof v.undoTarget==='string' && e.versions.some(r=>r.id===v.undoTarget))e.undoTarget=v.undoTarget;
+      } catch { e = { versions: [], pending: null, base: '' }; }
+      edits.set(id, e);
+    }
+    return edits.get(id);
+  }
+  function persist(id) { writePrivate(path.join(editDir, id + '.json'), JSON.stringify(edit(id))); save(); }
+  function current(id) { const e = edit(id); return e.versions.at(-1)?.snapshot || entries.get(id)?.snapshot || F.error('plugin not found'); }
+  function record(id, snapshot, label) {
+    F.validateSnapshot(snapshot); if (snapshot.manifest.id !== id) F.error('patch cannot change plugin id');
+    const e = edit(id); e.undoTarget = null; e.versions.push({ id: crypto.randomUUID(), at: Date.now(), label: String(label).slice(0, 80), snapshot: copy(snapshot) }); e.versions = e.versions.slice(-N); persist(id);
+  }
+  function sync(id) {
+    const item = entries.get(id); if (!item?.snapshot) return;
+    const e = edit(id), h = hash(item.snapshot); if (e.base === h) return;
+    const old = current(id), s = item.snapshot;
+    if (!e.versions.length) record(id, s, 'installed ' + s.manifest.version);
+    else if (codeChanged(old, s)) { e.pending = copy(s); persist(id); }
+    else record(id, s, 'local look edit');
+    e.base = h; persist(id);
+  }
+  function list() {
+    return [...entries].map(([id, item]) => {
+      if (!item.snapshot) return { id, error: item.error, name: id };
+      sync(id); const s = state(id), m = current(id).manifest, e = edit(id);
+      return { ...m, ...copy(s), settingsSchema: copy(m.settings), dev: item.dev, error: item.error, pending: !!e.pending, versions: e.versions.map(({ snapshot, ...v }) => ({ ...v, version: snapshot.manifest.version })) };
+    });
+  }
+  function set(id, patch, { fromRoad = false } = {}) {
+    const s = state(id); if (!F.plain(patch)) F.error('invalid plugin options');
+    const next = copy(s);
+    for (const [k, v] of Object.entries(patch)) {
+      if (['enabled', 'showInBar', 'interactive', 'sound'].includes(k)) { if (typeof v !== 'boolean') F.error('plugin switches must be booleans'); if (v && ['interactive', 'sound'].includes(k) && !current(id).manifest.capabilities.includes(k)) F.error('plugin did not request ' + k); next[k] = v; }
+      else if (k === 'settings' && F.plain(v)) { for (const [name, val] of Object.entries(v)) { const def = current(id).manifest.settings[name]; if (!def) F.error('unknown plugin setting'); next.settings[name] = F.setting(def, val); } }
+      else F.error('unknown plugin option');
+    }
+    // Settings have their own versions alongside the package, so undo restores both.
+    const e = edit(id); if (!e.versions.length) record(id, current(id), 'installed');
+    const before = copy(s); Object.assign(s, next);
+    record(id, current(id), 'settings'); e.versions.at(-1).prefs = copy(next); e.versions.at(-2).prefs ||= before; persist(id);
+    if (id === 'road' && !fromRoad) {
+      if (patch.showInBar !== undefined) { const sp = require('./start-page').of(P); sp.state.showInBar = patch.showInBar; sp.save(); }
+      for (const [k,v] of Object.entries(patch.settings || {})) require('./start-page').set(P, k, v, { fromPlugin: true }).catch(() => {});
+    }
+    emit(P, 'settings');
+    return { ok: true };
+  }
+  function coreOptions() { return Object.fromEntries(['liveEditing','theme','background','skins','layout','auto','transitions'].map(k => [k,copy(data[k])])); }
+  function configure(patch) { const valid = options(patch); for(const kind of ['theme','background'])if(valid[kind]&&!current(valid[kind]).manifest.provides.includes(kind))F.error('apply the pending plugin version before selecting this slot'); data.lookVersions.push({id:crypto.randomUUID(),at:Date.now(),options:coreOptions()}); data.lookVersions=data.lookVersions.slice(-N); Object.assign(data, valid); for (const id of [valid.theme, valid.background].filter(Boolean)) state(id).enabled = true; save(); emit(P); return { ok: true }; }
+  function restoreLook(id) { const row=id ? data.lookVersions.find(r=>r.id===id) : data.lookVersions.at(-1); if(!row)F.error('no earlier look'); return configure(row.options); }
+  function patch(id, patch, label = 'look edit') {
+    const before = current(id), s = copy(before);
+    if (!F.plain(patch) || !Object.keys(patch).length || Object.keys(patch).some(k => !['tokens', 'css', 'files'].includes(k))) F.error('invalid plugin patch');
+    if (patch.tokens !== undefined) { if (!s.manifest.entries.theme) F.error('this plugin has no theme'); const f = s.manifest.entries.theme; s.files[f] = Buffer.from(JSON.stringify({ ...JSON.parse(bytes(s, f)), ...F.tokens(patch.tokens) })).toString('base64'); }
+    if (patch.css !== undefined) { if (!F.plain(patch.css)) F.error('invalid skin patch'); for (const [surface, css] of Object.entries(patch.css)) { const f = s.manifest.entries.skin?.[surface]; if (!f) F.error('this skin does not provide ' + surface); F.css(css); s.files[f] = Buffer.from(css).toString('base64'); } }
+    if (patch.files !== undefined) { if (!s.manifest.provides.some(k=>['background','transition'].includes(k))) F.error('themes and skins cannot execute code'); if (!F.plain(patch.files) || Object.entries(patch.files).some(([f, text]) => !Object.hasOwn(s.files, f) || !/\.(js|html)$/.test(f) || typeof text !== 'string' || Buffer.byteLength(text) > 1024 * 1024)) F.error('code patch must replace existing HTML/JS files'); for (const [f, text] of Object.entries(patch.files)) s.files[f] = Buffer.from(text).toString('base64'); }
+    F.validateSnapshot(s); const e = edit(id); if (!e.versions.length) record(id, before, 'installed');
+    if (codeChanged(before, s)) { e.pending = s; e.previewed = null; persist(id); emit(P, 'preview'); return { ok: true, preview: true }; }
+    record(id, s, label); emit(P); return { ok: true, preview: false };
+  }
+  function resolve(id, apply) { const e = edit(id); if (apply && e.previewed !== hash(e.pending)) F.error('open the code preview before Apply'); if (!e.pending) F.error('no preview waiting'); if (apply) record(id, e.pending, 'applied preview'); e.pending = null; persist(id); emit(P, 'code'); return { ok: true }; }
+  function restore(id, version) { const e = edit(id), v = e.versions.find(x => x.id === version); if (!v) F.error('version not found'); const snap = copy(v.snapshot), prefs = v.prefs && copy(v.prefs); record(id, snap, 'restored ' + v.label); if (prefs) data.plugins[id] = prefs; e.pending = null; persist(id);
+    if (id === 'road' && prefs) { const sp = require('./start-page').of(P); sp.state.showInBar = prefs.showInBar; sp.save(); for (const [k,v] of Object.entries(prefs.settings)) require('./start-page').set(P, k, v, { fromPlugin: true }).catch(() => {}); }
+    emit(P, 'code'); return { ok: true }; }
+  function undo(id) { const e = edit(id), index = e.undoTarget ? e.versions.findIndex(v=>v.id===e.undoTarget) : e.versions.length-1; if (index < 1) F.error('no earlier version'); const target=e.versions[index-1].id, r=restore(id,target); e.undoTarget=target; persist(id); return r; }
+  const api = { P, data, save, markPreview(id, snapshot) { const e = edit(id); if (e.pending && (!snapshot || hash(snapshot) === hash(e.pending))) e.previewed = hash(e.pending); }, list, state, edit, current, sync, set, configure, restoreLook, patch, resolve, restore, undo, dispose() { instances.delete(P.id); } };
+  instances.set(P.id, api); return api;
+}
+const of = require('./profiles').scoped(create);
+function codeChanged(a, b) { if([a,b].every(s=>s.manifest.provides.every(k=>['theme','skin'].includes(k))))return false; const looks = new Set([a.manifest.entries.theme, ...Object.values(a.manifest.entries.skin || {})]); return JSON.stringify(a.manifest) !== JSON.stringify(b.manifest) || Object.keys({ ...a.files, ...b.files }).some(f => !looks.has(f) && a.files[f] !== b.files[f]); }
+function autoTheme(s, date = new Date(), dark = false) {
+  const a = s.data.auto, enabled = id => entries.has(id) && !!entries.get(id).snapshot && s.current(id).manifest.provides.includes('theme') && s.state(id).enabled;
+  let id = s.data.theme;
+  if (a.mode === 'system') id = dark ? a.night : a.day;
+  if (a.mode === 'time') id = date.getHours() >= 7 && date.getHours() < 19 ? a.day : a.night;
+  if (a.mode === 'schedule' && a.schedule.length) { const rows = [...a.schedule].sort((a, b) => a.at.localeCompare(b.at)), now = String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0'); id = rows.filter(r => r.at <= now).at(-1)?.theme || rows.at(-1).theme; }
+  return enabled(id) ? id : enabled('dot-dark') ? 'dot-dark' : 'core';
+}
+function look(P, date, dark) {
+  const s = of(P); s.list(); const id = autoTheme(s, date, dark), theme = id === 'core' ? null : s.current(id), tokens = F.tokens(theme ? JSON.parse(bytes(theme, theme.manifest.entries.theme)) : JSON.parse(fs.readFileSync(path.join(__dirname, 'plugin-starters/dot-dark/tokens.json')))), skins = [];
+  for (const [surface, ids] of Object.entries(s.data.skins)) for (const id of ids) { if (!entries.get(id)?.snapshot || !s.state(id).enabled) continue; const snap = s.current(id), f = snap.manifest.entries.skin?.[surface]; if (f) skins.push({ surface, rules: F.css(bytes(snap, f)) }); }
+  return { theme: id, tokens, skins, layout: copy(s.data.layout) };
+}
+function transition(P, from, to, random = Math.random) { const s = of(P), t = s.data.transitions, valid=id=>entries.get(id)?.snapshot&&s.current(id).manifest.provides.includes('transition')&&s.state(id).enabled, pair = t.pairs[from + '>' + to], pool = t.random.filter(valid), id = pair !== undefined ? pair : pool.length ? pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))] : t.default; return id && valid(id) ? id : null; }
+function addSource(id) { require('./command-sources').add({ id: 'plugin:' + id, label: entries.get(id)?.snapshot?.manifest.name || id, hint: 'plugin command · turn on Show in bar in Settings › Plugins', showInBar: P => entries.has(id) && of(P).state(id).enabled && of(P).state(id).showInBar, setShowInBar: (P, on) => of(P).set(id, { showInBar: on }) }); }
+function commands(P) { return of(P).list().flatMap(m => m.enabled ? (m.commands || []).map(c => ({ c: c.command, d: c.description, source: 'plugin:' + m.id, id: m.id })) : []); }
+async function remove(id) {
+  const item = entries.get(id); if (!item) F.error('plugin not found');
+  await (trash || (p => require('electron').shell.trashItem(p)))(item.dir);
+  watchers.get(id)?.close(); watchers.delete(id); entries.delete(id); require('./command-sources').remove('plugin:' + id);
+  for (const s of instances.values()) emit(s.P, 'code');
+  return { ok: true };
+}
+function register(c) {
+  ctx = c; init(c.root); for (const id of entries.keys()) addSource(id);
+  if(c.isTest && !trash) trash = async dir => { const dest=path.join(c.root,'plugin-test-trash',path.basename(dir)+'-'+crypto.randomUUID()); fs.mkdirSync(path.dirname(dest),{recursive:true}); fs.renameSync(dir,dest); };
+  const ipc = (name, fn, from = 'settings') => c.handle('plugins:' + name, async (p, { profile }) => { try { return await fn(of(profile), p, profile); } catch (e) { return fail(e); } }, from);
+  ipc('read', (s,p) => { const snap=s.current(p.id); return {ok:true, manifest:snap.manifest, files:Object.fromEntries(Object.entries(snap.files).filter(([f])=>/\.(json|css|js|html)$/.test(f)).map(([f,b])=>[f,Buffer.from(b,'base64').toString()]))}; });
+  ipc('list', s => ({ ok: true, plugins: s.list(), options: copy({ ...s.data, plugins: undefined }), commands: commands(s.P) }), ['shell', 'settings']);
+  ipc('set', (s, p) => s.set(p.id, p.patch)); ipc('configure', (s, p) => s.configure(p.patch));
+  ipc('restore-look',(s,p)=>s.restoreLook(p.version));
+  ipc('reload', (_s, p) => reload(p.id)); ipc('patch', (s, p) => s.patch(p.id, p.patch));
+  ipc('resolve', (s, p) => { if (typeof p.apply !== 'boolean') F.error('choose Apply or Discard'); return s.resolve(p.id, p.apply); });
+  ipc('restore', (s, p) => s.restore(p.id, p.version)); ipc('undo', (s, p) => s.undo(p.id));
+  ipc('remove', (_s, p) => { if (p.confirmed !== true) F.error('confirm move to Trash'); return remove(p.id); });
+  ipc('load', async (_s, p, P) => { let dir = p.folder; if (dir !== undefined && !c.isTest) F.error('use the folder picker'); if (!dir) { const r = await require('electron').dialog.showOpenDialog(c.forProfile(P).win(), { properties: ['openDirectory'], title: 'Load unpacked Dot plugin' }); if (r.canceled) return { ok: false, error: 'cancelled' }; dir = r.filePaths[0]; } return loadUnpacked(dir); });
+  ipc('command', (s, p) => { const m = s.current(p.id).manifest, command = m.commands?.find(x => x.command === p.command); if (!command || !s.state(p.id).enabled || !s.state(p.id).showInBar) return { ok: false, error: 'hidden-command', message: 'turn on Show in bar in Settings › Plugins' }; return s.set(p.id, { settings: { [command.setting]: command.value } }); }, 'shell');
+  c.handle('looks:get', (_p, { profile }) => ({ ok: true, ...look(profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors) }), ['shell', 'settings', 'chat', 'ghosts', 'import']);
+}
+function dispose() { for (const w of watchers.values()) w.close(); watchers.clear(); }
+module.exports = { N, isInitialized:()=>!!library, init, of, create, reload, loadUnpacked, remove, look, autoTheme, transition, commands, codeChanged, onChange, register, dispose, entries, _setTrash: fn => { trash = fn; } };
+if (require.main === module) {
+  const a = require('node:assert/strict'), os = require('node:os'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-plugins-'));
+  (async () => { try {
+    const profiles = require('./profiles'); await profiles.init(tmp); init(tmp);
+    const A = profiles.fallback(), B = { id: 'testbbbb', name: 'other', dir: path.join(tmp, 'Profiles/testbbbb') }; fs.mkdirSync(B.dir);
+    const x = of(A), y = of(B); a.equal(x.list().length, 6); a.equal(y.list().length, 6); a.equal(x.data.liveEditing, true);
+    a.equal(x.state('road').enabled, true); a.equal(x.state('road').showInBar, false);
+    const road = x.current('road'); a.ok(Buffer.from(road.files['background.html'], 'base64').equals(fs.readFileSync(require('./paths').HOME_FILE)), 'protected road copied byte for byte');
+    a.equal(look(A).tokens.bg, '#09090a'); x.configure({ theme: 'dot-light' }); a.equal(look(A).tokens.bg, '#f7f5ef'); a.equal(look(B).tokens.bg, '#09090a');
+    x.configure({ layout: { position: 'bottom', autoHide: true, verticalTabs: true, compact: true } }); a.equal(y.data.layout.position, 'top');
+    x.set('paper', { enabled: true }); x.configure({ skins: { bar: ['paper'], tabs: ['paper'] } }); a.equal(look(A).skins.length, 2); a.equal(look(B).skins.length, 0);
+    x.patch('dot-light', { tokens: { accent: '#cc5522' } }); a.equal(look(A).tokens.accent, '#cc5522'); x.undo('dot-light'); a.equal(look(A).tokens.accent, '#c84f22');
+    a.throws(() => x.patch('dot-light', { tokens: { bg: 'url(https://bad.test)' } })); a.throws(() => x.patch('paper', { css: { bar: '.bar {height:0}' } }));
+    const before = x.current('fade').files['transition.js']; x.patch('fade', { files: { 'transition.js': 'dotPlugin.ready(); dotPlugin.done();' } });
+    a.equal(x.current('fade').files['transition.js'], before); a.ok(x.edit('fade').pending); a.throws(() => x.resolve('fade', true), /preview/);
+    x.resolve('fade', false); a.equal(x.current('fade').files['transition.js'], before);
+    x.patch('fade', { files: { 'transition.js': 'dotPlugin.done();' } }); x.markPreview('fade'); x.resolve('fade', true); a.notEqual(x.current('fade').files['transition.js'], before); x.undo('fade'); a.equal(x.current('fade').files['transition.js'], before);
+    x.configure({ auto: { mode: 'time', day: 'dot-light', night: 'dot-dark', schedule: [] } }); a.equal(autoTheme(x, new Date(2026, 1, 1, 12)), 'dot-light'); a.equal(autoTheme(x, new Date(2026, 1, 1, 23)), 'dot-dark');
+    x.configure({ auto: { ...x.data.auto, mode: 'system' } }); a.equal(autoTheme(x, new Date(), true), 'dot-dark'); a.equal(autoTheme(x, new Date(), false), 'dot-light');
+    x.configure({ auto: { ...x.data.auto, mode: 'schedule', schedule: [{ at: '07:00', theme: 'dot-light' }, { at: '19:00', theme: 'dot-dark' }] } }); a.equal(autoTheme(x, new Date(2026, 1, 1, 2)), 'dot-dark'); a.equal(autoTheme(x, new Date(2026, 1, 1, 8)), 'dot-light');
+    x.configure({ transitions: { default: 'fade', random: ['fade','dot-dissolve'], pairs: { 'home>work': 'dot-dissolve', 'work>home': '' } } }); a.equal(transition(A,'home','work'), 'dot-dissolve'); a.equal(transition(A,'work','home'), null); a.equal(transition(A,'a','b', () => 0), 'fade'); a.equal(transition(A,'a','b', () => .99), 'dot-dissolve');
+    const dev = path.join(tmp,'dev'); fs.mkdirSync(dev); const mf = { id:'test-art',name:'Test art',version:'1.0.0',author:'Test',description:'local test',provides:['background'],entries:{background:'art.html'},assets:[],settings:{flag:{type:'boolean',label:'flag',default:false}},capabilities:['interactive'],commands:[{command:'/test-art',description:'set flag',setting:'flag',value:true}] }; fs.writeFileSync(path.join(dev,'dot-plugin.json'),JSON.stringify(mf)); fs.writeFileSync(path.join(dev,'art.html'),'<head></head><script>dotPlugin.ready()</script>');
+    a.equal(loadUnpacked(dev).id,'test-art'); x.set('test-art',{enabled:true, settings:{flag:true}}); a.equal(y.state('test-art').enabled,false); a.equal(y.state('test-art').settings.flag,false); a.equal(x.state('test-art').settings.flag,true);
+    a.throws(()=>x.set('test-art',{settings:{flag:1}})); a.throws(()=>x.set('test-art',{sound:true})); a.throws(()=>loadUnpacked(dev));
+    const disk = path.join(dev,'art.html'); fs.writeFileSync(disk,'<head></head><p>preview</p>'); reload('test-art'); a.ok(x.edit('test-art').pending); a.ok(!Buffer.from(x.current('test-art').files['art.html'],'base64').toString().includes('preview')); x.resolve('test-art',false);
+    const m2={...mf,id:'bad-art',entries:{background:'../escape.html'}}; fs.writeFileSync(path.join(dev,'dot-plugin.json'),JSON.stringify(m2)); a.throws(()=>F.snapshot(dev),/entry|path/); fs.writeFileSync(path.join(dev,'dot-plugin.json'),JSON.stringify(mf));
+    fs.symlinkSync(require('./paths').HOME_FILE,path.join(dev,'link.html')); fs.writeFileSync(path.join(dev,'dot-plugin.json'),JSON.stringify({...mf,assets:['link.html']})); a.throws(()=>F.snapshot(dev),/symlink/); fs.writeFileSync(path.join(dev,'dot-plugin.json'),JSON.stringify(mf));
+    for(let i=0;i<N+2;i++)x.patch('dot-light',{tokens:{accent:'#1122'+i.toString(16).padStart(2,'0')}});
+    a.equal(x.edit('dot-light').versions.length,N);x.undo('dot-light');x.undo('dot-light');
+    a.equal(JSON.parse(bytes(x.current('dot-light'),'tokens.json')).accent,'#1122'+(N-1).toString(16).padStart(2,'0'),'repeated undo walks back instead of toggling redo');
+    a.equal(y.edit('dot-light').versions.length,1,'another profile retains its own history');
+    // A new instance reads A's versions and settings, never B's.
+    const fresh=create({profile:A,userData:A.dir}); a.equal(fresh.state('test-art').settings.flag,true); a.equal(fresh.data.layout.position,'bottom');
+    trash = async dir => fs.renameSync(dir,path.join(tmp,'trashed-test-art')); await remove('test-art'); a.ok(fs.existsSync(path.join(tmp,'trashed-test-art/.unpacked.json'))); a.ok(fs.existsSync(dev));
+    console.log('plugins self-check ok');
+  } finally { dispose(); fs.rmSync(tmp,{recursive:true,force:true}); } })().catch(e=>{console.error(e);process.exitCode=1;});
+}

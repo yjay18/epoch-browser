@@ -23,7 +23,7 @@ p { margin: 0; }
 input::placeholder { color: var(--muted); }
 .defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 /* Overlay: a faint scrim says the page underneath is not clickable right now. */
-body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; background: rgba(9,9,10,.32); }
+body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; background: color-mix(in srgb, var(--bg) 32%, transparent); }
 
 /* ---------- bar ---------- */
 .bar { position: fixed; top: 0; left: 0; right: 0; height: var(--bar-h); background: var(--bg); -webkit-app-region: drag; z-index: 1; }
@@ -32,7 +32,7 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 /* Hairline at y = 88, inside the view: a row of LED dots. While the active tab loads, an accent
    sweep runs along the same dots (::before), one linear pass every 1.8 s. */
 .bar::before, .bar::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; mask: var(--dots); }
-.bar::after { background: rgba(255,255,255,.2); }
+.bar::after { background: color-mix(in srgb, var(--fg) 20%, transparent); }
 .bar::before { z-index: 1; opacity: 0;
                background: linear-gradient(90deg, transparent, var(--accent) 40% 60%, transparent) -43% 0 / 30% 1px no-repeat; }
 .bar.loading::before { opacity: 1; animation: sweep 1.8s linear infinite; }
@@ -43,7 +43,7 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 .icon svg { width: 14px; height: 14px; fill: currentColor; }
 .icon:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
 .icon:disabled { opacity: .3; }
-.icon[aria-pressed="true"] { color: var(--fg); background: rgba(255,255,255,.055); } /* chat panel open */
+.icon[aria-pressed="true"] { color: var(--fg); background: color-mix(in srgb, var(--fg) 5.5%, transparent); } /* chat panel open */
 
 /* ---------- row 1 (40): ‹ › ↻, tabs, +, address ---------- */
 .row1 { height: 40px; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 var(--lights); }
@@ -60,8 +60,8 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 .tab { flex: 0 1 auto; width: 180px; min-width: 76px; /* width, not flex-basis, so the strip's own size counts it */
        height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 10px;
        border-radius: 8px; border: 1px solid transparent; color: var(--muted); }
-.tab:hover { background: rgba(255,255,255,.03); color: var(--soft); }
-.tab[aria-selected="true"] { color: var(--fg); background: rgba(255,255,255,.055); border-color: var(--line); }
+.tab:hover { background: color-mix(in srgb, var(--fg) 3%, transparent); color: var(--soft); }
+.tab[aria-selected="true"] { color: var(--fg); background: color-mix(in srgb, var(--fg) 5.5%, transparent); border-color: var(--line); }
 .tab .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12.5px; }
 .tab .ico { width: 14px; height: 14px; flex: none; display: grid; place-items: center; }
 .tab .ico img { width: 14px; height: 14px; border-radius: 3px; }
@@ -71,15 +71,15 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 .tab .x:hover { background: var(--hover); color: var(--fg); }
 
 .url { position: relative; margin-left: auto; flex: 0 1 clamp(220px, 30vw, 420px); min-width: 0; height: 28px; display: flex; align-items: center; gap: 9px;
-       padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255,255,255,.025); }
-.url:focus-within { border-color: var(--line-strong); background: rgba(255,255,255,.045); }
+       padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: color-mix(in srgb, var(--fg) 2.5%, transparent); }
+.url:focus-within { border-color: var(--line-strong); background: color-mix(in srgb, var(--fg) 4.5%, transparent); }
 .url input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; outline: none; color: var(--soft);
              font: 12px var(--mono); text-overflow: ellipsis; user-select: text; }
 .url input:focus { color: var(--fg); text-overflow: clip; }
 /* Inside the address field, right end: blocked count and zoom. Quiet until hovered. */
-.badge { flex: none; height: 18px; margin-right: -4px; padding: 0 6px; border: 0; border-radius: 5px; background: rgba(255,255,255,.06);
+.badge { flex: none; height: 18px; margin-right: -4px; padding: 0 6px; border: 0; border-radius: 5px; background: color-mix(in srgb, var(--fg) 6%, transparent);
          color: var(--muted); font: 11px var(--mono); white-space: nowrap; }
-.badge:hover { background: rgba(255,255,255,.1); color: var(--fg); }
+.badge:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--fg); }
 
 /* LED dots: muted for plain pages, accent on home and while loading */
 .led { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--muted); }
@@ -94,10 +94,10 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 /* ---------- row 2 (48): the command box, 34 tall, 4 above, 10 below ---------- */
 .row2 { height: 48px; padding: 4px 12px 10px; }
 .term { position: relative; height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 14px;
-        border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.03); font: 13px var(--mono);
-        transition: border-color .15s, background-color .15s; }
+        border-radius: 10px; border: 1px solid var(--line); background: color-mix(in srgb, var(--fg) 3%, transparent); font: 13px var(--mono);
+        transition: border-color var(--motion,.15s), background-color var(--motion,.15s); }
 .term:hover { border-color: var(--line-strong); }
-.term:has(#cmd:focus, #key:focus, #find:focus) { border-color: rgba(255,106,43,.55); background: rgba(255,255,255,.045); }
+.term:has(#cmd:focus, #key:focus, #find:focus) { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--fg) 4.5%, transparent); }
 .term .prompt { color: var(--accent); font-weight: 500; }
 .term input { flex: 1; width: 0; height: 100%; border: 0; background: none; outline: none; caret-color: var(--accent); user-select: text; }
 .term.echo input::placeholder { color: var(--soft); }
@@ -109,7 +109,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 /* stop: replaces the "/" hint while an ask or do runs */
 .stop { flex: none; height: 24px; display: inline-flex; align-items: center; gap: 8px; padding: 0 4px 0 10px; border: 0; border-radius: 6px;
         background: none; color: var(--accent); font: 12px var(--mono); }
-.stop:hover { background: rgba(255,106,43,.1); }
+.stop:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .stop:disabled { opacity: .5; }
 
 /* Quiet mono text buttons in row 2: pause, see, start page; also the agent panel's own pause */
@@ -118,15 +118,15 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .tk:disabled { opacity: .8; } /* "pausing · finishing the current step" */
 
 /* Paused: the strip takes the box like the prompt card (which still goes first), and the page is the owner's. */
-.term.paused:not(.prompting) { border-color: rgba(255,106,43,.45); background: rgba(255,106,43,.06); }
+.term.paused:not(.prompting) { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .term.paused > :is(.prompt, #cmd, #key, #find, .findtools, .hint, .chip, .meter, .tk) { display: none; }
 .term.paused .stop kbd { display: none; } /* Esc never stops a paused task */
 .tkstrip { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .tkstrip::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 #takeoverText { flex: 0 1 auto; max-width: 55%; }
 #handNote { flex: 1 1 0; min-width: 90px; height: 24px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 6px;
-            background: rgba(9,9,10,.35); color: var(--fg); font: 12px var(--sans); }
-#handNote:focus { border-color: rgba(255,106,43,.55); }
+            background: color-mix(in srgb, var(--bg) 35%, transparent); color: var(--fg); font: 12px var(--sans); }
+#handNote:focus { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .tk.keep { display: inline-flex; align-items: center; gap: 6px; }
 .tk.keep::before { content: ''; width: 7px; height: 7px; border: 1px solid currentColor; border-radius: 2px; }
 .tk.keep[aria-pressed="true"] { color: var(--fg); }
@@ -141,9 +141,9 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .findtools .esc { margin-left: 6px; }
 
 /* downloads chip at the right end of the box while anything downloads */
-.chip { flex: none; height: 22px; padding: 0 8px; border: 1px solid rgba(255,106,43,.35); border-radius: 6px; background: none;
+.chip { flex: none; height: 22px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 6px; background: none;
         color: var(--accent); font: 11.5px var(--mono); white-space: nowrap; }
-.chip:hover { background: rgba(255,106,43,.1); }
+.chip:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .term.keymode .chip { display: none; }
 
 /* AI mode and today's spend: quiet mono text at the right of the box; mode gets a warn dot when a key expires or is refused */
@@ -154,7 +154,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .term.keymode .meter, .term.findmode .meter, .term:is(.keymode, .findmode, .paused) #startpage { display: none; }
 
 /* A site asks (download or permission): the card takes the box, like /key mode, and never takes focus. */
-.term.prompting { border-color: rgba(255,106,43,.45); background: rgba(255,106,43,.06); }
+.term.prompting { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .term.prompting > :is(.prompt, #cmd, #key, #find, .findtools, .hint, .stop, .chip, .meter, .tk, #takeover) { display: none; }
 .pcard { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .pcard::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
@@ -165,7 +165,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .pchoices { flex: none; display: flex; gap: 6px; }
 .pchoices .btn { height: 24px; padding: 0 10px; }
 .btn.lead { border-color: var(--accent); color: var(--accent); }
-.btn.lead:hover { background: rgba(255,106,43,.1); }
+.btn.lead:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .btn.quiet { border-color: transparent; color: var(--muted); }
 .btn.quiet:hover { color: var(--fg); }
 .more { flex: none; color: var(--muted); font: 11.5px var(--mono); }
@@ -179,7 +179,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 #menu li, #suggest li { position: relative; display: flex; gap: 16px; padding: 7px 10px; border-radius: 8px; white-space: nowrap; }
 #suggest li { align-items: baseline; gap: 12px; }
 #menu .c { flex: none; min-width: 20ch; } /* two columns: the box is full width, so the description sits next to its command */
-#menu li:hover, #suggest li:hover { background: rgba(255,255,255,.035); }
+#menu li:hover, #suggest li:hover { background: color-mix(in srgb, var(--fg) 3.5%, transparent); }
 #menu li[aria-selected="true"], #suggest li[aria-selected="true"] { background: var(--hover); }
 #menu li[aria-selected="true"] .c { color: var(--accent); }
 #menu .arg { color: var(--muted); }
@@ -244,7 +244,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .list .agent-head { padding: 0 6px; }
 #listItems { list-style: none; margin: 6px 0 0; padding: 0; }
 #listItems li { display: flex; align-items: center; gap: 6px; padding-right: 6px; border-radius: 8px; }
-#listItems li:hover { background: rgba(255,255,255,.035); }
+#listItems li:hover { background: color-mix(in srgb, var(--fg) 3.5%, transparent); }
 #listItems li.empty { padding: 6px 8px; color: var(--muted); }
 #listItems .main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 6px 8px; border: 0; border-radius: 8px;
                    background: none; color: var(--fg); font: inherit; text-align: left; }
@@ -269,24 +269,28 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .sp-row .num.unset { color: var(--muted); }
 .sp-chip, .sp-reset { height: 22px; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 5px; background: none; color: var(--muted); font: 11px var(--mono); }
 .sp-chip:hover, .sp-reset:hover { color: var(--fg); }
-.sp-chip[aria-pressed="true"] { color: var(--accent); border-color: rgba(255,106,43,.55); background: rgba(255,106,43,.12); } /* the current choice, filled */
+.sp-chip[aria-pressed="true"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); } /* the current choice, filled */
 .sp-reset { flex: none; border-color: transparent; }
 .sw { width: 18px; height: 18px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; }
 .sw[aria-pressed="true"] { outline: 1.5px solid var(--fg); outline-offset: 2px; }
-#startPanel input[type="range"] { flex: 1; width: auto; min-width: 80px; height: 16px; accent-color: var(--accent); }
-#startPanel input[type="range"]:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 2px; }
+#startPanel input[type="range"] { appearance: none; flex: 1; width: auto; min-width: 80px; height: 18px; margin: 0; background: none; cursor: pointer; }
+#startPanel input[type="range"]::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: var(--line-strong); }
+#startPanel input[type="range"]::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4.5px; border: 0; border-radius: 50%; background: var(--soft); }
+#startPanel input[type="range"]:hover::-webkit-slider-thumb { background: var(--fg); }
+#startPanel input[type="range"]:focus-visible { outline: none; }
+#startPanel input[type="range"]:focus-visible::-webkit-slider-thumb { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 #startPanel .msg { color: var(--muted); }
 #startFoot { padding: 10px 0 0; margin-top: 6px; border-top: 1px solid var(--line); } /* flush with the rows above */
 /* on/off switch: a track with one dot, as on dot://settings (Settings › Profiles › lock) */
 #startPanel input.switch { appearance: none; margin: 0; flex: none; width: 32px; height: 18px; border-radius: 9px; position: relative;
-  border: 1px solid var(--line-strong); background: rgba(255,255,255,.04); cursor: pointer; }
+  border: 1px solid var(--line-strong); background: color-mix(in srgb, var(--fg) 4%, transparent); cursor: pointer; }
 #startPanel input.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
-#startPanel input.switch:checked { border-color: rgba(255,106,43,.55); background: rgba(255,106,43,.12); }
+#startPanel input.switch:checked { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 #startPanel input.switch:checked::after { left: 17px; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 
 /* While a card waits for an answer it is the panel's only state: no "working" pulse under it. */
 .confirm:not([hidden]) ~ .out { display: none; }
-.confirm { margin-top: 10px; padding: 12px; border-radius: 10px; border: 1px solid rgba(255,106,43,.45); background: rgba(255,106,43,.06); outline: none; }
+.confirm { margin-top: 10px; padding: 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); outline: none; }
 .confirm .ask { color: var(--muted); }
 .confirm .what { margin-top: 2px; color: var(--fg); font-size: 13px; overflow-wrap: anywhere; }
 .confirm .what b { font-weight: 500; color: var(--accent); }
@@ -300,7 +304,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .btn kbd { padding: 0 5px; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 500; }
 .btn.primary:hover { background: #ff7d45; }
-.btn.primary kbd { color: var(--bg); border-color: rgba(9,9,10,.35); }
+.btn.primary kbd { color: var(--bg); border-color: color-mix(in srgb, var(--bg) 35%, transparent); }
 
 /* ---------- bookmarks bar: optional row 3 under the command box ---------- */
 .bms { height: 28px; display: flex; gap: 2px; padding: 0 12px 6px; overflow: hidden; }
@@ -315,3 +319,25 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
   .tab.loading .led, .thinking .led, .term.busy .prompt { animation: none; }
   .term { transition: none; }
 }
+
+/* Pass 5a. These geometry rules are core-owned; plugin skins accept decoration only. */
+:root.bar-bottom .bar { top: auto; bottom: 0; }
+:root.bar-bottom body.overlay::before { inset: 0 0 var(--bar-h); }
+:root.bar-bottom :is(#menu,#agent,#list,#startPanel) { top: auto; bottom: calc(100% + 6px); }
+:root.bar-bottom #suggest { top: auto; bottom: calc(100% + 6px); }
+:root.bar-bottom #profileMenu { top: auto; bottom: calc(100% + 8px); }
+:root.vertical-tabs:not(.rail) #tabs { display: none; }
+:root.compact .row1 { height: 34px; }
+:root.compact .row2 { height: 37px; padding-top: 2px; padding-bottom: 4px; }
+:root.compact .term { height: 30px; }
+:root.auto-hide .bar { -webkit-app-region: no-drag; }
+:root.rail .bar { inset: 0; height: 100%; border-right: 1px solid var(--line); }
+:root.rail .row1 { height: 100%; display: block; padding: 12px 8px; -webkit-app-region: no-drag; }
+:root.rail .row1 > :not(#tabs), :root.rail .row2, :root.rail #bookmarks { display: none; }
+:root.rail #tabs { display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; height: 100%; gap: 5px; }
+:root.rail .tab { width: 100%; min-width: 0; flex: none; height: 34px; }
+.preview-controls { display: inline-flex; gap: 4px; }
+#skipTransition { color: var(--accent); }
+.row1 { height: var(--row1-height,40px); }
+.row2 { height: var(--row2-height,48px); padding-bottom: 4px; }
+.term { height: var(--term-height,34px); }

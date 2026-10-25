@@ -88,7 +88,7 @@ const ocCost = (model, inTok, outTok) => { const list = /free/.test(model) ? 0 :
 
 let callN = 0;
 /**
- * The fake model: deterministic. With tools it walks the fixture shop (read, then click "Copper Kettle" / "Next page" /
+ * The fake model: deterministic. With browser tools it walks the fixture shop (read, then click "Copper Kettle" / "Next page" /
  * "Catalog" with a read in the same turn) and reports the price; a pricing-page prompt gets prices as JSON; a chat
  * asking for PONG gets PONG; anything else gets the sentence with a year from the prompt.
  * @returns {{ text:string, calls:{id:string,name:string,input:object}[] }}
@@ -113,6 +113,9 @@ function brain({ system, userText, results, hasTools }) {
   return { text: `Opening ${label}.`, calls: [{ id: id(), name: 'click', input: { text: label } }, { id: id(), name: 'read_page', input: {} }] };
 }
 const flatText = c => (typeof c === 'string' ? c : Array.isArray(c) ? c.map(b => (b && b.type === 'text' ? b.text : '')).join('\n') : '');
+// Chat also advertises change_look. Only a declared read_page tool permits the fixture browser-agent route;
+// the fake must never invent browser calls for a chat that cannot execute them (Anthropic or OpenAI format).
+const hasBrowserTools = body => (body.tools || []).some(t => (t.name || t.function?.name) === 'read_page');
 
 /**
  * Start the fake APIs on 127.0.0.1. Any path ending in /messages answers as Anthropic (needs x-api-key or Bearer),
@@ -142,7 +145,7 @@ async function fakeServers() {
       const last = (body.messages || []).at(-1) || {};
       const results = Array.isArray(last.content) ? last.content.filter(b => b.type === 'tool_result').map(b => flatText(b.content)) : [];
       const userText = (body.messages || []).filter(m => m.role === 'user').map(m => flatText(m.content)).join('\n');
-      const out = brain({ system: body.system, userText, results, hasTools: !!(body.tools && body.tools.length) });
+      const out = brain({ system: body.system, userText, results, hasTools: hasBrowserTools(body) });
       const usage = { input_tokens: Math.ceil(JSON.stringify(body).length / 4), output_tokens: Math.ceil(out.text.length / 4) + 20 * out.calls.length };
       if (oc) Object.assign(usage, ocCost(body.model, usage.input_tokens, usage.output_tokens));
       const content = [{ type: 'text', text: out.text }, ...out.calls.map(c => ({ type: 'tool_use', id: c.id, name: c.name, input: c.input }))];
@@ -163,7 +166,7 @@ async function fakeServers() {
       const results = msgs.slice(i).map(m => String(m.content || ''));
       const userText = msgs.filter(m => m.role === 'user').map(m => String(m.content || '')).join('\n');
       const system = (msgs.find(m => m.role === 'system') || {}).content || '';
-      const out = brain({ system, userText, results, hasTools: !!(body.tools && body.tools.length) });
+      const out = brain({ system, userText, results, hasTools: hasBrowserTools(body) });
       const usage = { prompt_tokens: Math.ceil(JSON.stringify(body).length / 4), completion_tokens: Math.ceil(out.text.length / 4) + 20 * out.calls.length };
       if (oc) Object.assign(usage, { completion_tokens_details: { reasoning_tokens: 4 } }, ocCost(body.model, usage.prompt_tokens, usage.completion_tokens));
       const tool_calls = out.calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.input) } }));
@@ -417,6 +420,8 @@ if (asScript && process.argv.includes('--selftest')) {
       assert.ok(m.data.some(x => x.id.endsWith(':free')) && m.data.some(x => !x.pricing));
       const a = await (await j('/anthropic/v1/messages', { model: 'm', messages: [{ role: 'user', content: 'hi' }], tools: [{ name: 'read_page' }] })).json();
       assert.equal(a.stop_reason, 'tool_use'); assert.ok(a.usage.input_tokens > 0);
+      const browser = await (await j('/x/v1/chat/completions', { model: 'm', messages: [{ role: 'user', content: 'PONG' }], tools: [{ type: 'function', function: { name: 'change_look' } }, { type: 'function', function: { name: 'read_page' } }] })).json();
+      assert.equal(browser.choices[0].message.tool_calls[0].function.name, 'read_page', 'declared browser tools still select the agent, even alongside change_look');
       const s = await (await j('/anthropic/v1/messages', { model: 'm', stream: true, messages: [{ role: 'user', content: 'PONG please' }] })).text();
       assert.ok(s.includes('event: content_block_delta') && s.includes('PO') && s.includes('message_stop'));
       const o = await (await j('/x/v1/chat/completions', { model: 'm', stream: true, stream_options: { include_usage: true }, messages: [{ role: 'user', content: 'PONG' }] }, { authorization: 'Bearer k' })).text();

@@ -8,7 +8,7 @@ const EVENTS = ['tabs:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:f
   // pass 4 (ARCHITECTURE.md 16): ghost tabs, chat spend, key expiry/rejection, spend counters, bookmarks bar
   'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update',
   // pass 4.5 (ARCHITECTURE.md 17.12): takeover state, the profile list, command sources, the start-page panel
-  'takeover:update', 'profiles:update', 'sources:update', 'startpage:update'];
+  'takeover:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'looks:update', 'layout:update', 'transition:update', 'plugin:preview'];
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
@@ -119,7 +119,12 @@ contextBridge.exposeInMainWorld('dot', {
     get: () => call('startpage:get', {}),
     set: (key, value) => call('startpage:set', { key, value })
   },
+  looks: { get: () => call('looks:get', {}), change: request => call('looks:change', { request }) },
+  plugins: { list: () => call('plugins:list', {}), command: (id, command) => call('plugins:command', { id, command }), resolvePreview: apply => call('plugins:preview-resolve', { apply: apply === true }) },
+  transition: { skip: () => call('transition:skip', {}) },
   ui: {
+    focus: (target,text) => call('ui:focus-bar',{target,text}),
+    revealBar: open => call('ui:bar-reveal', { open: open === true }),
     overlay: open => call('ui:overlay', { open: open === true })
   },
   // Returns an unsubscribe function. The raw IPC event object never reaches the page.

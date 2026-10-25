@@ -36,6 +36,8 @@ const migrate = require('./migrate');
 const takeover = require('./takeover');
 const commandSources = require('./command-sources');
 const startPage = require('./start-page');
+const plugins = require('./plugins'), pluginHost = require('./plugin-host'), looks = require('./looks');
+require('electron').protocol.registerSchemesAsPrivileged([{ scheme: 'dot-plugin', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
 const BAR_H = 89;                // row 1 (40) + row 2 (48) + hairline (1); must equal --bar-h in shell/shell.css
 const BOOKMARKS_H = 28;           // the optional bookmarks bar (row 3): --bar-h is 117px under :root.bmbar
@@ -62,10 +64,10 @@ const CODES = new Set(['forbidden', 'bad-input', 'command', 'blocked-url', 'no-t
   'quota', 'paused', 'not-approved', 'expired', // pass 4 (ARCHITECTURE.md 16)
   'locked', 'no-touch-id', 'no-window', 'hidden-command']); // pass 4.5 (17.11)
 const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…, xai-…, AIza…, pplx-…, fw_…, hf_…
-const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'takeover:hand-back']); // a pasted key must not become a search, a prompt or a note
+const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'takeover:hand-back', 'looks:change']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 const FORBIDDEN = { ok: false, error: 'forbidden' };
-const SECTIONS = new Set(['profiles', 'startpage']); // settings:open {section}: the settings page scrolls there (#hash)
+const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins']); // settings:open {section}: the settings page scrolls there (#hash)
 
 // Test modes never touch the real session, keys or cookies: a throwaway profile, set before the app is ready.
 if (SMOKE || SHOT) {
@@ -107,7 +109,7 @@ function focusedW() {
   return Wof(profiles.lastUsed()) || fallbackW();
 }
 const alive = W => !!W && !!W.win && !W.win.isDestroyed();
-const wantBarH = P => { try { return (settings.of(P).get('bookmarks') || {}).bar ? BAR_H + BOOKMARKS_H : BAR_H; } catch { return BAR_H; } };
+const wantBarH = P => { try { const l = plugins.look(P, new Date(), require('electron').nativeTheme.shouldUseDarkColors); return (l.layout.compact ? 72 : parseInt(l.tokens['bar-height']) || BAR_H) + ((settings.of(P).get('bookmarks') || {}).bar ? BOOKMARKS_H : 0); } catch { return BAR_H; } };
 
 /** Opens P's window, or focuses it when it is open (never two windows for one profile). profiles.open unlocks first. */
 function openWindow(P) {
@@ -118,7 +120,7 @@ function openWindow(P) {
 
 function createWindow(P) {
   const W = { profile: P, win: null, shellView: null, tabs: null, dock: null, dockOpen: false, overlayOpen: false, barH: BAR_H,
-    prompts: new Map(), shellReady: null, saveTimer: null, live: new Set(), pending: new Map() };
+    viewPrefs: OFFSCREEN, barRevealed: false, prompts: new Map(), shellReady: null, saveTimer: null, live: new Set(), pending: new Map() };
   windows.set(P.id, W);
   const n = windows.size - 1; // a second window opens a little down and right of the first
   const win = W.win = new BaseWindow({
@@ -133,7 +135,8 @@ function createWindow(P) {
   shellView.setBackgroundColor('#00000000'); // the page paints only the bar; the rest is see-through for the overlay
   win.contentView.addChildView(shellView);
   const swc = shellView.webContents;
-  profiles.tag(swc, P); // 17.3.2: every IPC resolves its profile from the sender
+  profiles.tag(swc, P);
+  looks.attach(swc, P, 'shell'); // 17.3.2: every IPC resolves its profile from the sender
   win.on('focus', () => profiles.setLast(P));
   swc.on('will-navigate', e => e.preventDefault());
   swc.on('will-redirect', e => e.preventDefault());
@@ -141,6 +144,7 @@ function createWindow(P) {
   W.shellReady = new Promise(resolve => swc.on('did-finish-load', () => {
     send(W, 'tabs:update', W.tabs.list());
     send(W, 'tab:active', { id: W.tabs.activeId() });
+    layout(W); // restore persisted layout after the renderer's event listeners are ready
     for (const p of W.prompts.values()) send(W, 'prompt:ask', p.ask); // a reloaded bar shows what still waits
     resolve();
   }));
@@ -167,12 +171,15 @@ function createWindow(P) {
     onTitle: v => history.of(P).title(v),
     // autofill watches for sign-in forms; takeover's See mode records navigations and re-injects its recorder (17.6.6)
     onNavigated: (id, url) => { navExtras.onNavigated(id, url, P); autofill.onNavigated(id, url, P); takeover.onNavigated(id, url, P); },
-    onHomeReady: id => startPage.apply(P, id), // 17.8.3: the profile's start-page prefs on every home load
+    onHomeReady: id => startPage.apply(P, id),
+    onSpaceChange: (from, to) => pluginHost.startTransition(P, from, to),
+    onDashboard: (from, to) => pluginHost.startTransition(P, from, to), // 17.8.3: the profile's start-page prefs on every home load
     onContextMenu: (id, params) => navExtras.onContextMenu(id, params, P),
     onClosed: c => navExtras.onClosed(c, P)
   });
   m.setSearchTemplate(settings.of(P).searchTemplate()); // each window searches with its own profile's engine
   profiles.bindWindow(P, W);
+  swc.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'Escape' && pluginHost.transitions.has(P.id)) { e.preventDefault(); pluginHost.endTransition(P); } });
   win.on('resize', () => layout(W));
   // 'close' fires for the red button and for Cmd+Q while the tabs are still alive
   win.on('close', () => {
@@ -206,10 +213,11 @@ function closeWindow(W) {
   for (const c of W.live) c.abort();
   for (const resolve of [...W.pending.values()]) resolve(false);
   for (const p of [...W.prompts.values()]) p.finish(p.ask.safe);
+  try { pluginHost.closeProfile(P); } catch {}
   try { ghost.closeAll(P); } catch {}
   try { takeover.endProfile(P); } catch {}
   try { W.tabs.dispose(); } catch {}
-  for (const v of [W.shellView, W.dock]) { try { if (v && !v.webContents.isDestroyed()) v.webContents.close(); } catch {} }
+  for (const v of [W.shellView, W.dock, W.tabRail]) { try { if (v && !v.webContents.isDestroyed()) v.webContents.close(); } catch {} }
   profiles.unbindWindow(P);
 }
 
@@ -227,11 +235,27 @@ function saveSoon(W) {
 function layout(W) {
   if (!alive(W)) return;
   const [width, height] = W.win.getContentSize();
-  const right = W.dockOpen ? Math.min(DOCK_W, Math.floor(width / 2)) : 0;
-  W.shellView.setBounds({ x: 0, y: 0, width, height: W.overlayOpen ? height : W.barH });
-  W.tabs.setFrame({ barHeight: W.barH, right });
+  let options; try { options = plugins.of(W.profile).data.layout; } catch { options = { position: 'top' }; }
+  W.barH = wantBarH(W.profile);
+  const visibleH = options.autoHide && !W.barRevealed && !W.overlayOpen && !W.prompts.size && !W.live.size ? 4 : W.barH;
+  const bottom = options.position === 'bottom', left = options.verticalTabs ? 184 : 0;
+  const right = W.dockOpen ? Math.min(DOCK_W, Math.floor((width - left) / 2)) : 0;
+  // Vertical tabs live in a second trusted shell view so the content keeps its own pointer routing.
+  if (options.verticalTabs && !W.tabRail) {
+    W.tabRail = new WebContentsView({ webPreferences: { ...OFFSCREEN, preload: path.join(__dirname, 'preload-shell.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    const wc = W.tabRail.webContents; profiles.tag(wc, W.profile); looks.attach(wc, W.profile, 'shell');
+    wc.on('will-navigate', e => e.preventDefault()); wc.on('will-redirect', e => e.preventDefault()); wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    wc.on('did-finish-load', () => { wc.send('tabs:update', W.tabs.list()); wc.send('looks:update', { ...plugins.look(W.profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), rail: true }); });
+    W.win.contentView.addChildView(W.tabRail); wc.loadFile(path.join(__dirname, 'shell', 'index.html'), { query: { rail: '1' } }).catch(() => {});
+  }
+  if (W.tabRail) { W.tabRail.setVisible(!!options.verticalTabs); W.tabRail.setBounds({ x: 0, y: bottom ? 0 : visibleH, width: left || 184, height: Math.max(0, height - visibleH) }); }
+  W.shellView.setBounds({ x: 0, y: W.overlayOpen ? 0 : bottom ? height - visibleH : 0, width, height: W.overlayOpen ? height : visibleH });
+  if (process.platform === 'darwin') { W.win.setWindowButtonPosition({x:14,y:bottom?Math.max(14,height-W.barH+14):14}); W.win.setWindowButtonVisibility(visibleH>4); }
+  W.tabs.setFrame({ barHeight: visibleH, right, left, bottom });
   W.tabs.layout();
-  if (W.dock) W.dock.setBounds({ x: width - right, y: W.barH, width: right, height: Math.max(0, height - W.barH) });
+  if (W.dock) W.dock.setBounds({ x: width - right, y: bottom ? 0 : visibleH, width: right, height: Math.max(0, height - visibleH) });
+  W.shellView.webContents.send('layout:update', { ...options, barHeight: W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar, revealed: visibleH > 4 });
+  pluginHost.layout(W.profile);
 }
 
 /** The chat side panel beside the current page: the same chat page, docked (?dock=1), with the chat preload. */
@@ -239,6 +263,7 @@ function setDock(W, open) {
   if (open && !W.dock && alive(W)) {
     const dock = W.dock = new WebContentsView({ webPreferences: { ...OFFSCREEN, preload: path.join(__dirname, 'pages', 'preload-chat.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
     const wc = dock.webContents;
+    looks.attach(wc, W.profile, 'chat');
     profiles.tag(wc, W.profile);
     W.tabs.dockView('chat', wc); // its main frame passes the 'chat' sender check; ctx.sendTo('chat') reaches it
     wc.on('will-navigate', e => e.preventDefault());
@@ -264,6 +289,7 @@ function setDock(W, open) {
 // ---- main -> one window (W); the profile-bound ctx (17.2) uses these with its own window ----
 function send(W, channel, data) {
   if (W && W.shellView && !W.shellView.webContents.isDestroyed()) W.shellView.webContents.send(channel, data);
+  if (W?.tabRail && !W.tabRail.webContents.isDestroyed() && ['tabs:update', 'looks:update', 'layout:update'].includes(channel)) W.tabRail.webContents.send(channel, data);
 }
 /** main -> every open internal page of one kind ('settings'|'chat'|'import'|'ghosts') of W. */
 function sendTo(W, name, channel, data) {
@@ -273,6 +299,7 @@ function sendTo(W, name, channel, data) {
 function raiseShell(W) { if (alive(W) && W.shellView) W.win.contentView.addChildView(W.shellView); }
 function focusShell(W, target, text) {
   if (!W || !W.shellView || W.shellView.webContents.isDestroyed()) return;
+  W.barRevealed = true; layout(W);
   W.shellView.webContents.focus();
   send(W, 'ui:focus', text ? { target, text } : { target });
 }
@@ -300,7 +327,7 @@ function handle(channel, fn, from = 'shell') {
     if (!W || !W.tabs) return FORBIDDEN;
     let via = null;
     for (const f of froms) {
-      if (f === 'shell') { if (e.sender === W.shellView.webContents) { via = 'shell'; break; } }
+      if (f === 'shell') { if ((e.sender === W.shellView.webContents || e.sender === W.tabRail?.webContents) && e.senderFrame === e.sender.mainFrame) { via = 'shell'; break; } }
       else if (W.tabs.isInternalSender(e, f)) { via = f; break; }
     }
     if (!via) return FORBIDDEN;
@@ -449,7 +476,9 @@ function registerIpc() {
     if (space) m.setSpace(space);
     const tabId = m.homeTab({ create: true });
     m.activate(tabId);
-    await m.homeRun(tabId, match.c); // the page's own canonical spelling
+    const before = known.dashboard || 'home';
+    await m.homeRun(tabId, match.c);
+    if (startPage.isCore(match.c) && !space) pluginHost.startTransition(P, before, word); // the page's own canonical spelling
     return { ok: true, tabId, state: await m.homeState(tabId) };
   });
   handle('home:state', async (_p, meta) => {
@@ -503,6 +532,8 @@ function registerIpc() {
   handle('chat:toggle', (_p, meta) => { const W = Wof(meta.profile); return { ok: true, open: setDock(W, !W.dockOpen) }; });
   handle('import:open', (_p, meta) => ({ ok: true, id: M(meta).openImport() }), ['shell', 'settings']);
 
+  handle('ui:focus-bar', ({ target, text }, { profile }) => { if (!['address','command','find'].includes(target) || text !== undefined && (typeof text !== 'string' || text.length > 200)) return BAD; focusShell(Wof(profile),target,text); return {ok:true}; });
+  handle('ui:bar-reveal', ({ open }, { profile }) => { if (typeof open !== 'boolean') return BAD; const W = Wof(profile); W.barRevealed = open; layout(W); return { ok: true }; });
   handle('ui:overlay', ({ open }, meta) => {
     if (typeof open !== 'boolean') return BAD;
     const W = Wof(meta.profile);
@@ -668,6 +699,7 @@ app.whenReady().then(async () => {
           focusShell: (t, x) => focusShell(W(), t, x),
           prompt: (req, o) => prompt(W(), req, o),
           raiseShell: () => raiseShell(W()),
+          applyLookLayout: () => { const w = W(); if (w) layout(w); },
           win: () => { const w = W(); return alive(w) ? w.win : null; } });
       }
       return pctxs.get(P.id);
@@ -689,7 +721,7 @@ app.whenReady().then(async () => {
   // Every module registers before the first window: session hooks must exist before the first space session.
   for (const m of [spaces, permissions, downloads, blocker, history, navExtras, privacy, agent, settings,
     providers, usage, chatStore, ghost, vault, autofill, onepassword, bookmarks, agentsRegistry, importers, mcpServer,
-    takeover, commandSources, startPage]) m.register(ctx);
+    takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor')]) m.register(ctx);
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
   app.on('second-instance', (_e, argv) => {
@@ -714,6 +746,10 @@ app.on('select-client-certificate', (e, _wc, _url, _list, callback) => { e.preve
 
 app.on('web-contents-created', (_e, wc) => {
   wc.on('will-attach-webview', ev => ev.preventDefault()); // no <webview> anywhere
+  wc.on('before-input-event', (e, i) => {
+    const P=profiles.ofWebContents(wc);
+    if (P && i.type==='keyDown' && i.key==='Escape' && pluginHost.transitions.has(P.id)) { e.preventDefault(); pluginHost.endTransition(P); }
+  });
 });
 
 app.on('window-all-closed', () => app.quit());

@@ -1,0 +1,107 @@
+{
+  "id": "road",
+  "name": "Road",
+  "version": "1.0.0",
+  "author": "Dot",
+  "description": "Road \u00b7 calm local starter",
+  "provides": [
+    "background"
+  ],
+  "entries": {
+    "background": "background.html"
+  },
+  "assets": [],
+  "settings": {
+    "time": {
+      "type": "string",
+      "label": "time",
+      "enum": [
+        "auto",
+        "day",
+        "dusk",
+        "night"
+      ],
+      "default": "auto"
+    },
+    "weather": {
+      "type": "string",
+      "label": "weather",
+      "enum": [
+        "clear",
+        "rain",
+        "snow",
+        "fog"
+      ],
+      "default": "clear"
+    },
+    "car": {
+      "type": "string",
+      "label": "car",
+      "enum": [
+        "coupe",
+        "retro",
+        "round",
+        "ghost"
+      ],
+      "default": "retro"
+    },
+    "pull": {
+      "type": "string",
+      "label": "pull",
+      "enum": [
+        "none",
+        "attract",
+        "repel",
+        "swirl",
+        "ripple",
+        "spotlight",
+        "wave"
+      ],
+      "default": "wave"
+    },
+    "speed": {
+      "type": "number",
+      "label": "speed",
+      "min": 0.5,
+      "max": 2,
+      "step": 0.1,
+      "default": 1
+    },
+    "depth": {
+      "type": "number",
+      "label": "depth",
+      "min": 0,
+      "max": 1.5,
+      "step": 0.1,
+      "default": 1
+    },
+    "dot": {
+      "type": "number",
+      "label": "dot size",
+      "min": 0.6,
+      "max": 1.6,
+      "step": 0.1,
+      "default": 1
+    },
+    "force": {
+      "type": "boolean",
+      "label": "full version",
+      "default": false
+    },
+    "accent": {
+      "type": "string",
+      "label": "accent",
+      "enum": [
+        "#ff6a2b",
+        "#6dff8b",
+        "#7cc8ff",
+        "#f2efe8"
+      ],
+      "default": "#ff6a2b"
+    }
+  },
+  "capabilities": [
+    "interactive",
+    "scene"
+  ]
+}

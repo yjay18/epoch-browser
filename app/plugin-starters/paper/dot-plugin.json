@@ -1,0 +1,19 @@
+{
+  "id": "paper",
+  "name": "Paper",
+  "version": "1.0.0",
+  "author": "Dot",
+  "description": "Paper · calm local starter",
+  "provides": [
+    "skin"
+  ],
+  "entries": {
+    "skin": {
+      "bar": "bar.css",
+      "tabs": "tabs.css"
+    }
+  },
+  "assets": [],
+  "settings": {},
+  "capabilities": []
+}

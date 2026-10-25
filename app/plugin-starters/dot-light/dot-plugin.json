@@ -1,0 +1,16 @@
+{
+  "id": "dot-light",
+  "name": "Dot light",
+  "version": "1.0.0",
+  "author": "Dot",
+  "description": "Dot light · calm local starter",
+  "provides": [
+    "theme"
+  ],
+  "entries": {
+    "theme": "tokens.json"
+  },
+  "assets": [],
+  "settings": {},
+  "capabilities": []
+}

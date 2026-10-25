@@ -2545,3 +2545,226 @@ list, the ghost panel, the bar. A paid model with no known price keeps Dot's est
   and keeps the owner's notes they carried, but not what the steps did.
 - The start-page panel reads the scene's current values from the page's own state object (`S` in road.html, read only);
   if a later road.html renames it, the panel falls back to marking only the owner's own choices.
+
+## 19. Pass 5a
+
+This section overrides earlier look, home-view and plugin rules. Pass 5a implements a local plugin host, the shared
+library, profile-specific settings and versions, Looks / Plugins settings, and the AI look-edit path. The protected
+`road.html`, `cars/`, `gallery.html` and repository-root `index.html` remain byte-identical. No dependency or shortcut
+was added. The builder runs plain Node only; **Electron smoke, e2e and screenshots must be run by the main session**.
+
+### 19.1 Modules and boundaries
+
+- `plugin-format.js`: `manifest`, `snapshot`, `validateSnapshot`, `safeFile`, `tokens`, `css`, `setting`, `files`,
+  `ID`, `SLOTS`, `SURFACES`, `TOKENS`. Pure Node validation shared by disk packages, persisted versions and AI patches.
+- `plugins.js`: `register(ctx)`, `init(root)`, `of(P)` (`profiles.scoped(create)`), `loadUnpacked`, `reload`, `remove`,
+  `look(P,date,dark)`, `autoTheme`, `transition(P,from,to,random)`, `commands`, `onChange`, `dispose`. `of(P)` exposes
+  `list/state/current/edit/sync/set/configure/patch/resolve/restore/undo/restoreLook/save`. `markPreview` is main-only.
+- `plugin-host.js`: `register`, `background`, `make`, `startTransition`, `endTransition`, `preview`, `closePreview`,
+  `closeProfile`, `layout`, plus pure protocol helpers `allowed/csp/response`. No Electron import at module scope.
+- `looks.js`: `register/attach/apply/refresh/cssFor`; only validated token declarations and prefixed decorative rules
+  reach trusted app views. Themes cover the bar, tabs, address/search, menus/cards, settings, both chat forms, ghosts
+  and import. A trusted second shell view renders the vertical tab rail; no plugin code runs in it.
+- `look-editor.js`: `TOOL` (`change_look`), `context`, `tool`, `change`, `register`. Uses `agent.oneShot` with
+  `current:true`, which keeps the configured model and its existing provider, cap and usage machinery.
+- `pages/plugins-settings.js` owns the new settings sections. Existing preloads gain only explicit allow-listed
+  calls. Web/plugin renderers receive none of those bridges. `main.handle` checks sender profile, unlock state,
+  window, sender kind **and main frame** (including the trusted tab rail). Payload profile ids are never consulted.
+
+### 19.2 Local package format
+
+A package is a directory containing `dot-plugin.json`. Example:
+
+```json
+{
+  "id": "my-theme", "name": "My theme", "version": "1.0.0", "author": "Owner",
+  "description": "A local look", "provides": ["theme"],
+  "entries": {"theme": "tokens.json"}, "assets": [], "settings": {}, "capabilities": []
+}
+```
+
+Required fields are exactly `id/name/version/author/description/provides/entries/assets/settings/capabilities`;
+`commands` is optional. Unknown fields/slots/capabilities are rejected with a reason. Ids are lower-case slugs,
+versions are semver, strings and collection lengths are bounded. Every provided slot has exactly one entry: theme
+JSON, background/transition HTML, or a skin map from `bar/tabs/search/chat/ghosts/settings/cards` to **separate CSS
+files**. Every asset is explicitly listed. Absolute paths, traversal, symlinks, missing/non-file entries and files
+outside the chosen directory are refused. Limits: 64 KB manifest, 8 MB per file, 24 MB total package, 256 assets.
+
+Settings are a named map of `{type,label,default,enum?}`; type is `boolean`, `string` or `number`. Numbers also require
+`min/max/step`; enums and defaults must match the type. Unknown keys and out-of-range/off-step values are rejected.
+The page generates switches, selects, numeric inputs or text fields from this schema. `interactive`, `sound` and
+`scene` are the only requested capabilities. Sound is off until enabled by the owner; native WebContents muting
+and mouse/key interception enforce feature switches. No plugin may request network access.
+
+Optional commands are `{command,description,setting,value}`; they can only set a declared, validated setting. Their
+source is `plugin:<id>`, hidden from listing and execution until enabled **and** Show in bar is on for the profile.
+The Road plugin keeps the existing `start-page` source as a compatibility alias for `/time`, `/weather`, `/car`,
+`/pull` and the existing controls. Core dashboard commands remain core commands.
+
+Theme JSON is a map of known token names: `bg/fg/muted/soft/line/line-strong/hover/menu/panel/accent/warn`, local
+`sans/mono` font families, `radius`, `spacing`, `motion`, `bar-height`, `color-scheme`. Types/ranges are validated;
+colors are hex or bounded rgb/rgba/hsl/hsla values. A skin uses a deliberately small CSS grammar: flat selector
+rules, colors/backgrounds/border decoration/font families and text decoration only. No imports, URLs, escapes,
+custom properties, at-rules, nesting, `!important`, geometry, visibility, pointer rules or app drag regions.
+Generated rules are surface-prefixed; protected core layout is never imported from a plugin. Theme variables use
+user-origin important declarations; skins cannot supply their own arbitrary stylesheet to the trusted shell.
+
+### 19.3 Storage, watching and versions
+
+```
+<root>/Shared/plugins/<id>/             one shared library entry, installed once
+    dot-plugin.json + declared files   bundled starter copies
+    .unpacked.json                    dev entry only: {path:<chosen local folder>}
+<root>/Shared/plugins/.starters-v1      prevents reinstalling a starter the owner removed
+<P.dir>/plugins.json                  v1: plugin flags/settings, selections, layout, auto rules, transition mix,
+                                      liveEditing (true), last 10 core look configurations
+<P.dir>/plugin-versions/<id>.json      last 10 immutable package snapshots + plugin preference versions,
+                                      library-base hash, optional pending code preview
+```
+
+Profile files use `readJson` / `writePrivate` (0600, atomic replace); no secret is stored here. Library assets are
+local public assets. Versions include asset bytes so undo cannot accidentally pick up a later JS file from disk.
+The per-plugin version-file read cap is 384 MB. Ten maximum-size snapshots can consume substantial disk space;
+content deduplication is deferred. An undo walks backwards through retained versions; restore any creates a new
+version. Core selections/layout/schedules have a separate visible restore history in Looks.
+
+Load unpacked uses the folder picker; a path argument is accepted only in test mode. The library keeps a pointer,
+not a symlink or a copy of the owner's development folder. A recursive watcher debounces changes by 180 ms.
+Invalid changes retain the last valid snapshot and show a reason. Theme/skin data changes apply live with a new
+version. Any other file or manifest change becomes pending code. AI live editing off blocks AI edits; the owner's
+local data edits still reload live. An already-open profile receives the change; another profile syncs on its next
+read/open, retaining its own settings, choices and undo history. Removing uses `shell.trashItem` on the **library
+entry**; an unpacked source directory is left intact. Tests substitute a Trash folder under the throwaway root.
+
+The six local starters are `dot-dark` (default), `dot-light`, `paper` (bar + tabs), `road`, `dot-dissolve` and `fade`.
+The Road installer copies the protected original document and cars byte for byte, then the protocol wraps only the
+**response** with the browser-only API. The original bridge and tweak inputs remain in the same document, preserving
+`dotRun`, `dotState` and existing checks. The Road schema mirrors its actual controls, and the legacy panel and
+plugin panel update the same profile preferences. With no background selected/enabled, `pages/start.*` provides a
+quiet core home and the four dashboard commands. Other backgrounds receive that core bridge if they supply none.
+
+### 19.4 Sandbox and tiny API
+
+`dot-plugin` is registered before app-ready as standard/secure with fetch support and media streaming, **without**
+CSP bypass or service-worker privileges. Each plugin view gets a fresh, cache-disabled, memory-only session and a
+protocol handler closed over that one validated snapshot. This follows Electron's
+[per-session protocol contract](https://www.electronjs.org/docs/latest/api/protocol#using-protocol-with-a-custom-partition-or-session).
+The handler serves only declared bytes for that id, never a renderer-supplied filesystem path. It rejects other
+origins, methods and missing files. A separate webRequest gate cancels every request outside that plugin origin.
+
+Every plugin view has `sandbox:true`, `contextIsolation:true`, `nodeIntegration:false`, `webSecurity:true`, no
+preload (even if a caller accidentally supplied one), no popups, navigation, redirects, dialogs, downloads, device
+permissions or display capture. CSP permits scripts only from that origin or per-response inline nonces, local
+styles/images/fonts/media, no connections, frames, workers, objects, base URLs or form actions. Inline SVG, canvas,
+WebGL, video and HTML/CSS work within those rules. Video can autoplay silently; sound remains natively muted unless
+requested and owner-enabled. Original Road web fonts are blocked and use their CSS fallbacks.
+
+A browser script exposes frozen `window.dotPlugin`:
+`ready()`, `done()`, `getContext()`, `onContext(cb)`, `settings()`, `onSettings(cb)`, `log(value)`.
+Messages are browser `postMessage`; **there is no plugin IPC listener**. Main receives only bounded ready/done/log
+message types through an isolated-world (1005) queue. Log text is deliberately not forwarded or persisted. Outbound
+context contains from/to names, time of day, the profile's display name when scene capability is requested, that
+plugin's checked settings and interactive state. Never keys, vault, page content, browsing history, profile paths,
+other profiles or page screenshots. A plugin cannot become an internal/shell sender by forging a message.
+
+### 19.5 Layout, routing and transitions
+
+Looks offers top/bottom bar, a 4 px auto-hide edge (⌘L or other existing focus actions reveal it), a 184 px vertical
+rail and 72 px compact mode. Bounds for tabs, chat and transition/preview overlays use the same frame. macOS window
+buttons follow the bar and hide with it. App-menu shortcuts retain their existing behavior; rail `/` forwards to
+the main command field. No accelerators were added. Theme bar-height tokens are 72–128 px; optional bookmarks add 28.
+
+Transition settings contain `{default,random,pairs}`. Keys in pairs are `from>to`; a pair overrides the random set
+and default, and an empty pair disables it. Otherwise a nonempty enabled random set is sampled uniformly; otherwise
+the default is used. Space switches and core dashboard commands invoke the host. A small bounded dashboard-state
+read also catches navigation initiated inside the unchanged Road scene. `{from,to}` uses display names, not URLs.
+
+The destination is activated behind the independent transition view. A **main-process 10,000 ms deadline starts
+before loading**, so missing ready/done, a stalled load or an infinite renderer loop cannot hold it. Done, crash,
+load failure, the trusted skip button and Esc from any focused view remove the overlay immediately. A new transition
+replaces the previous one. Default Fade is CSS, 0.4 s; Dot dissolve scatters/gathers canvas dots from the two space
+labels, about 1.5 s, then reveals the destination. It synthesizes its art from names instead of giving a plugin a
+picture of a web page. Native bounds are recomputed on window resize. A background renderer that fails or crashes falls back to the
+core home. Home/web navigation swaps the sandbox and browsing renderer; Back/Forward retain an in-memory bridge
+between them (20 renderer boundaries, up to 100 native entries each). This history never enters plugin context and
+is not added to the session file. Crossing back into home first runs Chromium’s existing beforeunload flow, so a
+web page with unsaved changes keeps its Leave/Stay sheet.
+
+### 19.6 Live editing and preview
+
+`/look <request>` and Settings' change-the-look form call the configured model through `agent.oneShot(current:true)`.
+Only the selected plugin's public look data and known token schema accompany the request; no page is attached. The
+reply is JSON `{tokens:{...}}` or `{css:{surface:"..."}}`, validated by the same grammar as disk input. No regex
+extracts a patch from prose. Valid looks apply immediately and create a version; invalid replies have no effect.
+Calls are counted in the existing ledger as feature `look`; agent/chat tool calls remain in their own feature.
+
+The agent and chat expose `change_look {id,patch}` (`patch` is JSON text). Chat assembles streamed tool arguments on
+both OpenAI and Anthropic routes, applies at most one look tool after a successful completion, and counts the call
+through the existing chat ledger. Settings also offers a JSON patch editor and loading the current source files.
+The shared fake APIs select their browser-agent branch only when `read_page` is declared; `change_look` alone is
+still a chat request. The chat-store Node check exercises both API formats through those same fakes and requires
+multiple `chat:delta` pieces joining to `PONG`, with `stream:true` and the look tool still advertised.
+A code patch is `{files:{"existing.js":"replacement text"}}` (HTML/JS only, existing declared code files, 1 MB each).
+Themes/skins cannot execute code. Code/manifest/asset changes always stage a preview. Preview runs a separate
+sandboxed view. Apply is refused until that **exact pending snapshot** has actually rendered; a concurrent file
+change invalidates the approval. Apply/Discard are available in both settings and trusted bar preview controls.
+A manifest that removes all code slots previews its checked data as escaped source in the same sandbox.
+Discard keeps current code; Apply creates a version and refreshes affected backgrounds. Undo/restore intentionally
+restore a known earlier version immediately. Esc closes a preview without applying or discarding the pending edit.
+
+### 19.7 IPC
+
+All go through the existing sender/profile-checking `ctx.handle`; all payloads are validated by the owning module.
+No plugin-origin sender is authorized for any row.
+
+| Channel | Allowed sender | Shape / purpose |
+|---|---|---|
+| `plugins:list` | shell, settings | library metadata, own flags/settings/schema/version metadata, core options, commands |
+| `plugins:read` | settings | `{id}` → only that plugin's current textual files, for editing |
+| `plugins:set` | settings | `{id,patch}` → checked flags/settings, versioned |
+| `plugins:configure`, `plugins:restore-look` | settings | `{patch}` core look options / `{version?}` restore configuration |
+| `plugins:load`, `plugins:reload`, `plugins:remove` | settings | folder picker / `{id}` / `{id,confirmed:true}` → Trash |
+| `plugins:patch`, `plugins:resolve` | settings | `{id,patch}` / `{id,apply:boolean}` |
+| `plugins:restore`, `plugins:undo` | settings | `{id,version}` / `{id}` |
+| `plugins:command` | shell | `{id,command}` → exact declared command, enabled and Show in bar checked again |
+| `plugins:preview` | settings | `{id}` → independent pending-code preview |
+| `plugins:close-preview`, `plugins:preview-resolve` | shell, settings | `{}` / `{apply:boolean}` for the open preview |
+| `looks:get` | shell, settings, chat, ghosts, import | current validated tokens/skin rules/layout |
+| `looks:change` | shell, settings, chat | `{request,id?}` → existing provider path, key-in-text guarded |
+| `transition:skip` | shell | ends this profile's current transition |
+| `ui:bar-reveal`, `ui:focus-bar` | shell (including trusted rail) | `{open:boolean}` / checked focus target and optional text |
+
+Events are `plugins:update {kind}`, `looks:update {theme,tokens,skins,layout}`, `layout:update`,
+`transition:update {active,...}` and `plugin:preview {active,id?}`. Preloads expose named methods only; raw IPC events
+never reach a document. Existing `settings:open` accepts `looks/plugins` hashes in addition to profiles/startpage.
+
+### 19.8 Verification
+
+`npm run check` adds `node plugin-format.js`, `node plugins.js`, `node plugin-host.js`, `node looks.js` and
+`node look-editor.js`. They use temporary folders and fake providers: manifest/path/CSS/token rejection, profile
+isolation, byte-identical Road copies, selections, schemas, versions and undo, preview gating and Apply/Discard,
+local reload staging, pair/random/time/system/schedule choices, generated CSS scoping, and the AI patch + ledger.
+Existing self-checks remain in the script. `shot.js` checks compositing under plain Node too.
+`test/plugins-settings.js` runs the actual Settings controller under Node with a minimal DOM and fake APIs, checking
+all automatic modes, queued updates and picker changes while scene reads stall. Plugin Settings uses the saved
+plugin-list metadata only; it must not wait for renderer execution through `startpage:get`.
+
+`test/e2e5a.js` extends the existing Electron harness. It is intended to prove real sender guards, hostile Node/IPC/
+network/file/profile isolation, separate sessions/processes, live watched files, every themed surface and scoped
+skins, bar/rail bounds and controls, unchanged Road APIs and controls, generic backgrounds, real transition routing,
+Esc/skip/done/crash/infinite-loop timeout, all auto-switch modes, `/look`, agent and real streamed-chat tools, previews,
+undo, profiles and fake Trash. Two existing home URL assertions now expect the wrapped protocol URL; the old road
+embed/control checks remain. Screenshot count changes from 36 to 42, with six scenes: Looks, Plugins, vertical tabs,
+bottom bar, light theme and a transition frame. The compositor handles side-rail and bottom-shell offsets.
+Home and start-page-panel shots explicitly fit the offscreen renderer to the tab's content bounds, so the bar's
+height does not crop the Road scene. The artwork itself remains unchanged.
+
+Settings shows day/night selectors only for time/system mode and the schedule editor only for schedule mode;
+transition-pair syntax is in a disclosure. Plugin rows expose a disclosure marker, slot type, profile state and version.
+Theme radii shape fields and containers without changing switch/radio/icon silhouettes. Neutral surface fills derive
+from foreground tokens, keeping selection/hover states visible in both themes. Dot light's secondary text is `#66645c`.
+
+**Validation boundary:** passing Node checks is not an Electron result. This builder must not launch Electron or
+work around its sandbox. The main session runs `npm run smoke`, `npx electron e2e.js`, and `npm run shot -- <tmpdir>`
+and reviews the 42 PNGs before claiming native behavior or visual QA. No real AI call, profile, Keychain, 1Password,
+Downloads, notification, install, commit or push is part of this pass.

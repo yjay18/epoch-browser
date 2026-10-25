@@ -160,15 +160,20 @@ function tell(P, data) { const c = pc(P); if (c) { try { c.send('startpage:updat
 const pc = P => (ctx && P && typeof ctx.forProfile === 'function' ? ctx.forProfile(P) : ctx);
 
 /** startpage:set: check, save, apply to every home tab of P (a reset reloads them, so the page's own default shows). */
-async function set(P, key, value) {
+async function set(P, key, value, { fromPlugin = false } = {}) {
   if (!PREF_KEYS.includes(key)) return fail('bad-input', 'unknown start-page setting');
-  const o = options.get(P.id) || await readOptions(P);
+  let o = options.get(P.id) || await readOptions(P);
+  if (fromPlugin && require('./plugins').entries.has('road')) {
+    const schema = require('./plugins').of(P).current('road').manifest.settings;
+    o = { ...Object.fromEntries(WORD_KEYS.map(k=>[k,schema[k]?.enum || []])), ...Object.fromEntries(Object.keys(RANGE_KEYS).map(k=>[k,schema[k]])), accents:schema.accent?.enum || [] };
+  }
   const v = check(key, value, o);
   if (v === undefined) return fail('bad-input', o || key === 'force' ? 'that is not one of the start page\'s choices' : 'open the start page once so Dot can read its options');
   const S = of(P);
   const was = S.state.prefs[key];
   S.state.prefs = { ...S.state.prefs, [key]: v };
   S.save();
+  if (!fromPlugin && require('./plugins').entries.has('road')) { const ps = require('./plugins').of(P); const def = ps.current('road').manifest.settings[key]; if (def) ps.set('road', { settings: { [key]: v === null ? def.default : v } }, { fromRoad: true }); }
   const m = tabsOf(P);
   let reloading = false;
   for (const id of homeTabs(P)) {
@@ -183,8 +188,8 @@ async function set(P, key, value) {
 function register(c) {
   ctx = c;
   require('./command-sources').add({ id: SOURCE_ID, label: 'Start page', hint: HINT,
-    showInBar: P => !!P && of(P).state.showInBar === true,
-    setShowInBar: (P, on) => { const S = of(P); S.state.showInBar = on === true; S.save(); } });
+    showInBar: P => !!P && of(P).state.showInBar === true && (!require('./plugins').isInitialized() || require('./plugins').entries.has('road') && require('./plugins').of(P).state('road').enabled),
+    setShowInBar: (P, on) => { const S = of(P); S.state.showInBar = on === true; S.save(); if (require('./plugins').entries.has('road')) require('./plugins').of(P).set('road', { showInBar: on === true }, { fromRoad: true }); } });
   c.handle('startpage:get', async (_p, { profile } = {}) => {
     const S = of(profile), o = options.get(profile.id) || await readOptions(profile);
     // current: what the scene shows now (null when no home tab could be read), so the panel can mark it
@@ -193,7 +198,7 @@ function register(c) {
   c.handle('startpage:set', ({ key, value }, { profile } = {}) => set(profile, key, value), ['shell', 'settings']);
 }
 
-module.exports = { SOURCE_ID, HINT, CORE_COMMANDS, PREF_KEYS, isCore, apply, register, optionsFrom, check, tweakSnippet };
+module.exports = { of, set, SOURCE_ID, HINT, CORE_COMMANDS, PREF_KEYS, isCore, apply, register, optionsFrom, check, tweakSnippet };
 
 // node start-page.js : option reading and checks, the prefs round trip per profile, and apply's exact commands.
 if (require.main === module) {

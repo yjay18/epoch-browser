@@ -1,5 +1,5 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
-// eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size (36 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a scenes (42 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -42,16 +42,18 @@ function pixels(img) {
  * toBitmap() is BGRA with premultiplied alpha, so per channel out = s + d * (255 - sA) / 255.
  * @param {{buf:Buffer,w:number,h:number}} s shell  @param {{buf:Buffer,w:number,h:number}} t tab
  */
-function composite(s, t, W, H, y0, layers = []) {
+function composite(s, t, W, H, y0, layers = [], shellOffset = { x0: 0, y0: 0 }, tabX = 0) {
   const out = Buffer.alloc(W * H * 4, Buffer.from([0x0a, 0x09, 0x09, 0xff]));
   // the tab at (0, y0), then opaque layers on top (the chat side panel, a peeked ghost) at their own (x0, y0)
-  for (const { px: l, x0, y0: ly } of [{ px: t, x0: 0, y0 }, ...layers]) {
-    const row = Math.max(0, Math.min(l.w, W - x0)) * 4;
-    for (let y = 0; y < l.h && ly + y < H; y++) l.buf.copy(out, ((ly + y) * W + x0) * 4, y * l.w * 4, y * l.w * 4 + row);
+  for (const { px: l, x0, y0: ly } of [{ px: t, x0: tabX, y0 }, ...layers]) {
+    for (let y = 0; y < l.h && ly + y < H; y++) for(let x=0;x<l.w&&x0+x<W;x++) {
+      const i=(y*l.w+x)*4,o=((ly+y)*W+x0+x)*4,k=255-l.buf[i+3];
+      for(let c=0;c<4;c++)out[o+c]=Math.min(255,l.buf[i+c]+Math.round(out[o+c]*k/255));
+    }
   }
-  for (let y = 0, sw = Math.min(s.w, W); y < Math.min(s.h, H); y++) {
+  for (let y = 0, sw = Math.min(s.w, W); y < Math.min(s.h, H - shellOffset.y0); y++) {
     for (let x = 0; x < sw; x++) {
-      const i = (y * s.w + x) * 4, o = (y * W + x) * 4, k = 255 - s.buf[i + 3];
+      const i = (y * s.w + x) * 4, o = ((y + shellOffset.y0) * W + x + shellOffset.x0) * 4, k = 255 - s.buf[i + 3];
       for (let c = 0; c < 4; c++) out[o + c] = Math.min(255, s.buf[i + c] + Math.round(out[o + c] * k / 255));
     }
   }
@@ -127,6 +129,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
   /** extra: views drawn over the tab at their own bounds (the chat side panel, a peeked ghost). */
   async function shoot(name, extra = []) {
+    const windowRecord = require('./profiles').windowOf(profile), tr = require('./plugin-host').transitions.get(profile.id);
+    extra = [...new Set([...extra, ...(windowRecord.tabRail?.getVisible() ? [windowRecord.tabRail] : []), ...(tr ? [tr.view] : [])])];
     const tab = tabs.viewOf(tabs.activeId());
     if (!tab) throw new Error('no active tab');
     const [si, ti, ...xi] = await Promise.all([swc.capturePage(), tab.webContents.capturePage(), ...extra.map(v => v.webContents.capturePage())]);
@@ -140,7 +144,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     // a fitted layer captures at its own size (a ghost renders at 1x in test modes): bring it to the window's device pixels
     const xs = xi.map((img, i) => { const b = extra[i].getBounds(); return pixels(img.resize({ width: Math.round(b.width * scale), height: Math.round(b.height * scale) })); });
     const at = v => ({ x0: Math.round(v.getBounds().x * scale), y0: Math.round(v.getBounds().y * scale) });
-    const out = composite(s, t, W, H, Math.round(tab.getBounds().y * scale), xs.map((px, i) => ({ px, ...at(extra[i]) })));
+    const out = composite(s, t, W, H, Math.round(tab.getBounds().y * scale), xs.map((px, i) => ({ px, ...at(extra[i]) })), at(shellView), Math.round(tab.getBounds().x * scale));
     const png = nativeImage.createFromBitmap(out, { width: W, height: H, scaleFactor: scale }).toPNG({ scaleFactor: scale });
     if (!png.length) throw new Error('empty PNG for ' + name);
     const file = path.join(dir, name + '.png');
@@ -325,6 +329,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const home = tabs.homeTab({ create: true });
     tabs.activate(home);
     await tabs.homeState(home);
+    const homeWC = tabs.wcOf(home);
+    await fit(homeWC, tabs.viewOf(home).getBounds());
     await until('#startpage', () => visible('#startpage'));
     await S(`document.querySelector('#startpage').click(); true`);
     await until('the start-page panel', () => S(`!document.querySelector('#startPanel').hidden && document.querySelectorAll('#startBody .sp-row').length >= 9`));
@@ -332,6 +338,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await sleep(SETTLE_MS);
     await shoot(p + '23-startpage-panel');
     press('Escape'); await gone('#startPanel'); await overlay(false);
+    await unfit(homeWC);
 
     // a paused /do in See mode: the ghost shows as a tab, the strip holds row 2
     tabs.activate(web);
@@ -373,6 +380,32 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  async function pass5a(p, web) {
+    const plugins=require('./plugins'),host=require('./plugin-host'),store=plugins.of(profile),saved=JSON.parse(JSON.stringify(store.data));
+    const set=tabs.openSettings(),wc=tabs.wcOf(set);
+    await until('plugin settings',()=>!wc.isLoading()&&wc.executeJavaScript(`document.querySelectorAll('#pluginLibrary details').length>0`));
+    try {
+      for(const [name,id] of [['32-settings-looks','s-looks'],['33-settings-plugins','s-plugins']]) {
+        await wc.executeJavaScript(`document.getElementById('${id}').scrollIntoView(); true`);await sleep(SETTLE_MS);await shoot(p+name);
+      }
+      tabs.activate(tabs.homeTab({create:true}));
+      store.configure({layout:{position:'top',verticalTabs:true,autoHide:false,compact:false}});layout();
+      const rail=require('./profiles').windowOf(profile).tabRail;
+      await until('vertical rail',()=>rail&&!rail.webContents.isLoading()&&rail.webContents.executeJavaScript(`document.querySelectorAll('.tab').length>0`));
+      await fit(rail.webContents,rail.getBounds());await fit(tabs.wcOf(tabs.activeId()),tabs.viewOf(tabs.activeId()).getBounds());
+      await sleep(SETTLE_MS);await shoot(p+'34-vertical-tabs');await unfit(rail.webContents);await unfit(tabs.wcOf(tabs.activeId()));
+      store.configure({layout:{position:'bottom',verticalTabs:false,autoHide:false,compact:false}});layout();
+      await fit(swc,shellView.getBounds());await fit(tabs.wcOf(tabs.activeId()),tabs.viewOf(tabs.activeId()).getBounds());
+      await sleep(SETTLE_MS);await shoot(p+'35-bottom-bar');await swc.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');await unfit(tabs.wcOf(tabs.activeId()));
+      store.configure({layout:saved.layout,theme:'dot-light'});layout();tabs.activate(set);
+      await until('light theme',()=>wc.executeJavaScript(`document.documentElement.dataset.dotTheme==='dot-light'`));
+      await wc.executeJavaScript(`document.getElementById('s-looks').scrollIntoView(); true`);await sleep(SETTLE_MS);await shoot(p+'36-light-theme');
+      store.configure({theme:'dot-dark',transitions:{default:'dot-dissolve',random:[],pairs:{}}});store.set('dot-dissolve',{settings:{duration:3}});
+      tabs.activate(tabs.homeTab({create:true}));await until('road background',()=>!tabs.wcOf(tabs.activeId()).isLoading());
+      const tr=host.startTransition(profile,'home','work');await until('transition frame',()=>tr&&!tr.view.webContents.isLoading());await sleep(350);await shoot(p+'37-transition');host.endTransition(profile);
+    } finally { host.endTransition(profile);Object.assign(store.data,saved);store.save();require('./looks').refresh(profile);layout();tabs.close(set);tabs.activate(web); }
+  }
+
   const server = http.createServer((req, res) => {
     // pass-4 chat fake: a model list with prices and a streaming OpenAI-compatible reply (markdown with a code block)
     // pass 4.6: a free model (only ever "free") and one with no known price (an estimate, labelled so) beside the priced one
@@ -412,6 +445,10 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await tabs.homeState(home);
       await overlay(false);
       await S('document.fonts.ready.then(() => true)');
+      // Offscreen Electron frames default to the whole window, which cropped the Road car below the tab.
+      // Fit its actual content bounds, as the side-panel and layout scenes already do.
+      const homeWC = tabs.wcOf(home);
+      await fit(homeWC, tabs.viewOf(home).getBounds());
       await sleep(1500);
       await shoot(p + '1-home');
 
@@ -421,6 +458,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await overlay(true);
       await sleep(SETTLE_MS);
       await shoot(p + '2-menu');
+      await unfit(homeWC);
 
       // 3 · web tab
       press('Escape');
@@ -469,7 +507,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); }
       tabs.close(web);
     }
     return { scale, files };
@@ -492,5 +530,9 @@ if (require.main === module) {
   // overlay case: the shell covers the tab rows too
   const cover = { buf: px([0, 0, 0, 0], [0, 0, 0, 0], [50, 50, 50, 255], [0, 0, 0, 0]), w: 2, h: 2 };
   assert.deepStrictEqual([...composite(cover, tab, 2, 2, 1)].slice(8), [50, 50, 50, 255, 4, 5, 6, 255]);
+  const moved=composite({buf:px([100,100,100,255]),w:1,h:1},{buf:px([10,20,30,255]),w:1,h:1},3,3,0,
+    [{px:{buf:px([128,0,0,128]),w:1,h:1},x0:1,y0:0}],{x0:0,y0:2},1);
+  assert.deepStrictEqual([...moved.slice(4,8)],[133,10,15,255]); // translucent transition over an offset tab
+  assert.deepStrictEqual([...moved.slice(24,28)],[100,100,100,255]); // bottom bar
   console.log('shot composite self-check ok');
 }
