@@ -167,6 +167,7 @@ if (require.main === module) {
     'permissions:list permissions:revoke pip:toggle plugins:list plugins:read print:pdf print:print profiles:list profiles:open ' +
     'prompt:list prompt:reply settings:get settings:open settings:set skills:list sources:list spaces:list spaces:switch ' +
     'split:close split:drag split:new split:ratio split:swap startpage:get tabs:activate tabs:close tabs:menu tabs:new ' +
+    'groups:menu groups:update tabs:act tabs:all tabs:move tabs:move-group ' + // the tab pass (27.11): memory only here
     'transition:skip ui:bar-reveal ui:focus-bar ui:overlay usage:get weather:find weather:get widget:configure widget:interact zoom:set').split(' '));
   const found = new Set();
   for (const f of fs.readdirSync(__dirname).filter(f => f.endsWith('.js') && !/^(e2e|shot)\b/.test(f))) {

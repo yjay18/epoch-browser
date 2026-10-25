@@ -271,16 +271,17 @@ function createManager(o) {
     const labels = new Map(sp.list().map(s => [s.id, s.name]));
     return {
       tabs: inSpace(current).map(stateOf), activeId: active, space: current, spaceLabel: labels.get(current) || current,
-      spaces: sp.ids().map(name => ({ name, label: labels.get(name) || name, tabs: inSpace(name).length }))
+      spaces: sp.ids().map(name => ({ name, label: labels.get(name) || name, tabs: inSpace(name).length })),
+      groups: groups(current) // 27.2: the current space's groups, in strip order
     };
   }
-  /** Every space, for session save. @returns {{ current:string, spaces: Object<string, {tabs:TabState[], activeId:number|null}> }} */
+  /** Every space, for session save. @returns {{ current:string, spaces: Object<string, {tabs:TabState[], activeId:number|null, groups:object[]}> }} */
   function listAll() {
     const spaces = {};
     for (const name of sp.ids()) {
       const mine = inSpace(name);
       const a = name === current ? active : lastActive.get(name);
-      spaces[name] = { tabs: mine.map(stateOf), activeId: mine.some(t => t.id === a) ? a : (mine[0] ? mine[0].id : null) };
+      spaces[name] = { tabs: mine.map(stateOf), activeId: mine.some(t => t.id === a) ? a : (mine[0] ? mine[0].id : null), groups: groups(name) };
     }
     return { current, spaces };
   }
@@ -935,9 +936,39 @@ function createManager(o) {
   /** For shot.js only (screen capture). Never hand this to the agent. @returns {import('electron').WebContentsView|null} */
   function viewOf(id) { const t = tabs.get(id); return t ? t.view : null; }
 
+  // ---- the tab pass (ARCHITECTURE.md 27.2): order, units, groups, pins, mute. Pre-wired stubs: the MODEL builder fills
+  // them (and stateOf's pinned/group/audible/muted, list()/listAll()'s groups, create's history, activate's expand rule).
+  /** @returns {boolean} id's unit lands at index of the space's strip without it; group: number joins, null leaves, omitted keeps */
+  function move(_id, _index, _o = {}) { return false; }
+  /** @returns {boolean} one step left (-1) or right (1), entering or leaving a group at its edge first */
+  function moveBy(_id, _dir) { return false; }
+  /** @returns {boolean} whether moveBy would change anything */
+  function canMove(_id, _dir) { return false; }
+  /** @returns {boolean} the whole group to index of the strip without its tabs */
+  function moveGroup(_gid, _index) { return false; }
+  /** @returns {boolean} pins (out of its group, end of the pinned zone) or unpins (first unpinned) id's unit */
+  function pin(_id, _on) { return false; }
+  /** @returns {number|null} a new group of those tabs' units */
+  function group(_ids, _o = {}) { return null; }
+  /** @returns {boolean} */
+  function addToGroup(_ids, _gid) { return false; }
+  /** @returns {boolean} */
+  function ungroup(_ids) { return false; }
+  /** @returns {boolean} */
+  function dissolveGroup(_gid) { return false; }
+  /** @returns {{id:number,name:string,color:string,collapsed:boolean}|null} */
+  function updateGroup(_gid, _patch) { return null; }
+  /** @returns {{id:number,name:string,color:string,collapsed:boolean}[]} the space's groups in strip order */
+  function groups(_space = current) { return []; }
+  /** @returns {object|null} GroupState plus space and tabs */
+  function groupOf(_gid) { return null; }
+  /** @returns {boolean} web tabs only */
+  function setMuted(_id, _on) { return false; }
+
   /** The window closed: close every tab's page (a BaseWindow does not) and forget this manager. Save the session first. */
   function dispose() {
     managers.delete(m);
+    if (m.profile && currentOf.get(m.profile.id) === m) currentOf.delete(m.profile.id);
     clearTimeout(emitTimer);
     for (const t of tabs.values()) { try { if (t.plugin) t.plugin.close(); else if (alive(t)) t.view.webContents.close(); } catch {} }
     try { if (splitter && !splitter.webContents.isDestroyed()) splitter.webContents.close(); } catch {}
@@ -957,18 +988,24 @@ function createManager(o) {
     settingsContents: () => internalContents('settings'), internalContents, isSettingsSender: e => isInternalSender(e, 'settings'),
     isInternalSender, homeTab, homeState, homeRun, pageFor, viewOf, detach, openerOf: id => (tabs.get(id) || {}).opener ?? null,
     refreshBackgrounds, idOf, noteBlocked, downloadStarted, owns, has: id => tabs.has(id), dispose,
-    setMeta, split, unsplit, swapSplit, setSplitRatio, splitOf, splitDrag, isSplitter, recentTab // pass D1 (25.2, 25.5)
+    setMeta, split, unsplit, swapSplit, setSplitRatio, splitOf, splitDrag, isSplitter, recentTab, // pass D1 (25.2, 25.5)
+    move, moveBy, canMove, moveGroup, pin, group, addToGroup, ungroup, dissolveGroup, updateGroup, groups, groupOf, setMuted // 27.2
   };
   managers.add(m);
   return m;
 }
 
-/** The TabManager of P's window, or null while it has none (17.3.1). */
+const currentOf = new Map(); // profile id -> the TabManager of its current window (27.3: a profile may have several windows)
+/** The TabManager of P's current window (the last focused, or the last that sent an IPC), else its first; null while it has none (17.3.1, 27.3). */
 function of(P) {
   if (!P) return null;
+  const c = currentOf.get(P.id);
+  if (c && managers.has(c)) return c;
   for (const m of managers) if (m.profile && m.profile.id === P.id) return m;
   return null;
 }
+/** main.js (27.3): m's window became its profile's current one. */
+function setCurrent(m) { if (m && m.profile && managers.has(m)) currentOf.set(m.profile.id, m); }
 /** The TabManager holding a tab id or a WebContents (tab or docked view). Global: a tab id or WebContents names its window. */
 function managerOf(wcOrTabId) {
   if (wcOrTabId == null) return null;
@@ -1002,13 +1039,13 @@ const noHome = () => { throw codeErr('no-home', 'no home tab'); };
 function init(o) { return createManager(o); }
 
 module.exports = {
-  of, createManager, managerOf, init,
+  of, setCurrent, createManager, managerOf, init,
   PROJECT_DIR, HOME_URL, HOME_LABEL, SETTINGS_URL, SETTINGS_LABEL, SEARCH_URL,
   CHAT_URL, CHAT_LABEL, IMPORT_URL, IMPORT_LABEL, GHOSTS_URL, GHOSTS_LABEL,
   normalizeInput, isAllowedUrl, isHomeUrl, isSettingsUrl, isInternalUrl, internalOf, setSearchTemplate, errorPageUrl, errorOf, errorKind,
   idOf, noteBlocked, downloadStarted, isSettingsSender, isInternalSender,
   // deprecated delegates (pass 4.5)
-  create: viaFocus('create', noWindow), list: viaFocus('list', () => ({ tabs: [], activeId: null, space: 'home', spaceLabel: 'home', spaces: [] })),
+  create: viaFocus('create', noWindow), list: viaFocus('list', () => ({ tabs: [], activeId: null, space: 'home', spaceLabel: 'home', spaces: [], groups: [] })),
   listAll: viaFocus('listAll', () => ({ current: 'home', spaces: {} })), activeId: viaFocus('activeId', null),
   currentSpace: viaFocus('currentSpace', 'home'), setSpace: viaFocus('setSpace', false), layout: viaFocus('layout'),
   setFrame: viaFocus('setFrame'), dockView: viaFocus('dockView', noWindow), lastWebTab: viaFocus('lastWebTab', null),
@@ -1100,6 +1137,11 @@ if (require.main === module) {
   const A = createManager({ ...base, profile: PA, spaces: mkSpaces(['home', 'work'], 'a-'), onChange: () => changes.a++ });
   const B = createManager({ ...base, profile: PB, spaces: mkSpaces(['home'], 'b-'), onChange: () => changes.b++ });
   assert.strictEqual(of(PA), A); assert.strictEqual(of(PB), B); assert.strictEqual(of({ id: 'nope' }), null); assert.strictEqual(of(null), null);
+  // 27.3: a second window of one profile; of(P) names its current one, else its first
+  const A2 = createManager({ ...base, profile: PA, spaces: mkSpaces(['home'], 'a2-'), onChange() {} });
+  assert.strictEqual(of(PA), A, 'a new window is not current until main says so');
+  setCurrent(A2); assert.strictEqual(of(PA), A2); setCurrent(A); assert.strictEqual(of(PA), A);
+  setCurrent(A2); A2.dispose(); assert.strictEqual(of(PA), A, 'a closed current window falls back to the first');
   const a1 = A.create(), a2 = A.create({ url: 'https://a.example/', space: 'work' }), b1 = B.create({ url: 'https://b.example/' });
   assert.ok(new Set([a1, a2, b1]).size === 3, 'tab ids are unique across windows');
   assert.strictEqual(A.currentSpace(), 'work'); assert.strictEqual(B.currentSpace(), 'home');

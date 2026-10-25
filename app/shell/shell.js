@@ -422,6 +422,17 @@ suggest.addEventListener('click', e => {
   if (s) return typedRow(s) ? submit(typed) : openSuggestion(s);
 });
 
+// ---------- the tab pass (27.10): tab commands go through tabs:act on this window's active tab ----------
+const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+// done(r): the echo after a success. The result goes back to the caller (the commands skill shows it to the agent).
+const tabAct = (op, done) => async text => {
+  const t = typeof text === 'string' ? text.trim() : '', r = await call(dot.tabs.act(op, { id: activeId || undefined, text: t || undefined }));
+  echo(r.ok ? done(r) : errText(r), r.ok ? 2200 : 4000);
+  return r;
+};
+// TODO(UI): #tabSearch (27.8); the stub only says so
+function openTabSearch(_text) { echo('Tab search is not built yet'); return { ok: false, error: 'internal' }; }
+
 // ---------- row 2: commands ----------
 const commandHandlers = {
   '/new': newTab,
@@ -450,11 +461,23 @@ const commandHandlers = {
   '/split': splitCmd,
   '/print': () => printPage(false),
   '/pdf': () => printPage(true),
-  '/incognito': opener(() => dot.incognito.open())
+  '/incognito': opener(() => dot.incognito.open()),
+  // the tab pass (27.10)
+  '/tabs': text => openTabSearch(text),
+  '/pin': tabAct('pin', () => '✓ Pinned'),
+  '/unpin': tabAct('unpin', () => '✓ Unpinned'),
+  '/mute': tabAct('mute', () => '✓ Muted'),
+  '/unmute': tabAct('unmute', () => '✓ Unmuted'),
+  '/duplicate': tabAct('duplicate', () => '✓ Duplicated'),
+  '/group': tabAct('group', r => '✓ Grouped ' + plural(Number(r.count) || 0, 'tab')),
+  '/ungroup': tabAct('ungroup', () => '✓ Ungrouped'),
+  '/close others': tabAct('close-others', r => '✓ Closed ' + plural(Number(r.closed) || 0, 'tab')),
+  '/close right': tabAct('close-right', r => '✓ Closed ' + plural(Number(r.closed) || 0, 'tab')),
+  '/move window': tabAct('move-window', () => '✓ Moved to a new window')
 };
 const BROWSER = DotCommands.map(command => ({ ...command, run: commandHandlers[command.c] }));
 
-const WITH_ARGS = /^\/(space|history|model|bookmarks|split)\s+(\S[\s\S]*)$/i;
+const WITH_ARGS = /^\/(space|history|model|bookmarks|split|tabs|group|ungroup)\s+(\S[\s\S]*)$/i;
 // "/mode" was the bar's switch: now one line that opens Settings › AI, where Free and Paid live
 const MODE_HINT = { c: '/mode', d: 'Free or Paid is set in Settings › AI', hint: true };
 const isModeCmd = q => /^\/mode(?:\s|$)/i.test(q);
@@ -1488,6 +1511,7 @@ dot.on('ui:focus', d => {
   if (d?.target === 'address') focusAddress();
   else if (d?.target === 'command') focusCmd(d.text);
   else if (d?.target === 'find') enterFind();
+  else if (d?.target === 'tabs') openTabSearch(typeof d.text === 'string' ? d.text : '');   // the rail's search button (27.6)
 });
 dot.on('agent:log', e => {
   if (agentBusy && typeof e?.text === 'string') note(['step', 'tool', 'info', 'error'].includes(e.kind) ? e.kind : 'info', e.text);

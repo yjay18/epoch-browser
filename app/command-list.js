@@ -14,6 +14,57 @@ const DotCommands = Object.freeze([
     c: '/reload',
     d: 'Reload this page'
   },
+  // the tab pass (ARCHITECTURE.md 27.10): commands that close tabs or open a window ask first when the agent runs them
+  {
+    c: '/close others',
+    d: 'Close other tabs',
+    changes: true
+  },
+  {
+    c: '/close right',
+    d: 'Close tabs to the right',
+    changes: true
+  },
+  {
+    c: '/tabs',
+    d: 'Search open tabs',
+    opt: 'text'
+  },
+  {
+    c: '/pin',
+    d: 'Pin this tab'
+  },
+  {
+    c: '/unpin',
+    d: 'Unpin this tab'
+  },
+  {
+    c: '/mute',
+    d: 'Mute this tab'
+  },
+  {
+    c: '/unmute',
+    d: 'Unmute this tab'
+  },
+  {
+    c: '/duplicate',
+    d: 'Duplicate this tab'
+  },
+  {
+    c: '/group',
+    d: 'Group the tabs that match, or this tab',
+    opt: 'tabs'
+  },
+  {
+    c: '/ungroup',
+    d: 'Ungroup this tab’s group, or one by name',
+    opt: 'group'
+  },
+  {
+    c: '/move window',
+    d: 'Move this tab to a new window',
+    changes: true
+  },
   // pass D1 (ARCHITECTURE.md 25.2)
   {
     c: '/incognito',

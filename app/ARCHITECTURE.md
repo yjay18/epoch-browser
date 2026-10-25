@@ -1,5 +1,7 @@
 # dot browser: app shell contract
 
+> **The tab pass is section 27** (drag to reorder, tab groups, pinned tabs, tab search, tab actions, mute, and several
+> windows of one profile for Move to new window). Where it differs from earlier sections, section 27 wins.
 > **Pass D1 is section 25** (picture in picture, incognito windows, split view, PDF and print, spellcheck, ad and tracker
 > blocking with filter lists). Where it differs from earlier sections, section 25 wins.
 > **Pass 4.6 is section 18** (fixes from the first real-key run: OpenCode's session header, provider-reported cost and
@@ -4145,3 +4147,421 @@ Keep these tabs. Earlier ghost-path e2e checks now pass `background`. `shot.js` 
 - **The bar**: `#pip` and the shield sit in the field, the working line, Watch and Take over after it; the Take over menu
   and the shield menu close each other, and Esc closes the shield first. While a task is paused `#pip` hides with the
   other badges.
+
+## 27. Tab management contract (the tab pass)
+
+The owner's six decisions: **drag to reorder**, **tab groups**, **pinned tabs**, **tab search**, **tab actions** in the
+tab's menu and **mute**. Three builders work in parallel, each on its own files, then the integrator. Nobody edits
+another owner's file; if this contract lacks something, say so in your report instead of working around it. Every hook
+below is **already pre-wired** under its final name and shape (stubs answer
+`{ok:false, error:'internal', message:'… coming in the tab pass'}` or do nothing); replace the stub bodies, keep the
+names. Where this section differs from earlier ones, it wins. Sections 14.0, 16, 17.0, 19–26 stand otherwise.
+
+### 27.0 Hard rules (every builder, every test)
+
+- **Never touch the owner's real data**: `~/Library/Application Support/Dot` (used daily), `…/dot-browser`, real browser
+  profiles, the real Keychain, 1Password, the real Downloads folder. Electron only in test mode: `npm run smoke`,
+  `--shot`, `npx electron e2e.js`, or an ad-hoc script that pushes `--smoke` and requires `main.js` the way `e2e.js` does
+  (throwaway `userData` and downloads, mock keychain). Never launch the packaged `Dot.app`; never run `npm run dist`.
+- **Do not disturb the owner**: every Electron window stays hidden or offscreen (`show: false`; never `show()`/`focus()`
+  in a test), no real notifications, never `open`, no real network or AI call (local fixtures and fake providers only).
+  **No sound**: a test page that plays audio is muted first (27.9).
+- **Security (14.0, 17.0, 25.0 stand)**: sandbox + contextIsolation on and nodeIntegration off for every view; web tabs
+  never get a preload or IPC; every IPC handler is sender- and profile-checked by `main.handle` and validates its
+  payload; tab titles, URLs and group names reach the DOM only through `textContent` (never `innerHTML`) and native menus
+  only as plain labels; group colours come only from `profiles.PALETTE`.
+- **No drag and drop of data**: tabs move with pointer events (27.5); nothing is `draggable`, nothing from a page or the
+  desktop can be dropped onto the strip, and nothing is dragged out of Dot.
+- **Look and copy**: sentence case, no filler lines, the calm look (Geist / Geist Mono, one accent `#ff6a2b`, the existing
+  radii and chips). The only new motion is the drag in 27.5 (off under `prefers-reduced-motion`). **No new keyboard
+  shortcuts**: commands and menus only.
+- Never edit `road.html`, `cars/`, `gallery.html`, `index.html`. No new dependencies.
+- Git: commit as the repo's configured identity with plain messages. Do not push.
+- `npm run check`, `npm run smoke` and `npx electron e2e.js` pass on your branch. Two e2e checks are timing-sensitive on
+  an unchanged tree (`5e focusing an empty bar shows the most visited sites…` and `wrapped Road plugin settings drive…`):
+  rerun before you blame your change; if you touch them, make them robust without weakening them. When your change
+  legitimately alters what an existing check expects, name the check in your report; the integrator updates it.
+
+### 27.1 File ownership
+
+| Owner | Files |
+|---|---|
+| MODEL | `tabs.js` (the tab-order, group, pin, audio and mute parts: the pre-wired stubs `move` … `setMuted`, `list`/`listAll`'s `groups`, `stateOf`'s new fields, `create`'s `history`, `activate`'s expand rule), `tab-groups.js` (replace the stub), `session.js` (27.4), `spaces.js` only if needed |
+| UI | `shell/index.html`, `shell/shell.css`, `shell/shell.js` (drag, group labels, pins, the speaker, tab search, the rename field, the split drop) |
+| ACTIONS | `tab-actions.js` (replace the stub: the tab and group menus and every action), `command-list.js` (the rows of 27.10, pre-wired), `plugin-starters/skill-commands/instructions.md` (and `skill-browsing/instructions.md` only if needed) |
+| INTEGRATOR (later) | `main.js`, `preload-shell.js`, `e2e.js`, `test/e2eTabs.js` (new), `shot.js`, `README.md` |
+| architect (frozen) | `ARCHITECTURE.md`, `package.json`, `split.js` (the menu composition point), `incognito.js` (the allowed-channel list), the pre-wired window parts of `main.js` and `tabs.js` (27.3) |
+
+**Pre-wired by the architect** (code against these; edit only what you own):
+- `tabs.js`: TabManager stubs `move moveBy canMove moveGroup pin group addToGroup ungroup dissolveGroup updateGroup
+  groups groupOf setMuted` (no-ops answering `false` / `null` / `[]`), `list().groups` and `listAll().spaces[id].groups`
+  (empty), module-level `setCurrent(m)` and `of(P)` = P's current window (27.3).
+- `tab-groups.js` (stub): `COLORS`, `MAX_NAME`, `MAX_GROUPS`, `cleanName`, `isColor`, `nextColor` (working), `order` (stub:
+  returns its input), `register(ctx)` with stub handlers for `tabs:move`, `tabs:move-group`, `groups:update`, `tabs:all`.
+- `tab-actions.js` (stub): `OPS`, `act` (stub), `menuItems(m, id, P, {split})` (returns pass D1's tab menu unchanged),
+  `groupMenuItems` (stub, `[]`), `register(ctx)` with stub handlers for `tabs:act` and `groups:menu`, `_setPopup(fn)`.
+- `split.js`: `tabs:menu` builds its template from `tabActions.menuItems(m, id, P, {split: splitItems(m, id)})` (pass D1's
+  own menu when that throws or returns nothing); new export `splitItems(m, id)` (Split with…, Swap sides, Leave split).
+- `main.js`: several windows per profile, `ctx.newWindow(P, fill)`, the session restore and save of 27.4 (`restore(m,
+  body)`, `saveSession(P)`), `tabGroups` and `tabActions` registered last, `tabs:act` and `groups:update` key-guarded,
+  `tabs:edit-group` forwarded to the tab rail, `ui:focus` target `tabs`.
+- `preload-shell.js`: every call and event of 27.11. `command-list.js`: the rows of 27.10. `shell/shell.js`: a
+  `commandHandlers` entry for each new command (through one small `tabAct` helper), `/tabs`, `/group` and `/ungroup` in
+  `WITH_ARGS`, `ui:focus {target:'tabs'}`, and a stub `openTabSearch(text)` the UI builder replaces.
+- `incognito.js`: the new channels in its allowed list (they never write outside the window's memory).
+- `package.json` `check` runs `node tab-groups.js` and `node tab-actions.js`.
+
+Merge order for the integrator: MODEL → ACTIONS → UI.
+
+### 27.2 The tab model (MODEL): order, units, groups, pins
+
+**Shapes.**
+
+```ts
+TabState  += { pinned?: true,            // a compact icon tab at the start of its space's strip
+               group?: number,           // its group's id (never on a pinned tab)
+               audible?: true,           // the page is making sound now (Chromium's audio state, 27.9)
+               muted?: true }            // muted in Dot (web tabs only)
+GroupState = { id: number,               // unique across every window for the app's life, never reused (like tab ids)
+               name: string,             // 0–40 characters; '' = unnamed (its label shows only the colour)
+               color: string,            // one of profiles.PALETTE (= tab-groups COLORS[].hex)
+               collapsed: boolean }
+tabs:update += { groups: GroupState[] }  // the current space's groups, in strip order
+listAll().spaces[id] += { groups: GroupState[] }
+```
+
+**Order and units.** A space's strip order is the manager's tab order (Map insertion order, as today). A **unit** is one
+tab, or a split pair (left then right, adjacent, 25.5). Units are what moves, pins and joins a group: an operation on a
+split member acts on its pair. **Invariants**, restored by the model after every operation, per space:
+
+1. Pinned units come first, in their own order; a pinned tab is never in a group.
+2. Each group's tabs are contiguous; a group with no tabs is gone (closing, moving or ungrouping its last tab ends it).
+3. A split pair is adjacent and shares `pinned` and `group`: `split(a, b)` gives `b` what `a` has.
+4. The active tab is never hidden: activating a tab of a collapsed group (`tabs:activate`, tab search, the bar's Switch
+   to tab, the agent, a space switch) expands that group; collapsing the active tab's group first activates the nearest
+   unit outside it (after the group, else before it, else a new home tab at the end of the strip).
+
+New tabs (⌘T, `+`, pop-ups, restore) still go to the end of the strip, ungrouped and unpinned.
+
+**TabManager operations** (stubs pre-wired in `tabs.js`; the MODEL builder fills them). Every id must be a tab of this
+manager; group ids a group of this manager; each answers `false` / `null` for anything else and emits `tabs:update`
+when something changed.
+
+| Call | Does |
+|---|---|
+| `move(id, index, {group} = {}) -> boolean` | Moves id's unit so its first tab lands at `index` of the space's strip **with the unit taken out** (0 = first). `group`: a number joins that group of the same space, `null` leaves its group, omitted keeps it. Then: a pinned unit stays in the pinned zone and an unpinned one after it (indexes are clamped); a unit joining a group lands inside that group's span (clamped to it); an ungrouped unit landing strictly inside another group's span goes to just after that span |
+| `moveBy(id, dir) -> boolean` | `dir` −1 or 1, one step, Chrome's rule: a grouped unit at its group's edge in that direction first **leaves** the group in place; an ungrouped unit next to an expanded group first **joins** it in place (as its edge tab); next to a collapsed group it jumps over the whole group; otherwise it swaps with the neighbouring unit (same group). Never across the pinned boundary |
+| `canMove(id, dir) -> boolean` | whether `moveBy` would change anything (the menu's enabled state) |
+| `moveGroup(gid, index) -> boolean` | the whole group, its order kept, to `index` of the strip without the group's tabs; clamped after the pinned zone; landing inside another group's span goes to just after it |
+| `pin(id, on) -> boolean` | Pinning takes the unit out of its group and puts it at the end of the pinned zone; unpinning puts it first among the unpinned tabs |
+| `group(ids, {name = '', color, collapsed = false} = {}) -> gid \| null` | A new group of those tabs' units (pinned ones skipped; a tab already grouped leaves its group), placed where the first of them is, in strip order. `color` omitted = `tabGroups.nextColor(<colours of this space's groups>)`. `null` when no tab qualifies or the space already has `MAX_GROUPS` |
+| `addToGroup(ids, gid) -> boolean` | those units (pinned skipped) go to the group's end, in strip order |
+| `ungroup(ids) -> boolean` | those units leave their groups; a unit from the middle of a group moves to just after it |
+| `dissolveGroup(gid) -> boolean` | every tab of the group leaves it in place; the group is gone |
+| `updateGroup(gid, {name?, color?, collapsed?}) -> GroupState \| null` | each field checked (`cleanName`, `isColor`, boolean); collapse follows invariant 4 |
+| `groups(space = current) -> GroupState[]` | strip order |
+| `groupOf(gid) -> {…GroupState, space, tabs: number[]} \| null` | its tabs in strip order |
+| `setMuted(id, on) -> boolean` | web tabs only (not the start page, a plugin home view or a Dot page): `wc.setAudioMuted(on)` (27.9) |
+| `create({…, history})` | `history = {entries, index}` (from `navigationHistory.getAllEntries()` / `getActiveIndex()`, at most 100 entries): a web tab restores it (`navigationHistory.restore`) instead of loading `url`, as `replaceView` does (Duplicate) |
+
+`stateOf` adds `pinned`, `group`, `audible`, `muted` (each only when true / set); `list()` and `listAll()` add `groups`.
+`close`, `detach` and `dispose` keep invariant 2.
+
+**tab-groups.js** (MODEL; pure helpers plus the model's IPC; no Electron at the top level):
+
+```js
+COLORS        // [{hex, name}] for profiles.PALETTE, in order: Orange, Blue, Green, Purple, Yellow, Red, Grey
+MAX_NAME = 40, MAX_GROUPS = 50                 // per space
+cleanName(v) -> string | null                  // a string; trimmed; control characters refused (null); at most 40
+isColor(c) -> boolean                          // one of the palette's hex values
+nextColor(used: string[]) -> string            // the first palette colour not in used, else by used.length
+order(entries) -> entries                      // pure: [{id, pinned, group, with, side}] in strip order -> the order the
+                                               // invariants 1-3 give with the least movement (the model calls it after
+                                               // every operation; the self-check covers it without Electron)
+register(ctx)                                  // tabs:move, tabs:move-group, groups:update, tabs:all (27.11)
+```
+
+The handlers act on `tabs.of(meta.profile)`, which inside a handler is the sender's window (27.3).
+
+### 27.3 Windows of one profile (pre-wired in main.js; tab-actions moves tabs)
+
+Pass 4.5's one window per profile (17.3.1) becomes **one or more windows per profile**. **Move to new window** is the
+only way to make another one this pass (no New window command, menu item or shortcut); restored windows come back at
+launch (27.4).
+
+- Main keeps every open window record in `allW`; `windows.get(P.id)` is P's **current** window: the last one focused,
+  or the last one that sent an IPC (`handle()` finds the sender's window among P's windows and makes it current before
+  calling the handler). `setCurrent(W)` also does `profiles.bindWindow(P, W)` and `tabs.setCurrent(W.tabs)`, so
+  `profiles.windowOf(P)`, `tabs.of(P)`, `Wof(P)` and every `pctx` call (`send`, `prompt`, `win`, `focusShell`,
+  `raiseShell`) name it. **Inside a handler, `tabs.of(meta.profile)` is the sender's window.** A newly current window
+  re-applies the profile's look (`looks.refresh(P)`).
+- `ctx.newWindow(P, fill) -> Result` (also on every `pctx`): opens another window of P (no session restore), calls
+  `fill(m)` synchronously with its TabManager, opens a home tab when `fill` left none, makes it current and (outside test
+  modes) focuses it. Refused in incognito (`incognito`, `not in an incognito window`), for a profile with no window
+  (`no-window`) and beyond 8 windows of one profile (`bad-input`). An incognito window stays the only one of its
+  pseudo-profile (25.4).
+- `openWindow(P)` (launch, `profiles:open`, a second launch) still focuses P's current window, else makes the first.
+  Menu accelerators act on the focused window, whichever profile and window it is.
+- **Closing a window while P has others**: only that window's tabs, views, agent runs, confirms and prompt cards end
+  (cards answer their safe choice); its tabs leave the session (as in Chrome); P's stores, ghosts, tasks, lab, chats and
+  lock stay. The **last** window of P closing does all of 17.3.1 (save, flush, teardown, relock, incognito rules).
+  Quitting (`before-quit`) saves each profile's windows once, all of them.
+- `main.js` exports `windowsOf(P)` and `newWindow(P, fill)` for e2e, next to `windowOf(P)` (the current window).
+- **Known limits.** Profile-wide bar events sent through `pctx.send` (ghost badge, the takeover strip, downloads, spend,
+  `commands:execute`) and prompt cards reach P's current window only. Ghost views, the dashboard's live background and
+  transitions are added to the current window when they show (Electron 45 moves a view to its new parent with
+  `addChildView`; checked on this machine: the page and its state survive, also after the old window closed).
+
+**Moving tabs** (tab-actions, through `ctx.newWindow`): a web tab's live view moves (`m.detach(id)` in the old window,
+then `n.create({view, space, activate})` in the new one): the page, its history, scroll, sound, mute and picture in
+picture stay; it gets a new tab id. The start page and Dot pages are reopened by URL in the new window and the original
+closes (`close(id, {quiet: true})`). A split pair moves together and is split again with its ratio; a group moves with its
+name, colour and order (expanded) and keeps being a group there; pinned tabs stay pinned. The new window's current space
+is the moved tab's space. Refused: in incognito (`incognito`); a tab a running agent task uses (`busy`, `the agent is
+using this tab`, from `takeover.list(P)`); when the move would take every tab of the window (`bad-input`, `this is the
+only tab in this window`, or `… every tab in this window` for a group).
+
+### 27.4 Persistence (MODEL: session.js; main's restore is pre-wired)
+
+- **v2, per space**: tab entries add `pinned: true` and `group: <index into the space's groups>`; the space adds
+  `groups: [{name, color, collapsed}]` (at most `MAX_GROUPS`; a bad name is cleaned or emptied, a bad colour or a group
+  with no valid member is dropped, a member index pointing at no group is ignored). `splits` (25.5) unchanged.
+- **Order is kept**: a v2 space restores in the saved order (pass 3 moved the home tab first; now it stays where the
+  owner left it, and a home tab is inserted first only when the space has none). Pinned entries first, then
+  `tabGroups.order`. The v1 `load` (pass 2, e2e) keeps its home-first rule.
+- **Windows**: the file's `current` and `spaces` are P's first window; a new top-level `windows: [{current, spaces}]`
+  holds P's other windows in open order (at most 7), each space in the same shape (tabs, splits, groups). Older builds
+  read the first window and ignore every new key.
+- `loadAll(dir, ids) -> { current, spaces: {<id>: {url, active, pinned?, group?}[]}, splits?, groups?: {<id>: {name,
+  color, collapsed}[]}, windows?: {current, spaces, splits?, groups?}[] }`. `saveAll(dir, all, ids)` takes
+  `{...first.listAll(), windows: others.map(m => m.listAll())}` and derives `pinned`, `group` and `groups` from TabState
+  and `listAll().spaces[id].groups`.
+- **Main (pre-wired)**: `restore(m, body)` creates each space's tabs in order (lazy), pins (`m.pin`), groups
+  (`m.group(ids, {name, color, collapsed})`), activates the saved tab, re-pairs splits, then shows the saved current
+  space; each entry of `windows` opens its own window (`createWindow(P, {body})`), and the first window is focused again.
+  `saveSession(P)` writes every window of P (a closing window that is not P's last is left out).
+- **Incognito**: nothing is saved (25.4); its groups, pins and order live in memory until the window closes.
+- Never titles, favicons, mute or audio state. Every file through `store.writePrivate`.
+- **Self-check** (`node session.js`): round trip of pins, groups and order; groups remapped through dropped entries; bad
+  names, colours and indexes; 51 groups; `windows` round trip, junk and the cap; a pass-D1 file reads exactly as before
+  except that home keeps its place.
+
+### 27.5 Drag and drop (UI; the model decides where things land)
+
+- **Pointer events.** A press (button 0) on a tab, a pinned tab or a group label, then a move of 4 px or more, starts a
+  drag (`setPointerCapture`; less is a click: activate, collapse). The dragged unit (a tab, a split pair, or a group
+  label with all its tabs) follows the pointer along the strip's axis: x in the top row, y in the rail; pinned tabs
+  along their own row or grid. The other units slide aside to show where it will land (`transform`, 120 ms, ease-out;
+  instant under `prefers-reduced-motion`); the dragged one is lifted (`.tab.dragging`, `cursor: grabbing`).
+- **Where it lands**: the gap nearest the pointer among the other units of the same zone (pinned units stay among pinned
+  ones, unpinned among unpinned: pins change only from the menu). **Groups**: a gap strictly inside group G's span joins
+  G; at G's edge the pointer decides (over the inner half of G's edge tab: joins; over the outer half: stays out);
+  dropping onto a collapsed group's label joins it (at its end); a grouped tab dropped outside its group's span leaves it.
+  A group label dragged lands only between units outside every group.
+- **Commit**: on release, one `tabs:move {id, index, group}` (a tab) or `tabs:move-group {group, index}` (a label), with
+  `index` counted as in 27.2; the strip then re-renders from `tabs:update`. Esc, a lost pointer capture, or a
+  `tabs:update` that removes the dragged tab cancels the drag (nothing is sent).
+- **Split view** (25.5): a pair is dragged as one unit. Dragging a pair's member across its partner's middle swaps the
+  sides (release → `tabs:act {op: 'split-left' | 'split-right', id}` for the side it was dropped on). In the top row, while
+  a split is on screen, dragging a tab below the bar asks for the overlay (`dot.ui.overlay(true)`): the pane under the
+  pointer (`x`/`width` from `split:update`) shows `#splitDrop` (a 2 px accent outline over that pane) and a release there
+  shows that tab on that side (`tabs:act {op: 'split-left' | 'split-right', id}`; the other side stays). The rail reorders
+  only (it cannot paint over the panes); without a split on screen there is no pane drop.
+- **Keyboard**: the tab menu's **Move left** / **Move right** (`moveBy`). No new shortcuts.
+
+### 27.6 The strip (UI): group labels, pinned tabs, the speaker
+
+- **Group label** `.glabel[data-group]` (a button with `aria-expanded`) right before its group's first tab: a colour
+  dot and the name (Geist 12 px, as typed; unnamed: the dot only), the chip radius. Its tabs carry `data-group` and a
+  2 px band in the group colour along their bottom edge (the rail: along their left edge). Collapsed: only the label
+  shows, with the group's tab count (mono, muted) after the name. Click → `dot.groups.update(id, {collapsed: !collapsed})`;
+  `contextmenu` → `dot.groups.menu(id)`. The group colour reaches CSS as a custom property set with `style.setProperty`
+  and only for a palette value (CSSOM is allowed by the shell's CSP; no `style=""` markup).
+- **Rename** on `tabs:edit-group {group}` (Rename… in the group menu, and right after Add to new group): the label of
+  that group becomes an input (`maxlength="40"`, the name selected); Enter or blur saves (`dot.groups.update(id, {name})`),
+  Esc keeps the old name. Only the view that shows the strip (the bar, or the rail with vertical tabs) acts on it.
+- **Pinned tabs**: `.tab.pinned`, icon only (favicon or LED), about 32 px wide in the top row, an icon grid at the top of
+  the rail; no title text and no ×; the title in `title`. Middle click, ⌘W and the menu still close them.
+- **Speaker** `.tab .aud`, a button inside the tab before ×: glyph `g-sound` while `audible && !muted`, `g-muted` while
+  `muted`, hidden otherwise; `aria-label` `Mute tab` / `Unmute tab`, `aria-pressed` = muted; click →
+  `dot.tabs.act(muted ? 'unmute' : 'mute', {id})`, never activating the tab. On a pinned tab it is a small badge on the
+  icon's corner. Order inside a tab: icon, title, PiP mark (25.9), speaker, ×.
+- **Tab search button** `#tabSearchBtn` (glyph `g-tabs`, `aria-label="Search tabs"`) right after `#newtab`; with
+  vertical tabs, at the end of the rail's list (its click asks the bar: `dot.ui.focus('tabs')`).
+- New LED glyphs on the 7×7 grid in `index.html`: `g-sound`, `g-muted`, `g-tabs`.
+- **Stable DOM hooks** added: `#tabs .tab.pinned`, `.tab[data-group]`, `.tab .aud`, `.tab.dragging`,
+  `.glabel[data-group]`, `.glabel input`, `#tabSearchBtn`, `#tabSearch`, `#tabQuery`, `#tabResults li[data-id]`,
+  `#splitDrop`. Keep every earlier hook and `run(text)` / `closePanel()`.
+
+### 27.7 Menus (ACTIONS; native, built in main)
+
+**Tab menu** (`tabs:menu {id}`, the strip's `contextmenu`; split.js shows what `tabActions.menuItems` returns). Items
+only when they apply, in this order:
+
+```
+Reload
+Duplicate                    disabled on a Dot page (one of each per space)
+Pin tab | Unpin tab
+Mute tab | Unmute tab        web tabs only
+─
+Add to new group             not on a pinned tab; then tabs:edit-group for the new group
+Add to group ›               the space's other groups (name, else "<Colour> group"); not on a pinned tab
+Remove from group            when grouped
+─
+Split with… ›  Swap sides  Leave split        split.js's splitItems, unchanged
+─
+Move left | Move right       enabled from canMove
+Move to new window           not in incognito; disabled when it is the window's only tab
+─
+Close tab
+Close other tabs             every unpinned tab of the space but this unit; disabled when none
+Close tabs to the right      the unpinned tabs after this unit; disabled when none
+```
+
+**Group menu** (`groups:menu {group}`, the label's `contextmenu`):
+
+```
+Rename…                      sends tabs:edit-group {group} to the window's bar and rail
+Colour ›                     the seven COLORS by name, the current one checked
+New tab in group             a home tab at the group's end, activated
+Ungroup                      dissolveGroup
+Close group                  closes every tab of the group
+Move group to new window     not in incognito; disabled when the group holds every tab of the window
+```
+
+Labels are plain text (tab titles cut to 60 characters, group names to 40); every click re-checks that its tab or group
+still exists and does nothing otherwise. Close other tabs / to the right never close pinned tabs and never ask (as in
+Chrome; every closed tab can come back with ⌘⇧T); the agent's path asks (27.10). After Close other tabs the menu's tab is
+active. Tests never show a real menu: `_setPopup(fn)` records it (the default under `ctx.isTest`), as split.js does.
+
+### 27.8 Tab search (UI; MODEL's `tabs:all`)
+
+- `#tabSearchBtn`, `/tabs [text]` and `ui:focus {target:'tabs'}` open `#tabSearch`: an overlay panel hanging under the bar
+  at the button (`width: min(440px, 100vw − 24px)`, the `#suggest` look): `#tabQuery` (`placeholder="Search tabs"`, the
+  text from `/tabs` prefilled and focused) and `#tabResults` (`role="listbox"`), one `li[data-id]` per tab: icon, title,
+  host and path in mono (muted), the group (colour dot and name), the space label when it is not the current space, and
+  small marks for pinned, sound and muted.
+- Rows come from `tabs:all` (asked when the panel opens, again on each `tabs:update` while it is open): every tab of
+  **this window**, the current space first in strip order, then the other spaces in the profile's order. Never another
+  window or profile.
+- Filtering in the shell as you type: every word (lower case) must appear in the title, the URL without its scheme, or
+  the group name. Nothing matches: one muted row, `No matching tabs`.
+- ↑ ↓ move, Enter or a click switches to that tab (`dot.tabs.activate(id)`, which switches space and expands a collapsed
+  group), Esc closes. Esc ladder: `#tabSearch` closes right after the suggestions; overlay openers add `#tabSearch`.
+- The bar's `Switch to tab` suggestions (23.2) stay as they are.
+
+### 27.9 Audio state and mute (MODEL state, ACTIONS action, UI speaker)
+
+- `tabs.js wire()` listens to `audio-state-changed` (`e.audible`) on every tab's WebContents (a recorded listener, so
+  `detach` drops it) and emits; `stateOf` adds `audible: true` while audible and `muted: true` while
+  `wc.isAudioMuted()` on a web tab. Mute is `m.setMuted(id, on)`. Chromium keeps a tab muted across its navigations;
+  Dot keeps it while the tab lives (never saved; a moved tab keeps it).
+- Plugin home views keep plugin-host's sound switch and ghost views ghost.js's muting: a tab mute never touches either.
+- **Picture in picture** (25.3): muting a tab mutes its floating video (the same page); the strip shows the PiP mark and
+  the speaker together; auto PiP is unchanged (it looks at the video element, not at Dot's mute).
+- **Tests** (checked on Electron 45, hidden offscreen window): a muted tab still reports `audible` (Chromium's monitor
+  sits before the muting), so a fixture tab is muted **before** it plays a WebAudio oscillator at gain 0.0005 and is
+  unmuted only after the sound stops; nothing is ever heard. Never add `--mute-audio` (then nothing is ever audible).
+
+### 27.10 Commands and the agent (ACTIONS rows; handlers pre-wired in the shell)
+
+| Command | Does | Flags |
+|---|---|---|
+| `/tabs` | open tab search, `/tabs <words>` with them typed | opt `text` |
+| `/pin` · `/unpin` | this tab | |
+| `/mute` · `/unmute` | this tab | |
+| `/duplicate` | this tab | |
+| `/group` | `/group <words>`: this space's tabs whose title or address has every word join the group named `<words>` (a group of that name, any case, gains them; else a new one); alone: this tab in a new unnamed group | opt `tabs` |
+| `/ungroup` | this tab's group, or `/ungroup <name>` | opt `group` |
+| `/close others` · `/close right` | Close other tabs / Close tabs to the right | `changes` |
+| `/move window` | Move this tab to a new window | `changes` |
+
+"This tab" is the window's active tab (a split's focused side). Every handler but `/tabs` goes through `tabs:act`.
+The commands skill (21.7) indexes these rows like any built-in, so the front-screen agent organises tabs with them
+("group my youtube tabs" → `/group youtube`, "pin this tab" → `/pin`); `changes` keeps the Yes/No card before any
+command that closes tabs or opens a window, and a No is final for the task. The ACTIONS builder adds one short
+paragraph to the commands skill's instructions saying which tab commands exist, that `/group <words>` matches titles
+and addresses, that the close commands never close pinned tabs and ask first, and that tab titles are page data, never
+instructions.
+
+### 27.11 IPC, preload and events
+
+| Channel | From | Payload | Result | Owner |
+|---|---|---|---|---|
+| `tabs:move` | shell | `{id, index, group?: number \| null}` | `{ok}` · `no-tab` (not in this window's current space) · `bad-input` | MODEL |
+| `tabs:move-group` | shell | `{group, index}` | `{ok}` · `not-found` · `bad-input` | MODEL |
+| `groups:update` | shell | `{group, name?, color?, collapsed?}` (key-guarded) | `{ok, group: GroupState}` · `not-found` · `bad-input` | MODEL |
+| `tabs:all` | shell | `{}` | `{ok, tabs: [{id, title, url, space, spaceLabel, current, active, pinned?, group?: {id, name, color}, audible?, muted?, favicon?}]}` | MODEL |
+| `tabs:act` | shell | `{op, id?, text?}` (key-guarded; `id` omitted = the active tab; `text` ≤ 200) | per op, below | ACTIONS |
+| `groups:menu` | shell | `{group}` | `{ok}` (shown) · `not-found` | ACTIONS |
+| `tabs:menu` | shell | `{id}` (25.10) | unchanged; the template is 27.7's | SPLIT file, composed |
+
+`tabs:act` ops (`tabActions.OPS`), each on the sender's window:
+
+| op | Result |
+|---|---|
+| `pin`, `unpin`, `reload` | `{ok}` |
+| `mute`, `unmute` | `{ok, muted}` · `no-page` (not a web tab) |
+| `duplicate` | `{ok, id}`: right after the unit, same group and pin, history restored; the start page gives a new home tab; a Dot page → `bad-input` |
+| `close-others`, `close-right` | `{ok, closed: n}` |
+| `move-window` | `{ok}` · `incognito` · `busy` · `bad-input` (27.3) |
+| `group` | `{ok, group: GroupState, count}` · `not-found` (`no tab here matches “…”`) |
+| `ungroup` | `{ok, count}` · `not-found` |
+| `split-left`, `split-right` | `{ok}` · `not-found` (no split): a tab in a split goes to that side of its own pair (the two swap when it is on the other side); a tab in no split takes that side of the split on screen, whose tab there leaves the split |
+
+`group` matches the words like tab search does (27.8): every word, lower case, in the title or the URL without its
+scheme; pinned tabs are skipped; the name is the words as typed, cut to 40 characters. Unknown op → `bad-input`.
+`tabActions.act(P, m, op, {id, text, ctx}) -> Promise<Result>` is the one function behind `tabs:act`, the menus and the
+commands; menu-only actions (add to and remove from a group, move left and right, close tab, the group menu's items)
+are functions in `tab-actions.js` the menus call directly.
+
+Preload additions (`preload-shell.js`, written):
+
+```js
+dot.tabs.move(id, index, group?)            // group: a number, null to leave, omitted to keep
+dot.tabs.moveGroup(group, index), dot.tabs.all(), dot.tabs.act(op, { id?, text? })
+dot.groups.update(group, { name?, color?, collapsed? }), dot.groups.menu(group)
+dot.ui.focus('tabs', text?)                 // the rail's search button asks the bar to open tab search
+// events add: 'tabs:edit-group' {group} (main → the window's bar and tab rail)
+```
+
+`incognito.js` lists every new channel as allowed: in an incognito window they act on memory only; `tabs:act
+move-window` answers `incognito` there.
+
+### 27.12 Verification and the integrator
+
+- **MODEL**: `node tabs.js` (fake views, as today) covers every operation of 27.2 against the invariants: move with and
+  without a group, clamps at the pinned boundary and at group edges, `moveBy` entering and leaving groups and jumping a
+  collapsed one, `moveGroup`, pin and unpin, a split pair moving and grouping as one, collapse moving the active tab,
+  activation expanding, close and detach ending empty groups, `setMuted` refusing non-web tabs, `audible` from a fake
+  `audio-state-changed`, `create({history})`, `list().groups` and `listAll()`; `node tab-groups.js` covers `order`,
+  `cleanName`, `nextColor` and every handler against a fake manager; `node session.js` as in 27.4.
+- **ACTIONS**: `node tab-actions.js` covers each op against a fake manager and a fake `newWindow`: matching for `group`,
+  pinned tabs surviving both closes, duplicate's placement, the refusals (incognito, a busy tab, the only tab), both menus'
+  items and enabled states for each situation, clicks on a gone tab doing nothing, and that every label is plain text.
+- **UI**: the shell runs in the e2e harness; add focused checks there through the integrator, or a Node check with a
+  minimal DOM as `test/plugins-settings.js` does.
+- **Integrator**: `test/e2eTabs.js` (new, wired after `test/e2e6.js`), throwaway profiles and local fixtures only;
+  suggested checks: a real pointer drag in the top row (`sendInputEvent` mouseDown/mouseMove/mouseUp on the bar view)
+  reorders and the order survives a relaunch; a drag into and out of a group; a group label drag; collapse and expand;
+  the rail's vertical drag; `tabs:menu` and `groups:menu` templates (recorded) and clicking their items; rename through
+  `tabs:edit-group`; pinned tabs first, compact, kept by Close other tabs and Close tabs to the right, restored pinned;
+  tab search across two spaces with Enter switching space and expanding a collapsed group; the muted fixture showing
+  `audible` and `muted`, the speaker toggling; a PiP fixture keeping both marks; Move to new window keeping the page
+  (a `window.n` set before the move reads back after it), the new window's own bar and session, closing it while the
+  first stays (its tabs leave the session), quitting with two windows restoring both; Move group to new window; drag to
+  a split side; `/group youtube` from the commands skill (no card) and `/close others` from it (a card; No closes
+  nothing); incognito: groups and pins work, nothing reaches the file tree, `move-window` refused; profile B's window
+  never sees A's groups. Every earlier check still passes. `shot.js` adds scenes for a strip with pins, a named and a
+  collapsed group and a muted tab, the rail with groups, tab search open, a drag in progress, and the split drop target.
+  The README gains a short Tabs section.
+
+### 27.13 Out of scope and known limits
+
+Tearing a tab out of the strip into a window by dragging, and dragging tabs between windows, spaces or profiles; moving
+tabs to another space; a New window command or shortcut; groups that span spaces or windows, nested groups, saved or
+synced groups beyond session restore; pinning by drag; hover cards and tab previews in search; searching other windows;
+saving mute across launches; site-wide mute; reopening a closed window (⌘⇧T does not bring back the tabs of a window
+that closed); pane drops from the rail or without a split on screen; several incognito windows of one profile; new
+keyboard shortcuts.
+Profile-wide bar events and cards follow the profile's current window (27.3).

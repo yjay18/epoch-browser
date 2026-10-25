@@ -1,5 +1,5 @@
 // Preload for the shell view (the top bar) only. Web tabs get no preload; the settings page has its own (pages/).
-// This file is the shell<->main contract (ARCHITECTURE.md sections 5, 13.8, 14.10, 16.1 and 17.12). OWNER: architect; change it only with the contract.
+// This file is the shell<->main contract (ARCHITECTURE.md sections 5, 13.8, 14.10, 16.1, 17.12, 25.10 and 27.11). OWNER: architect; change it only with the contract.
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 // main -> shell events the shell may subscribe to; anything else is refused.
@@ -10,11 +10,14 @@ const EVENTS = ['tabs:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:f
   // pass 4.5 (ARCHITECTURE.md 17.12): takeover state, the profile list, command sources, the start-page panel
   'takeover:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'looks:update', 'layout:update', 'transition:update', 'plugin:preview', 'dashboards:update', 'watch:picked', 'commands:execute',
   // pass D1 (ARCHITECTURE.md 25.10): split view and the incognito window's state
-  'split:update', 'incognito:update'];
+  'split:update', 'incognito:update',
+  // the tab pass (ARCHITECTURE.md 27.11): rename this group's label (from the group menu, or a new group)
+  'tabs:edit-group'];
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
 const opt = (k, v) => (typeof v === 'string' ? { [k]: v } : {});   // a string field, or nothing
+const int = (k, v) => (Number.isInteger(v) ? { [k]: v } : {});      // an integer field, or nothing
 // A dropped File -> its absolute path (webUtils); never a path a page's text supplied. Guarded for older runtimes.
 const pathOf = f => { try { return webUtils && f ? webUtils.getPathForFile(f) : ''; } catch { return ''; } };
 
@@ -27,7 +30,18 @@ contextBridge.exposeInMainWorld('dot', {
     new: url => call('tabs:new', { url }),
     close: id => call('tabs:close', { id }),
     activate: id => call('tabs:activate', { id }),
-    menu: id => call('tabs:menu', { id })   // pass D1: the tab's native context menu (Split with…, swap, leave split, close)
+    menu: id => call('tabs:menu', { id }),  // pass D1: the tab's native context menu (the tab pass: 27.7's whole menu)
+    // the tab pass (27.11): a drag's drop (group: a number joins, null leaves, omitted keeps), a group label's drop,
+    // every tab of this window for tab search, and one tab action (id omitted = the active tab)
+    move: (id, index, group) => call('tabs:move', { id, index, ...(group === null || Number.isInteger(group) ? { group } : {}) }),
+    moveGroup: (group, index) => call('tabs:move-group', { group, index }),
+    all: () => call('tabs:all', {}),
+    act: (op, { id, text } = {}) => call('tabs:act', { op, ...int('id', id), ...opt('text', text) })
+  },
+  groups: {   // the tab pass (27.11): a group label's edits (name, colour, collapsed) and its native menu
+    update: (group, { name, color, collapsed } = {}) => call('groups:update', { group, ...opt('name', name), ...opt('color', color),
+      ...(typeof collapsed === 'boolean' ? { collapsed } : {}) }),
+    menu: group => call('groups:menu', { group })
   },
   // pass D1 (ARCHITECTURE.md 25.10): picture in picture, incognito windows, split view, print and PDF
   pip: { toggle: () => call('pip:toggle', {}) },

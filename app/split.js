@@ -19,17 +19,22 @@ const cut = s => (s.length > MAX_TITLE ? s.slice(0, MAX_TITLE - 1) + '…' : s);
  * split, then Close tab. Every click acts on that tab and does nothing once it (or the picked tab) is gone.
  */
 function menuItems(m, id) {
+  const live = fn => () => { if (m.has(id)) fn(); };
+  return [...splitItems(m, id), { type: 'separator' }, { label: 'Close tab', click: live(() => m.close(id)) }];
+}
+/** The split rows alone (the tab pass, 27.7: tab-actions builds the whole tab menu around them). */
+function splitItems(m, id) {
   const s = m.splitOf(id), partner = s ? (s.left === id ? s.right : s.left) : null;
   const live = fn => () => { if (m.has(id)) fn(); };
   const others = m.list().tabs.filter(t => t.id !== id && t.id !== partner).slice(0, MAX_MENU_TABS)
     .map(t => ({ label: cut(String(t.title || t.url || 'Tab')), click: live(() => { if (m.has(t.id)) m.split(id, t.id); }) }));
   return [
     { label: 'Split with…', submenu: others, enabled: others.length > 0 },
-    ...(s ? [{ label: 'Swap sides', click: live(() => m.swapSplit(id)) }, { label: 'Leave split', click: live(() => m.unsplit(id)) }] : []),
-    { type: 'separator' },
-    { label: 'Close tab', click: live(() => m.close(id)) }
+    ...(s ? [{ label: 'Swap sides', click: live(() => m.swapSplit(id)) }, { label: 'Leave split', click: live(() => m.unsplit(id)) }] : [])
   ];
 }
+// the tab pass (27.7): the whole tab menu comes from tab-actions, with the split rows inside; pass D1's menu when that fails
+let composeMenu = (m, id, P) => require('./tab-actions').menuItems(m, id, P, { split: splitItems(m, id) });
 
 /** IPC (shell; split:ratio and split:drag come from the splitter view, which main counts as a shell sender). */
 function register(ctx) {
@@ -80,7 +85,10 @@ function register(ctx) {
   // a native menu over the window, at the mouse (tab titles are page text: native menu labels only, never markup)
   ctx.handle('tabs:menu', withTabs((m, p, meta) => {
     if (!Number.isInteger(p.id) || !m.list().tabs.some(t => t.id === p.id)) return NO_TAB;
-    const template = menuItems(m, p.id), win = meta.ctx && meta.ctx.win ? meta.ctx.win() : null;
+    let template = null;
+    try { template = composeMenu(m, p.id, meta.profile); } catch (e) { process.stderr.write(`tab menu: ${e.message}\n`); }
+    if (!Array.isArray(template) || !template.length) template = menuItems(m, p.id);
+    const win = meta.ctx && meta.ctx.win ? meta.ctx.win() : null;
     if (popup) popup(template, win);
     else require('electron').Menu.buildFromTemplate(template).popup(win ? { window: win } : {});
     return { ok: true };
@@ -90,7 +98,7 @@ function register(ctx) {
 /** Tests: fn(template, win) instead of the real menu (null: back to the real one; under ctx.isTest the default records). */
 function _setPopup(fn) { popup = typeof fn === 'function' ? fn : null; }
 
-module.exports = { register, menuItems, _setPopup, _lastMenu: () => lastMenu };
+module.exports = { register, menuItems, splitItems, _setPopup, _lastMenu: () => lastMenu };
 
 // node split.js : every handler against a fake manager (no Electron).
 if (require.main === module) {
@@ -117,6 +125,7 @@ if (require.main === module) {
   let M = fake();
   const P = { id: 'aaaaaaaa' }, h = {};
   tabsOf = Q => (Q === P ? M : null);
+  composeMenu = (m, id) => menuItems(m, id); // the split rows are checked here; tab-actions checks the whole menu
   register({ isTest: true, handle: (ch, fn) => { h[ch] = fn; } });
   assert.deepEqual(Object.keys(h).sort(), ['split:close', 'split:drag', 'split:new', 'split:ratio', 'split:swap', 'tabs:menu']);
   const win = { name: 'the window' };
