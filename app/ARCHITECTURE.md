@@ -3304,7 +3304,7 @@ both hang from the bar's left edge). `#blocked` and `#zoom` sit inside it, right
   only while the field holds text, so an address is never hidden by a message.
 - The Ask icon keeps focus on mousedown, flips the mode and sets the value (`''` or the URL).
 - `main.js` smoke checks `#cmd` lies below `.row1` and `#address` is gone. `looks.js` drops `.url` from its roots.
-- Free/Paid is set only in Settings › AI (and `/mode`). `#mode` is now a non-interactive `span.modetag` reading `Free`,
+- Free/Paid is set only in Settings › AI (pass 5e removed `/mode`, see 23.1). `#mode` is now a non-interactive `span.modetag` reading `Free`,
   shown only in Free mode; the key-expiring/refused warn dot and tooltip moved to `#spend`, and their rows to `/usage`.
 
 ### 22.2 Chat composer
@@ -3319,7 +3319,7 @@ Enter/Space choose; Esc closes onto the button; focus leaving or an outside pres
 `chat:set-model` and returns focus to the message box. With no keyed non-local provider and no pick the button reads
 **Add a key** and calls `settings:open {section:'ai'}` (now also allowed from the chat page; `ai` added to
 `SECTIONS`). The mode still comes from `chat:models` and `chat:update {kind:'mode'}`, so the chat follows
-Settings › AI (and the bar's `/mode`, which edits the same setting).
+Settings › AI.
 
 ### 22.3 Key import
 
@@ -3352,3 +3352,69 @@ flag parsing and second-instance forwarding, no value in stdout/stderr, consoles
 any file in userData). Earlier checks that named `#address`, the chat `<select>`s or `#other` now use the bar and
 the model button. `shot.js` adds `52-bar-idle`, `53-bar-focused`, `54-bar-ask`, `55-model-picker`, `56-key-import`
 (61 PNGs); scene 51 focuses the bar in Ask instead of blanking it.
+
+## 23. Pass 5e: Free/Paid only in Settings, browser-grade address suggestions
+
+No new dependency, shortcut (Shift+Delete on a suggestion is the standard browser gesture), IPC channel or network
+call. The protected root files are unchanged.
+
+### 23.1 Free/Paid only in Settings › AI
+
+`/mode` is gone from `command-list.js`, so neither the bar nor the commands skill (whose index is that list) can run
+it. Typing `/mode` (with or without words) shows one `#menu li.hint` line, "Free or Paid is set in Settings › AI"; Enter
+or a click (and `run('/mode …')`) echoes it and opens Settings › AI (`settings:open {section:'ai'}`), switching nothing.
+`ai:mode` stays readable by the shell and settings but only a `from: 'settings'` call may set it (else `forbidden`);
+`dot.ai.mode()` in the shell preload takes no argument. `chat:mode` is read-only (`modeView`; a mode → `forbidden`) and
+`dotChat.ai.mode()` takes no argument. The Free-mode no-key message points at Settings › AI. The quiet `Free` tag stays.
+
+### 23.2 Ranking (`history.js`)
+
+- **Frecency**: each entry keeps `f`, a visit score as of `last`: a visit adds 4 when the bar sent the tab there
+  (`markTyped(tabId)` from `nav:go`, consumed by that tab's next non-in-page visit within 30 s) and 1 otherwise (links,
+  redirects in the page, restored tabs); the score halves every 30 days (`f·2^-(now-last)/30d`). Files from before
+  5e and imported pages start at `min(count, 1/(1-2^(-1/30)))` ≈ 44 (daily visits level off there), decayed from their
+  own `last`; a merge keeps the larger. Bookmarks add 4. Entries cap at **50 000** (was 20 000; `history.json` is read
+  with a 64 MB limit so a full file is never set aside); the Chromium importer reads up to 50 000 too.
+- **Matching**: lower-case words; a page matches only if every word does. Tier 3: one word that starts the URL
+  without its scheme, with or without `www.` (a host prefix, or a URL prefix when the word has a path); tier 2: every
+  word starts a word (after a non-letter/digit) in "url-without-scheme title"; tier 1: substrings. Rank = tier, then
+  frecency, then recency. The index is a lower-case haystack, host and home-page flag per entry or bookmark object
+  (a symbol-keyed field, skipped by JSON and IPC), rebuilt when its URL or title changes; a query keeps the best 64 in
+  one pass (no sort of every match). 50 000 entries: each query < 16 ms (self-check, and e2e in Electron's V8).
+- **Inline completion** (one word only): with a path, the most frecent page whose URL (as typed: with/without scheme
+  and `www.`) starts with it; otherwise the host (summed frecency of its matching pages and bookmarks) whose name
+  starts with it, opened at its origin `/` (title: its home page's, else the host). The item is first, `{kind:'url',
+  complete:true, inline:<full text, case kept>}`.
+- `suggest(text, {space, tabs, active, marks})`, at most 8, no URL twice: the completion; the typed address or
+  `Search “text”`; up to 3 matching open tabs except `active` (`kind:'tab'`); then bookmarks and history merged
+  (`kind:'bookmark'` when bookmarked, with the bookmark's title; never-visited bookmarks count 4), at most 3 rows per
+  host while other hosts wait. Empty text → the space's top 8 sites by summed frecency (`kind:'history'`, the home
+  page when visited, else the best page). `search()` (`/history`, `history:search`) uses the same ranking; empty text is
+  still most recent first. `omni:suggest` passes the space's whole bookmark list and the active tab id.
+
+### 23.3 The bar (`shell/shell.js`)
+
+- Rows: a small mark (the search glyph; a dot for pages; a ring for bookmarks; a small square for tabs, with `Switch to
+  tab` at the right), the title, then host and path in mono (no scheme or lone `/`; the engine's host for a search).
+  The selected row's mark is the accent; the field's selection is an accent tint.
+- Inline completion applies only after an `insertText` input at the end of text with no spaces (never a paste, drop,
+  deletion or IME composition): the bar holds typed + rest, the rest selected, row 0 highlighted, Enter opens its URL.
+  Typing on into it keeps it at once (no wait for main); Backspace/Delete remove it (then the typed row comes first and
+  nothing is highlighted, so Enter does what the text says); arrowing off its row removes it, back onto it restores it.
+  A click or Enter on the typed row does exactly what Enter on the typed text does.
+- Shift+Delete on a highlighted `history` row removes the row and calls `history:delete`.
+- Focusing an empty bar in Search (start page, new tab, ⌘L there) asks for the top sites. In Ask mode only text that is
+  a typed address (`typedAddress`) gets suggestions. A late result is dropped unless the typed text is unchanged.
+
+### 23.4 Verification
+
+`node history.js` adds frecency order, typed beats clicked, decay, tiers, multi-word, host and URL completion (with and
+without `www.`/scheme), no completion with spaces or inside a URL, bookmarks boost and never-visited bookmarks, Switch
+to tab without the active tab, per-host grouping, top sites, pre-5e files and the 50 000-entry timing.
+`providers.js`/`chat-store.js` check that only Settings switches the mode; `test/pass5c-round2.js` routes `/mode …` to
+the hint. `test/e2e4.js` switches modes through Settings and checks the shell/chat refusals and the hint opening
+Settings › AI. `test/e2e5e.js` (wired after 5d) drives the real bar: typed vs clicked visits, decay, bookmark boost,
+host completion while typing, Backspace, Delete, Enter, no completion on a (synthetic) paste or with spaces, Switch to
+tab, Shift+Delete, top sites on an empty bar, Ask mode, imported history, profile isolation and 50 000-entry speed.
+The `e2e.js` omnibox checks now expect a path to complete and the active tab as a plain row. `shot.js` adds
+`57-bar-suggest` (62 PNGs).

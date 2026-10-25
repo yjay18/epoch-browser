@@ -1022,11 +1022,9 @@ function create(c = {}) {
     persist();
     return { ok: true, pick };
   }
-  function setMode(m) {
-    if (m === undefined) return { ok: true, mode: mode() };
-    if (m !== 'free' && m !== 'paid') return bad('free or paid');
-    const r = settingsOf().set('ai.mode', m);
-    return r && r.ok === false ? r : { ok: true, mode: mode() };
+  /** Read only: Free/Paid is switched in Settings › AI. */
+  function modeView(m) {
+    return m === undefined ? { ok: true, mode: mode() } : { ok: false, error: 'forbidden', message: 'Free or Paid is set in Settings › AI' };
   }
   function openLink(url) {
     const tabs = tabsOf(), all = deps().tabs;
@@ -1047,7 +1045,7 @@ function create(c = {}) {
     }) || offSettings;
   } catch { /* settings without onChange: retention applies at the next start */ }
   const inst = { barSend, profile: prof, get ready() { return ready; }, get queue() { return queue; }, load: () => { ready = new Promise(r => { settle = r; }); return load(); },
-    list, catalog, send, setLab, purgeNow, listView, historyView, stop, getChat, rename, remove, context, models, setModel, setMode, openLink, expand,
+    list, catalog, send, setLab, purgeNow, listView, historyView, stop, getChat, rename, remove, context, models, setModel, modeView, openLink, expand,
     _chats: () => chats,
     dispose() { for (const s of streams.values()) s.abort(); offSettings(); live.delete(inst); } };
   live.add(inst);
@@ -1079,7 +1077,7 @@ function register(c) {
   H('chat:context', (C, { text }) => C.context(text));
   H('chat:models', C => C.models());
   H('chat:set-model', (C, { provider, model }) => C.setModel(provider, model));
-  H('chat:mode', (C, { mode: m }) => C.setMode(m));
+  H('chat:mode', (C, { mode: m }) => C.modeView(m));
   H('chat:open-link', (C, { url }) => C.openLink(url));
   H('chat:expand', C => C.expand());
   setInterval(() => { for (const C of live) C.ready.then(C.purgeNow); }, 3600e3).unref(); // auto-delete keeps working while Dot stays open
@@ -1247,7 +1245,10 @@ if (require.main === module) {
       assert.equal((await handlers['chat:rename']({ id: r1.chatId, title: '  renamed  ' })).title, 'renamed');
 
       // free mode: only free models, $0, an OpenAI-compatible stream; stream_options is dropped when a server rejects it
-      assert.equal((await handlers['chat:mode']({ mode: 'free' })).mode, 'free');
+      settings.set('ai.mode', 'free');
+      assert.equal((await handlers['chat:mode']({})).mode, 'free');
+      assert.equal((await handlers['chat:mode']({ mode: 'paid' })).error, 'forbidden', 'the chat never switches Free/Paid');
+      assert.equal(settings.get('ai.mode'), 'free');
       const cat = catalog();
       assert.deepEqual(cat.providers.find(x => x.id === 'openrouter').models.map(m => m.id), ['x/y:free']);
       assert.ok(!cat.providers.some(x => x.id === 'anthropic'), 'no paid-only provider in free mode');
@@ -1386,7 +1387,7 @@ if (require.main === module) {
       assert.equal((await handlers['chat:send']({ provider: 'anthropic', model: 'claude-haiku-5-5', text: '' })).error, 'bad-input');
       assert.equal((await handlers['chat:send']({ provider: 'anthropic', model: 'bad model!', text: 'x' })).error, 'no-model');
       assert.equal((await handlers['chat:get']({ id: '../x' })).error, 'not-found');
-      assert.equal((await handlers['chat:mode']({ mode: 'gold' })).error, 'bad-input');
+      assert.equal((await handlers['chat:mode']({ mode: 'gold' })).error, 'forbidden');
       assert.equal((await handlers['chat:open-link']({ url: 'javascript:alert(1)' })).error, 'bad-input');
 
       // two profiles: B's chats are its own file; A's never list, open, rename or delete from B; Free/Paid is per profile

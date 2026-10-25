@@ -31,7 +31,7 @@ const NAMES = Object.freeze({
 const SAFE_STORAGE_ACCOUNT = name => `${name} Safe Storage`; // Keychain account holding the AES secret
 const PROFILE_RE = /^(Default|Profile \d{1,3})$/;
 const FILES = { logins: 'Login Data', bookmarks: 'Bookmarks', history: 'History' }; // never Cookies, never Web Data (cards)
-const MAX = { logins: 5000, bookmarks: 10000, history: 20000 }; // history.js keeps 20 000, bookmarks.js 10 000
+const MAX = { logins: 5000, bookmarks: 10000, history: 50000 }; // history.js keeps 50 000, bookmarks.js 10 000
 const SAMPLES = 5;
 
 /**

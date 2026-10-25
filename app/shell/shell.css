@@ -94,6 +94,7 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 .term:has(#cmd:focus, #key:focus, #find:focus) { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--fg) 4.5%, transparent); }
 .term .prompt { color: var(--accent); font-weight: 500; }
 .term input { flex: 1; width: 0; height: 100%; border: 0; background: none; outline: none; caret-color: var(--accent); user-select: text; }
+#cmd::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--fg); } /* the selected address and an inline completion: the one accent, not the system blue */
 .term.echo input::placeholder { color: var(--soft); }
 /* Idle: the field keeps the address as its value (read aloud, copied, selected on focus) and draws it over itself in
    three tones, scheme and path muted, the host bright, so a look-alike address is easy to spot. Clicks go to the field. */
@@ -187,7 +188,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
         border-radius: 12px; border: 1px solid var(--line-strong); background: var(--menu); box-shadow: 0 18px 48px rgba(0,0,0,.45); }
 #menu { left: -1px; width: min(560px, calc(100% + 2px)); max-height: min(440px, calc(100vh - var(--bar-h) - 24px)); }
 #menu li, #suggest li { position: relative; display: flex; gap: 16px; padding: 7px 10px; border-radius: 8px; white-space: nowrap; }
-#suggest li { align-items: baseline; gap: 12px; }
+#suggest li { align-items: center; gap: 10px; }
 #menu .c { flex: none; min-width: 20ch; } /* two columns: the box is full width, so the description sits next to its command */
 #menu li:hover, #suggest li:hover { background: color-mix(in srgb, var(--fg) 3.5%, transparent); }
 #menu li[aria-selected="true"], #suggest li[aria-selected="true"] { background: var(--hover); }
@@ -195,15 +196,23 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 #menu .arg { color: var(--muted); }
 #menu .d { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font: 12.5px var(--sans); }
 #menu li.sep { margin-top: 9px; }
-/* Omnibox: hangs from the bar's left edge like the menu. Kind marker, title, muted URL. */
+/* Omnibox: hangs from the bar's left edge like the menu. A small mark (search glyph, page dot, bookmark ring, tab
+   square), the title, then host and path in mono; open tabs say Switch to tab at the right. */
 #suggest { left: -1px; z-index: 4; width: min(560px, calc(100% + 2px)); max-height: min(440px, calc(100vh - var(--bar-h) - 24px)); font: 12.5px var(--sans); }
-#suggest .k { flex: none; width: 8ch; color: var(--muted); font: 11px var(--mono); }
-#suggest li[aria-selected="true"] .k { color: var(--accent); }
+#suggest .ico { flex: none; width: 14px; height: 14px; display: grid; place-items: center; color: var(--muted); }
+#suggest .ico svg { width: 12px; height: 12px; fill: currentColor; }
+#suggest .mark { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+#suggest .mark.bookmark { width: 7px; height: 7px; background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
+#suggest .mark.tab { width: 8px; height: 7px; border-radius: 2px; background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
+#suggest li[aria-selected="true"] .ico { color: var(--accent); }
+#suggest .sw { flex: none; margin-left: auto; color: var(--muted); font: 11px var(--mono); }
 #suggest .t { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
 #suggest .u { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font: 11.5px var(--mono); }
 #menu li.sep::before, #profileMenu li.sep::before { content: ''; position: absolute; left: 10px; right: 10px; top: -5px; border-top: 1px solid var(--line); }
 /* A hidden plugin command typed in full or in part: one quiet line says where it lives (17.8.2). Not an option. */
 #menu li.note { color: var(--muted); font: 12.5px var(--sans); white-space: normal; }
+/* "/mode": one line that points at Settings › AI (Enter or a click opens it) */
+#menu li.hint .d { color: var(--soft); }
 
 /* ---------- profile badge and menu (row 1, right end) ---------- */
 .prof { position: relative; flex: none; }

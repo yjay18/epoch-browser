@@ -505,6 +505,34 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   }
 
+  /** Pass-5e scene: the bar's suggestions with an inline completion, over a few seeded visits in the throwaway profile. */
+  async function pass5e(p, web) {
+    const H = require('./history').of(profile), B = require('./bookmarks').of(profile), space = tabs.list().space, now = Date.now(), DAY = 86400000;
+    H.importMany([
+      { url: 'https://design.dot.test/', title: 'Design notes', count: 14, last: now - 3600e3 },
+      { url: 'https://design.dot.test/tokens', title: 'Colour and type tokens', count: 6, last: now - DAY },
+      { url: 'https://design.dot.test/motion', title: 'Motion guidelines', count: 3, last: now - 4 * DAY },
+      { url: 'https://developer.dot.test/guide/plugins', title: 'Writing a Dot plugin', count: 4, last: now - 2 * DAY },
+      { url: 'https://news.dot.test/2026/10/dense-desktops', title: 'In defence of dense desktops', count: 1, last: now - 6 * DAY }
+    ], space);
+    const mark = B.add({ url: 'https://design.dot.test/grid', title: 'Grid system', space });
+    try {
+      tabs.activate(web);
+      focusShell('address');
+      await until('the address selected', () => S(`(c => document.activeElement === c && c.selectionEnd === c.value.length && c.value.length > 0)(document.getElementById('cmd'))`));
+      type('de');
+      await until('the inline completion', () => S(`(c => c.value === 'design.dot.test' && c.selectionStart === 2 && c.selectionEnd === c.value.length)(document.getElementById('cmd'))`));
+      await until('#suggest', () => visible('#suggest'));
+      await overlay(true);
+      await sleep(SETTLE_MS);
+      await shoot(p + '57-bar-suggest');
+      press('Escape');
+      await gone('#suggest');
+      await until('the bar to let go', () => S(`document.activeElement !== document.getElementById('cmd')`));
+      await overlay(false);
+    } finally { if (mark.ok) B.remove(mark.bookmark.id); }
+  }
+
   async function pass5c(p, web) {
     const lab = require('./lab'),
       LW = require('./lab-workspace'),
@@ -784,7 +812,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); }
       tabs.close(web);
     }
     return { scale, files };

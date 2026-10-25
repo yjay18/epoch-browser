@@ -118,12 +118,6 @@ const DotCommands = Object.freeze([
     secret: true
   },
   {
-    c: '/mode',
-    d: 'Choose Free or Paid mode',
-    opt: 'free|paid',
-    changes: true
-  },
-  {
     c: '/chat',
     d: 'Chat beside this page'
   },

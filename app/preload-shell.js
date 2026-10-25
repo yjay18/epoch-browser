@@ -49,7 +49,7 @@ contextBridge.exposeInMainWorld('dot', {
     setModel: (provider, model, baseUrl) => call('ai:set-model', { provider, model, baseUrl }),
     // pass 4 (ARCHITECTURE.md 16): free/paid mode, the provider registry, and on-demand model-list refresh
     providers: () => call('ai:providers', {}),
-    mode: m => call('ai:mode', typeof m === 'string' ? { mode: m } : {}),
+    mode: () => call('ai:mode', {}), // read only: Free/Paid is switched in Settings › AI
     refreshModels: provider => call('ai:refresh-models', prov(provider))
   },
   // The key goes in once and never comes back: results only say whether a key is set.

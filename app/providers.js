@@ -610,7 +610,9 @@ function register(c) {
     return { ok: true, mode: m, current: { preset: currentPresetId(profile), model: String(ai.model || '') }, free: [...FREE_IDS], paid: [...PAID_IDS], presets: publicPresets(m, profile) };
   }, 'both');
   c.handle('ai:refresh-models', ({ provider }, { profile } = {}) => refresh(providerArg(provider, profile), { lookup: true, profile }), 'both');
-  c.handle('ai:mode', ({ mode: m }, { profile } = {}) => ({ ok: true, mode: m === undefined ? mode(profile) : setMode(profile, m) }), 'both');
+  // the bar reads the mode; only Settings › AI switches it
+  c.handle('ai:mode', ({ mode: m }, { profile, from } = {}) => (m === undefined ? { ok: true, mode: mode(profile) }
+    : from !== 'settings' ? { ok: false, error: 'forbidden', message: 'Free or Paid is set in Settings › AI' } : { ok: true, mode: setMode(profile, m) }), 'both');
   c.handle('ai:set-price', (p, { profile } = {}) => ({ ok: true, price: setPrice({ ...p, provider: providerArg(p.provider, profile) }) }), 'both');
   c.handle('ai:key-expiry', ({ provider, expires, warnDays: days }, { profile } = {}) => {
     const keys = require('./keys');
@@ -798,9 +800,10 @@ if (require.main === module) {
       assert.ok(!JSON.stringify(P).includes('sk-or') && !JSON.stringify(P).includes('oc-test'), 'no key in ai:providers');
       assert.equal(P.presets.find(p => p.id === 'groq').keySet, true);
       assert.equal(P.presets.find(p => p.id === 'ollama').needsKey, false);
-      assert.equal(handlers['ai:mode'].fn({ mode: 'free' }).mode, 'free');
+      assert.equal(handlers['ai:mode'].fn({ mode: 'free' }, { from: 'settings' }).mode, 'free');
+      assert.deepEqual([handlers['ai:mode'].fn({ mode: 'paid' }, { from: 'shell' }).error, handlers['ai:mode'].fn({}, { from: 'shell' }).mode, mode()], ['forbidden', 'free', 'free'], 'the bar reads the mode, only Settings switches it');
       assert.ok(handlers['ai:providers'].fn({}).presets.find(p => p.id === 'anthropic').offered === false, 'free mode: anthropic offers nothing');
-      await assert.rejects(async () => handlers['ai:mode'].fn({ mode: 'cheap' }), e => e.code === 'bad-input');
+      await assert.rejects(async () => handlers['ai:mode'].fn({ mode: 'cheap' }, { from: 'settings' }), e => e.code === 'bad-input');
       const soon = new Date(Date.now() + 3 * DAY).toISOString().slice(0, 10);
       const kx = handlers['ai:key-expiry'].fn({ provider: 'opencode', expires: soon });
       assert.equal(kx.expires, soon);

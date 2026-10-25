@@ -41,10 +41,21 @@ module.exports = async function pass4(h) {
   r = await S(`dot.ai.mode()`);
   check('pass 4: Free mode is the default', r.ok && r.mode === 'free' && providers.mode() === 'free', r);
   check('the bar has a quiet Free label, not a mode button', await until(() => S(`(t => t.tagName === 'SPAN' && (!t.hidden || /^free$/i.test(document.querySelector('#spend').textContent.trim())) && t.textContent.trim() === 'Free' && !document.querySelector('.meter #mode[role=button], button#mode'))(document.querySelector('#mode'))`)));
-  await S(`run('/mode paid')`);
-  check('/mode paid switches mode and the bar drops the label', !!await until(async () => providers.mode() === 'paid' && await S(`document.querySelector('#mode').hidden`)));
-  await S(`run('/mode free')`);
-  check('/mode free switches back', !!await until(() => providers.mode() === 'free'));
+  r = await invoke('ai:mode', shell, { mode: 'paid' });
+  check('the bar cannot switch Free/Paid (only Settings › AI can)', r.error === 'forbidden' && providers.mode() === 'free', r);
+  r = await I(`dotInternal.ai.mode('paid')`);
+  check('Settings › AI switches to Paid and the bar drops the label', r.ok && !!await until(async () => providers.mode() === 'paid' && await S(`document.querySelector('#mode').hidden`)), r);
+  await I(`dotInternal.ai.mode('free')`);
+  check('…and back to Free', !!await until(() => providers.mode() === 'free'));
+  await S(`(c => { c.focus(); c.value = '/mode'; c.dispatchEvent(new Event('input')); return true; })(document.getElementById('cmd'))`);
+  const hint = await until(() => S(`(l => l.length === 1 && l[0].classList.contains('hint') ? l[0].textContent : null)([...document.querySelectorAll('#menu li')])`));
+  check('/mode shows one line pointing at Settings › AI, never /model', hint === 'Free or Paid is set in Settings › AI', hint);
+  await S(`(c => { c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })(document.getElementById('cmd'))`);
+  check('…and Enter opens Settings › AI without switching anything', !!await until(() => tabs.activeId() === SET && W(SET).getURL().endsWith('#ai')) && providers.mode() === 'free',
+    { active: tabs.activeId(), url: W(SET).getURL() });
+  r = await S(`run('/mode paid')`);
+  check('/mode paid switches nothing either', providers.mode() === 'free' && !!await until(() => S(`document.getElementById('cmd').placeholder === 'Free or Paid is set in Settings › AI' || document.getElementById('echo').textContent === 'Free or Paid is set in Settings › AI'`)));
+  await S(`dot.tabs.activate(${F})`); await loaded(F);
 
   for (const [id, b] of [['anthropic', '/anthropic/v1'], ['openrouter', '/openrouter/v1'], ['commandcode', '/cc/v1'], ['groq', '/groq/v1']]) {
     providers._setBase(id, { baseUrl: FB + b, ...(id === 'anthropic' ? { pricingUrl: FB + '/pricing' } : {}) });
@@ -69,7 +80,7 @@ module.exports = async function pass4(h) {
   check('recommended models are pinned on top', providers.modelsFor('anthropic', 'paid')[0].pinned === true);
 
   // pricing page lookup (refresh only): a ghost tab reads the fake pricing page, a cheap model extracts prices; its cost counts
-  await S(`run('/mode paid')`); await until(() => providers.mode() === 'paid');
+  await I(`dotInternal.ai.mode('paid')`); await until(() => providers.mode() === 'paid');
   const lookupUsd = () => usage.totals({ by: 'feature', id: 'price-lookup' }).usd;
   const lk0 = lookupUsd();
   r = await I(`dotInternal.ai.refreshModels('anthropic')`);
@@ -82,7 +93,7 @@ module.exports = async function pass4(h) {
   await I(`dotInternal.ai.refreshModels('anthropic')`);
   const pm2 = (providers.cache().anthropic.models || []).find(m => m.id === 'plain-model') || {};
   check('a hand-set price survives a refresh (manual)', r.ok && pm2.priceSource === 'manual' && pm2.inPrice === 9, pm2);
-  await S(`run('/mode free')`); await until(() => providers.mode() === 'free');
+  await I(`dotInternal.ai.mode('free')`); await until(() => providers.mode() === 'free');
 
   // routing per model family (mixed presets)
   check('routeFor: Claude models -> /messages, others -> /chat/completions', providers.routeFor('claude-haiku-5-5', 'commandcode') === 'anthropic'
@@ -102,6 +113,7 @@ module.exports = async function pass4(h) {
   check('web tabs never get the chat bridge', await W(F).executeJavaScript(`typeof dotChat === 'undefined'`));
   r = await invoke('chat:list', shell); check('chat channels refuse the shell', r.error === 'forbidden', r);
   r = await invoke('chat:list', W(F)); check('chat channels refuse a web tab', r.error === 'forbidden', r);
+  r = await invoke('chat:mode', dockWc(), { mode: 'paid' }); check('the chat reads Free/Paid but cannot switch it', r.error === 'forbidden' && providers.mode() === 'free', r);
 
   // Free mode: only free models, $0, ollama never the default, polite 429
   let cat = await D(`dotChat.ai.models()`);
@@ -120,7 +132,7 @@ module.exports = async function pass4(h) {
   check('Free mode refuses a paid model', r.ok === false && /free mode/.test(r.message || ''), r);
 
   // Paid: stream from the fake Anthropic server, per-message cost, opt-in page context
-  await D(`dotChat.ai.mode('paid')`); await until(() => providers.mode() === 'paid');
+  await I(`dotInternal.ai.mode('paid')`); await until(() => providers.mode() === 'paid');
   await D(`window.__deltas = []; dotChat.on('chat:delta', d => __deltas.push(d.text)); true`);
   await D(`(async () => { await dotChat.ai.setModel('anthropic', 'claude-haiku-5-5'); S.provider = ''; await loadModels(); return true; })()`);
   check('the picker follows the chosen model', await until(() => D(`S.provider === 'anthropic' && currentModel() === 'claude-haiku-5-5' && document.querySelector('#modelBtn').title === 'claude-haiku-5-5 · Anthropic'`)));
@@ -458,7 +470,7 @@ module.exports = async function pass4(h) {
   // ---------------- settings sections, mode back, clean up ----------------
   check('settings has every pass-4 section', await I(`['s-ai', 's-spending', 's-usage', 's-chat', 's-ghost', 's-vault', 's-import', 's-agents'].every(id => !!document.getElementById(id))`));
   r = await I(`dotInternal.mcp.list()`); check('outside agents list (settings)', r.ok && Array.isArray(r.agents), r);
-  await S(`run('/mode free')`); await until(() => providers.mode() === 'free');
+  await I(`dotInternal.ai.mode('free')`); await until(() => providers.mode() === 'free');
   check('pass 4 made no real network call from main', fetched.every(u => new URL(u).hostname === '127.0.0.1'), fetched.filter(u => new URL(u).hostname !== '127.0.0.1'));
   globalThis.fetch = realFetch;
   for (const id of ['anthropic', 'openrouter', 'commandcode', 'groq']) providers._setBase(id, null);

@@ -431,28 +431,32 @@ async function main() {
   r = await S(`dot.history.search('fixture')`);
   check('history: found by title substring', r.ok && r.items.some(i => i.url === BASE + '/' && i.title === 'Fixture'), r.items);
   r = await S(`dot.history.search('127.0.0.1')`);
-  check('history: more visits rank first', r.ok && r.items[0].url === BASE + '/' && r.items[0].count > r.items[1].count, r.items);
+  const frOf = u => (history.of(P0)._entries.get('home\n' + u) || {}).f || 0; // pass 5e: frecency (a bar visit counts 4, a link 1)
+  check('history: more frecent pages rank first (visits typed in the bar count more)', r.ok && r.items.length >= 2
+    && r.items.every((x, i) => !i || frOf(r.items[i - 1].url) >= frOf(x.url) - 0.01), r.items.map(x => [x.url, x.count, frOf(x.url)]));
   r = await S(`dot.omni.suggest(${JSON.stringify('127.0.0.1:' + PORT + '/ne')})`);
-  check('omnibox: typed address first, then the matching page', r.ok && r.items[0].kind === 'url' && r.items[0].url === BASE + '/ne'
-    && r.items.some(i => (i.kind === 'history' || i.kind === 'tab') && i.url === BASE + '/next'), r.items); // an open tab wins over its history row
+  check('omnibox: a typed path completes to the visited page, then the typed address', r.ok && r.items[0].complete === true && r.items[0].url.startsWith(BASE + '/next')
+    && r.items[1].kind === 'url' && r.items[1].url === BASE + '/ne' && r.items.some(i => i.url === BASE + '/next'), r.items);
   r = await S(`dot.omni.suggest('fixture')`);
-  check('omnibox: search first, then the open tab, no URL twice', r.ok && r.items[0].kind === 'search' && r.items.some(i => i.kind === 'tab' && i.tabId === F)
-    && new Set(r.items.map(i => i.url)).size === r.items.length, r.items);
+  check('omnibox: search first, the active tab as a plain row (never Switch to tab), no URL twice', r.ok && r.items[0].kind === 'search'
+    && !r.items.some(i => i.kind === 'tab' && i.tabId === tabs.activeId()) && r.items.some(i => i.url === BASE + '/') && new Set(r.items.map(i => i.url)).size === r.items.length, r.items);
   r = await S(`dot.omni.suggest('/time')`); check('omnibox: "/" text gives []', r.ok && r.items.length === 0, r);
   r = await S(`dot.omni.suggest('sk-ant-' + 'a'.repeat(30))`); check('omnibox: a key is never suggested', r.error === 'key-in-text', r);
   shell.focus();
   await S(`(a => { a.focus(); a.value = 'fixture'; a.dispatchEvent(new Event('input')); return true; })(document.querySelector('#cmd'))`);
   const kinds = await until(() => S(`(l => l.length ? l.map(n => n.dataset.kind) : null)([...document.querySelectorAll('#suggest li[data-kind]')])`));
-  check('omnibox list shows under the bar', !!kinds && kinds[0] === 'search' && kinds.includes('tab') && shellH() > 400, kinds);
+  check('omnibox list shows under the bar', !!kinds && kinds[0] === 'search' && kinds.length >= 2 && shellH() > 400, kinds);
   esc();
   check('Esc closes the suggestions and the overlay', await until(async () => await S(`document.querySelector('#suggest').hidden`) && shellH() === BAR_H));
   esc(); await S(`document.activeElement.blur(); true`);
   r = await S(`dot.omni.suggest('127.0')`);
   check('omnibox: text that starts a visited host completes to it, first', r.ok && !!r.items[0] && r.items[0].complete === true && r.items[0].url === BASE + '/', r.items);
   shell.focus();
-  await S(`(a => { a.focus(); a.value = '127.0'; a.dispatchEvent(new Event('input')); return true; })(document.querySelector('#cmd'))`);
-  check('the bar highlights the completion, so Enter opens that site', !!await until(() => S(`(l => !!l && l.dataset.kind === 'url'
-    && l.getAttribute('aria-selected') === 'true' && l.querySelector('.u').textContent === ${JSON.stringify(BASE + '/')})(document.querySelector('#suggest li'))`)));
+  await S(`(a => { a.focus(); a.value = '127.0'; a.dispatchEvent(new InputEvent('input', { inputType: 'insertText' })); return true; })(document.querySelector('#cmd'))`);
+  const host0 = BASE.replace('http://', '');
+  check('the bar completes the site inline and highlights it, so Enter opens that site', !!await until(() => S(`(l => !!l && l.dataset.kind === 'url'
+    && l.getAttribute('aria-selected') === 'true' && l.querySelector('.u').textContent === ${JSON.stringify(host0)}
+    && (c => c.value === ${JSON.stringify(host0)} && c.selectionStart === 5 && c.selectionEnd === c.value.length)(document.querySelector('#cmd')))(document.querySelector('#suggest li'))`)));
   esc(); esc(); await S(`document.activeElement.blur(); true`);
   await until(() => shellH() === BAR_H);
   r = await S(`dot.history.delete(${JSON.stringify(BASE + '/next')})`);
@@ -823,6 +827,7 @@ async function main() {
   try { await require(APP + '/test/e2e5c.js')({S,shell,check,until,sleep,tabs,agent,W,loaded,P0,PB,mainExports,invoke,card,answerCard,BASE}); } catch(e) {check('pass 5c checks ran to the end',false,e.stack);}
   // ======================= pass 5d (ARCHITECTURE.md 22): the one bar, the chat model button, the key import =======================
   try { await require(APP + '/test/e2e5d.js')({ S, shell, check, until, sleep, tabs, W, loaded, P0, mainExports, card, answerCard, BASE, esc, visible, app }); } catch (e) { check('pass 5d checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2e5e.js')({ S, shell, check, until, sleep, tabs, W, loaded, P0, PB, BASE, esc, visible }); } catch (e) { check('pass 5e checks ran to the end', false, e.stack); }
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}
@@ -903,7 +908,7 @@ async function main() {
     const shot = await child(['.', '--shot', shotDir], {}, 320000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 61 PNGs', shot.code === 0 && out && out.ok && out.files.length === 61 && pngs.length === 61
+    check('--shot exits 0 with 62 PNGs', shot.code === 0 && out && out.ok && out.files.length === 62 && pngs.length === 62
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

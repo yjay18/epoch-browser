@@ -18,7 +18,7 @@ const words = require('./pages/spend-words');   // money words shared with the b
 const NO_KEY_MESSAGE = 'no API key · type /key to add one';
 const NO_MODEL_MESSAGE = 'no model set · /model openai <model>';
 const NO_BASE_MESSAGE = 'no base URL set · /model openai, openrouter or ollama';
-const FREE_NO_KEY = 'free mode · add a free key (Gemini, Groq, Cerebras, Mistral or OpenRouter) in settings, or /mode paid';
+const FREE_NO_KEY = 'free mode · add a free key (Gemini, Groq, Cerebras, Mistral or OpenRouter) in Settings › AI, or switch to Paid there';
 const NO_PAGE = { ok: false, error: 'no-page', message: 'open a web page first' };
 const MODELS = { default: 'claude-sonnet-5-5', cheap: 'claude-haiku-5-5' };
 // /do's step cap and check-ins count model calls (pass 4.6; settings 'agent'). The cap pauses the task, never ends it.

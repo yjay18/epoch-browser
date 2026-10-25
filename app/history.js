@@ -1,13 +1,25 @@
-// Browsing history (per profile, per space) and omnibox suggestions. No Electron at the top level.
-// OWNER: NAV builder; PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 14.3 and 17.9. File: <profile>/history.json.
+// Browsing history (per profile, per space) and the address bar's suggestions. No Electron at the top level.
+// OWNER: NAV builder; PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 14.3, 17.9 and 23. File: <profile>/history.json.
 const path = require('node:path');
 const store = require('./store');
 const profiles = require('./profiles');
 
-const MAX_ENTRIES = 20000;
+const MAX_ENTRIES = 50000;
+const MAX_FILE = 64 * 1024 * 1024; // 50 000 long URLs; past store's 16 MB default a full history would be set aside as .bad
 const MAX_URL = 2048;
 const MAX_TITLE = 300;
 const SAVE_DELAY_MS = 2000;
+
+// Frecency: every visit adds its weight, and the sum halves each month (one decayed number per page, no visit log).
+const DAY = 86400000;
+const HALF_LIFE = 30 * DAY;
+const TYPED = 4, LINK = 1, BOOKMARKED = 4; // a visit typed or picked in the bar, a link click, a bookmark
+const F_CAP = 1 / (1 - 2 ** (-DAY / HALF_LIFE)); // about 44: daily visits level off here, so a bare count never exceeds it
+const TYPED_WINDOW = 30000; // a bar navigation's page has this long to commit
+const ROWS = 8, PER_HOST = 3, KEEP = 64;
+const decay = (f, ms) => f * 2 ** (-Math.max(0, ms) / HALF_LIFE);
+const round = f => Math.round(f * 1000) / 1000;
+const estimate = count => Math.min(count, F_CAP); // a visit count without its times (older files, imports)
 
 // An API key typed or pasted as text (sk-ant-, sk-proj-, sk-or-v1-, gsk_, xai-, AIza…, pplx-, fw_, hf_). main.js guards
 // IPC text with it, and history never keeps a URL that holds one (a key typed into the address bar became a search).
@@ -16,6 +28,8 @@ const keyIn = url => { try { return KEYISH.test(decodeURIComponent(url)); } catc
 const keyOf = (space, url) => space + '\n' + url;
 const parse = s => { try { return new URL(s); } catch { return null; } };
 const isSpaceName = s => typeof s === 'string' && s.length > 0 && s.length <= 64;
+const noScheme = u => u.replace(/^https?:\/\//i, '');
+const noWww = h => h.replace(/^www\./i, '');
 
 /** http(s) URL without its #hash, at most MAX_URL chars, else null. */
 function clean(url) {
@@ -31,6 +45,55 @@ function realTitle(title, url) {
 }
 const hostOf = url => parse(url).host;
 
+// ---- matching (pure) ----
+// The in-memory index: per page or bookmark object, its lower-case haystack "url-without-scheme title". Rebuilt when
+// the object's url or title changed. No space in a URL, so a one-word prefix test on the haystack is a URL prefix test.
+// It also keeps the host (with port) and whether the URL is a site's home page: 50 000 URL parses take longer than a frame.
+const IDX = Symbol('index'); // a symbol key: JSON.stringify and IPC cloning skip it, and it reads faster than a WeakMap
+function indexOf(o) {
+  let x = o[IDX];
+  if (!x || x.url !== o.url || x.title !== o.title) {
+    const bare = noScheme(o.url).toLowerCase(), end = bare.search(/[/?#]|$/);
+    x = o[IDX] = { url: o.url, title: o.title, hay: bare + ' ' + String(o.title).toLowerCase(), host: bare.slice(0, end), home: bare.length === end + 1 && bare[end] === '/' };
+  }
+  return x;
+}
+const hayOf = o => indexOf(o).hay;
+const WORDCH = /[\p{L}\p{N}]/u;
+/** The query: lower-case words; lead = the one word without scheme or www. (null for several words). */
+function queryOf(text) {
+  const words = String(text).trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const lead = words.length === 1 ? noWww(noScheme(words[0])) || null : null;
+  return { words, lead };
+}
+/** 3 = the host (with or without www.) or the URL starts with the text; 2 = every word starts a word; 1 = every word is in it; 0 = no match. */
+function tierOf(hay, { words, lead }) {
+  if (lead && (hay.startsWith(lead) || (hay.startsWith('www.') && hay.startsWith(lead, 4)))) return 3;
+  let tier = 2;
+  for (const w of words) {
+    let i = hay.indexOf(w);
+    if (i < 0) return 0;
+    while (i > 0 && WORDCH.test(hay[i - 1])) i = hay.indexOf(w, i + 1);
+    if (i < 0) tier = 1;
+  }
+  return words.length ? tier : 0;
+}
+const better = (a, b) => b.tier - a.tier || b.fr - a.fr || b.last - a.last; // < 0: a ranks first
+/** Keep the best `n` of a stream, best first (no full sort of 50 000 matches). */
+function keep(top, item, n) {
+  if (top.length === n && better(item, top[n - 1]) >= 0) return;
+  let i = top.length;
+  while (i > 0 && better(item, top[i - 1]) < 0) i--;
+  top.splice(i, 0, item);
+  if (top.length > n) top.pop();
+}
+/** The text a page completes the typed word to: its URL as typed (with or without scheme or www.), case kept. */
+function formFor(url, typed, hostOnly) {
+  const u = parse(url), full = hostOnly ? u.protocol + '//' + u.host : url.replace(/^([^:]+:\/\/[^/?#]+)\/$/, '$1');
+  for (const f of [full, noScheme(full), noWww(noScheme(full))]) if (f.toLowerCase().startsWith(typed)) return f;
+  return null;
+}
+
 /**
  * One profile's history (17.2): <c.userData>/history.json, or memory only without a folder.
  * @typedef {{url:string, title:string, last:number, count:number, space:string}} Entry  (space: the space id)
@@ -41,6 +104,7 @@ function create(c = {}) {
   /** @type {Map<string, Entry>} space + '\n' + url -> entry; Map order = least recent first */
   const entries = new Map();
   const lastByTab = new Map(); // tabId -> last recorded URL (no hash), for in-page visits
+  const typedTabs = new Map(); // tabId -> when the bar sent it somewhere (markTyped)
   let timer = null;
 
   function save(now) {
@@ -56,7 +120,7 @@ function create(c = {}) {
   function load() {
     entries.clear();
     if (!file) return;
-    const data = store.readJson(file);
+    const data = store.readJson(file, MAX_FILE);
     const list = data && data.v === 1 && Array.isArray(data.entries) ? data.entries : [];
     const good = [];
     for (const e of list) {
@@ -64,22 +128,30 @@ function create(c = {}) {
       const url = clean(e.url);
       if (!url || url !== e.url || !isSpaceName(e.space) || typeof e.title !== 'string'
         || !Number.isFinite(e.last) || e.last < 0 || !Number.isInteger(e.count) || e.count < 1) continue;
-      good.push({ url, title: e.title.slice(0, MAX_TITLE) || hostOf(url), last: e.last, count: e.count, space: e.space });
+      const f = Number.isFinite(e.f) && e.f >= 0 ? Math.min(e.f, 1e6) : estimate(e.count); // files before frecency: from the count
+      good.push({ url, title: e.title.slice(0, MAX_TITLE) || hostOf(url), last: e.last, count: e.count, space: e.space, f });
     }
     good.sort((a, b) => a.last - b.last);
-    for (const e of good.slice(-MAX_ENTRIES)) entries.set(keyOf(e.space, e.url), e);
+    for (const e of good.slice(-MAX_ENTRIES)) { entries.set(keyOf(e.space, e.url), e); hayOf(e); }
   }
+
+  /** The bar is about to navigate this tab (nav:go): its next page counts as typed. */
+  function markTyped(tabId) { typedTabs.set(tabId, Date.now()); }
 
   /** A main-frame visit (tabs.js onVisit). Only http(s) URLs are kept; an in-page visit counts only when the URL (no hash) changed. */
   function add({ tabId, space, url, title: t, inPage } = {}) {
+    const at = inPage ? undefined : typedTabs.get(tabId);
+    if (!inPage) typedTabs.delete(tabId);
     const u = clean(url);
     if (!u || !isSpaceName(space) || keyIn(u)) { lastByTab.delete(tabId); return; }
     if (inPage && lastByTab.get(tabId) === u) return;
     lastByTab.set(tabId, u);
-    const k = keyOf(space, u), e = entries.get(k) || { url: u, title: '', last: 0, count: 0, space };
+    const k = keyOf(space, u), e = entries.get(k) || { url: u, title: '', last: 0, count: 0, space, f: 0 };
+    const now = Date.now();
     entries.delete(k); // re-insert: the Map stays ordered least recent first
+    e.f = round(decay(e.f, now - e.last) + (at !== undefined && now - at < TYPED_WINDOW ? TYPED : LINK));
     e.count++;
-    e.last = Date.now();
+    e.last = now;
     e.title = realTitle(t, u) || e.title || hostOf(u);
     entries.set(k, e);
     if (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value);
@@ -87,8 +159,9 @@ function create(c = {}) {
   }
 
   /**
-   * Import visits from another browser: their own last-visit time and count. A page already in Dot's history keeps the
-   * larger count and the later time (importing twice changes nothing). @returns {{added:number, merged:number, skipped:number}}
+   * Import visits from another browser: their own last-visit time and count (as link visits). A page already in Dot's
+   * history keeps the larger count, the later time and the larger frecency (importing twice changes nothing).
+   * @returns {{added:number, merged:number, skipped:number}}
    */
   function importMany(list, space) {
     let added = 0, merged = 0, skipped = 0;
@@ -99,8 +172,11 @@ function create(c = {}) {
       const last = Number.isFinite(h.last) && h.last > 0 ? Math.min(h.last, Date.now()) : Date.now();
       const count = Number.isInteger(h.count) && h.count > 0 ? Math.min(h.count, 1e6) : 1;
       const k = keyOf(space, u), e = entries.get(k);
-      if (e) { e.count = Math.max(e.count, count); e.last = Math.max(e.last, last); e.title = e.title || realTitle(h.title, u) || hostOf(u); merged++; }
-      else { entries.set(k, { url: u, title: realTitle(h.title, u) || hostOf(u), last, count, space }); added++; }
+      if (e) {
+        const at = Math.max(e.last, last);
+        e.f = round(Math.max(decay(e.f, at - e.last), decay(estimate(count), at - last)));
+        e.count = Math.max(e.count, count); e.last = at; e.title = e.title || realTitle(h.title, u) || hostOf(u); merged++;
+      } else { entries.set(k, { url: u, title: realTitle(h.title, u) || hostOf(u), last, count, space, f: round(estimate(count)) }); added++; }
     }
     // keep the Map least recent first, at most MAX_ENTRIES
     const all = [...entries.values()].sort((a, b) => a.last - b.last).slice(-MAX_ENTRIES);
@@ -116,37 +192,104 @@ function create(c = {}) {
     if (real && real !== e.title) { e.title = real; save(false); }
   }
 
-  /** @returns {{url:string,title:string,last:number,count:number}[]} */
-  function search(text, { space, limit = 50 } = {}) {
-    const q = typeof text === 'string' ? text.trim().toLowerCase() : '';
-    const n = Math.max(1, Math.min(200, Number.isInteger(limit) ? limit : 50));
-    const mine = [...entries.values()].filter(e => space === undefined || e.space === space);
-    let hits;
-    if (!q) hits = mine.sort((a, b) => b.last - a.last);
-    else {
-      hits = [];
-      for (const e of mine) {
-        const url = e.url.toLowerCase(), prefix = url.replace(/^https?:\/\//, '').replace(/^www\./, '').startsWith(q);
-        if (prefix || url.includes(q) || e.title.toLowerCase().includes(q)) hits.push({ e, score: (prefix ? 2 : 1) * (1 + Math.log2(e.count)) });
+  /** Frecency now: the decayed visits, plus a bookmark's weight. */
+  const frOf = (e, now, marked) => decay(e.f, now - e.last) + (marked ? BOOKMARKED : 0);
+
+  /**
+   * One pass over the space's pages and bookmarks: the best KEEP matches (tier, then frecency) and the inline completion.
+   * marks: the space's bookmarks [{url, title, at}]. @returns {{top: object[], complete: object|null}}
+   */
+  function rank(text, { space, marks = [], limit = KEEP } = {}) {
+    const q = queryOf(text), now = Date.now(), top = [], byUrl = new Map();
+    for (const b of marks) if (b && typeof b.url === 'string') byUrl.set(b.url, b);
+    const typed = q.lead ? q.words[0] : null, hostOnly = typed !== null && !/[/?#]/.test(noScheme(typed));
+    const hosts = new Map(); // completing a host: host -> {score, best, root, form}
+    let page = null;         // completing a URL: the best page whose URL starts with the text
+    const consider = (o, tier, fr, last, kind, title) => {
+      const item = { url: o.url, title, kind, tier, fr, last, o };
+      keep(top, item, limit);
+      if (tier !== 3 || typed === null) return;
+      if (!hostOnly) {
+        const form = (!page || fr > page.fr) && formFor(o.url, typed, false);
+        if (form) page = { ...item, form };
+        return;
       }
-      hits = hits.sort((a, b) => b.score - a.score || b.e.last - a.e.last).map(h => h.e);
+      const { host, home } = indexOf(o), h = hosts.get(host) || { score: 0, best: null, root: null, form: undefined };
+      if (h.form === undefined) h.form = formFor(o.url, typed, true);
+      if (!h.form) return hosts.set(host, h);
+      h.score += fr;
+      if (!h.best || fr > h.best.fr) h.best = item;
+      if (home) h.root = item;
+      hosts.set(host, h);
+    };
+    const shown = new Set(); // bookmarked pages already matched by their history entry
+    for (const e of entries.values()) {
+      if (space !== undefined && e.space !== space) continue;
+      const tier = tierOf(hayOf(e), q);
+      if (!tier) continue;
+      const b = byUrl.get(e.url);
+      if (b) shown.add(e.url);
+      consider(e, tier, frOf(e, now, b), e.last, b ? 'bookmark' : 'history', b ? b.title : e.title);
     }
-    return hits.slice(0, n).map(({ url, title: t, last, count }) => ({ url, title: t, last, count }));
+    for (const b of byUrl.values()) { // matched by the bookmark's own title, or never visited
+      const tier = shown.has(b.url) ? 0 : tierOf(hayOf(b), q), e = tier && space !== undefined && entries.get(keyOf(space, b.url));
+      if (tier) consider(b, tier, e ? frOf(e, now, true) : BOOKMARKED, e ? e.last : Number(b.at) || 0, 'bookmark', b.title);
+    }
+    let complete = null;
+    if (page) complete = { kind: 'url', title: page.title, url: page.url, complete: true, inline: page.form };
+    else {
+      let site = null;
+      for (const h of hosts.values()) if (h.form && (!site || h.score > site.score)) site = h;
+      if (site) {
+        const u = parse(site.best.url);
+        complete = { kind: 'url', title: site.root ? site.root.title : u.host, url: u.origin + '/', complete: true, inline: site.form };
+      }
+    }
+    return { top, complete };
   }
 
-  /** @returns {{kind:'url'|'search'|'tab'|'history', title:string, url:string, tabId?:number}[]} at most 8, no URL twice */
-  function suggest(text, { space, tabs: open = [], bookmarks = [] } = {}) {
-    const s = typeof text === 'string' ? text.trim() : '';
-    if (!s || s.startsWith('/') || s.length > 200) return [];
-    const tabs = tabsOf(P) || require('./tabs'), out = [], seen = new Set(); // this profile's search engine
-    const push = item => { if (out.length < 8 && !seen.has(item.url)) { seen.add(item.url); out.push(item); } };
-    // Inline completion: text that starts a visited host (scheme and www. ignored) comes first, marked `complete`, and the
-    // shell highlights it so Enter opens that site: "git" -> github.com, "en.wiki" -> en.wikipedia.org, not a search.
-    const bare = s.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '');
-    if (/^[a-z0-9-]+(\.[a-z0-9-]*)*$/.test(bare)) {
-      const site = search(bare, { space, limit: 50 }).map(h => parse(h.url)).find(u => u.host.replace(/^www\./, '').startsWith(bare));
-      if (site) push({ kind: 'url', title: site.host, url: site.origin + '/', complete: true });
+  /** @returns {{url:string,title:string,last:number,count:number}[]} empty text: most recent first; else best match first */
+  function search(text, { space, limit = 50 } = {}) {
+    const q = typeof text === 'string' ? text.trim() : '';
+    const n = Math.max(1, Math.min(200, Number.isInteger(limit) ? limit : 50));
+    const mine = q ? [] : [...entries.values()].filter(e => space === undefined || e.space === space);
+    const hits = q ? rank(q, { space, limit: n }).top.map(h => h.o) : mine.sort((a, b) => b.last - a.last).slice(0, n);
+    return hits.map(({ url, title: t, last, count }) => ({ url, title: t, last, count }));
+  }
+
+  /** The empty bar's quick picks: the space's most frecent sites, each as its home page when visited, else its best page. */
+  function topSites({ space, marks = [] } = {}) {
+    const now = Date.now(), marked = new Set(marks.map(b => b && b.url)), hosts = new Map();
+    for (const e of entries.values()) {
+      if (e.space !== space) continue;
+      const fr = frOf(e, now, marked.has(e.url)), { host, home } = indexOf(e), h = hosts.get(host) || { score: 0, best: null, root: null };
+      h.score += fr;
+      if (!h.best || fr > h.best.fr) h.best = { e, fr };
+      if (home) h.root = e;
+      hosts.set(host, h);
     }
+    return [...hosts.values()].sort((a, b) => b.score - a.score).slice(0, ROWS)
+      .map(h => { const e = h.root || h.best.e; return { kind: 'history', title: e.title, url: e.url }; });
+  }
+
+  /**
+   * The bar's list, at most 8 rows, no URL twice: the inline completion (complete, inline) when the text starts a visited
+   * host or URL; the typed address or a search; open tabs (never the active one) as Switch to tab; then bookmarks and
+   * history by match tier and frecency, at most 3 rows per site while others wait. Empty text: topSites. '/' or > 200: [].
+   * @returns {{kind:'url'|'search'|'tab'|'bookmark'|'history', title:string, url:string, tabId?:number, complete?:true, inline?:string}[]}
+   */
+  function suggest(text, { space, tabs: open = [], active = null, marks = [] } = {}) {
+    const s = typeof text === 'string' ? text.trim() : '';
+    if (!s) return space === undefined ? [] : topSites({ space, marks });
+    if (s.startsWith('/') || s.length > 200) return [];
+    const tabs = tabsOf(P) || require('./tabs'), out = [], seen = new Set(), perHost = new Map();
+    const push = item => {
+      if (out.length >= ROWS || seen.has(item.url)) return;
+      seen.add(item.url); out.push(item);
+      const h = parse(item.url)?.host; if (h) perHost.set(h, (perHost.get(h) || 0) + 1);
+    };
+    const { top, complete } = rank(s, { space, marks });
+    if (complete) push(complete); // only ever for one word
     const n = tabs.normalizeInput(s);
     if (n.ok) {
       // the engine template is private to tabs.js: a search for s is the probe's search URL with s swapped in
@@ -154,14 +297,21 @@ function create(c = {}) {
       const { HOME_LABEL, SETTINGS_LABEL } = require('./tabs');
       if (n.home) push({ kind: 'url', title: HOME_LABEL, url: HOME_LABEL });
       else if (n.internal) push({ kind: 'url', title: SETTINGS_LABEL, url: SETTINGS_LABEL });
-      else if (n.url === searchUrl) push({ kind: 'search', title: `search “${s}”`, url: n.url });
+      else if (n.url === searchUrl) push({ kind: 'search', title: `Search “${s}”`, url: n.url });
       else push({ kind: 'url', title: n.url, url: n.url });
     }
-    const q = s.toLowerCase();
-    open.filter(t => t && (String(t.title).toLowerCase().includes(q) || String(t.url).toLowerCase().includes(q))).slice(0, 3)
-      .forEach(t => push({ kind: 'tab', title: String(t.title), url: String(t.url), tabId: t.id }));
-    for (const b of bookmarks) push({ kind: 'bookmark', title: String(b.title), url: String(b.url) }); // pass 4: bookmarks.suggest, before history
-    for (const h of search(s, { space, limit: 16 })) push({ kind: 'history', title: h.title, url: h.url });
+    const q = queryOf(s), now = Date.now();
+    const frUrl = url => { const e = entries.get(keyOf(space, clean(url) || '')); return e ? frOf(e, now) : 0; };
+    open.filter(t => t && t.id !== active && typeof t.url === 'string')
+      .map(t => ({ t, tier: tierOf(noScheme(t.url).toLowerCase() + ' ' + String(t.title).toLowerCase(), q), fr: frUrl(t.url), last: 0 }))
+      .filter(x => x.tier).sort(better).slice(0, 3)
+      .forEach(({ t }) => push({ kind: 'tab', title: String(t.title), url: String(t.url), tabId: t.id }));
+    const rest = [];
+    for (const h of top) {
+      const host = parse(h.url).host;
+      if ((perHost.get(host) || 0) < PER_HOST) push({ kind: h.kind, title: h.title, url: h.url }); else rest.push(h);
+    }
+    for (const h of rest) push({ kind: h.kind, title: h.title, url: h.url }); // room left: the same sites' other pages
     return out;
   }
 
@@ -183,7 +333,7 @@ function create(c = {}) {
   function flush() { if (timer) save(true); }
 
   load();
-  const inst = { profile: P, add, importMany, title, search, suggest, remove, clear, flush,
+  const inst = { profile: P, add, markTyped, importMany, title, search, suggest, topSites, remove, clear, flush,
     dispose() { flush(); clearTimeout(timer); live.delete(inst); }, _entries: entries };
   live.add(inst);
   return inst;
@@ -235,7 +385,7 @@ function register(ctx) {
     const m = tabsOf(profile);
     if (!m) return { ok: true, items: [] };
     const l = m.list();
-    return { ok: true, items: of(profile).suggest(q, { space: l.space, tabs: l.tabs, bookmarks: require('./bookmarks').of(profile).suggest(q, { space: l.space, limit: 3 }) }) };
+    return { ok: true, items: of(profile).suggest(q, { space: l.space, tabs: l.tabs, active: l.activeId, marks: require('./bookmarks').of(profile).list(l.space) }) };
   });
 }
 
@@ -285,8 +435,8 @@ if (require.main === module) {
     const tabsMod = require('./tabs');
     const sg = suggest('exa', { space: 'home', tabs: [{ id: 9, title: 'Exam notes', url: 'https://notes.app/1' }] });
     assert.deepStrictEqual(sg.map(x => x.kind), ['url', 'search', 'tab', 'history', 'history', 'history']);
-    assert.deepStrictEqual(sg[0], { kind: 'url', title: 'www.example.com', url: 'https://www.example.com/', complete: true }); // a visited host completes
-    assert.strictEqual(sg[1].url, tabsMod.SEARCH_URL + 'exa'); assert.strictEqual(sg[1].title, 'search “exa”'); assert.strictEqual(sg[2].tabId, 9);
+    assert.deepStrictEqual(sg[0], { kind: 'url', title: 'www.example.com', url: 'https://www.example.com/', complete: true, inline: 'example.com' }); // a visited host completes
+    assert.strictEqual(sg[1].url, tabsMod.SEARCH_URL + 'exa'); assert.strictEqual(sg[1].title, 'Search “exa”'); assert.strictEqual(sg[2].tabId, 9);
     assert.strictEqual(suggest('docs.exa', { space: 'home' })[0].url, 'https://docs.example.org/');
     assert.strictEqual(suggest('wor', { space: 'home' })[0].kind, 'search', 'another space\'s history never completes');
     assert.strictEqual(suggest('kumquat', { space: 'home' })[0].kind, 'search');
@@ -298,7 +448,8 @@ if (require.main === module) {
     assert.strictEqual(suggest('$& x', {})[0].url, 'https://kagi.com/search?q=' + encodeURIComponent('$& x'));
     assert.ok(tabsMod.setSearchTemplate(tabsMod.SEARCH_URL + '%s'));
     assert.deepStrictEqual(suggest('javascript:alert(1)', {}), []);
-    for (const t of ['/time dusk', 'x'.repeat(201), '', '   ']) assert.deepStrictEqual(suggest(t, { space: 'home' }), [], t);
+    for (const t of ['/time dusk', 'x'.repeat(201)]) assert.deepStrictEqual(suggest(t, { space: 'home' }), [], t);
+    assert.deepStrictEqual(suggest('   ', {}), [], 'no space, no quick picks');
     assert.ok(suggest('e', { space: 'home', tabs: Array.from({ length: 9 }, (_, i) => ({ id: i + 1, title: 'e' + i, url: 'https://e.com/' + i })) }).length <= 8);
     // persistence: debounced write, flush writes now, mode 0600, bad entries dropped on load
     flush();
@@ -333,6 +484,66 @@ if (require.main === module) {
     got = Object.fromEntries(search('', { space: 'home' }).map(e => [e.url, e]));
     assert.deepStrictEqual([got['https://imported.test/a'].count, got['https://known.test/'].count], [7, 3], 'importing twice doubles nothing');
     clear();
+    // frecency, matching, completion, grouping, tabs, bookmarks, quick picks (pass 5e; a memory-only instance)
+    {
+      const R = create({}), sp = { space: 'home' }, at = (r, i = 0) => r[i] && r[i].url, urls = r => r.map(x => x.url);
+      const visit = (url, n = 1, typed = false) => { for (let i = 0; i < n; i++) { if (typed) R.markTyped(7); R.add({ tabId: 7, space: 'home', url, title: '' }); } };
+      visit('https://alpha.test/page', 3); visit('https://beta.test/page', 1); visit('https://gamma.test/page', 1, true);
+      R.importMany([{ url: 'https://delta.test/page', title: 'Delta', count: 10, last: Date.now() - 120 * DAY }], 'home');
+      const pages = () => urls(R.suggest('page', sp).filter(x => x.kind !== 'search'));
+      assert.deepStrictEqual(pages(), ['https://gamma.test/page', 'https://alpha.test/page', 'https://beta.test/page', 'https://delta.test/page'],
+        'typed beats clicked, more visits beat fewer, 10 visits four months ago fade below 1 today');
+      assert.ok(R._entries.get(keyOf('home', 'https://delta.test/page')).f === 10, 'an import counts its visits, capped');
+      // host prefix (with or without www. and scheme) completes in the bar; then word starts; then substrings
+      visit('https://www.github.test/x', 2);
+      assert.deepStrictEqual(R.suggest('alp', sp)[0], { kind: 'url', title: 'alpha.test', url: 'https://alpha.test/', complete: true, inline: 'alpha.test' });
+      assert.strictEqual(R.suggest('git', sp)[0].inline, 'github.test');
+      assert.strictEqual(R.suggest('WWW.Git', sp)[0].inline, 'www.github.test');
+      assert.strictEqual(R.suggest('https://www.gi', sp)[0].inline, 'https://www.github.test');
+      assert.deepStrictEqual([R.suggest('alpha.test/pa', sp)[0].url, R.suggest('alpha.test/pa', sp)[0].inline], ['https://alpha.test/page', 'alpha.test/page'], 'a typed path completes to the page');
+      assert.ok(!R.suggest('alp page', sp).some(x => x.complete), 'never with spaces');
+      assert.ok(!R.suggest('page', sp).some(x => x.complete), 'a word inside the URL never completes');
+      assert.deepStrictEqual(urls(R.suggest('alpha page', sp).filter(x => x.kind === 'history')), ['https://alpha.test/page'], 'every word must match');
+      assert.deepStrictEqual(R.suggest('alpha zzz', sp).filter(x => x.kind === 'history'), []);
+      visit('https://pagemaker.test/', 1); visit('https://x.test/mypage', 9);
+      assert.deepStrictEqual(pages()[0], 'https://pagemaker.test/', 'a host prefix ranks first');
+      assert.strictEqual(pages().at(-1), 'https://x.test/mypage', 'a substring ranks after word starts, however often visited');
+      // bookmarks: boosted, titled, and found when never visited; open tabs: Switch to tab, never the active one
+      const marks = [{ url: 'https://beta.test/page', title: 'Beta saved', at: 1 }, { url: 'https://zeta.test/page', title: 'Zeta', at: 2 }];
+      const bm = R.suggest('page', { ...sp, marks }).filter(x => x.kind === 'bookmark');
+      assert.deepStrictEqual(bm.map(x => [x.url, x.title]), [['https://beta.test/page', 'Beta saved'], ['https://zeta.test/page', 'Zeta']]);
+      assert.strictEqual(urls(R.suggest('page', { ...sp, marks }).filter(x => x.kind !== 'search'))[1], 'https://beta.test/page', 'a bookmark outranks typed and clicked pages');
+      const open = [{ id: 1, url: 'https://alpha.test/page', title: 'Alpha' }, { id: 2, url: 'https://beta.test/page', title: 'Beta' }];
+      const withTabs = R.suggest('page', { ...sp, tabs: open, active: 1 });
+      assert.deepStrictEqual(withTabs.filter(x => x.kind === 'tab').map(x => x.tabId), [2]);
+      assert.ok(withTabs.some(x => x.kind === 'history' && x.url === 'https://alpha.test/page'), 'the active tab stays a plain row');
+      // grouping: at most 3 rows per site while other sites wait
+      const G = create({}), gv = (url, n) => { for (let i = 0; i < n; i++) G.add({ tabId: 1, space: 'home', url }); };
+      for (let i = 1; i <= 6; i++) gv('https://many.test/a' + i, 3);
+      gv('https://few.test/a', 1);
+      const g = urls(G.suggest('a', sp).filter(x => x.kind === 'history'));
+      assert.strictEqual(g.length, 7); assert.strictEqual(g[3], 'https://few.test/a', 'the fourth row goes to another site'); assert.ok(g.slice(4).every(u => u.startsWith('https://many.test/')), 'then the rest');
+      // quick picks for the empty bar: the most frecent sites, their home page when visited, one row per site
+      visit('https://alpha.test/', 1);
+      const tops = R.suggest('', sp);
+      assert.deepStrictEqual(tops.slice(0, 2).map(x => x.url), ['https://x.test/mypage', 'https://alpha.test/'], 'by site, the home page when known');
+      assert.ok(tops.length <= 8 && new Set(tops.map(x => new URL(x.url).host)).size === tops.length && tops.every(x => x.kind === 'history'));
+      assert.deepStrictEqual(R.suggest('', { space: 'work' }), []);
+      // a file from before frecency: f comes from the count
+      const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-history-old-'));
+      fs.writeFileSync(path.join(legacyDir, 'history.json'), JSON.stringify({ v: 1, entries: [{ url: 'https://old.test/', title: 'Old', last: Date.now(), count: 500, space: 'home' }, { url: 'https://new.test/', title: 'New', last: Date.now(), count: 2, space: 'home', f: 1.5 }] }));
+      const L = create({ userData: legacyDir });
+      assert.deepStrictEqual([...L._entries.values()].map(e => e.f), [F_CAP, 1.5]);
+      L.dispose(); fs.rmSync(legacyDir, { recursive: true, force: true });
+      // speed: 50 000 pages, each query well inside one 16 ms frame (best of five; the index is built once)
+      const B = create({}), now = Date.now(), big = [];
+      for (let i = 0; i < 50000; i++) big.push({ url: `https://site${i % 4000}.example${i % 7}.com/section/${i}/article-${i}?ref=${i % 13}`, title: `Article ${i} about topic ${i % 97} and more`, count: 1 + (i % 9), last: now - (i % 365) * DAY });
+      assert.strictEqual(B.importMany(big, 'home').added, 50000);
+      const marks5k = big.slice(0, 5000).map((b, i) => ({ url: b.url, title: b.title, at: i }));
+      const timed = q => { const t = []; for (let i = 0; i < 6; i++) { const t0 = performance.now(); B.suggest(q, { space: 'home', marks: marks5k }); t.push(performance.now() - t0); } return Math.min(...t.slice(1)); };
+      for (const q of ['e', 'site12', 'topic 42', 'article-49', 'zzzz', '']) { const ms = timed(q); if (process.env.DOT_TIMES) console.log(JSON.stringify(q), ms.toFixed(2)); assert.ok(ms < 16, `${JSON.stringify(q)} took ${ms.toFixed(1)} ms over 50 000 pages`); }
+      for (const x of [R, G, B]) x.dispose();
+    }
     // a corrupt file is moved aside and history starts empty
     fs.writeFileSync(f, '{nope');
     init(dir);
@@ -340,7 +551,7 @@ if (require.main === module) {
     // IPC payload rules (fake ctx): each handler reads the sender's profile only
     const h = {};
     Object.assign(tabsMod, { of: () => tabsMod, currentSpace: () => 'home', list: () => ({ space: 'home', tabs: [] }) });
-    require('./bookmarks').of = () => ({ suggest: () => [] });
+    require('./bookmarks').of = () => ({ list: () => [] });
     register({ userData: dir, handle: (ch, fn) => { h[ch] = fn; } });
     H.dispose(); H = of(PA);
     const A = { profile: PA }, B = { profile: PB };

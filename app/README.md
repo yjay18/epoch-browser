@@ -195,20 +195,30 @@ page content, and never the settings page. If the file is missing or damaged, th
 
 ## Browsing
 
-- **Address suggestions.** While you type in the bar (Search mode), a list hangs below it: what you typed (as an
-  address or a search), up to three open tabs that match, then pages from this space's history. When what you type
-  starts a site you have visited (`git` → github.com), that site comes first and is already highlighted, so Enter
-  goes there; ↑ un-highlights it to search for the words instead. ↑ ↓ pick one, Enter opens it, Esc puts the
-  address back and leaves the bar (so does clicking away). Text starting with `/` lists commands instead. A blocked
-  address stays in the bar with the reason beside it, so it can be fixed. After Enter the keyboard goes to the page,
-  so space and the arrow keys scroll it.
+- **Address suggestions.** While you type in the bar, a list of up to eight rows hangs below it: what you typed (a
+  search or the address itself), open tabs that match (**Switch to tab**; never the tab you are on), then your
+  bookmarks and this space's history. Pages are ranked the way other browsers do it: a site whose name starts with
+  what you typed comes first, then pages where your words start a word in the title or address, then pages that
+  merely contain them; every word must match. Within that, pages you visit often and recently win, a visit you typed
+  or picked in the bar counts four times a link click, the weight of a visit halves each month, and bookmarks get a
+  boost. A site's many pages take at most three rows while other sites are waiting. History imported from another
+  browser counts with its own visit counts and dates.
+- **Inline completion.** When what you type starts a site you have visited (`git` → `github.com`) or a page's
+  address (`github.com/ant` → the page), the bar completes it with the rest selected: keep typing to narrow it,
+  Backspace or Delete removes it, Enter opens it. A paste or text with spaces is never completed. ↑ ↓ pick a row,
+  Enter opens it, Shift+Delete removes the highlighted history row from history, Esc puts the address back and leaves
+  the bar (so does clicking away). Focusing an empty bar (the start page, a new tab) lists your most visited sites. In
+  Ask mode only a typed address gets suggestions; text starting with `/` lists commands. A blocked address stays in
+  the bar with the reason beside it, so it can be fixed. After Enter the keyboard goes to the page, so space and the
+  arrow keys scroll it. Everything is computed on this Mac from an in-memory index (no search-engine suggestions are
+  fetched); with 50 000 pages a list takes under one frame.
 - **Pop-ups.** A page may open a new tab only right after you click or press a key in it, one tab per click. The
   new tab keeps its link to the page that opened it, so "sign in with …" and payment pop-ups work.
 - **Leaving a page with unsaved changes.** If a page asks to keep you (a half-written message), a small macOS sheet
   asks "Leave …?" before the address bar, back or reload take it away.
 - **History.** Only web pages (http and https) are recorded, per space, without the `#` part. `/history` lists the
   latest, `/history <words>` searches; click a row to open it, × deletes it. It lives in `history.json` (up to
-  20 000 pages).
+  50 000 pages).
 - **Find in page.** ⌘F turns the command box into a find field with a `3/12` count and ‹ › buttons. Enter goes
   to the next match, Shift+Enter to the previous one, Esc closes it.
 - **Zoom.** ⌘+ ⌘- ⌘0. The zoom is remembered per site; a `110%` badge appears at the right of the bar, and clicking it
@@ -294,8 +304,8 @@ local theme/CSS edits still reload. Package format, limits and the exact securit
 
 ## Turn on the AI
 
-The AI uses API keys only (no command-line AI tools are run). It has two modes, set in Settings › AI (`/mode free` or
-`/mode paid` also switches); in Free mode a quiet `Free` label sits beside the spend at the right of the bar.
+The AI uses API keys only (no command-line AI tools are run). It has two modes, set only in Settings › AI (typing
+`/mode` in the bar just points there); in Free mode a quiet `Free` label sits beside the spend at the right of the bar.
 
 - **Free** (the default) uses only free-tier providers with your own free keys, and only free models. Every cost
   shows `$0`. When a free tier is busy the answer says so politely (`Groq is rate-limiting the free tier · try again
@@ -378,7 +388,7 @@ Chats are saved encrypted and deleted after 7 days; settings can change that to 
 Under the message box sits one row: the **model button**, Lab, Files, `@page` and Send. The button names the current
 model and its provider; click it (or press ↓ on it) for a menu of the providers that have a key, each showing its
 models when you point at it or press → (recommended first, a search box when the list is long; free ones say
-"free"). Pick one and the menu closes. Free or Paid comes from Settings › AI (or `/mode`); with no key yet the button
+"free"). Pick one and the menu closes. Free or Paid comes from Settings › AI; with no key yet the button
 reads **Add a key** and opens Settings › AI.
 
 ## Ghost tabs
@@ -466,7 +476,6 @@ closes.
 | `/block` | turn tracker blocking off or on for this site |
 | `/settings` | open the settings page |
 | `/model [provider [model]]` | show or choose the AI provider and model |
-| `/mode [free\|paid]` | show or switch the AI mode |
 | `/usage` | what Dot has spent: today, this month, this session, by provider and feature |
 | `/chat` | the chat beside the page |
 | `/ghosts` | the ghost-tab panel |

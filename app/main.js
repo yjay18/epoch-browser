@@ -555,6 +555,7 @@ function registerIpc() {
     if (s == null) return BAD;
     const n = m.normalizeInput(s);
     if (!n.ok) return n;
+    history.of(meta.profile).markTyped(m.activeId()); // typed or picked in the bar: weighs more in the bar's suggestions
     if (!m.navigate(m.activeId(), n.url)) return { ok: false, error: 'no-tab' };
     const wc = m.wcOf(m.activeId());
     if (wc) wc.focus(); // the keyboard goes to the page (space, arrows, PageDown scroll it), as after a tab switch

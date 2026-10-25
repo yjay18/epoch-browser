@@ -229,12 +229,14 @@ function enterBar() {
   else if (!askMode && !cmd.value) cmd.value = barText();
   cmd.select();
   closeSuggest(); sel = 0; renderMenu();
+  if (!cmd.value) updateSuggest();   // an empty bar (start page, new tab): the most visited sites as quick picks
 }
 // ⌘L (Open location): the address, selected, in either mode
 function focusAddress() {
   leaveKeyMode(); leaveFind();
   if (document.activeElement !== cmd) cmd.focus();
   cmd.value = barText(); cmd.select(); closeSuggest(); closeMenu();
+  if (!cmd.value) updateSuggest();
 }
 // A first click selects everything; a second click, with all of it selected, places the caret where it lands.
 cmd.addEventListener('mousedown', () => { freshClick = document.activeElement !== cmd; });
@@ -246,7 +248,15 @@ cmd.addEventListener('blur', e => {
   if (!submitted) restoreBar(true); else paintUrl(true);   // a just-submitted address stays until the page's own URL arrives
   submitted = false;
 });
-cmd.addEventListener('input', () => { sel = 0; if (term.classList.contains('echo')) unecho(); renderMenu(); updateSuggest(); });
+cmd.addEventListener('input', e => {
+  sel = 0; if (term.classList.contains('echo')) unecho();
+  // Inline completion only follows typing at the end of one word: never a paste, a drop, a deletion or text with spaces.
+  canInline = e.inputType === 'insertText' && !e.isComposing && !/\s/.test(cmd.value) && atEnd();
+  const was = inl; inl = null;
+  if (!(canInline && was && sugSel === 0 && inline(was.full))) sugSel = -1;   // typing on into the completion keeps it at once
+  if (sugItems.length) renderSuggest();   // the highlight follows at once; the rows follow when main answers
+  renderMenu(); updateSuggest();
+});
 cmd.addEventListener('keydown', e => {
   if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && matches.length) {
     e.preventDefault();
@@ -256,12 +266,17 @@ cmd.addEventListener('keydown', e => {
     e.preventDefault();
     const n = sugItems.length;   // -1 = no highlight: Enter does what the typed text says
     sugSel = e.key === 'ArrowDown' ? (sugSel + 1 >= n ? -1 : sugSel + 1) : (sugSel < 0 ? n - 1 : sugSel - 1);
+    const s = sugItems[sugSel];
+    if (s?.complete && typeof s.inline === 'string' && (inl || canInline)) inline(s.inline); else uninline();   // the completion shows only on its row
     renderSuggest(); $('#sug' + sugSel)?.scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'Delete' && e.shiftKey && !matches.length && sugItems[sugSel]?.kind === 'history') {
+    e.preventDefault();   // Shift+Delete: forget the highlighted history row
+    forget(sugItems[sugSel]);
   } else if (e.key === 'Enter' && !e.isComposing) {
     e.preventDefault();
     const v = cmd.value, pick = matches[sel], sug = !matches.length && sugSel >= 0 ? sugItems[sugSel] : null;
     closeMenu(); closeSuggest();
-    if (sug) return openSuggestion(sug);
+    if (sug && !typedRow(sug)) return openSuggestion(sug);
     submit(v, pick);
   }
 });
@@ -279,8 +294,37 @@ async function submit(v, pick) {
 }
 
 // ---------- omnibox: suggestions under the bar while typing words or an address ----------
-const KIND = { url: 'Open', search: 'Web', tab: 'Tab', bookmark: 'Bookmark', history: 'History' };   // main's kinds
+const KIND = { url: 'Open', search: 'Search', tab: 'Tab', bookmark: 'Bookmark', history: 'History' };   // main's kinds
 let sugItems = [], sugSel = -1, sugTimer = 0, sugSeq = 0;
+// inl: the inline completion shown, { typed, full }: the bar holds typed + the rest of full, that rest selected.
+let inl = null, canInline = false;
+const atEnd = () => cmd.selectionStart === cmd.selectionEnd && cmd.selectionEnd === cmd.value.length;
+const typedText = () => (inl ? inl.typed : cmd.value);
+// The row for what was typed (a search or the address itself): Enter on it does exactly what Enter on the text does.
+const typedRow = s => s.kind === 'search' || (s.kind === 'url' && !s.complete);
+function inline(full) {
+  const typed = typedText();
+  if (!typed || !full.toLowerCase().startsWith(typed.toLowerCase())) return false;
+  cmd.value = typed + full.slice(typed.length);
+  cmd.setSelectionRange(typed.length, cmd.value.length);
+  inl = { typed, full };
+  return true;
+}
+function uninline() {
+  if (!inl) return;
+  cmd.value = inl.typed; inl = null;
+  cmd.setSelectionRange(cmd.value.length, cmd.value.length);
+}
+const bare = u => u.replace(/^https?:\/\//, '').replace(/^([^/?#]+)\/$/, '$1');   // host and path, no scheme or lone slash
+const hostIn = u => { try { return new URL(u).host; } catch { return ''; } };
+function sugIcon(kind) {
+  const box = el('span', 'ico');
+  if (kind === 'search') {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', '#g-search'); svg.setAttribute('aria-hidden', 'true'); svg.append(use); box.append(svg);
+  } else box.append(el('i', 'mark ' + kind));
+  return box;
+}
 // one combobox, two lists: the / menu and the suggestions never show together
 function syncCombo() {
   cmd.setAttribute('aria-expanded', String(!menu.hidden || !suggest.hidden));
@@ -291,7 +335,9 @@ function renderSuggest() {
   suggest.replaceChildren(...sugItems.map((s, i) => {
     const li = el('li'); li.id = 'sug' + i; li.dataset.i = i; li.dataset.kind = s.kind;
     li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(i === sugSel));
-    li.append(el('span', 'k', KIND[s.kind] || ''), el('span', 't', s.title), el('span', 'u', s.url));
+    const typed = typedRow(s), title = s.kind === 'url' && !s.complete ? bare(s.url) : s.title || bare(s.url);
+    li.append(sugIcon(s.kind), el('span', 't', title), el('span', 'u', s.kind === 'search' ? hostIn(s.url) : typed ? '' : bare(s.url)));
+    if (s.kind === 'tab') li.append(el('span', 'sw', 'Switch to tab'));
     return li;
   }));
   suggest.hidden = !sugItems.length;
@@ -299,21 +345,31 @@ function renderSuggest() {
   syncOverlay();
 }
 function closeSuggest() {
-  clearTimeout(sugTimer); sugSeq++;
+  clearTimeout(sugTimer); sugSeq++; inl = null;
   if (!sugItems.length && suggest.hidden) return;
   sugItems = []; sugSel = -1; renderSuggest();
 }
 function updateSuggest() {
   clearTimeout(sugTimer);
-  const text = cmd.value.trim(), seq = ++sugSeq;
-  // commands have the / menu; Ask words are a question, not a place
-  if (!text || askMode || text.startsWith('/') || text.length > 200 || KEYISH.test(text) || document.activeElement !== cmd) return closeSuggest();
+  const text = typedText().trim(), seq = ++sugSeq;
+  // commands have the / menu; Ask words are a question, not a place (an address typed in Ask still gets its list).
+  // An empty bar in Search shows the quick picks.
+  if ((askMode && !typedAddress(text)) || text.startsWith('/') || text.length > 200 || KEYISH.test(text) || document.activeElement !== cmd) {
+    return closeSuggest();
+  }
   sugTimer = setTimeout(async () => {
     const r = await call(dot.omni.suggest(text));
-    if (seq !== sugSeq || document.activeElement !== cmd) return;   // the text changed or the field was left meanwhile
-    sugItems = r.ok && Array.isArray(r.items)
+    // the text changed, the field was left, or a command or address was set without typing meanwhile
+    if (seq !== sugSeq || document.activeElement !== cmd || typedText().trim() !== text) return;
+    let items = r.ok && Array.isArray(r.items)
       ? r.items.filter(s => s && typeof s.title === 'string' && typeof s.url === 'string' && Object.hasOwn(KIND, s.kind)).slice(0, 8) : [];
-    sugSel = sugItems[0]?.complete === true ? 0 : -1;   // a visited site the text starts: Enter opens it (↑ for the typed text)
+    const c = items[0]?.complete === true && typeof items[0].inline === 'string' ? items[0] : null;
+    if (c && (inl || (canInline && atEnd())) && inline(c.inline)) sugSel = 0;   // a visited site or page the text starts: shown in the bar, Enter opens it
+    else {
+      uninline(); sugSel = -1;
+      if (c && items[1] && typedRow(items[1])) items = [items[1], c, ...items.slice(2)];   // no completion: what was typed comes first
+    }
+    sugItems = items;
     renderSuggest();
   }, 80);
 }
@@ -322,12 +378,23 @@ async function openSuggestion(s) {
   cmd.value = s.url; submitted = true;
   if (await go(s.url)) cmd.blur(); else submitted = false;
 }
+// Shift+Delete on a history row: gone from the list at once, and from history (Undo is not offered, as in other browsers).
+async function forget(s) {
+  const i = sugItems.indexOf(s);
+  sugItems = sugItems.filter(x => x !== s);
+  sugSel = Math.min(i, sugItems.length - 1);
+  renderSuggest();
+  const r = await call(dot.history.delete(s.url));
+  if (!r.ok) echo(errText(r));
+}
 suggest.addEventListener('mousedown', e => e.preventDefault());   // keep focus in the bar
 suggest.addEventListener('click', e => {
   const li = e.target.closest('li'); if (!li) return;
   const s = sugItems[+li.dataset.i];
+  if (s && typedRow(s)) uninline();   // the typed row: exactly what Enter on the typed text does
+  const typed = cmd.value;
   closeSuggest();
-  if (s) openSuggestion(s);
+  if (s) return typedRow(s) ? submit(typed) : openSuggestion(s);
 });
 
 // ---------- row 2: commands ----------
@@ -345,7 +412,6 @@ const commandHandlers = {
   '/model': modelCmd,
   '/key': enterKeyMode,
   '/key clear': clearKey,
-  '/mode': modeCmd,
   '/chat': opener(() => dot.chat.open()),
   '/ghosts': opener(() => dot.ghosts.open()),
   '/pause': () => pauseTasks('pause'),
@@ -357,7 +423,11 @@ const commandHandlers = {
 };
 const BROWSER = DotCommands.map(command => ({ ...command, run: commandHandlers[command.c] }));
 
-const WITH_ARGS = /^\/(space|history|model|mode|bookmarks)\s+(\S[\s\S]*)$/i;
+const WITH_ARGS = /^\/(space|history|model|bookmarks)\s+(\S[\s\S]*)$/i;
+// "/mode" was the bar's switch: now one line that opens Settings › AI, where Free and Paid live
+const MODE_HINT = { c: '/mode', d: 'Free or Paid is set in Settings › AI', hint: true };
+const isModeCmd = q => /^\/mode(?:\s|$)/i.test(q);
+function modeHint() { echo(MODE_HINT.d, 4000); return openSettings('ai'); }
 // Command sources (17.8): every command has one. Dot's own (no source, or 'dot') always show; any other source's
 // commands show and run from the bar only while its Show in bar is on for this profile (sources:list / sources:update).
 const srcs = new Map();   // source id -> { on, hint }
@@ -399,13 +469,14 @@ let matches = [], sel = 0;
 function renderMenu() {
   const q = norm(cmd.value);
   if (q.startsWith('/') && active()?.isHome) loadHomeCmds();
-  matches = q.startsWith('/') && document.activeElement === cmd ? commands().filter(x => x.c.startsWith(q)) : [];
+  matches = q.startsWith('/') && document.activeElement === cmd ? (isModeCmd(q) ? [MODE_HINT] : commands().filter(x => x.c.startsWith(q))) : [];
   const hidden = !matches.length && q.startsWith('/') && document.activeElement === cmd ? hiddenFor(q) : null;
   sel = Math.min(sel, Math.max(0, matches.length - 1));
   menu.replaceChildren(...matches.map((x, i) => {
     const li = el('li'); li.id = 'opt' + i; li.dataset.i = i;
     li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(i === sel));
     if (i && !!x.home !== !!matches[i - 1].home) li.classList.add('sep');
+    if (x.hint) { li.classList.add('hint'); li.append(el('span', 'd', x.d)); return li; }   // Enter or a click opens where it points
     const c = el('span', 'c', x.c);
     if (x.arg) c.append(el('span', 'arg', ' <' + x.arg + '>'));
     else if (x.opt) c.append(el('span', 'arg', ' [' + x.opt + ']'));
@@ -436,6 +507,7 @@ async function run(raw, pick) {
   // "/key <anything>": the argument may be the key itself, so it is dropped unread and the hidden field opens.
   if (/^\/key\s/i.test(text) && q !== '/key clear') { enterKeyMode(); return echo('Paste the key into the hidden field'); }
   if (KEYISH.test(text)) return echo(ERR['key-in-text'], 4000);   // sent nowhere, shown nowhere
+  if (isModeCmd(text)) return modeHint();
   const widgetCommand = /^\/(watch|widget|dash)(?:\s+([\s\S]*))?$/i.exec(text);
   if (widgetCommand) {
     const kind=widgetCommand[1].toLowerCase(), arg=(widgetCommand[2]||'').trim();
@@ -587,7 +659,7 @@ async function modelCmd(args = '') {
   openList('model', 'Model · ' + describe(cur), rows, 'No providers', '/model openrouter <model> · /model ollama <model> · /key adds a key');
 }
 
-// ---------- Dot's own spend, and a quiet "Free" tag (Free/Paid is set in Settings › AI; /mode still works) ----------
+// ---------- Dot's own spend, and a quiet "Free" tag (Free/Paid is set only in Settings › AI) ----------
 let mode = '', spend = null;   // spend = { today, session } in USD, Dot's own counters
 const keyWarns = new Map();    // host -> our own sentence, this run only (never a key, never main's message)
 const usdOf = v => Math.max(0, typeof v === 'number' ? v : Number(v?.usd) || 0);
@@ -612,27 +684,6 @@ async function loadUsage() { const r = await call(dot.usage?.get()); if (r.ok) t
 async function loadMode() {
   const r = await call(dot.ai?.mode());
   if (r.ok && (r.mode === 'free' || r.mode === 'paid')) { mode = r.mode; renderMeter(); }
-}
-const MODES = [
-  { id: 'free', sub: 'Free models' },
-  { id: 'paid', sub: 'All models' }
-];
-function showModes() {
-  const warns = [...keyWarns].map(([host, text]) => ({ key: 'Warn ' + host, title: host + ' key', sub: text, open: () => { closeList(); openSettings(); } }));
-  openList('mode', 'AI mode · ' + (mode || 'unknown'),
-    [...MODES.map(m => ({ key: m.id, title: sentence(m.id), sub: m.sub, current: m.id === mode, open: () => setMode(m.id) })), ...warns],
-    '', 'keys, Ollama (local), caps and plans are in /settings');
-}
-async function setMode(m) {
-  const r = await call(dot.ai.mode(m));
-  if (!r.ok) return echo(errText(r), 4000);
-  mode = r.mode === 'free' || r.mode === 'paid' ? r.mode : m; renderMeter(); closeList();
-  echo(mode === 'free' ? 'Free mode' : 'Paid mode', 3200);
-}
-function modeCmd(arg = '') {
-  if (!arg) return showModes();
-  const m = arg.toLowerCase();
-  return m === 'free' || m === 'paid' ? setMode(m) : echo('The mode is free or paid · /mode free', 3200);
 }
 spendBtn.onclick = () => (listKind === 'usage' ? closeList() : showUsage());
 

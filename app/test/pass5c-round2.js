@@ -299,7 +299,9 @@ module.exports = async ({ P, check, reject }) => {
       pluginCmds: [],
       WITH_ARGS: /^NEVER$/,
       hiddenFor: () => null,
-      errText: r => r.error
+      errText: r => r.error,
+      isModeCmd: q => /^\/mode(?:\s|$)/i.test(q),
+      modeHint: () => routeCalls.push(['mode-hint'])
     };
   vm.createContext(context);
   vm.runInContext(mode + '\n' + routing, context);
@@ -316,4 +318,10 @@ module.exports = async ({ P, check, reject }) => {
   );
   await context.run('/downloads', { c: '/downloads', run: () => routeCalls.push(['slash']) });
   check(routeCalls.at(-1)[0] === 'slash', 'slash menu is independent of Ask mode');
+  // pass 5e: Free/Paid lives only in Settings › AI; "/mode" (with or without words, even with /model highlighted) points there
+  for (const text of ['/mode', '/mode paid', '/MODE free']) {
+    await context.run(text, { c: '/model', run: () => routeCalls.push(['model']) });
+    check(routeCalls.at(-1)[0] === 'mode-hint', text + ' only points at Settings › AI');
+  }
+  check(!require('../command-list').some(c => c.c === '/mode'), 'no /mode command for the bar or the model');
 };
