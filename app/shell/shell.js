@@ -1,4 +1,4 @@
-// Top bar UI. OWNER: UI builder. Contract: ../ARCHITECTURE.md (13 for pass 2, 14.10 for pass 3, 16.8 for pass 4, 17.7, 17.8, 17.13 for pass 4.5, 25.9 for pass D1).
+// Top bar UI. OWNER: UI builder. Contract: ../ARCHITECTURE.md (13 for pass 2, 14.10 for pass 3, 16.8 for pass 4, 17.7, 17.8, 17.13 for pass 4.5, 25.9 for pass D1, 27.5-27.8 for the tab pass).
 // Talks to main only through window.dot (preload-shell.js). No other globals, no network.
 'use strict';
 const sentence=window.DotCopy.sentence;
@@ -27,6 +27,7 @@ const pauseBtn = $('#pause'), seeBtn = $('#see'), agentPauseBtn = $('#agentPause
 const keepTabBtn = $('#keepTab'), handBackBtn = $('#handBack'), showTabBtn = $('#showTab');
 const pipBtn = $('#pip'), shieldMenu = $('#shieldMenu'), shieldSite = $('#shieldSite'), splitMark = $('#splitMark');   // pass D1
 const takeOverBtn = $('#takeOver'), takeOverMenu = $('#takeOverMenu'), watchBtn = $('#watch'), workingEl = $('#working');
+const tabSearch = $('#tabSearch'), tabQuery = $('#tabQuery'), tabResults = $('#tabResults'), tabSearchBtn = $('#tabSearchBtn'), splitDrop = $('#splitDrop');   // the tab pass
 let ghostPeek = null;   // the ghost shown full size right now (ghosts:update), so Watch can say Stop watching
 document.documentElement.classList.toggle('mac', dot.platform === 'darwin');
 
@@ -119,15 +120,25 @@ function unecho() {
 
 // The shell view can only paint below the bar while main has stretched it over the whole window.
 // Only the menu, the agent panel (which holds the confirm card), the omnibox list, the list panel, the profile menu,
-// the start page panel, the shield's menu and the Take over menu ask for it (never the paused strip: the page underneath is the owner's then).
+// the start page panel, the shield's menu, the Take over menu, tab search and a tab dragged over a split's panes ask for it
+// (never the paused strip: the page underneath is the owner's then).
 function syncOverlay() {
-  const want = !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden;
+  const want = !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
+    || !tabSearch.hidden || !!drag?.overlay;
   document.body.classList.toggle('overlay', want);
+  document.body.classList.toggle('pane-drop', !!drag?.overlay);   // the panes stay undimmed under a pane drop's outline
   if (want !== overlayOn) { overlayOn = want; call(dot.ui.overlay(want)); }
 }
 
 // ---------- tabs ----------
-const tabNodes = new Map();
+// The strip (27.6): pinned icon tabs first, then each group's label right before its tabs. Only this space's tabs arrive.
+const tabNodes = new Map(), labelNodes = new Map();   // keyed DOM: tab id -> .tab, group id -> .glabel
+let groupList = [], splitNow = null;   // this space's groups in strip order (tabs:update); the split on screen (split:update)
+// = profiles.PALETTE (tab-groups COLORS): a group colour reaches CSS only as one of these
+const GROUP_COLORS = new Map([['#ff6a2b', 'Orange'], ['#5aa9e6', 'Blue'], ['#7bc47f', 'Green'], ['#c792ea', 'Purple'],
+  ['#e6c35a', 'Yellow'], ['#e06c75', 'Red'], ['#ecebe6', 'Grey']]);
+function paintGroup(n, c, prop = '--gc') { if (GROUP_COLORS.has(c)) n.style.setProperty(prop, c); else n.style.removeProperty(prop); return n; }
+const groupName = g => g.name || (GROUP_COLORS.get(g.color) || 'Unnamed') + ' group';
 const favOk = u => typeof u === 'string' && u.startsWith('data:image/png;base64,');   // main draws every favicon (never a page's URL)
 // One of the LED glyphs drawn once in index.html, by its symbol id
 function glyph(id) {
@@ -139,8 +150,25 @@ function makeTab(id) {
   const n = el('div', 'tab'); n.setAttribute('role', 'tab'); n.dataset.id = id;
   const x = el('button', 'x', '×'); x.tabIndex = -1; x.setAttribute('aria-label', 'Close tab');
   const pm = el('span', 'pipmark'); pm.hidden = true; pm.append(glyph('g-pip'));   // pass D1: this tab's video is in picture in picture
-  n.append(el('span', 'ico'), el('span', 't'), pm, x);
+  const aud = el('button', 'aud'); aud.type = 'button'; aud.tabIndex = -1; aud.hidden = true; aud.append(glyph('g-sound'));   // 27.6: the speaker
+  n.append(el('span', 'ico'), el('span', 't'), pm, aud, x);
   return n;
+}
+// A group's label: a div with the button role, so the rename field can live inside it (27.6)
+function makeLabel(gid) {
+  const n = el('div', 'glabel'); n.dataset.group = gid; n.setAttribute('role', 'button'); n.tabIndex = -1;
+  n.append(el('i', 'gdot'), el('span', 'gn'), el('span', 'gc'));
+  return n;
+}
+function renderLabel(n, g, count) {
+  const name = groupName(g);
+  n.classList.toggle('collapsed', g.collapsed);
+  n.setAttribute('aria-expanded', String(!g.collapsed));
+  n.setAttribute('aria-label', g.collapsed ? name + ' · ' + plural(count, 'tab') : name);
+  n.title = name;
+  paintGroup(n, g.color);
+  n.querySelector('.gn').textContent = g.name;
+  n.querySelector('.gc').textContent = g.collapsed ? String(count) : '';
 }
 function setIcon(n, fav) {
   if (n.fav === fav) return;
@@ -151,48 +179,331 @@ function setIcon(n, fav) {
   img.onerror = () => img.replaceWith(el('i', 'led'));
   ico.replaceChildren(img);
 }
-let shownActive = 0;
-// Keyed update, so a click is not lost when a load event re-renders mid-press. Only this space's tabs arrive.
+let shownActive = 0, editing = 0, editPending = 0;   // the label being renamed; a rename asked for before its label arrived
+// Keyed update, so a click is not lost when a load event re-renders mid-press.
 function renderTabs() {
+  const gs = new Map(groupList.map(g => [g.id, g])), seq = [];
+  const groupOf = t => (t && !t.pinned && gs.get(t.group)) || null;
   tabs.forEach((t, i) => {
+    const g = groupOf(t);
+    if (g && !seq.includes(labelNodes.get(g.id))) {
+      let l = labelNodes.get(g.id);
+      if (!l) labelNodes.set(g.id, l = makeLabel(g.id));
+      renderLabel(l, g, tabs.filter(x => groupOf(x) === g).length);
+      seq.push(l);
+    }
     let n = tabNodes.get(t.id);
     if (!n) tabNodes.set(t.id, n = makeTab(t.id));
-    if (tabsEl.children[i] !== n) tabsEl.insertBefore(n, tabsEl.children[i] || null);
-    const on = t.id === activeId, title = t.title || t.url || 'New tab';
+    seq.push(n);
+    const on = t.id === activeId, title = t.title || t.url || 'New tab', muted = t.muted === true;
     n.setAttribute('aria-selected', String(on)); n.tabIndex = on ? 0 : -1;
     n.classList.toggle('loading', !!t.loading); n.classList.toggle('home', !!t.isHome); n.classList.toggle('err', !!t.error);
-    n.title = (t.error === 'crash' ? title + ' · stopped working' : t.error ? title + ' · did not load' : title) + (t.pip ? ' · picture in picture' : '');
+    n.classList.toggle('pinned', t.pinned === true);   // icon only; the title lives in title=""
+    n.title = (t.error === 'crash' ? title + ' · stopped working' : t.error ? title + ' · did not load' : title) + (t.pip ? ' · picture in picture' : '')
+      + (muted ? ' · muted' : t.audible ? ' · playing sound' : '');
     n.querySelector('.t').textContent = title;
     n.querySelector('.pipmark').hidden = !t.pip;
+    // 27.6: a group's tabs carry its colour band; a collapsed group shows only its label
+    if (g) { n.dataset.group = g.id; paintGroup(n, g.color); } else { delete n.dataset.group; n.style.removeProperty('--gc'); }
+    n.classList.toggle('gend', !!g && groupOf(tabs[i + 1]) !== g);
+    n.hidden = !!g?.collapsed;
+    const aud = n.querySelector('.aud'), say = muted ? 'Unmute tab' : 'Mute tab';
+    aud.hidden = !muted && t.audible !== true;
+    aud.querySelector('use').setAttribute('href', muted ? '#g-muted' : '#g-sound');
+    aud.setAttribute('aria-label', say); aud.setAttribute('aria-pressed', String(muted)); aud.title = say;
     // pass D1: a split pair is one joined group (making a split puts the right tab just after the left)
     const side = t.split?.side === 'left' || t.split?.side === 'right' ? t.split.side : '';
     n.classList.toggle('split-left', side === 'left'); n.classList.toggle('split-right', side === 'right');
     n.classList.toggle('joined', side === 'left' && tabs[i + 1]?.id === t.split.with);
     setIcon(n, !t.loading && favOk(t.favicon) ? t.favicon : '');   // the LED pulses while loading
   });
-  const live = new Set(tabs.map(t => t.id));
+  seq.forEach((n, i) => { if (tabsEl.children[i] !== n) tabsEl.insertBefore(n, tabsEl.children[i] || null); });
+  const live = new Set(tabs.map(t => t.id)), liveGroups = new Set(seq.filter(n => n.classList.contains('glabel')).map(n => +n.dataset.group));
   for (const [id, n] of tabNodes) if (!live.has(id)) { n.remove(); tabNodes.delete(id); }
+  for (const [id, n] of labelNodes) if (!liveGroups.has(id)) { n.remove(); labelNodes.delete(id); if (editing === id) editing = 0; }
   if (activeId !== shownActive) { shownActive = activeId; tabNodes.get(activeId)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  const p = editPending; editPending = 0;
+  if (p && labelNodes.has(p)) editGroup(p);
 }
+// After a drop the strip keeps its preview a moment, so the dropped tab settles into its slot before the new order draws.
+function renderStrip() {
+  if (settle) {
+    settle.got = true;
+    const left = settle.at - performance.now();
+    if (left > 0) { clearTimeout(settle.timer); settle.timer = setTimeout(renderStrip, left); return; }
+    unshift(false);
+  }
+  renderTabs();
+}
+// A drag that just ended swallows the click its release makes (a label would collapse).
+tabsEl.addEventListener('click', e => { if (noClick) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+// With a split on screen, a press on another tab activates it on click instead: a drag of it can then still reach a pane (27.5)
+const offSplit = id => !isRail && !!splitNow && splitNow.left?.id !== id && splitNow.right?.id !== id;
 tabsEl.addEventListener('mousedown', e => {
   const n = e.target.closest('.tab');
-  if (n && e.button === 0 && !e.target.closest('.x') && +n.dataset.id !== activeId) call(dot.tabs.activate(+n.dataset.id));
+  if (n && e.button === 0 && !e.target.closest('.x, .aud') && +n.dataset.id !== activeId && !offSplit(+n.dataset.id)) call(dot.tabs.activate(+n.dataset.id));
 });
-tabsEl.addEventListener('click', e => { const n = e.target.closest('.x') && e.target.closest('.tab'); if (n) call(dot.tabs.close(+n.dataset.id)); });
+tabsEl.addEventListener('click', e => {
+  if (e.target.closest('input')) return;   // the rename field
+  const n = e.target.closest('.tab'), x = e.target.closest('.x'), a = e.target.closest('.aud'), l = e.target.closest('.glabel');
+  if (n && x) call(dot.tabs.close(+n.dataset.id));
+  else if (n && a) muteTab(+n.dataset.id, a.getAttribute('aria-pressed') === 'true');   // never activates the tab
+  else if (l) toggleGroup(+l.dataset.group);
+  else if (n && +n.dataset.id !== activeId && offSplit(+n.dataset.id)) call(dot.tabs.activate(+n.dataset.id));
+});
 tabsEl.addEventListener('auxclick', e => { const n = e.button === 1 && e.target.closest('.tab'); if (n) call(dot.tabs.close(+n.dataset.id)); });
-// pass D1: the tab's native menu (Split with…, Swap sides, Leave split, Close tab), shown by main at the mouse
+// The tab's and the group's native menus (27.7), shown by main at the mouse
 tabsEl.addEventListener('contextmenu', e => {
-  const n = e.target.closest('.tab'); if (!n) return;
+  if (e.target.closest('input')) return;
+  const l = e.target.closest('.glabel'), n = !l && e.target.closest('.tab'); if (!l && !n) return;
   e.preventDefault();
-  call(dot.tabs.menu(+n.dataset.id)).then(r => { if (!r.ok) echo(errText(r)); });
+  if (drag) return;
+  call(l ? dot.groups.menu(+l.dataset.group) : dot.tabs.menu(+n.dataset.id)).then(r => { if (!r.ok) echo(errText(r)); });
 });
 tabsEl.addEventListener('keydown', e => {
-  const n = e.target.closest('.tab'); if (!n) return;
-  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); call(dot.tabs.activate(+n.dataset.id)); }
-  else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); call(dot.tabs.close(+n.dataset.id)); }
-  else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') (e.key === 'ArrowRight' ? n.nextElementSibling : n.previousElementSibling)?.focus();
+  if (e.target.closest('input')) return;
+  const n = e.target.closest('.tab, .glabel'); if (!n) return;
+  const label = n.classList.contains('glabel');
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (label) toggleGroup(+n.dataset.group); else call(dot.tabs.activate(+n.dataset.id)); }
+  else if (!label && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); call(dot.tabs.close(+n.dataset.id)); }
+  else if (/^Arrow(Left|Right|Up|Down)$/.test(e.key)) {
+    const items = [...tabsEl.querySelectorAll('.tab:not([hidden]), .glabel')], i = items.indexOf(n);
+    items[i + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1)]?.focus();
+  }
 });
 function newTab() { call(dot.tabs.new()).then(() => focusCmd()); }
+function muteTab(id, muted) { call(dot.tabs.act(muted ? 'unmute' : 'mute', { id })).then(r => { if (!r.ok) echo(errText(r)); }); }
+function toggleGroup(gid) {
+  const g = groupList.find(x => x.id === gid);
+  if (g) call(dot.groups.update(gid, { collapsed: !g.collapsed })).then(r => { if (!r.ok) echo(errText(r)); });
+}
+// Rename (27.6): the label becomes a field; Enter or leaving it saves, Esc keeps the old name.
+function editGroup(gid) {
+  const n = labelNodes.get(gid), g = groupList.find(x => x.id === gid);
+  if (!n?.isConnected || !g) { editPending = gid; return; }   // the group's tabs:update is still on its way
+  if (editing === gid) return n.querySelector('input')?.focus();
+  if (editing) labelNodes.get(editing)?.querySelector('input')?.blur();   // the other rename saves first
+  editing = gid;
+  const gn = n.querySelector('.gn'), inp = el('input');
+  inp.maxLength = 40; inp.value = g.name; inp.placeholder = 'Name'; inp.autocomplete = 'off'; inp.spellcheck = false;
+  inp.setAttribute('aria-label', 'Group name');
+  gn.hidden = true; n.classList.add('editing'); n.insertBefore(inp, gn.nextSibling);
+  let done = false;
+  const finish = save => {
+    if (done) return;
+    done = true;
+    const name = inp.value.trim(), cur = groupList.find(x => x.id === gid);
+    inp.remove(); gn.hidden = false; n.classList.remove('editing');
+    if (editing === gid) editing = 0;
+    if (!save || !cur || name === cur.name) return;
+    gn.textContent = name;   // at once; tabs:update confirms it
+    call(dot.groups.update(gid, { name })).then(r => { if (!r.ok) { echo(errText(r)); renderStrip(); } });
+  };
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+  });
+  inp.addEventListener('blur', () => finish(true));
+  inp.focus(); inp.select();
+}
+// Only the view that shows the strip renames: the bar, or the rail while vertical tabs are on
+const showsStrip = () => isRail === document.documentElement.classList.contains('vertical-tabs');
+dot.on('tabs:edit-group', d => { if (Number.isInteger(d?.group) && showsStrip()) editGroup(d.group); });
+
+// ---------- drag to reorder (27.5): pointer events only, nothing is draggable; main's model decides where things land ----------
+// A press then 4 px of movement starts a drag. The unit (a tab, a split pair, or a group label with its tabs) follows the
+// pointer along the strip (x in the top row, y in the rail, both in the rail's pinned grid); the others slide aside.
+// Geometry is layout geometry (offsetLeft/Top ignore transforms) in the strip's own scrolled coordinates.
+let press = null, drag = null, settle = null, noClick = false;
+const isTab = n => !!n && n.classList.contains('tab');
+const isOpenLabel = n => !!n && n.classList.contains('glabel') && !n.classList.contains('collapsed');
+const tabGroup = n => (isTab(n) && n.dataset.group ? +n.dataset.group : 0);
+const geo = n => ({ n, x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight });
+const a0 = g => (isRail ? g.y : g.x), len = g => (isRail ? g.h : g.w), mid = g => a0(g) + len(g) / 2;
+const tr = (x, y) => (x || y ? `translate(${x}px, ${y}px)` : '');
+const along = v => (isRail ? tr(0, v) : tr(v, 0));
+// how many strip tabs an element stands for: a tab 1, an open label 0, a collapsed label its hidden tabs
+const countOf = g => (isTab(g.n) ? 1 : g.n.classList.contains('collapsed') ? tabs.filter(t => !t.pinned && t.group === +g.n.dataset.group).length : 0);
+function contentPoint(e) {
+  const r = tabsEl.getBoundingClientRect();
+  return { x: e.clientX - r.left - tabsEl.clientLeft + tabsEl.scrollLeft, y: e.clientY - r.top - tabsEl.clientTop + tabsEl.scrollTop };
+}
+// The dragged unit's nodes in strip order (none: it is gone, which cancels the drag)
+function unitNodes() {
+  if (drag.gid) {
+    const l = labelNodes.get(drag.gid);
+    return l?.isConnected ? [l, ...tabs.filter(t => !t.pinned && t.group === drag.gid).map(t => tabNodes.get(t.id)).filter(n => n && !n.hidden)] : [];
+  }
+  const i = tabs.findIndex(t => t.id === drag.id), t = tabs[i];
+  if (!t || !!t.pinned !== drag.pinned) return [];
+  const w = t.split?.with, j = !Number.isInteger(w) ? -1 : tabs[i - 1]?.id === w ? i - 1 : tabs[i + 1]?.id === w ? i + 1 : -1;   // a split pair moves as one
+  return (j < 0 ? [t] : j < i ? [tabs[j], t] : [t, tabs[j]]).map(x => tabNodes.get(x.id)).filter(n => n?.isConnected);
+}
+const groupNow = () => { const t = tabs.find(x => x.id === drag.id); return t && !t.pinned && groupList.some(g => g.id === t.group) ? t.group : null; };
+// The group a main-strip gap (before o[k]) belongs to, or null. Inside a group's span joins it; at a group's right edge the
+// pointer decides: over the group's edge tab joins, past it stays out (in place: half the unit's own length).
+function gapGroup(o, k, inPlace, pa, delta, unitLen, was) {
+  const prev = o[k - 1]?.n, next = o[k]?.n;
+  if (tabGroup(next)) return tabGroup(next);
+  if (isOpenLabel(prev)) return +prev.dataset.group;   // the group's only tab is the one being dragged
+  const g = tabGroup(prev);
+  if (!g) return null;
+  if (inPlace) return (was === g ? delta <= unitLen / 2 : delta < -unitLen / 2) ? g : null;
+  return pa < a0(o[k - 1]) + len(o[k - 1]) ? g : null;
+}
+// A group label lands only between units outside every group: a gap inside one moves to that group's nearer edge.
+function labelGap(o, i, pa) {
+  const inside = k => !!tabGroup(o[k]?.n) || isOpenLabel(o[k - 1]?.n);
+  if (!inside(i)) return i;
+  let a = i, b = i;
+  while (a > 0 && inside(a)) a--;
+  while (b < o.length && inside(b)) b++;
+  return pa - a0(o[a]) < a0(o[b - 1]) + len(o[b - 1]) - pa ? a : b;
+}
+tabsEl.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || drag || e.target.closest('.x, .aud, input')) return;
+  const n = e.target.closest('.tab, .glabel');
+  if (n && !n.classList.contains('editing')) press = { n, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+});
+addEventListener('pointermove', e => {
+  if (drag) { if (e.pointerId === drag.pointerId) moveDrag(e); return; }
+  if (!press || e.pointerId !== press.pointerId) return;
+  if (!(e.buttons & 1)) press = null;
+  else if (Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 4) startDrag(e);
+});
+addEventListener('pointerup', e => { if (drag && e.pointerId === drag.pointerId) dropDrag(e); press = null; });
+addEventListener('pointercancel', () => { press = null; cancelDrag(); });
+tabsEl.addEventListener('lostpointercapture', cancelDrag);   // after a drop drag is already null
+function startDrag(e) {
+  const press0 = press, n = press.n; press = null;
+  if (!n.isConnected) return;
+  if (settle) { unshift(false); renderTabs(); }
+  const label = n.classList.contains('glabel');
+  drag = { id: label ? 0 : +n.dataset.id, gid: label ? +n.dataset.group : 0, pinned: !label && n.classList.contains('pinned'),
+    pointerId: e.pointerId, from: contentPoint({ clientX: press0.x, clientY: press0.y }), pane: '', overlay: false, swap: '', land: null, settleTo: [] };
+  if (!unitNodes().length) { drag = null; return; }
+  try { tabsEl.setPointerCapture(e.pointerId); } catch {}
+  tabsEl.classList.add('sorting');
+  moveDrag(e);
+}
+// The dragged tabs' band shows the group they would land in (gid), or none (null).
+function markJoin(nodes, gid) {
+  for (const n of nodes) { n.classList.toggle('drag-in', !!gid); if (gid) paintGroup(n, groupList.find(g => g.id === gid)?.color, '--dgc'); }
+}
+function moveDrag(e) {
+  const nodes = unitNodes();
+  if (!nodes.length) return cancelDrag();
+  autoScroll(e);
+  const D = new Set(nodes), grid = isRail && drag.pinned, zone = n => !n.classList.contains('glabel') && n.classList.contains('pinned');
+  const p = contentPoint(e), dx = p.x - drag.from.x, dy = p.y - drag.from.y, pa = isRail ? p.y : p.x, delta = isRail ? dy : dx;
+  const els = [...tabsEl.children].filter(n => !n.hidden && zone(n) === drag.pinned).map(geo);
+  const others = els.filter(g => !D.has(g.n)), dg = els.filter(g => D.has(g.n)), dIndex = els.indexOf(dg[0]);
+  if (!dg.length) return cancelDrag();
+  const unitLen = a0(dg.at(-1)) + len(dg.at(-1)) - a0(dg[0]), was = drag.gid ? null : groupNow();
+  const reset = () => { for (const g of others) g.n.style.transform = ''; };
+  for (const n of nodes) { n.classList.add('dragging'); n.style.transform = grid ? tr(dx, dy) : along(delta); }
+  for (const n of tabsEl.querySelectorAll('.glabel.drop')) n.classList.remove('drop');
+  drag.land = null; drag.swap = ''; drag.settleTo = [];
+  // a split on screen: below the bar, the pane under the pointer takes this tab
+  const pane = drag.id && !isRail ? paneAt(e) : '';
+  if (pane !== drag.pane) { drag.pane = pane; showSplitDrop(pane); }
+  // over a pane the strip holds still (the dragged tab back in its slot): the pane's outline shows where it goes
+  if (pane) { for (const n of nodes) n.style.transform = ''; if (!drag.pinned) markJoin(nodes, was); drag.settleTo = nodes.map(n => [n, '']); return reset(); }
+  // a split pair's member dragged across its partner's middle swaps the sides; past the pair, the pair moves
+  if (drag.id && dg.length === 2 && !grid) {
+    const [a, b] = dg, lo = a0(a), hi = a0(b) + len(b);
+    if (pa >= lo && pa <= hi) {
+      const me = dg.find(g => +g.n.dataset.id === drag.id), other = me === a ? b : a, left = me === a;
+      const crossed = left ? pa > mid(other) : pa < mid(other), to = left ? hi - len(me) : lo;
+      me.n.style.transform = along(Math.min(Math.max(a0(me) + delta, lo), hi - len(me)) - a0(me));
+      other.n.style.transform = along(crossed ? (left ? lo : hi - len(other)) - a0(other) : 0);
+      drag.swap = crossed ? (left ? 'split-right' : 'split-left') : '';
+      if (crossed) drag.settleTo = [[me.n, along(to - a0(me))]];
+      if (!drag.pinned) markJoin(nodes, was);
+      return reset();
+    }
+  }
+  let i = grid ? others.filter(g => p.y >= g.y + g.h || (p.y >= g.y && p.x > g.x + g.w / 2)).length : others.filter(g => mid(g) < pa).length;
+  let join = null, onto = null;
+  if (drag.gid) { i = labelGap(others, i, pa); markJoin(nodes, drag.gid); }
+  else if (!drag.pinned) {
+    // onto a collapsed group's label: joins it, at its end
+    onto = others.find(g => g.n.classList.contains('collapsed') && pa > a0(g) + len(g) / 4 && pa < a0(g) + len(g) * 3 / 4) || null;
+    if (onto) { i = others.indexOf(onto) + 1; join = +onto.n.dataset.group; }
+    else join = gapGroup(others, i, i === dIndex, pa, delta, unitLen, was);
+    markJoin(nodes, join);
+  }
+  if (onto) { onto.n.classList.add('drop'); reset(); }
+  else if (drag.pinned) {   // pinned tabs are one size: each slides into its neighbour's slot (a row, or the rail's grid)
+    [...others.slice(0, i), ...dg, ...others.slice(i)].forEach((g, k) => {
+      const s = els[k], t = tr(s.x - g.x, s.y - g.y);
+      if (D.has(g.n)) drag.settleTo.push([g.n, t]); else g.n.style.transform = t;
+    });
+  } else {
+    const span = unitLen + (parseFloat(getComputedStyle(tabsEl)[isRail ? 'rowGap' : 'columnGap']) || 0);
+    others.forEach((g, j) => { g.n.style.transform = along(j < dIndex ? (j >= i ? span : 0) : (j < i ? -span : 0)); });
+    const to = i === dIndex ? a0(dg[0]) : i < dIndex ? a0(others[i]) : a0(others[i - 1]) + len(others[i - 1]) - unitLen;
+    drag.settleTo = nodes.map(n => [n, along(to - a0(dg[0]))]);
+  }
+  const index = (drag.pinned ? 0 : tabs.filter(t => t.pinned).length) + others.slice(0, i).reduce((s, g) => s + countOf(g), 0);
+  drag.land = { index, join, same: i === dIndex && (!!drag.gid || drag.pinned || join === was) };
+}
+// The pane of the split on screen under a pointer below the bar ('' when none). The bar then stretches over the
+// window (the overlay) so it can outline that pane.
+function paneAt(e) {
+  const s = splitNow;
+  if (!Number.isFinite(s?.right?.x) || !Number.isFinite(s?.left?.x)) return '';
+  const b = bar.getBoundingClientRect();
+  if (document.documentElement.classList.contains('bar-bottom') ? e.clientY >= b.top : e.clientY <= b.bottom) return '';
+  if (!drag.overlay) { drag.overlay = true; syncOverlay(); }
+  return e.clientX < s.right.x ? 'left' : 'right';
+}
+function showSplitDrop(side) {
+  const pane = side ? splitNow?.[side] : null;
+  splitDrop.hidden = !(Number.isFinite(pane?.x) && pane.width > 0);
+  if (!splitDrop.hidden) { splitDrop.style.left = pane.x + 'px'; splitDrop.style.width = pane.width + 'px'; }
+}
+// Near the strip's ends the strip scrolls, so a drag reaches tabs out of sight.
+function autoScroll(e) {
+  const r = tabsEl.getBoundingClientRect(), v = isRail ? e.clientY - r.top : e.clientX - r.left, size = isRail ? r.height : r.width;
+  const step = v < 20 ? -8 : v > size - 20 ? 8 : 0;
+  if (step && isRail) tabsEl.scrollTop += step; else if (step) tabsEl.scrollLeft += step;
+}
+// Release: one tabs:move (a tab), tabs:move-group (a label) or tabs:act (a split side), then tabs:update redraws.
+function dropDrag(e) {
+  moveDrag(e);
+  const d = drag;
+  if (!d) return;
+  let send = null;
+  if (d.pane) { if (splitNow?.[d.pane]?.id !== d.id) send = () => dot.tabs.act(d.pane === 'left' ? 'split-left' : 'split-right', { id: d.id }); }
+  else if (d.swap) send = () => dot.tabs.act(d.swap, { id: d.id });
+  else if (d.land && !d.land.same) {
+    const { index, join } = d.land;
+    send = d.gid ? () => dot.tabs.moveGroup(d.gid, index) : () => dot.tabs.move(d.id, index, d.pinned ? undefined : join);
+  }
+  endDrag(send);
+}
+function cancelDrag() { if (drag) endDrag(null); }   // Esc, a lost capture, or the dragged tab gone: nothing is sent
+function endDrag(send) {
+  const d = drag;
+  drag = null;
+  try { tabsEl.releasePointerCapture(d.pointerId); } catch {}
+  showSplitDrop('');
+  for (const n of tabsEl.querySelectorAll('.dragging')) n.classList.remove('dragging');
+  noClick = true; setTimeout(() => { noClick = false; }, 0);
+  if (d.overlay) syncOverlay();
+  if (!send) return unshift(true);
+  for (const [n, t] of d.settleTo) n.style.transform = t;
+  settle = { at: performance.now() + 120, got: false, timer: 0 };
+  call(send()).then(r => { if (settle && !settle.got) unshift(true); if (!r.ok) echo(errText(r)); });   // no redraw: nothing moved, slide back
+}
+// Clears every preview offset: sliding back (animate), or at once under a redraw in the new order.
+function unshift(animate) {
+  if (settle) { clearTimeout(settle.timer); settle = null; }
+  if (!animate) tabsEl.classList.remove('sorting');
+  for (const n of tabsEl.children) { n.style.transform = ''; n.classList.remove('drop', 'drag-in'); }
+  if (animate) setTimeout(() => { if (!drag && !settle) tabsEl.classList.remove('sorting'); }, 140);
+}
 
 // ---------- row 1: space and navigation; the page's address lives in the bar (row 2) ----------
 let shown = { id: 0, url: '' }, submitted = false, freshClick = false;
@@ -427,11 +738,98 @@ const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 // done(r): the echo after a success. The result goes back to the caller (the commands skill shows it to the agent).
 const tabAct = (op, done) => async text => {
   const t = typeof text === 'string' ? text.trim() : '', r = await call(dot.tabs.act(op, { id: activeId || undefined, text: t || undefined }));
-  echo(r.ok ? done(r) : errText(r), r.ok ? 2200 : 4000);
+  echo(r.ok ? done(r) : r.message || errText(r), r.ok ? 2200 : 4000);   // tab-actions names the reason ("this is the only tab in this window")
   return r;
 };
-// TODO(UI): #tabSearch (27.8); the stub only says so
-function openTabSearch(_text) { echo('Tab search is not built yet'); return { ok: false, error: 'internal' }; }
+// ---------- tab search (27.8): every tab of this window from tabs:all, filtered here as you type ----------
+let tsRows = null, tsSelId = 0, tsTimer = 0, tsSeq = 0, tsNote = '';   // tsRows null: not read yet
+const noScheme = u => u.replace(/^[a-z][a-z0-9+.-]*:(?:\/\/)?/i, '');
+// every word, lower case, in the title, the address without its scheme, or the group's name
+const tsHits = () => { const words = norm(tabQuery.value).split(' ').filter(Boolean); return (tsRows || []).filter(r => words.every(w => r.hay.includes(w))); };
+function tsRow(r, on) {
+  const li = el('li'); li.id = 'ts' + r.id; li.dataset.id = r.id;
+  li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(on));
+  if (r.active) li.setAttribute('aria-current', 'true');
+  const ico = el('span', 'ico');
+  if (r.favicon) { const img = el('img'); img.alt = ''; img.src = r.favicon; img.onerror = () => img.replaceWith(el('i', 'led')); ico.append(img); }
+  else ico.append(el('i', 'led'));
+  li.append(ico, el('span', 't', r.title), el('span', 'u', r.where));
+  if (r.group) { const g = paintGroup(el('span', 'g'), r.group.color); g.append(el('i'), r.group.name); li.append(g); }
+  if (r.spaceLabel) li.append(el('span', 'sp', r.spaceLabel));
+  if (r.pinned) li.append(el('span', 'mk', 'pinned'));
+  if (r.muted || r.audible) { const m = el('span', 'mk'); m.title = r.muted ? 'Muted' : 'Playing sound'; m.append(glyph(r.muted ? 'g-muted' : 'g-sound')); li.append(m); }
+  return li;
+}
+function renderTabSearch() {
+  if (tabSearch.hidden) return;
+  const hits = tsHits();
+  let i = hits.findIndex(r => r.id === tsSelId);
+  if (i < 0) i = 0;
+  tsSelId = hits[i]?.id || 0;
+  tabResults.replaceChildren(...hits.map((r, k) => tsRow(r, k === i)), ...(!hits.length && tsRows ? [el('li', 'empty', tsNote || 'No matching tabs')] : []));
+  if (tsSelId) tabQuery.setAttribute('aria-activedescendant', 'ts' + tsSelId); else tabQuery.removeAttribute('aria-activedescendant');
+}
+async function loadTabSearch() {
+  clearTimeout(tsTimer);
+  const seq = ++tsSeq, r = await call(dot.tabs.all());
+  if (seq !== tsSeq || tabSearch.hidden) return;
+  tsNote = r.ok ? '' : errText(r);
+  tsRows = (r.ok && Array.isArray(r.tabs) ? r.tabs : []).filter(t => Number.isInteger(t?.id) && typeof t.url === 'string').map(t => {
+    const title = typeof t.title === 'string' && t.title ? t.title : t.url || 'New tab', url = noScheme(t.url);
+    const group = t.group && typeof t.group === 'object' ? { name: typeof t.group.name === 'string' ? t.group.name.slice(0, 40) : '', color: t.group.color } : null;
+    const current = typeof t.current === 'boolean' ? t.current : t.space === space;
+    return { id: t.id, title, where: url.replace(/^([^/?#]+)\/$/, '$1'), group, active: t.active === true, pinned: t.pinned === true,
+      audible: t.audible === true, muted: t.muted === true, favicon: favOk(t.favicon) ? t.favicon : '',
+      spaceLabel: current ? '' : String(t.spaceLabel || t.space || '').slice(0, 64), hay: [title, url, group?.name || ''].join('\n').toLowerCase() };
+  });
+  renderTabSearch();
+}
+function placeTabSearch() {   // under the bar at its button, kept inside the window
+  const w = Math.min(440, innerWidth - 24), b = tabSearchBtn.getBoundingClientRect();
+  tabSearch.style.left = (b.width ? Math.max(12, Math.min(b.left, innerWidth - w - 12)) : 12) + 'px';
+}
+// /tabs [text], the button and ui:focus {target:'tabs'}; the rail has no room below it, so it asks the bar
+function openTabSearch(text = '') {
+  if (isRail) { call(dot.ui.focus('tabs', text || undefined)); return { ok: true }; }
+  if (!panel.hidden && !agentBusy && !pending) closePanel();   // a running agent keeps its panel
+  closeMenu(); closeSuggest(); closeList(); closeShield(); closeProfileMenu(); closeStartPanel(); closeTakeOverMenu();
+  const was = !tabSearch.hidden;
+  tabSearch.hidden = false; tabSearchBtn.setAttribute('aria-expanded', 'true');
+  placeTabSearch();
+  if (!was || text) { tabQuery.value = String(text || '').slice(0, 200); tsSelId = 0; }
+  tabQuery.focus(); tabQuery.setSelectionRange(tabQuery.value.length, tabQuery.value.length);
+  syncOverlay(); renderTabSearch(); loadTabSearch();
+  return { ok: true };
+}
+function closeTabSearch() {
+  if (tabSearch.hidden) return;
+  const had = tabSearch.contains(document.activeElement);
+  tabSearch.hidden = true; tabSearchBtn.setAttribute('aria-expanded', 'false');
+  clearTimeout(tsTimer); tsSeq++; tsRows = null; tabResults.replaceChildren();
+  if (had) document.activeElement.blur();
+  syncOverlay();
+}
+async function pickTab(id) {   // main switches space and opens a collapsed group first
+  closeTabSearch();
+  const r = await call(dot.tabs.activate(id));
+  if (!r.ok) echo(errText(r));
+}
+tabQuery.addEventListener('input', () => { tsSelId = 0; renderTabSearch(); });
+tabQuery.addEventListener('keydown', e => {
+  const hits = tsHits(), i = Math.max(0, hits.findIndex(r => r.id === tsSelId));
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && hits.length) {
+    e.preventDefault();
+    tsSelId = hits[(i + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length].id;
+    renderTabSearch(); $('#ts' + tsSelId)?.scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (hits[i]) pickTab(hits[i].id); }
+});
+// Leaving the field for another part of the bar closes the list; the window losing focus keeps it.
+tabQuery.addEventListener('blur', () => setTimeout(() => { if (document.hasFocus() && !tabSearch.contains(document.activeElement)) closeTabSearch(); }, 0));
+tabResults.addEventListener('mousedown', e => e.preventDefault());   // keep focus in the field
+tabResults.addEventListener('click', e => { const li = e.target.closest('li[data-id]'); if (li) pickTab(+li.dataset.id); });
+tabSearchBtn.addEventListener('mousedown', e => e.preventDefault());   // a second click closes the list (the field keeps focus)
+tabSearchBtn.onclick = () => (isRail ? call(dot.ui.focus('tabs')) : tabSearch.hidden ? openTabSearch('') : closeTabSearch());
+addEventListener('resize', () => { if (!tabSearch.hidden) placeTabSearch(); });
 
 // ---------- row 2: commands ----------
 const commandHandlers = {
@@ -633,7 +1031,7 @@ function renderShield() {
   $('#shieldWhen').textContent = shieldDate ? 'lists updated ' + shieldDate : '';
 }
 function openShield() {
-  closeMenu(); closeSuggest(); closeList(); closeStartPanel(); closeProfileMenu(); closeTakeOverMenu();
+  closeMenu(); closeSuggest(); closeList(); closeStartPanel(); closeProfileMenu(); closeTakeOverMenu(); closeTabSearch();
   shieldTab = activeId; renderShield();
   shieldMenu.hidden = false; blockedBtn.setAttribute('aria-expanded', 'true'); syncOverlay();
   shieldSite.focus();
@@ -958,7 +1356,7 @@ function renderList(rows, empty = listEmpty) {
 }
 function openList(kind, title, rows, empty, foot = '') {
   if (!panel.hidden && !agentBusy && !pending) closePanel();   // a running agent keeps its panel; the list sits beside it
-  closeStartPanel(); closeProfileMenu();
+  closeStartPanel(); closeProfileMenu(); closeTabSearch();
   listKind = kind; listTitle.textContent = title; listFoot.textContent = '';
   renderList(rows, empty);
   list.hidden = false;
@@ -1124,7 +1522,7 @@ async function clearKey() {
 
 // ---------- agent panel ----------
 let pending = null, pendingAt = 0, pendingTimer = 0;
-function showPanel() { closeList(); closeStartPanel(); panel.hidden = false; syncOverlay(); }
+function showPanel() { closeList(); closeStartPanel(); closeTabSearch(); panel.hidden = false; syncOverlay(); }
 function closePanel() { answer(false); panel.hidden = true; syncOverlay(); }   // closing with a confirm open means no
 function clearConfirm() { pending = null; clearTimeout(pendingTimer); confirmEl.hidden = true; }
 function note(kind, text) { agentLog.append(el('li', kind, sentence(text))); agentLog.lastChild.scrollIntoView({ block: 'nearest' }); }
@@ -1261,7 +1659,7 @@ async function pauseTasks(mode, taskId) {
   setTasks(r.tasks);
 }
 function openTakeOverMenu() {
-  closeSuggest(); closeProfileMenu(); closeStartPanel(); closeShield();
+  closeSuggest(); closeProfileMenu(); closeStartPanel(); closeShield(); closeTabSearch();
   takeOverMenu.hidden = false; takeOverBtn.setAttribute('aria-expanded', 'true'); syncOverlay();
   pauseBtn.focus();
 }
@@ -1376,7 +1774,7 @@ async function setPref(key, value) {
 startBody.addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (b) setPref(b.dataset.k, b.spValue); });
 async function openStartPanel() {
   if (!panel.hidden && !agentBusy && !pending) closePanel();
-  closeMenu(); closeList(); closeProfileMenu();
+  closeMenu(); closeList(); closeProfileMenu(); closeTabSearch();
   startPanel.hidden = false; startBtn.setAttribute('aria-expanded', 'true'); syncOverlay();
   sp = null; renderStart();
   await loadStart();
@@ -1457,7 +1855,7 @@ function renderProfileMenu() {
   item({ act: 'new' }, 'sep', el('span', 'n', 'New profile')), item({ act: 'manage' }, '', el('span', 'n', 'Manage profiles…')));
 }
 function openProfileMenu() {
-  closeSuggest(); closeStartPanel();
+  closeSuggest(); closeStartPanel(); closeTabSearch();
   renderProfileMenu(); profileMenu.hidden = false; profileBtn.setAttribute('aria-expanded', 'true'); syncOverlay();
   profileMenu.querySelector('button')?.focus();
   call(dot.profiles.list()).then(r => { if (r.ok) setProfiles(r); });
@@ -1490,7 +1888,7 @@ dot.on('incognito:update', setIncognito);
 // ---------- main → shell ----------
 function onTabs() {
   if (findMode && activeId !== findTab) leaveFind();   // a tab switch ends the search
-  renderTabs(); renderNav(); renderChat();
+  renderStrip(); renderNav(); renderChat();
   startBtn.hidden = !active()?.isHome;   // the start page's own button, only on its tab
   if (startBtn.hidden) closeStartPanel();
   if (bmSpace !== null && bmSpace !== space) loadBookmarks();   // bookmarks are per space
@@ -1499,6 +1897,11 @@ function onTabs() {
 }
 dot.on('tabs:update', d => {
   tabs = Array.isArray(d?.tabs) ? d.tabs : []; activeId = d?.activeId ?? activeId;
+  groupList = (Array.isArray(d?.groups) ? d.groups : []).filter(g => Number.isInteger(g?.id) && typeof g.name === 'string')
+    .map(g => ({ id: g.id, name: g.name.slice(0, 40), color: g.color, collapsed: g.collapsed === true }));
+  // 27.5: an update that takes the dragged tab or group away (or pins it) ends the drag; nothing is sent
+  if (drag && (drag.gid ? !groupList.some(g => g.id === drag.gid) : !tabs.some(t => t.id === drag.id && !!t.pinned === drag.pinned))) cancelDrag();
+  if (!tabSearch.hidden) { clearTimeout(tsTimer); tsTimer = setTimeout(loadTabSearch, 120); }   // 27.8: the rows follow
   if (typeof d?.space === 'string') space = d.space;
   spaceLabel = typeof d?.spaceLabel === 'string' ? d.spaceLabel : '';
   if (Array.isArray(d?.spaces)) spaces = d.spaces.filter(s => typeof s?.name === 'string')
@@ -1550,6 +1953,7 @@ function onEscape() {
     closeSuggest(); closeMenu(); cmd.blur(); return restoreBar(true);
   }
   if (!suggest.hidden) return closeSuggest();
+  if (!tabSearch.hidden) return closeTabSearch();
   if (!profileMenu.hidden) return closeProfileMenu();
   if (!shieldMenu.hidden) return closeShield();
   if (!takeOverMenu.hidden) return closeTakeOverMenu();
@@ -1562,7 +1966,7 @@ function onEscape() {
   document.activeElement?.blur();
 }
 addEventListener('keydown', e => {
-  if (e.key === 'Escape') { if (!e.isComposing) { e.preventDefault(); onEscape(); } return; }
+  if (e.key === 'Escape') { if (!e.isComposing) { e.preventDefault(); if (drag) cancelDrag(); else onEscape(); } return; }
   if (e.defaultPrevented) return;
   if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditable(document.activeElement)) { e.preventDefault(); focusCmd('/'); }
 });
@@ -1572,6 +1976,7 @@ document.addEventListener('mousedown', e => {
   if (!e.target.closest('.prof')) closeProfileMenu();
   if (!e.target.closest('#shieldMenu, #blocked')) closeShield();
   if (!e.target.closest('.tkwrap')) closeTakeOverMenu();
+  if (!e.target.closest('#tabSearch, #tabSearchBtn')) closeTabSearch();
 });
 
 // ---------- start: pass-4 state that no tabs:update carries ----------
@@ -1588,11 +1993,12 @@ const isRail = new URLSearchParams(location.search).has('rail'), isSplit = new U
 document.documentElement.classList.toggle('rail', isRail);
 document.documentElement.classList.toggle('split', isSplit);
 if(isRail)document.getElementById('tabs').setAttribute('aria-orientation','vertical');
-if(isRail||isSplit)window.addEventListener('keydown',e=>{if(e.key==='/'&&!e.metaKey&&!e.ctrlKey&&!e.altKey){e.preventDefault();e.stopImmediatePropagation();dot.ui.focus('command','/');}},true);
+if(isRail||isSplit)window.addEventListener('keydown',e=>{if(e.key==='/'&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!isEditable(document.activeElement)){e.preventDefault();e.stopImmediatePropagation();dot.ui.focus('command','/');}},true);
 
 // ---------- split view (25.5, 25.9) ----------
 // The bar: the focused side's segment of the hairline, in window pixels (the bar spans the window).
 dot.on('split:update', d => {
+  splitNow = d?.split && typeof d.split === 'object' ? d.split : null;   // 27.5: a dragged tab can drop on a pane
   const s = d?.split, side = s && (s.focused === 'left' || s.focused === 'right') ? s[s.focused] : null;
   splitMark.hidden = !(Number.isFinite(side?.x) && side.width > 0);
   if (!splitMark.hidden) { splitMark.style.left = side.x + 'px'; splitMark.style.width = side.width + 'px'; }

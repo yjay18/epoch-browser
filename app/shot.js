@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, seven pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1 and six pass-6 scenes (81 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6 and six tab-pass scenes (87 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -33,6 +33,15 @@ v.srcObject=c.captureStream(25);v.play().catch(()=>{});</script>`,
   '/d1/spell': `<!doctype html><meta charset="utf-8"><title>Feedback</title><style>body{margin:0;background:#fff;color:#222;font:15px system-ui}main{max-width:620px;margin:48px auto;padding:0 28px}label{display:block;font-weight:600;margin-bottom:8px}textarea{width:100%;height:160px;font:16px/1.5 system-ui;padding:12px;border:1px solid #ccc;border-radius:8px}</style>
 <main><h1>Send feedback</h1><label for=t>Your message</label><textarea id=t spellcheck=true>Teh new split view is grate, and the PDF viewr works nicely.</textarea></main>`
 };
+// the tab pass: the strip's pages (path -> title, favicon colour, favicon letters), each the reading page under its title
+const TAB_PAGES = { mail: ['Inbox', 'e06c75', 'M'], cal: ['Calendar', '5aa9e6', '31'], keepers: ['Lighthouse keepers of the north coast', '2f6f9f', 'L'],
+  tides: ['Tide tables', '3a9d8f', 'T'], map: ['Harbour map', '7bc47f', 'H'], ferry: ['Ferry times', 'e6c35a', 'F'], knots: ['Knots and splices', 'c792ea', 'K'],
+  radio: ['Harbour radio', 'ff6a2b', 'R'], shanty: ['Sea shanties', '8a6d3b', 'S'] };
+function TAB_PAGE(slug) {
+  const [t, c, l] = TAB_PAGES[slug] || ['Page', '888888', ''];
+  const icon = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#${c}"/><text x="16" y="22" font-family="Helvetica,Arial" font-size="${l.length > 1 ? 14 : 18}" font-weight="700" fill="#fff" text-anchor="middle">${l}</text></svg>`);
+  return D1_PAGES['/d1/read'].replace('<title>Reading list</title>', `<title>${t}</title><link rel="icon" href="${icon}">`);
+}
 function D1_PDF() {
   const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>'];
@@ -776,6 +785,84 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  /** The tab pass (27): the strip with pinned tabs, a named and a collapsed group and the speaker on a playing and a muted
+   *  tab; a group's name field; a drag under way; tab search; the rail with groups; a tab dragged over a split's pane.
+   *  No sound: the audio state is Chromium's own event, emitted here, never a page playing. */
+  async function passTabs(p, web) {
+    const ta = require('./tab-actions'), store = require('./plugins').of(profile), savedLayout = JSON.parse(JSON.stringify(store.data.layout));
+    const opened = [], add = slug => { const id = tabs.create({ url: `${url}tp/${slug}`, activate: false }); opened.push(id); return id; };
+    const ready = id => until('tab ' + id, () => !tabs.wcOf(id).isLoading() && !!tabs.wcOf(id).getURL());
+    const fitted = new Set(), fitTo = async id => { const w = tabs.wcOf(id); await fit(w, tabs.viewOf(id).getBounds()); fitted.add(w); };
+    const rectOf = sel => S(`(r => ({ x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width }))(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect())`);
+    const mouse = (type, at) => swc.sendInputEvent({ type, x: Math.round(at.x), y: Math.round(at.y), button: 'left', ...(type === 'mouseMove' ? { modifiers: ['leftbuttondown'] } : { clickCount: 1 }) });
+    // a key flushes moves an unshown view holds back; only when needed, since a key press also shows the focus ring
+    const dragTo = async (from, to, ready) => { mouse('mouseDown', from); await sleep(40); for (let k = 1; k <= 10; k++) { mouse('mouseMove', { x: from.x + (to.x - from.x) * k / 10, y: from.y + (to.y - from.y) * k / 10 }); await sleep(30); }
+      if (!await until('the drag', ready, 1500).then(() => true, () => false)) press('Shift'); };
+    const letGo = async at => { press('Escape'); mouse('mouseUp', at); await until('the drag to end', async () => !await S(`!!document.querySelector('.tab.dragging')`)); };
+    try {
+      // the earlier scenes' tabs make way, the fixture page too (these are the last scenes at this size; the loop closes it after)
+      for (const t of tabs.list().tabs) if (!t.isHome) tabs.close(t.id);
+      const [mail, cal, r1, r2, l1, l2, l3, radio, shanty] = Object.keys(TAB_PAGES).map(add);
+      for (const id of opened) await ready(id);
+      tabs.pin(mail, true); tabs.pin(cal, true);
+      const research = tabs.group([r1, r2], { name: 'Research', color: '#5aa9e6' });
+      tabs.group([l1, l2, l3], { name: 'Later', color: '#7bc47f', collapsed: true });
+      tabs.wcOf(radio).emit('audio-state-changed', { audible: true });
+      tabs.setMuted(shanty, true); tabs.wcOf(shanty).emit('audio-state-changed', { audible: true });
+      tabs.activate(r1);
+      await until('the strip', () => S(`document.querySelectorAll('#tabs .glabel').length === 2 && document.querySelectorAll('#tabs .tab .aud:not([hidden])').length === 2 && document.querySelectorAll('#tabs .tab.pinned').length === 2`));
+      await until('the favicons', () => tabs.list().tabs.filter(t => t.favicon).length >= 6);
+      await fitTo(r1); await sleep(SETTLE_MS);
+      await shoot(p + '77-tabs-strip');
+
+      // Rename… from the group's menu: the label becomes its name field
+      ta.groupMenuItems(tabs, research, profile).find(i => i.label === 'Rename…').click();
+      await until('the name field', () => S(`document.activeElement === document.querySelector('.glabel input')`));
+      await sleep(SETTLE_MS);
+      await shoot(p + '78-group-rename');
+      press('Escape'); await until('the name field to close', async () => !await S(`!!document.querySelector('.glabel input')`));
+
+      // a drag under way: Harbour radio on its way into Research (Esc cancels it)
+      const from = await rectOf(`.tab[data-id="${radio}"]`), into = await rectOf(`.tab[data-id="${r2}"]`);
+      await dragTo(from, { x: into.x - into.w / 2, y: from.y }, () => S(`!!document.querySelector('.tab.dragging')`));
+      await until('the drag', () => S(`!!document.querySelector('.tab.dragging')`)); await sleep(SETTLE_MS);
+      await shoot(p + '79-tab-drag');
+      await letGo({ x: into.x, y: from.y });
+
+      // tab search: every tab of this window, with its group, pin and sound marks
+      await S(`run('/tabs'); true`);
+      await until('#tabSearch', async () => await visible('#tabSearch') && await S(`document.querySelectorAll('#tabResults li[data-id]').length > 8`));
+      await overlay(true); await sleep(SETTLE_MS);
+      await shoot(p + '80-tab-search');
+      press('Escape'); await gone('#tabSearch'); await overlay(false);
+
+      // vertical tabs: pinned icons on top, the groups' labels and bands down the rail
+      store.configure({ layout: { position: 'top', verticalTabs: true, autoHide: false, compact: false } }); layout();
+      const rail = require('./profiles').windowOf(profile).tabRail;
+      await until('the rail with groups', () => rail && !rail.webContents.isLoading() && rail.webContents.executeJavaScript(`document.querySelectorAll('.glabel').length === 2`));
+      await fit(rail.webContents, rail.getBounds()); fitted.add(rail.webContents); await fitTo(r1); await sleep(SETTLE_MS);
+      await shoot(p + '81-tabs-rail');
+      await unfit(rail.webContents); fitted.delete(rail.webContents);
+      store.configure({ layout: savedLayout }); layout(); await sleep(SETTLE_MS);
+
+      // a split on screen and a tab dragged below the bar: the pane under the pointer is outlined
+      tabs.split(r1, r2); tabs.activate(r1);
+      const divider = () => win.contentView.children.find(v => { try { return v.webContents.getURL().includes('index.html?split=1'); } catch { return false; } });
+      await until('the divider', () => !!divider() && !divider().webContents.isLoading() && divider().getBounds().width === 6);
+      const sv = divider(); await fitTo(r1); await fitTo(r2); await fit(sv.webContents, sv.getBounds()); fitted.add(sv.webContents);
+      const rb = tabs.viewOf(r2).getBounds(), start = await rectOf(`.tab[data-id="${radio}"]`), over = { x: rb.x + rb.width / 2, y: rb.y + rb.height / 3 };
+      await dragTo(start, over, () => S(`!document.getElementById('splitDrop').hidden`));
+      await until('the pane outline', () => S(`!document.getElementById('splitDrop').hidden`)); await overlay(true); await sleep(SETTLE_MS);
+      await shoot(p + '82-split-drop', [tabs.viewOf(r2), sv]);
+      await letGo(over); await overlay(false);
+    } finally {
+      for (const w of fitted) await unfit(w).catch(() => {});
+      try { store.configure({ layout: savedLayout }); layout(); } catch {}
+      for (const id of opened) { try { tabs.close(id); } catch {} }
+      if (tabs.list().tabs.some(t => t.id === web)) tabs.activate(web);
+    }
+  }
+
   async function pass5c(p, web) {
     const lab = require('./lab'),
       LW = require('./lab-workspace'),
@@ -974,6 +1061,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
     if (req.url === '/d1/doc.pdf') { const pdf = D1_PDF(); res.writeHead(200, { 'content-type': 'application/pdf', 'content-length': pdf.length }); return res.end(pdf); } // pass D1
     if (req.url.startsWith('/d1/')) { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(D1_PAGES[req.url] || FIXTURE); }
+    if (req.url.startsWith('/tp/')) { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(TAB_PAGE(req.url.slice(4))); } // the tab pass
     if (req.url === '/report.pdf') { // a download for the prompt card scene; it is always cancelled
       res.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="report.pdf"', 'content-length': 2300000 });
       return res.end(Buffer.alloc(2300000));
@@ -1061,7 +1149,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); }
       tabs.close(web);
     }
     return { scale, files };

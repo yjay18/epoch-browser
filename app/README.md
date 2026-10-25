@@ -194,10 +194,36 @@ Profiles has the same). The space name sits at the left of the tab row; click it
 `/work`, `/personal` and `/studio` open dashboards. Use `/space work` to switch browser spaces.
 Two profiles' spaces never share cookies, even when they have the same name.
 
+## Tabs
+
+- **Drag to reorder** in the tab row or the vertical tab rail. Drop a tab inside a group to add it, drag a group's
+  edge tab outward to take it out, or drop it on a collapsed group's label to add it at the end. Drag a group's label
+  to move the whole group. Pinned tabs reorder among themselves only. With a split on screen, drag a tab from the tab
+  row down onto a pane to show it on that side, or drag one side's tab across the other to swap them. Esc cancels a
+  drag. Without a mouse, the tab's right-click menu has **Move left** and **Move right**.
+- **Groups**, as in Chrome: right-click a tab › **Add to new group** (then type its name) or **Add to group ›**. The
+  label before the group's tabs shows its colour and name; click it to collapse or expand. Right-click the label for
+  **Rename…**, **Colour ›**, **New tab in group**, **Ungroup**, **Close group** and **Move group to new window**.
+  Groups belong to one space and come back after a relaunch.
+- **Pinned tabs** (right-click › **Pin tab**) are small icons at the start of the row, or at the top of the rail. They
+  stay through a relaunch, and **Close other tabs** and **Close tabs to the right** never close them.
+- **Tab search**: the arrow button after **+**, or `/tabs [words]`, lists every tab of this window (title, address,
+  group, and the space when it is another one). Type to filter, then press Enter to switch; a collapsed group opens.
+  The bar's **Switch to tab** suggestions are still there.
+- **The tab's menu** also has **Reload**, **Duplicate** (with its back and forward history), **Mute tab**, **Close
+  other tabs**, **Close tabs to the right** and **Move to new window**. A moved page keeps its state, history, sound
+  and picture in picture. It opens a second window of the same profile, never another profile's, and never from or
+  into an incognito window.
+- **Sound**: a tab playing audio shows a speaker; click it to mute or unmute without switching to the tab. A muted
+  tab shows a crossed speaker. Mute lasts while the tab is open and is not saved.
+- The agent can use the same commands (`/group youtube` for "group my youtube tabs", `/pin`). Before it closes tabs
+  or opens a window, it asks first.
+
 ## Your tabs come back
 
-The browser remembers which tabs are open in each space, which one is active in each, and which space you are in,
-and reopens all of it next time. It saves about a second and a half after every change (and again when the window
+The browser remembers which tabs are open in each space, in their order, with their pins and groups (a collapsed
+group stays collapsed), which one is active in each, which space you are in, and the profile's other windows, and
+reopens all of it next time. It saves about a second and a half after every change (and again when the window
 closes), so a crash or a force quit keeps your tabs too. On relaunch only each space's active tab loads; the
 others load when you first open them. It stores only the
 addresses, in `session.json` inside the app's data folder, readable only by you. No titles, form data, cookies or
@@ -595,6 +621,12 @@ closes.
 | `/block` | turn ad and tracker blocking off or on for this site |
 | `/pip` | pop this tab's video out into picture in picture, or bring it back |
 | `/split [tab]` | split this tab with another (`/split 3`, `/split github`; none: the one you used last) |
+| `/tabs [words]` | search this window's tabs |
+| `/pin`, `/unpin`, `/mute`, `/unmute`, `/duplicate` | this tab |
+| `/group [words]` | the tabs whose title or address has every word join the group of that name (new if none); alone: this tab in a new group |
+| `/ungroup [name]` | ungroup this tab's group, or the group of that name |
+| `/close others`, `/close right` | close the other tabs, or those to the right (never pinned ones) |
+| `/move window` | move this tab to a new window |
 | `/print`, `/pdf` | print this page, or save it as a PDF |
 | `/incognito` | open this profile's incognito window |
 | `/settings` | open the settings page |
@@ -654,7 +686,7 @@ from settings). Only http, https and files inside this project folder can open.
 npm run check            # plain Node, no Electron: every module's own self-check
 npm run smoke            # boots the real app hidden; prints one JSON line, exit 0 = pass
 npm run e2e              # end-to-end checks through the real IPC, shell UI, pages and agent loop (hidden window)
-npm run shot -- <dir>    # 75 screenshots into <dir>
+npm run shot -- <dir>    # 87 screenshots into <dir>
 npm run dist             # the Mac app and disk image (see above)
 ```
 
@@ -739,12 +771,34 @@ from the chat tab beside a page in a split acting on that page; D1's checks add 
 pops out by itself. Six more scenes (the last one the agent at work in a split beside the picture-in-picture button)
 bring `--shot` to **81 PNGs**.
 
+The tab pass (`test/e2eTabs.js`, after pass 6) runs in a profile of its own, with local pages, hidden windows and
+recorded menus. It uses real pointer drags in the tab row (into and out of a group, onto a collapsed label, a group's
+label, pinned tabs, Esc) and in the rail. It checks every tab and group menu item, rename and recolour, collapse
+moving the active tab, and tab search across two spaces. Mute is checked with Chromium's own audio state from a tab
+muted before it plays a near-silent tone, so nothing is heard; picture in picture keeps both marks. It covers
+duplicate with history, both close commands keeping pinned tabs, and Move to new window keeping a live page and
+refusing the only tab, a tab the agent uses and incognito. It also covers moving a group, split drops and swaps, the
+commands skill (`/group youtube` with no card, `/close others` with a card where No closes nothing), incognito
+groups that reach no file, and another profile not seeing these groups. A child run quits with two windows, and a
+relaunch brings back the order, pins, the collapsed group and the second window. Six more scenes (the strip with pins,
+groups and speakers, a group's name field, a drag, tab search, the rail with groups, a drop on a split pane) bring
+`--shot` to **87 PNGs**.
+
 The pass-5a Electron additions (`test/e2e5a.js`) are written for the main session to run outside the builder sandbox:
 plugin validation and isolation, watched edits, all themed surfaces, layouts, transition skip/crash/timeout and mixing,
 automatic themes, fake-provider AI edits, code previews, versions, profiles and Trash. Six new screenshot scenes bring
 `--shot` to **42 PNGs**. Plain-Node checks do not prove native rendering or visual quality.
 
 ## Known gaps for the next pass
+
+The tab pass:
+
+- **Profile-wide bar events follow the profile's current window** (the last one used): the ghost badge, the takeover
+  strip, prompt cards and agent commands show in that window only.
+- **A window holding only moved tabs gets a home tab first on every relaunch** (a space restores with a home tab when
+  it has none).
+- **No drags between windows, spaces or profiles**, no tearing a tab out into a window, and no pane drop from the rail.
+  The tab menu is a native menu, so the screenshot run cannot show it.
 
 Pass D1:
 

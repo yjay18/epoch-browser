@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- OWNER: UI builder. Contract: ../ARCHITECTURE.md (13 for pass 2, 14.10 for pass 3, 16.8 for pass 4, 17.7, 17.8 and 17.13 for pass 4.5, 25.9 for pass D1). Keep this CSP; widen only via the contract. -->
+<!-- OWNER: UI builder. Contract: ../ARCHITECTURE.md (13 for pass 2, 14.10 for pass 3, 16.8 for pass 4, 17.7, 17.8 and 17.13 for pass 4.5, 25.9 for pass D1, 27.5-27.8 for the tab pass). Keep this CSP; widen only via the contract. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Dot</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
@@ -19,6 +19,10 @@
   <!-- pass D1: picture in picture, a small window inside a frame -->
   <symbol id="g-pip" viewBox="0 0 14 14"><circle cx="1" cy="3" r=".8"/><circle cx="3" cy="3" r=".8"/><circle cx="5" cy="3" r=".8"/><circle cx="7" cy="3" r=".8"/><circle cx="9" cy="3" r=".8"/><circle cx="11" cy="3" r=".8"/><circle cx="13" cy="3" r=".8"/><circle cx="1" cy="5" r=".8"/><circle cx="13" cy="5" r=".8"/><circle cx="1" cy="7" r=".8"/><circle cx="7" cy="7" r=".8"/><circle cx="9" cy="7" r=".8"/><circle cx="11" cy="7" r=".8"/><circle cx="13" cy="7" r=".8"/><circle cx="1" cy="9" r=".8"/><circle cx="7" cy="9" r=".8"/><circle cx="9" cy="9" r=".8"/><circle cx="11" cy="9" r=".8"/><circle cx="13" cy="9" r=".8"/><circle cx="1" cy="11" r=".8"/><circle cx="3" cy="11" r=".8"/><circle cx="5" cy="11" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="9" cy="11" r=".8"/><circle cx="11" cy="11" r=".8"/><circle cx="13" cy="11" r=".8"/></symbol>
   <symbol id="g-plus" viewBox="0 0 14 14"><circle cx="7" cy="1" r=".8"/><circle cx="7" cy="3" r=".8"/><circle cx="7" cy="5" r=".8"/><circle cx="7" cy="9" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="7" cy="13" r=".8"/><circle cx="1" cy="7" r=".8"/><circle cx="3" cy="7" r=".8"/><circle cx="5" cy="7" r=".8"/><circle cx="7" cy="7" r=".8"/><circle cx="9" cy="7" r=".8"/><circle cx="11" cy="7" r=".8"/><circle cx="13" cy="7" r=".8"/></symbol>
+  <!-- the tab pass: a tab playing sound, a muted tab, tab search (a list that drops down) -->
+  <symbol id="g-sound" viewBox="0 0 14 14"><circle cx="1" cy="5" r=".8"/><circle cx="1" cy="7" r=".8"/><circle cx="1" cy="9" r=".8"/><circle cx="3" cy="5" r=".8"/><circle cx="3" cy="9" r=".8"/><circle cx="5" cy="3" r=".8"/><circle cx="5" cy="11" r=".8"/><circle cx="7" cy="1" r=".8"/><circle cx="7" cy="3" r=".8"/><circle cx="7" cy="5" r=".8"/><circle cx="7" cy="7" r=".8"/><circle cx="7" cy="9" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="7" cy="13" r=".8"/><circle cx="11" cy="5" r=".8"/><circle cx="11" cy="7" r=".8"/><circle cx="11" cy="9" r=".8"/><circle cx="13" cy="3" r=".8"/><circle cx="13" cy="5" r=".8"/><circle cx="13" cy="7" r=".8"/><circle cx="13" cy="9" r=".8"/><circle cx="13" cy="11" r=".8"/></symbol>
+  <symbol id="g-muted" viewBox="0 0 14 14"><circle cx="1" cy="5" r=".8"/><circle cx="1" cy="7" r=".8"/><circle cx="1" cy="9" r=".8"/><circle cx="3" cy="5" r=".8"/><circle cx="3" cy="9" r=".8"/><circle cx="5" cy="3" r=".8"/><circle cx="5" cy="11" r=".8"/><circle cx="7" cy="1" r=".8"/><circle cx="7" cy="3" r=".8"/><circle cx="7" cy="5" r=".8"/><circle cx="7" cy="7" r=".8"/><circle cx="7" cy="9" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="7" cy="13" r=".8"/><circle cx="9" cy="5" r=".8"/><circle cx="13" cy="5" r=".8"/><circle cx="11" cy="7" r=".8"/><circle cx="9" cy="9" r=".8"/><circle cx="13" cy="9" r=".8"/></symbol>
+  <symbol id="g-tabs" viewBox="0 0 14 14"><circle cx="3" cy="5" r=".8"/><circle cx="5" cy="7" r=".8"/><circle cx="7" cy="9" r=".8"/><circle cx="9" cy="7" r=".8"/><circle cx="11" cy="5" r=".8"/></symbol>
 </svg>
 <header class="bar">
   <!-- row 1 (40 px): traffic-light pad, ‹ › ↻, space chip, tab strip (this space only), +, then chat and profile at the right -->
@@ -31,6 +35,8 @@
     <button id="space" class="space" title="Space · click to switch">Home</button>
     <div id="tabs" role="tablist" aria-label="Tabs"></div>
     <button id="newtab" class="icon" aria-label="New tab" title="New tab  ⌘T"><svg aria-hidden="true"><use href="#g-plus"/></svg></button>
+    <!-- the tab pass (27.8): tab search; with vertical tabs it sits at the end of the rail's list -->
+    <button id="tabSearchBtn" class="icon" aria-label="Search tabs" title="Search tabs  /tabs" aria-haspopup="listbox" aria-expanded="false" aria-controls="tabSearch"><svg aria-hidden="true"><use href="#g-tabs"/></svg></button>
     <span class="grow" aria-hidden="true"></span>
     <!-- pass 4: ghost tabs (AIs at work out of sight; click to watch) and the chat panel -->
     <button id="ghosts" class="chip" hidden></button>
@@ -137,8 +143,16 @@
   <nav id="bookmarks" class="bms" aria-label="Bookmarks" hidden></nav>
   <!-- pass D1: under a split, the focused side's segment of the hairline -->
   <i id="splitMark" aria-hidden="true" hidden></i>
+  <!-- the tab pass (27.8): every tab of this window, filtered as you type; hangs under the bar at #tabSearchBtn. Overlay. -->
+  <section id="tabSearch" aria-label="Search tabs" hidden>
+    <input id="tabQuery" placeholder="Search tabs" aria-label="Search tabs" maxlength="200" autocomplete="off" spellcheck="false"
+           role="combobox" aria-autocomplete="list" aria-controls="tabResults" aria-expanded="true">
+    <ul id="tabResults" role="listbox" aria-label="Open tabs"></ul>
+  </section>
 </header>
 <!-- pass D1: ?split=1 renders only this, the divider between the two panes -->
+<!-- the tab pass (27.5): a tab dragged below the bar, over a split's pane, outlines that pane (overlay) -->
+<i id="splitDrop" aria-hidden="true" hidden></i>
 <div id="divider" role="separator" aria-orientation="vertical" aria-label="Resize split" aria-valuemin="20" aria-valuemax="80" aria-valuenow="50" tabindex="0"></div>
 <script src="../pages/ui-copy.js"></script>
 <script src="../pages/spend-words.js"></script>

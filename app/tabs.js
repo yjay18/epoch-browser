@@ -1,9 +1,11 @@
 // Tab managers (one per window, pass 4.5) + spaces + URL rules + home bridge + error pages + agent page adapter. Main process.
 // OWNER: PROFILES-CORE builder (pass 4.5; pre-wired by earlier architects). Contract: ARCHITECTURE.md 14, 16 and 17.3.1.
+// The tab pass (27.2, 27.9): tab order, groups, pins, audio and mute, by the MODEL builder.
 // Electron is required lazily (in create) so `node tabs.js` runs the URL self-check without Electron.
 const path = require('node:path');
 const { pathToFileURL, fileURLToPath } = require('node:url');
 const P = require('./paths');
+const tabGroups = require('./tab-groups'); // pure helpers (no Electron; its IPC requires this module lazily)
 
 const PROJECT_DIR = P.SITE_DIR; // road.html and cars/ (Resources/site when packaged)
 const HOME_FILE = P.HOME_FILE;
@@ -39,7 +41,8 @@ const ICON_WORLD = 1002; // isolated world for drawing favicons (the agent uses 
 /**
  * @typedef {{ id:number, title:string, url:string, loading:boolean, canGoBack:boolean, canGoForward:boolean,
  *             isHome:boolean, favicon?:string, space:string, blocked:number, zoom:number,
- *             internal?:'settings'|'chat'|'import'|'ghosts', error?:'offline'|'dns'|'cert'|'crash'|'failed' }} TabState
+ *             internal?:'settings'|'chat'|'import'|'ghosts', error?:'offline'|'dns'|'cert'|'crash'|'failed',
+ *             pinned?:true, group?:number, audible?:true, muted?:true }} TabState (the last four: the tab pass, 27.2)
  * @typedef {{ mode:'home'|'enter'|'dash'|'exit', dashboard:string|null, time:'day'|'dusk'|'night',
  *             commands:{c:string,d:string}[] }} HomeState
  * @typedef {{ ok:true, url:string, home:boolean, internal?:'settings' } | { ok:false, error:'bad-input'|'command'|'blocked-url' }} Normalized
@@ -207,6 +210,7 @@ const META_KEYS = ['video', 'pip']; // pass D1: the event-driven TabState fields
 const tabPrefs = () => { try { return require('./print').TAB_PREFS || {}; } catch { return {}; } };
 const managers = new Set(); // every open window's TabManager, in creation order
 let nextId = 1;             // tab ids stay unique across all windows
+let nextGroup = 1;          // group ids too, never reused (27.2)
 
 /** pass 3's fixed list as a spaces.of(P)-shaped object (labels = ids). */
 function fixedSpaces(names, sessionFor) {
@@ -258,9 +262,13 @@ function createManager(o) {
       ...(err ? { error: err.kind } : {}),
       ...(t.meta || {}), // pass D1: video, pip (setMeta)
       ...(opts.blockingOf && !t.internal && !err && /^https?:/i.test(url) ? { blocking: blockingOf(url) } : {}),
-      ...(splitOf(t.id) ? { split: splitState(t.id) } : {})
+      ...(splitOf(t.id) ? { split: splitState(t.id) } : {}),
+      ...(t.pinned ? { pinned: true } : {}), ...(t.group != null ? { group: t.group } : {}), // 27.2
+      ...(t.audible ? { audible: true } : {}), ...(isWeb(t) && wc.isAudioMuted() ? { muted: true } : {}) // 27.9
     };
   }
+  /** A web tab: not the start page, a plugin home view or a Dot page (27.9: only these mute). */
+  const isWeb = t => !t.internal && !t.plugin && !isHomeUrl(t.view.webContents.getURL() || t.pending);
   const blockingOf = url => { try { return opts.blockingOf(url) !== false; } catch { return true; } };
 
   /**
@@ -390,6 +398,9 @@ function createManager(o) {
       if (opts.onInput) opts.onInput(t.id, i); // the owner clicked, scrolled or typed here: an agent working in this tab pauses (takeover)
     });
     on('focus', () => focusSide(t)); // pass D1 (25.5): a click or key in the other side of a split makes it the focused one
+    // 27.9: Chromium's audio state (it reports a muted tab's sound too); a moved view starts from what it plays now
+    t.audible = typeof wc.isCurrentlyAudible === 'function' && wc.isCurrentlyAudible();
+    on('audio-state-changed', e => { t.audible = !!(e && e.audible); changed(); });
     // window.open and target=_blank: a real tab that keeps its opener (sign-in and payment pop-ups need it), at most one
     // per click or key press in the page, in the opener's space. Never from internal pages, never to settings or a file.
     wc.setWindowOpenHandler(({ url, disposition }) => {
@@ -422,7 +433,7 @@ function createManager(o) {
    * An internal page gets its own preload and the default session (an incognito window's: its in-memory one); every other tab gets its space's session and no preload.
    * Activates it unless activate:false. @returns {number} id
    */
-  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null } = {}) {
+  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null } = {}) {
     const { WebContentsView } = require('electron');
     if (!sp.has(space)) space = current;
     const internal = internalOf(url); // 'settings'|'chat'|'import'|'ghosts'|null
@@ -451,10 +462,24 @@ function createManager(o) {
     place(t);
     if ((adopt || guest) && !internal) view.setBackgroundColor('#ffffff');
     else if (lazy && !act) t.lazy = true; // session restore: loads on first activate
+    else if (!internal && !homePlugin && !isHomeUrl(url) && okHistory(history)) restoreHistory(t, history, url); // 27.2: Duplicate
     else load(t, url);
     if (t.plugin) t.plugin.view = t.view;
     if (act || (active == null && !t.lazy)) activate(t.id); else emit(); // restore activates the saved active tab itself
     return t.id;
+  }
+
+  /** {entries, index} as navigationHistory.getAllEntries() / getActiveIndex() give them: 1-100 entries, none a Dot page. */
+  const okHistory = h => !!h && Array.isArray(h.entries) && h.entries.length > 0 && h.entries.length <= 100 &&
+    Number.isInteger(h.index) && h.index >= 0 && h.index < h.entries.length &&
+    h.entries.every(e => e && typeof e.url === 'string' && e.url.length <= MAX_INPUT && !isInternalUrl(e.url));
+  /** A web tab comes back with its back and forward list (as replaceView does); url when Chromium refuses it. */
+  function restoreHistory(t, history, url) {
+    const wc = t.view.webContents;
+    t.pending = url; t.lazy = false;
+    t.view.setBackgroundColor('#ffffff');
+    wc.navigationHistory.restore({ entries: history.entries, index: history.index })
+      .catch(() => { if (tabs.get(t.id) === t && t.view.webContents === wc && !wc.isDestroyed()) load(t, url); });
   }
 
   function replaceView(t, url, {history=null,fallback=false}={}) {
@@ -489,11 +514,12 @@ function createManager(o) {
     const was = visibleIds(), s = dropPair(id); // a split side closing: the other side fills the frame (25.5)
     const sib = inSpace(t.space), i = sib.indexOf(t);
     tabs.delete(id);
+    normalize(t.space); // 27.2: a group whose last tab closed is gone
     if (lastActive.get(t.space) === id) lastActive.delete(t.space);
     opts.win.contentView.removeChildView(t.view);
     if (t.plugin) t.plugin.close(); else t.view.webContents.close();
     if (active !== id) { if (s) showOnly(was); emit(); return true; }
-    const next = (s && tabs.get(s.left === id ? s.right : s.left)) || sib[i + 1] || sib[i - 1];
+    const next = nextOf(sib, i, s);
     if (next) activate(next.id);
     else { active = null; create({ space: t.space }); }
     return true;
@@ -510,6 +536,7 @@ function createManager(o) {
     if (!t || t.internal || !alive(t)) return null;
     const was = visibleIds(), s = dropPair(id), sib = inSpace(t.space), i = sib.indexOf(t), wc = t.view.webContents;
     tabs.delete(id);
+    normalize(t.space); // 27.2: a group whose last tab left is gone
     if (lastActive.get(t.space) === id) lastActive.delete(t.space);
     if (lastWeb.get(t.space) === id) lastWeb.delete(t.space);
     for (const [ev, fn] of t.listeners || []) wc.removeListener(ev, fn);
@@ -518,7 +545,7 @@ function createManager(o) {
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     t.view.setVisible(false);
     if (active === id) {
-      const next = (s && tabs.get(s.left === id ? s.right : s.left)) || sib[i + 1] || sib[i - 1];
+      const next = nextOf(sib, i, s);
       if (next) activate(next.id);
       else { active = null; create({ space: t.space }); }
     } else { if (s) showOnly(was); emit(); }
@@ -533,6 +560,7 @@ function createManager(o) {
     active = id;
     current = t.space;
     t.seenAt = ++seen;
+    if (t.group != null && gmap.has(t.group)) gmap.get(t.group).collapsed = false; // 27.2 invariant 4: the active tab shows
     if (previous !== current && opts.onSpaceChange) opts.onSpaceChange(sp.labelOf(previous) || previous, sp.labelOf(current) || current);
     lastActive.set(t.space, id);
     if (!t.internal) lastWeb.set(t.space, id);
@@ -608,6 +636,7 @@ function createManager(o) {
     const s = { left: a, right: b, ratio: clampRatio(typeof ratio === 'number' && Number.isFinite(ratio) ? ratio : 0.5, avail()) };
     pairs.set(a, s); pairs.set(b, s);
     moveAfter(b, a);
+    normalize(ta.space); // 27.2 invariant 3: b gets a's pin and group
     place(ta); place(tb);
     if (act) activate(focus === 'right' ? b : focus === 'left' ? a : active === b ? b : a);
     else { showOnly(was); emit(); }
@@ -728,11 +757,12 @@ function createManager(o) {
     const ik = internalOf(url);
     if (ik) { if (t.internal !== ik) openInternal(ik); return true; } // internal pages never load in a web view
     if (t.internal) { // web content never loads in an internal view: a new tab takes its place, and its side of a split
-      const s = pairs.get(id), n = create({ url, space: t.space, activate: !s });
+      const s = pairs.get(id), n = create({ url, space: t.space, activate: !s }), tn = tabs.get(n);
+      tn.pinned = t.pinned; tn.group = t.group; moveAfter(n, id); // 27.2: it takes the tab's place, pin and group
       if (s) {
         const was = visibleIds();
         pairs.delete(id); pairs.set(n, s); s[s.left === id ? 'left' : 'right'] = n;
-        moveAfter(n, id); place(tabs.get(n));
+        place(tn);
         if (active === id) activate(n); else { showOnly(was); emit(); }
       }
       close(id); return true;
@@ -936,34 +966,234 @@ function createManager(o) {
   /** For shot.js only (screen capture). Never hand this to the agent. @returns {import('electron').WebContentsView|null} */
   function viewOf(id) { const t = tabs.get(id); return t ? t.view : null; }
 
-  // ---- the tab pass (ARCHITECTURE.md 27.2): order, units, groups, pins, mute. Pre-wired stubs: the MODEL builder fills
-  // them (and stateOf's pinned/group/audible/muted, list()/listAll()'s groups, create's history, activate's expand rule).
+  // ---- the tab pass (ARCHITECTURE.md 27.2): order, units, groups, pins, mute ----
+  // A space's strip is its tabs in Map order. A unit is a tab, or a split pair (left then right, adjacent). Every operation
+  // ends in normalize(space), which restores the invariants: pins first and never grouped, groups contiguous, a pair
+  // adjacent with one pin and group, the active tab never in a collapsed group. So a tab put down inside another group
+  // or between a pair's two sides ends up just after it (a group gathers at its first tab, a pair at its left side).
+  const gmap = new Map(); // group id -> { id, name, color, collapsed, space }
+  const T = id => tabs.get(id);
+  const gstate = g => ({ id: g.id, name: g.name, color: g.color, collapsed: g.collapsed });
+  const hidden = t => t.group != null && !!(gmap.get(t.group) || {}).collapsed;
+  const strip = space => inSpace(space).map(t => t.id);
+  /** id's unit: [left, right] for a split member, else [id]. */
+  const unitOf = id => { const s = pairs.get(id); return s ? [s.left, s.right].filter(x => tabs.has(x)) : [id]; };
+  /** [start, end) of group gid's tabs in the id list xs, else null. */
+  function span(xs, gid) {
+    const s = xs.findIndex(x => T(x).group === gid);
+    if (s < 0) return null;
+    let e = s;
+    while (e < xs.length && T(xs[e]).group === gid) e++;
+    return [s, e];
+  }
+  /** The space's strip becomes ids (a permutation of it); other spaces' tabs keep their slots in the Map. */
+  function setOrder(space, ids) {
+    const q = ids.map(T), all = [...tabs.values()].map(t => (t.space === space && alive(t) ? q.shift() : t));
+    tabs.clear();
+    for (const t of all) tabs.set(t.id, t);
+  }
+  /** The invariants of 27.2 for one space (tabGroups.order decides the order); a group with no tab left is gone. */
+  function normalize(space) {
+    const out = tabGroups.order(inSpace(space).map(t => {
+      const s = pairs.get(t.id), g = t.group != null && (gmap.get(t.group) || {}).space === space ? t.group : null;
+      return { id: t.id, pinned: !!t.pinned, group: g, ...(s ? { with: s.left === t.id ? s.right : s.left, side: s.left === t.id ? 'left' : 'right' } : {}) };
+    }));
+    for (const e of out) { const t = T(e.id); t.pinned = e.pinned; t.group = e.group ?? undefined; }
+    setOrder(space, out.map(e => e.id));
+    for (const g of [...gmap.values()]) if (g.space === space && !out.some(e => e.group === g.id)) gmap.delete(g.id);
+    const a = T(active);
+    if (a && a.space === space && a.group != null) gmap.get(a.group).collapsed = false; // invariant 4
+  }
+  const snap = space => JSON.stringify([inSpace(space).map(t => [t.id, !!t.pinned, t.group]), groups(space)]);
+  /** Runs fn on space's strip, restores the invariants, and tells the bar when anything changed. @returns fn's result */
+  function edit(space, fn) {
+    const before = snap(space), r = fn();
+    normalize(space);
+    if (snap(space) !== before) emit();
+    return r;
+  }
+  /** The tab to show when sib[i] goes: its split partner, else the next shown tab after it, else before it. */
+  function nextOf(sib, i, s) {
+    const id = sib[i].id, partner = s && tabs.get(s.left === id ? s.right : s.left);
+    if (partner) return partner;
+    const live = x => tabs.has(x.id) && !hidden(x);
+    return sib.slice(i + 1).find(live) || sib.slice(0, i).reverse().find(live) || sib[i + 1] || sib[i - 1];
+  }
+  const tabOk = id => { const t = T(id); return t && alive(t) ? t : null; };
+
   /** @returns {boolean} id's unit lands at index of the space's strip without it; group: number joins, null leaves, omitted keeps */
-  function move(_id, _index, _o = {}) { return false; }
-  /** @returns {boolean} one step left (-1) or right (1), entering or leaving a group at its edge first */
-  function moveBy(_id, _dir) { return false; }
+  function move(id, index, o = {}) {
+    const t = tabOk(id), has = !!o && Object.hasOwn(o, 'group'), want = has ? o.group : undefined;
+    if (!t || !Number.isInteger(index) || index < 0) return false;
+    if (has && want !== null && !(Number.isInteger(want) && (gmap.get(want) || {}).space === t.space)) return false;
+    return edit(t.space, () => {
+      const unit = unitOf(id), xs = strip(t.space).filter(x => !unit.includes(x)), gid = t.pinned ? null : has ? want : t.group ?? null;
+      const sp = gid != null ? span(xs, gid) : null; // null too when the unit is its group's only tab
+      const i = sp ? Math.max(sp[0], Math.min(index, sp[1])) : Math.min(index, xs.length); // normalize keeps it on its side of the pins
+      for (const x of unit) T(x).group = gid ?? undefined;
+      xs.splice(i, 0, ...unit);
+      setOrder(t.space, xs);
+      return true;
+    });
+  }
+  /** The space's units in strip order: {ids, pinned, group}. */
+  function unitsOf(space) {
+    const out = [], seen = new Set();
+    for (const t of inSpace(space)) {
+      if (seen.has(t.id)) continue;
+      const ids = unitOf(t.id);
+      for (const x of ids) seen.add(x);
+      out.push({ ids, pinned: !!t.pinned, group: t.group ?? null });
+    }
+    return out;
+  }
+  /** What one step of moveBy does: {group} (leave or join in place), {to} (the unit's new index among units), or null. */
+  function stepOf(id, dir) {
+    const t = tabOk(id);
+    if (!t || (dir !== -1 && dir !== 1)) return null;
+    const us = unitsOf(t.space), k = us.findIndex(u => u.ids.includes(id)), u = us[k], n = us[k + dir];
+    if (u.group != null) return !n || n.group !== u.group ? { group: null } : { to: k + dir }; // at its group's edge it leaves first
+    if (!n || n.pinned !== u.pinned) return null;                                          // never across the pinned boundary
+    if (n.group == null) return { to: k + dir };
+    if (!gmap.get(n.group).collapsed) return { group: n.group };                           // joins as the group's edge tab
+    let j = k + dir;                                                                       // jumps over a collapsed group
+    while (us[j + dir] && us[j + dir].group === n.group) j += dir;
+    return { to: j };
+  }
+  /** @returns {boolean} one step left (-1) or right (1), entering or leaving a group at its edge first; false when nothing moves */
+  function moveBy(id, dir) {
+    const step = stepOf(id, dir);
+    if (!step) return false;
+    const space = T(id).space;
+    return edit(space, () => {
+      const us = unitsOf(space), k = us.findIndex(u => u.ids.includes(id)), u = us[k];
+      if ('group' in step) for (const x of u.ids) T(x).group = step.group ?? undefined;
+      else { us.splice(k, 1); us.splice(step.to, 0, u); setOrder(space, us.flatMap(v => v.ids)); }
+      return true;
+    });
+  }
   /** @returns {boolean} whether moveBy would change anything */
-  function canMove(_id, _dir) { return false; }
-  /** @returns {boolean} the whole group to index of the strip without its tabs */
-  function moveGroup(_gid, _index) { return false; }
+  function canMove(id, dir) { return !!stepOf(id, dir); }
+  /** @returns {boolean} the whole group to index of the strip without its tabs, after the pins and outside other groups */
+  function moveGroup(gid, index) {
+    const g = gmap.get(gid);
+    if (!g || !Number.isInteger(index) || index < 0) return false;
+    return edit(g.space, () => {
+      const all = strip(g.space), mine = all.filter(x => T(x).group === gid), xs = all.filter(x => T(x).group !== gid);
+      xs.splice(Math.min(index, xs.length), 0, ...mine); // normalize keeps it after the pins
+      setOrder(g.space, xs);
+      return true;
+    });
+  }
   /** @returns {boolean} pins (out of its group, end of the pinned zone) or unpins (first unpinned) id's unit */
-  function pin(_id, _on) { return false; }
-  /** @returns {number|null} a new group of those tabs' units */
-  function group(_ids, _o = {}) { return null; }
-  /** @returns {boolean} */
-  function addToGroup(_ids, _gid) { return false; }
-  /** @returns {boolean} */
-  function ungroup(_ids) { return false; }
-  /** @returns {boolean} */
-  function dissolveGroup(_gid) { return false; }
-  /** @returns {{id:number,name:string,color:string,collapsed:boolean}|null} */
-  function updateGroup(_gid, _patch) { return null; }
+  function pin(id, on) {
+    const t = tabOk(id);
+    if (!t || typeof on !== 'boolean') return false;
+    // normalize does the rest: pins come first in their order and lose their group, so a new pin lands at the end of the
+    // pinned zone and an unpinned tab (still before every other unpinned one) becomes the first unpinned
+    return edit(t.space, () => { for (const x of unitOf(id)) T(x).pinned = on; return true; });
+  }
+  /** @returns {number|null} a new group of those tabs' units (pinned skipped), where the first of them is */
+  function group(ids, { name = '', color, collapsed = false } = {}) {
+    if (!Array.isArray(ids)) return null;
+    const lead = ids.map(tabOk).find(t => t && !t.pinned), nm = tabGroups.cleanName(name);
+    if (!lead || nm == null || (color !== undefined && !tabGroups.isColor(color)) || typeof collapsed !== 'boolean') return null;
+    const space = lead.space, have = groups(space);
+    if (have.length >= tabGroups.MAX_GROUPS) return null;
+    const pick = new Set(ids.map(tabOk).filter(t => t && t.space === space && !t.pinned).flatMap(t => unitOf(t.id)));
+    const gid = nextGroup++;
+    edit(space, () => {
+      const all = strip(space), at = all.findIndex(x => pick.has(x)), mine = all.filter(x => pick.has(x)), xs = all.filter(x => !pick.has(x));
+      gmap.set(gid, { id: gid, name: nm, color: color ?? tabGroups.nextColor(have.map(g => g.color)), collapsed: false, space });
+      for (const x of mine) T(x).group = gid;
+      xs.splice(at, 0, ...mine); // from the middle of another group: normalize puts it just after that one
+      setOrder(space, xs);
+    });
+    if (collapsed) updateGroup(gid, { collapsed: true });
+    return gid;
+  }
+  /** @returns {boolean} those units (pinned skipped) go to the group's end, in strip order */
+  function addToGroup(ids, gid) {
+    const g = gmap.get(gid);
+    if (!g || !Array.isArray(ids)) return false;
+    const pick = new Set(ids.map(tabOk).filter(t => t && t.space === g.space && !t.pinned && t.group !== gid).flatMap(t => unitOf(t.id)));
+    if (!pick.size) return false;
+    return edit(g.space, () => {
+      const all = strip(g.space), mine = all.filter(x => pick.has(x)), xs = all.filter(x => !pick.has(x));
+      for (const x of mine) T(x).group = gid;
+      xs.splice(span(xs, gid)[1], 0, ...mine);
+      setOrder(g.space, xs);
+      return true;
+    });
+  }
+  /** @returns {boolean} those units leave their groups; the ones from inside a group go to just after it, in order */
+  function ungroup(ids) {
+    if (!Array.isArray(ids)) return false;
+    const pick = new Set(ids.map(tabOk).filter(t => t && t.group != null).flatMap(t => unitOf(t.id)));
+    if (!pick.size) return false;
+    for (const space of new Set([...pick].map(x => T(x).space))) edit(space, () => {
+      let xs = strip(space);
+      for (const g of new Set(xs.filter(x => pick.has(x)).map(x => T(x).group))) {
+        const [s, e] = span(xs, g);
+        let lead = s;
+        while (lead < e && pick.has(xs[lead])) lead++; // the group's first tabs leave in place, before it
+        const out = xs.slice(lead, e).filter(x => pick.has(x));
+        for (const x of xs.slice(s, e)) if (pick.has(x)) T(x).group = undefined;
+        xs = xs.filter(x => !out.includes(x));
+        if (out.length) xs.splice(span(xs, g)[1], 0, ...out);
+      }
+      setOrder(space, xs);
+    });
+    return true;
+  }
+  /** @returns {boolean} every tab of the group leaves it in place; the group is gone */
+  function dissolveGroup(gid) {
+    const g = gmap.get(gid);
+    if (!g) return false;
+    return edit(g.space, () => { for (const t of tabs.values()) if (t.group === gid) t.group = undefined; gmap.delete(gid); return true; });
+  }
+  /** Collapsing the shown tab's group first shows the nearest tab outside it (after, else before, else a new home tab). */
+  function hideGroup(g) {
+    const here = g.space === current, a = T(here ? active : lastActive.get(g.space));
+    g.collapsed = true;
+    if (!a || a.group !== g.id) return;
+    const sib = inSpace(g.space), [s, e] = span(sib.map(t => t.id), g.id);
+    const n = sib.slice(e).find(x => !hidden(x)) || sib.slice(0, s).reverse().find(x => !hidden(x));
+    if (here) { if (n) activate(n.id); else create({ space: g.space }); }
+    else if (n) lastActive.set(g.space, n.id); else lastActive.delete(g.space);
+  }
+  /** @returns {{id:number,name:string,color:string,collapsed:boolean}|null} null for an unknown group or any bad field */
+  function updateGroup(gid, patch) {
+    const g = gmap.get(gid);
+    if (!g || !patch || typeof patch !== 'object') return null;
+    const { name, color, collapsed } = patch, nm = name === undefined ? g.name : tabGroups.cleanName(name);
+    if (nm == null || (color !== undefined && !tabGroups.isColor(color)) || (collapsed !== undefined && typeof collapsed !== 'boolean')) return null;
+    edit(g.space, () => {
+      g.name = nm;
+      if (color !== undefined) g.color = color;
+      if (collapsed === true && !g.collapsed) hideGroup(g); else if (collapsed === false) g.collapsed = false;
+    });
+    return gmap.has(gid) ? gstate(g) : null;
+  }
   /** @returns {{id:number,name:string,color:string,collapsed:boolean}[]} the space's groups in strip order */
-  function groups(_space = current) { return []; }
-  /** @returns {object|null} GroupState plus space and tabs */
-  function groupOf(_gid) { return null; }
-  /** @returns {boolean} web tabs only */
-  function setMuted(_id, _on) { return false; }
+  function groups(space = current) {
+    const out = [], seen = new Set();
+    for (const t of inSpace(space)) if (t.group != null && !seen.has(t.group) && gmap.has(t.group)) { seen.add(t.group); out.push(gstate(gmap.get(t.group))); }
+    return out;
+  }
+  /** @returns {object|null} GroupState plus space and tabs (strip order) */
+  function groupOf(gid) {
+    const g = gmap.get(gid);
+    return g ? { ...gstate(g), space: g.space, tabs: inSpace(g.space).filter(t => t.group === gid).map(t => t.id) } : null;
+  }
+  /** @returns {boolean} web tabs only (27.9); the page stays muted across its navigations while the tab lives */
+  function setMuted(id, on) {
+    const t = tabOk(id);
+    if (!t || typeof on !== 'boolean' || !isWeb(t)) return false;
+    const wc = t.view.webContents;
+    if (wc.isAudioMuted() !== on) { wc.setAudioMuted(on); emit(); }
+    return true;
+  }
 
   /** The window closed: close every tab's page (a BaseWindow does not) and forget this manager. Save the session first. */
   function dispose() {
@@ -975,6 +1205,7 @@ function createManager(o) {
     tabs.clear();
     docked.clear();
     pairs.clear();
+    gmap.clear();
   }
 
   const m = {
@@ -1118,7 +1349,9 @@ if (require.main === module) {
         removeListener: (n, fn) => { ev[n] = (ev[n] || []).filter(f => f !== fn); }, listeners: n => ev[n] || [],
         emit: (n, ...a) => { for (const fn of [...(ev[n] || [])]) fn(...a); },
         isDestroyed: () => wc.destroyed, getURL: () => wc.url, getTitle: () => '', isLoading: () => false, focus() {},
-        navigationHistory: { canGoBack: () => false, canGoForward: () => false }, getZoomFactor: () => 1, setWindowOpenHandler() {},
+        navigationHistory: { canGoBack: () => false, canGoForward: () => false,
+          restore: h => { wc.restored = h; wc.url = h.entries[h.index].url; return Promise.resolve(); } },
+        getZoomFactor: () => 1, setWindowOpenHandler() {}, muted: false, isAudioMuted: () => wc.muted, setAudioMuted: v => { wc.muted = v; },
         loadURL: u => { wc.url = u; return Promise.resolve(); }, loadFile: (f, q) => { wc.url = f; wc.query = q; return Promise.resolve(); },
         send: (ch, d) => wc.sent.push([ch, d]), reload() {},
         close: () => { wc.destroyed = true; for (const fn of ev.destroyed || []) fn(); } };
@@ -1289,6 +1522,163 @@ if (require.main === module) {
   assert.ok(D.detach(nw) && D.activeId() === r3 && D.splitOf(r3) === null);
   assert.deepStrictEqual([shownIds(), vw(r3).bounds], [[r3], FULL]);
   const splWc = spl.webContents; D.dispose(); assert.ok(splWc.destroyed, 'the splitter closes with its window');
+
+  { // ---- the tab pass (27.2, 27.9): order, units, groups, pins, collapse, mute, audio, history
+  const HEX = tabGroups.COLORS.map(x => x.hex);
+  const mgr = (id, ids = ['home', 'work']) => createManager({ ...base, profile: { id, name: id }, spaces: mkSpaces(ids, id + '-'), onChange() {} });
+  const kit = M => ({ ord: () => M.list().tabs.map(t => t.id), st: id => M.list().tabs.find(t => t.id === id),
+    web: (n, o = {}) => M.create({ url: `https://${n}.example/`, ...o }) });
+  let E = mgr('eeeeeeee'), { ord, st, web } = kit(E);
+  const hm = E.create(), [ta, tb, tc, td, te] = ['a', 'b', 'c', 'd', 'e'].map(n => web(n));
+  assert.deepStrictEqual([ord(), E.groups(), E.list().groups], [[hm, ta, tb, tc, td, te], [], []]);
+  // move: index counts the strip with the unit taken out, clamped; bad input changes nothing
+  assert.ok(E.move(te, 0)); assert.deepStrictEqual(ord(), [te, hm, ta, tb, tc, td]);
+  assert.ok(E.move(te, 99)); assert.deepStrictEqual(ord(), [hm, ta, tb, tc, td, te], 'clamped to the end');
+  for (const bad of [[999, 0], [ta, -1], [ta, 1.5], [ta, '1'], [ta, 0, { group: 12345 }], [ta, 0, { group: 'x' }]]) assert.strictEqual(E.move(...bad), false, JSON.stringify(bad));
+  assert.deepStrictEqual(ord(), [hm, ta, tb, tc, td, te]);
+  // group: a new group of those tabs, where the first is, with the next free colour; names cleaned; bad input refused
+  for (const bad of [[[tb], { name: 'a\nb' }], [[tb], { name: 'x'.repeat(41) }], [[tb], { color: '#000000' }], [[tb], { collapsed: 'yes' }], [[999]], ['x'], [[]]])
+    assert.strictEqual(E.group(...bad), null, JSON.stringify(bad));
+  const g1 = E.group([td, tb, tc], { name: ' Read ' });
+  assert.deepStrictEqual(E.groupOf(g1), { id: g1, name: 'Read', color: HEX[0], collapsed: false, space: 'home', tabs: [tb, tc, td] });
+  assert.deepStrictEqual([st(tb).group, st(td).group, 'group' in st(ta), E.list().groups], [g1, g1, false, [{ id: g1, name: 'Read', color: HEX[0], collapsed: false }]]);
+  // a tab from the middle of a group making its own: it leaves, and the new group goes just after the old one
+  const g2 = E.group([tc]);
+  assert.deepStrictEqual([ord(), E.groups().map(g => [g.id, g.color, g.name])], [[hm, ta, tb, td, tc, te], [[g1, HEX[0], 'Read'], [g2, HEX[1], '']]]);
+  assert.ok(g2 > g1 && E.groupOf(g2).tabs.length === 1);
+  // joining a group lands inside its span (clamped); omitted keeps the group (clamped to it); null leaves
+  assert.ok(E.move(ta, 99, { group: g1 })); assert.deepStrictEqual([ord(), st(ta).group], [[hm, tb, td, ta, tc, te], g1]);
+  assert.ok(E.move(ta, 0)); assert.deepStrictEqual([ord(), st(ta).group], [[hm, ta, tb, td, tc, te], g1], 'kept in its group');
+  assert.ok(E.move(ta, 0, { group: null })); assert.deepStrictEqual([ord(), 'group' in st(ta)], [[ta, hm, tb, td, tc, te], false]);
+  assert.ok(E.move(ta, 2)); assert.deepStrictEqual(ord(), [hm, tb, td, ta, tc, te], 'an ungrouped tab dropped inside a group goes after it');
+  assert.ok(E.move(tc, 0)); assert.deepStrictEqual([ord(), st(tc).group, E.groups().map(g => g.id)], [[tc, hm, tb, td, ta, te], g2, [g2, g1]], 'a group\'s only tab moves as an ungrouped one, keeping it');
+  // pins: the end of the pinned zone, out of its group; the pinned zone is kept by every move; unpin = first unpinned
+  assert.ok(E.pin(te, true) && E.pin(tb, true));
+  assert.deepStrictEqual([ord(), st(te).pinned, st(tb).pinned, 'group' in st(tb), E.groupOf(g1).tabs], [[te, tb, tc, hm, td, ta], true, true, false, [td]]);
+  assert.ok(E.move(tb, 99) && E.move(tb, 0)); assert.deepStrictEqual(ord(), [tb, te, tc, hm, td, ta], 'pinned stays in the pinned zone');
+  assert.ok(E.move(ta, 0)); assert.deepStrictEqual(ord(), [tb, te, ta, tc, hm, td], 'unpinned stays after it');
+  assert.ok(E.move(tb, 1, { group: g1 })); assert.ok(!('group' in st(tb)), 'a pinned tab never joins a group');
+  assert.strictEqual(E.group([tb]), null, 'pinned tabs are skipped'); assert.strictEqual(E.addToGroup([tb], g1), false);
+  assert.ok(E.pin(te, false) && E.pin(te, false) && !E.pin(te, 'no') && !E.pin(999, true));
+  assert.deepStrictEqual([ord(), 'pinned' in st(te)], [[tb, te, ta, tc, hm, td], false], 'unpinned: first after the pins');
+  E.dispose();
+
+  // addToGroup, ungroup, dissolveGroup, moveGroup (a fresh window: f0 … f6)
+  E = mgr('ffffffff'); ({ ord, st, web } = kit(E));
+  const F = Array.from({ length: 7 }, (_, i) => web('f' + i));
+  const gA = E.group([F[1], F[2], F[3], F[4]], { name: 'A' }), gB = E.group([F[6]], { name: 'B', color: HEX[4] });
+  assert.deepStrictEqual(E.groupOf(gB).color, HEX[4]);
+  assert.ok(E.addToGroup([F[0], F[6]], gA) && !E.addToGroup([F[1]], gA) && !E.addToGroup([F[0]], 999));
+  assert.deepStrictEqual([ord(), E.groupOf(gA).tabs, E.groupOf(gB)], [[F[1], F[2], F[3], F[4], F[0], F[6], F[5]], [F[1], F[2], F[3], F[4], F[0], F[6]], null], 'to the group\'s end, in strip order; B emptied is gone');
+  // ungroup: the group's first tabs leave in place, the others go just after it, in order
+  assert.ok(E.ungroup([F[2], F[3]])); assert.deepStrictEqual([ord(), E.groupOf(gA).tabs], [[F[1], F[4], F[0], F[6], F[2], F[3], F[5]], [F[1], F[4], F[0], F[6]]]);
+  assert.ok(E.ungroup([F[1]])); assert.deepStrictEqual([ord(), E.groupOf(gA).tabs], [[F[1], F[4], F[0], F[6], F[2], F[3], F[5]], [F[4], F[0], F[6]]], 'the first tab leaves in place');
+  assert.ok(E.ungroup([F[6]])); assert.deepStrictEqual(ord(), [F[1], F[4], F[0], F[6], F[2], F[3], F[5]], 'the last tab too');
+  assert.ok(!E.ungroup([F[6]]) && !E.ungroup('x'));
+  // moveGroup: after the pins, never inside another group; the group keeps its order
+  const gC = E.group([F[3], F[5]], { name: 'C' }); // [F1 (F4 F0)A F6 F2 (F3 F5)C]
+  assert.deepStrictEqual(ord(), [F[1], F[4], F[0], F[6], F[2], F[3], F[5]]);
+  assert.ok(E.pin(F[1], true) && E.moveGroup(gC, 0)); assert.deepStrictEqual(ord(), [F[1], F[3], F[5], F[4], F[0], F[6], F[2]], 'clamped after the pins');
+  assert.ok(E.moveGroup(gC, 2)); assert.deepStrictEqual(ord(), [F[1], F[4], F[0], F[3], F[5], F[6], F[2]], 'inside another group: just after it');
+  assert.ok(!E.moveGroup(999, 0) && !E.moveGroup(gC, -1));
+  assert.ok(E.dissolveGroup(gA) && !E.dissolveGroup(gA)); assert.deepStrictEqual([ord(), E.groupOf(gA), E.groups().map(g => g.id)], [[F[1], F[4], F[0], F[3], F[5], F[6], F[2]], null, [gC]]);
+  E.dispose();
+
+  // moveBy: Chrome's step rule; canMove says whether it would do anything
+  E = mgr('abababab'); ({ ord, st, web } = kit(E));
+  const K = Array.from({ length: 6 }, (_, i) => web('k' + i));
+  const gK = E.group([K[2], K[3]]);
+  assert.ok(E.moveBy(K[1], 1)); assert.deepStrictEqual([ord(), st(K[1]).group], [K, gK], 'next to an expanded group: joins it in place');
+  assert.ok(E.moveBy(K[1], -1)); assert.ok(!('group' in st(K[1])), 'at its group\'s edge: leaves it in place first');
+  assert.ok(E.moveBy(K[3], 1)); assert.deepStrictEqual([ord(), 'group' in st(K[3])], [K, false]);
+  assert.ok(E.moveBy(K[3], -1) && E.moveBy(K[2], 1)); assert.deepStrictEqual([ord(), st(K[2]).group], [[K[0], K[1], K[3], K[2], K[4], K[5]], gK], 'inside its group: swaps');
+  assert.ok(E.updateGroup(gK, { collapsed: true }).collapsed && E.activeId() === K[5], 'the active tab was outside: it stays');
+  assert.ok(E.moveBy(K[1], 1)); assert.deepStrictEqual(ord(), [K[0], K[3], K[2], K[1], K[4], K[5]], 'a collapsed group is jumped');
+  assert.ok(E.moveBy(K[1], -1)); assert.deepStrictEqual(ord(), [K[0], K[1], K[3], K[2], K[4], K[5]]);
+  assert.ok(E.moveBy(K[4], 1)); assert.deepStrictEqual(ord(), [K[0], K[1], K[3], K[2], K[5], K[4]], 'swaps with an ungrouped neighbour');
+  assert.ok(!E.canMove(K[0], -1) && !E.moveBy(K[0], -1) && !E.canMove(K[4], 1) && !E.canMove(K[0], 2) && !E.canMove(999, 1) && E.canMove(K[0], 1));
+  assert.ok(E.pin(K[0], true) && !E.canMove(K[1], -1) && !E.canMove(K[0], 1), 'never across the pinned boundary');
+  // collapse moves the active tab out (after the group, else before it); activating a hidden tab expands its group
+  assert.ok(E.activate(K[2]) && E.groupOf(gK).collapsed === false, 'activating a tab of a collapsed group expands it');
+  assert.ok(E.updateGroup(gK, { collapsed: true }) && E.activeId() === K[5], 'after the group');
+  const gL = E.group([K[5], K[4]]); E.activate(K[4]);
+  assert.ok(E.updateGroup(gL, { collapsed: true }) && E.activeId() === K[1], 'nothing shown after it: before it, skipping hidden tabs');
+  assert.ok(E.setSpace('work') && E.setSpace('home') && E.activeId() === K[1]);
+  assert.deepStrictEqual(E.updateGroup(gL, { name: 'Later', color: HEX[3], collapsed: false }), { id: gL, name: 'Later', color: HEX[3], collapsed: false });
+  for (const bad of [{ name: 'a\u0000' }, { color: 'red' }, { collapsed: 1 }, null]) assert.strictEqual(E.updateGroup(gL, bad), null, JSON.stringify(bad));
+  assert.strictEqual(E.updateGroup(999, { name: 'x' }), null); assert.strictEqual(E.groupOf(gL).name, 'Later', 'a refused patch changes nothing');
+  assert.ok(E.groupOf(gK).collapsed && E.addToGroup([E.activeId()], gK) && !E.groupOf(gK).collapsed, 'the active tab joining a collapsed group shows it');
+  assert.ok(E.updateGroup(gK, { collapsed: true }) && E.move(E.activeId(), 0, { group: gK }) && !E.groupOf(gK).collapsed, 'so does a drag into it');
+  E.dispose();
+  // collapsing the only tab's group: a new home tab at the end; group(…, {collapsed}) does the same
+  E = mgr('acacacac'); ({ ord, st, web } = kit(E));
+  const only = web('only'), gO = E.group([only], { collapsed: true });
+  assert.ok(E.groupOf(gO).collapsed && E.activeId() !== only && ord().length === 2 && ord()[1] === E.activeId() && st(E.activeId()).isHome);
+  // close and detach end empty groups; closing the active tab skips tabs hidden in a collapsed group
+  const n1 = web('n1'), n2 = web('n2'), n3 = web('n3'), gN = E.group([n2]); E.updateGroup(gN, { collapsed: true }); E.activate(n1);
+  assert.ok(E.close(n1) && E.activeId() === n3, 'the next shown tab, not the hidden one');
+  assert.ok(E.close(n2) && E.groupOf(gN) === null && !E.groups().some(g => g.id === gN), 'its last tab closed: the group is gone');
+  assert.ok(E.detach(only) && E.groupOf(gO) === null, 'detached: gone too');
+  E.dispose();
+
+  // a split pair moves, pins and groups as one unit; split() gives the right side the left one's pin and group
+  E = mgr('adadadad'); ({ ord, st, web } = kit(E));
+  const S = Array.from({ length: 5 }, (_, i) => web('s' + i));
+  E.split(S[1], S[3]); assert.deepStrictEqual(ord(), [S[0], S[1], S[3], S[2], S[4]]);
+  assert.ok(E.move(S[3], 0)); assert.deepStrictEqual(ord(), [S[1], S[3], S[0], S[2], S[4]], 'the pair moves together, left first');
+  assert.ok(E.move(S[4], 1)); assert.deepStrictEqual(ord(), [S[1], S[3], S[4], S[0], S[2]], 'never between the two sides');
+  const gS = E.group([S[3]]); assert.deepStrictEqual([E.groupOf(gS).tabs, st(S[1]).group], [[S[1], S[3]], gS], 'grouping one side groups the pair');
+  assert.ok(E.ungroup([S[1]]) && !('group' in st(S[3])));
+  assert.ok(E.pin(S[3], true)); assert.deepStrictEqual([st(S[1]).pinned, st(S[3]).pinned, ord().slice(0, 2)], [true, true, [S[1], S[3]]]);
+  assert.ok(E.pin(S[1], false) && !st(S[3]).pinned);
+  const gT = E.group([S[0]]); E.split(S[0], S[2]);
+  assert.deepStrictEqual([st(S[2]).group, E.groupOf(gT).tabs], [gT, [S[0], S[2]]], 'split(a, b): b joins a\'s group');
+  assert.ok(E.pin(S[4], true)); E.split(S[4], S[0]);
+  assert.deepStrictEqual([st(S[0]).pinned, 'group' in st(S[0]), E.groupOf(gT).tabs, ord().slice(0, 2)], [true, false, [S[2]], [S[4], S[0]]], 'and a\'s pin');
+  E.dispose();
+
+  // groups are per space; listAll carries each space's; an internal tab replaced by a web one keeps its place, pin and group
+  E = mgr('aeaeaeae'); ({ ord, st, web } = kit(E));
+  const w1 = web('w1', { space: 'work' }), w2 = web('w2', { space: 'work' }), h1 = web('h1', { space: 'home' });
+  const gW = E.group([w1, w2], { name: 'Work' });
+  assert.deepStrictEqual([E.groups('work').map(g => g.id), E.groups('home'), E.groups('nope')], [[gW], [], []]);
+  assert.deepStrictEqual(E.listAll().spaces.work.groups, [{ id: gW, name: 'Work', color: HEX[0], collapsed: false }]);
+  assert.deepStrictEqual(E.listAll().spaces.home.groups, []);
+  const gH = E.group([h1, w1]);
+  assert.deepStrictEqual([E.groupOf(gH).tabs, E.groupOf(gW).tabs], [[h1], [w1, w2]], 'one space: the first tab\'s');
+  assert.strictEqual(E.move(h1, 0, { group: gW }), false, 'another space\'s group');
+  E.activate(w1); const set1 = E.openSettings(); E.move(set1, 0, { group: gW }); E.pin(w2, true);
+  assert.deepStrictEqual(E.list().tabs.map(t => t.id), [w2, set1, w1]);
+  E.navigate(set1, 'https://typed.example/'); const typed = E.activeId();
+  assert.deepStrictEqual([ord(), st(typed).group], [[w2, typed, w1], gW]);
+  // 51 groups is one too many
+  const many = Array.from({ length: 51 }, (_, i) => web('m' + i, { space: 'home' }));
+  const made = many.map(id => E.group([id]));
+  assert.deepStrictEqual([made.slice(0, 49).every(Number.isInteger), made[49], made[50]], [true, null, null], 'h1 holds one of the 50');
+  E.dispose();
+
+  // mute (web tabs only), audio state, Duplicate's history
+  E = mgr('afafafaf'); ({ ord, st, web } = kit(E));
+  const home2 = E.create(), wm = web('sound'), sm = E.openSettings();
+  assert.ok(!E.setMuted(home2, true) && !E.setMuted(sm, true) && !E.setMuted(999, true) && !E.setMuted(wm, 'yes'), 'not the start page, a Dot page, junk');
+  assert.ok(E.setMuted(wm, true) && E.wcOf(wm).muted);
+  E.activate(wm); assert.deepStrictEqual([st(wm).muted, 'muted' in st(home2)], [true, false]);
+  assert.ok(E.setMuted(wm, false) && !('muted' in st(wm)));
+  assert.ok(!('audible' in st(wm)));
+  E.wcOf(wm).emit('audio-state-changed', { audible: true }); assert.strictEqual(st(wm).audible, true);
+  E.setMuted(wm, true); assert.deepStrictEqual([st(wm).audible, st(wm).muted], [true, true], 'a muted tab still reports its sound');
+  E.wcOf(wm).emit('audio-state-changed', { audible: false }); assert.ok(!('audible' in st(wm)));
+  const hist = { entries: [{ url: 'https://one.example/', title: 'One' }, { url: 'https://two.example/', title: 'Two' }], index: 1 };
+  const dup = E.create({ url: 'https://two.example/', history: hist });
+  assert.deepStrictEqual([E.wcOf(dup).restored, E.wcOf(dup).getURL()], [hist, 'https://two.example/'], 'restored, not loaded');
+  for (const bad of [{ entries: [], index: 0 }, { entries: hist.entries, index: 2 }, { entries: Array(101).fill(hist.entries[0]), index: 0 },
+    { entries: [{ url: SETTINGS_URL }], index: 0 }, { entries: 'x', index: 0 }]) {
+    const x = E.create({ url: 'https://fallback.example/', history: bad });
+    assert.deepStrictEqual([E.wcOf(x).restored, E.wcOf(x).getURL()], [undefined, 'https://fallback.example/'], JSON.stringify(bad).slice(0, 60));
+  }
+  assert.strictEqual(E.wcOf(E.create({ history: hist })).restored, undefined, 'a home tab ignores it');
+  E.dispose();
+  }
   delete require.cache[require.resolve('electron')];
   console.log('tabs self-check ok');
 }

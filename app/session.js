@@ -1,16 +1,18 @@
 // Session restore: which tabs were open (URL only), which one was active, per space. Main process, no Electron.
-// OWNER: SPACES builder (pass 3); PROFILES-CORE in pass 4.5; SPLIT in pass D1 (the splits key). Contract: ARCHITECTURE.md
-// 13.4, 14.6, 17.3.7 and 25.5.
+// OWNER: SPACES builder (pass 3); PROFILES-CORE in pass 4.5; SPLIT in pass D1 (the splits key); MODEL in the tab pass (pins,
+// groups, order kept, windows). Contract: ARCHITECTURE.md 13.4, 14.6, 17.3.7, 25.5 and 27.4.
 // Never stores titles, favicons, history, form data or cookies. Pass 4.5: one file per profile folder, keyed by that
 // profile's space ids (the ids argument; pass 3's four names when omitted).
 const fs = require('node:fs');
 const path = require('node:path');
 const { normalizeInput, isAllowedUrl, isSettingsUrl, HOME_URL, HOME_LABEL } = require('./tabs');
 const { NAMES } = require('./spaces');
+const tabGroups = require('./tab-groups');
 
 const FILE = 'session.json';
 const MAX_TABS = 50;
 const MAX_URL = 2048;
+const MAX_WINDOWS = 7; // a profile's other windows (27.4); the first one is the file's own current and spaces
 
 const { writePrivate } = require('./store'); // re-exported below for keys.js (pass 2 import path)
 
@@ -21,20 +23,52 @@ const restorable = url => typeof url === 'string' && url.length <= MAX_URL &&
 /**
  * One saved tab list -> normalized, home first, exactly one active; [] if not an array or over 50 entries (13.4).
  * index (pass D1): an optional Map filled with saved index -> index in the result, for the split pairs.
+ * kept (the tab pass, 27.4): the saved order stays (a home tab is inserted first only when there is none), and each
+ * entry keeps its saved `pinned` and `group` for cleanSpace.
  */
-function clean(list, index) {
+function clean(list, index, kept = false) {
   if (!Array.isArray(list) || list.length > MAX_TABS) return [];
   const out = [];
   for (const [k, t] of list.entries()) {
     if (!restorable(t && t.url)) continue;
     const n = normalizeInput(t.url);
-    if (n.ok && !n.internal) out.push({ url: n.home ? HOME_URL : n.url, active: t.active === true, k });
+    if (n.ok && !n.internal) out.push({ url: n.home ? HOME_URL : n.url, active: t.active === true, k, pinned: kept && t.pinned === true, group: kept ? t.group : undefined });
   }
   const act = out.find(t => t.active); // the first saved active entry, picked before home moves
-  const i = out.findIndex(t => t.url === HOME_URL); // a home tab is always present, and first
-  out.unshift(i < 0 ? { url: HOME_URL, active: false } : out.splice(i, 1)[0]);
+  const i = out.findIndex(t => t.url === HOME_URL); // a home tab is always present (pass 3: and first)
+  if (!kept) out.unshift(i < 0 ? { url: HOME_URL, active: false } : out.splice(i, 1)[0]);
+  else if (i < 0) out.unshift({ url: HOME_URL, active: false });
   if (index) out.forEach((t, j) => { if (t.k !== undefined) index.set(t.k, j); });
-  return out.map((t, j) => ({ url: t.url, active: act ? t === act : j === 0 }));
+  return out.map((t, j) => ({ url: t.url, active: act ? t === act : j === 0, ...(kept ? { pinned: !!t.pinned, group: t.group } : {}) }));
+}
+
+/** A space's saved groups -> [{name, color, collapsed} | null] by saved index (null = dropped: not an object or a bad colour). */
+function cleanGroups(list) {
+  if (!Array.isArray(list) || list.length > tabGroups.MAX_GROUPS) return [];
+  return list.map(g => (g && typeof g === 'object' && tabGroups.isColor(g.color) ? {
+    name: (typeof g.name === 'string' && tabGroups.cleanName(g.name.trim().slice(0, tabGroups.MAX_NAME))) || '', // cleaned or emptied
+    color: g.color, collapsed: g.collapsed === true } : null));
+}
+
+/**
+ * One saved v2 space -> its tabs in the order 27.4 gives (the saved order; pins first; groups together; pairs adjacent),
+ * its pairs and its groups as indices into that list; null when nothing is restorable. A member index pointing at no
+ * group is ignored; a group left with no member is dropped and the others renumbered in strip order.
+ */
+function cleanSpace(s) {
+  const index = new Map(), base = clean(s.tabs, index, true);
+  if (!base.length) return null;
+  const gl = cleanGroups(s.groups), pairs = cleanSplits(s.splits, index), side = new Map();
+  for (const p of pairs) { side.set(p.a, { with: p.b, side: 'left' }); side.set(p.b, { with: p.a, side: 'right' }); }
+  const ordered = tabGroups.order(base.map((t, j) => ({ id: j, pinned: t.pinned, group: Number.isInteger(t.group) && gl[t.group] ? t.group : null, ...(side.get(j) || {}) })));
+  const gi = new Map(); // saved group index -> index in the result, in strip order
+  for (const e of ordered) if (e.group != null && !gi.has(e.group)) gi.set(e.group, gi.size);
+  const at = new Map(ordered.map((e, j) => [e.id, j]));
+  return {
+    list: ordered.map(e => ({ url: base[e.id].url, active: base[e.id].active, ...(e.pinned ? { pinned: true } : {}), ...(e.group != null ? { group: gi.get(e.group) } : {}) })),
+    splits: pairs.map(p => ({ a: at.get(p.a), b: at.get(p.b), ratio: p.ratio })),
+    groups: [...gi.keys()].map(g => gl[g])
+  };
 }
 
 // pass D1 (25.5): a space's split pairs, {a, b, ratio} with a = left and b = right as indices into its saved tabs.
@@ -53,13 +87,20 @@ function cleanSplits(list, index) {
   }
   return out;
 }
-/** A space's tabs.listAll() entry -> what goes in the file: its tabs, plus its pairs (from TabState.split) when any. */
+/**
+ * A space's tabs.listAll() entry -> what goes in the file: its tabs in strip order, plus its pairs (from TabState.split)
+ * and its groups (27.4: TabState.group -> an index into the space's groups, those with a kept member) when any.
+ */
 function keepSpace(list = {}) {
-  const tabs = keep(list), kept = (list.tabs || []).filter(t => restorable(t.url)).slice(0, MAX_TABS);
+  const kept = (list.tabs || []).filter(t => restorable(t.url)).slice(0, MAX_TABS);
   const at = new Map(kept.map((t, i) => [t.id, i]));
+  const known = new Map((Array.isArray(list.groups) ? list.groups : []).map(g => [g.id, g])), gi = new Map();
+  for (const t of kept) if (!t.pinned && known.has(t.group) && !gi.has(t.group) && gi.size < tabGroups.MAX_GROUPS) gi.set(t.group, gi.size);
+  const tabs = kept.map(t => ({ url: t.url, active: t.id === list.activeId, ...(t.pinned ? { pinned: true } : {}), ...(!t.pinned && gi.has(t.group) ? { group: gi.get(t.group) } : {}) }));
   const splits = kept.filter(t => t.split && t.split.side === 'left' && at.has(t.split.with))
     .map(t => ({ a: at.get(t.id), b: at.get(t.split.with), ratio: ratioOf(t.split.ratio) }));
-  return splits.length ? { tabs, splits } : { tabs };
+  const groups = [...gi.keys()].map(id => { const g = known.get(id); return { name: g.name, color: g.color, collapsed: g.collapsed === true }; });
+  return { tabs, ...(splits.length ? { splits } : {}), ...(groups.length ? { groups } : {}) };
 }
 
 /** tabs.list()-shaped {tabs, activeId} -> what goes in the file. */
@@ -87,44 +128,63 @@ function save(dir, list) {
 const known = ids => (Array.isArray(ids) && ids.length && ids.every(x => typeof x === 'string') ? ids : NAMES);
 const first = ids => (ids.includes('home') ? 'home' : ids[0]);
 
+/** One window's saved {current, spaces} -> what loadAll returns for it (only known ids, in the profile's order). */
+function readWindow(w, names) {
+  const spaces = {}, splits = {}, groups = {};
+  for (const name of names) { // never walks the parsed object's own keys
+    const s = Object.hasOwn(w.spaces, name) ? w.spaces[name] : null;
+    if (!s || !Array.isArray(s.tabs) || !s.tabs.length) continue;
+    const c = cleanSpace(s);
+    if (!c) continue;
+    spaces[name] = c.list;
+    if (c.splits.length) splits[name] = c.splits;
+    if (c.groups.length) groups[name] = c.groups;
+  }
+  return { current: names.includes(w.current) ? w.current : first(names), spaces,
+    ...(Object.keys(splits).length ? { splits } : {}), ...(Object.keys(groups).length ? { groups } : {}) };
+}
+const isWindow = w => !!w && typeof w === 'object' && !!w.spaces && typeof w.spaces === 'object';
+
 /**
  * A v1 file loads as the home space (else the first). Unknown space ids are dropped, spaces with no saved tabs left
  * out, a bad `current` becomes the first space. Any read error -> a fresh start; the file is left alone (14.11).
  * @param {string} dir the profile's folder  @param {string[]} [ids] its space ids
  * Pass D1 (25.5): `splits` (only when a space has any) holds each space's pairs as indices into its returned list.
- * @returns {{ current: string, spaces: Object<string, {url:string, active:boolean}[]>, splits?: Object<string, {a:number, b:number, ratio:number}[]> }}
+ * The tab pass (27.4): a space keeps its saved order (pins first, groups together); entries add `pinned` and `group` (an
+ * index into `groups[space]`, only when a space has any); `windows` (only when any) holds P's other windows, at most 7.
+ * @returns {{ current: string, spaces: Object<string, {url:string, active:boolean, pinned?:true, group?:number}[]>,
+ *   splits?: Object<string, {a:number, b:number, ratio:number}[]>, groups?: Object<string, {name:string, color:string, collapsed:boolean}[]>,
+ *   windows?: {current:string, spaces:object, splits?:object, groups?:object}[] }}
  */
 function loadAll(dir, ids) {
-  const names = known(ids), data = readFile(dir), spaces = {};
+  const names = known(ids), data = readFile(dir);
   if (data && data.v === 1) {
     const home = clean(data.tabs);
     return { current: first(names), spaces: home.length ? { [first(names)]: home } : {} };
   }
-  if (!data || data.v !== 2 || !data.spaces || typeof data.spaces !== 'object') return { current: first(names), spaces };
-  const splits = {};
-  for (const name of names) { // only known ids, in the profile's order; never walks the parsed object's own keys
-    const s = Object.hasOwn(data.spaces, name) ? data.spaces[name] : null;
-    if (!s || !Array.isArray(s.tabs) || !s.tabs.length) continue;
-    const index = new Map(), list = clean(s.tabs, index);
-    if (!list.length) continue;
-    spaces[name] = list;
-    const pairs = cleanSplits(s.splits, index);
-    if (pairs.length) splits[name] = pairs;
-  }
-  return { current: names.includes(data.current) ? data.current : first(names), spaces, ...(Object.keys(splits).length ? { splits } : {}) };
+  if (!data || data.v !== 2 || !isWindow(data)) return { current: first(names), spaces: {} };
+  const windows = (Array.isArray(data.windows) ? data.windows.slice(0, MAX_WINDOWS) : []).filter(isWindow)
+    .map(w => readWindow(w, names)).filter(w => Object.keys(w.spaces).length);
+  return { ...readWindow(data, names), ...(windows.length ? { windows } : {}) };
 }
 
 /**
- * @param {{current:string, spaces:Object<string,{tabs:{id:number,url:string}[], activeId:number|null}>}} all  a TabManager's listAll().
+ * @param {{current:string, spaces:Object<string,{tabs:{id:number,url:string}[], activeId:number|null, groups?:object[]}>,
+ *   windows?: object[]}} all  the first window's listAll(), with windows: the others' listAll() (27.4).
  * @param {string[]} [ids] the profile's space ids. Synchronous (runs in win 'close').
  */
-function saveAll(dir, { current, spaces = {} }, ids) {
-  const names = known(ids), out = {};
-  for (const name of names) {
-    const kept = Object.hasOwn(spaces, name) ? keepSpace(spaces[name]) : { tabs: [] };
-    if (kept.tabs.length) out[name] = kept;
-  }
-  writePrivate(path.join(dir, FILE), JSON.stringify({ v: 2, current: names.includes(current) ? current : first(names), spaces: out }));
+function saveAll(dir, { current, spaces = {}, windows = [] }, ids) {
+  const names = known(ids);
+  const one = (cur, sp) => {
+    const out = {};
+    for (const name of names) {
+      const kept = sp && typeof sp === 'object' && Object.hasOwn(sp, name) ? keepSpace(sp[name]) : { tabs: [] };
+      if (kept.tabs.length) out[name] = kept;
+    }
+    return { current: names.includes(cur) ? cur : first(names), spaces: out };
+  };
+  const rest = (Array.isArray(windows) ? windows : []).map(w => one(w && w.current, w && w.spaces)).filter(w => Object.keys(w.spaces).length).slice(0, MAX_WINDOWS);
+  writePrivate(path.join(dir, FILE), JSON.stringify({ v: 2, ...one(current, spaces), ...(rest.length ? { windows: rest } : {}) }));
 }
 
 module.exports = { load, save, loadAll, saveAll, writePrivate };
@@ -233,19 +293,91 @@ if (require.main === module) {
       { url: 'https://l.example/', active: true }, { url: 'https://r.example/', active: false }, { url: 'https://s.example/', active: false }],
       splits: [{ a: 1, b: 2, ratio: 0.35 }] });
     assert.deepStrictEqual(loadAll(dir).splits, { home: [{ a: 1, b: 2, ratio: 0.35 }] }, 'round trip');
-    // indices follow clean(): a dropped URL and home moving first remap them; stale, overlapping and junk pairs go
+    // indices follow clean(): a dropped URL remaps them; stale, overlapping and junk pairs go. The tab pass (27.4): home keeps
+    // its saved place (work's home sat between the pair's two sides, so the pair comes together and home follows it)
     put({ v: 2, current: 'work', spaces: { work: { tabs: [{ url: 'javascript:x' }, { url: 'https://a.com/' }, { url: HOME_LABEL }, { url: 'https://b.com/', active: true }],
       splits: [null, 'x', 7, { a: '1', b: 3 }, { a: 1.5, b: 3 }, { a: 2, b: 2 }, { a: 1, b: 3, ratio: 0.9 }, { a: 0, b: 1 }, { a: 2, b: 3 }, { a: 2, b: 9 }] },
       home: { tabs: [{ url: 'https://h.com/' }, { url: 'https://i.com/' }], splits: [{ a: 0, b: 1, ratio: 'wide' }] } } });
     assert.deepStrictEqual(loadAll(dir), { current: 'work',
       spaces: { home: [{ url: HOME_URL, active: true }, { url: 'https://h.com/', active: false }, { url: 'https://i.com/', active: false }],
-        work: [{ url: HOME_URL, active: false }, { url: 'https://a.com/', active: false }, { url: 'https://b.com/', active: true }] },
-      splits: { home: [{ a: 1, b: 2, ratio: 0.5 }], work: [{ a: 1, b: 2, ratio: 0.8 }] } });
+        work: [{ url: 'https://a.com/', active: false }, { url: 'https://b.com/', active: true }, { url: HOME_URL, active: false }] },
+      splits: { home: [{ a: 1, b: 2, ratio: 0.5 }], work: [{ a: 0, b: 1, ratio: 0.8 }] } });
     // no pairs at all: no splits key (a pass-3 file reads exactly as before); a bad or oversized list is ignored
     for (const bad of [{}, 'x', Array(26).fill({ a: 0, b: 1 })]) {
       put({ v: 2, current: 'home', spaces: { home: { tabs: [{ url: HOME_LABEL }, { url: 'https://a.com/' }], splits: bad } } });
       assert.ok(!('splits' in loadAll(dir)), JSON.stringify(bad).slice(0, 40));
     }
+
+    // ---- the tab pass (27.4): order kept, pins, groups, windows
+    const C = tabGroups.COLORS.map(x => x.hex), rd = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+    // a pass-D1 file: home keeps its place; a space with no home gets one first; nothing new appears
+    put({ v: 2, current: 'home', spaces: { home: { tabs: [{ url: 'https://a.com/' }, { url: HOME_LABEL, active: true }, { url: 'https://b.com/' }] },
+      work: { tabs: [{ url: 'https://w.com/', active: true }] } } });
+    assert.deepStrictEqual(loadAll(dir), { current: 'home', spaces: {
+      home: [{ url: 'https://a.com/', active: false }, { url: HOME_URL, active: true }, { url: 'https://b.com/', active: false }],
+      work: [{ url: HOME_URL, active: false }, { url: 'https://w.com/', active: true }] } });
+    // round trip from listAll(): pins, a group and its members as indices, strip order; settings dropped, its group goes
+    const g = (id, name, color, collapsed = false) => ({ id, name, color, collapsed });
+    saveAll(dir, { current: 'home', spaces: { home: { activeId: 13, groups: [g(91, 'Only settings', C[2]), g(90, 'Read', C[1], true), g(92, '', C[0])], tabs: [
+      { id: 10, url: 'https://p.com/', pinned: true },
+      { id: 11, url: SETTINGS_LABEL, group: 91 },
+      { id: 12, url: 'https://r1.com/', group: 90 }, { id: 13, url: 'https://r2.com/', group: 90 },
+      { id: 14, url: HOME_LABEL },
+      { id: 15, url: 'https://x.com/', group: 92 }] } } });
+    assert.deepStrictEqual(rd().spaces.home, { tabs: [{ url: 'https://p.com/', active: false, pinned: true },
+      { url: 'https://r1.com/', active: false, group: 0 }, { url: 'https://r2.com/', active: true, group: 0 }, { url: HOME_LABEL, active: false },
+      { url: 'https://x.com/', active: false, group: 1 }], groups: [{ name: 'Read', color: C[1], collapsed: true }, { name: '', color: C[0], collapsed: false }] });
+    assert.deepStrictEqual(loadAll(dir), { current: 'home', spaces: { home: [{ url: 'https://p.com/', active: false, pinned: true },
+      { url: 'https://r1.com/', active: false, group: 0 }, { url: 'https://r2.com/', active: true, group: 0 }, { url: HOME_URL, active: false },
+      { url: 'https://x.com/', active: false, group: 1 }] }, groups: { home: [{ name: 'Read', color: C[1], collapsed: true }, { name: '', color: C[0], collapsed: false }] } });
+    // groups remapped through dropped entries and groups; bad names cleaned or emptied, bad colours and indexes dropped;
+    // a pin after unpinned tabs moves first; a group's members come together; a pinned tab loses its group
+    put({ v: 2, current: 'home', spaces: { home: { tabs: [
+      { url: 'https://u.com/', group: 1 }, { url: 'javascript:x', group: 2 }, { url: 'https://v.com/', group: 3 }, { url: 'https://w.com/', group: 0 },
+      { url: 'https://y.com/', group: 1 }, { url: 'https://pin.com/', pinned: true, group: 1 }, { url: 'https://z.com/', group: 9 }, { url: 'https://q.com/', group: '1' }, { url: HOME_LABEL, group: -1 }],
+      groups: [{ name: 'bad colour', color: '#000000' }, { name: '  Spaced  ', color: C[3], collapsed: 'yes' }, { name: 'only junk', color: C[4] },
+        { name: 'x'.repeat(60), color: C[5], collapsed: true }, null] } } });
+    assert.deepStrictEqual(loadAll(dir), { current: 'home', spaces: { home: [{ url: 'https://pin.com/', active: false, pinned: true },
+      { url: 'https://u.com/', active: true, group: 0 }, { url: 'https://y.com/', active: false, group: 0 }, { url: 'https://v.com/', active: false, group: 1 },
+      { url: 'https://w.com/', active: false }, { url: 'https://z.com/', active: false }, { url: 'https://q.com/', active: false }, { url: HOME_URL, active: false }] },
+      groups: { home: [{ name: 'Spaced', color: C[3], collapsed: false }, { name: 'x'.repeat(40), color: C[5], collapsed: true }] } });
+    put({ v: 2, current: 'home', spaces: { home: { tabs: [{ url: 'https://a.com/', group: 0 }], groups: [{ name: 'a\u0007b', color: C[0] }] } } });
+    assert.deepStrictEqual(loadAll(dir).groups, { home: [{ name: '', color: C[0], collapsed: false }] }, 'a control character empties the name');
+    // 51 groups: the list is ignored (the tabs stay, ungrouped); 50 is fine
+    for (const n of [51, 50]) {
+      put({ v: 2, current: 'home', spaces: { home: { tabs: Array.from({ length: n - 1 }, (_, i) => ({ url: `https://t${i}.com/`, group: i })),
+        groups: Array.from({ length: n }, () => ({ name: 'g', color: C[0] })) } } });
+      const l = loadAll(dir);
+      assert.deepStrictEqual([l.groups ? l.groups.home.length : 0, l.spaces.home.filter(t => 'group' in t).length], n === 51 ? [0, 0] : [49, 49], String(n));
+    }
+    // a split pair shares its left side's pin and group, and stays adjacent with the indices remapped
+    put({ v: 2, current: 'home', spaces: { home: { tabs: [{ url: HOME_LABEL }, { url: 'https://l.com/', pinned: true }, { url: 'https://m.com/' }, { url: 'https://r.com/', group: 0 }],
+      splits: [{ a: 1, b: 3, ratio: 0.3 }], groups: [{ name: 'g', color: C[1] }] } } });
+    assert.deepStrictEqual(loadAll(dir), { current: 'home', spaces: { home: [{ url: 'https://l.com/', active: false, pinned: true }, { url: 'https://r.com/', active: false, pinned: true },
+      { url: HOME_URL, active: true }, { url: 'https://m.com/', active: false }] }, splits: { home: [{ a: 0, b: 1, ratio: 0.3 }] } }, 'its group lost its only member');
+    // windows: P's other windows round trip; empty ones are left out; at most 7; junk is ignored; older keys unchanged
+    const win = (cur, url) => ({ current: cur, spaces: { [cur]: { activeId: 1, tabs: [{ id: 1, url, pinned: true }], groups: [] } } });
+    saveAll(dir, { current: 'home', spaces: { home: { activeId: 1, tabs: [{ id: 1, url: HOME_LABEL }] } },
+      windows: [win('work', 'https://w1.com/'), { current: 'home', spaces: { home: { activeId: 2, tabs: [{ id: 2, url: SETTINGS_LABEL }] } } }, null,
+        ...Array.from({ length: 9 }, (_, i) => win('home', `https://x${i}.com/`))] });
+    const f = rd();
+    assert.deepStrictEqual([f.current, Object.keys(f.spaces), f.windows.length, f.windows[0], f.windows[1].spaces.home.tabs[0].url],
+      ['home', ['home'], 7, { current: 'work', spaces: { work: { tabs: [{ url: 'https://w1.com/', active: true, pinned: true }] } } }, 'https://x0.com/']);
+    const back = loadAll(dir);
+    assert.deepStrictEqual([back.current, back.spaces, back.windows.length, back.windows[0]], ['home', { home: [{ url: HOME_URL, active: true }] }, 7,
+      { current: 'work', spaces: { work: [{ url: 'https://w1.com/', active: true, pinned: true }, { url: HOME_URL, active: false }] } }],
+      'a space with no home gets one, unpinned, so after the pins');
+    put({ ...f, windows: [null, 3, 'x', [], { spaces: 'x' }, { spaces: {} }, { current: 'nope', spaces: { home: { tabs: [{ url: 'https://ok.com/' }] }, evil: { tabs: [{ url: 'https://e.com/' }] } } },
+      ...Array(9).fill(f.windows[0])] });
+    assert.deepStrictEqual(loadAll(dir).windows.map(w => [w.current, Object.keys(w.spaces)]), [['home', ['home']]],
+      'junk ignored, a bad current is the first space, unknown spaces dropped, and only the first 7 entries are read');
+    put({ ...f, windows: Array(9).fill(f.windows[0]) }); assert.strictEqual(loadAll(dir).windows.length, 7, 'the cap');
+    put({ ...f, windows: 'x' }); assert.ok(!('windows' in loadAll(dir)));
+    saveAll(dir, { current: 'home', spaces: { home: { activeId: 1, tabs: [{ id: 1, url: HOME_LABEL }] } }, windows: 'x' });
+    assert.deepStrictEqual(rd(), { v: 2, current: 'home', spaces: { home: { tabs: [{ url: HOME_LABEL, active: true }] } } }, 'one window: no windows key');
+    // a v1 file (pass 2) keeps its home-first rule in loadAll too
+    put({ v: 1, tabs: [{ url: 'https://a.com/', pinned: true, group: 0 }, { url: HOME_LABEL }] });
+    assert.deepStrictEqual(loadAll(dir).spaces.home, [{ url: HOME_URL, active: true }, { url: 'https://a.com/', active: false }]);
     console.log('session self-check ok');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }

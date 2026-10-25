@@ -425,12 +425,14 @@ module.exports = async h => {
       // the tab's own menu (recorded in tests, a native menu in the app)
       r = await S(`dot.tabs.menu(${L})`);
       const menu = split._lastMenu() || [];
-      check('a tab in a split has Split with…, Swap sides, Leave split and Close tab', r.ok && JSON.stringify(labels(menu)) === JSON.stringify(['Split with…', 'Swap sides', 'Leave split', '-', 'Close tab'])
-        && menu[0].submenu.some(i => i.label === 'Third') && !menu[0].submenu.some(i => i.label === 'Right page'), labels(menu));
-      menu[2].click();
+      // the tab pass (27.7) composes the whole tab menu around split.js's three items, which keep their order
+      const item = (mm, l) => mm.find(i => i.label === l), sw = item(menu, 'Split with…') || { submenu: [] };
+      check('a tab in a split has Split with…, Swap sides, Leave split and Close tab', r.ok && JSON.stringify(labels(menu).filter(l => ['Split with…', 'Swap sides', 'Leave split', 'Close tab'].includes(l))) === JSON.stringify(['Split with…', 'Swap sides', 'Leave split', 'Close tab'])
+        && labels(menu).indexOf('Leave split') + 1 === labels(menu).indexOf('Swap sides') + 2 && sw.submenu.some(i => i.label === 'Third') && !sw.submenu.some(i => i.label === 'Right page'), labels(menu));
+      item(menu, 'Leave split').click();
       check('Leave split keeps both tabs', tabs.splitOf(L) === null && tabs.list().tabs.some(t => t.id === L) && tabs.list().tabs.some(t => t.id === R));
       await S(`dot.tabs.menu(${L})`);
-      const m2 = split._lastMenu(); m2[0].submenu.find(i => i.label === 'Right page').click();
+      const m2 = split._lastMenu(); item(m2, 'Split with…').submenu.find(i => i.label === 'Right page').click();
       check('Split with… makes a split from the tab menu', JSON.stringify(tabs.splitOf(L)) === JSON.stringify({ left: L, right: R, ratio: 0.5 }), tabs.splitOf(L));
       await S(`dot.split.close(${L})`);
       tabs.activate(L); await S(`run('/split third')`);

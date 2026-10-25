@@ -392,6 +392,8 @@ function setDock(W, open) {
 function send(W, channel, data) {
   if (W && W.shellView && !W.shellView.webContents.isDestroyed()) W.shellView.webContents.send(channel, data);
   if (W?.tabRail && !W.tabRail.webContents.isDestroyed() && ['tabs:update', 'looks:update', 'layout:update', 'split:update', 'incognito:update', 'tabs:edit-group'].includes(channel)) W.tabRail.webContents.send(channel, data);
+  // 27.6: a rename types into the view that shows the strip (the rail with vertical tabs, else the bar)
+  if (channel === 'tabs:edit-group' && alive(W)) { const v = W.tabRail?.getVisible() ? W.tabRail : W.shellView; if (!v.webContents.isDestroyed()) v.webContents.focus(); }
 }
 /** main -> every open internal page of one kind ('settings'|'chat'|'import'|'ghosts') of W. */
 function sendTo(W, name, channel, data) {

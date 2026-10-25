@@ -1,4 +1,4 @@
-/* OWNER: UI builder. Contract: ../ARCHITECTURE.md (13.1 for the stacked bar, 14.10 for pass 3, 16.8 for pass 4, 17.13 for pass 4.5, 25.9 for pass D1). */
+/* OWNER: UI builder. Contract: ../ARCHITECTURE.md (13.1 for the stacked bar, 14.10 for pass 3, 16.8 for pass 4, 17.13 for pass 4.5, 25.9 for pass D1, 27.5-27.8 for the tab pass). */
 :root {
   --bar-h: 89px; /* = BAR_H in main.js: row 1 (40) + row 2 (48) + hairline (1). Smoke checks they match */
   --bg: #09090a; --fg: #ecebe6; --muted: #8b8982; --soft: #c4c2bb;
@@ -27,7 +27,7 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 
 /* ---------- bar ---------- */
 .bar { position: fixed; top: 0; left: 0; right: 0; height: var(--bar-h); background: var(--bg); -webkit-app-region: drag; z-index: 1; }
-.bar button, .bar input, .tab, .term, .term * { -webkit-app-region: no-drag; }
+.bar button, .bar input, .tab, .glabel, #tabSearch, .term, .term * { -webkit-app-region: no-drag; }
 
 /* Hairline at y = 88, inside the view: a row of LED dots. While the active tab loads, an accent
    sweep runs along the same dots (::before), one linear pass every 1.8 s. */
@@ -55,9 +55,9 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 .space.away::before { background: var(--accent); opacity: 1; }
 .space:hover, .space[aria-expanded="true"] { color: var(--fg); border-color: var(--line-strong); }
 /* The strip takes the free width, then scrolls sideways; the spacer after + keeps a drag handle. */
-#tabs { flex: 0 999 auto; display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+#tabs { position: relative; /* the drag's geometry is offsetLeft/Top within the strip */ flex: 0 999 auto; display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 #tabs::-webkit-scrollbar { display: none; }
-.tab { flex: 0 1 auto; width: 180px; min-width: 76px; /* width, not flex-basis, so the strip's own size counts it */
+.tab { position: relative; flex: 0 1 auto; width: 180px; min-width: 76px; /* width, not flex-basis, so the strip's own size counts it */
        height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 10px;
        border-radius: 8px; border: 1px solid transparent; color: var(--muted); }
 .tab:hover { background: color-mix(in srgb, var(--fg) 3%, transparent); color: var(--soft); }
@@ -357,15 +357,16 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 :root.bar-bottom :is(#menu,#agent,#list,#startPanel) { top: auto; bottom: calc(100% + 6px); }
 :root.bar-bottom #suggest { top: auto; bottom: calc(100% + 6px); }
 :root.bar-bottom #profileMenu { top: auto; bottom: calc(100% + 8px); }
-:root.vertical-tabs:not(.rail) #tabs { display: none; }
+:root.vertical-tabs:not(.rail) :is(#tabs, #tabSearchBtn) { display: none; } /* the rail has them */
 :root.compact .row1 { height: 34px; }
 :root.compact .row2 { height: 37px; padding-top: 2px; padding-bottom: 4px; }
 :root.compact .term { height: 30px; }
 :root.auto-hide .bar { -webkit-app-region: no-drag; }
 :root.rail .bar { inset: 0; height: 100%; border-right: 1px solid var(--line); }
-:root.rail .row1 { height: 100%; display: block; padding: 12px 8px; -webkit-app-region: no-drag; }
-:root.rail .row1 > :not(#tabs), :root.rail .row2, :root.rail #bookmarks { display: none; }
-:root.rail #tabs { display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; height: 100%; gap: 5px; }
+:root.rail .row1 { height: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 8px; -webkit-app-region: no-drag; }
+:root.rail .row1 > :not(#tabs, #tabSearchBtn), :root.rail .row2, :root.rail #bookmarks { display: none; }
+/* one tab, label or pair per line; pinned tabs wrap into an icon grid at the top (27.6); the search button ends the list */
+:root.rail #tabs { display: flex; flex-flow: row wrap; align-content: flex-start; align-self: stretch; overflow-y: auto; overflow-x: hidden; flex: 0 1 auto; min-height: 0; gap: 5px; }
 :root.rail .tab { width: 100%; min-width: 0; flex: none; height: 34px; }
 .preview-controls { display: inline-flex; gap: 4px; }
 #skipTransition { color: var(--accent); }
@@ -433,3 +434,87 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 :root.split #divider::after { content: ''; position: absolute; top: 50%; left: 2px; width: 2px; height: 14px; margin-top: -7px;   /* a small dotted grip */
                               background: radial-gradient(circle, var(--muted) .8px, transparent 1px) 0 0 / 2px 4px; }
 :root.split #divider:hover::before, :root.split.dragging #divider::before, :root.split #divider:focus-visible::before { background: color-mix(in srgb, var(--accent) 60%, transparent); }
+
+/* ---------- the tab pass (27.5-27.8): groups, pinned tabs, the speaker, drag, tab search ---------- */
+/* A group's label: a colour dot and its name in a chip tinted by the group colour (--gc, a palette value set from the
+   shell). Collapsed: the label alone, with its tab count. */
+.glabel { position: relative; flex: none; align-self: center; height: 24px; max-width: 160px; display: inline-flex; align-items: center; gap: 6px;
+          padding: 0 8px; border-radius: 7px; background: color-mix(in srgb, var(--gc, var(--muted)) 12%, transparent);
+          color: var(--soft); font: 12px var(--sans); white-space: nowrap; cursor: default; }
+.glabel:hover { background: color-mix(in srgb, var(--gc, var(--muted)) 18%, transparent); color: var(--fg); }
+.glabel .gdot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--gc, var(--muted)); }
+.glabel .gn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.glabel :is(.gn, .gc):empty { display: none; }
+.glabel .gc { color: var(--muted); font: 11px var(--mono); }
+.glabel input { width: 14ch; height: 18px; padding: 0 4px; border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 4px;
+                background: color-mix(in srgb, var(--bg) 45%, transparent); color: var(--fg); font: 12px var(--sans); outline: none;
+                caret-color: var(--accent); user-select: text; }
+/* the band: a 2 px line in the group colour under the label and its tabs, joined across the gaps */
+.glabel:not(.collapsed)::after, .tab:is([data-group], .drag-in)::after { content: ''; position: absolute; height: 2px; background: var(--gc); pointer-events: none; }
+.glabel:not(.collapsed)::after { left: 0; right: -4px; bottom: -2px; }
+.tab:is([data-group], .drag-in)::after { left: -1px; right: -5px; bottom: -1px; }
+.tab.gend::after { right: -1px; }
+.tab.drag-in::after { background: var(--dgc); }
+.tab.dragging:not(.drag-in)::after { display: none; }
+:root.rail .glabel { width: 100%; max-width: none; height: 26px; }
+:root.rail .glabel:not(.collapsed)::after { left: 0; right: auto; top: 0; bottom: -5px; width: 2px; height: auto; }
+:root.rail .tab:is([data-group], .drag-in)::after { left: -1px; right: auto; top: -1px; bottom: -6px; width: 2px; height: auto; }
+:root.rail .tab.gend::after { bottom: -1px; }
+
+/* Pinned tabs: icon only, at the start (the rail: a grid at the top); the speaker and PiP mark sit on the icon's corners */
+.tab.pinned { flex: none; width: 32px; min-width: 32px; padding: 0; gap: 0; justify-content: center; }
+.tab.pinned :is(.t, .x) { display: none; }
+:root.rail .tab.pinned { width: 32px; height: 32px; }
+.tab.pinned :is(.aud, .pipmark) { position: absolute; right: 1px; width: 12px; height: 12px; border-radius: 50%; background: var(--bg); }
+.tab.pinned .aud { top: 1px; }
+.tab.pinned .pipmark { bottom: 1px; }
+.tab.pinned :is(.aud, .pipmark) svg { width: 8px; height: 8px; }
+
+/* The speaker: shown while the tab plays sound or is muted; a click mutes or unmutes, never switches tabs */
+.tab .aud { width: 18px; height: 18px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 5px;
+            background: none; color: var(--muted); }
+.tab .aud svg { width: 11px; height: 11px; fill: currentColor; }
+.tab .aud:hover { background: var(--hover); color: var(--fg); }
+
+/* Drag: the unit is lifted and follows the pointer; the others slide aside to show where it lands */
+#tabs.sorting { cursor: grabbing; }
+#tabs.sorting > :is(.tab, .glabel) { transition: transform .12s ease-out; }
+#tabs.sorting > .dragging { transition: none; z-index: 2; }
+.tab.dragging { color: var(--fg); background: color-mix(in srgb, var(--fg) 9%, var(--bg)); border-color: var(--line-strong); }
+.glabel.dragging { color: var(--fg); background: color-mix(in srgb, var(--gc, var(--muted)) 24%, var(--bg)); }
+.glabel.drop { box-shadow: inset 0 0 0 1px var(--accent); } /* a tab dropped here joins the collapsed group */
+/* a tab dragged below the bar over a split: the pane it would show in */
+body.overlay.pane-drop::before { display: none; }
+/* the strip clips: a keyboard focus ring goes inside a tab or label, not around it */
+#tabs > :is(.tab, .glabel):focus-visible { outline-offset: -1.5px; }
+#splitDrop { position: fixed; top: var(--bar-h); bottom: 0; z-index: 5; pointer-events: none; border-radius: 2px; box-shadow: inset 0 0 0 2px var(--accent); }
+:root.bar-bottom #splitDrop { top: 0; bottom: var(--bar-h); }
+
+/* Tab search: hangs under the bar at its button (#suggest's look) */
+:root.rail #tabSearchBtn { flex: none; }
+#tabSearchBtn[aria-expanded="true"] { color: var(--fg); background: var(--hover); }
+#tabSearch { position: fixed; top: calc(var(--bar-h) + 6px); left: 12px; z-index: 4; width: min(440px, calc(100vw - 24px)); padding: 6px;
+             border-radius: 12px; border: 1px solid var(--line-strong); background: var(--menu); box-shadow: 0 18px 48px rgba(0,0,0,.45); font: 12.5px var(--sans); }
+:root.bar-bottom #tabSearch { top: auto; bottom: calc(var(--bar-h) + 6px); }
+#tabQuery { width: 100%; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; outline: none;
+            background: color-mix(in srgb, var(--fg) 3%, transparent); caret-color: var(--accent); font: 13px var(--mono); user-select: text; }
+#tabQuery:focus { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+#tabResults { list-style: none; margin: 6px 0 0; padding: 0; max-height: min(400px, calc(100vh - var(--bar-h) - 72px)); overflow-y: auto; }
+#tabResults:empty { display: none; }
+#tabResults li { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; white-space: nowrap; }
+#tabResults li:hover { background: color-mix(in srgb, var(--fg) 3.5%, transparent); }
+#tabResults li[aria-selected="true"] { background: var(--hover); }
+#tabResults li.empty { color: var(--muted); }
+#tabResults .ico { width: 14px; height: 14px; flex: none; display: grid; place-items: center; }
+#tabResults .ico img { width: 14px; height: 14px; border-radius: 3px; }
+#tabResults li[aria-current="true"] .led { background: var(--accent); }
+#tabResults .t { flex: 0 1 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
+#tabResults .u { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font: 11.5px var(--mono); }
+#tabResults .g { flex: 0 1 auto; max-width: 120px; min-width: 0; display: inline-flex; align-items: center; gap: 5px; overflow: hidden; color: var(--soft); }
+#tabResults .g i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--gc, var(--muted)); }
+#tabResults :is(.sp, .mk) { flex: none; display: inline-grid; place-items: center; color: var(--muted); font: 11px var(--mono); }
+#tabResults .mk svg { width: 10px; height: 10px; fill: currentColor; }
+
+@media (prefers-reduced-motion: reduce) {
+  #tabs.sorting > :is(.tab, .glabel) { transition: none; }
+}

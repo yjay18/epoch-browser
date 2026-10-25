@@ -4,53 +4,579 @@
 // Electron is required inside functions only.
 'use strict';
 
+const { COLORS, MAX_NAME } = require('./tab-groups');
+
 const OPS = Object.freeze(['pin', 'unpin', 'reload', 'mute', 'unmute', 'duplicate', 'close-others', 'close-right',
   'move-window', 'group', 'ungroup', 'split-left', 'split-right']);
-const SOON = { ok: false, error: 'internal', message: 'tab actions are coming in the tab pass' };
+const MAX_TEXT = 200, MAX_HISTORY = 100;
+const BAD = { ok: false, error: 'bad-input' };
+const NO_TAB = { ok: false, error: 'no-tab', message: 'no such tab here' };
+const NO_PAGE = { ok: false, error: 'no-page', message: 'only a web page can be muted' };
+const NO_GROUP = { ok: false, error: 'not-found', message: 'no such group here' };
+const INCOGNITO = { ok: false, error: 'incognito', message: 'not in an incognito window' };
+const BUSY = { ok: false, error: 'busy', message: 'the agent is using this tab' };
 
 let popup = null;   // (template, win) => void; tests record the menu instead of showing a real one
 let lastMenu = null;
+let appCtx = null;  // register(ctx): menus reach P's window (send, newWindow) through ctx.forProfile(P)
+let tabsOf = P => require('./tabs').of(P);                // the self-check swaps in fakes
+let tasksOf = P => require('./takeover').list(P);
 
-/**
- * One op on the sender's window (m = its TabManager, P its profile). args: {id?, text?, ctx?} (id omitted = the active tab).
- * TODO(ACTIONS): every op of 27.11.
- */
-async function act(_P, _m, _op, _args = {}) { return SOON; }
+const pc = P => (appCtx && P && appCtx.forProfile ? appCtx.forProfile(P) : null);
+const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+const colourName = hex => (COLORS.find(c => c.hex === hex) || COLORS[0]).name;
+/** What a group is called in a menu: its name, else "<Colour> group". */
+const groupLabel = g => (g.name ? cut(String(g.name), MAX_NAME) : colourName(g.color) + ' group');
+const web = s => !s.isHome && !s.internal;
+const words = t => t.toLowerCase().split(' ').filter(Boolean);
+/** Tab search's rule (27.8): every word in the title or the URL without its scheme. */
+const matches = (s, ws) => {
+  const title = String(s.title || '').toLowerCase(), url = String(s.url || '').toLowerCase().replace(/^[a-z][a-z0-9+.-]*:(\/\/)?/, '');
+  return ws.every(w => title.includes(w) || url.includes(w));
+};
 
-/**
- * The tab's menu (27.7). split: split.js's splitItems for this tab. TODO(ACTIONS): the full menu; the stub keeps
- * pass D1's (Split with…, Swap sides, Leave split, Close tab).
- */
-function menuItems(m, id, _P, { split = [] } = {}) {
-  const live = fn => () => { if (m.has(id)) fn(); };
-  return [...split, { type: 'separator' }, { label: 'Close tab', click: live(() => m.close(id)) }];
+/** A tab's state, its space's strip (strip order) and groups, and the window's tab count. @returns {object|null} */
+function info(m, id) {
+  const space = m.spaceOf(id);
+  if (space == null) return null;
+  const spaces = m.listAll().spaces, here = spaces[space] || { tabs: [] }, s = here.tabs.find(t => t.id === id);
+  return s ? { s, space, strip: here.tabs, groups: here.groups || [], total: Object.values(spaces).reduce((n, x) => n + x.tabs.length, 0) } : null;
+}
+/** The tab and its split partner (a unit, 27.2). */
+const unitOf = (m, id) => { const p = m.splitOf(id); return p ? [p.left, p.right] : [id]; };
+const others = (m, id, i) => { const u = unitOf(m, id); return i.strip.filter(t => !t.pinned && !u.includes(t.id)).map(t => t.id); };
+const rightOf = (m, id, i) => {
+  const u = unitOf(m, id), end = Math.max(...u.map(x => i.strip.findIndex(t => t.id === x)));
+  return i.strip.slice(end + 1).filter(t => !t.pinned).map(t => t.id);
+};
+const busyTabs = P => { try { return (tasksOf(P) || []).flatMap(T => T.tabs || []); } catch { return []; } };
+
+/** Why ids (whole units) cannot go to a new window, or null. */
+function refuseMove(P, m, ids, total, kind) {
+  if (!P || P.incognito) return INCOGNITO;
+  if (busyTabs(P).some(x => ids.includes(x))) return BUSY;
+  if (ids.length >= total) return { ok: false, error: 'bad-input',
+    message: kind === 'group' ? 'this group holds every tab in this window' : ids.length > 1 ? 'this split holds every tab in this window' : 'this is the only tab in this window' };
+  return null;
 }
 
-/** The group label's menu (27.7). TODO(ACTIONS). */
-function groupMenuItems(_m, _gid, _P) { return []; }
+/**
+ * ids (whole units, strip order) go to a new window of P (27.3): a live web page moves with its view (page, history,
+ * sound, mute, picture in picture), the start page, a Dot page and a tab never loaded open there by URL; pins and split
+ * pairs stay; g (a group) makes them one group there, expanded. The moved tab that was active (else the first) is active.
+ */
+function moveOut(P, m, ids, ctx, g = null) {
+  if (!ctx || typeof ctx.newWindow !== 'function') return { ok: false, error: 'internal', message: 'no window to move to' };
+  const byId = new Map(Object.values(m.listAll().spaces).flatMap(x => x.tabs).map(t => [t.id, t]));
+  const states = ids.map(x => byId.get(x)).filter(Boolean);
+  const pairs = [...new Map(ids.map(x => m.splitOf(x)).filter(Boolean).map(p => [p.left, p])).values()];
+  const was = m.activeId(), focus = ids.includes(was) ? was : ids[0];
+  return ctx.newWindow(P, n => {
+    const map = new Map();
+    for (const s of states) {
+      const wc = web(s) ? m.wcOf(s.id) : null, view = wc && wc.getURL() ? m.detach(s.id) : null;
+      const u = n.normalizeInput(s.url), url = u && u.ok ? { url: u.url } : {}; // with a view too: its pending address is never home
+      let nid;
+      if (view) nid = n.create({ view, ...url, space: s.space, activate: false });
+      else {
+        nid = n.create({ ...url, space: s.space, activate: false, lazy: s.id !== focus });
+        m.close(s.id, { quiet: true });
+      }
+      map.set(s.id, nid);
+      if (s.pinned) n.pin(nid, true);
+    }
+    for (const p of pairs) if (map.has(p.left) && map.has(p.right)) n.split(map.get(p.left), map.get(p.right), { ratio: p.ratio, activate: false });
+    if (g) n.group([...map.values()], { name: g.name, color: g.color });
+    if (map.has(focus)) n.activate(map.get(focus));
+  });
+}
 
-/** IPC (27.11): tabs:act and groups:menu (shell). TODO(ACTIONS). */
+/** Move group to new window (the group menu). */
+function moveGroupOut(P, m, gid, ctx) {
+  const g = m.groupOf(gid);
+  if (!g || !g.tabs.length) return NO_GROUP;
+  const i = info(m, g.tabs[0]);
+  return refuseMove(P, m, g.tabs, i ? i.total : 0, 'group') || moveOut(P, m, g.tabs, ctx, g);
+}
+
+const groupState = (m, gid) => { const g = gid != null ? m.groupOf(gid) : null; return g ? { id: g.id, name: g.name, color: g.color, collapsed: g.collapsed } : null; };
+
+// one function per op: (P, m, id, info, text, ctx) -> Result
+const RUN = {
+  pin: (P, m, id) => { m.pin(id, true); return { ok: true }; },
+  unpin: (P, m, id) => { m.pin(id, false); return { ok: true }; },
+  reload: (P, m, id) => { m.reload(id); return { ok: true }; },
+  mute: (P, m, id, i) => (web(i.s) && m.setMuted(id, true) ? { ok: true, muted: true } : NO_PAGE),
+  unmute: (P, m, id, i) => (web(i.s) && m.setMuted(id, false) ? { ok: true, muted: false } : NO_PAGE),
+
+  // right after the unit, same pin and group, its history restored; the start page gives a new home tab
+  duplicate(P, m, id, { s, space }) {
+    if (s.internal) return { ok: false, error: 'bad-input', message: 'a Dot page opens once per space' };
+    let url, history;
+    if (!s.isHome) {
+      const u = m.normalizeInput(s.url), wc = m.wcOf(id), h = wc && wc.getURL() ? wc.navigationHistory : null;
+      if (u && u.ok) url = u.url;
+      if (h) { // as tabs.js keeps a page's history: the 100 entries around the current one
+        const all = h.getAllEntries(), at = h.getActiveIndex(), from = Math.max(0, at - (MAX_HISTORY - 1));
+        if (all.length && at >= 0) history = { entries: all.slice(from, from + MAX_HISTORY), index: at - from };
+      }
+    }
+    const n = m.create({ ...(url ? { url } : {}), ...(history ? { history } : {}), space, activate: false });
+    if (s.pinned) m.pin(n, true);
+    const unit = unitOf(m, id), rest = m.listAll().spaces[space].tabs.map(t => t.id).filter(x => x !== n);
+    m.move(n, Math.max(...unit.map(x => rest.indexOf(x))) + 1, s.group != null ? { group: s.group } : {});
+    m.activate(n);
+    return { ok: true, id: n };
+  },
+
+  // never pinned tabs, never asks (every closed tab comes back with ⌘⇧T); the menu's tab ends up active
+  'close-others'(P, m, id, i) {
+    const gone = others(m, id, i);
+    m.activate(id);
+    for (const x of gone) m.close(x);
+    return { ok: true, closed: gone.length };
+  },
+  'close-right'(P, m, id, i) {
+    const gone = rightOf(m, id, i);
+    if (gone.includes(m.activeId())) m.activate(id);
+    for (const x of gone) m.close(x);
+    return { ok: true, closed: gone.length };
+  },
+
+  'move-window'(P, m, id, i, _t, ctx) {
+    const unit = unitOf(m, id);
+    return refuseMove(P, m, unit, i.total) || moveOut(P, m, unit, ctx);
+  },
+
+  // /group <words>: this space's tabs whose title or address has every word join the group of that name (any case),
+  // else a new one named as typed; alone: this tab in a new unnamed group. Pinned tabs never join.
+  group(P, m, id, { s, space, strip, groups }, text) {
+    if (!text) {
+      if (s.pinned) return { ok: false, error: 'bad-input', message: 'a pinned tab stays out of groups' };
+      const gid = m.group([id]), g = groupState(m, gid);
+      return g ? { ok: true, group: g, count: unitOf(m, id).length } : { ok: false, error: 'bad-input', message: 'this space has as many groups as it can hold' };
+    }
+    const ws = words(text), hit = strip.filter(t => !t.pinned && matches(t, ws)).map(t => t.id);
+    if (!hit.length) return { ok: false, error: 'not-found', message: `no tab here matches “${cut(text, 60)}”` };
+    const name = text.slice(0, MAX_NAME).trim(), same = groups.find(g => g.name.toLowerCase() === name.toLowerCase());
+    let gid = same ? same.id : null;
+    if (same) { const add = hit.filter(x => strip.find(t => t.id === x).group !== gid); if (add.length) m.addToGroup(add, gid); }
+    else gid = m.group(hit, { name });
+    const g = groupState(m, gid);
+    return g ? { ok: true, group: g, count: hit.length } : { ok: false, error: 'bad-input', message: 'this space has as many groups as it can hold' };
+  },
+  // this tab's group, or the space's group of that name ("<Colour> group" for an unnamed one); its tabs stay in place
+  ungroup(P, m, id, { s, groups }, text) {
+    const g = text ? groups.find(x => groupLabel(x).toLowerCase() === text.toLowerCase()) : groups.find(x => x.id === s.group);
+    const full = g && m.groupOf(g.id);
+    if (!full) return { ok: false, error: 'not-found', message: text ? `no group here is called “${cut(text, 60)}”` : 'this tab is in no group' };
+    m.dissolveGroup(g.id);
+    return { ok: true, count: full.tabs.length };
+  },
+
+  // a split member goes to that side of its own pair; another tab takes that side of the split on screen
+  'split-left': (P, m, id) => toSide(m, id, 'left'),
+  'split-right': (P, m, id) => toSide(m, id, 'right')
+};
+function toSide(m, id, side) {
+  const own = m.splitOf(id);
+  if (own) { if (own[side] !== id) m.swapSplit(id); return { ok: true }; }
+  const shown = m.activeId() != null ? m.splitOf(m.activeId()) : null;
+  if (!shown) return { ok: false, error: 'not-found', message: 'no split on screen' };
+  const r = side === 'left' ? m.split(id, shown.right, { ratio: shown.ratio, focus: 'left' }) : m.split(shown.left, id, { ratio: shown.ratio, focus: 'right' });
+  return r && r.ok ? { ok: true } : r || BAD;
+}
+
+/**
+ * One op on the sender's window (m = its TabManager, P its profile). args: {id?, text?, ctx?} (id omitted = the active
+ * tab; ctx: P's context, for a new window). The one function behind tabs:act, the menus and the commands (27.11).
+ * @returns {Promise<object>} Result
+ */
+async function act(P, m, op, { id, text, ctx } = {}) {
+  if (!OPS.includes(op) || (id != null && !Number.isInteger(id)) || (text !== undefined && (typeof text !== 'string' || text.length > MAX_TEXT))) return BAD;
+  if (!m) return NO_TAB;
+  const tab = id == null ? m.activeId() : id, i = tab == null ? null : info(m, tab);
+  if (!i) return NO_TAB;
+  const clean = typeof text === 'string' ? text.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().replace(/\s+/g, ' ') : '';
+  return RUN[op](P, m, tab, i, clean, ctx || pc(P));
+}
+
+const quiet = p => { Promise.resolve(p).catch(() => {}); };
+const editGroup = (P, gid) => { const c = pc(P); if (c && c.send && gid != null) c.send('tabs:edit-group', { group: gid }); };
+/** Sections joined by separators, empty ones left out. */
+const sections = (...xs) => xs.filter(x => x.length).flatMap((x, i) => (i ? [{ type: 'separator' }, ...x] : x));
+
+/**
+ * The tab's menu (27.7). split: split.js's splitItems for this tab. Items only when they apply; every click re-checks that
+ * the tab (and a picked group) still exists. Labels are plain text.
+ */
+function menuItems(m, id, P, { split = [] } = {}) {
+  const i = info(m, id);
+  if (!i) return [];
+  const { s, groups } = i, live = fn => () => { if (m.has(id)) fn(); };
+  const run = op => live(() => quiet(act(P, m, op, { id })));
+  const elsewhere = groups.filter(g => g.id !== s.group);
+  const out = !P || P.incognito ? [] : [{ label: 'Move to new window', enabled: !refuseMove(P, m, unitOf(m, id), i.total), click: run('move-window') }];
+  return sections(
+    [
+      { label: 'Reload', click: run('reload') },
+      { label: 'Duplicate', enabled: !s.internal, click: run('duplicate') },
+      s.pinned ? { label: 'Unpin tab', click: run('unpin') } : { label: 'Pin tab', click: run('pin') },
+      ...(web(s) ? [s.muted ? { label: 'Unmute tab', click: run('unmute') } : { label: 'Mute tab', click: run('mute') }] : [])
+    ],
+    s.pinned ? [] : [
+      { label: 'Add to new group', click: live(() => editGroup(P, m.group([id]))) },
+      ...(elsewhere.length ? [{ label: 'Add to group', submenu: elsewhere.map(g => ({ label: groupLabel(g), click: live(() => { if (m.groupOf(g.id)) m.addToGroup([id], g.id); }) })) }] : []),
+      ...(s.group != null ? [{ label: 'Remove from group', click: live(() => m.ungroup([id])) }] : [])
+    ],
+    split,
+    [
+      { label: 'Move left', enabled: !!m.canMove(id, -1), click: live(() => m.moveBy(id, -1)) },
+      { label: 'Move right', enabled: !!m.canMove(id, 1), click: live(() => m.moveBy(id, 1)) },
+      ...out
+    ],
+    [
+      { label: 'Close tab', click: live(() => m.close(id)) },
+      { label: 'Close other tabs', enabled: others(m, id, i).length > 0, click: run('close-others') },
+      { label: 'Close tabs to the right', enabled: rightOf(m, id, i).length > 0, click: run('close-right') }
+    ]
+  );
+}
+
+/** The group label's menu (27.7). Every click re-checks that the group still exists. */
+function groupMenuItems(m, gid, P) {
+  const g = m.groupOf(gid);
+  if (!g) return [];
+  const live = fn => () => { const x = m.groupOf(gid); if (x) fn(x); };
+  const i = g.tabs.length ? info(m, g.tabs[0]) : null;
+  return [
+    { label: 'Rename…', click: live(() => editGroup(P, gid)) },
+    { label: 'Colour', submenu: COLORS.map(c => ({ label: c.name, type: 'radio', checked: c.hex === g.color, click: live(() => m.updateGroup(gid, { color: c.hex })) })) },
+    { label: 'New tab in group', click: live(x => { const n = m.create({ space: x.space, activate: false }); m.addToGroup([n], gid); m.activate(n); }) },
+    { label: 'Ungroup', click: live(() => m.dissolveGroup(gid)) },
+    // the active tab closes last, so no other tab of the group is shown (and loaded) on the way
+    { label: 'Close group', click: live(x => { const a = m.activeId(); for (const t of [...x.tabs.filter(t => t !== a), ...x.tabs.filter(t => t === a)]) m.close(t); }) },
+    ...(!P || P.incognito ? [] : [{ label: 'Move group to new window', enabled: !refuseMove(P, m, g.tabs, i ? i.total : 0, 'group'), click: live(() => moveGroupOut(P, m, gid, pc(P))) }])
+  ];
+}
+
+function show(template, meta) {
+  const win = meta.ctx && meta.ctx.win ? meta.ctx.win() : null;
+  if (popup) popup(template, win);
+  else require('electron').Menu.buildFromTemplate(template).popup(win ? { window: win } : {});
+}
+
+/** IPC (27.11): tabs:act and groups:menu (shell), each on the sender's window. */
 function register(ctx) {
+  appCtx = ctx;
   if (ctx.isTest && !popup) popup = t => { lastMenu = t; }; // never a real menu in a test
-  ctx.handle('tabs:act', p => (OPS.includes(p.op) ? SOON : { ok: false, error: 'bad-input' }));
-  ctx.handle('groups:menu', () => SOON);
+  ctx.handle('tabs:act', (p, meta) => act(meta.profile, tabsOf(meta.profile), p.op, { id: p.id, text: p.text, ctx: meta.ctx }));
+  ctx.handle('groups:menu', (p, meta) => {
+    const m = tabsOf(meta.profile);
+    if (!m) return NO_TAB;
+    if (!Number.isInteger(p.group)) return BAD;
+    if (!m.groupOf(p.group)) return NO_GROUP;
+    show(groupMenuItems(m, p.group, meta.profile), meta);
+    return { ok: true };
+  });
 }
 
 /** Tests: fn(template, win) instead of the real menu (null: back to the real one; under ctx.isTest the default records). */
 function _setPopup(fn) { popup = typeof fn === 'function' ? fn : null; }
 
-module.exports = { OPS, act, menuItems, groupMenuItems, register, _setPopup, _lastMenu: () => lastMenu, _popup: () => popup };
+module.exports = { OPS, act, menuItems, groupMenuItems, moveGroupOut, register, _setPopup, _lastMenu: () => lastMenu, _popup: () => popup };
 
-// node tab-actions.js (npm run check): the stub keeps pass D1's tab menu; the handlers are registered.
+// node tab-actions.js (npm run check): every op, both menus and both handlers against fake managers and a fake newWindow.
 if (require.main === module) {
   const assert = require('node:assert/strict');
-  const closed = [], m = { has: id => id === 1, close: id => closed.push(id) };
-  const t = menuItems(m, 1, null, { split: [{ label: 'Split with…' }] });
-  assert.deepEqual(t.map(i => i.label || i.type), ['Split with…', 'separator', 'Close tab']);
-  t[2].click(); assert.deepEqual(closed, [1]);
-  assert.deepEqual(menuItems({ has: () => false, close: id => closed.push(id) }, 2).map(i => i.label || i.type), ['separator', 'Close tab']);
-  const h = {}; register({ isTest: true, handle: (ch, fn) => { h[ch] = fn; } });
+  const { PALETTE } = require('./profiles');
+  const HOME = 'file:///home.html', calls = [];
+  // a fake TabManager: tabs in strip order (all spaces), groups, one optional pair; every change recorded as [name, ...args]
+  let made = 100;
+  const fake = (spec = [], gs = []) => {
+    const f = { tabs: spec.map(t => ({ space: 'home', title: 'Tab ' + t.id, url: `https://t${t.id}.example/`, ...t })), gs: new Map(gs.map(g => [g.id, { name: '', color: PALETTE[0], collapsed: false, ...g }])), active: null, pair: null, log: [] };
+    f.active = f.tabs.length ? f.tabs[0].id : null;
+    const rec = (...a) => { f.log.push(a); calls.push(a); };
+    const T = id => f.tabs.find(t => t.id === id);
+    const strip = sp => f.tabs.filter(t => t.space === sp);
+    const state = t => { const { live, entries, ...s } = t; return { ...s, ...(t.url === 'dot://home' ? { isHome: true } : {}) }; };
+    const groupsIn = sp => [...new Set(strip(sp).map(t => t.group).filter(g => g != null))].map(id => ({ id, ...f.gs.get(id) }));
+    Object.assign(f, {
+      has: id => !!T(id), activeId: () => f.active, spaceOf: id => (T(id) ? T(id).space : null),
+      activate: id => { rec('activate', id); if (T(id)) f.active = id; return !!T(id); },
+      listAll: () => ({ current: 'home', spaces: Object.fromEntries(['home', 'work'].map(sp => [sp, { tabs: strip(sp).map(state), groups: groupsIn(sp) }])) }),
+      wcOf: id => { const t = T(id); return t && { getURL: () => (t.live === false || t.url === 'dot://home' ? '' : t.url),
+        navigationHistory: { getAllEntries: () => t.entries || [{ url: t.url, title: t.title }], getActiveIndex: () => (t.entries || [0]).length - 1 } }; },
+      normalizeInput: u => (u === 'dot://home' ? { ok: true, url: HOME, home: true } : /^dot:\/\//.test(u) ? { ok: true, url: 'file:///' + u.slice(6) + '.html' } : /^https?:/.test(u) ? { ok: true, url: u } : { ok: false, error: 'blocked-url' }),
+      create: o => { rec('create', o); const id = ++made, url = o.view ? o.view.url : !o.url || o.url === HOME ? 'dot://home' : o.url;
+        f.tabs.push({ id, space: o.space || 'home', title: 'New', url, ...(o.view ? { muted: o.view.muted } : {}) }); if (o.activate !== false || f.active == null) f.active = id; return id; },
+      close: (id, o) => { rec('close', id, ...(o ? [o] : [])); if (!T(id)) return false; f.tabs = f.tabs.filter(t => t.id !== id); if (f.pair && [f.pair.left, f.pair.right].includes(id)) f.pair = null; if (f.active === id) f.active = f.tabs.length ? f.tabs[0].id : null; return true; },
+      detach: id => { rec('detach', id); const t = T(id); if (!t || t.internal) return null; f.close(id); f.log.pop(); calls.pop(); return { url: t.url, muted: t.muted, from: id }; },
+      reload: id => rec('reload', id),
+      pin: (id, on) => { rec('pin', id, on); const t = T(id); if (on) { t.pinned = true; delete t.group; } else delete t.pinned; f.tabs = [...f.tabs.filter(x => x.pinned), ...f.tabs.filter(x => !x.pinned)]; return true; },
+      group: (ids, o = {}) => { rec('group', ids, o); const mine = ids.filter(x => T(x) && !T(x).pinned); if (!mine.length) return null;
+        const gid = ++made; f.gs.set(gid, { name: o.name || '', color: o.color || PALETTE[0], collapsed: false }); for (const x of mine) T(x).group = gid; return gid; },
+      addToGroup: (ids, gid) => { rec('addToGroup', ids, gid); for (const x of ids) if (!T(x).pinned) T(x).group = gid; return true; },
+      ungroup: ids => { rec('ungroup', ids); for (const x of ids) delete T(x).group; return true; },
+      dissolveGroup: gid => { rec('dissolveGroup', gid); for (const t of f.tabs) if (t.group === gid) delete t.group; return f.gs.delete(gid); },
+      updateGroup: (gid, p) => { rec('updateGroup', gid, p); Object.assign(f.gs.get(gid), p); return { id: gid, ...f.gs.get(gid) }; },
+      groupOf: gid => { const tabs = f.tabs.filter(t => t.group === gid).map(t => t.id); return f.gs.has(gid) && tabs.length ? { id: gid, ...f.gs.get(gid), space: T(tabs[0]).space, tabs } : null; },
+      setMuted: (id, on) => { rec('setMuted', id, on); const t = T(id); if (!t || t.internal || t.url === 'dot://home') return false; t.muted = on || undefined; return true; },
+      move: (id, index, o = {}) => { rec('move', id, index, o); const t = T(id), rest = f.tabs.filter(x => x !== t), sp = rest.filter(x => x.space === t.space);
+        rest.splice(sp[index] ? rest.indexOf(sp[index]) : rest.length, 0, t); f.tabs = rest; if (o.group !== undefined) { if (o.group == null) delete t.group; else t.group = o.group; } return true; },
+      canMove: (id, dir) => { const sp = strip(T(id).space), i = sp.indexOf(T(id)); return dir < 0 ? i > 0 : i < sp.length - 1; },
+      moveBy: (id, dir) => rec('moveBy', id, dir),
+      splitOf: id => (f.pair && [f.pair.left, f.pair.right].includes(id) ? { ...f.pair } : null),
+      split: (a, b, o) => { rec('split', a, b, o); f.pair = { left: a, right: b, ratio: o && o.ratio || 0.5 }; return { ok: true, left: a, right: b }; },
+      swapSplit: id => { rec('swapSplit', id); [f.pair.left, f.pair.right] = [f.pair.right, f.pair.left]; return true; }
+    });
+    return f;
+  };
+  const P = { id: 'aaaaaaaa' }, INC = { id: 'iiiiiiii', incognito: true };
+  const wins = [], sent = [];
+  let busy = [], refuseWindow = null;
+  const pctx = { send: (ch, d) => sent.push([ch, d]), win: () => 'the window',
+    newWindow: (Q, fill) => { if (Q.incognito) return INCOGNITO; if (refuseWindow) return refuseWindow; const n = fake(); n.active = null; fill(n); if (n.active == null) n.create({}); wins.push(n); return { ok: true }; } };
+  tasksOf = () => busy.map(tabs => ({ tabs }));
+  let M = null;
+  tabsOf = Q => (Q === P || Q === INC ? M : null);
+  const h = {};
+  register({ isTest: true, handle: (ch, fn) => { h[ch] = fn; }, forProfile: () => pctx });
   assert.deepEqual(Object.keys(h).sort(), ['groups:menu', 'tabs:act']);
-  assert.equal(h['tabs:act']({ op: 'nope' }).error, 'bad-input');
-  console.log('tab-actions self-check ok');
+  const call = (p, Q = P) => h['tabs:act'](p, { profile: Q, ctx: pctx });
+  const names = log => log.map(c => c[0]);
+  const labels = t => t.map(i => (i.type === 'separator' ? '-' : i.label));
+  const G = PALETTE[1];
+
+  (async () => {
+    // bad payloads and gone tabs change nothing
+    M = fake([{ id: 1 }, { id: 2 }]);
+    for (const p of [{ op: 'nope' }, { op: 'pin', id: '1' }, { op: 'pin', id: 1.5 }, { op: 'group', text: 3 }, { op: 'group', text: 'x'.repeat(201) }])
+      assert.equal((await call(p)).error, 'bad-input', JSON.stringify(p));
+    assert.equal((await call({ op: 'pin', id: 9 })).error, 'no-tab');
+    assert.equal((await call({ op: 'pin' }, { id: 'other' })).error, 'no-tab', 'a profile with no window');
+    M.active = null; assert.equal((await call({ op: 'pin' })).error, 'no-tab', 'no active tab');
+    assert.equal(M.log.length, 0);
+
+    // pin, unpin, reload, mute: the active tab when id is omitted
+    M = fake([{ id: 1 }, { id: 2 }, { id: 3, url: 'dot://home' }, { id: 4, url: 'dot://settings', internal: 'settings' }]);
+    assert.deepEqual(await call({ op: 'pin' }), { ok: true }); assert.deepEqual(M.log.at(-1), ['pin', 1, true]);
+    assert.deepEqual(await call({ op: 'unpin', id: 1 }), { ok: true }); assert.deepEqual(M.log.at(-1), ['pin', 1, false]);
+    assert.deepEqual(await call({ op: 'reload', id: 2 }), { ok: true }); assert.deepEqual(M.log.at(-1), ['reload', 2]);
+    assert.deepEqual(await call({ op: 'mute', id: 2 }), { ok: true, muted: true });
+    assert.deepEqual(await call({ op: 'unmute', id: 2 }), { ok: true, muted: false });
+    for (const id of [3, 4]) assert.equal((await call({ op: 'mute', id })).error, 'no-page', 'the start page and Dot pages are not muted');
+    assert.equal(names(M.log).filter(n => n === 'setMuted').length, 2, 'never asked for a page that is not a web tab');
+
+    // duplicate: right after the unit, same pin and group, history (at most 100 entries around the current one), active
+    const entries = Array.from({ length: 150 }, (_, k) => ({ url: `https://t2.example/${k}`, title: 'p' + k }));
+    M = fake([{ id: 1, pinned: true }, { id: 2, group: 7, entries }, { id: 3, group: 7 }, { id: 5 }, { id: 6, url: 'dot://home' }, { id: 8, url: 'dot://chat', internal: 'chat' }, { id: 9, live: false }], [{ id: 7, color: G }]);
+    let r = await call({ op: 'duplicate', id: 2 });
+    assert.ok(r.ok && Number.isInteger(r.id));
+    const cr = M.log.find(c => c[0] === 'create')[1];
+    assert.equal(cr.url, 'https://t2.example/'); assert.equal(cr.activate, false);
+    assert.equal(cr.history.entries.length, 100); assert.equal(cr.history.index, 99); assert.equal(cr.history.entries[99].url, entries[149].url);
+    assert.deepEqual(M.log.find(c => c[0] === 'move'), ['move', r.id, 2, { group: 7 }], 'after tab 2 (index 2 of the strip without it), in group 7');
+    assert.deepEqual(M.tabs.map(t => t.id).slice(0, 3), [1, 2, r.id]); assert.equal(M.active, r.id);
+    M.close(r.id); M.log.length = 0; M.pair = { left: 2, right: 3, ratio: 0.5 };
+    r = await call({ op: 'duplicate', id: 2 });
+    assert.equal(M.log.find(c => c[0] === 'move')[2], 3, 'after the whole split pair');
+    M.pair = null; M.log.length = 0;
+    r = await call({ op: 'duplicate', id: 1 });
+    assert.deepEqual(names(M.log), ['create', 'pin', 'move', 'activate'], 'a pinned tab: pinned, then placed');
+    assert.deepEqual(M.log[2], ['move', r.id, 1, {}]);
+    M.log.length = 0; r = await call({ op: 'duplicate', id: 6 });
+    assert.ok(r.ok && !('url' in M.log[0][1]) && !('history' in M.log[0][1]), 'the start page gives a new home tab');
+    M.log.length = 0; r = await call({ op: 'duplicate', id: 9 });
+    assert.ok(r.ok && M.log[0][1].url === 'https://t9.example/' && !M.log[0][1].history, 'a tab never loaded: its address, no history');
+    M.log.length = 0;
+    assert.equal((await call({ op: 'duplicate', id: 8 })).error, 'bad-input', 'one of each Dot page per space'); assert.equal(M.log.length, 0);
+
+    // close others / to the right: never pinned tabs, never the unit, other spaces untouched; the tab ends up active
+    const strip6 = () => fake([{ id: 1, pinned: true }, { id: 2 }, { id: 3, group: 7 }, { id: 4, group: 7 }, { id: 5 }, { id: 6, pinned: true }, { id: 10, space: 'work' }], [{ id: 7 }]);
+    M = strip6(); M.pair = { left: 3, right: 4, ratio: 0.5 }; M.active = 5;
+    assert.deepEqual(await call({ op: 'close-others', id: 3 }), { ok: true, closed: 2 });
+    assert.deepEqual(M.log, [['activate', 3], ['close', 2], ['close', 5]], 'active first, so no neighbour is shown on the way');
+    assert.deepEqual(M.tabs.map(t => t.id), [1, 3, 4, 6, 10]);
+    M = strip6(); M.active = 4;
+    assert.deepEqual(await call({ op: 'close-right', id: 2 }), { ok: true, closed: 3 });
+    assert.deepEqual(M.log, [['activate', 2], ['close', 3], ['close', 4], ['close', 5]]);
+    M = strip6(); M.active = 6;
+    assert.deepEqual(await call({ op: 'close-right', id: 1 }), { ok: true, closed: 4 }, 'from a pinned tab: every unpinned tab');
+    assert.ok(!names(M.log).includes('activate'), 'the active tab stays when it is not closed');
+    M = strip6();
+    assert.deepEqual(await call({ op: 'close-right', id: 5 }), { ok: true, closed: 0 });
+    assert.ok(M.tabs.some(t => t.id === 6), 'a pinned tab after it stays');
+
+    // move to new window: refusals first (nothing moves), then live pages move, the start page reopens, pins and pairs stay
+    M = fake([{ id: 1 }, { id: 2 }]);
+    assert.equal((await call({ op: 'move-window', id: 1 }, INC)).error, 'incognito');
+    busy = [[2]]; assert.deepEqual(await call({ op: 'move-window', id: 2 }), BUSY); busy = [];
+    M = fake([{ id: 1 }, { id: 10, space: 'work' }]); M.pair = null;
+    M.pair = { left: 1, right: 10, ratio: 0.4 };
+    r = await call({ op: 'move-window', id: 1 });
+    assert.deepEqual([r.error, r.message], ['bad-input', 'this split holds every tab in this window']);
+    M = fake([{ id: 1 }]);
+    assert.deepEqual((await call({ op: 'move-window' })).message, 'this is the only tab in this window');
+    M = fake([{ id: 1 }, { id: 2 }]); refuseWindow = { ok: false, error: 'bad-input', message: 'a profile has at most 8 windows' };
+    assert.equal((await call({ op: 'move-window', id: 2 })).message, 'a profile has at most 8 windows'); refuseWindow = null;
+    assert.equal(M.log.length, 0, 'nothing moved');
+    assert.equal(wins.length, 0);
+    M = fake([{ id: 1 }, { id: 2, pinned: true, muted: true }, { id: 3, url: 'dot://home' }, { id: 4, live: false }, { id: 5 }]);
+    M.pair = { left: 2, right: 3, ratio: 0.3 }; M.active = 3;
+    assert.deepEqual(await call({ op: 'move-window', id: 2 }), { ok: true });
+    let n = wins.at(-1);
+    assert.deepEqual(M.log, [['detach', 2], ['close', 3, { quiet: true }]], 'the page moves live; the start page closes quietly here');
+    assert.deepEqual(names(n.log), ['create', 'pin', 'create', 'split', 'activate']);
+    assert.deepEqual(n.log[0][1], { view: { url: 'https://t2.example/', muted: true, from: 2 }, url: 'https://t2.example/', space: 'home', activate: false });
+    assert.deepEqual(n.log[2][1], { url: HOME, space: 'home', activate: false, lazy: false });
+    const [, a2, a3] = n.log[3];
+    assert.deepEqual(n.log[3][3], { ratio: 0.3, activate: false }); assert.deepEqual(n.log[4], ['activate', a3], 'the side that was active');
+    assert.ok(n.tabs.find(t => t.id === a2).pinned && n.tabs.find(t => t.id === a2).muted, 'pinned and muted there');
+    M.log.length = 0;
+    assert.deepEqual(await call({ op: 'move-window', id: 4 }), { ok: true });
+    n = wins.at(-1);
+    assert.deepEqual(M.log, [['close', 4, { quiet: true }]], 'a tab never loaded opens by its address');
+    assert.equal(n.log[0][1].url, 'https://t4.example/');
+    M = fake([{ id: 1 }, { id: 2, space: 'work' }]);
+    assert.deepEqual(await call({ op: 'move-window', id: 2 }), { ok: true });
+    assert.equal(wins.at(-1).log[0][1].space, 'work', 'its own space there');
+
+    // /group: every word in the title or the address (no scheme), any case, pinned tabs skipped; a group of that name gains them
+    M = fake([{ id: 1, pinned: true, title: 'YouTube home', url: 'https://www.youtube.com/' }, { id: 2, title: 'Cats - YouTube', url: 'https://www.youtube.com/watch?v=1' },
+      { id: 3, title: 'News', url: 'https://news.example/' }, { id: 4, title: 'Music', url: 'https://music.youtube.com/', group: 7 }, { id: 5, title: 'https', url: 'https://x.example/' }], [{ id: 7, name: 'Old', color: G }]);
+    r = await call({ op: 'group', text: '  YouTube  ' });
+    assert.ok(r.ok && r.count === 2 && r.group.name === 'YouTube' && r.group.color === PALETTE[0] && r.group.collapsed === false, JSON.stringify(r));
+    assert.deepEqual(M.log.at(-1), ['group', [2, 4], { name: 'YouTube' }], 'pinned skipped; a grouped tab moves over');
+    M.log.length = 0;
+    M.tabs.push({ id: 6, space: 'home', title: 'more youtube', url: 'https://y.example/' });
+    r = await call({ op: 'group', text: 'youtube' });
+    assert.deepEqual(M.log, [['addToGroup', [6], r.group.id]], 'the group of that name (any case) gains the new one only');
+    assert.equal(r.count, 3);
+    assert.deepEqual((await call({ op: 'group', text: 'youtube cats' })).count, 1, 'every word');
+    assert.equal((await call({ op: 'group', text: 'https' })).count, 1, 'the scheme is not part of the address');
+    r = await call({ op: 'group', text: 'nothing here' });
+    assert.deepEqual([r.error, r.message], ['not-found', 'no tab here matches “nothing here”']);
+    M = fake([{ id: 1, title: 'x'.repeat(30) + ' ' + 'y'.repeat(30) }, { id: 2 }]);
+    r = await call({ op: 'group', text: 'x'.repeat(30) + ' ' + 'y'.repeat(30) });
+    assert.equal(r.group.name, 'x'.repeat(30) + ' ' + 'y'.repeat(9), 'the name is cut to 40');
+    r = await call({ op: 'group', text: 'qq\u0007\tzz' });
+    assert.ok(r.error === 'not-found' && r.message === 'no tab here matches “qq zz”', 'control characters are never part of a name');
+    M = fake([{ id: 1 }, { id: 2, pinned: true }]);
+    r = await call({ op: 'group' }); assert.ok(r.ok && r.count === 1 && r.group.name === ''); assert.deepEqual(M.log.at(-1), ['group', [1], {}]);
+    assert.equal((await call({ op: 'group', id: 2 })).error, 'bad-input', 'a pinned tab stays out');
+    M.group = () => null; assert.equal((await call({ op: 'group', id: 1 })).error, 'bad-input', 'the space is full');
+
+    // /ungroup: this tab's group, or by name (an unnamed one by "<Colour> group")
+    M = fake([{ id: 1, group: 7 }, { id: 2, group: 7 }, { id: 3, group: 8 }, { id: 4 }], [{ id: 7, name: 'Work' }, { id: 8, color: G }]);
+    assert.deepEqual(await call({ op: 'ungroup', id: 2 }), { ok: true, count: 2 }); assert.deepEqual(M.log.at(-1), ['dissolveGroup', 7]);
+    assert.deepEqual(await call({ op: 'ungroup', id: 4, text: 'blue GROUP' }), { ok: true, count: 1 }); assert.deepEqual(M.log.at(-1), ['dissolveGroup', 8]);
+    assert.equal((await call({ op: 'ungroup', id: 4 })).message, 'this tab is in no group');
+    assert.equal((await call({ op: 'ungroup', text: 'work' })).error, 'not-found');
+
+    // split sides: a member goes to that side of its pair; another tab takes that side of the split on screen
+    M = fake([{ id: 1 }, { id: 2 }, { id: 3 }]);
+    assert.equal((await call({ op: 'split-left', id: 3 })).error, 'not-found', 'no split on screen');
+    M.pair = { left: 1, right: 2, ratio: 0.4 }; M.active = 1;
+    assert.deepEqual(await call({ op: 'split-left', id: 1 }), { ok: true }); assert.equal(M.log.length, 0, 'already there');
+    await call({ op: 'split-left', id: 2 }); assert.deepEqual(M.log.at(-1), ['swapSplit', 2]);
+    M.pair = { left: 1, right: 2, ratio: 0.4 };
+    await call({ op: 'split-right', id: 3 }); assert.deepEqual(M.log.at(-1), ['split', 1, 3, { ratio: 0.4, focus: 'right' }]);
+    M.pair = { left: 1, right: 2, ratio: 0.4 };
+    await call({ op: 'split-left', id: 3 }); assert.deepEqual(M.log.at(-1), ['split', 3, 2, { ratio: 0.4, focus: 'left' }]);
+
+    // the tab menu: items only when they apply, in 27.7's order; split.js's rows in the middle
+    const SPLIT = [{ label: 'Split with…', submenu: [] }];
+    M = fake([{ id: 1, pinned: true }, { id: 2 }, { id: 3, group: 7 }, { id: 4, url: 'dot://home' }, { id: 5, url: 'dot://settings', internal: 'settings' }], [{ id: 7, name: '<b>Research</b> & more, a long name over forty' }]);
+    let t = menuItems(M, 2, P, { split: SPLIT });
+    assert.deepEqual(labels(t), ['Reload', 'Duplicate', 'Pin tab', 'Mute tab', '-', 'Add to new group', 'Add to group', '-', 'Split with…', '-',
+      'Move left', 'Move right', 'Move to new window', '-', 'Close tab', 'Close other tabs', 'Close tabs to the right']);
+    assert.deepEqual(t[6].submenu.map(i => i.label), ['<b>Research</b> & more, a long name ove…'], 'plain text, cut to 40');
+    assert.equal(t[6].submenu[0].label.length, 40);
+    assert.deepEqual([t[10].enabled, t[11].enabled, t[12].enabled, t[15].enabled, t[16].enabled], [true, true, true, true, true]);
+    t = menuItems(M, 1, P, { split: SPLIT });
+    assert.deepEqual(labels(t), ['Reload', 'Duplicate', 'Unpin tab', 'Mute tab', '-', 'Split with…', '-', 'Move left', 'Move right', 'Move to new window', '-', 'Close tab', 'Close other tabs', 'Close tabs to the right'], 'no groups for a pinned tab');
+    assert.equal(t[7].enabled, false, 'Move left from canMove');
+    t = menuItems(M, 3, P, { split: SPLIT });
+    assert.deepEqual(labels(t).slice(4, 7), ['-', 'Add to new group', 'Remove from group'], 'its own group is not offered');
+    assert.equal(t.find(i => i.label === 'Close tabs to the right').enabled, true);
+    t = menuItems(M, 4, P, { split: SPLIT });
+    assert.ok(!labels(t).includes('Mute tab') && !labels(t).includes('Unmute tab'), 'the start page has no mute');
+    t = menuItems(M, 5, P, { split: SPLIT });
+    assert.equal(t.find(i => i.label === 'Duplicate').enabled, false, 'a Dot page');
+    assert.equal(t.find(i => i.label === 'Close tabs to the right').enabled, false);
+    assert.ok(labels(menuItems(M, 2, INC, { split: SPLIT })).every(l => l !== 'Move to new window'), 'never in incognito');
+    M.tabs.find(t => t.id === 2).muted = true;
+    assert.ok(labels(menuItems(M, 2, P)).includes('Unmute tab'));
+    for (const i of menuItems(M, 2, P, { split: SPLIT }).flatMap(i => [i, ...(i.submenu || [])])) assert.ok(i.type === 'separator' || typeof i.label === 'string');
+    M = fake([{ id: 1 }]);
+    t = menuItems(M, 1, P);
+    assert.deepEqual(['Move to new window', 'Close other tabs', 'Close tabs to the right'].map(l => t.find(i => i.label === l).enabled), [false, false, false], 'the only tab');
+    busy = [[2]]; M = fake([{ id: 1 }, { id: 2 }]);
+    assert.equal(menuItems(M, 2, P).find(i => i.label === 'Move to new window').enabled, false, 'a tab the agent uses'); busy = [];
+    assert.deepEqual(menuItems(M, 9, P), [], 'a gone tab: split.js shows its own menu');
+
+    // its clicks
+    M = fake([{ id: 1 }, { id: 2 }, { id: 3, group: 7 }], [{ id: 7 }]); sent.length = 0;
+    t = menuItems(M, 1, P);
+    const click = (menu, l) => menu.find(i => i.label === l).click();
+    click(t, 'Add to new group');
+    const ng = M.tabs.find(x => x.id === 1).group;
+    assert.ok(ng && sent.length === 1 && sent[0][0] === 'tabs:edit-group' && sent[0][1].group === ng, 'a new group, then its name is edited');
+    t = menuItems(M, 2, P);
+    t.find(i => i.label === 'Add to group').submenu[1].click(); assert.deepEqual(M.log.at(-1), ['addToGroup', [2], 7]);
+    click(menuItems(M, 2, P), 'Remove from group'); assert.deepEqual(M.log.at(-1), ['ungroup', [2]]);
+    click(menuItems(M, 2, P), 'Move right'); assert.deepEqual(M.log.at(-1), ['moveBy', 2, 1]);
+    click(menuItems(M, 2, P), 'Pin tab'); await new Promise(res => setImmediate(res)); assert.deepEqual(M.log.at(-1), ['pin', 2, true]);
+    t = menuItems(M, 2, P); const late = menuItems(M, 3, P);
+    click(t, 'Close tab'); assert.deepEqual(M.log.at(-1), ['close', 2]);
+    M.dissolveGroup(ng); M.log.pop();
+    const before = M.log.length;
+    for (const i of t) if (i.click) i.click();
+    late.find(i => i.label === 'Add to group').submenu.forEach(i => i.click());
+    M.close(3); M.log.pop(); for (const i of late) if (i.click) i.click();
+    await new Promise(res => setImmediate(res));
+    assert.equal(M.log.length, before, 'clicks on a gone tab (or a gone group) do nothing');
+
+    // the group menu
+    M = fake([{ id: 1, group: 7 }, { id: 2, group: 7 }, { id: 3 }, { id: 4, space: 'work' }], [{ id: 7, name: 'Trip', color: G }]); M.active = 1; sent.length = 0;
+    t = groupMenuItems(M, 7, P);
+    assert.deepEqual(labels(t), ['Rename…', 'Colour', 'New tab in group', 'Ungroup', 'Close group', 'Move group to new window']);
+    assert.deepEqual(t[1].submenu.map(i => i.label), ['Orange', 'Blue', 'Green', 'Purple', 'Yellow', 'Red', 'Grey']);
+    assert.deepEqual(t[1].submenu.map(i => i.checked), [false, true, false, false, false, false, false]);
+    assert.ok(t[5].enabled);
+    t[0].click(); assert.deepEqual(sent, [['tabs:edit-group', { group: 7 }]]);
+    t[1].submenu[4].click(); assert.deepEqual(M.log.at(-1), ['updateGroup', 7, { color: PALETTE[4] }]);
+    t[2].click(); const nt = M.log.at(-3)[0] === 'create' ? M.tabs.at(-1).id : null;
+    assert.deepEqual(M.log.slice(-3).map(c => c[0]), ['create', 'addToGroup', 'activate']); assert.deepEqual(M.log.at(-2), ['addToGroup', [nt], 7]);
+    M.log.length = 0; M.active = 1;
+    groupMenuItems(M, 7, P)[4].click();
+    assert.deepEqual(M.log, [['close', 2], ['close', nt], ['close', 1]], 'the active tab closes last');
+    M = fake([{ id: 1, group: 7 }, { id: 2, group: 7 }, { id: 3 }], [{ id: 7, name: 'Trip', color: G }]); M.pair = { left: 1, right: 2, ratio: 0.6 };
+    groupMenuItems(M, 7, P)[5].click();
+    n = wins.at(-1);
+    assert.deepEqual(names(n.log), ['create', 'create', 'split', 'group', 'activate']);
+    assert.deepEqual(n.log[3][2], { name: 'Trip', color: G }, 'name and colour kept, expanded'); assert.deepEqual(n.log[2][3], { ratio: 0.6, activate: false });
+    assert.equal(M.groupOf(7), null, 'gone from the first window');
+    M = fake([{ id: 1, group: 7 }, { id: 2, group: 7 }], [{ id: 7 }]);
+    assert.equal(groupMenuItems(M, 7, P)[5].enabled, false, 'every tab of the window');
+    assert.equal(moveGroupOut(P, M, 7, pctx).message, 'this group holds every tab in this window');
+    assert.ok(labels(groupMenuItems(M, 7, INC)).every(l => l !== 'Move group to new window'));
+    t = groupMenuItems(M, 7, P); M.dissolveGroup(7); M.log.length = 0; sent.length = 0;
+    for (const i of t) if (i.click) i.click();
+    t[1].submenu[0].click();
+    assert.deepEqual([M.log.length, sent.length], [0, 0], 'a gone group: nothing');
+    assert.deepEqual(groupMenuItems(M, 7, P), []);
+
+    // groups:menu: shown over the sender's window (recorded under test), not-found for a gone group
+    M = fake([{ id: 1, group: 7 }, { id: 2 }], [{ id: 7 }]);
+    const gm = p => h['groups:menu'](p, { profile: P, ctx: pctx });
+    assert.equal(gm({ group: '7' }).error, 'bad-input'); assert.equal(gm({ group: 9 }).error, 'not-found');
+    assert.equal(h['groups:menu']({ group: 7 }, { profile: { id: 'x' }, ctx: pctx }).error, 'no-tab');
+    let shown = null; _setPopup((tpl, w) => { shown = [tpl, w]; });
+    assert.deepEqual(gm({ group: 7 }), { ok: true }); assert.equal(shown[1], 'the window'); assert.equal(shown[0][0].label, 'Rename…');
+    _setPopup(null); popup = tpl => { lastMenu = tpl; };
+    gm({ group: 7 }); assert.equal(module.exports._lastMenu()[0].label, 'Rename…', 'the test default records the menu');
+    console.log('tab-actions self-check ok');
+  })().catch(e => { console.error(e); process.exit(1); });
 }
