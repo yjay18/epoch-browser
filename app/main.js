@@ -89,6 +89,10 @@ const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omn
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 const FORBIDDEN = { ok: false, error: 'forbidden' };
 const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins', 'widgets', 'skills', 'ai']); // settings:open {section}: the settings page scrolls there (#hash)
+// pass FS (ARCHITECTURE.md 28): cards that cannot wait behind a page in full screen (it ends first); every other card waits
+const URGENT = new Set(['action', 'cap', 'steps', 'takeover']);
+const FS_WORLD = 1008; // isolated world for the one constant full-screen snippet (1001 agent … 1007 picture in picture, 1010 watch)
+const FS_EXIT = 'document.fullscreenElement && void document.exitFullscreen().catch(() => {}); true';
 
 // Test modes never touch the real session, keys or cookies: a throwaway profile, set before the app is ready.
 if (SMOKE || SHOT) {
@@ -172,13 +176,14 @@ function newWindow(P, fill) {
 /** opts.fill(m): a new window's tabs (newWindow); opts.body: a saved window's tabs (27.4); neither: P's session file. */
 function createWindow(P, { fill, body } = {}) {
   const W = { profile: P, win: null, shellView: null, tabs: null, dock: null, dockOpen: false, overlayOpen: false, barH: BAR_H,
-    viewPrefs: OFFSCREEN, barRevealed: false, prompts: new Map(), shellReady: null, saveTimer: null, live: new Set(), pending: new Map() };
+    viewPrefs: OFFSCREEN, barRevealed: false, prompts: new Map(), shellReady: null, saveTimer: null, live: new Set(), pending: new Map(),
+    railRevealed: false, winFs: false, fsTarget: null, fsOwned: false }; // pass FS (28): macOS full screen now, what Dot asked for, entered for a page; per window
   const firstOfP = !windowsOf(P).length;
   allW.add(W);
   const n = allW.size - 1; // a second window opens a little down and right of the first
   const win = W.win = new BaseWindow({
     width: 1280, height: 820, minWidth: 760, minHeight: 480, ...(n ? { x: 80 + 28 * n, y: 60 + 28 * n } : {}),
-    backgroundColor: '#09090a', show: !SMOKE && !SHOT, title: titleOf(P),
+    backgroundColor: '#09090a', show: !SMOKE && !SHOT, title: titleOf(P), fullscreenable: !SMOKE && !SHOT, // a test never fullscreens a real window
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 14 } } : {})
   });
 
@@ -190,7 +195,18 @@ function createWindow(P, { fill, body } = {}) {
   const swc = shellView.webContents;
   profiles.tag(swc, P);
   looks.attach(swc, P, 'shell'); // 17.3.2: every IPC resolves its profile from the sender
-  win.on('focus', () => { if (allW.has(W) && W.tabs) setCurrent(W); profiles.setLast(P); });
+  win.on('focus', () => { if (allW.has(W) && W.tabs) setCurrent(W); profiles.setLast(P); syncMenu(); });
+  // pass FS: macOS full screen (the green button, View › Enter full screen, ⌃⌘F, or Dot for a page's full screen)
+  win.on('enter-full-screen', () => { W.winFs = true; if (W.fsTarget === true) W.fsTarget = null; layout(W); syncMenu(); });
+  win.on('leave-full-screen', () => {
+    W.winFs = false;
+    if (W.fsTarget !== true) { // (true: Dot asked to enter again meanwhile, and macOS runs that next)
+      const asked = W.fsTarget === false;
+      W.fsTarget = null; W.fsOwned = false;
+      if (!asked) endPageFs(W); // the owner left full screen during a page's full screen: the page leaves it too
+    }
+    layout(W); syncMenu();
+  });
   swc.on('will-navigate', e => e.preventDefault());
   swc.on('will-redirect', e => e.preventDefault());
   swc.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -230,6 +246,8 @@ function createWindow(P, { fill, body } = {}) {
     onDeactivate: id => pip.leave(P, id),
     blockingOf: url => blocker.blockingFor(P, url),
     onSplit: state => { send(W, 'split:update', { split: state || null }); ghost.paint(); }, // ghosts under the panel follow its pane
+    onFullscreen: (id, on) => pageFullscreen(W, id, on), // pass FS (28)
+    onFullscreenEnd: () => endPageFs(W),
     // autofill watches for sign-in forms; takeover's See mode records navigations and re-injects its recorder (17.6.6)
     onNavigated: (id, url) => { navExtras.onNavigated(id, url, P); autofill.onNavigated(id, url, P); takeover.onNavigated(id, url, P); },
     onInput: (id, i) => takeover.onOwnerInput(id, i, P), // the owner's click, scroll or typing in an agent's visible tab pauses it
@@ -339,24 +357,33 @@ function layout(W) {
   const [width, height] = W.win.getContentSize();
   let options; try { options = plugins.of(W.profile).data.layout; } catch { options = { position: 'top' }; }
   W.barH = wantBarH(W.profile);
-  const visibleH = options.autoHide && !W.barRevealed && !W.overlayOpen && !W.prompts.size && !W.live.size ? 4 : W.barH;
-  const bottom = options.position === 'bottom', left = options.verticalTabs ? 184 : 0;
+  // pass FS (28): a page in full screen shows nothing of Dot. In macOS full screen with "Hide bar in full screen" the bar
+  // and the rail float over the page (it keeps the whole screen) and wait as 4 px edges; a running agent does not hold them open.
+  const page = W.tabs.fullscreenId() != null, over = W.winFs && !page && hideBarInFs(W.profile);
+  const shown = W.barRevealed || W.railRevealed || W.overlayOpen || W.prompts.size > 0 || (!over && W.live.size > 0);
+  const visibleH = (options.autoHide || over) && !shown ? 4 : W.barH, top = over ? 0 : visibleH;
+  const bottom = options.position === 'bottom', left = options.verticalTabs && !over ? 184 : 0;
   const right = W.dockOpen ? Math.min(DOCK_W, Math.floor((width - left) / 2)) : 0;
   // Vertical tabs live in a second trusted shell view so the content keeps its own pointer routing.
   if (options.verticalTabs && !W.tabRail) {
     W.tabRail = new WebContentsView({ webPreferences: { ...OFFSCREEN, preload: path.join(__dirname, 'preload-shell.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
     const wc = W.tabRail.webContents; profiles.tag(wc, W.profile); looks.attach(wc, W.profile, 'shell');
     wc.on('will-navigate', e => e.preventDefault()); wc.on('will-redirect', e => e.preventDefault()); wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-    wc.on('did-finish-load', () => { wc.send('tabs:update', W.tabs.list()); wc.send('looks:update', { ...plugins.look(W.profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), rail: true }); });
+    wc.on('did-finish-load', () => { wc.send('tabs:update', W.tabs.list()); wc.send('looks:update', { ...plugins.look(W.profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), rail: true }); layout(W); }); // layout: its full-screen edge state
     W.win.contentView.addChildView(W.tabRail); wc.loadFile(path.join(__dirname, 'shell', 'index.html'), { query: { rail: '1' } }).catch(() => {});
   }
-  if (W.tabRail) { W.tabRail.setVisible(!!options.verticalTabs); W.tabRail.setBounds({ x: 0, y: bottom ? 0 : visibleH, width: left || 184, height: Math.max(0, height - visibleH) }); }
+  if (W.tabRail) {
+    W.tabRail.setVisible(!!options.verticalTabs && !page);
+    W.tabRail.setBounds(over && visibleH === 4 ? { x: 0, y: 0, width: 4, height } : { x: 0, y: bottom ? 0 : visibleH, width: 184, height: Math.max(0, height - visibleH) });
+  }
+  W.shellView.setVisible(!page);
   W.shellView.setBounds({ x: 0, y: W.overlayOpen ? 0 : bottom ? height - visibleH : 0, width, height: W.overlayOpen ? height : visibleH });
-  if (process.platform === 'darwin') { W.win.setWindowButtonPosition({x:14,y:bottom?Math.max(14,height-W.barH+14):14}); W.win.setWindowButtonVisibility(visibleH>4); }
-  W.tabs.setFrame({ barHeight: visibleH, right, left, bottom });
+  // in macOS full screen the window buttons are macOS's own (they show with its menu bar): never hidden or moved there
+  if (process.platform === 'darwin') { if (!W.winFs) W.win.setWindowButtonPosition({x:14,y:bottom?Math.max(14,height-W.barH+14):14}); W.win.setWindowButtonVisibility(W.winFs || visibleH>4); }
+  W.tabs.setFrame({ barHeight: top, right, left, bottom });
   W.tabs.layout();
-  if (W.dock) W.dock.setBounds({ x: width - right, y: bottom ? 0 : visibleH, width: right, height: Math.max(0, height - visibleH) });
-  W.shellView.webContents.send('layout:update', { ...options, barHeight: W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar, revealed: visibleH > 4 });
+  if (W.dock) { W.dock.setVisible(W.dockOpen && !page); W.dock.setBounds({ x: width - right, y: bottom ? 0 : top, width: right, height: Math.max(0, height - top) }); }
+  send(W, 'layout:update', { ...options, autoHide: !!options.autoHide || over, fullscreenHide: over, fullscreen: W.winFs, barHeight: W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar, revealed: visibleH > 4 });
   pluginHost.layout(W.profile);
   dashboards.syncBackground(W.profile);
 }
@@ -389,21 +416,72 @@ function setDock(W, open) {
   return W.dockOpen;
 }
 
+// ---- full screen (pass FS, ARCHITECTURE.md 28) ----
+const hideBarInFs = P => { try { return settings.of(P).get('fullscreen').hideBar !== false; } catch { return true; } };
+/** macOS full screen on or off. Tests never reach the real one (their windows are hidden): the window's own events are faked. */
+function setWinFs(W, on) {
+  if (!alive(W) || on === (W.fsTarget ?? W.winFs)) return;
+  W.fsTarget = on;
+  if (!SMOKE && !SHOT) return W.win.setFullScreen(on);
+  setImmediate(() => { if (alive(W) && W.fsTarget === on) W.win.emit(on ? 'enter-full-screen' : 'leave-full-screen'); });
+}
+/** tabs' hook: tab id's page entered or left full screen (enter/leave-html-full-screen). */
+function pageFullscreen(W, id, on) {
+  const m = W.tabs, P = W.profile;
+  if (on) {
+    if (!m.setFullscreen(id)) { const wc = m.wcOf(id); if (wc) wc.executeJavaScriptInIsolatedWorld(FS_WORLD, [{ code: FS_EXIT }]).catch(() => {}); return; } // not on screen: never
+    if (!(W.fsTarget ?? W.winFs)) { W.fsOwned = true; setWinFs(W, true); } // left again when the page leaves, unless the owner was in full screen already
+    try { takeover.pauseTab(id, P); } catch {} // nothing drives a page the owner watches full screen: an agent working there pauses, as for their own input
+    try { pip.fullscreen(P, id); } catch {}    // the page's own video comes back from picture in picture
+  } else {
+    if (m.fullscreenId() !== id) return;
+    m.setFullscreen(null);
+    if (W.fsOwned) { W.fsOwned = false; setWinFs(W, false); }
+    startPromptClock(W); // a card that waited behind the page starts its time now
+  }
+  layout(W);
+}
+/** Dot ends a page's full screen (a tab switch, an urgent card, ⌘L, macOS leaving full screen): the layout comes back at once,
+ *  then the page hears it through a constant snippet (Esc does the same through Chromium). */
+function endPageFs(W) {
+  const id = alive(W) && W.tabs ? W.tabs.fullscreenId() : null;
+  if (id == null) return;
+  const wc = W.tabs.wcOf(id);
+  pageFullscreen(W, id, false);
+  if (wc && !wc.isDestroyed()) wc.executeJavaScriptInIsolatedWorld(FS_WORLD, [{ code: FS_EXIT }]).catch(() => {});
+}
+/** View › Enter full screen (⌃⌘F): the window; during a page's full screen it ends that first. */
+function toggleFullScreen(W) {
+  if (W.tabs.fullscreenId() != null) return endPageFs(W);
+  setWinFs(W, !(W.fsTarget ?? W.winFs));
+}
+let menuFs = null; // the View menu's label follows the focused window
+function syncMenu() { const W = focusedW(), fs = !!W && !!(W.fsTarget ?? W.winFs); if (fs !== menuFs) buildMenu(); }
+
 // ---- main -> one window (W); the profile-bound ctx (17.2) uses these with its own window ----
 function send(W, channel, data) {
+  // 27.6: a rename types into the view that shows the strip (the rail with vertical tabs, else the bar). Waiting at its
+  // edge (auto-hide, or macOS full screen, 28.2) it is revealed before the message (a hidden field takes no focus); it
+  // hides again when it loses the keyboard.
+  const v = channel === 'tabs:edit-group' && alive(W) ? (W.tabRail?.getVisible() ? W.tabRail : W.shellView) : null;
+  if (v && (v === W.tabRail ? v.getBounds().width : v.getBounds().height) === 4) { if (v === W.tabRail) W.railRevealed = true; else W.barRevealed = true; layout(W); }
   if (W && W.shellView && !W.shellView.webContents.isDestroyed()) W.shellView.webContents.send(channel, data);
   if (W?.tabRail && !W.tabRail.webContents.isDestroyed() && ['tabs:update', 'looks:update', 'layout:update', 'split:update', 'incognito:update', 'tabs:edit-group'].includes(channel)) W.tabRail.webContents.send(channel, data);
-  // 27.6: a rename types into the view that shows the strip (the rail with vertical tabs, else the bar)
-  if (channel === 'tabs:edit-group' && alive(W)) { const v = W.tabRail?.getVisible() ? W.tabRail : W.shellView; if (!v.webContents.isDestroyed()) v.webContents.focus(); }
+  if (v && !v.webContents.isDestroyed()) v.webContents.focus();
 }
 /** main -> every open internal page of one kind ('settings'|'chat'|'import'|'ghosts') of W. */
 function sendTo(W, name, channel, data) {
   if (W && W.tabs) for (const wc of W.tabs.internalContents(name)) if (!wc.isDestroyed()) wc.send(channel, data);
 }
 /** Keep the shell view the topmost child (a ghost peek re-adds a ghost view, so it must raise the bar again). */
-function raiseShell(W) { if (alive(W) && W.shellView) W.win.contentView.addChildView(W.shellView); }
+function raiseShell(W) {
+  if (!alive(W) || !W.shellView) return;
+  W.win.contentView.addChildView(W.shellView);
+  const f = W.tabs && W.tabs.fullscreenId(); if (f != null) W.win.contentView.addChildView(W.tabs.viewOf(f)); // a page in full screen stays on top
+}
 function focusShell(W, target, text) {
   if (!W || !W.shellView || W.shellView.webContents.isDestroyed()) return;
+  endPageFs(W); // ⌘L, ⌘F, ⌘T during a page's full screen: the bar comes back first, as in Chrome
   W.barRevealed = true; layout(W);
   W.shellView.webContents.focus();
   send(W, 'ui:focus', text ? { target, text } : { target });
@@ -457,8 +535,11 @@ function notify({ title, body } = {}) {
  * Every handler: the sender's profile first (17.3.2): none, or locked and not unlocked -> forbidden. The from-check then
  * runs against THAT profile's window only: 'shell' = its bar; an internal kind = its tabs' (and dock's) main frame of that
  * page. from: 'shell' | 'settings' | 'chat' | 'import' | 'ghosts' | 'both' (= shell+settings) | an array of those.
- * fn(payload, { from, profile, ctx: pctx }) resolves a Result and never throws.
+ * fn(payload, { from, profile, ctx: pctx, W }) resolves a Result and never throws (W: the sender's window).
  */
+// the pointer at a background window's bar edge, or its bar losing focus to another window of the profile: these never make
+// the sender's window current (27.3), or ⌘⇧T, zoom and the agent's cards would go to the window just left (pass FS, 28.2)
+const PASSIVE = new Set(['ui:bar-reveal']);
 function handle(channel, fn, from = 'shell') {
   const froms = Array.isArray(from) ? from : from === 'both' ? ['shell', 'settings'] : [from];
   ipcMain.handle(channel, async (e, payload) => {
@@ -476,11 +557,11 @@ function handle(channel, fn, from = 'shell') {
       if (via) { W = X; break; }
     }
     if (!via) return FORBIDDEN;
-    if (windows.get(P.id) !== W) setCurrent(W);
+    if (windows.get(P.id) !== W && !PASSIVE.has(channel)) setCurrent(W);
     if (P.incognito) { const no = incognito.refuse(channel, P); if (no) return no; } // pass D1 (25.4): AI off, nothing persisted
     const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
     if (KEY_GUARDED.has(channel) && Object.values(p).some(v => typeof v === 'string' && KEYISH.test(v))) return KEY_IN_TEXT;
-    try { return await fn(p, { from: via, profile: P, ctx: ctx.forProfile(P) }); }
+    try { return await fn(p, { from: via, profile: P, ctx: ctx.forProfile(P), W }); }
     catch (err) { return { ok: false, error: CODES.has(err && err.code) ? err.code : 'internal', message: String(err && err.message || err) }; }
     finally { if (channel.startsWith('profiles:')) for (const x of allW) if (alive(x)) x.win.setTitle(titleOf(x.profile)); }
   });
@@ -523,12 +604,16 @@ function prompt(W, req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow } = {}) 
     if (signal) { if (signal.aborted) return onAbort(); signal.addEventListener('abort', onAbort, { once: true }); }
     // a check-in never pauses anything, so it never sits in front of a card that asks something (18.3): it goes
     if (req.kind !== 'checkin') for (const p of [...W.prompts.values()]) if (p.ask.kind === 'checkin') p.finish(p.ask.safe);
+    if (URGENT.has(req.kind)) endPageFs(W); // pass FS: an agent's question, a cap or a takeover request ends a page's full screen first
     send(W, 'prompt:ask', ask); if(MIRRORED(req.kind)){sendTo(W,'chat','prompt:ask',ask);sendTo(W,'lab','prompt:ask',ask);}
     startPromptClock(W);
   });
 }
 /** Starts the timeout of the card W's bar shows now (the oldest one waiting). */
-function startPromptClock(W) { const head = W.prompts.values().next().value; if (head) head.start(); }
+function startPromptClock(W) {
+  const head = W.prompts.values().next().value;
+  if (head && !(W.tabs && W.tabs.fullscreenId() != null && !URGENT.has(head.ask.kind))) head.start(); // pass FS: it waits, unseen, without its clock
+}
 
 const BAD = { ok: false, error: 'bad-input' };
 const str = v => (typeof v === 'string' ? v.trim().slice(0, MAX_STR) : null);
@@ -605,6 +690,7 @@ async function agentCall(W, P, fn, args) {
     // asked while another tab (or space) is on screen: name the tab the answer is for
     const t = runTab !== m.activeId() && m.listAll().spaces[m.spaceOf(runTab)]?.tabs.find(x => x.id === runTab);
     const where = t ? `in ${m.spaces.labelOf(t.space) || t.space} · ${String(t.title).slice(0, 60)} · ` : '';
+    endPageFs(W); // pass FS: never asked behind a page in full screen
     send(W, 'agent:confirm', { id, runId, action: req.action, target: String(req.target ?? ''), reason: where + String(req.reason ?? '') });
   });
   const page = m.pageFor(runTab);
@@ -735,7 +821,10 @@ function registerIpc() {
     return importKeysFrom(W, r.filePaths[0]);
   }, 'settings');
   handle('ui:focus-bar', ({ target, text }, { profile }) => { if (!['address','command','find','tabs'].includes(target) || text !== undefined && (typeof text !== 'string' || text.length > 200)) return BAD; focusShell(Wof(profile),target,text); return {ok:true}; }); // 'tabs': the rail's tab search button (27.6)
-  handle('ui:bar-reveal', ({ open }, { profile }) => { if (typeof open !== 'boolean') return BAD; const W = Wof(profile); W.barRevealed = open; layout(W); return { ok: true }; });
+  handle('ui:bar-reveal', ({ open, from }, { W }) => { // from 'rail': the vertical tabs' edge (pass FS: macOS full screen); W: the sender's window (PASSIVE)
+    if (typeof open !== 'boolean' || (from !== undefined && from !== 'rail')) return BAD;
+    if (from === 'rail') W.railRevealed = open; else W.barRevealed = open; layout(W); return { ok: true };
+  });
   handle('ui:overlay', ({ open }, meta) => {
     if (typeof open !== 'boolean') return BAD;
     const W = Wof(meta.profile);
@@ -746,11 +835,14 @@ function registerIpc() {
 }
 
 function buildMenu() {
-  const on = fn => () => { const W = focusedW(); if (W) fn(W, W.profile); };
+  const on = fn => () => { const W = focusedW(); if (W) fn(W, W.profile); }, fsW = focusedW();
   const onActive = fn => on(W => { const id = W.tabs.activeId(); if (id != null) fn(W, id); });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
     { role: 'editMenu' }, // copy/paste need it on macOS
+    // pass FS: macOS full screen with its standard shortcut (⌃⌘F); the label follows the focused window
+    { label: 'View', submenu: [{ label: (menuFs = !!fsW && !!(fsW.fsTarget ?? fsW.winFs)) ? 'Exit full screen' : 'Enter full screen',
+      accelerator: process.platform === 'darwin' ? 'Ctrl+Cmd+F' : 'F11', click: on(W => toggleFullScreen(W)) }] },
     {
       label: 'Tab',
       submenu: [
@@ -827,7 +919,7 @@ function runShot(W) {
     .then(() => require('./shot').run({ win: W.win, shellView: W.shellView, tabs: W.tabs, agent, layout: () => layout(W),
       focusShell: (t, x) => focusShell(W, t, x), stopAgent: () => stopAgent(W), barH: BAR_H, dir: SHOT_DIR,
       prompt: (req, o) => prompt(W, req, o), setDock: open => setDock(W, open), dockView: () => W.dock, profile: W.profile,
-      importKeys: file => importKeysFrom(W, file) }))
+      importKeys: file => importKeysFrom(W, file), toggleFullScreen: () => toggleFullScreen(W) }))
     .then(({ scale, files }) => report({ ok: true, scale, files }), fail);
 }
 
@@ -928,6 +1020,7 @@ app.whenReady().then(async () => {
       if (key === 'search') W.tabs.setSearchTemplate(settings.of(P).searchTemplate());
       if (key === 'bookmarks' && wantBarH(P) !== W.barH) { W.barH = wantBarH(P); layout(W); } // the bar re-reads bookmarks:list itself
       if (key === 'ai') send(W, 'usage:update', { ...usage.report(P), mode: providers.mode(P) }); // the bar's free/paid
+      if (key === 'fullscreen') layout(W); // pass FS (28): Hide bar in full screen
     }
   });
   commandSources.setCore({
@@ -979,4 +1072,5 @@ app.on('window-all-closed', () => app.quit());
 module.exports = { prompt: (req, o) => prompt(fallbackW(), req, o), promptIn: (P, req, o) => prompt(Wof(P), req, o), notified,
   importKeys: (P, file) => importFromFlag(Wof(P), file), importArg,
   windowOf: P => Wof(P), windowsOf, newWindow, firstWindow: () => first, dockView: () => { const W = fallbackW(); return W && W.dock; },
-  dockOpen: () => { const W = fallbackW(); return !!W && W.dockOpen; } };
+  dockOpen: () => { const W = fallbackW(); return !!W && W.dockOpen; },
+  toggleFullScreen: P => toggleFullScreen(Wof(P)) }; // pass FS (28): View › Enter full screen, for e2e

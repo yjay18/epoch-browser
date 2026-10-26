@@ -11,6 +11,7 @@
   --dots: linear-gradient(90deg, #000 1px, transparent 1px) 0 0 / 3px 1px; /* one LED every 3 px */
 }
 .mac { --lights: 78px; } /* room for the traffic lights */
+.mac.win-fs { --lights: 12px; } /* pass FS: in macOS full screen they show in macOS's own strip with the menu bar */
 :root.bmbar { --bar-h: 117px; } /* bookmarks bar on: main sizes the views to BAR_H + 28 (16.8) */
 * { box-sizing: border-box; }
 /* The view is transparent: below the bar the active tab shows through while the overlay is open. */
@@ -373,6 +374,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 :root.compact .row2 { height: 37px; padding-top: 2px; padding-bottom: 4px; }
 :root.compact .term { height: 30px; }
 :root.auto-hide .bar { -webkit-app-region: no-drag; }
+:root.fs-hide.bar-hidden .bar { visibility: hidden; } /* pass FS: the edge over a full-screen page shows nothing */
 :root.rail .bar { inset: 0; height: 100%; border-right: 1px solid var(--line); }
 :root.rail .row1 { height: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 8px; -webkit-app-region: no-drag; }
 :root.rail .row1 > :not(#tabs, #tabSearchBtn), :root.rail .row2, :root.rail #bookmarks { display: none; }

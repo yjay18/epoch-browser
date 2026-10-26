@@ -161,7 +161,7 @@ contextBridge.exposeInMainWorld('dot', {
   transition: { skip: () => call('transition:skip', {}) },
   ui: {
     focus: (target,text) => call('ui:focus-bar',{target,text}),
-    revealBar: open => call('ui:bar-reveal', { open: open === true }),
+    revealBar: (open, from) => call('ui:bar-reveal', { open: open === true, ...(from === 'rail' ? { from } : {}) }), // pass FS: the rail's edge
     overlay: open => call('ui:overlay', { open: open === true })
   },
   // Returns an unsubscribe function. The raw IPC event object never reaches the page.

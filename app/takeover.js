@@ -309,6 +309,10 @@ const OWNER_INPUT = new Set(['mouseDown', 'mouseWheel', 'gestureScrollBegin', 'r
 function onOwnerInput(tabId, input, P) {
   if (!input || !OWNER_INPUT.has(input.type)) return false;
   if (/^(raw)?keyDown$/.test(input.type) && Array.isArray(input.modifiers) && input.modifiers.some(m => m === 'meta' || m === 'control')) return false;
+  return pauseTab(tabId, P);
+}
+/** The same pause for a visible tab whose page went full screen (pass FS): nothing drives a page the owner watches with no bar. */
+function pauseTab(tabId, P) {
   let hit = false;
   for (const T of tasks.values()) {
     if (!sameProfile(T, P) || T.state !== 'running' || T.ownerKind !== 'agent') continue;
@@ -899,7 +903,7 @@ function register(c) {
   try { require('./downloads').onUpdate(onDownload); } catch {}
 }
 
-module.exports = { NOT_RUN, needsText, MODES, SEE_WORLD, LIMITS, task, list, pause, handBack, show, keepAndEnd, stop, endProfile, onNavigated, onOwnerInput, watch, ghostInfo,
+module.exports = { NOT_RUN, needsText, MODES, SEE_WORLD, LIMITS, task, list, pause, handBack, show, keepAndEnd, stop, endProfile, onNavigated, onOwnerInput, pauseTab, watch, ghostInfo,
   snapshot, render, diff, seeSource, buildHandBack, cleanUrl, register, _setEnv };
 
 // node takeover.js : the state machine on fakes, hand-back and diff bounds and escaping, the URL cleaner, the masking
@@ -1164,6 +1168,10 @@ if (require.main === module) {
     assert.equal(onOwnerInput(41, { type: 'mouseDown' }, P), false, 'already paused');
     await handBack(P, { taskId: tf.id });
     assert.equal(list(P).find(x => x.id === tf.id).auto, undefined, 'hand back clears it');
+    // pass FS: that tab's page going full screen pauses the task the same way
+    assert.equal(pauseTab(42, P), false, 'another tab'); assert.equal(pauseTab(41, P), true); await tick0(10);
+    assert.deepEqual([tf.state(), list(P).find(x => x.id === tf.id).why], ['paused', 'owner']);
+    await handBack(P, { taskId: tf.id });
     assert.deepEqual(watch(P, tf.id, true).error, 'not-found', 'a front-screen task has nothing to watch');
     const peeks = [];
     _setEnv({ ghostOf: () => ({ peek: (id, on) => { peeks.push([id, on]); return { ok: true, peek: on ? id : null }; } }) });

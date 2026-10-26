@@ -44,7 +44,7 @@ nothing, **split view** (two tabs side by side), **PDFs** in the tab with **prin
 suggestions in web forms, and a full **ad and tracker blocker** built on the filter lists other browsers use.
 
 How the pieces fit, what each file owns and the full message contract are in `ARCHITECTURE.md` (section 14 for
-pass 3, section 16 for pass 4, section 17 for pass 4.5, section 18 for pass 4.6, section 19 for pass 5a, section 20 for pass 5b, section 21 for pass 5c, section 24 for the street start page, section 25 for pass D1, section 26 for the front-screen pass).
+pass 3, section 16 for pass 4, section 17 for pass 4.5, section 18 for pass 4.6, section 19 for pass 5a, section 20 for pass 5b, section 21 for pass 5c, section 24 for the street start page, section 25 for pass D1, section 26 for the front-screen pass, section 27 for the tab pass, section 28 for full screen).
 
 ## Skills and the lab
 
@@ -375,6 +375,24 @@ right-click menu also has **Swap sides** and **Leave split**. Closing one side l
 pair shows as one joined group in the strip, works with vertical tabs, the bottom bar and the chat panel, and comes
 back after a relaunch.
 
+## Full screen
+
+**A video's full screen** (YouTube's button, F on a player, any page's own full screen) takes the whole screen: the
+window goes into macOS full screen if it was not already, and the tab row, the bar, vertical tabs, the chat panel and
+the other side of a split all step away. Esc, the page's own button or leaving macOS full screen brings everything
+back as it was (the split and its focused side, the auto-hidden bar, where the page was scrolled), and the window
+leaves full screen again if Dot entered it only for the video. Switching tabs, ⌘T or ⌘L ends it first, as in Chrome,
+and so do collapsing the tab's group and moving the tab to a new window. Each window of a profile has its own full screen.
+A card that cannot wait (the agent asking to confirm, a spending cap, a takeover request) ends it first too; any other
+card waits behind the video. If the agent is working in that tab it pauses, as when you click there yourself. A video
+you popped out into picture in picture comes back into the page when it goes full screen.
+
+**The window's full screen** (the green button, View › **Enter full screen**, ⌃⌘F) keeps the browser: by default the
+bar and the tabs hide and come back when the pointer reaches the edge they live on (top, bottom, or left for vertical
+tabs) or with ⌘L, drawn over the page so it does not move. Settings › Browsing › **Hide bar in full screen** keeps them
+on screen instead. An agent at work carries on; its working line is in the bar at the edge, and anything it asks shows
+the bar at once. macOS shows the window buttons in its own strip with the menu bar, so the bar drops their space.
+
 ## PDFs, printing and spelling
 
 - **PDFs** open in Chromium's built-in viewer inside the tab, at their own address and in history. A PDF the site
@@ -389,7 +407,7 @@ back after a relaunch.
 
 `/settings` (or the app menu's Page → Settings) opens `dot://settings` in a tab. Its sections: the search engine
 (DuckDuckGo, Google, Brave, Kagi or your own https URL with `%s`), the downloads folder, **browsing** (automatic picture
-in picture, check spelling), blocking with its filter lists and exceptions,
+in picture, check spelling, hide the bar in full screen), blocking with its filter lists and exceptions,
 site permissions, **AI** (free or paid, the default model, and one row per provider with its key, an optional expiry
 date, its model list with prices and a refresh button), **spending caps**, **plans & usage**, **chat** (how long chats
 are kept), **ghost tabs**, **passwords** (the login vault), **bookmarks & import**, **outside agents**, clearing
@@ -793,12 +811,36 @@ held drag), narrow tabs with a speaker, mute across the start page, titles befor
 a drop on a collapsed label, a rename while a tab closes, the agent's cards and window, bidi names, undraggable icons,
 and deleting a profile that has two windows.
 
+The full-screen pass (`test/e2eFS.js`, after the tab pass's two) runs hidden as always, so macOS full screen is never
+entered: main fakes the window's own enter and leave events (and test windows cannot go full screen), while the page's
+full screen is Chromium's real one. It checks the page filling the window above everything with no bar, Esc and the
+page's own exit restoring the bar, the bounds and the scroll, a background tab refused, a video in another site's
+frame, a tab switch ending it first, the window's full screen with the bar at its edge, revealed by the pointer, ⌘L
+and the vertical tabs' left edge, the setting off, leaving macOS full screen during a video's, split view, bottom bar,
+vertical tabs and auto-hide restored exactly, urgent cards ending it and other cards waiting, picture in picture both
+ways, the agent pausing, an incognito window, and with the tab pass: pins, moves, mute and groups leaving a video in
+full screen while collapsing its group or moving it to a new window ends it first (the new window not in full screen,
+the tab still muted), a second window's bar never taking over as the current window, and a group's name field
+revealing the rail at its full-screen edge. Three scenes after the tab pass's (a video in full screen; the window in
+full screen with the bar hidden, then revealed) bring `--shot` to **90 PNGs**.
+
 The pass-5a Electron additions (`test/e2e5a.js`) are written for the main session to run outside the builder sandbox:
 plugin validation and isolation, watched edits, all themed surfaces, layouts, transition skip/crash/timeout and mixing,
 automatic themes, fake-provider AI edits, code previews, versions, profiles and Trash. Six new screenshot scenes bring
 `--shot` to **42 PNGs**. Plain-Node checks do not prove native rendering or visual quality.
 
 ## Known gaps for the next pass
+
+Full screen:
+
+- **Never seen in real macOS full screen by a test** (a test may not take the screen). Not verified natively: the
+  green button's and ⌃⌘F's animation with Dot's layout, whether macOS's menu bar (which slides down over the top of a
+  full-screen window when the pointer reaches it) covers the tab row while it shows, the window buttons in that strip,
+  and Esc on real YouTube and Vimeo players.
+- An ordinary card that was already on screen when a video went full screen keeps its 60-second clock and may time out
+  to its safe choice unseen.
+- **Each window has its own full screen**: a card the agent shows in another window of the profile (its task started
+  there) does not end a video's full screen in this one; it shows in its own window and may time out unseen.
 
 The tab pass:
 

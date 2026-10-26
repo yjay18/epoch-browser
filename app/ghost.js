@@ -218,7 +218,8 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
   const ses = pick.isolated ? lockDown(session.fromPartition(pick.partition)) : spaces.sessionFor(sp);
   // No preload, no IPC. Test modes render offscreen so capturePage works without a window server.
   const view = new WebContentsView({ webPreferences: { ...(ctx.isTest ? { offscreen: true } : {}), session: ses, sandbox: true,
-    contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true } });
+    contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true,
+    disableHtmlFullscreenWindowResize: true } }); // pass FS: a ghost's page in full screen never takes the window full screen
   const g = { id: ++seq, profile: P, owner: who, ownerKind, space: sp, isolated: pick.isolated, step: '', cost: 0, url: '', title: '',
     view, wc: view.webContents, ses, gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false };
   try { require('./profiles').tag(g.wc, P); } catch {} // 17.3.2: every WebContents Dot makes names its profile
