@@ -290,9 +290,15 @@ module.exports = async h => {
       await I(`dot.incognito.setAi(false)`);
       await I(`document.getElementById('profile').click(); true`);
       check('its profile menu: AI in this window and Open main, nothing that makes or changes a profile', !!await until(() => I(`!document.getElementById('profileMenu').hidden`))
-        && await I(`(m => !!m.querySelector('[data-act="ai"]') && !m.querySelector('[data-act="incognito"]') && m.textContent.includes('Open ' + ${JSON.stringify(P0.name)}))(document.getElementById('profileMenu'))`),
+        && await I(`(m => !!m.querySelector('[data-act="ai"]') && !m.querySelector('[data-act="incognito"], [data-act="new"], [data-act="manage"]') && m.textContent.includes('Open ' + ${JSON.stringify(P0.name)}))(document.getElementById('profileMenu'))`),
         await I(`document.getElementById('profileMenu').textContent`));
-      await I(`document.getElementById('profile').click(); true`);
+      check('the incognito profile menu also offers Settings', await I(`document.querySelector('#profileMenu [data-act="settings"] button')?.textContent === 'Settings'`));
+      const parentSettings = tabs.openSettings(), privateTab = m.activeId();
+      await loaded(parentSettings);
+      await I(`document.querySelector('#profileMenu [data-act="settings"] button').click(); true`);
+      check('Settings from incognito focuses the parent profile\'s normal settings without a private tab', !!await until(() => tabs.activeId() === parentSettings)
+        && m.activeId() === privateTab && !m.list().tabs.some(t => t.internal === 'settings')
+        && await W(parentSettings).executeJavaScript(`(async () => (await dotInternal.settings.get()).profile.id === ${JSON.stringify(P0.id)})()`));
       await S(`document.getElementById('profile').click(); true`);
       check('a normal window\'s profile menu offers New incognito window', !!await until(() => S(`!!document.querySelector('#profileMenu [data-act="incognito"]')`)));
       await S(`document.getElementById('profile').click(); true`);

@@ -338,7 +338,52 @@ module.exports = async function pass45(h) {
   check('each bar shows its own profile badge', !!await until(async () => /main/.test(await S(`document.querySelector('#profile').textContent`)) && /Work two/.test(await SB(`document.querySelector('#profile').textContent`))));
   await S(`document.querySelector('#profile').click()`);
   check('the badge opens the profile menu', !!await until(async () => await visible('#profileMenu') && await S(`document.querySelectorAll('#profileMenu li[data-id]').length === 2`)));
+  check('the profile menu ends with incognito, new profile, manage profiles and Settings', await S(`JSON.stringify([...document.querySelectorAll('#profileMenu li[data-act]')].map(n => n.textContent)) === JSON.stringify(['New incognito window', 'New profile', 'Manage profiles…', 'Settings'])`));
+  check('the current profile row has only its dot, name and This window', await S(`(row => row.children.length === 3 && row.children[0].className === 'pdot' && row.children[1].textContent === ${JSON.stringify(P0.name)} && row.children[2].textContent === 'This window')(document.querySelector('#profileMenu li.current button'))`));
+  check('the menu has an opaque base so the bar labels cannot show through', await S(`(s => s.backgroundImage.includes('linear-gradient') && s.backgroundColor === 'rgb(9, 9, 10)')(getComputedStyle(document.querySelector('#profileMenu')))`));
+  const press = keyCode => {
+    shell.focus(); shell.sendInputEvent({ type: 'keyDown', keyCode });
+    if (keyCode === 'Return') shell.sendInputEvent({ type: 'char', keyCode: '\r' });
+    shell.sendInputEvent({ type: 'keyUp', keyCode });
+  };
+  const focusedAction = () => S(`document.activeElement.closest('#profileMenu li')?.dataset.act`);
+  await S(`dot.profiles.list().then(setProfiles)`);
+  press('Up');
+  check('ArrowUp wraps from the first profile to Settings', !!await until(async () => await focusedAction() === 'settings'));
+  await S(`dot.profiles.list().then(setProfiles)`);
+  check('a profile list refresh preserves keyboard focus on Settings', await focusedAction() === 'settings');
+  press('Down');
+  check('ArrowDown wraps back to the first profile', !!await until(() => S(`document.activeElement === document.querySelector('#profileMenu button')`)));
   esc(); await until(async () => !await visible('#profileMenu'));
+
+  const settingsTabs = () => Object.values(tabs.listAll().spaces).flatMap(s => s.tabs).filter(t => t.internal === 'settings');
+  for (const t of settingsTabs()) tabs.close(t.id);
+  const menuTab = tabs.activeId();
+  await S(`document.querySelector('#profile').click(); true`);
+  await until(() => visible('#profileMenu'));
+  await S(`document.querySelector('#profileMenu [data-act="settings"] button').click(); true`);
+  const menuSettings = await until(() => settingsTabs().find(t => t.id === tabs.activeId()));
+  check('Settings in the profile menu opens dot://settings in this window and closes the menu', menuSettings?.url === 'dot://settings' && settingsTabs().length === 1 && !await visible('#profileMenu'));
+  await loaded(menuSettings.id);
+  tabs.activate(menuTab);
+  await S(`document.querySelector('#profile').click(); true`);
+  await until(() => visible('#profileMenu'));
+  press('Up'); await until(async () => await focusedAction() === 'settings');
+  press('Return');
+  check('Enter on Settings focuses the existing settings tab without a duplicate', !!await until(() => tabs.activeId() === menuSettings.id) && settingsTabs().length === 1);
+  const otherSpace = tabs.spaces.ids().find(id => id !== menuSettings.space);
+  tabs.setSpace(otherSpace);
+  await S(`document.querySelector('#profile').click(); true`);
+  await until(() => visible('#profileMenu'));
+  await S(`document.querySelector('#profileMenu [data-act="settings"] button').click(); true`);
+  check('Settings also focuses an existing settings tab in another space of this window', !!await until(() => tabs.activeId() === menuSettings.id && tabs.currentSpace() === menuSettings.space) && settingsTabs().length === 1);
+  tabs.close(menuSettings.id); tabs.activate(menuTab);
+  await S(`document.querySelector('#profile').click(); true`);
+  await until(() => visible('#profileMenu'));
+  await S(`document.querySelector('#profileMenu [data-act="manage"] button').click(); true`);
+  const managed = tabs.activeId(); await loaded(managed);
+  check('Manage profiles still opens Settings at Profiles', !!await until(() => W(managed).executeJavaScript(`location.hash === '#profiles'`)));
+  tabs.close(managed); tabs.activate(menuTab);
 
   // isolation: cookies, history, bookmarks, settings, vault, chats, MCP approvals
   const tA = (await S(`dot.tabs.new(${JSON.stringify(BASE + '/?iso-a')})`)).id; await loaded(tA);

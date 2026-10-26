@@ -247,12 +247,13 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
            background: none; color: var(--muted); font: 11.5px var(--mono); white-space: nowrap; }
 .profile:hover, .profile[aria-expanded="true"] { color: var(--fg); border-color: var(--line-strong); }
 .pdot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
-#profileMenu { right: -1px; z-index: 4; width: 260px; max-height: min(440px, calc(100vh - 64px)); }
+/* An opaque base keeps the bar's labels from bleeding through the translucent menu colour. */
+#profileMenu { right: -1px; z-index: 4; width: 260px; max-height: min(440px, calc(100vh - 64px)); background: linear-gradient(var(--menu), var(--menu)) var(--bg); }
 #profileMenu li { position: relative; }
 #profileMenu li.sep { margin-top: 9px; }
 #profileMenu button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: 8px; background: none;
                       color: var(--fg); font: 12.5px var(--sans); text-align: left; }
-#profileMenu button:hover { background: var(--hover); }
+#profileMenu button:hover, #profileMenu button:focus-visible { background: var(--hover); }
 #profileMenu .n { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #profileMenu .s { flex: none; color: var(--muted); font: 11px var(--mono); }
 #profileMenu li.current .s { color: var(--accent); }

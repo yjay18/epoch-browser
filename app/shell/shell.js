@@ -1872,25 +1872,29 @@ function renderBadge() {
   profileBtn.title = incog.on ? 'Incognito' + (who ? ' · ' + who.name : '') : 'Profile · ' + me.name + ' · click to switch';
 }
 function renderProfileMenu() {
+  const focused = profileMenu.contains(document.activeElement) ? document.activeElement.closest('li')?.dataset : null;
   const item = (data, cls, ...kids) => {
     const li = el('li', cls), b = el('button'); b.type = 'button'; b.append(...kids); li.append(b);
     Object.assign(li.dataset, data);
     return li;
   };
-  // incognito: the AI switch for this window and the way back to its profile; nothing that creates or changes a profile
+  const settings = item({ act: 'settings' }, '', el('span', 'n', 'Settings'));
+  let rows;
+  // incognito: the AI switch and the way back to its profile, including its normal settings
   if (incog.on) {
     const ai = item({ act: 'ai' }, '', el('span', 'n', 'AI in this window'), el('i', 'mswitch'));
     ai.firstChild.setAttribute('role', 'switch'); ai.firstChild.setAttribute('aria-checked', String(incog.ai));
     const back = incog.parent ? [item({ id: incog.parent.id }, 'sep', paint(el('i', 'pdot'), incog.parent.color), el('span', 'n', 'Open ' + incog.parent.name))] : [];
-    return profileMenu.replaceChildren(ai, ...back);
-  }
-  profileMenu.replaceChildren(...profiles.map(p => {
+    rows = [ai, ...back, settings];
+  } else rows = [...profiles.map(p => {
     const li = item({ id: p.id }, p.current ? 'current' : '', paint(el('i', 'pdot'), p.color), el('span', 'n', p.name),
       el('span', 's', p.current ? 'This window' : p.locked ? 'Locked' : p.open ? 'Open' : ''));
     if (p.current) li.setAttribute('aria-current', 'true');
     return li;
   }), item({ act: 'incognito' }, 'sep', el('span', 'n', 'New incognito window')),
-  item({ act: 'new' }, 'sep', el('span', 'n', 'New profile')), item({ act: 'manage' }, '', el('span', 'n', 'Manage profiles…')));
+  item({ act: 'new' }, '', el('span', 'n', 'New profile')), item({ act: 'manage' }, '', el('span', 'n', 'Manage profiles…')), settings];
+  profileMenu.replaceChildren(...rows);
+  if (focused) rows.find(li => li.dataset.id === focused.id && li.dataset.act === focused.act)?.firstChild.focus();
 }
 function openProfileMenu() {
   closeSuggest(); closeStartPanel(); closeTabSearch();
@@ -1905,6 +1909,12 @@ function closeProfileMenu() {
   if (had) profileBtn.focus();
 }
 profileBtn.onclick = () => (profileMenu.hidden ? openProfileMenu() : closeProfileMenu());
+profileMenu.addEventListener('keydown', e => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  e.preventDefault();
+  const items = [...profileMenu.querySelectorAll('button')], i = items.indexOf(document.activeElement);
+  items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+});
 profileMenu.addEventListener('click', async e => {
   const li = e.target.closest('li'); if (!li) return;
   const { id, act } = li.dataset;
@@ -1915,6 +1925,7 @@ profileMenu.addEventListener('click', async e => {
     return echo(incog.ai ? '✓ AI on in this window' : '✓ AI off in this window');
   }
   closeProfileMenu();
+  if (act === 'settings') return openSettings();
   if (act === 'manage') return openSettings('profiles');
   if (act === 'incognito') return opener(() => dot.incognito.open())();
   const r = await call(id ? dot.profiles.open(id) : dot.profiles.create({}));   // create also opens its window

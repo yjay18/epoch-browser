@@ -840,10 +840,11 @@ function createManager(o) {
     return withTab(id, (wc, t) => { const err = errorOf(wc.getURL()); if (err && isAllowedUrl(err.url)) load(t, err.url); else wc.reload(); });
   }
 
-  /** The named internal tab of the current space (activated), else a new one. @returns {number} id */
+  /** Activate the named internal tab (settings in any space of this window), else create one. @returns {number} id */
   function openInternal(name) {
     if (!Object.hasOwn(INTERNAL, name)) throw new Error('unknown internal page');
-    const t = inSpace(current).find(x => x.internal === name);
+    const t = inSpace(current).find(x => x.internal === name)
+      || (name === 'settings' && [...tabs.values()].find(x => x.internal === name && alive(x)));
     if (t) { activate(t.id); return t.id; }
     return create({ url: INTERNAL[name].url });
   }
@@ -1443,6 +1444,13 @@ if (require.main === module) {
   const ev = { sender: swc, senderFrame: swc.mainFrame };
   assert.ok(A.isInternalSender(ev, 'settings') && !B.isInternalSender(ev, 'settings') && isSettingsSender(ev) && !isInternalSender(ev, 'chat'));
   assert.deepStrictEqual(A.settingsContents(), [swc]); assert.deepStrictEqual(B.settingsContents(), []);
+  A.setSpace('home');
+  assert.strictEqual(A.openSettings(), sid, 'settings in another space of this window is reused');
+  assert.strictEqual(A.currentSpace(), 'sx1'); assert.strictEqual(A.activeId(), sid);
+  const A3 = createManager({ ...base, profile: PA, spaces: mkSpaces(['home'], 'a3-'), onChange() {} });
+  const otherSettings = A3.openSettings();
+  assert.notStrictEqual(otherSettings, sid, 'another window of the same profile gets its own settings');
+  A3.dispose();
   // deprecated module-level calls: a tab id goes to its own window; the rest to the focused (else first) window
   assert.strictEqual(module.exports.spaceOf(b1), 'home'); assert.strictEqual(module.exports.wcOf(a2), A.wcOf(a2));
   assert.strictEqual(module.exports.activeId(), A.activeId());

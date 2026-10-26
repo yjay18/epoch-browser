@@ -358,6 +358,10 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await S(`document.querySelector('#profile').click(); true`);
     await until('#profileMenu', () => S(`!document.querySelector('#profileMenu').hidden && document.querySelectorAll('#profileMenu li[data-id]').length === 2`));
     await overlay(true);
+    await until('Settings in the profile menu', () => S(`document.querySelector('#profileMenu li:last-child[data-act="settings"] button')?.textContent === 'Settings'`));
+    await until('only the profile name and This window', () => S(`(b => b.children.length === 3 && b.children[1].textContent === ${JSON.stringify(profile.name)} && b.children[2].textContent === 'This window')(document.querySelector('#profileMenu li.current button'))`));
+    press('Up');
+    await until('keyboard focus on Settings', () => S(`document.activeElement.closest('#profileMenu li')?.dataset.act === 'settings'`));
     await sleep(SETTLE_MS);
     await shoot(p + '20-profile-menu');
     press('Escape'); await gone('#profileMenu'); await overlay(false);

@@ -421,7 +421,7 @@ async function main() {
   r = await SW.executeJavaScript(`dotInternal.settings.set('search', { engine: 'duckduckgo', custom: '' })`);
   check('engine back to DuckDuckGo', r.ok && tabs.normalizeInput('dot art').url.startsWith('https://duckduckgo.com/'), r);
   check('settings.json is the profile\'s own, owner-only', (fs.statSync(path.join(pdir, 'settings.json')).mode & 0o777) === 0o600 && !fs.existsSync(path.join(userData, 'settings.json')));
-  r = await S(`dot.settings.open()`); check('one settings tab per space', r.ok && r.id === setId, r);
+  r = await S(`dot.settings.open()`); check('settings reuses the open tab in this window', r.ok && r.id === setId, r);
   check('the agent never gets a settings page handle', tabs.pageFor(setId) === null);
   r = await S(`dot.nav.go(${JSON.stringify(BASE + '/next')})`);
   const N = await until(() => { const a = stateOf(tabs.activeId()); return a && a.url === BASE + '/next' && !a.internal && !a.loading && W(a.id).getURL() && a.id; });
