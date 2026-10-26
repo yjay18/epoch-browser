@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, seven pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1 and six pass-6 scenes (81 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6 and three pass-FS scenes (84 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -84,7 +84,7 @@ function composite(s, t, W, H, y0, layers = [], shellOffset = { x0: 0, y0: 0 }, 
 }
 
 /** @returns {Promise<{scale:number, files:string[]}>} rejects on any failure */
-async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent, barH, dir, prompt, setDock, dockView, profile, importKeys }) {
+async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent, barH, dir, prompt, setDock, dockView, profile, importKeys, toggleFullScreen }) {
   fs.mkdirSync(dir, { recursive: true });
   const swc = shellView.webContents;
   // The window is never focused, so :focus styles would be missing from every shot; Puppeteer uses the same switch.
@@ -165,6 +165,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       ti=nativeImage.createFromBuffer(Buffer.from(capture.data,'base64'));
     }
     const s = pixels(si);
+    if (!SV.getVisible()) s.buf.fill(0); // pass FS: a page in full screen hides the bar
     scale = s.w / SV.getBounds().width;
     // a surfaced ghost (pass 4.5) renders at 1x in test modes: bring the tab image to the window's device pixels
     const tb = tab.getBounds(), want = Math.round(tb.width * scale);
@@ -683,6 +684,39 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  /** Pass-FS scenes (27), first size only: a video in a page's full screen (no bar at all), then macOS full screen (faked:
+   *  a test window never goes full screen) with the bar waiting at its edge and revealed over the page. */
+  async function passFS(p, web) {
+    const W = require('./profiles').windowOf(profile), settled = what => until(what, () => W.fsTarget == null);
+    let V = null;
+    try {
+      V = tabs.create({ url: url + 'd1/video' });
+      await until('a playing video', () => tabs.list().tabs.find(t => t.id === V)?.video === true, 15000);
+      tabs.wcOf(V).executeJavaScript(`document.getElementById('v').requestFullscreen()`, true).catch(() => {});
+      await until('the page in full screen', async () => tabs.fullscreenId() === V && !shellView.getVisible() && await tabs.wcOf(V).executeJavaScript('!!document.fullscreenElement'));
+      await settled('the window in full screen'); await sleep(800);
+      await shoot(p + '77-page-fullscreen');
+      tabs.wcOf(V).executeJavaScript('document.exitFullscreen()').catch(() => {});
+      await until('the page out of full screen', () => tabs.fullscreenId() == null && shellView.getVisible()); await settled('the window back');
+      tabs.close(V); V = tabs.create({ url: url + 'd1/read' });
+      await until('the reading page', () => !tabs.wcOf(V).isLoading() && !!tabs.wcOf(V).getURL());
+      await S('document.activeElement?.blur(); dot.ui.revealBar(false); true'); // the earlier scenes focused the bar (focus is emulated here)
+      toggleFullScreen(); await settled('macOS full screen');
+      await until('the bar at its edge', () => shellView.getBounds().height === 4 && S(`document.documentElement.classList.contains('bar-hidden')`));
+      await sleep(SETTLE_MS);
+      await shoot(p + '78-window-fullscreen');
+      await S('dot.ui.revealBar(true)');
+      await until('the bar over the page', () => shellView.getBounds().height === barH && S(`!document.documentElement.classList.contains('bar-hidden')`));
+      await sleep(SETTLE_MS);
+      await shoot(p + '79-window-fullscreen-bar');
+      await S('dot.ui.revealBar(false)');
+    } finally {
+      if (W.winFs || W.fsTarget) { toggleFullScreen(); await settled('macOS full screen to end').catch(() => {}); }
+      if (V != null) { try { tabs.close(V); } catch {} }
+      tabs.activate(web);
+    }
+  }
+
   /** Pass-6 scenes (front screen first), first size only: the chat's live step line with the bar's working line, the
    * owner taking the wheel by using the tab (Paused · you're driving, Hand back in chat and bar), the Take over menu, a
    * background task with Watch and its ghost card's live thumbnail, the agent asking "Work in background tabs?", and the
@@ -1061,7 +1095,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passFS(p, web); }
       tabs.close(web);
     }
     return { scale, files };

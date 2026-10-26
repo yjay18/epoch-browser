@@ -107,7 +107,8 @@ module.exports = async h => {
     // ============ an empty bar: the most visited sites ============
     await S('newTab(); true');
     blank = await until(() => { const t = tabs.list().tabs.find(x => x.id === tabs.activeId()); return t && t.id !== web && t.id !== other && t.id; });
-    b = await barUntil(x => x.focused && x.rows.length > 0);
+    // the new tab takes focus from the bar, then the bar takes it back, empty: wait for that list, not the one typed before
+    b = await barUntil(x => x.focused && x.value === '' && x.rows.length > 0 && x.rows.every(r => r.kind === 'history'));
     check('5e focusing an empty bar shows the most visited sites, one per site', b.value === '' && b.rows.length > 0 && b.rows.length <= 8 && b.rows.every(r => r.kind === 'history')
       && new Set(b.rows.map(r => r.u.split('/')[0])).size === b.rows.length && b.rows[0].u.startsWith(host), b.rows);
     await leave();

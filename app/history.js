@@ -95,11 +95,12 @@ function formFor(url, typed, hostOnly) {
 }
 
 /**
- * One profile's history (17.2): <c.userData>/history.json, or memory only without a folder.
+ * One profile's history (17.2): <c.userData>/history.json, or memory only without a folder. c.clock: () => ms (tests).
  * @typedef {{url:string, title:string, last:number, count:number, space:string}} Entry  (space: the space id)
  */
 function create(c = {}) {
   const P = c.profile || null;
+  const clock = typeof c.clock === 'function' ? c.clock : Date.now; // the self-check freezes time: frecency decays by the millisecond
   const file = c.userData ? path.join(c.userData, 'history.json') : null;
   /** @type {Map<string, Entry>} space + '\n' + url -> entry; Map order = least recent first */
   const entries = new Map();
@@ -136,7 +137,7 @@ function create(c = {}) {
   }
 
   /** The bar is about to navigate this tab (nav:go): its next page counts as typed. */
-  function markTyped(tabId) { typedTabs.set(tabId, Date.now()); }
+  function markTyped(tabId) { typedTabs.set(tabId, clock()); }
 
   /** A main-frame visit (tabs.js onVisit). Only http(s) URLs are kept; an in-page visit counts only when the URL (no hash) changed. */
   function add({ tabId, space, url, title: t, inPage } = {}) {
@@ -147,7 +148,7 @@ function create(c = {}) {
     if (inPage && lastByTab.get(tabId) === u) return;
     lastByTab.set(tabId, u);
     const k = keyOf(space, u), e = entries.get(k) || { url: u, title: '', last: 0, count: 0, space, f: 0 };
-    const now = Date.now();
+    const now = clock();
     entries.delete(k); // re-insert: the Map stays ordered least recent first
     e.f = round(decay(e.f, now - e.last) + (at !== undefined && now - at < TYPED_WINDOW ? TYPED : LINK));
     e.count++;
@@ -169,7 +170,7 @@ function create(c = {}) {
     for (const h of Array.isArray(list) ? list : []) {
       const u = clean(h && h.url);
       if (!u || keyIn(u)) { skipped++; continue; }
-      const last = Number.isFinite(h.last) && h.last > 0 ? Math.min(h.last, Date.now()) : Date.now();
+      const last = Number.isFinite(h.last) && h.last > 0 ? Math.min(h.last, clock()) : clock();
       const count = Number.isInteger(h.count) && h.count > 0 ? Math.min(h.count, 1e6) : 1;
       const k = keyOf(space, u), e = entries.get(k);
       if (e) {
@@ -200,7 +201,7 @@ function create(c = {}) {
    * marks: the space's bookmarks [{url, title, at}]. @returns {{top: object[], complete: object|null}}
    */
   function rank(text, { space, marks = [], limit = KEEP } = {}) {
-    const q = queryOf(text), now = Date.now(), top = [], byUrl = new Map();
+    const q = queryOf(text), now = clock(), top = [], byUrl = new Map();
     for (const b of marks) if (b && typeof b.url === 'string') byUrl.set(b.url, b);
     const typed = q.lead ? q.words[0] : null, hostOnly = typed !== null && !/[/?#]/.test(noScheme(typed));
     const hosts = new Map(); // completing a host: host -> {score, best, root, form}
@@ -259,7 +260,7 @@ function create(c = {}) {
 
   /** The empty bar's quick picks: the space's most frecent sites, each as its home page when visited, else its best page. */
   function topSites({ space, marks = [] } = {}) {
-    const now = Date.now(), marked = new Set(marks.map(b => b && b.url)), hosts = new Map();
+    const now = clock(), marked = new Set(marks.map(b => b && b.url)), hosts = new Map();
     for (const e of entries.values()) {
       if (e.space !== space) continue;
       const fr = frOf(e, now, marked.has(e.url)), { host, home } = indexOf(e), h = hosts.get(host) || { score: 0, best: null, root: null };
@@ -300,7 +301,7 @@ function create(c = {}) {
       else if (n.url === searchUrl) push({ kind: 'search', title: `Search “${s}”`, url: n.url });
       else push({ kind: 'url', title: n.url, url: n.url });
     }
-    const q = queryOf(s), now = Date.now();
+    const q = queryOf(s), now = clock();
     const frUrl = url => { const e = entries.get(keyOf(space, clean(url) || '')); return e ? frOf(e, now) : 0; };
     open.filter(t => t && t.id !== active && typeof t.url === 'string')
       .map(t => ({ t, tier: tierOf(noScheme(t.url).toLowerCase() + ' ' + String(t.title).toLowerCase(), q), fr: frUrl(t.url), last: 0 }))
@@ -486,10 +487,13 @@ if (require.main === module) {
     clear();
     // frecency, matching, completion, grouping, tabs, bookmarks, quick picks (pass 5e; a memory-only instance)
     {
-      const R = create({}), sp = { space: 'home' }, at = (r, i = 0) => r[i] && r[i].url, urls = r => r.map(x => x.url);
+      // a frozen clock: every visit of the block happens at the same instant, so each frecency below is exact (with the wall
+      // clock, visits a millisecond apart decay differently and near-equal sites swapped places now and then)
+      let T = Date.UTC(2026, 9, 1, 12);
+      const R = create({ clock: () => T }), sp = { space: 'home' }, at = (r, i = 0) => r[i] && r[i].url, urls = r => r.map(x => x.url);
       const visit = (url, n = 1, typed = false) => { for (let i = 0; i < n; i++) { if (typed) R.markTyped(7); R.add({ tabId: 7, space: 'home', url, title: '' }); } };
       visit('https://alpha.test/page', 3); visit('https://beta.test/page', 1); visit('https://gamma.test/page', 1, true);
-      R.importMany([{ url: 'https://delta.test/page', title: 'Delta', count: 10, last: Date.now() - 120 * DAY }], 'home');
+      R.importMany([{ url: 'https://delta.test/page', title: 'Delta', count: 10, last: T - 120 * DAY }], 'home');
       const pages = () => urls(R.suggest('page', sp).filter(x => x.kind !== 'search'));
       assert.deepStrictEqual(pages(), ['https://gamma.test/page', 'https://alpha.test/page', 'https://beta.test/page', 'https://delta.test/page'],
         'typed beats clicked, more visits beat fewer, 10 visits four months ago fade below 1 today');
@@ -523,8 +527,9 @@ if (require.main === module) {
       gv('https://few.test/a', 1);
       const g = urls(G.suggest('a', sp).filter(x => x.kind === 'history'));
       assert.strictEqual(g.length, 7); assert.strictEqual(g[3], 'https://few.test/a', 'the fourth row goes to another site'); assert.ok(g.slice(4).every(u => u.startsWith('https://many.test/')), 'then the rest');
-      // quick picks for the empty bar: the most frecent sites, their home page when visited, one row per site
-      visit('https://alpha.test/', 1);
+      // quick picks for the empty bar: the most frecent sites, their home page when visited, one row per site. A day later:
+      // alpha's page (3) and gamma's typed visit (4) have faded a little, so alpha's site (3 + today's 1) passes gamma only as a site
+      T += DAY; visit('https://alpha.test/', 1);
       const tops = R.suggest('', sp);
       assert.deepStrictEqual(tops.slice(0, 2).map(x => x.url), ['https://x.test/mypage', 'https://alpha.test/'], 'by site, the home page when known');
       assert.ok(tops.length <= 8 && new Set(tops.map(x => new URL(x.url).host)).size === tops.length && tops.every(x => x.kind === 'history'));

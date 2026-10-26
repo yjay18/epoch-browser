@@ -4145,3 +4145,56 @@ Keep these tabs. Earlier ghost-path e2e checks now pass `background`. `shot.js` 
 - **The bar**: `#pip` and the shield sit in the field, the working line, Watch and Take over after it; the Take over menu
   and the shield menu close each other, and Esc closes the shield first. While a task is paused `#pip` hides with the
   other badges.
+
+## 27. Full screen (pass FS; overrides 14.0's shortcut list and 19.5 where they differ)
+
+A page's full screen (HTML5 `requestFullscreen`) and macOS full screen. No new dependency or channel; the one new
+accelerator is macOS's own ⌃⌘F on View › **Enter full screen** / **Exit full screen** (the label follows the focused
+window). Protected root files unchanged.
+
+### 27.1 A page's full screen
+
+- Every web tab, pop-up and ghost view gets `disableHtmlFullscreenWindowResize: true` (`tabs.PAGE_FS`): Chromium never
+  resizes the window itself. `tabs.js` wires `enter-html-full-screen` / `leave-html-full-screen` to the option
+  `onFullscreen(tabId, on)`; main answers with `m.setFullscreen(id | null)`: that tab's view fills the whole content
+  area and is re-added on top (above the bar, rail, chat panel, ghosts, transitions), every other tab hides without
+  `onDeactivate` (no auto PiP), `visibleIds()` is `[id]`, the split's divider hides and `split:update` sends `null`.
+  `null` restores the tab's place in the view stack and raises the shell. A tab not on screen is refused (main sends it
+  the exit snippet). `m.fullscreenId()`.
+- `activate` of another tab, `close`, `detach` and `replaceView` of the full-screen tab call `onFullscreenEnd` first
+  (main ends it: layout back at once, then the constant snippet `document.fullscreenElement && void
+  document.exitFullscreen()` in isolated world **1008**). Navigation and a crashed renderer end it through Chromium.
+- Main (`pageFullscreen`): the shell, rail and dock hide (`layout`); macOS full screen is entered when it was not on
+  or requested (`W.fsOwned`) and left again when the page leaves; `takeover.pauseTab(id, P)` pauses a running Dot task
+  that uses that tab (`why: 'owner'`, as owner input); `pip.fullscreen(P, id)` runs pip's `fs` op, which exits PiP only
+  for a video that is the full-screen element or inside it (here or up through same-origin frames).
+- Ends it first: `focusShell` (⌘L, ⌘F, ⌘T), an agent confirm (`agent:confirm`), `prompt` of an `URGENT` kind
+  (`action`, `cap`, `steps`, `takeover`). Other cards wait; `startPromptClock` does not start a non-urgent head card's
+  timeout while a page is in full screen. `raiseShell` keeps the full-screen view on top.
+- Esc: Chromium's exclusive-access handling takes it and ends the full screen before any `before-input-event`, as in
+  Chrome; the page hears `fullscreenchange` (no keydown). Dot never intercepts it.
+
+### 27.2 macOS full screen
+
+- `W.winFs` follows the window's `enter-full-screen` / `leave-full-screen`; `W.fsTarget` is what Dot last asked
+  (`setWinFs`), so a leave that Dot did not ask for during a page's full screen ends the page's too, and a quick
+  re-entry is not mistaken for one. Tests (`--smoke`, `--shot`, e2e) never call `setFullScreen`: `setWinFs` emits the
+  window's own events, and test windows are created `fullscreenable: false`.
+- Settings key `fullscreen: { hideBar: boolean = true }` (Settings › Browsing › **Hide bar in full screen**; an
+  incognito window follows its parent's). When on, in macOS full screen (no page in full screen) the bar and the
+  vertical tabs' rail float over the page (the content frame is the whole window, `setFrame({barHeight: 0, left: 0})`)
+  and wait as invisible 4 px edges (`:root.fs-hide.bar-hidden .bar { visibility: hidden }`); the bar's edge, the rail's
+  left edge (`ui:bar-reveal {open, from: 'rail'}`), ⌘L, an open overlay or any card reveal them. A running `/do` run
+  does not hold them open there (it does under plain auto-hide). Off: the bar stays, as in Chrome.
+- In macOS full screen the window buttons are left to macOS (never hidden or moved; they show in its menu-bar strip)
+  and `:root.win-fs` drops the bar's room for them. `layout:update` adds `fullscreenHide` and `fullscreen` and now also
+  reaches the rail.
+
+### 27.3 Verification
+
+`node tabs.js` (whole-window bounds, the stack, a split side hidden without `onDeactivate`, refusal off screen, a tab
+switch and a close ending it), `node pip.js` (the `fs` op), `node takeover.js` (`pauseTab`), `node settings-store.js`
+(the key). `test/e2eFS.js` (after `e2e6`) drives Chromium's real page full screen; its player tab is an offscreen view
+adopted as a tab (as a surfaced ghost is in tests) so its document really leaves full screen in a hidden window.
+`shot.js` adds `77-page-fullscreen`, `78-window-fullscreen`, `79-window-fullscreen-bar` (84 PNGs); `shoot` leaves out a
+hidden bar. Not verifiable here: real macOS full screen, its animation and menu-bar strip over the bar.

@@ -198,13 +198,18 @@ async function iconOf(wc, url) {
  *          onClosed?:(c:{url:string,space:string})=>void,
  *          onInput?:(tabId:number,input:{type:string,modifiers?:string[]})=>void,
  *          onWebContents?:(tabId:number,wc:object)=>void, onDeactivate?:(tabId:number)=>void,
- *          blockingOf?:(url:string)=>boolean, onSplit?:(state:object|null)=>void }} ManagerOptions
+ *          blockingOf?:(url:string)=>boolean, onSplit?:(state:object|null)=>void,
+ *          onFullscreen?:(tabId:number,on:boolean)=>void, onFullscreenEnd?:(tabId:number)=>void }} ManagerOptions
  * Pass D1 (ARCHITECTURE.md 25.2): onWebContents runs whenever a tab's WebContents is wired (pip, blocker); onDeactivate
  * when a tab stops being visible, before its view hides (pip); blockingOf fills TabState.blocking; onSplit sends split:update.
+ * Full screen (pass FS, ARCHITECTURE.md 27): onFullscreen hears a page enter or leave full screen (enter/leave-html-full-screen);
+ * onFullscreenEnd asks main to end it before a tab switch, a close or a renderer swap takes that page off the screen.
  */
 const META_KEYS = ['video', 'pip']; // pass D1: the event-driven TabState fields m.setMeta may set (booleans)
 /** Extra webPreferences for web tabs and pop-ups (print.js: the PDF viewer). The security ones are applied after it. */
 const tabPrefs = () => { try { return require('./print').TAB_PREFS || {}; } catch { return {}; } };
+/** pass FS: a page's full screen never resizes the window by itself; main lays the window out (and fakes macOS full screen in tests). */
+const PAGE_FS = Object.freeze({ disableHtmlFullscreenWindowResize: true });
 const managers = new Set(); // every open window's TabManager, in creation order
 let nextId = 1;             // tab ids stay unique across all windows
 
@@ -295,10 +300,13 @@ function createManager(o) {
     return { x: insetLeft, y: bottomBar ? 0 : opts.barHeight, width: Math.max(0, width - insetRight - insetLeft), height: Math.max(0, height - opts.barHeight) };
   }
   /** A tab fills the frame, or its pane of a split (25.5). */
-  function place(t) { const s = pairs.get(t.id); t.view.setBounds(s ? panes(s)[s.left === t.id ? 'left' : 'right'] : frame()); }
+  function place(t) {
+    if (t.id === fsId) { const [width, height] = opts.win.getContentSize(); return t.view.setBounds({ x: 0, y: 0, width, height }); } // the whole window
+    const s = pairs.get(t.id); t.view.setBounds(s ? panes(s)[s.left === t.id ? 'left' : 'right'] : frame());
+  }
   /** The bar's height (89, or 117 with the bookmarks bar) and the side panel's width; call layout() after. */
   function setFrame({ barHeight, right, left, bottom } = {}) {
-    if (Number.isInteger(barHeight) && barHeight > 0) opts.barHeight = barHeight;
+    if (Number.isInteger(barHeight) && barHeight >= 0) opts.barHeight = barHeight; // 0: the bar floats over the page (full screen)
     if (Number.isInteger(right) && right >= 0) insetRight = right;
     if (Number.isInteger(left) && left >= 0) insetLeft = left;
     if (typeof bottom === 'boolean') bottomBar = bottom;
@@ -389,6 +397,9 @@ function createManager(o) {
       if (opts.onInput) opts.onInput(t.id, i); // the owner clicked, scrolled or typed here: an agent working in this tab pauses (takeover)
     });
     on('focus', () => focusSide(t)); // pass D1 (25.5): a click or key in the other side of a split makes it the focused one
+    // pass FS: the page asked for full screen (a video's button, F on a player) or left it (Esc, its own button, a navigation, a crash)
+    on('enter-html-full-screen', () => { if (opts.onFullscreen && tabs.get(t.id) === t) opts.onFullscreen(t.id, true); });
+    on('leave-html-full-screen', () => { if (opts.onFullscreen && tabs.get(t.id) === t) opts.onFullscreen(t.id, false); });
     // window.open and target=_blank: a real tab that keeps its opener (sign-in and payment pop-ups need it), at most one
     // per click or key press in the page, in the opener's space. Never from internal pages, never to settings or a file.
     wc.setWindowOpenHandler(({ url, disposition }) => {
@@ -397,7 +408,7 @@ function createManager(o) {
       t.gestureAt = 0;
       return {
         action: 'allow', outlivesOpener: true,
-        overrideBrowserWindowOptions: { webPreferences: { ...tabPrefs(), sandbox: true, contextIsolation: true, nodeIntegration: false } },
+        overrideBrowserWindowOptions: { webPreferences: { ...tabPrefs(), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } },
         // o.webContents is the new page that keeps window.opener; it is absent for noopener, then the tab loads url itself
         createWindow: o => tabs.get(create({ url: blank ? 'about:blank' : url, activate: disposition !== 'background-tab', space: t.space, webContents: o.webContents, opener: t.id })).view.webContents
       };
@@ -427,7 +438,7 @@ function createManager(o) {
     const internal = internalOf(url); // 'settings'|'chat'|'import'|'ghosts'|null
     const open = internal && inSpace(space).find(x => x.internal === internal); // one of each internal page per space (⌘⇧T, tabs:new)
     if (open) { if (act || active == null) activate(open.id); return open.id; }
-    const prefs = { ...opts.viewPrefs, ...(internal ? {} : tabPrefs()), sandbox: true, contextIsolation: true, nodeIntegration: false };
+    const prefs = { ...opts.viewPrefs, ...(internal ? {} : tabPrefs()), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS };
     if (internal) prefs.preload = INTERNAL[internal].preload;
     else if (sp.sessionFor) prefs.session = sp.sessionFor(space);
     if (internal && opts.profile && opts.profile.incognito) prefs.session = require('./incognito').uiSession(opts.profile); // 25.4: never the saved default session
@@ -457,13 +468,14 @@ function createManager(o) {
   }
 
   function replaceView(t, url, {history=null,fallback=false}={}) {
+    if (fsId === t.id) endFs(); // its page leaves the screen with its renderer
     const old = t.view, wc = old.webContents;
     for (const [ev, fn] of t.listeners || []) wc.removeListener(ev, fn);
     opts.win.contentView.removeChildView(old);
     if (t.plugin) t.plugin.close(); else if (!wc.isDestroyed()) wc.close();
     const home = isHomeUrl(url), plugin = !fallback && home && opts.profile && require('./plugins').isInitialized() ? require('./plugin-host').background(opts.profile, opts.viewPrefs) : null;
     t.plugin = plugin; t.backgroundId = plugin?.id || null;
-    t.view = plugin ? plugin.view : new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, ...tabPrefs(), session: sp.sessionFor(t.space), sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    t.view = plugin ? plugin.view : new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, ...tabPrefs(), session: sp.sessionFor(t.space), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } });
     require('./profiles').tag(t.view.webContents, opts.profile);
     wire(t); opts.win.contentView.addChildView(t.view); place(t); t.view.setVisible(visibleIds().includes(t.id)); opts.raiseShell();
     t.lazy=false;t.pending=url;
@@ -484,6 +496,7 @@ function createManager(o) {
   function close(id, { quiet = false } = {}) { // quiet: a tab Dot opened for itself, not one ⌘⇧T should bring back
     const t = tabs.get(id);
     if (!t) return false;
+    if (fsId === id) endFs();
     if (!quiet && opts.onClosed && alive(t)) { try { opts.onClosed({ url: stateOf(t).url, space: t.space }); } catch {} }
     const was = visibleIds(), s = dropPair(id); // a split side closing: the other side fills the frame (25.5)
     const sib = inSpace(t.space), i = sib.indexOf(t);
@@ -507,6 +520,7 @@ function createManager(o) {
   function detach(id) {
     const t = tabs.get(id);
     if (!t || t.internal || !alive(t)) return null;
+    if (fsId === id) endFs();
     const was = visibleIds(), s = dropPair(id), sib = inSpace(t.space), i = sib.indexOf(t), wc = t.view.webContents;
     tabs.delete(id);
     if (lastActive.get(t.space) === id) lastActive.delete(t.space);
@@ -528,6 +542,7 @@ function createManager(o) {
   function activate(id) {
     const t = tabs.get(id);
     if (!t) return false;
+    if (fsId != null && id !== fsId) endFs(); // a tab switch while a page is in full screen leaves it first, as in Chrome
     const previous = current, wasVisible = visibleIds();
     active = id;
     current = t.space;
@@ -542,7 +557,7 @@ function createManager(o) {
     return true;
   }
   /** The tabs on screen: the active one, plus its split partner (25.5). */
-  function visibleIds() { const s = shownPair(); return s ? [s.left, s.right] : active == null ? [] : [active]; }
+  function visibleIds() { if (fsId != null) return [fsId]; const s = shownPair(); return s ? [s.left, s.right] : active == null ? [] : [active]; }
   /** Shows exactly visibleIds() (a restored tab loads when first shown); tabs that stop showing hear it first. */
   function showOnly(wasVisible) {
     const shown = visibleIds();
@@ -563,10 +578,30 @@ function createManager(o) {
     return true;
   }
 
+  /**
+   * pass FS (ARCHITECTURE.md 27): id's page is in full screen: its view fills the whole window above every other view, and
+   * every other tab (a split's other side too) hides without onDeactivate, so nothing pops out. null puts the layout back.
+   * @returns {boolean} false for a tab that is not on screen
+   */
+  function setFullscreen(id) {
+    if (id != null && (!tabs.has(id) || !alive(tabs.get(id)) || !visibleIds().includes(id))) return false;
+    const was = fsId != null ? tabs.get(fsId) : null, kids = opts.win.contentView.children || [];
+    if (id != null && fsId == null) fsAt = kids.indexOf(tabs.get(id).view);
+    fsId = id ?? null;
+    for (const t of tabs.values()) { place(t); t.view.setVisible(visibleIds().includes(t.id)); }
+    syncSplit();
+    if (fsId != null) opts.win.contentView.addChildView(tabs.get(fsId).view); // above the bar, the rail, the chat panel, ghosts and transitions
+    else if (was) { if (fsAt >= 0) opts.win.contentView.addChildView(was.view, fsAt); opts.raiseShell(); }
+    return true;
+  }
+  /** Main ends the full screen (its layout, then the page); without main's hook only the layout comes back. */
+  function endFs() { const f = fsId; if (opts.onFullscreenEnd) { try { opts.onFullscreenEnd(f); } catch {} } if (fsId === f) setFullscreen(null); }
+
   // ---- split view (pass D1, ARCHITECTURE.md 25.5): two tabs of one space side by side; `active` is the focused side ----
   const SPLIT_GAP = 6, MIN_PANE = 240;
   const pairs = new Map(); // tab id -> its pair {left, right, ratio}; both members map to the same object
   let splitter = null, dragging = false, lastSplit = 'null', seen = 0;
+  let fsId = null, fsAt = -1; // pass FS: the tab whose page is in full screen, and where its view sat among the window's views
   /** 0.2–0.8, and neither pane under 240 px of `avail` when that fits (else the middle). */
   const clampRatio = (r, avail) => {
     const lo = Math.max(0.2, MIN_PANE / avail), hi = Math.min(0.8, 1 - MIN_PANE / avail);
@@ -579,7 +614,7 @@ function createManager(o) {
     return { left: { ...f, width: lw }, gap: { ...f, x: f.x + lw, width: gap }, right: { ...f, x: f.x + lw + gap, width: a - lw } };
   }
   /** The split on screen: the active tab's pair, if it has one. */
-  const shownPair = () => (active != null && pairs.get(active)) || null;
+  const shownPair = () => (fsId == null && active != null && pairs.get(active)) || null; // a page in full screen hides its split
   /** Ends the pair holding id (both tabs stay, each placed to fill the frame). @returns {object|null} the old pair */
   function dropPair(id) {
     const s = pairs.get(id);
@@ -957,7 +992,8 @@ function createManager(o) {
     settingsContents: () => internalContents('settings'), internalContents, isSettingsSender: e => isInternalSender(e, 'settings'),
     isInternalSender, homeTab, homeState, homeRun, pageFor, viewOf, detach, openerOf: id => (tabs.get(id) || {}).opener ?? null,
     refreshBackgrounds, idOf, noteBlocked, downloadStarted, owns, has: id => tabs.has(id), dispose,
-    setMeta, split, unsplit, swapSplit, setSplitRatio, splitOf, splitDrag, isSplitter, recentTab // pass D1 (25.2, 25.5)
+    setMeta, split, unsplit, swapSplit, setSplitRatio, splitOf, splitDrag, isSplitter, recentTab, // pass D1 (25.2, 25.5)
+    setFullscreen, fullscreenId: () => fsId // pass FS (27)
   };
   managers.add(m);
   return m;
@@ -1092,7 +1128,7 @@ if (require.main === module) {
   }
   require.cache[require.resolve('electron')] = { id: 'electron', filename: require.resolve('electron'), loaded: true, exports: { WebContentsView: FakeView } };
   const size = [800, 600], win = { getContentSize: () => size, contentView: { children: [],
-    addChildView(v) { this.children = this.children.filter(x => x !== v).concat(v); }, removeChildView(v) { this.children = this.children.filter(x => x !== v); } } };
+    addChildView(v, i) { const c = this.children.filter(x => x !== v); c.splice(i ?? c.length, 0, v); this.children = c; }, removeChildView(v) { this.children = this.children.filter(x => x !== v); } } };
   const mkSpaces = (ids, PA) => { const l = ids.map(id => ({ id, name: id.toUpperCase() })); return { ids: () => l.map(x => x.id), list: () => l.map(x => ({ ...x })),
     has: id => l.some(x => x.id === id), defaultId: () => l[0].id, add: id => l.push({ id, name: id }), sessionFor: id => ({ partition: PA + id }) }; };
   const PA = { id: 'default', name: 'main' }, PB = { id: 'bbbbbbbb', name: 'b' }, changes = { a: 0, b: 0 };
@@ -1247,6 +1283,32 @@ if (require.main === module) {
   assert.ok(D.detach(nw) && D.activeId() === r3 && D.splitOf(r3) === null);
   assert.deepStrictEqual([shownIds(), vw(r3).bounds], [[r3], FULL]);
   const splWc = spl.webContents; D.dispose(); assert.ok(splWc.destroyed, 'the splitter closes with its window');
+
+  // ---- page full screen (pass FS, ARCHITECTURE.md 27): the page's view fills the window over everything; tab changes end it first
+  const fsEv = { on: [], ended: [], gone: [] };
+  const E = createManager({ ...base, profile: { id: 'eeeeeeee', name: 'e' }, spaces: mkSpaces(['home'], 'e-'), onChange() {},
+    onDeactivate: id => fsEv.gone.push(id), onFullscreen: (id, on) => { fsEv.on.push([id, on]); E.setFullscreen(on ? id : null); },
+    onFullscreenEnd: id => { fsEv.ended.push(id); E.setFullscreen(null); } });
+  const evw = id => E.viewOf(id), eShown = () => E.list().tabs.filter(t => evw(t.id).visible).map(t => t.id), wkids = () => win.contentView.children;
+  const e1 = E.create({ url: 'https://one.example/' }), e2 = E.create({ url: 'https://two.example/' }), e3 = E.create({ url: 'https://three.example/' });
+  E.split(e1, e2, { focus: 'left' }); fsEv.gone.length = 0;
+  const espl = wkids().find(v => E.isSplitter(v.webContents)), atFirst = wkids().indexOf(evw(e2));
+  assert.strictEqual(E.setFullscreen(e3), false, 'a tab that is not on screen never takes it');
+  assert.ok(evw(e2).prefs.disableHtmlFullscreenWindowResize === true, 'a page never resizes the window itself');
+  evw(e2).webContents.emit('enter-html-full-screen'); // the unfocused side's video
+  assert.deepStrictEqual([fsEv.on, E.fullscreenId(), E.activeId(), eShown(), evw(e2).bounds, espl.visible, fsEv.gone],
+    [[[e2, true]], e2, e1, [e2], { x: 0, y: 0, width: 800, height: 600 }, false, []], 'the whole window, the other side hidden without onDeactivate');
+  assert.strictEqual(wkids().at(-1), evw(e2), 'above every other view');
+  size[0] = 1000; E.layout(); assert.deepStrictEqual(evw(e2).bounds, { x: 0, y: 0, width: 1000, height: 600 }, 'it follows the window'); size[0] = 800; E.layout();
+  evw(e1).webContents.emit('focus'); assert.strictEqual(E.activeId(), e1, 'the hidden side taking focus changes nothing');
+  evw(e2).webContents.emit('leave-html-full-screen');
+  assert.deepStrictEqual([E.fullscreenId(), eShown(), espl.visible, wkids().indexOf(evw(e2)), evw(e2).bounds.width], [null, [e1, e2], true, atFirst, 397], 'the split comes back as it was');
+  evw(e1).webContents.emit('enter-html-full-screen');
+  E.activate(e3); // a tab switch: the page leaves full screen first, then the usual switch (each side hears it)
+  assert.deepStrictEqual([fsEv.ended, E.fullscreenId(), eShown(), fsEv.gone.sort()], [[e1], null, [e3], [e1, e2].sort()]);
+  E.activate(e1); evw(e1).webContents.emit('enter-html-full-screen'); E.close(e1);
+  assert.deepStrictEqual([fsEv.ended, E.fullscreenId(), eShown()], [[e1, e1], null, [e2]], 'closing it ends it too');
+  E.dispose();
   delete require.cache[require.resolve('electron')];
   console.log('tabs self-check ok');
 }

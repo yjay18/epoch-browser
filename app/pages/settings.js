@@ -435,12 +435,15 @@ function wireDownloads() {
 function renderBrowsing() {
   $('pipAuto').checked = (S.settings.pip || {}).auto !== false;   // both default on (settings-store)
   $('spellOn').checked = (S.settings.spellcheck || {}).enabled !== false;
+  $('fsHideBar').checked = (S.settings.fullscreen || {}).hideBar !== false;   // pass FS: on by default
 }
 function wireBrowsing() {
   $('pipAuto').addEventListener('change', e => save('pip', { auto: e.target.checked }, 'browsing',
     e.target.checked ? '✓ playing videos pop out when you switch tabs' : '✓ videos stay in their tab'));
   $('spellOn').addEventListener('change', e => save('spellcheck', { enabled: e.target.checked }, 'browsing',
     e.target.checked ? '✓ spelling is checked in web forms' : '✓ spelling is not checked'));
+  $('fsHideBar').addEventListener('change', e => save('fullscreen', { hideBar: e.target.checked }, 'browsing',
+    e.target.checked ? '✓ the bar hides in full screen' : '✓ the bar stays in full screen'));
 }
 
 // ---------- 5. blocking ----------
@@ -1151,7 +1154,7 @@ function wireSteps() {
   });
 }
 
-const RENDER = { search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi, pip: renderBrowsing, spellcheck: renderBrowsing,
+const RENDER = { search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi, pip: renderBrowsing, spellcheck: renderBrowsing, fullscreen: renderBrowsing,
   chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, agent: renderSteps, weather: renderWeather };
 
 async function start() {

@@ -25,7 +25,8 @@ const dep = { tabs: () => require('./tabs'), settings: () => require('./settings
 
 // ---------------------------------------------------------------------------------------------
 // In-page code, sent as source text. op: probe | enter (largest capable video) | auto (largest audible playing one of at
-// least 320x180) | at (the video under x,y, else the largest) | exit. Capable: readyState >= 2, videoWidth > 0, no
+// least 320x180) | at (the video under x,y, else the largest) | exit | fs (exit for a video inside the page's full-screen
+// element: the same video went full screen, pass FS). Capable: readyState >= 2, videoWidth > 0, no
 // disablePictureInPicture, no mediaKeys (EME / DRM). Fake mode marks the video data-dot-pip="1" instead of calling the
 // PiP API, and like the real API only with a user activation. active: the owner has used this page (sticky activation).
 async function inPage(op, fake, x, y) {
@@ -48,6 +49,15 @@ async function inPage(op, fake, x, y) {
   const audible = v => shows(v) && !v.muted && v.volume > 0;     // auto PiP: a muted background video stays in the page
   const act = typeof navigator === 'object' && navigator ? navigator.userActivation : null;
   const inPip = v => (fake ? v.getAttribute(MARK) === '1' : v.getRootNode().pictureInPictureElement === v);
+  const inFs = v => { // the element in full screen is the video or holds it, here or up through same-origin frames
+    for (let n = v, d = v.ownerDocument; n && d;) {
+      const f = d.fullscreenElement;
+      if (f && (f === n || (typeof f.contains === 'function' && f.contains(n)))) return true;
+      let fe = null; try { fe = d.defaultView && d.defaultView.frameElement; } catch {}
+      n = fe; d = fe && fe.ownerDocument;
+    }
+    return false;
+  };
   const size = v => {
     const r = v.getBoundingClientRect(), w = v.ownerDocument.defaultView, W = (w && w.innerWidth) || 0, H = (w && w.innerHeight) || 0;
     if (!(r.width > 0 && r.height > 0)) return 0;
@@ -67,8 +77,8 @@ async function inPage(op, fake, x, y) {
     return null;
   };
   try {
-    if (op === 'exit') {
-      for (const v of vids) if (inPip(v)) { if (fake) v.removeAttribute(MARK); else await v.ownerDocument.exitPictureInPicture(); }
+    if (op === 'exit' || op === 'fs') {
+      for (const v of vids) if (inPip(v) && (op === 'exit' || inFs(v))) { if (fake) v.removeAttribute(MARK); else await v.ownerDocument.exitPictureInPicture(); }
     } else if (op !== 'probe') {
       const ok = vids.filter(capable);
       let v = op === 'at' ? under(document, x, y, 0) : null;
@@ -81,7 +91,7 @@ async function inPage(op, fake, x, y) {
   return { video: ok.length > 0, playing: vids.some(shows), pip: vids.some(inPip), score: best(ok)[1], playScore: best(vids.filter(audible))[1], active: !!(act && act.hasBeenActive) };
 }
 const SRC = inPage.toString();
-const OPS = new Set(['probe', 'enter', 'auto', 'at', 'exit']);
+const OPS = new Set(['probe', 'enter', 'auto', 'at', 'exit', 'fs']);
 const int = n => (Number.isInteger(n) && Math.abs(n) <= 1e5 ? n : 0);
 /** The constant snippet for op; x and y are checked integers (the click's point in CSS pixels). */
 function snippet(op, x = 0, y = 0) {
@@ -259,6 +269,16 @@ async function toggle(P, tabId) {
     return done === true ? { ok: true, pip: true } : done === 'frame' ? IN_FRAME : NOT_FOUND;
   })) || NO_TAB;
 }
+/** pass FS: tabId's page went full screen; a video of it in picture in picture comes back when it is the one in full screen. */
+function fullscreen(_P, tabId) {
+  const e = entries.get(tabId);
+  if (!e || (e.state !== 'pip' && !e.pending)) return;
+  enqueue(e, async () => {
+    if (e.state !== 'pip' || !webPage(e.wc)) return;
+    await Promise.all(runners(e.wc).map(r => call(r, snippet('fs'))));
+    settle(e, await probeAll(e));
+  }).catch(() => {});
+}
 /** The context menu's click: the video under the click (a cross-origin frame: its largest video). */
 async function fromMenu(P, tabId, p) {
   const m = mgr(P, tabId), wc = m && m.wcOf(tabId);
@@ -293,7 +313,7 @@ function register(ctx) {
   ctx.handle('pip:toggle', (_p, { profile }) => toggle(profile, dep.tabs().of(profile)?.activeId()));
 }
 
-module.exports = { WORLD, watch, leave, arrive, toggle, menuItems, register, _setFake, _fake: () => fake };
+module.exports = { WORLD, watch, leave, arrive, toggle, fullscreen, menuItems, register, _setFake, _fake: () => fake };
 
 // node pip.js : the state machine against fake WebContents, the video choice rules on a fake DOM, constant snippets.
 if (require.main === module) {
@@ -340,6 +360,11 @@ if (require.main === module) {
       r = await run(d, 'probe'); assert.ok(r.pip);
       await run(d, 'at', 10, 10); assert.deepEqual(marked([small, big, off]), [true, false, false], 'the menu: the video under the click');
       await run(d, 'exit'); assert.deepEqual(marked([small, big, off]), [false, false, false]);
+      // pass FS: full screen brings back only the video in it (or inside the element in full screen)
+      await run(d, 'enter'); await run(d, 'fs'); assert.ok(marked([big])[0], 'nothing in full screen: it stays out');
+      d.fullscreenElement = small; await run(d, 'fs'); assert.ok(marked([big])[0], 'another video in full screen: it stays out');
+      d.fullscreenElement = { contains: n => n === big }; r = await run(d, 'fs'); assert.ok(!marked([big])[0] && !r.pip, 'its player in full screen: it comes back');
+      d.fullscreenElement = null;
     }
     {
       const drm = vid({ rect: [0, 0, 1280, 720], mediaKeys: {} }), off = vid({ rect: [0, 0, 1000, 600], disablePictureInPicture: true }),
