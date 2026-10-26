@@ -241,9 +241,11 @@ module.exports = async h => {
     sp = await rect(bar, `.tab[data-id="${V}"] .aud`); await click(bar, { x: sp.cx, y: sp.cy });
     check('a click on it mutes the tab', !!await until(() => st(V).muted === true) && m.activeId() === act0 && !!await until(async () => (await spk()) === '#g-muted true Unmute tab'));
     m.wcOf(V).emit('audio-state-changed', { audible: false });
-    m.activate(H); r = await T(`run('/mute')`);
+    // "this tab" is the one the bar shows as active: wait for the bar to hear the switch (tab:active) before the command
+    const barShows = id => until(() => T(`document.querySelector('#tabs .tab[aria-selected="true"]')?.dataset.id === '${id}'`));
+    m.activate(H); await barShows(H); r = await T(`run('/mute')`);
     check('/mute on the start page says only a web page can be muted', r && r.error === 'no-page' && /only a web page/i.test(await T(`document.getElementById('echo').textContent`)), r);
-    m.activate(V); r = await T(`run('/unmute')`);
+    m.activate(V); await barShows(V); r = await T(`run('/unmute')`);
     check('/unmute acts on this tab', r && r.ok && !!await until(() => !st(V).muted), r);
 
     // ================= duplicate =================

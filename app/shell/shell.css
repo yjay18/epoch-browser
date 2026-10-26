@@ -57,17 +57,28 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 /* The strip takes the free width, then scrolls sideways; the spacer after + keeps a drag handle. */
 #tabs { position: relative; /* the drag's geometry is offsetLeft/Top within the strip */ flex: 0 999 auto; display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 #tabs::-webkit-scrollbar { display: none; }
-.tab { position: relative; flex: 0 1 auto; width: 180px; min-width: 76px; /* width, not flex-basis, so the strip's own size counts it */
+/* A long strip fades out at an end with tabs past it (after the pins in the top row); the pins never scroll out of sight */
+#tabs { scroll-padding-inline-start: var(--pins, 0px); --fade-s: #000; --fade-e: #000; }
+#tabs.more-start { --fade-s: transparent; }
+#tabs.more-end { --fade-e: transparent; }
+#tabs:is(.more-start, .more-end) { mask-image: linear-gradient(to right, #000 var(--pins, 0px), var(--fade-s) var(--pins, 0px), #000 calc(var(--pins, 0px) + 24px), #000 calc(100% - 24px), var(--fade-e)); }
+:root.rail #tabs:is(.more-start, .more-end) { mask-image: linear-gradient(to bottom, var(--fade-s), #000 24px, #000 calc(100% - 24px), var(--fade-e)); }
+.tab { container: tab / inline-size; /* a narrow tab hides parts (below) */
+       position: relative; flex: 0 1 auto; width: 180px; min-width: 76px; /* width, not flex-basis, so the strip's own size counts it */
        height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 10px;
        border-radius: 8px; border: 1px solid transparent; color: var(--muted); }
 .tab:hover { background: color-mix(in srgb, var(--fg) 3%, transparent); color: var(--soft); }
 .tab[aria-selected="true"] { color: var(--fg); background: color-mix(in srgb, var(--fg) 5.5%, transparent); border-color: var(--line); }
 .tab .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12.5px; }
 .tab .ico { width: 14px; height: 14px; flex: none; display: grid; place-items: center; }
+.tab .ico img, #tabResults img { -webkit-user-drag: none; }
 .tab .ico img { width: 14px; height: 14px; border-radius: 3px; }
 .tab .x { width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted);
           font-size: 14px; line-height: 1; opacity: 0; }
 .tab:hover .x, .tab[aria-selected="true"] .x { opacity: 1; }
+/* As in Chrome, a narrow tab shows its × only while it is the shown one, so the title keeps some room */
+@container tab (max-width: 99px) { .tab:not([aria-selected="true"]) > .x { display: none; } }
+.tab.sounding[aria-selected="true"]:not(.pinned) { min-width: 88px; } /* icon, speaker and × side by side */
 .tab .x:hover { background: var(--hover); color: var(--fg); }
 
 .row1 .grow { flex: 1 1 0; min-width: 12px; align-self: stretch; }
@@ -463,6 +474,12 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 
 /* Pinned tabs: icon only, at the start (the rail: a grid at the top); the speaker and PiP mark sit on the icon's corners */
 .tab.pinned { flex: none; width: 32px; min-width: 32px; padding: 0; gap: 0; justify-content: center; }
+/* The top row keeps its pins in sight while it scrolls: each sticks at its slot (--pin-x), opaque over the tabs going under */
+:root:not(.rail) #tabs > .tab.pinned { position: sticky; left: var(--pin-x, 0px); z-index: 1; --tint: transparent;
+  background: linear-gradient(var(--tint), var(--tint)) var(--bg); box-shadow: 0 0 0 2px var(--bg), 4px 0 0 2px var(--bg); }
+:root:not(.rail) #tabs > .tab.pinned:hover { --tint: color-mix(in srgb, var(--fg) 3%, transparent); }
+:root:not(.rail) #tabs > .tab.pinned[aria-selected="true"] { --tint: color-mix(in srgb, var(--fg) 5.5%, transparent); }
+:root:not(.rail) #tabs > .tab.pinned.dragging { --tint: color-mix(in srgb, var(--fg) 9%, transparent); z-index: 3; }
 .tab.pinned :is(.t, .x) { display: none; }
 :root.rail .tab.pinned { width: 32px; height: 32px; }
 .tab.pinned :is(.aud, .pipmark) { position: absolute; right: 1px; width: 12px; height: 12px; border-radius: 50%; background: var(--bg); }

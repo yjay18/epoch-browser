@@ -167,13 +167,45 @@ function onClosed({ url, space } = {}, P) {
   if (closed.length > MAX_CLOSED) closed.shift();
 }
 
-/** ⌘⇧T: reopen P's most recently closed tab in its space (which becomes the current one). @returns {number|null} new tab id */
+/** The tab pass (27.7): tabs closed together (Close other tabs, Close tabs to the right, Close group) are one entry. */
+const MAX_BATCH = 500;
+function onClosedBatch(list, P) {
+  const batch = Array.isArray(list) ? list.filter(t => t && typeof t.url === 'string' && t.url && Number.isInteger(t.at)).slice(0, MAX_BATCH) : [];
+  if (!batch.length || !P) return;
+  const closed = of(P).closed;
+  closed.push({ batch });
+  if (closed.length > MAX_CLOSED) closed.shift();
+}
+/** A batch back in its places and groups (a group that is gone comes back with its name and colour); each tab loads when
+ *  shown. The shown tab stays, unless the batch is another space's: then its first tab shows. @returns {number|null} */
+function reopenBatch(m, batch) {
+  const made = [], gids = new Map();
+  for (const t of [...batch].sort((a, b) => a.at - b.at)) {
+    const n = m.normalizeInput(t.url);
+    if (!n.ok) continue;
+    const id = m.create({ url: n.url, space: t.space, activate: false, lazy: true });
+    if (t.group && !gids.has(t.group.id)) {
+      const g = m.groupOf(t.group.id);
+      gids.set(t.group.id, g && g.space === m.spaceOf(id) ? g.id : m.group([id], { name: t.group.name, color: t.group.color }));
+    }
+    const gid = t.group ? gids.get(t.group.id) : null;
+    m.move(id, t.at, gid != null ? { group: gid } : {});
+    made.push(id);
+  }
+  if (made.length && m.spaceOf(made[0]) !== m.currentSpace()) m.activate(made[0]);
+  return made.length ? made[0] : null;
+}
+
+/** ⌘⇧T: reopen P's most recently closed tab in its space (which becomes the current one), or the tabs closed together
+ *  last. @returns {number|null} new tab id (a batch's first) */
 function reopen(P) {
   const m = T(P);
   if (!m) return null;
   const closed = of(P).closed;
   while (closed.length) {
-    const c = closed.pop(), n = m.normalizeInput(c.url);
+    const c = closed.pop();
+    if (c.batch) { const id = reopenBatch(m, c.batch); if (id != null) return id; continue; }
+    const n = m.normalizeInput(c.url);
     if (n.ok) return m.create({ url: n.url, space: c.space });
   }
   return null;
@@ -190,4 +222,4 @@ function devtools(P) {
   else wc.openDevTools({ mode: 'detach' });
 }
 
-module.exports = { of, create, register, onNavigated, onContextMenu, onClosed, reopen, zoom, devtools, contextMenuItems };
+module.exports = { of, create, register, onNavigated, onContextMenu, onClosed, onClosedBatch, reopen, zoom, devtools, contextMenuItems };

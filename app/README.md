@@ -206,26 +206,31 @@ Two profiles' spaces never share cookies, even when they have the same name.
   **Rename…**, **Colour ›**, **New tab in group**, **Ungroup**, **Close group** and **Move group to new window**.
   Groups belong to one space and come back after a relaunch.
 - **Pinned tabs** (right-click › **Pin tab**) are small icons at the start of the row, or at the top of the rail. They
-  stay through a relaunch, and **Close other tabs** and **Close tabs to the right** never close them.
+  stay through a relaunch, and **Close other tabs** and **Close tabs to the right** never close them. In a long row
+  they stay in sight while the rest scrolls; a mouse wheel scrolls the row sideways, and a soft fade shows there are
+  more tabs past an end. A tab dragged to an end and held there keeps the row scrolling.
 - **Tab search**: the arrow button after **+**, or `/tabs [words]`, lists every tab of this window (title, address,
   group, and the space when it is another one). Type to filter, then press Enter to switch; a collapsed group opens.
   The bar's **Switch to tab** suggestions are still there.
 - **The tab's menu** also has **Reload**, **Duplicate** (with its back and forward history), **Mute tab**, **Close
-  other tabs**, **Close tabs to the right** and **Move to new window**. A moved page keeps its state, history, sound
+  other tabs**, **Close tabs to the right** and **Move to new window**. One ⌘⇧T brings back everything **Close other
+  tabs**, **Close tabs to the right** or **Close group** closed, each tab in its place and in its group. A moved page keeps its state, history, sound
   and picture in picture. It opens a second window of the same profile, never another profile's, and never from or
   into an incognito window.
 - **Sound**: a tab playing audio shows a speaker; click it to mute or unmute without switching to the tab. A muted
   tab shows a crossed speaker. Mute lasts while the tab is open and is not saved.
-- The agent can use the same commands (`/group youtube` for "group my youtube tabs", `/pin`). Before it closes tabs
-  or opens a window, it asks first.
+- The agent can use the same commands (`/group youtube` for "group my youtube tabs", `/pin`) in the window it started
+  in, even after you move to another one. Before it closes tabs it asks, and the card says how many close. Moving a
+  tab to a new window is yours only, as opening an incognito window is.
 
 ## Your tabs come back
 
 The browser remembers which tabs are open in each space, in their order, with their pins and groups (a collapsed
 group stays collapsed), which one is active in each, which space you are in, and the profile's other windows, and
-reopens all of it next time. It saves about a second and a half after every change (and again when the window
-closes), so a crash or a force quit keeps your tabs too. On relaunch only each space's active tab loads; the
-others load when you first open them. It stores only the
+reopens all of it next time, up to 500 tabs per space. It saves about a second and a half after every change (and
+again when the window closes), so a crash or a force quit keeps your tabs too. On relaunch only each space's active tab
+loads; the others load when you first open them, and until then show the title your history kept for them, so tab
+search finds them by title. It stores only the
 addresses, in `session.json` inside the app's data folder, readable only by you. No titles, form data, cookies or
 page content, and never the settings page. If the file is missing or damaged, the browser starts with one home tab.
 
@@ -782,7 +787,11 @@ commands skill (`/group youtube` with no card, `/close others` with a card where
 groups that reach no file, and another profile not seeing these groups. A child run quits with two windows, and a
 relaunch brings back the order, pins, the collapsed group and the second window. Six more scenes (the strip with pins,
 groups and speakers, a group's name field, a drag, tab search, the rail with groups, a drop on a split pane) bring
-`--shot` to **87 PNGs**.
+`--shot` to **87 PNGs**. `test/e2eTabsFix.js` then replays each fixed finding of the tab pass's reviews in a profile
+of its own: 60 tabs saved, one ⌘⇧T after Close other tabs and Close group, a long row (pins in sight, the wheel, a
+held drag), narrow tabs with a speaker, mute across the start page, titles before a restored tab loads, a pane drop,
+a drop on a collapsed label, a rename while a tab closes, the agent's cards and window, bidi names, undraggable icons,
+and deleting a profile that has two windows.
 
 The pass-5a Electron additions (`test/e2e5a.js`) are written for the main session to run outside the builder sandbox:
 plugin validation and isolation, watched edits, all themed surfaces, layouts, transition skip/crash/timeout and mixing,
@@ -794,7 +803,19 @@ automatic themes, fake-provider AI edits, code previews, versions, profiles and 
 The tab pass:
 
 - **Profile-wide bar events follow the profile's current window** (the last one used): the ghost badge, the takeover
-  strip, prompt cards and agent commands show in that window only.
+  strip and prompt cards show in that window only. An agent task's commands and their cards go to the window it
+  started in.
+- **Past 500 tabs in a space, the newest ones are not saved,** and nothing says so.
+- **On the light look the group colours are faint** (Grey and Yellow nearly vanish against the bar, and an unnamed
+  group's label is only its dot); the palette is tuned for the dark looks.
+- **A collapsed group shows no speaker** when one of its tabs plays sound, and its menu has no mute, no collapse and no
+  move left or right (drag the label instead). The rail's tab menu still says Move left, Move right and Close tabs to
+  the right.
+- **Esc may not cancel the drag of a tab that was not shown yet:** pressing it shows the tab, whose page then takes the
+  keyboard. Moving the pointer back to where the drag started and releasing has the same effect. Untested on screen.
+- **`/group <words>` from the agent answers whether any tab here matches,** with no card. It reveals nothing the
+  history skill does not already give the model (the same space's titles and addresses), so it is left as is.
+- **`/duplicate` from the agent is not counted** against the four new tabs a task may open.
 - **A window holding only moved tabs gets a home tab first on every relaunch** (a space restores with a home tab when
   it has none).
 - **No drags between windows, spaces or profiles**, no tearing a tab out into a window, and no pane drop from the rail.

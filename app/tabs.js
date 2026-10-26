@@ -248,7 +248,7 @@ function createManager(o) {
     const url = home ? HOME_LABEL : t.internal ? INTERNAL[t.internal].label : err ? (isHomeUrl(err.url) ? HOME_LABEL : err.url) : raw;
     return {
       id: t.id,
-      title: home ? 'Home' : t.internal ? INTERNAL[t.internal].title : err ? hostOf(err.url) : (title && title !== raw ? title : hostOf(raw)),
+      title: home ? 'Home' : t.internal ? INTERNAL[t.internal].title : err ? hostOf(err.url) : (title && title !== raw ? title : (t.lazy && t.savedTitle) || hostOf(raw)),
       url,
       loading: wc.isLoading(),
       canGoBack: wc.navigationHistory.canGoBack() || !!t.boundaryBack?.length,
@@ -461,7 +461,10 @@ function createManager(o) {
     opts.raiseShell(); // the shell view must stay the topmost child
     place(t);
     if ((adopt || guest) && !internal) view.setBackgroundColor('#ffffff');
-    else if (lazy && !act) t.lazy = true; // session restore: loads on first activate
+    else if (lazy && !act) { // session restore: loads on first activate; until then its title is the one history kept
+      t.lazy = true;
+      if (opts.titleOf) { try { t.savedTitle = String(opts.titleOf(space, url) || '').slice(0, 300); } catch {} }
+    }
     else if (!internal && !homePlugin && !isHomeUrl(url) && okHistory(history)) restoreHistory(t, history, url); // 27.2: Duplicate
     else load(t, url);
     if (t.plugin) t.plugin.view = t.view;
@@ -491,6 +494,7 @@ function createManager(o) {
     t.plugin = plugin; t.backgroundId = plugin?.id || null;
     t.view = plugin ? plugin.view : new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, ...tabPrefs(), session: sp.sessionFor(t.space), sandbox: true, contextIsolation: true, nodeIntegration: false } });
     require('./profiles').tag(t.view.webContents, opts.profile);
+    if (t.muted && !home) t.view.webContents.setAudioMuted(true); // 27.9: muted while the tab lives (never the start page)
     wire(t); opts.win.contentView.addChildView(t.view); place(t); t.view.setVisible(visibleIds().includes(t.id)); opts.raiseShell();
     t.lazy=false;t.pending=url;
     if(history && !plugin && t.view.webContents.navigationHistory.restore) { const restored=t.view.webContents; restored.navigationHistory.restore(history).catch(()=>{if(t.view.webContents===restored&&!restored.isDestroyed())load(t,url);}); }
@@ -1026,7 +1030,9 @@ function createManager(o) {
     const t = tabOk(id), has = !!o && Object.hasOwn(o, 'group'), want = has ? o.group : undefined;
     if (!t || !Number.isInteger(index) || index < 0) return false;
     if (has && want !== null && !(Number.isInteger(want) && (gmap.get(want) || {}).space === t.space)) return false;
-    return edit(t.space, () => {
+    // the shown tab dropped into a collapsed group is tucked away there: the group stays collapsed, the nearest tab shows
+    const tuck = has && want !== null && gmap.get(want).collapsed && unitOf(id).includes(t.space === current ? active : lastActive.get(t.space));
+    const ok = edit(t.space, () => {
       const unit = unitOf(id), xs = strip(t.space).filter(x => !unit.includes(x)), gid = t.pinned ? null : has ? want : t.group ?? null;
       const sp = gid != null ? span(xs, gid) : null; // null too when the unit is its group's only tab
       const i = sp ? Math.max(sp[0], Math.min(index, sp[1])) : Math.min(index, xs.length); // normalize keeps it on its side of the pins
@@ -1035,6 +1041,8 @@ function createManager(o) {
       setOrder(t.space, xs);
       return true;
     });
+    if (tuck) updateGroup(want, { collapsed: true });
+    return ok;
   }
   /** The space's units in strip order: {ids, pinned, group}. */
   function unitsOf(space) {
@@ -1191,6 +1199,7 @@ function createManager(o) {
     const t = tabOk(id);
     if (!t || typeof on !== 'boolean' || !isWeb(t)) return false;
     const wc = t.view.webContents;
+    t.muted = on; // replaceView gives a new page view (the start page and back): the mute goes along
     if (wc.isAudioMuted() !== on) { wc.setAudioMuted(on); emit(); }
     return true;
   }
@@ -1608,7 +1617,9 @@ if (require.main === module) {
   for (const bad of [{ name: 'a\u0000' }, { color: 'red' }, { collapsed: 1 }, null]) assert.strictEqual(E.updateGroup(gL, bad), null, JSON.stringify(bad));
   assert.strictEqual(E.updateGroup(999, { name: 'x' }), null); assert.strictEqual(E.groupOf(gL).name, 'Later', 'a refused patch changes nothing');
   assert.ok(E.groupOf(gK).collapsed && E.addToGroup([E.activeId()], gK) && !E.groupOf(gK).collapsed, 'the active tab joining a collapsed group shows it');
-  assert.ok(E.updateGroup(gK, { collapsed: true }) && E.move(E.activeId(), 0, { group: gK }) && !E.groupOf(gK).collapsed, 'so does a drag into it');
+  const shown = E.activeId();
+  assert.ok(E.updateGroup(gK, { collapsed: true }) && E.move(shown, 0, { group: gK }) && E.groupOf(gK).collapsed && st(shown).group === gK
+    && E.activeId() !== shown && st(E.activeId()).group !== gK, 'a drag of the shown tab into it tucks the tab away: the group stays collapsed, a tab outside shows');
   E.dispose();
   // collapsing the only tab's group: a new home tab at the end; group(…, {collapsed}) does the same
   E = mgr('acacacac'); ({ ord, st, web } = kit(E));

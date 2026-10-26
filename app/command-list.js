@@ -63,7 +63,8 @@ const DotCommands = Object.freeze([
   {
     c: '/move window',
     d: 'Move this tab to a new window',
-    changes: true
+    changes: true,
+    secret: true // the owner's own: a task's tab is busy, and a window is the owner's to open (as /incognito)
   },
   // pass D1 (ARCHITECTURE.md 25.2)
   {

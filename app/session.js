@@ -10,7 +10,7 @@ const { NAMES } = require('./spaces');
 const tabGroups = require('./tab-groups');
 
 const FILE = 'session.json';
-const MAX_TABS = 50;
+const MAX_TABS = 500; // per space (the tab pass: 50 was too few once tabs pile up in pins and groups)
 const MAX_URL = 2048;
 const MAX_WINDOWS = 7; // a profile's other windows (27.4); the first one is the file's own current and spaces
 
@@ -21,7 +21,7 @@ const restorable = url => typeof url === 'string' && url.length <= MAX_URL &&
   (url === HOME_LABEL || (isAllowedUrl(url) && !isSettingsUrl(url)));
 
 /**
- * One saved tab list -> normalized, home first, exactly one active; [] if not an array or over 50 entries (13.4).
+ * One saved tab list -> normalized, home first, exactly one active; [] if not an array or over MAX_TABS entries (13.4).
  * index (pass D1): an optional Map filled with saved index -> index in the result, for the split pairs.
  * kept (the tab pass, 27.4): the saved order stays (a home tab is inserted first only when there is none), and each
  * entry keeps its saved `pinned` and `group` for cleanSpace.
@@ -213,7 +213,7 @@ if (require.main === module) {
     // corrupt, wrong version, too many tabs
     put('{"v":1,"tabs":['); assert.deepStrictEqual(load(dir), []);
     put({ v: 2, tabs: [] }); assert.deepStrictEqual(load(dir), []);
-    put({ v: 1, tabs: Array(51).fill({ url: HOME_LABEL }) }); assert.deepStrictEqual(load(dir), []);
+    put({ v: 1, tabs: Array(MAX_TABS + 1).fill({ url: HOME_LABEL }) }); assert.deepStrictEqual(load(dir), []);
     // bad entries are dropped; home is inserted first; the first entry is active when none is saved
     put({ v: 1, tabs: [{ url: 'javascript:alert(1)', active: true }, { url: 'file:///etc/passwd' }, { url: 42 },
       { url: 'https://a.com/' + 'x'.repeat(MAX_URL) }, null, { url: 'https://a.com/' }] });
@@ -245,9 +245,9 @@ if (require.main === module) {
     put('{"v":2,"spaces":{'); assert.deepStrictEqual(loadAll(dir), EMPTY);
     assert.strictEqual(fs.readFileSync(file, 'utf8'), '{"v":2,"spaces":{'); assert.ok(!fs.existsSync(file + '.bad'));
     for (const bad of [null, [], 42, { v: 3, spaces: {} }, { v: 2 }, { v: 2, spaces: 'x' }]) { put(bad); assert.deepStrictEqual(loadAll(dir), EMPTY, JSON.stringify(bad)); }
-    // unknown spaces and prototype keys are dropped; bad current -> home; a space over 50 tabs is dropped, not cut
+    // unknown spaces and prototype keys are dropped; bad current -> home; a space over MAX_TABS tabs is dropped, not cut
     put(`{"v":2,"current":"evil","spaces":{"evil":{"tabs":[{"url":"https://e.com/"}]},"__proto__":{"tabs":[{"url":"https://p.com/"}]},
-      "work":{"tabs":${JSON.stringify(Array(51).fill({ url: 'https://w.com/' }))}},"studio":{"tabs":[{"url":"https://s.com/","active":true}]}}}`);
+      "work":{"tabs":${JSON.stringify(Array(MAX_TABS + 1).fill({ url: 'https://w.com/' }))}},"studio":{"tabs":[{"url":"https://s.com/","active":true}]}}}`);
     assert.deepStrictEqual(loadAll(dir), { current: 'home', spaces: { studio: [{ url: HOME_URL, active: false }, { url: 'https://s.com/', active: true }] } });
     // current must be a string name; empty or shapeless spaces are left out; bad entries go, home inserted first
     put({ v: 2, current: ['work'], spaces: { home: { tabs: [] }, work: null, personal: { tabs: 'x' },
@@ -303,7 +303,7 @@ if (require.main === module) {
         work: [{ url: 'https://a.com/', active: false }, { url: 'https://b.com/', active: true }, { url: HOME_URL, active: false }] },
       splits: { home: [{ a: 1, b: 2, ratio: 0.5 }], work: [{ a: 0, b: 1, ratio: 0.8 }] } });
     // no pairs at all: no splits key (a pass-3 file reads exactly as before); a bad or oversized list is ignored
-    for (const bad of [{}, 'x', Array(26).fill({ a: 0, b: 1 })]) {
+    for (const bad of [{}, 'x', Array(MAX_SPLITS + 1).fill({ a: 0, b: 1 })]) {
       put({ v: 2, current: 'home', spaces: { home: { tabs: [{ url: HOME_LABEL }, { url: 'https://a.com/' }], splits: bad } } });
       assert.ok(!('splits' in loadAll(dir)), JSON.stringify(bad).slice(0, 40));
     }
@@ -343,6 +343,11 @@ if (require.main === module) {
       groups: { home: [{ name: 'Spaced', color: C[3], collapsed: false }, { name: 'x'.repeat(40), color: C[5], collapsed: true }] } });
     put({ v: 2, current: 'home', spaces: { home: { tabs: [{ url: 'https://a.com/', group: 0 }], groups: [{ name: 'a\u0007b', color: C[0] }] } } });
     assert.deepStrictEqual(loadAll(dir).groups, { home: [{ name: '', color: C[0], collapsed: false }] }, 'a control character empties the name');
+    // 61 tabs, the last ones in a group: every one is saved and comes back, the group too (the cap was 50)
+    saveAll(dir, { current: 'home', spaces: { home: { activeId: 1, tabs: Array.from({ length: 61 }, (_, i) => ({ id: i + 1, url: `https://m${i}.com/`, ...(i > 54 ? { group: 9 } : {}) })),
+      groups: [{ id: 9, name: 'Late', color: C[2], collapsed: false }] } } });
+    const many = loadAll(dir);
+    assert.deepStrictEqual([many.spaces.home.length, many.spaces.home.at(-1).url, many.spaces.home.filter(t => t.group === 0).length, many.groups.home[0].name], [62, 'https://m60.com/', 6, 'Late'], 'nothing past 50 is lost');
     // 51 groups: the list is ignored (the tabs stay, ungrouped); 50 is fine
     for (const n of [51, 50]) {
       put({ v: 2, current: 'home', spaces: { home: { tabs: Array.from({ length: n - 1 }, (_, i) => ({ url: `https://t${i}.com/`, group: i })),

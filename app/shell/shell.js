@@ -175,11 +175,11 @@ function setIcon(n, fav) {
   n.fav = fav;
   const ico = n.querySelector('.ico');
   if (!fav) return ico.replaceChildren(el('i', 'led'));
-  const img = el('img'); img.alt = ''; img.src = fav;
+  const img = el('img'); img.alt = ''; img.draggable = false; img.src = fav;   // nothing is dragged out of Dot (27.0)
   img.onerror = () => img.replaceWith(el('i', 'led'));
   ico.replaceChildren(img);
 }
-let shownActive = 0, editing = 0, editPending = 0;   // the label being renamed; a rename asked for before its label arrived
+let shownActive = 0, editing = 0, editPending = 0, reordering = false;   // the label being renamed; a rename asked for before its label arrived; renderTabs moving nodes
 // Keyed update, so a click is not lost when a load event re-renders mid-press.
 function renderTabs() {
   const gs = new Map(groupList.map(g => [g.id, g])), seq = [];
@@ -211,20 +211,45 @@ function renderTabs() {
     aud.hidden = !muted && t.audible !== true;
     aud.querySelector('use').setAttribute('href', muted ? '#g-muted' : '#g-sound');
     aud.setAttribute('aria-label', say); aud.setAttribute('aria-pressed', String(muted)); aud.title = say;
+    n.classList.toggle('sounding', !aud.hidden);   // a narrow shown tab keeps room for the speaker and ×
+    if (t.pinned) n.style.setProperty('--pin-x', i * PIN_STEP + 'px'); else n.style.removeProperty('--pin-x');   // pins come first: i counts them
     // pass D1: a split pair is one joined group (making a split puts the right tab just after the left)
     const side = t.split?.side === 'left' || t.split?.side === 'right' ? t.split.side : '';
     n.classList.toggle('split-left', side === 'left'); n.classList.toggle('split-right', side === 'right');
     n.classList.toggle('joined', side === 'left' && tabs[i + 1]?.id === t.split.with);
     setIcon(n, !t.loading && favOk(t.favicon) ? t.favicon : '');   // the LED pulses while loading
   });
-  seq.forEach((n, i) => { if (tabsEl.children[i] !== n) tabsEl.insertBefore(n, tabsEl.children[i] || null); });
+  // gone nodes first, so the reorder below moves as little as it can; a label being renamed keeps its field and focus
   const live = new Set(tabs.map(t => t.id)), liveGroups = new Set(seq.filter(n => n.classList.contains('glabel')).map(n => +n.dataset.group));
   for (const [id, n] of tabNodes) if (!live.has(id)) { n.remove(); tabNodes.delete(id); }
   for (const [id, n] of labelNodes) if (!liveGroups.has(id)) { n.remove(); labelNodes.delete(id); if (editing === id) editing = 0; }
+  const field = editing ? labelNodes.get(editing)?.querySelector('input') : null, typing = !!field && document.activeElement === field;
+  reordering = true;
+  seq.forEach((n, i) => { if (tabsEl.children[i] !== n) tabsEl.insertBefore(n, tabsEl.children[i] || null); });
+  reordering = false;
+  if (typing && document.activeElement !== field && field.isConnected) field.focus();
+  tabsEl.style.setProperty('--pins', tabs.filter(t => t.pinned).length * PIN_STEP + 'px');   // the top row's pins stay in sight as it scrolls
   if (activeId !== shownActive) { shownActive = activeId; tabNodes.get(activeId)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  edges();
   const p = editPending; editPending = 0;
   if (p && labelNodes.has(p)) editGroup(p);
 }
+const PIN_STEP = 36;   // a pinned tab's width (32 px) plus the strip's gap: where each pin sticks in the top row
+// A soft fade at an end of the strip with tabs past it, so a long strip says it holds more than it shows.
+function edges() {
+  const at = isRail ? tabsEl.scrollTop : tabsEl.scrollLeft, max = isRail ? tabsEl.scrollHeight - tabsEl.clientHeight : tabsEl.scrollWidth - tabsEl.clientWidth;
+  tabsEl.classList.toggle('more-start', at > 1); tabsEl.classList.toggle('more-end', at < max - 1);
+}
+tabsEl.addEventListener('scroll', edges, { passive: true });
+addEventListener('resize', edges);
+// A mouse wheel over the top row scrolls it sideways (a trackpad's sideways swipe already does).
+tabsEl.addEventListener('wheel', e => {
+  if (isRail || !e.deltaY || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+  e.preventDefault();
+  tabsEl.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+}, { passive: false });
+// Nothing is dragged out of Dot (27.0): a favicon or a row of tab search never starts a native drag.
+for (const n of [tabsEl, tabResults]) n.addEventListener('dragstart', e => e.preventDefault(), true);
 // After a drop the strip keeps its preview a moment, so the dropped tab settles into its slot before the new order draws.
 function renderStrip() {
   if (settle) {
@@ -271,7 +296,8 @@ tabsEl.addEventListener('keydown', e => {
     items[i + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1)]?.focus();
   }
 });
-function newTab() { call(dot.tabs.new()).then(() => focusCmd()); }
+// The reply can beat the tab:active event: the bar then still held the old page's address, selected, and showed no picks
+function newTab() { call(dot.tabs.new()).then(r => { if (r.ok && Number.isInteger(r.id)) { activeId = r.id; restoreBar(); } focusCmd(); }); }
 function muteTab(id, muted) { call(dot.tabs.act(muted ? 'unmute' : 'mute', { id })).then(r => { if (!r.ok) echo(errText(r)); }); }
 function toggleGroup(gid) {
   const g = groupList.find(x => x.id === gid);
@@ -303,7 +329,7 @@ function editGroup(gid) {
     if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); finish(true); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
   });
-  inp.addEventListener('blur', () => finish(true));
+  inp.addEventListener('blur', () => { if (!reordering) finish(true); });   // a redraw moving the label is not leaving the field
   inp.focus(); inp.select();
 }
 // Only the view that shows the strip renames: the bar, or the rail while vertical tabs are on
@@ -463,11 +489,22 @@ function showSplitDrop(side) {
   splitDrop.hidden = !(Number.isFinite(pane?.x) && pane.width > 0);
   if (!splitDrop.hidden) { splitDrop.style.left = pane.x + 'px'; splitDrop.style.width = pane.width + 'px'; }
 }
-// Near the strip's ends the strip scrolls, so a drag reaches tabs out of sight.
+// Near the strip's ends the strip keeps scrolling while the pointer stays there, faster nearer the end, so a drag reaches
+// tabs out of sight; each step places the drop again. A still pointer sends no events, hence the timer.
 function autoScroll(e) {
-  const r = tabsEl.getBoundingClientRect(), v = isRail ? e.clientY - r.top : e.clientX - r.left, size = isRail ? r.height : r.width;
-  const step = v < 20 ? -8 : v > size - 20 ? 8 : 0;
-  if (step && isRail) tabsEl.scrollTop += step; else if (step) tabsEl.scrollLeft += step;
+  const r = tabsEl.getBoundingClientRect(), v = isRail ? e.clientY - r.top : e.clientX - r.left, size = isRail ? r.height : r.width, edge = 24;
+  const start = isRail || drag.pinned ? 0 : parseFloat(tabsEl.style.getPropertyValue('--pins')) || 0;   // the top row's pins cover its start
+  drag.last = { clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId };
+  drag.speed = v < start + edge ? -Math.ceil((start + edge - Math.max(v, start)) / 2) : v > size - edge ? Math.ceil((Math.min(v, size) - size + edge) / 2) : 0;   // up to 12 px a step
+  if (drag.speed && !drag.scroller) drag.scroller = setTimeout(scrollStep, 16);
+}
+function scrollStep() {
+  if (!drag) return;
+  drag.scroller = 0;
+  const at = () => (isRail ? tabsEl.scrollTop : tabsEl.scrollLeft), was = at();
+  if (!drag.speed) return;
+  if (isRail) tabsEl.scrollTop += drag.speed; else tabsEl.scrollLeft += drag.speed;
+  if (at() !== was) moveDrag(drag.last);   // it calls autoScroll again, which plans the next step; at the end the steps stop
 }
 // Release: one tabs:move (a tab), tabs:move-group (a label) or tabs:act (a split side), then tabs:update redraws.
 function dropDrag(e) {
@@ -487,6 +524,7 @@ function cancelDrag() { if (drag) endDrag(null); }   // Esc, a lost capture, or 
 function endDrag(send) {
   const d = drag;
   drag = null;
+  clearTimeout(d.scroller);
   try { tabsEl.releasePointerCapture(d.pointerId); } catch {}
   showSplitDrop('');
   for (const n of tabsEl.querySelectorAll('.dragging')) n.classList.remove('dragging');
@@ -751,7 +789,7 @@ function tsRow(r, on) {
   li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(on));
   if (r.active) li.setAttribute('aria-current', 'true');
   const ico = el('span', 'ico');
-  if (r.favicon) { const img = el('img'); img.alt = ''; img.src = r.favicon; img.onerror = () => img.replaceWith(el('i', 'led')); ico.append(img); }
+  if (r.favicon) { const img = el('img'); img.alt = ''; img.draggable = false; img.src = r.favicon; img.onerror = () => img.replaceWith(el('i', 'led')); ico.append(img); }
   else ico.append(el('i', 'led'));
   li.append(ico, el('span', 't', r.title), el('span', 'u', r.where));
   if (r.group) { const g = paintGroup(el('span', 'g'), r.group.color); g.append(el('i'), r.group.name); li.append(g); }

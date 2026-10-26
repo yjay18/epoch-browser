@@ -224,6 +224,7 @@ function createWindow(P, { fill, body } = {}) {
     onSlash: () => focusShell(W, 'command', '/'),
     onVisit: v => { if (!P.incognito) history.of(P).add(v); },   // pass D1: an incognito window records nothing
     onTitle: v => { if (!P.incognito) history.of(P).title(v); },
+    titleOf: (space, url) => (P.incognito ? '' : history.of(P).titleOf(space, url)), // a restored tab's title before it loads
     // pass D1 (25.2): picture in picture and cosmetic filtering watch each tab; auto PiP when one stops showing; the shield's state
     onWebContents: (id, wc) => { pip.watch(P, id, wc); blocker.watch(P, id, wc); },
     onDeactivate: id => pip.leave(P, id),
@@ -890,6 +891,8 @@ app.whenReady().then(async () => {
   // meta.ctx. The unscoped send/prompt/… are deprecated: they go to the fallback profile's window.
   ctx = { homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
     newWindow, // 27.3: another window of a profile (Move to new window)
+    // a task's commands go to the window it started in (skills.session keeps it): false when that window is gone
+    useWindow: (P, W) => { if (!P || !W || !allW.has(W) || W.profile.id !== P.id || !W.tabs || !alive(W)) return false; if (windows.get(P.id) !== W) setCurrent(W); return true; },
     send: (ch, d) => send(fallbackW(), ch, d),
     sendInternal: (ch, d) => sendTo(fallbackW(), 'settings', ch, d),
     sendTo: (name, ch, d) => sendTo(fallbackW(), name, ch, d),
@@ -929,7 +932,8 @@ app.whenReady().then(async () => {
   });
   commandSources.setCore({
     commands:P=>[...require('./command-list'),...dashboards.of(P).list().dashboards.map(d=>({c:'/'+d.slug,d:'Open '+d.name}))],
-    run:(P,text)=>commandSources.inShell(P,text)
+    run:(P,text)=>commandSources.inShell(P,text),
+    preview:(P,text)=>tabActions.preview(P,text) // the tab pass (27.10): the card says how many tabs close
   });
   registerIpc();
   // Every module registers before the first window: session hooks must exist before the first space session.

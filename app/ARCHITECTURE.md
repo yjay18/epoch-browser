@@ -1055,7 +1055,7 @@ The bar stays 89 px (13.1). Additions:
 
 | File | Owner | Format | Cap | Unreadable |
 |---|---|---|---|---|
-| `session.json` | SPACES | v2 (14.6); v1 read as home | 50 tabs per space | fresh start, file left alone |
+| `session.json` | SPACES | v2 (14.6); v1 read as home | 500 tabs per space (50 before the tab pass review) | fresh start, file left alone |
 | `keys.bin` | AI | safeStorage-encrypted JSON, slot → key | keys 20–512 chars | no keys, file kept, one stderr line |
 | `settings.json` | SETTINGS | `{v:1, …}` | 256 KB | bad keys → defaults; unparsable → `.bad` |
 | `history.json` | NAV | `{v:1, entries}` | 20 000 entries / 16 MB | `.bad`, empty |
@@ -4474,7 +4474,7 @@ active. Tests never show a real menu: `_setPopup(fn)` records it (the default un
 | `/group` | `/group <words>`: this space's tabs whose title or address has every word join the group named `<words>` (a group of that name, any case, gains them; else a new one); alone: this tab in a new unnamed group | opt `tabs` |
 | `/ungroup` | this tab's group, or `/ungroup <name>` | opt `group` |
 | `/close others` · `/close right` | Close other tabs / Close tabs to the right | `changes` |
-| `/move window` | Move this tab to a new window | `changes` |
+| `/move window` | Move this tab to a new window | `changes`, `secret` (review fix: owner-only, as `/incognito`; a task's own tab is always busy) |
 
 "This tab" is the window's active tab (a split's focused side). Every handler but `/tabs` goes through `tabs:act`.
 The commands skill (21.7) indexes these rows like any built-in, so the front-screen agent organises tabs with them

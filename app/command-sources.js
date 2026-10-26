@@ -103,13 +103,19 @@ async function run(P, input, state = {}) {
   state.commandDeclines ||= new Set();
   if (state.commandDeclines.has(key))
     return { ok: false, error: 'declined', message: 'Declined by you; do not retry' };
+  // the window the task started in, even when the owner has moved to another window of the profile since (27.3)
+  const home = () => !state.window || !context?.useWindow || context.useWindow(P, state.window);
+  if (!home()) return { ok: false, error: 'no-window', message: 'the window this task started in is closed' };
   if (row.changes) {
+    // a tab command says how many tabs it closes, and asks nothing when none would (27.10)
+    const pv = row.source === 'dot' && core?.preview ? core.preview(P, text) : null;
+    if (pv && pv.result) return pv.result;
     const prompt = state.prompt || context?.forProfile(P).prompt;
     const answer = await prompt?.(
       {
         kind: 'command',
         origin: 'Dot',
-        text: 'Run ' + text + '?',
+        text: (pv && pv.text) || 'Run ' + text + '?',
         choices: [
           { id: 'yes', label: 'Yes' },
           { id: 'no', label: 'No' }
@@ -124,6 +130,7 @@ async function run(P, input, state = {}) {
     }
   }
   if (state.signal?.aborted) throw new Error('stopped');
+  if (!home()) return { ok: false, error: 'no-window', message: 'the window this task started in is closed' };
   const provider = row.source === 'dot' ? core : sources.get(row.source);
   if (!provider?.run) throw new Error('command source is unavailable');
   return provider.run(P, text, row);
@@ -241,5 +248,23 @@ if (require.main === module) {
     ['shell sources:update', 'settings sources:update']
   );
   assert.deepEqual(h['sources:list'].fn({}, { profile: B }).sources[0].showInBar, false);
-  console.log('command-sources self-check ok');
+  // the tab pass: a task's commands go to the window it started in; a closing command's card says how many close
+  (async () => {
+    const ran = [], cards = [], used = [];
+    let open = true;
+    setCore({ commands: () => [{ c: '/close others', changes: true }, { c: '/pin' }],
+      run: (P, text) => { ran.push(text); return { ok: true }; },
+      preview: (P, text) => (/others/.test(text) && cards.length ? { result: { ok: true, closed: 0 } } : { text: 'Close 3 other tabs? This tab and pinned tabs stay.' }) });
+    context = { useWindow: (P, W) => { used.push(W); return open; }, forProfile: () => ({ prompt: async req => { cards.push(req.text); return 'yes'; } }) };
+    const W1 = { id: 'w1' }, st = { window: W1 };
+    assert.deepEqual(await run(A, { command: '/pin' }, st), { ok: true });
+    assert.deepEqual(await run(A, { command: '/close others' }, st), { ok: true });
+    assert.deepEqual([cards, ran, used.every(w => w === W1)], [['Close 3 other tabs? This tab and pinned tabs stay.'], ['/pin', '/close others'], true], 'the card counts; both ran in the task\'s window');
+    assert.deepEqual(await run(A, { command: '/close others' }, st), { ok: true, closed: 0 }, 'nothing to close: no card, nothing run');
+    assert.equal(cards.length, 1);
+    open = false;
+    assert.equal((await run(A, { command: '/pin' }, st)).error, 'no-window', 'its window closed: refused');
+    assert.equal(ran.length, 2);
+    console.log('command-sources self-check ok');
+  })().catch(e => { console.error(e); process.exit(1); });
 }

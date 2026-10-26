@@ -88,7 +88,8 @@ function approve(P, id, apis) {
 function session(P, { dispatch, lab = false, signal, goal = '', prompt } = {}) {
   const rows = catalog(P),
     loaded = new Set();
-  const state = { lab: lab === true, localNetwork: false, signal, goal, dispatch, prompt };
+  // window: the profile's window the task starts in; its commands and cards go there (the tab pass, 27.3)
+  const state = { lab: lab === true, localNetwork: false, signal, goal, dispatch, prompt, window: P ? require('./profiles').windowOf(P) : null };
   const system = CORE + '\nSkills: ' + rows.map(r => r.name + ' — ' + r.description).join('; ');
   async function call(name, input) {
     if (state.signal?.aborted) throw Object.assign(new Error('stopped'), { code: 'stopped' });

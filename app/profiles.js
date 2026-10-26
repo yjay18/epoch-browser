@@ -383,8 +383,10 @@ async function remove(id) {
     const r = await open(next.id);
     if (!r.ok) return r;
   }
-  if (W && W.win && !W.win.isDestroyed()) {
-    await new Promise(resolve => { const t = setTimeout(resolve, 5000); W.win.once('closed', () => { clearTimeout(t); resolve(); }); W.win.close(); });
+  // every window of P (the tab pass: Move to new window makes more): main binds the next one as each closes
+  for (let X = W, seen = new Set(); X && X.win && !X.win.isDestroyed() && !seen.has(X); X = windows.get(P.id)) {
+    seen.add(X);
+    await new Promise(resolve => { const t = setTimeout(resolve, 5000); X.win.once('closed', () => { clearTimeout(t); resolve(); }); X.win.close(); });
   }
   unbindWindow(P);
   const spaces = require('./spaces');

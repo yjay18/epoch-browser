@@ -10,7 +10,9 @@ const NAMES = ['Orange', 'Blue', 'Green', 'Purple', 'Yellow', 'Red', 'Grey'];
 const COLORS = Object.freeze(PALETTE.map((hex, i) => Object.freeze({ hex, name: NAMES[i] || 'Colour ' + (i + 1) })));
 const MAX_NAME = 40;
 const MAX_GROUPS = 50; // per space
-const CTRL = /[\u0000-\u001f\u007f-\u009f]/;
+// control characters, plus the invisible ones that reorder or hide text: bidi controls, line separators, zero widths
+// (ZWNJ and ZWJ stay: scripts and emoji need them)
+const CTRL = /[\u0000-\u001f\u007f-\u009f\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]/;
 const BAD = { ok: false, error: 'bad-input' };
 const NO_TAB = { ok: false, error: 'no-tab', message: 'no such tab here' };
 const NOT_FOUND = { ok: false, error: 'not-found', message: 'that group is gone' };
@@ -106,7 +108,7 @@ function register(ctx) {
   }));
 }
 
-module.exports = { COLORS, MAX_NAME, MAX_GROUPS, cleanName, isColor, nextColor, order, register };
+module.exports = { COLORS, MAX_NAME, MAX_GROUPS, CTRL, cleanName, isColor, nextColor, order, register };
 
 // node tab-groups.js (npm run check): the helpers, order, and every handler against a fake manager.
 if (require.main === module) {
@@ -115,7 +117,8 @@ if (require.main === module) {
   assert.deepEqual(COLORS.map(c => c.name), NAMES);
   assert.equal(cleanName('  Research '), 'Research'); assert.equal(cleanName(''), ''); assert.equal(cleanName('x'.repeat(41)), null);
   assert.equal(cleanName('x'.repeat(40)), 'x'.repeat(40));
-  for (const bad of [null, 3, 'a\nb', 'a\u0007', 'a\u0085']) assert.equal(cleanName(bad), null, String(bad));
+  for (const bad of [null, 3, 'a\nb', 'a\u0007', 'a\u0085', 'Work \u202egnikn\u202c', 'a\u2028b', 'a\u2066b\u2069', 'a\u200bb', '\ufeffa']) assert.equal(cleanName(bad), null, JSON.stringify(bad));
+  assert.equal(cleanName('\u{1F468}\u200d\u{1F469}'), '\u{1F468}\u200d\u{1F469}', 'an emoji sequence (ZWJ) is a name');
   assert.ok(isColor(PALETTE[2]) && !isColor('#000000') && !isColor('red') && !isColor(null));
   assert.equal(nextColor([]), PALETTE[0]); assert.equal(nextColor([PALETTE[0], PALETTE[1]]), PALETTE[2]);
   assert.equal(nextColor([PALETTE[1]]), PALETTE[0], 'the first free one');

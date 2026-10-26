@@ -192,6 +192,9 @@ function create(c = {}) {
     if (real && real !== e.title) { e.title = real; save(false); }
   }
 
+  /** The title kept for url in space ('' when none): a restored tab shows it before it loads (27.4). */
+  function titleOf(space, url) { const u = clean(url), e = u && entries.get(keyOf(space, u)); return e ? e.title : ''; }
+
   /** Frecency now: the decayed visits, plus a bookmark's weight. */
   const frOf = (e, now, marked) => decay(e.f, now - e.last) + (marked ? BOOKMARKED : 0);
 
@@ -333,7 +336,7 @@ function create(c = {}) {
   function flush() { if (timer) save(true); }
 
   load();
-  const inst = { profile: P, add, markTyped, importMany, title, search, suggest, topSites, remove, clear, flush,
+  const inst = { profile: P, add, markTyped, importMany, title, titleOf, search, suggest, topSites, remove, clear, flush,
     dispose() { flush(); clearTimeout(timer); live.delete(inst); }, _entries: entries };
   live.add(inst);
   return inst;

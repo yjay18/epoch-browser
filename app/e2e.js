@@ -843,6 +843,7 @@ async function main() {
   try { await require(APP + '/test/e2e6.js')({ S, check, until, sleep, tabs, agent, W, loaded, P0, mainExports, BASE, visible, esc }); } catch (e) { check('pass 6 checks ran to the end', false, e.stack); }
   // ======================= the tab pass (ARCHITECTURE.md 27): drag, groups, pins, tab search, tab actions, mute, windows =======================
   try { await require(APP + '/test/e2eTabs.js')({ S, check, until, sleep, P0, mainExports, invoke, child, userData }); } catch (e) { check('tab pass checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2eTabsFix.js')({ S, check, until, sleep, mainExports, invoke }); } catch (e) { check('tab pass review-fix checks ran to the end', false, e.stack); }
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}

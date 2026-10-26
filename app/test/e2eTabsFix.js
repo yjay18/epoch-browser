@@ -1,0 +1,225 @@
+// The tab pass review fixes: each check reproduces one finding of the pass's security and real-use reviews and shows it
+// fixed. A profile of its own (deleted at the end, with two windows open: one of the findings), local fixtures only, every
+// window hidden, menus and cards never shown for real, no sound (the speaker is driven by a faked audio state).
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+
+const PNG = () => require('electron').nativeImage.createFromBitmap(Buffer.alloc(16 * 16 * 4, 180), { width: 16, height: 16 }).toPNG();
+function fixture() {
+  const server = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x'), t = (u.searchParams.get('t') || u.pathname.slice(1) || 'Page').replace(/[<&]/g, '');
+    if (u.pathname === '/fav.png') { res.setHeader('content-type', 'image/png'); return res.end(PNG()); }
+    res.setHeader('content-type', 'text/html; charset=utf-8');
+    res.end(`<!doctype html><title>${t}</title>${u.pathname === '/fav' ? '<link rel="icon" href="/fav.png">' : ''}<h1>${t}</h1>`);
+  });
+  return new Promise(r => server.listen(0, '127.0.0.1', () => r(server)));
+}
+
+module.exports = async h => {
+  const { S, check, until, sleep, mainExports, invoke } = h;
+  const profiles = require('../profiles'), tabsMod = require('../tabs'), navExtras = require('../nav-extras'), skills = require('../skills');
+  const { webContents } = require('electron');
+  const server = await fixture(), port = server.address().port, at = p => `http://127.0.0.1:${port}${encodeURI(p)}`;
+  const last0 = profiles.lastUsed();
+  let r = await S(`dot.profiles.create({ name: 'Tab fixes' })`);
+  const PF = r && r.ok && profiles.get(r.id), W1 = PF && await until(() => mainExports.windowOf(PF));
+  check('the review-fix checks run in a profile of their own, in a hidden window', !!W1 && !W1.win.isVisible(), r);
+  if (!W1) { server.close(); return; }
+  require('../plugins').of(PF).configure({ background: 'road', transitions: { default: 'fade', random: [], pairs: {} } });
+  await W1.shellReady;
+  const bar = W1.shellView.webContents, T = js => bar.executeJavaScript(js, true), m = W1.tabs;
+  const ids = () => m.list().tabs.map(t => t.id), st = id => m.list().tabs.find(t => t.id === id), urls = () => m.list().tabs.map(t => t.url);
+  const loaded = id => until(() => { const w = m.wcOf(id); return !!w && !w.isLoading() && w.getURL(); }, 10000);
+  const open = async (p, { wait = true } = {}) => { const id = m.create({ url: at(p), activate: false }); if (wait) await loaded(id); return id; };
+  const lazy = p => m.create({ url: at(p), activate: false, lazy: true }); // as session restore makes them: loads when first shown
+  const rect = sel => T(`(r => r && r.width ? { x: r.x, y: r.y, w: r.width, h: r.height, cx: r.x + r.width / 2, cy: r.y + r.height / 2, r: r.right } : null)(document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect())`);
+  const key = (wc, keyCode) => { wc.sendInputEvent({ type: 'keyDown', keyCode }); wc.sendInputEvent({ type: 'keyUp', keyCode }); };
+  const type = (wc, text) => { for (const ch of text) wc.sendInputEvent({ type: 'char', keyCode: ch }); };
+  const barShows = id => until(() => T(`document.querySelector('#tabs .tab[aria-selected="true"]')?.dataset.id === '${id}'`)); // "this tab" for a command
+  const drawn = () => until(() => T(`document.querySelectorAll('#tabs .tab').length === ${m.list().tabs.length}`), 5000);
+  const H = ids()[0];
+  try {
+    // ---------- security 4: a favicon in the strip is never a native drag source ----------
+    const F = await open('/fav?t=Fav');
+    const fav = await until(() => T(`(i => i && { drag: i.draggable, css: getComputedStyle(i).webkitUserDrag })(document.querySelector('.tab[data-id="${F}"] .ico img'))`), 8000);
+    const blocked = await T(`(e => (document.querySelector('.tab[data-id="${F}"] .ico img').dispatchEvent(e), e.defaultPrevented))(new DragEvent('dragstart', { bubbles: true, cancelable: true }))`).catch(() => null);
+    check('a tab\'s favicon is not draggable and a drag start in the strip is cancelled (nothing is dragged out of Dot)', !!fav && fav.drag === false && fav.css === 'none' && blocked === true, { fav, blocked });
+
+    // ---------- security 3: a muted tab stays muted across a trip to the start page and back ----------
+    const V = await open('/v?t=Video');
+    m.activate(V); r = await T(`dot.tabs.act('mute', { id: ${V} })`);
+    const wc0 = m.wcOf(V);
+    m.navigate(V, tabsMod.HOME_URL);
+    await until(() => st(V).isHome, 10000); await sleep(300);
+    m.back(V);
+    const back = await until(() => { const w = m.wcOf(V); return w && w !== wc0 && !w.isLoading() && /\/v\?/.test(w.getURL()) && w; }, 10000);
+    check('a muted tab that went home and back (a new page view) is still muted', r.ok && !!back && back.isAudioMuted() === true && !!await until(() => st(V).muted === true), { r, url: back && back.getURL(), muted: back && back.isAudioMuted() });
+
+    // ---------- real use 7: a restored tab shows its last title before it loads (history keeps it) ----------
+    const L1 = await open('/lh?t=Notes about lighthouses'); m.close(L1);
+    const L2 = lazy('/lh?t=Notes about lighthouses');
+    await drawn();
+    r = await T(`dot.tabs.all()`);
+    check('a restored tab not loaded yet is titled from history: tab search and /group find it by title', !m.wcOf(L2).getURL() && st(L2).title === 'Notes about lighthouses'
+      && r.ok && r.tabs.some(t => t.id === L2 && t.title === 'Notes about lighthouses') && await T(`document.querySelector('.tab[data-id="${L2}"] .t').textContent === 'Notes about lighthouses'`), st(L2));
+    m.close(L2);
+
+    // ---------- real use 1: more than 50 tabs in a space are all saved ----------
+    const many = Array.from({ length: 58 }, (_, i) => lazy(`/p${i}?t=Page ${i}`));
+    const G = m.group(many.slice(50, 54), { name: 'Late' });
+    const sessionFile = path.join(PF.dir, 'session.json');
+    const saved = await until(() => { try { const s = JSON.parse(fs.readFileSync(sessionFile, 'utf8')).spaces.home; return s.tabs.length >= 58 + 1 && s; } catch { return null; } }, 8000);
+    check('a space with 60 tabs saves every one, its late group too (the cap was 50)', !!saved && saved.tabs.some(t => t.url.endsWith('/p57?t=Page%2057')) && (saved.groups || []).some(g => g.name === 'Late')
+      && saved.tabs.filter(t => t.group === 0).length === 4, saved && { n: saved.tabs.length, groups: saved.groups });
+
+    // ---------- real use 6: a long top row keeps its pins in sight, scrolls with a mouse wheel and says it holds more ----------
+    m.pin(many[0], true); m.pin(many[1], true);
+    m.activate(many[57]); await drawn(); await sleep(200);
+    const strip0 = await T(`(s => ({ left: s.scrollLeft, more: s.classList.contains('more-start') && getComputedStyle(s).maskImage !== 'none' }))(document.getElementById('tabs'))`);
+    const sr = await rect('#tabs'), pinR = await rect(`.tab[data-id="${many[1]}"]`);
+    check('scrolled to its end, the strip fades at its start and the pinned tabs stay in sight there', strip0.left > 500 && strip0.more && !!pinR && pinR.x >= sr.x && pinR.r <= sr.x + 80, { strip0, pinR, sr });
+    bar.sendInputEvent({ type: 'mouseWheel', x: Math.round(sr.cx), y: Math.round(sr.cy), deltaX: 0, deltaY: 300, wheelTicksY: -3, canScroll: true });
+    bar.sendInputEvent({ type: 'mouseWheel', x: Math.round(sr.cx), y: Math.round(sr.cy), deltaX: 0, deltaY: -600, wheelTicksY: 6, canScroll: true });
+    key(bar, 'Shift'); // a hidden window delivers input at the next discrete event
+    check('a vertical mouse wheel over the top row scrolls it sideways', !!await until(async () => (await T(`document.getElementById('tabs').scrollLeft`)) < strip0.left - 100, 3000));
+
+    // ---------- real use 12: a narrow tab: no × spilling into the next one, and room for the speaker on the shown one ----------
+    const nar = many[30], nw = m.wcOf(nar);
+    nw.emit('audio-state-changed', { audible: true }); m.refresh();
+    await until(() => T(`!document.querySelector('.tab[data-id="${nar}"] .aud').hidden`));
+    const narrow = await T(`(n => { const r = n.getBoundingClientRect(), x = n.querySelector('.x'), a = n.querySelector('.aud').getBoundingClientRect(); return { w: r.width, x: getComputedStyle(x).display, audIn: a.right <= r.right + 0.5 }; })(document.querySelector('.tab[data-id="${nar}"]'))`);
+    m.activate(nar); await sleep(200);
+    const shownN = await T(`(n => { const r = n.getBoundingClientRect(), x = n.querySelector('.x').getBoundingClientRect(); return { w: r.width, xIn: x.right <= r.right + 0.5 }; })(document.querySelector('.tab[data-id="${nar}"]'))`);
+    check('a narrow tab playing sound keeps its speaker inside it and hides its × until shown; shown, both fit', narrow.w < 100 && narrow.x === 'none' && narrow.audIn && shownN.xIn && shownN.w >= 88, { narrow, shownN });
+    nw.emit('audio-state-changed', { audible: false }); m.refresh();
+
+    // ---------- real use 5: a dragged tab held at the strip's end keeps the strip scrolling ----------
+    m.activate(many[57]); await drawn(); await sleep(200);
+    await T(`document.getElementById('tabs').scrollLeft = 1e6`); await sleep(150);
+    const lastR = await rect(`.tab[data-id="${many[57]}"]`), sr2 = await rect('#tabs'), before = ids().indexOf(many[57]);
+    const ev = (t, x, y, extra) => bar.sendInputEvent({ type: t, x: Math.round(x), y: Math.round(y), button: 'left', ...extra });
+    const edgeX = sr2.x + 80 + 6; // just past the pins, inside the strip's start
+    ev('mouseDown', lastR.cx, lastR.cy, { clickCount: 1 }); await sleep(30);
+    for (let k = 1; k <= 16; k++) { ev('mouseMove', lastR.cx + (edgeX - lastR.cx) * k / 16, lastR.cy, { modifiers: ['leftbuttondown'] }); await sleep(16); }
+    key(bar, 'Shift'); await sleep(150);
+    const s0 = await T(`document.getElementById('tabs').scrollLeft`);
+    // a still pointer sends no events: the strip scrolls on by itself (a hidden window runs its timer about once a second)
+    await until(async () => (await T(`document.getElementById('tabs').scrollLeft`)) < s0 - 4, 5000);
+    const s1 = await T(`document.getElementById('tabs').scrollLeft`), stillDragging = await T(`!!document.querySelector('.tab.dragging')`);
+    ev('mouseUp', edgeX, lastR.cy, { clickCount: 1 }); key(bar, 'Shift'); await sleep(400);
+    await until(() => T(`!document.querySelector('.tab.dragging') && !document.getElementById('tabs').classList.contains('sorting')`), 3000);
+    check('holding a dragged tab at the strip\'s start keeps it scrolling, and the tab lands further along', stillDragging && s1 < s0 - 4 && ids().indexOf(many[57]) < before, { s0, s1, before, after: ids().indexOf(many[57]) });
+
+    // ---------- real use 2: Close other tabs and Close group come back with one ⌘⇧T, in place and grouped ----------
+    const keepId = many[20], order0 = urls(), gName = m.groupOf(G).name, gColor = m.groupOf(G).color;
+    r = await T(`dot.tabs.act('close-others', { id: ${keepId} })`);
+    const left = ids().length;
+    const R1 = navExtras.reopen(PF);
+    await drawn();
+    const back1 = m.list(), g1 = back1.groups.find(g => g.name === gName);
+    check('Close other tabs (over 25 of them) comes back with one ⌘⇧T: every tab, in its place, its group named and coloured', r.ok && r.closed > 50 && left === 3 && R1 != null
+      && JSON.stringify(urls()) === JSON.stringify(order0) && !!g1 && g1.color === gColor && back1.tabs.filter(t => t.group === g1.id).length === 4 && m.activeId() === keepId,
+      { closed: r.closed, left, diff: urls().map((u, k) => (u === order0[k] ? null : [k, u, order0[k]])).filter(Boolean).slice(0, 4), groups: back1.groups, active: [m.activeId(), keepId] });
+    const g1tabs = m.groupOf(g1.id).tabs.slice(), order1 = urls();
+    m.close(g1tabs[0]); // ⌘⇧T would bring this one back on its own first
+    const order2 = urls();
+    closeGroup(PF, m, g1.id);
+    await until(() => !m.groupOf(g1.id));
+    navExtras.reopen(PF); await drawn();
+    const g2 = m.list().groups.find(g => g.name === gName);
+    check('Close group comes back with one ⌘⇧T as the group, named, in its place', !!g2 && JSON.stringify(urls()) === JSON.stringify(order2) && m.groupOf(g2.id).tabs.length === 3, { g2, order1: order1.length, now: urls().length });
+
+    // ---------- real use 9 and security 7: the agent's close cards say how many close; nothing to close asks nothing ----------
+    for (const x of ids()) if (x !== H && x !== V && x !== F && !st(x).pinned) m.close(x);
+    await drawn();
+    const A1 = await open('/a1?t=Article one'), A2 = await open('/a2?t=Article two'), A3 = await open('/a3?t=Article three');
+    m.activate(A3); await barShows(A3);
+    await invoke('tabs:all', bar); // this window is the current one when the task starts
+    const s = skills.session(PF, { goal: 'tidy my tabs' });
+    await s.call('use_skill', { name: 'commands' });
+    const runCmd = command => s.call('skill_call', { skill: 'commands', action: 'run', input: { command, source: 'dot' } });
+    const prompts0 = W1.prompts.size;
+    r = await runCmd('/close right');
+    check('/close right with nothing to its right answers at once, with no card', r && r.ok && W1.prompts.size === prompts0 && ids().includes(A3), r);
+    const closing = runCmd('/close others');
+    const card = await until(() => [...W1.prompts.values()].find(p => p.ask.kind === 'command'));
+    const others = m.list().tabs.filter(t => !t.pinned && t.id !== A3).length;
+    check('the /close others card says how many tabs close and what stays', !!card && card.ask.text === `Close ${others} other tabs? This tab (127.0.0.1:${port}) and pinned tabs stay.`, card && card.ask.text);
+    if (card) await invoke('prompt:reply', bar, { id: card.ask.id, choice: 'no' });
+    await closing;
+
+    // ---------- real use 3: Move to new window is the owner's own (the agent's own tab was always "busy") ----------
+    let threw = null;
+    try { r = await runCmd('/move window'); } catch (e) { threw = e.message; }
+    check('the agent cannot run /move window (the owner\'s own, like /incognito): refused at once, no card, no window', threw === 'this command is owner-only'
+      && W1.prompts.size === prompts0 && mainExports.windowsOf(PF).length === 1, { threw, r });
+
+    // ---------- security 5: a task's commands stay in the window it started in ----------
+    r = await T(`dot.tabs.act('move-window', { id: ${A1} })`);
+    const W2 = await until(() => mainExports.windowsOf(PF)[1]);
+    if (W2) {
+      await W2.shellReady;
+      await W2.shellView.webContents.executeJavaScript(`dot.tabs.all()`, true); // the owner is in the second window now
+      const was = mainExports.windowOf(PF) === W2;
+      m.activate(A2); await barShows(A2);
+      r = await runCmd('/pin');
+      const a2 = W2.tabs.list().tabs[0];
+      check('a task\'s /pin acts on the window it started in, even after the owner moved to another window', was && r && r.ok && !!await until(() => st(A2) && st(A2).pinned === true) && !a2.pinned, { was, r, other: a2 });
+    } else check('a task\'s /pin acts on the window it started in, even after the owner moved to another window', false, r);
+
+    // ---------- real use 4: a tab dropped on a split's left pane takes that side; the staying side keeps its group ----------
+    const SL = await open('/sl?t=Left'), SR = await open('/sr?t=Right'), SX = await open('/sx?t=Incoming');
+    const GS = m.group([SL], { name: 'Pair' }); m.split(SL, SR); m.activate(SL);
+    await until(() => st(SR).group === GS);
+    r = await T(`dot.tabs.act('split-left', { id: ${SX} })`);
+    check('a tab dropped on the left pane of a grouped pair: it takes that side and the group, the right side stays as it was', r.ok && JSON.stringify(m.splitOf(SX)) === JSON.stringify({ left: SX, right: SR, ratio: 0.5 })
+      && st(SR).group === GS && st(SX).group === GS && st(SL).group === GS && ids().indexOf(SR) === ids().indexOf(SX) + 1, { r, split: m.splitOf(SX), groups: [st(SL).group, st(SR).group, st(SX).group], GS });
+    m.unsplit(SX);
+
+    // ---------- real use 10: the shown tab dropped on a collapsed group's label is tucked away; the group stays collapsed ----------
+    const C1 = await open('/c1?t=Cee one'), C2 = await open('/c2?t=Cee two'), D1 = await open('/d1?t=Dropped');
+    const GC = m.group([C1, C2], { name: 'Shut' }); m.updateGroup(GC, { collapsed: true });
+    m.activate(D1); await drawn();
+    r = await invoke('tabs:move', bar, { id: D1, index: ids().indexOf(C2) + 1, group: GC });
+    check('the shown tab dropped onto a collapsed group joins it and the group stays collapsed (a tab outside shows)', r.ok && st(D1).group === GC && m.groupOf(GC).collapsed === true && m.activeId() !== D1
+      && st(m.activeId()).group !== GC, { r, g: m.groupOf(GC), active: m.activeId() });
+
+    // ---------- real use 8: a half-typed group name survives a tab before the group closing ----------
+    const B0 = await open('/b0?t=Before'), R1a = await open('/ra?t=Res one');
+    const GR = m.group([R1a]);
+    await until(() => T(`!!document.querySelector('.glabel[data-group="${GR}"]')`));
+    await invoke('tabs:all', bar); // this window is current: the rename goes to its bar
+    W1.shellView.webContents.send('tabs:edit-group', { group: GR });
+    await until(() => T(`document.activeElement === document.querySelector('.glabel[data-group="${GR}"] input')`));
+    type(bar, 'Rese'); await sleep(150);
+    m.close(B0); await sleep(300);
+    const still = await T(`document.activeElement === document.querySelector('.glabel[data-group="${GR}"] input')`);
+    type(bar, 'arch'); key(bar, 'Return');
+    check('a group name being typed survives a tab before the group closing', still && !!await until(() => m.groupOf(GR).name === 'Research'), { still, name: m.groupOf(GR).name });
+
+    // ---------- bidi controls never reach a group name (security 6) ----------
+    r = await invoke('groups:update', bar, { group: GR, name: 'Work ‮gnikn‬' });
+    check('a group name with bidi controls or line separators is refused', r.error === 'bad-input' && m.groupOf(GR).name === 'Research', r);
+
+    // ---------- security 1: deleting a profile with two windows closes both; none of its pages live on ----------
+    const mine = () => webContents.getAllWebContents().filter(w => !w.isDestroyed() && profiles.ofWebContents(w) === PF).length;
+    const live0 = mine(), n0 = mainExports.windowsOf(PF).length;
+    r = await profiles.remove(PF.id);
+    const gone = await until(() => mainExports.windowsOf(PF).length === 0 && mine() === 0, 8000);
+    check('deleting a profile with two windows closes both, and none of its pages keep running', n0 === 2 && live0 > 0 && r.ok && !!gone && !profiles.get(PF.id),
+      { n0, live0, r, left: mainExports.windowsOf(PF).length, pages: mine() });
+  } finally {
+    for (const X of mainExports.windowsOf(PF)) { try { if (!X.win.isDestroyed()) { const c = new Promise(res => X.win.once('closed', res)); X.win.close(); await c; } } catch {} }
+    if (profiles.get(PF.id)) { try { await profiles.remove(PF.id); } catch {} }
+    if (last0 && profiles.get(last0.id)) profiles.setLast(profiles.get(last0.id));
+    server.close();
+  }
+};
+
+/** Close group from its menu, as the owner clicks it. */
+function closeGroup(P, m, gid) {
+  const item = require('../tab-actions').groupMenuItems(m, gid, P).find(i => i.label === 'Close group');
+  if (item) item.click();
+}
