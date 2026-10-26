@@ -27,6 +27,7 @@
   "build": {
     "appId": "com.yuuv.dotbrowser",
     "productName": "Dot",
+    "forceCodeSigning": true,
     "extraMetadata": {
       "productName": "Dot"
     },
@@ -79,7 +80,6 @@
         "dmg",
         "dir"
       ],
-      "identity": null,
       "hardenedRuntime": false,
       "category": "public.app-category.productivity",
       "icon": "build/icon.icns",

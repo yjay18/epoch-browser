@@ -150,9 +150,14 @@ npm run dist
 ```
 
 This draws the dotted icon, then uses electron-builder (the tool that packages an Electron project into a Mac app)
-to write an unsigned `dist/mac-arm64/Dot.app` (`dist/mac/` on Intel) and `dist/Dot-0.1.0-<arch>.dmg`. The app is
-not signed, so the first time you open it macOS refuses: right-click `Dot.app`, choose **Open**, then **Open**
-again. The packaged app keeps its own data in `~/Library/Application Support/Dot`, apart from `npm start`.
+to write a signed `dist/mac-arm64/Dot.app` (`dist/mac/` on Intel) and `dist/Dot-0.1.0-<arch>.dmg`. A valid Developer ID
+Application signing identity must be available; packaging fails rather than silently producing an unsigned app.
+Use the same identity for updates so macOS recognizes Dot when it accesses the Keychain for encrypted cookies and
+saved keys. Notarization is a separate distribution step. The packaged app keeps its own data in
+`~/Library/Application Support/Dot`, apart from `npm start`.
+
+Geist and Geist Mono are bundled locally for the shell and internal pages, so a slow or unavailable font service
+cannot delay browser controls or settings. Their Open Font License is included in `pages/fonts/OFL.txt`.
 
 The packaged app is locked down with Electron fuses (switches baked into the app file): it cannot be started as
 plain Node (`ELECTRON_RUN_AS_NODE`), ignores `NODE_OPTIONS` and `--inspect`, loads its code only from its own
@@ -1041,4 +1046,4 @@ Earlier passes:
   settings and error pages have strict ones, but `road.html` is outside this folder and was not changed.
 - **Out of scope:** your own spaces, sync (of chats, keys or the vault), extensions, a password generator, card
   autofill, Firefox or Safari import, cookie import, more than one window or chat panel, tab dragging,
-  auto-update, signing and notarization, other platforms.
+  auto-update and notarization, other platforms.

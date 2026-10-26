@@ -1,0 +1,15 @@
+/* Geist 1.5.1, vercel/geist-font commit 3c80bfcc1ba4988ece0eda46a282e15d29e61bbf. License: fonts/OFL.txt. */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('fonts/Geist-Variable.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('fonts/GeistMono-Variable.woff2') format('woff2');
+}

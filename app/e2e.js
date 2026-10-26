@@ -16,6 +16,11 @@ const MIG_PROBE = process.argv.includes('--migrate-probe'); // child run (pass 4
 const TABS_PROBE = process.argv.includes('--tabs-quit-probe'); // child run (the tab pass): pins, groups and two windows, then a real quit
 process.argv.push('--smoke');
 const { app, webContents, BaseWindow, ipcMain, session } = require('electron');
+// Startup must not depend on the font service being reachable (or returning a stylesheet).
+const fontRequests = [];
+app.whenReady().then(() => session.defaultSession.webRequest.onBeforeRequest({ urls: ['https://fonts.googleapis.com/*', 'https://fonts.gstatic.com/*'] }, (d, cb) => {
+  fontRequests.push(d.url); cb({ cancel: true });
+}));
 // No real network for the pass-3 checks: a listed tracker host resolves to the local fixture server, and a test name never resolves.
 // (quantserve.com is not on Chromium's built-in HTTPS-only list, so plain http to it stays plain http.)
 // *.test names (victim, attacker, icon hosts) are the fixture server too.
@@ -123,8 +128,9 @@ async function main() {
     return { cmdTop: r('#term').top, rowBottom: r('.row1').bottom, termW: r('#term').width, termBottom: r('#term').bottom, w: innerWidth }; })()`);
   check('the one bar sits in row 2, below the tabs', geo.cmdTop >= geo.rowBottom && geo.termBottom <= BAR_H - 1, geo);
   check('command box is >= 90% of the window width', geo.termW >= 0.9 * winW, geo);
-  const fonts = await until(() => S(`document.fonts.ready.then(()=>document.fonts.check('13px Geist') && document.fonts.check('13px "Geist Mono"'))`), 8000);
-  check('Geist fonts load under CSP', fonts);
+  const fonts = await until(() => S(`Promise.all([document.fonts.load('13px Geist'), document.fonts.load('13px "Geist Mono"')]).then(families => families.every(faces => faces.length > 0 && faces.every(face => face.status === 'loaded')))`), 8000);
+  check('bundled Geist fonts load under CSP with the font service unavailable', fonts);
+  check('the shell starts without requesting Google Fonts', fontRequests.length === 0, fontRequests);
 
   // --- home tab
   const home = webContents.getAllWebContents().find(w => w.getURL().startsWith('dot-plugin://road/__dot_home__.html'));
