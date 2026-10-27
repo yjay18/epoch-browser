@@ -3560,7 +3560,8 @@ Where this section differs from earlier ones, it wins. Sections 14.0, 16, 17.0 a
   fixture lists from a 127.0.0.1 server. The ADBLOCK builder fetches the shipped lists **once**, by hand, outside any
   test, to commit them. No real AI call anywhere.
 - **Security (14.0, 17.0 stand):** `sandbox` + `contextIsolation` on and `nodeIntegration` off for every view
-  (including the new splitter view); web tabs never get a preload or IPC (so the adblocker's own
+  (including the new splitter view); web tabs never get a preload or IPC (superseded by 30.4 and 33: one shared page
+  preload and one sync IPC channel, `dot:scriptlets`) (so the adblocker's own
   `enableBlockingInSession`, `registerPreloadScript` and `setPreloads` are **never** called); every IPC handler is
   sender- and profile-checked by `main.handle` and validates its payload; no `innerHTML` with page or model text
   (native menu labels and `textContent` only); secrets never logged; page data never flows into a script Dot runs (every
@@ -3907,7 +3908,7 @@ and `adblock-lists/SOURCES.json` (`{id, name, url, fetchedAt, sha256, bytes}`), 
 - Startup never waits for it. Load `<root>/Shared/adblock/engine.bin` when `lists.json.engineVersion` matches the
   package's; else build from the shipped lists in a `worker_threads` Worker (`adblock-lists/worker.js` if separate) and
   cache it. Until an engine is ready the old domain matcher (`shouldBlock`) applies.
-- Only hiding rules: filters carrying a custom style (`:style(…)`, `#$#`), scriptlets (`+js(…)`), HTML filtering and
+- Only hiding rules (33 adds Dot's own scriptlets): filters carrying a custom style (`:style(…)`, `#$#`), scriptlets (`+js(…)`), HTML filtering and
   procedural/extended selectors are dropped when the engine is built, so list text can never inject `url()` CSS or run
   code in a page. `$redirect` answers only with the pinned package's own `data:` resources; anything else is blocked.
   `$csp`, `$removeparam` and `$popup` are not applied (known limit).
@@ -4757,7 +4758,7 @@ button, no HD warning, nothing to switch on. Owner: STREAMING (`streaming.js`, `
 
 - Registered per web session by `streaming.hook` (`ses.registerPreloadScript({type:'frame', id:'dot-page'})`); with
   `nodeIntegrationInSubFrames` it runs in every frame that loads a document. It overrides "web tabs never get a preload"
-  (14.0, 25.0) on these terms: no IPC, no `contextBridge.exposeInMainWorld`, nothing node; only
+  (14.0, 25.0) on these terms: no IPC (except 33's one sync channel, `dot:scriptlets`), no `contextBridge.exposeInMainWorld`, nothing node; only
   `contextBridge.executeInMainWorld(inPage, [opts])`, before the page's scripts. `opts` comes from the view's
   `additionalArguments` (`streaming.pageArgs`: `--dot-chrome-full=<chromeStable>`, and `--dot-ghost` for ghosts), since a
   sandboxed preload cannot read files.
@@ -4767,9 +4768,9 @@ button, no HD warning, nothing to switch on. Owner: STREAMING (`streaming.js`, `
   prints `function getHighEntropyValues() { [native code] }` / `function get brands() { [native code] }`. Overrides are
   method and getter shorthands (right `name` and `length`, no `prototype`) and call only captured natives, so a read
   never runs `Array.prototype.find`, `Promise.prototype.then` or anything else the page patched.
-- **Adding a main-world script** (scriptlets will move here from the CDP debugger): write `function part(kit, opts)` inside
+- **Adding a main-world script** (scriptlets live here as the `scriptlets` part, 33): write `function part(kit, opts)` inside
   `inPage`, call it in the marked list of parts, and pass its data through `opts` (a new `--dot-…` argument in
-  `streaming.pageArgs`). Parts run in order: `chromeBrands`, then `noDrm` for ghosts.
+  `streaming.pageArgs`). Parts run in order: `chromeBrands`, then `noDrm` for ghosts, then `scriptlets` (33).
 
 ### 30.5 Production VMP signing (castLabs EVS) in `npm run dist`
 
@@ -4903,7 +4904,13 @@ wins; everything else stands (14.0, 17.0, 25.0 and 27.0 security and test rules 
   frames; `preload-page.js` returns at once in `chrome-extension:` documents, so extension pages keep Chromium's own
   `userAgentData` and never get DRM changes or later main-world parts. With `nodeIntegrationInSubFrames` both run in
   subframes too, which is what the library expects: an extension frame embedded in its own page gets its APIs, a web
-  frame gets nothing of it (checked in e2e).
+  frame gets nothing of it (checked in e2e). Since `preload-page.js` returns before its one IPC in an extension page, no
+  scriptlet lookup (33) ever runs there; `blocker.scriptletsForFrame` refuses non-http(s) frames as well.
+- **Scriptlets and twins** (33): scriptlets follow the tab, not the session. A twin ghost is not a watched tab, so it gets
+  none (as every ghost working for the agent); a twin page surfaced as a tab is watched like any surfaced ghost, and
+  the tab that replaces it at takeover is a new, watched tab. main's tab hook returns one disposer for both modules:
+  `tabs.detach` (a surfaced ghost going back) ends its scriptlets and takes it out of `chrome.tabs` (`extensions.watch`'s
+  disposer, `untrack`).
 - **Pop-ups** (the library's frameless window under the bar): `window.open` and `target=_blank` open a Dot tab
   (`openTab`, same rules as `tabs.create`) and never a window; the pop-up cannot navigate or redirect itself off its
   extension's own pages.
@@ -5080,3 +5087,137 @@ incognito follows its parent's switch.
   and the numbered Privacy switch. The second-profile case opens its own window and cannot silently skip.
   Test mode never fetches production lists or Google. Electron checks require the native test runner; the sandbox runs
   only pure Node checks.
+
+## 33. Scriptlets (overrides 25.8's "only hiding rules", 25.13's scriptlet limit, and "no page preload or IPC in web tabs" in 14.0, 25.0, 25.8 and 30.4)
+
+Dot runs its own scriptlets for the lists' `##+js(name, args…)` rules: small page patches (pin a variable, defuse an
+anti-adblock timer, drop an ad script's text). The functions live in the shared page preload (`preload-page.js`, the
+`scriptlets` part of `inPage`); `scriptlets.js` (OWNER: ADBLOCK) holds their table of names, aliases and trust and
+their self-check; `blocker.js` matches rules and answers each frame. Everything else in 25.8 stands. Web tabs now have
+one preload (30.4) and one IPC channel, `dot:scriptlets`, described below; nothing else of 25.0's rule changes (no
+`exposeInMainWorld`, nothing node, no other channel).
+
+### 33.1 What runs
+
+- **Coverage** (`node scriptlets.js` prints it): 9,839 of the shipped lists' 10,352 `##+js` calls (95.0 %), 33 scriptlets
+  plus their aliases: set-constant (`set`), abort-on-property-read (`aopr`), abort-on-property-write (`aopw`),
+  abort-current-script (`acs`, `acis`), abort-on-stack-trace (`aost`), no-window-open-if (`nowoif`, `prevent-window-open`),
+  no-setTimeout-if (`nostif`), no-setInterval-if (`nosiif`), no-requestAnimationFrame-if (`norafif`), adjust-setTimeout
+  (`nano-stb`), adjust-setInterval (`nano-sib`), addEventListener-defuser (`aeld`), remove-node-text (`rmnt`),
+  replace-node-text (`rpnt`, `trusted-rpnt`), no-fetch-if (`prevent-fetch`), no-xhr-if (`prevent-xhr`), noeval-if, noeval,
+  json-prune, json-prune-fetch-response, json-prune-xhr-response, remove-attr (`ra`), remove-class (`rc`), set-attr,
+  href-sanitizer, remove-cookie (`cookie-remover`), set-cookie, set-local-storage-item, set-session-storage-item,
+  nowebrtc, prevent-innerHTML, refresh-defuser, disable-newtab-links. `LIB` in `scriptlets.js` is the full alias table.
+- **Not run** (skipped silently, as before): every other `trusted-*` scriptlet, json-edit / jsonl-edit families,
+  xml-prune, m3u-prune, nobab, nofab, popads-dummy, spoof-css and the rest under 2 % together; `$redirect` stays as
+  25.8 says (Electron 45 cannot redirect a webRequest to `data:`, so no stand-in resources).
+- **Kept at build** (`adblock-lists/worker.js`): a scriptlet rule only when its name is in `LIB`, it names at least one
+  site (a generic or negation-only rule is dropped; the shipped lists have none) and, for a trusted one, it comes from a
+  `ublock-*` list. `#@#+js(…)` exceptions are kept. The engine's `resources` carry the names and aliases only (empty
+  bodies), so an exception written with an alias cancels the rule written with the full name. The cache key
+  (`engineKey()`) is the package's version, `RULES_V` and a hash of the scriptlet table (names, aliases, trust), so a
+  changed table rebuilds the cached engine.
+- **Trust.** `replace-node-text` (rpnt) is a code-execution primitive: it rewrites a page's inline scripts with text from
+  the list. Dot trusts it only to uBlock's own lists, fetched from uBlock's list host (ublockorigin.github.io, the same
+  trust model uBlock uses: its trusted scriptlets run only from its own lists). The build records the ids of those rules
+  (`lists.json` `trusted`), and `scriptletsFor` runs a trusted scriptlet only for a rule whose id is in that set, so an
+  engine or cache built any other way cannot reach it.
+
+### 33.2 How it reaches the page
+
+- **Matching**: `blocker.scriptletsFor(url)` runs `engine.matchCosmeticFilters` for the host (injection rules on); each
+  matched script rule with no exception → `filter.parseScript()` → `scriptlets.calls` → `{host, calls: [[name, [args…]]]}`
+  (canonical names, strings), or null. Ghostery's own assembled strings (`getCosmeticsFilters().scripts`) are never
+  used: they paste arguments into a template literal unescaped. Answers are cached by host (500 hosts, emptied when the
+  engine changes) and filled as a tab's main-frame navigation starts or redirects (`blocker.watch`), so a frame's lookup
+  is a map read.
+- **The preload** (`preload-page.js`, registered on every web session as a frame preload by `streaming.hook`; tabs and
+  ghost views set `nodeIntegrationInSubFrames`, still sandboxed) runs in every frame that loads a document. It makes
+  **one sync IPC**, `ipcRenderer.sendSync('dot:scriptlets')` with no payload, then one
+  `contextBridge.executeInMainWorld({func: inPage, args: [opts]})`, where `opts.scriptlets` is the answer as cloned data.
+  `inPage` is static: its `scriptlets` part holds the kit and all 33 functions and calls the named ones with their string
+  arguments, each in its own `try`, only if `location.hostname` is the answer's host. No string is built or evaluated,
+  so a page's Content Security Policy does not matter, and it runs before the frame's first script however slow the
+  server is (the preload runs as the document is created).
+- **main's answer** (`blocker.scriptletsForFrame(e.sender, e.senderFrame)`, `ipcMain.on`, always sets `returnValue`)
+  uses only what main knows: the sending frame's URL and its top frame's URL, whether the sender is a watched tab and
+  its profile. It ignores anything the renderer sends. None (null) for:
+  - a ghost working for the agent: never watched, or `ghost.ownerOf` says so; a ghost handed back after a takeover is
+    disposed by `tabs.detach`, so it stops at once; a ghost the owner has surfaced as a tab is a tab and gets them;
+  - blocking off, or the top page's site switched off (Don't block on this site), per profile, so incognito follows
+    its own setting;
+  - a sign-in, captcha or payment page (`AUTH_SITES` on the top URL) or frame host (`AUTH_SITES` and `AUTH_HOSTS`);
+  - a page a list allows whole (`$document`);
+  - anything not http(s), top or frame: Dot's own pages, extension pages, files.
+- **Frames**: every frame gets the scriptlets of **its own host**, as uBlock does (a player embedded from a listed host
+  gets them inside any page; a frame from an unlisted host gets none, even inside a listed page). The build keeps no
+  frame-only rules (Ghostery's subframe constraints are not used), so there is no other frame semantics to honour.
+  `about:blank` and `srcdoc` frames load no document of their own, so the preload never runs there (30.3's limit).
+- **In the page**: the kit captures the natives it needs before any scriptlet wraps them (RegExp, String and Array
+  methods uncurried, with the native `exec` pinned on its own regexes), and the code that runs when the page calls a
+  wrapped function uses only those. Wrapped functions are `Proxy`s registered with the preload's kit, so
+  `Function.prototype.toString` reads `function setTimeout() { [native code] }`.
+- acs, aost and aopw put an accessor on the property's owner that behaves as the property did: an own value is kept, an
+  own or inherited getter and setter (`document.readyState`, `document.cookie`, `on*` handlers on a prototype) are called
+  with the real `this`, so the page never sees a stale snapshot. aopr ignores writes, as documented.
+- `blocker.watch` returns a disposer; `tabs.detach` calls it when a surfaced ghost goes back to being a ghost
+  (hand-back): its cosmetic listeners come off and its frames get no more scriptlets. A tab surfaced again is watched
+  afresh.
+- The CDP debugger is not used at all (the earlier `addScriptToEvaluateOnNewDocument` path is gone), so DevTools,
+  `shot.js` and e2e's offline checks attach to tabs freely.
+- Safety: arguments are data, never code. set-constant, set-cookie and the storage scriptlets accept only their documented
+  values; set-attr refuses `on*` attributes; href-sanitizer writes only http(s) URLs; nowoif's decoy frame loads only
+  http(s) or about:blank. The one trusted scriptlet, replace-node-text, comes only from uBlock's lists.
+
+### 33.3 Tests
+
+- `node scriptlets.js` (in `npm run check`): 62 checks in a fake page (`node:vm`, with a small fake DOM and
+  MutationObservers the test drives) running `inPage`'s own source as the preload does, at least one per scriptlet:
+  arguments as data, another host skipped, unknown names and bad data skipped, every table name present in the preload, set-constant's values, chains and kinds, acs / aopw on inherited accessors (readyState stays
+  live, a cookie write reaches the jar), acs's `/^data:/` context, nowoif with a target, rmnt / rpnt editing and their stop
+  timing (DOMContentLoaded, `stay`, `quitAfter`), ra / rc / set-attr / href-sanitizer / disable-newtab-links on fake
+  elements, a page patching RegExp / String / Array after install; and the coverage figure (at least 93 %).
+- `node blocker.js`: build rules (generic and untrusted scriptlets dropped, alias exceptions, `#@#+js()`, entities);
+  `scriptletsForFrame` on a fake tab (none before it is watched, the answer ready as navigation starts, top document,
+  a listed frame inside another page, an unlisted frame inside a listed page, another webContents, sign-in page, captcha
+  frame, `$document` page, Dot's and extension pages, a file page, no frame, the page's site switched off, blocking off,
+  a ghost working for the agent, the cache refilled for a new engine); trusted rule ids (a trusted rule the build did not
+  see in uBlock's lists is refused; the ids come back with the cache); the cache key; the disposer (no listeners, no
+  scriptlets once handed back, watched afresh).
+  `node tabs.js`: `detach` calls the hook's disposer.
+- `test/e2eScriptlets.js` (after pass FS in `e2e.js`): lists from a local server; a fixture page on `scriptlets.test`
+  whose own first script sees abort-on-property-read throw; remove-node-text and replace-node-text edit inline scripts
+  before they run; timer, pop-up, listener, JSON and fetch defusers; remove-attr, remove-class, set-attr,
+  href-sanitizer, set-cookie in the real DOM; no globals left behind; one real line from the shipped uBlock filters
+  (`<site>##+js(set, <name>, <value>)`) mapped to `real.test`, in a new tab and by a link in the same tab (the set swaps
+  before that page's first script) and back; a cross-origin frame from the listed host inside an unlisted page gets
+  them before its first script; a page whose server answers after 5.5 s still gets them first; an attached debugger
+  (as DevTools) changes nothing; a ghost working for an AI gets none, surfaced as a tab it does, handed back none again;
+  an excepted site runs none, switching back runs them again.
+- `node test/similarity.js <reference.js> [ours.js]`: token 5-gram overlap per function pair (raw, and with identifiers,
+  strings and numbers normalized), for checking the clean-room rule against any JS file; `--selftest` is in `check`.
+
+### 33.4 Provenance (clean room)
+
+Written from behaviour documentation only, never from uBlock Origin's (GPL-3), AdGuard's or Brave's scriptlet code:
+- uBlock Origin wiki, "Resources Library" (github.com/gorhill/uBlock/wiki/Resources-Library): the names, aliases,
+  arguments and behaviour of every scriptlet above (set-constant's values and `runAt` / `as`, the `!` and `/regex/`
+  needles, the delay forms of the `*-if` timers, nowoif's delay and decoy, rmnt / rpnt's `includes`, `excludes`,
+  `sedCount`, `stay`, `quitAfter`, no-fetch-if's conditions and directives, json-prune's path tokens, set-cookie's and the
+  storage scriptlets' accepted values, remove-cookie's `when`, ra / rc's `asap` / `stay` / `complete`, set-attr's values,
+  href-sanitizer's sources, refresh-defuser, nowebrtc, prevent-innerHTML, disable-newtab-links).
+- The shipped filter lines themselves, for how arguments are written in practice (`-1` for set-constant, `condition` as
+  rpnt's include token, `''` for empty strings).
+- @ghostery/adblocker 2.20.1's own code and types (MPL-2.0), for its `Resources` format, `parseScript` and
+  `matchCosmeticFilters`.
+Checked against the wiki again after review: nowoif matches its needle against all of `window.open`'s arguments
+joined by spaces ("all the arguments are joined as a single space-separated string"; the lists' own `nowoif, _blank`
+relies on it), and its decoy is an iframe (an `object` with `obj`) whose window is returned and stops being valid after
+the delay, `blank` loading about:blank; rmnt and rpnt stop at DOMContentLoaded ("when the document itself has been fully
+loaded, i.e. when DOMContentLoaded event is fired"); acs's third argument matches "the decoded value of the src
+attribute" of a `data:` script, so Dot matches `data:<header>,` plus the decoded content (and `/^data:/` fires);
+json-prune's second argument is props that must all be present, a /regex/ there only filters uBlock's log (so it does
+not gate), and the third must match the call stack, `!` negating.
+Choices the docs leave open are Dot's own: a page write to a set-constant property is ignored; acs, aost and aopw call
+through an existing (own or inherited) getter and setter; the decoy loads the requested URL unless `blank`;
+refresh-defuser stops 100 ms before the refresh; json-prune's `[-]` / `{-}` drop the item that holds the rest of the path.

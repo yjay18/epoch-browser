@@ -250,7 +250,8 @@ function createWindow(P, { fill, body } = {}) {
     onTitle: v => { if (!P.incognito) history.of(P).title(v); },
     titleOf: (space, url) => (P.incognito ? '' : history.of(P).titleOf(space, url)), // a restored tab's title before it loads
     // pass D1 (25.2): picture in picture and cosmetic filtering watch each tab; auto PiP when one stops showing; the shield's state
-    onWebContents: (id, wc) => { pip.watch(P, id, wc); blocker.watch(P, id, wc); safeBrowsing.watch(P, wc); extensions.watch(P, id, wc, win); }, // 31: chrome.tabs sees it
+    // the disposers run in tabs.detach (a surfaced ghost going back to being a ghost): no scriptlets (33), no chrome.tabs (31)
+    onWebContents: (id, wc) => { pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc); return () => { x(); if (typeof b === 'function') b(); }; },
     onDeactivate: id => pip.leave(P, id),
     blockingOf: url => blocker.blockingFor(P, url),
     onSplit: state => { send(W, 'split:update', { split: state || null }); ghost.paint(); }, // ghosts under the panel follow its pane

@@ -403,15 +403,27 @@ function ghostTwin(spaceSes, P, space) {
 }
 
 // ---- tabs (main's onWebContents and onActive hooks) ----
-/** Every tab's WebContents (create, a renderer swap, a moved or adopted view): known to the extensions of its session. */
+/** Taken out of the extension system without closing the tab (Dot's own move, or a page going back to being a ghost). */
+function untrack(wc) {
+  const s = sessions.get(wc.session);
+  if (!s || !s.ext) return;
+  quiet.add(wc.id);
+  try { s.ext.removeTab(wc); } catch {} finally { quiet.delete(wc.id); }
+}
+/**
+ * Every tab's WebContents (create, a renderer swap, a moved or adopted view): known to the extensions of its session.
+ * @returns {() => void} the disposer tabs.detach calls (through main) when a surfaced ghost goes back to being a ghost
+ */
 function watch(P, _tabId, wc, win) {
-  if (!wc || wc.isDestroyed() || !win) return;
+  if (!wc || wc.isDestroyed() || !win) return () => {};
   const was = tracked.get(wc.id), s = sessions.get(wc.session);
   tracked.set(wc.id, { wc, win, P });
   if (!was) wc.once('destroyed', () => { tracked.delete(wc.id); quiet.delete(wc.id); });
-  if (!s || !s.ext) return;
-  if (was && was.win !== win) { quiet.add(wc.id); try { s.ext.removeTab(wc); } finally { quiet.delete(wc.id); } } // moved to another window
+  const dispose = () => { tracked.delete(wc.id); if (!wc.isDestroyed()) untrack(wc); };
+  if (!s || !s.ext) return dispose;
+  if (was && was.win !== win) untrack(wc); // moved to another window
   s.ext.addTab(wc, win);
+  return dispose;
 }
 /** The active tab changed in one of P's windows. */
 function activated(P, m, id) {
