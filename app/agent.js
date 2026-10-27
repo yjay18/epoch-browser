@@ -1369,7 +1369,7 @@ async function runTool(name, input, { env, log, confirm, guard, approved, jump =
   if (name === 'read_page') {
     log({ kind: 'tool', text: 'read_page' });
     step({ host: hostOf(page.url()).replace(/^www\./, '') });
-    return readPage ? guard(() => readPage(page)) : exec(READ_PAGE_JS);
+    return readPage ? guard(() => readPage(page, !!(env.front?.opened.includes(page) || env.ghosts?.includes(page)))) : exec(READ_PAGE_JS);
   }
   if (name === 'navigate') {
     const url = s('url').trim();
@@ -1414,7 +1414,7 @@ async function runTool(name, input, { env, log, confirm, guard, approved, jump =
     if (!text) throw new Error('text is empty');
     const token = String(++markSeq);
     const m = await exec(inPage('mark', { text, token }));
-    if (!m || !m.found) throw new Error(`no visible link or button matches "${short(text, 80)}". Visible: ${((m && m.options) || []).join(' | ')}`);
+    if (!m || !m.found) throw new Error(`no visible link or button matches "${short(text, 80)}"`);
     const href = typeof m.href === 'string' ? m.href : '';
     if (/^https?:/i.test(href)) await require('./safe-browsing').agentCheck(href, tk?.profile);
     log({ kind: 'tool', text: `click · ${m.label}` });

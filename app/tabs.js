@@ -989,6 +989,7 @@ function createManager(o) {
       get isHome() { const wc = W(); return !wc.isDestroyed() && isHomeUrl(wc.getURL() || t.pending); },
       url: () => (W().isDestroyed() ? '' : W().getURL()),
       title: () => (W().isDestroyed() ? '' : W().getTitle()),
+      frameUrls: () => { alive(); return W().mainFrame.framesInSubtree.map(f => f.url); },
       safety(since) { require('./safe-browsing').assertPage(W(), since); },
       async exec(code) {
         alive();

@@ -5252,3 +5252,32 @@ errors to relay. Chat's existing browsing-skill reads use the same guard via `ag
 bypass a refusal; standalone /do keeps its existing behavior. Settings/policy self-checks and streamed Anthropic/OpenAI
 chat-store checks run in `npm run check`;
 `test/e2eContext.js`, wired into `e2e.js`, checks a docked chat, fake model tool round, marker, switch and password refusal.
+
+## 35. Page-context review fixes (overrides section 34)
+
+`page-context.js` separates automatic chat reads from browsing-skill reads. Automatic reads obey the switch, five-read
+budget, URL/title policy and owner-named rule. Browsing reads have no switch or shared read counter and allow pages
+the task navigates to; they retain password/card-field refusal and Safe Browsing. Reading another existing tab requires
+a title word or host in the owner's message **this turn**, checked against the Send snapshot.
+New tabs opened by the browsing task remain readable: the browser runtime supplies that provenance; an unknown tab
+alone never grants access. No navigation confirmation policy changes here.
+
+Send captures the sending window/space's tabs and full-chat `lastWebTab()` before awaiting storage readiness.
+Only an eligible current page adds the single title/address line, `PAGE_TOOL` and its instructions. Addresses use
+origin plus pathname, without query or fragment. An unknown tab number returns at most 20 short `{n,title,host}`
+entries, excluding URL/title-refused tabs. Numbers distinguish duplicate titles. Automatic reads reject address changes
+before extraction and after the asynchronous call; results also use cleaned addresses. History reserves a 30,000-character
+read plus its tool envelope, counting saved tool transcripts toward the budget. The browsing read hook marks the actual
+calling tool result for omission from saved history, independent of skill action names. Failed clicks omit page label options.
+
+`tabs.pageFor().frameUrls()` reads `webContents.mainFrame.framesInSubtree` in main. Automatic reads refuse sign-in/payment
+frame hosts (including zero-size frames), while unrelated cross-origin embeds and CAPTCHA frames are ignored: parent
+`innerText` excludes their contents. The isolated-world guard checks same-origin frames and open shadow roots for visible
+password/card inputs, including `-webkit-text-security: disc/circle/square` and card placeholders. Style/rectangle work
+runs only for inputs. Closed shadow roots remain a known limit; no field values are inspected.
+
+Node checks cover policy, metadata, numbered/capped selection, owner naming, switch-independent browsing, URL races,
+Send snapshots and long-history budgets in both provider formats. `test/e2eContext.js` (already wired into `e2e.js`)
+adds Chromium checks for cross-origin/zero-size embeds, same-origin password frames, open shadow roots, hidden fields,
+masked inputs, card placeholders/autocomplete, extraction races, switch-off browsing, saved-read omission and second-window
+isolation. Electron checks must be run by the lead; this worktree's runner cannot launch Electron.

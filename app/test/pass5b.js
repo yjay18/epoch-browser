@@ -103,7 +103,7 @@ doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
  // Real streamed chat tool assembly, in both API formats, with a fake fetch and fake widget model.
  const chat=require('../chat-store'),plugins=require('../plugins'),fetchBefore=global.fetch,openBefore=D.open;plugins.init(tmp);
  const chatEvents=[];chat.register({handle(){},forProfile:()=>({sendTo:(_page,ch,data)=>chatEvents.push({ch,...data})})});
- chat._setDeps({agent:{keyFor:()=> 'sk-fake-chat-test'},keys:{readyFor:async()=>{}},providers:require('../providers'),usage,settings:require('../settings-store')});
+ chat._setDeps({tabs:{list:()=>({activeId:1,tabs:[{id:1,url:'https://example.test/',title:'Example'}]})},agent:{keyFor:()=> 'sk-fake-chat-test'},keys:{readyFor:async()=>{}},providers:require('../providers'),usage,settings:require('../settings-store')});
  D.open=(_P,id)=>({ok:true,dashboard:s.get(id)});
  agent.setProvider({name:'fake-widget',available:()=>true,complete:async()=>({content:[{type:'text',text:JSON.stringify({type:'note',title:'From chat',data:{text:'Hello'},recipe:{urls:['https://example.test'],instructions:'read',shape:'{text:string}'}})}],usage:{inTokens:20,outTokens:10}})});
  try{

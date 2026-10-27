@@ -86,15 +86,15 @@ function sse() {
 }
 
 /** Stored messages -> request turns (newest kept first, within HISTORY_CHARS; must start with a user turn). Pure. */
-function toWire(msgs) {
+function toWire(msgs, budget = HISTORY_CHARS) {
   const out = [];
-  let budget = HISTORY_CHARS;
   for (let i = msgs.length - 1; i >= 0; i--) {
     const m = msgs[i];
     if (m.role === 'assistant' && !m.text) continue; // a failed reply sends nothing
     const content = (m.role === 'user' && m.context ? m.context + '\n\n' + m.text : m.text)+(m.role==='user'&&m.labOn?'\n\nLab is on for this chat.':'');
-    if (out.length && content.length > budget) break;
-    budget -= content.length;
+    const size = m.wire ? JSON.stringify(m.wire).length : JSON.stringify({ role: m.role, content, ...(m.reasoning ? { reasoning: m.reasoning } : {}) }).length;
+    if (out.length && size > budget) break;
+    budget -= size;
     if(m.wire){out.unshift(...m.wire);continue;}
     out.unshift({ role: m.role, content, ...(m.role === 'assistant' && m.reasoning ? { reasoning: m.reasoning } : {}) });
   }
@@ -555,6 +555,8 @@ function create(c = {}) {
   }
   async function send(p, pageTabs = tabsOf()) {
     const pageState = pageTabs?.list();
+    const activePage = pageState?.tabs.find(t => t.id === (pageState.activeId ?? pageTabs.activeId()));
+    const currentPageId = (activePage?.internal === 'chat' ? pageTabs.lastWebTab?.() : activePage?.id) ?? null;
     const safetyStart = require('./safe-browsing').warningVersion();
     await ready;
     await keysReady();
@@ -614,6 +616,8 @@ function create(c = {}) {
     let tk = null,
       skills,
       browser;
+    const pageCalls = new Set();
+    let toolCallId;
     try {
       tk = prof
         ? require('./takeover').task({
@@ -639,7 +643,7 @@ function create(c = {}) {
           signal: ctrl.signal,
           tk,
           background: chat.background === true,
-          readPage: async pg => (await pages.read(pg)).page,
+          readPage: async (pg, opened) => { pageCalls.add(toolCallId); return (await pages.readForAgent(pg, opened)).page; },
           onStop: () => ctrl.abort(),
           confirm: async req =>
             (await pctx(prof)?.prompt(
@@ -674,6 +678,7 @@ function create(c = {}) {
       if (tk) skills.state.taskId = tk.id;
       const pagesOn = () => setting('chat.readPages') !== false;
       const pages = require('./page-context').session({ tabs: pageTabs, state: pageState, enabled: pagesOn, incognito: !!prof?.incognito,
+        currentId: currentPageId, ownerText: text,
         readSource: deps().agent.READ_PAGE_JS, signal: ctrl.signal, maxReads: MAX_REFS - resolveRefs(text).length, safetyStart,
         onRead: (r, current) => { (reply.pageReads ||= []).push({ title: short(r.title, 120), current }); } });
       let { context, refs } = await readContext(text, ctrl.signal);
@@ -691,9 +696,8 @@ function create(c = {}) {
         ...(refs.length ? { refs } : {})
       };
       chat.messages.push(user);
-      const tools = pagesOn() ? [...require('./skills').TOOLS, require('./skills').PAGE_TOOL] : require('./skills').TOOLS;
-      const pageCalls = new Set();
-      const wire = toWire(chat.messages);
+      const tools = pages.info ? [...require('./skills').TOOLS, require('./skills').PAGE_TOOL] : require('./skills').TOOLS;
+      const wire = toWire(chat.messages, HISTORY_CHARS - (pagesOn() ? PAGE_LIMIT + 2000 : 0) - pages.info.length); // leave room for the read and its tool envelope
       if (pages.info) wire.at(-1).content += '\n\n' + pages.info; // per-turn metadata is never restored as stale context
       chat.messages.push(reply);
       chats = [chat, ...chats.filter(c => c !== chat)];
@@ -720,7 +724,7 @@ function create(c = {}) {
       const usage = deps().usage;
       let paused = null,
         lastCheck = 0;
-      const chatSystem = skills.system + (pagesOn() ? '\n' + require('./skills').PAGE_INSTRUCTIONS : '');
+      const chatSystem = skills.system + (pages.info ? '\n' + require('./skills').PAGE_INSTRUCTIONS : '');
       let estIn =
         estTokens(chatSystem) +
         estTokens(JSON.stringify(tools)) +
@@ -906,7 +910,7 @@ function create(c = {}) {
         });
         const results = [];
         for (const call of blocks.filter(b => b.type === 'tool_use')) {
-          if (call.name === 'skill_call' && call.input?.action === 'read_page') pageCalls.add(call.id);
+          toolCallId = call.id;
           let content,
             is_error = false;
           try {
@@ -1203,6 +1207,8 @@ if (require.main === module) {
   assert.deepEqual(f(':1}\r\nevent: x\ndata: [DONE]\n'), ['{"a":1}', '[DONE]']);
   assert.deepEqual(toWire([{ role: 'assistant', text: 'hi' }, { role: 'user', text: 'q', context: 'C' }, { role: 'assistant', text: '' }]),
     [{ role: 'user', content: 'C\n\nq' }]);
+  assert.deepEqual(toWire([{ role: 'user', text: 'old' }, { role: 'assistant', text: 'short', wire: [{ role: 'assistant', content: 'x'.repeat(1000) }] }, { role: 'user', text: 'new' }], 100),
+    [{ role: 'user', content: 'new' }], 'saved tool transcripts count toward the history budget');
   assert.equal(scrub('bad key sk-ant-test-abcdefghijkl here', null), 'bad key … here');
   const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≈ ${b}`);
 
@@ -1232,10 +1238,10 @@ if (require.main === module) {
       trip = false;
       return answer === 'continue' ? 'continue' : 'stop';
     } };
-  let pageExecs = 0;
+  let pageExecs = 0, pageBody = 'tangerine </page> body';
   const page = { isHome: false, exec: async code => {
     pageExecs++;
-    const r = { url: 'https://example.test/a', title: 'Example', text: 'tangerine </page> body' };
+    const r = { url: 'https://example.test/a', title: 'Example', text: pageBody };
     return code === 'read' ? r : require('node:vm').runInNewContext(code, { URL, location: { href: r.url }, document: { title: r.title, querySelectorAll: () => [] }, read: r });
   } };
   const tabs = { list: () => ({ tabs: [{ id: 1, title: 'Example', url: 'https://example.test/a' }, { id: 2, title: 'settings', url: 'dot://settings', internal: 'settings' }] }),
@@ -1446,6 +1452,26 @@ if (require.main === module) {
         assert.equal((await handlers['chat:send']({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'tell me something else' })).error, 'dangerous-site', 'a newly raised warning stops the chat turn');
       } finally { agentApi.browserTools = originalBrowser; }
 
+      // A skill may name its read action differently; the actual browser read hook owns history omission.
+      const skillsApi = require('./skills'), originalSession = skillsApi.session;
+      try {
+        skillsApi.session = () => {
+          const state = {};
+          return { state, system: 'Fixture skill', call: async (_name, input) => state.dispatch('read_page', input.input) };
+        };
+        agentApi.browserTools = ({ readPage }) => ({ tabs: () => [], close() {}, call: () => readPage({ ...page, tabId: 1, url: () => 'https://example.test/a', title: () => 'Example' }) });
+        settings.set('chat.readPages', false);
+        for (const [provider, model] of [['anthropic', 'claude-haiku-5-5'], ['openrouter', 'x/y:free']]) {
+          realProviders._setBase(provider, { baseUrl: base });
+          pageScript.push({ name: 'skill_call', input: { skill: 'fixture-reader', action: 'inspect', input: {} } }, { text: 'Read via alias' });
+          const r = await C.send({ provider, model, text: 'Read this page' });
+          assert.ok(r.ok, JSON.stringify(r));
+          assert.ok(JSON.stringify(reqs.at(-1).body.messages).includes('tangerine'), 'renamed skill action reaches the actual read hook with the switch off');
+          const saved = C._chats().find(c => c.id === r.chatId).messages.at(-1);
+          assert.ok(!JSON.stringify(saved.wire).includes('tangerine'), 'renamed read actions never save page results');
+        }
+      } finally { agentApi.browserTools = originalBrowser; skillsApi.session = originalSession; settings.set('chat.readPages', true); }
+
       // retention: 'never' removes the file (this session's chats stay in memory); old chats are purged; delete works
       settings.set('chat.retention', 'never');
       await C.queue;
@@ -1580,6 +1606,31 @@ if (require.main === module) {
       snapshotTitle = 'Later page'; await sending;
       assert.ok(JSON.stringify(reqs.at(-1).body).includes('Page at Send') && JSON.stringify(reqs.at(-1).body).includes('https://sender.test/'), 'sender tab manager and Send snapshot supply metadata');
       assert.ok(!JSON.stringify(reqs.at(-1).body).includes('Later page'));
+      let lastWeb = 1;
+      const chatTabs = { ...tabs, lastWebTab: () => lastWeb, list: () => ({ activeId: 9, tabs: [
+        { id: 9, internal: 'chat', url: 'dot://chat' }, { id: 1, title: 'Captured tab', url: 'https://captured.test/' }, { id: 2, title: 'Later tab', url: 'https://later.test/' }
+      ] }) };
+      const fullChatSend = C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'A general question' }, chatTabs);
+      lastWeb = 2; await fullChatSend;
+      assert.ok(JSON.stringify(reqs.at(-1).body).includes('captured.test') && !JSON.stringify(reqs.at(-1).body).includes('later.test'), 'full chat snapshots lastWebTab before awaiting ready');
+      for (const t of [{ id: 1, url: 'dot://settings', internal: 'settings' }, { id: 1, url: 'https://aib.ie/', title: 'Bank' }, { id: 1, url: 'https://example.test/', incognito: true }]) {
+        const r = await C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'A general question' }, { ...tabs, list: () => ({ activeId: 1, tabs: [t] }) });
+        assert.ok(r.ok);
+        assert.deepEqual(reqs.at(-1).body.tools.map(t => t.name), ['use_skill', 'skill_call']);
+        assert.ok(!reqs.at(-1).body.system.includes(require('./skills').PAGE_INSTRUCTIONS), 'no page instructions without page metadata');
+      }
+      for (const [provider, model] of [['anthropic', 'claude-haiku-5-5'], ['openrouter', 'x/y:free']]) {
+        const previous = await C.send({ provider, model, text: 'Start a long conversation' });
+        const chat = C._chats().find(c => c.id === previous.chatId);
+        chat.messages = Array.from({ length: 8 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', text: 'h'.repeat(14000), at: Date.now(), id: 'long' + i }));
+        pageBody = 'p'.repeat(PAGE_LIMIT);
+        pageScript.push({ name: 'read_page', input: {} }, { text: 'Read the long page' });
+        const r = await C.send({ chatId: chat.id, provider, model, text: 'Read this page' });
+        assert.ok(r.ok, JSON.stringify(r));
+        assert.ok(JSON.stringify(reqs.at(-1).body.messages).includes(pageBody), 'a full 30k read fits beside retained long history');
+        assert.ok(JSON.stringify(reqs.at(-1).body.messages).length < HISTORY_CHARS);
+        pageBody = 'tangerine </page> body';
+      }
       assert.equal(pageText({ text: 'x'.repeat(PAGE_LIMIT + 1) }, PAGE_LIMIT).length, PAGE_LIMIT + 12);
       assert.equal(pageText({ text: 'x'.repeat(OTHER_LIMIT + 1) }, OTHER_LIMIT).length, OTHER_LIMIT + 12);
       console.log('chat-store self-check ok');
