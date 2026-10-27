@@ -82,7 +82,7 @@ const CONFIRM_TIMEOUT_MS = 60000; // unanswered agent:confirm counts as "no"
 const MAX_STR = 4000;
 const PROMPT_TIMEOUT_MS = 60000;  // unanswered prompt:ask counts as its safe choice
 // cards the chat (and lab) page shows too and may answer: lab consent, "Work in background tabs?", "Keep these tabs"
-const MIRRORED = kind => kind.startsWith('lab') || kind === 'background' || kind === 'ghosts';
+const MIRRORED = kind => kind.startsWith('lab') || kind === 'background' || kind === 'ghosts' || kind === 'action';
 const CODES = new Set(['forbidden', 'bad-input', 'command', 'blocked-url', 'no-tab', 'no-home', 'unknown-command',
   'timeout', 'no-key', 'busy', 'api', 'refused', 'step-limit', 'unknown-id', 'internal', 'stopped', 'no-keychain', 'key-in-text',
   'no-page', 'no-model', 'cancelled', 'not-found',
@@ -536,7 +536,8 @@ function notify({ title, body } = {}) {
   catch (e) { process.stderr.write(`notify failed: ${e.message}\n`); }
 }
 
-const testNotification = () => SMOKE || SHOT ? null : require('electron').Notification;
+let notificationFixture = null;
+const testNotification = () => SMOKE || SHOT ? notificationFixture : require('electron').Notification;
 
 /**
  * Every handler: the sender's profile first (17.3.2): none, or locked and not unlocked -> forbidden. The from-check then
@@ -609,6 +610,7 @@ function prompt(W, req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow } = {}) 
       if (req.kind === 'action') decision = require('./agent-confirm').question({ win: W.win, Notification: testNotification(), body: req.text,
         focus: () => { W.win.restore(); W.win.show(); W.win.focus(); focusShell(W, 'prompt'); },
         settle: yes => finish(yes ? 'yes' : 'no'), timeoutMs: 0 });
+      if (req.kind === 'action' && W.win.isFocused()) W.shellView.webContents.focus();
       if (onShow) onShow();
     } });
     if (signal) { if (signal.aborted) return onAbort(); signal.addEventListener('abort', onAbort, { once: true }); }
@@ -704,11 +706,12 @@ async function agentCall(W, P, fn, args) {
     W.pending.set(id, ok => decision?.answer(ok));
     // asked while another tab (or space) is on screen: name the tab the answer is for
     const t = runTab !== m.activeId() && m.listAll().spaces[m.spaceOf(runTab)]?.tabs.find(x => x.id === runTab);
-    const where = t ? `in ${m.spaces.labelOf(t.space) || t.space} · ${String(t.title).slice(0, 60)} · ` : '';
+    const where = t ? `in ${m.spaces.labelOf(t.space) || t.space} · “${agent.safeLabel(t.title)}” · ` : '';
     endPageFs(W); // pass FS: never asked behind a page in full screen
-    send(W, 'agent:confirm', { id, runId, action: req.action, target: String(req.target ?? ''), reason: where + String(req.reason ?? '') });
+    send(W, 'agent:confirm', { id, runId, action: req.action, target: String(req.target ?? ''), reason: where + String(req.reason ?? ''), question: req.question });
+    if (W.win.isFocused()) W.shellView.webContents.focus();
     decision = require('./agent-confirm').question({ win: W.win, Notification: testNotification(), body: req.question || 'Allow this action?',
-      focus: () => { W.win.restore(); W.win.show(); W.win.focus(); send(W, 'agent:confirm', { id, focus: true }); },
+      focus: () => { W.win.restore(); W.win.show(); W.win.focus(); W.shellView.webContents.focus(); send(W, 'agent:confirm', { id, focus: true }); },
       settle: finish, timeoutMs: CONFIRM_TIMEOUT_MS, signal: req.signal });
   });
   const page = m.pageFor(runTab);
@@ -1103,7 +1106,7 @@ app.on('before-quit', () => { quitting = true; }); // 27.3: each profile's windo
 app.on('window-all-closed', () => app.quit());
 
 // for e2e and shot; nothing else imports main.js
-module.exports = { prompt: (req, o) => prompt(fallbackW(), req, o), promptIn: (P, req, o) => prompt(Wof(P), req, o), notified,
+module.exports = { setTestNotification: value => { if (SMOKE || SHOT) notificationFixture = value; }, prompt: (req, o) => prompt(fallbackW(), req, o), promptIn: (P, req, o) => prompt(Wof(P), req, o), notified,
   importKeys: (P, file) => importFromFlag(Wof(P), file), importArg,
   windowOf: P => Wof(P), windowsOf, newWindow, firstWindow: () => first, dockView: () => { const W = fallbackW(); return W && W.dock; },
   dockOpen: () => { const W = fallbackW(); return !!W && W.dockOpen; },

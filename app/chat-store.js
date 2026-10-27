@@ -642,7 +642,7 @@ function create(c = {}) {
               {
                 kind: 'action',
                 origin: 'Dot chat',
-                text: req.question || req.action + ' ' + req.target + '?',
+                text: (req.question || req.action + ' ' + req.target + '?') + (req.reason ? '\n' + req.reason : ''),
                 choices: [
                   { id: 'yes', label: 'Yes' },
                   { id: 'no', label: 'No' }

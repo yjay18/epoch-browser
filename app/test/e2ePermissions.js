@@ -44,6 +44,10 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('permissions Settings AI removes a site', !!await until(() => store.get('agentSites.alwaysAsk').length === 0));
     await add('alwaysAsk', 'ask.permission.test');
 
+    await I(`document.getElementById('neverOpenSite').value = 'https://*.BÜCHER.example/path'; document.getElementById('neverOpenForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); true`);
+    check('permissions normalizes URL, wildcard and IDN entries', !!await until(() => store.get('agentSites.neverOpen').includes('xn--bcher-kva.example')));
+    check('permissions displays IDN entries in Unicode', !!await until(() => I(`document.querySelector('#neverOpenSites').textContent.includes('bücher.example')`)));
+
     const id = await open(at('start.permission.test'));
     let yes = true;
     task = takeover.task({ profile: P0, owner: 'Dot agent', ownerKind: 'agent', label: 'Permission fixtures', tabs: () => browser ? browser.tabs() : [] });
@@ -70,7 +74,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
 
     await call('type', { into: 'Company', text: 'Acme' });
     await call('type', { into: 'Email', text: 'owner@personal.test' });
-    check('permissions one Yes per form covers its fields', asks.length === 1 && asks[0].action === 'form');
+    check('permissions one Yes per form covers its fields', asks.length === 1 && asks[0].action === 'form' && asks[0].question.includes('Includes your email.'));
     check('permissions asks never include the typed personal value', !JSON.stringify(asks).includes('owner@personal.test'));
     await call('click', { text: 'Submit' });
     check('permissions risky submit still asks after form Yes', asks.length === 2 && asks[1].action === 'click');
@@ -98,7 +102,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('permissions Always ask redirect resumes after Yes', asks.length === beforeNever + 1 && W(id).getURL() === at('ask.permission.test'));
     yes = false;
     const beforeNo = hits.length;
-    await call('navigate', { url: at('ask.permission.test', '/declined') });
+    await call('navigate', { url: at('decline.ask.permission.test', '/declined') });
     check('permissions No prevents opening', hits.length === beforeNo);
     try { await call('navigate', { url: at('start.permission.test', '/blocked-redirect') }); } catch (e) { refused = e.message; }
     check('permissions Never open blocks redirects before a request', /Never open/.test(refused) && !hits.some(h => h.host.startsWith('blocked.permission.test:')));

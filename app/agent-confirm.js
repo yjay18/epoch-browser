@@ -6,15 +6,17 @@ function question({ win, Notification, body, focus, settle, timeoutMs = 60000, s
     if (done) return;
     done = true; clearTimeout(timer);
     signal?.removeEventListener('abort', abort);
+    win.removeListener?.('blur', onBlur);
     try { notice?.close(); } catch {}
   };
   const answer = yes => { if (done) return false; close(); settle(yes === true); return true; };
   const abort = () => answer(false);
+  const onBlur = () => show(true);
   if (timeoutMs > 0) timer = setTimeout(abort, timeoutMs);
   if (signal?.aborted) { abort(); return { answer, close }; }
   signal?.addEventListener('abort', abort, { once: true });
-  try {
-    if ((!win.isFocused() || win.isMinimized() || !win.isVisible()) && Notification?.isSupported()) {
+  const show = (blurred = false) => { try {
+    if (!done && !notice && (blurred || !win.isFocused() || win.isMinimized() || !win.isVisible()) && Notification?.isSupported()) {
       notice = new Notification({ title: 'Dot needs your OK', body, actions: [{ type: 'button', text: 'Yes' }], closeButtonText: 'No', hasReply: false });
       notice.on('action', (event, index) => { if ((event?.actionIndex ?? index) === 0) answer(true); });
       notice.on('click', () => { if (!done) focus(); });
@@ -23,7 +25,8 @@ function question({ win, Notification, body, focus, settle, timeoutMs = 60000, s
       notice.on('close', () => {});
       notice.show();
     }
-  } catch {} // notification failures must leave the card working
+  } catch {} }; // notification failures must leave the card working
+  win.on?.('blur', onBlur); show();
   return { answer, close };
 }
 module.exports = { question };
@@ -38,10 +41,16 @@ if (require.main === module) {
       show() { this.shown = true; }
       close() { this.closed = true; this.emit('close', {}); }
     }
-    const ask = (focusedWindow, extra = {}) => question({ win: { isFocused: () => focusedWindow, isVisible: () => true, isMinimized: () => false },
+    const ask = (focusedWindow, extra = {}) => question({ win: Object.assign(new EventEmitter(), { isFocused: () => focusedWindow, isVisible: () => true, isMinimized: () => false }),
       Notification: FakeNotification, body: 'Fill the sign-up form on example.com?', settle: x => answers.push(x), focus: () => focused.push(true), ...extra });
     let q = ask(true);
     assert.equal(notices.length, 0, 'focused: card only'); q.answer(false);
+    const blurWin = Object.assign(new EventEmitter(), { isFocused: () => true, isVisible: () => true, isMinimized: () => false });
+    q = ask(true, { win: blurWin }); blurWin.emit('blur');
+    assert.equal(notices.length, 1, 'losing focus while a card waits raises a notification');
+    blurWin.emit('blur'); assert.equal(notices.length, 1, 'only one notification'); q.answer(false);
+    assert.equal(blurWin.listenerCount('blur'), 0, 'settlement removes the blur listener');
+    notices.length = 0; answers.pop();
     q = ask(false);
     let n = notices.at(-1);
     assert.equal(n.shown, true, 'unfocused: card and notification');

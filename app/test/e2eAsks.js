@@ -1,0 +1,120 @@
+// Permission review regressions: real focus/IPC and DOM, injected notifications and local fixtures only.
+'use strict';
+const http = require('node:http'), { EventEmitter } = require('node:events');
+module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExports }) => {
+  const agent = require('../agent'), takeover = require('../takeover'), settings = require('../settings-store').of(P0);
+  const wasDockOpen = mainExports.dockOpen();
+  const saved = settings.get('agentSites'), active = tabs.activeId(), Wr = mainExports.windowOf(P0), notices = [];
+  let id, release, run, browser, ghost;
+  class FakeNotification extends EventEmitter {
+    static isSupported() { return true; }
+    constructor(options) { super(); this.options = options; notices.push(this); }
+    show() { this.shown = true; }
+    close() { this.closed = true; }
+  }
+  const server = http.createServer((req, res) => {
+    res.setHeader('content-type', 'text/html');
+    res.end(`<!doctype html><title>Ask fixture</title>
+      <form aria-label="the sign-up form"><label>Email <input type="email" name="email"></label><label>Phone <input type="tel" name="phone"></label><button>Submit</button></form>
+      <form role="search"><input type="search" aria-label="Search"><button>Search now</button></form>
+      <script>window.submits = 0; document.addEventListener('submit', e => { e.preventDefault(); window.submits++; });</script>`);
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const start = async () => {
+    let turn = 0; release = null;
+    agent.setProvider({ name: 'permission-fixture', available: () => true, complete: async () => {
+      if (!turn++) return { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'fill', name: 'type', input: { into: 'Email', text: 'fixture@example.test' } }] };
+      await new Promise(r => { release = r; });
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done.' }] };
+    } });
+    await S(`window.__askEvents = []; window.__askOff = dot.on('agent:confirm', req => {
+      __askEvents.push(req);
+      if (!req.settled && !req.focus) { window.__earlyAt = performance.now() - pendingAt; document.querySelector('#allow').click(); }
+    }); true`);
+    run = S(`dot.agent.do('fill the email field, use this tab')`);
+    await until(() => Wr.pending.size === 1 && S(`pending !== null && !document.querySelector('#confirm').hidden`));
+    check('asks Yes click within 400 ms is ignored', await S(`__earlyAt < 400 && pending !== null`) && Wr.pending.size === 1);
+    check('asks form card names personal kinds without values', await S(`document.querySelector('#confirmWhat').textContent.includes('Includes your email and phone.') && !document.querySelector('#confirmWhat').textContent.includes('fixture@example.test')`));
+  };
+  const finish = async () => { await until(() => !!release); release(); const result = await run; run = null; await S(`__askOff(); true`); return result; };
+  try {
+    settings.set('agentSites', { neverOpen: [], alwaysAsk: [] });
+    mainExports.setTestNotification(FakeNotification);
+    id = tabs.create({ url }); await loaded(id);
+    Wr.win.show(); Wr.win.focus(); await until(() => Wr.win.isFocused());
+    W(id).focus();
+    await start();
+    check('asks focused window gives the bar keyboard focus', Wr.shellView.webContents.isFocused() && !W(id).isFocused());
+    await sleep(450);
+    for (const type of ['keyDown', 'keyUp']) Wr.shellView.webContents.sendInputEvent({ type, keyCode: 'Return' });
+    await until(() => !!release && Wr.pending.size === 0 && S('pending === null'));
+    check('asks Enter answers through main pending and shell settled without pausing the task', takeover.list(P0).some(t => t.state === 'running')
+      && await W(id).executeJavaScript(`document.querySelector('input[type=email]').value === 'fixture@example.test' && window.submits === 0`)
+      && await S(`__askEvents.some(req => req.settled)`));
+    check('asks Enter run completes after answering', (await finish()).ok);
+
+    await start();
+    Wr.win.emit('blur'); // deterministic blur with a fake notification; no real OS notification
+    await until(() => notices.some(n => n.shown && !n.closed));
+    const native = notices.find(n => n.shown && !n.closed), questionId = [...Wr.pending.keys()][0];
+    native.emit('click');
+    check('asks notification body focuses No in the bar', !!await until(() => S(`document.activeElement.id === 'deny'`)) && Wr.shellView.webContents.isFocused());
+    native.emit('action', { actionIndex: 0 });
+    await until(() => Wr.pending.size === 0 && S('pending === null'));
+    check('asks main notification answer removes pending and sends settled to the shell', native.closed && await S(`__askEvents.some(req => req.id === ${JSON.stringify(questionId)} && req.settled)`));
+    check('asks notification run completes', (await finish()).ok);
+
+    let questions = 0;
+    browser = agent.browserTools({ profile: P0, goal: 'use this tab', confirm: async () => { questions++; return true; }, onStop() {} });
+    await browser.call('type', { into: 'Search', text: 'socks' });
+    await browser.call('click', { text: 'Search now' });
+    check('asks search form submit needs no action question', questions === 0 && await W(id).executeJavaScript('window.submits === 1'));
+    await browser.close(); browser = null;
+
+    browser = agent.browserTools({ profile: P0, goal: 'use this tab', confirm: async () => true, onStop() {} });
+    ghost = require('../ghost').of(P0).open({ owner: 'Permission fixture', ownerKind: 'mcp' });
+    await ghost.navigate(url);
+    settings.set('agentSites.neverOpen', ['127.0.0.1']);
+    for (const [name, input] of [['read_page', {}], ['click', { text: 'Search now' }], ['type', { into: 'Search', text: 'socks' }]]) {
+      let error = ''; try { await browser.call(name, input); } catch (e) { error = e.message; }
+      check('asks Never open blocks current-page ' + name, /Never open/.test(error));
+    }
+    for (const [name, action] of [['navigate', () => ghost.navigate(url)], ['read', () => ghost.read()], ['type', () => ghost.type('Search', 'socks')]]) {
+      let error = ''; try { await action(); } catch (e) { error = e.message; }
+      check('asks Never open blocks outside-agent ghost ' + name, /Never open/.test(error));
+    }
+    settings.set('agentSites.neverOpen', []); await browser.close(); browser = null; ghost.close(); ghost = null;
+
+    // Chat-origin action cards use the same safe keyboard focus and arm time.
+    await S(`window.__promptOff = dot.on('prompt:ask', p => { if (p.kind === 'action') { window.__promptEarly = performance.now() - promptAt; promptChoices.querySelector('[data-choice=yes]').click(); } }); true`);
+    let choice;
+    const prompt = mainExports.promptIn(P0, { kind: 'action', origin: 'Dot chat', text: 'Fill the form?', choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }).then(x => { choice = x; });
+    await until(() => S(`shownPrompt?.kind === 'action'`));
+    check('asks chat card ignores an immediate Yes', await S(`__promptEarly < 400 && !shownPrompt.answered`) && choice === undefined);
+    await sleep(550);
+    for (const type of ['keyDown', 'keyUp']) Wr.shellView.webContents.sendInputEvent({ type, keyCode: 'Return' });
+    await prompt;
+    check('asks chat card Enter answers after arming', choice === 'yes');
+    await S(`__promptOff(); true`);
+    if (!Wr.dockOpen) await S('dot.chat.toggle()');
+    const D = code => Wr.dock.webContents.executeJavaScript(code, true);
+    await until(() => !Wr.dock.webContents.isLoading() && D(`typeof api !== 'undefined'`));
+    await D(`window.__cardOff = api.on('prompt:ask', p => { if (p.kind === 'action') { window.__earlyChat = true; document.querySelector('[data-prompt="' + p.id + '"] button').click(); } }); true`);
+    choice = undefined;
+    const mirrored = mainExports.promptIn(P0, { kind: 'action', origin: 'Dot chat', text: 'Fill the form?\nFill a form on example.test', choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }).then(x => { choice = x; });
+    await until(() => D(`window.__earlyChat === true`));
+    check('asks mirrored chat card ignores an immediate Yes and retains the reason', choice === undefined && await D(`document.querySelector('[data-kind=action] p').textContent.includes('Fill a form on example.test')`));
+    await sleep(550); await D(`document.querySelector('[data-kind=action] button').click(); true`);
+    await mirrored;
+    check('asks mirrored chat card answers after arming and settles the bar', choice === 'yes' && !!await until(() => S('shownPrompt === null')));
+    await D(`__cardOff(); true`);
+  } finally {
+    if (run) { if (release) release(); await S('dot.agent.stop()'); await run.catch(() => {}); }
+    if (!wasDockOpen && Wr.dockOpen) await S('dot.chat.toggle()');
+    ghost?.close(); await browser?.close(); mainExports.setTestNotification(null); agent.setProvider(null); settings.set('agentSites', saved);
+    if (id && tabs.has(id)) tabs.close(id);
+    if (tabs.has(active)) tabs.activate(active);
+    server.close();
+  }
+};

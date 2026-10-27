@@ -5251,3 +5251,25 @@ refresh-defuser stops 100 ms before the refresh; json-prune's `[-]` / `{-}` drop
   card answers and scripted DOM input never auto-pause. Page full-screen events no longer imply owner input.
 - Checks: agent/settings/takeover/tabs and fake-Notification Node self-checks; `test/e2ePermissions.js` is wired in
   `e2e.js`, with updated `e2e6.js` and `e2eFS.js` regressions. Electron/native notification behavior needs the lead's run.
+
+
+## 35. Agent permission review fixes (overrides section 34 where they differ)
+
+- `agent.js` counts search typing per run/host (100 characters) and decoded model-written URL data per run/host
+  (200 characters, including labels left of the registrable domain). Yes resets that host's data counter. Exact current
+  page hrefs, clicked hrefs and redirects skip URL length checks; Never open and known personal values still apply.
+  Always ask remembers Yes per host for the run; copying the owner's starting page is preapproved.
+- Personal values stay in run memory only when at least five characters long. Whole-value matching normalizes name
+  separators. One form question names its personal data kinds, never values. Page labels are quoted, capped and scrubbed
+  of personal values/email/phone patterns. Search-only form submits skip the action question; URL rules still apply.
+- Questions serialize per run, including blocked page jumps. `main.js` focuses the shell for focused-window questions;
+  notification body clicks focus No. Shell and mirrored chat action cards ignore early Yes input (400–500 ms).
+  `agent-confirm.js` also raises a notification on blur while waiting and removes its listener when settled.
+- Instant owner commands return after navigation starts, retaining their own gate until redirects settle; refused new
+  blank tabs close (a reused start page is restored), and an old completion cannot clear a newer gate. The owner's search text skips data questions.
+  `ghost.js` and `mcp-server.js` enforce Never open for navigation and tools on blocked current pages too.
+- `settings-store.js` normalizes schemes, paths, leading wildcards and IDNs to hosts; settings display IDNs in Unicode.
+  Checks live in the agent/settings/confirmation/MCP self-checks and `test/e2ePermissions.js` plus `test/e2eAsks.js`, wired
+  into `e2e.js`. The latter covers real bar Enter without task pause, early Yes, mirrored chat cards, injected native
+  notification answers through `W.pending` and settled shell events, and current-page/ghost refusals. Electron remains
+  for the lead to run; test modes use injected notifications only.

@@ -257,7 +257,12 @@ function wire(g) {
   on('did-navigate-in-page', (_e, url, main) => { if (main) { g.url = url; emitSoon(); } });
   on('page-title-updated', (_e, t) => { g.title = clip(t, 200); emitSoon(); });
   // web pages only; while a caller holds a gate (agent.run), it decides every main-frame navigation and redirect
-  const guard = (e, url) => { const u = e.url || url; if (!/^https?:/i.test(u) || (g.gate && e.isMainFrame !== false && !g.gate(u))) e.preventDefault(); };
+  const guard = (e, url) => {
+    const u = e.url || url;
+    if (!/^https?:/i.test(u)) { e.preventDefault(); return; }
+    if (g.gate && e.isMainFrame !== false) { if (!g.gate(u)) e.preventDefault(); return; }
+    try { require('./agent').assertAgentSite(u, g.profile); } catch { e.preventDefault(); }
+  };
   on('will-navigate', guard);
   on('will-redirect', guard);
   on('will-prevent-unload', e => e.preventDefault()); // nobody is there to answer "leave this page?"
@@ -276,7 +281,7 @@ function handleOf(g) {
     return Promise.race([p, g.closed, new Promise((_, rej) => { timer = setTimeout(rej, WAIT_MS, codeErr('timeout', 'page did not respond')); })])
       .finally(() => clearTimeout(timer));
   };
-  const exec = async code => { alive(); require('./safe-browsing').assertPage(wc); await require('./safe-browsing').agentCheck(wc.getURL(), g.profile, wc); return bounded(wc.executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true)); };
+  const exec = async code => { alive(); require('./agent').assertAgentSite(wc.getURL(), g.profile); require('./safe-browsing').assertPage(wc); await require('./safe-browsing').agentCheck(wc.getURL(), g.profile, wc); return bounded(wc.executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true)); };
   return {
     id: g.id, owner: g.owner, ownerKind: g.ownerKind, isGhost: true,
     isHome: false,
@@ -288,7 +293,8 @@ function handleOf(g) {
     safety(since) { require('./safe-browsing').assertPage(wc, since); },
     /** fn(url) -> boolean decides every main-frame navigation and redirect; null removes it (as tabs.pageFor). While the
      * ghost is a visible tab (surfaced or kept) the tab's own guard holds it. */
-    setGate(fn) {
+    setGate(fn, expected) {
+      if (expected && g.gate !== expected) return false;
       require('./safe-browsing').markAgent(wc, !!fn);
       g.gate = typeof fn === 'function' ? fn : null;
       if (g.shownAs != null) { const pg = T(g.profile).pageFor(g.shownAs); if (pg) pg.setGate(g.gate); }
@@ -298,6 +304,7 @@ function handleOf(g) {
       const n = require('./tabs').normalizeInput(String(input));
       if (!n.ok) return n;
       if (!/^https?:/i.test(n.url)) return { ok: false, error: 'blocked-url' }; // never home, an internal page or a local file
+      require('./agent').assertAgentSite(n.url, g.profile);
       if (g.twin) await bounded(g.twin.ready); // 31: the space's cookies are in the twin before its first request
       await require('./safe-browsing').agentCheck(n.url, g.profile, wc);
       try { await bounded(wc.loadURL(n.url)); }

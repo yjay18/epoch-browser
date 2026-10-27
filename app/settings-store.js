@@ -132,9 +132,9 @@ const VALIDATE = {
     const sites = list => {
       if (!Array.isArray(list) || list.length > 500) bad('at most 500 sites');
       return [...new Set(list.map(raw => {
-        const host = text(raw, 253, 'site').toLowerCase().replace(/\.$/, '');
-        const u = parseUrl('https://' + host);
-        if (!host || u.hostname !== host || u.port || u.username || u.password || u.pathname !== '/' || u.search || u.hash || /[\s/:?#@]/.test(host.replace(/^\[.*\]$/, ''))) bad('enter a host, such as example.com');
+        const input = text(raw, 2048, 'site').replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/^\*\./, '');
+        const u = parseUrl('https://' + input), host = u.hostname.toLowerCase().replace(/\.$/, '');
+        if (!host || host.length > 253 || u.username || u.password || host.split('.').some(label => !label || label.length > 63 || (!host.startsWith('[') && !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(label)))) bad('enter a host, such as example.com');
         return host;
       }))];
     };
@@ -286,7 +286,7 @@ function register(ctx) {
     if (Pi) of(Pi).set(key, value);
   });
   ctx.handle('settings:get', (_p, { profile } = {}) => ({
-    ok: true, settings: of(profile).all(), defaultsDownloadsDir: ctx.app.getPath('downloads'),
+    ok: true, siteNames: Object.fromEntries(Object.values(of(profile).get('agentSites')).flat().map(host => [host, require('node:url').domainToUnicode(host)])), settings: of(profile).all(), defaultsDownloadsDir: ctx.app.getPath('downloads'),
     profile: profiles.view(profile, profile),
     spaces: require('./spaces').of(profile).list().map(s => ({ name: s.id, label: s.name })), // 17.9: {name: id, label}
     mcpBridge: path.join(__dirname, 'bin', 'dot-mcp.js').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`), // system node cannot read app.asar; shown in "outside agents" so the owner can add it to Claude Code
@@ -395,7 +395,8 @@ if (require.main === module) {
     assert.deepStrictEqual(get('agentSites'), { neverOpen: [], alwaysAsk: [] });
     assert.deepStrictEqual(set('agentSites', { neverOpen: ['Example.COM.', 'example.com', 'news.example.org'], alwaysAsk: ['bbc.co.uk'] }).value,
       { neverOpen: ['example.com', 'news.example.org'], alwaysAsk: ['bbc.co.uk'] });
-    for (const site of ['https://example.com', 'example.com/path', 'x.com:443', 'a b.com', 'user@x.com', '', 42]) bad('agentSites', { neverOpen: [site] });
+    for (const site of ['a b.com', '-bad.test', 'bad..test', 'a'.repeat(64) + '.test', 'user@x.com', '', 42]) bad('agentSites', { neverOpen: [site] });
+    assert.deepStrictEqual(validate('agentSites', { neverOpen: ['https://*.BÜCHER.example/a?q=1', 'example.com/path', 'x.com:443', 'https://example.com/a b?email=a@b.test'], alwaysAsk: [] }).value.neverOpen, ['xn--bcher-kva.example', 'example.com', 'x.com']);
     bad('agentSites', { alwaysAsk: Array(501).fill('x.com') });
     const rereadSites = create({ profile: PA, userData: PA.dir });
     assert.deepStrictEqual(rereadSites.get('agentSites.neverOpen'), ['example.com', 'news.example.org']); rereadSites.dispose();
@@ -576,6 +577,8 @@ if (require.main === module) {
     assert.deepStrictEqual(pages, [['b', 'settings:changed', { key: 'search', value: { engine: 'brave', custom: '' } }]]);
     const g = h['settings:get'].fn({}, { profile: PA });
     assert.strictEqual(g.settings.search.engine, 'kagi'); assert.strictEqual(g.profile.id, 'a'); assert.ok(!('dir' in g.profile), 'never the folder');
+    of(PA).set('agentSites.neverOpen', ['bücher.example']);
+    assert.equal(h['settings:get'].fn({}, { profile: PA }).siteNames['xn--bcher-kva.example'], 'bücher.example', 'settings display IDNs in Unicode');
     assert.deepStrictEqual(g.spaces[0], { name: 'home', label: 'home' });
     assert.deepStrictEqual(h['settings:set'].fn({ key: 42 }, { profile: PA }).error, 'bad-input');
   } finally {

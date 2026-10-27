@@ -413,7 +413,7 @@ function createManager(o) {
     });
     on('input-event', (_e, i) => {
       if (GESTURES.has(i.type)) { t.gestureAt = Date.now(); focusSide(t); }
-      if (opts.onInput && visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false) opts.onInput(t.id, { ...i, trusted: true, visible: true }); // native page input only; DOM events cannot reach this hook
+      if (opts.onInput && visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false) opts.onInput(t.id, { ...i, trusted: true, visible: true }); // trusted means Electron input-event (no isTrusted field); DOM events cannot reach it and the agent never uses sendInputEvent
     });
     on('focus', () => focusSide(t)); // pass D1 (25.5): a click or key in the other side of a split makes it the focused one
     // 27.9: Chromium's audio state (it reports a muted tab's sound too); a moved view starts from what it plays now
@@ -998,7 +998,7 @@ function createManager(o) {
         return bounded(W().executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true));
       },
       /** fn(url) -> boolean decides every main-frame navigation and redirect in this tab; null removes it. */
-      setGate(fn) { require('./safe-browsing').markAgent(W(), !!fn); t.gate = typeof fn === 'function' ? fn : null; },
+      setGate(fn, expected) { if (expected && t.gate !== expected) return false; require('./safe-browsing').markAgent(W(), !!fn); t.gate = typeof fn === 'function' ? fn : null; },
       async navigate(input) {
         alive();
         const n = norm(String(input));

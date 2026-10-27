@@ -484,7 +484,7 @@ async function setBlocker(next, okText) {
 function renderBlocker() {
   const b = S.settings.blocker;
   $('blockOn').checked = b.enabled;
-  $('exceptions').replaceChildren(...b.exceptions.map(site => el('li', null, null, el('span', 'site mono', site),
+  $('exceptions').replaceChildren(...b.exceptions.map(site => el('li', null, null, el('span', 'site mono', names[site] || site),
     button('Remove', 'btn quiet small', 'Block on ' + site + ' again',
       () => setBlocker({ exceptions: S.settings.blocker.exceptions.filter(x => x !== site) }, `✓ blocking on ${site} again`)))));
   $('noExceptions').hidden = b.exceptions.length > 0;
@@ -1063,7 +1063,7 @@ function loginRow(l) {
   const secret = el('code', 'secret mono');
   secret.hidden = true;
   const show = button('Show', 'btn quiet small', `Show the password for ${user} on ${site}`, () => reveal(l, secret, show));
-  return el('li', 'login', null, el('span', 'site mono', site), el('span', 'user', user || '(no user name)'),
+  return el('li', 'login', null, el('span', 'site mono', names[site] || site), el('span', 'user', user || '(no user name)'),
     typeof l.at === 'number' ? el('span', 'sub', day(l.at)) : null, secret, show,
     confirmButton('delete', `Delete the login for ${user} on ${site}`, () => deleteLogin(l, site)));
 }
@@ -1166,14 +1166,15 @@ function renderAbout(a) {
 }
 
 // ---------- 8b. long tasks (pass 4.6): /do's step cap and check-ins, this profile's ----------
-function renderAgentSites() {
+async function renderAgentSites() {
+  const r = await call(api.settings.get()), names = r.siteNames || {};
   for (const key of ['neverOpen', 'alwaysAsk']) {
     const sites = S.settings.agentSites?.[key] || [];
     $(key + 'Sites').replaceChildren(...sites.map(site => {
       const remove = el('button', 'btn quiet', 'Remove');
-      remove.type = 'button'; remove.setAttribute('aria-label', 'Remove ' + site);
+      remove.type = 'button'; remove.setAttribute('aria-label', 'Remove ' + (names[site] || site));
       remove.addEventListener('click', () => saveAgentSites(key, sites.filter(x => x !== site)));
-      return el('li', null, null, el('span', 'site mono', site), remove);
+      return el('li', null, null, el('span', 'site mono', names[site] || site), remove);
     }));
   }
 }

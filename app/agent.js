@@ -313,6 +313,7 @@ function pageTool(op, a) {
   };
   const options = (els, names) => [...new Set(els.map(e => (names(e)[0] || '').slice(0, 80)).filter(Boolean))].slice(0, 40);
 
+  if (op === 'href') return Array.from(document.querySelectorAll('a[href]')).some(el => el.href === a.url);
   if (op === 'read') {
     let text = document.body ? document.body.innerText : '';
     if (text.length > a.limit) text = text.slice(0, a.limit) + '\n[truncated]';
@@ -330,7 +331,9 @@ function pageTool(op, a) {
     const el = pick(els, a.text, clickNames);
     if (!el) return { found: false, options: options(els, clickNames) };
     el.setAttribute('data-dot-agent', a.token);
-    return { found: true, label: labelOf(el) || clean(a.text).slice(0, 80), submit: isSubmit(el), href: hrefOf(el) };
+    const fields = isSubmit(el) ? Array.from(formOf(el).querySelectorAll(FIELD)).filter(f => !SKIP.test(f.type || '') && shown(f)) : [];
+    const searchSubmit = isSubmit(el) && fields.length > 0 && fields.every(f => searchOf(f, formOf(el)));
+    return { found: true, label: labelOf(el) || clean(a.text).slice(0, 80), submit: isSubmit(el) && !searchSubmit, searchSubmit, href: hrefOf(el) };
   }
   if (op === 'click') {
     const el = document.querySelector('[data-dot-agent="' + a.token + '"]');
@@ -356,7 +359,11 @@ function pageTool(op, a) {
     if (!state.ids.has(form)) state.ids.set(form, ++state.seq);
     const heading = form.querySelector('legend, h1, h2, h3');
     const formLabel = clean(form.getAttribute('aria-label') || (heading && heading.innerText) || 'the form').slice(0, 80);
-    return { found: true, kind, field: fieldOf(el), search, form: state.doc + ':' + state.ids.get(form), formLabel };
+    const personalKinds = [...new Set(Array.from(form.querySelectorAll(FIELD)).filter(f => shown(f) && kindOfEl(f) === 'personal').map(f => {
+      const names = [f.type, f.autocomplete, ...fieldNames(f)].join(' ');
+      return /email|e-mail/i.test(names) ? 'email' : /tel|phone|mobile/i.test(names) ? 'phone' : /birth|bday/i.test(names) ? 'date of birth' : /name/i.test(names) ? 'name' : 'address';
+    }))];
+    return { found: true, kind, field: fieldOf(el), search, personalKinds, form: state.doc + ':' + state.ids.get(form), formLabel };
   }
   if (op === 'type') {
     const el = document.querySelector('[data-dot-agent="' + a.token + '"]');
@@ -396,12 +403,12 @@ const LEGACY_TOOLS = [
   { name: 'read_page', strict: true, input_schema: schema({}),
     description: 'Read the current tab: url, title, visible text (cut at 30,000 characters) and up to 200 clickable labels. Read before acting and again after the page changes.' },
   { name: 'navigate', strict: true, input_schema: schema({ url: str('An http(s) URL, a domain, or search words') }),
-    description: 'Load a URL in the current tab and wait for it to finish loading. Plain words become a web search. Leaving the current site asks the user first.' },
+    description: 'Load a URL in the current tab and wait for it to finish loading. Plain words become a web search. Site rules and data sent in model-written URLs may ask the user first.' },
   { name: 'click', strict: true, input_schema: schema({ text: str('Visible text, aria-label or value of the link or button') }),
     description: 'Click a visible link or button found by its text (exact match first, then substring). Risky clicks (buy, send, delete, submit, ...) ask the user first.' },
   { name: 'type', strict: true,
     input_schema: schema({ text: str('Text to enter; replaces the current value'), into: str('Label, placeholder, aria-label or name of the field; empty for the focused field') }),
-    description: 'Type into an input, textarea or editable field. Password and payment fields are refused; personal-data fields ask the user first.' },
+    description: 'Type into an input, textarea or editable field. Password and payment fields are refused. One permission covers each form; the question names its personal data kinds. Long or personal search text asks separately.' },
   { name: 'login', strict: true, input_schema: schema({ site: str('The site to sign in to, like example.com: the site of the current page') }),
     description: "Sign in on the current page's sign-in form with the user's saved login. Dot fills the username and password itself; you only learn whether it worked and the username. The user is asked first." },
   // pass 4.5 (17.6.2): the owner takes over for what the agent must not or cannot do; the result comes after hand back
@@ -525,37 +532,59 @@ function siteOf(url) {
   const three = l.length >= 3 && /^[a-z]{2}$/.test(l[l.length - 1]) && SLD.has(l[l.length - 2]);
   return l.slice(three ? -3 : -2).join('.');
 }
-const hostOf = url => { try { return new URL(url).hostname; } catch { return ''; } };
+const hostOf = url => { try { return new URL(url).hostname.toLowerCase().replace(/\.$/, ''); } catch { return ''; } };
 
 // Host entries include their subdomains; a host entry never widens to its registrable domain.
 const matchesSite = (host, site) => host === site || host.endsWith('.' + site);
-function navigationPolicy(url, profile, personal = new Set()) {
+// Match complete values, allowing the separators used in names/URLs without matching inside other words.
+function personalPattern(value) {
+  if (String(value).trim().length < 5) return null;
+  const words = String(value).trim().split(/[\s_+\-]+/).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp('(?<![\\p{L}\\p{N}])' + words.join('[\\s_+\\-]+') + '(?![\\p{L}\\p{N}])', 'giu');
+}
+const hasPersonal = (text, personal = []) => [...personal].some(value => personalPattern(value)?.test(text));
+function redactPersonal(text, personal = []) {
+  text = String(text);
+  for (const value of personal) { const pattern = personalPattern(value); if (pattern) text = text.replace(pattern, '…'); }
+  return text;
+}
+function safeLabel(text, personal = []) {
+  return redactPersonal(text, personal).replace(/[\w.+-]+@[\w.-]+\.[\p{L}]{2,}/gu, '…').replace(/\+?\d[\d ()-]{6,}\d/g, '…').replace(/[\r\n\t“”]/g, ' ').slice(0, 80);
+}
+function navigationPolicy(url, profile, personal = new Set(), { model = true, total = 0, approved = new Set() } = {}) {
   let u;
   try { u = new URL(url); } catch { return { refused: 'only http and https pages are allowed' }; }
   if (!/^https?:$/.test(u.protocol) || u.username || u.password) return { refused: 'only http and https pages without credentials are allowed' };
   const host = u.hostname.toLowerCase().replace(/\.$/, '');
   const lists = require('./settings-store').of(profileOr(profile)).get('agentSites') || {};
   if ((lists.neverOpen || []).some(site => matchesSite(host, site))) return { host, refused: `Never open: ${host}` };
-  let data = u.pathname + u.search + u.hash;
+  let data = host.slice(0, Math.max(0, host.length - siteOf(url).length)) + u.pathname + u.search + u.hash;
   const variants = [data];
   for (let n = 0; n < 3; n++) {
     const decoded = data.replace(/(?:%[a-f0-9]{2})+/gi, bytes => Buffer.from(bytes.match(/%[a-f0-9]{2}/gi).map(b => parseInt(b.slice(1), 16))).toString('utf8'));
     if (decoded === data) break;
     variants.push(decoded); data = decoded;
   }
-  const sends = variants[0].length > 200 || [...personal].some(value => value && variants.some(v => v.toLowerCase().includes(value.toLowerCase()) || v.replace(/\+/g, ' ').toLowerCase().includes(value.toLowerCase())));
-  const ask = (lists.alwaysAsk || []).some(site => matchesSite(host, site));
-  return { host, reason: sends ? `sends data to ${host}` : ask ? `Always ask: ${host}` : '',
+  const size = [...data].length, sends = (model && size + total > 200) || variants.some(v => hasPersonal(v, personal));
+  const ask = !approved.has(host) && (lists.alwaysAsk || []).some(site => matchesSite(host, site));
+  return { host, size, sends, reason: sends ? `sends data to ${host}` : ask ? `Always ask: ${host}` : '',
     question: sends ? `Send data to ${host}?` : `Open ${host}?` };
+}
+// Shared by ghost/MCP boundaries too; ordinary owner browsing does not use this check.
+function assertAgentSite(url, profile) {
+  if (!/^https?:/i.test(url)) return;
+  const policy = navigationPolicy(url, profile, new Set(), { model: false });
+  if (policy.refused) throw fail('refused', policy.refused);
 }
 // Navigation events are synchronous: hold only policy/data-sensitive jumps, then run the ordinary permission flow.
 function navigationGate(env, profile, jump, log) {
   return (url, pg = env.page) => {
-    const policy = navigationPolicy(url, profile, env.personal);
+    const policy = navigationPolicy(url, profile, env.personal, { model: false, approved: env.siteApproved });
     if (!policy.refused && env.opening?.get(pg) === url) return true;
     if (!policy.refused && env.linkAllowed?.get(pg) === url) { env.linkAllowed.delete(pg); return true; }
     if (!policy.refused && !policy.reason) return true;
-    jump.url = url; jump.page = pg;
+    if (jump.url) (jump.queue ||= []).push({ url, page: pg });
+    else { jump.url = url; jump.page = pg; }
     queueMicrotask(() => { if (!jump.closed && jump.url) env.onJump?.(); });
     if (policy.refused) log({ kind: 'info', text: policy.refused });
     return false;
@@ -839,7 +868,7 @@ async function quick({ text, profile, log = () => {}, confirm, signal } = {}) {
     url = tpl && /%s/.test(tpl) ? tpl.replace('%s', () => encodeURIComponent(q.query)) : n.ok ? n.url : null;
   } else url = siteUrl(P, m, q.target);
   if (!url) return null;
-  const policy = navigationPolicy(url, P);
+  const policy = navigationPolicy(url, P, new Set(), { model: false });
   if (policy.refused) { log({ kind: 'info', text: policy.refused }); return { ok: false, error: 'refused', message: policy.refused }; }
   const ask = confirm || (async req => (await pctxOf(P)?.prompt({ kind: 'action', origin: 'Dot agent', text: req.question,
     choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }, { signal: req.signal || signal })) === 'yes');
@@ -858,17 +887,32 @@ async function quick({ text, profile, log = () => {}, confirm, signal } = {}) {
   const tabId = reuse ? id : m.create({ url: 'about:blank' }), page = m.pageFor(tabId);
   if (!page) return { ok: false, error: 'no-tab', message: 'no tab to act in' };
   const env = { page, profile: P, preapprovedUrl: url }, jump = { url: '' }, guard = guardFor(signal);
-  const gate = navigationGate(env, P, jump, log);
-  page.setGate?.(destination => gate(destination, page));
-  try {
-    const r = await runTool('navigate', { url }, { env, log, confirm: ask, guard, jump });
-    if (r === DECLINED) return { ok: false, error: 'refused', message: DECLINED };
-    return { ok: true, summary, url: r.url, tabId };
-  } catch (e) {
-    if (isStop(e) || e.code === 'dangerous-site') throw e;
-    if (/^navigation refused \((load-failed|timeout)\)/.test(e.message)) return { ok: true, summary, url, tabId }; // opened, even when the network failed, as for the bar
-    return { ok: false, error: e.code || 'refused', message: e.message };
-  } finally { jump.closed = true; page.setGate?.(null); }
+  const gate = navigationGate(env, P, jump, log), ownedGate = destination => gate(destination, page);
+  page.setGate?.(ownedGate);
+  let started;
+  const loading = new Promise(resolve => { started = resolve; });
+  env.onLoadStarted = () => started({ ok: true, summary, url, tabId });
+  const restoreBlank = () => {
+    if (/^https?:/i.test(page.url())) return;
+    if (page.setGate?.(null, ownedGate) === false) return; // a newer task owns the tab now
+    if (!reuse) { m.close(tabId); return; }
+    const back = m.normalizeInput(cur.url), home = m.normalizeInput('');
+    m.navigate(tabId, back.ok ? back.url : home.url);
+  };
+  const work = (async () => {
+    try {
+      const r = await runTool('navigate', { url }, { env, log, confirm: ask, guard, jump });
+      if (r === DECLINED) { restoreBlank(); return { ok: false, error: 'refused', message: DECLINED }; }
+      return { ok: true, summary, url: r.url, tabId };
+    } catch (e) {
+      restoreBlank();
+      if (isStop(e) || e.code === 'dangerous-site') throw e;
+      if (/^navigation refused \((load-failed|timeout)\)/.test(e.message)) return { ok: true, summary, url, tabId };
+      return { ok: false, error: e.code || 'refused', message: e.message };
+    } finally { jump.closed = true; page.setGate?.(null, ownedGate); }
+  })();
+  work.catch(e => log({ kind: 'error', text: e.message })); // redirects keep the gate until settled, without delaying the owner's command
+  return Promise.race([work, loading]);
 }
 /** The words of the live step line for one tool call (the chat and the bar show it; names come from pages: text only). */
 function stepWords(name, input, extra = {}) {
@@ -1174,7 +1218,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
     // After a hand-back the gates come back, and a tab the owner closed is
     // replaced by the most recent surviving one (else a fresh blank tab). Returns the hand-back to put in the chat.
     const settle = hb => {
-      jump.url = ''; jump.page = null; jump.wait = null;
+      jump.url = ''; jump.page = null; jump.wait = null; jump.queue = [];
       let text = hb.text;
       if (env.page.isGhost && env.page.gone) {
         const alive = env.ghosts.filter(g => !g.gone);
@@ -1202,6 +1246,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
     task.onHandBack = hb => addHandBack(lastUserBlocks(messages), settle(hb)); // the cap card's take over: it joins the request about to go out
     try {
       const start = inGhost && page && !page.isHome && /^https?:/i.test(page.url()) ? page.url() : '';
+      if (start) env.preapprovedUrl = start;
       if (start) await tk.busy(runTool('navigate', { url: start }, { env, log: say, confirm, guard, jump, tk, settle })); // the ghost starts where the owner is
       const pg = env.page;
       const effort = /haiku/.test(sel.model) ? 'low' : 'medium';
@@ -1342,7 +1387,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
   };
   if (ghostApi(profile)) env.askBackground = reason => askBackground(profile, 'Dot chat', reason, signal);
   const settle = hb => {
-    jump.url = ''; jump.page = null; jump.wait = null;
+    jump.url = ''; jump.page = null; jump.wait = null; jump.queue = [];
     if (env.page?.gone) env.page = env.ghosts.filter(g => !g.gone).at(-1) || openGhost();
     else if (env.page && !env.page.isGhost && Number.isInteger(env.page.tabId) && !tabAlive(profile, env.page.tabId))
       env.page = front.opened.filter(pg => pg !== env.page && tabAlive(profile, pg.tabId)).at(-1) || front.first();
@@ -1354,6 +1399,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     // Bind to the page at Send, even if a commands skill has since switched the visible tab.
     env.page = env.start = env.background && !inTab ? openGhost() : front.first();
     env.start.setGate?.(url => gate(url, env.start));
+    if (env.page.isGhost && startURL) env.preapprovedUrl = startURL;
     if (env.page.isGhost && startURL) await runTool('navigate', { url: startURL }, { env, log, confirm, guard, jump, tk, settle });
     initialized = true;
   }
@@ -1386,15 +1432,18 @@ const DECLINED = 'user declined; do not retry';
 async function runTool(name, input, { env, log, confirm, guard, jump = { url: '' }, tk, settle }) {
   const page = env.page;
   const s = k => String(input[k] == null ? '' : input[k]).slice(0, 2000);
-  const exec = code => guard(() => page.exec(code));
+  const exec = code => guard(() => { assertAgentSite(page.url(), tk?.profile || env.profile); return page.exec(code); });
   const step = (extra = {}) => { try { const w = stepWords(name, input, extra); if (w && tk && tk.step) tk.step(w); } catch {} }; // the live step line
   // Ask the user; a throwing or missing confirm counts as "no", a stop is still a stop. The owner taking the wheel while
   // the card waits holds the call (HELD: not run, never "declined"): the card's answer no longer counts.
-  const askUser = async req => {
-    // Page labels can echo earlier form values; never repeat those values in a permission notification.
-    let question = req.question;
-    for (const value of env.personal || []) if (value && question) question = question.replace(new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '…');
-    req = { ...req, question };
+  const askUser = req => {
+    const previous = env.questionTail || Promise.resolve();
+    const answer = previous.catch(() => {}).then(() => askNow(req));
+    env.questionTail = answer.catch(() => {});
+    return answer;
+  };
+  const askNow = async req => {
+    req = { ...req, target: safeLabel(req.target, env.personal), question: req.question && redactPersonal(req.question, env.personal) };
     const controller = new AbortController();
     const answer = Promise.resolve().then(() => confirm({ ...req, signal: controller.signal })).then(v => v === true, () => false);
     let yes;
@@ -1405,22 +1454,27 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     return yes;
   };
   const profile = tk?.profile || env.profile;
-  const destination = async (url, action) => {
+  assertAgentSite(page.url(), profile);
+  const destination = async (url, action, model = false) => {
     const dest = normalizeInput(url);
     if (!dest.ok || !/^https?:/i.test(dest.url)) throw new Error(`navigation refused (${dest.ok ? 'blocked-url' : dest.error}); only http and https pages are allowed`);
-    const policy = navigationPolicy(dest.url, profile, env.personal);
+    if (model && /^https?:/i.test(page.url()) && await exec(inPage('href', { url: dest.url })) === true) model = false;
+    env.urlTotals ||= new Map(); env.siteApproved ||= new Set();
+    const policy = navigationPolicy(dest.url, profile, env.personal, { model, total: env.urlTotals.get(hostOf(dest.url)) || 0, approved: env.siteApproved });
     if (policy.refused) { log({ kind: 'info', text: policy.refused }); tk?.step?.(policy.refused); throw new Error(policy.refused); }
     await require('./safe-browsing').agentCheck(dest.url, profile);
     const preapproved = env.preapprovedUrl === dest.url; env.preapprovedUrl = '';
     if (!preapproved && policy.reason && !(await askUser({ action, target: policy.host, reason: policy.reason, question: policy.question }))) return null;
-    const latest = navigationPolicy(dest.url, profile, env.personal);
+    if (policy.reason || preapproved) env.siteApproved.add(policy.host);
+    if (model) env.urlTotals.set(policy.host, policy.sends && policy.reason ? 0 : (env.urlTotals.get(policy.host) || 0) + policy.size);
+    const latest = navigationPolicy(dest.url, profile, env.personal, { model: false });
     if (latest.refused) { log({ kind: 'info', text: latest.refused }); tk?.step?.(latest.refused); throw new Error(latest.refused); }
     return dest.url;
   };
   const load = async (pg, url) => {
     env.opening ||= new Map(); env.opening.set(pg, url);
     let r;
-    try { r = await guard(() => pg.navigate(url)); }
+    try { const pending = guard(() => pg.navigate(url)); env.onLoadStarted?.(); r = await pending; }
     finally { env.opening.delete(pg); }
     if (jump.url || jump.wait) { const result = await drainJumps(); if (result === DECLINED) return null; return result; }
     if (!r || !r.ok) throw new Error(`navigation refused (${(r && r.error) || 'unknown'}); only http and https pages are allowed`);
@@ -1430,7 +1484,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     for (let n = 0; jump.url; n++) {
       if (n >= 10) throw new Error('too many redirects');
       const url = jump.url, pg = jump.page || env.page;
-      jump.url = ''; jump.page = null;
+      const next = jump.queue?.shift(); jump.url = next?.url || ''; jump.page = next?.page || null;
       const dest = await destination(url, 'navigate');
       if (!dest) return DECLINED;
       env.opening ||= new Map(); env.opening.set(pg, dest);
@@ -1461,7 +1515,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     if (!url) throw new Error('url is empty');
     log({ kind: 'tool', text: `navigate · ${short(url, 120)}` });
     step();
-    const dest = await destination(url, 'navigate');
+    const dest = await destination(url, 'navigate', true);
     if (!dest) return DECLINED;
     const loaded = await load(page, dest);
     return loaded === null ? DECLINED : { ok: true, url: loaded };
@@ -1472,7 +1526,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     if (!url) throw new Error('url is empty');
     log({ kind: 'tool', text: `new_tab · ${short(url, 120)}` });
     step({ ghost: env.background === true });
-    const dest = await destination(url, 'navigate');
+    const dest = await destination(url, 'navigate', true);
     if (!dest) return DECLINED;
     let g;
     try { g = env.open(dest); }
@@ -1509,13 +1563,13 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     step({ label: m.label });
     const word = (m.label.match(RISKY) || [])[0], signingIn = /\b(sign[ -]?in|log[ -]?in|login)\b/i.test(m.label);
     if (/^https?:/i.test(href) && !(await destination(href, 'navigate'))) return DECLINED;
-    if (word || m.submit || signingIn) {
-      if (!(await askUser({ action: 'click', target: m.label, reason: signingIn ? 'this signs you in' : word ? `"${word}" may make a purchase, send, publish or delete something` : 'this submits a form', question: `Click ${m.label} on ${hostOf(page.url())}?` }))) return DECLINED;
+    if ((word && !m.searchSubmit) || m.submit || signingIn) {
+      if (!(await askUser({ action: 'click', target: m.label, reason: signingIn ? 'this signs you in' : word ? `"${word}" may make a purchase, send, publish or delete something` : 'this submits a form', question: `Click “${safeLabel(m.label, env.personal)}” on ${hostOf(page.url())}?` }))) return DECLINED;
     }
     env.opening ||= new Map();
     if (href) { env.opening.set(page, href); env.linkAllowed ||= new Map(); env.linkAllowed.set(page, href); }
     let r;
-    try { r = await exec(inPage('click', { token, label: m.label, submit: m.submit, href })); } finally { env.opening.delete(page); }
+    try { r = await exec(inPage('click', { token, label: m.label, submit: m.submit || m.searchSubmit, href })); } finally { env.opening.delete(page); }
     if ((jump.url || jump.wait) && await drainJumps() === DECLINED) return DECLINED;
     if (!r || !r.ok) throw new Error((r && r.error) || 'click failed');
     return { ok: true, clicked: m.label };
@@ -1531,15 +1585,21 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     const forms = env.forms ||= new Set();
     const form = f.form || page.url() + ':' + f.field;
     if (!f.search && !forms.has(form)) {
-      if (!(await askUser({ action: 'form', target: f.formLabel || f.field, reason: `fill a form on ${hostOf(page.url())}`, question: `Fill ${f.formLabel || 'the form'} on ${hostOf(page.url())}?` }))) return DECLINED;
+      const kinds = f.personalKinds || [], includes = kinds.length ? ` Includes your ${kinds.length > 1 ? kinds.slice(0, -1).join(', ') + ' and ' : ''}${kinds.at(-1)}.` : '';
+      if (!(await askUser({ action: 'form', target: f.formLabel || f.field, reason: `fill a form on ${hostOf(page.url())}`, question: `Fill “${safeLabel(f.formLabel || 'the form', env.personal)}” on ${hostOf(page.url())}?${includes}` }))) return DECLINED;
       forms.add(form);
     }
     // A form Yes covers its fields, including personal fields. Personal text in a search still needs its own Yes.
-    const personal = f.kind === 'personal' || [...(env.personal || [])].some(value => text.toLowerCase().includes(value.toLowerCase()));
-    if (f.search && personal && !(await askUser({ action: 'type', target: f.field, reason: 'type personal data', question: `Type personal data into ${f.field} on ${hostOf(page.url())}?` }))) return DECLINED;
+    const personal = f.kind === 'personal' || hasPersonal(text, env.personal);
+    const host = hostOf(page.url()), totals = env.searchTotals ||= new Map(), size = [...text].length;
+    const long = size + (totals.get(host) || 0) > 100;
+    if (f.search && (personal || long)) {
+      if (!(await askUser({ action: 'type', target: 'the search box', reason: personal ? 'type personal data' : 'type a long search', question: `Type ${personal ? 'personal data' : 'a long text'} into the search box on ${host}?` }))) return DECLINED;
+      totals.set(host, 0);
+    } else if (f.search) totals.set(host, size + (totals.get(host) || 0));
     const r = await exec(inPage('type', { token, text, field: f.field, kind: f.kind, form: f.form, search: f.search }));
     if (!r || !r.ok) throw new Error((r && r.error) || 'type failed');
-    if (f.kind === 'personal' && text.trim()) { env.personal ||= new Set(); env.personal.add(text.trim()); }
+    if (f.kind === 'personal' && text.trim().length >= 5) { env.personal ||= new Set(); env.personal.add(text.trim()); }
     return { ok: true, field: r.field };
   }
   if (name === 'login') { // Dot fills the saved login itself (autofill.js); only "signed in as …" or a reason comes back
@@ -1556,7 +1616,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     }
     const r = await guard(() => (loginOverride || require('./autofill').login)({ site: here, page, ...(tk ? { profile: tk.profile } : {}) }));
     if (r && r.ok === true) {
-      if (r.username) { env.personal ||= new Set(); env.personal.add(String(r.username)); }
+      if (String(r.username || '').trim().length >= 5) { env.personal ||= new Set(); env.personal.add(String(r.username)); }
       return `signed in as ${short(String(r.username || ''), 100) || 'your saved login'}`;
     }
     throw new Error(short((r && r.message) || 'sign-in failed', 200));
@@ -1680,7 +1740,7 @@ function register(ctx) {
   ctx.handle('ai:set-model', (p, { profile } = {}) => setModel(p, profileOr(profile)), 'both');
 }
 
-module.exports = { NO_KEY_MESSAGE, NO_MODEL_MESSAGE, MODELS, MAX_STEPS, STEPS, READ_PAGE_JS, USE_TAB, BACKGROUND, hasKey, ask, run, quick, quickIntent, frontId, stepWords, tldr, oneShot, compact, sizeOf,
+module.exports = { assertAgentSite, safeLabel, NO_KEY_MESSAGE, NO_MODEL_MESSAGE, MODELS, MAX_STEPS, STEPS, READ_PAGE_JS, USE_TAB, BACKGROUND, hasKey, ask, run, quick, quickIntent, frontId, stepWords, tldr, oneShot, compact, sizeOf,
   toChat, stepSettings, browserTools, setProvider, setKeySource, setGhost, setLogin, keyFor: getKey, siteOf, currentProvider, keySlot, parseMentions, register, providers: PROVIDERS };
 
 // node agent.js --selftest : tool loop, risky-click confirm, request shape, retry, step limit,
@@ -1914,18 +1974,21 @@ if (require.main === module && process.argv.includes('--selftest')) {
     // Profile policy, forms and data-bearing redirects share the same boundary in /do and chat.
     const policyProfile = { id: 'permission-selftest' }, policySettings = require('./settings-store').of(policyProfile);
     policySettings.set('agentSites', { neverOpen: ['blocked.test'], alwaysAsk: ['ask.test'] });
-    const consent = [], policyNavs = [], policyLog = [];
+    const consent = [], policyNavs = [], policyLog = [], policyTypes = [];
+    let policyAt = 'https://plain.test/', policyHref = '', clickHref = '';
     let fieldDoc = 'document1', fieldForm = 'form1', fieldSearch = false, fieldKind = '', formTitle = 'the sign-up form';
-    const policyPage = { isHome: false, url: () => 'https://plain.test/', title: () => 'Plain',
+    const policyPage = { isHome: false, url: () => policyAt, title: () => 'Plain',
       exec: async code => {
         const [op, a] = JSON.parse('[' + code.slice(PAGE_SRC.length + 3, -1) + ']');
-        if (op === 'field') return { found: true, field: a.into, kind: fieldKind, form: fieldDoc + ':' + fieldForm, formLabel: formTitle, search: fieldSearch };
-        if (op === 'mark') return { found: true, label: a.text, submit: a.text === 'Submit', href: '' };
+        if (op === 'href') return a.url === policyHref;
+        if (op === 'field') return { personalKinds: ['email', 'phone'], found: true, field: a.into, kind: fieldKind, form: fieldDoc + ':' + fieldForm, formLabel: formTitle, search: fieldSearch };
+        if (op === 'mark') return { found: true, label: a.text, submit: a.text === 'Submit', href: clickHref };
+        if (op === 'type') policyTypes.push(a.text);
         return { ok: true, field: a.field };
       },
       navigate: async url => { policyNavs.push(url); return { ok: true, url }; } };
     const policyEnv = { page: policyPage, profile: policyProfile, ghosts: [], open: () => policyPage };
-    const policyJump = { url: '' }, policyContext = { env: policyEnv, approved: new Set(), jump: policyJump, log: e => policyLog.push(e), guard: fn => fn(), confirm: async req => { consent.push(req); return true; } };
+    const policyJump = { url: '' }, policyContext = { env: policyEnv, jump: policyJump, log: e => policyLog.push(e), guard: fn => fn(), confirm: async req => { consent.push(req); return true; } };
     const callPolicy = (name, input) => runTool(name, input, policyContext);
     assert.equal((await callPolicy('navigate', { url: 'https://fresh.test/' })).ok, true);
     assert.equal((await callPolicy('new_tab', { url: 'https://another.test/' })).ok, true);
@@ -1946,6 +2009,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     fieldKind = 'personal'; await callPolicy('type', { into: 'Email', text: 'owner@personal.test' });
     assert.equal(consent.length, 1, 'one Yes covers all fields in this form, including personal fields');
     assert.ok(!JSON.stringify(consent).includes('owner@personal.test'), 'asks contain no typed values');
+    assert.match(consent[0].question, /Includes your email and phone\./, 'one form question names all personal kinds, before filling any field');
     await callPolicy('click', { text: 'Submit' }); assert.equal(consent.length, 2, 'risky submit still asks');
     formTitle = 'the form for owner@personal.test';
     fieldForm = 'form2'; fieldKind = ''; await callPolicy('type', { into: 'Notes', text: 'Hi' });
@@ -1979,16 +2043,92 @@ if (require.main === module && process.argv.includes('--selftest')) {
     await assert.rejects(callPolicy('read_page', {}), /Never open/);
     await callPolicy('click', { text: 'Sign in with Google' });
     assert.equal(consent.at(-1).reason, 'this signs you in', 'sign-in links still ask when site permission is free');
+    policyEnv.siteApproved.clear(); // A fresh host approval is needed for the decline checks.
     policyContext.confirm = async req => { consent.push(req); return false; };
     assert.equal(await callPolicy('navigate', { url: 'https://ask.test/no' }), DECLINED);
     const nBeforeDecline = policyNavs.length;
     policyGate('https://ask.test/no-redirect', policyPage);
     assert.equal(await callPolicy('read_page', {}), DECLINED); assert.equal(policyNavs.length, nBeforeDecline, 'No never resumes a held redirect');
+    policyEnv.siteApproved.clear();
     policyContext.confirm = async () => { policySettings.set('agentSites.neverOpen', ['ask.test']); return true; };
     await assert.rejects(callPolicy('navigate', { url: 'https://ask.test/changed-while-waiting' }), /Never open/);
     policyEnv.opening = new Map([[policyPage, 'https://ask.test/']]);
     assert.equal(policyGate('https://ask.test/', policyPage), false, 'new Never open rules beat an earlier URL approval');
     policyJump.closed = true; policyJump.url = '';
+    policySettings.set('agentSites', { neverOpen: [], alwaysAsk: [] });
+    policyJump.closed = false;
+    policyContext.confirm = async req => { consent.push(req); return true; };
+    let nPolicy = consent.length;
+    const labels = Array(4).fill('x'.repeat(52)).join('.');
+    await callPolicy('navigate', { url: `https://${labels}.data.test/` });
+    assert.equal(consent.length, ++nPolicy, 'subdomain labels count as URL data');
+    for (let i = 0; i < 2; i++) await callPolicy('navigate', { url: 'https://chunks.test/' + String(i).repeat(90) });
+    assert.equal(consent.length, nPolicy, 'short URL chunks stay under the host total');
+    await callPolicy('navigate', { url: 'https://chunks.test/' + 'z'.repeat(90) });
+    assert.equal(consent.length, ++nPolicy, 'chunked paths across navigations ask at 200 characters');
+    await callPolicy('navigate', { url: 'https://chunks.test/' + 'q'.repeat(90) });
+    assert.equal(consent.length, nPolicy, 'URL total resets after Yes');
+    policyHref = 'https://links.test/' + 'x'.repeat(300);
+    await callPolicy('navigate', { url: policyHref });
+    clickHref = 'https://links.test/' + 'y'.repeat(300);
+    await callPolicy('click', { text: 'Next' }); clickHref = '';
+    assert.equal(consent.length, nPolicy, 'exact current hrefs and clicked hrefs exempt from URL length checks');
+    assert.equal(policyGate('https://redirect.test/?dib=' + 'x'.repeat(300), policyPage), true, 'server redirects exempt from URL length checks');
+    await callPolicy('navigate', { url: 'https://international.test/' + encodeURIComponent('日本語のタイトル'.repeat(5)) });
+    assert.equal(consent.length, nPolicy, 'decoded non-English titles do not ask');
+    assert.equal(navigationPolicy('https://cars.com/?state=CA', policyProfile, new Set(['CA'])).reason, '', 'short personal values ignored');
+    assert.equal(safeLabel('cars.com CA', new Set(['CA'])), 'cars.com CA', 'short values cannot garble labels');
+    for (const name of ['Ada-Lovelace', 'Ada_Lovelace', 'Ada Lovelace']) {
+      assert.equal(hasPersonal(name, new Set(['Ada Lovelace'])), true, 'name separators normalized');
+      assert.equal(safeLabel(name + ' Ada-Lovelaces', new Set(['Ada Lovelace'])), '… Ada-Lovelaces', 'redaction replaces only whole matched values');
+    }
+    assert.equal(hasPersonal('notAda LovelaceOther', new Set(['Ada Lovelace'])), false, 'no match inside another word');
+    assert.equal(safeLabel('Contact a@b.example +353 86 123 4567'), 'Contact … …', 'page labels scrub email and phone patterns');
+    assert.equal(safeLabel('x'.repeat(200)).length, 80, 'page labels capped');
+    fieldSearch = false; fieldKind = 'personal'; fieldForm = 'short';
+    await callPolicy('type', { into: 'State', text: 'CA' }); nPolicy++;
+    assert.equal(policyEnv.personal.has('CA'), false, 'short personal values are never stored');
+    fieldSearch = true; fieldKind = '';
+    policyEnv.searchTotals = new Map();
+    await callPolicy('type', { into: 'Search', text: 's'.repeat(60) });
+    assert.equal(consent.length, nPolicy);
+    await callPolicy('type', { into: 'Search', text: 't'.repeat(60) });
+    assert.equal(consent.length, ++nPolicy, 'typed search total is counted per host per run');
+    await callPolicy('type', { into: 'Search', text: 'u'.repeat(60) });
+    assert.equal(consent.length, nPolicy, 'typed search total resets after Yes');
+    await callPolicy('type', { into: 'Search', text: 'x'.repeat(2000) });
+    assert.equal(consent.length, ++nPolicy, 'long search text asks before typing');
+    assert.equal(consent.at(-1).question, 'Type a long text into the search box on plain.test?');
+    policySettings.set('agentSites', { neverOpen: ['blocked.test'], alwaysAsk: ['ask.test'] });
+    policyAt = 'https://blocked.test/';
+    for (const [name, input] of [['read_page', {}], ['click', { text: 'Next' }], ['type', { into: 'Search', text: 'socks' }]])
+      await assert.rejects(callPolicy(name, input), /Never open/, 'Never open also blocks tools on the current page');
+    policyAt = 'https://plain.test/';
+    policyEnv.siteApproved.clear();
+    let releaseQuestion;
+    const typesBeforeQuestion = policyTypes.length;
+    policyContext.confirm = req => { consent.push(req); return new Promise(resolve => { releaseQuestion = resolve; }); };
+    const typing = callPolicy('type', { into: 'Search', text: 'z'.repeat(200) });
+    while (!releaseQuestion) await new Promise(r => setImmediate(r));
+    assert.equal(policyTypes.length, typesBeforeQuestion, 'long search text is not typed before Yes');
+    const firstQuestion = consent.at(-1), firstAnswer = releaseQuestion;
+    policyGate('https://queued.ask.test/', policyPage);
+    await new Promise(r => setImmediate(r));
+    assert.equal(consent.at(-1), firstQuestion, 'a blocked page jump cannot swap a pending card');
+    firstAnswer(true); await typing;
+    while (consent.at(-1) === firstQuestion) await new Promise(r => setImmediate(r));
+    assert.equal(policyTypes.length, typesBeforeQuestion + 1, 'only the approved text is typed');
+    assert.equal(consent.at(-1).question, 'Open queued.ask.test?', 'jump question follows the first answer');
+    releaseQuestion(true); await callPolicy('read_page', {});
+    policyContext.confirm = async req => { consent.push(req); return true; };
+    nPolicy = consent.length;
+    await callPolicy('navigate', { url: 'https://queued.ask.test/next' });
+    assert.equal(policyGate('https://queued.ask.test/redirect', policyPage), true);
+    assert.equal(consent.length, nPolicy, 'Always ask Yes covers same-host links and redirects for this run');
+    policyEnv.preapprovedUrl = 'https://start.ask.test/' + 'x'.repeat(300);
+    await callPolicy('navigate', { url: policyEnv.preapprovedUrl });
+    assert.equal(consent.length, nPolicy, 'starting where the owner already is never asks');
+    policyJump.closed = true;
     policySettings.set('agentSites', { neverOpen: [], alwaysAsk: [] });
 
     const safeStart = require('./safe-browsing').warningVersion();
@@ -2868,11 +3008,12 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const T48 = { recs: new Map(), active: 1, seq: 10, made: [], navs: [], activated: [], settings: 0 };
     const rec = (id, at) => T48.recs.set(id, { id, at });
     const handleOf = id => { const r = T48.recs.get(id); if (!r) return null; return { tabId: id, get isHome() { return r.at === 'dot://home'; }, url: () => (r.at === 'dot://home' ? '' : r.at), title: () => 'T' + id,
-      setGate(fn) { r.gate = fn; }, exec: async () => ({ url: r.at, title: 'T' + id, text: 'page ' + id, clickables: [] }), navigate: async u => { const n = tabsMod48.normalizeInput(u); r.at = n.url; T48.navs.push([id, n.url]); return { ok: true, url: n.url }; } }; };
+      setGate(fn, expected) { if (expected && r.gate !== expected) return false; r.gate = fn; }, exec: async () => ({ url: r.at, title: 'T' + id, text: 'page ' + id, clickables: [] }), navigate: async u => { const n = tabsMod48.normalizeInput(u); r.at = n.url; T48.navs.push([id, n.url]); return { ok: true, url: n.url }; } }; };
     const fakeM = { pageFor: handleOf, activeId: () => T48.active, currentSpace: () => 'home', normalizeInput: s => tabsMod48.normalizeInput(s), openSettings: () => { T48.settings++; },
       list: () => ({ tabs: [...T48.recs.values()].map(r => ({ id: r.id, url: r.at, isHome: r.at === 'dot://home' })) }),
       navigate: (id, url) => { T48.recs.get(id).at = url; T48.navs.push([id, url]); return true; },
       create: (o = {}) => { const id = ++T48.seq; rec(id, o.url || 'dot://home'); T48.made.push(o.url || 'home'); T48.active = id; return id; },
+      close: id => T48.recs.delete(id),
       activate: id => { T48.activated.push(id); T48.active = id; } };
     tabsMod48.of = () => fakeM;
     const reset48 = (at = 'dot://home') => { T48.recs.clear(); rec(1, at); T48.active = 1; T48.seq = 10; T48.made.length = 0; T48.navs.length = 0; T48.activated.length = 0; };
@@ -2923,6 +3064,48 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepEqual(T48.navs, [], 'instant No never loads');
     assert.equal((await quick({ text: 'open ask.test', profile: instantProfile, confirm: async r => { instantAsks.push(r); return true; } })).ok, true);
     assert.equal(instantAsks.length, 2, 'instant commands honor Always ask without a model');
+    instantSettings.set('agentSites', { neverOpen: [], alwaysAsk: [] });
+
+    reset48();
+    const immediateAsks = [];
+    await quick({ text: 'search for ' + 'owner words '.repeat(40), profile: instantProfile, confirm: async req => { immediateAsks.push(req); return true; } });
+    assert.equal(immediateAsks.length, 0, "the owner's own search text never triggers a data question");
+    const ordinaryPageFor = fakeM.pageFor;
+    let finishSlow;
+    reset48();
+    fakeM.pageFor = id => ({ ...handleOf(id), navigate: () => new Promise(resolve => { finishSlow = resolve; }) });
+    const immediate = await quick({ text: 'open slow.test', profile: instantProfile });
+    assert.equal(immediate.ok, true, 'instant commands return while the full load still waits');
+    assert.equal(typeof finishSlow, 'function');
+    const newerGate = () => false; handleOf(1).setGate(newerGate);
+    finishSlow({ ok: true, url: 'https://slow.test/' });
+    await new Promise(r => setImmediate(r));
+    assert.equal(T48.recs.get(1).gate, newerGate, 'an instant command finally clears only its own gate');
+    reset48();
+    let failSlow;
+    fakeM.pageFor = id => ({ ...handleOf(id), navigate: () => new Promise((_resolve, reject) => { failSlow = reject; }) });
+    await quick({ text: 'open failed.test', profile: instantProfile });
+    handleOf(1).setGate(newerGate); failSlow(new Error('failed navigation'));
+    await new Promise(r => setImmediate(r));
+    assert.equal(T48.recs.get(1).gate, newerGate);
+    assert.equal(T48.navs.length, 0, 'an old failed instant load cannot restore over a newer task');
+    for (const blocked of [false, true]) {
+      reset48('https://original.test/');
+      instantSettings.set('agentSites', { neverOpen: blocked ? ['redirect.test'] : [], alwaysAsk: blocked ? [] : ['redirect.test'] });
+      fakeM.pageFor = id => ({ ...handleOf(id), navigate: async url => {
+        const record = T48.recs.get(id);
+        if (url === 'https://first.test/') { record.gate('https://redirect.test/'); return { ok: false, error: 'load-failed' }; }
+        return { ok: true, url };
+      } });
+      await quick({ text: 'open first.test', profile: instantProfile, confirm: async () => false });
+      await until(() => T48.recs.size === 1, 'refused redirect closes the new blank tab');
+      assert.equal(T48.recs.has(1), true, 'the original tab survives a refused instant redirect');
+    }
+    reset48();
+    await quick({ text: 'open first.test', profile: instantProfile, confirm: async () => false });
+    await until(() => T48.navs.length > 0, 'refused redirect restores a reused start page');
+    assert.equal(T48.navs.at(-1)[1], fakeM.normalizeInput('dot://home').url, 'a reused start page cannot be left blank');
+    fakeM.pageFor = ordinaryPageFor;
     instantSettings.set('agentSites', { neverOpen: [], alwaysAsk: [] });
 
     reset48();
