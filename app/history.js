@@ -569,6 +569,7 @@ if (require.main === module) {
       // Work scales with the history size, regardless of CPU scheduling or the Mac's current speed.
       for (const { query, small, large, budget } of require('./test/history-scale')(module.exports)) {
         assert.ok(large <= budget, `${JSON.stringify(query)} used ${large} µs CPU over 50 000 pages (2500: ${small}, budget: ${budget})`);
+        assert.ok(large <= 32000, `${JSON.stringify(query)} used ${large} µs CPU over 50 000 pages; a keystroke must stay near one 16 ms frame`); // CPU time, so a busy Mac does not flake it
       }
       for (const x of [R, G]) x.dispose();
     }
