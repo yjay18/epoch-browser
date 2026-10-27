@@ -9,6 +9,7 @@ const P = require('./paths');
 const { writePrivate } = require('./store');
 const { siteOf } = require('./agent'); // pure
 const W = require('./adblock-lists/worker');
+const SL = require('./scriptlets');
 
 /** Parse the list file: one lower-case domain per line, '#' comments and blank lines ignored. @returns {Set<string>} */
 function parseList(text) {
@@ -177,7 +178,33 @@ function hidingSelectors(styles) {
   return out;
 }
 
+/**
+ * The page's scriptlets (33): the `##+js(…)` rules for url's host that name one of Dot's scriptlets and no `#@#+js`
+ * exception cancels, as one constant script (scriptlets.build), or '' for none. Ghostery only matches; its own assembled
+ * script strings are never used.
+ */
+function scriptletsFor(url, engine = S.engine) {
+  if (!engine) return '';
+  try {
+    const { hostname, domain } = W.lib().Request.fromRawDetails({ url });
+    const { matches } = engine.matchCosmeticFilters({ url, hostname, domain, getRulesFromHostname: true, getRulesFromDOM: false, getInjectionRules: true, getExtendedRules: false });
+    const calls = [];
+    for (const { filter, exception } of matches) {
+      if (!filter || exception || !filter.isScriptInject()) continue;
+      const p = filter.parseScript();
+      if (p && SL.canonical(p.name)) calls.push({ name: p.name, args: p.args });
+    }
+    return SL.build(hostname, calls);
+  } catch { return ''; }
+}
+
 const watched = new WeakSet();
+/** p, or a rejection after ms (the timer never keeps the process alive). */
+const within = (p, ms) => new Promise((res, rej) => {
+  const t = setTimeout(() => rej(new Error('timed out')), ms);
+  if (t.unref) t.unref();
+  p.then(v => { clearTimeout(t); res(v); }, e => { clearTimeout(t); rej(e); });
+});
 /** tabs onWebContents: hide leftover ad boxes on each http(s) page of P (top document; one stylesheet rule per selector). */
 function watch(Pr, _tabId, wc) {
   if (!wc || typeof wc.on !== 'function' || watched.has(wc)) return;
@@ -205,6 +232,41 @@ function watch(Pr, _tabId, wc) {
   };
   wc.on('did-navigate', () => { doc = null; }); // main frame, new document: none of the earlier styles are in it
   wc.on('dom-ready', run);
+  // Scriptlets (33): registered with the DevTools protocol as a main-frame navigation starts (or redirects), so they run
+  // in the new document's main world before its own scripts. A fresh session whenever the code changes (detaching drops
+  // the old registration); both commands go out at once, in order: while a navigation is in flight Chromium holds a
+  // session's messages and hands them to the new document's renderer before it commits. The same code keeps its
+  // registration; no code, no session. A document whose navigation started before this tab was watched (a pop-up) gets
+  // them late, at commit. Blocking off, an excepted site, a sign-in page or a $document-allowed page: none.
+  let reg = null, started = false;
+  const codeFor = url => S.engine && /^https?:/i.test(url) && blockingFor(Pr, url) && !isAuth(url, AUTH_FROM) && !pageAllowed(url) ? scriptletsFor(url) : '';
+  const arm = url => {
+    try {
+      const code = codeFor(url), dbg = wc.debugger;
+      if (wc.isDestroyed() || code === (reg ? reg.code : '')) return Promise.resolve(code);
+      reg = null;
+      if (dbg.isAttached()) dbg.detach();
+      if (!code) return Promise.resolve('');
+      dbg.attach('1.3');
+      if (!dbg.listenerCount('detach')) dbg.on('detach', () => { reg = null; }); // DevTools or a screenshot run took it: register again
+      const mine = reg = { code };
+      return within(Promise.all([dbg.sendCommand('Page.enable'), dbg.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: code })]), 5000)
+        .then(() => code, () => { // a hung or gone renderer: detached, the next navigation starts clean
+          if (reg === mine) { reg = null; try { if (!wc.isDestroyed() && dbg.isAttached()) dbg.detach(); } catch {} }
+          return '';
+        });
+    } catch { reg = null; return Promise.resolve(''); }
+  };
+  const nav = (d, u, inPlace, isMain) => { // Electron 45: a details object; older: positional args
+    const main = d && d.isMainFrame !== undefined ? d.isMainFrame : isMain, same = d && d.isSameDocument !== undefined ? d.isSameDocument : inPlace;
+    if (main && !same) { started = true; arm(d && typeof d.url === 'string' ? d.url : u); }
+  };
+  wc.on('did-start-navigation', nav);
+  wc.on('did-redirect-navigation', nav);
+  wc.on('did-navigate', (_e, url) => {
+    if (!started) arm(url).then(code => { if (code && !wc.isDestroyed()) wc.executeJavaScript(code).catch(() => {}); });
+    started = false;
+  });
   wc.on('did-stop-loading', () => { run(); clearTimeout(timer); timer = setTimeout(run, 2500); });
   wc.once('destroyed', () => clearTimeout(timer));
 }
@@ -395,7 +457,7 @@ function register(ctx) {
   if (S.root) setImmediate(() => load().then(schedule));
 }
 
-module.exports = { shouldBlock, parseList, register, blockingFor, watch, verdict, pageAllowed, hidingSelectors, isAuth, status,
+module.exports = { shouldBlock, parseList, register, blockingFor, watch, verdict, pageAllowed, hidingSelectors, isAuth, status, scriptletsFor,
   LISTS, AUTH_HOSTS, AUTH_SITES, COSMETIC_WORLD,
   // tests: list URLs on a local server (also turns the schedule on in a test run), a fake clock, the hourly check now
   _setListUrls(map) { S.listUrls = map && typeof map === 'object' ? { ...map } : null; if (!S.listUrls && S.isTest && S.timer) { clearInterval(S.timer); S.timer = null; } schedule(); },
@@ -538,7 +600,7 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
 
   // 4. hiding rules only: custom styles, scriptlets, HTML filtering and procedural selectors are dropped at build
   const filterLines = t => t.split('\n').map(l => l.trim()).filter(l => l && l[0] !== '!' && l[0] !== '[').length;
-  assert.strictEqual(built.rules.easylist, filterLines(fs.readFileSync(path.join(FIX, 'easylist.txt'), 'utf8')) - 6, 'six unsafe filters dropped');
+  assert.strictEqual(built.rules.easylist, filterLines(fs.readFileSync(path.join(FIX, 'easylist.txt'), 'utf8')) - 5, 'five unsafe filters dropped (a generic scriptlet among them)');
   assert.strictEqual(built.rules.easyprivacy, 111);
   assert.strictEqual(built.rules['dot-domains'], list.size);
   const cos = (e, host, classes, more = {}) => {
@@ -548,12 +610,26 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   };
   const names = ['ad-box', 'sponsored', 'styled', 'gone', 'chromium-only', 'firefox-only', 'from-include', 'ad'];
   const fx = cos(eng, 'fixture.test', names), fxSel = hidingSelectors(fx.styles);
-  assert.deepStrictEqual([fx.scripts, fx.extended], [[], []], 'no scriptlets, no procedural selectors');
+  assert.deepStrictEqual(fx.extended, [], 'no procedural selectors');
   assert.ok(['.ad-box', '.sponsored', '.chromium-only'].every(s => fxSel.includes(s)), fxSel.join(' '));
   assert.ok(!['.styled', '.gone', '.firefox-only', '.from-include'].some(s => fx.styles.includes(s)), fx.styles);
   assert.ok(/url\(/.test(fx.styles) && !fxSel.some(s => /url\(/.test(s)), 'a selector holding url( is never inserted');
   assert.ok(!hidingSelectors(cos(eng, 'unhide.test', names).styles).includes('.ad-box'), '#@# unhides');
   assert.ok(!hidingSelectors(cos(eng, 'news.example.org', names).styles).includes('.sponsored'), 'a site rule stays on its site');
+  // 5. scriptlets (33): Dot's own, per site, never generic, trusted ones only from uBlock's lists, `#@#+js` exceptions by alias
+  const sc = scriptletsFor('https://fixture.test/a', eng);
+  assert.ok(sc.includes('[["set-constant",["x","1"]]]') && !sc.includes('no-setTimeout-if'), sc.slice(-200));
+  assert.strictEqual(scriptletsFor('https://news.example.org/', eng), '', 'none for a site no rule names');
+  const sx = W.lib().FiltersEngine.deserialize(W.build([
+    { id: 'easylist', text: 'a.test##+js(rpnt, script, x, y)\na.test##+js(set, el, true)\na.test##+js(trusted-set, z, 1)' },
+    { id: 'ublock-filters', text: 'a.test##+js(rpnt, script, u, v)\nb.test##+js(aopr, foo)\nb.test#@#+js(abort-on-property-read, foo)\nc.test##+js(nostif, ad)\nc.test#@#+js()\nexample.*##+js(set, ent, 1)\n~d.test##+js(set, neg, 1)' }]).bytes);
+  const sA = scriptletsFor('https://a.test/', sx);
+  assert.ok(sA.includes('["set-constant",["el","true"]]') && sA.includes('["replace-node-text",["script","u","v"]]') && !sA.includes('"x","y"') && !sA.includes('trusted-set'), sA.slice(-300));
+  assert.strictEqual(scriptletsFor('https://b.test/', sx), '', 'an exception by the full name cancels the alias');
+  assert.strictEqual(scriptletsFor('https://c.test/', sx), '', '#@#+js() turns them all off on its site');
+  assert.ok(scriptletsFor('https://www.example.co.uk/', sx).includes('"ent"'), 'an entity rule');
+  assert.ok(!scriptletsFor('https://e.test/', sx).includes('"neg"'), 'a negation-only (generic) rule is dropped');
+  assert.strictEqual(scriptletsFor('https://a.test/', null), '');
   // the sanitizer: only `<selector> { display: none !important; }`, never a block, an at-rule, a comment or url(
   assert.deepStrictEqual(hidingSelectors('.a,\n#b { display: none !important; }\n\nx { color: red } .c,\n.d { display: none !important; }\n\n@import "https://evil.test/x.css";\n.e { display: none !important; }\n\n.f /* x */,\n[style*="url(x)"],\n.g { display: none !important; }\n\ntrailing { color: red }'),
     ['.a', '#b', '.d', '.g']);
@@ -693,6 +769,36 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   stored = { enabled: true, exceptions: ['fixture.test'] }; cfgs.clear();
   const ex = fakeTab('https://fixture.test/'); watch(null, 3, ex); ex.emit('dom-ready'); await tick();
   assert.strictEqual(ex.css.length, 0, 'an excepted site');
+  // scriptlets on a fake tab: registered before the document starts, again only when they change, never on an excepted site
+  stored = { enabled: true, exceptions: [] }; cfgs.clear();
+  const fakeDbg = log => Object.assign(new EventEmitter(), { on_: false, isAttached() { return this.on_; }, attach() { this.on_ = true; log.push(['attach']); }, detach() { this.on_ = false; log.push(['detach']); },
+    sendCommand: async (m, p) => { log.push([m, p]); return { identifier: String(log.length) }; } });
+  const log = [], sTab = fakeTab('about:blank');
+  sTab.debugger = fakeDbg(log);
+  watch(null, 4, sTab);
+  const go = (u, more = {}) => { sTab.emit('did-start-navigation', { url: u, isMainFrame: true, isSameDocument: false, ...more }); return tick(); };
+  await go('https://news.example.org/');
+  assert.ok(!log.length && !sTab.debugger.on_, 'no scriptlets: no debugger');
+  await go('https://fixture.test/a');
+  assert.deepStrictEqual(log, [['attach'], ['Page.enable', undefined], ['Page.addScriptToEvaluateOnNewDocument', { source: scriptletsFor('https://fixture.test/a') }]], 'attached, Page on, then registered');
+  await go('https://fixture.test/b'); await go('https://elsewhere.test/', { isMainFrame: false }); await go('https://elsewhere.test/', { isSameDocument: true });
+  assert.strictEqual(log.length, 3, 'the same code, a frame, an in-page move: nothing new');
+  stored = { enabled: true, exceptions: ['fixture.test'] }; cfgs.clear();
+  await go('https://fixture.test/a');
+  assert.deepStrictEqual(log.slice(3), [['detach']], 'an excepted site: detached, so nothing is registered');
+  stored = { enabled: true, exceptions: [] }; cfgs.clear();
+  await go('https://accounts.google.com/x'); sTab.emit('did-redirect-navigation', { url: 'https://fixture.test/r', isMainFrame: true, isSameDocument: false }); await tick();
+  assert.deepStrictEqual(log.slice(4).map(c => c[0]), ['attach', 'Page.enable', 'Page.addScriptToEvaluateOnNewDocument'], 'a sign-in page: none; a redirect re-arms');
+  await go('https://unhide.test/x');
+  assert.deepStrictEqual(log.slice(7).map(c => c[0]), ['detach'], 'a site without scriptlets');
+  const pop = fakeTab('https://fixture.test/p'), popCdp = [];
+  pop.debugger = fakeDbg(popCdp); pop.ran = []; pop.executeJavaScript = c => { pop.ran.push(c); return Promise.resolve(); };
+  watch(null, 5, pop); pop.emit('did-navigate', {}, 'https://fixture.test/p'); await tick();
+  assert.ok(pop.ran.length === 1 && pop.ran[0] === scriptletsFor('https://fixture.test/p') && popCdp.length === 3, 'a pop-up watched late runs them at commit');
+  const bad = fakeTab('about:blank');
+  bad.debugger = Object.assign(fakeDbg([]), { sendCommand: async () => { throw new Error('gone'); }, detach() { this.on_ = false; this.detached = true; } });
+  watch(null, 6, bad); bad.emit('did-start-navigation', { url: 'https://fixture.test/a', isMainFrame: true, isSameDocument: false }); await tick();
+  assert.ok(bad.debugger.detached && !bad.debugger.on_, 'a failed registration detaches, dropping every registration');
   assert.deepStrictEqual(features({ classes: ['a', 'b'.repeat(201), null, {}], ids: 'x', hrefs: Array(2000).fill('h') }),
     { classes: ['a'], ids: [], hrefs: Array(1000).fill('h') }, 'page names are checked and bounded');
 

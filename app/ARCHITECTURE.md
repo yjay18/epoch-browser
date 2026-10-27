@@ -4644,3 +4644,87 @@ adopted as a tab (as a surfaced ghost is in tests) so its document really leaves
 `shot.js` adds `83-page-fullscreen`, `84-window-fullscreen`, `85-window-fullscreen-bar` after the tab pass's scenes
 (90 PNGs); `shoot` leaves out a hidden bar. Not verifiable here: real macOS full screen, its animation and menu-bar
 strip over the bar.
+
+## 33. Scriptlets (overrides 25.8's "only hiding rules" and 25.13's scriptlet limit)
+
+Dot runs its own scriptlets for the lists' `##+js(name, args…)` rules: small page patches (pin a variable, defuse an
+anti-adblock timer, drop an ad script's text). `scriptlets.js` (OWNER: ADBLOCK) holds them; `blocker.js` matches and
+injects them. Everything else in 25.8 stands.
+
+### 33.1 What runs
+
+- **Coverage** (`node scriptlets.js` prints it): 9,839 of the shipped lists' 10,352 `##+js` calls (95.0 %), 33 scriptlets
+  plus their aliases: set-constant (`set`), abort-on-property-read (`aopr`), abort-on-property-write (`aopw`),
+  abort-current-script (`acs`, `acis`), abort-on-stack-trace (`aost`), no-window-open-if (`nowoif`, `prevent-window-open`),
+  no-setTimeout-if (`nostif`), no-setInterval-if (`nosiif`), no-requestAnimationFrame-if (`norafif`), adjust-setTimeout
+  (`nano-stb`), adjust-setInterval (`nano-sib`), addEventListener-defuser (`aeld`), remove-node-text (`rmnt`),
+  replace-node-text (`rpnt`, `trusted-rpnt`), no-fetch-if (`prevent-fetch`), no-xhr-if (`prevent-xhr`), noeval-if, noeval,
+  json-prune, json-prune-fetch-response, json-prune-xhr-response, remove-attr (`ra`), remove-class (`rc`), set-attr,
+  href-sanitizer, remove-cookie (`cookie-remover`), set-cookie, set-local-storage-item, set-session-storage-item,
+  nowebrtc, prevent-innerHTML, refresh-defuser, disable-newtab-links. `LIB` in `scriptlets.js` is the full alias table.
+- **Not run** (skipped silently, as before): every other `trusted-*` scriptlet, json-edit / jsonl-edit families,
+  xml-prune, m3u-prune, nobab, nofab, popads-dummy, spoof-css and the rest under 2 % together; `$redirect` stays as
+  25.8 says (Electron 45 cannot redirect a webRequest to `data:`, so no stand-in resources).
+- **Kept at build** (`adblock-lists/worker.js`, rules version 2): a scriptlet rule only when its name is in `LIB`, it names
+  at least one site (a generic or negation-only rule is dropped; the shipped lists have none) and, for a trusted one
+  (`replace-node-text`), it comes from a `ublock-*` list, as uBlock trusts only its own lists. `#@#+js(…)` exceptions are
+  kept. The engine's `resources` carry the names and aliases only (empty bodies), so an exception written with an alias
+  cancels the rule written with the full name.
+
+### 33.2 How it reaches the page
+
+- `blocker.scriptletsFor(url)`: `engine.matchCosmeticFilters` for the page's host (injection rules on), each matched
+  script rule with no exception → `filter.parseScript()` → `{name, args}`; `scriptlets.build(host, calls)` makes **one
+  constant script**: the kit, the scriptlet functions it names, and the calls as JSON data. Ghostery's own assembled
+  strings (`getCosmeticsFilters().scripts`) are never used: they paste arguments into a template literal unescaped.
+- The script runs in the **main world, top document, only on the host it was built for** (it checks `window.top` and
+  `location.hostname` first), every scriptlet in its own `try`; the kit captures the natives it needs before any scriptlet
+  wraps them, and wrapped functions are `Proxy`s so their source still reads as native.
+- `blocker.watch` (the tabs hook, so normal tabs, pop-ups and adopted ghost tabs; never a ghost tab still working for the
+  agent) registers it with the DevTools protocol on each main-frame `did-start-navigation` and `did-redirect-navigation`:
+  whenever the code changes, a fresh debugger session (`detach`, which drops the old registration, then `attach`) gets
+  `Page.enable` and `Page.addScriptToEvaluateOnNewDocument` sent together, in order, without waiting. While a navigation is
+  in flight Chromium holds a session's messages and hands them to the new document's renderer before it commits, so the
+  code is in place before the document's first script (waiting for the answers first would deadlock: they come only once
+  the navigation commits). The same code keeps its registration; no code, no session. A tab whose navigation began before
+  it was watched (a pop-up) gets them at commit through `executeJavaScript`. The answers time out after 5 s and a failure
+  detaches; if DevTools or `shot.js` takes the session, the next navigation registers again.
+- No scriptlets when blocking is off, the site is excepted (Don't block on this site), the page is a sign-in, captcha or
+  payment page (`AUTH_SITES`), or a list allows the whole page (`$document`); incognito follows its profile's setting.
+- Safety: arguments are data, never code. set-constant, set-cookie and the storage scriptlets accept only their documented
+  values; set-attr refuses `on*` attributes; href-sanitizer writes only http(s) URLs; nowoif's decoy frame loads only
+  http(s) or about:blank. The one trusted scriptlet, replace-node-text, comes only from uBlock's lists.
+
+### 33.3 Tests
+
+- `node scriptlets.js` (in `npm run check`): 48 checks in a fake page (`node:vm`) through the real build output, at
+  least one per scriptlet (arguments as data, wrong host and frames skipped, set-constant's values, chains and kinds, …),
+  and the coverage figure (at least 93 %).
+- `node blocker.js`: build rules (generic and untrusted scriptlets dropped, alias exceptions, `#@#+js()`, entities) and
+  a fake tab's CDP calls (registered once per code, no session without scriptlets, detached on an excepted site,
+  re-armed on a redirect, late for a pop-up, detached after a failed call).
+- `test/e2eScriptlets.js` (after pass FS in `e2e.js`): lists from a local server; a fixture page on `scriptlets.test`
+  whose own first script sees abort-on-property-read throw; remove-node-text and replace-node-text edit inline scripts
+  before they run; timer, pop-up, listener, JSON and fetch defusers; remove-attr, remove-class, set-attr,
+  href-sanitizer, set-cookie in the real DOM; no globals left behind; one real line from the shipped uBlock filters
+  (`<site>##+js(set, <name>, <value>)`) mapped to `real.test`, in a new tab and by a link in the same tab (the set swaps
+  before that page's first script) and back; an excepted site runs none, switching back runs them again.
+- `node test/similarity.js <reference.js> [ours.js]`: token 5-gram overlap per function pair (raw, and with identifiers,
+  strings and numbers normalized), for checking the clean-room rule against any JS file; `--selftest` is in `check`.
+
+### 33.4 Provenance (clean room)
+
+Written from behaviour documentation only, never from uBlock Origin's (GPL-3), AdGuard's or Brave's scriptlet code:
+- uBlock Origin wiki, "Resources Library" (github.com/gorhill/uBlock/wiki/Resources-Library): the names, aliases,
+  arguments and behaviour of every scriptlet above (set-constant's values and `runAt` / `as`, the `!` and `/regex/`
+  needles, the delay forms of the `*-if` timers, nowoif's delay and decoy, rmnt / rpnt's `includes`, `excludes`,
+  `sedCount`, `stay`, `quitAfter`, no-fetch-if's conditions and directives, json-prune's path tokens, set-cookie's and the
+  storage scriptlets' accepted values, remove-cookie's `when`, ra / rc's `asap` / `stay` / `complete`, set-attr's values,
+  href-sanitizer's sources, refresh-defuser, nowebrtc, prevent-innerHTML, disable-newtab-links).
+- The shipped filter lines themselves, for how arguments are written in practice (`-1` for set-constant, `condition` as
+  rpnt's include token, `''` for empty strings).
+- @ghostery/adblocker 2.20.1's own code and types (MPL-2.0), for its `Resources` format, `parseScript` and
+  `matchCosmeticFilters`.
+Choices the docs leave open are Dot's own: a page write to a set-constant property is ignored; acs and aost call
+through an existing getter; the decoy window is a hidden iframe's `contentWindow`; refresh-defuser stops 100 ms before
+the refresh; json-prune's `[-]` / `{-}` drop the item that holds the rest of the path.
