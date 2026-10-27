@@ -346,7 +346,7 @@ module.exports = async h => {
     check(
       '5c streamed native tools remain fixed',
       wire.every(q => JSON.stringify(q.tools) === JSON.stringify(wire[0].tools)) &&
-        wire[0].tools.map(t => t.function.name).join(',') === 'use_skill,skill_call'
+        wire[0].tools.map(t => t.function.name).join(',') === 'use_skill,skill_call,read_page'
     );
     r = await W(chatTab).executeJavaScript(`dotChat.get(${JSON.stringify(r.chatId)})`);
     check('5c native chat Lab switch is saved per chat', r.chat.lab === true, r);

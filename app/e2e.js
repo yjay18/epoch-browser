@@ -840,6 +840,7 @@ async function main() {
     await require(APP + '/test/e2e4.js')({ S, shell, check, until, sleep, tabs, agent, BASE, posts, invoke, W, loaded, esc, visible, app, userData,
       mainExports, card, answerCard, shellH, win, F, pdir, P0 });
   } catch (e) { check('pass 4 checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2eContext.js')({ S, check, until, tabs, loaded, P0, mainExports }); } catch (e) { check('page context checks ran to the end', false, e.stack); }
   // ======================= pass 4.5 (ARCHITECTURE.md 17.14): bar, start page, takeover, profiles =======================
   let PB = null;
   try {

@@ -212,8 +212,9 @@ function fillReply(node, m) {
   const note = noteOf(m);
   node.setAttribute('aria-busy', String(!!m.streaming)); // screen readers hear the reply once it is complete
   if(m.dashboardOffer){const offer=el('div','card dashboard-offer',null,el('p',null,'Make a dashboard from this?'));for(const [text,yes]of [['Yes',true],['No',false]])offer.append(button(text,'btn',text,async()=>{for(const b of offer.querySelectorAll('button'))b.disabled=true;const r=await call(api.dashboardOffer(m.dashboardOffer.id,yes));if(r.ok){delete m.dashboardOffer;offer.replaceChildren(el('p',null,yes?'Dashboard ready':'Kept in this chat'));}else{offer.querySelector('p').textContent=errText(r);for(const b of offer.querySelectorAll('button'))b.disabled=false;}}));body.append(offer);}
+  const reads = (m.pageReads || []).map(r => el('p', 'page-read mono', r.current ? 'Read this page' : 'Read ' + (r.title || 'tab')));
   const live = liveNode(m);
-  node.replaceChildren(body, ...(live ? [live] : []), ...(note ? [el('p', 'note' + (m.error ? ' err' : ''), note)] : []), el('p', 'meta mono', metaOf(m)));
+  node.replaceChildren(body, ...reads, ...(live ? [live] : []), ...(note ? [el('p', 'note' + (m.error ? ' err' : ''), note)] : []), el('p', 'meta mono', metaOf(m)));
 }
 const replyNode = id => document.querySelector(`.msg.ai[data-id="${CSS.escape(id)}"]`);
 

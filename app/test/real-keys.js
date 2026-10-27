@@ -113,9 +113,8 @@ function brain({ system, userText, results, hasTools }) {
   return { text: `Opening ${label}.`, calls: [{ id: id(), name: 'click', input: { text: label } }, { id: id(), name: 'read_page', input: {} }] };
 }
 const flatText = c => (typeof c === 'string' ? c : Array.isArray(c) ? c.map(b => (b && b.type === 'text' ? b.text : '')).join('\n') : '');
-// Chat also advertises change_look. Only a declared read_page tool permits the fixture browser-agent route;
-// the fake must never invent browser calls for a chat that cannot execute them (Anthropic or OpenAI format).
-const hasBrowserTools = body => (body.tools || []).some(t => (t.name || t.function?.name) === 'read_page') || !body.stream && (body.tools||[]).some(t=>(t.name||t.function?.name)==='skill_call');
+// Streaming chat has skill tools and optional page context; the scripted browser-agent route stays separate.
+const hasBrowserTools = body => { const names = (body.tools || []).map(t => t.name || t.function?.name); return names.includes('read_page') && !names.includes('skill_call') || !body.stream && names.includes('skill_call'); };
 
 /**
  * Start the fake APIs on 127.0.0.1. Any path ending in /messages answers as Anthropic (needs x-api-key or Bearer),
@@ -412,6 +411,7 @@ if (asScript && process.argv.includes('--selftest')) {
   assert.match(brain({ system: '', userText: 'say PONG', results: [], hasTools: false }).text, /PONG/);
   assert.equal(brain({ system: '', userText: 'x', results: [], hasTools: true }).calls[0].name, 'read_page');
   assert.deepEqual(brain({ system: '', userText: 'x', results: [JSON.stringify({ text: 'shop', clickables: ['Catalog'] })], hasTools: true }).calls.map(c => c.name), ['click', 'read_page']);
+  assert.equal(hasBrowserTools({ stream: true, tools: require('../skills').TOOLS.concat(require('../skills').PAGE_TOOL) }), false, 'chat context tool does not select the scripted agent');
   (async () => {
     const f = await fakeServers();
     try {

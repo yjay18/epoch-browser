@@ -5317,3 +5317,55 @@ cleanup, Retina sizing, city aliases, fallback edits, overnight/midnight/DST, ex
 minute alignment. Existing pass5b/pass5c fixtures explicitly supply known URLs or owner approval. test/e2eDash.js
 remains wired in e2e.js and adds actual image decode/capture, Retina sizing, two-window resume and offscreen network
 blocking/cleanup. Native Electron execution remains for the lead; this worktree runs npm run check only.
+## 34. Page context in chat
+
+Chat turns include one short current-page title/address line and an open-tab title/address list; neither reads the DOM.
+`chat.readPages` (Settings › Chat, **Read pages when needed**, default on) controls both this metadata and the chat-only
+`read_page({tab?})` tool. The model reads only when the question needs page contents; general questions use no page text.
+Omitting `tab` reads the page at Send; another tab must match a supplied title/address. A full chat tab uses its last web
+tab. Other internal pages and incognito supply no metadata. IPC supplies the sending tab manager; Send snapshots its
+metadata. Reads stay in that window/space and refuse a changed address; Safe Browsing checks still run through `tabs.pageFor().exec` and before/after extraction.
+
+`page-context.js` refuses automatic incognito, internal, file, sign-in/account and bank/payment reads. It reuses blocker's
+`AUTH_SITES`/`AUTH_HOSTS`, adds conservative bank/payment hosts, and checks URL/title plus visible password/card fields
+(including open shadow roots and same-origin frames). An uninspectable visible frame fails closed. Guard and extraction
+run together in isolated world 1001; no field values are inspected. Extraction is the same `agent.READ_PAGE_JS` used by
+`@page`/`@tab`, with unchanged 30,000/8,000-character limits and at most five refs/reads in a turn. Explicit refs retain
+their existing behavior, including the owner's ability to attach sensitive pages even with the switch off.
+
+`skills.js` supplies the optional tool/schema and instructions. `chat-store.js` sends automatic text only during the tool
+turn, omits it from saved/replayed tool results, and stores only title/current-page markers on the answer. `pages/chat.js`
+shows **Read this page** / **Read <tab title>**, including after history reload. Refusals go back to the model as short
+errors to relay. Chat's existing browsing-skill reads use the same guard via `agent.browserTools`' read hook, so they cannot
+bypass a refusal; standalone /do keeps its existing behavior. Settings/policy self-checks and streamed Anthropic/OpenAI
+chat-store checks run in `npm run check`;
+`test/e2eContext.js`, wired into `e2e.js`, checks a docked chat, fake model tool round, marker, switch and password refusal.
+
+## 35. Page-context review fixes (overrides section 34)
+
+`page-context.js` separates automatic chat reads from browsing-skill reads. Automatic reads obey the switch, five-read
+budget, URL/title policy and owner-named rule. Browsing reads have no switch or shared read counter and allow pages
+the task navigates to; they retain password/card-field refusal and Safe Browsing. Reading another existing tab requires
+a title word or host in the owner's message **this turn**, checked against the Send snapshot.
+New tabs opened by the browsing task remain readable: the browser runtime supplies that provenance; an unknown tab
+alone never grants access. No navigation confirmation policy changes here.
+
+Send captures the sending window/space's tabs and full-chat `lastWebTab()` before awaiting storage readiness.
+Only an eligible current page adds the single title/address line, `PAGE_TOOL` and its instructions. Addresses use
+origin plus pathname, without query or fragment. An unknown tab number returns at most 20 short `{n,title,host}`
+entries, excluding URL/title-refused tabs. Numbers distinguish duplicate titles. Automatic reads reject address changes
+before extraction and after the asynchronous call; results also use cleaned addresses. History reserves a 30,000-character
+read plus its tool envelope, counting saved tool transcripts toward the budget. The browsing read hook marks the actual
+calling tool result for omission from saved history, independent of skill action names. Failed clicks omit page label options.
+
+`tabs.pageFor().frameUrls()` reads `webContents.mainFrame.framesInSubtree` in main. Automatic reads refuse sign-in/payment
+frame hosts (including zero-size frames), while unrelated cross-origin embeds and CAPTCHA frames are ignored: parent
+`innerText` excludes their contents. The isolated-world guard checks same-origin frames and open shadow roots for visible
+password/card inputs, including `-webkit-text-security: disc/circle/square` and card placeholders. Style/rectangle work
+runs only for inputs. Closed shadow roots remain a known limit; no field values are inspected.
+
+Node checks cover policy, metadata, numbered/capped selection, owner naming, switch-independent browsing, URL races,
+Send snapshots and long-history budgets in both provider formats. `test/e2eContext.js` (already wired into `e2e.js`)
+adds Chromium checks for cross-origin/zero-size embeds, same-origin password frames, open shadow roots, hidden fields,
+masked inputs, card placeholders/autocomplete, extraction races, switch-off browsing, saved-read omission and second-window
+isolation. Electron checks must be run by the lead; this worktree's runner cannot launch Electron.

@@ -14,7 +14,7 @@ const DEFAULTS = Object.freeze({
   safeBrowsing: { enabled: true },
   blocker: { enabled: true, exceptions: [] },                   // exceptions: sites (siteOf) where nothing is blocked
   ai: { provider: 'anthropic', model: 'claude-sonnet-5-5', baseUrl: '', mode: 'free' }, // pass 4: mode free|paid (16.2)
-  chat: { retention: '7d' },                                    // chat-store RETENTIONS
+  chat: { retention: '7d', readPages: true },                                    // chat-store RETENTIONS
   ghost: { cap: 4, session: 'space' },                          // cap: ghost tabs per task for Dot's own agents; session: space|isolated
   vault: { enabled: true, onepassword: false },                 // enabled: offer to save logins; onepassword: ask the op CLI
   bookmarks: { bar: false },                                    // show the bookmarks bar under the shell bar
@@ -112,7 +112,7 @@ const VALIDATE = {
     if (u.protocol !== 'https:' && !(u.protocol === 'http:' && LOOPBACK.has(u.hostname))) bad('the base URL must be https://, or http:// to this computer');
     return { provider, model, baseUrl: (u.origin + u.pathname).replace(/\/+$/, ''), mode };
   },
-  chat(v) { v = withDefaults('chat', v); return { retention: oneOf(v.retention, require('./chat-store').RETENTIONS, 'retention') }; },
+  chat(v) { v = withDefaults('chat', v); return { retention: oneOf(v.retention, require('./chat-store').RETENTIONS, 'retention'), readPages: bool(v.readPages, 'readPages') }; },
   ghost(v) {
     v = withDefaults('ghost', v);
     return { cap: int(v.cap, 1, 16, 'ghost tab cap'), session: oneOf(v.session, ['space', 'isolated'], 'session') };
@@ -419,9 +419,12 @@ if (require.main === module) {
     assert.strictEqual(get('chat.retention'), '7d');
 
     // pass-4 keys: each field typed and bounded; a missing field takes its default
-    for (const r of ['1d', '7d', '30d', 'forever', 'never']) assert.deepStrictEqual(set('chat', { retention: r }).value, { retention: r });
+    for (const r of ['1d', '7d', '30d', 'forever', 'never']) assert.deepStrictEqual(set('chat', { retention: r }).value, { retention: r, readPages: true });
+    assert.equal(get('chat.readPages'), true);
+    assert.ok(set('chat.readPages', false).ok); assert.equal(get('chat.readPages'), false);
+    bad('chat.readPages', 'yes'); assert.ok(set('chat.readPages', true).ok);
     bad('chat', { retention: '2d' }); bad('chat', null);
-    assert.deepStrictEqual(set('chat', {}).value, { retention: '7d' });
+    assert.deepStrictEqual(set('chat', {}).value, { retention: '7d', readPages: true });
     assert.deepStrictEqual(set('ghost', { cap: 16, session: 'isolated' }).value, { cap: 16, session: 'isolated' });
     assert.deepStrictEqual(set('ghost', { cap: 2 }).value, { cap: 2, session: 'space' });
     for (const c of [0, 17, 1.5, '4']) bad('ghost', { cap: c, session: 'space' });

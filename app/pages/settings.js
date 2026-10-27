@@ -1041,7 +1041,7 @@ function radios(box, name, items, onPick) {
   }));
 }
 const pick = (name, value) => { for (const r of document.querySelectorAll(`input[name=${name}]`)) r.checked = r.value === value; };
-const renderChat = () => pick('retention', S.settings.chat.retention);
+const renderChat = () => { pick('retention', S.settings.chat.retention); $('readPages').checked = S.settings.chat.readPages; };
 function renderGhost() {
   if (document.activeElement !== $('ghostCap')) $('ghostCap').value = S.settings.ghost.cap;
   pick('ghostSession', S.settings.ghost.session);
@@ -1102,7 +1102,8 @@ function renderAgents(list) {
   $('noAgents').hidden = agents.length > 0;
 }
 function wireSections() {
-  radios($('retention'), 'retention', RETENTION, id => save('chat', { retention: id }, 'chat',
+  $('readPages').addEventListener('change', e => save('chat', { ...S.settings.chat, readPages: e.target.checked }, 'chat', ''));
+  radios($('retention'), 'retention', RETENTION, id => save('chat', { ...S.settings.chat, retention: id }, 'chat',
     id === 'never' ? '✓ chats are not saved' : id === 'forever' ? '✓ chats are kept' : `✓ chats are deleted after ${RETENTION.find(x => x[0] === id)[1]}`));
   radios($('ghostSession'), 'ghostSession', SESSIONS, id => save('ghost', { ...S.settings.ghost, session: id }, 'ghost',
     id === 'space' ? '✓ ghost tabs use this space\'s logins' : '✓ ghost tabs start signed out'));
