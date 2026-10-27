@@ -1599,7 +1599,8 @@ async function agent(kind, text) {
   if (!r.ok && SETUP.has(r.error)) { closePanel(); echo(errText(r), 4500); return r; }
   if (r.error === 'stopped') {
     if (panel.hidden) { echo(ERR.stopped); return r; }   // stopped from the bar with the panel closed: say it there
-    if (agentLog.lastChild?.textContent !== 'Stopped') agentOut.append(el('p', 'meta', sentence(ERR.stopped)));   // main usually logged it already
+    // main logs "stopped" before it answers, but Electron does not order that event against the reply: add it here if it lags
+    if (agentLog.lastChild?.textContent !== 'Stopped') note('info', ERR.stopped);
     return r;
   }
   if (!r.ok) agentOut.append(el('p', 'err', sentence(errText(r))));

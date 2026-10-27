@@ -36,7 +36,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     };
     check('permissions Settings AI adds a Never open host', !!await add('neverOpen', 'blocked.permission.test'));
     check('permissions Settings AI adds an Always ask host', !!await add('alwaysAsk', 'ask.permission.test'));
-    check('permissions settings lists render Remove buttons', await I(`document.querySelectorAll('#neverOpenSites button').length === 1 && document.querySelectorAll('#alwaysAskSites button').length === 1`));
+    check('permissions settings lists render Remove buttons', !!await until(() => I(`document.querySelectorAll('#neverOpenSites button').length === 1 && document.querySelectorAll('#alwaysAskSites button').length === 1`)));
     if (PB) check('permissions lists belong to this profile', settings.of(PB).get('agentSites.neverOpen').length === 0 && settings.of(PB).get('agentSites.alwaysAsk').length === 0);
     SW.reload(); await until(() => !SW.isLoading() && I(`document.querySelector('#alwaysAskSites')?.textContent.includes('ask.permission.test')`));
     check('permissions lists survive settings reload', await I(`document.querySelector('#neverOpenSites').textContent.includes('blocked.permission.test')`));

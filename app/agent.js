@@ -1248,7 +1248,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
     try {
       const start = inGhost && page && !page.isHome && /^https?:/i.test(page.url()) ? page.url() : '';
       if (start) env.preapprovedUrl = start;
-      if (start) await tk.busy(runTool('navigate', { url: start }, { env, log: say, confirm, guard, jump, tk, settle })); // the ghost starts where the owner is
+      if (start) await tk.busy(runTool('navigate', { url: start }, { env, log: say, confirm, guard, jump, tk, settle })).catch(startFailed(say)); // the ghost starts where the owner is
       const pg = env.page;
       const effort = /haiku/.test(sel.model) ? 'low' : 'medium';
       const where = pg.isHome ? 'The tab shows the dot browser home screen, which has no web content; navigate first.'
@@ -1401,7 +1401,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     env.page = env.start = env.background && !inTab ? openGhost() : front.first();
     env.start.setGate?.(url => gate(url, env.start));
     if (env.page.isGhost && startURL) env.preapprovedUrl = startURL;
-    if (env.page.isGhost && startURL) await runTool('navigate', { url: startURL }, { env, log, confirm, guard, jump, tk, settle });
+    if (env.page.isGhost && startURL) await runTool('navigate', { url: startURL }, { env, log, confirm, guard, jump, tk, settle }).catch(startFailed(log));
     initialized = true;
   }
   return {
@@ -1428,6 +1428,9 @@ const lastUserBlocks = messages => {
 };
 
 const DECLINED = 'user declined; do not retry';
+// The ghost's copy of the owner's page failing to load (or being refused) leaves it blank, and the task goes on from there;
+// stop and pause still end or hold the task.
+const startFailed = log => e => { if (e?.code === 'stopped' || e?.code === HELD) throw e; log({ kind: 'info', text: short(String(e?.message || e), 160) }); };
 
 // Throws on failure; the loop turns that into an is_error tool_result (a 'stopped' error ends the run instead).
 async function runTool(name, input, { env, log, confirm, guard, jump = { url: '' }, tk, settle, readPage }) {
@@ -1893,6 +1896,10 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepEqual(seen[2].content.map(b => b.is_error), [true, true]);
     assert.equal((await run({ goal: 'x', page: null, log, confirm })).error, 'no-tab');
 
+    // a ghost's failed start page is logged and the task goes on; stop and pause still propagate
+    { const seen = []; startFailed(e => seen.push(e))(new Error('navigation refused (load-failed)'));
+      assert.deepEqual(seen, [{ kind: 'info', text: 'navigation refused (load-failed)' }]);
+      for (const code of ['stopped', HELD]) assert.throws(() => startFailed(() => {})(Object.assign(new Error(code), { code })), e => e.code === code); }
     // 7. siteOf and field kinds (the in-page classifier is pure, so it runs here too).
     const sites = {
       'https://www.example.com/x': 'example.com', 'https://a.b.example.co.uk/': 'example.co.uk', 'https://bbc.co.uk/': 'bbc.co.uk',

@@ -20,7 +20,8 @@ module.exports=async ({check,until,tabs,loaded,W,P0,mainExports})=>{
   check('dash time until and progress render from local clock',await B(`document.querySelector('[data-type="time-until"] .widget-time').textContent===${JSON.stringify(expected)}&&!!document.querySelector('progress[aria-label="Work day progress"]')`));
   await B(`document.querySelector('[data-type="time-until"] .widget-time').textContent='stale';window.dispatchEvent(new Event('focus'));true`);
   check('dash focus refreshes a stale clock',!!await until(()=>B(`document.querySelector('[data-type="time-until"] .widget-time').textContent!=='stale'`)));
-  await B(`document.querySelector('[data-type="time-until"] .widget-time').textContent='stale';document.dispatchEvent(new Event('visibilitychange'));true`);
+  // test windows stay hidden, so the page is told it is visible again the way a shown window would tell it
+  await B(`document.querySelector('[data-type="time-until"] .widget-time').textContent='stale';Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});document.dispatchEvent(new Event('visibilitychange'));delete document.hidden;true`);
   check('dash visibility refreshes a stale clock',!!await until(()=>B(`document.querySelector('[data-type="time-until"] .widget-time').textContent!=='stale'`)));
   await B(`document.querySelector('[data-type="time-until"] .widget-time').textContent='stale';true`);
   require('electron').powerMonitor.emit('resume');
@@ -29,7 +30,10 @@ module.exports=async ({check,until,tabs,loaded,W,P0,mainExports})=>{
   check('dash report describes the actual rendered widgets',text.report?.widgets.length===6&&text.report.widgets.every(w=>['showing','empty','no source','error'].includes(w.state)&&typeof w.id==='string'&&typeof w.kind==='string'&&typeof w.title==='string'&&w.text.length<=200)&&text.report.widgets.find(w=>w.id===empty.id).state==='empty',text);
   check('dash inspection waits for image decoding',text.report?.widgets.find(w=>w.id===photo.id)?.state==='showing'&&await B(`document.querySelector('[data-id="${photo.id}"] img').naturalWidth>0`),text);
   check('dash text-only model gets no image',!text.images,text);
+  // A hidden test window paints nothing, so the picture comes from the offscreen renderer (the dashboard is not on screen).
+  const away=tabs.create({url:'about:blank'});await loaded(away);
   const picture=await D.inspect(P0,d.id,{model:'gpt-5-fixture-vision'}),image=picture.images?.[0];
+  tabs.close(away);tabs.activate(tab);
   check('dash vision model gets a bounded dashboard picture',!!image&&Buffer.from(image.data,'base64').length<=400*1024&&nativeImage.createFromBuffer(Buffer.from(image.data,'base64')).getSize().width<=1280,picture.note);
   const retina=nativeImage.createFromBitmap(Buffer.alloc(2400*1200*4,255),{width:2400,height:1200,scaleFactor:2}),normalized=D.picture(retina);
   check('dash Retina pixels are bounded after encoding',!!normalized&&nativeImage.createFromBuffer(Buffer.from(normalized.data,'base64')).getSize().width<=1280);

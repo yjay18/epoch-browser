@@ -17,7 +17,7 @@ module.exports = async h => {
     savedAI = settings.get('ai'),
     oldCaps = require('../usage').caps(),
     savedGhosts = agent.setGhost(null);
-  let tab, set, chatTab, server;
+  let tab, set, chatTab, pageTab, server;
   try {
     await S('closePanel();true');
     const root = LW.folder(P0, 'native');
@@ -333,6 +333,9 @@ module.exports = async h => {
       baseUrl: 'http://127.0.0.1:' + server.address().port + '/v1',
       mode: 'paid'
     });
+    // a web page under the full chat tab, so its read_page tool is offered (38: only with an eligible current page)
+    pageTab = tabs.create({ url: BASE + '/next' });
+    await loaded(pageTab);
     chatTab = tabs.openChat();
     await loaded(chatTab);
     r = await W(chatTab).executeJavaScript(
@@ -346,7 +349,8 @@ module.exports = async h => {
     check(
       '5c streamed native tools remain fixed',
       wire.every(q => JSON.stringify(q.tools) === JSON.stringify(wire[0].tools)) &&
-        wire[0].tools.map(t => t.function.name).join(',') === 'use_skill,skill_call,read_page'
+        wire[0].tools.map(t => t.function.name).join(',') === 'use_skill,skill_call,read_page',
+      wire.map(q => (q.tools || []).map(t => t.function.name).join(','))
     );
     r = await W(chatTab).executeJavaScript(`dotChat.get(${JSON.stringify(r.chatId)})`);
     check('5c native chat Lab switch is saved per chat', r.chat.lab === true, r);
@@ -484,6 +488,7 @@ module.exports = async h => {
     if (tab) tabs.close(tab);
     if (set) tabs.close(set);
     if (chatTab) tabs.close(chatTab);
+    if (pageTab && tabs.has(pageTab)) tabs.close(pageTab);
     if (server) await new Promise(resolve => server.close(resolve));
   }
 };

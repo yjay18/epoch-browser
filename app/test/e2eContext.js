@@ -160,6 +160,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     for (const id of opened) tabs.close(id);
     tabs.activate(active);
     if (!dockOpen && wr.dockOpen) await S('dot.chat.toggle()');
+    server.closeAllConnections(); embed.closeAllConnections(); // a Chromium socket kept open would hold close() forever
     await new Promise(r => server.close(r));
     await new Promise(r => embed.close(r));
   }

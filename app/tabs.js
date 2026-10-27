@@ -1006,6 +1006,9 @@ function createManager(o) {
         if (!n.ok) return n;
         if (n.internal || isInternalUrl(n.url)) return fail('blocked-url');
         await require('./safe-browsing').agentCheck(n.url, opts.profile, W());
+        // Electron settles loadURL on a load still ending here (a new tab's about:blank, a held redirect being cancelled),
+        // before this page even starts: end that load first.
+        if (W().isLoading()) { const wc = W(); await Promise.race([new Promise(r => { wc.once('did-stop-loading', r); wc.stop(); }), t.closed, new Promise(r => setTimeout(r, 2000))]).catch(() => {}); alive(); }
         try {
           if (t.plugin && !n.home) { // the start page is its own view: leave it as the bar does (a new view), then wait for the page
             const before = t.view;

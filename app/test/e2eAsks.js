@@ -42,10 +42,15 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     settings.set('agentSites', { neverOpen: [], alwaysAsk: [] });
     mainExports.setTestNotification(FakeNotification);
     id = tabs.create({ url }); await loaded(id);
-    Wr.win.show(); Wr.win.focus(); await until(() => Wr.win.isFocused());
+    // A focused, visible window without putting one on the owner's screen: test windows stay hidden, so focus is
+    // stubbed and what main asks of the window and the bar (show, focus) is recorded instead of read back from the OS.
+    const raised = [], barFocus = [], sw = Wr.shellView.webContents;
+    for (const k of ['show', 'restore', 'focus']) Wr.win[k] = () => { raised.push(k); };
+    sw.focus = () => { barFocus.push(Date.now()); return Object.getPrototypeOf(sw).focus.call(sw); };
+    Wr.win.isFocused = () => true; Wr.win.isVisible = () => true; Wr.win.emit('focus');
     W(id).focus();
     await start();
-    check('asks focused window gives the bar keyboard focus', Wr.shellView.webContents.isFocused() && !W(id).isFocused());
+    check('asks focused window gives the bar keyboard focus', barFocus.length > 0 && !W(id).isFocused(), barFocus.length);
     await sleep(450);
     for (const type of ['keyDown', 'keyUp']) Wr.shellView.webContents.sendInputEvent({ type, keyCode: 'Return' });
     await until(() => !!release && Wr.pending.size === 0 && S('pending === null'));
@@ -58,8 +63,10 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     Wr.win.emit('blur'); // deterministic blur with a fake notification; no real OS notification
     await until(() => notices.some(n => n.shown && !n.closed));
     const native = notices.find(n => n.shown && !n.closed), questionId = [...Wr.pending.keys()][0];
+    const focused0 = barFocus.length; raised.length = 0;
     native.emit('click');
-    check('asks notification body focuses No in the bar', !!await until(() => S(`document.activeElement.id === 'deny'`)) && Wr.shellView.webContents.isFocused());
+    check('asks notification body focuses No in the bar', !!await until(() => S(`document.activeElement.id === 'deny'`)) && barFocus.length > focused0
+      && ['restore', 'show', 'focus'].every(k => raised.includes(k)), raised);
     native.emit('action', { actionIndex: 0 });
     await until(() => Wr.pending.size === 0 && S('pending === null'));
     check('asks main notification answer removes pending and sends settled to the shell', native.closed && await S(`__askEvents.some(req => req.id === ${JSON.stringify(questionId)} && req.settled)`));
@@ -93,8 +100,8 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     await until(() => S(`shownPrompt?.kind === 'action'`));
     check('asks chat card ignores an immediate Yes', await S(`__promptEarly < 400 && !shownPrompt.answered`) && choice === undefined);
     await sleep(550);
-    for (const type of ['keyDown', 'keyUp']) Wr.shellView.webContents.sendInputEvent({ type, keyCode: 'Return' });
-    await prompt;
+    for (const type of ['keyDown', 'char', 'keyUp']) Wr.shellView.webContents.sendInputEvent({ type, keyCode: 'Return' }); // char: Enter activates the focused button
+    await Promise.race([prompt, sleep(3000)]);
     check('asks chat card Enter answers after arming', choice === 'yes');
     await S(`__promptOff(); true`);
     if (!Wr.dockOpen) await S('dot.chat.toggle()');
@@ -112,6 +119,8 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
   } finally {
     if (run) { if (release) release(); await S('dot.agent.stop()'); await run.catch(() => {}); }
     if (!wasDockOpen && Wr.dockOpen) await S('dot.chat.toggle()');
+    for (const k of ['isFocused', 'isVisible', 'show', 'restore', 'focus']) delete Wr.win[k];
+    delete Wr.shellView.webContents.focus;
     ghost?.close(); await browser?.close(); mainExports.setTestNotification(null); agent.setProvider(null); settings.set('agentSites', saved);
     if (id && tabs.has(id)) tabs.close(id);
     if (tabs.has(active)) tabs.activate(active);

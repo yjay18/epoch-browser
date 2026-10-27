@@ -472,7 +472,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const d=store.create('Daily rhythm'),now=Date.now();store.save(d.id,{...d,background:null},store.state.revision);
     for(const [i,type]of K.TYPES.entries()){
       let data=K.defaults(type);const extras={};
-      if(['clock','timer','countdown','weather'].includes(type))extras.source={kind:'live',data:type};
+      if(['clock','timer','countdown','weather','time-until'].includes(type))extras.source={kind:'live',data:type};
       else if(['note','checklist'].includes(type))extras.source={kind:'owner'};
       else if(type!=='watch'){extras.recipe={urls:[url],instructions:'Read screenshot fixture '+type,shape:'Kit '+type+' data'};extras.schedule=0;extras.runtime={hasValue:true,status:'idle',checkedAt:now};}
       if(type==='stat')data={value:128,label:'Saved ideas',previous:116};
@@ -489,7 +489,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
     let tab;
     try{
-      const r=D.open(profile,d.id);tab=r.tabId;const wc=tabs.wcOf(tab),B=js=>wc.executeJavaScript(js);await until('dashboard kit',()=>!wc.isLoading()&&B(`document.querySelectorAll('.widget-card').length===15`));host.endTransition(profile);
+      const r=D.open(profile,d.id);tab=r.tabId;const wc=tabs.wcOf(tab),B=js=>wc.executeJavaScript(js);await until('dashboard kit',()=>!wc.isLoading()&&B(`document.querySelectorAll('.widget-card').length===${K.TYPES.length}`));host.endTransition(profile);
       await fit(wc,tabs.viewOf(tab).getBounds());
       for(const [theme,name]of [['dot-dark','38-dashboard-dark'],['dot-light','39-dashboard-light']]){looks.configure({theme});await until('dashboard theme',()=>B(`document.documentElement.dataset.dotTheme===${JSON.stringify(theme)}`));await sleep(SETTLE_MS);await shoot(p+name,[],{fullPage:true});}
       looks.configure({theme:'dot-dark'});await B(`document.getElementById('changeChat').click();true`);

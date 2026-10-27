@@ -90,7 +90,7 @@ function picture(img){
 async function inspect(P,id,{model}={}){
   const s=of(P),d=s.get(id);if(!d)K.bad('dashboard not found');
   const {pathToFileURL}=require('node:url'),url=pathToFileURL(path.join(__dirname,'pages/dashboard.html')).href,W=profiles.windowOf(P);
-  let temporary,wc;
+  let temporary,wc,host;
   try{
     const active=W?.tabs?.list().tabs.find(t=>t.id===W.tabs.activeId());
     // Both the tab's trusted kind and its current file URL are checked before reading or capturing it.
@@ -101,6 +101,8 @@ async function inspect(P,id,{model}={}){
       isolated.webRequest.onBeforeRequest((details,done)=>done({cancel:!details.url.startsWith('file://')}));
       temporary=new WebContentsView({webPreferences:{offscreen:true,sandbox:true,contextIsolation:true,nodeIntegration:false,session:isolated}});
       temporary.setBounds({x:0,y:0,width:1280,height:900});wc=temporary.webContents;
+      // An offscreen view outside any window never paints (capturePage is empty): host it, hidden and lowest, in the profile's window.
+      host=W?.win&&!W.win.isDestroyed()?W.win:null;if(host){host.contentView.addChildView(temporary,0);temporary.setVisible(false);}
       await bounded(wc.loadURL(url));
       await bounded(require('./looks').apply(wc,P,'dashboard'));
     }
@@ -121,7 +123,7 @@ async function inspect(P,id,{model}={}){
     }
     return result;
   }catch{return {ok:true,note:'Dashboard state unavailable; inspect again',...(require('./providers').acceptsImages({model})?{pictureNote:'Dashboard picture unavailable'}:{})};}
-  finally{temporary?.webContents.close();}
+  finally{if(temporary&&host&&!host.isDestroyed())host.contentView.removeChildView(temporary);temporary?.webContents.close();}
 }
 function findings(goal,text){return /compar|track|findings|research|options|list|monitor/i.test(goal)&&text.trim().length>80;}
 function offer(P,goal,text){if(!P||!findings(goal,text))return null;const id=crypto.randomUUID();offers.set(id,{profile:P.id,goal:goal.slice(0,4000),text:text.slice(0,12000)});for(const [k]of [...offers].slice(0,Math.max(0,offers.size-100)))offers.delete(k);return {id,text:'Make a dashboard from this?'};}

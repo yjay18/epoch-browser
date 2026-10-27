@@ -24,10 +24,11 @@ module.exports=async h=>{
    const received=panelChat&&(await require('../chat-store').of(P0).getChat(panelChat)).chat;
    check('5b Change with chat sends the dashboard id through the chat page to chat-store',received?.dashboardId===dbId&&received.messages.some(m=>m.role==='user'&&m.text==='open Fixture desk dashboard'),detail({panelChat,receivedDashboard:received?.dashboardId}));
    const neighbours=['clock','timer','countdown'].map((type,i)=>s.add(dbId,{type,title:'Neighbour '+i,source:{kind:'live',data:type},data:K.defaults(type),grid:{x:i*4,y:0,w:4,h:3}}));
-   const skill=require('../skills').session(P0,{goal:'Add a widget with my GitHub notifications'});skill.state.dashboardId=dbId;skill.state.ownerMessage='Add a widget with my GitHub notifications';await skill.call('use_skill',{name:'dashboards'});
+   const skill=require('../skills').session(P0,{goal:'Add a widget with my GitHub notifications'});skill.state.dashboardId=dbId;skill.state.ownerMessage='Add a widget with my GitHub notifications';const dashAsks=[];skill.state.prompt=async q=>{dashAsks.push(q);return 'yes';};await skill.call('use_skill',{name:'dashboards'});
    const skillCall=(action,input)=>skill.call('skill_call',{skill:'dashboards',action,input});
    r=await skillCall('create_widget',{spec:{type:'list',title:'GitHub notifications',grid:{x:0,y:6,w:4,h:4},data:{items:[]},recipe:{urls:[url],instructions:'Read notifications',shape:'{items:[{title,url,meta}]}'},schedule:0}});
    const added=r.widget;
+   check('5b (36) a recipe URL absent from the owner message asks first with Yes/No naming it',dashAsks.length===1&&dashAsks[0].kind==='action'&&dashAsks[0].text.includes(url)&&dashAsks[0].safe==='no',dashAsks);
    check('5b skill creates a backed widget on the attached dashboard',s.get(dbId).widgets.some(w=>w.id===added.id&&w.source.kind==='recipe'),detail());
    let refused=false;try{await skillCall('create_widget',{spec:{type:'stat',data:{value:999}}});}catch(e){refused=/No data source/.test(e.message);}
    check('5b skill refuses an unbacked figure',refused&&s.get(dbId).widgets.length===4,detail());

@@ -363,7 +363,7 @@ module.exports = async function pass4(h) {
       : li === 2 ? { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'l2', name: 'read_page', input: {} }] }
         : { stop_reason: 'end_turn', content: [{ type: 'text', text: 'signed in' }] };
   } });
-  await S(`window.__lk = []; window.__unl = dot.on('agent:confirm', c => { __lk.push(c.action + ' ' + c.target); dot.agent.confirmReply(c.id, true); }); true`);
+  await S(`window.__lk = []; window.__unl = dot.on('agent:confirm', c => { if (c.settled || c.focus) return; __lk.push(c.action + ' ' + c.target); dot.agent.confirmReply(c.id, true); }); true`);
   r = await S(`dot.agent.do('sign in to this site')`);
   await S(`__unl(); true`);
   const login = posts.slice(p0).find(p => p.url === '/login');
