@@ -641,6 +641,7 @@ function register(c) {
  */
 function acceptsImages({ model } = {}) {
   const m = String(model || '').toLowerCase().replace(/^[\w.-]+\//, ''); // openrouter-style "vendor/model"
+  if(/^(?:o[13]-mini(?:[-:]|$)|gpt-4o(?:-mini)?-(?:tts|transcribe|audio-preview)(?:[-:]|$))/.test(m)||/^gpt-4(?:-32k|-turbo-preview|-1106-preview|-0125-preview)?(?:$|:)/.test(m))return false;
   return /^claude-/.test(m) || /^(gpt-4o|gpt-4\.1|gpt-5|o3|o4)/.test(m) || /^gemini-/.test(m);
 }
 
@@ -677,6 +678,8 @@ if (require.main === module) {
       assert.equal(routeFor('claude-haiku-4-5', 'opencode'), 'anthropic');
       assert.equal(routeFor('x', 'anthropic'), 'anthropic');
       assert.equal(routeFor('claude-x', 'groq'), 'openai-compatible', 'only mixed presets route by family');
+      for(const model of ['o3-mini','o3-mini-2025-01-31','openai/o3-mini','o1-mini','o1-mini-2024-09-12','gpt-4o-mini-tts','gpt-4o-mini-transcribe','gpt-4o-mini-audio-preview','gpt-4o-audio-preview','gpt-4','gpt-4-0125-preview','unknown-mini'])assert.equal(acceptsImages({model}),false,model);
+      for(const model of ['o3','o3-2025-04-16','o4-mini','gpt-4o-mini','gpt-4.1-mini','gpt-5-mini','claude-haiku-5-5','gemini-2.5-flash'])assert.equal(acceptsImages({model}),true,model);
       // endpoints + key slots
       assert.equal(endpoints('anthropic').messages, 'https://api.anthropic.com/v1/messages');
       assert.equal(slotOf('anthropic'), 'anthropic');

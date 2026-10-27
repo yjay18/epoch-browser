@@ -1,0 +1,68 @@
+// Dashboard renderer/report/capture contract. Throwaway profile, localhost images and no model calls.
+'use strict';
+module.exports=async ({check,until,tabs,loaded,W,P0,mainExports})=>{
+ const D=require('../dashboards'),K=require('../widget-kit'),profiles=require('../profiles'),skills=require('../skills'),chat=require('../chat-store'),{nativeImage,webContents}=require('electron');
+ const s=D.of(P0),baseline=s.state,win=mainExports.windowOf(P0),selected=win.dashboardId,previous=tabs.activeId();let tab,extraWindow;
+ const pixel=nativeImage.createFromBitmap(Buffer.from([255,255,255,255]),{width:1,height:1}).toPNG();
+ let requests=0;const server=require('node:http').createServer((_req,res)=>{requests++;setTimeout(()=>{res.writeHead(200,{'content-type':'image/png','cache-control':'no-store'});res.end(pixel);},100);});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const imageURL='http://127.0.0.1:'+server.address().port+'/image.png';
+ try{
+  const d=s.create('Dashboard round one');
+  for(const [i,zones]of [[],['Lisbon'],['Unknown city']].entries())s.add(d.id,{type:'clock',title:['Local clock','Lisbon clock','Fallback clock'][i],data:{zones},source:{kind:'live',data:'clock'},grid:{x:i*4,y:0,w:4,h:3}});
+  const countdown=s.add(d.id,{type:'time-until',title:'Work ends',data:{from:'09:00',until:'17:30'},source:{kind:'live',data:'time-until'},grid:{x:0,y:3,w:6,h:3}});
+  const empty=s.add(d.id,{type:'note',data:{text:''},source:{kind:'owner'},grid:{x:6,y:3,w:6,h:3}});
+  const photo=s.add(d.id,{type:'image',title:'Decoded photo',data:{url:imageURL,alt:'Photo'},recipe:{urls:[imageURL],instructions:'Read image',shape:'{url:string}'},schedule:0,runtime:{hasValue:true}});
+  const opened=D.open(P0,d.id);tab=opened.tabId;await loaded(tab);require('../plugin-host').endTransition(P0);
+  const B=js=>W(tab).executeJavaScript(js);
+  check('dash local and city clocks render rather than blank',!!await until(()=>B(`document.querySelectorAll('.widget-clock-row .widget-time').length===3&&[...document.querySelectorAll('.widget-clock-row .widget-time')].every(n=>/\\d/.test(n.textContent))`)));
+  check('dash fallback is visible and Lisbon is resolved',await B(`document.querySelectorAll('.widget-clock-row .widget-meta')[1].textContent==='Lisbon'&&document.querySelectorAll('.widget-clock-row').length===3&&document.querySelectorAll('.widget-card')[2].textContent.includes('Local time')`));
+  const expected=K.timeUntil(countdown.data).text;
+  check('dash time until and progress render from local clock',await B(`document.querySelector('[data-type="time-until"] .widget-time').textContent===${JSON.stringify(expected)}&&!!document.querySelector('progress[aria-label="Work day progress"]')`));
+  await B(`document.querySelector('[data-type="time-until"] .widget-time').textContent='stale';window.dispatchEvent(new Event('focus'));true`);
+  check('dash focus refreshes a stale clock',!!await until(()=>B(`document.querySelector('[data-type="time-until"] .widget-time').textContent!=='stale'`)));
+  await B(`document.querySelector('[data-type="time-until"] .widget-time').textContent='stale';document.dispatchEvent(new Event('visibilitychange'));true`);
+  check('dash visibility refreshes a stale clock',!!await until(()=>B(`document.querySelector('[data-type="time-until"] .widget-time').textContent!=='stale'`)));
+  await B(`document.querySelector('[data-type="time-until"] .widget-time').textContent='stale';true`);
+  require('electron').powerMonitor.emit('resume');
+  check('dash native resume refreshes the dashboard clock',!!await until(()=>B(`document.querySelector('[data-type="time-until"] .widget-time').textContent!=='stale'`)));
+  const text=await D.inspect(P0,d.id,{model:'fixture-text'});
+  check('dash report describes the actual rendered widgets',text.report?.widgets.length===6&&text.report.widgets.every(w=>['showing','empty','no source','error'].includes(w.state)&&typeof w.id==='string'&&typeof w.kind==='string'&&typeof w.title==='string'&&w.text.length<=200)&&text.report.widgets.find(w=>w.id===empty.id).state==='empty',text);
+  check('dash inspection waits for image decoding',text.report?.widgets.find(w=>w.id===photo.id)?.state==='showing'&&await B(`document.querySelector('[data-id="${photo.id}"] img').naturalWidth>0`),text);
+  check('dash text-only model gets no image',!text.images,text);
+  const picture=await D.inspect(P0,d.id,{model:'gpt-5-fixture-vision'}),image=picture.images?.[0];
+  check('dash vision model gets a bounded dashboard picture',!!image&&Buffer.from(image.data,'base64').length<=400*1024&&nativeImage.createFromBuffer(Buffer.from(image.data,'base64')).getSize().width<=1280,picture.note);
+  const retina=nativeImage.createFromBitmap(Buffer.alloc(2400*1200*4,255),{width:2400,height:1200,scaleFactor:2}),normalized=D.picture(retina);
+  check('dash Retina pixels are bounded after encoding',!!normalized&&nativeImage.createFromBuffer(Buffer.from(normalized.data,'base64')).getSize().width<=1280);
+  if(image){const content=chat.toolContent(picture,'gpt-5-fixture-vision');check('dash picture is an image block beside the tool report',content[0].type==='text'&&content[1].type==='image'&&content[1].source.media_type===image.mime);}
+  const ss=skills.session(P0,{goal:'lisbon'});Object.assign(ss.state,{ownerMessage:'lisbon',dashboardId:d.id,model:'fixture-text'});await ss.call('use_skill',{name:'dashboards'});
+  const result=await ss.call('skill_call',{skill:'dashboards',action:'edit_dashboard',input:{id:d.id,revision:s.state.revision,patch:{widgetId:countdown.id,title:'Lisbon finish'}}});
+  check('dash a plain follow-up edits and returns rendered state',result.report?.widgets.some(w=>w.id===countdown.id&&w.title==='Lisbon finish'),result);
+  s.undo();check('dash Undo restores chat title',s.find(countdown.id).widget.title==='Work ends');
+  // Resume reaches both windows even when the second one is current.
+  const openedWindow=mainExports.newWindow(P0,m=>m.create({url:'about:blank'}));check('dash second window opens',openedWindow.ok,openedWindow);
+  extraWindow=mainExports.windowsOf(P0).find(X=>X!==win);
+  if(!extraWindow)throw Error('Second dashboard window missing');await extraWindow.shellReady;
+  await extraWindow.shellView.webContents.executeJavaScript('dot.dashboards.open('+JSON.stringify(d.id)+')',true);
+  const second=extraWindow.tabs.wcOf(extraWindow.tabs.activeId());
+  if(!await until(()=>second.executeJavaScript(`!!document.querySelector('[data-type="time-until"] .widget-time')`)))throw Error('Second dashboard did not render');
+  const stale=`document.querySelector('[data-type="time-until"] .widget-time').textContent='stale';true`;await B(stale);await second.executeJavaScript(stale);
+  require('electron').powerMonitor.emit('resume');
+  check('dash resume refreshes every window of the profile',!!await until(async()=>await B(`document.querySelector('[data-type="time-until"] .widget-time').textContent!=='stale'`)&&await second.executeJavaScript(`document.querySelector('[data-type="time-until"] .widget-time').textContent!=='stale'`)));
+  const closed=new Promise(resolve=>extraWindow.win.once('closed',resolve));extraWindow.win.close();await closed;extraWindow=null;await win.shellView.webContents.executeJavaScript('dot.tabs.all()',true);
+  // Offscreen inspection must keep the owner on the other tab and render only dashboard data.
+  const other=tabs.create({url:'about:blank'});await loaded(other);const at=tabs.activeId();
+  const requestCount=requests,countPages=()=>webContents.getAllWebContents().filter(w=>w.getURL().includes('/pages/dashboard.html')).length,live=countPages();
+  const hidden=await D.inspect(P0,d.id,{model:'gpt-5-fixture-vision'});
+  check('dash hidden dashboard reports offscreen without switching tabs',tabs.activeId()===at&&hidden.report?.widgets.length===6,hidden);
+  check('dash hidden dashboard captures or explains why it could not',!!hidden.images?.length||hidden.note==='Dashboard picture unavailable',hidden.note);
+  await D.inspect(P0,d.id,{model:'fixture-text'});
+  check('dash offscreen inspections deny remote images and dispose their pages',requests===requestCount&&hidden.report?.widgets.find(w=>w.id===photo.id)?.state==='error'&&!!await until(()=>countPages()===live),{requests,requestCount,hidden,pages:countPages(),live});
+  tabs.close(other);
+ }finally{
+  if(extraWindow){const closed=new Promise(resolve=>extraWindow.win.once('closed',resolve));extraWindow.win.close();await closed;}
+  server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
+  require('../store').writePrivate(require('node:path').join(P0.dir,'dashboards.json'),JSON.stringify(baseline));D.of.drop(P0.id);
+  win.dashboardId=selected;const restored=D.of(P0).get(selected);if(restored)win.dashboardName=restored.slug;
+  if(tab)tabs.close(tab);if(tabs.wcOf(previous))tabs.activate(previous);D.syncBackground(P0);
+ }
+};

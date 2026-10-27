@@ -23,6 +23,23 @@
           }
         },
         {
+          "name": "inspect",
+          "description": "Read what a dashboard actually renders, with a picture for image-capable models. Read only.",
+          "api": "dashboards.inspect",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
           "name": "edit_dashboard",
           "description": "Move, resize, remove or retitle a widget, rename a dashboard or change its background. Read list first for ids and revision.",
           "api": "dashboards.edit",
@@ -178,7 +195,8 @@
         "create_widget",
         "dashboards.create",
         "lab.widget",
-        "dashboards.edit"
+        "dashboards.edit",
+        "dashboards.inspect"
       ]
     }
   },

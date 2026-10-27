@@ -75,3 +75,5 @@ th { font:10px var(--mono); color:var(--muted); font-weight:400; }
 .proposal { border:1px solid var(--accent); padding:10px; border-radius:var(--radius); }
 @media(max-width:850px) { #dashboard{padding:24px} .dash-header{align-items:start;flex-direction:column} .widget-card{padding:12px} .widget-number{font-size:28px} }
 @media(prefers-reduced-motion:reduce) { *{transition:none!important} }
+
+.widget-progress { width:100%; height:6px; accent-color:var(--accent); }

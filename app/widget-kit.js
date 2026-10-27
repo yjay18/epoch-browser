@@ -1,8 +1,8 @@
 // Shared, data-only widget contract. Future custom code must use plugin-host's sandbox, never this renderer.
 (function (root) {
   'use strict';
-  const TYPES = ['stat','chart','table','list','feed','note','checklist','timer','countdown','clock','weather','links','image','watch','ai'];
-  const LABELS = Object.fromEntries(TYPES.map(t => [t, t === 'ai' ? 'AI summary' : t[0].toUpperCase() + t.slice(1)]));
+  const TYPES = ['stat','chart','table','list','feed','note','checklist','timer','countdown','time-until','clock','weather','links','image','watch','ai'];
+  const LABELS = Object.fromEntries(TYPES.map(t => [t, t === 'ai' ? 'AI summary' : t === 'time-until' ? 'Time until' : t[0].toUpperCase() + t.slice(1)]));
   const minHeight = w => w.type === 'watch' ? 5 : (w.recipe||w.computed) ? 4 : w.type === 'clock' ? Math.max(3, Math.ceil((w.data?.zones?.length || 1) * 50 / 68) + 1) : 3;
   function layout(widgets, firstId) {
     const placed = [];
@@ -21,6 +21,32 @@
   const number = v => typeof v === 'number' && Number.isFinite(v) ? v : bad('expected a finite number');
   const array = (v, max = 100) => Array.isArray(v) && v.length <= max ? Array.from(v) : bad('too many or invalid items');
   function url(v) { const u = new URL(str(v, 2048)); if (!['https:','http:'].includes(u.protocol) || u.username || u.password) bad('use an http or https URL without credentials'); return u.href; }
+  const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const CITY_ZONES = {'mumbai':'Asia/Kolkata','bangalore':'Asia/Kolkata','bengaluru':'Asia/Kolkata','delhi':'Asia/Kolkata','new delhi':'Asia/Kolkata','san francisco':'America/Los_Angeles','la':'America/Los_Angeles','seattle':'America/Los_Angeles','boston':'America/New_York','nyc':'America/New_York','beijing':'Asia/Shanghai','shanghai':'Asia/Shanghai'};
+  function clockZones(d) {
+    const unresolved=[];
+    const zones = array(d.zones ?? [], 8).map(z => {
+      str(z,80);
+      try { return new Intl.DateTimeFormat(undefined,{timeZone:z}).resolvedOptions().timeZone; } catch {}
+      const city=z.trim().toLowerCase();if(Object.hasOwn(CITY_ZONES,city))return new Intl.DateTimeFormat(undefined,{timeZone:CITY_ZONES[city]}).resolvedOptions().timeZone;
+      const matches = Intl.supportedValuesOf('timeZone').filter(t => t.split('/').at(-1).replace(/_/g,' ').toLowerCase() === z.trim().toLowerCase());
+      if(matches.length===1)return matches[0];unresolved.push(z);return null;
+    }).filter(Boolean);
+    return {zones:[...new Set(zones.length ? zones : [localZone()])],...(!zones.length ? {localFallback:true} : {}),...(unresolved.length?{unresolvedZones:unresolved}:{})};
+  }
+  const time = v => typeof v === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : bad('use HH:MM');
+  function timeUntil(d, now = Date.now()) {
+    const current = new Date(now), end = new Date(now), [h,m] = d.until.split(':').map(Number);
+    end.setHours(h,m,0,0);
+    let start;
+    if(d.from){const [fh,fm]=d.from.split(':').map(Number);start=new Date(now);start.setHours(fh,fm,0,0);if(d.from>=d.until){if(current<end)start.setDate(start.getDate()-1);end.setTime(start.getTime());end.setDate(end.getDate()+1);end.setHours(h,m,0,0);}}
+    else if(d.until==='00:00')end.setDate(end.getDate()+1);
+    const passed = current >= end, minutes = Math.max(0,Math.ceil((end-current)/60000));
+    const duration = (minutes >= 60 ? Math.floor(minutes/60)+'h ' : '') + minutes%60+'m';
+    let progress;
+    if(start)progress=Math.min(1,Math.max(0,(current-start)/(end-start)));
+    return {text:d.label ? d.label+' · '+(passed?'Passed':duration) : passed ? d.until+' passed' : duration+' until '+d.until,...(progress!==undefined?{progress}:{})};
+  }
   function data(type, d) {
     if (!TYPES.includes(type) || !plain(d)) bad('unknown widget type or invalid data');
     switch (type) {
@@ -31,7 +57,8 @@
       case 'note': case 'ai': return { text: str(d.text || '', 12000) };
       case 'checklist': return { items: array(d.items).map(x => ({ text: str(x.text, 500), done: x.done === true })) };
       case 'timer': case 'countdown': return { seconds: Math.max(0, Math.min(31536000, number(d.seconds ?? 1500))), startedAt: Math.max(0, number(d.startedAt || 0)), running: d.running === true };
-      case 'clock': return { zones: array(d.zones, 8).map(z => { str(z, 80); try { new Intl.DateTimeFormat(undefined, { timeZone: z }).format(); } catch { bad('unknown time zone'); } return z; }) };
+      case 'clock': {const result=clockZones(d);return {zones:result.localFallback?[]:result.zones};}
+      case 'time-until': return {until:time(d.until),...(d.from!==undefined?{from:time(d.from)}:{}),...(d.label?{label:str(d.label,120)}:{})};
       case 'weather': return { text: str(d.text || '', 500) };
       case 'image': return { url: d.url ? url(d.url) : '', alt: str(d.alt || '', 500) };
       case 'watch': return { value: str(d.value || '', 2000) };
@@ -48,7 +75,7 @@
     const w = n(g.w, 2, 12, 4); return { x: n(g.x, 0, 12-w, 0), y: n(g.y, 0, 1000, 0), w, h: n(g.h, 2, 12, 3) };
   }
   function defaults(type) {
-    const all = { stat:{value:'',label:''},chart:{values:[]},table:{columns:[],rows:[]},list:{items:[]},feed:{items:[]},links:{items:[]},note:{text:''},ai:{text:''},checklist:{items:[]},timer:{seconds:1500},countdown:{seconds:3600},clock:{zones:['Europe/Lisbon']},weather:{text:''},image:{url:'',alt:''},watch:{value:''} };
+    const all = { stat:{value:'',label:''},chart:{values:[]},table:{columns:[],rows:[]},list:{items:[]},feed:{items:[]},links:{items:[]},note:{text:''},ai:{text:''},checklist:{items:[]},timer:{seconds:1500},countdown:{seconds:3600},'time-until':{until:'17:30'},clock:{zones:[]},weather:{text:''},image:{url:'',alt:''},watch:{value:''} };
     return data(type, all[type]);
   }
   // Configurations themselves declare recipe/watch/computed sources, including older saved widgets.
@@ -62,7 +89,7 @@
     const s = w.source;
     if (!s) return null;
     if (!plain(s)) bad('invalid widget source');
-    if (s.kind === 'live' && ['clock','timer','countdown','weather'].includes(s.data) && w.type === s.data) return {kind:'live',data:s.data};
+    if (s.kind === 'live' && ['clock','timer','countdown','time-until','weather'].includes(s.data) && w.type === s.data) return {kind:'live',data:s.data};
     if (s.kind === 'dot' && ['history','bookmarks','downloads','spend','tabs'].includes(s.data) && (s.data === 'spend' ? w.type === 'stat' : ['list','feed','links'].includes(w.type))) return {kind:'dot',data:s.data,space:str(s.space || 'home',80)};
     if (s.kind === 'owner' && ['note','checklist'].includes(w.type)) return {kind:'owner'};
     bad('connect a real source for this widget');
@@ -84,7 +111,7 @@
   function render(w, doc, act = () => {}, now = Date.now()) {
     const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className=cls; if (text != null) n.textContent=String(text); return n; };
     const box = el('div','widget-body'), content = el('div','widget-content'), actions = el('div','widget-actions'), d=w.data;
-    box.append(content);
+    box.setAttribute('data-state','showing');box.append(content);
     const link = x => { const n=el(x.url?'a':'span','',x.title); if(x.url){n.href=url(x.url);n.onclick=e=>{e.preventDefault();act('open',x.url);};} return n; };
     const button = (text, name, val) => {const b=el('button','btn',text);b.onclick=()=>act(name,val);return b;};
     function plot(values, style='line') {
@@ -98,12 +125,12 @@
       for(const line of text.split('\n')) {const p=el(/^#{1,3} /.test(line)?'h3':'p');const parts=line.replace(/^#{1,3} |^[-*] /,'').split(/(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*]+\*\*|`[^`]+`)/g);
         for(const s of parts){const m=/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(s);if(m){try{p.append(link({title:m[1],url:url(m[2])}));}catch{p.append(doc.createTextNode(s));}}else p.append(/^\*\*/.test(s)?el('strong','',s.slice(2,-2)):/^`/.test(s)?el('code','',s.slice(1,-1)):doc.createTextNode(s));}content.append(p);}
     }
-    if (!source(w)) { content.append(el('p','widget-meta widget-no-source','No data source · Ask chat to connect one')); return box; }
+    if (!source(w)) { box.setAttribute('data-state','no source');content.append(el('p','widget-meta widget-no-source','No data source · Ask chat to connect one')); return box; }
     if ((w.recipe || w.computed) && !w.runtime?.hasValue && !(w.runtime?.hasValue===undefined && w.runtime?.status==='idle' && w.runtime?.checkedAt)) {
-      content.append(el('p','widget-meta',w.runtime?.error || 'Not refreshed yet'));
+      box.setAttribute('data-state',w.runtime?.error?'error':'empty');content.append(el('p','widget-meta',w.runtime?.error || 'Not refreshed yet'));
       actions.append(button('Refresh','refresh')); box.append(actions); return box;
     }
-    if (w.runtime?.status === 'unavailable') { content.append(el('p','widget-meta',w.runtime.error || 'Source unavailable')); return box; }
+    if (w.runtime?.status === 'unavailable') { box.setAttribute('data-state','error');content.append(el('p','widget-meta',w.runtime.error || 'Source unavailable')); return box; }
     switch(w.type){
       case 'stat': content.append(el('div','widget-number',d.value),el('p','widget-meta',d.label));if(d.previous!==undefined&&typeof d.value==='number') content.append(el('p','widget-delta',(d.value-d.previous>=0?'+':'')+(d.value-d.previous)+' vs last value'));break;
       case 'chart': content.append(plot(d.values,d.style));break;
@@ -112,12 +139,17 @@
       case 'note':case 'ai':markdown(d.text);break;
       case 'checklist':d.items.forEach((x,i)=>{const l=el('label','widget-check'),input=el('input');input.type='checkbox';input.checked=x.done;input.onchange=()=>act('check',{index:i,done:input.checked});l.append(input,el('span','',x.text));content.append(l);});break;
       case 'timer':case 'countdown': {const sec=Math.max(0,Math.ceil(d.seconds-(d.running?(now-d.startedAt)/1000:0)));content.append(el('div','widget-number',Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')));actions.append(button(d.running?'Pause':'Start','timer'));break;}
-      case 'clock':d.zones.forEach(z=>{const row=el('div','widget-clock-row');row.append(el('div','widget-time',new Intl.DateTimeFormat(undefined,{timeZone:z,hour:'2-digit',minute:'2-digit'}).format(now)),el('small','widget-meta',z));content.append(row);});break;
+      case 'time-until': {const result=timeUntil(d,now);content.append(el('div','widget-time',result.text));if(result.progress!==undefined){const bar=el('progress','widget-progress');bar.max=1;bar.value=result.progress;bar.setAttribute('aria-label','Work day progress');content.append(bar);}break;}
+      case 'clock': {const d=clockZones(w.data);d.zones.forEach(z=>{const row=el('div','widget-clock-row');row.append(el('div','widget-time',new Intl.DateTimeFormat(undefined,{timeZone:z,hour:'2-digit',minute:'2-digit'}).format(now)),el('small','widget-meta',z.split('/').at(-1).replace(/_/g,' ')));content.append(row);});if(d.localFallback)content.append(el('p','widget-meta','Local time · '+d.zones[0]));break;}
       case 'weather':content.append(el('p','widget-weather',d.text || 'Weather unavailable'));break;
-      case 'image':if(d.url){const img=el('img');img.src=url(d.url);img.alt=d.alt;img.referrerPolicy='no-referrer';content.append(img);}else content.append(el('p','widget-meta',d.alt));break;
+      case 'image':if(d.url){const img=el('img');img.src=url(d.url);img.alt=d.alt;img.referrerPolicy='no-referrer';img.onerror=()=>box.setAttribute('data-state','error');content.append(img);}else content.append(el('p','widget-meta',d.alt));break;
       case 'watch': {const v=w.watch;content.append(el('div','widget-number watch-value',d.value||'—'),el('p','widget-meta',v?.status==='lost'?'Value lost':v?.changedAt?'Changed '+new Date(v.changedAt).toLocaleString():'No changes'));
         if(w.runtime?.error)content.append(el('p','widget-meta',w.runtime.error));if(v){if(v.checkedAt)content.append(el('p','widget-meta','Checked '+new Date(v.checkedAt).toLocaleString()));const ns=(v.history||[]).map(x=>x.number).filter(Number.isFinite);if(ns.length>1)content.append(plot(ns,'sparkline'));else {const ul=el('ul','widget-list');(v.history||[]).slice(-4).reverse().forEach(x=>ul.append(el('li','widget-meta',x.value)));content.append(ul);}actions.append(button('Check now','refresh'));if(v.status==='lost')actions.append(button('Re-find with AI','refind'),button('Pick again','pick'));}break;}
     }
+    if(['list','feed','links','checklist'].includes(w.type)&&!d.items.length)box.setAttribute('data-state','empty');
+    if(w.type==='chart'&&!d.values.length||w.type==='table'&&!d.rows.length||['note','ai'].includes(w.type)&&!d.text.trim()||w.type==='stat'&&d.value===''||w.type==='watch'&&!d.value||w.type==='image'&&!d.url)box.setAttribute('data-state','empty');
+    if(w.runtime?.error || w.watch?.status==='lost')box.setAttribute('data-state','error');
+    if(w.type==='weather'&&/^(?:Weather unavailable|Weather is off)$/.test(content.textContent))box.setAttribute('data-state','error');
     if(w.recipe||w.computed){
       actions.append(button('Refresh','refresh'));
       const checked = w.runtime?.checkedAt ? new Date(w.runtime.checkedAt) : null;
@@ -131,6 +163,32 @@
     if(actions.children.length)box.append(actions);
     return box;
   }
-  const api={ TYPES,LABELS,minHeight,layout,plain,bad,str,number,array,url,data,recipe,interval,grid,defaults,source,widget,estimate,render };
+  const api={ TYPES,LABELS,localZone,clockZones,timeUntil,minHeight,layout,plain,bad,str,number,array,url,data,recipe,interval,grid,defaults,source,widget,estimate,render };
   if(typeof module!=='undefined') module.exports=api; else root.DotWidgets=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
+
+if(typeof module!=='undefined' && require.main === module){
+ const a=require('node:assert/strict'),K=module.exports,local=K.localZone();
+ for(const zones of [undefined,[],['Not a zone'],['Invalid','Also invalid']]){const d=K.data('clock',{zones});a.deepEqual(d,{zones:[]});a.deepEqual(K.clockZones(d),{zones:[local],localFallback:true});}
+ a.deepEqual(K.data('clock',{zones:['Lisbon','New York']}).zones,['Europe/Lisbon','America/New_York']);
+ a.deepEqual(K.data('clock',{zones:['Europe/Lisbon']}).zones,['Europe/Lisbon']);
+ a.deepEqual(K.clockZones({zones:['Unknown city']}).unresolvedZones,['Unknown city']);
+ const supported=Intl.supportedValuesOf;try{Intl.supportedValuesOf=()=>['Europe/Example','America/Example'];a.deepEqual(K.data('clock',{zones:['Example']}),{zones:[]});}finally{Intl.supportedValuesOf=supported;}
+ a.deepEqual(K.data('clock',{zones:['Lisbon'],localFallback:true}),{zones:['Europe/Lisbon']});
+ a.deepEqual(K.data('clock',{zones:['Mumbai','Bangalore','Delhi','San Francisco','LA','Seattle','Boston','NYC']}).zones,['Asia/Calcutta','America/Los_Angeles','America/New_York'].map(z=>new Intl.DateTimeFormat(undefined,{timeZone:z}).resolvedOptions().timeZone));
+ a.deepEqual(K.clockZones({zones:['Lisbon','Unknown city']}).unresolvedZones,['Unknown city']);
+ a.deepEqual(K.clockZones({zones:['constructor']}).unresolvedZones,['constructor']);
+ a.equal(K.clockZones({zones:['Beijing','Shanghai']}).zones[0],'Asia/Shanghai');
+ const now=(h,m,day=27)=>new Date(2026,9,day,h,m).getTime(),d=K.data('time-until',{until:'17:30',from:'09:00'});
+ for(const [h,m,text,progress]of [[8,0,'9h 30m until 17:30',0],[15,16,'2h 14m until 17:30',376/510],[17,30,'17:30 passed',1],[23,59,'17:30 passed',1],[0,0,'17h 30m until 17:30',0]]){const r=K.timeUntil(d,now(h,m));a.equal(r.text,text);a.equal(r.progress,progress);}
+ a.equal(K.timeUntil(d,now(0,1,28)).text,'17h 29m until 17:30');
+ for(const [h,m,text,progress]of [[21,0,'9h 0m until 06:00',0],[23,0,'7h 0m until 06:00',1/8],[0,0,'6h 0m until 06:00',2/8],[5,59,'1m until 06:00',479/480],[6,1,'23h 59m until 06:00',0]]){const r=K.timeUntil({until:'06:00',from:'22:00'},now(h,m));a.equal(r.text,text);a.equal(r.progress,progress);}
+ a.equal(K.timeUntil({until:'00:00'},now(23,0)).text,'1h 0m until 00:00');
+ a.equal(K.timeUntil({until:'00:00',from:'22:00'},now(23,0)).progress,.5);
+ const tz=process.env.TZ;try{process.env.TZ='Europe/Lisbon';for(const [month,day,hours,progress]of [[9,25,7,2/9],[2,29,5,2/7]]){const r=K.timeUntil({until:'06:00',from:'22:00'},new Date(2026,month,day,0,0).getTime());a.equal(r.text,hours+'h 0m until 06:00');a.equal(r.progress,progress);}}finally{if(tz===undefined)delete process.env.TZ;else process.env.TZ=tz;}
+ a.equal(K.timeUntil({until:'17:30',label:'Work ends'},now(15,16)).text,'Work ends · 2h 14m');
+ a.equal(K.timeUntil({until:'17:30',label:'Work ends'},now(18,0)).text,'Work ends · Passed');
+ for(const until of ['24:00','9:00','12:60'])a.throws(()=>K.data('time-until',{until}),/HH:MM/);
+ a.equal(K.widget({id:'until',type:'time-until',data:{until:'17:30'},source:{kind:'live',data:'time-until'}}).source.kind,'live');
+ console.log('widget-kit self-check ok · local/city zones, time until and progress');
+}

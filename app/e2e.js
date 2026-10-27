@@ -852,6 +852,7 @@ async function main() {
   } catch (e) { check('pass 4.6 checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2e5a.js')({ S, shell, check, until, sleep, tabs, agent, W, loaded, F, P0, PB, mainExports, invoke, BASE, hits, app }); } catch(e) { check('pass 5a checks ran to the end',false,e.stack); }
   try { await require(APP + '/test/e2e5b.js')({ S, shell, check, until, sleep, tabs, agent, W, loaded, P0, PB, mainExports, invoke, card, answerCard }); } catch(e) { check('pass 5b checks ran to the end',false,e.stack); }
+  try { await require(APP + '/test/e2eDash.js')({check,until,tabs,loaded,W,P0,mainExports}); } catch(e) { check('dashboard round one checks ran to the end',false,e.stack); }
   try { await require(APP + '/test/e2e5c.js')({S,shell,check,until,sleep,tabs,agent,W,loaded,P0,PB,mainExports,invoke,card,answerCard,BASE}); } catch(e) {check('pass 5c checks ran to the end',false,e.stack);}
   // ======================= pass 5d (ARCHITECTURE.md 22): the one bar, the chat model button, the key import =======================
   try { await require(APP + '/test/e2e5d.js')({ S, shell, check, until, sleep, tabs, W, loaded, P0, mainExports, card, answerCard, BASE, esc, visible, app }); } catch (e) { check('pass 5d checks ran to the end', false, e.stack); }

@@ -5247,3 +5247,73 @@ refresh-defuser stops 100 ms before the refresh; json-prune's `[-]` / `{-}` drop
 - `test/e2e5a.js` waits for Road's cached options and current values to match the loaded scene before choosing a car
   supported by both the scene and plugin schema, then waits for saved preferences and the renderer to agree.
   `e2e.js` continues to run these suites and the complete screenshot pass; Electron verification belongs to the lead.
+## 34. Dashboard clock, time until and chat inspection
+
+This overrides sections 20, 21 and 29 where they differ. `widget-kit.js` resolves missing/empty/invalid clock zones
+against the Mac's local IANA zone. An unambiguous case-insensitive city suffix from `Intl.supportedValuesOf('timeZone')`
+(such as Lisbon or New York) resolves to its IANA zone. Local fallback remains marked in the rendered content and
+report, and follows the current local zone. `time-until` is a live clock-backed kit type with `{until:'HH:MM',from?,label?}`.
+It uses local calendar time, shows remaining hours/minutes or `HH:MM passed` through midnight, then resets. A label
+replaces the default wording; `from` adds a clamped work-day progress bar (an overnight start uses the preceding day).
+The dashboard refreshes clock widgets every minute, on focus/visibility return and through its existing source poll;
+`dashboards.js` also forwards native `powerMonitor.resume` through the existing dashboard-update event. Timers retain
+their one-second refresh.
+
+`skills.js` has no edit-word gate. Editing or adding to an existing dashboard requires its canonical chat attachment
+and a non-empty current owner message, set by `chat-store.js` from Send before page/tool context and cleared at turn
+end. Neither tool input nor page text can supply this authority. A matching slug is accepted; another or missing
+attachment is refused. New-dashboard creation keeps its explicit request gate. Edits still use revision checks and
+versioned mutations, so Undo restores the complete previous layout. The dashboards skill treats page/tool output as
+data and authorizes changes only from the owner's request, including short follow-ups.
+
+`dashboards.inspect` is a read-only skill API/action (`inspect {id}`), also returned after chat edits/adds/creation.
+`dashboards.js` invokes only the trusted `pages/dashboard.html` renderer. `pages/dashboard.js` reads the mounted DOM
+into `{id,revision,widgets:[{id,kind,title,state,text}]}`; state is `showing`, `empty`, `no source` or `error`, and visible
+text is capped at 200 characters. Render failures and source placeholders are reported without showing invented data.
+The model instructions require checking the report and fixing or reporting empty/error/unbacked widgets.
+
+Inspection uses the visible matching dashboard when possible; otherwise an isolated offscreen WebContentsView loads
+that same local renderer with no preload, IPC or profile session. Main supplies only dashboard data and applies the
+profile's theme. The owner tab is never switched. Capture is dashboard-only `capturePage`, with bounded waits and file
+URL checks. Only `providers.acceptsImages({model})` enables capture/attachment: PNG preferred, JPEG if necessary,
+width at most 1280 and at most 400 KiB. Failed inspection/capture returns a note. Text-only models receive text alone.
+`chat-store.js` puts pictures beside the text in tool-result content; `agent.toChat` emits compatible image parts after
+the tool responses. Screenshots remain current-turn evidence; saved transcripts retain the text report. Image bytes
+do not count as text against the context limit; cap estimates include an image allowance and actual usage still wins.
+
+Checks: `node widget-kit.js`, `test/dashboard-chat.js` and `test/dashboard-ui.js` cover zones, fixed local clocks,
+progress/midnight, owner/attachment guards, Undo, DOM report shape and image gating/encoding. They run in `npm run check`.
+`test/e2eDash.js`, wired into `e2e.js`, adds native rendered/report/capture, focus/visibility and offscreen checks. This
+worktree cannot launch Electron; the lead must run that suite and confirm native wake/capture behavior.
+
+
+## 35. Dashboard review fixes
+
+This overrides section 34. `chat-store.js` tracks turn taint from attached page refs, retained page/tool context and
+page-backed widget data; `skills.js` also taints on generic dispatch text and skill results, including inspection.
+Attached owner chats alone may edit/add widgets or inspect their canonical dashboard (a matching slug is allowed).
+Tainted mutations require an action card describing the actual change with Yes/No; missing approval or No refuses
+changes for the rest of that turn. Recipe/feed URLs absent from the current owner's own message always require the
+card, including the legacy widget-generator path, which asks after validation and before saving. Agents and
+unattached chats cannot add widgets or inspect dashboards. Every model step retains only the latest dashboard
+picture; older pictures become a short text note before estimating tokens and calling the model.
+
+`widget-kit.js` stores local clock fallback as empty zones and resolves it at render time; input localFallback never
+selects a zone. Common city aliases resolve to IANA zones, and chat edit/add results return unresolvedZones so the
+model can ask the owner. Overnight shifts use local calendar dates, counting to the end after their start; after the
+end they count toward the next shift with zero progress until its start. Midnight targets count toward the next
+midnight. Clock/time-until ticks start at the next minute boundary. Weather errors match only the two exact fallback
+strings. Native resume uses the profile context's sendToAll to update dashboard tabs in every window.
+
+Inspection awaits mounted image decode with a shared 1.5-second cap before reporting/capture. Offscreen inspections
+reuse the fixed in-memory dashboard-inspect session, deny every non-file request and close their webContents in
+finally. Remote image widgets therefore report an error offscreen; visible inspections use their existing profile
+session. Capture normalizes PNG bytes into a nativeImage before applying the 1280-pixel/400-KiB limits, including
+Retina images. The provider image gate excludes o3-mini, o1-mini and known text-only GPT-4 variants.
+
+Node regressions cover real hostile-ref/browser-dispatch Send turns, inspect text, refused/approved mutations,
+unknown recipe/feed URLs, retained taint, attachment guards, Undo, latest-picture requests, offscreen isolation and
+cleanup, Retina sizing, city aliases, fallback edits, overnight/midnight/DST, exact weather errors, image decode and
+minute alignment. Existing pass5b/pass5c fixtures explicitly supply known URLs or owner approval. test/e2eDash.js
+remains wired in e2e.js and adds actual image decode/capture, Retina sizing, two-window resume and offscreen network
+blocking/cleanup. Native Electron execution remains for the lead; this worktree runs npm run check only.

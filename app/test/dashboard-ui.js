@@ -3,28 +3,63 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),os=require('node:os'),{EventEmitter}=require('node:events');
 const K=require('../widget-kit'),copy=require('../pages/ui-copy');
 class Element {
+ async decode(){this.complete=true;this.naturalWidth=100;}
  constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.dataset={};this.style={};this.value='';this.disabled=false;this.classes=new Set();this.classList={add:c=>this.classes.add(c),toggle:(c,on)=>on?this.classes.add(c):this.classes.delete(c)};}
  append(...xs){this.children.push(...xs);} replaceChildren(...xs){this.children=xs;this.text='';}
  setAttribute(k,v){this.attrs[k]=String(v);} set textContent(v){this.text=String(v);this.children=[];} get textContent(){return (this.text||'')+this.children.map(x=>typeof x==='string'?x:x.textContent).join('');}
- querySelectorAll(){return [];} addEventListener(){} checkValidity(){return true;}
+ getAttribute(k){return this.attrs[k]??null;}
+ querySelectorAll(selector){const matches=n=>selector==='svg[aria-label],img'?n.tagName==='svg'&&n.attrs['aria-label']!==undefined||n.tagName==='img':['h2','img'].includes(selector)?n.tagName===selector:selector.startsWith('.')?n.className?.split(' ').includes(selector.slice(1)):false;return this.children.filter(n=>typeof n==='object').flatMap(n=>[...(matches(n)?[n]:[]),...n.querySelectorAll(selector)]);}
+ querySelector(selector){return this.querySelectorAll(selector)[0]||null;} addEventListener(){} checkValidity(){return true;}
 }
 const walk=n=>[n,...n.children.flatMap(c=>typeof c==='object'?walk(c):[])];
 const flush=()=>new Promise(setImmediate);
 (async()=>{
  const html=fs.readFileSync(path.join(__dirname,'../pages/dashboard.html'),'utf8'),nodes=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(([,id])=>[id,new Element('div')]));
  const baseline={ok:true,id:'desk',revision:1,undo:0,backgroundId:'',dashboards:[{id:'desk',slug:'desk',name:'Desk',background:'',widgets:[]}]};let saved=structuredClone(baseline),attached;const events={};
- const api={current:async()=>structuredClone(saved),on:(e,f)=>events[e]=f,chat:async id=>{attached=id;return {ok:true};},
+ const api={estimate:async()=>({ok:true,monthly:0}),current:async()=>structuredClone(saved),on:(e,f)=>events[e]=f,chat:async id=>{attached=id;return {ok:true};},
   undo:async()=>{saved={...structuredClone(baseline),revision:3};return structuredClone(saved);}};
- const document={body:new Element('body'),getElementById:id=>nodes.get(id),createElement:t=>new Element(t),createTextNode:t=>{const n=new Element('#text');n.textContent=t;return n;},createElementNS:(_ns,t)=>new Element(t),querySelectorAll:()=>[]};
- const context=vm.createContext({window:{dotDashboard:api,DotWidgets:K,DotCopy:copy},document,crypto:require('node:crypto'),setInterval(){},getComputedStyle:()=>({gridAutoRows:'56px',rowGap:'12px'})});
+ const document={body:new Element('body'),getElementById:id=>nodes.get(id),createElement:t=>new Element(t),createTextNode:t=>{const n=new Element('#text');n.textContent=t;return n;},createElementNS:(_ns,t)=>new Element(t),querySelectorAll:()=>[],addEventListener(){}};
+ const timeouts=[],intervals=[];
+ const context=vm.createContext({window:{dotDashboard:api,DotWidgets:K,DotCopy:copy,spendWords:require('../pages/spend-words'),addEventListener(){}},document,crypto:require('node:crypto'),setInterval(fn,ms){intervals.push({fn,ms});},setTimeout(fn,ms){if(ms===1500)return setTimeout(fn,ms);timeouts.push({fn,ms});return 1;},clearTimeout,Date:class extends Date{static now(){return 10234;}},getComputedStyle:()=>({gridAutoRows:'56px',rowGap:'12px'})});
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../pages/dashboard.js'),'utf8'),context);await flush();assert.equal(nodes.get('dashName').textContent,'Desk');
  assert.ok(!/id="(?:edit|add|kit|editTools|rename|background|cancel)"/.test(html),'no manual edit controls');
  assert.ok(!/pointerdown|function drag|function editor/.test(fs.readFileSync(path.join(__dirname,'../pages/dashboard.js'),'utf8')));
  await nodes.get('changeChat').onclick();assert.equal(attached,'desk','chat opens with this dashboard attached');
+ assert.equal(timeouts[0].ms,49766,'clock tick starts at the next minute boundary');timeouts[0].fn();assert.ok(intervals.some(t=>t.ms===60000));
+ for(const text of ['Weather unavailable','Weather is off','Coffee Bay · 20°C · clear','Offaly · 12°C · cloudy'])assert.equal(K.render({type:'weather',data:{text},source:{kind:'live',data:'weather'}},document).getAttribute('data-state'),text.startsWith('Weather ')?'error':'showing');
  const legacy={id:'legacy',type:'stat',title:'Old count',grid:{x:0,y:0,w:4,h:3},data:{value:987654,label:'Fake'}};
  saved={...saved,revision:2,undo:1,dashboards:[{...saved.dashboards[0],name:'Renamed',widgets:[legacy]}]};events['dashboards:update']();await flush();
  assert.equal(nodes.get('dashName').textContent,'Renamed');assert.equal(nodes.get('undo').disabled,false);
  assert.ok(nodes.get('widgetGrid').textContent.includes('No data source · Ask chat to connect one'));assert.ok(!nodes.get('widgetGrid').textContent.includes('987654'));
+ const legacyReport=await context.window.inspectDashboard(saved,'desk');
+ assert.deepEqual(JSON.parse(JSON.stringify(legacyReport)),{id:'desk',revision:2,widgets:[{id:'legacy',kind:'stat',title:'Old count',state:'no source',text:'No data source · Ask chat to connect one'}]});
+ const reportWidgets=[
+  {id:'clock',type:'clock',title:'Lisbon',data:K.data('clock',{zones:['Lisbon']}),source:{kind:'live',data:'clock'}},
+  {id:'local',type:'clock',title:'Local',data:K.data('clock',{zones:[]}),source:{kind:'live',data:'clock'}},
+  {id:'until',type:'time-until',title:'Work ends',data:{until:'17:30',from:'09:00'},source:{kind:'live',data:'time-until'}},
+  {id:'empty',type:'list',data:{items:[]},source:{kind:'dot',data:'history'}},
+  {id:'error',type:'stat',data:{value:123},recipe:{},runtime:{error:'Fetch failed'}},
+  {id:'long',type:'note',data:{text:'Long text '.repeat(80)},source:{kind:'owner'}},
+  {id:'broken',type:'stat',data:{value:123},source:{kind:'bad'}},
+  {id:'image',type:'image',data:{url:'https://example.test/photo.png',alt:'Photo'},recipe:{},runtime:{hasValue:true}}
+ ].map(w=>({...w,grid:{x:0,y:0,w:4,h:3}}));
+ const snapshot={...saved,dashboards:[{...saved.dashboards[0],widgets:reportWidgets}]};
+ const reported=(await context.window.inspectDashboard(snapshot,'desk')).widgets;
+ assert.deepEqual(Array.from(reported,r=>r.state),['showing','showing','showing','empty','error','showing','error','showing']);
+ assert.ok(reported[0].text.includes('Lisbon'));assert.ok(reported[1].text.includes('Local time'));
+ assert.ok(!reported[4].text.includes('123'));assert.equal(reported[5].text.length,200);
+ assert.ok(walk(nodes.get('widgetGrid')).some(n=>n.tagName==='progress'&&n.attrs['aria-label']==='Work day progress'));
+ let finishDecode;const decode=Element.prototype.decode;Element.prototype.decode=function(){return new Promise(resolve=>{finishDecode=()=>{this.complete=true;this.naturalWidth=100;resolve();};});};
+ let settled=false;const pending=context.window.inspectDashboard(snapshot,'desk').then(r=>{settled=true;return r;});await flush();assert.equal(settled,false,'report waits for pending image decode');finishDecode();assert.equal((await pending).widgets[7].state,'showing');Element.prototype.decode=decode;
+ const picture=nodes.get('widgetGrid').children[7].querySelector('img');picture.complete=true;picture.naturalWidth=100;
+ assert.equal(vm.runInContext('report().widgets[7].state',context),'showing');picture.naturalWidth=0;
+ assert.equal(vm.runInContext('report().widgets[7].state',context),'error');
+ Element.prototype.decode=function(){this.complete=true;this.naturalWidth=0;return Promise.reject(Error('Broken image'));};assert.equal((await context.window.inspectDashboard(snapshot,'desk')).widgets[7].state,'error','failed decode reports an image error');
+ Element.prototype.decode=()=>new Promise(()=>{});const capped=await context.window.inspectDashboard(snapshot,'desk');assert.equal(capped.widgets[7].state,'empty','an image that never decodes cannot hold inspection past its cap');Element.prototype.decode=decode;
+ // Mutating the mounted DOM changes the report without any configuration change.
+ const firstBody=nodes.get('widgetGrid').children[0].querySelector('.widget-content');firstBody.textContent='Rendered proof';
+ assert.equal(vm.runInContext('report().widgets[0].text',context),'Rendered proof');
+ await context.window.inspectDashboard(saved,'desk');
  await nodes.get('undo').onclick();assert.equal(nodes.get('dashName').textContent,'Desk');assert.equal(nodes.get('widgetGrid').children.length,0,'Undo response renders immediately');
  for(const type of ['timer','countdown']){const view=K.render({type,source:{kind:'live',data:type},data:K.defaults(type)},document),action=walk(view).find(n=>n.tagName==='button');assert.equal(action.textContent,'Start');assert.ok(view.children.some(n=>n.className==='widget-actions'&&n.children.includes(action)),'timer control stays outside scrollable content');}
  const watch={type:'watch',data:{value:'€12'},watch:{status:'lost',history:[]}},view=K.render(watch,document);assert.deepEqual(walk(view).filter(n=>n.tagName==='button').map(n=>n.textContent),['Check now','Re-find with AI','Pick again']);

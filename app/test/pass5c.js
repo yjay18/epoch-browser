@@ -498,14 +498,15 @@ async function worker(layer, code, files = []) {
     const openBefore = D.open;
     D.open = (_P, id) => ({ ok: true, dashboard: D.of(_P).get(id) });
     try {
-      const direct = skills.session(P, { goal: 'Create a widget and a dashboard from my findings' });
+      let approvals=0;const direct = skills.session(P, { goal: 'Create a widget and a dashboard from my findings',prompt:async req=>{a.equal(req.safe,'no');a.deepEqual(req.choices.map(c=>c.id),['yes','no']);approvals++;return 'yes';} });
+      Object.assign(direct.state,{dashboardId:D.of(P).state.dashboards[0].id,ownerMessage:'Create a widget and a dashboard from my findings'});
       await direct.call('use_skill', { name: 'dashboards' });
       const r = await direct.call('skill_call', {
         skill: 'dashboards',
         action: 'create_widget',
         input: { spec: { type: 'stat', title: 'Direct kit', recipe:{urls:['https://example.test/'],instructions:'Read rows',shape:'{value:number,label:string}'}, data: { value: 12, label: 'Rows' } } }
       });
-      check(r.ok && r.widget.data.value === 12, 'dashboard skill adds kit data without a nested model');
+      check(r.ok && r.widget.data.value === 12 && approvals===1, 'dashboard skill adds kit data only after approving its unknown recipe URL');
       await reject(()=>direct.call('skill_call',{skill:'dashboards',action:'create_widget',input:{spec:{type:'stat',data:{value:999}}}}),/No data source/);
       await reject(()=>direct.call('skill_call',{skill:'dashboards',action:'create_widget',input:{spec:{type:'note',data:{text:'Invented content'},source:{kind:'owner'}}}}),/do not invent/);
       direct.state.goal='Move this widget to the top and make it wider';
