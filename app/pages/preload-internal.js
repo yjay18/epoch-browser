@@ -41,6 +41,15 @@ if (page) {
     },
     safeBrowsing: { status: () => call('safe-browsing:status', {}) },
     blocker: { status: () => call('blocker:status', {}), update: () => call('blocker:update', {}) }, // pass D1 (25.8): filter lists
+    // 31: this profile's Chrome extensions; remove() only after the page's own two-step confirm
+    extensions: {
+      list: () => call('extensions:list', {}),
+      set: (id, patch) => call('extensions:set', { id: str(id), ...(typeof plain(patch).enabled === 'boolean' ? { enabled: patch.enabled } : {}),
+        ...(typeof plain(patch).pinned === 'boolean' ? { pinned: patch.pinned } : {}) }),
+      options: id => call('extensions:options', { id: str(id) }),
+      remove: id => call('extensions:remove', { id: str(id), confirmed: true }),
+      loadUnpacked: () => call('extensions:load-unpacked', {})
+    },
     settings: {
       get: () => call('settings:get', {}),
       set: (key, value) => call('settings:set', { key, value }),
@@ -123,7 +132,7 @@ if (page) {
     privacy: { clear: opts => call('privacy:clear', plain(opts)) }
   };
   const EVENTS = page === 'import' ? ['import:update', 'profiles:update']
-    : ['settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'keys:update', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'dashboards:update'];
+    : ['settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'keys:update', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'dashboards:update', 'extensions:update'];
   api.on = (event, cb) => {
     if (!EVENTS.includes(event)) throw new Error('dotInternal.on: unknown event ' + event);
     const handler = (_e, data) => cb(data);

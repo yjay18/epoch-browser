@@ -123,6 +123,9 @@ function forget(P) {
   return { partitions: ids.map(id => 'Partitions/' + partitionFor(P, id).slice('persist:'.length)), sessions };
 }
 
+/** 31: a ghost's twin session gets the hooks its space's session got (blocker, downloads, permissions, spellcheck). */
+function prepare(ses, id, P) { for (const fn of hooks) fn(ses, id, P); }
+
 /**
  * fn(session, spaceId, profile) for every space session of every profile, including ones created before the call, so a
  * hook binds the session to that profile's stores (17.2).
@@ -174,7 +177,7 @@ function register(ctx) {
   }, ['shell', 'settings']);
 }
 
-module.exports = { LEGACY, NAMES, ID_RE, of, forget, onSession, partitionFor, isSpace, partitionOf, sessionFor, register };
+module.exports = { LEGACY, NAMES, ID_RE, of, forget, onSession, prepare, partitionFor, isSpace, partitionOf, sessionFor, register };
 
 // `node spaces.js`: per-profile lists, ids, names, partitions and the IPC payload rules (temp dirs, fake tab managers).
 if (require.main === module) {

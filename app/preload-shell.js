@@ -12,12 +12,15 @@ const EVENTS = ['tabs:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:f
   // pass D1 (ARCHITECTURE.md 25.10): split view and the incognito window's state
   'split:update', 'incognito:update',
   // the tab pass (ARCHITECTURE.md 27.11): rename this group's label (from the group menu, or a new group)
-  'tabs:edit-group'];
+  'tabs:edit-group',
+  // Chrome extensions (ARCHITECTURE.md 31): the bar's action buttons, badges and the store's Add to Dot
+  'extensions:update'];
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
 const opt = (k, v) => (typeof v === 'string' ? { [k]: v } : {});   // a string field, or nothing
 const int = (k, v) => (Number.isInteger(v) ? { [k]: v } : {});      // an integer field, or nothing
+const box = r => (r && typeof r === 'object' ? { x: +r.x, y: +r.y, width: +r.width, height: +r.height } : null); // a DOMRect, as plain numbers
 // A dropped File -> its absolute path (webUtils); never a path a page's text supplied. Guarded for older runtimes.
 const pathOf = f => { try { return webUtils && f ? webUtils.getPathForFile(f) : ''; } catch { return ''; } };
 
@@ -45,6 +48,13 @@ contextBridge.exposeInMainWorld('dot', {
   },
   // pass D1 (ARCHITECTURE.md 25.10): picture in picture, incognito windows, split view, print and PDF
   pip: { toggle: () => call('pip:toggle', {}) },
+  // 31: rect = the button's box in this view's pixels (numbers only); the pop-up hangs under it
+  extensions: {
+    bar: () => call('extensions:bar', {}),
+    activate: (id, rect) => call('extensions:activate', { id, rect: box(rect) }),
+    menu: rect => call('extensions:menu', { rect: box(rect) }),
+    install: id => call('extensions:install', { id })
+  },
   incognito: {
     open: () => call('incognito:open', {}),
     state: () => call('incognito:state', {}),

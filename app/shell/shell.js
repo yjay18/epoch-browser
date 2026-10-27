@@ -1465,7 +1465,7 @@ const PROMPT_ARM_MS = 500;
 // Pass-4 cards are labelled by the shell itself, so a name an outside agent or a page picked cannot pose as Dot.
 const KIND_TAG = { cap: 'Spend cap', login: 'Save login', mcp: 'Outside agent', key: 'API key', data: 'Dot data', takeover: 'Takeover',
   steps: 'Step cap', checkin: 'Check-in', lab:'Lab', 'lab-export':'Export', 'lab-widget':'Dashboard', 'lab-network':'Local network',
-  background: 'Background', ghosts: 'Background tabs' };
+  background: 'Background', ghosts: 'Background tabs', extension: 'Extension' };
 function renderPrompt() {
   const p = prompts[0] || null;
   if (!p) {
@@ -2144,3 +2144,47 @@ setAskMode(false, false);
 call(dot.commands.mode()).then(r => {
   if (r.ok && !modeChanges) setAskMode(r.mode === 'ask', false);
 });
+
+// ---------- Chrome extensions (ARCHITECTURE.md 31): pinned action buttons, the overflow menu, the store's Add to Dot ----------
+const extsEl = $('#exts'), extMenuBtn = $('#extMenu'), extAddBtn = $('#extAdd');
+let extItems = [], extInstalled = [], extOk = false;   // extOk: the last bar state was ok (an incognito window's never is)
+const boxOf = n => { const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
+// the store's detail page of an extension: /detail/<slug>/<id> or /detail/<id> (main checks the id again)
+const STORE_PAGE = /^https:\/\/chromewebstore\.google\.com\/detail\/(?:[^/?#]+\/)?([a-p]{32})(?:[/?#]|$)/;
+function renderExts(st) {
+  if (st) { extOk = !!st.ok; extItems = st.ok && Array.isArray(st.items) ? st.items : []; extInstalled = st.ok && Array.isArray(st.installed) ? st.installed : []; }
+  const pinned = extItems.filter(x => x.pinned);
+  extsEl.replaceChildren(...pinned.map(x => {
+    const b = el('button', 'icon ext'); b.type = 'button'; b.dataset.id = x.id; b.title = x.title; b.setAttribute('aria-label', x.title);
+    const img = el('img'); img.alt = ''; if (/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(x.icon || '')) img.src = x.icon;
+    b.append(img);
+    if (x.badge) { const s = el('span', 'xbadge', x.badge); if (/^#[0-9a-f]{3,6}$/i.test(x.badgeColor || '')) s.style.setProperty('--xb', x.badgeColor); b.append(s); }
+    b.onclick = async () => { const r = await call(dot.extensions.activate(x.id, boxOf(b))); if (!r.ok) echo(errText(r)); };
+    return b;
+  }));
+  extsEl.hidden = !pinned.length;
+  extMenuBtn.hidden = !extItems.length;
+  renderExtAdd();
+}
+function renderExtAdd() {
+  const t = active(), m = !t?.error && STORE_PAGE.exec(t?.url || '');   // not over the store's error page
+  extAddBtn.hidden = !extOk || !m || extInstalled.includes(m[1]);
+  extAddBtn.dataset.id = m ? m[1] : '';
+}
+const refreshExts = () => call(dot.extensions.bar()).then(renderExts);
+extMenuBtn.onclick = async () => { const r = await call(dot.extensions.menu(boxOf(extMenuBtn))); if (!r.ok) echo(errText(r)); };
+extAddBtn.onclick = async () => {
+  const id = extAddBtn.dataset.id;
+  if (!id || extAddBtn.disabled) return;
+  extAddBtn.disabled = true; extAddBtn.textContent = 'Adding…';
+  const r = await call(dot.extensions.install(id));
+  extAddBtn.disabled = false; extAddBtn.textContent = 'Add to Dot';
+  if (r.ok) { echo(r.already ? 'Already added' : '✓ Added ' + (r.name || '')); refreshExts(); }
+  else if (r.error !== 'cancelled') echo(errText(r));
+};
+if (!isRail && !isSplit) {
+  dot.on('extensions:update', renderExts);
+  dot.on('tab:active', refreshExts);   // this window's badges for the tab now shown
+  dot.on('tabs:update', renderExtAdd);
+  refreshExts();
+}

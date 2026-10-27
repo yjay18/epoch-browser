@@ -22,6 +22,8 @@
   <!-- the tab pass: a tab playing sound, a muted tab, tab search (a list that drops down) -->
   <symbol id="g-sound" viewBox="0 0 14 14"><circle cx="1" cy="5" r=".8"/><circle cx="1" cy="7" r=".8"/><circle cx="1" cy="9" r=".8"/><circle cx="3" cy="5" r=".8"/><circle cx="3" cy="9" r=".8"/><circle cx="5" cy="3" r=".8"/><circle cx="5" cy="11" r=".8"/><circle cx="7" cy="1" r=".8"/><circle cx="7" cy="3" r=".8"/><circle cx="7" cy="5" r=".8"/><circle cx="7" cy="7" r=".8"/><circle cx="7" cy="9" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="7" cy="13" r=".8"/><circle cx="11" cy="5" r=".8"/><circle cx="11" cy="7" r=".8"/><circle cx="11" cy="9" r=".8"/><circle cx="13" cy="3" r=".8"/><circle cx="13" cy="5" r=".8"/><circle cx="13" cy="7" r=".8"/><circle cx="13" cy="9" r=".8"/><circle cx="13" cy="11" r=".8"/></symbol>
   <symbol id="g-muted" viewBox="0 0 14 14"><circle cx="1" cy="5" r=".8"/><circle cx="1" cy="7" r=".8"/><circle cx="1" cy="9" r=".8"/><circle cx="3" cy="5" r=".8"/><circle cx="3" cy="9" r=".8"/><circle cx="5" cy="3" r=".8"/><circle cx="5" cy="11" r=".8"/><circle cx="7" cy="1" r=".8"/><circle cx="7" cy="3" r=".8"/><circle cx="7" cy="5" r=".8"/><circle cx="7" cy="7" r=".8"/><circle cx="7" cy="9" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="7" cy="13" r=".8"/><circle cx="9" cy="5" r=".8"/><circle cx="13" cy="5" r=".8"/><circle cx="11" cy="7" r=".8"/><circle cx="9" cy="9" r=".8"/><circle cx="13" cy="9" r=".8"/></symbol>
+  <!-- 31: Chrome extensions, a puzzle piece -->
+  <symbol id="g-ext" viewBox="0 0 14 14"><circle cx="7" cy="1" r=".8"/><circle cx="3" cy="3" r=".8"/><circle cx="5" cy="3" r=".8"/><circle cx="7" cy="3" r=".8"/><circle cx="9" cy="3" r=".8"/><circle cx="3" cy="5" r=".8"/><circle cx="9" cy="5" r=".8"/><circle cx="3" cy="7" r=".8"/><circle cx="9" cy="7" r=".8"/><circle cx="11" cy="7" r=".8"/><circle cx="13" cy="7" r=".8"/><circle cx="3" cy="9" r=".8"/><circle cx="9" cy="9" r=".8"/><circle cx="3" cy="11" r=".8"/><circle cx="5" cy="11" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="9" cy="11" r=".8"/></symbol>
   <symbol id="g-tabs" viewBox="0 0 14 14"><circle cx="3" cy="5" r=".8"/><circle cx="5" cy="7" r=".8"/><circle cx="7" cy="9" r=".8"/><circle cx="9" cy="7" r=".8"/><circle cx="11" cy="5" r=".8"/></symbol>
 </svg>
 <header class="bar">
@@ -38,6 +40,9 @@
     <!-- the tab pass (27.8): tab search; with vertical tabs it sits at the end of the rail's list -->
     <button id="tabSearchBtn" class="icon" aria-label="Search tabs" title="Search tabs  /tabs" aria-haspopup="listbox" aria-expanded="false" aria-controls="tabSearch"><svg aria-hidden="true"><use href="#g-tabs"/></svg></button>
     <span class="grow" aria-hidden="true"></span>
+    <!-- 31: pinned extensions' action buttons (icon, badge), then the menu with every extension -->
+    <div id="exts" class="exts" role="group" aria-label="Extensions" hidden></div>
+    <button id="extMenu" class="icon" aria-label="Extensions" title="Extensions" aria-haspopup="menu" hidden><svg aria-hidden="true"><use href="#g-ext"/></svg></button>
     <!-- pass 4: ghost tabs (AIs at work out of sight; click to watch) and the chat panel -->
     <button id="ghosts" class="chip" hidden></button>
     <button id="chat" class="icon" aria-label="Chat" title="Chat  /chat" aria-pressed="false"><svg aria-hidden="true"><use href="#g-chat"/></svg></button>
@@ -91,6 +96,8 @@
       <span class="meter"><span id="mode" class="modetag" title="Free mode · change it in Settings › AI" hidden>Free</span><button id="spend" hidden></button></span>
       <!-- pass 4.5: the start page's own controls, only while the active tab is home -->
       <button id="startpage" class="tk" title="Start page" aria-expanded="false" aria-controls="startPanel" hidden>Start page</button>
+      <!-- 31: on a Chrome Web Store extension page that is not installed yet -->
+      <button id="extAdd" class="tk" type="button" hidden>Add to Dot</button>
       <kbd class="hint" aria-hidden="true">/</kbd>
       <!-- pass 6: while an AI task of this profile works: its live step, Watch for a background (ghost) task, and one Take over
            whose menu says what each way of taking over does (pass 4.5's pause and see). The menu is an overlay. -->

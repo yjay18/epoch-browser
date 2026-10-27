@@ -219,15 +219,21 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
   const spaces = require('./spaces').of(P), { WebContentsView, session } = require('electron');
   const sp = spaces.has(space) ? space : T(P).currentSpace();
   const pick = pickSession({ space: sp, isolated }, p.session, spaces.partitionOf);
-  const ses = pick.isolated ? require('./streaming').hook(lockDown(session.fromPartition(pick.partition), P)) : spaces.sessionFor(sp);
+  // 31: a space whose profile has extensions on lends its cookies to a twin session instead, and a shared ghost holds its
+  // space's session so no extension loads there while it works: extensions never run in a ghost. The twin gets every space
+  // session hook (spaces.prepare): streaming's hints and ghost DRM policy, the blocker with Safe Browsing, downloads, permissions.
+  const spaceSes = pick.isolated ? null : spaces.sessionFor(sp), ext = require('./extensions');
+  const twin = spaceSes && ext.inSession(spaceSes) ? ext.ghostTwin(spaceSes, P, sp) : null;
+  const ses = pick.isolated ? require('./streaming').hook(lockDown(session.fromPartition(pick.partition), P)) : twin ? twin.ses : spaceSes;
   if (pick.isolated) require('./blocker').attachSession(ses, P);
+  const hold = spaceSes && !twin ? ext.holdSession(spaceSes) : null;
   // No IPC; only the web sessions' page preload, in every frame, told by --dot-ghost to turn DRM off (30). Test modes
   // render offscreen so capturePage works without a window server.
   const view = new WebContentsView({ webPreferences: { ...(ctx.isTest ? { offscreen: true } : {}), session: ses, sandbox: true,
     contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true, nodeIntegrationInSubFrames: true, additionalArguments: require('./streaming').pageArgs(true),
     disableHtmlFullscreenWindowResize: true } }); // pass FS: a ghost's page in full screen never takes the window full screen
   const g = { id: ++seq, profile: P, owner: who, ownerKind, space: sp, isolated: pick.isolated, step: '', cost: 0, url: '', title: '',
-    view, wc: view.webContents, ses, gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false };
+    view, wc: view.webContents, ses, twin, hold, gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false };
   try { require('./profiles').tag(g.wc, P); } catch {} // 17.3.2: every WebContents Dot makes names its profile
   g.closed = new Promise((_, reject) => { g.kill = reject; });
   g.closed.catch(() => {});
@@ -292,6 +298,7 @@ function handleOf(g) {
       const n = require('./tabs').normalizeInput(String(input));
       if (!n.ok) return n;
       if (!/^https?:/i.test(n.url)) return { ok: false, error: 'blocked-url' }; // never home, an internal page or a local file
+      if (g.twin) await bounded(g.twin.ready); // 31: the space's cookies are in the twin before its first request
       await require('./safe-browsing').agentCheck(n.url, g.profile, wc);
       try { await bounded(wc.loadURL(n.url)); }
       catch (e) { // ERR_ABORTED = replaced by a redirect or a client-side navigation: still a success
@@ -352,7 +359,10 @@ function end(g, reason, destroy = true) {
     if (win && !win.isDestroyed()) win.contentView.removeChildView(g.view);
     if (!g.wc.isDestroyed()) g.wc.close();
     if (g.isolated) { g.ses.clearStorageData().catch(() => {}); g.ses.clearCache().catch(() => {}); } // the throwaway's cookies go with it
+    if (g.twin) { g.twin.dispose(); g.twin = null; } // 31: its last cookie changes go back to the space first
   } else if (!g.wc.isDestroyed()) g.wc.setAudioMuted(false);
+  if (!destroy && g.twin && g.shownAs != null) g.newTab = toSpace(g, g.shownAs); // 31: the owner keeps it as a normal tab: in the space's session
+  if (g.hold) { g.hold(); g.hold = null; }
   if (!ghosts.size) { clearInterval(thumbTimer); thumbTimer = null; }
   emitSoon();
   if (g.onEnd) { try { g.onEnd(reason); } catch {} }
@@ -428,7 +438,28 @@ function keep(id, P) {
   return { ok: true, tabId: g.shownAs };
 }
 /** The task holding a kept ghost ended: the tab is simply the owner's now (never closed). */
-function release(g) { if (kept.get(g.id) === g) { kept.delete(g.id); g.kill(new Error('ghost tab closed')); } }
+function release(g) {
+  if (kept.get(g.id) !== g) return;
+  kept.delete(g.id); g.kill(new Error('ghost tab closed'));
+  if (g.twin) toSpace(g, g.shownAs); // 31: a kept tab leaves the twin session for its space's own
+  if (g.hold) { g.hold(); g.hold = null; }
+}
+/**
+ * 31: a ghost tab on a twin session becomes the owner's tab: the page opens again at its address in the space's own
+ * session, in its place in the strip, and the twin goes (its cookies flushed back first). @returns {number|null} the tab
+ */
+function toSpace(g, tabId) {
+  const m = T(g.profile), wc = m && tabId != null ? m.wcOf(tabId) : null;
+  let n = null;
+  if (m && wc && !wc.isDestroyed()) {
+    const url = wc.getURL(), sp = m.spaceOf(tabId), at = ((m.listAll().spaces[sp] || {}).tabs || []).findIndex(t => t.id === tabId), act = m.activeId() === tabId;
+    n = m.create({ url: /^https?:/i.test(url) ? url : undefined, space: sp, activate: act });
+    m.close(tabId, { quiet: true });
+    if (at >= 0) m.move(n, at);
+  }
+  if (g.twin) { g.twin.dispose(); g.twin = null; }
+  return n;
+}
 
 /**
  * Take over: the ghost becomes a normal, visible tab in its space and its owner loses it (onEnd 'takeover').
@@ -438,12 +469,13 @@ function release(g) { if (kept.get(g.id) === g) { kept.delete(g.id); g.kill(new 
 function takeOver(id, P) {
   const g = ghosts.get(id);
   if (!g || !same(g, P)) return NOT_FOUND;
-  if (g.shownAs != null) { const tabId = g.shownAs; end(g, 'takeover', false); return { ok: true, tabId, adopted: true }; } // a tab already
+  if (g.shownAs != null) { const tabId = g.shownAs; end(g, 'takeover', false); return g.newTab != null ? { ok: true, tabId: g.newTab, adopted: false } : { ok: true, tabId, adopted: true }; } // a tab already
   const tabs = T(g.profile), url = g.wc.getURL();
   if (peeking && peeking.id === id) unpeek();
   for (const [ev, fn] of g.listeners) g.wc.removeListener(ev, fn); // before tabs wires its own
   g.listeners = [];
-  const tabId = tabs.create({ url: /^https?:/i.test(url) ? url : undefined, space: g.space, view: g.view });
+  // 31: a twin's page opens again in the space's own session (the owner's tab never stays on the twin)
+  const tabId = tabs.create({ url: /^https?:/i.test(url) ? url : undefined, space: g.space, ...(g.twin ? {} : { view: g.view }) });
   const adopted = tabs.viewOf(tabId) === g.view;
   end(g, 'takeover', !adopted);
   return { ok: true, tabId, adopted };

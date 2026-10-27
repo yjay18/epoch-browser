@@ -135,6 +135,9 @@ function normalizeInput(input, template) {
   return { ok: true, url: engine.replace('%s', () => encodeURIComponent(s)), home: false };                 // 8 (fn: no $& patterns)
 }
 
+/** 31: a page of an extension loaded in this tab's own session (its options page moving between its own pages). */
+function extensionPage(url, wc) { const m = /^chrome-extension:\/\/([a-p]{32})\//.exec(String(url)); return !!m && !!wc.session.extensions && !!wc.session.extensions.getExtension(m[1]); }
+
 /** Navigation guard for will-navigate / will-redirect / window.open: http, https, or file inside the project or pages/. */
 function isAllowedUrl(url) {
   const u = parse(url);
@@ -398,7 +401,7 @@ function createManager(o) {
     // while an agent run holds the tab, its gate decides every main-frame navigation and redirect (agent.run).
     const guard = (e, url) => {
       const u = e.url || url;
-      if (t.internal || t.plugin || !isAllowedUrl(u) || (t.gate && e.isMainFrame !== false && !t.gate(u))) e.preventDefault();
+      if (t.internal || t.plugin || !(isAllowedUrl(u) || extensionPage(u, wc)) || (t.gate && e.isMainFrame !== false && !t.gate(u))) e.preventDefault();
     };
     on('will-navigate', guard);
     on('will-redirect', guard);
@@ -800,9 +803,11 @@ function createManager(o) {
 
   const withTab = (id, fn) => { const t = tabs.get(id); if (!t) return false; fn(t.view.webContents, t); return true; };
   /** url must already be normalized/allowed. Never loads web content into an internal view or an internal page into a web view. */
-  function navigate(id, url) {
+  /** gated (31, an extension's tabs.update): a main-process load skips will-navigate, so an agent's gate is asked here. */
+  function navigate(id, url, { gated = false } = {}) {
     const t = tabs.get(id);
     if (!t) return false;
+    if (gated && t.gate && !t.gate(url)) return false;
     const ik = internalOf(url);
     if (ik) { if (t.internal !== ik) openInternal(ik); return true; } // internal pages never load in a web view
     if (t.internal) { // web content never loads in an internal view: a new tab takes its place, and its side of a split

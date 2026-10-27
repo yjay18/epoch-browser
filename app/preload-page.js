@@ -4,7 +4,8 @@
 // additionalArguments (streaming.pageArgs: a sandboxed preload cannot read files) and from one sync IPC, the frame's
 // scriptlets (blocker.js, ARCHITECTURE.md 33).
 if (typeof window === 'undefined') module.exports = { inPage }; // node: the self-checks (scriptlets.js) run inPage in a fake page
-else {
+// 31: never in an extension's own pages (they share the space's session; electron-chrome-extensions' preload serves them)
+else if (location.protocol !== 'chrome-extension:') {
   const { contextBridge, ipcRenderer } = require('electron');
   const arg = name => { const a = process.argv.find(x => x.startsWith(`--${name}=`)); return a ? a.slice(name.length + 3) : null; };
   // the one IPC (33): this frame's scriptlets, answered synchronously from main's per-host cache before any page script;

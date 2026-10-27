@@ -1,5 +1,7 @@
 # dot browser: app shell contract
 
+> **Chrome extensions are section 31** (store installs, Load unpacked, the bar's action buttons and menu, Settings ›
+> Extensions). It adds to earlier sections; where it differs (ghost tab sessions, incognito channels), section 31 wins.
 > **Full screen is section 28** (a page's full screen and macOS full screen with the bar and tabs visible). Where it
 > differs from earlier sections, section 28 wins.
 > **The tab pass is section 27** (drag to reorder, tab groups, pinned tabs, tab search, tab actions, mute, and several
@@ -4814,6 +4816,210 @@ Shaka's Widevine test stream (angel-one, cwip-shaka-proxy licence) with frames d
 VMP-signed by EVS (`streaming`) and pass `verify-pkg` and `codesign --verify --deep --strict`. Not verifiable here: real
 Netflix/Spotify/Disney+ playback (needs the owner's accounts) and the packaged app's VMP status in castLabs' VMP lab
 (tests never launch the packaged app).
+
+## 31. Chrome extensions
+
+Chrome extensions per profile: installed from the Chrome Web Store or loaded unpacked, with action buttons in the bar.
+The owner accepted partial compatibility and an established library. Where this section differs from earlier ones, it
+wins; everything else stands (14.0, 17.0, 25.0 and 27.0 security and test rules included).
+
+### 31.1 Libraries
+
+- **`electron-chrome-extensions` 4.10.0** (MIT, one dependency: `debug`, already in the tree at 4.4.3, the release after
+  the compromised 4.4.2). It gives `chrome.action` (badge, title, icon, pop-up), `chrome.tabs`/`windows` over Dot's
+  tabs, `contextMenus`, `cookies`, `notifications`, `permissions`, `commands`, `webNavigation`, `runtime.openOptionsPage`.
+  4.10.0 is two days old at the time of writing; its diff from 4.9.0 was read in full: the GPL/patron licence and its
+  check are gone (MIT now) and `tabs.update` validates URLs. 4.9.0 would have bound Dot to GPL-3 or a paid licence.
+  Required inside functions, so self-checks run under plain Node.
+- **Not `electron-chrome-web-store`**: its unzipper `adm-zip` has unfixed high advisories (one an arbitrary file write
+  through symlinks in an archive) and its "Add to Chrome" support gives the store's page a preload and IPC, which 14.0
+  forbids for web tabs. `crx.js` (no dependency) does the few store pieces instead: the package URL, CRX3 parsing with
+  Chrome's signature check (a key that hashes to the header's id must have signed header and archive), a refusing unzip
+  (no zip64, encryption, symlinks, `..`/absolute names, duplicates; 20 000 files, 256 MB; sizes and CRC checked; files
+  0644, written `wx`), the store's gupdate update check, and `_pack` (tests: a folder to a signed CRX3).
+
+### 31.2 Storage and loading
+
+| Path | What |
+|---|---|
+| `Profiles/<id>/extensions.json` | `{v:1, items: [{id, kind: 'store'\|'unpacked', path? (unpacked), enabled, pinned, name, version}]}`, 0600, ≤ 100 |
+| `Profiles/<id>/Extensions/<extId>/<version>_0/` | a store package, unpacked, with the store's public `key` added to its manifest (so the id never changes) |
+
+- `spaces.onSession` (31 registers last): every space session of a **saved** profile loads that profile's enabled items
+  (`loadExtension(dir, {allowFileAccess: false})`); the library's instance for a session is made with its first
+  extension, so sessions without extensions get no preload at all. Each space is its own session, so an extension runs
+  once per space used and keeps **its own storage per space** (known limit).
+- Unpacked folders stay where the owner keeps them; their id is the one Electron gives the folder. Load unpacked again
+  on the same folder reloads it. A folder whose manifest `key` gives an installed store extension's id is refused before
+  anything loads. Remove deletes Dot's copy of a store package, never an unpacked folder.
+- Manifests are read as Chromium reads them (checked on 45): a UTF-8 byte order mark and `//` or `/* */` comments are
+  fine, trailing commas are not.
+- Icons are drawn for Settings in memory only; `extensions.json` never holds them (a big data URL would push it past
+  `readJson`'s 256 KB cap).
+- The settings page hears `extensions:update` only when the list changes (add, remove, on/off, pin, update), never for a
+  badge, so a half-done Remove keeps its confirm state.
+
+### 31.3 Where extensions run (and never run)
+
+- Normal web tabs of the profile's spaces: content scripts, and `chrome.tabs`/`windows` see those tabs (main's
+  `onWebContents` → `extensions.watch(P, id, wc, win)`, `onActive` → `activated`). A tab's details carry its strip
+  index, pin and mute; the start page reads as `chrome://newtab/`. `tabs.create`/`windows.create` open a tab in the
+  current window (http(s) or that extension's own pages only); `windows.remove` never closes a Dot window.
+- **Never in incognito.** Electron refuses to load an extension into an in-memory session ("Extensions cannot be
+  loaded in a temporary session", checked on 45.0.0), and 25.4 keeps incognito in memory, so there is **no** "allow in
+  incognito" switch: making one work would put that window's browsing on disk. Every `extensions:` channel is in
+  `incognito.OFF_CHANNELS`; an incognito bar shows no extension buttons.
+- **Never in a ghost tab.** Electron has no per-tab switch, and a shared ghost (17.6) uses the space's session.
+  - When the profile has **any extension on in its saved list** (so also while they are still loading at launch),
+    `ghost.open` gives a shared ghost a **twin**: an in-memory session (extensions can never load there) that gets the
+    space session's own hooks through `spaces.prepare` (no lockdown beyond a shared ghost's): streaming's client hints,
+    page preload and ghost DRM policy (30.2, 30.3), the blocker with Safe Browsing chained (32), downloads, permissions,
+    spellcheck. Its view is a ghost view, so it carries `--dot-ghost`. Before its first navigation it is seeded with the space's **unpartitioned** cookies, read through
+    DevTools (`Network.getAllCookies`; Electron's cookie list has no partition key) on a blank helper page.
+  - Only after the seed, the twin's own cookie changes go back to the space, batched (50 ms): a set copies that exact
+    cookie (a partitioned one never), a deletion by the page (`explicit`, `expired-overwrite`) expires exactly that
+    name, domain and path; overwrite halves, natural expiry and eviction are ignored. Priority is not carried.
+  - Site storage (localStorage, IndexedDB) does not carry: a site that keeps its sign-in only there looks signed out to
+    the agent while extensions are on in that profile.
+  - A ghost that becomes the owner's tab (take over, a stopped surfaced ghost, a kept tab when its task ends) opens again
+    at its address in the space's own session, in its place in the strip, and the twin is flushed and dropped. The new
+    tab is an ordinary tab view, so it has DRM again (no `--dot-ghost`, no policy header): 30.2's known limit does not
+    apply to twins.
+  - With every extension off, a ghost shares the space's session and **holds** it (`extensions.holdSession`): an
+    extension turned on or added meanwhile loads there only after the last such ghost ends.
+- **Never in Dot's pages**: internal pages and the shells use the default session (no extensions); `file://` needs
+  file access (always off); `dot-plugin://`, `dot-lab://` match no extension pattern. Checked in e2e:
+  `chrome.scripting.executeScript` at the settings tab and at the bar fails ("No tab with id"), `chrome.tabs.query`
+  lists no `file:`/`dot:` URL. Keys, vault and chat live in main or the default session, out of reach.
+- Native messaging (`runtime.connectNative`, `sendNativeMessage`) is refused for every extension: it would start
+  programs registered for Chrome on this Mac. Optional permissions asked at run time are declined.
+- **Dot's permission gates** (`guard` in extensions.js; the library checks none). Host access is the manifest's explicit
+  host patterns (MV3 `host_permissions`, MV2 URL `permissions`), never content-script matches and never `file://`.
+  - `cookies.get`/`getAll`/`set`/`remove` need the `cookies` permission and host access to the cookie's site;
+    `getAll` returns only such cookies; `cookies.onChanged` reaches only extensions allowed that cookie.
+  - Tab address, title and icon (`url`, `pendingUrl`, `title`, `favIconUrl`) in every `tabs`/`windows` result and
+    event need the `tabs` permission or host access to that page; `tabs.onUpdated` drops a change that was only in
+    them; `tabs.query` by `url`/`title` without `tabs` finds only pages it may access; an action click or context-menu
+    click passes them with `activeTab`, as Chrome does.
+  - `webNavigation` events and calls need the `webNavigation` permission; `tabs.insertCSS` needs host access.
+  - `tabs.update {url}` resolves the address against the extension and allows only http(s) that passes Dot's URL rules
+    or that extension's own pages, then loads through `m.navigate(id, url, {gated: true})`, which asks an agent run's
+    gate (a main-process load fires no `will-navigate`). `muted`, `pinned`, `active` go through Dot's tab model.
+- **Preloads.** A space session with an extension carries two session frame preloads: streaming's `dot-page` (30.4) and the
+  library's `crx-mv2-preload` (its `crx-mv3-preload` is for service workers). They are independent: the library's acts
+  only in `chrome-extension://` frames (exposing `electron` and the `chrome.*` additions there) and does nothing in web
+  frames; `preload-page.js` returns at once in `chrome-extension:` documents, so extension pages keep Chromium's own
+  `userAgentData` and never get DRM changes or later main-world parts. With `nodeIntegrationInSubFrames` both run in
+  subframes too, which is what the library expects: an extension frame embedded in its own page gets its APIs, a web
+  frame gets nothing of it (checked in e2e). Since `preload-page.js` returns before its one IPC in an extension page, no
+  scriptlet lookup (33) ever runs there; `blocker.scriptletsForFrame` refuses non-http(s) frames as well.
+- **Scriptlets and twins** (33): scriptlets follow the tab, not the session. A twin ghost is not a watched tab, so it gets
+  none (as every ghost working for the agent); a twin page surfaced as a tab is watched like any surfaced ghost, and
+  the tab that replaces it at takeover is a new, watched tab. main's tab hook returns one disposer for both modules:
+  `tabs.detach` (a surfaced ghost going back) ends its scriptlets and takes it out of `chrome.tabs` (`extensions.watch`'s
+  disposer, `untrack`).
+- **Pop-ups** (the library's frameless window under the bar): `window.open` and `target=_blank` open a Dot tab
+  (`openTab`, same rules as `tabs.create`) and never a window; the pop-up cannot navigate or redirect itself off its
+  extension's own pages.
+- An extension's own pages may show in a tab (Options); `tabs.js`'s navigation guard lets such a tab move between pages
+  of an extension loaded in its own session (`extensionPage`). Typing `chrome-extension://` in the bar stays blocked.
+
+### 31.4 Ad blocking alongside
+
+Electron allows one `webRequest` listener per event per session. Neither library registers one, so blocker.js stays the
+only listener (25.8) and keeps blocking (e2e: a listed tracker is blocked on a page the fixture's content script marks).
+Measured on Electron 45: an MV3 extension's `declarativeNetRequest` exists but its rules are **not enforced**, and an
+MV3 service worker's `chrome.webRequest` listener gets no events. So content blockers (uBlock Origin Lite, AdGuard) add
+only what their content scripts do; Dot's blocker does the network blocking.
+
+### 31.5 The bar
+
+- Row 1, before the ghost chip: `#exts` (the **pinned** extensions' buttons, `.icon.ext[data-id]`: the action icon as a
+  PNG data URL made by main from the library's icon handler, `title` = the action's title, a `.xbadge` with up to four
+  characters in the extension's badge colour (hex only, else the accent)), then `#extMenu` (glyph `g-ext`, a puzzle
+  piece), shown while the profile has any enabled extension.
+- A button click → `extensions:activate {id, rect}`: the library's pop-up window hangs under the button, its right edge
+  at the button's (rect in shell pixels, main adds the shell view's offset); an action without a pop-up gets
+  `action.onClicked`. Pop-ups close when they lose focus. Tests never show one (`show` is replaced under `ctx.isTest`).
+- `#extMenu` → `extensions:menu {rect}`: a native menu (recorded in tests): each enabled extension ▸ **Open**, **Pin to
+  bar** (check), **Options**, **Remove…** (a bar card first), then **Manage extensions** (Settings at `#extensions`).
+- `#extAdd` ("Add to Dot", row 2) while the active tab is `https://chromewebstore.google.com/detail/[<slug>/]<id>` (not its
+  error page), that id is not installed, and the last bar state was ok (never in incognito). Click → `extensions:install {id}`: download from Google's update service (https, 64 MB
+  cap), verify the CRX3 against the id, unpack into a temporary folder, then a card (kind `extension`, tag
+  "Extension") names it and what it reaches ("Add to Dot? It can read and change everything on every site"); **Add**
+  installs, **Cancel** deletes the files. The store's own button stays "Add to Chrome"/disabled: Dot gives the store
+  page no API.
+- `extensions:update` (main → the profile's current window and its settings page, ≤ every 100 ms) after a list change,
+  a badge/title/icon change (the library's observer), or a tab switch; the bar also asks (`extensions:bar`) on load and
+  on `tab:active`. Badges are the active tab's.
+
+### 31.6 Settings › Extensions (section 22, after Skills; About is 23)
+
+`#s-extensions`: `#extList` rows (icon, name, version · unpacked, an error line when it did not load, **Options**,
+**Remove** with a second click to confirm, an on/off switch), `#noExts` "No extensions", **Load unpacked…** (main's
+folder dialog; `_setPicker` in tests). `settings:open {section: 'extensions'}` scrolls there.
+
+### 31.7 IPC
+
+| Channel | From | Payload | Result |
+|---|---|---|---|
+| `extensions:bar` | shell | `{}` | `{ok, items: [{id, name, title, icon, action, badge, badgeColor, pinned}], installed: [id]}` |
+| `extensions:list` | settings, shell | `{}` | `{ok, items: [{id, name, version, kind, enabled, pinned, icon, description, options, action, error?}]}` |
+| `extensions:set` | settings, shell | `{id, enabled?, pinned?}` | `{ok}` · `not-found` |
+| `extensions:remove` | settings | `{id, confirmed: true}` | `{ok}` · `not-found` |
+| `extensions:options` | settings, shell | `{id}` | `{ok, id: tabId}` · `not-found` |
+| `extensions:activate` | shell | `{id, rect}` | `{ok}` · `not-found` · `no-page` |
+| `extensions:menu` | shell | `{rect}` | `{ok}` (shown) |
+| `extensions:install` | shell | `{id}` (32 × a-p) | `{ok, id, name}` · `{ok, already}` · `cancelled` · `busy` · `api` |
+| `extensions:load-unpacked` | settings | `{}` | `{ok, id, name}` · `cancelled` · `bad-input` |
+
+Preload: `dot.extensions.bar/activate/menu/install`, event `extensions:update`; `dotInternal.extensions.list/set/options/
+remove/loadUnpacked`, event `extensions:update`.
+
+### 31.8 Updates
+
+`checkUpdates(P)`: for each store item, the gupdate check (`response=updatecheck`, the installed version); a newer
+version is downloaded and must verify against the same id (another key is refused) and **its own manifest must be newer**
+than the installed one (never the folder in use, never a downgrade). It unpacks beside the old one and reloads in every
+session where it was loaded; if any session fails to load it, every session goes back to the old folder and the new one
+is deleted. Only then are the list and the old folder updated. Runs a minute after launch and daily while Dot is open,
+for every profile whose sessions are in use. Never in test modes (`_setStore` points it at 127.0.0.1 instead).
+
+### 31.9 What works and what does not (Electron 45.0.0, checked)
+
+Checked in e2e: MV3 service workers (started at load), content scripts, `chrome.action` (badge, title, pop-up, icon),
+`scripting.executeScript`, `tabs.query`, options pages. Provided by Electron or the library but not exercised here:
+`storage`, `runtime` messaging, `i18n`, the rest of `tabs` and `windows` (31.3), `contextMenus` registration,
+`cookies` on the space's own jar, `notifications`. A real store install of
+uBlock Origin Lite was verified once in a hidden probe (download, signature, card, load, update check).
+Does not: `declarativeNetRequest` rules, MV3 `webRequest` events, native messaging, `commands` keyboard shortcuts
+(uBlock Origin Lite logs `onCommand` undefined), the store's own Add button, extension context-menu items in Dot's page
+menu, `identity`, `sidePanel`, `offscreen` documents, incognito, ghost tabs, chrome:// URL overrides. Extensions'
+storage is per space. Known library limit: an extension page can name another extension's id in its API calls (all
+extensions are the owner's own installs). The library checks no permissions itself; Dot's gates (31.3) cover cookies,
+tab data, webNavigation, insertCSS and tabs.update, not `notifications` or `contextMenus` registration.
+
+### 31.10 Tests
+
+- `node crx.js` (store URLs, update replies, versions, a signed round trip, tampering, another key, CRX2, every unzip
+  refusal, the fetch guard against a local server), `node extensions.js` (the saved list's rules, the card's reach line,
+  badge colours, manifests, match patterns, what a tab or event shows each kind of extension, the manifest reader).
+- `test/e2eExt.js` (after e2eFS; the fixture `test/fixtures/ext-basic`, an MV3 extension with `<all_urls>` content
+  script and host access and `nativeMessaging`, whose content script marks the page, whose service worker sets badge `7`
+  and whose pop-up sets `ok`): Load unpacked, the list and file (no icons in it), the content script in a tab and never
+  in a file page, settings, a ghost or an incognito window; `scripting` refused on a file page, settings and the bar;
+  `tabs.update` refused to file:, data:, javascript:, chrome: and past an agent's gate; native messaging and cookies
+  refused through real extension calls (the console line Dot's gate writes); the ghost twin's seed not echoing, its
+  set and exact delete going back, no partitioned cookie in it, the blocker in it; an extension turned on while a
+  shared ghost works loading only after it; pin, badge, pop-up anchored under the button, Settings keeping a half-done
+  Remove across a badge change, the pop-up's window.open and self-navigation guards, the menu, Manage extensions; the
+  blocker alongside; disable, enable, remove; a byte-order-mark and comments manifest; a local fixture store (its page
+  served by an https handler on the test's session): no chip over the error page, the chip, Cancel, Add, the key in the
+  manifest; a store extension with `cookies` and 127.0.0.1 only seeing just its own sites' tab data, cookies and cookie
+  events and no webNavigation; an unpacked folder with its key refused; updates: none, not newer, newer, another key,
+  one that fails to load and rolls back; Remove… from the menu. The relaunch child checks the fixture comes back loaded
+  and pinned. e2e maps `chromewebstore.google.com` and `clients2.google.com` to nowhere.
+- `shot.js` adds `86-extension-bar` and `87-settings-extensions` (92 PNGs).
 
 ## 32. Safe Browsing
 
