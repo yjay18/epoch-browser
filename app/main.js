@@ -18,6 +18,7 @@ const navExtras = require('./nav-extras');
 const downloads = require('./downloads');
 const permissions = require('./permissions');
 const blocker = require('./blocker');
+const safeBrowsing = require('./safe-browsing');
 const privacy = require('./privacy');
 // pass 4 modules (ARCHITECTURE.md 16)
 const providers = require('./providers');
@@ -242,7 +243,7 @@ function createWindow(P, { fill, body } = {}) {
     onTitle: v => { if (!P.incognito) history.of(P).title(v); },
     titleOf: (space, url) => (P.incognito ? '' : history.of(P).titleOf(space, url)), // a restored tab's title before it loads
     // pass D1 (25.2): picture in picture and cosmetic filtering watch each tab; auto PiP when one stops showing; the shield's state
-    onWebContents: (id, wc) => { pip.watch(P, id, wc); blocker.watch(P, id, wc); },
+    onWebContents: (id, wc) => { pip.watch(P, id, wc); blocker.watch(P, id, wc); safeBrowsing.watch(P, wc); },
     onDeactivate: id => pip.leave(P, id),
     blockingOf: url => blocker.blockingFor(P, url),
     onSplit: state => { send(W, 'split:update', { split: state || null }); ghost.paint(); }, // ghosts under the panel follow its pane
@@ -715,7 +716,7 @@ function stopAgent(W) {
 }
 
 /** provider omitted = P's current one; an unknown provider gives null. Key slots: 'anthropic' or 'openai-compatible@<origin>'. */
-const slotFor = (provider, P) => (provider === undefined ? agent.keySlot(undefined, P)
+const slotFor = (provider, P) => (provider === 'google-safe-browsing' ? safeBrowsing.SLOT : provider === undefined ? agent.keySlot(undefined, P)
   : typeof provider === 'string' ? (providers.slotOf(provider) || agent.keySlot(provider, P)) : null);
 
 function registerIpc() {
@@ -1030,7 +1031,7 @@ app.whenReady().then(async () => {
   });
   registerIpc();
   // Every module registers before the first window: session hooks must exist before the first space session.
-  for (const m of [spaces, permissions, downloads, blocker, history, navExtras, privacy, agent, settings,
+  for (const m of [spaces, permissions, downloads, safeBrowsing, blocker, history, navExtras, privacy, agent, settings,
     providers, usage, chatStore, ghost, vault, autofill, onepassword, bookmarks, agentsRegistry, importers, mcpServer,
     takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info'),
     incognito, pip, split, print, tabGroups, tabActions]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session

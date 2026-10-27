@@ -540,6 +540,7 @@ function create(c = {}) {
     return { ok: r.ok, ...(r.ok ? {} : { error: r.error, message: r.message }), instant: true, chatId: chat.id, messageId: reply.id, usd: 0, inTokens: 0, outTokens: 0, total: chatUsd(chat) };
   }
   async function send(p) {
+    const safetyStart = require('./safe-browsing').warningVersion();
     await ready;
     await keysReady();
     const text = typeof p.text === 'string' ? p.text.trim() : '';
@@ -728,6 +729,8 @@ function create(c = {}) {
       const wireStart = wire.length;
       const costs = [];
       for (let turn = 0; ; turn++) {
+        try { for (const pg of browser?.tabs() || []) pg.safety?.(safetyStart); }
+        catch (e) { error = fail('dangerous-site', e.message); break; }
         if (tk) {
           const hb = await tk.checkpoint();
           if (hb) wire.push({ role: 'user', content: browser ? browser.settle(hb).text : hb.text });
@@ -898,6 +901,7 @@ function create(c = {}) {
                   : skills.call(call.name, call.input));
             }
           } catch (e) {
+            if (e?.code === 'dangerous-site') { error = fail('dangerous-site', e.message); break; }
             if (ctrl.signal.aborted) {
               error = fail('stopped', 'stopped');
               break;
@@ -1374,6 +1378,17 @@ if (require.main === module) {
       const r7 = await handlers['chat:send']({ chatId: r6.chatId, provider: 'anthropic', model: 'claude-haiku-5-5', text: 'go on' });
       assert.equal(r7.ok, true);
       assert.equal((await handlers['chat:get']({ id: r6.chatId })).chat.messages.at(-1).text, 'Hello **world**');
+
+      const agentApi = require('./agent'), originalBrowser = agentApi.browserTools;
+      let safetyCalls = 0, raised = false;
+      const generation = require('./safe-browsing').warningVersion();
+      try {
+        agentApi.browserTools = () => ({ tabs: () => [{ safety(since) { assert.equal(since, generation); safetyCalls++; if (raised) throw require('./safe-browsing').safetyError({ host: 'new.test', list: 'Fixture' }); } }], close() {} });
+        assert.equal((await handlers['chat:send']({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'tell me something general' })).ok, true, 'a pre-existing warning permits a fresh conversational turn');
+        assert.ok(safetyCalls > 0);
+        raised = true;
+        assert.equal((await handlers['chat:send']({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'tell me something else' })).error, 'dangerous-site', 'a newly raised warning stops the chat turn');
+      } finally { agentApi.browserTools = originalBrowser; }
 
       // retention: 'never' removes the file (this session's chats stay in memory); old chats are purged; delete works
       settings.set('chat.retention', 'never');
