@@ -29,7 +29,7 @@ module.exports = async h => {
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const at = (host, p) => `http://${host}:${server.address().port}${p}`;
-  const savedLayout = JSON.parse(JSON.stringify(plugins.of(P0).data.layout || {})), savedFs = settings.get('fullscreen'), savedPip = settings.get('pip');
+  const savedLayout = JSON.parse(JSON.stringify(plugins.of(P0).data.layout || {})), savedPip = settings.get('pip');
   const opened = new Set(), open = (url, o = {}) => { const id = tabs.create({ url, ...o }); opened.add(id); return id; };
   /** a tab on an offscreen view (it draws frames in a hidden window), adopted the way a surfaced ghost tab is */
   const openDrawn = url => {
@@ -88,60 +88,59 @@ module.exports = async h => {
       && Wr.shellView.getVisible() && !!await settled() && !Wr.winFs);
     tabs.activate(V);
 
-    // ---- 3. macOS full screen: the bar waits at the edge, over the page; ⌘L and the pointer reveal it ----
+    // ---- 3. macOS full screen: the bar and tabs stay visible in the normal layout ----
     await fresh(V);
-    await S('document.activeElement?.blur(); dot.ui.revealBar(false); true'); W(V).focus(); // the page has the keyboard, as after a click in it
+    await S('document.activeElement?.blur(); dot.ui.revealBar(false); true'); W(V).focus();
     mainExports.toggleFullScreen(P0); await settled();
     check('FS View › Enter full screen puts the window in full screen', Wr.winFs && menuItem()?.label === 'Exit full screen');
-    check('FS Hide bar in full screen (on by default): a 4 px edge, and the page keeps the whole screen', settings.get('fullscreen').hideBar === true
-      && Wr.shellView.getBounds().height === 4 && full(V), [box(Wr.shellView), box(view(V))]);
-    check('FS the hidden edge shows nothing over the page', !!await until(() => S(`document.documentElement.classList.contains('fs-hide') && document.documentElement.classList.contains('bar-hidden')
-      && getComputedStyle(document.querySelector('.bar')).visibility === 'hidden'`)));
-    // the pointer reaching the edge: the bar's own mouseenter / mouseleave (a hidden window has no real pointer to move there)
+    check('FS window full screen keeps the full bar and horizontal tabs above the page', Wr.shellView.getVisible()
+      && box(Wr.shellView) === before.shell && box(view(V)) === before.tab && !full(V)
+      && !!await until(async () => await visible('#tabs .tab') && await S(`document.documentElement.classList.contains('win-fs')
+        && !document.documentElement.classList.contains('bar-hidden') && getComputedStyle(document.querySelector('.bar')).visibility === 'visible'`)),
+      [box(Wr.shellView), box(view(V))]);
     const pointer = (wc, type) => wc.executeJavaScript(`document.dispatchEvent(new MouseEvent('${type}')); true`);
-    await pointer(shell, 'mouseenter');
-    check('FS the pointer at the top edge reveals the bar over the page (it does not move)', !!await until(() => Wr.shellView.getBounds().height === Wr.barH) && full(V)
-      && !!await until(() => S(`!document.documentElement.classList.contains('bar-hidden') && getComputedStyle(document.querySelector('.bar')).visibility === 'visible'`)));
-    await pointer(shell, 'mouseleave');
-    check('FS the pointer leaving it (the keyboard elsewhere): back to the edge after a moment', !!await until(() => Wr.shellView.getBounds().height === 4), await S('document.hasFocus()'));
+    await pointer(shell, 'mouseenter'); await pointer(shell, 'mouseleave'); await sleep(650);
+    check('FS pointer enter and leave keep the bar visible and the page below it', box(Wr.shellView) === before.shell && box(view(V)) === before.tab);
     Menu.getApplicationMenu().items.find(i => i.label === 'Tab').submenu.items.find(i => i.label === 'Open location').click();
-    check('FS ⌘L reveals it', !!await until(() => Wr.shellView.getBounds().height === Wr.barH) && Wr.barRevealed && full(V), [box(Wr.shellView), Wr.barRevealed]);
-    await S(`document.activeElement.blur(); dot.ui.revealBar(false); true`); await until(() => Wr.shellView.getBounds().height === 4);
-    // a page's full screen inside macOS full screen: the window stays in full screen when the page leaves
+    check('FS ⌘L focuses the address without changing the layout', !!await until(() => S(`document.activeElement === document.querySelector('#cmd')`))
+      && box(Wr.shellView) === before.shell && box(view(V)) === before.tab);
+    await S('document.activeElement?.blur(); dot.ui.revealBar(false); true');
+    // A page's own full screen still takes the whole screen, then restores the window's bar.
     check('FS a page goes full screen inside macOS full screen too', await enter(V) && full(V) && !Wr.shellView.getVisible() && !Wr.fsOwned);
-    await until(() => W(V).executeJavaScript('!!document.fullscreenElement')); // its own exit button, once it is in full screen
+    await until(() => W(V).executeJavaScript('!!document.fullscreenElement'));
     W(V).executeJavaScript(`document.exitFullscreen().catch(() => {}); true`).catch(() => {});
-    check('FS the page\'s own exit: back to the hidden bar, the window still in full screen', !!await left() && Wr.winFs && Wr.shellView.getVisible() && Wr.shellView.getBounds().height === 4 && full(V),
+    check("FS the page's own exit restores the visible bar and normal page bounds in window full screen", !!await left() && Wr.winFs
+      && Wr.shellView.getVisible() && box(Wr.shellView) === before.shell && box(view(V)) === before.tab,
       { fs: fsId(), winFs: Wr.winFs, shell: box(Wr.shellView) });
-    // the macOS gesture (green button, ⌃⌘F) while a page is in full screen: the page leaves it too
     await fresh(V); await enter(V);
     win.emit('leave-full-screen');
-    check('FS leaving macOS full screen during a page\'s full screen ends that too', fsId() == null && !Wr.winFs && Wr.shellView.getVisible()
+    check('FS leaving macOS full screen during a page full screen ends that too', fsId() == null && !Wr.winFs && Wr.shellView.getVisible()
       && box(Wr.shellView) === before.shell && box(view(V)) === before.tab);
-    settings.set('fullscreen', { hideBar: false });
     mainExports.toggleFullScreen(P0); await settled();
-    check('FS with Hide bar in full screen off, the bar stays in full screen like Chrome', Wr.winFs && Wr.shellView.getBounds().height === Wr.barH && view(V).getBounds().y === Wr.barH);
-    settings.set('fullscreen', savedFs); await until(() => Wr.shellView.getBounds().height === 4);
-    // vertical tabs: their rail also waits at the left edge and reveals with the bar
-    layout({ verticalTabs: true }); await until(() => Wr.tabRail && Wr.tabRail.getVisible());
-    check('FS vertical tabs in full screen: the rail is a 4 px left edge, the page keeps the whole screen', !!await until(() => Wr.tabRail.getBounds().width === 4) && full(V), box(Wr.tabRail));
-    await until(() => !Wr.tabRail.webContents.isLoading());
-    await pointer(Wr.tabRail.webContents, 'mouseenter');
-    check('FS the left edge reveals the rail and the bar over the page', !!await until(() => Wr.tabRail.getBounds().width === 184 && Wr.shellView.getBounds().height === Wr.barH) && full(V));
-    await Wr.tabRail.webContents.executeJavaScript(`dot.ui.revealBar(false, 'rail')`); // (the rail keeps it while it has the keyboard)
-    check('FS …and they go back to their edges', !!await until(() => Wr.tabRail.getBounds().width === 4 && Wr.shellView.getBounds().height === 4));
-    // an agent working while the owner is in macOS full screen: the working line waits at the edge with the bar
+    layout({ verticalTabs: true }); await until(() => Wr.tabRail && Wr.tabRail.getVisible() && !Wr.tabRail.webContents.isLoading());
+    const railVisible = () => Wr.tabRail.getVisible() && Wr.tabRail.getBounds().width === 184 && Wr.tabRail.getBounds().y === Wr.barH
+      && Wr.tabRail.getBounds().height === size()[1] - Wr.barH && view(V).getBounds().x === 184 && view(V).getBounds().y === Wr.barH
+      && view(V).getBounds().width === size()[0] - 184 && view(V).getBounds().height === size()[1] - Wr.barH;
+    check('FS vertical tabs stay visible beside the page in window full screen', railVisible() && Wr.shellView.getBounds().height === Wr.barH, box(Wr.tabRail));
+    await pointer(Wr.tabRail.webContents, 'mouseenter'); await pointer(Wr.tabRail.webContents, 'mouseleave'); await sleep(650);
+    check('FS the rail stays visible after pointer leave', railVisible());
+    check('FS a page full screen hides both the bar and vertical tabs', await enter(V) && full(V) && !Wr.shellView.getVisible() && !Wr.tabRail.getVisible());
+    esc(V); await left(); await settled();
+    check('FS leaving page full screen restores the bar and rail in window full screen', Wr.winFs && Wr.shellView.getVisible() && railVisible());
     const tk = takeover.task({ profile: P0, owner: 'Dot chat', label: 'Find a lighthouse documentary', tabs: () => [tabs.pageFor(V)] });
     tk.step('Reading 127.0.0.1');
-    await sleep(300);
-    check('FS an agent at work in macOS full screen: the bar stays at its edge (calm: nothing pops in)', Wr.shellView.getBounds().height === 4);
-    await S('dot.ui.revealBar(true)');
-    check('FS …and its working line shows with the bar at the top edge', !!await until(() => Wr.shellView.getBounds().height === Wr.barH) && !!await until(() => visible('#working')));
-    await S('dot.ui.revealBar(false)');
+    check('FS an agent working in window full screen shows its working line in the visible bar', Wr.shellView.getBounds().height === Wr.barH && !!await until(() => visible('#working')));
     tk.end();
-    layout({});
+    // A saved ordinary auto-hide layout resumes only after leaving window full screen.
+    layout({ position: 'bottom', verticalTabs: true, autoHide: true });
+    await S('document.activeElement?.blur(); dot.ui.revealBar(false); true');
+    check('FS window full screen keeps an auto-hide bottom bar and rail fully visible', Wr.shellView.getBounds().height === Wr.barH
+      && Wr.shellView.getBounds().y === size()[1] - Wr.barH && Wr.tabRail.getBounds().width === 184 && Wr.tabRail.getBounds().y === 0
+      && view(V).getBounds().x === 184 && view(V).getBounds().y === 0 && view(V).getBounds().height === size()[1] - Wr.barH);
     mainExports.toggleFullScreen(P0); await settled();
-    check('FS leaving macOS full screen puts the bar and the page back', !Wr.winFs && box(Wr.shellView) === before.shell && box(view(V)) === before.tab && menuItem()?.label === 'Enter full screen');
+    check('FS leaving window full screen restores ordinary auto-hide', !!await until(() => Wr.shellView.getBounds().height === 4));
+    layout({});
+    check('FS leaving macOS full screen puts the bar and page back', !Wr.winFs && box(Wr.shellView) === before.shell && box(view(V)) === before.tab && menuItem()?.label === 'Enter full screen');
 
     // ---- 4. layouts: split view, vertical tabs, bottom bar and auto-hide come back exactly ----
     await fresh(V);
@@ -261,24 +260,24 @@ module.exports = async h => {
         { current: mainExports.windowOf(P0) === W2 ? 'second' : 'first', w2: W2.barRevealed, wr: [was, Wr.barRevealed] });
       const gone = new Promise(r => W2.win.once('closed', r)); W2.win.close(); await gone;
     }
-    // vertical tabs in macOS full screen: a group's name field brings the rail out from its edge
+    // Vertical tabs in macOS full screen: renaming keeps the visible rail in place.
     layout({ verticalTabs: true }); await until(() => Wr.tabRail && Wr.tabRail.getVisible() && !Wr.tabRail.webContents.isLoading());
     const Y = open(at('127.0.0.1', '/fs/page?t=Grouped')); await loaded(Y);
     const G2 = tabs.group([Y], { name: 'Rail' }), rj = js => Wr.tabRail.webContents.executeJavaScript(js, true);
     mainExports.toggleFullScreen(P0); await settled();
-    await until(() => Wr.tabRail.getBounds().width === 4 && rj(`!!document.querySelector('.glabel[data-group="${G2}"]')`));
+    await until(() => rj(`!!document.querySelector('.glabel[data-group="${G2}"]')`));
     await rj(`dot.groups.menu(${G2})`); (tabActions._lastMenu() || []).find(i => i.label === 'Rename…')?.click();
-    check('FS a group\'s name field reveals the rail at its full-screen edge, with the keyboard there', !!await until(() => Wr.tabRail.getBounds().width === 184)
+    check('FS a group\'s name field focuses in the visible full-screen rail', !!await until(() => Wr.tabRail.getBounds().width === 184)
       && !!await until(() => rj(`document.activeElement === document.querySelector('.glabel[data-group="${G2}"] input')`)), box(Wr.tabRail));
     for (const type of ['keyDown', 'keyUp']) Wr.tabRail.webContents.sendInputEvent({ type, keyCode: 'Escape' });
-    await until(() => rj(`!document.querySelector('.glabel input')`)); await rj(`dot.ui.revealBar(false, 'rail')`);
-    check('FS …and it goes back to its edge after', !!await until(() => Wr.tabRail.getBounds().width === 4) && tabs.groupOf(G2)?.name === 'Rail');
+    await until(() => rj(`!document.querySelector('.glabel input')`));
+    check('FS cancelling rename keeps the rail visible and the page beside it', Wr.tabRail.getBounds().width === 184 && view(Y).getBounds().x === 184 && tabs.groupOf(G2)?.name === 'Rail');
     mainExports.toggleFullScreen(P0); await settled(); layout({});
   } finally {
     try { if (fsId() != null) esc(fsId()); } catch {}
     if (Wr.winFs) { mainExports.toggleFullScreen(P0); await settled(); }
     for (const X of mainExports.windowsOf(P0).slice(1)) { try { const c = new Promise(r => X.win.once('closed', r)); X.win.close(); await c; } catch {} }
-    settings.set('fullscreen', savedFs); settings.set('pip', savedPip);
+    settings.set('pip', savedPip);
     plugins.of(P0).configure({ layout: savedLayout }); win.emit('resize');
     for (const id of opened) { try { tabs.unsplit(id); } catch {} try { if (tabs.list().tabs.some(t => t.id === id)) tabs.close(id); } catch {} }
     server.close();

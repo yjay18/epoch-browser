@@ -397,11 +397,10 @@ A card that cannot wait (the agent asking to confirm, a spending cap, a takeover
 card waits behind the video. If the agent is working in that tab it pauses, as when you click there yourself. A video
 you popped out into picture in picture comes back into the page when it goes full screen.
 
-**The window's full screen** (the green button, View › **Enter full screen**, ⌃⌘F) keeps the browser: by default the
-bar and the tabs hide and come back when the pointer reaches the edge they live on (top, bottom, or left for vertical
-tabs) or with ⌘L, drawn over the page so it does not move. Settings › Browsing › **Hide bar in full screen** keeps them
-on screen instead. An agent at work carries on; its working line is in the bar at the edge, and anything it asks shows
-the bar at once. macOS shows the window buttons in its own strip with the menu bar, so the bar drops their space.
+**The window's full screen** (the green button, View › **Enter full screen**, ⌃⌘F) keeps the address bar and tabs
+visible in their normal positions. Vertical tabs stay beside the page, and ordinary auto-hide waits until the window
+leaves full screen. An agent at work carries on with its working line in the bar. macOS shows the window buttons
+in its own strip with the menu bar, so the bar drops their space.
 
 ## PDFs, printing and spelling
 
@@ -825,14 +824,14 @@ The full-screen pass (`test/e2eFS.js`, after the tab pass's two) runs hidden as 
 entered: main fakes the window's own enter and leave events (and test windows cannot go full screen), while the page's
 full screen is Chromium's real one. It checks the page filling the window above everything with no bar, Esc and the
 page's own exit restoring the bar, the bounds and the scroll, a background tab refused, a video in another site's
-frame, a tab switch ending it first, the window's full screen with the bar at its edge, revealed by the pointer, ⌘L
-and the vertical tabs' left edge, the setting off, leaving macOS full screen during a video's, split view, bottom bar,
-vertical tabs and auto-hide restored exactly, urgent cards ending it and other cards waiting, picture in picture both
+frame, a tab switch ending it first, the window's full screen keeping the bar and horizontal/vertical tabs visible
+after pointer leave and ⌘L, ordinary auto-hide suspended until exit, leaving macOS full screen during a video's,
+split view, bottom bar, vertical tabs and auto-hide restored exactly, urgent cards ending it and other cards waiting, picture in picture both
 ways, the agent pausing, an incognito window, and with the tab pass: pins, moves, mute and groups leaving a video in
 full screen while collapsing its group or moving it to a new window ends it first (the new window not in full screen,
 the tab still muted), a second window's bar never taking over as the current window, and a group's name field
-revealing the rail at its full-screen edge. Three scenes after the tab pass's (a video in full screen; the window in
-full screen with the bar hidden, then revealed) bring `--shot` to **90 PNGs**.
+focusing in the visible rail. Three scenes after the tab pass's (a video in full screen with no bar; the window in
+full screen with the bar and horizontal tabs, then vertical tabs) bring `--shot` to **90 PNGs**.
 
 The pass-5a Electron additions (`test/e2e5a.js`) are written for the main session to run outside the builder sandbox:
 plugin validation and isolation, watched edits, all themed surfaces, layouts, transition skip/crash/timeout and mixing,

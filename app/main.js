@@ -182,7 +182,7 @@ function newWindow(P, fill) {
 function createWindow(P, { fill, body } = {}) {
   const W = { profile: P, win: null, shellView: null, tabs: null, dock: null, dockOpen: false, overlayOpen: false, barH: BAR_H,
     viewPrefs: OFFSCREEN, barRevealed: false, prompts: new Map(), shellReady: null, saveTimer: null, live: new Set(), pending: new Map(),
-    railRevealed: false, winFs: false, fsTarget: null, fsOwned: false }; // pass FS (28): macOS full screen now, what Dot asked for, entered for a page; per window
+    winFs: false, fsTarget: null, fsOwned: false }; // pass FS (28): macOS full screen now, what Dot asked for, entered for a page; per window
   const firstOfP = !windowsOf(P).length;
   allW.add(W);
   const n = allW.size - 1; // a second window opens a little down and right of the first
@@ -362,24 +362,23 @@ function layout(W) {
   const [width, height] = W.win.getContentSize();
   let options; try { options = plugins.of(W.profile).data.layout; } catch { options = { position: 'top' }; }
   W.barH = wantBarH(W.profile);
-  // pass FS (28): a page in full screen shows nothing of Dot. In macOS full screen with "Hide bar in full screen" the bar
-  // and the rail float over the page (it keeps the whole screen) and wait as 4 px edges; a running agent does not hold them open.
-  const page = W.tabs.fullscreenId() != null, over = W.winFs && !page && hideBarInFs(W.profile);
-  const shown = W.barRevealed || W.railRevealed || W.overlayOpen || W.prompts.size > 0 || (!over && W.live.size > 0);
-  const visibleH = (options.autoHide || over) && !shown ? 4 : W.barH, top = over ? 0 : visibleH;
-  const bottom = options.position === 'bottom', left = options.verticalTabs && !over ? 184 : 0;
+  // A page's full screen hides Dot; macOS window full screen keeps the bar and tabs in their normal layout.
+  const page = W.tabs.fullscreenId() != null, autoHide = !!options.autoHide && !W.winFs;
+  const shown = W.barRevealed || W.overlayOpen || W.prompts.size > 0 || W.live.size > 0;
+  const visibleH = autoHide && !shown ? 4 : W.barH, top = visibleH;
+  const bottom = options.position === 'bottom', left = options.verticalTabs ? 184 : 0;
   const right = W.dockOpen ? Math.min(DOCK_W, Math.floor((width - left) / 2)) : 0;
   // Vertical tabs live in a second trusted shell view so the content keeps its own pointer routing.
   if (options.verticalTabs && !W.tabRail) {
     W.tabRail = new WebContentsView({ webPreferences: { ...OFFSCREEN, preload: path.join(__dirname, 'preload-shell.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
     const wc = W.tabRail.webContents; profiles.tag(wc, W.profile); looks.attach(wc, W.profile, 'shell');
     wc.on('will-navigate', e => e.preventDefault()); wc.on('will-redirect', e => e.preventDefault()); wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-    wc.on('did-finish-load', () => { wc.send('tabs:update', W.tabs.list()); wc.send('looks:update', { ...plugins.look(W.profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), rail: true }); layout(W); }); // layout: its full-screen edge state
+    wc.on('did-finish-load', () => { wc.send('tabs:update', W.tabs.list()); wc.send('looks:update', { ...plugins.look(W.profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), rail: true }); layout(W); });
     W.win.contentView.addChildView(W.tabRail); wc.loadFile(path.join(__dirname, 'shell', 'index.html'), { query: { rail: '1' } }).catch(() => {});
   }
   if (W.tabRail) {
     W.tabRail.setVisible(!!options.verticalTabs && !page);
-    W.tabRail.setBounds(over && visibleH === 4 ? { x: 0, y: 0, width: 4, height } : { x: 0, y: bottom ? 0 : visibleH, width: 184, height: Math.max(0, height - visibleH) });
+    W.tabRail.setBounds({ x: 0, y: bottom ? 0 : visibleH, width: 184, height: Math.max(0, height - visibleH) });
   }
   W.shellView.setVisible(!page);
   W.shellView.setBounds({ x: 0, y: W.overlayOpen ? 0 : bottom ? height - visibleH : 0, width, height: W.overlayOpen ? height : visibleH });
@@ -388,7 +387,7 @@ function layout(W) {
   W.tabs.setFrame({ barHeight: top, right, left, bottom });
   W.tabs.layout();
   if (W.dock) { W.dock.setVisible(W.dockOpen && !page); W.dock.setBounds({ x: width - right, y: bottom ? 0 : top, width: right, height: Math.max(0, height - top) }); }
-  send(W, 'layout:update', { ...options, autoHide: !!options.autoHide || over, fullscreenHide: over, fullscreen: W.winFs, barHeight: W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar, revealed: visibleH > 4 });
+  send(W, 'layout:update', { ...options, autoHide, fullscreen: W.winFs, barHeight: W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar, revealed: visibleH > 4 });
   pluginHost.layout(W.profile);
   dashboards.syncBackground(W.profile);
 }
@@ -422,7 +421,6 @@ function setDock(W, open) {
 }
 
 // ---- full screen (pass FS, ARCHITECTURE.md 28) ----
-const hideBarInFs = P => { try { return settings.of(P).get('fullscreen').hideBar !== false; } catch { return true; } };
 /** macOS full screen on or off. Tests never reach the real one (their windows are hidden): the window's own events are faked. */
 function setWinFs(W, on) {
   if (!alive(W) || on === (W.fsTarget ?? W.winFs)) return;
@@ -465,11 +463,9 @@ function syncMenu() { const W = focusedW(), fs = !!W && !!(W.fsTarget ?? W.winFs
 
 // ---- main -> one window (W); the profile-bound ctx (17.2) uses these with its own window ----
 function send(W, channel, data) {
-  // 27.6: a rename types into the view that shows the strip (the rail with vertical tabs, else the bar). Waiting at its
-  // edge (auto-hide, or macOS full screen, 28.2) it is revealed before the message (a hidden field takes no focus); it
-  // hides again when it loses the keyboard.
+  // 27.6: a rename types into the rail with vertical tabs, else the bar. Reveal an auto-hidden bar before focusing it.
   const v = channel === 'tabs:edit-group' && alive(W) ? (W.tabRail?.getVisible() ? W.tabRail : W.shellView) : null;
-  if (v && (v === W.tabRail ? v.getBounds().width : v.getBounds().height) === 4) { if (v === W.tabRail) W.railRevealed = true; else W.barRevealed = true; layout(W); }
+  if (v && v === W.shellView && v.getBounds().height === 4) { W.barRevealed = true; layout(W); }
   if (W && W.shellView && !W.shellView.webContents.isDestroyed()) W.shellView.webContents.send(channel, data);
   if (W?.tabRail && !W.tabRail.webContents.isDestroyed() && ['tabs:update', 'looks:update', 'layout:update', 'split:update', 'incognito:update', 'tabs:edit-group'].includes(channel)) W.tabRail.webContents.send(channel, data);
   if (v && !v.webContents.isDestroyed()) v.webContents.focus();
@@ -837,9 +833,9 @@ function registerIpc() {
     return importKeysFrom(W, r.filePaths[0]);
   }, 'settings');
   handle('ui:focus-bar', ({ target, text }, { profile }) => { if (!['address','command','find','tabs'].includes(target) || text !== undefined && (typeof text !== 'string' || text.length > 200)) return BAD; focusShell(Wof(profile),target,text); return {ok:true}; }); // 'tabs': the rail's tab search button (27.6)
-  handle('ui:bar-reveal', ({ open, from }, { W }) => { // from 'rail': the vertical tabs' edge (pass FS: macOS full screen); W: the sender's window (PASSIVE)
-    if (typeof open !== 'boolean' || (from !== undefined && from !== 'rail')) return BAD;
-    if (from === 'rail') W.railRevealed = open; else W.barRevealed = open; layout(W); return { ok: true };
+  handle('ui:bar-reveal', ({ open }, { W }) => { // Ordinary auto-hide; the sender's window (PASSIVE).
+    if (typeof open !== 'boolean') return BAD;
+    W.barRevealed = open; layout(W); return { ok: true };
   });
   handle('ui:overlay', ({ open }, meta) => {
     if (typeof open !== 'boolean') return BAD;
@@ -1041,7 +1037,6 @@ app.whenReady().then(async () => {
       if (key === 'search') W.tabs.setSearchTemplate(settings.of(P).searchTemplate());
       if (key === 'bookmarks' && wantBarH(P) !== W.barH) { W.barH = wantBarH(P); layout(W); } // the bar re-reads bookmarks:list itself
       if (key === 'ai') send(W, 'usage:update', { ...usage.report(P), mode: providers.mode(P) }); // the bar's free/paid
-      if (key === 'fullscreen') layout(W); // pass FS (28): Hide bar in full screen
     }
   });
   commandSources.setCore({

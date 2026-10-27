@@ -2091,10 +2091,8 @@ if (isSplit) {
 function setLookLayout(l) {
   if (!l) return; const root = document.documentElement;
   root.classList.toggle('bar-bottom', l.position === 'bottom'); root.classList.toggle('vertical-tabs', l.verticalTabs === true);
-  root.classList.toggle('compact', l.compact === true); root.classList.toggle('auto-hide', l.autoHide === true);
-  // pass FS: in macOS full screen the bar and the rail float over the page; hidden, each is an invisible 4 px edge
-  if (typeof l.fullscreenHide === 'boolean') root.classList.toggle('fs-hide', l.fullscreenHide);
   if (typeof l.fullscreen === 'boolean') root.classList.toggle('win-fs', l.fullscreen);
+  root.classList.toggle('compact', l.compact === true); root.classList.toggle('auto-hide', l.autoHide === true && !root.classList.contains('win-fs'));
   if (typeof l.revealed === 'boolean') root.classList.toggle('bar-hidden', !l.revealed);
   if (Number.isInteger(l.barHeight)) { root.style.setProperty('--bar-h',l.barHeight+'px'); const base=l.barHeight-(l.bookmarks?28:0),row1=base<89?34:40,row2=base-row1-1; root.style.setProperty('--row1-height',row1+'px'); root.style.setProperty('--row2-height',row2+'px'); root.style.setProperty('--term-height',Math.min(34,row2-8)+'px'); }
 }
@@ -2114,11 +2112,11 @@ for(const [label,apply] of [['Apply preview',true],['Discard',false]]){const b=d
 document.querySelector('.row2 .term').append(previewControls);
 dot.on('plugin:preview',d=>{previewControls.hidden=!d.active;});
 let hideBarTimer;
-// the bar's edge reveals it under auto-hide; in macOS full screen the vertical tabs' left edge does too (pass FS)
-const edgeHides = () => !isSplit && document.documentElement.classList.contains(isRail ? 'fs-hide' : 'auto-hide'), edge = isRail ? 'rail' : undefined;
-document.addEventListener('mouseenter',()=>{clearTimeout(hideBarTimer);if(edgeHides())dot.ui.revealBar(true,edge);});
-document.addEventListener('mouseleave',()=>{if(edgeHides())hideBarTimer=setTimeout(()=>{if(!document.hasFocus())dot.ui.revealBar(false,edge);},500);});
-window.addEventListener('blur',()=>{if(edgeHides())dot.ui.revealBar(false,edge);});
+// The bar's edge reveals it under ordinary auto-hide.
+const edgeHides = () => !isSplit && !isRail && document.documentElement.classList.contains('auto-hide');
+document.addEventListener('mouseenter',()=>{clearTimeout(hideBarTimer);if(edgeHides())dot.ui.revealBar(true);});
+document.addEventListener('mouseleave',()=>{if(edgeHides())hideBarTimer=setTimeout(()=>{if(edgeHides()&&!document.hasFocus())dot.ui.revealBar(false);},500);});
+window.addEventListener('blur',()=>{if(edgeHides())dot.ui.revealBar(false);});
 
 function dashboardOfferCard(offer) {
  const card=el('div','card dashboard-offer');card.append(el('p',null,'Make a dashboard from this?'));

@@ -29,6 +29,27 @@ const flush=()=>new Promise(setImmediate);
  for(const type of ['timer','countdown']){const view=K.render({type,source:{kind:'live',data:type},data:K.defaults(type)},document),action=walk(view).find(n=>n.tagName==='button');assert.equal(action.textContent,'Start');assert.ok(view.children.some(n=>n.className==='widget-actions'&&n.children.includes(action)),'timer control stays outside scrollable content');}
  const watch={type:'watch',data:{value:'€12'},watch:{status:'lost',history:[]}},view=K.render(watch,document);assert.deepEqual(walk(view).filter(n=>n.tagName==='button').map(n=>n.textContent),['Check now','Re-find with AI','Pick again']);
  const chart=K.render({type:'chart',recipe:{urls:['https://example.test/']},runtime:{hasValue:true},data:{values:[1,3,2,5,4,7,6],style:'bar'}},document);for(const rect of walk(chart).filter(n=>n.tagName==='rect'))assert.ok(Number(rect.attrs.x)>=0&&Number(rect.attrs.x)+Number(rect.attrs.width)<=300,'every bar fits the SVG viewBox');
+ const now=new Date(2026,9,27,13,0).getTime(),checkedAt=new Date(2026,9,27,12,18).getTime();
+ for(const type of ['stat','list','feed','chart']){
+  const widget={type,recipe:{urls:['https://example.test/']},runtime:{hasValue:true,checkedAt},data:K.defaults(type)};
+  const rendered=K.render(widget,document,()=>{},now),[content,footer,actions]=rendered.children;
+  assert.equal(footer.className,'widget-meta widget-refresh');assert.equal(footer.textContent,'Refreshed 12:18');
+  assert.equal(footer.title,new Date(checkedAt).toLocaleString(),'full timestamp remains available on hover');
+  assert.equal(actions.className,'widget-actions','refresh footer sits before the actions, outside scrolling content');
+  assert.ok(!walk(content).includes(footer),'chart and other content have no inline refresh label');
+  if(type==='chart')assert.deepEqual(content.children.map(n=>n.tagName),['svg'],'chart alone occupies its content row');
+  for(const older of [new Date(2026,9,26,12,18),new Date(2025,9,27,12,18)]){
+   const old=K.render({...widget,runtime:{hasValue:true,checkedAt:older.getTime()}},document,()=>{},now).children[1];
+   assert.equal(old.textContent,'Refreshed '+older.toLocaleDateString(undefined,{month:'short',day:'numeric'}));
+   assert.equal(old.title,older.toLocaleString());
+  }
+  for(const [runtime,label] of [[{status:'paused'},'Paused at spending cap'],[{status:'refreshing'},'Refreshing…'],[{error:'Source unavailable'},'Source unavailable'],[{},'Not refreshed yet']]){
+   const status=K.render({...widget,runtime:{hasValue:true,...runtime}},document,()=>{},now).children[1];
+   assert.equal(status.textContent,label);
+  }
+ }
+ const computed=K.render({type:'chart',computed:{},runtime:{hasValue:true,checkedAt},data:{values:[1,2]}},document,()=>{},now);
+ assert.equal(computed.children[1].textContent,'Refreshed 12:18','computed charts share the refresh footer');
  const packed=K.layout([{...watch,grid:{x:0,y:0,w:4,h:2}},{type:'timer',grid:{x:0,y:2,w:4,h:2}}]);assert.equal(packed[0].grid.h,5);assert.ok(packed[1].grid.y>=packed[0].grid.h,'minimum card height cannot overlap the next card');
  assert.equal(copy.sentence('✓ saved'),'✓ Saved');for(const literal of ['/look orange','dot://settings','https://example.test','claude-sonnet-5-5','openai/gpt-5','@2'])assert.equal(copy.sentence(literal),literal);
  // Exercise the production chat event handler and sender when the panel adopts another chat.

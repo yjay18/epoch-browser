@@ -40,6 +40,7 @@ select { padding-right:24px; }
 .widget-number { font:36px/1.2 var(--mono); letter-spacing:-.05em; }
 .watch-value { font-size:28px; overflow-wrap:anywhere; }
 .widget-body .widget-meta,.widget-meta { font:10px/1.6 var(--mono); color:var(--muted); }
+.widget-body .widget-refresh { flex:none; margin:0; white-space:normal; overflow-wrap:anywhere; }
 .widget-delta { color:var(--accent); }
 .widget-chart { display:block; width:100%; height:80px; max-height:100%; color:var(--accent); }
 .widget-card[data-type=chart] .widget-content { display:flex; align-items:center; }

@@ -21,8 +21,7 @@ const DEFAULTS = Object.freeze({
   agent: { steps: 100, checkIn: 30 },                           // pass 4.6: /do's step cap (model calls; pauses, never ends) and check-in every N (0 = off)
   weather: { show: true, city: '', lat: null, lon: null, units: '' }, // 24: city '' = the time zone's city; units '' = the locale's (c|f)
   pip: { auto: true },                                          // pass D1 (25.3): pop out a playing video when the owner switches away
-  spellcheck: { enabled: true },                                // pass D1 (25.7): the macOS spellchecker in web forms
-  fullscreen: { hideBar: true }                                 // pass FS (27): in macOS full screen the bar waits at the edge
+  spellcheck: { enabled: true }                                 // pass D1 (25.7): the macOS spellchecker in web forms
 });
 const ENGINES = {
   duckduckgo: 'https://duckduckgo.com/?q=%s',
@@ -127,7 +126,6 @@ const VALIDATE = {
   },
   pip(v) { v = withDefaults('pip', v); return { auto: bool(v.auto, 'auto') }; },
   spellcheck(v) { v = withDefaults('spellcheck', v); return { enabled: bool(v.enabled, 'enabled') }; },
-  fullscreen(v) { v = withDefaults('fullscreen', v); return { hideBar: bool(v.hideBar, 'hideBar') }; },
   agent(v) {
     v = withDefaults('agent', v);
     return { steps: int(v.steps, 10, 1000, 'step cap'), checkIn: v.checkIn === 0 ? 0 : int(v.checkIn, 5, 1000, 'check-in (0 = off)') };
@@ -158,7 +156,7 @@ function readFile(f, keys) {
 // 'ai.mode', 'chat.retention': one field of a key (other modules use both spellings)
 const split = key => (typeof key === 'string' && key.includes('.') ? key.split('.', 2) : [key, null]);
 const OWN_KEYS = Object.keys(DEFAULTS).filter(k => !SHARED_KEYS.includes(k));
-const FOLLOWED = Object.freeze(['search', 'blocker', 'safeBrowsing', 'pip', 'spellcheck', 'fullscreen']); // pass D1: an open incognito window follows its parent's
+const FOLLOWED = Object.freeze(['search', 'blocker', 'safeBrowsing', 'pip', 'spellcheck']); // pass D1: an open incognito window follows its parent's
 const anyListeners = new Set(); // fn(P, key, value) after any profile's change (a shared key: once per open profile)
 const live = new Set();         // every instance, so a shared change reaches each profile's listeners
 
@@ -447,8 +445,17 @@ if (require.main === module) {
     assert.deepStrictEqual(set('spellcheck.enabled', false).value, { enabled: false });
     for (const v of [{ auto: 'yes' }, null, []]) bad('pip', v);
     bad('spellcheck', { enabled: 1 });
-    assert.deepStrictEqual([get('fullscreen'), set('fullscreen.hideBar', false).value], [{ hideBar: true }, { hideBar: false }]); // pass FS
-    bad('fullscreen', { hideBar: 'no' }); set('fullscreen', { hideBar: true });
+    assert.strictEqual(get('fullscreen'), undefined);
+    bad('fullscreen', { hideBar: true }); bad('fullscreen.hideBar', false);
+    // The retired key is ignored on disk without losing other saved preferences.
+    const oldDir = fs.mkdtempSync(path.join(tmp, 'old-fullscreen-'));
+    for (const hideBar of [true, false, 'old']) {
+      fs.writeFileSync(path.join(oldDir, FILE), JSON.stringify({ v: 1, fullscreen: { hideBar }, pip: { auto: false } }));
+      const old = create({ userData: oldDir });
+      assert.strictEqual(old.get('fullscreen'), undefined);
+      assert.strictEqual(Object.hasOwn(old.all(), 'fullscreen'), false);
+      assert.deepStrictEqual(old.get('pip'), { auto: false }); old.dispose();
+    }
     set('pip', { auto: true }); set('spellcheck', { enabled: true });
     // pass D1 (25.4): an incognito copy starts from the parent's values and never writes
     const I = create({ profile: { id: 'incognito-abcd1234', incognito: true }, userData: path.join(require('./paths').EPHEMERAL_ROOT, 'incognito-abcd1234') });

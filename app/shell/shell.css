@@ -375,7 +375,6 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 :root.compact .row2 { height: 37px; padding-top: 2px; padding-bottom: 4px; }
 :root.compact .term { height: 30px; }
 :root.auto-hide .bar { -webkit-app-region: no-drag; }
-:root.fs-hide.bar-hidden .bar { visibility: hidden; } /* pass FS: the edge over a full-screen page shows nothing */
 :root.rail .bar { inset: 0; height: 100%; border-right: 1px solid var(--line); }
 :root.rail .row1 { height: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 8px; -webkit-app-region: no-drag; }
 :root.rail .row1 > :not(#tabs, #tabSearchBtn), :root.rail .row2, :root.rail #bookmarks { display: none; }

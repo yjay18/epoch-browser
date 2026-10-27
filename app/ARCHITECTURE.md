@@ -1,6 +1,6 @@
 # dot browser: app shell contract
 
-> **Full screen is section 28** (a page's full screen and macOS full screen with the bar waiting at the edge). Where it
+> **Full screen is section 28** (a page's full screen and macOS full screen with the bar and tabs visible). Where it
 > differs from earlier sections, section 28 wins.
 > **The tab pass is section 27** (drag to reorder, tab groups, pinned tabs, tab search, tab actions, mute, and several
 > windows of one profile for Move to new window). Where it differs from earlier sections, section 27 wins.
@@ -4606,33 +4606,31 @@ window). Protected root files unchanged.
   (`setWinFs`), so a leave that Dot did not ask for during a page's full screen ends the page's too, and a quick
   re-entry is not mistaken for one. Tests (`--smoke`, `--shot`, e2e) never call `setFullScreen`: `setWinFs` emits the
   window's own events, and test windows are created `fullscreenable: false`.
-- Settings key `fullscreen: { hideBar: boolean = true }` (Settings › Browsing › **Hide bar in full screen**; an
-  incognito window follows its parent's). When on, in macOS full screen (no page in full screen) the bar and the
-  vertical tabs' rail float over the page (the content frame is the whole window, `setFrame({barHeight: 0, left: 0})`)
-  and wait as invisible 4 px edges (`:root.fs-hide.bar-hidden .bar { visibility: hidden }`); the bar's edge, the rail's
-  left edge (`ui:bar-reveal {open, from: 'rail'}`), ⌘L, an open overlay or any card reveal them. A running `/do` run
-  does not hold them open there (it does under plain auto-hide). Off: the bar stays, as in Chrome.
+- In macOS window full screen, the address bar and horizontal tabs stay visible in their normal layout. Vertical
+  tabs retain their full 184 px rail beside the page; top and bottom bars reserve their normal height. Ordinary
+  auto-hide is suspended until the window leaves full screen. There are no full-screen edge/reveal paths or setting;
+  a legacy `fullscreen` key in a saved settings file is ignored. ⌘L uses normal address focus.
+- A page's own full screen still fills the whole content area and hides the shell, rail and chat panel (28.1).
 - In macOS full screen the window buttons are left to macOS (never hidden or moved; they show in its menu-bar strip)
-  and `:root.win-fs` drops the bar's room for them. `layout:update` adds `fullscreenHide` and `fullscreen` and now also
-  reaches the rail.
+  and `:root.win-fs` drops the bar's room for them. `layout:update` includes `fullscreen`, reaches the rail and reports
+  the effective `autoHide` state.
 
 ### 28.3 With the tab pass (27)
 
-- **Several windows of one profile (27.3).** Every full-screen field is per window (`W.winFs`, `fsTarget`, `fsOwned`,
-  `railRevealed`): a page's full screen enters and leaves its own window's macOS full screen, View › Enter full screen
+- **Several windows of one profile (27.3).** Every full-screen field is per window (`W.winFs`, `fsTarget`, `fsOwned`):
+  a page's full screen enters and leaves its own window's macOS full screen, View › Enter full screen
   and its label act on the focused window, and an urgent card ends the page's full screen of the window it shows in.
   `ui:bar-reveal` is **passive** in `main.handle` (`PASSIVE`): it acts on the sender's window (`meta.W`) and never makes
-  it the profile's current one, since a hidden bar sends it on blur and on the pointer at its edge, and the window just
-  left would otherwise take ⌘⇧T, zoom and the profile's cards.
+  it the profile's current one, since an ordinarily auto-hidden bar sends it on blur and at its edge, and the window
+  just left would otherwise take ⌘⇧T, zoom and the profile's cards.
 - **The strip during a page's full screen is hidden** (bar and rail), so no drag, rename, tab search or speaker click
   starts there. Model changes that keep the page on screen (pin, move, mute, group, ungroup, an agent's tab commands)
   leave it in full screen; anything that takes it off the screen ends it first through `activate`, `close` or `detach`:
   collapsing its group (`hideGroup` shows another tab), Move to new window, closing it, Duplicate or ⌘⇧T showing another
   tab. A moved page hears the exit snippet in its new window, which is not in full screen; its mute goes along.
-- **macOS full screen with Hide bar**: pins, group labels and the speaker draw as usual over the page when the edge is
-  revealed; tab search hangs under the revealed bar (its overlay keeps it open). A group's name field
-  (`tabs:edit-group`) reveals the edge its view waits at (the bar, or the rail with vertical tabs) first; it hides again
-  when that view loses the keyboard. Same under plain auto-hide.
+- **macOS window full screen**: pins, groups, speaker controls and tab search use the visible bar or rail in its
+  normal position. Renaming a group focuses its visible name field without changing the layout. Outside window
+  full screen, renaming still reveals an ordinarily auto-hidden bar before focusing the field.
 - **Picture in picture and mute**: a muted tab stays muted in and after full screen; only the video in full screen
   comes back from picture in picture.
 - The tab pass's `newTab()` fix (the bar empties when the reply beats `tab:active`) is what made the
@@ -4642,12 +4640,15 @@ window). Protected root files unchanged.
 
 `node tabs.js` (whole-window bounds, the stack, a split side hidden without `onDeactivate`, refusal off screen, a tab
 switch and a close ending it; pins, moves, groups and mute keeping it; collapsing its group and `detach` ending it),
-`node pip.js` (the `fs` op), `node takeover.js` (`pauseTab`), `node settings-store.js` (the key). `test/e2eFS.js` (after
-the tab pass's `e2eTabs` and `e2eTabsFix`) drives Chromium's real page full screen; its player tab is an offscreen view
-adopted as a tab (as a surfaced ghost is in tests) so its document really leaves full screen in a hidden window.
-`shot.js` adds `83-page-fullscreen`, `84-window-fullscreen`, `85-window-fullscreen-bar` after the tab pass's scenes
-(90 PNGs); `shoot` leaves out a hidden bar. Not verifiable here: real macOS full screen, its animation and menu-bar
-strip over the bar.
+`node pip.js` (the `fs` op), `node takeover.js` (`pauseTab`), `node settings-store.js` (the retired key is refused and
+ignored on disk). `test/e2eFS.js` (after the tab pass's `e2eTabs` and `e2eTabsFix`) drives Chromium's real page full
+screen; its player tab is an offscreen view adopted as a tab (as a surfaced ghost is in tests) so its document really
+leaves full screen in a hidden window.
+`shot.js` adds `83-page-fullscreen`, `84-window-fullscreen`, `85-window-fullscreen-tabs` after the tab pass's scenes
+(90 PNGs): a page with no bar, a window with a visible bar and horizontal tabs, then a window with a visible bar
+and vertical tabs. Window checks cover pointer leave, ⌘L, group rename and suspension/restoration of ordinary
+auto-hide. `shoot` leaves out the bar hidden by page full screen. Not verifiable here: real macOS full screen, its
+animation and menu-bar strip over the bar.
 
 ## 29. Dashboards are edited by chat only
 
@@ -4674,6 +4675,12 @@ Chat attachments use canonical dashboard ids, accepting a matching slug during e
 reconnected by chat use the current space and the configured default schedule unless specified. Deleted
 attachments are cleared in the store and page so conversation can continue. Adopting an address-bar chat
 replaces the panel's attachment with that chat's own attachment, including an empty one.
+
+Recipe and computed widgets show refresh status below their scrollable content and above the actions. The footer
+cannot shrink and wraps in narrow columns; charts keep their full content width. Refreshed timestamps use local
+hours/minutes today or a short month/day otherwise, with the full local timestamp in the footer's `title`. Both
+light and dark themes use the shared muted, mono and accent tokens. `test/dashboard-ui.js` covers footer placement,
+compact dates, full timestamp titles and retained status messages.
 
 ## 30. Streaming (pass Streaming; overrides 14.0, 16 and 25.0 where they differ)
 

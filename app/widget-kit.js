@@ -118,7 +118,16 @@
       case 'watch': {const v=w.watch;content.append(el('div','widget-number watch-value',d.value||'—'),el('p','widget-meta',v?.status==='lost'?'Value lost':v?.changedAt?'Changed '+new Date(v.changedAt).toLocaleString():'No changes'));
         if(w.runtime?.error)content.append(el('p','widget-meta',w.runtime.error));if(v){if(v.checkedAt)content.append(el('p','widget-meta','Checked '+new Date(v.checkedAt).toLocaleString()));const ns=(v.history||[]).map(x=>x.number).filter(Number.isFinite);if(ns.length>1)content.append(plot(ns,'sparkline'));else {const ul=el('ul','widget-list');(v.history||[]).slice(-4).reverse().forEach(x=>ul.append(el('li','widget-meta',x.value)));content.append(ul);}actions.append(button('Check now','refresh'));if(v.status==='lost')actions.append(button('Re-find with AI','refind'),button('Pick again','pick'));}break;}
     }
-    if(w.recipe||w.computed){actions.append(button('Refresh','refresh'));content.append(el('p','widget-meta',w.runtime?.status==='paused'?'Paused at spending cap':w.runtime?.status==='refreshing'?'Refreshing…':w.runtime?.error|| (w.runtime?.checkedAt?'Refreshed '+new Date(w.runtime.checkedAt).toLocaleString():'Not refreshed yet')));}
+    if(w.recipe||w.computed){
+      actions.append(button('Refresh','refresh'));
+      const checked = w.runtime?.checkedAt ? new Date(w.runtime.checkedAt) : null;
+      const stamp = checked && (checked.toDateString() === new Date(now).toDateString()
+        ? checked.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',hour12:false})
+        : checked.toLocaleDateString(undefined,{month:'short',day:'numeric'}));
+      const footer = el('p','widget-meta widget-refresh',w.runtime?.status==='paused'?'Paused at spending cap':w.runtime?.status==='refreshing'?'Refreshing…':w.runtime?.error|| (stamp?'Refreshed '+stamp:'Not refreshed yet'));
+      if(checked)footer.title=checked.toLocaleString();
+      box.append(footer);
+    }
     if(actions.children.length)box.append(actions);
     return box;
   }

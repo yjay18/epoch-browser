@@ -703,9 +703,11 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   }
 
   /** Pass-FS scenes (28), first size only: a video in a page's full screen (no bar at all), then macOS full screen (faked:
-   *  a test window never goes full screen) with the bar waiting at its edge and revealed over the page. */
+   *  a test window never goes full screen) with a visible bar and horizontal then vertical tabs. */
   async function passFS(p, web) {
     const W = require('./profiles').windowOf(profile), settled = what => until(what, () => W.fsTarget == null);
+    const store = require('./plugins').of(profile), savedLayout = JSON.parse(JSON.stringify(store.data.layout));
+    const fitted = new Set();
     let V = null;
     try {
       V = tabs.create({ url: url + 'd1/video' });
@@ -720,16 +722,24 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('the reading page', () => !tabs.wcOf(V).isLoading() && !!tabs.wcOf(V).getURL());
       await S('document.activeElement?.blur(); dot.ui.revealBar(false); true'); // the earlier scenes focused the bar (focus is emulated here)
       toggleFullScreen(); await settled('macOS full screen');
-      await until('the bar at its edge', () => shellView.getBounds().height === 4 && S(`document.documentElement.classList.contains('bar-hidden')`));
+      store.configure({ layout: { position: 'top', verticalTabs: false, autoHide: false, compact: false } }); layout();
+      await until('the visible bar above the page', () => shellView.getBounds().height === barH && tabs.viewOf(V).getBounds().y === barH
+        && S(`document.documentElement.classList.contains('win-fs') && !document.documentElement.classList.contains('bar-hidden')`));
+      fitted.add(tabs.wcOf(V)); await fit(tabs.wcOf(V), tabs.viewOf(V).getBounds());
       await sleep(SETTLE_MS);
       await shoot(p + '84-window-fullscreen');
-      await S('dot.ui.revealBar(true)');
-      await until('the bar over the page', () => shellView.getBounds().height === barH && S(`!document.documentElement.classList.contains('bar-hidden')`));
+      store.configure({ layout: { position: 'top', verticalTabs: true, autoHide: false, compact: false } }); layout();
+      await until('the visible vertical tabs beside the page', () => W.tabRail?.getVisible() && W.tabRail.getBounds().width === 184
+        && tabs.viewOf(V).getBounds().x === 184 && tabs.viewOf(V).getBounds().y === barH
+        && !W.tabRail.webContents.isLoading() && W.tabRail.webContents.executeJavaScript(`document.querySelectorAll('.tab').length > 0`));
+      fitted.add(W.tabRail.webContents); await fit(W.tabRail.webContents, W.tabRail.getBounds());
+      await fit(tabs.wcOf(V), tabs.viewOf(V).getBounds());
       await sleep(SETTLE_MS);
-      await shoot(p + '85-window-fullscreen-bar');
-      await S('dot.ui.revealBar(false)');
+      await shoot(p + '85-window-fullscreen-tabs');
     } finally {
+      for (const wc of fitted) { try { await unfit(wc); } catch {} }
       if (W.winFs || W.fsTarget) { toggleFullScreen(); await settled('macOS full screen to end').catch(() => {}); }
+      store.configure({ layout: savedLayout }); layout();
       if (V != null) { try { tabs.close(V); } catch {} }
       tabs.activate(web);
     }
