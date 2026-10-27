@@ -253,9 +253,10 @@ function withHandBack(r, hb) {
   return r;
 }
 
-async function go(h, input) {
+async function go(h, input, profile) {
   const n = deps.normalize(short(input, MAX_STR));
   if (!n || !n.ok || !/^https?:/i.test(n.url)) throw fail('blocked-url', 'only http and https pages can be opened');
+  require('./agent').assertAgentSite(n.url, profile);
   h.report(`navigate · ${short(n.url, 120)}`);
   const r = await h.navigate(n.url);
   if (!r || !r.ok) throw fail('blocked-url', `navigation failed (${short(r && r.error || 'unknown', 40)})`);
@@ -306,7 +307,7 @@ async function runTool(conn, name, a, tk) {
     h.report(`opened by ${conn.name}`);
     const res = { id: h.id, url: h.url(), title: h.title() };
     if (typeof a.url === 'string' && a.url.trim()) {
-      try { Object.assign(res, await go(h, a.url)); } catch (e) { res.error = e.message; } // the ghost stays open
+      try { Object.assign(res, await go(h, a.url, conn.profile)); } catch (e) { res.error = e.message; } // the ghost stays open
     }
     return text(res);
   }
@@ -321,7 +322,8 @@ async function runTool(conn, name, a, tk) {
     return withHandBack({ content: [{ type: 'text', text: 'the owner handed back' }] }, hb);
   }
   const h = handleOf(conn, a.id);
-  if (name === 'ghost_navigate') return text(await go(h, a.url));
+  require('./agent').assertAgentSite(h.url(), conn.profile);
+  if (name === 'ghost_navigate') return text(await go(h, a.url, conn.profile));
   if (name === 'ghost_read') { h.report('read_page'); return text(await h.read()); }
   // click/type run ghost.js's in-page code, which refuses payment buttons, password and payment fields
   if (name === 'ghost_click') {
@@ -520,6 +522,16 @@ async function selfCheck() {
     const id = opened.id;
     // tools against the ghost
     assert.equal(JSON.parse(body(await b.tool('ghost_navigate', { id, url: 'shop.test/item' }))).url, 'https://shop.test/item');
+    const siteSettings = require('./settings-store').of(PROFILE);
+    siteSettings.set('agentSites.neverOpen', ['blocked.test']);
+    const beforeBlockedURL = live.get(id).url;
+    assert.match(body(await b.tool('ghost_navigate', { id, url: 'https://sub.blocked.test/' })), /Never open/, 'MCP navigate enforces the profile list');
+    assert.equal(live.get(id).url, beforeBlockedURL, 'blocked MCP URL never loads');
+    live.get(id).url = 'https://blocked.test/';
+    for (const [tool, input] of [['ghost_read', {}], ['ghost_click', { text: 'Details' }], ['ghost_type', { into: 'Search', text: 'socks' }]])
+      assert.match(body(await b.tool(tool, { id, ...input })), /Never open/, 'MCP refuses tools on a blocked current page');
+    live.get(id).url = beforeBlockedURL;
+    siteSettings.set('agentSites.neverOpen', []);
     for (const u of ['file:///etc/passwd', 'dot://settings', 'javascript:alert(1)']) assert.ok((await b.tool('ghost_navigate', { id, url: u })).isError, u);
     assert.equal(JSON.parse(body(await b.tool('ghost_read', { id }))).text, 'Fixture tangerine');
     assert.ok((await b.tool('ghost_read', { id: 999 })).isError, 'unknown id');

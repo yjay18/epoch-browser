@@ -207,15 +207,17 @@ module.exports = async h => {
     tabs.activate(V); await until(() => st(V).pip === false, 6000);
     settings.set('pip', savedPip);
 
-    // ---- 7. the front-screen agent: a page going full screen in its tab pauses it, as the owner's own input does ----
+    // ---- 7. page/agent full screen is not owner input; the native page click remains the pause boundary ----
     await fresh(V);
     const tv = takeover.task({ profile: P0, owner: 'Dot chat', label: 'Play the trailer', tabs: () => [tabs.pageFor(V)] });
     tv.step('Opening 127.0.0.1');
     await enter(V);
-    check('FS an agent working in the tab that goes full screen pauses (nothing drives a page you watch with no bar)',
+    check('FS a page entering full screen does not claim the owner took over', tv.state() === 'running');
+    for (const type of ['mouseDown', 'mouseUp']) W(V).sendInputEvent({ type, x: 4, y: 4, button: 'left', clickCount: 1 });
+    check('FS native owner input in the full-screen page still pauses the agent',
       !!await until(() => (takeover.list(P0).find(x => x.id === tv.id) || {}).state === 'paused'), takeover.list(P0).find(x => x.id === tv.id));
     esc(V); await left();
-    check('FS …and the bar shows it paused when the page leaves full screen', !!await until(() => S(`/Paused/.test(document.body.textContent)`)));
+    check('FS the owner pause remains visible after leaving full screen', !!await until(() => S(`/Paused/.test(document.body.textContent)`)));
     tv.end();
 
     // ---- 8. incognito: the same in its own window ----

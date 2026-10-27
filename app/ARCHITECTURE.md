@@ -5369,3 +5369,47 @@ Send snapshots and long-history budgets in both provider formats. `test/e2eConte
 adds Chromium checks for cross-origin/zero-size embeds, same-origin password frames, open shadow roots, hidden fields,
 masked inputs, card placeholders/autocomplete, extraction races, switch-off browsing, saved-read omission and second-window
 isolation. Electron checks must be run by the lead; this worktree's runner cannot launch Electron.
+## 34. Agent permissions and owner input (overrides earlier site gates and section 26.3)
+
+- `agent.js`: HTTP(S) destinations, new tabs, links and ordinary redirects open without a site question. Safe Browsing,
+  password/payment refusals and action gates remain. A URL with over 200 characters in its path/query/fragment, or a
+  known personal value (including escaped values), asks “sends data to <host>”. Held redirects resume only after Yes.
+- Settings › AI owns `agentSites: { neverOpen: [], alwaysAsk: [] }` in `settings-store.js`: per profile, empty by default,
+  validated hosts including subdomains, Never open wins overlaps. Incognito copies and follows its parent's lists.
+  Never open refuses with a step-log reason; Always ask requires Yes before opening. Instant commands share the policy.
+- The isolated page tool identifies forms by document and element identity. One Yes permits their non-search fields;
+  another form/document asks again. Search fields do not need form permission. Secrets stay refused, personal values
+  are retained only in the task's memory, and risky submit clicks and saved-login actions retain their own gates.
+- `agent-confirm.js` arbitrates card/native answers; `main.js` uses it for `/do` confirms and chat action prompts.
+  Unfocused/minimized/hidden windows also show “Dot needs your OK”, a value-free action, Yes, No close text and no reply.
+  First answer withdraws the other surface; timeout is No; body clicks focus the card; takeover/stop revokes stale asks.
+  Electron 45 has no separate macOS close-button event: No-close and swipe both emit ambiguous `close`. Those events
+  leave the card waiting (in-app No and timeout still deny); native No-close cannot safely answer until Electron exposes
+  a distinct event. Tests never show real notifications.
+- Only tabs' native page `input-event` hook attests to visible owner input. `takeover.onOwnerInput` accepts mouse-down
+  and key-down (including raw key-down, excluding command/control shortcuts). Wheel, scroll, focus, tab changes, shell
+  card answers and scripted DOM input never auto-pause. Page full-screen events no longer imply owner input.
+- Checks: agent/settings/takeover/tabs and fake-Notification Node self-checks; `test/e2ePermissions.js` is wired in
+  `e2e.js`, with updated `e2e6.js` and `e2eFS.js` regressions. Electron/native notification behavior needs the lead's run.
+
+
+## 35. Agent permission review fixes (overrides section 34 where they differ)
+
+- `agent.js` counts search typing per run/host (100 characters) and decoded model-written URL data per run/host
+  (200 characters, including labels left of the registrable domain). Yes resets that host's data counter. Exact current
+  page hrefs, clicked hrefs and redirects skip URL length checks; Never open and known personal values still apply.
+  Always ask remembers Yes per host for the run; copying the owner's starting page is preapproved.
+- Personal values stay in run memory only when at least five characters long. Whole-value matching normalizes name
+  separators. One form question names its personal data kinds, never values. Page labels are quoted, capped and scrubbed
+  of personal values/email/phone patterns. Search-only form submits skip the action question; URL rules still apply.
+- Questions serialize per run, including blocked page jumps. `main.js` focuses the shell for focused-window questions;
+  notification body clicks focus No. Shell and mirrored chat action cards ignore early Yes input (400–500 ms).
+  `agent-confirm.js` also raises a notification on blur while waiting and removes its listener when settled.
+- Instant owner commands return after navigation starts, retaining their own gate until redirects settle; refused new
+  blank tabs close (a reused start page is restored), and an old completion cannot clear a newer gate. The owner's search text skips data questions.
+  `ghost.js` and `mcp-server.js` enforce Never open for navigation and tools on blocked current pages too.
+- `settings-store.js` normalizes schemes, paths, leading wildcards and IDNs to hosts; settings display IDNs in Unicode.
+  Checks live in the agent/settings/confirmation/MCP self-checks and `test/e2ePermissions.js` plus `test/e2eAsks.js`, wired
+  into `e2e.js`. The latter covers real bar Enter without task pause, early Yes, mirrored chat cards, injected native
+  notification answers through `W.pending` and settled shell events, and current-page/ghost refusals. Electron remains
+  for the lead to run; test modes use injected notifications only.

@@ -223,6 +223,14 @@
       </form>
       <p class="status" id="st-ai" aria-live="polite"></p>
 
+      <h3>Never open</h3>
+      <ul id="neverOpenSites" class="rows"></ul>
+      <form id="neverOpenForm" class="inline"><input id="neverOpenSite" class="field mono" placeholder="example.com" aria-label="Never open site" autocomplete="off" spellcheck="false"><button class="btn" type="submit">Add</button></form>
+      <h3>Always ask</h3>
+      <ul id="alwaysAskSites" class="rows"></ul>
+      <form id="alwaysAskForm" class="inline"><input id="alwaysAskSite" class="field mono" placeholder="example.com" aria-label="Always ask site" autocomplete="off" spellcheck="false"><button class="btn" type="submit">Add</button></form>
+      <p id="st-agentSites" class="status" aria-live="polite"></p>
+
       <h3>Providers</h3>
       <div class="inline"><button id="importKeys" class="btn small" type="button" title="A .env file with lines like ANTHROPIC_API_KEY=…">Import keys from a file…</button></div>
       <details class="prov" id="safeKey"><summary>Google Safe Browsing <span id="safeKeyState" class="sub"></span></summary>

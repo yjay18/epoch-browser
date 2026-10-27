@@ -299,19 +299,18 @@ function keepAndEnd(P, taskId) {
   halt(T);
   return { ok: true, ...(tabId != null ? { tabId } : {}) };
 }
-// The owner's own hand in the tab an agent works in (front screen): a click, a scroll or typing, never a mouse move or a
-// ⌘/Ctrl shortcut. The agent's own actions are scripted (el.click(), loadURL) and never arrive as input events.
-const OWNER_INPUT = new Set(['mouseDown', 'mouseWheel', 'gestureScrollBegin', 'rawKeyDown', 'keyDown', 'touchStart']);
+// Only the tab's native input hook can attest to a visible page click/key; DOM focus/scroll never pauses a task.
+const OWNER_INPUT = new Set(['mouseDown', 'rawKeyDown', 'keyDown']);
 /**
  * tabs' input hook (main): a running Dot task (chat, Ask, /do) that works in visible tab tabId pauses itself, exactly as
  * Pause does (the action in flight finishes first), and the bar and the chat offer Hand back.
  */
 function onOwnerInput(tabId, input, P) {
-  if (!input || !OWNER_INPUT.has(input.type)) return false;
-  if (/^(raw)?keyDown$/.test(input.type) && Array.isArray(input.modifiers) && input.modifiers.some(m => m === 'meta' || m === 'control')) return false;
+  if (!input || input.trusted !== true || input.visible !== true || !OWNER_INPUT.has(input.type)) return false;
+  if (/^(raw)?keyDown$/.test(input.type) && Array.isArray(input.modifiers) && input.modifiers.some(m => ['meta', 'control', 'ctrl', 'command', 'cmd'].includes(m))) return false;
   return pauseTab(tabId, P);
 }
-/** The same pause for a visible tab whose page went full screen (pass FS): nothing drives a page the owner watches with no bar. */
+/** Explicitly pause tasks using this tab; callers must attest to owner input before calling. */
 function pauseTab(tabId, P) {
   let hit = false;
   for (const T of tasks.values()) {
@@ -1156,16 +1155,20 @@ if (require.main === module) {
     const tf = task({ profile: P, owner: 'Dot chat', tabs: () => [front] });
     tf.step('Opening a.test');
     assert.equal(list(P).find(x => x.id === tf.id).step, 'Opening a.test', 'the live step line');
-    for (const i of [{ type: 'mouseMove' }, { type: 'keyDown', modifiers: ['meta'] }, { type: 'mouseUp' }]) assert.equal(onOwnerInput(41, i, P), false, i.type);
-    assert.equal(onOwnerInput(42, { type: 'mouseDown' }, P), false, 'another tab');
-    assert.equal(onOwnerInput(41, { type: 'mouseDown' }, Q), false, 'another profile');
+    for (const i of [{ type: 'mouseMove' }, { type: 'keyDown', modifiers: ['meta'], trusted: true, visible: true }, { type: 'mouseUp' }]) assert.equal(onOwnerInput(41, i, P), false, i.type);
+    assert.equal(onOwnerInput(42, { type: 'mouseDown', trusted: true, visible: true }, P), false, 'another tab');
+    assert.equal(onOwnerInput(41, { type: 'mouseDown', trusted: true, visible: true }, Q), false, 'another profile');
     activated.length = 0;
-    assert.equal(onOwnerInput(41, { type: 'mouseWheel' }, P), true);
+    for (const type of ['mouseWheel', 'gestureScrollBegin', 'touchStart', 'focus', 'scroll', 'mouseMove']) assert.equal(onOwnerInput(41, { type, trusted: true, visible: true }, P), false, type);
+    assert.equal(onOwnerInput(41, { type: 'mouseDown' }, P), false, 'unattested input');
+    assert.equal(onOwnerInput(41, { type: 'mouseDown', trusted: false, visible: true }, P), false, 'synthetic');
+    assert.equal(onOwnerInput(41, { type: 'mouseDown', trusted: true, visible: false }, P), false, 'hidden tab');
+    assert.equal(onOwnerInput(41, { type: 'mouseDown', trusted: true, visible: true }, P), true);
     await tick0(10);
     const vf = list(P).find(x => x.id === tf.id);
     assert.deepEqual([vf.state, vf.mode, vf.why, vf.auto, vf.tabs], ['paused', 'pause', 'owner', true, [41]]);
     assert.deepEqual(activated, [], 'the tab is already on screen');
-    assert.equal(onOwnerInput(41, { type: 'mouseDown' }, P), false, 'already paused');
+    assert.equal(onOwnerInput(41, { type: 'mouseDown', trusted: true, visible: true }, P), false, 'already paused');
     await handBack(P, { taskId: tf.id });
     assert.equal(list(P).find(x => x.id === tf.id).auto, undefined, 'hand back clears it');
     // pass FS: that tab's page going full screen pauses the task the same way

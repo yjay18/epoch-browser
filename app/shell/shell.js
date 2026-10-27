@@ -1487,7 +1487,8 @@ function renderPrompt() {
       else if (!lead) { lead = true; b.classList.add('lead'); }
       return b;
     }));
-    term.classList.add('prompting'); promptEl.hidden = false;   // never focused: the page keeps the keyboard
+    term.classList.add('prompting'); promptEl.hidden = false;
+    if (p.kind === 'action') promptChoices.querySelector('button')?.focus();
   }
   promptMore.textContent = prompts.length > 1 ? '+' + (prompts.length - 1) : '';
 }
@@ -1496,7 +1497,7 @@ function dropPrompt(id) {
   if (i > -1) { prompts.splice(i, 1); renderPrompt(); }
 }
 async function replyPrompt(p, choice) {
-  if (!p || p.answered) return;
+  if (!p || p.answered || (choice === 'yes' && performance.now() - promptAt < 400)) return;
   p.answered = true;
   const r = await call(dot.prompt.reply(p.id, choice));
   if (!r.ok) { if (r.error === 'unknown-id') dropPrompt(p.id); else p.answered = false; }
@@ -1614,9 +1615,9 @@ async function agent(kind, text) {
   return r;
 }
 
-const VERB = { click: 'Click', type: 'Type into', navigate: 'Go to', login: 'Sign in on' };
+const VERB = { form: 'Fill', click: 'Click', type: 'Type into', navigate: 'Go to', login: 'Sign in on' };
 function answer(ok) {
-  const req = pending; if (!req) return;
+  const req = pending; if (!req || (ok && performance.now() - pendingAt < 400)) return;
   clearConfirm();
   call(dot.agent.confirmReply(req.id, ok));
   if (ok) note('info', 'Allowed · ' + (VERB[req.action] || req.action) + ' ' + req.target);   // a "no" is logged by the agent
@@ -1962,6 +1963,7 @@ dot.on('tab:active', d => { activeId = d?.id ?? activeId; onTabs(); loadMode(); 
 dot.on('ui:focus', d => {
   if (d?.target === 'address') focusAddress();
   else if (d?.target === 'command') focusCmd(d.text);
+  else if (d?.target === 'prompt') { const card = $('#prompt'); if (!card.hidden) card.querySelector('button[data-choice="no"]')?.focus(); }
   else if (d?.target === 'find') enterFind();
   else if (d?.target === 'tabs') openTabSearch(typeof d.text === 'string' ? d.text : '');   // the rail's search button (27.6)
 });
@@ -1970,11 +1972,14 @@ dot.on('agent:log', e => {
 });
 dot.on('agent:confirm', req => {
   if (typeof req?.id !== 'string') return;
+  if (req.settled) { if (pending?.id === req.id) clearConfirm(); return; }
+  if (req.focus) { if (pending?.id === req.id) { showPanel(); $('#deny').focus(); } return; }
   answer(false);   // only one question at a time; an older one counts as no
   pending = req; pendingAt = performance.now();
   const leave = req.action === 'navigate', target = String(req.target);
-  // navigate: target is the destination host and reason is "leaves <host> · <url>"
+  // Page-derived targets are already capped and scrubbed by the main-process permission boundary.
   $('#confirmWhat').replaceChildren((VERB[req.action] || String(req.action)) + ' ', el('b', null, leave ? target : '“' + target + '”'));
+  if (req.question) $('#confirmWhat').textContent = sentence(String(req.question));
   $('#confirmWhy').textContent = req.reason ? sentence(String(req.reason)) : '';
   confirmEl.classList.toggle('leave', leave);
   confirmEl.hidden = false; showPanel(); confirmEl.focus();

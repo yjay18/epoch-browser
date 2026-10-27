@@ -82,7 +82,7 @@ const CONFIRM_TIMEOUT_MS = 60000; // unanswered agent:confirm counts as "no"
 const MAX_STR = 4000;
 const PROMPT_TIMEOUT_MS = 60000;  // unanswered prompt:ask counts as its safe choice
 // cards the chat (and lab) page shows too and may answer: lab consent, "Work in background tabs?", "Keep these tabs"
-const MIRRORED = kind => kind.startsWith('lab') || kind === 'background' || kind === 'ghosts';
+const MIRRORED = kind => kind.startsWith('lab') || kind === 'background' || kind === 'ghosts' || kind === 'action';
 const CODES = new Set(['forbidden', 'bad-input', 'command', 'blocked-url', 'no-tab', 'no-home', 'unknown-command',
   'timeout', 'no-key', 'busy', 'api', 'refused', 'step-limit', 'unknown-id', 'internal', 'stopped', 'no-keychain', 'key-in-text',
   'no-page', 'no-model', 'cancelled', 'not-found',
@@ -259,7 +259,7 @@ function createWindow(P, { fill, body } = {}) {
     onFullscreenEnd: () => endPageFs(W),
     // autofill watches for sign-in forms; takeover's See mode records navigations and re-injects its recorder (17.6.6)
     onNavigated: (id, url) => { navExtras.onNavigated(id, url, P); autofill.onNavigated(id, url, P); takeover.onNavigated(id, url, P); },
-    onInput: (id, i) => takeover.onOwnerInput(id, i, P), // the owner's click, scroll or typing in an agent's visible tab pauses it
+    onInput: (id, i) => takeover.onOwnerInput(id, i, P), // only native clicks/keys in the task's visible page pause it
     onHomeReady: id => startPage.apply(P, id),
     onSpaceChange: (from, to) => pluginHost.startTransition(P, from, to),
     onDashboard: (from, to) => pluginHost.startTransition(P, from, to), // 17.8.3: the profile's start-page prefs on every home load
@@ -438,7 +438,7 @@ function pageFullscreen(W, id, on) {
   if (on) {
     if (!m.setFullscreen(id)) { const wc = m.wcOf(id); if (wc) wc.executeJavaScriptInIsolatedWorld(FS_WORLD, [{ code: FS_EXIT }]).catch(() => {}); return; } // not on screen: never
     if (!(W.fsTarget ?? W.winFs)) { W.fsOwned = true; setWinFs(W, true); } // left again when the page leaves, unless the owner was in full screen already
-    try { takeover.pauseTab(id, P); } catch {} // nothing drives a page the owner watches full screen: an agent working there pauses, as for their own input
+    // Full-screen requests may come from the page or the agent; only the native page input hook starts an owner pause.
     try { pip.fullscreen(P, id); } catch {}    // the page's own video comes back from picture in picture
   } else {
     if (m.fullscreenId() !== id) return;
@@ -536,6 +536,9 @@ function notify({ title, body } = {}) {
   catch (e) { process.stderr.write(`notify failed: ${e.message}\n`); }
 }
 
+let notificationFixture = null;
+const testNotification = () => SMOKE || SHOT ? notificationFixture : require('electron').Notification;
+
 /**
  * Every handler: the sender's profile first (17.3.2): none, or locked and not unlocked -> forbidden. The from-check then
  * runs against THAT profile's window only: 'shell' = its bar; an internal kind = its tabs' (and dock's) main frame of that
@@ -588,10 +591,10 @@ function prompt(W, req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow } = {}) 
   return new Promise(resolve => {
     const id = 'p' + (++promptSeq);
     const onAbort = () => finish(req.safe);
-    let timer = null, started = false;
+    let timer = null, started = false, decision = null;
     function finish(choice) {
       if (!W.prompts.has(id)) return;
-      W.prompts.delete(id); clearTimeout(timer);
+      W.prompts.delete(id); clearTimeout(timer); decision?.close();
       if (signal) signal.removeEventListener('abort', onAbort);
       send(W, 'prompt:settled', { id, choice }); if(MIRRORED(req.kind)){sendTo(W,'chat','prompt:settled',{id,choice});sendTo(W,'lab','prompt:settled',{id,choice});}
       resolve(choice);
@@ -604,6 +607,10 @@ function prompt(W, req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow } = {}) 
       if (started) return;
       started = true;
       if (timeoutMs > 0) timer = setTimeout(onAbort, timeoutMs);
+      if (req.kind === 'action') decision = require('./agent-confirm').question({ win: W.win, Notification: testNotification(), body: req.text,
+        focus: () => { W.win.restore(); W.win.show(); W.win.focus(); focusShell(W, 'prompt'); },
+        settle: yes => finish(yes ? 'yes' : 'no'), timeoutMs: 0 });
+      if (req.kind === 'action' && W.win.isFocused()) W.shellView.webContents.focus();
       if (onShow) onShow();
     } });
     if (signal) { if (signal.aborted) return onAbort(); signal.addEventListener('abort', onAbort, { once: true }); }
@@ -690,13 +697,22 @@ async function agentCall(W, P, fn, args) {
   const runTab = agent.frontId(m); // the run stays bound to the tab active at the start (a split's page beside a Dot page), even if the user switches
   const confirm = req => new Promise(resolve => {
     const id = `${runId}:${++n}`;
-    const timer = setTimeout(() => { W.pending.delete(id); resolve(false); }, CONFIRM_TIMEOUT_MS);
-    W.pending.set(id, ok => { clearTimeout(timer); W.pending.delete(id); resolve(ok); });
+    let decision;
+    const finish = ok => {
+      W.pending.delete(id);
+      send(W, 'agent:confirm', { id, settled: true });
+      resolve(ok);
+    };
+    W.pending.set(id, ok => decision?.answer(ok));
     // asked while another tab (or space) is on screen: name the tab the answer is for
     const t = runTab !== m.activeId() && m.listAll().spaces[m.spaceOf(runTab)]?.tabs.find(x => x.id === runTab);
-    const where = t ? `in ${m.spaces.labelOf(t.space) || t.space} · ${String(t.title).slice(0, 60)} · ` : '';
+    const where = t ? `in ${m.spaces.labelOf(t.space) || t.space} · “${agent.safeLabel(t.title)}” · ` : '';
     endPageFs(W); // pass FS: never asked behind a page in full screen
-    send(W, 'agent:confirm', { id, runId, action: req.action, target: String(req.target ?? ''), reason: where + String(req.reason ?? '') });
+    send(W, 'agent:confirm', { id, runId, action: req.action, target: String(req.target ?? ''), reason: where + String(req.reason ?? ''), question: req.question });
+    if (W.win.isFocused()) W.shellView.webContents.focus();
+    decision = require('./agent-confirm').question({ win: W.win, Notification: testNotification(), body: req.question || 'Allow this action?',
+      focus: () => { W.win.restore(); W.win.show(); W.win.focus(); W.shellView.webContents.focus(); send(W, 'agent:confirm', { id, focus: true }); },
+      settle: finish, timeoutMs: CONFIRM_TIMEOUT_MS, signal: req.signal });
   });
   const page = m.pageFor(runTab);
   const ctrl = new AbortController();
@@ -1091,7 +1107,7 @@ app.on('before-quit', () => { quitting = true; }); // 27.3: each profile's windo
 app.on('window-all-closed', () => app.quit());
 
 // for e2e and shot; nothing else imports main.js
-module.exports = { prompt: (req, o) => prompt(fallbackW(), req, o), promptIn: (P, req, o) => prompt(Wof(P), req, o), notified,
+module.exports = { setTestNotification: value => { if (SMOKE || SHOT) notificationFixture = value; }, prompt: (req, o) => prompt(fallbackW(), req, o), promptIn: (P, req, o) => prompt(Wof(P), req, o), notified,
   importKeys: (P, file) => importFromFlag(Wof(P), file), importArg,
   windowOf: P => Wof(P), windowsOf, newWindow, firstWindow: () => first, dockView: () => { const W = fallbackW(); return W && W.dock; },
   dockOpen: () => { const W = fallbackW(); return !!W && W.dockOpen; },
