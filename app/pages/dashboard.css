@@ -1,8 +1,10 @@
+@font-face { font-family:Geist; src:url('fonts/Geist-Variable.woff2') format('woff2'); }
+@font-face { font-family:'Geist Mono'; src:url('fonts/GeistMono-Variable.woff2') format('woff2'); }
 :root {
   --bg:#09090a; --fg:#ecebe6; --muted:#8b8982; --soft:#5d5b56;
   --line:rgba(255,255,255,.08); --line-strong:rgba(255,255,255,.14);
   --panel:#151516; --accent:#ff6a2b; --hover:rgba(255,255,255,.05);
-  --radius:8px; --spacing:12px; --sans:system-ui,sans-serif; --mono:ui-monospace,monospace;
+  --radius:8px; --spacing:12px; --sans:Geist,system-ui,sans-serif; --mono:'Geist Mono',ui-monospace,monospace;
   --motion:150ms; color-scheme:dark;
 }
 * { box-sizing:border-box; }
@@ -63,16 +65,9 @@ th { font:10px var(--mono); color:var(--muted); font-weight:400; }
 .widget-controls button { padding:5px 7px; font-size:10px; }
 .widget-controls input { width:48px; padding:4px; }
 .widget-controls label { font:10px var(--mono); display:flex; gap:4px; align-items:center; }
-.edit-tools { display:flex; gap:12px; align-items:end; flex-wrap:wrap; padding:16px; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); margin-bottom:16px; }
-.edit-tools label { font:10px var(--mono); color:var(--muted); display:grid; gap:6px; }
-.editing .widget-card { border-style:dashed; border-color:var(--line-strong); }
 .widget-editor { flex:none; margin-top:10px; }
 .widget-editor summary { font:10px/1.6 var(--mono); color:var(--muted); cursor:pointer; }
 .widget-editor input,.widget-editor textarea { width:100%; margin-top:8px; }
-.widget-editor textarea { height:110px; resize:vertical; font:11px var(--mono); }
-.widget-resize { position:absolute; right:4px; bottom:4px; cursor:nwse-resize; padding:4px; border:0; background:transparent; color:var(--muted); }
-.widget-move { cursor:grab; touch-action:none; }
-.dragging { z-index:3; border-color:var(--accent)!important; }
 .empty { padding:56px 20px; text-align:center; color:var(--muted); font-size:13px; }
 #status { font:11px var(--mono); color:var(--accent); margin:0 0 12px; }
 #status:empty { display:none; }

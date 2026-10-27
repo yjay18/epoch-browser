@@ -416,7 +416,7 @@ async function worker(layer, code, files = []) {
     );
     const board = D.of(P).state.dashboards[0],
       draft = structuredClone(board);
-    draft.widgets[0].computed.digest = 'a'.repeat(64);
+    draft.widgets.find(w=>w.id===yes.widget.id).computed.digest = 'a'.repeat(64);
     throws(() => D.of(P).save(board.id, draft, D.of(P).state.revision), /approve/);
     const count = ran;
     WS._setDeps({ isOpen: () => false });
@@ -503,18 +503,51 @@ async function worker(layer, code, files = []) {
       const r = await direct.call('skill_call', {
         skill: 'dashboards',
         action: 'create_widget',
-        input: { spec: { type: 'stat', title: 'Direct kit', data: { value: 12, label: 'Rows' } } }
+        input: { spec: { type: 'stat', title: 'Direct kit', recipe:{urls:['https://example.test/'],instructions:'Read rows',shape:'{value:number,label:string}'}, data: { value: 12, label: 'Rows' } } }
       });
       check(r.ok && r.widget.data.value === 12, 'dashboard skill adds kit data without a nested model');
+      await reject(()=>direct.call('skill_call',{skill:'dashboards',action:'create_widget',input:{spec:{type:'stat',data:{value:999}}}}),/No data source/);
+      await reject(()=>direct.call('skill_call',{skill:'dashboards',action:'create_widget',input:{spec:{type:'note',data:{text:'Invented content'},source:{kind:'owner'}}}}),/do not invent/);
+      direct.state.goal='Move this widget to the top and make it wider';
+      direct.state.dashboardId=D.of(P).find(r.widget.id).dashboard.id;
+      const board=D.of(P).get(direct.state.dashboardId),others=structuredClone(board.widgets.filter(w=>w.id!==r.widget.id));
+      check(others.length>=3,'move regression has several other cards');
+      const edit=patch=>direct.call('skill_call',{skill:'dashboards',action:'edit_dashboard',input:{id:direct.state.dashboardId,revision:D.of(P).state.revision,patch}});
+      await edit({widgetId:r.widget.id,grid:{x:0,y:0,w:8,h:4}});
+      check(D.of(P).find(r.widget.id).widget.grid.y===0&&D.of(P).find(r.widget.id).widget.grid.w===8,'skill moves and resizes backed widget');
+      const moved=D.of(P).get(board.id).widgets;
+      check(others.filter(w=>w.grid.x<8&&w.grid.y<4).every(w=>moved.find(x=>x.id===w.id).grid.y>=4),'move pushes all colliding cards down');
+      check(moved.every((w,i)=>moved.slice(i+1).every(o=>w.grid.x>=o.grid.x+o.grid.w||o.grid.x>=w.grid.x+w.grid.w||w.grid.y>=o.grid.y+o.grid.h||o.grid.y>=w.grid.y+w.grid.h)),'multi-card move leaves no overlaps');
+      const tabs=require('../tabs'),ofBefore=tabs.of,prefsBefore=D.of(P).state.prefs;
+      tabs.of=()=>({currentSpace:()=> 'research'});
+      try{
+       D.of(P).configure({aiSchedule:360});direct.state.goal='Connect the widget to this source';
+       await direct.call('skill_call',{skill:'dashboards',action:'edit_dashboard',input:{id:board.slug,revision:D.of(P).state.revision,patch:{widgetId:r.widget.id,spec:{type:'stat',recipe:{urls:['https://example.test/'],instructions:'Read rows',shape:'{value:number}'}}}}});
+       const reconnected=D.of(P).find(r.widget.id).widget;
+       check(reconnected.space==='research'&&reconnected.schedule===360,'edit accepts attached slug and reconnects in current space with configured schedule');
+       await edit({widgetId:r.widget.id,spec:{type:'stat',recipe:reconnected.recipe,schedule:0}});
+       check(D.of(P).find(r.widget.id).widget.schedule===0,'edit preserves an explicit manual schedule');
+       await reject(()=>direct.call('skill_call',{skill:'dashboards',action:'edit_dashboard',input:{id:'personal',revision:D.of(P).state.revision,patch:{name:'Wrong'}}}),/attached dashboard only/);
+      }finally{tabs.of=ofBefore;D.of(P).configure({aiSchedule:prefsBefore.aiSchedule});}
+
+      await reject(()=>direct.call('skill_call',{skill:'dashboards',action:'edit_dashboard',input:{id:direct.state.dashboardId,revision:-1,patch:{name:'Stale'}}}),/changed/);
+      direct.state.goal='Rename this dashboard and change its background';
+      await edit({name:'Connected desk',background:'none'});
+      check(D.of(P).get(direct.state.dashboardId).name==='Connected desk'&&D.of(P).get(direct.state.dashboardId).background===null,'skill renames and changes background');
+      direct.state.goal='Remove the widget';await edit({widgetId:r.widget.id,remove:true});
+      check(!D.of(P).find(r.widget.id),'skill removes widget');D.of(P).undo();
+      check(!!D.of(P).find(r.widget.id),'Undo restores a skill removal');
+      direct.state.goal='Create a dashboard from my findings';
       const d = await direct.call('skill_call', {
         skill: 'dashboards',
         action: 'create_dashboard',
         input: {
           name: 'Direct findings',
-          widgets: [{ type: 'note', title: 'Findings', data: { text: 'Checked facts' } }]
+          widgets: [{ type: 'note', title: 'Findings', recipe:{urls:['https://example.test/'],instructions:'Summarize',shape:'{text:string}'}, data: { text: 'Checked facts' } }]
         }
       });
       check(d.ok && d.dashboard.widgets.length === 1, 'dashboard skill creates a checked board');
+      direct.state.goal='Create a widget';
       await reject(
         () =>
           direct.call('skill_call', {

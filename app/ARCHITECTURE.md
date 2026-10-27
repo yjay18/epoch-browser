@@ -2777,6 +2777,8 @@ Downloads, notification, install, commit or push is part of this pass.
 
 ## 20. Pass 5b
 
+> Dashboard editing and source rules below are superseded by section 29.
+
 This section replaces the old road-dashboard routing. `/work`, `/personal`, `/studio` and every saved `/<slug>`
 open profile-owned dashboards, from any tab, with the pass-5a transition. `/home` activates a start-page tab with a
 return transition. `/space <name>` remains the explicit browser-space operation. No new accelerators, dependencies,
@@ -2906,7 +2908,6 @@ No caller-supplied profile is consulted. Preloads expose named methods/events on
 | `dashboards:current` | dashboard | selected id and own state |
 | `dashboards:home` | shell | activate home and transition |
 | `dashboards:new` | shell, dashboard | named empty dashboard |
-| `dashboards:save` | dashboard | validated revision-checked draft |
 | `dashboards:undo` | dashboard, settings | previous configuration |
 | `dashboards:configure` | settings | checked profile defaults/pause all |
 | `dashboards:offer` | shell, chat | consume profile-bound offer, boolean Yes/No |
@@ -2971,6 +2972,8 @@ Escape cleanup, including a result arriving after cancellation. These are Node r
 or screenshot proof. The main session must rerun native e2e and screenshots on this tree.
 
 ## 21. Pass 5c
+
+> Dashboard editing and source rules below are superseded by section 29.
 
 Pass 5c adds on-demand skills, a profile-local lab, Files and computed kit widgets. The protected repository-root
 `road.html`, `cars/`, `gallery.html` and `index.html` are unchanged. No new shortcut, commit, push, real AI call,
@@ -4644,3 +4647,29 @@ adopted as a tab (as a surfaced ghost is in tests) so its document really leaves
 `shot.js` adds `83-page-fullscreen`, `84-window-fullscreen`, `85-window-fullscreen-bar` after the tab pass's scenes
 (90 PNGs); `shoot` leaves out a hidden bar. Not verifiable here: real macOS full screen, its animation and menu-bar
 strip over the bar.
+
+## 29. Dashboards are edited by chat only
+
+This section supersedes the manual dashboard editor and older source descriptions in sections 20 and 21.
+“Change with chat” opens the chat panel with the selected dashboard attached. Chat can add, remove, move,
+resize and rename widgets, rename the dashboard, or change its background. There is no draft editor, pointer
+move/resize UI, or renderer save IPC. Revision checks prevent stale edits; layout pushes other cards down
+until none overlap. Undo, checklist/timer controls and schedule/alert controls remain on the dashboard.
+
+Every new or reconnected widget needs a validated source: `live` (clock, timer, countdown or weather), `dot`
+(history, bookmarks, downloads, spend or open tabs in the current space), `owner` (explicit note/checklist
+content), `recipe` (start URLs, extraction instructions, output shape, space and schedule), `watch` (a checked
+page locator), or `computed` (an approved Lab script). Chat cannot bypass approved watch/Lab flows.
+Owner content must match the owner's normalised words with whole-word boundaries and at least three letters
+or digits per item. Recipes require non-empty instructions, shape and start URLs. No fabricated fallback data.
+
+Legacy unbacked widgets and incomplete recipes load without invalidating the store and display
+“No data source · Ask chat to connect one”. Only source-less legacy clocks, timers and countdowns acquire a
+live source automatically. Starter dashboards contain local time, weather, recent history, bookmarks and
+profile spend. Source snapshots are computed only for the displayed dashboard and do not replace saved
+definitions. Incognito history and open-tabs cards are empty and never read the parent profile's browsing.
+
+Chat attachments use canonical dashboard ids, accepting a matching slug during edits. Recipes created or
+reconnected by chat use the current space and the configured default schedule unless specified. Deleted
+attachments are cleared in the store and page so conversation can continue. Adopting an address-bar chat
+replaces the panel's attachment with that chat's own attachment, including an empty one.

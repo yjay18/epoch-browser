@@ -800,6 +800,17 @@ function registerIpc() {
   // pass 4 (16.9): /chat and the bar's chat icon open the side panel beside the page; its "expand" (chat:expand) opens
   // the full dot://chat tab, which then replaces the panel.
   handle('chat:open', (_p, meta) => ({ ok: true, open: setDock(Wof(meta.profile), true) }));
+  handle('dashboard:chat', async ({id}, {profile}) => {
+    if(typeof id!=='string'||id.length>80)return BAD;
+    const d = require('./dashboards').of(profile).get(id);
+    if (!d) return {ok:false,error:'not-found'};
+    const W = Wof(profile);
+    setDock(W, true);
+    const wc = W.dock.webContents;
+    if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve));
+    wc.send('chat:update', {kind:'dashboard-context',id:d.id,name:d.name});
+    return {ok:true};
+  }, ['dashboard']);
   handle('chat:bar', async ({text},{profile}) => {
     if(typeof text!=='string'||!text.trim()||text.length>16000)return BAD;
     const W=Wof(profile);

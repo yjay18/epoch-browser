@@ -85,15 +85,20 @@ Architecture section 21 gives the complete contract, changed-file map and native
 
 `/work`, `/personal` and `/studio` are saved dashboards for this profile. `/home` returns to the start page.
 `/dash new Reading desk` creates an empty dashboard; `/reading-desk` opens it from any tab. Dashboard commands always
-appear in the `/` menu. **Edit dashboard** adds kit widgets, renames the dashboard and chooses its background plugin.
-Drag a move grip or the lower-right resize handle to snap to the 12-column grid. Direction buttons and width/height
-fields provide the same controls with the keyboard. **Done · save** persists the draft; **Undo** restores a prior
-configuration (up to ten). Conflicting edits are refused so a stale draft cannot replace a newer refresh.
+appear in the `/` menu. **Change with chat** opens the side panel with this dashboard attached. Ask to add,
+remove, move or resize widgets, rename the dashboard or change its background. **Undo** restores a prior
+configuration (up to ten). Revision checks prevent a stale edit replacing a newer refresh.
+
+Every widget needs a real source: an AI recipe, a `/watch` selection, an approved Lab script, Dot's history,
+bookmarks, downloads, spend or tabs, a live clock/timer/countdown/weather source, or note text/checklist items you
+give explicitly. Chat asks for a source instead of inventing figures. Existing unbacked widgets stay saved and
+show **No data source · Ask chat to connect one**. New starter dashboards use the local clock, configured weather,
+recent history, bookmarks and today's profile spend.
 
 The kit includes stat with a last-value delta, SVG line/bar/sparkline charts, tables, lists, feeds, safe Markdown
-notes, checklists, timers/countdowns, multi-zone clocks, bookmark links, images, watches and AI summaries. All use
-the active theme tokens. **Edit content** accepts each widget's bounded JSON data. Generated executable artifacts are
-reserved for a future custom slot in the existing plugin sandbox.
+notes, checklists, timers/countdowns, multi-zone clocks, weather, bookmark links, images, watches and AI summaries.
+All use the active theme tokens. Recipes show no figures until a successful refresh. Generated executable artifacts
+are reserved for a future custom slot in the existing plugin sandbox.
 
 On a web page, `/watch optional note` highlights the element under the pointer. Click a value; Esc cancels.
 Passwords, one-time codes, payment fields and sensitive containers are refused. Dot saves CSS, stable attributes,
@@ -127,7 +132,7 @@ their spelling. Settings and panels omit introductory prose; short hints remain 
 import approval and actions that affect saved data.
 
 Widget content can scroll while its actions stay visible. Minimum card heights and grid packing prevent controls
-from being cut off or cards from overlapping. Edit and view modes use the same grid. The dark/light kit screenshots
+from being cut off or cards from overlapping. Chat edits use a 12-column grid. The dark/light kit screenshots
 capture the full scrollable dashboard at the stated viewport width, with every control present.
 
 ## Run it

@@ -462,6 +462,9 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const d=store.create('Daily rhythm'),now=Date.now();store.save(d.id,{...d,background:null},store.state.revision);
     for(const [i,type]of K.TYPES.entries()){
       let data=K.defaults(type);const extras={};
+      if(['clock','timer','countdown','weather'].includes(type))extras.source={kind:'live',data:type};
+      else if(['note','checklist'].includes(type))extras.source={kind:'owner'};
+      else if(type!=='watch'){extras.recipe={urls:[url],instructions:'Read screenshot fixture '+type,shape:'Kit '+type+' data'};extras.schedule=0;extras.runtime={hasValue:true,status:'idle',checkedAt:now};}
       if(type==='stat')data={value:128,label:'Saved ideas',previous:116};
       if(type==='chart')data={style:'bar',values:[4,7,5,8,6,10,9],labels:[]};
       if(type==='table')data={columns:['Project','State'],rows:[['Dot','Building'],['Studio','Ready']]};
@@ -476,10 +479,12 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
     let tab;
     try{
-      const r=D.open(profile,d.id);tab=r.tabId;const wc=tabs.wcOf(tab),B=js=>wc.executeJavaScript(js);await until('dashboard kit',()=>!wc.isLoading()&&B(`document.querySelectorAll('.widget-card').length===14`));host.endTransition(profile);
+      const r=D.open(profile,d.id);tab=r.tabId;const wc=tabs.wcOf(tab),B=js=>wc.executeJavaScript(js);await until('dashboard kit',()=>!wc.isLoading()&&B(`document.querySelectorAll('.widget-card').length===15`));host.endTransition(profile);
       await fit(wc,tabs.viewOf(tab).getBounds());
       for(const [theme,name]of [['dot-dark','38-dashboard-dark'],['dot-light','39-dashboard-light']]){looks.configure({theme});await until('dashboard theme',()=>B(`document.documentElement.dataset.dotTheme===${JSON.stringify(theme)}`));await sleep(SETTLE_MS);await shoot(p+name,[],{fullPage:true});}
-      looks.configure({theme:'dot-dark'});await B(`document.getElementById('edit').click();draft.widgets=draft.widgets.slice(0,3);draft.widgets.forEach((w,i)=>w.grid={x:i*4,y:0,w:4,h:4});render();true`);await sleep(SETTLE_MS);await shoot(p+'40-dashboard-edit');await B(`document.getElementById('cancel').click();true`);
+      looks.configure({theme:'dot-dark'});await B(`document.getElementById('changeChat').click();true`);
+      await until('dashboard chat attachment',()=>dockView()?.getVisible()&&dockView().webContents.executeJavaScript(`document.getElementById('dashboardContext').textContent==='Dashboard · Daily rhythm'`));
+      await fit(dockView().webContents,dockView().getBounds());await fit(wc,tabs.viewOf(tab).getBounds());await sleep(SETTLE_MS);await shoot(p+'40-dashboard-chat',[dockView()]);await unfit(dockView().webContents);setDock(false);await fit(wc,tabs.viewOf(tab).getBounds());
       const watched=store.get(d.id).widgets.find(w=>w.watch);store.update(watched.id,w=>{w.watch.status='lost';w.grid.h=4;});await B(`load()`);await B(`document.querySelector('[data-type="watch"]').scrollIntoView({block:'center'});true`);await sleep(SETTLE_MS);await shoot(p+'42-watch-lost');await unfit(wc);
       tabs.activate(web);const webWC=tabs.wcOf(web);await WS.pick(profile,'Keep an eye on this');await fit(webWC,tabs.viewOf(web).getBounds());const at=await webWC.executeJavaScript(`(()=>{const r=document.querySelector('h1').getBoundingClientRect();return{x:Math.round(r.x+20),y:Math.round(r.y+10)}})()`);webWC.sendInputEvent({type:'mouseMove',...at});await sleep(SETTLE_MS);await shoot(p+'41-watch-picker');WS.close(profile);await unfit(webWC);
       const offer=D.offer(profile,'compare my findings','A comparison of useful things. '.repeat(8));await S(`agentQ.textContent='Compare the findings';agentLog.replaceChildren();agentOut.replaceChildren(dashboardOfferCard(${JSON.stringify(offer)}));showPanel();true`);await sleep(SETTLE_MS);await shoot(p+'43-dashboard-offer');await S(`closePanel();true`);
@@ -583,9 +588,9 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       store.configure({ background: 'hk-street', transitions: { default: 'hk-street', random: [], pairs: {} } });
       await SI.refresh(profile);
       const work = D.of(profile).get('work');
-      if (!work.widgets.length) for (const w of [{ type: 'note', title: 'This week', data: { text: '**Ship the street.** Start page, transition, weather.\n\n- Review frames\n- Write section 24' }, grid: { x: 0, y: 0, w: 6, h: 4 } },
-        { type: 'checklist', title: 'Today', data: { items: [{ text: 'Morning pages', done: true }, { text: 'Design review', done: false }] }, grid: { x: 6, y: 0, w: 3, h: 4 } },
-        { type: 'clock', title: 'Clocks', data: { zones: ['Europe/Lisbon', 'Asia/Hong_Kong'] }, grid: { x: 9, y: 0, w: 3, h: 4 } }]) D.of(profile).add(work.id, w);
+      if (!work.widgets.length) for (const w of [{ type: 'note', source:{kind:'owner'}, title: 'This week', data: { text: '**Ship the street.** Start page, transition, weather.\n\n- Review frames\n- Write section 24' }, grid: { x: 0, y: 0, w: 6, h: 4 } },
+        { type: 'checklist', source:{kind:'owner'}, title: 'Today', data: { items: [{ text: 'Morning pages', done: true }, { text: 'Design review', done: false }] }, grid: { x: 6, y: 0, w: 3, h: 4 } },
+        { type: 'clock', source:{kind:'live',data:'clock'}, title: 'Clocks', data: { zones: ['Europe/Lisbon', 'Asia/Hong_Kong'] }, grid: { x: 9, y: 0, w: 3, h: 4 } }]) D.of(profile).add(work.id, w);
       const home = tabs.homeTab({ create: true }); tabs.activate(home);
       const hwc = () => tabs.wcOf(home), H = js => hwc().executeJavaScript(js);
       await until('the street', async () => hwc().getURL().startsWith('dot-plugin://hk-street/') && await H('!!(window.hkStreet && hkStreet.ready) && hkStreet.state().signs["info:weather"] !== "—"'), 20000);

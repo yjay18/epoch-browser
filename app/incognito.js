@@ -8,7 +8,7 @@ const path = require('node:path');
 
 /** Refused in an incognito window unless the owner turned AI on for it. An entry ending in ':' is a prefix. */
 const AI_CHANNELS = Object.freeze(['agent:', 'chat:', 'ghosts:', 'takeover:', 'widget:generate',
-  'widget:refresh', 'widget:estimate', 'dashboard:generate', 'watch:', 'dashboards:offer', 'ai:refresh-models', 'commands:result']);
+  'widget:refresh', 'widget:estimate', 'dashboard:generate', 'dashboard:chat', 'watch:', 'dashboards:offer', 'ai:refresh-models', 'commands:result']);
 /**
  * Always refused in an incognito window: each would write outside the window's memory (bookmarks excepted, 25.4).
  * looks:change is here, not with AI: its edit lands in the parent profile's saved look.
@@ -161,7 +161,7 @@ if (require.main === module) {
   // every channel any module registers is either gated or known to stay inside the window (a new channel must be placed)
   const ALLOWED = new Set(('ai:mode ai:models ai:providers ai:set-model bar:mode blocker:status blocker:toggle-site blocker:update ' +
     'bookmarks:add bookmarks:list bookmarks:remove bookmarks:toggle dashboard:link dashboards:configure dashboards:current ' +
-    'dashboards:home dashboards:list dashboards:new dashboards:open dashboards:save dashboards:undo downloads:cancel ' +
+    'dashboards:home dashboards:list dashboards:new dashboards:open dashboards:undo downloads:cancel ' +
     'downloads:list downloads:open downloads:reveal find:start find:stop history:search home:command home:state ' +
     'incognito:open incognito:set-ai incognito:state keys:status looks:get nav:back nav:forward nav:go nav:reload omni:suggest ' +
     'permissions:list permissions:revoke pip:toggle plugins:list plugins:read print:pdf print:print profiles:list profiles:open ' +
