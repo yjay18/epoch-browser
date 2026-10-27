@@ -499,6 +499,7 @@ async function worker(layer, code, files = []) {
     D.open = (_P, id) => ({ ok: true, dashboard: D.of(_P).get(id) });
     try {
       const direct = skills.session(P, { goal: 'Create a widget and a dashboard from my findings' });
+      Object.assign(direct.state,{dashboardId:D.of(P).state.dashboards[0].id,ownerMessage:'Create a widget and a dashboard from my findings'});
       await direct.call('use_skill', { name: 'dashboards' });
       const r = await direct.call('skill_call', {
         skill: 'dashboards',

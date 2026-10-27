@@ -177,7 +177,7 @@ function toChat(system, messages, withReasoning = false) {
       for (const b of blocks) {
         if (b.type === 'tool_result') out.push({ role: 'tool', tool_call_id: b.tool_use_id, content: (b.is_error ? 'error: ' : '') + flat(b.content) });
       }
-      const pics = imageParts(blocks); // the hand-back's before/after pictures (17.6.7)
+      const pics = imageParts([...blocks,...blocks.filter(b=>b.type==='tool_result'&&Array.isArray(b.content)).flatMap(b=>b.content)]); // the hand-back's before/after pictures (17.6.7)
       if (pics.length) out.push({ role: 'user', content: [...(text ? [{ type: 'text', text }] : []), ...pics] });
       else if (text) out.push({ role: 'user', content: text });
     }

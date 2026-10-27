@@ -6,17 +6,19 @@ class Element {
  constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.dataset={};this.style={};this.value='';this.disabled=false;this.classes=new Set();this.classList={add:c=>this.classes.add(c),toggle:(c,on)=>on?this.classes.add(c):this.classes.delete(c)};}
  append(...xs){this.children.push(...xs);} replaceChildren(...xs){this.children=xs;this.text='';}
  setAttribute(k,v){this.attrs[k]=String(v);} set textContent(v){this.text=String(v);this.children=[];} get textContent(){return (this.text||'')+this.children.map(x=>typeof x==='string'?x:x.textContent).join('');}
- querySelectorAll(){return [];} addEventListener(){} checkValidity(){return true;}
+ getAttribute(k){return this.attrs[k]??null;}
+ querySelectorAll(selector){const matches=n=>selector==='svg[aria-label],img'?n.tagName==='svg'&&n.attrs['aria-label']!==undefined||n.tagName==='img':['h2','img'].includes(selector)?n.tagName===selector:selector.startsWith('.')?n.className?.split(' ').includes(selector.slice(1)):false;return this.children.filter(n=>typeof n==='object').flatMap(n=>[...(matches(n)?[n]:[]),...n.querySelectorAll(selector)]);}
+ querySelector(selector){return this.querySelectorAll(selector)[0]||null;} addEventListener(){} checkValidity(){return true;}
 }
 const walk=n=>[n,...n.children.flatMap(c=>typeof c==='object'?walk(c):[])];
 const flush=()=>new Promise(setImmediate);
 (async()=>{
  const html=fs.readFileSync(path.join(__dirname,'../pages/dashboard.html'),'utf8'),nodes=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(([,id])=>[id,new Element('div')]));
  const baseline={ok:true,id:'desk',revision:1,undo:0,backgroundId:'',dashboards:[{id:'desk',slug:'desk',name:'Desk',background:'',widgets:[]}]};let saved=structuredClone(baseline),attached;const events={};
- const api={current:async()=>structuredClone(saved),on:(e,f)=>events[e]=f,chat:async id=>{attached=id;return {ok:true};},
+ const api={estimate:async()=>({ok:true,monthly:0}),current:async()=>structuredClone(saved),on:(e,f)=>events[e]=f,chat:async id=>{attached=id;return {ok:true};},
   undo:async()=>{saved={...structuredClone(baseline),revision:3};return structuredClone(saved);}};
- const document={body:new Element('body'),getElementById:id=>nodes.get(id),createElement:t=>new Element(t),createTextNode:t=>{const n=new Element('#text');n.textContent=t;return n;},createElementNS:(_ns,t)=>new Element(t),querySelectorAll:()=>[]};
- const context=vm.createContext({window:{dotDashboard:api,DotWidgets:K,DotCopy:copy},document,crypto:require('node:crypto'),setInterval(){},getComputedStyle:()=>({gridAutoRows:'56px',rowGap:'12px'})});
+ const document={body:new Element('body'),getElementById:id=>nodes.get(id),createElement:t=>new Element(t),createTextNode:t=>{const n=new Element('#text');n.textContent=t;return n;},createElementNS:(_ns,t)=>new Element(t),querySelectorAll:()=>[],addEventListener(){}};
+ const context=vm.createContext({window:{dotDashboard:api,DotWidgets:K,DotCopy:copy,spendWords:require('../pages/spend-words'),addEventListener(){}},document,crypto:require('node:crypto'),setInterval(){},getComputedStyle:()=>({gridAutoRows:'56px',rowGap:'12px'})});
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../pages/dashboard.js'),'utf8'),context);await flush();assert.equal(nodes.get('dashName').textContent,'Desk');
  assert.ok(!/id="(?:edit|add|kit|editTools|rename|background|cancel)"/.test(html),'no manual edit controls');
  assert.ok(!/pointerdown|function drag|function editor/.test(fs.readFileSync(path.join(__dirname,'../pages/dashboard.js'),'utf8')));
@@ -25,6 +27,31 @@ const flush=()=>new Promise(setImmediate);
  saved={...saved,revision:2,undo:1,dashboards:[{...saved.dashboards[0],name:'Renamed',widgets:[legacy]}]};events['dashboards:update']();await flush();
  assert.equal(nodes.get('dashName').textContent,'Renamed');assert.equal(nodes.get('undo').disabled,false);
  assert.ok(nodes.get('widgetGrid').textContent.includes('No data source · Ask chat to connect one'));assert.ok(!nodes.get('widgetGrid').textContent.includes('987654'));
+ const legacyReport=context.window.inspectDashboard(saved,'desk');
+ assert.deepEqual(JSON.parse(JSON.stringify(legacyReport)),{id:'desk',revision:2,widgets:[{id:'legacy',kind:'stat',title:'Old count',state:'no source',text:'No data source · Ask chat to connect one'}]});
+ const reportWidgets=[
+  {id:'clock',type:'clock',title:'Lisbon',data:K.data('clock',{zones:['Lisbon']}),source:{kind:'live',data:'clock'}},
+  {id:'local',type:'clock',title:'Local',data:K.data('clock',{zones:[]}),source:{kind:'live',data:'clock'}},
+  {id:'until',type:'time-until',title:'Work ends',data:{until:'17:30',from:'09:00'},source:{kind:'live',data:'time-until'}},
+  {id:'empty',type:'list',data:{items:[]},source:{kind:'dot',data:'history'}},
+  {id:'error',type:'stat',data:{value:123},recipe:{},runtime:{error:'Fetch failed'}},
+  {id:'long',type:'note',data:{text:'Long text '.repeat(80)},source:{kind:'owner'}},
+  {id:'broken',type:'stat',data:{value:123},source:{kind:'bad'}},
+  {id:'image',type:'image',data:{url:'https://example.test/photo.png',alt:'Photo'},recipe:{},runtime:{hasValue:true}}
+ ].map(w=>({...w,grid:{x:0,y:0,w:4,h:3}}));
+ const snapshot={...saved,dashboards:[{...saved.dashboards[0],widgets:reportWidgets}]};
+ const reported=context.window.inspectDashboard(snapshot,'desk').widgets;
+ assert.deepEqual(Array.from(reported,r=>r.state),['showing','showing','showing','empty','error','showing','error','empty']);
+ assert.ok(reported[0].text.includes('Lisbon'));assert.ok(reported[1].text.includes('Local time'));
+ assert.ok(!reported[4].text.includes('123'));assert.equal(reported[5].text.length,200);
+ assert.ok(walk(nodes.get('widgetGrid')).some(n=>n.tagName==='progress'&&n.attrs['aria-label']==='Work day progress'));
+ const picture=nodes.get('widgetGrid').children[7].querySelector('img');picture.complete=true;picture.naturalWidth=100;
+ assert.equal(vm.runInContext('report().widgets[7].state',context),'showing');picture.naturalWidth=0;
+ assert.equal(vm.runInContext('report().widgets[7].state',context),'error');
+ // Mutating the mounted DOM changes the report without any configuration change.
+ const firstBody=nodes.get('widgetGrid').children[0].querySelector('.widget-content');firstBody.textContent='Rendered proof';
+ assert.equal(vm.runInContext('report().widgets[0].text',context),'Rendered proof');
+ context.window.inspectDashboard(saved,'desk');
  await nodes.get('undo').onclick();assert.equal(nodes.get('dashName').textContent,'Desk');assert.equal(nodes.get('widgetGrid').children.length,0,'Undo response renders immediately');
  for(const type of ['timer','countdown']){const view=K.render({type,source:{kind:'live',data:type},data:K.defaults(type)},document),action=walk(view).find(n=>n.tagName==='button');assert.equal(action.textContent,'Start');assert.ok(view.children.some(n=>n.className==='widget-actions'&&n.children.includes(action)),'timer control stays outside scrollable content');}
  const watch={type:'watch',data:{value:'€12'},watch:{status:'lost',history:[]}},view=K.render(watch,document);assert.deepEqual(walk(view).filter(n=>n.tagName==='button').map(n=>n.textContent),['Check now','Re-find with AI','Pick again']);

@@ -185,6 +185,17 @@ async function httpError(res, sel, key) {
   return fail('api', `API error ${res.status}${detail ? ': ' + detail : ''}`);
 }
 
+// Dashboard pictures are current-turn evidence; keep text reports in history without retaining screenshots.
+const textWire = messages => messages.map(m=>({...m,content:Array.isArray(m.content)?m.content.map(b=>b.type==='tool_result'&&Array.isArray(b.content)?{...b,content:b.content.filter(x=>x.type!=='image')}:b):m.content}));
+const wireTokens = messages => estTokens(JSON.stringify(textWire(messages))) + messages.reduce((n,m)=>n+(Array.isArray(m.content)?m.content.reduce((n,b)=>n+(b.type==='tool_result'&&Array.isArray(b.content)?b.content.filter(x=>x.type==='image').length:0),0):0),0)*1600;
+// Pictures stay image blocks, never base64 inside JSON. Recheck capability at the wire boundary.
+function toolContent(result,model){
+ if(typeof result==='string')return result;
+ const {images,...text}=result;
+ const blocks=[{type:'text',text:JSON.stringify(text)}];
+ if(require('./providers').acceptsImages({model}))for(const im of images||[])blocks.push({type:'image',source:{type:'base64',media_type:im.mime,data:im.data}});
+ return blocks.length>1?blocks:blocks[0].text;
+}
 /**
  * One streamed call. onText(delta) may return a promise (the cap gate pauses reading); returning false stops the stream.
  * @returns {Promise<{ inTokens:number|null, outTokens:number|null, stop:string }>}
@@ -203,6 +214,7 @@ async function stream({ sel, key, system, messages, signal, onText, session, loo
   // with it: sent back only after the model asked, then remembered for that endpoint + model
   const echoKey = url + '\n' + sel.model;
   let echo = ECHO_REASONING.has(echoKey);
+  if(!require('./providers').acceptsImages({model:sel.model}))messages=textWire(messages);
   const wireOf = () => anth ? messages.map(({reasoning,...m})=>m) : require('./agent').toChat('',messages.map(m=>echo&&m.role==='assistant'?{...m,content:[{type:'reasoning',text:m.reasoning||''},...(typeof m.content==='string'?[{type:'text',text:m.content}]:m.content)]}:m),echo);
   const body = anth ? { model: sel.model, max_tokens: MAX_TOKENS, system, messages: wireOf(), stream: true }
     : { model: sel.model, messages: [{ role: 'system', content: system }, ...wireOf()], stream: true, stream_options: { include_usage: true } };
@@ -659,6 +671,7 @@ function create(c = {}) {
       if (/^\/lab\s/i.test(text)) chat.lab = true;
       Object.assign(skills.state, {
         goal: text,
+        ownerMessage:text,model:sel.model,
         dashboardId:dashboard?.id,
         ownerContent:chat.messages.filter(m=>m.role==='user').map(m=>m.text).join('\n')+'\n'+text,
         lab: chat.lab === true,
@@ -713,7 +726,7 @@ function create(c = {}) {
       let estIn =
         estTokens(chatSystem) +
         estTokens(JSON.stringify(require('./skills').TOOLS)) +
-        estTokens(JSON.stringify(wire));
+        wireTokens(wire);
       const gate = async () => {
         if (sel.local) return true; // only this machine costs nothing for sure: a "free" model can still bill, so its replies are capped too
         const q = {
@@ -805,7 +818,7 @@ function create(c = {}) {
         estIn =
           estTokens(chatSystem) +
           estTokens(JSON.stringify(require('./skills').TOOLS)) +
-          estTokens(JSON.stringify(wire));
+          wireTokens(wire);
         if (!(await gate())) break;
         called = true;
         let turnText = '';
@@ -913,8 +926,10 @@ function create(c = {}) {
                     /\b(?:don.t|do not|never)\s+(?:create|make|add|build)\b/i.test(text)
                   )
                     throw new Error('ask to create a widget first');
+                  if(!dashboard)throw new Error('attach a dashboard with Change with chat first');
                   content = await require('./widget-service').generateWidget(prof, call.input.request,{dashboardId:dashboard?.id});
                   if (!content.ok) throw new Error(content.message || content.error);
+                  Object.assign(content,await require('./dashboards').inspect(prof,dashboard.id,{model:sel.model}));
                 } else
                   content = await skills.call('skill_call', { skill, action: call.name, input: call.input });
               } else
@@ -934,7 +949,7 @@ function create(c = {}) {
           results.push({
             type: 'tool_result',
             tool_use_id: call.id,
-            content: typeof content === 'string' ? content : JSON.stringify(content),
+            content: toolContent(content,sel.model),
             ...(is_error ? { is_error: true } : {})
           });
         }
@@ -951,9 +966,9 @@ function create(c = {}) {
           reply.text += (reply.text ? '\n' : '') + status;
           lastTurnText = status;
           emit('chat:delta', { chatId: chat.id, messageId: reply.id, text: '\n' + status });
-          break;
+          if(bad||t.name==='change_look')break; // a widget's report/picture must reach the model before it finishes
         }
-        if (JSON.stringify(wire).length > HISTORY_CHARS) {
+        if (JSON.stringify(textWire(wire)).length > HISTORY_CHARS) {
           error = fail('step-limit', 'Chat context is full. Start a new chat.');
           break;
         }
@@ -975,7 +990,7 @@ function create(c = {}) {
         const tail = wire.slice(wireStart);
         if (!error && !paused)
           tail.push({ role: 'assistant', content: res.tools?.length ? 'Stopped.' : lastTurnText || 'Done' });
-        reply.wire = tail;
+        reply.wire = textWire(tail);
       }
       if (prof && !error && !paused && !ctrl.signal.aborted) {
         const offer = require('./dashboards').offer(prof, text, reply.text);
@@ -1015,6 +1030,7 @@ function create(c = {}) {
         : { ok: false, error: 'internal', message: short(e && e.message, 200) };
     } finally {
       if (skills) {
+        delete skills.state.ownerMessage;
         chat.lab = skills.state.lab === true;
         emit('chat:update', { kind: 'lab', chatId: chat.id, lab: chat.lab });
       }
@@ -1157,7 +1173,7 @@ const legacy = () => { const P = profiles.fallback(); return P ? of(P) : (loose 
 const load = () => legacy().load();     // deprecated (pass 4.5)
 const list = q => legacy().list(q);     // deprecated (pass 4.5)
 
-module.exports = { of, create, RETENTIONS, windowMs, purge, parseRefs, sse, toWire, register, _setDeps,
+module.exports = { toolContent,textWire,wireTokens, of, create, RETENTIONS, windowMs, purge, parseRefs, sse, toWire, register, _setDeps,
   load, list }; // the last two: deprecated (pass 4.5)
 
 // ---------------------------------------------------------------------------------------------

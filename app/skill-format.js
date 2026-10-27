@@ -16,6 +16,7 @@ const APIS = Object.freeze([
   'dashboards.list',
   'dashboards.create',
   'dashboards.edit',
+  'dashboards.inspect',
   'create_widget',
   'watch.list',
   'watch.refresh',

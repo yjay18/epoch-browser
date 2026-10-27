@@ -68,7 +68,7 @@ doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
  for(const t of K.TYPES){const w=require('./widget-fixtures')(t);const node=K.render(w,doc);check(node instanceof Element,'renders '+t);}
  const note=K.render({type:'note',source:{kind:'owner'},data:{text:'<img src=x onerror=steal()> **bold** [bad](javascript:evil())'}},doc);check(!note.children.some(n=>n.tagName==='img'),'markdown never parses raw HTML');check(note.textContent.includes('<img'),'HTML displayed as text');
  for(const bad of ['javascript:alert(1)','file:///etc/passwd','https://user:password@example.com/'])a.throws(()=>K.url(bad));
- for(const bad of [NaN,Infinity,'2'])a.throws(()=>K.data('chart',{values:[bad]}));a.throws(()=>K.data('clock',{zones:['Not/AZone']}));a.throws(()=>K.interval(14));a.throws(()=>D.prefs({watchInterval:0}));
+ for(const bad of [NaN,Infinity,'2'])a.throws(()=>K.data('chart',{values:[bad]}));check(K.data('clock',{zones:['Not/AZone']}).zones[0]===K.localZone(),'invalid zone falls back to local time');a.throws(()=>K.interval(14));a.throws(()=>D.prefs({watchInterval:0}));
  a.throws(()=>s.create('home'));a.throws(()=>s.create('settings'));a.throws(()=>D.fullWidget({id:'x',type:'script',data:{}}));
  const d=s.create('Reading room');check(d.slug==='reading-room','slug command');check(!D.of(Q).get(d.id),'profile isolation');
  let w=s.add(d.id,{type:'stat',title:'Count',schedule:0,recipe:{urls:['https://example.test/'],instructions:'Read count',shape:'{value:number,label:string}'},data:{value:3,label:'things'},grid:{x:2,y:1,w:4,h:3}});let edit=structuredClone(s.get(d.id));edit.name='Reading desk';edit.widgets[0].grid={x:6,y:2,w:6,h:4};s.save(d.id,edit,s.state.revision);check(s.get(d.id).widgets[0].grid.w===6,'resize persisted');a.throws(()=>s.save(d.id,edit,-1),/changed/);s.undo();check(s.get(d.id).name==='Reading room','undo rename and resize');
@@ -101,22 +101,25 @@ doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
  r=await S.generateWidget(P,'a metric widget');check(r.ok&&r.widget.recipe.urls.length===1,'AI spec becomes kit and recipe');const count=s.state.dashboards.length;const offer=D.offer(P,'compare the options','A long set of findings. '.repeat(10));check(offer&&s.state.dashboards.length===count,'offer creates nothing');check(!(await D.respond(Q,offer.id,true)).ok,'offer profile checked');r=await D.respond(P,offer.id,false);check(r.ok&&s.state.dashboards.length===count,'No creates nothing');const yes=D.offer(P,'compare the options','More findings. '.repeat(10));r=await D.respond(P,yes.id,true);check(r.ok&&s.state.dashboards.length===count+1,'Yes creates dashboard');check(!(await D.respond(P,yes.id,true)).ok,'offer one use');
  }finally{D.open=prior;}
  // Real streamed chat tool assembly, in both API formats, with a fake fetch and fake widget model.
- const chat=require('../chat-store'),plugins=require('../plugins'),fetchBefore=global.fetch,openBefore=D.open;plugins.init(tmp);
+ const chat=require('../chat-store'),plugins=require('../plugins'),fetchBefore=global.fetch,openBefore=D.open,inspectBefore=D.inspect;plugins.init(tmp);
  const chatEvents=[];chat.register({handle(){},forProfile:()=>({sendTo:(_page,ch,data)=>chatEvents.push({ch,...data})})});
  chat._setDeps({agent:{keyFor:()=> 'sk-fake-chat-test'},keys:{readyFor:async()=>{}},providers:require('../providers'),usage,settings:require('../settings-store')});
  D.open=(_P,id)=>({ok:true,dashboard:s.get(id)});
+ D.inspect=async(_P,id,{model})=>({ok:true,report:{id,revision:s.state.revision,widgets:[{id:'fixture',kind:'clock',title:'Time',state:'showing',text:'Rendered fixture'}]},...(require('../providers').acceptsImages({model})?{images:[{mime:'image/png',data:'ZGFzaC1vbmx5'}]}:{})});
  agent.setProvider({name:'fake-widget',available:()=>true,complete:async()=>({content:[{type:'text',text:JSON.stringify({type:'note',title:'From chat',data:{text:'Hello'},recipe:{urls:['https://example.test'],instructions:'read',shape:'{text:string}'}})}],usage:{inTokens:20,outTokens:10}})});
  try{
   for(const provider of ['openrouter','anthropic']){
-   let tool=true,advertised,attachedContext,lastUser;
-   global.fetch=async(_url,req)=>{const body=JSON.parse(req.body);attachedContext=JSON.stringify(body.messages);lastUser=JSON.stringify(body.messages.filter(m=>m.role==='user').at(-1));advertised=body.tools.map(t=>t.name||t.function.name);const args=JSON.stringify({request:'a note widget'}),text='Comparison findings from chat. '.repeat(8);let chunks;
+   let tool=true,advertised,attachedContext,lastUser,receivedReport=false,receivedImage=false;
+   global.fetch=async(_url,req)=>{const body=JSON.parse(req.body);if(!tool){receivedReport=JSON.stringify(body.messages).includes('Rendered fixture');receivedImage=JSON.stringify(body.messages).includes('ZGFzaC1vbmx5');}if(tool)attachedContext=JSON.stringify(body.messages);lastUser=JSON.stringify(body.messages.filter(m=>m.role==='user').at(-1));advertised=body.tools.map(t=>t.name||t.function.name);const args=JSON.stringify({request:'a note widget'}),text='Comparison findings from chat. '.repeat(8);let chunks;
     if(provider==='anthropic')chunks=tool?[{type:'content_block_start',index:0,content_block:{type:'tool_use',id:'t1',name:'create_widget',input:{}}},{type:'content_block_delta',index:0,delta:{type:'input_json_delta',partial_json:args}},{type:'message_delta',delta:{stop_reason:'tool_use'},usage:{output_tokens:20}}]:[{type:'content_block_delta',index:0,delta:{type:'text_delta',text}},{type:'message_delta',delta:{stop_reason:'end_turn'},usage:{output_tokens:20}}];
     else chunks=tool?[{choices:[{delta:{tool_calls:[{index:0,function:{name:'create_widget',arguments:args}}]}}]},{choices:[{finish_reason:'tool_calls'}],usage:{prompt_tokens:20,completion_tokens:20}}]:[{choices:[{delta:{content:text}}]},{choices:[{finish_reason:'stop'}],usage:{prompt_tokens:20,completion_tokens:20}}];
+    if(tool)tool=false;
     return new Response(chunks.map(c=>'data: '+JSON.stringify(c)+'\n\n').join('')+'data: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}});
    };
    const c=chat.create({profile:P});await c.ready;const count=s.state.dashboards.flatMap(d=>d.widgets).length;
    r=await c.send({provider,model:provider==='anthropic'?'claude-haiku-5-5':'fixture-model',dashboardId:d.id,text:'Please create a widget for my reading'});check(r.ok&&s.state.dashboards.flatMap(d=>d.widgets).length===count+1,'streamed chat widget creation '+provider);check(advertised.join(',')==='use_skill,skill_call','chat advertises skill tools '+provider);check(attachedContext.includes('Dashboard the owner attached')&&attachedContext.includes(d.id),'chat sends authoritative dashboard context '+provider);check((await c.getChat(r.chatId)).chat.dashboardId===d.id,'reopened chat retains dashboard attachment '+provider);
-   r=await c.send({provider,model:provider==='anthropic'?'claude-haiku-5-5':'fixture-model',text:'What is a widget?'});check(r.ok&&s.state.dashboards.flatMap(d=>d.widgets).length===count+1,'chat rejects unsolicited widget creation '+provider);
+   check(receivedReport,'widget tool report reaches the next model call '+provider);check(receivedImage===(provider==='anthropic'),'widget picture reaches only the image-capable model '+provider);
+   tool=true;r=await c.send({provider,model:provider==='anthropic'?'claude-haiku-5-5':'fixture-model',text:'What is a widget?'});check(r.ok&&s.state.dashboards.flatMap(d=>d.widgets).length===count+1,'chat rejects unsolicited widget creation '+provider);
    tool=false;const dashboardsBefore=s.state.dashboards.length;r=await c.send({provider,model:provider==='anthropic'?'claude-haiku-5-5':'fixture-model',text:'Compare these options and list findings'});const answer=(await c.getChat(r.chatId)).chat.messages.at(-1);check(r.ok&&!!answer.dashboardOffer&&s.state.dashboards.length===dashboardsBefore,'chat findings offer waits for Yes '+provider);await D.respond(P,answer.dashboardOffer.id,false);
    const removed=s.create('Temporary attachment');
    r=await c.send({provider,model:provider==='anthropic'?'claude-haiku-5-5':'fixture-model',dashboardId:removed.id,text:'Remember this dashboard'});
@@ -130,7 +133,7 @@ doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
    check(r.ok&&c.list().length===chatCount+1&&!c.list().some(x=>x.count===0),'new chat validates a stale attachment before insertion and continues without an empty chat');
    await c.queue;c.dispose();
   }
- }finally{global.fetch=fetchBefore;D.open=openBefore;plugins.dispose();}
+ }finally{global.fetch=fetchBefore;D.open=openBefore;D.inspect=inspectBefore;plugins.dispose();}
  // Re-find proposes once, then the guarded confirm handler applies only after Yes.
  found={value:'€14',locator:{css:'#replacement',tag:'b',attrs:{id:'replacement'},anchor:'Total',pattern:{kind:'number',prefix:'€',suffix:''}}};
  agent.setProvider({name:'fake-widget',available:()=>true,complete:async()=>({content:[{type:'text',text:'{"css":"#replacement"}'}],usage:{inTokens:20,outTokens:10}})});

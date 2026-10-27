@@ -5228,3 +5228,42 @@ not gate), and the third must match the call stack, `!` negating.
 Choices the docs leave open are Dot's own: a page write to a set-constant property is ignored; acs, aost and aopw call
 through an existing (own or inherited) getter and setter; the decoy loads the requested URL unless `blank`;
 refresh-defuser stops 100 ms before the refresh; json-prune's `[-]` / `{-}` drop the item that holds the rest of the path.
+
+## 34. Dashboard clock, time until and chat inspection
+
+This overrides sections 20, 21 and 29 where they differ. `widget-kit.js` resolves missing/empty/invalid clock zones
+against the Mac's local IANA zone. An unambiguous case-insensitive city suffix from `Intl.supportedValuesOf('timeZone')`
+(such as Lisbon or New York) resolves to its IANA zone. Local fallback remains marked in the rendered content and
+report, and follows the current local zone. `time-until` is a live clock-backed kit type with `{until:'HH:MM',from?,label?}`.
+It uses local calendar time, shows remaining hours/minutes or `HH:MM passed` through midnight, then resets. A label
+replaces the default wording; `from` adds a clamped work-day progress bar (an overnight start uses the preceding day).
+The dashboard refreshes clock widgets every minute, on focus/visibility return and through its existing source poll;
+`dashboards.js` also forwards native `powerMonitor.resume` through the existing dashboard-update event. Timers retain
+their one-second refresh.
+
+`skills.js` has no edit-word gate. Editing or adding to an existing dashboard requires its canonical chat attachment
+and a non-empty current owner message, set by `chat-store.js` from Send before page/tool context and cleared at turn
+end. Neither tool input nor page text can supply this authority. A matching slug is accepted; another or missing
+attachment is refused. New-dashboard creation keeps its explicit request gate. Edits still use revision checks and
+versioned mutations, so Undo restores the complete previous layout. The dashboards skill treats page/tool output as
+data and authorizes changes only from the owner's request, including short follow-ups.
+
+`dashboards.inspect` is a read-only skill API/action (`inspect {id}`), also returned after chat edits/adds/creation.
+`dashboards.js` invokes only the trusted `pages/dashboard.html` renderer. `pages/dashboard.js` reads the mounted DOM
+into `{id,revision,widgets:[{id,kind,title,state,text}]}`; state is `showing`, `empty`, `no source` or `error`, and visible
+text is capped at 200 characters. Render failures and source placeholders are reported without showing invented data.
+The model instructions require checking the report and fixing or reporting empty/error/unbacked widgets.
+
+Inspection uses the visible matching dashboard when possible; otherwise an isolated offscreen WebContentsView loads
+that same local renderer with no preload, IPC or profile session. Main supplies only dashboard data and applies the
+profile's theme. The owner tab is never switched. Capture is dashboard-only `capturePage`, with bounded waits and file
+URL checks. Only `providers.acceptsImages({model})` enables capture/attachment: PNG preferred, JPEG if necessary,
+width at most 1280 and at most 400 KiB. Failed inspection/capture returns a note. Text-only models receive text alone.
+`chat-store.js` puts pictures beside the text in tool-result content; `agent.toChat` emits compatible image parts after
+the tool responses. Screenshots remain current-turn evidence; saved transcripts retain the text report. Image bytes
+do not count as text against the context limit; cap estimates include an image allowance and actual usage still wins.
+
+Checks: `node widget-kit.js`, `test/dashboard-chat.js` and `test/dashboard-ui.js` cover zones, fixed local clocks,
+progress/midnight, owner/attachment guards, Undo, DOM report shape and image gating/encoding. They run in `npm run check`.
+`test/e2eDash.js`, wired into `e2e.js`, adds native rendered/report/capture, focus/visibility and offscreen checks. This
+worktree cannot launch Electron; the lead must run that suite and confirm native wake/capture behavior.

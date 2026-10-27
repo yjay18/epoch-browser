@@ -125,6 +125,11 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt } = {}) {
   }
   return { system, tools: TOOLS, call, state, loaded };
 }
+function dashboardTurn(state){
+  if(!state.dashboardId)S.bad('attach a dashboard with Change with chat first');
+  // Only chat-store sets this from the current Send, before adding any page/tool context.
+  if(typeof state.ownerMessage!=='string'||!state.ownerMessage.trim())S.bad('dashboard changes need an owner chat message');
+}
 async function core(P, api, input, state) {
   const space = () => {
     try {
@@ -144,11 +149,12 @@ async function core(P, api, input, state) {
     const s = require('./settings-store').of(P);
     return api === 'settings.get' ? s.get(input.key) : s.set(input.key, input.value);
   }
+  if (api === 'dashboards.inspect') return require('./dashboards').inspect(P,input.id,{model:state.model});
   if (api === 'dashboards.list') return require('./dashboards').of(P).list();
   if (api === 'dashboards.edit') {
-    if (!/\b(?:add|remove|delete|move|resize|rename|change|make|set|connect|wider|narrower|taller|shorter)\b/i.test(state.goal) || /\b(?:don.t|do not|never)\s+(?:add|remove|delete|move|resize|rename|change)\b/i.test(state.goal)) S.bad('ask to change the dashboard first');
-    const D=require('./dashboards'),s=D.of(P),id=state.dashboardId||input.id;
-    if(state.dashboardId&&s.get(input.id)?.id!==state.dashboardId)S.bad('change the attached dashboard only');
+    const D=require('./dashboards'),s=D.of(P),id=state.dashboardId;
+    dashboardTurn(state);
+    if(s.get(input.id)?.id!==id)S.bad('change the attached dashboard only');
     if(input.patch.spec){
       if(input.patch.spec.computed||input.patch.spec.watch)S.bad('use the approved lab/watch flow');
       input.patch.spec=require('./widget-kit').widget({...input.patch.spec,id:input.patch.widgetId,space:space(),schedule:input.patch.spec.schedule??s.state.prefs.aiSchedule});
@@ -159,22 +165,15 @@ async function core(P, api, input, state) {
     const W=require('./profiles').windowOf(P);
     if(W?.dashboardId===dashboard.id)W.dashboardName=dashboard.slug;
     D.syncBackground(P);
-    return {ok:true,dashboard,revision:s.state.revision};
+    return {ok:true,dashboard,revision:s.state.revision,...await D.inspect(P,dashboard.id,{model:state.model})};
   }
   if (api === 'create_widget' || api === 'dashboards.create') {
     const noun = api === 'create_widget' ? 'widget' : 'dashboard';
-    if (
-      !new RegExp(
-        '(?:\\b(?:create|make|add|build|want|need)\\b[^.!?]{0,120}\\b' + noun + '\\b|^/' + noun + '\\b)',
-        'i'
-      ).test(state.goal) && !(noun==='widget'&&state.dashboardId&&/\b(?:create|make|add|build|want|need)\b/i.test(state.goal)) ||
-      /\b(?:don.t|do not|never)\s+(?:create|make|add|build)\b/i.test(state.goal)
-    )
-      S.bad('ask to create a ' + noun + ' first');
+    if(api==='create_widget')dashboardTurn(state);
+    if (noun==='dashboard' && (!/(?:\b(?:create|make|add|build|want|need)\b[^.!?]{0,120}\bdashboard\b|^\/dashboard\b)/i.test(state.goal) || /\b(?:don.t|do not|never)\s+(?:create|make|add|build)\b/i.test(state.goal)))S.bad('ask to create a dashboard first');
     const D = require('./dashboards'),
       K = require('./widget-kit'),
-      s = D.of(P),
-      window = require('./profiles').windowOf(P);
+      s = D.of(P);
     const checked = spec => {
       if (!K.plain(spec) || spec.computed || spec.watch) S.bad('use the approved lab/watch flow');
       const w = K.widget({
@@ -188,12 +187,12 @@ async function core(P, api, input, state) {
       return w;
     };
     if (api === 'create_widget') {
-      const d = s.get(state.dashboardId || window?.dashboardId) || s.state.dashboards[0],
-        widget = s.add(d.id, checked(input.spec));
-      return { ...D.open(P, d.id), widget };
+      const d=s.get(state.dashboardId);if(!d)S.bad('attach a dashboard with Change with chat first');
+      const widget=s.add(d.id,checked(input.spec));
+      return { ...D.open(P, d.id), widget,...await D.inspect(P,d.id,{model:state.model}) };
     }
     const d = s.create(input.name, K.array(input.widgets, 8).map(checked));
-    return D.open(P, d.id);
+    return {...D.open(P,d.id),...await D.inspect(P,d.id,{model:state.model})};
   }
   if (api === 'watch.list')
     return require('./dashboards')
