@@ -127,6 +127,23 @@
             ],
             "additionalProperties": false
           }
+        },
+        {
+          "name": "install_extension",
+          "description": "Install a Chrome extension from its Chrome Web Store address or id. The owner says Yes, then confirms in Dot's install card.",
+          "api": "install_extension",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "extension": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "extension"
+            ],
+            "additionalProperties": false
+          }
         }
       ],
       "apis": [
@@ -136,7 +153,8 @@
         "type",
         "new_tab",
         "request_takeover",
-        "use_background"
+        "use_background",
+        "install_extension"
       ]
     }
   },

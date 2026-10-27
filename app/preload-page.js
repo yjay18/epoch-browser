@@ -12,7 +12,22 @@ else if (location.protocol !== 'chrome-extension:') {
   // main decides from what it knows about this frame (URL, tab, profile), never from anything sent here
   let sl = null;
   try { sl = ipcRenderer.sendSync('dot:scriptlets'); } catch {}
-  contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost: process.argv.includes('--dot-ghost'), chromeFull: arg('dot-chrome-full'), scriptlets: sl || null }] });
+  const ghost = process.argv.includes('--dot-ghost');
+  // 34: the Chrome Web Store's top frame only; main says whether its shim runs here (the tab, its profile's session, the
+  // exact origin). The shim reaches main only through `store`: install and removal need the page's user activation here,
+  // and a real click or key in the tab again in main, which checks everything else itself
+  let store = null, listen = null;
+  const storeOrigin = location.origin === 'https://chromewebstore.google.com';
+  if (storeOrigin && window === window.top && !ghost) {
+    let ok = false;
+    try { ok = ipcRenderer.sendSync('dot:store') === true; } catch {}
+    if (ok) store = (op, arg) => (op !== 'install' && op !== 'uninstall') || navigator.userActivation.isActive
+      ? ipcRenderer.invoke('dot:store-call', String(op), { id: String(arg && arg.id) })
+      : Promise.resolve({ ok: false, error: 'user_gesture_required', message: 'Needs a click on the page' });
+    // installs and removals anywhere in Dot, told by main (it checks this page again first): onInstalled / onUninstalled
+    if (ok) listen = cb => { ipcRenderer.on('dot:store-event', (_e, d) => { try { cb(d); } catch {} }); };
+  }
+  contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost, chromeFull: arg('dot-chrome-full'), scriptlets: sl || null, store, listen, noStore: storeOrigin && !store }] });
 }
 
 /** Main world, once per frame. Overrides go through `kit` so they look native and never call what the page can patch. */
@@ -39,6 +54,8 @@ function inPage(opts) {
   chromeBrands(kit, opts);
   if (opts.ghost) noDrm(kit);
   if (opts.scriptlets) scriptlets(kit, opts.scriptlets);
+  if (typeof opts.store === 'function') webStore(kit, opts.store, opts.chromeFull, opts.listen);
+  else if (opts.noStore) noStore(); // 34: Electron's own chrome.management on the store's origin (frames, ghosts, incognito) goes
 
   /** navigator.userAgentData: Chromium's two brands become Chrome's three (streaming.brands), full versions Chrome Stable's. */
   function chromeBrands(kit, { chromeFull }) {
@@ -74,6 +91,66 @@ function inPage(opts) {
     kit.method(Navigator.prototype, 'requestMediaKeySystemAccess', { requestMediaKeySystemAccess(keySystem, supportedConfigurations) {
       return kit.apply(kit.reject, kit.Promise, [new kit.DOMException('Unsupported keySystem or supportedConfigurations.', 'NotSupportedError')]);
     } }.requestMediaKeySystemAccess);
+  }
+
+  /**
+   * The Chrome Web Store's own Add to Chrome / Remove from Chrome (ARCHITECTURE.md 34): the part of chrome.webstorePrivate
+   * and chrome.management its item page calls, over `call` (the preload's, to main). Requests only: just an op and an id
+   * go out, never the page's manifest, name or icon; main downloads, verifies and asks the owner in Dot's card.
+   */
+  function webStore(kit, call, chromeFull, listen) {
+    const { apply, then } = kit, chrome = pinGlobals();
+    // a callback runs with chrome.runtime.lastError set when the call failed, as in Chrome
+    const back = (cb, err, ...args) => {
+      if (typeof cb !== 'function') return;
+      let rt = chrome.runtime;
+      if (err && (!rt || typeof rt !== 'object')) chrome.runtime = rt = {};
+      if (err) rt.lastError = { message: String(err) };
+      try { apply(cb, undefined, args); } finally { if (err) delete rt.lastError; }
+    };
+    const ask = (op, id, done) => apply(then, call(op, { id: typeof id === 'string' ? id : '' }), [done, () => done({ ok: false, error: 'unknown_error', message: 'Dot did not answer' })]);
+    const event = ls => ({ addListener(f) { if (typeof f === 'function' && !ls.includes(f)) ls.push(f); }, removeListener(f) { const i = ls.indexOf(f); if (i >= 0) ls.splice(i, 1); },
+      hasListener(f) { return ls.includes(f); } });
+    const fire = (ls, arg) => { for (const f of ls.slice()) try { apply(f, undefined, [arg]); } catch (e) {} };
+    const installedLs = [], uninstalledLs = [];
+    const list = done => ask('list', '', r => done(r.ok ? r.items : [], r.ok ? null : r.message));
+    // fixed: Electron re-binds its own chrome.management on this origin whenever an extension loads or goes
+    const put = (k, v) => defineProperty(chrome, k, { value: kit.freeze(v), writable: false, enumerable: true, configurable: false });
+    put('webstorePrivate', {
+      getExtensionStatus(id, manifest, cb) { ask('status', id, r => back(cb, r.ok ? null : r.message, r.ok ? r.status : undefined)); },
+      isInIncognitoMode(cb) { back(cb, null, false); }, // the shim never runs in incognito
+      getFullChromeVersion(cb) { back(cb, null, { version_number: String(chromeFull || '') }); },
+      // Chrome asks here and installs in completeInstall; Dot downloads, verifies and installs here, after the owner's Add
+      beginInstallWithManifest3(details, cb) { ask('install', details && typeof details === 'object' ? details.id : '', r => back(cb, r.ok ? null : r.message, r.ok ? '' : r.error)); },
+      completeInstall(id, cb) { list((items, err) => back(cb, err || (items.some(x => x.id === id) ? null : 'Not installed'))); } // onInstalled comes from main
+    });
+    put('management', {
+      getAll(cb) { list((items, err) => back(cb, err, items)); },
+      uninstall(id, options, cb) {
+        if (typeof options === 'function') cb = options;
+        ask('uninstall', id, r => back(cb, r.ok ? null : r.message));
+      },
+      onInstalled: event(installedLs), onUninstalled: event(uninstalledLs)
+    });
+    if (typeof listen === 'function') listen(d => { if (d && d.type === 'installed') fire(installedLs, d.item); else if (d && d.type === 'uninstalled') fire(uninstalledLs, d.id); });
+  }
+
+  /** Electron gives the store's origin its own chrome.management (getAll, setEnabled, uninstall over the session's loaded
+   *  extensions, no card): wherever the shim does not run on that origin, it is taken away. */
+  function noStore() { deny(pinGlobals()); }
+  function deny(o) {
+    if (o && typeof o === 'object') for (const k of ['management', 'webstorePrivate']) try { defineProperty(o, k, { value: undefined, writable: false, enumerable: false, configurable: false }); } catch (e) {}
+  }
+  /** On the store's origin Chromium fills window.chrome (and window.browser, for an extension that lets the store connect)
+   *  again whenever an extension loads or goes: chrome is fixed to one object, so a page cannot swap in a fresh one for it
+   *  to fill, and browser to nothing (the store uses chrome.*). @returns window.chrome */
+  function pinGlobals() {
+    const W = window;
+    let c = W.chrome;
+    if (!c || typeof c !== 'object') c = {};
+    try { defineProperty(W, 'chrome', { value: c, writable: false, enumerable: true, configurable: false }); } catch (e) {}
+    try { defineProperty(W, 'browser', { value: undefined, writable: false, enumerable: false, configurable: false }); } catch (e) { deny(W.browser); }
+    return W.chrome;
   }
 
   /**

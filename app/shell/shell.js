@@ -1615,7 +1615,7 @@ async function agent(kind, text) {
   return r;
 }
 
-const VERB = { form: 'Fill', click: 'Click', type: 'Type into', navigate: 'Go to', login: 'Sign in on' };
+const VERB = { form: 'Fill', click: 'Click', type: 'Type into', navigate: 'Go to', login: 'Sign in on', install: 'Install' };
 function answer(ok) {
   const req = pending; if (!req || (ok && performance.now() - pendingAt < 400)) return;
   clearConfirm();
