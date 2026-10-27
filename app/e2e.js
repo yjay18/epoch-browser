@@ -852,6 +852,7 @@ async function main() {
   try { await require(APP + '/test/e2eTabsFix.js')({ S, check, until, sleep, mainExports, invoke }); } catch (e) { check('tab pass review-fix checks ran to the end', false, e.stack); }
   // ======================= pass FS (ARCHITECTURE.md 28): a page's full screen and macOS full screen =======================
   try { await require(APP + '/test/e2eFS.js')({ S, check, until, sleep, tabs, W, loaded, P0, mainExports, visible }); } catch (e) { check('pass FS checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2ePermissions.js')({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainExports }); } catch (e) { check('agent permission checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eSafe.js')({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainExports }); } catch (e) { check('safe browsing checks ran to the end', false, e.stack); }
   // ======================= pass Streaming (ARCHITECTURE.md 30): Widevine, DRM in tabs but not ghosts, Chrome's client hints =======================
   try { await require(APP + '/test/e2eStream.js')({ S, check, until, sleep, tabs, P0, mainExports }); } catch (e) { check('pass Streaming checks ran to the end', false, e.stack); }

@@ -413,7 +413,7 @@ function createManager(o) {
     });
     on('input-event', (_e, i) => {
       if (GESTURES.has(i.type)) { t.gestureAt = Date.now(); focusSide(t); }
-      if (opts.onInput) opts.onInput(t.id, i); // the owner clicked, scrolled or typed here: an agent working in this tab pauses (takeover)
+      if (opts.onInput && visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false) opts.onInput(t.id, { ...i, trusted: true, visible: true }); // native page input only; DOM events cannot reach this hook
     });
     on('focus', () => focusSide(t)); // pass D1 (25.5): a click or key in the other side of a split makes it the focused one
     // 27.9: Chromium's audio state (it reports a muted tab's sound too); a moved view starts from what it plays now
@@ -1425,7 +1425,7 @@ if (require.main === module) {
       wc.mainFrame = { url: '' };
       this.visible = false;
     }
-    setVisible(v) { this.visible = v; } setBounds(b) { this.bounds = b; } getBounds() { return this.bounds; } setBackgroundColor() {}
+    getVisible() { return this.visible; } setVisible(v) { this.visible = v; } setBounds(b) { this.bounds = b; } getBounds() { return this.bounds; } setBackgroundColor() {}
   }
   require.cache[require.resolve('electron')] = { id: 'electron', filename: require.resolve('electron'), loaded: true, exports: { WebContentsView: FakeView } };
   const size = [800, 600], win = { getContentSize: () => size, contentView: { children: [],
@@ -1500,7 +1500,8 @@ if (require.main === module) {
 
   // ---- split view (pass D1, 25.5): panes and gap, focus, show/hide with onDeactivate, ratio, drag, swap, close, restore
   const ev2 = { active: [], gone: [], split: [] };
-  const D = createManager({ ...base, profile: { id: 'dddddddd', name: 'd' }, spaces: mkSpaces(['home', 'work'], 'd-'), onChange() {},
+  const ownerInputs = [];
+  const D = createManager({ ...base, onInput: (id, input) => ownerInputs.push([id, input]), profile: { id: 'dddddddd', name: 'd' }, spaces: mkSpaces(['home', 'work'], 'd-'), onChange() {},
     onActive: id => ev2.active.push(id), onDeactivate: id => ev2.gone.push(id), onSplit: x => ev2.split.push(x) });
   const vw = id => D.viewOf(id), shownIds = () => D.list().tabs.filter(t => vw(t.id).visible).map(t => t.id), order = () => D.list().tabs.map(t => t.id);
   const FULL = { x: 0, y: 89, width: 800, height: 511 }, lastSplit = () => ev2.split.at(-1), reset = () => { ev2.gone.length = 0; };
@@ -1529,6 +1530,11 @@ if (require.main === module) {
   vw(d1).webContents.emit('focus');
   assert.deepStrictEqual([D.activeId(), ev2.active.slice(nAct), shownIds(), ev2.gone, lastSplit().focused], [d1, [d1], [d3, d1], [], 'right']);
   vw(d3).webContents.emit('input-event', {}, { type: 'mouseDown' }); assert.strictEqual(D.activeId(), d3);
+  assert.deepStrictEqual(ownerInputs.at(-1), [d3, { type: 'mouseDown', trusted: true, visible: true }]);
+  const ownerCount = ownerInputs.length;
+  vw(d2).webContents.emit('input-event', {}, { type: 'mouseDown' });
+  vw(d3).webContents.emit('input-event', {}, { type: 'mouseDown', isTrusted: false });
+  assert.strictEqual(ownerInputs.length, ownerCount, 'hidden tabs and explicitly synthetic input never reach takeover');
   vw(d2).webContents.emit('focus'); assert.strictEqual(D.activeId(), d3, 'a hidden tab taking focus changes nothing');
   // ratio: 0.2–0.8 and neither pane under 240 px
   assert.strictEqual(D.setSplitRatio(d3, 0.1), 0.302); assert.ok(vw(d3).bounds.width >= 240 && vw(d1).bounds.width >= 240);

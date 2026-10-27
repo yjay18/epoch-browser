@@ -642,14 +642,14 @@ function create(c = {}) {
               {
                 kind: 'action',
                 origin: 'Dot chat',
-                text: req.action + ' ' + req.target + '? ' + req.reason,
+                text: req.question || req.action + ' ' + req.target + '?',
                 choices: [
                   { id: 'yes', label: 'Yes' },
                   { id: 'no', label: 'No' }
                 ],
                 safe: 'no'
               },
-              { signal: ctrl.signal }
+              { signal: req.signal ? AbortSignal.any([ctrl.signal, req.signal]) : ctrl.signal }
             )) === 'yes'
         });
         skills.state.dispatch = (name, input) => browser.call(name, input);

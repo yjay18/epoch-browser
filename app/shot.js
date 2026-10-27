@@ -798,7 +798,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('the working line', () => visible('#working'));
       await sleep(SETTLE_MS);
       await shoot(p + '71-chat-steps', [dockView()]);
-      takeover.onOwnerInput(web, { type: 'mouseWheel' }, profile); // the owner scrolls the page the agent works in
+      takeover.onOwnerInput(web, { type: 'mouseDown', trusted: true, visible: true }, profile); // the owner clicks the page the agent works in
       await until('paused', () => takeover.list(profile).some(t => t.id === tk.id && t.state === 'paused'));
       await tasksIn();
       await until('the strips', async () => await visible('#takeover') && await D(`!!document.querySelector('.msg.ai .held button')`));

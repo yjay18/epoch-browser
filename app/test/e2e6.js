@@ -106,10 +106,15 @@ module.exports = async h => {
     const over = await until(() => Wr.overlayOpen && Wr.shellView.getBounds().height > Wr.barH);
     h.esc();
     check('6 the menu hangs over the page (overlay), Esc closes it', !!over && !!await until(async () => !await visible('#takeOverMenu') && !Wr.overlayOpen));
-    // the owner scrolls the page the agent works in: it pauses itself, Hand back in chat and in the bar
+    // Page scripts, wheel, focus and tab switching are not the owner taking over.
+    await W(web).executeJavaScript(`document.body.click(); window.scrollTo(0, 20); window.focus(); document.body.dispatchEvent(new KeyboardEvent('keydown', {key:'a', bubbles:true})); true`);
     W(web).sendInputEvent({ type: 'mouseWheel', x: 200, y: 200, deltaX: 0, deltaY: -60 });
+    await sleep(150);
+    check('6 page events and a wheel do not pause the agent', takeover.list(P0).every(t => t.state === 'running'));
+    W(web).sendInputEvent({ type: 'mouseDown', x: 200, y: 200, button: 'left', clickCount: 1 });
+    W(web).sendInputEvent({ type: 'mouseUp', x: 200, y: 200, button: 'left', clickCount: 1 });
     const tv = await until(() => takeover.list(P0).find(t => t.state === 'paused' && t.auto), 6000);
-    check('6 the owner\'s scroll in its tab pauses the agent (no tab switch)', !!tv && tv.owner === 'Dot chat' && active().id === web, tv);
+    check('6 the owner\'s click in its tab pauses the agent (no tab switch)', !!tv && tv.owner === 'Dot chat' && active().id === web, tv);
     release(); // the reply in flight arrives; its tool call is held
     const held = await until(() => D(`(n => n && { text: n.querySelector('p').textContent, button: n.querySelector('button').textContent })(document.querySelector('.msg.ai .held'))`));
     check('6 chat: "Paused · you’re driving" with Hand back right there', !!held && held.text === 'Paused · you’re driving' && held.button === 'Hand back', held);

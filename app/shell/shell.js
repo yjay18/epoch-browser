@@ -1614,7 +1614,7 @@ async function agent(kind, text) {
   return r;
 }
 
-const VERB = { click: 'Click', type: 'Type into', navigate: 'Go to', login: 'Sign in on' };
+const VERB = { form: 'Fill', click: 'Click', type: 'Type into', navigate: 'Go to', login: 'Sign in on' };
 function answer(ok) {
   const req = pending; if (!req) return;
   clearConfirm();
@@ -1962,6 +1962,7 @@ dot.on('tab:active', d => { activeId = d?.id ?? activeId; onTabs(); loadMode(); 
 dot.on('ui:focus', d => {
   if (d?.target === 'address') focusAddress();
   else if (d?.target === 'command') focusCmd(d.text);
+  else if (d?.target === 'prompt') { const card = $('#prompt'); if (!card.hidden) card.querySelector('button')?.focus(); }
   else if (d?.target === 'find') enterFind();
   else if (d?.target === 'tabs') openTabSearch(typeof d.text === 'string' ? d.text : '');   // the rail's search button (27.6)
 });
@@ -1970,6 +1971,8 @@ dot.on('agent:log', e => {
 });
 dot.on('agent:confirm', req => {
   if (typeof req?.id !== 'string') return;
+  if (req.settled) { if (pending?.id === req.id) clearConfirm(); return; }
+  if (req.focus) { if (pending?.id === req.id) { showPanel(); confirmEl.focus(); } return; }
   answer(false);   // only one question at a time; an older one counts as no
   pending = req; pendingAt = performance.now();
   const leave = req.action === 'navigate', target = String(req.target);

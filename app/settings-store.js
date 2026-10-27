@@ -18,6 +18,7 @@ const DEFAULTS = Object.freeze({
   ghost: { cap: 4, session: 'space' },                          // cap: ghost tabs per task for Dot's own agents; session: space|isolated
   vault: { enabled: true, onepassword: false },                 // enabled: offer to save logins; onepassword: ask the op CLI
   bookmarks: { bar: false },                                    // show the bookmarks bar under the shell bar
+  agentSites: { neverOpen: [], alwaysAsk: [] },                  // per-profile navigation policy, including subdomains
   agent: { steps: 100, checkIn: 30 },                           // pass 4.6: /do's step cap (model calls; pauses, never ends) and check-in every N (0 = off)
   weather: { show: true, city: '', lat: null, lon: null, units: '' }, // 24: city '' = the time zone's city; units '' = the locale's (c|f)
   pip: { auto: true },                                          // pass D1 (25.3): pop out a playing video when the owner switches away
@@ -126,6 +127,19 @@ const VALIDATE = {
   },
   pip(v) { v = withDefaults('pip', v); return { auto: bool(v.auto, 'auto') }; },
   spellcheck(v) { v = withDefaults('spellcheck', v); return { enabled: bool(v.enabled, 'enabled') }; },
+  agentSites(v) {
+    v = withDefaults('agentSites', v);
+    const sites = list => {
+      if (!Array.isArray(list) || list.length > 500) bad('at most 500 sites');
+      return [...new Set(list.map(raw => {
+        const host = text(raw, 253, 'site').toLowerCase().replace(/\.$/, '');
+        const u = parseUrl('https://' + host);
+        if (!host || u.hostname !== host || u.port || u.username || u.password || u.pathname !== '/' || u.search || u.hash || /[\s/:?#@]/.test(host.replace(/^\[.*\]$/, ''))) bad('enter a host, such as example.com');
+        return host;
+      }))];
+    };
+    return { neverOpen: sites(v.neverOpen), alwaysAsk: sites(v.alwaysAsk) };
+  },
   agent(v) {
     v = withDefaults('agent', v);
     return { steps: int(v.steps, 10, 1000, 'step cap'), checkIn: v.checkIn === 0 ? 0 : int(v.checkIn, 5, 1000, 'check-in (0 = off)') };
@@ -156,7 +170,7 @@ function readFile(f, keys) {
 // 'ai.mode', 'chat.retention': one field of a key (other modules use both spellings)
 const split = key => (typeof key === 'string' && key.includes('.') ? key.split('.', 2) : [key, null]);
 const OWN_KEYS = Object.keys(DEFAULTS).filter(k => !SHARED_KEYS.includes(k));
-const FOLLOWED = Object.freeze(['search', 'blocker', 'safeBrowsing', 'pip', 'spellcheck']); // pass D1: an open incognito window follows its parent's
+const FOLLOWED = Object.freeze(['search', 'blocker', 'safeBrowsing', 'pip', 'spellcheck', 'agentSites']); // pass D1: an open incognito window follows its parent's
 const anyListeners = new Set(); // fn(P, key, value) after any profile's change (a shared key: once per open profile)
 const live = new Set();         // every instance, so a shared change reaches each profile's listeners
 
@@ -377,6 +391,16 @@ if (require.main === module) {
     bad('blocker', { enabled: true, exceptions: Array.from({ length: 501 }, (_, i) => `s${i}.com`) });
     assert.ok(set('blocker', { enabled: true, exceptions: Array.from({ length: 500 }, (_, i) => `s${i}.com`) }).ok);
 
+    // Agent site policies are profile-owned, normalized, bounded and persisted.
+    assert.deepStrictEqual(get('agentSites'), { neverOpen: [], alwaysAsk: [] });
+    assert.deepStrictEqual(set('agentSites', { neverOpen: ['Example.COM.', 'example.com', 'news.example.org'], alwaysAsk: ['bbc.co.uk'] }).value,
+      { neverOpen: ['example.com', 'news.example.org'], alwaysAsk: ['bbc.co.uk'] });
+    for (const site of ['https://example.com', 'example.com/path', 'x.com:443', 'a b.com', 'user@x.com', '', 42]) bad('agentSites', { neverOpen: [site] });
+    bad('agentSites', { alwaysAsk: Array(501).fill('x.com') });
+    const rereadSites = create({ profile: PA, userData: PA.dir });
+    assert.deepStrictEqual(rereadSites.get('agentSites.neverOpen'), ['example.com', 'news.example.org']); rereadSites.dispose();
+    set('agentSites', { neverOpen: [], alwaysAsk: [] });
+
     // ai
     assert.deepStrictEqual(set('ai', { provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: 'https://ignored.example' }).value,
       { provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: '', mode: 'free' });
@@ -459,7 +483,10 @@ if (require.main === module) {
     set('pip', { auto: true }); set('spellcheck', { enabled: true });
     // pass D1 (25.4): an incognito copy starts from the parent's values and never writes
     const I = create({ profile: { id: 'incognito-abcd1234', incognito: true }, userData: path.join(require('./paths').EPHEMERAL_ROOT, 'incognito-abcd1234') });
+    set('agentSites', { neverOpen: ['private.test'], alwaysAsk: ['ask.test'] });
     set('pip', { auto: false }); I._seed(S.all());
+    assert.deepStrictEqual(I.get('agentSites'), get('agentSites'), 'incognito inherits the parent navigation lists');
+    set('agentSites', { neverOpen: [], alwaysAsk: [] });
     assert.deepStrictEqual(I.get('pip'), { auto: false }); assert.ok(I.set('pip', { auto: true }).ok);
     assert.deepStrictEqual([I.get('pip'), get('pip')], [{ auto: true }, { auto: false }], 'the copy changes alone');
     I.dispose(); set('pip', { auto: true });
@@ -518,6 +545,8 @@ if (require.main === module) {
     const heardB = []; B.onChange((k, v) => heardB.push([k, v]));
     assert.ok(A.set('search', { engine: 'kagi' }).ok && A.set('ai.mode', 'paid').ok);
     assert.strictEqual(A.searchTemplate(), ENGINES.kagi); assert.strictEqual(B.searchTemplate(), ENGINES.duckduckgo);
+    A.set('agentSites.neverOpen', ['private.test']);
+    assert.deepStrictEqual(B.get('agentSites.neverOpen'), []);
     assert.strictEqual(A.get('ai.mode'), 'paid'); assert.strictEqual(B.get('ai.mode'), 'free', 'Free/Paid is per profile');
     assert.ok(!fs.existsSync(path.join(PB.dir, FILE)), 'B\'s folder is never written by A');
     assert.deepStrictEqual(heardB, [], 'B hears nothing of A');

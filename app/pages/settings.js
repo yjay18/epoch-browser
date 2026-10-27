@@ -1166,6 +1166,32 @@ function renderAbout(a) {
 }
 
 // ---------- 8b. long tasks (pass 4.6): /do's step cap and check-ins, this profile's ----------
+function renderAgentSites() {
+  for (const key of ['neverOpen', 'alwaysAsk']) {
+    const sites = S.settings.agentSites?.[key] || [];
+    $(key + 'Sites').replaceChildren(...sites.map(site => {
+      const remove = el('button', 'btn quiet', 'Remove');
+      remove.type = 'button'; remove.setAttribute('aria-label', 'Remove ' + site);
+      remove.addEventListener('click', () => saveAgentSites(key, sites.filter(x => x !== site)));
+      return el('li', null, null, el('span', 'site mono', site), remove);
+    }));
+  }
+}
+async function saveAgentSites(key, sites) {
+  const r = await save('agentSites.' + key, sites, 'agentSites', 'Saved');
+  if (r.ok) { S.settings.agentSites = r.value; renderAgentSites(); }
+  return r;
+}
+function wireAgentSites() {
+  for (const key of ['neverOpen', 'alwaysAsk']) $(key + 'Form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const input = $(key + 'Site');
+    const r = await saveAgentSites(key, [...(S.settings.agentSites?.[key] || []), input.value.trim()]);
+    if (r.ok) input.value = '';
+  });
+  renderAgentSites();
+}
+
 const STEP_DEFAULTS = { steps: 100, checkIn: 30 };
 function renderSteps() {
   const a = { ...STEP_DEFAULTS, ...(S.settings.agent && typeof S.settings.agent === 'object' ? S.settings.agent : {}) };
@@ -1184,7 +1210,7 @@ function wireSteps() {
 }
 
 const RENDER = { safeBrowsing: renderSafe, search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi, pip: renderBrowsing, spellcheck: renderBrowsing,
-  chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, agent: renderSteps, weather: renderWeather };
+  chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, agent: renderSteps, agentSites: renderAgentSites, weather: renderWeather };
 
 async function start() {
   if (!api) { $('settings').replaceChildren(el('p', 'empty', 'Open in Dot')); return; }
@@ -1199,7 +1225,7 @@ async function start() {
   // pass 4.5: settings:get names this window's profile and its spaces; the lists below refresh themselves
   if (r.profile && typeof r.profile.id === 'string') { S.me = { ...r.profile, current: true }; S.profiles = [S.me]; renderProfiles(); }
   S.spaces = normSpaces(r.spaces);
-  wireSafe(); buildEngines(); wireProfiles(); wireStartPage(); wireWeather(); wireDownloads(); wireBrowsing(); wireAi(); wireCaps(); wireSteps(); wirePlans(); wireSections();
+  wireSafe(); buildEngines(); wireProfiles(); wireStartPage(); wireWeather(); wireDownloads(); wireBrowsing(); wireAi(); wireAgentSites(); wireCaps(); wireSteps(); wirePlans(); wireSections();
   wireClear(); fillClearSpaces();
   $('blockOn').addEventListener('change', e => setBlocker({ enabled: e.target.checked }, e.target.checked ? '✓ blocking ads and trackers' : '✓ blocking is off'));
   $('listsUpdate').addEventListener('click', updateLists);

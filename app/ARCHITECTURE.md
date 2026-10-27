@@ -5228,3 +5228,26 @@ not gate), and the third must match the call stack, `!` negating.
 Choices the docs leave open are Dot's own: a page write to a set-constant property is ignored; acs, aost and aopw call
 through an existing (own or inherited) getter and setter; the decoy loads the requested URL unless `blank`;
 refresh-defuser stops 100 ms before the refresh; json-prune's `[-]` / `{-}` drop the item that holds the rest of the path.
+
+## 34. Agent permissions and owner input (overrides earlier site gates and section 26.3)
+
+- `agent.js`: HTTP(S) destinations, new tabs, links and ordinary redirects open without a site question. Safe Browsing,
+  password/payment refusals and action gates remain. A URL with over 200 characters in its path/query/fragment, or a
+  known personal value (including escaped values), asks “sends data to <host>”. Held redirects resume only after Yes.
+- Settings › AI owns `agentSites: { neverOpen: [], alwaysAsk: [] }` in `settings-store.js`: per profile, empty by default,
+  validated hosts including subdomains, Never open wins overlaps. Incognito copies and follows its parent's lists.
+  Never open refuses with a step-log reason; Always ask requires Yes before opening. Instant commands share the policy.
+- The isolated page tool identifies forms by document and element identity. One Yes permits their non-search fields;
+  another form/document asks again. Search fields do not need form permission. Secrets stay refused, personal values
+  are retained only in the task's memory, and risky submit clicks and saved-login actions retain their own gates.
+- `agent-confirm.js` arbitrates card/native answers; `main.js` uses it for `/do` confirms and chat action prompts.
+  Unfocused/minimized/hidden windows also show “Dot needs your OK”, a value-free action, Yes, No close text and no reply.
+  First answer withdraws the other surface; timeout is No; body clicks focus the card; takeover/stop revokes stale asks.
+  Electron 45 has no separate macOS close-button event: No-close and swipe both emit ambiguous `close`. Those events
+  leave the card waiting (in-app No and timeout still deny); native No-close cannot safely answer until Electron exposes
+  a distinct event. Tests never show real notifications.
+- Only tabs' native page `input-event` hook attests to visible owner input. `takeover.onOwnerInput` accepts mouse-down
+  and key-down (including raw key-down, excluding command/control shortcuts). Wheel, scroll, focus, tab changes, shell
+  card answers and scripted DOM input never auto-pause. Page full-screen events no longer imply owner input.
+- Checks: agent/settings/takeover/tabs and fake-Notification Node self-checks; `test/e2ePermissions.js` is wired in
+  `e2e.js`, with updated `e2e6.js` and `e2eFS.js` regressions. Electron/native notification behavior needs the lead's run.
