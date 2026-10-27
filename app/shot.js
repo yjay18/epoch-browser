@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, seven pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass and three pass-FS scenes (90 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS and two extension scenes (92 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -735,6 +735,34 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  /** Extension scenes (31), first size only: the fixture extension pinned in the bar with its badge on a page, and
+   *  Settings › Extensions. The fixture is copied into the throwaway profile and loaded unpacked (no store, no network). */
+  async function passExt(p, web) {
+    const ext = require('./extensions'), dir = path.join(require('electron').app.getPath('userData'), 'ext-shot');
+    fs.cpSync(path.join(__dirname, 'test', 'fixtures', 'ext-basic'), dir, { recursive: true });
+    ext._setPicker(() => dir);
+    let set = null, V = null;
+    try {
+      set = tabs.openSettings(); const swc = tabs.wcOf(set);
+      await until('the settings page', () => !swc.isLoading() && swc.executeJavaScript(`!!document.getElementById('s-extensions')`));
+      const r = await swc.executeJavaScript(`dotInternal.extensions.loadUnpacked()`);
+      await swc.executeJavaScript(`dotInternal.extensions.set(${JSON.stringify(r.id)}, { pinned: true })`);
+      V = tabs.create({ url: url + 'd1/read' });
+      await until('the page and the extension\'s badge', async () => !tabs.wcOf(V).isLoading() && await S(`document.querySelector('#exts .ext .xbadge')?.textContent === '7'`), 15000);
+      await fit(tabs.wcOf(V), tabs.viewOf(V).getBounds()); await sleep(SETTLE_MS);
+      await shoot(p + '86-extension-bar');
+      await unfit(tabs.wcOf(V)).catch(() => {});
+      tabs.activate(set);
+      await until('Settings › Extensions', () => swc.executeJavaScript(`document.querySelectorAll('#extList li').length === 1 && document.fonts.ready.then(() => true)`));
+      await swc.executeJavaScript(`document.getElementById('s-extensions').scrollIntoView(); true`); await sleep(800);
+      await shoot(p + '87-settings-extensions');
+    } finally {
+      ext._setPicker(null);
+      for (const id of [V, set]) if (id != null) { try { tabs.close(id); } catch {} }
+      tabs.activate(web);
+    }
+  }
+
   /** Pass-6 scenes (front screen first), first size only: the chat's live step line with the bar's working line, the
    * owner taking the wheel by using the tab (Paused · you're driving, Hand back in chat and bar), the Take over menu, a
    * background task with Watch and its ghost card's live thumbnail, the agent asking "Work in background tabs?", and the
@@ -1192,7 +1220,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); }
       tabs.close(web);
     }
     return { scale, files };
