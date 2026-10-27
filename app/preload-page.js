@@ -94,7 +94,7 @@ function inPage(opts) {
   }
 
   /**
-   * The Chrome Web Store's own Add to Chrome / Remove from Chrome (ARCHITECTURE.md 34): the part of chrome.webstorePrivate
+   * The Chrome Web Store's own Add to Chrome / Remove from Chrome (ARCHITECTURE.md 41): the part of chrome.webstorePrivate
    * and chrome.management its item page calls, over `call` (the preload's, to main). Requests only: just an op and an id
    * go out, never the page's manifest, name or icon; main downloads, verifies and asks the owner in Dot's card.
    */

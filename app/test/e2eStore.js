@@ -1,4 +1,4 @@
-// The Chrome Web Store's own button (ARCHITECTURE.md 34), in the first profile's window: a local fixture store page whose
+// The Chrome Web Store's own button (ARCHITECTURE.md 41), in the first profile's window: a local fixture store page whose
 // script calls chrome.webstorePrivate and chrome.management as the real item page does, served by an https handler on the
 // test's session (e2e.js maps the store's hosts to nowhere: the real store is never reached). The shim runs in the store's
 // top frame only (not a subdomain, a lookalike, a frame, a ghost or incognito); install and removal need a real click in

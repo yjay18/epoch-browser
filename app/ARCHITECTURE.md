@@ -5246,7 +5246,7 @@ refresh-defuser stops 100 ms before the refresh; json-prune's `[-]` / `{-}` drop
 - `test/e2e5a.js` waits for Road's cached options and current values to match the loaded scene before choosing a car
   supported by both the scene and plugin schema, then waits for saved preferences and the renderer to agree.
   `e2e.js` continues to run these suites and the complete screenshot pass; Electron verification belongs to the lead.
-## 34. Dashboard clock, time until and chat inspection
+## 35. Dashboard clock, time until and chat inspection
 
 This overrides sections 20, 21 and 29 where they differ. `widget-kit.js` resolves missing/empty/invalid clock zones
 against the Mac's local IANA zone. An unambiguous case-insensitive city suffix from `Intl.supportedValuesOf('timeZone')`
@@ -5286,9 +5286,9 @@ progress/midnight, owner/attachment guards, Undo, DOM report shape and image gat
 worktree cannot launch Electron; the lead must run that suite and confirm native wake/capture behavior.
 
 
-## 35. Dashboard review fixes
+## 36. Dashboard review fixes
 
-This overrides section 34. `chat-store.js` tracks turn taint from attached page refs, retained page/tool context and
+This overrides section 35. `chat-store.js` tracks turn taint from attached page refs, retained page/tool context and
 page-backed widget data; `skills.js` also taints on generic dispatch text and skill results, including inspection.
 Attached owner chats alone may edit/add widgets or inspect their canonical dashboard (a matching slug is allowed).
 Tainted mutations require an action card describing the actual change with Yes/No; missing approval or No refuses
@@ -5316,7 +5316,7 @@ cleanup, Retina sizing, city aliases, fallback edits, overnight/midnight/DST, ex
 minute alignment. Existing pass5b/pass5c fixtures explicitly supply known URLs or owner approval. test/e2eDash.js
 remains wired in e2e.js and adds actual image decode/capture, Retina sizing, two-window resume and offscreen network
 blocking/cleanup. Native Electron execution remains for the lead; this worktree runs npm run check only.
-## 34. Page context in chat
+## 37. Page context in chat
 
 Chat turns include one short current-page title/address line and an open-tab title/address list; neither reads the DOM.
 `chat.readPages` (Settings › Chat, **Read pages when needed**, default on) controls both this metadata and the chat-only
@@ -5340,7 +5340,7 @@ bypass a refusal; standalone /do keeps its existing behavior. Settings/policy se
 chat-store checks run in `npm run check`;
 `test/e2eContext.js`, wired into `e2e.js`, checks a docked chat, fake model tool round, marker, switch and password refusal.
 
-## 35. Page-context review fixes (overrides section 34)
+## 38. Page-context review fixes (overrides section 37)
 
 `page-context.js` separates automatic chat reads from browsing-skill reads. Automatic reads obey the switch, five-read
 budget, URL/title policy and owner-named rule. Browsing reads have no switch or shared read counter and allow pages
@@ -5368,7 +5368,7 @@ Send snapshots and long-history budgets in both provider formats. `test/e2eConte
 adds Chromium checks for cross-origin/zero-size embeds, same-origin password frames, open shadow roots, hidden fields,
 masked inputs, card placeholders/autocomplete, extraction races, switch-off browsing, saved-read omission and second-window
 isolation. Electron checks must be run by the lead; this worktree's runner cannot launch Electron.
-## 34. Agent permissions and owner input (overrides earlier site gates and section 26.3)
+## 39. Agent permissions and owner input (overrides earlier site gates and section 26.3)
 
 - `agent.js`: HTTP(S) destinations, new tabs, links and ordinary redirects open without a site question. Safe Browsing,
   password/payment refusals and action gates remain. A URL with over 200 characters in its path/query/fragment, or a
@@ -5392,7 +5392,7 @@ isolation. Electron checks must be run by the lead; this worktree's runner canno
   `e2e.js`, with updated `e2e6.js` and `e2eFS.js` regressions. Electron/native notification behavior needs the lead's run.
 
 
-## 35. Agent permission review fixes (overrides section 34 where they differ)
+## 40. Agent permission review fixes (overrides section 39 where they differ)
 
 - `agent.js` counts search typing per run/host (100 characters) and decoded model-written URL data per run/host
   (200 characters, including labels left of the registrable domain). Yes resets that host's data counter. Exact current
@@ -5412,13 +5412,13 @@ isolation. Electron checks must be run by the lead; this worktree's runner canno
   into `e2e.js`. The latter covers real bar Enter without task pause, early Yes, mirrored chat cards, injected native
   notification answers through `W.pending` and settled shell events, and current-page/ghost refusals. Electron remains
   for the lead to run; test modes use injected notifications only.
-## 34. The Chrome Web Store's own button (overrides 31.5's "the store page gets no API" and 30.4/33's one-channel rule for the store's top frame only)
+## 41. The Chrome Web Store's own button (overrides 31.5's "the store page gets no API" and 30.4/33's one-channel rule for the store's top frame only)
 
 The store's **Add to Chrome** and **Remove from Chrome** work in Dot and lead to Dot's own cards (31.5). The bar's Add to
 Dot stays as it was. Owner: EXTENSIONS (`extensions.js`, the `webStore` part of `preload-page.js`, `test/e2eStore.js`);
 one tool in `agent.js` and the browsing skill.
 
-### 34.1 What the store checks (its item page's controller module, read from the live store, October 2026)
+### 41.1 What the store checks (its item page's controller module, read from the live store, October 2026)
 
 - The button is enabled when `chrome.management` and `chrome.webstorePrivate.beginInstallWithManifest3` exist,
   `chrome.management.getAll` (it waits 800 ms) does not list the id, `webstorePrivate.getExtensionStatus(id, manifest)`
@@ -5430,7 +5430,7 @@ one tool in `agent.js` and the browsing skill.
   `chrome.runtime.lastError` means "not removed". It re-reads on `management.onInstalled` / `onUninstalled`.
 - `chrome.google.com/webstore/…` answers 301 to `chromewebstore.google.com`, so only that origin is served.
 
-### 34.2 The shim (main world, the store's top frame only)
+### 41.2 The shim (main world, the store's top frame only)
 
 - `preload-page.js` asks main once, synchronously (`dot:store`), only in a top frame whose origin is exactly
   `https://chromewebstore.google.com` and never with `--dot-ghost`. Main (`extensions.storeFrame`) answers from its own
@@ -5443,7 +5443,7 @@ one tool in `agent.js` and the browsing skill.
   `webstorePrivate.{getExtensionStatus, isInIncognitoMode (false), getFullChromeVersion (chromeStable),
   beginInstallWithManifest3, completeInstall}` and `management.{getAll, uninstall, onInstalled, onUninstalled}`.
   Callbacks run with `chrome.runtime.lastError` set on failure, as in Chrome. `onInstalled` / `onUninstalled` come from
-  main (34.3), never from the page's own calls. Nothing else (no `getBrowserLogin`,
+  main (41.3), never from the page's own calls. Nothing else (no `getBrowserLogin`,
   `getReferrerChain`, apps): the item page does not call them.
 - **Electron's own `chrome.management`.** Electron 45 binds a native `chrome.management` (`getAll`, `setEnabled`,
   `uninstall`, … over the session's loaded extensions, no card; its `uninstall` never answers) in every frame on the
@@ -5458,7 +5458,7 @@ one tool in `agent.js` and the browsing skill.
   `getAll` / `getExtensionStatus` read Dot's saved list truthfully: `installable`, `enabled`, `disabled`; `installType`
   `normal` for store items, `development` for unpacked ones. `completeInstall` re-reads the list and fires `onInstalled`.
 
-### 34.3 Trust model
+### 41.3 Trust model
 
 The page is untrusted; it only asks. For `install` and `uninstall`:
 - the preload requires `navigator.userActivation.isActive`, and **main** requires a real mouse-down or key-down in that
@@ -5480,7 +5480,7 @@ The page is untrusted; it only asks. For `install` and `uninstall`:
 - Answers in the store's words: success `''`; Cancel/Keep → `user_cancelled` / "User cancelled uninstall"; a wrong id
   `invalid_id`; anything else `install_error`/`unknown_error` with a short message as `lastError`.
 
-### 34.4 The agent
+### 41.4 The agent
 
 The browsing skill has `install_extension {extension}` (a store detail address or an id; `skill-format` lists the API).
 `runTool` → `extensions.agentInstall(P, what, askUser)`: the owner's Yes/No first (action `install`, the id), then the
@@ -5489,7 +5489,7 @@ run's `guard`) reaches `install`: a Stop during the download shows no card, one 
 nothing installs after a Stop. Its instructions say to use it on a store page
 and never click Add to Chrome. A ghost tab's agent goes the same way (the store page in a ghost has no shim).
 
-### 34.5 Tests
+### 41.5 Tests
 
 - `node extensions.js`: origin gating (exact origin, default port; subdomain, lookalike, http, other port, the old
   address, frames inside the store or another page, a session without extensions, an unwatched tab), the list and

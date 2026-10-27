@@ -655,7 +655,7 @@ function openSettings(m) {
   if (wc.isLoading() || !wc.getURL()) wc.once('did-finish-load', go); else go();
 }
 
-// ---- the Chrome Web Store's own button (ARCHITECTURE.md 34): the page only asks; main checks; the owner decides in Dot's card ----
+// ---- the Chrome Web Store's own button (ARCHITECTURE.md 41): the page only asks; main checks; the owner decides in Dot's card ----
 const STORE_ORIGIN = 'https://chromewebstore.google.com';
 const GESTURES = new Set(['mouseDown', 'rawKeyDown', 'keyDown', 'touchEnd']);
 const GESTURE_MS = 5000, STORE_RATE = 5, STORE_WAIT_MS = 3 * 60 * 1000; // a click or key within 5 s; 5 asks a minute per tab; 3 min at most

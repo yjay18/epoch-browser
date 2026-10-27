@@ -1631,7 +1631,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     if (hb.images && hb.images.length) env.images = hb.images;
     return `the owner handed back\n\n${hb.text}`;
   }
-  if (name === 'install_extension') { // ARCHITECTURE.md 34: the owner's Yes, then Dot's own install card (never the store's button)
+  if (name === 'install_extension') { // ARCHITECTURE.md 41: the owner's Yes, then Dot's own install card (never the store's button)
     log({ kind: 'tool', text: `install_extension · ${short(s('extension'), 120)}` });
     step();
     const stop = new AbortController(); // the task's Stop (guard rejects then) also closes the card and cancels the install
