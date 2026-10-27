@@ -90,6 +90,7 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt } = {}) {
     loaded = new Set();
   // window: the profile's window the task starts in; its commands and cards go there (the tab pass, 27.3)
   const state = { lab: lab === true, localNetwork: false, signal, goal, dispatch, prompt, window: P ? require('./profiles').windowOf(P) : null };
+  let dispatchTool;Object.defineProperty(state,'dispatch',{get:()=>dispatchTool,set:fn=>{dispatchTool=fn&& (async(...args)=>{try{const result=await fn(...args);if(hasText(result))state.dashboardTainted=true;return result;}catch(e){state.dashboardTainted=true;throw e;}});}});state.dispatch=dispatch;
   const system = CORE + '\nSkills: ' + rows.map(r => r.name + ' — ' + r.description).join('; ');
   async function call(name, input) {
     if (state.signal?.aborted) throw Object.assign(new Error('stopped'), { code: 'stopped' });
@@ -121,6 +122,7 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt } = {}) {
       throw Object.assign(new Error('plugin API is not approved'), { code: 'not-approved' });
     S.validate(action.input_schema, input.input);
     const result = await core(P, action.api, input.input, state);
+    if(hasText(result))state.dashboardTainted=true; // Tool text can contain page titles, recipe output or other untrusted data.
     return result;
   }
   return { system, tools: TOOLS, call, state, loaded };
@@ -129,6 +131,21 @@ function dashboardTurn(state){
   if(!state.dashboardId)S.bad('attach a dashboard with Change with chat first');
   // Only chat-store sets this from the current Send, before adding any page/tool context.
   if(typeof state.ownerMessage!=='string'||!state.ownerMessage.trim())S.bad('dashboard changes need an owner chat message');
+}
+const hasText=v=>typeof v==='string'?!!v:v&&typeof v==='object'?Object.values(v).some(hasText):false;
+const unresolvedZones=spec=>spec?.type==='clock'?require('./widget-kit').clockZones(spec.data||{}).unresolvedZones||[]:[];
+function widgetWords(w){
+  const d=w.data||{},details=w.type==='clock'?(d.zones?.join(', ')||'local time'):w.type==='time-until'?((d.from?d.from+' to ':'until ')+d.until):w.source?.kind==='owner'?(d.text||d.items?.map(x=>x.text).join(', ')):w.source?.kind==='dot'?w.source.data:'';
+  return w.type+' widget “'+(w.title||w.type)+'”'+(details?' · '+details:'');
+}
+async function approveDashboard(state,text,widgets=[]){
+  if(state.dashboardDeclined)throw Object.assign(new Error('Dashboard change refused'),{code:'refused'});
+  const urls=[...new Set(widgets.flatMap(w=>[...(w.recipe?.urls||[]),...(['feed','list','links'].includes(w.type)?(w.data?.items||[]).map(x=>x.url).filter(Boolean):[]),...(w.type==='image'&&w.data?.url?[w.data.url]:[])]))];
+  const ownerUrls=new Set((state.ownerMessage?.match(/https?:\/\/[^\s<>"'`]+/g)||[]).map(u=>{try{return require('./widget-kit').url(u.replace(/[.,;)\]]+$/g,''));}catch{return '';}}));
+  if(!state.dashboardTainted&&!urls.some(u=>!ownerUrls.has(u)))return;
+  const answer=await state.prompt?.({kind:'action',origin:'Dashboard',text:text+(urls.length?' · Read '+urls.join(', '):'')+'?',choices:[{id:'yes',label:'Yes'},{id:'no',label:'No'}],safe:'no'},{signal:state.signal});
+  if(answer!=='yes'){state.dashboardDeclined=true;throw Object.assign(new Error('Dashboard change refused'),{code:'refused'});}
+  if(state.signal?.aborted)throw Object.assign(new Error('stopped'),{code:'stopped'});
 }
 async function core(P, api, input, state) {
   const space = () => {
@@ -149,23 +166,29 @@ async function core(P, api, input, state) {
     const s = require('./settings-store').of(P);
     return api === 'settings.get' ? s.get(input.key) : s.set(input.key, input.value);
   }
-  if (api === 'dashboards.inspect') return require('./dashboards').inspect(P,input.id,{model:state.model});
+  if (api === 'dashboards.inspect') {dashboardTurn(state);if(require('./dashboards').of(P).get(input.id)?.id!==state.dashboardId)S.bad('inspect the attached dashboard only');return require('./dashboards').inspect(P,input.id,{model:state.model});}
   if (api === 'dashboards.list') return require('./dashboards').of(P).list();
   if (api === 'dashboards.edit') {
     const D=require('./dashboards'),s=D.of(P),id=state.dashboardId;
     dashboardTurn(state);
     if(s.get(input.id)?.id!==id)S.bad('change the attached dashboard only');
+    const unresolved=unresolvedZones(input.patch.spec);
     if(input.patch.spec){
       if(input.patch.spec.computed||input.patch.spec.watch)S.bad('use the approved lab/watch flow');
       input.patch.spec=require('./widget-kit').widget({...input.patch.spec,id:input.patch.widgetId,space:space(),schedule:input.patch.spec.schedule??s.state.prefs.aiSchedule});
       if(input.patch.spec.source?.kind==='dot')input.patch.spec.source.space=space();
       D.checkOwnerContent(input.patch.spec,state.ownerContent||state.goal);
     }
+    const patch=input.patch,old=s.get(id).widgets.find(w=>w.id===patch.widgetId),changes=[];
+    if(patch.name!==undefined)changes.push('Rename dashboard to “'+patch.name+'”');
+    if(patch.background!==undefined)changes.push('Change background to '+(patch.background==='none'?'none':patch.background||'profile background'));
+    if(patch.widgetId){const target='“'+(old?.title||patch.widgetId)+'”';if(patch.remove)changes.push('Remove widget '+target);else{if(patch.spec)changes.push('Replace '+target+' with '+widgetWords(patch.spec));if(patch.title!==undefined)changes.push('Rename widget '+target+' to “'+patch.title+'”');if(patch.grid)changes.push('Move or resize widget '+target+' · '+Object.entries(patch.grid).map(([k,v])=>({x:'column',y:'row',w:'width',h:'height'}[k]||k)+' '+v).join(', '));}}
+    await approveDashboard(state,changes.join('; ')||'Change dashboard',[...(patch.spec?[patch.spec]:[])]);
     const dashboard=s.edit(id,input.patch,input.revision);
     const W=require('./profiles').windowOf(P);
     if(W?.dashboardId===dashboard.id)W.dashboardName=dashboard.slug;
     D.syncBackground(P);
-    return {ok:true,dashboard,revision:s.state.revision,...await D.inspect(P,dashboard.id,{model:state.model})};
+    return {ok:true,dashboard,revision:s.state.revision,...(unresolved.length?{unresolvedZones:unresolved}:{}),...await D.inspect(P,dashboard.id,{model:state.model})};
   }
   if (api === 'create_widget' || api === 'dashboards.create') {
     const noun = api === 'create_widget' ? 'widget' : 'dashboard';
@@ -174,7 +197,9 @@ async function core(P, api, input, state) {
     const D = require('./dashboards'),
       K = require('./widget-kit'),
       s = D.of(P);
+    const unresolved=[];
     const checked = spec => {
+      unresolved.push(...unresolvedZones(spec));
       if (!K.plain(spec) || spec.computed || spec.watch) S.bad('use the approved lab/watch flow');
       const w = K.widget({
         ...spec,
@@ -188,11 +213,13 @@ async function core(P, api, input, state) {
     };
     if (api === 'create_widget') {
       const d=s.get(state.dashboardId);if(!d)S.bad('attach a dashboard with Change with chat first');
-      const widget=s.add(d.id,checked(input.spec));
-      return { ...D.open(P, d.id), widget,...await D.inspect(P,d.id,{model:state.model}) };
+      const spec=checked(input.spec);await approveDashboard(state,'Add '+widgetWords(spec)+' to “'+d.name+'”',[spec]);
+      const widget=s.add(d.id,spec);
+      return { ...D.open(P, d.id), widget,...(unresolved.length?{unresolvedZones:unresolved}:{}),...await D.inspect(P,d.id,{model:state.model}) };
     }
-    const d = s.create(input.name, K.array(input.widgets, 8).map(checked));
-    return {...D.open(P,d.id),...await D.inspect(P,d.id,{model:state.model})};
+    const widgets=K.array(input.widgets,8).map(checked);await approveDashboard(state,'Create dashboard “'+input.name+'” with '+widgets.map(widgetWords).join(', '),widgets);
+    const d = s.create(input.name, widgets);
+    return {...D.open(P,d.id),...(unresolved.length?{unresolvedZones:unresolved}:{}),...await D.inspect(P,d.id,{model:state.model})};
   }
   if (api === 'watch.list')
     return require('./dashboards')
@@ -224,4 +251,4 @@ function register(c) {
   );
   c.handle('skills:approve', ({ id, apis }, { profile }) => approve(profile, id, apis), ['settings']);
 }
-module.exports = { BUILTINS, builtin, TOOLS, CORE, catalog, session, approve, allowed, register };
+module.exports = { approveDashboard,widgetWords,BUILTINS, builtin, TOOLS, CORE, catalog, session, approve, allowed, register };

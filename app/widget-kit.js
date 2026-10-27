@@ -22,23 +22,29 @@
   const array = (v, max = 100) => Array.isArray(v) && v.length <= max ? Array.from(v) : bad('too many or invalid items');
   function url(v) { const u = new URL(str(v, 2048)); if (!['https:','http:'].includes(u.protocol) || u.username || u.password) bad('use an http or https URL without credentials'); return u.href; }
   const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const CITY_ZONES = {'mumbai':'Asia/Kolkata','bangalore':'Asia/Kolkata','bengaluru':'Asia/Kolkata','delhi':'Asia/Kolkata','new delhi':'Asia/Kolkata','san francisco':'America/Los_Angeles','la':'America/Los_Angeles','seattle':'America/Los_Angeles','boston':'America/New_York','nyc':'America/New_York','beijing':'Asia/Shanghai','shanghai':'Asia/Shanghai'};
   function clockZones(d) {
+    const unresolved=[];
     const zones = array(d.zones ?? [], 8).map(z => {
       str(z,80);
       try { return new Intl.DateTimeFormat(undefined,{timeZone:z}).resolvedOptions().timeZone; } catch {}
+      const city=z.trim().toLowerCase();if(Object.hasOwn(CITY_ZONES,city))return new Intl.DateTimeFormat(undefined,{timeZone:CITY_ZONES[city]}).resolvedOptions().timeZone;
       const matches = Intl.supportedValuesOf('timeZone').filter(t => t.split('/').at(-1).replace(/_/g,' ').toLowerCase() === z.trim().toLowerCase());
-      return matches.length === 1 ? matches[0] : null;
+      if(matches.length===1)return matches[0];unresolved.push(z);return null;
     }).filter(Boolean);
-    return {zones:[...new Set(zones.length && !d.localFallback ? zones : [localZone()])],...(!zones.length || d.localFallback === true ? {localFallback:true} : {})};
+    return {zones:[...new Set(zones.length ? zones : [localZone()])],...(!zones.length ? {localFallback:true} : {}),...(unresolved.length?{unresolvedZones:unresolved}:{})};
   }
   const time = v => typeof v === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : bad('use HH:MM');
   function timeUntil(d, now = Date.now()) {
     const current = new Date(now), end = new Date(now), [h,m] = d.until.split(':').map(Number);
     end.setHours(h,m,0,0);
+    let start;
+    if(d.from){const [fh,fm]=d.from.split(':').map(Number);start=new Date(now);start.setHours(fh,fm,0,0);if(d.from>=d.until){if(current<end)start.setDate(start.getDate()-1);end.setTime(start.getTime());end.setDate(end.getDate()+1);end.setHours(h,m,0,0);}}
+    else if(d.until==='00:00')end.setDate(end.getDate()+1);
     const passed = current >= end, minutes = Math.max(0,Math.ceil((end-current)/60000));
     const duration = (minutes >= 60 ? Math.floor(minutes/60)+'h ' : '') + minutes%60+'m';
     let progress;
-    if(d.from){const [fh,fm]=d.from.split(':').map(Number),start=new Date(now);start.setHours(fh,fm,0,0);if(start>=end)start.setDate(start.getDate()-1);progress=Math.min(1,Math.max(0,(current-start)/(end-start)));}
+    if(start)progress=Math.min(1,Math.max(0,(current-start)/(end-start)));
     return {text:d.label ? d.label+' · '+(passed?'Passed':duration) : passed ? d.until+' passed' : duration+' until '+d.until,...(progress!==undefined?{progress}:{})};
   }
   function data(type, d) {
@@ -51,7 +57,7 @@
       case 'note': case 'ai': return { text: str(d.text || '', 12000) };
       case 'checklist': return { items: array(d.items).map(x => ({ text: str(x.text, 500), done: x.done === true })) };
       case 'timer': case 'countdown': return { seconds: Math.max(0, Math.min(31536000, number(d.seconds ?? 1500))), startedAt: Math.max(0, number(d.startedAt || 0)), running: d.running === true };
-      case 'clock': return clockZones(d);
+      case 'clock': {const result=clockZones(d);return {zones:result.localFallback?[]:result.zones};}
       case 'time-until': return {until:time(d.until),...(d.from!==undefined?{from:time(d.from)}:{}),...(d.label?{label:str(d.label,120)}:{})};
       case 'weather': return { text: str(d.text || '', 500) };
       case 'image': return { url: d.url ? url(d.url) : '', alt: str(d.alt || '', 500) };
@@ -143,7 +149,7 @@
     if(['list','feed','links','checklist'].includes(w.type)&&!d.items.length)box.setAttribute('data-state','empty');
     if(w.type==='chart'&&!d.values.length||w.type==='table'&&!d.rows.length||['note','ai'].includes(w.type)&&!d.text.trim()||w.type==='stat'&&d.value===''||w.type==='watch'&&!d.value||w.type==='image'&&!d.url)box.setAttribute('data-state','empty');
     if(w.runtime?.error || w.watch?.status==='lost')box.setAttribute('data-state','error');
-    if(w.type==='weather'&&/unavailable|off/i.test(content.textContent))box.setAttribute('data-state','error');
+    if(w.type==='weather'&&/^(?:Weather unavailable|Weather is off)$/.test(content.textContent))box.setAttribute('data-state','error');
     if(w.recipe||w.computed){
       actions.append(button('Refresh','refresh'));
       const checked = w.runtime?.checkedAt ? new Date(w.runtime.checkedAt) : null;
@@ -163,16 +169,23 @@
 
 if(typeof module!=='undefined' && require.main === module){
  const a=require('node:assert/strict'),K=module.exports,local=K.localZone();
- for(const zones of [undefined,[],['Not a zone'],['Invalid','Also invalid']]){const d=K.data('clock',{zones});a.deepEqual(d.zones,[local]);a.equal(d.localFallback,true);}
+ for(const zones of [undefined,[],['Not a zone'],['Invalid','Also invalid']]){const d=K.data('clock',{zones});a.deepEqual(d,{zones:[]});a.deepEqual(K.clockZones(d),{zones:[local],localFallback:true});}
  a.deepEqual(K.data('clock',{zones:['Lisbon','New York']}).zones,['Europe/Lisbon','America/New_York']);
  a.deepEqual(K.data('clock',{zones:['Europe/Lisbon']}).zones,['Europe/Lisbon']);
- a.equal(K.data('clock',{zones:['Unknown city']}).localFallback,true);
- const supported=Intl.supportedValuesOf;try{Intl.supportedValuesOf=()=>['Europe/Example','America/Example'];a.equal(K.data('clock',{zones:['Example']}).localFallback,true);}finally{Intl.supportedValuesOf=supported;}
- a.deepEqual(K.data('clock',{zones:['Europe/Paris'],localFallback:true}).zones,[local]);
+ a.deepEqual(K.clockZones({zones:['Unknown city']}).unresolvedZones,['Unknown city']);
+ const supported=Intl.supportedValuesOf;try{Intl.supportedValuesOf=()=>['Europe/Example','America/Example'];a.deepEqual(K.data('clock',{zones:['Example']}),{zones:[]});}finally{Intl.supportedValuesOf=supported;}
+ a.deepEqual(K.data('clock',{zones:['Lisbon'],localFallback:true}),{zones:['Europe/Lisbon']});
+ a.deepEqual(K.data('clock',{zones:['Mumbai','Bangalore','Delhi','San Francisco','LA','Seattle','Boston','NYC']}).zones,['Asia/Calcutta','America/Los_Angeles','America/New_York'].map(z=>new Intl.DateTimeFormat(undefined,{timeZone:z}).resolvedOptions().timeZone));
+ a.deepEqual(K.clockZones({zones:['Lisbon','Unknown city']}).unresolvedZones,['Unknown city']);
+ a.deepEqual(K.clockZones({zones:['constructor']}).unresolvedZones,['constructor']);
+ a.equal(K.clockZones({zones:['Beijing','Shanghai']}).zones[0],'Asia/Shanghai');
  const now=(h,m,day=27)=>new Date(2026,9,day,h,m).getTime(),d=K.data('time-until',{until:'17:30',from:'09:00'});
  for(const [h,m,text,progress]of [[8,0,'9h 30m until 17:30',0],[15,16,'2h 14m until 17:30',376/510],[17,30,'17:30 passed',1],[23,59,'17:30 passed',1],[0,0,'17h 30m until 17:30',0]]){const r=K.timeUntil(d,now(h,m));a.equal(r.text,text);a.equal(r.progress,progress);}
  a.equal(K.timeUntil(d,now(0,1,28)).text,'17h 29m until 17:30');
- a.equal(K.timeUntil({until:'06:00',from:'22:00'},now(2,0)).progress,.5);
+ for(const [h,m,text,progress]of [[21,0,'9h 0m until 06:00',0],[23,0,'7h 0m until 06:00',1/8],[0,0,'6h 0m until 06:00',2/8],[5,59,'1m until 06:00',479/480],[6,1,'23h 59m until 06:00',0]]){const r=K.timeUntil({until:'06:00',from:'22:00'},now(h,m));a.equal(r.text,text);a.equal(r.progress,progress);}
+ a.equal(K.timeUntil({until:'00:00'},now(23,0)).text,'1h 0m until 00:00');
+ a.equal(K.timeUntil({until:'00:00',from:'22:00'},now(23,0)).progress,.5);
+ const tz=process.env.TZ;try{process.env.TZ='Europe/Lisbon';for(const [month,day,hours,progress]of [[9,25,7,2/9],[2,29,5,2/7]]){const r=K.timeUntil({until:'06:00',from:'22:00'},new Date(2026,month,day,0,0).getTime());a.equal(r.text,hours+'h 0m until 06:00');a.equal(r.progress,progress);}}finally{if(tz===undefined)delete process.env.TZ;else process.env.TZ=tz;}
  a.equal(K.timeUntil({until:'17:30',label:'Work ends'},now(15,16)).text,'Work ends · 2h 14m');
  a.equal(K.timeUntil({until:'17:30',label:'Work ends'},now(18,0)).text,'Work ends · Passed');
  for(const until of ['24:00','9:00','12:60'])a.throws(()=>K.data('time-until',{until}),/HH:MM/);

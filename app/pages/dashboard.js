@@ -35,13 +35,17 @@ function report(){
 }
 function refreshClocks(types=['clock','timer','countdown','time-until']){for(const w of board?.widgets||[])if(types.includes(w.type)){const card=[...$('widgetGrid').querySelectorAll('.widget-card')].find(c=>c.dataset.id===w.id);if(card)card.querySelector('.widget-body').replaceWith(K.render(w,document,(a,v)=>action(w,a,v)));}}
 // Main calls only in the trusted dashboard file; an offscreen inspection has no preload or IPC.
-window.inspectDashboard=(snapshot,id)=>{if(state?.revision>snapshot.revision)throw Error('Dashboard changed; inspect again');applyState(snapshot,id);return report();};
+window.inspectDashboard=async(snapshot,id)=>{
+ if(state?.revision>snapshot.revision)throw Error('Dashboard changed; inspect again');applyState(snapshot,id);
+ let timer;try{await Promise.race([Promise.all([...$('widgetGrid').querySelectorAll('img')].map(img=>img.decode().catch(()=>{}))),new Promise(resolve=>{timer=setTimeout(resolve,1500);})]);}finally{clearTimeout(timer);}
+ return report();
+};
 if(api){
  $('dashSwitcher').onchange=async()=>{await call(api.open($('dashSwitcher').value));await load();};
  $('changeChat').onclick=()=>board&&call(api.chat(board.id));
  $('undo').onclick=async()=>{const r=await call(api.undo());if(r.ok){applyState({...r,backgroundId:r.backgroundId??state.backgroundId},board.id);message('Undone');}};
  api.on('dashboards:update',()=>load());
- setInterval(()=>refreshClocks(['timer','countdown']),1000);setInterval(()=>refreshClocks(['clock','time-until']),60000);
+ setInterval(()=>refreshClocks(['timer','countdown']),1000);const tick=()=>refreshClocks(['clock','time-until']);setTimeout(()=>{tick();setInterval(tick,60000);},60000-Date.now()%60000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshClocks();load();}});
  window.addEventListener('focus',()=>{refreshClocks();load();});
  setInterval(load,30000);load();

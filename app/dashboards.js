@@ -80,6 +80,7 @@ function syncBackground(P){const W=profiles.windowOf(P);if(!W)return;const activ
 function bounded(p){let timer;return Promise.race([p,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Dashboard preview unavailable')),4000);})]).finally(()=>clearTimeout(timer));}
 function picture(img){
   if(!img||img.isEmpty())return null;
+  img=require('electron').nativeImage.createFromBuffer(img.toPNG()); // capturePage's DIP size can hide a Retina representation.
   if(img.getSize().width>1280)img=img.resize({width:1280});
   let bytes=img.toPNG(),mime='image/png';
   if(bytes.length>400*1024){mime='image/jpeg';bytes=img.toJPEG(65);}
@@ -95,8 +96,10 @@ async function inspect(P,id,{model}={}){
     // Both the tab's trusted kind and its current file URL are checked before reading or capturing it.
     if(active?.internal==='dashboard'&&W.dashboardId===d.id){const candidate=W.tabs.wcOf(active.id);if(candidate?.getURL().split('?')[0]===url)wc=candidate;}
     if(!wc){
-      const {WebContentsView}=require('electron');
-      temporary=new WebContentsView({webPreferences:{offscreen:true,sandbox:true,contextIsolation:true,nodeIntegration:false,partition:'dashboard-inspect-'+crypto.randomUUID()}});
+      const {WebContentsView,session}=require('electron');
+      const isolated=session.fromPartition('dashboard-inspect');
+      isolated.webRequest.onBeforeRequest((details,done)=>done({cancel:!details.url.startsWith('file://')}));
+      temporary=new WebContentsView({webPreferences:{offscreen:true,sandbox:true,contextIsolation:true,nodeIntegration:false,session:isolated}});
       temporary.setBounds({x:0,y:0,width:1280,height:900});wc=temporary.webContents;
       await bounded(wc.loadURL(url));
       await bounded(require('./looks').apply(wc,P,'dashboard'));
@@ -124,7 +127,7 @@ function findings(goal,text){return /compar|track|findings|research|options|list
 function offer(P,goal,text){if(!P||!findings(goal,text))return null;const id=crypto.randomUUID();offers.set(id,{profile:P.id,goal:goal.slice(0,4000),text:text.slice(0,12000)});for(const [k]of [...offers].slice(0,Math.max(0,offers.size-100)))offers.delete(k);return {id,text:'Make a dashboard from this?'};}
 async function respond(P,id,yes){const o=offers.get(id);if(!o||o.profile!==P.id)return {ok:false,error:'not-found'};if(!yes){offers.delete(id);return {ok:true};}if(o.inFlight)return {ok:false,error:'busy'};o.inFlight=true;try{const r=await require('./widget-service').generateDashboard(P,o.goal,{findings:o.text});if(r.ok)offers.delete(id);return r;}finally{o.inFlight=false;}}
 function register(c){
-  if(c.app)require('electron').powerMonitor.on('resume',()=>{for(const P of profiles.list())c.forProfile(P).sendTo('dashboard','dashboards:update',{});});
+  if(c.app)require('electron').powerMonitor.on('resume',()=>{for(const P of profiles.list())c.forProfile(P).sendToAll('dashboard','dashboards:update',{});});
   const all=['shell','settings','dashboard'];c.handle('dashboards:list',(_,{profile})=>of(profile).list(),all);
   c.handle('dashboards:home',(_,{profile})=>{const W=profiles.windowOf(profile),from=W.dashboardName||'home',hold=shown(profile,W);const tabId=W.tabs.homeTab({create:true});W.tabs.activate(tabId);W.dashboardName='home';syncBackground(profile);require('./plugin-host').startTransition(profile,from,'home',{hold});return {ok:true,tabId};},['shell']);
   c.handle('dashboards:current',(_,{profile})=>({ok:true,id:profiles.windowOf(profile)?.dashboardId,...view(profile),backgroundId:backgrounds.get(profile.id)?.id||''}),['dashboard']);

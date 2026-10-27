@@ -1020,6 +1020,7 @@ app.whenReady().then(async () => {
           send: (ch, d) => send(W(), ch, d),
           sendInternal: (ch, d) => sendTo(W(), 'settings', ch, d),
           sendTo: (name, ch, d) => sendTo(W(), name, ch, d),
+          sendToAll: (name, ch, d) => { for(const X of windowsOf(P))sendTo(X,name,ch,d); },
           focusShell: (t, x) => focusShell(W(), t, x),
           prompt: (req, o) => prompt(W(), req, o),
           raiseShell: () => raiseShell(W()),
