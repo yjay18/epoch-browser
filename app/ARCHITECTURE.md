@@ -4665,11 +4665,17 @@ injects them. Everything else in 25.8 stands.
 - **Not run** (skipped silently, as before): every other `trusted-*` scriptlet, json-edit / jsonl-edit families,
   xml-prune, m3u-prune, nobab, nofab, popads-dummy, spoof-css and the rest under 2 % together; `$redirect` stays as
   25.8 says (Electron 45 cannot redirect a webRequest to `data:`, so no stand-in resources).
-- **Kept at build** (`adblock-lists/worker.js`, rules version 2): a scriptlet rule only when its name is in `LIB`, it names
-  at least one site (a generic or negation-only rule is dropped; the shipped lists have none) and, for a trusted one
-  (`replace-node-text`), it comes from a `ublock-*` list, as uBlock trusts only its own lists. `#@#+js(…)` exceptions are
-  kept. The engine's `resources` carry the names and aliases only (empty bodies), so an exception written with an alias
-  cancels the rule written with the full name.
+- **Kept at build** (`adblock-lists/worker.js`): a scriptlet rule only when its name is in `LIB`, it names at least one
+  site (a generic or negation-only rule is dropped; the shipped lists have none) and, for a trusted one, it comes from a
+  `ublock-*` list. `#@#+js(…)` exceptions are kept. The engine's `resources` carry the names and aliases only (empty
+  bodies), so an exception written with an alias cancels the rule written with the full name. The cache key
+  (`engineKey()`) is the package's version, `RULES_V` and a hash of the scriptlet table (names, aliases, trust), so a
+  changed table rebuilds the cached engine.
+- **Trust.** `replace-node-text` (rpnt) is a code-execution primitive: it rewrites a page's inline scripts with text from
+  the list. Dot trusts it only to uBlock's own lists, fetched from uBlock's list host (ublockorigin.github.io, the same
+  trust model uBlock uses: its trusted scriptlets run only from its own lists). The build records the ids of those rules
+  (`lists.json` `trusted`), and `scriptletsFor` runs a trusted scriptlet only for a rule whose id is in that set, so an
+  engine or cache built any other way cannot reach it.
 
 ### 33.2 How it reaches the page
 
@@ -4678,8 +4684,15 @@ injects them. Everything else in 25.8 stands.
   constant script**: the kit, the scriptlet functions it names, and the calls as JSON data. Ghostery's own assembled
   strings (`getCosmeticsFilters().scripts`) are never used: they paste arguments into a template literal unescaped.
 - The script runs in the **main world, top document, only on the host it was built for** (it checks `window.top` and
-  `location.hostname` first), every scriptlet in its own `try`; the kit captures the natives it needs before any scriptlet
-  wraps them, and wrapped functions are `Proxy`s so their source still reads as native.
+  `location.hostname` first), every scriptlet in its own `try`. The kit captures the natives it needs before any scriptlet
+  wraps them (RegExp, String and Array methods uncurried, with the native `exec` pinned on its own regexes), and the code
+  that runs when the page calls a wrapped function uses only those, so a page patching a prototype later cannot steer it.
+  Wrapped functions are `Proxy`s: `Function.prototype.toString` reads `function () { [native code] }` (native, unnamed).
+- acs, aost and aopw put an accessor on the property's owner that behaves as the property did: an own value is kept, an
+  own or inherited getter and setter (`document.readyState`, `document.cookie`, `on*` handlers on a prototype) are called
+  with the real `this`, so the page never sees a stale snapshot. aopr ignores writes, as documented.
+- `watch` returns a disposer; `tabs.detach` calls it when a surfaced ghost goes back to being a ghost (hand-back), so its
+  cosmetic and scriptlet listeners come off and the debugger detaches. A tab surfaced again is watched afresh.
 - `blocker.watch` (the tabs hook, so normal tabs, pop-ups and adopted ghost tabs; never a ghost tab still working for the
   agent) registers it with the DevTools protocol on each main-frame `did-start-navigation` and `did-redirect-navigation`:
   whenever the code changes, a fresh debugger session (`detach`, which drops the old registration, then `attach`) gets
@@ -4697,12 +4710,17 @@ injects them. Everything else in 25.8 stands.
 
 ### 33.3 Tests
 
-- `node scriptlets.js` (in `npm run check`): 48 checks in a fake page (`node:vm`) through the real build output, at
-  least one per scriptlet (arguments as data, wrong host and frames skipped, set-constant's values, chains and kinds, …),
-  and the coverage figure (at least 93 %).
+- `node scriptlets.js` (in `npm run check`): 62 checks in a fake page (`node:vm`, with a small fake DOM and
+  MutationObservers the test drives) through the real build output, at least one per scriptlet: arguments as data, wrong
+  host and frames skipped, set-constant's values, chains and kinds, acs / aopw on inherited accessors (readyState stays
+  live, a cookie write reaches the jar), acs's `/^data:/` context, nowoif with a target, rmnt / rpnt editing and their stop
+  timing (DOMContentLoaded, `stay`, `quitAfter`), ra / rc / set-attr / href-sanitizer / disable-newtab-links on fake
+  elements, a page patching RegExp / String / Array after install; and the coverage figure (at least 93 %).
 - `node blocker.js`: build rules (generic and untrusted scriptlets dropped, alias exceptions, `#@#+js()`, entities) and
   a fake tab's CDP calls (registered once per code, no session without scriptlets, detached on an excepted site,
-  re-armed on a redirect, late for a pop-up, detached after a failed call).
+  re-armed on a redirect, late for a pop-up, detached after a failed call), trusted rule ids (a trusted rule the build
+  did not see in uBlock's lists is refused; the ids come back with the cache), the cache key, and the disposer.
+  `node tabs.js`: `detach` calls the hook's disposer.
 - `test/e2eScriptlets.js` (after pass FS in `e2e.js`): lists from a local server; a fixture page on `scriptlets.test`
   whose own first script sees abort-on-property-read throw; remove-node-text and replace-node-text edit inline scripts
   before they run; timer, pop-up, listener, JSON and fetch defusers; remove-attr, remove-class, set-attr,
@@ -4725,6 +4743,14 @@ Written from behaviour documentation only, never from uBlock Origin's (GPL-3), A
   rpnt's include token, `''` for empty strings).
 - @ghostery/adblocker 2.20.1's own code and types (MPL-2.0), for its `Resources` format, `parseScript` and
   `matchCosmeticFilters`.
-Choices the docs leave open are Dot's own: a page write to a set-constant property is ignored; acs and aost call
-through an existing getter; the decoy window is a hidden iframe's `contentWindow`; refresh-defuser stops 100 ms before
-the refresh; json-prune's `[-]` / `{-}` drop the item that holds the rest of the path.
+Checked against the wiki again after review: nowoif matches its needle against all of `window.open`'s arguments
+joined by spaces ("all the arguments are joined as a single space-separated string"; the lists' own `nowoif, _blank`
+relies on it), and its decoy is an iframe (an `object` with `obj`) whose window is returned and stops being valid after
+the delay, `blank` loading about:blank; rmnt and rpnt stop at DOMContentLoaded ("when the document itself has been fully
+loaded, i.e. when DOMContentLoaded event is fired"); acs's third argument matches "the decoded value of the src
+attribute" of a `data:` script, so Dot matches `data:<header>,` plus the decoded content (and `/^data:/` fires);
+json-prune's second argument is props that must all be present, a /regex/ there only filters uBlock's log (so it does
+not gate), and the third must match the call stack, `!` negating.
+Choices the docs leave open are Dot's own: a page write to a set-constant property is ignored; acs, aost and aopw call
+through an existing (own or inherited) getter and setter; the decoy loads the requested URL unless `blank`;
+refresh-defuser stops 100 ms before the refresh; json-prune's `[-]` / `{-}` drop the item that holds the rest of the path.

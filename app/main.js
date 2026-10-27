@@ -242,7 +242,7 @@ function createWindow(P, { fill, body } = {}) {
     onTitle: v => { if (!P.incognito) history.of(P).title(v); },
     titleOf: (space, url) => (P.incognito ? '' : history.of(P).titleOf(space, url)), // a restored tab's title before it loads
     // pass D1 (25.2): picture in picture and cosmetic filtering watch each tab; auto PiP when one stops showing; the shield's state
-    onWebContents: (id, wc) => { pip.watch(P, id, wc); blocker.watch(P, id, wc); },
+    onWebContents: (id, wc) => { pip.watch(P, id, wc); return blocker.watch(P, id, wc); }, // blocker's disposer: tabs.detach
     onDeactivate: id => pip.leave(P, id),
     blockingOf: url => blocker.blockingFor(P, url),
     onSplit: state => { send(W, 'split:update', { split: state || null }); ghost.paint(); }, // ghosts under the panel follow its pane
