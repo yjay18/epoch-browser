@@ -1,20 +1,23 @@
 // Chrome extensions (ARCHITECTURE.md 31), in the first profile's window: Load unpacked (a fixture MV3 extension copied
-// into the throwaway profile), its content script in a normal tab and never in a ghost tab, an incognito window or Dot's
-// own pages, the action button with its badge and pop-up (never shown: test mode), the overflow menu (recorded, never
-// shown), disable and remove, Dot's ad blocker next to it, and a store install, cancel, update and remove served from a
-// local fixture store (the real Chrome Web Store is never reached: e2e.js maps its host to nowhere). The fixture is left
-// installed and pinned: the relaunch child at the end of e2e.js checks it comes back.
+// into the throwaway profile), its content script in a normal tab and never in a file page, a ghost tab, an incognito
+// window or Dot's own pages; Dot's permission gates over the library (cookies, tab data, webNavigation, tabs.update,
+// native messaging) exercised by real extension calls; the action button with its badge and pop-up (never shown: test
+// mode) and the pop-up's guards; the overflow menu (recorded, never shown); disable and remove; Dot's ad blocker next to
+// it; and a store install, cancel, update, refused and rolled-back updates and remove, served from a local fixture store
+// (the real Chrome Web Store is never reached: e2e.js maps its hosts to nowhere, and the store page is served here by an
+// https handler on the test's own session). The fixture is left installed and pinned for the relaunch child in e2e.js.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
+const { pathToFileURL } = require('node:url');
 
 const labels = items => items.map(i => (i.type === 'separator' ? '-' : i.label));
 const PAGE = (t, body = '') => `<!doctype html><title>${t}</title><body><h1>${t}</h1>${body}`;
 
 module.exports = async h => {
   const { S, check, until, sleep, tabs, W, loaded, P0, mainExports, card, answerCard } = h;
-  const { session } = require('electron');
+  const { BrowserWindow, webContents, net } = require('electron');
   const ext = require('../extensions'), crx = require('../crx'), ghost = require('../ghost'), incognito = require('../incognito'), spaces = require('../spaces');
   const Wr = mainExports.windowOf(P0), shell = Wr.shellView.webContents;
   const ses = spaces.of(P0).sessionFor('home');
@@ -28,23 +31,29 @@ module.exports = async h => {
     res.setHeader('content-type', 'text/html; charset=utf-8');
     if (u.pathname === '/x/cookie') return res.end(PAGE('cookie ' + (req.headers.cookie || 'none')));
     if (u.pathname === '/x/set') { res.setHeader('set-cookie', 'back=from-ghost; Path=/'); return res.end(PAGE('set')); }
+    if (u.pathname === '/x/del') { res.setHeader('set-cookie', 'dup=; Path=/x; Max-Age=0'); return res.end(PAGE('del')); }
     if (u.pathname === '/x/track') return res.end(PAGE('track', `<script src="http://www.quantserve.com:${server.address().port}/collect.js"></script>`));
     res.end(PAGE(u.searchParams.get('t') || 'page'));
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
-  const at = p => `http://127.0.0.1:${server.address().port}${p}`;
-  const opened = new Set(), open = url => { const id = tabs.create({ url }); opened.add(id); return id; };
+  const port = server.address().port, at = p => `http://127.0.0.1:${port}${p}`, atHost = (host, p) => `http://${host}:${port}${p}`;
+  const opened = new Set(), open = url => { const id = tabs.create({ url, space: 'home' }); opened.add(id); return id; }; // home: its session is `ses`
   const marked = async (id, key = 'dotExt') => { await loaded(id); return W(id).executeJavaScript(`document.documentElement.dataset.${key} || null`); };
   const ranIn = async (id, key) => !!await until(() => marked(id, key).then(v => v === 'ran'), 5000);
+  /** a page's console lines (the library logs an API refusal there; the call itself then answers undefined) */
+  const consoleOf = wc => { const lines = []; wc.on('console-message', e => lines.push(String(e.message || ''))); return lines; };
+  const twinOf = url => webContents.getAllWebContents().find(w => w.getURL() === url && w.session !== ses)?.session;
   // the fixture, copied into the throwaway profile (Load unpacked keeps a folder where it is)
-  const dir = path.join(path.dirname(P0.dir), '..', 'ext-fixture'), src = path.join(__dirname, 'fixtures', 'ext-basic');
+  const root = path.join(path.dirname(P0.dir), '..'), dir = path.join(root, 'ext-fixture'), src = path.join(__dirname, 'fixtures', 'ext-basic');
   fs.rmSync(dir, { recursive: true, force: true }); fs.cpSync(src, dir, { recursive: true });
-  ext._setPicker(() => dir);
+  let pick = dir; ext._setPicker(() => pick);
+  const space0 = tabs.currentSpace();
   const SET = tabs.openSettings(); opened.add(SET); await loaded(SET);
   const I = js => W(SET).executeJavaScript(js);
   const bar = () => S(`({ exts: [...document.querySelectorAll('#exts .ext')].map(b => ({ id: b.dataset.id, title: b.title, img: (b.querySelector('img').src || '').slice(0, 22),
     badge: b.querySelector('.xbadge')?.textContent || '' })), shown: !document.querySelector('#exts').hidden, menu: !document.querySelector('#extMenu').hidden,
     add: document.querySelector('#extAdd').hidden ? null : document.querySelector('#extAdd').dataset.id })`);
+  let storePage = false;
   try {
     check('31 Settings has an Extensions section, empty at first', await I(`!!document.querySelector('#s-extensions #extLoad') && document.querySelector('#s-extensions .n').textContent === '21'
       && !document.querySelector('#noExts').hidden && document.querySelector('#s-about .n').textContent === '22'`));
@@ -60,45 +69,100 @@ module.exports = async h => {
       && row.enabled && !row.pinned && row.icon.startsWith('data:image/png;base64,') && row.options && !row.error, row);
     check('31 its row shows in Settings', !!await until(() => I(`document.querySelector('#extList li[data-id="${ID}"] .label')?.textContent === 'Dot test extension' && document.querySelector('#noExts').hidden`)));
     const saved = JSON.parse(fs.readFileSync(path.join(P0.dir, 'extensions.json'), 'utf8'));
-    check('31 the list is saved in the profile, owner-only', saved.v === 1 && saved.items[0].id === ID && saved.items[0].path === dir
+    check('31 the list is saved in the profile, owner-only, without icons', saved.v === 1 && saved.items[0].id === ID && saved.items[0].path === dir && !('icon' in saved.items[0])
       && (fs.statSync(path.join(P0.dir, 'extensions.json')).mode & 0o777) === 0o600, saved);
-    check('31 it is loaded into the space session, without file access', !!await until(() => ses.extensions.getExtension(ID)));
+    check('31 it is loaded into the space session', !!await until(() => ses.extensions.getExtension(ID)));
 
     // ---- where it runs ----
     const T1 = open(at('/x/page?t=one'));
-    check('31 its content script runs in a normal tab', await ranIn(T1));
-    // never in Dot's own pages: settings lives in the default session, and file:// pages are outside every extension
+    check('31 its content script (matches <all_urls>) runs in a normal tab', await ranIn(T1));
+    const filePage = path.join(root, 'ext-file-page.html'); fs.writeFileSync(filePage, PAGE('local file'));
+    const TF = open(pathToFileURL(filePage).href); await loaded(TF); await sleep(500);
+    const fileMark = await marked(TF);
+    check('31 never in a file page: Dot never gives file access', fileMark === null && W(TF).session === ses,
+      { fileMark, url: W(TF).getURL(), same: W(TF).session === ses, space: tabs.spaceOf(TF), cur: tabs.currentSpace() });
     check('31 never in Dot\'s settings page', await I(`document.documentElement.dataset.dotExt || null`) === null && W(SET).session !== ses);
+    tabs.activate(T1); // Options opens in the window's current space: home, beside the tabs above
     const OPT = (await I(`dotInternal.extensions.options(${JSON.stringify(ID)})`)).id; opened.add(OPT);
     check('31 Options opens the extension\'s page in a tab', !!OPT && !!await until(() => W(OPT) && W(OPT).getURL() === `chrome-extension://${ID}/options.html` && !W(OPT).isLoading()));
-    const E = js => W(OPT).executeJavaScript(js);
+    const E = js => W(OPT).executeJavaScript(js), optLog = consoleOf(W(OPT));
     r = await E(`(async () => { const q = await chrome.tabs.query({}); return q.map(t => t.url); })()`);
-    check('31 chrome.tabs sees Dot\'s web tabs, never a Dot page or a file', Array.isArray(r) && r.includes(at('/x/page?t=one')) && !r.some(u => /^file:|dot:/.test(u)), r);
-    r = await E(`chrome.scripting.executeScript({ target: { tabId: ${W(T1).id} }, func: () => document.title }).then(x => x[0].result, e => 'ERR ' + e.message)`);
-    check('31 chrome.scripting reaches a web tab it may access', r === 'one', r);
-    r = await E(`chrome.scripting.executeScript({ target: { tabId: ${W(SET).id} }, func: () => document.title }).then(x => 'RAN ' + JSON.stringify(x), e => 'ERR ' + e.message)`);
-    check('31 chrome.scripting never reaches the settings page', String(r).startsWith('ERR'), r);
-    r = await E(`chrome.scripting.executeScript({ target: { tabId: ${shell.id} }, func: () => document.title }).then(x => 'RAN ' + JSON.stringify(x), e => 'ERR ' + e.message)`);
-    check('31 … nor the bar', String(r).startsWith('ERR'), r);
-    // native messaging would start a program Chrome registered on this Mac: Dot's handlers refuse before any lookup
-    const router = ext._sessions().get(ses).ext.ctx.router, nm = n => Promise.resolve().then(() => router.getHandler(n).callback({ extension: ses.extensions.getExtension(ID) }, 'x', 'com.example.host', {}));
-    r = await Promise.all(['runtime.sendNativeMessage', 'runtime.connectNative'].map(n => nm(n).then(() => 'RAN', e => e.message)));
-    check('31 native messaging is refused', r.every(x => /not available in Dot/.test(x)), r);
+    check('31 chrome.tabs sees Dot\'s web tabs, never a Dot page', Array.isArray(r) && r.includes(at('/x/page?t=one')) && !r.some(u => /^dot:/.test(String(u))) && !r.includes(tabs.SETTINGS_URL), r);
+    const exec = id => E(`chrome.scripting.executeScript({ target: { tabId: ${id} }, func: () => document.title }).then(x => 'RAN ' + x[0].result, e => 'ERR ' + e.message)`);
+    r = await exec(W(T1).id);
+    check('31 chrome.scripting reaches a web tab it may access', r === 'RAN one', r);
+    r = await Promise.all([W(TF).id, W(SET).id, shell.id].map(exec));
+    check('31 chrome.scripting never reaches a file page, the settings page or the bar', r.every(x => String(x).startsWith('ERR')), r);
+    // tabs.update goes through Dot's address rules and an agent's gate (a main-process load would skip both)
+    const upd = (id, url) => E(`chrome.tabs.update(${id}, { url: ${JSON.stringify(url)} }).then(t => 'OK ' + (t && t.id), e => 'ERR ' + e.message)`);
+    const T2 = open(at('/x/page?t=two'));
+    await loaded(T2);
+    r = await Promise.all([pathToFileURL(filePage).href, 'data:text/html,<b>x</b>', 'javascript:alert(1)', 'chrome://gpu'].map(u => upd(W(T2).id, u)));
+    await sleep(500);
+    check('31 chrome.tabs.update cannot send a tab to file:, data:, javascript: or chrome:', W(T2).getURL() === at('/x/page?t=two') && r.every(x => x === undefined || x === 'OK undefined' || String(x).startsWith('ERR')), { r, url: W(T2).getURL() });
+    const page2 = tabs.pageFor(T2); page2.setGate(() => false);
+    r = await upd(W(T2).id, at('/x/page?t=gated')); await sleep(500);
+    check('31 … nor past an agent\'s gate on that tab', W(T2).getURL() === at('/x/page?t=two'), { r, url: W(T2).getURL() });
+    page2.setGate(null);
+    r = await upd(W(T2).id, at('/x/page?t=moved'));
+    check('31 … while a web address loads as usual', !!await until(() => W(T2).getURL() === at('/x/page?t=moved')), r);
+    // native messaging and cookies, asked by the extension itself
+    const nm0 = ext._nativeRefusals();
+    r = await E(`chrome.runtime.sendNativeMessage('com.example.host', { hi: 1 }).then(v => v === undefined ? 'NONE' : 'GOT', e => 'ERR')`);
+    check('31 native messaging is refused (a real call from the extension)', r !== 'GOT' && ext._nativeRefusals() === nm0 + 1
+      && !!await until(() => optLog.some(l => /native messaging is not available in Dot/.test(l))), { r, log: optLog.slice(-3) });
+    await ses.cookies.set({ url: at('/'), name: 'sid', value: 'secret', httpOnly: true });
+    r = await E(`chrome.cookies.getAll({}).then(v => v === undefined ? 'NONE' : JSON.stringify(v), e => 'ERR')`);
+    check('31 an extension without the cookies permission gets no cookies', r === 'NONE', r);
+    check('31 … refused by Dot\'s cookie gate', !!await until(() => optLog.some(l => /needs the "cookies" permission/.test(l))), optLog.slice(-3));
+    await ses.cookies.remove(at('/'), 'sid');
     tabs.close(OPT); opened.delete(OPT);
 
-    // a ghost tab on this space: a twin session with the space's cookies, and no extension
+    // ---- ghost tabs: a twin session (the space's hooks and unpartitioned cookies, exact echoes back), never an extension ----
+    const changes = []; const onSpace = (_e, c, cause, removed) => changes.push([c.name, cause, removed]); ses.cookies.on('changed', onSpace);
     await ses.cookies.set({ url: at('/'), name: 'owner', value: 'signed-in' });
+    await ses.cookies.set({ url: at('/'), name: 'dup', value: 'root', path: '/' });
+    await ses.cookies.set({ url: at('/x/'), name: 'dup', value: 'deep', path: '/x' });
+    { // a partitioned cookie in the space (Electron's cookie API cannot make one; DevTools can)
+      const { WebContentsView } = require('electron'), v = new WebContentsView({ webPreferences: { session: ses, offscreen: true } });
+      await v.webContents.loadURL('about:blank').catch(() => {}); v.webContents.debugger.attach('1.3');
+      await v.webContents.debugger.sendCommand('Network.setCookie', { name: 'part', value: '1', domain: 'shop.test', path: '/', secure: true, sameSite: 'None',
+        partitionKey: { topLevelSite: 'https://news.test', hasCrossSiteAncestor: true } });
+      v.webContents.debugger.detach(); v.webContents.close();
+    }
+    await sleep(200); changes.length = 0;
     const g = ghost.open({ owner: 'extension test', ownerKind: 'plugin', profile: P0, space: 'home' });
     r = await g.navigate(at('/x/cookie'));
     const gTitle = await g.exec('document.title'), gMark = await g.exec('document.documentElement.dataset.dotExt || null');
     check('31 never in a ghost tab: its page is unmarked', r.ok && gMark === null, { r, gMark });
-    check('31 … and the ghost still carries the space\'s sign-in cookies', /owner=signed-in/.test(gTitle), gTitle);
+    check('31 … and the ghost carries the space\'s sign-in cookies', /owner=signed-in/.test(gTitle), gTitle);
+    const gses = twinOf(at('/x/cookie'));
+    check('31 … on a twin session with no extension', !!gses && gses !== ses && !ext.inSession(gses) && gses.extensions.getAllExtensions().length === 0);
+    check('31 … the seeded copies never echo back to the space', !changes.some(([n]) => ['owner', 'dup'].includes(n)), changes);
+    check('31 … a partitioned cookie never reaches the twin', !(await ext.cdpCookies(gses)).some(c => c.name === 'part') && (await ext.cdpCookies(ses)).some(c => c.name === 'part' && c.partitionKey));
     await g.navigate(at('/x/set'));
-    check('31 … and a cookie the ghost gets goes back to the space', !!await until(async () => (await ses.cookies.get({ name: 'back' })).some(c => c.value === 'from-ghost')));
-    const gses = [...require('electron').webContents.getAllWebContents()].find(w => w.getURL() === at('/x/set'))?.session;
-    check('31 … because the ghost\'s session is not the space\'s and has no extension', !!gses && gses !== ses && !ext.inSession(gses) && gses.extensions.getAllExtensions().length === 0);
+    check('31 … a cookie the ghost gets goes back to the space', !!await until(async () => (await ses.cookies.get({ name: 'back' })).some(c => c.value === 'from-ghost')));
+    await g.navigate(at('/x/del'));
+    const dups = await until(async () => { const d = await ses.cookies.get({ name: 'dup' }); return d.length === 1 && d; }, 4000);
+    check('31 … a cookie the ghost deletes goes in the space exactly (its path only)', !!dups && dups[0].path === '/' && dups[0].value === 'root', dups || await ses.cookies.get({ name: 'dup' }));
+    const trackHits = () => hits.filter(x => x.host.startsWith('www.quantserve.com')).length, th0 = trackHits();
+    await g.navigate(atHost('ghost.test', '/x/track')); await sleep(600);
+    check('31 … Dot\'s blocker works in the twin too', trackHits() === th0 && (await g.exec('document.title')) === 'track');
     g.close();
-    await ses.cookies.remove(at('/'), 'owner'); await ses.cookies.remove(at('/'), 'back');
+    ses.cookies.removeListener('changed', onSpace);
+    for (const [n, u] of [['owner', at('/')], ['back', at('/')], ['dup', at('/')]]) await ses.cookies.remove(u, n);
+
+    // an extension turned on while a shared ghost works waits until that ghost ends
+    await I(`dotInternal.extensions.set(${JSON.stringify(ID)}, { enabled: false })`);
+    const g2 = ghost.open({ owner: 'extension test 2', ownerKind: 'plugin', profile: P0, space: 'home' });
+    await g2.navigate(at('/x/page?t=shared'));
+    check('31 with every extension off, a ghost shares the space\'s session', twinOf(at('/x/page?t=shared')) === undefined
+      && webContents.getAllWebContents().some(w => w.getURL() === at('/x/page?t=shared') && w.session === ses));
+    await I(`dotInternal.extensions.set(${JSON.stringify(ID)}, { enabled: true })`);
+    await sleep(500); await g2.navigate(at('/x/page?t=shared2')); await sleep(400);
+    check('31 … turning one on then does not load it into the ghost\'s session', !ses.extensions.getExtension(ID) && await g2.exec('document.documentElement.dataset.dotExt || null') === null);
+    g2.close();
+    check('31 … it loads once the ghost ends', !!await until(() => ses.extensions.getExtension(ID)));
 
     // incognito: off (Electron cannot load an extension into an in-memory session; Dot never tries)
     r = await S(`dot.incognito.open()`);
@@ -110,8 +174,8 @@ module.exports = async h => {
       const mark = await m.wcOf(iid).executeJavaScript(`document.documentElement.dataset.dotExt || null`);
       check('31 never in an incognito window', mark === null && m.wcOf(iid).session.extensions.getAllExtensions().length === 0, mark);
       r = await IW.shellView.webContents.executeJavaScript(`dot.extensions.bar()`);
-      check('31 an incognito bar shows no extensions (the channel is refused there)', !r.ok && r.error === 'incognito'
-        && await IW.shellView.webContents.executeJavaScript(`document.querySelector('#exts').hidden && document.querySelector('#extMenu').hidden`), r);
+      check('31 an incognito bar shows no extensions and no Add to Dot (the channel is refused there)', !r.ok && r.error === 'incognito'
+        && await IW.shellView.webContents.executeJavaScript(`document.querySelector('#exts').hidden && document.querySelector('#extMenu').hidden && document.querySelector('#extAdd').hidden`), r);
       const gone = new Promise(res => IW.win.once('closed', res)); IW.win.close(); await gone; await sleep(600);
     } else check('31 incognito window opened', false, r);
 
@@ -122,7 +186,10 @@ module.exports = async h => {
     check('31 pinned: its action button, icon and the badge its service worker set', r.ok && !!pinned && pinned.exts[0].id === ID && pinned.exts[0].title === 'Dot test'
       && pinned.exts[0].img === 'data:image/png;base64,', pinned || await bar());
     const btn = await S(`(r => ({ x: r.x, y: r.y, w: r.width, h: r.height }))(document.querySelector('#exts .ext').getBoundingClientRect())`);
+    const wins0 = BrowserWindow.getAllWindows().length;
     await S(`document.querySelector('#exts .ext').click(); true`);
+    // Settings is not redrawn by a badge: a half-done Remove keeps its confirm state while the pop-up changes the badge
+    await I(`document.querySelector('#extList li[data-id="${ID}"] button:nth-of-type(2)').click(); true`);
     const pop = await until(() => { const p = ext._lastPopup(); return p && p.browserWindow && !p.browserWindow.isDestroyed() && !p.browserWindow.webContents.isLoading() && p; }, 6000);
     const pw = pop && pop.browserWindow;
     const hello = pw && await until(() => pw.webContents.executeJavaScript(`document.getElementById('hello')?.textContent`), 4000);
@@ -133,6 +200,17 @@ module.exports = async h => {
     check('31 the pop-up hangs under the button, its right edge at the button\'s', !!pb && Math.abs(pb.x + pb.width - (wb.x + btn.x + btn.w)) <= 2
       && Math.abs(pb.y - (wb.y + (wb.height - Wr.win.getContentBounds().height) + btn.y + btn.h + 5)) <= 2, { pb, btn, wb });
     check('31 the pop-up\'s script uses chrome.action: the badge reads ok', !!await until(async () => (await bar()).exts[0]?.badge === 'ok'), await bar());
+    check('31 … and Settings kept its half-done Remove (no redraw on a badge)', await I(`document.querySelector('#extList li[data-id="${ID}"] button:nth-of-type(2)').textContent === 'Confirm remove'`));
+    if (pw) {
+      const before = tabs.list().tabs.length;
+      await pw.webContents.executeJavaScript(`window.open(${JSON.stringify(at('/x/page?t=frompopup'))}); true`, true);
+      const fromPopup = await until(() => tabs.list().tabs.find(t => t.url === at('/x/page?t=frompopup')));
+      if (fromPopup) opened.add(fromPopup.id);
+      check('31 a pop-up\'s window.open becomes a Dot tab, never a bare window', !!fromPopup && tabs.list().tabs.length === before + 1
+        && BrowserWindow.getAllWindows().length === wins0 + 1, { n: BrowserWindow.getAllWindows().length, wins0 });
+      await pw.webContents.executeJavaScript(`location.href = ${JSON.stringify(at('/x/page?t=away'))}; true`).catch(() => {}); await sleep(600);
+      check('31 a pop-up cannot navigate itself off its extension\'s pages', !pw.isDestroyed() && pw.webContents.getURL() === `chrome-extension://${ID}/popup.html`, pw.isDestroyed() || pw.webContents.getURL());
+    }
     if (pop) pop.destroy();
     await S(`document.querySelector('#extMenu').click(); true`);
     let menu = await until(() => ext._lastMenu());
@@ -147,41 +225,59 @@ module.exports = async h => {
     check('31 Manage extensions opens Settings at Extensions', !!await until(() => W(SET).getURL().endsWith('#extensions')));
 
     // ---- Dot's ad blocker keeps blocking next to the extension (one webRequest listener per session: Dot's) ----
-    const TR = open(`http://ext.test:${server.address().port}/x/track`); // a host no earlier check excepted from blocking
+    const TR = open(atHost('ext.test', '/x/track')); // a host no earlier check excepted from blocking
     check('31 the blocker still blocks a listed tracker while the extension runs on the page', await ranIn(TR)
-      && !!await until(() => (tabs.list().tabs.find(t => t.id === TR) || {}).blocked > 0) && !hits.some(x => x.host.startsWith('www.quantserve.com')), hits.slice(-3));
+      && !!await until(() => (tabs.list().tabs.find(t => t.id === TR) || {}).blocked > 0) && trackHits() === th0, hits.slice(-3));
 
     // ---- disable, enable, remove ----
     r = await I(`dotInternal.extensions.set(${JSON.stringify(ID)}, { enabled: false })`);
-    const T2 = open(at('/x/page?t=off'));
-    check('31 off: unloaded, no content script, no button', r.ok && !ses.extensions.getExtension(ID) && await marked(T2) === null
+    const T3 = open(at('/x/page?t=off'));
+    check('31 off: unloaded, no content script, no button', r.ok && !ses.extensions.getExtension(ID) && await marked(T3) === null
       && !!await until(async () => { const b = await bar(); return !b.shown && !b.menu; }), await bar());
     r = await I(`dotInternal.extensions.set(${JSON.stringify(ID)}, { enabled: true })`);
-    tabs.reload(T2);
-    check('31 on again: it runs again', r.ok && await ranIn(T2));
+    tabs.reload(T3);
+    check('31 on again: it runs again', r.ok && await ranIn(T3));
     r = await I(`dotInternal.extensions.remove(${JSON.stringify(ID)})`);
-    const T3 = open(at('/x/page?t=gone'));
-    check('31 remove: gone from the list, the session and the bar; the unpacked folder stays', r.ok && !ses.extensions.getExtension(ID) && await marked(T3) === null
+    const T4 = open(at('/x/page?t=gone'));
+    check('31 remove: gone from the list, the session and the bar; the unpacked folder stays', r.ok && !ses.extensions.getExtension(ID) && await marked(T4) === null
       && (await I(`dotInternal.extensions.list()`)).items.length === 0 && fs.existsSync(path.join(dir, 'manifest.json'))
       && !!await until(async () => !(await bar()).menu));
 
-    // ---- the store: Add to Dot from a store page (a local fixture store; the real store's host never resolves here) ----
-    const sdir = path.join(path.dirname(dir), 'ext-store-src');
+    // a manifest as Chromium reads it: a byte order mark and comments are fine
+    const odd = path.join(root, 'ext-odd');
+    fs.rmSync(odd, { recursive: true, force: true }); fs.mkdirSync(odd);
+    fs.writeFileSync(path.join(odd, 'manifest.json'), '﻿{ // a note\n "manifest_version": 3, /* the name */ "name": "Odd manifest", "version": "2.0" }');
+    pick = odd; r = await I(`dotInternal.extensions.loadUnpacked()`);
+    check('31 Load unpacked reads a manifest with a byte order mark and comments', r.ok && r.name === 'Odd manifest', r);
+    if (r.ok) await I(`dotInternal.extensions.remove(${JSON.stringify(r.id)})`);
+
+    // ---- the store: Add to Dot from a store page (a local fixture store) ----
+    const sdir = path.join(root, 'ext-store-src');
     fs.rmSync(sdir, { recursive: true, force: true }); fs.cpSync(src, sdir, { recursive: true });
     const mf = JSON.parse(fs.readFileSync(path.join(sdir, 'manifest.json'), 'utf8'));
-    fs.writeFileSync(path.join(sdir, 'manifest.json'), JSON.stringify({ ...mf, name: 'Dot store test' }));
-    fs.writeFileSync(path.join(sdir, 'content.js'), `document.documentElement.dataset.dotStore = 'ran';`);
+    const smf = { ...mf, name: 'Dot store test', permissions: ['storage', 'cookies'], host_permissions: ['http://127.0.0.1/*'],
+      content_scripts: [{ matches: ['http://*/*', 'https://*/*'], js: ['content.js'], run_at: 'document_end' }] };
+    const writeM = m => fs.writeFileSync(path.join(sdir, 'manifest.json'), JSON.stringify(m));
+    writeM(smf); fs.writeFileSync(path.join(sdir, 'content.js'), `document.documentElement.dataset.dotStore = 'ran';`);
     const v1 = crx._pack(sdir), SID = v1.id;
-    fs.writeFileSync(path.join(sdir, 'manifest.json'), JSON.stringify({ ...mf, name: 'Dot store test', version: '1.0.1' }));
-    const v2 = crx._pack(sdir, v1.privateKey);
+    writeM({ ...smf, version: '1.0.1' }); const v2 = crx._pack(sdir, v1.privateKey);
     store = { [`/store/${SID}.crx`]: v1.crx, [`/update/${SID}`]: Buffer.from('<gupdate><app appid="none"/></gupdate>') };
     ext._setStore({ crx: id => at(`/store/${id}.crx`), update: id => at(`/update/${id}`) });
-    const ST = open(`https://chromewebstore.google.com/detail/dot-store-test/${SID}`);
+    const STORE_URL = `https://chromewebstore.google.com/detail/dot-store-test/${SID}`;
+    const SE = open(STORE_URL);
+    await until(() => tabs.list().tabs.find(t => t.id === SE)?.error, 8000);
+    check('31 no Add to Dot over the store\'s error page', (await bar()).add === null && !!tabs.list().tabs.find(t => t.id === SE)?.error);
+    tabs.close(SE); opened.delete(SE);
+    // the store page itself, served by an https handler on this session (no certificate, no network)
+    ses.protocol.handle('https', req => (new URL(req.url).hostname === 'chromewebstore.google.com'
+      ? new Response(PAGE('Dot store test - Chrome Web Store'), { headers: { 'content-type': 'text/html' } }) : net.fetch(req, { bypassCustomProtocolHandlers: true })));
+    storePage = true;
+    const ST = open(STORE_URL);
     check('31 a store page shows Add to Dot in the bar', !!await until(async () => (await bar()).add === SID), await bar());
     await S(`document.querySelector('#extAdd').click(); true`);
     let c = await until(card, 8000);
     check('31 Add to Dot downloads and checks the package, then asks with what it can reach', !!c && c.origin === 'Dot store test'
-      && /Add to Dot\? it can read and change everything on every site/i.test(c.text) && c.choices.some(x => x.startsWith('add:')) && c.choices.some(x => x.startsWith('cancel:')), c);
+      && /Add to Dot\? It can read and change everything on every site, including your sign-in cookies/.test(c.text) && c.choices.some(x => x.startsWith('add:')) && c.choices.some(x => x.startsWith('cancel:')), c);
     await answerCard('cancel');
     check('31 Cancel installs nothing and leaves no files', !!await until(async () => !await card()) && !fs.existsSync(path.join(P0.dir, 'Extensions', SID))
       && !(await I(`dotInternal.extensions.list()`)).items.length);
@@ -192,33 +288,80 @@ module.exports = async h => {
     check('31 Add installs it per profile, with the store key that keeps its id', !!added && added.kind === 'store' && added.version === '1.0.0'
       && JSON.parse(fs.readFileSync(path.join(inst, 'manifest.json'), 'utf8')).key === crx.parse(v1.crx).key && !!await until(() => ses.extensions.getExtension(SID)), added);
     check('31 … the chip goes once it is installed', !!await until(async () => (await bar()).add === null));
-    const T4 = open(at('/x/page?t=store'));
-    check('31 … and it runs', await ranIn(T4, 'dotStore'));
+    const T5 = open(at('/x/page?t=store'));
+    check('31 … and it runs', await ranIn(T5, 'dotStore'));
+
+    // what an extension with "cookies" and host access to 127.0.0.1 only may see
+    const SO = tabs.create({ url: `chrome-extension://${SID}/options.html`, space: 'home' }); opened.add(SO);
+    await until(() => W(SO) && !W(SO).isLoading() && W(SO).getURL().startsWith('chrome-extension://'), 8000);
+    const SX = js => W(SO).executeJavaScript(js);
+    const TX = open(atHost('other.test', '/x/page?t=other')); await loaded(TX);
+    r = await SX(`chrome.tabs.query({}).then(q => q.map(t => t.url === undefined ? '(hidden)' : t.url))`);
+    check('31 without "tabs", it sees the address of pages it has access to only', r.includes(at('/x/page?t=store')) && r.includes('(hidden)') && !r.some(u => String(u).includes('other.test')), r);
+    r = await SX(`chrome.tabs.query({ url: '*://other.test/*' }).then(q => q.length)`);
+    check('31 … and cannot find a page by an address it has no access to', r === 0, r);
+    await ses.cookies.set({ url: at('/'), name: 'mine', value: '1' }); await ses.cookies.set({ url: atHost('other.test', '/'), name: 'theirs', value: '1' });
+    r = await SX(`chrome.cookies.getAll({}).then(v => (v || []).map(c => c.name))`);
+    check('31 with "cookies", it reads its own sites\' cookies only', r.includes('mine') && !r.includes('theirs'), r);
+    r = await SX(`chrome.cookies.get({ url: ${JSON.stringify(atHost('other.test', '/'))}, name: 'theirs' }).then(v => v === undefined || v === null ? 'NONE' : v.value)`);
+    check('31 … and asking for another site\'s cookie gets nothing', r === 'NONE', r);
+    await SX(`window.__ev = []; chrome.cookies.onChanged.addListener(i => __ev.push('cookie:' + i.cookie.name));
+      chrome.webNavigation.onCompleted.addListener(d => __ev.push('nav:' + d.url));
+      chrome.tabs.onUpdated.addListener((id, info, tab) => { if (info.url || info.title) __ev.push('upd:' + (info.url || info.title)); }); true`);
+    await sleep(300);
+    await ses.cookies.set({ url: atHost('other.test', '/'), name: 'theirs2', value: '1' }); await ses.cookies.set({ url: at('/'), name: 'mine2', value: '1' });
+    tabs.navigate(TX, atHost('other.test', '/x/page?t=other2')); await until(() => W(TX).getURL().endsWith('other2') && !W(TX).isLoading()); await sleep(500);
+    r = await SX(`__ev`);
+    check('31 events: cookie changes of its own sites only, no webNavigation without the permission, no other site\'s address or title',
+      r.includes('cookie:mine2') && !r.includes('cookie:theirs2') && !r.some(x => x.startsWith('nav:')) && !r.some(x => /other/.test(x)), r);
+    for (const [n, u] of [['mine', at('/')], ['mine2', at('/')], ['theirs', atHost('other.test', '/')], ['theirs2', atHost('other.test', '/')]]) await ses.cookies.remove(u, n);
+    tabs.close(SO); opened.delete(SO);
+
+    // an unpacked folder that carries the store key cannot take the store extension's place
+    const twinDir = path.join(root, 'ext-same-key');
+    fs.rmSync(twinDir, { recursive: true, force: true }); fs.cpSync(sdir, twinDir, { recursive: true });
+    fs.writeFileSync(path.join(twinDir, 'manifest.json'), JSON.stringify({ ...smf, key: crx.parse(v1.crx).key }));
+    pick = twinDir; r = await I(`dotInternal.extensions.loadUnpacked()`);
+    check('31 an unpacked folder with an installed store extension\'s key is refused, the store one untouched', !r.ok && /from the store/.test(r.message)
+      && ses.extensions.getExtension(SID)?.path === inst && (await I(`dotInternal.extensions.list()`)).items.length === 1, { r, path: ses.extensions.getExtension(SID)?.path });
+
+    // updates
     check('31 no update offered: nothing changes', JSON.stringify(await ext.checkUpdates(P0)) === '[]' && fs.existsSync(inst));
-    store[`/store/${SID}-2.crx`] = v2.crx;
-    store[`/update/${SID}`] = Buffer.from(`<?xml version="1.0"?><gupdate protocol="2.0"><app appid="${SID}" status="ok"><updatecheck codebase="${at(`/store/${SID}-2.crx`)}" version="1.0.1" status="ok"/></app></gupdate>`);
+    const offer = (version, file) => { store[`/update/${SID}`] = Buffer.from(`<?xml version="1.0"?><gupdate protocol="2.0"><app appid="${SID}" status="ok"><updatecheck codebase="${at(file)}" version="${version}" status="ok"/></app></gupdate>`); };
+    store[`/store/${SID}-same.crx`] = v1.crx; offer('1.0.5', `/store/${SID}-same.crx`);
+    check('31 an update whose package is not newer is refused, the loaded folder kept', JSON.stringify(await ext.checkUpdates(P0)) === '[]' && fs.existsSync(inst)
+      && ses.extensions.getExtension(SID)?.version === '1.0.0');
+    store[`/store/${SID}-2.crx`] = v2.crx; offer('1.0.1', `/store/${SID}-2.crx`);
     r = await ext.checkUpdates(P0);
+    const inst2 = path.join(P0.dir, 'Extensions', SID, '1.0.1_0');
     check('31 an update replaces the package and reloads it everywhere', JSON.stringify(r) === JSON.stringify([{ id: SID, version: '1.0.1' }]) && !fs.existsSync(inst)
-      && fs.existsSync(path.join(P0.dir, 'Extensions', SID, '1.0.1_0')) && !!await until(() => ses.extensions.getExtension(SID)?.version === '1.0.1'), r);
-    store[`/store/${SID}-2.crx`] = crx._pack(sdir).crx; // another key: the store's id check refuses it
-    store[`/update/${SID}`] = Buffer.from(String(store[`/update/${SID}`]).replace('1.0.1', '1.0.2'));
+      && fs.existsSync(inst2) && !!await until(() => ses.extensions.getExtension(SID)?.version === '1.0.1'), r);
+    store[`/store/${SID}-3.crx`] = crx._pack(sdir).crx; offer('1.0.2', `/store/${SID}-3.crx`); // another key: the id check refuses it
     check('31 an update signed by another key is refused', JSON.stringify(await ext.checkUpdates(P0)) === '[]' && ses.extensions.getExtension(SID)?.version === '1.0.1');
+    writeM({ ...smf, version: '1.0.3', content_scripts: [{ matches: ['http://*/*'], js: ['missing.js'] }] }); // Chromium refuses to load it
+    store[`/store/${SID}-4.crx`] = crx._pack(sdir, v1.privateKey).crx; offer('1.0.3', `/store/${SID}-4.crx`);
+    r = await ext.checkUpdates(P0);
+    check('31 an update that fails to load rolls back: the old version stays loaded, the new folder goes', JSON.stringify(r) === '[]'
+      && ses.extensions.getExtension(SID)?.version === '1.0.1' && fs.existsSync(inst2) && !fs.existsSync(path.join(P0.dir, 'Extensions', SID, '1.0.3_0'))
+      && (await I(`dotInternal.extensions.list()`)).items[0].version === '1.0.1', r);
     await S(`document.querySelector('#extMenu').click(); true`); menu = ext._lastMenu();
     menu.find(x => x.label === 'Dot store test').submenu.find(x => x.label === 'Remove…').click();
     c = await until(card, 6000);
     check('31 Remove… in the menu asks first', !!c && c.origin === 'Dot store test' && /remove from Dot/i.test(c.text), c);
     await answerCard('remove');
     check('31 … and removes it with its files', !!await until(() => !ses.extensions.getExtension(SID)) && !fs.existsSync(path.join(P0.dir, 'Extensions', SID)));
-    ext._setStore(null);
+    tabs.close(ST); opened.delete(ST);
 
     // left installed and pinned for the relaunch child (e2e.js): it must come back on its own
-    r = await I(`dotInternal.extensions.loadUnpacked()`);
+    pick = dir; r = await I(`dotInternal.extensions.loadUnpacked()`);
     await I(`dotInternal.extensions.set(${JSON.stringify(ID)}, { pinned: true })`);
     check('31 loaded again for the relaunch check', r.ok && r.id === ID && !!await until(() => ses.extensions.getExtension(ID)));
     return { extId: ID };
   } finally {
+    if (storePage) { try { ses.protocol.unhandle('https'); } catch {} }
     ext._setPicker(null); ext._setStore(null);
     for (const id of opened) tabs.close(id);
+    tabs.setSpace(space0);
     server.close();
   }
 };

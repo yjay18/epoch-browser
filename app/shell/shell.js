@@ -2149,12 +2149,12 @@ call(dot.commands.mode()).then(r => {
 
 // ---------- Chrome extensions (ARCHITECTURE.md 31): pinned action buttons, the overflow menu, the store's Add to Dot ----------
 const extsEl = $('#exts'), extMenuBtn = $('#extMenu'), extAddBtn = $('#extAdd');
-let extItems = [], extInstalled = [];
+let extItems = [], extInstalled = [], extOk = false;   // extOk: the last bar state was ok (an incognito window's never is)
 const boxOf = n => { const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
 // the store's detail page of an extension: /detail/<slug>/<id> or /detail/<id> (main checks the id again)
 const STORE_PAGE = /^https:\/\/chromewebstore\.google\.com\/detail\/(?:[^/?#]+\/)?([a-p]{32})(?:[/?#]|$)/;
 function renderExts(st) {
-  if (st) { extItems = st.ok && Array.isArray(st.items) ? st.items : []; extInstalled = st.ok && Array.isArray(st.installed) ? st.installed : []; }
+  if (st) { extOk = !!st.ok; extItems = st.ok && Array.isArray(st.items) ? st.items : []; extInstalled = st.ok && Array.isArray(st.installed) ? st.installed : []; }
   const pinned = extItems.filter(x => x.pinned);
   extsEl.replaceChildren(...pinned.map(x => {
     const b = el('button', 'icon ext'); b.type = 'button'; b.dataset.id = x.id; b.title = x.title; b.setAttribute('aria-label', x.title);
@@ -2169,8 +2169,8 @@ function renderExts(st) {
   renderExtAdd();
 }
 function renderExtAdd() {
-  const m = STORE_PAGE.exec(active()?.url || '');
-  extAddBtn.hidden = !m || extInstalled.includes(m[1]);
+  const t = active(), m = !t?.error && STORE_PAGE.exec(t?.url || '');   // not over the store's error page
+  extAddBtn.hidden = !extOk || !m || extInstalled.includes(m[1]);
   extAddBtn.dataset.id = m ? m[1] : '';
 }
 const refreshExts = () => call(dot.extensions.bar()).then(renderExts);

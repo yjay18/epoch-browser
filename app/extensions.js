@@ -4,7 +4,8 @@
 // `node extensions.js` runs the self-check under plain Node.
 // Never in incognito (Electron cannot load an extension into an in-memory session), never in a ghost tab (a ghost on a
 // space with extensions gets a cookie-seeded twin session instead), never in Dot's pages (default session, file:// URLs
-// and dot-plugin:// are outside every extension's reach: no file access, no custom schemes).
+// and dot-plugin:// are outside every extension's reach: no file access, no custom schemes). The library checks no
+// permissions of its own, so Dot gates cookies, tab data, webNavigation and tabs.update here (31.3).
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -30,6 +31,9 @@ const quiet = new Set();    // webContents ids Dot itself is taking out of the e
 const icons = new Map();    // cache key -> data URL
 const installing = new Set();
 const errors = new Map();   // '<profile>/<id>' -> why it did not load (memory only)
+const twins = new WeakSet(); // ghost twin sessions: never loaded with extensions
+const grantCache = new WeakMap();
+let nativeRefusals = 0;     // tests: native messaging calls Dot refused
 
 // ---- the per-profile list: Profiles/<id>/extensions.json ----
 /** One item: {id, kind: 'store'|'unpacked', path?: string (unpacked), enabled, pinned, name, version}. Bad entries drop. */
@@ -46,7 +50,8 @@ function clean(list) {
 function create(c) {
   const P = c.profile, dir = c.dir || P.dir, file = path.join(dir, FILE), data = readJson(file, 256 * 1024);
   const items = clean(data && data.v === 1 ? data.items : []);
-  return { P, dir, items, save() { writePrivate(file, JSON.stringify({ v: 1, items })); }, find: id => items.find(x => x.id === id) || null };
+  // icons are drawn for the page (listOf) and never saved: a big data URL would push the file past readJson's cap
+  return { P, dir, items, save() { writePrivate(file, JSON.stringify({ v: 1, items: items.map(({ icon, ...x }) => x) })); }, find: id => items.find(x => x.id === id) || null };
 }
 const of = profiles.scoped(create, { incognito: 'base' });
 
@@ -58,15 +63,29 @@ function folderOf(reg, it) {
   try { for (const d of fs.readdirSync(root)) if (/^\d+(\.\d+){0,3}_0$/.test(d) && (!best || crx.newer(d.slice(0, -2), best.slice(0, -2)))) best = d; } catch {}
   return best ? path.join(root, best) : null;
 }
+/** JSON as Chromium reads a manifest: a UTF-8 BOM and line or block comments are fine, trailing commas are not (checked on 45). */
+function parseManifest(text) {
+  let out = '', i = 0, str = false;
+  text = String(text).replace(/^\uFEFF/, '');
+  while (i < text.length) {
+    const c = text[i], n = text[i + 1];
+    if (str) { out += c; if (c === '\\') { out += n ?? ''; i += 2; continue; } if (c === '"') str = false; i++; continue; }
+    if (c === '"') { str = true; out += c; i++; continue; }
+    if (c === '/' && n === '/') { while (i < text.length && text[i] !== '\n') i++; continue; }
+    if (c === '/' && n === '*') { const e = text.indexOf('*/', i + 2); if (e < 0) throw new SyntaxError('unclosed comment'); i = e + 2; out += ' '; continue; }
+    out += c; i++;
+  }
+  return JSON.parse(out);
+}
 /** manifest.json of a folder, or null. Localised names (__MSG_x__) come from _locales/<default>/messages.json. */
 function manifestOf(dir) {
   try {
-    const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+    const m = parseManifest(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
     if (!m || typeof m !== 'object') return null;
     const msg = s => {
       const k = typeof s === 'string' && /^__MSG_(\w+)__$/.exec(s);
       if (!k || typeof m.default_locale !== 'string' || !/^[\w-]{1,20}$/.test(m.default_locale)) return s;
-      try { const t = JSON.parse(fs.readFileSync(path.join(dir, '_locales', m.default_locale, 'messages.json'), 'utf8')); const e = Object.entries(t).find(([n]) => n.toLowerCase() === k[1].toLowerCase()); return e ? e[1].message : s; } catch { return s; }
+      try { const t = parseManifest(fs.readFileSync(path.join(dir, '_locales', m.default_locale, 'messages.json'), 'utf8')); const e = Object.entries(t).find(([n]) => n.toLowerCase() === k[1].toLowerCase()); return e ? e[1].message : s; } catch { return s; }
     };
     return { ...m, name: String(msg(m.name) || '').slice(0, 80), description: String(msg(m.description) || '').slice(0, 300) };
   } catch { return null; }
@@ -75,11 +94,67 @@ const optionsOf = m => (m && (m.options_ui && typeof m.options_ui.page === 'stri
 const actionOf = m => !!(m && (m.action || m.browser_action));
 /** A short, plain line about what the extension can reach (the install card). */
 function reachOf(m) {
-  const pats = [...(m.host_permissions || []), ...(m.manifest_version === 2 ? (m.permissions || []).filter(p => /[:/*]/.test(p)) : []),
-    ...(m.content_scripts || []).flatMap(c => c.matches || [])].filter(p => typeof p === 'string');
-  if (pats.some(p => p === '<all_urls>' || /^(\*|https?):\/\/\*\//.test(p))) return 'it can read and change everything on every site';
+  const perms = (m.permissions || []).filter(p => typeof p === 'string');
+  const pats = [...(m.host_permissions || []), ...(m.manifest_version === 2 ? perms.filter(isPattern) : []),
+    ...(m.content_scripts || []).flatMap(c => c.matches || [])].filter(isPattern);
+  const all = pats.some(p => p === '<all_urls>' || /^(\*|https?):\/\/\*\//.test(p));
   const hosts = new Set(pats.map(p => (/^[^:]+:\/\/([^/]+)/.exec(p) || [])[1]).filter(Boolean));
-  return hosts.size ? `it can read and change ${[...hosts].slice(0, 3).join(', ')}${hosts.size > 3 ? ` and ${hosts.size - 3} more` : ''}` : 'it needs no access to sites';
+  const where = all ? 'everything on every site' : `${[...hosts].slice(0, 3).join(', ')}${hosts.size > 3 ? ` and ${hosts.size - 3} more` : ''}`;
+  const cookies = perms.includes('cookies') ? (all ? ', including your sign-in cookies' : ', including their sign-in cookies') : '';
+  return all || hosts.size ? `it can read and change ${where}${cookies}` : 'it needs no access to sites';
+}
+
+// ---- what an extension may see (Chrome's rules; the library checks none, 31.3) ----
+const isPattern = p => typeof p === 'string' && (p === '<all_urls>' || /^[a-z*]+:\/\//i.test(p));
+/** {api: Set of API permissions, hosts: explicit host patterns} of a loaded extension (content-script matches are not host access). */
+function grants(e) {
+  let g = grantCache.get(e);
+  if (g) return g;
+  const m = (e && e.manifest) || {}, perms = (m.permissions || []).filter(x => typeof x === 'string');
+  g = { api: new Set(perms.filter(x => !isPattern(x))), hosts: [...(m.manifest_version === 2 ? perms.filter(isPattern) : []), ...(m.host_permissions || []).filter(isPattern)] };
+  grantCache.set(e, g);
+  return g;
+}
+/** A Chrome match pattern against a URL. file:// never matches: Dot never gives file access. */
+function matchPattern(p, url) {
+  let u; try { u = new URL(url); } catch { return false; }
+  if (!['http:', 'https:', 'ws:', 'wss:'].includes(u.protocol)) return false;
+  if (p === '<all_urls>') return true;
+  const x = /^(\*|https?|wss?):\/\/(\*|\*\.[^/*:]+|[^/*:]+)(?::(\d+|\*))?(\/.*)$/.exec(p);
+  if (!x) return false;
+  const [, sch, host, port, pth] = x, h = u.hostname;
+  if (sch === '*' ? !['http:', 'https:'].includes(u.protocol) : u.protocol !== sch + ':') return false;
+  if (host !== '*' && !(host.startsWith('*.') ? h === host.slice(2) || h.endsWith(host.slice(1)) : h === host)) return false;
+  if (port && port !== '*' && (u.port || (u.protocol === 'https:' ? '443' : '80')) !== port) return false;
+  return new RegExp('^' + pth.split('*').map(t => t.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$').test(u.pathname + u.search);
+}
+const hostOk = (e, url) => grants(e).hosts.some(p => matchPattern(p, url));
+/** A tab's address and title: with the tabs permission or host access to that page (tabs.query, events, onUpdated). */
+const canSee = (e, url) => grants(e).api.has('tabs') || (typeof url === 'string' && hostOk(e, url));
+const cookieUrls = c => ['http', 'https'].map(sch => `${sch}://${String(c && c.domain || '').replace(/^\./, '')}${(c && c.path) || '/'}`);
+const cookieOk = (e, c) => grants(e).api.has('cookies') && cookieUrls(c).some(u => hostOk(e, u));
+const TAB_DATA = ['url', 'pendingUrl', 'title', 'favIconUrl'];
+function scrubTab(e, t) { if (!t || typeof t !== 'object' || canSee(e, t.url)) return t; const c = { ...t }; for (const k of TAB_DATA) delete c[k]; return c; }
+/** Tab details anywhere in a result or an event: alone, in a list, or in a window's tabs. */
+function scrub(e, v) {
+  if (Array.isArray(v)) return v.map(x => scrub(e, x));
+  if (v && typeof v === 'object') { if (Array.isArray(v.tabs)) return { ...v, tabs: v.tabs.map(t => scrubTab(e, t)) }; if ('windowId' in v && 'index' in v) return scrubTab(e, v); }
+  return v;
+}
+/** An event's arguments for one extension, or null when it must not hear it. */
+function gateEvent(e, name, args) {
+  const g = grants(e);
+  if (name === 'cookies.onChanged') return cookieOk(e, args[0] && args[0].cookie) ? args : null;
+  if (name.startsWith('webNavigation.')) return g.api.has('webNavigation') ? args : null;
+  if (name === 'tabs.onUpdated') {
+    const [id, info, tab] = args;
+    if (canSee(e, tab && tab.url)) return args;
+    const rest = { ...info }; for (const k of TAB_DATA) delete rest[k];
+    return Object.keys(rest).length ? [id, rest, scrubTab(e, tab)] : null;
+  }
+  if (name === 'browserAction.onClicked' || name === 'contextMenus.onClicked') return g.api.has('activeTab') ? args : args.map(a => scrub(e, a)); // a click grants activeTab
+  if (/^(tabs|windows)\./.test(name)) return args.map(a => scrub(e, a));
+  return args;
 }
 /** A 32 px data URL of the extension's own icon (settings, the menu), or ''. */
 function fileIcon(dir, m) {
@@ -112,16 +187,79 @@ function libOf(ses) {
     assignTabDetails: (d, wc) => tabDetails(d, wc),
     requestPermissions: async () => false // optional permissions asked at run time are declined (31.6)
   });
-  // native messaging would start programs registered for Chrome on this Mac: refused for every extension
-  for (const n of ['runtime.connectNative', 'runtime.sendNativeMessage']) ext.ctx.router.handle(n, () => { throw new Error('native messaging is not available in Dot'); });
+  guard(ext, ses);
   ext.on('browser-action-popup-created', p => {
     lastPopup = p;
     if (isTestCtx()) p.show = function () { this.hidden = false; }; // a test never shows a window
+    // a frameless window under the bar: it stays on its extension's own pages; links open as Dot tabs
+    const wc = p.browserWindow && p.browserWindow.webContents, own = `chrome-extension://${p.extensionId}/`;
+    if (!wc) return;
+    wc.setWindowOpenHandler(({ url }) => { openTab(s, { url, active: true }).catch(() => {}); return { action: 'deny' }; });
+    const stay = (e, url) => { if (!String(e.url || url).startsWith(own)) e.preventDefault(); };
+    wc.on('will-navigate', stay); wc.on('will-redirect', stay);
   });
   // the library tells its observers (the bar) when a badge, title, icon or pop-up changes
   ext.api.browserAction.observers.add({ isDestroyed: () => false, send: () => barSoon(s.P) });
   for (const t of tracked.values()) if (!t.wc.isDestroyed() && t.wc.session === ses) ext.addTab(t.wc, t.win);
   return ext;
+}
+
+/** Dot's own checks over the library's handlers and events (it checks no permissions itself). */
+function guard(ext, ses) {
+  const r = ext.ctx.router, T = tabsMod(), send = r.sendEvent.bind(r);
+  r.sendEvent = (target, name, ...args) => { // every event, per listening extension, through gateEvent
+    const ids = target ? [target] : [...new Set((r.listeners.get(name) || []).map(l => l.extensionId))];
+    for (const id of ids) { const e = ses.extensions.getExtension(id), a = e && gateEvent(e, name, args); if (a) send(id, name, ...a); }
+  };
+  const wrap = (n, fn) => { const h = r.getHandler(n); r.handle(n, (ev, ...a) => fn(ev, h, ...a), { extensionContext: h.extensionContext, allowRemote: h.allowRemote, permission: h.permission }); };
+  // native messaging would start programs registered for Chrome on this Mac: refused for every extension
+  for (const n of ['runtime.connectNative', 'runtime.sendNativeMessage']) r.handle(n, () => { nativeRefusals++; throw new Error('native messaging is not available in Dot'); });
+  for (const n of ['tabs.get', 'tabs.getCurrent', 'tabs.getAllInWindow', 'tabs.create', 'tabs.reload', 'tabs.goForward', 'tabs.goBack',
+    'windows.get', 'windows.getCurrent', 'windows.getLastFocused', 'windows.getAll', 'windows.create', 'windows.update'])
+    wrap(n, async (ev, h, ...a) => scrub(ev.extension, await h.callback(ev, ...a)));
+  wrap('tabs.query', async (ev, h, info = {}, ...a) => { // a query by address or title only finds pages it may see
+    let list = await h.callback(ev, info, ...a);
+    if (info && (info.url || info.title) && !grants(ev.extension).api.has('tabs')) list = list.filter(t => hostOk(ev.extension, t.url));
+    return scrub(ev.extension, list);
+  });
+  wrap('tabs.insertCSS', (ev, h, tabId, d) => { const t = ext.ctx.store.getTabById(tabId); if (!t || !hostOk(ev.extension, t.getURL())) throw new Error('no host permission for that tab'); return h.callback(ev, tabId, d); });
+  // tabs.update loads through Dot's tab model: Dot's address rules, and an agent run's gate (a main-process load skips will-navigate)
+  r.handle('tabs.update', async (ev, a1, a2) => {
+    const e = ev.extension, props = (a1 && typeof a1 === 'object' ? a1 : a2) || {}, st = ext.ctx.store;
+    const wc = typeof a1 === 'number' ? st.getTabById(a1) : st.getActiveTabOfCurrentWindow();
+    if (!wc) return undefined;
+    const m = T.managerOf(wc), id = m && m.idOf(wc);
+    if (id == null) throw new Error('not a Dot tab');
+    if (props.url !== undefined) {
+      let u; try { u = new URL(String(props.url), e.url).href; } catch { throw new Error('Invalid URL'); }
+      if (!(/^https?:/i.test(u) && T.isAllowedUrl(u)) && !u.startsWith(`chrome-extension://${e.id}/`)) throw new Error('Dot opens only web pages and this extension\'s own pages');
+      if (!m.navigate(id, u, { gated: true })) throw new Error('this tab cannot go there now');
+    }
+    if (typeof props.muted === 'boolean') m.setMuted(id, props.muted);
+    if (typeof props.pinned === 'boolean') m.pin(id, props.pinned);
+    if (props.active === true) m.activate(id);
+    return scrub(e, ext.api.tabs.createTabDetails(wc));
+  });
+  // cookies: the "cookies" permission and host access to the cookie's site, as in Chrome
+  const need = (ev, url) => {
+    if (!grants(ev.extension).api.has('cookies')) throw new Error('chrome.cookies needs the "cookies" permission');
+    if (!hostOk(ev.extension, String(url || ''))) throw new Error('no host permission for that address');
+  };
+  for (const n of ['cookies.get', 'cookies.remove']) wrap(n, (ev, h, d = {}) => { need(ev, d && d.url); return h.callback(ev, d); });
+  wrap('cookies.set', (ev, h, d = {}) => {
+    need(ev, d && d.url);
+    if (d.domain && !cookieUrls({ domain: d.domain, path: '/' }).some(u => hostOk(ev.extension, u))) throw new Error('no host permission for that domain');
+    return h.callback(ev, d);
+  });
+  wrap('cookies.getAll', async (ev, h, d = {}) => {
+    if (!grants(ev.extension).api.has('cookies')) throw new Error('chrome.cookies needs the "cookies" permission');
+    if (d && d.url !== undefined) need(ev, d.url);
+    return (await h.callback(ev, d)).filter(c => cookieOk(ev.extension, c));
+  });
+  for (const n of ['webNavigation.getFrame', 'webNavigation.getAllFrames']) wrap(n, (ev, h, ...a) => {
+    if (!grants(ev.extension).api.has('webNavigation')) throw new Error('chrome.webNavigation needs the "webNavigation" permission');
+    return h.callback(ev, ...a);
+  });
 }
 
 /** chrome.tabs.create / windows.create: a tab in this session's space, in the given window or P's current one. */
@@ -151,50 +289,117 @@ function tabDetails(d, wc) {
 }
 
 /** Loads one item into one session (the library's instance first, so the action's state is there from the start). */
-async function loadInto(ses, P, it, reg) {
-  const s = sessions.get(ses), dir = folderOf(reg, it);
-  if (!s || !dir || s.loaded.has(it.id)) return;
+async function loadInto(ses, P, it, reg, dir = folderOf(reg, it)) {
+  const s = sessions.get(ses);
+  if (!s || !dir) return false;
+  if (s.loaded.has(it.id)) return true;
+  if (s.holds) { s.waiting.add(it.id); return true; } // a shared ghost works in this session: it loads when the ghost ends
   libOf(ses);
   try {
     const e = await ses.extensions.loadExtension(dir, { allowFileAccess: false });
     if (e.id !== it.id) { ses.extensions.removeExtension(e.id); throw new Error('the folder\'s id changed'); }
     s.loaded.add(it.id); errors.delete(P.id + '/' + it.id);
     if (e.manifest && e.manifest.background && e.manifest.background.service_worker) ses.serviceWorkers.startWorkerForScope(`chrome-extension://${e.id}/`).catch(() => {});
-  } catch (e) { errors.set(P.id + '/' + it.id, String(e && e.message || e).slice(0, 200)); }
+    return true;
+  } catch (e) { errors.set(P.id + '/' + it.id, String(e && e.message || e).slice(0, 200)); return false; }
 }
 function unloadFrom(ses, id) {
   const s = sessions.get(ses);
+  if (s) s.waiting.delete(id);
   if (!s || !s.loaded.has(id)) return;
   s.loaded.delete(id);
   try { ses.extensions.removeExtension(id); } catch {}
 }
 const sessionsOf = P => [...sessions].filter(([, s]) => s.P.id === P.id).map(([ses]) => ses);
-async function loadEverywhere(P, it) { const reg = of(P); await Promise.all(sessionsOf(P).map(ses => loadInto(ses, P, it, reg))); barSoon(P); }
+async function loadEverywhere(P, it) { const reg = of(P); await Promise.all(sessionsOf(P).map(ses => loadInto(ses, P, it, reg))); barSoon(P); listSoon(P); }
 
-/** spaces.onSession: every space session of a saved profile gets that profile's enabled extensions. Never incognito. */
+/** spaces.onSession: every space session of a saved profile gets that profile's enabled extensions. Never incognito or a twin. */
 function onSession(ses, space, P) {
-  if (!P || P.incognito || sessions.has(ses)) return;
-  sessions.set(ses, { P, space, ext: null, loaded: new Set() });
+  if (!P || P.incognito || twins.has(ses) || sessions.has(ses)) return;
+  sessions.set(ses, { P, space, ext: null, loaded: new Set(), holds: 0, waiting: new Set() });
   let reg; try { reg = of(P); } catch { return; }
   for (const it of reg.items) if (it.enabled) loadInto(ses, P, it, reg);
 }
-/** True when ses has an extension loaded: a ghost tab must not use it (ghost.js asks before it opens one). */
-const inSession = ses => !!sessions.get(ses)?.loaded.size;
+/** Whether a ghost on ses needs a twin: from the saved list (extensions still loading at launch count), or anything loaded. */
+function inSession(ses) {
+  const s = sessions.get(ses);
+  if (!s) return false;
+  if (s.loaded.size) return true;
+  try { return of(s.P).items.some(x => x.enabled); } catch { return false; }
+}
+/** A shared ghost works in ses (ghost.js): nothing loads there until every such ghost ends. @returns {() => void} release */
+function holdSession(ses) {
+  const s = sessions.get(ses);
+  if (!s) return () => {};
+  s.holds++;
+  let done = false;
+  return () => {
+    if (done) return; done = true;
+    if (--s.holds > 0 || !s.waiting.size) return;
+    let reg; try { reg = of(s.P); } catch { return; }
+    const ids = [...s.waiting]; s.waiting.clear();
+    Promise.all(ids.map(id => reg.find(id)).filter(it => it && it.enabled).map(it => loadInto(ses, s.P, it, reg))).then(() => barSoon(s.P));
+  };
+}
+
+/** Every cookie of a session with its partition key (Electron's own list has none): through a blank helper page's DevTools. */
+async function cdpCookies(ses) {
+  const { WebContentsView } = require('electron');
+  const v = new WebContentsView({ webPreferences: { session: ses, offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
+  const wc = v.webContents;
+  try {
+    await wc.loadURL('about:blank').catch(() => {});
+    wc.debugger.attach('1.3');
+    return (await wc.debugger.sendCommand('Network.getAllCookies')).cookies || [];
+  } finally { try { wc.debugger.detach(); } catch {} wc.close(); }
+}
+const SAME_SITE = { Strict: 'strict', Lax: 'lax', None: 'no_restriction' };
+const keyOf = c => `${c.name}|${c.domain}|${c.path}`;
+const urlOf = c => `http${c.secure ? 's' : ''}://${String(c.domain || '').replace(/^\./, '')}${c.path || '/'}`;
+/** A DevTools cookie into a session (host-only when its domain has no leading dot). */
+const setCdp = (ses, c) => ses.cookies.set({ url: urlOf(c), name: c.name, value: c.value, ...(String(c.domain).startsWith('.') ? { domain: c.domain } : {}), path: c.path,
+  secure: !!c.secure, httpOnly: !!c.httpOnly, ...(c.session || !(c.expires > 0) ? {} : { expirationDate: c.expires }), ...(SAME_SITE[c.sameSite] ? { sameSite: SAME_SITE[c.sameSite] } : {}) });
+/** Deletes exactly that cookie (name, domain and path), as an expired overwrite does. */
+const expire = (ses, c) => ses.cookies.set({ url: urlOf(c), name: c.name, value: '', ...(String(c.domain).startsWith('.') ? { domain: c.domain } : {}), path: c.path || '/', secure: !!c.secure, expirationDate: 1 });
 
 /**
- * A ghost tab's session for a space whose session has extensions: an in-memory twin seeded with the space's cookies,
- * whose own cookie changes go back to the space (a sign-in the agent makes carries over). Site storage does not (31.4).
- * @returns {{ses, ready: Promise<void>, dispose: () => void}}
+ * A ghost tab's session for a space whose session has extensions: an in-memory twin (no extension can load there) with
+ * the space's own hooks (blocker, downloads, permissions), seeded with the space's unpartitioned cookies. Cookies the
+ * ghost's pages then set or delete go back to the space, exactly; partitioned ones never do. Site storage does not (31.3).
+ * @returns {{ses, ready: Promise<void>, flush: () => Promise<void>, dispose: () => Promise<void>}}
  */
-function ghostTwin(spaceSes) {
+function ghostTwin(spaceSes, P, space) {
   const { session } = require('electron'), ses = session.fromPartition('ghost-x-' + crypto.randomUUID());
-  const urlOf = c => `http${c.secure ? 's' : ''}://${String(c.domain || '').replace(/^\./, '')}${c.path || '/'}`;
-  const copy = (c, to) => to.cookies.set({ url: urlOf(c), name: c.name, value: c.value, ...(c.hostOnly ? {} : { domain: c.domain }), path: c.path,
-    secure: c.secure, httpOnly: c.httpOnly, ...(c.session ? {} : { expirationDate: c.expirationDate }), ...(c.sameSite ? { sameSite: c.sameSite } : {}) }).catch(() => {});
-  const ready = spaceSes.cookies.get({}).then(list => Promise.all(list.map(c => copy(c, ses)))).then(() => {}, () => {});
-  const back = (_e, c, _cause, removed) => { if (removed) spaceSes.cookies.remove(urlOf(c), c.name).catch(() => {}); else copy(c, spaceSes); };
-  ses.cookies.on('changed', back);
-  return { ses, ready, dispose: () => { ses.cookies.removeListener('changed', back); ses.clearStorageData().catch(() => {}); } };
+  twins.add(ses);
+  require('./spaces').prepare(ses, space, P);
+  const pending = new Map(); // key -> the cookie as Electron reported its last change
+  let timer = null, chain = Promise.resolve(), live = true;
+  const flush = () => (chain = chain.then(async () => {
+    clearTimeout(timer); timer = null;
+    if (!pending.size) return;
+    const changed = new Map(pending); pending.clear();
+    const now = new Map((await cdpCookies(ses).catch(() => [])).map(c => [keyOf(c), c]));
+    for (const [k, c] of changed) {
+      const cur = now.get(k);
+      if (cur) { if (!cur.partitionKey) await setCdp(spaceSes, cur).catch(() => {}); } // a partitioned cookie stays in its partition
+      else await expire(spaceSes, c).catch(() => {});
+    }
+  }));
+  // the half of an overwrite that removes, natural expiry and eviction are not the page deleting a cookie
+  const onChange = (_e, c, cause, removed) => {
+    if (!live || (removed && cause !== 'explicit' && cause !== 'expired-overwrite')) return;
+    pending.set(keyOf(c), c);
+    if (!timer) timer = setTimeout(flush, 50);
+  };
+  const ready = (async () => {
+    try { for (const c of await cdpCookies(spaceSes)) if (!c.partitionKey) await setCdp(ses, c).catch(() => {}); } catch {}
+    ses.cookies.on('changed', onChange); // only after the seed: the copies themselves never echo back
+  })();
+  return { ses, ready, flush, dispose: async () => {
+    await ready; await flush(); live = false;
+    ses.cookies.removeListener('changed', onChange);
+    ses.clearStorageData().catch(() => {});
+  } };
 }
 
 // ---- tabs (main's onWebContents and onActive hooks) ----
@@ -250,14 +455,16 @@ async function barState(P, m) {
   return { ok: true, items, installed };
 }
 const barTimers = new Map();
-/** extensions:update to P's current window bar and its settings page, at most every 100 ms. */
+/** extensions:update to P's current window bar, at most every 100 ms (badges, titles, icons, the list). */
 function barSoon(P) {
   if (!ctx || !P || P.incognito || barTimers.has(P.id)) return;
   barTimers.set(P.id, setTimeout(async () => {
     barTimers.delete(P.id);
-    try { const pc = ctx.forProfile(P), st = await barState(P, tabsMod().of(P)); pc.send('extensions:update', st); pc.sendInternal('extensions:update', st); } catch {}
+    try { ctx.forProfile(P).send('extensions:update', await barState(P, tabsMod().of(P))); } catch {}
   }, 100));
 }
+/** extensions:update to P's settings page: only when the list itself changed, so a badge never redraws its rows. */
+function listSoon(P) { try { if (ctx && P && !P.incognito) ctx.forProfile(P).sendInternal('extensions:update', { ok: true }); } catch {} }
 
 // ---- actions ----
 /** The toolbar button (or the menu's Open): the pop-up, anchored under rect (window pixels), or the extension's onClicked. */
@@ -282,7 +489,7 @@ function setItem(P, id, { enabled, pinned } = {}) {
     it.enabled = enabled;
     if (enabled) loadEverywhere(P, it); else for (const ses of sessionsOf(P)) unloadFrom(ses, id);
   }
-  reg.save(); barSoon(P);
+  reg.save(); barSoon(P); listSoon(P);
   return { ok: true };
 }
 function remove(P, id) {
@@ -292,7 +499,7 @@ function remove(P, id) {
   for (const ses of sessionsOf(P)) unloadFrom(ses, id);
   reg.save();
   if (it.kind === 'store') fs.rmSync(path.join(reg.dir, DIR, id), { recursive: true, force: true }); // Dot's own copy; an unpacked folder stays
-  errors.delete(P.id + '/' + id); barSoon(P);
+  errors.delete(P.id + '/' + id); barSoon(P); listSoon(P);
   return { ok: true };
 }
 /** Adds a loaded item to the list (or refreshes its name and version) and loads it in every space session. */
@@ -312,6 +519,11 @@ async function add(P, entry) {
 async function loadUnpacked(P, dir) {
   const mf = manifestOf(dir);
   if (!mf || !mf.name || !mf.version || ![2, 3].includes(mf.manifest_version)) return { ok: false, error: 'bad-input', message: 'that folder has no usable manifest.json' };
+  if (typeof mf.key === 'string') { // a folder with a key has that key's id: refuse before loading anything
+    let kid = null; try { kid = crx.idOfKey(Buffer.from(mf.key, 'base64')); } catch {}
+    const taken = kid && of(P).find(kid);
+    if (taken && taken.kind !== 'unpacked') return { ok: false, error: 'bad-input', message: 'that extension is installed from the store' };
+  }
   const sp = require('./spaces').of(P), ses = sessionsOf(P)[0] || sp.sessionFor(sp.defaultId());
   const same = of(P).items.find(x => x.kind === 'unpacked' && x.path === dir);
   if (same) for (const s of sessionsOf(P)) unloadFrom(s, same.id);
@@ -320,22 +532,23 @@ async function loadUnpacked(P, dir) {
   try { e = await ses.extensions.loadExtension(dir, { allowFileAccess: false }); }
   catch (err) { return { ok: false, error: 'bad-input', message: String(err && err.message || err).slice(0, 200) }; }
   const taken = of(P).find(e.id);
-  if (taken && taken.kind !== 'unpacked') return { ok: false, error: 'bad-input', message: 'that extension is installed from the store' };
+  if (taken && taken.kind !== 'unpacked') { try { ses.extensions.removeExtension(e.id); } catch {} sessions.get(ses).loaded.delete(e.id); const reg = of(P); await loadInto(ses, P, taken, reg); return { ok: false, error: 'bad-input', message: 'that extension is installed from the store' }; }
   sessions.get(ses).loaded.add(e.id);
   return add(P, { id: e.id, kind: 'unpacked', path: dir, name: mf.name, version: String(mf.version) });
 }
 
 /** A verified store package -> <Extensions>/<id>/<version>_0 with the store's key in its manifest (keeps the id). */
-function unpackStore(reg, pkg) {
+function unpackStore(reg, pkg, above = null) {
   const root = path.join(reg.dir, DIR, pkg.id), tmp = path.join(root, '.new-' + crypto.randomUUID());
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   try {
     crx.unzip(pkg.zip, tmp);
-    const raw = JSON.parse(fs.readFileSync(path.join(tmp, 'manifest.json'), 'utf8'));
+    const raw = parseManifest(fs.readFileSync(path.join(tmp, 'manifest.json'), 'utf8'));
     raw.key = pkg.key;
     fs.writeFileSync(path.join(tmp, 'manifest.json'), JSON.stringify(raw, null, 2));
     const mf = manifestOf(tmp);
     if (!mf || !mf.name || typeof raw.version !== 'string' || !/^\d+(\.\d+){0,3}$/.test(raw.version) || ![2, 3].includes(raw.manifest_version)) throw new Error('the package has no usable manifest');
+    if (above && !crx.newer(raw.version, above)) throw new Error('not a newer version'); // an update never replaces the folder in use
     const dest = path.join(root, raw.version + '_0');
     fs.rmSync(dest, { recursive: true, force: true });
     fs.renameSync(tmp, dest);
@@ -377,14 +590,21 @@ async function checkUpdates(P) {
       if (!up || !crx.newer(up.version, it.version)) continue;
       const pkg = crx.parse(await crx.fetchBytes(up.url, { local: !!store }));
       if (pkg.id !== it.id) continue;
-      const old = folderOf(reg, it), u = unpackStore(reg, pkg);
+      const old = folderOf(reg, it), u = unpackStore(reg, pkg, it.version);
+      const live = it.enabled ? sessionsOf(P).filter(ses => sessions.get(ses).loaded.has(it.id)) : [];
+      let ok = true;
+      for (const ses of live) { unloadFrom(ses, it.id); if (!await loadInto(ses, P, it, reg, u.dir)) { ok = false; break; } }
+      if (!ok) { // back to the old folder everywhere it was loaded; the new one goes
+        for (const ses of live) { unloadFrom(ses, it.id); await loadInto(ses, P, it, reg, old); }
+        fs.rmSync(u.dir, { recursive: true, force: true });
+        continue;
+      }
       it.version = u.version; it.name = u.manifest.name; reg.save();
-      if (it.enabled) for (const ses of sessionsOf(P)) { if (sessions.get(ses).loaded.has(it.id)) { unloadFrom(ses, it.id); await loadInto(ses, P, it, reg); } }
       if (old && old !== u.dir) fs.rmSync(old, { recursive: true, force: true });
       done.push({ id: it.id, version: u.version });
     } catch {}
   }
-  if (done.length) barSoon(P);
+  if (done.length) { barSoon(P); listSoon(P); }
   return done;
 }
 
@@ -480,8 +700,9 @@ function _setPicker(fn) { picker = typeof fn === 'function' ? fn : null; }
 /** Tests: {crx(id) -> url, update(id, version) -> url} on 127.0.0.1, or null for Google's update service. */
 function _setStore(s) { store = s && typeof s.crx === 'function' && typeof s.update === 'function' ? s : null; }
 
-module.exports = { register, watch, activated, inSession, ghostTwin, barState, checkUpdates, storeIdOf: crx.storeIdOf, reachOf, clean,
-  _setPopup, _setPicker, _setStore, _lastMenu: () => lastMenu, _lastPopup: () => lastPopup, _sessions: () => sessions, of };
+module.exports = { register, watch, activated, inSession, holdSession, ghostTwin, cdpCookies, barState, checkUpdates, storeIdOf: crx.storeIdOf, reachOf, clean,
+  matchPattern, parseManifest, _setPopup, _setPicker, _setStore, _lastMenu: () => lastMenu, _lastPopup: () => lastPopup, _sessions: () => sessions,
+  _nativeRefusals: () => nativeRefusals, of };
 
 // node extensions.js: the saved list's rules, the install card's line, colours; Electron-free parts only (e2eExt drives the rest).
 if (require.main === module) {
@@ -505,5 +726,38 @@ if (require.main === module) {
   assert.ok(mf.name === 'Dot test extension' && optionsOf(mf) === 'options.html' && actionOf(mf));
   assert.equal(manifestOf(path.join(__dirname, 'nope')), null);
   assert.equal(crx.storeIdOf('https://chromewebstore.google.com/detail/x/' + A), A);
+  // the review's MV2 case: <all_urls> in permissions; cookies said out loud
+  assert.equal(reachOf({ manifest_version: 2, permissions: ['<all_urls>', 'cookies'] }), 'it can read and change everything on every site, including your sign-in cookies');
+  assert.equal(reachOf({ manifest_version: 3, permissions: ['cookies'], host_permissions: ['https://a.com/*'] }), 'it can read and change a.com, including their sign-in cookies');
+  // match patterns: scheme, host, subdomains, port, path; never file://
+  const M = (p, u) => matchPattern(p, u);
+  assert.ok(M('<all_urls>', 'https://x.com/a') && !M('<all_urls>', 'file:///etc/passwd') && !M('<all_urls>', 'chrome-extension://' + A + '/x'));
+  assert.ok(M('*://*.a.com/*', 'http://a.com/') && M('*://*.a.com/*', 'https://b.a.com/x?y') && !M('*://*.a.com/*', 'https://evila.com/'));
+  assert.ok(M('https://a.com/x/*', 'https://a.com/x/y') && !M('https://a.com/x/*', 'https://a.com/z') && !M('https://a.com/*', 'http://a.com/'));
+  assert.ok(M('http://127.0.0.1/*', 'http://127.0.0.1:5555/p') && M('http://127.0.0.1:5555/*', 'http://127.0.0.1:5555/p') && !M('http://127.0.0.1:1/*', 'http://127.0.0.1:5555/p'));
+  assert.ok(!M('file:///*', 'file:///etc/passwd') && !M('garbage', 'https://a.com/'));
+  // what an extension may see: fake extensions, the library's shapes
+  const ext = (perms, hosts = [], mv = 3) => ({ manifest: { manifest_version: mv, permissions: perms, host_permissions: hosts } });
+  const none = ext([]), tabsE = ext(['tabs']), one = ext(['cookies'], ['http://127.0.0.1/*']), wn = ext(['webNavigation']), act = ext(['activeTab']);
+  const tab = { id: 4, index: 0, windowId: 1, url: 'https://bank.test/acct', title: 'Bank', favIconUrl: 'x', status: 'complete' };
+  assert.deepEqual(scrubTab(none, tab), { id: 4, index: 0, windowId: 1, status: 'complete' });
+  assert.equal(scrubTab(tabsE, tab), tab);
+  assert.deepEqual(scrub(one, [tab, { ...tab, url: 'http://127.0.0.1:9/x' }]).map(t => t.url), [undefined, 'http://127.0.0.1:9/x']);
+  assert.deepEqual(scrub(none, { id: 1, tabs: [tab] }).tabs[0].url, undefined, 'a window\'s tabs too');
+  assert.equal(gateEvent(none, 'cookies.onChanged', [{ cookie: { domain: '127.0.0.1', path: '/' } }]), null);
+  assert.equal(gateEvent(ext([], ['<all_urls>']), 'cookies.onChanged', [{ cookie: { domain: 'a.com', path: '/' } }]), null, 'hosts without the cookies permission');
+  assert.ok(gateEvent(one, 'cookies.onChanged', [{ cookie: { domain: '127.0.0.1', path: '/' } }]));
+  assert.equal(gateEvent(one, 'cookies.onChanged', [{ cookie: { domain: '.bank.test', path: '/' } }]), null);
+  assert.equal(gateEvent(none, 'webNavigation.onCompleted', [{ url: 'https://bank.test/' }]), null);
+  assert.ok(gateEvent(wn, 'webNavigation.onCompleted', [{ url: 'https://bank.test/' }]));
+  assert.equal(gateEvent(none, 'tabs.onUpdated', [4, { title: 'Bank' }, tab]), null, 'a change only in data it may not see is not sent');
+  assert.deepEqual(gateEvent(none, 'tabs.onUpdated', [4, { status: 'loading', url: tab.url }, tab]), [4, { status: 'loading' }, scrubTab(none, tab)]);
+  assert.deepEqual(gateEvent(none, 'tabs.onCreated', [tab])[0].url, undefined);
+  assert.equal(gateEvent(act, 'browserAction.onClicked', [tab])[0].url, tab.url, 'a click grants activeTab');
+  assert.equal(gateEvent(none, 'browserAction.onClicked', [tab])[0].url, undefined);
+  // a manifest as Chromium reads it
+  assert.deepEqual(parseManifest('\uFEFF{ // note\n "a": "x // y /* z */", /* block */ "b": [1] }'), { a: 'x // y /* z */', b: [1] });
+  assert.deepEqual(parseManifest('{"q":"a\\"b"}'), { q: 'a"b' });
+  assert.throws(() => parseManifest('{"a":1,}'), SyntaxError, 'trailing commas: Chromium refuses them too');
   console.log('extensions.js self-check ok');
 }

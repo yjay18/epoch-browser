@@ -19,13 +19,13 @@
   "options_page": "options.html",
   "permissions": [
     "storage",
-    "scripting"
+    "scripting",
+    "nativeMessaging"
   ],
   "content_scripts": [
     {
       "matches": [
-        "http://*/*",
-        "https://*/*"
+        "<all_urls>"
       ],
       "js": [
         "content.js"
@@ -34,7 +34,6 @@
     }
   ],
   "host_permissions": [
-    "http://*/*",
-    "https://*/*"
+    "<all_urls>"
   ]
 }
