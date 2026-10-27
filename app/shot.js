@@ -54,12 +54,16 @@ function D1_PDF() {
   return Buffer.from(s + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`, 'latin1');
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function until(what, fn, ms = 10000) {
+async function until(what, fn, ms = 30000) {
   for (const t0 = Date.now(); ;) {
     try { if (await fn()) return; } catch {}
     if (Date.now() - t0 > ms) throw new Error('timed out waiting for ' + what);
     await sleep(50);
   }
+}
+// A new WebContents can report idle at about:blank before its requested navigation starts.
+async function tabReady(wc, url) {
+  return !wc.isDestroyed() && !wc.isLoading() && wc.getURL() === url && wc.executeJavaScript(`document.readyState === 'complete'`);
 }
 
 /** Device pixels of a capture. capturePage hands back a 1x-tagged bitmap in device pixels; k covers either tagging. */
@@ -104,6 +108,11 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   const press = keyCode => { for (const type of ['keyDown', 'keyUp']) swc.sendInputEvent({ type, keyCode }); };
   const overlay = open => until(open ? 'the overlay' : 'the overlay to close', () => (shellView.getBounds().height > barH) === open);
   const typed = text => until('command text', () => S(`document.activeElement?.id === 'cmd' && document.activeElement.value === ${JSON.stringify(text)}`));
+  const address = async () => {
+    focusShell('address');
+    await until('the address selected', () => S(`(c => document.activeElement === c && c.selectionStart === 0 && c.selectionEnd === c.value.length)(document.getElementById('cmd'))`));
+  };
+  const loaded = (id, url) => until('tab ' + id + ' to load ' + url, () => tabReady(tabs.wcOf(id), url));
   const files = [];
   let scale = 1;
   const type = text => { for (const ch of text) swc.sendInputEvent({ type: 'char', keyCode: ch }); };
@@ -111,9 +120,10 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
   /** Pass-3 scenes (14.10), first size only: omnibox, find, download card, permission card, space list, settings page. */
   async function pass3(p, wc) {
-    focusShell('address');
+    await address();
     type('account');
-    await until('#suggest', () => visible('#suggest'));
+    await typed('account');
+    await until('#suggest for account', async () => await visible('#suggest') && await S(`document.querySelectorAll('#suggest li').length > 0`));
     await overlay(true);
     await sleep(SETTLE_MS);
     await shoot(p + '6-omnibox');
@@ -123,7 +133,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await overlay(false);
 
     focusShell('find');
-    await until('#find', () => visible('#find'));
+    await until('#find focused', async () => await visible('#find') && await S(`document.activeElement === document.getElementById('find')`));
     type('account');
     await until('#findCount', () => S(`/\\d/.test(document.querySelector('#findCount').textContent)`));
     await sleep(SETTLE_MS);
@@ -501,8 +511,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('the idle address', () => S(`document.getElementById('term').classList.contains('url-idle') && document.getElementById('cmd').value === ${JSON.stringify(url)}`));
       await sleep(SETTLE_MS);
       await shoot(p + '52-bar-idle');
-      focusShell('address');
-      await until('the address selected', () => S(`(c => document.activeElement === c && c.selectionEnd === c.value.length && c.value.length > 0)(document.getElementById('cmd'))`));
+      await address();
       await sleep(SETTLE_MS);
       await shoot(p + '53-bar-focused');
       press('Escape');
@@ -562,8 +571,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const mark = B.add({ url: 'https://design.dot.test/grid', title: 'Grid system', space });
     try {
       tabs.activate(web);
-      focusShell('address');
-      await until('the address selected', () => S(`(c => document.activeElement === c && c.selectionEnd === c.value.length && c.value.length > 0)(document.getElementById('cmd'))`));
+      await address();
       type('de');
       await until('the inline completion', () => S(`(c => c.value === 'design.dot.test' && c.selectionStart === 2 && c.selectionEnd === c.value.length)(document.getElementById('cmd'))`));
       await until('#suggest', () => visible('#suggest'));
@@ -628,8 +636,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
    *  form, the incognito window and Settings › Browsing. Fakes only: no floating PiP window, no network, no real dictionary. */
   async function passD1(p, web) {
     const pip = require('./pip'), tabsMod = require('./tabs'), incognito = require('./incognito'), main = require('./profiles');
-    const opened = [], add = u => { const id = tabs.create({ url: url + u }); opened.push(id); return id; };
-    const ready = id => until('tab ' + id, () => !tabs.wcOf(id).isLoading() && !!tabs.wcOf(id).getURL());
+    const opened = [], urls = new Map(), add = u => { const target = url + u, id = tabs.create({ url: target }); opened.push(id); urls.set(id, target); return id; };
+    const ready = id => loaded(id, urls.get(id));
     const fitted = new Set(), fitTo = async id => { const w = tabs.wcOf(id); await fit(w, tabs.viewOf(id).getBounds()); fitted.add(w); };
     let Pi = null;
     try {
@@ -719,7 +727,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       tabs.wcOf(V).executeJavaScript('document.exitFullscreen()').catch(() => {});
       await until('the page out of full screen', () => tabs.fullscreenId() == null && shellView.getVisible()); await settled('the window back');
       tabs.close(V); V = tabs.create({ url: url + 'd1/read' });
-      await until('the reading page', () => !tabs.wcOf(V).isLoading() && !!tabs.wcOf(V).getURL());
+      await loaded(V, url + 'd1/read');
       await S('document.activeElement?.blur(); dot.ui.revealBar(false); true'); // the earlier scenes focused the bar (focus is emulated here)
       toggleFullScreen(); await settled('macOS full screen');
       store.configure({ layout: { position: 'top', verticalTabs: false, autoHide: false, compact: false } }); layout();
@@ -871,8 +879,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
    *  No sound: the audio state is Chromium's own event, emitted here, never a page playing. */
   async function passTabs(p, web) {
     const ta = require('./tab-actions'), store = require('./plugins').of(profile), savedLayout = JSON.parse(JSON.stringify(store.data.layout));
-    const opened = [], add = slug => { const id = tabs.create({ url: `${url}tp/${slug}`, activate: false }); opened.push(id); return id; };
-    const ready = id => until('tab ' + id, () => !tabs.wcOf(id).isLoading() && !!tabs.wcOf(id).getURL());
+    const opened = [], urls = new Map(), add = slug => { const target = `${url}tp/${slug}`, id = tabs.create({ url: target, activate: false }); opened.push(id); urls.set(id, target); return id; };
+    const ready = id => loaded(id, urls.get(id));
     const fitted = new Set(), fitTo = async id => { const w = tabs.wcOf(id); await fit(w, tabs.viewOf(id).getBounds()); fitted.add(w); };
     const rectOf = sel => S(`(r => ({ x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width }))(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect())`);
     const mouse = (type, at) => swc.sendInputEvent({ type, x: Math.round(at.x), y: Math.round(at.y), button: 'left', ...(type === 'mouseMove' ? { modifiers: ['leftbuttondown'] } : { clickCount: 1 }) });
@@ -1189,9 +1197,9 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await overlay(false);
       const web = tabs.create({ url });
       const wc = tabs.viewOf(web).webContents;
-      await until('the fixture to load', () => !wc.isLoading() && wc.getURL() === url);
+      await loaded(web, url);
       await until('the shell to show the tab', () => S(`document.querySelector('#tabs .tab[aria-selected=true] .t')?.textContent === ${JSON.stringify(TITLE)}`));
-      await sleep(500);
+      await wc.executeJavaScript('document.fonts.ready.then(() => true)');
       await shoot(p + '3-web');
 
       // 4 · agent confirm card (fake model: one risky click, then nothing ever again)
@@ -1257,5 +1265,20 @@ if (require.main === module) {
     [{px:{buf:px([128,0,0,128]),w:1,h:1},x0:1,y0:0}],{x0:0,y0:2},1);
   assert.deepStrictEqual([...moved.slice(4,8)],[133,10,15,255]); // translucent transition over an offset tab
   assert.deepStrictEqual([...moved.slice(24,28)],[100,100,100,255]); // bottom bar
-  console.log('shot composite self-check ok');
+  (async () => {
+    let loading = false, destroyed = false, url = 'about:blank', complete = false, polls = 0;
+    const wc = { isDestroyed: () => destroyed, isLoading: () => loading, getURL: () => url, executeJavaScript: async () => complete };
+    const target = 'http://127.0.0.1/fixture';
+    assert.strictEqual(await tabReady(wc, target), false, 'idle about:blank is not the requested tab');
+    url = target; loading = true; complete = true;
+    assert.strictEqual(await tabReady(wc, target), false, 'the requested URL alone is not load completion');
+    loading = false; complete = false;
+    assert.strictEqual(await tabReady(wc, target), false, 'the document must finish too');
+    await until('delayed tab', () => { if (++polls === 3) complete = true; return tabReady(wc, target); });
+    assert.strictEqual(polls, 3, 'poll the condition until it is ready');
+    destroyed = true;
+    assert.strictEqual(await tabReady(wc, target), false, 'a closed tab is not ready');
+    await assert.rejects(until('missing element', () => false, 1), /timed out waiting for missing element/);
+    console.log('shot composite and readiness self-check ok');
+  })().catch(e => { console.error(e); process.exitCode = 1; });
 }

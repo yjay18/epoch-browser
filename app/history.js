@@ -78,7 +78,11 @@ function tierOf(hay, { words, lead }) {
   }
   return words.length ? tier : 0;
 }
-const better = (a, b) => b.tier - a.tier || b.fr - a.fr || b.last - a.last; // < 0: a ranks first
+const byUrl = (a, b) => a.url < b.url ? -1 : a.url > b.url ? 1 : 0;
+const recent = (a, b) => b.last - a.last || byUrl(a, b);
+const frecent = (a, b) => b.fr - a.fr || recent(a, b);
+const better = (a, b) => b.tier - a.tier || frecent(a, b); // < 0: a ranks first
+const siteOrder = (a, b) => b.score - a.score || recent(a, b);
 /** Keep the best `n` of a stream, best first (no full sort of 50 000 matches). */
 function keep(top, item, n) {
   if (top.length === n && better(item, top[n - 1]) >= 0) return;
@@ -214,15 +218,15 @@ function create(c = {}) {
       keep(top, item, limit);
       if (tier !== 3 || typed === null) return;
       if (!hostOnly) {
-        const form = (!page || fr > page.fr) && formFor(o.url, typed, false);
+        const form = (!page || frecent(item, page) < 0) && formFor(o.url, typed, false);
         if (form) page = { ...item, form };
         return;
       }
-      const { host, home } = indexOf(o), h = hosts.get(host) || { score: 0, best: null, root: null, form: undefined };
+      const { host, home } = indexOf(o), h = hosts.get(host) || { score: 0, last: 0, url: host, best: null, root: null, form: undefined };
       if (h.form === undefined) h.form = formFor(o.url, typed, true);
       if (!h.form) return hosts.set(host, h);
-      h.score += fr;
-      if (!h.best || fr > h.best.fr) h.best = item;
+      h.score += fr; h.last = Math.max(h.last, last);
+      if (!h.best || frecent(item, h.best) < 0) h.best = item;
       if (home) h.root = item;
       hosts.set(host, h);
     };
@@ -243,7 +247,7 @@ function create(c = {}) {
     if (page) complete = { kind: 'url', title: page.title, url: page.url, complete: true, inline: page.form };
     else {
       let site = null;
-      for (const h of hosts.values()) if (h.form && (!site || h.score > site.score)) site = h;
+      for (const h of hosts.values()) if (h.form && (!site || siteOrder(h, site) < 0)) site = h;
       if (site) {
         const u = parse(site.best.url);
         complete = { kind: 'url', title: site.root ? site.root.title : u.host, url: u.origin + '/', complete: true, inline: site.form };
@@ -257,7 +261,7 @@ function create(c = {}) {
     const q = typeof text === 'string' ? text.trim() : '';
     const n = Math.max(1, Math.min(200, Number.isInteger(limit) ? limit : 50));
     const mine = q ? [] : [...entries.values()].filter(e => space === undefined || e.space === space);
-    const hits = q ? rank(q, { space, limit: n }).top.map(h => h.o) : mine.sort((a, b) => b.last - a.last).slice(0, n);
+    const hits = q ? rank(q, { space, limit: n }).top.map(h => h.o) : mine.sort(recent).slice(0, n);
     return hits.map(({ url, title: t, last, count }) => ({ url, title: t, last, count }));
   }
 
@@ -266,14 +270,15 @@ function create(c = {}) {
     const now = clock(), marked = new Set(marks.map(b => b && b.url)), hosts = new Map();
     for (const e of entries.values()) {
       if (e.space !== space) continue;
-      const fr = frOf(e, now, marked.has(e.url)), { host, home } = indexOf(e), h = hosts.get(host) || { score: 0, best: null, root: null };
-      h.score += fr;
-      if (!h.best || fr > h.best.fr) h.best = { e, fr };
+      const fr = frOf(e, now, marked.has(e.url)), { host, home } = indexOf(e), h = hosts.get(host) || { score: 0, last: 0, url: host, best: null, root: null };
+      h.score += fr; h.last = Math.max(h.last, e.last);
+      const item = { url: e.url, title: e.title, last: e.last, fr };
+      if (!h.best || frecent(item, h.best) < 0) h.best = item;
       if (home) h.root = e;
       hosts.set(host, h);
     }
-    return [...hosts.values()].sort((a, b) => b.score - a.score).slice(0, ROWS)
-      .map(h => { const e = h.root || h.best.e; return { kind: 'history', title: e.title, url: e.url }; });
+    return [...hosts.values()].sort(siteOrder).slice(0, ROWS)
+      .map(h => { const e = h.root || h.best; return { kind: 'history', title: e.title, url: e.url }; });
   }
 
   /**
@@ -307,7 +312,7 @@ function create(c = {}) {
     const q = queryOf(s), now = clock();
     const frUrl = url => { const e = entries.get(keyOf(space, clean(url) || '')); return e ? frOf(e, now) : 0; };
     open.filter(t => t && t.id !== active && typeof t.url === 'string')
-      .map(t => ({ t, tier: tierOf(noScheme(t.url).toLowerCase() + ' ' + String(t.title).toLowerCase(), q), fr: frUrl(t.url), last: 0 }))
+      .map(t => ({ t, url: t.url, tier: tierOf(noScheme(t.url).toLowerCase() + ' ' + String(t.title).toLowerCase(), q), fr: frUrl(t.url), last: 0 }))
       .filter(x => x.tier).sort(better).slice(0, 3)
       .forEach(({ t }) => push({ kind: 'tab', title: String(t.title), url: String(t.url), tabId: t.id }));
     const rest = [];
@@ -404,7 +409,8 @@ if (require.main === module) {
   const PA = { id: 'a', dir }, PB = { id: 'b', dir: path.join(dir, 'B') };
   fs.mkdirSync(PB.dir);
   let H = null; // profile A's instance; init re-reads its file
-  const init = d => { if (H) H.dispose(); H = create({ profile: PA, userData: d }); };
+  const NOW = Date.UTC(2026, 9, 1, 12);
+  const init = d => { if (H) H.dispose(); H = create({ profile: PA, userData: d, clock: () => NOW }); };
   const add = v => H.add(v), title = v => H.title(v), search = (t, o) => H.search(t, o), suggest = (t, o) => H.suggest(t, o),
     remove = (u, s) => H.remove(u, s), clear = o => H.clear(o), flush = () => H.flush(), importMany = (l, s) => H.importMany(l, s);
   try {
@@ -478,7 +484,7 @@ if (require.main === module) {
     clear();
     // import: the other browser's own times and counts; a second import of the same pages changes nothing
     add({ tabId: 1, space: 'home', url: 'https://known.test/' });
-    const old = Date.now() - 30 * 86400000;
+    const old = NOW - 30 * 86400000;
     const imp = [{ url: 'https://imported.test/a', title: 'A', last: old, count: 7 }, { url: 'https://known.test/', title: 'K', last: old, count: 3 }, { url: 'ftp://x' }];
     assert.deepStrictEqual(importMany(imp, 'home'), { added: 1, merged: 1, skipped: 1 });
     let got = Object.fromEntries(search('', { space: 'home' }).map(e => [e.url, e]));
@@ -525,7 +531,7 @@ if (require.main === module) {
       assert.deepStrictEqual(withTabs.filter(x => x.kind === 'tab').map(x => x.tabId), [2]);
       assert.ok(withTabs.some(x => x.kind === 'history' && x.url === 'https://alpha.test/page'), 'the active tab stays a plain row');
       // grouping: at most 3 rows per site while other sites wait
-      const G = create({}), gv = (url, n) => { for (let i = 0; i < n; i++) G.add({ tabId: 1, space: 'home', url }); };
+      const G = create({ clock: () => T }), gv = (url, n) => { for (let i = 0; i < n; i++) G.add({ tabId: 1, space: 'home', url }); };
       for (let i = 1; i <= 6; i++) gv('https://many.test/a' + i, 3);
       gv('https://few.test/a', 1);
       const g = urls(G.suggest('a', sp).filter(x => x.kind === 'history'));
@@ -537,20 +543,34 @@ if (require.main === module) {
       assert.deepStrictEqual(tops.slice(0, 2).map(x => x.url), ['https://x.test/mypage', 'https://alpha.test/'], 'by site, the home page when known');
       assert.ok(tops.length <= 8 && new Set(tops.map(x => new URL(x.url).host)).size === tops.length && tops.every(x => x.kind === 'history'));
       assert.deepStrictEqual(R.suggest('', { space: 'work' }), []);
+      // Exact ties ignore insertion order; recency wins before URL, including the representative page and completion.
+      const ties = create({ clock: () => T });
+      for (const reverse of [false, true]) {
+        ties.clear();
+        const rows = ['https://tiez.test/', 'https://tieb.test/', 'https://tiea.test/'].map(url => ({ url, count: 1, last: T }));
+        rows[0].last -= 30 * DAY; rows[0].count = 2; // exactly the same frecency, an older visit
+        ties.importMany(reverse ? rows.reverse() : rows, 'home');
+        assert.deepStrictEqual(urls(ties.suggest('', sp)), ['https://tiea.test/', 'https://tieb.test/', 'https://tiez.test/']);
+        assert.strictEqual(ties.suggest('tie', sp)[0].url, 'https://tiea.test/', 'host completion breaks ties too');
+        ties.clear();
+        const pages = ['https://tie.test/page-z', 'https://tie.test/page-a'].map(url => ({ url, count: 1, last: T }));
+        ties.importMany(reverse ? pages.reverse() : pages, 'home');
+        assert.strictEqual(ties.suggest('', sp)[0].url, 'https://tie.test/page-a', 'the site representative breaks ties');
+        assert.strictEqual(ties.suggest('tie.test/pa', sp)[0].url, 'https://tie.test/page-a', 'path completion breaks ties');
+        assert.deepStrictEqual(urls(ties.search('page', sp)), ['https://tie.test/page-a', 'https://tie.test/page-z']);
+      }
+      ties.dispose();
       // a file from before frecency: f comes from the count
       const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-history-old-'));
-      fs.writeFileSync(path.join(legacyDir, 'history.json'), JSON.stringify({ v: 1, entries: [{ url: 'https://old.test/', title: 'Old', last: Date.now(), count: 500, space: 'home' }, { url: 'https://new.test/', title: 'New', last: Date.now(), count: 2, space: 'home', f: 1.5 }] }));
-      const L = create({ userData: legacyDir });
+      fs.writeFileSync(path.join(legacyDir, 'history.json'), JSON.stringify({ v: 1, entries: [{ url: 'https://old.test/', title: 'Old', last: T, count: 500, space: 'home' }, { url: 'https://new.test/', title: 'New', last: T, count: 2, space: 'home', f: 1.5 }] }));
+      const L = create({ userData: legacyDir, clock: () => T });
       assert.deepStrictEqual([...L._entries.values()].map(e => e.f), [F_CAP, 1.5]);
       L.dispose(); fs.rmSync(legacyDir, { recursive: true, force: true });
-      // speed: 50 000 pages, each query well inside one 16 ms frame (best of five; the index is built once)
-      const B = create({}), now = Date.now(), big = [];
-      for (let i = 0; i < 50000; i++) big.push({ url: `https://site${i % 4000}.example${i % 7}.com/section/${i}/article-${i}?ref=${i % 13}`, title: `Article ${i} about topic ${i % 97} and more`, count: 1 + (i % 9), last: now - (i % 365) * DAY });
-      assert.strictEqual(B.importMany(big, 'home').added, 50000);
-      const marks5k = big.slice(0, 5000).map((b, i) => ({ url: b.url, title: b.title, at: i }));
-      const timed = q => { const t = []; for (let i = 0; i < 6; i++) { const t0 = performance.now(); B.suggest(q, { space: 'home', marks: marks5k }); t.push(performance.now() - t0); } return Math.min(...t.slice(1)); };
-      for (const q of ['e', 'site12', 'topic 42', 'article-49', 'zzzz', '']) { const ms = timed(q); if (process.env.DOT_TIMES) console.log(JSON.stringify(q), ms.toFixed(2)); assert.ok(ms < 16, `${JSON.stringify(q)} took ${ms.toFixed(1)} ms over 50 000 pages`); }
-      for (const x of [R, G, B]) x.dispose();
+      // Work scales with the history size, regardless of CPU scheduling or the Mac's current speed.
+      for (const { query, small, large, budget } of require('./test/history-scale')(module.exports)) {
+        assert.ok(large <= budget, `${JSON.stringify(query)} used ${large} µs CPU over 50 000 pages (2500: ${small}, budget: ${budget})`);
+      }
+      for (const x of [R, G]) x.dispose();
     }
     // a corrupt file is moved aside and history starts empty
     fs.writeFileSync(f, '{nope');

@@ -601,8 +601,8 @@ async function migration({ check, child, sleep }) {
     const backupTree = a.backups.length === 1 ? treeOf(path.join(copy, a.backups[0])) : {};
     check(`${pass}: the originals moved to one dated backup, byte for byte`, a.backups.length === 1 && a.backups[0] === a.marker.backup && a.rootLeft.length === 0
       && want.every(f => a.marker.files.includes(f)) && a.marker.files.every(f => before[f] && before[f] === backupTree[f]), { backups: a.backups, marker: a.marker, left: a.rootLeft });
-    const mine = treeOf(path.join(copy, 'Profiles', 'default'));
-    check(`${pass}: the profile's copies are identical to the originals`, a.marker.files.every(f => mine[f] === before[f]), a.marker.files.filter(f => mine[f] !== before[f]));
+    const mine = a.copies;
+    check(`${pass}: the profile's copies are identical to the originals`, !!mine && a.marker.files.every(f => mine[f] === before[f]), a.marker.files.filter(f => !mine || mine[f] !== before[f]));
     check(`${pass}: shared stores stay at the root (keys.bin byte for byte); Shared/plugins exists`, a.shared.includes('keys.bin') && treeOf(copy)['keys.bin'] === before['keys.bin'] && a.plugins, a.shared);
     check(`${pass}: spaces and tabs per space, the current space`, JSON.stringify(a.spaces) === '["home","work","personal","studio"]' && a.current === 'work'
       && JSON.stringify(web(a.tabs.home)) === JSON.stringify(w.tabs.home) && JSON.stringify(web(a.tabs.work)) === JSON.stringify(w.tabs.work), { tabs: a.tabs, current: a.current });

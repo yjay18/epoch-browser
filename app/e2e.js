@@ -31,6 +31,20 @@ require('electron').dialog.showMessageBoxSync = (_win, o) => { sheet.asked.push(
 let smokeDone; const smokeP = new Promise(r => (smokeDone = r));
 const realExit = app.exit.bind(app);
 app.exit = code => smokeDone(code);
+// All profile history, including visits through IPC, uses one instant; millisecond decay cannot choose a tie's winner.
+const profileStores = require('./profiles'), scoped = profileStores.scoped, historyNow = Date.now();
+profileStores.scoped = (create, opts) => scoped(c => create({ ...c, clock: () => historyNow }), opts);
+try { require('./history'); } finally { profileStores.scoped = scoped; }
+let migrationCopies;
+if (MIG_PROBE) {
+  const migrate = require('./migrate'), run = migrate.run;
+  migrate.run = async (...args) => {
+    const result = await run(...args);
+    // Hash committed copies before startup can rewrite session.json; migration itself runs before stores or windows.
+    if (result.ok) migrationCopies = require('./test/e2e45').treeOf(path.join(args[0], 'Profiles', 'default'));
+    return result;
+  };
+}
 const mainExports = require(APP + '/main.js');
 const tabsMod = require(APP + '/tabs.js');
 const profiles = require(APP + '/profiles.js');
@@ -990,7 +1004,7 @@ else if (TABS_PROBE) smokeP.then(async code => {
 });
 else if (MIG_PROBE) smokeP.then(async code => {
   let out = { ok: false, code };
-  try { if (code === 0) out = { ok: true, ...(await require(APP + '/test/e2e45.js').migrateProbe({ until })) }; }
+  try { if (code === 0) out = { ok: true, copies: migrationCopies, ...(await require(APP + '/test/e2e45.js').migrateProbe({ until })) }; }
   catch (e) { out = { ok: false, error: String(e && e.stack || e) }; }
   process.stdout.write(JSON.stringify(out) + '\n', () => realExit(0));
 });

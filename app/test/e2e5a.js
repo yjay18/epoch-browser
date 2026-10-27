@@ -99,10 +99,23 @@ module.exports = async h => {
     if(PB)check('enabled flags, settings, look edits and versions stay per profile',!plugins.of(PB).state(m.id).enabled&&!plugins.of(PB).state(m.id).settings.flag&&plugins.of(PB).current(m.id).files['tokens.json']!==store.current(m.id).files['tokens.json']);
     // Road settings still use the original bridge and saved tweak inputs.
     store.configure({background:'road'});tabs.activate(home);await loaded(home);
-    // the Road view replaces the home tab's view: wait for its scene (not just a load event), and give the setting the time
-    // start-page.apply itself may take (it waits up to 5 s for the page) before the scene is read
-    const roadScene=`typeof dotRun==='function' && typeof dotState==='function' && typeof S==='object'`;await until(()=>W(home).getURL().startsWith('dot-plugin://road/')&&!W(home).isLoading()&&W(home).executeJavaScript(roadScene),15000);
-    r=await S(`dot.startPage.get()`);const car=r.options.car.find(x=>x!==r.current?.car)||r.options.car[0];const setR=await I(`dotInternal.plugins.set('road',{settings:{car:${JSON.stringify(car)}}})`);check('wrapped Road plugin settings drive its unchanged dotRun/dotState scene',setR.ok&&!!await until(()=>W(home).executeJavaScript(`S.car===${JSON.stringify(car)} && ${roadScene}`),15000),{car,setR,current:r.current,scene:await W(home).executeJavaScript('typeof S==="object"?S.car:null').catch(e=>String(e))});
+    // Load completion precedes onHomeReady's async option/current reads; the previous background's cache is still valid data.
+    const roadScene=`typeof dotRun==='function' && typeof dotState==='function' && typeof S==='object'`;
+    const roadReady=await until(async()=>{
+      const wc=W(home);if(!wc.getURL().startsWith('dot-plugin://road/')||wc.isLoading()||!await wc.executeJavaScript(roadScene))return false;
+      const scene=await wc.executeJavaScript(`({car:S.car,cars:dotState().commands.filter(c=>c.c.startsWith('/car ')).map(c=>c.c.slice(5))})`);
+      r=await S(`dot.startPage.get()`);
+      return r.ok&&r.current?.car===scene.car&&JSON.stringify(r.options?.car)===JSON.stringify(scene.cars);
+    },15000);
+    check('Road options and current values belong to the loaded scene',!!roadReady,r);
+    if(!roadReady)throw new Error('Road options did not reach the loaded scene');
+    const choices=store.current('road').manifest.settings.car.enum;
+    const car=r.options.car.find(x=>x!==r.current.car&&choices.includes(x));
+    const setR=await I(`dotInternal.plugins.set('road',{settings:{car:${JSON.stringify(car)}}})`);
+    check('wrapped Road plugin settings drive its unchanged dotRun/dotState scene',setR.ok&&!!await until(async()=>{
+      const applied=await S(`dot.startPage.get()`);
+      return applied.prefs.car===car&&applied.current?.car===car&&W(home).executeJavaScript(`${roadScene} && S.car===${JSON.stringify(car)}`);
+    },15000),{car,setR,current:r.current,scene:await W(home).executeJavaScript('typeof S==="object"?S.car:null').catch(e=>String(e))});
     await I(`dotInternal.plugins.configure({background:''})`);check('disabling the background shows a core home with working commands',!!await until(()=>W(home).executeJavaScript(`typeof dotState==='function' && !document.querySelector('canvas')`)));
     store.configure({background:'fixture-art'});await until(()=>W(home).getURL().startsWith('dot-plugin://fixture-art/')&&!W(home).isLoading());W(home).forcefullyCrashRenderer();check('a crashed background falls back to a working core home',!!await until(()=>W(home).getURL().includes('/pages/start.html')&&!W(home).isLoading()));
     store.configure({background:'fixture-art'});await until(()=>W(home).getURL().startsWith('dot-plugin://fixture-art/'));

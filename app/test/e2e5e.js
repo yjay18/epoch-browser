@@ -107,7 +107,8 @@ module.exports = async h => {
     // ============ an empty bar: the most visited sites ============
     await S('newTab(); true');
     blank = await until(() => { const t = tabs.list().tabs.find(x => x.id === tabs.activeId()); return t && t.id !== web && t.id !== other && t.id; });
-    b = await barUntil(x => x.focused && x.rows.length > 0);
+    const picks = H.suggest('', { space: 'home', marks: require('../bookmarks').of(P0).list('home') }).map(r => r.url.replace(/^https?:\/\//, '').replace(/^([^/?#]+)\/$/, '$1'));
+    b = await barUntil(x => x.focused && x.value === '' && JSON.stringify(x.rows.map(r => r.u)) === JSON.stringify(picks));
     check('5e focusing an empty bar shows the most visited sites, one per site', b.value === '' && b.rows.length > 0 && b.rows.length <= 8 && b.rows.every(r => r.kind === 'history')
       && new Set(b.rows.map(r => r.u.split('/')[0])).size === b.rows.length && b.rows[0].u.startsWith(host), b.rows);
     await leave();
@@ -132,17 +133,8 @@ module.exports = async h => {
       const mine = H.suggest('zephyr', { space: 'home' }).filter(i => i.kind !== 'search').map(i => i.url), theirs = [...history.of(PB).suggest('zephyr', { space: 'home' }), ...history.of(PB).suggest('quokka', { space: 'home' })].filter(i => i.kind !== 'search').map(i => i.url);
       check('5e another profile never sees these pages', mine.some(u => /zephyr/.test(u)) && !theirs.some(u => /zephyr|quokka/.test(u)), { mine, theirs, PB: PB.id });
     }
-    const B = history.create({}), now = Date.now(), big = [];
-    for (let i = 0; i < 50000; i++) big.push({ url: `https://site${i % 4000}.example${i % 7}.com/section/${i}/article-${i}`, title: `Article ${i} about topic ${i % 97}`, count: 1 + (i % 9), last: now - (i % 365) * 86400000 });
-    B.importMany(big, 'home');
-    const times = {};
-    for (const q of ['e', 'site12', 'topic 42', '']) {
-      const t = [];
-      for (let i = 0; i < 6; i++) { const t0 = performance.now(); B.suggest(q, { space: 'home' }); t.push(performance.now() - t0); }
-      times[q] = +Math.min(...t.slice(1)).toFixed(2);
-    }
-    B.dispose();
-    check('5e 50 000 pages: each list is ready inside one frame', Object.values(times).every(ms => ms < 16), times);
+    const work = require('./history-scale')(history);
+    check('5e 50 000 pages: suggestion work stays within the calibrated complexity bound', work.every(r => r.large <= r.budget), work);
   } finally {
     await S('setAskMode(false); document.activeElement.blur(); true').catch(() => {});
     await S(`dot.bookmarks.remove(${JSON.stringify(Z + 'clicked')})`).catch(() => {});

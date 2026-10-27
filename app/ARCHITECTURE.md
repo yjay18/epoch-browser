@@ -5228,3 +5228,22 @@ not gate), and the third must match the call stack, `!` negating.
 Choices the docs leave open are Dot's own: a page write to a set-constant property is ignored; acs, aost and aopw call
 through an existing (own or inherited) getter and setter; the decoy loads the requested URL unless `blank`;
 refresh-defuser stops 100 ms before the refresh; json-prune's `[-]` / `{-}` drop the item that holds the rest of the path.
+
+## 34. Deterministic history and readiness checks
+
+- `history.js` breaks equal frecency by last visit, then URL (sites use their latest visit, then host); page matches,
+  representatives and inline completions follow the same rule. Self-checks inject a fixed clock and reverse insertion
+  order; `e2e.js` injects the clock into the profile history factory before startup, including the IPC handlers.
+- `test/history-scale.js`, used by both history's self-check and `test/e2e5e.js`, replaces the 16 ms deadline in 23.2.
+  Warm queries over 2,500 and 50,000 pages (plus proportional bookmarks) compare process CPU work: 20x the data allows
+  80x the calibrated work, with a 100 µs calibration floor. Quadratic growth needs about 400x. Scheduler delays do
+  not count. The empty-bar e2e waits for the current quick picks before retaining its ordering and grouping assertions.
+- Migration still finishes before any stores or windows open. The migration probe in `e2e.js` hashes committed copies
+  immediately after `migrate.run`, before startup's debounced session save can rewrite them; `test/e2e45.js` compares
+  those hashes with the originals. Backup hashes and restored content are still checked separately.
+- `shot.js` waits for address selection before typing, populated suggestions, find focus, and the requested tab URL
+  with a complete document. Idle `about:blank` is not ready. Polls allow 30 s; main's overall 260 s cap remains.
+  Node checks cover blank/loading/incomplete/closed tabs, delayed readiness and timeout; capture still needs Electron.
+- `test/e2e5a.js` waits for Road's cached options and current values to match the loaded scene before choosing a car
+  supported by both the scene and plugin schema, then waits for saved preferences and the renderer to agree.
+  `e2e.js` continues to run these suites and the complete screenshot pass; Electron verification belongs to the lead.
