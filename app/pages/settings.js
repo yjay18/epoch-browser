@@ -447,6 +447,38 @@ function wireBrowsing() {
 }
 
 // ---------- 5. blocking ----------
+function renderSafe() { $('safeOn').checked = S.settings.safeBrowsing.enabled; loadSafe(); }
+async function loadSafe() {
+  const r = await call(api.safeBrowsing.status());
+  if (r.ok) $('safeLists').replaceChildren(...r.lists.map(l => el('li', null, null, el('span', 'site', l.name), el('span', 'sub mono', l.at ? 'Updated ' + stamp(l.at) : 'Not updated'))));
+}
+async function loadSafeKey() {
+  const r = await call(api.keys.status('google-safe-browsing'));
+  $('safeKeyState').textContent = r.ok && r.set ? 'Set' : 'Not set';
+}
+function wireSafe() {
+  $('safeOn').addEventListener('change', async e => {
+    const r = await call(api.settings.set('safeBrowsing', { enabled: e.target.checked }));
+    if (!r.ok) fail('safe', r);
+    else S.settings.safeBrowsing = r.value;
+    renderSafe();
+  });
+  $('safeKeyForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const key = $('safeKeyInput').value; $('safeKeyInput').value = '';
+    const r = await call(api.keys.set(key, 'google-safe-browsing'));
+    r.ok ? say('safeKey', 'Key saved') : fail('safeKey', r); loadSafeKey(); loadSafe();
+  });
+  $('safeKeyClear').addEventListener('click', async () => {
+    const r = await call(api.keys.clear('google-safe-browsing'));
+    r.ok ? say('safeKey', 'Key removed') : fail('safeKey', r); loadSafeKey(); loadSafe();
+  });
+  $('safeKeyInput').addEventListener('blur', () => { if (!document.hasFocus()) $('safeKeyInput').value = ''; });
+  const timer = setInterval(() => { if (!document.hidden) loadSafe(); }, 30000);
+  window.addEventListener('pagehide', () => clearInterval(timer), { once: true });
+  loadSafeKey();
+}
+
 async function setBlocker(next, okText) {
   const r = await call(api.settings.set('blocker', { ...S.settings.blocker, ...next }));
   if (!r.ok) { fail('blocking', r); renderBlocker(); return; }
@@ -1154,7 +1186,7 @@ function wireSteps() {
   });
 }
 
-const RENDER = { search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi, pip: renderBrowsing, spellcheck: renderBrowsing, fullscreen: renderBrowsing,
+const RENDER = { safeBrowsing: renderSafe, search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi, pip: renderBrowsing, spellcheck: renderBrowsing, fullscreen: renderBrowsing,
   chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, agent: renderSteps, weather: renderWeather };
 
 async function start() {
@@ -1170,7 +1202,7 @@ async function start() {
   // pass 4.5: settings:get names this window's profile and its spaces; the lists below refresh themselves
   if (r.profile && typeof r.profile.id === 'string') { S.me = { ...r.profile, current: true }; S.profiles = [S.me]; renderProfiles(); }
   S.spaces = normSpaces(r.spaces);
-  buildEngines(); wireProfiles(); wireStartPage(); wireWeather(); wireDownloads(); wireBrowsing(); wireAi(); wireCaps(); wireSteps(); wirePlans(); wireSections();
+  wireSafe(); buildEngines(); wireProfiles(); wireStartPage(); wireWeather(); wireDownloads(); wireBrowsing(); wireAi(); wireCaps(); wireSteps(); wirePlans(); wireSections();
   wireClear(); fillClearSpaces();
   $('blockOn').addEventListener('change', e => setBlocker({ enabled: e.target.checked }, e.target.checked ? '✓ blocking ads and trackers' : '✓ blocking is off'));
   $('listsUpdate').addEventListener('click', updateLists);
@@ -1179,7 +1211,7 @@ async function start() {
   api.on('settings:changed', ({ key, value } = {}) => { if (RENDER[key]) { S.settings[key] = value; RENDER[key](); } });
   api.on('usage:update', () => loadUsage());
   api.on('key:expiring', () => loadProviders());
-  api.on('keys:update', () => { renderKey(); loadProviders(); });
+  api.on('keys:update', () => { loadSafeKey(); renderKey(); loadProviders(); });
   api.on('mcp:update', d => renderAgents(d && d.agents));
   api.on('profiles:update', setProfiles);
   api.on('sources:update', d => setSourceState(d && d.sources));

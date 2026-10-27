@@ -50,10 +50,14 @@ function pickSession({ space, isolated }, def = 'space', partitionOf = require('
 }
 
 /** An isolated ghost's session asks nobody: every permission denied, every download cancelled. */
-function lockDown(ses) {
+function lockDown(ses, P) {
   ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   ses.setPermissionCheckHandler(() => false);
-  ses.on('will-download', e => e.preventDefault());
+  ses.on('will-download', (e, item) => {
+    const urls = [...new Set([item.getURL(), ...(item.getURLChain?.() || [])])], name = item.getFilename();
+    e.preventDefault(); // DownloadItem is destroyed on return: capture its metadata before checking asynchronously.
+    (async () => { for (const url of urls) { const hit = await require('./safe-browsing').check(url, P, ses, { download: true }); if (hit) { require('./downloads').of(P).blocked(url, name, hit); break; } } })().catch(() => {});
+  });
   return ses;
 }
 
@@ -215,15 +219,18 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
   const spaces = require('./spaces').of(P), { WebContentsView, session } = require('electron');
   const sp = spaces.has(space) ? space : T(P).currentSpace();
   const pick = pickSession({ space: sp, isolated }, p.session, spaces.partitionOf);
-  // 31: a space whose profile has extensions on lends its cookies (and its hooks) to a twin session instead, and a shared
-  // ghost holds its space's session so no extension loads there while it works: extensions never run in a ghost
+  // 31: a space whose profile has extensions on lends its cookies to a twin session instead, and a shared ghost holds its
+  // space's session so no extension loads there while it works: extensions never run in a ghost. The twin gets every space
+  // session hook (spaces.prepare): streaming's hints and ghost DRM policy, the blocker with Safe Browsing, downloads, permissions.
   const spaceSes = pick.isolated ? null : spaces.sessionFor(sp), ext = require('./extensions');
   const twin = spaceSes && ext.inSession(spaceSes) ? ext.ghostTwin(spaceSes, P, sp) : null;
-  const ses = pick.isolated ? lockDown(session.fromPartition(pick.partition)) : twin ? twin.ses : spaceSes;
+  const ses = pick.isolated ? require('./streaming').hook(lockDown(session.fromPartition(pick.partition), P)) : twin ? twin.ses : spaceSes;
+  if (pick.isolated) require('./blocker').attachSession(ses, P);
   const hold = spaceSes && !twin ? ext.holdSession(spaceSes) : null;
-  // No preload, no IPC. Test modes render offscreen so capturePage works without a window server.
+  // No IPC; only the web sessions' page preload, in every frame, told by --dot-ghost to turn DRM off (30). Test modes
+  // render offscreen so capturePage works without a window server.
   const view = new WebContentsView({ webPreferences: { ...(ctx.isTest ? { offscreen: true } : {}), session: ses, sandbox: true,
-    contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true,
+    contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true, nodeIntegrationInSubFrames: true, additionalArguments: require('./streaming').pageArgs(true),
     disableHtmlFullscreenWindowResize: true } }); // pass FS: a ghost's page in full screen never takes the window full screen
   const g = { id: ++seq, profile: P, owner: who, ownerKind, space: sp, isolated: pick.isolated, step: '', cost: 0, url: '', title: '',
     view, wc: view.webContents, ses, twin, hold, gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false };
@@ -231,6 +238,7 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
   g.closed = new Promise((_, reject) => { g.kill = reject; });
   g.closed.catch(() => {});
   wire(g);
+  require('./safe-browsing').watch(P, g.wc);
   g.handle = handleOf(g);
   ghosts.set(g.id, g);
   view.setVisible(false);
@@ -268,7 +276,7 @@ function handleOf(g) {
     return Promise.race([p, g.closed, new Promise((_, rej) => { timer = setTimeout(rej, WAIT_MS, codeErr('timeout', 'page did not respond')); })])
       .finally(() => clearTimeout(timer));
   };
-  const exec = async code => { alive(); return bounded(wc.executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true)); };
+  const exec = async code => { alive(); require('./safe-browsing').assertPage(wc); await require('./safe-browsing').agentCheck(wc.getURL(), g.profile, wc); return bounded(wc.executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true)); };
   return {
     id: g.id, owner: g.owner, ownerKind: g.ownerKind, isGhost: true,
     isHome: false,
@@ -277,9 +285,11 @@ function handleOf(g) {
     url: () => (wc.isDestroyed() ? '' : wc.getURL()),
     title: () => (wc.isDestroyed() ? '' : wc.getTitle()),
     exec,
+    safety(since) { require('./safe-browsing').assertPage(wc, since); },
     /** fn(url) -> boolean decides every main-frame navigation and redirect; null removes it (as tabs.pageFor). While the
      * ghost is a visible tab (surfaced or kept) the tab's own guard holds it. */
     setGate(fn) {
+      require('./safe-browsing').markAgent(wc, !!fn);
       g.gate = typeof fn === 'function' ? fn : null;
       if (g.shownAs != null) { const pg = T(g.profile).pageFor(g.shownAs); if (pg) pg.setGate(g.gate); }
     },
@@ -289,11 +299,14 @@ function handleOf(g) {
       if (!n.ok) return n;
       if (!/^https?:/i.test(n.url)) return { ok: false, error: 'blocked-url' }; // never home, an internal page or a local file
       if (g.twin) await bounded(g.twin.ready); // 31: the space's cookies are in the twin before its first request
+      await require('./safe-browsing').agentCheck(n.url, g.profile, wc);
       try { await bounded(wc.loadURL(n.url)); }
       catch (e) { // ERR_ABORTED = replaced by a redirect or a client-side navigation: still a success
         alive();
+        require('./safe-browsing').assertPage(wc);
         if (e.code !== 'ERR_ABORTED') return { ok: false, error: e.code === 'timeout' ? 'timeout' : 'load-failed', url: wc.getURL() };
       }
+      require('./safe-browsing').assertPage(wc);
       return { ok: true, url: wc.getURL() };
     },
     /** What the panel shows as this ghost's current step (model text: the panel renders it with textContent). */
@@ -402,6 +415,7 @@ function submerge(id, P) {
   g.shownAs = null;
   g.gate = null;
   wire(g);
+  require('./safe-browsing').watch(P, g.wc);
   if (!g.wc.isDestroyed()) { g.url = g.wc.getURL(); g.title = clip(g.wc.getTitle(), 200); } // the owner may have moved it while it was a tab
   view.setVisible(false);
   view.setBounds(area(g.profile));

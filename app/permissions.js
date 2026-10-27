@@ -3,7 +3,7 @@
 const path = require('node:path');
 const store = require('./store');
 
-const SILENT = new Set(['fullscreen', 'clipboard-sanitized-write']); // allowed without asking
+const SILENT = new Set(['fullscreen', 'clipboard-sanitized-write', 'mediaKeySystem']); // allowed without asking (mediaKeySystem: DRM, 30)
 const NAMES = ['camera', 'microphone', 'geolocation', 'notifications', 'clipboard-read', 'midi', 'display-capture'];
 // Electron name -> ours ('media' is split below). Chromium now asks for plain requestMIDIAccess() as midiSysex: one MIDI card.
 const SIMPLE = { geolocation: 'geolocation', 'geolocation-approximate': 'geolocation', notifications: 'notifications',
@@ -274,6 +274,7 @@ if (require.main === module) {
       const ask = (perm, details) => new Promise(r => req(wc, perm, r, details));
       // silent, unlisted, non-https and cross-origin-iframe requests never ask
       assert.strictEqual(await ask('fullscreen', {}), true);
+      assert.strictEqual(await ask('mediaKeySystem', {}), true); // DRM plays like Chrome (30); a ghost's isGhost check comes first
       assert.strictEqual(await ask('hid', { requestingUrl: 'https://meet.example/' }), false);
       assert.strictEqual(await ask('geolocation', { requestingUrl: 'http://meet.example/' }), false);
       assert.strictEqual(await ask('geolocation', { requestingUrl: 'https://ads.example/', isMainFrame: false }), false);

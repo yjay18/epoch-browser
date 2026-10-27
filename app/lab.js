@@ -265,7 +265,7 @@ async function computed(P, input, state) {
   const computed = { workspace: W.name(input.workspace), script, layer: input.layer, digest };
   const s = D.of(P),
     win = require('./profiles').windowOf(P),
-    d = s.get(win?.dashboardId) || s.state.dashboards[0];
+    d = s.get(state.dashboardId || win?.dashboardId) || s.state.dashboards[0];
   const widget = s.add(d.id, {
     type: input.type,
     title,

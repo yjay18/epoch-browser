@@ -9,7 +9,7 @@ const api = window.dotChat;
 const $ = id => document.getElementById(id);
 const DOCK = new URLSearchParams(location.search).get('dock') === '1';
 const S = {
-  chatId: null, chats: [], cat: null, provider: '', model: '',
+  dashboardId:null, chatId: null, chats: [], cat: null, provider: '', model: '',
   messages: [],              // the open chat's messages (as main sends them)
   live: null,                // { chatId, messageId } of the reply streaming into the open chat
   tasks: [],                 // this profile's takeover tasks (takeover:update): a reply's live step and paused state
@@ -297,6 +297,7 @@ async function openChat(id) {
   const r = await call(api.get(id));
   if (!r.ok) { status(errText(r), true); return loadList(); }
   S.chatId = r.chat.id;
+  dashboardContext(r.chat.dashboardId, r.chat.dashboardName);
   $('lab').checked=r.chat.lab===true;document.body.classList.toggle('lab-on',$('lab').checked);
   setBg(r.chat.background === true);
   S.messages = r.chat.messages;
@@ -311,6 +312,7 @@ async function openChat(id) {
   $('input').focus();
 }
 function newChat() {
+  dashboardContext();
   S.chatId = null; S.messages = []; S.live = null;
   $('lab').checked=false;document.body.classList.remove('lab-on');
   setBg(false); // a new chat starts on the visible screen
@@ -457,6 +459,13 @@ function wireMenu() {
   document.addEventListener('mousedown', e => { if (!menu.hidden && !menu.contains(e.target) && !btn.contains(e.target)) closeMenu(); });
 }
 
+function dashboardContext(id, name) {
+  S.dashboardId = id || null;
+  $('dashboardContext').hidden = !id;
+  $('dashboardContext').textContent = id ? 'Dashboard · ' + (name || 'Attached') : '';
+  $('input').placeholder = id ? 'Add a widget, move or remove one…' : 'Message';
+}
+
 // ---------- attachments preview (@page, @tab n) ----------
 let ctxTimer = 0;
 function previewContext() {
@@ -490,7 +499,7 @@ async function send() {
   setBusy(true);
   const sentFor = S.chatId;
   if(/^\/lab\s/i.test(text)){$('lab').checked=true;document.body.classList.add('lab-on');}
-  const r = await call(api.send(text, { chatId: S.chatId || undefined, provider: S.provider, model: S.model, nonce: S.nonce,lab:document.getElementById('lab').checked, background: $('bg').checked }));
+  const r = await call(api.send(text, { chatId: S.chatId || undefined, dashboardId:S.dashboardId || undefined, provider: S.provider, model: S.model, nonce: S.nonce,lab:document.getElementById('lab').checked, background: $('bg').checked }));
   if (S.chatId === (r.chatId || sentFor)) setBusy(false); // the reply itself arrives through chat:update 'done'
   if (!r.ok && r.error !== 'stopped') status(errText(r), true); // before the start event the draft stays in the box
   loadList();
@@ -504,9 +513,12 @@ function setBg(on) { $('bg').checked = on; document.body.classList.toggle('bg-on
 function listen() {
   api.on('chat:update', d => {
     if (!d) return;
+    if (d.kind === 'dashboard-context') { if(S.busy)return status('Stop the current reply before changing dashboards',true);newChat();dashboardContext(d.id,d.name);$('input').focus();return; }
+    if(d.kind==='dashboard-detached'&&d.chatId===S.chatId)dashboardContext();
     if (d.kind === 'start' && (d.fromBar || d.nonce && d.nonce === S.nonce)) { // our own send: adopt the chat and show both turns
       if(d.fromBar){if(S.chatId!==d.chatId)S.messages=[];setBusy(true);$('lab').checked=d.lab===true;document.body.classList.toggle('lab-on',d.lab===true);}
       S.chatId = d.chatId;
+      dashboardContext(d.dashboardId,d.dashboardName);
       $('title').textContent = d.title;
       if (typeof d.taskId === 'string') d.reply.taskId = d.taskId;
       S.messages.push(d.user, d.reply);

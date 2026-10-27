@@ -3,7 +3,7 @@
   "name": "Dashboards",
   "version": "1.0.0",
   "author": "Dot",
-  "description": "Kit widgets, dashboards and AI recipes",
+  "description": "Chat edits, backed widgets and versioned dashboards",
   "provides": [
     "skill"
   ],
@@ -23,8 +23,72 @@
           }
         },
         {
+          "name": "edit_dashboard",
+          "description": "Move, resize, remove or retitle a widget, rename a dashboard or change its background. Read list first for ids and revision.",
+          "api": "dashboards.edit",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "integer"
+              },
+              "patch": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "background": {
+                    "type": "string"
+                  },
+                  "widgetId": {
+                    "type": "string"
+                  },
+                  "remove": {
+                    "type": "boolean"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "grid": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "integer"
+                      },
+                      "y": {
+                        "type": "integer"
+                      },
+                      "w": {
+                        "type": "integer"
+                      },
+                      "h": {
+                        "type": "integer"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": []
+                  },
+                  "spec": {}
+                },
+                "additionalProperties": false,
+                "required": []
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "patch"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
           "name": "create_widget",
-          "description": "Add a checked kit widget spec, with an optional AI recipe.",
+          "description": "Add a widget with a real declared source. Ask which source if none is known.",
           "api": "create_widget",
           "input_schema": {
             "type": "object",
@@ -113,7 +177,8 @@
         "dashboards.list",
         "create_widget",
         "dashboards.create",
-        "lab.widget"
+        "lab.widget",
+        "dashboards.edit"
       ]
     }
   },

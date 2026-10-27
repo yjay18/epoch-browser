@@ -316,7 +316,7 @@ module.exports = async h => {
         && ses.isSpellCheckerEnabled() === true && sPi.get('blocker').enabled === b0.enabled, followed);
       // its internal pages (a dashboard with an image widget here) never use the saved default session
       const D = require('../dashboards'), dash = D.of(Pi).list().dashboards[0];
-      D.of(Pi).add(dash.id, { type: 'image', title: 'pic', data: { url: at('incog.test', '/d1/pixel.gif?from=incognito'), alt: 'x' } });
+      D.of(Pi).add(dash.id, { type: 'image', title: 'pic', recipe:{urls:[at('incog.test', '/d1/pixel.gif?from=incognito')],instructions:'Read fixture image URL',shape:'{url,alt}'},schedule:0,runtime:{hasValue:true,status:'idle',checkedAt:Date.now()}, data: { url: at('incog.test', '/d1/pixel.gif?from=incognito'), alt: 'x' } });
       const dr = D.open(Pi, dash.id), dwc = m.wcOf(dr.tabId), dses = dwc && dwc.session;
       check('its internal pages run in a session of their own, in memory, never the saved default session', !!dses && dses !== session.defaultSession
         && !dses.isPersistent() && !!await until(() => hits.some(x => x.path === '/d1/pixel.gif'), 8000), dses && dses.isPersistent());

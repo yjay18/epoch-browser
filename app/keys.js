@@ -17,7 +17,7 @@ const profiles = require('./profiles');
 const FILE = 'keys.bin';
 const META = 'key-meta.json';
 const DAY = 86400000;
-const SLOT = /^(anthropic|openai-compatible@https?:\/\/[a-z0-9.:[\]-]+)$/;
+const SLOT = /^(anthropic|google-safe-browsing|openai-compatible@https?:\/\/[a-z0-9.:[\]-]+)$/;
 const safe = () => require('electron').safeStorage; // looked up per call, so the self-check can swap in a fake
 const listeners = new Set();
 
@@ -512,6 +512,10 @@ if (require.main === module) {
       assert.equal(get(slots.opencode, PB), KO, 'no override: shared by every profile'); assert.equal(get(slots.gemini), KG);
       assert.deepEqual(fs.readFileSync(ef), before, 'the file is left as it was');
       assert.ok(![KA, KO, KC, KG].some(k => fs.readFileSync(file, 'utf8').includes(k)), 'stored encrypted');
+      await set(KG, 'google-safe-browsing');
+      await load(tmp); assert.equal(get('google-safe-browsing'), KG);
+      assert.ok(!fs.readFileSync(file, 'utf8').includes(KG));
+      await clear('google-safe-browsing'); assert.equal(get('google-safe-browsing'), null);
       console.log('keys self-check ok');
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   })().catch(e => { console.error(e); process.exit(1); });

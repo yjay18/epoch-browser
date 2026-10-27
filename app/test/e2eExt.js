@@ -13,6 +13,9 @@ const http = require('node:http');
 const { pathToFileURL } = require('node:url');
 
 const labels = items => items.map(i => (i.type === 'separator' ? '-' : i.label));
+// Clear Key (always in Chromium): resolves in a tab, refused in a ghost (ARCHITECTURE.md 30.2)
+const MKSA = `navigator.requestMediaKeySystemAccess('org.w3.clearkey', [{ initDataTypes: ['keyids'], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }] }])
+  .then(async a => (await a.createMediaKeys()) && a.keySystem, e => e.name)`;
 const PAGE = (t, body = '') => `<!doctype html><title>${t}</title><body><h1>${t}</h1>${body}`;
 
 module.exports = async h => {
@@ -25,13 +28,14 @@ module.exports = async h => {
   let store = {}; // path -> Buffer (the fixture store's packages and update replies)
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
-    hits.push({ host: req.headers.host || '', url: req.url, cookie: req.headers.cookie || '' });
+    hits.push({ host: req.headers.host || '', url: req.url, cookie: req.headers.cookie || '', ch: req.headers['sec-ch-ua'] || '' });
     if (store[u.pathname]) { res.setHeader('content-type', u.pathname.endsWith('.crx') ? 'application/x-chrome-extension' : 'text/xml'); return res.end(store[u.pathname]); }
     if (u.pathname.endsWith('.js')) { res.setHeader('content-type', 'text/javascript'); return res.end('/* tracker */'); }
     res.setHeader('content-type', 'text/html; charset=utf-8');
     if (u.pathname === '/x/cookie') return res.end(PAGE('cookie ' + (req.headers.cookie || 'none')));
     if (u.pathname === '/x/set') { res.setHeader('set-cookie', 'back=from-ghost; Path=/'); return res.end(PAGE('set')); }
     if (u.pathname === '/x/del') { res.setHeader('set-cookie', 'dup=; Path=/x; Max-Age=0'); return res.end(PAGE('del')); }
+    if (u.pathname === '/x/frame') return res.end(PAGE('frame', `<iframe src="http://localhost:${server.address().port}/x/page?t=inner"></iframe>`));
     if (u.pathname === '/x/track') return res.end(PAGE('track', `<script src="http://www.quantserve.com:${server.address().port}/collect.js"></script>`));
     res.end(PAGE(u.searchParams.get('t') || 'page'));
   });
@@ -55,8 +59,8 @@ module.exports = async h => {
     add: document.querySelector('#extAdd').hidden ? null : document.querySelector('#extAdd').dataset.id })`);
   let storePage = false;
   try {
-    check('31 Settings has an Extensions section, empty at first', await I(`!!document.querySelector('#s-extensions #extLoad') && document.querySelector('#s-extensions .n').textContent === '21'
-      && !document.querySelector('#noExts').hidden && document.querySelector('#s-about .n').textContent === '22'`));
+    check('31 Settings has an Extensions section, empty at first', await I(`!!document.querySelector('#s-extensions #extLoad') && document.querySelector('#s-extensions .n').textContent === '22'
+      && !document.querySelector('#noExts').hidden && document.querySelector('#s-about .n').textContent === '23'`));
     check('31 no extension: no extension buttons and no menu in the bar', JSON.stringify(await bar()) === JSON.stringify({ exts: [], shown: false, menu: false, add: null }));
 
     // ---- Load unpacked ----
@@ -88,6 +92,15 @@ module.exports = async h => {
     const E = js => W(OPT).executeJavaScript(js), optLog = consoleOf(W(OPT));
     r = await E(`(async () => { const q = await chrome.tabs.query({}); return q.map(t => t.url); })()`);
     check('31 chrome.tabs sees Dot\'s web tabs, never a Dot page', Array.isArray(r) && r.includes(at('/x/page?t=one')) && !r.some(u => /^dot:/.test(String(u))) && !r.includes(tabs.SETTINGS_URL), r);
+    // preloads: an extension page gets the library's (its chrome.* above) and never Dot's page preload; a web page and its
+    // cross-origin frame get Dot's (Chrome's three brands) and nothing of the library's
+    const brands = (wc, frame) => (frame || wc).executeJavaScript(`navigator.userAgentData ? navigator.userAgentData.brands.map(b => b.brand).join('|') : ''`);
+    const TFR = open(at('/x/frame')); await loaded(TFR);
+    const inner = await until(() => W(TFR).mainFrame.frames.find(f => f.url.includes('t=inner')), 6000);
+    r = { ext: await brands(W(OPT)), web: await brands(W(TFR)), frame: inner && await brands(W(TFR), inner),
+      lib: await W(TFR).executeJavaScript(`typeof window.electron`), libFrame: inner && await inner.executeJavaScript(`typeof window.electron`) };
+    check('31 an extension page never gets Dot\'s page preload; web pages and their frames do, and never the library\'s', !/Google Chrome/.test(r.ext)
+      && /Google Chrome/.test(r.web) && /Google Chrome/.test(r.frame) && r.lib === 'undefined' && r.libFrame === 'undefined', r);
     const exec = id => E(`chrome.scripting.executeScript({ target: { tabId: ${id} }, func: () => document.title }).then(x => 'RAN ' + x[0].result, e => 'ERR ' + e.message)`);
     r = await exec(W(T1).id);
     check('31 chrome.scripting reaches a web tab it may access', r === 'RAN one', r);
@@ -148,7 +161,15 @@ module.exports = async h => {
     const trackHits = () => hits.filter(x => x.host.startsWith('www.quantserve.com')).length, th0 = trackHits();
     await g.navigate(atHost('ghost.test', '/x/track')); await sleep(600);
     check('31 … Dot\'s blocker works in the twin too', trackHits() === th0 && (await g.exec('document.title')) === 'track');
-    g.close();
+    await g.navigate(at('/x/page?t=drm'));
+    const gwc = webContents.getAllWebContents().find(w => w.getURL() === at('/x/page?t=drm') && w.session === gses);
+    r = gwc && await gwc.executeJavaScript(MKSA);
+    check('31 … and streaming\'s hooks: Chrome\'s client hints, and no DRM in a ghost', hits.some(x => x.url === '/x/page?t=drm' && /Google Chrome/.test(x.ch)) && !!r && r !== 'org.w3.clearkey', r);
+    r = ghost.takeOver(g.id, P0);
+    const TK = r && r.tabId; if (TK != null) opened.add(TK);
+    const tk = TK != null && await until(() => W(TK) && !W(TK).isLoading() && W(TK).getURL() === at('/x/page?t=drm') && W(TK), 8000);
+    check('31 taking over a twin ghost reopens its page in the space\'s session, with DRM and the extension', !!tk && r.adopted === false && tk.session === ses
+      && await tk.executeJavaScript(MKSA) === 'org.w3.clearkey' && await ranIn(TK), r);
     ses.cookies.removeListener('changed', onSpace);
     for (const [n, u] of [['owner', at('/')], ['back', at('/')], ['dup', at('/')]]) await ses.cookies.remove(u, n);
 
