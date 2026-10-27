@@ -1,0 +1,123 @@
+// Streaming (ARCHITECTURE.md 30): Widevine comes from castLabs' Electron (main.js waits for it), and every web session
+// presents Google Chrome's User-Agent Client Hints. OWNER: STREAMING. The only module that uses
+// ses.webRequest.onBeforeSendHeaders / onHeadersReceived (blocker.js keeps onBeforeRequest) and the web pages' preload.
+// Why headers plus a preload: Electron has no switch or API for the brand list (its brands are Chromium's, and it sends
+// no Sec-CH-UA headers at all), and a debugger-attached Emulation.setUserAgentOverride per tab would clash with shot.js
+// and DevTools; so requests get Chrome's three hints here and preload-page.js gives pages the same list.
+const path = require('node:path');
+const { askableOrigin } = require('./permissions'); // https, or http on a loopback host: where Chrome sends client hints
+
+const PRELOAD = path.join(__dirname, 'preload-page.js');
+const URLS = ['http://*/*', 'https://*/*'];
+// Chromium's GREASE brand and brand order (components/embedder_support/user_agent_utils.cc), seeded by the major version
+const GREASE_CHARS = [' ', '(', ':', '-', '.', '/', ')', ';', '=', '?', '_'], GREASE_VERSIONS = ['8', '99', '24'];
+const ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+const MAX_OPT_IN = 2000; // origins that asked for the full version list, per session
+const NO_DRM = 'encrypted-media=()'; // a ghost's top document and every frame under it: no EME (frames cannot re-allow it)
+
+/** The full version Dot reports: Chrome Stable's for this major (package.json chromeStable, beside the castLabs tag:
+ * castLabs' 45 alpha is the pre-branch 156.0.8077.0), else Chromium's own when the majors differ (update it then). */
+const chromeFull = (chromium = process.versions.chrome, stable = require('./package.json').chromeStable) =>
+  (parseInt(stable, 10) === parseInt(chromium, 10) ? stable : chromium);
+const CHROME_FULL = chromeFull();
+/** additionalArguments for a web view: the page preload cannot read files, so it gets the full version (and a ghost's flag) here. */
+const pageArgs = (ghost = false) => [`--dot-chrome-full=${CHROME_FULL}`, ...(ghost ? ['--dot-ghost'] : [])];
+
+/** Google Chrome's brand list for Chrome `version` ('156.0.8078.48'); full: full versions (Sec-CH-UA-Full-Version-List). */
+function brands(version, full = false) {
+  const major = parseInt(version, 10), v = full ? version : String(major), gv = GREASE_VERSIONS[major % 3];
+  const out = [], o = ORDERS[major % 6];
+  out[o[0]] = { brand: `Not${GREASE_CHARS[major % 11]}A${GREASE_CHARS[(major + 1) % 11]}Brand`, version: full ? gv + '.0.0.0' : gv };
+  out[o[1]] = { brand: 'Chromium', version: v };
+  out[o[2]] = { brand: 'Google Chrome', version: v };
+  return out;
+}
+/** A brand list as a structured header: "Chromium";v="156", … */
+const header = list => list.map(b => `"${b.brand}";v="${b.version}"`).join(', ');
+const PLATFORM = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }[process.platform] || 'Unknown';
+
+/** requestHeaders with Chrome's hints for url (unchanged when Chrome would send none); full: the origin opted in. */
+function withHints(url, requestHeaders, full, version = CHROME_FULL) {
+  if (!askableOrigin(url)) return requestHeaders;
+  const h = {};
+  for (const [k, v] of Object.entries(requestHeaders || {})) if (!/^sec-ch-ua(-mobile|-platform|-full-version-list)?$/i.test(k)) h[k] = v;
+  h['sec-ch-ua'] = header(brands(version));
+  h['sec-ch-ua-mobile'] = '?0';
+  h['sec-ch-ua-platform'] = `"${PLATFORM}"`;
+  if (full) h['sec-ch-ua-full-version-list'] = header(brands(version, true));
+  return h;
+}
+
+/** True when a top-level response's Accept-CH asks for the full version list. */
+function asksFull(responseHeaders) {
+  const v = Object.entries(responseHeaders || {}).filter(([k]) => k.toLowerCase() === 'accept-ch').flatMap(([, x]) => x).join(',');
+  return /(^|,)\s*sec-ch-ua-full-version-list\s*(,|$)/i.test(v);
+}
+
+/** responseHeaders plus Permissions-Policy encrypted-media=() (last, so it wins over the page's own directive). */
+function withoutDrm(responseHeaders) {
+  const h = {}, pp = [];
+  for (const [k, v] of Object.entries(responseHeaders || {})) { if (k.toLowerCase() === 'permissions-policy') pp.push(...v); else h[k] = v; }
+  h['Permissions-Policy'] = [[...pp, NO_DRM].join(', ')];
+  return h;
+}
+
+const isGhost = wc => { try { return !!wc && !wc.isDestroyed() && !!require('./ghost').ownerOf(wc); } catch { return false; } };
+const topOf = wc => { try { return wc && !wc.isDestroyed() ? askableOrigin(wc.getURL()) : null; } catch { return null; } };
+// shortcut: the opt-in is per origin per session in memory and first-party only (no Permissions-Policy delegation to
+// third parties; Chrome keeps it on disk); upgrade if a site needs either
+const optIns = new WeakMap(); // session -> Set of origins whose top-level response sent Accept-CH: Sec-CH-UA-Full-Version-List
+const optedIn = ses => optIns.get(ses) || optIns.set(ses, new Set()).get(ses);
+/** privacy:clear (cookies and site data): the session's opt-ins go with them. */
+const forget = ses => { optIns.delete(ses); };
+
+/** One web session: the hints on its requests, no DRM in its ghosts, the page preload. Spaces (normal and incognito) and isolated ghosts. */
+function hook(ses) {
+  ses.webRequest.onHeadersReceived({ urls: URLS, types: ['mainFrame'] }, (d, cb) => {
+    const o = askableOrigin(d.url), set = optedIn(ses);
+    if (o && asksFull(d.responseHeaders) && set.size < MAX_OPT_IN) set.add(o);
+    // the preload refuses EME in every frame it runs in; this covers the about:blank and srcdoc frames it never reaches
+    cb(isGhost(d.webContents) ? { responseHeaders: withoutDrm(d.responseHeaders) } : {});
+  });
+  ses.webRequest.onBeforeSendHeaders({ urls: URLS }, (d, cb) => {
+    const o = askableOrigin(d.url), top = d.resourceType === 'mainFrame' ? o : topOf(d.webContents);
+    cb({ requestHeaders: withHints(d.url, d.requestHeaders, !!o && o === top && optedIn(ses).has(o)) });
+  });
+  if (!ses.getPreloadScripts().some(s => s.id === 'dot-page')) ses.registerPreloadScript({ type: 'frame', id: 'dot-page', filePath: PRELOAD }); // a space's session can be hooked again after spaces.forget
+  return ses;
+}
+
+function register() { require('./spaces').onSession(ses => hook(ses)); }
+
+module.exports = { CHROME_FULL, chromeFull, pageArgs, brands, header, withHints, withoutDrm, asksFull, hook, forget, register, PRELOAD };
+
+// `node streaming.js`: assert-based self-check (no Electron).
+if (require.main === module) {
+  const assert = require('node:assert');
+  // Chrome 120 sent "Not_A Brand";v="8", "Chromium";v="120", "Google Chrome";v="120"; Chrome 121 "Not A(Brand";v="99", "Google Chrome";v="121", "Chromium";v="121"
+  assert.strictEqual(header(brands('120.0.6099.71')), '"Not_A Brand";v="8", "Chromium";v="120", "Google Chrome";v="120"');
+  assert.strictEqual(header(brands('121.0.6167.85')), '"Not A(Brand";v="99", "Google Chrome";v="121", "Chromium";v="121"');
+  assert.strictEqual(header(brands('156.0.8077.0')), '"Not:A-Brand";v="8", "Chromium";v="156", "Google Chrome";v="156"'); // Electron 45's own GREASE
+  assert.deepStrictEqual(brands('156.0.8077.0', true).map(b => b.version), ['8.0.0.0', '156.0.8077.0', '156.0.8077.0']);
+  // every request Chrome would hint: https and loopback http; plain http elsewhere gets none; old hints are replaced
+  const h = withHints('https://www.netflix.com/browse', { 'User-Agent': 'x', 'Sec-CH-UA': '"Chromium";v="1"' }, false, '156.0.8077.0');
+  assert.deepStrictEqual(h, { 'User-Agent': 'x', 'sec-ch-ua': '"Not:A-Brand";v="8", "Chromium";v="156", "Google Chrome";v="156"', 'sec-ch-ua-mobile': '?0', 'sec-ch-ua-platform': `"${PLATFORM}"` });
+  assert.match(withHints('http://127.0.0.1:8080/', {}, true, '156.0.8077.0')['sec-ch-ua-full-version-list'], /"Google Chrome";v="156\.0\.8077\.0"/);
+  const plain = { a: '1' };
+  assert.strictEqual(withHints('http://example.com/', plain, true), plain);
+  assert.strictEqual(withHints('file:///etc/hosts', plain, true), plain);
+  assert.ok(asksFull({ 'Accept-CH': ['Sec-CH-UA-Model, Sec-CH-UA-Full-Version-List'] }) && asksFull({ 'accept-ch': ['sec-ch-ua-full-version-list'] }));
+  assert.ok(!asksFull({ 'accept-ch': ['Sec-CH-UA-Full-Version'] }) && !asksFull({}) && !asksFull(undefined));
+  // the reported full version: Chrome Stable's for the same major, never castLabs' pre-branch snapshot
+  assert.strictEqual(chromeFull('156.0.8077.0', '156.0.8078.48'), '156.0.8078.48');
+  assert.strictEqual(chromeFull('157.0.8100.0', '156.0.8078.48'), '157.0.8100.0', 'a new major without its stable version: Chromium\'s own');
+  assert.match(chromeFull('156.0.8077.0'), /^156\.0\.\d+\.\d+$/, 'package.json chromeStable is a 156 version'); // the e2e checks it against this Electron
+  assert.deepStrictEqual(pageArgs(true), [`--dot-chrome-full=${CHROME_FULL}`, '--dot-ghost']);
+  assert.deepStrictEqual(pageArgs(), [`--dot-chrome-full=${CHROME_FULL}`]);
+  // ghosts: the page's own policy is kept and encrypted-media=() comes last
+  assert.deepStrictEqual(withoutDrm({ 'Content-Type': ['text/html'], 'permissions-policy': ['camera=(), encrypted-media=*'] }),
+    { 'Content-Type': ['text/html'], 'Permissions-Policy': ['camera=(), encrypted-media=*, encrypted-media=()'] });
+  assert.deepStrictEqual(withoutDrm(undefined), { 'Permissions-Policy': ['encrypted-media=()'] });
+  const ses0 = {}; optedIn(ses0).add('https://a.example'); forget(ses0); assert.strictEqual(optedIn(ses0).size, 0);
+  console.log('streaming self-check ok');
+}
