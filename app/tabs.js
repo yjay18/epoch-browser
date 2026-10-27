@@ -250,7 +250,8 @@ function createManager(o) {
   /** @returns {TabState} */
   function stateOf(t) {
     const wc = t.view.webContents, raw = wc.getURL() || t.pending, home = isHomeUrl(raw), err = errorOf(raw), title = wc.getTitle();
-    const url = home ? HOME_LABEL : t.internal ? INTERNAL[t.internal].label : err ? (isHomeUrl(err.url) ? HOME_LABEL : err.url) : raw;
+    const warning = require('./safe-browsing').warningOf(wc);
+    const url = warning ? warning.displayUrl : home ? HOME_LABEL : t.internal ? INTERNAL[t.internal].label : err ? (isHomeUrl(err.url) ? HOME_LABEL : err.url) : raw;
     return {
       id: t.id,
       title: home ? 'Home' : t.internal ? INTERNAL[t.internal].title : err ? hostOf(err.url) : (title && title !== raw ? title : (t.lazy && t.savedTitle) || hostOf(raw)),
@@ -326,6 +327,7 @@ function createManager(o) {
 
   /** Starts a load. The returned promise is also pre-caught, so callers that do not await it never leak a rejection. */
   function load(t, url) {
+    if (!url.startsWith(require('./safe-browsing').WARNING)) require('./safe-browsing').clearWarning(t.view.webContents);
     t.pending = url;
     t.lazy = false;
     t.view.setBackgroundColor(isHomeUrl(url) || errorOf(url) || isInternalUrl(url) ? '#09090a' : '#ffffff'); // no white flash on our pages
@@ -375,7 +377,7 @@ function createManager(o) {
     // Error pages (14.4): a failed main-frame load or a crashed renderer shows pages/error.html in the same tab.
     // Certificate errors are never bypassed: with no 'certificate-error' handler Electron rejects them and the load fails here.
     on('did-fail-load', (_e, code, _desc, url, isMainFrame) => {
-      if (!isMainFrame || code === -3 || t.internal || errorOf(url)) return;
+      if (!isMainFrame || code === -3 || t.internal || errorOf(url) || require('./safe-browsing').warningOf(wc)) return;
       if(t.plugin){setImmediate(()=>{if(mine())replaceView(t,HOME_URL,{fallback:true});});return;} // -3 ERR_ABORTED: replaced, stopped or a download
       setImmediate(() => { if (mine()) load(t, errorPageUrl({ kind: errorKind(code), code, url })); });
     });
@@ -436,6 +438,7 @@ function createManager(o) {
     t.closed = new Promise((_, reject) => wc.once('destroyed', () => reject(new Error('tab closed'))));
     t.closed.catch(() => {});
     // pass D1 (25.2): picture in picture and the blocker's cosmetic filtering watch every tab's page (they add their own listeners)
+    require('./safe-browsing').markAgent(wc, !!t.gate);
     if (opts.onWebContents) { try { opts.onWebContents(t.id, wc); } catch (e) { process.stderr.write(`tab hook failed: ${e.message}\n`); } }
   }
 
@@ -974,18 +977,22 @@ function createManager(o) {
       get isHome() { const wc = W(); return !wc.isDestroyed() && isHomeUrl(wc.getURL() || t.pending); },
       url: () => (W().isDestroyed() ? '' : W().getURL()),
       title: () => (W().isDestroyed() ? '' : W().getTitle()),
+      safety(since) { require('./safe-browsing').assertPage(W(), since); },
       async exec(code) {
         alive();
+        require('./safe-browsing').assertPage(W());
+        await require('./safe-browsing').agentCheck(W().getURL(), opts.profile, W());
         if (t.lazy) await waitLoad(t, AGENT_WAIT_MS); // an @-mentioned tab restored but never shown
         return bounded(W().executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true));
       },
       /** fn(url) -> boolean decides every main-frame navigation and redirect in this tab; null removes it. */
-      setGate(fn) { t.gate = typeof fn === 'function' ? fn : null; },
+      setGate(fn) { require('./safe-browsing').markAgent(W(), !!fn); t.gate = typeof fn === 'function' ? fn : null; },
       async navigate(input) {
         alive();
         const n = norm(String(input));
         if (!n.ok) return n;
         if (n.internal || isInternalUrl(n.url)) return fail('blocked-url');
+        await require('./safe-browsing').agentCheck(n.url, opts.profile, W());
         try {
           if (t.plugin && !n.home) { // the start page is its own view: leave it as the bar does (a new view), then wait for the page
             const before = t.view;
@@ -996,8 +1003,10 @@ function createManager(o) {
           } else await bounded(load(t, n.url));
         } catch (e) { // ERR_ABORTED = replaced by a redirect or a client-side navigation: still a success
           alive();
+          require('./safe-browsing').assertPage(W());
           if (e.code !== 'ERR_ABORTED') return { ok: false, error: e.code === 'timeout' ? 'timeout' : 'load-failed', url: W().getURL() };
         }
+        require('./safe-browsing').assertPage(W());
         return { ok: true, url: n.home ? HOME_LABEL : W().getURL() };
       }
     };
@@ -1723,6 +1732,12 @@ if (require.main === module) {
   E.wcOf(wm).emit('audio-state-changed', { audible: true }); assert.strictEqual(st(wm).audible, true);
   E.setMuted(wm, true); assert.deepStrictEqual([st(wm).audible, st(wm).muted], [true, true], 'a muted tab still reports its sound');
   E.wcOf(wm).emit('audio-state-changed', { audible: false }); assert.ok(!('audible' in st(wm)));
+  const safety = require('./safe-browsing'), originalWarningOf = safety.warningOf;
+  try {
+    safety.warningOf = wc => wc === E.wcOf(wm) ? { url: 'https://bad-frame.test/', displayUrl: 'https://parent.test/' } : undefined;
+    assert.equal(st(wm).url, 'https://parent.test/', 'an embedded warning retains the top-level address');
+    assert.equal(E.listAll().spaces.home.tabs.find(t => t.id === wm).url, 'https://parent.test/', 'the session snapshot saves the top-level address');
+  } finally { safety.warningOf = originalWarningOf; }
   const hist = { entries: [{ url: 'https://one.example/', title: 'One' }, { url: 'https://two.example/', title: 'Two' }], index: 1 };
   const dup = E.create({ url: 'https://two.example/', history: hist });
   assert.deepStrictEqual([E.wcOf(dup).restored, E.wcOf(dup).getURL()], [hist, 'https://two.example/'], 'restored, not loaded');

@@ -1,4 +1,4 @@
-// Ad and tracker blocking. OWNER: ADBLOCK. Contract: ARCHITECTURE.md 14.5 and 25.8. The only module allowed to use ses.webRequest.
+// Ad and tracker blocking. OWNER: ADBLOCK. Contract: ARCHITECTURE.md 14.5 and 25.8. The sole session request hook; Safe Browsing runs before ad filtering.
 // Ghostery's engine with EasyList, EasyPrivacy and uBlock's lists: shipped in adblock-lists/, cached once per install in
 // Shared/adblock, updated weekly while Dot is open. Until an engine is ready the bundled data/blocklist.txt domains apply.
 // Never a page preload or IPC in web tabs: requests go through webRequest, hiding rules through insertCSS.
@@ -356,6 +356,22 @@ function status() {
   return { ok: true, source: S.source, updatedAt: S.meta.fetchedAt || null, nextCheck: nextCheck(), rules: lists.reduce((n, l) => n + l.rules, 0), lists };
 }
 
+const attached = new WeakSet();
+function attachSession(ses, Pr) {
+  if (attached.has(ses)) return;
+  attached.add(ses);
+  ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (d, cb) => {
+    const ads = () => {
+      let top = '';
+      try { top = d.webContents && !d.webContents.isDestroyed() ? d.webContents.getURL() : ''; } catch {}
+      const v = verdict(d.url, top || d.referrer || '', d.resourceType, cfgOf(Pr));
+      if (v && d.webContentsId != null) require('./tabs').noteBlocked(d.webContentsId);
+      cb(v || {});
+    };
+    require('./safe-browsing').beforeRequest(Pr, ses, d).then(v => v ? cb(v) : ads(), () => ads());
+  });
+}
+
 /** Session hook (webRequest.onBeforeRequest, each session bound to its profile), the engine, IPC: blocker:toggle-site, status, update. */
 function register(ctx) {
   const settings = require('./settings-store'), tabs = require('./tabs'), spaces = require('./spaces');
@@ -364,14 +380,7 @@ function register(ctx) {
   S.root = ctx.root || null; S.isTest = !!ctx.isTest;
   if (settings.onAnyChange) settings.onAnyChange((Pr, key) => { if (key === 'blocker') { cfgs.delete(Pr.id); const m = tabs.of(Pr); if (m) m.refresh(); } });
 
-  spaces.onSession((ses, _space, Pr) => ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (d, cb) => {
-    let top = '';
-    try { top = d.webContents && !d.webContents.isDestroyed() ? d.webContents.getURL() : ''; } catch {}
-    const v = verdict(d.url, top || d.referrer || '', d.resourceType, cfgOf(Pr));
-    if (!v) return cb({});
-    if (d.webContentsId != null) tabs.noteBlocked(d.webContentsId);
-    cb(v);
-  }));
+  spaces.onSession((ses, _space, Pr) => attachSession(ses, Pr));
 
   // Flip blocking for the active tab's site (an exception means nothing is blocked there), then reload it.
   ctx.handle('blocker:toggle-site', (_p, { profile } = {}) => {
@@ -395,7 +404,7 @@ function register(ctx) {
   if (S.root) setImmediate(() => load().then(schedule));
 }
 
-module.exports = { shouldBlock, parseList, register, blockingFor, watch, verdict, pageAllowed, hidingSelectors, isAuth, status,
+module.exports = { attachSession, shouldBlock, parseList, register, blockingFor, watch, verdict, pageAllowed, hidingSelectors, isAuth, status,
   LISTS, AUTH_HOSTS, AUTH_SITES, COSMETIC_WORLD,
   // tests: list URLs on a local server (also turns the schedule on in a test run), a fake clock, the hourly check now
   _setListUrls(map) { S.listUrls = map && typeof map === 'object' ? { ...map } : null; if (!S.listUrls && S.isTest && S.timer) { clearInterval(S.timer); S.timer = null; } schedule(); },

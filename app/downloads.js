@@ -92,18 +92,30 @@ function create(c) {
   };
   const find = id => (Number.isInteger(id) && id > 0 ? items.find(x => x.d.id === id) : undefined);
 
+  function blocked(url, filename, hit) {
+    const d = { id: ++seq, filename: cleanName(filename), host: hostOf(url), state: 'interrupted', error: `Blocked · ${hit.list}`, received: 0, total: 0, at: Date.now() };
+    items.push({ d, item: null }); if (items.length > MAX_ITEMS) items.shift(); emit(d);
+  }
+
   async function onDownload(item, wc) {
     const id = ++seq, part = path.join(staging, id + '.part');
     item.setSavePath(part); // both synchronous: nothing is written outside staging until "save"
+    let ended = null; // 'completed' | 'cancelled' | 'interrupted' once the item is done
+    const failed = new AbortController();
+    item.once('done', (_e, state) => { ended = state; if (state !== 'completed') failed.abort(); }); // nothing left to save
     item.pause();           // a small file can still finish here (its body came with the headers); it waits in staging
     let pageUrl = '';
     try { pageUrl = wc && !wc.isDestroyed() ? wc.getURL() : ''; } catch {}
     const filename = cleanName(item.getFilename()), host = hostOf(item.getURL()) || hostOf(pageUrl) || 'this page';
     const size = formatSize(item.getTotalBytes());
+    let hit = null;
+    for (const url of new Set([item.getURL(), ...(item.getURLChain?.() || [])])) { hit = await require('./safe-browsing').check(url, P, wc?.session, { download: true }); if (hit) break; }
+    if (hit) {
+      const d = { id, filename, host, state: 'interrupted', error: `Blocked · ${hit.list}`, received: 0, total: item.getTotalBytes(), at: Date.now() };
+      items.push({ d, item }); if (items.length > MAX_ITEMS) items.shift();
+      item.cancel(); fs.rmSync(part, { force: true }); emit(d); return;
+    }
     const ai = ghostOwner(wc); // a ghost tab's download is the AI's doing, and the card says so
-    let ended = null; // 'completed' | 'cancelled' | 'interrupted' once the item is done
-    const failed = new AbortController();
-    item.once('done', (_e, state) => { ended = state; if (state !== 'completed') failed.abort(); }); // nothing left to save
     const choice = await c.prompt({
       kind: 'download', origin: host, text: `${ai ? `· in a ghost tab driven by ${ai.owner} (an AI, not you) · ` : ''}wants to save “${filename}”${size ? ' · ' + size : ''}`,
       choices: [{ id: 'save', label: `save to ${path.basename(folder()) || folder()}` }, { id: 'cancel', label: 'cancel' }], safe: 'cancel'
@@ -152,7 +164,7 @@ function create(c) {
     return x && x.d.state === 'completed' && x.file && fs.existsSync(x.file) ? x : null;
   };
   return {
-    profile: P, onDownload,
+    profile: P, onDownload, blocked,
     list: () => items.map(x => ({ ...x.d })).reverse(),
     cancel(id) {
       const x = find(id);
@@ -272,6 +284,21 @@ if (require.main === module) {
       assert.strictEqual(A.list().length, 1); assert.strictEqual(B.list().length, 0, 'B never sees A\'s download');
       assert.strictEqual(B.done(A.list()[0].id), null, 'B cannot open or reveal it');
       assert.ok(A.done(A.list()[0].id).file.startsWith(out), 'saved to the shared folder');
+      const safety = require('./safe-browsing'), originalCheck = safety.check;
+      try {
+        let duringCheck;
+        const quick = fakeItem();
+        quick.once = (name, fn) => { if (name === 'done') duringCheck = fn; };
+        quick.resume = () => assert.fail('a completed file must not be resumed');
+        safety.check = async () => { await new Promise(r => setImmediate(r)); duringCheck({}, 'completed'); return null; };
+        await A.onDownload(quick, null);
+        assert.equal(A.list()[0].state, 'completed', 'done during the safety lookup is retained');
+        assert.ok(A.done(A.list()[0].id), 'the completed file leaves staging');
+        safety.check = async () => { await new Promise(r => setImmediate(r)); duringCheck({}, 'completed'); return { list: 'Fixture' }; };
+        await A.onDownload(quick, null);
+        assert.equal(A.list()[0].state, 'interrupted', 'an already completed dangerous file is still blocked');
+        assert.ok(!fs.existsSync(quick.savePath), 'the dangerous staged file is removed');
+      } finally { safety.check = originalCheck; }
       off();
       console.log('downloads self-check ok');
     })().catch(e => { console.error(e); process.exit(1); }).finally(() => fs.rmSync(dir, { recursive: true, force: true }));

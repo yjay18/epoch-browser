@@ -4673,3 +4673,77 @@ Chat attachments use canonical dashboard ids, accepting a matching slug during e
 reconnected by chat use the current space and the configured default schedule unless specified. Deleted
 attachments are cleared in the store and page so conversation can continue. Adopting an address-bar chat
 replaces the panel's attachment with that chat's own attachment, including an empty one.
+
+## 32. Safe Browsing
+
+`safe-browsing.js` owns threat data, matching and warning state. `blocker.js` keeps the sole
+`session.webRequest.onBeforeRequest` listener and asks Safe Browsing **before** ad filtering for every
+`mainFrame`, `subFrame` and `object`, including redirects. `watch()` also checks HTTP(S)
+`did-start-navigation` and `did-frame-navigate` events for service-worker responses and restored documents;
+checks from superseded navigations are discarded and an existing warning is not duplicated. Space sessions of every profile, incognito sessions and isolated
+ghost sessions use this hook. No web page gains a preload, Node or IPC. Ad-block exceptions and sign-in exemptions
+never exempt a threat. Settings › Privacy has **Safe Browsing**, on by default, and each list's last update time;
+incognito follows its parent's switch.
+
+- **Local lists.** URLhaus malware hosts and literal URL paths come from malware-filter's public URLhaus online mirror
+  (the direct anonymous exports now return HTTP 410). OpenPhish's free community feed supplies phishing host/path entries, ignoring scheme, query and a trailing slash.
+  Hosts, ports, IDNs, fragments, repeated escapes and paths are normalized; host entries include subdomains, exact URL
+  entries do not block the rest of a shared host. Only literal URLhaus filter rules are interpreted, never scripts or
+  generic filter syntax. Normalization truncates at 16 KB, bounds repeated unescaping and falls back to the parsed
+  HTTP(S) host if canonicalization fails. Prefix indexes record rule lengths and their maximum, so long paths do not
+  cause a slice at every separator. `data/safe-browsing/urlhaus.txt.gz` is the unmodified CC0-attributed bootstrap snapshot;
+  `SOURCES.md` records provenance and licenses. OpenPhish data is downloaded, not redistributed in the app.
+- **Cache and refresh.** `<root>/Shared/safe-browsing/{urlhaus,openphish}.json` and `google.json`, mode 0600, are replaced
+  atomically. All profiles share one indexed local-list database and one Google prefix database. A persistent worker
+  downloads, parses and indexes local feeds, reads caches and the shipped snapshot, and owns Google discovery, update
+  parsing, checksums and cache serialization. Only deltas are applied to its retained tables; old tables are never sent
+  back to the worker. Immutable prefix buffers use shared memory and are reused when a table is unchanged. Startup waits
+  for local cache/snapshot reads before checking requests; missing feeds download in the background on first use.
+  While Dot is open a 15-minute scheduler refreshes local feeds older than four hours. Empty/invalid feeds and network
+  failures keep the last good data. The worker imports an existing profile cache on first shared-cache startup.
+  Each profile still initializes its own key. Incognito shares its parent's threat data and writes no incognito browsing data.
+  Threat-list downloads contain no visited URL, referrer, browser cookies or history.
+- **Google, optional.** Settings' keys section names **Google Safe Browsing**. Slot `google-safe-browsing` uses the same
+  encrypted `keys.bin`, validation and shared/profile key resolution as the other keys; no key enters a renderer result,
+  log or cache. With no saved key no Google requests run. With a key, v4 `threatLists` discovers valid URL-list
+  combinations for malware, social engineering, unwanted software and potentially harmful applications (Mac/any-platform,
+  plus Android's PHA list). `threatListUpdates:fetch` advertises RAW compression, applies full/partial updates and removal
+  indices to one sorted Buffer of four-byte SHA256 prefixes per table, matched by binary search. It verifies the
+  checksum, persists client states, drops lists no longer advertised by Google and respects minimum
+  update waits. A bad update retains the database and requests a full reset. URL expressions are hashed locally;
+  only a prefix hit calls `fullHashes:find`, sending four-byte prefixes and client states, never URLs or full hashes.
+  Only a matching full hash and list identity is a threat. Positive/negative results are bounded in memory and expire
+  according to the response. Identical full-hash lookups share a pending request with a five-second deadline. Update
+  failures use v4 exponential backoff with jitter, from 15 minutes to a 24-hour ceiling; success resets the counter.
+  Background startup/refresh rejections are handled. If Google is unavailable, local lists still run.
+- **Warning and exception.** A hit cancels the request before its body loads and replaces the whole tab (also for a
+  dangerous subframe) with `pages/dangerous.html`: **Dangerous site**, host, list, **Go back**, **Continue anyway**.
+  It uses the existing error page's Geist tokens, no preload and a strict local CSP. Main binds action links to that
+  WebContents' random token and an owner mouse/key input event (including `rawKeyDown`). Go back loads the prior safe page, or blank for a new tab.
+  Continue grants the exact normalized host only in a WeakMap keyed by the Electron session; exceptions never reach
+  disk or another session and disappear on restart/incognito close. The address bar and session snapshot retain the
+  top-level URL for embedded threats, and the flagged destination for main-frame threats. Revisiting a consumed warning
+  through Back/session history re-arms its buttons from its query, without granting an exception or a gesture.
+  Error-page handling cannot overwrite a safety warning. A download checks its URL chain while paused in staging;
+  its completion listener is registered before pausing or awaiting safety checks, so even a file that finishes during
+  lookup leaves staging correctly. A hit cancels it, removes the partial file and adds a blocked reason to Downloads, even for an excepted host.
+- **Agents.** Instant commands, navigation/new-tab/link tools and front/ghost page handles pre-check destinations;
+  navigation gates mark an agent-held WebContents so a session exception cannot bypass checks. A `dangerous-site`
+  error ends the browsing turn and reaches the owner's chat/log. Page handles refuse scripts on a warning and refuse
+  an excepted dangerous page; agents never execute Continue anyway or turn protection off. Model/tool loops check
+  safety state between turns against the warning generation captured when the run began, including blocked redirects
+  and subframes. An existing warning permits a new conversational turn; page execution still refuses that warning. An owner may still leave the warning manually.
+- **Checks.** `node safe-browsing.js` is part of `npm run check`: parser and normalization cases, expression hashing,
+  a fixture prefix database, full/partial/checksum/removal cases, session exceptions, warning action tokens/gestures,
+  all four Google types through a fake endpoint, prefix-only requests, caching, disabled protection and failed refreshes.
+  Regressions cover oversized/nested-escape URLs, bounded matching time, OpenPhish variants, raw key actions, objects,
+  orphaned warning history, navigation backstops, shared profile state, compact prefix buffers, merged requests, the
+  five-second timeout, backoff/reset, list removal and rejected background work. Download checks cover completion
+  during lookup. Incognito audits hyphenated channel prefixes, including `safe-browsing:status`.
+  `test/e2eSafe.js`, wired after `test/e2eFS.js`, uses localhost feeds/Google and `.test` names mapped to 127.0.0.1:
+  full-page warnings, actual owner button clicks, no scripted bypass, separate/fresh incognito sessions, URL matching,
+  subframes/objects with preserved top-level URLs, restored service-worker documents, redirects, Google full-hash
+  confirmation, agent chat/ghost stops, an isolated ghost link/redirect through the actual request hook, blocked downloads
+  and the numbered Privacy switch. The second-profile case opens its own window and cannot silently skip.
+  Test mode never fetches production lists or Google. Electron checks require the native test runner; the sandbox runs
+  only pure Node checks.

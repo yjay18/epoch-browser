@@ -1,0 +1,5 @@
+main { gap: 12px; }
+#host { overflow-wrap: anywhere; max-width: 100%; margin: 0; }
+#continue { color: var(--muted); font-size: 12px; margin-top: 8px; text-underline-offset: 3px; }
+#continue:hover { color: var(--fg); }
+#continue:focus-visible { outline: 1px solid var(--accent); outline-offset: 4px; }
