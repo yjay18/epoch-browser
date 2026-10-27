@@ -1,7 +1,8 @@
 // Ad and tracker blocking. OWNER: ADBLOCK. Contract: ARCHITECTURE.md 14.5 and 25.8. The sole session request hook; Safe Browsing runs before ad filtering.
 // Ghostery's engine with EasyList, EasyPrivacy and uBlock's lists: shipped in adblock-lists/, cached once per install in
 // Shared/adblock, updated weekly while Dot is open. Until an engine is ready the bundled data/blocklist.txt domains apply.
-// Never a page preload or IPC in web tabs: requests go through webRequest, hiding rules through insertCSS.
+// Requests go through webRequest and hiding rules through insertCSS; scriptlets (33) reach pages only through the shared
+// page preload (preload-page.js), whose one sync IPC, dot:scriptlets, this module answers from main's own facts.
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -9,6 +10,7 @@ const P = require('./paths');
 const { writePrivate } = require('./store');
 const { siteOf } = require('./agent'); // pure
 const W = require('./adblock-lists/worker');
+const SL = require('./scriptlets');
 
 /** Parse the list file: one lower-case domain per line, '#' comments and blank lines ignored. @returns {Set<string>} */
 function parseList(text) {
@@ -80,7 +82,7 @@ function isAuth(url, pats) {
 // ---- state: one engine per install, shared by every profile and incognito window ----
 const HOUR = 3600e3, WEEK = 7 * 24 * HOUR, RETRY = 6 * HOUR;
 const MAX_BYTES = 15 * 1024 * 1024, TIMEOUT_MS = 30e3, MAX_INCLUDES = 20;
-const S = { engine: null, source: 'domains', meta: null, list: new Set(), root: null, isTest: false, busy: false, retryAt: 0,
+const S = { engine: null, trusted: new Set(), source: 'domains', meta: null, list: new Set(), root: null, isTest: false, busy: false, retryAt: 0,
   timer: null, listUrls: null, now: () => Date.now(), shippedDir: path.join(P.APP_DIR, 'adblock-lists') };
 const CANCEL = Object.freeze({ cancel: true });
 const cacheDir = () => path.join(S.root, P.SHARED_DIRNAME, 'adblock');
@@ -177,11 +179,72 @@ function hidingSelectors(styles) {
   return out;
 }
 
-const watched = new WeakSet();
-/** tabs onWebContents: hide leftover ad boxes on each http(s) page of P (top document; one stylesheet rule per selector). */
+/**
+ * The page's scriptlets (33): the `##+js(…)` rules for url's host that name one of Dot's scriptlets and no `#@#+js`
+ * exception cancels, as one constant script (scriptlets.build), or '' for none. Ghostery only matches; its own assembled
+ * script strings are never used.
+ */
+function scriptletsFor(url, engine = S.engine, trusted = S.trusted) {
+  if (!engine) return null;
+  try {
+    const { hostname, domain } = W.lib().Request.fromRawDetails({ url });
+    const { matches } = engine.matchCosmeticFilters({ url, hostname, domain, getRulesFromHostname: true, getRulesFromDOM: false, getInjectionRules: true, getExtendedRules: false });
+    const list = [];
+    for (const { filter, exception } of matches) {
+      if (!filter || exception || !filter.isScriptInject()) continue;
+      const p = filter.parseScript();
+      // a trusted scriptlet only from a rule the build saw in uBlock's lists (its id is kept with the engine)
+      if (p && SL.canonical(p.name) && (!SL.trusted(p.name) || trusted.has(filter.getId()))) list.push({ name: p.name, args: p.args });
+    }
+    const calls = SL.calls(list);
+    return calls.length ? { host: hostname, calls } : null;
+  } catch { return null; }
+}
+
+// a frame's answer by host, filled when a navigation starts so the preload's sync IPC is a lookup; reset with the engine
+const byHost = { engine: null, map: new Map() };
+function cachedFor(url) {
+  let host;
+  try { host = new URL(url).hostname; } catch { return null; }
+  if (byHost.engine !== S.engine) { byHost.engine = S.engine; byHost.map.clear(); }
+  if (!byHost.map.has(host)) {
+    if (byHost.map.size >= 500) byHost.map.delete(byHost.map.keys().next().value);
+    byHost.map.set(host, scriptletsFor(url));
+  }
+  return byHost.map.get(host);
+}
+
+const watched = new WeakMap(); // tab webContents -> {Pr, dispose}; a ghost working for the agent is never in it
+
+/**
+ * The preload's `dot:scriptlets` (33), synchronous, once per frame that loads a document. Only main's own facts count:
+ * the sending frame's URL and its top frame's, the tab it belongs to and that tab's profile; nothing the renderer sends.
+ * None for a ghost (never watched, or handed back: tabs.detach disposes it), blocking off or the site switched off (the
+ * top page's site, per profile, so incognito follows its own), sign-in, captcha and payment pages and hosts, a page a
+ * list allows whole, and anything not http(s) (Dot's and extensions' pages). Every frame gets its own host's scriptlets,
+ * as uBlock does (an embedded player on a listed host gets them inside any page).
+ * @returns {{host: string, calls: Array<[string, string[]]>}|null}
+ */
+function scriptletsForFrame(wc, frame) {
+  try {
+    const w = wc && watched.get(wc);
+    if (!w || !frame || !S.engine || wc.isDestroyed() || require('./ghost').ownerOf(wc)) return null;
+    const url = String(frame.url || ''), top = String((frame.top || frame).url || '');
+    if (!/^https?:/i.test(url) || !/^https?:/i.test(top)) return null;
+    if (!blockingFor(w.Pr, top) || isAuth(top, AUTH_FROM) || isAuth(url, AUTH_TO) || pageAllowed(top)) return null;
+    return cachedFor(url);
+  } catch { return null; }
+}
+
+/**
+ * tabs onWebContents: hide leftover ad boxes on each http(s) page of P (top document; one stylesheet rule per selector),
+ * and mark it as a tab whose frames get scriptlets. @returns {() => void} the disposer tabs.detach calls when the page
+ * goes back to being a ghost: every listener off and no more scriptlets, so a ghost working for the agent gets neither
+ */
 function watch(Pr, _tabId, wc) {
-  if (!wc || typeof wc.on !== 'function' || watched.has(wc)) return;
-  watched.add(wc);
+  if (!wc || typeof wc.on !== 'function') return () => {};
+  if (watched.has(wc)) return watched.get(wc).dispose;
+  const ears = [], on = (ev, fn) => { wc.on(ev, fn); ears.push([ev, fn]); };
   let doc = null, timer = null; // doc: this document's state (selectors inserted so far); a navigation starts a new one
   const insert = async (d, styles) => {
     const fresh = hidingSelectors(styles).filter(s => !d.done.has(s));
@@ -203,10 +266,25 @@ function watch(Pr, _tabId, wc) {
       await insert(d, eng.getCosmeticsFilters({ ...q, ...features(f), getBaseRules: false, getRulesFromHostname: false, getRulesFromDOM: true }).styles);
     } catch {} // the page went away mid-way: nothing to hide
   };
-  wc.on('did-navigate', () => { doc = null; }); // main frame, new document: none of the earlier styles are in it
-  wc.on('dom-ready', run);
-  wc.on('did-stop-loading', () => { run(); clearTimeout(timer); timer = setTimeout(run, 2500); });
-  wc.once('destroyed', () => clearTimeout(timer));
+  on('did-navigate', () => { doc = null; }); // main frame, new document: none of the earlier styles are in it
+  on('dom-ready', run);
+  // scriptlets (33): the new page's answer is worked out as its navigation starts, so its frames' sync IPC is a lookup
+  const nav = (d, u, inPlace, isMain) => { // Electron 45: a details object; older: positional args
+    const main = d && d.isMainFrame !== undefined ? d.isMainFrame : isMain, same = d && d.isSameDocument !== undefined ? d.isSameDocument : inPlace;
+    const url = d && typeof d.url === 'string' ? d.url : u;
+    if (main && !same && S.engine && /^https?:/i.test(url || '')) cachedFor(url);
+  };
+  on('did-start-navigation', nav);
+  on('did-redirect-navigation', nav);
+  on('did-stop-loading', () => { run(); clearTimeout(timer); timer = setTimeout(run, 2500); });
+  const dispose = () => {
+    for (const [ev, fn] of ears.splice(0)) wc.removeListener(ev, fn);
+    clearTimeout(timer); doc = null;
+    watched.delete(wc);
+  };
+  on('destroyed', () => clearTimeout(timer));
+  watched.set(wc, { Pr, dispose });
+  return dispose;
 }
 
 // ---- engine: cache, shipped lists, worker ----
@@ -232,10 +310,11 @@ function buildInWorker(lists) {
 
 /** Build an engine from lists in the worker, swap it in in one step, then cache it (engine.bin, then lists.json). */
 async function rebuild(lists, meta, source) {
-  const { bytes, rules } = await buildInWorker(lists);
+  const { bytes, rules, trusted } = await buildInWorker(lists);
   const engine = W.lib().FiltersEngine.deserialize(bytes);
   for (const id of Object.keys(rules)) meta.lists[id] = { ...meta.lists[id], rules: rules[id] };
-  Object.assign(S, { engine, meta, source });
+  meta.trusted = trusted;
+  Object.assign(S, { engine, trusted: new Set(trusted), meta, source });
   try {
     fs.mkdirSync(cacheDir(), { recursive: true });
     writePrivate(path.join(cacheDir(), 'engine.bin'), Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
@@ -251,7 +330,7 @@ async function load() {
     const meta = JSON.parse(await fs.promises.readFile(path.join(cacheDir(), 'lists.json'), 'utf8'));
     if (meta && meta.v === 1 && meta.engineVersion === W.engineKey() && meta.fetchedAt >= sh.fetchedAt && meta.lists) {
       const buf = await fs.promises.readFile(path.join(cacheDir(), 'engine.bin'));
-      return Object.assign(S, { engine: W.lib().FiltersEngine.deserialize(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)), meta, source: 'cache' });
+      return Object.assign(S, { engine: W.lib().FiltersEngine.deserialize(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)), trusted: new Set(meta.trusted || []), meta, source: 'cache' });
     }
   } catch {} // no cache or a damaged one: the shipped lists
   try {
@@ -400,11 +479,14 @@ function register(ctx) {
     return { ok: true, site, blocking: cfg.enabled && excepted };
   });
   ctx.handle('blocker:status', () => status(), ['shell', 'settings']);
+  // the page preload's one sync IPC (33): every return path answers, or the frame would wait
+  const { ipcMain } = require('electron');
+  if (ipcMain && typeof ipcMain.on === 'function') ipcMain.on('dot:scriptlets', e => { e.returnValue = scriptletsForFrame(e.sender, e.senderFrame); });
   ctx.handle('blocker:update', () => update(), 'settings');
   if (S.root) setImmediate(() => load().then(schedule));
 }
 
-module.exports = { attachSession, shouldBlock, parseList, register, blockingFor, watch, verdict, pageAllowed, hidingSelectors, isAuth, status,
+module.exports = { attachSession, shouldBlock, parseList, register, blockingFor, watch, verdict, pageAllowed, hidingSelectors, isAuth, status, scriptletsFor, scriptletsForFrame,
   LISTS, AUTH_HOSTS, AUTH_SITES, COSMETIC_WORLD,
   // tests: list URLs on a local server (also turns the schedule on in a test run), a fake clock, the hourly check now
   _setListUrls(map) { S.listUrls = map && typeof map === 'object' ? { ...map } : null; if (!S.listUrls && S.isTest && S.timer) { clearInterval(S.timer); S.timer = null; } schedule(); },
@@ -547,7 +629,7 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
 
   // 4. hiding rules only: custom styles, scriptlets, HTML filtering and procedural selectors are dropped at build
   const filterLines = t => t.split('\n').map(l => l.trim()).filter(l => l && l[0] !== '!' && l[0] !== '[').length;
-  assert.strictEqual(built.rules.easylist, filterLines(fs.readFileSync(path.join(FIX, 'easylist.txt'), 'utf8')) - 6, 'six unsafe filters dropped');
+  assert.strictEqual(built.rules.easylist, filterLines(fs.readFileSync(path.join(FIX, 'easylist.txt'), 'utf8')) - 5, 'five unsafe filters dropped (a generic scriptlet among them)');
   assert.strictEqual(built.rules.easyprivacy, 111);
   assert.strictEqual(built.rules['dot-domains'], list.size);
   const cos = (e, host, classes, more = {}) => {
@@ -557,12 +639,30 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   };
   const names = ['ad-box', 'sponsored', 'styled', 'gone', 'chromium-only', 'firefox-only', 'from-include', 'ad'];
   const fx = cos(eng, 'fixture.test', names), fxSel = hidingSelectors(fx.styles);
-  assert.deepStrictEqual([fx.scripts, fx.extended], [[], []], 'no scriptlets, no procedural selectors');
+  assert.deepStrictEqual(fx.extended, [], 'no procedural selectors');
   assert.ok(['.ad-box', '.sponsored', '.chromium-only'].every(s => fxSel.includes(s)), fxSel.join(' '));
   assert.ok(!['.styled', '.gone', '.firefox-only', '.from-include'].some(s => fx.styles.includes(s)), fx.styles);
   assert.ok(/url\(/.test(fx.styles) && !fxSel.some(s => /url\(/.test(s)), 'a selector holding url( is never inserted');
   assert.ok(!hidingSelectors(cos(eng, 'unhide.test', names).styles).includes('.ad-box'), '#@# unhides');
   assert.ok(!hidingSelectors(cos(eng, 'news.example.org', names).styles).includes('.sponsored'), 'a site rule stays on its site');
+  // 5. scriptlets (33): Dot's own, per site, never generic, trusted ones only from uBlock's lists, `#@#+js` exceptions by alias
+  const tr = new Set();
+  assert.deepStrictEqual(scriptletsFor('https://fixture.test/a', eng, tr), { host: 'fixture.test', calls: [['set-constant', ['x', '1']]] }, 'per site; the generic nostif is gone');
+  assert.strictEqual(scriptletsFor('https://news.example.org/', eng, tr), null, 'none for a site no rule names');
+  const sxBuilt = W.build([
+    { id: 'easylist', text: 'a.test##+js(rpnt, script, x, y)\na.test##+js(set, el, true)\na.test##+js(trusted-set, z, 1)' },
+    { id: 'ublock-filters', text: 'a.test##+js(rpnt, script, u, v)\nb.test##+js(aopr, foo)\nb.test#@#+js(abort-on-property-read, foo)\nc.test##+js(nostif, ad)\nc.test#@#+js()\nexample.*##+js(set, ent, 1)\n~d.test##+js(set, neg, 1)' }]);
+  const sx = W.lib().FiltersEngine.deserialize(sxBuilt.bytes), sxT = new Set(sxBuilt.trusted);
+  const has = (r, name, args) => !!r && r.calls.some(([n, a]) => n === name && (!args || JSON.stringify(a) === JSON.stringify(args)));
+  const sA = scriptletsFor('https://a.test/', sx, sxT);
+  assert.ok(has(sA, 'set-constant', ['el', 'true']) && has(sA, 'replace-node-text', ['script', 'u', 'v']) && !has(sA, 'replace-node-text', ['script', 'x', 'y']) && sA.calls.length === 2, JSON.stringify(sA));
+  assert.strictEqual(scriptletsFor('https://b.test/', sx, sxT), null, 'an exception by the full name cancels the alias');
+  assert.strictEqual(scriptletsFor('https://c.test/', sx, sxT), null, '#@#+js() turns them all off on its site');
+  assert.ok(has(scriptletsFor('https://www.example.co.uk/', sx, sxT), 'set-constant', ['ent', '1']), 'an entity rule');
+  assert.strictEqual(scriptletsFor('https://e.test/', sx, sxT), null, 'a negation-only (generic) rule is dropped');
+  assert.strictEqual(scriptletsFor('https://a.test/', null), null);
+  assert.ok(sxBuilt.trusted.length === 1 && !has(scriptletsFor('https://a.test/', sx, new Set()), 'replace-node-text'), 'a trusted rule the build did not see in uBlock\'s lists is refused');
+  assert.ok(W.engineKey().split('.').length >= 3 && /[0-9a-f]{12}$/.test(W.engineKey()), 'the cache key carries the scriptlet table');
   // the sanitizer: only `<selector> { display: none !important; }`, never a block, an at-rule, a comment or url(
   assert.deepStrictEqual(hidingSelectors('.a,\n#b { display: none !important; }\n\nx { color: red } .c,\n.d { display: none !important; }\n\n@import "https://evil.test/x.css";\n.e { display: none !important; }\n\n.f /* x */,\n[style*="url(x)"],\n.g { display: none !important; }\n\ntrailing { color: red }'),
     ['.a', '#b', '.d', '.g']);
@@ -587,8 +687,9 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   const st = status();
   assert.deepStrictEqual([st.ok, st.source, st.updatedAt, st.lists.map(l => l.name), st.rules],
     [true, 'shipped', shippedAt, ['EasyList', 'EasyPrivacy', 'Dot tracker list'], built.rules.easylist + built.rules.easyprivacy + list.size]);
-  S.engine = null; await load();
+  S.engine = null; S.trusted = null; await load();
   assert.strictEqual(S.source, 'cache');
+  assert.ok(S.trusted instanceof Set && Array.isArray(meta0.trusted), 'the trusted rule ids come back with the cached engine');
   assert.deepStrictEqual(verdict('https://tracker.test/x.js', top, 'script', CFG), CANCEL, 'the request path uses the loaded engine');
   fs.writeFileSync(bin, 'junk'); S.engine = null; await load();
   assert.strictEqual(S.source, 'shipped', 'a damaged engine.bin');
@@ -702,6 +803,44 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   stored = { enabled: true, exceptions: ['fixture.test'] }; cfgs.clear();
   const ex = fakeTab('https://fixture.test/'); watch(null, 3, ex); ex.emit('dom-ready'); await tick();
   assert.strictEqual(ex.css.length, 0, 'an excepted site');
+  // scriptlets for a frame (the preload's sync IPC): only for a watched tab, from main's own facts, per frame host
+  stored = { enabled: true, exceptions: [] }; cfgs.clear();
+  const sTab = Object.assign(fakeTab('https://fixture.test/a'), { id: 41 }), stranger = Object.assign(fakeTab('https://fixture.test/a'), { id: 42 });
+  const frame = (url, top) => ({ url, top: top ? { url: top } : null });
+  const want = { host: 'fixture.test', calls: [['set-constant', ['x', '1']]] };
+  assert.strictEqual(scriptletsForFrame(sTab, frame('https://fixture.test/a')), null, 'not a watched tab (a ghost): none');
+  watch(null, 4, sTab);
+  sTab.emit('did-start-navigation', { url: 'https://fixture.test/a', isMainFrame: true, isSameDocument: false });
+  assert.ok(byHost.map.has('fixture.test') && byHost.engine === S.engine, 'the answer is ready as the navigation starts');
+  assert.deepStrictEqual(scriptletsForFrame(sTab, frame('https://fixture.test/a')), want, 'the top document');
+  assert.deepStrictEqual(scriptletsForFrame(sTab, frame('https://fixture.test/player', 'https://news.example.org/')), want, 'a frame on a listed host, inside any page');
+  assert.strictEqual(scriptletsForFrame(sTab, frame('https://news.example.org/', 'https://fixture.test/a')), null, 'a frame gets its own host\'s, not the page\'s');
+  assert.strictEqual(scriptletsForFrame(stranger, frame('https://fixture.test/a')), null, 'another webContents (never watched): none');
+  for (const [u, top, why] of [['https://fixture.test/a', 'https://accounts.google.com/x', 'a sign-in page'], ['https://challenges.cloudflare.com/x', 'https://fixture.test/', 'a captcha frame'],
+    ['https://fixture.test/x', 'https://optout.test/', 'a page a list allows whole'], ['dot://settings', null, 'Dot\'s page'], ['chrome-extension://abc/x.html', 'https://fixture.test/', 'an extension frame'],
+    ['https://fixture.test/x', 'file:///x', 'under a file page']])
+    assert.strictEqual(scriptletsForFrame(sTab, frame(u, top)), null, why);
+  assert.strictEqual(scriptletsForFrame(sTab, null), null, 'no frame (gone)');
+  stored = { enabled: true, exceptions: ['example.org'] }; cfgs.clear();
+  assert.strictEqual(scriptletsForFrame(sTab, frame('https://fixture.test/player', 'https://news.example.org/')), null, 'the page\'s site switched off: its frames too');
+  stored = { enabled: false, exceptions: [] }; cfgs.clear();
+  assert.strictEqual(scriptletsForFrame(sTab, frame('https://fixture.test/a')), null, 'blocking off');
+  stored = { enabled: true, exceptions: [] }; cfgs.clear();
+  const realOwner = require('./ghost').ownerOf; require('./ghost').ownerOf = wc => (wc === sTab ? { owner: 'agent' } : null);
+  assert.strictEqual(scriptletsForFrame(sTab, frame('https://fixture.test/a')), null, 'a ghost working for the agent: none');
+  require('./ghost').ownerOf = realOwner;
+  // the disposer (tabs.detach, a page handed back to a ghost): every listener off, no more scriptlets, watchable again
+  const off = watch(null, 4, sTab);
+  assert.strictEqual(watch(null, 4, sTab), off, 'watched once: the same disposer');
+  off();
+  assert.ok(['dom-ready', 'did-navigate', 'did-start-navigation', 'did-redirect-navigation', 'did-stop-loading', 'destroyed'].every(e => sTab.listenerCount(e) === 0), 'disposed: no listeners');
+  assert.strictEqual(scriptletsForFrame(sTab, frame('https://fixture.test/a')), null, 'handed back: none');
+  assert.notStrictEqual(watch(null, 4, sTab), off, 'surfaced again: watched afresh');
+  assert.deepStrictEqual(scriptletsForFrame(sTab, frame('https://fixture.test/a')), want);
+  S.engine = W.lib().FiltersEngine.deserialize(built.bytes);
+  assert.deepStrictEqual(scriptletsForFrame(sTab, frame('https://fixture.test/a')), want, 'a new engine empties the cache and answers again');
+  assert.ok(byHost.engine === S.engine && byHost.map.size === 1);
+  S.engine = eng;
   assert.deepStrictEqual(features({ classes: ['a', 'b'.repeat(201), null, {}], ids: 'x', hrefs: Array(2000).fill('h') }),
     { classes: ['a'], ids: [], hrefs: Array(1000).fill('h') }, 'page names are checked and bounded');
 

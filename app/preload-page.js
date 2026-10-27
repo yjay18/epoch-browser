@@ -1,9 +1,18 @@
 // The one preload web pages get (ARCHITECTURE.md 30), registered on every web session by streaming.js; web tabs and
 // ghosts set nodeIntegrationInSubFrames (sandboxed: still no Node), so it runs in every frame that loads a document.
-// No IPC and nothing exposed: inPage runs in the frame's own (main) world before the page's scripts.
-// Its data comes from the view's additionalArguments (streaming.pageArgs): a sandboxed preload cannot read files.
-const arg = name => { const a = process.argv.find(x => x.startsWith(`--${name}=`)); return a ? a.slice(name.length + 3) : null; };
-require('electron').contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost: process.argv.includes('--dot-ghost'), chromeFull: arg('dot-chrome-full') }] });
+// Nothing exposed: inPage runs in the frame's own (main) world before the page's scripts. Its data comes from the view's
+// additionalArguments (streaming.pageArgs: a sandboxed preload cannot read files) and from one sync IPC, the frame's
+// scriptlets (blocker.js, ARCHITECTURE.md 33).
+if (typeof window === 'undefined') module.exports = { inPage }; // node: the self-checks (scriptlets.js) run inPage in a fake page
+else {
+  const { contextBridge, ipcRenderer } = require('electron');
+  const arg = name => { const a = process.argv.find(x => x.startsWith(`--${name}=`)); return a ? a.slice(name.length + 3) : null; };
+  // the one IPC (33): this frame's scriptlets, answered synchronously from main's per-host cache before any page script;
+  // main decides from what it knows about this frame (URL, tab, profile), never from anything sent here
+  let sl = null;
+  try { sl = ipcRenderer.sendSync('dot:scriptlets'); } catch {}
+  contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost: process.argv.includes('--dot-ghost'), chromeFull: arg('dot-chrome-full'), scriptlets: sl || null }] });
+}
 
 /** Main world, once per frame. Overrides go through `kit` so they look native and never call what the page can patch. */
 function inPage(opts) {
@@ -25,9 +34,10 @@ function inPage(opts) {
   } }.toString);
 
   // ---- the parts, in order. To add one: write `function part(kit, opts)` below, call it here, and pass its data in
-  // opts (built from process.argv above; streaming.pageArgs sets the arguments) ----
+  // opts (built from process.argv above, where streaming.pageArgs sets the arguments, or from the scriptlets IPC) ----
   chromeBrands(kit, opts);
   if (opts.ghost) noDrm(kit);
+  if (opts.scriptlets) scriptlets(kit, opts.scriptlets);
 
   /** navigator.userAgentData: Chromium's two brands become Chrome's three (streaming.brands), full versions Chrome Stable's. */
   function chromeBrands(kit, { chromeFull }) {
@@ -63,5 +73,735 @@ function inPage(opts) {
     kit.method(Navigator.prototype, 'requestMediaKeySystemAccess', { requestMediaKeySystemAccess(keySystem, supportedConfigurations) {
       return kit.apply(kit.reject, kit.Promise, [new kit.DOMException('Unsupported keySystem or supportedConfigurations.', 'NotSupportedError')]);
     } }.requestMediaKeySystemAccess);
+  }
+
+  /**
+   * `##+js(…)` scriptlets (ARCHITECTURE.md 33), written clean-room from uBlock's wiki "Resources Library" (never uBlock's,
+   * AdGuard's or Brave's code). main answers the preload's one sync IPC with this frame's calls as data ({host, calls:
+   * [[name, [args…]]]}): the functions are fixed here, the lists only pick them and pass strings. Every call has its own try.
+   */
+  function scriptlets(kit, { host, calls }) {
+    if (location.hostname !== host || !Array.isArray(calls)) return; // main chose them for this frame's host
+    let K;
+    try { K = makeKit(kit); } catch (e) { return; }
+    const LIB = { 'set-constant': setConstant, 'abort-on-property-read': abortOnPropertyRead,
+       'abort-on-property-write': abortOnPropertyWrite, 'abort-current-script': abortCurrentScript,
+       'abort-on-stack-trace': abortOnStackTrace, 'no-window-open-if': noWindowOpenIf,
+       'no-setTimeout-if': noSetTimeoutIf, 'no-setInterval-if': noSetIntervalIf,
+       'no-requestAnimationFrame-if': noRequestAnimationFrameIf, 'adjust-setTimeout': adjustSetTimeout,
+       'adjust-setInterval': adjustSetInterval, 'addEventListener-defuser': addEventListenerDefuser,
+       'remove-node-text': removeNodeText, 'replace-node-text': replaceNodeText, 'no-fetch-if': noFetchIf,
+       'no-xhr-if': noXhrIf, 'noeval-if': noevalIf, 'noeval': noeval, 'json-prune': jsonPrune,
+       'json-prune-fetch-response': jsonPruneFetchResponse, 'json-prune-xhr-response': jsonPruneXhrResponse,
+       'remove-attr': removeAttr, 'remove-class': removeClass, 'set-attr': setAttr, 'href-sanitizer': hrefSanitizer,
+       'remove-cookie': removeCookie, 'set-cookie': setCookie, 'set-local-storage-item': setLocalStorageItem,
+       'set-session-storage-item': setSessionStorageItem, 'nowebrtc': nowebrtc, 'prevent-innerHTML': preventInnerHTML,
+       'refresh-defuser': refreshDefuser, 'disable-newtab-links': disableNewtabLinks };
+    for (let i = 0; i < calls.length; i++) {
+      const c = calls[i], fn = c && LIB[c[0]];
+      if (typeof fn === 'function' && Array.isArray(c[1])) try { K.apply(fn, null, [K, ...c[1]]); } catch (e) {}
+    }
+
+    // ---- the kit: built once per page, before any scriptlet ----
+    // Every helper, and every scriptlet's code that runs when the page calls a wrapped function, uses natives captured here
+    // (methods uncurried: U.test(re, s) is RegExp.prototype.test as it was), so a page that patches a prototype later cannot
+    // steer or break them.
+    function makeKit(base) {
+      const W = window, D = document, O = Object, Rf = Reflect, apply = Rf.apply, FP = Function.prototype;
+      const uncurry = f => apply(FP.bind, FP.call, [f]);
+      const SP = String.prototype, AP = Array.prototype, RP = RegExp.prototype, odef = Object.defineProperty, oown = uncurry(Object.prototype.hasOwnProperty);
+      // RegExp methods look up exec (and String.replace looks up Symbol.replace) on the regex at call time: pin the natives
+      // on each regex the kit uses, so a page's RegExp.prototype.exec cannot reach it
+      const nExec = RP.exec, nRep = RP[Symbol.replace], nTest = uncurry(RP.test), nExecU = uncurry(RP.exec), nReplace = uncurry(SP.replace);
+      const pin = re => { if (re && typeof re === 'object' && !oown(re, 'exec')) { odef(re, 'exec', { value: nExec }); odef(re, Symbol.replace, { value: nRep }); } return re; };
+      const U = {
+        test: (re, s) => nTest(pin(re), s), exec: (re, s) => nExecU(pin(re), s), replace: (s, p, r) => nReplace(s, pin(p), r), split: uncurry(SP.split),
+        slice: uncurry(SP.slice), indexOf: uncurry(SP.indexOf), includes: uncurry(SP.includes), startsWith: uncurry(SP.startsWith),
+        trim: uncurry(SP.trim), lower: uncurry(SP.toLowerCase), upper: uncurry(SP.toUpperCase), join: uncurry(AP.join), map: uncurry(AP.map),
+        filter: uncurry(AP.filter), some: uncurry(AP.some), every: uncurry(AP.every), push: uncurry(AP.push), splice: uncurry(AP.splice),
+        aslice: uncurry(AP.slice), isArray: Array.isArray, toStr: uncurry(FP.toString), str: String, num: Number,
+        atob: window.atob, decodeURIComponent, encodeURIComponent,
+      };
+      const def = O.defineProperty, desc = O.getOwnPropertyDescriptor, keys = O.keys, proto = O.getPrototypeOf;
+      const hasOwn = uncurry(O.prototype.hasOwnProperty);
+      const Re = W.RegExp, Px = W.Proxy, parse = JSON.parse, stringify = JSON.stringify, rand = Math.random, Rget = Rf.get;
+      const setT = W.setTimeout, on = W.EventTarget && W.EventTarget.prototype.addEventListener;
+      const textGet = W.Node && desc(W.Node.prototype, 'textContent');
+      const cookieD = W.Document && desc(W.Document.prototype, 'cookie');
+      const Resp = W.Response, MO = W.MutationObserver, Err = W.Error, RefErr = W.ReferenceError;
+      const magic = 'dot' + U.slice(rand().toString(36), 2, 10);
+      const K = {
+        W, D, U, apply, def, desc, keys, hasOwn, parse, stringify, Resp, magic, native: base.native,
+        setTimeout: (fn, ms) => apply(setT, W, [fn, ms]),
+        on: (t, type, fn, o) => { try { apply(on, t, [type, fn, o]); } catch (e) {} },
+        // '/body/flags' is a regex; anything else matches as plain text. A bad regex never matches.
+        re(s) {
+          s = U.str(s == null ? '' : s);
+          const m = U.exec(/^\/(.+)\/([dgimsuvy]*)$/, s);
+          try { return m ? new Re(m[1], m[2]) : new Re(U.replace(s, /[.*+?^${}()|[\]\\]/g, '\\$&')); } catch (e) { return /(?!)/; }
+        },
+        test(re, s) { re.lastIndex = 0; return U.test(re, s); },
+        // a needle as a predicate: '' matches everything, a leading '!' inverts
+        match(s) {
+          s = U.str(s == null ? '' : s);
+          if (s === '') return () => true;
+          const not = s[0] === '!', re = K.re(not ? U.slice(s, 1) : s);
+          return x => K.test(re, U.str(x)) !== not;
+        },
+        text(x) {
+          try {
+            if (typeof x === 'function') return U.toStr(x);
+            if (x && typeof x === 'object' && typeof x.handleEvent === 'function') return U.toStr(x.handleEvent);
+            return U.str(x);
+          } catch (e) { return ''; }
+        },
+        nodeText: n => { try { return textGet ? apply(textGet.get, n, []) : n.textContent; } catch (e) { return ''; } },
+        setNodeText: (n, v) => { try { if (textGet) apply(textGet.set, n, [v]); else n.textContent = v; } catch (e) {} },
+        abort() { throw new RefErr(magic); },
+        // replace owner[prop] (a function) by a Proxy around it, registered with the preload's kit so
+        // Function.prototype.toString reads "function open() { [native code] }"
+        wrap(owner, prop, applyFn) {
+          try {
+            const d = desc(owner, prop), f = d ? d.value : owner[prop];
+            if (typeof f !== 'function' || (d && !d.writable && !d.configurable)) return false;
+            const p = base.native(new Px(f, { apply: applyFn }), prop);
+            if (d) def(owner, prop, { ...d, value: p }); else owner[prop] = p;
+            return true;
+          } catch (e) { return false; }
+        },
+        // the descriptor of prop on owner or the nearest prototype that has it
+        find(o, prop) { for (; o; o = proto(o)) { const d = desc(o, prop); if (d) return d; } return undefined; },
+        // an own accessor on owner that runs onGet / onSet first, then behaves as the property did: an own value is kept
+        // here, an own or inherited getter or setter (document.readyState, document.cookie, on* handlers) is called with this
+        trap(owner, prop, onGet, onSet) {
+          const own = desc(owner, prop);
+          if (own && !own.configurable) return;
+          const up = proto(owner), inh = own ? undefined : K.find(up, prop);
+          let v = own && 'value' in own ? own.value : undefined, kept = !!own && 'value' in own;
+          def(owner, prop, { configurable: true, enumerable: (own || inh || { enumerable: true }).enumerable,
+            get() {
+              if (onGet) onGet();
+              if (own && own.get) return apply(own.get, this, []);
+              if (kept) return v;
+              return up ? Rget(up, prop, this) : undefined;
+            },
+            set(x) {
+              if (onSet) onSet(x);
+              if (own && own.set) { apply(own.set, this, [x]); return; }
+              if (own && own.get) return; // a getter alone: the write goes nowhere, as before
+              if (!kept && inh && inh.set) { apply(inh.set, this, [x]); return; }
+              if (!kept && inh && inh.get) return;
+              v = x; kept = true;
+            } });
+        },
+        // run leaf(owner, prop) on the object a dotted chain ends at; a missing link is waited for through a setter
+        chain(path, leaf, owner = W) {
+          if (!path) return;
+          const i = U.indexOf(path, '.');
+          if (i < 0) { leaf(owner, path); return; }
+          const head = U.slice(path, 0, i), rest = U.slice(path, i + 1);
+          let cur;
+          try { cur = owner[head]; } catch (e) { return; }
+          if ((typeof cur === 'object' && cur !== null) || typeof cur === 'function') { K.chain(rest, leaf, cur); return; }
+          if (cur !== undefined && cur !== null) return; // a primitive: the chain can never go on
+          const d = desc(owner, head);
+          if (d ? !d.configurable || !('value' in d) : head in owner) return; // never shadow a getter or a built-in (document.body)
+          let v = cur;
+          try {
+            def(owner, head, { configurable: true, enumerable: true, get: () => v,
+              set: x => { v = x; if ((typeof x === 'object' && x !== null) || typeof x === 'function') K.chain(rest, leaf, x); } });
+          } catch (e) {}
+        },
+        // the value a chain's last property holds now, without running an own getter
+        valueOf(owner, prop) {
+          const d = desc(owner, prop);
+          if (d) return 'value' in d ? d.value : undefined;
+          try { return owner[prop]; } catch (e) { return undefined; }
+        },
+        // the page's stack at this point, with the document's own inline code named inlineScript
+        stack() {
+          let s = '';
+          try { s = U.str(new Err().stack || ''); } catch (e) {}
+          const page = U.split(U.str(W.location.href), '#')[0], out = [], lines = U.split(s, '\n');
+          for (let i = 1; i < lines.length; i++) U.push(out, U.join(U.split(U.trim(lines[i]), page + ':'), 'inlineScript:'));
+          return U.join(out, '\n');
+        },
+        // name, value pairs after the fixed arguments, as an object
+        opts(list) { const o = {}; for (let i = 0; i + 1 < list.length; i += 2) o[U.str(list[i])] = U.str(list[i + 1]); return o; },
+        // runAt: '' / loading / 1 now, interactive / end / 2 at DOMContentLoaded, complete / idle / 3 at load
+        when(at, fn) {
+          const a = U.str(at || '');
+          if (U.test(/^(interactive|end|2)$/, a) && D.readyState === 'loading') return K.on(D, 'DOMContentLoaded', fn, { once: true });
+          if (U.test(/^(complete|idle|3)$/, a) && D.readyState !== 'complete') return K.on(W, 'load', fn, { once: true });
+          fn();
+        },
+        // watch the document for added nodes (and attributes when names are given); returns stop()
+        observe(fn, attrs) {
+          if (!MO) return () => {};
+          const ob = new MO(fn);
+          ob.observe(D, attrs ? { childList: true, subtree: true, attributes: true, attributeFilter: attrs } : { childList: true, subtree: true });
+          return () => ob.disconnect();
+        },
+        // run(): once at its time (asap: now too; complete: at load; else when the document is interactive), again on changes with stay
+        dom(run, toks, attrs) {
+          const t = ' ' + U.trim(U.str(toks || '')) + ' ', safe = () => { try { run(); } catch (e) {} };
+          if (U.includes(t, ' asap ')) safe();
+          K.when(U.includes(t, ' complete ') ? 'complete' : 'interactive', safe);
+          if (!U.includes(t, ' stay ')) return;
+          let queued = false;
+          K.observe(() => { if (!queued) { queued = true; K.setTimeout(() => { queued = false; safe(); }, 0); } }, attrs);
+        },
+        all(sel) { try { return D.querySelectorAll(sel); } catch (e) { return []; } },
+        unquote: s => U.replace(U.str(s == null ? '' : s), /^"(.*)"$/, '$1'),
+        abs(u) { try { return new W.URL(U.str(u), W.location.href).href; } catch (e) { return U.str(u); } },
+        // fetch(input, init) as the plain properties a condition can name
+        fetchProps(input, init) {
+          const p = { url: '', method: 'GET' };
+          if (input && typeof input === 'object' && 'url' in input) {
+            const ks = ['url', 'method', 'mode', 'credentials', 'cache', 'redirect', 'referrer', 'referrerPolicy', 'integrity', 'keepalive'];
+            for (let i = 0; i < ks.length; i++) p[ks[i]] = input[ks[i]];
+          } else p.url = K.abs(input);
+          if (init && typeof init === 'object') { const ks = keys(init); for (let i = 0; i < ks.length; i++) p[ks[i]] = init[ks[i]]; }
+          p.method = U.upper(U.str(p.method || 'GET'));
+          return p;
+        },
+        // space-separated conditions, all must hold: name:value against that property, anything else against the URL
+        conds(spec) {
+          const tests = [], parts = U.filter(U.split(U.str(spec || ''), /\s+/), Boolean);
+          for (let j = 0; j < parts.length; j++) {
+            const part = parts[j], i = U.indexOf(part, ':'), name = i > 0 ? U.slice(part, 0, i) : '';
+            if (U.test(/^(url|method|mode|credentials|cache|redirect|referrer|referrerPolicy|integrity|keepalive|body|headers|priority)$/, name)) {
+              const m = K.match(U.slice(part, i + 1));
+              U.push(tests, p => m(p[name] === undefined ? '' : typeof p[name] === 'object' ? K.text(p[name]) : U.str(p[name])));
+            } else { const m = K.match(part); U.push(tests, p => m(p.url)); }
+          }
+          return p => { for (let i = 0; i < tests.length; i++) if (!tests[i](p)) return false; return true; };
+        },
+        rand(n) { let s = ''; while (s.length < n) s += U.slice(rand().toString(36), 2); return U.slice(s, 0, n); },
+        // a stand-in response body: true (10 random characters), emptyObj, emptyArr, emptyStr, length:min[-max]
+        body(d) {
+          d = U.str(d || '');
+          if (d === 'true') return K.rand(10);
+          if (d === 'emptyObj') return '{}';
+          if (d === 'emptyArr') return '[]';
+          const m = U.exec(/^length:(\d+)(?:-(\d+))?$/, d);
+          if (m) { const lo = Math.min(+m[1], 500000), hi = Math.min(m[2] ? +m[2] : lo, 500000); return K.rand(lo + Math.floor(rand() * Math.max(0, hi - lo + 1))); }
+          return ''; // emptyStr, war:… (no resources in Dot) and anything else
+        },
+        // the keys a path step walks: [] and [-] an array's indexes, * and {-} an object's own keys
+        stepKeys(o, k) {
+          if (k === '[]' || k === '[-]') { const out = []; if (U.isArray(o)) for (let i = 0; i < o.length; i++) U.push(out, i); return out; }
+          return keys(o);
+        },
+        // json paths: a.b.c, [] each array item, * each own property, [-] / {-} drop the item / property the rest of the path is in
+        has(o, parts, at = 0) {
+          if (at >= parts.length) return true;
+          if (!o || typeof o !== 'object') return false;
+          const k = parts[at];
+          if (k === '[]' || k === '*' || k === '[-]' || k === '{-}') { const ks = K.stepKeys(o, k); for (let i = 0; i < ks.length; i++) if (K.has(o[ks[i]], parts, at + 1)) return true; return false; }
+          return hasOwn(o, k) && K.has(o[k], parts, at + 1);
+        },
+        prune(o, parts, at = 0) {
+          if (!o || typeof o !== 'object' || at >= parts.length) return;
+          const k = parts[at], last = at === parts.length - 1;
+          if (k === '[-]') { if (U.isArray(o)) for (let i = o.length - 1; i >= 0; i--) if (K.has(o[i], parts, at + 1)) U.splice(o, i, 1); return; }
+          if (k === '{-}') { const ks = keys(o); for (let i = 0; i < ks.length; i++) if (K.has(o[ks[i]], parts, at + 1)) delete o[ks[i]]; return; }
+          if (k === '[]' || k === '*') { const ks = K.stepKeys(o, k); for (let i = 0; i < ks.length; i++) { if (last) delete o[ks[i]]; else K.prune(o[ks[i]], parts, at + 1); } return; }
+          if (last) { if (hasOwn(o, k)) delete o[k]; return; }
+          K.prune(o[k], parts, at + 1);
+        },
+        // json-prune's three arguments as one function that prunes an object in place (and returns it). need: paths that must
+        // all be there; a /regex/ there only picks what uBlock logs, so it does not gate. stack: must match the call stack.
+        pruner(prune, need, stackNeedle) {
+          const words = s => U.map(U.filter(U.split(U.str(s || ''), /\s+/), Boolean), p => U.split(p, '.'));
+          const paths = words(prune), req = U.test(/^\/.*\/[a-z]*$/, U.str(need || '')) ? [] : words(need);
+          const st = stackNeedle ? K.match(stackNeedle) : null;
+          return o => {
+            try {
+              if (!paths.length || !o || typeof o !== 'object') return o;
+              for (let i = 0; i < req.length; i++) if (!K.has(o, req[i])) return o;
+              if (st && !st(K.stack())) return o;
+              for (let i = 0; i < paths.length; i++) K.prune(o, paths[i]);
+            } catch (e) {}
+            return o;
+          };
+        },
+        getCookie() { try { return cookieD ? apply(cookieD.get, D, []) : D.cookie; } catch (e) { return ''; } },
+        setCookie(c) { try { if (cookieD) apply(cookieD.set, D, [c]); else D.cookie = c; } catch (e) {} },
+        cookieOf(name) {
+          const parts = U.split(K.getCookie(), ';');
+          for (let j = 0; j < parts.length; j++) {
+            const part = parts[j], i = U.indexOf(part, '='), k = U.trim(i < 0 ? part : U.slice(part, 0, i));
+            if (k === name) return i < 0 ? '' : U.trim(U.slice(part, i + 1));
+          }
+          return null;
+        },
+        // the words set-cookie accepts (any case), and set-*-storage-item's as well
+        cookieWords: U.split('accept reject accepted rejected notaccepted allow disallow deny allowed denied approved disapproved checked unchecked dismiss dismissed enable disable enabled disabled essential nonessential forbidden forever hide hidden necessary required ok on off true t false f yes y no n all none functional granted done decline declined closed next mandatory disagree agree', ' '),
+        smallInt: (s, lo) => U.test(/^-?\d+$/, s) && +s >= lo && +s <= 32767,
+        // set-*-storage-item: one key (or every key a /regex/ matches, for $remove$)
+        storage(kind, key, value) {
+          let st;
+          try { st = W[kind]; } catch (e) { return; }
+          if (!st) return;
+          key = K.unquote(key);
+          if (!key) return;
+          const v = U.str(value == null ? '' : value);
+          if (v === '$remove$') {
+            if (U.test(/^\/.+\/[a-z]*$/, key)) { const re = K.re(key), ks = keys(st); for (let i = 0; i < ks.length; i++) if (K.test(re, ks[i])) st.removeItem(ks[i]); }
+            else st.removeItem(key);
+            return;
+          }
+          let out = null;
+          if (v === '' || v === "''" || v === '""' || v === 'emptyStr') out = '';
+          else if (v === '{}' || v === 'emptyObj') out = '{}';
+          else if (v === '[]' || v === 'emptyArr') out = '[]';
+          else if (K.smallInt(v, -32767) || v === 'undefined' || v === 'null' || U.includes(K.cookieWords, U.lower(v))) out = v;
+          if (out === null) return;
+          try { st.setItem(key, out); } catch (e) {} // a full storage: left as it is
+        },
+        // the timer defusers: needle against the callback's source, delay exact, a-b, a-, -b (either may start with '!')
+        timerIf(name, needle, delay) {
+          needle = U.str(needle == null ? '' : needle); delay = U.str(delay == null ? '' : delay);
+          if (needle === '' && delay === '') return; // no arguments: uBlock only logs
+          const m = K.match(needle);
+          let dm = () => true;
+          if (delay !== '') {
+            const not = delay[0] === '!', d = not ? U.slice(delay, 1) : delay, r = U.exec(/^(\d*)-(\d*)$/, d);
+            const lo = r ? (r[1] === '' ? -Infinity : +r[1]) : +d, hi = r ? (r[2] === '' ? Infinity : +r[2]) : +d;
+            dm = x => { const n = U.num(x) || 0; return (n >= lo && n <= hi) !== not; };
+          }
+          K.wrap(W, name, (t, self, a) => {
+            if (m(K.text(a[0])) && dm(a[1])) { a = U.aslice(a); a[0] = function () {}; }
+            return apply(t, self, a);
+          });
+        },
+        // adjust-*: matching delays (default 1000, * any) times boost (default 0.05, kept within 1/50…50)
+        adjust(name, needle, delay, boost) {
+          const m = K.match(needle), want = delay === '*' ? null : (delay ? parseInt(delay, 10) : 1000);
+          let b = parseFloat(boost);
+          if (!isFinite(b)) b = 0.05;
+          b = Math.min(50, Math.max(0.02, b));
+          K.wrap(W, name, (t, self, a) => {
+            if (m(K.text(a[0])) && (want === null || (U.num(a[1]) || 0) === want)) { a = U.aslice(a); a[1] = (U.num(a[1]) || 0) * b; }
+            return apply(t, self, a);
+          });
+        },
+        // remove-node-text / replace-node-text: nodes named name (script, #text, …) whose text matches, as they are added.
+        // They stop when the document is interactive (DOMContentLoaded), as the wiki says; stay, 1 keeps them; quitAfter, ms
+        // stops them that long after load.
+        nodeEdit(name, needle, edit, toks) {
+          if (!name || !needle) return;
+          const want = U.lower(U.str(name)), re = K.re(needle), o = K.opts(toks);
+          const inc = o.includes || o.condition ? K.match(o.includes || o.condition) : null, exc = o.excludes ? K.match(o.excludes) : null;
+          let left = parseInt(o.sedCount, 10) || 0, stop = () => {};
+          const handle = n => {
+            if (!n || U.lower(U.str(n.nodeName)) !== want) return;
+            const s = K.nodeText(n);
+            if (!K.test(re, s) || (inc && !inc(s)) || (exc && exc(s))) return;
+            const next = edit(s, re);
+            if (next === s) return;
+            K.setNodeText(n, next);
+            if (left && --left === 0) stop();
+          };
+          if (want[0] !== '#') { const ns = K.all(want); for (let i = 0; i < ns.length; i++) handle(ns[i]); }
+          stop = K.observe(recs => {
+            for (let i = 0; i < recs.length; i++) {
+              const r = recs[i], added = r.addedNodes || [];
+              handle(r.target);
+              for (let j = 0; j < added.length; j++) { const n = added[j]; handle(n); if (n.nodeType === 3) handle(n.parentNode); }
+            }
+          });
+          if (o.stay === '1') return;
+          const q = parseInt(o.quitAfter, 10);
+          if (q > 0) K.when('complete', () => K.setTimeout(stop, q));
+          else K.when('interactive', () => stop());
+        },
+      };
+      K.on(W, 'error', e => { if (e && typeof e.message === 'string' && U.includes(e.message, magic)) e.preventDefault(); }, true);
+      return K;
+    }
+
+    // ---- the scriptlets: (K, ...the filter's arguments as strings) ----
+
+    function setConstant(K, path, raw, ...rest) {
+      const U = K.U, r = U.str(raw == null ? '' : raw);
+      const T = { undefined: [undefined], false: [false], true: [true], null: [null], '': [''], "''": [''], '""': [''], emptyStr: [''],
+        '[]': [[]], emptyArr: [[]], '{}': [{}], emptyObj: [{}],
+        noopFunc: [function () {}], trueFunc: [function () { return true; }], falseFunc: [function () { return false; }],
+        throwFunc: [function () { throw new Error(K.magic); }] };
+      let v;
+      if (K.hasOwn(T, r)) v = T[r][0];
+      else if (K.smallInt(r, -32767)) v = +r;
+      else return; // anything else is not a value set-constant takes
+      const o = rest.length % 2 ? { runAt: rest[0], ...K.opts(U.aslice(rest, 1)) } : K.opts(rest);
+      const as = U.lower(U.replace(U.str(o.as || ''), /^as/i, ''));
+      if (as === 'function') { const x = v; v = function () { return x; }; }
+      else if (as === 'callback') { const x = v; v = function () { return function () { return x; }; }; }
+      else if (as === 'resolved') v = Promise.resolve(v);
+      else if (as === 'rejected') { v = Promise.reject(v); v.catch(() => {}); }
+      K.when(o.runAt, () => K.chain(path, (owner, prop) => {
+        const d = K.desc(owner, prop);
+        if (d && !d.configurable) return;
+        const cur = K.valueOf(owner, prop);
+        // only a value of the same kind replaces a defined one (a number never becomes a function)
+        if (cur !== undefined && cur !== null && v !== undefined && v !== null && typeof cur !== typeof v) return;
+        K.def(owner, prop, { configurable: true, enumerable: d ? d.enumerable : true, get: () => v, set: () => {} });
+      }));
+    }
+
+    // reading throws; writes are ignored (the wiki's words)
+    function abortOnPropertyRead(K, path) {
+      K.chain(path, (owner, prop) => {
+        const d = K.desc(owner, prop);
+        if (d && !d.configurable) return;
+        K.def(owner, prop, { configurable: true, enumerable: d ? d.enumerable : true, get: () => K.abort(), set: () => {} });
+      });
+    }
+
+    // writing throws; reading still gives the live value (an inherited getter is called, not snapshotted)
+    function abortOnPropertyWrite(K, path) {
+      K.chain(path, (owner, prop) => K.trap(owner, prop, null, () => K.abort()));
+    }
+
+    // context: matched against the decoded value of a data: src ("data:…" plus its decoded content), so /^data:/ picks
+    // data: scripts; needle against the script's content (a data: script's decoded content)
+    function abortCurrentScript(K, path, needle, context) {
+      const U = K.U, m = K.match(needle), ctx = context ? K.match(context) : null, D = K.D;
+      const check = () => {
+        const s = D.currentScript;
+        if (!s || U.lower(U.str(s.nodeName)) !== 'script') return;
+        let text;
+        const src = s.getAttribute('src');
+        if (src) {
+          if (!U.test(/^data:/i, src)) return; // an external file is not the current inline script
+          const i = U.indexOf(src, ','), head = U.slice(src, 0, i + 1);
+          try { text = U.test(/;base64,$/i, head) ? U.atob(U.slice(src, i + 1)) : U.decodeURIComponent(U.slice(src, i + 1)); } catch (e) { return; }
+          if (ctx && !ctx(head + text)) return;
+        } else {
+          if (ctx) return;
+          text = K.nodeText(s);
+        }
+        if (m(text)) K.abort();
+      };
+      K.chain(path, (owner, prop) => K.trap(owner, prop, check, check));
+    }
+
+    function abortOnStackTrace(K, path, needle) {
+      if (!needle) return; // without a needle uBlock only logs
+      const m = K.match(needle), check = () => { if (m(K.stack())) K.abort(); };
+      K.chain(path, (owner, prop) => K.trap(owner, prop, check, check));
+    }
+
+    // needle against all of window.open's arguments joined by spaces (the wiki: "all the arguments are joined as a single
+    // space-separated string"), so `nowoif, _blank` matches the target
+    function noWindowOpenIf(K, needle, delay, decoy) {
+      if (needle === 'debug') return; // uBlock's debug mode prevents nothing
+      const U = K.U, m = K.match(needle), D = K.D;
+      K.wrap(K.W, 'open', (t, self, a) => {
+        const words = [];
+        for (let i = 0; i < a.length; i++) U.push(words, K.text(a[i]));
+        if (!m(U.join(words, ' '))) return K.apply(t, self, a);
+        const s = parseFloat(delay);
+        if (!(s > 0)) return null;
+        // a decoy for a page that checks its pop-up opened: a hidden frame (an object with obj), whose window is returned and
+        // goes away after delay seconds; blank loads about:blank instead of the URL
+        const url = decoy === 'blank' ? 'about:blank' : K.abs(a[0] || 'about:blank');
+        if (!U.test(/^(https?:|about:blank$)/, url)) return null;
+        const el = D.createElement(decoy === 'obj' ? 'object' : 'iframe');
+        if (decoy === 'obj') el.data = url; else el.src = url;
+        el.style.cssText = 'display:block!important;position:absolute!important;left:-4096px!important;top:-4096px!important;width:1px!important;height:1px!important';
+        (D.body || D.documentElement).appendChild(el);
+        K.setTimeout(() => el.remove(), s * 1000);
+        return el.contentWindow || null;
+      });
+    }
+
+    function noSetTimeoutIf(K, needle, delay) { K.timerIf('setTimeout', needle, delay); }
+    function noSetIntervalIf(K, needle, delay) { K.timerIf('setInterval', needle, delay); }
+    function noRequestAnimationFrameIf(K, needle) { K.timerIf('requestAnimationFrame', needle, ''); }
+    function adjustSetTimeout(K, needle, delay, boost) { K.adjust('setTimeout', needle, delay, boost); }
+    function adjustSetInterval(K, needle, delay, boost) { K.adjust('setInterval', needle, delay, boost); }
+
+    function addEventListenerDefuser(K, type, needle, ...toks) {
+      const U = K.U;
+      type = U.str(type == null ? '' : type); needle = U.str(needle == null ? '' : needle);
+      if (type === '' && needle === '') return; // no arguments: uBlock only logs
+      const mt = K.match(type), mh = K.match(needle), o = K.opts(toks), els = o.elements, W = K.W, D = K.D;
+      const matches = W.Element && W.Element.prototype.matches;
+      const mine = self => {
+        if (!els) return true;
+        if (els === 'window') return self === W;
+        if (els === 'document') return self === D;
+        try { return !!self && !!matches && K.apply(matches, self, [els]); } catch (e) { return false; }
+      };
+      K.when(o.runAt, () => K.wrap(W.EventTarget.prototype, 'addEventListener', (t, self, a) => {
+        if (mine(self) && mt(U.str(a[0])) && mh(K.text(a[1]))) return undefined;
+        return K.apply(t, self, a);
+      }));
+    }
+
+    function removeNodeText(K, name, needle, ...toks) { K.nodeEdit(name, needle, () => '', toks); }
+
+    // trusted: a code-execution primitive (it rewrites inline scripts), so only the uBlock lists may use it (worker.js and
+    // blocker.scriptletsFor keep it from any other list)
+    function replaceNodeText(K, name, pattern, replacement, ...toks) {
+      const U = K.U, by = U.str(replacement == null ? '' : replacement);
+      K.nodeEdit(name, pattern, (s, re) => { re.lastIndex = 0; return U.replace(s, re, by); }, toks);
+    }
+
+    function noFetchIf(K, conds, directive, extra) {
+      if (!conds) return; // no arguments: uBlock only logs
+      const test = K.conds(conds), W = K.W;
+      let x = {};
+      try { const j = K.parse(extra || '{}'); if (j && typeof j === 'object') x = j; } catch (e) {}
+      K.wrap(W, 'fetch', (t, self, a) => {
+        let p;
+        try { p = K.fetchProps(a[0], a[1]); } catch (e) { return K.apply(t, self, a); }
+        if (!test(p)) return K.apply(t, self, a);
+        const r = new K.Resp(K.body(directive), { status: 200, statusText: typeof x.statusText === 'string' ? x.statusText : 'OK' });
+        try {
+          K.def(r, 'url', { value: p.url });
+          if (typeof x.type === 'string') K.def(r, 'type', { value: x.type });
+          if (typeof x.ok === 'boolean') K.def(r, 'ok', { value: x.ok });
+        } catch (e) {}
+        return Promise.resolve(r);
+      });
+    }
+
+    function noXhrIf(K, conds, directive) {
+      if (!conds) return;
+      const U = K.U, test = K.conds(conds), W = K.W, X = W.XMLHttpRequest;
+      if (!X) return;
+      const hit = new WeakMap(), Ev = W.Event, PEv = W.ProgressEvent || W.Event, dispatch = W.EventTarget.prototype.dispatchEvent;
+      K.wrap(X.prototype, 'open', (t, self, a) => {
+        try { const p = { method: U.upper(U.str(a[0] || 'GET')), url: K.abs(a[1]) }; if (test(p)) hit.set(self, p); else hit.delete(self); } catch (e) {}
+        return K.apply(t, self, a);
+      });
+      K.wrap(X.prototype, 'send', (t, self, a) => {
+        const p = hit.get(self);
+        if (!p) return K.apply(t, self, a);
+        const body = K.body(directive), type = self.responseType;
+        let response = body;
+        if (type === 'json') { try { response = K.parse(body); } catch (e) { response = null; } }
+        else if (type === 'arraybuffer') response = new ArrayBuffer(0);
+        else if (type === 'blob') response = new W.Blob([body]);
+        else if (type === 'document') response = null;
+        const v = { readyState: 4, status: 200, statusText: 'OK', response, responseURL: p.url };
+        if (type === '' || type === 'text') v.responseText = body;
+        const ks = K.keys(v);
+        for (let i = 0; i < ks.length; i++) K.def(self, ks[i], { configurable: true, value: v[ks[i]] });
+        K.setTimeout(() => {
+          const evs = ['readystatechange', 'load', 'loadend'];
+          for (let i = 0; i < evs.length; i++) try { K.apply(dispatch, self, [i ? new PEv(evs[i]) : new Ev(evs[i])]); } catch (e) {}
+        }, 1);
+        return undefined;
+      });
+    }
+
+    function noevalIf(K, needle) {
+      if (!needle) return;
+      const m = K.match(needle);
+      K.wrap(K.W, 'eval', (t, self, a) => (m(K.text(a[0])) ? undefined : K.apply(t, self, a)));
+    }
+
+    function noeval(K) { K.wrap(K.W, 'eval', () => undefined); }
+
+    function jsonPrune(K, prune, need, stack) {
+      if (!prune) return; // no arguments: uBlock only logs
+      const fix = K.pruner(prune, need, stack), R = K.W.Response, then = Promise.prototype.then;
+      K.wrap(JSON, 'parse', (t, self, a) => fix(K.apply(t, self, a)));
+      if (R) K.wrap(R.prototype, 'json', (t, self, a) => K.apply(then, K.apply(t, self, a), [fix]));
+    }
+
+    function jsonPruneFetchResponse(K, prune, need, ...toks) {
+      if (!prune) return;
+      const o = K.opts(toks), test = o.propsToMatch ? K.conds(o.propsToMatch) : () => true;
+      const fix = K.pruner(prune, need, o.stackToMatch), then = Promise.prototype.then, R = K.W.Response.prototype;
+      const clone = R.clone, text = R.text;
+      K.wrap(K.W, 'fetch', (t, self, a) => {
+        const out = K.apply(t, self, a);
+        let p;
+        try { p = K.fetchProps(a[0], a[1]); } catch (e) { return out; }
+        if (!test(p)) return out;
+        return K.apply(then, out, [res => K.apply(then, K.apply(text, K.apply(clone, res, []), []), [txt => {
+          let j;
+          try { j = K.parse(txt); } catch (e) { return res; }
+          if (!j || typeof j !== 'object') return res;
+          const r = new K.Resp(K.stringify(fix(j)), { status: res.status, statusText: res.statusText, headers: res.headers });
+          try { K.def(r, 'url', { value: res.url }); K.def(r, 'type', { value: res.type }); K.def(r, 'redirected', { value: res.redirected }); } catch (e) {}
+          return r;
+        }, () => res])]);
+      });
+    }
+
+    function jsonPruneXhrResponse(K, prune, need, ...toks) {
+      if (!prune) return;
+      const U = K.U, X = K.W.XMLHttpRequest;
+      if (!X) return;
+      const o = K.opts(toks), test = o.propsToMatch ? K.conds(o.propsToMatch) : () => true;
+      const fix = K.pruner(prune, need, o.stackToMatch), P = X.prototype;
+      const rs = K.desc(P, 'response'), rt = K.desc(P, 'responseText'), ready = K.desc(P, 'readyState'), rtype = K.desc(P, 'responseType');
+      if (!rs || !rt || !ready) return;
+      const done = new WeakMap();
+      const read = self => {
+        if (K.apply(ready.get, self, []) !== 4) return null;
+        let c = done.get(self);
+        if (c) return c;
+        const type = rtype ? K.apply(rtype.get, self, []) : self.responseType, raw = K.apply(rs.get, self, []);
+        c = { response: raw, responseText: type === '' || type === 'text' ? K.apply(rt.get, self, []) : undefined };
+        try {
+          if (type === 'json' && raw && typeof raw === 'object') fix(raw);
+          else if (type === '' || type === 'text') { const j = K.parse(c.responseText); if (j && typeof j === 'object') c.response = c.responseText = K.stringify(fix(j)); }
+        } catch (e) {}
+        done.set(self, c);
+        return c;
+      };
+      K.wrap(P, 'open', (t, self, a) => {
+        try {
+          if (test({ method: U.upper(U.str(a[0] || 'GET')), url: K.abs(a[1]) })) {
+            K.def(self, 'response', { configurable: true, get() { const c = read(self); return c ? c.response : K.apply(rs.get, self, []); } });
+            K.def(self, 'responseText', { configurable: true, get() { const c = read(self); return c ? c.responseText : K.apply(rt.get, self, []); } });
+          }
+        } catch (e) {}
+        return K.apply(t, self, a);
+      });
+    }
+
+    function removeAttr(K, attrs, selector, toks) {
+      const U = K.U, names = U.filter(U.map(U.split(U.str(attrs || ''), '|'), s => U.trim(s)), Boolean);
+      if (!names.length) return;
+      const sel = selector || U.join(U.map(names, n => `[${CSS.escape(n)}]`), ',');
+      K.dom(() => { const els = K.all(sel); for (let i = 0; i < els.length; i++) for (let j = 0; j < names.length; j++) els[i].removeAttribute(names[j]); }, toks, names);
+    }
+
+    function removeClass(K, classes, selector, toks) {
+      const U = K.U, names = U.filter(U.map(U.split(U.str(classes || ''), '|'), s => U.trim(s)), Boolean);
+      if (!names.length) return;
+      const sel = selector || U.join(U.map(names, n => `.${CSS.escape(n)}`), ',');
+      K.dom(() => { const els = K.all(sel); for (let i = 0; i < els.length; i++) for (let j = 0; j < names.length; j++) els[i].classList.remove(names[j]); }, toks, ['class']);
+    }
+
+    function setAttr(K, selector, attr, value) {
+      const U = K.U, v = U.str(value == null ? '' : value);
+      attr = U.str(attr || '');
+      // never an event handler (that would be code) and only the documented values
+      if (!selector || !attr || U.test(/^on/i, attr) || !U.test(/^[A-Za-z_:][-\w:.]*$/, attr)) return;
+      const copy = U.exec(/^\[([-\w:.]+)\]$/, v);
+      if (!copy && !(v === '' || v === 'true' || v === 'false' || K.smallInt(v, 0))) return;
+      K.dom(() => {
+        const els = K.all(selector);
+        for (let i = 0; i < els.length; i++) {
+          const el = els[i], next = copy ? el.getAttribute(copy[1]) : v;
+          if (next !== null && el.getAttribute(attr) !== next) el.setAttribute(attr, next);
+        }
+      }, 'stay', [attr]);
+    }
+
+    function hrefSanitizer(K, selector, source) {
+      if (!selector) return;
+      const U = K.U, src = U.str(source || '');
+      const pick = a => {
+        if (src === '' || src === 'text') return U.trim(K.nodeText(a));
+        const at = U.exec(/^\[([-\w:.]+)\]$/, src);
+        if (at) return a.getAttribute(at[1]);
+        if (src[0] === '?') {
+          let u = a.href;
+          const qs = U.split(U.slice(src, 1), '?');
+          for (let i = 0; i < qs.length; i++) { try { u = new K.W.URL(u).searchParams.get(qs[i]); } catch (e) { return null; } if (!u) return null; }
+          return u;
+        }
+        return null;
+      };
+      K.dom(() => {
+        const els = K.all(selector);
+        for (let i = 0; i < els.length; i++) {
+          const a = els[i];
+          if (U.lower(U.str(a.nodeName)) !== 'a' || !a.hasAttribute('href')) continue;
+          const v = pick(a);
+          let ok = false;
+          try { ok = !!v && U.test(/^https?:$/, new K.W.URL(v).protocol); } catch (e) {}
+          if (ok && a.getAttribute('href') !== v) a.setAttribute('href', v);
+        }
+      }, 'stay', ['href']);
+    }
+
+    function removeCookie(K, needle, ...toks) {
+      const U = K.U, m = K.match(needle), o = K.opts(toks), host = K.W.location.hostname;
+      const doms = ['', host, '.' + host];
+      if (U.startsWith(host, 'www.')) U.push(doms, U.slice(host, 4), U.slice(host, 3));
+      const kill = () => {
+        const parts = U.split(K.getCookie(), ';');
+        for (let j = 0; j < parts.length; j++) {
+          const part = parts[j], i = U.indexOf(part, '='), name = U.trim(i < 0 ? part : U.slice(part, 0, i));
+          if (!name || !m(name)) continue;
+          for (let d = 0; d < doms.length; d++) { K.setCookie(`${name}=; Max-Age=0; path=/${doms[d] ? '; domain=' + doms[d] : ''}`); K.setCookie(`${name}=; Max-Age=0${doms[d] ? '; domain=' + doms[d] : ''}`); }
+        }
+      };
+      K.on(K.W, 'beforeunload', kill);
+      if (!o.when) { kill(); return; }
+      const evs = U.filter(U.split(o.when, /\s+/), Boolean);
+      for (let i = 0; i < evs.length; i++) K.on(K.W, evs[i], () => K.setTimeout(kill, 500), { passive: true, capture: true });
+    }
+
+    function setCookie(K, name, value, path, ...toks) {
+      const U = K.U, v = U.str(value == null ? '' : value);
+      name = K.unquote(name);
+      if (!name || U.test(/[;=\s]/, name)) return;
+      if (!(K.smallInt(v, -32767) || U.includes(K.cookieWords, U.lower(v)))) return;
+      const o = K.opts(toks), before = K.cookieOf(encodeURIComponent(name));
+      if (before !== null && o.dontOverwrite === '1') return;
+      let c = `${encodeURIComponent(name)}=${encodeURIComponent(v)}`;
+      if (path !== 'none') c += `; path=${path || '/'}`;
+      if (U.test(/^__(Secure|Host)-/, name)) c += '; Secure';
+      K.setCookie(c);
+      // reload only when the cookie is new and really took, so a refused cookie cannot loop
+      if (o.reload === '1' && before !== encodeURIComponent(v) && K.cookieOf(encodeURIComponent(name)) === encodeURIComponent(v)) K.W.location.reload();
+    }
+
+    function setLocalStorageItem(K, key, value) { K.storage('localStorage', key, value); }
+    function setSessionStorageItem(K, key, value) { K.storage('sessionStorage', key, value); }
+
+    function nowebrtc(K) {
+      const W = K.W;
+      const Fake = function RTCPeerConnection() {};
+      const none = () => {}, later = () => Promise.resolve();
+      Fake.prototype = { close: none, createDataChannel: () => ({ close: none, send: none, addEventListener: none, removeEventListener: none }),
+        createOffer: later, createAnswer: later, setLocalDescription: later, setRemoteDescription: later, addIceCandidate: later,
+        getStats: later, addEventListener: none, removeEventListener: none, dispatchEvent: () => false, addTrack: none, getSenders: () => [] };
+      const names = ['RTCPeerConnection', 'webkitRTCPeerConnection'];
+      for (let i = 0; i < names.length; i++) {
+        const n = names[i];
+        if (!(n in W)) continue;
+        try { const d = K.desc(W, n); K.def(W, n, { configurable: true, writable: d ? !!d.writable : true, enumerable: d ? d.enumerable : false, value: Fake }); } catch (e) {}
+      }
+    }
+
+    function preventInnerHTML(K, selector, needle) {
+      const E = K.W.Element, d = E && K.desc(E.prototype, 'innerHTML');
+      if (!d || !d.set) return;
+      const m = K.match(needle), matches = E.prototype.matches;
+      K.def(E.prototype, 'innerHTML', { ...d, set: K.native(new Proxy(d.set, { apply(t, self, a) {
+        try { if ((!selector || K.apply(matches, self, [selector])) && m(K.U.str(a[0]))) return undefined; } catch (e) {}
+        return K.apply(t, self, a);
+      } }), 'set innerHTML') });
+    }
+
+    function refreshDefuser(K, seconds) {
+      K.when('interactive', () => {
+        let s = parseFloat(seconds);
+        if (!(s >= 0)) { const meta = K.D.querySelector('meta[http-equiv="refresh" i]'); s = meta ? parseFloat(meta.getAttribute('content')) : NaN; }
+        if (s >= 0) K.setTimeout(() => K.W.stop(), Math.max(0, s * 1000 - 100)); // just before the refresh fires
+      });
+    }
+
+    function disableNewtabLinks(K) {
+      const closest = K.W.Element && K.W.Element.prototype.closest;
+      K.on(K.D, 'click', e => {
+        let a = null;
+        try { a = e.target && closest ? K.apply(closest, e.target, ['a[target]']) : null; } catch (err) {}
+        if (a && !K.U.test(/^_(self|top|parent)$/i, a.getAttribute('target') || '')) e.preventDefault();
+      }, true);
+    }
   }
 }

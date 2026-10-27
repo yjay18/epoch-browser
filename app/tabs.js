@@ -444,7 +444,8 @@ function createManager(o) {
     t.closed.catch(() => {});
     // pass D1 (25.2): picture in picture and the blocker's cosmetic filtering watch every tab's page (they add their own listeners)
     require('./safe-browsing').markAgent(wc, !!t.gate);
-    if (opts.onWebContents) { try { opts.onWebContents(t.id, wc); } catch (e) { process.stderr.write(`tab hook failed: ${e.message}\n`); } }
+    // a hook may return a disposer (blocker.watch): detach() calls it when the page goes back to being a ghost
+    if (opts.onWebContents) { try { const off = opts.onWebContents(t.id, wc); t.unhook = typeof off === 'function' ? off : null; } catch (e) { process.stderr.write(`tab hook failed: ${e.message}\n`); } }
   }
 
   /**
@@ -567,6 +568,7 @@ function createManager(o) {
     if (lastWeb.get(t.space) === id) lastWeb.delete(t.space);
     for (const [ev, fn] of t.listeners || []) wc.removeListener(ev, fn);
     t.listeners = [];
+    if (t.unhook) { try { t.unhook(); } catch {} t.unhook = null; } // the blocker's cosmetic and scriptlet listeners too
     t.gate = null;
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     t.view.setVisible(false);
@@ -1479,15 +1481,16 @@ if (require.main === module) {
   A.dispose();
   assert.deepStrictEqual(module.exports.list().tabs, []); assert.throws(() => module.exports.create(), e => e.code === 'no-window');
   // pass D1 hooks (25.2): onWebContents for every tab, onDeactivate when a tab stops showing, setMeta, blockingOf
-  const wired = [], gone = [];
+  const wired = [], gone = [], unhooked = [];
   const C = createManager({ ...base, profile: { id: 'cccccccc', name: 'c' }, spaces: mkSpaces(['home'], 'c-'), onChange() {},
-    onWebContents: id => wired.push(id), onDeactivate: id => gone.push(id), blockingOf: url => !url.includes('excepted') });
+    onWebContents: id => { wired.push(id); return () => unhooked.push(id); }, onDeactivate: id => gone.push(id), blockingOf: url => !url.includes('excepted') });
   const c1 = C.create({ url: 'https://a.example/' }), c2 = C.create({ url: 'https://excepted.example/' });
   assert.deepStrictEqual([wired, gone], [[c1, c2], [c1]], 'the first tab stopped showing when the second opened');
   C.activate(c2); assert.deepStrictEqual(gone, [c1], 'activating the shown tab again hides nothing');
   assert.ok(C.setMeta(c2, { video: true, pip: 'yes', junk: 1 }) && !C.setMeta(999, { video: true }));
   const st = id => C.list().tabs.find(t => t.id === id);
   assert.deepStrictEqual([st(c2).video, st(c2).pip, st(c2).junk, st(c2).blocking, st(c1).blocking], [true, undefined, undefined, false, true]);
+  assert.ok(C.detach(c1) && JSON.stringify(unhooked) === JSON.stringify([c1]), 'detach (a hand-back) calls the hook\'s disposer');
   C.dispose();
 
   // ---- split view (pass D1, 25.5): panes and gap, focus, show/hide with onDeactivate, ratio, drag, swap, close, restore
