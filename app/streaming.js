@@ -13,8 +13,17 @@ const URLS = ['http://*/*', 'https://*/*'];
 const GREASE_CHARS = [' ', '(', ':', '-', '.', '/', ')', ';', '=', '?', '_'], GREASE_VERSIONS = ['8', '99', '24'];
 const ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
 const MAX_OPT_IN = 2000; // origins that asked for the full version list, per session
+const NO_DRM = 'encrypted-media=()'; // a ghost's top document and every frame under it: no EME (frames cannot re-allow it)
 
-/** Google Chrome's brand list for Chromium `version` ('156.0.8077.0'); full: full versions (Sec-CH-UA-Full-Version-List). */
+/** The full version Dot reports: Chrome Stable's for this major (package.json chromeStable, beside the castLabs tag:
+ * castLabs' 45 alpha is the pre-branch 156.0.8077.0), else Chromium's own when the majors differ (update it then). */
+const chromeFull = (chromium = process.versions.chrome, stable = require('./package.json').chromeStable) =>
+  (parseInt(stable, 10) === parseInt(chromium, 10) ? stable : chromium);
+const CHROME_FULL = chromeFull();
+/** additionalArguments for a web view: the page preload cannot read files, so it gets the full version (and a ghost's flag) here. */
+const pageArgs = (ghost = false) => [`--dot-chrome-full=${CHROME_FULL}`, ...(ghost ? ['--dot-ghost'] : [])];
+
+/** Google Chrome's brand list for Chrome `version` ('156.0.8078.48'); full: full versions (Sec-CH-UA-Full-Version-List). */
 function brands(version, full = false) {
   const major = parseInt(version, 10), v = full ? version : String(major), gv = GREASE_VERSIONS[major % 3];
   const out = [], o = ORDERS[major % 6];
@@ -28,7 +37,7 @@ const header = list => list.map(b => `"${b.brand}";v="${b.version}"`).join(', ')
 const PLATFORM = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }[process.platform] || 'Unknown';
 
 /** requestHeaders with Chrome's hints for url (unchanged when Chrome would send none); full: the origin opted in. */
-function withHints(url, requestHeaders, full, version = process.versions.chrome) {
+function withHints(url, requestHeaders, full, version = CHROME_FULL) {
   if (!askableOrigin(url)) return requestHeaders;
   const h = {};
   for (const [k, v] of Object.entries(requestHeaders || {})) if (!/^sec-ch-ua(-mobile|-platform|-full-version-list)?$/i.test(k)) h[k] = v;
@@ -45,23 +54,42 @@ function asksFull(responseHeaders) {
   return /(^|,)\s*sec-ch-ua-full-version-list\s*(,|$)/i.test(v);
 }
 
-/** One web session: the hints on its requests, the page preload. Spaces (normal and incognito) and isolated ghosts. */
+/** responseHeaders plus Permissions-Policy encrypted-media=() (last, so it wins over the page's own directive). */
+function withoutDrm(responseHeaders) {
+  const h = {}, pp = [];
+  for (const [k, v] of Object.entries(responseHeaders || {})) { if (k.toLowerCase() === 'permissions-policy') pp.push(...v); else h[k] = v; }
+  h['Permissions-Policy'] = [[...pp, NO_DRM].join(', ')];
+  return h;
+}
+
+const isGhost = wc => { try { return !!wc && !wc.isDestroyed() && !!require('./ghost').ownerOf(wc); } catch { return false; } };
+const topOf = wc => { try { return wc && !wc.isDestroyed() ? askableOrigin(wc.getURL()) : null; } catch { return null; } };
+// shortcut: the opt-in is per origin per session in memory and first-party only (no Permissions-Policy delegation to
+// third parties; Chrome keeps it on disk); upgrade if a site needs either
+const optIns = new WeakMap(); // session -> Set of origins whose top-level response sent Accept-CH: Sec-CH-UA-Full-Version-List
+const optedIn = ses => optIns.get(ses) || optIns.set(ses, new Set()).get(ses);
+/** privacy:clear (cookies and site data): the session's opt-ins go with them. */
+const forget = ses => { optIns.delete(ses); };
+
+/** One web session: the hints on its requests, no DRM in its ghosts, the page preload. Spaces (normal and incognito) and isolated ghosts. */
 function hook(ses) {
-  // shortcut: the opt-in is per origin in memory (Chrome keeps it on disk and scopes it per top frame); good enough for
-  // the sites that ask, upgrade if one needs it across restarts
-  const optIn = new Set();
-  ses.webRequest.onHeadersReceived({ urls: URLS }, (d, cb) => {
-    if (d.resourceType === 'mainFrame' && asksFull(d.responseHeaders)) { const o = askableOrigin(d.url); if (o && optIn.size < MAX_OPT_IN) optIn.add(o); }
-    cb({});
+  ses.webRequest.onHeadersReceived({ urls: URLS, types: ['mainFrame'] }, (d, cb) => {
+    const o = askableOrigin(d.url), set = optedIn(ses);
+    if (o && asksFull(d.responseHeaders) && set.size < MAX_OPT_IN) set.add(o);
+    // the preload refuses EME in every frame it runs in; this covers the about:blank and srcdoc frames it never reaches
+    cb(isGhost(d.webContents) ? { responseHeaders: withoutDrm(d.responseHeaders) } : {});
   });
-  ses.webRequest.onBeforeSendHeaders({ urls: URLS }, (d, cb) => cb({ requestHeaders: withHints(d.url, d.requestHeaders, optIn.has(askableOrigin(d.url))) }));
+  ses.webRequest.onBeforeSendHeaders({ urls: URLS }, (d, cb) => {
+    const o = askableOrigin(d.url), top = d.resourceType === 'mainFrame' ? o : topOf(d.webContents);
+    cb({ requestHeaders: withHints(d.url, d.requestHeaders, !!o && o === top && optedIn(ses).has(o)) });
+  });
   if (!ses.getPreloadScripts().some(s => s.id === 'dot-page')) ses.registerPreloadScript({ type: 'frame', id: 'dot-page', filePath: PRELOAD }); // a space's session can be hooked again after spaces.forget
   return ses;
 }
 
 function register() { require('./spaces').onSession(ses => hook(ses)); }
 
-module.exports = { brands, header, withHints, asksFull, hook, register, PRELOAD };
+module.exports = { CHROME_FULL, chromeFull, pageArgs, brands, header, withHints, withoutDrm, asksFull, hook, forget, register, PRELOAD };
 
 // `node streaming.js`: assert-based self-check (no Electron).
 if (require.main === module) {
@@ -80,5 +108,16 @@ if (require.main === module) {
   assert.strictEqual(withHints('file:///etc/hosts', plain, true), plain);
   assert.ok(asksFull({ 'Accept-CH': ['Sec-CH-UA-Model, Sec-CH-UA-Full-Version-List'] }) && asksFull({ 'accept-ch': ['sec-ch-ua-full-version-list'] }));
   assert.ok(!asksFull({ 'accept-ch': ['Sec-CH-UA-Full-Version'] }) && !asksFull({}) && !asksFull(undefined));
+  // the reported full version: Chrome Stable's for the same major, never castLabs' pre-branch snapshot
+  assert.strictEqual(chromeFull('156.0.8077.0', '156.0.8078.48'), '156.0.8078.48');
+  assert.strictEqual(chromeFull('157.0.8100.0', '156.0.8078.48'), '157.0.8100.0', 'a new major without its stable version: Chromium\'s own');
+  assert.match(chromeFull('156.0.8077.0'), /^156\.0\.\d+\.\d+$/, 'package.json chromeStable is a 156 version'); // the e2e checks it against this Electron
+  assert.deepStrictEqual(pageArgs(true), [`--dot-chrome-full=${CHROME_FULL}`, '--dot-ghost']);
+  assert.deepStrictEqual(pageArgs(), [`--dot-chrome-full=${CHROME_FULL}`]);
+  // ghosts: the page's own policy is kept and encrypted-media=() comes last
+  assert.deepStrictEqual(withoutDrm({ 'Content-Type': ['text/html'], 'permissions-policy': ['camera=(), encrypted-media=*'] }),
+    { 'Content-Type': ['text/html'], 'Permissions-Policy': ['camera=(), encrypted-media=*, encrypted-media=()'] });
+  assert.deepStrictEqual(withoutDrm(undefined), { 'Permissions-Policy': ['encrypted-media=()'] });
+  const ses0 = {}; optedIn(ses0).add('https://a.example'); forget(ses0); assert.strictEqual(optedIn(ses0).size, 0);
   console.log('streaming self-check ok');
 }

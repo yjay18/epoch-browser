@@ -21,7 +21,7 @@ function register(ctx) {
     if (r.history) require('./history').of(profile).clear(r.all ? {} : { spaces: r.names }); // all: also entries of spaces that no longer exist
     for (const name of r.names) {
       const ses = sp.sessionFor(name);
-      if (r.cookies) { await ses.clearStorageData(); await ses.clearAuthCache(); } // every storage type
+      if (r.cookies) { await ses.clearStorageData(); await ses.clearAuthCache(); require('./streaming').forget(ses); } // every storage type, and the client-hint opt-ins (30)
       if (r.cache) await ses.clearCache();
     }
     return { ok: true, cleared: { history: r.history, cookies: r.cookies, cache: r.cache }, spaces: r.names };
@@ -44,17 +44,18 @@ if (require.main === module) {
   const fake = name => ({ clearStorageData: async () => calls.push(name + ':storage'), clearAuthCache: async () => calls.push(name + ':auth'),
     clearCache: async () => calls.push(name + ':cache') });
   const A = { id: 'a' }, B = { id: 'b' };
+  require('./streaming').forget = () => calls.push('hints:forget'); // pass Streaming (30): the client-hint opt-ins go with site data
   spaces.of = P => ({ ids: () => (P === A ? ['home', 'work', 'personal', 'studio'] : ['home']), sessionFor: n => fake(P.id + '/' + n) });
   require('./history').of = P => ({ clear: o => calls.push(P.id + ' history:' + JSON.stringify(o)) });
   register({ handle: (ch, fn, from) => { assert.strictEqual(from, 'settings'); h[ch] = fn; } });
   (async () => {
     assert.deepStrictEqual(await h['privacy:clear']({ history: true, cookies: true, spaces: ['work'], confirmed: true }, { profile: A }),
       { ok: true, cleared: { history: true, cookies: true, cache: false }, spaces: ['work'] });
-    assert.deepStrictEqual(calls.splice(0), ['a history:{"spaces":["work"]}', 'a/work:storage', 'a/work:auth']);
+    assert.deepStrictEqual(calls.splice(0), ['a history:{"spaces":["work"]}', 'a/work:storage', 'a/work:auth', 'hints:forget']);
     await h['privacy:clear']({ history: true, cache: true, spaces: 'all', confirmed: true }, { profile: A });
     assert.deepStrictEqual(calls.splice(0), ['a history:{}', 'a/home:cache', 'a/work:cache', 'a/personal:cache', 'a/studio:cache']);
     await h['privacy:clear']({ cookies: true, spaces: 'all', confirmed: true }, { profile: B });
-    assert.deepStrictEqual(calls.splice(0), ['b/home:storage', 'b/home:auth'], 'only B\'s own spaces');
+    assert.deepStrictEqual(calls.splice(0), ['b/home:storage', 'b/home:auth', 'hints:forget'], 'only B\'s own spaces');
     assert.strictEqual((await h['privacy:clear']({ cookies: true, spaces: 'all' }, { profile: A })).error, 'bad-input');
     assert.deepStrictEqual(calls, []);
     console.log('privacy self-check ok');

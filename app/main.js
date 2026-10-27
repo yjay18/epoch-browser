@@ -122,7 +122,8 @@ const SOLE = SMOKE || SHOT || app.requestSingleInstanceLock();
 if (!SOLE) app.quit();
 
 // Web tabs present themselves as the Chrome they are: sites (Google sign-in among them) refuse browsers that say "Electron".
-app.userAgentFallback = app.userAgentFallback.replace(/ Electron\/\S+/, '').replace(/\(KHTML, like Gecko\) .*?Chrome\//, '(KHTML, like Gecko) Chrome/');
+// Like Chrome since its user-agent reduction, the version is the major only (Chrome/156.0.0.0): castLabs' build is a pre-branch 156.
+app.userAgentFallback = app.userAgentFallback.replace(/ Electron\/\S+/, '').replace(/\(KHTML, like Gecko\) .*?Chrome\/(\d+)[\d.]*/, '(KHTML, like Gecko) Chrome/$1.0.0.0');
 
 let ctx = null;            // the app-wide module context (set in whenReady; handlers read it at call time)
 const pctxs = new Map();   // profile id -> its profile-bound context (17.2); an incognito one goes when its window closes
@@ -967,8 +968,8 @@ app.whenReady().then(async () => {
   // castLabs' Electron installs and updates Widevine through Chromium's component updater; the first window waits for it
   // as castLabs documents. Installed: no wait. First run or offline: at most WIDEVINE_WAIT_MS, then it lands in the
   // background and pages already open see it. Test modes never wait (e2eStream waits itself) and log what it reports.
-  const widevine = components.whenReady().then(() => null, e => e);
-  if (SMOKE || SHOT) widevine.then(e => process.stderr.write(`components: ${JSON.stringify(components.status())}${e ? ` (${e.message})` : ''}\n`));
+  const widevine = components ? components.whenReady().then(() => null, e => e) : Promise.resolve(new Error('not castLabs\' Electron: no Widevine'));
+  if (SMOKE || SHOT) widevine.then(e => process.stderr.write(`components: ${JSON.stringify(components ? components.status() : {})}${e ? ` (${e.message})` : ''}\n`));
   const userData = app.getPath('userData');
   // pass 4.5 (17.5): the one-time, verified move of pass-3/4 data into the first profile, before any store reads a file.
   // A failed migration changed nothing: open no window and say so (tests get the one JSON line).

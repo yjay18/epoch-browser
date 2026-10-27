@@ -19,6 +19,7 @@
     "electron": "github:castlabs/electron-releases#v45.0.0-alpha.14+wvcus",
     "electron-builder": "26.15.3"
   },
+  "chromeStable": "156.0.8078.48",
   "overrides": {
     "@ghostery/adblocker": "2.20.1",
     "tldts-experimental": "7.4.18",

@@ -210,7 +210,12 @@ async function iconOf(wc, url) {
  */
 const META_KEYS = ['video', 'pip']; // pass D1: the event-driven TabState fields m.setMeta may set (booleans)
 /** Extra webPreferences for web tabs and pop-ups (print.js: the PDF viewer). The security ones are applied after it. */
-const tabPrefs = () => { try { return require('./print').TAB_PREFS || {}; } catch { return {}; } };
+const tabPrefs = () => {
+  let p = {};
+  try { p = require('./print').TAB_PREFS || {}; } catch {}
+  // pass Streaming (30): the session's page preload runs in every frame (sandboxed: still no Node) and gets its data
+  return { ...p, nodeIntegrationInSubFrames: true, additionalArguments: require('./streaming').pageArgs() };
+};
 /** pass FS: a page's full screen never resizes the window by itself; main lays the window out (and fakes macOS full screen in tests). */
 const PAGE_FS = Object.freeze({ disableHtmlFullscreenWindowResize: true });
 const managers = new Set(); // every open window's TabManager, in creation order
