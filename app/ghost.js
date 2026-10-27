@@ -215,10 +215,11 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
   const spaces = require('./spaces').of(P), { WebContentsView, session } = require('electron');
   const sp = spaces.has(space) ? space : T(P).currentSpace();
   const pick = pickSession({ space: sp, isolated }, p.session, spaces.partitionOf);
-  const ses = pick.isolated ? lockDown(session.fromPartition(pick.partition)) : spaces.sessionFor(sp);
-  // No preload, no IPC. Test modes render offscreen so capturePage works without a window server.
+  const ses = pick.isolated ? require('./streaming').hook(lockDown(session.fromPartition(pick.partition))) : spaces.sessionFor(sp);
+  // No IPC; only the web sessions' page preload, told by --dot-ghost to turn DRM off (30). Test modes render offscreen
+  // so capturePage works without a window server.
   const view = new WebContentsView({ webPreferences: { ...(ctx.isTest ? { offscreen: true } : {}), session: ses, sandbox: true,
-    contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true,
+    contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true, additionalArguments: ['--dot-ghost'],
     disableHtmlFullscreenWindowResize: true } }); // pass FS: a ghost's page in full screen never takes the window full screen
   const g = { id: ++seq, profile: P, owner: who, ownerKind, space: sp, isolated: pick.isolated, step: '', cost: 0, url: '', title: '',
     view, wc: view.webContents, ses, gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false };

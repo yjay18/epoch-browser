@@ -4644,3 +4644,93 @@ adopted as a tab (as a surfaced ghost is in tests) so its document really leaves
 `shot.js` adds `83-page-fullscreen`, `84-window-fullscreen`, `85-window-fullscreen-bar` after the tab pass's scenes
 (90 PNGs); `shoot` leaves out a hidden bar. Not verifiable here: real macOS full screen, its animation and menu-bar
 strip over the bar.
+
+## 30. Streaming (pass Streaming; overrides 14.0, 16 and 25.0 where they differ)
+
+DRM video (Netflix, Spotify, Disney+, YouTube's paid films) plays the way it does in Chrome: no "Open in Safari"
+button, no HD warning, nothing to switch on. Owner: STREAMING (`streaming.js`, `preload-page.js`, `build/after-pack.js`,
+`test/e2eStream.js`); one-line hooks in `main.js`, `ghost.js` and `permissions.js`.
+
+### 30.1 castLabs' Electron for Content Security (ECS)
+
+- `electron` is castLabs' build, a git dependency as castLabs documents:
+  `github:castlabs/electron-releases#v45.0.0-alpha.14+wvcus` (Electron 45.0.0-alpha.14, Chromium 156.0.8077.0). It was
+  the nearest 45.x `+wvcus` release when this pass landed (castLabs had no 45.0.0 yet; 44.9.3 was the newest stable).
+  Move to `v45.x.y+wvcus` when castLabs publishes it: change the tag, `npm install`, run the checks. The package has no
+  install script: the binary downloads (from castLabs' GitHub releases) on the first `electron` run, e.g. `npm run dist`'s
+  `electron build/make-icon.js` or `npm run smoke`.
+- Widevine is not in the binary: Chromium's component updater installs it into `<userData>/WidevineCdm` on the first
+  run and updates it in the background. `main.js` starts `components.whenReady()` at the top of `whenReady` and awaits it
+  just before the first window (castLabs' documented order), at most `WIDEVINE_WAIT_MS` (10 s): installed, it resolves in
+  milliseconds; on a first run it takes a few seconds; offline, the window opens after 10 s and Widevine lands later.
+  Pages already open see a late Widevine without a reload (checked by hand on this release). Test modes never wait and
+  write `components: {…status()}` to stderr when it settles.
+- Persistent (offline) licenses are gone from Chrome's CDM; Dot only streams.
+
+### 30.2 DRM permission
+
+- `permissions.js`: `mediaKeySystem` (Chromium's protected media identifier) joins `SILENT`: allowed without a card in
+  normal and incognito tabs. The ghost check stays first, so a ghost never gets it; an isolated ghost's `lockDown`
+  denies everything.
+- On macOS Chromium never asks that permission (it only exists on Windows, ChromeOS and Android), so a ghost tab is
+  also refused in the page: ghost views get `additionalArguments: ['--dot-ghost']` and the page preload (30.3) makes
+  `navigator.requestMediaKeySystemAccess` reject with `NotSupportedError`, as a browser without Widevine does. Electron
+  gives every WebContents its own renderer process (checked with `--renderer-process-limit=1`), so the flag never
+  reaches a normal tab. **Known limit:** the flag belongs to the view, so a ghost the owner takes over or keeps as a tab
+  still has no DRM; opening the page in a new tab plays it.
+
+### 30.3 Identifying as Chrome (User-Agent Client Hints)
+
+- The User-Agent string is unchanged (main strips `Electron/x`; e2e's check stands).
+- Electron reports Chromium's brands only (`Not:A-Brand`, `Chromium`) and sends **no** `Sec-CH-UA*` headers at all (it
+  has no client-hints delegate). There is no switch or API for the brand list in this Electron, and a debugger-attached
+  `Emulation.setUserAgentOverride` per tab would clash with `shot.js` and DevTools. So:
+  - **Headers** (`streaming.hook(ses)`, on every space session through `spaces.onSession`, so every profile and
+    incognito window, plus each isolated ghost session from `ghost.js`): `onBeforeSendHeaders` adds `sec-ch-ua`,
+    `sec-ch-ua-mobile: ?0` and `sec-ch-ua-platform: "macOS"` to every request Chrome would hint (https, or http on a
+    loopback host: `permissions.askableOrigin`), replacing any of the same name. `sec-ch-ua-full-version-list` is added
+    for origins whose top-level response sent `Accept-CH: Sec-CH-UA-Full-Version-List` (`onHeadersReceived`, in
+    memory per session, at most 2000 origins). `streaming.js` is the only user of those two webRequest events;
+    `blocker.js` keeps `onBeforeRequest`.
+  - **Pages**: `preload-page.js`, registered per web session with `ses.registerPreloadScript({type:'frame', id:'dot-page'})`.
+    It overrides "web tabs never get a preload" (14.0, 25.0) on these terms: no IPC, no `contextBridge.exposeInMainWorld`,
+    nothing node; only `contextBridge.executeInMainWorld` of one constant function before the page's scripts. It
+    rewrites `NavigatorUAData.prototype` (`brands`, `getHighEntropyValues` `brands`/`fullVersionList`, `toJSON`) from
+    Chromium's two brands to Chrome's three.
+- The list is Google Chrome's for the same Chromium: Chromium's GREASE brand, `Chromium` and `Google Chrome`, ordered
+  by Chromium's own permutation seeded by the major version (`embedder_support::GenerateBrandVersionList`); 156 gives
+  `"Not:A-Brand";v="8", "Chromium";v="156", "Google Chrome";v="156"`. `streaming.brands(version, full)` builds the
+  header; the preload inserts `Google Chrome` into what Chromium reports; e2e checks both agree.
+- **Known limits:** workers, `about:blank`/same-origin child frames and cross-origin frames read Chromium's two
+  brands in JS (their headers are Chrome's); the full-version opt-in is per origin and not kept across restarts; no
+  `Critical-CH` retry and no high-entropy hints other than the full version list.
+
+### 30.4 Production VMP signing (castLabs EVS) in `npm run dist`
+
+- `package.json` `build`: `electronDist: node_modules/electron/dist` (castLabs' electron-builder recipe; no download)
+  and `afterPack: build/after-pack.js`. `electronFuses` moved into that hook: electron-builder flips fuses *after*
+  `afterPack`, which would break a VMP signature made before it. The hook flips the same fuses (all in EVS's accepted
+  set), then runs `python3 -m castlabs_evs.vmp --no-ask sign-pkg <appOutDir>` (VMP before Apple code signing, as
+  castLabs requires on macOS); electron-builder then signs with Developer ID as before (`hardenedRuntime` stays off, so
+  the CDM loads without the disable-library-validation entitlement).
+- The owner's own EVS sign-in is used and never asked for (`--no-ask`, no TTY). Expired sign-in: the build stops with one
+  line, `EVS needs you to sign in again: run python3 -m castlabs_evs.account reauth, then npm run dist again.`; any
+  other EVS failure stops it with EVS's last words. Never run account commands or read EVS's stored files from code or
+  tests.
+- Check a build: `python3 -m castlabs_evs.vmp verify-pkg dist/mac-arm64` and
+  `codesign --verify --deep --strict dist/mac-arm64/Dot.app`.
+
+### 30.5 Verification
+
+`node streaming.js` (Chrome 120/121/156 brand orders, header values, which URLs get hints, Accept-CH parsing),
+`node permissions.js` (`mediaKeySystem` allowed silently), `node build/after-pack.js` (the reauth line).
+`test/e2eStream.js` (after `e2eFS`): Widevine installs in the throwaway profile and `components.status()` reports it
+(skipped with a note when the CDM cannot download); `requestMediaKeySystemAccess('com.widevine.alpha')` resolves and
+creates MediaKeys in a normal and an incognito tab and is refused in a ghost tab on the space's session and on an
+isolated one; the fixture server receives Chrome's `sec-ch-ua`, mobile and platform from each, the full version list
+only after `Accept-CH`, nothing on plain http; `navigator.userAgentData` (`brands`, `toJSON`, `fullVersionList`) equals
+the headers. By hand, outside the suite (it needs the network): a hidden offscreen window of this ECS played Shaka's
+Widevine test stream (angel-one, cwip-shaka-proxy licence) with frames decoded; the first `npm run dist` was VMP-signed
+by EVS (`streaming`, 1360 days) with the fuses above and passed `verify-pkg` and `codesign --verify --deep --strict`.
+Not verifiable here: real Netflix/Spotify/Disney+ playback (needs the owner's accounts) and the packaged app's VMP
+status in castLabs' VMP lab (tests never launch the packaged app).
