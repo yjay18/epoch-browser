@@ -1243,7 +1243,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
 // Chat owns the model loop; this lazy browser session shares /do's tool boundary, gates and takeover task. Front screen
 // first, as /do: the visible tab the owner was on at Send (a new visible tab when that is a Dot page, such as the chat
 // tab), new visible tabs for new_tab; ghosts only with the composer's Background switch on, or after the owner's Yes.
-function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false }) {
+function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage }) {
   const guard = guardFor(signal), env = { page: null, ghosts: [], background: background === true || BACKGROUND.test(goal) }, approved = new Set(), jump = { url: '' };
   let initialized = false, startingPage = null, startURL = '', space;
   try {
@@ -1306,7 +1306,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     settle,
     async call(name, input) {
       await initialize();
-      return runTool(name, input, { env, log, confirm, guard, approved, jump, tk, settle });
+      return runTool(name, input, { env, log, confirm, guard, approved, jump, tk, settle, readPage });
     },
     /** The turn ended: gates off; background tabs close with a note, or the owner may keep them (ok: it finished). */
     close({ ok = false, note } = {}) {
@@ -1326,7 +1326,7 @@ const lastUserBlocks = messages => {
 const DECLINED = 'user declined; do not retry';
 
 // Throws on failure; the loop turns that into an is_error tool_result (a 'stopped' error ends the run instead).
-async function runTool(name, input, { env, log, confirm, guard, approved, jump = { url: '' }, tk, settle }) {
+async function runTool(name, input, { env, log, confirm, guard, approved, jump = { url: '' }, tk, settle, readPage }) {
   const page = env.page;
   const s = k => String(input[k] == null ? '' : input[k]).slice(0, 2000);
   const exec = code => guard(() => page.exec(code));
@@ -1369,7 +1369,7 @@ async function runTool(name, input, { env, log, confirm, guard, approved, jump =
   if (name === 'read_page') {
     log({ kind: 'tool', text: 'read_page' });
     step({ host: hostOf(page.url()).replace(/^www\./, '') });
-    return exec(READ_PAGE_JS);
+    return readPage ? guard(() => readPage(page)) : exec(READ_PAGE_JS);
   }
   if (name === 'navigate') {
     const url = s('url').trim();

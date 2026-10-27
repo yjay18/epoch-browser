@@ -822,7 +822,7 @@ function registerIpc() {
     setDock(W,true);
     const wc=W.dock.webContents;
     if(wc.isLoading())await new Promise(resolve=>wc.once('did-finish-load',resolve));
-    return chatStore.of(profile).barSend(text);
+    return chatStore.of(profile).barSend(text, W.tabs);
   });
   handle('chat:toggle', (_p, meta) => { const W = Wof(meta.profile); return { ok: true, open: setDock(W, !W.dockOpen) }; });
   handle('import:open', (_p, meta) => ({ ok: true, id: M(meta).openImport() }), ['shell', 'settings']);

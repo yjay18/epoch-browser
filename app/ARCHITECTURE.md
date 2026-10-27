@@ -5228,3 +5228,27 @@ not gate), and the third must match the call stack, `!` negating.
 Choices the docs leave open are Dot's own: a page write to a set-constant property is ignored; acs, aost and aopw call
 through an existing (own or inherited) getter and setter; the decoy loads the requested URL unless `blank`;
 refresh-defuser stops 100 ms before the refresh; json-prune's `[-]` / `{-}` drop the item that holds the rest of the path.
+
+## 34. Page context in chat
+
+Chat turns include one short current-page title/address line and an open-tab title/address list; neither reads the DOM.
+`chat.readPages` (Settings › Chat, **Read pages when needed**, default on) controls both this metadata and the chat-only
+`read_page({tab?})` tool. The model reads only when the question needs page contents; general questions use no page text.
+Omitting `tab` reads the page at Send; another tab must match a supplied title/address. A full chat tab uses its last web
+tab. Other internal pages and incognito supply no metadata. IPC supplies the sending tab manager; Send snapshots its
+metadata. Reads stay in that window/space and refuse a changed address; Safe Browsing checks still run through `tabs.pageFor().exec` and before/after extraction.
+
+`page-context.js` refuses automatic incognito, internal, file, sign-in/account and bank/payment reads. It reuses blocker's
+`AUTH_SITES`/`AUTH_HOSTS`, adds conservative bank/payment hosts, and checks URL/title plus visible password/card fields
+(including open shadow roots and same-origin frames). An uninspectable visible frame fails closed. Guard and extraction
+run together in isolated world 1001; no field values are inspected. Extraction is the same `agent.READ_PAGE_JS` used by
+`@page`/`@tab`, with unchanged 30,000/8,000-character limits and at most five refs/reads in a turn. Explicit refs retain
+their existing behavior, including the owner's ability to attach sensitive pages even with the switch off.
+
+`skills.js` supplies the optional tool/schema and instructions. `chat-store.js` sends automatic text only during the tool
+turn, omits it from saved/replayed tool results, and stores only title/current-page markers on the answer. `pages/chat.js`
+shows **Read this page** / **Read <tab title>**, including after history reload. Refusals go back to the model as short
+errors to relay. Chat's existing browsing-skill reads use the same guard via `agent.browserTools`' read hook, so they cannot
+bypass a refusal; standalone /do keeps its existing behavior. Settings/policy self-checks and streamed Anthropic/OpenAI
+chat-store checks run in `npm run check`;
+`test/e2eContext.js`, wired into `e2e.js`, checks a docked chat, fake model tool round, marker, switch and password refusal.
