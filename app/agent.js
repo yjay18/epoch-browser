@@ -812,6 +812,7 @@ function stepWords(name, input, extra = {}) {
     case 'login': return `Signing in to ${short(extra.site || input.site || '', 60)}`;
     case 'request_takeover': return 'Waiting for you';
     case 'use_background': return 'Asking to work in background tabs';
+    case 'install_extension': return 'Adding an extension';
     default: return '';
   }
 }
@@ -1470,6 +1471,12 @@ async function runTool(name, input, { env, log, confirm, guard, approved, jump =
     const hb = settle(await guard(() => tk.request(reason)));
     if (hb.images && hb.images.length) env.images = hb.images;
     return `the owner handed back\n\n${hb.text}`;
+  }
+  if (name === 'install_extension') { // ARCHITECTURE.md 34: the owner's Yes, then Dot's own install card (never the store's button)
+    log({ kind: 'tool', text: `install_extension · ${short(s('extension'), 120)}` });
+    step();
+    const r = await guard(() => require('./extensions').agentInstall(tk?.profile, s('extension'), askUser));
+    return r === null ? DECLINED : r;
   }
   throw new Error(`unknown tool ${name}`);
 }

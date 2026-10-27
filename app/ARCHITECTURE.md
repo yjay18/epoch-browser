@@ -4765,7 +4765,7 @@ button, no HD warning, nothing to switch on. Owner: STREAMING (`streaming.js`, `
 
 - Registered per web session by `streaming.hook` (`ses.registerPreloadScript({type:'frame', id:'dot-page'})`); with
   `nodeIntegrationInSubFrames` it runs in every frame that loads a document. It overrides "web tabs never get a preload"
-  (14.0, 25.0) on these terms: no IPC (except 33's one sync channel, `dot:scriptlets`), no `contextBridge.exposeInMainWorld`, nothing node; only
+  (14.0, 25.0) on these terms: no IPC (except 33's one sync channel, `dot:scriptlets`, and 34's store channels), no `contextBridge.exposeInMainWorld`, nothing node; only
   `contextBridge.executeInMainWorld(inPage, [opts])`, before the page's scripts. `opts` comes from the view's
   `additionalArguments` (`streaming.pageArgs`: `--dot-chrome-full=<chromeStable>`, and `--dot-ghost` for ghosts), since a
   sandboxed preload cannot read files.
@@ -4947,8 +4947,7 @@ only what their content scripts do; Dot's blocker does the network blocking.
   error page), that id is not installed, and the last bar state was ok (never in incognito). Click → `extensions:install {id}`: download from Google's update service (https, 64 MB
   cap), verify the CRX3 against the id, unpack into a temporary folder, then a card (kind `extension`, tag
   "Extension") names it and what it reaches ("Add to Dot? It can read and change everything on every site"); **Add**
-  installs, **Cancel** deletes the files. The store's own button stays "Add to Chrome"/disabled: Dot gives the store
-  page no API.
+  installs, **Cancel** deletes the files. The store's own button works too, through the same card (34).
 - `extensions:update` (main → the profile's current window and its settings page, ≤ every 100 ms) after a list change,
   a badge/title/icon change (the library's observer), or a tab switch; the bar also asks (`extensions:bar`) on load and
   on `tab:active`. Badges are the active tab's.
@@ -4993,7 +4992,7 @@ Checked in e2e: MV3 service workers (started at load), content scripts, `chrome.
 `cookies` on the space's own jar, `notifications`. A real store install of
 uBlock Origin Lite was verified once in a hidden probe (download, signature, card, load, update check).
 Does not: `declarativeNetRequest` rules, MV3 `webRequest` events, native messaging, `commands` keyboard shortcuts
-(uBlock Origin Lite logs `onCommand` undefined), the store's own Add button, extension context-menu items in Dot's page
+(uBlock Origin Lite logs `onCommand` undefined), extension context-menu items in Dot's page
 menu, `identity`, `sidePanel`, `offscreen` documents, incognito, ghost tabs, chrome:// URL overrides. Extensions'
 storage is per space. Known library limit: an extension page can name another extension's id in its API calls (all
 extensions are the owner's own installs). The library checks no permissions itself; Dot's gates (31.3) cover cookies,
@@ -5228,3 +5227,87 @@ not gate), and the third must match the call stack, `!` negating.
 Choices the docs leave open are Dot's own: a page write to a set-constant property is ignored; acs, aost and aopw call
 through an existing (own or inherited) getter and setter; the decoy loads the requested URL unless `blank`;
 refresh-defuser stops 100 ms before the refresh; json-prune's `[-]` / `{-}` drop the item that holds the rest of the path.
+
+## 34. The Chrome Web Store's own button (overrides 31.5's "the store page gets no API" and 30.4/33's one-channel rule for the store's top frame only)
+
+The store's **Add to Chrome** and **Remove from Chrome** work in Dot and lead to Dot's own cards (31.5). The bar's Add to
+Dot stays as it was. Owner: EXTENSIONS (`extensions.js`, the `webStore` part of `preload-page.js`, `test/e2eStore.js`);
+one tool in `agent.js` and the browsing skill.
+
+### 34.1 What the store checks (its item page's controller module, read from the live store, October 2026)
+
+- The button is enabled when `chrome.management` and `chrome.webstorePrivate.beginInstallWithManifest3` exist,
+  `chrome.management.getAll` (it waits 800 ms) does not list the id, `webstorePrivate.getExtensionStatus(id, manifest)`
+  is not a blocked state, `isInIncognitoMode` is false, and the item's minimum Chrome version is met
+  (`getFullChromeVersion().version_number`, else the user agent). Listed in `getAll` → **Remove from Chrome**.
+- Click: `beginInstallWithManifest3({id, manifest, localizedName, iconUrl, esbAllowlist, authuser?}, cb(result))`;
+  `''`/`'success'` → `completeInstall(id, cb)`; any other result shows "Download error: <chrome.runtime.lastError>"
+  except `user_cancelled`. Remove: `management.uninstall(id, {showConfirmDialog: true}, cb)`, then it re-reads, and
+  `chrome.runtime.lastError` means "not removed". It re-reads on `management.onInstalled` / `onUninstalled`.
+- `chrome.google.com/webstore/…` answers 301 to `chromewebstore.google.com`, so only that origin is served.
+
+### 34.2 The shim (main world, the store's top frame only)
+
+- `preload-page.js` asks main once, synchronously (`dot:store`), only in a top frame whose origin is exactly
+  `https://chromewebstore.google.com` and never with `--dot-ghost`. Main (`extensions.storeFrame`) answers from its own
+  facts: the sending frame is the top frame on that exact origin, the tab is a watched tab (`extensions.watch`), its
+  session is a saved profile's space session (so never incognito, a twin or an isolated ghost) and `ghost.ownerOf` is
+  null. Dot has no master extensions switch; that session check is the gate. Subdomains, lookalikes, http, other ports
+  and frames (also a store frame inside the store or another page) get nothing.
+- When yes, `inPage` gets `store(op, {id})`, a function the preload passes through `executeInMainWorld` (proxied by the
+  context bridge; still no `exposeInMainWorld`), and its `webStore` part defines `window.chrome` if missing, with
+  `webstorePrivate.{getExtensionStatus, isInIncognitoMode (false), getFullChromeVersion (chromeStable),
+  beginInstallWithManifest3, completeInstall}` and `management.{getAll, uninstall, onInstalled, onUninstalled}`.
+  Callbacks run with `chrome.runtime.lastError` set on failure, as in Chrome. Nothing else (no `getBrowserLogin`,
+  `getReferrerChain`, apps): the item page does not call them.
+- **Electron's own `chrome.management`.** Electron 45 binds a native `chrome.management` (`getAll`, `setEnabled`,
+  `uninstall`, … over the session's loaded extensions, no card; its `uninstall` never answers) in every frame on the
+  store's origin, and binds it again whenever an extension loads or goes. So the shim's `management` and
+  `webstorePrivate` are fixed properties (non-writable, non-configurable), and in every other frame on that origin (its
+  frames, ghosts, incognito) the preload's `noStore` part fixes both to `undefined` before the page's scripts.
+- `dot:store-call` (invoke) carries an op (`list`, `status`, `install`, `uninstall`) and an id, nothing else.
+  `getAll` / `getExtensionStatus` read Dot's saved list truthfully: `installable`, `enabled`, `disabled`; `installType`
+  `normal` for store items, `development` for unpacked ones. `completeInstall` re-reads the list and fires `onInstalled`.
+
+### 34.3 Trust model
+
+The page is untrusted; it only asks. For `install` and `uninstall`:
+- the preload requires `navigator.userActivation.isActive`, and **main** requires a real mouse-down or key-down in that
+  tab within 5 s (`input-event`, recorded in `extensions.watch`), used once per request, so a scripted call
+  (`executeJavaScript(…, true)` or a compromised renderer) is refused (`user_gesture_required`);
+- the id must be 32 × a–p and, for install, the id of the store page the frame shows (`crx.storeIdOf(frame.url)`);
+- one request per tab at a time (`install_in_progress`), at most 5 a minute per tab; a request ends after 3 minutes or
+  when the tab closes (its card goes, as Cancel);
+- the manifest, name and icon the page passes are never read or sent: main downloads the CRX itself from Google's update
+  service (31.5's `install`), verifies it against the id with `crx.js`, unpacks it to a temporary folder and shows Dot's
+  install card named from the package's own manifest; only the owner's **Add** installs. Removal shows 31.5's
+  "remove from Dot?" card; only **Remove** removes.
+- Answers in the store's words: success `''`; Cancel/Keep → `user_cancelled` / "User cancelled uninstall"; a wrong id
+  `invalid_id`; anything else `install_error`/`unknown_error` with a short message as `lastError`.
+
+### 34.4 The agent
+
+The browsing skill has `install_extension {extension}` (a store detail address or an id; `skill-format` lists the API).
+`runTool` → `extensions.agentInstall(P, what, askUser)`: the owner's Yes/No first (action `install`, the id), then the
+same download, verification and install card. A No or Cancel is final. Its instructions say to use it on a store page
+and never click Add to Chrome. A ghost tab's agent goes the same way (the store page in a ghost has no shim).
+
+### 34.5 Tests
+
+- `node extensions.js`: origin gating (exact origin, default port; subdomain, lookalike, http, other port, the old
+  address, frames inside the store or another page, a session without extensions, an unwatched tab), the list and
+  statuses, id validation, the gesture (none, too old, used once), another id than the page's, one pending request per
+  tab and not across tabs, a closed tab ending its request, the rate limit and its ageing, `agentInstall`'s input, Yes
+  first and already-installed.
+- `test/e2eStore.js` (after e2eExt): a fixture store page (an https handler on the test's session, a local package
+  server) that calls the API as the item page does: the shim in the top frame only (not its frame, a subdomain, a
+  lookalike, a store frame in another page, a ghost, incognito); no click and a scripted gesture refused; a real click →
+  Dot's card named from the package (never the page's name or icon), a second click refused while it waits, Cancel,
+  another item's id refused, Add → success, onInstalled and Remove from Chrome, the store's key in the manifest, a new
+  page reading it installed; Electron's `chrome.management` still out of reach after a load; Remove → Keep, then Remove;
+  the agent's tool through `browserTools` (No: no card) and after Yes the same card. In e2e the window is hidden, so a
+  click is a real mouse press sent to the tab (main's `input-event`) plus the button's click with page activation.
+- By hand, once (a hidden probe outside the suite, throwaway in-memory session, Google's consent page answered "Reject
+  all", no sign-in): the live uBlock Origin Lite page's Add to Chrome is disabled without the shim and enabled with it,
+  and a real click sends `install` with the page's id. A real install from the live page through the card was not run.
+

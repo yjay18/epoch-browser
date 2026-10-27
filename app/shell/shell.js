@@ -1614,7 +1614,7 @@ async function agent(kind, text) {
   return r;
 }
 
-const VERB = { click: 'Click', type: 'Type into', navigate: 'Go to', login: 'Sign in on' };
+const VERB = { click: 'Click', type: 'Type into', navigate: 'Go to', login: 'Sign in on', install: 'Install' };
 function answer(ok) {
   const req = pending; if (!req) return;
   clearConfirm();

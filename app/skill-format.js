@@ -8,6 +8,7 @@ const APIS = Object.freeze([
   'new_tab',
   'request_takeover',
   'use_background',
+  'install_extension',
   'login',
   'change_look',
   'looks.context',

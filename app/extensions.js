@@ -418,7 +418,10 @@ function watch(P, _tabId, wc, win) {
   if (!wc || wc.isDestroyed() || !win) return () => {};
   const was = tracked.get(wc.id), s = sessions.get(wc.session);
   tracked.set(wc.id, { wc, win, P });
-  if (!was) wc.once('destroyed', () => { tracked.delete(wc.id); quiet.delete(wc.id); });
+  if (!was) {
+    wc.once('destroyed', () => { tracked.delete(wc.id); quiet.delete(wc.id); });
+    wc.on('input-event', (_e, i) => { if (GESTURES.has(i && i.type)) storeTab(wc).input = Date.now(); }); // 34: a real click or key in this tab
+  }
   const dispose = () => { tracked.delete(wc.id); if (!wc.isDestroyed()) untrack(wc); };
   if (!s || !s.ext) return dispose;
   if (was && was.win !== win) untrack(wc); // moved to another window
@@ -570,8 +573,8 @@ function unpackStore(reg, pkg, above = null) {
 const crxUrl = id => (store ? store.crx(id) : crx.crxUrl(id));
 const updUrl = (id, v) => (store ? store.update(id, v) : crx.updateUrl(id, v));
 
-/** Add to Dot on a store page: download, check the signature against the id, ask in the bar, then install. */
-async function install(P, id, pc) {
+/** Add to Dot on a store page: download, check the signature against the id, ask in the bar, then install. signal: the card goes (cancel). */
+async function install(P, id, pc, signal) {
   if (!crx.ID_RE.test(id)) return BAD;
   const reg = of(P);
   if (reg.find(id)) return { ok: true, id, already: true };
@@ -585,7 +588,7 @@ async function install(P, id, pc) {
     if (pkg.id !== id) return { ok: false, error: 'api', message: 'the store sent another extension' };
     unpacked = unpackStore(reg, pkg);
     const mf = unpacked.manifest;
-    const ok = await pc.prompt({ kind: 'extension', origin: mf.name, text: `add to Dot? ${reachOf(mf).replace(/^i/, 'I')}`, choices: [{ id: 'add', label: 'Add' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' });
+    const ok = await pc.prompt({ kind: 'extension', origin: mf.name, text: `add to Dot? ${reachOf(mf).replace(/^i/, 'I')}`, choices: [{ id: 'add', label: 'Add' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' }, signal ? { signal } : undefined);
     if (ok !== 'add') { fs.rmSync(path.join(reg.dir, DIR, id), { recursive: true, force: true }); return { ok: false, error: 'cancelled' }; }
     return await add(P, { id, kind: 'store', name: mf.name, version: unpacked.version });
   } catch (e) { return { ok: false, error: 'internal', message: String(e.message).slice(0, 200) }; }
@@ -635,8 +638,8 @@ function menuItems(P, m, rect, pc) {
   });
   return [...rows, ...(rows.length ? [{ type: 'separator' }] : []), { label: 'Manage extensions', click: () => openSettings(m) }];
 }
-async function askRemove(P, it, pc) {
-  const r = await pc.prompt({ kind: 'extension', origin: it.name, text: 'remove from Dot?', choices: [{ id: 'remove', label: 'Remove' }, { id: 'keep', label: 'Keep' }], safe: 'keep' });
+async function askRemove(P, it, pc, signal) {
+  const r = await pc.prompt({ kind: 'extension', origin: it.name, text: 'remove from Dot?', choices: [{ id: 'remove', label: 'Remove' }, { id: 'keep', label: 'Keep' }], safe: 'keep' }, signal ? { signal } : undefined);
   return r === 'remove' ? remove(P, it.id) : { ok: false, error: 'cancelled' };
 }
 function openSettings(m) {
@@ -644,6 +647,70 @@ function openSettings(m) {
   if (!wc) return;
   const go = () => wc.executeJavaScript(`location.hash = '#extensions'`).catch(() => {});
   if (wc.isLoading() || !wc.getURL()) wc.once('did-finish-load', go); else go();
+}
+
+// ---- the Chrome Web Store's own button (ARCHITECTURE.md 34): the page only asks; main checks; the owner decides in Dot's card ----
+const STORE_ORIGIN = 'https://chromewebstore.google.com';
+const GESTURES = new Set(['mouseDown', 'rawKeyDown', 'keyDown', 'touchEnd']);
+const GESTURE_MS = 5000, STORE_RATE = 5, STORE_WAIT_MS = 3 * 60 * 1000; // a click or key within 5 s; 5 asks a minute per tab; 3 min at most
+const storeTabs = new WeakMap(); // tab webContents -> { input: last real click or key (ms), pending, asks: [ms] }
+const storeTab = wc => { let t = storeTabs.get(wc); if (!t) storeTabs.set(wc, t = { input: 0, pending: false, asks: [] }); return t; };
+/** P when frame is the store's top frame (exact origin) in a watched tab of a saved profile's space session; else null (incognito, twins, ghosts). */
+function storeFrame(wc, frame) {
+  try {
+    if (!wc || wc.isDestroyed() || !frame || frame.parent || new URL(String(frame.url)).origin !== STORE_ORIGIN) return null;
+    const t = tracked.get(wc.id), s = sessions.get(wc.session);
+    if (!t || t.wc !== wc || !s || s.P.incognito || require('./ghost').ownerOf(wc)) return null;
+    return s.P;
+  } catch { return null; }
+}
+const storeNo = (error, message) => ({ ok: false, error, message }); // error: the store's own result words (webstorePrivate.Result)
+/**
+ * One call of the store page's shim (preload-page.js webStore). Only main's facts count: the sending frame, its tab, the
+ * tab's last real input. Nothing the page sends but an op and an id; the package comes from Google's update service and
+ * is verified (install), and nothing installs or goes without the owner's click in Dot's card.
+ */
+async function storeCall(wc, frame, op, arg) {
+  const P = storeFrame(wc, frame);
+  if (!P) return storeNo('unknown_error', 'Not available here');
+  const reg = of(P), id = arg && typeof arg.id === 'string' && crx.ID_RE.test(arg.id) ? arg.id : null;
+  if (op === 'list') return { ok: true, items: reg.items.map(x => ({ id: x.id, name: x.name, version: x.version, enabled: x.enabled, type: 'extension', installType: x.kind === 'store' ? 'normal' : 'development' })) };
+  if (!id) return storeNo('invalid_id', 'Invalid id');
+  const it = reg.find(id);
+  if (op === 'status') return { ok: true, status: !it ? 'installable' : it.enabled ? 'enabled' : 'disabled' };
+  if (op !== 'install' && op !== 'uninstall') return storeNo('unknown_error', 'Not supported');
+  const st = storeTab(wc), now = Date.now();
+  if (now - st.input > GESTURE_MS) return storeNo('user_gesture_required', 'Needs a click or key press in the tab');
+  st.input = 0; // one click, one request
+  if (op === 'install' && crx.storeIdOf(frame.url) !== id) return storeNo('invalid_id', 'Not this page\'s extension');
+  if (op === 'uninstall' && !it) return storeNo('unknown_error', 'Not installed');
+  if (st.pending) return storeNo('install_in_progress', 'Another request is waiting');
+  st.asks = st.asks.filter(x => now - x < 60000);
+  if (st.asks.length >= STORE_RATE) return storeNo('unknown_error', 'Too many requests, try again in a minute');
+  st.asks.push(now); st.pending = true;
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), STORE_WAIT_MS), gone = () => stop.abort();
+  wc.once('destroyed', gone);
+  try {
+    const pc = ctx.forProfile(P), r = op === 'install' ? await install(P, id, pc, stop.signal) : await askRemove(P, it, pc, stop.signal);
+    if (r.ok) return { ok: true };
+    if (stop.signal.aborted) return storeNo('unknown_error', 'Timed out');
+    if (r.error === 'cancelled') return storeNo('user_cancelled', op === 'install' ? 'User cancelled install' : 'User cancelled uninstall');
+    if (r.error === 'busy') return storeNo('install_in_progress', 'Already adding it');
+    return storeNo('install_error', String(r.message || 'Could not add it').slice(0, 200));
+  } catch (e) { return storeNo('unknown_error', String(e && e.message || e).slice(0, 200)); }
+  finally { st.pending = false; clearTimeout(timer); if (!wc.isDestroyed()) wc.removeListener('destroyed', gone); }
+}
+/** The agent's install_extension (34): a store detail address or an id; the owner's Yes first, then the same card. null: declined. */
+async function agentInstall(P, what, ask) {
+  const s = String(what || '').trim(), id = crx.ID_RE.test(s) ? s : crx.storeIdOf(s);
+  if (!id) throw new Error('give the extension\'s Chrome Web Store address (chromewebstore.google.com/detail/…) or its 32-letter id');
+  if (!P || P.incognito || !ctx) throw new Error('extensions are not available here');
+  if (of(P).find(id)) return 'already installed';
+  if (!(await ask({ action: 'install', target: id, reason: 'a Chrome extension from the Chrome Web Store · Dot shows its install card next' }))) return null;
+  const r = await install(P, id, ctx.forProfile(P));
+  if (r.ok) return r.already ? 'already installed' : `installed ${r.name || id}`;
+  if (r.error === 'cancelled') return 'the owner cancelled in the install card; do not retry';
+  throw new Error(r.message || 'could not install it');
 }
 
 /** Settings › Extensions rows. */
@@ -688,6 +755,10 @@ function register(c) {
     return { ok: true };
   });
   c.handle('extensions:install', (p, meta) => (id(p) ? install(meta.profile, p.id, meta.ctx) : BAD));
+  // 34: the store page's shim, through the page preload: whether it runs in this frame (sync, once per store top frame), then its calls
+  const { ipcMain } = require('electron');
+  ipcMain.on('dot:store', e => { e.returnValue = !!storeFrame(e.sender, e.senderFrame); });
+  ipcMain.handle('dot:store-call', (e, op, arg) => storeCall(e.sender, e.senderFrame, op, arg));
   c.handle('extensions:load-unpacked', async (_p, meta) => {
     let dir = null;
     if (picker) dir = await picker();
@@ -712,7 +783,7 @@ function _setPicker(fn) { picker = typeof fn === 'function' ? fn : null; }
 /** Tests: {crx(id) -> url, update(id, version) -> url} on 127.0.0.1, or null for Google's update service. */
 function _setStore(s) { store = s && typeof s.crx === 'function' && typeof s.update === 'function' ? s : null; }
 
-module.exports = { register, watch, activated, inSession, holdSession, ghostTwin, cdpCookies, barState, checkUpdates, storeIdOf: crx.storeIdOf, reachOf, clean,
+module.exports = { register, watch, activated, inSession, holdSession, ghostTwin, cdpCookies, barState, checkUpdates, storeIdOf: crx.storeIdOf, reachOf, clean, agentInstall, storeFrame, storeCall,
   matchPattern, parseManifest, _setPopup, _setPicker, _setStore, _lastMenu: () => lastMenu, _lastPopup: () => lastPopup, _sessions: () => sessions,
   _nativeRefusals: () => nativeRefusals, of };
 
@@ -771,5 +842,71 @@ if (require.main === module) {
   assert.deepEqual(parseManifest('\uFEFF{ // note\n "a": "x // y /* z */", /* block */ "b": [1] }'), { a: 'x // y /* z */', b: [1] });
   assert.deepEqual(parseManifest('{"q":"a\\"b"}'), { q: 'a"b' });
   assert.throws(() => parseManifest('{"a":1,}'), SyntaxError, 'trailing commas: Chromium refuses them too');
-  console.log('extensions.js self-check ok');
+
+  // 34: the store page's shim, main's side (fake tabs and frames; the card is a fake prompt the check answers)
+  (async () => {
+    const os = require('node:os'), EventEmitter = require('node:events');
+    const pdir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-ext-'));
+    fs.writeFileSync(path.join(pdir, FILE), JSON.stringify({ v: 1, items: [{ id: B, kind: 'store', enabled: true, name: 'Bee', version: '1.0' }, { id: 'c'.repeat(32), kind: 'unpacked', path: '/x', enabled: false, name: 'Sea' }] }));
+    const P = { id: 'storep01', dir: pdir }, ses = {}, other = {};
+    sessions.set(ses, { P, space: 'home', ext: null, loaded: new Set(), holds: 0, waiting: new Set() });
+    let n = 0;
+    const tab = (session = ses) => { const wc = Object.assign(new EventEmitter(), { id: ++n, session, isDestroyed: () => false }); tracked.set(wc.id, { wc, win: {}, P }); return wc; };
+    const top = url => ({ url, parent: null }), DETAIL = `${STORE_ORIGIN}/detail/x/${A}`;
+    const wc = tab(), tap = w => { storeTab(w).input = Date.now(); }; // a real click or key (watch() records them; e2e clicks for real)
+    // origin gating: exact origin, top frame, watched tab of a space session; never a subdomain, a lookalike, http, a port, a frame
+    assert.equal(storeFrame(wc, top(DETAIL)), P);
+    assert.equal(storeFrame(wc, top(STORE_ORIGIN + ':443/')), P, 'the default port is the same origin');
+    for (const u of [`https://x.chromewebstore.google.com/detail/x/${A}`, `https://chromewebstore.google.com.evil.test/detail/x/${A}`, `http://chromewebstore.google.com/detail/x/${A}`,
+      `https://chromewebstore.google.com:8443/detail/x/${A}`, `https://evilchromewebstore.google.com/`, `https://chrome.google.com/webstore/detail/${A}`, 'about:blank', 'not a url'])
+      assert.equal(storeFrame(wc, top(u)), null, u);
+    assert.equal(storeFrame(wc, { url: DETAIL, parent: top('https://other.test/') }), null, 'a store frame inside another page');
+    assert.equal(storeFrame(wc, { url: DETAIL, parent: top(DETAIL) }), null, 'a frame inside the store itself');
+    assert.equal(storeFrame(tab(other), top(DETAIL)), null, 'a session without extensions (incognito, a twin, an isolated ghost)');
+    const loose = Object.assign(new EventEmitter(), { id: 999, session: ses, isDestroyed: () => false });
+    assert.equal(storeFrame(loose, top(DETAIL)), null, 'not a watched tab (a ghost working for the agent)');
+    assert.equal(storeFrame(wc, null), null);
+    // what it reports: the saved list, truthfully
+    let r = await storeCall(wc, top(DETAIL), 'list');
+    assert.deepEqual(r.items.map(x => [x.id, x.enabled, x.installType]), [[B, true, 'normal'], ['c'.repeat(32), false, 'development']]);
+    assert.deepEqual([(await storeCall(wc, top(DETAIL), 'status', { id: A })).status, (await storeCall(wc, top(DETAIL), 'status', { id: B })).status,
+      (await storeCall(wc, top(DETAIL), 'status', { id: 'c'.repeat(32) })).status], ['installable', 'enabled', 'disabled']);
+    // ids: 32 letters a-p only
+    for (const bad of ['A'.repeat(32), 'q'.repeat(32), 'a'.repeat(31), 'a'.repeat(33), ' ' + 'a'.repeat(31), 42, null, { toString: () => A }])
+      assert.equal((await storeCall(wc, top(DETAIL), 'install', { id: bad })).error, 'invalid_id', String(bad));
+    assert.equal((await storeCall(wc, top('https://x.chromewebstore.google.com/'), 'list')).ok, false, 'a call from a refused frame');
+    // the gesture: a real click or key in the tab within 5 s, used once
+    assert.equal((await storeCall(wc, top(DETAIL), 'install', { id: A })).error, 'user_gesture_required');
+    storeTab(wc).input = Date.now() - GESTURE_MS - 1;
+    assert.equal((await storeCall(wc, top(DETAIL), 'install', { id: A })).error, 'user_gesture_required', 'too long ago');
+    tap(wc); assert.equal((await storeCall(wc, top(DETAIL), 'install', { id: B })).error, 'invalid_id', 'another id than the page\'s');
+    assert.equal((await storeCall(wc, top(DETAIL), 'install', { id: A })).error, 'user_gesture_required', 'that click was used');
+    // one pending request per tab: removal waits on the card; a second click gets install_in_progress
+    let answer; ctx = { forProfile: () => ({ prompt: (req, o) => new Promise(res => { answer = res; if (o && o.signal) o.signal.addEventListener('abort', () => res(req.safe)); }) }) };
+    tap(wc); const first = storeCall(wc, top(DETAIL), 'uninstall', { id: B });
+    await new Promise(res => setImmediate(res));
+    tap(wc); assert.equal((await storeCall(wc, top(DETAIL), 'uninstall', { id: B })).error, 'install_in_progress');
+    assert.equal((await storeCall(wc, top(DETAIL), 'status', { id: B })).status, 'enabled', 'reading never waits');
+    answer('keep'); assert.deepEqual(await first, { ok: false, error: 'user_cancelled', message: 'User cancelled uninstall' });
+    tap(wc); assert.equal((await storeCall(wc, top(DETAIL), 'uninstall', { id: A })).message, 'Not installed');
+    // another tab is not held by this one's wait; a closed tab drops its card
+    const wc2 = tab(); tap(wc2); const held = storeCall(wc2, top(DETAIL), 'uninstall', { id: B });
+    await new Promise(res => setImmediate(res)); wc2.emit('destroyed');
+    assert.deepEqual(await held, { ok: false, error: 'unknown_error', message: 'Timed out' });
+    // at most 5 asks a minute per tab
+    storeTab(wc).asks = [Date.now(), Date.now(), Date.now(), Date.now(), Date.now()];
+    tap(wc); assert.match((await storeCall(wc, top(DETAIL), 'uninstall', { id: B })).message, /Too many/);
+    storeTab(wc).asks = [Date.now() - 61000]; tap(wc); const later = storeCall(wc, top(DETAIL), 'uninstall', { id: B });
+    await new Promise(res => setImmediate(res)); answer('keep'); assert.equal((await later).error, 'user_cancelled', 'older asks age out');
+    // the agent's tool: an id or a store address; the owner's Yes before anything (the card is checked in e2e)
+    let asked = 0; const no = async () => { asked++; return false; };
+    await assert.rejects(agentInstall(P, 'https://evil.test/detail/x/' + A, no), /Chrome Web Store address/);
+    await assert.rejects(agentInstall(P, 'ublock', no), /Chrome Web Store address/);
+    assert.equal(await agentInstall(P, B, no), 'already installed');
+    assert.equal(await agentInstall(P, DETAIL, no), null); assert.equal(await agentInstall(P, A, no), null);
+    assert.equal(asked, 2, 'asked for the new id only');
+    await assert.rejects(agentInstall({ ...P, incognito: true }, A, no), /not available/);
+    ctx = null; sessions.delete(ses); fs.rmSync(pdir, { recursive: true, force: true });
+    console.log('extensions.js self-check ok');
+  })().catch(e => { console.error(e); process.exit(1); });
 }

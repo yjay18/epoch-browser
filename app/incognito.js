@@ -19,7 +19,7 @@ const OFF_CHANNELS = Object.freeze(['lab:', 'keys:set', 'keys:clear', 'keys:impo
   'plugins:set', 'plugins:configure', 'plugins:patch', 'plugins:resolve', 'plugins:restore', 'plugins:undo',
   'plugins:restore-look', 'plugins:preview', 'plugins:preview-resolve', 'plugins:close-preview', 'plugins:review-skill',
   'plugins:command', 'ai:set-price', 'ai:key-expiry', 'settings:pick-downloads-dir', 'usage:caps', 'usage:plans', 'looks:change',
-  'extensions:']); // 31: Electron cannot load an extension into an in-memory session, and an install writes the parent's list
+  'extensions:', 'dot:store-call']); // 31: Electron cannot load an extension into an in-memory session, and an install writes the parent's list; 34's page channel refuses incognito itself
 /** Stopping never calls a model, so it works with AI off (the owner may turn AI off while a run goes on). */
 const STOPS = new Set(['agent:stop', 'chat:stop', 'ghosts:stop', 'takeover:stop']);
 const STAGING = 'downloads-staging-incognito'; // <B.dir>/<STAGING>/<Pi.id>/ holds the window's .part files (downloads.js)
