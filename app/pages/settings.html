@@ -229,6 +229,10 @@
 
       <h3>Providers</h3>
       <div class="inline"><button id="importKeys" class="btn small" type="button" title="A .env file with lines like ANTHROPIC_API_KEY=…">Import keys from a file…</button></div>
+      <details class="prov" id="safeKey"><summary>Google Safe Browsing <span id="safeKeyState" class="sub"></span></summary>
+        <form id="safeKeyForm" class="inline"><input id="safeKeyInput" class="field mono" type="password" autocomplete="off" spellcheck="false" aria-label="Google Safe Browsing API key" placeholder="Paste your API key"><button class="btn" type="submit">Save</button><button id="safeKeyClear" class="btn quiet" type="button">Clear</button></form>
+        <p id="st-safeKey" class="status" aria-live="polite"></p>
+      </details>
       <ul id="provList" class="plist"></ul>
       <div class="inline">
         <label class="k" for="warnDays">Warn</label>
@@ -357,8 +361,17 @@
     </div>
   </section>
 
+  <section id="s-privacy" aria-labelledby="h-privacy">
+    <h2 id="h-privacy"><span class="n">18</span>Privacy</h2>
+    <div class="body">
+      <label class="switch-row"><span>Safe Browsing</span><input id="safeOn" type="checkbox" role="switch" class="switch"></label>
+      <ul id="safeLists" class="rows"></ul>
+      <p id="st-safe" class="status" aria-live="polite"></p>
+    </div>
+  </section>
+
   <section id="s-clear" aria-labelledby="h-clear">
-    <h2 id="h-clear"><span class="n">18</span>Clear browsing data</h2>
+    <h2 id="h-clear"><span class="n">19</span>Clear browsing data</h2>
     <div class="body">
       <div class="checks">
         <label><input type="checkbox" id="cHistory" checked><span>History</span></label>
@@ -379,7 +392,7 @@
   </section>
 
   <section id="s-widgets" aria-labelledby="h-widgets">
-    <h2 id="h-widgets"><span class="n">19</span>Dashboards &amp; widgets</h2>
+    <h2 id="h-widgets"><span class="n">20</span>Dashboards &amp; widgets</h2>
     <div class="body">
       <div id="widgetDefaults" class="widget-defaults"></div>
       <p id="widgetStatus" class="note" role="status"></p>
@@ -387,9 +400,9 @@
     </div>
   </section>
 
-<section id="s-skills" aria-labelledby="h-skills"><h2 id="h-skills"><span class="n">20</span>Skills</h2><div class="body"><div id="skillList"></div><p id="skillStatus" class="status" role="status"></p></div></section>
+<section id="s-skills" aria-labelledby="h-skills"><h2 id="h-skills"><span class="n">21</span>Skills</h2><div class="body"><div id="skillList"></div><p id="skillStatus" class="status" role="status"></p></div></section>
   <section id="s-about" aria-labelledby="h-about">
-    <h2 id="h-about"><span class="n">21</span>About</h2>
+    <h2 id="h-about"><span class="n">22</span>About</h2>
     <div class="body">
       <dl id="about" class="about mono"></dl>
     </div>

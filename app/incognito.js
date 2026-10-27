@@ -8,7 +8,7 @@ const path = require('node:path');
 
 /** Refused in an incognito window unless the owner turned AI on for it. An entry ending in ':' is a prefix. */
 const AI_CHANNELS = Object.freeze(['agent:', 'chat:', 'ghosts:', 'takeover:', 'widget:generate',
-  'widget:refresh', 'widget:estimate', 'dashboard:generate', 'watch:', 'dashboards:offer', 'ai:refresh-models', 'commands:result']);
+  'widget:refresh', 'widget:estimate', 'dashboard:generate', 'dashboard:chat', 'watch:', 'dashboards:offer', 'ai:refresh-models', 'commands:result']);
 /**
  * Always refused in an incognito window: each would write outside the window's memory (bookmarks excepted, 25.4).
  * looks:change is here, not with AI: its edit lands in the parent profile's saved look.
@@ -161,10 +161,10 @@ if (require.main === module) {
   // every channel any module registers is either gated or known to stay inside the window (a new channel must be placed)
   const ALLOWED = new Set(('ai:mode ai:models ai:providers ai:set-model bar:mode blocker:status blocker:toggle-site blocker:update ' +
     'bookmarks:add bookmarks:list bookmarks:remove bookmarks:toggle dashboard:link dashboards:configure dashboards:current ' +
-    'dashboards:home dashboards:list dashboards:new dashboards:open dashboards:save dashboards:undo downloads:cancel ' +
+    'dashboards:home dashboards:list dashboards:new dashboards:open dashboards:undo downloads:cancel ' +
     'downloads:list downloads:open downloads:reveal find:start find:stop history:search home:command home:state ' +
     'incognito:open incognito:set-ai incognito:state keys:status looks:get nav:back nav:forward nav:go nav:reload omni:suggest ' +
-    'permissions:list permissions:revoke pip:toggle plugins:list plugins:read print:pdf print:print profiles:list profiles:open ' +
+    'safe-browsing:status permissions:list permissions:revoke pip:toggle plugins:list plugins:read print:pdf print:print profiles:list profiles:open ' +
     'prompt:list prompt:reply settings:get settings:open settings:set skills:list sources:list spaces:list spaces:switch ' +
     'split:close split:drag split:new split:ratio split:swap startpage:get tabs:activate tabs:close tabs:menu tabs:new ' +
     'groups:menu groups:update tabs:act tabs:all tabs:move tabs:move-group ' + // the tab pass (27.11): memory only here
@@ -172,12 +172,12 @@ if (require.main === module) {
   const found = new Set();
   for (const f of fs.readdirSync(__dirname).filter(f => f.endsWith('.js') && !/^(e2e|shot)\b/.test(f))) {
     const t = fs.readFileSync(path.join(__dirname, f), 'utf8');
-    for (const m of t.matchAll(/\b(?:handle|H)\(\s*['"]([a-z]+:[a-z-]+)['"]/g)) found.add(m[1]);
-    for (const m of t.matchAll(/\[\s*'([a-z]+:[a-z-]+)',\s*'[a-z]+'\s*\]/g)) found.add(m[1]);  // main's [channel, method] loops
-    for (const m of t.matchAll(/for \(const ch of \[([^\]]+)\]\)\s*ctx\.handle/g)) for (const c of m[1].matchAll(/'([a-z]+:[a-z-]+)'/g)) found.add(c[1]);
+    for (const m of t.matchAll(/\b(?:handle|H)\(\s*['"]([a-z-]+:[a-z-]+)['"]/g)) found.add(m[1]);
+    for (const m of t.matchAll(/\[\s*'([a-z-]+:[a-z-]+)',\s*'[a-z]+'\s*\]/g)) found.add(m[1]);  // main's [channel, method] loops
+    for (const m of t.matchAll(/for \(const ch of \[([^\]]+)\]\)\s*ctx\.handle/g)) for (const c of m[1].matchAll(/'([a-z-]+:[a-z-]+)'/g)) found.add(c[1]);
     if (f === 'plugins.js') for (const m of t.matchAll(/\bipc\(\s*'([a-z-]+)'/g)) found.add('plugins:' + m[1]);
   }
-  assert.ok(found.size > 150 && found.has('chat:send') && found.has('plugins:command') && found.has('nav:back') && found.has('commands:result'), 'the scan sees every module');
+  assert.ok(found.size > 150 && found.has('chat:send') && found.has('plugins:command') && found.has('nav:back') && found.has('commands:result') && found.has('safe-browsing:status'), 'the scan sees every module');
   for (const ch of found) assert.ok(listed(OFF_CHANNELS, ch) || listed(AI_CHANNELS, ch) || ALLOWED.has(ch), `${ch}: add it to AI_CHANNELS, OFF_CHANNELS or the allowed list`);
   for (const e of [...AI_CHANNELS, ...OFF_CHANNELS, ...ALLOWED]) assert.ok(e.endsWith(':') ? [...found].some(c => c.startsWith(e)) : found.has(e), `${e} is not registered anywhere`);
 

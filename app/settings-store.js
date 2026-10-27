@@ -11,6 +11,7 @@ const { SHARED_DIRNAME } = require('./paths');
 const DEFAULTS = Object.freeze({
   search: { engine: 'duckduckgo', custom: '' },                 // engine: duckduckgo|google|brave|kagi|custom; custom = https URL with one %s
   downloads: { dir: '' },                                       // '' = app.getPath('downloads')
+  safeBrowsing: { enabled: true },
   blocker: { enabled: true, exceptions: [] },                   // exceptions: sites (siteOf) where nothing is blocked
   ai: { provider: 'anthropic', model: 'claude-sonnet-5-5', baseUrl: '', mode: 'free' }, // pass 4: mode free|paid (16.2)
   chat: { retention: '7d' },                                    // chat-store RETENTIONS
@@ -79,6 +80,7 @@ const VALIDATE = {
     }
     return { dir: path.normalize(dir) };
   },
+  safeBrowsing(v) { obj(v); return { enabled: bool(v.enabled, 'enabled') }; },
   blocker(v) {
     obj(v);
     if (typeof v.enabled !== 'boolean') bad('enabled must be true or false');
@@ -156,7 +158,7 @@ function readFile(f, keys) {
 // 'ai.mode', 'chat.retention': one field of a key (other modules use both spellings)
 const split = key => (typeof key === 'string' && key.includes('.') ? key.split('.', 2) : [key, null]);
 const OWN_KEYS = Object.keys(DEFAULTS).filter(k => !SHARED_KEYS.includes(k));
-const FOLLOWED = Object.freeze(['search', 'blocker', 'pip', 'spellcheck', 'fullscreen']); // pass D1: an open incognito window follows its parent's
+const FOLLOWED = Object.freeze(['search', 'blocker', 'safeBrowsing', 'pip', 'spellcheck', 'fullscreen']); // pass D1: an open incognito window follows its parent's
 const anyListeners = new Set(); // fn(P, key, value) after any profile's change (a shared key: once per open profile)
 const live = new Set();         // every instance, so a shared change reaches each profile's listeners
 

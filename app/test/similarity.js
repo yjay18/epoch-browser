@@ -1,6 +1,6 @@
 // Clean-room check (ARCHITECTURE.md 33.4): how much of Dot's scriptlet code also appears in a reference JS file, by token
 // n-gram overlap, per function pair. Works on any JS file; it only reads the files it is given (no network).
-//   node test/similarity.js <reference.js> [ours.js = scriptlets.js, up to its self-check] [--n 5] [--top 15]
+//   node test/similarity.js <reference.js> [ours.js = preload-page.js, whose scriptlets part holds them] [--n 5] [--top 15]
 //   node test/similarity.js --selftest
 // For each of our functions (and the reference's) it takes the token 5-grams twice: raw tokens, and with every identifier,
 // string and number replaced by a placeholder (so renaming does not hide a copy). `ours` is the share of our function's
@@ -109,7 +109,7 @@ module.exports = { tokenize, functions, compare };
 if (require.main === module) {
   const argv = process.argv.slice(2), opt = k => { const i = argv.indexOf(k); return i >= 0 ? Number(argv.splice(i, 2)[1]) : undefined; };
   if (argv.includes('--selftest')) {
-    const assert = require('node:assert'), me = fs.readFileSync(path.join(__dirname, '..', 'scriptlets.js'), 'utf8');
+    const assert = require('node:assert'), me = fs.readFileSync(path.join(__dirname, '..', 'preload-page.js'), 'utf8');
     const t = tokenize('const a = /x\\/[/]y/g.test(`b${c}`) // z\n/* w */ x(1.5e3, "q")');
     assert.deepStrictEqual(t.map(x => x.k), ['kw', 'id', 'p', 're', 'p', 'id', 'p', 'str', 'p', 'id', 'p', 'num', 'p', 'str', 'p']);
     const fns = functions(tokenize('function f(a) { if (a) { return 1; } }\nconst g = (x) => { return x; };\nconst o = { m(y) { return y; } };')).map(f => f.name);
@@ -122,7 +122,7 @@ if (require.main === module) {
     assert.ok(other.pairs.every(p => p.raw < 0.1 && p.norm < 0.5), JSON.stringify(other.pairs[0]));
     console.log('similarity self-check ok');
   } else {
-    const n = opt('--n') || 5, top = opt('--top') || 15, [ref, mine = path.join(__dirname, '..', 'scriptlets.js')] = argv;
+    const n = opt('--n') || 5, top = opt('--top') || 15, [ref, mine = path.join(__dirname, '..', 'preload-page.js')] = argv;
     if (!ref) { console.error('usage: node test/similarity.js <reference.js> [ours.js] [--n 5] [--top 15]'); process.exit(2); }
     const src = fs.readFileSync(mine, 'utf8'), cut = src.indexOf('\nif (require.main === module)'); // our self-check is not shipped code
     const r = compare(cut > 0 ? src.slice(0, cut) : src, fs.readFileSync(ref, 'utf8'), { n, top });

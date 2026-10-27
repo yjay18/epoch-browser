@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { app, BaseWindow, WebContentsView, ipcMain, Menu, session } = require('electron');
+const { app, BaseWindow, WebContentsView, ipcMain, Menu, session, components } = require('electron');
 const tabs = require('./tabs');
 const agent = require('./agent');
 const keys = require('./keys');
@@ -18,6 +18,7 @@ const navExtras = require('./nav-extras');
 const downloads = require('./downloads');
 const permissions = require('./permissions');
 const blocker = require('./blocker');
+const safeBrowsing = require('./safe-browsing');
 const privacy = require('./privacy');
 // pass 4 modules (ARCHITECTURE.md 16)
 const providers = require('./providers');
@@ -43,6 +44,8 @@ const plugins = require('./plugins'), pluginHost = require('./plugin-host'), loo
 const incognito = require('./incognito'), pip = require('./pip'), split = require('./split'), print = require('./print');
 // the tab pass (ARCHITECTURE.md 27): the tab model's IPC (drag, groups, tab search) and the tab actions and menus
 const tabGroups = require('./tab-groups'), tabActions = require('./tab-actions');
+// pass Streaming (ARCHITECTURE.md 30): Widevine (castLabs' Electron) and Chrome's client hints on every web session
+const streaming = require('./streaming');
 require('electron').protocol.registerSchemesAsPrivileged([{ scheme:'dot-lab', privileges:{standard:true,secure:true,supportFetchAPI:true} }, { scheme: 'dot-plugin', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
 const BAR_H = 89;                // row 1 (40) + row 2 (48) + hairline (1); must equal --bar-h in shell/shell.css
@@ -92,6 +95,7 @@ const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins', 'widgets'
 // pass FS (ARCHITECTURE.md 28): cards that cannot wait behind a page in full screen (it ends first); every other card waits
 const URGENT = new Set(['action', 'cap', 'steps', 'takeover']);
 const FS_WORLD = 1008; // isolated world for the one constant full-screen snippet (1001 agent … 1007 picture in picture, 1010 watch)
+const WIDEVINE_WAIT_MS = 10000; // the first run's Widevine download (a few seconds); once installed it is ready at once
 const FS_EXIT = 'document.fullscreenElement && void document.exitFullscreen().catch(() => {}); true';
 
 // Test modes never touch the real session, keys or cookies: a throwaway profile, set before the app is ready.
@@ -119,7 +123,8 @@ const SOLE = SMOKE || SHOT || app.requestSingleInstanceLock();
 if (!SOLE) app.quit();
 
 // Web tabs present themselves as the Chrome they are: sites (Google sign-in among them) refuse browsers that say "Electron".
-app.userAgentFallback = app.userAgentFallback.replace(/ Electron\/\S+/, '').replace(/\(KHTML, like Gecko\) .*?Chrome\//, '(KHTML, like Gecko) Chrome/');
+// Like Chrome since its user-agent reduction, the version is the major only (Chrome/156.0.0.0): castLabs' build is a pre-branch 156.
+app.userAgentFallback = app.userAgentFallback.replace(/ Electron\/\S+/, '').replace(/\(KHTML, like Gecko\) .*?Chrome\/(\d+)[\d.]*/, '(KHTML, like Gecko) Chrome/$1.0.0.0');
 
 let ctx = null;            // the app-wide module context (set in whenReady; handlers read it at call time)
 const pctxs = new Map();   // profile id -> its profile-bound context (17.2); an incognito one goes when its window closes
@@ -242,7 +247,7 @@ function createWindow(P, { fill, body } = {}) {
     onTitle: v => { if (!P.incognito) history.of(P).title(v); },
     titleOf: (space, url) => (P.incognito ? '' : history.of(P).titleOf(space, url)), // a restored tab's title before it loads
     // pass D1 (25.2): picture in picture and cosmetic filtering watch each tab; auto PiP when one stops showing; the shield's state
-    onWebContents: (id, wc) => { pip.watch(P, id, wc); return blocker.watch(P, id, wc); }, // blocker's disposer: tabs.detach
+    onWebContents: (id, wc) => { pip.watch(P, id, wc); safeBrowsing.watch(P, wc); return blocker.watch(P, id, wc); }, // blocker's disposer: tabs.detach
     onDeactivate: id => pip.leave(P, id),
     blockingOf: url => blocker.blockingFor(P, url),
     onSplit: state => { send(W, 'split:update', { split: state || null }); ghost.paint(); }, // ghosts under the panel follow its pane
@@ -715,7 +720,7 @@ function stopAgent(W) {
 }
 
 /** provider omitted = P's current one; an unknown provider gives null. Key slots: 'anthropic' or 'openai-compatible@<origin>'. */
-const slotFor = (provider, P) => (provider === undefined ? agent.keySlot(undefined, P)
+const slotFor = (provider, P) => (provider === 'google-safe-browsing' ? safeBrowsing.SLOT : provider === undefined ? agent.keySlot(undefined, P)
   : typeof provider === 'string' ? (providers.slotOf(provider) || agent.keySlot(provider, P)) : null);
 
 function registerIpc() {
@@ -800,6 +805,17 @@ function registerIpc() {
   // pass 4 (16.9): /chat and the bar's chat icon open the side panel beside the page; its "expand" (chat:expand) opens
   // the full dot://chat tab, which then replaces the panel.
   handle('chat:open', (_p, meta) => ({ ok: true, open: setDock(Wof(meta.profile), true) }));
+  handle('dashboard:chat', async ({id}, {profile}) => {
+    if(typeof id!=='string'||id.length>80)return BAD;
+    const d = require('./dashboards').of(profile).get(id);
+    if (!d) return {ok:false,error:'not-found'};
+    const W = Wof(profile);
+    setDock(W, true);
+    const wc = W.dock.webContents;
+    if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve));
+    wc.send('chat:update', {kind:'dashboard-context',id:d.id,name:d.name});
+    return {ok:true};
+  }, ['dashboard']);
   handle('chat:bar', async ({text},{profile}) => {
     if(typeof text!=='string'||!text.trim()||text.length>16000)return BAD;
     const W=Wof(profile);
@@ -961,6 +977,11 @@ app.whenReady().then(async () => {
   if ((SMOKE || SHOT) && app.dock) { try { app.dock.hide(); } catch {} } // test runs never show a Dock icon or take focus
   if (!SOLE) return;
   if (SHOT && !SHOT_DIR) return report({ ok: false, error: 'usage: electron . --shot <dir>' });
+  // castLabs' Electron installs and updates Widevine through Chromium's component updater; the first window waits for it
+  // as castLabs documents. Installed: no wait. First run or offline: at most WIDEVINE_WAIT_MS, then it lands in the
+  // background and pages already open see it. Test modes never wait (e2eStream waits itself) and log what it reports.
+  const widevine = components ? components.whenReady().then(() => null, e => e) : Promise.resolve(new Error('not castLabs\' Electron: no Widevine'));
+  if (SMOKE || SHOT) widevine.then(e => process.stderr.write(`components: ${JSON.stringify(components ? components.status() : {})}${e ? ` (${e.message})` : ''}\n`));
   const userData = app.getPath('userData');
   // pass 4.5 (17.5): the one-time, verified move of pass-3/4 data into the first profile, before any store reads a file.
   // A failed migration changed nothing: open no window and say so (tests get the one JSON line).
@@ -1030,10 +1051,10 @@ app.whenReady().then(async () => {
   });
   registerIpc();
   // Every module registers before the first window: session hooks must exist before the first space session.
-  for (const m of [spaces, permissions, downloads, blocker, history, navExtras, privacy, agent, settings,
+  for (const m of [spaces, permissions, downloads, safeBrowsing, blocker, history, navExtras, privacy, agent, settings,
     providers, usage, chatStore, ghost, vault, autofill, onepassword, bookmarks, agentsRegistry, importers, mcpServer,
     takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info'),
-    incognito, pip, split, print, tabGroups, tabActions]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
+    incognito, pip, split, print, tabGroups, tabActions, streaming]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
   app.on('second-instance', (_e, argv, cwd) => {
@@ -1046,6 +1067,7 @@ app.whenReady().then(async () => {
     if (SMOKE || SHOT) return report({ ok: false, error: 'locked' });
     return app.quit();
   }
+  if (!SMOKE && !SHOT) await Promise.race([widevine, new Promise(r => setTimeout(r, WIDEVINE_WAIT_MS))]);
   first = openWindow(P);
   reportDamaged(first);
   reportMigration(first, mig);

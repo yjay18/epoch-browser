@@ -145,13 +145,29 @@ async function core(P, api, input, state) {
     return api === 'settings.get' ? s.get(input.key) : s.set(input.key, input.value);
   }
   if (api === 'dashboards.list') return require('./dashboards').of(P).list();
+  if (api === 'dashboards.edit') {
+    if (!/\b(?:add|remove|delete|move|resize|rename|change|make|set|connect|wider|narrower|taller|shorter)\b/i.test(state.goal) || /\b(?:don.t|do not|never)\s+(?:add|remove|delete|move|resize|rename|change)\b/i.test(state.goal)) S.bad('ask to change the dashboard first');
+    const D=require('./dashboards'),s=D.of(P),id=state.dashboardId||input.id;
+    if(state.dashboardId&&s.get(input.id)?.id!==state.dashboardId)S.bad('change the attached dashboard only');
+    if(input.patch.spec){
+      if(input.patch.spec.computed||input.patch.spec.watch)S.bad('use the approved lab/watch flow');
+      input.patch.spec=require('./widget-kit').widget({...input.patch.spec,id:input.patch.widgetId,space:space(),schedule:input.patch.spec.schedule??s.state.prefs.aiSchedule});
+      if(input.patch.spec.source?.kind==='dot')input.patch.spec.source.space=space();
+      D.checkOwnerContent(input.patch.spec,state.ownerContent||state.goal);
+    }
+    const dashboard=s.edit(id,input.patch,input.revision);
+    const W=require('./profiles').windowOf(P);
+    if(W?.dashboardId===dashboard.id)W.dashboardName=dashboard.slug;
+    D.syncBackground(P);
+    return {ok:true,dashboard,revision:s.state.revision};
+  }
   if (api === 'create_widget' || api === 'dashboards.create') {
     const noun = api === 'create_widget' ? 'widget' : 'dashboard';
     if (
       !new RegExp(
         '(?:\\b(?:create|make|add|build|want|need)\\b[^.!?]{0,120}\\b' + noun + '\\b|^/' + noun + '\\b)',
         'i'
-      ).test(state.goal) ||
+      ).test(state.goal) && !(noun==='widget'&&state.dashboardId&&/\b(?:create|make|add|build|want|need)\b/i.test(state.goal)) ||
       /\b(?:don.t|do not|never)\s+(?:create|make|add|build)\b/i.test(state.goal)
     )
       S.bad('ask to create a ' + noun + ' first');
@@ -161,15 +177,18 @@ async function core(P, api, input, state) {
       window = require('./profiles').windowOf(P);
     const checked = spec => {
       if (!K.plain(spec) || spec.computed || spec.watch) S.bad('use the approved lab/watch flow');
-      return K.widget({
+      const w = K.widget({
         ...spec,
         id: require('node:crypto').randomUUID(),
         space: space(),
         schedule: spec.schedule ?? s.state.prefs.aiSchedule
       });
+      if(w.source?.kind==='dot')w.source.space=space();
+      D.checkOwnerContent(w,state.ownerContent||state.goal);
+      return w;
     };
     if (api === 'create_widget') {
-      const d = s.get(window?.dashboardId) || s.state.dashboards[0],
+      const d = s.get(state.dashboardId || window?.dashboardId) || s.state.dashboards[0],
         widget = s.add(d.id, checked(input.spec));
       return { ...D.open(P, d.id), widget };
     }

@@ -788,6 +788,8 @@ async function quick({ text, profile, log = () => {} } = {}) {
     url = tpl && /%s/.test(tpl) ? tpl.replace('%s', () => encodeURIComponent(q.query)) : n.ok ? n.url : null;
   } else url = siteUrl(P, m, q.target);
   if (!url) return null;
+  try { await require('./safe-browsing').agentCheck(url, P); }
+  catch (e) { log({ kind: 'error', text: e.message }); return { ok: false, error: e.code, message: e.message }; }
   const host = hostOf(url).replace(/^www\./, '');
   const id = frontId(m), cur = m.list().tabs.find(t => t.id === id);
   const summary = q.kind === 'search' ? `Searched for “${short(q.query, 60)}”` : `Opened ${host}`;
@@ -1040,6 +1042,7 @@ async function run(opts) {
   return runLoop(opts);
 }
 function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabId, lab = false, background = false }) {
+  const safetyStart = require('./safe-browsing').warningVersion();
   const P = profileOr(profile);
   return exclusive(goal.length < 80 && SINGLE_CLICK.test(goal), P, async sel => {
     const gm = ghostApi(P);
@@ -1152,6 +1155,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
       const tools=TOOLS;
       let steps = 0, limit = 0;
       for (let turn = 0; ; turn++) { // turn = model calls made so far: the step cap and the check-ins count those
+        for (const pg of used()) pg.safety?.(safetyStart);
         const cfg = stepSettings(P); // read each step: a change in Settings reaches a running task (a raise only)
         limit = Math.max(limit, cfg.cap);
         const before = await cp(); // a pause between steps: the hand-back joins the next request
@@ -1205,6 +1209,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
               if (env.images) { tail.push(...env.images.map(imageBlock)); env.images = null; } // request_takeover's pictures
               continue;
             } catch (e) {
+              if (e?.code === 'dangerous-site') throw e;
               if (isStop(e) || sig.aborted) throw stopped(); // a stop is never a tool error
               if (e && e.code === HELD) hb = await cp();   // paused while its confirm card waited
               else {
@@ -1347,6 +1352,7 @@ async function runTool(name, input, { env, log, confirm, guard, approved, jump =
   const destination = async (url, action) => {
     const dest = normalizeInput(url);
     if (!dest.ok || !/^https?:/i.test(dest.url)) throw new Error(`navigation refused (${dest.ok ? 'blocked-url' : dest.error}); only http and https pages are allowed`);
+    await require('./safe-browsing').agentCheck(dest.url, tk?.profile);
     if (leaving(dest.url) && !(await askUser({ action, target: hostOf(dest.url), reason: leaveReason(dest.url) }))) return null;
     approved.add(siteOf(dest.url));
     return dest.url;
@@ -1410,6 +1416,7 @@ async function runTool(name, input, { env, log, confirm, guard, approved, jump =
     const m = await exec(inPage('mark', { text, token }));
     if (!m || !m.found) throw new Error(`no visible link or button matches "${short(text, 80)}". Visible: ${((m && m.options) || []).join(' | ')}`);
     const href = typeof m.href === 'string' ? m.href : '';
+    if (/^https?:/i.test(href)) await require('./safe-browsing').agentCheck(href, tk?.profile);
     log({ kind: 'tool', text: `click · ${m.label}` });
     step({ label: m.label });
     const word = (m.label.match(RISKY) || [])[0];
@@ -1806,6 +1813,14 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.match(res2('g5').content, /tried to go on to attacker\.test/, 'a redirect off the allowed sites is stopped and reported');
     assert.deepEqual(gates, ['function', 'object'], 'gate set for the run, cleared after');
     assert.equal(gate, null);
+
+    const safeStart = require('./safe-browsing').warningVersion();
+    let safetyCalls = 0;
+    const onWarning = { ...page, safety(since) { assert.equal(since, safeStart, 'the loop checks warnings since run start'); safetyCalls++; } };
+    assert.equal((await run({ goal: 'answer a general question', page: onWarning, log, confirm })).ok, true);
+    assert.ok(safetyCalls > 0, 'an existing warning does not abort the first turn');
+    const freshWarning = { ...page, safety(since) { assert.equal(since, safeStart); throw require('./safe-browsing').safetyError({ host: 'new.test', list: 'Fixture' }); } };
+    assert.equal((await run({ goal: 'answer another question', page: freshWarning, log, confirm })).error, 'dangerous-site', 'a warning raised during the run stops it');
 
     // 9. Stop: mid-request, mid-confirm, mid-page-call, already aborted, and through the real provider's fetch.
     const STOPPED = { ok: false, error: 'stopped', message: 'stopped' };

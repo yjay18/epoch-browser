@@ -1,6 +1,7 @@
-// Scriptlets (ARCHITECTURE.md 33): `##+js(...)` rules run Dot's own scriptlets in a real page, before its scripts. The
-// lists come from a local server (the fixture lists plus a uBlock-filters stand-in holding the rules below and one real
-// line from the shipped uBlock filters, its site swapped for real.test); every window stays hidden.
+// Scriptlets (ARCHITECTURE.md 33): `##+js(...)` rules run Dot's own scriptlets in a real page and its frames, before their
+// scripts, through the shared page preload. The lists come from a local server (the fixture lists plus a uBlock-filters
+// stand-in holding the rules below and one real line from the shipped uBlock filters, its site swapped for real.test);
+// every window stays hidden.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -27,7 +28,7 @@ fetch('/sl/ads.js').then(r => r.text()).then(t => { log.fetch = 'len:' + t.lengt
 
 module.exports = async h => {
   const { check, until, sleep, tabs, W, loaded, P0 } = h;
-  const blocker = require('../blocker'), settings = require('../settings-store').of(P0);
+  const blocker = require('../blocker'), settings = require('../settings-store').of(P0), ghost = require('../ghost'), { webContents } = require('electron');
   const FIX = path.join(__dirname, '..', 'adblock-lists', 'fixture');
   // one real filter line from the shipped uBlock filters: a set-constant of a plain name to a plain value
   const real = /^([a-z0-9.-]+)##\+js\(set, ([A-Za-z_$][\w$]*), (true|false|null|0)\)$/m.exec(fs.readFileSync(path.join(__dirname, '..', 'adblock-lists', 'ublock-filters.txt'), 'utf8'));
@@ -41,6 +42,8 @@ module.exports = async h => {
     if (p.startsWith('/lists/')) { const f = path.join(FIX, path.basename(p)); res.setHeader('content-type', 'text/plain'); return res.end(fs.existsSync(f) ? fs.readFileSync(f) : ''); }
     if (p === '/sl/ads.js') { res.setHeader('content-type', 'text/javascript'); return res.end('/* ad */'); }
     res.setHeader('content-type', 'text/html; charset=utf-8');
+    if (p === '/sl/slow') return void setTimeout(() => res.end(PAGE), 5500); // longer than any old registration timeout
+    if (p === '/sl/embed') return res.end(`<!doctype html><title>Embed</title><p>news</p><iframe src="http://${HOST}:${server.address().port}/sl/page" width=400 height=200></iframe>`);
     if (p === '/sl/real' && real) return res.end(`<!doctype html><title>Real</title><script>const P = ${JSON.stringify(real[2])}; try { window[P] = 'page'; } catch (e) {} window.seen = String(window[P]);</script>`);
     res.end(PAGE);
   });
@@ -83,6 +86,39 @@ module.exports = async h => {
       W(A).loadURL(at(HOST, '/sl/page')).catch(() => {}); await sleep(300); await loaded(A); // (Chromium's back skips an entry made without a gesture)
       check('33 and back to the first site: its set again', !!await until(() => L(`window.detect === 'clean' && log.aopr === 'ReferenceError'`), 6000), await L(`JSON.stringify([window.detect, window.log && log.aopr, location.href])`));
     }
+    // a cross-origin frame on a listed host, inside a page with no rules of its own: the frame gets its host's scriptlets
+    const E = open(at('plain.test', '/sl/embed')); await loaded(E);
+    const inFrame = js => { const f = W(E).mainFrame.framesInSubtree.find(x => x !== W(E).mainFrame && x.url.includes(HOST)); return f ? f.executeJavaScript(js) : null; };
+    check('33 a cross-origin frame on a listed host gets its scriptlets before its first script', await until(() => inFrame(`log.aopr === 'ReferenceError' && window.detect === 'clean'`), 8000) === true
+      && await W(E).executeJavaScript(`typeof log === 'undefined'`), await inFrame(`JSON.stringify([log.aopr, window.detect])`));
+
+    // a page whose server takes 5.5 s: the frame's own sync IPC is answered whenever the document starts
+    const slow = open(at(HOST, '/sl/slow'));
+    check('33 a slow page (5.5 s) still gets them before its first script', !!await until(() => W(slow).executeJavaScript(`window.log && log.aopr === 'ReferenceError' && window.detect === 'clean'`), 15000));
+
+    // DevTools (and shot.js, e2e's offline checks) attach the debugger freely: scriptlets no longer use it
+    const dbg = W(A).debugger;
+    let attached = false;
+    try { dbg.attach('1.3'); attached = true; await dbg.sendCommand('Page.enable'); } catch {}
+    W(A).reload(); await sleep(300); await loaded(A);
+    check('33 an attached debugger (DevTools) changes nothing', attached && !!await until(() => L(`window.detect === 'clean' && log.aopr === 'ReferenceError'`), 6000));
+    try { dbg.detach(); } catch {}
+
+    // ghosts: one working for an AI gets none; surfaced as a tab it does; handed back, none again
+    const g = ghost.open({ owner: 'scriptlet check', ownerKind: 'plugin', profile: P0 });
+    try {
+      await g.navigate(at(HOST, '/sl/page?ghost'));
+      const gwc = await until(() => webContents.getAllWebContents().find(w => !w.isDestroyed() && w.getURL().endsWith('/sl/page?ghost') && !w.isLoading() && ghost.ownerOf(w)), 10000);
+      const G = js => gwc.executeJavaScript(js);
+      check('33 a ghost working for the agent gets none', !!gwc && await until(() => G(`window.log && log.aopr === 'read' && window.detect === 'ran'`), 6000) === true);
+      const sf = ghost.surface(g.id, { activate: false }, P0);
+      gwc.reload(); await sleep(300); await until(() => !gwc.isLoading(), 10000);
+      check('33 surfaced as the owner\'s tab, it gets them', sf.ok && !!await until(() => G(`window.log && log.aopr === 'ReferenceError'`), 6000), sf);
+      const sb = ghost.submerge(g.id, P0);
+      gwc.reload(); await sleep(300); await until(() => !gwc.isLoading(), 10000);
+      check('33 handed back to the agent, none again', sb.ok && !!ghost.ownerOf(gwc) && !!await until(() => G(`window.log && log.aopr === 'read' && window.detect === 'ran'`), 6000), sb);
+    } finally { try { g.close(); } catch {} }
+
     // the site switch: Don't block on this site turns its scriptlets off too
     settings.set('blocker', { ...saved, enabled: true, exceptions: [...saved.exceptions, HOST] });
     W(A).reload();

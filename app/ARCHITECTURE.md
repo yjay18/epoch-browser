@@ -2777,6 +2777,8 @@ Downloads, notification, install, commit or push is part of this pass.
 
 ## 20. Pass 5b
 
+> Dashboard editing and source rules below are superseded by section 29.
+
 This section replaces the old road-dashboard routing. `/work`, `/personal`, `/studio` and every saved `/<slug>`
 open profile-owned dashboards, from any tab, with the pass-5a transition. `/home` activates a start-page tab with a
 return transition. `/space <name>` remains the explicit browser-space operation. No new accelerators, dependencies,
@@ -2906,7 +2908,6 @@ No caller-supplied profile is consulted. Preloads expose named methods/events on
 | `dashboards:current` | dashboard | selected id and own state |
 | `dashboards:home` | shell | activate home and transition |
 | `dashboards:new` | shell, dashboard | named empty dashboard |
-| `dashboards:save` | dashboard | validated revision-checked draft |
 | `dashboards:undo` | dashboard, settings | previous configuration |
 | `dashboards:configure` | settings | checked profile defaults/pause all |
 | `dashboards:offer` | shell, chat | consume profile-bound offer, boolean Yes/No |
@@ -2971,6 +2972,8 @@ Escape cleanup, including a result arriving after cancellation. These are Node r
 or screenshot proof. The main session must rerun native e2e and screenshots on this tree.
 
 ## 21. Pass 5c
+
+> Dashboard editing and source rules below are superseded by section 29.
 
 Pass 5c adds on-demand skills, a profile-local lab, Files and computed kit widgets. The protected repository-root
 `road.html`, `cars/`, `gallery.html` and `index.html` are unchanged. No new shortcut, commit, push, real AI call,
@@ -3555,7 +3558,8 @@ Where this section differs from earlier ones, it wins. Sections 14.0, 16, 17.0 a
   fixture lists from a 127.0.0.1 server. The ADBLOCK builder fetches the shipped lists **once**, by hand, outside any
   test, to commit them. No real AI call anywhere.
 - **Security (14.0, 17.0 stand):** `sandbox` + `contextIsolation` on and `nodeIntegration` off for every view
-  (including the new splitter view); web tabs never get a preload or IPC (so the adblocker's own
+  (including the new splitter view); web tabs never get a preload or IPC (superseded by 30.4 and 33: one shared page
+  preload and one sync IPC channel, `dot:scriptlets`) (so the adblocker's own
   `enableBlockingInSession`, `registerPreloadScript` and `setPreloads` are **never** called); every IPC handler is
   sender- and profile-checked by `main.handle` and validates its payload; no `innerHTML` with page or model text
   (native menu labels and `textContent` only); secrets never logged; page data never flows into a script Dot runs (every
@@ -3902,7 +3906,7 @@ and `adblock-lists/SOURCES.json` (`{id, name, url, fetchedAt, sha256, bytes}`), 
 - Startup never waits for it. Load `<root>/Shared/adblock/engine.bin` when `lists.json.engineVersion` matches the
   package's; else build from the shipped lists in a `worker_threads` Worker (`adblock-lists/worker.js` if separate) and
   cache it. Until an engine is ready the old domain matcher (`shouldBlock`) applies.
-- Only hiding rules: filters carrying a custom style (`:style(…)`, `#$#`), scriptlets (`+js(…)`), HTML filtering and
+- Only hiding rules (33 adds Dot's own scriptlets): filters carrying a custom style (`:style(…)`, `#$#`), scriptlets (`+js(…)`), HTML filtering and
   procedural/extended selectors are dropped when the engine is built, so list text can never inject `url()` CSS or run
   code in a page. `$redirect` answers only with the pinned package's own `data:` resources; anything else is blocked.
   `$csp`, `$removeparam` and `$popup` are not applied (known limit).
@@ -4645,11 +4649,247 @@ adopted as a tab (as a surfaced ghost is in tests) so its document really leaves
 (90 PNGs); `shoot` leaves out a hidden bar. Not verifiable here: real macOS full screen, its animation and menu-bar
 strip over the bar.
 
-## 33. Scriptlets (overrides 25.8's "only hiding rules" and 25.13's scriptlet limit)
+## 29. Dashboards are edited by chat only
+
+This section supersedes the manual dashboard editor and older source descriptions in sections 20 and 21.
+“Change with chat” opens the chat panel with the selected dashboard attached. Chat can add, remove, move,
+resize and rename widgets, rename the dashboard, or change its background. There is no draft editor, pointer
+move/resize UI, or renderer save IPC. Revision checks prevent stale edits; layout pushes other cards down
+until none overlap. Undo, checklist/timer controls and schedule/alert controls remain on the dashboard.
+
+Every new or reconnected widget needs a validated source: `live` (clock, timer, countdown or weather), `dot`
+(history, bookmarks, downloads, spend or open tabs in the current space), `owner` (explicit note/checklist
+content), `recipe` (start URLs, extraction instructions, output shape, space and schedule), `watch` (a checked
+page locator), or `computed` (an approved Lab script). Chat cannot bypass approved watch/Lab flows.
+Owner content must match the owner's normalised words with whole-word boundaries and at least three letters
+or digits per item. Recipes require non-empty instructions, shape and start URLs. No fabricated fallback data.
+
+Legacy unbacked widgets and incomplete recipes load without invalidating the store and display
+“No data source · Ask chat to connect one”. Only source-less legacy clocks, timers and countdowns acquire a
+live source automatically. Starter dashboards contain local time, weather, recent history, bookmarks and
+profile spend. Source snapshots are computed only for the displayed dashboard and do not replace saved
+definitions. Incognito history and open-tabs cards are empty and never read the parent profile's browsing.
+
+Chat attachments use canonical dashboard ids, accepting a matching slug during edits. Recipes created or
+reconnected by chat use the current space and the configured default schedule unless specified. Deleted
+attachments are cleared in the store and page so conversation can continue. Adopting an address-bar chat
+replaces the panel's attachment with that chat's own attachment, including an empty one.
+
+## 30. Streaming (pass Streaming; overrides 14.0, 16 and 25.0 where they differ)
+
+DRM video (Netflix, Spotify, Disney+, YouTube's paid films) plays the way it does in Chrome: no "Open in Safari"
+button, no HD warning, nothing to switch on. Owner: STREAMING (`streaming.js`, `preload-page.js`, `build/after-pack.js`,
+`test/e2eStream.js`); small hooks in `main.js`, `tabs.js` (`tabPrefs`), `ghost.js`, `permissions.js` and `privacy.js`.
+
+### 30.1 castLabs' Electron for Content Security (ECS)
+
+- `electron` is castLabs' build, a git dependency as castLabs documents:
+  `github:castlabs/electron-releases#v45.0.0-alpha.14+wvcus` (Electron 45.0.0-alpha.14). **Trade-off:** its Chromium is
+  156.0.8077.0, a pre-branch snapshot; stock Electron 45.0.0 and Chrome Stable are 156.0.8078.48. It stays because
+  castLabs has no 45 stable yet and 44.9.3 would take Chromium back to 155 over profiles the owner's Dot already wrote
+  with 156 (a downgrade can lose cookies and sign-ins).
+- **The bump** to the first `v45.0.x+wvcus` is one line: the tag in `package.json` `devDependencies` (then `npm install`,
+  the checks, `npm run dist`). Right below it, `chromeStable` (`156.0.8078.48`) is the one constant for the full version
+  Dot reports (30.3); it only changes with the major, and e2e fails if its major is not Chromium's.
+- The package has no install script: the binary downloads (from castLabs' GitHub releases) on the first `electron` run,
+  e.g. `npm run dist`'s `electron build/make-icon.js` or `npm run smoke`.
+- Widevine is not in the binary: Chromium's component updater installs it into `<userData>/WidevineCdm` on the first
+  run and updates it in the background. `main.js` starts `components.whenReady()` at the top of `whenReady` and awaits it
+  just before the first window (castLabs' documented order), at most `WIDEVINE_WAIT_MS` (10 s). Installed, it resolves
+  in 2–3 ms, also with the network blocked (checked with `host-resolver-rules MAP * ~NOTFOUND`): it never waits on an
+  update check. A first run takes a few seconds; offline, the window opens after 10 s and Widevine lands later, and pages
+  already open see it without a reload. Without castLabs' Electron (`components` missing) nothing waits and Dot runs
+  without Widevine. Test modes never wait and write `components: {…status()}` to stderr when it settles.
+- Persistent (offline) licenses are gone from Chrome's CDM; Dot only streams.
+
+### 30.2 DRM permission, and none for ghosts
+
+- `permissions.js`: `mediaKeySystem` (Chromium's protected media identifier) joins `SILENT`: allowed without a card in
+  normal and incognito tabs. The ghost check stays first, so a ghost never gets it; an isolated ghost's `lockDown`
+  denies everything.
+- On macOS Chromium never asks that permission (it exists on Windows, ChromeOS and Android only), so ghosts are refused
+  in two layers:
+  1. The page preload (30.3) runs in every frame of a ghost (`nodeIntegrationInSubFrames: true`; the view stays
+     sandboxed, so no Node) and, told by `--dot-ghost` (`streaming.pageArgs(true)` in `additionalArguments`), makes
+     `Navigator.prototype.requestMediaKeySystemAccess` reject with `NotSupportedError`, as a browser without Widevine does.
+  2. Every top-level response in a ghost gets `Permissions-Policy: encrypted-media=()` appended last (`withoutDrm`, from
+     `onHeadersReceived` with `types: ['mainFrame']`). Chromium then refuses EME (`SecurityError`) in that document and
+     every frame under it, which a frame's `allow` attribute cannot undo. This covers the `about:blank` and `srcdoc`
+     frames a preload never reaches (`document.body.appendChild(iframe).contentWindow.navigator…`, `window[0]`).
+  Remaining gap: a ghost page whose top document comes from a service worker skips layer 2, so an `about:blank` child of
+  it could still reach EME.
+- Electron gives every WebContents its own renderer process (checked with `--renderer-process-limit=1`, and in e2e: a
+  ghost and a tab on one origin have different process ids), so `--dot-ghost` never reaches a normal tab.
+- **Known limit:** the flag belongs to the view, so a ghost the owner takes over or keeps as a tab still has no DRM in the
+  page (layer 2 stops at the takeover); opening the page in a new tab plays it.
+
+### 30.3 Identifying as Chrome
+
+- **User-Agent string**: main strips `Electron/x` (as before) and, as Chrome does since its user-agent reduction, reports
+  the major only: `Chrome/156.0.0.0` (castLabs' snapshot version never shows).
+- **Client Hints.** Electron reports Chromium's brands only (`Not:A-Brand`, `Chromium`) and sends **no** `Sec-CH-UA*`
+  headers at all (it has no client-hints delegate). There is no switch or API for the brand list in this Electron, and
+  the CDP debugger is off limits (it clashes with `shot.js`, DevTools and the scriptlets work). So:
+  - **Headers** (`streaming.hook(ses)`, on every space session through `spaces.onSession`, so every profile and
+    incognito window, plus each isolated ghost session from `ghost.js`): `onBeforeSendHeaders` adds `sec-ch-ua`,
+    `sec-ch-ua-mobile: ?0` and `sec-ch-ua-platform: "macOS"` to every request Chrome would hint (https, or http on a
+    loopback host: `permissions.askableOrigin`), replacing any of the same name. `sec-ch-ua-full-version-list` goes only
+    to an origin whose top-level response sent `Accept-CH: Sec-CH-UA-Full-Version-List`, and only first-party: the
+    request's origin must be the tab's top-level origin (no `Permissions-Policy` delegation to third parties). Opt-ins
+    live in memory per session (at most 2000 origins) and `privacy:clear` with cookies forgets them (`streaming.forget`).
+    `streaming.js` is the only user of `onBeforeSendHeaders` and `onHeadersReceived` (`types: ['mainFrame']`);
+    `blocker.js` keeps `onBeforeRequest`.
+  - **Pages**: `preload-page.js` (30.4) rewrites `NavigatorUAData.prototype` (`brands`, `getHighEntropyValues`
+    `brands`/`fullVersionList`/`uaFullVersion`, `toJSON`) from Chromium's two brands to Chrome's three, in every frame of
+    web tabs, pop-ups and ghosts (`tabs.tabPrefs` and ghost views set `nodeIntegrationInSubFrames: true`), so captcha
+    and other cross-origin frames agree with the headers.
+- The list is Google Chrome's for the same Chromium: Chromium's GREASE brand, `Chromium` and `Google Chrome`, ordered
+  by Chromium's own permutation seeded by the major version (`embedder_support::GenerateBrandVersionList`); 156 gives
+  `"Not:A-Brand";v="8", "Chromium";v="156", "Google Chrome";v="156"`. Full versions (header and JS) are
+  `chromeStable` for both Chromium and Google Chrome (`8.0.0.0` for GREASE). `streaming.brands(version, full)` builds the
+  header; the preload inserts `Google Chrome` into what Chromium reports; e2e checks both agree.
+- **Known limits:** workers and service workers keep Chromium's two brands in `navigator.userAgentData` (their requests
+  carry Chrome's headers); so do same-origin `about:blank`/`srcdoc` frames, which no preload reaches; the full-version
+  opt-in is not kept across restarts; no `Critical-CH` retry and no high-entropy hints other than the full version list.
+
+### 30.4 The page preload (`preload-page.js`): a base for main-world scripts
+
+- Registered per web session by `streaming.hook` (`ses.registerPreloadScript({type:'frame', id:'dot-page'})`); with
+  `nodeIntegrationInSubFrames` it runs in every frame that loads a document. It overrides "web tabs never get a preload"
+  (14.0, 25.0) on these terms: no IPC (except 33's one sync channel, `dot:scriptlets`), no `contextBridge.exposeInMainWorld`, nothing node; only
+  `contextBridge.executeInMainWorld(inPage, [opts])`, before the page's scripts. `opts` comes from the view's
+  `additionalArguments` (`streaming.pageArgs`: `--dot-chrome-full=<chromeStable>`, and `--dot-ghost` for ghosts), since a
+  sandboxed preload cannot read files.
+- `inPage` first builds `kit`: natives captured before any page script (`Reflect.apply`, `Promise.prototype.then`,
+  `Promise.reject`, `Object.hasOwn`, `parseInt`, WeakMap methods…) and `kit.method` / `kit.getter`, which install an
+  override with the original descriptor and register it so `Function.prototype.toString` (itself replaced the same way)
+  prints `function getHighEntropyValues() { [native code] }` / `function get brands() { [native code] }`. Overrides are
+  method and getter shorthands (right `name` and `length`, no `prototype`) and call only captured natives, so a read
+  never runs `Array.prototype.find`, `Promise.prototype.then` or anything else the page patched.
+- **Adding a main-world script** (scriptlets live here as the `scriptlets` part, 33): write `function part(kit, opts)` inside
+  `inPage`, call it in the marked list of parts, and pass its data through `opts` (a new `--dot-…` argument in
+  `streaming.pageArgs`). Parts run in order: `chromeBrands`, then `noDrm` for ghosts, then `scriptlets` (33).
+
+### 30.5 Production VMP signing (castLabs EVS) in `npm run dist`
+
+- `package.json` `build`: `electronDist: node_modules/electron/dist` (castLabs' electron-builder recipe; no download)
+  and `afterPack: build/after-pack.js`. `electronFuses` moved into that hook: electron-builder flips fuses *after*
+  `afterPack`, which would break a VMP signature made before it. The hook flips the same fuses on every platform (all in
+  EVS's accepted set), then on macOS runs `python3 -m castlabs_evs.vmp --no-ask sign-pkg <appOutDir>` (VMP before Apple
+  code signing, as castLabs requires); electron-builder then signs with Developer ID as before (`hardenedRuntime` stays
+  off, so the CDM loads without the disable-library-validation entitlement). It prints one line, `VMP: Signature …`.
+- The owner's own EVS sign-in is used and never asked for (`--no-ask`, no TTY). Any failure throws one line and stops the
+  build before code signing; an expired sign-in reads `EVS needs you to sign in again: run python3 -m
+  castlabs_evs.account reauth, then npm run dist again.`; anything else gives EVS's last words. Never run account
+  commands or read EVS's stored files from code or tests.
+- `DOT_SKIP_VMP=1 npm run dist` builds without the VMP signature, with a loud warning: streaming services refuse that
+  build, so never ship it.
+- Check a build: `python3 -m castlabs_evs.vmp verify-pkg dist/mac-arm64` and
+  `codesign --verify --deep --strict dist/mac-arm64/Dot.app`.
+
+### 30.6 Verification
+
+`node streaming.js` (Chrome 120/121/156 brand orders, header values, which URLs get hints, Accept-CH parsing, the
+reported full version, `pageArgs`, the ghost policy header, `forget`), `node permissions.js` (`mediaKeySystem` allowed
+silently), `node privacy.js` (clearing site data forgets the opt-ins), `node build/after-pack.js` (status and failure
+lines, fuses on every platform, `DOT_SKIP_VMP`). `test/e2eStream.js` (after `e2eFS`): `chromeStable` matches this
+Chromium's major; Widevine installs in the throwaway profile and `components.status()` reports it (skipped with a note
+when the CDM cannot download); Clear Key (always present, so independent of Widevine) resolves in a normal tab, its
+cross-origin frame and an `about:blank` frame, and in an incognito tab, and is refused in ghost tabs (space and isolated
+sessions) in the page, a cross-origin frame with `allow="encrypted-media"`, an `about:blank` and a `srcdoc` frame;
+Widevine resolves and is refused the same way when installed; a ghost and a tab on one origin run in different
+processes; the fixture server gets Chrome's `sec-ch-ua`, mobile and platform from tabs, incognito and ghosts, the full
+version list only after `Accept-CH` and only first-party, not after `forget`, nothing on plain http;
+`navigator.userAgentData` (`brands`, `toJSON`, `fullVersionList`, `uaFullVersion`) equals the headers in the page and a
+cross-origin frame; the overrides read as native and patched `Array.prototype.find` / `Promise.prototype.then` are never
+called; the UA says `Chrome/156.0.0.0`. By hand, outside the suite (network): a hidden offscreen window of this ECS played
+Shaka's Widevine test stream (angel-one, cwip-shaka-proxy licence) with frames decoded; `npm run dist` builds are
+VMP-signed by EVS (`streaming`) and pass `verify-pkg` and `codesign --verify --deep --strict`. Not verifiable here: real
+Netflix/Spotify/Disney+ playback (needs the owner's accounts) and the packaged app's VMP status in castLabs' VMP lab
+(tests never launch the packaged app).
+
+## 32. Safe Browsing
+
+`safe-browsing.js` owns threat data, matching and warning state. `blocker.js` keeps the sole
+`session.webRequest.onBeforeRequest` listener and asks Safe Browsing **before** ad filtering for every
+`mainFrame`, `subFrame` and `object`, including redirects. `watch()` also checks HTTP(S)
+`did-start-navigation` and `did-frame-navigate` events for service-worker responses and restored documents;
+checks from superseded navigations are discarded and an existing warning is not duplicated. Space sessions of every profile, incognito sessions and isolated
+ghost sessions use this hook. No web page gains a preload, Node or IPC. Ad-block exceptions and sign-in exemptions
+never exempt a threat. Settings › Privacy has **Safe Browsing**, on by default, and each list's last update time;
+incognito follows its parent's switch.
+
+- **Local lists.** URLhaus malware hosts and literal URL paths come from malware-filter's public URLhaus online mirror
+  (the direct anonymous exports now return HTTP 410). OpenPhish's free community feed supplies phishing host/path entries, ignoring scheme, query and a trailing slash.
+  Hosts, ports, IDNs, fragments, repeated escapes and paths are normalized; host entries include subdomains, exact URL
+  entries do not block the rest of a shared host. Only literal URLhaus filter rules are interpreted, never scripts or
+  generic filter syntax. Normalization truncates at 16 KB, bounds repeated unescaping and falls back to the parsed
+  HTTP(S) host if canonicalization fails. Prefix indexes record rule lengths and their maximum, so long paths do not
+  cause a slice at every separator. `data/safe-browsing/urlhaus.txt.gz` is the unmodified CC0-attributed bootstrap snapshot;
+  `SOURCES.md` records provenance and licenses. OpenPhish data is downloaded, not redistributed in the app.
+- **Cache and refresh.** `<root>/Shared/safe-browsing/{urlhaus,openphish}.json` and `google.json`, mode 0600, are replaced
+  atomically. All profiles share one indexed local-list database and one Google prefix database. A persistent worker
+  downloads, parses and indexes local feeds, reads caches and the shipped snapshot, and owns Google discovery, update
+  parsing, checksums and cache serialization. Only deltas are applied to its retained tables; old tables are never sent
+  back to the worker. Immutable prefix buffers use shared memory and are reused when a table is unchanged. Startup waits
+  for local cache/snapshot reads before checking requests; missing feeds download in the background on first use.
+  While Dot is open a 15-minute scheduler refreshes local feeds older than four hours. Empty/invalid feeds and network
+  failures keep the last good data. The worker imports an existing profile cache on first shared-cache startup.
+  Each profile still initializes its own key. Incognito shares its parent's threat data and writes no incognito browsing data.
+  Threat-list downloads contain no visited URL, referrer, browser cookies or history.
+- **Google, optional.** Settings' keys section names **Google Safe Browsing**. Slot `google-safe-browsing` uses the same
+  encrypted `keys.bin`, validation and shared/profile key resolution as the other keys; no key enters a renderer result,
+  log or cache. With no saved key no Google requests run. With a key, v4 `threatLists` discovers valid URL-list
+  combinations for malware, social engineering, unwanted software and potentially harmful applications (Mac/any-platform,
+  plus Android's PHA list). `threatListUpdates:fetch` advertises RAW compression, applies full/partial updates and removal
+  indices to one sorted Buffer of four-byte SHA256 prefixes per table, matched by binary search. It verifies the
+  checksum, persists client states, drops lists no longer advertised by Google and respects minimum
+  update waits. A bad update retains the database and requests a full reset. URL expressions are hashed locally;
+  only a prefix hit calls `fullHashes:find`, sending four-byte prefixes and client states, never URLs or full hashes.
+  Only a matching full hash and list identity is a threat. Positive/negative results are bounded in memory and expire
+  according to the response. Identical full-hash lookups share a pending request with a five-second deadline. Update
+  failures use v4 exponential backoff with jitter, from 15 minutes to a 24-hour ceiling; success resets the counter.
+  Background startup/refresh rejections are handled. If Google is unavailable, local lists still run.
+- **Warning and exception.** A hit cancels the request before its body loads and replaces the whole tab (also for a
+  dangerous subframe) with `pages/dangerous.html`: **Dangerous site**, host, list, **Go back**, **Continue anyway**.
+  It uses the existing error page's Geist tokens, no preload and a strict local CSP. Main binds action links to that
+  WebContents' random token and an owner mouse/key input event (including `rawKeyDown`). Go back loads the prior safe page, or blank for a new tab.
+  Continue grants the exact normalized host only in a WeakMap keyed by the Electron session; exceptions never reach
+  disk or another session and disappear on restart/incognito close. The address bar and session snapshot retain the
+  top-level URL for embedded threats, and the flagged destination for main-frame threats. Revisiting a consumed warning
+  through Back/session history re-arms its buttons from its query, without granting an exception or a gesture.
+  Error-page handling cannot overwrite a safety warning. A download checks its URL chain while paused in staging;
+  its completion listener is registered before pausing or awaiting safety checks, so even a file that finishes during
+  lookup leaves staging correctly. A hit cancels it, removes the partial file and adds a blocked reason to Downloads, even for an excepted host.
+- **Agents.** Instant commands, navigation/new-tab/link tools and front/ghost page handles pre-check destinations;
+  navigation gates mark an agent-held WebContents so a session exception cannot bypass checks. A `dangerous-site`
+  error ends the browsing turn and reaches the owner's chat/log. Page handles refuse scripts on a warning and refuse
+  an excepted dangerous page; agents never execute Continue anyway or turn protection off. Model/tool loops check
+  safety state between turns against the warning generation captured when the run began, including blocked redirects
+  and subframes. An existing warning permits a new conversational turn; page execution still refuses that warning. An owner may still leave the warning manually.
+- **Checks.** `node safe-browsing.js` is part of `npm run check`: parser and normalization cases, expression hashing,
+  a fixture prefix database, full/partial/checksum/removal cases, session exceptions, warning action tokens/gestures,
+  all four Google types through a fake endpoint, prefix-only requests, caching, disabled protection and failed refreshes.
+  Regressions cover oversized/nested-escape URLs, bounded matching time, OpenPhish variants, raw key actions, objects,
+  orphaned warning history, navigation backstops, shared profile state, compact prefix buffers, merged requests, the
+  five-second timeout, backoff/reset, list removal and rejected background work. Download checks cover completion
+  during lookup. Incognito audits hyphenated channel prefixes, including `safe-browsing:status`.
+  `test/e2eSafe.js`, wired after `test/e2eFS.js`, uses localhost feeds/Google and `.test` names mapped to 127.0.0.1:
+  full-page warnings, actual owner button clicks, no scripted bypass, separate/fresh incognito sessions, URL matching,
+  subframes/objects with preserved top-level URLs, restored service-worker documents, redirects, Google full-hash
+  confirmation, agent chat/ghost stops, an isolated ghost link/redirect through the actual request hook, blocked downloads
+  and the numbered Privacy switch. The second-profile case opens its own window and cannot silently skip.
+  Test mode never fetches production lists or Google. Electron checks require the native test runner; the sandbox runs
+  only pure Node checks.
+
+## 33. Scriptlets (overrides 25.8's "only hiding rules", 25.13's scriptlet limit, and "no page preload or IPC in web tabs" in 14.0, 25.0, 25.8 and 30.4)
 
 Dot runs its own scriptlets for the lists' `##+js(name, args…)` rules: small page patches (pin a variable, defuse an
-anti-adblock timer, drop an ad script's text). `scriptlets.js` (OWNER: ADBLOCK) holds them; `blocker.js` matches and
-injects them. Everything else in 25.8 stands.
+anti-adblock timer, drop an ad script's text). The functions live in the shared page preload (`preload-page.js`, the
+`scriptlets` part of `inPage`); `scriptlets.js` (OWNER: ADBLOCK) holds their table of names, aliases and trust and
+their self-check; `blocker.js` matches rules and answers each frame. Everything else in 25.8 stands. Web tabs now have
+one preload (30.4) and one IPC channel, `dot:scriptlets`, described below; nothing else of 25.0's rule changes (no
+`exposeInMainWorld`, nothing node, no other channel).
 
 ### 33.1 What runs
 
@@ -4679,31 +4919,46 @@ injects them. Everything else in 25.8 stands.
 
 ### 33.2 How it reaches the page
 
-- `blocker.scriptletsFor(url)`: `engine.matchCosmeticFilters` for the page's host (injection rules on), each matched
-  script rule with no exception → `filter.parseScript()` → `{name, args}`; `scriptlets.build(host, calls)` makes **one
-  constant script**: the kit, the scriptlet functions it names, and the calls as JSON data. Ghostery's own assembled
-  strings (`getCosmeticsFilters().scripts`) are never used: they paste arguments into a template literal unescaped.
-- The script runs in the **main world, top document, only on the host it was built for** (it checks `window.top` and
-  `location.hostname` first), every scriptlet in its own `try`. The kit captures the natives it needs before any scriptlet
-  wraps them (RegExp, String and Array methods uncurried, with the native `exec` pinned on its own regexes), and the code
-  that runs when the page calls a wrapped function uses only those, so a page patching a prototype later cannot steer it.
-  Wrapped functions are `Proxy`s: `Function.prototype.toString` reads `function () { [native code] }` (native, unnamed).
+- **Matching**: `blocker.scriptletsFor(url)` runs `engine.matchCosmeticFilters` for the host (injection rules on); each
+  matched script rule with no exception → `filter.parseScript()` → `scriptlets.calls` → `{host, calls: [[name, [args…]]]}`
+  (canonical names, strings), or null. Ghostery's own assembled strings (`getCosmeticsFilters().scripts`) are never
+  used: they paste arguments into a template literal unescaped. Answers are cached by host (500 hosts, emptied when the
+  engine changes) and filled as a tab's main-frame navigation starts or redirects (`blocker.watch`), so a frame's lookup
+  is a map read.
+- **The preload** (`preload-page.js`, registered on every web session as a frame preload by `streaming.hook`; tabs and
+  ghost views set `nodeIntegrationInSubFrames`, still sandboxed) runs in every frame that loads a document. It makes
+  **one sync IPC**, `ipcRenderer.sendSync('dot:scriptlets')` with no payload, then one
+  `contextBridge.executeInMainWorld({func: inPage, args: [opts]})`, where `opts.scriptlets` is the answer as cloned data.
+  `inPage` is static: its `scriptlets` part holds the kit and all 33 functions and calls the named ones with their string
+  arguments, each in its own `try`, only if `location.hostname` is the answer's host. No string is built or evaluated,
+  so a page's Content Security Policy does not matter, and it runs before the frame's first script however slow the
+  server is (the preload runs as the document is created).
+- **main's answer** (`blocker.scriptletsForFrame(e.sender, e.senderFrame)`, `ipcMain.on`, always sets `returnValue`)
+  uses only what main knows: the sending frame's URL and its top frame's URL, whether the sender is a watched tab and
+  its profile. It ignores anything the renderer sends. None (null) for:
+  - a ghost working for the agent: never watched, or `ghost.ownerOf` says so; a ghost handed back after a takeover is
+    disposed by `tabs.detach`, so it stops at once; a ghost the owner has surfaced as a tab is a tab and gets them;
+  - blocking off, or the top page's site switched off (Don't block on this site), per profile, so incognito follows
+    its own setting;
+  - a sign-in, captcha or payment page (`AUTH_SITES` on the top URL) or frame host (`AUTH_SITES` and `AUTH_HOSTS`);
+  - a page a list allows whole (`$document`);
+  - anything not http(s), top or frame: Dot's own pages, extension pages, files.
+- **Frames**: every frame gets the scriptlets of **its own host**, as uBlock does (a player embedded from a listed host
+  gets them inside any page; a frame from an unlisted host gets none, even inside a listed page). The build keeps no
+  frame-only rules (Ghostery's subframe constraints are not used), so there is no other frame semantics to honour.
+  `about:blank` and `srcdoc` frames load no document of their own, so the preload never runs there (30.3's limit).
+- **In the page**: the kit captures the natives it needs before any scriptlet wraps them (RegExp, String and Array
+  methods uncurried, with the native `exec` pinned on its own regexes), and the code that runs when the page calls a
+  wrapped function uses only those. Wrapped functions are `Proxy`s registered with the preload's kit, so
+  `Function.prototype.toString` reads `function setTimeout() { [native code] }`.
 - acs, aost and aopw put an accessor on the property's owner that behaves as the property did: an own value is kept, an
   own or inherited getter and setter (`document.readyState`, `document.cookie`, `on*` handlers on a prototype) are called
   with the real `this`, so the page never sees a stale snapshot. aopr ignores writes, as documented.
-- `watch` returns a disposer; `tabs.detach` calls it when a surfaced ghost goes back to being a ghost (hand-back), so its
-  cosmetic and scriptlet listeners come off and the debugger detaches. A tab surfaced again is watched afresh.
-- `blocker.watch` (the tabs hook, so normal tabs, pop-ups and adopted ghost tabs; never a ghost tab still working for the
-  agent) registers it with the DevTools protocol on each main-frame `did-start-navigation` and `did-redirect-navigation`:
-  whenever the code changes, a fresh debugger session (`detach`, which drops the old registration, then `attach`) gets
-  `Page.enable` and `Page.addScriptToEvaluateOnNewDocument` sent together, in order, without waiting. While a navigation is
-  in flight Chromium holds a session's messages and hands them to the new document's renderer before it commits, so the
-  code is in place before the document's first script (waiting for the answers first would deadlock: they come only once
-  the navigation commits). The same code keeps its registration; no code, no session. A tab whose navigation began before
-  it was watched (a pop-up) gets them at commit through `executeJavaScript`. The answers time out after 5 s and a failure
-  detaches; if DevTools or `shot.js` takes the session, the next navigation registers again.
-- No scriptlets when blocking is off, the site is excepted (Don't block on this site), the page is a sign-in, captcha or
-  payment page (`AUTH_SITES`), or a list allows the whole page (`$document`); incognito follows its profile's setting.
+- `blocker.watch` returns a disposer; `tabs.detach` calls it when a surfaced ghost goes back to being a ghost
+  (hand-back): its cosmetic listeners come off and its frames get no more scriptlets. A tab surfaced again is watched
+  afresh.
+- The CDP debugger is not used at all (the earlier `addScriptToEvaluateOnNewDocument` path is gone), so DevTools,
+  `shot.js` and e2e's offline checks attach to tabs freely.
 - Safety: arguments are data, never code. set-constant, set-cookie and the storage scriptlets accept only their documented
   values; set-attr refuses `on*` attributes; href-sanitizer writes only http(s) URLs; nowoif's decoy frame loads only
   http(s) or about:blank. The one trusted scriptlet, replace-node-text, comes only from uBlock's lists.
@@ -4711,22 +4966,28 @@ injects them. Everything else in 25.8 stands.
 ### 33.3 Tests
 
 - `node scriptlets.js` (in `npm run check`): 62 checks in a fake page (`node:vm`, with a small fake DOM and
-  MutationObservers the test drives) through the real build output, at least one per scriptlet: arguments as data, wrong
-  host and frames skipped, set-constant's values, chains and kinds, acs / aopw on inherited accessors (readyState stays
+  MutationObservers the test drives) running `inPage`'s own source as the preload does, at least one per scriptlet:
+  arguments as data, another host skipped, unknown names and bad data skipped, every table name present in the preload, set-constant's values, chains and kinds, acs / aopw on inherited accessors (readyState stays
   live, a cookie write reaches the jar), acs's `/^data:/` context, nowoif with a target, rmnt / rpnt editing and their stop
   timing (DOMContentLoaded, `stay`, `quitAfter`), ra / rc / set-attr / href-sanitizer / disable-newtab-links on fake
   elements, a page patching RegExp / String / Array after install; and the coverage figure (at least 93 %).
-- `node blocker.js`: build rules (generic and untrusted scriptlets dropped, alias exceptions, `#@#+js()`, entities) and
-  a fake tab's CDP calls (registered once per code, no session without scriptlets, detached on an excepted site,
-  re-armed on a redirect, late for a pop-up, detached after a failed call), trusted rule ids (a trusted rule the build
-  did not see in uBlock's lists is refused; the ids come back with the cache), the cache key, and the disposer.
+- `node blocker.js`: build rules (generic and untrusted scriptlets dropped, alias exceptions, `#@#+js()`, entities);
+  `scriptletsForFrame` on a fake tab (none before it is watched, the answer ready as navigation starts, top document,
+  a listed frame inside another page, an unlisted frame inside a listed page, another webContents, sign-in page, captcha
+  frame, `$document` page, Dot's and extension pages, a file page, no frame, the page's site switched off, blocking off,
+  a ghost working for the agent, the cache refilled for a new engine); trusted rule ids (a trusted rule the build did not
+  see in uBlock's lists is refused; the ids come back with the cache); the cache key; the disposer (no listeners, no
+  scriptlets once handed back, watched afresh).
   `node tabs.js`: `detach` calls the hook's disposer.
 - `test/e2eScriptlets.js` (after pass FS in `e2e.js`): lists from a local server; a fixture page on `scriptlets.test`
   whose own first script sees abort-on-property-read throw; remove-node-text and replace-node-text edit inline scripts
   before they run; timer, pop-up, listener, JSON and fetch defusers; remove-attr, remove-class, set-attr,
   href-sanitizer, set-cookie in the real DOM; no globals left behind; one real line from the shipped uBlock filters
   (`<site>##+js(set, <name>, <value>)`) mapped to `real.test`, in a new tab and by a link in the same tab (the set swaps
-  before that page's first script) and back; an excepted site runs none, switching back runs them again.
+  before that page's first script) and back; a cross-origin frame from the listed host inside an unlisted page gets
+  them before its first script; a page whose server answers after 5.5 s still gets them first; an attached debugger
+  (as DevTools) changes nothing; a ghost working for an AI gets none, surfaced as a tab it does, handed back none again;
+  an excepted site runs none, switching back runs them again.
 - `node test/similarity.js <reference.js> [ours.js]`: token 5-gram overlap per function pair (raw, and with identifiers,
   strings and numbers normalized), for checking the clean-room rule against any JS file; `--selftest` is in `check`.
 

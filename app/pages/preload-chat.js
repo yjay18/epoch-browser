@@ -12,7 +12,7 @@ if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathna
     // send streams 'chat:delta' events, then resolves with the reply's cost; opts: { chatId?, provider, model, nonce? }
     send: (text, opts = {}) => {
       const o = opts && typeof opts === 'object' ? opts : {};
-      return call('chat:send', { text: s(text) || '', chatId: s(o.chatId), provider: s(o.provider), model: s(o.model), nonce: s(o.nonce),lab:typeof o.lab==='boolean'?o.lab:undefined,
+      return call('chat:send', { text: s(text) || '', chatId: s(o.chatId), dashboardId:s(o.dashboardId), provider: s(o.provider), model: s(o.model), nonce: s(o.nonce),lab:typeof o.lab==='boolean'?o.lab:undefined,
         background: typeof o.background === 'boolean' ? o.background : undefined });
     },
     setLab:(chatId,on)=>call('chat:lab',{chatId,on}),lab:()=>call('lab:open',{}),prompts:()=>call('prompt:list',{}),reply:(id,choice)=>call('prompt:reply',{id,choice}),
