@@ -215,13 +215,16 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
   const spaces = require('./spaces').of(P), { WebContentsView, session } = require('electron');
   const sp = spaces.has(space) ? space : T(P).currentSpace();
   const pick = pickSession({ space: sp, isolated }, p.session, spaces.partitionOf);
-  const ses = pick.isolated ? lockDown(session.fromPartition(pick.partition)) : spaces.sessionFor(sp);
+  // 31: a space whose session runs extensions lends its cookies to a twin session instead: extensions never run in a ghost
+  const spaceSes = pick.isolated ? null : spaces.sessionFor(sp), ext = require('./extensions');
+  const twin = spaceSes && ext.inSession(spaceSes) ? ext.ghostTwin(spaceSes) : null;
+  const ses = pick.isolated ? lockDown(session.fromPartition(pick.partition)) : twin ? lockDown(twin.ses) : spaceSes;
   // No preload, no IPC. Test modes render offscreen so capturePage works without a window server.
   const view = new WebContentsView({ webPreferences: { ...(ctx.isTest ? { offscreen: true } : {}), session: ses, sandbox: true,
     contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true,
     disableHtmlFullscreenWindowResize: true } }); // pass FS: a ghost's page in full screen never takes the window full screen
   const g = { id: ++seq, profile: P, owner: who, ownerKind, space: sp, isolated: pick.isolated, step: '', cost: 0, url: '', title: '',
-    view, wc: view.webContents, ses, gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false };
+    view, wc: view.webContents, ses, twin, gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false };
   try { require('./profiles').tag(g.wc, P); } catch {} // 17.3.2: every WebContents Dot makes names its profile
   g.closed = new Promise((_, reject) => { g.kill = reject; });
   g.closed.catch(() => {});
@@ -283,6 +286,7 @@ function handleOf(g) {
       const n = require('./tabs').normalizeInput(String(input));
       if (!n.ok) return n;
       if (!/^https?:/i.test(n.url)) return { ok: false, error: 'blocked-url' }; // never home, an internal page or a local file
+      if (g.twin) await bounded(g.twin.ready); // 31: the space's cookies are in the twin before its first request
       try { await bounded(wc.loadURL(n.url)); }
       catch (e) { // ERR_ABORTED = replaced by a redirect or a client-side navigation: still a success
         alive();
@@ -340,6 +344,7 @@ function end(g, reason, destroy = true) {
     if (win && !win.isDestroyed()) win.contentView.removeChildView(g.view);
     if (!g.wc.isDestroyed()) g.wc.close();
     if (g.isolated) { g.ses.clearStorageData().catch(() => {}); g.ses.clearCache().catch(() => {}); } // the throwaway's cookies go with it
+    if (g.twin) g.twin.dispose(); // 31: its cookies already went back to the space
   } else if (!g.wc.isDestroyed()) g.wc.setAudioMuted(false);
   if (!ghosts.size) { clearInterval(thumbTimer); thumbTimer = null; }
   emitSoon();

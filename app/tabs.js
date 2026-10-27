@@ -135,6 +135,9 @@ function normalizeInput(input, template) {
   return { ok: true, url: engine.replace('%s', () => encodeURIComponent(s)), home: false };                 // 8 (fn: no $& patterns)
 }
 
+/** 31: a page of an extension loaded in this tab's own session (its options page moving between its own pages). */
+function extensionPage(url, wc) { const m = /^chrome-extension:\/\/([a-p]{32})\//.exec(String(url)); return !!m && !!wc.session.extensions && !!wc.session.extensions.getExtension(m[1]); }
+
 /** Navigation guard for will-navigate / will-redirect / window.open: http, https, or file inside the project or pages/. */
 function isAllowedUrl(url) {
   const u = parse(url);
@@ -391,7 +394,7 @@ function createManager(o) {
     // while an agent run holds the tab, its gate decides every main-frame navigation and redirect (agent.run).
     const guard = (e, url) => {
       const u = e.url || url;
-      if (t.internal || t.plugin || !isAllowedUrl(u) || (t.gate && e.isMainFrame !== false && !t.gate(u))) e.preventDefault();
+      if (t.internal || t.plugin || !(isAllowedUrl(u) || extensionPage(u, wc)) || (t.gate && e.isMainFrame !== false && !t.gate(u))) e.preventDefault();
     };
     on('will-navigate', guard);
     on('will-redirect', guard);

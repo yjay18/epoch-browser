@@ -43,6 +43,8 @@ const plugins = require('./plugins'), pluginHost = require('./plugin-host'), loo
 const incognito = require('./incognito'), pip = require('./pip'), split = require('./split'), print = require('./print');
 // the tab pass (ARCHITECTURE.md 27): the tab model's IPC (drag, groups, tab search) and the tab actions and menus
 const tabGroups = require('./tab-groups'), tabActions = require('./tab-actions');
+// Chrome extensions (ARCHITECTURE.md 31): per profile, in its space sessions; the bar's action buttons and the store's Add to Dot
+const extensions = require('./extensions');
 require('electron').protocol.registerSchemesAsPrivileged([{ scheme:'dot-lab', privileges:{standard:true,secure:true,supportFetchAPI:true} }, { scheme: 'dot-plugin', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
 const BAR_H = 89;                // row 1 (40) + row 2 (48) + hairline (1); must equal --bar-h in shell/shell.css
@@ -88,7 +90,7 @@ const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…
 const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'chat:bar', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick', 'tabs:act', 'groups:update']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 const FORBIDDEN = { ok: false, error: 'forbidden' };
-const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins', 'widgets', 'skills', 'ai']); // settings:open {section}: the settings page scrolls there (#hash)
+const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins', 'widgets', 'skills', 'ai', 'extensions']); // settings:open {section}: the settings page scrolls there (#hash)
 // pass FS (ARCHITECTURE.md 28): cards that cannot wait behind a page in full screen (it ends first); every other card waits
 const URGENT = new Set(['action', 'cap', 'steps', 'takeover']);
 const FS_WORLD = 1008; // isolated world for the one constant full-screen snippet (1001 agent … 1007 picture in picture, 1010 watch)
@@ -233,6 +235,7 @@ function createWindow(P, { fill, body } = {}) {
     onActive: id => {
       send(W, 'tab:active', { id });
       try { pip.arrive(P, id); } catch {} // pass D1: back on a tab whose video popped out by itself
+      try { extensions.activated(P, m, id); } catch {} // 31: chrome.tabs.onActivated and the bar's badges
       setImmediate(() => { if (alive(W)) { dashboards.syncBackground(P); pluginHost.refresh(P); ghost.paint(); } }); // a start page that was hidden or shown hears it; ghosts paint only under their panel
       if (W.dockOpen && m.list().tabs.some(t => t.id === id && t.internal === 'chat')) setDock(W, false); // expanded: the chat tab replaces the panel
     },
@@ -242,7 +245,7 @@ function createWindow(P, { fill, body } = {}) {
     onTitle: v => { if (!P.incognito) history.of(P).title(v); },
     titleOf: (space, url) => (P.incognito ? '' : history.of(P).titleOf(space, url)), // a restored tab's title before it loads
     // pass D1 (25.2): picture in picture and cosmetic filtering watch each tab; auto PiP when one stops showing; the shield's state
-    onWebContents: (id, wc) => { pip.watch(P, id, wc); blocker.watch(P, id, wc); },
+    onWebContents: (id, wc) => { pip.watch(P, id, wc); blocker.watch(P, id, wc); extensions.watch(P, id, wc, win); }, // 31: chrome.tabs sees it
     onDeactivate: id => pip.leave(P, id),
     blockingOf: url => blocker.blockingFor(P, url),
     onSplit: state => { send(W, 'split:update', { split: state || null }); ghost.paint(); }, // ghosts under the panel follow its pane
@@ -1033,7 +1036,7 @@ app.whenReady().then(async () => {
   for (const m of [spaces, permissions, downloads, blocker, history, navExtras, privacy, agent, settings,
     providers, usage, chatStore, ghost, vault, autofill, onepassword, bookmarks, agentsRegistry, importers, mcpServer,
     takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info'),
-    incognito, pip, split, print, tabGroups, tabActions]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
+    incognito, pip, split, print, tabGroups, tabActions, extensions]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
   app.on('second-instance', (_e, argv, cwd) => {

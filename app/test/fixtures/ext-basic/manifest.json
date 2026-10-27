@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "Dot test extension",
+  "version": "1.0.0",
+  "description": "A tiny fixture for Dot's extension checks.",
+  "icons": {
+    "32": "icon.png"
+  },
+  "action": {
+    "default_title": "Dot test",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "32": "icon.png"
+    }
+  },
+  "background": {
+    "service_worker": "sw.js"
+  },
+  "options_page": "options.html",
+  "permissions": [
+    "storage",
+    "scripting"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_end"
+    }
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ]
+}

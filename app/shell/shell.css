@@ -538,3 +538,15 @@ body.overlay.pane-drop::before { display: none; }
 @media (prefers-reduced-motion: reduce) {
   #tabs.sorting > :is(.tab, .glabel) { transition: none; }
 }
+
+/* 31: Chrome extensions. Pinned action buttons keep the icon's own colours, a touch quieter until hovered; the badge is a
+   small mono tag on the corner (the extension's colour when it set one, else the accent). */
+.exts { display: flex; align-items: center; gap: 2px; }
+.exts[hidden] { display: none; }
+.icon.ext { position: relative; }
+.icon.ext img { width: 16px; height: 16px; opacity: .82; filter: saturate(.85); }
+.icon.ext:hover img { opacity: 1; filter: none; }
+.xbadge { position: absolute; right: 0; bottom: 1px; min-width: 12px; height: 12px; padding: 0 3px; border-radius: 4px; box-sizing: border-box;
+  background: var(--xb, var(--accent)); color: #09090a; font: 600 8.5px/12px var(--mono); text-align: center; pointer-events: none; }
+#extAdd { color: var(--accent); }
+#extAdd:hover:not(:disabled) { color: var(--fg); }

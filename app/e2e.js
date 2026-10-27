@@ -24,7 +24,7 @@ app.whenReady().then(() => session.defaultSession.webRequest.onBeforeRequest({ u
 // No real network for the pass-3 checks: a listed tracker host resolves to the local fixture server, and a test name never resolves.
 // (quantserve.com is not on Chromium's built-in HTTPS-only list, so plain http to it stays plain http.)
 // *.test names (victim, attacker, icon hosts) are the fixture server too.
-app.commandLine.appendSwitch('host-resolver-rules', 'MAP www.quantserve.com 127.0.0.1, MAP nope.invalid ~NOTFOUND, MAP *.test 127.0.0.1, MAP youtube.com ~NOTFOUND, MAP github.com ~NOTFOUND, MAP duckduckgo.com ~NOTFOUND'); // pass 6: "open youtube" or a search never reaches the network
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP www.quantserve.com 127.0.0.1, MAP nope.invalid ~NOTFOUND, MAP *.test 127.0.0.1, MAP youtube.com ~NOTFOUND, MAP github.com ~NOTFOUND, MAP duckduckgo.com ~NOTFOUND, MAP chromewebstore.google.com ~NOTFOUND, MAP clients2.google.com ~NOTFOUND'); // pass 6: "open youtube" or a search never reaches the network
 // The "leave this page?" sheet (will-prevent-unload) is a real modal in the app; here it answers from `sheet` and is recorded.
 const sheet = { answer: 1, asked: [] };
 require('electron').dialog.showMessageBoxSync = (_win, o) => { sheet.asked.push(o && o.message); return sheet.answer; };
@@ -852,6 +852,9 @@ async function main() {
   try { await require(APP + '/test/e2eTabsFix.js')({ S, check, until, sleep, mainExports, invoke }); } catch (e) { check('tab pass review-fix checks ran to the end', false, e.stack); }
   // ======================= pass FS (ARCHITECTURE.md 28): a page's full screen and macOS full screen =======================
   try { await require(APP + '/test/e2eFS.js')({ S, check, until, sleep, tabs, W, loaded, P0, mainExports, visible }); } catch (e) { check('pass FS checks ran to the end', false, e.stack); }
+  // ======================= Chrome extensions (ARCHITECTURE.md 31): a fixture extension, a local fixture store =======================
+  let extId = null;
+  try { ({ extId } = await require(APP + '/test/e2eExt.js')({ S, check, until, sleep, tabs, W, loaded, P0, mainExports, card, answerCard }) || {}); } catch (e) { check('extension checks ran to the end', false, e.stack); }
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}
@@ -919,6 +922,8 @@ async function main() {
   check('relaunch keeps the zoom per host', !!back && back.spaces.home[1].zoom === 110 && back.spaces.home[2].zoom === 110, back && back.spaces.home);
   check('relaunch loads only the active tab of a space; the rest load when shown', !!back && JSON.stringify(back.spaces.home.map(t => t.started)) === '[false,true,false]', back && back.spaces.home);
   check('a damaged filter-list cache falls back to the shipped lists', hadCache && !!back && back.blocker === 'shipped', back && back.blocker);
+  check('31 an installed extension comes back after a relaunch, loaded and pinned', !!extId && !!back && back.extensions.loaded.includes(extId)
+    && back.extensions.saved.some(x => x.id === extId && x.enabled && x.pinned), back && back.extensions);
   if (PB) { // pass 4.5: --profile=<id> opens that profile's own window, with its own tabs
     const rb = await child(['e2e.js', '--relaunch-probe', '--profile=' + PB.id], { DOT_TEST_USER_DATA: userData }, 60000);
     let bb = null; try { bb = JSON.parse(rb.out.trim().split('\n').pop()); } catch {}
@@ -932,13 +937,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 90 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 7 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass and 3 pass-FS scenes at the first)
+  // --- screenshot mode: a separate run that must write 92 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 7 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS and 2 extension scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 320000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 90 PNGs', shot.code === 0 && out && out.ok && out.files.length === 90 && pngs.length === 90
+    check('--shot exits 0 with 92 PNGs', shot.code === 0 && out && out.ok && out.files.length === 92 && pngs.length === 92
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);
@@ -966,7 +971,10 @@ if (PROBE) smokeP.then(async code => {
     spaces[name] = s.tabs.map((t, i) => ({ url: t.url, active: t.id === all.spaces[name].activeId, zoom: t.zoom, started: started[name][i], split: t.split || null }));
   }
   const blocker = require(APP + '/blocker.js'); await until(() => blocker.status().source !== 'domains', 30000); // pass D1: which engine loaded
-  process.stdout.write(JSON.stringify({ code, current: all.current, spaces, layout, others, profile: first.profile.id, windows: BaseWindow.getAllWindows().length, blocker: blocker.status().source }) + '\n', () => realExit(0));
+  const homeSes = require(APP + '/spaces.js').of(first.profile).sessionFor('home'), saved = require(APP + '/extensions.js').of(first.profile).items; // 31
+  if (saved.length) await until(() => homeSes.extensions.getAllExtensions().length > 0, 10000);
+  const extensions = { saved: saved.map(x => ({ id: x.id, enabled: x.enabled, pinned: x.pinned })), loaded: homeSes.extensions.getAllExtensions().map(e => e.id) };
+  process.stdout.write(JSON.stringify({ code, current: all.current, spaces, layout, others, profile: first.profile.id, windows: BaseWindow.getAllWindows().length, blocker: blocker.status().source, extensions }) + '\n', () => realExit(0));
 });
 else if (TABS_PROBE) smokeP.then(async code => {
   let out = { ok: false, code };
