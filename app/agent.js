@@ -1475,7 +1475,9 @@ async function runTool(name, input, { env, log, confirm, guard, approved, jump =
   if (name === 'install_extension') { // ARCHITECTURE.md 34: the owner's Yes, then Dot's own install card (never the store's button)
     log({ kind: 'tool', text: `install_extension · ${short(s('extension'), 120)}` });
     step();
-    const r = await guard(() => require('./extensions').agentInstall(tk?.profile, s('extension'), askUser));
+    const stop = new AbortController(); // the task's Stop (guard rejects then) also closes the card and cancels the install
+    guard(() => new Promise(() => {})).catch(() => stop.abort());
+    const r = await guard(() => require('./extensions').agentInstall(tk?.profile, s('extension'), askUser, stop.signal));
     return r === null ? DECLINED : r;
   }
   throw new Error(`unknown tool ${name}`);

@@ -103,6 +103,8 @@ module.exports = async h => {
     const embShim = embedded && await embedded.executeJavaScript(SHIM);
     check('34 never in a store frame embedded in another page', embShim === 'undefined|undefined', { frames: W(OT).mainFrame.frames.map(f => f.url), embShim });
     check('34 main refuses a frame that is not the store\'s top frame', ext.storeFrame(W(OT), embedded) === null && ext.storeFrame(wc, inner) === null && ext.storeFrame(wc, wc.mainFrame) === P0);
+    const ST2 = open(URL0); await loaded(ST2); const wc2 = W(ST2); // a second store page: told about every install and removal
+    await until(() => wc2.executeJavaScript(`document.title === 'Add to Chrome'`), 5000);
 
     // ---- the gesture: the page's activation in the preload, and a real click or key in the tab in main ----
     await wc.executeJavaScript('install(ID); true');
@@ -132,13 +134,27 @@ module.exports = async h => {
     await click(wc, '#other');
     r = await until(async () => (await logOf(wc)).length && logOf(wc), 4000);
     check('34 the page can ask only for its own item', JSON.stringify(r) === JSON.stringify(['begin:invalid_id:Not this page\'s extension']) && !await card(), r);
+    // a request belongs to the page's document and item (a third tab, so this one's 5 asks a minute stay for the rest)
+    const NT = open(URL0); await loaded(NT); const nwc = W(NT); tabs.activate(NT); nwc.focus(); await sleep(300);
+    await click(nwc, '#add'); c = await until(card, 8000);
+    await nwc.executeJavaScript(`history.pushState(null, '', '/detail/other/${'b'.repeat(32)}'); true`);
+    r = await until(async () => { const l = await logOf(nwc); return l.length && l; }, 4000);
+    check('34 another item in the same document (the store is a one-page app) ends the request and closes its card', !!c && JSON.stringify(r) === JSON.stringify(['begin:unknown_error:The page changed'])
+      && !!await until(async () => !await card(), 3000) && !installed(), r);
+    await nwc.executeJavaScript(`history.pushState(null, '', ${JSON.stringify(new URL(URL0).pathname)}); true`);
+    await click(nwc, '#add'); c = await until(card, 8000);
+    tabs.navigate(NT, URL0 + '?hl=en'); // another document, same item
+    check('34 another document ends the request and closes its card', !!c && !!await until(async () => !await card(), 4000) && !installed() && !fs.existsSync(path.join(P0.dir, 'Extensions', SID)));
+    tabs.close(NT); opened.delete(NT); tabs.activate(ST); wc.focus(); await sleep(300);
     await wc.executeJavaScript('log.length = 0');
     await click(wc, '#add');
     c = await until(card, 8000); await answerCard('add');
     r = await until(async () => { const l = await logOf(wc); return l.includes('complete:ok') && l.includes('installed:' + SID) && l; }, 8000);
-    check('34 Add installs it and answers the page: success, complete, onInstalled', !!r && r[0] === 'begin::' && !!installed() && installed().kind === 'store'
+    check('34 Add installs it and answers the page: success, complete, onInstalled', !!r && r.includes('begin::') && !!installed() && installed().kind === 'store'
       && !!await until(() => ses.extensions.getExtension(SID)), r || await logOf(wc));
     check('34 … the button turns to Remove from Chrome (getAll, from Dot\'s own list)', !!await until(() => wc.executeJavaScript(`document.title === 'Remove from Chrome'`), 4000));
+    check('34 … and another store page hears onInstalled too and turns to Remove from Chrome', !!await until(async () => (await logOf(wc2)).includes('installed:' + SID)
+      && wc2.executeJavaScript(`document.title === 'Remove from Chrome'`), 4000), await logOf(wc2));
     check('34 … installed with the store\'s key, not anything the page sent', JSON.parse(fs.readFileSync(path.join(P0.dir, 'Extensions', SID, '1.0.0_0', 'manifest.json'), 'utf8')).key === crx.parse(pk.crx).key
       && installed().name === 'Dot shim test');
     // Electron binds its own chrome.management (getAll, setEnabled, uninstall, no card) on the store's origin, again whenever an
@@ -161,8 +177,38 @@ module.exports = async h => {
     await wc.executeJavaScript('log.length = 0');
     await click(wc, '#rm'); await until(card, 6000); await answerCard('remove');
     r = await until(async () => { const l = await logOf(wc); return l.includes('uninstalled:' + SID) && l; }, 6000);
-    check('34 … Remove removes it, answers ok and fires onUninstalled', !!r && r[0] === 'uninstall:ok' && !installed() && !!await until(() => !ses.extensions.getExtension(SID))
+    check('34 … Remove removes it, answers ok and fires onUninstalled', !!r && r.includes('uninstall:ok') && !installed() && !!await until(() => !ses.extensions.getExtension(SID))
       && !!await until(() => wc.executeJavaScript(`document.title === 'Add to Chrome'`), 4000), r);
+    check('34 … in the other store page too', !!await until(async () => (await logOf(wc2)).includes('uninstalled:' + SID) && wc2.executeJavaScript(`document.title === 'Add to Chrome'`), 4000), await logOf(wc2));
+
+    // ---- a page that swaps window.chrome / window.browser, then an extension that lets the store connect loads (from Settings) ----
+    const cdir = path.join(root, 'ext-store-connect');
+    fs.rmSync(cdir, { recursive: true, force: true }); fs.mkdirSync(cdir, { recursive: true });
+    fs.writeFileSync(path.join(cdir, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Dot store connect', version: '1.0', externally_connectable: { matches: ['https://chromewebstore.google.com/*'] } }));
+    const swap = `(() => { try { window.chrome = {}; } catch (e) {} try { window.browser = {}; } catch (e) {} return true; })()`;
+    const before = await wc.executeJavaScript(`(window.__c = window.chrome, true)`);
+    await wc.executeJavaScript(swap); await wc.mainFrame.frames[0].executeJavaScript(swap);
+    const SET = tabs.openSettings(); opened.add(SET); await loaded(SET);
+    ext._setPicker(() => cdir);
+    r = await W(SET).executeJavaScript('dotInternal.extensions.loadUnpacked()');
+    const CID = r && r.id;
+    check('34 (an extension whose externally_connectable lets the store connect loads)', !!CID && !!await until(() => ses.extensions.getExtension(CID)), r);
+    await sleep(800);
+    const NS = `JSON.stringify({ chrome: typeof window.chrome, browser: typeof window.browser, webstore: typeof (window.chrome && chrome.webstorePrivate),
+      management: window.chrome && chrome.management && typeof chrome.management.getAll === 'function' ? (String(chrome.management.getAll).includes('[native code]') ? 'native' : 'shim') : 'none',
+      runtime: typeof (window.chrome && chrome.runtime && chrome.runtime.sendMessage), pinned: !Object.getOwnPropertyDescriptor(window, 'chrome').configurable && !Object.getOwnPropertyDescriptor(window, 'chrome').writable,
+      same: window.__c === undefined || window.__c === window.chrome })`;
+    const RC = open(URL0); await loaded(RC); await sleep(300);
+    r = { top: JSON.parse(await wc.executeJavaScript(NS)), frame: JSON.parse(await wc.mainFrame.frames[0].executeJavaScript(NS)), fresh: JSON.parse(await W(RC).executeJavaScript(NS)),
+      freshFrame: JSON.parse(await W(RC).mainFrame.frames[0].executeJavaScript(NS)) };
+    check('34 window.chrome stays the shim\'s (fixed), window.browser none: no native management after the load, top frame or a fresh page', before
+      && [r.top, r.fresh].every(x => x.chrome === 'object' && x.browser === 'undefined' && x.webstore === 'object' && x.management === 'shim' && x.pinned && x.same), r);
+    check('34 … and in frames on the store\'s origin, no chrome.management and no browser at all', [r.frame, r.freshFrame].every(x => x.browser === 'undefined' && x.webstore === 'undefined' && x.management === 'none' && x.pinned), r);
+    check('34 … while the store still reaches that extension as in Chrome (chrome.runtime, bound by Chromium on the fixed object)', r.top.runtime === 'function' && r.fresh.runtime === 'function', r);
+    check('34 a load from Settings reaches the store pages as onInstalled', !!await until(async () => (await logOf(wc2)).includes('installed:' + CID) && (await logOf(wc)).includes('installed:' + CID), 3000));
+    r = await W(SET).executeJavaScript(`dotInternal.extensions.remove(${JSON.stringify(CID)})`);
+    check('34 … and a removal from Settings as onUninstalled', r.ok && !!await until(async () => (await logOf(wc2)).includes('uninstalled:' + CID), 3000), await logOf(wc2));
+    ext._setPicker(null); tabs.close(RC); opened.delete(RC);
 
     // ---- never in a ghost or incognito ----
     const g = ghost.open({ owner: 'store test', ownerKind: 'plugin', profile: P0, space: 'home' });
@@ -200,6 +246,13 @@ module.exports = async h => {
     check('34 … after Yes, Dot\'s own install card', !!c && c.origin === 'Dot shim test', c);
     await answerCard('cancel');
     check('34 … and Cancel there installs nothing', await done === 'the owner cancelled in the install card; do not retry' && !installed());
+    const ctl = new AbortController();
+    const bt2 = agent.browserTools({ profile: P0, goal: 'add this extension', signal: ctl.signal, tk, confirm: async () => true });
+    const pend = bt2.call('install_extension', { extension: URL0 }).then(v => 'returned ' + v, e => 'threw ' + e.message);
+    c = await until(card, 8000);
+    ctl.abort(); r = await pend; await sleep(500);
+    check('34 the agent\'s Stop closes its install card and installs nothing', !!c && r === 'threw stopped' && !await card() && !installed() && !fs.existsSync(path.join(P0.dir, 'Extensions', SID)), { r, c });
+    await bt2.close().catch(() => {});
   } finally {
     for (const s of handled) { try { s.protocol.unhandle('https'); } catch {} }
     ext._setStore(null);

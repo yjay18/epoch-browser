@@ -5258,13 +5258,18 @@ one tool in `agent.js` and the browsing skill.
   context bridge; still no `exposeInMainWorld`), and its `webStore` part defines `window.chrome` if missing, with
   `webstorePrivate.{getExtensionStatus, isInIncognitoMode (false), getFullChromeVersion (chromeStable),
   beginInstallWithManifest3, completeInstall}` and `management.{getAll, uninstall, onInstalled, onUninstalled}`.
-  Callbacks run with `chrome.runtime.lastError` set on failure, as in Chrome. Nothing else (no `getBrowserLogin`,
+  Callbacks run with `chrome.runtime.lastError` set on failure, as in Chrome. `onInstalled` / `onUninstalled` come from
+  main (34.3), never from the page's own calls. Nothing else (no `getBrowserLogin`,
   `getReferrerChain`, apps): the item page does not call them.
 - **Electron's own `chrome.management`.** Electron 45 binds a native `chrome.management` (`getAll`, `setEnabled`,
   `uninstall`, … over the session's loaded extensions, no card; its `uninstall` never answers) in every frame on the
-  store's origin, and binds it again whenever an extension loads or goes. So the shim's `management` and
-  `webstorePrivate` are fixed properties (non-writable, non-configurable), and in every other frame on that origin (its
-  frames, ghosts, incognito) the preload's `noStore` part fixes both to `undefined` before the page's scripts.
+  store's origin, and binds it again whenever an extension loads or goes, on whatever `window.chrome` is then (a page
+  could swap in a fresh object), and on `window.browser` too once an extension's `externally_connectable` lets the store
+  connect. So on that origin, before the page's scripts, `pinGlobals` fixes `window.chrome` to one object and
+  `window.browser` to `undefined` (both non-writable, non-configurable); then the shim's `management` and
+  `webstorePrivate` are fixed properties of that object in the top frame, and in every other frame on that origin (its
+  frames, ghosts, incognito) `noStore` fixes both to `undefined`. Chromium's refresh then logs "Failed to create API on
+  Chrome object" for them and still binds the rest (`chrome.runtime` for an extension the store may message).
 - `dot:store-call` (invoke) carries an op (`list`, `status`, `install`, `uninstall`) and an id, nothing else.
   `getAll` / `getExtensionStatus` read Dot's saved list truthfully: `installable`, `enabled`, `disabled`; `installType`
   `normal` for store items, `development` for unpacked ones. `completeInstall` re-reads the list and fires `onInstalled`.
@@ -5276,12 +5281,18 @@ The page is untrusted; it only asks. For `install` and `uninstall`:
   tab within 5 s (`input-event`, recorded in `extensions.watch`), used once per request, so a scripted call
   (`executeJavaScript(…, true)` or a compromised renderer) is refused (`user_gesture_required`);
 - the id must be 32 × a–p and, for install, the id of the store page the frame shows (`crx.storeIdOf(frame.url)`);
-- one request per tab at a time (`install_in_progress`), at most 5 a minute per tab; a request ends after 3 minutes or
-  when the tab closes (its card goes, as Cancel);
+- one request per tab at a time (`install_in_progress`), at most 5 a minute per tab;
+- a request belongs to the document and item it came from: a main-frame navigation to another document, a same-document
+  one to another item (the store is a one-page app), the renderer going, the tab closing or 3 minutes end it, and its
+  card closes as Cancel ("The page changed" / "Timed out" to the page). Main checks again after the download and after
+  the owner's Add or Remove (same top frame, still allowed, same item) before anything is installed or removed;
 - the manifest, name and icon the page passes are never read or sent: main downloads the CRX itself from Google's update
   service (31.5's `install`), verifies it against the id with `crx.js`, unpacks it to a temporary folder and shows Dot's
   install card named from the package's own manifest; only the owner's **Add** installs. Removal shows 31.5's
   "remove from Dot?" card; only **Remove** removes.
+- Installs and removals from anywhere (the bar, Settings, the agent, another store tab, updates aside) reach every store
+  page main allowed (`dot:store-event` to its top frame: `installed` with the item, `uninstalled` with the id), from
+  `listSoon`'s list changes; each page is checked again (`storeFrame`) as it is told, and one that left is dropped.
 - Answers in the store's words: success `''`; Cancel/Keep → `user_cancelled` / "User cancelled uninstall"; a wrong id
   `invalid_id`; anything else `install_error`/`unknown_error` with a short message as `lastError`.
 
@@ -5289,7 +5300,9 @@ The page is untrusted; it only asks. For `install` and `uninstall`:
 
 The browsing skill has `install_extension {extension}` (a store detail address or an id; `skill-format` lists the API).
 `runTool` → `extensions.agentInstall(P, what, askUser)`: the owner's Yes/No first (action `install`, the id), then the
-same download, verification and install card. A No or Cancel is final. Its instructions say to use it on a store page
+same download, verification and install card. A No or Cancel is final. The task's Stop (an `AbortController` fed by the
+run's `guard`) reaches `install`: a Stop during the download shows no card, one while the card shows closes it, and
+nothing installs after a Stop. Its instructions say to use it on a store page
 and never click Add to Chrome. A ghost tab's agent goes the same way (the store page in a ghost has no shim).
 
 ### 34.5 Tests
@@ -5298,13 +5311,21 @@ and never click Add to Chrome. A ghost tab's agent goes the same way (the store 
   address, frames inside the store or another page, a session without extensions, an unwatched tab), the list and
   statuses, id validation, the gesture (none, too old, used once), another id than the page's, one pending request per
   tab and not across tabs, a closed tab ending its request, the rate limit and its ageing, `agentInstall`'s input, Yes
-  first and already-installed.
+  first and already-installed; with a local package server: the page changing during the download (no card, no files),
+  another document, another item in the same document, the renderer gone (card closed), the same item staying, the item
+  changed before Add; the agent's Stop during the download and while the card shows; events to allowed pages only, a
+  page that left dropped, only changes told.
 - `test/e2eStore.js` (after e2eExt): a fixture store page (an https handler on the test's session, a local package
   server) that calls the API as the item page does: the shim in the top frame only (not its frame, a subdomain, a
   lookalike, a store frame in another page, a ghost, incognito); no click and a scripted gesture refused; a real click →
   Dot's card named from the package (never the page's name or icon), a second click refused while it waits, Cancel,
   another item's id refused, Add → success, onInstalled and Remove from Chrome, the store's key in the manifest, a new
-  page reading it installed; Electron's `chrome.management` still out of reach after a load; Remove → Keep, then Remove;
+  page reading it installed; a second store tab hearing onInstalled / onUninstalled; a request ended by another item
+  (pushState) or another document, its card closed; Electron's `chrome.management` still out of reach after a load;
+  after the page assigns `window.chrome = {}` / `window.browser = {}` in the top frame and a frame and an extension with
+  `externally_connectable` for the store loads from Settings: `window.chrome` the same fixed object, `browser`
+  undefined, the shim's management in the top frame and a fresh page, none in frames, `chrome.runtime` bound, and that
+  load and its removal reaching the store pages; the agent's Stop closing its card; Remove → Keep, then Remove;
   the agent's tool through `browserTools` (No: no card) and after Yes the same card. In e2e the window is hidden, so a
   click is a real mouse press sent to the tab (main's `input-event`) plus the button's click with page activation.
 - By hand, once (a hidden probe outside the suite, throwaway in-memory session, Google's consent page answered "Reject
