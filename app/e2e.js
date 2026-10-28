@@ -150,7 +150,8 @@ async function main() {
   check('the new glyphs use the dot grid', await S(`['#g-ghost', '#g-stop'].every(s => { const n = document.querySelector(s); return n.getAttribute('viewBox') === '0 0 14 14' && n.children.length > 0 && [...n.children].every(c => c.tagName === 'circle' && c.getAttribute('r') === '.8'); })`));
   await S(`(() => { const c = document.querySelector('#cmd'); c.focus(); c.value = 'draft query'; c.dispatchEvent(new Event('input', {bubbles:true})); })()`);
   check('reload gives typing the whole field', await S(`getComputedStyle(document.querySelector('#reload')).display === 'none'`));
-  await S(`document.querySelector('#cmd').blur()`);
+  // a hidden window gets no focus events: send the blur a focused window would
+  await S(`(() => { const c = document.querySelector('#cmd'); c.blur(); if (!document.hasFocus()) c.dispatchEvent(new FocusEvent('blur')); })()`);
   check('reload returns on leaving the field', await S(`getComputedStyle(document.querySelector('#reload')).display !== 'none' && document.querySelector('#reload').getAttribute('aria-label') === 'Reload'`));
   const fonts = await until(() => S(`Promise.all([document.fonts.load('13px Geist'), document.fonts.load('13px "Geist Mono"')]).then(families => families.every(faces => faces.length > 0 && faces.every(face => face.status === 'loaded')))`), 8000);
   check('bundled Geist fonts load under CSP with the font service unavailable', fonts);
