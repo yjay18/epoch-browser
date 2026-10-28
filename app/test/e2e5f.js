@@ -80,10 +80,10 @@ module.exports = async h => {
     check('the start page draws while shown, stops while hidden and starts again', f1 > f0 && !!st && f3 === f2 && f4 > f3, { f0, f1, f2, f3, f4 });
     check('idle, it draws at 30 frames a second (not 15)', f1 - f0 <= Math.ceil(.7 * 30) + 2 && f1 - f0 >= 14, f1 - f0);
     tabs.close(other); tabs.activate(homeId()); await until(async () => (await state(hwc()))?.paused === false, 5000);
-    const a0 = (await state(hwc())).frames;
+    const a0 = (await state(hwc())).frames, ta = Date.now();
     for (let i = 0; i < 24; i++) { hwc().sendInputEvent({ type: 'mouseMove', x: 200 + i * 8, y: 300 }); await sleep(30); } // the pointer about: every animation frame
-    const a1 = (await state(hwc())).frames, am = a1 - a0;
-    check('with the pointer about it draws faster than 30 frames a second, 60 at most', am > Math.ceil(.72 * 30) + 2 && am <= Math.ceil(.72 * 60) + 3, am);
+    const fps = ((await state(hwc())).frames - a0) / ((Date.now() - ta) / 1000);
+    check('with the pointer about it draws faster than 30 frames a second, 60 at most', fps > 34 && fps < 64, fps);
     hwc().sendInputEvent({ type: 'mouseMove', x: 4, y: 4 });
 
     // ---- the transition starts from the start page's very picture
