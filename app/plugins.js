@@ -43,10 +43,10 @@ function seed() {
   if (fresh) writePrivate(marker, '1');
   writePrivate(v2, '1');
 }
-// Known untouched releases (44, 46) renew once; owner edits and per-profile settings stay.
+// Known untouched releases (44, 46, and 46's street before flights to each sign) renew once; owner edits and per-profile settings stay.
 const EARLIER = {
   road: ['8d182f4f58236b3353bbe718429e7846737a01e6eebfecf6375ca9f5de023fea'],
-  'hk-street': ['a57a75e01ca5e40adc1208854d05a01217aaac8f696da2e714701a79aae3ef0e', 'ad34dad63cf04be8e17fd60d867129acc1d39d465390c65ae72b2d439e948602'],
+  'hk-street': ['a57a75e01ca5e40adc1208854d05a01217aaac8f696da2e714701a79aae3ef0e', 'ad34dad63cf04be8e17fd60d867129acc1d39d465390c65ae72b2d439e948602', '3c3f078b67e5b0dacf5ed0ae7c4185ec8681c16e2a55c89dd1a9762fe53abfca'],
   fade: ['791b3dbb1d034a66aae0dde5aadee0e025bd283026c6ecda50d54101d997804f', 'addd45e64fc6645514e5ff7cb06bc1688817ab88960a00a04af1b883ccd646be'],
   'dot-dissolve': ['a0af3494ad0237e0ad69e64d2a85a351a6c355e5f84db8f459cad9a908b80f84', 'b201ce19028e8d46735e9acf30ad24301ee7085317bc205a203122f3184e84bb'],
   'dot-dark': ['f7eaf972fa04ca884065a5b348518a41e8bd3134667e73ec73f56b506bb008be'],
@@ -54,9 +54,9 @@ const EARLIER = {
 };
 const earlier = (id, s) => !!EARLIER[id]?.includes(hash(s));
 function renew() {
-  const v4 = path.join(library, '.starters-v4'); if (fs.existsSync(v4)) return;
+  const v5 = path.join(library, '.starters-v5'); if (fs.existsSync(v5)) return;
   for (const id of Object.keys(EARLIER)) { const dest = path.join(library, id); try { if (earlier(id, F.snapshot(dest))) { fs.rmSync(dest, { recursive: true }); copyStarter(id, dest); } } catch {} }
-  writePrivate(v4, '1');
+  writePrivate(v5, '1');
 }
 function watch(id, dir) {
   if (watchers.has(id)) { const w = watchers.get(id); w.close(); }
@@ -306,15 +306,15 @@ if (require.main === module) {
     fs.appendFileSync(path.join(lib3, 'dot-dissolve/transition.js'), '\n// mine'); fs.writeFileSync(path.join(lib3, '.starters-v3'), '1');
     library = lib3; renew(); library = keep;
     a.equal(F.snapshot(path.join(lib3, 'fade')).manifest.settings.duration.default, .1, 'an untouched v3 fade is renewed');
-    a.ok(fs.readFileSync(path.join(lib3, 'dot-dissolve/transition.js'), 'utf8').endsWith('// mine'), 'an edited starter is kept'); a.ok(fs.existsSync(path.join(lib3, '.starters-v4')));
+    a.ok(fs.readFileSync(path.join(lib3, 'dot-dissolve/transition.js'), 'utf8').endsWith('// mine'), 'an edited starter is kept'); a.ok(fs.existsSync(path.join(lib3, '.starters-v5')));
     const editFile = path.join(C.dir, 'plugin-versions/fade.json'); fs.mkdirSync(path.dirname(editFile), { recursive: true });
     fs.writeFileSync(editFile, JSON.stringify({ base: hash(oldFade), versions: [{ id: 'old', at: 1, label: 'installed', snapshot: oldFade }] }));
     const update = create({ profile: C, userData: C.dir }); update.list();
     a.equal(update.current('fade').manifest.settings.duration.default, .1, 'the profile runs the renewed code immediately'); a.equal(update.edit('fade').pending, null);
     update.set('fade', { settings: { duration: .7 } }); update.list(); a.equal(update.state('fade').settings.duration, .7, 'saved durations stay');
     const street = fs.readFileSync(path.join(starter('hk-street'), 'street.js'), 'utf8'), num = re => Number(re.exec(street)[1]);
-    a.equal(num(/\bEND = ([\d.]+)/) / num(/PACE = ([\d.]+)/), 2.125, 'street flight 2.125 s');
-    a.equal(num(/end: ([\d.]+) \}/) / num(/PACE = ([\d.]+)/), .7, 'reduced fade .7 s');
+    a.equal(num(/\bEND = ([\d.]+)/), 2.8, 'street flight 2.8 s, whichever sign'); a.ok(!/\bPACE\b/.test(street), 'real seconds, no timeline pace');
+    a.equal(num(/RM = \{[^}]*end: ([\d.]+) \}/), 1, 'reduced fade 1 s');
     a.ok(F.snapshot(starter('fade')).manifest.settings.duration.default <= .1 && F.snapshot(starter('dot-dissolve')).manifest.settings.duration.default <= .4);
     a.equal(x.state('road').enabled, true); a.equal(x.state('road').showInBar, false);
     x.set('road', { settings: { speed: 3 } }, { fromRoad: true }); a.equal(x.state('road').settings.speed, 3);

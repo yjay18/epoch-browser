@@ -634,7 +634,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       const twc = tr.view.webContents, T = js => twc.executeJavaScript(js);
       await until('the flight', () => T('!!(window.hkStreet && hkStreet.ready)'));
       await fit(twc, tr.view.getBounds());
-      for (const [t, name] of [[2.6, '60-transition-fly'], [7.05, '61-transition-door']]) { await T(`hkStreet.hold({ t: ${t}, clock: ${C} + ${t} })`); await sleep(SETTLE_MS); await shoot(p + name); }
+      for (const [t, name] of [[1.0, '60-transition-fly'], [1.95, '61-transition-door']]) { await T(`hkStreet.hold({ t: ${t}, clock: ${C} + ${t} })`); await sleep(SETTLE_MS); await shoot(p + name); }
       await T('hkStreet.hold({ t: hkStreet.END })'); await until('the hand-off', () => !host.transitions.has(profile.id));
       const dash = tabs.activeId(), dwc = tabs.wcOf(dash);
       await until('the Work dashboard', () => dwc.executeJavaScript(`document.querySelectorAll('.widget-card').length >= 3`)); await fit(dwc, tabs.viewOf(dash).getBounds()); await sleep(SETTLE_MS);

@@ -5732,3 +5732,41 @@ speed, renewal (including cached profile versions), shortened durations, ghost h
 E2E expectations cover the ghost overlay toggle/command/Escape/tab selection, existing Watch/Stop/Take over controls,
 window/profile/incognito isolation and bar spacing. Ghost screenshot scenes capture the hosted view. Electron e2e and
 screenshot verification run in integration.
+
+## 47. Street flights to each sign
+
+This overrides sections 24, 44 and 46 where they differ.
+
+- **One shop per sign.** Every dashboard sign over the street (`SLOT_AT`, nearest first) has its own 7 m shop below it,
+  on the same side, with a glass double door and a lit vestibule; a ninth door at the old named shop (right, z −60)
+  serves a dashboard without a sign. Each door is framed by two vertical signs; low hanging signs, lamps and tram poles
+  keep clear of it. Only the destination's sign over the door is drawn with its name (it ignites letter by letter) and
+  only its door leaves slide (groups 7 and 8).
+- **Which door.** The transition reads its destination from the context it already gets: the dashboards hang in list
+  order, so the position of `to` in `dashboards` is the clicked sign's slot, and the slot gives the side and depth.
+  A click, a `/` command and the bar all resolve the same way; no host or bridge change was needed.
+- **The path.** One path per door, built from Bézier pieces with matching tangents and walked by arc length, so speed
+  never jumps: a dive from the start view, a glide at 5.2 m over the tram roofs for a sign beyond z −46, down to eye
+  level on the far lane, a curve to face the shop square on (yaw leads the path) and straight through the doorway.
+  Paths reach only as far as their sign, so a near sign shows only itself and a far one passes the nearer ones.
+- **Timing.** The flight lasts `END = 2.8` s in real seconds (no `PACE`), whichever sign: three overlapping smootherstep
+  eases map time to distance (`TW`): the run down the street by 1.6 s, the turn from 0.95 to 2.15 s, the push from
+  1.8 s to the end. Velocity is continuous and never zero mid-flight; the turn and the push take the same time near or
+  far, so the camera simply travels faster to a farther sign (about 50 m/s peak to the nearest, 150 m/s to the eighth).
+  The doors part as the camera squares up, the name lights during the turn, the doorway's light floods the last 2.6 m
+  and the picture fades in the last 0.2 s. Every animation frame is drawn. Reduced motion: a 1 s fade to the shop and
+  into the dashboard.
+- **Same picture.** The world is identical in both modes (only the destination's door leaves change group), and dot
+  pitch comes from the start view plus every door's path, so the first frame of any flight is the start page's frame.
+  The road is tiled by distance, and the mirrored wet-road pass draws only the bright dots (sorted first).
+- **Start page.** 60 fps while anything moves or the pointer is about, 30 fps once idle (frames are skipped on faster
+  displays), nothing while hidden; reduced motion draws only on change. Road (`road.html`) defaults to 2.5× with no saved
+  speed (`start-page.js` `SPEED`); Settings shows an unset speed at 2.5×.
+- **Rollout.** `.starters-v5` renews an untouched installed street from the section 46 release (its hash joins
+  `EARLIER`); edited copies stay.
+
+Checks: `node plugins.js` (2.8 s, 1 s reduced, renewal marker), `node start-page.js` (2.5× default and reset).
+E2E (`test/e2e5f.js`): the first flight frame equals the start page's; idle 30 fps and faster with the pointer about;
+a clicked sign's slot and side reach the flight; Work (right) turns right and Studio (left) turns left; Studio's
+longer path takes the same time as Work's; the flight hands off inside 4.25 s; reduced motion fades in about a second.
+`shot.js` frames the flight at 1.0 s and the door at 1.95 s.

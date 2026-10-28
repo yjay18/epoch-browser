@@ -78,8 +78,13 @@ module.exports = async h => {
     const f2 = (await state(hwc())).frames; await sleep(800); const f3 = (await state(hwc())).frames;
     tabs.activate(homeId()); await until(async () => (await state(hwc()))?.paused === false, 5000); await sleep(500); const f4 = (await state(hwc())).frames;
     check('the start page draws while shown, stops while hidden and starts again', f1 > f0 && !!st && f3 === f2 && f4 > f3, { f0, f1, f2, f3, f4 });
-    check('it draws at 30 frames a second at most', f1 - f0 <= Math.ceil(.7 * 30) + 2, f1 - f0);
-    tabs.close(other); tabs.activate(homeId());
+    check('idle, it draws at 30 frames a second (not 15)', f1 - f0 <= Math.ceil(.7 * 30) + 2 && f1 - f0 >= 14, f1 - f0);
+    tabs.close(other); tabs.activate(homeId()); await until(async () => (await state(hwc()))?.paused === false, 5000);
+    const a0 = (await state(hwc())).frames;
+    for (let i = 0; i < 24; i++) { hwc().sendInputEvent({ type: 'mouseMove', x: 200 + i * 8, y: 300 }); await sleep(30); } // the pointer about: every animation frame
+    const a1 = (await state(hwc())).frames, am = a1 - a0;
+    check('with the pointer about it draws faster than 30 frames a second, 60 at most', am > Math.ceil(.72 * 30) + 2 && am <= Math.ceil(.72 * 60) + 3, am);
+    hwc().sendInputEvent({ type: 'mouseMove', x: 4, y: 4 });
 
     // ---- the transition starts from the start page's very picture
     await streetReady(); const C = Date.now() / 1000;
@@ -107,12 +112,14 @@ module.exports = async h => {
     const click = (wc, x, y) => { for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 }); };
     click(hwc(), 20, 20); await js(hwc(), `dotPlugin.openDashboard('settings'); dotPlugin.openDashboard('nope')`); await sleep(500);
     check('after a click, a name that is not one of the profile\'s dashboards opens nothing', !host.transitions.has(P0.id) && tabs.activeId() === homeId());
-    const rect = (await js(hwc(), 'hkStreet.signRects()')).find(x => x.slug === 'personal'), cx = Math.round(rect.x + rect.w / 2), cy = Math.round(rect.y + rect.h / 2);
+    const rects = await js(hwc(), 'hkStreet.signRects()'), W0 = await js(hwc(), 'innerWidth'), rect = rects.find(x => x.slug === 'personal'), cx = Math.round(rect.x + rect.w / 2), cy = Math.round(rect.y + rect.h / 2);
     hwc().sendInputEvent({ type: 'mouseMove', x: cx, y: cy });
     check('hovering a dashboard\'s sign brightens it', !!await until(async () => (await state(hwc()))?.gains?.[rect.key] > 1.3, 3000), (await state(hwc()))?.gains);
     click(hwc(), cx, cy);
     tr = await until(() => host.transitions.get(P0.id), 3000);
     check('clicking the Personal sign opens Personal with the transition', !!tr && Wr.dashboardName === 'personal' && tabs.list().tabs.find(t => t.id === tabs.activeId())?.internal === 'dashboard', { name: Wr.dashboardName, rect });
+    const fl = tr && await until(async () => (await state(tr.view.webContents))?.flight, 5000);
+    check('...and flies to that sign: its slot, and its side of the street', !!fl && fl.slot === rect.slot && fl.side === (rect.x + rect.w / 2 > W0 / 2 ? 1 : -1), { fl, rect, W0 });
     await settled();
     const bg = D.backgrounds.get(P0.id);
     if (bg) { await until(async () => (await state(bg.view.webContents))?.ready, 5000); click(bg.view.webContents, 30, 30); await js(bg.view.webContents, `dotPlugin.openDashboard('work')`); await sleep(500); }
@@ -121,12 +128,21 @@ module.exports = async h => {
     click(tr.view.webContents, 30, 30); await js(tr.view.webContents, `dotPlugin.openDashboard('work')`); await sleep(500);
     check('a transition cannot open dashboards', Wr.dashboardName === 'personal', Wr.dashboardName); host.endTransition(P0);
 
-    // ---- the whole flight, the door step and the hand-off: about 2.125 s since 46 (a quarter of its 8.5 s timeline)
-    await goHome(); await streetReady();
-    const t0 = Date.now(); await S(`dot.dashboards.open('work')`); tr = host.transitions.get(P0.id); const end = watchStop(tr), tw = tr.view.webContents;
-    let marks = {}; while (host.transitions.has(P0.id) && Date.now() - t0 < 12000) { const s = await state(tw); if (s?.marks) marks = s.marks; await sleep(25); }
-    check('the transition flies to the shop, opens its doors, goes through and hands off with done() inside 3.5 s', end.reason === 'done' && end.at - t0 < 3500 && marks.door >= .99 && marks.inside === true, { reason: end.reason, ms: end.at - t0, marks });
+    // ---- the whole flight, the door step and the hand-off: 2.8 s whichever sign (47), down the street as far as the
+    // destination's sign and round to its side. The sign's side on the start page says which way the camera must turn.
+    const sideOf = slug => { const r = rects.find(x => x.slug === slug); return r ? (r.x + r.w / 2 > W0 / 2 ? 1 : -1) : 0; };
+    const fly = async slug => {
+      await goHome(); await streetReady();
+      const t0 = Date.now(); await S(`dot.dashboards.open('${slug}')`); const t = host.transitions.get(P0.id), end = watchStop(t), tw = t.view.webContents;
+      let marks = {}, flight = null; while (host.transitions.has(P0.id) && Date.now() - t0 < 12000) { const s = await state(tw); if (s?.marks) marks = s.marks; if (s?.flight) flight = s.flight; await sleep(25); }
+      return { reason: end.reason, ms: end.at - t0, marks, flight };
+    };
+    const work = await fly('work');
+    check('the transition flies to the shop, opens its doors, goes through and hands off with done() inside 4.25 s', work.reason === 'done' && work.ms < 4250 && work.marks.door >= .99 && work.marks.inside === true, work);
     check('the Work dashboard is showing after the hand-off', tabs.list().tabs.find(t => t.id === tabs.activeId())?.internal === 'dashboard' && Wr.dashboardName === 'work');
+    const studio = await fly('studio');
+    check('Work\'s sign is on the right: the camera turns right; Studio\'s is on the left: it turns left', sideOf('work') === 1 && work.flight?.side === 1 && work.flight.yaw === 90 && sideOf('studio') === -1 && studio.flight?.side === -1 && studio.flight.yaw === -90, { work: work.flight, studio: studio.flight });
+    check('a farther sign is a longer flight in the same time', studio.reason === 'done' && studio.flight.length - work.flight.length > 15 && work.flight.end === studio.flight.end && Math.abs(studio.ms - work.ms) < 350, { work: [work.flight?.length, work.ms], studio: [studio.flight?.length, studio.ms] });
     // /home: a short calm fade back to the street
     const h0 = Date.now(); await S('dot.dashboards.home()'); tr = host.transitions.get(P0.id); const back = watchStop(tr);
     const cover = await until(async () => { const s = await state(tr.view.webContents); return s && s; }, 3000);
@@ -148,7 +164,7 @@ module.exports = async h => {
     const m0 = Date.now(); await S(`dot.dashboards.open('work')`); tr = host.transitions.get(P0.id); const rm = watchStop(tr);
     app.removeListener('web-contents-created', onCreated);
     let rs = null; while (host.transitions.has(P0.id) && Date.now() - m0 < 8000) { rs = (await state(tr.view.webContents)) || rs; await sleep(100); }
-    check('reduced motion: the transition fades to the shop and into the dashboard, without flying', rm.reason === 'done' && rm.at - m0 < 2000 && rs?.reduce === true && !(rs?.marks?.door > 0), { reason: rm.reason, ms: rm.at - m0, rs });
+    check('reduced motion: the transition fades to the shop and into the dashboard in about a second, without flying', rm.reason === 'done' && rm.at - m0 < 2000 && rs?.flight?.end === 1 && rs?.reduce === true && !(rs?.marks?.door > 0), { reason: rm.reason, ms: rm.at - m0, rs });
     hwc().debugger.detach();
   } finally {
     host.endTransition(P0);

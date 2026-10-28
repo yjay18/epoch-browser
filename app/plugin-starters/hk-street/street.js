@@ -1,18 +1,17 @@
 // Hong Kong street: a night street drawn as halftone dots in real perspective, for two slots of one plugin.
 // background: the start page, seen from above the street. Neon signs carry the time, the date, the weather and the
-//   owner's dashboards (hover brightens one, a click opens it). Calm: 30 fps at most, paused while hidden.
-// transition: from that same picture the camera flies down to eye level, turns right to the shop whose sign carries the
-//   destination's name, the glass doors slide open and it pushes through the lit doorway, handing over to the dashboard.
+//   owner's dashboards (hover brightens one, a click opens it). 60 fps while anything moves, 30 once idle, paused while hidden.
+// transition: from that same picture the camera flies down and along the street as far as the destination's sign, turns
+//   to the shop below it (left or right, the sign's side), the glass doors slide open and it pushes through the lit doorway
+//   under the destination's name, handing over to the dashboard. The same 2.8 s whichever sign it flies to.
 // Only names, the time, the date and the weather enter this sandbox; the city is generated here from a fixed seed.
 'use strict';
 (() => {
 const MODE = document.body.dataset.mode === 'background' ? 'background' : 'transition';
 const N = 14;                               // longest name a sign shows; longer names are cut, no ellipsis
-const DESCEND = 4.6, TURN0 = 3.9, MOVE = 6.5; // seconds: fly down to eye level, then turn right to the shop
-const IGNITE = [4.9, 6.0];                  // the name's neon lights letter by letter as the shop turns into view
-const DOOR = [6.5, 7.3], PUSH = [6.8, 8.3], BLOOM = [7.4, 8.15], OUT = [8.0, 8.5], END = 8.5, HOLD = DOOR[0] - MOVE; // the door step and hand-off
-const RM = { down: .4, up: .8, out: [2.2, 2.8], end: 2.8 }; // reduced motion: a fade to the shop with the name, then into the dashboard
-const PACE = 4;                             // timeline seconds per real second: the flight above (or its fade) plays in a quarter of its timeline
+const END = 2.8;                            // seconds: the whole flight, near sign or far
+const TW = [1.6, .95, 2.15, 1.8];           // seconds: the run down the street eases out by 1.6, the turn eases from .95 to 2.15, the push from 1.8 to the end
+const RM = { down: .25, up: .5, out: [.8, 1], end: 1 }; // reduced motion, seconds: a fade to the shop with the name, then into the dashboard
 const PV = window.hkPreview || null;        // set only by preview.html (frozen time or live play outside Dot)
 const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches || !!(PV && PV.reduce);
 const DEG = Math.PI / 180;
@@ -24,26 +23,63 @@ const R = (a, b) => a + (b - a) * rnd(), pick = a => a[(rnd() * a.length) | 0];
 const hash = (a, b = 0) => { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
 const noise1 = x => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return hash(i) * (1 - u) + hash(i + 1) * u; };
 
-// ---------- camera: a crane move down the street, then a turn to the right-hand shops ----------
-const XF = 8, KERB = 5.6, GF = 4.2, FL = 3.0; // facade x, kerb x, ground-floor height, storey height (metres)
-const HERO = { zn: -56.5, zf: -63.5, zc: -60 }, VEST = 5; // the destination shop, right-hand side, and the depth of its lit vestibule
-const ZEND = -330; // the street runs down to the harbour here; the island skyline stands across the water
-const C0 = [0, 31, 0], C1 = [0, 25, -18], C2 = [-.4, 7, -42], C3 = [-.6, 1.65, -54.5], CE = [-1.4, 1.65, -60];
+// ---------- camera: a crane move down to the street, along it as far as the destination's sign, a turn to its shop ----------
+const XF = 8, KERB = 5.6, GF = 4.2, FL = 3.0, EYE = 1.65; // facade x, kerb x, ground-floor height, storey height, eye level (metres)
+const VEST = 5, ZEND = -330; // the depth of a shop's lit vestibule; the street runs down to the harbour here, the island skyline across the water
+const C0 = [0, 31, 0];       // the start page's camera, above the street and looking down it
 const sstep = x => (x = clamp(x), x * x * (3 - 2 * x));
-function cam(t, par) { // a crane shot: forward and down along a Bézier, a slow slide while panning right to the shop, then through its door
-  const u = sstep(t / DESCEND), w = 1 - u, v = ease((t - TURN0 + .3) / (MOVE - TURN0 + .3)); // peak ~22 m/s mid-flight, well clear of every sign
-  const pos = [0, 1, 2].map(k => w * w * w * C0[k] + 3 * w * w * u * C1[k] + 3 * w * u * u * C2[k] + u * u * u * C3[k] + (CE[k] - C3[k]) * v);
-  let yaw = 90 * DEG * sstep((t - TURN0) / (MOVE - TURN0));
-  let pitch = (-10 + 9 * ease(t / DESCEND) + 7 * ease((t - TURN0) / (MOVE - TURN0))) * DEG;
-  const p = sstep((t - PUSH[0]) / (PUSH[1] - PUSH[0])); // the push: across the pavement, under the sign, through the doorway
-  if (p > 0) { pos[0] += p * (XF + 2.2 - CE[0]); pitch *= 1 - p; }
-  if (par) { pos[0] += par[0] * .9; pos[1] -= par[1] * .5; yaw += par[0] * 1.3 * DEG; pitch -= par[1] * .8 * DEG; } // the start page's cursor parallax
-  return { pos, yaw, pitch };
+// the owner's dashboards hang over the street here, nearest first: [side, z, height, width]. Each has its own shop below,
+// with a doorway the flight goes through; the last door is for a dashboard that has no sign.
+const SLOT_AT = [[1, -40, 16, 6.4], [-1, -44, 14.5, 6.4], [-1, -66, 11, 5.8], [1, -80, 12.5, 5.6], [-1, -90, 12, 5.4], [1, -100, 11, 5.2], [-1, -112, 13, 5], [1, -124, 12, 5]];
+const DOORS = [...SLOT_AT.map(([side, z]) => ({ side, z })), { side: 1, z: -60 }];
+const nearDoor = (side, z, dz) => DOORS.some(d => d.side === side && Math.abs(z - d.z) < dz);
+const bez = (g, u) => { const w = 1 - u; return [0, 1, 2].map(k => w * w * w * g[0][k] + 3 * w * w * u * g[1][k] + 3 * w * u * u * g[2][k] + u * u * u * g[3][k]); };
+// One path per door, Bézier pieces joined with matching tangents and walked by arc length, so speed never jumps: a dive to
+// the street, a glide over the tram roofs for a far sign, down to eye level on the far lane, a curve round to face the
+// shop (yaw leads the path) and straight through its doorway. Time maps to distance through two overlapping eases: the
+// run down the street over the first 1.75 s, the turn and the push over the last 1.85 s, so the turn takes the same
+// time near or far and the camera simply travels faster to a farther sign.
+function route(d) {
+  const s = d.side, z = d.z, K1 = [-s * 1.6, EYE, z + 9], K2 = [-s * .6, EYE, z], KE = [s * (XF + 1.6), EYE, z];
+  const by = (p, dz) => [p[0], p[1], p[2] + dz], thirds = (a, b) => [a, ...[1, 2].map(f => a.map((v, k) => lerp(v, b[k], f / 3))), b];
+  const dive = g => [C0, [0, C0[1] + .1155 * g[2], .35 * g[2]], [g[0], g[1], .55 * g[2]], g]; // leaves the start view at its own angle, lands level
+  const segs = [];
+  if (K1[2] > -46) segs.push(dive(K1)); // a near sign: straight down to it
+  else { const G = [0, 5.2, -36], G2 = [0, 5.2, Math.min(-36, K1[2] + 14)]; segs.push(dive(G)); if (G2[2] < -36.5) segs.push(thirds(G, G2)); segs.push([G2, by(G2, -5), by(K1, 5), K1]); }
+  const nA = segs.length;
+  segs.push([K1, by(K1, -4.5), [K2[0] - s * 1.2, EYE, z], K2], thirds(K2, KE));
+  const tab = [[0, 0, 0]]; let L = 0, prev = C0, sA = 0, sB = 0;
+  segs.forEach((g, i) => { for (let j = 1; j <= 96; j++) { const p = bez(g, j / 96); L += Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]); prev = p; tab.push([L, i, j / 96]); } if (i === nA - 1) sA = L; if (i === nA) sB = L; });
+  const pos = q => { q = clamp(q, 0, L); let lo = 0, hi = tab.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (tab[m][0] < q) lo = m; else hi = m; }
+    const a = tab[lo], b = tab[hi]; return bez(segs[b[1]], lerp(a[1] === b[1] ? a[2] : 0, b[2], (q - a[0]) / (b[0] - a[0] || 1))); };
+  const at = q => { const p = pos(q); // the crane levels off as it lands, looks up at the shop's sign through the turn, then straight through the door
+    return { pos: p, yaw: s * 90 * DEG * ease((q - sA + 10) / (sB - sA + 10)), pitch: (-10 + 9 * ease((C0[1] - p[1]) / (C0[1] - EYE)) + 7 * ease((q - sA) / (sB - sA))) * (1 - ease((q - sB) / (L - sB))) * DEG }; };
+  const sig = t => sA * ease(t / TW[0]) + (sB - sA) * ease((t - TW[1]) / (TW[2] - TW[1])) + (L - sB) * ease((t - TW[3]) / (END - TW[3]));
+  const tAt = q => { let a = 0, b = END; for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (sig(m) < q) a = m; else b = m; } return b; };
+  const low = tab.find(e => pos(e[0])[1] < 4.9) || [sA]; // where the camera is down among the trams
+  return { side: s, z, L, sA, sB, sig, at, tAt, tTurn: tAt(sA), tLow: tAt(low[0]), zLow: pos(low[0])[2], shop: { pos: [-s * 1.4, EYE, z], yaw: s * 90 * DEG, pitch: 6 * DEG } };
 }
-const PATH = Array.from({ length: 100 }, (_, i) => cam(i / 99 * PUSH[1]).pos);
+for (const d of DOORS) d.route = route(d);
+function startCam(par) { // the start page's camera, with its cursor parallax; every flight starts from exactly this
+  const c = { pos: [...C0], yaw: 0, pitch: -10 * DEG };
+  if (par) { c.pos[0] += par[0] * .9; c.pos[1] -= par[1] * .5; c.yaw += par[0] * 1.3 * DEG; c.pitch -= par[1] * .8 * DEG; }
+  return c;
+}
+const d2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+// every door's path, for clearances: the street's layout is the same whichever way the flight goes
+const PATH = [];
+for (const { route: r } of DOORS) for (let q = 0; q <= r.L; q += 1.2) { const p = r.at(q).pos; if (!PATH.some(o => d2(o, p) < .36)) PATH.push(p); }
+// camera frames for the dot pitch: the start page's view and every door's flight, so the world is the same whichever way
+// the flight goes (the transition starts from the start page's very picture). On the fast run down the street nothing is
+// seen closely, so those frames ask for a coarser pitch (k).
+const FR = [];
+for (const r of [null, ...DOORS.map(d => d.route)]) for (let q = 0; q <= (r ? r.L : 0); q += !r || q < r.sA - 20 ? 4 : 1.5) {
+  const c = r ? r.at(q) : startCam(null), k = !r || q > r.sB - 4 ? 1 : q > r.sA - 20 ? 1.3 : 2.2;
+  if (r && q === 0 || FR.some(f => f.k <= k && d2(f.p, c.pos) < 1 && Math.abs(f.yaw - c.yaw) < .05 && Math.abs(f.pitch - c.pitch) < .05)) continue;
+  const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch), F = [sy * cp, sp, -cy * cp], Rt = [cy, 0, sy];
+  FR.push({ p: c.pos, yaw: c.yaw, pitch: c.pitch, k, F, Rt, Up: [Rt[1] * F[2] - Rt[2] * F[1], Rt[2] * F[0] - Rt[0] * F[2], Rt[0] * F[1] - Rt[1] * F[0]] });
+}
 function near(x, y, z, rad = 0) { let d = 1e9; for (const p of PATH) d = Math.min(d, (p[0] - x) ** 2 + (p[1] - y) ** 2 + (p[2] - z) ** 2); return Math.max(.4, Math.sqrt(d) - rad); }
-const FR = Array.from({ length: 120 }, (_, i) => { const c = cam(i / 119 * MOVE), cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
-  const F = [sy * cp, sp, -cy * cp], Rt = [cy, 0, sy]; return { p: c.pos, F, Rt, Up: [Rt[1] * F[2] - Rt[2] * F[1], Rt[2] * F[0] - Rt[0] * F[2], Rt[0] * F[1] - Rt[1] * F[0]] }; });
 function lod(x, y, z, rad = 0, n = 0, k = 1) { // world dot pitch: ~8 px in the nearest camera frame that actually sees this patch, face-on
   let best = 1e9;
   for (const f of FR) {
@@ -53,7 +89,7 @@ function lod(x, y, z, rad = 0, n = 0, k = 1) { // world dot pitch: ~8 px in the 
     if (Math.abs(dx * f.Rt[0] + dz * f.Rt[2]) > zz * .95 || Math.abs(dx * f.Up[0] + dy * f.Up[1] + dz * f.Up[2]) > zz * .62) continue;
     const L = Math.hypot(dx, dy, dz) || 1; let d = Math.max(.4, L - rad);
     if (n) d /= Math.sqrt(Math.max(.2, Math.abs(dx * NV[n][0] + dy * NV[n][1] + dz * NV[n][2]) / L));
-    best = Math.min(best, d);
+    best = Math.min(best, d * f.k);
   }
   return clamp(best * .0106 * k, .05, 5);
 }
@@ -64,7 +100,7 @@ const STRIDE = 10;
 let PB = new Float32Array(STRIDE * 400000), PN = 0;
 function pt(x, y, z, t, s, rank, tint, n, fl = 0, g = 0) {
   if ((PN + 1) * STRIDE > PB.length) { const b = new Float32Array(PB.length * 2); b.set(PB); PB = b; }
-  PB.set([x, y, z, t, s, rank, fl, tint, n, g], PN++ * STRIDE);
+  const o = PN++ * STRIDE; PB[o] = x; PB[o + 1] = y; PB[o + 2] = z; PB[o + 3] = t; PB[o + 4] = s; PB[o + 5] = rank; PB[o + 6] = fl; PB[o + 7] = tint; PB[o + 8] = n; PB[o + 9] = g; // no array per dot: a million of them
 }
 let OB = new Float32Array(4 * 60000), ON = 0;
 function tri(a, b, c, g) { if ((ON + 3) * 4 > OB.length) { const n = new Float32Array(OB.length * 2); n.set(OB); OB = n; } for (const p of [a, b, c]) OB.set([p[0], p[1], p[2], g], ON++ * 4); }
@@ -235,27 +271,28 @@ const BLADE = ['HOTEL', 'BAR', 'TEA', 'OPEN', 'CAFE', 'JADE', 'GOLD', 'CLUB', 'T
 const pathClear = (x, y, z, r) => near(x, y, z) > r;
 const B = [];
 function row(side, zFrom, zTo) { let z = zFrom; while (z > zTo + .1) { let w = R(5, 8.6); if (z - w < zTo + 4.5) w = z - zTo; B.push({ side, z0: z, z1: z - w }); z -= w; } }
-// the named shop sits between two narrow neighbours whose signs share the final frame
-row(1, 22, -52); B.push({ side: 1, z0: -52, z1: HERO.zn, next: { text: 'TAILOR', scheme: [6, 5, 5] } }, { side: 1, z0: HERO.zn, z1: HERO.zf, hero: true },
-  { side: 1, z0: HERO.zf, z1: -68, next: { text: 'NOODLES', scheme: [3, 1, 1] } }); row(1, -68, ZEND); row(-1, 22, ZEND);
+// each door's shop is one 7 m building under its sign; ordinary blocks fill the street between them
+for (const side of [1, -1]) {
+  let z = 22;
+  for (const d of DOORS.filter(q => q.side === side).sort((a, b) => b.z - a.z)) { row(side, z, d.z + 3.5); B.push({ side, z0: d.z + 3.5, z1: d.z - 3.5, door: d }); z = d.z - 3.5; }
+  row(side, z, ZEND);
+}
 for (const b of B) {
-  b.floors = b.hero ? 6 : b.next ? (b.next.text === 'TAILOR' ? 7 : 5) : b.z1 < -240 ? pick([3, 4, 4, 5]) : b.z0 > -60 ? pick([5, 6, 6, 7, 7, 8]) : pick([5, 5, 6, 6, 7, 7, 8, 9, 11, 14]); // near the start, under the camera's eye line // low blocks on the waterfront keep the harbour view open
+  b.floors = b.door ? 6 : b.z1 < -240 ? pick([3, 4, 4, 5]) : b.z0 > -60 ? pick([5, 6, 6, 7, 7, 8]) : pick([5, 5, 6, 6, 7, 7, 8, 9, 11, 14]); // near the start, under the camera's eye line // low blocks on the waterfront keep the harbour view open
   b.h = GF + b.floors * FL + .6; b.id = rnd() * 997; b.depth = R(11, 15);
-  b.bal = b.hero || !b.next && rnd() < .4; b.ac = !b.bal && rnd() < .85; b.nwin = Math.max(2, Math.round((b.z0 - b.z1) / 2.3)); b.lit = b.hero ? .45 : R(.22, .5); b.cool = rnd() < .45;
-  const w = b.z0 - b.z1, units = b.hero || b.next ? 1 : w > 6.4 && rnd() < .55 ? 2 : 1;
-  b.shops = Array.from({ length: units }, (_, i) => ({ z1: b.z1 + i * w / units, w: w / units, open: b.hero || !!b.next || rnd() < .82, teal: !b.hero && (b.next ? b.next.scheme[0] === 6 : rnd() < .2), b: b.hero ? .62 : R(.36, .58) }));
+  b.bal = !!b.door || rnd() < .4; b.ac = !b.bal && rnd() < .85; b.nwin = Math.max(2, Math.round((b.z0 - b.z1) / 2.3)); b.lit = b.door ? .45 : R(.22, .5); b.cool = rnd() < .45;
+  const w = b.z0 - b.z1, units = b.door ? 1 : w > 6.4 && rnd() < .55 ? 2 : 1;
+  b.shops = Array.from({ length: units }, (_, i) => ({ z1: b.z1 + i * w / units, w: w / units, open: !!b.door || rnd() < .82, teal: !b.door && rnd() < .2, b: b.door ? .62 : R(.36, .58) }));
 }
 const SIGNS = [];
 for (const b of B) for (const sh of b.shops) {
   const zc = sh.z1 + sh.w / 2, xf = b.side * XF;
   if (sh.open) light(xf - b.side * 1.3, 1.5, zc, 3.4, .42 * sh.b, sh.teal ? 5 : 2);
-  if (b.hero || !b.next && rnd() < .12) continue;
-  SIGNS.push({ kind: 'face', side: b.side, z: b.next ? zc + Math.sign(HERO.zc - zc) * .5 : zc, x: xf - b.side * .12, w: b.next ? 2.3 : sh.w - .7, h: b.next ? 1.12 : .82, y: b.next ? 3.76 : 3.68, text: b.next ? b.next.text : (rnd(), pick(LAT)), vert: false,
-    scheme: b.next ? b.next.scheme : pick(SCHEMES), fl: !b.next && rnd() < .06 ? 1 + rnd() * 40 : 0, fine: !!b.next });
+  if (b.door || rnd() < .12) continue; // a door's sign is drawn once the destination's name is known
+  SIGNS.push({ kind: 'face', side: b.side, z: zc, x: xf - b.side * .12, w: sh.w - .7, h: .82, y: 3.68, text: (rnd(), pick(LAT)), vert: false, scheme: pick(SCHEMES), fl: rnd() < .06 ? 1 + rnd() * 40 : 0 });
 }
-// the owner's dashboards hang over the street here, nearest first: big, bright and clear of the camera's path
-const SLOTS = [[1, -40, 16, 6.4], [-1, -44, 14.5, 6.4], [-1, -66, 11, 5.8], [1, -80, 12.5, 5.6], [-1, -90, 12, 5.4], [1, -100, 11, 5.2], [-1, -112, 13, 5], [1, -124, 12, 5]]
-  .map(([side, z, y, w], i) => ({ side, z, y, w, h: w * .34, x: side * (XF - .35 - w / 2), scheme: [[3, 1, 1], [6, 5, 5], [3, 1, 5], [6, 5, 1]][i % 4] })).filter(s => pathClear(s.x, s.y, s.z, s.w / 2 + 3.4));
+// the owner's dashboards hang over the street, nearest first: big, bright and clear of every flight's path
+const SLOTS = SLOT_AT.map(([side, z, y, w], i) => ({ side, z, y, w, h: w * .34, x: side * (XF - .35 - w / 2), door: DOORS[i], scheme: [[3, 1, 1], [6, 5, 5], [3, 1, 5], [6, 5, 1]][i % 4] })).filter(s => pathClear(s.x, s.y, s.z, s.w / 2 + 3.4));
 // does sign s stand between the opening shot and sign q? (their outlines seen from the first camera overlap, s nearer)
 function hides(s, q) {
   const view = o => { const pts = [-1, 1].flatMap(a => [-1, 1].map(b => [o.x + a * o.w / 2, o.y + b * o.h / 2, o.z])).map(([x, y, z]) => [Math.atan2(x, -z), Math.atan2(y - C0[1], -z)]);
@@ -264,27 +301,30 @@ function hides(s, q) {
   return s.z > q.z && a[0] < b[1] + m && a[1] > b[0] - m && a[2] < b[3] + m && a[3] > b[2] - m;
 }
 // the live signs: big neon frames up on the roofs, facing back up the street toward the opening shot
-const INFO = [['time', -1, -24, 9, 4, [3, 1, 1]], ['date', 1, -30, 10, 3.2, [6, 5, 5]], ['weather', 1, -38, 11.5, 3.4, [3, 1, 5]]].map(([key, side, before, w, h, scheme]) => {
-  const b = B.find(q => q.side === side && q.z0 < before && q.floors <= 9 && !q.next && !q.hero), x = side * (XF + w / 2 + .6), z = b ? b.z0 - 1.8 : 0;
-  return b && { key, side, x, z, w, h, y: b.h + 1.2 + h / 2, roof: b.h, scheme };
-}).filter(Boolean);
+const INFO = [];
+for (const [key, side, before, w, h, scheme] of [['time', -1, -24, 9, 4, [3, 1, 1]], ['date', 1, -22, 10, 3.2, [6, 5, 5]], ['weather', 1, -38, 11.5, 3.4, [3, 1, 5]]]) {
+  const b = B.find(q => q.side === side && q.z0 < before && q.floors <= 9 && !q.door && !q.info); if (!b) continue;
+  b.info = true; const x = side * (XF + w / 2 + .6), z = b.z0 - 1.8, prev = INFO.filter(f => f.side === side).at(-1);
+  let y = Math.max(b.h, ...B.filter(q => q.side === side && q.z0 > b.z0 && q.z0 < b.z0 + 16).map(q => q.h)) + 1.2 + h / 2; // clear of the roofs just in front
+  if (prev) y = Math.max(y, C0[1] - (C0[1] - prev.y - prev.h / 2) * z / prev.z + h / 2 + .8); // and seen above the frame in front of it
+  INFO.push({ key, side, x, z, w, h, y, roof: b.h, scheme });
+}
 for (const side of [-1, 1]) for (let z = 18; z > ZEND + 4; z -= R(3.2, 6.4)) { // signs hung out over the road, overlapping down the street
-  if (side > 0 && z < -50 && z > -70) continue; // nothing hangs edge-on in front of the named shop
   const blade = rnd() < .4, L = blade ? R(.9, 1.5) : R(2.4, 5.2), H = blade ? R(3.2, 7.5) : R(1.3, 2.8), y0 = pick([4.9, 6.3, 7.9, 9.7, 11.8, 14.2]) + R(0, .7);
+  if (y0 < 9 && nearDoor(side, z, 6)) continue; // nothing low hangs edge-on in front of a door's shop
   const x = side * (XF - .35 - L / 2);
   if (!pathClear(x, y0 + H / 2, z, Math.max(L, H) / 2 + 3.4)) continue; // nothing brushes past the lens
   const vert = blade, text = vert ? pick(BLADE) : (rnd(), pick(LAT)), s = { kind: 'proj', side, z, x, w: L, h: H, y: y0 + H / 2, text, vert, scheme: pick(SCHEMES), fl: rnd() < .1 ? 1 + rnd() * 40 : 0, chase: !vert && rnd() < .08 };
   if (!SLOTS.some(q => q.side === side && Math.abs(q.z - z) < 4.2 && Math.abs(q.y - s.y) < (q.h + H) / 2 + 2.5 || hides(s, q))) SIGNS.push(s); // dashboard signs hang here, in plain view
 }
-// two vertical signs frame the named shop in the final shot; one flickers gently
-SIGNS.push({ kind: 'proj', side: 1, z: -55.8, x: XF - .9, w: 1.1, h: 2, y: 5.6, text: 'OPEN', vert: true, scheme: [6, 5, 5], fl: 0 },
-  { kind: 'proj', side: 1, z: -64.2, x: XF - .9, w: 1.1, h: 2, y: 5.6, text: 'DOT', vert: true, scheme: [3, 1, 1], fl: 7 });
+// two vertical signs frame each door's shop in the final shot; now and then one flickers gently
+for (const d of DOORS) for (const f of [1, -1]) SIGNS.push({ kind: 'proj', side: d.side, z: d.z + f * 4.2, x: d.side * (XF - .9), w: 1.1, h: 2, y: 5.6, text: pick(['OPEN', 'DOT', 'TEA', 'BAR', 'JADE']), vert: true, scheme: f > 0 ? [6, 5, 5] : [3, 1, 1], fl: f < 0 && rnd() < .5 ? 7 : 0 });
 for (const s of SIGNS) light(s.kind === 'face' ? s.x - s.side * .8 : s.x, s.y, s.z, Math.max(s.w, s.h) * .55 + 1.5, typeof s.scheme === 'string' ? .34 : .3, typeof s.scheme === 'string' ? (s.scheme === 'box' ? 2 : 5) : s.scheme[1]);
-light(XF - .9, 4.05, HERO.zc, 3.2, .4, 1); // the named sign's own spill (the sign itself is drawn once the name is known)
+for (const d of DOORS) light(d.side * (XF - .9), 4.05, d.z, 3.2, .4, 1); // a door sign's own spill (the destination's sign is drawn once its name is known)
 for (const s of SLOTS) light(s.x, s.y, s.z, s.w * .55 + 1.5, .34, s.scheme[1]);
 for (const f of INFO) light(f.x, f.y, f.z + 1, 6, .3, f.scheme[1]);
 const LAMPS = [];
-for (let z = 10, side = -1; z > ZEND + 5; z -= 33, side = -side) if (!(side > 0 && z < -48 && z > -72)) { LAMPS.push({ side, z }); light(side * 4.3, 8.3, z, 8.5, .22, 2); }
+for (let z = 10, side = -1; z > ZEND + 5; z -= 33, side = -side) if (!nearDoor(side, z, 7)) { LAMPS.push({ side, z }); light(side * 4.3, 8.3, z, 8.5, .22, 2); }
 binLights();
 
 function facade(b) {
@@ -318,12 +358,12 @@ function facade(b) {
     }
     return .012;
   };
-  const strips = b.hero ? [] : [[0, GF]]; // the named shop draws its own street level (heroShop)
+  const strips = b.door ? [] : [[0, GF]]; // a door's shop draws its own street level (doorShop)
   for (let y = GF; y < b.h - 1e-6; y += FL) strips.push([y, Math.min(b.h, y + FL)]);
   for (const [y0, y1] of strips) { // one strip per storey, each with its own dot pitch
-    area([xf, y0, b.z1], U, V, w, y1 - y0, n, (u, v, ss) => field(u, v + y0, ss), { recv: y0 < GF ? .5 : .22, k: b.hero || b.next ? .8 : 1, tile: 4.5 });
+    area([xf, y0, b.z1], U, V, w, y1 - y0, n, (u, v, ss) => field(u, v + y0, ss), { recv: y0 < GF ? .5 : .22, k: b.door ? .8 : 1, tile: 4.5 });
   }
-  if (!b.hero) box(xf, 0, b.z1, xf + side * b.depth, b.h, b.z0);
+  if (!b.door) box(xf, 0, b.z1, xf + side * b.depth, b.h, b.z0);
   // storey details: balconies with a lit rail, or air-con boxes under the windows
   for (let k = 0; k < b.floors; k++) {
     const y = GF + k * FL;
@@ -420,8 +460,7 @@ function sky() { // a back sheet far beyond everything: the city's crimson glow,
 function street() { // pavements, asphalt, kerbside double yellow lines, tram rails, all catching the spill
   for (let z = 22; z > ZEND; z -= 4) {
     for (const [x0, x1, kind] of [[-XF, -KERB, 0], [-KERB, KERB, 1], [KERB, XF, 0]]) {
-      const s = lod((x0 + x1) / 2, 0, z - 2, Math.hypot(x1 - x0, 4) / 2, 3, 1.15);
-      sheet([x0, .0, z - 4], [1, 0, 0], [0, 0, 1], x1 - x0, 4, 3, s, () => kind ? .006 : .012, 0, 0, .3);
+      area([x0, 0, z - 4], [1, 0, 0], [0, 0, 1], x1 - x0, 4, 3, () => kind ? .006 : .012, { k: 1.15, recv: .3, tile: 2.8 }); // tiles: the road at the camera's feet is fine, a few metres off coarser
     }
   }
   for (const side of [-1, 1]) {
@@ -433,7 +472,7 @@ function street() { // pavements, asphalt, kerbside double yellow lines, tram ra
   line([-XF - 6, 1.05, ZEND - 2], [XF + 6, 1.05, ZEND - 2], .14, 2, { s: .4 }); // the harbour railing
   for (let z = 20; z > ZEND + 3; z -= 9) for (const x of [-3.3, 3.3]) line([x, .02, z], [x, .02, z - 3], .09, 3, { recv: .3 }); // dashed lane lines
   for (let z = 4; z > ZEND + 5; z -= 30) { // tram wire spans and their poles
-    for (const side of [-1, 1]) if (!(side > 0 && z < -48 && z > -72)) line([side * 5.75, 0, z], [side * 5.75, 7.3, z], .07, 1);
+    for (const side of [-1, 1]) if (!nearDoor(side, z, 7)) line([side * 5.75, 0, z], [side * 5.75, 7.3, z], .07, 1);
     if (pathClear(0, 6.6, z, 3.5)) line([-5.75, 7.0, z], [5.75, 7.0, z], .05, 1, { sag: .4, recv: 0 });
   }
   for (let z = 14; z > ZEND + 5; z -= R(5, 13)) { // loose cables strung across between the facades
@@ -471,9 +510,10 @@ const LOOP = [-360, 30], wrapZ = z => { const L = LOOP[1] - LOOP[0]; return LOOP
 const moverZ = (m, clock) => wrapZ(m.z + m.v * clock);
 // During the flight a vehicle never shares the lens's space or stands between it and the shop: one still short of
 // its zone eases to a stop, as at a tram stop; one already in it speeds clear before the camera arrives. [from, to, by]
-const HAZ = m => m.x < -1 && m.x > -3 ? [-66.5, -41.5, 3.35] : m.x > 3 ? [-65.8, -54.2, 5] : m.x > 1 ? [-69.5, -50.5, 5] : null;
-function flightZ(m, zs, t) {
-  const H = HAZ(m), free = zs + m.v * t; if (!H) return free;
+// The zones follow the flight r: the tram track it lands on, and the lanes it crosses to reach the shop (the far-side taxis never meet it).
+const HAZ = (m, r) => { const own = m.x * r.side < 0; return Math.abs(m.x) > 3 ? (own ? null : [r.z - 5.8, r.z + 5.8, r.tTurn]) : own ? [r.z - 6.5, r.zLow + 4, r.tLow] : [r.z - 9.5, r.z + 9.5, r.tTurn]; };
+function flightZ(m, zs, t, r) {
+  const H = HAZ(m, r), free = zs + m.v * t; if (!H) return free;
   const d = Math.sign(m.v), sp = Math.abs(m.v), entry = d > 0 ? H[0] : H[1], exit = d > 0 ? H[1] : H[0];
   if (d * (zs + m.v * END) < d * entry || d * zs >= d * exit) return free; // never gets there, or already past it
   const room = d * entry - 3 - d * zs;
@@ -521,14 +561,14 @@ function vehicles() {
     }
   }
 }
-function heroShop() { // the named shop: display windows, a glass double door (its leaves are groups 7 and 8), a bright interior behind it
-  const xf = XF, z1 = HERO.zf, U = [0, 0, 1], V = [0, 1, 0], s = .06, dz0 = HERO.zc - .95, dz1 = HERO.zc + .95, DH = 2.55, VD = VEST;
+function doorShop(d, dest) { // a door's shop: display windows, a glass double door (the destination's leaves are groups 7 and 8), a bright interior behind it
+  const sd = d.side, xf = sd * XF, zc = d.z, z1 = zc - 3.5, n = sd > 0 ? 2 : 1, U = [0, 0, 1], V = [0, 1, 0], X = [sd, 0, 0], s = Math.max(.06, lod(xf, 2, zc, 4)), dz0 = zc - .95, dz1 = zc + .95, DH = 2.55, VD = VEST;
   // the building occluder leaves a doorway open onto a lit vestibule, deep enough for the camera to go in
-  box(xf, DH, HERO.zf, xf + 13, 30, HERO.zn); box(xf, 0, HERO.zf, xf + 13, DH, dz0); box(xf, 0, dz1, xf + 13, DH, HERO.zn); box(xf + VD + .05, 0, dz0, xf + 13, DH, dz1);
-  sheet([xf + VD, 0, dz0], U, V, 1.9, DH, 2, s, (u, v) => (TI = v > 2 ? 3 : 2, .62 + .2 * Math.exp(-(((u - .95) / .5) ** 2))), 0, 0, false);
-  sheet([xf, .01, dz0], [1, 0, 0], [0, 0, 1], VD, 1.9, 3, s, (u) => (TI = 1, .22 * (1 - u / (VD * 1.6))), 0, 0, false);
-  for (const [z, n] of [[dz0, 4], [dz1, 5]]) sheet([xf, 0, z], [1, 0, 0], [0, 1, 0], VD, DH, n, s, (u, v) => (TI = 1, .1 + .08 * u / VD + (v > 2.3 ? .1 : 0)), 0, 0, false);
-  for (let x = xf + .9; x < xf + VD - .4; x += 1.1) pt(x, DH - .04, HERO.zc, .9, .09, .5, 3, 0); // downlights along the ceiling
+  box(xf, DH, z1, xf + sd * 13, 30, zc + 3.5); box(xf, 0, z1, xf + sd * 13, DH, dz0); box(xf, 0, dz1, xf + sd * 13, DH, zc + 3.5); box(xf + sd * (VD + .05), 0, dz0, xf + sd * 13, DH, dz1);
+  sheet([xf + sd * VD, 0, dz0], U, V, 1.9, DH, n, s, (u, v) => (TI = v > 2 ? 3 : 2, .62 + .2 * Math.exp(-(((u - .95) / .5) ** 2))), 0, 0, false);
+  sheet([xf, .01, dz0], X, [0, 0, 1], VD, 1.9, 3, s, (u) => (TI = 1, .22 * (1 - u / (VD * 1.6))), 0, 0, false);
+  for (const [z, nz] of [[dz0, 4], [dz1, 5]]) sheet([xf, 0, z], X, V, VD, DH, nz, s, (u, v) => (TI = 1, .1 + .08 * u / VD + (v > 2.3 ? .1 : 0)), 0, 0, false);
+  for (let x = .9; x < VD - .4; x += 1.1) pt(xf + sd * x, DH - .04, zc, .9, .09, .5, 3, 0); // downlights along the ceiling
   const field = (u, v) => { // storefront around the door
     const z = z1 + u;
     if (z > dz0 - .02 && z < dz1 + .02 && v < DH) return -1;
@@ -541,14 +581,14 @@ function heroShop() { // the named shop: display windows, a glass double door (i
     if (z < dz0 - .02 || z > dz1 + .02) { TI = 1; return Math.abs(z - (dz0 - .14)) < .05 || Math.abs(z - (dz1 + .14)) < .05 ? .3 : .03; }
     return .015;
   };
-  sheet([xf, 0, z1], U, V, 7, GF, 2, s, field);
-  for (const [g, a, b] of [[7, dz0, HERO.zc], [8, HERO.zc, dz1]]) // door leaves: frame and a brass pull; the glass stays clear
-    sheet([xf - .04, 0, a], U, V, b - a, DH, 2, .05, (u, v, ss) => {
+  sheet([xf, 0, z1], U, V, 7, GF, n, s, field);
+  for (const [g, a, b] of [[7, dz0, zc], [8, zc, dz1]]) // door leaves: frame and a brass pull; the glass stays clear. Only the destination's slide.
+    sheet([xf - sd * .04, 0, a], U, V, b - a, DH, n, s * .84, (u, v) => {
       const e = Math.min(u, b - a - u, v, DH - v); if (e < .07) { TI = 2; return .5; }
       if (Math.abs(u - (g === 7 ? b - a - .14 : .14)) < .03 && v > .9 && v < 1.7) { TI = 3; return .9; }
       return -1;
-    }, 0, g, false);
-  pt(xf - .5, 2.9, HERO.zc, .9, .1, .5, 3, 0); pt(xf - .5, 2.9, HERO.zc - .6, .9, .1, .5, 3, 0); pt(xf - .5, 2.9, HERO.zc + .6, .9, .1, .5, 3, 0);
+    }, 0, d === dest ? g : 0, false);
+  for (const dz of [0, -.6, .6]) pt(xf - sd * .5, 2.9, zc + dz, .9, .1, .5, 3, 0);
 }
 
 // ---------- names and the live signs ----------
@@ -574,16 +614,16 @@ const DECOR = ['NOODLES', 'TAILOR', 'TEA', 'HOTEL', 'BAR', 'JADE', 'CAFE', 'GOLD
 const slotDash = (c, i) => (Array.isArray(c.dashboards) ? c.dashboards : PV ? [{ name: 'Work', slug: 'work' }, { name: 'Personal', slug: 'personal' }, { name: 'Studio', slug: 'studio' }] : [])[i] || null;
 const destOf = c => { const list = Array.isArray(c.dashboards) ? c.dashboards : null, d = list && list.find(x => x.slug === c.to || x.name === c.to); return { name: d ? d.name : c.to, dashboard: !!d || (!list && c.to !== 'home') }; };
 function capture(fn) { const keep = PN, keepO = ON; fn(); const out = { pts: PB.slice(keep * STRIDE, PN * STRIDE), occ: OB.slice(keepO * 4, ON * 4) }; PN = keep; ON = keepO; return out; }
-const heroSign = name => capture(() => {
-  const nm = cleanName(name), x = XF - .14, yc = 4.05, H = 1.4;
+const heroSign = (name, d) => capture(() => { // the destination's name over its door
+  const nm = cleanName(name), sd = d.side, x = sd * (XF - .14), yc = 4.05, H = 1.4, zc = d.z, U = [0, 0, sd], n = sd > 0 ? 2 : 1;
   if (nm.font) { // letters ignite left to right, the border tube with the last one
     const cols = [...nm.text].reduce((n, c) => n + gw(c) + 1, 0) - 1, w = clamp(cols * .14 + .9, 3.6, 6.8);
-    box(x, yc - H / 2, HERO.zc - w / 2, XF, yc + H / 2, HERO.zc + w / 2);
-    dotSign([x - .02, yc, HERO.zc], [0, 0, 1], 2, nm.text, w, H, [3, 1, 1], 0, 0, true, .14, true); // the only sign lettered this large
+    box(x, yc - H / 2, zc - w / 2, sd * XF, yc + H / 2, zc + w / 2);
+    dotSign([x - sd * .02, yc, zc], U, n, nm.text, w, H, [3, 1, 1], 0, 0, true, .14, true); // the only sign lettered this large
   } else { // characters outside the dot font (Chinese, Korean, ...) are drawn from the system font as neon
     const mask = textMask(nm.text, false), w = clamp(mask.W / mask.H * 1.1 + .8, 3.6, 6.8), sg = { w, h: H, mg: .06, scheme: [3, 1, 1], mask, tube: 0, noHalo: true };
-    box(x, yc - H / 2, HERO.zc - w / 2, XF, yc + H / 2, HERO.zc + w / 2);
-    panel([x - .02, yc, HERO.zc], [0, 0, 1], [0, 1, 0], w, H, 2, .032, signField(sg), 101); tube([x - .02, yc, HERO.zc], [0, 0, 1], 2, w, H, .12, 1, 101);
+    box(x, yc - H / 2, zc - w / 2, sd * XF, yc + H / 2, zc + w / 2);
+    panel([x - sd * .02, yc, zc], U, [0, 1, 0], w, H, n, .032, signField(sg), 101); tube([x - sd * .02, yc, zc], U, n, w, H, .12, 1, 101);
   }
 });
 const hangSign = (s, name, decor) => capture(() => { // a dashboard's sign out over the street, lettered on both faces (an empty slot keeps a quiet shop word)
@@ -601,15 +641,15 @@ const infoSign = (f, text) => capture(() => { // a rooftop frame on two legs
 
 // ---------- build ----------
 let BUILD_MS = 0; const COUNTS = {};
-function buildWorld() {
+function buildWorld(dest) { // dest: the door the flight goes through (its leaves slide); the world is otherwise the same in every mode
   const t0b = performance.now(), phase = (k, f) => { const n = PN; f(); COUNTS[k] = PN - n; };
-  phase('facades', () => { for (const b of B) facade(b); }); phase('hero', heroShop); phase('walls', sideWalls); phase('towers', towers); phase('sky', sky); phase('street', street); phase('signs', signs); phase('vehicles', vehicles);
+  phase('facades', () => { for (const b of B) facade(b); }); phase('doors', () => { for (const d of DOORS) doorShop(d, dest); }); phase('walls', sideWalls); phase('towers', towers); phase('sky', sky); phase('street', street); phase('signs', signs); phase('vehicles', vehicles);
   BUILD_MS = performance.now() - t0b;
 }
 
 // ---------- GL ----------
 const stage = document.getElementById('stage') || document.body, canvas = document.querySelector('canvas');
-const api = window.hkStreet = { N, MOVE, HOLD, END, PACE, mode: MODE, reduce: REDUCE, ready: false, frames: 0, build: null, setDoor: null, marks: {} };
+const api = window.hkStreet = { N, END, RM, mode: MODE, reduce: REDUCE, ready: false, frames: 0, build: null, setDoor: null, marks: {} };
 let gl = null;
 const VS_PTS = `#version 300 es
 precision highp float;
@@ -705,10 +745,15 @@ function prog(vs, fs) {
   const u = {}; for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(p, i), name = a.name.replace('[0]', ''); u[name] = gl.getUniformLocation(p, name); }
   return { p, u };
 }
+function litFirst(data) { // the dots bright enough to show in the wet road first, so its mirrored pass draws only those
+  const n = data.length / STRIDE, out = new Float32Array(data.length); let a = 0, b = n;
+  for (let i = 0; i < n; i++) out.set(data.subarray(i * STRIDE, i * STRIDE + STRIDE), (data[i * STRIDE + 3] >= .3 ? a++ : --b) * STRIDE);
+  out.lit = a; return out;
+}
 function pointVAO(data) {
   const vao = gl.createVertexArray(), buf = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
   for (const [loc, size, off] of [[0, 3, 0], [1, 4, 3], [2, 3, 7]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, STRIDE * 4, off * 4); }
-  gl.bindVertexArray(null); return { vao, buf, n: data.length / STRIDE };
+  gl.bindVertexArray(null); return { vao, buf, n: data.length / STRIDE, lit: data.lit ?? data.length / STRIDE };
 }
 function occVAO(data) {
   const vao = gl.createVertexArray(), buf = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
@@ -758,7 +803,7 @@ let door = 0;
 api.setDoor = p => { door = clamp(p); api.marks.door = Math.max(api.marks.door || 0, door); }; // 0 closed, 1 leaves slid fully apart
 function offsets(f) {
   const o = new Float32Array(36);
-  for (const m of MOVERS) { const zs = moverZ(m, f.clock0); o[m.g * 3 + 2] = (f.t > 0 ? flightZ(m, zs, f.t) : moverZ(m, f.clock)) - m.z; }
+  for (const m of MOVERS) { const zs = moverZ(m, f.clock0); o[m.g * 3 + 2] = (f.t > 0 && f.route ? flightZ(m, zs, f.t, f.route) : moverZ(m, f.clock)) - m.z; }
   o[7 * 3 + 2] = -.92 * door; o[8 * 3 + 2] = .92 * door;
   return o;
 }
@@ -776,7 +821,7 @@ function setSign(key, text, build) { // (re)builds one live sign when its words 
   DYN.set(key, { gain: 1, ...d, text, pts: pointVAO(geo.pts), occ: occVAO(geo.occ) }); return true;
 }
 let lastVP = null;
-// f: { cam, clock, clock0, t, ignite, fade, lift, gains }
+// f: { cam, clock, clock0, t, route, ignite, fade, lift, gains }
 function render(f) {
   resize();
   const c = f.cam, m = mats(c, DW / DH), off = offsets(f), S = T.scene; lastVP = m.vp;
@@ -791,7 +836,7 @@ function render(f) {
     gl.useProgram(PP.p); const u = PP.u;
     gl.uniformMatrix4fv(u.u_vp, false, m.vp); gl.uniform3fv(u.u_cam, c.pos); gl.uniform1f(u.u_f, m.flog); gl.uniform1f(u.u_px, UPX); gl.uniform1f(u.u_time, f.clock % 3600);
     gl.uniform1f(u.u_mirror, mirror); gl.uniform1f(u.u_motion, REDUCE ? 0 : 1); gl.uniform1f(u.u_ignite, f.ignite); gl.uniform1f(u.u_maxp, 18); gl.uniform3fv(u.u_off, off); gl.uniform3fv(u.u_pal, PAL);
-    gl.uniform1f(u.u_gain, 1); gl.bindVertexArray(WORLD.vao); gl.drawArrays(gl.POINTS, 0, WORLD.n);
+    gl.uniform1f(u.u_gain, 1); gl.bindVertexArray(WORLD.vao); gl.drawArrays(gl.POINTS, 0, mirror ? WORLD.lit : WORLD.n);
     for (const [k, d] of DYN) { gl.uniform1f(u.u_gain, (f.gains && f.gains[k]) || 1); gl.bindVertexArray(d.pts.vao); gl.drawArrays(gl.POINTS, 0, d.pts.n); }
     if (mirror) { gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); }
   }
@@ -806,12 +851,12 @@ function render(f) {
   pass(null, DW, DH); full(PC, [S.tex[0], T.g1.tex[0], T.b2.tex[0]], { u_s: 0, u_g: 1, u_b: 2, u_fade: f.fade, u_glow: .62 + .8 * (f.lift || 0), u_lift: f.lift || 0 });
   api.frames++;
 }
-function initGL() {
+function initGL(dest = null) {
   gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: true, preserveDrawingBuffer: !!PV, powerPreference: MODE === 'background' ? 'low-power' : 'high-performance' });
   if (!gl) return false;
-  buildWorld(); api.build = { points: PN, occluders: ON / 3, ms: Math.round(BUILD_MS), counts: COUNTS, slots: SLOTS.length };
+  buildWorld(dest); api.build = { points: PN, occluders: ON / 3, ms: Math.round(BUILD_MS), counts: COUNTS, slots: SLOTS.length };
   PP = prog(VS_PTS, FS_PTS); PO = prog(VS_OCC, FS_OCC); PD = prog(VS_FULL, FS_DOWN); PBL = prog(VS_FULL, FS_BLUR); PC = prog(VS_FULL, FS_COMP);
-  WORLD = pointVAO(PB.subarray(0, PN * STRIDE)); WORLD_OCC = occVAO(OB.subarray(0, ON * 4)); EMPTY_VAO = gl.createVertexArray(); half = !!gl.getExtension('EXT_color_buffer_float');
+  WORLD = pointVAO(litFirst(PB.subarray(0, PN * STRIDE))); WORLD_OCC = occVAO(OB.subarray(0, ON * 4)); EMPTY_VAO = gl.createVertexArray(); half = !!gl.getExtension('EXT_color_buffer_float');
   return true;
 }
 
@@ -843,7 +888,7 @@ function signRects() {
 api.signRects = signRects;
 
 // ---------- start page ----------
-const BG = { par: [0, 0], vel: [0, 0], aim: [0, 0], moved: -1e9, inside: false, hot: null, gains: {}, last: 0, timer: 0, raf: 0, leaving: false, frozen: null, stopped: true };
+const BG = { par: [0, 0], vel: [0, 0], aim: [0, 0], moved: -1e9, inside: false, hot: null, gains: {}, last: 0, drawn: -1e9, busy: true, raf: 0, leaving: false, frozen: null, stopped: true };
 const paused = () => document.hidden || ctx.visible === false;
 function bgFrame(now) {
   const dt = Math.min(.1, (now - (BG.last || now)) / 1000); BG.last = now;
@@ -857,21 +902,22 @@ function bgFrame(now) {
     BG.gains[key] = Math.abs(next - want) < .005 ? want : next; busy = busy || BG.gains[key] !== want;
   }
   const clock = BG.frozen ? BG.frozen.clock : REDUCE ? 0 : Date.now() / 1000;
-  render({ cam: cam(0, REDUCE ? null : BG.par), clock, clock0: clock, t: 0, ignite: 1, fade: 1, lift: 0, gains: BG.gains });
+  render({ cam: startCam(REDUCE ? null : BG.par), clock, clock0: clock, t: 0, ignite: 1, fade: 1, lift: 0, gains: BG.gains });
   return busy;
 }
-function wake() { // one frame now, then the next at 30 fps (15 once nobody has touched the page for a while); nothing while hidden
+function wake() { // every animation frame while something moves or the pointer is about (60 fps at most), 30 fps once idle; nothing while hidden
   if (BG.raf || paused()) return;
-  clearTimeout(BG.timer); BG.timer = 0; BG.stopped = false;
-  BG.raf = requestAnimationFrame(now => {
+  BG.stopped = false;
+  BG.raf = requestAnimationFrame(function tick(now) {
     BG.raf = 0; if (paused()) return;
-    const busy = bgFrame(now);
+    if (now - BG.drawn < (BG.busy || now - BG.moved < 4000 ? 13 : 29)) { BG.raf = requestAnimationFrame(tick); return; } // a fast display skips frames
+    BG.drawn = now; BG.busy = bgFrame(now);
     if (!api.ready) requestAnimationFrame(announce);
-    if (BG.frozen || REDUCE && !busy) return; // reduced motion draws only when something changes
-    BG.timer = setTimeout(wake, busy || now - BG.moved < 4000 ? 33 : 66);
+    if (BG.frozen || REDUCE && !BG.busy) return; // reduced motion draws only when something changes
+    BG.raf = requestAnimationFrame(tick);
   });
 }
-const stop = () => { cancelAnimationFrame(BG.raf); clearTimeout(BG.timer); BG.raf = BG.timer = 0; BG.stopped = true; };
+const stop = () => { cancelAnimationFrame(BG.raf); BG.raf = 0; BG.stopped = true; };
 function hit(x, y) { return signRects().find(r => x >= r.x - 4 && x <= r.x + r.w + 4 && y >= r.y - 4 && y <= r.y + r.h + 4) || null; }
 function startPage() {
   liveSigns(ctx); wake();
@@ -907,32 +953,40 @@ function shopLight() {
 function announce() { if (api.ready) return; api.ready = true; api.marks.ready = performance.now(); dotPlugin.ready(); } // once, after the first frame is up
 
 // ---------- transition ----------
-const TR = { t0: 0, clock0: 0, end: END, fromHome: false, dest: null, frozen: null, finished: false, timer: 0 };
+const TR = { t0: 0, clock0: 0, end: END, fromHome: false, dest: null, slot: -1, route: DOORS[DOORS.length - 1].route, cam: null, frozen: null, finished: false, timer: 0 };
+// The destination's sign: the dashboards hang in list order, so the place of c.to in the list gives the clicked sign's slot,
+// side and depth (a click, a / command or the bar all name the same dashboard). No sign: the door without one.
+function destDoor(c) {
+  const d = destOf(c), i = SLOTS.findIndex((_, k) => { const x = slotDash(c, k); return !!x && (x.slug === c.to || x.name === d.name); });
+  return { slot: i, door: i >= 0 ? SLOTS[i].door : DOORS[DOORS.length - 1] };
+}
 function flightFrame(t) {
+  const r = TR.route;
   if (REDUCE) { // a fade to the shop with the name, held, then into the dashboard; nothing moves
     const shop = t >= RM.down || !TR.fromHome, fade = TR.fromHome ? (shop ? clamp((t - RM.down) / (RM.up - RM.down)) : 1 - t / RM.down) : clamp(t / RM.up);
-    return { cam: cam(shop ? MOVE : 0), clock: 0, clock0: 0, t: 0, ignite: 1, fade, lift: 0, opacity: 1 - clamp((t - RM.out[0]) / (RM.out[1] - RM.out[0])), gains: {} };
+    return { cam: TR.cam = shop ? r.shop : startCam(null), clock: 0, clock0: 0, t: 0, ignite: 1, fade, lift: 0, opacity: 1 - clamp((t - RM.out[0]) / (RM.out[1] - RM.out[0])), gains: {} };
   }
-  api.setDoor(ease((t - DOOR[0]) / (DOOR[1] - DOOR[0])));
-  if (t > PUSH[0] + .75 * (PUSH[1] - PUSH[0])) api.marks.inside = true; // past the door's frame
-  return { cam: cam(t), clock: TR.clock0 + t, clock0: TR.clock0, t, ignite: clamp((t - IGNITE[0]) / (IGNITE[1] - IGNITE[0])), fade: TR.fromHome ? 1 : clamp(t / .35),
-    lift: ease((t - BLOOM[0]) / (BLOOM[1] - BLOOM[0])), opacity: 1 - ease((t - OUT[0]) / (OUT[1] - OUT[0])),
-    gains: TR.dest ? { [TR.dest]: 1 + .6 * sstep(t / .6) * (1 - sstep((t - 2.4) / 1.2)) } : {} }; // the destination's sign lights up as the camera sets off
+  const q = r.sig(t); // metres along the path at t seconds
+  api.setDoor(ease((q - r.sB + 3) / 5.5)); // the doors part as the camera comes round to face them
+  if (q > r.L - 1.1) api.marks.inside = true; // past the door's frame
+  return { cam: TR.cam = r.at(q), clock: TR.clock0 + t, clock0: TR.clock0, t, route: r, ignite: ease((q - r.sA + 8) / (r.sB - r.sA + 6)), fade: TR.fromHome ? 1 : clamp(t / .3),
+    lift: ease((q - r.L + 2.6) / 2.6), opacity: 1 - ease((t - END + .2) / .2),
+    gains: TR.dest ? { [TR.dest]: 1 + .6 * sstep(t / .35) * (1 - sstep((q / r.sA - .7) / .3)) } : {} }; // the destination's sign lights up as the camera sets off
 }
 function finish() { if (TR.finished) return; TR.finished = true; clearTimeout(TR.timer); api.marks.done = performance.now(); dotPlugin.done(); }
 function flightAt(t) {
   const f = flightFrame(Math.min(t, TR.end)); render(f); stage.style.opacity = String(f.opacity);
   if (TR.frozen && t >= TR.end) finish();
 }
-function flight(c) {
-  const d = destOf(c), slot = SLOTS.findIndex(s => s.dash && (s.dash.slug === c.to || s.dash.name === d.name));
-  TR.fromHome = c.from === 'home'; TR.dest = slot >= 0 ? 'slot:' + slot : null; TR.end = REDUCE ? RM.end : END; TR.clock0 = REDUCE ? 0 : Date.now() / 1000;
-  liveSigns(c); setSign('hero', d.name, () => heroSign(d.name));
+function flight(c, dd) {
+  const d = destOf(c);
+  TR.fromHome = c.from === 'home'; TR.slot = dd.slot; TR.dest = dd.slot >= 0 ? 'slot:' + dd.slot : null; TR.route = dd.door.route; TR.end = REDUCE ? RM.end : END; TR.clock0 = REDUCE ? 0 : Date.now() / 1000;
+  liveSigns(c); setSign('hero', d.name, () => heroSign(d.name, dd.door));
   if (PV && PV.t != null) { TR.frozen = { t: +PV.t }; flightAt(+PV.t); api.ready = true; dotPlugin.ready(); return; }
   TR.t0 = performance.now(); flightAt(0); // the first frame now: it is the start page's picture, so the source can go
   requestAnimationFrame(() => requestAnimationFrame(announce)); setTimeout(announce, 250);
-  TR.timer = setTimeout(finish, TR.end * 1000 / PACE); // the end keeps time even when no frame is drawn (a hidden window)
-  const frame = now => { if (TR.finished || TR.frozen) return; flightAt((now - TR.t0) / 1000 * PACE); requestAnimationFrame(frame); };
+  TR.timer = setTimeout(finish, TR.end * 1000); // the end keeps time even when no frame is drawn (a hidden window)
+  const frame = now => { if (TR.finished || TR.frozen) return; flightAt((now - TR.t0) / 1000); requestAnimationFrame(frame); }; // every animation frame
   requestAnimationFrame(frame);
 }
 function cover() { // home, or a space: a dark cover that fades to show what is already behind it
@@ -953,9 +1007,10 @@ function begin(c) {
   started = true;
   if (MODE === 'background' && ctx.dashboard) return shopLight();
   if (MODE === 'transition' && !destOf(ctx).dashboard) return cover();
-  if (!initGL()) { dotPlugin.ready(); if (MODE === 'transition') dotPlugin.done(); return; } // no WebGL2: skip straight to the destination
+  const dd = MODE === 'transition' ? destDoor(ctx) : null;
+  if (!initGL(dd && dd.door)) { dotPlugin.ready(); if (MODE === 'transition') dotPlugin.done(); return; } // no WebGL2: skip straight to the destination
   if (MODE === 'background') { if (PV && PV.t != null) { BG.frozen = { clock: Date.now() / 1000 }; } startPage(); }
-  else flight(ctx);
+  else flight(ctx, dd);
 }
 // Fixed moments for previews, screenshots and tests: hold({t, clock}) freezes the transition at t (and the scene clock), or the start page's clock.
 api.hold = ({ t = 0, clock } = {}) => {
@@ -964,6 +1019,7 @@ api.hold = ({ t = 0, clock } = {}) => {
   clearTimeout(TR.timer); TR.frozen = { t }; if (clock != null) TR.clock0 = clock - t; flightAt(t); return true;
 };
 api.state = () => ({ mode: MODE, ready: api.ready, frames: api.frames, paused: MODE === 'background' && paused(), visible: ctx.visible !== false, reduce: REDUCE,
-  signs: Object.fromEntries([...DYN].map(([k, d]) => [k, d.text])), gains: { ...BG.gains }, door, marks: { ...api.marks } });
+  signs: Object.fromEntries([...DYN].map(([k, d]) => [k, d.text])), gains: { ...BG.gains }, door, marks: { ...api.marks },
+  flight: MODE === 'transition' && TR.cam ? { slot: TR.slot, side: TR.route.side, z: TR.route.z, length: Math.round(TR.route.L), end: TR.end, yaw: Math.round(TR.cam.yaw / DEG), x: +TR.cam.pos[0].toFixed(2) } : null });
 dotPlugin.onContext(begin);
 })();
