@@ -201,7 +201,7 @@ function register(c) {
   c.handle('startpage:set', ({ key, value }, { profile } = {}) => set(profile, key, value), ['shell', 'settings']);
 }
 
-module.exports = { SPEED, of, set, SOURCE_ID, HINT, CORE_COMMANDS, PREF_KEYS, isCore, apply, register, optionsFrom, check, tweakSnippet };
+module.exports = { of, set, SOURCE_ID, HINT, CORE_COMMANDS, PREF_KEYS, isCore, apply, register, optionsFrom, check, tweakSnippet };
 
 // node start-page.js : option reading and checks, the prefs round trip per profile, and apply's exact commands.
 if (require.main === module) {
