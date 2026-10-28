@@ -35,17 +35,17 @@ const DOORS = [...SLOT_AT.map(([side, z]) => ({ side, z })), { side: 1, z: -60 }
 const nearDoor = (side, z, dz) => DOORS.some(d => d.side === side && Math.abs(z - d.z) < dz);
 const bez = (g, u) => { const w = 1 - u; return [0, 1, 2].map(k => w * w * w * g[0][k] + 3 * w * w * u * g[1][k] + 3 * w * u * u * g[2][k] + u * u * u * g[3][k]); };
 // One path per door, Bézier pieces joined with matching tangents and walked by arc length, so speed never jumps: a dive to
-// the street, a glide over the tram roofs for a far sign, down to eye level on the far lane, a curve round to face the
-// shop (yaw leads the path) and straight through its doorway. Time maps to distance through two overlapping eases: the
-// run down the street over the first 1.75 s, the turn and the push over the last 1.85 s, so the turn takes the same
-// time near or far and the camera simply travels faster to a farther sign.
+// the street, a glide 6.4 m up over the tram roofs for a far sign, down to eye level on the far lane, a curve round to face the
+// shop (yaw leads the path) and straight through its doorway. Time maps to distance through three overlapping eases (TW):
+// the run down the street, the turn and the push. Speed dips as the camera squares up to the doors but never stops, the
+// turn and the push take the same time near or far, and the camera simply travels faster to a farther sign.
 function route(d) {
   const s = d.side, z = d.z, K1 = [-s * 1.6, EYE, z + 9], K2 = [-s * .6, EYE, z], KE = [s * (XF + 1.6), EYE, z];
   const by = (p, dz) => [p[0], p[1], p[2] + dz], thirds = (a, b) => [a, ...[1, 2].map(f => a.map((v, k) => lerp(v, b[k], f / 3))), b];
   const dive = g => [C0, [0, C0[1] + .1155 * g[2], .35 * g[2]], [g[0], g[1], .55 * g[2]], g]; // leaves the start view at its own angle, lands level
   const segs = [];
   if (K1[2] > -46) segs.push(dive(K1)); // a near sign: straight down to it
-  else { const G = [0, 5.2, -36], G2 = [0, 5.2, Math.min(-36, K1[2] + 14)]; segs.push(dive(G)); if (G2[2] < -36.5) segs.push(thirds(G, G2)); segs.push([G2, by(G2, -5), by(K1, 5), K1]); }
+  else { const G = [0, 6.4, -36], G2 = [0, 6.4, Math.min(-36, K1[2] + 14)]; segs.push(dive(G)); if (G2[2] < -36.5) segs.push(thirds(G, G2)); segs.push([G2, by(G2, -5), by(K1, 5), K1]); }
   const nA = segs.length;
   segs.push([K1, by(K1, -4.5), [K2[0] - s * 1.2, EYE, z], K2], thirds(K2, KE));
   const tab = [[0, 0, 0]]; let L = 0, prev = C0, sA = 0, sB = 0;
@@ -56,7 +56,7 @@ function route(d) {
     return { pos: p, yaw: s * 90 * DEG * ease((q - sA + 10) / (sB - sA + 10)), pitch: (-10 + 9 * ease((C0[1] - p[1]) / (C0[1] - EYE)) + 7 * ease((q - sA) / (sB - sA))) * (1 - ease((q - sB) / (L - sB))) * DEG }; };
   const sig = t => sA * ease(t / TW[0]) + (sB - sA) * ease((t - TW[1]) / (TW[2] - TW[1])) + (L - sB) * ease((t - TW[3]) / (END - TW[3]));
   const tAt = q => { let a = 0, b = END; for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (sig(m) < q) a = m; else b = m; } return b; };
-  const low = tab.find(e => pos(e[0])[1] < 4.9) || [sA]; // where the camera is down among the trams
+  const low = tab.find(e => pos(e[0])[1] < 6.2) || [sA]; // where the camera comes down within 1.5 m of a tram's roof
   return { side: s, z, L, sA, sB, sig, at, tAt, tTurn: tAt(sA), tLow: tAt(low[0]), zLow: pos(low[0])[2], shop: { pos: [-s * 1.4, EYE, z], yaw: s * 90 * DEG, pitch: 6 * DEG } };
 }
 for (const d of DOORS) d.route = route(d);
@@ -511,13 +511,13 @@ const moverZ = (m, clock) => wrapZ(m.z + m.v * clock);
 // During the flight a vehicle never shares the lens's space or stands between it and the shop: one still short of
 // its zone eases to a stop, as at a tram stop; one already in it speeds clear before the camera arrives. [from, to, by]
 // The zones follow the flight r: the tram track it lands on, and the lanes it crosses to reach the shop (the far-side taxis never meet it).
-const HAZ = (m, r) => { const own = m.x * r.side < 0; return Math.abs(m.x) > 3 ? (own ? null : [r.z - 5.8, r.z + 5.8, r.tTurn]) : own ? [r.z - 6.5, r.zLow + 4, r.tLow] : [r.z - 9.5, r.z + 9.5, r.tTurn]; };
+const HAZ = (m, r) => { const own = m.x * r.side < 0; return Math.abs(m.x) > 3 ? (own ? null : [r.z - 5.8, r.z + 10, r.tTurn]) : own ? [r.z - 8, r.zLow + 8, r.tLow] : [r.z - 9.5, r.z + 16, r.tTurn]; }; // vehicle centres: the bodies reach 6 m (tram) or 2.3 m (taxi) beyond
 function flightZ(m, zs, t, r) {
   const H = HAZ(m, r), free = zs + m.v * t; if (!H) return free;
   const d = Math.sign(m.v), sp = Math.abs(m.v), entry = d > 0 ? H[0] : H[1], exit = d > 0 ? H[1] : H[0];
   if (d * (zs + m.v * END) < d * entry || d * zs >= d * exit) return free; // never gets there, or already past it
   const room = d * entry - 3 - d * zs;
-  if (room > 0) return zs + d * room * (1 - Math.exp(-sp * t / room));
+  if (room > 0) { const r = Math.max(room, sp * sp / 12); return zs + d * r * (1 - Math.exp(-sp * t / r)); } // brakes at 12 m/s² at most, into the 3 m margin if need be
   const tA = H[2], need = d * exit + 2 - d * (zs + m.v * tA); if (need <= 0) return free;
   const a = 2 * need / (tA * tA), tt = Math.min(t, tA);
   return free + d * (.5 * a * tt * tt + a * tA * Math.max(0, t - tA));
