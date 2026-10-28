@@ -70,8 +70,8 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('A sidebar and panel survive macOS full screen layout', Wr.sidebarView.getVisible() && panel.getVisible());
     mainExports.toggleFullScreen(P0, false);
     await S(`dot.sidebar.close(); dot.sidebar.quick()`);
-    check('A quick settings shows live metrics and hides absent Phase B commands', !!await until(() => S(`!document.querySelector('#quickSettings').hidden && /MB RAM/.test(document.querySelector('#quickMetrics').textContent)`))
-      && await S(`document.querySelector('#quickReader').hidden && document.querySelector('#quickTranslate').hidden`));
+    check('A quick settings shows live metrics and Phase B controls', !!await until(() => S(`!document.querySelector('#quickSettings').hidden && /MB RAM/.test(document.querySelector('#quickMetrics').textContent)`))
+      && await S(`!document.querySelector('#quickReader').hidden && !document.querySelector('#quickTranslate').hidden`));
     await S(`document.querySelector('#quickTeach').click(); true`);
     check('A teaching is stored only in this profile', !!await until(() => store.get('teaching').recording) && (!PB || settings.of(PB).get('teaching').recording === false));
     await S(`document.querySelector('#quickBookmark').click(); true`);

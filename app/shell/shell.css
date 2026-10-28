@@ -612,3 +612,14 @@ body.overlay.pane-drop::before { display: none; }
 #quickSettings .site-row { padding-inline: 0; }
 #quickSettings .site-row select { width: 112px; }
 #quickSettings :focus-visible, #shieldMenu :focus-visible, #sidebarStrip :focus-visible, #panelToolbar :focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+
+/* Owner reading controls share the address field and quick settings. */
+#readerBook { width: 26px; flex: 0 0 26px; }
+#readerBook[aria-pressed="true"], #quickBookmark[aria-pressed="true"] { color: var(--accent); }
+#readerBook svg, #quickBookmark svg { width: 14px; height: 14px; fill: currentColor; }
+#quickBookmark { display: inline-flex; align-items: center; gap: 7px; }
+#readerPreferences { border-left: 1px solid var(--line-strong); padding-left: 10px; }
+#quickSettings input[type="range"] { width: 145px; }
+#readingLanguage, #bookmarkFolder { width: 145px; box-sizing: border-box; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: 4px; padding: 4px 6px; font: inherit; }
+
+.term:is(.bar-editing, .keymode, .findmode, .paused, .prompting) :is(#readerBook, #translationOffer) { display: none; }

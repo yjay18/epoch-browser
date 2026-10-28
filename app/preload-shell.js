@@ -14,7 +14,7 @@ const EVENTS = ['tabs:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:f
   // the tab pass (ARCHITECTURE.md 27.11): rename this group's label (from the group menu, or a new group)
   'tabs:edit-group',
   // Chrome extensions (ARCHITECTURE.md 31): the bar's action buttons, badges and the store's Add to Dot
-  'extensions:update', 'sidebar:update', 'sidebar:quick'];
+  'extensions:update', 'sidebar:update', 'sidebar:quick', 'reading:update'];
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
@@ -31,6 +31,11 @@ contextBridge.exposeInMainWorld('dot', {
     state: () => call('sidebar:state', {}), toggle: () => call('sidebar:toggle', {}), open: id => call('sidebar:open', { id }),
     close: () => call('sidebar:close', {}), quick: () => call('sidebar:quick', {}), menu: id => call('sidebar:menu', { id }),
     configure: (key, value) => call('sidebar:configure', { key, value })
+  },
+  reading: {
+    state: target => call('reading:state', target || {}), reader: target => call('reading:reader', target || {}),
+    translate: (language, target) => call('reading:translate', { ...target, ...opt('language', language) }),
+    configure: value => call('reading:configure', { value })
   },
   limiter: { status: () => call('limiter:status', {}) },
   commands:{mode:mode=>call('bar:mode',{mode}),result:(id,result)=>call('commands:result',{id,result})},
@@ -142,7 +147,7 @@ contextBridge.exposeInMainWorld('dot', {
   ghosts: { list: () => call('ghosts:list', {}), open: () => call('ghosts:open', {}) },
   bookmarks: {
     list: () => call('bookmarks:list', {}),
-    add: (url, title) => call('bookmarks:add', { url, title }),
+    add: (url, title, folder) => call('bookmarks:add', { url, title, ...opt('folder', folder) }),
     remove: idOrUrl => call('bookmarks:remove', typeof idOrUrl === 'number' ? { id: idOrUrl } : { url: idOrUrl }),
     toggle: () => call('bookmarks:toggle', {})
   },

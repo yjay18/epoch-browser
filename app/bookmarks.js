@@ -57,11 +57,15 @@ function create(c = {}) {
   /** Bookmarks for a space (or all). */
   function list(space) { return items.filter(b => !space || b.space === space); }
 
-  function put({ url, title, folder, space }) {
+  function put({ url, title, folder, space }, updateFolder = false) {
     const u = normalize(url);
     if (!u || !isSpace(space)) return { error: 'bad-input', message: 'only http(s) pages can be bookmarked' };
     const have = find(u, space);
-    if (have) return { bookmark: have, existed: true };
+    if (have) {
+      const updated = updateFolder && typeof folder === 'string' && have.folder !== clip(folder, 300);
+      if (updated) have.folder = clip(folder, 300);
+      return { bookmark: have, existed: true, updated };
+    }
     if (items.length >= MAX) return { error: 'bad-input', message: `bookmarks are full (${MAX})` };
     const b = { id: ++seq, url: u, title: clip(title, 300) || hostOf(u), folder: clip(folder, 300), space, at: Date.now() };
     items.push(b);
@@ -69,9 +73,9 @@ function create(c = {}) {
   }
   /** Add one bookmark (an existing space+url is returned as is). */
   function add(b = {}) {
-    const r = put(b);
+    const r = put(b, true);
     if (r.error) return { ok: false, error: r.error, message: r.message };
-    if (!r.existed) { save(); changed(b.space, { url: r.bookmark.url, bookmarked: true }); }
+    if (!r.existed || r.updated) { save(); changed(b.space, { url: r.bookmark.url, bookmarked: true }); }
     return { ok: true, bookmark: r.bookmark, ...(r.existed ? { existed: true } : {}) };
   }
   /** Import: many at once, one write. @returns {{added:number, skipped:number}} */
@@ -102,6 +106,7 @@ function create(c = {}) {
   /** ⌘D: bookmark (or un-bookmark) the active tab. Main's menu calls this with the active tab id. */
   function bookmarkActive(tabId) {
     const own = require('./tabs').managerOf?.(tabId), m = own && profiles.base(own.profile) === P ? own : tabsOf(P); // pass D1: an incognito window's tab
+    if (own?.profile?.incognito || m?.profile?.incognito) return { ok: false, error: 'incognito' };
     const t = m && m.list().tabs.find(x => x.id === tabId);
     const url = t && !t.isHome && !t.internal && !t.error ? normalize(t.url) : null;
     if (!url) return { ok: false, error: 'bad-input', message: 'only web pages can be bookmarked' };
@@ -142,17 +147,20 @@ function register(ctx) {
   const bar = P => { try { return !!(settings.of(P).get('bookmarks') || {}).bar; } catch { return false; } }; // the optional bar (a setting)
   settings.onAnyChange((P, key) => { if (key === 'bookmarks' && space(P) != null) of(P).changed(space(P)); }); // the bar re-reads bookmarks:list
   ctx.handle('bookmarks:list', (_p, { profile } = {}) => ({ ok: true, items: space(profile) == null ? [] : of(profile).list(space(profile)), bar: bar(profile) }));
-  ctx.handle('bookmarks:add', ({ url, title }, { profile } = {}) => {
-    if (typeof url !== 'string' || (title != null && typeof title !== 'string')) return BAD;
-    return space(profile) == null ? { ok: false, error: 'no-window' } : of(profile).add({ url: url.trim(), title, space: space(profile) });
+  ctx.handle('bookmarks:add', ({ url, title, folder }, { profile } = {}) => {
+    if (profile?.incognito) return { ok: false, error: 'incognito' };
+    if (typeof url !== 'string' || (title != null && typeof title !== 'string') || (folder != null && typeof folder !== 'string')) return BAD;
+    return space(profile) == null ? { ok: false, error: 'no-window' } : of(profile).add({ url: url.trim(), title, folder, space: space(profile) });
   });
   ctx.handle('bookmarks:remove', ({ id, url }, { profile } = {}) => {
+    if (profile?.incognito) return { ok: false, error: 'incognito' };
     const s = space(profile);
     if (s == null) return { ok: false, error: 'no-window' };
     if (Number.isInteger(id) && id > 0) return of(profile).remove(id, s);
     return typeof url === 'string' && normalize(url.trim()) ? of(profile).remove(url.trim(), s) : BAD;
   });
   ctx.handle('bookmarks:toggle', (_p, { profile } = {}) => {
+    if (profile?.incognito) return { ok: false, error: 'incognito' };
     const m = tabsOf(profile), id = m && m.activeId();
     return id == null ? { ok: false, error: 'no-tab' } : of(profile).bookmarkActive(id);
   });

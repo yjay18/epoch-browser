@@ -924,6 +924,7 @@ async function main() {
   // ======================= pass D3 (ARCHITECTURE.md 42): the owner's autofill of saved addresses and cards =======================
   try { await require(APP + '/test/e2eD3.js')({ check, until, sleep, P0, mainExports, invoke }); } catch (e) { check('pass D3 autofill checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eA.js')({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainExports, invoke, visible }); } catch (e) { check('phase A checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2eB.js')({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainExports, invoke }); } catch (e) { check('phase B checks ran to the end', false, e.stack); }
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}
@@ -1010,13 +1011,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 126 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 7 Phase A, 9 Phase C, 5 Phase D and 10 Phase F scenes at the first)
+  // --- screenshot mode: a separate run that must write 130 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 7 Phase A, 4 Phase B, 9 Phase C, 5 Phase D and 10 Phase F scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 380000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 126 PNGs', shot.code === 0 && out && out.ok && out.files.length === 126 && pngs.length === 126
+    check('--shot exits 0 with 130 PNGs', shot.code === 0 && out && out.ok && out.files.length === 130 && pngs.length === 130
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

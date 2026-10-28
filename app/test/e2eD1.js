@@ -303,8 +303,8 @@ module.exports = async h => {
       check('a normal window\'s profile menu offers New incognito window', !!await until(() => S(`!!document.querySelector('#profileMenu [data-act="incognito"]')`)));
       await S(`document.getElementById('profile').click(); true`);
       r = await I(`dot.bookmarks.toggle()`);
-      check('a bookmark made there goes to the parent, as in Chrome', r.ok && r.bookmarked && require('../bookmarks').of(P0).list('home').some(b => b.url.includes('parent.test')), r);
-      await I(`dot.bookmarks.toggle()`);
+      check('private windows cannot persist bookmarks in the parent', r.error === 'incognito' && !require('../bookmarks').of(P0).list('home').some(b => b.url.includes('parent.test')), r);
+      check('private bookmark add and remove are also refused', (await I(`dot.bookmarks.add('https://parent.test/','Private')`)).error === 'incognito' && (await I(`dot.bookmarks.remove('https://parent.test/')`)).error === 'incognito');
       const items = labels(navExtras.contextMenuItems(id, { isEditable: true, misspelledWord: 'teh', dictionarySuggestions: ['the'], editFlags: {} }, Pi));
       check('spelling works there, without Add to dictionary (the session cannot keep words)', ses.isSpellCheckerEnabled() && items[0] === 'the' && !items.includes('Add to dictionary'), items);
       // Settings opened from incognito edit the parent: its browsing switches reach this window's memory copy at once

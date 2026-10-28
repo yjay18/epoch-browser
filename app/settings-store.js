@@ -23,6 +23,7 @@ const DEFAULTS = Object.freeze({
   vault: { enabled: true, onepassword: false },                 // enabled: offer to save logins; onepassword: ask the op CLI
   bookmarks: { bar: false },                                    // show the bookmarks bar under the shell bar
   sidebar: { enabled: false, panels: [], width: 400 },
+  reading: { size: 19, width: 720, language: 'en' },
   limiter: { ramGB: 0, sleepMinutes: 0, cpu: false },
   teaching: { recording: false },
   backgroundAgent: { enabled: true },
@@ -151,6 +152,12 @@ const VALIDATE = {
       return { id, name, url: u.href };
     });
     return { enabled: bool(v.enabled, 'enabled'), panels, width: int(v.width, 280, 700, 'panel width') };
+  },
+  reading(v) {
+    v = withDefaults('reading', v);
+    const language = text(v.language, 40, 'language');
+    if (!/^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{2,8})*$/.test(language)) bad('use a language code');
+    return { size: int(v.size, 14, 32, 'text size'), width: int(v.width, 480, 1000, 'reading width'), language };
   },
   limiter(v) {
     v = withDefaults('limiter', v);
