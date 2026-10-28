@@ -269,7 +269,7 @@ function pageTool(op, a) {
   const CLICKABLE = 'a, button, [role=button], input[type=submit], input[type=button], summary, label';
   const FIELD = 'input, textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]';
   const SKIP = /^(hidden|submit|button|reset|image|file|checkbox|radio|range|color)$/i;
-  const SECRET = /pass(word|wd|code)|\bpin\b|card.?(num|no)|credit.?card|cvv|cvc|csc|iban|routing|ssn|social.?security|\botp\b|one.?time/i;
+  const SECRET = /pass(word|wd|code)|\bpin\b|card.?(num|no)|credit.?card|cvv|cvc|csc|cvn|\bexp(iry|iration)?\b|card.?holder|name.?on.?card|valid.?thru|mm ?\/ ?yy|security.?code|iban|routing|ssn|social.?security|\botp\b|one.?time/i;
   const PERSONAL = /e-?mail|phone|mobile|street|address|post(al)?\s?code|\bzip\b|birth|(first|last|full|sur)\s?name/i;
   const SECRET_AC = /^(current-password|new-password|one-time-code|cc-.*)$/;
   const PERSONAL_AC = /^(name|given-name|family-name|email|tel.*|street-address|address-line.*|address-level.*|postal-code|country.*|bday.*)$/;

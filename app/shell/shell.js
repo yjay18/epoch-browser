@@ -1465,7 +1465,7 @@ const PROMPT_ARM_MS = 500;
 // Pass-4 cards are labelled by the shell itself, so a name an outside agent or a page picked cannot pose as Dot.
 const KIND_TAG = { cap: 'Spend cap', login: 'Save login', mcp: 'Outside agent', key: 'API key', data: 'Dot data', takeover: 'Takeover',
   steps: 'Step cap', checkin: 'Check-in', lab:'Lab', 'lab-export':'Export', 'lab-widget':'Dashboard', 'lab-network':'Local network',
-  background: 'Background', ghosts: 'Background tabs', extension: 'Extension' };
+  background: 'Background', ghosts: 'Background tabs', extension: 'Extension', autofill: 'Autofill' };
 function renderPrompt() {
   const p = prompts[0] || null;
   if (!p) {

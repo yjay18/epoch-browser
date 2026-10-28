@@ -1,0 +1,428 @@
+// The owner's own autofill of saved addresses and cards (ARCHITECTURE.md 42). A real click (or ArrowDown) in a web tab's
+// address or card field shows Dot's suggestion list, a small trusted view anchored under the field; picking an entry
+// fills that field's form section in the frame that owns it. A card needs Touch ID every time and an https (or loopback)
+// page. Only native input (tabs' input-event / before-input-event) opens, moves or picks the list, so the page cannot
+// trigger, read or spoof it. Field classification (fieldKind) and the in-page code (fillPage) are self-contained: they
+// are sent into pages as source. Agents never reach any of this (no AI, agent, MCP or plugin module requires it).
+// Main process; Electron is required inside functions. Self-check (classifier, placement, values; no DOM): node owner-fill.js
+'use strict';
+
+const path = require('node:path');
+const wallet = require('./wallet');
+
+const WORLD = 1003;       // autofill's isolated world (autofill.js): the top frame's probe, fill and save capture
+const CALL_MS = 1500;     // one in-page call
+const ROW_H = 44, PAD = 6, MAX_ROWS = 5;
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+const secure = url => { try { const u = new URL(url); return u.protocol === 'https:' || (u.protocol === 'http:' && LOOPBACK.has(u.hostname)); } catch { return false; } };
+const hostOf = url => { try { return new URL(url).host; } catch { return ''; } };
+
+/**
+ * The autocomplete token an address or card field fills from, or '' (not one). f = { type, autocomplete, names: [label,
+ * name, id, placeholder, …] }. The field's own autocomplete token wins; then name and label heuristics. 'cc-csc' is
+ * returned so callers can skip it: a CVV is never filled or captured. SELF-CONTAINED: sent into pages as source.
+ */
+function fieldKind(f) {
+  const clean = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase();
+  const type = clean(f && f.type), ac = clean(f && f.autocomplete).split(' ');
+  if (/^(password|hidden|checkbox|radio|submit|button|reset|image|file|range|color|date|datetime-local|time|search|number)$/.test(type) && !(type === 'number' && ac.some(t => t.startsWith('cc-')))) return '';
+  const TOKENS = ['name', 'given-name', 'additional-name', 'family-name', 'organization', 'street-address', 'address-line1', 'address-line2',
+    'address-line3', 'address-level1', 'address-level2', 'postal-code', 'country', 'country-name', 'tel', 'email', 'cc-name', 'cc-given-name',
+    'cc-family-name', 'cc-number', 'cc-exp', 'cc-exp-month', 'cc-exp-year', 'cc-csc'];
+  const hit = ac.filter(t => TOKENS.includes(t)).pop();
+  if (hit) return hit;
+  if (ac.some(t => /^tel(-|$)/.test(t))) return 'tel';
+  if (ac.some(t => /^(username|current-password|new-password|one-time-code)$/.test(t))) return '';
+  const names = (Array.isArray(f && f.names) ? f.names : []).map(clean).filter(Boolean);
+  if (names.some(n => /user.?name|log.?in|search|coupon|promo|voucher|captcha|\bpin\b|pass(word|code)|one.?time|\botp\b/.test(n))) return '';
+  const RULES = [
+    ['cc-csc', /cvv|cvc|csc|cvn|security.?code|card.?verif|\bcid\b/],
+    ['cc-number', /card.?(num|no\b)|credit.?card|cc.?num|\bpan\b/],
+    ['cc-name', /name.?on.?card|card.?holder|cc.?name/],
+    ['cc-exp-month', /(exp|expiry|expiration|valid).{0,16}(month|\bmm\b)|cc.?month/],
+    ['cc-exp-year', /(exp|expiry|expiration|valid).{0,16}(year|\byy)|cc.?year/],
+    ['cc-exp', /\bexp(iry|iration)?\b|exp.?date|mm ?\/ ?yy|valid.?thru|cc.?exp/],
+    ['email', /e.?mail/],
+    ['tel', /phone|mobile|\btel\b/],
+    ['organization', /company|organi[sz]ation|business.?name/],
+    ['address-line2', /address.?(line)?.?2|addr.?2|\bapt\b|apartment|suite|\bunit\b|\bflat\b/],
+    ['address-line3', /address.?(line)?.?3|addr.?3/],
+    ['address-line1', /address.?(line)?.?1|addr.?1|street|\baddress\b/],
+    ['address-level2', /\bcity\b|\btown\b|locality|suburb/],
+    ['postal-code', /\bzip\b|zip.?code|postal|post.?code/],
+    ['country', /country/],
+    ['address-level1', /\bstate\b|province|county|region/],
+    ['given-name', /first.?name|given.?name|\bfname\b|forename/],
+    ['family-name', /last.?name|surname|family.?name|\blname\b/],
+    ['name', /full.?name|\bname\b/]
+  ];
+  for (const [token, re] of RULES) if (names.some(n => re.test(n))) return token;
+  return type === 'email' ? 'email' : type === 'tel' ? 'tel' : '';
+}
+
+// ---------------------------------------------------------------------------------------------
+// In-page code: the top frame runs it in WORLD; a child frame (a payment iframe) in that frame's own main world, so only
+// that frame's own scripts could see it, and they own the field anyway. Returns JSON-safe values. 'capture' is called by
+// autofill.js's submit hook in WORLD with the form element; it never reads a cc-csc field.
+function fillPage(op, a, fieldKind) {
+  const clean = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  const byIds = ids => clean(ids).split(' ').map(id => { const n = id && document.getElementById(id); return n ? n.innerText : ''; }).join(' ');
+  const names = el => [el.getAttribute('aria-label'), ...Array.from(el.labels || [], l => l.innerText), byIds(el.getAttribute('aria-labelledby')),
+    el.getAttribute('placeholder'), el.getAttribute('name'), el.id, el.title].map(clean).filter(Boolean);
+  const tokenOf = el => {
+    const t = fieldKind({ type: el.type, autocomplete: el.getAttribute('autocomplete'), names: names(el) });
+    return t === 'address-line1' && el.tagName === 'TEXTAREA' ? 'street-address' : t;
+  };
+  const isCard = t => t.startsWith('cc-');
+  const section = el => (String(el.getAttribute('autocomplete') || '').toLowerCase().match(/\b(section-\S+|shipping|billing)\b/g) || []).join(' ');
+  const usable = el => !el.disabled && !el.readOnly && el.getClientRects().length > 0 &&
+    (!el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) && (r => r.width > 2 && r.height > 2)(el.getBoundingClientRect());
+  const FIELDS = 'input, select, textarea';
+  // The fields that go with `el`: same form, same autocomplete section, same kind (address or card), and the run of
+  // fields around it in which no token repeats (a second name or street starts the next section, as in Chrome).
+  const group = el => {
+    const card = isCard(tokenOf(el)), sec = section(el), scope = el.form || el.closest('form') || document;
+    const runs = [];
+    let cur = new Map();
+    for (const f of scope.querySelectorAll(FIELDS)) {
+      const t = tokenOf(f);
+      if (!t || t === 'cc-csc' || isCard(t) !== card || section(f) !== sec || (f !== el && !usable(f))) continue;
+      if (cur.has(t)) { runs.push(cur); cur = new Map(); }
+      cur.set(t, f);
+    }
+    runs.push(cur);
+    return runs.find(r => [...r.values()].includes(el)) || new Map();
+  };
+
+  if (op === 'focus') { // the focused field, or the frame that holds focus (its index in window.frames = WebFrameMain.frames)
+    const el = document.activeElement;
+    if (el && (el.tagName === 'IFRAME' || el.tagName === 'FRAME')) {
+      let i = -1;
+      for (let k = 0; k < frames.length; k++) if (frames[k] === el.contentWindow) i = k;
+      const r = el.getBoundingClientRect();
+      return i < 0 ? null : { frame: i, x: r.left + el.clientLeft, y: r.top + el.clientTop };
+    }
+    if (!el || !/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) || !usable(el)) return null;
+    const token = tokenOf(el);
+    if (!token || token === 'cc-csc') return null;
+    window.__dotFillField = el; // what a pick fills from; the fill checks it still has focus
+    const r = el.getBoundingClientRect();
+    return { token, card: isCard(token), x: r.left, y: r.top, w: r.width, h: r.height };
+  }
+
+  if (op === 'fill') {
+    const el = window.__dotFillField;
+    if (!el || !el.isConnected || el !== document.activeElement || isCard(tokenOf(el)) !== !!a.card) return { ok: false, error: 'moved' };
+    const v = a.values || {};
+    const low = s => clean(s).toLowerCase();
+    const num = s => { const m = /^\D*(\d{1,4})/.exec(clean(s)); return m ? +m[1] : NaN; };
+    const choose = (f, t) => { // a <select>: the option whose value or text matches
+      const opts = Array.from(f.options).filter(o => !o.disabled && o.value !== '');
+      let hit;
+      if (t === 'cc-exp-month') hit = opts.find(o => num(o.value) === +v.month) || opts.find(o => num(o.text) === +v.month);
+      else if (t === 'cc-exp-year') hit = opts.find(o => [num(o.value), num(o.text)].some(x => x === +v.year || x === +v.year % 100));
+      else {
+        const want = [v[t], t.startsWith('country') ? v.country : '', t.startsWith('country') ? v.countryName : ''].filter(Boolean).map(low);
+        hit = opts.find(o => want.includes(low(o.value))) || opts.find(o => want.includes(low(o.text)));
+      }
+      return hit ? hit.value : null;
+    };
+    const text = (f, t) => {
+      const hint = low([f.placeholder, f.getAttribute('aria-label'), ...names(f)].join(' '));
+      if (t === 'cc-exp') {
+        const sep = /\s\/\s/.test(f.placeholder || '') ? ' / ' : /-/.test(f.placeholder || '') ? '-' : '/';
+        return v.month + sep + (/yyyy|aaaa/.test(hint) || f.maxLength === 7 || f.maxLength === 9 ? v.year : String(v.year).slice(2));
+      }
+      if (t === 'cc-exp-year') return f.maxLength === 2 || /\byy\b/.test(hint) ? String(v.year).slice(2) : v.year;
+      if (t === 'street-address') return f.tagName === 'TEXTAREA' ? v[t] : String(v[t] || '').split('\n').join(', ');
+      if (t === 'country' || t === 'country-name') return v.countryName || v.country;
+      return v[t];
+    };
+    const put = (f, val) => { // native setter, so frameworks that track .value (React) see the change
+      const proto = f.tagName === 'SELECT' ? HTMLSelectElement.prototype : f.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(f, val);
+      f.dispatchEvent(new Event('input', { bubbles: true }));
+      f.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    let filled = 0;
+    for (const [t, f] of group(el)) {
+      if (f !== el && f.tagName !== 'SELECT' && f.value) continue; // what the owner typed elsewhere stays
+      const val = f.tagName === 'SELECT' ? choose(f, t) : text(f, t);
+      if (val == null || val === '') continue;
+      put(f, String(val));
+      filled++;
+    }
+    return { ok: true, filled };
+  }
+
+  if (op === 'capture') { // a submitted form's first address and first card (WORLD only; never the CVV)
+    const out = {};
+    const fields = Array.from(a.form.querySelectorAll(FIELDS));
+    for (const card of [false, true]) {
+      const first = fields.find(f => { const t = tokenOf(f); return t && t !== 'cc-csc' && isCard(t) === card && clean(f.value) && usable(f); });
+      if (!first) continue;
+      const g = group(first);
+      const val = t => {
+        const f = g.get(t);
+        if (!f) return '';
+        if (f.tagName !== 'SELECT') return String(f.value).trim().slice(0, 200);
+        const o = f.selectedOptions[0];
+        return !o || !o.value ? '' : t.startsWith('cc-') || /^[a-z]{2}$/i.test(o.value) ? clean(o.value) : clean(o.text).slice(0, 200);
+      };
+      if (card) {
+        let m = val('cc-exp-month'), y = val('cc-exp-year');
+        const e = /^\s*(\d{1,2})\s*[/\-. ]+\s*(\d{4}|\d{2})\s*$/.exec(val('cc-exp'));
+        if (e) { m = e[1]; y = e[2]; }
+        out.card = { number: val('cc-number').replace(/[\s-]/g, ''), expMonth: parseInt(m, 10), expYear: parseInt(y, 10),
+          name: val('cc-name') || [val('cc-given-name'), val('cc-family-name')].filter(Boolean).join(' ') };
+      } else {
+        const street = val('street-address') ? val('street-address').split(/\n/) : [val('address-line1'), val('address-line2'), val('address-line3')];
+        out.address = { name: val('name') || [val('given-name'), val('additional-name'), val('family-name')].filter(Boolean).join(' '),
+          organisation: val('organization'), street: street.map(s => s.trim()).filter(Boolean).slice(0, 3), city: val('address-level2'),
+          region: val('address-level1'), postcode: val('postal-code'), country: val('country') || val('country-name'), phone: val('tel'), email: val('email') };
+      }
+    }
+    return out;
+  }
+  return null;
+}
+/** fillPage and fieldKind as call arguments, for autofill.js's submit hook in WORLD. */
+const PAGE_ARGS = `(${String(fillPage)}),(${String(fieldKind)})`;
+const src = (op, a = {}) => `(${String(fillPage)})(${JSON.stringify(op)},${JSON.stringify(a)},(${String(fieldKind)}))`;
+
+// ---------------------------------------------------------------------------------------------
+// What a pick sends into the page, and what the list shows (never a card number: its last 4 and expiry only)
+
+const two = n => String(n).padStart(2, '0');
+const split = name => { const p = String(name || '').trim().split(/\s+/).filter(Boolean); const family = p.length > 1 ? p.pop() : ''; return [p.join(' '), family]; };
+const regionName = code => { try { return /^[A-Z]{2}$/i.test(code) ? new Intl.DisplayNames(['en'], { type: 'region' }).of(code.toUpperCase()) : ''; } catch { return ''; } };
+function addressValues(x) {
+  const [given, family] = split(x.name);
+  return { name: x.name, 'given-name': given, 'family-name': family, organization: x.organisation, 'street-address': x.street.join('\n'),
+    'address-line1': x.street[0] || '', 'address-line2': x.street[1] || '', 'address-line3': x.street[2] || '', 'address-level2': x.city,
+    'address-level1': x.region, 'postal-code': x.postcode, country: x.country, countryName: regionName(x.country), tel: x.phone, email: x.email };
+}
+function cardValues(c) {
+  const [given, family] = split(c.name);
+  return { 'cc-name': c.name, 'cc-given-name': given, 'cc-family-name': family, 'cc-number': c.number, 'cc-exp-month': two(c.expMonth),
+    month: two(c.expMonth), year: String(c.expYear) };
+}
+const addressItem = x => ({ id: x.id, title: x.label || x.name || x.street[0] || x.email, sub: [x.street[0], x.city, x.postcode].filter(s => s && s !== (x.label || x.name || x.street[0])).join(', ') });
+const cardItem = c => ({ id: c.id, title: c.nickname || 'Card', sub: `•••• ${c.last4} · ${two(c.expMonth)}/${two(c.expYear % 100)}` });
+
+/** Where the list goes (window pixels): under the field, else above it; inside the window. rect: CSS px in the tab's page. */
+function place(rect, view, zoom, [winW, winH], rows) {
+  const w = Math.round(Math.min(380, Math.max(260, rect.w * zoom))), h = Math.min(rows, MAX_ROWS) * ROW_H + 2 * PAD;
+  let y = Math.round(view.y + (rect.y + rect.h) * zoom) + 2;
+  if (y + h > winH) y = Math.round(view.y + rect.y * zoom) - h - 2;
+  return { x: Math.max(0, Math.min(Math.round(view.x + rect.x * zoom), winW - w)), y: Math.max(0, Math.min(y, winH - h)), width: w, height: h };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The list: one trusted view per window (shell/fill.html, its own preload), shown over the tab
+
+let ctx = null;
+const popups = new Map(); // BaseWindow -> { view, ready, open: null | the open list's state }
+const seqs = new Map();   // BaseWindow -> the latest probe, so an older one never shows over a newer one
+
+function bounded(p) {
+  let timer;
+  const late = new Promise(r => { timer = setTimeout(r, CALL_MS, null); });
+  return Promise.race([Promise.resolve(p).catch(() => null), late]).finally(() => clearTimeout(timer));
+}
+const run = (wc, frame, op, a) => bounded(frame === wc.mainFrame
+  ? wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: src(op, a) }])
+  : frame.executeJavaScript(src(op, a)));
+
+/** The focused address or card field of a tab, through its frames: { frame, url, token, card, rect } (rect in the tab's CSS px). */
+async function locate(wc) {
+  const n = v => (Number.isFinite(v) ? v : NaN);
+  let frame = wc.mainFrame, ox = 0, oy = 0;
+  for (let depth = 0; depth < 6 && frame && !frame.isDestroyed(); depth++) {
+    const r = await run(wc, frame, 'focus');
+    if (!r || typeof r !== 'object') return null;
+    if (Number.isInteger(r.frame)) { ox += n(r.x); oy += n(r.y); frame = frame.frames[r.frame]; continue; }
+    const rect = { x: ox + n(r.x), y: oy + n(r.y), w: n(r.w), h: n(r.h) };
+    if (typeof r.token !== 'string' || Object.values(rect).some(Number.isNaN)) return null;
+    return { frame, url: frame.url, token: r.token, card: r.card === true, rect };
+  }
+  return null;
+}
+
+function popupOf(win, P) {
+  const had = popups.get(win);
+  if (had && !had.view.webContents.isDestroyed()) return had;
+  const { WebContentsView } = require('electron');
+  const view = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'shell', 'preload-fill.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  const wc = view.webContents;
+  view.setBackgroundColor('#00000000');
+  wc.on('will-navigate', e => e.preventDefault());
+  wc.on('will-redirect', e => e.preventDefault());
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  try { require('./looks').attach(wc, P, 'shell'); } catch {}
+  view.setVisible(false);
+  win.contentView.addChildView(view);
+  const p = { view, open: null, ready: wc.loadFile(path.join(__dirname, 'shell', 'fill.html')).catch(() => {}) };
+  popups.set(win, p);
+  win.once('closed', () => { popups.delete(win); seqs.delete(win); });
+  return p;
+}
+
+/** Close the list in this window (Escape, a click elsewhere, typing, scrolling, another tab, a navigation). */
+function close(win) {
+  const p = popups.get(win);
+  if (!p || !p.open) return;
+  const o = p.open;
+  p.open = null;
+  for (const off of o.off) { try { off(); } catch {} }
+  if (!p.view.webContents.isDestroyed()) p.view.setVisible(false);
+}
+
+async function show(o) {
+  const p = popupOf(o.win, o.P);
+  close(o.win);
+  const view = o.tabs.viewOf(o.tabId);
+  if (!view || o.wc.isDestroyed()) return;
+  const st = { ...o, sel: -1, off: [] };
+  p.open = st;
+  await p.ready;
+  if (p.open !== st || o.wc.isDestroyed()) return;
+  const send = () => p.view.webContents.send('fill:show', { items: st.items.map(({ title, sub }) => ({ title, sub })), sel: st.sel });
+  const on = (em, ev, fn) => { em.on(ev, fn); st.off.push(() => em.removeListener(ev, fn)); };
+  on(o.wc, 'before-input-event', (e, i) => { // the page never sees the keys the list takes
+    if (p.open !== st || i.type !== 'keyDown') return;
+    const n = st.items.length;
+    if (i.key === 'ArrowDown' || i.key === 'ArrowUp') { e.preventDefault(); st.sel = ((st.sel < 0 && i.key === 'ArrowUp' ? 0 : st.sel) + (i.key === 'ArrowDown' ? 1 : -1) + n) % n; send(); }
+    else if (i.key === 'Enter' && st.sel >= 0) { e.preventDefault(); pick(o.win, st.sel); }
+    else if (i.key === 'Escape') { e.preventDefault(); close(o.win); }
+    else if (!/^(Shift|Meta|Control|Alt|CapsLock)$/.test(i.key)) close(o.win); // typing: the list goes (no filtering)
+  });
+  on(o.wc, 'did-start-navigation', d => { if (!d || d.isMainFrame !== false) close(o.win); });
+  on(o.wc, 'destroyed', () => close(o.win));
+  // focus left the page, and not for the list itself (a click on the list focuses its view first)
+  on(o.wc, 'blur', () => setTimeout(() => { if (p.open === st && !p.view.webContents.isFocused() && !o.wc.isFocused()) close(o.win); }, 80));
+  on(o.win, 'resize', () => close(o.win));
+  o.win.contentView.addChildView(p.view); // on top of the tab and the bar
+  p.view.setBounds(place(o.rect, view.getBounds(), o.wc.getZoomFactor(), o.win.getContentSize(), st.items.length));
+  p.view.setVisible(true);
+  send();
+}
+
+/** A real click or ArrowDown in a field: look at what has focus and show the list when it is an address or card field. */
+async function probe(tabId, w, click) {
+  const seq = (seqs.get(w.win) || 0) + 1;
+  seqs.set(w.win, seq);
+  const wc = w.tabs.wcOf(tabId);
+  if (!wc || wc.isDestroyed() || !/^https?:/i.test(wc.getURL())) return;
+  const hit = await locate(wc);
+  if (!hit || seqs.get(w.win) !== seq) return;
+  if (click) { // the click landed on the focused field itself, not something a page script focused after it
+    const z = wc.getZoomFactor() || 1, x = click.x / z, y = click.y / z, r = hit.rect;
+    if (x < r.x - 1 || x > r.x + r.w + 1 || y < r.y - 1 || y > r.y + r.h + 1) return;
+  }
+  if (hit.card && !(secure(wc.getURL()) && secure(hit.url))) return; // cards: https (or loopback) pages and frames only
+  const store = wallet.of(w.P);
+  await store.ready;
+  const items = hit.card ? store.cards().map(cardItem) : store.addresses().map(addressItem);
+  if (!items.length || seqs.get(w.win) !== seq) return;
+  await show({ ...w, tabId, wc, ...hit, items });
+}
+
+/**
+ * Fill entry i of the open list into the field's section, in the frame that owns the field. A card asks Touch ID first
+ * (every time) and fills only an https (or loopback) top page and frame. -> { ok, filled? } (never a value)
+ */
+async function pick(win, i) {
+  const p = popups.get(win), o = p && p.open;
+  if (!o || !Number.isInteger(i) || i < 0 || i >= o.items.length) return { ok: false, error: 'bad-input' };
+  close(win);
+  const store = wallet.of(o.P), item = o.items[i];
+  let values;
+  if (o.card) {
+    const c = store.cardSecret(item.id);
+    if (!c || !secure(o.wc.getURL()) || !secure(o.frame.url)) return { ok: false, error: 'refused' };
+    let yes = false;
+    try { yes = await require('./vault').confirmOwner(`fill the card ending ${c.number.slice(-4)} on ${hostOf(o.frame.url)}`); }
+    catch { // no Touch ID on this Mac: as the vault's reveal, a card is never filled without it
+      const pc = ctx && ctx.forProfile ? ctx.forProfile(o.P) : null;
+      if (pc) pc.prompt({ kind: 'autofill', origin: 'Dot', text: 'Touch ID is not available on this Mac, so cards cannot be filled', choices: [{ id: 'ok', label: 'OK' }], safe: 'ok' }).catch(() => {});
+      return { ok: false, error: 'no-touch-id' };
+    }
+    if (!yes) return { ok: false, error: 'not-approved' };
+    values = cardValues(c);
+  } else {
+    const x = store.address(item.id);
+    if (!x) return { ok: false, error: 'not-found' };
+    values = addressValues(x);
+  }
+  // the same document, and the same field still focused (fill checks that in the page)
+  if (o.wc.isDestroyed() || o.frame.isDestroyed() || o.frame.url !== o.url) return { ok: false, error: 'moved' };
+  if (!o.wc.isFocused()) o.wc.focus();
+  const r = await run(o.wc, o.frame, 'fill', { card: o.card, values });
+  return r && r.ok === true ? { ok: true, filled: Number(r.filled) || 0 } : { ok: false, error: 'moved' };
+}
+
+/** tabs' native input hook (main.js onInput) for a visible web tab of window w = { P, tabs, win }. */
+function onInput(tabId, i, w) {
+  if (!i || !w || !w.win) return;
+  const open = popups.get(w.win) && popups.get(w.win).open;
+  if (i.type === 'mouseDown' || i.type === 'mouseWheel' || i.type === 'contextMenu') { if (open) close(w.win); return; }
+  if (i.type === 'mouseUp' && (i.button || 'left') === 'left') { probe(tabId, w, { x: i.x, y: i.y }).catch(() => {}); return; }
+  if ((i.type === 'rawKeyDown' || i.type === 'keyDown') && i.key === 'ArrowDown' && !open) probe(tabId, w, null).catch(() => {});
+}
+
+/** fill:pick {i} from the list's own view only (its preload); every other sender is refused. */
+function register(c) {
+  ctx = c;
+  require('electron').ipcMain.handle('fill:pick', (e, payload) => {
+    for (const [win, p] of popups) {
+      if (e.sender === p.view.webContents && e.senderFrame === e.sender.mainFrame) return pick(win, payload && payload.i);
+    }
+    return { ok: false, error: 'forbidden' };
+  });
+}
+
+/** For e2e: the list of a window ({ view, open: { items, sel, token, card } | null }). */
+const _popup = win => { const p = popups.get(win); return p ? { view: p.view, open: p.open && { items: p.open.items, sel: p.open.sel, token: p.open.token, card: p.open.card } } : null; };
+
+module.exports = { fieldKind, PAGE_ARGS, onInput, close, pick, register, _popup, _src: src };
+
+// ---------------------------------------------------------------------------------------------
+if (require.main === module) {
+  const assert = require('node:assert/strict');
+  const k = (names, autocomplete = '', type = 'text') => fieldKind({ type, autocomplete, names: [].concat(names) });
+  // autocomplete tokens first, with sections and modifiers
+  assert.equal(k('anything', 'shipping address-line1'), 'address-line1');
+  assert.equal(k('x', 'section-a billing postal-code'), 'postal-code');
+  assert.equal(k('Card', 'cc-number'), 'cc-number'); assert.equal(k('x', 'cc-csc'), 'cc-csc'); assert.equal(k('x', 'tel-national'), 'tel');
+  assert.equal(k('Email', 'username'), '', 'a sign-in field is never an address field');
+  assert.equal(k('Card number', 'off'), 'cc-number', '"off" falls through to the heuristics');
+  // heuristics by name and label
+  const H = { 'Card number': 'cc-number', cardnumber: 'cc-number', 'Name on card': 'cc-name', cardholder: 'cc-name', 'Expiry date': 'cc-exp',
+    'MM / YY': 'cc-exp', 'exp-month': 'cc-exp-month', 'Expiration year': 'cc-exp-year', CVC: 'cc-csc', 'Security code': 'cc-csc',
+    'Email address': 'email', 'Phone number': 'tel', Company: 'organization', 'Address line 2': 'address-line2', 'Apartment, suite': 'address-line2',
+    'Street address': 'address-line1', Address: 'address-line1', City: 'address-level2', 'State / Province': 'address-level1',
+    'ZIP code': 'postal-code', Postcode: 'postal-code', 'Country / Region': 'country', 'First name': 'given-name', Surname: 'family-name',
+    'Full name': 'name', Name: 'name' };
+  for (const [n, want] of Object.entries(H)) assert.equal(k(n), want, n);
+  for (const n of ['Username', 'user name', 'Search', 'Coupon code', 'PIN', 'Password', 'One-time code', 'Message', 'Quantity']) assert.equal(k(n), '', n);
+  assert.equal(k('Card number', '', 'password'), '', 'password and hidden fields are never filled');
+  assert.equal(k('', '', 'email'), 'email'); assert.equal(k('Card number', '', 'tel'), 'cc-number', 'names win over the type');
+  // fill values: CVV never part of them; names split; country names for text fields
+  const cv = cardValues({ name: 'Ann B Lee', number: '4242424242424242', expMonth: 4, expYear: 2030 });
+  assert.deepEqual(cv, { 'cc-name': 'Ann B Lee', 'cc-given-name': 'Ann B', 'cc-family-name': 'Lee', 'cc-number': '4242424242424242', 'cc-exp-month': '04', month: '04', year: '2030' });
+  const av = addressValues({ name: 'Ann Lee', organisation: '', street: ['1 High St', 'Flat 2'], city: 'Leeds', region: '', postcode: 'LS1', country: 'GB', phone: '', email: '' });
+  assert.equal(av['street-address'], '1 High St\nFlat 2'); assert.equal(av['address-line2'], 'Flat 2'); assert.equal(av.countryName, 'United Kingdom');
+  // the list never carries a card number
+  const ci = cardItem({ id: 'aaaaaaaaaaaaaaaa', nickname: '', name: 'Ann', last4: '4242', expMonth: 4, expYear: 2030 });
+  assert.deepEqual(ci, { id: 'aaaaaaaaaaaaaaaa', title: 'Card', sub: '•••• 4242 · 04/30' });
+  assert.deepEqual(addressItem({ id: 'b', label: 'Home', name: 'Ann', street: ['1 High St'], city: 'Leeds', postcode: 'LS1', email: '' }).sub, '1 High St, Leeds, LS1');
+  // placement: under the field, above it when there is no room, inside the window
+  assert.deepEqual(place({ x: 20, y: 40, w: 200, h: 24 }, { x: 0, y: 89 }, 1, [1000, 800], 2), { x: 20, y: 155, width: 260, height: 100 });
+  assert.deepEqual(place({ x: 900, y: 650, w: 300, h: 24 }, { x: 0, y: 89 }, 1, [1000, 800], 9), { x: 700, y: 505, width: 300, height: 232 });
+  assert.equal(place({ x: 20, y: 40, w: 200, h: 24 }, { x: 0, y: 89 }, 2, [1000, 800], 1).y, 89 + 128 + 2, 'page zoom scales the field');
+  // the page code parses, carries only JSON literals, and embeds the classifier
+  for (const op of ['focus', 'fill', 'capture']) new Function(src(op, { values: { 'cc-number': '"</script>' } }));
+  new Function(`(${PAGE_ARGS})`);
+  console.log('owner-fill self-check ok');
+}

@@ -1085,6 +1085,78 @@ async function deleteLogin(l, site) {
   r.ok ? say('vault', `✓ deleted the login for ${site}`) : fail('vault', r);
   loadVault();
 }
+// ---------- payment methods and addresses (ARCHITECTURE.md 42): a card is only ever its last 4 digits and expiry here ----------
+const W = { card: null, address: null }; // the entry being edited (null: adding)
+const two = n => String(n).padStart(2, '0');
+async function loadWallet() {
+  const r = await call(api.wallet.list());
+  if (!r.ok) { $('cards').replaceChildren(); $('addresses').replaceChildren(); fail('wallet', r); return; }
+  const cards = (Array.isArray(r.cards) ? r.cards : []).filter(c => c && typeof c.id === 'string');
+  const addrs = (Array.isArray(r.addresses) ? r.addresses : []).filter(a => a && typeof a.id === 'string');
+  $('cards').replaceChildren(...cards.map(c => el('li', 'login', null, el('span', 'site', c.nickname || 'Card'),
+    el('span', 'user mono', `•••• ${c.last4} · ${two(c.expMonth)}/${two(c.expYear % 100)}`),
+    button('Edit', 'btn quiet small', `Edit the card ending ${c.last4}`, () => editCard(c)),
+    confirmButton('delete', `Delete the card ending ${c.last4}`, () => deleteWallet(c.id, 'card')))));
+  $('addresses').replaceChildren(...addrs.map(a => el('li', 'login', null, el('span', 'site', a.label || a.name || a.street[0] || a.email),
+    el('span', 'user', [a.street[0], a.city, a.postcode].filter(Boolean).join(', ')),
+    button('Edit', 'btn quiet small', `Edit the address ${a.label || a.name || ''}`.trim(), () => editAddress(a)),
+    confirmButton('delete', 'Delete this address', () => deleteWallet(a.id, 'address')))));
+  $('noCards').hidden = cards.length > 0 || !!r.locked;
+  $('noAddresses').hidden = addrs.length > 0 || !!r.locked;
+  if (r.locked) say('wallet', 'Keychain locked', 'note');
+}
+function editCard(c) {
+  W.card = c || null;
+  $('cNumber').value = '';
+  $('cNumber').placeholder = c ? `•••• ${c.last4} · type to replace` : '';
+  $('cMonth').value = c ? String(c.expMonth) : String(new Date().getMonth() + 1);
+  $('cYear').value = c ? String(c.expYear) : String(new Date().getFullYear());
+  $('cName').value = c ? c.name : ''; $('cNick').value = c ? c.nickname : '';
+  $('cardForm').hidden = false; $('addCard').hidden = true; $('cNumber').focus();
+}
+function editAddress(a) {
+  W.address = a || null;
+  const f = { aLabel: 'label', aName: 'name', aOrg: 'organisation', aCity: 'city', aRegion: 'region', aPostcode: 'postcode', aCountry: 'country', aPhone: 'phone', aEmail: 'email' };
+  for (const [id, k] of Object.entries(f)) $(id).value = a ? String(a[k] || '') : '';
+  $('aStreet').value = a ? a.street.join('\n') : '';
+  $('addressForm').hidden = false; $('addAddress').hidden = true; $('aName').focus();
+}
+function closeWalletForms() {
+  $('cNumber').value = ''; // a typed number never stays in the page
+  for (const [form, add] of [['cardForm', 'addCard'], ['addressForm', 'addAddress']]) { $(form).hidden = true; $(add).hidden = false; }
+  W.card = W.address = null;
+}
+async function deleteWallet(id, what) {
+  const r = await call(api.wallet.delete(id));
+  r.ok ? say('wallet', `✓ deleted the ${what}`) : fail('wallet', r);
+  loadWallet();
+}
+function wireWallet() {
+  const y = new Date().getFullYear();
+  $('cMonth').replaceChildren(...Array.from({ length: 12 }, (_, i) => option(String(i + 1), two(i + 1))));
+  $('cYear').replaceChildren(...Array.from({ length: 16 }, (_, i) => option(String(y + i), String(y + i))));
+  $('addCard').addEventListener('click', () => editCard(null));
+  $('addAddress').addEventListener('click', () => editAddress(null));
+  $('cardCancel').addEventListener('click', closeWalletForms);
+  $('addressCancel').addEventListener('click', closeWalletForms);
+  $('cardForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const card = { ...(W.card ? { id: W.card.id } : {}), number: $('cNumber').value, expMonth: Number($('cMonth').value), expYear: Number($('cYear').value),
+      name: $('cName').value, nickname: $('cNick').value };
+    const r = await call(api.wallet.saveCard(card));
+    if (!r.ok) { fail('wallet', r); return; }
+    say('wallet', `✓ saved the card ending ${r.card.last4}`); closeWalletForms(); loadWallet();
+  });
+  $('addressForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const address = { ...(W.address ? { id: W.address.id } : {}), label: $('aLabel').value, name: $('aName').value, organisation: $('aOrg').value,
+      street: $('aStreet').value.split('\n').slice(0, 3), city: $('aCity').value, region: $('aRegion').value, postcode: $('aPostcode').value,
+      country: $('aCountry').value, phone: $('aPhone').value, email: $('aEmail').value };
+    const r = await call(api.wallet.saveAddress(address));
+    if (!r.ok) { fail('wallet', r); return; }
+    say('wallet', '✓ saved the address'); closeWalletForms(); loadWallet();
+  });
+}
 async function loadAgents() {
   const r = await call(api.mcp.list());
   if (!r.ok) { $('agents').replaceChildren(); $('noAgents').hidden = true; fail('agents', r); return; }
@@ -1227,7 +1299,7 @@ async function start() {
   // pass 4.5: settings:get names this window's profile and its spaces; the lists below refresh themselves
   if (r.profile && typeof r.profile.id === 'string') { S.me = { ...r.profile, current: true }; S.profiles = [S.me]; renderProfiles(); }
   S.spaces = normSpaces(r.spaces);
-  wireSafe(); buildEngines(); wireProfiles(); wireStartPage(); wireWeather(); wireDownloads(); wireBrowsing(); wireAi(); wireAgentSites(); wireCaps(); wireSteps(); wirePlans(); wireSections();
+  wireSafe(); buildEngines(); wireProfiles(); wireStartPage(); wireWeather(); wireDownloads(); wireBrowsing(); wireAi(); wireAgentSites(); wireCaps(); wireSteps(); wirePlans(); wireSections(); wireWallet();
   wireClear(); fillClearSpaces();
   $('blockOn').addEventListener('change', e => setBlocker({ enabled: e.target.checked }, e.target.checked ? '✓ blocking ads and trackers' : '✓ blocking is off'));
   $('listsUpdate').addEventListener('click', updateLists);
@@ -1249,10 +1321,10 @@ async function start() {
   });
   newColours(); renderStartPage();
   loadProfiles(); loadSpaces(); loadStartPage(); loadWeather();
-  loadPerms(); loadWarnDays(); loadCaps(); loadPlans(); loadUsage(); loadVault(); loadAgents(); loadLists();
+  loadPerms(); loadWarnDays(); loadCaps(); loadPlans(); loadUsage(); loadVault(); loadWallet(); loadAgents(); loadLists();
   // things change in the bar while this tab is hidden: refresh when it comes back; a revealed password never outlives a hide
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { loadVault(); return; }
+    if (document.hidden) { loadVault(); closeWalletForms(); return; }
     loadPerms(); loadProviders(); loadUsage(); loadPlans(); loadAgents(); loadProfiles(); loadSpaces(); loadStartPage(); loadWeather(); loadLists();
   });
   // dot://settings#usage, #profiles, #startpage …; a hash set on an open page (the bar's "manage profiles…") scrolls too

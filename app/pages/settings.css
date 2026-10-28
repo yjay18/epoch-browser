@@ -333,3 +333,8 @@ input[type=range]:focus-visible::-webkit-slider-thumb { background: var(--accent
 #extList .xname { flex: 1; min-width: 0; }
 #extList .xname .sub { display: block; overflow-wrap: anywhere; }
 #extList .xname .err { color: var(--warn); }
+/* payment methods and addresses (42): the add/edit form under each list */
+.grid.wallet { margin-top: 14px; }
+.grid.wallet textarea.field { height: auto; min-height: 76px; padding: 8px 10px; line-height: 1.5; resize: vertical; }
+.inline.exp { margin-top: 0; }
+.inline.exp .field { flex: none; width: 96px; }

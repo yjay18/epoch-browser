@@ -17,7 +17,7 @@ const SNAP_MS = 3000;  // one outline read waits at most this long (a page stuck
 const DRAIN_MS = 1000; // See: main reads the recorder's buffer this often
 const IDLE_MS = 30000; // an outside agent with no call for this long is idle: a plain pause leaves it alone
 // the same payment names as autofill.PAYMENT: a screenshot is never taken while one of these fields is on screen
-const PAYMENT_SRC = 'card.?(num|no)|credit.?card|cvv|cvc|csc|\\bexp(iry|iration)?\\b|iban|routing|account.?number|\\bcc-|cardholder|name.?on.?card';
+const PAYMENT_SRC = 'card.?(num|no)|credit.?card|cvv|cvc|csc|\\bexp(iry|iration)?\\b|iban|routing|account.?number|\\bcc-|card.?holder|name.?on.?card|valid.?thru|mm ?\\/ ?yy';
 const SECRET_KEY = /code|token|state|session|sig|key|auth|pass/i; // a query value under such a key is never shown
 
 const clip = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
