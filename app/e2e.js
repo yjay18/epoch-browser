@@ -826,7 +826,7 @@ async function main() {
   check('/do through the openai-compatible translation', r && r.ok && r.summary === 'the secret is tangerine' && oai.length === 2, r);
   const [q1, q2] = oai;
   check('chat request shape: system, tools, tool_choice auto, no key', !!q1 && q1.url === '/v1/chat/completions' && q1.body.model === 'm' && q1.body.messages[0].role === 'system'
-    && q1.body.tool_choice === 'auto' && q1.body.tools.map(t=>t.function.name).join(',')==='use_skill,skill_call' && !q1.auth && !(q2 && q2.auth), q1 && q1.body.tools);
+    && q1.body.tool_choice === 'auto' && q1.body.tools.map(t=>t.function.name).join(',')==='skill_call,use_skill' && !q1.auth && !(q2 && q2.auth), q1 && q1.body.tools);
   const toolMsg = q2 && q2.body.messages.find(m => m.role === 'tool');
   check('the tool result goes back as a role:tool message', !!toolMsg && toolMsg.tool_call_id === 'call_1' && /tangerine/.test(toolMsg.content)
     && q2.body.messages.some(m => m.role === 'assistant' && m.tool_calls && m.tool_calls[0].id === 'call_1'), toolMsg);

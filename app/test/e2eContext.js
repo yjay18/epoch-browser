@@ -79,8 +79,10 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     replies.push({ text: 'Four.' }); r = await say('What is two plus two?');
     check('context: a general question sends no page text or read marker', requests.length === n + 1 && !JSON.stringify(requests.at(-1)).includes('violet-cup') && r.reads.length === 0, r);
     settings.set('chat.readPages', false);
-    replies.push({ text: 'Four.' }); await say('What is two plus two?');
-    check('context: switch off removes metadata and read_page', !JSON.stringify(requests.at(-1)).includes(base + '/fixture') && !requests.at(-1).tools.some(t => t.function.name === 'read_page'));
+    replies.push({ tool: true }, { text: 'Reading is off.' }); r = await say('What does this page say?');
+    // 53: read_page stays in the cached tool list; with the switch off each call is refused
+    check('context: switch off removes metadata and refuses read_page', !JSON.stringify(requests.at(-1)).includes(base + '/fixture') && !JSON.stringify(requests.at(-1)).includes('violet-cup')
+      && requests.at(-1).messages.some(m => m.role === 'tool' && /Page reading is off/.test(m.content)) && !r.reads.length, r);
     replies.push({ tool: true, name: 'use_skill', input: { name: 'browsing' } },
       { tool: true, name: 'skill_call', input: { skill: 'browsing', action: 'read_page', input: {} } }, { text: 'The page code is violet-cup.' });
     r = await say('Read this page through browsing');
