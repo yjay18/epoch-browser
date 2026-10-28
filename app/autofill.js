@@ -17,7 +17,7 @@ const profiles = require('./profiles');
 // The same hook also captures a submitted address or card for the owner's own autofill (owner-fill.js 'capture', ARCHITECTURE.md
 // 42): window.__dotLastForm, taken with the login capture and offered by wallet.offerSave. Never the CVV.
 const WORLD = 1003;
-const PAYMENT = /card.?(num|no)|credit.?card|cvv|cvc|csc|\bexp(iry|iration)?\b|iban|routing|account.?number|\bcc-|card.?holder|name.?on.?card|valid.?thru|mm ?\/ ?yy/i;
+const PAYMENT = /card.?(num|no)|credit.?card|cvv|cvc|csc|\bexp(iry|iration)?\b|iban|routing|account.?number|\bcc-|card.?holder|name.?on.?card|valid.?thru|mm ?\/ ?yy|(^|[^a-z])cc.?(num|name|exp|month|year)|\bpan\b|exp(iry|iration)?.?(date|month|year)/i;
 const USERNAME = /user|email|login|account|phone/i;
 const STEP_WAIT_MS = 10000; // a two-step sign-in: how long to wait for the password page after the username page
 const ANSWER_MS = 15000;    // after a sign-in submit: how long to wait for the site's answer before offering to save
@@ -309,7 +309,7 @@ function isSensitiveField(f) {
   const names = Array.isArray(f && f.names) ? f.names.map(clean) : [];
   if (type === 'password' || type === 'hidden') return true;
   if (ac.some(t => t.startsWith('cc-') || t === 'current-password' || t === 'new-password' || t === 'one-time-code')) return true;
-  const SECRET = /pass(word|wd|code|phrase)|\bpin\b|card.?(num|no)|credit.?card|cvv|cvc|csc|cvn|\bexp(iry|iration)?\b|iban|routing|account.?number|card.?holder|name.?on.?card|valid.?thru|mm ?\/ ?yy|\bssn\b|social.?security|\botp\b|one.?time|verification.?code|security.?code|\b2fa\b|\bmfa\b|\btan\b/;
+  const SECRET = /pass(word|wd|code|phrase)|\bpin\b|card.?(num|no)|credit.?card|cvv|cvc|csc|cvn|\bexp(iry|iration)?\b|iban|routing|account.?number|card.?holder|name.?on.?card|valid.?thru|mm ?\/ ?yy|(^|[^a-z])cc.?(num|name|exp|month|year)|\bpan\b|exp(iry|iration)?.?(date|month|year)|\bssn\b|social.?security|\botp\b|one.?time|verification.?code|security.?code|\b2fa\b|\bmfa\b|\btan\b/;
   return names.some(n => SECRET.test(n));
 }
 

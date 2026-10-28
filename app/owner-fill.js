@@ -13,6 +13,7 @@ const wallet = require('./wallet');
 const WORLD = 1003;       // autofill's isolated world (autofill.js): the top frame's probe, fill and save capture
 const CALL_MS = 1500;     // one in-page call
 const ROW_H = 44, PAD = 6, MAX_ROWS = 5;
+const ARM_MS = 500;       // a click on the list this soon after it shows is ignored: a page cannot time a second click onto it
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 const secure = url => { try { const u = new URL(url); return u.protocol === 'https:' || (u.protocol === 'http:' && LOOPBACK.has(u.hostname)); } catch { return false; } };
 const hostOf = url => { try { return new URL(url).host; } catch { return ''; } };
@@ -37,11 +38,11 @@ function fieldKind(f) {
   if (names.some(n => /user.?name|log.?in|search|coupon|promo|voucher|captcha|\bpin\b|pass(word|code)|one.?time|\botp\b/.test(n))) return '';
   const RULES = [
     ['cc-csc', /cvv|cvc|csc|cvn|security.?code|card.?verif|\bcid\b/],
-    ['cc-number', /card.?(num|no\b)|credit.?card|cc.?num|\bpan\b/],
-    ['cc-name', /name.?on.?card|card.?holder|cc.?name/],
-    ['cc-exp-month', /(exp|expiry|expiration|valid).{0,16}(month|\bmm\b)|cc.?month/],
-    ['cc-exp-year', /(exp|expiry|expiration|valid).{0,16}(year|\byy)|cc.?year/],
-    ['cc-exp', /\bexp(iry|iration)?\b|exp.?date|mm ?\/ ?yy|valid.?thru|cc.?exp/],
+    ['cc-number', /card.?(num|no\b)|credit.?card|(^|[^a-z])cc.?num|\bpan\b/],
+    ['cc-name', /name.?on.?card|card.?holder|(^|[^a-z])cc.?name/],
+    ['cc-exp-month', /(exp|expiry|expiration|valid).{0,16}(month|\bmm\b)|(^|[^a-z])cc.?month/],
+    ['cc-exp-year', /(exp|expiry|expiration|valid).{0,16}(year|\byy)|(^|[^a-z])cc.?year/],
+    ['cc-exp', /\bexp(iry|iration)?\b|exp.?date|mm ?\/ ?yy|valid.?thru|(^|[^a-z])cc.?exp/],
     ['email', /e.?mail/],
     ['tel', /phone|mobile|\btel\b/],
     ['organization', /company|organi[sz]ation|business.?name/],
@@ -283,7 +284,7 @@ async function show(o) {
   close(o.win);
   const view = o.tabs.viewOf(o.tabId);
   if (!view || o.wc.isDestroyed()) return;
-  const st = { ...o, sel: -1, off: [] };
+  const st = { ...o, sel: -1, off: [], at: Infinity }; // at: when it went on screen
   p.open = st;
   await p.ready;
   if (p.open !== st || o.wc.isDestroyed()) return;
@@ -305,6 +306,7 @@ async function show(o) {
   o.win.contentView.addChildView(p.view); // on top of the tab and the bar
   p.view.setBounds(place(o.rect, view.getBounds(), o.wc.getZoomFactor(), o.win.getContentSize(), st.items.length));
   p.view.setVisible(true);
+  st.at = Date.now();
   send();
 }
 
@@ -371,12 +373,13 @@ function onInput(tabId, i, w) {
   if ((i.type === 'rawKeyDown' || i.type === 'keyDown') && i.key === 'ArrowDown' && !open) probe(tabId, w, null).catch(() => {});
 }
 
-/** fill:pick {i} from the list's own view only (its preload); every other sender is refused. */
+/** fill:pick {i} from the list's own view only (its preload), and not in its first ARM_MS on screen; every other sender is refused. */
 function register(c) {
   ctx = c;
   require('electron').ipcMain.handle('fill:pick', (e, payload) => {
     for (const [win, p] of popups) {
-      if (e.sender === p.view.webContents && e.senderFrame === e.sender.mainFrame) return pick(win, payload && payload.i);
+      if (e.sender !== p.view.webContents || e.senderFrame !== e.sender.mainFrame) continue;
+      return p.open && Date.now() - p.open.at < ARM_MS ? { ok: false, error: 'early' } : pick(win, payload && payload.i);
     }
     return { ok: false, error: 'forbidden' };
   });
@@ -407,6 +410,12 @@ if (require.main === module) {
   for (const [n, want] of Object.entries(H)) assert.equal(k(n), want, n);
   for (const n of ['Username', 'user name', 'Search', 'Coupon code', 'PIN', 'Password', 'One-time code', 'Message', 'Quantity']) assert.equal(k(n), '', n);
   assert.equal(k('Card number', '', 'password'), '', 'password and hidden fields are never filled');
+  assert.equal(k('acc_number'), '', 'an account number is not a card'); assert.equal(k('billing_cc_number'), 'cc-number');
+  // every name filled as a card is a payment field to the guards (no screenshot, masked, never a login form)
+  const { PAYMENT, isSensitiveField } = require('./autofill');
+  for (const n of ['ccnum', 'cc_number', 'pan', 'ccname', 'cc-exp', 'ccmonth', 'cc_year', 'exp_date', 'expiry_month', 'expirationYear', 'Card number', 'Name on card', 'Valid thru']) {
+    assert.ok(k(n).startsWith('cc-') && PAYMENT.test(n) && isSensitiveField({ names: [n] }), n);
+  }
   assert.equal(k('', '', 'email'), 'email'); assert.equal(k('Card number', '', 'tel'), 'cc-number', 'names win over the type');
   // fill values: CVV never part of them; names split; country names for text fields
   const cv = cardValues({ name: 'Ann B Lee', number: '4242424242424242', expMonth: 4, expYear: 2030 });

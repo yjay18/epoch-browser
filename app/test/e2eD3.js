@@ -177,7 +177,10 @@ module.exports = async h => {
     await ownerClick(CW, '[name=ccnumber]');
     await shown();
     const PW = pop().view.webContents;
-    PW.sendInputEvent({ type: 'mouseDown', x: 30, y: 6 + 22, button: 'left', clickCount: 1 }); PW.sendInputEvent({ type: 'mouseUp', x: 30, y: 6 + 22, button: 'left', clickCount: 1 });
+    const listClick = () => { PW.sendInputEvent({ type: 'mouseDown', x: 30, y: 6 + 22, button: 'left', clickCount: 1 }); PW.sendInputEvent({ type: 'mouseUp', x: 30, y: 6 + 22, button: 'left', clickCount: 1 }); };
+    listClick(); await sleep(200);
+    check('a click on the list right after it shows picks nothing (a page cannot time a second click onto it)', isOpen() && touch.length === 1 && await val(CW, '[name=ccnumber]') === '');
+    await sleep(400); listClick();
     check('a click on the list picks; Touch ID again (every fill)', !!await until(async () => await val(CW, '[name=ccnumber]') === full) && touch.length === 2);
     check('the card section fills: name, number, expiry in the field\'s format; the CVC stays empty', await val(CW, '[name=ccname]') === 'Ann Lee'
       && await val(CW, '[name=ccexp]') === '04 / 30' && await val(CW, '[name=cccsc]') === '');

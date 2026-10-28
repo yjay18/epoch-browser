@@ -5555,7 +5555,8 @@ ones after a submit. Owner: VAULT (`wallet.js`, `owner-fill.js`, `shell/fill.*`,
 - **The list.** One trusted `WebContentsView` per window (`shell/fill.html`, CSP like the bar, its own preload with one
   call `fill:pick {i}` and one event `fill:show {items:[{title,sub}], sel}`), placed under the field (above it when there
   is no room) in window pixels, page zoom included. Addresses show label (or name) and street, city, postcode; cards show
-  the nickname and `•••• 4242 · 04/30` only. `fill:pick` answers only that view's main frame.
+  the nickname and `•••• 4242 · 04/30` only. `fill:pick` answers only that view's main frame, and
+  ignores a click in the list's first 500 ms on screen (as Chrome), so a page cannot lure a quick second click onto it.
 - **Keys and closing.** While it is open, the tab's `before-input-event` takes ArrowUp/ArrowDown (move), Enter (pick the
   selected entry) and Escape (close) away from the page; any other key closes it and goes to the page. A mouse-down,
   wheel or context menu in the tab, a main-frame navigation, the tab going, another tab becoming active, the window
@@ -5605,7 +5606,8 @@ placeholder; the number field is cleared after every save, cancel or hide. The r
 - **Agents never touch cards, and in this round not addresses either.** No AI, agent, MCP, plugin, chat, ghost, lab or
   takeover module requires `wallet.js` or `owner-fill.js` (`node wallet.js` checks the sources); no skill, tool or MCP
   method lists, reads or fills saved entries. The agent's field classifier (`agent.js` SECRET), `autofill.PAYMENT`,
-  takeover's `PAYMENT_SRC` and `isSensitiveField` now also cover card holder, `valid thru`, `MM / YY`, CVN (and the agent
+  takeover's `PAYMENT_SRC` and `isSensitiveField` now also cover card holder, `valid thru`, `MM / YY`, CVN, and every name
+  `fieldKind` fills as a card (`ccnum`, `cc_exp`, `pan`, `exp_month`; `node owner-fill.js` checks it) (and the agent
   also refuses "security code" and expiry fields), so an agent cannot type into any card field and See-mode keeps masking them.
 
 ### 42.6 Known limits
