@@ -3,12 +3,13 @@
   'use strict';
   const TYPES = ['stat','chart','table','list','feed','note','checklist','timer','countdown','time-until','clock','weather','links','image','watch','ai'];
   const LABELS = Object.fromEntries(TYPES.map(t => [t, t === 'ai' ? 'AI summary' : t === 'time-until' ? 'Time until' : t[0].toUpperCase() + t.slice(1)]));
-  const minHeight = w => w.type === 'watch' ? 5 : (w.recipe||w.computed) ? 4 : w.type === 'clock' ? Math.max(3, Math.ceil((w.data?.zones?.length || 1) * 50 / 68) + 1) : 3;
+  // Larger text (a widget's own size, else its dashboard's) needs taller cards, or the content would scroll out of sight.
+  const minHeight = (w, size = w.style?.size) => (w.type === 'watch' ? 5 : (w.recipe||w.computed) ? 4 : w.type === 'clock' ? Math.max(3, Math.ceil((w.data?.zones?.length || 1) * 50 / 68) + 1) : 3) + ({large:1,huge:2}[w.style?.size || size] || 0);
   const overlap = (w, o, dy = 0) => w.grid.x < o.grid.x+o.grid.w && w.grid.x+w.grid.w > o.grid.x && w.grid.y+dy < o.grid.y+o.grid.h && w.grid.y+dy+w.grid.h > o.grid.y;
-  function layout(widgets, firstId) {
+  function layout(widgets, firstId, size) {
     const placed = [];
     for (const w of [...widgets].sort((a,b) => (firstId ? (a.id===firstId?-1:b.id===firstId?1:0) : 0) || a.grid.y-b.grid.y || a.grid.x-b.grid.x)) {
-      w.grid.h = Math.max(w.grid.h, minHeight(w));
+      w.grid.h = Math.max(w.grid.h, minHeight(w, size));
       while (placed.some(o => overlap(w, o))) {
         if (++w.grid.y > 1000) bad('Dashboard grid is full');
       }
@@ -216,6 +217,7 @@ if(typeof module!=='undefined' && require.main === module){
  // Placement: cards rise into blank rows; an explicit column and span are kept.
  const cards=[{id:'a',type:'note',grid:{x:0,y:0,w:6,h:3}},{id:'b',type:'note',grid:{x:6,y:9,w:6,h:3}},{id:'c',type:'note',grid:{x:2,y:20,w:4,h:3}}];
  K.layout(cards);a.deepEqual(cards.map(c=>[c.grid.x,c.grid.y,c.grid.w]),[[0,0,6],[6,0,6],[2,3,4]]);
+ const big=[{id:'a',type:'note',grid:{x:0,y:0,w:6,h:3},style:{size:'huge'}},{id:'b',type:'note',grid:{x:6,y:0,w:6,h:3}}];K.layout(big,undefined,'large');a.deepEqual(big.map(c=>c.grid.h),[5,4],'larger text makes taller cards');
  const moved=[{id:'a',type:'note',grid:{x:0,y:0,w:12,h:3}},{id:'b',type:'note',grid:{x:0,y:0,w:6,h:3}}];K.layout(moved,'b');a.deepEqual(moved.map(c=>c.grid.y),[3,0],'the moved card wins its row and the other packs right below');
  console.log('widget-kit self-check ok · local/city zones, time until and progress, looks and placement');
 }

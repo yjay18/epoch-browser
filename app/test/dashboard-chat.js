@@ -38,7 +38,7 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-dashboard-chat-'));
  a.deepEqual(s.find(w.id).widget.style,{font:'dot',accent:'#6dff8b',radius:0},'a refused look changes nothing');
  await call('edit_dashboard',{id:d.id,revision:s.state.revision,patch:{widgetId:w.id,style:{accent:null}}});a.deepEqual(s.find(w.id).widget.style,{font:'dot',radius:0});
  // Placement: an explicit column and span hold; cards rise into the row left empty above them.
- await call('edit_dashboard',{id:d.id,revision:s.state.revision,patch:{widgetId:w.id,grid:{x:6,y:9,w:6}}});a.deepEqual(s.find(w.id).widget.grid,{x:6,y:0,w:6,h:3});
+ await call('edit_dashboard',{id:d.id,revision:s.state.revision,patch:{widgetId:w.id,grid:{x:6,y:9,w:6}}});a.deepEqual(s.find(w.id).widget.grid,{x:6,y:0,w:6,h:4},'large dashboard text adds a row');
  s.discard(d.id);a.deepEqual(s.get(d.id),before,'Discard undoes every change of the draft at once');
  await a.rejects(()=>edit('work'),/attached dashboard only/);
  ss.state.dashboardId=undefined;await a.rejects(()=>edit(),/attach a dashboard/);
