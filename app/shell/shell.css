@@ -575,11 +575,12 @@ body.overlay.pane-drop::before { display: none; }
 #shieldMenu button::before { display: none; }
 #shieldMenu #shieldSite::before { display: block; }
 .site-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 10px; color: var(--fg); font: 12px var(--sans); }
-.site-row select { max-width: 160px; }
+.site-row select { min-width: 64px; max-width: 160px; }
 .site-row select, #panelForm input { color: var(--fg); background: var(--menu); border: 1px solid var(--line-strong); border-radius: 5px; padding: 4px; font: inherit; }
 .site-zoom { display: flex; align-items: center; }
 #shieldMenu .site-zoom button { width: auto; padding: 4px 8px; }
 .site-confirm { padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--soft); }
+.site-confirm p { margin: 4px 0 10px; }
 .tab.sleeping .t, .tab.sleeping .ico { opacity: .5; }
 .tab.sleeping .led { background: none; border: 1px dotted var(--muted); }
 #sidebarStrip, #panelToolbar { display: none; }
@@ -607,4 +608,6 @@ body.overlay.pane-drop::before { display: none; }
 #panelForm input { min-width: 0; }
 #quickMessage:empty, #siteMessage:empty { display: none; }
 #quickSettings input { accent-color: var(--accent); }
+#quickSettings .site-row { padding-inline: 0; }
+#quickSettings .site-row select { width: 112px; }
 #quickSettings :focus-visible, #shieldMenu :focus-visible, #sidebarStrip :focus-visible, #panelToolbar :focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }

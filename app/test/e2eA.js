@@ -82,11 +82,15 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     tabs.activate(second);
     check('A foreground activation restores frame rate', W(second).getFrameRate() === frameRate);
     store.set('limiter', saved.limiter); tabs.activate(first);
+    await S(`document.querySelector('#quickManage').click(); true`);
+    const manage = await until(() => tabs.list().tabs.find(t => t.id === tabs.activeId() && t.internal === 'settings'));
+    check('A Manage opens the sidebar settings', !!manage);
+    if (manage) { tabs.close(manage.id, { quiet: true }); tabs.activate(first); }
     await S(`dotPhaseA.closeQuick(); true`);
     const old = W(second); await old.executeJavaScript(`history.pushState({},'', '/two-next'); true`); await sleep(50);
     const history = old.navigationHistory.getAllEntries();
     check('A active tabs cannot sleep', await tabs.discard(first) === false);
-    check('A background tabs sleep and retain their strip entry', await tabs.discard(second) && !!tabs.list().tabs.find(t => t.id === second)?.sleeping && old.isDestroyed());
+    check('A background tabs sleep and retain their strip entry', await tabs.discard(second) && !!tabs.list().tabs.find(t => t.id === second)?.sleeping && old.isDestroyed() && tabs.activeId() === first);
     check('A sleeping tabs have a quiet visual state', !!await until(() => S(`document.querySelector('.tab[data-id="${second}"]')?.classList.contains('sleeping')`)));
     tabs.activate(second); await until(() => W(second).getURL() === base + '/two-next' && !W(second).isLoading());
     check('A waking restores navigation history', W(second).navigationHistory.getAllEntries().length === history.length && W(second).navigationHistory.canGoBack());

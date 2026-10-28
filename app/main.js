@@ -78,7 +78,7 @@ function importArg(argv, cwd) {
 }
 const IMPORT_ARG = importArg(process.argv);
 const SMOKE_TIMEOUT_MS = 15000;
-const SHOT_TIMEOUT_MS = 260000;
+const SHOT_TIMEOUT_MS = 360000;
 // --shot renders every view offscreen at 2x: capturePage then needs no visible window, and also works where the
 // window server is out of reach (a real but invisible window fails there with "display surface not available").
 const OFFSCREEN = SHOT ? { offscreen: { deviceScaleFactor: 2 } } : {};
@@ -97,7 +97,7 @@ const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…
 const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'chat:bar', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick', 'tabs:act', 'groups:update']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 const FORBIDDEN = { ok: false, error: 'forbidden' };
-const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins', 'widgets', 'skills', 'ai', 'extensions']); // settings:open {section}: the settings page scrolls there (#hash)
+const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins', 'widgets', 'skills', 'ai', 'extensions', 'sidebar']); // settings:open {section}: the settings page scrolls there (#hash)
 // pass FS (ARCHITECTURE.md 28): cards that cannot wait behind a page in full screen (it ends first); every other card waits
 const URGENT = new Set(['action', 'cap', 'steps', 'takeover']);
 const FS_WORLD = 1008; // isolated world for the one constant full-screen snippet (1001 agent … 1007 picture in picture, 1010 watch)

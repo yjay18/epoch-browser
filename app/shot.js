@@ -1187,6 +1187,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const store = require('./settings-store').of(profile), saved = store.get('sidebar');
     const look = require('./plugins').of(profile), oldLayout = { ...look.data.layout }, wr = require('./profiles').windowOf(profile);
     const fitted = new Set(), made = [];
+    if (!tabs.has(web)) made.push(web = tabs.create({ url })); // passTabs closed the earlier scenes' tabs, this fixture page included
     const fitView = async view => { if (!view || view.webContents.isDestroyed()) return; const wc = view.webContents; if (fitted.has(wc)) await unfit(wc); await fit(wc, view.getBounds()); fitted.add(wc); };
     try {
       tabs.activate(web); tabs.navigate(web, url); await loaded(web, url); await S(`document.activeElement?.blur(); closePanel(); closeShield(); true`);
@@ -1213,7 +1214,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       tabs.activate(web);
       const sleepyUrl = url + 'sleep-a', sleepy = tabs.create({ url: sleepyUrl }); made.push(sleepy);
       await loaded(sleepy, sleepyUrl); tabs.activate(web);
-      if (!await tabs.discard(sleepy)) throw new Error('screenshot tab did not sleep');
+      if (!await tabs.discard(sleepy) || tabs.activeId() !== web) throw new Error('screenshot tab did not sleep in the background');
       await fitView(tabs.viewOf(web)); await sleep(SETTLE_MS); await shoot(p + '96-sleeping-tab');
       look.configure({ layout: { position: 'top', verticalTabs: true, autoHide: false, compact: false } }); layout();
       await S(`dot.sidebar.open('shotmessages')`);
@@ -1227,8 +1228,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     } finally {
       await S(`dotPhaseA.closeQuick(); closeShield(); dot.sidebar.close(); true`);
       for (const wc of fitted) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});
-      for (const id of made) if (tabs.has(id) && id !== web) tabs.close(id);
-      store.set('sidebar', saved); look.configure({ layout: oldLayout }); layout(); tabs.activate(web);
+      store.set('sidebar', saved); look.configure({ layout: oldLayout }); layout();
+      for (const id of made) if (tabs.has(id)) tabs.close(id);
     }
   }
 

@@ -74,7 +74,7 @@ function layout(W, { width, height, top, bottom, page, rail, right }) {
     view.setVisible(panel > 0 && id === W.panelId);
     view.setBounds({ x: strip + rail, y: y + HEADER, width: panel, height: Math.max(0, h - HEADER) });
   }
-  return { strip, panel };
+  return { strip, panel: panel ? panel + 1 : 0 }; // a 1 px window-colour gutter keeps a white panel apart from a white page
 }
 function dispose(W) {
   for (const v of [W.sidebarView, W.panelBar, ...W.panels?.values() || []]) if (v && !v.webContents.isDestroyed()) v.webContents.close();

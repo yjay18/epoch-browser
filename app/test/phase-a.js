@@ -123,7 +123,7 @@ function windowRecord(P) {
     assert.equal(panel.webContents.prefs.sandbox, true); assert.equal(panel.webContents.prefs.nodeIntegration, false);
     assert.deepEqual(panel.webContents.popup({ url: 'https://popup.test' }), { action: 'deny' });
     const placed = sidebar.layout(WA, { width: 1280, height: 800, top: 81, bottom: false, page: false, rail: 184, right: 0 });
-    assert.deepEqual(placed, { strip: 40, panel: 400 }); assert.equal(panel.getBounds().x, 224); assert.equal(panel.getBounds().width, 400);
+    assert.deepEqual(placed, { strip: 40, panel: 401 }); assert.equal(panel.getBounds().x, 224); assert.equal(panel.getBounds().width, 400);
     sidebar.open(WA, 'inbox'); assert.equal(WA.panelId, null); sidebar.open(WA, 'inbox'); assert.equal(WA.panels.get('inbox'), panel);
     assert.equal(sidebar.layout(WA, { width: 1280, height: 800, top: 81, bottom: true, page: true, rail: 184, right: 0 }).panel, 0);
     assert.equal(panel.getVisible(), false);

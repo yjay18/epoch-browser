@@ -339,7 +339,5 @@ input[type=range]:focus-visible::-webkit-slider-thumb { background: var(--accent
 .inline.exp { margin-top: 0; }
 .inline.exp .field { flex: none; width: 96px; }
 
-#sidebarAdd { display: grid; gap: 10px; margin-top: 14px; }
-#sidebarAdd label { display: grid; gap: 5px; }
 #sidebarPanels .row { display: flex; justify-content: space-between; align-items: center; }
 #sidebarOn { accent-color: var(--accent); }
