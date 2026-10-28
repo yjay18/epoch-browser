@@ -204,6 +204,7 @@ const DotCommands = Object.freeze([
     c: '/chat',
     d: 'Chat beside this page'
   },
+  { c: '/resume', d: 'Resume a past session' },
   {
     c: '/ghosts',
     d: 'Open ghost tabs'

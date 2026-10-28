@@ -205,6 +205,7 @@ function msgNode(m) {
   fillReply(node, m);
   return node;
 }
+const undoneMemories = new Set();
 function fillReply(node, m) {
   const body = el('div', 'md');
   if (m.text) body.append(md(m.text));
@@ -212,6 +213,12 @@ function fillReply(node, m) {
   const note = noteOf(m);
   node.setAttribute('aria-busy', String(!!m.streaming)); // screen readers hear the reply once it is complete
   if(m.dashboardOffer){const offer=el('div','card dashboard-offer',null,el('p',null,'Make a dashboard from this?'));for(const [text,yes]of [['Yes',true],['No',false]])offer.append(button(text,'btn',text,async()=>{for(const b of offer.querySelectorAll('button'))b.disabled=true;const r=await call(api.dashboardOffer(m.dashboardOffer.id,yes));if(r.ok){delete m.dashboardOffer;offer.replaceChildren(el('p',null,yes?'Dashboard ready':'Kept in this chat'));}else{offer.querySelector('p').textContent=errText(r);for(const b of offer.querySelectorAll('button'))b.disabled=false;}}));body.append(offer);}
+  for (const id of m.memories || []) {
+    if (undoneMemories.has(id)) { body.append(el('p', 'page-read mono', 'Memory removed')); continue; }
+    const line = el('p', 'page-read mono', 'Saved to memory '), undo = el('button', 'btn quiet', 'Undo');
+    undo.onclick = async () => { const r = await window.dotChat.undoMemory(id); if (r.ok) { undoneMemories.add(id); line.textContent = 'Memory removed'; undo.disabled = true; } };
+    line.append(undo); body.append(line);
+  }
   const reads = (m.pageReads || []).map(r => el('p', 'page-read mono', r.current ? 'Read this page' : 'Read ' + (r.title || 'tab')));
   const live = liveNode(m);
   node.replaceChildren(body, ...reads, ...(live ? [live] : []), ...(note ? [el('p', 'note' + (m.error ? ' err' : ''), note)] : []), el('p', 'meta mono', metaOf(m)));
@@ -531,6 +538,7 @@ function listen() {
       return loadList();
     }
     if(d.kind==='lab'&&d.chatId===S.chatId){$('lab').checked=d.lab===true;document.body.classList.toggle('lab-on',$('lab').checked);}
+    if (d.kind === 'memory' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.memories = d.memories; if (node) fillReply(node, m); } }
     if (d.kind === 'done' && d.chatId === S.chatId && d.message) {
       const i = S.messages.findIndex(m => m.id === d.message.id);
       if (i >= 0) { S.messages[i] = d.message; const node = replyNode(d.message.id); if (node) fillReply(node, d.message); }

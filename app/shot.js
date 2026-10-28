@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension and two autofill scenes (95 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill and ten phase F scenes (105 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -834,6 +834,51 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  async function passF(p, web) {
+    const memory = require('./memories').of(profile); await memory.ready;
+    const item = await memory.save('Home city: Lisbon');
+    const settings = tabs.openSettings(); await loaded(settings);
+    const wc = tabs.wcOf(settings); await fit(wc, tabs.viewOf(settings).getBounds());
+    await until('phase F settings', () => wc.executeJavaScript('!!document.getElementById("memoryItems")?.children.length'));
+    for (const [section, name] of [['memory', '90-memory'], ['backup', '91-backup'], ['about', '92-updates']]) {
+      await wc.executeJavaScript(`document.getElementById('s-${section}').scrollIntoView(); document.fonts.ready.then(() => true)`);
+      if (section === 'about') await wc.executeJavaScript(`document.getElementById('updateInstall').hidden=false; document.getElementById('updateStatus').textContent='Version 0.2.0 is ready · restart when you choose'; true`);
+      await sleep(SETTLE_MS); await shoot(p + name);
+    }
+    const dialog = require('electron').dialog, originalPick = dialog.showOpenDialog;
+    const archive = path.join(profile.dir, 'restore-fixture.dotbackup');
+    fs.writeFileSync(archive, await require('./backup').encrypt({ v: 1, files: [{ name: 'Profiles/' + profile.id + '/settings.json', data: Buffer.from('{"v":1}').toString('base64'), sealed: false }] }, 'fixture backup password'));
+    try {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [archive] });
+      await wc.executeJavaScript(`document.getElementById('s-backup').scrollIntoView(); document.getElementById('backupPassword').value='fixture backup password'; document.getElementById('backupPreview').click(); true`);
+      await until('restore preview', () => wc.executeJavaScript('!document.getElementById("backupChanges").hidden'));
+      await sleep(SETTLE_MS); await shoot(p + '98-restore-preview');
+    } finally { dialog.showOpenDialog = originalPick; fs.rmSync(archive, { force: true }); }
+    await unfit(wc); tabs.activate(web);
+    require('./resume').of(profile).capture(tabs.sessionSnapshot());
+    const rid = tabs.openInternal('resume'); await loaded(rid);
+    const rwc = tabs.wcOf(rid); await fit(rwc, tabs.viewOf(rid).getBounds());
+    await until('resume rows', () => rwc.executeJavaScript('document.getElementById("states").children.length > 0'));
+    await sleep(SETTLE_MS); await shoot(p + '93-resume'); await unfit(rwc); tabs.close(rid);
+    const error = tabs.create({ url: require('./tabs').errorPageUrl({ kind: 'crash', code: 1, url: 'https://example.test/' }) });
+    await loaded(error); const ewc = tabs.wcOf(error); await fit(ewc, tabs.viewOf(error).getBounds()); await sleep(SETTLE_MS); await shoot(p + '94-crash'); await unfit(ewc); tabs.close(error);
+    const chat = require('./chat-store').of(profile); await chat.ready;
+    const id = 'f'.repeat(16), reply = { id: 'mf-fixture', role: 'assistant', text: 'I’ll keep that in mind.', at: Date.now(), memories: [item.id] };
+    chat._chats().unshift({ id, title: 'Home city', at: Date.now(), createdAt: Date.now(), provider: '', model: '', messages: [{ id: 'mf-owner', role: 'user', text: 'Remember Home city: Lisbon', at: Date.now() }, reply] });
+    const cid = tabs.openChat(); await loaded(cid); const cwc = tabs.wcOf(cid); await fit(cwc, tabs.viewOf(cid).getBounds());
+    await until('chat opens', () => cwc.executeJavaScript('typeof openChat === "function"')); await cwc.executeJavaScript(`openChat('${id}')`);
+    await until('saved memory line', () => cwc.executeJavaScript('document.getElementById("log").textContent.includes("Saved to memory")')); await sleep(SETTLE_MS); await shoot(p + '95-memory-undo'); await unfit(cwc);
+    await chat.remove(id); await memory.remove(item.id); tabs.activate(web);
+    for (const [name, req] of [
+      ['96-recovery', { kind: 'recovery', origin: 'Dot', text: 'Dot quit unexpectedly', choices: [{ id: 'restore', label: 'Restore tabs' }, { id: 'skip', label: 'Not now' }], safe: 'skip' }],
+      ['99-update-ready', { kind: 'update', origin: 'Dot', text: 'Version 0.2.0 is ready', choices: [{ id: 'later', label: 'Later' }, { id: 'install', label: 'Install and restart' }], safe: 'later' }],
+      ['97-hung', { kind: 'hung', origin: 'Dot', text: 'This tab is not responding', choices: [{ id: 'wait', label: 'Wait' }, { id: 'reload', label: 'Reload' }], safe: 'wait' }]
+    ]) {
+      const done = prompt(req); await until('phase F prompt', () => visible('#prompt')); await sleep(SETTLE_MS); await shoot(p + name); press('Escape'); await done; await gone('#prompt');
+    }
+    tabs.activate(web);
+  }
+
   /** Pass-6 scenes (front screen first), first size only: the chat's live step line with the bar's working line, the
    * owner taking the wheel by using the tab (Paused · you're driving, Hand back in chat and bar), the Take over menu, a
    * background task with Watch and its ghost card's live thumbnail, the agent asking "Work in background tabs?", and the
@@ -1292,7 +1337,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web); await passF(p, web); }
       tabs.close(web);
     }
     return { scale, files };

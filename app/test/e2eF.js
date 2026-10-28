@@ -1,0 +1,66 @@
+// Phase F: real trusted senders in the hidden harness. No real network, app restart, dialogs or credentials.
+'use strict';
+module.exports = async ({ check, until, P0, mainExports, invoke, base }) => {
+  const memories = require('../memories'), resume = require('../resume'), incognito = require('../incognito');
+  const W = mainExports.windowOf(P0), tabs = W.tabs, shell = W.shellView.webContents;
+  const originalActive = tabs.activeId();
+  const settings = tabs.openSettings();
+  await until(() => tabs.wcOf(settings).getURL().includes('/pages/settings.html') && !tabs.wcOf(settings).isLoading());
+  const wc = tabs.wcOf(settings), I = js => wc.executeJavaScript(js);
+  await until(() => I('!!window.dotInternal && !!document.getElementById("memoryAdd")'));
+  const result = await I(`dotInternal.memory.save('Home city: Lisbon')`);
+  check('F: owner settings can add a memory', result.ok);
+  check('F: shell cannot save memories', (await invoke('memory:save', shell, { text: 'Injected' })).error === 'forbidden');
+  check('F: shell cannot back up or get update tokens', (await invoke('backup:status', shell, {})).error === 'forbidden' && (await invoke('updates:status', shell, {})).error === 'forbidden');
+  const store = memories.of(P0); await store.ready;
+  let rejected = false; try { await store.remember('Tool text', 'Home city: Lisbon'); } catch { rejected = true; }
+  check('F: tool or page text cannot become a fact', rejected);
+  await I(`dotInternal.memory.save('Home city: Faro', ${JSON.stringify(result.item.id)})`);
+  check('F: memory edits reach the prompt', store.prompt().includes('Faro'));
+  await I(`dotInternal.settings.set('memory', {enabled:false})`);
+  check('F: off removes memory from prompts', store.prompt() === '');
+  await I(`dotInternal.settings.set('memory', {enabled:true})`);
+  await I(`dotInternal.memory.remove(${JSON.stringify(result.item.id)})`);
+  check('F: Undo deletes the saved fact', !store.list().some(m => m.id === result.item.id));
+  for (const ch of ['memory:list', 'resume:open', 'backup:now', 'updates:check']) check('F: incognito refuses ' + ch, incognito.refuse(ch, { incognito: true }).error === 'incognito');
+  const before = tabs.list().tabs.map(t => t.id), a = tabs.create({ url: base + '/?resume-a', activate: false, lazy: true }), b = tabs.create({ url: base + '/?resume-b', activate: false, lazy: true });
+  tabs.group([a, b], { name: 'Resume fixture', color: require('../tab-groups').COLORS[0].hex });
+  resume.of(P0).capture(tabs.sessionSnapshot());
+  const row = resume.of(P0).list().find(r => r.state.tabs.some(t => t.url === base + '/?resume-a'));
+  check('F: resume saves group layout', !!row && row.state.groups?.some(g => g.name === 'Resume fixture'));
+  const open = await invoke('resume:open', shell, {}), rwc = tabs.wcOf(open.id);
+  await until(() => rwc.getURL().includes('/pages/resume.html') && !rwc.isLoading());
+  check('F: resume has an isolated preload', await rwc.executeJavaScript('!!window.dotResume && !window.dotInternal && !window.dotChat'));
+  const listed = await rwc.executeJavaScript('dotResume.list()'); check('F: resume lists only this profile states', listed.ok && listed.items.some(r => r.id === row.id));
+  const history = { entries: [{ url: base + '/?resume-previous', title: 'Previous' }, { url: base + '/?resume-a', title: 'Now' }], index: 1 };
+  const saved = resume.of(P0).get(row.id), index = saved.state.tabs.findIndex(t => t.url === base + '/?resume-a'); saved.state.tabs[index].history = history;
+  const applied = await rwc.executeJavaScript(`dotResume.apply(${JSON.stringify(row.id)}, 'selected', [${index}])`);
+  const restored = tabs.list().tabs.filter(t => t.url === base + '/?resume-a').at(-1);
+  check('F: selected resume opens its saved navigation list', applied.ok && restored && !!await until(() => tabs.wcOf(restored.id).navigationHistory.getAllEntries().some(e => e.url === base + '/?resume-previous')));
+  const crash = tabs.create({ url: base + '/?crash-before' }), cwc = tabs.wcOf(crash);
+  await until(() => !cwc.isLoading() && cwc.getURL().includes('crash-before'));
+  tabs.navigate(crash, base + '/next'); await until(() => !cwc.isLoading() && cwc.getURL().endsWith('/next'));
+  cwc.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 9 });
+  await until(() => require('../tabs').errorOf(cwc.getURL())?.kind === 'crash' && !cwc.isLoading());
+  check('F: crash page keeps earlier history', cwc.navigationHistory.getAllEntries().some(e => e.url.includes('crash-before')));
+  check('F: crashed tab shows Dot Reload page', await cwc.executeJavaScript(`document.getElementById('what').textContent==='This tab crashed' && document.getElementById('retry').textContent==='Reload'`));
+  cwc.emit('unresponsive');
+  await until(() => [...W.prompts.values()].some(p => p.ask.kind === 'hung'));
+  const hung = [...W.prompts.values()].find(p => p.ask.kind === 'hung');
+  check('F: hung tabs default to Wait', hung.ask.safe === 'wait' && hung.ask.choices.some(c => c.id === 'reload'));
+  await invoke('prompt:reply', shell, { id: hung.ask.id, choice: 'wait' });
+  const fs = require('node:fs'), path = require('node:path'), backup = require('../backup'), { dialog } = require('electron');
+  const fixture = path.join(P0.dir, 'f-preview.dotbackup'), originalPick = dialog.showOpenDialog;
+  fs.writeFileSync(fixture, await backup.encrypt({ v: 1, files: [{ name: 'Profiles/' + P0.id + '/settings.json', data: Buffer.from('{"v":1}').toString('base64'), sealed: false }] }, 'fixture backup password'));
+  try {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [fixture] });
+    const preview = await I(`dotInternal.backup.preview('fixture backup password')`);
+    check('F: restore previews replacements before mutation', preview.ok && preview.files[0].action === 'Replace' && !fs.existsSync(path.join(P0.dir, '../../.restore')));
+    check('F: wrong password cannot preview or restore', !(await I(`dotInternal.backup.preview('wrong password')`)).ok);
+  } finally { dialog.showOpenDialog = originalPick; fs.rmSync(fixture, { force: true }); }
+  const about = await I('dotInternal.updates.status()'); check('F: About status contains no token secret', about.ok && typeof about.token === 'boolean');
+  check('F: tests cannot download a real update', !(await I('dotInternal.updates.check()')).ok);
+  check('F: new settings surfaces exist', await I(`['memoryEnabled','backupNow','backupPreview','updateCheck','updateAuto','crashLog'].every(id=>!!document.getElementById(id))`));
+  for (const t of tabs.list().tabs) if (!before.includes(t.id) && t.id !== settings) tabs.close(t.id);
+  if (tabs.has(originalActive)) tabs.activate(originalActive);
+};

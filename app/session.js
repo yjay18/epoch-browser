@@ -1,7 +1,7 @@
 // Session restore: which tabs were open (URL only), which one was active, per space. Main process, no Electron.
 // OWNER: SPACES builder (pass 3); PROFILES-CORE in pass 4.5; SPLIT in pass D1 (the splits key); MODEL in the tab pass (pins,
 // groups, order kept, windows). Contract: ARCHITECTURE.md 13.4, 14.6, 17.3.7, 25.5 and 27.4.
-// Never stores titles, favicons, history, form data or cookies. Pass 4.5: one file per profile folder, keyed by that
+// Phase F adds bounded URL/title navigation lists and local icons; never form data, serialized page state or cookies. Pass 4.5: one file per profile folder, keyed by that
 // profile's space ids (the ids argument; pass 3's four names when omitted).
 const fs = require('node:fs');
 const path = require('node:path');
@@ -9,6 +9,7 @@ const { normalizeInput, isAllowedUrl, isSettingsUrl, HOME_URL, HOME_LABEL } = re
 const { NAMES } = require('./spaces');
 const tabGroups = require('./tab-groups');
 
+const metadata = require('./navigation-state').metadata;
 const FILE = 'session.json';
 const MAX_TABS = 500; // per space (the tab pass: 50 was too few once tabs pile up in pins and groups)
 const MAX_URL = 2048;
@@ -32,14 +33,14 @@ function clean(list, index, kept = false) {
   for (const [k, t] of list.entries()) {
     if (!restorable(t && t.url)) continue;
     const n = normalizeInput(t.url);
-    if (n.ok && !n.internal) out.push({ url: n.home ? HOME_URL : n.url, active: t.active === true, k, pinned: kept && t.pinned === true, group: kept ? t.group : undefined });
+    if (n.ok && !n.internal) out.push({ url: n.home ? HOME_URL : n.url, active: t.active === true, ...metadata(t), k, pinned: kept && t.pinned === true, group: kept ? t.group : undefined });
   }
   const act = out.find(t => t.active); // the first saved active entry, picked before home moves
   const i = out.findIndex(t => t.url === HOME_URL); // a home tab is always present (pass 3: and first)
   if (!kept) out.unshift(i < 0 ? { url: HOME_URL, active: false } : out.splice(i, 1)[0]);
   else if (i < 0) out.unshift({ url: HOME_URL, active: false });
   if (index) out.forEach((t, j) => { if (t.k !== undefined) index.set(t.k, j); });
-  return out.map((t, j) => ({ url: t.url, active: act ? t === act : j === 0, ...(kept ? { pinned: !!t.pinned, group: t.group } : {}) }));
+  return out.map((t, j) => ({ url: t.url, ...metadata(t), active: act ? t === act : j === 0, ...(kept ? { pinned: !!t.pinned, group: t.group } : {}) }));
 }
 
 /** A space's saved groups -> [{name, color, collapsed} | null] by saved index (null = dropped: not an object or a bad colour). */
@@ -65,7 +66,7 @@ function cleanSpace(s) {
   for (const e of ordered) if (e.group != null && !gi.has(e.group)) gi.set(e.group, gi.size);
   const at = new Map(ordered.map((e, j) => [e.id, j]));
   return {
-    list: ordered.map(e => ({ url: base[e.id].url, active: base[e.id].active, ...(e.pinned ? { pinned: true } : {}), ...(e.group != null ? { group: gi.get(e.group) } : {}) })),
+    list: ordered.map(e => ({ url: base[e.id].url, ...metadata(base[e.id]), active: base[e.id].active, ...(e.pinned ? { pinned: true } : {}), ...(e.group != null ? { group: gi.get(e.group) } : {}) })),
     splits: pairs.map(p => ({ a: at.get(p.a), b: at.get(p.b), ratio: p.ratio })),
     groups: [...gi.keys()].map(g => gl[g])
   };
@@ -96,7 +97,7 @@ function keepSpace(list = {}) {
   const at = new Map(kept.map((t, i) => [t.id, i]));
   const known = new Map((Array.isArray(list.groups) ? list.groups : []).map(g => [g.id, g])), gi = new Map();
   for (const t of kept) if (!t.pinned && known.has(t.group) && !gi.has(t.group) && gi.size < tabGroups.MAX_GROUPS) gi.set(t.group, gi.size);
-  const tabs = kept.map(t => ({ url: t.url, active: t.id === list.activeId, ...(t.pinned ? { pinned: true } : {}), ...(!t.pinned && gi.has(t.group) ? { group: gi.get(t.group) } : {}) }));
+  const tabs = kept.map(t => ({ url: t.url, ...metadata(t), active: t.id === list.activeId, ...(t.pinned ? { pinned: true } : {}), ...(!t.pinned && gi.has(t.group) ? { group: gi.get(t.group) } : {}) }));
   const splits = kept.filter(t => t.split && t.split.side === 'left' && at.has(t.split.with))
     .map(t => ({ a: at.get(t.id), b: at.get(t.split.with), ratio: ratioOf(t.split.ratio) }));
   const groups = [...gi.keys()].map(id => { const g = known.get(id); return { name: g.name, color: g.color, collapsed: g.collapsed === true }; });
@@ -187,7 +188,7 @@ function saveAll(dir, { current, spaces = {}, windows = [] }, ids) {
   writePrivate(path.join(dir, FILE), JSON.stringify({ v: 2, ...one(current, spaces), ...(rest.length ? { windows: rest } : {}) }));
 }
 
-module.exports = { load, save, loadAll, saveAll, writePrivate };
+module.exports = { load, save, loadAll, saveAll, writePrivate, keepSpace, cleanSpace };
 
 // `node session.js` (part of `npm run check`): assert-based self-check in a temp dir.
 if (require.main === module) {

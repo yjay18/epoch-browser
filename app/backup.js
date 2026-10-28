@@ -1,0 +1,183 @@
+// Portable local archives. Only Dot-owned stores enter; browser partitions, credentials and symlinks never do.
+'use strict';
+const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
+const { promisify } = require('node:util');
+const { writePrivate, readJson, readSealed } = require('./store');
+const MAX = 192 * 1024 * 1024, WEEK = 7 * 86400000;
+const FILES = new Set(['profile.json', 'settings.json', 'spaces.json', 'session.json', 'resume.json', 'bookmarks.json', 'history.json', 'dashboards.json', 'routines.json', 'memories.bin', 'sidebar.json', 'sidebar-panels.json', 'plugins.json', 'looks.json', 'start-page.json', 'sources.json', 'skill-approvals.json', 'permissions.json', 'zoom.json', 'commands.json', 'routines.json', 'panels.json', 'chats.bin', 'vault.bin', 'autofill.bin']);
+const SEALED = new Set(['memories.bin', 'chats.bin', 'vault.bin', 'autofill.bin']);
+function allowed(name) {
+  if (/^Shared\/plugins\/\.starters-v[1-4]$/.test(name)) return true;
+  if (name === 'profiles.json' || name === 'Shared/settings.json') return true;
+  if (/^Shared\/plugins\/[a-z0-9][a-z0-9._/-]*$/i.test(name) && !name.split('/').some(s => s === '..' || s === '.' || s === '.unpacked.json')) return true;
+  const m = /^Profiles\/(default|[a-z0-9]{8})\/(.+)$/.exec(name);
+  return !!m && (FILES.has(m[2]) || /^plugin-versions\/[a-z0-9-]+\.json$/.test(m[2]));
+}
+function safePath(root, name) {
+  if (!allowed(name) || path.isAbsolute(name) || name.includes('\\') || name.split('/').some(s => !s || s === '..' || s === '.')) throw new Error('Invalid archive path');
+  let at = root;
+  if (fs.lstatSync(root).isSymbolicLink()) throw new Error('Linked backup root');
+  for (const part of name.split('/')) { at = path.join(at, part); try { if (fs.lstatSync(at).isSymbolicLink()) throw new Error('Linked archive path'); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
+  return at;
+}
+async function key(password, salt) {
+  if (typeof password !== 'string' || password.length < 10 || password.length > 1024) throw new Error('Use a password of 10–1024 characters');
+  return promisify(crypto.scrypt)(password, salt, 32, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+}
+async function encrypt(data, password) {
+  validate(data);
+  const salt = crypto.randomBytes(16), iv = crypto.randomBytes(12), k = await key(password, salt);
+  try { const cipher = crypto.createCipheriv('aes-256-gcm', k, iv); cipher.setAAD(Buffer.from('Dot backup v1'));
+    const body = Buffer.concat([cipher.update(JSON.stringify(data)), cipher.final()]);
+    return JSON.stringify({ v: 1, salt: salt.toString('base64'), iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), body: body.toString('base64') });
+  } finally { k.fill(0); }
+}
+async function decrypt(raw, password) {
+  if (Buffer.byteLength(raw) > MAX * 2) throw new Error('Archive is too large');
+  const a = JSON.parse(raw);
+  if (a.v !== 1 || ['salt', 'iv', 'tag', 'body'].some(k => typeof a[k] !== 'string') || Buffer.from(a.salt, 'base64').length !== 16 || Buffer.from(a.iv, 'base64').length !== 12 || Buffer.from(a.tag, 'base64').length !== 16) throw new Error('Invalid archive');
+  const k = await key(password, Buffer.from(a.salt, 'base64'));
+  try { const cipher = crypto.createDecipheriv('aes-256-gcm', k, Buffer.from(a.iv, 'base64')); cipher.setAAD(Buffer.from('Dot backup v1')); cipher.setAuthTag(Buffer.from(a.tag, 'base64'));
+    return validate(JSON.parse(Buffer.concat([cipher.update(Buffer.from(a.body, 'base64')), cipher.final()]).toString()));
+  } finally { k.fill(0); }
+}
+function validate(data) {
+  if (data?.v !== 1 || !Array.isArray(data.files) || data.files.length > 20000) throw new Error('Invalid archive');
+  const seen = new Set(); let size = 0;
+  for (const f of data.files) {
+    if (typeof f?.name !== 'string' || !allowed(f.name) || seen.has(f.name) || typeof f.data !== 'string' || f.sealed !== SEALED.has(path.basename(f.name))) throw new Error('Invalid archive entry');
+    seen.add(f.name); size += Buffer.byteLength(f.data, 'base64'); if (size > MAX) throw new Error('Archive is too large');
+  }
+  return data;
+}
+async function collect(root, safe, secrets = false) {
+  const files = []; let size = 0;
+  async function walk(dir, prefix = '') {
+    for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
+      const name = prefix + d.name;
+      if (d.isSymbolicLink()) { if (allowed(name)) throw new Error('Linked store cannot be backed up'); continue; }
+      if (d.isDirectory()) {
+        const link = /^Shared\/plugins\/[a-z0-9-]+$/.test(name) && readJson(path.join(dir, d.name, '.unpacked.json'), 8192);
+        if (link?.path) {
+          const snapshot = require('./plugin-format').snapshot(link.path);
+          for (const [entry, data] of Object.entries({ 'dot-plugin.json': Buffer.from(JSON.stringify(snapshot.manifest)).toString('base64'), ...snapshot.files })) { const fileName = name + '/' + entry; if (!allowed(fileName)) throw new Error('Unsupported plugin path'); size += Buffer.byteLength(data, 'base64'); if (size > MAX) throw new Error('Backup exceeds 192 MB'); files.push({ name: fileName, data, sealed: false }); }
+          continue;
+        }
+        if (['Profiles', 'Shared', 'Shared/plugins'].includes(name) || /^Profiles\/(default|[a-z0-9]{8})(\/plugin-versions)?$/.test(name) || name.startsWith('Shared/plugins/')) await walk(path.join(dir, d.name), name + '/'); continue; }
+      if (!allowed(name) || (!secrets && ['vault.bin', 'autofill.bin'].includes(d.name))) continue;
+      const file = safePath(root, name); if (fs.statSync(file).size > MAX - size) throw new Error('Backup exceeds 192 MB');
+      let buf = fs.readFileSync(file), sealed = SEALED.has(d.name);
+      if (sealed) buf = Buffer.from((await safe.decryptStringAsync(buf)).result);
+      size += buf.length; if (size > MAX) throw new Error('Backup exceeds 192 MB');
+      files.push({ name, data: buf.toString('base64'), sealed });
+    }
+  }
+  await walk(root); return { v: 1, at: Date.now(), files };
+}
+async function writeArchive(root, folder, password, safe, secrets, prefix = 'Dot-backup-') {
+  const archive = await encrypt(await collect(root, safe, secrets), password);
+  const file = path.join(folder, prefix + Date.now() + '-' + crypto.randomBytes(3).toString('hex') + '.dotbackup'); writePrivate(file, archive); return file;
+}
+// Restoration is applied before stores open on the next launch; an interrupted transaction rolls back first.
+function applyPending(root) {
+  const dir = path.join(root, '.restore'), manifest = path.join(dir, 'manifest.json');
+  try { fs.rmSync(dir + '.done', { recursive: true, force: true }); } catch {}
+  if (!fs.existsSync(manifest)) { if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true }); return; }
+  const tx = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  if (!Array.isArray(tx.names) || tx.names.some(n => !allowed(n))) throw new Error('Invalid restore transaction');
+  if (tx.applying) {
+    for (let i = tx.names.length - 1; i >= 0; i--) {
+      const name = tx.names[i], dest = safePath(root, name), old = path.join(dir, 'old', name);
+      if (fs.existsSync(old)) writePrivate(dest, fs.readFileSync(old)); // retain old until every rollback write has finished
+      else if (!fs.existsSync(path.join(dir, 'new', name))) fs.rmSync(dest, { force: true });
+    }
+    fs.rmSync(dir, { recursive: true }); return { rolledBack: true };
+  }
+  writePrivate(manifest, JSON.stringify({ ...tx, applying: true }));
+  try {
+    for (const name of tx.names) {
+      const dest = safePath(root, name), old = path.join(dir, 'old', name); fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
+      if (fs.existsSync(dest)) { fs.mkdirSync(path.dirname(old), { recursive: true, mode: 0o700 }); fs.renameSync(dest, old); }
+      fs.renameSync(path.join(dir, 'new', name), dest);
+    }
+    // Rename the transaction out of the recovery path before removing old files.
+    fs.renameSync(dir, dir + '.done');
+  } catch (e) { return applyPending(root); }
+  try { fs.rmSync(dir + '.done', { recursive: true }); } catch {}
+  return { restored: true };
+}
+async function stage(root, data, safe) {
+  validate(data); const dir = path.join(root, '.restore');
+  if (fs.existsSync(dir)) throw new Error('A restore is already waiting');
+  fs.mkdirSync(dir, { mode: 0o700 });
+  try {
+    for (const f of data.files) {
+      const current = safePath(root, f.name); if (fs.existsSync(current) && !fs.lstatSync(current).isFile()) throw new Error('Archive destination is not a file');
+      const dest = path.join(dir, 'new', f.name); fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
+      const bytes = Buffer.from(f.data, 'base64'); writePrivate(dest, f.sealed ? await safe.encryptStringAsync(bytes.toString()) : bytes);
+    }
+    writePrivate(path.join(dir, 'manifest.json'), JSON.stringify({ names: data.files.map(f => f.name) }));
+  } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; }
+}
+const html = items => '<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>Bookmarks</TITLE>\n<DL><p>\n' + items.map(b => `<DT><A HREF="${esc(b.url)}">${esc(b.title || b.url)}</A>`).join('\n') + '\n</DL><p>\n';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const csv = items => 'URL,Title,Space,Last visit,Visits\r\n' + items.map(b => [b.url, b.title, b.space, b.last, b.count].map(v => '"' + String(v ?? '').replace(/^[\s\x00-\x1f]*[=+@-]/, "'$&").replace(/"/g, '""') + '"').join(',')).join('\r\n');
+function register(ctx) {
+  const root = ctx.root, safe = () => require('electron').safeStorage, pending = new Map(); let busy = false;
+  const configFile = P => path.join(P.dir, 'backup.bin');
+  async function config(P) { const r = await readSealed(configFile(P), safe(), 16384); if (r.state === 'locked') throw new Error('Backup password is locked'); return r.state === 'ok' && r.data && typeof r.data === 'object' && !Array.isArray(r.data) ? r.data : {}; }
+  async function exclusive(fn) { if (busy) throw new Error('Backup is busy'); busy = true; try { return await fn(); } finally { busy = false; } }
+  async function flush() {
+    if (require('./profiles').list().some(P => !require('./profiles').isUnlocked(P))) throw new Error('Unlock all profiles first');
+    if (require('./profiles').list().some(P => require('./takeover').list(P).length)) throw new Error('Finish agent work first');
+    ctx.saveSessions?.();
+    for (const P of require('./profiles').list()) for (const name of ['history', 'bookmarks', 'chat-store', 'memories']) { const mod = require('./' + name); if (mod.of.has(P.id)) await mod.of(P).flush?.(); }
+  }
+  const pick = async (pc, opts) => { const { dialog } = require('electron'); return pc.win() ? dialog.showOpenDialog(pc.win(), opts) : dialog.showOpenDialog(opts); };
+  ctx.handle('backup:status', async (_, { profile }) => { const c = await config(profile); return { ok: true, folder: c.folder || '', weekly: !!c.weekly, last: c.last || null }; }, 'settings');
+  ctx.handle('backup:folder', async (_, { profile, ctx: pc }) => { const r = await pick(pc, { properties: ['openDirectory', 'createDirectory'] }); if (r.canceled) return { ok: false, error: 'cancelled' }; const c = await config(profile); c.folder = r.filePaths[0]; writePrivate(configFile(profile), await safe().encryptStringAsync(JSON.stringify(c))); return { ok: true, folder: c.folder }; }, 'settings');
+  ctx.handle('backup:weekly', async ({ enabled }, { profile }) => { const c = await config(profile); if (typeof enabled !== 'boolean' || enabled && !c.password) throw new Error('Save a backup password first'); c.weekly = enabled; if (!enabled) delete c.password; writePrivate(configFile(profile), await safe().encryptStringAsync(JSON.stringify(c))); return { ok: true }; }, 'settings');
+  ctx.handle('backup:now', ({ password, secrets, weekly }, { profile }) => exclusive(async () => {
+    await flush(); const c = await config(profile); if (!c.folder) throw new Error('Choose a backup folder');
+    const file = await writeArchive(root, c.folder, password, safe(), secrets === true);
+    writePrivate(configFile(profile), await safe().encryptStringAsync(JSON.stringify({ folder: c.folder, ...(weekly === true ? { password } : {}), secrets: secrets === true, weekly: weekly === true, last: Date.now() })));
+    return { ok: true, file };
+  }), 'settings');
+  ctx.handle('backup:preview', ({ password }, { profile, ctx: pc }) => exclusive(async () => {
+    pending.delete(profile.id);
+    const r = await pick(pc, { properties: ['openFile'], filters: [{ name: 'Dot backup', extensions: ['dotbackup'] }] }); if (r.canceled) return { ok: false, error: 'cancelled' };
+    if (fs.statSync(r.filePaths[0]).size > MAX * 2) throw new Error('Archive is too large');
+    const data = await decrypt(fs.readFileSync(r.filePaths[0], 'utf8'), password), id = crypto.randomBytes(16).toString('hex');
+    pending.set(profile.id, { id, data, password, at: Date.now() });
+    setTimeout(() => { if (pending.get(profile.id)?.id === id) pending.delete(profile.id); }, 10 * 60000).unref();
+    return { ok: true, id, files: data.files.map(f => ({ name: f.name, action: fs.existsSync(safePath(root, f.name)) ? 'Replace' : 'Add' })) };
+  }), 'settings');
+  ctx.handle('backup:restore', ({ id }, { profile }) => exclusive(async () => {
+    const p = pending.get(profile.id); if (!p || p.id !== id || Date.now() - p.at > 10 * 60000) throw new Error('Preview the archive again');
+    await flush(); const c = await config(profile); if (!c.folder) throw new Error('Choose a safety backup folder first');
+    const safety = await writeArchive(root, c.folder, p.password, safe(), true, 'Dot-safety-');
+    await stage(root, p.data, safe()); pending.delete(profile.id);
+    if (!ctx.isTest) { ctx.app.relaunch(); ctx.app.quit(); }
+    return { ok: true, safety };
+  }), 'settings');
+  ctx.handle('backup:export', async ({ kind }, { profile, ctx: pc }) => {
+    if (!['bookmarks', 'history'].includes(kind)) throw new Error('Choose bookmarks or history');
+    await flush(); const r = await require('electron').dialog.showSaveDialog(pc.win(), { defaultPath: kind + (kind === 'bookmarks' ? '.html' : '.csv') }); if (r.canceled) return { ok: false, error: 'cancelled' };
+    const data = readJson(path.join(profile.dir, kind + '.json'), MAX), items = data?.items || data?.entries || [];
+    writePrivate(r.filePath, kind === 'bookmarks' ? html(items) : csv(items)); return { ok: true };
+  }, 'settings');
+  if (!ctx.isTest) {
+    const weekly = () => exclusive(async () => {
+      for (const P of require('./profiles').list()) {
+        if (!require('./profiles').isUnlocked(P)) continue;
+        const c = await config(P); if (!c.weekly || !c.password || !c.folder || Date.now() - (c.last || 0) < WEEK) continue;
+        await flush(); await writeArchive(root, c.folder, c.password, safe(), c.secrets, 'Dot-weekly-');
+        c.last = Date.now(); writePrivate(configFile(P), await safe().encryptStringAsync(JSON.stringify(c)));
+        fs.readdirSync(c.folder).filter(n => /^Dot-weekly-\d+-[a-f0-9]+\.dotbackup$/.test(n)).sort().reverse().slice(4).forEach(n => fs.rmSync(path.join(c.folder, n)));
+      }
+    }).catch(() => {});
+    const timer = setInterval(weekly, 3600000); timer.unref(); setTimeout(weekly, 20000).unref();
+  }
+}
+module.exports = { encrypt, decrypt, collect, stage, applyPending, validate, allowed, safePath, html, csv, register, MAX };
+if (require.main === module) require('./test/phase-f').backup().catch(e => { console.error(e); process.exitCode = 1; });

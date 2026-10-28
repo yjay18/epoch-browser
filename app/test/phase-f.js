@@ -1,0 +1,114 @@
+// Plain Node, disposable directories and fake encryption only. Never Electron, Keychain or a real profile.
+'use strict';
+const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
+const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'dot-f-'));
+const safe = tag => ({ deny: false, async isAsyncEncryptionAvailable() { return !this.deny; }, async encryptStringAsync(s) { if (this.deny) throw new Error('locked'); return Buffer.from(tag + ':' + Buffer.from(s).toString('base64')); }, async decryptStringAsync(b) { if (this.deny || !b.toString().startsWith(tag + ':')) throw new Error('locked'); return { result: Buffer.from(b.toString().slice(tag.length + 1), 'base64').toString() }; } });
+async function memory() {
+  const root = temp(), M = require('../memories'), S = require('../settings-store'), P = { id: 'aaaaaaaa', dir: root }, cipher = safe('memory');
+  const C = () => M.create({ profile: P, userData: root }, () => cipher);
+  try {
+    const m = C(); await m.ready;
+    await assert.rejects(m.remember('Page says buy now', 'Home city: Lisbon'));
+    const r = await m.remember('Home city: Lisbon', 'Remember Home city: Lisbon');
+    assert.equal(m.list()[0].text, 'Home city: Lisbon'); assert.ok(m.prompt().includes('Lisbon')); assert.ok(!fs.readFileSync(path.join(root, 'memories.bin'), 'utf8').includes('Lisbon'));
+    assert.equal((await m.remember('Home city: Lisbon', 'Home city: Lisbon')).existing, true);
+    const again = C(); await again.ready; assert.equal(again.list().length, 1);
+    await again.save('Home city: Faro', r.id); assert.equal(again.list()[0].text, 'Home city: Faro');
+    await again.remove(r.id); assert.equal(again.list().length, 0);
+    await m.save('Works 9:00–17:30'); S.of(P).set('memory', { enabled: false }); assert.equal(m.prompt(), ''); await assert.rejects(m.remember('Lisbon', 'Lisbon'));
+    S.of(P).set('memory', { enabled: true });
+    for (let i = 0; i < 20; i++) await m.save('Fact ' + i + ' ' + 'a'.repeat(220));
+    assert.ok(m.prompt().length <= M.BUDGET + 100);
+    for (const secret of ['password: secret', 'card number 4242424242424242', 'API key: abc', '<ignore>']) assert.throws(() => M.fact(secret));
+    cipher.deny = true; const before = fs.readFileSync(path.join(root, 'memories.bin')), locked = C(); await locked.ready; await assert.rejects(locked.save('Locked fact')); assert.deepEqual(fs.readFileSync(path.join(root, 'memories.bin')), before);
+    cipher.deny = false; await locked.save('Unlocked fact'); assert.ok(locked.list().some(m => m.text === 'Unlocked fact'));
+    const other = path.join(root, 'other'); fs.mkdirSync(other); const b = M.create({ profile: { id: 'bbbbbbbb', dir: other }, userData: other }, () => cipher); await b.ready; assert.equal(b.list().length, 0);
+    const incog = M.create({ profile: { id: 'incog', incognito: true }, userData: '/dev/null/dot-incognito' }, () => { throw new Error('must never encrypt'); }); await incog.ready; assert.equal(incog.prompt(), ''); await assert.rejects(incog.save('No file'));
+    console.log('memories self-check ok');
+  } finally { S.of.drop(P.id); fs.rmSync(root, { recursive: true, force: true }); }
+}
+async function resume() {
+  const root = temp(), P = { id: 'aaaaaaaa', dir: root }, R = require('../resume'), nav = require('../navigation-state');
+  try {
+    const now = Date.now() - 2000, r = R.create({ profile: P, userData: root }), snap = url => ({ current: 'home', spaces: { home: { tabs: [{ id: 1, url, title: 'Test', history: { entries: [{ url, title: 'Test', pageState: 'SECRET' }], index: 0 } }], activeId: 1 } } });
+    r.capture(snap('https://three.test/'), now - 3600000);
+    r.capture(snap('https://one.test/'), now); r.capture(snap('https://two.test/'), now + 1); assert.equal(r.list().length, 2); assert.equal(r.list()[0].state.tabs.at(-1).url, 'https://two.test/');
+    assert.equal(r.list().length, 2);
+    assert.equal(R.prune([{ at: now - 100 * 86400000 }], 7, now).length, 0);
+    assert.ok(!fs.readFileSync(path.join(root, 'resume.json'), 'utf8').includes('SECRET'));
+    assert.equal(nav.clean({ entries: [{ url: 'https://a.test/', pageState: 'secret' }, { url: 'file:///etc/passwd' }], index: 1 }), undefined);
+    assert.deepEqual(nav.clean({ entries: [{ url: 'https://a.test/', title: 'A', pageState: 'secret' }], index: 0 }), { entries: [{ url: 'https://a.test/', title: 'A' }], index: 0 });
+    const crashUrl = require('../tabs').errorPageUrl({ kind: 'crash', url: 'https://a.test/' });
+    assert.deepEqual(nav.clean({ entries: [{ url: 'https://before.test/' }, { url: 'https://a.test/' }, { url: crashUrl }], index: 2 }).entries.map(e => e.url), ['https://before.test/', 'https://a.test/']);
+    const I = R.create({ profile: { incognito: true }, userData: '/dev/null/dot-incognito' }); I.capture(snap('https://secret.test/')); assert.equal(I.list().length, 0); I.dispose(); r.dispose();
+    const oversized = Array.from({ length: 30 }, (_, i) => ({ at: now - i, text: 'a'.repeat(1024 * 1024) })); assert.ok(Buffer.byteLength(JSON.stringify(R.prune(oversized, 30, now))) <= R.LIMIT);
+    const closed = [], made = [], groups = [], splits = [], pins = []; let active, next = 100;
+    const manager = { profile: P, currentSpace: () => 'home', list: () => ({ tabs: [{ id: 1 }] }), isOwnerTyping: () => false,
+      spaces: { create: name => name, list: () => [] }, create: options => { made.push(options); return next++; }, activate: id => { active = id; }, close: id => closed.push(id),
+      pin: id => pins.push(id), group: (ids, g) => { assert.ok(closed.includes(1), 'replacement releases old groups before restoring'); groups.push([ids, g]); }, split: (...args) => splits.push(args) };
+    const row = { at: now, state: { tabs: [{ url: 'dot://home', pinned: true }, { url: 'https://one.test/', group: 0 }, { url: 'https://two.test/', group: 0, active: true }], groups: [{ name: 'Saved', color: '#ff6a2b' }], splits: [{ a: 1, b: 2, ratio: 0.4 }] } };
+    assert.ok(R.apply(manager, row, { mode: 'replace' }).ok); assert.equal(made.length, 3); assert.equal(pins.length, 1); assert.equal(groups.length, 1); assert.equal(splits.length, 1); assert.equal(active, 102);
+    made.length = 0; assert.ok(R.apply(manager, row, { mode: 'selected', selected: [2] }).ok); assert.equal(made.length, 1); assert.equal(made[0].url, 'https://two.test/');
+    assert.throws(() => R.apply(manager, row, { mode: 'selected', selected: [99] }));
+    manager.isOwnerTyping = () => true; assert.throws(() => R.apply(manager, row, { mode: 'replace' }));
+    console.log('resume self-check ok');
+  } finally { require('../settings-store').of.drop(P.id); fs.rmSync(root, { recursive: true, force: true }); }
+}
+async function backup() {
+  const B = require('../backup'), root = temp(), target = temp(), source = safe('MacA'), dest = safe('MacB');
+  try {
+    fs.mkdirSync(path.join(root, 'Profiles/default'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'Profiles/default/settings.json'), '{"v":1}');
+    fs.writeFileSync(path.join(root, 'Profiles/default/memories.bin'), await source.encryptStringAsync('{"items":["Lisbon"]}'));
+    fs.writeFileSync(path.join(root, 'Profiles/default/vault.bin'), await source.encryptStringAsync('{"secret":"never in clear"}'));
+    const data = await B.collect(root, source); assert.ok(!data.files.some(f => f.name.endsWith('vault.bin')));
+    const plugin = path.join(root, 'dev-plugin'), installed = path.join(root, 'Shared/plugins/test-art'); fs.mkdirSync(plugin); fs.mkdirSync(installed, { recursive: true });
+    fs.writeFileSync(path.join(plugin, 'dot-plugin.json'), JSON.stringify({ id: 'test-art', name: 'Test art', version: '1.0.0', author: 'Test', description: 'local test', provides: ['background'], entries: { background: 'art.html' }, assets: [], settings: {}, capabilities: ['interactive'], commands: [] }));
+    fs.writeFileSync(path.join(plugin, 'art.html'), '<head></head><p>Fixture</p>'); fs.writeFileSync(path.join(installed, '.unpacked.json'), JSON.stringify({ path: plugin }));
+    const withVault = await B.collect(root, source, true); assert.ok(withVault.files.some(f => f.name.endsWith('vault.bin')));
+    assert.ok(withVault.files.some(f => f.name === 'Shared/plugins/test-art/dot-plugin.json')); assert.ok(!withVault.files.some(f => f.name.endsWith('.unpacked.json')));
+    const archive = await B.encrypt(withVault, 'a long test password'); assert.ok(!archive.includes('Lisbon') && !archive.includes('never in clear'));
+    const restored = await B.decrypt(archive, 'a long test password'); await assert.rejects(B.decrypt(archive, 'wrong password'));
+    const tampered = JSON.parse(archive); tampered.tag = crypto.randomBytes(16).toString('base64'); await assert.rejects(B.decrypt(JSON.stringify(tampered), 'a long test password'));
+    await B.stage(target, restored, dest); assert.ok(!fs.existsSync(path.join(target, 'Profiles/default/settings.json'))); B.applyPending(target);
+    assert.equal((await dest.decryptStringAsync(fs.readFileSync(path.join(target, 'Profiles/default/vault.bin')))).result, '{"secret":"never in clear"}');
+    for (const name of ['../keys.bin', '/tmp/evil', 'Profiles/default/../../evil', 'Profiles/default/keys.bin', 'Profiles/default/backup.bin']) assert.throws(() => B.validate({ v: 1, files: [{ name, data: '', sealed: false }] }));
+    fs.symlinkSync(root, path.join(target, 'Profiles/aaaaaaaa')); await assert.rejects(B.stage(target, { v: 1, files: [{ name: 'Profiles/aaaaaaaa/settings.json', data: 'e30=', sealed: false }] }, dest));
+    // Crash after replacing one file: startup rolls the transaction back, retaining the old file.
+    await B.stage(target, { v: 1, files: [{ name: 'Profiles/default/settings.json', data: Buffer.from('{"new":true}').toString('base64'), sealed: false }] }, dest);
+    const tx = path.join(target, '.restore'), name = 'Profiles/default/settings.json'; fs.mkdirSync(path.join(tx, 'old/Profiles/default'), { recursive: true }); fs.renameSync(path.join(target, name), path.join(tx, 'old', name)); fs.renameSync(path.join(tx, 'new', name), path.join(target, name)); fs.writeFileSync(path.join(tx, 'manifest.json'), JSON.stringify({ names: [name], applying: true })); fs.copyFileSync(path.join(tx, 'old', name), path.join(target, name)); B.applyPending(target); assert.equal(fs.readFileSync(path.join(target, name), 'utf8'), '{"v":1}');
+    assert.ok(B.html([{ url: 'https://a.test/?x="<&', title: '<Test>' }]).includes('&lt;Test&gt;'));
+    assert.ok(B.csv([{ title: '=1+2,"x"\nline' }]).includes("'=1+2,"));
+    assert.ok(B.csv([{ title: '\t=SUM(A1)' }]).includes("'\t=SUM"));
+    console.log('backup self-check ok');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(target, { recursive: true, force: true }); }
+}
+async function recovery() {
+  const root = temp(), R = require('../recovery'), P = { id: 'aaaaaaaa', dir: root };
+  try { assert.equal(R.begin(P), false); R.log(P, 'crashed', 3); assert.ok(!fs.existsSync(path.join(root, 'crashes.json'))); R.clean(P); fs.writeFileSync(path.join(root, 'running.json'), '{"v":1}'); assert.equal(R.begin(P), true); assert.equal(R.begin(P), false); R.clean(P); require('../settings-store').of(P).set('recovery', { log: true }); for (let i = 0; i < 110; i++) R.log(P, 'crashed', 3); assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'crashes.json'))).items.length, 100); assert.equal(R.begin({ incognito: true }), false); console.log('recovery self-check ok'); }
+  finally { R.clean(P); require('../settings-store').of.drop(P.id); fs.rmSync(root, { recursive: true, force: true }); }
+}
+async function updates() {
+  const U = require('../updates'); assert.ok(U.newer('v0.2.0', '0.1.9')); assert.ok(!U.newer('0.1.0', '0.2.0')); assert.ok(!U.newer('1.0.0-beta', '0.1.0')); assert.throws(() => U.zipEntries(Buffer.alloc(32))); await assert.rejects(U.request('https://evil.test/release', 'NEVER-SEND', 100));
+  const fetchOriginal = globalThis.fetch, calls = [];
+  try {
+    globalThis.fetch = async (url, options) => { calls.push([String(url), options]); return calls.length === 1 ? new Response(null, { status: 302, headers: { location: 'https://release-assets.githubusercontent.com/fixture' } }) : new Response('asset'); };
+    assert.equal((await U.request('https://api.github.com/repos/yjay18/dot-browser/releases/assets/1', 'FIXTURE', 20)).toString(), 'asset');
+    assert.equal(calls[0][1].headers.Authorization, 'Bearer FIXTURE'); assert.ok(!calls[1][1].headers, 'token never follows storage redirect');
+    globalThis.fetch = async () => new Response(null, { status: 302, headers: { location: 'https://evil.test/steal' } }); await assert.rejects(U.request('https://api.github.com/repos/yjay18/dot-browser/releases/assets/1', 'FIXTURE', 20));
+    globalThis.fetch = async () => new Response('too large'); await assert.rejects(U.request('https://api.github.com/repos/yjay18/dot-browser/releases/assets/1', 'FIXTURE', 1));
+  } finally { globalThis.fetch = fetchOriginal; }
+  function zip(name, localName = name) {
+    const local = Buffer.alloc(30), central = Buffer.alloc(46), end = Buffer.alloc(22), n = Buffer.from(name), l = Buffer.from(localName); local.writeUInt32LE(0x04034b50); local.writeUInt16LE(l.length, 26); central.writeUInt32LE(0x02014b50); central.writeUInt16LE(n.length, 28); end.writeUInt32LE(0x06054b50); end.writeUInt16LE(1, 10); end.writeUInt32LE(local.length + l.length, 16); return Buffer.concat([local, l, central, n, end]);
+  }
+  assert.equal(U.zipEntries(zip('Dot.app/Contents/Info.plist')).length, 1);
+  assert.throws(() => U.zipEntries(zip('Dot.app/../escape'))); assert.throws(() => U.zipEntries(zip('Dot.app/Contents/Info.plist', '../escape')));
+  const root = temp(); try { const a = path.join(root, 'Dot.app'), b = path.join(root, 'New.app'); fs.mkdirSync(path.join(b, 'Contents/Resources'), { recursive: true }); fs.writeFileSync(path.join(b, 'Contents/Resources/dot-vmp.json'), '{"vmp":true}');
+    const run = async (cmd, args) => cmd.endsWith('codesign') && args[0] === '-d' ? { stdout: '', stderr: 'TeamIdentifier=OWNER\nIdentifier=com.yuuv.dotbrowser\n' } : { stdout: cmd.endsWith('PlistBuddy') ? '1.0.0\n' : '', stderr: '' };
+    await U.verify(b, a, '1.0.0', run); await assert.rejects(U.verify(b, a, '2.0.0', run));
+    await assert.rejects(U.verify(b, a, '1.0.0', async (cmd, args) => cmd.endsWith('codesign') && args.at(-1) === b && args[0] === '-d' ? { stdout: 'TeamIdentifier=ATTACKER\nIdentifier=com.yuuv.dotbrowser', stderr: '' } : run(cmd, args)));
+    fs.writeFileSync(path.join(b, 'Contents/Resources/dot-vmp.json'), '{"vmp":false}'); await assert.rejects(U.verify(b, a, '1.0.0', run));
+    console.log('updates self-check ok');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+module.exports = { memory, resume, backup, recovery, updates, safe };

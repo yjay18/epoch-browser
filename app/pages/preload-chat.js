@@ -17,6 +17,7 @@ if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathna
     },
     setLab:(chatId,on)=>call('chat:lab',{chatId,on}),lab:()=>call('lab:open',{}),prompts:()=>call('prompt:list',{}),reply:(id,choice)=>call('prompt:reply',{id,choice}),
     stop: chatId => call('chat:stop', { chatId: s(chatId) }),
+    undoMemory: id => call('memory:delete', { id: s(id) }),
     list: query => call('chat:list', { query: s(query) }),
     history: () => call('chat:history', {}),
     get: id => call('chat:get', { id: s(id) }),

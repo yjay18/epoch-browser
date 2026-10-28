@@ -8,6 +8,7 @@
 <title>Settings</title>
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="settings.css">
+<link rel="stylesheet" href="phase-f.css">
 </head>
 <body>
 <main id="settings">
@@ -450,10 +451,36 @@
       <p class="status" id="st-extensions" aria-live="polite"></p>
     </div>
   </section>
+  <section id="s-memory" aria-labelledby="h-memory">
+    <h2 id="h-memory"><span class="n">24</span>Memory</h2><div class="body">
+      <label><input id="memoryEnabled" type="checkbox" role="switch"> Remember facts from chat</label>
+      <ul id="memoryItems" class="rows"></ul>
+      <form id="memoryAdd" class="inline"><input id="memoryText" class="field" maxlength="240" placeholder="Add a fact" aria-label="New memory"><button class="btn" type="submit">Add</button></form>
+      <p id="memoryStatus" class="status" role="status"></p>
+      <h3>Session history</h3><label for="resumeDays">Keep past sessions</label><select id="resumeDays" class="field"><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option></select>
+      <label><input id="crashLog" type="checkbox" role="switch"> Keep a local crash log</label>
+    </div>
+  </section>
+  <section id="s-backup" aria-labelledby="h-backup">
+    <h2 id="h-backup"><span class="n">25</span>Backup</h2><div class="body">
+      <div class="inline"><button id="backupFolder" class="btn" type="button">Choose folder</button><span id="backupPath" class="sub mono"></span></div>
+      <div class="phase-f-grid"><label><input id="backupSecrets" type="checkbox"> Include passwords and autofill</label><label><input id="backupWeekly" type="checkbox"> Back up weekly · keep last 4</label></div>
+      <label for="backupPassword">Archive password</label><input id="backupPassword" class="field" type="password" autocomplete="new-password" minlength="10" maxlength="1024">
+      <div class="actions"><button id="backupNow" class="btn" type="button">Back up now</button><button id="backupPreview" class="btn quiet" type="button">Restore…</button></div>
+      <pre id="backupChanges" class="backup-preview" hidden></pre><button id="backupRestore" class="btn danger" type="button" hidden>Restore and restart</button>
+      <div class="actions"><button id="exportBookmarks" class="btn quiet" type="button">Export bookmarks</button><button id="exportHistory" class="btn quiet" type="button">Export history</button></div>
+      <p id="backupStatus" class="status" role="status"></p>
+    </div>
+  </section>
   <section id="s-about" aria-labelledby="h-about">
-    <h2 id="h-about"><span class="n">24</span>About</h2>
+    <h2 id="h-about"><span class="n">26</span>About</h2>
     <div class="body">
       <dl id="about" class="about mono"></dl>
+    </div>
+  <div class="body">
+      <label><input id="updateAuto" type="checkbox" role="switch"> Check and download updates daily</label>
+      <label for="updateToken">GitHub read-only release token</label><div class="inline"><input id="updateToken" class="field" type="password" autocomplete="off" maxlength="512"><button id="updateTokenSave" class="btn" type="button">Save token</button><button id="updateTokenClear" class="btn quiet" type="button">Remove token</button></div>
+      <div class="actions"><button id="updateCheck" class="btn" type="button">Check for updates</button><button id="updateInstall" class="btn" type="button" hidden>Install and restart</button></div><p id="updateStatus" class="status" role="status"></p>
     </div>
   </section>
 </main>
@@ -463,5 +490,6 @@
 <script src="plugins-settings.js"></script><script src="skills-settings.js"></script>
 <script src="widgets-settings.js"></script>
 <script src="extensions-settings.js"></script>
+<script src="phase-f-settings.js"></script>
 </body>
 </html>

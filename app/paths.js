@@ -11,6 +11,8 @@ const PAGES_DIR = path.join(APP_DIR, 'pages');              // internal pages: s
 module.exports = {
   PACKAGED, APP_DIR, SITE_DIR, PAGES_DIR,
   HOME_FILE: path.join(SITE_DIR, 'road.html'),
+  RESUME_FILE: path.join(PAGES_DIR, 'resume.html'),
+  PRELOAD_RESUME: path.join(PAGES_DIR, 'preload-resume.js'),
   SETTINGS_FILE: path.join(PAGES_DIR, 'settings.html'),
   LAB_FILE: path.join(PAGES_DIR,'lab.html'),
   PRELOAD_LAB: path.join(PAGES_DIR,'preload-lab.js'),
