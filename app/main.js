@@ -333,6 +333,7 @@ function closeWindow(W) {
   const P = W.profile;
   sidebar.dispose(W);
   ghost.panelClosed(W.tabs);
+  require('./page-selection').closeWindow(W);
   allW.delete(W);
   const rest = windowsOf(P).filter(x => x.tabs);
   if (windows.get(P.id) === W) { if (rest.length) setCurrent(rest[rest.length - 1]); else windows.delete(P.id); }
@@ -1123,7 +1124,7 @@ app.whenReady().then(async () => {
   registerIpc();
   // Every module registers before the first window: session hooks must exist before the first space session.
   for (const m of [spaces, permissions, downloads, safeBrowsing, blocker, history, navExtras, privacy, agent, settings,
-    providers, usage, chatStore, ghost, vault, autofill, require('./trusted-signin'), require('./passkeys'), require('./twofactor'), onepassword, bookmarks, agentsRegistry, importers, mcpServer,
+    providers, usage, chatStore, ghost, require('./page-selection'), require('./replays'), vault, autofill, require('./trusted-signin'), require('./passkeys'), require('./twofactor'), onepassword, bookmarks, agentsRegistry, importers, mcpServer,
     takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info'),
     incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), sidebar, limiter]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)

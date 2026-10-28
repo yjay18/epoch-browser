@@ -194,3 +194,74 @@ if (!api) {
   window.addEventListener('focus', refresh);
   refresh();
 }
+
+// Replay indexes contain no image bytes; request only the frame being viewed.
+const players = new Map();
+function replayNode(tag, text) { const n = document.createElement(tag); if (text) n.textContent = text; return n; }
+function replayPlayer(run) {
+  let p = players.get(run.id);
+  if (!p) {
+    const root = replayNode('article'); root.className = 'replay';
+    const title = replayNode('h3'), body = replayNode('div'); body.className = 'replay-body';
+    const left = replayNode('div'), screen = replayNode('div'); screen.className = 'replay-screen';
+    const img = replayNode('img'); img.alt = 'Replay frame'; screen.append(img);
+    const controls = replayNode('div'); controls.className = 'replay-controls';
+    const play = replayNode('button', 'Play'); play.type = 'button'; play.className = 'btn small'; play.setAttribute('aria-label', 'Play replay');
+    const range = replayNode('input'); range.type = 'range'; range.min = '0'; range.step = '1'; range.setAttribute('aria-label', 'Replay timeline');
+    const speed = replayNode('select'); speed.setAttribute('aria-label', 'Replay speed');
+    for (const n of [1, 2, 4]) { const opt = replayNode('option', n + '×'); opt.value = String(n); speed.append(opt); }
+    const live = replayNode('button', 'Live'); live.type = 'button'; live.className = 'btn small';
+    const markers = replayNode('div'); markers.className = 'replay-markers'; markers.setAttribute('aria-label', 'Step markers');
+    const steps = replayNode('ol'); steps.className = 'replay-steps'; steps.setAttribute('aria-label', 'Replay steps');
+    const track = replayNode('div'); track.className = 'replay-track'; track.append(range, markers); // markers share the range's width
+    controls.append(play, track, speed, live); left.append(screen, controls); body.append(left, steps); root.append(title, body); $('replayList').append(root);
+    p = { root, title, img, play, range, speed, live, markers, steps, run, index: 0, following: run.live, playing: false, request: 0, shown: null };
+    p.seek = async index => {
+      if (!p.run.frames.length) return;
+      p.index = Math.max(0, Math.min(p.run.frames.length - 1, index)); p.range.value = String(p.index);
+      const f = p.run.frames[p.index];
+      for (const b of p.steps.querySelectorAll('button')) b.setAttribute('aria-current', String(Number(b.dataset.frame) <= p.index && !p.run.frames.slice(Number(b.dataset.frame) + 1, p.index + 1).some(x => x.step)));
+      const key = p.run.id + ':' + f.n;
+      if (p.shown === key) return;
+      const request = ++p.request, result = await api.replayFrame(p.run.id, f.n);
+      if (request === p.request) { if (result?.image) { p.img.src = result.image; p.shown = key; } else { p.img.removeAttribute('src'); p.shown = null; } }
+    };
+    range.addEventListener('input', () => { p.following = false; p.playing = false; play.textContent = 'Play'; clearTimeout(p.timer); p.seek(Number(range.value)); });
+    live.addEventListener('click', () => { p.following = true; p.playing = false; clearTimeout(p.timer); play.textContent = 'Play'; p.seek(p.run.frames.length - 1); });
+    p.tick = () => {
+      if (!p.playing) return;
+      if (p.index >= p.run.frames.length - 1) { p.playing = false; play.textContent = 'Play'; if (p.run.live) p.following = true; return; }
+      const delay = Math.max(50, p.run.frames[p.index + 1].at - p.run.frames[p.index].at) / Number(speed.value);
+      p.timer = setTimeout(() => { p.seek(p.index + 1); p.tick(); }, Math.min(delay, 30000));
+    };
+    play.addEventListener('click', () => { p.following = false; p.playing = !p.playing; play.textContent = p.playing ? 'Pause' : 'Play'; play.setAttribute('aria-label', p.playing ? 'Pause replay' : 'Play replay'); clearTimeout(p.timer); if (p.playing) { if (p.index === p.run.frames.length - 1) p.seek(0); p.tick(); } });
+    speed.addEventListener('change', () => { clearTimeout(p.timer); p.tick(); });
+    players.set(run.id, p);
+  }
+  const old = p.run.frames[p.index]?.n;
+  p.run = run; p.title.textContent = run.owner + (run.live ? ' · Live' : ' · Recent'); p.live.hidden = !run.live;
+  p.range.max = String(Math.max(0, run.frames.length - 1)); p.range.disabled = !run.frames.length; p.play.disabled = !run.frames.length;
+  // The index is polled every second: rebuild steps only when frames change, so a focused step keeps its focus.
+  const shape = run.frames.length + ':' + (run.frames[0]?.n ?? '');
+  if (p.shape !== shape) { p.shape = shape; p.steps.replaceChildren(); p.markers.replaceChildren(); }
+  if (p.steps.childElementCount === 0 && p.markers.childElementCount === 0) run.frames.forEach((f, i) => { if (!f.step) return;
+    const li = replayNode('li'), b = replayNode('button', ((f.at - run.at) / 1000).toFixed(1) + 's · ' + f.step); b.type = 'button'; b.dataset.frame = String(i);
+    const jump = () => { p.following = false; p.seek(i); }; b.addEventListener('click', jump); li.append(b); p.steps.append(li);
+    const marker = replayNode('button'); marker.type = 'button'; marker.title = f.step; marker.setAttribute('aria-label', f.step); marker.style.left = (run.frames.length > 1 ? i / (run.frames.length - 1) * 100 : 0) + '%'; marker.addEventListener('click', jump); p.markers.append(marker);
+  });
+  p.seek(p.following ? run.frames.length - 1 : Math.max(0, run.frames.findIndex(f => f.n === old)));
+  return p;
+}
+let replayLoading = false;
+async function refreshReplays() {
+  if (!api?.replays || replayLoading || document.hidden) return;
+  replayLoading = true;
+  try {
+    const result = await api.replays(); if (!result?.ok) return;
+    const ids = new Set(result.runs.map(r => r.id));
+    for (const [id, p] of players) if (!ids.has(id)) { clearTimeout(p.timer); ++p.request; p.root.remove(); players.delete(id); }
+    for (const run of result.runs) replayPlayer(run);
+    $('replays').hidden = !result.runs.length;
+  } finally { replayLoading = false; }
+}
+if (api?.replays) { refreshReplays(); setInterval(refreshReplays, 1000); document.addEventListener('visibilitychange', refreshReplays); }

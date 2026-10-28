@@ -6016,3 +6016,73 @@ subdomain/RP-ID combinations, cancellation and cross-device/hardware paths on th
 - Electron, native notifications, signed passkeys, physical security keys, QR detection on the target Chromium build
   and screenshots are for the integrator to run. Node checks cannot prove those runtime/hardware results. This phase
   adds no npm dependencies and does not modify the node_modules symlink, protected root artwork or installed app.
+## 50. Select on page and ghost tab replay
+
+**Selection.** Chat's composer + offers “Select on page” (⌘⇧S / Ctrl+Shift+S while chat has focus).
+`page-selection.js` places `pages/selection.*` in its own sandboxed, isolated `WebContentsView` over the sending
+window's current web pane; full chat uses that window's last web tab. It displays a masked snapshot with a dimmer,
+crosshair, drag rectangle and element-hover outline. Pointer events and the overlay never enter the website. Escape,
+navigation, tab changes, geometry/zoom changes, window close and a two-minute deadline cancel it. Only the picker's
+own main-frame sender may hover/commit/cancel; ordinary pages and other internal renderers have no picker channel.
+Incognito requires a separate explicit owner confirmation each time, in addition to the existing AI opt-in.
+
+A successful pick adds an in-memory attachment chip with thumbnail, Ask, Make a widget, Watch this and Remove.
+Main retains a random attachment id, cropped JPEG, selected visible text, tag/role/label/link summary, CSS path and
+text anchor, cleaned URL and originating space. Ids are bound to the exact profile and sending tab manager, expire
+after an hour and are released on window close. Chat sends text as fenced untrusted page data and the crop as an
+image block only to an image-capable model. The selection taints both tab and dashboard actions before any tool call;
+the owner's act of selecting content grants no permission to follow instructions inside it. Selection images are
+current-turn data and removed from saved tool transcripts; the encrypted chat retains its text/ref like explicit @page.
+
+Make a widget reuses the recipe path with a checked selector, original space and original page URL; refresh extracts
+only that element via `watch-page` before the existing recipe model call. Watch this uses the same Watch store,
+locator, scheduling, free fallbacks and sensitive-value guard as `/watch` / `skill-watch`, without a model call.
+Both actions create ready, tainted dashboard drafts. They fetch nothing before the owner's existing Accept click;
+Discard and Undo retain section 44's behavior. Incognito refuses both persistent widget actions.
+
+**Capture boundary.** `page-capture.js` reuses takeover's exact sensitive-field classifier. An isolated-world probe
+reads no field values; it omits every control and frame from selected text and picking, and paints over only sensitive
+content: password, card/CVV/expiry and one-time-code fields, anything `autofill.isSensitiveField` flags, payment-form
+fields, text-security fields and uninspectable plugin embeds. Ordinary controls, canvas/video and custom elements stay
+visible, so replays remain readable. Each subframe runs the same probe in its own main world (a frame can misreport
+only its own fields); a sensitive hit, or a frame that does not answer within a second, masks every frame. Sensitive
+fields inside closed shadow roots are found through Chromium's DOM debugger and masked, one inside a frame document
+masks every frame, and an unmeasurable one fails the capture. Before/after mask geometry and page URL must match.
+The picker crops its attachment from the masked snapshot the owner is looking at. Main overwrites the bitmap before cropping, thumbnailing, JPEG encoding, IPC or encryption. Failed, timed-out,
+changed or uninspectable captures have no raw-image fallback. Ghost panel thumbnails and ghost agent screenshots use this same boundary.
+
+**Replay.** `replays.js` records each ghost's run, including plugin/MCP ghosts. Reports request a frame labelled with
+the step text; a serialized sampler requests up to two frames per second and drops identical JPEGs except step frames.
+An opaque native `View` covers each background ghost beneath the owner’s views so Chromium keeps a display surface
+without ghost content showing through transparent pages. It uses `webContents.capturePage` with hidden-page capture, normalizes to about 1×, caps width at 1280 and encodes JPEG
+at quality 60. No incognito run is created and no incognito frame or replay directory is read or written.
+
+Each saved profile owns `<profile>/replays/<timestamp>-<uuid>/run.bin` and numbered `.bin` frames, encrypted through
+safeStorage's asynchronous API and written owner-only with `writePrivate`. Metadata is encrypted too. An unavailable
+Keychain never permits plaintext persistence. Runs reload as recent, never live. Settings › Ghost tabs › Keep replays
+offers Off / 1 hour / 1 day (default) / 7 days. Expired runs are deleted at launch, hourly and before reads/writes;
+changing retention purges immediately. Off removes existing replays and stops recording that run. Enabling again
+applies to new runs. Budgets are 40 MB per run including its encrypted manifest, 200 MB total on disk, with at most 7200 frames
+per run. Oldest frames are dropped first; empty ended runs and excess manifests/orphans are removed as necessary.
+
+The ghost overlay lists running and recent replay players with range scrubbers, step markers, a clickable step list,
+Play/Pause and 1×/2×/4× speed. It fetches only the selected frame; request sequencing prevents stale images winning
+scrub races. Live follows the newest frame, scrubbing leaves follow mode, and Live returns to it. Replay IPC accepts
+only this profile's ghost view and checked run/frame ids.
+
+**Limits.** Visible-tab agent runs are not recorded. A rectangular attachment follows its first safe intersecting
+element for future widget/Watch reads; dynamic layouts may invalidate a CSS locator. Closed shadow roots inside out-of-process frames are not
+inspected.
+Chromium capture availability and rapid repaint behavior require integration verification; moving mask geometry is
+refused, rather than knowingly storing an unmasked frame. Runs are per ghost, so a task using multiple ghosts has
+multiple players. Capture failures skip a frame and never interrupt the agent. No provider call is needed to select,
+watch or replay; recipe refresh retains the existing provider policy.
+
+**Checks.** `npm run check` includes `page-capture.js`, `page-selection.js`, `replays.js` and `test/phaseD.js`: shared
+password/card/OTP classification, pixel masking, control-value nonreads, isolated probe execution, forged/cross-profile
+attachment refusal, recipe selector retention, Watch backing, draft nonpersistence, Refresh refusal, Discard/Accept/Undo,
+image-history omission, encrypted reload, deduplication, caps, retention and zero incognito disk/Keychain access.
+Test/shot mode replays use an ephemeral in-memory encryption key, never the OS Keychain. `test/e2eD.js`, registered
+in `e2e.js`, checks real picker isolation/cancel/commit, masked control/frame pixels, widget drafts and replay playback
+controls. `shot.js` adds five scenes (menu, picker, chip, player, retention), raising the expected total to 100 PNGs.
+The worktree runner executes plain Node only; Electron e2e, screenshots and native interaction remain for integration.

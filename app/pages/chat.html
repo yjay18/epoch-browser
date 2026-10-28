@@ -39,6 +39,7 @@
 
     <form id="composer" autocomplete="off">
       <p id="dashboardContext" class="mono" hidden></p><ul id="attach" class="attach" aria-label="Attached tabs" hidden></ul>
+      <div id="selectionChip" class="selection-chip" hidden></div>
       <textarea id="input" rows="1" placeholder="Message" aria-label="Message" spellcheck="true"></textarea>
       <!-- one quiet row: the model button (its menu opens upward: providers with a key, then that provider's models), Lab, Background, Files, @page, Send -->
       <div class="row">
@@ -54,6 +55,8 @@
         <!-- off: the agent works on the visible screen; on: in hidden background tabs you can watch -->
         <label class="lab-toggle bg-toggle" title="Work in background tabs you can watch"><input id="bg" type="checkbox" role="switch">Background</label>
         <button id="labFiles" class="btn small quiet" type="button">Files</button>
+        <button id="addAttachment" class="btn small quiet" type="button" aria-label="Add attachment" aria-expanded="false" aria-controls="attachmentMenu"><svg width="14" height="14" aria-hidden="true"><defs><symbol id="i-add" viewBox="0 0 14 14"><g fill="currentColor"><circle cx="7" cy="3" r=".8"/><circle cx="7" cy="5" r=".8"/><circle cx="7" cy="7" r=".8"/><circle cx="7" cy="9" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="3" cy="7" r=".8"/><circle cx="5" cy="7" r=".8"/><circle cx="9" cy="7" r=".8"/><circle cx="11" cy="7" r=".8"/></g></symbol></defs><use href="#i-add"/></svg></button>
+        <div id="attachmentMenu" class="attachment-menu" role="menu" hidden><button id="selectPage" class="btn small quiet" type="button" role="menuitem">Select on page <span class="mono">⌘⇧S</span></button></div>
         <button id="addPage" class="btn small quiet" type="button" title="Attach the page you are on">@page</button>
         <span class="grow"></span>
         <button id="stop" class="btn small" type="button" hidden>Stop</button>

@@ -1046,6 +1046,7 @@ const renderChat = () => { pick('retention', S.settings.chat.retention); $('read
 function renderGhost() {
   if (document.activeElement !== $('ghostCap')) $('ghostCap').value = S.settings.ghost.cap;
   pick('ghostSession', S.settings.ghost.session);
+  $('replayRetention').value = S.settings.ghost.replay;
 }
 function renderVaultSetting() { $('vaultOn').checked = S.settings.vault.enabled; $('opOn').checked = S.settings.vault.onepassword; }
 const renderBookmarks = () => { $('bmBar').checked = S.settings.bookmarks.bar; };
@@ -1200,6 +1201,7 @@ function renderAgents(list) {
   $('noAgents').hidden = agents.length > 0;
 }
 function wireSections() {
+  $('replayRetention').addEventListener('change', e => save('ghost', { ...S.settings.ghost, replay: e.target.value }, 'ghost', ''));
   $('readPages').addEventListener('change', e => save('chat', { ...S.settings.chat, readPages: e.target.checked }, 'chat', ''));
   radios($('retention'), 'retention', RETENTION, id => save('chat', { ...S.settings.chat, retention: id }, 'chat',
     id === 'never' ? '✓ chats are not saved' : id === 'forever' ? '✓ chats are kept' : `✓ chats are deleted after ${RETENTION.find(x => x[0] === id)[1]}`));

@@ -71,6 +71,7 @@ function list(P) {
       ...(g.planUsd > 0 ? { planUsd: g.planUsd } : {}), ...(g.free ? { free: true } : {}), ...(g.est ? { est: true } : {}) }; // pass 4.6: "· plan" / "free" / "≈" in the panel
   });
 }
+const recording = P => !P?.incognito && require('./settings-store').of(P).get('ghost').replay !== 'off';
 const state = (P, W = require('./profiles').windowOf(P)) => ({ ghosts: list(P), cap: prefs().cap, peek: peeking && (!P || same(ghosts.get(peeking.id) || {}, P)) && (!peeking.window || peeking.window === W) ? peeking.id : null });
 
 /** ghosts:update {ghosts, cap, peek} to each profile's bar and ghost panels, at most every 100 ms. */
@@ -160,7 +161,7 @@ function peekBounds(P, W = require('./profiles').windowOf(P)) {
   const tabs = W?.tabs || T(P), b = area(P, W), a = tabs.activeId();
   return W?.ghostsOpen || tabs.list().tabs.some(t => t.id === a && t.internal === 'ghosts') ? { ...b, y: b.y + PEEK_TOP, height: Math.max(0, b.height - PEEK_TOP) } : b;
 }
-function relayout() { for (const g of ghosts.values()) if (g.shownAs == null) g.view.setBounds(peeking && peeking.id === g.id ? peekBounds(g.profile, peeking.window) : area(g.profile)); }
+function relayout() { for (const g of ghosts.values()) if (g.shownAs == null) { g.view.setBounds(peeking && peeking.id === g.id ? peekBounds(g.profile, peeking.window) : area(g.profile)); g.shield?.setBounds(area(g.profile)); } }
 
 /** Is a ghost panel the tab on screen in P's window? Thumbnails are captured only then. */
 function watched(P) {
@@ -173,21 +174,30 @@ function watched(P) {
  * Why the packaged app said "No preview": a view hidden with setVisible(false) gets no display surface, so capturePage
  * fails ("Current display surface not available for capture"); only the test modes' offscreen views ever painted. While
  * the ghost panel is the tab on screen, each ghost is shown at the very bottom of the window, under the panel's own
- * opaque view: it paints (and its page sees itself as visible) but the owner never sees it there.
+ * opaque view: it paints (and its page sees itself as visible) but the owner never sees it there. Replay also keeps
+ * ghosts painting below a native opaque cover, even while the panel is closed.
  */
 function reveal(g, on) {
   if (g.shownAs != null || (peeking && peeking.id === g.id) || g.wc.isDestroyed() || !!g.revealed === on) return;
   const win = panelWindow(g.profile)?.win || winOf(g.profile);
   if (!win || win.isDestroyed()) return;
   g.revealed = on;
-  if (on) { win.contentView.addChildView(g.view, 0); g.view.setBounds(area(g.profile)); }
+  if (on) {
+    // Native opaque cover: a recording ghost paints, but cannot show through transparent owner pages.
+    if (!g.shield) { g.shield = new (require('electron').View)(); g.shield.setBackgroundColor('#09090a'); }
+    g.view.setVisible(false);
+    win.contentView.removeChildView(g.view); win.contentView.removeChildView(g.shield);
+    g.shield.setBounds(area(g.profile)); win.contentView.addChildView(g.shield, 0); g.shieldWin=win;
+    g.view.setBounds(area(g.profile)); win.contentView.addChildView(g.view, 0);
+    g.shield.setVisible(true);
+  } else g.shield?.setVisible(false);
   g.view.setVisible(on);
 }
 async function thumb(g, tries = 3) {
   if (g.capturing || g.wc.isDestroyed()) return;
   g.capturing = true;
   let img = null;
-  try { img = await Promise.race([g.wc.capturePage(), new Promise(r => setTimeout(r, 3000, null))]); } // a capture that never answers must not stop later ones
+  try { img = await Promise.race([require('./page-capture').capture(g.wc), new Promise(r => setTimeout(r, 3000, null))]); } // a capture that never answers must not stop later ones
   catch {} // no display surface yet: the first frame after reveal() takes a moment
   finally { g.capturing = false; }
   if (ghosts.get(g.id) !== g) return;
@@ -198,9 +208,9 @@ async function thumb(g, tries = 3) {
 function thumbRound() {
   for (const g of ghosts.values()) {
     if (g.shownAs != null) continue;
-    const on = watched(g.profile);
+    const visiblePanel = watched(g.profile), on = visiblePanel || recording(g.profile);
     reveal(g, on);
-    if (on) thumb(g);
+    if (visiblePanel) thumb(g);
   }
 }
 
@@ -243,11 +253,13 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
   require('./safe-browsing').watch(P, g.wc);
   g.handle = handleOf(g);
   ghosts.set(g.id, g);
+  g.replay = require('./replays').start(P, g.wc, who);
   view.setVisible(false);
   view.setBounds(area(P));
   win.contentView.addChildView(view);
   pc(P).raiseShell();
   if (!hooked.has(win)) { win.on('resize', relayout); hooked.add(win); }
+  if (recording(P)) reveal(g, true);
   if (!thumbTimer) thumbTimer = setInterval(thumbRound, THUMB_MS);
   emitSoon();
   return g.handle;
@@ -320,7 +332,7 @@ function handleOf(g) {
       return { ok: true, url: wc.getURL() };
     },
     /** What the panel shows as this ghost's current step (model text: the panel renders it with textContent). */
-    report(step) { g.step = clip(step, 200); emitSoon(); },
+    report(step) { g.step = clip(step, 200); g.replay?.step(g.step); emitSoon(); },
     /** spend (optional, agent.js): {planUsd, calls, freeCalls}: the panel tags a plan-covered or free spend (pass 4.6) */
     setCost(usd, spend) {
       const n = Number(usd);
@@ -344,7 +356,7 @@ function handleOf(g) {
       for (let i = 0; i < 6 && !(img && !img.isEmpty()); i++) {
         if (i) await new Promise(r => setTimeout(r, 150)); // just after a load there is no frame yet (UnknownVizError)
         alive();
-        img = await bounded(wc.capturePage()).catch(() => null);
+        img = await bounded(require('./page-capture').capture(wc)).catch(() => null);
       }
       alive();
       if (!img || img.isEmpty()) return { ok: false, error: 'not-found', message: 'nothing painted yet' };
@@ -359,6 +371,8 @@ function handleOf(g) {
 function end(g, reason, destroy = true) {
   if (ghosts.get(g.id) !== g) return;
   ghosts.delete(g.id);
+  g.replay?.end();
+  if (g.shield) { try { g.shield.setVisible(false); g.shieldWin?.contentView.removeChildView(g.shield); } catch {} g.shield=null; }
   if (g.shownAs != null) destroy = false; // the owner is using it: stopping the task leaves it as a normal tab
   if (peeking && peeking.id === g.id) unpeek();
   for (const [ev, fn] of g.listeners) g.wc.removeListener(ev, fn);
@@ -566,12 +580,12 @@ function of(P) {
     keep: id => keep(id, P), closeAll: () => closeAll(P), ownerOf, refresh, underCap, pickSession, DOT_AGENT_CAP };
 }
 
-/** A tab came to the front or a split moved (main): ghosts paint under the ghost panel only while it is the tab on screen,
+/** A tab came to the front or a split moved (main): recording ghosts paint below a native cover; previews only run on screen,
  * sized to its pane (a stale size would show through the split's see-through divider). */
 function paint() { relayout(); thumbRound(); }
 
 module.exports = { of, DOT_AGENT_CAP, underCap, pickSession, list, open, get, close, takeOver, peek, surface, submerge, keep, refresh, closeAll, ownerOf, register, paint, panelClosed, raisePeek,
-  _views: P => [...ghosts.values()].filter(g => same(g, P)).map(g => ({ id: g.id, view: g.view, revealed: !!g.revealed })) }; // e2e: where each ghost's view is
+  _views: P => [...ghosts.values()].filter(g => same(g, P)).map(g => ({ id: g.id, view: g.view, shield: g.shield, revealed: !!g.revealed })) }; // e2e: where each ghost's view is
 
 // node ghost.js : cap logic, the public list() shape, session choice, IPC payload rules and the in-page refusals.
 if (require.main === module) {

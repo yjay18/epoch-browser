@@ -1,0 +1,68 @@
+// Phase D: real picker view, masked captures, draft actions and replay player. Hidden harness only.
+'use strict';
+const http = require('node:http'), fs = require('node:fs'), path = require('node:path');
+module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
+  const W = mainExports.windowOf(P0), tabs = W.tabs, oldActive = tabs.activeId(), oldDock = W.dockOpen;
+  const settings = require('../settings-store').of(P0), oldGhost = settings.get('ghost');
+  const selection = require('../page-selection'), replays = require('../replays'), D = require('../dashboards');
+  const server = http.createServer((_q, res) => { res.setHeader('content-type', 'text/html'); res.end(`<!doctype html><title>Selection fixture</title><style>body{margin:30px;font:18px system-ui}input{display:block;width:220px;height:28px;margin:10px;background:white;color:black}#metric{padding:20px;background:#cfc;width:240px}</style><p id="metric" role="status" aria-label="Orders">42 orders</p><input id="pw" type="password" value="password-private"><input id="cc" autocomplete="cc-number" value="4242424242424242"><input id="otp" autocomplete="one-time-code" value="485921"><iframe srcdoc="<input type=password value=frame-private>"></iframe><input id="q" type="search" value="plain search"><canvas id="cv" width="200" height="40" style="display:block;background:#cfc"></canvas>`); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/`, tab = tabs.create({ url });
+  let g, recording, pickerPromise;
+  try {
+    await loaded(tab, url); const wc = tabs.wcOf(tab);
+    await S('dot.chat.open()'); await until(() => W.dock && !W.dock.webContents.isLoading()); const chat = W.dock.webContents, C = js => chat.executeJavaScript(js);
+    check('D: composer has an accessible + menu and shortcut', await C(`document.querySelector('#addAttachment').getAttribute('aria-controls')==='attachmentMenu' && document.querySelector('#selectPage').textContent.includes('⌘⇧S')`));
+    await C(`document.querySelector('#addAttachment').click(); true`);
+    check('D: + opens Select on page', await C(`!document.querySelector('#attachmentMenu').hidden`));
+    pickerPromise = C('dotChat.selectPage()');
+    await until(() => selection.pending.has(W)); let p = selection.pending.get(W);
+    await until(() => !p.view.webContents.isLoading());
+    check('D: picker has a separate WebContents and page cannot read it', p.view.webContents !== wc && await wc.executeJavaScript(`!window.dotSelection && !document.querySelector('#area')`));
+    await p.view.webContents.executeJavaScript(`dotSelection.pick({cancel:true})`); const cancelled = await pickerPromise;
+    check('D: cancelling leaves no attachment or overlay', cancelled.error === 'cancelled' && !selection.pending.has(W));
+    pickerPromise = C('dotChat.selectPage()'); await until(() => selection.pending.has(W)); p = selection.pending.get(W);
+    await until(() => !p.view.webContents.isLoading());
+    const point = await wc.executeJavaScript(`(b=>({x:(b.x+5)*devicePixelRatio/devicePixelRatio,y:(b.y+5)}))(document.querySelector('#metric').getBoundingClientRect())`);
+    const picked = await p.view.webContents.executeJavaScript(`dotSelection.pick(${JSON.stringify({ ...point, commit: true })})`);
+    const result = await pickerPromise, a = selection.get(result.selection.id, P0, tabs);
+    check('D: selection carries a crop, safe text, structure, locator and URL', picked.ok && result.ok && a.image.data && a.text === '42 orders' && a.locator.css === '#metric' && a.structure.role === 'status' && a.url === url);
+    check('D: no password, card or OTP value in attachment metadata', !/password-private|4242424242424242|485921|frame-private/.test(JSON.stringify({ text: a.text, structure: a.structure, locator: a.locator })));
+    let foreign = false; try { selection.get(a.id, { id: P0.id }, tabs); } catch { foreign = true; }
+    check('D: another profile cannot use an attachment id', foreign);
+    const image = await require('../page-capture').capture(wc), bits = image.toBitmap(), width = image.getSize().width;
+    const boxes = sel => wc.executeJavaScript(`[...document.querySelectorAll('${sel}')].map(e=>{const b=e.getBoundingClientRect();return {x:b.x,y:b.y,width:b.width,height:b.height}})`);
+    const masked = (bits, width) => b => { const i = (Math.floor(b.y + 5) * width + Math.floor(b.x + 5)) * 4; return bits[i] === 24 && bits[i + 1] === 24 && bits[i + 2] === 24; };
+    check('D: every sensitive control and frame is blacked out in the bitmap', (await boxes('#pw,#cc,#otp,iframe')).every(masked(bits, width)));
+    check('D: ordinary controls and canvas stay visible', !(await boxes('#q,#cv')).some(masked(bits, width)));
+    await wc.executeJavaScript(`new Promise(r=>{const f=document.querySelector('iframe');f.onload=()=>r(true);f.srcdoc='<p>plain frame</p>';})`);
+    const plain = await require('../page-capture').capture(wc);
+    check('D: a frame without sensitive fields stays visible', !(await boxes('iframe')).some(masked(plain.toBitmap(), plain.getSize().width)));
+    const store = D.of(P0), dashboard = store.get('work'), baseline = structuredClone(store.get(dashboard.id));
+    const made = require('../widget-service').fromSelection(P0, a, 'widget');
+    check('D: Make a widget creates a ready, tainted draft targeting the selected element', made.ok && made.widget.recipe.selector === '#metric' && store.draftOf(dashboard.id)?.ready && store.draftOf(dashboard.id)?.tainted);
+    check('D: draft cannot refresh and is absent from disk', !(await require('../widget-service').refresh(P0, made.widget.id)).ok && !fs.readFileSync(path.join(P0.dir, 'dashboards.json'), 'utf8').includes(made.widget.id));
+    store.discard(dashboard.id); check('D: Discard restores dashboard', JSON.stringify(store.get(dashboard.id)) === JSON.stringify(baseline));
+    const watched = require('../widget-service').fromSelection(P0, a, 'watch'); check('D: Watch this uses the Watch locator path', watched.widget.watch.locator.css === '#metric'); store.discard(dashboard.id);
+    settings.set('ghost', { ...oldGhost, replay: '1d' });
+    g = require('../ghost').of(P0).open({ owner: 'Phase D fixture' }); await g.navigate(url); g.report('Read orders');
+    await until(async () => (await replays.of(P0).list()).some(r => r.owner === 'Phase D fixture' && r.frames.some(f => f.step === 'Read orders')));
+    recording = (await replays.of(P0).list()).find(r => r.owner === 'Phase D fixture');
+    check('D: ghost records labelled encrypted frames in its profile', recording.live && fs.existsSync(path.join(P0.dir, 'replays', recording.id, 'run.bin')));
+    await S('dot.ghosts.open()'); await until(() => W.ghostView && !W.ghostView.webContents.isLoading()); const G = js => W.ghostView.webContents.executeJavaScript(js);
+    await until(() => G(`players.size>0`));
+    check('D: player has scrubber, step markers, step list and playback speeds', await G(`!!document.querySelector('.replay-controls input[type=range]') && !!document.querySelector('.replay-markers button') && [...document.querySelector('.replay-controls select').options].map(o=>o.textContent).join(',')==='1×,2×,4×'`));
+    await G(`(p=>{p.following=false;p.seek(0)})([...players.values()].find(p=>p.run.owner==='Phase D fixture'));true`);
+    check('D: a live run can scrub back', await G(`[...players.values()].find(p=>p.run.owner==='Phase D fixture').following===false`));
+    await G(`(p=>p.live.click())([...players.values()].find(p=>p.run.owner==='Phase D fixture'));true`);
+    check('D: Live resumes following', await G(`[...players.values()].find(p=>p.run.owner==='Phase D fixture').following===true`));
+    g.close(); g = null;
+    await until(async () => !(await replays.of(P0).list()).find(r => r.id === recording.id)?.live);
+    check('D: ended runs remain playable', !!await replays.of(P0).frame(recording.id, recording.frames[0].n));
+    settings.set('ghost', { ...oldGhost, replay: 'off' }); await replays.of(P0).purge(); check('D: Off deletes prior recordings', (await replays.of(P0).list()).length === 0);
+  } finally {
+    selection.pending.get(W)?.end(); if (pickerPromise) await pickerPromise.catch(() => {}); g?.close();
+    settings.set('ghost', oldGhost); if (W.ghostsOpen) await S('dot.ghosts.open()');
+    if (!oldDock && W.dockOpen) await S('dot.chat.open()'); tabs.close(tab); if (tabs.wcOf(oldActive)) tabs.activate(oldActive); server.close();
+  }
+};

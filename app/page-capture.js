@@ -1,0 +1,137 @@
+// Shared isolated-world probe and main-process pixel masks. No field values are read.
+'use strict';
+const WORLD = 1012;
+function probe(a, sensitive) {
+  const clean = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 2000);
+  const masks = [], blocked = new Set();
+  const rect = el => { const b = el.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; };
+  const visible = el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).display !== 'none';
+  const desc = el => ({ type: el.type || '', autocomplete: el.getAttribute('autocomplete') || '', names: [el.id, el.getAttribute('name'), el.getAttribute('aria-label'), el.getAttribute('placeholder'), ...Array.from(el.labels || [], l => l.textContent)] });
+  const field = el => el.matches('input,textarea,select,[contenteditable]');
+  const scan = root => { for (const el of root.querySelectorAll('*')) {
+    // Only sensitive fields are painted over. Every control stays unpickable and its text unread. Frames are masked when
+    // main found a sensitive field in any subframe (a.frames); plugin embeds cannot be inspected at all.
+    const pay = field(el) && el.form && Array.from(el.form.elements).some(f => sensitive(desc(f)));
+    const secret = sensitive(desc(el), !!pay) || /disc|circle|square/.test(getComputedStyle(el).webkitTextSecurity || '') || el.matches('object,embed') || a.frames === true && el.matches('iframe,frame');
+    if (secret || field(el) || el.matches('iframe,frame')) blocked.add(el);
+    if (secret && visible(el)) masks.push(rect(el));
+    if (el.shadowRoot) scan(el.shadowRoot);
+  } };
+  scan(document);
+  const safe = el => el && ![...blocked].some(n => n === el || n.contains(el));
+  const text = el => {
+    let out = ''; const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode() && out.length < 8000) { const n = walk.currentNode, p = n.parentElement;
+      if (p && safe(p) && !p.closest('script,style,noscript,template') && visible(p)) out += ' ' + n.textContent;
+    }
+    return clean(out).slice(0, 8000);
+  };
+  const path = el => { const parts = []; for (let n = el; n && parts.length < 32; n = n.parentElement) {
+    if (n.id) { parts.unshift('#' + CSS.escape(n.id)); break; }
+    const peers = n.parentElement ? [...n.parentElement.children].filter(x => x.localName === n.localName) : [n];
+    parts.unshift(n.localName + (peers.length > 1 ? ':nth-of-type(' + (peers.indexOf(n) + 1) + ')' : ''));
+  } return parts.join(' > '); };
+  let el = Number.isFinite(a.x) ? document.elementFromPoint(a.x, a.y) : null;
+  if (a.rect) {
+    const r = a.rect, hit = b => b.x < r.x + r.width && b.y < r.y + r.height && b.x + b.width > r.x && b.y + b.height > r.y;
+    const els = [...document.querySelectorAll('body *')].filter(n => visible(n) && safe(n) && hit(rect(n)) && !n.children.length);
+    el = els[0] || el;
+    return { masks, width: innerWidth, height: innerHeight, selection: el && safe(el) ? { rect: r, text: clean(els.map(text).join(' ')), css: path(el), tag: el.localName, role: clean(el.getAttribute('role')), label: clean(el.getAttribute('aria-label')), links: els.filter(n => n.matches('a[href]')).slice(0, 20).map(n => ({ text: text(n), url: n.href })) } : null };
+  }
+  return { masks, width: innerWidth, height: innerHeight, selection: el && safe(el) ? { rect: rect(el), text: text(el), css: path(el), tag: el.localName, role: clean(el.getAttribute('role')), label: clean(el.getAttribute('aria-label')), links: [...(el.matches('a[href]')?[el]:[]),...el.querySelectorAll('a[href]')].filter(safe).slice(0, 20).map(n => ({ text: text(n), url: n.href })) } : null };
+}
+const source = a => `(${probe})(${JSON.stringify(a || {})}, ${require('./takeover').captureClassifierSource()})`;
+const inspect = (wc, a) => wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: source(a) }], true);
+function blacken(buf, width, height, masks, sx = 1, sy = sx) {
+  for (const r of masks) {
+    const x0 = Math.max(0, Math.floor(r.x * sx) - 3), x1 = Math.min(width, Math.ceil((r.x + r.width) * sx) + 3);
+    const y0 = Math.max(0, Math.floor(r.y * sy) - 3), y1 = Math.min(height, Math.ceil((r.y + r.height) * sy) + 3);
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * width + x) * 4; buf[i] = buf[i + 1] = buf[i + 2] = 24; buf[i + 3] = 255; }
+  }
+  return buf;
+}
+// Closed shadow roots are invisible to the probe. Chromium's DOM search reaches every shadow root of this page's
+// documents in about a millisecond (serializing the whole DOM cost ~130 ms of main-process CPU per call); a
+// debugger-only isolated world then reads each hit, out of the page's reach. A sensitive closed field in a frame
+// document, or a hit that cannot be read, masks every frame.
+const FIELDS = `function (...rest) { return [this, ...rest].map(n => { if (n.nodeType !== 1) return null; let closed = false; // text hits too
+  for (let r = n.getRootNode(); r.nodeType === 11 && r.host; r = r.host.getRootNode()) if (r.mode === 'closed') closed = true;
+  const b = n.getBoundingClientRect(), a = k => n.getAttribute(k) || '';
+  return { closed, top: n.ownerDocument === document, painted: n.getClientRects().length > 0, rect: { x: b.x, y: b.y, width: b.width, height: b.height },
+    desc: { type: a('type'), autocomplete: a('autocomplete'), names: [n.id, a('name'), a('aria-label'), a('placeholder'), ...Array.from(n.labels || [], l => l.textContent)] } }; }); }`;
+async function closedMasks(wc) {
+  const sensitive = eval(require('./takeover').captureClassifierSource()), send = (m, p) => wc.debugger.sendCommand(m, p);
+  const out = { masks: [], frames: false }, objectGroup = 'dot-capture';
+  // Stays attached for the page's life: attaching and detaching several times a second raced other debugger clients.
+  if (!wc.debugger.isAttached()) wc.debugger.attach();
+  try {
+    await send('DOM.getDocument', { depth: 0 });
+    const ids = new Set();
+    for (const query of ['<input', '<textarea', 'contenteditable']) {
+      const { searchId, resultCount } = await send('DOM.performSearch', { query });
+      if (resultCount) for (const id of (await send('DOM.getSearchResults', { searchId, fromIndex: 0, toIndex: resultCount })).nodeIds) ids.add(id);
+      await send('DOM.discardSearchResults', { searchId });
+    }
+    if (!ids.size) return out;
+    const { frameTree } = await send('Page.getFrameTree');
+    const { executionContextId } = await send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'dot-capture' });
+    const objects = [];
+    for (const nodeId of ids) {
+      try { objects.push((await send('DOM.resolveNode', { nodeId, executionContextId, objectGroup })).object.objectId); } catch { out.frames = true; }
+    }
+    if (!objects.length) return out;
+    const { result, exceptionDetails } = await send('Runtime.callFunctionOn', { objectId: objects[0], arguments: objects.slice(1).map(objectId => ({ objectId })), functionDeclaration: FIELDS, returnByValue: true });
+    if (exceptionDetails || !Array.isArray(result?.value)) throw Error('Cannot mask a closed field: ' + (exceptionDetails?.exception?.description || exceptionDetails?.text || 'no answer'));
+    for (const f of result.value) if (f?.closed && f.painted && sensitive(f.desc)) { if (f.top) out.masks.push(f.rect); else out.frames = true; }
+    return out;
+  } finally {
+    if (!wc.isDestroyed() && wc.debugger.isAttached()) { send('Runtime.releaseObjectGroup', { objectGroup }).catch(() => {}); send('DOM.disable').catch(() => {}); } // no DOM event stream between captures
+  }
+}
+// Each subframe runs the probe in its own main world: a frame can misreport only its own fields. A hit, or a frame that
+// does not answer, masks every frame.
+async function framesSensitive(wc) {
+  const code = source({}), frames = wc.mainFrame.framesInSubtree.filter(f => f !== wc.mainFrame && !f.detached);
+  const hit = f => Promise.race([f.executeJavaScript(code).then(r => !Array.isArray(r?.masks) || r.masks.length > 0), new Promise(r => setTimeout(r, 1000, true))]).catch(() => true);
+  return (await Promise.all(frames.map(hit))).some(Boolean);
+}
+async function scan(wc) {
+  const closed = await closedMasks(wc), top = await inspect(wc, { frames: closed.frames || await framesSensitive(wc) });
+  return { ...top, masks: [...top.masks, ...closed.masks] };
+}
+async function captureFrame(wc, area) {
+  const url = wc.getURL();
+  if (!/^https?:/.test(url)) throw Error('Open a web page first');
+  require('./safe-browsing').assertPage(wc);
+  const before = await scan(wc);
+  const raw = await wc.capturePage(undefined, { stayHidden: true, stayAwake: true });
+  const after = await scan(wc);
+  if(JSON.stringify(before.masks)!==JSON.stringify(after.masks))throw Error('Fields moved · try again');
+  if (wc.isDestroyed() || wc.getURL() !== url || before.width !== after.width || before.height !== after.height || raw.isEmpty()) throw Error('Page changed · select again');
+  const { nativeImage } = require('electron'), img = nativeImage.createFromBuffer(raw.toPNG());
+  const size = img.getSize(), buf = img.toBitmap();
+  if (buf.length !== size.width * size.height * 4 || !before.width || !before.height) throw Error('Preview unavailable');
+  blacken(buf, size.width, size.height, before.masks, size.width / before.width, size.height / before.height);
+  let out = nativeImage.createFromBitmap(buf, size).resize({ width: Math.max(1, Math.round(before.width * wc.getZoomFactor())) });
+  if (area) out = out.crop(area);
+  require('./safe-browsing').assertPage(wc);
+  return out;
+}
+const captures = new WeakMap();
+function capture(wc, area) {
+  const previous=captures.get(wc)||Promise.resolve();
+  const work=previous.catch(()=>{}).then(()=>captureFrame(wc,area));captures.set(wc,work);
+  work.finally(()=>{if(captures.get(wc)===work)captures.delete(wc);}).catch(()=>{});
+  let timer;
+  return Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Preview unavailable')),4000);})]).finally(()=>clearTimeout(timer));
+}
+module.exports = { WORLD, probe, source, inspect, capture, blacken, closedMasks, framesSensitive };
+if (require.main === module) {
+  const assert = require('node:assert/strict');
+  const b = Buffer.alloc(20 * 20 * 4, 255); blacken(b, 20, 20, [{ x: 5, y: 5, width: 4, height: 4 }]);
+  assert.equal(b[(6 * 20 + 6) * 4], 24); assert.equal(b[0], 255);
+  const classify = eval(require('./takeover').captureClassifierSource());
+  for (const d of [{ type: 'password' }, { autocomplete: 'one-time-code' }, { names: ['Card number'] }, { names: ['Verification code'] }]) assert.ok(classify({ names: [], ...d }));
+  new Function('return ' + source({ x: 1, y: 2 }));
+  console.log('page-capture self-check ok');
+}

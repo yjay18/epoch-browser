@@ -1,0 +1,116 @@
+// Owner-only picker in a separate trusted view. Attachment bytes stay in memory in the sending window.
+'use strict';
+const path = require('node:path'), crypto = require('node:crypto'), capture = require('./page-capture');
+const pending = new Map(), attachments = new Map(), starting = new Set();
+let ctx;
+const clean = (s, n = 2000) => { const t = String(s || '').replace(/\s+/g, ' ').trim().slice(0, n); return require('./takeover').secretText(t) ? '' : t; };
+function get(id, P, tabs) {
+  const a = attachments.get(id);
+  if (!a || a.profile !== P || a.tabs !== tabs || Date.now() - a.at > 3600e3) throw Error('Select on page again');
+  return a;
+}
+function forget(id, P, tabs) { get(id, P, tabs); attachments.delete(id); }
+function rect(r, b) {
+  if (!r || !['x', 'y', 'width', 'height'].every(k => Number.isFinite(r[k]))) throw Error('Invalid selection');
+  const x = Math.max(0, Math.floor(r.x)), y = Math.max(0, Math.floor(r.y));
+  const width = Math.min(b.width - x, Math.ceil(r.width)), height = Math.min(b.height - y, Math.ceil(r.height));
+  if (width < 2 || height < 2) throw Error('Choose a larger area');
+  return { x, y, width, height };
+}
+async function begin(meta) {
+  if(starting.has(meta.W)||pending.has(meta.W))return {ok:false,error:'busy',message:'Finish the current selection'};
+  starting.add(meta.W);
+  try {return await beginPicker(meta);}finally{starting.delete(meta.W);}
+}
+async function beginPicker({ profile: P, W }) {
+  if (!W?.tabs || !W.win || W.win.isDestroyed()) throw Error('Open a web page first');
+  if (P.incognito) {
+    const choice = await ctx.promptInWindow(W, { kind: 'action', origin: 'Select on page', text: 'Attach part of this incognito page to chat?', choices: [{ id: 'yes', label: 'Select' }, { id: 'no', label: 'Cancel' }], safe: 'no' });
+    if (choice !== 'yes') return { ok: false, error: 'cancelled' };
+  }
+  pending.get(W)?.end();
+  const tabs = W.tabs, active = tabs.list().tabs.find(t => t.id === tabs.activeId());
+  const id = active?.internal === 'chat' ? tabs.lastWebTab() : active?.id;
+  const wc = tabs.wcOf(id), page = tabs.viewOf(id);
+  if (!wc || !page || !/^https?:/.test(wc.getURL())) throw Error('Open a web page first');
+  const url = wc.getURL(), b = page.getBounds(), zoom = wc.getZoomFactor();
+  const image = await capture.capture(wc);
+  if (wc.isDestroyed() || wc.getURL() !== url || W.win.isDestroyed() || tabs.activeId()!==active.id) throw Error('Page changed · select again');
+  const { WebContentsView } = require('electron');
+  const view = new WebContentsView({ webPreferences: { ...(ctx.isTest ? { offscreen: true } : {}), sandbox: true, contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, 'pages/preload-selection.js') } });
+  view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  view.webContents.on('will-navigate', e => e.preventDefault());
+  view.setBounds(b); W.win.contentView.addChildView(view);
+  return new Promise(resolve => {
+    const s = { W, P, tabs, id, wc, view, url, b, zoom, image, ended: false, busy: false,
+      end(result = { ok: false, error: 'cancelled' }) {
+        if (s.ended) return; s.ended = true; clearInterval(s.timer); clearTimeout(s.deadline);
+        if (pending.get(W) === s) pending.delete(W);
+        if (!W.win.isDestroyed()) W.win.contentView.removeChildView(view);
+        if (!view.webContents.isDestroyed()) view.webContents.close();
+        resolve(result);
+      } };
+    s.timer = setInterval(() => { if (W.win.isDestroyed() || wc.isDestroyed() || wc.getURL() !== url || tabs.activeId() !== active.id || JSON.stringify(page.getBounds()) !== JSON.stringify(b) || wc.getZoomFactor() !== zoom) s.end(); }, 150);
+    s.timer.unref(); s.deadline = setTimeout(() => s.end(), 120000); s.deadline.unref();
+    pending.set(W, s);
+    view.webContents.once('did-finish-load', () => { if (!s.ended) { view.webContents.send('selection:show', { image: image.toDataURL(), width: b.width, height: b.height }); view.webContents.focus(); } });
+    view.webContents.loadFile(path.join(__dirname, 'pages/selection.html')).catch(() => s.end());
+  });
+}
+async function pick(s, p) {
+  if (s.ended || s.busy || s.wc.isDestroyed() || s.wc.getURL() !== s.url) return { ok: false };
+  if (p.cancel === true) { s.end(); return { ok: true }; }
+  if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return { ok: false };
+  const query = { x: p.x / s.zoom, y: p.y / s.zoom };
+  if (p.rect) { const r = rect(p.rect, s.b); query.rect = Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v / s.zoom])); }
+  const result = await capture.inspect(s.wc, query), raw = result.selection;
+  if (!raw || s.ended || s.wc.getURL() !== s.url) return { ok: false, message: 'Choose content outside fields' };
+  const area = rect(Object.fromEntries(Object.entries(raw.rect).map(([k, v]) => [k, v * s.zoom])), s.b);
+  if (!p.commit) return { ok: true, rect: area };
+  s.busy = true;
+  try {
+    // Crop the masked snapshot the owner is looking at: a page that repaints after opening cannot swap the attached pixels.
+    const image = s.image.crop(area);
+    const id = crypto.randomUUID(), text = clean(raw.text, 8000), url = clean(require('./takeover').cleanUrl(s.url), 500);
+    if (!url || !clean(raw.css, 2048)) throw Error('Cannot attach sensitive content');
+    const a = { id, profile: s.P, tabs: s.tabs, at: Date.now(), url, space: s.tabs.spaceOf(s.id), text,
+      structure: { tag: clean(raw.tag, 40), role: clean(raw.role, 80), label: clean(raw.label, 200), links: raw.links.map(l => ({ text: clean(l.text, 200), url: clean(require('./takeover').cleanUrl(l.url), 500) })) },
+      locator: { css: clean(raw.css, 2048), tag: raw.tag, attrs: {}, anchor: text.slice(0, 160), pattern: { kind: 'text', prefix: text.slice(0, 60), suffix: '' } },
+      image: { mime: 'image/jpeg', data: image.toJPEG(75).toString('base64') } };
+    for (const [key, old] of attachments) if (Date.now() - old.at > 3600e3 || old.tabs === s.tabs) attachments.delete(key);
+    attachments.set(id, a);
+    const thumbnail = image.resize({ width: Math.min(180, image.getSize().width) }).toDataURL();
+    s.end({ ok: true, selection: { id, thumbnail, text: text.slice(0, 100), url } });
+    return { ok: true };
+  } finally { s.busy = false; }
+}
+function closeWindow(W) {
+  pending.get(W)?.end();
+  for(const [id,a]of attachments)if(a.tabs===W.tabs)attachments.delete(id);
+}
+function register(c) {
+  ctx = c;
+  c.handle('chat:select-page', (_p, meta) => begin(meta), 'chat');
+  c.handle('chat:selection-action', ({ id, action }, { profile, W }) => {
+    const a = get(id, profile, W.tabs);
+    if (action === 'remove') { attachments.delete(id); return { ok: true }; }
+    if (profile.incognito) throw Error('Widgets are unavailable in incognito');
+    if (!['widget', 'watch'].includes(action)) throw Error('Invalid selection action');
+    return require('./widget-service').fromSelection(profile, a, action);
+  }, 'chat');
+  const { ipcMain } = require('electron');
+  ipcMain.handle('selection:pick', async (e, p) => {
+    const s = [...pending.values()].find(s => s.view.webContents === e.sender && e.senderFrame === e.sender.mainFrame);
+    if (!s || !p || typeof p !== 'object') return { ok: false };
+    try { return await pick(s, p); } catch { return { ok: false, message: 'Page changed · select again' }; }
+  });
+  setInterval(() => { for (const [id, a] of attachments) if (Date.now() - a.at > 3600e3 || !require('./profiles').windowOf(a.profile)) attachments.delete(id); }, 60000).unref();
+}
+module.exports = { begin, register, closeWindow, get, forget, rect, clean, pending, pick };
+if (require.main === module) {
+  const assert = require('node:assert/strict');
+  assert.deepEqual(rect({ x: -1, y: 2, width: 500, height: 20 }, { width: 100, height: 100 }), { x: 0, y: 2, width: 100, height: 20 });
+  assert.throws(() => rect({ x: NaN }, {})); assert.throws(() => get('forged', {}, {}));
+  assert.equal(clean('4242 4242 4242 4242'), ''); assert.equal(clean('A useful fact'), 'A useful fact');
+  console.log('page-selection self-check ok');
+}

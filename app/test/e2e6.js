@@ -163,7 +163,7 @@ module.exports = async h => {
     check('6 the ghost card has a live thumbnail (never "No preview" while a page is loaded)', !!thumb && await G(`document.querySelector('#list li .nothumb').textContent`) !== 'No preview');
     check('6 while the panel is on screen the ghost paints under it (shown, at the bottom of the window)', !!await until(() => { const v = view(); return v && v.revealed && v.view.getVisible() && Wr.win.contentView.children[0] === v.view; }));
     tabs.activate(web);
-    check('6 …and is hidden again when the panel is not on screen', !!await until(() => { const v = view(); return v && !v.revealed && !v.view.getVisible(); }, 4000));
+    check('6 recording keeps the ghost below an opaque native cover when the panel closes', !!await until(() => { const v = view(), children=Wr.win.contentView.children; return v && v.revealed && v.view.getVisible() && v.shield?.getVisible() && children.indexOf(v.shield)>children.indexOf(v.view) && children.indexOf(Wr.tabs.viewOf(Wr.tabs.activeId()))>children.indexOf(v.shield); }, 4000));
 
     release();
     await idle();
