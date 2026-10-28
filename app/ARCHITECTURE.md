@@ -5579,7 +5579,9 @@ ones after a submit. Owner: VAULT (`wallet.js`, `owner-fill.js`, `shell/fill.*`,
   still checks it) adds a second submit listener: `owner-fill`'s `capture` reads the submitted form's first address run
   and first card run (never `cc-csc`) into `window.__dotLastForm`. It is taken with the login capture, at navigation
   start through the same per-tab bridge or in-page on a single-page app, and only when its origin is the submitting
-  document's own. Agents (world 1001) and the page's main world cannot read it.
+  document's own. Agents (world 1001) and the page's main world cannot read `__dotLastForm`; at navigation start the
+  answer passes through the bridge's detached element in the page's main world, as the login capture's does (it is the
+  page's own form, which that page already holds).
 - `wallet.offerSave` offers through the shared prompt card (`kind:'autofill'`, tagged "Autofill" by the bar): a new card
   first ("Save card ending 4242?"), then a new address ("Save this address?"), choices Save / Not now, safe Not now. Never
   in incognito (its tabs are never hooked, and offerSave refuses an incognito profile), never for one already saved (same
