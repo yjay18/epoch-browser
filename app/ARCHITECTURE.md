@@ -5778,7 +5778,7 @@ space is flattened into one resumed space. Opening a snapshot does not change an
 
 ### Backup and exports
 
-`backup.js` writes one `.dotbackup` JSON envelope, version 1: scrypt (N=32768,r=8,p=1, random 16-byte salt, 32-byte key)
+`backup.js` writes one `.dotbackup` JSON envelope, version 1: scrypt (N=131072,r=8,p=1, 128 MiB, random 16-byte salt, 32-byte key)
 and AES-256-GCM (random 12-byte nonce, authenticated version, 16-byte tag). Payload size is capped at 192 MiB. The
 password must have 10–1024 characters. All cryptography uses Node's standard library; scrypt is asynchronous.
 
@@ -5839,12 +5839,12 @@ this trust model. The signed marker attests the release pipeline ran VMP, rather
 
 Install refuses live agent, chat and takeover work across all profiles. It stages beside the installed application,
 checks again, and only on successful `will-quit` launches a detached helper that waits for process exit and atomically
-renames bundles on the same volume. A failed second rename restores the old bundle; the prior bundle remains after
+renames bundles on the same volume, then reopens Dot whether or not the swap worked. A failed second rename restores the old bundle; the prior bundle remains after
 success for manual recovery. The owner needs write access to the install folder. Updates are Mac-only, stable numeric
 semver only, and staged downloads are redownloaded after app restart; beta channels and privileged installers are absent.
 
 `mac.notarize: true` uses electron-builder **26.15.3**'s existing environment/keychain-profile support and skips when
-credentials are absent. Hardened runtime and Electron entitlements are configured; castLabs after-pack/fuses are retained.
+credentials are absent. Hardened runtime and Electron entitlements are configured, including camera, microphone and location (hardened runtime denies them silently otherwise); castLabs after-pack/fuses are retained and EVS `verify-pkg` still reports a valid VMP signature after Developer ID signing.
 `build/RELEASING.md` documents the exact one-time owner `notarytool store-credentials` command and environment options.
 Dot never runs login, reads credential files, creates credentials, spends credits or uploads a release automatically.
 `bin/release.js` is owner-run only: build → fuses/VMP → Apple sign → notarize/staple → verify → SHA-512 manifest → gh

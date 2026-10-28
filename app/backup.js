@@ -9,7 +9,7 @@ const SEALED = new Set(['memories.bin', 'chats.bin', 'vault.bin', 'autofill.bin'
 function allowed(name) {
   if (/^Shared\/plugins\/\.starters-v[1-4]$/.test(name)) return true;
   if (name === 'profiles.json' || name === 'Shared/settings.json') return true;
-  if (/^Shared\/plugins\/[a-z0-9][a-z0-9._/-]*$/i.test(name) && !name.split('/').some(s => s === '..' || s === '.' || s === '.unpacked.json')) return true;
+  if (/^Shared\/plugins\/[a-z0-9][a-z0-9._/-]*$/i.test(name) && !name.split('/').some(s => s === '..' || s === '.' || s.toLowerCase() === '.unpacked.json')) return true; // lower-cased: APFS would map .UNPACKED.json onto the loader link
   const m = /^Profiles\/(default|[a-z0-9]{8})\/(.+)$/.exec(name);
   return !!m && (FILES.has(m[2]) || /^plugin-versions\/[a-z0-9-]+\.json$/.test(m[2]));
 }
@@ -22,7 +22,7 @@ function safePath(root, name) {
 }
 async function key(password, salt) {
   if (typeof password !== 'string' || password.length < 10 || password.length > 1024) throw new Error('Use a password of 10–1024 characters');
-  return promisify(crypto.scrypt)(password, salt, 32, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+  return promisify(crypto.scrypt)(password, salt, 32, { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 }); // OWASP minimum for an offline-attackable file
 }
 async function encrypt(data, password) {
   validate(data);

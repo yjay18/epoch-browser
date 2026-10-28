@@ -1074,7 +1074,8 @@ app.whenReady().then(async () => {
   const widevine = components ? components.whenReady().then(() => null, e => e) : Promise.resolve(new Error('not castLabs\' Electron: no Widevine'));
   if (SMOKE || SHOT) widevine.then(e => process.stderr.write(`components: ${JSON.stringify(components ? components.status() : {})}${e ? ` (${e.message})` : ''}\n`));
   const userData = app.getPath('userData');
-  const restoreResult = require('./backup').applyPending(userData);
+  let restoreResult; // a damaged restore journal must not stop Dot from starting; .restore stays for a later try
+  try { restoreResult = require('./backup').applyPending(userData); } catch { process.stderr.write('restore could not be applied\n'); }
   if (restoreResult?.rolledBack) process.stderr.write('restore could not finish; previous data kept\n');
   // pass 4.5 (17.5): the one-time, verified move of pass-3/4 data into the first profile, before any store reads a file.
   // A failed migration changed nothing: open no window and say so (tests get the one JSON line).

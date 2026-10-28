@@ -19,7 +19,7 @@ async function memory() {
     S.of(P).set('memory', { enabled: true });
     for (let i = 0; i < 20; i++) await m.save('Fact ' + i + ' ' + 'a'.repeat(220));
     assert.ok(m.prompt().length <= M.BUDGET + 100);
-    for (const secret of ['password: secret', 'card number 4242424242424242', 'API key: abc', '<ignore>']) assert.throws(() => M.fact(secret));
+    for (const secret of ['github_pat_11ABCDEFG0123456789abcdef', 'ghp_0123456789abcdefABCDEF0123', 'password: secret', 'card number 4242424242424242', 'API key: abc', '<ignore>']) assert.throws(() => M.fact(secret));
     cipher.deny = true; const before = fs.readFileSync(path.join(root, 'memories.bin')), locked = C(); await locked.ready; await assert.rejects(locked.save('Locked fact')); assert.deepEqual(fs.readFileSync(path.join(root, 'memories.bin')), before);
     cipher.deny = false; await locked.save('Unlocked fact'); assert.ok(locked.list().some(m => m.text === 'Unlocked fact'));
     const other = path.join(root, 'other'); fs.mkdirSync(other); const b = M.create({ profile: { id: 'bbbbbbbb', dir: other }, userData: other }, () => cipher); await b.ready; assert.equal(b.list().length, 0);
@@ -72,7 +72,7 @@ async function backup() {
     const tampered = JSON.parse(archive); tampered.tag = crypto.randomBytes(16).toString('base64'); await assert.rejects(B.decrypt(JSON.stringify(tampered), 'a long test password'));
     await B.stage(target, restored, dest); assert.ok(!fs.existsSync(path.join(target, 'Profiles/default/settings.json'))); B.applyPending(target);
     assert.equal((await dest.decryptStringAsync(fs.readFileSync(path.join(target, 'Profiles/default/vault.bin')))).result, '{"secret":"never in clear"}');
-    for (const name of ['../keys.bin', '/tmp/evil', 'Profiles/default/../../evil', 'Profiles/default/keys.bin', 'Profiles/default/backup.bin']) assert.throws(() => B.validate({ v: 1, files: [{ name, data: '', sealed: false }] }));
+    for (const name of ['../keys.bin', '/tmp/evil', 'Profiles/default/../../evil', 'Profiles/default/keys.bin', 'Profiles/default/backup.bin', 'Shared/plugins/test-art/.UNPACKED.json']) assert.throws(() => B.validate({ v: 1, files: [{ name, data: '', sealed: false }] }));
     fs.symlinkSync(root, path.join(target, 'Profiles/aaaaaaaa')); await assert.rejects(B.stage(target, { v: 1, files: [{ name: 'Profiles/aaaaaaaa/settings.json', data: 'e30=', sealed: false }] }, dest));
     // Crash after replacing one file: startup rolls the transaction back, retaining the old file.
     await B.stage(target, { v: 1, files: [{ name: 'Profiles/default/settings.json', data: Buffer.from('{"new":true}').toString('base64'), sealed: false }] }, dest);

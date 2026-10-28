@@ -97,7 +97,7 @@ function register(ctx) {
       await execFile('/usr/bin/ditto', [s.candidate, next]); await verify(next, s.installed, s.version);
       if (active()) throw new Error('Finish agent work before restarting');
       // Positional arguments only; no paths or release strings are evaluated as shell code. Swap on the same volume.
-      const script = 'while kill -0 "$1" 2>/dev/null; do sleep 1; done\nif mv "$2" "$4"; then if mv "$3" "$2"; then /usr/bin/open "$2"; else mv "$4" "$2"; /usr/bin/open "$2"; fi; fi';
+      const script = 'while kill -0 "$1" 2>/dev/null; do sleep 1; done\nif mv "$2" "$4"; then mv "$3" "$2" || mv "$4" "$2"; fi\n/usr/bin/open "$2"'; // Dot reopens even when the folder is not writable
       ctx.app.once('will-quit', () => require('node:child_process').spawn('/bin/sh', ['-c', script, 'dot-update', String(process.pid), s.installed, next, old], { detached: true, stdio: 'ignore' }).unref());
       ctx.app.quit(); return { ok: true };
     } catch (e) { s.status = 'ready'; if (next) fs.rmSync(next, { recursive: true, force: true }); throw e; }
