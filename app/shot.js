@@ -847,7 +847,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     };
     try {
       tabs.activate(web);
-      await card('96-agent-signin-grant', { kind: 'login', origin: host, text: `Let the agent sign in to ${host} for you?`,
+      await card('96-agent-signin-grant', { kind: 'signin', origin: host, text: `Let the agent sign in to ${host} for you?`,
         choices: [{ id: 'allow', label: 'Allow' }, { id: 'not-now', label: 'Not now' }], safe: 'not-now' });
       entries.push(await v.save({ origin: url, username: 'ann@example.com', password: 'shot-only-password' }));
       await v.allowAgent(host); await v.setTotp(entries[0].id, 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ');
@@ -872,11 +872,11 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('Needs you ghost', () => !gv.webContents.isLoading() && gv.webContents.executeJavaScript(`document.querySelector('#list')?.textContent.includes('Needs you')`));
       await fit(gv.webContents, gv.getBounds()); await sleep(SETTLE_MS); await shoot(p + '101-needs-you-ghost', [gv]);
       await unfit(gv.webContents); setGhosts(false); await takeover.handBack(profile, { taskId: tk.id }); await waiting; tk.end(); tk = null; g.close(); g = null;
-      await card('102-passkey-account', { kind: 'login', origin: host, text: 'Choose a passkey', choices: [{ id: '0', label: 'ann@example.com' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' });
-      await card('103-add-qr-code', { kind: 'login', origin: host, text: 'Add this 2FA code to a login', choices: [{ id: 'ann', label: 'ann@example.com' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' });
+      await card('102-passkey-account', { kind: 'passkey', origin: host, text: 'Choose a passkey', choices: [{ id: '0', label: 'ann@example.com' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' });
+      await card('103-add-qr-code', { kind: 'twofactor', origin: host, text: 'Add this 2FA code to a login', choices: [{ id: 'ann', label: 'ann@example.com' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' });
       const wc = tabs.wcOf(web);
       await wc.executeJavaScript(`(() => { const note=document.createElement('div');note.id='shot-passkey-failure';note.setAttribute('role','status');note.textContent='Passkey unavailable. Use a password or a security key.';Object.assign(note.style,{position:'fixed',bottom:'20px',left:'20px',padding:'12px 16px',background:'#18181b',color:'#fafafa',font:'14px system-ui',zIndex:'2147483647',borderRadius:'8px'});document.documentElement.append(note);return true; })()`);
-      await sleep(SETTLE_MS); await shoot(p + '104-passkey-fallback');
+      await fit(wc, tabs.viewOf(web).getBounds()); await sleep(SETTLE_MS); await shoot(p + '104-passkey-fallback'); await unfit(wc).catch(() => {});
       await wc.executeJavaScript(`document.getElementById('shot-passkey-failure').remove();true`);
     } finally {
       tk?.end(); g?.close(); setGhosts(false); if (set) tabs.close(set);

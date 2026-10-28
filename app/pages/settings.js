@@ -484,7 +484,7 @@ async function setBlocker(next, okText) {
 function renderBlocker() {
   const b = S.settings.blocker;
   $('blockOn').checked = b.enabled;
-  $('exceptions').replaceChildren(...b.exceptions.map(site => el('li', null, null, el('span', 'site mono', names[site] || site),
+  $('exceptions').replaceChildren(...b.exceptions.map(site => el('li', null, null, el('span', 'site mono', site),
     button('Remove', 'btn quiet small', 'Block on ' + site + ' again',
       () => setBlocker({ exceptions: S.settings.blocker.exceptions.filter(x => x !== site) }, `✓ blocking on ${site} again`)))));
   $('noExceptions').hidden = b.exceptions.length > 0;
@@ -1060,34 +1060,36 @@ async function loadVault() {
   else if (r.reset) say('vault', 'The vault file was damaged and was set aside as vault.bin.bad · new logins save normally', 'note');
 }
 function grantRow(g) {
-  const toggle = el('input'); toggle.type = 'checkbox'; toggle.checked = g.away === true;
+  const toggle = el('input', 'switch'); toggle.type = 'checkbox'; toggle.setAttribute('role', 'switch'); toggle.checked = g.away === true;
   toggle.addEventListener('change', async () => { const r = await call(api.vault.grant(g.site, false, toggle.checked)); if (!r.ok) fail('vault', r); loadVault(); });
-  return el('li', 'login', null, el('span', 'site mono', g.site), el('label', null, null, toggle, el('span', null, "Also when I'm away")),
+  return el('li', 'grant', null, el('span', 'site mono', g.site), el('label', null, null, el('span', null, "Also when I'm away"), toggle),
     button('Revoke', 'btn quiet small', `Revoke agent sign-in on ${g.site}`, async () => { const r = await call(api.vault.grant(g.site, true)); if (!r.ok) fail('vault', r); loadVault(); }));
 }
 function totpControls(l) {
   const code = el('code', 'secret mono'); code.hidden = true;
-  const setup = el('input'); setup.type = 'password'; setup.placeholder = 'TOTP setup key'; setup.autocomplete = 'off'; setup.setAttribute('aria-label', 'TOTP setup key'); setup.hidden = true;
+  const setup = el('input', 'field'); setup.type = 'password'; setup.placeholder = 'TOTP setup key'; setup.autocomplete = 'off'; setup.setAttribute('aria-label', 'TOTP setup key');
+  const row = el('span', 'totp-setup'); row.hidden = true;
   const save = button('Save code', 'btn quiet small', 'Save the TOTP setup key', async () => {
     const value = setup.value; setup.value = ''; const r = await call(api.vault.totpSave(l.id, value));
     if (!r.ok) fail('vault', r); else loadVault();
-  }); save.hidden = true;
-  const edit = button(l.hasTotp ? 'Change 2FA' : 'Add 2FA', 'btn quiet small', 'Set up a one-time code', () => { setup.hidden = !setup.hidden; save.hidden = setup.hidden; setup.value = ''; if (!setup.hidden) setup.focus(); });
+  });
+  row.append(setup, save);
+  const edit = button(l.hasTotp ? 'Change 2FA' : 'Add 2FA', 'btn quiet small', 'Set up a one-time code', () => { row.hidden = !row.hidden; setup.value = ''; if (!row.hidden) setup.focus(); });
   const show = l.hasTotp ? button('Show code', 'btn quiet small', 'View the current one-time code', async () => {
     code.textContent = ''; const r = await call(api.vault.totpView(l.id));
     if (!r.ok) return fail('vault', r);
     code.textContent = r.code; code.hidden = false; clearTimeout(code._t);
     code._t = setTimeout(() => { code.textContent = ''; code.hidden = true; }, Math.max(0, Math.min(30000, r.expires - Date.now())));
   }) : null;
-  return el('span', null, null, edit, setup, save, show, code);
+  return [edit, show, row, code].filter(Boolean); // the setup line and the code sit on their own line, like a revealed password
 }
-function loginRow(l) {
+function loginRow(l) { // the stored host as-is: a punycode lookalike stays visible
   const site = String(l.site || hostOf(l.origin) || ''), user = String(l.username || '');
   const secret = el('code', 'secret mono');
   secret.hidden = true;
   const show = button('Show', 'btn quiet small', `Show the password for ${user} on ${site}`, () => reveal(l, secret, show));
-  return el('li', 'login', null, el('span', 'site mono', names[site] || site), el('span', 'user', user || '(no user name)'),
-    typeof l.at === 'number' ? el('span', 'sub', day(l.at)) : null, secret, show, totpControls(l),
+  return el('li', 'login', null, el('span', 'site mono', site), el('span', 'user', user || '(no user name)'),
+    typeof l.at === 'number' ? el('span', 'sub', day(l.at)) : null, secret, show, ...totpControls(l),
     confirmButton('delete', `Delete the login for ${user} on ${site}`, () => deleteLogin(l, site)));
 }
 function hideSecret(secret, btn) { clearTimeout(secret._t); secret.textContent = ''; secret.hidden = true; btn.textContent = 'Show'; }

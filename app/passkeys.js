@@ -17,7 +17,7 @@ async function select(details, prompt, incognito = false) {
   if (incognito || !details?.frame || !Array.isArray(details.accounts) || !details.accounts.length) return;
   const url = details.frame.url;
   const choices = details.accounts.slice(0, 20).map((a, i) => ({ id: String(i), label: String(a.name || a.displayName || 'Account').slice(0, 100) }));
-  const answer = await prompt({ kind: 'login', origin: String(details.relyingPartyId).slice(0, 253), text: 'Choose a passkey', choices: [...choices, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' });
+  const answer = await prompt({ kind: 'passkey', origin: String(details.relyingPartyId).slice(0, 253), text: 'Choose a passkey', choices: [...choices, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' });
   if (details.frame.isDestroyed?.() || details.frame.url !== url) return;
   return choices.some(c => c.id === answer) ? details.accounts[Number(answer)].credentialId : undefined;
 }
@@ -35,7 +35,7 @@ function register(ctx) {
       if (P.incognito) { callback(); return; }
       const pc = ctx.forProfile ? ctx.forProfile(P) : ctx;
       const choices = (event.authenticators || []).map(id => ({ id, label: id === 'touchID' ? 'Touch ID' : 'iCloud passkey' }));
-      Promise.resolve().then(() => pc.prompt({ kind: 'login', origin: event.relyingPartyId, text: 'Choose a passkey provider', choices: [...choices, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' }))
+      Promise.resolve().then(() => pc.prompt({ kind: 'passkey', origin: event.relyingPartyId, text: 'Choose a passkey provider', choices: [...choices, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' }))
         .then(id => callback(choices.some(c => c.id === id) ? id : undefined), () => callback());
     });
   });

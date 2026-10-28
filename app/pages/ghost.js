@@ -101,8 +101,7 @@ function card(g) {
   c.paused.textContent = note;
   c.hand.hidden = state !== 'paused';
   c.handBtn.hidden = state !== 'paused';
-  c.handBtn.textContent = t?.why === 'verification' ? 'Resume' : 'Hand back';
-  c.handBtn.textContent = t && t.why === 'cap' ? 'Hand back · raises the cap' : t && t.why === 'steps' ? 'Hand back · +50 steps' : 'Hand back';
+  c.handBtn.textContent = t?.why === 'verification' ? 'Resume' : t && t.why === 'cap' ? 'Hand back · raises the cap' : t && t.why === 'steps' ? 'Hand back · +50 steps' : 'Hand back';
   c.li.classList.toggle('peeked', peekId === g.id);
   c.li.classList.toggle('held', held);
   return c.li;

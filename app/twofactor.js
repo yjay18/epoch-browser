@@ -8,7 +8,7 @@ async function pick(P, wc, action) {
   const origin = new URL(wc.getURL()).origin, v = vault.of(P); await v.ready;
   const logins = v.listFor(origin), pc = ctx?.forProfile ? ctx.forProfile(P) : ctx;
   if (!logins.length || !pc) return;
-  const id = await pc.prompt({ kind: 'login', origin: new URL(origin).host, text: action,
+  const id = await pc.prompt({ kind: 'twofactor', origin: new URL(origin).host, text: action,
     choices: [...logins.slice(0, 10).map(l => ({ id: l.id, label: l.username || 'Saved login' })), { id: 'cancel', label: 'Cancel' }], safe: 'cancel' });
   if (wc.isDestroyed() || new URL(wc.getURL()).origin !== origin) return;
   return logins.find(l => l.id === id);

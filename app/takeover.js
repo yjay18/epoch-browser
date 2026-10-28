@@ -230,8 +230,10 @@ function handoff(T, page, kind, probe) {
     const key = `${url} ${kind}`;
     if (Notification?.isSupported() && T.verificationNotice !== key) {
       T.verificationNotice = key;
-      notice = new Notification({ title: `Dot needs you on ${host}: ${kind}`, body: 'Open Dot to continue', hasReply: false });
+      const reply = kind === 'one-time code'; // the reply goes only to this page's code field on this host, never to the model
+      notice = new Notification({ title: `Dot needs you on ${host}: ${kind}`, body: reply ? 'Reply with the code, or open Dot' : 'Open Dot to continue', hasReply: reply, ...(reply ? { replyPlaceholder: 'Code' } : {}) });
       notice.on('click', () => { if (T.verification) { bringFront(T); const w = c?.win?.(); w?.show(); w?.focus(); } });
+      if (reply) notice.on('reply', (_e, text) => { if (T.verification === verification) require('./autofill').replyCode(page, url, text).catch(() => {}); });
       notice.show();
     }
   } catch {}

@@ -5742,7 +5742,8 @@ Phase C. This overrides the sign-in site matching and confirmation rules in 16.6
 - `vault.siteKeyOf` now preserves `www.` and subdomains, with the normalized host and port as the key. It never folds
   to a registrable domain. `www.example.com`, `example.com`, `accounts.example.com`, and a different port are distinct.
   Existing login keys are re-derived from their saved origins on load; there is no grant migration or implicit grant.
-  Both Dot's agent and the optional 1Password lookup follow this key. `login(site)` must name this exact key.
+  Both Dot's agent and the optional 1Password lookup follow this key. `login(site)` must name this exact key. A granted
+  (no-Yes) or unattended fill uses only that profile's vault logins, never a 1Password item.
 - After the owner's successful top-frame password-form submit, the shared login card offers
   “Let the agent sign in to <host> for you?” with Allow / Not now. It follows Save when a login is new or changed;
   a login already saved still gets its first grant offer. `autofill.onOwnerInput` accepts only main's native visible
@@ -5770,7 +5771,7 @@ Phase C. This overrides the sign-in site matching and confirmation rules in 16.6
 - Settings › Passwords lists grants, the away switch and Revoke. The existing site shield lists its current exact-site
   grant and Revoke agent sign-in. Shell-only `signin:site/revoke` derive the URL from the sender profile's active tab;
   page input supplies no host. `trusted-signin.forSite(profile,url)` / `revoke(profile,url)` are also available to
-  Phase A. No shell/page/tool channel creates a grant. Settings' `vault:grant` can only revoke an existing grant or
+  Phase A; revoking a site with no grant records nothing (it cannot suppress a later first offer). No shell/page/tool channel creates a grant. Settings' `vault:grant` can only revoke an existing grant or
   change its away flag after Touch ID. All `vault:` and `signin:` channels are disabled in incognito.
 
 ### 48.2 Human verification
@@ -5789,8 +5790,10 @@ Phase C. This overrides the sign-in site matching and confirmation rules in 16.6
   An unchanged encounter does not send another notification just because Resume was pressed. Stop/profile-close
   clears the poll and notification and rejects the held call. Automatic resume returns a surfaced ghost to background.
 - Verification waits deliberately take no before/after outline, See log or screenshot, and hand back no page data.
-  No solver, bypass, challenge service or model-supplied code exists. Notification text replies are not implemented;
-  the owner enters a code on the site, or uses an explicitly saved TOTP on a granted exact site.
+  No solver, bypass, challenge service or model-supplied code exists. A one-time-code notification accepts a text reply
+  (4–12 letters/digits): `autofill.replyCode` types it only into that paused page's code field, only while the page is
+  still on the host it paused on and that same encounter is pending, with the usual payment/form-action checks. The
+  reply is never returned, logged or shown to the model; the probe then resumes the task. Challenges get no reply box.
 - Detection covers the main document's known challenge embeds/markup, not arbitrary closed shadow DOM, unknown custom
   challenges or an OTP hidden inside an unrelated cross-origin frame. Such frames cannot receive saved credentials.
   As with the earlier save offer, failed-password and owner-sign-in detection are heuristics: a top-frame submit must

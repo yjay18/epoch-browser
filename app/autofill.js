@@ -266,11 +266,12 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
 // ---------------------------------------------------------------------------------------------
 // AI / MCP sign-in
 
-async function credentialFor(site, username, P) {
+async function credentialFor(site, username, P, vaultOnly = false) {
   const vault = vaultOf(P);
   await vault.ready;
   const l = vault.listFor(site).find(x => !username || x.username === username); // newest first
   if (l) { const password = await vault.secret(l.id); if (password) return { id: l.id, username: l.username, password }; }
+  if (vaultOnly) return null; // a grant covers the vault's own logins for that site, never a 1Password item
   const op = require('./onepassword'); // P: that profile's own 1Password switch (17.9)
   return (await op.available(P)) ? op.fetchItem(site, username, P) : null;
 }
@@ -312,7 +313,7 @@ async function login({ site, page, username, profile = profiles.fallback(), unat
   let p = await run('probe');
   if (p && p.ok) p = p.payment ? { error: 'payment' } : !p.password && !p.username && !p.code ? { error: 'no-form' } : p;
   if (!p || !p.ok) return why(p);
-  const cred = await credentialFor(key, want, profile);
+  const cred = await credentialFor(key, want, profile, requireGrant || unattended);
   if (!cred) return no('not-found', `no saved login for ${key}${want ? ' as ' + want : ''}`);
   if (p.code && !p.password) {
     const filled = await fillCode({ page, profile, unattended, agent: true, id: cred.id });
@@ -344,6 +345,7 @@ function onOwnerInput(tabId, input, P) {
   const wc = tabsOf(P)?.wcOf(tabId);
   if (wc && !wc.isDestroyed()) {
     if (require('./takeover').list(P).some(t => t.state === 'running' && t.tabs.includes(tabId))) return;
+    if (!/^https?:/i.test(wc.getURL())) return; // web pages only: internal pages never sign in (and never leave a stale entry)
     try { ownerInputs.set(wc, { profileId: P?.id, origin: new URL(wc.getURL()).origin, at: Date.now() }); } catch { return; }
     wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: src('owner') }]).catch(() => {});
   }
@@ -361,6 +363,12 @@ async function fillCode({ page, profile, unattended = false, agent = false, id }
   if (!value || require('./vault').siteKeyOf(page.url()) !== key) return { ok: false };
   if (agent && !await require('./trusted-signin').granted(profile, page.url(), { unattended })) return { ok: false };
   try { return await page.exec(src('code', { site: key, code: value.code, submit: agent })); } catch { return { ok: false }; }
+}
+/** The owner's notification reply: typed only into the paused page's code field on the host it paused on; never returned. */
+async function replyCode(page, at, text) {
+  const code = String(text || '').trim(), key = require('./vault').siteKeyOf(at);
+  if (!/^[0-9A-Za-z]{4,12}$/.test(code) || !key || !secure(page.url()) || require('./vault').siteKeyOf(page.url()) !== key) return { ok: false };
+  try { return { ok: (await page.exec(src('code', { site: key, code, submit: true })))?.ok === true }; } catch { return { ok: false }; }
 }
 
 /** register(ctx): keeps ctx for each profile's prompt card. No IPC of its own (save-offer uses the shared prompt card). */
@@ -385,7 +393,7 @@ function isSensitiveField(f) {
 /** pass 4.5: autofill keeps no per-profile state (each call names its profile); of(P) stays for shim callers. */
 function of(_P) { return module.exports; }
 
-module.exports = { of, isSensitiveField, WORLD, PAYMENT, USERNAME, isLoginForm, onNavigated, offerSave, login, fillCode, onOwnerInput, register, _src: src };
+module.exports = { of, isSensitiveField, WORLD, PAYMENT, USERNAME, isLoginForm, onNavigated, offerSave, login, fillCode, replyCode, onOwnerInput, register, _src: src };
 
 // ---------------------------------------------------------------------------------------------
 // node autofill.js : the classifier, and login/offerSave against a fake page and a fake vault (no Electron, no DOM).

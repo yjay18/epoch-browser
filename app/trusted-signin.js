@@ -17,7 +17,7 @@ async function offer({ profile, origin, tabId }) {
   if (!await v.decision(site, false, false, true)) return; // atomically mark even Not now; concurrent submits cannot repeat it
   const pc = context?.forProfile ? context.forProfile(profile) : context;
   if (!pc) return;
-  const choice = await pc.prompt({ kind: 'login', origin: site, text: `Let the agent sign in to ${site} for you?`,
+  const choice = await pc.prompt({ kind: 'signin', origin: site, text: `Let the agent sign in to ${site} for you?`,
     choices: [{ id: 'allow', label: 'Allow' }, { id: 'not-now', label: 'Not now' }], safe: 'not-now' });
   if (choice === 'allow') await v.allowAgent(site);
 }
@@ -69,5 +69,5 @@ function register(ctx) {
 }
 // Phase A shield integration: read/revoke only. Grant creation is exclusive to the owner-sign-in card + Touch ID.
 async function forSite(profile, url) { if (profile?.incognito) return null; const v = vault.of(profile); await v.ready; return v.agentGrants().find(g => g.site === vault.siteKeyOf(url)) || null; }
-async function revoke(profile, url) { if (!profile?.incognito) await vault.of(profile).decision(url, false); }
+async function revoke(profile, url) { if (await forSite(profile, url)) await vault.of(profile).decision(url, false); } // never records a decision for an ungranted site
 module.exports = { granted, offer, probe, source, inspect, loginWait, check, forSite, revoke, register };

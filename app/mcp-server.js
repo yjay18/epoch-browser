@@ -352,8 +352,7 @@ async function runTool(conn, name, a, tk) {
     try { host = new URL(h.url()).host; } catch {}
     if (!host) return toolError('open the sign-in page first');
     const auto = await require('./trusted-signin').granted(conn.profile, h.url());
-    if (!auto && !conn.signIns.has(host)) {
-      if (deps.autofill === require('./autofill')) await tk.handoff(h, 'verification check', () => require('./trusted-signin').loginWait(h)); // one approval for the agent is not every saved login: each site is asked once per connection
+    if (!auto && !conn.signIns.has(host)) { // one approval for the agent is not every saved login: each site is asked once per connection (the login form was already handed to the owner at the tool boundary)
       const c = await pc(conn.profile).prompt({ kind: 'mcp', origin: conn.name, text: `wants to sign in to ${short(host, 120)} with your saved login (it never sees the password). Allow?`,
         choices: [{ id: 'allow', label: 'allow sign-in' }, { id: 'deny', label: 'deny' }], safe: 'deny' }, { signal: conn.ctrl.signal, timeoutMs: APPROVAL_MS });
       if (c !== 'allow' || conn.closed) return toolError(`the owner did not allow signing in to ${short(host, 120)}`);

@@ -97,6 +97,7 @@ async function passkeyWrapper(privateWindow) {
     // Offer once, including Not now, and never for a profile with no matching login.
     signin.register({ handle() {}, prompt: async req => { prompts++; a.equal(req.text, 'Let the agent sign in to account.test for you?'); return 'not-now'; } });
     await signin.offer({ profile: P, origin: 'https://account.test' }); a.equal(prompts, 0, 'revocation never reoffers');
+    await signin.revoke(P, 'https://ungranted.test'); a.equal(V.agentDecision('ungranted.test'), null, 'revoking nothing records no decision');
     const second = await V.save({ origin: 'https://fresh.test', username: 'ann', password: 'p' });
     signin.register({ handle() {}, prompt: async () => { prompts++; return 'not-now'; } });
     await Promise.all([signin.offer({ profile: P, origin: second.origin }), signin.offer({ profile: P, origin: second.origin })]); a.equal(prompts, 1);
@@ -130,7 +131,15 @@ async function passkeyWrapper(privateWindow) {
     a.equal(gate, null, 'the owner can navigate during verification');
     a.equal(takeover.list(P)[0].needs, 'Needs you'); a.equal(notices.length, 1);
     takeover.pause(P, { taskId: tk.id, mode: 'see' }); a.equal(tk.mode(), 'pause', 'verification cannot enable See recording');
-    a.equal(notices[0].options.title, 'Dot needs you on account.test: one-time code');
+    a.equal(notices[0].options.title, 'Dot needs you on account.test: one-time code'); a.equal(notices[0].options.hasReply, true);
+    // A notification reply fills only this page's code field on this host; the page answer is reduced to ok.
+    const sent = []; page.exec = async src => { sent.push(src); return { ok: true, code: 'echo' }; };
+    notices[0].emit('reply', {}, ' 123456 '); await new Promise(r => setImmediate(r));
+    a.equal(sent.length, 1); a.ok(sent[0].includes(')("code",') && sent[0].includes('"123456"') && sent[0].includes('"site":"account.test"'));
+    for (const bad of ['12', '123 456', '<b>1</b>']) a.deepEqual(await autofill.replyCode(page, 'https://account.test/login', bad), { ok: false });
+    a.deepEqual(await autofill.replyCode(page, 'https://other.test/login', '123456'), { ok: false }, 'never another host');
+    a.deepEqual(await autofill.replyCode(page, 'https://account.test/login', '123456'), { ok: true });
+    a.equal(sent.length, 2); page.exec = () => a.fail('handoff snapshot');
     notices[0].emit('click'); a.deepEqual(surfaced, [1]);
     kind = null; await wait; a.equal(gate, initialGate, 'agent navigation permissions return at resume'); a.equal(tk.state(), 'running'); a.equal(notices[0].closed, true);
     const pending = tk.handoff(page, 'verification check', async () => ({ kind: 'verification check' }));
