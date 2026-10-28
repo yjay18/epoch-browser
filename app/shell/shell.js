@@ -632,6 +632,7 @@ cmd.addEventListener('blur', e => {
 });
 cmd.addEventListener('input', e => {
   sel = 0; if (term.classList.contains('echo')) unecho();
+  term.classList.add('bar-editing'); // typing hides reload even when no focus event came (an unfocused window)
   // Inline completion only follows typing at the end of one word: never a paste, a drop, a deletion or text with spaces.
   canInline = e.inputType === 'insertText' && !e.isComposing && !/\s/.test(cmd.value) && atEnd();
   const was = inl; inl = null;

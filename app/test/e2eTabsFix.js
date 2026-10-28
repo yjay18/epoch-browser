@@ -121,7 +121,7 @@ module.exports = async h => {
     const back1 = m.list(), g1 = back1.groups.find(g => g.name === gName);
     check('Close other tabs (over 25 of them) comes back with one ⌘⇧T: every tab, in its place, its group named and coloured', r.ok && r.closed > 50 && left === 3 && R1 != null
       && JSON.stringify(urls()) === JSON.stringify(order0) && !!g1 && g1.color === gColor && back1.tabs.filter(t => t.group === g1.id).length === 4 && m.activeId() === keepId,
-      { closed: r.closed, left, diff: urls().map((u, k) => (u === order0[k] ? null : [k, u, order0[k]])).filter(Boolean).slice(0, 4), groups: back1.groups, active: [m.activeId(), keepId] });
+      { closed: r.closed, left, diff: urls().map((u, k) => (u === order0[k] ? null : [k, u, order0[k]])).filter(Boolean).slice(0, 4), groups: back1.groups, active: [m.activeId(), keepId], R1: R1 != null, gColor, inG: g1 && back1.tabs.filter(t => t.group === g1.id).length });
     const g1tabs = m.groupOf(g1.id).tabs.slice(), order1 = urls();
     m.close(g1tabs[0]); // ⌘⇧T would bring this one back on its own first
     const order2 = urls();
@@ -129,7 +129,7 @@ module.exports = async h => {
     await until(() => !m.groupOf(g1.id));
     navExtras.reopen(PF); await drawn();
     const g2 = m.list().groups.find(g => g.name === gName);
-    check('Close group comes back with one ⌘⇧T as the group, named, in its place', !!g2 && JSON.stringify(urls()) === JSON.stringify(order2) && m.groupOf(g2.id).tabs.length === 3, { g2, order1: order1.length, now: urls().length });
+    check('Close group comes back with one ⌘⇧T as the group, named, in its place', !!g2 && JSON.stringify(urls()) === JSON.stringify(order2) && m.groupOf(g2.id).tabs.length === 3, { g2, order1: order1.length, now: urls().length, order2: order2.length, inG2: g2 && m.groupOf(g2.id).tabs.length });
 
     // ---------- real use 9 and security 7: the agent's close cards say how many close; nothing to close asks nothing ----------
     for (const x of ids()) if (x !== H && x !== V && x !== F && !st(x).pinned) m.close(x);
