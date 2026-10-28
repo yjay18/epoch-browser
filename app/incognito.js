@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 /** Refused in an incognito window unless the owner turned AI on for it. An entry ending in ':' is a prefix. */
-const AI_CHANNELS = Object.freeze(['agent:', 'chat:', 'ghosts:', 'takeover:', 'widget:generate',
+const AI_CHANNELS = Object.freeze(['agent:', 'chat:', 'selection:', 'ghosts:', 'takeover:', 'widget:generate',
   'widget:refresh', 'widget:estimate', 'dashboard:generate', 'dashboard:chat', 'watch:', 'dashboards:offer', 'ai:refresh-models', 'commands:result']);
 /**
  * Always refused in an incognito window: each would write outside the window's memory (bookmarks excepted, 25.4).
@@ -19,7 +19,7 @@ const OFF_CHANNELS = Object.freeze(['lab:', 'keys:set', 'keys:clear', 'keys:impo
   'plugins:set', 'plugins:configure', 'plugins:patch', 'plugins:resolve', 'plugins:restore', 'plugins:undo',
   'plugins:restore-look', 'plugins:preview', 'plugins:preview-resolve', 'plugins:close-preview', 'plugins:review-skill',
   'plugins:command', 'ai:set-price', 'ai:key-expiry', 'settings:pick-downloads-dir', 'usage:caps', 'usage:plans', 'looks:change',
-  'extensions:', 'dot:store-call', 'wallet:']); // 42: saved cards and addresses are the parent's (settings only); 31: Electron cannot load an extension into an in-memory session, and an install writes the parent's list; 34's page channel refuses incognito itself
+  'extensions:', 'dot:store-call', 'wallet:', 'replays:']); // 42: saved cards and addresses are the parent's (settings only); 31: Electron cannot load an extension into an in-memory session, and an install writes the parent's list; 34's page channel refuses incognito itself
 /** Stopping never calls a model, so it works with AI off (the owner may turn AI off while a run goes on). */
 const STOPS = new Set(['agent:stop', 'chat:stop', 'ghosts:stop', 'takeover:stop']);
 const STAGING = 'downloads-staging-incognito'; // <B.dir>/<STAGING>/<Pi.id>/ holds the window's .part files (downloads.js)

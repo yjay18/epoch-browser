@@ -72,7 +72,7 @@
   function recipe(r) {
     if (!plain(r)) bad('invalid recipe');
     if (typeof r.instructions!=='string' || !r.instructions.trim() || typeof r.shape!=='string' || !r.shape.trim()) bad('a recipe needs extraction instructions and an output shape');
-    return { urls: array(r.urls, 5).map(url), instructions: str(r.instructions, 2000), shape: str(r.shape, 2000) };
+    return { urls: array(r.urls, 5).map(url), instructions: str(r.instructions, 2000), shape: str(r.shape, 2000), ...(r.selector ? {selector:str(r.selector,2048)} : {}) };
   }
   function interval(v, min = 15, max = 1440) { return Number.isInteger(v) && (v === 0 || v >= min && v <= max) ? v : bad('schedule is outside its allowed range'); }
   function grid(g = {}) {

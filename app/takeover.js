@@ -701,6 +701,7 @@ function recorder(a, isSensitiveField) {
 }
 const recorderArgs = () => ({ pay: PAYMENT_SRC, max: LIMITS.perDocEvents });
 /** The recorder's source text, with autofill.isSensitiveField injected as is (self-contained by contract). */
+function captureClassifierSource() { return `(d, formPay = false) => (${String(recorder)})({op:'sensitive',pay:${JSON.stringify(PAYMENT_SRC)},desc:d,formPay}, ${String(env.sensitive())})`; }
 function seeSource() { return `(${String(recorder)})(${JSON.stringify(recorderArgs())}, ${String(env.sensitive())})`; }
 const DRAIN_JS = 'window.__dotSee ? window.__dotSee.splice(0) : []';
 const OFF_JS = 'window.__dotSeeOff = true; true';
@@ -903,7 +904,7 @@ function register(c) {
 }
 
 module.exports = { NOT_RUN, needsText, MODES, SEE_WORLD, LIMITS, task, list, pause, handBack, show, keepAndEnd, stop, endProfile, onNavigated, onOwnerInput, pauseTab, watch, ghostInfo,
-  snapshot, render, diff, seeSource, buildHandBack, cleanUrl, register, _setEnv };
+  snapshot, render, diff, captureClassifierSource, secretText, seeSource, buildHandBack, cleanUrl, register, _setEnv };
 
 // node takeover.js : the state machine on fakes, hand-back and diff bounds and escaping, the URL cleaner, the masking
 // rules (the recorder's own classifier, run here), the See log and the IPC payload rules. No Electron.

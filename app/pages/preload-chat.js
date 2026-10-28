@@ -13,7 +13,7 @@ if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathna
     send: (text, opts = {}) => {
       const o = opts && typeof opts === 'object' ? opts : {};
       return call('chat:send', { text: s(text) || '', chatId: s(o.chatId), dashboardId:s(o.dashboardId), provider: s(o.provider), model: s(o.model), nonce: s(o.nonce),lab:typeof o.lab==='boolean'?o.lab:undefined,
-        background: typeof o.background === 'boolean' ? o.background : undefined });
+        selectionId: s(o.selectionId), background: typeof o.background === 'boolean' ? o.background : undefined });
     },
     setLab:(chatId,on)=>call('chat:lab',{chatId,on}),lab:()=>call('lab:open',{}),prompts:()=>call('prompt:list',{}),reply:(id,choice)=>call('prompt:reply',{id,choice}),
     stop: chatId => call('chat:stop', { chatId: s(chatId) }),
@@ -22,6 +22,8 @@ if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathna
     get: id => call('chat:get', { id: s(id) }),
     rename: (id, title) => call('chat:rename', { id: s(id), title: s(title) }),
     delete: id => call('chat:delete', { id: s(id) }),
+    selectPage: () => call('chat:select-page', {}),
+    selectionAction: (id, action) => call('chat:selection-action', { id, action }),
     context: text => call('chat:context', { text: s(text) }),   // which tabs @page / @tab n would attach (titles only)
     openLink: url => call('chat:open-link', { url: s(url) }),   // a link in a reply opens in a new web tab
     dashboardOffer: (id, yes) => call('dashboards:offer', { id, yes }),

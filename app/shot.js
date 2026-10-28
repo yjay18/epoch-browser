@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension and two autofill scenes (95 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension and two autofill scenes (100 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -1213,6 +1213,53 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   });
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}/`;
+  /** Phase D: attachment menu, isolated picker, selection chip, replay player and retention. */
+  async function passD(p, web) {
+    const selection = require('./page-selection'), replays = require('./replays'), settings = require('./settings-store').of(profile);
+    const savedGhost = settings.get('ghost'), W = require('./profiles').windowOf(profile), wc = tabs.wcOf(web);
+    let started, g, set;
+    try {
+      tabs.activate(web); await loaded(web, url); setDock(true);
+      await until('the chat composer', () => dockView() && !dockView().webContents.isLoading());
+      const view = dockView(), C = js => view.webContents.executeJavaScript(js);
+      await fit(wc, tabs.viewOf(web).getBounds()); await fit(view.webContents, view.getBounds());
+      await C(`document.querySelector('#addAttachment').click(); true`);
+      await shoot(p + '91-selection-menu', [view]);
+      await C(`document.querySelector('#attachmentMenu').hidden=true;true`);
+      started = selection.begin({profile,W});
+      await until('the page picker', () => selection.pending.has(W)); const picker = selection.pending.get(W);
+      await until('the picker to load', () => !picker.view.webContents.isLoading());
+      await fit(picker.view.webContents, picker.b);
+      const point = await wc.executeJavaScript(`(b=>({x:b.x+8,y:b.y+8}))(document.querySelector('h1').getBoundingClientRect())`);
+      const hit = await picker.view.webContents.executeJavaScript(`dotSelection.pick(${JSON.stringify(point)})`);
+      await picker.view.webContents.executeJavaScript(`box(${JSON.stringify(hit.rect)});true`);
+      await shoot(p + '92-selection-picker', [view,picker.view]);
+      await picker.view.webContents.executeJavaScript(`dotSelection.pick(${JSON.stringify({...point,commit:true})})`);
+      const result = await started;
+      if(!result.ok)throw Error('selection fixture failed');
+      await C(`selection=${JSON.stringify(result.selection)};renderSelection();true`);
+      await shoot(p + '93-selection-chip', [view]);
+      await unfit(view.webContents); await unfit(wc); setDock(false);
+      settings.set('ghost',{...savedGhost,replay:'1d'});
+      g=require('./ghost').of(profile).open({owner:'Orders review'});await g.navigate(url);g.report('Read the selected section');
+      setGhosts(true);const gv=ghostView();await until('replay view',()=>!gv.webContents.isLoading());
+      await until('a replay frame',async()=> (await replays.of(profile).list()).some(r=>r.owner==='Orders review'&&r.frames.length));
+      await fit(gv.webContents,gv.getBounds());
+      await gv.webContents.executeJavaScript('refreshReplays()');
+      await until('the replay player',()=>gv.webContents.executeJavaScript(`!!document.querySelector('.replay-screen img[src]')`));
+      await gv.webContents.executeJavaScript(`([...players.values()].find(p=>p.run.owner==='Orders review')?.root).scrollIntoView();true`);
+      await shoot(p+'94-ghost-replay',[gv]);await unfit(gv.webContents);setGhosts(false);g.close();g=null;
+      set=tabs.openSettings();const sw=tabs.wcOf(set);
+      await until('replay retention setting',()=>!sw.isLoading()&&sw.executeJavaScript(`!!document.querySelector('#replayRetention')`));
+      await fit(sw,tabs.viewOf(set).getBounds());
+      await sw.executeJavaScript(`document.querySelector('#s-ghost').scrollIntoView();true`);
+      await shoot(p+'95-replay-settings');await unfit(sw);
+    } finally {
+      selection.pending.get(W)?.end();if(started)await started.catch(()=>{});g?.close();if(W.ghostsOpen)setGhosts(false);setDock(false);
+      settings.set('ghost',savedGhost);if(set)tabs.close(set);tabs.activate(web);
+    }
+  }
+
   // The scenes before pass 5f document the Road start page and its own controls; pass5f shows the street (the default).
   require('./plugins').of(profile).configure({ background: 'road', transitions: { default: 'fade', random: [], pairs: {} } });
   try {
@@ -1292,7 +1339,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web); await passD(p, web); }
       tabs.close(web);
     }
     return { scale, files };

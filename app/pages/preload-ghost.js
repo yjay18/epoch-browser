@@ -7,6 +7,8 @@ if (location.protocol === 'file:' && /\/pages\/ghost\.html$/.test(location.pathn
   const EVENTS = ['ghosts:update', 'ghosts:thumb', 'takeover:update'];
   const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
   contextBridge.exposeInMainWorld('dotGhost', {
+    replays: () => call('replays:list', {}),
+    replayFrame: (id, n) => call('replays:frame', { id, n }),
     list: () => call('ghosts:list', {}),
     stop: id => call('ghosts:stop', { id }),
     takeOver: id => call('ghosts:take-over', { id }),   // pass 4.5: shown as "keep this tab, end task" (17.6.4)

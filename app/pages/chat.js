@@ -3,6 +3,7 @@
 // Talks to main only through window.dotChat (preload-chat.js). OWNER: CHAT builder (pass 4). Contract: ../ARCHITECTURE.md 16.3.
 // Safety: model, page and chat text only ever go into the DOM as textContent / createElement nodes, never as HTML.
 'use strict';
+let selection = null;
 const sentence=window.DotCopy?.sentence||(text=>text);
 
 const api = window.dotChat;
@@ -295,6 +296,7 @@ function renameRow(li, c) {
 }
 
 async function openChat(id) {
+  selection = null; renderSelection();
   const r = await call(api.get(id));
   if (!r.ok) { status(errText(r), true); return loadList(); }
   S.chatId = r.chat.id;
@@ -313,6 +315,7 @@ async function openChat(id) {
   $('input').focus();
 }
 function newChat() {
+  selection = null; renderSelection();
   dashboardContext();
   S.chatId = null; S.messages = []; S.live = null;
   $('lab').checked=false;document.body.classList.remove('lab-on');
@@ -500,7 +503,7 @@ async function send() {
   setBusy(true);
   const sentFor = S.chatId;
   if(/^\/lab\s/i.test(text)){$('lab').checked=true;document.body.classList.add('lab-on');}
-  const r = await call(api.send(text, { chatId: S.chatId || undefined, dashboardId:S.dashboardId || undefined, provider: S.provider, model: S.model, nonce: S.nonce,lab:document.getElementById('lab').checked, background: $('bg').checked }));
+  const r = await call(api.send(text, { chatId: S.chatId || undefined, dashboardId:S.dashboardId || undefined, provider: S.provider, model: S.model, nonce: S.nonce, selectionId: selection?.id,lab:document.getElementById('lab').checked, background: $('bg').checked }));
   if (S.chatId === (r.chatId || sentFor)) setBusy(false); // the reply itself arrives through chat:update 'done'
   if (!r.ok && r.error !== 'stopped') status(errText(r), true); // before the start event the draft stays in the box
   loadList();
@@ -525,6 +528,7 @@ function listen() {
       S.messages.push(d.user, d.reply);
       S.live = { chatId: d.chatId, messageId: d.reply.id };
       $('input').value = '';
+      selection = null; renderSelection();
       autosize();
       $('attach').hidden = true;
       renderLog();
@@ -562,6 +566,31 @@ function listen() {
 function autosize() { const t = $('input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; }
 function openSide() { document.body.classList.add('side-open'); $('sideBtn').setAttribute('aria-expanded', 'true'); }
 function closeSide() { document.body.classList.remove('side-open'); $('sideBtn').setAttribute('aria-expanded', 'false'); }
+
+// Owner-picked content remains attached until Send or Remove.
+
+function renderSelection() {
+  const chip = $('selectionChip'); chip.replaceChildren(); chip.hidden = !selection;
+  if (!selection) return;
+  const img = document.createElement('img'); img.src = selection.thumbnail; img.alt = 'Page selection';
+  chip.append(img, el('span', 'selection-name mono', selection.text || 'Page selection'));
+  for (const [action, title] of [['widget', 'Make a widget'], ['watch', 'Watch this'], ['ask', 'Ask'], ['remove', 'Remove']]) {
+    const b = el('button', 'btn small quiet', title); b.type = 'button';
+    b.addEventListener('click', async () => {
+      if (action === 'ask') { $('input').focus(); return; }
+      const r = await call(api.selectionAction(selection.id, action));
+      if (!r.ok) return status(errText(r), true);
+      if (action === 'remove') { selection = null; renderSelection(); } else status('Review the dashboard draft');
+    }); chip.append(b);
+  }
+}
+async function selectOnPage() {
+  if (S.busy) return;
+  $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false');
+  const r = await call(api.selectPage());
+  if (r.ok) { selection = r.selection; renderSelection(); $('input').focus(); }
+  else if (r.error !== 'cancelled') status(errText(r), true);
+}
 
 function init() {
   if (!api) { status('This page only works inside Dot', true); return; }
@@ -607,3 +636,8 @@ $('lab').onchange=()=>{document.body.classList.toggle('lab-on',$('lab').checked)
 $('labFiles').onclick=()=>call(api.lab());
 function labCard(p){if(!(p.kind?.startsWith('lab')||p.kind==='background'||p.kind==='ghosts'||p.kind==='tab-edits'||p.kind==='action')||document.querySelector('[data-prompt="'+p.id+'"]'))return;const at=performance.now();const card=document.createElement('div');card.className=p.kind.startsWith('lab')?'lab-card':'prompt-card';card.dataset.prompt=p.id;card.dataset.kind=p.kind;const text=document.createElement('p');text.textContent=p.text;card.append(text);for(const c of p.choices){const b=document.createElement('button');b.className='btn small';b.textContent=c.label;b.onclick=()=>{if(performance.now()-at>=500)call(api.reply(p.id,c.id));};card.append(b);}if(emptyEl?.isConnected)emptyEl.remove();const log=document.getElementById('log');log.append(card);log.scrollTop=log.scrollHeight;}
 api.on('prompt:ask',labCard);api.on('prompt:settled',p=>{const c=document.querySelector('[data-prompt="'+p.id+'"]');if(c?.dataset.kind==='lab'&&p.choice==='yes'){$('lab').checked=true;document.body.classList.add('lab-on');}c?.remove();});api.prompts().then(r=>(r.prompts||[]).forEach(labCard));
+
+$('addAttachment').addEventListener('click', () => { const menu = $('attachmentMenu'); menu.hidden = !menu.hidden; $('addAttachment').setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) $('selectPage').focus(); });
+$('selectPage').addEventListener('click', selectOnPage);
+document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); selectOnPage(); } if (e.key === 'Escape') { $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false'); } });
+document.addEventListener('mousedown', e => { if (!e.target.closest('#attachmentMenu,#addAttachment')) { $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false'); } });
