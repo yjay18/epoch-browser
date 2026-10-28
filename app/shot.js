@@ -918,7 +918,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const memory = require('./memories').of(profile); await memory.ready;
     const item = await memory.save('Home city: Lisbon');
     const settings = tabs.openSettings(); await loaded(settings);
-    const wc = tabs.wcOf(settings); await fit(wc, tabs.viewOf(settings).getBounds());
+    const wc = tabs.wcOf(settings); await wc.loadURL(wc.getURL()); await loaded(settings); // an earlier scene's Settings tab predates the memory
+    await fit(wc, tabs.viewOf(settings).getBounds());
     await until('phase F settings', () => wc.executeJavaScript('!!document.getElementById("memoryItems")?.children.length'));
     for (const [section, name] of [['memory', '90-memory'], ['backup', '91-backup'], ['about', '92-updates']]) {
       await wc.executeJavaScript(`document.getElementById('s-${section}').scrollIntoView(); document.fonts.ready.then(() => true)`);
