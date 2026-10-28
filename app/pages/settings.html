@@ -193,8 +193,22 @@
     </div>
   </section>
 
+  <section id="s-sidebar" aria-labelledby="h-sidebar">
+    <h2 id="h-sidebar"><span class="n">10</span>Sidebar</h2>
+    <div class="body">
+      <label class="switch-row"><span>Show sidebar</span><input id="sidebarOn" type="checkbox" class="switch" role="switch"></label>
+      <ul id="sidebarPanels" class="rows" aria-label="Web panels"></ul>
+      <form id="sidebarAdd" class="inline wrap">
+        <input id="sidebarName" class="field" maxlength="40" placeholder="Panel name" aria-label="Panel name" required spellcheck="false" autocomplete="off">
+        <input id="sidebarUrl" class="field" type="url" maxlength="2048" placeholder="https://" aria-label="Panel URL" required spellcheck="false" autocomplete="off">
+        <button class="btn" type="submit">Add panel</button>
+      </form>
+      <p id="st-sidebar" class="status" role="status"></p>
+    </div>
+  </section>
+
   <section id="s-ai" aria-labelledby="h-ai">
-    <h2 id="h-ai"><span class="n">10</span>AI</h2>
+    <h2 id="h-ai"><span class="n">11</span>AI</h2>
     <div class="body">
       <div class="moderow">
         <div id="modeSeg" class="seg" role="radiogroup" aria-label="AI mode">
@@ -248,7 +262,7 @@
   </section>
 
   <section id="s-spending" aria-labelledby="h-spending">
-    <h2 id="h-spending"><span class="n">11</span>Spending</h2>
+    <h2 id="h-spending"><span class="n">12</span>Spending</h2>
     <div class="body">
       <p class="sub">USD · 0 = No cap · Shared</p>
       <form id="capsForm" class="grid caps">
@@ -277,7 +291,7 @@
   </section>
 
   <section id="s-usage" aria-labelledby="h-usage">
-    <h2 id="h-usage"><span class="n">12</span>Plans &amp; usage</h2>
+    <h2 id="h-usage"><span class="n">13</span>Plans &amp; usage</h2>
     <div class="body">
       <ul id="plans" class="rows"></ul>
       <p id="noPlans" class="empty" hidden>No plans</p>
@@ -303,7 +317,7 @@
   </section>
 
   <section id="s-chat" aria-labelledby="h-chat">
-    <h2 id="h-chat"><span class="n">13</span>Chat</h2>
+    <h2 id="h-chat"><span class="n">14</span>Chat</h2>
     <div class="body">
       <label class="choice"><input type="checkbox" id="readPages"><span class="label">Read pages when needed</span></label>
       <div id="retention" class="choices" role="radiogroup" aria-labelledby="h-chat"></div>
@@ -312,7 +326,7 @@
   </section>
 
   <section id="s-ghost" aria-labelledby="h-ghost">
-    <h2 id="h-ghost"><span class="n">14</span>Ghost tabs</h2>
+    <h2 id="h-ghost"><span class="n">15</span>Ghost tabs</h2>
     <div class="body">
       <div class="inline">
         <label class="k" for="ghostCap">At most</label>
@@ -326,7 +340,7 @@
   </section>
 
   <section id="s-vault" aria-labelledby="h-vault">
-    <h2 id="h-vault"><span class="n">15</span>Passwords</h2>
+    <h2 id="h-vault"><span class="n">16</span>Passwords</h2>
     <div class="body">
       <label class="switch-row">
         <span><span class="label">Offer to save logins</span></span>
@@ -344,7 +358,7 @@
   </section>
 
   <section id="s-wallet" aria-labelledby="h-wallet">
-    <h2 id="h-wallet"><span class="n">16</span>Payment methods and addresses</h2>
+    <h2 id="h-wallet"><span class="n">17</span>Payment methods and addresses</h2>
     <div class="body">
       <h3>Cards</h3>
       <ul id="cards" class="rows"></ul>
@@ -379,7 +393,7 @@
   </section>
 
   <section id="s-import" aria-labelledby="h-import">
-    <h2 id="h-import"><span class="n">17</span>Bookmarks &amp; import</h2>
+    <h2 id="h-import"><span class="n">18</span>Bookmarks &amp; import</h2>
     <div class="body">
       <label class="switch-row">
         <span><span class="label">Show bookmarks bar</span></span>
@@ -392,7 +406,7 @@
   </section>
 
   <section id="s-agents" aria-labelledby="h-agents">
-    <h2 id="h-agents"><span class="n">18</span>Outside agents</h2>
+    <h2 id="h-agents"><span class="n">19</span>Outside agents</h2>
     <div class="body">
       <ul id="agents" class="rows"></ul>
       <p id="noAgents" class="empty" hidden>No approved agents</p>
@@ -403,7 +417,7 @@
   </section>
 
   <section id="s-privacy" aria-labelledby="h-privacy">
-    <h2 id="h-privacy"><span class="n">19</span>Privacy</h2>
+    <h2 id="h-privacy"><span class="n">20</span>Privacy</h2>
     <div class="body">
       <label class="switch-row"><span>Safe Browsing</span><input id="safeOn" type="checkbox" role="switch" class="switch"></label>
       <ul id="safeLists" class="rows"></ul>
@@ -412,7 +426,7 @@
   </section>
 
   <section id="s-clear" aria-labelledby="h-clear">
-    <h2 id="h-clear"><span class="n">20</span>Clear browsing data</h2>
+    <h2 id="h-clear"><span class="n">21</span>Clear browsing data</h2>
     <div class="body">
       <div class="checks">
         <label><input type="checkbox" id="cHistory" checked><span>History</span></label>
@@ -433,7 +447,7 @@
   </section>
 
   <section id="s-widgets" aria-labelledby="h-widgets">
-    <h2 id="h-widgets"><span class="n">21</span>Dashboards &amp; widgets</h2>
+    <h2 id="h-widgets"><span class="n">22</span>Dashboards &amp; widgets</h2>
     <div class="body">
       <div id="widgetDefaults" class="widget-defaults"></div>
       <p id="widgetStatus" class="note" role="status"></p>
@@ -441,9 +455,9 @@
     </div>
   </section>
 
-<section id="s-skills" aria-labelledby="h-skills"><h2 id="h-skills"><span class="n">22</span>Skills</h2><div class="body"><div id="skillList"></div><p id="skillStatus" class="status" role="status"></p></div></section>
+<section id="s-skills" aria-labelledby="h-skills"><h2 id="h-skills"><span class="n">23</span>Skills</h2><div class="body"><div id="skillList"></div><p id="skillStatus" class="status" role="status"></p></div></section>
   <section id="s-extensions" aria-labelledby="h-extensions">
-    <h2 id="h-extensions"><span class="n">23</span>Extensions</h2>
+    <h2 id="h-extensions"><span class="n">24</span>Extensions</h2>
     <div class="body">
       <ul id="extList" class="rows" aria-label="Extensions"></ul>
       <p id="noExts" class="empty" hidden>No extensions</p>
@@ -452,7 +466,7 @@
     </div>
   </section>
   <section id="s-about" aria-labelledby="h-about">
-    <h2 id="h-about"><span class="n">24</span>About</h2>
+    <h2 id="h-about"><span class="n">25</span>About</h2>
     <div class="body">
       <dl id="about" class="about mono"></dl>
     </div>

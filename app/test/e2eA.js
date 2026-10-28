@@ -1,0 +1,126 @@
+// Phase A integration: hidden windows, local HTTP fixtures, throwaway profiles and no real permission grants.
+'use strict';
+const http = require('node:http');
+module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainExports, invoke, visible }) => {
+  const settings = require('../settings-store'), sidebar = require('../sidebar'), plugins = require('../plugins');
+  const store = settings.of(P0), saved = Object.fromEntries(['sidebar', 'limiter', 'teaching', 'backgroundAgent', 'agentSites'].map(k => [k, store.get(k)]));
+  const Wr = mainExports.windowOf(P0), active = tabs.activeId(), layoutSaved = { ...plugins.of(P0).data.layout }, ids = [];
+  let inc, incSettings;
+  const server = http.createServer((req, res) => {
+    res.setHeader('content-type', 'text/html');
+    res.end(`<!doctype html><title>Phase A ${req.url}</title><meta name="viewport" content="width=device-width, initial-scale=1"><body><h1>Panel and tab fixture</h1><input id="field"><script>localStorage.setItem('phaseA','kept');</script></body>`);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const make = async slug => { const id = tabs.create({ url: base + slug }); ids.push(id); await loaded(id); return id; };
+  try {
+    const first = await make('/one'), second = await make('/two'); tabs.activate(first);
+    check('A reload is at the left and the dot-art shield at the right', await S(`(t => t.firstElementChild.id === 'reload' && t.querySelector('#blocked').compareDocumentPosition(t.querySelector('#cmd')) & Node.DOCUMENT_POSITION_PRECEDING)(document.querySelector('#term'))`)
+      && await S(`document.querySelector('#blocked use').getAttribute('href') === '#g-shield'`));
+    await S(`document.querySelector('#blocked').click(); true`);
+    check('A shield uses the overlay and exposes permissions, zoom, data and safety', !!await until(() => S(`!document.querySelector('#shieldMenu').hidden && document.querySelectorAll('#sitePermissions select').length === 7 && document.querySelector('#siteSafe').textContent === 'Safe Browsing · On'`)) && Wr.overlayOpen);
+    const target = { tabId: first, url: base + '/one' };
+    let r = await S(`dot.site.set(${JSON.stringify(target)}, {op:'permission',permission:'notifications',value:'deny'})`);
+    check('A permission edits use the existing store', r.ok && require('../permissions').of(P0).origins.get(base)?.notifications === 'deny', r);
+    await loaded(first);
+    r = await S(`dot.site.set(${JSON.stringify(target)}, {op:'zoom',value:'in'})`);
+    check('A zoom uses nav-extras and resets', r.ok && W(first).getZoomFactor() > 1);
+    await S(`dot.site.set(${JSON.stringify(target)}, {op:'zoom',value:'reset'})`);
+    r = await S(`dot.site.set(${JSON.stringify(target)}, {op:'clear'})`);
+    check('A site clearing requires confirmation in main', !r.ok && await W(first).executeJavaScript(`localStorage.getItem('phaseA') === 'kept'`));
+    await W(first).session.cookies.set({ url: base, name: 'phaseA-clear', value: 'local-only' });
+    const otherOrigin = base.replace('127.0.0.1', 'localhost');
+    await W(first).session.cookies.set({ url: otherOrigin, name: 'phaseA-keep', value: 'local-only' });
+    await S(`document.querySelector('#siteClear').click(); true`);
+    check('A site clearing has a visible confirmation', await S(`!document.querySelector('#siteClearConfirm').hidden`));
+    await S(`document.querySelector('#siteClearYes').click(); true`);
+    check('A confirmed clearing removes this site cookies and keeps another host', !!await until(async () => !(await W(first).session.cookies.get({ url: base, name: 'phaseA-clear' })).length)
+      && (await W(first).session.cookies.get({ url: otherOrigin, name: 'phaseA-keep' })).length === 1);
+    await loaded(first);
+    tabs.activate(second);
+    r = await S(`dot.site.set(${JSON.stringify(target)}, {op:'clear',confirmed:true})`);
+    check('A a stale shield cannot clear another tab', !r.ok);
+    check('A web pages cannot invoke site or limiter IPC', (await invoke('site:set', W(second), { ...target, op: 'agent', value: 'never' })).error === 'forbidden'
+      && (await invoke('limiter:status', W(second))).error === 'forbidden');
+    tabs.activate(first); await S(`closeShield(); run('/sidebar')`);
+    check('A /sidebar enables the initially optional strip', !!await until(() => Wr.sidebarView?.getVisible()) && store.get('sidebar').enabled);
+    const menu = require('electron').Menu.getApplicationMenu(), accelerators = menu.items.flatMap(i => i.submenu?.items || []);
+    check('A sidebar has one unclashed shortcut', accelerators.filter(i => i.accelerator === 'CmdOrCtrl+Shift+S').length === 1);
+    store.set('sidebar', { enabled: true, width: 400, panels: [{ id: 'fixture', name: 'Messages', url: base + '/panel' }] });
+    r = await S(`dot.sidebar.open('fixture')`);
+    check('A panel opens in a separate sandboxed view beside the page', r.ok && !!await until(() => Wr.panels?.get('fixture')?.webContents.getURL() === base + '/panel'));
+    const panel = Wr.panels.get('fixture'), wc = panel.webContents;
+    await until(() => !wc.isLoading());
+    check('A panels share tab security and Chrome hints without a Dot API', await wc.executeJavaScript(`typeof dot === 'undefined' && typeof require === 'undefined' && !/Electron|Dot\//.test(navigator.userAgent) && !!navigator.userAgentData`)
+      && wc.getLastWebPreferences().sandbox && wc.getLastWebPreferences().contextIsolation && !wc.getLastWebPreferences().nodeIntegration);
+    check('A panels never enter tabs, page adapters or MCP targets', require('../tabs').managerOf(wc) === null && tabs.idOf(wc) === null
+      && (await invoke('site:get', wc, target)).error === 'forbidden');
+    await wc.session.cookies.set({ url: base, name: 'phaseA-panel', value: 'test-only', expirationDate: Date.now() / 1000 + 3600 });
+    check('A panel cookies are isolated from tabs and other profiles', !(await W(first).session.cookies.get({ name: 'phaseA-panel' })).length
+      && (!PB || sidebar.partition(P0, 'fixture') !== sidebar.partition(PB, 'fixture')));
+    await S(`dot.sidebar.close()`); await S(`dot.sidebar.open('fixture')`);
+    check('A closing and reopening keeps the panel session', Wr.panels.get('fixture') === panel && (await wc.session.cookies.get({ name: 'phaseA-panel' })).length === 1);
+    check('A panels use persistent per-profile partitions', wc.session === require('electron').session.fromPartition(sidebar.partition(P0, 'fixture')) && sidebar.partition(P0, 'fixture').startsWith('persist:panel-'));
+    plugins.of(P0).configure({ layout: { position: 'top', verticalTabs: true, autoHide: false, compact: false } });
+    check('A sidebar sits to the left of the vertical rail', !!await until(() => Wr.tabRail?.getVisible() && Wr.tabRail.getBounds().x === 40 && panel.getBounds().x === 224));
+    tabs.split(first, second);
+    check('A split panes fit beside the panel', Wr.tabs.viewOf(first).getBounds().x >= panel.getBounds().x + panel.getBounds().width && Wr.tabs.viewOf(second).getBounds().x > Wr.tabs.viewOf(first).getBounds().x);
+    tabs.unsplit(first);
+    mainExports.toggleFullScreen(P0, true);
+    check('A sidebar and panel survive macOS full screen layout', Wr.sidebarView.getVisible() && panel.getVisible());
+    mainExports.toggleFullScreen(P0, false);
+    await S(`dot.sidebar.close(); dot.sidebar.quick()`);
+    check('A quick settings shows live metrics and hides absent Phase B commands', !!await until(() => S(`!document.querySelector('#quickSettings').hidden && /MB RAM/.test(document.querySelector('#quickMetrics').textContent)`))
+      && await S(`document.querySelector('#quickReader').hidden && document.querySelector('#quickTranslate').hidden`));
+    await S(`document.querySelector('#quickTeach').click(); true`);
+    check('A teaching is stored only in this profile', !!await until(() => store.get('teaching').recording) && (!PB || settings.of(PB).get('teaching').recording === false));
+    await S(`document.querySelector('#quickBookmark').click(); true`);
+    check('A Add bookmark works', !!await until(() => require('../bookmarks').of(P0).list(tabs.currentSpace()).some(b => b.url === base + '/one')));
+    const frameRate = W(second).getFrameRate();
+    await S(`document.querySelector('#quickCpu').click(); true`);
+    check('A the CPU toggle throttles an eligible hidden view', !!await until(() => store.get('limiter').cpu && W(second).getFrameRate() === 5));
+    tabs.activate(second);
+    check('A foreground activation restores frame rate', W(second).getFrameRate() === frameRate);
+    store.set('limiter', saved.limiter); tabs.activate(first);
+    await S(`document.querySelector('#quickManage').click(); true`);
+    const manage = await until(() => tabs.list().tabs.find(t => t.id === tabs.activeId() && t.internal === 'settings'));
+    check('A Manage opens the sidebar settings', !!manage);
+    if (manage) { tabs.close(manage.id, { quiet: true }); tabs.activate(first); }
+    await S(`dotPhaseA.closeQuick(); true`);
+    const old = W(second); await old.executeJavaScript(`history.pushState({},'', '/two-next'); true`); await sleep(50);
+    const history = old.navigationHistory.getAllEntries();
+    check('A active tabs cannot sleep', await tabs.discard(first) === false);
+    check('A background tabs sleep and retain their strip entry', await tabs.discard(second) && !!tabs.list().tabs.find(t => t.id === second)?.sleeping && old.isDestroyed() && tabs.activeId() === first);
+    check('A sleeping tabs have a quiet visual state', !!await until(() => S(`document.querySelector('.tab[data-id="${second}"]')?.classList.contains('sleeping')`)));
+    tabs.activate(second); await until(() => W(second).getURL() === base + '/two-next' && !W(second).isLoading());
+    check('A waking restores navigation history', W(second).navigationHistory.getAllEntries().length === history.length && W(second).navigationHistory.canGoBack());
+    tabs.activate(second);
+    // A real unload handler is vetoed silently. Input activation is native, not page-script attestation.
+    W(second).sendInputEvent({ type: 'mouseDown', x: 10, y: 10, button: 'left', clickCount: 1 });
+    W(second).sendInputEvent({ type: 'mouseUp', x: 10, y: 10, button: 'left', clickCount: 1 });
+    await W(second).executeJavaScript(`onbeforeunload = e => { e.preventDefault(); e.returnValue = ''; }; true`, true);
+    tabs.activate(first);
+    check('A beforeunload protects unsaved changes without a Leave sheet', await tabs.discard(second) === false && !W(second).isDestroyed());
+    await W(second).executeJavaScript(`onbeforeunload = null; true`);
+    const home = tabs.homeTab({ create: true }); tabs.activate(home);
+    check('A the start page has no shield', !!await until(() => S(`document.querySelector('#blocked').hidden`)));
+    incSettings = settings.of(P0).get('sidebar');
+    const opened = await require('../incognito').open(P0); inc = mainExports.windowOf(require('../incognito').childOf(P0));
+    if (opened.ok && inc) {
+      const I = js => inc.shellView.webContents.executeJavaScript(js);
+      await until(() => I("typeof dot?.sidebar?.state === 'function'"));
+      check('A incognito has no panels and cannot enable persistence', !(await I('dot.sidebar.state()')).enabled && (await I('dot.sidebar.toggle()')).error === 'incognito'
+        && (await I(`dot.sidebar.open('fixture')`)).error === 'incognito' && JSON.stringify(store.get('sidebar')) === JSON.stringify(incSettings));
+    } else check('A incognito fixture opened', false, opened);
+  } finally {
+    if (inc?.win && !inc.win.isDestroyed()) inc.win.close();
+    await S(`dotPhaseA.closeQuick(); closeShield(); true`);
+    for (const [k, v] of Object.entries(saved)) store.set(k, v);
+    plugins.of(P0).configure({ layout: layoutSaved });
+    for (const id of ids) if (tabs.has(id)) tabs.close(id, { quiet: true });
+    if (tabs.has(active)) tabs.activate(active);
+    const permissions = require('../permissions').of(P0); permissions.origins.delete(base); permissions.save();
+    require('../bookmarks').of(P0).remove(base + '/one', tabs.currentSpace());
+    server.close();
+  }
+};

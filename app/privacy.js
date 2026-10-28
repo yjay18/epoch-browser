@@ -28,7 +28,29 @@ function register(ctx) {
   }, 'settings');
 }
 
-module.exports = { register, parse };
+/** Only the current page's session and origin; no cookie values cross into a renderer. */
+async function siteData(wc, origin) {
+  const cookies = await wc.session.cookies.get({ url: origin });
+  let bytes = null;
+  if (!wc.debugger.isAttached()) {
+    let attached = false, timer;
+    try {
+      wc.debugger.attach('1.3'); attached = true;
+      const r = await Promise.race([wc.debugger.sendCommand('Storage.getUsageAndQuota', { origin }),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('quota timeout')), 1500); })]);
+      bytes = r.usage;
+    } catch {} finally { clearTimeout(timer); if (attached && wc.debugger.isAttached()) wc.debugger.detach(); }
+  }
+  const cookieBytes = cookies.reduce((n, c) => n + Buffer.byteLength(c.name + c.value), 0);
+  return { cookies: cookies.length, bytes: bytes == null ? null : bytes + cookieBytes };
+}
+async function clearSite(ses, origin) {
+  if (!/^https?:$/.test(new URL(origin).protocol)) throw new Error('not a web origin');
+  await ses.clearData({ origins: [origin], dataTypes: ['cookies', 'cache', 'fileSystems', 'indexedDB', 'localStorage', 'serviceWorkers', 'webSQL', 'backgroundFetch'] });
+  require('./streaming').forget(ses);
+}
+
+module.exports = { register, parse, siteData, clearSite };
 
 // `node privacy.js`: assert-based self-check of the payload rules and the clearing calls (fake sessions, no Electron).
 if (require.main === module) {

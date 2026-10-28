@@ -5778,3 +5778,83 @@ Historical rows without cache counters contribute zero savings; no backfill is i
 `npm run check` includes the prompt-cache self-check plus real agent-loop prefix comparisons, streamed cache usage,
 provider pricing/lookup, persisted net savings and recipe scheduling fakes. All use local fakes, never provider keys
 or live API requests. Native UI rendering and real provider cache hits require separate owner verification.
+## 47. Site shield, sidebar and limiter
+
+This overrides sections 25.8–25.10, 43 and 46 where they differ. Phase A adds no dependencies.
+
+- **Address field.** Reload/Stop is the first field control; ⌘R still reloads the current tab. The last control is a
+  14×14 dot-art shield with its blocked count. Only real HTTP(S) tabs show it; home, Dot pages, errors and safety
+  interstitials do not. `#shieldMenu` remains a shell overlay, now a labelled dialog. It shows ad/tracker blocking,
+  permissions (including Allow once), zoom/reset, cookie count and approximate quota-storage plus cookie bytes,
+  Clear this site's data with a second confirmation, agent rules and Safe Browsing's configured status.
+- `site-shield.js` accepts only the shell's `site:get {tabId,url}` and `site:set {tabId,url,op,…}`. Each action checks
+  the sender window's current tab, its exact URL and its actual WebContents URL. Async reads recheck before returning.
+  There is no arbitrary-origin/session API. `permissions.js` owns remembered and transient grants; screen sharing
+  remains Ask/Deny only. Permission edits reload to end existing use, with the normal unsaved-change sheet. Existing
+  `blocker:toggle-site`, `nav-extras` zoom, `privacy.js` and `settings-store` own the underlying changes. Never open
+  wins; a child host cannot remove a parent host's agent rule from the popover. Manage agent rules opens Settings.
+- Site clearing calls the active session's origin-filtered `clearData` for cookies, cache and site storage, never
+  history, another space or another profile. Chromium removes cookies at registrable-domain scope, so the confirmation
+  names shared subdomain cookies. Safe Browsing “On” is a configured protection status, not a guarantee of safety.
+
+- **Sidebar.** `settings.sidebar = {enabled:false,panels:[],width:400}` is per profile. `/sidebar` and the single View
+  menu accelerator ⌘⇧S toggle it. Settings › Sidebar manages up to 20 named HTTP(S) panels; the strip's + opens the
+  add form and a pin's native context menu removes it. Credential-bearing URLs, duplicate/invalid ids and unknown
+  protocols are refused. Pins use dot-art panel glyphs and accessible names/tooltips.
+- `sidebar.js` hosts a trusted 40 px strip and 34 px panel toolbar as shell views. Panels are sandboxed
+  WebContentsViews in `persist:panel-<profile>-<id>`, prepared through the existing space-session hooks before loading:
+  permissions, ad blocking, Safe Browsing, spellcheck, downloads and streaming's Chrome headers/preload. The narrow
+  viewport lets responsive sites choose their mobile layout; no mobile UA is forced. Panel width is adjustable with
+  the toolbar's keyboard-accessible slider (280–700 px), clamped to leave page room. One panel shows at a time;
+  switching/closing hides it and retains its session. Removing a pin closes its live view in every profile window.
+  Window disposal closes all its views; profile deletion includes its panel partitions and prepared sessions.
+- The strip sits left of the vertical tab rail; a panel sits between the rail and the tab frame. Main subtracts both
+  before sizing tabs, split panes, ghosts and the chat dock. Bottom bars and macOS full screen keep their layouts;
+  a page's full screen hides all sidebar views. Native panel popups are denied. Panels have no agent page adapter,
+  tab id, MCP target or Dot UI preload. Their content can never invoke shell/settings channels. No panels are created
+  in incognito, and its panel open/configure/menu/toggle channels are explicitly refused.
+- **Quick settings.** The bottom dot-art dials button asks the main shell to open an overlay: current-site blocking,
+  Add bookmark through `bookmarks.js`, Teach Dot recording, Background agent, RAM/CPU/idle settings and live metrics.
+  Reader and Translate route through the command table but stay hidden until their commands exist. Teaching is only
+  a stored boolean (`teaching.recording:false`); no recording begins. `backgroundAgent.enabled:true` preserves prior
+  behavior; Off prevents new Dot-agent ghosts and stops existing hidden Dot-agent ghosts. MCP ghosts keep their own
+  authorization. These controls are owner UI, unavailable as agent tools.
+
+- **Soft limits.** `settings.limiter = {ramGB:0,sleepMinutes:0,cpu:false}`; RAM options are Off/2/4/6/8 GB, idle time
+  0–1440 minutes. `limiter.js` samples `app.getAppMetrics()` every five seconds. Whole-app physical working sets
+  (KB → MB) and CPU are summed once per process. The top five list contains only the current profile's tabs; memory
+  shared by multiple tab main frames is apportioned and labelled “shared”, not claimed as exact per-tab usage.
+- Each over-budget profile offers its least-recently-visible eligible tabs across its windows. Idle sleeping uses
+  the same eligibility and mechanism. Active/visible tabs, every split partner, pins, audible/video/PiP tabs (native media events also cover muted/DRM/small videos), loading
+  or lazy/internal/home tabs, tabs with native typing since navigation, navigation gates and takeover task reservations
+  are excluded. Panels and ghosts are never discard candidates. A late eligibility check runs immediately before
+  closing. `tabs.discard` snapshots navigation history, title and favicon, then uses the native
+  `close({waitForBeforeUnload:true})`; a veto keeps the tab without a Leave sheet. A closed renderer becomes a blank,
+  unloaded replacement view under the same tab id. Activation restores the saved history and clears its sleeping look.
+  Metrics are resampled between discards. A view reactivated during closing wakes immediately with that history.
+- CPU limiting saves/restores background throttling and, for offscreen views, frame rate (5 fps while hidden). Normal
+  native views use Chromium background scheduling: Electron's explicit frame-rate API is offscreen-only. Renderer
+  priority is lowered with `os.setPriority` only when all known contents in that process are eligible background tabs;
+  foreground/other-content main frames and their subframe renderer ids protect shared processes. The original priority
+  is requested on foreground activation, disabling the setting and quit. Denied restoration stays pending for retry;
+  OS permissions can prevent it. Unsupported/denied priority changes fail softly.
+
+**Trust and limits.** All settings are validated and profile-scoped; incognito site changes live only in its memory
+stores/session. Cookie values, form values, passwords and cards never enter the shell's metrics/site-data response.
+Page text cannot configure any Phase A control or widen agent rights. Session cookies may remain in a removed panel's
+partition until that profile is deleted; removing a pin is not a sign-out action. Renderer/shared-page memory accounting
+and delayed OS memory release make the limits approximate. A page that has unsaved application state but neither
+native typing nor an effective beforeunload veto cannot be identified reliably. Native typing conservatively protects
+that document until navigation. A blocked/hung unload is kept pending rather than forced. Storage size is approximate
+and excludes some origin storage; it is unavailable while another debugger owns the page or quota inspection fails.
+No full-duration media, provider login or OS scheduling efficacy is claimed by Node checks.
+
+**Tests.** `node test/phase-a.js` is part of `npm run check`: temporary profiles/fake views only, settings validation and
+persistence isolation, stale/foreign site targets, agent rule inheritance, mandatory clear confirmation, origin-scoped
+clearing, real unload-call semantics/veto, same-id history restoration, exclusion rules, LRU/resampling and idle sleep,
+panel session/lifecycle/layout isolation, shared-process priority protection and restoration. Existing incognito channel
+classification and D1 shield expectations are updated. `test/e2eA.js` is registered in `e2e.js` for real renderer/UI,
+IPC sender refusal, isolated persistent sessions, rail/split/full-screen geometry, quick settings, sleeping/waking and
+incognito refusal. `shot.js` adds 91–97 (site settings, clear confirmation, web panel, quick settings, Sidebar settings,
+sleeping tab, sidebar with rail/split); the expected count is 102 PNGs. Tests stay hidden and use temporary userData.
+Electron e2e/screenshots and native behavior are run by the integrator, not the Phase A implementation pass.

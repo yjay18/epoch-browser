@@ -124,7 +124,7 @@ function unecho() {
 // (never the paused strip: the page underneath is the owner's then).
 function syncOverlay() {
   const want = !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
-    || !tabSearch.hidden || !!drag?.overlay;
+    || !tabSearch.hidden || $('#quickSettings')?.hidden === false || !!drag?.overlay;
   document.body.classList.toggle('overlay', want);
   document.body.classList.toggle('pane-drop', !!drag?.overlay);   // the panes stay undimmed under a pane drop's outline
   if (want !== overlayOn) { overlayOn = want; call(dot.ui.overlay(want)); }
@@ -198,9 +198,10 @@ function renderTabs() {
     const on = t.id === activeId, title = t.title || t.url || 'New tab', muted = t.muted === true;
     n.setAttribute('aria-selected', String(on)); n.tabIndex = on ? 0 : -1;
     n.classList.toggle('loading', !!t.loading); n.classList.toggle('home', !!t.isHome); n.classList.toggle('err', !!t.error);
+    n.classList.toggle('sleeping', t.sleeping === true);
     n.classList.toggle('pinned', t.pinned === true);   // icon only; the title lives in title=""
     n.title = (t.error === 'crash' ? title + ' · stopped working' : t.error ? title + ' · did not load' : title) + (t.pip ? ' · picture in picture' : '')
-      + (muted ? ' · muted' : t.audible ? ' · playing sound' : '');
+      + (t.sleeping ? ' · sleeping' : '') + (muted ? ' · muted' : t.audible ? ' · playing sound' : '');
     n.querySelector('.t').textContent = title;
     n.querySelector('.pipmark').hidden = !t.pip;
     // 27.6: a group's tabs carry its colour band; a collapsed group shows only its label
@@ -574,10 +575,11 @@ function renderNav() {
   spaceBtn.setAttribute('aria-label', 'Space · ' + (spaceLabel || labelOf(space)) + ' · click to switch');
   // pass D1: the shield on every http(s) tab (blocking is set only there): the count while blocking, "off" when not
   const b = t?.blocked > 0 ? t.blocked : 0, off = t?.blocking === false;
-  blockedBtn.hidden = typeof t?.blocking !== 'boolean' && !b;
-  blockedBtn.textContent = off ? '⦸ off' : b ? '⦸ ' + b : '⦸';
+  blockedBtn.hidden = typeof t?.blocking !== 'boolean' || !!t?.isHome || !!t?.internal || !!t?.error || !/^https?:/.test(t?.url || '');
+  $('#blockedCount').textContent = off ? 'off' : b || '';
+  blockedBtn.setAttribute('aria-label', 'Site settings · ' + (off ? 'blocking off' : b + ' blocked'));
   blockedBtn.classList.toggle('off', off);
-  blockedBtn.title = off ? 'Not blocking on this site' : `${b} blocked on this page`;
+  blockedBtn.title = 'Site settings · ' + (off ? 'Blocking off' : `${b} blocked on this page`);
   if (blockedBtn.hidden || t?.id !== shieldTab) closeShield(); else if (!shieldMenu.hidden) renderShield();
   pipBtn.hidden = !t?.video && !t?.pip;   // a picture-in-picture-capable video plays here, or floats
   pipBtn.setAttribute('aria-pressed', String(!!t?.pip));
@@ -897,6 +899,7 @@ const commandHandlers = {
   '/pause': () => pauseTasks('pause'),
   '/see': () => pauseTasks('see'),
   '/usage': showUsage,
+  '/sidebar': opener(() => dot.sidebar.toggle()),
   '/bookmarks': showBookmarks,
   '/import': opener(() => dot.import.open()),
   '/settings': openSettings,
@@ -1074,13 +1077,15 @@ function renderShield() {
   const t = active();
   $('#shieldCount').textContent = `${t?.blocked > 0 ? t.blocked : 0} blocked on this page`;
   shieldSite.setAttribute('aria-checked', String(t?.blocking === false));
-  $('#shieldWhen').textContent = shieldDate ? 'lists updated ' + shieldDate : '';
+  $('#shieldWhen').textContent = shieldDate ? 'Lists updated ' + shieldDate : '';
+  $('#siteZoomReset').textContent = (t?.zoom || 100) + '%';
 }
 function openShield() {
   closeMenu(); closeSuggest(); closeList(); closeStartPanel(); closeProfileMenu(); closeTakeOverMenu(); closeTabSearch();
   shieldTab = activeId; renderShield();
   shieldMenu.hidden = false; blockedBtn.setAttribute('aria-expanded', 'true'); syncOverlay();
   shieldSite.focus();
+  window.dotPhaseA?.loadSite();
   call(dot.blocker.status()).then(r => {
     const at = r.ok && r.updatedAt != null ? new Date(typeof r.updatedAt === 'number' ? r.updatedAt : Date.parse(r.updatedAt)) : null;
     shieldDate = at && !isNaN(at) ? at.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
@@ -1090,6 +1095,7 @@ function openShield() {
 function closeShield() {
   if (shieldMenu.hidden) return;
   const had = shieldMenu.contains(document.activeElement);
+  $('#siteClearConfirm').hidden = true;
   shieldMenu.hidden = true; blockedBtn.setAttribute('aria-expanded', 'false'); syncOverlay();
   if (had) blockedBtn.focus();
 }
@@ -2023,6 +2029,7 @@ function onEscape() {
   if (!suggest.hidden) return closeSuggest();
   if (!tabSearch.hidden) return closeTabSearch();
   if (!profileMenu.hidden) return closeProfileMenu();
+  if (!$('#quickSettings').hidden) return window.dotPhaseA.closeQuick();
   if (!shieldMenu.hidden) return closeShield();
   if (!takeOverMenu.hidden) return closeTakeOverMenu();
   if (!startPanel.hidden) return closeStartPanel();
@@ -2043,6 +2050,7 @@ document.addEventListener('mousedown', e => {
   if (!e.target.closest('.bar')) { closeMenu(); closeSuggest(); closeList(); closePanel(); closeStartPanel(); }
   if (!e.target.closest('.prof')) closeProfileMenu();
   if (!e.target.closest('#shieldMenu, #blocked')) closeShield();
+  if (!e.target.closest('#quickSettings')) window.dotPhaseA?.closeQuick();
   if (!e.target.closest('.tkwrap')) closeTakeOverMenu();
   if (!e.target.closest('#tabSearch, #tabSearchBtn')) closeTabSearch();
 });

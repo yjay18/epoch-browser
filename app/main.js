@@ -18,6 +18,8 @@ const navExtras = require('./nav-extras');
 const downloads = require('./downloads');
 const permissions = require('./permissions');
 const blocker = require('./blocker');
+const sidebar = require('./sidebar');
+const limiter = require('./limiter');
 const safeBrowsing = require('./safe-browsing');
 const privacy = require('./privacy');
 // pass 4 modules (ARCHITECTURE.md 16)
@@ -76,7 +78,7 @@ function importArg(argv, cwd) {
 }
 const IMPORT_ARG = importArg(process.argv);
 const SMOKE_TIMEOUT_MS = 15000;
-const SHOT_TIMEOUT_MS = 260000;
+const SHOT_TIMEOUT_MS = 360000;
 // --shot renders every view offscreen at 2x: capturePage then needs no visible window, and also works where the
 // window server is out of reach (a real but invisible window fails there with "display surface not available").
 const OFFSCREEN = SHOT ? { offscreen: { deviceScaleFactor: 2 } } : {};
@@ -95,7 +97,7 @@ const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…
 const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'chat:bar', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick', 'tabs:act', 'groups:update']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 const FORBIDDEN = { ok: false, error: 'forbidden' };
-const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins', 'widgets', 'skills', 'ai', 'extensions']); // settings:open {section}: the settings page scrolls there (#hash)
+const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins', 'widgets', 'skills', 'ai', 'extensions', 'sidebar']); // settings:open {section}: the settings page scrolls there (#hash)
 // pass FS (ARCHITECTURE.md 28): cards that cannot wait behind a page in full screen (it ends first); every other card waits
 const URGENT = new Set(['action', 'cap', 'steps', 'takeover']);
 const FS_WORLD = 1008; // isolated world for the one constant full-screen snippet (1001 agent … 1007 picture in picture, 1010 watch)
@@ -237,6 +239,7 @@ function createWindow(P, { fill, body } = {}) {
   swc.loadFile(path.join(__dirname, 'shell', 'index.html')).catch(e => process.stderr.write(`shell load failed: ${e.message}\n`));
 
   W.barH = wantBarH(P);
+  W.phasePrefs = OFFSCREEN;
   const m = W.tabs = tabs.createManager({
     win, barHeight: W.barH, viewPrefs: OFFSCREEN, profile: P, spaces: spaces.of(P),
     onChange: s => { send(W, 'tabs:update', s); saveSoon(W); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); },
@@ -258,6 +261,7 @@ function createWindow(P, { fill, body } = {}) {
     // the disposers run in tabs.detach (a surfaced ghost going back to being a ghost): no scriptlets (33), no chrome.tabs (31)
     onWebContents: (id, wc) => { pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc); return () => { x(); if (typeof b === 'function') b(); }; },
     onDeactivate: id => pip.leave(P, id),
+    onVisibility: () => limiter.throttle(),
     blockingOf: url => blocker.blockingFor(P, url),
     onSplit: state => { send(W, 'split:update', { split: state || null }); ghost.paint(); }, // ghosts under the panel follow its pane
     onFullscreen: (id, on) => pageFullscreen(W, id, on), // pass FS (28)
@@ -327,6 +331,7 @@ function restore(m, body = {}) {
 /** P's window is gone: its runs, cards, ghosts and tasks end, its pages close, and a locked profile locks again. */
 function closeWindow(W) {
   const P = W.profile;
+  sidebar.dispose(W);
   ghost.panelClosed(W.tabs);
   allW.delete(W);
   const rest = windowsOf(P).filter(x => x.tabs);
@@ -377,8 +382,10 @@ function layout(W) {
   const page = W.tabs.fullscreenId() != null, autoHide = !!options.autoHide && !W.winFs;
   const shown = W.barRevealed || W.overlayOpen || W.ghostsOpen || W.prompts.size > 0 || W.live.size > 0;
   const visibleH = autoHide && !shown ? 4 : W.barH, top = visibleH;
-  const bottom = options.position === 'bottom', left = options.verticalTabs ? 184 : 0;
-  const right = W.dockOpen ? Math.min(DOCK_W, Math.floor((width - left) / 2)) : 0;
+  const bottom = options.position === 'bottom', rail = options.verticalTabs ? 184 : 0;
+  const right = W.dockOpen ? Math.min(DOCK_W, Math.floor((width - rail - (sidebar.state(W).enabled ? sidebar.STRIP : 0)) / 2)) : 0;
+  const { strip, panel } = sidebar.layout(W, { width, height, top, bottom, page, rail, right });
+  const left = rail + strip + panel;
   // Vertical tabs live in a second trusted shell view so the content keeps its own pointer routing.
   if (options.verticalTabs && !W.tabRail) {
     W.tabRail = new WebContentsView({ webPreferences: { ...OFFSCREEN, preload: path.join(__dirname, 'preload-shell.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
@@ -389,7 +396,7 @@ function layout(W) {
   }
   if (W.tabRail) {
     W.tabRail.setVisible(!!options.verticalTabs && !page);
-    W.tabRail.setBounds({ x: 0, y: bottom ? 0 : visibleH, width: 184, height: Math.max(0, height - visibleH) });
+    W.tabRail.setBounds({ x: strip, y: bottom ? 0 : visibleH, width: 184, height: Math.max(0, height - visibleH) });
   }
   W.shellView.setVisible(!page);
   W.shellView.setBounds({ x: 0, y: W.overlayOpen ? 0 : bottom ? height - visibleH : 0, width, height: W.overlayOpen ? height : visibleH });
@@ -589,7 +596,7 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
  */
 // the pointer at a background window's bar edge, or its bar losing focus to another window of the profile: these never make
 // the sender's window current (27.3), or ⌘⇧T, zoom and the agent's cards would go to the window just left (pass FS, 28.2)
-const PASSIVE = new Set(['ui:bar-reveal']);
+const PASSIVE = new Set(['ui:bar-reveal', 'limiter:status']);
 function handle(channel, fn, from = 'shell') {
   const froms = Array.isArray(from) ? from : from === 'both' ? ['shell', 'settings'] : [from];
   ipcMain.handle(channel, async (e, payload) => {
@@ -601,7 +608,7 @@ function handle(channel, fn, from = 'shell') {
       if (!X.tabs) continue;
       for (const f of froms) {
         // the bar, the vertical tab rail and the split divider (pass D1) are this window's trusted shell views
-        if (f === 'shell') { if ((e.sender === X.shellView.webContents || e.sender === X.tabRail?.webContents || X.tabs.isSplitter(e.sender)) && e.senderFrame === e.sender.mainFrame) { via = 'shell'; break; } }
+        if (f === 'shell') { if ((e.sender === X.shellView.webContents || e.sender === X.tabRail?.webContents || e.sender === X.sidebarView?.webContents || e.sender === X.panelBar?.webContents || X.tabs.isSplitter(e.sender)) && e.senderFrame === e.sender.mainFrame) { via = 'shell'; break; } }
         else if (X.tabs.isInternalSender(e, f)) { via = f; break; }
       }
       if (via) { W = X; break; }
@@ -916,7 +923,8 @@ function buildMenu() {
     { role: 'editMenu' }, // copy/paste need it on macOS
     // pass FS: macOS full screen with its standard shortcut (⌃⌘F); the label follows the focused window
     { label: 'View', submenu: [{ label: (menuFs = !!fsW && !!(fsW.fsTarget ?? fsW.winFs)) ? 'Exit full screen' : 'Enter full screen',
-      accelerator: process.platform === 'darwin' ? 'Ctrl+Cmd+F' : 'F11', click: on(W => toggleFullScreen(W)) }] },
+      accelerator: process.platform === 'darwin' ? 'Ctrl+Cmd+F' : 'F11', click: on(W => toggleFullScreen(W)) },
+      { label: 'Sidebar', accelerator: 'CmdOrCtrl+Shift+S', click: on(W => { if (!W.profile.incognito) settings.of(W.profile).set('sidebar', { ...settings.of(W.profile).get('sidebar'), enabled: !settings.of(W.profile).get('sidebar').enabled }); }) }] },
     {
       label: 'Tab',
       submenu: [
@@ -1064,6 +1072,7 @@ app.whenReady().then(async () => {
     ghostUpdate: (P, state) => { for (const W of windowsOf(P)) { const s = state(W); send(W, 'ghosts:update', s); sendTo(W, 'ghosts', 'ghosts:update', s); } },
     ghostWindow: P => windowsOf(P).find(W => W.ghostsOpen),
     toggleGhosts: W => ({ ok: true, open: setGhosts(W, !W.ghostsOpen) }),
+    layoutWindow: W => layout(W),
     newWindow, // 27.3: another window of a profile (Move to new window)
     // a task's commands go to the window it started in (skills.session keeps it): false when that window is gone
     useWindow: (P, W) => { if (!P || !W || !allW.has(W) || W.profile.id !== P.id || !W.tabs || !alive(W)) return false; if (windows.get(P.id) !== W) setCurrent(W); return true; },
@@ -1100,6 +1109,7 @@ app.whenReady().then(async () => {
   settings.onAnyChange((P, key) => {
     for (const W of windowsOf(P)) { // 27.3: every window of the profile
       if (!W.tabs) continue;
+      if (key === 'sidebar') layout(W);
       if (key === 'search') W.tabs.setSearchTemplate(settings.of(P).searchTemplate());
       if (key === 'bookmarks' && wantBarH(P) !== W.barH) { W.barH = wantBarH(P); layout(W); } // the bar re-reads bookmarks:list itself
       if (key === 'ai') send(W, 'usage:update', { ...usage.report(P), mode: providers.mode(P) }); // the bar's free/paid
@@ -1115,7 +1125,7 @@ app.whenReady().then(async () => {
   for (const m of [spaces, permissions, downloads, safeBrowsing, blocker, history, navExtras, privacy, agent, settings,
     providers, usage, chatStore, ghost, vault, autofill, onepassword, bookmarks, agentsRegistry, importers, mcpServer,
     takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info'),
-    incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
+    incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), sidebar, limiter]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
   app.on('second-instance', (_e, argv, cwd) => {

@@ -85,13 +85,15 @@ function create(c = {}) {
 const of = require('./profiles').scoped(create);
 
 // "allow once": kept in memory for that tab while it stays on that origin (closing it or leaving the origin ends it)
+const onceProfiles = new Map();
 const onceGrants = new Map(); // `${webContents id} ${origin}` -> Set of names
 function grantOnce(wc, origin, names) {
   const k = wc.id + ' ' + origin;
   if (!onceGrants.has(k)) {
     onceGrants.set(k, new Set());
+    onceProfiles.set(k, require('./profiles').ofWebContents(wc)?.id);
     const onNav = (_e, url) => { if (askableOrigin(url) !== origin) drop(); };
-    const drop = () => { onceGrants.delete(k); if (!wc.isDestroyed()) wc.removeListener('did-navigate', onNav); };
+    const drop = () => { onceGrants.delete(k); onceProfiles.delete(k); if (!wc.isDestroyed()) wc.removeListener('did-navigate', onNav); };
     wc.on('did-navigate', onNav);
     wc.once('destroyed', drop);
   }
@@ -219,7 +221,22 @@ let looseStore = null, looseDir = null;
 const loose = () => looseStore || (looseStore = create({ userData: looseDir }));
 const st = P => (P ? of(P) : loose());
 
-module.exports = { of, create, NAMES, decide, namesFor, askableOrigin, textFor, register };
+/** Owner-only site shield edits; screen sharing can only be Ask or Deny. Revoke transient grants too. */
+function setForSite(P, wc, origin, permission, value) {
+  if (askableOrigin(origin) !== origin || !NAMES.includes(permission) || !['ask', 'allow', 'deny'].includes(value) || (permission === ONCE_ONLY && value === 'allow')) return { ok: false, error: 'bad-input' };
+  const st = of(P), d = { ...(st.origins.get(origin) || {}) };
+  delete d[permission];
+  if (value !== 'ask') d[permission] = value;
+  st.origins.delete(origin);
+  if (Object.keys(d).length) st.origins.set(origin, d);
+  while (st.origins.size > MAX_ORIGINS) st.origins.delete(st.origins.keys().next().value);
+  st.save();
+  // Every tab on this origin must ask again after the owner changes a decision.
+  for (const [key, names] of onceGrants) if (onceProfiles.get(key) === P.id && key.endsWith(' ' + origin)) names.delete(permission);
+  return { ok: true };
+}
+
+module.exports = { NAMES, ONCE_ONLY, hasOnce, setForSite, of, create, decide, namesFor, askableOrigin, textFor, register };
 
 // `node permissions.js`: assert-based self-check in a temp dir (no Electron).
 if (require.main === module) {

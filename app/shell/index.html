@@ -28,7 +28,7 @@
   <symbol id="g-ext" viewBox="0 0 14 14"><circle cx="7" cy="1" r=".8"/><circle cx="3" cy="3" r=".8"/><circle cx="5" cy="3" r=".8"/><circle cx="7" cy="3" r=".8"/><circle cx="9" cy="3" r=".8"/><circle cx="3" cy="5" r=".8"/><circle cx="9" cy="5" r=".8"/><circle cx="3" cy="7" r=".8"/><circle cx="9" cy="7" r=".8"/><circle cx="11" cy="7" r=".8"/><circle cx="13" cy="7" r=".8"/><circle cx="3" cy="9" r=".8"/><circle cx="9" cy="9" r=".8"/><circle cx="3" cy="11" r=".8"/><circle cx="5" cy="11" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="9" cy="11" r=".8"/></symbol>
   <symbol id="g-spaces" viewBox="0 0 14 14"><circle cx="1" cy="1" r=".8"/><circle cx="3" cy="1" r=".8"/><circle cx="5" cy="1" r=".8"/><circle cx="1" cy="3" r=".8"/><circle cx="5" cy="3" r=".8"/><circle cx="1" cy="5" r=".8"/><circle cx="3" cy="5" r=".8"/><circle cx="5" cy="5" r=".8"/><circle cx="9" cy="1" r=".8"/><circle cx="11" cy="1" r=".8"/><circle cx="13" cy="1" r=".8"/><circle cx="9" cy="3" r=".8"/><circle cx="13" cy="3" r=".8"/><circle cx="9" cy="5" r=".8"/><circle cx="11" cy="5" r=".8"/><circle cx="13" cy="5" r=".8"/><circle cx="1" cy="9" r=".8"/><circle cx="3" cy="9" r=".8"/><circle cx="5" cy="9" r=".8"/><circle cx="1" cy="11" r=".8"/><circle cx="5" cy="11" r=".8"/><circle cx="1" cy="13" r=".8"/><circle cx="3" cy="13" r=".8"/><circle cx="5" cy="13" r=".8"/><circle cx="9" cy="9" r=".8"/><circle cx="11" cy="9" r=".8"/><circle cx="13" cy="9" r=".8"/><circle cx="9" cy="11" r=".8"/><circle cx="13" cy="11" r=".8"/><circle cx="9" cy="13" r=".8"/><circle cx="11" cy="13" r=".8"/><circle cx="13" cy="13" r=".8"/></symbol>
   <symbol id="g-tabs" viewBox="0 0 14 14"><circle cx="3" cy="5" r=".8"/><circle cx="5" cy="7" r=".8"/><circle cx="7" cy="9" r=".8"/><circle cx="9" cy="7" r=".8"/><circle cx="11" cy="5" r=".8"/></symbol>
-</svg>
+<symbol id="g-shield" viewBox="0 0 14 14"><circle cx="3" cy="2" r=".8"/><circle cx="5" cy="2" r=".8"/><circle cx="7" cy="1" r=".8"/><circle cx="9" cy="2" r=".8"/><circle cx="11" cy="2" r=".8"/><circle cx="3" cy="4" r=".8"/><circle cx="11" cy="4" r=".8"/><circle cx="3" cy="6" r=".8"/><circle cx="11" cy="6" r=".8"/><circle cx="4" cy="8" r=".8"/><circle cx="10" cy="8" r=".8"/><circle cx="5" cy="10" r=".8"/><circle cx="9" cy="10" r=".8"/><circle cx="7" cy="12" r=".8"/></symbol><symbol id="g-dials" viewBox="0 0 14 14"><circle cx="2" cy="3" r=".8"/><circle cx="4" cy="3" r=".8"/><circle cx="8" cy="3" r=".8"/><circle cx="10" cy="3" r=".8"/><circle cx="12" cy="3" r=".8"/><circle cx="6" cy="2" r=".8"/><circle cx="6" cy="4" r=".8"/><circle cx="2" cy="7" r=".8"/><circle cx="4" cy="7" r=".8"/><circle cx="6" cy="7" r=".8"/><circle cx="10" cy="7" r=".8"/><circle cx="12" cy="7" r=".8"/><circle cx="8" cy="6" r=".8"/><circle cx="8" cy="8" r=".8"/><circle cx="2" cy="11" r=".8"/><circle cx="6" cy="11" r=".8"/><circle cx="8" cy="11" r=".8"/><circle cx="10" cy="11" r=".8"/><circle cx="12" cy="11" r=".8"/><circle cx="4" cy="10" r=".8"/><circle cx="4" cy="12" r=".8"/></symbol><symbol id="g-panel" viewBox="0 0 14 14"><circle cx="2" cy="2" r=".8"/><circle cx="4" cy="2" r=".8"/><circle cx="6" cy="2" r=".8"/><circle cx="8" cy="2" r=".8"/><circle cx="10" cy="2" r=".8"/><circle cx="12" cy="2" r=".8"/><circle cx="2" cy="4" r=".8"/><circle cx="6" cy="4" r=".8"/><circle cx="12" cy="4" r=".8"/><circle cx="2" cy="6" r=".8"/><circle cx="6" cy="6" r=".8"/><circle cx="12" cy="6" r=".8"/><circle cx="2" cy="8" r=".8"/><circle cx="6" cy="8" r=".8"/><circle cx="12" cy="8" r=".8"/><circle cx="2" cy="10" r=".8"/><circle cx="6" cy="10" r=".8"/><circle cx="12" cy="10" r=".8"/><circle cx="2" cy="12" r=".8"/><circle cx="4" cy="12" r=".8"/><circle cx="6" cy="12" r=".8"/><circle cx="8" cy="12" r=".8"/><circle cx="10" cy="12" r=".8"/><circle cx="12" cy="12" r=".8"/></symbol></svg>
 <header class="bar">
   <!-- row 1 (38 px): traffic-light pad, ‹ › ghosts, space switcher, tab strip (this space only), +, then chat and profile at the right -->
   <div class="row1">
@@ -57,6 +57,7 @@
        The bar's last pixel row is the dotted hairline (.bar::after). -->
   <div class="row2">
     <div class="term" id="term">
+      <button id="reload" class="icon" aria-label="Reload" title="Reload  ⌘R"><svg aria-hidden="true"><use href="#g-reload"/></svg></button>
       <button id="barMode" class="prompt mode-toggle" type="button" aria-label="Ask mode" aria-pressed="false" title="Switch to Ask"><svg aria-hidden="true"><use href="#g-chat"/></svg></button>
       <input id="cmd" placeholder="Search or enter address · / for commands" aria-label="Address and search" autocomplete="off" spellcheck="false"
              role="combobox" aria-autocomplete="list" aria-controls="menu suggest" aria-expanded="false">
@@ -66,7 +67,6 @@
       <span id="echo" class="becho" aria-live="polite"></span>
       <!-- pass D1: picture in picture for the active tab's video, and the shield (blocked count, per-site switch) -->
       <button id="pip" class="badge pipb" aria-label="Picture in picture" aria-pressed="false" title="Picture in picture  /pip" hidden><svg aria-hidden="true"><use href="#g-pip"/></svg></button>
-      <button id="blocked" class="badge" aria-haspopup="menu" aria-expanded="false" aria-controls="shieldMenu" hidden></button>
       <button id="zoom" class="badge" title="Zoom · click to reset  ⌘0" hidden></button>
       <!-- /key mode: the key lives only in this field, and only until Enter, Esc or blur. -->
       <input id="key" type="password" autocomplete="off" spellcheck="false" aria-label="API key" hidden>
@@ -112,13 +112,21 @@
         </div>
       </div>
       <button id="stop" class="stop" title="Stop the agent" hidden>Stop <kbd>Esc</kbd></button>
-      <button id="reload" class="icon" aria-label="Reload" title="Reload  ⌘R"><svg aria-hidden="true"><use href="#g-reload"/></svg></button>
       <ul id="menu" role="listbox" aria-label="Commands" hidden></ul>
+      <button id="blocked" class="badge" aria-label="Site settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="shieldMenu" hidden><svg aria-hidden="true"><use href="#g-shield"/></svg><span id="blockedCount"></span></button>
       <!-- pass D1: the shield's menu, hanging from the box's right end; overlay -->
-      <div id="shieldMenu" role="menu" aria-label="Blocking" hidden>
+      <div id="shieldMenu" role="dialog" aria-label="Site settings" hidden>
         <p id="shieldCount" class="sm-n"></p>
         <button id="shieldSite" type="button" role="menuitemcheckbox" aria-checked="false">Don't block on this site</button>
         <p id="shieldWhen" class="sm-when"></p>
+        <div id="sitePermissions" class="site-rows"></div>
+        <div class="site-row"><span>Zoom</span><span class="site-zoom"><button id="siteZoomOut" aria-label="Zoom out">−</button><button id="siteZoomReset" title="Reset zoom">100%</button><button id="siteZoomIn" aria-label="Zoom in">+</button></span></div>
+        <p id="siteData" class="sm-n"></p>
+        <button id="siteClear">Clear this site's data</button>
+        <div id="siteClearConfirm" class="site-confirm" hidden><p>Clear cookies and site data? Cookies shared with subdomains are cleared too.</p><button id="siteClearYes">Clear data</button><button id="siteClearNo">Cancel</button></div>
+        <label class="site-row">Agent rules<select id="siteAgent" aria-label="Agent rules"><option value="default">Default</option><option value="never">Never open</option><option value="ask">Always ask</option></select></label>
+        <button id="siteAgentSettings">Manage agent rules</button>
+        <p id="siteSafe" class="sm-n"></p><p id="siteMessage" class="sm-n" role="status"></p>
       </div>
       <!-- omnibox suggestions while typing words or an address; overlay -->
       <ul id="suggest" role="listbox" aria-label="Suggestions" hidden></ul>
@@ -166,6 +174,21 @@
 <script src="../pages/ui-copy.js"></script>
 <script src="../pages/spend-words.js"></script>
 <script src="../command-list.js"></script>
-<script src="shell.js"></script>
+<nav id="sidebarStrip" aria-label="Sidebar"><div id="panelPins"></div><button id="panelAdd" class="icon" title="Add web panel" aria-label="Add web panel"><svg aria-hidden="true"><use href="#g-plus"/></svg></button><button id="quickOpen" class="icon" title="Quick settings" aria-label="Quick settings"><svg aria-hidden="true"><use href="#g-dials"/></svg></button></nav>
+<div id="panelToolbar"><span id="panelName"></span><input id="panelWidth" type="range" min="280" max="700" step="10" aria-label="Panel width"><button id="panelClose" class="icon" aria-label="Close panel"><svg aria-hidden="true"><use href="#g-stop"/></svg></button></div>
+<section id="quickSettings" role="dialog" aria-label="Quick settings" hidden>
+  <div class="quick-head"><strong>Quick settings</strong><button id="quickClose">Esc</button></div>
+  <label class="site-row">Ad and tracker blocking<input id="quickBlock" type="checkbox" role="switch"></label>
+  <button id="quickReader" hidden>Reader mode</button><button id="quickTranslate" hidden>Translate</button><button id="quickBookmark">Add bookmark</button>
+  <label class="site-row">Teach Dot recording<input id="quickTeach" type="checkbox" role="switch"></label>
+  <label class="site-row">Background agent<input id="quickAgent" type="checkbox" role="switch"></label>
+  <label class="site-row">RAM limit<select id="quickRam"><option value="0">Off</option><option value="2">2 GB</option><option value="4">4 GB</option><option value="6">6 GB</option><option value="8">8 GB</option></select></label>
+  <label class="site-row">Sleep unused tabs<select id="quickSleep"><option value="0">Off</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select></label>
+  <label class="site-row">CPU limiter<input id="quickCpu" type="checkbox" role="switch"></label>
+  <p id="quickMetrics" class="sm-n" aria-live="polite"></p><ol id="quickTabs"></ol>
+  <form id="panelForm"><strong>Add web panel</strong><label>Name<input id="panelLabel" maxlength="40" required autocomplete="off"></label><label>URL<input id="panelUrl" type="url" maxlength="2048" required placeholder="https://" autocomplete="off"></label><button type="submit">Add panel</button></form>
+  <button id="quickManage">Sidebar settings</button><p id="quickMessage" role="status"></p>
+</section>
+<script src="shell.js"></script><script src="phase-a.js"></script>
 </body>
 </html>

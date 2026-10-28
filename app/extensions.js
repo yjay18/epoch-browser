@@ -180,7 +180,7 @@ function libOf(ses) {
   const ext = s.ext = new ElectronChromeExtensions({
     session: ses,
     createTab: d => openTab(s, d),
-    selectTab: wc => { const m = tabsMod().managerOf(wc), id = m && m.idOf(wc); if (id != null && m.activeId() !== id) m.activate(id); },
+    selectTab: wc => { if (adding) return; const m = tabsMod().managerOf(wc), id = m && m.idOf(wc); if (id != null && m.activeId() !== id) m.activate(id); },
     removeTab: wc => { if (quiet.has(wc.id) || wc.isDestroyed()) return; const m = tabsMod().managerOf(wc), id = m && m.idOf(wc); if (id != null) m.close(id); },
     createWindow: async d => (await openTab(s, { url: [].concat(d && d.url || [])[0], active: true }))[1], // a tab in the current window
     removeWindow: () => {}, // an extension never closes a Dot window
@@ -200,7 +200,7 @@ function libOf(ses) {
   });
   // the library tells its observers (the bar) when a badge, title, icon or pop-up changes
   ext.api.browserAction.observers.add({ isDestroyed: () => false, send: () => barSoon(s.P) });
-  for (const t of tracked.values()) if (!t.wc.isDestroyed() && t.wc.session === ses) ext.addTab(t.wc, t.win);
+  for (const t of tracked.values()) if (!t.wc.isDestroyed() && t.wc.session === ses) addTab(ext, t.wc, t.win);
   return ext;
 }
 
@@ -410,6 +410,17 @@ function untrack(wc) {
   quiet.add(wc.id);
   try { s.ext.removeTab(wc); } catch {} finally { quiet.delete(wc.id); }
 }
+// The library marks each page it learns about as the active tab and asks Dot to select it: a background tab, a woken
+// sleeping tab or an extension's first load would steal the front. It hears Dot's real active tab back instead.
+let adding = false;
+function addTab(ext, wc, win) {
+  adding = true;
+  try {
+    ext.addTab(wc, win);
+    const m = tabsMod().managerOf(wc), a = m && m.wcOf(m.activeId());
+    if (a && a !== wc && tracked.has(a.id) && a.session === wc.session) { try { ext.selectTab(a); } catch {} }
+  } finally { adding = false; }
+}
 /**
  * Every tab's WebContents (create, a renderer swap, a moved or adopted view): known to the extensions of its session.
  * @returns {() => void} the disposer tabs.detach calls (through main) when a surfaced ghost goes back to being a ghost
@@ -425,7 +436,7 @@ function watch(P, _tabId, wc, win) {
   const dispose = () => { tracked.delete(wc.id); if (!wc.isDestroyed()) untrack(wc); };
   if (!s || !s.ext) return dispose;
   if (was && was.win !== win) untrack(wc); // moved to another window
-  s.ext.addTab(wc, win);
+  addTab(s.ext, wc, win);
   return dispose;
 }
 /** The active tab changed in one of P's windows. */

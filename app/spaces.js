@@ -120,7 +120,8 @@ const of = profiles.scoped(create);
 function forget(P) {
   const ids = of(P).ids(), sessions = [];
   for (const [key, s] of prepared) if (s.P.id === P.id) { sessions.push(s.ses); prepared.delete(key); }
-  return { partitions: ids.map(id => 'Partitions/' + partitionFor(P, id).slice('persist:'.length)), sessions };
+  const panels = require('./sidebar').forget(P);
+  return { partitions: [...ids.map(id => 'Partitions/' + partitionFor(P, id).slice('persist:'.length)), ...panels.partitions], sessions: [...sessions, ...panels.sessions] };
 }
 
 /** 31: a ghost's twin session gets the hooks its space's session got (blocker, downloads, permissions, spellcheck). */

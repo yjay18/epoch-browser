@@ -265,6 +265,7 @@ function createManager(o) {
       title: home ? 'Home' : t.internal ? INTERNAL[t.internal].title : err ? hostOf(err.url) : (title && title !== raw ? title : (t.lazy && t.savedTitle) || hostOf(raw)),
       url,
       loading: wc.isLoading(),
+      ...(t.sleeping ? { sleeping: true } : {}),
       canGoBack: wc.navigationHistory.canGoBack() || !!t.boundaryBack?.length,
       canGoForward: wc.navigationHistory.canGoForward() || !!t.boundaryForward?.length,
       isHome: home,
@@ -275,7 +276,7 @@ function createManager(o) {
       ...(t.internal ? { internal: t.internal } : {}),
       ...(err ? { error: err.kind } : {}),
       ...(t.meta || {}), // pass D1: video, pip (setMeta)
-      ...(opts.blockingOf && !t.internal && !err && /^https?:/i.test(url) ? { blocking: blockingOf(url) } : {}),
+      ...(opts.blockingOf && !warning && !t.internal && !err && /^https?:/i.test(url) ? { blocking: blockingOf(url) } : {}),
       ...(splitOf(t.id) ? { split: splitState(t.id) } : {}),
       ...(t.pinned ? { pinned: true } : {}), ...(t.group != null ? { group: t.group } : {}), // 27.2
       ...(t.audible ? { audible: true } : {}), ...(isWeb(t) && wc.isAudioMuted() ? { muted: true } : {}) // 27.9
@@ -337,6 +338,7 @@ function createManager(o) {
   function load(t, url) {
     if (!url.startsWith(require('./safe-browsing').WARNING)) require('./safe-browsing').clearWarning(t.view.webContents);
     t.pending = url;
+    t.sleeping = false;
     t.ownerTyping = false;
     t.lazy = false;
     // no white flash on our pages; a dashboard stays see-through so its background scene shows behind the cards
@@ -355,7 +357,7 @@ function createManager(o) {
     const on = (ev, fn) => { wc.on(ev, fn); t.listeners.push([ev, fn]); };
     // registered before `changed` so the resets are reported
     on('did-navigate', (_e, url) => {
-      t.favicon = undefined; t.blocked = 0;
+      t.favicon = undefined; t.blocked = 0; t.ownerTyping = false; t.mediaPlaying = false;
       const err = errorOf(url), target = err ? err.url : url;
       // Drop what failed loads of this URL left behind just before it: the blank entry Chromium commits for a failed URL
       // and an older error page for it (a ⌘R retry), so "go back" leaves instead of showing the same failure again.
@@ -409,6 +411,7 @@ function createManager(o) {
     on('will-redirect', guard);
     // A page leaving with unsaved changes (beforeunload): the event is synchronous, so a native sheet asks, not the bar.
     on('will-prevent-unload', e => {
+      if (t.discarding) { t.discarding(false); return; }
       const leave = require('electron').dialog.showMessageBoxSync(opts.win, { type: 'question', buttons: ['Leave', 'Stay'],
         defaultId: 1, cancelId: 1, message: `Leave ${hostOf(wc.getURL())}?`, detail: 'Changes you made may not be saved.' }) === 0;
       if (leave) e.preventDefault();
@@ -421,6 +424,8 @@ function createManager(o) {
     on('focus', () => focusSide(t)); // pass D1 (25.5): a click or key in the other side of a split makes it the focused one
     // 27.9: Chromium's audio state (it reports a muted tab's sound too); a moved view starts from what it plays now
     t.audible = typeof wc.isCurrentlyAudible === 'function' && wc.isCurrentlyAudible();
+    on('media-started-playing', () => { t.mediaPlaying = (t.mediaPlaying || 0) + 1; });
+    on('media-paused', () => { t.mediaPlaying = Math.max(0, (t.mediaPlaying || 0) - 1); });
     on('audio-state-changed', e => { t.audible = !!(e && e.audible); changed(); });
     // pass FS: the page asked for full screen (a video's button, F on a player) or left it (Esc, its own button, a navigation, a crash)
     on('enter-html-full-screen', () => { if (opts.onFullscreen && tabs.get(t.id) === t) opts.onFullscreen(t.id, true); });
@@ -474,8 +479,8 @@ function createManager(o) {
     const homePlugin = !internal && !adopt && !guest && isHomeUrl(url) && opts.profile && require('./plugins').isInitialized() ? require('./plugin-host').background(opts.profile, opts.viewPrefs) : null;
     if (!internal && !adopt && !guest && isHomeUrl(url) && opts.profile && require('./plugins').isInitialized() && !homePlugin) url = pathToFileURL(path.join(P.PAGES_DIR, 'start.html')).href;
     const view = homePlugin ? homePlugin.view : adopt && !internal ? adopt : new WebContentsView(guest && !internal ? { webContents: guest } : { webPreferences: prefs });
-    const t = { id: nextId++, view, plugin: homePlugin, backgroundId: homePlugin?.id || null, pending: url, favicon: undefined, closed: null, space, internal, blocked: 0, lazy: false, gestureAt: 0, gate: null,
-      opener: Number.isInteger(opener) ? opener : null }; // the tab whose page opened this one (takeover ties pop-ups to a task)
+    const t = { id: nextId++, view, plugin: homePlugin, backgroundId: homePlugin?.id || null, pending: url, favicon: undefined, closed: null, space, internal, blocked: 0, lazy: false, lastUsedAt: Date.now(), gestureAt: 0, gate: null,
+      opener: Number.isInteger(opener) ? opener : null, mediaPlaying: !!(adopt || guest) }; // the tab whose page opened this one (takeover ties pop-ups to a task)
     tabs.set(t.id, t);
     const profiles = require('./profiles');
     profiles.tag(view.webContents, opts.profile || profiles.fallback()); // 17.3.2: sender -> profile
@@ -506,7 +511,7 @@ function createManager(o) {
   /** A web tab comes back with its back and forward list (as replaceView does); url when Chromium refuses it. */
   function restoreHistory(t, history, url) {
     const wc = t.view.webContents;
-    t.pending = url; t.lazy = false; delete t.savedHistory;
+    t.pending = url; t.lazy = false; t.sleeping = false; delete t.savedHistory;
     t.view.setBackgroundColor('#ffffff');
     wc.navigationHistory.restore({ entries: history.entries, index: history.index })
       .catch(() => { if (tabs.get(t.id) === t && t.view.webContents === wc && !wc.isDestroyed()) load(t, url); });
@@ -594,6 +599,7 @@ function createManager(o) {
     if (fsId != null && id !== fsId) endFs(); // a tab switch while a page is in full screen leaves it first, as in Chrome
     const previous = current, wasVisible = visibleIds();
     active = id;
+    t.lastUsedAt = Date.now();
     current = t.space;
     t.seenAt = ++seen;
     if (t.group != null && gmap.has(t.group)) gmap.get(t.group).collapsed = false; // 27.2 invariant 4: the active tab shows
@@ -614,7 +620,8 @@ function createManager(o) {
     for (const x of shown) { const v = tabs.get(x); if (v && v.lazy) { if (v.savedHistory) restoreHistory(v, v.savedHistory, v.pending); else load(v, v.pending); } }
     // pass D1 (25.2): tabs that stop being visible hear it before their view hides (auto picture in picture)
     if (opts.onDeactivate) for (const x of wasVisible) if (!shown.includes(x) && tabs.has(x)) { try { opts.onDeactivate(x); } catch {} }
-    for (const x of tabs.values()) x.view.setVisible(shown.includes(x.id));
+    for (const x of tabs.values()) { if (wasVisible.includes(x.id) && !shown.includes(x.id)) x.lastUsedAt = Date.now(); x.view.setVisible(shown.includes(x.id)); }
+    if (opts.onVisibility) opts.onVisibility();
     syncSplit();
   }
 
@@ -891,6 +898,42 @@ function createManager(o) {
   function spaceOf(id) { const t = tabs.get(id); return t ? t.space : null; }
   function wcOf(id) { const t = tabs.get(id); return t && alive(t) ? t.view.webContents : null; }
   function noteBlocked(webContentsId) { const t = tabOfWc(webContentsId); if (t) { t.blocked++; if (t.space === current) emitSoon(); } }
+  /** Real beforeunload, never the owner's Leave sheet. A dormant view starts no navigation until shown. */
+  async function discard(id, eligible = () => true) {
+    const t = tabs.get(id);
+    const safe = () => t && alive(t) && !visibleIds().includes(id) && !pairs.has(id) && !t.pinned && !t.audible && !t.mediaPlaying && !t.meta?.video && !t.meta?.pip && !t.ownerTyping && !t.gate && !t.lazy && !t.internal && isWeb(t) && eligible();
+    if (!safe() || t.discarding) return false;
+    const old = t.view, wc = old.webContents, h = wc.navigationHistory;
+    const history = { entries: h.getAllEntries(), index: h.getActiveIndex() };
+    if (!okHistory(history)) return false;
+    const saved = stateOf(t);
+    return new Promise(resolve => {
+      let timer;
+      const finish = ok => { clearTimeout(timer); wc.removeListener('destroyed', destroyed); t.discarding = null; resolve(ok); };
+      const destroyed = () => {
+        if (!managers.has(m) || tabs.get(id) !== t) return finish(false);
+        for (const [ev, fn] of t.listeners || []) wc.removeListener(ev, fn);
+        if (t.unhook) { t.unhook(); t.unhook = null; }
+        opts.win.contentView.removeChildView(old);
+        t.view = new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, ...tabPrefs(), session: sp.sessionFor(t.space), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } });
+        require('./profiles').tag(t.view.webContents, opts.profile);
+        if (t.muted) t.view.webContents.setAudioMuted(true);
+        t.pending = saved.url; t.savedTitle = saved.title; t.favicon = saved.favicon;
+        t.savedHistory = history; t.lazy = true; t.sleeping = true;
+        wire(t); t.view.setVisible(false); opts.win.contentView.addChildView(t.view); place(t); opts.raiseShell();
+        if (visibleIds().includes(id)) showOnly([]);
+        finish(true); emit();
+      };
+      t.discarding = finish;
+      wc.once('destroyed', destroyed);
+      timer = setTimeout(() => resolve(false), 2000); // keep the unload veto and destroyed hook until Chromium finishes
+      try { if (safe()) wc.close({ waitForBeforeUnload: true }); else finish(false); } catch { finish(false); }
+    });
+  }
+  function resourceTabs() {
+    return [...tabs.values()].filter(alive).map(t => ({ ...stateOf(t), lastUsedAt: t.lastUsedAt || 0,
+      visible: visibleIds().includes(t.id), mediaPlaying: !!t.mediaPlaying, ownerTyping: !!t.ownerTyping, gated: !!t.gate, lazy: t.lazy, wc: t.view.webContents }));
+  }
   function refresh() { emit(); }
   function internalContents(name) {
     return [...tabs.values()].filter(t => t.internal === name && alive(t)).map(t => t.view.webContents)
@@ -1299,6 +1342,7 @@ function createManager(o) {
     refreshBackgrounds, idOf, noteBlocked, downloadStarted, owns, has: id => tabs.has(id), dispose,
     setMeta, split, unsplit, swapSplit, setSplitRatio, splitOf, splitDrag, isSplitter, recentTab, // pass D1 (25.2, 25.5)
     move, moveBy, canMove, moveGroup, pin, group, addToGroup, ungroup, dissolveGroup, updateGroup, groups, groupOf, setMuted, // 27.2
+    discard, resourceTabs,
     savedHistoryOf: id => tabs.get(id)?.savedHistory,
     isOwnerTyping: id => !!tabs.get(id)?.ownerTyping && visibleIds().includes(id),
     setFullscreen, fullscreenId: () => fsId // pass FS (28)
@@ -1351,7 +1395,7 @@ const noHome = () => { throw codeErr('no-home', 'no home tab'); };
 function init(o) { return createManager(o); }
 
 module.exports = {
-  of, setCurrent, createManager, managerOf, init,
+  of, setCurrent, createManager, managerOf, init, tabPrefs, allManagers: () => [...managers],
   PROJECT_DIR, HOME_URL, HOME_LABEL, SETTINGS_URL, SETTINGS_LABEL, SEARCH_URL,
   CHAT_URL, CHAT_LABEL, IMPORT_URL, IMPORT_LABEL, GHOSTS_URL, GHOSTS_LABEL,
   normalizeInput, isAllowedUrl, isHomeUrl, isSettingsUrl, isInternalUrl, internalOf, setSearchTemplate, errorPageUrl, errorOf, errorKind,

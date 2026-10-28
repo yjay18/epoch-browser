@@ -14,7 +14,7 @@ const EVENTS = ['tabs:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:f
   // the tab pass (ARCHITECTURE.md 27.11): rename this group's label (from the group menu, or a new group)
   'tabs:edit-group',
   // Chrome extensions (ARCHITECTURE.md 31): the bar's action buttons, badges and the store's Add to Dot
-  'extensions:update'];
+  'extensions:update', 'sidebar:update', 'sidebar:quick'];
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
@@ -26,6 +26,13 @@ const pathOf = f => { try { return webUtils && f ? webUtils.getPathForFile(f) : 
 
 contextBridge.exposeInMainWorld('dot', {
   platform: process.platform,
+  site: { get: target => call('site:get', target), set: (target, patch) => call('site:set', { ...target, ...patch }) },
+  sidebar: {
+    state: () => call('sidebar:state', {}), toggle: () => call('sidebar:toggle', {}), open: id => call('sidebar:open', { id }),
+    close: () => call('sidebar:close', {}), quick: () => call('sidebar:quick', {}), menu: id => call('sidebar:menu', { id }),
+    configure: (key, value) => call('sidebar:configure', { key, value })
+  },
+  limiter: { status: () => call('limiter:status', {}) },
   commands:{mode:mode=>call('bar:mode',{mode}),result:(id,result)=>call('commands:result',{id,result})},
   dashboards: { undo: () => call('dashboards:undo', {}), home: () => call('dashboards:home', {}), list: () => call('dashboards:list', {}), open: id => call('dashboards:open', { id }), create: name => call('dashboards:new', { name }), generate: goal => call('dashboard:generate', { goal }), offer: (id, yes) => call('dashboards:offer', { id, yes }) },
   widgets: { generate: request => call('widget:generate', { request }), pick: note => call('watch:pick', { note }) },

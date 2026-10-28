@@ -567,3 +567,47 @@ body.overlay.pane-drop::before { display: none; }
   background: var(--xb, var(--accent)); color: #09090a; font: 600 8.5px/12px var(--mono); text-align: center; pointer-events: none; }
 #extAdd { color: var(--accent); }
 #extAdd:hover:not(:disabled) { color: var(--fg); }
+
+/* Site settings and the optional owner-only sidebar (47). */
+#blocked { display: flex; align-items: center; gap: 4px; }
+#blocked svg { width: 14px; height: 14px; fill: currentColor; }
+#shieldMenu { width: 320px; max-height: calc(100vh - var(--bar-h) - 24px); overflow-y: auto; }
+#shieldMenu button::before { display: none; }
+#shieldMenu #shieldSite::before { display: block; }
+.site-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 10px; color: var(--fg); font: 12px var(--sans); }
+.site-row select { min-width: 64px; max-width: 160px; }
+.site-row select, #panelForm input { color: var(--fg); background: var(--menu); border: 1px solid var(--line-strong); border-radius: 5px; padding: 4px; font: inherit; }
+.site-zoom { display: flex; align-items: center; }
+#shieldMenu .site-zoom button { width: auto; padding: 4px 8px; }
+.site-confirm { padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--soft); }
+.site-confirm p { margin: 4px 0 10px; }
+.tab.sleeping .t, .tab.sleeping .ico { opacity: .5; }
+.tab.sleeping .led { background: none; border: 1px dotted var(--muted); }
+#sidebarStrip, #panelToolbar { display: none; }
+:root[data-surface] .bar, :root[data-surface] #divider { display: none !important; }
+:root[data-surface] body { background: var(--bg); }
+:root[data-surface="sidebar"] #sidebarStrip { display: flex; flex-direction: column; align-items: center; gap: 7px; height: 100vh; padding: 8px 0; box-sizing: border-box; border-right: 1px solid var(--line); }
+#panelPins { display: flex; flex-direction: column; align-items: center; gap: 7px; min-height: 0; overflow-y: auto; }
+#panelPins button { flex: none; }
+#sidebarStrip button { width: 30px; height: 30px; border-radius: 8px; -webkit-app-region: no-drag; }
+#sidebarStrip #quickOpen { margin-top: auto; flex: none; }
+#sidebarStrip svg, #panelToolbar svg { width: 14px; height: 14px; fill: currentColor; }
+#panelPins button[aria-pressed="true"] { color: var(--accent); background: var(--hover); }
+:root[data-surface="panelbar"] #panelToolbar { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px; border-bottom: 1px solid var(--line); color: var(--muted); font: 11px var(--mono); }
+#panelName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+#panelWidth { width: 100px; accent-color: var(--accent); }
+#quickSettings { position: fixed; top: calc(var(--bar-h) + 8px); left: 48px; width: 330px; max-width: calc(100vw - 70px); max-height: calc(100vh - var(--bar-h) - 24px); overflow-y: auto; box-sizing: border-box; padding: 12px; background: var(--menu); color: var(--fg); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 18px 48px rgba(0,0,0,.45); z-index: 10; font: 12px var(--sans); }
+:root.bar-bottom #quickSettings { top: auto; bottom: calc(var(--bar-h) + 8px); }
+#quickSettings button { border: 0; border-radius: 6px; background: var(--hover); color: var(--fg); padding: 6px 9px; font: inherit; cursor: pointer; }
+#quickSettings button:hover { color: var(--accent); }
+.quick-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+#quickTabs { padding-left: 24px; color: var(--muted); font: 11px var(--mono); }
+#quickTabs li { padding: 3px 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+#panelForm { display: grid; gap: 8px; padding: 12px 0; margin: 8px 0; border-block: 1px solid var(--line); }
+#panelForm label { display: grid; gap: 5px; }
+#panelForm input { min-width: 0; }
+#quickMessage:empty, #siteMessage:empty { display: none; }
+#quickSettings input { accent-color: var(--accent); }
+#quickSettings .site-row { padding-inline: 0; }
+#quickSettings .site-row select { width: 112px; }
+#quickSettings :focus-visible, #shieldMenu :focus-visible, #sidebarStrip :focus-visible, #panelToolbar :focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
