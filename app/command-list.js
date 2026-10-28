@@ -1,6 +1,7 @@
 // Shared names and help for the bar and the model's command index.
 'use strict';
 const DotCommands = Object.freeze([
+  { c: '/sidebar', d: 'Show or hide the sidebar', changes: true },
   {
     c: '/new',
     d: 'Open a new tab'

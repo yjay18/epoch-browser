@@ -193,6 +193,16 @@
     </div>
   </section>
 
+  <section id="s-sidebar" aria-labelledby="h-sidebar">
+    <h2 id="h-sidebar">Sidebar</h2>
+    <div class="body">
+      <label class="switch-row"><span>Show sidebar</span><input id="sidebarOn" type="checkbox" class="switch" role="switch"></label>
+      <ul id="sidebarPanels" class="rows" aria-label="Web panels"></ul>
+      <form id="sidebarAdd"><label>Name<input id="sidebarName" class="field" maxlength="40" required autocomplete="off"></label><label>URL<input id="sidebarUrl" class="field" type="url" maxlength="2048" placeholder="https://" required autocomplete="off"></label><button class="btn" type="submit">Add panel</button></form>
+      <p id="st-sidebar" class="status" role="status"></p>
+    </div>
+  </section>
+
   <section id="s-ai" aria-labelledby="h-ai">
     <h2 id="h-ai"><span class="n">10</span>AI</h2>
     <div class="body">

@@ -1,0 +1,131 @@
+// Owner UI for site settings, panel pins and resource controls. No web content enters this renderer.
+'use strict';
+const surface = new URLSearchParams(location.search).get('surface');
+if (surface === 'sidebar' || surface === 'panelbar') document.documentElement.dataset.surface = surface;
+const quick = $('#quickSettings');
+let sidebarState, resourceState, siteTarget, quickTimer, siteRequest = 0;
+const siteLabels = { camera: 'Camera', microphone: 'Microphone', geolocation: 'Location', notifications: 'Notifications', 'clipboard-read': 'Clipboard', midi: 'MIDI', 'display-capture': 'Screen sharing' };
+const pageTarget = () => { const t = active(); return t ? { tabId: t.id, url: t.url } : null; };
+const sameTarget = target => target && activeId === target.tabId && active()?.url === target.url;
+const siteMessage = r => { $('#siteMessage').textContent = r.ok ? '' : refusal(r); };
+async function siteEdit(patch) {
+  if (!sameTarget(siteTarget)) return closeShield();
+  const target = siteTarget;
+  const r = await call(dot.site.set(target, patch));
+  if (!sameTarget(target) || shieldMenu.hidden) return;
+  siteMessage(r);
+  if (r.ok) await loadSite();
+}
+async function loadSite() {
+  const target = pageTarget(), request = ++siteRequest;
+  siteTarget = target;
+  $('#siteClearConfirm').hidden = true;
+  $('#sitePermissions').replaceChildren();
+  $('#siteData').textContent = 'Site data…';
+  $('#siteSafe').textContent = '';
+  $('#siteAgent').disabled = true;
+  $('#siteClear').disabled = true;
+  if (!target) return;
+  const r = await call(dot.site.get(target));
+  if (request !== siteRequest || shieldMenu.hidden || !sameTarget(target)) return;
+  siteMessage(r);
+  if (!r.ok) return;
+  for (const [name, value] of Object.entries(r.permissions)) {
+    const label = el('label', 'site-row', siteLabels[name]), select = el('select');
+    select.setAttribute('aria-label', siteLabels[name]); select.dataset.permission = name;
+    for (const [v, text] of [['ask', 'Ask'], ['allow', 'Allow'], ['deny', 'Deny'], ...(value === 'once' ? [['once', 'Allow once']] : [])]) {
+      if (name === 'display-capture' && v === 'allow') continue;
+      const option = el('option', '', text); option.value = v; option.disabled = v === 'once'; select.append(option);
+    }
+    select.value = value; select.disabled = !r.permissionsEditable;
+    select.onchange = () => siteEdit({ op: 'permission', permission: name, value: select.value });
+    label.append(select); $('#sitePermissions').append(label);
+  }
+  $('#siteData').textContent = `${r.data.cookies} cookies · ${r.data.bytes == null ? 'Size unavailable' : '~' + (r.data.bytes / 1024).toFixed(1) + ' KB'}`;
+  $('#siteZoomReset').textContent = r.zoom + '%';
+  $('#siteAgent').value = r.agent.value; $('#siteAgent').disabled = r.agent.inheritedValue === 'never';
+  $('#siteAgent option[value="default"]').disabled = r.agent.inheritedValue !== 'default';
+  $('#siteAgent').title = r.agent.inherited.length ? 'Rule from ' + r.agent.inherited.join(', ') : '';
+  $('#siteClear').disabled = false;
+  $('#siteSafe').textContent = 'Safe Browsing · ' + (r.safeBrowsing.enabled ? r.safeBrowsing.warning ? 'Warning' : 'On' : 'Off');
+}
+$('#siteZoomOut').onclick = () => siteEdit({ op: 'zoom', value: 'out' });
+$('#siteZoomIn').onclick = () => siteEdit({ op: 'zoom', value: 'in' });
+$('#siteZoomReset').onclick = () => siteEdit({ op: 'zoom', value: 'reset' });
+$('#siteAgent').onchange = e => siteEdit({ op: 'agent', value: e.target.value });
+$('#siteAgentSettings').onclick = () => { closeShield(); openSettings('ai'); };
+$('#siteClear').onclick = () => { $('#siteClearConfirm').hidden = false; $('#siteClearYes').focus(); };
+$('#siteClearNo').onclick = () => { $('#siteClearConfirm').hidden = true; $('#siteClear').focus(); };
+$('#siteClearYes').onclick = async () => { $('#siteClearYes').disabled = true; await siteEdit({ op: 'clear', confirmed: true }); $('#siteClearYes').disabled = false; };
+
+function renderSidebar(s) {
+  sidebarState = s;
+  $('#panelPins').replaceChildren(...s.panels.map(p => {
+    const b = el('button', 'icon'); b.type = 'button'; b.title = p.name; b.setAttribute('aria-label', p.name); b.setAttribute('aria-pressed', String(p.id === s.active));
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), use = document.createElementNS(svg.namespaceURI, 'use');
+    use.setAttribute('href', '#g-panel'); svg.setAttribute('aria-hidden', 'true'); svg.append(use); b.append(svg);
+    b.onclick = () => call(dot.sidebar.open(p.id)); b.oncontextmenu = e => { e.preventDefault(); call(dot.sidebar.menu(p.id)); }; return b;
+  }));
+  $('#panelName').textContent = s.panels.find(p => p.id === s.active)?.name || '';
+  if (document.activeElement !== $('#panelWidth')) $('#panelWidth').value = s.width;
+}
+async function configure(key, value) {
+  const r = await call(dot.sidebar.configure(key, value));
+  $('#quickMessage').textContent = r.ok ? '' : refusal(r);
+  if (r.ok && !quick.hidden) await refreshQuick();
+  return r;
+}
+$('#panelAdd').onclick = () => call(dot.sidebar.quick());
+$('#quickOpen').onclick = () => call(dot.sidebar.quick());
+$('#panelClose').onclick = () => call(dot.sidebar.close());
+$('#panelWidth').onchange = () => configure('sidebar', { enabled: sidebarState.enabled, panels: sidebarState.panels, width: Number($('#panelWidth').value) });
+$('#panelForm').onsubmit = async e => {
+  e.preventDefault();
+  const state = await call(dot.sidebar.state());
+  if (!state.ok) return;
+  const p = { id: crypto.randomUUID().replaceAll('-', ''), name: $('#panelLabel').value.trim(), url: $('#panelUrl').value.trim() };
+  const r = await configure('sidebar', { enabled: true, panels: [...state.panels, p], width: state.width });
+  if (r.ok) { $('#panelForm').reset(); closeQuick(); await call(dot.sidebar.open(p.id)); }
+};
+function closeQuick() {
+  if (quick.hidden) return;
+  quick.hidden = true; clearInterval(quickTimer); syncOverlay();
+}
+async function refreshQuick() {
+  const r = await call(dot.limiter.status());
+  if (!r.ok || quick.hidden) return;
+  resourceState = r;
+  const t = active();
+  $('#quickBlock').checked = t?.blocking === true; $('#quickBlock').disabled = typeof t?.blocking !== 'boolean';
+  $('#quickBookmark').disabled = !t || t.isHome || !!t.internal || !!t.error;
+  $('#quickTeach').checked = r.teaching.recording; $('#quickAgent').checked = r.backgroundAgent.enabled;
+  if (!$('#quickSleep').querySelector(`option[value="${r.limiter.sleepMinutes}"]`)) { const o = el('option', '', r.limiter.sleepMinutes + ' minutes'); o.value = r.limiter.sleepMinutes; $('#quickSleep').append(o); }
+  $('#quickRam').value = r.limiter.ramGB; $('#quickSleep').value = r.limiter.sleepMinutes; $('#quickCpu').checked = r.limiter.cpu;
+  $('#quickMetrics').textContent = `${r.ramMB.toFixed(0)} MB RAM · ${r.cpu.toFixed(1)}% CPU`;
+  $('#quickTabs').replaceChildren(...r.top.map(t => el('li', '', `${t.title} · ${t.ramMB.toFixed(0)} MB${t.shared ? ' shared' : ''}${t.sleeping ? ' · sleeping' : ''}`)));
+}
+async function openQuick() {
+  if (surface || isRail || isSplit) return;
+  if (!quick.hidden) return closeQuick();
+  closeShield(); closeMenu(); closeSuggest(); closeList(); closePanel(); closeStartPanel(); closeProfileMenu(); closeTabSearch();
+  quick.hidden = false; syncOverlay(); $('#quickClose').focus();
+  await refreshQuick(); quickTimer = setInterval(refreshQuick, 2000);
+}
+$('#quickClose').onclick = closeQuick;
+$('#quickManage').onclick = () => { closeQuick(); openSettings('sidebar'); };
+$('#quickBlock').onchange = async () => { await toggleBlock(); refreshQuick(); };
+$('#quickBookmark').onclick = async () => { const t = active(); if (t) { const r = await call(dot.bookmarks.add(t.url, t.title)); $('#quickMessage').textContent = r.ok ? 'Bookmarked' : refusal(r); } };
+$('#quickTeach').onchange = e => configure('teaching', { recording: e.target.checked });
+$('#quickAgent').onchange = e => configure('backgroundAgent', { enabled: e.target.checked });
+for (const [id, key] of [['quickRam', 'ramGB'], ['quickSleep', 'sleepMinutes'], ['quickCpu', 'cpu']]) $( '#' + id).onchange = e => {
+  if (resourceState) configure('limiter', { ...resourceState.limiter, [key]: key === 'cpu' ? e.target.checked : Number(e.target.value) });
+};
+for (const [id, command] of [['quickReader', '/reader'], ['quickTranslate', '/translate']]) {
+  $('#' + id).hidden = !Object.hasOwn(BROWSER, command);
+  $('#' + id).onclick = () => { closeQuick(); run(command); };
+}
+dot.on('sidebar:update', renderSidebar);
+dot.on('sidebar:quick', openQuick);
+dot.on('tabs:update', () => { if (!quick.hidden) refreshQuick(); if (!sameTarget(siteTarget)) { ++siteRequest; $('#siteClearConfirm').hidden = true; if (!shieldMenu.hidden) loadSite(); } });
+call(dot.sidebar.state()).then(r => { if (r.ok) renderSidebar(r); });
+window.dotPhaseA = { loadSite, closeQuick, openQuick };

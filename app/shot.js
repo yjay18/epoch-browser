@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension and two autofill scenes (95 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill and seven Phase A scenes (102 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -188,7 +188,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   async function shoot(name, extra = [], { fullPage = false, on = null } = {}) {
     const PR = on ? on.profile : profile, TB = on ? on.tabs : tabs, SV = on ? on.shellView : shellView, WIN = on ? on.win : win;
     const windowRecord = require('./profiles').windowOf(PR), tr = require('./plugin-host').transitions.get(PR.id);
-    extra = [...new Set([...extra, ...(windowRecord.tabRail?.getVisible() ? [windowRecord.tabRail] : []), ...(tr ? [tr.view] : [])])];
+    extra = [...new Set([...extra, ...[windowRecord.sidebarView, windowRecord.tabRail, windowRecord.panelBar, ...windowRecord.panels?.values() || []].filter(v => v?.getVisible()), ...(tr ? [tr.view] : [])])];
     const tab = TB.viewOf(TB.activeId());
     if (!tab) throw new Error('no active tab');
     let [si, ti, ...xi] = await Promise.all([SV.webContents.capturePage(), tab.webContents.capturePage(), ...extra.map(v => v.webContents.capturePage())]);
@@ -672,7 +672,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       // the shield's menu over a page (the count is set as the blocker sets it: no tracker request leaves the machine)
       tabs.activate(web);
       for (let i = 0; i < 7; i++) tabsMod.noteBlocked(tabs.wcOf(web).id);
-      await until('the shield count', () => S(`document.getElementById('blocked').textContent === '⦸ 7'`));
+      await until('the shield count', () => S(`document.getElementById('blockedCount').textContent === '7'`));
       await S(`document.getElementById('blocked').click(); true`);
       await until('#shieldMenu', () => visible('#shieldMenu')); await overlay(true); await sleep(SETTLE_MS);
       await shoot(p + '65-shield-menu');
@@ -1182,6 +1182,56 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  /** Phase A: every new owner surface, plus sleeping tabs and the sidebar beside a rail and split. */
+  async function passA(p, web) {
+    const store = require('./settings-store').of(profile), saved = store.get('sidebar');
+    const look = require('./plugins').of(profile), oldLayout = { ...look.data.layout }, wr = require('./profiles').windowOf(profile);
+    const fitted = new Set(), made = [];
+    const fitView = async view => { if (!view || view.webContents.isDestroyed()) return; const wc = view.webContents; if (fitted.has(wc)) await unfit(wc); await fit(wc, view.getBounds()); fitted.add(wc); };
+    try {
+      tabs.activate(web); tabs.navigate(web, url); await loaded(web, url); await S(`document.activeElement?.blur(); closePanel(); closeShield(); true`);
+      await S(`document.querySelector('#blocked').click(); true`);
+      await until('site settings', () => S(`document.querySelectorAll('#sitePermissions select').length === 7 && !!document.querySelector('#siteSafe').textContent`));
+      await fitView(tabs.viewOf(web)); await sleep(SETTLE_MS); await shoot(p + '91-site-settings');
+      await S(`document.querySelector('#siteClear').click(); true`); await sleep(SETTLE_MS); await shoot(p + '92-site-clear');
+      await S(`closeShield(); document.activeElement?.blur(); true`);
+      store.set('sidebar', { enabled: true, width: 400, panels: [{ id: 'shotmessages', name: 'Messages', url: url + 'panel-a' }] }); layout();
+      await S(`dot.sidebar.open('shotmessages')`);
+      const pv = wr.panels.get('shotmessages');
+      await until('web panel', () => tabReady(pv.webContents, url + 'panel-a'));
+      for (const v of [wr.sidebarView, wr.panelBar]) await until('panel chrome', () => v.webContents.executeJavaScript(`typeof dotPhaseA === 'object'`));
+      for (const v of [wr.sidebarView, wr.panelBar, pv, tabs.viewOf(web)]) await fitView(v);
+      await sleep(SETTLE_MS); await shoot(p + '93-web-panel');
+      await S(`dot.sidebar.quick()`);
+      await until('quick metrics', () => S(`!document.querySelector('#quickSettings').hidden && /MB RAM/.test(document.querySelector('#quickMetrics').textContent)`));
+      await sleep(SETTLE_MS); await shoot(p + '94-quick-settings');
+      await S(`dotPhaseA.closeQuick(); dot.sidebar.close(); dot.settings.open('sidebar')`);
+      const sid = tabs.activeId(), sw = tabs.wcOf(sid); made.push(sid);
+      await until('sidebar settings', () => sw.executeJavaScript(`!!document.querySelector('#sidebarPanels li')`));
+      await fitView(tabs.viewOf(sid)); await sw.executeJavaScript(`document.getElementById('s-sidebar').scrollIntoView(); true`);
+      await sleep(SETTLE_MS); await shoot(p + '95-sidebar-settings');
+      tabs.activate(web);
+      const sleepyUrl = url + 'sleep-a', sleepy = tabs.create({ url: sleepyUrl }); made.push(sleepy);
+      await loaded(sleepy, sleepyUrl); tabs.activate(web);
+      if (!await tabs.discard(sleepy)) throw new Error('screenshot tab did not sleep');
+      await fitView(tabs.viewOf(web)); await sleep(SETTLE_MS); await shoot(p + '96-sleeping-tab');
+      look.configure({ layout: { position: 'top', verticalTabs: true, autoHide: false, compact: false } }); layout();
+      await S(`dot.sidebar.open('shotmessages')`);
+      tabs.split(web, sleepy); tabs.activate(web); layout();
+      await until('split wakes sleeping tab', () => tabReady(tabs.wcOf(sleepy), sleepyUrl));
+      await until('sidebar rail', () => wr.tabRail?.webContents.executeJavaScript(`document.documentElement.classList.contains('rail')`));
+      for (const v of [wr.sidebarView, wr.tabRail, wr.panelBar, pv, tabs.viewOf(web), tabs.viewOf(sleepy)]) await fitView(v);
+      const splitter = wr.win.contentView.children.find(v => tabs.isSplitter(v.webContents)); if (splitter) await fitView(splitter);
+      await sleep(SETTLE_MS); await shoot(p + '97-sidebar-rail-split', [tabs.viewOf(sleepy), ...(splitter ? [splitter] : [])]);
+      tabs.unsplit(web);
+    } finally {
+      await S(`dotPhaseA.closeQuick(); closeShield(); dot.sidebar.close(); true`);
+      for (const wc of fitted) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});
+      for (const id of made) if (tabs.has(id) && id !== web) tabs.close(id);
+      store.set('sidebar', saved); look.configure({ layout: oldLayout }); layout(); tabs.activate(web);
+    }
+  }
+
   const server = http.createServer((req, res) => {
     if (req.url.startsWith('/v1/forecast')) { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ current: { temperature_2m: 11.6, weather_code: 3, is_day: 0, wind_speed_10m: 14 } })); } // pass 5f: an Open-Meteo stand-in
     if(req.url==='/widget-art.svg'){res.setHeader('content-type','image/svg+xml');res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 90"><defs><pattern id="d" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.5" fill="%23ff6a2b"/></pattern></defs><rect width="240" height="90" fill="url(%23d)"/></svg>'.replaceAll('%23','#'));return;}
@@ -1292,7 +1342,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web); await passA(p, web); }
       tabs.close(web);
     }
     return { scale, files };

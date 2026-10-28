@@ -1162,7 +1162,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
   const P = profileOr(profile);
   return exclusive(goal.length < 80 && SINGLE_CLICK.test(goal), P, async sel => {
     const gm = ghostApi(P);
-    const inGhost = !!gm && inTab !== true && (background === true || BACKGROUND.test(goal)) && !USE_TAB.test(goal);
+    const inGhost = require('./settings-store').of(P).get('backgroundAgent')?.enabled !== false && !!gm && inTab !== true && (background === true || BACKGROUND.test(goal)) && !USE_TAB.test(goal);
     if (page && page.tabId == null && Number.isInteger(tabId)) page.tabId = tabId;
     const front = frontTabs(P, page ? page.tabId : null);
     if (!inGhost && !page && !lab && !tabsOf(P)) return { ok: false, error: 'no-tab', message: 'no tab to act in' };
@@ -1352,7 +1352,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
 function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState }) {
   const own = new AbortController();
   signal = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
-  const guard = guardFor(signal), env = { profile, page: null, ghosts: [], background: background === true || BACKGROUND.test(goal) }, jump = { url: '' };
+  const guard = guardFor(signal), env = { profile, page: null, ghosts: [], background: require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled !== false && (background === true || BACKGROUND.test(goal)) }, jump = { url: '' };
   let initialized = false, startingPage = null, startURL = '', space, tabManager, tabEdits;
   const editPages = [];
   const ownerAsked = name => {
@@ -1574,7 +1574,8 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     if (loaded === null) return DECLINED;
     return { ok: true, tab: g.isGhost ? env.ghosts.length : (env.front ? env.front.opened.indexOf(g) + 1 : 1), ...(g.isGhost ? { background: true } : {}), url: loaded };
   }
-  if (name === 'use_background') { // the agent asks first; ghosts only after the owner's Yes (pass 6)
+  if (name === 'use_background') {
+    if (require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled === false) throw new Error('Background agent is off'); // the agent asks first; ghosts only after the owner's Yes (pass 6)
     if (env.background) return 'already working in background tabs: new_tab opens one';
     if (!env.askBackground) throw new Error('background tabs are not available here; keep working in the visible tab');
     if (env.backgroundAsked) return 'the owner already said no: keep working in the visible tab';

@@ -18,6 +18,10 @@ const DEFAULTS = Object.freeze({
   ghost: { cap: 4, session: 'space' },                          // cap: ghost tabs per task for Dot's own agents; session: space|isolated
   vault: { enabled: true, onepassword: false },                 // enabled: offer to save logins; onepassword: ask the op CLI
   bookmarks: { bar: false },                                    // show the bookmarks bar under the shell bar
+  sidebar: { enabled: false, panels: [], width: 400 },
+  limiter: { ramGB: 0, sleepMinutes: 0, cpu: false },
+  teaching: { recording: false },
+  backgroundAgent: { enabled: true },
   agentSites: { neverOpen: [], alwaysAsk: [] },                  // per-profile navigation policy, including subdomains
   agent: { steps: 100, checkIn: 30 },                           // pass 4.6: /do's step cap (model calls; pauses, never ends) and check-in every N (0 = off)
   weather: { show: true, city: '', lat: null, lon: null, units: '' }, // 24: city '' = the time zone's city; units '' = the locale's (c|f)
@@ -127,6 +131,25 @@ const VALIDATE = {
   },
   pip(v) { v = withDefaults('pip', v); return { auto: bool(v.auto, 'auto') }; },
   spellcheck(v) { v = withDefaults('spellcheck', v); return { enabled: bool(v.enabled, 'enabled') }; },
+  sidebar(v) {
+    v = withDefaults('sidebar', v);
+    if (!Array.isArray(v.panels) || v.panels.length > 20) bad('at most 20 panels');
+    const ids = new Set();
+    const panels = v.panels.map(p => {
+      obj(p);
+      const id = text(p.id, 32, 'panel id'), name = text(p.name, 40, 'panel name'), u = parseUrl(text(p.url, 2048, 'panel URL'));
+      if (!/^[a-z0-9]{1,32}$/.test(id) || ids.has(id) || !name || !['https:', 'http:'].includes(u.protocol) || u.username || u.password) bad('invalid panel');
+      ids.add(id);
+      return { id, name, url: u.href };
+    });
+    return { enabled: bool(v.enabled, 'enabled'), panels, width: int(v.width, 280, 700, 'panel width') };
+  },
+  limiter(v) {
+    v = withDefaults('limiter', v);
+    return { ramGB: oneOf(v.ramGB, [0, 2, 4, 6, 8], 'RAM limit'), sleepMinutes: int(v.sleepMinutes, 0, 1440, 'sleep minutes'), cpu: bool(v.cpu, 'CPU limiter') };
+  },
+  teaching(v) { v = withDefaults('teaching', v); return { recording: bool(v.recording, 'recording') }; },
+  backgroundAgent(v) { v = withDefaults('backgroundAgent', v); return { enabled: bool(v.enabled, 'enabled') }; },
   agentSites(v) {
     v = withDefaults('agentSites', v);
     const sites = list => {

@@ -1,0 +1,173 @@
+// Phase A self-checks: temporary profiles, fake views and fake process priorities only. Never starts Electron.
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { EventEmitter } = require('node:events');
+const profiles = require('../profiles'), settings = require('../settings-store'), tabs = require('../tabs');
+const permissions = require('../permissions'), privacy = require('../privacy'), shield = require('../site-shield');
+const sidebar = require('../sidebar'), limiter = require('../limiter');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-phase-a-'));
+let sequence = 1000, all = [], hooks = 0, nativeSheets = 0;
+class Contents extends EventEmitter {
+  constructor(prefs = {}) {
+    super(); this.id = ++sequence; this.prefs = prefs; this.session = prefs.session; this.url = ''; this.title = ''; this.dead = false; this.background = false; this.fps = 60; this.pid = this.id; this.mainFrame = {};
+    this.entries = []; this.index = -1;
+    this.navigationHistory = { canGoBack: () => this.index > 0, canGoForward: () => this.index + 1 < this.entries.length,
+      getAllEntries: () => this.entries, getActiveIndex: () => this.index,
+      restore: async h => { this.entries = h.entries; this.index = h.index; this.url = h.entries[h.index].url; } };
+    all.push(this);
+  }
+  getURL() { return this.url; } getTitle() { return this.title; } isDestroyed() { return this.dead; } isLoading() { return false; }
+  getZoomFactor() { return 1; } setZoomFactor() {} setWindowOpenHandler(fn) { this.popup = fn; } setAudioMuted() {} isAudioMuted() { return false; }
+  getOSProcessId() { return this.pid; } getBackgroundThrottling() { return this.background; } setBackgroundThrottling(v) { this.background = v; }
+  isOffscreen() { return true; } getFrameRate() { return this.fps; } setFrameRate(v) { this.fps = v; }
+  focus() {} send() {} stop() {} reload() { this.reloaded = true; }
+  async loadURL(url) { this.url = url; this.entries.push({ url, title: this.title }); this.index = this.entries.length - 1; }
+  async loadFile() {}
+  close(opts) {
+    if (opts?.waitForBeforeUnload && this.hang) return;
+    if (opts?.waitForBeforeUnload && this.dirty) { this.emit('will-prevent-unload', { preventDefault() { throw new Error('must not override veto'); } }); return; }
+    this.dead = true; this.emit('destroyed');
+  }
+}
+class View {
+  constructor(o = {}) { this.webContents = new Contents(o.webPreferences); this.visible = false; this.bounds = {}; }
+  setVisible(v) { this.visible = v; } getVisible() { return this.visible; } setBounds(b) { this.bounds = b; } getBounds() { return this.bounds; } setBackgroundColor() {}
+}
+const sessions = new Map();
+const electron = { WebContentsView: View, session: { fromPartition: name => {
+  if (!sessions.has(name)) sessions.set(name, { partition: name }); return sessions.get(name);
+} }, dialog: { showMessageBoxSync: () => { nativeSheets++; throw new Error('unexpected native dialog'); } }, webContents: { getAllWebContents: () => all.filter(w => !w.dead) } };
+require.cache[require.resolve('electron')] = { exports: electron };
+function windowRecord(P) {
+  const win = { getContentSize: () => [1280, 800], contentView: { addChildView() {}, removeChildView() {} } };
+  const m = tabs.createManager({ profile: P, win, barHeight: 81, viewPrefs: {}, spaces: { ids: () => ['home'], list: () => [{ id: 'home', name: 'Home' }], has: s => s === 'home', defaultId: () => 'home', sessionFor: () => ({}) }, raiseShell() {}, onChange() {}, onActive() {}, onSlash() {}, onWebContents: () => { hooks++; return () => hooks--; } });
+  return { profile: P, win, tabs: m, shellView: new View(), phasePrefs: {} };
+}
+(async () => {
+  try {
+    profiles.register({ isTest: true, userData: dir, root: dir, handle() {} }); await profiles.init(dir);
+    const A = profiles.fallback(), B = { id: 'other', dir: path.join(dir, 'other') }; fs.mkdirSync(B.dir);
+    const sa = settings.of(A), sb = settings.of(B);
+    assert.deepEqual(sa.get('limiter'), { ramGB: 0, sleepMinutes: 0, cpu: false }); assert.equal(sa.get('sidebar').enabled, false);
+    for (const [key, value] of [['limiter', { ramGB: 1, sleepMinutes: 0, cpu: false }], ['limiter', { ramGB: 2, sleepMinutes: -1, cpu: true }], ['teaching', { recording: 1 }], ['backgroundAgent', { enabled: 'true' }],
+      ...['file:///private/tmp/x', 'javascript:alert(1)', 'https://user:pass@example.test'].map(url => ['sidebar', { enabled: true, width: 400, panels: [{ id: 'a', name: 'A', url }] }])]) assert.equal(sa.set(key, value).ok, false);
+    assert.equal(sa.set('teaching', { recording: true }).ok, true); assert.equal(sb.get('teaching').recording, false);
+    assert.equal(settings.create({ userData: A.dir }).get('teaching').recording, true);
+    const Pi = profiles.ephemeral(A); settings.of(Pi).set('teaching', { recording: true });
+    assert.equal(settings.of(Pi).get('sidebar').enabled, false); assert.equal(fs.existsSync(Pi.dir), false, 'incognito settings never reach disk'); profiles.dropEphemeral(Pi);
+    const pa = permissions.of(A), pb = permissions.of(B);
+    assert.equal(permissions.setForSite(A, null, 'https://meet.test', 'camera', 'allow').ok, true);
+    assert.equal(pa.origins.get('https://meet.test').camera, 'allow'); assert.equal(pb.origins.size, 0);
+    assert.equal(permissions.setForSite(A, null, 'https://meet.test', 'display-capture', 'allow').ok, false);
+    assert.equal(permissions.setForSite(A, null, 'http://meet.test', 'camera', 'allow').ok, false);
+    permissions.setForSite(A, null, 'https://meet.test', 'camera', 'ask'); assert.equal(pa.origins.has('https://meet.test'), false);
+    const calls = []; await privacy.clearSite({ clearData: async p => calls.push(p) }, 'https://meet.test');
+    assert.deepEqual(calls[0].origins, ['https://meet.test']); assert.ok(calls[0].dataTypes.includes('cookies') && calls[0].dataTypes.includes('indexedDB'));
+    const wcUsage = { session: { cookies: { get: async () => [{ name: 'secret', value: 'never returned' }] } }, debugger: { isAttached: () => true } };
+    assert.deepEqual(await privacy.siteData(wcUsage, 'https://meet.test'), { cookies: 1, bytes: null });
+    let attached = false, detached = false; wcUsage.debugger = { isAttached: () => attached, attach: () => { attached = true; }, detach: () => { detached = true; attached = false; }, sendCommand: async () => ({ usage: 1024 }) };
+    const usage = await privacy.siteData(wcUsage, 'https://meet.test'); assert.equal(usage.bytes, 1044); assert.equal(detached, true); assert.ok(!JSON.stringify(usage).includes('secret'));
+    wcUsage.debugger = { isAttached: () => false, attach() { throw new Error('busy'); }, detach() { throw new Error('must not detach a foreign debugger'); } };
+    assert.equal((await privacy.siteData(wcUsage, 'https://meet.test')).bytes, null);
+    assert.deepEqual(shield.ruleFor({ neverOpen: ['test'], alwaysAsk: ['a.test'] }, 'a.test'), { value: 'never', inherited: ['test'], inheritedValue: 'never' });
+    const WA = windowRecord(A), m = WA.tabs;
+    const one = m.create({ url: 'https://one.test/' }), two = m.create({ url: 'https://two.test/' });
+    m.wcOf(one).title = 'One'; await m.wcOf(one).loadURL('https://one.test/next');
+    const first = m.wcOf(one), originalHooks = hooks;
+    assert.equal(await m.discard(two), false, 'active');
+    m.pin(one, true); assert.equal(await m.discard(one), false, 'pinned'); m.pin(one, false);
+    for (const name of ['video', 'pip']) { m.setMeta(one, { [name]: true }); assert.equal(await m.discard(one), false, name); m.setMeta(one, { [name]: false }); }
+    first.emit('media-started-playing'); first.emit('media-started-playing'); first.emit('media-paused'); assert.equal(await m.discard(one), false, 'another muted or PiP-disabled player is still running'); first.emit('media-paused');
+    first.dirty = true; assert.equal(await m.discard(one), false, 'real beforeunload veto'); assert.equal(nativeSheets, 0); assert.equal(first.dead, false); first.dirty = false;
+    assert.equal(await m.discard(one, () => false), false, 'late agent reservation');
+    assert.equal(await m.discard(one), true); assert.equal(first.dead, true); assert.equal(hooks, originalHooks);
+    const dormant = m.list().tabs.find(t => t.id === one); assert.equal(dormant.sleeping, true); assert.equal(dormant.title, 'One'); assert.equal(dormant.url, 'https://one.test/next');
+    assert.equal(m.savedHistoryOf(one).entries.length, 2); m.activate(one); await Promise.resolve();
+    assert.equal(m.wcOf(one).url, 'https://one.test/next'); assert.equal(m.wcOf(one).navigationHistory.canGoBack(), true); assert.ok(!m.list().tabs.find(t => t.id === one).sleeping);
+    const handlers = {}; shield.register({ handle: (ch, fn) => { handlers[ch] = fn; } });
+    const target = { tabId: one, url: m.wcOf(one).url };
+    const savedData = privacy.siteData; let releaseData; privacy.siteData = () => new Promise(resolve => { releaseData = resolve; });
+    const reading = handlers['site:get'](target, { profile: A }); m.activate(two); releaseData({ cookies: 0, bytes: 0 });
+    assert.equal((await reading).ok, false, 'site read is checked again after async data'); privacy.siteData = savedData; m.activate(one);
+    assert.ok(shield.target(A, target)); assert.equal(shield.target(B, target), null); assert.equal(shield.target(A, { ...target, url: 'https://other.test' }), null);
+    assert.equal((await handlers['site:set']({ ...target, op: 'clear' }, { profile: A })).ok, false, 'confirmation mandatory');
+    assert.equal((await handlers['site:set']({ ...target, op: 'agent', value: 'never' }, { profile: A })).ok, true);
+    assert.deepEqual(sa.get('agentSites').neverOpen, ['one.test']); assert.deepEqual(sb.get('agentSites').neverOpen, []);
+    sa.set('agentSites', { neverOpen: ['test'], alwaysAsk: [] });
+    assert.equal((await handlers['site:set']({ ...target, op: 'agent', value: 'default' }, { profile: A })).error, 'refused');
+    sa.set('agentSites', { neverOpen: [], alwaysAsk: ['test'] });
+    assert.equal((await handlers['site:set']({ ...target, op: 'agent', value: 'never' }, { profile: A })).ok, true, 'a child may strengthen the parent rule');
+    m.activate(two); assert.equal((await handlers['site:set']({ ...target, op: 'permission', permission: 'camera', value: 'allow' }, { profile: A })).ok, false, 'stale target');
+    assert.deepEqual(limiter.totals([{ memory: { workingSetSize: 2048 }, cpu: { percentCPUUsage: 2 } }, { memory: { workingSetSize: 1024 }, cpu: { percentCPUUsage: 3 } }]), { ramMB: 3, cpu: 5 });
+    const safe = { id: 1 };
+    assert.equal(limiter.eligible(safe, new Set()), true);
+    for (const flag of ['visible', 'pinned', 'split', 'audible', 'mediaPlaying', 'video', 'pip', 'ownerTyping', 'gated', 'lazy', 'sleeping', 'isHome', 'internal', 'loading']) assert.equal(limiter.eligible({ ...safe, [flag]: true }, new Set()), false, flag);
+    assert.equal(limiter.eligible(safe, new Set([1])), false);
+    // Session hooks, isolation and no incognito persistence. No tab or page adapter is created for a panel.
+    const spaces = require('../spaces'), originalPrepare = spaces.prepare;
+    spaces.prepare = (ses, id, P) => { ses.prepared = { id, P }; };
+    const panelSession = sidebar.sessionFor(A, 'inbox');
+    assert.equal(panelSession, sidebar.sessionFor(A, 'inbox')); assert.notEqual(panelSession, sidebar.sessionFor(B, 'inbox'));
+    assert.equal(panelSession.prepared.P, A); assert.match(panelSession.partition, /^persist:panel-/);
+    assert.throws(() => sidebar.sessionFor({ ...A, incognito: true }, 'inbox'), /incognito/);
+    spaces.prepare = originalPrepare;
+    sa.set('sidebar', { enabled: true, width: 400, panels: [{ id: 'inbox', name: 'Inbox', url: 'https://inbox.test/' }] });
+    const sbHooks = {}; sidebar.register({ root: dir, handle: (ch, fn) => { sbHooks[ch] = fn; }, layoutWindow() {} });
+    const look = require('../looks'), savedAttach = look.attach; look.attach = () => {};
+    assert.equal(sidebar.open(WA, 'inbox'), true);
+    const panel = WA.panels.get('inbox');
+    assert.equal(tabs.managerOf(panel.webContents), null); assert.equal(m.pageFor(panel.webContents.id), null);
+    assert.equal(panel.webContents.prefs.sandbox, true); assert.equal(panel.webContents.prefs.nodeIntegration, false);
+    assert.deepEqual(panel.webContents.popup({ url: 'https://popup.test' }), { action: 'deny' });
+    const placed = sidebar.layout(WA, { width: 1280, height: 800, top: 81, bottom: false, page: false, rail: 184, right: 0 });
+    assert.deepEqual(placed, { strip: 40, panel: 400 }); assert.equal(panel.getBounds().x, 224); assert.equal(panel.getBounds().width, 400);
+    sidebar.open(WA, 'inbox'); assert.equal(WA.panelId, null); sidebar.open(WA, 'inbox'); assert.equal(WA.panels.get('inbox'), panel);
+    assert.equal(sidebar.layout(WA, { width: 1280, height: 800, top: 81, bottom: true, page: true, rail: 184, right: 0 }).panel, 0);
+    assert.equal(panel.getVisible(), false);
+    sa.set('sidebar', { enabled: true, width: 400, panels: [] }); sidebar.sync(WA); assert.equal(panel.webContents.dead, true);
+    sidebar.dispose(WA); look.attach = savedAttach;
+    fs.mkdirSync(path.join(dir, 'Partitions', `panel-${A.id}-removed`), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'Partitions', 'panel-other-removed'), { recursive: true });
+    const forgotten = sidebar.forget(A);
+    assert.ok(forgotten.partitions.includes(`Partitions/panel-${A.id}-removed`));
+    assert.ok(!forgotten.partitions.includes('Partitions/panel-other-removed'));
+    assert.ok(forgotten.sessions.includes(panelSession));
+    // Priority changes never hit the real process table.
+    const oldGet = os.getPriority, oldSet = os.setPriority; const priorities = [];
+    os.getPriority = () => 0; os.setPriority = (pid, value) => priorities.push([pid, value]);
+    const app = new EventEmitter(); app.getAppMetrics = () => [];
+    limiter.register({ app, handle() {} });
+    sa.set('limiter', { ramGB: 0, sleepMinutes: 0, cpu: true }); limiter.throttle();
+    assert.equal(m.wcOf(one).fps, 5); assert.equal(m.wcOf(one).background, true);
+    const hiddenPid = m.wcOf(one).pid; assert.ok(priorities.some(([pid, value]) => pid === hiddenPid && value > 0));
+    m.activate(one); limiter.throttle(); assert.equal(m.wcOf(one).fps, 60); assert.equal(m.wcOf(one).background, false);
+    assert.ok(priorities.some(([pid, value]) => pid === hiddenPid && value === 0));
+    m.wcOf(one).pid = m.wcOf(two).pid; priorities.length = 0; limiter.throttle();
+    assert.ok(!priorities.some(([pid, value]) => pid === m.wcOf(one).pid && value > 0), 'shared foreground process');
+    sa.set('limiter', { ramGB: 0, sleepMinutes: 0, cpu: false });
+    // The budget stops after the first resampled total falls under it; LRU goes first.
+    m.wcOf(one).pid = m.wcOf(one).id;
+    const oldNow = Date.now; let now = oldNow(); Date.now = () => now;
+    now += 1000; const oldest = m.create({ url: 'https://oldest.test/', activate: false });
+    now += 1000; const newer = m.create({ url: 'https://newer.test/', activate: false });
+    let ram = 3072; app.getAppMetrics = () => [{ memory: { workingSetSize: ram * 1024 } }];
+    m.wcOf(oldest).once('destroyed', () => { ram = 1024; });
+    sa.set('limiter', { ramGB: 2, sleepMinutes: 0, cpu: false });
+    // Keep the existing second tab pinned so it cannot precede our fixture candidates.
+    m.pin(two, true); await limiter.tick();
+    assert.equal(m.resourceTabs().find(t => t.id === oldest).sleeping, true); assert.equal(m.resourceTabs().find(t => t.id === newer).sleeping, undefined);
+    sa.set('limiter', { ramGB: 0, sleepMinutes: 5, cpu: false }); now += 6 * 60000; await limiter.tick();
+    assert.equal(m.resourceTabs().find(t => t.id === newer).sleeping, true, 'idle sleep without memory pressure');
+    Date.now = oldNow;
+    app.emit('before-quit');
+    os.getPriority = oldGet; os.setPriority = oldSet;
+    m.dispose();
+    const ending = windowRecord(A).tabs, pendingId = ending.create({ url: 'https://pending.test/' }); ending.create({ url: 'https://front.test/' });
+    ending.wcOf(pendingId).hang = true; const pendingDiscard = ending.discard(pendingId), beforeDispose = sequence;
+    ending.dispose(); assert.equal(await pendingDiscard, false); assert.equal(sequence, beforeDispose, 'closing a window never recreates a discarded view');
+    console.log('phase A self-check ok · site trust, profile isolation, history-preserving sleep, unload veto and CPU restoration');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+})().catch(e => { console.error(e); process.exitCode = 1; });

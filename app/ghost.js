@@ -213,6 +213,7 @@ function thumbRound() {
 function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, profile } = {}) {
   const P = profile || fallbackP(), win = ctx && winOf(P);
   if (!win) throw codeErr('internal', 'no window yet');
+  if (ownerKind === 'agent' && require('./settings-store').of(P).get('backgroundAgent')?.enabled === false) throw codeErr('refused', 'Background agent is off');
   if (!KINDS.includes(ownerKind)) throw codeErr('bad-input', 'unknown owner kind');
   const who = clip(owner, 80) || ownerKind, p = prefs(P);
   const n = Number.isInteger(taskCount) ? taskCount : [...ghosts.values()].filter(g => same(g, P) && g.ownerKind === ownerKind && g.owner === who).length;
@@ -524,6 +525,9 @@ function unpeek() {
  */
 function register(c) {
   ctx = c;
+  require('./settings-store').onAnyChange((P, key, value) => {
+    if (key === 'backgroundAgent' && !value.enabled) for (const g of [...ghosts.values()]) if (same(g, P) && g.ownerKind === 'agent' && g.shownAs == null) close(g.id, 'stop', P);
+  });
   const idOf = p => (Number.isInteger(p.id) && p.id > 0 ? p.id : null);
   // every call acts on the sender's profile only: another profile's ghost id is "gone"
   c.handle('ghosts:list', (_p, { from, profile, W } = {}) => {

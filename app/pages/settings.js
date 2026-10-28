@@ -1283,7 +1283,27 @@ function wireSteps() {
   });
 }
 
-const RENDER = { safeBrowsing: renderSafe, search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi, pip: renderBrowsing, spellcheck: renderBrowsing,
+function renderSidebarSettings() {
+  const c = S.settings.sidebar, locked = S.me?.incognito === true;
+  $('sidebarOn').checked = c.enabled; $('sidebarOn').disabled = locked;
+  $('sidebarPanels').replaceChildren(...c.panels.map(p => {
+    const row = el('li', 'row'), name = el('span', '', p.name), remove = el('button', 'btn quiet', 'Remove');
+    name.title = p.url; remove.disabled = locked;
+    remove.onclick = () => save('sidebar', { ...S.settings.sidebar, panels: S.settings.sidebar.panels.filter(x => x.id !== p.id) }, 'sidebar', 'Panel removed');
+    row.append(name, remove); return row;
+  }));
+}
+function wireSidebarSettings() {
+  $('sidebarOn').onchange = e => save('sidebar', { ...S.settings.sidebar, enabled: e.target.checked }, 'sidebar', 'Saved');
+  $('sidebarAdd').onsubmit = async e => {
+    e.preventDefault();
+    const p = { id: crypto.randomUUID().replaceAll('-', ''), name: $('sidebarName').value.trim(), url: $('sidebarUrl').value.trim() };
+    const r = await save('sidebar', { ...S.settings.sidebar, panels: [...S.settings.sidebar.panels, p] }, 'sidebar', 'Panel added');
+    if (r.ok) $('sidebarAdd').reset();
+  };
+}
+
+const RENDER = { sidebar: renderSidebarSettings, safeBrowsing: renderSafe, search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi, pip: renderBrowsing, spellcheck: renderBrowsing,
   chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, agent: renderSteps, agentSites: renderAgentSites, weather: renderWeather };
 
 async function start() {
@@ -1300,6 +1320,7 @@ async function start() {
   if (r.profile && typeof r.profile.id === 'string') { S.me = { ...r.profile, current: true }; S.profiles = [S.me]; renderProfiles(); }
   S.spaces = normSpaces(r.spaces);
   wireSafe(); buildEngines(); wireProfiles(); wireStartPage(); wireWeather(); wireDownloads(); wireBrowsing(); wireAi(); wireAgentSites(); wireCaps(); wireSteps(); wirePlans(); wireSections(); wireWallet();
+  wireSidebarSettings();
   wireClear(); fillClearSpaces();
   $('blockOn').addEventListener('change', e => setBlocker({ enabled: e.target.checked }, e.target.checked ? '✓ blocking ads and trackers' : '✓ blocking is off'));
   $('listsUpdate').addEventListener('click', updateLists);

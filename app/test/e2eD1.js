@@ -217,16 +217,16 @@ module.exports = async h => {
         && await style('.keep') !== 'none', [await style('.ad-box'), await style('.sponsored'), await style('.from-include')]);
       check('list styles and url() selectors never reach the page (hiding rules only)', await style('.styled') !== 'none' && await style('.styled', 'backgroundImage') === 'none' && await style('#urlish') !== 'none'
         && !hits.some(x => x.host === 'evil.test'));
-      check('the shield shows the count on the page', !!await until(() => S(`/^⦸ \\d+$/.test(document.getElementById('blocked').textContent) && !document.getElementById('blocked').hidden`)));
+      check('the shield shows the count on the page', !!await until(() => S(`/^\\d+$/.test(document.getElementById('blockedCount').textContent) && !document.getElementById('blocked').hidden`)));
       await S(`document.getElementById('blocked').click(); true`);
       check('the shield opens its menu: the count, the site switch and when the lists were updated', !!await until(() => visible('#shieldMenu'))
         && await S(`/^\\d+ blocked on this page$/.test(document.getElementById('shieldCount').textContent) && document.getElementById('shieldSite').getAttribute('aria-checked') === 'false'`)
-        && !!await until(() => S(`document.getElementById('shieldWhen').textContent.startsWith('lists updated ')`)), await S(`document.getElementById('shieldMenu').textContent`));
+        && !!await until(() => S(`document.getElementById('shieldWhen').textContent.startsWith('Lists updated ')`)), await S(`document.getElementById('shieldMenu').textContent`));
       const before = hits.length;
       await S(`document.getElementById('shieldSite').click(); true`);
       check('Don\'t block on this site: the page reloads with everything let through', !!await until(() => settings.get('blocker').exceptions.includes('fixture.test')
         && hits.slice(before).some(x => x.path === '/t.js') && st(AD).blocking === false, 8000) && !await visible('#shieldMenu'), settings.get('blocker').exceptions);
-      check('and nothing is hidden there; the shield says off', !!await until(async () => await style('.ad-box') !== 'none', 6000) && !!await until(() => S(`document.getElementById('blocked').textContent === '⦸ off'`)));
+      check('and nothing is hidden there; the shield says off', !!await until(async () => await style('.ad-box') !== 'none', 6000) && !!await until(() => S(`document.getElementById('blockedCount').textContent === 'off'`)));
       await S(`document.getElementById('blocked').click(); true`); await until(() => visible('#shieldMenu'));
       await S(`document.getElementById('shieldSite').click(); true`);
       check('switching it back blocks again', !!await until(() => !settings.get('blocker').exceptions.includes('fixture.test') && st(AD).blocking === true && st(AD).blocked >= 4, 8000), st(AD));
