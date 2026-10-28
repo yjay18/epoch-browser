@@ -312,6 +312,10 @@ module.exports = async function pass45(h) {
     await S(`dot.takeover.pause()`); gateOpen();
     const t6 = await until(() => takeover.list(P).find(t => t.state === 'paused' && t.tabs.length));
     await S(`dot.takeover.handBack({ keepTab: true })`);
+    // Phase C (48.2): the cart shows a one-time-code field, so the next tool waits for the owner once; Resume goes on
+    const v6 = await until(() => takeover.list(P).find(t => t.why === 'verification'), 10000);
+    check('a visible one-time-code field holds the agent once as Needs you', !!v6 && v6.needs === 'Needs you', v6);
+    if (v6) await takeover.handBack(P, { taskId: v6.id, keepTab: true });
     const out6 = await run6;
     const k2 = reqs[2] && reqs[2].at(-1).content[0];
     check('keep this tab: the agent goes on in the visible tab, which outlives the task', out6.ok && !!k2 && !k2.is_error && /Your cart/.test(k2.content)

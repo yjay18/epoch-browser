@@ -145,6 +145,8 @@ async function passkeyWrapper(privateWindow) {
     kind = null; await wait; a.equal(gate, initialGate, 'agent navigation permissions return at resume'); a.equal(tk.state(), 'running'); a.equal(notices[0].closed, true);
     const pending = tk.handoff(page, 'verification check', async () => ({ kind: 'verification check' }));
     await takeover.handBack(P, { taskId: tk.id }); await pending; a.equal(tk.state(), 'running');
+    a.equal(await tk.handoff(page, 'verification check', async () => ({ kind: 'verification check' })), false, 'an encounter the owner resumed is not held again');
+    a.equal(tk.state(), 'running');
     const stopped = tk.handoff(page, 'one-time code', async () => null); tk.end(); await a.rejects(stopped, e => e.code === 'stopped');
     // An ungranted login(site) hands a visible sign-in form to the owner; a page without one is not held.
     let pw = true; const formGate = () => true;

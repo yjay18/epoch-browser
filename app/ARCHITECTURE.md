@@ -5788,7 +5788,8 @@ Phase C. This overrides the sign-in site matching and confirmation rules in 16.6
 - The ghost view and bar show Needs you and a Resume action. A 700 ms probe resumes on navigation, or when the detected
   element is gone/solved and the form can submit. Resume also releases the wait. If verification is still detected,
   the held browser action fails with “Verification still needs you”; it never clicks or types into the challenge.
-  An unchanged encounter does not send another notification just because Resume was pressed. Stop/profile-close
+  An encounter (page URL + kind) the owner resumed is not held again in that task, so the agent can go on or leave
+  instead of pausing at every tool; code fields stay refused to it. Stop/profile-close
   clears the poll and notification and rejects the held call. Automatic resume returns a surfaced ghost to background.
 - Verification waits deliberately take no before/after outline, See log or screenshot, and hand back no page data.
   No solver, bypass, challenge service or model-supplied code exists. A one-time-code notification accepts a text reply

@@ -217,11 +217,12 @@ function handoff(T, page, kind, probe) {
   if (T.verification) return checkpoint(T);
   const url = page.url();
   let host; try { host = new URL(url).host; } catch { return Promise.resolve(); }
+  if (T.verificationResumed === `${url} ${kind}`) return Promise.resolve(false); // the owner already resumed this one: never held twice
   T.state = 'paused'; T.mode = 'pause'; T.why = 'verification'; T.reason = kind; T.since = env.now();
   T.prep = Promise.resolve();
   let gate = null;
   try { gate = page.getGate?.(); page.setGate?.(null); } catch {}
-  const verification = { url, page, restore() { try { if (gate && page.getGate?.() == null) page.setGate?.(gate); } catch {} } };
+  const verification = { key: `${url} ${kind}`, url, page, restore() { try { if (gate && page.getGate?.() == null) page.setGate?.(gate); } catch {} } };
   T.verification = verification; emit(T.profile);
   const c = pctx(T.profile);
   let notice = null, polling = false;
@@ -242,7 +243,7 @@ function handoff(T, page, kind, probe) {
     polling = true;
     try {
       const r = await probe();
-      if (T.state === 'paused' && T.verification === verification && (page.url() !== url || (r && !r.kind && r.submittable))) { T.verificationNotice = null; await resume(T, { note: '', keepTab: false }); }
+      if (T.state === 'paused' && T.verification === verification && (page.url() !== url || (r && !r.kind && r.submittable))) { T.verificationNotice = null; await resume(T, { note: '', keepTab: false, auto: true }); }
     } catch {} finally { polling = false; }
   }, 700);
   T.verification.close = () => { clearInterval(timer); try { notice?.close(); } catch {} };
@@ -258,8 +259,9 @@ async function handBack(P, { taskId, ghostId, note, keepTab } = {}) {
   return { ok: true, tasks: list(P) };
 }
 
-function resume(T, { note, keepTab }) {
+function resume(T, { note, keepTab, auto = false }) {
   if (T.verification) {
+    if (!auto) T.verificationResumed = T.verification.key; // Resume with it still there: the agent may go on (or leave), not loop
     T.verification.close(); T.verification.restore(); T.verification = null;
     for (const [gid] of T.surfaced) { try { if (keepTab) env.ghostOf(T.profile).keep(gid); else env.ghostOf(T.profile).submerge(gid); } catch {} }
     const waiters = T.waiters.splice(0); reset(T);

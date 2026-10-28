@@ -51,7 +51,7 @@ async function check({ page, tk, profile, unattended = false }) {
     const result = await require('./autofill').fillCode({ page, profile, unattended, agent: true });
     if (result?.ok) return;
   }
-  await tk.handoff(page, r.kind, () => inspect(page));
+  if (await tk.handoff(page, r.kind, () => inspect(page)) === false) return; // already resumed by the owner; code fields stay refused
   if ((await inspect(page))?.kind) throw new Error('Verification still needs you');
 }
 /** An ungranted login(site): the owner gets the visible sign-in form first. true when they signed in themselves. */
