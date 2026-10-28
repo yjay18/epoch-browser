@@ -227,7 +227,11 @@ function reopen(P) {
   const closed = of(P).closed;
   while (closed.length) {
     const c = closed.pop();
-    if (c.batch) { const id = reopenBatch(m, c.batch, c.restored); if (id != null) return id; continue; }
+    if (c.batch) {
+      const id = reopenBatch(m, c.batch, c.restored);
+      if (id != null && c.batch.length === 1) m.activate(id); // one closed tab comes back in front, as before
+      if (id != null) return id; continue;
+    }
     const n = m.normalizeInput(c.url);
     if (n.ok) return m.create({ url: n.url, space: c.space });
   }

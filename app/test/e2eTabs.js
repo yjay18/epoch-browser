@@ -117,7 +117,8 @@ module.exports = async h => {
     check('the label sits before its tabs, expanded, in the group colour; its tabs carry the colour', await drawn() && lab.exp === 'true' && lab.role === 'button' && lab.gc === '#ff6a2b' && lab.band === '#ff6a2b', lab);
     const groupPaint = await T(`(() => { const label = document.querySelector('.glabel[data-group="${G1}"]'), tab = document.querySelector('.tab[data-id="${B}"]'), tint = getComputedStyle(tab, '::before'), band = getComputedStyle(tab, '::after'); return { fill: getComputedStyle(label).backgroundColor, ink: getComputedStyle(label).color, height: label.offsetHeight, tint: tint.backgroundColor, join: tint.left, band: band.height }; })()`);
     check('the space switcher uses a glyph and plain text, distinct from a group', await spaceSwitcher());
-    await T(`document.getElementById('space').focus(); true`); key(bar, 'Return');
+    await T(`document.getElementById('space').focus(); true`);
+    for (const type of ['keyDown', 'char', 'keyUp']) bar.sendInputEvent({ type, keyCode: type === 'char' ? '\r' : 'Return' }); // a real Enter: a button activates on its char
     check('the space switcher opens with the keyboard', !!await until(() => T(`document.getElementById('space').getAttribute('aria-expanded') === 'true'`)));
     key(bar, 'Escape');
     check('group labels are filled with dark readable ink; tabs share a tint and stronger joined band', groupPaint.fill === 'rgb(255, 106, 43)' && groupPaint.ink === 'rgb(9, 9, 10)' && groupPaint.height === 32 && groupPaint.tint !== 'rgba(0, 0, 0, 0)' && groupPaint.join === '-5px' && groupPaint.band === '3px', groupPaint);
