@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension and two autofill scenes (95 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension and two autofill scenes and nine Phase C scenes (104 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -834,6 +834,56 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  /** Phase C: owner grant, Settings/2FA, both Needs you views, shield, and the shared passkey/QR choices. */
+  async function passC(p, web) {
+    const vault = require('./vault'), v = vault.of(profile), takeover = require('./takeover');
+    const host = new URL(url).host, entries = [];
+    let tk, g, set;
+    vault._setTouchId(async () => true);
+    const card = async (name, req) => {
+      const done = prompt(req);
+      await until(name, () => visible('#prompt')); await sleep(SETTLE_MS);
+      await shoot(p + name); press('Escape'); await done; await gone('#prompt');
+    };
+    try {
+      tabs.activate(web);
+      await card('96-agent-signin-grant', { kind: 'login', origin: host, text: `Let the agent sign in to ${host} for you?`,
+        choices: [{ id: 'allow', label: 'Allow' }, { id: 'not-now', label: 'Not now' }], safe: 'not-now' });
+      entries.push(await v.save({ origin: url, username: 'ann@example.com', password: 'shot-only-password' }));
+      await v.allowAgent(host); await v.setTotp(entries[0].id, 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ');
+      set = tabs.openSettings(); const sw = tabs.wcOf(set);
+      await until('Phase C Passwords', () => !sw.isLoading() && sw.executeJavaScript(`document.querySelector('#agentGrants')?.textContent.includes(${JSON.stringify(host)})`));
+      await fit(sw, tabs.viewOf(set).getBounds());
+      await sw.executeJavaScript(`document.getElementById('s-vault').scrollIntoView();true`); await sleep(SETTLE_MS);
+      await shoot(p + '97-agent-signin-settings');
+      await sw.executeJavaScript(`[...document.querySelectorAll('#logins button')].find(b=>b.textContent==='Change 2FA').click();[...document.querySelectorAll('#logins button')].find(b=>b.textContent==='Show code').click();true`);
+      await until('the owner code', () => sw.executeJavaScript(`!![...document.querySelectorAll('#logins code')].find(e=>!e.hidden&&/^\\d{6}$/.test(e.textContent))`));
+      await sleep(SETTLE_MS); await shoot(p + '98-owner-totp');
+      await unfit(sw); tabs.close(set); set = null; tabs.activate(web);
+      await S(`openShield();true`);
+      await until('the shield grant', () => S(`!document.getElementById('shieldGrant').hidden`));
+      await sleep(SETTLE_MS); await shoot(p + '99-shield-signin'); await S('closeShield();true');
+      g = require('./ghost').of(profile).open({ owner: 'Dot agent', ownerKind: 'agent', taskCount: 0 });
+      await g.navigate(url); tk = takeover.task({ profile, owner: 'Dot agent', label: 'Sign in to your account', tabs: () => [g] });
+      const waiting = tk.handoff(g, 'one-time code', async () => ({ kind: 'one-time code', submittable: true }));
+      await until('Needs you bar', () => S(`document.getElementById('takeoverText').textContent.includes('Needs you')`).catch(() => S(`document.getElementById('takeover').textContent.includes('Needs you')`)));
+      await sleep(SETTLE_MS); await shoot(p + '100-needs-you-bar');
+      setGhosts(true); const gv = ghostView();
+      await until('Needs you ghost', () => !gv.webContents.isLoading() && gv.webContents.executeJavaScript(`document.querySelector('#list')?.textContent.includes('Needs you')`));
+      await fit(gv.webContents, gv.getBounds()); await sleep(SETTLE_MS); await shoot(p + '101-needs-you-ghost', [gv]);
+      await unfit(gv.webContents); setGhosts(false); await takeover.handBack(profile, { taskId: tk.id }); await waiting; tk.end(); tk = null; g.close(); g = null;
+      await card('102-passkey-account', { kind: 'login', origin: host, text: 'Choose a passkey', choices: [{ id: '0', label: 'ann@example.com' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' });
+      await card('103-add-qr-code', { kind: 'login', origin: host, text: 'Add this 2FA code to a login', choices: [{ id: 'ann', label: 'ann@example.com' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' });
+      const wc = tabs.wcOf(web);
+      await wc.executeJavaScript(`(() => { const note=document.createElement('div');note.id='shot-passkey-failure';note.setAttribute('role','status');note.textContent='Passkey unavailable. Use a password or a security key.';Object.assign(note.style,{position:'fixed',bottom:'20px',left:'20px',padding:'12px 16px',background:'#18181b',color:'#fafafa',font:'14px system-ui',zIndex:'2147483647',borderRadius:'8px'});document.documentElement.append(note);return true; })()`);
+      await sleep(SETTLE_MS); await shoot(p + '104-passkey-fallback');
+      await wc.executeJavaScript(`document.getElementById('shot-passkey-failure').remove();true`);
+    } finally {
+      tk?.end(); g?.close(); setGhosts(false); if (set) tabs.close(set);
+      for (const l of entries) await v.remove(l.id); vault._setTouchId(null); tabs.activate(web);
+    }
+  }
+
   /** Pass-6 scenes (front screen first), first size only: the chat's live step line with the bar's working line, the
    * owner taking the wheel by using the tab (Paused · you're driving, Hand back in chat and bar), the Take over menu, a
    * background task with Watch and its ghost card's live thumbnail, the agent asking "Work in background tabs?", and the
@@ -1292,7 +1342,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web); await passC(p, web); }
       tabs.close(web);
     }
     return { scale, files };

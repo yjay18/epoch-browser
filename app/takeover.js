@@ -67,6 +67,7 @@ function task({ profile, owner = '', ownerKind = 'agent', label = '', tabs = () 
     wantsPause: () => T.state === 'pausing' || T.state === 'paused',
     whenPauseWanted: () => (T.handle.wantsPause() || T.stopped ? Promise.resolve() : new Promise(r => T.wants.push(r))),
     request: reason => request(T, reason),
+    handoff: (page, kind, probe) => handoff(T, page, kind, probe),
     /** 'steps' | 'cap' while the task waits on its step-cap or spend-cap card (the panel says so); null when it goes on */
     waiting: why => { T.waiting = why === 'steps' || why === 'cap' ? why : null; emit(T.profile); },
     /** the live step line the chat and the bar show ("Opening youtube.com"); model or page words, shown as text only */
@@ -110,6 +111,7 @@ function pick(P, { taskId, ghostId } = {}, states) {
 }
 
 function wantPause(T, { mode = 'pause', why = 'owner', reason = '', focus = null, now = false, front } = {}) {
+  if (T.verification) return; // verification is never recorded, even if See is pressed while waiting
   if (T.state === 'pausing' || T.state === 'paused') { // already paused: only the mode changes (pause -> see records from now on)
     if (mode === 'see' && T.mode !== 'see') { T.mode = 'see'; if (T.state === 'paused') T.prep.then(() => { if (T.state === 'paused' && !T.see) startSee(T); }); }
     emit(T.profile);
@@ -209,6 +211,42 @@ function request(T, reason) {
   return checkpoint(T);
 }
 
+// Verification waits skip snapshots: no challenge response, code or screenshot enters a hand-back.
+function handoff(T, page, kind, probe) {
+  if (T.stopped || T.state === 'ended') return Promise.reject(stoppedErr());
+  if (T.verification) return checkpoint(T);
+  const url = page.url();
+  let host; try { host = new URL(url).host; } catch { return Promise.resolve(); }
+  T.state = 'paused'; T.mode = 'pause'; T.why = 'verification'; T.reason = kind; T.since = env.now();
+  T.prep = Promise.resolve();
+  let gate = null;
+  try { gate = page.getGate?.(); page.setGate?.(null); } catch {}
+  const verification = { url, page, restore() { try { if (gate && page.getGate?.() == null) page.setGate?.(gate); } catch {} } };
+  T.verification = verification; emit(T.profile);
+  const c = pctx(T.profile);
+  let notice = null, polling = false;
+  try {
+    const Notification = c?.Notification || (!c?.isTest && require('electron').Notification);
+    const key = `${url} ${kind}`;
+    if (Notification?.isSupported() && T.verificationNotice !== key) {
+      T.verificationNotice = key;
+      notice = new Notification({ title: `Dot needs you on ${host}: ${kind}`, body: 'Open Dot to continue', hasReply: false });
+      notice.on('click', () => { if (T.verification) { bringFront(T); const w = c?.win?.(); w?.show(); w?.focus(); } });
+      notice.show();
+    }
+  } catch {}
+  const timer = setInterval(async () => {
+    if (polling || T.verification !== verification) return;
+    polling = true;
+    try {
+      const r = await probe();
+      if (T.state === 'paused' && T.verification === verification && (page.url() !== url || (r && !r.kind && r.submittable))) { T.verificationNotice = null; await resume(T, { note: '', keepTab: false }); }
+    } catch {} finally { polling = false; }
+  }, 700);
+  T.verification.close = () => { clearInterval(timer); try { notice?.close(); } catch {} };
+  return checkpoint(T);
+}
+
 /** handBack(P, {taskId?, ghostId?, note?, keepTab?}): no id = every paused task of P. */
 async function handBack(P, { taskId, ghostId, note, keepTab } = {}) {
   const hit = pick(P, { taskId, ghostId }, ['pausing', 'paused']).filter(T => T.state === 'pausing' || T.state === 'paused');
@@ -219,6 +257,13 @@ async function handBack(P, { taskId, ghostId, note, keepTab } = {}) {
 }
 
 function resume(T, { note, keepTab }) {
+  if (T.verification) {
+    T.verification.close(); T.verification.restore(); T.verification = null;
+    for (const [gid] of T.surfaced) { try { if (keepTab) env.ghostOf(T.profile).keep(gid); else env.ghostOf(T.profile).submerge(gid); } catch {} }
+    const waiters = T.waiters.splice(0); reset(T);
+    for (const w of waiters) w.resolve(null);
+    emit(T.profile); return Promise.resolve();
+  }
   if (T.state === 'pausing') { reset(T); emit(T.profile); return Promise.resolve(); } // nothing froze yet: just go on
   if (T.resuming) return T.resuming;
   T.resuming = (async () => {
@@ -261,6 +306,7 @@ function reset(T) {
 
 /** Ends a task; a surfaced ghost stays a normal tab (the owner is using it), the See log is dropped. */
 function release(T) {
+  if (T.verification) { T.verification.close(); T.verification = null; }
   if (T.see) stopSee(T, true);
   if (T.card) { T.card.abort(); T.card = null; }
   for (const [gid] of T.surfaced) { try { env.ghostOf(T.profile).keep(gid); } catch {} }
@@ -351,7 +397,7 @@ function show(P, taskId) {
 function viewOf(T) {
   const pages = usedPages(T, true);
   return { id: T.id, owner: T.owner, ownerKind: T.ownerKind, state: T.state, mode: T.mode, why: T.why,
-    ...(T.reason ? { reason: T.reason } : {}), ...(T.why === 'request' ? { needs: needsText(T.reason) } : {}), label: T.label,
+    ...(T.reason ? { reason: T.reason } : {}), ...(T.why === 'verification' ? { needs: 'Needs you' } : {}), ...(T.why === 'request' ? { needs: needsText(T.reason) } : {}), label: T.label,
     tabs: [...new Set([...pages.filter(p => p.tabId != null).map(p => p.tabId), ...T.surfaced.values()])],
     ghosts: pages.filter(p => p.isGhost).map(p => p.id), surfaced: T.surfaced.size > 0, // a ghost is out as a visible tab
     ...(idle(T) ? { idle: true } : {}),
@@ -363,7 +409,7 @@ function viewOf(T) {
 function list(P) { return [...tasks.values()].filter(T => sameProfile(T, P) && T.state !== 'ended').map(viewOf); }
 /** For ghost.list(): which task drives a ghost, and is it paused. */
 function ghostInfo(ghostId) {
-  for (const T of tasks.values()) if (T.state !== 'ended' && usedPages(T, true).some(p => p.isGhost && p.id === ghostId)) return { task: T.id, paused: T.state === 'paused' };
+  for (const T of tasks.values()) if (T.state !== 'ended' && usedPages(T, true).some(p => p.isGhost && p.id === ghostId)) return { task: T.id, paused: T.state === 'paused', needsYou: T.why === 'verification' };
   return null;
 }
 

@@ -27,7 +27,7 @@ else if (location.protocol !== 'chrome-extension:') {
     // installs and removals anywhere in Dot, told by main (it checks this page again first): onInstalled / onUninstalled
     if (ok) listen = cb => { ipcRenderer.on('dot:store-event', (_e, d) => { try { cb(d); } catch {} }); };
   }
-  contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost, chromeFull: arg('dot-chrome-full'), scriptlets: sl || null, store, listen, noStore: storeOrigin && !store }] });
+  contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost, privateWindow: process.argv.includes('--dot-private'), chromeFull: arg('dot-chrome-full'), scriptlets: sl || null, store, listen, noStore: storeOrigin && !store }] });
 }
 
 /** Main world, once per frame. Overrides go through `kit` so they look native and never call what the page can patch. */
@@ -51,11 +51,39 @@ function inPage(opts) {
 
   // ---- the parts, in order. To add one: write `function part(kit, opts)` below, call it here, and pass its data in
   // opts (built from process.argv above, where streaming.pageArgs sets the arguments, or from the scriptlets IPC) ----
+  passkeys(kit);
   chromeBrands(kit, opts);
   if (opts.ghost) noDrm(kit);
   if (opts.scriptlets) scriptlets(kit, opts.scriptlets);
   if (typeof opts.store === 'function') webStore(kit, opts.store, opts.chromeFull, opts.listen);
   else if (opts.noStore) noStore(); // 34: Electron's own chrome.management on the store's origin (frames, ghosts, incognito) goes
+
+  function passkeys(kit) {
+    if (typeof navigator === 'undefined' || !navigator.credentials || typeof CredentialsContainer === 'undefined') return;
+    const proto = CredentialsContainer.prototype;
+    for (const op of ['create', 'get']) {
+      const original = proto[op];
+      kit.method(proto, op, { [op](options) {
+        if (opts.privateWindow && options?.publicKey) return kit.reject.call(kit.Promise, new kit.DOMException('Passkeys are unavailable in incognito. Use a password.', 'NotAllowedError'));
+        if (!options?.publicKey || options.mediation === 'conditional') return kit.apply(original, this, [options]);
+        const ctrl = new AbortController(), signal = options.signal;
+        const abort = () => ctrl.abort();
+        if (signal?.aborted) ctrl.abort(); else signal?.addEventListener('abort', abort, { once: true });
+        const timer = setTimeout(abort, Math.max(1000, Math.min(60000, Number(options.publicKey.timeout) || 60000)));
+        const result = kit.apply(original, this, [{ ...options, signal: ctrl.signal }]);
+        return kit.apply(kit.then, result, [value => { clearTimeout(timer); signal?.removeEventListener('abort', abort); return value; }, error => {
+          clearTimeout(timer); signal?.removeEventListener('abort', abort);
+          if (!signal?.aborted && ['NotAllowedError', 'NotSupportedError', 'AbortError'].includes(error?.name)) {
+            const note = document.createElement('div'); note.setAttribute('role', 'status');
+            note.textContent = 'Passkey unavailable. Use a password or a security key.';
+            Object.assign(note.style, { position: 'fixed', bottom: '20px', left: '20px', padding: '12px 16px', background: '#18181b', color: '#fafafa', font: '14px system-ui', zIndex: '2147483647', borderRadius: '8px' });
+            document.documentElement.append(note); setTimeout(() => note.remove(), 8000);
+          }
+          throw error;
+        }]);
+      } }[op]);
+    }
+  }
 
   /** navigator.userAgentData: Chromium's two brands become Chrome's three (streaming.brands), full versions Chrome Stable's. */
   function chromeBrands(kit, { chromeFull }) {

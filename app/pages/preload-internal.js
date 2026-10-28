@@ -121,7 +121,10 @@ if (page) {
     vault: {
       list: () => call('vault:list', {}),
       delete: id => call('vault:delete', { id }),
-      reveal: id => call('vault:reveal', { id })
+      reveal: id => call('vault:reveal', { id }),
+      grant: (site, revoke, away) => call('vault:grant', { site, revoke, away }),
+      totpSave: (id, value) => call('vault:totp-save', { id, value }),
+      totpView: id => call('vault:totp-view', { id })
     },
     // Addresses and cards (42): a card comes back as its last 4 digits and expiry only; a number goes in, never out
     wallet: {

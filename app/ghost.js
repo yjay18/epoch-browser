@@ -67,7 +67,7 @@ function list(P) {
   return [...ghosts.values()].filter(g => same(g, P)).map(g => {
     const t = taskOf(g.id);
     return { id: g.id, owner: g.owner, ownerKind: g.ownerKind, space: g.space, isolated: g.isolated, step: g.step, cost: g.cost, url: g.url, title: g.title,
-      task: t ? t.task : null, paused: !!(t && t.paused), ...(g.shownAs != null ? { shownAs: g.shownAs } : {}),
+      task: t ? t.task : null, ...(t?.needsYou ? { needsYou: true } : {}), paused: !!(t && t.paused), ...(g.shownAs != null ? { shownAs: g.shownAs } : {}),
       ...(g.planUsd > 0 ? { planUsd: g.planUsd } : {}), ...(g.free ? { free: true } : {}), ...(g.est ? { est: true } : {}) }; // pass 4.6: "· plan" / "free" / "≈" in the panel
   });
 }
@@ -91,7 +91,7 @@ function emitSoon() {
 function ghostTool(op, a) {
   const clean = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   const CARD = /card.?(num|no)|credit.?card|cvv|cvc|csc|\bexp(iry|iration)?\b|iban|routing|account.?number/i;
-  const SECRET = /pass(word|wd|code)|\bpin\b|ssn|social.?security|\botp\b|one.?time/i;
+  const SECRET = /pass(word|wd|code)|\bpin\b|ssn|social.?security|\b(?:otp|totp)\b|one.?time|verification.?code|\b2fa\b|\bmfa\b/i;
   const PAY = /\b(pay|pay now|payment|buy|buy now|purchase|checkout|check out|place (your )?order|complete (your )?(order|purchase)|confirm (and pay|order|purchase|payment)|subscribe|donate)\b/i;
   const acs = f => clean(f.autocomplete).toLowerCase().split(' ');
   const card = f => acs(f).some(t => t.startsWith('cc-')) || f.names.some(n => CARD.test(clean(n)));
@@ -225,13 +225,13 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
   // session hook (spaces.prepare): streaming's hints and ghost DRM policy, the blocker with Safe Browsing, downloads, permissions.
   const spaceSes = pick.isolated ? null : spaces.sessionFor(sp), ext = require('./extensions');
   const twin = spaceSes && ext.inSession(spaceSes) ? ext.ghostTwin(spaceSes, P, sp) : null;
-  const ses = pick.isolated ? require('./streaming').hook(lockDown(session.fromPartition(pick.partition), P)) : twin ? twin.ses : spaceSes;
+  const ses = pick.isolated ? require('./streaming').hook(lockDown(session.fromPartition(pick.partition), P), P?.incognito === true) : twin ? twin.ses : spaceSes;
   if (pick.isolated) require('./blocker').attachSession(ses, P);
   const hold = spaceSes && !twin ? ext.holdSession(spaceSes) : null;
   // No IPC; only the web sessions' page preload, in every frame, told by --dot-ghost to turn DRM off (30). Test modes
   // render offscreen so capturePage works without a window server.
   const view = new WebContentsView({ webPreferences: { ...(ctx.isTest ? { offscreen: true } : {}), session: ses, sandbox: true,
-    contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true, nodeIntegrationInSubFrames: true, additionalArguments: require('./streaming').pageArgs(true),
+    contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true, nodeIntegrationInSubFrames: true, additionalArguments: require('./streaming').pageArgs(true, P?.incognito === true),
     disableHtmlFullscreenWindowResize: true } }); // pass FS: a ghost's page in full screen never takes the window full screen
   const g = { id: ++seq, profile: P, owner: who, ownerKind, space: sp, isolated: pick.isolated, step: '', cost: 0, url: '', title: '',
     view, wc: view.webContents, ses, twin, hold, gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false };
@@ -294,6 +294,7 @@ function handleOf(g) {
     safety(since) { require('./safe-browsing').assertPage(wc, since); },
     /** fn(url) -> boolean decides every main-frame navigation and redirect; null removes it (as tabs.pageFor). While the
      * ghost is a visible tab (surfaced or kept) the tab's own guard holds it. */
+    getGate: () => g.gate,
     setGate(fn, expected) {
       if (expected && g.gate !== expected) return false;
       require('./safe-browsing').markAgent(wc, !!fn);

@@ -5732,3 +5732,156 @@ speed, renewal (including cached profile versions), shortened durations, ghost h
 E2E expectations cover the ghost overlay toggle/command/Escape/tab selection, existing Watch/Stop/Take over controls,
 window/profile/incognito isolation and bar spacing. Ghost screenshot scenes capture the hosted view. Electron e2e and
 screenshot verification run in integration.
+
+## 48. Trusted agent sign-in, handoffs and passkeys
+
+Phase C. This overrides the sign-in site matching and confirmation rules in 16.6, 39–40 where they differ.
+
+### 48.1 Owner grants and the exact site
+
+- `vault.siteKeyOf` now preserves `www.` and subdomains, with the normalized host and port as the key. It never folds
+  to a registrable domain. `www.example.com`, `example.com`, `accounts.example.com`, and a different port are distinct.
+  Existing login keys are re-derived from their saved origins on load; there is no grant migration or implicit grant.
+  Both Dot's agent and the optional 1Password lookup follow this key. `login(site)` must name this exact key.
+- After the owner's successful top-frame password-form submit, the shared login card offers
+  “Let the agent sign in to <host> for you?” with Allow / Not now. It follows Save when a login is new or changed;
+  a login already saved still gets its first grant offer. `autofill.onOwnerInput` accepts only main's native visible
+  mouse/key input, keeps recent input evidence in main (removed on capture/tab destruction) and marks capture world 1003. A page bridge's
+  `owner` property alone is insufficient. Dot's own fill invalidates native input evidence for that profile/site and clears its capture marker; active agent-driven tabs cannot
+  offer grants. Capture is excluded on payment pages, insecure non-loopback pages and incognito.
+- `trusted-signin.offer` atomically claims the first offer before showing it. Not now and revocation are remembered;
+  concurrent submits do not produce duplicate cards. Allow calls `vault.confirmOwner` (Touch ID) before writing.
+  Decisions live beside the logins inside that profile's encrypted `vault.bin` as `grants[site] =
+  {allowed, away, at}`. Deleting or moving the last login away from a host revokes its grant. Failed encryption never
+  updates the in-memory decision. Keychain-denial and damaged-file behavior remain the vault's existing behavior.
+- A granted login skips the once-per-site Yes in `agent.js` and `mcp-server.js`. With no usable grant, the task first
+  waits for the owner on a login form; after Resume, the existing once-per-site Yes still applies if Dot is to fill.
+  Denying that question remains final. Credentials are obtained and filled by main; tool results are constructed from
+  the saved username or a bounded failure reason, never from the credential object.
+- Every credential/code fill checks the actual document host and form action, including submit controls' `formaction`
+  overrides. A different host/port or insecure action refuses before filling. The entire page is checked for payment
+  controls. Visible same-origin frames are checked recursively; an unreadable visible frame refuses credential fill
+  because Dot cannot rule out payment fields. A grant is checked again immediately before dispatching a password or
+  code fill, so revocation during a lookup or multi-step login prevents the later fill.
+- `run` and `browserTools` accept main-owned `scheduled` / `unattended` options, never tool/page arguments. Those runs
+  may fill only when the exact-site grant also has `away:true`. Background tabs alone do not mean unattended.
+  “Also when I'm away” is off by default and changing it requires Touch ID in Settings. Phase E must pass these flags
+  at its trusted entry point. There is no scheduling implementation in Phase C.
+- Settings › Passwords lists grants, the away switch and Revoke. The existing site shield lists its current exact-site
+  grant and Revoke agent sign-in. Shell-only `signin:site/revoke` derive the URL from the sender profile's active tab;
+  page input supplies no host. `trusted-signin.forSite(profile,url)` / `revoke(profile,url)` are also available to
+  Phase A. No shell/page/tool channel creates a grant. Settings' `vault:grant` can only revoke an existing grant or
+  change its away flag after Touch ID. All `vault:` and `signin:` channels are disabled in incognito.
+
+### 48.2 Human verification
+
+- Before browser tools run, main probes for visible one-time-code fields, login forms without authorization and known
+  reCAPTCHA, hCaptcha, Cloudflare Turnstile/challenge and Arkose/FunCaptcha frames, scripts and markup. The probe returns
+  booleans and a fixed reason only. Response-token presence is used as a boolean, including textarea responses; tokens
+  and codes never enter a model result. An installed challenge script on a password page is treated conservatively.
+- `takeover.task().handoff(page, kind, probe)` pauses immediately as `why:'verification'`, with `needs:'Needs you'`.
+  The task's navigation gate is suspended while the owner drives and restored at Resume, without replacing a newer gate. It sends one macOS notification per pending encounter: “Dot needs you on <host>: verification check” or
+  “…: one-time code”. The notification's body click shows/focuses the profile window and activates the task's tab;
+  a ghost is surfaced through the same mechanism as Take over. Notification failure leaves the in-app controls usable.
+- The ghost view and bar show Needs you and a Resume action. A 700 ms probe resumes on navigation, or when the detected
+  element is gone/solved and the form can submit. Resume also releases the wait. If verification is still detected,
+  the held browser action fails with “Verification still needs you”; it never clicks or types into the challenge.
+  An unchanged encounter does not send another notification just because Resume was pressed. Stop/profile-close
+  clears the poll and notification and rejects the held call. Automatic resume returns a surfaced ghost to background.
+- Verification waits deliberately take no before/after outline, See log or screenshot, and hand back no page data.
+  No solver, bypass, challenge service or model-supplied code exists. Notification text replies are not implemented;
+  the owner enters a code on the site, or uses an explicitly saved TOTP on a granted exact site.
+- Detection covers the main document's known challenge embeds/markup, not arbitrary closed shadow DOM, unknown custom
+  challenges or an OTP hidden inside an unrelated cross-origin frame. Such frames cannot receive saved credentials.
+  As with the earlier save offer, failed-password and owner-sign-in detection are heuristics: a top-frame submit must
+  navigate/change the URL and not show the password form again. A pure XHR login with no URL change has no grant offer.
+
+### 48.3 Vault one-time codes
+
+- `totp.js` implements RFC 6238 with Node crypto (SHA-1/256/512, six/eight digits, validated periods and Base32 keys).
+  A secret or `otpauth://totp/...` URI is accepted; HOTP is refused. No new dependency. The validated configuration is
+  stored only on that login inside `vault.bin`; public login metadata exposes `hasTotp`, never the configuration.
+  Password updates retain the code configuration; moving a login to another site drops it.
+- Settings' Add/Change 2FA accepts the owner's setup key, and Save code asks Touch ID. An empty replacement removes
+  it. Show code calls settings-only `vault:totp-view`, asks Touch ID and clears the displayed code at expiry (at most
+  30 seconds), or when Settings hides. Setup inputs are password inputs and are cleared after use and on hide.
+- A page image's native right-click menu offers “Add to Dot as 2FA code”. `twofactor.js` captures only the clicked image
+  rectangle, decodes a QR with Chromium's `BarcodeDetector` in world 1003, validates a TOTP URI, asks the owner to pick
+  a login for that page's exact host, and calls Touch-ID-gated `setTotp`. It rechecks the page URL after asynchronous
+  work. Pixels/setup keys never go through agent tools. No image is fetched from a third-party decoding service.
+  If the build lacks BarcodeDetector, the crop cannot be decoded, or the QR isn't TOTP, a short notification directs
+  the owner to enter the setup key in Settings. Multiple-account pickers show usernames only.
+- The owner's editable-field menu offers “Fill Dot 2FA code”; an account pick plus Touch ID fills an OTP field on the
+  same secure exact site. Agent `login(site)` can fill a code-only step when granted, and the tool-boundary verification
+  check also fills a saved TOTP before handing off. Codes are generated after owner authentication, never returned
+  from a fill, and the field is marked `autocomplete=one-time-code` with concealed text for screenshots. Agent,
+  ghost and See classifiers include TOTP/verification/2FA/MFA names. Payment/action/incognito/away/revocation checks
+  also apply to codes. A split multi-input OTP or a nonstandard field may need manual entry. At a code-only boundary with several saved accounts, Dot hands off rather than guessing; `login(site, username)` can select the login explicitly. Clock synchronization
+  and the site's acceptance are outside Dot; a successful fill is not independent proof of a successful server session.
+
+### 48.4 Electron 45 / macOS passkeys and signing
+
+Research was checked against the pinned castLabs `45.0.0-alpha.14+wvcus` type declarations, Electron's matching
+[v45.0.0-alpha.14 implementation](https://github.com/electron/electron/tree/v45.0.0-alpha.14/shell/browser/webauthn),
+[the Electron API contract](https://www.electronjs.org/docs/latest/api/app#appconfigurewebauthnoptions-macos), and
+[Apple's browser entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.web-browser.public-key-credential).
+These are three distinct paths:
+
+| Path | What Dot enables | Requirements and limits |
+| --- | --- | --- |
+| Touch ID / Secure Enclave | `app.configureWebAuthn({touchID:{keychainAccessGroup,promptReason}})` when the running app has a matching signed access group | Device-bound credentials, not iCloud sync. Needs a Secure Enclave Mac and a signed `keychain-access-groups` entry such as `<TEAM_ID>.com.yuuv.dotbrowser.webauthn`. Electron scopes metadata by session/partition. No browser passkey entitlement is needed for this path. |
+| iCloud / system credential providers | `platformPasskeys:true` only when the running app carries Apple's approved browser passkey entitlement | Electron 45 uses `ASAuthorizationController`. Generic Electron apps can use associated-domain/AASA provisioning for their own sites without the browser entitlement; that does not give a general browser access to arbitrary sites. Dot deliberately leaves this path off without the browser entitlement. Cross-origin ceremonies, PRF and required largeBlob have additional Electron limits. |
+| Roaming security key | Chromium's native WebAuthn transport, with account selection handled by Dot | USB keys that can complete without PIN collection use the existing path. The pinned Electron client explicitly rejects PIN-required fallback because it has no PIN-entry UI. NFC availability depends on hardware/Chromium; arbitrary NFC readers and phone/hybrid pairing are not promised. Cross-device choices in Apple's system sheet depend on that provider and its signing capabilities. |
+
+`passkeys.js` reads only the running application's signed entitlements via `codesign`/`plutil` at production startup;
+there is no invented Team ID or user/page-controlled capability switch. It enables the matching local Touch ID group
+and, separately, the approved system-provider capability. An unsigned/unentitled build retains the security-key path.
+Session `select-webauthn-account` and `select-webauthn-authenticator` handlers use the shared owner card and settle the
+native callback on selection, cancellation, navigation or prompt failure. Discoverable credentials otherwise fail
+without an Electron account-selection listener, even if only one account matches.
+
+The web preload bounds explicit `navigator.credentials.create/get` public-key ceremonies to at most 60 seconds with
+an AbortController, honors the page's shorter timeout and cancellation, and preserves successful native results.
+Unavailable/cancelled/unsupported/expired explicit requests show “Passkey unavailable. Use a password or a security
+key.” Conditional/autofill requests keep native conditional behavior rather than displaying unsolicited errors.
+Incognito public-key requests are denied in the preload and by Permissions-Policy on its web responses (including
+inherited child contexts); native selection events also cancel for incognito, preventing persistent authenticator
+writes. No API grants WebUSB/WebHID permission just to make WebAuthn work.
+
+**What the owner must request from Apple.** The Account Holder of an **organization** Apple Developer account must
+submit the [macOS Browsers Passkeys request](https://developer.apple.com/contact/request/macos-browsers-passkeys/)
+for Dot's App ID `com.yuuv.dotbrowser`, requesting the managed Boolean capability
+`com.apple.developer.web-browser.public-key-credential = true`. Apple reviews whether Dot qualifies as a web browser:
+its Info.plist must declare HTTP and HTTPS URL schemes, it must offer URL/search/bookmark navigation at launch, and
+it must render the requested destinations as a browser. After approval, enable the managed capability for this App ID,
+generate/download the corresponding provisioning profile, embed it at `Contents/embedded.provisionprofile`, and sign
+the main app with the approved entitlement plus the matching application identifier and team. A plist entry alone
+cannot obtain Apple's approval. For local device-bound Touch ID, also sign with the chosen keychain access group;
+Dot discovers the signed group at launch. Declare the HTTP/HTTPS handlers as part of that approved distribution.
+No provisioning profile, entitlement, Apple request, signing identity, installed app or Keychain was changed here.
+
+The pinned implementation documents an important remaining integration check: its system-provider adapter constructs
+`clientDataJSON.origin` from the RP ID and uses associated-domain authorization. Apple's approved browser capability
+and real relying-party origin validation must be checked on the signed build before claiming broad iCloud support;
+this JavaScript integration cannot turn the associated-domain implementation into Chrome's privileged browser UI.
+The entitlement alone is not proof that every site's passkey works. The owner must verify the provider sheet,
+subdomain/RP-ID combinations, cancellation and cross-device/hardware paths on that signed build.
+
+### 48.5 Tests and integration handoff
+
+- `npm run check` includes `totp.js`, `passkeys.js` and `test/phaseC.js`. Checks use disposable folders, fake safeStorage,
+  fake Touch ID/Notification and isolated mock DOMs. They cover RFC vectors; exact host/port/profile matching; denial,
+  grant persistence, default-away, revocation and deletion; concurrent once-only offers; no secret metadata;
+  payment/action changes before fill; all four challenge families and response textareas; OTP concealment; native
+  account cancellation; passkey fallback/incognito rejection; and notification/click/auto-resume/Resume/stop lifecycle.
+  Agent self-checks retain the old once-per-site Yes checks and add granted/scheduled cases. Existing context-menu and
+  exact-site login fixtures are updated without removing payment or secret checks. The wallet encryption check compares the complete allowed stored card fields, so random IDs/timestamps containing the test CVV digits cannot cause a false failure.
+- `test/e2eC.js` is registered from `e2e.js`: hidden local fixtures exercise owner grant offering, granted tool login
+  with no Yes, exact-port/profile isolation, cross-action/payment refusal, TOTP fill, Needs you/automatic resume,
+  Settings and revocation. `test/e2e4.js` retains the no-grant Yes test, with the human handoff and exact-port site key.
+- Nine `shot.js` scenes cover the grant card, Passwords grants, owner TOTP controls, shield grant, Needs you bar and ghost,
+  passkey account picker, QR account picker, and unavailable-passkey message (the last is a visual fixture; actual
+  rejection behavior is checked by the preload self-check). The screenshot expectation is **104 PNGs**.
+- Electron, native notifications, signed passkeys, physical security keys, QR detection on the target Chromium build
+  and screenshots are for the integrator to run. Node checks cannot prove those runtime/hardware results. This phase
+  adds no npm dependencies and does not modify the node_modules symlink, protected root artwork or installed app.

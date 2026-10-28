@@ -1079,6 +1079,14 @@ function renderShield() {
 function openShield() {
   closeMenu(); closeSuggest(); closeList(); closeStartPanel(); closeProfileMenu(); closeTakeOverMenu(); closeTabSearch();
   shieldTab = activeId; renderShield();
+  $('#shieldGrant').hidden = $('#shieldRevoke').hidden = true;
+  const grantTab = shieldTab;
+  call(dot.signin.site()).then(r => {
+    if (shieldTab !== grantTab || shieldMenu.hidden) return;
+    const g = r.ok && r.grant;
+    $('#shieldGrant').hidden = $('#shieldRevoke').hidden = !g;
+    $('#shieldGrant').textContent = g ? `Agent sign-in · ${g.site}${g.away ? ' · also when away' : ''}` : '';
+  });
   shieldMenu.hidden = false; blockedBtn.setAttribute('aria-expanded', 'true'); syncOverlay();
   shieldSite.focus();
   call(dot.blocker.status()).then(r => {
@@ -1093,6 +1101,7 @@ function closeShield() {
   shieldMenu.hidden = true; blockedBtn.setAttribute('aria-expanded', 'false'); syncOverlay();
   if (had) blockedBtn.focus();
 }
+$('#shieldRevoke').onclick = async () => { const r = await call(dot.signin.revoke()); closeShield(); if (!r.ok) echo(errText(r)); };
 shieldSite.onclick = () => { closeShield(); toggleBlock(); };   // main reloads the page
 // A refusal's own words first: "no video to pop out here", "AI is off in this window"
 const refusal = r => r.message || errText(r);
@@ -1693,12 +1702,13 @@ function renderTakeover() {
   if (keepTabBtn.hidden) setKeep(false);
   // after "later" on a request card (or a pause from elsewhere) the agent's ghost is still hidden: one click brings it out
   showTabBtn.hidden = !paused.some(t => Array.isArray(t.ghosts) && t.ghosts.length && t.surfaced !== true);
-  handBackBtn.textContent = paused.some(t => t.why === 'cap') ? 'Hand back · raises the cap' : paused.some(t => t.why === 'steps') ? 'Hand back · +50 steps' : 'Hand back';
+  handBackBtn.textContent = paused.some(t => t.why === 'verification') ? 'Resume' : paused.some(t => t.why === 'cap') ? 'Hand back · raises the cap' : paused.some(t => t.why === 'steps') ? 'Hand back · +50 steps' : 'Hand back';
   if (!on || tkEcho) return;   // an echo holds the text until it times out
   const who = ownersOf(paused), req = paused.find(t => t.why === 'request' && typeof t.reason === 'string' && t.reason);
   const off = paused.some(t => t.surfaced === true);   // a ghost view never shows dialogs (made so while hidden)
   tkText.replaceChildren(...(paused.some(t => t.mode === 'see')
     ? ['Paused · ', el('b', null, who), ' sees what you do · never passwords']
+    : paused.some(t => t.why === 'verification') ? ['Needs you · ', el('b', null, paused.find(t => t.why === 'verification').reason)]
     : req ? ['Paused · ', el('b', null, String(req.owner || 'The agent').slice(0, 60)), ' ' + (typeof req.needs === 'string' ? req.needs : 'Needs you · ' + req.reason).slice(0, 220)]
       : ['Paused · you’re driving · ', el('b', null, who)]),
     ...(off ? [' · site alerts off here'] : []));

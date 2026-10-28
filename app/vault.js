@@ -20,7 +20,7 @@ let touchId = null;   // test hook (e2e): async reason -> boolean; never the rea
 const fail = (code, message) => Object.assign(new Error(message), { code });
 
 /**
- * The vault site key: the HOST (with its port, minus a leading "www.") of an origin, URL or bare host, lower-cased; ''
+ * The vault site key: the HOST (with its port, without domain folding) of an origin, URL or bare host, lower-cased; ''
  * if none. Deliberately not the registrable domain: alice.github.io and attacker.github.io (or localhost:3000 and
  * localhost:4000) are different sites to the vault, so a login is only ever filled where it was saved.
  */
@@ -31,7 +31,7 @@ function siteKeyOf(origin) {
   let u;
   try { u = new URL(href); } catch { return ''; }
   if ((u.protocol !== 'http:' && u.protocol !== 'https:') || !u.hostname) return '';
-  return u.host.toLowerCase().replace(/\.(?=:|$)/, '').replace(/^www\./, '');
+  return u.host.toLowerCase().replace(/\.(?=:|$)/, '');
 }
 
 /** A renderer/AI-safe view of a login: no password, ever. */
@@ -75,6 +75,7 @@ function create(c = {}) {
   const P = c.profile || null;
   const dir = c.userData || null;
   let logins = [];      // Login[], main memory only
+  let grants = {};      // exact site -> owner decision; encrypted with the logins
   let state = 'ok';     // 'locked': vault.bin exists but the Keychain would not decrypt it (no write may replace it; retried
                         // before each write) · 'reset': vault.bin was damaged and moved to vault.bin.bad this run
   let settle;
@@ -85,7 +86,7 @@ function create(c = {}) {
 
   /** Decrypt the vault, drop malformed entries. When the instance is made, not awaited. Never rejects. */
   async function load() {
-    logins = [];
+    logins = []; grants = {};
     try { if (dir) await read(); } finally { settle(); }
   }
   async function read(quiet) {
@@ -94,6 +95,12 @@ function create(c = {}) {
     const obj = r.state === 'ok' ? r.data : null;
     // site keys are re-derived from each saved origin (older vaults keyed whole registrable domains)
     logins = obj && obj.v === 1 && Array.isArray(obj.logins) ? obj.logins.filter(okLogin).slice(0, MAX_LOGINS).map(l => ({ ...l, site: siteKeyOf(l.origin) || l.site })) : [];
+    grants = {};
+    if (obj?.v === 1 && obj.grants && typeof obj.grants === 'object') {
+      for (const [site, g] of Object.entries(obj.grants).slice(0, MAX_LOGINS)) {
+        if (siteKeyOf(site) === site && g && Number.isFinite(g.at)) grants[site] = { allowed: g.allowed === true, away: g.away === true, at: g.at };
+      }
+    }
     if (r.state === 'locked' && !quiet) process.stderr.write('the login vault could not be read\n'); // Keychain denied: none shown, file kept
   }
   // Before any write: a vault the Keychain would not unlock is read again; still locked -> nothing is written over it.
@@ -103,12 +110,12 @@ function create(c = {}) {
   }
 
   // Writes the whole vault; an empty vault removes the file. No folder: memory only.
-  async function write(next) {
+  async function write(next, decisions = grants) {
     if (!dir) return;
     const file = path.join(dir, FILE);
-    if (!next.length) { fs.rmSync(file, { force: true }); return; }
+    if (!next.length && !Object.keys(decisions).length) { fs.rmSync(file, { force: true }); return; }
     if (!await safe().isAsyncEncryptionAvailable()) throw fail('no-keychain', 'the macOS Keychain is not available');
-    writePrivate(file, await safe().encryptStringAsync(JSON.stringify({ v: 1, logins: next })));
+    writePrivate(file, await safe().encryptStringAsync(JSON.stringify({ v: 1, logins: next, grants: decisions })));
   }
 
   /** Logins for an origin, URL or site (all of them when empty), newest first, password excluded. */
@@ -133,12 +140,14 @@ function create(c = {}) {
         if (keep && i >= 0) { existing++; continue; }
         if (item.id != null && i < 0) throw fail('not-found', 'that login is gone');
         if (i < 0 && next.length >= MAX_LOGINS) throw fail('refused', `the vault holds at most ${MAX_LOGINS} logins`);
-        const row = { id: i < 0 ? crypto.randomBytes(8).toString('hex') : next[i].id, ...l, at: Date.now() };
+        const row = { ...(i >= 0 && next[i].site === l.site && next[i].totp ? { totp: next[i].totp } : {}), id: i < 0 ? crypto.randomBytes(8).toString('hex') : next[i].id, ...l, at: Date.now() };
         if (i < 0) next.push(row); else next[i] = row;
         out.push(publicView(row));
       }
-      if (out.length) await write(next);
-      logins = next;
+      const decisions = { ...grants };
+      for (const site of Object.keys(decisions)) if (!next.some(l => l.site === site)) decisions[site] = { ...decisions[site], allowed: false, away: false };
+      if (out.length) await write(next, decisions);
+      logins = next; grants = decisions;
       return { out, skipped, existing };
     });
   }
@@ -157,8 +166,10 @@ function create(c = {}) {
       await unlocked();
       const next = logins.filter(l => l.id !== id);
       if (next.length === logins.length) return false;
-      await write(next);
-      logins = next;
+      const decisions = { ...grants };
+      for (const site of Object.keys(decisions)) if (!next.some(l => l.site === site)) decisions[site] = { ...decisions[site], allowed: false, away: false };
+      await write(next, decisions);
+      logins = next; grants = decisions;
       return true;
     });
   }
@@ -170,11 +181,41 @@ function create(c = {}) {
     return l ? l.password : null;
   }
 
+  function agentDecision(site) { const key = siteKeyOf(site), g = Object.hasOwn(grants, key) ? grants[key] : null; return g ? { site: siteKeyOf(site), ...g } : null; }
+  function agentGrants() { return Object.entries(grants).filter(([site, g]) => g.allowed && logins.some(l => l.site === site)).map(([site, g]) => ({ site, ...g })); }
+  function decision(site, allowed, away = false, once = false) {
+    return serial(async () => {
+      await unlocked();
+      const key = siteKeyOf(site);
+      if (P?.incognito || !key) throw fail('refused', 'agent sign-in is unavailable here');
+      if (once && Object.hasOwn(grants, key)) return null;
+      if (allowed && !logins.some(l => l.site === key)) throw fail('not-found', 'save a login first');
+      const next = { ...grants, [key]: { allowed: allowed === true, away: allowed === true && away === true, at: Date.now() } };
+      await write(logins, next); grants = next;
+      return agentDecision(key);
+    });
+  }
+  async function allowAgent(site, away = false) {
+    if (P?.incognito || !await confirmOwner(`let the agent sign in to ${siteKeyOf(site)}`)) throw fail('not-approved', 'Touch ID did not confirm');
+    return decision(site, true, away);
+  }
+  async function setTotp(id, value) {
+    const config = value ? require('./totp').parse(value) : null;
+    if (P?.incognito || !await confirmOwner('change a saved one-time code')) throw fail('not-approved', 'Touch ID did not confirm');
+    return serial(async () => {
+      await unlocked();
+      if (!logins.some(l => l.id === id)) throw fail('not-found', 'that login is gone');
+      const next = logins.map(l => l.id === id ? { ...l, totp: config } : l);
+      await write(next); logins = next; return true;
+    });
+  }
+  async function code(id) { await ready; const l = logins.find(l => l.id === id); return l?.totp ? require('./totp').current(l.totp) : null; }
+
   /** 'ok' | 'locked' | 'reset' (see `state`). */
   const status = () => state;
   /** Read the file again (tests; a Keychain that unlocked later is also picked up by the next write). */
   const reload = () => { ready = new Promise(resolve => { settle = resolve; }); queue = ready; return load().then(() => ready); };
-  const inst = { profile: P, get ready() { return ready; }, listFor, save, saveMany, remove, secret, status, reload,
+  const inst = { profile: P, get ready() { return ready; }, listFor, save, saveMany, remove, secret, status, reload, agentDecision, agentGrants, decision, allowAgent, setTotp, code,
     _find: id => logins.find(x => x.id === id), dispose() {} };
   load().then(() => { // told once, in that profile's window
     const pc = pctx(P);
@@ -223,7 +264,25 @@ function register(ctx) {
   ctx.handle('vault:list', async (_p, { profile } = {}) => {
     const v = of(profile);
     await v.ready;
-    return { ok: true, logins: v.listFor(), ...(v.status() !== 'ok' ? { [v.status()]: true } : {}) };
+    return { ok: true, logins: v.listFor().map(l => ({ ...l, hasTotp: !!v._find(l.id)?.totp })), grants: profile?.incognito ? [] : v.agentGrants(), ...(v.status() !== 'ok' ? { [v.status()]: true } : {}) };
+  }, 'settings');
+  ctx.handle('vault:grant', async ({ site, revoke, away }, { profile } = {}) => {
+    if (profile?.incognito || typeof site !== 'string') return BAD;
+    const v = of(profile); await v.ready;
+    if (!v.agentDecision(site)?.allowed) return { ok: false, error: 'not-found' };
+    if (revoke === true) await v.decision(site, false);
+    else { if (typeof away !== 'boolean') return BAD; await v.allowAgent(site, away); }
+    return { ok: true };
+  }, 'settings');
+  ctx.handle('vault:totp-save', async ({ id, value }, { profile } = {}) => {
+    if (profile?.incognito || !validId(id) || typeof value !== 'string') return BAD;
+    await of(profile).setTotp(id, value); return { ok: true };
+  }, 'settings');
+  ctx.handle('vault:totp-view', async ({ id }, { profile } = {}) => {
+    if (profile?.incognito || !validId(id)) return BAD;
+    if (!await confirmOwner('view a saved one-time code')) return { ok: false, error: 'not-approved' };
+    const code = await of(profile).code(id);
+    return code ? { ok: true, ...code } : { ok: false, error: 'not-found' };
   }, 'settings');
   ctx.handle('vault:delete', async ({ id }, { profile } = {}) => {
     if (!validId(id)) return BAD;
@@ -273,7 +332,7 @@ if (require.main === module) {
   require('electron');
   require.cache[require.resolve('electron')].exports = { safeStorage: fake, systemPreferences: { canPromptTouchID: () => { throw new Error('real Touch ID touched in a test'); } } };
 
-  assert.equal(siteKeyOf('https://www.example.com/login'), 'example.com');
+  assert.equal(siteKeyOf('https://www.example.com/login'), 'www.example.com');
   assert.equal(siteKeyOf('accounts.example.co.uk'), 'accounts.example.co.uk', 'a host, not a registrable domain');
   assert.notEqual(siteKeyOf('https://alice.github.io'), siteKeyOf('https://attacker.github.io'), 'shared hosting: one site per host');
   assert.equal(siteKeyOf('http://localhost:3000/login'), 'localhost:3000'); assert.equal(siteKeyOf('localhost:3000'), 'localhost:3000');
@@ -297,10 +356,10 @@ if (require.main === module) {
       const { save, saveMany, listFor, secret, remove, status } = V, load = () => V.reload();
       await V.ready;
       const PW = 'correct horse battery';
-      const r = await handlers['vault:save']({ origin: 'https://www.example.com/login?x=1', username: ' ann@example.com ', password: PW });
+      const r = await handlers['vault:save']({ origin: 'https://example.com/login?x=1', username: ' ann@example.com ', password: PW });
       assert.equal(r.ok, true);
       assert.deepEqual(Object.keys(r.login).sort(), ['at', 'id', 'origin', 'site', 'username']);
-      assert.equal(r.login.origin, 'https://www.example.com'); assert.equal(r.login.site, 'example.com'); assert.equal(r.login.username, 'ann@example.com');
+      assert.equal(r.login.origin, 'https://example.com'); assert.equal(r.login.site, 'example.com'); assert.equal(r.login.username, 'ann@example.com');
       // the file is encrypted, private, and holds no plaintext password
       const file = path.join(tmp, FILE);
       assert.ok(!fs.readFileSync(file, 'utf8').includes(PW)); assert.equal(fs.statSync(file).mode & 0o777, 0o600);

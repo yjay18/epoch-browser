@@ -323,6 +323,7 @@ async function runTool(conn, name, a, tk) {
   }
   const h = handleOf(conn, a.id);
   require('./agent').assertAgentSite(h.url(), conn.profile);
+  if (deps.autofill === require('./autofill')) await require('./trusted-signin').check({ page: h, tk, profile: conn.profile, authorized: conn.signIns.has(require('./vault').siteKeyOf(h.url())) });
   if (name === 'ghost_navigate') return text(await go(h, a.url, conn.profile));
   if (name === 'ghost_read') { h.report('read_page'); return text(await h.read()); }
   // click/type run ghost.js's in-page code, which refuses payment buttons, password and payment fields
@@ -350,14 +351,16 @@ async function runTool(conn, name, a, tk) {
     let host = '';
     try { host = new URL(h.url()).host; } catch {}
     if (!host) return toolError('open the sign-in page first');
-    if (!conn.signIns.has(host)) { // one approval for the agent is not every saved login: each site is asked once per connection
+    const auto = await require('./trusted-signin').granted(conn.profile, h.url());
+    if (!auto && !conn.signIns.has(host)) {
+      if (deps.autofill === require('./autofill')) await tk.handoff(h, 'verification check', () => require('./trusted-signin').loginWait(h)); // one approval for the agent is not every saved login: each site is asked once per connection
       const c = await pc(conn.profile).prompt({ kind: 'mcp', origin: conn.name, text: `wants to sign in to ${short(host, 120)} with your saved login (it never sees the password). Allow?`,
         choices: [{ id: 'allow', label: 'allow sign-in' }, { id: 'deny', label: 'deny' }], safe: 'deny' }, { signal: conn.ctrl.signal, timeoutMs: APPROVAL_MS });
       if (c !== 'allow' || conn.closed) return toolError(`the owner did not allow signing in to ${short(host, 120)}`);
       conn.signIns.add(host);
     }
     h.report(`login · ${short(site, 120)}`);
-    const r = await deps.autofill.login({ site, page: h, username: short(a.username, 256) || undefined, profile: conn.profile }); // that profile's vault only
+    const r = await deps.autofill.login({ site, page: h, username: short(a.username, 256) || undefined, profile: conn.profile, requireGrant: auto }); // that profile's vault only
     // only the username ever leaves: the password stays in main (autofill fills it into the page itself)
     if (r && r.ok === true) return text(`signed in as ${short(r.username, 200)}`);
     return toolError(short(r && r.message || 'sign-in failed', 300));

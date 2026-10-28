@@ -906,6 +906,7 @@ async function main() {
   try { await require(APP + '/test/e2eTabsFix.js')({ S, check, until, sleep, mainExports, invoke }); } catch (e) { check('tab pass review-fix checks ran to the end', false, e.stack); }
   // ======================= pass FS (ARCHITECTURE.md 28): a page's full screen and macOS full screen =======================
   try { await require(APP + '/test/e2eFS.js')({ S, check, until, sleep, tabs, W, loaded, P0, mainExports, visible }); } catch (e) { check('pass FS checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2eC.js')({ S, check, until, sleep, tabs, W, loaded, P0, PB }); } catch (e) { check('Phase C checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2ePermissions.js')({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainExports }); } catch (e) { check('agent permission checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eAsks.js')({ S, check, until, sleep, tabs, W, loaded, P0, mainExports }); } catch (e) { check('agent question regression checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eSafe.js')({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainExports }); } catch (e) { check('safe browsing checks ran to the end', false, e.stack); }
@@ -1002,13 +1003,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 95 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension and 2 autofill scenes at the first)
+  // --- screenshot mode: a separate run that must write 104 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension and 2 autofill scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 320000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 95 PNGs', shot.code === 0 && out && out.ok && out.files.length === 95 && pngs.length === 95
+    check('--shot exits 0 with 104 PNGs', shot.code === 0 && out && out.ok && out.files.length === 104 && pngs.length === 104
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);
