@@ -338,7 +338,8 @@ function createManager(o) {
     if (!url.startsWith(require('./safe-browsing').WARNING)) require('./safe-browsing').clearWarning(t.view.webContents);
     t.pending = url;
     t.lazy = false;
-    t.view.setBackgroundColor(isHomeUrl(url) || errorOf(url) || isInternalUrl(url) ? '#09090a' : '#ffffff'); // no white flash on our pages
+    // no white flash on our pages; a dashboard stays see-through so its background scene shows behind the cards
+    t.view.setBackgroundColor(t.internal === 'dashboard' ? '#00000000' : isHomeUrl(url) || errorOf(url) || isInternalUrl(url) ? '#09090a' : '#ffffff');
     const p = t.loading = t.view.webContents.loadURL(t.plugin && isHomeUrl(url) ? t.plugin.url : url);
     p.catch(() => {}); // ERR_ABORTED etc.; the tab state events still report what happened
     return p;

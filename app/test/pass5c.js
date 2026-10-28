@@ -506,7 +506,7 @@ async function worker(layer, code, files = []) {
         action: 'create_widget',
         input: { spec: { type: 'stat', title: 'Direct kit', recipe:{urls:['https://example.test/'],instructions:'Read rows',shape:'{value:number,label:string}'}, data: { value: 12, label: 'Rows' } } }
       });
-      check(r.ok && r.widget.data.value === 12 && approvals===1, 'dashboard skill adds kit data only after approving its unknown recipe URL');
+      check(r.ok && r.widget.data.value === 12 && approvals===0 && D.of(P).draftOf(D.of(P).find(r.widget.id).dashboard.id)?.urls.includes('https://example.test/'), 'dashboard skill adds kit data as a draft holding its unknown recipe URL, without a card');
       await reject(()=>direct.call('skill_call',{skill:'dashboards',action:'create_widget',input:{spec:{type:'stat',data:{value:999}}}}),/No data source/);
       await reject(()=>direct.call('skill_call',{skill:'dashboards',action:'create_widget',input:{spec:{type:'note',data:{text:'Invented content'},source:{kind:'owner'}}}}),/do not invent/);
       direct.state.goal='Move this widget to the top and make it wider';
@@ -535,9 +535,9 @@ async function worker(layer, code, files = []) {
       direct.state.goal='Rename this dashboard and change its background';
       await edit({name:'Connected desk',background:'none'});
       check(D.of(P).get(direct.state.dashboardId).name==='Connected desk'&&D.of(P).get(direct.state.dashboardId).background===null,'skill renames and changes background');
-      direct.state.goal='Remove the widget';await edit({widgetId:r.widget.id,remove:true});
-      check(!D.of(P).find(r.widget.id),'skill removes widget');D.of(P).undo();
-      check(!!D.of(P).find(r.widget.id),'Undo restores a skill removal');
+      D.of(P).accept(direct.state.dashboardId);direct.state.goal='Remove the widget';await edit({widgetId:r.widget.id,remove:true});
+      check(!D.of(P).find(r.widget.id),'skill removes widget');D.of(P).discard(direct.state.dashboardId);
+      check(!!D.of(P).find(r.widget.id),'Discard restores a skill removal');
       direct.state.goal='Create a dashboard from my findings';
       const d = await direct.call('skill_call', {
         skill: 'dashboards',

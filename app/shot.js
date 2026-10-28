@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
-// eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, seven pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension and two autofill scenes (94 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension and two autofill scenes (95 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -509,7 +509,12 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       looks.configure({theme:'dot-dark'});await B(`document.getElementById('changeChat').click();true`);
       await until('dashboard chat attachment',()=>dockView()?.getVisible()&&dockView().webContents.executeJavaScript(`document.getElementById('dashboardContext').textContent==='Dashboard · Daily rhythm'`));
       await fit(dockView().webContents,dockView().getBounds());await fit(wc,tabs.viewOf(tab).getBounds());await sleep(SETTLE_MS);await shoot(p+'40-dashboard-chat',[dockView()]);await unfit(dockView().webContents);setDock(false);await fit(wc,tabs.viewOf(tab).getBounds());
-      const watched=store.get(d.id).widgets.find(w=>w.watch);store.update(watched.id,w=>{w.watch.status='lost';w.grid.h=4;});await B(`load()`);await B(`document.querySelector('[data-type="watch"]').scrollIntoView({block:'center'});true`);await sleep(SETTLE_MS);await shoot(p+'42-watch-lost');await unfit(wc);
+      const watched=store.get(d.id).widgets.find(w=>w.watch);store.update(watched.id,w=>{w.watch.status='lost';w.grid.h=4;});await B(`load()`);await B(`document.querySelector('[data-type="watch"]').scrollIntoView({block:'center'});true`);await sleep(SETTLE_MS);await shoot(p+'42-watch-lost');
+      // 44: chat looks applied as a draft: dot lettering on every card, one green card, and the Accept / Discard bar
+      const stat=store.get(d.id).widgets.find(w=>w.type==='stat'),draft={urls:[],tainted:false};
+      store.edit(d.id,{style:{font:'dot'}},store.state.revision,{draft});store.edit(d.id,{widgetId:stat.id,style:{accent:'#6dff8b',color:'#6dff8b',border:'#6dff8b',size:'large'}},store.state.revision,{draft});store.ready();
+      await until('the draft bar',()=>B(`!document.getElementById('draftBar').hidden&&!!document.querySelector('.widget-card[data-font="dot"]')`));await B(`scrollTo(0,0);true`);await sleep(SETTLE_MS);await shoot(p+'90-dashboard-dotart');
+      store.discard(d.id);await B(`load()`);await unfit(wc);
       tabs.activate(web);const webWC=tabs.wcOf(web);await WS.pick(profile,'Keep an eye on this');await fit(webWC,tabs.viewOf(web).getBounds());const at=await webWC.executeJavaScript(`(()=>{const r=document.querySelector('h1').getBoundingClientRect();return{x:Math.round(r.x+20),y:Math.round(r.y+10)}})()`);webWC.sendInputEvent({type:'mouseMove',...at});await sleep(SETTLE_MS);await shoot(p+'41-watch-picker');WS.close(profile);await unfit(webWC);
       const offer=D.offer(profile,'compare my findings','A comparison of useful things. '.repeat(8));await S(`agentQ.textContent='Compare the findings';agentLog.replaceChildren();agentOut.replaceChildren(dashboardOfferCard(${JSON.stringify(offer)}));showPanel();true`);await sleep(SETTLE_MS);await shoot(p+'43-dashboard-offer');await S(`closePanel();true`);
       const set=tabs.openSettings(),setWC=tabs.wcOf(set);await until('widget settings',()=>!setWC.isLoading()&&setWC.executeJavaScript(`document.getElementById('scheduledWidgets').children.length>0`));await setWC.executeJavaScript(`document.getElementById('s-widgets').scrollIntoView();true`);await sleep(SETTLE_MS);await shoot(p+'44-widget-settings');tabs.close(set);

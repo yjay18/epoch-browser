@@ -683,7 +683,7 @@ function create(c = {}) {
       if (/^\/lab\s/i.test(text)) chat.lab = true;
       Object.assign(skills.state, {
         goal: text,
-        ownerMessage:text,model:sel.model,dashboardDeclined:false,
+        ownerMessage:text,model:sel.model,
         dashboardTainted:chat.messages.some(m=>m.wire?.length||m.refs?.some(r=>!r.url.startsWith('dot://dashboard/')))||!!dashboard?.widgets.some(w=>w.recipe||w.watch||w.computed),
         prompt:(req,options)=>pctx(prof)?.prompt(req,options),
         dashboardId:dashboard?.id,
@@ -956,7 +956,7 @@ function create(c = {}) {
                   )
                     throw new Error('ask to create a widget first');
                   if(!dashboard)throw new Error('attach a dashboard with Change with chat first');
-                  content = await require('./widget-service').generateWidget(prof, call.input.request,{dashboardId:dashboard?.id,authorize:w=>require('./skills').approveDashboard(skills.state,'Add '+require('./skills').widgetWords(w)+' to “'+dashboard.name+'”',[w])});
+                  content = await require('./widget-service').generateWidget(prof, call.input.request,{dashboardId:dashboard?.id,draftOf:w=>require('./skills').dashboardDraft(skills.state,[w])});
                   if (!content.ok) throw new Error(content.message || content.error);
                   Object.assign(content,await require('./dashboards').inspect(prof,dashboard.id,{model:sel.model}));skills.state.dashboardTainted=true;
                 } else
@@ -990,7 +990,7 @@ function create(c = {}) {
           const status = bad
             ? (t.name === 'create_widget' ? 'Widget unchanged: ' : 'Look unchanged: ') + results[0].content
             : t.name === 'create_widget'
-              ? 'Widget added to your dashboard.'
+              ? 'Widget added as a draft · Accept or Discard it on the dashboard.'
               : 'Look updated live · undo in Settings › Plugins.';
           reply.text += (reply.text ? '\n' : '') + status;
           lastTurnText = status;
@@ -1061,6 +1061,7 @@ function create(c = {}) {
     } finally {
       if (skills) {
         delete skills.state.ownerMessage;
+        if (prof) try { require('./dashboards').of(prof).ready(); } catch {} // the turn's chat changes now wait for Accept or Discard
         chat.lab = skills.state.lab === true;
         emit('chat:update', { kind: 'lab', chatId: chat.id, lab: chat.lab });
       }

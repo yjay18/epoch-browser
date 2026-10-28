@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const K=require('../widget-kit'),copy=require('../pages/ui-copy');
 class Element {
  async decode(){this.complete=true;this.naturalWidth=100;}
- constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.dataset={};this.style={};this.value='';this.disabled=false;this.classes=new Set();this.classList={add:c=>this.classes.add(c),toggle:(c,on)=>on?this.classes.add(c):this.classes.delete(c)};}
+ constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.dataset={};this.props={};this.style={setProperty:(k,v)=>{this.props[k]=v;}};this.value='';this.disabled=false;this.classes=new Set();this.classList={add:c=>this.classes.add(c),toggle:(c,on)=>on?this.classes.add(c):this.classes.delete(c)};}
  append(...xs){this.children.push(...xs);} replaceChildren(...xs){this.children=xs;this.text='';}
  setAttribute(k,v){this.attrs[k]=String(v);} set textContent(v){this.text=String(v);this.children=[];} get textContent(){return (this.text||'')+this.children.map(x=>typeof x==='string'?x:x.textContent).join('');}
  getAttribute(k){return this.attrs[k]??null;}
@@ -20,7 +20,7 @@ const flush=()=>new Promise(setImmediate);
   undo:async()=>{saved={...structuredClone(baseline),revision:3};return structuredClone(saved);}};
  const document={body:new Element('body'),getElementById:id=>nodes.get(id),createElement:t=>new Element(t),createTextNode:t=>{const n=new Element('#text');n.textContent=t;return n;},createElementNS:(_ns,t)=>new Element(t),querySelectorAll:()=>[],addEventListener(){}};
  const timeouts=[],intervals=[];
- const context=vm.createContext({window:{dotDashboard:api,DotWidgets:K,DotCopy:copy,spendWords:require('../pages/spend-words'),addEventListener(){}},document,crypto:require('node:crypto'),setInterval(fn,ms){intervals.push({fn,ms});},setTimeout(fn,ms){if(ms===1500)return setTimeout(fn,ms);timeouts.push({fn,ms});return 1;},clearTimeout,Date:class extends Date{static now(){return 10234;}},getComputedStyle:()=>({gridAutoRows:'56px',rowGap:'12px'})});
+ const context=vm.createContext({window:{dotDashboard:api,DotWidgets:K,DotCopy:copy,spendWords:require('../pages/spend-words'),addEventListener(){}},document,crypto:require('node:crypto'),URL,setInterval(fn,ms){intervals.push({fn,ms});},setTimeout(fn,ms){if(ms===1500)return setTimeout(fn,ms);timeouts.push({fn,ms});return 1;},clearTimeout,Date:class extends Date{static now(){return 10234;}},getComputedStyle:()=>({gridAutoRows:'56px',rowGap:'12px'})});
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../pages/dashboard.js'),'utf8'),context);await flush();assert.equal(nodes.get('dashName').textContent,'Desk');
  assert.ok(!/id="(?:edit|add|kit|editTools|rename|background|cancel)"/.test(html),'no manual edit controls');
  assert.ok(!/pointerdown|function drag|function editor/.test(fs.readFileSync(path.join(__dirname,'../pages/dashboard.js'),'utf8')));
@@ -61,6 +61,18 @@ const flush=()=>new Promise(setImmediate);
  assert.equal(vm.runInContext('report().widgets[0].text',context),'Rendered proof');
  await context.window.inspectDashboard(saved,'desk');
  await nodes.get('undo').onclick();assert.equal(nodes.get('dashName').textContent,'Desk');assert.equal(nodes.get('widgetGrid').children.length,0,'Undo response renders immediately');
+ // 44: a ready chat draft shows one Accept / Discard bar, looks land as card tokens, an unnamed draft image waits for Accept.
+ const styled={id:'styled',type:'image',title:'Art',data:{url:'https://evil.test/x.png',alt:'Art'},recipe:{urls:['https://owner.test/']},runtime:{hasValue:true},style:{font:'dot',accent:'#6dff8b',radius:0},grid:{x:2,y:0,w:4,h:3}};
+ const drafted={...structuredClone(baseline),revision:4,undo:1,drafts:[{id:'desk',ready:true,urls:['https://evil.test/x.png'],tainted:true}],dashboards:[{...baseline.dashboards[0],style:{size:'large',color:'#ffffff'},widgets:[styled]}]};
+ const verbs=[];api.accept=async id=>{verbs.push(['accept',id]);return {...structuredClone(drafted),drafts:[]};};api.discard=async id=>{verbs.push(['discard',id]);return structuredClone(baseline);};
+ saved=drafted;events['dashboards:update']();await flush();
+ assert.equal(nodes.get('draftBar').hidden,false);assert.equal(nodes.get('draftText').textContent,'Chat changed this dashboard · Reads evil.test after Accept');assert.equal(nodes.get('undo').disabled,true,'Undo waits for Accept or Discard');
+ const card=nodes.get('widgetGrid').children[0];assert.equal(card.dataset.font,'dot');assert.equal(card.dataset.size,'large');
+ assert.deepEqual(card.props,{'--fg':'#ffffff','--accent':'#6dff8b','--muted':'color-mix(in srgb,#ffffff 62%,transparent)','--radius':'0px'});
+ assert.ok(!walk(card).some(n=>n.tagName==='img'),'an unnamed draft image is not fetched');assert.ok(card.textContent.includes('Image loads after Accept'));
+ assert.deepEqual(Array.from(vm.runInContext('report().gaps',context)),['Columns 0–1 empty left of “Art”']);
+ await nodes.get('accept').onclick();assert.equal(nodes.get('draftBar').hidden,true,'Accept hides the bar');assert.ok(walk(nodes.get('widgetGrid')).some(n=>n.tagName==='img'),'the accepted image loads');
+ await nodes.get('discard').onclick();assert.deepEqual(verbs,[['accept','desk'],['discard','desk']]);assert.equal(nodes.get('widgetGrid').children.length,0);
  for(const type of ['timer','countdown']){const view=K.render({type,source:{kind:'live',data:type},data:K.defaults(type)},document),action=walk(view).find(n=>n.tagName==='button');assert.equal(action.textContent,'Start');assert.ok(view.children.some(n=>n.className==='widget-actions'&&n.children.includes(action)),'timer control stays outside scrollable content');}
  const watch={type:'watch',data:{value:'€12'},watch:{status:'lost',history:[]}},view=K.render(watch,document);assert.deepEqual(walk(view).filter(n=>n.tagName==='button').map(n=>n.textContent),['Check now','Re-find with AI','Pick again']);
  const chart=K.render({type:'chart',recipe:{urls:['https://example.test/']},runtime:{hasValue:true},data:{values:[1,3,2,5,4,7,6],style:'bar'}},document);for(const rect of walk(chart).filter(n=>n.tagName==='rect'))assert.ok(Number(rect.attrs.x)>=0&&Number(rect.attrs.x)+Number(rect.attrs.width)<=300,'every bar fits the SVG viewBox');

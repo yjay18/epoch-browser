@@ -31,6 +31,13 @@ function seed() {
   if (fresh) writePrivate(marker, '1');
   writePrivate(v2, '1');
 }
+// Starters whose timing changed (44) replace an untouched copy of their only earlier release, once; an edited copy stays.
+const EARLIER = { 'hk-street': 'a57a75e01ca5e40adc1208854d05a01217aaac8f696da2e714701a79aae3ef0e', fade: '791b3dbb1d034a66aae0dde5aadee0e025bd283026c6ecda50d54101d997804f', 'dot-dissolve': 'a0af3494ad0237e0ad69e64d2a85a351a6c355e5f84db8f459cad9a908b80f84' };
+function renew() {
+  const v3 = path.join(library, '.starters-v3'); if (fs.existsSync(v3)) return;
+  for (const [id, was] of Object.entries(EARLIER)) { const dest = path.join(library, id); try { if (hash(F.snapshot(dest)) === was) { fs.rmSync(dest, { recursive: true }); fs.cpSync(path.join(__dirname, 'plugin-starters', id), dest, { recursive: true }); } } catch {} }
+  writePrivate(v3, '1');
+}
 function watch(id, dir) {
   if (watchers.has(id)) { const w = watchers.get(id); w.close(); }
   let timer;
@@ -51,7 +58,7 @@ function scan() {
 }
 function init(root, { starters = true } = {}) {
   library = path.join(root, 'Shared', 'plugins'); fs.mkdirSync(library, { recursive: true, mode: 0o700 });
-  if (starters) { seed(); for(const name of require('./skills').BUILTINS){ const id='skill-'+name,dest=path.join(library,id); if(!fs.existsSync(dest))fs.cpSync(path.join(__dirname,'plugin-starters',id),dest,{recursive:true}); } } scan();
+  if (starters) { seed(); renew(); for(const name of require('./skills').BUILTINS){ const id='skill-'+name,dest=path.join(library,id); if(!fs.existsSync(dest))fs.cpSync(path.join(__dirname,'plugin-starters',id),dest,{recursive:true}); } } scan();
 }
 function reload(id) {
   if(require('./skills').builtin(id))F.error('built-in skills are read-only');
@@ -262,6 +269,18 @@ if (require.main === module) {
     // a library seeded by the first starter set gets the street once, and never again after the owner removes it
     const lib2 = path.join(tmp, 'lib2'), keep = library; fs.mkdirSync(path.join(lib2, 'Shared/plugins'), { recursive: true }); fs.writeFileSync(path.join(lib2, 'Shared/plugins/.starters-v1'), '1');
     library = path.join(lib2, 'Shared/plugins'); seed(); a.deepEqual(fs.readdirSync(library).filter(f => !f.startsWith('.')), ['hk-street']); fs.rmSync(path.join(library, 'hk-street'), { recursive: true }); seed(); a.ok(!fs.existsSync(path.join(library, 'hk-street'))); library = keep;
+    // 44: an untouched copy of a starter's earlier release is renewed once (faster transitions); an edited copy stays
+    const lib3 = path.join(tmp, 'lib3/Shared/plugins'), starter = id => path.join(__dirname, 'plugin-starters', id); fs.mkdirSync(lib3, { recursive: true });
+    for (const id of ['fade', 'dot-dissolve']) fs.cpSync(starter(id), path.join(lib3, id), { recursive: true });
+    const oldFade = JSON.parse(fs.readFileSync(path.join(lib3, 'fade/dot-plugin.json'))); oldFade.settings.duration.default = .4; fs.writeFileSync(path.join(lib3, 'fade/dot-plugin.json'), JSON.stringify(oldFade));
+    fs.appendFileSync(path.join(lib3, 'dot-dissolve/transition.js'), '\n// mine'); const earlier = { ...EARLIER }; EARLIER.fade = hash(F.snapshot(path.join(lib3, 'fade')));
+    library = lib3; renew(); library = keep; Object.assign(EARLIER, earlier);
+    a.equal(F.snapshot(path.join(lib3, 'fade')).manifest.settings.duration.default, .2, 'an untouched earlier fade is renewed');
+    a.ok(fs.readFileSync(path.join(lib3, 'dot-dissolve/transition.js'), 'utf8').endsWith('// mine'), 'an edited starter is kept'); a.ok(fs.existsSync(path.join(lib3, '.starters-v3')));
+    // the shipped timings: the street's flight plays in half its timeline, the fades are short
+    const street = fs.readFileSync(path.join(starter('hk-street'), 'street.js'), 'utf8'), num = re => Number(re.exec(street)[1]);
+    a.ok(num(/END = ([\d.]+)/) / num(/PACE = ([\d.]+)/) <= 4.3 && num(/end: ([\d.]+) \}/) / num(/PACE = ([\d.]+)/) <= 1.4, 'street flight about 4.25 s, reduced fade 1.4 s');
+    a.ok(F.snapshot(starter('fade')).manifest.settings.duration.default <= .2 && F.snapshot(starter('dot-dissolve')).manifest.settings.duration.default <= .8);
     a.equal(x.state('road').enabled, true); a.equal(x.state('road').showInBar, false);
     const road = x.current('road'); a.ok(Buffer.from(road.files['background.html'], 'base64').equals(fs.readFileSync(require('./paths').HOME_FILE)), 'protected road copied byte for byte');
     a.equal(look(A).tokens.bg, '#09090a'); x.configure({ theme: 'dot-light' }); a.equal(look(A).tokens.bg, '#f7f5ef'); a.equal(look(B).tokens.bg, '#09090a');

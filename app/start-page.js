@@ -42,7 +42,7 @@ function optionsFrom(commands, tweak) {
   return o;
 }
 
-/** A value the panel may store for key under these options: the value (normalised), or undefined when refused. null = Dot's default (speed 1.5, otherwise the page's default). */
+/** A value the panel may store for key under these options: the value (normalised), or undefined when refused. null = Dot's default (speed 2×, the page's fastest; otherwise the page's default). */
 function check(key, value, o) {
   if (!PREF_KEYS.includes(key)) return undefined;
   if (value === null) return null;
@@ -148,7 +148,7 @@ async function apply(P, tabId, { quiet = false } = {}) {
       const v = check(k, st.prefs[k], o), cmd = v ? `/${k} ${v}` : null;
       if (cmd && cmds.includes(cmd)) await m.homeRun(tabId, cmd); // only an exact command the page itself listed
     }
-    const checked = Object.fromEntries(['speed', 'depth', 'dot', 'force', 'accent'].map(k => [k, check(k, st.prefs[k] ?? (k === 'speed' ? 1.5 : null), o) ?? null]));
+    const checked = Object.fromEntries(['speed', 'depth', 'dot', 'force', 'accent'].map(k => [k, check(k, st.prefs[k] ?? (k === 'speed' ? o.speed?.max : null), o) ?? null]));
     const code = tweakSnippet(checked), wc = m.wcOf(tabId);
     if (code && wc) await wc.executeJavaScript(code);
     if (!quiet) tell(P, { prefs: { ...st.prefs }, current: await readCurrent(P, tabId) });
@@ -253,7 +253,7 @@ if (require.main === module) {
       let r = await h['startpage:get'].fn({}, { profile: A });
       assert.ok(r.ok && r.showInBar === false && r.options.car.includes('van') && Object.values(r.prefs).every(v => v === null));
       // pass 4.6: what the scene shows now, checked against the options (an unknown value reads null, nothing extra)
-      assert.deepEqual(r.current, { time: 'auto', weather: null, car: 'retro', pull: 'wave', speed: 1.5, depth: 1, dot: 1, force: false, accent: '#ff6a2b' });
+      assert.deepEqual(r.current, { time: 'auto', weather: null, car: 'retro', pull: 'wave', speed: 2, depth: 1, dot: 1, force: false, accent: '#ff6a2b' });
       scene.car = 'van';
       assert.equal((await h['startpage:set'].fn({ key: 'car', value: 'bus' }, { profile: A })).error, 'bad-input');
       ran[A.id].length = 0;
@@ -276,7 +276,7 @@ if (require.main === module) {
       assert.ok(r.ok && r.prefs.car === null); assert.deepEqual(reloads, [[A.id, 1]]);
       await h['startpage:set'].fn({ key: 'speed', value: null }, { profile: A });
       await apply(A, 1, { quiet: true });
-      assert.equal(scene.speed, 1.5, "resetting speed restores Dot's default");
+      assert.equal(scene.speed, 2, "resetting speed restores Dot's default");
       assert.equal(of(A).state.prefs.speed, null, 'the default is not saved as an owner preference');
       // Show in bar: per profile, through command-sources, saved
       const sources = require('./command-sources');

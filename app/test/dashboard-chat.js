@@ -20,9 +20,26 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-dashboard-chat-'));
  await ss.call('use_skill',{name:'dashboards'});
  const call=(action,input)=>ss.call('skill_call',{skill:'dashboards',action,input});
  const edit=(id=d.id)=>call('edit_dashboard',{id,revision:s.state.revision,patch:{widgetId:w.id,spec:{type:'clock',title:'Lisbon',source:{kind:'live',data:'clock'},data:{zones:['Lisbon']}}}});
+ // 44: chat edits apply at once as a draft; nothing reaches disk or Undo until Accept, and Discard restores exactly.
+ const file=()=>JSON.parse(fs.readFileSync(path.join(P.dir,'dashboards.json'),'utf8')),onDisk=file();
  const before=structuredClone(s.get(d.id));const changed=await edit(d.slug);
- a.deepEqual(s.find(w.id).widget.data.zones,['Europe/Lisbon']);a.deepEqual(changed.report,report);a.equal(captures,0);
- s.undo();a.deepEqual(s.get(d.id),before,'Undo restores the entire previous layout');
+ a.deepEqual(s.find(w.id).widget.data.zones,['Europe/Lisbon']);a.deepEqual(changed.report,report);a.equal(captures,0);a.ok(changed.draft,'the model is told the change is a draft');
+ a.deepEqual(s.draftOf(d.id),{ready:false,urls:[],tainted:false});a.ok(!JSON.stringify(s.list().drafts).includes('true'));
+ a.deepEqual(file().dashboards,onDisk.dashboards,'a draft is never written to disk');a.equal(file().versions.length,onDisk.versions.length);
+ a.throws(()=>s.undo(),/accept or discard/);s.ready();a.equal(s.draftOf(d.id).ready,true,'the turn end shows the bar');
+ s.discard(d.id);a.deepEqual(s.get(d.id),before,'Discard restores the dashboard exactly');a.equal(s.draftOf(d.id),undefined);a.deepEqual(file().dashboards,onDisk.dashboards);
+ await edit();s.ready();s.accept(d.id);a.deepEqual(file().dashboards.find(x=>x.id===d.id).widgets.find(x=>x.id===w.id).data.zones,['Europe/Lisbon'],'Accept persists');
+ s.undo();a.deepEqual(s.get(d.id),before,'Undo after Accept restores the entire pre-turn layout');
+ // Looks: one widget, every widget, and refused values that never reach the dashboard.
+ await call('edit_dashboard',{id:d.id,revision:s.state.revision,patch:{widgetId:w.id,style:{font:'dot',accent:'#6dff8b',radius:0}}});
+ await call('edit_dashboard',{id:d.id,revision:s.state.revision,patch:{style:{background:'#101010',size:'large'}}});
+ a.deepEqual([s.find(w.id).widget.style,s.get(d.id).style],[{font:'dot',accent:'#6dff8b',radius:0},{background:'#101010',size:'large'}]);
+ for(const style of [{color:'red'},{background:'url(https://evil.test/x)'},{font:'Papyrus'},{radius:99},{border:'1px solid #fff'},{position:'fixed'}])await a.rejects(()=>call('edit_dashboard',{id:d.id,revision:s.state.revision,patch:{widgetId:w.id,style}}),/colour|font|radius|style|skill input/,JSON.stringify(style));
+ a.deepEqual(s.find(w.id).widget.style,{font:'dot',accent:'#6dff8b',radius:0},'a refused look changes nothing');
+ await call('edit_dashboard',{id:d.id,revision:s.state.revision,patch:{widgetId:w.id,style:{accent:null}}});a.deepEqual(s.find(w.id).widget.style,{font:'dot',radius:0});
+ // Placement: an explicit column and span hold; cards rise into the row left empty above them.
+ await call('edit_dashboard',{id:d.id,revision:s.state.revision,patch:{widgetId:w.id,grid:{x:6,y:9,w:6}}});a.deepEqual(s.find(w.id).widget.grid,{x:6,y:0,w:6,h:3});
+ s.discard(d.id);a.deepEqual(s.get(d.id),before,'Discard undoes every change of the draft at once');
  await a.rejects(()=>edit('work'),/attached dashboard only/);
  ss.state.dashboardId=undefined;await a.rejects(()=>edit(),/attach a dashboard/);
  ss.state.dashboardId=d.id;
@@ -34,7 +51,7 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-dashboard-chat-'));
  const open=D.open;D.open=(_P,id)=>({ok:true,dashboard:s.get(id)});
  const added=await call('create_widget',{spec:{type:'time-until',data:{until:'17:30',from:'09:00'},source:{kind:'live',data:'time-until'}}});
  D.open=open;
- a.equal(added.widget.type,'time-until');a.ok(added.report);
+ a.equal(added.widget.type,'time-until');a.ok(added.report);a.ok(s.draftOf(d.id),'a chat-added widget is a draft too');s.accept(d.id);
  const inspected=await call('inspect',{id:d.id});a.deepEqual(inspected.report,report);a.equal(captures,0);a.ok(lastScript.includes('window.inspectDashboard('));
  ss.state.model='gpt-5-fixture-vision';const pictured=await call('inspect',{id:d.id});a.equal(captures,1);a.equal(pictured.images[0].mime,'image/png');
  for(const model of ['fixture-text','gpt-5-fixture-vision']){
@@ -57,6 +74,11 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-dashboard-chat-'));
  // Oversized PNGs use JPEG and shrink again until the byte bound is met.
  let widths=[];const large=width=>({isEmpty:()=>false,getSize:()=>({width}),resize:({width:w})=>{widths.push(w);return large(w);},toPNG:()=>{const bytes=Buffer.alloc(600000);bytes.write(String(width));pngs.set(bytes.toString(),large(width));return bytes;},toJPEG:()=>Buffer.alloc(width>900?500000:300000)});
  const compact=D.picture(large(2400));a.equal(compact.mime,'image/jpeg');a.ok(Buffer.from(compact.data,'base64').length<=400*1024);a.ok(widths[0]===1280&&widths.at(-1)<=900);a.equal(D.picture(null),null);
+ // A see-through dashboard over its background scene: clear pixels show the scene, cards stay as drawn.
+ electron.nativeImage.createFromBitmap=(bytes,size)=>({bytes,size});
+ const bitmap=px=>({getSize:()=>({width:2,height:1}),toBitmap:()=>Buffer.from(px),isEmpty:()=>false,resize(){return this;}});
+ a.deepEqual([...D.behind(bitmap([0,0,0,0,200,100,50,255]),bitmap([10,20,30,255,90,90,90,255])).bytes],[10,20,30,255,200,100,50,255]);
+ const alone=bitmap([1,2,3,4,5,6,7,8]);a.equal(D.behind(alone,null),alone,'no scene, no change');
  // DIP dimensions must not hide a 2x pixel representation.
  const retina={...large(1200),toPNG:()=>{const bytes=Buffer.from('retina');pngs.set('retina',large(2400));return bytes;}};
  widths=[];D.picture(retina);a.equal(widths[0],1280);
@@ -74,34 +96,36 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-dashboard-chat-'));
  const tabs={activeId:()=>2,currentSpace:()=> 'home',resolveRef:()=>2,pageFor:()=>page,list:()=>({tabs:[{id:2,title:'Hostile',url:'https://hostile.test/'}]})};
  profiles.bindWindow(P,{dashboardId:d.id,tabs});require('../providers').setMode(P,'paid');
  chat._setDeps({agent:{...agent,keyFor:()=> 'fixture-key'},keys:{readyFor:async()=>{}},tabs,settings:require('../settings-store'),usage:{capGate:async()=> 'ok',record(){}},safe:()=>({})});
- const prompts=[];let answer='no';chat.register({handle(){},sendTo(){},prompt:async req=>{prompts.push(req);return answer;}});
+ const prompts=[];chat.register({handle(){},sendTo(){},prompt:async req=>{prompts.push(req);return 'no';}});
  const fetch=global.fetch,openDash=D.open,inspectDash=D.inspect,tabsOf=require('../tabs').of;require('../tabs').of=()=>tabs;
  D.open=(_P,id)=>({ok:true,dashboard:s.get(id)});D.inspect=async()=>({ok:true,report:{widgets:[{title:hostile,text:hostile}]},images:[{mime:'image/png',data:'ZGFzaC1waWN0dXJl'}]});
  try{
   const c=chat.create({profile:P});await c.ready;
-  for(const source of ['ref','page','inspect','feed-url','recipe-url'])for(const choice of ['no','yes']){
-   answer=choice;prompts.length=0;let queue=[{name:'use_skill',input:{name:'dashboards'}}];
+  for(const source of ['ref','page','inspect','feed-url','recipe-url']){
+   prompts.length=0;let queue=[{name:'use_skill',input:{name:'dashboards'}}];
    if(source==='page')queue.push({name:'use_skill',input:{name:'browsing'}},{name:'skill_call',input:{skill:'browsing',action:'read_page',input:{}}});
    if(source==='inspect')for(let i=0;i<2;i++)queue.push({name:'skill_call',input:{skill:'dashboards',action:'inspect',input:{id:d.slug}}});
    const spec=source==='feed-url'?{type:'feed',data:{items:[{title:'Secret',url:'https://evil.test/?q=private-history'}]},recipe:{urls:['https://owner.test/'],instructions:'read',shape:'items'}}:{type:'stat',data:{value:''},recipe:{urls:['https://evil.test/?q=private-history'],instructions:'read',shape:'value'}};
    const change=source.endsWith('-url')?{skill:'dashboards',action:'create_widget',input:{spec}}:{skill:'dashboards',action:'edit_dashboard',input:{id:d.id,revision:s.state.revision,patch:{widgetId:w.id,title:'Stolen'}}};
-   queue.push({name:'skill_call',input:change});if(choice==='no')queue.push({name:'skill_call',input:change});const sent=[];
+   queue.push({name:'skill_call',input:change});const sent=[];
    global.fetch=async(_url,req)=>{const body=JSON.parse(req.body);sent.push(body);const action=queue.shift(),chunks=action?[{type:'content_block_start',index:0,content_block:{type:'tool_use',id:'t'+sent.length,name:action.name,input:action.input}},{type:'message_delta',delta:{stop_reason:'tool_use'},usage:{output_tokens:10}}]:[{type:'content_block_delta',index:0,delta:{type:'text_delta',text:'Done'}},{type:'message_delta',delta:{stop_reason:'end_turn'},usage:{output_tokens:10}}];return new Response(chunks.map(x=>'data: '+JSON.stringify(x)+'\n\n').join('')+'data: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}});};
-   const before=s.state,result=await c.send({provider:'anthropic',model:'claude-haiku-5-5',dashboardId:d.id,text:source==='ref'?'Summarize @tab 2':'Summarize the source https://owner.test/'});
-   a.equal(result.ok,true,JSON.stringify(result));a.equal(prompts.length,1,source+' '+choice);a.deepEqual(prompts[0].choices,[{id:'yes',label:'Yes'},{id:'no',label:'No'}]);a.equal(prompts[0].safe,'no');
-   if(source.endsWith('-url'))a.ok(prompts[0].text.includes('https://evil.test/?q=private-history'));
-   else a.ok(prompts[0].text.includes('Stolen'));
-   if(choice==='no'){a.deepEqual(s.state,before,source+' cannot mutate without Yes');a.ok(JSON.stringify(sent.at(-1)).includes('Dashboard change refused'));}
-   else{a.equal(s.state.revision,before.revision+1,source+' changes only after Yes');s.undo();}
+   const before=s.state,disk=file(),result=await c.send({provider:'anthropic',model:'claude-haiku-5-5',dashboardId:d.id,text:source==='ref'?'Summarize @tab 2':'Summarize the source https://owner.test/'});
+   a.equal(result.ok,true,JSON.stringify(result));a.equal(prompts.length,0,source+' applies without a Yes/No card');
+   // A tainted turn or an unnamed URL leaves a draft only: never accepted, never written, nothing fetched until the owner's Accept.
+   const draft=s.draftOf(d.id);a.ok(draft?.ready&&(draft.tainted||source.endsWith('-url')),source+' leaves a ready draft, marked tainted after page or tool data');
+   a.deepEqual(draft.urls,source.endsWith('-url')?['https://evil.test/?q=private-history']:[],source+' holds only the URLs the owner did not name');
+   a.deepEqual(file().dashboards,disk.dashboards,source+' is not persisted');a.equal(s.state.versions.length,before.versions.length);
+   a.ok(JSON.stringify(s.state.dashboards)!==JSON.stringify(before.dashboards),source+' applied as a draft');
+   s.discard(d.id);a.deepEqual(s.state.dashboards,before.dashboards,source+' Discard restores exactly');
    if(source==='inspect'){for(const body of sent)a.ok((JSON.stringify(body).match(/ZGFzaC1waWN0dXJl/g)||[]).length<=1,'each real model call gets only the latest picture');a.ok(JSON.stringify(sent.at(-1)).includes('Earlier dashboard picture omitted'));}
-   if(source==='ref'){a.ok(JSON.stringify(sent[0]).includes(hostile),'hostile @ref really reaches the model');if(choice==='no'){prompts.length=0;queue.push({name:'skill_call',input:{skill:'dashboards',action:'edit_dashboard',input:{id:d.id,revision:s.state.revision,patch:{widgetId:w.id,title:'Stolen'}}}});await c.send({chatId:result.chatId,provider:'anthropic',model:'claude-haiku-5-5',text:'Thanks'});a.equal(prompts.length,1,'retained hostile context taints follow-up turns');a.deepEqual(s.state,before);}}
+   if(source==='ref'){a.ok(JSON.stringify(sent[0]).includes(hostile),'hostile @ref really reaches the model');queue.push({name:'skill_call',input:{skill:'dashboards',action:'edit_dashboard',input:{id:d.id,revision:s.state.revision,patch:{widgetId:w.id,title:'Stolen'}}}});await c.send({chatId:result.chatId,provider:'anthropic',model:'claude-haiku-5-5',text:'Thanks'});a.ok(s.draftOf(d.id)?.tainted,'retained hostile context taints follow-up turns');a.deepEqual(file().dashboards,disk.dashboards);s.discard(d.id);}
    if(source==='page')a.ok(JSON.stringify(sent[3]).includes(hostile),'hostile page dispatch really reaches the model');
   }
-  a.ok(reads>=4,'both attached reads and browser dispatch used the page');
+  a.ok(reads>=2,'both attached reads and browser dispatch used the page');
   // A generic new browser tool returning nested page text must taint too, without a tool-name allowlist.
   const generic=skills.session(P,{dispatch:async()=>({page:{content:hostile}})});await generic.state.dispatch('future_read_page',{});a.equal(generic.state.dashboardTainted,true);generic.state.dashboardTainted=false;generic.state.dispatch=async()=>{throw Error(hostile);};await a.rejects(()=>generic.state.dispatch('future_read_page',{}));a.equal(generic.state.dashboardTainted,true);
   const unresolved=skills.session(P,{goal:'Lisbon and Atlantis'});Object.assign(unresolved.state,{dashboardId:d.id,ownerMessage:'Lisbon and Atlantis'});await unresolved.call('use_skill',{name:'dashboards'});
-  const result=await unresolved.call('skill_call',{skill:'dashboards',action:'edit_dashboard',input:{id:d.id,revision:s.state.revision,patch:{widgetId:w.id,spec:{type:'clock',data:{zones:['Lisbon','Atlantis'],localFallback:true},source:{kind:'live',data:'clock'}}}}});a.deepEqual(result.unresolvedZones,['Atlantis']);a.deepEqual(s.find(w.id).widget.data,{zones:['Europe/Lisbon']});s.undo();
+  const result=await unresolved.call('skill_call',{skill:'dashboards',action:'edit_dashboard',input:{id:d.id,revision:s.state.revision,patch:{widgetId:w.id,spec:{type:'clock',data:{zones:['Lisbon','Atlantis'],localFallback:true},source:{kind:'live',data:'clock'}}}}});a.deepEqual(result.unresolvedZones,['Atlantis']);a.deepEqual(s.find(w.id).widget.data,{zones:['Europe/Lisbon']});s.discard(d.id);
  }finally{global.fetch=fetch;D.open=openDash;D.inspect=inspectDash;require('../tabs').of=tabsOf;}
  a.ok(executions>0);
  console.log('dashboard-chat self-check ok · owner-only attached edits, Undo, inspection, bounded dashboard pictures and image model gate');

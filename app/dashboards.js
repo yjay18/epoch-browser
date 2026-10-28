@@ -18,25 +18,37 @@ function fullWidget(w,{legacy=false,load=false}={}){
     out=K.widget({...w,recipe:undefined,source:undefined});
   }
   if(!out.source&&!legacy)K.bad('No data source · Ask chat to connect one');if(w.watch){if(out.type!=='watch')K.bad('watch config needs a watch widget');out.watch=watch(w.watch);}if(w.runtime){out.runtime={status:K.str(w.runtime.status||'',40),error:K.str(w.runtime.error||'',300),checkedAt:Math.max(0,Number(w.runtime.checkedAt)||0),costs:K.array(w.runtime.costs||[],10).map(K.number),...(w.runtime.hasValue===true?{hasValue:true}:{}),...(w.runtime.model?{model:K.str(w.runtime.model,200)}:{}),...(w.runtime.provider?{provider:K.str(w.runtime.provider,100)}:{})};}out.grid.h=Math.max(out.grid.h,K.minHeight(out));return out;}
-function dashboard(d,{legacy=false,load=false}={}){if(!K.plain(d))K.bad('invalid dashboard');const nm=name(d.name);return {id:K.str(d.id,80),...nm,background:d.background===null?null:K.str(d.background||'',100),widgets:K.layout(K.array(d.widgets||[],64).map(w=>fullWidget(w,{legacy,load})))};}
+function dashboard(d,{legacy=false,load=false}={}){if(!K.plain(d))K.bad('invalid dashboard');const nm=name(d.name),look=K.style(d.style);return {id:K.str(d.id,80),...nm,background:d.background===null?null:K.str(d.background||'',100),...(Object.keys(look).length?{style:look}:{}),widgets:K.layout(K.array(d.widgets||[],64).map(w=>fullWidget(w,{legacy,load})))};}
 function create(c){const file=path.join(c.userData,'dashboards.json');let state={v:1,revision:0,prefs:{...DEFAULTS},dashboards:['work','personal','studio'].map(n=>({id:crypto.randomUUID(),name:n,slug:n,background:'',widgets:starters()})),versions:[]};const raw=readJson(file);
   if(raw?.v===1)try{state={v:1,revision:Number(raw.revision)||0,prefs:prefs(raw.prefs),dashboards:K.array(raw.dashboards,40).map(d=>dashboard(d,{legacy:true,load:true})),versions:K.array(raw.versions||[],10).map(v=>({at:K.number(v.at),dashboards:K.array(v.dashboards,40).map(d=>dashboard(d,{legacy:true,load:true})),prefs:prefs(v.prefs)}))};}catch{throw Object.assign(new Error('dashboard store is invalid; original retained'),{code:'bad-input'});}
+  // Chat edits are drafts: {base (the pre-turn dashboard, null when chat created it), ready (turn ended), urls, tainted}. Disk and
+  // Undo versions only ever hold bases, so a draft is never persisted and an app quit discards it.
+  const drafts=new Map();
+  const saved=()=>({...state,dashboards:state.dashboards.flatMap(d=>{const x=drafts.get(d.id);return !x?[d]:x.base?[x.base]:[];})});
   function emit(){require('./plugin-host').refresh(c.profile);c.send?.('dashboards:update',{});c.sendTo?.('dashboard','dashboards:update',{});c.sendTo?.('settings','dashboards:update',{});}
-  function write(){let json=JSON.stringify(state);while(Buffer.byteLength(json)>12*1024*1024&&state.versions.length){state.versions.shift();json=JSON.stringify(state);}if(Buffer.byteLength(json)>12*1024*1024)K.bad('dashboard storage is full (12 MB)');writePrivate(file,json);emit();}
-  function mutate(fn,version=true){const before=clone(state);try{fn();if(version){state.versions.push({at:Date.now(),dashboards:before.dashboards,prefs:before.prefs});state.versions=state.versions.slice(-10);}state.revision++;write();}catch(e){state=before;throw e;}}
+  function write(){let json=JSON.stringify(saved());while(Buffer.byteLength(json)>12*1024*1024&&state.versions.length){state.versions.shift();json=JSON.stringify(saved());}if(Buffer.byteLength(json)>12*1024*1024)K.bad('dashboard storage is full (12 MB)');writePrivate(file,json);emit();}
+  function mutate(fn,version=true){const before=clone(state),kept=clone(saved());try{fn();if(version){state.versions.push({at:Date.now(),dashboards:kept.dashboards,prefs:kept.prefs});state.versions=state.versions.slice(-10);}state.revision++;write();}catch(e){state=before;throw e;}}
   const get=id=>state.dashboards.find(d=>d.id===id||d.slug===id);
-  const s={get state(){return clone(state);},get,find(id){for(const d of state.dashboards){const w=d.widgets.find(w=>w.id===id);if(w)return {dashboard:d,widget:w};}return null;},list(){return {ok:true,revision:state.revision,prefs:clone(state.prefs),dashboards:clone(state.dashboards),undo:state.versions.length};},
-    create(n,widgets=[]){if(state.dashboards.length>=40)K.bad('at most 40 dashboards');const nm=name(n);if(get(nm.slug))K.bad('that dashboard already exists');const d=dashboard({id:crypto.randomUUID(),...nm,widgets});if(new Set(d.widgets.map(w=>w.id)).size!==d.widgets.length||d.widgets.some(w=>s.find(w.id)))K.bad('duplicate widget id');mutate(()=>state.dashboards.push(d));return clone(d);},
-    save(id,next,revision){const old=get(id);if(!old)K.bad('dashboard not found');if(revision!==state.revision)throw Object.assign(new Error('dashboard changed; reload before saving'),{code:'busy'});const d=dashboard({...next,id:old.id},{legacy:true});for(const w of d.widgets){const prior=old.widgets.find(x=>x.id===w.id);if(!w.source&&(!prior||prior.source||w.type!==prior.type||JSON.stringify(w.data)!==JSON.stringify(prior.data)))K.bad('No data source · Ask chat to connect one');}if(d.background&&!require('./plugins').of(c.profile).list().some(p=>p.id===d.background&&p.enabled&&p.provides.includes('background')))K.bad('choose an enabled background plugin');if(state.dashboards.some(x=>x.id!==old.id&&x.slug===d.slug))K.bad('that name is taken');const ids=new Set();for(const w of d.widgets){if(w.computed&&JSON.stringify(w.computed)!==JSON.stringify(old.widgets.find(x=>x.id===w.id)?.computed))K.bad('approve computed widgets in Lab first');if(ids.has(w.id)||state.dashboards.some(x=>x.id!==old.id&&x.widgets.some(y=>y.id===w.id)))K.bad('duplicate widget id');ids.add(w.id);}mutate(()=>state.dashboards[state.dashboards.indexOf(old)]=d);return clone(d);},
-    edit(id,patch,revision){const old=get(id);if(!old)K.bad('dashboard not found');if(!K.plain(patch))K.bad('invalid dashboard change');const d=clone(old);
+  // Starts or continues the draft for dashboard id (base: its state before this chat change), then runs fn without an Undo version.
+  function drafting(id,base,info,fn){const fresh=!drafts.has(id),x=drafts.get(id)||{base:base&&clone(base),urls:[],tainted:false};drafts.set(id,{...x,ready:false,urls:[...new Set([...x.urls,...(info.urls||[])])].slice(0,20),tainted:x.tainted||info.tainted===true});try{return fn();}catch(e){if(fresh)drafts.delete(id);else drafts.set(id,x);throw e;}}
+  const s={get state(){return clone(state);},get,find(id){for(const d of state.dashboards){const w=d.widgets.find(w=>w.id===id);if(w)return {dashboard:d,widget:w};}return null;},list(){return {ok:true,revision:state.revision,prefs:clone(state.prefs),dashboards:clone(state.dashboards),undo:state.versions.length,drafts:[...drafts].map(([id,x])=>({id,ready:x.ready,urls:[...x.urls],tainted:x.tainted}))};},
+    draftOf:id=>{const x=drafts.get(get(id)?.id);return x&&{ready:x.ready,urls:[...x.urls],tainted:x.tainted};},
+    ready(){let any=false;for(const x of drafts.values())if(!x.ready)x.ready=any=true;if(any)emit();},
+    // Accept keeps the draft and records the pre-turn state as one Undo version; Discard puts the pre-turn dashboard back exactly.
+    accept(id){const d=get(id);if(!d||!drafts.has(d.id))K.bad('no chat changes to accept');const kept=clone(saved());drafts.delete(d.id);state.versions.push({at:Date.now(),dashboards:kept.dashboards,prefs:kept.prefs});state.versions=state.versions.slice(-10);state.revision++;write();return s.list();},
+    discard(id){const d=get(id),x=d&&drafts.get(d.id);if(!x)K.bad('no chat changes to discard');drafts.delete(d.id);const at=state.dashboards.indexOf(d);if(x.base)state.dashboards[at]=clone(x.base);else state.dashboards.splice(at,1);state.revision++;write();return s.list();},
+    create(n,widgets=[],{draft}={}){if(state.dashboards.length>=40)K.bad('at most 40 dashboards');const nm=name(n);if(get(nm.slug))K.bad('that dashboard already exists');const d=dashboard({id:crypto.randomUUID(),...nm,widgets});if(new Set(d.widgets.map(w=>w.id)).size!==d.widgets.length||d.widgets.some(w=>s.find(w.id)))K.bad('duplicate widget id');const push=()=>mutate(()=>state.dashboards.push(d),!draft);if(draft)drafting(d.id,null,draft,push);else push();return clone(d);},
+    save(id,next,revision,{draft}={}){const old=get(id);if(!old)K.bad('dashboard not found');if(revision!==state.revision)throw Object.assign(new Error('dashboard changed; reload before saving'),{code:'busy'});const d=dashboard({...next,id:old.id},{legacy:true});for(const w of d.widgets){const prior=old.widgets.find(x=>x.id===w.id);if(!w.source&&(!prior||prior.source||w.type!==prior.type||JSON.stringify(w.data)!==JSON.stringify(prior.data)))K.bad('No data source · Ask chat to connect one');}if(d.background&&!require('./plugins').of(c.profile).list().some(p=>p.id===d.background&&p.enabled&&p.provides.includes('background')))K.bad('choose an enabled background plugin');if(state.dashboards.some(x=>x.id!==old.id&&x.slug===d.slug))K.bad('that name is taken');const ids=new Set();for(const w of d.widgets){if(w.computed&&JSON.stringify(w.computed)!==JSON.stringify(old.widgets.find(x=>x.id===w.id)?.computed))K.bad('approve computed widgets in Lab first');if(ids.has(w.id)||state.dashboards.some(x=>x.id!==old.id&&x.widgets.some(y=>y.id===w.id)))K.bad('duplicate widget id');ids.add(w.id);}const put=()=>mutate(()=>state.dashboards[state.dashboards.indexOf(old)]=d,!draft);if(draft)drafting(old.id,old,draft,put);else put();return clone(d);},
+    edit(id,patch,revision,options){const old=get(id);if(!old)K.bad('dashboard not found');if(!K.plain(patch))K.bad('invalid dashboard change');const d=clone(old);
       for(const k of ['name','background'])if(Object.hasOwn(patch,k))d[k]=k==='background'&&patch[k]==='none'?null:patch[k];
-      if(patch.widgetId){const w=d.widgets.find(w=>w.id===patch.widgetId);if(!w)K.bad('widget not found');if(patch.remove===true)d.widgets=d.widgets.filter(x=>x!==w);else {if(patch.spec){if(!K.plain(patch.spec))K.bad('invalid widget spec');Object.assign(w,{source:undefined,recipe:undefined,computed:undefined,watch:undefined,runtime:undefined},patch.spec,{id:w.id,grid:w.grid});}if(patch.title!==undefined)w.title=patch.title;if(patch.grid){w.grid=K.grid({...w.grid,...patch.grid});d.widgets=[w,...d.widgets.filter(x=>x!==w)];K.layout(d.widgets,w.id);}}}
-      return s.save(id,d,revision);
+      if(Object.hasOwn(patch,'style')&&!patch.widgetId)d.style=K.style(patch.style,patch.style===null?{}:d.style);
+      if(patch.widgetId){const w=d.widgets.find(w=>w.id===patch.widgetId);if(!w)K.bad('widget not found');if(patch.remove===true)d.widgets=d.widgets.filter(x=>x!==w);else {if(patch.spec){if(!K.plain(patch.spec))K.bad('invalid widget spec');Object.assign(w,{source:undefined,recipe:undefined,computed:undefined,watch:undefined,runtime:undefined},patch.spec,{id:w.id,grid:w.grid});}if(patch.title!==undefined)w.title=patch.title;if(Object.hasOwn(patch,'style'))w.style=K.style(patch.style,patch.style===null?{}:w.style);if(patch.grid){w.grid=K.grid({...w.grid,...patch.grid});d.widgets=[w,...d.widgets.filter(x=>x!==w)];K.layout(d.widgets,w.id);}}}
+      return s.save(id,d,revision,options);
     },
-    add(id,w){const d=get(id);if(!d||d.widgets.length>=64)K.bad('choose a dashboard with room');const item=fullWidget({...w,id:crypto.randomUUID(),grid:w.grid||{x:0,y:d.widgets.reduce((m,w)=>Math.max(m,w.grid.y+w.grid.h),0),w:4,h:3}});mutate(()=>{d.widgets.push(item);K.layout(d.widgets);});return clone(item);},
+    add(id,w,{draft}={}){const d=get(id);if(!d||d.widgets.length>=64)K.bad('choose a dashboard with room');const item=fullWidget({...w,id:crypto.randomUUID(),grid:w.grid||{x:0,y:d.widgets.reduce((m,w)=>Math.max(m,w.grid.y+w.grid.h),0),w:4,h:3}});const push=()=>mutate(()=>{d.widgets.push(item);K.layout(d.widgets);},!draft);if(draft)drafting(d.id,d,draft,push);else push();return clone(item);},
     update(id,fn,{version=false}={}){const found=s.find(id);if(!found)K.bad('widget not found');mutate(()=>{const next=clone(found.widget);fn(next);const checked=fullWidget(next,{legacy:!found.widget.source});if(!checked.source&&JSON.stringify(checked.data)!==JSON.stringify(found.widget.data))K.bad('No data source · Ask chat to connect one');found.dashboard.widgets[found.dashboard.widgets.indexOf(found.widget)]=checked;},version);return clone(s.find(id).widget);},
     configure(p){const next=prefs({...state.prefs,...p});mutate(()=>state.prefs=next);return s.list();},
-    undo(){if(!state.versions.length)return s.list();const v=state.versions.at(-1);mutate(()=>{state.versions.pop();state.dashboards=clone(v.dashboards);state.prefs=clone(v.prefs);},false);return s.list();},dispose(){require('./widget-service').close(c.profile);closeBackground(c.profile);}};
+    undo(){if(drafts.size)K.bad('accept or discard the chat changes first');if(!state.versions.length)return s.list();const v=state.versions.at(-1);mutate(()=>{state.versions.pop();state.dashboards=clone(v.dashboards);state.prefs=clone(v.prefs);},false);return s.list();},dispose(){require('./widget-service').close(c.profile);closeBackground(c.profile);}};
   return s;
 }
 function checkOwnerContent(w,text){
@@ -87,6 +99,13 @@ function picture(img){
   while(bytes.length>400*1024&&img.getSize().width>320){img=img.resize({width:Math.floor(img.getSize().width*.75)});bytes=img.toJPEG(55);mime='image/jpeg';}
   return bytes.length<=400*1024?{mime,data:bytes.toString('base64')}:null;
 }
+// The dashboard tab is see-through over its background scene; flatten both (premultiplied BGRA) so the picture shows what the owner sees.
+function behind(front,back){
+  const size=front.getSize(),f=front.toBitmap(),b=back&&!back.isEmpty()?back.resize(size).toBitmap():null;
+  if(!b||b.length!==f.length)return front;
+  for(let i=0;i<f.length;i+=4){const k=(255-f[i+3])/255;for(let j=i;j<i+3;j++)f[j]=Math.min(255,f[j]+b[j]*k);f[i+3]=255;}
+  return require('electron').nativeImage.createFromBitmap(f,size);
+}
 async function inspect(P,id,{model}={}){
   const s=of(P),d=s.get(id);if(!d)K.bad('dashboard not found');
   const {pathToFileURL}=require('node:url'),url=pathToFileURL(path.join(__dirname,'pages/dashboard.html')).href,W=profiles.windowOf(P);
@@ -109,15 +128,15 @@ async function inspect(P,id,{model}={}){
     if(wc.isLoadingMainFrame?.())await bounded(new Promise(resolve=>wc.once('did-finish-load',resolve)));
     const snapshot={...view(P,d.id),backgroundId:temporary?'':backgrounds.get(P.id)?.id||''};
     const report=await bounded(wc.executeJavaScript('window.inspectDashboard('+JSON.stringify(snapshot)+','+JSON.stringify(d.id)+')'));
-    const result={ok:true,report};
+    const result={ok:true,report,...(s.draftOf(d.id)?{draft:'Applied as a draft · the owner accepts or discards it on the dashboard'}:{})};
     if(require('./providers').acceptsImages({model})){
       try{
         await bounded(wc.executeJavaScript('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'));
         // Never capture a navigated or repurposed WebContents, even after an asynchronous render.
         if(wc.getURL().split('?')[0]!==url)throw Error('Dashboard preview unavailable');
-        const captured=await bounded(wc.capturePage());
+        const captured=await bounded(wc.capturePage()),scene=!temporary&&backgrounds.get(P.id)?.view;
         if(wc.getURL().split('?')[0]!==url)throw Error('Dashboard preview unavailable');
-        const image=picture(captured);
+        const image=picture(scene?.getVisible()?behind(captured,await bounded(scene.webContents.capturePage()).catch(()=>null)):captured);
         if(image)result.images=[image];else result.note='Dashboard picture unavailable';
       }catch{result.note='Dashboard picture unavailable';}
     }
@@ -136,9 +155,10 @@ function register(c){
   c.handle('dashboards:open',({id},{profile})=>open(profile,K.str(id,80)),all);
   c.handle('dashboards:new',({name:n},{profile})=>{const d=of(profile).create(n);return open(profile,d.id);},['shell','dashboard']);
   c.handle('dashboards:undo',(_,{profile})=>{const r=of(profile).undo();syncBackground(profile);return {...view(profile),backgroundId:backgrounds.get(profile.id)?.id||''};},['dashboard','settings']);
+  for(const verb of ['accept','discard'])c.handle('dashboards:'+verb,({id},{profile})=>{of(profile)[verb](K.str(id,80));const W=profiles.windowOf(profile),shown=of(profile).get(W?.dashboardId)||of(profile).state.dashboards[0];if(W&&shown){W.dashboardId=shown.id;W.dashboardName=shown.slug;}syncBackground(profile);return {...view(profile),backgroundId:backgrounds.get(profile.id)?.id||''};},['dashboard']);
   c.handle('dashboards:configure',({patch},{profile})=>{if(!K.plain(patch))K.bad('invalid preferences');const r=of(profile).configure(patch);if(r.prefs.paused)require('./widget-service').close(profile);return r;},['settings']);
   c.handle('dashboards:offer',({id,yes},{profile})=>{if(typeof yes!=='boolean')K.bad('choose yes or no');return respond(profile,id,yes);},['shell','chat']);
   c.handle('dashboard:link',({url},{profile})=>({ok:true,id:require('./tabs').of(profile).create({url:K.url(url)})}),['dashboard']);
   c.handle('widget:interact',({id,action,value},{profile})=>{const s=of(profile);s.update(id,w=>{if(action==='check'&&w.type==='checklist'&&Number.isInteger(value?.index)&&w.data.items[value.index])w.data.items[value.index].done=value.done===true;else if(action==='timer'&&['timer','countdown'].includes(w.type)){if(w.data.running)w.data.seconds=Math.max(0,w.data.seconds-(Date.now()-w.data.startedAt)/1000);w.data.running=!w.data.running;w.data.startedAt=Date.now();}else K.bad('invalid interaction');});return s.list();},['dashboard']);
 }
-module.exports={of,create,name,prefs,locator,watch,fullWidget,register,open,syncBackground,closeBackground,backgrounds,offer,respond,findings,DEFAULTS,starters,view,checkOwnerContent,inspect,picture};
+module.exports={of,create,name,prefs,locator,watch,fullWidget,register,open,syncBackground,closeBackground,backgrounds,offer,respond,findings,DEFAULTS,starters,view,checkOwnerContent,inspect,picture,behind};

@@ -16,7 +16,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 button:disabled { opacity:.4; cursor:default; }
 [hidden] { display:none!important; }
 #dashboard { min-height:100vh; padding:32px clamp(20px,4vw,64px); background:var(--bg); }
-.has-background #dashboard { background:color-mix(in srgb,var(--bg) 94%,transparent); }
+.has-background #dashboard { background:transparent; }
 .dash-header { display:flex; align-items:center; justify-content:space-between; gap:24px; margin-bottom:24px; }
 .eyebrow { color:var(--accent); font:11px var(--mono); letter-spacing:.05em; margin:0 0 10px; }
 h1 { font-size:28px; letter-spacing:-.035em; line-height:1.2; font-weight:500; margin:0; }
@@ -28,7 +28,7 @@ nav { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 select,input { font-size:12px; min-width:0; }
 select { padding-right:24px; }
 .widget-grid { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); grid-auto-rows:56px; gap:var(--spacing); align-items:stretch; }
-.widget-card { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:16px; overflow:auto; min-width:0; position:relative; display:flex; flex-direction:column; }
+.widget-card { color:var(--fg); background:var(--panel); border:1px solid var(--card-line,var(--line)); border-radius:var(--radius); padding:16px; overflow:auto; min-width:0; position:relative; display:flex; flex-direction:column; }
 .widget-heading { display:flex; align-items:baseline; gap:8px; justify-content:space-between; margin:0 0 12px; flex:none; }
 .widget-heading h2 { font:11px/1.5 var(--mono); margin:0; color:var(--muted); overflow-wrap:anywhere; }
 .widget-kind { font:9px var(--mono); color:var(--muted); flex:none; }
@@ -77,3 +77,18 @@ th { font:10px var(--mono); color:var(--muted); font-weight:400; }
 @media(prefers-reduced-motion:reduce) { *{transition:none!important} }
 
 .widget-progress { width:100%; height:6px; accent-color:var(--accent); }
+
+/* Chat looks (44): card-scoped tokens set from validated values; sizes zoom the body, the heading keeps its rhythm. */
+.widget-card[data-font=mono] { font-family:var(--mono); }
+.widget-card[data-size=small] .widget-body { zoom:.85; }
+.widget-card[data-size=large] .widget-body { zoom:1.25; }
+.widget-card[data-size=huge] .widget-body { zoom:1.6; }
+/* Dot lettering: heavy mono glyphs seen through a grid of round dots sized to each line's own text. No font is fetched. */
+.widget-card[data-font=dot] { font-family:var(--mono); }
+.widget-card[data-font=dot] :is(h2,.widget-kind,.widget-number,.widget-time,.widget-weather,.widget-content p,.widget-content h3,.widget-content li,.widget-content td,.widget-content th,.widget-check span) {
+  font-family:var(--mono); font-weight:800; letter-spacing:.06em;
+  -webkit-mask:radial-gradient(circle,#000 60%,transparent 66%) 0 0/.15em .15em; mask:radial-gradient(circle,#000 60%,transparent 66%) 0 0/.15em .15em;
+}
+.widget-card[data-font=dot] :is(.widget-number,.widget-time) { font-weight:900; letter-spacing:.1em; }
+.draft-bar { position:sticky; top:8px; z-index:2; display:flex; align-items:center; gap:8px; margin:0 0 16px; padding:10px 12px; border:1px solid var(--accent); border-radius:var(--radius); background:var(--panel); }
+.draft-bar p { flex:1; margin:0; font:11px var(--mono); color:var(--fg); overflow-wrap:anywhere; }

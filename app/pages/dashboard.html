@@ -3,6 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Dashboard</title><link rel="stylesheet" href="dashboard.css"></head>
 <body><main id="dashboard"><header class="dash-header"><div><p class="eyebrow">Dot / <span id="dashSlug">Work</span></p><h1 id="dashName">Your dashboard</h1></div><nav aria-label="Dashboard controls"><select id="dashSwitcher" aria-label="Open dashboard"></select><button id="undo" class="btn">Undo</button><button id="changeChat" class="btn">Change with chat</button></nav></header>
 <div id="status" role="status" aria-live="polite"></div>
+<div id="draftBar" class="draft-bar" role="region" aria-label="Chat changes" hidden><p id="draftText"></p><button id="discard" class="btn" type="button">Discard</button><button id="accept" class="btn primary" type="button">Accept</button></div>
 <section id="widgetGrid" class="widget-grid" aria-label="Dashboard widgets"></section><p id="empty" class="empty" hidden>No widgets</p>
 
 </main><script src="ui-copy.js"></script>

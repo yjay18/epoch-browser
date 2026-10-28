@@ -41,7 +41,7 @@
         },
         {
           "name": "edit_dashboard",
-          "description": "Move, resize, remove or retitle a widget, rename a dashboard or change its background. Read list first for ids and revision.",
+          "description": "Move, resize, restyle, remove or retitle a widget, restyle every widget, rename a dashboard or change its background. Applies at once as a draft. Read list first for ids and revision.",
           "api": "dashboards.edit",
           "input_schema": {
             "type": "object",
@@ -89,7 +89,49 @@
                     "additionalProperties": false,
                     "required": []
                   },
-                  "spec": {}
+                  "spec": {},
+                  "style": {
+                    "type": "object",
+                    "description": "With widgetId: that widget's look. Without: every widget's look (a widget's own style wins). null clears.",
+                    "properties": {
+                      "font": {
+                        "enum": [
+                          "sans",
+                          "mono",
+                          "dot",
+                          null
+                        ],
+                        "description": "dot = Dot's dot-matrix lettering"
+                      },
+                      "color": {
+                        "description": "Text: hex colour such as #ff6a2b, or null to clear"
+                      },
+                      "accent": {
+                        "description": "Accent (numbers' highlights, charts, progress): hex colour such as #ff6a2b, or null to clear"
+                      },
+                      "background": {
+                        "description": "Card background: hex colour such as #ff6a2b, or null to clear"
+                      },
+                      "border": {
+                        "description": "Card border: hex colour such as #ff6a2b, or null to clear"
+                      },
+                      "radius": {
+                        "description": "Corner radius in px, a whole number 0-32, or null"
+                      },
+                      "size": {
+                        "enum": [
+                          "small",
+                          "normal",
+                          "large",
+                          "huge",
+                          null
+                        ],
+                        "description": "Text size"
+                      }
+                    },
+                    "required": [],
+                    "additionalProperties": false
+                  }
                 },
                 "additionalProperties": false,
                 "required": []
@@ -105,7 +147,7 @@
         },
         {
           "name": "create_widget",
-          "description": "Add a widget with a real declared source. Ask which source if none is known.",
+          "description": "Add a widget with a real declared source; it may carry a style. Applies at once as a draft. Ask which source if none is known.",
           "api": "create_widget",
           "input_schema": {
             "type": "object",
