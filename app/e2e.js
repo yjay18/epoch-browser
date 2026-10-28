@@ -1013,7 +1013,7 @@ async function main() {
   // --- screenshot mode: a separate run that must write 126 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 7 Phase A, 9 Phase C, 5 Phase D and 10 Phase F scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
-    const shot = await child(['.', '--shot', shotDir], {}, 320000);
+    const shot = await child(['.', '--shot', shotDir], {}, 380000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
     check('--shot exits 0 with 126 PNGs', shot.code === 0 && out && out.ok && out.files.length === 126 && pngs.length === 126

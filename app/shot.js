@@ -126,7 +126,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     focusShell('address');
     await until('the address selected', () => S(`(c => document.activeElement === c && c.selectionStart === 0 && c.selectionEnd === c.value.length)(document.getElementById('cmd'))`));
   };
-  const loaded = (id, url) => until('tab ' + id + ' to load ' + url, () => tabReady(tabs.wcOf(id), url));
+  // No url: an internal page (settings, resume, chat) ready at whatever address it lands on, past the first about:blank.
+  const loaded = (id, url) => until('tab ' + id + ' to load ' + (url || 'its page'), () => { const wc = tabs.wcOf(id); return tabReady(wc, url || (/^about:/.test(wc.getURL()) ? null : wc.getURL())); });
   const files = [];
   let scale = 1;
   const type = text => { for (const ch of text) swc.sendInputEvent({ type: 'char', keyCode: ch }); };
@@ -1382,7 +1383,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       const hit = await picker.view.webContents.executeJavaScript(`dotSelection.pick(${JSON.stringify(point)})`);
       await picker.view.webContents.executeJavaScript(`box(${JSON.stringify(hit.rect)});true`);
       await shoot(p + '92-selection-picker', [view,picker.view]);
-      await picker.view.webContents.executeJavaScript(`dotSelection.pick(${JSON.stringify({...point,commit:true})})`);
+      await picker.view.webContents.executeJavaScript(`dotSelection.pick(${JSON.stringify({...point,commit:true})})`).catch(() => {}); // a commit closes the picker view, sometimes before this call returns
       const result = await started;
       if(!result.ok)throw Error('selection fixture failed');
       await C(`selection=${JSON.stringify(result.selection)};renderSelection();true`);
@@ -1444,7 +1445,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#menu to close', async () => !await visible('#menu'));
       await overlay(false);
-      const web = tabs.create({ url });
+      let web = tabs.create({ url });
       const wc = tabs.viewOf(web).webContents;
       await loaded(web, url);
       await until('the shell to show the tab', () => S(`document.querySelector('#tabs .tab[aria-selected=true] .t')?.textContent === ${JSON.stringify(TITLE)}`));
@@ -1487,7 +1488,9 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web); await passA(p, web); await passC(p, web); await passD(p, web); await passF(p, web); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
+        if (!tabs.has(web)) web = tabs.create({ url }); // passTabs closed the fixture page; the phase scenes after it share a new one
+        await passA(p, web); await passC(p, web); await passD(p, web); await passF(p, web); }
       tabs.close(web);
     }
     return { scale, files };
