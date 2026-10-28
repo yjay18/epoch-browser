@@ -1219,7 +1219,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const savedGhost = settings.get('ghost'), W = require('./profiles').windowOf(profile), wc = tabs.wcOf(web);
     let started, g, set;
     try {
-      tabs.activate(web); await loaded(web, url); setDock(true);
+      tabs.activate(web); if (wc.getURL() !== url) wc.loadURL(url).catch(() => {}); await loaded(web, url); setDock(true); // earlier scenes leave it elsewhere
       await until('the chat composer', () => dockView() && !dockView().webContents.isLoading());
       const view = dockView(), C = js => view.webContents.executeJavaScript(js);
       await fit(wc, tabs.viewOf(web).getBounds()); await fit(view.webContents, view.getBounds());
