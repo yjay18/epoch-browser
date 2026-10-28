@@ -13,7 +13,7 @@ const AI_CHANNELS = Object.freeze(['agent:', 'chat:', 'selection:', 'ghosts:', '
  * Always refused in an incognito window: each would write outside the window's memory (bookmarks excepted, 25.4).
  * looks:change is here, not with AI: its edit lands in the parent profile's saved look.
  */
-const OFF_CHANNELS = Object.freeze(['lab:', 'keys:set', 'keys:clear', 'keys:import', 'import:', 'profiles:create',
+const OFF_CHANNELS = Object.freeze(['memory:', 'resume:', 'backup:', 'updates:', 'lab:', 'keys:set', 'keys:clear', 'keys:import', 'import:', 'profiles:create',
   'profiles:update', 'profiles:delete', 'spaces:create', 'spaces:rename', 'vault:', 'signin:', 'mcp:', 'skills:approve',
   'privacy:clear', 'history:delete', 'startpage:set', 'sources:set', 'plugins:load', 'plugins:reload', 'plugins:remove',
   'plugins:set', 'plugins:configure', 'plugins:patch', 'plugins:resolve', 'plugins:restore', 'plugins:undo',

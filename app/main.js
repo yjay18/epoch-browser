@@ -97,7 +97,7 @@ const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…
 const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'chat:bar', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick', 'tabs:act', 'groups:update']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 const FORBIDDEN = { ok: false, error: 'forbidden' };
-const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins', 'widgets', 'skills', 'ai', 'extensions', 'sidebar']); // settings:open {section}: the settings page scrolls there (#hash)
+const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins', 'widgets', 'skills', 'ai', 'extensions', 'sidebar', 'memory', 'backup', 'about']); // settings:open {section}: the settings page scrolls there (#hash)
 // pass FS (ARCHITECTURE.md 28): cards that cannot wait behind a page in full screen (it ends first); every other card waits
 const URGENT = new Set(['action', 'cap', 'steps', 'takeover']);
 const FS_WORLD = 1008; // isolated world for the one constant full-screen snippet (1001 agent … 1007 picture in picture, 1010 watch)
@@ -190,6 +190,8 @@ function createWindow(P, { fill, body } = {}) {
     viewPrefs: OFFSCREEN, barRevealed: false, prompts: new Map(), shellReady: null, saveTimer: null, live: new Set(), pending: new Map(),
     winFs: false, fsTarget: null, fsOwned: false }; // pass FS (28): macOS full screen now, what Dot asked for, entered for a page; per window
   const firstOfP = !windowsOf(P).length;
+  const crashed = firstOfP && require('./recovery').begin(P);
+  W.recoveryPending = crashed && !SMOKE && !SHOT;
   allW.add(W);
   const n = allW.size - 1; // a second window opens a little down and right of the first
   const win = W.win = new BaseWindow({
@@ -242,7 +244,7 @@ function createWindow(P, { fill, body } = {}) {
   W.phasePrefs = OFFSCREEN;
   const m = W.tabs = tabs.createManager({
     win, barHeight: W.barH, viewPrefs: OFFSCREEN, profile: P, spaces: spaces.of(P),
-    onChange: s => { send(W, 'tabs:update', s); saveSoon(W); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); },
+    onChange: s => { send(W, 'tabs:update', s); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); },
     onActive: id => {
       if (W.ghostsOpen) setGhosts(W, false);
       send(W, 'tab:active', { id });
@@ -274,6 +276,8 @@ function createWindow(P, { fill, body } = {}) {
     onSpaceChange: (from, to) => pluginHost.startTransition(P, from, to),
     onDashboard: (from, to) => pluginHost.startTransition(P, from, to), // 17.8.3: the profile's start-page prefs on every home load
     onContextMenu: (id, params) => navExtras.onContextMenu(id, params, P),
+    onCrashed: d => require('./recovery').log(P, d.reason, d.exitCode),
+    onHung: async id => { const choice = await prompt(W, { kind: 'hung', origin: 'Dot', text: 'This tab is not responding', choices: [{ id: 'wait', label: 'Wait' }, { id: 'reload', label: 'Reload' }], safe: 'wait' }); if (choice === 'reload') m.reload(id); },
     onClosed: c => navExtras.onClosed(c, P)
   });
   m.setSearchTemplate(settings.of(P).searchTemplate()); // each window searches with its own profile's engine
@@ -296,7 +300,22 @@ function createWindow(P, { fill, body } = {}) {
   let later = [];
   if (fill) { try { fill(m); } catch (e) { process.stderr.write(`new window: ${e.message}\n`); } if (m.activeId() == null) m.create(); }
   else if (body) restore(m, body);
-  else { const saved = tabSession.loadAll(P.dir, m.spaces.ids()); restore(m, saved); later = Array.isArray(saved.windows) ? saved.windows : []; }
+  else {
+    const saved = tabSession.loadAll(P.dir, m.spaces.ids());
+    if (W.recoveryPending) {
+      m.create();
+      W.shellReady.then(async () => {
+        const choice = await prompt(W, { kind: 'recovery', origin: 'Dot', text: 'Dot quit unexpectedly', choices: [{ id: 'restore', label: 'Restore tabs' }, { id: 'skip', label: 'Not now' }], safe: 'skip' }, { timeoutMs: 0 });
+        if (!alive(W)) return;
+        W.recoveryPending = false;
+        if (choice === 'restore') {
+          const old = m.list().tabs.map(t => t.id); restore(m, saved); old.forEach(id => m.close(id));
+          for (const body of (saved.windows || []).slice(0, MAX_WINDOWS - 1)) createWindow(P, { body });
+        }
+        saveSoon(W);
+      });
+    } else { restore(m, saved); later = Array.isArray(saved.windows) ? saved.windows : []; }
+  }
   if (firstOfP) {
     // what pass 4 read at launch, per profile now: its own keys, vault, chats and downloads list (each loads itself)
     keys.loadProfile(P);
@@ -315,7 +334,7 @@ function createWindow(P, { fill, body } = {}) {
 function restore(m, body = {}) {
   for (const [space, list] of Object.entries(body.spaces || {})) {
     if (!m.spaces.has(space) || !Array.isArray(list) || !list.length) continue;
-    const ids = list.map(t => m.create({ url: t.url, activate: false, space, lazy: true }));
+    const ids = list.map(t => m.create({ url: t.url, history: t.history, activate: false, space, lazy: true }));
     list.forEach((t, i) => { if (t.pinned === true) m.pin(ids[i], true); });
     ((body.groups && body.groups[space]) || []).forEach((g, gi) => {
       const mine = ids.filter((_, i) => list[i].group === gi);
@@ -332,6 +351,7 @@ function restore(m, body = {}) {
 function closeWindow(W) {
   const P = W.profile;
   sidebar.dispose(W);
+  if (!P.incognito && windowsOf(P).length === 1) require('./recovery').clean(P);
   ghost.panelClosed(W.tabs);
   require('./page-selection').closeWindow(W);
   allW.delete(W);
@@ -360,13 +380,26 @@ const titleOf = P => (P.incognito ? 'dot · incognito' : 'dot · ' + P.name);
 
 // Tabs are saved shortly after every change, not only on close, so a crash or a force quit keeps them.
 const SAVE_MS = 1500;
+function resumeSnapshot(P) {
+  const spaces = {};
+  for (const W of windowsOf(P)) if (W.tabs && !W.recoveryPending) {
+    const state = W.tabs.sessionSnapshot();
+    for (const [name, s] of Object.entries(state.spaces)) {
+      if (!spaces[name]) spaces[name] = { tabs: [], groups: [], activeId: s.activeId };
+      spaces[name].tabs.push(...s.tabs); spaces[name].groups.push(...s.groups);
+      if (W === Wof(P)) spaces[name].activeId = s.activeId;
+    }
+  }
+  return { spaces, names: Object.fromEntries(require('./spaces').of(P).list().map(s => [s.id, s.name])) };
+}
 /** Every window of P in one file (27.4): the first window's spaces, then windows: the others. closing: a window that goes
  *  while P keeps another one, left out (its tabs close with it). */
 function saveSession(P, closing = null) {
   const open = windowsOf(P).filter(x => x.tabs && x !== closing), list = open.length ? open : closing && closing.tabs ? [closing] : [];
-  if (!list.length || P.incognito) return;
+  if (!list.length || P.incognito || list.some(W => W.recoveryPending)) return;
   const [head, ...rest] = list;
-  try { tabSession.saveAll(P.dir, { ...head.tabs.listAll(), windows: rest.map(x => x.tabs.listAll()) }, head.tabs.spaces.ids()); }
+  try { require('./resume').of(P).capture(resumeSnapshot(P)); } catch (e) { process.stderr.write('session history not saved\n'); }
+  try { tabSession.saveAll(P.dir, { ...head.tabs.sessionSnapshot(), windows: rest.map(x => x.tabs.sessionSnapshot()) }, head.tabs.spaces.ids()); }
   catch (e) { process.stderr.write(`session not saved: ${e.code || e.message}\n`); }
 }
 function saveSoon(W) {
@@ -1050,6 +1083,9 @@ app.whenReady().then(async () => {
   const widevine = components ? components.whenReady().then(() => null, e => e) : Promise.resolve(new Error('not castLabs\' Electron: no Widevine'));
   if (SMOKE || SHOT) widevine.then(e => process.stderr.write(`components: ${JSON.stringify(components ? components.status() : {})}${e ? ` (${e.message})` : ''}\n`));
   const userData = app.getPath('userData');
+  let restoreResult; // a damaged restore journal must not stop Dot from starting; .restore stays for a later try
+  try { restoreResult = require('./backup').applyPending(userData); } catch { process.stderr.write('restore could not be applied\n'); }
+  if (restoreResult?.rolledBack) process.stderr.write('restore could not finish; previous data kept\n');
   // pass 4.5 (17.5): the one-time, verified move of pass-3/4 data into the first profile, before any store reads a file.
   // A failed migration changed nothing: open no window and say so (tests get the one JSON line).
   const mig = await migrate.run(userData, { safe: require('electron').safeStorage, isTest: SMOKE || SHOT });
@@ -1069,7 +1105,7 @@ app.whenReady().then(async () => {
   // The module context (17.2). ctx.root is the userData root (shared stores); ctx.forProfile(P) is the profile-bound
   // context (userData = P.dir; send/prompt/… bound to P's window, no-ops while it is closed) that handlers get as
   // meta.ctx. The unscoped send/prompt/… are deprecated: they go to the fallback profile's window.
-  ctx = { promptInWindow: (W, req, o) => prompt(W, req, o), homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
+  ctx = { saveSessions: () => { for (const P of profiles.list()) saveSession(P); }, promptInWindow: (W, req, o) => prompt(W, req, o), homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
     ghostUpdate: (P, state) => { for (const W of windowsOf(P)) { const s = state(W); send(W, 'ghosts:update', s); sendTo(W, 'ghosts', 'ghosts:update', s); } },
     ghostWindow: P => windowsOf(P).find(W => W.ghostsOpen),
     toggleGhosts: W => ({ ok: true, open: setGhosts(W, !W.ghostsOpen) }),
@@ -1126,7 +1162,7 @@ app.whenReady().then(async () => {
   for (const m of [spaces, permissions, downloads, safeBrowsing, blocker, history, navExtras, privacy, agent, settings,
     providers, usage, chatStore, ghost, require('./page-selection'), require('./replays'), vault, autofill, require('./trusted-signin'), require('./passkeys'), require('./twofactor'), onepassword, bookmarks, agentsRegistry, importers, mcpServer,
     takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info'),
-    incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), sidebar, limiter]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
+    incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), sidebar, limiter, require('./memories'), require('./resume'), require('./backup'), require('./updates')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
   app.on('second-instance', (_e, argv, cwd) => {

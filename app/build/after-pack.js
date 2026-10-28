@@ -23,6 +23,8 @@ const status = out => `VMP: ${String(out).replace(/\x1b\[[0-9;]*m/g, '').split('
 exports.default = async ctx => {
   await ctx.packager.addElectronFuses(ctx, await ctx.packager.generateFuseConfig(FUSES));
   if (ctx.electronPlatformName !== 'darwin') return; // the VMP step for Windows would go after its code signing (castLabs), not here
+  const marker = require('node:path').join(ctx.appOutDir, (ctx.packager.appInfo?.productFilename || 'Dot') + '.app', 'Contents/Resources/dot-vmp.json');
+  require('node:fs').rmSync(marker, { force: true });
   if (process.env.DOT_SKIP_VMP === '1') {
     console.warn('\n!!! DOT_SKIP_VMP=1: this build has NO production VMP signature. Netflix, Disney+ and other streaming services will refuse it. Do not ship it. !!!\n');
     return;
@@ -30,6 +32,7 @@ exports.default = async ctx => {
   const r = spawnSync('python3', ['-m', 'castlabs_evs.vmp', '--no-ask', 'sign-pkg', ctx.appOutDir], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15 * 60000 });
   const out = `${r.stdout || ''}${r.stderr || ''}${r.error ? r.error.message : ''}`;
   if (r.status !== 0) throw new Error(failure(out)); // stops the build before anything is code-signed
+  require('node:fs').writeFileSync(marker, JSON.stringify({ vmp: true }));
   console.log(`  • ${status(out)}`);
 };
 

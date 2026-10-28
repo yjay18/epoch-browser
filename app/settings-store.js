@@ -9,6 +9,10 @@ const profiles = require('./profiles');
 const { SHARED_DIRNAME } = require('./paths');
 
 const DEFAULTS = Object.freeze({
+  memory: { enabled: true },
+  resume: { days: 30 },
+  recovery: { log: false },
+  updates: { automatic: true },
   search: { engine: 'duckduckgo', custom: '' },                 // engine: duckduckgo|google|brave|kagi|custom; custom = https URL with one %s
   downloads: { dir: '' },                                       // '' = app.getPath('downloads')
   safeBrowsing: { enabled: true },
@@ -58,6 +62,10 @@ const withDefaults = (key, v) => ({ ...DEFAULTS[key], ...obj(v) }); // pass-4 ke
  * stays configured and downloads report "folder unavailable" instead of silently landing somewhere else.
  */
 const VALIDATE = {
+  memory(v) { obj(v); return { enabled: bool(v.enabled, 'enabled') }; },
+  resume(v) { obj(v); return { days: oneOf(v.days, [7, 30, 90], 'days') }; },
+  recovery(v) { obj(v); return { log: bool(v.log, 'log') }; },
+  updates(v) { obj(v); return { automatic: bool(v.automatic, 'automatic') }; },
   search(v) {
     obj(v);
     const engine = v.engine;
@@ -317,7 +325,7 @@ function register(ctx) {
       electron: process.versions.electron, chrome: process.versions.chrome,
       node: process.versions.node, platform: process.platform, arch: process.arch }
   }), 'settings');
-  ctx.handle('settings:set', ({ key, value }, { profile } = {}) => (typeof key === 'string' ? of(profile).set(key, value) : { ok: false, error: 'bad-input', message: 'unknown setting' }), 'settings');
+  ctx.handle('settings:set', ({ key, value }, { profile } = {}) => (profile?.incognito && ['memory', 'resume', 'recovery', 'updates'].includes(key) ? { ok: false, error: 'incognito' } : typeof key === 'string' ? of(profile).set(key, value) : { ok: false, error: 'bad-input', message: 'unknown setting' }), 'settings');
   const picking = new Set(); // one folder dialog at a time per profile
   ctx.handle('settings:pick-downloads-dir', async (_p, { profile, ctx: pc } = {}) => {
     if (picking.has(profile.id)) return { ok: false, error: 'busy' };

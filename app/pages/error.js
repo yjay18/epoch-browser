@@ -25,7 +25,7 @@
     offline: ["You're offline", ['Check your connection']],
     dns: [`Cannot find ${host}`, ['Check the address']],
     cert: ["This connection isn't private", [`${host}'s certificate can't be trusted (`, mono(), ')']],
-    crash: ['This tab stopped working', ['Reload to try again (⌘R)']],
+    crash: ['This tab crashed', ['Reload to try again (⌘R)']],
     failed: [`${host} didn't load`, [mono()]]
   };
   const [what, where] = COPY[kind];
@@ -36,6 +36,7 @@
 
   // try again: only to an http(s) URL, and never for a certificate error (no "proceed anyway")
   const retry = document.getElementById('retry');
+  if (kind === 'crash') retry.textContent = 'Reload';
   if (web && kind !== 'cert') { retry.href = url.href; retry.hidden = false; }
   // tabs.js drops the blank entry of the failed URL right after this page commits (not for a crash), but the page's
   // history.length keeps counting it until the next load: on a fresh navigation, count one less

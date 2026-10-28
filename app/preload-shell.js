@@ -127,6 +127,7 @@ contextBridge.exposeInMainWorld('dot', {
   },
   signin: { site: () => call('signin:site', {}), revoke: () => call('signin:revoke', {}) },
   blocker: { toggleSite: () => call('blocker:toggle-site', {}), status: () => call('blocker:status', {}) }, // status: pass D1 (25.8)
+  resume: { open: () => call('resume:open', {}) },
   spaces: {
     list: () => call('spaces:list', {}),
     switch: name => call('spaces:switch', { name }),

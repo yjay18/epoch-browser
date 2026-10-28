@@ -19,6 +19,7 @@ const ERROR_URL = pathToFileURL(P.ERROR_FILE).href;
 const INTERNAL = {
   lab: {label:'dot://lab',url:pathToFileURL(P.LAB_FILE).href,file:P.LAB_FILE,preload:P.PRELOAD_LAB,title:'Lab'},
   dashboard: { label: 'dot://dashboard', url: pathToFileURL(P.DASHBOARD_FILE).href, file: P.DASHBOARD_FILE, preload: P.PRELOAD_DASHBOARD, title: 'Dashboard' },
+  resume: { label: 'dot://resume', url: pathToFileURL(P.RESUME_FILE).href, file: P.RESUME_FILE, preload: P.PRELOAD_RESUME, title: 'Resume' },
   settings: { label: SETTINGS_LABEL, url: SETTINGS_URL, file: P.SETTINGS_FILE, preload: P.PRELOAD_INTERNAL, title: 'Settings' },
   chat: { label: 'dot://chat', url: pathToFileURL(P.CHAT_FILE).href, file: P.CHAT_FILE, preload: P.PRELOAD_CHAT, title: 'Chat' },
   import: { label: 'dot://import', url: pathToFileURL(P.IMPORT_FILE).href, file: P.IMPORT_FILE, preload: P.PRELOAD_INTERNAL, title: 'Import' },
@@ -395,12 +396,15 @@ function createManager(o) {
     });
     on('render-process-gone', (_e, d) => {
       if (d.reason === 'clean-exit') return;
+      opts.onCrashed?.(d);
       if(t.plugin){setImmediate(()=>{if(mine())replaceView(t,HOME_URL,{fallback:true});});return;}
       if (t.internal) { setImmediate(() => { if (mine()) load(t, INTERNAL[t.internal].url); }); return; } // an internal page just comes back
       const url = wc.getURL() || t.pending;
       if (errorOf(url)) return;
       setImmediate(() => { if (mine()) load(t, errorPageUrl({ kind: 'crash', code: d.exitCode, url })); });
     });
+    let hung = false;
+    on('unresponsive', () => { if (!hung && opts.onHung) { hung = true; Promise.resolve(opts.onHung(t.id)).finally(() => { hung = false; }); } });
     // details.url on current Electron; the positional url is the deprecated fallback. Internal pages never navigate;
     // while an agent run holds the tab, its gate decides every main-frame navigation and redirect (agent.run).
     const guard = (e, url) => {
@@ -1335,7 +1339,14 @@ function createManager(o) {
     normalizeInput: norm,
     /** this window's search engine (its profile's); false (and unchanged) for a bad template */
     setSearchTemplate(t) { if (!validTemplate(t)) return false; template = t; return true; },
-    list, listAll, activeId, currentSpace, setSpace, create, close, activate, navigate, back, forward, reload, stop, layout, setFrame,
+    list, listAll, sessionSnapshot() {
+      const all = listAll();
+      for (const s of Object.values(all.spaces)) for (const t of s.tabs) {
+        const live = tabs.get(t.id), h = live?.view.webContents.navigationHistory;
+        t.history = require('./navigation-state').clean(live?.savedHistory || (h?.getAllEntries ? { entries: h.getAllEntries(), index: h.getActiveIndex() } : null));
+      }
+      return all;
+    }, activeId, currentSpace, setSpace, create, close, activate, navigate, back, forward, reload, stop, layout, setFrame,
     dockView, lastWebTab, openInternal, openSettings: () => openInternal('settings'), openChat: () => openInternal('chat'),
     openImport: () => openInternal('import'), openGhosts: () => openInternal('ghosts'), resolveRef, spaceOf, wcOf, refresh,
     settingsContents: () => internalContents('settings'), internalContents, isSettingsSender: e => isInternalSender(e, 'settings'),

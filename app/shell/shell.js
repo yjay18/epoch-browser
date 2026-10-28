@@ -895,6 +895,7 @@ const commandHandlers = {
   '/key': enterKeyMode,
   '/key clear': clearKey,
   '/chat': opener(() => dot.chat.open()),
+  '/resume': opener(() => dot.resume.open()),
   '/ghosts': opener(() => dot.ghosts.open()),
   '/pause': () => pauseTasks('pause'),
   '/see': () => pauseTasks('see'),
@@ -1139,7 +1140,7 @@ async function spaceCmd(arg) {
 const spaceRows = () => [...spaces.map(s => ({
   key: s.name, title: s.label, sub: s.tabs ? s.tabs + (s.tabs === 1 ? ' tab' : ' tabs') : 'No tabs yet', current: s.name === space,
   open: () => spaceCmd(s.name)
-})), { key: ' new', title: 'New space…', sub: '/space new <name>', open: () => { closeList(); focusCmd('/space new '); } }];
+})), { key: ' resume', title: 'Resume', sub: 'Past sessions', open: () => { closeList(); dot.resume.open(); } }, { key: ' new', title: 'New space…', sub: '/space new <name>', open: () => { closeList(); focusCmd('/space new '); } }];
 function showSpaces() { openList('spaces', 'Spaces', spaceRows(), 'No spaces', '/work, /personal and /studio also drive there on the road'); }
 
 function ago(ms) {

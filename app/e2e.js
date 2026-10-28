@@ -959,6 +959,8 @@ async function main() {
   check('a crashed bar reloads at bar height with its tabs', !!await until(async () => !shell.isCrashed() && shellH() === BAR_H
     && await S(`document.querySelectorAll('#tabs .tab').length`) === tabs.list().tabs.length, 10000));
 
+  try { await require(APP + '/test/e2eF.js')({ check, until, P0, mainExports, invoke, base: BASE }); } catch (e) { check('phase F checks ran to the end', false, e.stack); }
+
   // --- session restore across a real relaunch (v2, per space): close the window for real (that saves), then a child run on the same folder
   for (const t of tabs.list().tabs.slice(1)) tabs.close(t.id); // home space: just its home tab
   await S(`dot.tabs.new(${JSON.stringify(BASE + '/')})`);
@@ -974,9 +976,11 @@ async function main() {
   const closed = new Promise(res => win.once('closed', res));
   win.close(); await closed;
   const saved = JSON.parse(fs.readFileSync(path.join(pdir, 'session.json'), 'utf8'));
-  check('session.json v2 holds only urls + active, per space id', JSON.stringify(saved) === JSON.stringify({ v: 2, current: WORK, spaces: {
+  const basicSession = { ...saved, spaces: Object.fromEntries(Object.entries(saved.spaces).map(([name, state]) => [name, { ...state, tabs: state.tabs.map(t => { const { title, favicon, history, ...basic } = t; return basic; }) }])) };
+  check('session.json v2 keeps layout while adding bounded navigation metadata', JSON.stringify(basicSession) === JSON.stringify({ v: 2, current: WORK, spaces: {
     home: { tabs: [{ url: 'dot://home', active: false }, { url: BASE + '/', active: true }, { url: BASE + '/next', active: false }] },
     [WORK]: { tabs: [{ url: 'dot://home', active: false }, { url: BASE + '/?work', active: true }] } } }), saved);
+  check('session navigation contains URLs and titles only', Object.values(saved.spaces).flatMap(s => s.tabs).every(t => !t.history || t.history.entries.length <= 100 && t.history.entries.every(e => Object.keys(e).every(k => ['url', 'title'].includes(k)))));
   check('session.json is the profile\'s own, owner-only', (fs.statSync(path.join(pdir, 'session.json')).mode & 0o777) === 0o600 && !fs.existsSync(path.join(userData, 'session.json')));
   // pass D1 (25.8): a damaged filter-list cache falls back to the shipped lists in the relaunch child
   const engineBin = path.join(userData, 'Shared', 'adblock', 'engine.bin'), hadCache = fs.existsSync(engineBin);
@@ -1006,13 +1010,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 116 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 7 Phase A, 9 Phase C and 5 Phase D scenes at the first)
+  // --- screenshot mode: a separate run that must write 126 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 7 Phase A, 9 Phase C, 5 Phase D and 10 Phase F scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 320000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 116 PNGs', shot.code === 0 && out && out.ok && out.files.length === 116 && pngs.length === 116
+    check('--shot exits 0 with 126 PNGs', shot.code === 0 && out && out.ok && out.files.length === 126 && pngs.length === 126
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

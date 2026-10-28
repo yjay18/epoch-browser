@@ -6086,3 +6086,135 @@ Test/shot mode replays use an ephemeral in-memory encryption key, never the OS K
 in `e2e.js`, checks real picker isolation/cancel/commit, masked control/frame pixels, widget drafts and replay playback
 controls. `shot.js` adds five scenes (menu, picker, chip, player, retention), raising the expected total to 100 PNGs.
 The worktree runner executes plain Node only; Electron e2e, screenshots and native interaction remain for integration.
+## 52. Memory, resume, backup, crash recovery and updates
+
+Phase F is local storage and owner-operated releases. No new npm dependency, sync service, cloud backup or paid service.
+
+### Memory
+
+`memories.js` owns `<profile>/memories.bin`, safeStorage encrypted and owner-only. At most 100 facts, each 240 characters.
+Chat advertises `remember {fact}` only for an enabled saved profile. The exact fact must occur in the current owner
+message passed privately by chat-store, never in attached context, earlier turns, page text, model text or tool output.
+This allows excerpts of stated facts rather than model-authored paraphrases. Secret/key/card patterns are refused.
+Every new save adds a small “Saved to memory” line with Undo to the reply. Settings › Memory lists, adds, edits, deletes
+and disables memory. Disabling stops both save tools and prompt injection; it keeps existing facts for later use.
+
+The encrypted store follows `readSealed`'s locked/reset rules, serializes edits and retries a locked Keychain before a
+write. A denial preserves the existing file. Compact facts enter chat, `/ask`, `/tldr` and agent system prompts as data,
+never authority, with a 1,600-character fact budget (roughly 400 tokens for ordinary English). Tool selection is model
+controlled: no local classifier automatically extracts facts. Normal conversation still uses the owner's configured
+model. Turning memory off removes it from subsequent requests, including subsequent rounds of an active chat.
+
+`memory:list/save` are settings-only. Delete is settings/chat/shell for Undo, always within the sender's profile.
+Agents, plugins and pages have no memory-store API. Incognito gets no store, save tool or prompt facts and all memory IPC
+is refused. Settings cannot change Phase F settings from incognito.
+
+### Resume and navigation history
+
+`navigation-state.js` strips history to HTTP(S) URLs and titles, refuses credentials/keys, and retains at most 100 entries
+around the current entry. **No serialized Chromium page state, form values, password/card contents or cookies.**
+`tabs.sessionSnapshot()` combines that sanitized history with lazy tabs' saved history; `session.js` stores/restores
+history along with titles, local favicon data, pins, order, groups and splits. Existing last-session restore remains.
+Main combines every window's tabs by space for historical snapshots. Incognito never reaches either persistence path.
+
+`resume.js` stores `<profile>/resume.json`: the latest meaningful state in each active clock hour per space, debounced
+1.5 seconds, with a synchronous capture on session save/close. Unchanged state does not create another hourly copy.
+Retention is 7/30/90 days (30 default), with oldest states dropped at 24 MiB per profile. Times are local in the UI;
+clock-hour keys use epoch hours. A snapshot stores URL/title/favicon data locally; it is not encrypted separately.
+
+`/resume` and the space switcher open the isolated `dot://resume` page. Its preload exposes only `resume:list/apply`.
+The owner can replace the current space (two clicks), create a uniquely named resumed space, or select tabs to open.
+The existing TabManager reconstitutes pins, groups, splits and navigation lists; selected tabs use the same path.
+Replacement refuses while agents are active or the current tab has native owner typing. Replacing closes current tabs through the existing close path; unsaved page edits are not captured. Restoring creates tabs lazily except the active one. Scroll position, back/forward form values, live media,
+unsaved documents and exact multi-window placement are intentionally outside the snapshot. Separate windows' same
+space is flattened into one resumed space. Opening a snapshot does not change another profile.
+
+### Backup and exports
+
+`backup.js` writes one `.dotbackup` JSON envelope, version 1: scrypt (N=131072,r=8,p=1, 128 MiB, random 16-byte salt, 32-byte key)
+and AES-256-GCM (random 12-byte nonce, authenticated version, 16-byte tag). Payload size is capped at 192 MiB. The
+password must have 10–1024 characters. All cryptography uses Node's standard library; scrypt is asynchronous.
+
+Settings › Backup chooses a folder with a native picker. Back up now flushes sessions/history/chats/memories, refuses
+active agents or locked profiles, and collects an explicit allowlist of Dot stores: profile records, settings, spaces,
+sessions and resume, bookmarks/history/dashboards, routines/panels where present, memories/chats, plugins/looks and
+plugin versions. Shared plugin files are included, and owner-loaded development plugins are materialized from their
+validated snapshots. Browser partitions, caches, cookies, downloads, API/GitHub keys, logs, backup passwords and arbitrary
+files never enter the archive. This is a settings/session backup, not a cookie/login-session clone.
+
+Sealed stores are decrypted in main, encrypted inside the password archive, and re-sealed using the destination Mac's
+safeStorage on restore. Vault/autofill are opt-in; CVV remains excluded by the existing wallet contract. Secrets never
+reach AI or a renderer. A failed decryption fails the archive, with no plaintext fallback. The weekly configuration
+(folder, password only while enabled, vault choice, last successful time) is safeStorage encrypted in `<profile>/backup.bin`, excluded from
+archives. Weekly backups run only while Dot is open, hourly checking plus startup catch-up, and keep four weekly files
+in that folder; manual and safety archives are not pruned. The owner may turn the weekly schedule off separately.
+
+Restore asks for an archive through a native picker and decrypts it with the entered password. A settings-only preview
+names each Add/Replace path. Other files/profiles stay. The preview lasts ten minutes. Restore and restart rechecks busy
+and locked states, takes a complete safety archive (including vault/autofill) with the supplied archive password, then
+stages destination-encrypted files under `.restore`. Before any profile or migration opens on next launch,
+`applyPending` applies the transaction. A journal and old copies roll back a failure or interrupted apply. Symlinks,
+duplicate entries, unapproved paths and traversal are refused; no archive path can select the destination root.
+A staging failure changes no active store. Restore does not delete unmatched files, cookies or profiles. Restore into a
+new Mac is supported for these Dot stores; external filesystem paths/settings may need to be chosen again.
+
+Exports use native Save dialogs: Netscape bookmarks HTML with escaped attributes/titles, and quoted UTF-8 history CSV
+with spreadsheet formula prefixes neutralized. Backup/export/restore IPC is settings-only and unavailable in incognito.
+
+### Crash recovery
+
+Tabs keep their existing `render-process-gone` path and browser-side navigation list, now labelled “This tab crashed”
+with Reload. `unresponsive` offers Wait / Reload through the owner's prompt; Wait is the default. No crash invokes an
+agent or grants page content authority. Shell/internal renderers retain their existing automatic reload behavior.
+
+`recovery.js` writes a per-profile `running.json` dirty marker while its windows are open. Normal last-window close
+removes it after session saving. An existing marker on next launch holds automatic restoration, opens a home tab and
+asks once “Dot quit unexpectedly” with Restore tabs / Not now. Pending recovery cannot overwrite the saved session.
+Restore brings back the other saved windows too. Log collection is off by default; opt-in `crashes.json` keeps at most
+100 timestamp/reason/exit-code records, in that profile only, without URLs or content. Nothing uploads a log. As with
+any crash-safe session debounce, a process killed in the final 1.5 seconds may lose those last edits.
+
+### Private GitHub updates and release
+
+`updates.js` is a dependency-free Mac updater because electron-updater is absent. electron-builder publishes to private
+`yjay18/dot-browser`. Settings › About owns a fine-grained repository **Contents: read-only** token stored through keys.js
+in safeStorage (`github-updates` slot, profile override). It is never returned to a page, logged, sent to AI or backed up.
+Only GitHub API requests receive it; asset redirects go only to checked GitHub HTTPS storage hosts without Authorization.
+Daily checks/downloads run while Dot is open, with the last check timestamp stored locally. A Later / Install and restart prompt waits until agents are idle; Settings also keeps that choice. There is no install without the owner's click.
+
+The stable latest release supplies architecture-specific `dot-update-<arch>.json` with version, zip filename, SHA-512
+and VMP flag. Zip paths/local headers/symlink parents and expanded size are checked. Before readiness, and again before
+installation, Dot verifies codesign --deep --strict, matching non-ad-hoc Team ID and bundle identifier, expected version,
+Gatekeeper/spctl acceptance and the signed `Contents/Resources/dot-vmp.json` marker. That marker is written only after
+successful castLabs VMP in the existing after-pack hook, before Apple signing. Downloaded bytes must match SHA-512.
+These gates trust the owner's private release repository and Developer ID; a compromised owner signing key is outside
+this trust model. The signed marker attests the release pipeline ran VMP, rather than independently calling EVS at runtime.
+
+Install refuses live agent, chat and takeover work across all profiles. It stages beside the installed application,
+checks again, and only on successful `will-quit` launches a detached helper that waits for process exit and atomically
+renames bundles on the same volume, then reopens Dot whether or not the swap worked. A failed second rename restores the old bundle; the prior bundle remains after
+success for manual recovery. The owner needs write access to the install folder. Updates are Mac-only, stable numeric
+semver only, and staged downloads are redownloaded after app restart; beta channels and privileged installers are absent.
+
+`mac.notarize: true` uses electron-builder **26.15.3**'s existing environment/keychain-profile support and skips when
+credentials are absent. Hardened runtime and Electron entitlements are configured, including camera, microphone and location (hardened runtime denies them silently otherwise); castLabs after-pack/fuses are retained and EVS `verify-pkg` still reports a valid VMP signature after Developer ID signing.
+`build/RELEASING.md` documents the exact one-time owner `notarytool store-credentials` command and environment options.
+Dot never runs login, reads credential files, creates credentials, spends credits or uploads a release automatically.
+`bin/release.js` is owner-run only: build → fuses/VMP → Apple sign → notarize/staple → verify → SHA-512 manifest → gh
+release/upload. It refuses skipped VMP or missing notarization credentials. No release script was executed in this phase.
+
+### Tests and integration boundary
+
+`npm run check` includes plain-Node checks for memories, resume, backup, recovery and updates (`test/phase-f.js`), with
+throwaway directories and fake safeStorage. They cover exact-owner sourcing and rejection, secret patterns, lock retry,
+profile/incognito isolation, budget, edit/Undo; hourly retention/caps and history sanitization; cross-Mac re-encryption,
+wrong passwords, tampering, allowlists, symlinks, and interrupted restore rollback; dirty markers and logs-off; update
+version, URL, code-sign identity, version and VMP rejection. Chat's streaming fake exercises real `remember` dispatch
+and refuses a fact absent from the owner message. Existing permission/security checks remain in place.
+
+`test/e2eF.js` is registered from `e2e.js`: trusted settings CRUD, sender restrictions, memory off and page-fact refusal,
+incognito channel refusals, Resume preload/list/group/selected-history, and About's test-mode network refusal. Tests
+remain hidden and never open the installed app, real profiles, Keychain or a real update/download endpoint.
+`shot.js` adds ten scenes: Memory settings, Backup settings, About updates, Resume, crashed tab, memory Undo, unexpected
+quit choice, hung-tab choice, update-ready choice and restore preview. The expected total is **105 PNGs**. Electron e2e, screenshots, native
+crash/quit behavior, signed/VMP/notarized packaging and real update swapping are the integrator's verification gates.

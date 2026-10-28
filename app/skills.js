@@ -129,7 +129,7 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt } = {}) {
     if(hasText(result)){state.dashboardTainted=true;if(!require('./tab-actions').CHAT_TOOLS.includes(action.api)&&!(action.api==='commands.index'&&Array.isArray(result)&&result.every(r=>r.source==='dot'))&&!(action.api==='commands.run'&&state.tabCommand&&/^\/(?:group(?: |$)|ungroup(?: |$)|close (?:others|right)$)/i.test(input.input.command||'')))state.tabTainted=true;} // Tool text can contain page titles, recipe output or other untrusted data.
     return result;
   }
-  return { system, tools: TOOLS, call, state, loaded };
+  return { get system() { return system + (state.memoryPrompt !== undefined ? state.memoryPrompt : P?.dir && !P.incognito ? require('./memories').of(P).prompt() : ''); }, tools: TOOLS, call, state, loaded };
 }
 function dashboardTurn(state){
   if(!state.dashboardId)S.bad('attach a dashboard with Change with chat first');

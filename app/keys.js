@@ -17,7 +17,7 @@ const profiles = require('./profiles');
 const FILE = 'keys.bin';
 const META = 'key-meta.json';
 const DAY = 86400000;
-const SLOT = /^(anthropic|google-safe-browsing|openai-compatible@https?:\/\/[a-z0-9.:[\]-]+)$/;
+const SLOT = /^(anthropic|google-safe-browsing|github-updates|openai-compatible@https?:\/\/[a-z0-9.:[\]-]+)$/;
 const safe = () => require('electron').safeStorage; // looked up per call, so the self-check can swap in a fake
 const listeners = new Set();
 

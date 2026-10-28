@@ -29,6 +29,9 @@ if (page) {
     },
     profiles: { list: profilesList }
   } : {
+    memory: { list: () => call('memory:list', {}), save: (text, id) => call('memory:save', { text, id }), remove: id => call('memory:delete', { id }) },
+    backup: { weekly: enabled => call('backup:weekly', { enabled }), status: () => call('backup:status', {}), folder: () => call('backup:folder', {}), now: opts => call('backup:now', plain(opts)), preview: password => call('backup:preview', { password }), restore: id => call('backup:restore', { id }), export: kind => call('backup:export', { kind }) },
+    updates: { status: () => call('updates:status', {}), token: token => call('updates:token', { token }), check: () => call('updates:check', {}), install: () => call('updates:install', {}) },
     skills:{list:()=>call('skills:list',{}),approve:(id,apis)=>call('skills:approve',{id,apis})},
     dashboards: { list: () => call('dashboards:list', {}), configure: patch => call('dashboards:configure', { patch }), widget: (id, patch) => call('widget:configure', { id, patch }), refresh: id => call('widget:refresh', { id }), estimate: id => call('widget:estimate', { id }) },
     looks: { get: () => call('looks:get', {}), change: (request, id) => call('looks:change', { request, id }) },

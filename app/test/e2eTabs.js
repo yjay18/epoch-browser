@@ -562,7 +562,7 @@ module.exports = async h => {
       check('quitting saves both windows once, in one file: pins, groups, order and the second window', !!sh && JSON.stringify(sh.tabs.map(t => [strip(t.url), !!t.pinned, t.group ?? null]))
         === JSON.stringify([['/q/a', true, null], ['/q/e', false, null], ['dot://home', false, null], ['/q/b', false, null], ['/q/c', false, 0], ['/q/d', false, 0]])
         && JSON.stringify(sh.groups) === JSON.stringify([{ name: 'Saved', color: '#5aa9e6', collapsed: true }]) && Array.isArray(saved.windows) && saved.windows.length === 1
-        && JSON.stringify(saved.windows[0]).includes('/q/f') && !/muted|title/.test(JSON.stringify(saved)), saved);
+        && JSON.stringify(saved.windows[0]).includes('/q/f') && !/(?:"muted"|"pageState"|"serializedPageState")/.test(JSON.stringify(saved)), saved);
       const back = await child(['e2e.js', '--relaunch-probe', '--profile=default'], { DOT_TEST_USER_DATA: qdir }, 60000);
       let bo = null; try { bo = JSON.parse(back.out.trim().split('\n').pop()); } catch {}
       const lh = bo && bo.layout && bo.layout.home;
