@@ -43,7 +43,7 @@ module.exports = async h => {
       await D(`(() => { newChat(); S.provider = 'custom'; S.model = 'front-chat'; setBg(${background}); const t = document.getElementById('input'); t.value = ${JSON.stringify(text)}; send(); return true; })()`);
     };
     const lastReply = () => D(`(n => n ? { text: n.querySelector('.md').textContent, meta: n.querySelector('.meta').textContent, note: n.querySelector('.note')?.textContent || '' } : null)([...document.querySelectorAll('.msg.ai')].at(-1))`);
-    const idle = () => until(() => D('!S.busy && !S.live'), 15000);
+    const idle = async ({ keepEdits = true } = {}) => { await until(() => D('!S.busy && !S.live'), 15000); if (keepEdits) for (const p of [...mainExports.windowOf(P0).prompts.values()]) if (p.ask.kind === 'tab-edits') p.finish('keep'); };
 
     // ---- 1. simple commands: one direct action on the visible browser, no model call, no ghost, no extra tab ----
     const home = tabs.create(); // a new tab of its own (a start page), so the earlier suites' tabs stay as they were
@@ -85,6 +85,15 @@ module.exports = async h => {
     const d0 = await S(`dot.agent.do('open github')`);
     check('6 /do "open github" is instant too', d0.ok && d0.instant === true && d0.summary === 'Opened github.com' && wire.length === n0, d0);
     if (d0.tabId) opened.push(d0.tabId);
+    tabs.activate(web);
+    const editOrder = ids();
+    await say('open github in a new tab'); await idle({ keepEdits: false });
+    const editCard = await until(() => [...mainExports.windowOf(P0).prompts.values()].find(p => p.ask.kind === 'tab-edits'));
+    check('6 an instant tab open ends with one Keep/Undo card, safe Keep, in chat and the bar', !!editCard && editCard.ask.safe === 'keep' && editCard.ask.text === 'Opened 1 tab'
+      && await until(() => D(`!!document.querySelector('[data-kind="tab-edits"]')`)) && await S(`document.getElementById('prompt').dataset.kind === 'tab-edits'`));
+    if (editCard) { await sleep(550); await D(`document.querySelector('[data-kind="tab-edits"] button:last-child').click(); true`); }
+    check('6 Undo on the mirrored chat card removes the opened tab and restores order', !!await until(() => JSON.stringify(ids()) === JSON.stringify(editOrder)));
+
     agent.setProvider(null);
 
     // ---- 2. the model's own loop on the front screen: live steps, Take over, the owner's hand pauses it ----
@@ -205,7 +214,7 @@ module.exports = async h => {
   finally {
     release();
     for (const t of takeover.list(P0)) takeover.stop(P0, t.id);
-    for (const p of [...mainExports.windowOf(P0).prompts.values()]) if (['background', 'ghosts'].includes(p.ask.kind)) p.finish(p.ask.safe);
+    for (const p of [...mainExports.windowOf(P0).prompts.values()]) if (['background', 'ghosts', 'tab-edits'].includes(p.ask.kind)) p.finish(p.ask.safe);
     agent.setGhost(savedGhosts);
     settings.set('ai', savedAI); settings.set('search', savedSearch);
     for (const id of new Set([...opened, ...ids()])) if (!had.has(id)) { try { tabs.close(id); } catch {} }

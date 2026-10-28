@@ -337,6 +337,7 @@ function createManager(o) {
   function load(t, url) {
     if (!url.startsWith(require('./safe-browsing').WARNING)) require('./safe-browsing').clearWarning(t.view.webContents);
     t.pending = url;
+    t.ownerTyping = false;
     t.lazy = false;
     t.view.setBackgroundColor(isHomeUrl(url) || errorOf(url) || isInternalUrl(url) ? '#09090a' : '#ffffff'); // no white flash on our pages
     const p = t.loading = t.view.webContents.loadURL(t.plugin && isHomeUrl(url) ? t.plugin.url : url);
@@ -413,6 +414,7 @@ function createManager(o) {
     });
     on('input-event', (_e, i) => {
       if (GESTURES.has(i.type)) { t.gestureAt = Date.now(); focusSide(t); }
+      if (visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false && ['keyDown', 'rawKeyDown'].includes(i.type) && !(i.modifiers || []).some(m => /control|meta|command/i.test(m))) t.ownerTyping = true;
       if (opts.onInput && visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false) opts.onInput(t.id, { ...i, trusted: true, visible: true }); // trusted means Electron input-event (no isTrusted field); DOM events cannot reach it and the agent never uses sendInputEvent
     });
     on('focus', () => focusSide(t)); // pass D1 (25.5): a click or key in the other side of a split makes it the focused one
@@ -486,6 +488,7 @@ function createManager(o) {
     if ((adopt || guest) && !internal) view.setBackgroundColor('#ffffff');
     else if (lazy && !act) { // session restore: loads on first activate; until then its title is the one history kept
       t.lazy = true;
+      if (okHistory(history)) t.savedHistory = history;
       if (opts.titleOf) { try { t.savedTitle = String(opts.titleOf(space, url) || '').slice(0, 300); } catch {} }
     }
     else if (!internal && !homePlugin && !isHomeUrl(url) && okHistory(history)) restoreHistory(t, history, url); // 27.2: Duplicate
@@ -495,14 +498,14 @@ function createManager(o) {
     return t.id;
   }
 
-  /** {entries, index} as navigationHistory.getAllEntries() / getActiveIndex() give them: 1-100 entries, none a Dot page. */
-  const okHistory = h => !!h && Array.isArray(h.entries) && h.entries.length > 0 && h.entries.length <= 100 &&
+  /** {entries, index} as navigationHistory.getAllEntries() / getActiveIndex() give them: entries from memory, none a Dot page. */
+  const okHistory = h => !!h && Array.isArray(h.entries) && h.entries.length > 0 &&
     Number.isInteger(h.index) && h.index >= 0 && h.index < h.entries.length &&
     h.entries.every(e => e && typeof e.url === 'string' && e.url.length <= MAX_INPUT && !isInternalUrl(e.url));
   /** A web tab comes back with its back and forward list (as replaceView does); url when Chromium refuses it. */
   function restoreHistory(t, history, url) {
     const wc = t.view.webContents;
-    t.pending = url; t.lazy = false;
+    t.pending = url; t.lazy = false; delete t.savedHistory;
     t.view.setBackgroundColor('#ffffff');
     wc.navigationHistory.restore({ entries: history.entries, index: history.index })
       .catch(() => { if (tabs.get(t.id) === t && t.view.webContents === wc && !wc.isDestroyed()) load(t, url); });
@@ -539,7 +542,7 @@ function createManager(o) {
     const t = tabs.get(id);
     if (!t) return false;
     if (fsId === id) endFs();
-    if (!quiet && opts.onClosed && alive(t)) { try { opts.onClosed({ url: stateOf(t).url, space: t.space }); } catch {} }
+    if (!quiet && opts.onClosed && alive(t)) { try { opts.onClosed(require('./nav-extras').snapshotTab(m, id)); } catch {} }
     const was = visibleIds(), s = dropPair(id); // a split side closing: the other side fills the frame (25.5)
     const sib = inSpace(t.space), i = sib.indexOf(t);
     tabs.delete(id);
@@ -607,7 +610,7 @@ function createManager(o) {
   /** Shows exactly visibleIds() (a restored tab loads when first shown); tabs that stop showing hear it first. */
   function showOnly(wasVisible) {
     const shown = visibleIds();
-    for (const x of shown) { const v = tabs.get(x); if (v && v.lazy) load(v, v.pending); }
+    for (const x of shown) { const v = tabs.get(x); if (v && v.lazy) { if (v.savedHistory) restoreHistory(v, v.savedHistory, v.pending); else load(v, v.pending); } }
     // pass D1 (25.2): tabs that stop being visible hear it before their view hides (auto picture in picture)
     if (opts.onDeactivate) for (const x of wasVisible) if (!shown.includes(x) && tabs.has(x)) { try { opts.onDeactivate(x); } catch {} }
     for (const x of tabs.values()) x.view.setVisible(shown.includes(x.id));
@@ -939,7 +942,7 @@ function createManager(o) {
   function waitLoad(t, ms) {
     const wc = t.view.webContents;
     if (wc.isDestroyed()) return Promise.reject(new Error('tab closed'));
-    if (t.lazy) load(t, t.pending);
+    if (t.lazy) { if (t.savedHistory) restoreHistory(t, t.savedHistory, t.pending); else load(t, t.pending); }
     if (!wc.isLoading() && wc.getURL()) return Promise.resolve(true);
     let timer;
     return Promise.race([
@@ -1165,14 +1168,16 @@ function createManager(o) {
     return edit(t.space, () => { for (const x of unitOf(id)) T(x).pinned = on; return true; });
   }
   /** @returns {number|null} a new group of those tabs' units (pinned skipped), where the first of them is */
-  function group(ids, { name = '', color, collapsed = false } = {}) {
+  function group(ids, { name = '', color, collapsed = false, restoreId } = {}) {
     if (!Array.isArray(ids)) return null;
     const lead = ids.map(tabOk).find(t => t && !t.pinned), nm = tabGroups.cleanName(name);
     if (!lead || nm == null || (color !== undefined && !tabGroups.isColor(color)) || typeof collapsed !== 'boolean') return null;
     const space = lead.space, have = groups(space);
     if (have.length >= tabGroups.MAX_GROUPS) return null;
     const pick = new Set(ids.map(tabOk).filter(t => t && t.space === space && !t.pinned).flatMap(t => unitOf(t.id)));
-    const gid = nextGroup++;
+    if (restoreId !== undefined && (!Number.isInteger(restoreId) || restoreId < 1 || gmap.has(restoreId))) return null;
+    const gid = restoreId ?? nextGroup++;
+    nextGroup = Math.max(nextGroup, gid + 1);
     edit(space, () => {
       const all = strip(space), at = all.findIndex(x => pick.has(x)), mine = all.filter(x => pick.has(x)), xs = all.filter(x => !pick.has(x));
       gmap.set(gid, { id: gid, name: nm, color: color ?? tabGroups.nextColor(have.map(g => g.color)), collapsed: false, space });
@@ -1293,6 +1298,8 @@ function createManager(o) {
     refreshBackgrounds, idOf, noteBlocked, downloadStarted, owns, has: id => tabs.has(id), dispose,
     setMeta, split, unsplit, swapSplit, setSplitRatio, splitOf, splitDrag, isSplitter, recentTab, // pass D1 (25.2, 25.5)
     move, moveBy, canMove, moveGroup, pin, group, addToGroup, ungroup, dissolveGroup, updateGroup, groups, groupOf, setMuted, // 27.2
+    savedHistoryOf: id => tabs.get(id)?.savedHistory,
+    isOwnerTyping: id => !!tabs.get(id)?.ownerTyping && visibleIds().includes(id),
     setFullscreen, fullscreenId: () => fsId // pass FS (28)
   };
   managers.add(m);
@@ -1768,12 +1775,18 @@ if (require.main === module) {
   const hist = { entries: [{ url: 'https://one.example/', title: 'One' }, { url: 'https://two.example/', title: 'Two' }], index: 1 };
   const dup = E.create({ url: 'https://two.example/', history: hist });
   assert.deepStrictEqual([E.wcOf(dup).restored, E.wcOf(dup).getURL()], [hist, 'https://two.example/'], 'restored, not loaded');
-  for (const bad of [{ entries: [], index: 0 }, { entries: hist.entries, index: 2 }, { entries: Array(101).fill(hist.entries[0]), index: 0 },
-    { entries: [{ url: SETTINGS_URL }], index: 0 }, { entries: 'x', index: 0 }]) {
+  for (const bad of [{ entries: [], index: 0 }, { entries: hist.entries, index: 2 }, { entries: [{ url: SETTINGS_URL }], index: 0 }, { entries: 'x', index: 0 }]) {
     const x = E.create({ url: 'https://fallback.example/', history: bad });
     assert.deepStrictEqual([E.wcOf(x).restored, E.wcOf(x).getURL()], [undefined, 'https://fallback.example/'], JSON.stringify(bad).slice(0, 60));
   }
   assert.strictEqual(E.wcOf(E.create({ history: hist })).restored, undefined, 'a home tab ignores it');
+  const longHistory = { entries: Array.from({ length: 150 }, (_, i) => ({ url: 'https://history.example/' + i })), index: 75 };
+  const lazyReopen = E.create({ url: longHistory.entries[75].url, history: longHistory, lazy: true, activate: false });
+  assert.deepStrictEqual(E.savedHistoryOf(lazyReopen), longHistory, 'a lazy reopened tab retains all history before first activation');
+  E.activate(lazyReopen);
+  assert.deepStrictEqual(E.wcOf(lazyReopen).restored, longHistory, 'activation restores both back and forward entries');
+  E.wcOf(lazyReopen).emit('input-event', {}, { type: 'keyDown' });
+  assert.equal(E.isOwnerTyping(lazyReopen), true, 'native typing protects the visible tab');
   E.dispose();
   }
 
@@ -1811,6 +1824,30 @@ if (require.main === module) {
   E.activate(e2); evw(e2).webContents.emit('enter-html-full-screen');
   assert.ok(E.detach(e2) && fsEv.ended.length === 4 && E.fullscreenId() === null && E.activeId() === e3, 'moving it to a new window ends it first');
   E.dispose();
-  delete require.cache[require.resolve('electron')];
-  console.log('tabs self-check ok');
+  (async () => {
+    const R = createManager({ ...base, profile: PA, spaces: mkSpaces(['home', 'work'], 'undo-'), onChange() {} });
+    setCurrent(R);
+    const pin = R.create(), a = R.create({ url: 'https://undo.example/a' }), b = R.create({ url: 'https://undo.example/b' }), c = R.create({ url: 'https://undo.example/c' }), d = R.create({ url: 'https://undo.example/d', space: 'work' });
+    R.pin(pin, true); R.split(a, b, { ratio: 0.6, activate: false }); R.activate(c);
+    const g = R.group([a, b], { name: 'Original', color: '#5aa9e6', collapsed: true }), other = R.group([d], { name: 'Other' });
+    const history = { entries: [{ url: 'https://undo.example/back' }, { url: 'https://undo.example/a' }, { url: 'https://undo.example/forward' }], index: 1 };
+    R.wcOf(a).navigationHistory.getAllEntries = () => history.entries;
+    R.wcOf(a).navigationHistory.getActiveIndex = () => history.index;
+    const shape = () => Object.fromEntries(Object.entries(R.listAll().spaces).map(([space, s]) => [space, { groups: s.groups,
+      tabs: s.tabs.map(t => ({ url: t.url, pinned: !!t.pinned, group: t.group, split: t.split ? { with: s.tabs.find(x => x.id === t.split.with)?.url, side: t.split.side, ratio: t.split.ratio } : null })) }]));
+    const before = shape(), edit = require('./tab-actions').chatTurn(PA, R, { tainted: () => false });
+    await edit.call('open_tab', { url: 'about:blank' });
+    await edit.call('group_tabs', { ids: [b, c], group: g, name: 'Research', color: '#c792ea' });
+    await edit.call('ungroup_tabs', { ids: [a] });
+    await edit.call('close_tabs', { ids: [a] });
+    await edit.call('close_group', { group: other });
+    assert.equal(edit.undo().ok, true);
+    assert.deepStrictEqual(shape(), before, 'real model Undo restores order, split units and original group ids, names, colours and collapse');
+    const restored = R.listAll().spaces.home.tabs.find(t => t.url === 'https://undo.example/a');
+    assert.deepStrictEqual(R.savedHistoryOf(restored.id), history);
+    R.activate(restored.id); assert.deepStrictEqual(R.wcOf(restored.id).restored, history);
+    R.dispose();
+    delete require.cache[require.resolve('electron')];
+    console.log('tabs self-check ok');
+  })().catch(e => { console.error(e); process.exitCode = 1; });
 }

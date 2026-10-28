@@ -1299,6 +1299,13 @@ module.exports = { run };
 // `node shot.js`: assert-based check of the compositing (plain Node; capture itself needs `npm run shot`).
 if (require.main === module) {
   const assert = require('node:assert');
+  const shellHTML = fs.readFileSync(path.join(__dirname, 'shell/index.html'), 'utf8');
+  const shellCSS = fs.readFileSync(path.join(__dirname, 'shell/shell.css'), 'utf8');
+  assert.ok(/id="space"[^>]*title="Space · click to switch"[^>]*aria-haspopup="listbox"[^>]*><svg[^>]*><use href="#g-spaces"/.test(shellHTML));
+  assert.ok(/id="g-spaces" viewBox="0 0 14 14">(?:<circle cx="\d+" cy="\d+" r=".8"\/>)+<\/symbol>/.test(shellHTML));
+  const spaceRule = shellCSS.match(/\.space \{([^}]+)\}/)[1];
+  assert.ok(/border: 0/.test(spaceRule) && /border-radius: 0/.test(spaceRule) && /background: none/.test(spaceRule) && /var\(--mono\)/.test(spaceRule), 'the space switcher has no group-like pill');
+  assert.ok(!/\.space[^\n{]*::before|\.space\.away/.test(shellCSS), 'no coloured space dot');
   const px = (...p) => Buffer.from(p.flat());
   // 2x3 window, bar 1 row. Shell: half-transparent blue (premultiplied [128,0,0,128]) then fully transparent.
   const shell = { buf: px([128, 0, 0, 128], [0, 0, 0, 0]), w: 2, h: 1 };

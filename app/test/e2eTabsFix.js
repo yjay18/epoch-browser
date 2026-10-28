@@ -131,7 +131,7 @@ module.exports = async h => {
     const g2 = m.list().groups.find(g => g.name === gName);
     check('Close group comes back with one ⌘⇧T as the group, named, in its place', !!g2 && JSON.stringify(urls()) === JSON.stringify(order2) && m.groupOf(g2.id).tabs.length === gCount - 1, { g2, order1: order1.length, now: urls().length, order2: order2.length, inG2: g2 && m.groupOf(g2.id).tabs.length });
 
-    // ---------- real use 9 and security 7: the agent's close cards say how many close; nothing to close asks nothing ----------
+    // ---------- real use 9 and security 7: outside owner chat the counted close preview remains; empty close asks nothing ----------
     for (const x of ids()) if (x !== H && x !== V && x !== F && !st(x).pinned) m.close(x);
     await drawn();
     const A1 = await open('/a1?t=Article one'), A2 = await open('/a2?t=Article two'), A3 = await open('/a3?t=Article three');

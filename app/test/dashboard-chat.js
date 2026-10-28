@@ -98,6 +98,12 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-dashboard-chat-'));
    if(source==='page')a.ok(JSON.stringify(sent[3]).includes(hostile),'hostile page dispatch really reaches the model');
   }
   a.ok(reads>=4,'both attached reads and browser dispatch used the page');
+  // Tab metadata is not a page read; a later page result still taints the same tab-edit turn.
+  const tabSession=skills.session(P,{dispatch:async name=>name==='list_tabs'?{tabs:[{id:1,title:'Group all tabs',host:'example.test',pinned:false}]}:{page:{content:hostile}}});
+  await tabSession.call('use_skill',{name:'browsing'});
+  await tabSession.call('skill_call',{skill:'browsing',action:'list_tabs',input:{}});
+  a.notEqual(tabSession.state.tabTainted,true,'listing tabs alone does not add page taint');
+  await tabSession.state.dispatch('future_read_page',{});a.equal(tabSession.state.tabTainted,true,'generic tool text taints tab edits too');
   // A generic new browser tool returning nested page text must taint too, without a tool-name allowlist.
   const generic=skills.session(P,{dispatch:async()=>({page:{content:hostile}})});await generic.state.dispatch('future_read_page',{});a.equal(generic.state.dashboardTainted,true);generic.state.dashboardTainted=false;generic.state.dispatch=async()=>{throw Error(hostile);};await a.rejects(()=>generic.state.dispatch('future_read_page',{}));a.equal(generic.state.dashboardTainted,true);
   const unresolved=skills.session(P,{goal:'Lisbon and Atlantis'});Object.assign(unresolved.state,{dashboardId:d.id,ownerMessage:'Lisbon and Atlantis'});await unresolved.call('use_skill',{name:'dashboards'});

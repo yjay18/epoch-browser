@@ -159,39 +159,62 @@ function onContextMenu(tabId, params, P) {
   Menu.buildFromTemplate(contextMenuItems(tabId, params || {}, P)).popup({ ...(win ? { window: win } : {}), ...(params && params.frame ? { frame: params.frame } : {}) });
 }
 
-/** tabs.js hook before one of P's tabs closes: remember it for reopen (last 25 per profile, memory only). */
-function onClosed({ url, space } = {}, P) {
-  if (typeof url !== 'string' || !url || !P) return;
-  const closed = of(P).closed;
-  closed.push({ url, space });
-  if (closed.length > MAX_CLOSED) closed.shift();
+/** The same in-memory state for ⌘⇧T and chat Undo; never written to disk. */
+function snapshotTab(m, id, state = m.listAll()) {
+  const space = m.spaceOf(id), here = state.spaces[space], strip = here?.tabs || [], at = strip.findIndex(t => t.id === id), t = strip[at];
+  if (!t) return null;
+  const g = t.group == null ? null : here.groups?.find(g => g.id === t.group), wc = m.wcOf(id), h = wc?.getURL() && wc.navigationHistory;
+  let history = m.savedHistoryOf?.(id);
+  if (!history && h?.getAllEntries) {
+    const entries = h.getAllEntries(), index = h.getActiveIndex();
+    if (entries.length && index >= 0) history = { entries, index };
+  }
+  return { id, url: t.url, space, at, ...(history ? { history } : {}), ...(t.muted ? { muted: true } : {}),
+    ...(t.pinned ? { pinned: true } : {}), ...(t.split ? { split: t.split } : {}),
+    ...(g ? { group: { id: g.id, name: g.name, color: g.color, collapsed: g.collapsed } } : {}) };
 }
 
-/** The tab pass (27.7): tabs closed together (Close other tabs, Close tabs to the right, Close group) are one entry. */
+/** tabs.js hook before one tab closes. */
+function onClosed(tab, P) { return onClosedBatch(tab ? [tab] : [], P); }
+
+/** Tabs closed together are one reopen entry. The token lets chat Undo consume only its own entry. */
 const MAX_BATCH = 500;
 function onClosedBatch(list, P) {
   const batch = Array.isArray(list) ? list.filter(t => t && typeof t.url === 'string' && t.url && Number.isInteger(t.at)).slice(0, MAX_BATCH) : [];
-  if (!batch.length || !P) return;
-  const closed = of(P).closed;
-  closed.push({ batch });
+  if (!batch.length || !P) return null;
+  const closed = of(P).closed, entry = { batch, restored: new Map() };
+  closed.push(entry);
   if (closed.length > MAX_CLOSED) closed.shift();
+  return entry;
 }
-/** A batch back in its places and groups (a group that is gone comes back with its name and colour); each tab loads when
- *  shown. The shown tab stays, unless the batch is another space's: then its first tab shows. @returns {number|null} */
-function reopenBatch(m, batch) {
+function forgetClosed(P, entry) {
+  const closed = of(P).closed, at = closed.indexOf(entry);
+  if (at >= 0) closed.splice(at, 1);
+}
+/** Reopen lazily, keeping navigation history, strip positions, groups and split pairs. */
+function reopenBatch(m, batch, restored = new Map()) {
   const made = [], gids = new Map();
   for (const t of [...batch].sort((a, b) => a.at - b.at)) {
+    if (restored.has(t.id) && m.has(restored.get(t.id))) continue;
     const n = m.normalizeInput(t.url);
     if (!n.ok) continue;
-    const id = m.create({ url: n.url, space: t.space, activate: false, lazy: true });
+    const id = m.create({ url: n.url, space: t.space, history: t.history, activate: false, lazy: true });
+    restored.set(t.id, id);
+    if (t.muted) m.setMuted(id, true);
+    if (t.pinned) m.pin(id, true);
     if (t.group && !gids.has(t.group.id)) {
       const g = m.groupOf(t.group.id);
-      gids.set(t.group.id, g && g.space === m.spaceOf(id) ? g.id : m.group([id], { name: t.group.name, color: t.group.color }));
+      gids.set(t.group.id, g && g.space === m.spaceOf(id) ? g.id : m.group([id], { name: t.group.name, color: t.group.color, restoreId: t.group.id }));
     }
     const gid = t.group ? gids.get(t.group.id) : null;
     m.move(id, t.at, gid != null ? { group: gid } : {});
     made.push(id);
   }
+  for (const t of batch) if (t.split?.side === 'left' && restored.has(t.id)) {
+    const right = restored.get(t.split.with) ?? t.split.with;
+    if (m.has(right)) m.split(restored.get(t.id), right, { ratio: t.split.ratio, activate: false });
+  }
+  for (const t of batch) if (t.group?.collapsed) { const gid = gids.get(t.group.id); if (gid != null) m.updateGroup(gid, { collapsed: true }); }
   if (made.length && m.spaceOf(made[0]) !== m.currentSpace()) m.activate(made[0]);
   return made.length ? made[0] : null;
 }
@@ -204,7 +227,7 @@ function reopen(P) {
   const closed = of(P).closed;
   while (closed.length) {
     const c = closed.pop();
-    if (c.batch) { const id = reopenBatch(m, c.batch); if (id != null) return id; continue; }
+    if (c.batch) { const id = reopenBatch(m, c.batch, c.restored); if (id != null) return id; continue; }
     const n = m.normalizeInput(c.url);
     if (n.ok) return m.create({ url: n.url, space: c.space });
   }
@@ -222,4 +245,4 @@ function devtools(P) {
   else wc.openDevTools({ mode: 'detach' });
 }
 
-module.exports = { of, create, register, onNavigated, onContextMenu, onClosed, onClosedBatch, reopen, zoom, devtools, contextMenuItems };
+module.exports = { of, create, register, onNavigated, onContextMenu, onClosed, onClosedBatch, snapshotTab, reopenBatch, forgetClosed, reopen, zoom, devtools, contextMenuItems };

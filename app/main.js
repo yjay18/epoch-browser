@@ -84,7 +84,7 @@ const CONFIRM_TIMEOUT_MS = 60000; // unanswered agent:confirm counts as "no"
 const MAX_STR = 4000;
 const PROMPT_TIMEOUT_MS = 60000;  // unanswered prompt:ask counts as its safe choice
 // cards the chat (and lab) page shows too and may answer: lab consent, "Work in background tabs?", "Keep these tabs"
-const MIRRORED = kind => kind.startsWith('lab') || kind === 'background' || kind === 'ghosts' || kind === 'action';
+const MIRRORED = kind => kind.startsWith('lab') || kind === 'background' || kind === 'ghosts' || kind === 'tab-edits' || kind === 'action';
 const CODES = new Set(['forbidden', 'bad-input', 'command', 'blocked-url', 'no-tab', 'no-home', 'unknown-command',
   'timeout', 'no-key', 'busy', 'api', 'refused', 'step-limit', 'unknown-id', 'internal', 'stopped', 'no-keychain', 'key-in-text',
   'no-page', 'no-model', 'cancelled', 'not-found',
@@ -1022,7 +1022,7 @@ app.whenReady().then(async () => {
   // The module context (17.2). ctx.root is the userData root (shared stores); ctx.forProfile(P) is the profile-bound
   // context (userData = P.dir; send/prompt/… bound to P's window, no-ops while it is closed) that handlers get as
   // meta.ctx. The unscoped send/prompt/… are deprecated: they go to the fallback profile's window.
-  ctx = { homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
+  ctx = { promptInWindow: (W, req, o) => prompt(W, req, o), homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
     newWindow, // 27.3: another window of a profile (Move to new window)
     // a task's commands go to the window it started in (skills.session keeps it): false when that window is gone
     useWindow: (P, W) => { if (!P || !W || !allW.has(W) || W.profile.id !== P.id || !W.tabs || !alive(W)) return false; if (windows.get(P.id) !== W) setCurrent(W); return true; },

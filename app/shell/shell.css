@@ -56,12 +56,11 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 /* ---------- row 1 (44): ‹ › ↻, space, tabs, +, then chat and profile at the right ---------- */
 .row1 { height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 var(--lights); }
 .nav { flex: none; display: flex; gap: 1px; margin-right: 4px; }
-/* Space chip: the current space, before its tabs. Accent dot when away from home. */
-.space { flex: none; height: 24px; display: inline-flex; align-items: center; gap: 7px; padding: 0 9px; border: 1px solid var(--line);
-         border-radius: 7px; background: none; color: var(--muted); font: 11.5px var(--mono); }
-.space::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .6; }
-.space.away::before { background: var(--accent); opacity: 1; }
-.space:hover, .space[aria-expanded="true"] { color: var(--fg); border-color: var(--line-strong); }
+/* The space switcher stays separate from the filled group labels. */
+.space { flex: none; height: 24px; display: inline-flex; align-items: center; gap: 7px; padding: 0 5px; border: 0;
+         border-radius: 0; background: none; color: var(--muted); font: 11.5px var(--mono); }
+.space svg { width: 14px; height: 14px; fill: currentColor; flex: none; }
+.space:hover, .space[aria-expanded="true"] { color: var(--fg); }
 /* The strip takes the free width, then scrolls sideways; the spacer after + keeps a drag handle. */
 #tabs { position: relative; /* the drag's geometry is offsetLeft/Top within the strip */ flex: 0 999 auto; display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 #tabs::-webkit-scrollbar { display: none; }

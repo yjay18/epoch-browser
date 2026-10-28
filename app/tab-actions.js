@@ -106,16 +106,15 @@ function moveGroupOut(P, m, gid, ctx) {
  * Closes ids (tabs of one space) as one ⌘⇧T entry (27.7): each tab's address, place and group, so one reopen brings them
  * all back where they were. Closes in the order given. @returns {number} how many closed
  */
-function closeMany(P, m, ids) {
-  const i = ids.length ? info(m, ids[0]) : null;
-  if (!i) return 0;
-  const gs = new Map(i.groups.map(g => [g.id, g]));
-  const batch = ids.map(x => { const at = i.strip.findIndex(t => t.id === x), t = i.strip[at], g = t && gs.get(t.group);
-    return t && { url: t.url, space: i.space, at, ...(g ? { group: { id: g.id, name: g.name, color: g.color } } : {}) }; }).filter(Boolean);
-  let n = 0;
-  for (const x of ids) if (m.close(x, { quiet: true })) n++;
-  try { if (batch.length) remember(P, batch); } catch {}
-  return n;
+function closeMany(P, m, ids, record) {
+  const state = m.listAll(), nav = require('./nav-extras');
+  const batch = ids.map(id => nav.snapshotTab(m, id, state)).filter(Boolean);
+  const closed = batch.filter(t => m.close(t.id, { quiet: true }));
+  if (closed.length) {
+    const entry = remember(P, closed);
+    if (record) record(closed, entry);
+  }
+  return closed.length;
 }
 
 const groupState = (m, gid) => { const g = gid != null ? m.groupOf(gid) : null; return g ? { id: g.id, name: g.name, color: g.color, collapsed: g.collapsed } : null; };
@@ -239,6 +238,152 @@ function preview(P, command) {
   return { text: q === '/close others' ? `Close ${n === 1 ? '1 other tab' : n + ' other tabs'}? This tab${host} and pinned tabs stay.` : `Close ${tabs} to the right of this tab${host}?` };
 }
 
+const CHAT_TOOLS = Object.freeze(['list_tabs', 'open_tab', 'close_tabs', 'group_tabs', 'ungroup_tabs', 'close_group']);
+const layoutKey = m => JSON.stringify(Object.entries(m.listAll().spaces).map(([space, s]) => [space,
+  s.tabs.map(t => [t.id, !!t.pinned, t.group ?? null, t.split || null]), s.groups || []]));
+
+/** One owner chat turn, bound to its starting window. Mutations use the same model and reopen path as the menus. */
+function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm = async () => false, signal } = {}) {
+  let before = null, after = null, declined = false, settled = false, conflicted = false;
+  const closed = [], opened = new Set(), touched = new Set(), changes = [];
+  const all = () => Object.values(m.listAll().spaces).flatMap(s => s.tabs);
+  const live = () => m && (!m.profile || require('./tabs').managerOf(m.activeId()) === m);
+  const check = () => {
+    if (signal?.aborted) throw new Error('stopped');
+    if (!live() || (m.profile && (m.profile.id !== P.id || !!m.profile.incognito !== !!P.incognito))) throw new Error('no window here');
+    if (settled) throw new Error('this tab edit has ended');
+  };
+  async function call(name, input = {}) {
+    check();
+    if (!CHAT_TOOLS.includes(name)) throw new Error('unknown tab tool');
+    if (name === 'list_tabs') return { ok: true, tabs: all().map(t => {
+      const g = t.group == null ? null : m.groupOf(t.group);
+      let host = ''; try { host = new URL(t.url).host; } catch {}
+      return { id: t.id, title: t.title, host, group: g ? { id: g.id, name: g.name, color: g.color } : null, pinned: !!t.pinned };
+    }), colors: COLORS };
+    if (declined) throw new Error('tab change declined; do not retry');
+    let ids = input.ids, g;
+    if (name === 'close_group') { g = m.groupOf(input.group); if (!g) throw new Error('no such group here'); ids = g.tabs; }
+    if (name !== 'open_tab') {
+      if (!Array.isArray(ids) || !ids.length || ids.length > 500 || ids.some(id => !Number.isInteger(id) || !m.has(id))) throw new Error('pick tabs in this window');
+      ids = [...new Set(ids.flatMap(id => unitOf(m, id)))];
+      if (ids.length > 500) throw new Error('pick at most 500 tabs at a time');
+      const states = ids.map(id => info(m, id).s);
+      if (states.some(t => t.pinned)) throw new Error('pinned tabs stay');
+      if (ids.some(id => m.isOwnerTyping?.(id))) throw new Error('the owner is typing in this tab');
+      if (busyTabs(P).some(id => ids.includes(id))) throw new Error('the agent is using this tab');
+      if (name === 'group_tabs') {
+        if (new Set(ids.map(id => m.spaceOf(id))).size !== 1) throw new Error('group tabs of one space');
+        if (require('./tab-groups').cleanName(input.name) == null || !COLORS.some(c => c.hex === input.color)) throw new Error('use a group name and a listed colour');
+        if (input.group !== undefined) {
+          g = m.groupOf(input.group);
+          if (!g || g.space !== m.spaceOf(ids[0])) throw new Error('no such group here');
+          if (g.tabs.some(id => m.isOwnerTyping?.(id) || busyTabs(P).includes(id))) throw new Error('this group is in use');
+        }
+      }
+    } else if (typeof input.url !== 'string' || (input.url !== 'about:blank' && !m.normalizeInput(input.url).ok)) throw new Error('invalid tab address');
+    if (name === 'ungroup_tabs') {
+      ids = ids.filter(id => info(m, id).s.group != null);
+      if (!ids.length) return { ok: true, count: 0 };
+    }
+    const requestedLayout = layoutKey(m);
+    const action = name === 'open_tab' ? 'Open a tab' : name === 'group_tabs' ? `Group ${ids.length} tabs as ${input.name}` : name === 'ungroup_tabs' ? `Ungroup ${ids.length} tabs` : `Close ${ids.length} ${ids.length === 1 ? 'tab' : 'tabs'}`;
+    if ((tainted() || !ownerAsked(name)) && !await confirm({ action, target: '', question: action + '?', signal })) {
+      declined = true; throw new Error('tab change declined; do not retry');
+    }
+    check();
+    if (requestedLayout !== layoutKey(m)) throw new Error('these tabs changed while asking');
+    if (before && after !== requestedLayout) conflicted = true;
+    // Revalidate after a permission card: native owner input and other tasks may have changed the target tabs.
+    if (ids?.some(id => !m.has(id) || info(m, id).s.pinned || m.isOwnerTyping?.(id) || busyTabs(P).includes(id))) throw new Error('these tabs changed or are in use');
+    if (g && name === 'group_tabs' && (!m.groupOf(g.id) || m.groupOf(g.id).tabs.some(id => m.isOwnerTyping?.(id) || busyTabs(P).includes(id)))) throw new Error('this group changed or is in use');
+    before ||= { spaces: m.listAll().spaces, active: m.activeId() };
+    const oldIds = new Set(all().map(t => t.id));
+    let result;
+    if (name === 'open_tab') {
+      const id = m.create({ url: input.url === 'about:blank' ? input.url : m.normalizeInput(input.url).url, activate: false });
+      touched.add(m.spaceOf(id)); changes.push({ kind: 'opened', count: 1 }); result = { ok: true, id };
+    } else {
+      for (const id of ids) touched.add(m.spaceOf(id));
+      if (name === 'group_tabs') {
+        const gid = g ? g.id : m.group(ids, { name: input.name, color: input.color });
+        if (gid == null) throw new Error('this space has as many groups as it can hold');
+        if (g) { m.addToGroup(ids, gid); m.updateGroup(gid, { name: input.name, color: input.color }); }
+        changes.push({ kind: 'grouped', ids, name: input.name }); result = { ok: true, group: groupState(m, gid), count: ids.length };
+      } else if (name === 'ungroup_tabs') {
+        m.ungroup(ids); changes.push({ kind: 'ungrouped', count: ids.length }); result = { ok: true, count: ids.length };
+      } else {
+        let n = 0;
+        for (const space of new Set(ids.map(id => m.spaceOf(id)))) n += closeMany(P, m, ids.filter(id => m.spaceOf(id) === space), (batch, entry) => closed.push({ batch, entry }));
+        changes.push({ kind: 'closed', count: n }); result = { ok: true, closed: n };
+      }
+    }
+    for (const t of all()) if (!oldIds.has(t.id)) opened.add(t.id); // includes the last-tab home fallback
+    after = layoutKey(m);
+    return result;
+  }
+  function undo() {
+    if (settled) return { ok: false, message: 'This tab edit has ended.' };
+    if (!live()) return { ok: false, message: 'This window has closed.' };
+    if (!before) return { ok: true };
+    if (conflicted) return { ok: false, message: 'Tabs changed during this edit. Kept your changes.' };
+    if (closed.some(c => c.entry?.restored.size)) return { ok: false, message: 'Closed tabs were already reopened. Kept your changes.' };
+    if (layoutKey(m) !== after) return { ok: false, message: 'Tabs changed since this edit. Kept your changes.' };
+    if ([...opened].some(id => m.isOwnerTyping?.(id) || busyTabs(P).includes(id) || info(m, id)?.s.pinned)) return { ok: false, message: 'A new tab is in use. Kept your changes.' };
+    if (all().some(t => touched.has(m.spaceOf(t.id)) && (m.isOwnerTyping?.(t.id) || busyTabs(P).includes(t.id)))) return { ok: false, message: 'A tab is in use. Kept your changes.' };
+    const nav = require('./nav-extras'), restored = new Map();
+    for (const c of closed) {
+      nav.reopenBatch(m, c.batch.filter(t => !opened.has(t.id)), restored);
+      if (c.entry) nav.forgetClosed(P, c.entry);
+    }
+    // Dissolve before placing individual tabs; grouping them again restores the model's contiguity invariants.
+    for (const space of touched) for (const g of m.listAll().spaces[space]?.groups || []) m.dissolveGroup(g.id);
+    for (const id of opened) if (m.has(id)) m.close(id, { quiet: true });
+    const idOf = id => restored.get(id) ?? id;
+    for (const space of touched) {
+      const s = before.spaces[space]; if (!s) continue;
+      for (const t of s.tabs) if (t.split?.side === 'left' && m.has(idOf(t.id)) && m.has(idOf(t.split.with))) m.split(idOf(t.id), idOf(t.split.with), { ratio: t.split.ratio, activate: false });
+      s.tabs.forEach((t, at) => { if (m.has(idOf(t.id))) m.move(idOf(t.id), at, { group: null }); });
+      for (const g of s.groups || []) {
+        const ids = s.tabs.filter(t => t.group === g.id).map(t => idOf(t.id)).filter(id => m.has(id));
+        if (ids.length) m.group(ids, { name: g.name, color: g.color, collapsed: g.collapsed, restoreId: g.id });
+      }
+    }
+    if (m.has(idOf(before.active))) m.activate(idOf(before.active));
+    settled = true;
+    return { ok: true };
+  }
+  async function command(text) {
+    const q = text.trim(), id = m.activeId(), i = info(m, id);
+    if (!i) return NO_TAB;
+    if (/^\/close (others|right)$/i.test(q)) {
+      const ids = (/others$/i.test(q) ? others : rightOf)(m, id, i);
+      return ids.length ? call('close_tabs', { ids }) : { ok: true, closed: 0 };
+    }
+    if (/^\/group(?: |$)/i.test(q)) {
+      const name = q.replace(/^\/group\s*/i, '').slice(0, MAX_NAME), ids = name ? i.strip.filter(t => !t.pinned && matches(t, words(name))).map(t => t.id) : [id];
+      const g = name ? i.groups.find(g => g.name.toLowerCase() === name.toLowerCase()) : null;
+      return call('group_tabs', { ids, name, color: g?.color || require('./tab-groups').nextColor(i.groups.map(g => g.color)), ...(g ? { group: g.id } : {}) });
+    }
+    const name = q.replace(/^\/ungroup\s*/i, ''), g = name ? i.groups.find(g => groupLabel(g).toLowerCase() === name.toLowerCase()) : i.groups.find(g => g.id === i.s.group);
+    if (!g) return NO_GROUP;
+    return call('ungroup_tabs', { ids: m.groupOf(g.id).tabs });
+  }
+  function summary() {
+    const out = [], groups = new Map();
+    for (const kind of ['opened', 'closed', 'ungrouped']) {
+      const n = changes.filter(c => c.kind === kind).reduce((n, c) => n + c.count, 0);
+      if (n) out.push(`${kind} ${n} ${n === 1 ? 'tab' : 'tabs'}`);
+    }
+    for (const c of changes.filter(c => c.kind === 'grouped')) groups.set(c.name, new Set([...(groups.get(c.name) || []), ...c.ids]));
+    if (groups.size > 2) out.push(`grouped tabs in ${groups.size} groups`);
+    else for (const [name, ids] of groups) out.push(`grouped ${ids.size} as ${name || 'an unnamed group'}`);
+    const text = out.join(' · ');
+    return text ? text[0].toUpperCase() + text.slice(1) : '';
+  }
+  return { call, command, undo, summary, keep: () => { settled = true; } };
+}
+
 const quiet = p => { Promise.resolve(p).catch(() => {}); };
 const editGroup = (P, gid) => { const c = pc(P); if (c && c.send && gid != null) c.send('tabs:edit-group', { group: gid }); };
 /** Sections joined by separators, empty ones left out. */
@@ -322,7 +467,7 @@ function register(ctx) {
 /** Tests: fn(template, win) instead of the real menu (null: back to the real one; under ctx.isTest the default records). */
 function _setPopup(fn) { popup = typeof fn === 'function' ? fn : null; }
 
-module.exports = { OPS, act, preview, menuItems, groupMenuItems, moveGroupOut, register, _setPopup, _lastMenu: () => lastMenu, _popup: () => popup };
+module.exports = { CHAT_TOOLS, chatTurn, OPS, act, preview, menuItems, groupMenuItems, moveGroupOut, register, _setPopup, _lastMenu: () => lastMenu, _popup: () => popup };
 
 // node tab-actions.js (npm run check): every op, both menus and both handlers against fake managers and a fake newWindow.
 if (require.main === module) {
@@ -337,23 +482,24 @@ if (require.main === module) {
     const rec = (...a) => { f.log.push(a); calls.push(a); };
     const T = id => f.tabs.find(t => t.id === id);
     const strip = sp => f.tabs.filter(t => t.space === sp);
-    const state = t => { const { live, entries, ...s } = t; return { ...s, ...(t.url === 'dot://home' ? { isHome: true } : {}) }; };
+    const state = t => { const { live, entries, index, ...s } = t; return { ...s, ...(t.url === 'dot://home' ? { isHome: true } : {}) }; };
     const groupsIn = sp => [...new Set(strip(sp).map(t => t.group).filter(g => g != null))].map(id => ({ id, ...f.gs.get(id) }));
     Object.assign(f, {
+      currentSpace: () => 'home', isOwnerTyping: id => !!T(id)?.typing,
       has: id => !!T(id), activeId: () => f.active, spaceOf: id => (T(id) ? T(id).space : null),
       activate: id => { rec('activate', id); if (T(id)) f.active = id; return !!T(id); },
       listAll: () => ({ current: 'home', spaces: Object.fromEntries(['home', 'work'].map(sp => [sp, { tabs: strip(sp).map(state), groups: groupsIn(sp) }])) }),
       wcOf: id => { const t = T(id); return t && { getURL: () => (t.live === false || t.url === 'dot://home' ? '' : t.url),
-        navigationHistory: { getAllEntries: () => t.entries || [{ url: t.url, title: t.title }], getActiveIndex: () => (t.entries || [0]).length - 1 } }; },
+        navigationHistory: { getAllEntries: () => t.entries || [{ url: t.url, title: t.title }], getActiveIndex: () => t.index ?? (t.entries || [0]).length - 1 } }; },
       normalizeInput: u => (u === 'dot://home' ? { ok: true, url: HOME, home: true } : /^dot:\/\//.test(u) ? { ok: true, url: 'file:///' + u.slice(6) + '.html' } : /^https?:/.test(u) ? { ok: true, url: u } : { ok: false, error: 'blocked-url' }),
       create: o => { rec('create', o); const id = ++made, url = o.view ? o.view.url : !o.url || o.url === HOME ? 'dot://home' : o.url;
-        f.tabs.push({ id, space: o.space || 'home', title: 'New', url, ...(o.view ? { muted: o.view.muted } : {}) }); if (o.activate !== false || f.active == null) f.active = id; return id; },
+        f.tabs.push({ id, space: o.space || 'home', title: 'New', url, ...(o.history ? { entries: o.history.entries, index: o.history.index } : {}), ...(o.view ? { muted: o.view.muted } : {}) }); if (o.activate !== false || f.active == null) f.active = id; return id; },
       close: (id, o) => { rec('close', id, ...(o ? [o] : [])); if (!T(id)) return false; f.tabs = f.tabs.filter(t => t.id !== id); if (f.pair && [f.pair.left, f.pair.right].includes(id)) f.pair = null; if (f.active === id) f.active = f.tabs.length ? f.tabs[0].id : null; return true; },
       detach: id => { rec('detach', id); const t = T(id); if (!t || t.internal) return null; f.close(id); f.log.pop(); calls.pop(); return { url: t.url, muted: t.muted, from: id }; },
       reload: id => rec('reload', id),
       pin: (id, on) => { rec('pin', id, on); const t = T(id); if (on) { t.pinned = true; delete t.group; } else delete t.pinned; f.tabs = [...f.tabs.filter(x => x.pinned), ...f.tabs.filter(x => !x.pinned)]; return true; },
       group: (ids, o = {}) => { rec('group', ids, o); const mine = ids.filter(x => T(x) && !T(x).pinned); if (!mine.length) return null;
-        const gid = ++made; f.gs.set(gid, { name: o.name || '', color: o.color || PALETTE[0], collapsed: false }); for (const x of mine) T(x).group = gid; return gid; },
+        const gid = o.restoreId ?? ++made; f.gs.set(gid, { name: o.name || '', color: o.color || PALETTE[0], collapsed: o.collapsed === true }); for (const x of mine) T(x).group = gid; return gid; },
       addToGroup: (ids, gid) => { rec('addToGroup', ids, gid); for (const x of ids) if (!T(x).pinned) T(x).group = gid; return true; },
       ungroup: ids => { rec('ungroup', ids); for (const x of ids) delete T(x).group; return true; },
       dissolveGroup: gid => { rec('dissolveGroup', gid); for (const t of f.tabs) if (t.group === gid) delete t.group; return f.gs.delete(gid); },
@@ -436,7 +582,7 @@ if (require.main === module) {
     M = strip6(); M.pair = { left: 3, right: 4, ratio: 0.5 }; M.active = 5;
     assert.deepEqual(await call({ op: 'close-others', id: 3 }), { ok: true, closed: 2 });
     assert.deepEqual(M.log, [['activate', 3], ['close', 2, { quiet: true }], ['close', 5, { quiet: true }]], 'active first, so no neighbour is shown on the way');
-    assert.deepEqual(batches.at(-1), [P, [{ url: 'https://t2.example/', space: 'home', at: 1 }, { url: 'https://t5.example/', space: 'home', at: 4 }]], 'one ⌘⇧T entry: each tab\'s address and place');
+    assert.deepEqual([batches.at(-1)[0], batches.at(-1)[1].map(({ id, history, ...t }) => t)], [P, [{ url: 'https://t2.example/', space: 'home', at: 1 }, { url: 'https://t5.example/', space: 'home', at: 4 }]], 'one ⌘⇧T entry: each tab\'s address and place');
     assert.deepEqual(M.tabs.map(t => t.id), [1, 3, 4, 6, 10]);
     M = strip6(); M.active = 4;
     assert.deepEqual(await call({ op: 'close-right', id: 2 }), { ok: true, closed: 3 });
@@ -637,6 +783,60 @@ if (require.main === module) {
     assert.deepEqual(preview(P, ' /Close  RIGHT '), { text: 'Close 1 tab to the right of this tab (news.example)?' });
     M.active = 4; assert.equal(preview(P, '/close right').result.closed, 0, 'nothing to its right: answered at once');
     assert.equal(preview(P, '/pin'), null); assert.equal(preview({ id: 'other' }, '/close others'), null, 'no window');
+    // Owner chat: every tool, one reversible edit, protected tabs and page-tainted permission.
+    const nav = require('./nav-extras');
+    remember = (Q, batch) => nav.onClosedBatch(batch, Q);
+    const history = { entries: Array.from({ length: 150 }, (_, i) => ({ url: `https://history.example/${i}`, title: 'Page ' + i })), index: 75 };
+    M = fake([{ id: 1, pinned: true }, { id: 2, entries: history.entries, index: history.index, muted: true, group: 7 }, { id: 3, group: 7 }, { id: 4 }, { id: 5, space: 'work', group: 9 }, { id: 6, space: 'work', group: 9 }],
+      [{ id: 7, name: 'Before', color: PALETTE[1], collapsed: true }, { id: 9, name: 'Other', color: PALETTE[2] }]);
+    M.active = 4;
+    const baseline = M.listAll(), edits = chatTurn(P, M, { tainted: () => false, confirm: () => { throw new Error('owner edit asked first'); } });
+    const listed = await edits.call('list_tabs');
+    assert.deepEqual(listed.colors, COLORS); assert.deepEqual(Object.keys(listed.tabs[0]), ['id', 'title', 'host', 'group', 'pinned']);
+    assert.equal(listed.tabs[0].pinned, true); assert.equal(listed.tabs[1].group.name, 'Before');
+    await assert.rejects(edits.call('close_tabs', { ids: [1, 2] }), /pinned/);
+    await assert.rejects(edits.call('group_tabs', { ids: [1], name: 'No', color: PALETTE[0] }), /pinned/);
+    await assert.rejects(edits.call('close_tabs', { ids: [999] }), /this window/);
+    M.tabs.find(t => t.id === 2).typing = true;
+    await assert.rejects(edits.call('close_tabs', { ids: [2] }), /typing/);
+    delete M.tabs.find(t => t.id === 2).typing;
+    busy = [[3]]; await assert.rejects(edits.call('close_tabs', { ids: [3] }), /agent/); busy = [];
+    assert.equal((await edits.call('open_tab', { url: 'https://opened.example/' })).ok, true);
+    assert.equal((await edits.call('group_tabs', { ids: [3, 4], name: 'Research', color: PALETTE[3], group: 7 })).group.name, 'Research');
+    await edits.call('ungroup_tabs', { ids: [3] });
+    assert.equal((await edits.call('close_tabs', { ids: [2] })).closed, 1);
+    assert.equal((await edits.call('close_group', { group: 9 })).closed, 2);
+    assert.ok(edits.summary().includes('closed 3 tabs'));
+    assert.equal(edits.undo().ok, true);
+    assert.deepEqual(M.listAll().spaces.home.tabs.map(t => [t.url, t.pinned, t.group]), baseline.spaces.home.tabs.map(t => [t.url, t.pinned, t.group]), 'Undo restores order, pins and group identities');
+    assert.deepEqual(M.listAll().spaces.home.groups, baseline.spaces.home.groups, 'changed and removed groups keep name, colour and collapse');
+    assert.deepEqual(M.listAll().spaces.work.tabs.map(t => [t.url, t.group]), baseline.spaces.work.tabs.map(t => [t.url, t.group]), 'closed group restored in its own space');
+    const restored = M.tabs.find(t => t.url === 'https://t2.example/');
+    assert.deepEqual({ entries: restored.entries, index: restored.index }, history, 'back and forward history restored without truncation');
+    assert.equal(restored.muted, true); assert.equal(nav.of(P).closed.length, 0, 'Undo consumes its own reopen entries');
+    const metadataOnly = chatTurn(P, M, { tainted: () => false, ownerAsked: () => false, confirm: async () => false });
+    await assert.rejects(metadataOnly.call('group_tabs', { ids: [4], name: 'From a title', color: PALETTE[0] }), /declined/, 'a tab title cannot authorise grouping in a read-only owner turn');
+    const asks = [], tainted = chatTurn(P, M, { tainted: () => true, confirm: async req => { asks.push(req); return false; } });
+    await assert.rejects(tainted.call('close_tabs', { ids: [4] }), /declined/);
+    await assert.rejects(tainted.call('close_tabs', { ids: [4] }), /declined/);
+    assert.equal(asks.length, 1); assert.equal(asks[0].question, 'Close 1 tab?'); assert.ok(M.has(4), 'tainted No changes nothing and is final');
+    const yes = chatTurn(P, M, { tainted: () => true, confirm: async () => true });
+    await yes.call('group_tabs', { ids: [4], name: 'Asked', color: PALETTE[0] }); assert.equal(yes.undo().ok, true);
+    const kept = chatTurn(P, M, { tainted: () => false });
+    await kept.call('group_tabs', { ids: [4], name: 'Kept', color: PALETTE[0] }); kept.keep(); assert.equal(kept.undo().ok, false);
+    const transient = chatTurn(P, M, { tainted: () => false }), transientBefore = M.listAll();
+    const transientTab = await transient.call('open_tab', { url: 'https://transient.example/' });
+    await transient.call('close_tabs', { ids: [transientTab.id] });
+    assert.equal(transient.undo().ok, true); assert.deepEqual(M.listAll(), transientBefore, 'Undo never reopens a tab created and closed in the same turn');
+    const conflict = chatTurn(P, M, { tainted: () => false });
+    await conflict.call('ungroup_tabs', { ids: [4] }); M.create({ url: 'https://owner.example/' });
+    assert.equal(conflict.undo().ok, false, 'Undo preserves later owner edits');
+    // Runtime creation/navigation paths must never silently invent a group.
+    const fs = require('node:fs'), path = require('node:path');
+    for (const file of ['tabs.js', 'agent.js', 'tab-groups.js', 'dashboards.js', 'widget-service.js', 'pages/dashboard.js']) {
+      const source = fs.readFileSync(path.join(__dirname, file), 'utf8').split(/if \(require.main === module/)[0];
+      assert.ok(!/\.group\(/.test(source), file + ': grouping only through explicit tab actions or restore');
+    }
     console.log('tab-actions self-check ok');
   })().catch(e => { console.error(e); process.exit(1); });
 }

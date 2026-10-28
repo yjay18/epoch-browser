@@ -106,8 +106,9 @@ async function run(P, input, state = {}) {
   // the window the task started in, even when the owner has moved to another window of the profile since (27.3)
   const home = () => !state.window || !context?.useWindow || context.useWindow(P, state.window);
   if (!home()) return { ok: false, error: 'no-window', message: 'the window this task started in is closed' };
+  if (row.source === 'dot' && typeof state.ownerMessage === 'string' && state.tabCommand && /^\/(?:group(?: |$)|ungroup(?: |$)|close (?:others|right)$)/i.test(text)) return state.tabCommand(text);
   if (row.changes) {
-    // a tab command says how many tabs it closes, and asks nothing when none would (27.10)
+    // Outside an owner chat turn, a tab command says how many tabs it closes, and asks nothing when none would (27.10)
     const pv = row.source === 'dot' && core?.preview ? core.preview(P, text) : null;
     if (pv && pv.result) return pv.result;
     const prompt = state.prompt || context?.forProfile(P).prompt;
@@ -262,6 +263,9 @@ if (require.main === module) {
     assert.deepEqual([cards, ran, used.every(w => w === W1)], [['Close 3 other tabs? This tab and pinned tabs stay.'], ['/pin', '/close others'], true], 'the card counts; both ran in the task\'s window');
     assert.deepEqual(await run(A, { command: '/close others' }, st), { ok: true, closed: 0 }, 'nothing to close: no card, nothing run');
     assert.equal(cards.length, 1);
+    const chatRuns = [];
+    assert.deepEqual(await run(A, { command: '/close others' }, { window: W1, ownerMessage: 'Close other tabs', tabCommand: async q => { chatRuns.push(q); return { ok: true, closed: 3 }; } }), { ok: true, closed: 3 });
+    assert.deepEqual(chatRuns, ['/close others']); assert.equal(cards.length, 1, 'owner chat uses the shared tab edit instead of the old pre-action card');
     open = false;
     assert.equal((await run(A, { command: '/pin' }, st)).error, 'no-window', 'its window closed: refused');
     assert.equal(ran.length, 2);
