@@ -28,7 +28,7 @@ module.exports=async h=>{
    const skillCall=(action,input)=>skill.call('skill_call',{skill:'dashboards',action,input});
    r=await skillCall('create_widget',{spec:{type:'list',title:'GitHub notifications',grid:{x:0,y:6,w:4,h:4},data:{items:[]},recipe:{urls:[url],instructions:'Read notifications',shape:'{items:[{title,url,meta}]}'},schedule:0}});
    const added=r.widget;
-   check('5b (36) a recipe URL absent from the owner message asks first with Yes/No naming it',dashAsks.length===1&&dashAsks[0].kind==='action'&&dashAsks[0].text.includes(url)&&dashAsks[0].safe==='no',dashAsks);
+   check('5b (44) a recipe URL absent from the owner message is held in the draft, with no card',dashAsks.length===0&&s.draftOf(dbId)?.urls.includes(url),{dashAsks,draft:s.draftOf(dbId)});
    check('5b skill creates a backed widget on the attached dashboard',s.get(dbId).widgets.some(w=>w.id===added.id&&w.source.kind==='recipe'),detail());
    let refused=false;try{await skillCall('create_widget',{spec:{type:'stat',data:{value:999}}});}catch(e){refused=/No data source/.test(e.message);}
    check('5b skill refuses an unbacked figure',refused&&s.get(dbId).widgets.length===4,detail());
@@ -39,12 +39,14 @@ module.exports=async h=>{
    check('5b chat skill moves, resizes and renames with several widgets',s.get(dbId).name==='Fixture renamed'&&s.find(added.id).widget.grid.w===6&&s.find(added.id).widget.grid.y===0&&neighbours.slice(0,2).every(w=>s.find(w.id).widget.grid.y>=4)&&moved.length===4&&noOverlap,detail());
    await until(()=>B(`document.querySelectorAll('.widget-card').length===4&&document.getElementById('dashName').textContent==='Fixture renamed'`));
    check('5b moved cards do not overlap on screen',await B(`(()=>{const cards=[...document.querySelectorAll('.widget-card')].map(n=>n.getBoundingClientRect());return cards.every((a,i)=>cards.slice(i+1).every(b=>a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top));})()`),detail());
-   const onDisk=JSON.parse(fs.readFileSync(path.join(P0.dir,'dashboards.json')));check('5b chat edits persist in owner-only profile store',onDisk.dashboards.find(d=>d.id===dbId).widgets[0].grid.w===6&&(fs.statSync(path.join(P0.dir,'dashboards.json')).mode&511)===384,detail());
+   check('5b chat edits stay off disk until Accept',JSON.parse(fs.readFileSync(path.join(P0.dir,'dashboards.json'))).dashboards.find(d=>d.id===dbId).widgets.length===3,detail());
+   s.ready();await until(()=>B(`!document.getElementById('draftBar').hidden`));await B(`document.getElementById('accept').click();true`);await until(()=>!s.draftOf(dbId));
+   const onDisk=JSON.parse(fs.readFileSync(path.join(P0.dir,'dashboards.json')));check('5b accepted chat edits persist in owner-only profile store',onDisk.dashboards.find(d=>d.id===dbId).widgets[0].grid.w===6&&(fs.statSync(path.join(P0.dir,'dashboards.json')).mode&511)===384,detail());
    skill.state.goal='Remove the widget';await edit({widgetId:added.id,remove:true});
    check('5b chat skill removes widget',!s.find(added.id),detail());
-   await until(()=>B(`!loading&&!document.getElementById('undo').disabled`));await B(`document.getElementById('undo').click();true`);
-   check('5b page Undo restores chat removal',!!await until(()=>!!s.find(added.id)),detail());
-   for(let i=0;i<6;i++)s.undo();await B('load()');
+   s.ready();await until(()=>B(`!loading&&!document.getElementById('draftBar').hidden&&document.getElementById('undo').disabled`));await B(`document.getElementById('discard').click();true`);
+   check('5b page Discard restores chat removal',!!await until(()=>!!s.find(added.id)&&!s.draftOf(dbId)),detail());
+   for(let i=0;i<4;i++)s.undo();await B('load()');
    check('5b Undo restores original dashboard',s.get(dbId).name==='Fixture desk'&&s.get(dbId).widgets.length===0,detail());
    await S('dot.chat.toggle()');
    // Simulate an existing disk definition from before source validation, then reopen it.
