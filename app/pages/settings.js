@@ -333,7 +333,7 @@ function renderStartPage() {
     const r = $(id), lim = rangeOf(o && o[key]);
     r.disabled = !lim;
     if (lim) { r.min = lim.min; r.max = lim.max; r.step = lim.step; }
-    if (document.activeElement !== r) r.value = num(prefs[key]) ?? (lim ? key === 'speed' ? lim.max : Math.min(lim.max, Math.max(lim.min, 1)) : 1); // unset speed runs at the page's fastest (44)
+    if (document.activeElement !== r) r.value = num(prefs[key]) ?? (lim ? key === 'speed' ? Math.min(lim.max, 2.5) : Math.min(lim.max, Math.max(lim.min, 1)) : 1); // unset speed runs at Dot's 2.5× (start-page.js SPEED)
     $(id + 'V').textContent = times(prefs[key]);
     r.parentElement.querySelector('button').disabled = !lim || num(prefs[key]) == null;
   }

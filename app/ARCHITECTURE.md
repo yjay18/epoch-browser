@@ -5733,51 +5733,6 @@ E2E expectations cover the ghost overlay toggle/command/Escape/tab selection, ex
 window/profile/incognito isolation and bar spacing. Ghost screenshot scenes capture the hosted view. Electron e2e and
 screenshot verification run in integration.
 
-## 53. Prompt caching
-
-`prompt-cache.js` prepares raw Anthropic Messages bodies for both `agent.js` and chat streaming in
-`chat-store.js`. This covers Ask, TLDR, agent loops and every `oneShot` caller: widget/dashboard generation,
-recipe refresh, watch refind, pricing lookup and look editing. There is no separate translation API path.
-No SDK or additional dependency is involved.
-
-- Explicit ephemeral breakpoints sit on the last deterministically ordered tool and the last stable system text
-  block. A top-level ephemeral marker automatically selects the final cacheable message block. It rolls forward
-  without adding/removing markers from historical messages, preserving the previous request's prefix. Default TTL
-  is five minutes. There are normally three breakpoints (two without tools), never more than four.
-- Recipe refresh separates canonical kit type/recipe/output shape from live page outlines into successive user
-  text blocks. The recipe gets another explicit breakpoint. Schedules over five minutes and up to 60 minutes use
-  the one-hour TTL on stable content only; the final volatile outline still uses five minutes. Manual-only recipes,
-  shorter schedules and schedules beyond an hour keep five minutes. One-hour markers always precede five-minute
-  markers in tools → system → messages order.
-- Tool names and recursive schema object keys are sorted. Skill catalog descriptions are sorted by name and pinned
-  for a conversation; tools do not change as skills load. Chat always exposes the same read_page schema and system
-  instructions, including when the live page context is unavailable or the reading switch is off. The existing
-  per-turn read_page permission checks still refuse those calls. Page/tab metadata is stored with its original user
-  turn (encrypted, excluded from renderer replies), with instructions that old metadata is historical. Current
-  metadata and explicit page/dashboard context follow the stable system breakpoint. Automatic page text retains
-  its existing current-turn-only lifetime. Recipe runtime timestamps, random dashboard/widget ids and session ids
-  are not part of the cached recipe; OpenCode session ids remain HTTP headers. Pricing lookup model ids are sorted.
-- Compaction, intentional context/image removal, model switches and actual skill/owner configuration changes can
-  still invalidate a prefix. The 512-token minimum is left to the provider; short prompts silently do not cache.
-  Cache hits and cost reductions are not guaranteed by the presence of markers.
-
-Usage keeps inclusive `inTokens` plus `cacheReadTokens`, `cacheWriteTokens` and `cacheWrite1hTokens` separately.
-Anthropic's ordinary input excludes cached tokens, so writes/reads are added exactly once; OpenAI-style prompt
-counts already include cached input. SSE start and delta usage are merged so a final output-only delta cannot lose
-cache counts. One-hour writes use `cache_creation.ephemeral_1h_input_tokens`; remaining writes use the five-minute
-rate. Writes cost 2× and 1.25× base input respectively. Reads use the known model/provider price (Opus 5.5 and
-Sonnet 5.5: $0.20/MTok; Fable 5.1: $0.25/MTok), else Anthropic's 0.1× estimate. OpenAI-compatible caching needs
-no markers and uses `prompt_tokens_details.cached_tokens` or `prompt_cache_hit_tokens`. Provider catalogs and
-pricing-page lookup can supply `cacheReadPrice`; unknown OpenAI-compatible discounts are charged at full input
-price. OpenCode's reported list/charge remains authoritative when present.
-
-The ledger persists signed `cacheSavings` (the uncached cost minus cost counted), including negative write premiums.
-Settings › Usage shows one line, “Saved by caching: $x this month”, net of premiums, floored at zero for display.
-Historical rows without cache counters contribute zero savings; no backfill is inferred.
-
-`npm run check` includes the prompt-cache self-check plus real agent-loop prefix comparisons, streamed cache usage,
-provider pricing/lookup, persisted net savings and recipe scheduling fakes. All use local fakes, never provider keys
-or live API requests. Native UI rendering and real provider cache hits require separate owner verification.
 ## 47. Site shield, sidebar and limiter
 
 This overrides sections 25.8–25.10, 43 and 46 where they differ. Phase A adds no dependencies.
@@ -5858,6 +5813,7 @@ IPC sender refusal, isolated persistent sessions, rail/split/full-screen geometr
 incognito refusal. `shot.js` adds 91–97 (site settings, clear confirmation, web panel, quick settings, Sidebar settings,
 sleeping tab, sidebar with rail/split); the expected count is 102 PNGs. Tests stay hidden and use temporary userData.
 Electron e2e/screenshots and native behavior are run by the integrator, not the Phase A implementation pass.
+
 ## 48. Trusted agent sign-in, handoffs and passkeys
 
 Phase C. This overrides the sign-in site matching and confirmation rules in 16.6, 39–40 where they differ.
@@ -6016,6 +5972,7 @@ subdomain/RP-ID combinations, cancellation and cross-device/hardware paths on th
 - Electron, native notifications, signed passkeys, physical security keys, QR detection on the target Chromium build
   and screenshots are for the integrator to run. Node checks cannot prove those runtime/hardware results. This phase
   adds no npm dependencies and does not modify the node_modules symlink, protected root artwork or installed app.
+
 ## 50. Select on page and ghost tab replay
 
 **Selection.** Chat's composer + offers “Select on page” (⌘⇧S / Ctrl+Shift+S while chat has focus).
@@ -6086,6 +6043,7 @@ Test/shot mode replays use an ephemeral in-memory encryption key, never the OS K
 in `e2e.js`, checks real picker isolation/cancel/commit, masked control/frame pixels, widget drafts and replay playback
 controls. `shot.js` adds five scenes (menu, picker, chip, player, retention), raising the expected total to 100 PNGs.
 The worktree runner executes plain Node only; Electron e2e, screenshots and native interaction remain for integration.
+
 ## 52. Memory, resume, backup, crash recovery and updates
 
 Phase F is local storage and owner-operated releases. No new npm dependency, sync service, cloud backup or paid service.
@@ -6218,3 +6176,90 @@ remain hidden and never open the installed app, real profiles, Keychain or a rea
 `shot.js` adds ten scenes: Memory settings, Backup settings, About updates, Resume, crashed tab, memory Undo, unexpected
 quit choice, hung-tab choice, update-ready choice and restore preview. The expected total is **105 PNGs**. Electron e2e, screenshots, native
 crash/quit behavior, signed/VMP/notarized packaging and real update swapping are the integrator's verification gates.
+
+## 53. Prompt caching
+
+`prompt-cache.js` prepares raw Anthropic Messages bodies for both `agent.js` and chat streaming in
+`chat-store.js`. This covers Ask, TLDR, agent loops and every `oneShot` caller: widget/dashboard generation,
+recipe refresh, watch refind, pricing lookup and look editing. There is no separate translation API path.
+No SDK or additional dependency is involved.
+
+- Explicit ephemeral breakpoints sit on the last deterministically ordered tool and the last stable system text
+  block. A top-level ephemeral marker automatically selects the final cacheable message block. It rolls forward
+  without adding/removing markers from historical messages, preserving the previous request's prefix. Default TTL
+  is five minutes. There are normally three breakpoints (two without tools), never more than four.
+- Recipe refresh separates canonical kit type/recipe/output shape from live page outlines into successive user
+  text blocks. The recipe gets another explicit breakpoint. Schedules over five minutes and up to 60 minutes use
+  the one-hour TTL on stable content only; the final volatile outline still uses five minutes. Manual-only recipes,
+  shorter schedules and schedules beyond an hour keep five minutes. One-hour markers always precede five-minute
+  markers in tools → system → messages order.
+- Tool names and recursive schema object keys are sorted. Skill catalog descriptions are sorted by name and pinned
+  for a conversation; tools do not change as skills load. Chat always exposes the same read_page schema and system
+  instructions, including when the live page context is unavailable or the reading switch is off. The existing
+  per-turn read_page permission checks still refuse those calls. Page/tab metadata is stored with its original user
+  turn (encrypted, excluded from renderer replies), with instructions that old metadata is historical. Current
+  metadata and explicit page/dashboard context follow the stable system breakpoint. Automatic page text retains
+  its existing current-turn-only lifetime. Recipe runtime timestamps, random dashboard/widget ids and session ids
+  are not part of the cached recipe; OpenCode session ids remain HTTP headers. Pricing lookup model ids are sorted.
+- Compaction, intentional context/image removal, model switches and actual skill/owner configuration changes can
+  still invalidate a prefix. The 512-token minimum is left to the provider; short prompts silently do not cache.
+  Cache hits and cost reductions are not guaranteed by the presence of markers.
+
+Usage keeps inclusive `inTokens` plus `cacheReadTokens`, `cacheWriteTokens` and `cacheWrite1hTokens` separately.
+Anthropic's ordinary input excludes cached tokens, so writes/reads are added exactly once; OpenAI-style prompt
+counts already include cached input. SSE start and delta usage are merged so a final output-only delta cannot lose
+cache counts. One-hour writes use `cache_creation.ephemeral_1h_input_tokens`; remaining writes use the five-minute
+rate. Writes cost 2× and 1.25× base input respectively. Reads use the known model/provider price (Opus 5.5 and
+Sonnet 5.5: $0.20/MTok; Fable 5.1: $0.25/MTok), else Anthropic's 0.1× estimate. OpenAI-compatible caching needs
+no markers and uses `prompt_tokens_details.cached_tokens` or `prompt_cache_hit_tokens`. Provider catalogs and
+pricing-page lookup can supply `cacheReadPrice`; unknown OpenAI-compatible discounts are charged at full input
+price. OpenCode's reported list/charge remains authoritative when present.
+
+The ledger persists signed `cacheSavings` (the uncached cost minus cost counted), including negative write premiums.
+Settings › Usage shows one line, “Saved by caching: $x this month”, net of premiums, floored at zero for display.
+Historical rows without cache counters contribute zero savings; no backfill is inferred.
+
+`npm run check` includes the prompt-cache self-check plus real agent-loop prefix comparisons, streamed cache usage,
+provider pricing/lookup, persisted net savings and recipe scheduling fakes. All use local fakes, never provider keys
+or live API requests. Native UI rendering and real provider cache hits require separate owner verification.
+
+## 54. Street flights to each sign
+
+This overrides sections 24, 44 and 46 where they differ.
+
+- **One shop per sign.** Every dashboard sign over the street (`SLOT_AT`, nearest first) has its own 7 m shop below it,
+  on the same side, with a glass double door and a lit vestibule; a ninth door at the old named shop (right, z −60)
+  serves a dashboard without a sign. Each door is framed by two vertical signs; low hanging signs, lamps and tram poles
+  keep clear of it. Only the destination's sign over the door is drawn with its name (it ignites letter by letter) and
+  only its door leaves slide (groups 7 and 8).
+- **Which door.** The transition reads its destination from the context it already gets: the dashboards hang in list
+  order, so the position of `to` in `dashboards` is the clicked sign's slot, and the slot gives the side and depth.
+  A click, a `/` command and the bar all resolve the same way; no host or bridge change was needed.
+- **The path.** One path per door, built from Bézier pieces with matching tangents and walked by arc length, so speed
+  never jumps: a dive from the start view, a glide 6.4 m up over the tram roofs for a sign beyond z −46, down to eye
+  level on the far lane, a curve to face the shop square on (yaw leads the path) and straight through the doorway.
+  Paths reach only as far as their sign, so a near sign shows only itself and a far one passes the nearer ones.
+- **Traffic.** The tram and taxi zones that keep vehicles out of the lens and out of the view of the shop follow the
+  chosen path (the track it lands on, the lanes it crosses) and allow for the vehicles' length; a vehicle short of its
+  zone brakes at no more than 12 m/s².
+- **Timing.** The flight lasts `END = 2.8` s in real seconds (no `PACE`), whichever sign: three overlapping smootherstep
+  eases map time to distance (`TW`): the run down the street by 1.6 s, the turn from 0.95 to 2.15 s, the push from
+  1.8 s to the end. Velocity is continuous and never zero mid-flight; the turn and the push take the same time near or
+  far, so the camera simply travels faster to a farther sign (about 50 m/s peak to the nearest, 150 m/s to the eighth).
+  The doors part as the camera squares up, the name lights during the turn, the doorway's light floods the last 2.6 m
+  and the picture fades in the last 0.2 s. Every animation frame is drawn. Reduced motion: a 1 s fade to the shop and
+  into the dashboard.
+- **Same picture.** The world is identical in both modes (only the destination's door leaves change group), and dot
+  pitch comes from the start view plus every door's path, so the first frame of any flight is the start page's frame.
+  The road is tiled by distance, and the mirrored wet-road pass draws only the bright dots (sorted first).
+- **Start page.** 60 fps while anything moves or the pointer is about, 30 fps once idle (frames are skipped on faster
+  displays), nothing while hidden; reduced motion draws only on change. Road (`road.html`) defaults to 2.5× with no saved
+  speed (`start-page.js` `SPEED`); Settings shows an unset speed at 2.5×.
+- **Rollout.** `.starters-v5` renews an untouched installed street from the section 46 release (its hash joins
+  `EARLIER`); edited copies stay.
+
+Checks: `node plugins.js` (2.8 s, 1 s reduced, renewal marker), `node start-page.js` (2.5× default and reset).
+E2E (`test/e2e5f.js`): the first flight frame equals the start page's; idle 30 fps and faster with the pointer about;
+a clicked sign's slot and side reach the flight; Work (right) turns right and Studio (left) turns left; Studio's
+longer path takes the same time as Work's; the flight hands off inside 4.25 s; reduced motion fades in about a second.
+`shot.js` frames the flight at 1.0 s and the door at 1.95 s.
