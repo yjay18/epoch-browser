@@ -468,7 +468,7 @@ module.exports = async function pass4(h) {
   esc(); await until(async () => !await visible('#list'));
   r = await I(`dotInternal.settings.set('bookmarks', { bar: true })`);
   check('the bookmarks bar grows the bar to 109 px and moves the page down', r.ok && !!await until(async () => shellH() === 109 && tabs.viewOf(F).getBounds().y === 109
-    && await S(`getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim() === '121px' && !document.querySelector('#bookmarks').hidden`)), shellH());
+    && await S(`getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim() === '109px' && !document.querySelector('#bookmarks').hidden`)), shellH());
   const barUrls = await until(async () => { const u = await S(`[...document.querySelectorAll('#bookmarks .bm')].map(b => b.dataset.url)`); return u.length && u; });
   check('the bar: newest Dot bookmark first, the imported bar folder, never other imported folders', !!barUrls && barUrls[0] === BASE + '/next?bm'
     && barUrls.includes('https://a.test/') && !barUrls.includes('https://other.test/') && !barUrls.includes('https://dev.test/docs'), barUrls);
