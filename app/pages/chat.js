@@ -573,7 +573,8 @@ function renderSelection() {
   const chip = $('selectionChip'); chip.replaceChildren(); chip.hidden = !selection;
   if (!selection) return;
   const img = document.createElement('img'); img.src = selection.thumbnail; img.alt = 'Page selection';
-  chip.append(img, el('span', 'selection-name mono', selection.text || 'Page selection'));
+  const actions = el('div', 'selection-actions');
+  chip.append(img, el('span', 'selection-name mono', selection.text || 'Page selection'), actions);
   for (const [action, title] of [['widget', 'Make a widget'], ['watch', 'Watch this'], ['ask', 'Ask'], ['remove', 'Remove']]) {
     const b = el('button', 'btn small quiet', title); b.type = 'button';
     b.addEventListener('click', async () => {
@@ -581,7 +582,7 @@ function renderSelection() {
       const r = await call(api.selectionAction(selection.id, action));
       if (!r.ok) return status(errText(r), true);
       if (action === 'remove') { selection = null; renderSelection(); } else status('Review the dashboard draft');
-    }); chip.append(b);
+    }); actions.append(b);
   }
 }
 async function selectOnPage() {

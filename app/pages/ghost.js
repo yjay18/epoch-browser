@@ -212,7 +212,8 @@ function replayPlayer(run) {
     const live = replayNode('button', 'Live'); live.type = 'button'; live.className = 'btn small';
     const markers = replayNode('div'); markers.className = 'replay-markers'; markers.setAttribute('aria-label', 'Step markers');
     const steps = replayNode('ol'); steps.className = 'replay-steps'; steps.setAttribute('aria-label', 'Replay steps');
-    controls.append(play, range, speed, live); left.append(screen, controls, markers); body.append(left, steps); root.append(title, body); $('replayList').append(root);
+    const track = replayNode('div'); track.className = 'replay-track'; track.append(range, markers); // markers share the range's width
+    controls.append(play, track, speed, live); left.append(screen, controls); body.append(left, steps); root.append(title, body); $('replayList').append(root);
     p = { root, title, img, play, range, speed, live, markers, steps, run, index: 0, following: run.live, playing: false, request: 0, shown: null };
     p.seek = async index => {
       if (!p.run.frames.length) return;
