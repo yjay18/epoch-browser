@@ -59,6 +59,7 @@ async function passkeyWrapper(privateWindow) {
   a.ok(!JSON.stringify(verification({ solved: true })).includes('private-response'));
   await passkeyWrapper(false); await passkeyWrapper(true);
   a.deepEqual(require('../twofactor').menuItems(1, { isEditable: true, mediaType: 'image' }, { incognito: true }), []);
+  a.deepEqual(require('../twofactor').menuItems(1, { isEditable: true, mediaType: 'image' }, { id: 'no-tab' }), [], 'no saved login on the page: no 2FA items');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-phasec-'));
   const P = { id: 'phasec-a', dir: root }, Q = { id: 'phasec-b', dir: path.join(root, 'b') };
   fs.mkdirSync(Q.dir);

@@ -33,9 +33,12 @@ async function addQR(tabId, p, P) {
 }
 function menuItems(tabId, p, P) {
   if (P?.incognito) return [];
+  // only where they can do something: a saved login on this exact site (and a saved code for Fill)
+  let logins = [];
+  try { const v = vault.of(P), url = require('./tabs').of(P)?.wcOf(tabId)?.getURL(); if (/^https?:/.test(url || '')) logins = v.listFor(url).map(l => v._find(l.id)); } catch {}
   const items = [];
-  if (p.mediaType === 'image') items.push({ label: 'Add to Dot as 2FA code', click: () => addQR(tabId, p, P) });
-  if (p.isEditable) items.push({ label: 'Fill Dot 2FA code', click: async () => {
+  if (p.mediaType === 'image' && logins.length) items.push({ label: 'Add to Dot as 2FA code', click: () => addQR(tabId, p, P) });
+  if (p.isEditable && logins.some(l => l?.totp)) items.push({ label: 'Fill Dot 2FA code', click: async () => {
     const wc = require('./tabs').of(P)?.wcOf(tabId); if (!wc) return;
     const url = wc.getURL(), l = await pick(P, wc, 'Fill a one-time code');
     if (!l || wc.getURL() !== url) return;
