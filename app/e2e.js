@@ -897,6 +897,8 @@ async function main() {
   try { ({ extId } = await require(APP + '/test/e2eExt.js')({ S, check, until, sleep, tabs, W, loaded, P0, mainExports, card, answerCard }) || {}); } catch (e) { check('extension checks ran to the end', false, e.stack); }
   // the Chrome Web Store's own button (ARCHITECTURE.md 41): a fixture store page, the shim's gates, Dot's card, the agent's tool
   try { await require(APP + '/test/e2eStore.js')({ S, check, until, sleep, tabs, W, loaded, P0, mainExports, card, answerCard }); } catch (e) { check('store button checks ran to the end', false, e.stack); }
+  // ======================= pass D3 (ARCHITECTURE.md 42): the owner's autofill of saved addresses and cards =======================
+  try { await require(APP + '/test/e2eD3.js')({ check, until, sleep, P0, mainExports, invoke }); } catch (e) { check('pass D3 autofill checks ran to the end', false, e.stack); }
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}
