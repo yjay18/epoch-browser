@@ -69,8 +69,8 @@ async function pick(s, p) {
   if (!p.commit) return { ok: true, rect: area };
   s.busy = true;
   try {
-    const image = await capture.capture(s.wc, area);
-    if (s.ended) return { ok: false };
+    // Crop the masked snapshot the owner is looking at: a page that repaints after opening cannot swap the attached pixels.
+    const image = s.image.crop(area);
     const id = crypto.randomUUID(), text = clean(raw.text, 8000), url = clean(require('./takeover').cleanUrl(s.url), 500);
     if (!url || !clean(raw.css, 2048)) throw Error('Cannot attach sensitive content');
     const a = { id, profile: s.P, tabs: s.tabs, at: Date.now(), url, space: s.tabs.spaceOf(s.id), text,

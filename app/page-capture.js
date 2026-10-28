@@ -9,12 +9,12 @@ function probe(a, sensitive) {
   const desc = el => ({ type: el.type || '', autocomplete: el.getAttribute('autocomplete') || '', names: [el.id, el.getAttribute('name'), el.getAttribute('aria-label'), el.getAttribute('placeholder'), ...Array.from(el.labels || [], l => l.textContent)] });
   const field = el => el.matches('input,textarea,select,[contenteditable]');
   const scan = root => { for (const el of root.querySelectorAll('*')) {
-    // Frames and custom elements can hide fields that the top document cannot inspect.
-    const opaque = el.matches('iframe,frame,object,embed,canvas,video') || el.localName.includes('-');
+    // Only sensitive fields are painted over. Every control stays unpickable and its text unread. Frames are masked when
+    // main found a sensitive field in any subframe (a.frames); plugin embeds cannot be inspected at all.
     const pay = field(el) && el.form && Array.from(el.form.elements).some(f => sensitive(desc(f)));
-    if (opaque || field(el) || sensitive(desc(el), !!pay) || /disc|circle|square/.test(getComputedStyle(el).webkitTextSecurity || '')) {
-      blocked.add(el); if (visible(el)) masks.push(rect(el));
-    }
+    const secret = sensitive(desc(el), !!pay) || /disc|circle|square/.test(getComputedStyle(el).webkitTextSecurity || '') || el.matches('object,embed') || a.frames === true && el.matches('iframe,frame');
+    if (secret || field(el) || el.matches('iframe,frame')) blocked.add(el);
+    if (secret && visible(el)) masks.push(rect(el));
     if (el.shadowRoot) scan(el.shadowRoot);
   } };
   scan(document);
@@ -50,39 +50,68 @@ function blacken(buf, width, height, masks, sx = 1, sy = sx) {
   }
   return buf;
 }
+// Closed shadow roots are invisible to the probe. Chromium's DOM search reaches every shadow root of this page's
+// documents in about a millisecond (serializing the whole DOM cost ~130 ms of main-process CPU per call); a
+// debugger-only isolated world then reads each hit, out of the page's reach. A sensitive closed field in a frame
+// document, or a hit that cannot be read, masks every frame.
+const FIELDS = `function (...rest) { return [this, ...rest].map(n => { if (n.nodeType !== 1) return null; let closed = false; // text hits too
+  for (let r = n.getRootNode(); r.nodeType === 11 && r.host; r = r.host.getRootNode()) if (r.mode === 'closed') closed = true;
+  const b = n.getBoundingClientRect(), a = k => n.getAttribute(k) || '';
+  return { closed, top: n.ownerDocument === document, painted: n.getClientRects().length > 0, rect: { x: b.x, y: b.y, width: b.width, height: b.height },
+    desc: { type: a('type'), autocomplete: a('autocomplete'), names: [n.id, a('name'), a('aria-label'), a('placeholder'), ...Array.from(n.labels || [], l => l.textContent)] } }; }); }`;
 async function closedMasks(wc) {
-  const attached = wc.debugger.isAttached();
-  if (!attached) wc.debugger.attach();
+  const sensitive = eval(require('./takeover').captureClassifierSource()), send = (m, p) => wc.debugger.sendCommand(m, p);
+  const out = { masks: [], frames: false }, objectGroup = 'dot-capture';
+  // Stays attached for the page's life: attaching and detaching several times a second raced other debugger clients.
+  if (!wc.debugger.isAttached()) wc.debugger.attach();
   try {
-    const {root} = await wc.debugger.sendCommand('DOM.getDocument', {depth:-1,pierce:true});
-    const masks = [];
-    const walk = async n => {
-      if(n.shadowRoots?.some(r=>r.shadowRootType==='closed')) {
-        try {
-          const {model} = await wc.debugger.sendCommand('DOM.getBoxModel',{nodeId:n.nodeId});
-          const q=model.border, xs=q.filter((_x,i)=>i%2===0),ys=q.filter((_x,i)=>i%2===1),z=wc.getZoomFactor();
-          const r={x:Math.min(...xs)/z,y:Math.min(...ys)/z,width:(Math.max(...xs)-Math.min(...xs))/z,height:(Math.max(...ys)-Math.min(...ys))/z};
-          if(r.width<=0||r.height<=0)throw Error('unbounded closed root');masks.push(r);
-        } catch { throw Error('Cannot mask a closed field'); }
-      }
-      for(const child of [...(n.children||[]),...(n.shadowRoots||[])])await walk(child);
-    };
-    await walk(root);return masks;
-  } finally { if(!attached&&wc.debugger.isAttached())wc.debugger.detach(); }
+    await send('DOM.getDocument', { depth: 0 });
+    const ids = new Set();
+    for (const query of ['<input', '<textarea', 'contenteditable']) {
+      const { searchId, resultCount } = await send('DOM.performSearch', { query });
+      if (resultCount) for (const id of (await send('DOM.getSearchResults', { searchId, fromIndex: 0, toIndex: resultCount })).nodeIds) ids.add(id);
+      await send('DOM.discardSearchResults', { searchId });
+    }
+    if (!ids.size) return out;
+    const { frameTree } = await send('Page.getFrameTree');
+    const { executionContextId } = await send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'dot-capture' });
+    const objects = [];
+    for (const nodeId of ids) {
+      try { objects.push((await send('DOM.resolveNode', { nodeId, executionContextId, objectGroup })).object.objectId); } catch { out.frames = true; }
+    }
+    if (!objects.length) return out;
+    const { result, exceptionDetails } = await send('Runtime.callFunctionOn', { objectId: objects[0], arguments: objects.slice(1).map(objectId => ({ objectId })), functionDeclaration: FIELDS, returnByValue: true });
+    if (exceptionDetails || !Array.isArray(result?.value)) throw Error('Cannot mask a closed field: ' + (exceptionDetails?.exception?.description || exceptionDetails?.text || 'no answer'));
+    for (const f of result.value) if (f?.closed && f.painted && sensitive(f.desc)) { if (f.top) out.masks.push(f.rect); else out.frames = true; }
+    return out;
+  } finally {
+    if (!wc.isDestroyed() && wc.debugger.isAttached()) { send('Runtime.releaseObjectGroup', { objectGroup }).catch(() => {}); send('DOM.disable').catch(() => {}); } // no DOM event stream between captures
+  }
+}
+// Each subframe runs the probe in its own main world: a frame can misreport only its own fields. A hit, or a frame that
+// does not answer, masks every frame.
+async function framesSensitive(wc) {
+  const code = source({}), frames = wc.mainFrame.framesInSubtree.filter(f => f !== wc.mainFrame && !f.detached);
+  const hit = f => Promise.race([f.executeJavaScript(code).then(r => !Array.isArray(r?.masks) || r.masks.length > 0), new Promise(r => setTimeout(r, 1000, true))]).catch(() => true);
+  return (await Promise.all(frames.map(hit))).some(Boolean);
+}
+async function scan(wc) {
+  const closed = await closedMasks(wc), top = await inspect(wc, { frames: closed.frames || await framesSensitive(wc) });
+  return { ...top, masks: [...top.masks, ...closed.masks] };
 }
 async function captureFrame(wc, area) {
   const url = wc.getURL();
   if (!/^https?:/.test(url)) throw Error('Open a web page first');
   require('./safe-browsing').assertPage(wc);
-  const before = await inspect(wc), closedBefore = await closedMasks(wc);
+  const before = await scan(wc);
   const raw = await wc.capturePage(undefined, { stayHidden: true, stayAwake: true });
-  const after = await inspect(wc), closedAfter = await closedMasks(wc);
-  if(JSON.stringify(before.masks)!==JSON.stringify(after.masks)||JSON.stringify(closedBefore)!==JSON.stringify(closedAfter))throw Error('Fields moved · try again');
+  const after = await scan(wc);
+  if(JSON.stringify(before.masks)!==JSON.stringify(after.masks))throw Error('Fields moved · try again');
   if (wc.isDestroyed() || wc.getURL() !== url || before.width !== after.width || before.height !== after.height || raw.isEmpty()) throw Error('Page changed · select again');
   const { nativeImage } = require('electron'), img = nativeImage.createFromBuffer(raw.toPNG());
   const size = img.getSize(), buf = img.toBitmap();
   if (buf.length !== size.width * size.height * 4 || !before.width || !before.height) throw Error('Preview unavailable');
-  blacken(buf, size.width, size.height, [...before.masks, ...after.masks, ...closedBefore, ...closedAfter], size.width / before.width, size.height / before.height);
+  blacken(buf, size.width, size.height, before.masks, size.width / before.width, size.height / before.height);
   let out = nativeImage.createFromBitmap(buf, size).resize({ width: Math.max(1, Math.round(before.width * wc.getZoomFactor())) });
   if (area) out = out.crop(area);
   require('./safe-browsing').assertPage(wc);
@@ -96,7 +125,7 @@ function capture(wc, area) {
   let timer;
   return Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Preview unavailable')),4000);})]).finally(()=>clearTimeout(timer));
 }
-module.exports = { WORLD, probe, source, inspect, capture, blacken };
+module.exports = { WORLD, probe, source, inspect, capture, blacken, closedMasks, framesSensitive };
 if (require.main === module) {
   const assert = require('node:assert/strict');
   const b = Buffer.alloc(20 * 20 * 4, 255); blacken(b, 20, 20, [{ x: 5, y: 5, width: 4, height: 4 }]);

@@ -239,8 +239,10 @@ function replayPlayer(run) {
   const old = p.run.frames[p.index]?.n;
   p.run = run; p.title.textContent = run.owner + (run.live ? ' · Live' : ' · Recent'); p.live.hidden = !run.live;
   p.range.max = String(Math.max(0, run.frames.length - 1)); p.range.disabled = !run.frames.length; p.play.disabled = !run.frames.length;
-  p.steps.replaceChildren(); p.markers.replaceChildren();
-  run.frames.forEach((f, i) => { if (!f.step) return;
+  // The index is polled every second: rebuild steps only when frames change, so a focused step keeps its focus.
+  const shape = run.frames.length + ':' + (run.frames[0]?.n ?? '');
+  if (p.shape !== shape) { p.shape = shape; p.steps.replaceChildren(); p.markers.replaceChildren(); }
+  if (p.steps.childElementCount === 0 && p.markers.childElementCount === 0) run.frames.forEach((f, i) => { if (!f.step) return;
     const li = replayNode('li'), b = replayNode('button', ((f.at - run.at) / 1000).toFixed(1) + 's · ' + f.step); b.type = 'button'; b.dataset.frame = String(i);
     const jump = () => { p.following = false; p.seek(i); }; b.addEventListener('click', jump); li.append(b); p.steps.append(li);
     const marker = replayNode('button'); marker.type = 'button'; marker.title = f.step; marker.setAttribute('aria-label', f.step); marker.style.left = (run.frames.length > 1 ? i / (run.frames.length - 1) * 100 : 0) + '%'; marker.addEventListener('click', jump); p.markers.append(marker);

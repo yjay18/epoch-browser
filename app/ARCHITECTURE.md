@@ -5758,10 +5758,14 @@ Both actions create ready, tainted dashboard drafts. They fetch nothing before t
 Discard and Undo retain section 44's behavior. Incognito refuses both persistent widget actions.
 
 **Capture boundary.** `page-capture.js` reuses takeover's exact sensitive-field classifier. An isolated-world probe
-reads no field values; it omits controls from selected text, masks every form control (including ordinary ones),
-text-security fields, frames, canvas/video, embedded objects and custom-element hosts. Closed shadow hosts are found
-through Chromium's DOM debugger and masked, or capture fails closed. Before/after mask geometry and page URL must
-match. Main overwrites the bitmap before cropping, thumbnailing, JPEG encoding, IPC or encryption. Failed, timed-out,
+reads no field values; it omits every control and frame from selected text and picking, and paints over only sensitive
+content: password, card/CVV/expiry and one-time-code fields, anything `autofill.isSensitiveField` flags, payment-form
+fields, text-security fields and uninspectable plugin embeds. Ordinary controls, canvas/video and custom elements stay
+visible, so replays remain readable. Each subframe runs the same probe in its own main world (a frame can misreport
+only its own fields); a sensitive hit, or a frame that does not answer within a second, masks every frame. Sensitive
+fields inside closed shadow roots are found through Chromium's DOM debugger and masked, one inside a frame document
+masks every frame, and an unmeasurable one fails the capture. Before/after mask geometry and page URL must match.
+The picker crops its attachment from the masked snapshot the owner is looking at. Main overwrites the bitmap before cropping, thumbnailing, JPEG encoding, IPC or encryption. Failed, timed-out,
 changed or uninspectable captures have no raw-image fallback. Ghost panel thumbnails and ghost agent screenshots use this same boundary.
 
 **Replay.** `replays.js` records each ghost's run, including plugin/MCP ghosts. Reports request a frame labelled with
@@ -5784,8 +5788,8 @@ scrub races. Live follows the newest frame, scrubbing leaves follow mode, and Li
 only this profile's ghost view and checked run/frame ids.
 
 **Limits.** Visible-tab agent runs are not recorded. A rectangular attachment follows its first safe intersecting
-element for future widget/Watch reads; dynamic layouts may invalidate a CSS locator. Captures conservatively obscure
-ordinary controls, media and embedded/custom content too. Closed roots without measurable host bounds refuse capture.
+element for future widget/Watch reads; dynamic layouts may invalidate a CSS locator. Closed shadow roots inside out-of-process frames are not
+inspected.
 Chromium capture availability and rapid repaint behavior require integration verification; moving mask geometry is
 refused, rather than knowingly storing an unmasked frame. Runs are per ghost, so a task using multiple ghosts has
 multiple players. Capture failures skip a frame and never interrupt the agent. No provider call is needed to select,

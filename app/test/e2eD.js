@@ -5,7 +5,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
   const W = mainExports.windowOf(P0), tabs = W.tabs, oldActive = tabs.activeId(), oldDock = W.dockOpen;
   const settings = require('../settings-store').of(P0), oldGhost = settings.get('ghost');
   const selection = require('../page-selection'), replays = require('../replays'), D = require('../dashboards');
-  const server = http.createServer((_q, res) => { res.setHeader('content-type', 'text/html'); res.end(`<!doctype html><title>Selection fixture</title><style>body{margin:30px;font:18px system-ui}input{display:block;width:220px;height:28px;margin:10px;background:white;color:black}#metric{padding:20px;background:#cfc;width:240px}</style><p id="metric" role="status" aria-label="Orders">42 orders</p><input id="pw" type="password" value="password-private"><input id="cc" autocomplete="cc-number" value="4242424242424242"><input id="otp" autocomplete="one-time-code" value="485921"><iframe srcdoc="<input type=password value=frame-private>"></iframe>`); });
+  const server = http.createServer((_q, res) => { res.setHeader('content-type', 'text/html'); res.end(`<!doctype html><title>Selection fixture</title><style>body{margin:30px;font:18px system-ui}input{display:block;width:220px;height:28px;margin:10px;background:white;color:black}#metric{padding:20px;background:#cfc;width:240px}</style><p id="metric" role="status" aria-label="Orders">42 orders</p><input id="pw" type="password" value="password-private"><input id="cc" autocomplete="cc-number" value="4242424242424242"><input id="otp" autocomplete="one-time-code" value="485921"><iframe srcdoc="<input type=password value=frame-private>"></iframe><input id="q" type="search" value="plain search"><canvas id="cv" width="200" height="40" style="display:block;background:#cfc"></canvas>`); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}/`, tab = tabs.create({ url });
   let g, recording, pickerPromise;
@@ -31,8 +31,13 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     let foreign = false; try { selection.get(a.id, { id: P0.id }, tabs); } catch { foreign = true; }
     check('D: another profile cannot use an attachment id', foreign);
     const image = await require('../page-capture').capture(wc), bits = image.toBitmap(), width = image.getSize().width;
-    const fields = await wc.executeJavaScript(`[...document.querySelectorAll('input,iframe')].map(e=>{const b=e.getBoundingClientRect();return {x:b.x,y:b.y,width:b.width,height:b.height}})`);
-    check('D: every sensitive control and frame is blacked out in the bitmap', fields.every(b => { const i = (Math.floor(b.y + 5) * width + Math.floor(b.x + 5)) * 4; return bits[i] === 24 && bits[i + 1] === 24 && bits[i + 2] === 24; }));
+    const boxes = sel => wc.executeJavaScript(`[...document.querySelectorAll('${sel}')].map(e=>{const b=e.getBoundingClientRect();return {x:b.x,y:b.y,width:b.width,height:b.height}})`);
+    const masked = (bits, width) => b => { const i = (Math.floor(b.y + 5) * width + Math.floor(b.x + 5)) * 4; return bits[i] === 24 && bits[i + 1] === 24 && bits[i + 2] === 24; };
+    check('D: every sensitive control and frame is blacked out in the bitmap', (await boxes('#pw,#cc,#otp,iframe')).every(masked(bits, width)));
+    check('D: ordinary controls and canvas stay visible', !(await boxes('#q,#cv')).some(masked(bits, width)));
+    await wc.executeJavaScript(`new Promise(r=>{const f=document.querySelector('iframe');f.onload=()=>r(true);f.srcdoc='<p>plain frame</p>';})`);
+    const plain = await require('../page-capture').capture(wc);
+    check('D: a frame without sensitive fields stays visible', !(await boxes('iframe')).some(masked(plain.toBitmap(), plain.getSize().width)));
     const store = D.of(P0), dashboard = store.get('work'), baseline = structuredClone(store.get(dashboard.id));
     const made = require('../widget-service').fromSelection(P0, a, 'widget');
     check('D: Make a widget creates a ready, tainted draft targeting the selected element', made.ok && made.widget.recipe.selector === '#metric' && store.draftOf(dashboard.id)?.ready && store.draftOf(dashboard.id)?.tainted);

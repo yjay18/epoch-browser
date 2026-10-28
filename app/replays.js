@@ -126,7 +126,9 @@ function start(P, wc, owner) {
 }
 function register(c) {
   if (c.isTest) testSafe = testEncryption();
+  // Retention changes delete at once, also for profiles whose replay store this session never opened.
   for (const P of c.profiles.list()) sweep(P);
+  require('./settings-store').onAnyChange((P, key) => { if (key === 'ghost') sweep(P); });
   c.handle('replays:list', async (_p, { profile }) => ({ ok: true, runs: profile.incognito ? [] : await of(profile).list() }), 'ghosts');
   c.handle('replays:frame', async ({ id, n }, { profile }) => ({ ok: true, image: profile.incognito || typeof id !== 'string' ? null : await of(profile).frame(id, n) }), 'ghosts');
   const timer = setInterval(() => { for(const P of c.profiles.list())sweep(P);for (const s of stores.values()) if(c.profiles.isUnlocked(s.profile))s.purge().catch(() => {}); }, 3600e3); timer.unref();
