@@ -28,7 +28,7 @@ module.exports=async h=>{
    const skillCall=(action,input)=>skill.call('skill_call',{skill:'dashboards',action,input});
    r=await skillCall('create_widget',{spec:{type:'list',title:'GitHub notifications',grid:{x:0,y:6,w:4,h:4},data:{items:[]},recipe:{urls:[url],instructions:'Read notifications',shape:'{items:[{title,url,meta}]}'},schedule:0}});
    const added=r.widget;
-   check('5b (44) a recipe URL absent from the owner message is held in the draft, with no card',dashAsks.length===0&&s.draftOf(dbId)?.urls.includes(url),{dashAsks,draft:s.draftOf(dbId)});
+   check('5b (44) a recipe URL absent from the owner message is held in the draft, with no card',dashAsks.length===0&&s.draftOf(dbId)?.urls.includes(K.url(url)),{dashAsks,draft:s.draftOf(dbId)});
    check('5b skill creates a backed widget on the attached dashboard',s.get(dbId).widgets.some(w=>w.id===added.id&&w.source.kind==='recipe'),detail());
    let refused=false;try{await skillCall('create_widget',{spec:{type:'stat',data:{value:999}}});}catch(e){refused=/No data source/.test(e.message);}
    check('5b skill refuses an unbacked figure',refused&&s.get(dbId).widgets.length===4,detail());

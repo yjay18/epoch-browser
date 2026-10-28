@@ -4,7 +4,7 @@ const a=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'
 const D=require('../dashboards'),K=require('../widget-kit'),profiles=require('../profiles'),skills=require('../skills'),chat=require('../chat-store'),agent=require('../agent');
 const Module=require('node:module'),{EventEmitter}=require('node:events'),load=Module._load,monitor=new EventEmitter(),pngs=new Map();
 let isolated,temporaryClosed=0,partitions=[],requestGate;
-const electron={powerMonitor:monitor,nativeImage:{createFromBuffer:bytes=>pngs.get(bytes.toString())},session:{fromPartition:id=>{partitions.push(id);return isolated||= {webRequest:{onBeforeRequest:fn=>requestGate=fn}};}},WebContentsView:class{constructor({webPreferences}){a.equal(webPreferences.session,isolated);this.webContents={loadURL:async()=>{},getURL:()=>dashboardURL,executeJavaScript:async script=>script.startsWith('window.inspectDashboard')?{widgets:[]}:null,close:()=>temporaryClosed++};}setBounds(){}}};
+const electron={powerMonitor:monitor,nativeImage:{createFromBuffer:bytes=>pngs.get(bytes.toString())},session:{fromPartition:id=>{partitions.push(id);return isolated||= {webRequest:{onBeforeRequest:fn=>requestGate=fn}};}},WebContentsView:class{constructor({webPreferences}){a.equal(webPreferences.session,isolated);this.webContents={loadURL:async()=>{},getURL:()=>dashboardURL,executeJavaScript:async script=>script.startsWith('window.inspectDashboard')?{widgets:[]}:null,capturePage:async()=>pngs.get('png'),close:()=>temporaryClosed++};}setBounds(){}}};
 let dashboardURL;Module._load=function(id,...args){return id==='electron'?electron:load.call(this,id,...args);};
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-dashboard-chat-'));
 (async()=>{try{
@@ -86,8 +86,8 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-dashboard-chat-'));
  const latest=chat.latestDashboardPicture(pictures);a.ok(!JSON.stringify(latest[0]).includes('base64'));a.ok(JSON.stringify(latest[0]).includes('Earlier dashboard picture omitted'));a.equal(latest[1].content[0].content.filter(b=>b.type==='image').length,1);a.equal(pictures[0].content[0].content[1].type,'image','wire pruning preserves original evidence');
  // Offscreen sessions are reused, deny network and close their webContents each time.
  profiles.bindWindow(P,null);const apply=require('../looks').apply;require('../looks').apply=async()=>{};
- try{for(let i=0;i<2;i++)await D.inspect(P,d.id,{model:'fixture-text'});}finally{require('../looks').apply=apply;}
- a.deepEqual(partitions,['dashboard-inspect','dashboard-inspect']);a.equal(temporaryClosed,2);
+ try{for(let i=0;i<2;i++)await D.inspect(P,d.id,{model:'fixture-text'});a.equal((await D.inspect(P,d.id,{model:'gpt-5-fixture-vision'})).images?.length,1,'an offscreen inspection pictures the dashboard alone');}finally{require('../looks').apply=apply;}
+ a.deepEqual(partitions,['dashboard-inspect','dashboard-inspect','dashboard-inspect']);a.equal(temporaryClosed,3);
  for(const [url,cancel]of [['file:///fixture',false],['https://evil.test/',true],['http://localhost/',true],['data:text/plain,x',true]])requestGate({url},r=>a.equal(r.cancel,cancel));
  let resumeSent=0;D.register({app:true,handle(){},forProfile:()=>({sendToAll:(kind,event)=>{a.equal(kind,'dashboard');a.equal(event,'dashboards:update');resumeSent++;}})});monitor.emit('resume');a.equal(resumeSent,profiles.list().length);
  // Real Send retains the owner's text while hostile attached/page/tool data requests a mutation.

@@ -134,7 +134,7 @@ async function inspect(P,id,{model}={}){
         await bounded(wc.executeJavaScript('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'));
         // Never capture a navigated or repurposed WebContents, even after an asynchronous render.
         if(wc.getURL().split('?')[0]!==url)throw Error('Dashboard preview unavailable');
-        const captured=await bounded(wc.capturePage()),scene=!temporary&&backgrounds.get(P.id)?.view;
+        const captured=await bounded(wc.capturePage()),scene=temporary?null:backgrounds.get(P.id)?.view;
         if(wc.getURL().split('?')[0]!==url)throw Error('Dashboard preview unavailable');
         const image=picture(scene?.getVisible()?behind(captured,await bounded(scene.webContents.capturePage()).catch(()=>null)):captured);
         if(image)result.images=[image];else result.note='Dashboard picture unavailable';
