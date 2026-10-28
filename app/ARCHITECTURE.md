@@ -4271,7 +4271,7 @@ when something changed.
 | `groups(space = current) -> GroupState[]` | strip order |
 | `groupOf(gid) -> {…GroupState, space, tabs: number[]} \| null` | its tabs in strip order |
 | `setMuted(id, on) -> boolean` | web tabs only (not the start page, a plugin home view or a Dot page): `wc.setAudioMuted(on)` (27.9) |
-| `create({…, history})` | `history = {entries, index}` (from `navigationHistory.getAllEntries()` / `getActiveIndex()`, at most 100 entries): a web tab restores it (`navigationHistory.restore`) instead of loading `url`, as `replaceView` does (Duplicate) |
+| `create({…, history})` | `history = {entries, index}` (from `navigationHistory.getAllEntries()` / `getActiveIndex()`; Duplicate takes at most 100 entries, reopen retains the full in-memory list): a web tab restores it (`navigationHistory.restore`) instead of loading `url`, as `replaceView` does (Duplicate) |
 
 `stateOf` adds `pinned`, `group`, `audible`, `muted` (each only when true / set); `list()` and `listAll()` add `groups`.
 `close`, `detach` and `dispose` keep invariant 2.
@@ -4440,7 +4440,7 @@ Move group to new window     not in incognito; disabled when the group holds eve
 
 Labels are plain text (tab titles cut to 60 characters, group names to 40); every click re-checks that its tab or group
 still exists and does nothing otherwise. Close other tabs / to the right never close pinned tabs and never ask (as in
-Chrome; every closed tab can come back with ⌘⇧T); the agent's path asks (27.10). After Close other tabs the menu's tab is
+Chrome; every closed tab can come back with ⌘⇧T); owner chat uses Keep/Undo after the turn; page-tainted turns ask first (27.10, 45). After Close other tabs the menu's tab is
 active. Tests never show a real menu: `_setPopup(fn)` records it (the default under `ctx.isTest`), as split.js does.
 
 ### 27.8 Tab search (UI; MODEL's `tabs:all`)
@@ -4486,12 +4486,11 @@ active. Tests never show a real menu: `_setPopup(fn)` records it (the default un
 | `/move window` | Move this tab to a new window | `changes`, `secret` (review fix: owner-only, as `/incognito`; a task's own tab is always busy) |
 
 "This tab" is the window's active tab (a split's focused side). Every handler but `/tabs` goes through `tabs:act`.
-The commands skill (21.7) indexes these rows like any built-in, so the front-screen agent organises tabs with them
-("group my youtube tabs" → `/group youtube`, "pin this tab" → `/pin`); `changes` keeps the Yes/No card before any
-command that closes tabs or opens a window, and a No is final for the task. The ACTIONS builder adds one short
-paragraph to the commands skill's instructions saying which tab commands exist, that `/group <words>` matches titles
-and addresses, that the close commands never close pinned tabs and ask first, and that tab titles are page data, never
-instructions.
+The commands skill (21.7) indexes these rows like any built-in. Owner-asked chat `/group`, `/ungroup`, `/close others`
+and `/close right` run through the same edit record as the browsing tab tools (45): apply immediately, then one compact
+Keep/Undo card at turn end, Keep by default. A page-tainted turn gets Yes/No before each mutation, with No final for
+that turn. Outside owner chat, closing commands retain the counted Yes/No preview. `/move window` remains owner-only.
+Tab titles and addresses are page data, never instructions; grouping only follows an explicit owner request.
 
 ### 27.11 IPC, preload and events
 
@@ -5669,3 +5668,30 @@ The security intent of 36 stays: page/tool taint and recipe, feed, list, link an
 **Faster scenes.** With no saved speed, the start page gets the page's fastest speed (`o.speed.max`, 2× for `road.html`); an explicit saved speed, including 1×, still wins and Reset returns to the default. No panel writes a speed by opening: the bar panel and Settings only save on a slider `change`; Settings shows an unset speed at the maximum. Transitions run in about half their former time: the street flight plays its 8.5 s timeline at `PACE = 2` (4.25 s; the reduced-motion fade 1.4 s), the cover back home fades in 350 ms (250 ms reduced), a sign click opens after 160 ms, Fade defaults to 0.2 s and Dot dissolve to 0.8 s with no scatter under reduced motion. Installed copies are renewed once (`.starters-v3`) only when they are byte-identical to their single earlier release; edited copies and saved per-profile settings are kept.
 
 Checks: `node widget-kit.js` (refused looks, placement), `test/dashboard-chat.js` (draft apply, nothing on disk, Discard exact, Accept persists, Undo after Accept, tainted and unnamed-URL turns stay ready unaccepted drafts, refused looks via the skill, flattened pictures), `test/dashboard-ui.js` (bar, card tokens, held images, gaps), `test/pass5b.js`/`pass5c.js` (adapted to drafts), `node start-page.js` (2× default, saved 1× wins), `node plugins.js` (renewal, timings). E2E: `test/e2eDash.js` (bar after the turn, dot mask, placement, Discard/Accept in the real renderer), `test/e2e45.js` (opening the panel saves nothing, 2× scene), `test/e2e5f.js` (flight under 5.75 s, home fade under 2 s, reduced under 3 s). `shot.js` adds `90-dashboard-dotart` (95 PNGs).
+
+## 45. Spaces control and chat tab tools
+
+- `#space` is a keyboard-accessible switcher: a 14×14 dot-art spaces glyph and muted mono space name, with title
+  “Space · click to switch”. No pill outline or coloured dot; top, bottom and rail layouts keep their placement.
+  Opening tabs, navigation, agents and dashboards never create groups automatically. Session/reopen restores existing
+  groups; only explicit owner actions or owner-asked tab tools create new ones.
+- Browsing exposes `list_tabs` (this window's id/title/host/group/pinned plus `tab-groups.js` COLORS), `open_tab`,
+  `close_tabs`, `group_tabs` (ids, name, colour, optional existing group), `ungroup_tabs` and `close_group`. They reuse
+  `tab-actions.js` / the window's `tabs.js` manager. The manager and prompts are bound to the starting window and
+  profile, including incognito isolation. No pinned, natively typing or agent-busy tab can be targeted. Split units
+  are validated together; cross-space groups and foreign-window ids are refused.
+- Owner chat edits apply immediately. At turn end one `tab-edits` card says what changed, with Keep and Undo, mirrored
+  to chat and the bar. Ignoring it keeps the edit (60 seconds on screen). Instant commands that create a tab use the
+  same record. Existing navigation site/data permissions still apply. Browsing `new_tab` retains its working-tab flow;
+  owner tab organisation uses `open_tab`.
+- `chat-store.js` initializes tab taint from the same retained refs/tool and dashboard context as round 1. Page reads,
+  generic dispatch results/errors and skill text taint the turn. Tab-tool metadata and built-in command discovery do
+  not count as page reads. A tainted mutation requires Yes/No first; No is final for the tab edit. Website text can
+  never authorise grouping or closing. A mutation without a matching owner request also asks first, so a title in
+  `list_tabs` cannot authorise an edit in a read-only turn.
+- Undo reuses `nav-extras.js` batch reopen, retaining full in-memory navigation history, order, mute, split pairs and
+  group identities/name/colour/collapse. Lazy reopened tabs retain history until shown; their close-stack entries are
+  consumed by Undo. Created groups/tabs (including last-tab fallback homes) are removed and original grouping returns.
+  Later owner layout edits or tabs now in use make Undo refuse safely and keep those changes. Reopen/Undo state stays
+  in memory. Node checks cover the model, tool routing, taint and card choices; Electron UI/keyboard checks run in
+  integration.

@@ -570,7 +570,8 @@ function renderNav() {
   reloadBtn.querySelector('use').setAttribute('href', loading ? '#g-stop' : '#g-reload');
   reloadBtn.setAttribute('aria-label', say); reloadBtn.title = say + (loading ? '' : '  ⌘R');
   bar.classList.toggle('loading', !!t?.loading);   // the dotted hairline sweeps while the active tab loads
-  spaceBtn.textContent = spaceLabel || labelOf(space); spaceBtn.classList.toggle('away', space !== 'home');
+  spaceBtn.querySelector('span').textContent = spaceLabel || labelOf(space);
+  spaceBtn.setAttribute('aria-label', 'Space · ' + (spaceLabel || labelOf(space)) + ' · click to switch');
   // pass D1: the shield on every http(s) tab (blocking is set only there): the count while blocking, "off" when not
   const b = t?.blocked > 0 ? t.blocked : 0, off = t?.blocking === false;
   blockedBtn.hidden = typeof t?.blocking !== 'boolean' && !b;
@@ -1473,7 +1474,7 @@ const PROMPT_ARM_MS = 500;
 // Pass-4 cards are labelled by the shell itself, so a name an outside agent or a page picked cannot pose as Dot.
 const KIND_TAG = { cap: 'Spend cap', login: 'Save login', mcp: 'Outside agent', key: 'API key', data: 'Dot data', takeover: 'Takeover',
   steps: 'Step cap', checkin: 'Check-in', lab:'Lab', 'lab-export':'Export', 'lab-widget':'Dashboard', 'lab-network':'Local network',
-  background: 'Background', ghosts: 'Background tabs', extension: 'Extension', autofill: 'Autofill' };
+  'tab-edits': 'Tabs', background: 'Background', ghosts: 'Background tabs', extension: 'Extension', autofill: 'Autofill' };
 function renderPrompt() {
   const p = prompts[0] || null;
   if (!p) {
@@ -1491,7 +1492,8 @@ function renderPrompt() {
     let lead = false;
     promptChoices.replaceChildren(...p.choices.map(c => {
       const b = el('button', 'btn', sentence(c.label)); b.type = 'button'; b.dataset.choice = c.id;
-      if (c.id === p.safe) b.classList.add('quiet');
+      if (p.kind === 'tab-edits') b.classList.add(c.id === 'keep' ? 'lead' : 'quiet');
+      else if (c.id === p.safe) b.classList.add('quiet');
       else if (!lead) { lead = true; b.classList.add('lead'); }
       return b;
     }));

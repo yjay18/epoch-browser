@@ -57,6 +57,7 @@ module.exports = async h => {
     return out.join(' '); };
   const drawn = async (wc = bar, mm = m) => !!await until(async () => (await domOf(wc)) === want(mm), 5000);
   const rect = (wc, sel) => wc.executeJavaScript(`(r => r && r.width ? { x: r.x, y: r.y, w: r.width, h: r.height, cx: r.x + r.width / 2, cy: r.y + r.height / 2 } : null)(document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect())`, true);
+  const spaceSwitcher = () => T(`(() => { const b = document.getElementById('space'), s = getComputedStyle(b); return b.tagName === 'BUTTON' && b.title === 'Space · click to switch' && b.getAttribute('aria-haspopup') === 'listbox' && !!b.querySelector('use[href="#g-spaces"]') && !!b.querySelector('span').textContent && s.borderTopWidth === '0px' && s.borderRadius === '0px' && s.backgroundColor === 'rgba(0, 0, 0, 0)' && b.getBoundingClientRect().width > 0; })()`);
   const settle = wc => until(() => wc.executeJavaScript(`(document.getAnimations().forEach(a => a.finish()), !document.querySelector('#tabs').classList.contains('sorting') && !document.querySelector('.tab.dragging'))`, true), 3000);
   // a real pointer drag (input events into the bar or rail view): a hidden window delivers the moves as the button goes up
   const drag = async (wc, from, to, { steps = 8, esc = false } = {}) => {
@@ -115,6 +116,11 @@ module.exports = async h => {
     const lab = await T(`(n => ({ exp: n.getAttribute('aria-expanded'), role: n.getAttribute('role'), gc: n.style.getPropertyValue('--gc'), band: document.querySelector('.tab[data-id="${B}"]').style.getPropertyValue('--gc') }))(document.querySelector('.glabel[data-group="${G1}"]'))`);
     check('the label sits before its tabs, expanded, in the group colour; its tabs carry the colour', await drawn() && lab.exp === 'true' && lab.role === 'button' && lab.gc === '#ff6a2b' && lab.band === '#ff6a2b', lab);
     const groupPaint = await T(`(() => { const label = document.querySelector('.glabel[data-group="${G1}"]'), tab = document.querySelector('.tab[data-id="${B}"]'), tint = getComputedStyle(tab, '::before'), band = getComputedStyle(tab, '::after'); return { fill: getComputedStyle(label).backgroundColor, ink: getComputedStyle(label).color, height: label.offsetHeight, tint: tint.backgroundColor, join: tint.left, band: band.height }; })()`);
+    check('the space switcher uses a glyph and plain text, distinct from a group', await spaceSwitcher());
+    await T(`document.getElementById('space').focus(); true`);
+    for (const type of ['keyDown', 'char', 'keyUp']) bar.sendInputEvent({ type, keyCode: type === 'char' ? '\r' : 'Return' }); // a real Enter: a button activates on its char
+    check('the space switcher opens with the keyboard', !!await until(() => T(`document.getElementById('space').getAttribute('aria-expanded') === 'true'`)));
+    key(bar, 'Escape');
     check('group labels are filled with dark readable ink; tabs share a tint and stronger joined band', groupPaint.fill === 'rgb(255, 106, 43)' && groupPaint.ink === 'rgb(9, 9, 10)' && groupPaint.height === 32 && groupPaint.tint !== 'rgba(0, 0, 0, 0)' && groupPaint.join === '-5px' && groupPaint.band === '3px', groupPaint);
 
     menu = await tabMenu(C);
@@ -376,11 +382,60 @@ module.exports = async h => {
     // ================= the agent organises tabs through the commands skill (27.10) =================
     const Y1 = await open('/watch?v=1', 'Cats', { host: 'youtube.test' }), Y2 = await open('/watch?v=2', 'Lofi radio', { host: 'youtube.test' });
     m.activate(H);
+    // Owner chat tools use the real manager and Chromium history, without initializing a working page.
+    const chatA = await open('/chat-a', 'Chat A'), chatB = await open('/chat-b', 'Chat B'), chatC = await open('/chat-c', 'Chat C');
+    const nextHistoryURL = at('127.0.0.1', '/chat-forward');
+    m.navigate(chatA, nextHistoryURL);
+    await until(() => m.wcOf(chatA).getURL() === nextHistoryURL && !m.wcOf(chatA).isLoading());
+    const forwardHistoryURL = at('127.0.0.1', '/chat-next');
+    m.navigate(chatA, forwardHistoryURL);
+    await until(() => m.wcOf(chatA).getURL() === forwardHistoryURL && !m.wcOf(chatA).isLoading());
+    m.wcOf(chatA).navigationHistory.goBack();
+    await until(() => m.wcOf(chatA).getURL() === nextHistoryURL && !m.wcOf(chatA).isLoading());
+    const chatHistory = { entries: m.wcOf(chatA).navigationHistory.getAllEntries(), index: m.wcOf(chatA).navigationHistory.getActiveIndex() };
+    m.pin(chatB, true);
+    const pinnedBrowser = require('../agent').browserTools({ profile: PT, goal: 'Close this tab', tabState: () => ({ ownerMessage: 'Close this tab', tabTainted: false }), onStop() {} });
+    let protectedTab = false; try { await pinnedBrowser.call('close_tabs', { ids: [chatB] }); } catch (e) { protectedTab = /pinned/.test(e.message); }
+    check('chat refuses pinned tabs', protectedTab && m.has(chatB));
+    await pinnedBrowser.close(); m.pin(chatB, false);
+    const editBefore = m.listAll(), editURLs = editBefore.spaces.home.tabs.map(t => t.url), editGroups = editBefore.spaces.home.groups;
+    const ownerState = { ownerMessage: 'Open, close, group and ungroup these tabs', tabTainted: false };
+    const browser = require('../agent').browserTools({ profile: PT, goal: ownerState.ownerMessage, tabState: () => ownerState,
+      confirm: async () => { throw new Error('untainted owner tab edit asked first'); }, onStop() {} });
+    const listed = await browser.call('list_tabs', {});
+    check('chat lists this window’s ids, titles, hosts, groups, pins and available colours', listed.ok && listed.tabs.some(t => t.id === chatA && t.host === '127.0.0.1:' + port && t.pinned === false) && listed.colors.length === 7);
+    const openedTab = await browser.call('open_tab', { url: at('127.0.0.1', '/chat-open') });
+    let chatGroup = await browser.call('group_tabs', { ids: [chatA, chatB], name: 'Research', color: listed.colors[1].hex });
+    check('owner chat opens and groups immediately', m.has(openedTab.id) && chatGroup.ok && m.groupOf(chatGroup.group.id).tabs.length === 2);
+    await browser.call('ungroup_tabs', { ids: [chatB] });
+    await browser.call('close_tabs', { ids: [chatA] });
+    chatGroup = await browser.call('group_tabs', { ids: [chatC], name: 'Close me', color: listed.colors[2].hex });
+    await browser.call('close_group', { group: chatGroup.group.id });
+    check('owner chat ungroups, closes tabs and closes groups immediately', st(chatB).group == null && !m.has(chatA) && !m.has(chatC));
+    await browser.close();
+    const undone = browser.tabEdits().undo();
+    check('chat Undo restores strip order and all original groups', undone.ok && JSON.stringify(m.listAll().spaces.home.tabs.map(t => t.url)) === JSON.stringify(editURLs)
+      && JSON.stringify(m.listAll().spaces.home.groups) === JSON.stringify(editGroups), undone);
+    const reopenedA = m.listAll().spaces.home.tabs.find(t => t.url === nextHistoryURL);
+    if (reopenedA) m.activate(reopenedA.id);
+    check('chat Undo restores Chromium back/forward history and the current history index', !!reopenedA && !!await until(() => {
+      const history = m.wcOf(reopenedA.id).navigationHistory;
+      return history.getActiveIndex() === chatHistory.index && JSON.stringify(history.getAllEntries().map(e => [e.url, e.title])) === JSON.stringify(chatHistory.entries.map(e => [e.url, e.title]));
+    }));
+    const taintedBrowser = require('../agent').browserTools({ profile: PT, goal: 'Read and organise tabs', tabState: () => ({ ownerMessage: 'Read and organise tabs', tabTainted: true }), onStop() {},
+      confirm: async req => await mainExports.promptIn(PT, { kind: 'action', origin: 'Dot chat', text: req.question,
+        choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }) === 'yes' });
+    const taintedClose = taintedBrowser.call('close_tabs', { ids: [reopenedA.id] }).catch(e => e.message);
+    const taintedCard = await until(() => [...WT.prompts.values()].find(p => p.ask.kind === 'action'));
+    check('a page-tainted chat tab edit asks Yes/No before changing a tab', !!taintedCard && m.has(reopenedA.id) && taintedCard.ask.text === 'Close 1 tab?');
+    if (taintedCard) await invoke('prompt:reply', bar, { id: taintedCard.ask.id, choice: 'no' });
+    check('No on a tainted tab edit preserves the tab', /declined/.test(await taintedClose) && m.has(reopenedA.id));
+    await taintedBrowser.close();
     const s = skills.session(PT);
     await s.call('use_skill', { name: 'commands' });
     const idx = await s.call('skill_call', { skill: 'commands', action: 'index', input: {} });
     const flags = c => (idx.find(x => x.c === c) || {});
-    check('the commands skill indexes the tab commands; closing ones and Move to new window ask first', ['/tabs', '/pin', '/unpin', '/mute', '/unmute', '/duplicate', '/group', '/ungroup'].every(c => idx.some(x => x.c === c) && !flags(c).changes)
+    check('outside owner chat the commands skill retains the close confirmation flags', ['/tabs', '/pin', '/unpin', '/mute', '/unmute', '/duplicate', '/group', '/ungroup'].every(c => idx.some(x => x.c === c) && !flags(c).changes)
       && ['/close others', '/close right', '/move window'].every(c => flags(c).changes === true), idx.filter(x => /tab|pin|mute|dup|group|close|window/.test(x.c)).map(x => [x.c, x.changes]));
     const prompts0 = WT.prompts.size;
     r = await s.call('skill_call', { skill: 'commands', action: 'run', input: { command: '/group youtube', source: 'dot' } });
@@ -393,7 +448,7 @@ module.exports = async h => {
     const count = ids().length;
     const closing = s.call('skill_call', { skill: 'commands', action: 'run', input: { command: '/close others', source: 'dot' } });
     const cardP = await until(() => [...WT.prompts.values()].find(p => p.ask.kind === 'command'));
-    check('/close others from the agent asks first (a card in this window)', !!cardP && !!await until(() => T(`!document.getElementById('prompt').hidden`)), cardP && cardP.ask);
+    check('/close others outside owner chat asks first (a card in this window)', !!cardP && !!await until(() => T(`!document.getElementById('prompt').hidden`)), cardP && cardP.ask);
     if (cardP) await invoke('prompt:reply', bar, { id: cardP.ask.id, choice: 'no' });
     r = await closing;
     check('No closes nothing, and is final', r && r.error === 'declined' && ids().length === count, r);
@@ -425,6 +480,7 @@ module.exports = async h => {
       const rw = rail.webContents, RJ = js => rw.executeJavaScript(js, true);
       await until(() => RJ(`document.documentElement.classList.contains('vertical-tabs') && !!document.querySelector('.glabel')`), 6000);
       check('the rail draws pins, group labels and tabs in strip order', await drawn(rw));
+      check('the space switcher stays distinct with rail tabs', await spaceSwitcher());
       check('rail groups keep the joined tint and 3 px vertical band', await RJ(`(() => { const n = document.querySelector('.tab[data-group]'), tint = getComputedStyle(n, '::before'), band = getComputedStyle(n, '::after'); return tint.top === '-6px' && tint.backgroundColor !== 'rgba(0, 0, 0, 0)' && band.width === '3px' && n.offsetHeight === 34; })()`));
       const geo = await RJ(`(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { pin: r('.tab.pinned').width, label: r('.glabel').width, tab: r('.tab:not(.pinned)').width, btn: !!document.querySelector('#tabSearchBtn') && r('#tabSearchBtn').top > r('#tabs').top }; })()`);
       check('in the rail: pinned tabs as an icon grid at the top, full-width labels and tabs, the search button at the end', geo.pin <= 40 && geo.label > 120 && geo.tab > 120 && geo.btn
@@ -440,6 +496,8 @@ module.exports = async h => {
       check('the rail\'s search button opens tab search in the bar', !!await until(() => T(`!document.getElementById('tabSearch').hidden`)));
       key(bar, 'Escape');
     } else check('the rail draws pins, group labels and tabs in strip order', false, 'no rail');
+    plugins.of(PT).configure({ layout: { ...savedLayout, position: 'bottom', verticalTabs: false, autoHide: false } }); WT.win.emit('resize');
+    check('the bottom bar keeps the space switcher clickable and distinct', !!await until(spaceSwitcher));
     plugins.of(PT).configure({ layout: savedLayout }); WT.win.emit('resize');
     await until(() => !WT.tabRail || !WT.tabRail.getVisible());
 

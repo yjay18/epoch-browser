@@ -26,17 +26,18 @@
   <symbol id="g-muted" viewBox="0 0 14 14"><circle cx="1" cy="5" r=".8"/><circle cx="1" cy="7" r=".8"/><circle cx="1" cy="9" r=".8"/><circle cx="3" cy="5" r=".8"/><circle cx="3" cy="9" r=".8"/><circle cx="5" cy="3" r=".8"/><circle cx="5" cy="11" r=".8"/><circle cx="7" cy="1" r=".8"/><circle cx="7" cy="3" r=".8"/><circle cx="7" cy="5" r=".8"/><circle cx="7" cy="7" r=".8"/><circle cx="7" cy="9" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="7" cy="13" r=".8"/><circle cx="9" cy="5" r=".8"/><circle cx="13" cy="5" r=".8"/><circle cx="11" cy="7" r=".8"/><circle cx="9" cy="9" r=".8"/><circle cx="13" cy="9" r=".8"/></symbol>
   <!-- 31: Chrome extensions, a puzzle piece -->
   <symbol id="g-ext" viewBox="0 0 14 14"><circle cx="7" cy="1" r=".8"/><circle cx="3" cy="3" r=".8"/><circle cx="5" cy="3" r=".8"/><circle cx="7" cy="3" r=".8"/><circle cx="9" cy="3" r=".8"/><circle cx="3" cy="5" r=".8"/><circle cx="9" cy="5" r=".8"/><circle cx="3" cy="7" r=".8"/><circle cx="9" cy="7" r=".8"/><circle cx="11" cy="7" r=".8"/><circle cx="13" cy="7" r=".8"/><circle cx="3" cy="9" r=".8"/><circle cx="9" cy="9" r=".8"/><circle cx="3" cy="11" r=".8"/><circle cx="5" cy="11" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="9" cy="11" r=".8"/></symbol>
+  <symbol id="g-spaces" viewBox="0 0 14 14"><circle cx="1" cy="1" r=".8"/><circle cx="3" cy="1" r=".8"/><circle cx="5" cy="1" r=".8"/><circle cx="1" cy="3" r=".8"/><circle cx="5" cy="3" r=".8"/><circle cx="1" cy="5" r=".8"/><circle cx="3" cy="5" r=".8"/><circle cx="5" cy="5" r=".8"/><circle cx="9" cy="1" r=".8"/><circle cx="11" cy="1" r=".8"/><circle cx="13" cy="1" r=".8"/><circle cx="9" cy="3" r=".8"/><circle cx="13" cy="3" r=".8"/><circle cx="9" cy="5" r=".8"/><circle cx="11" cy="5" r=".8"/><circle cx="13" cy="5" r=".8"/><circle cx="1" cy="9" r=".8"/><circle cx="3" cy="9" r=".8"/><circle cx="5" cy="9" r=".8"/><circle cx="1" cy="11" r=".8"/><circle cx="5" cy="11" r=".8"/><circle cx="1" cy="13" r=".8"/><circle cx="3" cy="13" r=".8"/><circle cx="5" cy="13" r=".8"/><circle cx="9" cy="9" r=".8"/><circle cx="11" cy="9" r=".8"/><circle cx="13" cy="9" r=".8"/><circle cx="9" cy="11" r=".8"/><circle cx="13" cy="11" r=".8"/><circle cx="9" cy="13" r=".8"/><circle cx="11" cy="13" r=".8"/><circle cx="13" cy="13" r=".8"/></symbol>
   <symbol id="g-tabs" viewBox="0 0 14 14"><circle cx="3" cy="5" r=".8"/><circle cx="5" cy="7" r=".8"/><circle cx="7" cy="9" r=".8"/><circle cx="9" cy="7" r=".8"/><circle cx="11" cy="5" r=".8"/></symbol>
 </svg>
 <header class="bar">
-  <!-- row 1 (44 px): traffic-light pad, ‹ › ghosts, space chip, tab strip (this space only), +, then chat and profile at the right -->
+  <!-- row 1 (44 px): traffic-light pad, ‹ › ghosts, space switcher, tab strip (this space only), +, then chat and profile at the right -->
   <div class="row1">
     <div class="nav">
       <button id="back" class="icon" aria-label="Back" title="Back" disabled><svg aria-hidden="true"><use href="#g-back"/></svg></button>
       <button id="forward" class="icon" aria-label="Forward" title="Forward" disabled><svg aria-hidden="true"><use href="#g-forward"/></svg></button>
       <button id="ghosts" class="icon" aria-label="0 ghost tabs" title="0 ghost tabs · click to watch, stop or take over"><svg aria-hidden="true"><use href="#g-ghost"/></svg><span class="ghost-count" hidden aria-hidden="true"></span></button>
     </div>
-    <button id="space" class="space" title="Space · click to switch">Home</button>
+    <button id="space" class="space" title="Space · click to switch" aria-haspopup="listbox" aria-expanded="false"><svg aria-hidden="true"><use href="#g-spaces"/></svg><span>Home</span></button>
     <div id="tabs" role="tablist" aria-label="Tabs"></div>
     <button id="newtab" class="icon" aria-label="New tab" title="New tab  ⌘T"><svg aria-hidden="true"><use href="#g-plus"/></svg></button>
     <!-- the tab pass (27.8): tab search; with vertical tabs it sits at the end of the rail's list -->

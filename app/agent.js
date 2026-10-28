@@ -849,7 +849,7 @@ function frontId(m) {
  * comes to the front; the page already on screen is never opened twice.
  * @returns {Promise<null|{ok:true, summary:string, url?:string, tabId?:number}|{ok:false, error:string, message:string}>}
  */
-async function quick({ text, profile, log = () => {}, confirm, signal } = {}) {
+async function quick({ text, profile, log = () => {}, confirm, signal, createTab } = {}) {
   const q = quickIntent(text);
   const P = profileOr(profile), m = q && tabsOf(P);
   if (!q || !m) return null;
@@ -859,7 +859,7 @@ async function quick({ text, profile, log = () => {}, confirm, signal } = {}) {
   if (q.kind === 'dashboard' && !d) return { ok: false, error: 'not-found', message: `No dashboard called “${short(q.name, 40)}”` };
   if (d) { log({ kind: 'tool', text: `dashboard · ${d.name}` }); require('./dashboards').open(P, d.id); return { ok: true, summary: `Opened your ${d.name} dashboard` }; }
   if (q.kind === 'settings') { log({ kind: 'tool', text: 'settings' }); m.openSettings(); return { ok: true, summary: 'Opened Settings' }; }
-  if (q.kind === 'newtab') { const id = m.create(); return { ok: true, summary: 'Opened a new tab', tabId: id }; }
+  if (q.kind === 'newtab') { const id = createTab ? await createTab({}) : m.create(); return { ok: true, summary: 'Opened a new tab', tabId: id }; }
   let url;
   if (q.kind === 'search') {
     let tpl = null;
@@ -884,7 +884,7 @@ async function quick({ text, profile, log = () => {}, confirm, signal } = {}) {
   log({ kind: 'tool', text: `${q.kind === 'search' ? 'search' : 'navigate'} · ${short(url, 120)}` });
   if (cur && !cur.internal && cur.url === url && q.where !== 'new') return { ok: true, summary: `Already on ${host}`, url, tabId: id };
   const reuse = cur && !cur.internal && q.where !== 'new' && (q.where === 'here' || cur.isHome || !/^https?:/i.test(cur.url));
-  const tabId = reuse ? id : m.create({ url: 'about:blank' }), page = m.pageFor(tabId);
+  const tabId = reuse ? id : createTab ? await createTab({ url: 'about:blank' }) : m.create({ url: 'about:blank' }), page = m.pageFor(tabId);
   if (!page) return { ok: false, error: 'no-tab', message: 'no tab to act in' };
   const env = { page, profile: P, preapprovedUrl: url }, jump = { url: '' }, guard = guardFor(signal);
   const gate = navigationGate(env, P, jump, log), ownedGate = destination => gate(destination, page);
@@ -1349,13 +1349,23 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
 // Chat owns the model loop; this lazy browser session shares /do's tool boundary, gates and takeover task. Front screen
 // first, as /do: the visible tab the owner was on at Send (a new visible tab when that is a Dot page, such as the chat
 // tab), new visible tabs for new_tab; ghosts only with the composer's Background switch on, or after the owner's Yes.
-function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage }) {
+function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState }) {
   const own = new AbortController();
   signal = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
   const guard = guardFor(signal), env = { profile, page: null, ghosts: [], background: background === true || BACKGROUND.test(goal) }, jump = { url: '' };
-  let initialized = false, startingPage = null, startURL = '', space;
+  let initialized = false, startingPage = null, startURL = '', space, tabManager, tabEdits;
+  const editPages = [];
+  const ownerAsked = name => {
+    const text = tabState?.().ownerMessage || '';
+    const action = name === 'group_tabs' ? /\b(group(?:s|ed|ing)?|cluster(?:s)?|bundle|together)\b/i
+      : name === 'ungroup_tabs' ? /\b(ungroup(?:s|ed|ing)?|separate)\b|remove.{0,40}group/i
+      : name === 'open_tab' ? /\b(open|new tab|add|create|visit|launch|search|find|look up)\b/i
+      : /\b(close|remove|discard|dismiss)\b/i;
+    return action.test(text);
+  };
   try {
     const m = require('./tabs').of(profile);
+    tabManager = m;
     const fid = frontId(m);
     startingPage = m.pageFor(fid);
     if (startingPage && startingPage.tabId == null) startingPage.tabId = fid;
@@ -1407,14 +1417,38 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
   return {
     tabs: () => [env.page, ...env.ghosts.slice().reverse(), ...front.opened.slice().reverse(), env.start].filter((g,i,a) => g && !g.gone && a.indexOf(g) === i),
     settle,
+    tabEdits: () => tabEdits,
+    tabCommand(command) {
+      if (!tabState || typeof tabState().ownerMessage !== 'string') throw new Error('tab edits need an owner chat turn');
+      tabEdits ||= require('./tab-actions').chatTurn(profile, tabManager, { signal, confirm, ownerAsked, tainted: () => tabState().tabTainted === true });
+      return tabEdits.command(command);
+    },
     async call(name, input) {
+      if (require('./tab-actions').CHAT_TOOLS.includes(name)) {
+        if (!tabState || typeof tabState().ownerMessage !== 'string') throw new Error('tab edits need an owner chat turn');
+        tabEdits ||= require('./tab-actions').chatTurn(profile, tabManager, { signal, confirm, ownerAsked,
+          tainted: () => tabState().tabTainted === true });
+        if (name === 'open_tab') {
+          const dest = tabManager.normalizeInput(input.url);
+          if (!dest.ok || !/^https?:/i.test(dest.url)) throw new Error('only http and https pages are allowed');
+          const policy = navigationPolicy(dest.url, profile, env.personal, { model: true });
+          if (policy.refused) throw new Error(policy.refused);
+          await guard(() => require('./safe-browsing').agentCheck(dest.url, profile));
+          if (policy.reason && !await confirm({ action: 'Open a tab', target: policy.host, question: policy.question, signal })) throw new Error(DECLINED);
+          const result = await tabEdits.call(name, { ...input, url: dest.url });
+          const pg = tabManager.pageFor(result.id);
+          if (pg) { pg.tabId = result.id; pg.setGate?.(url => gate(url, pg)); editPages.push(pg); }
+          return result;
+        }
+        return tabEdits.call(name, input);
+      }
       await initialize();
       return runTool(name, input, { env, log, confirm, guard, jump, tk, settle, readPage });
     },
     /** The turn ended: gates off; background tabs close with a note, or the owner may keep them (ok: it finished). */
     close({ ok = false, note } = {}) {
       jump.closed = true; own.abort();
-      for (const g of new Set([env.page, env.start, ...env.ghosts, ...front.opened])) { try { g?.setGate?.(null); } catch {} }
+      for (const g of new Set([env.page, env.start, ...env.ghosts, ...front.opened, ...editPages])) { try { g?.setGate?.(null); } catch {} }
       if (env.ghosts.length) return settleGhosts({ P: profile, ghosts: env.ghosts, ok, origin: 'Dot chat', note: typeof note === 'function' ? note : () => {} });
       return Promise.resolve(null);
     }
@@ -3133,6 +3167,33 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.equal(T48.recs.get(firstGated).gate('https://three.test/'), true);
     assert.equal(T48.recs.get(T48.active).gate('https://four.test/'), true, 'new visible pages have working policy gates');
     await gateBrowser.close();
+
+    // Chat tab tools bypass page initialization and stay bound to the starting window.
+    reset48();
+    const tabActions = require('./tab-actions'), savedChatTurn = tabActions.chatTurn, tabCalls = [];
+    const tabState = { ownerMessage: 'Open, close, group and ungroup my tabs', tabTainted: false };
+    try {
+      tabActions.chatTurn = (P, m, options) => {
+        assert.equal(m, fakeM); assert.equal(P, instantProfile);
+        assert.equal(options.ownerAsked('group_tabs'), true);
+        tabState.ownerMessage = 'List my tabs'; assert.equal(options.ownerAsked('group_tabs'), false); assert.equal(options.ownerAsked('close_tabs'), false);
+        tabState.ownerMessage = 'Open, close, group and ungroup my tabs';
+        return { call: async (name, input) => { tabCalls.push([name, input, options.tainted()]); return { ok: true, id: 1 }; }, command: command => ({ ok: true, command }) };
+      };
+      const b = browserTools({ profile: instantProfile, goal: tabState.ownerMessage, tabState: () => tabState, confirm: async () => true, onStop() {} });
+      for (const name of tabActions.CHAT_TOOLS) {
+        const action = require('./skills').catalog(instantProfile).find(r => r.name === 'browsing').snapshot.manifest.entries.skill.actions.find(a => a.name === name);
+        assert.ok(action, name + ' is exposed through the browsing skill');
+        await b.call(name, name === 'open_tab' ? { url: 'https://tabs.test/' } : {});
+      }
+      assert.deepEqual(tabCalls.map(c => c[0]), tabActions.CHAT_TOOLS);
+      assert.deepEqual(T48.made, [], 'tab tools never initialize a browsing page');
+      assert.deepEqual(b.tabs(), [], 'opening an owner tab does not claim it as an agent working page');
+      tabState.tabTainted = true; await b.call('close_tabs', { ids: [1] });
+      assert.equal(tabCalls.at(-1)[2], true, 'taint is read at call time');
+      assert.equal(b.tabCommand('/close others').command, '/close others');
+      await b.close();
+    } finally { tabActions.chatTurn = savedChatTurn; }
 
     // 49. the loop works on the visible screen: new_tab reuses the start page, switches to a new visible tab, never opens one twice
     const cards48 = [], answers48 = { background: 'no', ghosts: 'keep' };

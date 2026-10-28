@@ -94,7 +94,7 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt } = {}) {
     loaded = new Set();
   // window: the profile's window the task starts in; its commands and cards go there (the tab pass, 27.3)
   const state = { lab: lab === true, localNetwork: false, signal, goal, dispatch, prompt, window: P ? require('./profiles').windowOf(P) : null };
-  let dispatchTool;Object.defineProperty(state,'dispatch',{get:()=>dispatchTool,set:fn=>{dispatchTool=fn&& (async(...args)=>{try{const result=await fn(...args);if(hasText(result))state.dashboardTainted=true;return result;}catch(e){state.dashboardTainted=true;throw e;}});}});state.dispatch=dispatch;
+  let dispatchTool;Object.defineProperty(state,'dispatch',{get:()=>dispatchTool,set:fn=>{dispatchTool=fn&& (async(...args)=>{try{const result=await fn(...args);if(hasText(result)){state.dashboardTainted=true;if(!require('./tab-actions').CHAT_TOOLS.includes(args[0]))state.tabTainted=true;}return result;}catch(e){state.tabTainted=state.dashboardTainted=true;throw e;}});}});state.dispatch=dispatch;
   const system = CORE + '\nSkills: ' + rows.map(r => r.name + ' — ' + r.description).join('; ');
   async function call(name, input) {
     if (state.signal?.aborted) throw Object.assign(new Error('stopped'), { code: 'stopped' });
@@ -126,7 +126,7 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt } = {}) {
       throw Object.assign(new Error('plugin API is not approved'), { code: 'not-approved' });
     S.validate(action.input_schema, input.input);
     const result = await core(P, action.api, input.input, state);
-    if(hasText(result))state.dashboardTainted=true; // Tool text can contain page titles, recipe output or other untrusted data.
+    if(hasText(result)){state.dashboardTainted=true;if(!require('./tab-actions').CHAT_TOOLS.includes(action.api)&&!(action.api==='commands.index'&&Array.isArray(result)&&result.every(r=>r.source==='dot'))&&!(action.api==='commands.run'&&state.tabCommand&&/^\/(?:group(?: |$)|ungroup(?: |$)|close (?:others|right)$)/i.test(input.input.command||'')))state.tabTainted=true;} // Tool text can contain page titles, recipe output or other untrusted data.
     return result;
   }
   return { system, tools: TOOLS, call, state, loaded };
