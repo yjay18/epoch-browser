@@ -5755,8 +5755,9 @@ Phase C. This overrides the sign-in site matching and confirmation rules in 16.6
   Decisions live beside the logins inside that profile's encrypted `vault.bin` as `grants[site] =
   {allowed, away, at}`. Deleting or moving the last login away from a host revokes its grant. Failed encryption never
   updates the in-memory decision. Keychain-denial and damaged-file behavior remain the vault's existing behavior.
-- A granted login skips the once-per-site Yes in `agent.js` and `mcp-server.js`. With no usable grant, the task first
-  waits for the owner on a login form; after Resume, the existing once-per-site Yes still applies if Dot is to fill.
+- A granted login skips the once-per-site Yes in `agent.js` and `mcp-server.js`. With no usable grant, `login(site)`
+  first hands a visible password form to the owner (`trusted-signin.ownerFirst`); if they sign in by hand the tool
+  reports that and fills nothing. A page that merely contains a password field does not pause other tools. After Resume, the existing once-per-site Yes still applies if Dot is to fill.
   Denying that question remains final. Credentials are obtained and filled by main; tool results are constructed from
   the saved username or a bounded failure reason, never from the credential object.
 - Every credential/code fill checks the actual document host and form action, including submit controls' `formaction`
@@ -5776,7 +5777,7 @@ Phase C. This overrides the sign-in site matching and confirmation rules in 16.6
 
 ### 48.2 Human verification
 
-- Before browser tools run, main probes for visible one-time-code fields, login forms without authorization and known
+- Before browser tools run, main probes for visible one-time-code fields and known
   reCAPTCHA, hCaptcha, Cloudflare Turnstile/challenge and Arkose/FunCaptcha frames, scripts and markup. The probe returns
   booleans and a fixed reason only. Response-token presence is used as a boolean, including textarea responses; tokens
   and codes never enter a model result. An installed challenge script on a password page is treated conservatively.

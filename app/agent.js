@@ -1493,7 +1493,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
   };
   const profile = tk?.profile || env.profile;
   assertAgentSite(page.url(), profile);
-  await guard(() => require('./trusted-signin').check({ page, tk, profile, unattended: env.unattended === true, authorized: env.logins?.has(require('./vault').siteKeyOf(page.url())) }));
+  await guard(() => require('./trusted-signin').check({ page, tk, profile, unattended: env.unattended === true }));
   const destination = async (url, action, model = false) => {
     const dest = normalizeInput(url);
     if (!dest.ok || !/^https?:/i.test(dest.url)) throw new Error(`navigation refused (${dest.ok ? 'blocked-url' : dest.error}); only http and https pages are allowed`);
@@ -1650,6 +1650,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     if (want !== here) throw new Error(`login signs in on the page that is open (${here}); navigate to ${want || 'the site'}'s sign-in page first`);
     env.logins = env.logins || new Set();
     const auto = await require('./trusted-signin').granted(profile, page.url(), { unattended: env.unattended === true });
+    if (!auto && !env.logins.has(here) && await guard(() => require('./trusted-signin').ownerFirst(page, tk))) return 'the owner signed in on this page; carry on';
     if (!auto && env.unattended) throw new Error('sign-in needs the owner');
     if (!auto && !env.logins.has(here)) {
       if (!(await askUser({ action: 'login', target: here, reason: 'sign in with your saved login · Dot fills it, the AI never sees the password', question: `Sign in on ${here}?` }))) return DECLINED;

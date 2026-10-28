@@ -145,6 +145,15 @@ async function passkeyWrapper(privateWindow) {
     const pending = tk.handoff(page, 'verification check', async () => ({ kind: 'verification check' }));
     await takeover.handBack(P, { taskId: tk.id }); await pending; a.equal(tk.state(), 'running');
     const stopped = tk.handoff(page, 'one-time code', async () => null); tk.end(); await a.rejects(stopped, e => e.code === 'stopped');
+    // An ungranted login(site) hands a visible sign-in form to the owner; a page without one is not held.
+    let pw = true; const formGate = () => true;
+    const loginPage = { id: 2, isGhost: true, getGate: () => formGate, setGate() {}, url: () => pw ? 'https://account.test/login' : 'https://account.test/home',
+      exec: async () => ({ dotVerification: true, kind: null, login: pw, submittable: true }) };
+    const tk2 = takeover.task({ profile: P, tabs: () => [loginPage], images: () => true });
+    const first = signin.ownerFirst(loginPage, tk2);
+    await new Promise(r => setImmediate(r)); a.equal(tk2.state(), 'paused'); pw = false;
+    a.equal(await first, true, 'the owner signed in by hand'); a.equal(tk2.state(), 'running');
+    a.equal(await signin.ownerFirst(loginPage, tk2), false, 'no form, no hold'); tk2.end();
     answer = true; await V.allowAgent('account.test'); await V.remove(login.id); a.equal(V.agentDecision('account.test').allowed, false);
     console.log('phase C trust self-check ok');
   } finally { vault.of = original; vault._setTouchId(null); fs.rmSync(root, { recursive: true, force: true }); }

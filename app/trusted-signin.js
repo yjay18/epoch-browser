@@ -42,20 +42,24 @@ async function loginWait(page) {
   const r = await inspect(page);
   return r ? { ...r, kind: r.kind || (r.login ? 'verification check' : null) } : null;
 }
-async function check({ page, tk, profile, unattended = false, authorized = false }) {
+// Tool boundary: challenges and code fields only. A page that merely has a password field is not a sign-in attempt.
+async function check({ page, tk, profile, unattended = false }) {
   if (!tk || !/^https?:/.test(page.url())) return;
   const r = await inspect(page);
-  if (!r) return;
-  if (!r.kind && r.login && !authorized && !await granted(profile, page.url(), { unattended })) {
-    await tk.handoff(page, 'verification check', () => loginWait(page)); return;
-  }
-  if (!r.kind) return;
+  if (!r?.kind) return;
   if (!r.payment && r.kind === 'one-time code' && await granted(profile, page.url(), { unattended })) {
     const result = await require('./autofill').fillCode({ page, profile, unattended, agent: true });
     if (result?.ok) return;
   }
   await tk.handoff(page, r.kind, () => inspect(page));
   if ((await inspect(page))?.kind) throw new Error('Verification still needs you');
+}
+/** An ungranted login(site): the owner gets the visible sign-in form first. true when they signed in themselves. */
+async function ownerFirst(page, tk) {
+  if (!tk || !(await loginWait(page))?.kind) return false;
+  await tk.handoff(page, 'verification check', () => loginWait(page));
+  const after = await loginWait(page);
+  return !!after && !after.kind;
 }
 let context = null;
 function register(ctx) {
@@ -70,4 +74,4 @@ function register(ctx) {
 // Phase A shield integration: read/revoke only. Grant creation is exclusive to the owner-sign-in card + Touch ID.
 async function forSite(profile, url) { if (profile?.incognito) return null; const v = vault.of(profile); await v.ready; return v.agentGrants().find(g => g.site === vault.siteKeyOf(url)) || null; }
 async function revoke(profile, url) { if (await forSite(profile, url)) await vault.of(profile).decision(url, false); } // never records a decision for an ungranted site
-module.exports = { granted, offer, probe, source, inspect, loginWait, check, forSite, revoke, register };
+module.exports = { granted, offer, probe, source, inspect, loginWait, check, ownerFirst, forSite, revoke, register };

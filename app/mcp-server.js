@@ -323,7 +323,7 @@ async function runTool(conn, name, a, tk) {
   }
   const h = handleOf(conn, a.id);
   require('./agent').assertAgentSite(h.url(), conn.profile);
-  if (deps.autofill === require('./autofill')) await require('./trusted-signin').check({ page: h, tk, profile: conn.profile, authorized: conn.signIns.has(require('./vault').siteKeyOf(h.url())) });
+  if (deps.autofill === require('./autofill')) await require('./trusted-signin').check({ page: h, tk, profile: conn.profile });
   if (name === 'ghost_navigate') return text(await go(h, a.url, conn.profile));
   if (name === 'ghost_read') { h.report('read_page'); return text(await h.read()); }
   // click/type run ghost.js's in-page code, which refuses payment buttons, password and payment fields
@@ -352,7 +352,8 @@ async function runTool(conn, name, a, tk) {
     try { host = new URL(h.url()).host; } catch {}
     if (!host) return toolError('open the sign-in page first');
     const auto = await require('./trusted-signin').granted(conn.profile, h.url());
-    if (!auto && !conn.signIns.has(host)) { // one approval for the agent is not every saved login: each site is asked once per connection (the login form was already handed to the owner at the tool boundary)
+    if (!auto && !conn.signIns.has(host) && deps.autofill === require('./autofill') && await require('./trusted-signin').ownerFirst(h, tk)) return text('the owner signed in on this page; carry on');
+    if (!auto && !conn.signIns.has(host)) { // one approval for the agent is not every saved login: each site is asked once per connection
       const c = await pc(conn.profile).prompt({ kind: 'mcp', origin: conn.name, text: `wants to sign in to ${short(host, 120)} with your saved login (it never sees the password). Allow?`,
         choices: [{ id: 'allow', label: 'allow sign-in' }, { id: 'deny', label: 'deny' }], safe: 'deny' }, { signal: conn.ctrl.signal, timeoutMs: APPROVAL_MS });
       if (c !== 'allow' || conn.closed) return toolError(`the owner did not allow signing in to ${short(host, 120)}`);
