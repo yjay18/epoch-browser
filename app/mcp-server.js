@@ -753,6 +753,11 @@ async function e2e() {
       check('payment click refused', (await tool('ghost_click', { id, text: 'Buy now' })).isError && !/paid/.test(JSON.parse(body(await tool('ghost_read', { id }))).title));
       check('ghost_click clicks', !(await tool('ghost_click', { id, text: 'Delete account' })).isError && JSON.parse(body(await tool('ghost_read', { id }))).title === 'deleted');
       const lg = tool('login', { id });
+      // Phase C (48.1): with no grant the visible sign-in form goes to the owner first; Resume, then the once-per-site question
+      const Pl = require('./profiles').lastUsed();
+      let lv = null; for (let i = 0; i < 100 && !lv; i++) { lv = require('./takeover').list(Pl).find(t => t.ownerKind === 'mcp' && t.why === 'verification'); if (!lv) await new Promise(r => setTimeout(r, 100)); }
+      check('login without a grant hands the sign-in form to the owner first', !!lv && lv.needs === 'Needs you', lv);
+      if (lv) await require('./takeover').handBack(Pl, { taskId: lv.id });
       const la = await card();
       check('login asks the owner for that site first', la && la.kind === 'mcp' && /sign in to 127\.0\.0\.1/.test(la.text), la);
       await S(`window.dot.prompt.reply(${JSON.stringify(la && la.id)}, 'allow')`);

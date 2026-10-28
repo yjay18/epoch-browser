@@ -15,7 +15,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB }) => 
   let tk, browser;
   const open = async route => { const id = tabs.create({ url: base + route }); opened.push(id); await loaded(id); return id; };
   const prompt = () => S(`shownPrompt ? { id: shownPrompt.id, text: shownPrompt.text } : null`);
-  const answer = async choice => { const q = await until(prompt); await sleep(600); await S(`dot.prompt.reply(${JSON.stringify(q.id)}, ${JSON.stringify(choice)})`); };
+  const answer = async choice => { const q = await until(prompt, 20000); await sleep(600); await S(`dot.prompt.reply(${JSON.stringify(q.id)}, ${JSON.stringify(choice)})`); };
   vault._setTouchId(async () => true);
   try {
     await V.ready;
@@ -25,7 +25,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB }) => 
     autofill.onOwnerInput(id, { type: 'keyDown', trusted: true, visible: true }, P0);
     await until(() => wc.executeJavaScriptInIsolatedWorld(autofill.WORLD, [{ code: 'window.__dotOwnerUntil > Date.now()' }]));
     await wc.executeJavaScript(`document.querySelector('[name=email]').value='phase-c-owner';document.querySelector('[name=password]').value='fixture-only-password';document.querySelector('form').requestSubmit();true`);
-    const q = await until(prompt);
+    const q = await until(prompt, 20000); // after the site's answer (formBack) and the save check
     check('C owner sign-in offers an exact-host grant', q.text === `Let the agent sign in to ${host} for you?`, q);
     await answer('allow'); await until(() => signin.granted(P0, base));
     check('C grant is off for unattended runs by default', !await signin.granted(P0, base, { unattended: true }));
