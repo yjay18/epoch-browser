@@ -5777,7 +5777,8 @@ Phase C. This overrides the sign-in site matching and confirmation rules in 16.6
 
 ### 48.2 Human verification
 
-- Before browser tools run, main probes for visible one-time-code fields and known
+- Before browser tools run, main probes for visible one-time-code fields on a code-only step (no visible password
+  field beside them: that is a sign-in form for `login(site)`) and known
   reCAPTCHA, hCaptcha, Cloudflare Turnstile/challenge and Arkose/FunCaptcha frames, scripts and markup. The probe returns
   booleans and a fixed reason only. Response-token presence is used as a boolean, including textarea responses; tokens
   and codes never enter a model result. An installed challenge script on a password page is treated conservatively.

@@ -29,8 +29,8 @@ function pageResult(op, { action = 'https://account.test/submit', payment = fals
 }
 function verification({ frame, script, markup, otp = false, password = false, solved = false, disabled = false } = {}) {
   const form = { querySelectorAll: () => [{ disabled, getClientRects: () => [1] }] };
-  const field = { name: otp ? 'otp' : 'password', type: otp ? 'text' : 'password', form, getClientRects: () => [1], getAttribute: () => '' };
-  const fields = otp || password ? [field] : [];
+  const make = code => ({ name: code ? 'otp' : 'password', type: code ? 'text' : 'password', form, getClientRects: () => [1], getAttribute: () => '' });
+  const field = make(otp), fields = [...(otp ? [field] : []), ...(password ? [otp ? make(false) : field] : [])];
   const document = {
     querySelector: () => password ? field : null,
     querySelectorAll: sel => sel === 'input' ? fields : sel === 'input,textarea' ? [...fields, ...(solved ? [{ name: 'g-recaptcha-response', value: 'private-response' }] : [])]
@@ -56,6 +56,7 @@ async function passkeyWrapper(privateWindow) {
   a.equal(verification({ markup: true, solved: true }).kind, null);
   a.equal(verification({ otp: true, disabled: true }).submittable, false);
   a.equal(verification({ otp: true }).kind, 'one-time code');
+  a.equal(verification({ otp: true, password: true }).kind, null, 'a code box inside a sign-in form is login(site)\'s, not a 2FA hold');
   a.ok(!JSON.stringify(verification({ solved: true })).includes('private-response'));
   await passkeyWrapper(false); await passkeyWrapper(true);
   a.deepEqual(require('../twofactor').menuItems(1, { isEditable: true, mediaType: 'image' }, { incognito: true }), []);

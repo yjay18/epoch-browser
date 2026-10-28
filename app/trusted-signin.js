@@ -34,7 +34,9 @@ function probe() {
   const challenge = !solved && (frames.some(visible) || markup.some(visible) || (scripts && inputs.some(el => el.type === 'password')));
   const form = otp?.form || document.querySelector('input[type=password]')?.form;
   const submittable = !form || [...form.querySelectorAll('button[type=submit],input[type=submit],button:not([type])')].some(el => visible(el) && !el.disabled);
-  return { dotVerification: true, kind: challenge ? 'verification check' : otp ? 'one-time code' : null, login: inputs.some(el => el.type === 'password' && visible(el)), payment, submittable };
+  const login = inputs.some(el => el.type === 'password' && visible(el));
+  // a code-only step is the 2FA prompt; a code box beside a password is a sign-in form, which login(site) handles
+  return { dotVerification: true, kind: challenge ? 'verification check' : otp && !login ? 'one-time code' : null, login, payment, submittable };
 }
 const source = () => `(${probe})()`;
 async function inspect(page) { try { const r = await page.exec(source()); return r?.dotVerification === true ? r : null; } catch { return null; } }
