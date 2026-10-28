@@ -1083,6 +1083,14 @@ function renderShield() {
 function openShield() {
   closeMenu(); closeSuggest(); closeList(); closeStartPanel(); closeProfileMenu(); closeTakeOverMenu(); closeTabSearch();
   shieldTab = activeId; renderShield();
+  $('#shieldGrant').hidden = $('#shieldRevoke').hidden = true;
+  const grantTab = shieldTab;
+  call(dot.signin.site()).then(r => {
+    if (shieldTab !== grantTab || shieldMenu.hidden) return;
+    const g = r.ok && r.grant;
+    $('#shieldGrant').hidden = $('#shieldRevoke').hidden = !g;
+    $('#shieldGrant').textContent = g ? `Agent sign-in · ${g.site}${g.away ? ' · also when away' : ''}` : '';
+  });
   shieldMenu.hidden = false; blockedBtn.setAttribute('aria-expanded', 'true'); syncOverlay();
   shieldSite.focus();
   window.dotPhaseA?.loadSite();
@@ -1099,6 +1107,7 @@ function closeShield() {
   shieldMenu.hidden = true; blockedBtn.setAttribute('aria-expanded', 'false'); syncOverlay();
   if (had) blockedBtn.focus();
 }
+$('#shieldRevoke').onclick = async () => { const r = await call(dot.signin.revoke()); closeShield(); if (!r.ok) echo(errText(r)); };
 shieldSite.onclick = () => { closeShield(); toggleBlock(); };   // main reloads the page
 // A refusal's own words first: "no video to pop out here", "AI is off in this window"
 const refusal = r => r.message || errText(r);
@@ -1482,7 +1491,8 @@ const PROMPT_ARM_MS = 500;
 // Pass-4 cards are labelled by the shell itself, so a name an outside agent or a page picked cannot pose as Dot.
 const KIND_TAG = { cap: 'Spend cap', login: 'Save login', mcp: 'Outside agent', key: 'API key', data: 'Dot data', takeover: 'Takeover',
   steps: 'Step cap', checkin: 'Check-in', lab:'Lab', 'lab-export':'Export', 'lab-widget':'Dashboard', 'lab-network':'Local network',
-  'tab-edits': 'Tabs', background: 'Background', ghosts: 'Background tabs', extension: 'Extension', autofill: 'Autofill' };
+  'tab-edits': 'Tabs', background: 'Background', ghosts: 'Background tabs', extension: 'Extension', autofill: 'Autofill',
+  signin: 'Agent sign-in', passkey: 'Passkey', twofactor: '2FA code' };
 function renderPrompt() {
   const p = prompts[0] || null;
   if (!p) {
@@ -1699,12 +1709,13 @@ function renderTakeover() {
   if (keepTabBtn.hidden) setKeep(false);
   // after "later" on a request card (or a pause from elsewhere) the agent's ghost is still hidden: one click brings it out
   showTabBtn.hidden = !paused.some(t => Array.isArray(t.ghosts) && t.ghosts.length && t.surfaced !== true);
-  handBackBtn.textContent = paused.some(t => t.why === 'cap') ? 'Hand back · raises the cap' : paused.some(t => t.why === 'steps') ? 'Hand back · +50 steps' : 'Hand back';
+  handBackBtn.textContent = paused.some(t => t.why === 'verification') ? 'Resume' : paused.some(t => t.why === 'cap') ? 'Hand back · raises the cap' : paused.some(t => t.why === 'steps') ? 'Hand back · +50 steps' : 'Hand back';
   if (!on || tkEcho) return;   // an echo holds the text until it times out
   const who = ownersOf(paused), req = paused.find(t => t.why === 'request' && typeof t.reason === 'string' && t.reason);
   const off = paused.some(t => t.surfaced === true);   // a ghost view never shows dialogs (made so while hidden)
   tkText.replaceChildren(...(paused.some(t => t.mode === 'see')
     ? ['Paused · ', el('b', null, who), ' sees what you do · never passwords']
+    : paused.some(t => t.why === 'verification') ? ['Needs you · ', el('b', null, paused.find(t => t.why === 'verification').reason)]
     : req ? ['Paused · ', el('b', null, String(req.owner || 'The agent').slice(0, 60)), ' ' + (typeof req.needs === 'string' ? req.needs : 'Needs you · ' + req.reason).slice(0, 220)]
       : ['Paused · you’re driving · ', el('b', null, who)]),
     ...(off ? [' · site alerts off here'] : []));

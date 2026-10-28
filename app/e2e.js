@@ -576,8 +576,9 @@ async function main() {
     && !!await until(() => stateOf(R) && stateOf(R).url === BASE + '/next?reopen'));
   tabs.close(R);
   const labels = p => navExtras.contextMenuItems(F, p, P0).map(i => i.type === 'separator' ? '-' : i.label);
-  check('context menu: every item when all apply, in order (Print only on the plain page menu)', JSON.stringify(labels({ linkURL: BASE + '/next', mediaType: 'image', srcURL: BASE + '/i.png',
-    isEditable: true, editFlags: { canCopy: true, canPaste: true }, x: 1, y: 1 })) === JSON.stringify(['Open link in new tab', 'Copy link', '-', 'Save image', 'Copy', 'Paste', '-', 'Inspect element']));
+  const allApply = { linkURL: BASE + '/next', mediaType: 'image', srcURL: BASE + '/i.png', isEditable: true, editFlags: { canCopy: true, canPaste: true }, x: 1, y: 1 };
+  const codes = require(APP + '/twofactor').menuItems(F, allApply, P0).map(i => i.label); // Phase C: only with a saved login (and code) for this site
+  check('context menu: every item when all apply, in order (Print only on the plain page menu)', JSON.stringify(labels(allApply)) === JSON.stringify(['Open link in new tab', 'Copy link', '-', 'Save image', 'Copy', 'Paste', ...codes, '-', 'Inspect element']), labels(allApply));
   check('context menu: on plain page space only Print, Save as PDF and Inspect element', JSON.stringify(labels({ x: 1, y: 1, editFlags: {} })) === '["Print…","Save as PDF…","-","Inspect element"]'); // pass D1
   check('context menu: no "open" for a javascript: link', !labels({ linkURL: 'javascript:alert(1)', editFlags: {} }).includes('Open link in new tab'));
 
@@ -906,6 +907,7 @@ async function main() {
   try { await require(APP + '/test/e2eTabsFix.js')({ S, check, until, sleep, mainExports, invoke }); } catch (e) { check('tab pass review-fix checks ran to the end', false, e.stack); }
   // ======================= pass FS (ARCHITECTURE.md 28): a page's full screen and macOS full screen =======================
   try { await require(APP + '/test/e2eFS.js')({ S, check, until, sleep, tabs, W, loaded, P0, mainExports, visible }); } catch (e) { check('pass FS checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2eC.js')({ S, check, until, sleep, tabs, W, loaded, P0, PB }); } catch (e) { check('Phase C checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2ePermissions.js')({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainExports }); } catch (e) { check('agent permission checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eAsks.js')({ S, check, until, sleep, tabs, W, loaded, P0, mainExports }); } catch (e) { check('agent question regression checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eSafe.js')({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainExports }); } catch (e) { check('safe browsing checks ran to the end', false, e.stack); }
@@ -1003,13 +1005,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 102 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill and 7 Phase A scenes at the first)
+  // --- screenshot mode: a separate run that must write 111 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 7 Phase A and 9 Phase C scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 320000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 102 PNGs', shot.code === 0 && out && out.ok && out.files.length === 102 && pngs.length === 102
+    check('--shot exits 0 with 111 PNGs', shot.code === 0 && out && out.ok && out.files.length === 111 && pngs.length === 111
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

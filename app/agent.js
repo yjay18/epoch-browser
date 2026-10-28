@@ -270,7 +270,7 @@ function pageTool(op, a) {
   const CLICKABLE = 'a, button, [role=button], input[type=submit], input[type=button], summary, label';
   const FIELD = 'input, textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]';
   const SKIP = /^(hidden|submit|button|reset|image|file|checkbox|radio|range|color)$/i;
-  const SECRET = /pass(word|wd|code)|\bpin\b|card.?(num|no)|credit.?card|cvv|cvc|csc|cvn|\bexp(iry|iration)?\b|card.?holder|name.?on.?card|valid.?thru|mm ?\/ ?yy|(^|[^a-z])cc.?(num|name|exp|month|year)|\bpan\b|exp(iry|iration)?.?(date|month|year)|security.?code|iban|routing|ssn|social.?security|\botp\b|one.?time/i;
+  const SECRET = /pass(word|wd|code)|\bpin\b|card.?(num|no)|credit.?card|cvv|cvc|csc|cvn|\bexp(iry|iration)?\b|card.?holder|name.?on.?card|valid.?thru|mm ?\/ ?yy|(^|[^a-z])cc.?(num|name|exp|month|year)|\bpan\b|exp(iry|iration)?.?(date|month|year)|security.?code|iban|routing|ssn|social.?security|\b(?:otp|totp)\b|one.?time|verification.?code|\b2fa\b|\bmfa\b/i;
   const PERSONAL = /e-?mail|phone|mobile|street|address|post(al)?\s?code|\bzip\b|birth|(first|last|full|sur)\s?name/i;
   const SECRET_AC = /^(current-password|new-password|one-time-code|cc-.*)$/;
   const PERSONAL_AC = /^(name|given-name|family-name|email|tel.*|street-address|address-line.*|address-level.*|postal-code|country.*|bday.*)$/;
@@ -411,7 +411,7 @@ const LEGACY_TOOLS = [
     input_schema: schema({ text: str('Text to enter; replaces the current value'), into: str('Label, placeholder, aria-label or name of the field; empty for the focused field') }),
     description: 'Type into an input, textarea or editable field. Password and payment fields are refused. One permission covers each form; the question names its personal data kinds. Long or personal search text asks separately.' },
   { name: 'login', strict: true, input_schema: schema({ site: str('The site to sign in to, like example.com: the site of the current page') }),
-    description: "Sign in on the current page's sign-in form with the user's saved login. Dot fills the username and password itself; you only learn whether it worked and the username. The user is asked first." },
+    description: "Sign in on the current page's sign-in form with the user's saved login. Dot fills the username and password itself; you only learn whether it worked and the username. An exact-site owner grant skips the sign-in question; otherwise Dot asks once per site." },
   // pass 4.5 (17.6.2): the owner takes over for what the agent must not or cannot do; the result comes after hand back
   { name: 'request_takeover', strict: true, input_schema: schema({ reason: str('What the user should do, shown as "needs you to <reason>", e.g. "sign in to example.com (no saved login)"') }),
     description: 'Ask the user to take over the tab for a step you must not or cannot do: signing in when there is no saved login, a two-step or one-time code, or a CAPTCHA (never try to solve one). You are paused until the user hands back; the result then says what changed.' }
@@ -1158,7 +1158,7 @@ async function run(opts) {
   }
   return runLoop(opts);
 }
-function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabId, lab = false, background = false }) {
+function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabId, lab = false, background = false, unattended = false, scheduled = false }) {
   const safetyStart = require('./safe-browsing').warningVersion();
   const P = profileOr(profile);
   return exclusive(goal.length < 80 && SINGLE_CLICK.test(goal), P, async sel => {
@@ -1170,7 +1170,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
     const own = new AbortController(); // the owner pressing Stop / Take over on a ghost ends the run
     const sig = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
     const guard = guardFor(sig);
-    const env = { page: page || { isHome: true, url: () => '', title: () => '' }, ghosts: [], ended: '', background: inGhost, front };
+    const env = { unattended: unattended === true || scheduled === true, page: page || { isHome: true, url: () => '', title: () => '' }, ghosts: [], ended: '', background: inGhost, front };
     // the pages this task used, current first (what a pause snapshots and brings to the front)
     const all = () => [env.page, ...env.ghosts.slice().reverse(), ...front.opened.slice().reverse(), env.start];
     const used = () => all().filter((g, i, a) => g && !g.gone && g.exec && a.indexOf(g) === i).slice(0, takeover.LIMITS.tabs);
@@ -1350,10 +1350,10 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
 // Chat owns the model loop; this lazy browser session shares /do's tool boundary, gates and takeover task. Front screen
 // first, as /do: the visible tab the owner was on at Send (a new visible tab when that is a Dot page, such as the chat
 // tab), new visible tabs for new_tab; ghosts only with the composer's Background switch on, or after the owner's Yes.
-function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState }) {
+function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState, unattended = false, scheduled = false }) {
   const own = new AbortController();
   signal = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
-  const guard = guardFor(signal), env = { profile, page: null, ghosts: [], background: require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled !== false && (background === true || BACKGROUND.test(goal)) }, jump = { url: '' };
+  const guard = guardFor(signal), env = { unattended: unattended === true || scheduled === true, profile, page: null, ghosts: [], background: require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled !== false && (background === true || BACKGROUND.test(goal)) }, jump = { url: '' };
   let initialized = false, startingPage = null, startURL = '', space, tabManager, tabEdits;
   const editPages = [];
   const ownerAsked = name => {
@@ -1494,6 +1494,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
   };
   const profile = tk?.profile || env.profile;
   assertAgentSite(page.url(), profile);
+  await guard(() => require('./trusted-signin').check({ page, tk, profile, unattended: env.unattended === true }));
   const destination = async (url, action, model = false) => {
     const dest = normalizeInput(url);
     if (!dest.ok || !/^https?:/i.test(dest.url)) throw new Error(`navigation refused (${dest.ok ? 'blocked-url' : dest.error}); only http and https pages are allowed`);
@@ -1643,18 +1644,21 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     return { ok: true, field: r.field };
   }
   if (name === 'login') { // Dot fills the saved login itself (autofill.js); only "signed in as …" or a reason comes back
-    const here = siteOf(page.url());
-    const want = siteOf('https://' + s('site').trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0] + '/');
+    const here = require('./vault').siteKeyOf(page.url());
+    const want = require('./vault').siteKeyOf(s('site'));
     log({ kind: 'tool', text: `login · ${want || 'no site'}` });
     step({ site: want });
     if (!here) throw new Error('open the site\'s sign-in page first');
     if (want !== here) throw new Error(`login signs in on the page that is open (${here}); navigate to ${want || 'the site'}'s sign-in page first`);
     env.logins = env.logins || new Set();
-    if (!env.logins.has(here)) {
+    const auto = await require('./trusted-signin').granted(profile, page.url(), { unattended: env.unattended === true });
+    if (!auto && !env.logins.has(here) && await guard(() => require('./trusted-signin').ownerFirst(page, tk))) return 'the owner signed in on this page; carry on';
+    if (!auto && env.unattended) throw new Error('sign-in needs the owner');
+    if (!auto && !env.logins.has(here)) {
       if (!(await askUser({ action: 'login', target: here, reason: 'sign in with your saved login · Dot fills it, the AI never sees the password', question: `Sign in on ${here}?` }))) return DECLINED;
       env.logins.add(here);
     }
-    const r = await guard(() => (loginOverride || require('./autofill').login)({ site: here, page, ...(tk ? { profile: tk.profile } : {}) }));
+    const r = await guard(() => (loginOverride || require('./autofill').login)({ site: here, page, profile, unattended: env.unattended === true, requireGrant: auto }));
     if (r && r.ok === true) {
       if (String(r.username || '').trim().length >= 5) { env.personal ||= new Set(); env.personal.add(String(r.username)); }
       return `signed in as ${short(String(r.username || ''), 100) || 'your saved login'}`;
@@ -1817,6 +1821,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const page = {
       isHome: false, url: () => 'https://shop.test/', title: () => 'Shop',
       async exec(code) {
+        if (code === require('./trusted-signin').source()) return { dotVerification: true, kind: null, payment: false, submittable: true };
         const [op, arg] = JSON.parse('[' + code.slice(PAGE_SRC.length + 3, -1) + ']');
         ops.push({ op, arg });
         if (op === 'read') return { url: 'https://shop.test/', title: 'Shop', text: 'Socks. Buy now. Details.', clickables: ['Buy now', 'Details'] };
@@ -1964,6 +1969,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const page2 = {
       isHome: false, url: () => at, title: () => 'Shop',
       async exec(code) {
+        if (code === require('./trusted-signin').source()) return { dotVerification: true, kind: null, payment: false, submittable: true };
         const [op, arg] = JSON.parse('[' + code.slice(PAGE_SRC.length + 3, -1) + ']');
         ops2.push({ op, arg });
         if (op === 'mark') return { found: true, label: arg.text, submit: false, href: LINKS[arg.text] || '' };
@@ -2585,6 +2591,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
         const g = { id, isGhost: true, isHome: false, url: () => at, title: () => 'G' + id, reports: [], costs: [], closed: false, gate: null,
           setGate(fn) { g.gate = fn; }, report(t) { g.reports.push(t); }, setCost(u) { g.costs.push(u); }, close() { g.closed = true; },
           async exec(code) {
+        if (code === require('./trusted-signin').source()) return { dotVerification: true, kind: null, payment: false, submittable: true };
             if (code.startsWith('(function outline')) { gops.push({ id, op: 'outline' }); return gm.outline(at); } // takeover's snapshot read
             const [op, arg] = JSON.parse('[' + code.slice(PAGE_SRC.length + 3, -1) + ']');
             gops.push({ id, op, arg });
@@ -2643,7 +2650,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const logins = [];
     setLogin(async ({ site, page: pg }) => { logins.push([site, pg.url()]); return { ok: true, username: 'ann', password: 'hunter2-never-shown' }; });
     gm.opened.length = 0; asked.length = 0;
-    turnsG = [[use('l1', 'login', { site: 'shop.test' }), use('l2', 'login', { site: 'https://www.shop.test/login' }), use('l3', 'login', { site: 'evil.test' })]];
+    turnsG = [[use('l1', 'login', { site: 'shop.test' }), use('l2', 'login', { site: 'https://shop.test/login' }), use('l3', 'login', { site: 'evil.test' })]];
     answers.length = 0; answers.push(true);
     setProvider(scripted());
     assert.equal((await run({ goal: 'sign in', page, log, confirm: confirm2 , background: true })).ok, true);
@@ -2652,6 +2659,20 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.equal(resG('l1').content, 'signed in as ann');
     assert.match(resG('l3').content, /signs in on the page that is open \(shop\.test\)/);
     assert.ok(!JSON.stringify(seenG).includes('hunter2') && !JSON.stringify(logs).includes('hunter2'), 'never a password to the model or the log');
+    const trusted = require('./trusted-signin'), realGranted = trusted.granted;
+    try {
+      trusted.granted = async (_P, url, options) => url === 'https://shop.test/' && options.unattended !== true;
+      gm.opened.length = 0; asked.length = 0;
+      turnsG = [[use('granted1', 'login', { site: 'shop.test' })]]; setProvider(scripted());
+      await run({ goal: 'sign in', page, log, confirm: confirm2, background: true });
+      assert.equal(asked.length, 0, 'an exact-site grant skips Yes');
+      assert.equal(resG('granted1').content, 'signed in as ann');
+      const before = logins.length;
+      turnsG = [[use('away1', 'login', { site: 'shop.test' })]]; setProvider(scripted());
+      await run({ goal: 'sign in', page, log, confirm: confirm2, background: true, scheduled: true });
+      assert.equal(logins.length, before, 'scheduled sign-in cannot reuse an attended grant');
+      assert.ok(resG('away1').is_error);
+    } finally { trusted.granted = realGranted; }
     setLogin(async () => ({ ok: false, error: 'refused', message: 'this form asks for payment details · Dot never fills those' }));
     gm.opened.length = 0;
     turnsG = [[use('l4', 'login', { site: 'shop.test' })]];

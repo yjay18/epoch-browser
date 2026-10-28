@@ -32,6 +32,7 @@ function stateOf(g) {
 }
 /** The card's status line: what the agent does now, or that the owner is driving. */
 function statusLine(g, t, state) {
+  if (t?.why === 'verification' || g.needsYou) return 'Needs you · ' + (t?.reason || 'verification check');
   if (state === 'pausing') return 'Pausing · finishing the current step';
   if (state !== 'paused' && t && t.waiting) return t.waiting === 'steps' ? 'Paused at the step cap · answer in the bar' : 'Paused at the spending cap · answer in the bar';
   if (state !== 'paused') return sentence(g.step || 'Starting');
@@ -100,7 +101,7 @@ function card(g) {
   c.paused.textContent = note;
   c.hand.hidden = state !== 'paused';
   c.handBtn.hidden = state !== 'paused';
-  c.handBtn.textContent = t && t.why === 'cap' ? 'Hand back · raises the cap' : t && t.why === 'steps' ? 'Hand back · +50 steps' : 'Hand back';
+  c.handBtn.textContent = t?.why === 'verification' ? 'Resume' : t && t.why === 'cap' ? 'Hand back · raises the cap' : t && t.why === 'steps' ? 'Hand back · +50 steps' : 'Hand back';
   c.li.classList.toggle('peeked', peekId === g.id);
   c.li.classList.toggle('held', held);
   return c.li;

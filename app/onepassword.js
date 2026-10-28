@@ -73,7 +73,7 @@ if (require.main === module) {
       const shim = path.join(tmp, 'op'), calls = path.join(tmp, 'calls.log');
       const items = [
         { id: 'evil1', title: 'x', vault: { id: '../../x' }, urls: [{ href: 'https://example.com' }] },  // unsafe ref: skipped
-        { id: 'item1', title: 'Example', vault: { id: 'vault1' }, additional_information: 'ann', urls: [{ href: 'https://www.example.com/login' }] },
+        { id: 'item1', title: 'Example', vault: { id: 'vault1' }, additional_information: 'ann', urls: [{ href: 'https://example.com/login' }] },
         { id: 'item2', title: 'Other', vault: { id: 'vault1' }, urls: [{ href: 'https://other.test' }] }];
       fs.writeFileSync(shim, `#!${process.execPath}
 const a = process.argv.slice(2); require('fs').appendFileSync(${JSON.stringify(calls)}, JSON.stringify(a) + '\\n');

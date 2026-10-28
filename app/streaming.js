@@ -21,7 +21,7 @@ const chromeFull = (chromium = process.versions.chrome, stable = require('./pack
   (parseInt(stable, 10) === parseInt(chromium, 10) ? stable : chromium);
 const CHROME_FULL = chromeFull();
 /** additionalArguments for a web view: the page preload cannot read files, so it gets the full version (and a ghost's flag) here. */
-const pageArgs = (ghost = false) => [`--dot-chrome-full=${CHROME_FULL}`, ...(ghost ? ['--dot-ghost'] : [])];
+const pageArgs = (ghost = false, privateWindow = false) => [`--dot-chrome-full=${CHROME_FULL}`, ...(ghost ? ['--dot-ghost'] : []), ...(privateWindow ? ['--dot-private'] : [])];
 
 /** Google Chrome's brand list for Chrome `version` ('156.0.8078.48'); full: full versions (Sec-CH-UA-Full-Version-List). */
 function brands(version, full = false) {
@@ -72,12 +72,19 @@ const optedIn = ses => optIns.get(ses) || optIns.set(ses, new Set()).get(ses);
 const forget = ses => { optIns.delete(ses); };
 
 /** One web session: the hints on its requests, no DRM in its ghosts, the page preload. Spaces (normal and incognito) and isolated ghosts. */
-function hook(ses) {
+function hook(ses, privateWindow = false) {
   ses.webRequest.onHeadersReceived({ urls: URLS, types: ['mainFrame'] }, (d, cb) => {
     const o = askableOrigin(d.url), set = optedIn(ses);
     if (o && asksFull(d.responseHeaders) && set.size < MAX_OPT_IN) set.add(o);
     // the preload refuses EME in every frame it runs in; this covers the about:blank and srcdoc frames it never reaches
-    cb(isGhost(d.webContents) ? { responseHeaders: withoutDrm(d.responseHeaders) } : {});
+    let headers = isGhost(d.webContents) ? withoutDrm(d.responseHeaders) : null;
+    if (privateWindow) {
+      headers = { ...(headers || d.responseHeaders) };
+      const key = Object.keys(headers).find(k => k.toLowerCase() === 'permissions-policy') || 'Permissions-Policy';
+      const existing = [].concat(headers[key] || []).join(', ').split(',').filter(v => !/^\s*publickey-credentials-(get|create)\s*=/i.test(v)).join(', ').trim();
+      headers[key] = [(existing ? existing + ', ' : '') + 'publickey-credentials-create=(), publickey-credentials-get=()'];
+    }
+    cb(headers ? { responseHeaders: headers } : {});
   });
   ses.webRequest.onBeforeSendHeaders({ urls: URLS }, (d, cb) => {
     const o = askableOrigin(d.url), top = d.resourceType === 'mainFrame' ? o : topOf(d.webContents);
@@ -87,7 +94,7 @@ function hook(ses) {
   return ses;
 }
 
-function register() { require('./spaces').onSession(ses => hook(ses)); }
+function register() { require('./spaces').onSession((ses, _id, P) => hook(ses, P?.incognito === true)); }
 
 module.exports = { CHROME_FULL, chromeFull, pageArgs, brands, header, withHints, withoutDrm, asksFull, hook, forget, register, PRELOAD };
 
@@ -113,11 +120,19 @@ if (require.main === module) {
   assert.strictEqual(chromeFull('157.0.8100.0', '156.0.8078.48'), '157.0.8100.0', 'a new major without its stable version: Chromium\'s own');
   assert.match(chromeFull('156.0.8077.0'), /^156\.0\.\d+\.\d+$/, 'package.json chromeStable is a 156 version'); // the e2e checks it against this Electron
   assert.deepStrictEqual(pageArgs(true), [`--dot-chrome-full=${CHROME_FULL}`, '--dot-ghost']);
+  assert.ok(pageArgs(false, true).includes('--dot-private'));
   assert.deepStrictEqual(pageArgs(), [`--dot-chrome-full=${CHROME_FULL}`]);
   // ghosts: the page's own policy is kept and encrypted-media=() comes last
   assert.deepStrictEqual(withoutDrm({ 'Content-Type': ['text/html'], 'permissions-policy': ['camera=(), encrypted-media=*'] }),
     { 'Content-Type': ['text/html'], 'Permissions-Policy': ['camera=(), encrypted-media=*, encrypted-media=()'] });
   assert.deepStrictEqual(withoutDrm(undefined), { 'Permissions-Policy': ['encrypted-media=()'] });
   const ses0 = {}; optedIn(ses0).add('https://a.example'); forget(ses0); assert.strictEqual(optedIn(ses0).size, 0);
+  let receive;
+  const privateSession = { webRequest: { onHeadersReceived: (_f, fn) => { receive = fn; }, onBeforeSendHeaders() {} }, getPreloadScripts: () => [], registerPreloadScript() {} };
+  hook(privateSession, true);
+  receive({ url: 'https://fixture.test', responseHeaders: { 'permissions-policy': ['publickey-credentials-get=(self), camera=()'] } }, r => {
+    assert.ok(!r.responseHeaders['permissions-policy'][0].includes('get=(self)'));
+    assert.ok(r.responseHeaders['permissions-policy'][0].includes('publickey-credentials-get=()') && r.responseHeaders['permissions-policy'][0].includes('publickey-credentials-create=()'));
+  });
   console.log('streaming self-check ok');
 }

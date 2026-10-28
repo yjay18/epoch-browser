@@ -213,11 +213,11 @@ async function iconOf(wc, url) {
  */
 const META_KEYS = ['video', 'pip']; // pass D1: the event-driven TabState fields m.setMeta may set (booleans)
 /** Extra webPreferences for web tabs and pop-ups (print.js: the PDF viewer). The security ones are applied after it. */
-const tabPrefs = () => {
+const tabPrefs = P => {
   let p = {};
   try { p = require('./print').TAB_PREFS || {}; } catch {}
   // pass Streaming (30): the session's page preload runs in every frame (sandboxed: still no Node) and gets its data
-  return { ...p, nodeIntegrationInSubFrames: true, additionalArguments: require('./streaming').pageArgs() };
+  return { ...p, nodeIntegrationInSubFrames: true, additionalArguments: require('./streaming').pageArgs(false, P?.incognito === true) };
 };
 /** pass FS: a page's full screen never resizes the window by itself; main lays the window out (and fakes macOS full screen in tests). */
 const PAGE_FS = Object.freeze({ disableHtmlFullscreenWindowResize: true });
@@ -438,7 +438,7 @@ function createManager(o) {
       t.gestureAt = 0;
       return {
         action: 'allow', outlivesOpener: true,
-        overrideBrowserWindowOptions: { webPreferences: { ...tabPrefs(), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } },
+        overrideBrowserWindowOptions: { webPreferences: { ...tabPrefs(opts.profile), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } },
         // o.webContents is the new page that keeps window.opener; it is absent for noopener, then the tab loads url itself
         createWindow: o => tabs.get(create({ url: blank ? 'about:blank' : url, activate: disposition !== 'background-tab', space: t.space, webContents: o.webContents, opener: t.id })).view.webContents
       };
@@ -525,7 +525,7 @@ function createManager(o) {
     if (t.plugin) t.plugin.close(); else if (!wc.isDestroyed()) wc.close();
     const home = isHomeUrl(url), plugin = !fallback && home && opts.profile && require('./plugins').isInitialized() ? require('./plugin-host').background(opts.profile, opts.viewPrefs) : null;
     t.plugin = plugin; t.backgroundId = plugin?.id || null;
-    t.view = plugin ? plugin.view : new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, ...tabPrefs(), session: sp.sessionFor(t.space), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } });
+    t.view = plugin ? plugin.view : new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, ...tabPrefs(opts.profile), session: sp.sessionFor(t.space), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } });
     require('./profiles').tag(t.view.webContents, opts.profile);
     if (t.muted && !home) t.view.webContents.setAudioMuted(true); // 27.9: muted while the tab lives (never the start page)
     wire(t); opts.win.contentView.addChildView(t.view); place(t); t.view.setVisible(visibleIds().includes(t.id)); opts.raiseShell();
@@ -1047,6 +1047,7 @@ function createManager(o) {
         if (t.lazy) await waitLoad(t, AGENT_WAIT_MS); // an @-mentioned tab restored but never shown
         return bounded(W().executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true));
       },
+      getGate: () => t.gate,
       /** fn(url) -> boolean decides every main-frame navigation and redirect in this tab; null removes it. */
       setGate(fn, expected) { if (expected && t.gate !== expected) return false; require('./safe-browsing').markAgent(W(), !!fn); t.gate = typeof fn === 'function' ? fn : null; },
       async navigate(input) {

@@ -125,6 +125,7 @@ contextBridge.exposeInMainWorld('dot', {
     open: id => call('downloads:open', { id }),
     reveal: id => call('downloads:reveal', { id })
   },
+  signin: { site: () => call('signin:site', {}), revoke: () => call('signin:revoke', {}) },
   blocker: { toggleSite: () => call('blocker:toggle-site', {}), status: () => call('blocker:status', {}) }, // status: pass D1 (25.8)
   spaces: {
     list: () => call('spaces:list', {}),

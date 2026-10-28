@@ -368,21 +368,25 @@ module.exports = async function pass4(h) {
   agent.setProvider({ name: 'fake', available: () => true, async complete(req) {
     sent.push(JSON.stringify(req));
     if (li === 1) await until(() => posts.length > p0, 3000); // a real model takes seconds; the form's own POST goes out meanwhile
-    return li++ === 0 ? { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'l1', name: 'login', input: { site: '127.0.0.1' } }] }
+    return li++ === 0 ? { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'l1', name: 'login', input: { site: new URL(BASE).host } }] }
       : li === 2 ? { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'l2', name: 'read_page', input: {} }] }
         : { stop_reason: 'end_turn', content: [{ type: 'text', text: 'signed in' }] };
   } });
   await S(`window.__lk = []; window.__unl = dot.on('agent:confirm', c => { if (c.settled || c.focus) return; __lk.push(c.action + ' ' + c.target); dot.agent.confirmReply(c.id, true); }); true`);
-  r = await S(`dot.agent.do('sign in to this site')`);
+  const signIn = S(`dot.agent.do('sign in to this site')`);
+  const needsOwner = await until(() => takeover.list(P0).find(t => t.why === 'verification'));
+  check('login without a grant waits for the owner first', !!needsOwner);
+  if (needsOwner) await takeover.handBack(P0, { taskId: needsOwner.id });
+  r = await signIn;
   await S(`__unl(); true`);
   const login = posts.slice(p0).find(p => p.url === '/login');
-  check('login(site) asks first, then Dot fills and submits the saved login', r.ok && JSON.stringify(await S('__lk')) === '["login 127.0.0.1"]'
+  check('login(site) asks first, then Dot fills and submits the saved login', r.ok && JSON.stringify(await S('__lk')) === JSON.stringify(['login ' + new URL(BASE).host])
     && !!login && login.body.includes('user=ann%40x.test') && login.body.includes('pass=' + encodeURIComponent(PW)), { r, asked: await S('__lk'), posts: posts.slice(p0) });
   check('the model hears "signed in as <user>" and never the password', /signed in as ann@x\.test/.test(sent[1] || '') && sent.length === 3
     && !sent.some(s => s.includes(PW)) && !(await S(`document.querySelector('#agentLog').textContent`)).includes(PW), sent[1] && sent[1].slice(-300));
   await S(`closePanel()`);
   await S(`dot.nav.go(${JSON.stringify(BASE + '/pay')})`); await loaded(L);
-  r = await M('autofill').login({ site: '127.0.0.1', page: tabs.pageFor(L) });
+  r = await M('autofill').login({ site: new URL(BASE).host, page: tabs.pageFor(L) });
   check('login(site) refuses a form with payment fields', r.ok === false && /payment/.test(r.message), r);
   tabs.close(L); await S(`dot.tabs.activate(${F})`);
   agent.setProvider(agent.providers.anthropic);

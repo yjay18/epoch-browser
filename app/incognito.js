@@ -14,7 +14,7 @@ const AI_CHANNELS = Object.freeze(['agent:', 'chat:', 'ghosts:', 'takeover:', 'w
  * looks:change is here, not with AI: its edit lands in the parent profile's saved look.
  */
 const OFF_CHANNELS = Object.freeze(['lab:', 'keys:set', 'keys:clear', 'keys:import', 'import:', 'profiles:create',
-  'profiles:update', 'profiles:delete', 'spaces:create', 'spaces:rename', 'vault:', 'mcp:', 'skills:approve',
+  'profiles:update', 'profiles:delete', 'spaces:create', 'spaces:rename', 'vault:', 'signin:', 'mcp:', 'skills:approve',
   'privacy:clear', 'history:delete', 'startpage:set', 'sources:set', 'plugins:load', 'plugins:reload', 'plugins:remove',
   'plugins:set', 'plugins:configure', 'plugins:patch', 'plugins:resolve', 'plugins:restore', 'plugins:undo',
   'plugins:restore-look', 'plugins:preview', 'plugins:preview-resolve', 'plugins:close-preview', 'plugins:review-skill',

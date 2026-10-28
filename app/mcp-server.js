@@ -323,6 +323,7 @@ async function runTool(conn, name, a, tk) {
   }
   const h = handleOf(conn, a.id);
   require('./agent').assertAgentSite(h.url(), conn.profile);
+  if (deps.autofill === require('./autofill')) await require('./trusted-signin').check({ page: h, tk, profile: conn.profile });
   if (name === 'ghost_navigate') return text(await go(h, a.url, conn.profile));
   if (name === 'ghost_read') { h.report('read_page'); return text(await h.read()); }
   // click/type run ghost.js's in-page code, which refuses payment buttons, password and payment fields
@@ -350,14 +351,16 @@ async function runTool(conn, name, a, tk) {
     let host = '';
     try { host = new URL(h.url()).host; } catch {}
     if (!host) return toolError('open the sign-in page first');
-    if (!conn.signIns.has(host)) { // one approval for the agent is not every saved login: each site is asked once per connection
+    const auto = await require('./trusted-signin').granted(conn.profile, h.url());
+    if (!auto && !conn.signIns.has(host) && deps.autofill === require('./autofill') && await require('./trusted-signin').ownerFirst(h, tk)) return text('the owner signed in on this page; carry on');
+    if (!auto && !conn.signIns.has(host)) { // one approval for the agent is not every saved login: each site is asked once per connection
       const c = await pc(conn.profile).prompt({ kind: 'mcp', origin: conn.name, text: `wants to sign in to ${short(host, 120)} with your saved login (it never sees the password). Allow?`,
         choices: [{ id: 'allow', label: 'allow sign-in' }, { id: 'deny', label: 'deny' }], safe: 'deny' }, { signal: conn.ctrl.signal, timeoutMs: APPROVAL_MS });
       if (c !== 'allow' || conn.closed) return toolError(`the owner did not allow signing in to ${short(host, 120)}`);
       conn.signIns.add(host);
     }
     h.report(`login · ${short(site, 120)}`);
-    const r = await deps.autofill.login({ site, page: h, username: short(a.username, 256) || undefined, profile: conn.profile }); // that profile's vault only
+    const r = await deps.autofill.login({ site, page: h, username: short(a.username, 256) || undefined, profile: conn.profile, requireGrant: auto }); // that profile's vault only
     // only the username ever leaves: the password stays in main (autofill fills it into the page itself)
     if (r && r.ok === true) return text(`signed in as ${short(r.username, 200)}`);
     return toolError(short(r && r.message || 'sign-in failed', 300));
@@ -750,6 +753,11 @@ async function e2e() {
       check('payment click refused', (await tool('ghost_click', { id, text: 'Buy now' })).isError && !/paid/.test(JSON.parse(body(await tool('ghost_read', { id }))).title));
       check('ghost_click clicks', !(await tool('ghost_click', { id, text: 'Delete account' })).isError && JSON.parse(body(await tool('ghost_read', { id }))).title === 'deleted');
       const lg = tool('login', { id });
+      // Phase C (48.1): with no grant the visible sign-in form goes to the owner first; Resume, then the once-per-site question
+      const Pl = require('./profiles').lastUsed();
+      let lv = null; for (let i = 0; i < 100 && !lv; i++) { lv = require('./takeover').list(Pl).find(t => t.ownerKind === 'mcp' && t.why === 'verification'); if (!lv) await new Promise(r => setTimeout(r, 100)); }
+      check('login without a grant hands the sign-in form to the owner first', !!lv && lv.needs === 'Needs you', lv);
+      if (lv) await require('./takeover').handBack(Pl, { taskId: lv.id });
       const la = await card();
       check('login asks the owner for that site first', la && la.kind === 'mcp' && /sign in to 127\.0\.0\.1/.test(la.text), la);
       await S(`window.dot.prompt.reply(${JSON.stringify(la && la.id)}, 'allow')`);

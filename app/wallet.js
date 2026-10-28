@@ -308,7 +308,10 @@ if (require.main === module) {
       const sealed = fs.readFileSync(file);
       assert.equal(fs.statSync(file).mode & 0o777, 0o600);
       assert.ok(!sealed.includes(NUM) && !sealed.includes('Ann Lee'), 'autofill.bin is encrypted');
-      assert.ok(!Buffer.from(sealed.toString().slice(4), 'base64').toString().includes('987'), 'no CVV inside either');
+      const storedCard = JSON.parse(Buffer.from(sealed.toString().slice(4), 'base64').toString()).cards[0];
+      const { id: storedId, at: storedAt, ...storedFields } = storedCard;
+      assert.equal(storedId, r.card.id); assert.ok(Number.isFinite(storedAt));
+      assert.deepEqual(storedFields, { number: NUM, expMonth: 4, expYear: 2030, name: 'Ann Lee', nickname: 'Work' }, 'only the allowed card fields are stored, never a CVV');
       const cid = r.card.id;
       // an edit without a number keeps it; a new number replaces it; the same number elsewhere is refused
       r = await call('wallet:save-card', { card: { id: cid, expMonth: 5, expYear: 2031, name: 'Ann B Lee', number: '' } });

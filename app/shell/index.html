@@ -116,6 +116,8 @@
       <button id="blocked" class="badge" aria-label="Site settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="shieldMenu" hidden><svg aria-hidden="true"><use href="#g-shield"/></svg><span id="blockedCount"></span></button>
       <!-- pass D1: the shield's menu, hanging from the box's right end; overlay -->
       <div id="shieldMenu" role="dialog" aria-label="Site settings" hidden>
+        <p id="shieldGrant" class="sm-n" hidden></p>
+        <button id="shieldRevoke" type="button" hidden>Revoke agent sign-in</button>
         <p id="shieldCount" class="sm-n"></p>
         <button id="shieldSite" type="button" role="menuitemcheckbox" aria-checked="false">Don't block on this site</button>
         <p id="shieldWhen" class="sm-when"></p>
