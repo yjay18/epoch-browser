@@ -10,7 +10,7 @@
 const MODE = document.body.dataset.mode === 'background' ? 'background' : 'transition';
 const N = 14;                               // longest name a sign shows; longer names are cut, no ellipsis
 const END = 2.8;                            // seconds: the whole flight, near sign or far
-const TW = [1.6, .95, 2.15, 1.8];           // seconds: the run down the street eases out by 1.6, the turn eases from .95 to 2.15, the push from 1.8 to the end
+const TW = [1.6, .95, 2.15, 1.8, 1, 1.95];  // seconds: the run down the street eases out by 1.6, the turn eases from .95 to 2.15, the push from 1.8 to the end; the pan from 1 to 1.95
 const RM = { down: .25, up: .5, out: [.8, 1], end: 1 }; // reduced motion, seconds: a fade to the shop with the name, then into the dashboard
 const PV = window.hkPreview || null;        // set only by preview.html (frozen time or live play outside Dot)
 const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches || !!(PV && PV.reduce);
@@ -40,22 +40,22 @@ const bez = (g, u) => { const w = 1 - u; return [0, 1, 2].map(k => w * w * w * g
 // the run down the street, the turn and the push. Speed dips as the camera squares up to the doors but never stops, the
 // turn and the push take the same time near or far, and the camera simply travels faster to a farther sign.
 function route(d) {
-  const s = d.side, z = d.z, K1 = [-s * 1.6, EYE, z + 9], K2 = [-s * .6, EYE, z], KE = [s * (XF + 1.6), EYE, z];
+  const s = d.side, z = d.z, K1 = [-s * 1.8, EYE, z + 8], K2 = [s * .2, EYE, z], KE = [s * (XF + 1.6), EYE, z];
   const by = (p, dz) => [p[0], p[1], p[2] + dz], thirds = (a, b) => [a, ...[1, 2].map(f => a.map((v, k) => lerp(v, b[k], f / 3))), b];
   const dive = g => [C0, [0, C0[1] + .1155 * g[2], .35 * g[2]], [g[0], g[1], .55 * g[2]], g]; // leaves the start view at its own angle, lands level
   const segs = [];
-  if (K1[2] > -46) segs.push(dive(K1)); // a near sign: straight down to it
-  else { const G = [0, 6.4, -36], G2 = [0, 6.4, Math.min(-36, K1[2] + 14)]; segs.push(dive(G)); if (G2[2] < -36.5) segs.push(thirds(G, G2)); segs.push([G2, by(G2, -5), by(K1, 5), K1]); }
+  if (K1[2] > -46) segs.push(dive(K1)); // a near sign: straight down to it; a farther one: a longer, flatter dive, the glide, then down
+  else { const G = [0, 6.4, -36 + .35 * (K1[2] + 46)], G2 = [0, 6.4, Math.min(G[2], K1[2] + 22)]; segs.push(dive(G)); if (G2[2] < G[2] - .5) segs.push(thirds(G, G2)); const h = (G2[2] - K1[2]) / 3; segs.push([G2, by(G2, -h), by(K1, h), K1]); }
   const nA = segs.length;
-  segs.push([K1, by(K1, -4.5), [K2[0] - s * 1.2, EYE, z], K2], thirds(K2, KE));
+  segs.push([K1, by(K1, -4), [K1[0], EYE, z], K2], thirds(K2, KE)); // a rounded corner: no sudden change of direction
   const tab = [[0, 0, 0]]; let L = 0, prev = C0, sA = 0, sB = 0;
   segs.forEach((g, i) => { for (let j = 1; j <= 96; j++) { const p = bez(g, j / 96); L += Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]); prev = p; tab.push([L, i, j / 96]); } if (i === nA - 1) sA = L; if (i === nA) sB = L; });
   const pos = q => { q = clamp(q, 0, L); let lo = 0, hi = tab.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (tab[m][0] < q) lo = m; else hi = m; }
     const a = tab[lo], b = tab[hi]; return bez(segs[b[1]], lerp(a[1] === b[1] ? a[2] : 0, b[2], (q - a[0]) / (b[0] - a[0] || 1))); };
-  const at = q => { const p = pos(q); // the crane levels off as it lands, looks up at the shop's sign through the turn, then straight through the door
-    return { pos: p, yaw: s * 90 * DEG * ease((q - sA + 10) / (sB - sA + 10)), pitch: (-10 + 9 * ease((C0[1] - p[1]) / (C0[1] - EYE)) + 7 * ease((q - sA) / (sB - sA))) * (1 - ease((q - sB) / (L - sB))) * DEG }; };
   const sig = t => sA * ease(t / TW[0]) + (sB - sA) * ease((t - TW[1]) / (TW[2] - TW[1])) + (L - sB) * ease((t - TW[3]) / (END - TW[3]));
   const tAt = q => { let a = 0, b = END; for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (sig(m) < q) a = m; else b = m; } return b; };
+  const at = (q, t = tAt(q)) => { const p = pos(q); // the crane levels off as it lands, pans to the shop over a fixed time, looks up at its sign, then straight through the door
+    return { pos: p, yaw: s * 90 * DEG * ease((t - TW[4]) / (TW[5] - TW[4])), pitch: (-10 + 9 * ease((C0[1] - p[1]) / (C0[1] - EYE)) + 7 * ease((q - sA) / (sB - sA))) * (1 - ease((q - sB) / (L - sB))) * DEG }; };
   const low = tab.find(e => pos(e[0])[1] < 6.2) || [sA]; // where the camera comes down within 1.5 m of a tram's roof
   return { side: s, z, L, sA, sB, sig, at, tAt, tTurn: tAt(sA), tLow: tAt(low[0]), zLow: pos(low[0])[2], shop: { pos: [-s * 1.4, EYE, z], yaw: s * 90 * DEG, pitch: 6 * DEG } };
 }
@@ -969,7 +969,7 @@ function flightFrame(t) {
   const q = r.sig(t); // metres along the path at t seconds
   api.setDoor(ease((q - r.sB + 3) / 5.5)); // the doors part as the camera comes round to face them
   if (q > r.L - 1.1) api.marks.inside = true; // past the door's frame
-  return { cam: TR.cam = r.at(q), clock: TR.clock0 + t, clock0: TR.clock0, t, route: r, ignite: ease((q - r.sA + 8) / (r.sB - r.sA + 6)), fade: TR.fromHome ? 1 : clamp(t / .3),
+  return { cam: TR.cam = r.at(q, t), clock: TR.clock0 + t, clock0: TR.clock0, t, route: r, ignite: ease((q - r.sA + 8) / (r.sB - r.sA + 6)), fade: TR.fromHome ? 1 : clamp(t / .3),
     lift: ease((q - r.L + 2.6) / 2.6), opacity: 1 - ease((t - END + .2) / .2),
     gains: TR.dest ? { [TR.dest]: 1 + .6 * sstep(t / .35) * (1 - sstep((q / r.sA - .7) / .3)) } : {} }; // the destination's sign lights up as the camera sets off
 }

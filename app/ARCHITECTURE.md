@@ -5746,9 +5746,12 @@ This overrides sections 24, 44 and 46 where they differ.
   order, so the position of `to` in `dashboards` is the clicked sign's slot, and the slot gives the side and depth.
   A click, a `/` command and the bar all resolve the same way; no host or bridge change was needed.
 - **The path.** One path per door, built from Bézier pieces with matching tangents and walked by arc length, so speed
-  never jumps: a dive from the start view, a glide at 5.2 m over the tram roofs for a sign beyond z −46, down to eye
+  never jumps: a dive from the start view, a glide 6.4 m up over the tram roofs for a sign beyond z −46, down to eye
   level on the far lane, a curve to face the shop square on (yaw leads the path) and straight through the doorway.
   Paths reach only as far as their sign, so a near sign shows only itself and a far one passes the nearer ones.
+- **Traffic.** The tram and taxi zones that keep vehicles out of the lens and out of the view of the shop follow the
+  chosen path (the track it lands on, the lanes it crosses) and allow for the vehicles' length; a vehicle short of its
+  zone brakes at no more than 12 m/s².
 - **Timing.** The flight lasts `END = 2.8` s in real seconds (no `PACE`), whichever sign: three overlapping smootherstep
   eases map time to distance (`TW`): the run down the street by 1.6 s, the turn from 0.95 to 2.15 s, the push from
   1.8 s to the end. Velocity is continuous and never zero mid-flight; the turn and the push take the same time near or
