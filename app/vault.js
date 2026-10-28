@@ -199,7 +199,7 @@ const status = () => legacy().status();         // deprecated (pass 4.5)
 /** deprecated (pass 4.5): plain-Node callers read <d>/vault.bin as the loose vault. */
 async function load(d) { const P = profiles.fallback(); if (P) return legacy().reload(); loose = create({ userData: d || null }); await loose.ready; }
 
-/** Touch ID before a reveal. Tests never show the real sheet: they deny unless e2e injects a fake via _setTouchId. */
+/** Touch ID before a reveal (and before each card fill, owner-fill.js). Tests never show the real sheet: they deny unless e2e injects a fake via _setTouchId. */
 async function confirmOwner(reason) {
   if (touchId) return !!(await touchId(reason));
   if (isTest) return false;
@@ -249,7 +249,7 @@ function register(ctx) {
   }, 'settings');
 }
 
-module.exports = { of, create, siteKeyOf, publicView, isCard, register, _setTouchId,
+module.exports = { of, create, siteKeyOf, publicView, isCard, confirmOwner, register, _setTouchId,
   load, status, listFor, save, saveMany, remove, secret }; // the last seven (and `ready`): deprecated (pass 4.5)
 // deprecated (pass 4.5): the fallback profile's `ready`; assignable, so old tests that stub it keep working
 Object.defineProperty(module.exports, 'ready', { configurable: true, enumerable: true,

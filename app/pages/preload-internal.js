@@ -123,6 +123,13 @@ if (page) {
       delete: id => call('vault:delete', { id }),
       reveal: id => call('vault:reveal', { id })
     },
+    // Addresses and cards (42): a card comes back as its last 4 digits and expiry only; a number goes in, never out
+    wallet: {
+      list: () => call('wallet:list', {}),
+      saveAddress: address => call('wallet:save-address', { address: plain(address) }),
+      saveCard: card => call('wallet:save-card', { card: plain(card) }),
+      delete: id => call('wallet:delete', { id })
+    },
     mcp: {
       list: () => call('mcp:list', {}),
       revoke: id => call('mcp:revoke', { id })

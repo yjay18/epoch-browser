@@ -14,8 +14,10 @@ const profiles = require('./profiles');
 // per-tab random event carrying a detached element, and the WORLD listener writes the capture onto it. The page could
 // see that answer, but it is the page's own form it already holds; nothing reaches a model or another origin.
 // Payment forms are ignored (never offer to save, never fill). These regexes classify field names/labels/autocomplete.
+// The same hook also captures a submitted address or card for the owner's own autofill (owner-fill.js 'capture', ARCHITECTURE.md
+// 42): window.__dotLastForm, taken with the login capture and offered by wallet.offerSave. Never the CVV.
 const WORLD = 1003;
-const PAYMENT = /card.?(num|no)|credit.?card|cvv|cvc|csc|\bexp(iry|iration)?\b|iban|routing|account.?number|\bcc-|cardholder|name.?on.?card/i;
+const PAYMENT = /card.?(num|no)|credit.?card|cvv|cvc|csc|\bexp(iry|iration)?\b|iban|routing|account.?number|\bcc-|card.?holder|name.?on.?card|valid.?thru|mm ?\/ ?yy|(^|[^a-z])cc.?(num|name|exp|month|year)|\bpan\b|exp(iry|iration)?.?(date|month|year)/i;
 const USERNAME = /user|email|login|account|phone/i;
 const STEP_WAIT_MS = 10000; // a two-step sign-in: how long to wait for the password page after the username page
 const ANSWER_MS = 15000;    // after a sign-in submit: how long to wait for the site's answer before offering to save
@@ -34,7 +36,7 @@ function isLoginForm({ hasPassword, fieldNames = [] } = {}) {
 // ---------------------------------------------------------------------------------------------
 // In-page code, sent as source text into an isolated world. Self-contained; returns JSON-safe values; NEVER returns a
 // field value except the 'take' capture (to main only, from WORLD). Values for 'fill' arrive as arguments, once.
-function inPage(op, a) {
+function inPage(op, a, fill, kind) {
   const PAY = new RegExp(a.pay, 'i'), USER = new RegExp(a.user, 'i');
   const clean = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   const names = el => [el.name, el.id, el.getAttribute('autocomplete'), el.getAttribute('placeholder'), el.getAttribute('aria-label'),
@@ -52,17 +54,17 @@ function inPage(op, a) {
     return strong[strong.length - 1] || (pw ? c[c.length - 1] : null) || null;
   };
 
-  const takeIt = () => {
-    const c = window.__dotLastSubmit || null;
-    window.__dotLastSubmit = null;
-    return c && Date.now() - c.at < 120000 ? c : null;
+  const takeIt = () => { // { login, form }: each null when there is none or it is over 2 minutes old
+    const fresh = c => (c && Date.now() - c.at < 120000 ? c : null), out = { login: fresh(window.__dotLastSubmit), form: fresh(window.__dotLastForm) };
+    window.__dotLastSubmit = window.__dotLastForm = null;
+    return out;
   };
   if (op === 'hook') { // the save-offer capture, once per document
     if (window.__dotHooked) return true;
     window.__dotHooked = true;
     document.addEventListener(a.nonce, e => { // main's bridge, at navigation start
       const c = takeIt();
-      if (c && e.relatedTarget && e.relatedTarget.setAttribute) e.relatedTarget.setAttribute('data-v', JSON.stringify(c));
+      if ((c.login || c.form) && e.relatedTarget && e.relatedTarget.setAttribute) e.relatedTarget.setAttribute('data-v', JSON.stringify(c));
     }, true);
     window.addEventListener('submit', e => {
       const form = e.target;
@@ -73,6 +75,10 @@ function inPage(op, a) {
       const u = userOf(form, pw, true);
       window.__dotLastSubmit = { origin: location.origin, username: u ? u.value.trim() : '', password: pw.value, at: Date.now(),
         fieldNames: inputs(form).filter(el => el.type !== 'hidden').flatMap(names).slice(0, 80) };
+    }, true);
+    window.addEventListener('submit', e => { // an address or card for the owner's autofill: this world only, never the CVV
+      if (!(e.target instanceof HTMLFormElement) || typeof fill !== 'function') return;
+      try { const got = fill('capture', { form: e.target }, kind); if (got && (got.address || got.card)) window.__dotLastForm = { origin: location.origin, at: Date.now(), ...got }; } catch {}
     }, true);
     return true;
   }
@@ -110,7 +116,7 @@ function inPage(op, a) {
   return { ok: false, error: 'unknown op' };
 }
 const PAGE_SRC = String(inPage);
-const src = (op, a = {}) => `(${PAGE_SRC})(${JSON.stringify(op)},${JSON.stringify({ pay: PAYMENT.source, user: USERNAME.source, ...a })})`;
+const src = (op, a = {}) => `(${PAGE_SRC})(${JSON.stringify(op)},${JSON.stringify({ pay: PAYMENT.source, user: USERNAME.source, ...a })}${op === 'hook' ? ',' + require('./owner-fill').PAGE_ARGS : ''})`;
 
 // P's own stores and window (the shims answer with the module itself); without a profile, the deprecated module-level ones
 const ofP = (mod, P) => { const m = require(mod); return P && typeof m.of === 'function' ? m.of(P) : m; };
@@ -131,7 +137,7 @@ function onNavigated(tabId, url, P = profiles.fallback()) {
   if (P && P.incognito) return; // pass D1 (25.4): an incognito window never captures a sign-in or offers to save it
   const tabs = tabsOf(P);
   const wc = tabs && tabs.wcOf(tabId);
-  if (!wc || !tabs.pageFor(tabId) || !/^https?:/i.test(String(url)) || !enabled(P)) return; // web tabs only, never internal pages
+  if (!wc || !tabs.pageFor(tabId) || !/^https?:/i.test(String(url))) return; // web tabs only, never internal pages
   if (!nonces.has(wc)) {
     nonces.set(wc, 'dot-' + require('node:crypto').randomBytes(12).toString('hex'));
     wc.on('did-start-navigation', (d, _u, inPlace, isMain) => { // Electron 45: details object; older: positional args
@@ -146,21 +152,28 @@ function onNavigated(tabId, url, P = profiles.fallback()) {
 }
 
 function hook(wc, P) {
-  if (wc.isDestroyed() || !/^https?:/i.test(wc.getURL()) || !enabled(P)) return;
+  if (wc.isDestroyed() || !/^https?:/i.test(wc.getURL())) return;
   wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: src('hook', { nonce: nonces.get(wc) }) }]).catch(() => {});
 }
 
-/** Read (and clear) a submitted login from the page, then offer to save it. early: at navigation start (the bridge). */
+/** Read (and clear) a submitted login, address or card from the page, then offer to save it. early: at navigation start (the bridge). */
 async function take(tabId, wc, early, P) {
-  if (wc.isDestroyed() || offering.has(tabId) || !enabled(P)) return;
-  let c, timer;
+  if (wc.isDestroyed() || offering.has(tabId)) return;
+  const at = wc.getURL(); // still the submitting document's address at navigation start
+  let r, timer;
   try {
     if (early) { // a frame torn down mid-call may never answer: give up after 2 s
       const s = await Promise.race([wc.mainFrame.executeJavaScript(bridge(nonces.get(wc))), new Promise(r => { timer = setTimeout(r, 2000, null); })]);
-      c = typeof s === 'string' && s.length < 64 * 1024 ? JSON.parse(s) : null;
-    } else c = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: src('take') }]);
+      r = typeof s === 'string' && s.length < 64 * 1024 ? JSON.parse(s) : null;
+    } else r = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: src('take') }]);
   } catch { return; } finally { clearTimeout(timer); }
-  if (!c || typeof c !== 'object' || typeof c.origin !== 'string' || !/^https?:\/\//i.test(c.origin)) return;
+  if (!r || typeof r !== 'object') return;
+  const f = r.form;
+  let same = false;
+  try { same = !!f && typeof f.origin === 'string' && new URL(at).origin === f.origin; } catch {}
+  if (same) require('./wallet').offerSave({ tabId, form: f, profile: P }).catch(() => {});
+  const c = r.login;
+  if (!enabled(P) || !c || typeof c !== 'object' || typeof c.origin !== 'string' || !/^https?:\/\//i.test(c.origin)) return;
   if (typeof c.password !== 'string' || !c.password || c.password.length > 1024 || typeof c.username !== 'string') return;
   const fieldNames = Array.isArray(c.fieldNames) ? c.fieldNames.filter(n => typeof n === 'string').slice(0, 80) : [];
   if (!isLoginForm({ hasPassword: true, fieldNames })) return;
@@ -296,7 +309,7 @@ function isSensitiveField(f) {
   const names = Array.isArray(f && f.names) ? f.names.map(clean) : [];
   if (type === 'password' || type === 'hidden') return true;
   if (ac.some(t => t.startsWith('cc-') || t === 'current-password' || t === 'new-password' || t === 'one-time-code')) return true;
-  const SECRET = /pass(word|wd|code|phrase)|\bpin\b|card.?(num|no)|credit.?card|cvv|cvc|csc|\bexp(iry|iration)?\b|iban|routing|account.?number|cardholder|name.?on.?card|\bssn\b|social.?security|\botp\b|one.?time|verification.?code|security.?code|\b2fa\b|\bmfa\b|\btan\b/;
+  const SECRET = /pass(word|wd|code|phrase)|\bpin\b|card.?(num|no)|credit.?card|cvv|cvc|csc|cvn|\bexp(iry|iration)?\b|iban|routing|account.?number|card.?holder|name.?on.?card|valid.?thru|mm ?\/ ?yy|(^|[^a-z])cc.?(num|name|exp|month|year)|\bpan\b|exp(iry|iration)?.?(date|month|year)|\bssn\b|social.?security|\botp\b|one.?time|verification.?code|security.?code|\b2fa\b|\bmfa\b|\btan\b/;
   return names.some(n => SECRET.test(n));
 }
 
@@ -315,6 +328,10 @@ if (require.main === module) {
   assert.ok(!isLoginForm({ hasPassword: true, fieldNames: ['username', 'cc-csc'] }));
   assert.ok(PAYMENT.test('cc-number') && PAYMENT.test('card number') && PAYMENT.test('Name on card') && !PAYMENT.test('access-token'));
   assert.ok(!PAYMENT.test('username') && !PAYMENT.test('current-password') && !PAYMENT.test('email'));
+  assert.ok(PAYMENT.test('Card holder') && PAYMENT.test('MM / YY') && isSensitiveField({ type: 'text', names: ['Valid thru'] }) && isSensitiveField({ names: ['CVN'] }));
+  // the hook also carries the owner's address and card capture (owner-fill.js), in this same world
+  new Function(src('hook', { nonce: 'n' }));
+  assert.ok(src('hook', { nonce: 'n' }).includes('function fillPage(') && !src('take').includes('function fillPage('));
 
   const PW = 'pa55-w0rd-secret';
   const vault = require('./vault');

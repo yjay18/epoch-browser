@@ -48,6 +48,8 @@ const tabGroups = require('./tab-groups'), tabActions = require('./tab-actions')
 const streaming = require('./streaming');
 // Chrome extensions (ARCHITECTURE.md 31): per profile, in its space sessions; the bar's action buttons and the store's Add to Dot
 const extensions = require('./extensions');
+// pass D3 (ARCHITECTURE.md 42): the owner's saved addresses and cards, and the suggestion list that fills them
+const wallet = require('./wallet'), ownerFill = require('./owner-fill');
 require('electron').protocol.registerSchemesAsPrivileged([{ scheme:'dot-lab', privileges:{standard:true,secure:true,supportFetchAPI:true} }, { scheme: 'dot-plugin', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
 const BAR_H = 89;                // row 1 (40) + row 2 (48) + hairline (1); must equal --bar-h in shell/shell.css
@@ -239,6 +241,7 @@ function createWindow(P, { fill, body } = {}) {
     onChange: s => { send(W, 'tabs:update', s); saveSoon(W); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); },
     onActive: id => {
       send(W, 'tab:active', { id });
+      ownerFill.close(win); // 42: the suggestion list belongs to the tab that was showing
       try { pip.arrive(P, id); } catch {} // pass D1: back on a tab whose video popped out by itself
       try { extensions.activated(P, m, id); } catch {} // 31: chrome.tabs.onActivated and the bar's badges
       setImmediate(() => { if (alive(W)) { dashboards.syncBackground(P); pluginHost.refresh(P); ghost.paint(); } }); // a start page that was hidden or shown hears it; ghosts paint only under their panel
@@ -259,7 +262,8 @@ function createWindow(P, { fill, body } = {}) {
     onFullscreenEnd: () => endPageFs(W),
     // autofill watches for sign-in forms; takeover's See mode records navigations and re-injects its recorder (17.6.6)
     onNavigated: (id, url) => { navExtras.onNavigated(id, url, P); autofill.onNavigated(id, url, P); takeover.onNavigated(id, url, P); },
-    onInput: (id, i) => takeover.onOwnerInput(id, i, P), // only native clicks/keys in the task's visible page pause it
+    // only native clicks/keys in the task's visible page pause it; the same input opens the owner's autofill list (42)
+    onInput: (id, i) => { takeover.onOwnerInput(id, i, P); ownerFill.onInput(id, i, { P, tabs: m, win, prefs: OFFSCREEN }); },
     onHomeReady: id => startPage.apply(P, id),
     onSpaceChange: (from, to) => pluginHost.startTransition(P, from, to),
     onDashboard: (from, to) => pluginHost.startTransition(P, from, to), // 17.8.3: the profile's start-page prefs on every home load
@@ -1070,7 +1074,7 @@ app.whenReady().then(async () => {
   for (const m of [spaces, permissions, downloads, safeBrowsing, blocker, history, navExtras, privacy, agent, settings,
     providers, usage, chatStore, ghost, vault, autofill, onepassword, bookmarks, agentsRegistry, importers, mcpServer,
     takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info'),
-    incognito, pip, split, print, tabGroups, tabActions, streaming, extensions]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
+    incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
   app.on('second-instance', (_e, argv, cwd) => {

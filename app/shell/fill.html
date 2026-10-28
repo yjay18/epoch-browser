@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- The owner's autofill list (ARCHITECTURE.md 42): a trusted view main shows under a web page's field. Keep this CSP. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'none'; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Autofill</title>
+<link rel="stylesheet" href="../pages/fonts.css">
+<link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="fill.css">
+</head>
+<body>
+<ul id="list" class="card fill" role="listbox" aria-label="Saved entries"></ul>
+<script src="fill.js"></script>
+</body>
+</html>

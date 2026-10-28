@@ -342,8 +342,43 @@
     </div>
   </section>
 
+  <section id="s-wallet" aria-labelledby="h-wallet">
+    <h2 id="h-wallet"><span class="n">16</span>Payment methods and addresses</h2>
+    <div class="body">
+      <h3>Cards</h3>
+      <ul id="cards" class="rows"></ul>
+      <p id="noCards" class="empty" hidden>None yet</p>
+      <div class="actions"><button id="addCard" class="btn" type="button">Add card</button></div>
+      <form id="cardForm" class="grid wallet" hidden>
+        <label class="k" for="cNumber">Number</label><input id="cNumber" class="field mono" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="23">
+        <label class="k" for="cMonth">Expires</label><span class="inline exp"><select id="cMonth" class="field mono" aria-label="Month"></select><select id="cYear" class="field mono" aria-label="Year"></select></span>
+        <label class="k" for="cName">Name on card</label><input id="cName" class="field" autocomplete="off" maxlength="200">
+        <label class="k" for="cNick">Nickname</label><input id="cNick" class="field" autocomplete="off" maxlength="60">
+        <span></span><span class="actions"><button class="btn lead" type="submit">Save</button><button id="cardCancel" class="btn quiet" type="button">Cancel</button></span>
+      </form>
+      <h3>Addresses</h3>
+      <ul id="addresses" class="rows"></ul>
+      <p id="noAddresses" class="empty" hidden>None yet</p>
+      <div class="actions"><button id="addAddress" class="btn" type="button">Add address</button></div>
+      <form id="addressForm" class="grid wallet" hidden>
+        <label class="k" for="aLabel">Label</label><input id="aLabel" class="field" autocomplete="off" maxlength="200">
+        <label class="k" for="aName">Name</label><input id="aName" class="field" autocomplete="off" maxlength="200">
+        <label class="k" for="aOrg">Organisation</label><input id="aOrg" class="field" autocomplete="off" maxlength="200">
+        <label class="k" for="aStreet">Street</label><textarea id="aStreet" class="field" rows="3" autocomplete="off"></textarea>
+        <label class="k" for="aCity">City</label><input id="aCity" class="field" autocomplete="off" maxlength="200">
+        <label class="k" for="aRegion">Region</label><input id="aRegion" class="field" autocomplete="off" maxlength="200">
+        <label class="k" for="aPostcode">Postcode</label><input id="aPostcode" class="field" autocomplete="off" maxlength="200">
+        <label class="k" for="aCountry">Country</label><input id="aCountry" class="field" autocomplete="off" maxlength="200">
+        <label class="k" for="aPhone">Phone</label><input id="aPhone" class="field" type="tel" autocomplete="off" maxlength="200">
+        <label class="k" for="aEmail">Email</label><input id="aEmail" class="field" type="email" autocomplete="off" maxlength="200">
+        <span></span><span class="actions"><button class="btn lead" type="submit">Save</button><button id="addressCancel" class="btn quiet" type="button">Cancel</button></span>
+      </form>
+      <p class="status" id="st-wallet" aria-live="polite"></p>
+    </div>
+  </section>
+
   <section id="s-import" aria-labelledby="h-import">
-    <h2 id="h-import"><span class="n">16</span>Bookmarks &amp; import</h2>
+    <h2 id="h-import"><span class="n">17</span>Bookmarks &amp; import</h2>
     <div class="body">
       <label class="switch-row">
         <span><span class="label">Show bookmarks bar</span></span>
@@ -356,7 +391,7 @@
   </section>
 
   <section id="s-agents" aria-labelledby="h-agents">
-    <h2 id="h-agents"><span class="n">17</span>Outside agents</h2>
+    <h2 id="h-agents"><span class="n">18</span>Outside agents</h2>
     <div class="body">
       <ul id="agents" class="rows"></ul>
       <p id="noAgents" class="empty" hidden>No approved agents</p>
@@ -367,7 +402,7 @@
   </section>
 
   <section id="s-privacy" aria-labelledby="h-privacy">
-    <h2 id="h-privacy"><span class="n">18</span>Privacy</h2>
+    <h2 id="h-privacy"><span class="n">19</span>Privacy</h2>
     <div class="body">
       <label class="switch-row"><span>Safe Browsing</span><input id="safeOn" type="checkbox" role="switch" class="switch"></label>
       <ul id="safeLists" class="rows"></ul>
@@ -376,7 +411,7 @@
   </section>
 
   <section id="s-clear" aria-labelledby="h-clear">
-    <h2 id="h-clear"><span class="n">19</span>Clear browsing data</h2>
+    <h2 id="h-clear"><span class="n">20</span>Clear browsing data</h2>
     <div class="body">
       <div class="checks">
         <label><input type="checkbox" id="cHistory" checked><span>History</span></label>
@@ -397,7 +432,7 @@
   </section>
 
   <section id="s-widgets" aria-labelledby="h-widgets">
-    <h2 id="h-widgets"><span class="n">20</span>Dashboards &amp; widgets</h2>
+    <h2 id="h-widgets"><span class="n">21</span>Dashboards &amp; widgets</h2>
     <div class="body">
       <div id="widgetDefaults" class="widget-defaults"></div>
       <p id="widgetStatus" class="note" role="status"></p>
@@ -405,9 +440,9 @@
     </div>
   </section>
 
-<section id="s-skills" aria-labelledby="h-skills"><h2 id="h-skills"><span class="n">21</span>Skills</h2><div class="body"><div id="skillList"></div><p id="skillStatus" class="status" role="status"></p></div></section>
+<section id="s-skills" aria-labelledby="h-skills"><h2 id="h-skills"><span class="n">22</span>Skills</h2><div class="body"><div id="skillList"></div><p id="skillStatus" class="status" role="status"></p></div></section>
   <section id="s-extensions" aria-labelledby="h-extensions">
-    <h2 id="h-extensions"><span class="n">22</span>Extensions</h2>
+    <h2 id="h-extensions"><span class="n">23</span>Extensions</h2>
     <div class="body">
       <ul id="extList" class="rows" aria-label="Extensions"></ul>
       <p id="noExts" class="empty" hidden>No extensions</p>
@@ -416,7 +451,7 @@
     </div>
   </section>
   <section id="s-about" aria-labelledby="h-about">
-    <h2 id="h-about"><span class="n">23</span>About</h2>
+    <h2 id="h-about"><span class="n">24</span>About</h2>
     <div class="body">
       <dl id="about" class="about mono"></dl>
     </div>

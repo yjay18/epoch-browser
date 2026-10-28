@@ -1436,6 +1436,8 @@ bar** (a setting), `/bookmarks`, **⌘D** to bookmark, and bookmark results in t
 
 ### 16.6 VAULT builder: login vault + autofill + 1Password
 
+The owner's own autofill of addresses and payment cards (not logins) is section 42.
+
 **vault.js** (new; Dot's own encrypted login store, `safeStorage`, `<userData>/vault.bin`):
 
 ```js
@@ -5516,3 +5518,125 @@ and never click Add to Chrome. A ghost tab's agent goes the same way (the store 
   all", no sign-in): the live uBlock Origin Lite page's Add to Chrome is disabled without the shim and enabled with it,
   and a real click sends `install` with the page's id. A real install from the live page through the card was not run.
 
+## 42. Owner autofill: addresses and cards
+
+Pass D3. The owner (never an agent) fills saved addresses and payment cards into web forms, and Dot offers to save new
+ones after a submit. Owner: VAULT (`wallet.js`, `owner-fill.js`, `shell/fill.*`, `shell/preload-fill.js`, the capture in
+`autofill.js`, Settings' "Payment methods and addresses", `test/e2eD3.js`).
+
+### 42.1 Store (`wallet.js`)
+
+- One safeStorage-encrypted file per base profile, `<profile>/autofill.bin` (`{v:1, addresses, cards}`), written with
+  `store.writePrivate` and read with `readSealed`, the same locked/reset rules as `vault.bin` (a Keychain "Deny" keeps the
+  file and refuses writes until it unlocks; a damaged file goes to `.bad`). `profiles.scoped(…, {incognito:'base'})`:
+  an incognito window reads its parent's entries. The last delete removes the file. At most 500 of each.
+- Address: `label, name, organisation, street (1-3 lines), city, region, postcode, country, phone, email`. Card:
+  `name, number, expMonth, expYear, nickname`. **No CVV/CVC is ever stored**: `cleanCard` keeps only those fields.
+  Numbers must pass Luhn (`vault.isCard`); an expiry is required; an address never holds a card number.
+- `publicCard` is the only card shape that leaves main: `id, name, nickname, last4, expMonth, expYear, at`.
+  `cardSecret(id)` (with the number) goes to `owner-fill.pick` only, after Touch ID.
+- Settings channels (settings page only, the sender's profile): `wallet:list` → `{addresses, cards(public)}`,
+  `wallet:save-address {address}`, `wallet:save-card {card}` (an edit with an empty number keeps the saved number; a typed
+  one replaces it; the answer is `publicCard`), `wallet:delete {id}`. All four are in incognito's `OFF_CHANNELS`.
+
+### 42.2 The suggestion list and fill (`owner-fill.js`)
+
+- **Opening.** Only tabs' native `input-event` (main.js `onInput`, visible tabs only) opens it: a left mouse-up whose
+  point lies inside the field that now has focus, or ArrowDown in a focused field. A page focusing or clicking a field by
+  script, dispatching mouse events, or holding focus while the owner clicks elsewhere opens nothing.
+- **Finding the field.** `locate` asks the top frame (isolated world 1003) for `document.activeElement`; when it is an
+  `<iframe>`, its index in `window.frames` is the child's index in `WebFrameMain.frames`, and the child frame is asked in
+  its own main world (`frame.executeJavaScript`; Electron has no isolated world for a child frame), adding up the frame
+  offsets for the list's position. Up to 6 levels.
+- **Classification (`fieldKind`, self-contained, sent into pages).** The field's own `autocomplete` token first
+  (section/shipping/billing prefixes allowed; `tel-*` → `tel`; `username`, passwords and one-time codes → none), then
+  name/label/placeholder/aria heuristics. Password, hidden, search and similar types never match. `cc-csc` is recognised
+  only so it is skipped: it is never filled and never captured.
+- **The list.** One trusted `WebContentsView` per window (`shell/fill.html`, CSP like the bar, its own preload with one
+  call `fill:pick {i}` and one event `fill:show {items:[{title,sub}], sel}`), placed under the field (above it when there
+  is no room) in window pixels, page zoom included. Addresses show label (or name) and street, city, postcode; cards show
+  the nickname and `•••• 4242 · 04/30` only. `fill:pick` answers only that view's main frame, and
+  ignores a click in the list's first 500 ms on screen (as Chrome), so a page cannot lure a quick second click onto it.
+- **Keys and closing.** While it is open, the tab's `before-input-event` takes ArrowUp/ArrowDown (move), Enter (pick the
+  selected entry) and Escape (close) away from the page; any other key closes it and goes to the page. A mouse-down,
+  wheel or context menu in the tab, a main-frame navigation, the tab going, another tab becoming active, the window
+  resizing, or focus leaving both the page and the list closes it.
+- **Fill.** A pick re-checks the frame (same document URL, not destroyed) and the page re-checks that the same field
+  still has focus. It fills the field's section: same form (or document), same autocomplete section, same kind (an
+  address pick never fills `cc-*`, a card pick only `cc-*`), and the run of fields around the focused one in which no
+  token repeats (as Chrome splits shipping from billing). Only visible, enabled, writable fields; other text fields the
+  owner already filled are left alone; selects match by value or text (months and years by number, countries by code or
+  English name). Values go in with the native value setter plus `input` and `change` events, so React and Vue forms see
+  them. Expiry follows the field (`MM/YY`, `MM / YY`, `MM/YYYY`, two-digit years by `maxlength` or placeholder).
+- **Cards.** Shown and filled only when the top page and the field's frame are https (or loopback). Every card fill asks
+  Touch ID first (`vault.confirmOwner`, "fill the card ending 4242 on <frame host>"; tests use `vault._setTouchId`); a
+  denial fills nothing. Without Touch ID on the Mac a card is never filled (as the vault's reveal) and a card says so.
+- **Values reach only the frame that owns the focused field**: the top frame through world 1003, a child frame through
+  `WebFrameMain.executeJavaScript` on that frame alone. Address fills work on http pages too.
+
+### 42.3 Save offer
+
+- `autofill.js`'s hook (world 1003, every web tab of a saved profile; no longer tied to the login switch, whose half
+  still checks it) adds a second submit listener: `owner-fill`'s `capture` reads the submitted form's first address run
+  and first card run (never `cc-csc`) into `window.__dotLastForm`. It is taken with the login capture, at navigation
+  start through the same per-tab bridge or in-page on a single-page app, and only when its origin is the submitting
+  document's own. Agents (world 1001) and the page's main world cannot read `__dotLastForm`; at navigation start the
+  answer passes through the bridge's detached element in the page's main world, as the login capture's does (it is the
+  page's own form, which that page already holds).
+- `wallet.offerSave` offers through the shared prompt card (`kind:'autofill'`, tagged "Autofill" by the bar): a new card
+  first ("Save card ending 4242?"), then a new address ("Save this address?"), choices Save / Not now, safe Not now. Never
+  in incognito (its tabs are never hooked, and offerSave refuses an incognito profile), never for one already saved (same
+  number; same first street line and postcode), never a card from a page that is not https or loopback, never an
+  address without a street. One offer at a time per tab.
+
+### 42.4 Settings
+
+Section 16, "Payment methods and addresses", right after Passwords (later sections renumbered; safe-browsing's self-check
+counts 24). Cards (nickname, `•••• last4 · MM/YY`, Edit, Delete) and addresses (label or name, street, Edit, Delete),
+each with an Add button and an inline form. Editing a card shows `•••• 4242 · type to replace` as the number's
+placeholder; the number field is cleared after every save, cancel or hide. The renderer never receives a full number.
+
+### 42.5 Trust model
+
+- The page is untrusted. It cannot open the list (native input only, click inside the focused field), read it (another
+  view), move its selection or pick (keys are taken in main; `fill:pick` answers only the list's view), or learn a card
+  before the owner picks it and Touch ID confirms. A child frame runs Dot's probe and fill in its own main world, so that
+  frame's scripts could lie about its own field or see the fill; they can only ever affect that frame, which receives the
+  card only after the owner's pick and Touch ID naming its host.
+- **Agents never touch cards, and in this round not addresses either.** No AI, agent, MCP, plugin, chat, ghost, lab or
+  takeover module requires `wallet.js` or `owner-fill.js` (`node wallet.js` checks the sources); no skill, tool or MCP
+  method lists, reads or fills saved entries. The agent's field classifier (`agent.js` SECRET), `autofill.PAYMENT`,
+  takeover's `PAYMENT_SRC` and `isSensitiveField` now also cover card holder, `valid thru`, `MM / YY`, CVN, and every name
+  `fieldKind` fills as a card (`ccnum`, `cc_exp`, `pan`, `exp_month`; `node owner-fill.js` checks it) (and the agent
+  also refuses "security code" and expiry fields), so an agent cannot type into any card field and See-mode keeps masking them.
+
+### 42.6 Known limits
+
+- A card split across several payment iframes (Stripe Elements' number, expiry and CVC each in their own frame) fills
+  only the frame the owner clicked; the owner clicks each one (Touch ID each time). Values never cross frames.
+- Save offers come only from a real `<form>` submit in the top frame: forms inside iframes (hosted payment fields),
+  forms without a `<form>` element and submits that neither navigate nor change the URL are not offered.
+- A closed shadow root hides its fields from the probe; open shadow roots are not searched either.
+- The list does not filter as the owner types (typing closes it) and does not follow a page that scrolls by script.
+- Country selects match ISO codes and English names only; region selects match the saved text or value exactly.
+- In a hidden test window a sent click does not move focus, so e2e focuses the field from the page and then sends a
+  real press and release; a click that moves focus by itself, in a visible window with a real Touch ID sheet, is not
+  covered by the automated tests.
+
+### 42.7 Tests
+
+- `shot.js` adds `88-fill-card` and `89-fill-address`: the list under a checkout's card number and address field (94 PNGs).
+
+- `node wallet.js` (in `npm run check`): Luhn and expiry, no CVV kept, no card numbers in addresses, the encrypted
+  owner-only file, settings-only channels, last-4-only answers, edit keeps or replaces the number, duplicates, offers
+  (card then address, already saved, http, incognito, Not now), incognito reading the parent's, two profiles, Keychain
+  Deny, the source scan that keeps agent modules away from the store.
+- `node owner-fill.js`: the classifier (tokens and heuristics, negatives), fill values (no CVV), list rows (no number),
+  placement and zoom, page source parses. `node autofill.js`: the wider payment names and the hook carrying the capture.
+- `test/e2eD3.js` (wired in `e2e.js` after the store checks; fixture pages on 127.0.0.1, a cross-origin card frame on
+  localhost, a plain-http shop on shop.test): settings add/list/edit/replace with no full number in the page; channels
+  refuse the bar and web pages; an address form (list position, keys, fill, events, Escape, click away, typing); scripted
+  focus and clicks open nothing; a checkout with tokens (Touch ID deny then allow, CVC untouched, card and address
+  sections separate); a checkout without tokens (heuristics, selects); the cross-origin frame (only that frame filled);
+  no cards on plain http; the capture in world 1003 only and without the CVC; save offers (card then address, saved,
+  never again); incognito (fills, never offers); an agent refused on every card field and learning no card value.
