@@ -835,10 +835,10 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   }
 
   /** Phase C: owner grant, Settings/2FA, both Needs you views, shield, and the shared passkey/QR choices. */
-  async function passC(p, web) {
+  async function passC(p, home) {
     const vault = require('./vault'), v = vault.of(profile), takeover = require('./takeover');
     const host = new URL(url).host, entries = [];
-    let tk, g, set;
+    let tk, g, set, web = null;
     vault._setTouchId(async () => true);
     const card = async (name, req) => {
       const done = prompt(req);
@@ -846,7 +846,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await shoot(p + name); press('Escape'); await done; await gone('#prompt');
     };
     try {
-      tabs.activate(web);
+      web = tabs.create({ url }); await loaded(web, url); // its own fixture tab: earlier scenes leave theirs elsewhere
       await card('96-agent-signin-grant', { kind: 'signin', origin: host, text: `Let the agent sign in to ${host} for you?`,
         choices: [{ id: 'allow', label: 'Allow' }, { id: 'not-now', label: 'Not now' }], safe: 'not-now' });
       entries.push(await v.save({ origin: url, username: 'ann@example.com', password: 'shot-only-password' }));
@@ -880,7 +880,9 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await wc.executeJavaScript(`document.getElementById('shot-passkey-failure').remove();true`);
     } finally {
       tk?.end(); g?.close(); setGhosts(false); if (set) tabs.close(set);
-      for (const l of entries) await v.remove(l.id); vault._setTouchId(null); tabs.activate(web);
+      for (const l of entries) await v.remove(l.id); vault._setTouchId(null);
+      if (web != null) { try { tabs.close(web); } catch {} }
+      try { tabs.activate(home); } catch {}
     }
   }
 
