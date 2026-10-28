@@ -76,7 +76,7 @@ function importArg(argv, cwd) {
 }
 const IMPORT_ARG = importArg(process.argv);
 const SMOKE_TIMEOUT_MS = 15000;
-const SHOT_TIMEOUT_MS = 260000;
+const SHOT_TIMEOUT_MS = 300000; // phase F added ten scenes; the e2e parent still allows 320 s
 // --shot renders every view offscreen at 2x: capturePage then needs no visible window, and also works where the
 // window server is out of reach (a real but invisible window fails there with "display surface not available").
 const OFFSCREEN = SHOT ? { offscreen: { deviceScaleFactor: 2 } } : {};
