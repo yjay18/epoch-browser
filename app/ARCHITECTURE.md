@@ -5625,6 +5625,8 @@ placeholder; the number field is cleared after every save, cancel or hide. The r
 
 ### 42.7 Tests
 
+- `shot.js` adds `88-fill-card` and `89-fill-address`: the list under a checkout's card number and address field (94 PNGs).
+
 - `node wallet.js` (in `npm run check`): Luhn and expiry, no CVV kept, no card numbers in addresses, the encrypted
   owner-only file, settings-only channels, last-4-only answers, edit keeps or replaces the number, duplicates, offers
   (card then address, already saved, http, incognito, Not now), incognito reading the parent's, two profiles, Keychain
