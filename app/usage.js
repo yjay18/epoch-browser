@@ -77,6 +77,8 @@ function toRow(s, fallbackProfile = LEGACY_PROFILE) {
     inTokens: Math.round(clamp(s.inTokens, 1e9)), outTokens: Math.round(clamp(s.outTokens, 1e9)), usd: round(clamp(s.usd, 1e6), 9), // 9 places: one OpenCode call can be worth $0.00001305
     profile: profileId(s.profile) || fallbackProfile
   };
+  for (const k of ['cacheReadTokens', 'cacheWriteTokens', 'cacheWrite1hTokens']) if (s[k] > 0) r[k] = Math.round(clamp(s[k], 1e9));
+  if (typeof s.cacheSavings === 'number' && Number.isFinite(s.cacheSavings)) r.cacheSavings = round(Math.max(-1e6, Math.min(s.cacheSavings, 1e6)), 9);
   if (label(s.taskId)) r.taskId = label(s.taskId);
   if (label(s.chatId)) r.chatId = label(s.chatId);
   for (const k of ['charged', 'list', 'allowance']) if (nonNeg(s[k], 1e6) != null) r[k] = round(s[k], 9);
@@ -160,8 +162,9 @@ const saveSoon = () => { dirty = true; if (file && !saveTimer) { saveTimer = set
 // planUsd: the part of usd a subscription covered (shown "· plan"); freeCalls: calls on free models (all free = "free");
 // estCalls: calls priced at Dot's estimate (shown "≈")
 const sum = rows => {
-  const t = { usd: 0, inTokens: 0, outTokens: 0, calls: rows.length, planUsd: 0, freeCalls: 0, estCalls: 0 };
-  for (const r of rows) { t.usd += r.usd; t.inTokens += r.inTokens; t.outTokens += r.outTokens; if (r.plan) t.planUsd += r.usd; if (r.free) t.freeCalls++; if (r.est) t.estCalls++; }
+  const t = { cacheSavings: 0, usd: 0, inTokens: 0, outTokens: 0, calls: rows.length, planUsd: 0, freeCalls: 0, estCalls: 0 };
+  for (const r of rows) { t.cacheSavings += r.cacheSavings || 0; t.usd += r.usd; t.inTokens += r.inTokens; t.outTokens += r.outTokens; if (r.plan) t.planUsd += r.usd; if (r.free) t.freeCalls++; if (r.est) t.estCalls++; }
+  t.cacheSavings = round(t.cacheSavings, 9);
   t.usd = round(t.usd, 9); t.planUsd = round(t.planUsd, 9);
   return t;
 };
@@ -390,19 +393,20 @@ if (require.main === module) {
       assert.deepEqual(caps(), { task: 0.25, month: 0, browser: 0 });
       assert.equal(handlers['usage:get'].from, 'both');
       const now = Date.now();
-      record({ at: now, provider: 'anthropic', model: 'claude-haiku-5-5', feature: 'agent', inTokens: 1000, outTokens: 200, usd: 0.1, taskId: 't1' });
-      record({ at: now, provider: 'anthropic', model: 'claude-sonnet-5-5', feature: 'chat', inTokens: 10, outTokens: 20, usd: 0.05, chatId: 'c1' });
+      record({ at: now, provider: 'anthropic', model: 'claude-haiku-5-5', feature: 'agent', inTokens: 1000, outTokens: 200, usd: 0.1, cacheWriteTokens: 40, cacheWrite1hTokens: 20, cacheSavings: -0.5, taskId: 't1' });
+      record({ at: now, provider: 'anthropic', model: 'claude-sonnet-5-5', feature: 'chat', inTokens: 10, outTokens: 20, usd: 0.05, cacheReadTokens: 50, cacheSavings: 1.8, chatId: 'c1' });
       record({ at: now - 40 * DAY, provider: 'groq', model: 'x', feature: 'chat', inTokens: 1, outTokens: 1, usd: 0, chatId: 'c0' });
       assert.equal(record({ feature: 'nope' }), null);
       assert.equal(record({ feature: 'chat', usd: -1 }).usd, 0, 'negative cost is not a refund');
       assert.equal(totals({ by: 'task', id: 't1' }).usd, 0.1);
       assert.equal(totals({ by: 'chat', id: 'c1' }).outTokens, 20);
       assert.equal(totals({ by: 'today' }).usd, 0.15);
+      assert.equal(totals({ by: 'month' }).cacheSavings, 1.3, 'net savings include the write premium');
       assert.equal(totals({ by: 'session' }).calls, 3, 'the 40-day-old row is not this session');
       assert.equal(totals({ by: 'provider', id: 'groq' }).calls, 0, 'provider totals are this month');
       assert.deepEqual(Object.keys(breakdown('feature')).sort(), ['agent', 'chat']);
       assert.equal(breakdown('model')['claude-haiku-5-5'].inTokens, 1000);
-      assert.deepEqual(Object.keys(totals({ by: 'bogus' })).sort(), ['calls', 'estCalls', 'freeCalls', 'inTokens', 'outTokens', 'planUsd', 'usd']);
+      assert.deepEqual(Object.keys(totals({ by: 'bogus' })).sort(), ['cacheSavings', 'calls', 'estCalls', 'freeCalls', 'inTokens', 'outTokens', 'planUsd', 'usd']);
 
       // caps: per task (agent only), month per provider, whole browser; >= the limit pauses
       assert.equal(checkCap({ kind: 'agent', taskId: 't1', provider: 'anthropic', usd: 0.1 }), null);

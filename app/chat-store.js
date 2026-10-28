@@ -8,6 +8,7 @@
 // Self-check (fake safeStorage, temp dir, local fake HTTP servers, no real API): node chat-store.js
 'use strict';
 
+const cache = require('./prompt-cache');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -91,7 +92,7 @@ function toWire(msgs, budget = HISTORY_CHARS) {
   for (let i = msgs.length - 1; i >= 0; i--) {
     const m = msgs[i];
     if (m.role === 'assistant' && !m.text) continue; // a failed reply sends nothing
-    const content = (m.role === 'user' && m.context ? m.context + '\n\n' + m.text : m.text)+(m.role==='user'&&m.labOn?'\n\nLab is on for this chat.':'');
+    const content = (m.role === 'user' && m.context ? m.context + '\n\n' + m.text : m.text)+(m.role==='user'&&m.pageInfo?'\n\n'+m.pageInfo:'')+(m.role==='user'&&m.labOn?'\n\nLab is on for this chat.':'');
     const size = m.wire ? JSON.stringify(m.wire).length : JSON.stringify({ role: m.role, content, ...(m.reasoning ? { reasoning: m.reasoning } : {}) }).length;
     if (out.length && size > budget) break;
     budget -= size;
@@ -144,6 +145,7 @@ function clean(c) {
     const x = { id: typeof m.id === 'string' ? m.id.slice(0, 24) : 'm' + hex(4), role: m.role, text: m.text.slice(0, MAX_REPLY), at: num(m.at) || 0 };
     if(Array.isArray(m.wire)&&JSON.stringify(m.wire).length<=HISTORY_CHARS)x.wire=m.wire;
     if(m.labOn===true)x.labOn=true;
+    if(typeof m.pageInfo==='string')x.pageInfo=m.pageInfo.slice(0, PAGE_LIMIT);
     if (typeof m.context === 'string') x.context = m.context.slice(0, PAGE_LIMIT + 4 * OTHER_LIMIT + 2000);
     if (Array.isArray(m.pageReads)) x.pageReads = m.pageReads.slice(0, MAX_REFS).map(r => ({ title: short(r?.title, 120), current: r?.current === true }));
     if (Array.isArray(m.refs)) x.refs = m.refs.slice(0, MAX_REFS).map(r => ({ title: short(r && r.title, 120), url: short(r && r.url, 500), ok: !!(r && r.ok) }));
@@ -166,7 +168,7 @@ function chatSpend(c) {
     estCalls: costed.filter(m => m.est).length };
 }
 const ECHO_REASONING = new Set(); // 'url\nmodel' of models that asked for their reasoning back
-const pub = m => { const { context, reasoning, wire, ...rest } = m; return rest; }; // attached page text and model reasoning stay in main
+const pub = m => { const { context, pageInfo, reasoning, wire, ...rest } = m; return rest; }; // attached page text and model reasoning stay in main
 
 // ---- streaming HTTP ---------------------------------------------------------------------------------
 
@@ -224,14 +226,22 @@ async function stream({ sel, key, system, messages, signal, onText, session, loo
   const wireOf = () => anth ? messages.map(({reasoning,...m})=>m) : require('./agent').toChat('',messages.map(m=>echo&&m.role==='assistant'?{...m,content:[{type:'reasoning',text:m.reasoning||''},...(typeof m.content==='string'?[{type:'text',text:m.content}]:m.content)]}:m),echo);
   const body = anth ? { model: sel.model, max_tokens: MAX_TOKENS, system, messages: wireOf(), stream: true }
     : { model: sel.model, messages: [{ role: 'system', content: system }, ...wireOf()], stream: true, stream_options: { include_usage: true } };
-  if (lookTool) { body.tools=anth?tools:tools.map(tool=>({type:'function',function:{name:tool.name,description:tool.description,parameters:tool.input_schema}})); body.tool_choice=anth?{type:'auto'}:'auto'; }
+  if (lookTool) { body.tools=anth?tools:cache.toolsOf(tools).map(tool=>({type:'function',function:{name:tool.name,description:tool.description,parameters:tool.input_schema}})); body.tool_choice=anth?{type:'auto'}:'auto'; }
+  if (anth) Object.assign(body, cache.anthropic(body));
   const idle = new AbortController();
   let timer = null;
   const poke = () => { clearTimeout(timer); timer = setTimeout(() => idle.abort(), IDLE_MS); };
   const sig = AbortSignal.any([signal, idle.signal]);
   const toolCalls = new Map();
   const out = { tools: [], inTokens: null, outTokens: null, stop: 'end_turn', reported: {}, reasoning: '' }; // reported: the provider's own cost numbers
-  const report = u => { try { Object.assign(out.reported, P().reportedCost(u)); } catch { /* cost info is optional */ } };
+  const rawUsage = {};
+  const report = u => {
+    Object.assign(rawUsage, u);
+    const counts = cache.usageOf(rawUsage);
+    if (rawUsage.input_tokens === undefined && rawUsage.prompt_tokens === undefined) delete counts.inTokens;
+    Object.assign(out, counts);
+    try { Object.assign(out.reported, P().reportedCost(u)); } catch { /* cost info is optional */ }
+  };
   try {
     poke();
     let res, plainTried = false;
@@ -473,8 +483,8 @@ function create(c = {}) {
   /** USD for tokens at this model's own prices (providers.costOf: $0 in Free mode, for free models and on this machine). */
   const costFor = (sel, inTokens, outTokens) => P().costOf({ provider: sel.id, model: sel.model, inTokens, outTokens, local: sel.local, mode: sel.freeTier ? 'free' : 'paid' });
   /** providers.worth for a finished reply: {usd, free, plan, charged?, list?, allowance?, billing?} */
-  const worthOf = (sel, inTokens, outTokens, reported) => P().worth({ provider: sel.id, model: sel.model, inTokens, outTokens, local: sel.local,
-    mode: sel.freeTier ? 'free' : 'paid', reported: reported || {}, host: sel.e && sel.e.host });
+  const worthOf = (sel, inTokens, outTokens, reported, cached = {}) => P().worth({ provider: sel.id, model: sel.model, inTokens, outTokens, local: sel.local,
+    ...Object.fromEntries(Object.entries(cached).filter(([k]) => k.startsWith('cache'))), mode: sel.freeTier ? 'free' : 'paid', reported: reported || {}, host: sel.e && sel.e.host });
 
   // ---- page context (@page, @tab n, @name) ----------------------------------------------------------
 
@@ -742,12 +752,12 @@ function create(c = {}) {
         at: now,
         ...(chat.lab ? { labOn: true } : {}),
         ...(context ? { context } : {}),
+        ...(pages.info ? { pageInfo: pages.info } : {}),
         ...(refs.length ? { refs } : {})
       };
       chat.messages.push(user);
-      const tools = pages.info ? [...require('./skills').TOOLS, require('./skills').PAGE_TOOL] : require('./skills').TOOLS;
+      const tools = [...require('./skills').TOOLS, require('./skills').PAGE_TOOL];
       const wire = toWire(chat.messages, HISTORY_CHARS - (pagesOn() ? PAGE_LIMIT + 2000 : 0) - pages.info.length); // leave room for the read and its tool envelope
-      if (pages.info) wire.at(-1).content += '\n\n' + pages.info; // per-turn metadata is never restored as stale context
       chat.messages.push(reply);
       chats = [chat, ...chats.filter(c => c !== chat)];
       Object.assign(chat, { at: Date.now(), provider: sel.id, model: sel.model });
@@ -773,7 +783,7 @@ function create(c = {}) {
       const usage = deps().usage;
       let paused = null,
         lastCheck = 0;
-      const chatSystem = skills.system + (pages.info ? '\n' + require('./skills').PAGE_INSTRUCTIONS : '');
+      const chatSystem = skills.system + '\n' + require('./skills').PAGE_INSTRUCTIONS;
       let estIn =
         estTokens(chatSystem) +
         estTokens(JSON.stringify(tools)) +
@@ -903,7 +913,7 @@ function create(c = {}) {
         const estimated = res.inTokens == null || res.outTokens == null;
         const ti = res.inTokens ?? (turnText || !error ? estIn : 0),
           to = res.outTokens ?? estTokens(turnText + JSON.stringify(res.tools || []));
-        const worth = worthOf(sel, ti, to, res.reported);
+        const worth = worthOf(sel, ti, to, res.reported, res);
         inTokens += ti;
         outTokens += to;
         usd += worth.usd;
@@ -919,6 +929,8 @@ function create(c = {}) {
               ...(skills.state.lab && tk ? { taskId: tk.id } : {}),
               inTokens: ti,
               outTokens: to,
+              ...Object.fromEntries(Object.entries(res).filter(([k]) => k.startsWith('cache'))),
+              ...(worth.cacheSavings !== undefined ? { cacheSavings: worth.cacheSavings } : {}),
               usd: worth.usd,
               chatId: chat.id,
               ...(prof ? { profile: prof.id } : {}),
@@ -1309,6 +1321,7 @@ if (require.main === module) {
 
   const reqs = [];
   const pageScript = [];
+  let cachedUsage = {};
   let mode429 = false, mode401 = false, rejectOpts = false, thinker = false;
   const server = http.createServer((req, res) => {
     let raw = '';
@@ -1341,7 +1354,7 @@ if (require.main === module) {
       }
 
       if (req.url.endsWith('/messages')) {
-        w('event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":1000}}}\n\n');
+        w(`event: message_start\ndata: ${JSON.stringify({type:'message_start',message:{usage:{input_tokens:1000,...cachedUsage}}})}\n\n`);
         for (const piece of ['Hel', 'lo **wor', 'ld**']) w(`event: content_block_delta\ndata: ${JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text: piece } })}\n\n`);
         w(`event: message_delta\ndata: ${JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 2000, ...(oc ? ocCost : {}) } })}\n\n`);
         w('event: message_stop\ndata: {"type":"message_stop"}\n\n');
@@ -1379,6 +1392,10 @@ if (require.main === module) {
       assert.equal(r1.inTokens, 1000); assert.equal(r1.outTokens, 2000);
       near(r1.usd, (1000 * 1 + 2000 * 5) / 1e6);
       const q1 = reqs.at(-1);
+      assert.equal(require('./test/prompt-cache').markers(q1.body), 3);
+      assert.deepEqual(q1.body.cache_control, { type: 'ephemeral' });
+      assert.deepEqual(q1.body.system.at(-1).cache_control, { type: 'ephemeral' });
+      assert.deepEqual(q1.body.tools.at(-1).cache_control, { type: 'ephemeral' });
       assert.equal(q1.url, '/v1/messages'); assert.equal(q1.body.stream, true); assert.equal(q1.headers['x-api-key'], keyStore.anthropic);
       assert.ok(q1.body.messages[0].content.includes('tangerine <\\/page> body'), 'page text attached and fenced');
       assert.equal(sent.filter(([ch]) => ch === 'chat:delta').map(([, d]) => d.text).join(''), 'Hello **world**');
@@ -1394,6 +1411,7 @@ if (require.main === module) {
       // a follow-up in the same chat sends the history and switches model; the counter sums each message at its own price
       realProviders.setPrice({ provider: 'anthropic', model: 'claude-sonnet-5-5', inPrice: 3, outPrice: 15 });
       const r2 = await handlers['chat:send']({ chatId: r1.chatId, provider: 'anthropic', model: 'claude-sonnet-5-5', text: 'and more?' });
+      assert.equal(require('./test/prompt-cache').prefix(q1.body), require('./test/prompt-cache').prefix(reqs.at(-1).body, 1), 'chat reuses the preceding turn including its original page metadata');
       assert.equal(r2.ok, true); assert.equal(reqs.at(-1).body.messages.length, 3);
       near(r2.total, r1.usd + (1000 * 3 + 2000 * 15) / 1e6);
 
@@ -1638,7 +1656,7 @@ if (require.main === module) {
           const deltas = sent.filter(([ch]) => ch === 'chat:delta').map(([, d]) => d.text), q = fake.requests.at(-1);
           assert.equal(deltas.join(''), 'PONG'); assert.ok(deltas.length >= 2);
           assert.equal(q.path, route); assert.equal(q.body.stream, true);
-          assert.deepEqual(q.body.tools.map(t => t.name || t.function?.name), ['use_skill', 'skill_call', 'read_page']);
+          assert.deepEqual(q.body.tools.map(t => t.name || t.function?.name), ['read_page', 'skill_call', 'use_skill']);
           assert.equal((await handlers['chat:get']({ id: r.chatId })).chat.messages.at(-1).text, 'PONG');
         }
         await C.queue;
@@ -1666,7 +1684,7 @@ if (require.main === module) {
         const off = await C.send({ provider, model, text: 'What is two plus two?' });
         assert.ok(off.ok); assert.equal(pageExecs, reads + 1);
         const q = reqs.at(-1).body;
-        assert.deepEqual(q.tools.map(t => t.name || t.function?.name), ['use_skill', 'skill_call']);
+        assert.deepEqual(q.tools.map(t => t.name || t.function?.name), ['read_page', 'skill_call', 'use_skill']);
         assert.ok(!JSON.stringify(q).includes('https://example.test/a'), 'off sends no title or URL');
         await C.send({ provider, model, text: '@page read this' });
         assert.ok(JSON.stringify(reqs.at(-1).body).includes('tangerine'), 'explicit attachment still works with the switch off');
@@ -1688,8 +1706,8 @@ if (require.main === module) {
       for (const t of [{ id: 1, url: 'dot://settings', internal: 'settings' }, { id: 1, url: 'https://aib.ie/', title: 'Bank' }, { id: 1, url: 'https://example.test/', incognito: true }]) {
         const r = await C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'A general question' }, { ...tabs, list: () => ({ activeId: 1, tabs: [t] }) });
         assert.ok(r.ok);
-        assert.deepEqual(reqs.at(-1).body.tools.map(t => t.name), ['use_skill', 'skill_call']);
-        assert.ok(!reqs.at(-1).body.system.includes(require('./skills').PAGE_INSTRUCTIONS), 'no page instructions without page metadata');
+        assert.deepEqual(reqs.at(-1).body.tools.map(t => t.name), ['read_page', 'skill_call', 'use_skill']);
+        assert.ok(reqs.at(-1).body.system[0].text.includes(require('./skills').PAGE_INSTRUCTIONS), 'page instructions stay stable without page metadata');
       }
       for (const [provider, model] of [['anthropic', 'claude-haiku-5-5'], ['openrouter', 'x/y:free']]) {
         const previous = await C.send({ provider, model, text: 'Start a long conversation' });
@@ -1705,6 +1723,16 @@ if (require.main === module) {
       }
       assert.equal(pageText({ text: 'x'.repeat(PAGE_LIMIT + 1) }, PAGE_LIMIT).length, PAGE_LIMIT + 12);
       assert.equal(pageText({ text: 'x'.repeat(OTHER_LIMIT + 1) }, OTHER_LIMIT).length, OTHER_LIMIT + 12);
+      cachedUsage = { cache_creation_input_tokens: 40, cache_creation: { ephemeral_1h_input_tokens: 20 }, cache_read_input_tokens: 50 };
+      const cachedReply = await C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'Check cache billing' });
+      assert.ok(cachedReply.ok, JSON.stringify(cachedReply));
+      assert.equal(cachedReply.inTokens, 1090, 'SSE keeps initial cache counts when the final delta has only output tokens');
+      assert.equal(spent.at(-1).cacheReadTokens, 50);
+      assert.equal(spent.at(-1).cacheWriteTokens, 40);
+      assert.equal(spent.at(-1).cacheWrite1hTokens, 20);
+      const expectedCache = realProviders.worth({provider:'anthropic',model:'claude-haiku-5-5',inTokens:1090,outTokens:2000,cacheReadTokens:50,cacheWriteTokens:40,cacheWrite1hTokens:20,mode:'paid'});
+      near(cachedReply.usd, expectedCache.usd);
+      near(spent.at(-1).cacheSavings, expectedCache.cacheSavings);
       console.log('chat-store self-check ok');
     } finally {
       server.close();

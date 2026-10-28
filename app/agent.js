@@ -13,6 +13,7 @@ const { normalizeInput } = require('./tabs'); // pure; tabs.js loads Electron on
 const reg = require('./providers');            // presets, endpoints, key slots, prices, Free/Paid (pure until register)
 const usage = require('./usage');              // spend counters and caps (memory only until register)
 const takeover = require('./takeover');        // pause / see / hand back (no Electron until a task pauses)
+const cache = require('./prompt-cache');
 const words = require('./pages/spend-words');   // money words shared with the bar and the pages
 
 const NO_KEY_MESSAGE = 'no API key · type /key to add one';
@@ -117,7 +118,7 @@ const count = v => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.
 function usageOf(u) {
   if (!u || typeof u !== 'object') return { inTokens: 0, outTokens: 0, reported: {} };
   const done = count(u.completion_tokens), why = count(u.completion_tokens_details && u.completion_tokens_details.reasoning_tokens);
-  return { inTokens: count(u.input_tokens) + count(u.cache_creation_input_tokens) + count(u.cache_read_input_tokens) + count(u.prompt_tokens),
+  return { ...cache.usageOf(u),
     outTokens: count(u.output_tokens) + (done >= why ? done : done + why), reported: reg.reportedCost(u) };
 }
 
@@ -130,7 +131,7 @@ function anthropicAt({ url, slot, direct = true, ep = null }) {
   return {
     name: 'anthropic', who: 'Claude',
     available: P => Boolean(getKey(slot(), P)),
-    async complete({ model, system, messages, tools, maxTokens, effort, signal, profile, session }) {
+    async complete({ model, system, messages, tools, maxTokens, effort, signal, profile, session, cacheTtl, cachePrefix }) {
       const key = getKey(slot(), profile); // read per call; never logged, stored or sent anywhere else
       if (!key) throw fail('no-key', direct ? NO_KEY_MESSAGE : `no API key for ${hostOf(url())} · type /key to add one`);
       const headers = { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', ...reg.sessionHeaders(ep, session) };
@@ -144,7 +145,7 @@ function anthropicAt({ url, slot, direct = true, ep = null }) {
         headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
         body.fallbacks = 'default';
       }
-      const data = await post(url(), headers, body, { signal, who: 'Claude', key });
+      const data = await post(url(), headers, cache.anthropic(body, { cacheTtl, cachePrefix }), { signal, who: 'Claude', key });
       return { content: Array.isArray(data.content) ? data.content : [], stop_reason: data.stop_reason, usage: usageOf(data.usage) };
     }
   };
@@ -227,7 +228,7 @@ function openaiAt(epOf) {
       if (key) headers.authorization = 'Bearer ' + key;
       const echo = ep.url + '\n' + model;
       const body = { model, messages: toChat(system, messages, ECHO_REASONING.has(echo)) };
-      if (tools && tools.length) { body.tools = tools.map(toFunction); body.tool_choice = 'auto'; }
+      if (tools && tools.length) { body.tools = cache.toolsOf(tools).map(toFunction); body.tool_choice = 'auto'; }
       let data;
       try { data = await post(ep.url, headers, body, { signal, who: 'the model', key }); }
       catch (e) {
@@ -683,9 +684,9 @@ async function callModel(sel, req, task) {
   reg.keyAccepted(sel.slot, task.profile);
   task.maxOut = Math.max(task.maxOut || 0, u.outTokens || 0);
   // what the call is worth: the provider's own list cost when it says (OpenCode), else the price table (pass 4.6)
-  const w = reg.worth({ provider: sel.preset, model: sel.model, inTokens: u.inTokens, outTokens: u.outTokens, local: sel.local, mode: reg.mode(task.profile), reported: u.reported, host: sel.host });
+  const w = reg.worth({ provider: sel.preset, model: sel.model, ...u, local: sel.local, mode: reg.mode(task.profile), reported: u.reported, host: sel.host });
   const { usd } = w;
-  usage.record({ provider: sel.preset, model: sel.model, feature: task.feature || 'agent', inTokens: u.inTokens, outTokens: u.outTokens, usd, taskId: task.taskId,
+  usage.record({ provider: sel.preset, model: sel.model, feature: task.feature || 'agent', inTokens: u.inTokens, outTokens: u.outTokens, ...Object.fromEntries(Object.entries(u).filter(([k]) => k.startsWith('cache'))), ...(w.cacheSavings !== undefined ? { cacheSavings: w.cacheSavings } : {}), usd, taskId: task.taskId,
     ...(task.profile && task.profile.id ? { profile: task.profile.id } : {}),
     ...Object.fromEntries(['charged', 'list', 'allowance', 'billing'].filter(k => w[k] !== undefined).map(k => [k, w[k]])),
     ...(w.plan ? { plan: true } : {}), ...(w.free ? { free: true } : {}), ...(w.est ? { est: true } : {}) });
@@ -1684,7 +1685,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
  * the cheap model of the current choice (Free mode: a free one); caps checked and the cost recorded under `feature`.
  * @returns {Promise<{ok:true, text:string, usd:number, model:string, provider:string}|{ok:false, error, message}>}
  */
-async function oneShot({ system, prompt, maxTokens = 4000, feature = 'price-lookup', signal, profile, session, current = false, choice, onCap, single = false } = {}) {
+async function oneShot({ system, prompt, maxTokens = 4000, feature = 'price-lookup', signal, profile, session, current = false, choice, onCap, single = false, cacheTtl, cachePrefix } = {}) {
   const P = profileOr(profile);
   if (reg.mode(P) === 'free') choice = null; // a saved paid widget model cannot override Free mode
   const fallback = choice && !override ? route(presetChoice(choice.id, choice.model), false, P) : select(!current, P);
@@ -1700,7 +1701,7 @@ async function oneShot({ system, prompt, maxTokens = 4000, feature = 'price-look
   let out = null;
   for (const sel of (single ? sels.slice(0, 1) : sels)) {
     try {
-      const res = await callModel(sel, { system, maxTokens, effort: 'low', messages: [{ role: 'user', content: String(prompt) }] }, task);
+      const res = await callModel(sel, { system, maxTokens, effort: 'low', cacheTtl, cachePrefix: !!cachePrefix, messages: [{ role: 'user', content: cachePrefix ? [{ type: 'text', text: cachePrefix }, { type: 'text', text: String(prompt) }] : String(prompt) }] }, task);
       const text = textOf(res.content);
       return text ? { ok: true, text, usd: task.spent, model: sel.model, provider: sel.preset } : { ok: false, error: 'api', message: 'empty answer' };
     } catch (e) {
@@ -1860,6 +1861,9 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.equal(r.spend.calls, 4);
     assert.equal(sent.length, 5, 'one retry after 429');
     const first = sent[0];
+    const caching = require('./test/prompt-cache');
+    for (const q of sent) assert.ok(caching.markers(q.body) <= 4 && q.body.cache_control);
+    assert.equal(caching.prefix(sent[0].body), caching.prefix(sent[2].body, sent[0].body.messages.length), 'real consecutive agent requests preserve the entire earlier cached prefix');
     assert.equal(first.url, 'https://api.anthropic.com/v1/messages');
     assert.equal(first.redirect, 'error', 'a key never follows a redirect');
     assert.equal(first.headers['x-api-key'], KEY);
@@ -2315,7 +2319,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const b0 = sent[0].body;
     assert.deepEqual(Object.keys(b0).sort(), ['messages', 'model', 'tool_choice', 'tools']);
     assert.equal(b0.model, 'openai/gpt-5'); assert.equal(b0.tool_choice, 'auto');
-    assert.deepEqual(b0.tools, TOOLS.map(toFunction));
+    assert.deepEqual(b0.tools, cache.toolsOf(TOOLS).map(toFunction));
     assert.ok(!JSON.stringify(b0).includes('"strict"'), 'no strict, max_tokens, effort or temperature');
     assert.deepEqual(b0.messages.map(m => m.role), ['system', 'user']);
     assert.equal(b0.messages[0].content, RUN_SYSTEM);
@@ -2432,7 +2436,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     sent.length = 0;
     globalThis.fetch = async (url, init) => { sent.push({ body: JSON.parse(init.body) }); return new Response(JSON.stringify({ content: [{ type: 'text', text: 'Socks shop.\n• socks' }], stop_reason: 'end_turn' })); };
     assert.deepEqual(await tldr({ page, log }), { ok: true, answer: 'Socks shop.\n• socks' });
-    assert.equal(sent[0].body.system, TLDR_SYSTEM);
+    assert.equal(sent[0].body.system[0].text, TLDR_SYSTEM);
     assert.match(sent[0].body.messages[0].content, /<page n="1" current="true" url="https:\/\/shop\.test\/" title="Shop">\nSocks\. Buy now\. Details\.\n<\/page>\n\nSummarise this page\.$/);
     assert.deepEqual(await tldr({ page: { ...page, exec: async () => ({ url: 'https://shop.test/', title: 'Shop', text: '  ' }) }, log }),
       { ok: false, error: 'no-page', message: 'this page has no text to summarise' });
@@ -2515,11 +2519,12 @@ if (require.main === module && process.argv.includes('--selftest')) {
     // 22. Cost: each call's tokens at that model's own prices, recorded by provider, model and feature; free mode is $0
     cfg = { provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: '' };
     const before = usage.totals({ by: 'model', id: 'claude-haiku-5-5' });
-    replies = [reply(200, { content: [{ type: 'text', text: 'paid' }], stop_reason: 'end_turn', usage: { input_tokens: 10000, cache_read_input_tokens: 0, output_tokens: 2000 } })];
+    replies = [reply(200, { content: [{ type: 'text', text: 'paid' }], stop_reason: 'end_turn', usage: { input_tokens: 10000, cache_creation_input_tokens: 1000, cache_creation: { ephemeral_1h_input_tokens: 400 }, cache_read_input_tokens: 5000, output_tokens: 2000 } })];
     assert.equal((await ask({ question: 'q', page: null, log })).ok, true);
     const after = usage.totals({ by: 'model', id: 'claude-haiku-5-5' });
-    assert.equal(after.inTokens - before.inTokens, 10000); assert.equal(after.outTokens - before.outTokens, 2000);
-    assert.equal(Math.round((after.usd - before.usd) * 1e6), Math.round((10000 * 0.1 + 2000 * 0.5)), 'Haiku 5.5 at $0.10 / $0.50 per 1M');
+    assert.equal(after.inTokens - before.inTokens, 16000); assert.equal(after.outTokens - before.outTokens, 2000);
+    assert.equal(Math.round((after.usd - before.usd) * 1e6), 2205, 'Haiku input, five-minute/hour writes, reads and output are billed separately');
+    assert.equal(Math.round((after.cacheSavings - before.cacheSavings) * 1e6), 395);
     assert.ok(usage.breakdown('feature').agent.calls >= 1 && usage.breakdown('provider').anthropic);
 
     // 23. Free mode: a paid choice is swapped for the first free-tier provider with a key (Groq here), at $0

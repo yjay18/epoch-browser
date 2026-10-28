@@ -5732,3 +5732,49 @@ speed, renewal (including cached profile versions), shortened durations, ghost h
 E2E expectations cover the ghost overlay toggle/command/Escape/tab selection, existing Watch/Stop/Take over controls,
 window/profile/incognito isolation and bar spacing. Ghost screenshot scenes capture the hosted view. Electron e2e and
 screenshot verification run in integration.
+
+## 53. Prompt caching
+
+`prompt-cache.js` prepares raw Anthropic Messages bodies for both `agent.js` and chat streaming in
+`chat-store.js`. This covers Ask, TLDR, agent loops and every `oneShot` caller: widget/dashboard generation,
+recipe refresh, watch refind, pricing lookup and look editing. There is no separate translation API path.
+No SDK or additional dependency is involved.
+
+- Explicit ephemeral breakpoints sit on the last deterministically ordered tool and the last stable system text
+  block. A top-level ephemeral marker automatically selects the final cacheable message block. It rolls forward
+  without adding/removing markers from historical messages, preserving the previous request's prefix. Default TTL
+  is five minutes. There are normally three breakpoints (two without tools), never more than four.
+- Recipe refresh separates canonical kit type/recipe/output shape from live page outlines into successive user
+  text blocks. The recipe gets another explicit breakpoint. Schedules over five minutes and up to 60 minutes use
+  the one-hour TTL on stable content only; the final volatile outline still uses five minutes. Manual-only recipes,
+  shorter schedules and schedules beyond an hour keep five minutes. One-hour markers always precede five-minute
+  markers in tools → system → messages order.
+- Tool names and recursive schema object keys are sorted. Skill catalog descriptions are sorted by name and pinned
+  for a conversation; tools do not change as skills load. Chat always exposes the same read_page schema and system
+  instructions, including when the live page context is unavailable or the reading switch is off. The existing
+  per-turn read_page permission checks still refuse those calls. Page/tab metadata is stored with its original user
+  turn (encrypted, excluded from renderer replies), with instructions that old metadata is historical. Current
+  metadata and explicit page/dashboard context follow the stable system breakpoint. Automatic page text retains
+  its existing current-turn-only lifetime. Recipe runtime timestamps, random dashboard/widget ids and session ids
+  are not part of the cached recipe; OpenCode session ids remain HTTP headers. Pricing lookup model ids are sorted.
+- Compaction, intentional context/image removal, model switches and actual skill/owner configuration changes can
+  still invalidate a prefix. The 512-token minimum is left to the provider; short prompts silently do not cache.
+  Cache hits and cost reductions are not guaranteed by the presence of markers.
+
+Usage keeps inclusive `inTokens` plus `cacheReadTokens`, `cacheWriteTokens` and `cacheWrite1hTokens` separately.
+Anthropic's ordinary input excludes cached tokens, so writes/reads are added exactly once; OpenAI-style prompt
+counts already include cached input. SSE start and delta usage are merged so a final output-only delta cannot lose
+cache counts. One-hour writes use `cache_creation.ephemeral_1h_input_tokens`; remaining writes use the five-minute
+rate. Writes cost 2× and 1.25× base input respectively. Reads use the known model/provider price (Opus 5.5 and
+Sonnet 5.5: $0.20/MTok; Fable 5.1: $0.25/MTok), else Anthropic's 0.1× estimate. OpenAI-compatible caching needs
+no markers and uses `prompt_tokens_details.cached_tokens` or `prompt_cache_hit_tokens`. Provider catalogs and
+pricing-page lookup can supply `cacheReadPrice`; unknown OpenAI-compatible discounts are charged at full input
+price. OpenCode's reported list/charge remains authoritative when present.
+
+The ledger persists signed `cacheSavings` (the uncached cost minus cost counted), including negative write premiums.
+Settings › Usage shows one line, “Saved by caching: $x this month”, net of premiums, floored at zero for display.
+Historical rows without cache counters contribute zero savings; no backfill is inferred.
+
+`npm run check` includes the prompt-cache self-check plus real agent-loop prefix comparisons, streamed cache usage,
+provider pricing/lookup, persisted net savings and recipe scheduling fakes. All use local fakes, never provider keys
+or live API requests. Native UI rendering and real provider cache hits require separate owner verification.

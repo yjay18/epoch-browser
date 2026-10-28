@@ -714,7 +714,7 @@ async function worker(layer, code, files = []) {
           sent.every(b => JSON.stringify(b.tools) === JSON.stringify(sent[0].tools)),
           'constant streamed tools ' + provider
         );
-        const systems = sent.map(b => (provider === 'anthropic' ? b.system : b.messages[0].content));
+        const systems = sent.map(b => (provider === 'anthropic' ? JSON.stringify(b.system) : b.messages[0].content));
         check(
           systems.every(s => s === systems[0]) && !systems[0].includes('knownTokens'),
           'constant small streamed prompt ' + provider

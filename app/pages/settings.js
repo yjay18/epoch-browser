@@ -1013,6 +1013,7 @@ function wirePlans() {
 async function loadUsage() {
   const r = await call(api.usage.get());
   if (!r.ok) { fail('usage', r); return; }
+  $('cacheSavings').textContent = `Saved by caching: $${Math.max(0, r.month?.cacheSavings || 0).toFixed(2)} this month`;
   const mine = r.profile && typeof r.profile === 'object' ? r.profile.month : null; // pass 4.5: this profile's share
   const top = [['today', r.today], ['This month', r.month], ['This session', r.session],
     [S.profiles.length > 1 && S.me ? `${S.me.name} · this month` : null, mine]].filter(([k, v]) => k && v != null);

@@ -159,6 +159,7 @@ const billed = r => (r.priceSource === 'provider' || r.priceSource === 'pricing-
 function cleanRow(r) {
   if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !MODEL_RE.test(r.id)) return null;
   const row = { id: r.id, free: r.free === true, inPrice: num(r.inPrice), outPrice: num(r.outPrice), priceSource: priceSources.has(r.priceSource) ? r.priceSource : 'est' };
+  if (num(r.cacheReadPrice) != null) row.cacheReadPrice = num(r.cacheReadPrice);
   if (row.free && billed(row)) row.free = false; // a contradictory cache row (or a hand-edited models.json) is not free
   if (typeof r.source === 'string' && /^https?:\/\//.test(r.source)) row.source = r.source.slice(0, 500);
   if (Number.isFinite(r.at)) row.at = r.at;
@@ -197,7 +198,9 @@ function parseModel(m) {
   // a real price above zero wins over any free flag or "free" in the name: that model bills, so it is metered
   const free = price ? price.in === 0 && price.out === 0
     : m.free === true || m.is_free === true || isFreeId(id) || /\bfree\b/i.test(String(m.name || m.display_name || ''));
-  return price ? { id, free, inPrice: round(price.in), outPrice: round(price.out), priceSource: 'provider' } : { id, free, inPrice: null, outPrice: null, priceSource: null };
+  const read = pr?.input_cache_read != null ? Number(pr.input_cache_read) * 1e6 : m.cost?.cache_read ?? pr?.cache_read;
+  const cached = num(read) != null ? { cacheReadPrice: round(num(read)) } : {};
+  return price ? { ...cached, id, free, inPrice: round(price.in), outPrice: round(price.out), priceSource: 'provider' } : { id, free, inPrice: null, outPrice: null, priceSource: null };
 }
 /** New live rows + the old entry: the owner's manual rows always win, provider prices next, then a looked-up price, then est. */
 function merge(rows, old) {
@@ -205,7 +208,7 @@ function merge(rows, old) {
   const out = rows.map(m => {
     const o = prev.get(m.id);
     if (o && o.priceSource === 'manual') return o;
-    if (m.priceSource === 'provider') return m;
+    if (m.priceSource === 'provider') return { ...(o?.cacheReadPrice !== undefined ? { cacheReadPrice: o.cacheReadPrice } : {}), ...m };
     if (o && o.priceSource === 'pricing-page') return { ...o, free: (o.free || m.free) && !billed(o) }; // a price above zero wins over a list's flag
     const [i, x] = m.free ? [0, 0] : est(m.id); // a free model is never given an estimated price
     return { id: m.id, free: m.free, inPrice: i, outPrice: x, priceSource: 'est' };
@@ -318,11 +321,19 @@ function priceOf(id, model) {
  * USD for one call at that model's own prices. Free mode, free models and anything on this machine cost $0, except a
  * model with a measured price above zero: it bills whatever its flag says, so it is counted and the caps still hold.
  */
-function costOf({ provider, model, inTokens = 0, outTokens = 0, local = false, mode: m = mode() }) {
+function costOf({ provider, model, inTokens = 0, outTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0, cacheWrite1hTokens = 0, local = false, mode: m = mode() }) {
   if (local) return 0;
   const p = priceOf(provider, model);
   if (!billed(p) && (m === 'free' || p.free)) return 0;
-  return round((Math.max(0, inTokens) * p.inPrice + Math.max(0, outTokens) * p.outPrice) / 1e6);
+  const reads = Math.min(Math.max(0, cacheReadTokens), Math.max(0, inTokens));
+  const writes = Math.min(Math.max(0, cacheWriteTokens), Math.max(0, inTokens) - reads);
+  const hour = Math.min(Math.max(0, cacheWrite1hTokens), writes);
+  // Messages input excludes writes/reads; Dot's inTokens includes both. OpenAI prompt tokens already include reads.
+  const anth = routeFor(model, provider) === 'anthropic';
+  const readPrice = p.cacheReadPrice ?? (anth ? (/claude-(?:opus-5-5|sonnet-5-5)(?:$|[-:])/.test(model) ? 0.20
+    : /(?:claude-)?fable-5-1(?:$|[-:])/.test(model) ? 0.25 : p.inPrice * 0.1) : p.inPrice);
+  return round(((Math.max(0, inTokens) - reads) * p.inPrice + reads * readPrice +
+    (anth ? ((writes - hour) * 0.25 + hour) * p.inPrice : 0) + Math.max(0, outTokens) * p.outPrice) / 1e6, 9);
 }
 /**
  * What the provider itself reported about a call's cost, from either API's usage object (OpenCode adds
@@ -348,14 +359,16 @@ function reportedCost(u) {
  * @param {{provider:string, model:string, inTokens:number, outTokens:number, local?:boolean, mode?:'free'|'paid', reported?:object, host?:string}} q
  * @returns {{usd:number, free:boolean, plan:boolean, est?:true, charged?:number, list?:number, allowance?:number, billing?:string}}
  */
-function worth({ provider, model, inTokens = 0, outTokens = 0, local = false, mode: m, reported = {}, host } = {}) {
+function worth({ provider, model, inTokens = 0, outTokens = 0, local = false, mode: m, reported = {}, host, cacheReadTokens = 0, cacheWriteTokens = 0, cacheWrite1hTokens = 0 } = {}) {
   const r = reported && isOpenCode({ id: provider, host }) ? reported : {}, md = m === undefined ? mode() : m, p = priceOf(provider, model);
-  const table = costOf({ provider, model, inTokens, outTokens, local, mode: md });
+  const cached = { cacheReadTokens, cacheWriteTokens, cacheWrite1hTokens };
+  const table = costOf({ provider, model, inTokens, outTokens, ...cached, local, mode: md });
   const said = Math.max(r.list || 0, r.charged || 0);
   const usd = round(said > 0 ? said : table, 9); // one call can be worth $0.00001305
   const plan = usd > 0 && r.charged === 0 && !!r.billing && !/free/i.test(r.billing);
   const freeKind = local || (!billed(p) && (md === 'free' || p.free)); // free by model or mode, never by a zero count
   const out = { usd, free: usd === 0 && freeKind, plan, ...(!(said > 0) && usd > 0 && p.priceSource === 'est' ? { est: true } : {}) };
+  if (cacheReadTokens || cacheWriteTokens) out.cacheSavings = round(costOf({ provider, model, inTokens, outTokens, local, mode: md }) - usd, 9);
   for (const k of ['charged', 'list', 'allowance', 'billing']) if (r[k] !== undefined) out[k] = r[k];
   return out;
 }
@@ -431,10 +444,13 @@ function applyLookup(id, found, source, at) {
   const byKey = new Map(Object.entries(found).map(([k, v]) => [key(k), v]));
   let n = 0;
   for (const r of e.models) {
-    if (r.priceSource === 'manual' || r.priceSource === 'provider') continue;
     const f = byKey.get(key(r.id));
     if (!f) continue;
-    Object.assign(r, { inPrice: f.in, outPrice: f.out, free: !!f.free && !(f.in > 0 || f.out > 0), priceSource: 'pricing-page', source, at });
+    if (r.priceSource === 'manual' || r.priceSource === 'provider') {
+      if (r.cacheReadPrice === undefined && num(f.cacheReadPrice) != null) { r.cacheReadPrice = f.cacheReadPrice; n++; }
+      continue;
+    }
+    Object.assign(r, { inPrice: f.in, outPrice: f.out, ...(f.cacheReadPrice !== undefined ? { cacheReadPrice: f.cacheReadPrice } : {}), free: !!f.free && !(f.in > 0 || f.out > 0), priceSource: 'pricing-page', source, at });
     n++;
   }
   if (n) saveStore();
@@ -443,7 +459,7 @@ function applyLookup(id, found, source, at) {
 
 async function lookupPrices(id, { signal, log = () => {}, profile } = {}) {
   const p = preset(id), e = endpoints(id);
-  const want = ((store()[id] || {}).models || []).filter(r => r.priceSource === 'est').map(r => r.id);
+  const want = ((store()[id] || {}).models || []).filter(r => r.priceSource === 'est' || (r.priceSource === 'provider' && r.cacheReadPrice === undefined)).map(r => r.id);
   if (!want.length) return { ok: true, updated: 0, message: 'every model already has a price' };
   if (!e.pricing) return { ok: false, error: 'not-found', message: `no pricing page known for ${p.label}` };
   if (ctx && ctx.isTest && !(resolve(e.pricing) || {}).loopback) return { ok: false, error: 'not-found', message: 'test mode: no real pricing pages' };
@@ -706,7 +722,7 @@ if (require.main === module) {
       };
       answer = () => ({ status: 200, body: { data: [
         { id: 'meta/llama-4:free', pricing: { prompt: '0', completion: '0' } },
-        { id: 'anthropic/claude-sonnet-5-5', pricing: { prompt: '0.000002', completion: '0.00001' } },
+        { id: 'anthropic/claude-sonnet-5-5', pricing: { prompt: '0.000002', completion: '0.00001', input_cache_read: '0.0000002' } },
         { id: 'openrouter/auto', pricing: { prompt: '-1', completion: '-1' } },
         { id: 'bad id with spaces' }, { id: 'meta/llama-4:free' }
       ] } });
@@ -718,7 +734,7 @@ if (require.main === module) {
       const byId = Object.fromEntries(fr.models.map(m => [m.id, m]));
       assert.deepEqual(Object.keys(byId).sort(), ['anthropic/claude-sonnet-5-5', 'meta/llama-4:free', 'openrouter/auto']);
       assert.deepEqual(byId['meta/llama-4:free'], { id: 'meta/llama-4:free', free: true, inPrice: 0, outPrice: 0, priceSource: 'provider' });
-      assert.deepEqual(byId['anthropic/claude-sonnet-5-5'], { id: 'anthropic/claude-sonnet-5-5', free: false, inPrice: 2, outPrice: 10, priceSource: 'provider' });
+      assert.deepEqual(byId['anthropic/claude-sonnet-5-5'], { id: 'anthropic/claude-sonnet-5-5', free: false, inPrice: 2, outPrice: 10, cacheReadPrice: 0.2, priceSource: 'provider' });
       assert.equal(byId['openrouter/auto'].priceSource, 'est', 'a nonsense price falls back to est');
       const disk = JSON.parse(fs.readFileSync(path.join(tmp, CACHE_FILE), 'utf8'));
       assert.ok(disk.openrouter.at > 0 && disk.openrouter.source === 'https://openrouter.ai/api/v1/models');
@@ -743,6 +759,8 @@ if (require.main === module) {
       assert.throws(() => setPrice({ provider: 'openrouter', model: 'x', inPrice: 5000 }), e => e.code === 'bad-input');
       // cost math at each model's own prices; Free mode and free models cost $0
       assert.equal(costOf({ provider: 'openrouter', model: 'anthropic/claude-sonnet-5-5', inTokens: 1e6, outTokens: 1e5, mode: 'paid' }), 3);
+      assert.equal(costOf({ provider: 'openrouter', model: 'anthropic/claude-sonnet-5-5', inTokens: 1e6, cacheReadTokens: 1e6, mode: 'paid' }), 0.2, 'provider cached rate, OpenAI-style inclusive input');
+      assert.equal(cleanRow(byId['anthropic/claude-sonnet-5-5']).cacheReadPrice, 0.2, 'discount survives disk validation');
       assert.equal(costOf({ provider: 'anthropic', model: 'claude-haiku-5-5', inTokens: 2e6, outTokens: 2e6, mode: 'paid' }), 1.2, 'est table');
       assert.equal(costOf({ provider: 'openrouter', model: 'meta/llama-4:free', inTokens: 1e6, outTokens: 1e6, mode: 'paid' }), 0);
       assert.equal(costOf({ provider: 'anthropic', model: 'claude-sonnet-5-5', inTokens: 1e6, outTokens: 1e6, mode: 'free' }), 0);

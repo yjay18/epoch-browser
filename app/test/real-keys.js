@@ -144,7 +144,7 @@ async function fakeServers() {
       const last = (body.messages || []).at(-1) || {};
       const results = Array.isArray(last.content) ? last.content.filter(b => b.type === 'tool_result').map(b => flatText(b.content)) : [];
       const userText = (body.messages || []).filter(m => m.role === 'user').map(m => flatText(m.content)).join('\n');
-      const out = brain({ system: body.system, userText, results, hasTools: hasBrowserTools(body) });
+      const out = brain({ system: flatText(body.system), userText, results, hasTools: hasBrowserTools(body) });
       const usage = { input_tokens: Math.ceil(JSON.stringify(body).length / 4), output_tokens: Math.ceil(out.text.length / 4) + 20 * out.calls.length };
       if (oc) Object.assign(usage, ocCost(body.model, usage.input_tokens, usage.output_tokens));
       const content = [{ type: 'text', text: out.text }, ...out.calls.map(c => ({ type: 'tool_use', id: c.id, name: c.name, input: c.input }))];
