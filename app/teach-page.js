@@ -16,7 +16,8 @@ function teachPage(op, sensitive, binding) {
     const role = e.getAttribute('role') || ({ A: 'link', BUTTON: 'button', INPUT: 'textbox', SELECT: 'combobox', TEXTAREA: 'textbox' }[e.tagName]) || e.localName;
     const name = clean(e.getAttribute('aria-label') || (e.labels ? [...e.labels].map(l => l.textContent).join(' ') : '') || e.textContent);
     const nearby = e.previousElementSibling;
-    const near = nearby && !nearby.querySelector('input,textarea,select,[contenteditable]') && !privateField(nearby) ? clean(nearby.textContent) : '';
+    // Adjacent text only when it is a label or heading: arbitrary sibling text is page content, not a step.
+    const near = nearby && /^(?:H[1-6]|LABEL|LEGEND|DT|TH)$/.test(nearby.tagName) && !nearby.querySelector('input,textarea,select,[contenteditable]') && !privateField(nearby) ? clean(nearby.textContent) : '';
     return secretText(name + near) ? null : { role, name, near };
   };
   const state = { queue: [], stop: () => { for (const [event, fn] of hooks) document.removeEventListener(event, fn, true); } };
@@ -32,7 +33,8 @@ function teachPage(op, sensitive, binding) {
       if (n.localName === 'select') { const l = label(n); if (l) { const choice = clean(n.selectedOptions?.[0]?.textContent); if (!secretText(choice)) push({ kind: 'select', ...l, choice }); } return; }
       const last = state.queue.at(-1); if (last?.kind === 'type' && last.field === kind && last.name === meta.name) state.queue[state.queue.length - 1] = meta; else push(meta);
     } else if (e.type === 'click') {
-      const l = label(n.closest('a,button,input,select,[role]') || n); if (l) push({ kind: 'click', ...l });
+      // Only controls have accessible names; a click on plain text would otherwise record that text.
+      const target = n.closest('a,button,input,select,summary,[role=button],[role=link],[role=menuitem],[role=tab],[role=checkbox],[role=radio],[role=option],[role=switch]'); const l = target && label(target); if (l) push({ kind: 'click', ...l });
     } else if (e.type === 'copy' || e.type === 'selectionchange') {
       if (privateField(document.activeElement)) return;
       const selection = getSelection(), node = selection?.anchorNode?.parentElement;

@@ -75,7 +75,7 @@ async function start(P) {
 }
 async function stop(P) {
   const rec = records.get(P.id); if (!rec) S.bad('no recording');
-  await rec.drain(); rec.end(); records.delete(P.id);
+  await rec.drain().catch(() => {}); rec.end(); records.delete(P.id); // a lost page context must not leave the recording stuck on
   const abstract = rec.steps; rec.steps = [];
   const ac = new AbortController(); drafts.set(P.id, { pending: true, ac, P }); emit(P);
   try {

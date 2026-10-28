@@ -19,7 +19,7 @@ const s = description => ({ type: 'string', description });
 const def = (name, description, properties, required) => ({ name, description, inputSchema: { type: 'object', properties, required, additionalProperties: false } });
 const DEFS = [
   def('routine_list', 'List saved routines in your approved profile.', {}, []),
-  def('routine_run', 'Start a saved routine by name in ghost tabs with its budgets and normal action gates.', { name: s('Routine name'), parameters: { type: 'object', additionalProperties: { type: 'string' } } }, ['name']),
+  def('routine_run', 'Ask the owner to start a saved routine by name: Dot asks Yes/No in a notification, then runs it in ghost tabs with its budgets and normal action gates.', { name: s('Routine name'), parameters: { type: 'object', additionalProperties: { type: 'string' } } }, ['name']),
   def('ghost_open', "Open a ghost tab: a hidden tab in Dot that you drive while the owner can watch it. It uses the owner's current space (their sign-ins) unless isolated is true. Returns its id.",
     { url: s('Optional http(s) URL, domain or search words to load'), isolated: { type: 'boolean', description: 'Use a throwaway session with no sign-ins' } }, []),
   def('ghost_list', 'List your open ghost tabs: id, url and current step.', {}, []),

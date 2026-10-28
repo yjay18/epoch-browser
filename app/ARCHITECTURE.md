@@ -6143,10 +6143,12 @@ Phase E. This extends sections 39–40, 42, 47, 48 and 50. No dependency, backgr
   bounded to 8 MB): at most 100 routines, 30 prior versions per routine and 300 completed run cards. Saves use optimistic
   version checks. Each version carries an ordinary skill manifest, semantic version, bounded action input schema and
   base64 Markdown instructions, validated by the existing skill format. Editing cannot carry permissions or grants.
-- `skills.js` includes these skills by name. Their single `run` action requires the routine's name in the owner goal;
-  `command-list.js` / `command-sources.js` expose `/run <routine>`, and the bar lists saved routine names. The shared
+- `skills.js` includes these skills by name. Their single `run` action requires the routine's name in the owner goal,
+  and every parameter value the model passes must appear in the owner's own words. `/run <routine>` is owner-only:
+  the bar runs it; `commands.run` (models, plugins) refuses it, and the index marks those rows owner-only. The shared
   MCP definitions add `routine_list` and `routine_run`, after the existing external-agent/profile authorization.
-  MCP-started routines are unattended for exact-site sign-in grants; no caller can configure a schedule through a tool.
+  MCP-started routines take the scheduled path: the same notification Yes, Pause all and unattended sign-in grant rules;
+  no caller can configure a schedule through a tool.
 - Settings › Routines lists, views, edits and deletes routines, edits parameters/defaults and triggers, and shows prior
   versions (loading one makes an editable draft). Test run drives watched ghost tabs. Important-action prompts, saved
   sign-in and install tools are refused during tests, including automatic code filling. Saving requires the exact
@@ -6165,7 +6167,7 @@ Phase E. This extends sections 39–40, 42, 47, 48 and 50. No dependency, backgr
 - `teach-page.js` runs in a named isolated main-frame world. A random CDP Runtime binding exists only in that execution
   context; main verifies the binding name and context. The web page has no recording IPC or binding. Only trusted DOM
   actions enter the bounded semantic stream: navigation URLs without credentials/query/fragment; click role, accessible
-  name and bounded adjacent text; field kind; plain text/search/textarea values; selected option labels; selection/copy
+  name and an adjacent label or heading (never other sibling text); clicks count only on controls; field kind; plain text/search/textarea values; selected option labels; selection/copy
   kind and role. Local page-category probes return no page text. Password/card/code fields reuse `autofill.isSensitiveField` and never have their values read. Copy and
   selection text, clipboard contents, screenshots and the page body never enter the recording or model input. Native typing coalesces by field.
 - Stop passes only abstract steps to a single cheap text-model call. Captured strings are marked untrusted data; returned
@@ -6182,8 +6184,8 @@ Phase E. This extends sections 39–40, 42, 47, 48 and 50. No dependency, backgr
   in Shared settings; routine definitions, clocks, charges and results stay in their own profiles. Quick settings has
   Pause all schedules. Incognito cannot mutate scheduling or teaching settings.
 - Triggers: daily, weekdays, one weekday at a wall time in an explicit IANA zone; every N elapsed hours; profile open;
-  or a page value changes. Calendar calculation uses real instants, handles DST, skips a nonexistent wall minute and
-  runs a repeated wall time once per local date. Overdue times coalesce into one late run on next profile open; they
+  or a page value changes. Calendar calculation uses real instants, handles DST, runs a wall time lost to a DST gap at
+  the first minute after the gap and runs a repeated wall time once per local date. Overdue times coalesce into one late run on next profile open; they
   never stack. Time triggers that fall during an existing run are consumed. A routine cannot overlap its own waiting,
   running or paused run. Several routines can await answers; the existing agent lock still serializes profile tasks.
 - Before every scheduled execution, `agent-confirm.question` forces a macOS notification with
@@ -6222,7 +6224,7 @@ Phase E. This extends sections 39–40, 42, 47, 48 and 50. No dependency, backgr
   a fresh owner sign-in. Native notification presentation/action layout is subject to macOS settings and needs integration QA.
 - `node test/phaseE.js` is wired into `npm run check`: temporary profiles, version/schema checks, private mode, validation,
   DST gap/fold/weekdays, coalesced late runs, overlap, skipped/paused schedules, cheap change baselines, daily charges,
-  three-failure pause, native Yes/No/timeout/abort races, semantic field privacy, scripted-input refusal and real agent-loop
+  three-failure pause (a held agent lock is a skip, not a failure), native Yes/No/timeout/abort races, semantic field privacy, scripted-input refusal and real agent-loop
   checks for step caps within one reply, dry-run forms, unattended purchase refusal, browser-only skills and paid caps.
   Existing settings numbering/shared-settings checks are updated without removing their assertions.
 - `test/e2eE.js` is registered in `e2e.js`: hidden local fixtures, trusted versus scripted recording, abstract-only model

@@ -79,6 +79,8 @@ function runtime(over = {}) {
         onGhost: async g => { if (test) require('./ghost').of(P).peek(g.id, true); const replay = await g.replayId?.(); if (replay && !card.replays.includes(replay)) { card.replays.push(replay); store.flush(); } },
         onCost: cost,
         log: e => { if (e.kind === 'step') card.summary = String(e.text).slice(0, 1000); } });
+      // The profile's agent lock was held by another task: nothing ran, so this is a skip, never a failure toward the pause.
+      if (result.error === 'busy') { card.status = 'skipped'; card.summary = 'Skipped · Dot was busy with another task'; return { ...result, run: card.id }; }
       cost(result.spend?.usd ?? card.cost);
       card.status = result.ok ? 'done' : result.error === 'stopped' && !card.capped ? 'stopped' : 'failed'; card.summary = (card.capped ? 'Stopped at the time cap' : result.summary || result.message || card.summary || result.error || 'Stopped').slice(0, 1000);
       if (!draft) { const current = store.get(r.id); if (current) { current.failures = result.ok ? 0 : current.failures + (card.status === 'failed' ? 1 : 0); if (current.failures >= 3) { current.paused = true; d.notify(P, current.name + ' paused after three failures'); } } }

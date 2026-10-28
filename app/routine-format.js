@@ -43,7 +43,7 @@ function snapshot(id, v, version = 1) {
   S.entry(entry);
   return { manifest: { id, name: v.name, version: version + '.0.0', author: 'Dot owner', provides: ['skill'], assets: [], settings: {}, capabilities: [], description: v.goal.slice(0, 200), entries: { skill: entry } }, files: { 'instructions.md': Buffer.from(v.goal + '\n' + v.steps.join('\n') + '\nRun only when the owner requests this routine by name. Sites are informational. All browser permission gates still apply.').toString('base64') } };
 }
-// Calendar scans use real instants in the owner's IANA zone: missing DST times skip; repeated times run once per date.
+// Calendar scans use real instants in the owner's IANA zone: a time lost to a DST gap runs at the first minute after it; repeated times run once per date.
 function next(t, after) {
   if (t.kind === 'hours') return after + t.hours * 3600e3;
   if (!['daily', 'weekday', 'weekly'].includes(t.kind)) return null;
@@ -52,7 +52,7 @@ function next(t, after) {
   const previous = parts(after), days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   for (let at = Math.floor(after / 60000) * 60000 + 60000, end = at + 8 * 86400e3; at < end; at += 60000) {
     const p = parts(at), day = days.indexOf(p.weekday);
-    if (p.hour + ':' + p.minute !== t.time || t.kind === 'weekday' && (day === 0 || day === 6) || t.kind === 'weekly' && day !== t.day) continue;
+    if (p.hour + ':' + p.minute < t.time || t.kind === 'weekday' && (day === 0 || day === 6) || t.kind === 'weekly' && day !== t.day) continue;
     if (previous.hour + ':' + previous.minute >= t.time && p.year + p.month + p.day === previous.year + previous.month + previous.day) continue;
     return at;
   }

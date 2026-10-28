@@ -130,6 +130,8 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt, browserO
     if (row.routine) {
       const owner = String(state.ownerMessage || state.goal).toLowerCase();
       if (!owner.includes(row.name.toLowerCase())) S.bad('the owner must request this routine by name');
+      // Values the model picked from page or tool text never reach a routine: each must be in the owner's own words.
+      if (Object.values(input.input).some(v => !owner.includes(String(v).toLowerCase()))) S.bad('routine values must come from the owner');
       return require('./routines').run(P, row.id, { parameters: input.input, signal: state.signal });
     }
     const result = await core(P, action.api, input.input, state);

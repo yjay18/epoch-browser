@@ -299,7 +299,8 @@ async function call(conn, name, a, meta, reqId) {
 async function runTool(conn, name, a, tk) {
   const G = ghostsOf(conn.profile);
   if (name === 'routine_list') return text({ routines: require('./routines').catalog(conn.profile).map(r => ({ name: r.name, goal: r.description })) });
-  if (name === 'routine_run') return text(await require('./routines').run(conn.profile, short(a.name, 64), { parameters: a.parameters || {}, unattended: true, signal: conn.ctrl.signal }));
+  // scheduled: the same notification Yes, Pause all and unattended gates as a timed run
+  if (name === 'routine_run') return text(await require('./routines').run(conn.profile, short(a.name, 64), { parameters: a.parameters || {}, scheduled: true, signal: conn.ctrl.signal }));
   if (name === 'ghost_open') {
     const h = await G.open({ owner: conn.name, ownerKind: 'mcp', space: deps.space(conn.profile),
       isolated: a.isolated === true || deps.isolatedDefault(conn.profile), taskCount: conn.ghosts.size });
