@@ -322,7 +322,7 @@ function createManager(o) {
     if (t.id === fsId) { const [width, height] = opts.win.getContentSize(); return t.view.setBounds({ x: 0, y: 0, width, height }); } // the whole window
     const s = pairs.get(t.id); t.view.setBounds(s ? panes(s)[s.left === t.id ? 'left' : 'right'] : frame());
   }
-  /** The bar's height (93, or 121 with the bookmarks bar) and the side panel's width; call layout() after. */
+  /** The bar's height (81, or 109 with the bookmarks bar) and the side panel's width; call layout() after. */
   function setFrame({ barHeight, right, left, bottom } = {}) {
     if (Number.isInteger(barHeight) && barHeight >= 0) opts.barHeight = barHeight; // 0: the bar floats over the page (full screen)
     if (Number.isInteger(right) && right >= 0) insetRight = right;
@@ -1447,7 +1447,7 @@ if (require.main === module) {
   const mkSpaces = (ids, PA) => { const l = ids.map(id => ({ id, name: id.toUpperCase() })); return { ids: () => l.map(x => x.id), list: () => l.map(x => ({ ...x })),
     has: id => l.some(x => x.id === id), defaultId: () => l[0].id, add: id => l.push({ id, name: id }), sessionFor: id => ({ partition: PA + id }) }; };
   const PA = { id: 'default', name: 'main' }, PB = { id: 'bbbbbbbb', name: 'b' }, changes = { a: 0, b: 0 };
-  const base = { win, barHeight: 93, raiseShell() {}, onActive() {}, onSlash() {} };
+  const base = { win, barHeight: 81, raiseShell() {}, onActive() {}, onSlash() {} };
   const A = createManager({ ...base, profile: PA, spaces: mkSpaces(['home', 'work'], 'a-'), onChange: () => changes.a++ });
   const B = createManager({ ...base, profile: PB, spaces: mkSpaces(['home'], 'b-'), onChange: () => changes.b++ });
   assert.strictEqual(of(PA), A); assert.strictEqual(of(PB), B); assert.strictEqual(of({ id: 'nope' }), null); assert.strictEqual(of(null), null);
@@ -1487,6 +1487,14 @@ if (require.main === module) {
   const A3 = createManager({ ...base, profile: PA, spaces: mkSpaces(['home'], 'a3-'), onChange() {} });
   const otherSettings = A3.openSettings();
   assert.notStrictEqual(otherSettings, sid, 'another window of the same profile gets its own settings');
+  const ghostWC = new (require('node:events').EventEmitter)(); ghostWC.isDestroyed = () => false;
+  ghostWC.mainFrame = { url: GHOSTS_URL }; A.dockView('ghosts', ghostWC);
+  const ge = { sender: ghostWC, senderFrame: ghostWC.mainFrame };
+  assert.ok(A.isInternalSender(ge, 'ghosts') && !B.isInternalSender(ge, 'ghosts') && !A3.isInternalSender(ge, 'ghosts'));
+  assert.equal(A.idOf(ghostWC), null, 'the hosted ghost page is not a tab');
+  assert.ok(!A.isInternalSender({ ...ge, senderFrame: { url: GHOSTS_URL } }, 'ghosts'), 'child frames are refused');
+  ghostWC.mainFrame.url = 'https://example.test/'; assert.ok(!A.isInternalSender(ge, 'ghosts')); ghostWC.mainFrame.url = GHOSTS_URL;
+  ghostWC.emit('destroyed'); assert.ok(!A.isInternalSender(ge, 'ghosts'));
   A3.dispose();
   // deprecated module-level calls: a tab id goes to its own window; the rest to the focused (else first) window
   assert.strictEqual(module.exports.spaceOf(b1), 'home'); assert.strictEqual(module.exports.wcOf(a2), A.wcOf(a2));
@@ -1520,7 +1528,7 @@ if (require.main === module) {
   const D = createManager({ ...base, onInput: (id, input) => ownerInputs.push([id, input]), profile: { id: 'dddddddd', name: 'd' }, spaces: mkSpaces(['home', 'work'], 'd-'), onChange() {},
     onActive: id => ev2.active.push(id), onDeactivate: id => ev2.gone.push(id), onSplit: x => ev2.split.push(x) });
   const vw = id => D.viewOf(id), shownIds = () => D.list().tabs.filter(t => vw(t.id).visible).map(t => t.id), order = () => D.list().tabs.map(t => t.id);
-  const FULL = { x: 0, y: 93, width: 800, height: 507 }, lastSplit = () => ev2.split.at(-1), reset = () => { ev2.gone.length = 0; };
+  const FULL = { x: 0, y: 81, width: 800, height: 519 }, lastSplit = () => ev2.split.at(-1), reset = () => { ev2.gone.length = 0; };
   const d1 = D.create({ url: 'https://one.example/' }), d2 = D.create({ url: 'https://two.example/' }), d3 = D.create({ url: 'https://three.example/' });
   const dw = D.create({ url: 'https://w.example/', space: 'work', activate: false });
   reset();
@@ -1531,11 +1539,11 @@ if (require.main === module) {
   assert.deepStrictEqual(order(), [d2, d3, d1], 'the right tab moves to just after the left one');
   assert.strictEqual(D.activeId(), d3, 'the active one of the two keeps focus');
   assert.deepStrictEqual([shownIds(), ev2.gone], [[d3, d1], []]);
-  // 800 x 600 with a 93 px bar: a 800 x 507 frame; 794 px for the panes and a 6 px gap
-  assert.deepStrictEqual([vw(d3).bounds, vw(d1).bounds], [{ x: 0, y: 93, width: 397, height: 507 }, { x: 403, y: 93, width: 397, height: 507 }]);
+  // 800 x 600 with a 81 px bar: a 800 x 519 frame; 794 px for the panes and a 6 px gap
+  assert.deepStrictEqual([vw(d3).bounds, vw(d1).bounds], [{ x: 0, y: 81, width: 397, height: 519 }, { x: 403, y: 81, width: 397, height: 519 }]);
   const spl = win.contentView.children.find(v => D.isSplitter(v.webContents));
   assert.ok(spl && spl.visible && spl.prefs.sandbox === true && spl.prefs.contextIsolation === true && spl.prefs.nodeIntegration === false && /preload-shell\.js$/.test(spl.prefs.preload));
-  assert.deepStrictEqual([spl.bounds, spl.webContents.query], [{ x: 397, y: 93, width: 6, height: 507 }, { query: { split: '1' } }]);
+  assert.deepStrictEqual([spl.bounds, spl.webContents.query], [{ x: 397, y: 81, width: 6, height: 519 }, { query: { split: '1' } }]);
   assert.ok(!D.isSplitter(vw(d3).webContents) && !D.isSplitter(null) && !A.isSplitter(spl.webContents));
   assert.deepStrictEqual(lastSplit(), { left: { id: d3, x: 0, width: 397 }, right: { id: d1, x: 403, width: 397 }, ratio: 0.5, focused: 'left', dragging: false });
   assert.deepStrictEqual(spl.webContents.sent.at(-1), ['split:update', { split: lastSplit() }], 'the splitter hears it too');
@@ -1563,7 +1571,7 @@ if (require.main === module) {
   // a vertical rail, the chat dock and a bottom bar: the split shares the frame they leave
   size[0] = 1400; size[1] = 900; D.setFrame({ left: 184, right: 360, bottom: true }); D.setSplitRatio(d3, 0.5); D.layout();
   assert.deepStrictEqual([vw(d3).bounds, spl.bounds, vw(d1).bounds],
-    [{ x: 184, y: 0, width: 425, height: 807 }, { x: 609, y: 0, width: 6, height: 807 }, { x: 615, y: 0, width: 425, height: 807 }]);
+    [{ x: 184, y: 0, width: 425, height: 819 }, { x: 609, y: 0, width: 6, height: 819 }, { x: 615, y: 0, width: 425, height: 819 }]);
   assert.deepStrictEqual([lastSplit().left, lastSplit().right], [{ id: d3, x: 184, width: 425 }, { id: d1, x: 615, width: 425 }], 'a resize is reported');
   D.setFrame({ right: 900 }); D.layout(); // 316 px: two 240 px panes cannot fit, so it halves
   assert.deepStrictEqual([vw(d3).bounds.width, vw(d1).bounds.width], [155, 155]);
@@ -1573,7 +1581,7 @@ if (require.main === module) {
   const kids = win.contentView.children;
   assert.deepStrictEqual([spl.bounds, lastSplit().dragging], [FULL, true]);
   assert.ok(kids.indexOf(spl) > kids.indexOf(vw(d3)) && kids.indexOf(spl) > kids.indexOf(vw(d1)));
-  assert.ok(D.splitDrag(false)); assert.deepStrictEqual([spl.bounds, lastSplit().dragging], [{ x: 397, y: 93, width: 6, height: 507 }, false]);
+  assert.ok(D.splitDrag(false)); assert.deepStrictEqual([spl.bounds, lastSplit().dragging], [{ x: 397, y: 81, width: 6, height: 519 }, false]);
   // swap: the sides change places, the strip follows, the focus stays on the same tab
   assert.ok(D.swapSplit(d1) && !D.swapSplit(d2));
   assert.deepStrictEqual([D.splitOf(d3), order(), vw(d1).bounds.x, vw(d3).bounds.x, lastSplit().focused], [{ left: d1, right: d3, ratio: 0.5 }, [d2, d1, d3], 0, 403, 'right']);

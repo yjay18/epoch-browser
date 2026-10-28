@@ -121,17 +121,17 @@ module.exports = async h => {
     click(tr.view.webContents, 30, 30); await js(tr.view.webContents, `dotPlugin.openDashboard('work')`); await sleep(500);
     check('a transition cannot open dashboards', Wr.dashboardName === 'personal', Wr.dashboardName); host.endTransition(P0);
 
-    // ---- the whole flight, the door step and the hand-off: about 4.25 s since 44 (half its 8.5 s timeline)
+    // ---- the whole flight, the door step and the hand-off: about 2.125 s since 46 (a quarter of its 8.5 s timeline)
     await goHome(); await streetReady();
     const t0 = Date.now(); await S(`dot.dashboards.open('work')`); tr = host.transitions.get(P0.id); const end = watchStop(tr), tw = tr.view.webContents;
-    let marks = {}; while (host.transitions.has(P0.id) && Date.now() - t0 < 12000) { const s = await state(tw); if (s?.marks) marks = s.marks; await sleep(100); }
-    check('the transition flies to the shop, opens its doors, goes through and hands off with done() inside 5.75 s', end.reason === 'done' && end.at - t0 < 5750 && marks.door >= .99 && marks.inside === true, { reason: end.reason, ms: end.at - t0, marks });
+    let marks = {}; while (host.transitions.has(P0.id) && Date.now() - t0 < 12000) { const s = await state(tw); if (s?.marks) marks = s.marks; await sleep(25); }
+    check('the transition flies to the shop, opens its doors, goes through and hands off with done() inside 3.5 s', end.reason === 'done' && end.at - t0 < 3500 && marks.door >= .99 && marks.inside === true, { reason: end.reason, ms: end.at - t0, marks });
     check('the Work dashboard is showing after the hand-off', tabs.list().tabs.find(t => t.id === tabs.activeId())?.internal === 'dashboard' && Wr.dashboardName === 'work');
     // /home: a short calm fade back to the street
     const h0 = Date.now(); await S('dot.dashboards.home()'); tr = host.transitions.get(P0.id); const back = watchStop(tr);
     const cover = await until(async () => { const s = await state(tr.view.webContents); return s && s; }, 3000);
     await settled();
-    check('/home fades calmly back to the start page', back.reason === 'done' && back.at - h0 < 2000 && !!cover && Object.keys(cover.signs).length === 0 && tabs.activeId() === homeId(), { reason: back.reason, ms: back.at - h0 });
+    check('/home fades calmly back to the start page', back.reason === 'done' && back.at - h0 < 1500 && !!cover && Object.keys(cover.signs).length === 0 && tabs.activeId() === homeId(), { reason: back.reason, ms: back.at - h0 });
     // Esc skips
     await streetReady(); await S(`dot.dashboards.open('studio')`); tr = host.transitions.get(P0.id); const skip = watchStop(tr);
     await until(async () => (await state(tr.view.webContents))?.ready, 5000); await sleep(300); esc();
@@ -148,7 +148,7 @@ module.exports = async h => {
     const m0 = Date.now(); await S(`dot.dashboards.open('work')`); tr = host.transitions.get(P0.id); const rm = watchStop(tr);
     app.removeListener('web-contents-created', onCreated);
     let rs = null; while (host.transitions.has(P0.id) && Date.now() - m0 < 8000) { rs = (await state(tr.view.webContents)) || rs; await sleep(100); }
-    check('reduced motion: the transition fades to the shop and into the dashboard, without flying', rm.reason === 'done' && rm.at - m0 < 3000 && rs?.reduce === true && !(rs?.marks?.door > 0), { reason: rm.reason, ms: rm.at - m0, rs });
+    check('reduced motion: the transition fades to the shop and into the dashboard, without flying', rm.reason === 'done' && rm.at - m0 < 2000 && rs?.reduce === true && !(rs?.marks?.door > 0), { reason: rm.reason, ms: rm.at - m0, rs });
     hwc().debugger.detach();
   } finally {
     host.endTransition(P0);

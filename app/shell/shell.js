@@ -882,6 +882,7 @@ const commandHandlers = {
   '/close': () => activeId && call(dot.tabs.close(activeId)),
   '/reload': () => call(dot.nav.reload()),
   '/home': () => call(dot.dashboards.home()),
+  '/undo dashboard': () => call(dot.dashboards.undo()),
   '/files': () => dot.lab.open(),
   '/tldr': () => agent('tldr', ''),
   '/history': showHistory,
@@ -1257,6 +1258,7 @@ function renderGhosts(g) {
 }
 dot.on('ghosts:update', d => { renderGhosts(Array.isArray(d) ? d : d?.ghosts); ghostPeek = Number.isInteger(d?.peek) ? d.peek : null; renderTakeover(); });
 ghostsBtn.onclick = opener(() => dot.ghosts.open());
+dot.on('ghosts:view', d => ghostsBtn.setAttribute('aria-pressed', String(d?.open === true)));
 
 // ---------- chat: the icon opens and closes the side panel ----------
 let chatOpen = false;
@@ -1871,6 +1873,7 @@ function setIncognito(d) {
   incog = { on: d.incognito, ai: d.ai === true,
     parent: typeof p?.id === 'string' && typeof p.name === 'string' ? { id: p.id, name: p.name.slice(0, 64), color: p.color } : null };
   document.documentElement.classList.toggle('incognito', incog.on);
+  ghostsBtn.hidden = incog.on && !incog.ai;
   renderBadge();
   if (!profileMenu.hidden) renderProfileMenu();
 }
@@ -2110,7 +2113,7 @@ function setLookLayout(l) {
   if (typeof l.fullscreen === 'boolean') root.classList.toggle('win-fs', l.fullscreen);
   root.classList.toggle('compact', l.compact === true); root.classList.toggle('auto-hide', l.autoHide === true && !root.classList.contains('win-fs'));
   if (typeof l.revealed === 'boolean') root.classList.toggle('bar-hidden', !l.revealed);
-  if (Number.isInteger(l.barHeight)) { root.style.setProperty('--bar-h',l.barHeight+'px'); const base=l.barHeight-(l.bookmarks?28:0),row1=base<93?34:44,row2=base-row1-1; root.style.setProperty('--row1-height',row1+'px'); root.style.setProperty('--row2-height',row2+'px'); root.style.setProperty('--term-height',Math.min(34,row2-8)+'px'); }
+  if (Number.isInteger(l.barHeight)) { root.style.setProperty('--bar-h',l.barHeight+'px'); const base=l.barHeight-(l.bookmarks?28:0),row1=base<81?34:38,row2=base-row1-1; root.style.setProperty('--row1-height',row1+'px'); root.style.setProperty('--row2-height',row2+'px'); root.style.setProperty('--term-height',Math.min(34,row2-8)+'px'); }
 }
 dot.on('layout:update', setLookLayout);
 dot.on('looks:update', l => { setLookLayout(l.layout); });

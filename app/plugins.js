@@ -14,29 +14,49 @@ function emit(P, kind = 'look') {
 }
 function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 const LATER = new Set(['hk-street']); // starters added after the first set: an existing library gets them once (.starters-v2)
+function copyStarter(id, dest) {
+  fs.cpSync(path.join(__dirname, 'plugin-starters', id), dest, { recursive: true });
+  if (id === 'road') {
+    fs.copyFileSync(require('./paths').HOME_FILE, path.join(dest, 'background.html'));
+    fs.cpSync(path.join(require('./paths').SITE_DIR, 'cars'), path.join(dest, 'cars'), { recursive: true });
+    const m = JSON.parse(fs.readFileSync(path.join(dest, 'dot-plugin.json')));
+    m.assets = fs.readdirSync(path.join(dest, 'cars')).filter(f => f.endsWith('.js')).map(f => 'cars/' + f);
+    writePrivate(path.join(dest, 'dot-plugin.json'), JSON.stringify(m));
+  }
+}
+function starterSnapshot(id) {
+  const s = F.snapshot(path.join(__dirname, 'plugin-starters', id));
+  if (id === 'road') {
+    s.files['background.html'] = fs.readFileSync(require('./paths').HOME_FILE).toString('base64');
+    s.manifest.assets = fs.readdirSync(path.join(require('./paths').SITE_DIR, 'cars')).filter(f => f.endsWith('.js')).map(f => 'cars/' + f);
+    for (const f of s.manifest.assets) s.files[f] = fs.readFileSync(path.join(require('./paths').SITE_DIR, f)).toString('base64');
+  }
+  return F.validateSnapshot(s);
+}
 function seed() {
   const marker = path.join(library, '.starters-v1'), v2 = path.join(library, '.starters-v2'); if (fs.existsSync(v2)) return;
   const starters = path.join(__dirname, 'plugin-starters'), fresh = !fs.existsSync(marker);
   for (const id of fs.readdirSync(starters)) {
     const dest = path.join(library, id); if (fs.existsSync(dest) || !fresh && !LATER.has(id)) continue;
-    fs.cpSync(path.join(starters, id), dest, { recursive: true });
-    if (id === 'road') {
-      fs.copyFileSync(require('./paths').HOME_FILE, path.join(dest, 'background.html'));
-      fs.cpSync(path.join(require('./paths').SITE_DIR, 'cars'), path.join(dest, 'cars'), { recursive: true });
-      const m = JSON.parse(fs.readFileSync(path.join(dest, 'dot-plugin.json')));
-      m.assets = fs.readdirSync(path.join(dest, 'cars')).filter(f => f.endsWith('.js')).map(f => 'cars/' + f);
-      writePrivate(path.join(dest, 'dot-plugin.json'), JSON.stringify(m));
-    }
+    copyStarter(id, dest);
   }
   if (fresh) writePrivate(marker, '1');
   writePrivate(v2, '1');
 }
-// Starters whose timing changed (44) replace an untouched copy of their only earlier release, once; an edited copy stays.
-const EARLIER = { 'hk-street': 'a57a75e01ca5e40adc1208854d05a01217aaac8f696da2e714701a79aae3ef0e', fade: '791b3dbb1d034a66aae0dde5aadee0e025bd283026c6ecda50d54101d997804f', 'dot-dissolve': 'a0af3494ad0237e0ad69e64d2a85a351a6c355e5f84db8f459cad9a908b80f84' };
+// Known untouched releases (44, 46) renew once; owner edits and per-profile settings stay.
+const EARLIER = {
+  road: ['8d182f4f58236b3353bbe718429e7846737a01e6eebfecf6375ca9f5de023fea'],
+  'hk-street': ['a57a75e01ca5e40adc1208854d05a01217aaac8f696da2e714701a79aae3ef0e', 'ad34dad63cf04be8e17fd60d867129acc1d39d465390c65ae72b2d439e948602'],
+  fade: ['791b3dbb1d034a66aae0dde5aadee0e025bd283026c6ecda50d54101d997804f', 'addd45e64fc6645514e5ff7cb06bc1688817ab88960a00a04af1b883ccd646be'],
+  'dot-dissolve': ['a0af3494ad0237e0ad69e64d2a85a351a6c355e5f84db8f459cad9a908b80f84', 'b201ce19028e8d46735e9acf30ad24301ee7085317bc205a203122f3184e84bb'],
+  'dot-dark': ['f7eaf972fa04ca884065a5b348518a41e8bd3134667e73ec73f56b506bb008be'],
+  'dot-light': ['8c43d3c3a963f640422dc24b8ae5d946c60fef251f68ef01ba711845770b9897']
+};
+const earlier = (id, s) => !!EARLIER[id]?.includes(hash(s));
 function renew() {
-  const v3 = path.join(library, '.starters-v3'); if (fs.existsSync(v3)) return;
-  for (const [id, was] of Object.entries(EARLIER)) { const dest = path.join(library, id); try { if (hash(F.snapshot(dest)) === was) { fs.rmSync(dest, { recursive: true }); fs.cpSync(path.join(__dirname, 'plugin-starters', id), dest, { recursive: true }); } } catch {} }
-  writePrivate(v3, '1');
+  const v4 = path.join(library, '.starters-v4'); if (fs.existsSync(v4)) return;
+  for (const id of Object.keys(EARLIER)) { const dest = path.join(library, id); try { if (earlier(id, F.snapshot(dest))) { fs.rmSync(dest, { recursive: true }); copyStarter(id, dest); } } catch {} }
+  writePrivate(v4, '1');
 }
 function watch(id, dir) {
   if (watchers.has(id)) { const w = watchers.get(id); w.close(); }
@@ -149,8 +169,13 @@ function create(c) {
   }
   function sync(id) {
     const item = entries.get(id); if (!item?.snapshot) return;
-    const e = edit(id), h = hash(item.snapshot); if (e.base === h) return;
-    const old = current(id), s = item.snapshot;
+    const e = edit(id), h = hash(item.snapshot), old = current(id), s = item.snapshot;
+    // A renewed library must also replace its untouched cached profile version, rather than wait as a code preview.
+    if (earlier(id, old) && h === hash(starterSnapshot(id))) {
+      if (!e.pending || earlier(id, e.pending)) { e.pending = null; record(id, s, 'starter update'); }
+      e.base = h; persist(id); return;
+    }
+    if (e.base === h) return;
     if (!e.versions.length) record(id, s, 'installed ' + s.manifest.version);
     else if (codeChanged(old, s)) { e.pending = copy(s); persist(id); }
     else record(id, s, 'local look edit');
@@ -269,19 +294,30 @@ if (require.main === module) {
     // a library seeded by the first starter set gets the street once, and never again after the owner removes it
     const lib2 = path.join(tmp, 'lib2'), keep = library; fs.mkdirSync(path.join(lib2, 'Shared/plugins'), { recursive: true }); fs.writeFileSync(path.join(lib2, 'Shared/plugins/.starters-v1'), '1');
     library = path.join(lib2, 'Shared/plugins'); seed(); a.deepEqual(fs.readdirSync(library).filter(f => !f.startsWith('.')), ['hk-street']); fs.rmSync(path.join(library, 'hk-street'), { recursive: true }); seed(); a.ok(!fs.existsSync(path.join(library, 'hk-street'))); library = keep;
-    // 44: an untouched copy of a starter's earlier release is renewed once (faster transitions); an edited copy stays
+    // 46: v3 libraries and untouched cached versions renew; edits, previews and saved settings stay.
     const lib3 = path.join(tmp, 'lib3/Shared/plugins'), starter = id => path.join(__dirname, 'plugin-starters', id); fs.mkdirSync(lib3, { recursive: true });
-    for (const id of ['fade', 'dot-dissolve']) fs.cpSync(starter(id), path.join(lib3, id), { recursive: true });
-    const oldFade = JSON.parse(fs.readFileSync(path.join(lib3, 'fade/dot-plugin.json'))); oldFade.settings.duration.default = .4; fs.writeFileSync(path.join(lib3, 'fade/dot-plugin.json'), JSON.stringify(oldFade));
-    fs.appendFileSync(path.join(lib3, 'dot-dissolve/transition.js'), '\n// mine'); const earlier = { ...EARLIER }; EARLIER.fade = hash(F.snapshot(path.join(lib3, 'fade')));
-    library = lib3; renew(); library = keep; Object.assign(EARLIER, earlier);
-    a.equal(F.snapshot(path.join(lib3, 'fade')).manifest.settings.duration.default, .2, 'an untouched earlier fade is renewed');
-    a.ok(fs.readFileSync(path.join(lib3, 'dot-dissolve/transition.js'), 'utf8').endsWith('// mine'), 'an edited starter is kept'); a.ok(fs.existsSync(path.join(lib3, '.starters-v3')));
-    // the shipped timings: the street's flight plays in half its timeline, the fades are short
+    const oldFade = F.snapshot(starter('fade')); oldFade.manifest.settings.duration.default = .2;
+    oldFade.files['transition.js'] = Buffer.from(bytes(oldFade, 'transition.js').replace('||.1', '||.2')).toString('base64');
+    a.ok(earlier('fade', oldFade), 'the real section 44 release is recognised');
+    fs.cpSync(starter('fade'), path.join(lib3, 'fade'), { recursive: true });
+    fs.writeFileSync(path.join(lib3, 'fade/dot-plugin.json'), JSON.stringify(oldFade.manifest));
+    fs.writeFileSync(path.join(lib3, 'fade/transition.js'), bytes(oldFade, 'transition.js'));
+    fs.cpSync(starter('dot-dissolve'), path.join(lib3, 'dot-dissolve'), { recursive: true });
+    fs.appendFileSync(path.join(lib3, 'dot-dissolve/transition.js'), '\n// mine'); fs.writeFileSync(path.join(lib3, '.starters-v3'), '1');
+    library = lib3; renew(); library = keep;
+    a.equal(F.snapshot(path.join(lib3, 'fade')).manifest.settings.duration.default, .1, 'an untouched v3 fade is renewed');
+    a.ok(fs.readFileSync(path.join(lib3, 'dot-dissolve/transition.js'), 'utf8').endsWith('// mine'), 'an edited starter is kept'); a.ok(fs.existsSync(path.join(lib3, '.starters-v4')));
+    const editFile = path.join(C.dir, 'plugin-versions/fade.json'); fs.mkdirSync(path.dirname(editFile), { recursive: true });
+    fs.writeFileSync(editFile, JSON.stringify({ base: hash(oldFade), versions: [{ id: 'old', at: 1, label: 'installed', snapshot: oldFade }] }));
+    const update = create({ profile: C, userData: C.dir }); update.list();
+    a.equal(update.current('fade').manifest.settings.duration.default, .1, 'the profile runs the renewed code immediately'); a.equal(update.edit('fade').pending, null);
+    update.set('fade', { settings: { duration: .7 } }); update.list(); a.equal(update.state('fade').settings.duration, .7, 'saved durations stay');
     const street = fs.readFileSync(path.join(starter('hk-street'), 'street.js'), 'utf8'), num = re => Number(re.exec(street)[1]);
-    a.ok(num(/END = ([\d.]+)/) / num(/PACE = ([\d.]+)/) <= 4.3 && num(/end: ([\d.]+) \}/) / num(/PACE = ([\d.]+)/) <= 1.4, 'street flight about 4.25 s, reduced fade 1.4 s');
-    a.ok(F.snapshot(starter('fade')).manifest.settings.duration.default <= .2 && F.snapshot(starter('dot-dissolve')).manifest.settings.duration.default <= .8);
+    a.equal(num(/\bEND = ([\d.]+)/) / num(/PACE = ([\d.]+)/), 2.125, 'street flight 2.125 s');
+    a.equal(num(/end: ([\d.]+) \}/) / num(/PACE = ([\d.]+)/), .7, 'reduced fade .7 s');
+    a.ok(F.snapshot(starter('fade')).manifest.settings.duration.default <= .1 && F.snapshot(starter('dot-dissolve')).manifest.settings.duration.default <= .4);
     a.equal(x.state('road').enabled, true); a.equal(x.state('road').showInBar, false);
+    x.set('road', { settings: { speed: 3 } }, { fromRoad: true }); a.equal(x.state('road').settings.speed, 3);
     const road = x.current('road'); a.ok(Buffer.from(road.files['background.html'], 'base64').equals(fs.readFileSync(require('./paths').HOME_FILE)), 'protected road copied byte for byte');
     a.equal(look(A).tokens.bg, '#09090a'); x.configure({ theme: 'dot-light' }); a.equal(look(A).tokens.bg, '#f7f5ef'); a.equal(look(B).tokens.bg, '#09090a');
     x.configure({ layout: { position: 'bottom', autoHide: true, verticalTabs: true, compact: true } }); a.equal(y.data.layout.position, 'top');

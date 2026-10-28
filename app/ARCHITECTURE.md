@@ -5695,3 +5695,40 @@ Checks: `node widget-kit.js` (refused looks, placement), `test/dashboard-chat.js
   Later owner layout edits or tabs now in use make Undo refuse safely and keep those changes. Reopen/Undo state stays
   in memory. Node checks cover the model, tool routing, taint and card choices; Electron UI/keyboard checks run in
   integration.
+
+## 46. Polish: header controls, faster scenes, ghost view, bar spacing
+
+This overrides sections 43–44 where they differ.
+
+- Dashboard headers keep the title and “Change with chat”; the picker and Undo button are gone. Dashboard slash commands
+  still switch dashboards. `/undo dashboard` is a built-in changing command, routed through the shell's
+  `dashboards:undo` channel; the same store refuses Undo until a pending draft is accepted or discarded. The Accept /
+  Discard bar and draft security rules in 44 are unchanged.
+- Road defaults to 3× when the profile has no saved speed, including after Reset. Its own speed input handler accepts
+  a synthetic target value beyond the native slider's 2× maximum and writes `S.speed` and its label; Dot calls that
+  handler for 3×, without editing `road.html`. Dot's panel, Settings and the Road plugin schema allow 3×. Saved speeds,
+  including 1×, win, and opening controls saves nothing. A Node check executes the actual handler from the protected
+  source with a clamped input to prove the bridge supports 3×.
+- Street transitions play the same smooth 8.5 s timeline at `PACE = 4` (2.125 s); reduced motion fades in 0.7 s.
+  Back home fades in 175 ms (125 ms reduced); a sign opens after 80 ms. Fade defaults to 0.1 s and Dot dissolve to
+  0.4 s, retaining its reduced-motion no-scatter path. `.starters-v4` renews byte-identical copies of either prior
+  transition release, the built-in themes, and the Road schema. Untouched cached profile snapshots also advance
+  immediately, so renewal does not leave the new code waiting as a preview. Edited copies, owner previews and saved
+  profile settings stay; explicit custom transition durations retain their values.
+- The ghost glyph and `/ghosts` toggle a per-window `ghostView` over the tab area; neither creates a tab nor changes the
+  active tab. The existing `pages/ghost.html` and `preload-ghost.js` are hosted using `tabs.dockView('ghosts', wc)`, with
+  profile tagging, look attachment, blocked navigation/popups and main-frame sender checks. Watch keeps its header
+  above the live ghost; Stop and Take over use their existing handlers. A second click, Escape (also while watching),
+  or selecting a normal tab closes the view. Layout follows the tab area, including splits, the rail, the chat dock
+  and a bottom bar. Each window closes its hosted contents on disposal. Incognito uses its isolated UI session and
+  hides/closes the ghost view while AI is off.
+- Normal bars are 81 px: row 1 is 38 px, row 2 is 42 px, then the hairline; bookmarks add 28 px (109 total).
+  A 32 px tab and the address field have a 5 px gap. Normal traffic lights move to y=13, offset by the bar origin
+  for bottom bars. Compact remains 72 px with row 1 at 34 and lights at y=11; rail tabs remain 34 px. Core bounds,
+  shell variables, built-in theme tokens and pinned geometry assertions agree.
+
+Checks: `npm run check` covers the renderer controls/draft bar, command list, real Road speed handler and saved/reset
+speed, renewal (including cached profile versions), shortened durations, ghost host lifecycle and native tab geometry.
+E2E expectations cover the ghost overlay toggle/command/Escape/tab selection, existing Watch/Stop/Take over controls,
+window/profile/incognito isolation and bar spacing. Ghost screenshot scenes capture the hosted view. Electron e2e and
+screenshot verification run in integration.

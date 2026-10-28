@@ -12,7 +12,7 @@ const DESCEND = 4.6, TURN0 = 3.9, MOVE = 6.5; // seconds: fly down to eye level,
 const IGNITE = [4.9, 6.0];                  // the name's neon lights letter by letter as the shop turns into view
 const DOOR = [6.5, 7.3], PUSH = [6.8, 8.3], BLOOM = [7.4, 8.15], OUT = [8.0, 8.5], END = 8.5, HOLD = DOOR[0] - MOVE; // the door step and hand-off
 const RM = { down: .4, up: .8, out: [2.2, 2.8], end: 2.8 }; // reduced motion: a fade to the shop with the name, then into the dashboard
-const PACE = 2;                             // timeline seconds per real second: the flight above (or its fade) plays in half its timeline
+const PACE = 4;                             // timeline seconds per real second: the flight above (or its fade) plays in a quarter of its timeline
 const PV = window.hkPreview || null;        // set only by preview.html (frozen time or live play outside Dot)
 const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches || !!(PV && PV.reduce);
 const DEG = Math.PI / 180;
@@ -885,7 +885,7 @@ function startPage() {
     const h = hit(e.clientX, e.clientY); if (!h || BG.leaving) return;
     // settle the camera and the sign first, so the transition starts from exactly this picture
     BG.leaving = true; BG.hot = null; wake();
-    setTimeout(() => { BG.par = [0, 0]; BG.vel = [0, 0]; for (const k in BG.gains) BG.gains[k] = 1; stop(); wake(); dotPlugin.openDashboard(h.slug); setTimeout(() => { BG.leaving = false; }, 2000); }, REDUCE ? 0 : 160);
+    setTimeout(() => { BG.par = [0, 0]; BG.vel = [0, 0]; for (const k in BG.gains) BG.gains[k] = 1; stop(); wake(); dotPlugin.openDashboard(h.slug); setTimeout(() => { BG.leaving = false; }, 2000); }, REDUCE ? 0 : 80);
   });
   document.addEventListener('visibilitychange', () => (paused() ? stop() : wake()));
   addEventListener('resize', () => { if (REDUCE) wake(); });
@@ -938,7 +938,7 @@ function flight(c) {
 function cover() { // home, or a space: a dark cover that fades to show what is already behind it
   stage.style.background = '#000'; canvas.style.display = 'none';
   const go = () => { if (api.ready) return; announce();
-    stage.animate([{ opacity: 1 }, { opacity: 0 }], { duration: REDUCE ? 250 : 350, easing: 'ease-out', fill: 'forwards' }).finished.then(finish, finish); };
+    stage.animate([{ opacity: 1 }, { opacity: 0 }], { duration: REDUCE ? 125 : 175, easing: 'ease-out', fill: 'forwards' }).finished.then(finish, finish); };
   requestAnimationFrame(() => requestAnimationFrame(go)); setTimeout(go, 250); TR.timer = setTimeout(finish, 1000);
 }
 

@@ -169,6 +169,7 @@ async function act(what, id) {
   else if (what === 'see') say('The agent sees what you do');
   else if (what === 'hand') { if (c) c.note.value = ''; say('Handed back'); }
   if (r && r.ok && Array.isArray(r.tasks)) setTasks(r.tasks);
+  window.addEventListener('focus', refresh);
   refresh();
 }
 
@@ -189,5 +190,6 @@ if (!api) {
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && peekId != null) { e.preventDefault(); act('peek', peekId); } });
   // back on screen: fresh list and fresh pictures (main captures only while this page is the tab on screen)
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  window.addEventListener('focus', refresh);
   refresh();
 }

@@ -111,7 +111,7 @@ function composite(s, t, W, H, y0, layers = [], shellOffset = { x0: 0, y0: 0 }, 
 }
 
 /** @returns {Promise<{scale:number, files:string[]}>} rejects on any failure */
-async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent, barH, dir, prompt, setDock, dockView, profile, importKeys, toggleFullScreen }) {
+async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent, barH, dir, prompt, setDock, dockView, profile, importKeys, toggleFullScreen, setGhosts, ghostView }) {
   fs.mkdirSync(dir, { recursive: true });
   const swc = shellView.webContents;
   // The window is never focused, so :focus styles would be missing from every shot; Puppeteer uses the same switch.
@@ -272,19 +272,19 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await Promise.all([g1.navigate(url), g2.navigate(url + '?account')]);
     g1.report('Looking for the delete button.'); g1.setCost(0.0123);
     g2.report('read_page'); g2.setCost(0);
-    const gp = tabs.openGhosts(), gwc = tabs.viewOf(gp).webContents;
+    setGhosts(true); const gv = ghostView(), gwc = gv.webContents;
     await until('ghost thumbnails', () => !gwc.isLoading() && gwc.executeJavaScript(`document.querySelectorAll('#list li.has-thumb').length === 2`), 15000);
     await until('the ghost signal', () => S(`document.querySelector('#ghosts').classList.contains('lit') && document.querySelector('#ghosts .ghost-count').textContent === '2'`));
     await sleep(SETTLE_MS);
-    await shoot(p + '14-ghosts');
+    await shoot(p + '14-ghosts', [gv]);
     ghost.peek(g1.id, true);
-    const peeked0 = win.contentView.children.find(v => v !== shellView && v.getVisible && v.getVisible() && v.getBounds().y > tabs.viewOf(gp).getBounds().y);
+    const peeked0 = win.contentView.children.find(v => v !== shellView && v.getVisible && v.getVisible() && v.getBounds().y > gv.getBounds().y);
     if (peeked0) await fit(peeked0.webContents, peeked0.getBounds());
-    const peeked = win.contentView.children.find(v => v !== shellView && v.getVisible && v.getVisible() && v.getBounds().y > tabs.viewOf(gp).getBounds().y);
+    const peeked = win.contentView.children.find(v => v !== shellView && v.getVisible && v.getVisible() && v.getBounds().y > gv.getBounds().y);
     await until('the peek bar', () => gwc.executeJavaScript(`!document.querySelector('#peekbar').hidden`));
     await sleep(SETTLE_MS);
-    await shoot(p + '15-peek', peeked ? [peeked] : []);
-    ghost.peek(null, false); g1.close(); g2.close(); tabs.close(gp); // a closed ghost takes its emulation with it
+    await shoot(p + '15-peek', [gv, ...(peeked ? [peeked] : [])]);
+    ghost.peek(null, false); g1.close(); g2.close(); setGhosts(false); // a closed ghost takes its emulation with it
 
     // the pass-4 cards: spend cap, save login (the shell labels them; Esc picks the safe choice)
     tabs.activate(web);
@@ -441,11 +441,11 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await shoot(p + '25-takeover-card');
       press('Escape'); await done; await gone('#prompt');
       // the ghost panel while paused: "hand back" with a note field
-      const gp = tabs.openGhosts(), gwc = tabs.viewOf(gp).webContents;
+      setGhosts(true); const gv = ghostView(), gwc = gv.webContents;
       await until('the ghost panel', () => !gwc.isLoading() && gwc.executeJavaScript(`document.querySelectorAll('#list li').length === 1 && /paused|watching/i.test(document.querySelector('#list li .step')?.textContent || '')`), 15000);
       await sleep(700);
-      await shoot(p + '26-ghost-paused');
-      tabs.close(gp);
+      await shoot(p + '26-ghost-paused', [gv]);
+      setGhosts(false);
     } finally {
       for (const t of takeover.list(profile)) takeover.stop(profile, t.id);
       stopAgent();
@@ -880,14 +880,14 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       tk = takeover.task({ profile, owner: 'Dot chat', label: 'Compare five lighthouse documentaries', tabs: () => [g] });
       tk.step('Opening 127.0.0.1 in a background tab'); g.report('Opening 127.0.0.1 in a background tab'); g.setCost(0.0042);
       setDock(false);
-      const gp = tabs.openGhosts(), gwc = tabs.viewOf(gp).webContents;
+      setGhosts(true); const gv = ghostView(), gwc = gv.webContents;
       await until('the live thumbnail', () => !gwc.isLoading() && gwc.executeJavaScript(`document.querySelectorAll('#list li.has-thumb').length === 1`), 15000);
       await until('Watch', () => visible('#watch'));
-      await fit(gwc, tabs.viewOf(gp).getBounds());
+      await fit(gwc, gv.getBounds());
       await sleep(SETTLE_MS);
-      await shoot(p + '74-background-watch');
+      await shoot(p + '74-background-watch', [gv]);
       await unfit(gwc);
-      tabs.close(gp); tk.end(); g.close();
+      setGhosts(false); tk.end(); g.close();
       // the agent asks first: "Work in background tabs?" in the bar and in the chat
       tabs.activate(web); setDock(true);
       await until('the chat panel again', () => D(`typeof paintLive === 'function'`));

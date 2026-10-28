@@ -155,15 +155,16 @@ module.exports = async h => {
       && await until(async () => (await S(`document.querySelector('#watch').textContent`)) === 'Stop watching'));
     await S(`document.querySelector('#watch').click(); true`);
     check('6 Stop watching hides it again', !!await until(async () => (await S(`dot.ghosts.list()`)).peek === null));
-    const GP = (await S('dot.ghosts.open()')).id; await loaded(GP);
-    const G = js => W(GP).executeJavaScript(js, true);
+    await S('dot.ghosts.open()');
+    const GP = mainExports.windowOf(P0).ghostView.webContents; await until(() => !GP.isLoading());
+    const G = js => GP.executeJavaScript(js, true);
     const thumb = await until(() => G(`(li => li && li.classList.contains('has-thumb') && li.querySelector('img').src.startsWith('data:image/jpeg'))(document.querySelector('#list li'))`), 10000);
     const view = () => ghost._views(P0).find(v => v.id === gl[0].id);
     check('6 the ghost card has a live thumbnail (never "No preview" while a page is loaded)', !!thumb && await G(`document.querySelector('#list li .nothumb').textContent`) !== 'No preview');
     check('6 while the panel is on screen the ghost paints under it (shown, at the bottom of the window)', !!await until(() => { const v = view(); return v && v.revealed && v.view.getVisible() && Wr.win.contentView.children[0] === v.view; }));
     tabs.activate(web);
     check('6 …and is hidden again when the panel is not on screen', !!await until(() => { const v = view(); return v && !v.revealed && !v.view.getVisible(); }, 4000));
-    tabs.close(GP);
+
     release();
     await idle();
     rep = await lastReply();

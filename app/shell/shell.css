@@ -1,6 +1,6 @@
 /* OWNER: UI builder. Contract: ../ARCHITECTURE.md (13.1 for the stacked bar, 14.10 for pass 3, 16.8 for pass 4, 17.13 for pass 4.5, 25.9 for pass D1, 27.5-27.8 for the tab pass). */
 :root {
-  --bar-h: 93px; /* = BAR_H in main.js: row 1 (44) + row 2 (48) + hairline (1). Smoke checks they match */
+  --bar-h: 81px; /* = BAR_H in main.js: row 1 (38) + row 2 (42) + hairline (1). Smoke checks they match */
   --bg: #09090a; --fg: #ecebe6; --muted: #8b8982; --soft: #c4c2bb;
   --line: rgba(255,255,255,.08); --line-strong: rgba(255,255,255,.14);
   --hover: rgba(255,255,255,.06); --menu: rgba(14,14,16,.97);
@@ -12,7 +12,7 @@
 }
 .mac { --lights: 78px; } /* room for the traffic lights */
 .mac.win-fs { --lights: 12px; } /* pass FS: in macOS full screen they show in macOS's own strip with the menu bar */
-:root.bmbar { --bar-h: 121px; } /* bookmarks bar on: main sizes the views to BAR_H + 28 (16.8) */
+:root.bmbar { --bar-h: 109px; } /* bookmarks bar on: main sizes the views to BAR_H + 28 (16.8) */
 * { box-sizing: border-box; }
 /* The view is transparent: below the bar the active tab shows through while the overlay is open. */
 html, body { margin: 0; height: 100%; background: transparent; color: var(--fg); font: 13px/1.4 var(--sans);
@@ -30,7 +30,7 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 .bar { position: fixed; top: 0; left: 0; right: 0; height: var(--bar-h); background: var(--bg); -webkit-app-region: drag; z-index: 1; }
 .bar button, .bar input, .tab, .glabel, #tabSearch, .term, .term * { -webkit-app-region: no-drag; }
 
-/* Hairline at y = 92, inside the view: a row of LED dots. While the active tab loads, an accent
+/* Hairline at y = 80, inside the view: a row of LED dots. While the active tab loads, an accent
    sweep runs along the same dots (::before), one linear pass every 1.8 s. */
 .bar::before, .bar::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; mask: var(--dots); }
 .bar::after { background: color-mix(in srgb, var(--fg) 20%, transparent); }
@@ -53,8 +53,8 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 @keyframes ghost-glow { 50% { filter: drop-shadow(0 0 5px var(--accent)); } }
 
 
-/* ---------- row 1 (44): ‹ › ↻, space, tabs, +, then chat and profile at the right ---------- */
-.row1 { height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 var(--lights); }
+/* ---------- row 1 (38): ‹ › ↻, space, tabs, +, then chat and profile at the right ---------- */
+.row1 { height: 38px; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 var(--lights); }
 .nav { flex: none; display: flex; gap: 1px; margin-right: 4px; }
 /* The space switcher stays separate from the filled group labels. */
 .space { flex: none; height: 24px; display: inline-flex; align-items: center; gap: 7px; padding: 0 5px; border: 0;
@@ -104,7 +104,7 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 @keyframes pulse { 50% { opacity: .25; } }
 
 /* ---------- row 2 (48): the command box, 34 tall, 4 above, 10 below ---------- */
-.row2 { height: 48px; padding: 4px 12px 10px; }
+.row2 { height: 42px; padding: 2px 12px 6px; }
 .term { position: relative; height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 14px;
         border-radius: 10px; border: 1px solid var(--line); background: color-mix(in srgb, var(--fg) 3%, transparent); font: 13px var(--mono);
         transition: border-color var(--motion,.15s), background-color var(--motion,.15s); }
@@ -391,8 +391,8 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 :root.rail .tab { width: 100%; min-width: 0; flex: none; height: 34px; }
 .preview-controls { display: inline-flex; gap: 4px; }
 #skipTransition { color: var(--accent); }
-.row1 { height: var(--row1-height,44px); }
-.row2 { height: var(--row2-height,48px); padding-bottom: 4px; }
+.row1 { height: var(--row1-height,38px); }
+.row2 { height: var(--row2-height,42px); }
 .term { height: var(--term-height,34px); }
 .dashboard-offer{padding:12px;border:1px solid var(--line);border-radius:var(--radius,8px);margin-top:16px}.dashboard-offer .btn{margin:8px 8px 0 0}
 

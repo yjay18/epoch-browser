@@ -1,4 +1,4 @@
-// Node regressions for the production renderer's save/Undo race and native picker cancellation.
+// Node regressions for the production renderer's updates and native picker cancellation.
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),os=require('node:os'),{EventEmitter}=require('node:events');
 const K=require('../widget-kit'),copy=require('../pages/ui-copy');
@@ -17,19 +17,19 @@ const flush=()=>new Promise(setImmediate);
  const html=fs.readFileSync(path.join(__dirname,'../pages/dashboard.html'),'utf8'),nodes=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(([,id])=>[id,new Element('div')]));
  const baseline={ok:true,id:'desk',revision:1,undo:0,backgroundId:'',dashboards:[{id:'desk',slug:'desk',name:'Desk',background:'',widgets:[]}]};let saved=structuredClone(baseline),attached;const events={};
  const api={estimate:async()=>({ok:true,monthly:0}),current:async()=>structuredClone(saved),on:(e,f)=>events[e]=f,chat:async id=>{attached=id;return {ok:true};},
-  undo:async()=>{saved={...structuredClone(baseline),revision:3};return structuredClone(saved);}};
+  };
  const document={body:new Element('body'),getElementById:id=>nodes.get(id),createElement:t=>new Element(t),createTextNode:t=>{const n=new Element('#text');n.textContent=t;return n;},createElementNS:(_ns,t)=>new Element(t),querySelectorAll:()=>[],addEventListener(){}};
  const timeouts=[],intervals=[];
  const context=vm.createContext({window:{dotDashboard:api,DotWidgets:K,DotCopy:copy,spendWords:require('../pages/spend-words'),addEventListener(){}},document,crypto:require('node:crypto'),URL,setInterval(fn,ms){intervals.push({fn,ms});},setTimeout(fn,ms){if(ms===1500)return setTimeout(fn,ms);timeouts.push({fn,ms});return 1;},clearTimeout,Date:class extends Date{static now(){return 10234;}},getComputedStyle:()=>({gridAutoRows:'56px',rowGap:'12px'})});
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../pages/dashboard.js'),'utf8'),context);await flush();assert.equal(nodes.get('dashName').textContent,'Desk');
- assert.ok(!/id="(?:edit|add|kit|editTools|rename|background|cancel)"/.test(html),'no manual edit controls');
+ assert.ok(!/id="(?:edit|add|kit|editTools|rename|background|cancel|dashSwitcher|undo)"/.test(html),'no manual edit controls');
  assert.ok(!/pointerdown|function drag|function editor/.test(fs.readFileSync(path.join(__dirname,'../pages/dashboard.js'),'utf8')));
  await nodes.get('changeChat').onclick();assert.equal(attached,'desk','chat opens with this dashboard attached');
  assert.equal(timeouts[0].ms,49766,'clock tick starts at the next minute boundary');timeouts[0].fn();assert.ok(intervals.some(t=>t.ms===60000));
  for(const text of ['Weather unavailable','Weather is off','Coffee Bay · 20°C · clear','Offaly · 12°C · cloudy'])assert.equal(K.render({type:'weather',data:{text},source:{kind:'live',data:'weather'}},document).getAttribute('data-state'),text.startsWith('Weather ')?'error':'showing');
  const legacy={id:'legacy',type:'stat',title:'Old count',grid:{x:0,y:0,w:4,h:3},data:{value:987654,label:'Fake'}};
  saved={...saved,revision:2,undo:1,dashboards:[{...saved.dashboards[0],name:'Renamed',widgets:[legacy]}]};events['dashboards:update']();await flush();
- assert.equal(nodes.get('dashName').textContent,'Renamed');assert.equal(nodes.get('undo').disabled,false);
+ assert.equal(nodes.get('dashName').textContent,'Renamed');
  assert.ok(nodes.get('widgetGrid').textContent.includes('No data source · Ask chat to connect one'));assert.ok(!nodes.get('widgetGrid').textContent.includes('987654'));
  const legacyReport=await context.window.inspectDashboard(saved,'desk');
  assert.deepEqual(JSON.parse(JSON.stringify(legacyReport)),{id:'desk',revision:2,widgets:[{id:'legacy',kind:'stat',title:'Old count',state:'no source',text:'No data source · Ask chat to connect one'}]});
@@ -60,13 +60,13 @@ const flush=()=>new Promise(setImmediate);
  const firstBody=nodes.get('widgetGrid').children[0].querySelector('.widget-content');firstBody.textContent='Rendered proof';
  assert.equal(vm.runInContext('report().widgets[0].text',context),'Rendered proof');
  await context.window.inspectDashboard(saved,'desk');
- await nodes.get('undo').onclick();assert.equal(nodes.get('dashName').textContent,'Desk');assert.equal(nodes.get('widgetGrid').children.length,0,'Undo response renders immediately');
+ saved={...structuredClone(baseline),revision:3};events['dashboards:update']();await flush();assert.equal(nodes.get('dashName').textContent,'Desk');assert.equal(nodes.get('widgetGrid').children.length,0,'command updates render immediately');
  // 44: a ready chat draft shows one Accept / Discard bar, looks land as card tokens, an unnamed draft image waits for Accept.
  const styled={id:'styled',type:'image',title:'Art',data:{url:'https://evil.test/x.png',alt:'Art'},recipe:{urls:['https://owner.test/']},runtime:{hasValue:true},style:{font:'dot',accent:'#6dff8b',radius:0},grid:{x:2,y:0,w:4,h:3}};
  const drafted={...structuredClone(baseline),revision:4,undo:1,drafts:[{id:'desk',ready:true,urls:['https://evil.test/x.png'],tainted:true}],dashboards:[{...baseline.dashboards[0],style:{size:'large',color:'#ffffff'},widgets:[styled]}]};
  const verbs=[];api.accept=async id=>{verbs.push(['accept',id]);return {...structuredClone(drafted),drafts:[]};};api.discard=async id=>{verbs.push(['discard',id]);return structuredClone(baseline);};
  saved=drafted;events['dashboards:update']();await flush();
- assert.equal(nodes.get('draftBar').hidden,false);assert.equal(nodes.get('draftText').textContent,'Chat changed this dashboard · Reads evil.test after Accept');assert.equal(nodes.get('undo').disabled,true,'Undo waits for Accept or Discard');
+ assert.equal(nodes.get('draftBar').hidden,false);assert.equal(nodes.get('draftText').textContent,'Chat changed this dashboard · Reads evil.test after Accept');
  const card=nodes.get('widgetGrid').children[0];assert.equal(card.dataset.font,'dot');assert.equal(card.dataset.size,'large');
  assert.deepEqual(card.props,{'--fg':'#ffffff','--accent':'#6dff8b','--muted':'color-mix(in srgb,#ffffff 62%,transparent)','--radius':'0px'});
  assert.ok(!walk(card).some(n=>n.tagName==='img'),'an unnamed draft image is not fetched');assert.ok(card.textContent.includes('Image loads after Accept'));
@@ -133,5 +133,5 @@ const flush=()=>new Promise(setImmediate);
   // A poll already awaiting isolated-world data must not revive a cancelled picker.
   await S.pick(P);await new Promise(resolve=>setTimeout(resolve,170));assert.ok(resolveResult);S.close(P);resolveResult({value:'$10',locator:{css:'#price',tag:'span',attrs:{id:'price'},anchor:'Price',pattern:{kind:'number',prefix:'$',suffix:''}}});await flush();assert.equal(require('../dashboards').of(P).state.dashboards.flatMap(d=>d.widgets).length,initial);
  }finally{S._setDeps();plugins.dispose();fs.rmSync(tmp,{recursive:true,force:true});}
- console.log('dashboard-ui self-check ok · chat attachment/Undo/legacy, card actions, chart bounds, packing, copy and native Escape');
+ console.log('dashboard-ui self-check ok · chat attachment/updates/legacy, card actions, chart bounds, packing, copy and native Escape');
 })().catch(e=>{console.error(e);process.exitCode=1;});

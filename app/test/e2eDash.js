@@ -13,7 +13,8 @@ module.exports=async ({check,until,tabs,loaded,W,P0,mainExports})=>{
   const empty=s.add(d.id,{type:'note',data:{text:''},source:{kind:'owner'},grid:{x:6,y:3,w:6,h:3}});
   const photo=s.add(d.id,{type:'image',title:'Decoded photo',data:{url:imageURL,alt:'Photo'},recipe:{urls:[imageURL],instructions:'Read image',shape:'{url:string}'},schedule:0,runtime:{hasValue:true}});
   const opened=D.open(P0,d.id);tab=opened.tabId;await loaded(tab);require('../plugin-host').endTransition(P0);
-  const B=js=>W(tab).executeJavaScript(js);
+  const B=js=>W(tab).executeJavaScript(js), shell=js=>win.shellView.webContents.executeJavaScript(js,true);
+  check('dash header keeps chat without the picker or Undo button',await B(`!!document.getElementById('changeChat')&&!document.getElementById('dashSwitcher')&&!document.getElementById('undo')`));
   check('dash local and city clocks render rather than blank',!!await until(()=>B(`document.querySelectorAll('.widget-clock-row .widget-time').length===3&&[...document.querySelectorAll('.widget-clock-row .widget-time')].every(n=>/\\d/.test(n.textContent))`)));
   check('dash fallback is visible and Lisbon is resolved',await B(`document.querySelectorAll('.widget-clock-row .widget-meta')[1].textContent==='Lisbon'&&document.querySelectorAll('.widget-clock-row').length===3&&document.querySelectorAll('.widget-card')[2].textContent.includes('Local time')`));
   const expected=K.timeUntil(countdown.data).text;
@@ -46,6 +47,7 @@ module.exports=async ({check,until,tabs,loaded,W,P0,mainExports})=>{
   check('dash a chat edit is an unsaved draft with no bar mid-turn',!!result.draft&&!!s.draftOf(d.id)&&disk().widgets.find(w=>w.id===countdown.id).title==='Work ends'&&await B(`document.getElementById('draftBar').hidden`));
   await ss.call('skill_call',{skill:'dashboards',action:'edit_dashboard',input:{id:d.id,revision:s.state.revision,patch:{style:{font:'dot',accent:'#6dff8b',radius:0}}}});
   await ss.call('skill_call',{skill:'dashboards',action:'edit_dashboard',input:{id:d.id,revision:s.state.revision,patch:{widgetId:countdown.id,grid:{x:6,y:0,w:6}}}});
+  const pendingUndo=await shell(`run('/undo dashboard')`);check('dash Undo command refuses a pending draft',!pendingUndo.ok&&/accept or discard/i.test(pendingUndo.message));
   s.ready();
   check('dash the turn end shows one Accept / Discard bar',!!await until(()=>B(`!document.getElementById('draftBar').hidden&&document.querySelectorAll('#draftBar button').length===2`)));
   check('dash dot lettering renders through a dot mask, with no font fetch',!!await until(()=>B(`(()=>{const n=document.querySelector('.widget-card[data-font="dot"] .widget-time');if(!n)return false;const st=getComputedStyle(n);return /radial-gradient/.test(st.maskImage||st.webkitMaskImage)&&/Geist Mono/.test(st.fontFamily)&&getComputedStyle(n.closest('.widget-card')).borderRadius==='0px';})()`)));
@@ -55,7 +57,7 @@ module.exports=async ({check,until,tabs,loaded,W,P0,mainExports})=>{
   await ss.call('skill_call',{skill:'dashboards',action:'edit_dashboard',input:{id:d.id,revision:s.state.revision,patch:{widgetId:countdown.id,title:'Lisbon finish'}}});s.ready();
   await until(()=>B(`!document.getElementById('draftBar').hidden`));await B(`document.getElementById('accept').click();true`);
   check('dash Accept saves the draft',!!await until(()=>!s.draftOf(d.id))&&disk().widgets.find(w=>w.id===countdown.id).title==='Lisbon finish');
-  s.undo();check('dash Undo after Accept restores the chat title',s.find(countdown.id).widget.title==='Work ends');
+  const undone=await shell(`run('/undo dashboard')`);check('dash Undo command after Accept restores the chat title',undone.ok&&s.find(countdown.id).widget.title==='Work ends'&&!!await until(()=>B(`document.querySelector('[data-id="${countdown.id}"] h2').textContent==='Work ends'`)));
   // Resume reaches both windows even when the second one is current.
   const openedWindow=mainExports.newWindow(P0,m=>m.create({url:'about:blank'}));check('dash second window opens',openedWindow.ok,openedWindow);
   extraWindow=mainExports.windowsOf(P0).find(X=>X!==win);

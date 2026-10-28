@@ -23,7 +23,7 @@ function schedule(w,card){if(!w.recipe&&!w.computed&&!w.watch)return;const detai
  if(w.watch.proposal){const proposal=el('div','proposal');proposal.append(el('p','','Proposed value · '+w.watch.proposal.value),button('Confirm',async()=>{await call(api.confirm(w.id,true));await load();}),button('Reject',async()=>{await call(api.confirm(w.id,false));await load();}));details.append(proposal);details.open=true;}}
  card.append(details);
 }
-function render(){const d=board;if(!d)return;$('dashName').textContent=d.name;$('dashSlug').textContent=d.slug;$('undo').disabled=!state.undo||!!state.drafts?.length;$('empty').hidden=!!d.widgets.length;
+function render(){const d=board;if(!d)return;$('dashName').textContent=d.name;$('dashSlug').textContent=d.slug;$('empty').hidden=!!d.widgets.length;
  const draft=draftOf(d),held=new Set(draft?.urls||[]);$('draftBar').hidden=!draft?.ready;
  if(draft?.ready){let hosts=[];try{hosts=[...new Set(draft.urls.map(u=>new URL(u).host))];}catch{}$('draftText').textContent='Chat changed this dashboard'+(hosts.length?' · Reads '+hosts.join(', ')+' after Accept':'');}
  $('widgetGrid').replaceChildren(...d.widgets.map(w=>{const card=el('article','widget-card');card.dataset.id=w.id;card.dataset.type=w.type;place(card,w);look(card,{...d.style,...w.style});
@@ -32,8 +32,7 @@ function render(){const d=board;if(!d)return;$('dashName').textContent=d.name;$(
 function applyState(r, id=r.id||board?.id){
  state=r;board=r.dashboards.find(d=>d.id===id)||r.dashboards[0];
  document.body.classList.toggle('has-background',!!r.backgroundId);
- $('dashSwitcher').replaceChildren(...r.dashboards.map(d=>{const o=el('option','',d.name);o.value=d.id;return o;}));
- $('dashSwitcher').value=board?.id;render();
+ render();
 }
 async function load(){if(loading){reload=true;return;}loading=true;try{const r=await call(api.current());if(!r.ok||r.revision<(state?.revision??-1))return;applyState(r);}finally{loading=false;if(reload){reload=false;load();}}}
 // Reports read the mounted cards, including placeholders and render errors, never saved widget data.
@@ -56,9 +55,7 @@ window.inspectDashboard=async(snapshot,id)=>{
  return report();
 };
 if(api){
- $('dashSwitcher').onchange=async()=>{await call(api.open($('dashSwitcher').value));await load();};
  $('changeChat').onclick=()=>board&&call(api.chat(board.id));
- $('undo').onclick=async()=>{const r=await call(api.undo());if(r.ok){applyState({...r,backgroundId:r.backgroundId??state.backgroundId},board.id);message('Undone');}};
  for(const verb of ['accept','discard'])$(verb).onclick=async()=>{const r=await call(api[verb](board.id));if(r.ok){applyState({...r,backgroundId:r.backgroundId??state.backgroundId},board.id);message(verb==='accept'?'Changes kept':'Changes discarded');}};
  api.on('dashboards:update',()=>load());
  setInterval(()=>refreshClocks(['timer','countdown']),1000);const tick=()=>refreshClocks(['clock','time-until']);setTimeout(()=>{tick();setInterval(tick,60000);},60000-Date.now()%60000);

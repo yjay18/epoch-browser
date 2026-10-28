@@ -113,9 +113,9 @@ module.exports = async function pass45(h) {
   await S(`document.querySelector('#startpage').click()`);
   check('it opens the start page panel (overlay)', !!await until(async () => await visible('#startPanel') && shellH() > 400 && await S(`document.querySelectorAll('#startBody .sp-row').length >= 9`)));
   esc();
-  check('Esc closes it', !!await until(async () => !await visible('#startPanel') && shellH() === 93));
-  const unset = await S(`dot.startPage.get()`); // 44: opening the panel writes nothing; with no saved speed the scene runs at its fastest, 2×
-  check('opening the panel saves no speed and the scene runs at the 2× default', unset.ok && unset.prefs.speed === null && !!await until(async () => (await H('S.speed')) === 2), unset.prefs);
+  check('Esc closes it', !!await until(async () => !await visible('#startPanel') && shellH() === 81));
+  const unset = await S(`dot.startPage.get()`); // 44: opening the panel writes nothing; with no saved speed the scene runs at its fastest, 3×
+  check('opening the panel saves no speed and the scene runs at the 3× default', unset.ok && unset.prefs.speed === null && !!await until(async () => (await H('S.speed')) === 3), unset.prefs);
   r = await S(`dot.startPage.get()`);
   const opt = r.ok && r.options, car = opt && opt.car.find(c => c !== 'retro'), accent = opt && opt.accents[1];
   check('startpage:get reads the page\'s options', !!car && !!accent && opt.time.includes('night') && opt.speed && opt.speed.max > opt.speed.min, r);
@@ -266,8 +266,9 @@ module.exports = async function pass45(h) {
     const run3 = S(`dot.agent.do('panel test', false, true)`);
     await until(() => reqs.length === 1 && ghost.list().length === 1);
     const g3 = ghost.list()[0].id;
-    const GP = (await S(`dot.ghosts.open()`)).id; await loaded(GP);
-    const GW = js => W(GP).executeJavaScript(js, true);
+    await S(`dot.ghosts.open()`);
+    const GP = mainExports.windowOf(P0).ghostView.webContents; await until(() => !GP.isLoading());
+    const GW = js => GP.executeJavaScript(js, true);
     await until(() => GW(`typeof dotGhost === 'object'`));
     r = await GW(`dotGhost.pause(${g3}, 'pause')`);
     check('the ghost panel\'s take over pauses that ghost\'s task', r && r.ok && r.tasks.some(t => t.ghosts.includes(g3)), r);
@@ -289,7 +290,7 @@ module.exports = async function pass45(h) {
     const out4 = await run4;
     check('"keep this tab, end task": the ghost becomes a normal tab, the run ends', r && r.ok && r.adopted === true && out4.error === 'stopped' && T.list().tabs.some(t => t.id === r.tabId), { r, out4 });
     if (r && r.tabId) T.close(r.tabId);
-    T.close(GP);
+
 
     // ---- 5. stop while paused, and keep this tab at hand back ----
     await goF('/shop');

@@ -38,11 +38,12 @@ function optionsFrom(commands, tweak) {
   }
   const range = r => (r && [r.min, r.max, r.step].every(Number.isFinite) && r.max > r.min && r.step > 0 && r.step <= r.max - r.min ? { min: r.min, max: r.max, step: r.step } : null);
   for (const k of Object.keys(RANGE_KEYS)) o[k] = range(tweak && tweak[k]);
+  if (o.speed) o.speed.max = Math.max(3, o.speed.max); // road's speed handler accepts 3× even though its slider stops at 2×
   o.accents = [...new Set((tweak && Array.isArray(tweak.accents) ? tweak.accents : []).filter(c => typeof c === 'string' && HEX.test(c)).map(c => c.toLowerCase()))].slice(0, 12);
   return o;
 }
 
-/** A value the panel may store for key under these options: the value (normalised), or undefined when refused. null = Dot's default (speed 2×, the page's fastest; otherwise the page's default). */
+/** A value the panel may store for key under these options: the value (normalised), or undefined when refused. null = Dot's default (speed 3×; otherwise the page's default). */
 function check(key, value, o) {
   if (!PREF_KEYS.includes(key)) return undefined;
   if (value === null) return null;
@@ -62,7 +63,7 @@ function tweakSnippet(prefs) {
   const force = typeof prefs.force === 'boolean' ? prefs.force : null, accent = typeof prefs.accent === 'string' && HEX.test(prefs.accent) ? prefs.accent : null;
   if (!ranges.length && force === null && !accent) return null;
   // the swatch handler is called directly: a click could be swallowed by the page's skip-the-animation listener
-  return `(() => { for (const [id, v] of ${JSON.stringify(ranges)}) { const e = document.getElementById(id); if (e) { e.value = String(v); e.dispatchEvent(new Event('input')); } }
+  return `(() => { for (const [id, v] of ${JSON.stringify(ranges)}) { const e = document.getElementById(id); if (e) { e.value = String(v); if (id === 'speed' && v > +e.max && typeof e.oninput === 'function') e.oninput({ target: { value: v } }); else e.dispatchEvent(new Event('input')); } }
   const f = document.getElementById('force'), force = ${JSON.stringify(force)}; if (f && force !== null) { f.checked = force; f.dispatchEvent(new Event('change')); }
   const a = ${JSON.stringify(accent)}, sw = document.getElementById('swatches'), b = a && sw && [...sw.querySelectorAll('button[data-c]')].find(x => x.dataset.c.toLowerCase() === a);
   if (b && typeof sw.onclick === 'function') sw.onclick({ target: b }); return true; })()`;
@@ -214,6 +215,14 @@ if (require.main === module) {
   const o = optionsFrom(commands, tweak);
   assert.deepEqual(o.time, ['day', 'dusk', 'night', 'auto']); assert.deepEqual(o.car, ['retro', 'van'], 'a non-word choice never becomes an option');
   assert.deepEqual(o.accents, ['#ff6a2b', '#6dff8b']); assert.deepEqual(o.dot, { min: 0.6, max: 1.6, step: 0.1 });
+  assert.equal(o.speed.max, 3);
+  // Exercise road's actual handler with the native slider clamped to 2; its internal value and label still reach 3.
+  const vm = require('node:vm'), road = fs.readFileSync(require('./paths').HOME_FILE, 'utf8');
+  const speedInput = { max: 2, get value() { return this.v; }, set value(v) { this.v = Math.min(2, Number(v)); } }, label = {}, S = {};
+  const sceneContext = vm.createContext({ S, $: id => id === '#speed' ? speedInput : label, document: { getElementById: id => id === 'speed' ? speedInput : null }, Event: class {} });
+  vm.runInContext(road.match(/^\$\('#speed'\)\.oninput = .*$/m)[0], sceneContext);
+  vm.runInContext(tweakSnippet({ speed: 3 }), sceneContext);
+  assert.equal(speedInput.value, 2); assert.equal(S.speed, 3); assert.equal(label.textContent, '3×');
   assert.equal(optionsFrom(null), null);
   assert.equal(optionsFrom(commands, { speed: { min: 2, max: 1, step: 1 } }).speed, null);
   // checks: only listed choices, numbers on the grid and in range, booleans for force, null = the page's default
@@ -241,7 +250,7 @@ if (require.main === module) {
         if (js.includes('/* scene state */')) { ran[id].push('current'); return { ...scene }; }
         if (js.includes('return e ?')) { ran[id].push('read'); return tweak; }
         ran[id].push('snippet');
-        const speed = { value: '', dispatchEvent() { scene.speed = Number(this.value); } };
+        const speed = { max: 2, get value() { return this.v; }, set value(v) { this.v = Math.min(2, Number(v)); }, oninput(e) { scene.speed = Number(e.target.value); }, dispatchEvent() { this.oninput({ target: this }); } };
         return vm.runInNewContext(js, { document: { getElementById: key => key === 'speed' ? speed : null }, Event: class {} }); } });
       const fake = P => ({ listAll: () => ({ spaces: { home: { tabs: [{ id: 1, isHome: true }, { id: 2, isHome: false }] } } }),
         homeState: async () => ({ commands }), wcOf: () => page(P.id), homeRun: async (_id, cmd) => ran[P.id].push(cmd), reload: id => reloads.push([P.id, id]) });
@@ -253,7 +262,7 @@ if (require.main === module) {
       let r = await h['startpage:get'].fn({}, { profile: A });
       assert.ok(r.ok && r.showInBar === false && r.options.car.includes('van') && Object.values(r.prefs).every(v => v === null));
       // pass 4.6: what the scene shows now, checked against the options (an unknown value reads null, nothing extra)
-      assert.deepEqual(r.current, { time: 'auto', weather: null, car: 'retro', pull: 'wave', speed: 2, depth: 1, dot: 1, force: false, accent: '#ff6a2b' });
+      assert.deepEqual(r.current, { time: 'auto', weather: null, car: 'retro', pull: 'wave', speed: 3, depth: 1, dot: 1, force: false, accent: '#ff6a2b' });
       scene.car = 'van';
       assert.equal((await h['startpage:set'].fn({ key: 'car', value: 'bus' }, { profile: A })).error, 'bad-input');
       ran[A.id].length = 0;
@@ -276,7 +285,7 @@ if (require.main === module) {
       assert.ok(r.ok && r.prefs.car === null); assert.deepEqual(reloads, [[A.id, 1]]);
       await h['startpage:set'].fn({ key: 'speed', value: null }, { profile: A });
       await apply(A, 1, { quiet: true });
-      assert.equal(scene.speed, 2, "resetting speed restores Dot's default");
+      assert.equal(scene.speed, 3, "resetting speed restores Dot's default");
       assert.equal(of(A).state.prefs.speed, null, 'the default is not saved as an owner preference');
       // Show in bar: per profile, through command-sources, saved
       const sources = require('./command-sources');

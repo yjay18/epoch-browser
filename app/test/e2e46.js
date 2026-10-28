@@ -150,8 +150,9 @@ module.exports = async function pass46(h) {
     await answerCard('continue');
     const sc2 = await until(async () => (await kindNow()) === 'steps' && card(), 15000);
     check('continue gives 50 more steps, then it pauses again', !!sc2 && calls === 62 && /62-step cap/.test(sc2.text), { calls });
-    const GP = (await S(`dot.ghosts.open()`)).id; await loaded(GP);
-    const G = js => W(GP).executeJavaScript(js, true);
+    await S(`dot.ghosts.open()`);
+    const GP = mainExports.windowOf(P0).ghostView.webContents; await until(() => !GP.isLoading());
+    const G = js => GP.executeJavaScript(js, true);
     const waitLine = await until(() => G(`(li => li && li.querySelector('.step').textContent)(document.querySelector('#list li'))`).then(t => (t === 'Paused at the step cap · answer in the bar' ? t : null)), 8000);
     check('pass 4.6 review: while the step card waits, the ghost panel says so (not the last step)', !!waitLine, await G(`document.querySelector('#list li .step')?.textContent`));
     await answerCard('takeover');
@@ -167,7 +168,7 @@ module.exports = async function pass46(h) {
     check('ghost panel while paused: the owner once, "paused · you’re driving", hand back first, a pause | see switch, the end actions grouped', !!gcard && gcard.kind === '' && gcard.owner === 'Dot agent'
       && gcard.step === 'Paused · you’re driving' && gcard.hand === 'Hand back · +50 steps' && gcard.take === true && JSON.stringify(gcard.modes) === '["pause:true","see:false"]'
       && JSON.stringify(gcard.ends) === '["Keep this tab, end task","Stop"]', gcard);
-    tabs.close(GP);
+
     await S(`dot.takeover.handBack({})`);
     const sc3 = await until(async () => (await kindNow()) === 'steps' && card(), 15000);
     check('hand back adds 50 steps and the task goes on', !!sc3 && calls === 112, { calls });

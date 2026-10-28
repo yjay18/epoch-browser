@@ -2,7 +2,7 @@
 'use strict';
 const path=require('node:path'),crypto=require('node:crypto'),K=require('./widget-kit'),{readJson,writePrivate}=require('./store'),profiles=require('./profiles');
 const clone=v=>JSON.parse(JSON.stringify(v));
-const RESERVED=new Set('home dash widget watch lab files new close reload look ask do tldr history downloads space block model key mode chat ghosts pause see usage bookmarks import settings time weather car pull tweak'.split(' '));
+const RESERVED=new Set('home dash widget watch lab files new close reload undo look ask do tldr history downloads space block model key mode chat ghosts pause see usage bookmarks import settings time weather car pull tweak'.split(' '));
 const DEFAULTS={watchInterval:30,aiSchedule:120,model:'cheap',notifications:true,paused:false};
 const backgrounds=new Map(),offers=new Map();
 function name(s){s=K.str(s,64).trim();if(!s||!/[a-z0-9]/i.test(s))K.bad('name the dashboard');const slug=s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');if(RESERVED.has(slug))K.bad('that name is a browser command');return {name:s,slug};}
@@ -154,7 +154,7 @@ function register(c){
   c.handle('dashboards:current',(_,{profile})=>({ok:true,id:profiles.windowOf(profile)?.dashboardId,...view(profile),backgroundId:backgrounds.get(profile.id)?.id||''}),['dashboard']);
   c.handle('dashboards:open',({id},{profile})=>open(profile,K.str(id,80)),all);
   c.handle('dashboards:new',({name:n},{profile})=>{const d=of(profile).create(n);return open(profile,d.id);},['shell','dashboard']);
-  c.handle('dashboards:undo',(_,{profile})=>{const r=of(profile).undo();syncBackground(profile);return {...view(profile),backgroundId:backgrounds.get(profile.id)?.id||''};},['dashboard','settings']);
+  c.handle('dashboards:undo',(_,{profile})=>{const r=of(profile).undo();syncBackground(profile);return {...view(profile),backgroundId:backgrounds.get(profile.id)?.id||''};},['shell','dashboard','settings']);
   for(const verb of ['accept','discard'])c.handle('dashboards:'+verb,({id},{profile})=>{of(profile)[verb](K.str(id,80));const W=profiles.windowOf(profile),shown=of(profile).get(W?.dashboardId)||of(profile).state.dashboards[0];if(W&&shown){W.dashboardId=shown.id;W.dashboardName=shown.slug;}syncBackground(profile);return {...view(profile),backgroundId:backgrounds.get(profile.id)?.id||''};},['dashboard']);
   c.handle('dashboards:configure',({patch},{profile})=>{if(!K.plain(patch))K.bad('invalid preferences');const r=of(profile).configure(patch);if(r.prefs.paused)require('./widget-service').close(profile);return r;},['settings']);
   c.handle('dashboards:offer',({id,yes},{profile})=>{if(typeof yes!=='boolean')K.bad('choose yes or no');return respond(profile,id,yes);},['shell','chat']);

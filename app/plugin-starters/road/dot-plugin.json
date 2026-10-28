@@ -63,7 +63,7 @@
       "type": "number",
       "label": "speed",
       "min": 0.5,
-      "max": 2,
+      "max": 3,
       "step": 0.1,
       "default": 1
     },

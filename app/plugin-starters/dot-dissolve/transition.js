@@ -5,7 +5,7 @@ dotPlugin.onContext(c => {
   started = true;
   const canvas = document.querySelector('canvas'), x = canvas.getContext('2d');
   const w = canvas.width = innerWidth, h = canvas.height = innerHeight;
-  const duration = Math.min(10, Math.max(.1, c.settings.duration || .8)) * 1000, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const duration = Math.min(10, Math.max(.1, c.settings.duration || .4)) * 1000, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const points = name => {
     x.clearRect(0, 0, w, h); x.fillStyle = '#ecebe6';
     x.font = `${Math.min(64, w / Math.max(10, String(name).length))}px ui-monospace,monospace`;

@@ -257,17 +257,26 @@ module.exports = async function pass4(h) {
   check('the visible tab is left alone', W(F).getURL() === BASE + '/' && tabs.activeId() === F);
   check('the nav ghost signal lights with its count and owner', await until(() => S(`(b => !b.hidden && b.classList.contains('lit') && b.querySelector('.ghost-count').textContent === '1' && b.title.includes('Dot agent') && b.closest('.nav') !== null)(document.querySelector('#ghosts'))`)));
   await S(`document.querySelector('#ghosts').click()`);
-  const GP = await until(() => { const a = tabs.list().tabs.find(t => t.id === tabs.activeId()); return a && a.internal === 'ghosts' && a.id; });
-  check('the ghost button opens the ghost panel', !!GP);
-  await loaded(GP);
-  const GW = js => W(GP).executeJavaScript(js, true);
+  const Wr = mainExports.windowOf(P0), GP = await until(() => Wr.ghostsOpen && Wr.ghostView.webContents);
+  check('the ghost button covers the page without adding a tab', !!GP && tabs.activeId() === F && !tabs.list().tabs.some(t => t.internal === 'ghosts'));
+  await until(() => !GP.isLoading());
+  const GW = js => GP.executeJavaScript(js, true);
+  await S(`document.querySelector('#ghosts').click()`);
+  check('clicking again returns to the same page', !Wr.ghostsOpen && tabs.activeId() === F);
+  await S(`run('/ghosts')`);
+  check('/ghosts opens the same view', Wr.ghostsOpen && Wr.ghostView.webContents === GP);
+  GP.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+  check('Escape returns to the page', !!await until(() => !Wr.ghostsOpen) && tabs.activeId() === F);
+  await S(`dot.ghosts.open()`); await S(`dot.tabs.activate(${F})`);
+  check('selecting a normal tab closes the view', !Wr.ghostsOpen);
+  await S(`dot.ghosts.open()`);
   check('the panel shows owner, step and a live thumbnail', !!await until(() => GW(`(li => !!li && li.querySelector('.owner').textContent === 'Dot agent'
     && /Reading the fixture|read_page/.test(li.querySelector('.step').textContent) && li.classList.contains('has-thumb') && li.querySelector('img').src.startsWith('data:image/jpeg'))(document.querySelector('#list li'))`), 10000),
     await GW(`document.querySelector('#list')?.textContent`));
   const gid = ghost.list()[0].id;
   r = await GW(`dotGhost.peek(${gid}, true)`);
   const peekState = await GW(`dotGhost.list()`);
-  const gv = win.contentView.children.find(v => v.webContents && v.webContents.getURL() === BASE + '/' && v !== tabs.viewOf(F) && v.getBounds().y === 93 + 48);
+  const gv = win.contentView.children.find(v => v.webContents && v.webContents.getURL() === BASE + '/' && v !== tabs.viewOf(F) && v.getBounds().y === 81 + 48);
   check('peek shows the ghost full-size under the panel header', r.ok && peekState.peek === gid && !!gv && !!await until(() => GW(`!document.querySelector('#peekbar').hidden`)), peekState.peek);
   r = await GW(`dotGhost.peek(${gid}, false)`);
   check('un-peek hides it again', r.ok && (await GW(`dotGhost.list()`)).peek === null);
@@ -285,7 +294,7 @@ module.exports = async function pass4(h) {
   const r4 = await run4;
   check('Take over turns the ghost into a normal tab (same page, no reload)', r.ok && r.adopted === true && r4.error === 'stopped'
     && tabs.list().tabs.some(t => t.id === r.tabId && t.url === BASE + '/' && !t.internal), { r, r4 });
-  tabs.close(r.tabId); tabs.close(GP); await S(`dot.tabs.activate(${F})`);
+  tabs.close(r.tabId); await S(`dot.tabs.activate(${F})`);
   ghostsAtCall = [];
   agent.setProvider({ name: 'fake', available: () => true, async complete() { ghostsAtCall.push(ghost.list().length); return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] }; } });
   r = await S(`dot.agent.do('read this and stop, use this tab')`);
@@ -458,13 +467,13 @@ module.exports = async function pass4(h) {
   check('/bookmarks lists them', !!await until(async () => await visible('#list') && (await S(`document.querySelector('#listTitle').textContent`)).startsWith('Bookmarks')));
   esc(); await until(async () => !await visible('#list'));
   r = await I(`dotInternal.settings.set('bookmarks', { bar: true })`);
-  check('the bookmarks bar grows the bar to 121 px and moves the page down', r.ok && !!await until(async () => shellH() === 121 && tabs.viewOf(F).getBounds().y === 121
+  check('the bookmarks bar grows the bar to 109 px and moves the page down', r.ok && !!await until(async () => shellH() === 109 && tabs.viewOf(F).getBounds().y === 109
     && await S(`getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim() === '121px' && !document.querySelector('#bookmarks').hidden`)), shellH());
   const barUrls = await until(async () => { const u = await S(`[...document.querySelectorAll('#bookmarks .bm')].map(b => b.dataset.url)`); return u.length && u; });
   check('the bar: newest Dot bookmark first, the imported bar folder, never other imported folders', !!barUrls && barUrls[0] === BASE + '/next?bm'
     && barUrls.includes('https://a.test/') && !barUrls.includes('https://other.test/') && !barUrls.includes('https://dev.test/docs'), barUrls);
   await I(`dotInternal.settings.set('bookmarks', { bar: false })`);
-  check('and back to 93 px', !!await until(() => shellH() === 93 && tabs.viewOf(F).getBounds().y === 93));
+  check('and back to 81 px', !!await until(() => shellH() === 81 && tabs.viewOf(F).getBounds().y === 81));
   await S(`dot.bookmarks.remove(${JSON.stringify(BASE + '/next?bm')})`);
 
   // ---------------- settings sections, mode back, clean up ----------------

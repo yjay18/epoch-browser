@@ -52,8 +52,8 @@ const extensions = require('./extensions');
 const wallet = require('./wallet'), ownerFill = require('./owner-fill');
 require('electron').protocol.registerSchemesAsPrivileged([{ scheme:'dot-lab', privileges:{standard:true,secure:true,supportFetchAPI:true} }, { scheme: 'dot-plugin', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
-const BAR_H = 93;                // row 1 (44) + row 2 (48) + hairline (1); must equal --bar-h in shell/shell.css
-const BOOKMARKS_H = 28;           // the optional bookmarks bar (row 3): --bar-h is 121px under :root.bmbar
+const BAR_H = 81;                // row 1 (38) + row 2 (42) + hairline (1); must equal --bar-h in shell/shell.css
+const BOOKMARKS_H = 28;           // the optional bookmarks bar (row 3): --bar-h is 109px under :root.bmbar
 const DOCK_W = 400;               // the chat side panel (16.9), right of the tab area
 const SMOKE = process.argv.includes('--smoke');
 const SHOT_AT = process.argv.indexOf('--shot');
@@ -184,7 +184,7 @@ function newWindow(P, fill) {
 
 /** opts.fill(m): a new window's tabs (newWindow); opts.body: a saved window's tabs (27.4); neither: P's session file. */
 function createWindow(P, { fill, body } = {}) {
-  const W = { profile: P, win: null, shellView: null, tabs: null, dock: null, dockOpen: false, overlayOpen: false, barH: BAR_H,
+  const W = { profile: P, win: null, shellView: null, tabs: null, dock: null, dockOpen: false, ghostView: null, ghostsOpen: false, overlayOpen: false, barH: BAR_H,
     viewPrefs: OFFSCREEN, barRevealed: false, prompts: new Map(), shellReady: null, saveTimer: null, live: new Set(), pending: new Map(),
     winFs: false, fsTarget: null, fsOwned: false }; // pass FS (28): macOS full screen now, what Dot asked for, entered for a page; per window
   const firstOfP = !windowsOf(P).length;
@@ -193,7 +193,7 @@ function createWindow(P, { fill, body } = {}) {
   const win = W.win = new BaseWindow({
     width: 1280, height: 820, minWidth: 760, minHeight: 480, ...(n ? { x: 80 + 28 * n, y: 60 + 28 * n } : {}),
     backgroundColor: '#09090a', show: !SMOKE && !SHOT, title: titleOf(P), fullscreenable: !SMOKE && !SHOT, // a test never fullscreens a real window
-    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 16 } } : {})
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 13 } } : {})
   });
 
   const shellView = W.shellView = new WebContentsView({
@@ -222,6 +222,7 @@ function createWindow(P, { fill, body } = {}) {
   W.shellReady = new Promise(resolve => swc.on('did-finish-load', () => {
     send(W, 'tabs:update', W.tabs.list());
     send(W, 'tab:active', { id: W.tabs.activeId() });
+    send(W, 'ghosts:view', { open: W.ghostsOpen });
     layout(W); // restore persisted layout after the renderer's event listeners are ready
     for (const p of W.prompts.values()) send(W, 'prompt:ask', p.ask); // a reloaded bar shows what still waits
     resolve();
@@ -240,6 +241,7 @@ function createWindow(P, { fill, body } = {}) {
     win, barHeight: W.barH, viewPrefs: OFFSCREEN, profile: P, spaces: spaces.of(P),
     onChange: s => { send(W, 'tabs:update', s); saveSoon(W); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); },
     onActive: id => {
+      if (W.ghostsOpen) setGhosts(W, false);
       send(W, 'tab:active', { id });
       ownerFill.close(win); // 42: the suggestion list belongs to the tab that was showing
       try { pip.arrive(P, id); } catch {} // pass D1: back on a tab whose video popped out by itself
@@ -325,6 +327,7 @@ function restore(m, body = {}) {
 /** P's window is gone: its runs, cards, ghosts and tasks end, its pages close, and a locked profile locks again. */
 function closeWindow(W) {
   const P = W.profile;
+  ghost.panelClosed(W.tabs);
   allW.delete(W);
   const rest = windowsOf(P).filter(x => x.tabs);
   if (windows.get(P.id) === W) { if (rest.length) setCurrent(rest[rest.length - 1]); else windows.delete(P.id); }
@@ -334,7 +337,7 @@ function closeWindow(W) {
   if (rest.length) { // 27.3: P keeps another window, so only this one goes; its stores, ghosts, tasks and lock stay
     try { pluginHost.endTransition(P, 'closed'); pluginHost.closePreview(P); dashboards.closeBackground(P); } catch {}
     try { W.tabs.dispose(); } catch {}
-    for (const v of [W.shellView, W.dock, W.tabRail]) { try { if (v && !v.webContents.isDestroyed()) v.webContents.close(); } catch {} }
+    for (const v of [W.shellView, W.dock, W.ghostView, W.tabRail]) { try { if (v && !v.webContents.isDestroyed()) v.webContents.close(); } catch {} }
     return;
   }
   try { require('./lab').close(P); widgetService.close(P); dashboards.closeBackground(P); } catch {}
@@ -342,7 +345,7 @@ function closeWindow(W) {
   try { ghost.closeAll(P); } catch {}
   try { takeover.endProfile(P); } catch {}
   try { W.tabs.dispose(); } catch {}
-  for (const v of [W.shellView, W.dock, W.tabRail]) { try { if (v && !v.webContents.isDestroyed()) v.webContents.close(); } catch {} }
+  for (const v of [W.shellView, W.dock, W.ghostView, W.tabRail]) { try { if (v && !v.webContents.isDestroyed()) v.webContents.close(); } catch {} }
   profiles.unbindWindow(P);
   // pass D1 (25.4): an incognito window's session and memory stores are wiped; a locked parent takes its incognito window along
   try { if (P.incognito) { pctxs.delete(P.id); incognito.closed(P); } else incognito.parentClosed(P); } catch (e) { process.stderr.write(`incognito close: ${e.message}\n`); }
@@ -372,7 +375,7 @@ function layout(W) {
   W.barH = wantBarH(W.profile);
   // A page's full screen hides Dot; macOS window full screen keeps the bar and tabs in their normal layout.
   const page = W.tabs.fullscreenId() != null, autoHide = !!options.autoHide && !W.winFs;
-  const shown = W.barRevealed || W.overlayOpen || W.prompts.size > 0 || W.live.size > 0;
+  const shown = W.barRevealed || W.overlayOpen || W.ghostsOpen || W.prompts.size > 0 || W.live.size > 0;
   const visibleH = autoHide && !shown ? 4 : W.barH, top = visibleH;
   const bottom = options.position === 'bottom', left = options.verticalTabs ? 184 : 0;
   const right = W.dockOpen ? Math.min(DOCK_W, Math.floor((width - left) / 2)) : 0;
@@ -381,7 +384,7 @@ function layout(W) {
     W.tabRail = new WebContentsView({ webPreferences: { ...OFFSCREEN, preload: path.join(__dirname, 'preload-shell.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
     const wc = W.tabRail.webContents; profiles.tag(wc, W.profile); looks.attach(wc, W.profile, 'shell');
     wc.on('will-navigate', e => e.preventDefault()); wc.on('will-redirect', e => e.preventDefault()); wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-    wc.on('did-finish-load', () => { wc.send('tabs:update', W.tabs.list()); wc.send('looks:update', { ...plugins.look(W.profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), rail: true }); layout(W); });
+    wc.on('did-finish-load', () => { wc.send('tabs:update', W.tabs.list()); wc.send('ghosts:view', { open: W.ghostsOpen }); wc.send('looks:update', { ...plugins.look(W.profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), rail: true }); layout(W); });
     W.win.contentView.addChildView(W.tabRail); wc.loadFile(path.join(__dirname, 'shell', 'index.html'), { query: { rail: '1' } }).catch(() => {});
   }
   if (W.tabRail) {
@@ -391,13 +394,47 @@ function layout(W) {
   W.shellView.setVisible(!page);
   W.shellView.setBounds({ x: 0, y: W.overlayOpen ? 0 : bottom ? height - visibleH : 0, width, height: W.overlayOpen ? height : visibleH });
   // in macOS full screen the window buttons are macOS's own (they show with its menu bar): never hidden or moved there
-  if (process.platform === 'darwin') { const y = options.compact ? 11 : 16; if (!W.winFs) W.win.setWindowButtonPosition({x:14,y:bottom?Math.max(y,height-W.barH+y):y}); W.win.setWindowButtonVisibility(W.winFs || visibleH>4); }
+  if (process.platform === 'darwin') { const y = options.compact ? 11 : 13; if (!W.winFs) W.win.setWindowButtonPosition({x:14,y:bottom?Math.max(y,height-W.barH+y):y}); W.win.setWindowButtonVisibility(W.winFs || visibleH>4); }
   W.tabs.setFrame({ barHeight: top, right, left, bottom });
   W.tabs.layout();
   if (W.dock) { W.dock.setVisible(W.dockOpen && !page); W.dock.setBounds({ x: width - right, y: bottom ? 0 : top, width: right, height: Math.max(0, height - top) }); }
+  if (W.ghostView) {
+    W.ghostView.setVisible(W.ghostsOpen && !page);
+    W.ghostView.setBounds({ x: left, y: bottom ? 0 : top, width: Math.max(0, width - left - right), height: Math.max(0, height - top) });
+  }
+  raiseShell(W);
   send(W, 'layout:update', { ...options, autoHide, fullscreen: W.winFs, barHeight: W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar, revealed: visibleH > 4 });
   pluginHost.layout(W.profile);
   dashboards.syncBackground(W.profile);
+}
+
+/** The ghost list covers this window's tab area without becoming a tab or changing the active page. */
+function setGhosts(W, open) {
+  if (!alive(W)) return false;
+  open = !!open && !(W.profile.incognito && !incognito.aiOn(W.profile));
+  if (open && !W.ghostView) {
+    const view = W.ghostView = new WebContentsView({ webPreferences: { ...OFFSCREEN,
+      ...(W.profile.incognito ? { session: incognito.uiSession(W.profile) } : {}),
+      preload: path.join(__dirname, 'pages', 'preload-ghost.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+    const wc = view.webContents;
+    profiles.tag(wc, W.profile); looks.attach(wc, W.profile, 'ghosts');
+    W.tabs.dockView('ghosts', wc);
+    wc.on('will-navigate', e => e.preventDefault()); wc.on('will-redirect', e => e.preventDefault());
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    wc.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') { setGhosts(W, false); setImmediate(() => { if (!wc.isDestroyed()) wc.reload(); }); } });
+    view.setBackgroundColor('#09090a'); view.setVisible(false);
+    W.win.contentView.addChildView(view);
+    W.ghostsOpen = true; layout(W);
+    wc.loadURL(tabs.GHOSTS_URL).catch(() => setGhosts(W, false));
+  }
+  W.ghostsOpen = open;
+  if (!open) ghost.panelClosed(W.tabs);
+  else { endPageFs(W); ownerFill.close(W.win); }
+  layout(W); ghost.paint();
+  if (open) W.ghostView.webContents.focus();
+  else W.tabs.wcOf(W.tabs.activeId())?.focus();
+  send(W, 'ghosts:view', { open });
+  return open;
 }
 
 /** The chat side panel beside the current page: the same chat page, docked (?dock=1), with the chat preload. */
@@ -485,6 +522,7 @@ function sendTo(W, name, channel, data) {
 /** Keep the shell view the topmost child (a ghost peek re-adds a ghost view, so it must raise the bar again). */
 function raiseShell(W) {
   if (!alive(W) || !W.shellView) return;
+  if (W.ghostsOpen && W.ghostView) { W.win.contentView.addChildView(W.ghostView); ghost.raisePeek(W.tabs); }
   W.win.contentView.addChildView(W.shellView);
   const f = W.tabs && W.tabs.fullscreenId(); if (f != null) W.win.contentView.addChildView(W.tabs.viewOf(f)); // a page in full screen stays on top
 }
@@ -955,7 +993,7 @@ function runShot(W) {
     .then(() => require('./shot').run({ win: W.win, shellView: W.shellView, tabs: W.tabs, agent, layout: () => layout(W),
       focusShell: (t, x) => focusShell(W, t, x), stopAgent: () => stopAgent(W), barH: BAR_H, dir: SHOT_DIR,
       prompt: (req, o) => prompt(W, req, o), setDock: open => setDock(W, open), dockView: () => W.dock, profile: W.profile,
-      importKeys: file => importKeysFrom(W, file), toggleFullScreen: () => toggleFullScreen(W) }))
+      importKeys: file => importKeysFrom(W, file), toggleFullScreen: () => toggleFullScreen(W), setGhosts: open => setGhosts(W, open), ghostView: () => W.ghostView }))
     .then(({ scale, files }) => report({ ok: true, scale, files }), fail);
 }
 
@@ -1023,6 +1061,9 @@ app.whenReady().then(async () => {
   // context (userData = P.dir; send/prompt/… bound to P's window, no-ops while it is closed) that handlers get as
   // meta.ctx. The unscoped send/prompt/… are deprecated: they go to the fallback profile's window.
   ctx = { promptInWindow: (W, req, o) => prompt(W, req, o), homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
+    ghostUpdate: (P, state) => { for (const W of windowsOf(P)) { const s = state(W); send(W, 'ghosts:update', s); sendTo(W, 'ghosts', 'ghosts:update', s); } },
+    ghostWindow: P => windowsOf(P).find(W => W.ghostsOpen),
+    toggleGhosts: W => ({ ok: true, open: setGhosts(W, !W.ghostsOpen) }),
     newWindow, // 27.3: another window of a profile (Move to new window)
     // a task's commands go to the window it started in (skills.session keeps it): false when that window is gone
     useWindow: (P, W) => { if (!P || !W || !allW.has(W) || W.profile.id !== P.id || !W.tabs || !alive(W)) return false; if (windows.get(P.id) !== W) setCurrent(W); return true; },
@@ -1037,7 +1078,7 @@ app.whenReady().then(async () => {
       if (!pctxs.has(P.id)) {
         const W = () => Wof(P);
         pctxs.set(P.id, { ...ctx, profile: P, userData: P.dir, dir: P.dir,
-          send: (ch, d) => send(W(), ch, d),
+          send: (ch, d) => { const w = W(); if (ch === 'incognito:update' && !d.ai && w?.ghostsOpen) setGhosts(w, false); send(w, ch, d); },
           sendInternal: (ch, d) => sendTo(W(), 'settings', ch, d),
           sendTo: (name, ch, d) => sendTo(W(), name, ch, d),
           sendToAll: (name, ch, d) => { for(const X of windowsOf(P))sendTo(X,name,ch,d); },
@@ -1103,6 +1144,8 @@ app.on('web-contents-created', (_e, wc) => {
   wc.on('will-attach-webview', ev => ev.preventDefault()); // no <webview> anywhere
   wc.on('before-input-event', (e, i) => {
     const P=profiles.ofWebContents(wc);
+    const W = P && windowsOf(P).find(w => w.ghostsOpen && [w.shellView, w.tabRail, w.ghostView].some(v => v?.webContents === wc));
+    if (W && i.type === 'keyDown' && i.key === 'Escape') { e.preventDefault(); setGhosts(W, false); return; }
     if (P && i.type==='keyDown' && i.key==='Escape' && pluginHost.transitions.has(P.id)) { e.preventDefault(); pluginHost.endTransition(P); }
   });
 });

@@ -114,6 +114,11 @@ const DotCommands = Object.freeze([
     changes: true
   },
   {
+    c: '/undo dashboard',
+    d: 'Undo the last dashboard change',
+    changes: true
+  },
+  {
     c: '/dash new',
     d: 'Create an empty dashboard',
     arg: 'name',

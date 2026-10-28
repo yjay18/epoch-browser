@@ -134,18 +134,19 @@ async function main() {
   check('the bar is empty on the start page, with the search placeholder', await S(`(c => c.value === '' && c.placeholder === 'Search or enter address · / for commands' && !document.querySelector('#address'))(document.querySelector('#cmd'))`));
   check('mac class', await S(`document.documentElement.classList.contains('mac')`));
 
-  // --- stacked bar: 93 px shell view, tab views start at y=93, the command box is its own full-width row
-  const win = mainExports.firstWindow().win, BAR_H = 93;
+  // --- stacked bar: 81 px shell view, tab views start at y=81, the command box is its own full-width row
+  const win = mainExports.firstWindow().win, BAR_H = 81;
   const tabViews = () => win.contentView.children.filter(v => v.webContents !== shell);
   const [winW, winH] = win.getContentSize();
-  check('shell view is 93 tall', shellH() === BAR_H, shellH());
-  check('tab view starts at y=93', tabViews().length > 0 && tabViews().every(v => { const b = v.getBounds(); return b.y === BAR_H && b.height === winH - BAR_H; }), tabViews().map(v => v.getBounds()));
+  check('shell view is 81 tall', shellH() === BAR_H, shellH());
+  check('tab view starts at y=81', tabViews().length > 0 && tabViews().every(v => { const b = v.getBounds(); return b.y === BAR_H && b.height === winH - BAR_H; }), tabViews().map(v => v.getBounds()));
   const geo = await S(`(() => { const r = s => document.querySelector(s).getBoundingClientRect();
-    return { cmdTop: r('#term').top, rowBottom: r('.row1').bottom, termW: r('#term').width, termBottom: r('#term').bottom, rowH: r('.row1').height, tabH: r('.tab').height, titleSize: getComputedStyle(document.querySelector('.tab .t')).fontSize, w: innerWidth }; })()`);
+    return { cmdTop: r('#term').top, rowBottom: r('.row1').bottom, termW: r('#term').width, termBottom: r('#term').bottom, rowH: r('.row1').height, tabH: r('.tab').height, tabBottom: r('.tab').bottom, titleSize: getComputedStyle(document.querySelector('.tab .t')).fontSize, w: innerWidth }; })()`);
   check('the one bar sits in row 2, below the tabs', geo.cmdTop >= geo.rowBottom && geo.termBottom <= BAR_H - 1, geo);
+  check('tabs and address field have a 5 px gap', geo.cmdTop - geo.tabBottom === 5, geo);
   check('command box is >= 90% of the window width', geo.termW >= 0.9 * winW, geo);
-  check('tabs grow with the first row', geo.rowH === 44 && geo.tabH === 32 && geo.titleSize === '13px', geo);
-  if (process.platform === 'darwin') check('traffic lights follow the taller first row', win.getWindowButtonPosition().y === 16, win.getWindowButtonPosition());
+  check('tabs grow with the first row', geo.rowH === 38 && geo.tabH === 32 && geo.titleSize === '13px', geo);
+  if (process.platform === 'darwin') check('traffic lights follow the taller first row', win.getWindowButtonPosition().y === 13, win.getWindowButtonPosition());
   check('ghosts replace reload after back and forward; reload lives inside the field', await S(`document.querySelector('.nav').lastElementChild.id === 'ghosts' && document.querySelector('#term').contains(document.querySelector('#reload')) && !document.querySelector('#ghosts').hidden && document.querySelector('#reload use').getAttribute('href') === '#g-reload'`));
   check('the new glyphs use the dot grid', await S(`['#g-ghost', '#g-stop'].every(s => { const n = document.querySelector(s); return n.getAttribute('viewBox') === '0 0 14 14' && n.children.length > 0 && [...n.children].every(c => c.tagName === 'circle' && c.getAttribute('r') === '.8'); })`));
   await S(`(() => { const c = document.querySelector('#cmd'); c.focus(); c.value = 'draft query'; c.dispatchEvent(new Event('input', {bubbles:true})); })()`);
@@ -181,7 +182,7 @@ async function main() {
   await S(`dot.ui.overlay(true)`);
   const tall = await until(() => shellH() > 400 && shellH()); check('overlay(true) covers window', tall, tall);
   await S(`dot.ui.overlay(false)`);
-  const short = await until(() => shellH() === 93); check('overlay(false) back to 93', short, shellH());
+  const short = await until(() => shellH() === 81); check('overlay(false) back to 81', short, shellH());
 
   // --- web tab
   r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/')})`); check('tabs:new http', r.ok && r.id === 2, r);
@@ -257,7 +258,7 @@ async function main() {
   check('read_page saw page text', /tangerine/.test(rp.text) && rp.clickables.includes('Delete account'), rp.clickables);
   check('tool results in one message', seen[2].at(-1).content.length === 3 && seen[2].at(-1).content[1].is_error === true);
   await S(`closePanel()`);
-  check('overlay closes with panel', await until(() => shellH() === 93));
+  check('overlay closes with panel', await until(() => shellH() === 81));
 
   // --- /do confirms (39–40): a new site opens with no card; a form fill asks once and names its personal kinds (Esc declines,
   // nothing is typed); card and password fields are refused outright, with no card
@@ -370,7 +371,7 @@ async function main() {
   check('panel stays open after an Esc stop', await S(`!document.querySelector('#agent').hidden`));
   await S(`closePanel()`);
   agent.setProvider(agent.providers.anthropic);
-  check('overlay closed after the agent checks', await until(() => shellH() === 93));
+  check('overlay closed after the agent checks', await until(() => shellH() === 81));
 
   // --- "/" in the home tab focuses the command box
   await S(`dot.tabs.activate(1)`); await sleep(200);
@@ -378,7 +379,7 @@ async function main() {
   const slash = await until(() => S(`document.activeElement.id==='cmd' && document.querySelector('#cmd').value==='/' && !document.querySelector('#menu').hidden && [...document.querySelectorAll('#menu li .c')].map(n=>n.textContent)`));
   check('"/" in home opens command menu', slash, slash);
   await S(`(()=>{const c=document.querySelector('#cmd');c.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))})()`);
-  check('Esc closes menu + overlay', await until(async () => await S(`document.querySelector('#menu').hidden`) && shellH() === 93));
+  check('Esc closes menu + overlay', await until(async () => await S(`document.querySelector('#menu').hidden`) && shellH() === 81));
 
   // --- shell command box: exact home command and /home from a web tab
   await S(`dot.tabs.activate(2)`); await sleep(150);
@@ -433,7 +434,7 @@ async function main() {
   await S(`document.querySelector('#key').value = 'typed-but-cancelled'`);
   shell.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); shell.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
   check('Esc hides /key and clears it', await until(() => S(`(k => k.hidden && k.value === '' && !document.querySelector('#cmd').hidden)(document.querySelector('#key'))`)));
-  check('/key never opened the overlay', shellH() === 93);
+  check('/key never opened the overlay', shellH() === 81);
 
   // --- session.js on its own (temp folder)
   const tabSession = require(APP + '/session.js');

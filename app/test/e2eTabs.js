@@ -327,6 +327,11 @@ module.exports = async h => {
       r = await X2(`dot.tabs.act('mute')`);
       check('calls from the second window\'s bar act on its own tabs', r.ok && W2.tabs.wcOf(C2.id).isAudioMuted() === true && mainExports.windowOf(PT) === W2, r);
       await X2(`dot.tabs.act('unmute')`);
+      await X2(`dot.ghosts.open()`); await T(`dot.ghosts.open()`);
+      check('each window has its own ghost overlay over its unchanged tab', W2.ghostsOpen && WT.ghostsOpen && W2.ghostView !== WT.ghostView && W2.tabs.activeId() === C2.id && !W2.tabs.list().tabs.some(t => t.internal === 'ghosts'));
+      await X2(`dot.ghosts.open()`);
+      check('closing one ghost view leaves the other open', !W2.ghostsOpen && WT.ghostsOpen);
+      await T(`dot.ghosts.open()`);
       check('its tabs are in the profile\'s session, as a second window', !!await until(() => { try { const s = JSON.parse(fs.readFileSync(sessionFile, 'utf8')); return s.windows && s.windows.length === 1 && JSON.stringify(s.windows).includes('/c?t=Charlie'); } catch { return false; } }, 6000));
       const closed = new Promise(res => W2.win.once('closed', res)); W2.win.close(); await closed;
       check('closing it leaves the first window working and current', mainExports.windowsOf(PT).length === 1 && mainExports.windowOf(PT) === WT && (await T(`dot.tabs.all()`)).ok && profiles.isUnlocked(PT));
@@ -514,6 +519,12 @@ module.exports = async h => {
       extraWindows.push(IW);
       await IW.shellReady;
       const I = js => IW.shellView.webContents.executeJavaScript(js, true), mi = IW.tabs;
+      check('incognito hides the ghost button with AI off', !!await until(() => I(`document.querySelector('#ghosts').hidden`)));
+      const off = await I(`dot.ghosts.open()`); check('incognito refuses the ghost view with AI off', off.error === 'incognito' && !IW.ghostsOpen);
+      await I(`dot.incognito.setAi(true)`); await I(`dot.ghosts.open()`);
+      check('incognito hosts its ghost view in its own UI session', IW.ghostsOpen && IW.ghostView.webContents.session === incognito.uiSession(Pi));
+      await I(`dot.incognito.setAi(false)`);
+      check('turning AI off closes the incognito ghost view', !IW.ghostsOpen && !!await until(() => I(`document.querySelector('#ghosts').hidden`)));
       const i1 = await open('/hush1', 'Hush one', { host: 'quiet-incog.test', mm: mi }), i2 = await open('/hush2', 'Hush two', { host: 'quiet-incog.test', mm: mi });
       r = await I(`dot.tabs.act('group', { id: ${i1}, text: 'quiet-incog' })`);
       const r2 = await I(`dot.tabs.act('pin', { id: ${i2} })`);
