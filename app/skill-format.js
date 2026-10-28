@@ -1,6 +1,7 @@
 // Bounded JSON Schema subset, shared by package validation and calls at the core API boundary.
 'use strict';
 const APIS = Object.freeze([
+  'routines.run',
   'read_page',
   'navigate',
   'click',
@@ -170,4 +171,4 @@ function entry(e) {
   }
   return e;
 }
-module.exports = { APIS, entry, schema, validate, bad };
+module.exports = { plain, APIS, entry, schema, validate, bad };

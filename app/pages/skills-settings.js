@@ -16,7 +16,7 @@
       ...r.skills.map(s => {
         const row = el('div');
         row.className = 'skill-row';
-        row.append(el('span', s.label || s.name), el('small', s.builtin ? 'Built in · read-only' : 'Plugin'));
+        row.append(el('span', s.label || s.name), el('small', s.routine ? 'Routine' : s.builtin ? 'Built in · read-only' : 'Plugin'));
         if (!s.builtin) {
           const details = el('details');
           details.append(el('summary', 'Allowed APIs'));

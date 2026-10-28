@@ -659,6 +659,12 @@ async function holdOn(tk, why, signal, ask) {
 }
 async function callModel(sel, req, task) {
   const q = capQuery(sel, req, task);
+  if (task.budget) {
+    const price = reg.priceOf(sel.preset, sel.model);
+    if (!sel.local && reg.mode(task.profile) !== 'free' && !price.free && price.priceSource === 'est') throw fail('budget', 'Set a model price before running a paid routine');
+    const reserve = reg.costOf({ provider: sel.preset, model: sel.model, inTokens: Buffer.byteLength(JSON.stringify(req)), outTokens: req.maxTokens || 16000, local: sel.local, mode: reg.mode(task.profile) });
+    if (task.spent + reserve > task.budget.spend || task.spent >= task.budget.spend && reserve > 0 || usage.checkCap(q)) throw fail('budget', 'Stopped at the routine spending cap');
+  }
   if (usage.checkCap(q)) task.onCap?.();
   const gate = usage.checkCap(q) ? await task.guard(() => holdOn(task.tk, 'cap', q.signal, signal => usage.capGate({ ...q, signal }))) : 'ok'; // no await when no cap is near
   if (gate === 'takeover' && task.tk) { // the owner takes the wheel at the cap: nothing runs and nothing is spent until hand back
@@ -698,6 +704,7 @@ async function callModel(sel, req, task) {
   task.freeCalls = (task.freeCalls || 0) + (w.free ? 1 : 0);
   task.estCalls = (task.estCalls || 0) + (w.est ? 1 : 0);
   if (task.onCost) task.onCost(task.spent, spendOf(task));
+  if (task.budget && task.spent > task.budget.spend) throw fail('budget', 'Stopped at the routine spending cap');
   return res;
 }
 const newTask = (guard, signal, log, profile) => ({ taskId: `task-${Date.now().toString(36)}-${++taskSeq}`, guard, signal, log, profile, lastUsd: 0, spent: 0 });
@@ -1153,38 +1160,40 @@ function addHandBack(blocks, hb) { blocks.push({ type: 'text', text: hb.text }, 
  *   steps = number of tool calls made; url = where a ghost run ended. error 'stopped' after an abort, 'paused' at a cap.
  */
 async function run(opts) {
-  if (!opts.lab && quickIntent(opts.goal)) { // simple commands are instant: one direct action, no browsing loop
+  if (!opts.routine && !opts.lab && quickIntent(opts.goal)) { // simple commands are instant: one direct action, no browsing loop
     const r = await quick({ text: opts.goal, profile: opts.profile, log: opts.log || (() => {}), confirm: opts.confirm, signal: opts.signal });
     if (r) return r.ok ? { ...r, steps: 1, instant: true, spend: spendOf({}) } : r;
   }
   return runLoop(opts);
 }
-function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabId, lab = false, background = false, unattended = false, scheduled = false }) {
+function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabId, lab = false, background = false, unattended = false, scheduled = false, routine = false, dryRun = false, budget, onCost, onGhost, onTask, personalValues = [] }) {
   const safetyStart = require('./safe-browsing').warningVersion();
   const P = profileOr(profile);
   return exclusive(goal.length < 80 && SINGLE_CLICK.test(goal), P, async sel => {
     const gm = ghostApi(P);
-    const inGhost = require('./settings-store').of(P).get('backgroundAgent')?.enabled !== false && !!gm && inTab !== true && (background === true || BACKGROUND.test(goal)) && !USE_TAB.test(goal);
+    const inGhost = require('./settings-store').of(P).get('backgroundAgent')?.enabled !== false && !!gm && inTab !== true && (background === true || BACKGROUND.test(goal)) && (routine || !USE_TAB.test(goal));
     if (page && page.tabId == null && Number.isInteger(tabId)) page.tabId = tabId;
     const front = frontTabs(P, page ? page.tabId : null);
     if (!inGhost && !page && !lab && !tabsOf(P)) return { ok: false, error: 'no-tab', message: 'no tab to act in' };
+    if (routine && !inGhost) return { ok: false, error: 'paused', message: 'routines need Background agent on' };
     const own = new AbortController(); // the owner pressing Stop / Take over on a ghost ends the run
     const sig = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
     const guard = guardFor(sig);
-    const env = { unattended: unattended === true || scheduled === true, page: page || { isHome: true, url: () => '', title: () => '' }, ghosts: [], ended: '', background: inGhost, front };
+    const env = { personal: new Set(routine ? personalValues.filter(v => typeof v === 'string' && v.length >= 5) : []), dryRun, routine, unattended: unattended === true || scheduled === true, page: page || { isHome: true, url: () => '', title: () => '' }, ghosts: [], ended: '', background: inGhost, front };
     // the pages this task used, current first (what a pause snapshots and brings to the front)
     const all = () => [env.page, ...env.ghosts.slice().reverse(), ...front.opened.slice().reverse(), env.start];
     const used = () => all().filter((g, i, a) => g && !g.gone && g.exec && a.indexOf(g) === i).slice(0, takeover.LIMITS.tabs);
     let skillSession;
     const tk = takeover.task({ workspaceSnapshot:()=>skillSession?.state.lab?require('./lab').snapshot(P):'',profile: P, owner: 'Dot agent', ownerKind: 'agent', label: goal, tabs: used,
       images: () => (override ? override.acceptsImages === true : reg.acceptsImages({ preset: sel.preset, model: sel.model })), onStop: () => own.abort() });
+    onTask?.(tk);
     const say = e => {
       log(e);
       if (env.page && env.page.report && (e.kind === 'step' || e.kind === 'tool')) env.page.report(e.text);
     };
     const task = newTask(guard, sig, say, P);
-    task.tk = tk;
-    task.onCost = (usd, spend) => { require('./lab').cost(P,tk.id,usd); for (const g of env.ghosts) if (g.setCost) g.setCost(usd, spend); };
+    task.tk = tk; task.budget = routine ? budget : null;
+    task.onCost = (usd, spend) => { onCost?.(usd, spend); require('./lab').cost(P,tk.id,usd); for (const g of env.ghosts) if (g.setCost) g.setCost(usd, spend); };
     if (sel.note) log({ kind: 'info', text: sel.note });
     const space = (() => { try { return require('./tabs').of(P).currentSpace(); } catch { return undefined; } })();
     const openGhost = () => {
@@ -1195,6 +1204,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
           if (!env.ended) { env.ended = why; own.abort(); }
         } });
       env.ghosts.push(g);
+      if (onGhost) Promise.resolve(onGhost(g)).catch(() => {});
       if (g.setGate && env.gate) g.setGate(url => env.gate(url, g));
       return g;
     };
@@ -1259,19 +1269,20 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
         : ' You work on the visible screen: the user sees every step and may take over.';
       messages = [{ role: 'user', content: `Goal: ${goal}\n\n${where}${ghostNote}${lab?' Lab is on for this task.':''}` }];
       if (P?.dir && !P.incognito) await require('./memories').of(P).ready;
-      skillSession = require('./skills').session(P,{goal,lab,signal:sig,dispatch:(name,input)=>runTool(name,input,{env,log:say,confirm,guard,jump,tk,settle})});
+      skillSession = require('./skills').session(P,{goal,lab,browserOnly:routine,signal:sig,dispatch:(name,input)=>runTool(name,input,{env,log:say,confirm,guard,jump,tk,settle})});
       skillSession.state.taskId=tk.id;
       const tools=TOOLS;
       let steps = 0, limit = 0;
       for (let turn = 0; ; turn++) { // turn = model calls made so far: the step cap and the check-ins count those
         for (const pg of used()) pg.safety?.(safetyStart);
         const cfg = stepSettings(P); // read each step: a change in Settings reaches a running task (a raise only)
+        if (routine && turn >= budget.steps) return { ok: false, error: 'step-limit', message: 'Stopped at the routine step cap', steps, spend: spendOf(task) };
         limit = Math.max(limit, cfg.cap);
         const before = await cp(); // a pause between steps: the hand-back joins the next request
         if (before) addHandBack(lastUserBlocks(messages), before);
         compact(messages); // long tasks: older page reads become stubs, so each call's input stays bounded
         const req = { system: skillSession.system, messages, tools, maxTokens: 16000, effort };
-        if (turn >= limit) { // the step cap pauses the task (never ends it): the owner decides
+        if (!routine && turn >= limit) { // the step cap pauses the task (never ends it): the owner decides
           if (checkCard) { checkCard.abort(); checkCard = null; }
           const q = capQuery(sel, req, task), also = usage.checkCap(q); // the spend cap too: one card for one stop
           const choice = await guard(() => stepGate({ P, goal, limit, task, signal: sig, also }));
@@ -1287,7 +1298,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
           const hit = also && usage.checkCap(q);
           if (hit) usage.raise({ ...hit, taskId: task.taskId }, q.usd || 0);
           say({ kind: 'info', text: `step cap raised to ${limit}${hit ? ' · spending cap raised' : ''} · going on` });
-        } else if (cfg.checkIn > 0 && turn > 0 && turn % cfg.checkIn === 0) checkCard = checkIn({ P, tk, goal, n: turn, task, prev: checkCard });
+        } else if (!routine && cfg.checkIn > 0 && turn > 0 && turn % cfg.checkIn === 0) checkCard = checkIn({ P, tk, goal, n: turn, task, prev: checkCard });
         const res = await callModel(sel, req, task);
         if (res.stop_reason === 'refusal') return { ok: false, error: 'refused', message: `${sel.p.who || 'the model'} declined this request` };
         if (res.stop_reason === 'max_tokens') return { ok: false, error: 'api', message: 'the response was cut off' };
@@ -1306,6 +1317,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
         const calls = res.content.filter(b => b.type === 'tool_use');
         const results = [], tail = []; // tail: blocks after every tool_result (a hand-back, request_takeover's pictures)
         for (let i = 0; i < calls.length; i++) {
+          if (routine && steps >= budget.steps) return { ok: false, error: 'step-limit', message: 'Stopped at the routine step cap', steps, spend: spendOf(task) };
           let call = calls[i];
           if(!['use_skill','skill_call'].includes(call.name)){const name=call.name,skill=name==='login'?'logins':name==='change_look'?'looks':'browsing';await skillSession.call('use_skill',{name:skill});call={...call,name:'skill_call',input:{skill,action:name,input:call.input||{}}};}
           if (sig.aborted) throw stopped();
@@ -1337,6 +1349,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
         messages.push({ role: 'user', content: [...results, ...tail] }); // all results in one message
       }
     } catch (e) {
+      if (routine && ['budget', 'stopped'].includes(e?.code)) return { ok: false, error: e.code, message: e.message, spend: spendOf(task) };
       if (e && e.code === 'paused') return { ok: false, error: 'paused', message: 'paused at the spending cap · stopped', spend: spendOf(task) };
       if (env.ended === 'takeover') log({ kind: 'info', text: 'you took over the ghost tab · it is a normal tab now' });
       if (env.ended) throw stopped();
@@ -1345,7 +1358,8 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
       if (checkCard) checkCard.abort();
       jump.closed = true; own.abort(); tk.end();
       for (const g of new Set(all())) if (g && g.setGate) { try { g.setGate(null); } catch {} }
-      if (env.ghosts.length) settleGhosts({ P, ghosts: env.ghosts, ok: env.done === true && !env.ended, origin: 'Dot agent', note: text => log({ kind: 'info', text }) });
+      if (routine) { for (const g of env.ghosts) { try { g.close(); } catch {} } }
+      else if (env.ghosts.length) settleGhosts({ P, ghosts: env.ghosts, ok: env.done === true && !env.ended, origin: 'Dot agent', note: text => log({ kind: 'info', text }) });
     }
   });
 }
@@ -1484,6 +1498,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     return answer;
   };
   const askNow = async req => {
+    if (env.dryRun) return false;
     req = { ...req, target: safeLabel(req.target, env.personal), question: req.question && redactPersonal(req.question, env.personal) };
     const controller = new AbortController();
     const answer = Promise.resolve().then(() => confirm({ ...req, signal: controller.signal })).then(v => v === true, () => false);
@@ -1495,8 +1510,10 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     return yes;
   };
   const profile = tk?.profile || env.profile;
+  if (env.dryRun && ['login', 'install_extension', 'use_background'].includes(name)) throw new Error('Unavailable in a dry run');
+  if (env.routine && ['list_tabs', 'open_tab', 'close_tabs', 'group_tabs', 'ungroup_tabs', 'close_group', 'use_background'].includes(name)) throw new Error('Routines use their own ghost tabs');
   assertAgentSite(page.url(), profile);
-  await guard(() => require('./trusted-signin').check({ page, tk, profile, unattended: env.unattended === true }));
+  await guard(() => require('./trusted-signin').check({ page, tk, profile, unattended: env.unattended === true, dryRun: env.dryRun === true, noPaymentActions: env.unattended === true && ['click', 'type', 'login'].includes(name) }));
   const destination = async (url, action, model = false) => {
     const dest = normalizeInput(url);
     if (!dest.ok || !/^https?:/i.test(dest.url)) throw new Error(`navigation refused (${dest.ok ? 'blocked-url' : dest.error}); only http and https pages are allowed`);
@@ -1604,6 +1621,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     if (/^https?:/i.test(href)) await require('./safe-browsing').agentCheck(href, tk?.profile);
     log({ kind: 'tool', text: `click · ${m.label}` });
     step({ label: m.label });
+    if (env.unattended && /\b(buy|pay|purchase|checkout|place.?order|subscribe|donate)\b/i.test(m.label)) throw new Error('Payments need the owner');
     const word = (m.label.match(RISKY) || [])[0], signingIn = /\b(sign[ -]?in|log[ -]?in|login)\b/i.test(m.label);
     if (/^https?:/i.test(href) && !(await destination(href, 'navigate'))) return DECLINED;
     if ((word && !m.searchSubmit) || m.submit || signingIn) {

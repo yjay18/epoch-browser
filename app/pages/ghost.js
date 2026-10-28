@@ -201,7 +201,7 @@ function replayNode(tag, text) { const n = document.createElement(tag); if (text
 function replayPlayer(run) {
   let p = players.get(run.id);
   if (!p) {
-    const root = replayNode('article'); root.className = 'replay';
+    const root = replayNode('article'); root.className = 'replay'; root.id = 'replay-' + run.id;
     const title = replayNode('h3'), body = replayNode('div'); body.className = 'replay-body';
     const left = replayNode('div'), screen = replayNode('div'); screen.className = 'replay-screen';
     const img = replayNode('img'); img.alt = 'Replay frame'; screen.append(img);
@@ -265,3 +265,22 @@ async function refreshReplays() {
   } finally { replayLoading = false; }
 }
 if (api?.replays) { refreshReplays(); setInterval(refreshReplays, 1000); document.addEventListener('visibilitychange', refreshReplays); }
+
+async function refreshRoutineRuns() {
+  if (!api?.runs || document.hidden) return;
+  const r = await api.runs(); if (!r.ok) return;
+  $('routineRunList').replaceChildren(...r.runs.map(run => {
+    const row = replayNode('article'); row.className = 'replay routine-run';
+    row.append(replayNode('h3', run.name + ' · ' + run.status + (run.late ? ' · Late' : '') + (run.test ? ' · Test run' : '')),
+      replayNode('p', run.summary || (run.status === 'waiting' ? 'Waiting for your answer' : 'Working…')),
+      replayNode('small', new Date(run.at).toLocaleString() + ' · $' + (Number.isFinite(run.cost) ? run.cost : 0).toFixed(4)));
+    for (const id of run.replays || []) {
+      const link = replayNode('a', 'Replay'); link.href = '#replay-' + id;
+      link.onclick = async e => { e.preventDefault(); await refreshReplays(); const player = players.get(id); if (player) player.root.scrollIntoView({ block: 'start' }); else say('Replay expired or recording is off'); };
+      row.append(link);
+    }
+    return row;
+  }));
+  $('routineRuns').hidden = !r.runs.length;
+}
+if (api?.runs) { refreshRoutineRuns(); api.on('routines:update', refreshRoutineRuns); setInterval(refreshRoutineRuns, 2000); }

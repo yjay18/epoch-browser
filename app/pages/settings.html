@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="settings.css">
 <link rel="stylesheet" href="phase-f.css">
+<link rel="stylesheet" href="routines.css">
 </head>
 <body>
 <main id="settings">
@@ -460,8 +461,34 @@
   </section>
 
 <section id="s-skills" aria-labelledby="h-skills"><h2 id="h-skills"><span class="n">23</span>Skills</h2><div class="body"><div id="skillList"></div><p id="skillStatus" class="status" role="status"></p></div></section>
+  <section id="s-routines" aria-labelledby="h-routines">
+    <h2 id="h-routines"><span class="n">24</span>Routines</h2><div class="body">
+      <label><input id="routinePauseAll" type="checkbox" role="switch"> Pause all schedules</label>
+      <label for="routineZone">Default time zone</label><input id="routineZone" class="field" placeholder="Europe/Lisbon" maxlength="80">
+      <ul id="routineList" class="rows" aria-label="Routines"></ul><button id="routineNew" class="btn" type="button">New routine</button>
+      <form id="routineEditor" hidden>
+        <h3 id="routineHeading">New routine</h3>
+        <label for="routineName">Name</label><input id="routineName" class="field" maxlength="64" required>
+        <label for="routineGoal">Goal</label><textarea id="routineGoal" class="field" maxlength="4000" required></textarea>
+        <label for="routineSteps">Steps · one per line</label><textarea id="routineSteps" class="field" rows="6" required></textarea>
+        <h3>Parameters</h3><div id="routineParameters"></div><button id="routineAddParameter" class="btn quiet" type="button">Add parameter</button>
+        <label for="routineSites">Expected sites · informational</label><textarea id="routineSites" class="field" rows="2" placeholder="https://example.com"></textarea>
+        <label for="routineChecks">Checks · one per line</label><textarea id="routineChecks" class="field" rows="2"></textarea>
+        <h3>Run budgets</h3><div class="routine-grid">
+          <label>Max steps<input id="routineMaxSteps" class="field" type="number" min="1" max="1000" required></label>
+          <label>Max minutes<input id="routineMaxMinutes" class="field" type="number" min="1" max="120" required></label>
+          <label>Max spend · USD<input id="routineMaxSpend" class="field" type="number" min="0" max="100" step="0.01" required></label>
+          <label>Daily spend · USD<input id="routineDailySpend" class="field" type="number" min="0" max="1000" step="0.01" required></label>
+        </div>
+        <h3>Triggers</h3><div id="routineTriggers"></div><button id="routineAddTrigger" class="btn quiet" type="button">Add trigger</button>
+        <label><input id="routinePaused" type="checkbox"> Pause this schedule</label>
+        <div class="actions"><button id="routineTest" class="btn" type="button">Test run</button><button id="routineSave" class="btn" type="submit" disabled>Save routine</button><button id="routineDiscard" class="btn quiet" type="button">Discard</button></div>
+        <details><summary>Version history</summary><ul id="routineHistory" class="rows"></ul></details>
+      </form><p id="routineStatus" class="status" role="status"></p>
+    </div>
+  </section>
   <section id="s-extensions" aria-labelledby="h-extensions">
-    <h2 id="h-extensions"><span class="n">24</span>Extensions</h2>
+    <h2 id="h-extensions"><span class="n">25</span>Extensions</h2>
     <div class="body">
       <ul id="extList" class="rows" aria-label="Extensions"></ul>
       <p id="noExts" class="empty" hidden>No extensions</p>
@@ -470,7 +497,7 @@
     </div>
   </section>
   <section id="s-memory" aria-labelledby="h-memory">
-    <h2 id="h-memory"><span class="n">25</span>Memory</h2><div class="body">
+    <h2 id="h-memory"><span class="n">26</span>Memory</h2><div class="body">
       <label><input id="memoryEnabled" type="checkbox" role="switch"> Remember facts from chat</label>
       <ul id="memoryItems" class="rows"></ul>
       <form id="memoryAdd" class="inline"><input id="memoryText" class="field" maxlength="240" placeholder="Add a fact" aria-label="New memory"><button class="btn" type="submit">Add</button></form>
@@ -480,7 +507,7 @@
     </div>
   </section>
   <section id="s-backup" aria-labelledby="h-backup">
-    <h2 id="h-backup"><span class="n">26</span>Backup</h2><div class="body">
+    <h2 id="h-backup"><span class="n">27</span>Backup</h2><div class="body">
       <div class="inline"><button id="backupFolder" class="btn" type="button">Choose folder</button><span id="backupPath" class="sub mono"></span></div>
       <div class="phase-f-grid"><label><input id="backupSecrets" type="checkbox"> Include passwords and autofill</label><label><input id="backupWeekly" type="checkbox"> Back up weekly · keep last 4</label></div>
       <label for="backupPassword">Archive password</label><input id="backupPassword" class="field" type="password" autocomplete="new-password" minlength="10" maxlength="1024">
@@ -491,7 +518,7 @@
     </div>
   </section>
   <section id="s-about" aria-labelledby="h-about">
-    <h2 id="h-about"><span class="n">27</span>About</h2>
+    <h2 id="h-about"><span class="n">28</span>About</h2>
     <div class="body">
       <dl id="about" class="about mono"></dl>
     </div>
@@ -509,5 +536,6 @@
 <script src="widgets-settings.js"></script>
 <script src="extensions-settings.js"></script>
 <script src="phase-f-settings.js"></script>
+<script src="routines-settings.js"></script>
 </body>
 </html>

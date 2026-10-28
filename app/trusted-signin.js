@@ -45,11 +45,12 @@ async function loginWait(page) {
   return r ? { ...r, kind: r.kind || (r.login ? 'verification check' : null) } : null;
 }
 // Tool boundary: challenges and code fields only. A page that merely has a password field is not a sign-in attempt.
-async function check({ page, tk, profile, unattended = false }) {
+async function check({ page, tk, profile, unattended = false, dryRun = false, noPaymentActions = false }) {
   if (!tk || !/^https?:/.test(page.url())) return;
   const r = await inspect(page);
+  if (noPaymentActions && (r?.payment || /bank|payment|checkout|billing|wallet|stripe|paypal/i.test(page.url() + ' ' + page.title?.()))) throw new Error('Payments need the owner');
   if (!r?.kind) return;
-  if (!r.payment && r.kind === 'one-time code' && await granted(profile, page.url(), { unattended })) {
+  if (!dryRun && !r.payment && r.kind === 'one-time code' && await granted(profile, page.url(), { unattended })) {
     const result = await require('./autofill').fillCode({ page, profile, unattended, agent: true });
     if (result?.ok) return;
   }

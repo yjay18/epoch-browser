@@ -60,6 +60,22 @@ function fromSelection(P,a,action){
   const item=s.add(d.id,spec,{draft:{tainted:true,urls:[a.url]}});s.ready();
   return {...D.open(P,d.id),widget:item};
 }
+// The watch skill's safe value probe, without AI, re-finding or any permission grant.
+async function changeCheck(P, t) {
+  require('./agent').assertAgentSite(t.url, P);
+  const host = new URL(t.url).hostname;
+  if (require('./settings-store').of(P).get('agentSites').alwaysAsk.some(s => host === s || host.endsWith('.' + s))) throw new Error('this site needs the owner');
+  const g = deps().open(P, {});
+  const timer = setTimeout(() => g.close(), 15000); timer.unref?.();
+  try {
+    const origin = new URL(t.url).origin;
+    g.setGate?.(u => { try { require('./agent').assertAgentSite(u, P); return new URL(u).origin === origin; } catch { return false; } });
+    const loaded = await g.navigate(t.url); if (!loaded.ok) throw new Error('page did not load');
+    const found = await g.exec(WP.script('candidate', { css: t.selector }));
+    if (!found) throw new Error('selected value is gone or sensitive');
+    return crypto.createHash('sha256').update(found.value).digest('hex');
+  } finally { clearTimeout(timer); g.close(); }
+}
 function register(c){ctx=c;const all=['shell','settings','dashboard'];c.handle('watch:pick',({note,id},{profile})=>pick(profile,note||'',{id}),['shell','dashboard']);
  c.handle('widget:generate',({request,dashboardId},{profile})=>generateWidget(profile,request,{dashboardId}),['shell','chat','dashboard']);
  c.handle('dashboard:generate',({goal},{profile})=>generateDashboard(profile,goal),['shell']);
@@ -69,4 +85,4 @@ function register(c){ctx=c;const all=['shell','settings','dashboard'];c.handle('
  c.handle('watch:confirm',({id,yes},{profile})=>{if(typeof yes!=='boolean')K.bad('choose yes or no');const s=D.of(profile),w=s.find(id)?.widget;if(!w?.watch?.proposal)K.bad('no proposal to confirm');if(yes)patchWatch(profile,id,w.watch.proposal,deps().now());else s.update(id,x=>delete x.watch.proposal);return s.list();},['dashboard']);
  c.handle('widget:configure',({id,patch},{profile})=>{if(!K.plain(patch))K.bad('invalid widget settings');const s=D.of(profile);s.update(id,w=>{if(w.watch){for(const k of ['interval','autoRefind','paused','alert'])if(patch[k]!==undefined)w.watch[k]=patch[k];}else if(w.recipe||w.computed){if(patch.schedule!==undefined)w.schedule=K.interval(patch.schedule);if(patch.resume===true&&w.runtime?.status==='paused')w.runtime.status='idle';}else K.bad('widget has no schedule');if(patch.resume===true&&w.runtime?.status==='paused')w.runtime.status='idle';},{version:true});return s.list();},['settings','dashboard']);
  timer=setInterval(()=>{for(const P of c.profiles.list())if(deps().isOpen(P))tick(P).catch(()=>{});},30000);timer.unref();c.app?.on('before-quit',()=>{clearInterval(timer);for(const P of c.profiles.list())close(P);});}
-module.exports={register,fromSelection,refresh,tick,close,pick,refind,patchWatch,alert,numeric,monthly,estimateCall,generateWidget,generateDashboard,active,pickers,_setDeps:d=>overrides=d||{}};
+module.exports={changeCheck,register,fromSelection,refresh,tick,close,pick,refind,patchWatch,alert,numeric,monthly,estimateCall,generateWidget,generateDashboard,active,pickers,_setDeps:d=>overrides=d||{}};

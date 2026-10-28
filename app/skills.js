@@ -65,6 +65,7 @@ function catalog(P) {
         const snapshot = require('./plugins').of(P).current(p.id);
         result.push({ name: p.id, id: p.id, description: p.description, snapshot, builtin: false });
       }
+  if (P?.dir && !P.incognito) result.push(...require('./routines').catalog(P));
   return result.sort((a,b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 }
 function grants(P) {
@@ -89,7 +90,7 @@ function approve(P, id, apis) {
   writePrivate(path.join(P.dir, 'skill-approvals.json'), JSON.stringify(g));
   return { ok: true };
 }
-function session(P, { dispatch, lab = false, signal, goal = '', prompt } = {}) {
+function session(P, { dispatch, lab = false, signal, goal = '', prompt, browserOnly = false } = {}) {
   const rows = catalog(P),
     loaded = new Set();
   // window: the profile's window the task starts in; its commands and cards go there (the tab pass, 27.3)
@@ -124,7 +125,15 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt } = {}) {
       !allowed(P, current).includes(action.api)
     )
       throw Object.assign(new Error('plugin API is not approved'), { code: 'not-approved' });
+    if (browserOnly && !['read_page', 'navigate', 'click', 'type', 'new_tab', 'request_takeover', 'login', 'install_extension'].includes(action.api)) S.bad('routines use browser actions only');
     S.validate(action.input_schema, input.input);
+    if (row.routine) {
+      const owner = String(state.ownerMessage || state.goal).toLowerCase();
+      if (!owner.includes(row.name.toLowerCase())) S.bad('the owner must request this routine by name');
+      // Values the model picked from page or tool text never reach a routine: each must be in the owner's own words.
+      if (Object.values(input.input).some(v => !owner.includes(String(v).toLowerCase()))) S.bad('routine values must come from the owner');
+      return require('./routines').run(P, row.id, { parameters: input.input, signal: state.signal });
+    }
     const result = await core(P, action.api, input.input, state);
     if(hasText(result)){state.dashboardTainted=true;if(!require('./tab-actions').CHAT_TOOLS.includes(action.api)&&!(action.api==='commands.index'&&Array.isArray(result)&&result.every(r=>r.source==='dot'))&&!(action.api==='commands.run'&&state.tabCommand&&/^\/(?:group(?: |$)|ungroup(?: |$)|close (?:others|right)$)/i.test(input.input.command||'')))state.tabTainted=true;} // Tool text can contain page titles, recipe output or other untrusted data.
     return result;
@@ -237,6 +246,7 @@ function register(c) {
         label: r.snapshot.manifest.name,
         description: r.description,
         builtin: r.builtin,
+        routine: r.routine === true,
         apis: r.snapshot.manifest.entries.skill.apis,
         approved: allowed(profile, r)
       }))

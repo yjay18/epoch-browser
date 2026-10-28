@@ -26,6 +26,7 @@ const DEFAULTS = Object.freeze({
   reading: { size: 19, width: 720, language: 'en' },
   limiter: { ramGB: 0, sleepMinutes: 0, cpu: false },
   teaching: { recording: false },
+  schedules: { paused: false, zone: Intl.DateTimeFormat().resolvedOptions().timeZone },
   backgroundAgent: { enabled: true },
   agentSites: { neverOpen: [], alwaysAsk: [] },                  // per-profile navigation policy, including subdomains
   agent: { steps: 100, checkIn: 30 },                           // pass 4.6: /do's step cap (model calls; pauses, never ends) and check-in every N (0 = off)
@@ -43,7 +44,7 @@ const FILE = 'settings.json';
 const MAX_FILE = 256 * 1024;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-const SHARED_KEYS = Object.freeze(['downloads']); // browser-wide: Shared/settings.json, never a profile's file
+const SHARED_KEYS = Object.freeze(['downloads', 'schedules']); // browser-wide: Shared/settings.json, never a profile's file
 
 const copy = v => JSON.parse(JSON.stringify(v));
 
@@ -163,6 +164,7 @@ const VALIDATE = {
     v = withDefaults('limiter', v);
     return { ramGB: oneOf(v.ramGB, [0, 2, 4, 6, 8], 'RAM limit'), sleepMinutes: int(v.sleepMinutes, 0, 1440, 'sleep minutes'), cpu: bool(v.cpu, 'CPU limiter') };
   },
+  schedules(v) { v = withDefaults('schedules', v); const zone = text(v.zone, 80, 'time zone'); try { new Intl.DateTimeFormat('en', { timeZone: zone }).format(); } catch { bad('invalid time zone'); } return { paused: bool(v.paused, 'paused'), zone }; },
   teaching(v) { v = withDefaults('teaching', v); return { recording: bool(v.recording, 'recording') }; },
   backgroundAgent(v) { v = withDefaults('backgroundAgent', v); return { enabled: bool(v.enabled, 'enabled') }; },
   agentSites(v) {
@@ -332,7 +334,7 @@ function register(ctx) {
       electron: process.versions.electron, chrome: process.versions.chrome,
       node: process.versions.node, platform: process.platform, arch: process.arch }
   }), 'settings');
-  ctx.handle('settings:set', ({ key, value }, { profile } = {}) => (profile?.incognito && ['memory', 'resume', 'recovery', 'updates'].includes(key) ? { ok: false, error: 'incognito' } : typeof key === 'string' ? of(profile).set(key, value) : { ok: false, error: 'bad-input', message: 'unknown setting' }), 'settings');
+  ctx.handle('settings:set', ({ key, value }, { profile } = {}) => (profile?.incognito && ['memory', 'resume', 'recovery', 'updates', 'schedules', 'teaching'].includes(key) ? { ok: false, error: 'incognito' } : typeof key === 'string' ? of(profile).set(key, value) : { ok: false, error: 'bad-input', message: 'unknown setting' }), 'settings');
   const picking = new Set(); // one folder dialog at a time per profile
   ctx.handle('settings:pick-downloads-dir', async (_p, { profile, ctx: pc } = {}) => {
     if (picking.has(profile.id)) return { ok: false, error: 'busy' };
@@ -600,7 +602,7 @@ if (require.main === module) {
     assert.ok(of(PB).set('downloads', { dir: dl2 }).ok);
     assert.deepStrictEqual(A.get('downloads'), { dir: dl2 }, 'the downloads folder is browser-wide');
     assert.deepStrictEqual(shared.get('downloads'), { dir: dl2 });
-    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(tmp, SHARED_DIRNAME, FILE), 'utf8')), { v: 1, downloads: { dir: dl2 } });
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(tmp, SHARED_DIRNAME, FILE), 'utf8')), { v: 1, downloads: { dir: dl2 }, schedules: DEFAULTS.schedules });
     assert.ok(!('downloads' in JSON.parse(fs.readFileSync(path.join(PA.dir, FILE), 'utf8'))), 'never in a profile\'s own file');
     assert.deepStrictEqual(heardB, [['downloads', { dir: dl2 }]]);
     assert.deepStrictEqual(heard.filter(h => h[1] === 'downloads').map(h => h[0]).sort(), ['a', 'b'], 'every profile is told');

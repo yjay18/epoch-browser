@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, seven Phase A, four Phase B, nine Phase C, five Phase D and ten Phase F scenes (130 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, seven Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F scenes (135 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -887,6 +887,33 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  async function passE(p, web) {
+    const routines = require('./routines'), teach = require('./teach'), prefs = require('./settings-store').of(profile);
+    const savedTeach = prefs.get('teaching'), savedSchedules = prefs.get('schedules');
+    const store = routines.of(profile), at = Date.now(); let routine, sid, recording;
+    const value = { name: 'Morning orders', goal: 'Review new orders and report what needs attention', steps: ['Open the orders page', 'Filter orders by {{status}}', 'Read the table and summarize changes'], parameters: [{ name: 'status', default: 'New' }], sites: ['https://orders.example.com'], checks: ['A table is visible'], budgets: { steps: 40, minutes: 10, spend: 0.5, daily: 2 }, triggers: [{ kind: 'weekday', time: '09:00', zone: 'Europe/Lisbon' }, { kind: 'open' }] };
+    try {
+      routine = store.save(value); routine = store.save({ ...value, steps: [...value.steps, 'Check the order count'] }, routine.id, routine.version);
+      sid = tabs.openSettings(); await loaded(sid); let wc = tabs.wcOf(sid); await wc.loadURL(wc.getURL()); await loaded(sid);
+      await until('routine list', () => wc.executeJavaScript(`document.querySelector('#routineList').textContent.includes('Morning orders')`));
+      await fit(wc, tabs.viewOf(sid).getBounds()); await wc.executeJavaScript(`document.getElementById('s-routines').scrollIntoView();true`); await sleep(SETTLE_MS); await shoot(p + '100-routines'); await unfit(wc);
+      teach.drafts.set(profile.id, { value, P: profile }); await wc.loadURL(wc.getURL()); await loaded(sid);
+      await until('routine draft', () => wc.executeJavaScript(`!document.querySelector('#routineEditor').hidden`)); await fit(wc, tabs.viewOf(sid).getBounds());
+      await wc.executeJavaScript(`document.getElementById('routineHeading').scrollIntoView();true`); await sleep(SETTLE_MS); await shoot(p + '101-routine-draft'); await unfit(wc); teach.discard(profile);
+      tabs.activate(web); const page = tabs.wcOf(web); if (page.getURL() !== url) { await page.loadURL(url); await loaded(web, url); }
+      prefs.set('teaching', { recording: true }); await S('window.dotRoutines.refresh()'); recording = await teach.start(profile);
+      await until('recording strip', () => S(`document.querySelector('#teachRecord').getAttribute('aria-pressed')==='true'`)); await sleep(SETTLE_MS); await shoot(p + '102-teach-recording'); teach.discard(profile);
+      const replay = (await require('./replays').of(profile).list())[0];
+      store.state.runs.push({ id: 'phase-e-shot', routine: routine.id, version: routine.version, name: routine.name, at, ended: at + 45000, status: 'done', late: true, cost: 0.042, summary: '12 new orders · 2 need your attention', replays: replay ? [replay.id] : [] }); store.flush();
+      setGhosts(true); const gv = ghostView(); await until('routine runs view', () => !gv.webContents.isLoading()); await gv.webContents.executeJavaScript('refreshRoutineRuns()');
+      await until('routine run card', () => gv.webContents.executeJavaScript(`document.querySelector('#routineRunList').textContent.includes('Morning orders')`)); await fit(gv.webContents, gv.getBounds()); await gv.webContents.executeJavaScript(`document.getElementById('routineRuns').scrollIntoView();true`); await sleep(SETTLE_MS); await shoot(p + '103-routine-runs', [gv]); await unfit(gv.webContents); setGhosts(false);
+      prefs.set('schedules', { ...savedSchedules, paused: true }); await S('window.dotPhaseA.openQuick()'); await until('schedule pause', () => S(`document.querySelector('#quickSchedules').checked`)); await sleep(SETTLE_MS); await shoot(p + '104-schedules-paused'); await S('window.dotPhaseA.closeQuick()');
+    } finally {
+      teach.discard(profile); if (routine) store.remove(routine.id); store.state.runs = store.state.runs.filter(r => r.id !== 'phase-e-shot'); store.flush();
+      prefs.set('teaching', savedTeach); prefs.set('schedules', savedSchedules); if (ghostView()) setGhosts(false); tabs.activate(web);
+    }
+  }
+
   async function passF(p, web) {
     const memory = require('./memories').of(profile); await memory.ready;
     const item = await memory.save('Home city: Lisbon');
@@ -1528,7 +1555,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
         if (!tabs.has(web)) web = tabs.create({ url }); // passTabs closed the fixture page; the phase scenes after it share a new one
-        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passF(p, web); }
+        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); }
       tabs.close(web);
     }
     return { scale, files };

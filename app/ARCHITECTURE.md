@@ -6132,6 +6132,108 @@ in `e2e.js`, checks real picker isolation/cancel/commit, masked control/frame pi
 controls. `shot.js` adds five scenes (menu, picker, chip, player, retention), raising the expected total to 100 PNGs.
 The worktree runner executes plain Node only; Electron e2e, screenshots and native interaction remain for integration.
 
+## 51. Routines, Teach Dot and scheduled runs
+
+Phase E. This extends sections 39–40, 42, 47, 48 and 50. No dependency, background helper or wake timer is added.
+
+### 51.1 Routines and entry points
+
+- `routine-format.js` validates owner-authored names, goals, plain-language steps, parameters/defaults, informational
+  expected site origins, checks, budgets and triggers. `routines.js` owns `<profile>/routines.json` (private mode 0600,
+  bounded to 8 MB): at most 100 routines, 30 prior versions per routine and 300 completed run cards. Saves use optimistic
+  version checks. Each version carries an ordinary skill manifest, semantic version, bounded action input schema and
+  base64 Markdown instructions, validated by the existing skill format. Editing cannot carry permissions or grants.
+- `skills.js` includes these skills by name. Their single `run` action requires the routine's name in the owner goal,
+  and every parameter value the model passes must appear in the owner's own words. `/run <routine>` is owner-only:
+  the bar runs it; `commands.run` (models, plugins) refuses it, and the index marks those rows owner-only. The shared
+  MCP definitions add `routine_list` and `routine_run`, after the existing external-agent/profile authorization.
+  MCP-started routines take the scheduled path: the same notification Yes, Pause all and unattended sign-in grant rules;
+  no caller can configure a schedule through a tool.
+- Settings › Routines lists, views, edits and deletes routines, edits parameters/defaults and triggers, and shows prior
+  versions (loading one makes an editable draft). Test run drives watched ghost tabs. Important-action prompts, saved
+  sign-in and install tools are refused during tests, including automatic code filling. Saving requires the exact
+  validated draft's successful test in this session; editing or discarding invalidates that proof. Tests also have caps.
+- Runs use `agent.run` with main-owned routine flags, ghost tabs, browser-only skills and the ordinary important-action,
+  data-URL, site and Safe Browsing gates. Expected sites never restrict cross-site browsing or grant access. Routines
+  cannot drive the owner's other tabs, change browser settings, invoke Lab, start another routine or raise their caps.
+  Ghosts close when the run ends; section 50's encrypted replay recorder and retention settings remain authoritative.
+
+### 51.2 Teach Dot
+
+- Phase A's `teaching.recording` switch enables the dot-art Record button in the agent strip and owner-only `/teach`.
+  `teach.js` records one current tab per profile. The recording stays tied to that tab and collects nothing while a
+  different tab is active. Incognito and Never open sites are refused; banking, health and payment URL/title markers
+  and payment controls exclude recording. Every event rechecks exclusion and field sensitivity before reading values.
+- `teach-page.js` runs in a named isolated main-frame world. A random CDP Runtime binding exists only in that execution
+  context; main verifies the binding name and context. The web page has no recording IPC or binding. Only trusted DOM
+  actions enter the bounded semantic stream: navigation URLs without credentials/query/fragment; click role, accessible
+  name and an adjacent label or heading (never other sibling text); clicks count only on controls; field kind; plain text/search/textarea values; selected option labels; selection/copy
+  kind and role. Local page-category probes return no page text. Password/card/code fields reuse `autofill.isSensitiveField` and never have their values read. Copy and
+  selection text, clipboard contents, screenshots and the page body never enter the recording or model input. Native typing coalesces by field.
+- Stop passes only abstract steps to a single cheap text-model call. Captured strings are marked untrusted data; returned
+  parameter defaults must occur in recorded plain-text typing. The result is an unsaved draft in Settings › Routines.
+  The owner reviews, tests and saves it. No model output changes grants, site lists, scheduling or browser settings.
+  Raw events and drafts are memory-only; save/discard, tab destruction, profile-window close or quit remove them.
+  Recording stops/discards after 30 minutes and caps at 500 semantic events. Losing the debugger stops recording.
+
+### 51.3 Scheduling, budgets and results
+
+- The app process checks schedules about every 30 seconds while the saved profile has an open, unlocked window.
+  Runtime cancellation is checked every second and on quit. Test modes start no scheduler. There is no helper, launch
+  agent, wake timer or activity after Dot exits. Browser-wide `schedules.paused` and the default IANA time zone live
+  in Shared settings; routine definitions, clocks, charges and results stay in their own profiles. Quick settings has
+  Pause all schedules. Incognito cannot mutate scheduling or teaching settings.
+- Triggers: daily, weekdays, one weekday at a wall time in an explicit IANA zone; every N elapsed hours; profile open;
+  or a page value changes. Calendar calculation uses real instants, handles DST, runs a wall time lost to a DST gap at
+  the first minute after the gap and runs a repeated wall time once per local date. Overdue times coalesce into one late run on next profile open; they
+  never stack. Time triggers that fall during an existing run are consumed. A routine cannot overlap its own waiting,
+  running or paused run. Several routines can await answers; the existing agent lock still serializes profile tasks.
+- Before every scheduled execution, `agent-confirm.question` forces a macOS notification with
+  `Run '<routine>' now?`, explicit Yes / No actions and no text reply, even when Dot is focused. Only Yes runs.
+  Ten minutes without an answer skips; close/swipe never approves. Closing, global pause, deletion or replacing the
+  routine while its notification waits makes the answer unusable. Unsupported/blocked notifications safely time out.
+- Change triggers reuse `watch-page`'s safe selected-value probe through `widget-service.changeCheck`: no model, no
+  re-finding, and only a hash is saved. The first successful probe establishes a baseline. Only a later changed hash
+  requests a scheduled run. Same-origin navigation, Never open, Always ask and sensitive-control checks apply; the
+  probe never signs in. The owner supplies a CSS selector and a check interval of at least five minutes.
+- Every run has immutable step/tool, elapsed-minute and USD caps plus a per-routine daily USD cap. Daily charge ledgers
+  are independent of the 300-card history and attribute reported increments to the local day, including midnight.
+  Before each model dispatch, the agent reserves conservative input bytes and the full output allowance at its known
+  model price; unpriced paid models are refused. Profile/browser usage caps also stop a routine rather than offering
+  to raise a cap. Reported cost is reconciled after each call; crossing the cap ends execution before any tools run.
+  No automatic model/plan upgrade occurs. Scheduled and MCP runs pass Phase C's unattended flag; only exact-site
+  grants with `away:true` permit saved sign-in. Cards stay inaccessible; payment-labelled actions are refused unattended.
+- The ghost view's Runs list shows status, late/test tags, summary, cost, timestamp and links to its section 50 replays.
+  Phase C's Needs you encounters retain their focused handoff/notification; run status follows them. Failures notify.
+  Three consecutive failed runs pause that routine and notify. No/timeout skips are not failures. Interrupted records
+  are marked on next load, never replayed automatically. Resume is an owner edit and fresh test/save.
+
+### 51.4 Trust, limits and checks
+
+- Page text cannot widen policy: only trusted Settings IPC writes definitions; skill/MCP actions can only start saved
+  definitions; runtime flags/budgets and sign-in grants come from main. The draft model never receives live page
+  content or tools. Owner-edited ordinary defaults and bounded model summaries are local private-file data, not secrets.
+- Known limits: page-category exclusion and custom sensitive-field detection use conservative heuristics, not a full
+  medical/banking-site database. Teach records the top document, not child frames or shadow-root controls. Accessible
+  labels/adjacent text are bounded untrusted semantic metadata. Generic plain-language checks are assessed by the agent,
+  so test success is not independent proof of a remote site's result. A dry run refuses important actions and can
+  therefore finish short of a real routine. Read-only navigation/search still makes ordinary site requests.
+- Model price tables and provider-reported usage bound local accounting; a provider can bill differently or fail without
+  returning usage. Dot cannot reverse a charge already incurred. Replay links depend on retention, available encryption
+  and recording being enabled. Change probes need an accessible unique safe element; changed private pages can require
+  a fresh owner sign-in. Native notification presentation/action layout is subject to macOS settings and needs integration QA.
+- `node test/phaseE.js` is wired into `npm run check`: temporary profiles, version/schema checks, private mode, validation,
+  DST gap/fold/weekdays, coalesced late runs, overlap, skipped/paused schedules, cheap change baselines, daily charges,
+  three-failure pause (a held agent lock is a skip, not a failure), native Yes/No/timeout/abort races, semantic field privacy, scripted-input refusal and real agent-loop
+  checks for step caps within one reply, dry-run forms, unattended purchase refusal, browser-only skills and paid caps.
+  Existing settings numbering/shared-settings checks are updated without removing their assertions.
+- `test/e2eE.js` is registered in `e2e.js`: hidden local fixtures, trusted versus scripted recording, abstract-only model
+  input, draft editor, exact-test save, sender/incognito refusals, skill/command indexes, ghost execution and Runs UI.
+  `shot.js` adds 100–104: routines, routine draft, Teach recording, run cards and global pause (135 PNGs total).
+  The implementation pass runs Node checks only. Electron e2e/screenshots and real macOS notification/away behavior are
+  explicitly left for the integrator; no real profile, Keychain, credential file or provider is used by the checks.
+
+
 ## 52. Memory, resume, backup, crash recovery and updates
 
 Phase F is local storage and owner-operated releases. No new npm dependency, sync service, cloud backup or paid service.

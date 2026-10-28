@@ -31,7 +31,7 @@ const tabSearch = $('#tabSearch'), tabQuery = $('#tabQuery'), tabResults = $('#t
 let ghostPeek = null;   // the ghost shown full size right now (ghosts:update), so Watch can say Stop watching
 document.documentElement.classList.toggle('mac', dot.platform === 'darwin');
 
-let pluginCmds = [], dashboardCmds = ['/work','/personal','/studio'].map(c=>({c,d:'Open dashboard',source:'dot',run:()=>dot.dashboards.open(c.slice(1))}));
+let routineCmds = [], pluginCmds = [], dashboardCmds = ['/work','/personal','/studio'].map(c=>({c,d:'Open dashboard',source:'dot',run:()=>dot.dashboards.open(c.slice(1))}));
 let tabs = [], activeId = 0, space = 'home', spaceLabel = '', spaces = [], homeCmds = [], homeLoading = null;
 let tasks = [], paused = [];   // this profile's takeover tasks (TaskView[]) and the paused ones among them
 let agentBusy = false, overlayOn = false, keyMode = false, findMode = false;
@@ -901,6 +901,8 @@ const commandHandlers = {
   '/pause': () => pauseTasks('pause'),
   '/see': () => pauseTasks('see'),
   '/usage': showUsage,
+  '/teach': () => window.dotRoutines.teach(),
+  '/run': name => window.dotRoutines.run(name),
   '/reader': () => window.dotReading.reader(),
   '/translate': text => window.dotReading.translate(text),
   '/sidebar': opener(() => dot.sidebar.toggle()),
@@ -928,7 +930,7 @@ const commandHandlers = {
 };
 const BROWSER = DotCommands.map(command => ({ ...command, run: commandHandlers[command.c] }));
 
-const WITH_ARGS = /^\/(space|history|model|bookmarks|split|tabs|group|ungroup|translate)\s+(\S[\s\S]*)$/i;
+const WITH_ARGS = /^\/(space|history|model|bookmarks|split|tabs|group|ungroup|translate|run)\s+(\S[\s\S]*)$/i;
 // "/mode" was the bar's switch: now one line that opens Settings › AI, where Free and Paid live
 const MODE_HINT = { c: '/mode', d: 'Free or Paid is set in Settings › AI', hint: true };
 const isModeCmd = q => /^\/mode(?:\s|$)/i.test(q);
@@ -967,7 +969,7 @@ function loadHomeCmds() {
 // Home commands are listed only on the home tab, where its own /home (leave a dashboard) replaces ours.
 function commands() {
   const home = active()?.isHome ? homeCmds.filter(x => shownCmd(x) && !x.unlisted && !CORE_HOME.includes(x.c)) : [];
-  return [...dashboardCmds, ...home, ...pluginCmds.filter(shownCmd), ...BROWSER.filter(b => !home.some(h => h.c === b.c))];
+  return [...routineCmds, ...dashboardCmds, ...home, ...pluginCmds.filter(shownCmd), ...BROWSER.filter(b => !home.some(h => h.c === b.c))];
 }
 
 let matches = [], sel = 0;
