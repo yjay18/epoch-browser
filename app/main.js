@@ -19,6 +19,7 @@ const downloads = require('./downloads');
 const permissions = require('./permissions');
 const blocker = require('./blocker');
 const sidebar = require('./sidebar');
+const reading = require('./reading');
 const limiter = require('./limiter');
 const safeBrowsing = require('./safe-browsing');
 const privacy = require('./privacy');
@@ -259,7 +260,7 @@ function createWindow(P, { fill, body } = {}) {
     titleOf: (space, url) => (P.incognito ? '' : history.of(P).titleOf(space, url)), // a restored tab's title before it loads
     // pass D1 (25.2): picture in picture and cosmetic filtering watch each tab; auto PiP when one stops showing; the shield's state
     // the disposers run in tabs.detach (a surfaced ghost going back to being a ghost): no scriptlets (33), no chrome.tabs (31)
-    onWebContents: (id, wc) => { pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc); return () => { x(); if (typeof b === 'function') b(); }; },
+    onWebContents: (id, wc) => { const r = reading.watch(P, id, wc, (ch, data) => send(W, ch, data)); pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc); return () => { r(); x(); if (typeof b === 'function') b(); }; },
     onDeactivate: id => pip.leave(P, id),
     onVisibility: () => limiter.throttle(),
     blockingOf: url => blocker.blockingFor(P, url),
@@ -596,7 +597,7 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
  */
 // the pointer at a background window's bar edge, or its bar losing focus to another window of the profile: these never make
 // the sender's window current (27.3), or ⌘⇧T, zoom and the agent's cards would go to the window just left (pass FS, 28.2)
-const PASSIVE = new Set(['ui:bar-reveal', 'limiter:status']);
+const PASSIVE = new Set(['ui:bar-reveal', 'limiter:status', 'reading:state']);
 function handle(channel, fn, from = 'shell') {
   const froms = Array.isArray(from) ? from : from === 'both' ? ['shell', 'settings'] : [from];
   ipcMain.handle(channel, async (e, payload) => {
@@ -924,6 +925,7 @@ function buildMenu() {
     // pass FS: macOS full screen with its standard shortcut (⌃⌘F); the label follows the focused window
     { label: 'View', submenu: [{ label: (menuFs = !!fsW && !!(fsW.fsTarget ?? fsW.winFs)) ? 'Exit full screen' : 'Enter full screen',
       accelerator: process.platform === 'darwin' ? 'Ctrl+Cmd+F' : 'F11', click: on(W => toggleFullScreen(W)) },
+      { label: 'Reader mode', accelerator: 'CmdOrCtrl+Shift+R', click: on(W => reading.reader(W.profile, {}, W.tabs).catch(() => {})) },
       { label: 'Sidebar', accelerator: 'CmdOrCtrl+Shift+S', click: on(W => { if (!W.profile.incognito) settings.of(W.profile).set('sidebar', { ...settings.of(W.profile).get('sidebar'), enabled: !settings.of(W.profile).get('sidebar').enabled }); }) }] },
     {
       label: 'Tab',
@@ -1125,7 +1127,7 @@ app.whenReady().then(async () => {
   for (const m of [spaces, permissions, downloads, safeBrowsing, blocker, history, navExtras, privacy, agent, settings,
     providers, usage, chatStore, ghost, vault, autofill, onepassword, bookmarks, agentsRegistry, importers, mcpServer,
     takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info'),
-    incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), sidebar, limiter]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
+    incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), sidebar, limiter, reading]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
   app.on('second-instance', (_e, argv, cwd) => {

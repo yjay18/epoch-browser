@@ -565,6 +565,7 @@ function paintUrl(leaving = false) {
 }
 function restoreBar(leaving) { const t = active(); shown = { id: t?.id || 0, url: t?.url || '' }; cmd.value = barText(); paintUrl(leaving); }
 function renderNav() {
+  window.dotReading?.sync();
   const t = active();
   $('#back').disabled = !t?.canGoBack; $('#forward').disabled = !t?.canGoForward; reloadBtn.disabled = !t;
   const loading = !!t?.loading, say = loading ? 'Stop loading' : 'Reload';
@@ -899,6 +900,8 @@ const commandHandlers = {
   '/pause': () => pauseTasks('pause'),
   '/see': () => pauseTasks('see'),
   '/usage': showUsage,
+  '/reader': () => window.dotReading.reader(),
+  '/translate': text => window.dotReading.translate(text),
   '/sidebar': opener(() => dot.sidebar.toggle()),
   '/bookmarks': showBookmarks,
   '/import': opener(() => dot.import.open()),
@@ -924,7 +927,7 @@ const commandHandlers = {
 };
 const BROWSER = DotCommands.map(command => ({ ...command, run: commandHandlers[command.c] }));
 
-const WITH_ARGS = /^\/(space|history|model|bookmarks|split|tabs|group|ungroup)\s+(\S[\s\S]*)$/i;
+const WITH_ARGS = /^\/(space|history|model|bookmarks|split|tabs|group|ungroup|translate)\s+(\S[\s\S]*)$/i;
 // "/mode" was the bar's switch: now one line that opens Settings › AI, where Free and Paid live
 const MODE_HINT = { c: '/mode', d: 'Free or Paid is set in Settings › AI', hint: true };
 const isModeCmd = q => /^\/mode(?:\s|$)/i.test(q);

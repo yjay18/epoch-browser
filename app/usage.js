@@ -15,7 +15,8 @@ const words = require('./pages/spend-words'); // the one formatter the bar, chat
 const FILE = 'usage.json'; // { v:1, month:'YYYY-MM', spend:[Spend], lifetime:{provider:usd}, caps, plans, rate, warned, raised }
 // The owner's own numbers again, apart from the spend log: a damaged usage.json never silently turns the caps off.
 const OWN_FILE = 'usage-caps.json'; // { v:1, caps, plans, rate }
-const FEATURES = ['chat', 'agent', 'price-lookup', 'look', 'widget', 'dashboard', 'watch-refind'];
+const transient = new WeakSet(); // Incognito translation costs live in the session counters only.
+const FEATURES = ['chat', 'agent', 'price-lookup', 'look', 'widget', 'dashboard', 'watch-refind', 'translate'];
 const DAY = 86400000;
 const KEEP_MS = 100 * DAY;  // rows kept for today / week / month views; lifetime totals are kept separately
 const MAX_ROWS = 20000;
@@ -151,7 +152,7 @@ function flush() {
   clearTimeout(saveTimer); saveTimer = null;
   if (!file || !dirty) return;
   dirty = false;
-  try { writePrivate(file, JSON.stringify({ ...state, month: monthKey(Date.now()) })); }
+  try { writePrivate(file, JSON.stringify({ ...state, spend: state.spend.filter(r => !transient.has(r)), month: monthKey(Date.now()) })); }
   catch (e) { if (e.code !== 'ENOENT') process.stderr.write(`usage not saved: ${e.code || e.message}\n`); } // ENOENT: a test profile already removed
 }
 const saveSoon = () => { dirty = true; if (file && !saveTimer) { saveTimer = setTimeout(flush, SAVE_MS); saveTimer.unref?.(); } };
@@ -208,11 +209,11 @@ function record(spend) {
   const r = toRow(spend, (profiles.fallback() || {}).id || LEGACY_PROFILE);
   if (!r) return null;
   state.spend.push(r);
-  state.lifetime[r.provider] = round((state.lifetime[r.provider] || 0) + r.usd);
+  if (spend.transient) transient.add(r);
+  else state.lifetime[r.provider] = round((state.lifetime[r.provider] || 0) + r.usd);
   const cut = Date.now() - KEEP_MS;
   if (state.spend.length > MAX_ROWS || (state.spend[0] && state.spend[0].at < cut)) state.spend = state.spend.filter(x => x.at >= cut).slice(-MAX_ROWS);
-  saveSoon();
-  planWarn(r.provider);
+  if (!spend.transient) { saveSoon(); planWarn(r.provider); }
   updateSoon();
   return { ...r };
 }

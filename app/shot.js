@@ -1233,17 +1233,55 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  /** Phase B: reader, language offer, in-place translation and quick reading/bookmark controls. */
+  async function passB(p) {
+    const store = require('./settings-store').of(profile), chat = require('./chat-store').of(profile);
+    const saved = { ai: store.get('ai'), reading: store.get('reading'), pick: chat.catalog().pick };
+    const id = tabs.create({ url: url + 'reading-b' }), wc = tabs.wcOf(id);
+    let fitted = false;
+    try {
+      store.set('reading', { size: 20, width: 720, language: 'en' });
+      store.set('ai', { provider: 'openai-compatible', baseUrl: url + 'v1', model: 'dot-demo', mode: 'paid' }); chat.setModel('custom', 'dot-demo');
+      await loaded(id, url + 'reading-b'); tabs.activate(id);
+      await until('language offer', () => S(`!document.querySelector('#readerBook').hidden && !document.querySelector('#translationOffer').hidden`));
+      await fit(wc, tabs.viewOf(id).getBounds()); fitted = true;
+      await sleep(SETTLE_MS); await shoot(p + '98-language-offer');
+      await S('dot.reading.reader()');
+      await until('reader overlay', () => wc.executeJavaScript(`!!document.querySelector('[data-dot-reader]')`));
+      await sleep(SETTLE_MS); await shoot(p + '99-reader');
+      const bm = require('./bookmarks').of(profile); bm.add({ url: url + 'reading-b', title: 'Une lecture calme', folder: 'Reading', space: tabs.currentSpace() });
+      await S('dot.sidebar.quick()');
+      await until('reading controls', () => S(`!document.querySelector('#quickSettings').hidden && !document.querySelector('#readerPreferences').hidden && document.querySelector('#quickBookmark').getAttribute('aria-pressed') === 'true'`));
+      await sleep(SETTLE_MS); await shoot(p + '100-reading-settings');
+      await S('dotPhaseA.closeQuick(); dot.reading.reader()');
+      await S("dot.reading.translate('en')");
+      await until('translated article', () => wc.executeJavaScript(`document.querySelector('h1').textContent.startsWith('EN ')`));
+      await until('show original', () => S(`!document.querySelector('#translationOffer').hidden && document.querySelector('#translationOffer').textContent === 'Show original'`));
+      await sleep(SETTLE_MS); await shoot(p + '101-translation');
+      await S('dot.reading.translate()');
+      bm.remove(url + 'reading-b', tabs.currentSpace());
+    } finally {
+      await S('dotPhaseA.closeQuick()').catch(() => {});
+      if (fitted && !wc.isDestroyed()) await unfit(wc).catch(() => {});
+      tabs.close(id); store.set('ai', saved.ai); store.set('reading', saved.reading);
+      if (saved.pick) chat.setModel(saved.pick.provider, saved.pick.model);
+    }
+  }
+
   const server = http.createServer((req, res) => {
     if (req.url.startsWith('/v1/forecast')) { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ current: { temperature_2m: 11.6, weather_code: 3, is_day: 0, wind_speed_10m: 14 } })); } // pass 5f: an Open-Meteo stand-in
     if(req.url==='/widget-art.svg'){res.setHeader('content-type','image/svg+xml');res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 90"><defs><pattern id="d" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.5" fill="%23ff6a2b"/></pattern></defs><rect width="240" height="90" fill="url(%23d)"/></svg>'.replaceAll('%23','#'));return;}
     // pass-4 chat fake: a model list with prices and a streaming OpenAI-compatible reply (markdown with a code block)
     // pass 4.6: a free model (only ever "free") and one with no known price (an estimate, labelled so) beside the priced one
+    if (req.url === '/reading-b') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(require('./test/e2eB').ARTICLE); }
+    if (req.url === '/pixel.svg') { res.setHeader('content-type', 'image/svg+xml'); return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="#ff6a2b"/></svg>'); }
     if (req.url === '/v1/models') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ data: [{ id: 'dot-demo', pricing: { prompt: '0.000001', completion: '0.000004' } }, { id: 'reflection/beam:free' }, { id: 'mystery-pro' }] })); }
     if (req.url === '/v1/chat/completions') {
       let body = ''; req.on('data', d => (body += d));
       return req.on('end', () => {
         const ask = String((JSON.parse(body || '{}').messages || []).filter(m => m.role === 'user').pop()?.content || '');
-        const text = /script/.test(ask) ? 'Give the field a value and fire an **input** event, so the page notices:\n\n```js\nconst q = document.querySelector(\'#q\');\nq.value = \'billing\';\nq.dispatchEvent(new Event(\'input\', { bubbles: true }));\n```\n\nThe page has no submit button for search, so that is all it needs.'
+        let data; try { data = JSON.parse(ask).untrusted_page_data; } catch {}
+        const text = Array.isArray(data) ? JSON.stringify(data.map(r => ({ id: r.id, text: 'EN ' + r.text.trim() }))) : /script/.test(ask) ? 'Give the field a value and fire an **input** event, so the page notices:\n\n```js\nconst q = document.querySelector(\'#q\');\nq.value = \'billing\';\nq.dispatchEvent(new Event(\'input\', { bubbles: true }));\n```\n\nThe page has no submit button for search, so that is all it needs.'
           : 'It is an **account settings** page with two things on it:\n\n- a *Search settings* box\n- a red **Delete account** button\n\nNothing on it is real: it is a fixture for the screenshot run.';
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         for (const piece of text.match(/[\s\S]{1,24}/g)) res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`);
@@ -1343,7 +1381,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web); await passA(p, web); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web); await passA(p, web); await passB(p); }
       tabs.close(web);
     }
     return { scale, files };

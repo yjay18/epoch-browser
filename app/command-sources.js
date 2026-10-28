@@ -88,7 +88,7 @@ async function run(P, input, state = {}) {
   if (!text || text.length > 2000 || /[\r\n\0]/.test(text) || require('./history').KEYISH.test(text))
     throw new Error('invalid command');
   // This guard runs before source lookup: a plugin cannot shadow a secret command.
-  if (/^\/(?:key|import)(?:\s|$)/i.test(text)) throw new Error('this command is owner-only');
+  if (/^\/(?:key|import|reader|translate)(?:\s|$)/i.test(text)) throw new Error('this command is owner-only');
   const norm = value => value.toLowerCase().replace(/\s+/g, ' ');
   const q = norm(text);
   const row = (await index(P))

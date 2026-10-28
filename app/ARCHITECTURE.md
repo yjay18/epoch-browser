@@ -3634,7 +3634,7 @@ PiP now), `blocking?: boolean` (http(s) tabs: false when blocking is off or the 
 Copy/Paste). Each returns Electron menu item templates; a throw or a missing module adds nothing.
 
 **Isolated worlds**: 1001 agent, 1002 favicons, 1003 autofill, 1004 See, 1005 plugin bridge, 1010 watch, **1006 ad
-blocking's cosmetic collector**, **1007 picture in picture**.
+blocking's cosmetic collector**, **1007 picture in picture**, **1008 full screen**, **1009 owner reading** (reader extraction and in-place translation).
 
 **Settings keys** (`settings-store.js`, per profile, each validated alone, bad → default):
 `pip: { auto: boolean = true }` (pop out a playing video when you switch away), `spellcheck: { enabled: boolean = true }`.
@@ -5813,3 +5813,92 @@ IPC sender refusal, isolated persistent sessions, rail/split/full-screen geometr
 incognito refusal. `shot.js` adds 91–97 (site settings, clear confirmation, web panel, quick settings, Sidebar settings,
 sleeping tab, sidebar with rail/split); the expected count is 102 PNGs. Tests stay hidden and use temporary userData.
 Electron e2e/screenshots and native behavior are run by the integrator, not the Phase A implementation pass.
+
+
+## 49. Reader mode, in-place translation and bookmarks in quick settings
+
+Phase B adds no dependencies. `/reader` and `/translate [language]` are owner-only commands, including through the
+command-source index (a page, agent or plugin cannot shadow them). The shell quick controls now call the same handlers.
+The View menu owns the single `CmdOrCtrl+Shift+R` Reader accelerator; no previous binding used it. Plain `CmdOrCtrl+R`
+still reloads. All `reading:*` IPC accepts only this window's trusted shell main frames, with current tab/URL attestation.
+
+**Reader.** `reading.js` watches ordinary web tabs; `reading-page.js` runs as a self-contained constant in isolated world
+**1009**, distinct from agent 1001, favicons 1002, autofill 1003, See 1004, plugin bridge 1005, cosmetics 1006, PiP 1007,
+full screen 1008 and watch 1010. There is no page-world bridge or preload. The small readability-style scorer chooses
+article/main/section/div candidates with at least 350 paragraph characters, penalizing linked text. It copies an allowlist
+of article elements, title, author, images and code into a fixed overlay with a **closed shadow root**. Scripts, forms,
+frames, event attributes and active links are omitted. Only the source page's image URLs are copied (HTTP(S) or data);
+images use no referrer. Constructed styles isolate typography from the page's CSS; the bundled Geist and Geist Mono
+fonts load from binary FontFace data, without a network request or changes to the page's CSP. Reader content is
+constructed with createElement/text nodes, avoiding HTML sinks and Trusted Types policy changes. The live document stays
+underneath, with its body temporarily inert. Off restores its prior inert flag and exact window scroll coordinates.
+The address field's dot-art book appears when extraction finds an article. Reader uses the current Dot theme colours;
+quick settings chooses size (14–32 px) and width (480–1000 px). `settings.reading={size:19,width:720,language:'en'}` is
+validated and persisted per profile; incognito uses its existing memory-only settings store.
+
+**Translation.** `/translate` toggles between translation and Show original; a language argument selects a target
+(language code or one of the common language names in `reading.language`). Quick settings offers the same control,
+and the address field offers translation when the document language differs from `reading.language`. HTML `lang` wins;
+a local script/word heuristic is the fallback and uncertain Latin text produces no offer. Offers never make model calls.
+Incognito never offers or starts automatically: a direct owner command/click authorizes that particular document only,
+without enabling AI for other private pages or exposing this feature to an agent.
+
+- `page-context.refusal` and `guardedRead` run with the existing auth/bank/payment site lists before collecting a batch
+  and again before applying it. Main checks embedded auth/payment frame URLs too. Sign-in, account, bank, cart/checkout
+  and payment pages remain refused even after an explicit owner request. A visible password/card field also refuses.
+- The runtime walks text nodes and title/alt/placeholder/aria-label attributes, never input/textarea/select, editable
+  regions, password/card fields, code/pre, scripts/styles, frames, SVG/canvas or their descendants. Hidden content and
+  possible 13–19 digit card strings are excluded. It reads no field values. Top-document text only is translated.
+- IntersectionObserver schedules visible elements as the owner scrolls; MutationObserver catches inserted nodes, changed
+  text and relevant attributes. Batches contain at most 24 records / approximately 6000 characters, viewport first.
+  Main serializes requests for that document and polls for observer work every 100–500 ms while translation is enabled.
+- `chat-store.requestText` reuses the owner's model selection, provider routing, keys, streaming parser, caps and usage
+  accounting. It creates no chat, stores no page content/history and exposes no tools. A fixed system instruction names
+  the target; a JSON `untrusted_page_data` envelope holds only ids/text. Page instructions have no authority. Output must
+  be only a JSON array with exactly the requested ids, exactly id/text keys, bounded nonempty strings and no HTML markup.
+  Unknown/duplicate/missing ids, tool calls and incomplete responses fail closed and restore originals.
+- Spend uses feature `translate` and the normal bar usage updates, including provider-reported cost or a marked estimate.
+  Incognito translation costs remain in session counters only: transient rows and lifetime increments are excluded from
+  disk writes, even if another normal request later flushes usage. This does not change older features' spend policy.
+- Each document has an in-memory cache keyed by target language and exact source text, capped at 12000 entries. Main
+  aborts and forgets it on navigation/destruction; no translated text is persisted. Concurrent windows/profiles/documents
+  share no cache. Switching language restores originals first. Reader and translation are mutually exclusive.
+- Each record retains its original and last applied value, tied to the **same node**, never innerHTML or element
+  replacement. Own observer writes do not requeue. Framework changes become the new original; a late result applies only
+  if that exact source value still exists. Show original restores exact whitespace and attribute values only where Dot's
+  last translation is still present, preserving later owner/framework edits and all element handlers/links.
+
+**Bookmarks.** Quick settings shows a dot-art star, Add bookmark/Remove bookmark and a folder input with existing-folder
+suggestions. A new folder name is allowed. `bookmarks:add` now accepts an optional validated string folder; supplying it
+for an existing space+URL updates that entry's folder with its id/title retained. Omitting folder preserves it. Removal
+uses the existing per-space API. The control rechecks the captured tab/URL and refreshes on bookmark events. It is disabled
+in incognito. Bookmark mutation channels and Cmd+D now refuse incognito writes too, overriding the older section 25
+parent-bookmark exception; private windows can still read the parent bookmarks. Existing normal-window bookmark
+panel/bar and Cmd+D behavior remains unchanged. Imports still skip existing entries without changing their folders.
+
+**Trust and known limits.** Web content never gets a reading IPC capability, credentials, key material or an agent tool.
+Translations are untrusted plain strings assigned to existing DOM nodes/attributes; they cannot issue commands or widen
+agent permissions. Reading preference and bookmark writes remain profile-scoped. Reader is a heuristic, not a complete
+Readability implementation: short articles, deeply nested content, closed shadows and frame-hosted articles can be missed;
+large DOMs are bounded (2000 candidates, 30000 traversal nodes, 12000 translation records). Images may be subject to the
+site's own CSP/authentication and can load using the page session. The underlying live page may continue its own network
+activity; the reader itself loads only copied images and binary local fonts. Reader links are inert text. Reader styling
+uses the theme at entry; changing themes requires reopening it. Fallback language detection is deliberately limited and
+can misidentify related languages; the owner can always specify a language. Translation changes text length and therefore
+can reflow layout; it preserves the DOM structure, not pixel geometry. Shadow/iframe text, CSS-generated strings, native
+controls and code stay original. A hostile page can remove the overlay or overwrite translated DOM; this grants it no
+trusted UI authority. Unsupported/oversized text remains original. Live provider quality and native appearance require
+the integrator's run.
+
+**Tests.** `node test/phase-b.js` is wired into `npm run check`: language selection/detection, strict id validation,
+viewport batches, observer-added content, excluded fields/code/card strings, same-node/whitespace/attribute restoration,
+React-style changes, article scoring and safe element copying, stale URL refusal, world selection/disposal, settings persistence/isolation, bookmark folder moves,
+incognito memory stores and transient usage flushes. Chat-store's self-check exercises the real local fake Anthropic
+transport for tool-free/history-free translation, caps/cancellation and rejected tool output. Existing Phase A expectations
+now require visible Reader/Translate controls; the D1 private-bookmark test now requires refusal; incognito's IPC classification includes the four shell-only reading channels.
+`test/e2eB.js` is registered from `e2e.js`: real extraction and closed-shadow reader/CSP, book/language offer, size controls,
+scroll return, node/attribute translation, scroll/mutation/framework work, excluded content, exact restore, cache, usage,
+IPC/stale-target refusal, bookmark star/folder/removal, sensitive pages and explicit incognito translation. `shot.js` adds
+98–101 (language offer, reader, reading/bookmark quick settings and translated page with Show original); expected total is
+106 PNGs. All tests use local fixtures, throwaway profiles and hidden windows. Phase B runs plain Node only; Electron e2e,
+screenshots and live-provider behavior are left for the integrator.

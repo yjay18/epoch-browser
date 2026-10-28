@@ -97,7 +97,7 @@ async function refreshQuick() {
   resourceState = r;
   const t = active();
   $('#quickBlock').checked = t?.blocking === true; $('#quickBlock').disabled = typeof t?.blocking !== 'boolean';
-  $('#quickBookmark').disabled = !t || t.isHome || !!t.internal || !!t.error;
+  window.dotReading?.refreshQuick();
   $('#quickTeach').checked = r.teaching.recording; $('#quickAgent').checked = r.backgroundAgent.enabled;
   if (!$('#quickSleep').querySelector(`option[value="${r.limiter.sleepMinutes}"]`)) { const o = el('option', '', r.limiter.sleepMinutes + ' minutes'); o.value = r.limiter.sleepMinutes; $('#quickSleep').append(o); }
   $('#quickRam').value = r.limiter.ramGB; $('#quickSleep').value = r.limiter.sleepMinutes; $('#quickCpu').checked = r.limiter.cpu;
@@ -114,16 +114,11 @@ async function openQuick() {
 $('#quickClose').onclick = closeQuick;
 $('#quickManage').onclick = () => { closeQuick(); openSettings('sidebar'); };
 $('#quickBlock').onchange = async () => { await toggleBlock(); refreshQuick(); };
-$('#quickBookmark').onclick = async () => { const t = active(); if (t) { const r = await call(dot.bookmarks.add(t.url, t.title)); $('#quickMessage').textContent = r.ok ? 'Bookmarked' : refusal(r); } };
 $('#quickTeach').onchange = e => configure('teaching', { recording: e.target.checked });
 $('#quickAgent').onchange = e => configure('backgroundAgent', { enabled: e.target.checked });
 for (const [id, key] of [['quickRam', 'ramGB'], ['quickSleep', 'sleepMinutes'], ['quickCpu', 'cpu']]) $( '#' + id).onchange = e => {
   if (resourceState) configure('limiter', { ...resourceState.limiter, [key]: key === 'cpu' ? e.target.checked : Number(e.target.value) });
 };
-for (const [id, command] of [['quickReader', '/reader'], ['quickTranslate', '/translate']]) {
-  $('#' + id).hidden = !Object.hasOwn(BROWSER, command);
-  $('#' + id).onclick = () => { closeQuick(); run(command); };
-}
 dot.on('sidebar:update', renderSidebar);
 dot.on('sidebar:quick', openQuick);
 dot.on('tabs:update', () => { if (!quick.hidden) refreshQuick(); if (!sameTarget(siteTarget)) { ++siteRequest; $('#siteClearConfirm').hidden = true; if (!shieldMenu.hidden) loadSite(); } });

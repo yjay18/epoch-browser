@@ -13,7 +13,7 @@ const AI_CHANNELS = Object.freeze(['agent:', 'chat:', 'ghosts:', 'takeover:', 'w
  * Always refused in an incognito window: each would write outside the window's memory (bookmarks excepted, 25.4).
  * looks:change is here, not with AI: its edit lands in the parent profile's saved look.
  */
-const OFF_CHANNELS = Object.freeze(['lab:', 'keys:set', 'keys:clear', 'keys:import', 'import:', 'profiles:create',
+const OFF_CHANNELS = Object.freeze(['bookmarks:add', 'bookmarks:remove', 'bookmarks:toggle', 'lab:', 'keys:set', 'keys:clear', 'keys:import', 'import:', 'profiles:create',
   'profiles:update', 'profiles:delete', 'spaces:create', 'spaces:rename', 'vault:', 'mcp:', 'skills:approve',
   'privacy:clear', 'history:delete', 'startpage:set', 'sources:set', 'plugins:load', 'plugins:reload', 'plugins:remove',
   'plugins:set', 'plugins:configure', 'plugins:patch', 'plugins:resolve', 'plugins:restore', 'plugins:undo',
@@ -154,14 +154,15 @@ if (require.main === module) {
   assert.equal(refuse('lab:run', P0).error, 'incognito');
   assert.equal(refuse('keys:set', P0).message, 'not in an incognito window');
   assert.equal(refuse('looks:change', P0).message, 'not in an incognito window', 'a look edit would change the parent\'s saved look');
-  for (const ch of ['nav:go', 'nav:stop', 'tabs:new', 'bookmarks:add', 'settings:set', 'blocker:toggle-site', 'pip:toggle', 'split:new', ...STOPS]) assert.equal(refuse(ch, P0), null, ch);
+  for (const ch of ['nav:go', 'nav:stop', 'tabs:new', 'bookmarks:list', 'settings:set', 'blocker:toggle-site', 'pip:toggle', 'split:new', ...STOPS]) assert.equal(refuse(ch, P0), null, ch);
+  for (const ch of ['bookmarks:add', 'bookmarks:remove', 'bookmarks:toggle']) assert.equal(refuse(ch, P0).error, 'incognito', ch);
   assert.ok(setAi(P0, true) && refuse('chat:send', P0) === null && refuse('lab:run', P0) !== null, 'AI on still keeps lab off');
   assert.ok(!setAi(B0, true));
   ai.delete(P0.id);
 
   // every channel any module registers is either gated or known to stay inside the window (a new channel must be placed)
   const ALLOWED = new Set(('ai:mode ai:models ai:providers ai:set-model bar:mode blocker:status blocker:toggle-site blocker:update ' +
-    'bookmarks:add bookmarks:list bookmarks:remove bookmarks:toggle dashboard:link dashboards:configure dashboards:current ' +
+    'bookmarks:list dashboard:link dashboards:configure dashboards:current ' +
     'dashboards:home dashboards:list dashboards:new dashboards:open dashboards:undo downloads:cancel ' +
     'downloads:list downloads:open downloads:reveal find:start find:stop history:search home:command home:state ' +
     'incognito:open incognito:set-ai incognito:state keys:status looks:get nav:back nav:forward nav:go nav:reload nav:stop omni:suggest ' +
@@ -169,7 +170,7 @@ if (require.main === module) {
     'prompt:list prompt:reply settings:get settings:open settings:set skills:list sources:list spaces:list spaces:switch ' +
     'split:close split:drag split:new split:ratio split:swap startpage:get tabs:activate tabs:close tabs:menu tabs:new ' +
     'groups:menu groups:update tabs:act tabs:all tabs:move tabs:move-group ' + // the tab pass (27.11): memory only here
-    'site:get site:set limiter:status sidebar:state sidebar:close sidebar:quick ' + // site edits stay in the incognito session; panel writes/open are refused above
+    'reading:state reading:reader reading:translate reading:configure site:get site:set limiter:status sidebar:state sidebar:close sidebar:quick ' + // site edits stay in the incognito session; panel writes/open are refused above
     'fill:pick ' + // 42: the autofill list's pick (filling saved entries is allowed; incognito never saves)
     'transition:skip ui:bar-reveal ui:focus-bar ui:overlay usage:get weather:find weather:get widget:configure widget:interact zoom:set').split(' '));
   const found = new Set();

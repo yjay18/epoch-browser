@@ -11,6 +11,8 @@
 <body>
 <!-- Toolbar glyphs on a 7x7 LED grid, drawn once and reused with <use>. -->
 <svg class="defs" aria-hidden="true">
+  <symbol id="g-book" viewBox="0 0 14 14"><circle cx="1" cy="3" r=".8"/><circle cx="3" cy="3" r=".8"/><circle cx="5" cy="5" r=".8"/><circle cx="7" cy="5" r=".8"/><circle cx="9" cy="3" r=".8"/><circle cx="11" cy="3" r=".8"/><circle cx="13" cy="3" r=".8"/><circle cx="1" cy="5" r=".8"/><circle cx="1" cy="7" r=".8"/><circle cx="1" cy="9" r=".8"/><circle cx="1" cy="11" r=".8"/><circle cx="3" cy="11" r=".8"/><circle cx="5" cy="13" r=".8"/><circle cx="7" cy="13" r=".8"/><circle cx="7" cy="7" r=".8"/><circle cx="7" cy="9" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="9" cy="13" r=".8"/><circle cx="11" cy="11" r=".8"/><circle cx="13" cy="11" r=".8"/><circle cx="13" cy="9" r=".8"/><circle cx="13" cy="7" r=".8"/><circle cx="13" cy="5" r=".8"/></symbol>
+  <symbol id="g-star" viewBox="0 0 14 14"><circle cx="7" cy="1" r=".8"/><circle cx="5" cy="3" r=".8"/><circle cx="9" cy="3" r=".8"/><circle cx="5" cy="5" r=".8"/><circle cx="9" cy="5" r=".8"/><circle cx="1" cy="5" r=".8"/><circle cx="3" cy="7" r=".8"/><circle cx="5" cy="9" r=".8"/><circle cx="3" cy="11" r=".8"/><circle cx="5" cy="11" r=".8"/><circle cx="7" cy="9" r=".8"/><circle cx="9" cy="11" r=".8"/><circle cx="11" cy="11" r=".8"/><circle cx="9" cy="9" r=".8"/><circle cx="11" cy="7" r=".8"/><circle cx="13" cy="5" r=".8"/></symbol>
   <symbol id="g-search" viewBox="0 0 14 14"><circle cx="5" cy="1" r=".8"/><circle cx="3" cy="2" r=".8"/><circle cx="1" cy="4" r=".8"/><circle cx="1" cy="6" r=".8"/><circle cx="3" cy="8" r=".8"/><circle cx="5" cy="9" r=".8"/><circle cx="7" cy="8" r=".8"/><circle cx="9" cy="6" r=".8"/><circle cx="9" cy="4" r=".8"/><circle cx="7" cy="2" r=".8"/><circle cx="9" cy="9" r=".8"/><circle cx="11" cy="11" r=".8"/><circle cx="13" cy="13" r=".8"/></symbol>
   <symbol id="g-back" viewBox="0 0 14 14"><circle cx="9" cy="1" r=".8"/><circle cx="7" cy="3" r=".8"/><circle cx="5" cy="5" r=".8"/><circle cx="3" cy="7" r=".8"/><circle cx="5" cy="9" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="9" cy="13" r=".8"/></symbol>
   <symbol id="g-forward" viewBox="0 0 14 14"><circle cx="5" cy="1" r=".8"/><circle cx="7" cy="3" r=".8"/><circle cx="9" cy="5" r=".8"/><circle cx="11" cy="7" r=".8"/><circle cx="9" cy="9" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="5" cy="13" r=".8"/></symbol>
@@ -113,6 +115,8 @@
       </div>
       <button id="stop" class="stop" title="Stop the agent" hidden>Stop <kbd>Esc</kbd></button>
       <ul id="menu" role="listbox" aria-label="Commands" hidden></ul>
+      <button id="readerBook" class="icon" title="Reader mode  ⌘⇧R" aria-label="Reader mode" aria-pressed="false" hidden><svg aria-hidden="true"><use href="#g-book"/></svg></button>
+      <button id="translationOffer" class="tk" hidden>Translate</button>
       <button id="blocked" class="badge" aria-label="Site settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="shieldMenu" hidden><svg aria-hidden="true"><use href="#g-shield"/></svg><span id="blockedCount"></span></button>
       <!-- pass D1: the shield's menu, hanging from the box's right end; overlay -->
       <div id="shieldMenu" role="dialog" aria-label="Site settings" hidden>
@@ -179,7 +183,15 @@
 <section id="quickSettings" role="dialog" aria-label="Quick settings" hidden>
   <div class="quick-head"><strong>Quick settings</strong><button id="quickClose">Esc</button></div>
   <label class="site-row">Ad and tracker blocking<input id="quickBlock" type="checkbox" role="switch"></label>
-  <button id="quickReader" hidden>Reader mode</button><button id="quickTranslate" hidden>Translate</button><button id="quickBookmark">Add bookmark</button>
+  <label class="site-row">Reader mode<input id="quickReader" type="checkbox" role="switch"></label>
+  <div id="readerPreferences">
+    <label class="site-row">Text size<input id="readerSize" aria-label="Text size" type="range" min="14" max="32" step="1"></label>
+    <label class="site-row">Reading width<input id="readerWidth" aria-label="Reading width" type="range" min="480" max="1000" step="20"></label>
+  </div>
+  <button id="quickTranslate" aria-pressed="false">Translate</button>
+  <label class="site-row">Your language<input id="readingLanguage" aria-label="Your language" maxlength="40" placeholder="en" autocomplete="off"></label>
+  <button id="quickBookmark" aria-pressed="false"><svg aria-hidden="true"><use href="#g-star"/></svg><span>Add bookmark</span></button>
+  <label class="site-row">Folder<input id="bookmarkFolder" aria-label="Bookmark folder" list="bookmarkFolders" maxlength="300" autocomplete="off"></label><datalist id="bookmarkFolders"></datalist>
   <label class="site-row">Teach Dot recording<input id="quickTeach" type="checkbox" role="switch"></label>
   <label class="site-row">Background agent<input id="quickAgent" type="checkbox" role="switch"></label>
   <label class="site-row">RAM limit<select id="quickRam"><option value="0">Off</option><option value="2">2 GB</option><option value="4">4 GB</option><option value="6">6 GB</option><option value="8">8 GB</option></select></label>
@@ -189,6 +201,6 @@
   <form id="panelForm"><strong>Add web panel</strong><label>Name<input id="panelLabel" maxlength="40" required autocomplete="off"></label><label>URL<input id="panelUrl" type="url" maxlength="2048" required placeholder="https://" autocomplete="off"></label><button type="submit">Add panel</button></form>
   <button id="quickManage">Sidebar settings</button><p id="quickMessage" role="status"></p>
 </section>
-<script src="shell.js"></script><script src="phase-a.js"></script>
+<script src="shell.js"></script><script src="phase-a.js"></script><script src="reading.js"></script>
 </body>
 </html>
