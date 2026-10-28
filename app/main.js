@@ -98,7 +98,7 @@ const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…
 const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'chat:bar', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick', 'tabs:act', 'groups:update']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 const FORBIDDEN = { ok: false, error: 'forbidden' };
-const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins', 'widgets', 'skills', 'ai', 'extensions', 'sidebar', 'memory', 'backup', 'about']); // settings:open {section}: the settings page scrolls there (#hash)
+const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins', 'widgets', 'skills', 'routines', 'ai', 'extensions', 'sidebar', 'memory', 'backup', 'about']); // settings:open {section}: the settings page scrolls there (#hash)
 // pass FS (ARCHITECTURE.md 28): cards that cannot wait behind a page in full screen (it ends first); every other card waits
 const URGENT = new Set(['action', 'cap', 'steps', 'takeover']);
 const FS_WORLD = 1008; // isolated world for the one constant full-screen snippet (1001 agent … 1007 picture in picture, 1010 watch)
@@ -631,7 +631,7 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
  */
 // the pointer at a background window's bar edge, or its bar losing focus to another window of the profile: these never make
 // the sender's window current (27.3), or ⌘⇧T, zoom and the agent's cards would go to the window just left (pass FS, 28.2)
-const PASSIVE = new Set(['ui:bar-reveal', 'limiter:status', 'reading:state']);
+const PASSIVE = new Set(['ui:bar-reveal', 'limiter:status', 'reading:state', 'teach:state', 'routines:list', 'routines:runs']);
 function handle(channel, fn, from = 'shell') {
   const froms = Array.isArray(from) ? from : from === 'both' ? ['shell', 'settings'] : [from];
   ipcMain.handle(channel, async (e, payload) => {
@@ -1164,7 +1164,7 @@ app.whenReady().then(async () => {
   for (const m of [spaces, permissions, downloads, safeBrowsing, blocker, history, navExtras, privacy, agent, settings,
     providers, usage, chatStore, ghost, require('./page-selection'), require('./replays'), vault, autofill, require('./trusted-signin'), require('./passkeys'), require('./twofactor'), onepassword, bookmarks, agentsRegistry, importers, mcpServer,
     takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info'),
-    incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), sidebar, limiter, reading, require('./memories'), require('./resume'), require('./backup'), require('./updates')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
+    incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), sidebar, limiter, reading, require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
   app.on('second-instance', (_e, argv, cwd) => {

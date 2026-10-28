@@ -99,7 +99,7 @@ function register(c) {
   c.handle('sidebar:close', (_p, { W }) => { W.panelId = null; ctx.layoutWindow(W); return { ok: true }; });
   c.handle('sidebar:quick', (_p, { W }) => { W.shellView.webContents.send('sidebar:quick', {}); return { ok: true }; });
   c.handle('sidebar:configure', ({ key, value }, { profile: P }) => {
-    if (P.incognito || !['sidebar', 'limiter', 'teaching', 'backgroundAgent'].includes(key)) return { ok: false, error: 'bad-input' };
+    if (P.incognito || !['sidebar', 'limiter', 'teaching', 'backgroundAgent', 'schedules'].includes(key)) return { ok: false, error: 'bad-input' };
     return settings.of(P).set(key, value);
   }, ['shell', 'settings']);
   c.handle('sidebar:menu', ({ id }, { W, profile: P }) => {

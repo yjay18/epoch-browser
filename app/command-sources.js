@@ -66,6 +66,7 @@ function setCore(provider) {
 }
 async function index(P) {
   const rows = core ? await core.commands(P) : [];
+  if (P?.dir && !P.incognito) rows.push(...require('./routines').catalog(P).map(r => ({ c: '/run ' + r.name, d: r.description })));
   const result = rows.map(row => ({ ...row, source: 'dot' }));
   for (const source of sources.values())
     if (source.commands) {
@@ -88,7 +89,7 @@ async function run(P, input, state = {}) {
   if (!text || text.length > 2000 || /[\r\n\0]/.test(text) || require('./history').KEYISH.test(text))
     throw new Error('invalid command');
   // This guard runs before source lookup: a plugin cannot shadow a secret command.
-  if (/^\/(?:key|import|reader|translate)(?:\s|$)/i.test(text)) throw new Error('this command is owner-only');
+  if (/^\/(?:key|import|reader|translate|teach)(?:\s|$)/i.test(text)) throw new Error('this command is owner-only');
   const norm = value => value.toLowerCase().replace(/\s+/g, ' ');
   const q = norm(text);
   const row = (await index(P))
@@ -132,6 +133,7 @@ async function run(P, input, state = {}) {
   }
   if (state.signal?.aborted) throw new Error('stopped');
   if (!home()) return { ok: false, error: 'no-window', message: 'the window this task started in is closed' };
+  if (row.source === 'dot' && /^\/run\s/i.test(text)) return require('./routines').run(P, text.replace(/^\/run\s+/i, ''), { signal: state.signal });
   const provider = row.source === 'dot' ? core : sources.get(row.source);
   if (!provider?.run) throw new Error('command source is unavailable');
   return provider.run(P, text, row);

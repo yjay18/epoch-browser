@@ -623,3 +623,4 @@ body.overlay.pane-drop::before { display: none; }
 #readingLanguage, #bookmarkFolder { width: 145px; box-sizing: border-box; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: 4px; padding: 4px 6px; font: inherit; }
 
 .term:is(.bar-editing, .keymode, .findmode, .paused, .prompting) :is(#readerBook, #translationOffer) { display: none; }
+#teachRecord svg{width:14px;height:14px;fill:currentColor;vertical-align:middle;margin-right:5px}#teachRecord[aria-pressed=true]{color:var(--accent)}

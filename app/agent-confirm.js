@@ -1,6 +1,6 @@
 // Shared card/native answer race. Electron is injected so Node checks never send real notifications.
 'use strict';
-function question({ win, Notification, body, focus, settle, timeoutMs = 60000, signal }) {
+function question({ win, Notification, body, focus, settle, timeoutMs = 60000, signal, force = false, buttons = false }) {
   let done = false, notice = null, timer = null;
   const close = () => {
     if (done) return;
@@ -13,19 +13,19 @@ function question({ win, Notification, body, focus, settle, timeoutMs = 60000, s
   const abort = () => answer(false);
   const onBlur = () => show(true);
   if (timeoutMs > 0) timer = setTimeout(abort, timeoutMs);
-  if (signal?.aborted) { abort(); return { answer, close }; }
-  signal?.addEventListener('abort', abort, { once: true });
   const show = (blurred = false) => { try {
-    if (!done && !notice && (blurred || !win.isFocused() || win.isMinimized() || !win.isVisible()) && Notification?.isSupported()) {
-      notice = new Notification({ title: 'Dot needs your OK', body, actions: [{ type: 'button', text: 'Yes' }], closeButtonText: 'No', hasReply: false });
-      notice.on('action', (event, index) => { if ((event?.actionIndex ?? index) === 0) answer(true); });
+    if (!done && !notice && (force || blurred || !win.isFocused() || win.isMinimized() || !win.isVisible()) && Notification?.isSupported()) {
+      notice = new Notification({ title: 'Dot needs your OK', body, actions: [{ type: 'button', text: 'Yes' }, ...(buttons ? [{ type: 'button', text: 'No' }] : [])], closeButtonText: 'No', hasReply: false });
+      notice.on('action', (event, index) => { if ((event?.actionIndex ?? index) === 0) answer(true); else if (buttons && (event?.actionIndex ?? index) === 1) answer(false); });
       notice.on('click', () => { if (!done) focus(); });
       // macOS exposes the same close event for the No button and a swipe; ambiguous dismissals must keep waiting.
-      // There is no distinct close-button event in Electron 45. The in-app No remains available.
+      // Routine notifications have an explicit No action; other questions keep their in-app No.
       notice.on('close', () => {});
       notice.show();
     }
   } catch {} }; // notification failures must leave the card working
+  if (signal?.aborted) { abort(); return { answer, close }; }
+  signal?.addEventListener('abort', abort, { once: true });
   win.on?.('blur', onBlur); show();
   return { answer, close };
 }

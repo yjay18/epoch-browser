@@ -1,6 +1,8 @@
 // Shared names and help for the bar and the model's command index.
 'use strict';
 const DotCommands = Object.freeze([
+  { c: '/teach', d: 'Record or stop a routine', secret: true },
+  { c: '/run', d: 'Run a routine', arg: 'routine' },
   { c: '/reader', d: 'Reader mode', secret: true },
   { c: '/translate', d: 'Translate this page', opt: 'language', secret: true },
   { c: '/sidebar', d: 'Show or hide the sidebar', changes: true },

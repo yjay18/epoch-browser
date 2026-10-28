@@ -120,7 +120,7 @@ function start(P, wc, owner) {
     } catch {} // unreadable pages never get an unmasked fallback
   };
   const timer = setInterval(() => { if (busy || ended) return; busy = true; queue = queue.then(() => sample('')).finally(() => { busy = false; }); }, 500); timer.unref();
-  const r = { step(text) { if (!ended) queue = queue.then(() => sample(label(text))); },
+  const r = { id, step(text) { if (!ended) queue = queue.then(() => sample(label(text))); },
     end() { if (ended) return; ended = true; clearInterval(timer); recorders.delete(r); queue.finally(async () => { const run = await id; if (run) await s.end(run); }).catch(() => {}); } };
   recorders.add(r); return r;
 }

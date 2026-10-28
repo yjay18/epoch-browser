@@ -10,7 +10,7 @@ const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']; // n
  * The tools an approved outside agent may call. No payment actions; no key/vault/history access.
  * Underscores, not dots: Claude and most clients only accept tool names matching ^[a-zA-Z0-9_-]{1,64}$.
  */
-const TOOLS = Object.freeze(['ghost_open', 'ghost_list', 'ghost_navigate', 'ghost_read', 'ghost_click', 'ghost_type',
+const TOOLS = Object.freeze(['routine_list', 'routine_run', 'ghost_open', 'ghost_list', 'ghost_navigate', 'ghost_read', 'ghost_click', 'ghost_type',
   'ghost_screenshot', 'ghost_close', 'login',
   'request_takeover']); // pass 4.5 (ARCHITECTURE.md 17.6.3): ask the owner to take over (sign-in without a saved login, a code, a CAPTCHA)
 
@@ -18,6 +18,8 @@ const gid = { type: ['integer', 'string'], description: 'Ghost tab id from ghost
 const s = description => ({ type: 'string', description });
 const def = (name, description, properties, required) => ({ name, description, inputSchema: { type: 'object', properties, required, additionalProperties: false } });
 const DEFS = [
+  def('routine_list', 'List saved routines in your approved profile.', {}, []),
+  def('routine_run', 'Start a saved routine by name in ghost tabs with its budgets and normal action gates.', { name: s('Routine name'), parameters: { type: 'object', additionalProperties: { type: 'string' } } }, ['name']),
   def('ghost_open', "Open a ghost tab: a hidden tab in Dot that you drive while the owner can watch it. It uses the owner's current space (their sign-ins) unless isolated is true. Returns its id.",
     { url: s('Optional http(s) URL, domain or search words to load'), isolated: { type: 'boolean', description: 'Use a throwaway session with no sign-ins' } }, []),
   def('ghost_list', 'List your open ghost tabs: id, url and current step.', {}, []),

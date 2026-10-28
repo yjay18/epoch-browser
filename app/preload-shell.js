@@ -6,7 +6,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const EVENTS = ['tabs:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:focus',
   'find:result', 'prompt:ask', 'prompt:settled', 'downloads:update',
   // pass 4 (ARCHITECTURE.md 16): ghost tabs, chat spend, key expiry/rejection, spend counters, bookmarks bar
-  'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update',
+  'routines:update', 'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update',
   // pass 4.5 (ARCHITECTURE.md 17.12): takeover state, the profile list, command sources, the start-page panel
   'takeover:update', 'ghosts:view', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'looks:update', 'layout:update', 'transition:update', 'plugin:preview', 'dashboards:update', 'watch:picked', 'commands:execute',
   // pass D1 (ARCHITECTURE.md 25.10): split view and the incognito window's state
@@ -38,6 +38,8 @@ contextBridge.exposeInMainWorld('dot', {
     configure: value => call('reading:configure', { value })
   },
   limiter: { status: () => call('limiter:status', {}) },
+  routines: { list: () => call('routines:list', {}), run: id => call('routines:run', { id }) },
+  teach: { state: () => call('teach:state', {}), toggle: () => call('teach:toggle', {}) },
   commands:{mode:mode=>call('bar:mode',{mode}),result:(id,result)=>call('commands:result',{id,result})},
   dashboards: { undo: () => call('dashboards:undo', {}), home: () => call('dashboards:home', {}), list: () => call('dashboards:list', {}), open: id => call('dashboards:open', { id }), create: name => call('dashboards:new', { name }), generate: goal => call('dashboard:generate', { goal }), offer: (id, yes) => call('dashboards:offer', { id, yes }) },
   widgets: { generate: request => call('widget:generate', { request }), pick: note => call('watch:pick', { note }) },

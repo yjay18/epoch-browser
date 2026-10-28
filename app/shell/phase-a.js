@@ -98,6 +98,7 @@ async function refreshQuick() {
   const t = active();
   $('#quickBlock').checked = t?.blocking === true; $('#quickBlock').disabled = typeof t?.blocking !== 'boolean';
   window.dotReading?.refreshQuick();
+  $('#quickSchedules').checked = r.schedules.paused;
   $('#quickTeach').checked = r.teaching.recording; $('#quickAgent').checked = r.backgroundAgent.enabled;
   if (!$('#quickSleep').querySelector(`option[value="${r.limiter.sleepMinutes}"]`)) { const o = el('option', '', r.limiter.sleepMinutes + ' minutes'); o.value = r.limiter.sleepMinutes; $('#quickSleep').append(o); }
   $('#quickRam').value = r.limiter.ramGB; $('#quickSleep').value = r.limiter.sleepMinutes; $('#quickCpu').checked = r.limiter.cpu;
@@ -114,6 +115,7 @@ async function openQuick() {
 $('#quickClose').onclick = closeQuick;
 $('#quickManage').onclick = () => { closeQuick(); openSettings('sidebar'); };
 $('#quickBlock').onchange = async () => { await toggleBlock(); refreshQuick(); };
+$('#quickSchedules').onchange = e => resourceState && configure('schedules', { ...resourceState.schedules, paused: e.target.checked });
 $('#quickTeach').onchange = e => configure('teaching', { recording: e.target.checked });
 $('#quickAgent').onchange = e => configure('backgroundAgent', { enabled: e.target.checked });
 for (const [id, key] of [['quickRam', 'ramGB'], ['quickSleep', 'sleepMinutes'], ['quickCpu', 'cpu']]) $( '#' + id).onchange = e => {

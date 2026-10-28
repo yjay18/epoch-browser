@@ -332,6 +332,7 @@ function handleOf(g) {
       return { ok: true, url: wc.getURL() };
     },
     /** What the panel shows as this ghost's current step (model text: the panel renders it with textContent). */
+    replayId: () => g.replay?.id,
     report(step) { g.step = clip(step, 200); g.replay?.step(g.step); emitSoon(); },
     /** spend (optional, agent.js): {planUsd, calls, freeCalls}: the panel tags a plan-covered or free spend (pass 4.6) */
     setCost(usd, spend) {
