@@ -7,6 +7,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
   const server = http.createServer((_req, res) => { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><title>Orders fixture</title><button aria-label="Show orders">Show orders</button><label>Query<input id="query" type="text"></label><input id="password" type="password" value="private-password"><table><tr><td>2 orders</td></tr></table>'); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); const url = `http://127.0.0.1:${server.address().port}/`;
   const id = T.create({ url }); let saved, settingsId, teachingPrompt;
+  const savedGhosts = agent.setGhost(null); // the harness turns ghosts off; routines run only in ghost tabs
   const draft = { name: 'Phase E fixture', goal: 'Review orders', steps: ['Open ' + url, 'Review the table'], parameters: [], sites: [url], checks: ['A table is visible'], budgets: { steps: 10, minutes: 1, spend: 0, daily: 0 }, triggers: [] };
   try {
     settings.set('teaching', { recording: true }); settings.set('backgroundAgent', { enabled: true }); settings.set('ai', { ...old.ai, mode: 'free' });
@@ -19,7 +20,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     await teach.records.get(P0.id).drain();
     check('E: scripted input cannot enter a recording', !teach.records.get(P0.id).steps.some(x => x.value));
     await wc.executeJavaScript(`document.querySelector('#query').value='';document.querySelector('#query').focus();true`);
-    for (const keyCode of 'orders') wc.sendInputEvent({ type: 'char', keyCode });
+    wc.insertText('orders'); // native, trusted input like e2e45's; bare char events never reach a field in the hidden window
     await until(async () => { await teach.records.get(P0.id).drain(); return teach.records.get(P0.id).steps.some(x => x.value === 'orders'); });
     check('E: native plain-text typing is semantic, with no password value', !JSON.stringify(teach.records.get(P0.id).steps).includes('private-password'));
     let prompt;
@@ -44,11 +45,12 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     check('E: shell cannot edit stored routines', (await invoke('routines:save', W.shellView.webContents, { value })).error === 'forbidden');
     T.activate(id); check('E: routine starts through the bar entry point', (await S(`dot.routines.run(${JSON.stringify(saved.id)})`)).ok);
     await S('dot.ghosts.open()'); await until(() => W.ghostView && !W.ghostView.webContents.isLoading());
+    W.ghostView.webContents.setBackgroundThrottling(false); // the hidden test window would leave the panel document.hidden, so it never polls runs
     check('E: ghost view shows run status, summary, cost and replay affordance', await until(() => W.ghostView.webContents.executeJavaScript(`document.querySelector('#routineRunList').textContent.includes('Phase E fixture') && document.querySelector('#routineRunList').textContent.includes('Reviewed orders') && document.querySelector('#routineRunList').textContent.includes('$')`)));
     if (W.ghostsOpen) await S('dot.ghosts.open()');
     const Pi = require('../profiles').ephemeral(P0); check('E: incognito refuses recording and every routine channel', ['teach:toggle', 'teach:state', 'routines:run', 'routines:list'].every(ch => require('../incognito').refuse(ch, Pi)?.error === 'incognito')); require('../profiles').dropEphemeral(Pi);
   } finally {
-    teach.discard(P0); agent.setProvider(null); if (saved) routines.of(P0).remove(saved.id);
+    teach.discard(P0); agent.setProvider(null); agent.setGhost(savedGhosts); if (saved) routines.of(P0).remove(saved.id);
     if (W.ghostsOpen) await S('dot.ghosts.open()');
     settings.set('teaching', old.teaching); settings.set('backgroundAgent', old.background); settings.set('ai', old.ai);
     if (T.wcOf(id)) T.close(id); if (T.wcOf(active)) T.activate(active); server.close();
