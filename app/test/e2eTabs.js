@@ -114,6 +114,9 @@ module.exports = async h => {
       && !!await until(() => T(`!document.querySelector('.glabel input') && document.querySelector('.glabel[data-group="${G1}"] .gn').textContent === 'Read'`)), m.groupOf(G1));
     const lab = await T(`(n => ({ exp: n.getAttribute('aria-expanded'), role: n.getAttribute('role'), gc: n.style.getPropertyValue('--gc'), band: document.querySelector('.tab[data-id="${B}"]').style.getPropertyValue('--gc') }))(document.querySelector('.glabel[data-group="${G1}"]'))`);
     check('the label sits before its tabs, expanded, in the group colour; its tabs carry the colour', await drawn() && lab.exp === 'true' && lab.role === 'button' && lab.gc === '#ff6a2b' && lab.band === '#ff6a2b', lab);
+    const groupPaint = await T(`(() => { const label = document.querySelector('.glabel[data-group="${G1}"]'), tab = document.querySelector('.tab[data-id="${B}"]'), tint = getComputedStyle(tab, '::before'), band = getComputedStyle(tab, '::after'); return { fill: getComputedStyle(label).backgroundColor, ink: getComputedStyle(label).color, height: label.offsetHeight, tint: tint.backgroundColor, join: tint.left, band: band.height }; })()`);
+    check('group labels are filled with dark readable ink; tabs share a tint and stronger joined band', groupPaint.fill === 'rgb(255, 106, 43)' && groupPaint.ink === 'rgb(9, 9, 10)' && groupPaint.height === 32 && groupPaint.tint !== 'rgba(0, 0, 0, 0)' && groupPaint.join === '-5px' && groupPaint.band === '3px', groupPaint);
+
     menu = await tabMenu(C);
     const sub = item(menu, 'Add to group');
     check('Add to group lists the space\'s other groups by name', !!sub && JSON.stringify(sub.submenu.map(i => i.label)) === '["Read"]', labels(menu || []));
@@ -422,6 +425,7 @@ module.exports = async h => {
       const rw = rail.webContents, RJ = js => rw.executeJavaScript(js, true);
       await until(() => RJ(`document.documentElement.classList.contains('vertical-tabs') && !!document.querySelector('.glabel')`), 6000);
       check('the rail draws pins, group labels and tabs in strip order', await drawn(rw));
+      check('rail groups keep the joined tint and 3 px vertical band', await RJ(`(() => { const n = document.querySelector('.tab[data-group]'), tint = getComputedStyle(n, '::before'), band = getComputedStyle(n, '::after'); return tint.top === '-6px' && tint.backgroundColor !== 'rgba(0, 0, 0, 0)' && band.width === '3px' && n.offsetHeight === 34; })()`));
       const geo = await RJ(`(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { pin: r('.tab.pinned').width, label: r('.glabel').width, tab: r('.tab:not(.pinned)').width, btn: !!document.querySelector('#tabSearchBtn') && r('#tabSearchBtn').top > r('#tabs').top }; })()`);
       check('in the rail: pinned tabs as an icon grid at the top, full-width labels and tabs, the search button at the end', geo.pin <= 40 && geo.label > 120 && geo.tab > 120 && geo.btn
         && await T(`getComputedStyle(document.getElementById('tabSearchBtn')).display === 'none'`), geo);

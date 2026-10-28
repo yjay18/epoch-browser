@@ -15,7 +15,7 @@ function el(tag, cls, text) {
 const call = p => Promise.resolve(p).then(r => r || { ok: false, error: 'internal' }, () => ({ ok: false, error: 'internal' }));
 
 const bar = $('.bar'), tabsEl = $('#tabs'), cmd = $('#cmd'), urlView = $('#urlView'), echoEl = $('#echo'), term = $('#term'), menu = $('#menu');
-const keyEl = $('#key'), stopBtn = $('#stop');
+const keyEl = $('#key'), stopBtn = $('#stop'), reloadBtn = $('#reload');
 const panel = $('#agent'), agentQ = $('#agentQ'), agentLog = $('#agentLog'), agentOut = $('#agentOut'), confirmEl = $('#confirm');
 const spaceBtn = $('#space'), blockedBtn = $('#blocked'), zoomBtn = $('#zoom'), suggest = $('#suggest');
 const findEl = $('#find'), findTools = $('#findTools'), findCount = $('#findCount');
@@ -552,6 +552,7 @@ const barText = () => { const t = active(); return !t || t.isHome || !t.url || t
 function paintUrl(leaving = false) {
   const idle = (leaving || document.activeElement !== cmd) && !!cmd.value && cmd.value === barText();
   term.classList.toggle('url-idle', idle);
+  term.classList.toggle('bar-editing', !leaving && document.activeElement === cmd);
   if (!idle) return urlView.replaceChildren();
   let u = null; try { u = new URL(cmd.value); } catch {}
   const line = el('span');
@@ -564,7 +565,10 @@ function paintUrl(leaving = false) {
 function restoreBar(leaving) { const t = active(); shown = { id: t?.id || 0, url: t?.url || '' }; cmd.value = barText(); paintUrl(leaving); }
 function renderNav() {
   const t = active();
-  $('#back').disabled = !t?.canGoBack; $('#forward').disabled = !t?.canGoForward; $('#reload').disabled = !t;
+  $('#back').disabled = !t?.canGoBack; $('#forward').disabled = !t?.canGoForward; reloadBtn.disabled = !t;
+  const loading = !!t?.loading, say = loading ? 'Stop loading' : 'Reload';
+  reloadBtn.querySelector('use').setAttribute('href', loading ? '#g-stop' : '#g-reload');
+  reloadBtn.setAttribute('aria-label', say); reloadBtn.title = say + (loading ? '' : '  ⌘R');
   bar.classList.toggle('loading', !!t?.loading);   // the dotted hairline sweeps while the active tab loads
   spaceBtn.textContent = spaceLabel || labelOf(space); spaceBtn.classList.toggle('away', space !== 'home');
   // pass D1: the shield on every http(s) tab (blocking is set only there): the count while blocking, "off" when not
@@ -585,7 +589,7 @@ function renderNav() {
 }
 $('#back').onclick = () => call(dot.nav.back());
 $('#forward').onclick = () => call(dot.nav.forward());
-$('#reload').onclick = () => call(dot.nav.reload());
+reloadBtn.onclick = () => call(active()?.loading ? dot.nav.stop() : dot.nav.reload());
 $('#newtab').onclick = newTab;
 spaceBtn.onclick = () => (listKind === 'spaces' ? closeList() : showSpaces());
 blockedBtn.onclick = () => (shieldMenu.hidden ? openShield() : closeShield());
@@ -601,6 +605,7 @@ async function go(input) {
 // ---------- the bar: focus, select, type, submit ----------
 // Focus: Search mode selects the whole address (typing replaces it); Ask mode starts an empty "Ask Dot…" prompt.
 function enterBar() {
+  term.classList.add('bar-editing');
   term.classList.remove('url-idle'); urlView.replaceChildren();
   if (askMode && cmd.value === barText()) cmd.value = '';
   else if (!askMode && !cmd.value) cmd.value = barText();
@@ -1238,13 +1243,15 @@ dot.on('usage:update', d => {
   if (!takeUsage(d)) loadUsage();
 });
 
-// ---------- ghost tabs: the badge says how many AIs are working out of sight ----------
+// ---------- ghost tabs: the nav signal lights while AIs work out of sight ----------
 function renderGhosts(g) {
   if (!Array.isArray(g)) return;
   const n = g.length, who = [...new Set(g.map(x => String(x?.owner || x?.ownerKind || '')).filter(Boolean))].join(', ');
-  ghostsBtn.hidden = !n;
-  ghostsBtn.textContent = '◌ ' + n;
+  ghostsBtn.classList.toggle('lit', n > 0);
+  const count = ghostsBtn.querySelector('.ghost-count');
+  count.hidden = !n; count.textContent = n ? String(n) : '';
   ghostsBtn.title = `${n} ghost tab${n === 1 ? '' : 's'}${who ? ' · ' + who : ''} · click to watch, stop or take over`;
+  ghostsBtn.setAttribute('aria-label', ghostsBtn.title);
 }
 dot.on('ghosts:update', d => { renderGhosts(Array.isArray(d) ? d : d?.ghosts); ghostPeek = Number.isInteger(d?.peek) ? d.peek : null; renderTakeover(); });
 ghostsBtn.onclick = opener(() => dot.ghosts.open());
@@ -2100,7 +2107,7 @@ function setLookLayout(l) {
   if (typeof l.fullscreen === 'boolean') root.classList.toggle('win-fs', l.fullscreen);
   root.classList.toggle('compact', l.compact === true); root.classList.toggle('auto-hide', l.autoHide === true && !root.classList.contains('win-fs'));
   if (typeof l.revealed === 'boolean') root.classList.toggle('bar-hidden', !l.revealed);
-  if (Number.isInteger(l.barHeight)) { root.style.setProperty('--bar-h',l.barHeight+'px'); const base=l.barHeight-(l.bookmarks?28:0),row1=base<89?34:40,row2=base-row1-1; root.style.setProperty('--row1-height',row1+'px'); root.style.setProperty('--row2-height',row2+'px'); root.style.setProperty('--term-height',Math.min(34,row2-8)+'px'); }
+  if (Number.isInteger(l.barHeight)) { root.style.setProperty('--bar-h',l.barHeight+'px'); const base=l.barHeight-(l.bookmarks?28:0),row1=base<93?34:44,row2=base-row1-1; root.style.setProperty('--row1-height',row1+'px'); root.style.setProperty('--row2-height',row2+'px'); root.style.setProperty('--term-height',Math.min(34,row2-8)+'px'); }
 }
 dot.on('layout:update', setLookLayout);
 dot.on('looks:update', l => { setLookLayout(l.layout); });

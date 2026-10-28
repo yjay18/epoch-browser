@@ -255,10 +255,10 @@ module.exports = async function pass4(h) {
   const run3 = S(`dot.agent.do('look around the fixture', false, true)`);
   check('/do works in a ghost tab with Background on', !!await until(() => ghost.list().length === 1 && ghost.list()[0].owner === 'Dot agent' && ghost.list()[0].url === BASE + '/'));
   check('the visible tab is left alone', W(F).getURL() === BASE + '/' && tabs.activeId() === F);
-  check('the bar shows the ghost badge', await until(() => S(`(b => !b.hidden && b.textContent === '◌ 1')(document.querySelector('#ghosts'))`)));
+  check('the nav ghost signal lights with its count and owner', await until(() => S(`(b => !b.hidden && b.classList.contains('lit') && b.querySelector('.ghost-count').textContent === '1' && b.title.includes('Dot agent') && b.closest('.nav') !== null)(document.querySelector('#ghosts'))`)));
   await S(`document.querySelector('#ghosts').click()`);
   const GP = await until(() => { const a = tabs.list().tabs.find(t => t.id === tabs.activeId()); return a && a.internal === 'ghosts' && a.id; });
-  check('the badge opens the ghost panel', !!GP);
+  check('the ghost button opens the ghost panel', !!GP);
   await loaded(GP);
   const GW = js => W(GP).executeJavaScript(js, true);
   check('the panel shows owner, step and a live thumbnail', !!await until(() => GW(`(li => !!li && li.querySelector('.owner').textContent === 'Dot agent'
@@ -267,7 +267,7 @@ module.exports = async function pass4(h) {
   const gid = ghost.list()[0].id;
   r = await GW(`dotGhost.peek(${gid}, true)`);
   const peekState = await GW(`dotGhost.list()`);
-  const gv = win.contentView.children.find(v => v.webContents && v.webContents.getURL() === BASE + '/' && v !== tabs.viewOf(F) && v.getBounds().y === 89 + 48);
+  const gv = win.contentView.children.find(v => v.webContents && v.webContents.getURL() === BASE + '/' && v !== tabs.viewOf(F) && v.getBounds().y === 93 + 48);
   check('peek shows the ghost full-size under the panel header', r.ok && peekState.peek === gid && !!gv && !!await until(() => GW(`!document.querySelector('#peekbar').hidden`)), peekState.peek);
   r = await GW(`dotGhost.peek(${gid}, false)`);
   check('un-peek hides it again', r.ok && (await GW(`dotGhost.list()`)).peek === null);
@@ -276,7 +276,7 @@ module.exports = async function pass4(h) {
   r = await GW(`dotGhost.stop(${gid})`);
   const r3 = await run3;
   check('Stop in the panel ends the run', r.ok && r3.error === 'stopped' && ghost.list().length === 0, r3);
-  check('the badge hides with no ghosts', await until(() => S(`document.querySelector('#ghosts').hidden`)));
+  check('the ghost signal stays visible and dims with no ghosts', await until(() => S(`(b => !b.hidden && !b.classList.contains('lit') && b.querySelector('.ghost-count').hidden && b.title.startsWith('0 ghost tabs'))(document.querySelector('#ghosts'))`)));
   hang = 0;
   await S(`dot.tabs.activate(${F})`); // the ghost starts where the owner is; the panel takes the click from its own tab
   const run4 = S(`dot.agent.do('look around the fixture', false, true)`);
@@ -458,13 +458,13 @@ module.exports = async function pass4(h) {
   check('/bookmarks lists them', !!await until(async () => await visible('#list') && (await S(`document.querySelector('#listTitle').textContent`)).startsWith('Bookmarks')));
   esc(); await until(async () => !await visible('#list'));
   r = await I(`dotInternal.settings.set('bookmarks', { bar: true })`);
-  check('the bookmarks bar grows the bar to 117 px and moves the page down', r.ok && !!await until(async () => shellH() === 117 && tabs.viewOf(F).getBounds().y === 117
-    && await S(`getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim() === '117px' && !document.querySelector('#bookmarks').hidden`)), shellH());
+  check('the bookmarks bar grows the bar to 121 px and moves the page down', r.ok && !!await until(async () => shellH() === 121 && tabs.viewOf(F).getBounds().y === 121
+    && await S(`getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim() === '121px' && !document.querySelector('#bookmarks').hidden`)), shellH());
   const barUrls = await until(async () => { const u = await S(`[...document.querySelectorAll('#bookmarks .bm')].map(b => b.dataset.url)`); return u.length && u; });
   check('the bar: newest Dot bookmark first, the imported bar folder, never other imported folders', !!barUrls && barUrls[0] === BASE + '/next?bm'
     && barUrls.includes('https://a.test/') && !barUrls.includes('https://other.test/') && !barUrls.includes('https://dev.test/docs'), barUrls);
   await I(`dotInternal.settings.set('bookmarks', { bar: false })`);
-  check('and back to 89 px', !!await until(() => shellH() === 89 && tabs.viewOf(F).getBounds().y === 89));
+  check('and back to 93 px', !!await until(() => shellH() === 93 && tabs.viewOf(F).getBounds().y === 93));
   await S(`dot.bookmarks.remove(${JSON.stringify(BASE + '/next?bm')})`);
 
   // ---------------- settings sections, mode back, clean up ----------------

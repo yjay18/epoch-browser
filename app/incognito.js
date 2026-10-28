@@ -154,7 +154,7 @@ if (require.main === module) {
   assert.equal(refuse('lab:run', P0).error, 'incognito');
   assert.equal(refuse('keys:set', P0).message, 'not in an incognito window');
   assert.equal(refuse('looks:change', P0).message, 'not in an incognito window', 'a look edit would change the parent\'s saved look');
-  for (const ch of ['nav:go', 'tabs:new', 'bookmarks:add', 'settings:set', 'blocker:toggle-site', 'pip:toggle', 'split:new', ...STOPS]) assert.equal(refuse(ch, P0), null, ch);
+  for (const ch of ['nav:go', 'nav:stop', 'tabs:new', 'bookmarks:add', 'settings:set', 'blocker:toggle-site', 'pip:toggle', 'split:new', ...STOPS]) assert.equal(refuse(ch, P0), null, ch);
   assert.ok(setAi(P0, true) && refuse('chat:send', P0) === null && refuse('lab:run', P0) !== null, 'AI on still keeps lab off');
   assert.ok(!setAi(B0, true));
   ai.delete(P0.id);
@@ -164,7 +164,7 @@ if (require.main === module) {
     'bookmarks:add bookmarks:list bookmarks:remove bookmarks:toggle dashboard:link dashboards:configure dashboards:current ' +
     'dashboards:home dashboards:list dashboards:new dashboards:open dashboards:undo downloads:cancel ' +
     'downloads:list downloads:open downloads:reveal find:start find:stop history:search home:command home:state ' +
-    'incognito:open incognito:set-ai incognito:state keys:status looks:get nav:back nav:forward nav:go nav:reload omni:suggest ' +
+    'incognito:open incognito:set-ai incognito:state keys:status looks:get nav:back nav:forward nav:go nav:reload nav:stop omni:suggest ' +
     'safe-browsing:status permissions:list permissions:revoke pip:toggle plugins:list plugins:read print:pdf print:print profiles:list profiles:open ' +
     'prompt:list prompt:reply settings:get settings:open settings:set skills:list sources:list spaces:list spaces:switch ' +
     'split:close split:drag split:new split:ratio split:swap startpage:get tabs:activate tabs:close tabs:menu tabs:new ' +

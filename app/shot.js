@@ -260,7 +260,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     g2.report('read_page'); g2.setCost(0);
     const gp = tabs.openGhosts(), gwc = tabs.viewOf(gp).webContents;
     await until('ghost thumbnails', () => !gwc.isLoading() && gwc.executeJavaScript(`document.querySelectorAll('#list li.has-thumb').length === 2`), 15000);
-    await until('the ghost badge', () => S(`document.querySelector('#ghosts').textContent === '◌ 2'`));
+    await until('the ghost signal', () => S(`document.querySelector('#ghosts').classList.contains('lit') && document.querySelector('#ghosts .ghost-count').textContent === '2'`));
     await sleep(SETTLE_MS);
     await shoot(p + '14-ghosts');
     ghost.peek(g1.id, true);

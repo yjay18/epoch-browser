@@ -50,8 +50,8 @@ const streaming = require('./streaming');
 const extensions = require('./extensions');
 require('electron').protocol.registerSchemesAsPrivileged([{ scheme:'dot-lab', privileges:{standard:true,secure:true,supportFetchAPI:true} }, { scheme: 'dot-plugin', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
-const BAR_H = 89;                // row 1 (40) + row 2 (48) + hairline (1); must equal --bar-h in shell/shell.css
-const BOOKMARKS_H = 28;           // the optional bookmarks bar (row 3): --bar-h is 117px under :root.bmbar
+const BAR_H = 93;                // row 1 (44) + row 2 (48) + hairline (1); must equal --bar-h in shell/shell.css
+const BOOKMARKS_H = 28;           // the optional bookmarks bar (row 3): --bar-h is 121px under :root.bmbar
 const DOCK_W = 400;               // the chat side panel (16.9), right of the tab area
 const SMOKE = process.argv.includes('--smoke');
 const SHOT_AT = process.argv.indexOf('--shot');
@@ -156,7 +156,7 @@ function focusedW() {
   return Wof(profiles.lastUsed()) || fallbackW();
 }
 const alive = W => !!W && !!W.win && !W.win.isDestroyed();
-const wantBarH = P => { try { const l = plugins.look(P, new Date(), require('electron').nativeTheme.shouldUseDarkColors); return (l.layout.compact ? 72 : parseInt(l.tokens['bar-height']) || BAR_H) + ((settings.of(P).get('bookmarks') || {}).bar ? BOOKMARKS_H : 0); } catch { return BAR_H; } };
+const wantBarH = P => { try { const l = plugins.look(P, new Date(), require('electron').nativeTheme.shouldUseDarkColors); return (l.layout.compact ? 72 : Math.max(BAR_H, parseInt(l.tokens['bar-height']) || BAR_H)) + ((settings.of(P).get('bookmarks') || {}).bar ? BOOKMARKS_H : 0); } catch { return BAR_H; } };
 
 /** Opens P's window, or focuses its current one when it is open. profiles.open unlocks first. */
 function openWindow(P) {
@@ -191,7 +191,7 @@ function createWindow(P, { fill, body } = {}) {
   const win = W.win = new BaseWindow({
     width: 1280, height: 820, minWidth: 760, minHeight: 480, ...(n ? { x: 80 + 28 * n, y: 60 + 28 * n } : {}),
     backgroundColor: '#09090a', show: !SMOKE && !SHOT, title: titleOf(P), fullscreenable: !SMOKE && !SHOT, // a test never fullscreens a real window
-    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 14 } } : {})
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 16 } } : {})
   });
 
   const shellView = W.shellView = new WebContentsView({
@@ -387,7 +387,7 @@ function layout(W) {
   W.shellView.setVisible(!page);
   W.shellView.setBounds({ x: 0, y: W.overlayOpen ? 0 : bottom ? height - visibleH : 0, width, height: W.overlayOpen ? height : visibleH });
   // in macOS full screen the window buttons are macOS's own (they show with its menu bar): never hidden or moved there
-  if (process.platform === 'darwin') { if (!W.winFs) W.win.setWindowButtonPosition({x:14,y:bottom?Math.max(14,height-W.barH+14):14}); W.win.setWindowButtonVisibility(W.winFs || visibleH>4); }
+  if (process.platform === 'darwin') { const y = options.compact ? 11 : 16; if (!W.winFs) W.win.setWindowButtonPosition({x:14,y:bottom?Math.max(y,height-W.barH+y):y}); W.win.setWindowButtonVisibility(W.winFs || visibleH>4); }
   W.tabs.setFrame({ barHeight: top, right, left, bottom });
   W.tabs.layout();
   if (W.dock) { W.dock.setVisible(W.dockOpen && !page); W.dock.setBounds({ x: width - right, y: bottom ? 0 : top, width: right, height: Math.max(0, height - top) }); }
@@ -763,7 +763,7 @@ function registerIpc() {
     if (wc) wc.focus(); // the keyboard goes to the page (space, arrows, PageDown scroll it), as after a tab switch
     return { ok: true, url: n.home ? tabs.HOME_LABEL : n.url };
   });
-  for (const [ch, name] of [['nav:back', 'back'], ['nav:forward', 'forward'], ['nav:reload', 'reload']]) {
+  for (const [ch, name] of [['nav:back', 'back'], ['nav:forward', 'forward'], ['nav:reload', 'reload'], ['nav:stop', 'stop']]) {
     handle(ch, (_p, meta) => { const m = M(meta); return m[name](m.activeId()) ? { ok: true } : { ok: false, error: 'no-tab' }; });
   }
 

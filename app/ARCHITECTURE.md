@@ -58,7 +58,7 @@ Run: `npm install`, then `npm start`, `npm run smoke`, `npm run check` (URL-rule
 
 | Name | Value | Where |
 |---|---|---|
-| `BAR_H` | ~~88 px~~ **89 px in pass 2** (row 1 40 + row 2 48 + hairline 1, section 13.1) | `main.js BAR_H` and `shell.css --bar-h` must match |
+| `BAR_H` | **93 px** (row 1 44 + row 2 48 + hairline 1, sections 13.1 and 43) | `main.js BAR_H` and `shell.css --bar-h` must match |
 | traffic-light pad | 78 px left padding on the tab row, macOS only (`dot.platform === 'darwin'`) | shell |
 | window | 1280×820 default, min 760×480 | main |
 | `PROJECT_DIR` | `path.resolve(__dirname, '..')` | tabs.js |
@@ -96,7 +96,7 @@ strings trimmed, max 4000 chars, ids are positive integers).
 | `tabs:close` | `tabs.close(id)` | `{id}` | `{ok}` | closing the last tab opens a fresh home tab |
 | `tabs:activate` | `tabs.activate(id)` | `{id}` | `{ok}` | `no-tab` if unknown |
 | `nav:go` | `nav.go(input)` | `{input: string}` | `{ok, url}` | active tab; URL rules (section 7). Home input loads home |
-| `nav:back` / `nav:forward` / `nav:reload` | `nav.back()` … | `{}` | `{ok}` | active tab |
+| `nav:back` / `nav:forward` / `nav:reload` / `nav:stop` | `nav.back()` … | `{}` | `{ok}` | active tab |
 | `home:command` | `home.command(text)` | `{text: string}` | `{ok, tabId, state: HomeState}` | target = active tab if home, else first home tab, else a new home tab; activate it, wait for load, require `text` to equal one of `state.commands[].c` (trim, lower-case, single spaces; else `unknown-command`), then `window.dotRun(text)` in the main world |
 | `home:state` | `home.state()` | `{}` | `{ok, tabId, state: HomeState}` | first home tab, after its load (≤5 s); `no-home` if none; `timeout` |
 | `agent:ask` | `agent.ask(question)` | `{question: string}` | `{ok, runId, answer}` | runs `agent.ask` against the tab active at the start |
@@ -123,7 +123,7 @@ Agent errors come back as `{ok:false, runId, error, message}`. With no key:
 window.dot = {
   platform,                                   // process.platform
   tabs:  { new(url?), close(id), activate(id) },
-  nav:   { go(input), back(), forward(), reload() },
+  nav:   { go(input), back(), forward(), reload(), stop() },
   home:  { command(text), state() },
   agent: { ask(question), do(goal), confirmReply(id, ok) },
   ui:    { overlay(open) },
@@ -207,7 +207,7 @@ above. No other shortcuts, and no viewMenu (it brings its own ⌘R and devtools)
   beyond a gentle loading pulse (off under `prefers-reduced-motion`).
 - Tab row (38 px): `-webkit-app-region: drag` on the row, `no-drag` on tabs and buttons. Each tab: favicon or a
   small accent LED dot (pulses while loading), title with ellipsis, ×. The active tab uses the text colour, the others muted. `+` = `tabs.new()`.
-- Toolbar (50 px): ‹ › ↻ (disabled from `canGoBack`/`canGoForward`), address field (shows the active tab's `url`,
+- Toolbar (current layout: 13.1 and 43): ‹ › (disabled from `canGoBack`/`canGoForward`), ghost icon; reload/stop inside the address field (shows the active tab's `url`,
   never overwritten while focused; input starting with `/` runs as a command), command box.
 - Command box: `›` prompt in accent, placeholder `type / for commands, or ask anything`, `/` hint kbd.
   Menu = home commands from `dot.home.state()` (cache the list; drop `/tweak`, whose panel is hidden in embed)
@@ -287,23 +287,23 @@ your report. Never touch `road.html`, `cars/`, `gallery.html`, `index.html`. Nev
 ### 13.1 Stacked bar (SHELL lays it out, MAIN sizes the views)
 
 ```
-y=0   ┌ row 1 · 40 px ──────────────────────────────────────────────────────────────┐
-      │ [lights 78] ‹ › ↻   [tab][tab][tab] +                     [ address field    ] │
-y=40  ├ row 2 · 48 px ──────────────────────────────────────────────────────────────┤
-      │  [ › type / for commands, or ask anything                         stop esc | / ] │  full width
-y=88  ├ hairline · 1 px: dotted LED row, doubles as the loading line ───────────────┤
-y=89  └ active tab view ─────────────────────────────────────────────────────────────┘
+y=0   ┌ row 1 · 44 px ──────────────────────────────────────────────────────────────┐
+      │ [lights 78] ‹ › ghost [space] [group][tab][tab] + search … chat profile      │
+y=44  ├ row 2 · 48 px ──────────────────────────────────────────────────────────────┤
+      │ [ search, address, Ask or / commands                         reload/stop ] │
+y=92  ├ hairline · 1 px: dotted LED row, doubles as the loading line ───────────────┤
+y=93  └ active tab view ─────────────────────────────────────────────────────────────┘
 ```
 
 | Constant | Value | Where |
 |---|---|---|
-| `BAR_H` | **89 px** = row 1 (40) + row 2 (48) + hairline (1) | `main.js BAR_H` and `shell.css :root --bar-h: 89px`; smoke checks they match (13.7) |
-| row 1 | 40 px. Items 28 px tall, vertically centred. Left padding `--lights` (78 px on macOS, 12 px elsewhere), right 12 px. Order: ‹ › ↻, tab strip, `+`, address | shell |
-| row 2 | 48 px. Command box 34 px tall, 4 px above, 10 px below, 12 px left and right. Full width (no lights pad) | shell |
-| hairline | the bar's last pixel row (y = 88), **inside** the shell view. (Pass 1 drew it at y = 88 of an 88 px view, so it was clipped) | shell |
-| traffic lights | `trafficLightPosition: {x: 14, y: 14}` (centre lines up with row 1) | main |
-| address field | right end of row 1, `flex: 0 1 clamp(220px, 30vw, 420px)`, 28 px tall | shell |
-| tab strip | the rest of row 1. Tabs `width: 180px; min-width: 76px`; scrolls sideways when full | shell |
+| `BAR_H` | **93 px** = row 1 (44) + row 2 (48) + hairline (1) | `main.js BAR_H` and `shell.css :root --bar-h: 93px`; smoke checks they match (13.7) |
+| row 1 | 44 px. Tabs 32 px tall, vertically centred. Left padding `--lights` (78 px on macOS, 12 px elsewhere), right 12 px. Order: ‹ › ghosts, space, tab strip, `+`, tab search, extensions, chat, profile | shell |
+| row 2 | 48 px. Address/search/command box 34 px tall, 4 px above, 12 px left and right; `#reload` at the field's right end | shell |
+| hairline | the bar's last pixel row (y = 92), **inside** the shell view | shell |
+| traffic lights | `trafficLightPosition: {x: 14, y: 16}` (centre lines up with row 1) | main |
+| address field | `#cmd` in row 2's `#term`; the old row 1 `#address` was removed in 22.1 | shell |
+| tab strip | the rest of row 1. Tabs `width: 196px; min-width: 84px`, 13 px titles, slightly wider padding; scrolls sideways when full | shell |
 | window | 1280×820 default, min 760×480 (unchanged) | main |
 
 Main layout (same mechanism as pass 1, new constant): shell view `{0, 0, w, BAR_H}`; each tab view
@@ -510,7 +510,7 @@ keys:  { status: () => call('keys:status', {}),
 ```
 
 Stable shell DOM hooks (e2e and shot.js depend on them; keep these ids and classes): `#tabs .tab` (with
-`aria-selected` and `.t` for the title), `#newtab`, `#back`, `#forward`, `#reload`, `#address`, `#cmd`, `#menu`
+`aria-selected` and `.t` for the title), `#newtab`, `#back`, `#forward`, `#reload` (row 2), `#ghosts` (row 1), `#cmd` (`#address` removed in 22.1), `#menu`
 (`li .c`), `#agent`, `#agentQ`, `#agentLog li`, `#agentOut`, `.thinking`, `#confirm`, `#confirmWhat`, `#allow`,
 `#deny`, and new `#stop` and `#key`. Keep `run(text)` and `closePanel()` as top-level function declarations (e2e calls them).
 
@@ -1017,7 +1017,7 @@ dot.settings.open()
 // events add: 'find:result', 'prompt:ask', 'prompt:settled', 'downloads:update'; ui:focus targets add 'find'
 ```
 
-The bar stays 89 px (13.1). Additions:
+The current bar is 93 px (13.1, 43). Additions:
 - **Row 1**: space chip `#space` before the tab strip (the space name, Geist Mono, muted; click → choose a space).
   Inside the address field, at its right end: `#blocked` (shown when the active tab's `blocked > 0`, e.g. `⦸ 12`;
   click → `dot.blocker.toggleSite()`, echo the result) and `#zoom` (shown when `zoom !== 100`, e.g. `110%`;
@@ -1389,7 +1389,7 @@ register(ctx)                            // ghosts:list/open (shell+ghosts), gho
   (`session.fromPartition('ghost-'+rand)`, no `persist:`), gone when the ghost closes.
 - **Limits.** Dot's own agents: at most **4** ghost tabs per task (configurable in settings `ghost.cap`). Plugins and
   outside agents (MCP): unlimited.
-- **Badge + panel.** A ghost **count badge** in the bar (e.g. `◌ 3`, from `ghosts:update`/`ghosts:list`); clicking it
+- **Signal + panel.** An always-visible dot-art ghost button after ‹ › in row 1 (`#ghosts`, from `ghosts:update`/`ghosts:list`), dim when empty and glowing in the accent with a count while occupied; clicking it
   opens the **ghost panel** (`dot://ghosts`, `pages/ghost.html`, preload `preload-ghost.js`, `window.dotGhost`). The panel
   shows, per ghost: a **live thumbnail** (`capturePage()` pushed as `ghosts:thumb {id,dataUrl}`), which agent owns it,
   its current **step**, **cost so far**, and **Stop** / **Take over** (→ a normal tab in that space) / **Peek** (show it
@@ -1494,9 +1494,9 @@ Outside agents (Claude Code, other AIs, plugins) reach Dot through a **local MCP
 
 ### 16.8 UI + SETTINGS builders
 
-**UI (the shell).** Additions to the 89 px bar and its panels (keep the pass-2/3 DOM hooks; add the ones below):
+**UI (the shell).** Additions to the bar (now 93 px, 43) and its panels (keep the pass-2/3 DOM hooks; add the ones below):
 - **Chat icon** in row 1 (`#chat`) → `dot.chat.open()`; `/chat` command does the same.
-- **Ghost badge** (`#ghosts`, e.g. `◌ 3`, shown when any ghost exists, from `ghosts:update`) → `dot.ghosts.open()`.
+- **Ghost signal** (`#ghosts`, always visible after ‹ ›; accent glow and count while ghosts exist, from `ghosts:update`) → `dot.ghosts.open()`. Its title and accessible label include the count and owners; reduced motion keeps a steady glow.
 - **Free/Paid indicator** (`#mode`, mono, muted; `free`/`paid`) → opens the mode toggle; reflects `dot.ai.mode()`.
 - **Bookmarks bar** (optional, a setting) under the bar; a bookmarks panel in `#list`; `/bookmarks`.
 - **Save-login card** and **cap card**: rendered by the existing prompt-card code for the new `kind`s `login`, `cap`,
@@ -2138,7 +2138,7 @@ default, stored per profile in `start-page.json` `{v:1, showInBar, prefs}`).
   effect (`pull`), the tweak values (speed, depth, dot size, force, accent) and **Show in bar**. In settings, a
   **Start page** section with the same controls (PAGES).
 - `startpage:get {}` (shell, settings) → `{ok, prefs, options, showInBar}`.
-  `prefs = {time, weather, car, pull, speed, depth, dot, force, accent}`, each `null` meaning the page's own default.
+  `prefs = {time, weather, car, pull, speed, depth, dot, force, accent}`, each `null` meaning Dot's default (speed 1.5×; otherwise the page's own default).
   `options = {time: […], weather: […], car: […], pull: […], speed: {min, max, step}, depth: {…}, dot: {…}, accents: […]}`,
   read from one of the profile's home tabs (`dotState().commands` for the first four; the tweak inputs' `min`, `max`,
   `step` and the swatches' `data-c` for the rest), cached per profile; `null` while no home tab could be read.
@@ -3296,9 +3296,8 @@ No new dependency, shortcut, channel name for the bar, or commit. The protected 
 
 ### 22.1 One bar
 
-Row 1 loses the address field (`#address`, `.url`); it keeps ‹ › ↻, the space chip, tabs, +, a drag spacer, ghosts,
-chat and the profile badge. `#cmd` in row 2 is the only text field (combobox for `#menu` and `#suggest`, which now
-both hang from the bar's left edge). `#blocked` and `#zoom` sit inside it, right of the text.
+Row 1 loses the address field (`#address`, `.url`); it keeps ‹ ›, the ghost icon, the space chip, tabs, +, tab search, a drag spacer, extensions, chat and the profile badge (43). `#cmd` in row 2 is the only text field (combobox for `#menu` and `#suggest`, which now
+both hang from the bar's left edge). `#blocked` and `#zoom` sit inside it, right of the text; `#reload` ends the field (43).
 
 - **Idle** (not focused): `cmd.value` is `barText()` = the active tab's URL; `''` for the start page, new tabs and
   `dot://home`; `dot://settings` etc. for Dot pages; the failed URL on an error page. `.term.url-idle` makes the field's
@@ -4380,9 +4379,9 @@ only tab in this window`, or `… every tab in this window` for a group).
 ### 27.6 The strip (UI): group labels, pinned tabs, the speaker
 
 - **Group label** `.glabel[data-group]` (a button with `aria-expanded`) right before its group's first tab: a colour
-  dot and the name (Geist 12 px, as typed; unnamed: the dot only), the chip radius. Its tabs carry `data-group` and a
-  2 px band in the group colour along their bottom edge (the rail: along their left edge). Collapsed: only the label
-  shows, with the group's tab count (mono, muted) after the name. Click → `dot.groups.update(id, {collapsed: !collapsed})`;
+  dot and the name (Geist 12 px, as typed; unnamed: the dot only), filled in the group colour with dark readable text. Its tabs carry `data-group`, a soft joined tint across the gaps, and a
+  3 px band in the group colour along their bottom edge (the rail: along their left edge). Collapsed: only the filled label
+  shows, with the group's tab count (mono, same ink) after the name. Click → `dot.groups.update(id, {collapsed: !collapsed})`;
   `contextmenu` → `dot.groups.menu(id)`. The group colour reaches CSS as a custom property set with `style.setProperty`
   and only for a palette value (CSSOM is allowed by the shell's CSP; no `style=""` markup).
 - **Rename** on `tabs:edit-group {group}` (Rename… in the group menu, and right after Add to new group): the label of
@@ -4934,7 +4933,7 @@ only what their content scripts do; Dot's blocker does the network blocking.
 
 ### 31.5 The bar
 
-- Row 1, before the ghost chip: `#exts` (the **pinned** extensions' buttons, `.icon.ext[data-id]`: the action icon as a
+- Row 1, before the chat icon: `#exts` (the **pinned** extensions' buttons, `.icon.ext[data-id]`: the action icon as a
   PNG data URL made by main from the library's icon handler, `title` = the action's title, a `.xbadge` with up to four
   characters in the extension's badge colour (hex only, else the accent)), then `#extMenu` (glyph `g-ext`, a puzzle
   piece), shown while the profile has any enabled extension.
@@ -5516,3 +5515,13 @@ and never click Add to Chrome. A ghost tab's agent goes the same way (the store 
   all", no sign-in): the live uBlock Origin Lite page's Add to Chrome is disabled without the shim and enabled with it,
   and a real click sends `install` with the page's id. A real install from the live page through the card was not run.
 
+
+
+## 43. Bar polish
+
+- Home art defaults to 1.5× through `start-page.js` when the profile has no saved speed; an explicit speed, including 1×, wins. Reset reapplies that default. `road.html` is unchanged.
+- Tabs are 32 px tall with 13 px titles, 196 px preferred width and more padding. Row 1 is 44 px and the normal bar is at least 93 px (121 with bookmarks); built-in theme tokens agree. Compact stays 72 px with a 34 px first row and its traffic lights at y=11 (normal y=16); bottom bars offset these positions by their native bar origin. Main's native view bounds and the shell's row sizes use the same bar height; rail tabs remain 34 px.
+- Groups use filled colour chips with dark text, joined soft tints and 3 px bands. Collapsed counts, drag-in previews, split joins, rail layout and reduced motion retain their contracts.
+- `#reload` ends row 2's address/search field. Idle: reload with ⌘R in its title; loading: dot-art × with title/aria-label “Stop loading”, calling `dot.nav.stop()` → shell-only `nav:stop` → the sender window's active tab's `webContents.stop()`. ⌘R still reloads. Editing, key/find mode, prompts and paused strips hide the field control; AI Stop is separate.
+- `#ghosts` is always visible after ‹ ›, using a 14×14 dot-art ghost. Ghosts light its dots in the accent with a soft glow and a small count; zero ghosts leaves a dim icon. Title and aria-label include count and owners. Click keeps `dot.ghosts.open()`; reduced motion disables the glow pulse.
+- Self-checks cover default/saved/reset art speed, scoped page stop and 93 px native bounds. E2E/shot expectations cover the relocated controls, loading/idle/typing states, ghost signal and group styling; Electron verification runs in integration.

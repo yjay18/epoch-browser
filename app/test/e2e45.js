@@ -113,7 +113,7 @@ module.exports = async function pass45(h) {
   await S(`document.querySelector('#startpage').click()`);
   check('it opens the start page panel (overlay)', !!await until(async () => await visible('#startPanel') && shellH() > 400 && await S(`document.querySelectorAll('#startBody .sp-row').length >= 9`)));
   esc();
-  check('Esc closes it', !!await until(async () => !await visible('#startPanel') && shellH() === 89));
+  check('Esc closes it', !!await until(async () => !await visible('#startPanel') && shellH() === 93));
   r = await S(`dot.startPage.get()`);
   const opt = r.ok && r.options, car = opt && opt.car.find(c => c !== 'retro'), accent = opt && opt.accents[1];
   check('startpage:get reads the page\'s options', !!car && !!accent && opt.time.includes('night') && opt.speed && opt.speed.max > opt.speed.min, r);
