@@ -233,7 +233,7 @@ module.exports = async h => {
     const cap = await until(() => HW.executeJavaScriptInIsolatedWorld(1003, [{ code: 'window.__dotLastForm || null' }]));
     const leak = [await tabs.pageFor(ho).exec('typeof window.__dotLastForm'), await HW.executeJavaScript('typeof window.__dotLastForm')];
     check('a submitted card is captured in world 1003 without its CVC', !!cap && cap.card.number === '6011111111111117' && cap.card.expMonth === 1 && cap.card.expYear === 29
-      && !JSON.stringify(cap).includes('321'), cap);
+      && !JSON.stringify({ ...cap, at: 0, origin: '' }).includes('321'), cap); // the timestamp and port may hold 321 by chance
     check('an agent snippet (world 1001) and the page cannot read the capture', JSON.stringify(leak) === '["undefined","undefined"]', leak);
 
     // ---------------- save offers: a new card then a new address, never the CVC; once only ----------------

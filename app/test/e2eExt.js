@@ -60,7 +60,7 @@ module.exports = async h => {
   let storePage = false;
   try {
     check('31 Settings has an Extensions section, empty at first', await I(`!!document.querySelector('#s-extensions #extLoad') && document.querySelector('#s-extensions .n').textContent === '24'
-      && !document.querySelector('#noExts').hidden && document.querySelector('#s-about .n').textContent === '25'`));
+      && !document.querySelector('#noExts').hidden && document.querySelector('#s-about .n').textContent === '27'`));
     check('31 no extension: no extension buttons and no menu in the bar', JSON.stringify(await bar()) === JSON.stringify({ exts: [], shown: false, menu: false, add: null }));
 
     // ---- Load unpacked ----

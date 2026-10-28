@@ -139,7 +139,7 @@ module.exports = async h => {
         send: Math.round(send.right - input.right), ids: kids.map(n => n.id || n.className), label: document.getElementById('modelBtn').textContent, cut: btn.scrollWidth > btn.clientWidth, title: document.getElementById('modelBtn').title }; })()`);
     let g = await rowGeo(D);
     check('5d side-panel composer: one row, nothing wraps or overflows, Send flush with the input', g.w <= 420 && g.oneRow && g.h <= 30 && !g.overflow && Math.abs(g.send) <= 1
-      && JSON.stringify(g.ids) === JSON.stringify(['modelBtn', 'lab-toggle', 'lab-toggle bg-toggle', 'addPage', 'send']), g); // pass 6: Background; Files only with Lab on here
+      && JSON.stringify(g.ids) === JSON.stringify(['modelBtn', 'lab-toggle', 'lab-toggle bg-toggle', 'addAttachment', 'addPage', 'send']), g); // pass 6: Background; Files only with Lab on here; 50: the + menu
     check('5d a long model name is cut with an ellipsis and named in full in the tooltip', !g.cut || /·/.test(g.title), g);
     // open, provider → model, by mouse
     await D(`document.getElementById('modelBtn').click(); true`);

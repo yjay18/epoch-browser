@@ -5,7 +5,7 @@
   let request = 0, preferences, bookmark, bookmarkTarget, loading = '';
   const current = () => { const t = active(); return t && !t.isHome && !t.internal && !t.error && /^https?:/.test(t.url) ? { tabId: t.id, url: t.url } : null; };
   const same = p => p && p.tabId === activeId && p.url === active()?.url;
-  const state = () => { const p = current(), s = p && states.get(p.tabId); return s?.url === p?.url ? s : {}; };
+  const state = () => { const p = current(), s = p && states.get(p.tabId); return p && s?.url === p.url ? s : {}; }; // no web page: no state (p null made s null)
   function paint() {
     const p = current(), s = state();
     $('#readerBook').hidden = !p || (!s.readable && !s.reader);

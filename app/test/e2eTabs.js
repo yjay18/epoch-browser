@@ -544,10 +544,11 @@ module.exports = async h => {
     WT.win.emit('resize'); m.refresh();
     const ok = await until(() => { try { const s2 = JSON.parse(fs.readFileSync(sessionFile, 'utf8')); return s2.spaces.home.groups && s2.spaces.home.groups.some(g => g.name === 'Rail two') && s2; } catch { return null; } }, 6000);
     const homeS = ok && ok.spaces.home;
-    check('the session keeps pins, groups (index, name, colour, collapsed) and order, but never titles, mute or audio', !!homeS && homeS.tabs.filter(t => t.pinned === true).length === pinnedNow.length
+    check('the session keeps pins, groups (index, name, colour, collapsed) and order, but never mute or audio', !!homeS && homeS.tabs.filter(t => t.pinned === true).length === pinnedNow.length
       && homeS.tabs.filter(t => t.group === 0).length === 3 && JSON.stringify(homeS.groups) === JSON.stringify([{ name: 'Rail two', color: m.groupOf(GR).color, collapsed: false }])
       && JSON.stringify(homeS.tabs.map(t => t.url)) === JSON.stringify(m.listAll().spaces.home.tabs.map(t => t.url)) // the strip's order, as dragged
-      && !/title|muted|audible/.test(JSON.stringify(ok)) && (fs.statSync(sessionFile).mode & 0o777) === 0o600, ok);
+      && !/muted|audible/.test(JSON.stringify(ok)) && // 52: titles and sanitized history are stored now
+      (fs.statSync(sessionFile).mode & 0o777) === 0o600, ok);
     m.setMuted(P2a, false);
 
     // ================= a quit with two windows, then a relaunch (child runs on their own throwaway folder) =================

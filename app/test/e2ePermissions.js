@@ -103,7 +103,8 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     yes = false;
     const beforeNo = hits.length;
     await call('navigate', { url: at('decline.ask.permission.test', '/declined') });
-    check('permissions No prevents opening', hits.length === beforeNo);
+    // the page before may still fetch its favicon; the declined host itself must never be reached
+    check('permissions No prevents opening', !hits.slice(beforeNo).some(h => h.host.startsWith('decline.ask.permission.test:')), hits.slice(beforeNo));
     try { await call('navigate', { url: at('start.permission.test', '/blocked-redirect') }); } catch (e) { refused = e.message; }
     check('permissions Never open blocks redirects before a request', /Never open/.test(refused) && !hits.some(h => h.host.startsWith('blocked.permission.test:')));
 

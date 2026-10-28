@@ -51,7 +51,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('A panel opens in a separate sandboxed view beside the page', r.ok && !!await until(() => Wr.panels?.get('fixture')?.webContents.getURL() === base + '/panel'));
     const panel = Wr.panels.get('fixture'), wc = panel.webContents;
     await until(() => !wc.isLoading());
-    check('A panels share tab security and Chrome hints without a Dot API', await wc.executeJavaScript(`typeof dot === 'undefined' && typeof require === 'undefined' && !/Electron|Dot\//.test(navigator.userAgent) && !!navigator.userAgentData`)
+    check('A panels share tab security and Chrome hints without a Dot API', await wc.executeJavaScript(`typeof dot === 'undefined' && typeof require === 'undefined' && !/Electron|Dot\\//.test(navigator.userAgent) && !!navigator.userAgentData`)
       && wc.getLastWebPreferences().sandbox && wc.getLastWebPreferences().contextIsolation && !wc.getLastWebPreferences().nodeIntegration);
     check('A panels never enter tabs, page adapters or MCP targets', require('../tabs').managerOf(wc) === null && tabs.idOf(wc) === null
       && (await invoke('site:get', wc, target)).error === 'forbidden');
@@ -65,7 +65,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('A sidebar sits to the left of the vertical rail', !!await until(() => Wr.tabRail?.getVisible() && Wr.tabRail.getBounds().x === 40 && panel.getBounds().x === 224));
     tabs.split(first, second);
     check('A split panes fit beside the panel', Wr.tabs.viewOf(first).getBounds().x >= panel.getBounds().x + panel.getBounds().width && Wr.tabs.viewOf(second).getBounds().x > Wr.tabs.viewOf(first).getBounds().x);
-    tabs.unsplit(first);
+    tabs.unsplit(first); tabs.activate(first); // leaving the split shows its other side; the checks below act on first with second hidden
     mainExports.toggleFullScreen(P0, true);
     check('A sidebar and panel survive macOS full screen layout', Wr.sidebarView.getVisible() && panel.getVisible());
     mainExports.toggleFullScreen(P0, false);
@@ -76,11 +76,15 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('A teaching is stored only in this profile', !!await until(() => store.get('teaching').recording) && (!PB || settings.of(PB).get('teaching').recording === false));
     await S(`document.querySelector('#quickBookmark').click(); true`);
     check('A Add bookmark works', !!await until(() => require('../bookmarks').of(P0).list(tabs.currentSpace()).some(b => b.url === base + '/one')));
-    const frameRate = W(second).getFrameRate();
+    // An offscreen view (screenshot mode) drops to 5 fps; an onscreen one, as here, gets Chromium's background throttling.
+    const off = W(second).isOffscreen(), frameRate = W(second).getFrameRate(), throttling = W(second).getBackgroundThrottling();
+    if (!off) W(second).setBackgroundThrottling(false);
+    const throttled = () => off ? W(second).getFrameRate() === 5 : W(second).getBackgroundThrottling();
     await S(`document.querySelector('#quickCpu').click(); true`);
-    check('A the CPU toggle throttles an eligible hidden view', !!await until(() => store.get('limiter').cpu && W(second).getFrameRate() === 5));
+    check('A the CPU toggle throttles an eligible hidden view', !!await until(() => store.get('limiter').cpu && throttled()));
     tabs.activate(second);
-    check('A foreground activation restores frame rate', W(second).getFrameRate() === frameRate);
+    check('A foreground activation restores frame rate', off ? W(second).getFrameRate() === frameRate : !W(second).getBackgroundThrottling());
+    if (!off) W(second).setBackgroundThrottling(throttling);
     store.set('limiter', saved.limiter); tabs.activate(first);
     await S(`document.querySelector('#quickManage').click(); true`);
     const manage = await until(() => tabs.list().tabs.find(t => t.id === tabs.activeId() && t.internal === 'settings'));

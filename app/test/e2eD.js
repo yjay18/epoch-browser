@@ -9,22 +9,26 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}/`, tab = tabs.create({ url });
   let g, recording, pickerPromise;
+  // Cancel and commit close the picker view, sometimes before its own call returns; pickerPromise carries the outcome.
+  const final = (p, js) => p.view.webContents.executeJavaScript(js).catch(e => { if (!/disposed/.test(e.message)) throw e; return { ok: true, closed: true }; });
   try {
     await loaded(tab, url); const wc = tabs.wcOf(tab);
     await S('dot.chat.open()'); await until(() => W.dock && !W.dock.webContents.isLoading()); const chat = W.dock.webContents, C = js => chat.executeJavaScript(js);
     check('D: composer has an accessible + menu and shortcut', await C(`document.querySelector('#addAttachment').getAttribute('aria-controls')==='attachmentMenu' && document.querySelector('#selectPage').textContent.includes('⌘⇧S')`));
     await C(`document.querySelector('#addAttachment').click(); true`);
     check('D: + opens Select on page', await C(`!document.querySelector('#attachmentMenu').hidden`));
+    await C(`document.querySelector('#addAttachment').click(); true`); // + again closes the menu; the picker starts through the API below
     pickerPromise = C('dotChat.selectPage()');
     await until(() => selection.pending.has(W)); let p = selection.pending.get(W);
+    if (!p) throw new Error('no picker: ' + JSON.stringify(await Promise.race([pickerPromise, new Promise(r => setTimeout(r, 2000, 'pending'))])));
     await until(() => !p.view.webContents.isLoading());
     check('D: picker has a separate WebContents and page cannot read it', p.view.webContents !== wc && await wc.executeJavaScript(`!window.dotSelection && !document.querySelector('#area')`));
-    await p.view.webContents.executeJavaScript(`dotSelection.pick({cancel:true})`); const cancelled = await pickerPromise;
+    await final(p, `dotSelection.pick({cancel:true})`); const cancelled = await pickerPromise;
     check('D: cancelling leaves no attachment or overlay', cancelled.error === 'cancelled' && !selection.pending.has(W));
     pickerPromise = C('dotChat.selectPage()'); await until(() => selection.pending.has(W)); p = selection.pending.get(W);
     await until(() => !p.view.webContents.isLoading());
     const point = await wc.executeJavaScript(`(b=>({x:(b.x+5)*devicePixelRatio/devicePixelRatio,y:(b.y+5)}))(document.querySelector('#metric').getBoundingClientRect())`);
-    const picked = await p.view.webContents.executeJavaScript(`dotSelection.pick(${JSON.stringify({ ...point, commit: true })})`);
+    const picked = await final(p, `dotSelection.pick(${JSON.stringify({ ...point, commit: true })})`);
     const result = await pickerPromise, a = selection.get(result.selection.id, P0, tabs);
     check('D: selection carries a crop, safe text, structure, locator and URL', picked.ok && result.ok && a.image.data && a.text === '42 orders' && a.locator.css === '#metric' && a.structure.role === 'status' && a.url === url);
     check('D: no password, card or OTP value in attachment metadata', !/password-private|4242424242424242|485921|frame-private/.test(JSON.stringify({ text: a.text, structure: a.structure, locator: a.locator })));
@@ -50,6 +54,8 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     recording = (await replays.of(P0).list()).find(r => r.owner === 'Phase D fixture');
     check('D: ghost records labelled encrypted frames in its profile', recording.live && fs.existsSync(path.join(P0.dir, 'replays', recording.id, 'run.bin')));
     await S('dot.ghosts.open()'); await until(() => W.ghostView && !W.ghostView.webContents.isLoading()); const G = js => W.ghostView.webContents.executeJavaScript(js);
+    // The test window is never shown, so the panel would report document.hidden and never poll replays; keep it 'visible'.
+    W.ghostView.webContents.setBackgroundThrottling(false);
     await until(() => G(`players.size>0`));
     check('D: player has scrubber, step markers, step list and playback speeds', await G(`!!document.querySelector('.replay-controls input[type=range]') && !!document.querySelector('.replay-markers button') && [...document.querySelector('.replay-controls select').options].map(o=>o.textContent).join(',')==='1×,2×,4×'`));
     await G(`(p=>{p.following=false;p.seek(0)})([...players.values()].find(p=>p.run.owner==='Phase D fixture'));true`);
@@ -63,6 +69,6 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
   } finally {
     selection.pending.get(W)?.end(); if (pickerPromise) await pickerPromise.catch(() => {}); g?.close();
     settings.set('ghost', oldGhost); if (W.ghostsOpen) await S('dot.ghosts.open()');
-    if (!oldDock && W.dockOpen) await S('dot.chat.open()'); tabs.close(tab); if (tabs.wcOf(oldActive)) tabs.activate(oldActive); server.close();
+    if (!oldDock && W.dockOpen) await S('dot.chat.toggle()'); tabs.close(tab); if (tabs.wcOf(oldActive)) tabs.activate(oldActive); server.close();
   }
 };

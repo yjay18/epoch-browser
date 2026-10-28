@@ -104,7 +104,11 @@ async function captureFrame(wc, area) {
   if (!/^https?:/.test(url)) throw Error('Open a web page first');
   require('./safe-browsing').assertPage(wc);
   const before = await scan(wc);
-  const raw = await wc.capturePage(undefined, { stayHidden: true, stayAwake: true });
+  let raw;
+  for (let i = 0; ; i++) { // just after a load or a resize there is no frame yet (UnknownVizError)
+    try { raw = await wc.capturePage(undefined, { stayHidden: true, stayAwake: true }); break; }
+    catch (e) { if (i >= 5 || wc.isDestroyed()) throw e; await new Promise(r => setTimeout(r, 150)); }
+  }
   const after = await scan(wc);
   if(JSON.stringify(before.masks)!==JSON.stringify(after.masks))throw Error('Fields moved · try again');
   if (wc.isDestroyed() || wc.getURL() !== url || before.width !== after.width || before.height !== after.height || raw.isEmpty()) throw Error('Page changed · select again');
