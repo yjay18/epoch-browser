@@ -42,7 +42,7 @@ function optionsFrom(commands, tweak) {
   return o;
 }
 
-/** A value the panel may store for key under these options: the value (normalised), or undefined when refused. null = the page's default. */
+/** A value the panel may store for key under these options: the value (normalised), or undefined when refused. null = Dot's default (speed 1.5, otherwise the page's default). */
 function check(key, value, o) {
   if (!PREF_KEYS.includes(key)) return undefined;
   if (value === null) return null;
@@ -148,7 +148,7 @@ async function apply(P, tabId, { quiet = false } = {}) {
       const v = check(k, st.prefs[k], o), cmd = v ? `/${k} ${v}` : null;
       if (cmd && cmds.includes(cmd)) await m.homeRun(tabId, cmd); // only an exact command the page itself listed
     }
-    const checked = Object.fromEntries(['speed', 'depth', 'dot', 'force', 'accent'].map(k => [k, check(k, st.prefs[k], o) ?? null]));
+    const checked = Object.fromEntries(['speed', 'depth', 'dot', 'force', 'accent'].map(k => [k, check(k, st.prefs[k] ?? (k === 'speed' ? 1.5 : null), o) ?? null]));
     const code = tweakSnippet(checked), wc = m.wcOf(tabId);
     if (code && wc) await wc.executeJavaScript(code);
     if (!quiet) tell(P, { prefs: { ...st.prefs }, current: await readCurrent(P, tabId) });
@@ -159,7 +159,7 @@ function tell(P, data) { const c = pc(P); if (c) { try { c.send('startpage:updat
 
 const pc = P => (ctx && P && typeof ctx.forProfile === 'function' ? ctx.forProfile(P) : ctx);
 
-/** startpage:set: check, save, apply to every home tab of P (a reset reloads them, so the page's own default shows). */
+/** startpage:set: check, save, apply to every home tab of P (a reset reloads them, then applies Dot's defaults). */
 async function set(P, key, value, { fromPlugin = false } = {}) {
   if (!PREF_KEYS.includes(key)) return fail('bad-input', 'unknown start-page setting');
   let o = options.get(P.id) || await readOptions(P);
@@ -235,28 +235,35 @@ if (require.main === module) {
       const A = pr.fallback(), B = (await pr.create({ name: 'B' })) && pr.list()[1];
       // fake tab managers: one home tab each; record what runs in the page
       const ran = { [A.id]: [], [B.id]: [] }, reloads = [];
+      const vm = require('node:vm');
       const scene = { time: 'auto', weather: 'clear', car: 'retro', pull: 'wave', speed: 1, depth: 1, dot: 1, force: false, accent: '#FF6A2B', extra: 'x' };
       const page = id => ({ executeJavaScript: async js => {
         if (js.includes('/* scene state */')) { ran[id].push('current'); return { ...scene }; }
-        ran[id].push(js.includes('getElementById(id); return e ?') ? 'read' : 'snippet'); return js.includes('return e ?') ? tweak : true; } });
+        if (js.includes('return e ?')) { ran[id].push('read'); return tweak; }
+        ran[id].push('snippet');
+        const speed = { value: '', dispatchEvent() { scene.speed = Number(this.value); } };
+        return vm.runInNewContext(js, { document: { getElementById: key => key === 'speed' ? speed : null }, Event: class {} }); } });
       const fake = P => ({ listAll: () => ({ spaces: { home: { tabs: [{ id: 1, isHome: true }, { id: 2, isHome: false }] } } }),
         homeState: async () => ({ commands }), wcOf: () => page(P.id), homeRun: async (_id, cmd) => ran[P.id].push(cmd), reload: id => reloads.push([P.id, id]) });
       require('./tabs').of = P => (P === A || P === B ? fake(P) : null);
       const h = {}, sent = [];
       register({ handle: (ch, fn, from) => { h[ch] = { fn, from }; },
         forProfile: P => ({ send: (ch, d) => sent.push([P.id, ch, d]), sendTo: (k, ch, d) => sent.push([P.id, k + ' ' + ch, d]) }) });
+      await apply(A, 1, { quiet: true });
       let r = await h['startpage:get'].fn({}, { profile: A });
       assert.ok(r.ok && r.showInBar === false && r.options.car.includes('van') && Object.values(r.prefs).every(v => v === null));
       // pass 4.6: what the scene shows now, checked against the options (an unknown value reads null, nothing extra)
-      assert.deepEqual(r.current, { time: 'auto', weather: null, car: 'retro', pull: 'wave', speed: 1, depth: 1, dot: 1, force: false, accent: '#ff6a2b' });
+      assert.deepEqual(r.current, { time: 'auto', weather: null, car: 'retro', pull: 'wave', speed: 1.5, depth: 1, dot: 1, force: false, accent: '#ff6a2b' });
       scene.car = 'van';
       assert.equal((await h['startpage:set'].fn({ key: 'car', value: 'bus' }, { profile: A })).error, 'bad-input');
       ran[A.id].length = 0;
       r = await h['startpage:set'].fn({ key: 'car', value: 'van' }, { profile: A });
       assert.ok(r.ok && r.prefs.car === 'van');
       assert.deepEqual(ran[A.id].filter(x => x.startsWith('/')), ['/car van'], 'only the exact page command');
-      r = await h['startpage:set'].fn({ key: 'speed', value: 1.5 }, { profile: A });
-      assert.ok(r.ok && ran[A.id].includes('snippet'));
+      r = await h['startpage:set'].fn({ key: 'speed', value: 1 }, { profile: A });
+      assert.ok(r.ok && ran[A.id].includes('snippet') && r.current.speed === 1, 'an explicit saved 1× wins');
+      await apply(A, 1, { quiet: true });
+      assert.equal(scene.speed, 1, 'a home load keeps the saved speed');
       assert.deepEqual(sent.filter(s => s[1] === 'startpage:update').map(s => s[0]), [A.id, A.id], 'to A\'s bar only');
       assert.equal(sent.filter(s => s[1] === 'startpage:update')[0][2].current.car, 'van', 'the panel hears what the scene shows');
       assert.ok(sent.some(s => s[1] === 'settings startpage:update'));
@@ -264,9 +271,13 @@ if (require.main === module) {
       assert.deepEqual(JSON.parse(fs.readFileSync(path.join(A.dir, FILE), 'utf8')).prefs.car, 'van');
       assert.equal((fs.statSync(path.join(A.dir, FILE)).mode & 0o777), 0o600);
       assert.equal((await h['startpage:get'].fn({}, { profile: B })).prefs.car, null);
-      // a reset reloads A's home tabs (the page shows its own default again)
+      // a reset reloads A's home tabs; onHomeReady reapplies Dot's defaults
       r = await h['startpage:set'].fn({ key: 'car', value: null }, { profile: A });
       assert.ok(r.ok && r.prefs.car === null); assert.deepEqual(reloads, [[A.id, 1]]);
+      await h['startpage:set'].fn({ key: 'speed', value: null }, { profile: A });
+      await apply(A, 1, { quiet: true });
+      assert.equal(scene.speed, 1.5, "resetting speed restores Dot's default");
+      assert.equal(of(A).state.prefs.speed, null, 'the default is not saved as an owner preference');
       // Show in bar: per profile, through command-sources, saved
       const sources = require('./command-sources');
       assert.equal(sources.showInBar(A, SOURCE_ID), false);

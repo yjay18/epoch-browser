@@ -72,7 +72,8 @@ contextBridge.exposeInMainWorld('dot', {
     go: input => call('nav:go', { input }),
     back: () => call('nav:back', {}),
     forward: () => call('nav:forward', {}),
-    reload: () => call('nav:reload', {})
+    reload: () => call('nav:reload', {}),
+    stop: () => call('nav:stop', {})
   },
   home: {
     command: text => call('home:command', { text }),
