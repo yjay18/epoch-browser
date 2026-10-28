@@ -114,6 +114,8 @@ module.exports = async function pass45(h) {
   check('it opens the start page panel (overlay)', !!await until(async () => await visible('#startPanel') && shellH() > 400 && await S(`document.querySelectorAll('#startBody .sp-row').length >= 9`)));
   esc();
   check('Esc closes it', !!await until(async () => !await visible('#startPanel') && shellH() === 93));
+  const unset = await S(`dot.startPage.get()`); // 44: opening the panel writes nothing; with no saved speed the scene runs at its fastest, 2×
+  check('opening the panel saves no speed and the scene runs at the 2× default', unset.ok && unset.prefs.speed === null && !!await until(async () => (await H('S.speed')) === 2), unset.prefs);
   r = await S(`dot.startPage.get()`);
   const opt = r.ok && r.options, car = opt && opt.car.find(c => c !== 'retro'), accent = opt && opt.accents[1];
   check('startpage:get reads the page\'s options', !!car && !!accent && opt.time.includes('night') && opt.speed && opt.speed.max > opt.speed.min, r);

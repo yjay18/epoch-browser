@@ -39,9 +39,23 @@ module.exports=async ({check,until,tabs,loaded,W,P0,mainExports})=>{
   check('dash Retina pixels are bounded after encoding',!!normalized&&nativeImage.createFromBuffer(Buffer.from(normalized.data,'base64')).getSize().width<=1280);
   if(image){const content=chat.toolContent(picture,'gpt-5-fixture-vision');check('dash picture is an image block beside the tool report',content[0].type==='text'&&content[1].type==='image'&&content[1].source.media_type===image.mime);}
   const ss=skills.session(P0,{goal:'lisbon'});Object.assign(ss.state,{ownerMessage:'lisbon',dashboardId:d.id,model:'fixture-text'});await ss.call('use_skill',{name:'dashboards'});
+  const before=JSON.stringify(s.get(d.id)),disk=()=>JSON.parse(require('node:fs').readFileSync(require('node:path').join(P0.dir,'dashboards.json'),'utf8')).dashboards.find(x=>x.id===d.id);
   const result=await ss.call('skill_call',{skill:'dashboards',action:'edit_dashboard',input:{id:d.id,revision:s.state.revision,patch:{widgetId:countdown.id,title:'Lisbon finish'}}});
   check('dash a plain follow-up edits and returns rendered state',result.report?.widgets.some(w=>w.id===countdown.id&&w.title==='Lisbon finish'),result);
-  s.undo();check('dash Undo restores chat title',s.find(countdown.id).widget.title==='Work ends');
+  // 44: the edit shows at once as a draft; nothing is saved, and the bar appears when the turn ends.
+  check('dash a chat edit is an unsaved draft with no bar mid-turn',!!result.draft&&!!s.draftOf(d.id)&&disk().widgets.find(w=>w.id===countdown.id).title==='Work ends'&&await B(`document.getElementById('draftBar').hidden`));
+  await ss.call('skill_call',{skill:'dashboards',action:'edit_dashboard',input:{id:d.id,revision:s.state.revision,patch:{style:{font:'dot',accent:'#6dff8b',radius:0}}}});
+  await ss.call('skill_call',{skill:'dashboards',action:'edit_dashboard',input:{id:d.id,revision:s.state.revision,patch:{widgetId:countdown.id,grid:{x:6,y:0,w:6}}}});
+  s.ready();
+  check('dash the turn end shows one Accept / Discard bar',!!await until(()=>B(`!document.getElementById('draftBar').hidden&&document.querySelectorAll('#draftBar button').length===2`)));
+  check('dash dot lettering renders through a dot mask, with no font fetch',!!await until(()=>B(`(()=>{const n=document.querySelector('.widget-card[data-font="dot"] .widget-time');if(!n)return false;const st=getComputedStyle(n);return /radial-gradient/.test(st.maskImage||st.webkitMaskImage)&&/Geist Mono/.test(st.fontFamily)&&getComputedStyle(n.closest('.widget-card')).borderRadius==='0px';})()`)));
+  check('dash placement keeps the asked column and span',!!await until(()=>B(`(()=>{const c=document.querySelector('[data-id="${countdown.id}"]');return c&&c.style.gridColumn.startsWith('7')&&c.style.gridColumn.includes('span 6');})()`)));
+  await B(`document.getElementById('discard').click();true`);
+  check('dash Discard restores the dashboard exactly',!!await until(()=>!s.draftOf(d.id))&&JSON.stringify(s.get(d.id))===before&&!!await until(()=>B(`document.getElementById('draftBar').hidden&&!document.querySelector('.widget-card[data-font]')`)));
+  await ss.call('skill_call',{skill:'dashboards',action:'edit_dashboard',input:{id:d.id,revision:s.state.revision,patch:{widgetId:countdown.id,title:'Lisbon finish'}}});s.ready();
+  await until(()=>B(`!document.getElementById('draftBar').hidden`));await B(`document.getElementById('accept').click();true`);
+  check('dash Accept saves the draft',!!await until(()=>!s.draftOf(d.id))&&disk().widgets.find(w=>w.id===countdown.id).title==='Lisbon finish');
+  s.undo();check('dash Undo after Accept restores the chat title',s.find(countdown.id).widget.title==='Work ends');
   // Resume reaches both windows even when the second one is current.
   const openedWindow=mainExports.newWindow(P0,m=>m.create({url:'about:blank'}));check('dash second window opens',openedWindow.ok,openedWindow);
   extraWindow=mainExports.windowsOf(P0).find(X=>X!==win);

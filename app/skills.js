@@ -138,18 +138,13 @@ function dashboardTurn(state){
 }
 const hasText=v=>typeof v==='string'?!!v:v&&typeof v==='object'?Object.values(v).some(hasText):false;
 const unresolvedZones=spec=>spec?.type==='clock'?require('./widget-kit').clockZones(spec.data||{}).unresolvedZones||[]:[];
-function widgetWords(w){
-  const d=w.data||{},details=w.type==='clock'?(d.zones?.join(', ')||'local time'):w.type==='time-until'?((d.from?d.from+' to ':'until ')+d.until):w.source?.kind==='owner'?(d.text||d.items?.map(x=>x.text).join(', ')):w.source?.kind==='dot'?w.source.data:'';
-  return w.type+' widget “'+(w.title||w.type)+'”'+(details?' · '+details:'');
-}
-async function approveDashboard(state,text,widgets=[]){
-  if(state.dashboardDeclined)throw Object.assign(new Error('Dashboard change refused'),{code:'refused'});
+// Chat changes apply at once as a draft the owner accepts or discards when the turn ends; nothing here asks or persists.
+// The draft records URLs the owner did not name (held until Accept) and whether page/tool data reached this turn.
+function dashboardDraft(state,widgets=[]){
   const urls=[...new Set(widgets.flatMap(w=>[...(w.recipe?.urls||[]),...(['feed','list','links'].includes(w.type)?(w.data?.items||[]).map(x=>x.url).filter(Boolean):[]),...(w.type==='image'&&w.data?.url?[w.data.url]:[])]))];
   const ownerUrls=new Set((state.ownerMessage?.match(/https?:\/\/[^\s<>"'`]+/g)||[]).map(u=>{try{return require('./widget-kit').url(u.replace(/[.,;)\]]+$/g,''));}catch{return '';}}));
-  if(!state.dashboardTainted&&!urls.some(u=>!ownerUrls.has(u)))return;
-  const answer=await state.prompt?.({kind:'action',origin:'Dashboard',text:text+(urls.length?' · Read '+urls.join(', '):'')+'?',choices:[{id:'yes',label:'Yes'},{id:'no',label:'No'}],safe:'no'},{signal:state.signal});
-  if(answer!=='yes'){state.dashboardDeclined=true;throw Object.assign(new Error('Dashboard change refused'),{code:'refused'});}
   if(state.signal?.aborted)throw Object.assign(new Error('stopped'),{code:'stopped'});
+  return {urls:urls.filter(u=>!ownerUrls.has(u)),tainted:state.dashboardTainted===true};
 }
 async function core(P, api, input, state) {
   const space = () => {
@@ -163,7 +158,7 @@ async function core(P, api, input, state) {
   if (api === 'commands.run') return require('./command-sources').run(P, input, state);
   if (api.startsWith('lab.')) return require('./lab').skill(P, api.slice(4), input, state);
   if (api === 'looks.context') return JSON.parse(require('./look-editor').context(P));
-  if (api === 'change_look') return require('./look-editor').tool(P, input);
+  if (api === 'change_look') { const r = require('./look-editor').tool(P, input); return state.dashboardId ? { ...r, ...await require('./dashboards').inspect(P, state.dashboardId, { model: state.model }) } : r; }
   if (api.startsWith('settings.')) {
     if (!['search', 'blocker.enabled', 'bookmarks.bar'].includes(input.key))
       S.bad('this setting needs the owner in Settings');
@@ -183,12 +178,7 @@ async function core(P, api, input, state) {
       if(input.patch.spec.source?.kind==='dot')input.patch.spec.source.space=space();
       D.checkOwnerContent(input.patch.spec,state.ownerContent||state.goal);
     }
-    const patch=input.patch,old=s.get(id).widgets.find(w=>w.id===patch.widgetId),changes=[];
-    if(patch.name!==undefined)changes.push('Rename dashboard to “'+patch.name+'”');
-    if(patch.background!==undefined)changes.push('Change background to '+(patch.background==='none'?'none':patch.background||'profile background'));
-    if(patch.widgetId){const target='“'+(old?.title||patch.widgetId)+'”';if(patch.remove)changes.push('Remove widget '+target);else{if(patch.spec)changes.push('Replace '+target+' with '+widgetWords(patch.spec));if(patch.title!==undefined)changes.push('Rename widget '+target+' to “'+patch.title+'”');if(patch.grid)changes.push('Move or resize widget '+target+' · '+Object.entries(patch.grid).map(([k,v])=>({x:'column',y:'row',w:'width',h:'height'}[k]||k)+' '+v).join(', '));}}
-    await approveDashboard(state,changes.join('; ')||'Change dashboard',[...(patch.spec?[patch.spec]:[])]);
-    const dashboard=s.edit(id,input.patch,input.revision);
+    const dashboard=s.edit(id,input.patch,input.revision,{draft:dashboardDraft(state,input.patch.spec?[input.patch.spec]:[])});
     const W=require('./profiles').windowOf(P);
     if(W?.dashboardId===dashboard.id)W.dashboardName=dashboard.slug;
     D.syncBackground(P);
@@ -217,12 +207,12 @@ async function core(P, api, input, state) {
     };
     if (api === 'create_widget') {
       const d=s.get(state.dashboardId);if(!d)S.bad('attach a dashboard with Change with chat first');
-      const spec=checked(input.spec);await approveDashboard(state,'Add '+widgetWords(spec)+' to “'+d.name+'”',[spec]);
-      const widget=s.add(d.id,spec);
+      const spec=checked(input.spec);
+      const widget=s.add(d.id,spec,{draft:dashboardDraft(state,[spec])});
       return { ...D.open(P, d.id), widget,...(unresolved.length?{unresolvedZones:unresolved}:{}),...await D.inspect(P,d.id,{model:state.model}) };
     }
-    const widgets=K.array(input.widgets,8).map(checked);await approveDashboard(state,'Create dashboard “'+input.name+'” with '+widgets.map(widgetWords).join(', '),widgets);
-    const d = s.create(input.name, widgets);
+    const widgets=K.array(input.widgets,8).map(checked);
+    const d = s.create(input.name, widgets, {draft:dashboardDraft(state,widgets)});
     return {...D.open(P,d.id),...(unresolved.length?{unresolvedZones:unresolved}:{}),...await D.inspect(P,d.id,{model:state.model})};
   }
   if (api === 'watch.list')
@@ -255,4 +245,4 @@ function register(c) {
   );
   c.handle('skills:approve', ({ id, apis }, { profile }) => approve(profile, id, apis), ['settings']);
 }
-module.exports = { approveDashboard,widgetWords,PAGE_TOOL, PAGE_INSTRUCTIONS, BUILTINS, builtin, TOOLS, CORE, catalog, session, approve, allowed, register };
+module.exports = { dashboardDraft,PAGE_TOOL, PAGE_INSTRUCTIONS, BUILTINS, builtin, TOOLS, CORE, catalog, session, approve, allowed, register };

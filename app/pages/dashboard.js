@@ -7,6 +7,14 @@ const message=t=>$('status').textContent=sentence(t||'');
 const call=async p=>{try{const r=await p;if(!r.ok)message(r.message||r.error);return r;}catch(e){message(e.message);return {ok:false};}};
 function button(text,fn,label){const b=el('button','btn',text);b.type='button';b.onclick=fn;if(label)b.setAttribute('aria-label',label);return b;}
 function place(card,w){Object.assign(card.style,{gridColumn:(w.grid.x+1)+' / span '+w.grid.w,gridRow:(w.grid.y+1)+' / span '+w.grid.h});}
+const draftOf=d=>state?.drafts?.find(x=>x.id===d?.id);
+// Looks arrive validated by widget-kit (words, hex colours, a bounded radius); each becomes a card-scoped token, never raw CSS.
+function look(card,st){
+ if(st.font)card.dataset.font=st.font;if(st.size)card.dataset.size=st.size;
+ for(const [k,token]of [['color','--fg'],['accent','--accent'],['background','--panel'],['border','--card-line']])if(st[k])card.style.setProperty(token,st[k]);
+ if(st.color)card.style.setProperty('--muted','color-mix(in srgb,'+st.color+' 62%,transparent)');
+ if(st.radius!==undefined)card.style.setProperty('--radius',st.radius+'px');
+}
 async function action(w,a,v){if(a==='open')return call(api.link(v));if(a==='refresh')await call(api.refresh(w.id));else if(a==='refind')await call(api.refind(w.id));else if(a==='pick')await call(api.pick(w.id));else await call(api.interact(w.id,a,v));await load();}
 function schedule(w,card){if(!w.recipe&&!w.computed&&!w.watch)return;const details=el('details','widget-editor'),sum=el('summary','',w.watch?'Schedule & alerts':'Schedule'),row=el('div','widget-controls'),select=el('select');select.setAttribute('aria-label',w.title+' schedule');const mins=w.watch?[5,15,30,60,120,360,720,1440]:[0,15,30,60,120,360,720,1440];const actual=w.watch?w.watch.interval:w.schedule;if(!mins.includes(actual))mins.push(actual);for(const n of mins){const o=el('option','',n===0?'Manual only':n<60?n+' minutes':n/60+' hours');o.value=n;select.append(o);}select.value=actual;select.onchange=async()=>{await call(api.configure(w.id,w.watch?{interval:Number(select.value)}:{schedule:Number(select.value)}));await load();};row.append(select);details.append(sum,row);
  if(w.recipe||w.computed){const cost=el('p','widget-meta','Estimating monthly cost…');row.append(cost);api.estimate(w.id).then(r=>{if(r.ok)cost.textContent='≈ '+window.spendWords.money(r.monthly)+' / month';});if(w.runtime?.status==='paused')row.append(button('Resume',async()=>{await call(api.configure(w.id,{resume:true}));await load();}));}
@@ -15,7 +23,12 @@ function schedule(w,card){if(!w.recipe&&!w.computed&&!w.watch)return;const detai
  if(w.watch.proposal){const proposal=el('div','proposal');proposal.append(el('p','','Proposed value · '+w.watch.proposal.value),button('Confirm',async()=>{await call(api.confirm(w.id,true));await load();}),button('Reject',async()=>{await call(api.confirm(w.id,false));await load();}));details.append(proposal);details.open=true;}}
  card.append(details);
 }
-function render(){const d=board;if(!d)return;$('dashName').textContent=d.name;$('dashSlug').textContent=d.slug;$('undo').disabled=!state.undo;$('empty').hidden=!!d.widgets.length;$('widgetGrid').replaceChildren(...d.widgets.map(w=>{const card=el('article','widget-card');card.dataset.id=w.id;card.dataset.type=w.type;place(card,w);const head=el('header','widget-heading');const title=w.title===w.type?K.LABELS[w.type]:w.title;head.append(el('h2','',title));if(title!==K.LABELS[w.type])head.append(el('span','widget-kind',w.computed?'Computed · '+K.LABELS[w.type]:w.recipe?(w.type==='ai'?'AI summary':'AI · '+K.LABELS[w.type]):K.LABELS[w.type]));card.append(head);try{card.append(K.render(w,document,(a,v)=>action(w,a,v)));if(api&&K.source(w))schedule(w,card);}catch{const body=el('div','widget-body'),content=el('p','widget-content','Widget unavailable');body.setAttribute('data-state','error');body.append(content);card.append(body);}return card;}));}
+function render(){const d=board;if(!d)return;$('dashName').textContent=d.name;$('dashSlug').textContent=d.slug;$('undo').disabled=!state.undo||!!state.drafts?.length;$('empty').hidden=!!d.widgets.length;
+ const draft=draftOf(d),held=new Set(draft?.urls||[]);$('draftBar').hidden=!draft?.ready;
+ if(draft?.ready){let hosts=[];try{hosts=[...new Set(draft.urls.map(u=>new URL(u).host))];}catch{}$('draftText').textContent='Chat changed this dashboard'+(hosts.length?' · Reads '+hosts.join(', ')+' after Accept':'');}
+ $('widgetGrid').replaceChildren(...d.widgets.map(w=>{const card=el('article','widget-card');card.dataset.id=w.id;card.dataset.type=w.type;place(card,w);look(card,{...d.style,...w.style});
+  // A draft's image from a URL the owner did not name loads only after Accept.
+  if(w.type==='image'&&held.has(w.data.url))w={...w,data:{url:'',alt:'Image loads after Accept'}};const head=el('header','widget-heading');const title=w.title===w.type?K.LABELS[w.type]:w.title;head.append(el('h2','',title));if(title!==K.LABELS[w.type])head.append(el('span','widget-kind',w.computed?'Computed · '+K.LABELS[w.type]:w.recipe?(w.type==='ai'?'AI summary':'AI · '+K.LABELS[w.type]):K.LABELS[w.type]));card.append(head);try{card.append(K.render(w,document,(a,v)=>action(w,a,v)));if(api&&K.source(w))schedule(w,card);}catch{const body=el('div','widget-body'),content=el('p','widget-content','Widget unavailable');body.setAttribute('data-state','error');body.append(content);card.append(body);}return card;}));}
 function applyState(r, id=r.id||board?.id){
  state=r;board=r.dashboards.find(d=>d.id===id)||r.dashboards[0];
  document.body.classList.toggle('has-background',!!r.backgroundId);
@@ -25,8 +38,10 @@ function applyState(r, id=r.id||board?.id){
 async function load(){if(loading){reload=true;return;}loading=true;try{const r=await call(api.current());if(!r.ok||r.revision<(state?.revision??-1))return;applyState(r);}finally{loading=false;if(reload){reload=false;load();}}}
 // Reports read the mounted cards, including placeholders and render errors, never saved widget data.
 function report(){
- const clean=s=>String(s||'').replace(/\s+/g,' ').trim();
- return {id:board?.id,revision:state?.revision,widgets:[...$('widgetGrid').querySelectorAll('.widget-card')].map(card=>{
+ const clean=s=>String(s||'').replace(/\s+/g,' ').trim(),ws=board?.widgets||[],gaps=[];
+ // Empty columns to the left of a card on its rows: the layout leaves no hole there unless chat put one.
+ for(const w of ws){let x=w.grid.x;while(x>0&&!ws.some(o=>o!==w&&o.grid.x<x&&o.grid.x+o.grid.w>=x&&o.grid.y<w.grid.y+w.grid.h&&o.grid.y+o.grid.h>w.grid.y))x--;if(x<w.grid.x)gaps.push('Columns '+x+'–'+(w.grid.x-1)+' empty left of “'+clean(w.title)+'”');}
+ return {id:board?.id,revision:state?.revision,...(gaps.length?{gaps}:{}),widgets:[...$('widgetGrid').querySelectorAll('.widget-card')].map(card=>{
   const body=card.querySelector('.widget-body'),content=body?.querySelector('.widget-content');
   const text=clean([content?.innerText??content?.textContent,body?.querySelector('.widget-refresh')?.textContent,...(content?.querySelectorAll('svg[aria-label],img')||[])].map(n=>typeof n==='string'?n:n?.getAttribute('aria-label')||n?.alt||(n?.tagName?.toLowerCase()==='img'?'Image':'')).join(' '));
   const img=content?.querySelector('img'),status=img?.complete&&img.naturalWidth===0?'error':img&&!img.complete?'empty':body?.getAttribute('data-state');
@@ -44,6 +59,7 @@ if(api){
  $('dashSwitcher').onchange=async()=>{await call(api.open($('dashSwitcher').value));await load();};
  $('changeChat').onclick=()=>board&&call(api.chat(board.id));
  $('undo').onclick=async()=>{const r=await call(api.undo());if(r.ok){applyState({...r,backgroundId:r.backgroundId??state.backgroundId},board.id);message('Undone');}};
+ for(const verb of ['accept','discard'])$(verb).onclick=async()=>{const r=await call(api[verb](board.id));if(r.ok){applyState({...r,backgroundId:r.backgroundId??state.backgroundId},board.id);message(verb==='accept'?'Changes kept':'Changes discarded');}};
  api.on('dashboards:update',()=>load());
  setInterval(()=>refreshClocks(['timer','countdown']),1000);const tick=()=>refreshClocks(['clock','time-until']);setTimeout(()=>{tick();setInterval(tick,60000);},60000-Date.now()%60000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshClocks();load();}});

@@ -3,16 +3,21 @@
   'use strict';
   const TYPES = ['stat','chart','table','list','feed','note','checklist','timer','countdown','time-until','clock','weather','links','image','watch','ai'];
   const LABELS = Object.fromEntries(TYPES.map(t => [t, t === 'ai' ? 'AI summary' : t === 'time-until' ? 'Time until' : t[0].toUpperCase() + t.slice(1)]));
-  const minHeight = w => w.type === 'watch' ? 5 : (w.recipe||w.computed) ? 4 : w.type === 'clock' ? Math.max(3, Math.ceil((w.data?.zones?.length || 1) * 50 / 68) + 1) : 3;
-  function layout(widgets, firstId) {
+  // Larger text (a widget's own size, else its dashboard's) needs taller cards, or the content would scroll out of sight.
+  const minHeight = (w, size = w.style?.size) => (w.type === 'watch' ? 5 : (w.recipe||w.computed) ? 4 : w.type === 'clock' ? Math.max(3, Math.ceil((w.data?.zones?.length || 1) * 50 / 68) + 1) : 3) + ({large:1,huge:2}[w.style?.size || size] || 0);
+  const overlap = (w, o, dy = 0) => w.grid.x < o.grid.x+o.grid.w && w.grid.x+w.grid.w > o.grid.x && w.grid.y+dy < o.grid.y+o.grid.h && w.grid.y+dy+w.grid.h > o.grid.y;
+  function layout(widgets, firstId, size) {
     const placed = [];
     for (const w of [...widgets].sort((a,b) => (firstId ? (a.id===firstId?-1:b.id===firstId?1:0) : 0) || a.grid.y-b.grid.y || a.grid.x-b.grid.x)) {
-      w.grid.h = Math.max(w.grid.h, minHeight(w));
-      while (placed.some(o => w.grid.x < o.grid.x+o.grid.w && w.grid.x+w.grid.w > o.grid.x && w.grid.y < o.grid.y+o.grid.h && w.grid.y+w.grid.h > o.grid.y)) {
+      w.grid.h = Math.max(w.grid.h, minHeight(w, size));
+      while (placed.some(o => overlap(w, o))) {
         if (++w.grid.y > 1000) bad('Dashboard grid is full');
       }
       placed.push(w);
     }
+    // Cards rise into empty rows above them, so a move or removal never leaves a blank band.
+    const settled = [];
+    for (const w of placed.sort((a,b) => a.grid.y-b.grid.y || a.grid.x-b.grid.x)) { while (w.grid.y > 0 && !settled.some(o => overlap(w, o, -1))) w.grid.y--; settled.push(w); }
     return widgets;
   }
   const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -94,9 +99,22 @@
     if (s.kind === 'owner' && ['note','checklist'].includes(w.type)) return {kind:'owner'};
     bad('connect a real source for this widget');
   }
+  // Looks are an allow-list of words, hex colours and small integers, applied as CSS custom properties, never raw CSS.
+  const FONTS = ['sans','mono','dot'], SIZES = ['small','normal','large','huge'];
+  const hex = v => typeof v === 'string' && /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v) ? v.toLowerCase() : bad('use a hex colour such as #ff6a2b');
+  const STYLE = { font: v => FONTS.includes(v) ? v : bad('font is one of ' + FONTS.join(', ')), color: hex, accent: hex, background: hex, border: hex,
+    radius: v => Number.isInteger(v) && v >= 0 && v <= 32 ? v : bad('radius is a whole number from 0 to 32'), size: v => SIZES.includes(v) ? v : bad('size is one of ' + SIZES.join(', ')) };
+  function style(s, base = {}) {
+    if (s === null || s === undefined) return {};
+    if (!plain(s)) bad('invalid style');
+    const out = { ...base };
+    for (const [k, v] of Object.entries(s)) { if (!Object.hasOwn(STYLE, k)) bad('unknown style ' + k); if (v === null) delete out[k]; else out[k] = STYLE[k](v); }
+    return out;
+  }
   function widget(w) {
     if (!plain(w)) bad('invalid widget');
     const out = { id: str(w.id, 80), type: str(w.type, 20), title: str(w.title || w.type, 120), grid: grid(w.grid), data: data(w.type, w.data || defaults(w.type)) };
+    const look = style(w.style); if (Object.keys(look).length) out.style = look;
     if (w.computed) { const c=w.computed;if(!plain(c)||!['stat','chart','table','list'].includes(w.type)||!['javascript','python','command'].includes(c.layer)||!/^[a-z][a-z0-9-]{0,47}$/.test(c.workspace)||typeof c.script!=='string'||!c.script||c.script.length>240||c.script.startsWith('/')||['.jobs','.home','.tmp'].includes(c.script.split('/')[0])||c.script.split('/').some(p=>!p||p==='..'||p==='.'||/[\\:\x00-\x1f]/.test(p))||!/^[a-f0-9]{64}$/.test(c.digest))bad('invalid computed widget');out.computed={workspace:c.workspace,script:c.script,layer:c.layer,digest:c.digest};out.schedule=interval(w.schedule??120);}
     if (w.recipe) { out.recipe = recipe(w.recipe); if (!out.recipe.urls.length) bad('a recipe needs a start URL'); out.schedule = interval(w.schedule ?? 120); out.space = str(w.space || 'home',80); }
     const backing = source(w); if (backing) out.source = backing;
@@ -163,7 +181,7 @@
     if(actions.children.length)box.append(actions);
     return box;
   }
-  const api={ TYPES,LABELS,localZone,clockZones,timeUntil,minHeight,layout,plain,bad,str,number,array,url,data,recipe,interval,grid,defaults,source,widget,estimate,render };
+  const api={ TYPES,LABELS,FONTS,SIZES,style,localZone,clockZones,timeUntil,minHeight,layout,plain,bad,str,number,array,url,data,recipe,interval,grid,defaults,source,widget,estimate,render };
   if(typeof module!=='undefined') module.exports=api; else root.DotWidgets=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
 
@@ -190,5 +208,16 @@ if(typeof module!=='undefined' && require.main === module){
  a.equal(K.timeUntil({until:'17:30',label:'Work ends'},now(18,0)).text,'Work ends · Passed');
  for(const until of ['24:00','9:00','12:60'])a.throws(()=>K.data('time-until',{until}),/HH:MM/);
  a.equal(K.widget({id:'until',type:'time-until',data:{until:'17:30'},source:{kind:'live',data:'time-until'}}).source.kind,'live');
- console.log('widget-kit self-check ok · local/city zones, time until and progress');
+ // Looks: allow-listed words, hex colours and bounded radii only; null clears one key.
+ a.deepEqual(K.style({font:'dot',color:'#FFF',accent:'#ff6a2b',background:'#09090aCC',border:'#333',radius:0,size:'large'}),{font:'dot',color:'#fff',accent:'#ff6a2b',background:'#09090acc',border:'#333',radius:0,size:'large'});
+ a.deepEqual(K.style({color:null,radius:4},{color:'#fff',font:'mono'}),{font:'mono',radius:4});
+ for(const bad of [{color:'red'},{color:'#fff;background:url(x)'},{background:'url(https://evil.test/x.png)'},{border:'1px solid red'},{font:'Comic Sans'},{font:"x'}*{"},{radius:33},{radius:2.5},{radius:'4px'},{size:'99px'},{position:'fixed'},{css:'*{}'},['#fff']])a.throws(()=>K.style(bad),/bad-input|style|colour|font|radius|size/,JSON.stringify(bad));
+ a.equal(K.widget({id:'s',type:'note',data:{text:'x'},source:{kind:'owner'},style:{font:'dot'}}).style.font,'dot');
+ a.throws(()=>K.widget({id:'s',type:'note',data:{text:'x'},source:{kind:'owner'},style:{color:'expression(alert(1))'}}),/hex colour/);
+ // Placement: cards rise into blank rows; an explicit column and span are kept.
+ const cards=[{id:'a',type:'note',grid:{x:0,y:0,w:6,h:3}},{id:'b',type:'note',grid:{x:6,y:9,w:6,h:3}},{id:'c',type:'note',grid:{x:2,y:20,w:4,h:3}}];
+ K.layout(cards);a.deepEqual(cards.map(c=>[c.grid.x,c.grid.y,c.grid.w]),[[0,0,6],[6,0,6],[2,3,4]]);
+ const big=[{id:'a',type:'note',grid:{x:0,y:0,w:6,h:3},style:{size:'huge'}},{id:'b',type:'note',grid:{x:6,y:0,w:6,h:3}}];K.layout(big,undefined,'large');a.deepEqual(big.map(c=>c.grid.h),[5,4],'larger text makes taller cards');
+ const moved=[{id:'a',type:'note',grid:{x:0,y:0,w:12,h:3}},{id:'b',type:'note',grid:{x:0,y:0,w:6,h:3}}];K.layout(moved,'b');a.deepEqual(moved.map(c=>c.grid.y),[3,0],'the moved card wins its row and the other packs right below');
+ console.log('widget-kit self-check ok · local/city zones, time until and progress, looks and placement');
 }
