@@ -250,11 +250,11 @@ async function locate(wc) {
   return null;
 }
 
-function popupOf(win, P) {
+function popupOf(win, P, prefs) {
   const had = popups.get(win);
   if (had && !had.view.webContents.isDestroyed()) return had;
   const { WebContentsView } = require('electron');
-  const view = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'shell', 'preload-fill.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  const view = new WebContentsView({ webPreferences: { ...prefs, preload: path.join(__dirname, 'shell', 'preload-fill.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
   const wc = view.webContents;
   view.setBackgroundColor('#00000000');
   wc.on('will-navigate', e => e.preventDefault());
@@ -280,7 +280,7 @@ function close(win) {
 }
 
 async function show(o) {
-  const p = popupOf(o.win, o.P);
+  const p = popupOf(o.win, o.P, o.prefs); // prefs: --shot's offscreen rendering, as the tabs'
   close(o.win);
   const view = o.tabs.viewOf(o.tabId);
   if (!view || o.wc.isDestroyed()) return;
@@ -364,7 +364,7 @@ async function pick(win, i) {
   return r && r.ok === true ? { ok: true, filled: Number(r.filled) || 0 } : { ok: false, error: 'moved' };
 }
 
-/** tabs' native input hook (main.js onInput) for a visible web tab of window w = { P, tabs, win }. */
+/** tabs' native input hook (main.js onInput) for a visible web tab of window w = { P, tabs, win, prefs? }. */
 function onInput(tabId, i, w) {
   if (!i || !w || !w.win) return;
   const open = popups.get(w.win) && popups.get(w.win).open;

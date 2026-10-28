@@ -1,6 +1,6 @@
 /* The owner's autofill list (ARCHITECTURE.md 42): rows of 44 px in a 6 px frame (= ROW_H and PAD in owner-fill.js). */
 .fill { position: fixed; inset: 0; margin: 0; padding: 6px; list-style: none; overflow-y: auto; scrollbar-width: none;
-        background: var(--menu); border: 1px solid var(--line-strong); border-radius: 10px; }
+        background: linear-gradient(var(--menu), var(--menu)), var(--bg); /* opaque: the page under it never shows through */ border: 1px solid var(--line-strong); border-radius: 10px; }
 .fill li { height: 44px; display: flex; flex-direction: column; justify-content: center; padding: 0 10px; border-radius: 7px; cursor: default; }
 .fill li:hover, .fill li[aria-selected="true"] { background: var(--hover); }
 .fill .t { font-size: 13px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

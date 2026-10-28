@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, seven pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS and two extension scenes (92 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension and two autofill scenes (94 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -33,6 +33,20 @@ v.srcObject=c.captureStream(25);v.play().catch(()=>{});</script>`,
   '/d1/spell': `<!doctype html><meta charset="utf-8"><title>Feedback</title><style>body{margin:0;background:#fff;color:#222;font:15px system-ui}main{max-width:620px;margin:48px auto;padding:0 28px}label{display:block;font-weight:600;margin-bottom:8px}textarea{width:100%;height:160px;font:16px/1.5 system-ui;padding:12px;border:1px solid #ccc;border-radius:8px}</style>
 <main><h1>Send feedback</h1><label for=t>Your message</label><textarea id=t spellcheck=true>Teh new split view is grate, and the PDF viewr works nicely.</textarea></main>`
 };
+// autofill (42): a checkout with a card section and a shipping address
+const FILL_PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Checkout</title>
+<style>body{margin:0;background:#f5f5f7;color:#1d1d1f;font:15px/1.5 -apple-system,system-ui,sans-serif}main{max-width:520px;margin:40px auto;padding:0 24px}
+h1{font-size:26px;margin:0 0 4px}p{color:#666;margin:0 0 20px}section{background:#fff;border-radius:12px;padding:4px 20px 20px;margin:0 0 18px;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+h2{font-size:15px;margin:16px 0 0}label{display:block;margin:12px 0 4px;font-size:13px;color:#555}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+input{font:inherit;width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid #ccc;border-radius:8px;background:#fff}input:focus{outline:2px solid #0a66d8;outline-offset:-1px}</style>
+<main><h1>Checkout</h1><p>A fixture page for the screenshot run. Nothing here is real.</p><form>
+<section><h2>Payment</h2><label for=n>Card number</label><input id=n name=ccnumber autocomplete=cc-number inputmode=numeric>
+<div class=row><div><label for=e>Expiry</label><input id=e name=ccexp autocomplete=cc-exp placeholder="MM / YY"></div><div><label for=c>CVC</label><input id=c name=cccsc autocomplete=cc-csc></div></div>
+<label for=h>Name on card</label><input id=h name=ccname autocomplete=cc-name></section>
+<section><h2>Shipping</h2><label for=f>Full name</label><input id=f name=name autocomplete="shipping name">
+<label for=a>Address</label><input id=a name=line1 autocomplete="shipping address-line1">
+<div class=row><div><label for=t>City</label><input id=t name=city autocomplete="shipping address-level2"></div><div><label for=z>Postcode</label><input id=z name=zip autocomplete="shipping postal-code"></div></div></section>
+</form></main>`;
 // the tab pass: the strip's pages (path -> title, favicon colour, favicon letters), each the reading page under its title
 const TAB_PAGES = { mail: ['Inbox', 'e06c75', 'M'], cal: ['Calendar', '5aa9e6', '31'], keepers: ['Lighthouse keepers of the north coast', '2f6f9f', 'L'],
   tides: ['Tide tables', '3a9d8f', 'T'], map: ['Harbour map', '7bc47f', 'H'], ferry: ['Ferry times', 'e6c35a', 'F'], knots: ['Knots and splices', 'c792ea', 'K'],
@@ -781,6 +795,40 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  /** Autofill scenes (42), first size only: the suggestion list under a checkout's card number (one saved card), then
+   *  under its address field (one saved address). Fixture entries in the throwaway profile's store, removed afterwards;
+   *  the list opens as for the owner: the field has focus and a real press and release lands inside it. */
+  async function passFill(p, web) {
+    const store = require('./wallet').of(profile), ownerFill = require('./owner-fill');
+    await store.ready;
+    const saved = [await store.saveCard({ number: '4242 4242 4242 4242', expMonth: 4, expYear: 2030, name: 'Ann Lee', nickname: 'Work' }),
+      await store.saveAddress({ label: 'Home', name: 'Ann Lee', street: ['1 High St', 'Flat 2'], city: 'Leeds', postcode: 'LS1 1AA', country: 'GB' })];
+    let V = null;
+    try {
+      V = tabs.create({ url: url + 'fill/checkout' });
+      await loaded(V, url + 'fill/checkout');
+      const vwc = tabs.wcOf(V);
+      await fit(vwc, tabs.viewOf(V).getBounds());
+      await vwc.executeJavaScript('document.fonts.ready.then(() => true)');
+      for (const [name, sel] of [['88-fill-card', '#n'], ['89-fill-address', '#a']]) {
+        const r = await vwc.executeJavaScript(`(e => { e.focus(); const b = e.getBoundingClientRect(); return { x: Math.round(b.left + 24), y: Math.round(b.top + b.height / 2) }; })(document.querySelector('${sel}'))`);
+        for (const type of ['mouseDown', 'mouseUp']) vwc.sendInputEvent({ type, ...r, button: 'left', clickCount: 1 });
+        await until('the autofill list', () => { const o = ownerFill._popup(win); return !!(o && o.open && o.view.getVisible()); }, 8000);
+        const pv = ownerFill._popup(win).view;
+        await until('its row', () => pv.webContents.executeJavaScript(`document.querySelectorAll('#list li').length === 1 && document.fonts.ready.then(() => true)`));
+        await fit(pv.webContents, pv.getBounds()); // an offscreen view keeps the size it first rendered at
+        await shoot(p + name, [pv]);
+        await unfit(pv.webContents).catch(() => {});
+        ownerFill.close(win);
+      }
+      await unfit(vwc).catch(() => {});
+    } finally {
+      for (const x of saved) await store.remove(x.id).catch(() => {});
+      if (V != null) { try { tabs.close(V); } catch {} }
+      tabs.activate(web);
+    }
+  }
+
   /** Pass-6 scenes (front screen first), first size only: the chat's live step line with the bar's working line, the
    * owner taking the wheel by using the tab (Paused · you're driving, Hand back in chat and bar), the Take over menu, a
    * background task with Watch and its ghost card's live thumbnail, the agent asking "Work in background tabs?", and the
@@ -1150,6 +1198,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
     if (req.url === '/d1/doc.pdf') { const pdf = D1_PDF(); res.writeHead(200, { 'content-type': 'application/pdf', 'content-length': pdf.length }); return res.end(pdf); } // pass D1
     if (req.url.startsWith('/d1/')) { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(D1_PAGES[req.url] || FIXTURE); }
+    if (req.url === '/fill/checkout') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(FILL_PAGE); } // autofill (42)
     if (req.url.startsWith('/tp/')) { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(TAB_PAGE(req.url.slice(4))); } // the tab pass
     if (req.url === '/report.pdf') { // a download for the prompt card scene; it is always cancelled
       res.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="report.pdf"', 'content-length': 2300000 });
@@ -1238,7 +1287,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); }
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web); }
       tabs.close(web);
     }
     return { scale, files };
