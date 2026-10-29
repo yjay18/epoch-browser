@@ -38,6 +38,7 @@ function install(electron = require('electron')) {
   const ses = session.fromPartition('dot-http'); // no "persist:": in memory only
   const nodeFetch = globalThis.fetch;
   globalThis.fetch = (input, init = {}) => {
+    if (!/^https?:/i.test(typeof input === 'string' ? input : input?.url || String(input))) return nodeFetch(input, init); // data:, blob: and file: stay local
     const opts = { ...init, credentials: 'omit' };
     return opts.redirect === 'manual' ? manual(net, ses, input, opts) : ses.fetch(input, opts);
   };
@@ -59,7 +60,9 @@ if (require.main === module) {
   assert.equal(nodeFetch, realFetch);
   globalThis.fetch('https://api.example/', { method: 'POST', redirect: 'error' }).then(r => {
     assert.equal(r, 'net'); assert.equal(calls[0][0], 'dot-http'); assert.equal(calls[0][2].credentials, 'omit'); assert.equal(calls[0][2].redirect, 'error');
+    return globalThis.fetch('data:text/plain,hi').then(r => r.text()).then(t => { assert.equal(t, 'hi', 'data: URLs stay on Node'); assert.equal(calls.length, 1); });
+  }).then(() => {
     globalThis.fetch = realFetch;
-    console.log('http.js self-check ok · session fetch, no cookies, manual redirects via net.request');
+    console.log('http.js self-check ok · session fetch, no cookies, manual redirects via net.request, data: stays local');
   });
 }
