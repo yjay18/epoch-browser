@@ -49,6 +49,7 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-dashboard-chat-'));
  await a.rejects(()=>call('inspect',{id:'work'}),/inspect the attached dashboard only/);
  ss.state.ownerMessage=ss.state.goal='how long until my work day ends';
  const open=D.open;D.open=(_P,id)=>({ok:true,dashboard:s.get(id)});
+ await a.rejects(()=>call('create_widget',{spec:{type:'clock',zones:['Asia/Tokyo'],source:{kind:'live',data:'clock'}}}),/unknown widget spec field zones · put the widget's own fields under data/,'a field beside type is refused, not dropped into a default local clock');
  const added=await call('create_widget',{spec:{type:'time-until',data:{until:'17:30',from:'09:00'},source:{kind:'live',data:'time-until'}}});
  D.open=open;
  a.equal(added.widget.type,'time-until');a.ok(added.report);a.ok(s.draftOf(d.id),'a chat-added widget is a draft too');s.accept(d.id);

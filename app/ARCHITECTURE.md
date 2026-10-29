@@ -6503,8 +6503,11 @@ Fixes from the live run:
   blip); a 60-second silence is still final. `oneShot` unwraps a fenced JSON answer (Haiku fences Teach drafts).
 - `agent.js` click targets: a control wins over a `<label>` with the same name (label "Search" beside a "Search"
   button clicked the label, so a routine's search never submitted).
-- `skill-format.js`: an undeclared/missing skill input error names the expected fields, so a model that guessed
-  `{target}` corrects itself.
+- `skill-format.js`: an undeclared/missing skill input error names the expected fields, and a type error names the
+  field and its type, so a model that guessed `{target}` corrects itself.
+- `skills.js`: a widget spec with fields beside `type` (`{type:'clock',zones:[…]}`, Haiku's habit) is refused with the
+  `data` shape instead of silently becoming a default (a local clock). CORE tells the model to fix a failed tool call
+  in the same turn; Haiku had ended a turn with "I'll retry".
 - `chat-store.js`: tool errors keep up to `TOOL_ERROR_MAX` (6000) characters, enough for read_page's 20-tab list;
   300 cut it mid-list. `skills.PAGE_TOOL` now says it reads page contents only and points tab questions to list_tabs
   (both models had answered "which tabs are open" from read_page's unknown-tab error).
