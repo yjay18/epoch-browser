@@ -32,10 +32,14 @@ function manual(net, ses, input, init) {
   });
 }
 
+let installed = null;
+/** Drop every pooled connection, so the next request opens a fresh one (a retry after a silent, dead socket). */
+const fresh = async () => { try { await installed?.closeAllConnections?.(); } catch { /* the retry still goes out */ } };
+
 /** Replace globalThis.fetch in the main process. @returns {{ ses, nodeFetch }} */
 function install(electron = require('electron')) {
   const { session, net } = electron;
-  const ses = session.fromPartition('dot-http'); // no "persist:": in memory only
+  const ses = installed = session.fromPartition('dot-http'); // no "persist:": in memory only
   const nodeFetch = globalThis.fetch;
   globalThis.fetch = (input, init = {}) => {
     if (!/^https?:/i.test(typeof input === 'string' ? input : input?.url || String(input))) return nodeFetch(input, init); // data:, blob: and file: stay local
@@ -45,7 +49,7 @@ function install(electron = require('electron')) {
   return { ses, nodeFetch };
 }
 
-module.exports = { install, flatHeaders, headerPairs };
+module.exports = { install, fresh, flatHeaders, headerPairs };
 
 if (require.main === module) {
   const assert = require('node:assert/strict');

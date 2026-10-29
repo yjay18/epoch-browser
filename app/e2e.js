@@ -891,6 +891,7 @@ async function main() {
       mainExports, card, answerCard, shellH, win, F, pdir, P0 });
   } catch (e) { check('pass 4 checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eContext.js')({ S, check, until, tabs, loaded, P0, mainExports }); } catch (e) { check('page context checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2eWait.js')({ S, check, until, loaded, P0, mainExports }); } catch (e) { check('chat wait and view_page checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eD.js')({ S, check, until, loaded, P0, mainExports }); } catch (e) { check('Phase D checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eE.js')({ S, check, until, loaded, P0, mainExports, invoke }); } catch (e) { check('Phase E checks ran to the end', false, e.stack); }
   // ======================= pass 4.5 (ARCHITECTURE.md 17.14): bar, start page, takeover, profiles =======================
