@@ -8,7 +8,7 @@ class Element {
  append(...xs){this.children.push(...xs);} replaceChildren(...xs){this.children=xs;this.text='';}
  setAttribute(k,v){this.attrs[k]=String(v);} set textContent(v){this.text=String(v);this.children=[];} get textContent(){return (this.text||'')+this.children.map(x=>typeof x==='string'?x:x.textContent).join('');}
  getAttribute(k){return this.attrs[k]??null;}
- querySelectorAll(selector){const matches=n=>selector==='svg[aria-label],img'?n.tagName==='svg'&&n.attrs['aria-label']!==undefined||n.tagName==='img':['h2','img'].includes(selector)?n.tagName===selector:selector.startsWith('.')?n.className?.split(' ').includes(selector.slice(1)):false;return this.children.filter(n=>typeof n==='object').flatMap(n=>[...(matches(n)?[n]:[]),...n.querySelectorAll(selector)]);}
+ querySelectorAll(selector){const matches=n=>selector==='svg[aria-label],img'?n.tagName==='svg'&&n.attrs['aria-label']!==undefined||n.tagName==='img':['h2','img','textarea'].includes(selector)?n.tagName===selector:selector.startsWith('.')?n.className?.split(' ').includes(selector.slice(1)):false;return this.children.filter(n=>typeof n==='object').flatMap(n=>[...(matches(n)?[n]:[]),...n.querySelectorAll(selector)]);}
  querySelector(selector){return this.querySelectorAll(selector)[0]||null;} addEventListener(){} checkValidity(){return true;}
 }
 const walk=n=>[n,...n.children.flatMap(c=>typeof c==='object'?walk(c):[])];
@@ -27,6 +27,14 @@ const flush=()=>new Promise(setImmediate);
  await nodes.get('changeChat').onclick();assert.equal(attached,'desk','chat opens with this dashboard attached');
  assert.equal(timeouts[0].ms,49766,'clock tick starts at the next minute boundary');timeouts[0].fn();assert.ok(intervals.some(t=>t.ms===60000));
  for(const text of ['Weather unavailable','Weather is off','Coffee Bay · 20°C · clear','Offaly · 12°C · cloudy'])assert.equal(K.render({type:'weather',data:{text},source:{kind:'live',data:'weather'}},document).getAttribute('data-state'),text.startsWith('Weather ')?'error':'showing');
+ // Refreshes keep an add field's focus and the next item being typed, even when an IPC update is already in flight.
+ const todoSnapshot={...structuredClone(baseline),dashboards:[{...baseline.dashboards[0],widgets:[{id:'todo',type:'checklist',title:'To-do',source:{kind:'owner'},data:{items:[]},grid:{x:0,y:0,w:6,h:3}}]}]};
+ await context.window.inspectDashboard(todoSnapshot,'desk');const todoCard=nodes.get('widgetGrid').children[0],addField=walk(todoCard).find(n=>n.className?.includes('widget-add'));
+ addField.value='Next task in progress';addField.selectionStart=4;addField.selectionEnd=9;addField.matches=s=>s==='.widget-add';addField.closest=()=>todoCard;document.activeElement=addField;
+ document.querySelector=()=>walk(nodes.get('widgetGrid')).find(n=>n.className?.includes('widget-add'));
+ Element.prototype.focus=function(){document.activeElement=this;};Element.prototype.setSelectionRange=function(start,end){this.selectionStart=start;this.selectionEnd=end;};
+ await context.window.inspectDashboard({...todoSnapshot,dashboards:[{...todoSnapshot.dashboards[0],widgets:[{...todoSnapshot.dashboards[0].widgets[0],data:{items:[{text:'Just added',done:false}]}}]}]},'desk');
+ assert.notEqual(document.activeElement,addField);assert.equal(document.activeElement.value,'Next task in progress');assert.equal(document.activeElement.selectionStart,4);assert.equal(document.activeElement.selectionEnd,9);assert.ok(nodes.get('widgetGrid').textContent.includes('Just added'));document.activeElement=null;
  const legacy={id:'legacy',type:'stat',title:'Old count',grid:{x:0,y:0,w:4,h:3},data:{value:987654,label:'Fake'}};
  saved={...saved,revision:2,undo:1,dashboards:[{...saved.dashboards[0],name:'Renamed',widgets:[legacy]}]};events['dashboards:update']();await flush();
  assert.equal(nodes.get('dashName').textContent,'Renamed');

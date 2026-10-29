@@ -15,7 +15,7 @@ function look(card,st){
  if(st.color)card.style.setProperty('--muted','color-mix(in srgb,'+st.color+' 62%,transparent)');
  if(st.radius!==undefined)card.style.setProperty('--radius',st.radius+'px');
 }
-async function action(w,a,v){if(a==='open')return call(api.link(v));if(a==='refresh')await call(api.refresh(w.id));else if(a==='refind')await call(api.refind(w.id));else if(a==='pick')await call(api.pick(w.id));else await call(api.interact(w.id,a,v));await load();}
+async function action(w,a,v){if(a==='open')return call(api.link(v));if(a==='refresh')await call(api.refresh(w.id));else if(a==='refind')await call(api.refind(w.id));else if(a==='pick')await call(api.pick(w.id));else await call(api.interact(w.id,a,v));await load();if(a==='add')document.querySelector('[data-id="'+w.id+'"] .widget-add')?.focus();}
 function schedule(w,card){if(!w.recipe&&!w.computed&&!w.watch)return;const details=el('details','widget-editor'),sum=el('summary','',w.watch?'Schedule & alerts':'Schedule'),row=el('div','widget-controls'),select=el('select');select.setAttribute('aria-label',w.title+' schedule');const mins=w.watch?[5,15,30,60,120,360,720,1440]:[0,15,30,60,120,360,720,1440];const actual=w.watch?w.watch.interval:w.schedule;if(!mins.includes(actual))mins.push(actual);for(const n of mins){const o=el('option','',n===0?'Manual only':n<60?n+' minutes':n/60+' hours');o.value=n;select.append(o);}select.value=actual;select.onchange=async()=>{await call(api.configure(w.id,w.watch?{interval:Number(select.value)}:{schedule:Number(select.value)}));await load();};row.append(select);details.append(sum,row);
  if(w.recipe||w.computed){const cost=el('p','widget-meta','Estimating monthly cost…');row.append(cost);api.estimate(w.id).then(r=>{if(r.ok)cost.textContent='≈ '+window.spendWords.money(r.monthly)+' / month';});if(w.runtime?.status==='paused')row.append(button('Resume',async()=>{await call(api.configure(w.id,{resume:true}));await load();}));}
  if(w.watch){if(w.runtime?.status==='paused')details.append(button('Resume',async()=>{await call(api.configure(w.id,{resume:true}));await load();}));const auto=el('input');auto.type='checkbox';auto.checked=w.watch.autoRefind;auto.onchange=()=>call(api.configure(w.id,{autoRefind:auto.checked}));const label=el('label','widget-check');label.append(auto,'Auto re-find with AI');details.append(label);const cost=el('p','widget-meta');api.estimate(w.id).then(r=>{if(r.ok)cost.textContent='Re-find estimate '+window.spendWords.money(r.refind)+' per attempt';});details.append(cost);
@@ -30,11 +30,13 @@ function render(){const d=board;if(!d)return;$('dashName').textContent=d.name;$(
   // A draft's image from a URL the owner did not name loads only after Accept.
   if(w.type==='image'&&held.has(w.data.url))w={...w,data:{url:'',alt:'Image loads after Accept'}};const head=el('header','widget-heading');const title=w.title===w.type?K.LABELS[w.type]:w.title;head.append(el('h2','',title));if(title!==K.LABELS[w.type])head.append(el('span','widget-kind',w.computed?'Computed · '+K.LABELS[w.type]:w.recipe?(w.type==='ai'?'AI summary':'AI · '+K.LABELS[w.type]):K.LABELS[w.type]));card.append(head);try{card.append(K.render(w,document,(a,v)=>action(w,a,v)));if(api&&K.source(w))schedule(w,card);}catch{const body=el('div','widget-body'),content=el('p','widget-content','Widget unavailable');body.setAttribute('data-state','error');body.append(content);card.append(body);}return card;}));}
 function applyState(r, id=r.id||board?.id){
+ const active=document.activeElement,add=active?.matches?.('.widget-add')?{id:active.closest('.widget-card').dataset.id,text:active.value,start:active.selectionStart,end:active.selectionEnd}:null;
  state=r;board=r.dashboards.find(d=>d.id===id)||r.dashboards[0];
  document.body.classList.toggle('has-background',!!r.backgroundId);
  render();
+ if(add){const input=document.querySelector('[data-id="'+add.id+'"] .widget-add');if(input){input.value=add.text;input.focus();input.setSelectionRange(add.start,add.end);}}
 }
-async function load(){if(loading){reload=true;return;}loading=true;try{const r=await call(api.current());if(!r.ok||r.revision<(state?.revision??-1))return;applyState(r);}finally{loading=false;if(reload){reload=false;load();}}}
+async function load(){if(loading){reload=true;return;}loading=true;try{const r=await call(api.current());if(document.activeElement?.matches?.('.widget-input:not(.widget-add),.widget-note'))return;if(!r.ok||r.revision<(state?.revision??-1))return;applyState(r);}finally{loading=false;if(reload){reload=false;load();}}}
 // Reports read the mounted cards, including placeholders and render errors, never saved widget data.
 function report(){
  const clean=s=>String(s||'').replace(/\s+/g,' ').trim(),ws=board?.widgets||[],gaps=[];
@@ -42,7 +44,7 @@ function report(){
  for(const w of ws){let x=w.grid.x;while(x>0&&!ws.some(o=>o!==w&&o.grid.x<x&&o.grid.x+o.grid.w>=x&&o.grid.y<w.grid.y+w.grid.h&&o.grid.y+o.grid.h>w.grid.y))x--;if(x<w.grid.x)gaps.push('Columns '+x+'–'+(w.grid.x-1)+' empty left of “'+clean(w.title)+'”');}
  return {id:board?.id,revision:state?.revision,...(gaps.length?{gaps}:{}),widgets:[...$('widgetGrid').querySelectorAll('.widget-card')].map(card=>{
   const body=card.querySelector('.widget-body'),content=body?.querySelector('.widget-content');
-  const text=clean([content?.innerText??content?.textContent,body?.querySelector('.widget-refresh')?.textContent,...(content?.querySelectorAll('svg[aria-label],img')||[])].map(n=>typeof n==='string'?n:n?.getAttribute('aria-label')||n?.alt||(n?.tagName?.toLowerCase()==='img'?'Image':'')).join(' '));
+  const text=clean([content?.innerText??content?.textContent,body?.querySelector('.widget-refresh')?.textContent,...[...(content?.querySelectorAll('textarea')||[])].map(n=>n.value),...(content?.querySelectorAll('svg[aria-label],img')||[])].map(n=>typeof n==='string'?n:n?.getAttribute('aria-label')||n?.alt||(n?.tagName?.toLowerCase()==='img'?'Image':'')).join(' '));
   const img=content?.querySelector('img'),status=img?.complete&&img.naturalWidth===0?'error':img&&!img.complete?'empty':body?.getAttribute('data-state');
   return {id:card.dataset.id,kind:card.dataset.type,title:clean(card.querySelector('h2')?.textContent),state:status==='error'||status==='no source'?status:!text||status==='empty'?'empty':'showing',text:text.slice(0,200)};
  })};
@@ -59,6 +61,7 @@ if(api){
  for(const verb of ['accept','discard'])$(verb).onclick=async()=>{const r=await call(api[verb](board.id));if(r.ok){applyState({...r,backgroundId:r.backgroundId??state.backgroundId},board.id);message(verb==='accept'?'Changes kept':'Changes discarded');}};
  api.on('dashboards:update',()=>load());
  setInterval(()=>refreshClocks(['timer','countdown']),1000);const tick=()=>refreshClocks(['clock','time-until']);setTimeout(()=>{tick();setInterval(tick,60000);},60000-Date.now()%60000);
+ document.addEventListener('focusout',e=>{if(e.target.matches?.('.widget-input,.widget-note'))setTimeout(load,0);});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshClocks();load();}});
  window.addEventListener('focus',()=>{refreshClocks();load();});
  setInterval(load,30000);load();

@@ -461,6 +461,21 @@
     <div class="body">
       <div id="widgetDefaults" class="widget-defaults"></div>
       <p id="widgetStatus" class="note" role="status"></p>
+      <h3>Widget types</h3>
+      <ul id="widgetTypes" class="rows" aria-label="Saved widget types"></ul>
+      <details class="widget-type-editor"><summary>New widget type</summary>
+        <form id="widgetTypeForm">
+          <label>Name<input id="widgetTypeName" class="field" required maxlength="80"></label>
+          <label>Input fields<textarea id="widgetTypeSchema" class="field" rows="3" spellcheck="false">{"value":{"type":"number","default":0}}</textarea></label>
+          <label>Render as<select id="widgetTypeRender" class="field"><option>stat</option><option>chart</option><option>table</option><option>list</option></select></label>
+          <label>Look<select id="widgetTypeFont" class="field"><option>sans</option><option>mono</option><option>dot</option></select></label>
+          <label>Layer<select id="widgetTypeLayer" class="field"><option value="javascript">JavaScript</option><option value="python">Python</option></select></label>
+          <label>Render script<textarea id="widgetTypeCode" class="field" rows="5" spellcheck="false">return {value: input.value, label: "Total"};</textarea></label>
+          <label>Refresh minutes<input id="widgetTypeSchedule" class="field" type="number" min="0" max="1440" value="0"></label>
+          <button class="btn" type="submit">Save type</button>
+        </form>
+      </details>
+      <h3>Watches and AI widgets</h3>
       <ul id="scheduledWidgets" class="rows" aria-label="Watches and AI widgets"></ul>
     </div>
   </div></section>

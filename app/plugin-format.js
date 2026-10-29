@@ -100,7 +100,7 @@ function setting(s, v) {
   return v;
 }
 function manifest(m) {
-  keys(m, ['id', 'name', 'version', 'author', 'description', 'provides', 'entries', 'assets', 'settings', 'commands', 'capabilities'], 'manifest');
+  keys(m, ['id', 'name', 'version', 'author', 'description', 'provides', 'entries', 'assets', 'settings', 'commands', 'capabilities', 'widgetTypes'], 'manifest');
   if (!ID.test(m.id)) error('id must be a lower-case slug');
   for (const [k, max] of [['name', 80], ['author', 120], ['description', 400]]) text(m[k], max, k);
   if (!/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(m.version)) error('version must be semver');
@@ -119,6 +119,7 @@ function manifest(m) {
     if (!Array.isArray(m.commands) || m.commands.length > 40) error('invalid commands');
     for (const c of m.commands) { keys(c, ['command', 'description', 'setting', 'value'], 'command'); if (!/^\/[a-z][a-z0-9-]*(?: [a-z0-9-]+)*$/.test(c.command) || c.command.length > 100) error('invalid command'); text(c.description, 120, 'command description'); if (!Object.hasOwn(m.settings, c.setting)) error('command must set a declared setting'); setting(m.settings[c.setting], c.value); }
   }
+  if(m.widgetTypes!==undefined){if(!Array.isArray(m.widgetTypes)||m.widgetTypes.length>20)error('invalid widget types');const ids=new Set();for(const t of m.widgetTypes){require('./widget-types').definition(t);if(ids.has(t.id))error('duplicate widget type');ids.add(t.id);}}
   return JSON.parse(JSON.stringify(m));
 }
 function files(m) { return [...new Set([...m.provides.flatMap(k => k === 'skill' ? [m.entries.skill.instructions] : k === 'skin' ? Object.values(m.entries.skin) : [m.entries[k]]), ...m.assets])]; }

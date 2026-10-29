@@ -13,7 +13,7 @@
       "actions": [
         {
           "name": "list",
-          "description": "List dashboards.",
+          "description": "List dashboards, current widgets and saved reusable widget types.",
           "api": "dashboards.list",
           "input_schema": {
             "type": "object",
@@ -147,7 +147,7 @@
         },
         {
           "name": "create_widget",
-          "description": "Add a widget with a real declared source; it may carry a style. Applies at once as a draft. Ask which source if none is known.",
+          "description": "Add a built-in widget or a saved type instance {template,inputs}. Owner notes/checklists may start empty; to-dos have an inline + Add item field. Applies as a draft.",
           "api": "create_widget",
           "input_schema": {
             "type": "object",
@@ -230,6 +230,21 @@
             ],
             "additionalProperties": false
           }
+        },
+        {
+          "name": "create_widget_type",
+          "description": "Save a reusable widget type after Lab Yes. Instances use template and inputs.",
+          "api": "widget-types.create",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "type": {}
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false
+          }
         }
       ],
       "apis": [
@@ -238,7 +253,8 @@
         "dashboards.create",
         "lab.widget",
         "dashboards.edit",
-        "dashboards.inspect"
+        "dashboards.inspect",
+        "widget-types.create"
       ]
     }
   },

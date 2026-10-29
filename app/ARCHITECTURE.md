@@ -6566,3 +6566,61 @@ Fixes from the live run:
   no longer demands a hand-set price; other unpriced paid models are still refused.
 - `usage.js`: Teach's draft call (`feature: 'teach'`) was silently dropped from the ledger and caps; Settings labels
   every feature. Settings' "Saved by caching" uses the shared money words.
+
+## 60. Editable checklists and notes, saved widget types, the dashboard offer
+
+This overrides sections 29, 35–36 and 44 where they differ. An owner-backed checklist may start with `items:[]`
+(or omitted items). It renders an inline **+ Add item** field; Enter adds a trimmed item. Check/uncheck, double-click
+text editing, hover/focus delete and drag reorder all use `widget:interact`, restricted to the trusted dashboard
+renderer and its profile. Rows also support Alt + Up/Down to reorder. Owner notes render a textarea; recipe notes
+retain their data-only markdown renderer. Input events save text immediately, including before blur. Inputs retain
+sans/mono/dot looks, bounded lengths, text-only values and focus during asynchronous updates. Chat may create empty
+notes/checklists without inventing initial content; supplied non-empty content still needs the owner's own words.
+
+Direct owner interactions are not chat drafts and add no chat acceptance card. During a pending draft, direct edits
+also update its saved base, so Discard and quitting preserve those edits while dropping the chat's changes. Checklist
+actions merge only the directly touched rows; unrelated draft rows stay drafts. Matching uses text and occurrence for
+legacy items without ids; an explicitly edited new draft row is adopted as owner content. Editing a
+new draft-only owner widget retains just that validated owner widget in the base; a new draft dashboard retains a
+minimal dashboard with no background. No recipe, URL load, Lab permission, or draft look is accepted by typing.
+Other chat mutations, and all their taint/URL tracking, remain governed by section 44. Undo keeps its existing
+whole-dashboard semantics; direct typing does not create an Undo version per keystroke.
+
+`widget-types.js` owns per-profile `widget-types.json`: saved templates and content-bound Lab approvals. A type has
+`{id,name,schema,render,style,layer,code,schedule}`. Schema has at most 24 named fields, each `{type,default?}`; field
+types are string (4000 chars), finite number, boolean and credential-free HTTP(S) URL. Unknown/missing fields and
+wrong defaults are rejected. Render is stat/chart/table/list, layer is JavaScript/Python, style uses `K.style` and
+schedule is manual (0) or 15–1440 minutes. Scripts receive validated `input` and return kit data. Settings › Widgets
+has a type form, saved-type list and Delete. Dashboard chat's skill load/list return saved types; create_widget_type
+saves a type, and create_widget accepts `{template:id,inputs,...title/style/grid}`. Instances keep a template
+reference and their own input values; edit_dashboard can change a saved instance's inputs. The legacy widget generator
+also knows saved types. Templates are reusable kit renderers, not arbitrary HTML/CSS or renderer-side scripts.
+
+Trust model: saving owner code always requires Lab Yes, even if Lab is already enabled. Plugin manifests may carry
+optional `widgetTypes`, validated with the same grammar and unique ids (at most 20). Enabled, accepted plugin types
+appear with plugin-qualified ids and need profile-specific Lab Yes on first use; deleting one hides it in that profile.
+Approval binds the entire type definition. Code is copied to a profile Lab workspace and its digest is checked on
+refresh; changed/deleted/unapproved definitions stop refresh and retain the last good value. Instance refresh adds
+JSON-encoded inputs to the approved script and uses the existing Lab sandbox, with no local-network grant or raw
+renderer execution. New instances from chat are drafts, so neither Refresh nor schedules execute code/read URLs before
+Accept. URL inputs join draft URL tracking. Saving a type does not execute it. Incognito lists no types and refuses
+creation/instantiation without writing files; other profiles cannot read these templates or approvals.
+
+The dashboard offer is decided by `dashboards.findings/offer` from the final reply and this turn's tool outcomes,
+not keywords such as “list” in the owner's request. It requires 3+ list items, a table with 3+ data rows, 2+ monetary/
+percentage figures or labelled numeric metrics, or 3+ schedule entries. Refusals, follow-up questions, errors/failed tools, dashboard attachments
+and any list_tabs call suppress it. A no-tool reply with no structured data never qualifies. Chat passes its final
+turn text, attachment and actual tool blocks; the agent decides before discarding its tool history. The owner still
+chooses Yes before generating a dashboard. Known limit: this is a conservative text-structure heuristic, not semantic
+classification; borderline or unusual formatting may receive no offer. Type fields are flat scalars, types render
+through the four existing computed kit kinds, and type editing uses delete/recreate. Deleting a type leaves instances'
+last values visible and stops updates. Native drag/focus, Lab execution and visual fidelity need the integrator's run.
+
+Checks: `test/widgets60.js` (wired into npm run check) covers empty creation, actual render handlers, every edit,
+bounded input, reload/profile isolation, direct edits during drafts, schema rejection, type persistence, Lab No/Yes,
+no execution before Accept, changed-code/deleted-type stops, plugin validation, incognito, Settings form/delete, and
+every offer exclusion. Existing dashboard/pass5b fixtures now use textarea values and structured findings.
+`test/e2eWidgets.js` is registered from e2e.js for hidden native UI/IPC, editing/reload/looks, Settings Lab approval,
+profile isolation, chat type instances, sandbox execution after Accept and deletion. shot.js adds empty to-do, filled
+to-do mid-edit and Settings with a saved type scenes; expected total is **141 PNGs**. Electron/e2e/screenshots are
+not runnable in this worktree and must be executed by the integrator. No dependencies were added.

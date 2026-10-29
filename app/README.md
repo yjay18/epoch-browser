@@ -91,12 +91,13 @@ configuration (up to ten). Revision checks prevent a stale edit replacing a newe
 
 Every widget needs a real source: an AI recipe, a `/watch` selection, an approved Lab script, Dot's history,
 bookmarks, downloads, spend or tabs, a live clock/timer/countdown/weather source, or note text/checklist items you
-give explicitly. Chat asks for a source instead of inventing figures. Existing unbacked widgets stay saved and
+give explicitly, or an empty owner note/checklist. Chat asks for a source instead of inventing figures. Existing unbacked widgets stay saved and
 show **No data source · Ask chat to connect one**. New starter dashboards use the local clock, configured weather,
 recent history, bookmarks and today's profile spend.
 
 The kit includes stat with a last-value delta, SVG line/bar/sparkline charts, tables, lists, feeds, safe Markdown
 notes, checklists, timers/countdowns, multi-zone clocks, weather, bookmark links, images, watches and AI summaries.
+Owner checklists have + Add item (Enter), check/uncheck, double-click editing, hover delete and drag reorder. Owner notes have an editable text area. Direct edits save immediately, outside chat drafts.
 All use the active theme tokens. Recipes show no figures until a successful refresh. Generated executable artifacts
 are reserved for a future custom slot in the existing plugin sandbox.
 
@@ -121,7 +122,9 @@ These are bounded read-only extractions, below the agent's minimum step/check-in
 fill forms. Page text is untrusted data.
 
 `/dash your goal` asks AI to build a dashboard of kit widgets. For comparison, research, tracking or list findings,
-chat and `/do` offer **Make a dashboard from this?** with **Yes / No**; nothing is created before Yes.
+chat and `/do` offer **Make a dashboard from this?** with **Yes / No** only for structured lists/tables, figures or schedules. Refusals, questions, failed tools, tab lists and dashboard chat never offer it; nothing is created before Yes.
+
+Chat and Settings › **Dashboards & widgets** can save reusable widget types: named input fields, a kit renderer, a look, a Lab script and a refresh schedule. Lab Yes approves the code; new instances reference the saved type and run only after Accept. Types stay in this profile and Settings can delete them. Enabled plugins can supply validated types, with Lab approval on first use.
 Settings › **Dashboards & widgets** controls default intervals, model, watch notifications and **Pause all**, and lists
 watches/recipes with their schedule, last check and monthly estimate. Everything is per profile. Checks run only
 while that profile's window is open, with one widget task at a time; closing it aborts work. There is no closed-app

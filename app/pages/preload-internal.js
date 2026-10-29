@@ -35,6 +35,7 @@ if (page) {
     routines: { list: () => call('routines:list', {}), test: value => call('routines:test', { value }), save: (value, id, version) => call('routines:save', { value, id, version }), remove: id => call('routines:delete', { id }) },
     teach: { state: () => call('teach:state', {}), discard: () => call('teach:discard', {}) },
     skills:{list:()=>call('skills:list',{}),approve:(id,apis)=>call('skills:approve',{id,apis})},
+    widgetTypes:{list:()=>call('widget-types:list',{}),add:type=>call('widget-types:add',{type}),remove:id=>call('widget-types:delete',{id})},
     dashboards: { list: () => call('dashboards:list', {}), configure: patch => call('dashboards:configure', { patch }), widget: (id, patch) => call('widget:configure', { id, patch }), refresh: id => call('widget:refresh', { id }), estimate: id => call('widget:estimate', { id }) },
     looks: { get: () => call('looks:get', {}), change: (request, id) => call('looks:change', { request, id }) },
     plugins: {
