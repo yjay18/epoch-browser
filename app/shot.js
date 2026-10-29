@@ -1334,12 +1334,14 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('resize handle', () => !wr.panelDivider.webContents.isLoading() && wr.panelDivider.webContents.executeJavaScript(`document.documentElement.dataset.surface === 'panelresize'`));
       await fitView(wr.panelDivider);
       await wr.panelDivider.webContents.executeJavaScript(`document.getElementById('panelResize').focus(); true`);
+      wr.panelDivider.webContents.sendInputEvent({ type: 'mouseMove', x: 3, y: 200 }); // the hover highlight, as the pointer finds the handle
       await sleep(SETTLE_MS); await shoot(p + '93a-panel-resize-handle');
       if (!wr.dockOpen) await S(`dot.chat.open()`);
       const chatWC = wr.dock.webContents;
       await until('panel chat context', () => !chatWC.isLoading() && chatWC.executeJavaScript(`typeof previewContext === 'function'`));
       await chatWC.executeJavaScript(`document.getElementById('attachPanel').click(); true`);
       await until('side panel chip', () => chatWC.executeJavaScript(`document.getElementById('attach').textContent.includes('WhatsApp · side panel')`));
+      for (const v of [wr.dock, tabs.viewOf(web)]) await fitView(v); // the dock took room from the page: lay both out at their new sizes
       await sleep(SETTLE_MS); await shoot(p + '93b-panel-chat-chip', [wr.dock]);
       if (!savedDock) await S(`dot.chat.toggle()`);
       await S(`dot.sidebar.quick()`);
