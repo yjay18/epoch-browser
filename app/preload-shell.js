@@ -14,7 +14,7 @@ const EVENTS = ['tabs:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:f
   // the tab pass (ARCHITECTURE.md 27.11): rename this group's label (from the group menu, or a new group)
   'tabs:edit-group',
   // Chrome extensions (ARCHITECTURE.md 31): the bar's action buttons, badges and the store's Add to Dot
-  'extensions:update', 'sidebar:update', 'sidebar:resize', 'sidebar:quick', 'reading:update'];
+  'extensions:update', 'sidebar:update', 'sidebar:resize', 'sidebar:quick', 'reading:update', 'site-styles:update'];
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
@@ -27,6 +27,7 @@ const pathOf = f => { try { return webUtils && f ? webUtils.getPathForFile(f) : 
 contextBridge.exposeInMainWorld('dot', {
   platform: process.platform,
   site: { get: target => call('site:get', target), set: (target, patch) => call('site:set', { ...target, ...patch }) },
+  siteStyles: { state: target => call('site-styles:state', target), resolve: (target, op, draftId) => call('site-styles:resolve', { ...target, op, ...opt('draftId', draftId) }) },
   sidebar: {
     state: () => call('sidebar:state', {}), toggle: () => call('sidebar:toggle', {}), open: id => call('sidebar:open', { id }),
     action: op => call('sidebar:action', { op }),

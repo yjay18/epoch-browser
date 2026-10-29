@@ -89,6 +89,8 @@ async function run(P, input, state = {}) {
   if (!text || text.length > 2000 || /[\r\n\0]/.test(text) || require('./history').KEYISH.test(text))
     throw new Error('invalid command');
   // This guard runs before source lookup: a plugin cannot shadow a secret command.
+  const view = /^\/(reader|translate)(?:\s+(.*))?$/i.exec(text);
+  if (view && state.siteStyles && typeof state.ownerMessage === 'string') return state.siteStyles(view[1].toLowerCase(), view[1].toLowerCase() === 'translate' ? { language: view[2] || '' } : {});
   if (/^\/(?:key|import|reader|translate|teach|run|start|space\s+delete)(?:\s|$)/i.test(text)) throw new Error('this command is owner-only');
   const norm = value => value.toLowerCase().replace(/\s+/g, ' ');
   const q = norm(text);

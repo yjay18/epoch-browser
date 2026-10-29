@@ -46,7 +46,9 @@ function privateFrame(wc) {
   return (wc.mainFrame.framesInSubtree || []).some(f => f !== wc.mainFrame && /^https?:/.test(f.url) && refusal({ url: f.url }, sites));
 }
 function target(P, p, manager) {
-  const m = manager || require('./tabs').of(P), t = m?.list().tabs.find(t => t.id === m.activeId());
+  const m = manager || require('./tabs').of(P), active = m?.list().tabs.find(t => t.id === m.activeId());
+  const id = active?.internal === 'chat' && p.tabId === m.lastWebTab?.() ? p.tabId : m?.activeId();
+  const t = m?.list().tabs.find(t => t.id === id);
   if (!t || (p.tabId != null && p.tabId !== t.id) || (p.url != null && p.url !== t.url) || t.internal || t.isHome || t.error || !/^https?:/.test(t.url)) return null;
   const wc = m.wcOf(t.id);
   return wc && wc.getURL() === t.url ? { m, t, wc } : null;
@@ -118,6 +120,7 @@ async function pump(s, ctrl, to) {
 async function reader(P, p = {}, manager) {
   const x = target(P, p, manager); if (!x) return BAD;
   const s = states.get(x.wc); if (!s) return BAD;
+  if (p.start === true && s.reader) return { ok: true, ...view(s) };
   cancel(s); const revision = s.revision;
   await exec(x.wc, x.t.url, 'stop', {}, false);
   if (states.get(x.wc) !== s || s.revision !== revision) return BAD;
@@ -134,7 +137,7 @@ async function reader(P, p = {}, manager) {
 async function translate(P, p = {}, manager) {
   const x = target(P, p, manager); if (!x) return BAD;
   const s = states.get(x.wc); if (!s) return BAD;
-  if ((s.ctrl && !p.language) || p.original === true) {
+  if ((s.ctrl && !p.language && p.start !== true) || p.original === true) {
     cancel(s); await exec(x.wc, x.t.url, 'stop', {}, false); s.message = ''; publish(s); return { ok: true, ...view(s) };
   }
   const to = language(p.language || settings.of(P).get('reading').language);

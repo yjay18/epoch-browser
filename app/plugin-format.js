@@ -5,7 +5,7 @@ const path = require('node:path');
 const ID = /^[a-z][a-z0-9-]{0,47}$/;
 const SLOTS = ['theme', 'skin', 'background', 'transition', 'skill'];
 const SURFACES = ['bar', 'tabs', 'search', 'chat', 'ghosts', 'settings', 'cards'];
-const TOKENS = { bg: 'color', fg: 'color', muted: 'color', soft: 'color', line: 'color', 'line-strong': 'color', hover: 'color', menu: 'color', panel: 'color', accent: 'color', warn: 'color', sans: 'font', mono: 'font', radius: 'radius', spacing: 'spacing', motion: 'motion', 'bar-height': 'bar', 'color-scheme': 'scheme' };
+const TOKENS = { bg: 'color', fg: 'color', muted: 'color', soft: 'color', line: 'color', 'line-strong': 'color', hover: 'color', menu: 'color', panel: 'color', accent: 'color', warn: 'color', sans: 'font', mono: 'font', 'font-weight': 'weight', radius: 'radius', spacing: 'spacing', motion: 'motion', 'bar-height': 'bar', 'color-scheme': 'scheme' };
 const error = message => { throw Object.assign(new Error(message), { code: 'bad-input' }); };
 const plain = x => !!x && typeof x === 'object' && !Array.isArray(x) && [Object.prototype, null].includes(Object.getPrototypeOf(x));
 function keys(x, allowed, label) { if (!plain(x) || Object.keys(x).some(k => !allowed.includes(k))) error('invalid ' + label + ' fields'); }
@@ -55,6 +55,7 @@ function tokens(value) {
     const t = TOKENS[k];
     if (!t || typeof v !== 'string' || v.length > 160) error('unknown token or wrong value type: ' + k);
     const ok = t === 'color' ? color(v)
+      : t === 'weight' ? /^(?:[1-8]\d{2}|900|normal|bold)$/.test(v)
       : t === 'font' ? /^(?:"[\w -]+"|'[\w -]+'|-?[a-zA-Z_][\w -]*)(?:,\s*(?:"[\w -]+"|'[\w -]+'|-?[a-zA-Z_][\w -]*))*$/.test(v)
       : t === 'scheme' ? ['dark', 'light'].includes(v)
       : t === 'motion' ? /^(0|\d{1,3}(ms)|[01](\.\d+)?s)$/.test(v)

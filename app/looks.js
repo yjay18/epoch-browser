@@ -9,6 +9,7 @@ function cssFor(look, surface) {
   // The radius token shapes surfaces; switches, radio dots and icon buttons retain their functional silhouettes.
   out += `.field:not(.switch),.btn,.tab,.term,.card,.agent,#input{border-radius:var(--radius,8px)!important}\n`;
   out += `button,input,select,textarea{transition-duration:var(--motion,150ms)}\n`;
+  if (look.tokens['font-weight']) out += `body,body *{font-weight:var(--font-weight)!important}\n`;
   if (surface === 'shell') out += `.row1{padding-right:var(--spacing,12px)}.row2{padding-inline:var(--spacing,12px)}\n`;
   for (const skin of look.skins) {
     if (surface === 'shell' ? !['bar', 'tabs', 'search', 'cards'].includes(skin.surface) : ![surface, 'cards'].includes(skin.surface)) continue;

@@ -890,6 +890,7 @@ async function main() {
     await require(APP + '/test/e2e4.js')({ S, shell, check, until, sleep, tabs, agent, BASE, posts, invoke, W, loaded, esc, visible, app, userData,
       mainExports, card, answerCard, shellH, win, F, pdir, P0 });
   } catch (e) { check('pass 4 checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2eRestyle.js')({ S, check, until, loaded, P0, mainExports }); } catch (e) { check('site restyle checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eContext.js')({ S, check, until, tabs, loaded, P0, mainExports }); } catch (e) { check('page context checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eD.js')({ S, check, until, loaded, P0, mainExports }); } catch (e) { check('Phase D checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eE.js')({ S, check, until, loaded, P0, mainExports, invoke }); } catch (e) { check('Phase E checks ran to the end', false, e.stack); }
@@ -1028,13 +1029,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 152 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F, 9 round-4 chat and 3 Phase 60 scenes at the first)
+  // --- screenshot mode: a separate run that must write 156 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F, 9 round-4 chat, 3 Phase 60 and 4 restyle scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 380000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 152 PNGs', shot.code === 0 && out && out.ok && out.files.length === 152 && pngs.length === 152
+    check('--shot exits 0 with 156 PNGs', shot.code === 0 && out && out.ok && out.files.length === 156 && pngs.length === 156
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

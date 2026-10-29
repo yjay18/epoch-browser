@@ -121,6 +121,7 @@
       <ul id="menu" role="listbox" aria-label="Commands" hidden></ul>
       <button id="readerBook" class="icon" title="Reader mode  ⌘⇧R" aria-label="Reader mode" aria-pressed="false" hidden><svg aria-hidden="true"><use href="#g-book"/></svg></button>
       <button id="translationOffer" class="tk" hidden>Translate</button>
+      <div id="siteStyleDraft" class="restyle-strip" role="group" aria-label="Restyle draft" hidden><span>Restyled ·</span><button id="siteStyleKeep" class="tk">Keep</button><button id="siteStyleUndo" class="tk">Undo</button></div>
       <button id="blocked" class="badge" aria-label="Site settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="shieldMenu" hidden><svg aria-hidden="true"><use href="#g-shield"/></svg><span id="blockedCount"></span></button>
       <!-- pass D1: the shield's menu, hanging from the box's right end; overlay -->
       <div id="shieldMenu" role="dialog" aria-label="Site settings" hidden>
@@ -129,6 +130,7 @@
         <p id="shieldCount" class="sm-n"></p>
         <button id="shieldSite" type="button" role="menuitemcheckbox" aria-checked="false">Don't block on this site</button>
         <p id="shieldWhen" class="sm-when"></p>
+        <div id="siteStyleSaved" hidden><label class="site-row">Restyled by chat<select id="siteStyleEnabled" aria-label="Site style"><option value="on">On</option><option value="off">Off</option></select></label><button id="siteStyleRemove">Remove</button></div>
         <div id="sitePermissions" class="site-rows"></div>
         <div class="site-row"><span>Zoom</span><span class="site-zoom"><button id="siteZoomOut" aria-label="Zoom out">−</button><button id="siteZoomReset" title="Reset zoom">100%</button><button id="siteZoomIn" aria-label="Zoom in">+</button></span></div>
         <p id="siteData" class="sm-n"></p>
@@ -217,6 +219,6 @@
   <section id="panelPicker" aria-labelledby="panelHeading"><strong id="panelHeading">Add a web panel</strong><div id="panelPresets" class="panel-presets"></div><details id="panelCustom"><summary>Custom</summary><form id="panelForm"><label>Name<input id="panelLabel" maxlength="40" required autocomplete="off"></label><label>URL<input id="panelUrl" type="url" maxlength="2048" required placeholder="https://" autocomplete="off"></label><button type="submit">Add panel</button></form></details></section>
   <button id="quickManage">Sidebar settings</button><p id="quickMessage" role="status"></p>
 </section>
-<script src="shell.js"></script><script src="../pages/panel-presets.js"></script><script src="../pages/performance-gauges.js"></script><script src="phase-a.js"></script><script src="reading.js"></script><script src="routines.js"></script>
+<script src="shell.js"></script><script src="../pages/panel-presets.js"></script><script src="../pages/performance-gauges.js"></script><script src="phase-a.js"></script><script src="reading.js"></script><script src="routines.js"></script><script src="site-styles.js"></script>
 </body>
 </html>

@@ -25,7 +25,7 @@ function refusal(t, sites) {
     return 'Sign-in, account, bank and payment pages need @page or @tab.';
   return '';
 }
-function guardedRead(expected, sites, refuse, fieldsOnly, read) {
+function guardedRead(expected, sites, refuse, fieldsOnly, read, paymentPattern) {
   const changed = () => location.href !== expected;
   if (changed()) return { ok: false, message: 'The page changed. Send your question again.' };
   const reason = fieldsOnly ? '' : refuse({ url: location.href, title: document.title }, sites);
@@ -33,12 +33,13 @@ function guardedRead(expected, sites, refuse, fieldsOnly, read) {
   let password = false, card = false;
   const scan = root => {
     for (const e of root.querySelectorAll('*')) {
-      if (e.tagName === 'INPUT') {
+      if (e.tagName === 'INPUT' || (paymentPattern && /^(SELECT|TEXTAREA)$/.test(e.tagName))) {
         const style = e.ownerDocument.defaultView.getComputedStyle(e);
         const visible = !!e.getClientRects().length && style.visibility !== 'hidden' && style.visibility !== 'collapse' && style.display !== 'none';
-        if (visible) {
+        if (visible || paymentPattern) {
           password ||= e.type === 'password' || /^(disc|circle|square)$/.test(style.webkitTextSecurity);
           card ||= /\bcc-|card.?number|card.?num|credit.?card|\b(?:cvv|cvc|csc)\b/i.test([e.autocomplete, e.name, e.id, e.placeholder, e.getAttribute('aria-label'), ...(e.labels || [])].map(v => typeof v === 'string' ? v : v?.textContent || '').join(' '));
+          if (paymentPattern) card ||= new RegExp(paymentPattern, 'i').test([e.autocomplete, e.name, e.id, e.placeholder, e.getAttribute('aria-label'), ...(e.labels || [])].map(v => typeof v === 'string' ? v : v?.textContent || '').join(' '));
         }
       }
       if (e.shadowRoot) scan(e.shadowRoot);
@@ -51,7 +52,15 @@ function guardedRead(expected, sites, refuse, fieldsOnly, read) {
   scan(document);
   if (password || card) return { ok: false, message: password ? 'This page has a password field. Use @page or @tab.' : 'This page has a payment field. Use @page or @tab.' };
   if (changed()) return { ok: false, message: 'The page changed. Send your question again.' };
-  return { ok: true, page: read() };
+  const page = read();
+  if (!fieldsOnly && page && typeof page.text === 'string') {
+    // Structure is bounded untrusted data, without HTML, field values or event attributes.
+    page.structure = Array.from(document.querySelectorAll('header,nav,main,article,section,aside,footer,h1,h2,h3,[role],div[class],ul[class],li[class],button[class]')).slice(0, 120).map(e => ({
+      tag: e.tagName.toLowerCase(), id: String(e.id || '').slice(0, 80), classes: Array.from(e.classList || []).slice(0, 6).map(c => c.slice(0, 80)),
+      role: String(e.getAttribute('role') || '').slice(0, 40), heading: /^H[1-3]$/.test(e.tagName) ? String(e.textContent || '').slice(0, 120) : ''
+    }));
+  }
+  return { ok: true, page };
 }
 function ownerNames(text, t) {
   const words = String(text || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
@@ -72,16 +81,16 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
   const tabList = () => 'Available tabs (untrusted data): ' + JSON.stringify(available.map((t, i) => ({ n: i + 1, title: short(t.title, 80), host: short(new URL(t.url).host, 120) })));
   const named = t => { if (t.id !== currentId && !ownerNames(ownerText, t)) throw new Error('Name the tab in your message to read it.'); };
   let reads = 0;
-  async function call(input = {}) {
+  async function call(input = {}, { privateConfirmed = false } = {}) {
     if (!enabled()) throw new Error('Page reading is off. Use @page or @tab.');
-    if (incognito) throw new Error('Incognito pages need @page or @tab.');
+    if (incognito && !privateConfirmed) throw new Error('Incognito pages need @page or @tab.');
     if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(k => k !== 'tab') || ('tab' in input && (!Number.isInteger(input.tab) || input.tab < 1))) throw new Error('Choose a tab number. ' + tabList());
     const selected = input.tab == null ? current : available[input.tab - 1];
     if (!selected) throw new Error('That page is not available. ' + tabList());
     named(selected);
     const t = tabs.list().tabs.find(t => t.id === selected.id);
     if (!t || t.url !== selected.url) throw new Error('The page changed. Send your question again.');
-    const reason = refusal(t, sites);
+    const reason = refusal(privateConfirmed ? { ...t, incognito: false } : t, sites);
     if (reason) throw new Error(reason);
     if (++reads > maxReads) throw new Error('Read at most five pages per turn.');
     return read(tabs.pageFor(t.id), t, false);

@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat and three Phase 60 scenes (152 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60 and four restyle scenes (156 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -1516,6 +1516,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     if (req.url === '/d1/doc.pdf') { const pdf = D1_PDF(); res.writeHead(200, { 'content-type': 'application/pdf', 'content-length': pdf.length }); return res.end(pdf); } // pass D1
     if (req.url.startsWith('/d1/')) { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(D1_PAGES[req.url] || FIXTURE); }
     if (req.url === '/fill/checkout') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(FILL_PAGE); } // autofill (42)
+    if (req.url === '/site-style') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(require('./test/site-style-fixture').html); }
     if (req.url.startsWith('/tp/')) { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(TAB_PAGE(req.url.slice(4))); } // the tab pass
     if (req.url === '/report.pdf') { // a download for the prompt card scene; it is always cancelled
       res.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="report.pdf"', 'content-length': 2300000 });
@@ -1525,6 +1526,31 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   });
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}/`;
+  async function passRestyle(p) {
+    const fixture = require('./test/site-style-fixture'), styles = require('./site-styles').of(profile);
+    const id = tabs.create({ url: url + 'site-style' }), host = new URL(url).host;
+    let sid;
+    try {
+      setDock(false); await loaded(id, url + 'site-style'); tabs.activate(id);
+      const wc = tabs.wcOf(id); await fit(wc, tabs.viewOf(id).getBounds());
+      await sleep(SETTLE_MS); await shoot(p + '139-site-before');
+      await styles.draft(host, require('./site-style-format').css(fixture.css, fixture.hide));
+      await until('restyle Keep/Undo bar', () => visible('#siteStyleDraft'));
+      await sleep(SETTLE_MS); await shoot(p + '140-site-draft');
+      await S(`document.getElementById('siteStyleKeep').click();true`);
+      await until('kept site style', () => styles.state(host).saved && !styles.state(host).draft);
+      await S(`document.getElementById('blocked').click();true`);
+      await until('restyled shield', () => visible('#shieldMenu'));
+      await sleep(SETTLE_MS); await shoot(p + '141-site-shield');
+      await S(`closeShield();true`);
+      sid = tabs.openSettings(); await loaded(sid); const settingsWC = tabs.wcOf(sid);
+      await fit(settingsWC, tabs.viewOf(sid).getBounds());
+      await settingsWC.executeJavaScript(`loadSiteStyles();openSettingsSection('permissions');true`);
+      await until('saved site in Settings', () => settingsWC.executeJavaScript(`document.getElementById('siteStyles').textContent.includes(${JSON.stringify(host)})`));
+      await sleep(SETTLE_MS); await shoot(p + '142-site-settings');
+      await unfit(settingsWC); await unfit(wc);
+    } finally { await styles.resolve(host, 'remove'); if (sid) tabs.close(sid); tabs.close(id); }
+  }
   /** Phase D: attachment menu, isolated picker, selection chip, replay player and retention. */
   async function passD(p, web) {
     const selection = require('./page-selection'), replays = require('./replays'), settings = require('./settings-store').of(profile);
@@ -1653,7 +1679,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
         if (!tabs.has(web)) web = tabs.create({ url }); // passTabs closed the fixture page; the phase scenes after it share a new one
-        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); }
+        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); }
       tabs.close(web);
     }
     return { scale, files };
