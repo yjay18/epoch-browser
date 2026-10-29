@@ -1385,10 +1385,12 @@ async function start() {
     if (document.hidden) { document.querySelectorAll('#logins input').forEach(e => { e.value = ''; }); loadVault(); closeWalletForms(); return; }
     loadPerms(); loadProviders(); loadUsage(); loadPlans(); loadAgents(); loadProfiles(); loadSpaces(); loadStartPage(); loadWeather(); loadLists();
   });
-  // dot://settings#usage, #profiles, #startpage …; a hash set on an open page (the bar's "manage profiles…") scrolls too
-  const toHash = () => { const section = location.hash && $('s-' + location.hash.slice(1)); if (section) section.scrollIntoView(); };
-  window.addEventListener('hashchange', toHash);
-  toHash();
 }
 
 start();
+
+function panelLooks(look) { dotPanelPresets.setSymbols(look.panelSymbols); if (S.settings.sidebar) renderSidebarSettings(); }
+if (api) {
+  api.on('looks:update', panelLooks);
+  call(api.looks.get()).then(r => { if (r.ok) panelLooks(r); });
+}

@@ -60,6 +60,14 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
       && wc.getLastWebPreferences().sandbox && wc.getLastWebPreferences().contextIsolation && !wc.getLastWebPreferences().nodeIntegration);
     check('A panels never enter tabs, page adapters or MCP targets', require('../tabs').managerOf(wc) === null && tabs.idOf(wc) === null
       && (await invoke('site:get', wc, target)).error === 'forbidden');
+    const handle = Wr.panelDivider.webContents;
+    await until(() => !handle.isLoading() && handle.executeJavaScript(`document.documentElement.dataset.surface === 'panelresize'`));
+    const resize = code => handle.executeJavaScript(code);
+    await resize(`document.getElementById('panelResize').dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight',bubbles:true})); true`);
+    check('panels: the divider supports keyboard resizing and saves only this profile', !!await until(() => store.get('sidebar').width === 420 && panel.getBounds().width === 420));
+    await resize(`dispatchEvent(new MouseEvent('dblclick')); true`);
+    check('panels: double-click resets the width and removes the slider', !!await until(() => store.get('sidebar').width === 400) && await resize(`!document.getElementById('panelWidth')`));
+    check('panels: web pages cannot resize owner chrome', (await invoke('sidebar:resize', wc, { width: 600 })).error === 'forbidden');
     await wc.session.cookies.set({ url: base, name: 'phaseA-panel', value: 'test-only', expirationDate: Date.now() / 1000 + 3600 });
     check('A panel cookies are isolated from tabs and other profiles', !(await W(first).session.cookies.get({ name: 'phaseA-panel' })).length
       && (!PB || sidebar.partition(P0, 'fixture') !== sidebar.partition(PB, 'fixture')));

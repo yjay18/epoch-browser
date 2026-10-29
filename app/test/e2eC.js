@@ -63,6 +63,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB }) => 
     const set = tabs.openSettings(); if (!opened.includes(set)) opened.push(set); await loaded(set);
     // an already open Settings tab refreshes on becoming visible, which never happens in the hidden test window
     W(set).reload(); await until(() => W(set).isLoading()); await loaded(set);
+    await W(set).executeJavaScript(`openSettingsSection('vault'); true`);
     await until(() => W(set).executeJavaScript(`document.querySelector('#agentGrants')?.textContent.includes(${JSON.stringify(host)})`));
     check('C Settings lists the grant and TOTP controls', await W(set).executeJavaScript(`!!document.querySelector('#agentGrants input[type=checkbox]') && [...document.querySelectorAll('#logins button')].some(b=>b.textContent==='Show code')`));
     await signin.revoke(P0, base); check('C revocation takes effect', !await signin.granted(P0, base));

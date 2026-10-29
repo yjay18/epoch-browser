@@ -471,10 +471,18 @@ async function main() {
   const forbidden = [];
   for (const ch of ['settings:get', 'settings:set', 'permissions:list', 'privacy:clear']) forbidden.push((await invoke(ch, shell, { confirmed: true, history: true, spaces: 'all' })).error);
   check('settings-only channels are forbidden to the shell', forbidden.every(e => e === 'forbidden'), forbidden);
+  check('Settings groups start collapsed and use keyboard-accessible buttons', await SW.executeJavaScript(`document.querySelectorAll('.section-toggle').length === 28 && [...document.querySelectorAll('.section-toggle')].every(b => b.tagName === 'BUTTON' && b.getAttribute('aria-expanded') === 'false')`));
+  await S(`run('/settings ai')`);
+  check('/settings expands its section', !!await until(() => SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').getAttribute('aria-expanded') === 'true'`)));
+  await SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').click(); true`);
+  await S(`dot.settings.open('ai')`);
+  check('opening an unchanged deep link expands a collapsed section', !!await until(() => SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').getAttribute('aria-expanded') === 'true'`)));
+  await SW.executeJavaScript(`document.querySelector('#settingsSearch').value = 'Passwords'; document.querySelector('#settingsSearchForm').requestSubmit(); true`);
+  check('Settings search expands the matching group', await SW.executeJavaScript(`document.querySelector('#s-vault .section-toggle').getAttribute('aria-expanded') === 'true'`));
   r = await SW.executeJavaScript(`dotInternal.settings.get()`);
   check('settings:get from the page', r.ok && r.settings.search.engine === 'duckduckgo' && JSON.stringify(r.spaces) === '[{"name":"home","label":"home"}]' && r.profile.id === P0.id && !('dir' in r.profile)
     && r.about.electron === process.versions.electron && typeof r.defaultsDownloadsDir === 'string', r.ok ? r.settings : r);
-  await SW.executeJavaScript(`document.querySelector('#engine-kagi').click()`);
+  await SW.executeJavaScript(`openSettingsSection('search'); document.querySelector('#engine-kagi').click()`);
   check('picking Kagi on the page changes the search engine', await until(() => settings.get('search').engine === 'kagi'
     && tabs.normalizeInput('dot art').url === 'https://kagi.com/search?q=dot%20art'));
   r = await SW.executeJavaScript(`dotInternal.settings.set('search', { engine: 'custom', custom: 'http://x.test/?q=%s' })`);
@@ -1015,13 +1023,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 136 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 8 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F scenes at the first)
+  // --- screenshot mode: a separate run that must write 138 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 10 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 380000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 136 PNGs', shot.code === 0 && out && out.ok && out.files.length === 136 && pngs.length === 136
+    check('--shot exits 0 with 138 PNGs', shot.code === 0 && out && out.ok && out.files.length === 138 && pngs.length === 138
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

@@ -57,6 +57,7 @@ if (page) {
       loadUnpacked: () => call('extensions:load-unpacked', {})
     },
     settings: {
+      sections: open => call('settings:sections', { open }),
       get: () => call('settings:get', {}),
       set: (key, value) => call('settings:set', { key, value }),
       pickDownloadsDir: () => call('settings:pick-downloads-dir', {})
@@ -148,7 +149,7 @@ if (page) {
     privacy: { clear: opts => call('privacy:clear', plain(opts)) }
   };
   const EVENTS = page === 'import' ? ['import:update', 'profiles:update']
-    : ['routines:update', 'settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'keys:update', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'dashboards:update', 'extensions:update'];
+    : ['looks:update', 'settings:section', 'routines:update', 'settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'keys:update', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'dashboards:update', 'extensions:update'];
   api.on = (event, cb) => {
     if (!EVENTS.includes(event)) throw new Error('dotInternal.on: unknown event ' + event);
     const handler = (_e, data) => cb(data);

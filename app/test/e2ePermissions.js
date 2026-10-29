@@ -29,6 +29,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     const settingsId = tabs.openSettings(); if (!existing.has(settingsId)) opened.push(settingsId);
     await loaded(settingsId);
     const SW = W(settingsId), I = js => SW.executeJavaScript(js, true);
+    await I(`openSettingsSection('ai'); openSettingsSection('permissions'); true`);
     await until(() => I(`typeof S === 'object' && !!S.settings.agentSites && !!document.querySelector('#alwaysAskSite')`));
     const add = async (key, site) => {
       await I(`document.getElementById('${key}Site').value = ${JSON.stringify(site)}; document.getElementById('${key}Form').dispatchEvent(new Event('submit', { bubbles:true, cancelable:true })); true`);

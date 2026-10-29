@@ -411,6 +411,7 @@ module.exports = async function pass45(h) {
   const setB = (await SB(`dot.settings.open()`)).id;
   await until(() => mB.wcOf(setB) && !mB.wcOf(setB).isLoading());
   const IB = js => mB.wcOf(setB).executeJavaScript(js, true);
+  await IB(`openSettingsSection('profiles'); openSettingsSection('startpage'); true`);
   await until(() => IB(`typeof dotInternal === 'object'`));
   r = await IB(`dotInternal.settings.get()`);
   check('B\'s settings page reads B\'s profile', r.ok && r.profile.id === PB.id && r.profile.name === 'Work two' && r.settings.search.engine === 'duckduckgo', r.profile);
@@ -431,6 +432,7 @@ module.exports = async function pass45(h) {
     // shared keys, and a per-profile override
     const SET = (await S(`dot.settings.open()`)).id; await loaded(SET);
     const IA = js => W(SET).executeJavaScript(js, true);
+    await IA(`openSettingsSection('profiles'); openSettingsSection('startpage'); true`);
     await until(() => IA(`typeof dotInternal === 'object'`));
     r = await IA(`dotInternal.keys.set(${JSON.stringify(KA)}, 'anthropic')`);
     let rb = await IB(`dotInternal.keys.status('anthropic')`);
@@ -506,6 +508,7 @@ module.exports = async function pass45(h) {
   // delete: two steps in settings, the folder to the (fake) Trash, its partitions queued; never the shared keys
   const SETd = (await S(`dot.settings.open()`)).id; await loaded(SETd);
   const ID = js => W(SETd).executeJavaScript(js, true);
+  await ID(`openSettingsSection('profiles'); openSettingsSection('startpage'); true`);
   await until(() => ID(`typeof dotInternal === 'object'`));
   r = await ID(`dotInternal.profiles.create({ name: 'Temp' })`);
   const PC = r.ok && profiles.get(r.id);

@@ -186,7 +186,8 @@
 <script src="../pages/spend-words.js"></script>
 <script src="../command-list.js"></script>
 <nav id="sidebarStrip" aria-label="Sidebar"><div id="panelPins"></div><button id="panelAdd" class="icon" title="Add web panel" aria-label="Add web panel"><svg aria-hidden="true"><use href="#g-plus"/></svg></button><button id="quickOpen" class="icon" title="Quick settings" aria-label="Quick settings"><svg aria-hidden="true"><use href="#g-dials"/></svg></button></nav>
-<div id="panelToolbar"><span id="panelName"></span><input id="panelWidth" type="range" min="280" max="700" step="10" aria-label="Panel width"><button id="panelClose" class="icon" aria-label="Close panel"><svg aria-hidden="true"><use href="#g-stop"/></svg></button></div>
+<div id="panelResize" role="separator" aria-orientation="vertical" aria-label="Resize side panel" aria-valuemin="320" aria-valuenow="400" tabindex="0"></div>
+<div id="panelToolbar"><span id="panelName"></span><button id="panelClose" class="icon" aria-label="Close panel"><svg aria-hidden="true"><use href="#g-stop"/></svg></button></div>
 <section id="quickSettings" role="dialog" aria-label="Quick settings" hidden>
   <div class="quick-head"><strong>Quick settings</strong><button id="quickClose">Esc</button></div>
   <label class="site-row">Ad and tracker blocking<input id="quickBlock" type="checkbox" role="switch"></label>

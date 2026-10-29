@@ -216,6 +216,7 @@ module.exports = async h => {
     await S(`window.__keyAsks = []; dot.on('prompt:ask', p => __keyAsks.push(JSON.stringify(p))); true`);
     set = tabs.openSettings(); await loaded(set);
     const SW = W(set); SW.on('console-message', onConsole);
+    await SW.executeJavaScript(`openSettingsSection('ai'); true`);
     await until(() => SW.executeJavaScript(`!!document.getElementById('importKeys')`));
     check('5d Settings › AI has an "Import keys from a file…" button', await SW.executeJavaScript(`document.getElementById('importKeys').textContent === 'Import keys from a file…'`));
     let picked = [];

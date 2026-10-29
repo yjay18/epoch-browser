@@ -7,6 +7,7 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base }) => {
   const settings = tabs.openSettings();
   await until(() => tabs.wcOf(settings).getURL().includes('/pages/settings.html') && !tabs.wcOf(settings).isLoading());
   const wc = tabs.wcOf(settings), I = js => wc.executeJavaScript(js);
+  await I(`openSettingsSection('memory'); openSettingsSection('backup'); openSettingsSection('about'); true`);
   await until(() => I('!!window.dotInternal && !!document.getElementById("memoryAdd")'));
   const result = await I(`dotInternal.memory.save('Home city: Lisbon')`);
   check('F: owner settings can add a memory', result.ok);

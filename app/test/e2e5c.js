@@ -235,6 +235,7 @@ module.exports = async h => {
     );
     set = tabs.openSettings();
     await loaded(set);
+    await W(set).executeJavaScript(`openSettingsSection('skills'); true`);
     await until(() => W(set).executeJavaScript(`document.getElementById('skillList').children.length>=8`));
     check(
       '5c Settings lists read-only built-in skills',

@@ -123,7 +123,46 @@ function windowRecord(P) {
     assert.equal(panel.webContents.prefs.sandbox, true); assert.equal(panel.webContents.prefs.nodeIntegration, false);
     assert.deepEqual(panel.webContents.popup({ url: 'https://popup.test' }), { action: 'deny' });
     const placed = sidebar.layout(WA, { width: 1280, height: 800, top: 81, bottom: false, page: false, rail: 184, right: 0 });
-    assert.deepEqual(placed, { strip: 40, panel: 401 }); assert.equal(panel.getBounds().x, 224); assert.equal(panel.getBounds().width, 400);
+    assert.deepEqual(placed, { strip: 40, panel: 406 }); assert.equal(panel.getBounds().x, 224); assert.equal(panel.getBounds().width, 400);
+    assert.equal(WA.panelDivider.getBounds().x, 624);
+    assert.equal(sidebar.clampWidth(100, 1280), 320); assert.equal(sidebar.clampWidth(900, 1280), 768);
+    assert.equal(sidebar.clampWidth(400, 500, 200), 200, 'small windows keep page room');
+    assert.equal(sbHooks['sidebar:resize']({ width: NaN }, { W: WA, profile: A }).ok, false);
+    assert.equal(sbHooks['sidebar:resize']({ width: 500, active: true }, { W: WA, profile: A }).ok, true);
+    assert.equal(sa.get('sidebar').width, 400, 'live resizing does not write on every frame');
+    sidebar.layout(WA, { width: 1280, height: 800, top: 81, bottom: false, page: false, rail: 184, right: 0 });
+    assert.equal(panel.getBounds().width, 500); assert.equal(WA.panelDivider.getBounds().width, 1056);
+    sbHooks['sidebar:resize']({ active: false }, { W: WA, profile: A });
+    assert.equal(sa.get('sidebar').width, 500); assert.equal(sb.get('sidebar').width, 400);
+    sbHooks['sidebar:resize']({ width: 0, active: false }, { W: WA, profile: A });
+    assert.equal(sa.get('sidebar').width, 400, 'double-click resets');
+    sidebar.layout(WA, { width: 1280, height: 800, top: 81, bottom: false, page: false, rail: 184, right: 0 });
+    // Execute the actual guarded source in a fake isolated world. No field values are ever read.
+    const safety = require('../safe-browsing'), oldAssert = safety.assertPage, oldCheck = safety.agentCheck;
+    safety.assertPage = () => {}; safety.agentCheck = async () => {};
+    try {
+      const vm = require('node:vm'), visible = { type: 'password', tagName: 'INPUT', getClientRects: () => [1], ownerDocument: { defaultView: { getComputedStyle: () => ({}) } }, getAttribute: () => '', labels: [] };
+      let inputs = [], readCount = 0;
+      panel.webContents.mainFrame.framesInSubtree = [];
+      panel.webContents.executeJavaScriptInIsolatedWorld = async (world, scripts) => {
+        assert.equal(world, 1001); readCount++;
+        return vm.runInNewContext(scripts[0].code, { URL, location: { href: panel.webContents.url }, document: { title: panel.webContents.title, querySelectorAll: () => inputs } });
+      };
+      const expected = sidebar.ownerPanel(WA), options = { readSource: '({url:location.href,title:document.title,text:"visible inbox"})' };
+      assert.equal((await sidebar.readOwnerPanel(WA, expected, options)).text, 'visible inbox');
+      inputs = [visible]; await assert.rejects(sidebar.readOwnerPanel(WA, expected, options), /password field/); inputs = [];
+      visible.type = 'text'; visible.autocomplete = 'cc-number'; inputs = [visible];
+      await assert.rejects(sidebar.readOwnerPanel(WA, expected, options), /payment field/); inputs = [];
+      panel.webContents.title = 'Sign in'; await assert.rejects(sidebar.readOwnerPanel(WA, expected, options), /Sign-in/); panel.webContents.title = 'Inbox';
+      panel.webContents.mainFrame.framesInSubtree = [{ url: 'https://accounts.google.com/' }];
+      await assert.rejects(sidebar.readOwnerPanel(WA, expected, options), /embedded sign-in/); panel.webContents.mainFrame.framesInSubtree = [];
+      const before = readCount; WA.panelId = null;
+      await assert.rejects(sidebar.readOwnerPanel(WA, expected, options), /changed/); assert.equal(readCount, before);
+      WA.panelId = 'inbox'; assert.equal(sidebar.ownerPanel({ ...WA, profile: { ...A, incognito: true } }), null);
+      const execute = panel.webContents.executeJavaScriptInIsolatedWorld;
+      panel.webContents.executeJavaScriptInIsolatedWorld = async (...args) => { const r = await execute(...args); WA.panelId = null; return r; };
+      await assert.rejects(sidebar.readOwnerPanel(WA, expected, options), /changed/); WA.panelId = 'inbox';
+    } finally { safety.assertPage = oldAssert; safety.agentCheck = oldCheck; }
     sidebar.open(WA, 'inbox'); assert.equal(WA.panelId, null); sidebar.open(WA, 'inbox'); assert.equal(WA.panels.get('inbox'), panel);
     assert.equal(sidebar.layout(WA, { width: 1280, height: 800, top: 81, bottom: true, page: true, rail: 184, right: 0 }).panel, 0);
     assert.equal(panel.getVisible(), false);

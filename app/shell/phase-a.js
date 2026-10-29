@@ -1,7 +1,7 @@
 // Owner UI for site settings, panel pins and resource controls. No web content enters this renderer.
 'use strict';
 const surface = new URLSearchParams(location.search).get('surface');
-if (surface === 'sidebar' || surface === 'panelbar') document.documentElement.dataset.surface = surface;
+if (['sidebar', 'panelbar', 'panelresize'].includes(surface)) document.documentElement.dataset.surface = surface;
 const quick = $('#quickSettings');
 let sidebarState, resourceState, siteTarget, quickTimer, siteRequest = 0;
 const siteLabels = { camera: 'Camera', microphone: 'Microphone', geolocation: 'Location', notifications: 'Notifications', 'clipboard-read': 'Clipboard', midi: 'MIDI', 'display-capture': 'Screen sharing' };
@@ -64,12 +64,10 @@ function renderSidebar(s) {
   dotPanelPresets.render($('#panelPresets'), s.panels, addPanel);
   $('#panelPins').replaceChildren(...s.panels.map(p => {
     const b = el('button', 'icon'); b.type = 'button'; b.title = p.name; b.setAttribute('aria-label', p.name); b.setAttribute('aria-pressed', String(p.id === s.active));
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), use = document.createElementNS(svg.namespaceURI, 'use');
-    use.setAttribute('href', '#g-panel'); svg.setAttribute('aria-hidden', 'true'); svg.append(use); b.append(svg);
+    b.innerHTML = dotPanelPresets.symbol(dotPanelPresets.presetFor(p.url));
     b.onclick = () => call(dot.sidebar.open(p.id)); b.oncontextmenu = e => { e.preventDefault(); call(dot.sidebar.menu(p.id)); }; return b;
   }));
   $('#panelName').textContent = s.panels.find(p => p.id === s.active)?.name || '';
-  if (document.activeElement !== $('#panelWidth')) $('#panelWidth').value = s.width;
 }
 async function configure(key, value) {
   const r = await call(dot.sidebar.configure(key, value));
@@ -81,7 +79,6 @@ $('#sidebarToggle').onclick = () => call(dot.sidebar.toggle());
 $('#panelAdd').onclick = () => call(dot.sidebar.quick());
 $('#quickOpen').onclick = () => call(dot.sidebar.quick());
 $('#panelClose').onclick = () => call(dot.sidebar.close());
-$('#panelWidth').onchange = () => configure('sidebar', { enabled: sidebarState.enabled, panels: sidebarState.panels, width: Number($('#panelWidth').value) });
 let addingPanel = false;
 async function addPanel(panel, preset = false) {
   if (addingPanel) return;
@@ -138,3 +135,38 @@ dot.on('sidebar:quick', openQuick);
 dot.on('tabs:update', () => { if (!quick.hidden) refreshQuick(); if (!sameTarget(siteTarget)) { ++siteRequest; $('#siteClearConfirm').hidden = true; if (!shieldMenu.hidden) loadSite(); } });
 call(dot.sidebar.state()).then(r => { if (r.ok) renderSidebar(r); });
 window.dotPhaseA = { loadSite, closeQuick, openQuick };
+
+function panelLooks(look) { dotPanelPresets.setSymbols(look.panelSymbols); if (sidebarState) renderSidebar(sidebarState); }
+dot.on('looks:update', panelLooks);
+call(dot.looks.get()).then(r => { if (r.ok) panelLooks(r); });
+
+// Like the split divider, this trusted view covers the content while the pointer is captured.
+if (surface === 'panelresize') {
+  const root = document.documentElement, handle = $('#panelResize');
+  let dragging = false, width = 400, x = null, frame = 0;
+  const place = () => { handle.style.left = dragging && innerWidth > 6 ? width + 'px' : '50%'; handle.setAttribute('aria-valuenow', String(width)); };
+  const end = () => {
+    if (!dragging) return;
+    dragging = false; cancelAnimationFrame(frame); frame = 0; root.classList.remove('dragging');
+    call(dot.sidebar.resize(x ?? width, false)); x = null; place();
+  };
+  addEventListener('pointerdown', e => {
+    if (e.button !== 0 || dragging) return;
+    dragging = true; x = null; root.classList.add('dragging'); root.setPointerCapture(e.pointerId);
+    call(dot.sidebar.resize(undefined, true)); place();
+  });
+  addEventListener('pointermove', e => {
+    if (!dragging) return;
+    if (!(e.buttons & 1)) return end();
+    if (innerWidth <= 6) return;
+    x = e.clientX;
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (dragging && x != null) call(dot.sidebar.resize(x)); });
+  });
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) addEventListener(event, end);
+  addEventListener('dblclick', () => call(dot.sidebar.resize(0, false)));
+  handle.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home') { e.preventDefault(); call(dot.sidebar.resize(e.key === 'Home' ? 0 : width + (e.key === 'ArrowLeft' ? -20 : 20), false)); }
+  });
+  dot.on('sidebar:resize', s => { width = s.width; handle.setAttribute('aria-valuemax', String(s.max)); place(); });
+  addEventListener('resize', place); place();
+}

@@ -21,6 +21,7 @@ module.exports = async function pass46(h) {
   };
   const SET = (await S(`dot.settings.open()`)).id; await loaded(SET);
   const I = js => W(SET).executeJavaScript(js);
+  await I(`openSettingsSection('ai'); openSettingsSection('spending'); openSettingsSection('usage'); true`);
   await until(() => I(`typeof dotInternal === 'object'`));
   const CT = tabs.openChat(); await loaded(CT);
   const D = js => W(CT).executeJavaScript(js, true);

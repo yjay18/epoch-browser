@@ -35,6 +35,7 @@ module.exports = async function pass4(h) {
   const SW = W(SET);
   await until(() => SW.executeJavaScript(`typeof dotInternal === 'object'`));
   const I = js => SW.executeJavaScript(js);
+  await I(`openSettingsSection('ai'); openSettingsSection('chat'); openSettingsSection('vault'); openSettingsSection('agents'); openSettingsSection('import'); true`);
   await S(`dot.tabs.activate(${F})`); await loaded(F);
 
   // ---------------- Free / Paid, live model lists, refresh only on click, price provenance ----------------

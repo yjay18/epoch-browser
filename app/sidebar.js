@@ -4,7 +4,8 @@ const path = require('node:path');
 const fs = require('node:fs');
 const settings = require('./settings-store');
 const profiles = require('./profiles');
-const STRIP = 40, HEADER = 34;
+const STRIP = 40, HEADER = 34, HANDLE = 6, DEFAULT_WIDTH = 400;
+const clampWidth = (value, width, room = width) => Math.round(Math.max(0, Math.min(Math.max(320, value), Math.floor(width * .6), room)));
 const sessions = new Map();
 let ctx;
 const partition = (P, id) => `persist:panel-${P.id}-${id}`;
@@ -20,12 +21,18 @@ function sessionFor(P, id) {
 }
 function config(P) { return settings.of(P).get('sidebar'); }
 function state(W) { const c = config(W.profile); return { ...c, enabled: !W.profile.incognito && c.enabled, active: W.panelId || null }; }
-function chrome(W, surface) {
+function chrome(W, surface, bounds) {
   const view = new (require('electron').WebContentsView)({ webPreferences: { ...W.phasePrefs, preload: path.join(__dirname, 'preload-shell.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
   const wc = view.webContents;
   profiles.tag(wc, W.profile); require('./looks').attach(wc, W.profile, 'shell');
   wc.on('will-navigate', e => e.preventDefault()); wc.on('will-redirect', e => e.preventDefault()); wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-  wc.on('did-finish-load', () => wc.send('sidebar:update', state(W)));
+  wc.on('did-finish-load', () => { wc.send('sidebar:update', state(W)); if (surface === 'panelresize') ctx.layoutWindow(W); });
+  if (surface === 'panelresize') {
+    view.setBackgroundColor('#00000000');
+    wc.on('render-process-gone', () => { W.panelDragging = false; ctx.layoutWindow(W); if (!wc.isDestroyed()) wc.reload(); });
+    wc.on('destroyed', () => { W.panelDragging = false; });
+  }
+  if (bounds) view.setBounds(bounds);
   W.win.contentView.addChildView(view);
   wc.loadFile(path.join(__dirname, 'shell', 'index.html'), { query: { surface } }).catch(() => {});
   return view;
@@ -35,7 +42,7 @@ function sync(W) {
   for (const [id, view] of W.panels || []) if (!s.panels.some(p => p.id === id)) { W.win.contentView.removeChildView(view); if (!view.webContents.isDestroyed()) view.webContents.close(); W.panels.delete(id); }
   if (!s.enabled || (W.panelId && !s.panels.some(p => p.id === W.panelId))) W.panelId = null;
   if (s.enabled && !W.sidebarView) W.sidebarView = chrome(W, 'sidebar');
-  for (const v of [W.shellView, W.tabRail, W.sidebarView, W.panelBar]) if (v && !v.webContents.isDestroyed()) v.webContents.send('sidebar:update', state(W));
+  for (const v of [W.shellView, W.tabRail, W.sidebarView, W.panelBar, W.panelDivider]) if (v && !v.webContents.isDestroyed()) v.webContents.send('sidebar:update', state(W));
 }
 function open(W, id) {
   if (W.profile.incognito || !config(W.profile).enabled) return false;
@@ -63,21 +70,63 @@ function open(W, id) {
   sync(W);
   return true;
 }
+// Only trusted chat IPC calls this path; panels never enter tabs.pageFor or the agent registry.
+function ownerPanel(W) {
+  if (!W || W.profile.incognito || !state(W).enabled) return null;
+  const p = config(W.profile).panels.find(p => p.id === W.panelId), view = W.panels?.get(W.panelId);
+  if (!p || !view?.getVisible() || view.webContents.isDestroyed()) return null;
+  return { panelId: p.id, title: p.name, url: view.webContents.getURL() };
+}
+async function readOwnerPanel(W, expected, { signal, safetyStart, readSource }) {
+  const current = ownerPanel(W);
+  if (!current || current.panelId !== expected.panelId || current.url !== expected.url) throw new Error('The side panel changed. Attach it again.');
+  const wc = W.panels.get(current.panelId).webContents;
+  const safety = require('./safe-browsing');
+  const pg = {
+    url: () => wc.isDestroyed() ? '' : wc.getURL(),
+    safety: since => safety.assertPage(wc, since),
+    frameUrls: () => wc.mainFrame.framesInSubtree.map(f => f.url),
+    async exec(code) {
+      safety.assertPage(wc);
+      await safety.agentCheck(wc.getURL(), W.profile, wc);
+      let timer;
+      try { return await Promise.race([wc.executeJavaScriptInIsolatedWorld(1001, [{ code }], true), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('The side panel did not respond.')), 15000); })]); }
+      finally { clearTimeout(timer); }
+    }
+  };
+  const item = { id: 1, title: wc.getTitle(), url: current.url }, list = () => ({ activeId: 1, tabs: [item] });
+  const reader = require('./page-context').session({ tabs: { list, pageFor: () => pg }, enabled: () => true, incognito: false, readSource, signal, maxReads: 1, safetyStart, onRead() {} });
+  const result = await reader.call();
+  const after = ownerPanel(W);
+  if (!after || after.panelId !== expected.panelId || after.url !== expected.url) throw new Error('The side panel changed. Attach it again.');
+  return result.page;
+}
 function layout(W, { width, height, top, bottom, page, rail, right }) {
   sync(W);
   const on = state(W).enabled && !page, strip = on ? STRIP : 0;
-  const panel = on && W.panelId ? Math.min(config(W.profile).width, Math.max(0, width - strip - rail - right - 240)) : 0;
+  const panel = on && W.panelId ? clampWidth(W.panelWidth ?? config(W.profile).width, width, width - strip - rail - right - 240 - HANDLE) : 0;
+  if (!panel) { W.panelDragging = false; delete W.panelWidth; }
   const y = bottom ? 0 : top, h = Math.max(0, height - top);
+  if (panel && !W.panelDivider) W.panelDivider = chrome(W, 'panelresize', { x: strip + rail + panel, y, width: HANDLE, height: h });
   if (W.sidebarView) { W.sidebarView.setVisible(on); W.sidebarView.setBounds({ x: 0, y, width: STRIP, height: h }); }
   if (W.panelBar) { W.panelBar.setVisible(panel > 0); W.panelBar.setBounds({ x: strip + rail, y, width: panel, height: HEADER }); }
   for (const [id, view] of W.panels || []) {
     view.setVisible(panel > 0 && id === W.panelId);
     view.setBounds({ x: strip + rail, y: y + HEADER, width: panel, height: Math.max(0, h - HEADER) });
   }
-  return { strip, panel: panel ? panel + 1 : 0 }; // a 1 px window-colour gutter keeps a white panel apart from a white page
+  if (W.panelDivider) {
+    const v = W.panelDivider, origin = strip + rail;
+    v.setVisible(panel > 0);
+    v.setBounds(W.panelDragging ? { x: origin, y, width: Math.max(0, width - origin), height: h } : { x: origin + panel, y, width: HANDLE, height: h });
+    if (panel) {
+      W.win.contentView.addChildView(v);
+      v.webContents.send('sidebar:resize', { width: panel, max: clampWidth(width, width, width - origin - right - 240 - HANDLE), dragging: !!W.panelDragging });
+    }
+  }
+  return { strip, panel: panel ? panel + HANDLE : 0 };
 }
 function dispose(W) {
-  for (const v of [W.sidebarView, W.panelBar, ...W.panels?.values() || []]) if (v && !v.webContents.isDestroyed()) v.webContents.close();
+  for (const v of [W.sidebarView, W.panelBar, W.panelDivider, ...W.panels?.values() || []]) if (v && !v.webContents.isDestroyed()) v.webContents.close();
   W.panels?.clear();
 }
 function forget(P) {
@@ -93,6 +142,15 @@ function forget(P) {
 }
 function register(c) {
   ctx = c;
+  c.handle('sidebar:resize', ({ width, active }, { W, profile: P }) => {
+    if (P.incognito || !state(W).enabled || !W.panelId || (active !== undefined && typeof active !== 'boolean') || (width !== undefined && (!Number.isFinite(width) || width < 0))) return { ok: false, error: 'bad-input' };
+    if (active !== undefined) W.panelDragging = active;
+    if (width !== undefined) W.panelWidth = clampWidth(width || DEFAULT_WIDTH, W.win.getContentSize()[0]);
+    if (!W.panelDragging && W.panelWidth !== undefined) {
+      settings.of(P).set('sidebar', { ...config(P), width: Math.max(320, W.panelWidth) }); delete W.panelWidth;
+    }
+    ctx.layoutWindow(W); return { ok: true };
+  });
   c.handle('sidebar:state', (_p, { W }) => ({ ok: true, ...state(W) }));
   c.handle('sidebar:toggle', (_p, { profile: P }) => P.incognito ? { ok: false, error: 'incognito' } : settings.of(P).set('sidebar', { ...config(P), enabled: !config(P).enabled }));
   c.handle('sidebar:open', ({ id }, { W }) => { const ok = open(W, id); if (ok) ctx.layoutWindow(W); return { ok }; });
@@ -108,4 +166,4 @@ function register(c) {
     return { ok: true };
   });
 }
-module.exports = { register, state, sync, open, layout, dispose, forget, partition, sessionFor, STRIP };
+module.exports = { register, state, sync, open, layout, dispose, forget, partition, sessionFor, STRIP, HANDLE, clampWidth, ownerPanel, readOwnerPanel };

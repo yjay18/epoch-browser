@@ -49,6 +49,7 @@ module.exports = async h => {
     check('Open-Meteo replies are parsed: Fahrenheit, snow', !!c && c.weather.temp === 30 && c.weather.icon === 'snow' && /temperature_unit=fahrenheit/.test(forecasts().at(-1)), c && c.weather);
     const SET = tabs.openSettings(); await until(() => !tabs.wcOf(SET).isLoading() && tabs.wcOf(SET).getURL().includes('settings'));
     const swc = tabs.wcOf(SET), I = code => swc.executeJavaScript(code);
+    await I(`openSettingsSection('startpage'); true`);
     await until(() => I(`!!document.getElementById('wxForm')`), 5000);
     await I(`document.getElementById('wxCity').value = 'Porto'; document.getElementById('wxForm').requestSubmit(); true`);
     await until(() => settings.get('weather').city === 'Porto', 5000);

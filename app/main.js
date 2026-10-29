@@ -98,7 +98,7 @@ const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…
 const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'chat:bar', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick', 'tabs:act', 'groups:update']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 const FORBIDDEN = { ok: false, error: 'forbidden' };
-const SECTIONS = new Set(['profiles', 'startpage', 'looks', 'plugins', 'widgets', 'skills', 'routines', 'ai', 'extensions', 'sidebar', 'memory', 'backup', 'about']); // settings:open {section}: the settings page scrolls there (#hash)
+const SECTIONS = new Set(['profiles', 'search', 'looks', 'plugins', 'startpage', 'downloads', 'browsing', 'blocking', 'permissions', 'sidebar', 'ai', 'spending', 'usage', 'chat', 'ghost', 'vault', 'wallet', 'import', 'agents', 'privacy', 'clear', 'widgets', 'skills', 'routines', 'extensions', 'memory', 'backup', 'about']); // settings:open {section}: the settings page scrolls there (#hash)
 // pass FS (ARCHITECTURE.md 28): cards that cannot wait behind a page in full screen (it ends first); every other card waits
 const URGENT = new Set(['action', 'cap', 'steps', 'takeover']);
 const FS_WORLD = 1008; // isolated world for the one constant full-screen snippet (1001 agent … 1007 picture in picture, 1010 watch)
@@ -565,6 +565,7 @@ function sendTo(W, name, channel, data) {
 function raiseShell(W) {
   if (!alive(W) || !W.shellView) return;
   if (W.ghostsOpen && W.ghostView) { W.win.contentView.addChildView(W.ghostView); ghost.raisePeek(W.tabs); }
+  if (W.panelDivider?.getVisible()) W.win.contentView.addChildView(W.panelDivider);
   W.win.contentView.addChildView(W.shellView);
   const f = W.tabs && W.tabs.fullscreenId(); if (f != null) W.win.contentView.addChildView(W.tabs.viewOf(f)); // a page in full screen stays on top
 }
@@ -643,7 +644,7 @@ function handle(channel, fn, from = 'shell') {
       if (!X.tabs) continue;
       for (const f of froms) {
         // the bar, the vertical tab rail and the split divider (pass D1) are this window's trusted shell views
-        if (f === 'shell') { if ((e.sender === X.shellView.webContents || e.sender === X.tabRail?.webContents || e.sender === X.sidebarView?.webContents || e.sender === X.panelBar?.webContents || X.tabs.isSplitter(e.sender)) && e.senderFrame === e.sender.mainFrame) { via = 'shell'; break; } }
+        if (f === 'shell') { if ((e.sender === X.shellView.webContents || e.sender === X.tabRail?.webContents || e.sender === X.sidebarView?.webContents || e.sender === X.panelBar?.webContents || e.sender === X.panelDivider?.webContents || X.tabs.isSplitter(e.sender)) && e.senderFrame === e.sender.mainFrame) { via = 'shell'; break; } }
         else if (X.tabs.isInternalSender(e, f)) { via = f; break; }
       }
       if (via) { W = X; break; }
@@ -887,7 +888,14 @@ function registerIpc() {
     p.finish(choice);
     return { ok: true };
   }, ['shell','chat','lab']);
-  // section (optional): 'profiles' | 'startpage', the settings page scrolls there (its #hash)
+  // Settings keeps its open groups in this window only.
+  handle('settings:sections', ({ open }, { W }) => {
+    if (open !== undefined) {
+      if (!Array.isArray(open) || open.length > SECTIONS.size || open.some(s => !SECTIONS.has(s))) return BAD;
+      W.settingsSections = [...new Set(open)];
+    }
+    return { ok: true, open: W.settingsSections || [] };
+  }, 'settings');
   handle('settings:open', async ({ section }, meta) => {
     if (section !== undefined && !SECTIONS.has(section)) return BAD;
     const B = profiles.base(meta.profile); // pass D1 (25.4): an incognito window's settings open in its parent's window
@@ -896,7 +904,7 @@ function registerIpc() {
     if (section) {
       const wc = m.wcOf(id);
       if (wc) {
-        const go = () => wc.executeJavaScript(`location.hash = ${JSON.stringify('#' + section)}`).catch(() => {});
+        const go = () => { wc.send('settings:section', { section }); wc.executeJavaScript(`location.hash = ${JSON.stringify('#' + section)}`).catch(() => {}); };
         if (wc.isLoading() || !wc.getURL()) wc.once('did-finish-load', go); else go();
       }
     }

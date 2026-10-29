@@ -152,7 +152,7 @@ const VALIDATE = {
       ids.add(id);
       return { id, name, url: u.href };
     });
-    return { enabled: bool(v.enabled, 'enabled'), panels, width: int(v.width, 280, 700, 'panel width') };
+    return { enabled: bool(v.enabled, 'enabled'), panels, width: Math.max(320, int(v.width, 280, 10000, 'panel width')) };
   },
   reading(v) {
     v = withDefaults('reading', v);

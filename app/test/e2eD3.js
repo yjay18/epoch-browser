@@ -89,6 +89,7 @@ module.exports = async h => {
     const sid = tabs.openSettings();
     await until(() => { const w = tabs.wcOf(sid); return w && !w.isLoading() && w.getURL().includes('settings.html'); }, 10000);
     const SW = tabs.wcOf(sid), I = js => SW.executeJavaScript(js, true);
+    await I(`openSettingsSection('wallet'); true`);
     check('settings has a payment methods and addresses section beside passwords', await until(() => I(`(s => !!s && s.previousElementSibling.id === 's-vault'
       && s.querySelector('h2').textContent.endsWith('Payment methods and addresses'))(document.getElementById('s-wallet'))`)));
     await I(`document.getElementById('addCard').click(); document.getElementById('cNumber').value = '4242 4242 4242 4242';

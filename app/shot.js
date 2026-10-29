@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, eight Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F scenes (136 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, ten Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F scenes (138 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -179,6 +179,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
     const set = tabs.openSettings(), swv = tabs.viewOf(set).webContents;
     await until('the settings page', () => !swv.isLoading() && swv.executeJavaScript(`document.fonts.ready.then(() => !!document.querySelector('#about'))`));
+    await swv.executeJavaScript(`document.querySelectorAll('.section-toggle[aria-expanded="true"]').forEach(b => b.click()); scrollTo(0, 0); true`);
     await sleep(800);
     await shoot(p + '11-settings');
     tabs.close(set);
@@ -189,7 +190,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   async function shoot(name, extra = [], { fullPage = false, on = null } = {}) {
     const PR = on ? on.profile : profile, TB = on ? on.tabs : tabs, SV = on ? on.shellView : shellView, WIN = on ? on.win : win;
     const windowRecord = require('./profiles').windowOf(PR), tr = require('./plugin-host').transitions.get(PR.id);
-    extra = [...new Set([...extra, ...[windowRecord.sidebarView, windowRecord.tabRail, windowRecord.panelBar, ...windowRecord.panels?.values() || []].filter(v => v?.getVisible()), ...(tr ? [tr.view] : [])])];
+    extra = [...new Set([...extra, ...[windowRecord.sidebarView, windowRecord.tabRail, windowRecord.panelBar, windowRecord.panelDivider, ...windowRecord.panels?.values() || []].filter(v => v?.getVisible()), ...(tr ? [tr.view] : [])])];
     const tab = TB.viewOf(TB.activeId());
     if (!tab) throw new Error('no active tab');
     let [si, ti, ...xi] = await Promise.all([SV.webContents.capturePage(), tab.webContents.capturePage(), ...extra.map(v => v.webContents.capturePage())]);
@@ -358,13 +359,13 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     usage.record({ at: now, provider: 'anthropic', model: 'claude-haiku-5-5', feature: 'chat', inTokens: 4200, outTokens: 600, usd: 0.0007, profile: profile.id });
     const set = tabs.openSettings(), swv = tabs.viewOf(set).webContents;
     await until('the settings page', () => !swv.isLoading() && swv.executeJavaScript(`document.fonts.ready.then(() => !!document.querySelector('#provList details'))`));
-    await swv.executeJavaScript(`(d => { d.open = true; return true; })([...document.querySelectorAll('#provList details')].find(d => d.querySelector('summary .label').textContent === 'OpenRouter'))`);
+    await swv.executeJavaScript(`openSettingsSection('ai'); (d => { d.open = true; return true; })([...document.querySelectorAll('#provList details')].find(d => d.querySelector('summary .label').textContent === 'OpenRouter'))`);
     await until('the OpenRouter models', () => swv.executeJavaScript(`[...document.querySelectorAll('#provList .model .mid')].some(n => n.textContent === 'reflection/beam:free')`));
     await swv.executeJavaScript(`[...document.querySelectorAll('#provList details')].find(d => d.open).scrollIntoView(); scrollBy(0, -12); true`);
     await sleep(900);
     await shoot(p + '29-settings-models');
     for (const [name, hash] of [['30-settings-spending', 's-spending'], ['31-settings-usage', 's-usage']]) {
-      await swv.executeJavaScript(`loadUsage && loadUsage(); loadPlans && loadPlans(); document.getElementById('${hash}').scrollIntoView(); true`);
+      await swv.executeJavaScript(`loadUsage && loadUsage(); loadPlans && loadPlans(); openSettingsSection('${hash}'); true`);
       await sleep(900);
       await shoot(p + name);
     }
@@ -395,7 +396,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     for (const [name, hash] of [['21-settings-profiles', 'profiles'], ['22-settings-startpage', 'startpage']]) {
       const set = tabs.openSettings(), swv = tabs.viewOf(set).webContents;
       await until('the settings page', () => !swv.isLoading() && swv.executeJavaScript(`document.fonts.ready.then(() => !!document.querySelector('#s-${hash}'))`));
-      await swv.executeJavaScript(`location.hash = '#${hash}'; document.getElementById('s-${hash}').scrollIntoView(); true`);
+      await swv.executeJavaScript(`location.hash = '#${hash}'; openSettingsSection('${hash}'); true`);
       await sleep(900);
       await shoot(p + name);
       tabs.close(set);
@@ -462,7 +463,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await until('plugin settings',()=>!wc.isLoading()&&wc.executeJavaScript(`document.querySelectorAll('#pluginLibrary details').length>0`));
     try {
       for(const [name,id] of [['32-settings-looks','s-looks'],['33-settings-plugins','s-plugins']]) {
-        await wc.executeJavaScript(`document.getElementById('${id}').scrollIntoView(); true`);await sleep(SETTLE_MS);await shoot(p+name);
+        await wc.executeJavaScript(`openSettingsSection('${id}'); true`);await sleep(SETTLE_MS);await shoot(p+name);
       }
       tabs.activate(tabs.homeTab({create:true}));
       store.configure({layout:{position:'top',verticalTabs:true,autoHide:false,compact:false}});layout();
@@ -475,7 +476,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await sleep(SETTLE_MS);await shoot(p+'35-bottom-bar');await swc.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');await unfit(tabs.wcOf(tabs.activeId()));
       store.configure({layout:saved.layout,theme:'dot-light'});layout();tabs.activate(set);
       await until('light theme',()=>wc.executeJavaScript(`document.documentElement.dataset.dotTheme==='dot-light'`));
-      await wc.executeJavaScript(`document.getElementById('s-looks').scrollIntoView(); true`);await sleep(SETTLE_MS);await shoot(p+'36-light-theme');
+      await wc.executeJavaScript(`openSettingsSection('looks'); true`);await sleep(SETTLE_MS);await shoot(p+'36-light-theme');
       store.configure({theme:'dot-dark',transitions:{default:'dot-dissolve',random:[],pairs:{}}});store.set('dot-dissolve',{settings:{duration:3}});
       tabs.activate(tabs.homeTab({create:true}));await until('road background',()=>!tabs.wcOf(tabs.activeId()).isLoading());
       const tr=host.startTransition(profile,'home','work');await until('transition frame',()=>tr&&!tr.view.webContents.isLoading());await sleep(350);await shoot(p+'37-transition');host.endTransition(profile);
@@ -518,7 +519,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       store.discard(d.id);await B(`load()`);await unfit(wc);
       tabs.activate(web);const webWC=tabs.wcOf(web);await WS.pick(profile,'Keep an eye on this');await fit(webWC,tabs.viewOf(web).getBounds());const at=await webWC.executeJavaScript(`(()=>{const r=document.querySelector('h1').getBoundingClientRect();return{x:Math.round(r.x+20),y:Math.round(r.y+10)}})()`);webWC.sendInputEvent({type:'mouseMove',...at});await sleep(SETTLE_MS);await shoot(p+'41-watch-picker');WS.close(profile);await unfit(webWC);
       const offer=D.offer(profile,'compare my findings','A comparison of useful things. '.repeat(8));await S(`agentQ.textContent='Compare the findings';agentLog.replaceChildren();agentOut.replaceChildren(dashboardOfferCard(${JSON.stringify(offer)}));showPanel();true`);await sleep(SETTLE_MS);await shoot(p+'43-dashboard-offer');await S(`closePanel();true`);
-      const set=tabs.openSettings(),setWC=tabs.wcOf(set);await until('widget settings',()=>!setWC.isLoading()&&setWC.executeJavaScript(`document.getElementById('scheduledWidgets').children.length>0`));await setWC.executeJavaScript(`document.getElementById('s-widgets').scrollIntoView();true`);await sleep(SETTLE_MS);await shoot(p+'44-widget-settings');tabs.close(set);
+      const set=tabs.openSettings(),setWC=tabs.wcOf(set);await until('widget settings',()=>!setWC.isLoading()&&setWC.executeJavaScript(`document.getElementById('scheduledWidgets').children.length>0`));await setWC.executeJavaScript(`openSettingsSection('widgets');true`);await sleep(SETTLE_MS);await shoot(p+'44-widget-settings');tabs.close(set);
     }finally{WS.close(profile);host.endTransition(profile);Object.assign(looks.data,saved);looks.save();require('./looks').refresh(profile);if(tab)tabs.close(tab);tabs.activate(web);}
   }
 
@@ -563,7 +564,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       // Settings › AI's import button, and the card the import asks with (a fixture file of fake keys; Esc cancels it)
       const set = tabs.openSettings(), swv = tabs.viewOf(set).webContents;
       await until('the settings page', () => !swv.isLoading() && swv.executeJavaScript(`document.fonts.ready.then(() => !!document.getElementById('importKeys'))`));
-      await swv.executeJavaScript(`document.getElementById('importKeys').scrollIntoView({ block: 'center' }); true`);
+      await swv.executeJavaScript(`openSettingsSection('ai'); document.getElementById('importKeys').scrollIntoView({ block: 'center' }); true`);
       const env = path.join(tmp, 'test-keys.env');
       fs.writeFileSync(env, `ANTHROPIC_API_KEY=sk-ant-shot-${'a'.repeat(30)}\nOPENCODE_API_KEY=oc-shot-${'o'.repeat(30)}\nCOMMANDCODE_API_KEY=cc-shot-${'c'.repeat(30)}\n`);
       const asked = importKeys(env);
@@ -642,7 +643,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await shoot(p + '62-dashboard-handoff'); await unfit(dwc);
       set = tabs.openSettings(); const swc = tabs.wcOf(set);
       await until('Settings › Start page', () => !swc.isLoading() && swc.executeJavaScript(`document.getElementById('wxNow').textContent.startsWith('Lisbon · ')`));
-      await swc.executeJavaScript(`document.getElementById('s-startpage').scrollIntoView(); true`); await sleep(SETTLE_MS);
+      await swc.executeJavaScript(`openSettingsSection('startpage'); true`); await sleep(SETTLE_MS);
       await shoot(p + '63-settings-startpage');
       await unfit(hwc());
     } finally {
@@ -719,7 +720,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       // Settings › Browsing and the filter lists
       const set = tabs.openSettings(); opened.push(set); const swc = tabs.wcOf(set);
       await until('Settings › Browsing', () => !swc.isLoading() && swc.executeJavaScript(`!!document.getElementById('s-browsing') && document.querySelectorAll('#filterLists li').length > 0`), 30000);
-      await swc.executeJavaScript(`document.getElementById('s-browsing').scrollIntoView(); true`); await sleep(800);
+      await swc.executeJavaScript(`openSettingsSection('browsing'); true`); await sleep(800);
       await shoot(p + '70-settings-browsing');
     } finally {
       for (const w of fitted) await unfit(w).catch(() => {});
@@ -792,7 +793,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await unfit(tabs.wcOf(V)).catch(() => {});
       tabs.activate(set);
       await until('Settings › Extensions', () => swc.executeJavaScript(`document.querySelectorAll('#extList li').length === 1 && document.fonts.ready.then(() => true)`));
-      await swc.executeJavaScript(`document.getElementById('s-extensions').scrollIntoView(); true`); await sleep(800);
+      await swc.executeJavaScript(`openSettingsSection('extensions'); true`); await sleep(800);
       await shoot(p + '87-settings-extensions');
     } finally {
       ext._setPicker(null);
@@ -855,7 +856,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       set = tabs.openSettings(); const sw = tabs.wcOf(set);
       await until('Phase C Passwords', () => !sw.isLoading() && sw.executeJavaScript(`document.querySelector('#agentGrants')?.textContent.includes(${JSON.stringify(host)})`));
       await fit(sw, tabs.viewOf(set).getBounds());
-      await sw.executeJavaScript(`document.getElementById('s-vault').scrollIntoView();true`); await sleep(SETTLE_MS);
+      await sw.executeJavaScript(`openSettingsSection('vault');true`); await sleep(SETTLE_MS);
       await shoot(p + '97-agent-signin-settings');
       await sw.executeJavaScript(`[...document.querySelectorAll('#logins button')].find(b=>b.textContent==='Change 2FA').click();[...document.querySelectorAll('#logins button')].find(b=>b.textContent==='Show code').click();true`);
       await until('the owner code', () => sw.executeJavaScript(`!![...document.querySelectorAll('#logins code')].find(e=>!e.hidden&&/^\\d{6}$/.test(e.textContent))`));
@@ -896,7 +897,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       routine = store.save(value); routine = store.save({ ...value, steps: [...value.steps, 'Check the order count'] }, routine.id, routine.version);
       sid = tabs.openSettings(); await loaded(sid); let wc = tabs.wcOf(sid); await wc.loadURL(wc.getURL()); await loaded(sid);
       await until('routine list', () => wc.executeJavaScript(`document.querySelector('#routineList').textContent.includes('Morning orders')`));
-      await fit(wc, tabs.viewOf(sid).getBounds()); await wc.executeJavaScript(`document.getElementById('s-routines').scrollIntoView();true`); await sleep(SETTLE_MS); await shoot(p + '100-routines'); await unfit(wc);
+      await fit(wc, tabs.viewOf(sid).getBounds()); await wc.executeJavaScript(`openSettingsSection('routines');true`); await sleep(SETTLE_MS); await shoot(p + '100-routines'); await unfit(wc);
       teach.drafts.set(profile.id, { value, P: profile }); await wc.loadURL(wc.getURL()); await loaded(sid);
       await until('routine draft', () => wc.executeJavaScript(`!document.querySelector('#routineEditor').hidden`)); await fit(wc, tabs.viewOf(sid).getBounds());
       await wc.executeJavaScript(`document.getElementById('routineHeading').scrollIntoView();true`); await sleep(SETTLE_MS); await shoot(p + '101-routine-draft'); await unfit(wc); teach.discard(profile);
@@ -922,7 +923,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await fit(wc, tabs.viewOf(settings).getBounds());
     await until('phase F settings', () => wc.executeJavaScript('!!document.getElementById("memoryItems")?.children.length'));
     for (const [section, name] of [['memory', '90-memory'], ['backup', '91-backup'], ['about', '92-updates']]) {
-      await wc.executeJavaScript(`document.getElementById('s-${section}').scrollIntoView(); document.fonts.ready.then(() => true)`);
+      await wc.executeJavaScript(`openSettingsSection('${section}'); document.fonts.ready.then(() => true)`);
       if (section === 'about') await wc.executeJavaScript(`document.getElementById('updateInstall').hidden=false; document.getElementById('updateStatus').textContent='Version 0.2.0 is ready · restart when you choose'; true`);
       await sleep(SETTLE_MS); await shoot(p + name);
     }
@@ -931,7 +932,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     fs.writeFileSync(archive, await require('./backup').encrypt({ v: 1, files: [{ name: 'Profiles/' + profile.id + '/settings.json', data: Buffer.from('{"v":1}').toString('base64'), sealed: false }] }, 'fixture backup password'));
     try {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [archive] });
-      await wc.executeJavaScript(`document.getElementById('s-backup').scrollIntoView(); document.getElementById('backupPassword').value='fixture backup password'; document.getElementById('backupPreview').click(); true`);
+      await wc.executeJavaScript(`openSettingsSection('backup'); document.getElementById('backupPassword').value='fixture backup password'; document.getElementById('backupPreview').click(); true`);
       await until('restore preview', () => wc.executeJavaScript('!document.getElementById("backupChanges").hidden'));
       await sleep(SETTLE_MS); await shoot(p + '98-restore-preview');
     } finally { dialog.showOpenDialog = originalPick; fs.rmSync(archive, { force: true }); }
@@ -1270,7 +1271,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
         'skills settings',
         () => !sw.isLoading() && sw.executeJavaScript(`document.getElementById('skillList').children.length>=8`)
       );
-      await sw.executeJavaScript(`document.getElementById('s-skills').scrollIntoView();true`);
+      await sw.executeJavaScript(`openSettingsSection('skills');true`);
       await sleep(SETTLE_MS);
       await shoot(p + '50-skills-settings');
       tabs.activate(web);
@@ -1312,7 +1313,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   /** Phase A: every new owner surface, plus sleeping tabs and the sidebar beside a rail and split. */
   async function passA(p, web) {
     const store = require('./settings-store').of(profile), saved = store.get('sidebar');
-    const look = require('./plugins').of(profile), oldLayout = { ...look.data.layout }, wr = require('./profiles').windowOf(profile);
+    const look = require('./plugins').of(profile), oldLayout = { ...look.data.layout }, wr = require('./profiles').windowOf(profile), savedDock = wr.dockOpen;
     const fitted = new Set(), made = [];
     if (!tabs.has(web)) made.push(web = tabs.create({ url })); // passTabs closed the earlier scenes' tabs, this fixture page included
     const fitView = async view => { if (!view || view.webContents.isDestroyed()) return; const wc = view.webContents; if (fitted.has(wc)) await unfit(wc); await fit(wc, view.getBounds()); fitted.add(wc); };
@@ -1323,13 +1324,24 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await fitView(tabs.viewOf(web)); await sleep(SETTLE_MS); await shoot(p + '91-site-settings');
       await S(`document.querySelector('#siteClear').click(); true`); await sleep(SETTLE_MS); await shoot(p + '92-site-clear');
       await S(`closeShield(); document.activeElement?.blur(); true`);
-      store.set('sidebar', { enabled: true, width: 400, panels: [{ id: 'shotmessages', name: 'Messages', url: url + 'panel-a' }] }); layout();
+      store.set('sidebar', { enabled: true, width: 400, panels: [{ id: 'shotmessages', name: 'WhatsApp', url: url + 'panel-a' }, ...require('./pages/panel-presets').presets.map(p => ({ id: 'shot' + p.id, name: p.name, url: p.url }))] }); layout();
       await S(`dot.sidebar.open('shotmessages')`);
       const pv = wr.panels.get('shotmessages');
       await until('web panel', () => tabReady(pv.webContents, url + 'panel-a'));
       for (const v of [wr.sidebarView, wr.panelBar]) await until('panel chrome', () => v.webContents.executeJavaScript(`typeof dotPhaseA === 'object'`));
       for (const v of [wr.sidebarView, wr.panelBar, pv, tabs.viewOf(web)]) await fitView(v);
       await sleep(SETTLE_MS); await shoot(p + '93-web-panel');
+      await until('resize handle', () => !wr.panelDivider.webContents.isLoading() && wr.panelDivider.webContents.executeJavaScript(`document.documentElement.dataset.surface === 'panelresize'`));
+      await fitView(wr.panelDivider);
+      await wr.panelDivider.webContents.executeJavaScript(`document.getElementById('panelResize').focus(); true`);
+      await sleep(SETTLE_MS); await shoot(p + '93a-panel-resize-handle');
+      if (!wr.dockOpen) await S(`dot.chat.open()`);
+      const chatWC = wr.dock.webContents;
+      await until('panel chat context', () => !chatWC.isLoading() && chatWC.executeJavaScript(`typeof previewContext === 'function'`));
+      await chatWC.executeJavaScript(`document.getElementById('attachPanel').click(); true`);
+      await until('side panel chip', () => chatWC.executeJavaScript(`document.getElementById('attach').textContent.includes('WhatsApp · side panel')`));
+      await sleep(SETTLE_MS); await shoot(p + '93b-panel-chat-chip', [wr.dock]);
+      if (!savedDock) await S(`dot.chat.toggle()`);
       await S(`dot.sidebar.quick()`);
       await until('quick metrics', () => S(`!document.querySelector('#quickSettings').hidden && /MB RAM/.test(document.querySelector('#quickMetrics').textContent)`));
       await sleep(SETTLE_MS); await shoot(p + '94-quick-settings');
@@ -1338,7 +1350,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await S(`dotPhaseA.closeQuick(); dot.sidebar.close(); dot.settings.open('sidebar')`);
       const sid = tabs.activeId(), sw = tabs.wcOf(sid); made.push(sid);
       await until('sidebar settings', () => sw.executeJavaScript(`!!document.querySelector('#sidebarPanels li')`));
-      await fitView(tabs.viewOf(sid)); await sw.executeJavaScript(`document.getElementById('s-sidebar').scrollIntoView(); true`);
+      await fitView(tabs.viewOf(sid)); await sw.executeJavaScript(`openSettingsSection('sidebar'); true`);
       await sleep(SETTLE_MS); await shoot(p + '95-sidebar-settings');
       tabs.activate(web);
       const sleepyUrl = url + 'sleep-a', sleepy = tabs.create({ url: sleepyUrl }); made.push(sleepy);
@@ -1355,6 +1367,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await sleep(SETTLE_MS); await shoot(p + '97-sidebar-rail-split', [tabs.viewOf(sleepy), ...(splitter ? [splitter] : [])]);
       tabs.unsplit(web);
     } finally {
+      if (wr.dockOpen !== savedDock) await S(`dot.chat.toggle()`);
       await S(`dotPhaseA.closeQuick(); closeShield(); dot.sidebar.close(); true`);
       for (const wc of fitted) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});
       store.set('sidebar', saved); look.configure({ layout: oldLayout }); layout();
@@ -1470,7 +1483,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       set=tabs.openSettings();const sw=tabs.wcOf(set);
       await until('replay retention setting',()=>!sw.isLoading()&&sw.executeJavaScript(`!!document.querySelector('#replayRetention')`));
       await fit(sw,tabs.viewOf(set).getBounds());
-      await sw.executeJavaScript(`document.querySelector('#s-ghost').scrollIntoView();true`);
+      await sw.executeJavaScript(`openSettingsSection('ghost');true`);
       await shoot(p+'95-replay-settings');await unfit(sw);
     } finally {
       selection.pending.get(W)?.end();if(started)await started.catch(()=>{});g?.close();if(W.ghostsOpen)setGhosts(false);setDock(false);
@@ -1579,6 +1592,8 @@ if (require.main === module) {
   assert.ok(/id="sidebarToggle"[^>]*title="Sidebar  ⌘⇧S"[^>]*aria-pressed="false"/.test(shellHTML));
   const picker = require('./pages/panel-presets');
   assert.deepStrictEqual(picker.presets.map(p => p.name), ['WhatsApp', 'LinkedIn', 'X', 'Instagram', 'Messenger']);
+  for (const p of picker.presets) { require('./plugin-format').panelSymbols({ [p.id]: picker.dots(p.id) }); assert.ok(!/<path|<image|<rect/.test(picker.symbol(p.id))); }
+  picker.setSymbols({ x: [[1, 2, 'accent']] }); assert.ok(picker.symbol('x').includes('fill="var(--accent)"')); picker.setSymbols();
   assert.ok(picker.added([{ url: 'https://www.linkedin.com/feed/' }], 'https://www.linkedin.com/messaging/'));
   assert.ok(!picker.added([{ url: 'https://www.instagram.com/' }], 'https://x.com/'));
   const savedDocument = global.document, picked = [];

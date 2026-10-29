@@ -6480,3 +6480,50 @@ setup as web pages.
 - `--smoke --net-probe` on a packaged build prints whether the main process reaches api.anthropic.com. Run it after any
   signing or entitlement change.
 - Tests: `node http.js` (wrapper), the e2e and the real-key harness exercise the installed fetch end to end.
+
+## 56. Panel context, resizable panels, panel symbols, collapsible settings
+
+This overrides the panel toolbar slider and generic preset symbols in §47, and Settings' expanded layout.
+
+- **Panel context.** Chat's + menu has Attach side panel; `@panel` previews the currently visible panel as a removable
+  “WhatsApp · side panel” chip. Preview reads metadata only. The trusted `chat:send` sender supplies its window; Send
+  snapshots that window's panel id/address before asynchronous work. `sidebar.readOwnerPanel` uses `page-context.js`'s
+  guarded read in isolated world 1001, including URL/title, password/card, embedded sign-in/payment and Safe Browsing
+  checks before/after extraction. Closing, switching or navigating the panel refuses the read. One panel counts toward
+  the five-ref/read turn budget and uses the other-page 8,000-character cap; `@page` retains its 30,000-character cap.
+  Panel text is fenced untrusted page data and sets both tab and dashboard taint, including later history turns.
+  Automatic page reading can be off while an owner attaches a panel. Panels stay outside the tab/agent/MCP registry;
+  agents, plugins and web pages gain no panel read or control channel. Incognito has no panels.
+- **Panel resizing.** A sandboxed trusted shell surface (`surface=panelresize`) owns a 6 px separator at the panel's
+  inner edge. Like split view, it captures the pointer, covers the content while dragging, and sends frame-aligned live
+  widths. Main clamps to 320 px–60% of the window, or less when necessary to leave 240 px of page room beside the dock
+  and rail. Drag completion saves the width per profile once; double-click or Home resets to 400 px. Arrow keys adjust
+  by 20 px. Lost capture/cancel/blur ends a drag; renderer loss removes the covering frame. There is no width slider.
+- **Symbols.** `pages/panel-presets.js` supplies 14×14 dot art (`r=".8"`) for WhatsApp, LinkedIn, X, Instagram and
+  Messenger, used by strip pins and preset tiles. Colours are branded, with per-dot Instagram/Messenger gradients;
+  X uses `fg`. Presets are identified by exact hostname. Custom panels retain the generic dot glyph; no favicon or
+  logo requests are added.
+- **Plugin format.** A theme's existing tokens JSON may also contain `panelSymbols`, separate from CSS tokens:
+  `{"panelSymbols":{"x":[[2,2,"fg"],[3,3,"#272622"],[4,4,"accent"]]}}`.
+  Keys are only `whatsapp/linkedin/x/instagram/messenger`. Each symbol has 1–196 unique dots, each exactly
+  `[x,y,colour]`: integer coordinates 0–13, and a hex colour (`#rgb[a]` or `#rrggbb[aa]`) or an existing colour-token
+  name such as `fg` or `accent`. Unknown fields, duplicates, raw SVG, CSS, URLs and non-colour tokens are refused by
+  `plugin-format.js` for disk packages and persisted patches alike. The active theme supplies replacements through
+  `plugins.look`/`looks:update`; only fixed circle markup is rendered. `dot-light/tokens.json` includes an X example.
+  Settings offers no direct symbol editor. Look refreshes also reach sidebar, panel toolbar and resize chrome.
+- **Settings groups.** Every top-level section has a native button with `aria-expanded` and `aria-controls`, collapsed
+  by default. Existing key status is mirrored in its title row. `settings-groups.js` opens/scrolls groups for hashes,
+  the Settings search form and `settings:section` events, including reopening an unchanged deep link. All section ids
+  are accepted by `settings:open` and `/settings <section>`. `settings:sections` keeps open ids in the sending window's
+  memory only, survives a Settings reload, and writes no profile or browser storage. Existing e2e/shot controls open
+  their groups through `openSettingsSection` before use.
+
+Checks: `node test/panel-resize.js` covers pointer capture, frame updates, release/cancellation, reset and keyboard;
+`node test/phase-a.js` covers panel guards, isolated execution, races, width bounds/reset and profile isolation;
+`node chat-store.js` covers owner-window-only panel context, fencing, limits and refs; `node plugin-format.js`,
+`node plugins.js` and `node shot.js` validate symbols and looks. `node test/settings-groups.js` covers default collapse,
+session restoration, toggles, repeated deep links and search, and is included in `npm run check`. Electron-only checks
+in `test/e2eContext.js` use a local panel and fake streaming model for the menu, chip/removal, caps and field refusals;
+`test/e2eA.js` checks divider keyboard/reset and sender refusal. `shot.js` shows branded pins/tiles, the highlighted
+resize handle, collapsed Settings and the panel-context chip; expected screenshot count is 138. Electron was not run
+in this worktree.

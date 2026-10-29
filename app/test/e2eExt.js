@@ -54,6 +54,7 @@ module.exports = async h => {
   const space0 = tabs.currentSpace();
   const SET = tabs.openSettings(); opened.add(SET); await loaded(SET);
   const I = js => W(SET).executeJavaScript(js);
+  await I(`openSettingsSection('extensions'); true`);
   const bar = () => S(`({ exts: [...document.querySelectorAll('#exts .ext')].map(b => ({ id: b.dataset.id, title: b.title, img: (b.querySelector('img').src || '').slice(0, 22),
     badge: b.querySelector('.xbadge')?.textContent || '' })), shown: !document.querySelector('#exts').hidden, menu: !document.querySelector('#extMenu').hidden,
     add: document.querySelector('#extAdd').hidden ? null : document.querySelector('#extAdd').dataset.id })`);

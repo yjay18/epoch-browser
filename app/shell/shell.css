@@ -596,7 +596,11 @@ body.overlay.pane-drop::before { display: none; }
 #panelPins button[aria-pressed="true"] { color: var(--accent); background: var(--hover); }
 :root[data-surface="panelbar"] #panelToolbar { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px; border-bottom: 1px solid var(--line); color: var(--muted); font: 11px var(--mono); }
 #panelName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-#panelWidth { width: 100px; accent-color: var(--accent); }
+#panelResize { display: none; }
+:root[data-surface="panelresize"] body { background: transparent; cursor: ew-resize; user-select: none; }
+:root[data-surface="panelresize"] #panelResize { display: block; position: fixed; top: 0; bottom: 0; left: 50%; width: 6px; margin-left: -3px; outline: none; }
+#panelResize::before { content: ''; position: absolute; inset: 0 2px; background: var(--line-strong); }
+#panelResize:hover::before, #panelResize:focus-visible::before, .dragging #panelResize::before { background: var(--accent); }
 #quickSettings { position: fixed; top: calc(var(--bar-h) + 8px); left: 48px; width: 330px; max-width: calc(100vw - 70px); max-height: calc(100vh - var(--bar-h) - 24px); overflow-y: auto; box-sizing: border-box; padding: 12px; background: var(--menu); color: var(--fg); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 18px 48px rgba(0,0,0,.45); z-index: 10; font: 12px var(--sans); }
 :root.bar-bottom #quickSettings { top: auto; bottom: calc(var(--bar-h) + 8px); }
 #quickSettings button { border: 0; border-radius: 6px; background: var(--hover); color: var(--fg); padding: 6px 9px; font: inherit; cursor: pointer; }

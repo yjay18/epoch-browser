@@ -4,7 +4,7 @@ const http = require('node:http');
 module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
   const settings = require('../settings-store').of(P0), store = require('../chat-store').of(P0);
   const wr = mainExports.windowOf(P0), tabs = wr.tabs, dockOpen = wr.dockOpen;
-  const savedAI = settings.get('ai'), savedChat = settings.get('chat'), active = tabs.activeId();
+  const savedAI = settings.get('ai'), savedChat = settings.get('chat'), savedSidebar = settings.get('sidebar'), active = tabs.activeId();
   const requests = [], replies = [], opened = [], chats = [];
   let secondWindow;
   const embed = http.createServer((_req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>Embed</title><p>frame-only-secret</p>'); });
@@ -23,6 +23,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
         : req.url === '/dom-shadow' ? '<div id="host"></div><script>document.getElementById("host").attachShadow({mode:"open"}).innerHTML=\'<input type="password">\';</script>' : '';
       return res.end('<!doctype html><title>DOM fixture</title><main>visible-parent-text</main>' + extra);
     }
+    if (req.url.startsWith('/panel')) { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<!doctype html><title>WhatsApp fixture</title><main>panel-only-kiwi ' + 'z'.repeat(9000) + ' outside-panel-limit</main>'); }
     if (req.url.startsWith('/fixture')) { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(req.url.includes('?other')
       ? '<!doctype html><title>Other fixture</title><main>The other code is copper-leaf. ' + 'z'.repeat(9000) + ' outside-other-limit</main>'
       : '<!doctype html><title>Context fixture</title><main>The page code is violet-cup.</main>'); }
@@ -60,6 +61,32 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     check('context: the answer shows Read this page', JSON.stringify(r.reads) === '["Read this page"]', r);
     await D(`openChat(${JSON.stringify(chats.at(-1))})`);
     check('context: the marker survives reopening the chat', !!await until(() => D(`document.querySelector('.page-read')?.textContent === 'Read this page'`)));
+
+    settings.set('sidebar', { enabled: true, width: 400, panels: [{ id: 'contextfixture', name: 'WhatsApp', url: base + '/panel' }] });
+    const oldPrefs = wr.phasePrefs; wr.phasePrefs = { ...oldPrefs, offscreen: true };
+    try { await S(`dot.sidebar.open('contextfixture')`); } finally { wr.phasePrefs = oldPrefs; }
+    const panelWC = wr.panels.get('contextfixture').webContents;
+    await until(() => !panelWC.isLoading() && panelWC.getURL() === base + '/panel');
+    await D(`document.getElementById('addAttachment').click(); document.getElementById('attachPanel').click(); true`);
+    check('panel context: the composer menu attaches a removable service chip', !!await until(() => D(`document.getElementById('attach').textContent.includes('WhatsApp · side panel') && !!document.querySelector('[aria-label="Remove side panel"]')`)));
+    await D(`document.querySelector('[aria-label="Remove side panel"]').click(); true`);
+    check('panel context: Remove clears the mention', !await D(`document.getElementById('input').value.includes('@panel')`));
+    settings.set('chat.readPages', false);
+    replies.push({ text: 'The panel code is kiwi.' }); await say('@panel what is the code?');
+    check('panel context: only the owner mention sends bounded untrusted panel text, even with automatic pages off', JSON.stringify(requests.at(-1).messages).includes('panel-only-kiwi') && !JSON.stringify(requests.at(-1)).includes('outside-panel-limit') && JSON.stringify(requests.at(-1)).includes('untrusted website content'));
+    check('panel context: history keeps the side panel ref', (await store.getChat(chats.at(-1))).chat.messages[0].refs.some(r => r.title === 'WhatsApp · side panel' && r.ok));
+    replies.push({ text: 'Four.' }); await say('What is two plus two?');
+    check('panel context: an open panel is absent without an owner mention', !JSON.stringify(requests.at(-1)).includes('panel-only-kiwi'));
+    await panelWC.executeJavaScript(`document.body.insertAdjacentHTML('beforeend', '<input type="password">'); true`);
+    replies.push({ text: 'The panel has a password field.' }); await say('@panel read it');
+    check('panel context: sign-in fields remain refused for explicit panel mentions', JSON.stringify(requests.at(-1)).includes('password field') && !JSON.stringify(requests.at(-1)).includes('panel-only-kiwi'));
+    await panelWC.executeJavaScript(`document.querySelector('input').remove(); document.body.insertAdjacentHTML('beforeend', '<input autocomplete="cc-number">'); true`);
+    replies.push({ text: 'The panel has a payment field.' }); await say('@panel read it');
+    check('panel context: payment fields remain refused', JSON.stringify(requests.at(-1)).includes('payment field') && !JSON.stringify(requests.at(-1)).includes('panel-only-kiwi'));
+    await S(`dot.sidebar.close()`);
+    replies.push({ text: 'No panel is open.' }); await say('@panel read it');
+    check('panel context: a closed panel cannot be read', JSON.stringify(requests.at(-1)).includes('no open side panel') && !JSON.stringify(requests.at(-1)).includes('panel-only-kiwi'));
+    settings.set('sidebar', savedSidebar); settings.set('chat.readPages', true);
 
     const other = tabs.create({ url: base + '/fixture?other' }); opened.push(other); await loaded(other); tabs.activate(tab);
     const policy = require('../page-context'), { AUTH_SITES, AUTH_HOSTS } = require('../blocker');
@@ -158,7 +185,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     if (secondWindow) secondWindow.win.close();
     wr.win.emit('focus');
     for (const id of chats) await store.remove(id);
-    settings.set('ai', savedAI); settings.set('chat', savedChat);
+    settings.set('ai', savedAI); settings.set('chat', savedChat); settings.set('sidebar', savedSidebar);
     for (const id of opened) tabs.close(id);
     tabs.activate(active);
     if (!dockOpen && wr.dockOpen) await S('dot.chat.toggle()');

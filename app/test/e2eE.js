@@ -36,6 +36,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     check('E: stopping sends only semantic events to the draft model', stopped.ok && JSON.stringify(prompt).includes('navigate') && !JSON.stringify(prompt).includes('private-password') && !JSON.stringify(prompt).includes('<table>'));
     check('E: stop removes raw recording and opens the routine draft', !teach.records.has(P0.id) && teach.drafts.get(P0.id)?.value.name === draft.name);
     settingsId = T.openSettings(); await loaded(settingsId); const sw = T.wcOf(settingsId), I = code => sw.executeJavaScript(code);
+    await I(`openSettingsSection('routines'); true`);
     await until(() => I(`!!document.querySelector('#routineName')?.value`));
     check('E: editor exposes steps, parameters, triggers, budgets and version history', await I(`['routineSteps','routineParameters','routineTriggers','routineMaxSpend','routineHistory'].every(id=>document.getElementById(id))`));
     const value = { ...draft, parameters: [{ name: 'query', default: 'orders' }] };

@@ -487,9 +487,18 @@ function previewContext() {
     const r = await call(api.context(text));
     const ul = $('attach');
     if (!r.ok || !r.refs.length) { ul.hidden = true; return; }
-    ul.replaceChildren(...r.refs.map(x => el('li', 'mono' + (x.ok ? '' : ' bad'),
-      x.ok ? `${x.ref === 'page' ? 'this page' : '@' + x.ref} · ${x.title}${x.host ? ' · ' + x.host : ''}`
-        : `${x.ref === 'page' ? '@page' : '@' + x.ref} · ${x.ref === 'page' ? 'no web page here (open the chat beside a page, or use @tab n)' : 'no web tab there'}`)));
+    if ($('input').value !== text) return;
+    ul.replaceChildren(...r.refs.map(x => {
+      const chip = el('li', 'mono' + (x.ok ? '' : ' bad'), x.ref === 'panel' ? (x.ok ? x.title : 'No open side panel') :
+        x.ok ? `${x.ref === 'page' ? 'this page' : '@' + x.ref} · ${x.title}${x.host ? ' · ' + x.host : ''}`
+          : `${x.ref === 'page' ? '@page' : '@' + x.ref} · ${x.ref === 'page' ? 'no web page here (open the chat beside a page, or use @tab n)' : 'no web tab there'}`);
+      if (x.ref === 'panel') {
+        const remove = el('button', 'btn small quiet', '×'); remove.type = 'button'; remove.setAttribute('aria-label', 'Remove side panel');
+        remove.onclick = () => { $('input').value = $('input').value.replace(/(^|\s)@panel\b/gi, '$1').trim(); previewContext(); autosize(); $('input').focus(); };
+        chip.append(remove);
+      }
+      return chip;
+    }));
     ul.hidden = false;
   }, 200);
 }
@@ -646,7 +655,11 @@ $('labFiles').onclick=()=>call(api.lab());
 function labCard(p){if(!(p.kind?.startsWith('lab')||p.kind==='background'||p.kind==='ghosts'||p.kind==='tab-edits'||p.kind==='action')||document.querySelector('[data-prompt="'+p.id+'"]'))return;const at=performance.now();const card=document.createElement('div');card.className=p.kind.startsWith('lab')?'lab-card':'prompt-card';card.dataset.prompt=p.id;card.dataset.kind=p.kind;const text=document.createElement('p');text.textContent=p.text;card.append(text);for(const c of p.choices){const b=document.createElement('button');b.className='btn small';b.textContent=c.label;b.onclick=()=>{if(performance.now()-at>=500)call(api.reply(p.id,c.id));};card.append(b);}if(emptyEl?.isConnected)emptyEl.remove();const log=document.getElementById('log');log.append(card);log.scrollTop=log.scrollHeight;}
 api.on('prompt:ask',labCard);api.on('prompt:settled',p=>{const c=document.querySelector('[data-prompt="'+p.id+'"]');if(c?.dataset.kind==='lab'&&p.choice==='yes'){$('lab').checked=true;document.body.classList.add('lab-on');}c?.remove();});api.prompts().then(r=>(r.prompts||[]).forEach(labCard));
 
-$('addAttachment').addEventListener('click', () => { const menu = $('attachmentMenu'); menu.hidden = !menu.hidden; $('addAttachment').setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) $('selectPage').focus(); });
+$('attachPanel').addEventListener('click', () => {
+    if (!/(^|\s)@panel\b/i.test($('input').value)) $('input').value = ($('input').value.trimEnd() + ' @panel ').trimStart();
+    $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false'); previewContext(); autosize(); $('input').focus();
+  });
+  $('addAttachment').addEventListener('click', () => { const menu = $('attachmentMenu'); menu.hidden = !menu.hidden; $('addAttachment').setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) $('attachPanel').focus(); });
 $('selectPage').addEventListener('click', selectOnPage);
 document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); selectOnPage(); } if (e.key === 'Escape') { $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false'); } });
 document.addEventListener('mousedown', e => { if (!e.target.closest('#attachmentMenu,#addAttachment')) { $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false'); } });

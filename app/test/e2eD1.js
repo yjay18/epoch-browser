@@ -186,6 +186,7 @@ module.exports = async h => {
         // Settings › Blocking: the filter lists row and Update now (dotInternal.blocker.update)
         const SET = tabs.openSettings(); opened.add(SET); const swc = W(SET), I = js => swc.executeJavaScript(js);
         await until(() => !swc.isLoading() && I(`document.querySelectorAll('#filterLists li').length >= 2`), 8000);
+        await I(`openSettingsSection('browsing'); openSettingsSection('blocking'); true`);
         check('Settings › Blocking lists the filter lists with their rules', await I(`(t => t.includes('EasyList') && t.includes('EasyPrivacy') && /\\d/.test(t))(document.getElementById('filterLists').textContent)`)
           && await I(`document.getElementById('listsWhen').textContent.startsWith('updated ')`), await I(`document.getElementById('filterLists').textContent + ' | ' + document.getElementById('listsWhen').textContent`));
         const n = fetched.length;

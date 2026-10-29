@@ -29,6 +29,26 @@ function color(v) {
     return i===3 ? n<=(percent?100:1) : hsl ? i===0 ? !percent&&n<=360 : percent&&n<=100 : n<=(percent?100:255);
   });
 }
+const PANEL_IDS = ['whatsapp', 'linkedin', 'x', 'instagram', 'messenger'];
+function panelSymbols(value) {
+  keys(value, PANEL_IDS, 'panel symbols');
+  const out = {};
+  for (const [id, dots] of Object.entries(value)) {
+    if (!Array.isArray(dots) || !dots.length || dots.length > 196) error('invalid panel symbol size');
+    const seen = new Set();
+    out[id] = dots.map(d => {
+      if (!Array.isArray(d) || d.length !== 3 || !d.slice(0, 2).every(n => Number.isInteger(n) && n >= 0 && n <= 13) ||
+          typeof d[2] !== 'string' || !(/^#(?:[\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})$/i.test(d[2]) || TOKENS[d[2]] === 'color') || seen.has(d[0] + ',' + d[1])) error('invalid panel symbol dot');
+      seen.add(d[0] + ',' + d[1]); return [...d];
+    });
+  }
+  return out;
+}
+function theme(value) {
+  if (!plain(value)) error('invalid theme');
+  const { panelSymbols: symbols = {}, ...rest } = value;
+  return { tokens: tokens(rest), panelSymbols: panelSymbols(symbols) };
+}
 function tokens(value) {
   if (!plain(value) || Object.keys(value).length > Object.keys(TOKENS).length) error('invalid theme tokens');
   for (const [k, v] of Object.entries(value)) {
@@ -114,15 +134,17 @@ function validateSnapshot(s) {
   let bytes = 0;
   for (const k of allowed) { const v = s.files[k]; if (typeof v !== 'string' || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(v) || (bytes += Buffer.byteLength(v, 'base64')) > 24 * 1024 * 1024) error('invalid snapshot file'); }
   if (m.provides.includes('skill') && Buffer.byteLength(s.files[m.entries.skill.instructions], 'base64') > 24000) error('skill instructions are too long');
-  if (m.provides.includes('theme')) tokens(JSON.parse(Buffer.from(s.files[m.entries.theme], 'base64').toString()));
+  if (m.provides.includes('theme')) theme(JSON.parse(Buffer.from(s.files[m.entries.theme], 'base64').toString()));
   if (m.provides.includes('skin')) for (const f of Object.values(m.entries.skin)) css(Buffer.from(s.files[f], 'base64').toString());
   return { manifest: m, files: { ...s.files } };
 }
-module.exports = { ID, SLOTS, SURFACES, TOKENS, plain, error, fileName, safeFile, tokens, css, schema, setting, manifest, files, snapshot, validateSnapshot };
+module.exports = { ID, SLOTS, SURFACES, TOKENS, PANEL_IDS, panelSymbols, theme, plain, error, fileName, safeFile, tokens, css, schema, setting, manifest, files, snapshot, validateSnapshot };
 if (require.main === module) {
   const a = require('node:assert/strict');
   a.deepEqual(tokens({ accent: '#ff6a2b', 'bar-height': '89px' }), { accent: '#ff6a2b', 'bar-height': '89px' });
   for (const v of [{ secret: 'red' }, { bg: 'url(https://evil.test)' }, { radius: '999px' }]) a.throws(() => tokens(v));
+  a.deepEqual(theme({ fg: '#fff', panelSymbols: { x: [[2, 3, 'fg']] } }).panelSymbols.x, [[2, 3, 'fg']]);
+  for (const symbols of [{ unknown: [[1, 1, '#fff']] }, { x: '<svg/>' }, { x: [] }, { x: Array(197).fill([1, 1, '#fff']) }, ...[[14, 0, '#fff'], [1.5, 0, '#fff'], [1, 1, 'url(x)'], [1, 1, 'sans'], [1, 1, '#fff', 'extra']].map(d => ({ x: [d] })), { x: [[1, 1, '#fff'], [1, 1, 'fg']] }]) a.throws(() => panelSymbols(symbols));
   a.equal(css('.tab { color: #eee; border-radius: 8px }').length, 1);
   for (const v of ['body {color:red}', '.x {position:fixed}', '@import "x";', '.x {background:url(x)}', '.x {color:var(--x)}', '.x{color:red!important}', '.x{c\\6flor:red}']) a.throws(() => css(v));
   a.ok(!fileName('../x') && !fileName('x/../y') && !fileName('/tmp/x'));

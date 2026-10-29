@@ -19,7 +19,7 @@ const OFF_CHANNELS = Object.freeze(['routines:', 'teach:', 'bookmarks:add', 'boo
   'plugins:set', 'plugins:configure', 'plugins:patch', 'plugins:resolve', 'plugins:restore', 'plugins:undo',
   'plugins:restore-look', 'plugins:preview', 'plugins:preview-resolve', 'plugins:close-preview', 'plugins:review-skill',
   'plugins:command', 'ai:set-price', 'ai:key-expiry', 'settings:pick-downloads-dir', 'usage:caps', 'usage:plans', 'looks:change',
-  'extensions:', 'dot:store-call', 'wallet:', 'sidebar:toggle', 'sidebar:open', 'sidebar:menu', 'sidebar:configure', 'replays:']); // 42: saved cards and addresses are the parent's (settings only); 31: Electron cannot load an extension into an in-memory session, and an install writes the parent's list; 34's page channel refuses incognito itself
+  'extensions:', 'dot:store-call', 'wallet:', 'sidebar:toggle', 'sidebar:open', 'sidebar:menu', 'sidebar:configure', 'sidebar:resize', 'replays:']); // 42: saved cards and addresses are the parent's (settings only); 31: Electron cannot load an extension into an in-memory session, and an install writes the parent's list; 34's page channel refuses incognito itself
 /** Stopping never calls a model, so it works with AI off (the owner may turn AI off while a run goes on). */
 const STOPS = new Set(['agent:stop', 'chat:stop', 'ghosts:stop', 'takeover:stop']);
 const STAGING = 'downloads-staging-incognito'; // <B.dir>/<STAGING>/<Pi.id>/ holds the window's .part files (downloads.js)
@@ -167,7 +167,7 @@ if (require.main === module) {
     'downloads:list downloads:open downloads:reveal find:start find:stop history:search home:command home:state ' +
     'incognito:open incognito:set-ai incognito:state keys:status looks:get nav:back nav:forward nav:go nav:reload nav:stop omni:suggest ' +
     'safe-browsing:status permissions:list permissions:revoke pip:toggle plugins:list plugins:read print:pdf print:print profiles:list profiles:open ' +
-    'prompt:list prompt:reply settings:get settings:open settings:set skills:list sources:list spaces:list spaces:switch ' +
+    'prompt:list prompt:reply settings:get settings:open settings:sections settings:set skills:list sources:list spaces:list spaces:switch ' +
     'split:close split:drag split:new split:ratio split:swap startpage:get tabs:activate tabs:close tabs:menu tabs:new ' +
     'groups:menu groups:update tabs:act tabs:all tabs:move tabs:move-group ' + // the tab pass (27.11): memory only here
     'reading:state reading:reader reading:translate reading:configure site:get site:set limiter:status sidebar:state sidebar:close sidebar:quick ' + // site edits stay in the incognito session; panel writes/open are refused above

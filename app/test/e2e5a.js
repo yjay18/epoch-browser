@@ -8,6 +8,7 @@ module.exports = async h => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-plugins-')), store = plugins.of(P0), saved = JSON.parse(JSON.stringify(store.data));
   const win = mainExports.windowOf(P0), SET = tabs.openSettings(); await loaded(SET);
   const I = js => W(SET).executeJavaScript(js), css = (wc,k) => wc.executeJavaScript(`getComputedStyle(document.documentElement).getPropertyValue(${JSON.stringify('--'+k)}).trim()`);
+  await I(`openSettingsSection('looks'); openSettingsSection('plugins'); true`);
   const autoControls = () => I(`(() => {
     const mode = document.querySelector('#lookAuto'), dayNight = document.querySelector('#lookDayNight'), schedule = document.querySelector('#lookScheduleControls'), toggle = document.querySelector('#lookAutoHide');
     return { mode: mode?.value ?? null, dayNightHidden: dayNight?.hidden ?? null, scheduleHidden: schedule?.hidden ?? null, radius: toggle ? getComputedStyle(toggle).borderRadius : null };

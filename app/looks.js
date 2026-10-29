@@ -31,7 +31,7 @@ async function apply(wc, P, surface) {
     const previous = state.key; state.key = key;
     if (previous) await wc.removeInsertedCSS(previous).catch(() => {});
     await wc.executeJavaScript(`document.documentElement.dataset.dotTheme=${JSON.stringify(look.theme)}; document.body.dataset.dotSurface=${JSON.stringify(surface)}; true`);
-    if (surface === 'shell') wc.send('looks:update', look);
+    if (['shell', 'settings'].includes(surface)) wc.send('looks:update', look);
   } catch {} // a reload or closed view gets the current look on its next did-finish-load
 }
 function attach(wc, P, surface) { wc.on('did-finish-load', () => { const state=states.get(wc); if(state){state.seq++;state.key=null;} apply(wc, P, surface); }); }
@@ -40,6 +40,7 @@ function refresh(P) {
   const W = require('./profiles').windowOf(P); if (!W) return;
   apply(W.shellView.webContents, P, 'shell');
   if (W.tabRail) apply(W.tabRail.webContents, P, 'shell');
+  for (const v of [W.sidebarView, W.panelBar, W.panelDivider]) if (v) apply(v.webContents, P, 'shell');
   for (const surface of ['settings', 'chat', 'ghosts', 'import', 'dashboard', 'lab']) for (const wc of W.tabs.internalContents(surface)) apply(wc, P, surface);
   ctx?.forProfile(P).applyLookLayout?.();
   require('./dashboards').syncBackground(P);

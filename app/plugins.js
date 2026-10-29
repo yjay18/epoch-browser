@@ -241,9 +241,9 @@ function autoTheme(s, date = new Date(), dark = false) {
   return enabled(id) ? id : enabled('dot-dark') ? 'dot-dark' : 'core';
 }
 function look(P, date, dark) {
-  const s = of(P); s.list(); const id = autoTheme(s, date, dark), theme = id === 'core' ? null : s.current(id), tokens = F.tokens(theme ? JSON.parse(bytes(theme, theme.manifest.entries.theme)) : JSON.parse(fs.readFileSync(path.join(__dirname, 'plugin-starters/dot-dark/tokens.json')))), skins = [];
+  const s = of(P); s.list(); const id = autoTheme(s, date, dark), theme = id === 'core' ? null : s.current(id), parsed = F.theme(theme ? JSON.parse(bytes(theme, theme.manifest.entries.theme)) : JSON.parse(fs.readFileSync(path.join(__dirname, 'plugin-starters/dot-dark/tokens.json')))), tokens = parsed.tokens, skins = [];
   for (const [surface, ids] of Object.entries(s.data.skins)) for (const id of ids) { if (!entries.get(id)?.snapshot || !s.state(id).enabled) continue; const snap = s.current(id), f = snap.manifest.entries.skin?.[surface]; if (f) skins.push({ surface, rules: F.css(bytes(snap, f)) }); }
-  return { theme: id, tokens, skins, layout: copy(s.data.layout) };
+  return { theme: id, tokens, panelSymbols: parsed.panelSymbols, skins, layout: copy(s.data.layout) };
 }
 function transition(P, from, to, random = Math.random) { const s = of(P), t = s.data.transitions, valid=id=>entries.get(id)?.snapshot&&s.current(id).manifest.provides.includes('transition')&&s.state(id).enabled, pair = t.pairs[from + '>' + to], pool = t.random.filter(valid), id = pair !== undefined ? pair : pool.length ? pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))] : t.default; return id && valid(id) ? id : null; }
 function addSource(id) { require('./command-sources').add({ id: 'plugin:' + id, label: entries.get(id)?.snapshot?.manifest.name || id, hint: 'plugin command · turn on Show in bar in Settings › Plugins', commands:P=>commands(P).filter(c=>c.id===id).map(c=>({...c,changes:true})), run:(P,text)=>runCommand(P,id,text,{model:true}), showInBar: P => entries.has(id) && of(P).state(id).enabled && of(P).state(id).showInBar, setShowInBar: (P, on) => of(P).set(id, { showInBar: on }) }); }
