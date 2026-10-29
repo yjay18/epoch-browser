@@ -145,6 +145,9 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .tk { flex: none; height: 22px; padding: 0 7px; border: 0; border-radius: 5px; background: none; color: var(--muted); font: 11.5px var(--mono); white-space: nowrap; }
 .tk:hover:not(:disabled), .tk[aria-expanded="true"] { color: var(--fg); background: var(--hover); }
 .tk:disabled { opacity: .8; } /* "pausing · finishing the current step" */
+.restyle-strip { display: flex; flex: none; align-items: center; gap: 2px; color: var(--accent); font: 11.5px var(--mono); }
+.restyle-strip .tk { color: var(--fg); }
+.term:is(.prompting, .paused, .keymode, .findmode) #siteStyleDraft { display: none; }
 
 /* Paused: the strip takes the box like the prompt card (which still goes first), and the page is the owner's. */
 .term.paused:not(.prompting) { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); }

@@ -1,0 +1,170 @@
+// Owner chat drafts only. Saved bases stay on disk until the owner clicks Keep in trusted chrome.
+'use strict';
+const path = require('node:path');
+const { readJson, writePrivate } = require('./store');
+const F = require('./site-style-format');
+const policy = require('./page-context');
+const { AUTH_SITES, AUTH_HOSTS } = require('./blocker');
+const sites = [...AUTH_SITES, ...AUTH_HOSTS, ...policy.BANK_SITES];
+const watchers = new Set();
+const bad = message => { throw Object.assign(new Error(message), { code: 'refused' }); };
+// An isolated-world observer reports only a safety boolean, never field values or page content.
+function safetyWatch(expected, sites, refuse, guarded, payment) {
+  globalThis.__dotRestyleWatch?.();
+  return new Promise(resolve => {
+    const observer = new MutationObserver(() => check());
+    const finish = unsafe => { observer.disconnect(); removeEventListener('pagehide', cancel); delete globalThis.__dotRestyleWatch; resolve(unsafe); };
+    const cancel = () => finish(false);
+    const check = () => { try { if (!guarded(expected, sites, refuse, false, () => true, payment).ok) finish(true); } catch { finish(true); } };
+    globalThis.__dotRestyleWatch = cancel;
+    observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['type', 'autocomplete', 'name', 'id', 'placeholder', 'aria-label', 'style', 'class'] });
+    addEventListener('pagehide', cancel, { once: true }); check();
+  });
+}
+function create({ profile: P, userData }) {
+  const file = path.join(userData, 'site-styles.json'), saved = new Map(), drafts = new Map();
+  const rows = !P.incognito && readJson(file, 16 * 1024 * 1024);
+  if (Array.isArray(rows)) for (const row of rows.slice(0, 100)) {
+    try { if (F.host('https://' + row.host) === row.host && typeof row.enabled === 'boolean') saved.set(row.host, { host: row.host, css: F.css(row.css), enabled: row.enabled }); } catch {}
+  }
+  const persist = () => { if (!P.incognito) writePrivate(file, JSON.stringify([...saved.values()])); };
+  const changed = () => Promise.all([...watchers].filter(s => s.P === P).map(s => refresh(s)));
+  const get = host => drafts.get(host) || saved.get(host);
+  return {
+    privateConfirmed: false,
+    get,
+    list: () => [...saved.values()].map(({ host, enabled }) => ({ host, enabled })),
+    state: host => ({ saved: saved.has(host), enabled: get(host)?.enabled === true, draft: drafts.has(host), draftId: drafts.get(host)?.draftId }),
+    async draft(host, css) {
+      if (F.host('https://' + host) !== host) bad('Choose an exact web host');
+      if (!saved.has(host) && !drafts.has(host) && saved.size + drafts.size >= 100) bad('Remove a saved site style first');
+      F.userCSS(css);
+      drafts.set(host, { host, css: F.css(css), enabled: true, draftId: require('node:crypto').randomUUID() }); await changed();
+      return { ok: true, host, draft: true };
+    },
+    async resolve(host, op, draftId) {
+      if (!['keep', 'undo', 'remove', 'on', 'off'].includes(op)) bad('Choose Keep or Undo');
+      if (draftId !== undefined && drafts.get(host)?.draftId !== draftId) bad('The draft changed. Review it again');
+      if (op === 'keep') { if (!drafts.has(host)) bad('No restyle draft'); const { draftId: _id, ...row } = drafts.get(host); saved.set(host, row); drafts.delete(host); persist(); }
+      if (op === 'undo') drafts.delete(host);
+      if (op === 'remove') { saved.delete(host); drafts.delete(host); persist(); }
+      if (op === 'on' || op === 'off') { if (drafts.has(host)) bad('Keep or Undo the draft first'); const row = saved.get(host); if (!row) bad('No saved site style'); saved.set(host, { ...row, enabled: op === 'on' }); persist(); }
+      await changed(); return { ok: true };
+    },
+    dispose() { drafts.clear(); saved.clear(); for (const s of [...watchers]) if (s.P === P) s.dispose(); }
+  };
+}
+const of = require('./profiles').scoped(create);
+async function guard(P, m, t, signal) {
+  if (signal?.aborted) bad('Stopped');
+  const wc = m.wcOf(t.id), pg = m.pageFor(t.id), url = t.url;
+  if (!wc || wc.isDestroyed() || wc.getURL() !== url || !F.host(url) || t.internal || t.isHome || t.error) bad('The page changed');
+  const reason = policy.refusal({ ...t, incognito: false }, sites);
+  if (reason) bad('Site styles unavailable on sign-in, bank or payment pages');
+  const check = () => {
+    if (signal?.aborted || wc.isDestroyed() || wc.getURL() !== url) bad('The page changed');
+    pg.safety?.();
+    if ((pg.frameUrls?.() || []).some(url => /^https?:/.test(url) && policy.refusal({ url }, sites))) bad('An embedded sign-in or payment page prevents site styles');
+  };
+  check();
+  const result = await pg.exec(`(${policy.guardedRead})(${JSON.stringify(url)},${JSON.stringify(sites)},(${policy.refusal}),false,()=>true,${JSON.stringify(require('./autofill').PAYMENT.source)})`);
+  check();
+  if (!result?.ok) bad('Site styles unavailable on sign-in, bank or payment pages');
+  return wc;
+}
+function view(s) {
+  const host = F.host(s.wc.getURL()), state = of(s.P).state(host);
+  return { tabId: s.id, url: s.wc.getURL(), host, ...state, applied: !!s.key };
+}
+async function refresh(s) {
+  const seq = ++s.seq;
+  const remove = async () => { const key = s.key; s.key = null; if (key && !s.wc.isDestroyed()) await s.wc.removeInsertedCSS(key).catch(() => {}); };
+  await remove();
+  if (s.wc.isDestroyed() || s.disposed || seq !== s.seq) return;
+  await s.wc.executeJavaScriptInIsolatedWorld?.(1001, [{ code: 'globalThis.__dotRestyleWatch?.(); true' }]).catch(() => {});
+  try {
+    const host = F.host(s.wc.getURL()), row = of(s.P).get(host);
+    if (row?.enabled && (!s.P.incognito || of(s.P).privateConfirmed)) {
+      const t = { id: s.id, url: s.wc.getURL(), title: s.wc.getTitle() };
+      await guard(s.P, s.m, t);
+      if (seq !== s.seq || s.disposed || s.wc.getURL() !== t.url) return;
+      const key = await s.wc.insertCSS(F.userCSS(row.css), { cssOrigin: 'user' });
+      if (seq !== s.seq || s.disposed || s.wc.isDestroyed() || s.wc.getURL() !== t.url) { if (!s.wc.isDestroyed()) await s.wc.removeInsertedCSS(key).catch(() => {}); return; }
+      s.key = key;
+      const code = `(${safetyWatch})(${JSON.stringify(t.url)},${JSON.stringify(sites)},(${policy.refusal}),(${policy.guardedRead}),${JSON.stringify(require('./autofill').PAYMENT.source)})`;
+      s.wc.executeJavaScriptInIsolatedWorld?.(1001, [{ code }]).then(async unsafe => {
+        if (!unsafe || seq !== s.seq || s.disposed) return;
+        const key = s.key; s.key = null;
+        if (key && !s.wc.isDestroyed()) await s.wc.removeInsertedCSS(key).catch(() => {});
+        if (!s.wc.isDestroyed()) s.send('site-styles:update', view(s));
+      }).catch(() => {});
+    }
+  } catch {} // Fail closed on navigation, unsafe pages and destroyed tabs.
+  if (!s.disposed && seq === s.seq && !s.wc.isDestroyed()) s.send('site-styles:update', view(s));
+}
+function watch(P, id, wc, send, m) {
+  const s = { P, id, wc, send, m, seq: 0, key: null };
+  watchers.add(s);
+  const loaded = () => refresh(s), start = (_e, _url, _inPlace, main) => { if (main === false) return; s.seq++; const key = s.key; s.key = null; if (key) wc.removeInsertedCSS(key).catch(() => {}); };
+  wc.on('did-start-navigation', start); wc.on('did-finish-load', loaded); wc.on('did-navigate-in-page', loaded);
+  // Recheck dynamic forms without trusting visibility changed by our own CSS.
+  const timer = setInterval(async () => {
+    if (!s.key || s.checking || wc.isDestroyed()) return;
+    s.checking = true;
+    try { await guard(P, m, { id, url: wc.getURL(), title: wc.getTitle() }); }
+    catch { const key = s.key; s.key = null; if (key && !wc.isDestroyed()) await wc.removeInsertedCSS(key).catch(() => {}); if (!wc.isDestroyed()) send('site-styles:update', view(s)); }
+    finally { s.checking = false; }
+  }, 750); timer.unref?.();
+  s.dispose = () => {
+    s.disposed = true; s.seq++; clearInterval(timer); watchers.delete(s);
+    if (!wc.isDestroyed()) { if (s.key) wc.removeInsertedCSS(s.key).catch(() => {}); wc.executeJavaScriptInIsolatedWorld?.(1001, [{ code: 'globalThis.__dotRestyleWatch?.(); true' }]).catch(() => {}); }
+    wc.removeListener('did-start-navigation', start); wc.removeListener('did-finish-load', loaded); wc.removeListener('did-navigate-in-page', loaded); wc.removeListener('destroyed', s.dispose);
+  };
+  wc.on('destroyed', s.dispose); return s.dispose;
+}
+// The callback is minted by chat-store for one Send, never by /do, MCP, a page or a plugin.
+function ownerTurn(P, { m, t, text, signal, prompt, read, state }) {
+  let confirmed = !P.incognito || of(P).privateConfirmed;
+  return async (op, input = {}) => {
+    if (!t || signal?.aborted || state.ownerMessage !== text) bad('Site styles need an owner chat turn');
+    const host = F.host(t.url), store = of(P);
+    if (op === 'reader' || op === 'translate') {
+      if ((state.viewTainted ?? state.tabTainted) || !F.viewRequested(text, op)) bad('Ask for this view change in a fresh owner turn');
+      await guard(P, m, t, signal);
+      return require('./reading')[op](P, { tabId: t.id, url: t.url, ...input, start: true }, m);
+    }
+    if (!F.requested(text, !!store.get(host))) bad('Ask to restyle this site first');
+    await guard(P, m, t, signal);
+    if (!confirmed) {
+      confirmed = await prompt?.({ kind: 'action', origin: host, text: 'Restyle this site in this incognito session?', choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }, { signal }) === 'yes';
+      if (!confirmed) bad('Incognito restyling was not confirmed');
+      store.privateConfirmed = true;
+      await guard(P, m, t, signal);
+    }
+    if (op === 'context') return { ...(await read()).page, host, css: store.get(host)?.css || '' };
+    if (op !== 'apply') bad('Unknown site style action');
+    const css = F.css(input.css, input.hide || []);
+    await guard(P, m, t, signal);
+    return store.draft(host, css);
+  };
+}
+function register(ctx) {
+  ctx.handle('site-styles:state', (p, { profile: P, W }) => {
+    const t = W.tabs.list().tabs.find(t => t.id === p.tabId && t.url === p.url);
+    const s = t && [...watchers].find(s => s.P === P && s.id === t.id && s.wc === W.tabs.wcOf(t.id));
+    return t ? { ok: true, ...of(P).state(F.host(t.url)), applied: !!s?.key } : { ok: false, error: 'bad-input' };
+  });
+  ctx.handle('site-styles:resolve', async (p, { profile: P, W }) => {
+    const t = W.tabs.list().tabs.find(t => t.id === p.tabId && t.id === W.tabs.activeId() && t.url === p.url);
+    if (!t || W.tabs.wcOf(t.id)?.getURL() !== t.url) bad('The page changed');
+    if (['keep', 'undo'].includes(p.op) && typeof p.draftId !== 'string') bad('Review the restyle draft first');
+    if (p.op === 'keep' || p.op === 'on') await guard(P, W.tabs, t);
+    return of(P).resolve(F.host(t.url), p.op, p.draftId);
+  });
+  ctx.handle('site-styles:list', (_, { profile: P }) => ({ ok: true, styles: of(P).list() }), 'settings');
+  ctx.handle('site-styles:edit', (p, { profile: P }) => {
+    if (!['remove', 'on', 'off'].includes(p.op) || F.host('https://' + p.host) !== p.host) bad('Choose a saved site style');
+    return of(P).resolve(p.host, p.op);
+  }, 'settings');
+}
+module.exports = { of, create, watch, guard, ownerTurn, register };

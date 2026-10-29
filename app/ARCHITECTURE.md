@@ -6566,3 +6566,69 @@ Fixes from the live run:
   no longer demands a hand-set price; other unpriced paid models are still refused.
 - `usage.js`: Teach's draft call (`feature: 'teach'`) was silently dropped from the ledger and caps; Settings labels
   every feature. Settings' "Saved by caching" uses the shared money words.
+
+## 61. Site restyling by chat
+
+This overrides §49's owner-only command refusal for an explicitly owner-named reader or translation action in chat.
+No dependencies are added. Websites remain live documents: no HTML copies, replacement controls, click forwarding,
+script injection from the model or page-world bridge.
+
+- **Skill and scope.** The built-in `site-styles` skill offers guarded `context`, `apply`, `reader` and `translate`.
+  `chat-store.js` mints a callback for that Send's owner message, tab, exact URL, manager, signal and prompt, and deletes
+  it when the turn ends. A conservative owner-request matcher must recognize a restyle (or a saved/draft style tweak).
+  `/do`, routines, MCP and external plugins cannot acquire or invoke it, even with an approved API declaration.
+  The existing two skill tools/catalogue and §53 caching path remain; no variable tool list or new fetch path is added.
+- **Context.** `page-context.guardedRead` attaches up to 120 bounded landmarks, regions, headings, ids and class lists
+  to text reads. Site context uses that same guarded session, switch and read budget, records page taint, and omits the
+  tool result from replayed history. No field values, HTML or event attributes enter the outline. Sensitive URL/title
+  and frame-host refusals, isolated world 1001, Safe Browsing and checks before/after execution remain in force.
+- **CSS boundary.** `site-style-format.js` validates before storing and again before inserting. CSS, including the
+  hide list and important-rule expansion, is capped at 65,536 UTF-8 bytes; hide lists contain at most 20 bounded
+  selectors. Only known typography, colour, positive spacing and flex/grid/layout declarations are accepted.
+  Only nested `@media` is supported. Every other at-rule (including all font-face rules), escapes/comments, remote
+  URLs, non-raster data URLs, expression/behavior/binding/javascript, CSS variables/attr/unknown functions, generated
+  content/pseudo-elements, positioning/z-index, transforms, pointer routing, negative spacing and explicit overlapping
+  grid placements are refused. URLs may only contain inline base64 PNG/JPEG/GIF/WebP images below 64 KB. Local font
+  family names are allowed. User-origin declarations become important so author rules cannot silently win; the
+  site's own inline style attributes are never changed.
+- **Applying and drafts.** `site-styles.js` watches ordinary tab WebContents. It uses `insertCSS({cssOrigin:'user'})`
+  on document load, same-host navigation and live edits; every superseded key is removed with `removeInsertedCSS`.
+  Sequence/URL checks revoke stale asynchronous insertions. Exact `URL.host` includes the port, with no parent-host,
+  wildcard or subdomain matching. Up to 100 saved hosts live in that profile's `site-styles.json`; drafts exist only
+  in memory and replace the host's effective CSS in every open profile window. Saved bases remain untouched on disk
+  until Keep. Undo drops the draft and reapplies that base, leaving the live DOM, form state and site interactions
+  alone. Quitting drops drafts. Keep/Undo carries the draft id, so a stale click cannot accept a newer model edit.
+- **Owner UI.** The trusted address bar shows “Restyled · Keep / Undo” without intercepting the site's clicks.
+  Saved entries appear under “Restyled by chat” in the site shield (On/Off and Remove) and Settings › Sites (the
+  existing `permissions` section id). Shell state/resolution channels attest the window's tab and exact URL; Keep
+  and On recheck safety. Settings can list/toggle/remove saved hosts only. There is no renderer create/apply channel.
+- **Safety and private sessions.** Every application checks page-context's sign-in/account/bank/payment rules plus
+  autofill's `PAYMENT` detector on inputs/selects/textareas, including hidden fields, open shadows and accessible
+  frames; no values are read. Safe Browsing checks remain in the page adapter. An isolated MutationObserver revokes
+  styles on newly sensitive top-document content; a 750 ms main-process backstop also checks shadows/frame hosts and
+  safety warnings. Navigation revokes the old insertion before checking the destination. A page-tainted owner restyle
+  still produces only a draft; nothing auto-keeps. Incognito requires an explicit Yes for that session before style
+  context/application, never inherits saved styles and keeps every style, draft and consent in memory, including Keep.
+- **View changes and weight.** Reader/translate skill actions and their built-in command routes need an owner-named
+  request in this turn and refuse after current-turn page/tool content; historical page reads do not block a fresh
+  owner request. They use `reading.js` and its existing safety/cost paths, including the last web tab from a full chat
+  tab. Start is idempotent for reader and never toggles translation off. The looks format adds `font-weight` strings
+  `100`–`900`, `normal` or `bold`, validated for disk packages and patches and applied in trusted views.
+
+Known limits: CSS targets the top document, not cross-origin frame contents or closed shadow roots. The reused guard
+cannot inspect closed shadow roots; shadow/frame changes have the backstop's bounded detection delay. Styling cannot
+guarantee contrast or adapt selectors after a site redesign. The conservative grammar intentionally refuses some safe
+CSS (including all font-face rules, variables, calc, pseudo-elements and absolute/fixed layouts). Fonts must resolve
+to locally available families; this feature does not load additional fonts. Saved site styles are not added to the
+backup/export allowlist in this phase. An unknown owner phrasing may need an explicit “Restyle this site” request.
+
+Tests: `node test/site-styles.js` is in `npm run check`: forbidden/allowed CSS and caps, user-origin precedence,
+exact host/port matching, draft/Keep/Undo and saved-base exactness, stale draft ids and navigation races, sensitive
+fields/URLs/frames, Safe Browsing, missing owner consent, external plugin and agent/MCP denial, per-profile and
+incognito isolation, and reader/translate request/taint gates. `test/e2eRestyle.js` is registered in `e2e.js`: a loopback
+streaming fake model calls the real skill against a fixture, hit-testing clicks the original working button, the
+original form submits, Undo restores computed styles, Keep survives same-host navigation, shield controls work,
+dynamic sensitive fields remove/refuse CSS and Settings lists the saved host. `shot.js` adds four scenes: fixture
+before, draft with Keep/Undo, saved shield, and Sites settings. The expected screenshot total is **142 PNGs**.
+Electron e2e, screenshots, real pointer interaction and visual acceptance remain the integrator's checks; tests stay
+hidden and use throwaway profiles, without the installed app, real profiles, Keychain or provider credentials.

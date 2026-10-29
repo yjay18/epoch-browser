@@ -10,6 +10,7 @@ const BUILTINS = Object.freeze([
   'browsing',
   'settings',
   'looks',
+  'site-styles',
   'dashboards',
   'watch',
   'lab',
@@ -95,7 +96,7 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt, browserO
     loaded = new Set();
   // window: the profile's window the task starts in; its commands and cards go there (the tab pass, 27.3)
   const state = { lab: lab === true, localNetwork: false, signal, goal, dispatch, prompt, window: P ? require('./profiles').windowOf(P) : null };
-  let dispatchTool;Object.defineProperty(state,'dispatch',{get:()=>dispatchTool,set:fn=>{dispatchTool=fn&& (async(...args)=>{try{const result=await fn(...args);if(hasText(result)){state.dashboardTainted=true;if(!require('./tab-actions').CHAT_TOOLS.includes(args[0]))state.tabTainted=true;}return result;}catch(e){state.tabTainted=state.dashboardTainted=true;throw e;}});}});state.dispatch=dispatch;
+  let dispatchTool;Object.defineProperty(state,'dispatch',{get:()=>dispatchTool,set:fn=>{dispatchTool=fn&& (async(...args)=>{try{const result=await fn(...args);if(hasText(result)){state.viewTainted=state.dashboardTainted=true;if(!require('./tab-actions').CHAT_TOOLS.includes(args[0]))state.tabTainted=true;}return result;}catch(e){state.tabTainted=state.viewTainted=state.dashboardTainted=true;throw e;}});}});state.dispatch=dispatch;
   const system = CORE + '\nSkills: ' + rows.map(r => r.name + ' — ' + r.description).join('; ');
   async function call(name, input) {
     if (state.signal?.aborted) throw Object.assign(new Error('stopped'), { code: 'stopped' });
@@ -127,6 +128,11 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt, browserO
       throw Object.assign(new Error('plugin API is not approved'), { code: 'not-approved' });
     if (browserOnly && !['read_page', 'navigate', 'click', 'type', 'new_tab', 'request_takeover', 'login', 'install_extension'].includes(action.api)) S.bad('routines use browser actions only');
     S.validate(action.input_schema, input.input);
+    if (!row.builtin && action.api === 'commands.run' && /^\/(?:reader|translate)(?:\s|$)/i.test(input.input.command || '')) S.bad('view changes are owner-chat only');
+    if (action.api.startsWith('site_styles.')) {
+      if (!row.builtin || row.name !== 'site-styles' || !state.siteStyles || typeof state.ownerMessage !== 'string') S.bad('site styles are owner-chat only');
+      return state.siteStyles(action.api.slice(12), input.input);
+    }
     if (row.routine) {
       const owner = String(state.ownerMessage || state.goal).toLowerCase();
       if (!owner.includes(row.name.toLowerCase())) S.bad('the owner must request this routine by name');
@@ -135,7 +141,7 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt, browserO
       return require('./routines').run(P, row.id, { parameters: input.input, signal: state.signal });
     }
     const result = await core(P, action.api, input.input, state);
-    if(hasText(result)){state.dashboardTainted=true;if(!require('./tab-actions').CHAT_TOOLS.includes(action.api)&&!(action.api==='commands.index'&&Array.isArray(result)&&result.every(r=>r.source==='dot'))&&!(action.api==='commands.run'&&state.tabCommand&&/^\/(?:group(?: |$)|ungroup(?: |$)|close (?:others|right)$)/i.test(input.input.command||'')))state.tabTainted=true;} // Tool text can contain page titles, recipe output or other untrusted data.
+    if(hasText(result)){state.viewTainted=state.dashboardTainted=true;if(!require('./tab-actions').CHAT_TOOLS.includes(action.api)&&!(action.api==='commands.index'&&Array.isArray(result)&&result.every(r=>r.source==='dot'))&&!(action.api==='commands.run'&&state.tabCommand&&/^\/(?:group(?: |$)|ungroup(?: |$)|close (?:others|right)$)/i.test(input.input.command||'')))state.tabTainted=true;} // Tool text can contain page titles, recipe output or other untrusted data.
     return result;
   }
   return { get system() { return system + (state.memoryPrompt !== undefined ? state.memoryPrompt : P?.dir && !P.incognito ? require('./memories').of(P).prompt() : ''); }, tools: TOOLS, call, state, loaded };

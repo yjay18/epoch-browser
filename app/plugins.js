@@ -285,7 +285,7 @@ if (require.main === module) {
   (async () => { try {
     const profiles = require('./profiles'); await profiles.init(tmp); init(tmp);
     const A = profiles.fallback(), B = { id: 'testbbbb', name: 'other', dir: path.join(tmp, 'Profiles/testbbbb') }; fs.mkdirSync(B.dir);
-    const x = of(A), y = of(B); a.equal(x.list().length, 16); a.equal(y.list().length, 16); a.equal(x.data.liveEditing, true);
+    const x = of(A), y = of(B); a.equal(x.list().length, 17); a.equal(y.list().length, 17); a.equal(x.data.liveEditing, true);
     a.equal(x.data.background, 'hk-street'); a.equal(x.data.transitions.default, 'hk-street'); a.equal(x.state('hk-street').enabled, true); a.equal(transition(A, 'home', 'work'), 'hk-street');
     a.deepEqual(x.current('hk-street').manifest.provides, ['background', 'transition']); a.ok(fs.existsSync(path.join(library, '.starters-v2')));
     // an older profile on the first starters' defaults moves to the street once; a later choice of Road stays

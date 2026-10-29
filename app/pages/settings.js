@@ -513,6 +513,7 @@ async function updateLists() {
 
 // ---------- 6. site permissions ----------
 async function loadPerms() {
+  loadSiteStyles();
   const r = await call(api.permissions.list());
   if (!r.ok) { $('perms').replaceChildren(); $('noPerms').hidden = true; fail('permissions', r); return; }
   const origins = r.origins && typeof r.origins === 'object' ? r.origins : {};
@@ -529,6 +530,14 @@ async function loadPerms() {
   }).filter(Boolean);
   $('perms').replaceChildren(...rows);
   $('noPerms').hidden = rows.length > 0;
+}
+async function loadSiteStyles() {
+  const r = await call(api.siteStyles.list()); if (!r.ok) return;
+  const edit = async (host, op) => { const result = await call(api.siteStyles.edit(host, op)); if (!result.ok) fail('permissions', result); loadSiteStyles(); };
+  $('siteStyles').replaceChildren(...r.styles.map(s => el('li', null, null, el('span', 'site mono', s.host),
+    button(s.enabled ? 'On' : 'Off', 'btn quiet small', 'Toggle site style on ' + s.host, () => edit(s.host, s.enabled ? 'off' : 'on')),
+    button('Remove', 'btn quiet small', 'Remove site style on ' + s.host, () => edit(s.host, 'remove')))));
+  $('noSiteStyles').hidden = r.styles.length > 0;
 }
 async function revoke(origin, perm, name) {
   const r = await call(api.permissions.revoke(origin, perm));

@@ -1,0 +1,93 @@
+{
+  "id": "skill-site-styles",
+  "name": "Site styles",
+  "version": "1.0.0",
+  "author": "Dot",
+  "description": "Restyle the live website with CSS drafts; reader mode and translation on request",
+  "provides": [
+    "skill"
+  ],
+  "entries": {
+    "skill": {
+      "instructions": "instructions.md",
+      "actions": [
+        {
+          "name": "context",
+          "description": "Read guarded page structure and the current site CSS.",
+          "api": "site_styles.context",
+          "input_schema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "apply",
+          "description": "Apply a live CSS restyle as a draft. The owner must click Keep.",
+          "api": "site_styles.apply",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "css": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "hide": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "maxLength": 500
+                }
+              }
+            },
+            "required": [
+              "css",
+              "hide"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "reader",
+          "description": "Turn on reader mode when the owner asks this turn.",
+          "api": "site_styles.reader",
+          "input_schema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "translate",
+          "description": "Start in-place translation when the owner asks this turn.",
+          "api": "site_styles.translate",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "language": {
+                "type": "string",
+                "maxLength": 80
+              }
+            },
+            "required": [
+              "language"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ],
+      "apis": [
+        "site_styles.context",
+        "site_styles.apply",
+        "site_styles.reader",
+        "site_styles.translate"
+      ]
+    }
+  },
+  "assets": [],
+  "settings": {},
+  "capabilities": []
+}

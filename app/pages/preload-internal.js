@@ -29,6 +29,7 @@ if (page) {
     },
     profiles: { list: profilesList }
   } : {
+    siteStyles: { list: () => call('site-styles:list', {}), edit: (host, op) => call('site-styles:edit', { host, op }) },
     memory: { list: () => call('memory:list', {}), save: (text, id) => call('memory:save', { text, id }), remove: id => call('memory:delete', { id }) },
     backup: { weekly: enabled => call('backup:weekly', { enabled }), status: () => call('backup:status', {}), folder: () => call('backup:folder', {}), now: opts => call('backup:now', plain(opts)), preview: password => call('backup:preview', { password }), restore: id => call('backup:restore', { id }), export: kind => call('backup:export', { kind }) },
     updates: { status: () => call('updates:status', {}), token: token => call('updates:token', { token }), check: () => call('updates:check', {}), install: () => call('updates:install', {}) },
