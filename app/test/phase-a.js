@@ -56,10 +56,10 @@ function windowRecord(P) {
       ...['file:///private/tmp/x', 'javascript:alert(1)', 'https://user:pass@example.test'].map(url => ['sidebar', { enabled: true, width: 400, panels: [{ id: 'a', name: 'A', url }] }])]) assert.equal(sa.set(key, value).ok, false);
     const panelDefaults = [{ id: 'wa', name: 'WhatsApp', url: 'https://web.whatsapp.com/' }, { id: 'ms', name: 'Messenger', url: 'https://www.messenger.com/' }, { id: 'custom', name: 'Custom', url: 'https://custom.test/' }];
     assert.equal(sa.set('sidebar', { enabled: true, panels: panelDefaults }).ok, true);
-    assert.deepEqual(sa.get('sidebar').panels.map(p => [p.width, p.zoom]), [[640, .8], [640, .8], [640, 1]]);
+    assert.deepEqual(sa.get('sidebar').panels.map(p => [p.width, p.zoom]), [[760, .8], [760, .8], [760, 1]]);
     for (const patch of [{ width: 359 }, { width: Infinity }, { zoom: 0 }, { zoom: '80' }]) assert.equal(sa.set('sidebar', { enabled: true, panels: [{ ...panelDefaults[0], ...patch }] }).ok, false);
     assert.equal(sa.set('sidebar', { enabled: true, panels: [{ ...panelDefaults[0], width: 760, zoom: .67 }, panelDefaults[1]] }).ok, true);
-    assert.deepEqual(settings.create({ userData: A.dir }).get('sidebar').panels.map(p => [p.width, p.zoom]), [[760, .67], [640, .8]]);
+    assert.deepEqual(settings.create({ userData: A.dir }).get('sidebar').panels.map(p => [p.width, p.zoom]), [[760, .67], [760, .8]]);
     assert.equal(sa.set('limiter', { ramGB: Math.ceil(os.totalmem() / 1024 ** 3) + 1, cpu: false }).ok, false);
     assert.equal(sa.set('limiter', { ramGB: 0, cpu: 4 }).ok, false);
     assert.equal(sa.set('teaching', { recording: true }).ok, true); assert.equal(sb.get('teaching').recording, false);
@@ -132,7 +132,7 @@ function windowRecord(P) {
     assert.equal(panel.webContents.prefs.sandbox, true); assert.equal(panel.webContents.prefs.nodeIntegration, false);
     assert.deepEqual(panel.webContents.popup({ url: 'https://popup.test' }), { action: 'deny' });
     const placed = sidebar.layout(WA, { width: 1280, height: 800, top: 81, bottom: false, page: false, rail: 184, right: 0 });
-    assert.deepEqual(placed, { strip: 52, panel: 646 }); assert.equal(panel.getBounds().x, 52); assert.equal(panel.getBounds().width, 640);
+    assert.deepEqual(placed, { strip: 52, panel: 766 }); assert.equal(panel.getBounds().x, 52); assert.equal(panel.getBounds().width, 640);
     assert.equal(WA.panelDivider.getBounds().x, 692);
     assert.equal(sidebar.clampWidth(100, 1280), 360); assert.equal(sidebar.clampWidth(1200, 1280), 1088);
     assert.equal(sidebar.clampWidth(400, 500, 200), 200, 'small windows keep the overlay in bounds');

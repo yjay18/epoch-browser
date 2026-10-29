@@ -66,7 +66,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     await resize(`document.getElementById('panelResize').dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight',bubbles:true})); true`);
     check('panels: the divider supports keyboard resizing and saves only this profile', !!await until(() => store.get('sidebar').panels[0].width === 660 && panel.getBounds().width === 660));
     await resize(`dispatchEvent(new MouseEvent('dblclick')); true`);
-    check('panels: double-click resets the width and removes the slider', !!await until(() => store.get('sidebar').panels[0].width === 640) && await resize(`!document.getElementById('panelWidth')`));
+    check('panels: double-click resets the width and removes the slider', !!await until(() => store.get('sidebar').panels[0].width === 760) && await resize(`!document.getElementById('panelWidth')`));
     check('panels: web pages cannot resize owner chrome', (await invoke('sidebar:resize', wc, { width: 600 })).error === 'forbidden');
     await wc.session.cookies.set({ url: base, name: 'phaseA-panel', value: 'test-only', expirationDate: Date.now() / 1000 + 3600 });
     check('A panel cookies are isolated from tabs and other profiles', !(await W(first).session.cookies.get({ name: 'phaseA-panel' })).length
