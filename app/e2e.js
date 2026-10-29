@@ -8,6 +8,9 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const https = require('node:https');
+// Dot's main-process fetch is Chromium's (ARCHITECTURE.md 55), which keeps sockets alive: a fixture server's close()
+// would wait on them forever, so every test server drops its open connections when it closes.
+for (const S of [http.Server, https.Server]) { const close = S.prototype.close; S.prototype.close = function (cb) { try { this.closeAllConnections(); } catch {} return close.call(this, cb); }; }
 const net = require('node:net');
 const { execFile } = require('node:child_process');
 delete process.env.ANTHROPIC_API_KEY;

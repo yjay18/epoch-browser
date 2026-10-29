@@ -1076,6 +1076,7 @@ function reportMigration(W, mig) {
 }
 
 app.whenReady().then(async () => {
+  require('./http').install(); // main-process fetch goes through Chromium's network stack (55): proxies, VPNs, hardened runtime
   if ((SMOKE || SHOT) && app.dock) { try { app.dock.hide(); } catch {} } // test runs never show a Dock icon or take focus
   if (!SOLE) return;
   if (SMOKE && process.argv.includes('--net-probe')) { // diagnose a packaged build's main-process networking: no key is sent

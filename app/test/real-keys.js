@@ -181,7 +181,7 @@ async function fakeServers() {
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   state.base = `http://127.0.0.1:${server.address().port}`;
-  state.close = () => new Promise(r => server.close(() => r()));
+  state.close = () => new Promise(r => { server.closeAllConnections(); server.close(() => r()); }); // Chromium keeps sockets alive (55)
   return state;
 }
 
@@ -204,7 +204,7 @@ async function fixtureSite() {
     send(res, 404, page('Not found', ''), 'text/html');
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
-  return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(r => server.close(() => r())) };
+  return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(r => { server.closeAllConnections(); server.close(() => r()); }) };
 }
 
 // ---- the run (Electron main) ----
@@ -233,6 +233,7 @@ async function run({ budget, models, tasks, env, fake }) {
   noDock();
   await app.whenReady();
   noDock();
+  if (!fake) require('../http').install(electron); // the same Chromium-stack fetch as Dot itself (ARCHITECTURE.md 55)
   // Electron's default app quits when the last window closes, and each task closes its page window: keep one open.
   const keeper = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
   void keeper;

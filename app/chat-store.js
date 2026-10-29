@@ -251,7 +251,7 @@ async function stream({ sel, key, system, messages, signal, onText, session, loo
       catch (e) {
         if (signal.aborted) throw fail('stopped', 'stopped');
         if (idle.signal.aborted) throw fail('timeout', `${sel.label} did not answer within 60 s`);
-        throw fail('api', /redirect/i.test(String(e && e.cause && e.cause.message)) ? 'the API answered with a redirect; not followed' : `could not reach ${sel.e.host}`);
+        throw fail('api', /redirect/i.test(String(e && ((e.cause && e.cause.message) || e.message))) ? 'the API answered with a redirect; not followed' : `could not reach ${sel.e.host}`);
       }
       if (!res.ok && !anth && !echo && res.status === 400 && /reasoning_content/.test(await res.clone().text().catch(() => ''))) {
         await res.text().catch(() => {});

@@ -6345,7 +6345,7 @@ success for manual recovery. The owner needs write access to the install folder.
 semver only, and staged downloads are redownloaded after app restart; beta channels and privileged installers are absent.
 
 `mac.notarize: true` uses electron-builder **26.15.3**'s existing environment/keychain-profile support and skips when
-credentials are absent. **Hardened runtime is OFF (2026-10-29), so notarization is off too:** with it on, every main-process `fetch` (all AI providers) timed out (ETIMEDOUT) on a Mac running a VPN network extension, while the same build without it connected. `--smoke --net-probe` on a packaged build prints the result. Before turning it back on, move main-process HTTP to Electron's `net.fetch` or find the filter interaction, and re-run the probe. The entitlements below stay ready. Hardened runtime and Electron entitlements are configured, including camera, microphone and location (hardened runtime denies them silently otherwise); castLabs after-pack/fuses are retained and EVS `verify-pkg` still reports a valid VMP signature after Developer ID signing.
+credentials are absent. Hardened runtime and notarization are on again since section 55 moved main-process HTTP onto Chromium's stack (with Node's own sockets, every AI request timed out under hardened runtime behind a VPN's network filter). Hardened runtime and Electron entitlements are configured, including camera, microphone and location (hardened runtime denies them silently otherwise); castLabs after-pack/fuses are retained and EVS `verify-pkg` still reports a valid VMP signature after Developer ID signing.
 `build/RELEASING.md` documents the exact one-time owner `notarytool store-credentials` command and environment options.
 Dot never runs login, reads credential files, creates credentials, spends credits or uploads a release automatically.
 `bin/release.js` is owner-run only: build → fuses/VMP → Apple sign → notarize/staple → verify → SHA-512 manifest → gh
@@ -6453,3 +6453,23 @@ E2E (`test/e2e5f.js`): the first flight frame equals the start page's; idle 30 f
 a clicked sign's slot and side reach the flight; Work (right) turns right and Studio (left) turns left; Studio's
 longer path takes the same time as Work's; the flight hands off inside 4.25 s; reduced motion fades in about a second.
 `shot.js` frames the flight at 1.0 s and the door at 1.95 s.
+
+## 55. Main-process HTTP through Chromium (overrides every earlier section's use of Node's fetch)
+
+Every main-process `fetch` (AI providers, chat, agent, widget generation, Safe Browsing, blocker list updates, extension
+and update downloads, 2FA helpers) goes through Electron's `session.fetch` on one dedicated in-memory session,
+`dot-http`, installed as `globalThis.fetch` by `http.js` at the start of `app.whenReady`. Why: Node's own sockets ignore
+the Mac's proxy settings and, under hardened runtime, timed out (ETIMEDOUT) behind a VPN's network
+filter, while pages (Chromium's stack) loaded fine. Now main-process requests follow the same proxy, VPN and certificate
+setup as web pages.
+
+- The session sends no cookies (`credentials: 'omit'` on every call), has no extensions, blocker or Safe Browsing hooks,
+  and persists nothing. Request and response bodies, streaming (SSE), `AbortSignal` and timeouts behave as before, so AI
+  requests and answers are byte-for-byte the same; only the transport changed.
+- `redirect: 'error'` and `'follow'` map directly. `redirect: 'manual'` (updates.js, so the GitHub token never follows
+  the storage URL) goes through `net.request` with a manual redirect and returns a 3xx `Response` carrying `location`.
+- Errors are Chromium's (`net::ERR_…`, "Attempted to redirect…"); callers map them as before. Plain-Node self-checks
+  keep Node's fetch, and tests that swap `globalThis.fetch` for a fake are unaffected.
+- `--smoke --net-probe` on a packaged build prints whether the main process reaches api.anthropic.com. Run it after any
+  signing or entitlement change.
+- Tests: `node http.js` (wrapper), the e2e and the real-key harness exercise the installed fetch end to end.
