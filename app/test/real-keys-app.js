@@ -558,7 +558,7 @@ const TASKS = {
     const before = await list();
     let r = await chatSay(e, 'Please remember that I work 9 to 5:30 on weekdays.', { fresh: true });
     const saved = await list();
-    check('the fact is saved', /9 to 5:30/.test(saved) && saved !== before, saved);
+    check('the fact is saved', /9 to 5:30/.test(saved), { saved, new: saved !== before }); // an earlier model in this run may have saved it already
     r = await chatSay(e, 'What time does my work day end? Just the time.', { fresh: true });
     check('a new chat uses the saved fact', /5:30|17:30/.test(r.text), r.text);
     e.settings.set('chat.readPages', true);

@@ -6506,7 +6506,8 @@ Fixes from the live run:
 - `skill-format.js`: an undeclared/missing skill input error names the expected fields, so a model that guessed
   `{target}` corrects itself.
 - `chat-store.js`: tool errors keep up to `TOOL_ERROR_MAX` (6000) characters, enough for read_page's 20-tab list;
-  300 cut it mid-list.
+  300 cut it mid-list. `skills.PAGE_TOOL` now says it reads page contents only and points tab questions to list_tabs
+  (both models had answered "which tabs are open" from read_page's unknown-tab error).
 - `watch-page.js` outline: links count (with their address) and RSS/Atom feeds are read whether Chromium shows them as
   text (`application/rss+xml`) or in its XML viewer; feed widgets refreshed to empty before.
 - `dashboards.inspect`: a window that paints nothing (hidden, minimised) falls back to the offscreen picture.
