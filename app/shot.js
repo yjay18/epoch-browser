@@ -564,7 +564,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       const webWC = tabs.wcOf(web);
       await fit(webWC, tabs.viewOf(web).getBounds());
       await until('the chat panel', () => !dock.webContents.isLoading() && D(`typeof openMenu === 'function'`));
-      await D(`(async () => { await dotChat.ai.setModel('openrouter', 'dot-demo'); S.provider = ''; await loadModels(); newChat(); document.getElementById('input').value = ''; status(''); openMenu(); showProvider('openrouter'); return true; })()`);
+      await D(`(async () => { await dotChat.ai.setModel('openrouter', 'dot-demo'); S.provider = ''; newChat(); await loadModels(); document.getElementById('input').value = ''; status(''); openMenu(); showProvider('openrouter'); return true; })()`);
       await until('the model menu', () => D(`!document.getElementById('modelMenu').hidden && document.querySelectorAll('#modelPane li[data-k=m]').length > 0`));
       await sleep(SETTLE_MS);
       await shoot(p + '55-model-picker', [dock]);
@@ -949,7 +949,6 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await require('./keys').set('sk-or-v1-shot-' + 'x'.repeat(30), providers.slotOf('openrouter'));
       await cw.executeJavaScript(`dotChat.send('Help me plan a small project',{provider:'openrouter',model:'dot-demo',nonce:S.nonce='title-shot'})`);
       await until('model-written chat title', () => cw.executeJavaScript(`$('title').textContent==='A small project plan' && S.chats.some(c=>c.id===S.chatId&&c.title==='A small project plan') && !S.live`));
-      await cw.executeJavaScript(`openSide(); true`);
       await sleep(SETTLE_MS); await shoot(p + 'r4-chat-title');
     } finally { providers._setBase('openrouter', null); store.set('ai.mode', savedMode); }
     await unfit(cw);
@@ -972,7 +971,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await page.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     // Freeze only this isolated world's animation clock at the dissolve's middle for a deterministic still.
     const source = require('./reading-page').readingPage;
-    await page.executeJavaScriptInIsolatedWorld(1009, [{ code: `window.__r4Shot={raf:requestAnimationFrame,later:setTimeout,frames:[],timers:[]}; window.requestAnimationFrame=fn=>__r4Shot.frames.push(fn); window.setTimeout=fn=>__r4Shot.timers.push(fn); (${source})('start'); const row=(${source})('batch').find(r=>r.text.length<200); (${source})('apply',[{id:row.id,text:'A quieter place to read'}]); for(const fn of __r4Shot.frames.splice(0))fn(performance.now()+240); if(!document.querySelector('[data-dot-dissolve]'))throw Error('dissolve overlay missing'); true` }]);
+    await page.executeJavaScriptInIsolatedWorld(1009, [{ code: `window.__r4Shot={raf:requestAnimationFrame,later:setTimeout,frames:[],timers:[]}; window.requestAnimationFrame=fn=>__r4Shot.frames.push(fn); window.setTimeout=fn=>__r4Shot.timers.push(fn); (${source})('start'); const rows=(${source})('batch'), row=rows.find(r=>r.text==='Une lecture calme')||rows.find(r=>r.text.length<200); (${source})('apply',[{id:row.id,text:'A quieter place to read'}]); for(const fn of __r4Shot.frames.splice(0))fn(performance.now()+240); if(!document.querySelector('[data-dot-dissolve]'))throw Error('dissolve overlay missing'); true` }]);
     await sleep(SETTLE_MS); await shoot(p + 'r4-translation-dissolve');
     await page.executeJavaScriptInIsolatedWorld(1009, [{ code: `for(const fn of __r4Shot.timers)fn(); window.requestAnimationFrame=__r4Shot.raf; window.setTimeout=__r4Shot.later; true` }]);
     await unfit(page); tabs.close(stage, { quiet: true });
@@ -1350,7 +1349,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       providers._setBase('openrouter', { baseUrl: url + 'v1' });
       providers.setMode(profile, 'paid');
       await dock.webContents.executeJavaScript(
-        `(async()=>{await dotChat.ai.setModel('openrouter','dot-demo');S.provider='';await loadModels();newChat();document.getElementById('input').value='';autosize();status('');return true;})()`
+        `(async()=>{await dotChat.ai.setModel('openrouter','dot-demo');S.provider='';newChat();await loadModels();document.getElementById('input').value='';autosize();status('');return true;})()`
       );
       await until('Ask scene model', () =>
         dock.webContents.executeJavaScript(

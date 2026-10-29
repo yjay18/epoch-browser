@@ -9,7 +9,7 @@ const PROPERTIES = new Set(('color background background-color background-image 
   + 'border border-color border-style border-width border-radius border-top border-right border-bottom border-left box-shadow box-sizing '
   + 'width max-width min-width height min-height max-height display gap row-gap column-gap grid-template-columns grid-template-rows grid-auto-flow grid-auto-rows grid-column grid-row '
   + 'flex flex-direction flex-wrap flex-grow flex-shrink flex-basis align-items align-content align-self justify-content justify-items justify-self order '
-  + 'list-style-type list-style-position color-scheme accent-color vertical-align object-fit').split(' '));
+  + 'list-style-type list-style-position color-scheme accent-color vertical-align object-fit appearance').split(' '));
 function selector(value) {
   if (typeof value !== 'string' || !value.trim() || value.length > 500 ||
       !/^[\w\s.#*>,+~:[\]()="'|^$-]+$/.test(value) || /::|:(?:before|after)\b/i.test(value)) bad('Unsupported site style selector');
@@ -48,6 +48,8 @@ function declarations(text) {
     // Negative spacing and grid placement can cover controls even without position:absolute.
     if (/(?:^|[\s,(])-\s*\d|\bcalc\s*\(/i.test(checked)) bad('Site CSS cannot overlap regions');
     if (/^grid-(?:row|column)$/.test(key) && !/^(?:auto|span\s+[1-9]\d?)\s*(?:!important)?$/i.test(value)) bad('Use grid spans without overlapping cells');
+    // User-origin backgrounds do not drop a native button's look (Chromium counts author styles only), so appearance:none is allowed.
+    if (key === 'appearance' && !/^(?:none|auto)\s*(?:!important)?$/i.test(value)) bad('Unsupported appearance value');
     if (key === 'display' && !/^(?:none|block|inline|inline-block|flex|inline-flex|grid|inline-grid|flow-root|list-item|table|table-row|table-cell)\s*(?:!important)?$/i.test(value)) bad('Unsupported display value');
   }
 }

@@ -645,7 +645,7 @@ body.overlay.pane-drop::before { display: none; }
 :root[data-surface="performance"] #performance { display: block; height: 100vh; overflow-y: auto; box-sizing: border-box; padding: 24px; color: var(--fg); font: 12px var(--mono); }
 .performance-gauges { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
 #performance h2 { font: 12px var(--mono); color: var(--muted); font-weight: 500; }
-.dot-gauge { max-width: 172px; margin: auto; }
+.dot-gauge { max-width: 210px; margin: 12px auto; }
 .dot-gauge svg { width: 100%; display: block; fill: var(--line-strong); }
 .dot-gauge .lit { fill: var(--accent); }
 .dot-gauge .needle { fill: var(--fg); }

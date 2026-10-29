@@ -615,17 +615,26 @@ async function selectOnPage() {
   else if (r.error !== 'cancelled') status(errText(r), true);
 }
 
-let dictationAvailable = false, utterance;
+let dictationAvailable = false, dictationHelp = '', dictationTimer, utterance;
 function renderAction() {
   const text = !!$('input').value.trim();
   $('send').hidden = S.busy || !text;
   $('voice').hidden = S.busy || text || !dictationAvailable;
 }
-async function dictate() { $('input').focus(); const r = await call(api.dictation()); if (!r.ok) status(errText(r), true); return r.ok; }
+// The native call cannot report success: if no text arrives within 8 s, stop and say where dictation is turned on.
+async function dictate() {
+  const before = $('input').value;
+  $('input').focus();
+  const r = await call(api.dictation());
+  if (!r.ok) { status(errText(r), true); return false; }
+  clearTimeout(dictationTimer);
+  dictationTimer = setTimeout(() => { if ($('input').value === before) { voice.stop(); status(dictationHelp, true); } }, 8000);
+  return true;
+}
 const voice = window.DotVoice.create({
   input: () => $('input').value,
   listen: dictate,
-  stopListening: () => { $('input').blur(); },
+  stopListening: () => { clearTimeout(dictationTimer); $('input').blur(); },
   send,
   cancelSpeech: () => window.speechSynthesis?.cancel(),
   state: active => { $('voiceState').hidden = !active; },
@@ -663,7 +672,7 @@ function init() {
   $('voice').onclick = () => voice.start();
   $('voiceState').onclick = () => voice.stop();
   $('mic').onclick = () => { voice.stop(); dictate(); };
-  call(api.dictationState()).then(r => { dictationAvailable = r.ok && r.supported; $('mic').hidden = !dictationAvailable; renderAction(); });
+  call(api.dictationState()).then(r => { dictationAvailable = r.ok && r.supported; dictationHelp = r.help || ''; $('mic').hidden = !dictationAvailable; renderAction(); });
   $('stop').addEventListener('click', stop);
   $('input').addEventListener('input', e => { autosize(); previewContext(); voice.changed(e.isComposing); });
   $('input').addEventListener('compositionstart', () => voice.changed(true));

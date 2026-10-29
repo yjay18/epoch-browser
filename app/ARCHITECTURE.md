@@ -6592,7 +6592,9 @@ This overrides §47's docked layout/limiter controls and §56's resize bounds. N
   after navigation/reload; persistent per-panel partitions keep it separate from page/site zoom. Pin is never stored.
 - **Performance.** The strip's first entry is a dot-art gauge. It opens trusted `surface=performance` in the same
   overlay, with pin/close/resize but no web reload/zoom controls. Its width is remembered for that window only.
-  `pages/performance-gauges.js` builds 14×14 symbols entirely from `r=".8"` circles: lit arc dots and a dotted needle.
+  `pages/performance-gauges.js` builds each dial as a speedometer entirely from circles: a 19-dot half arc lit in the accent
+  from the left up to the value, and a four-dot needle from the hub. The circles are inline SVG, not a `<use>`d symbol, so
+  the page's `.lit`/`.needle` colours reach them (integration fix: in a symbol nothing lit up).
   RAM shows Dot's summed physical working sets over total system memory (`os.totalmem`, binary GB); CPU shows summed
   Dot process CPU as a percent of total CPU. Electron already normalizes each process by processor count; do not
   divide it again. The response contains aggregate usage and the existing current-profile top-five tab list only.
@@ -6700,17 +6702,17 @@ and continuations on stop, Escape, chat changes, hiding or unloading the page. I
 tap to stop” with a dot pulse, stationary under reduced motion. Dot creates no audio stream, recording, audio file,
 SpeechRecognition client or provider audio request. Only the existing user text/reply path can reach the AI provider.
 
-**Dictation availability limit:** `dictation.js` currently reports unavailable and hides both mic and voice mode.
-The installed Electron typings and [Electron Menu documentation](https://www.electronjs.org/docs/latest/api/menu#menusendactiontofirstresponderaction-macos)
-confirm `Menu.sendActionToFirstResponder(action)` returns void; there is no supported responder-capability query or
-on-device recognition attestation. The checked AppKit SDK headers do not declare `startDictation:`, and the checked
-[Chromium text-view implementation](https://raw.githubusercontent.com/chromium/chromium/main/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm)
-does not implement it. This establishes no supported, verifiably local dictation capability for this build; a void
-send cannot establish success. The guarded main-process path focuses the exact chat sender's webContents and textarea
-before dispatching `Menu.sendActionToFirstResponder('startDictation:')`, but is disabled until native support and local
-recognition can be established. Main-frame chat sender validation remains mandatory; shell and web pages cannot call
-it. This phase cannot run Electron, so native support is explicitly unverified, not claimed to work. Voice screenshots
-and lifecycle tests use a text-only fake host, clearly labelled in their scene/test source.
+**Dictation (integration probe).** In a hidden, windowless Electron 45.0.0-alpha.14 probe on macOS,
+`Menu.sendActionToFirstResponder('startDictation:')` is accepted without throwing. The call returns void, and an unknown
+selector is accepted the same way, so acceptance does not prove that dictation started. `dictation.js` therefore
+reports dictation as available at runtime only on macOS, when that Menu function exists and outside test modes
+(`ctx.isTest`: shots, smoke and e2e stay unavailable, so nothing starts a microphone). When it is available, the mic and
+the empty-composer Voice mode action are shown. The main process focuses the chat sender's webContents and its textarea,
+then sends the action inside try/catch. A throw returns the help text. The chat page waits 8 s: if no text arrives, it
+stops voice mode and shows “Dictation didn't start · check System Settings › Keyboard › Dictation”. Stopping voice or
+dictating again clears that timer. Main-frame chat sender validation is unchanged: the shell and web pages cannot call it.
+Native recognition is macOS's own, and Dot does not attest that it runs on-device. Whether text actually arrives in the
+packaged app still needs the owner to try it by hand. Voice screenshots and lifecycle tests keep using the text-only fake host.
 
 **Bar and catalog.** The Start page button is removed; `/start` and Settings › Start page retain its controls.
 The slash button opens a compact filterable dialog, populated afresh from the complete profile command-source index,

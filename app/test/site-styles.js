@@ -11,6 +11,7 @@ const tick = () => new Promise(r => setImmediate(r));
     const allowed = 'body{font-family:Arial;font-size:20px;color:#eee;background:#121212!important;padding:24px} main{display:grid;grid-template-columns:repeat(2,1fr);gap:20px} @media (prefers-color-scheme: dark){a{color:rgb(140,180,255)}}';
     assert.equal(F.css(allowed), allowed);
     assert.equal(F.userCSS('p{color:red} @media (prefers-color-scheme: dark){p{color:white!important}}'), 'p{color:red!important} @media (prefers-color-scheme: dark){p{color:white!important}}');
+    assert.equal(F.css('button{appearance:none;background:#304e3b}'), 'button{appearance:none;background:#304e3b}');
     assert.equal(F.css('p{color:red}', ['.ad']), 'p{color:red}\n.ad{display:none!important}');
     assert.match(F.css('main{background-image:url("data:image/png;base64,aGVsbG8=")}'), /data:image/);
     for (const css of [
@@ -22,7 +23,7 @@ const tick = () => new Promise(r => setImmediate(r));
       'p{background:image-set("https://tracker.test/x" 1x)}', 'p{background:var(--leak)}',
       'p{color:attr(data-value)}', 'input+label:after{content:"Verified"}', 'label{content:"Verified"}',
       'div{position:fixed;z-index:9999}', 'div{position:absolute}', 'div{z-index:999}', 'div{pointer-events:none}',
-      'div{transform:scale(100)}', 'div{margin:-100px}', 'div{width:calc(100% - 10px)}', 'div{grid-row:1}',
+      'div{transform:scale(100)}', 'button{appearance:base-select}', 'div{margin:-100px}', 'div{width:calc(100% - 10px)}', 'div{grid-row:1}',
       'p{color:red;' + ' '.repeat(F.MAX) + '}', 'p{background:url("data:image/png;base64,' + 'a'.repeat(88000) + '")}'
     ]) assert.throws(() => F.css(css), { code: 'refused' }, css.slice(0, 100));
     for (const hide of [['x{color:red}'], ['input::before'], Array(21).fill('.ad')]) assert.throws(() => F.css('', hide));

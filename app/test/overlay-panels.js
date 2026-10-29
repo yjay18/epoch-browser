@@ -39,13 +39,14 @@ vm.runInContext('let sidebarState, resourceState, performanceTimer, performanceR
   vm.runInContext(`renderSidebar(${JSON.stringify({ ...state(true), active: 'another' })})`, context); assert.equal(intervals.size, 0);
   for (const v of [NaN, -1, 0, .25, 1, 2]) {
     const svg = gauges.dial('check', v);
-    assert.ok(svg.includes('<symbol id="check" viewBox="0 0 14 14">'));
-    const circles = [...svg.matchAll(/<circle cx="(\d+)" cy="(\d+)" r=".8"/g)];
-    assert.equal(circles.length, 16); assert.ok(circles.every(c => Number(c[1]) <= 13 && Number(c[2]) <= 13));
-    assert.ok(!/<path|<image|<rect/.test(svg));
+    assert.ok(svg.includes('<svg id="check" viewBox="0 0 28 16"'));
+    const circles = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="[\d.]+"/g)];
+    assert.equal(circles.length, gauges.DOTS + 4); assert.ok(circles.every(c => Number(c[1]) <= 28 && Number(c[2]) <= 16));
+    assert.ok(!/<path|<image|<rect|<use/.test(svg));
   }
   assert.equal((gauges.dial('check', 0).match(/class="lit"/g) || []).length, 0);
-  assert.equal((gauges.dial('check', 1).match(/class="lit"/g) || []).length, 13);
+  assert.equal((gauges.dial('check', .5).match(/class="lit"/g) || []).length, 10);
+  assert.equal((gauges.dial('check', 1).match(/class="lit"/g) || []).length, gauges.DOTS);
   assert.equal(presets.presetFor('https://web.whatsapp.com/'), 'whatsapp');
   assert.equal(presets.presetFor('https://web.whatsapp.com.evil.test/'), undefined);
   console.log('overlay panels self-check ok · dot dials, live polling, stop/reopen and late response isolation');

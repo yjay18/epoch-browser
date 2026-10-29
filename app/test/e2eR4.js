@@ -30,7 +30,7 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke, base }) 
     await C(`$('addAttachment').click(); true`);
     check('R4: plus menu owns attachments and toggles', await C(`['selectPage','attachPanel','addPage','labFiles','lab','bg'].every(id=>$('attachmentMenu').contains($(id))) && !$('attachmentMenu').hidden`));
     const capability = await C('dotChat.dictationState()');
-    check('R4: unverified dictation and voice are hidden', !capability.supported && await C(`$('mic').hidden && $('voice').hidden`));
+    check('R4: test modes keep native dictation and voice hidden', !capability.supported && await C(`$('mic').hidden && $('voice').hidden`));
     check('R4: shell and web content cannot start dictation', (await invoke('chat:dictation', shell, {})).error === 'forbidden');
     // Drive the real loop with local fakes, rather than starting a system microphone in a hidden window.
     await C(`window.r4Voice = DotVoice.create({input:()=>$('input').value,listen:async()=>true,stopListening(){},send:async()=>'',speak:async()=>true,cancelSpeech(){},state:on=>{$('voiceState').hidden=!on;}}); r4Voice.start(); true`);
