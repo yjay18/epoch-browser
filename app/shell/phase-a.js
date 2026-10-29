@@ -60,6 +60,8 @@ $('#siteClearYes').onclick = async () => { $('#siteClearYes').disabled = true; a
 
 function renderSidebar(s) {
   sidebarState = s;
+  $('#sidebarToggle').setAttribute('aria-pressed', String(s.enabled));
+  dotPanelPresets.render($('#panelPresets'), s.panels, addPanel);
   $('#panelPins').replaceChildren(...s.panels.map(p => {
     const b = el('button', 'icon'); b.type = 'button'; b.title = p.name; b.setAttribute('aria-label', p.name); b.setAttribute('aria-pressed', String(p.id === s.active));
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), use = document.createElementNS(svg.namespaceURI, 'use');
@@ -75,17 +77,27 @@ async function configure(key, value) {
   if (r.ok && !quick.hidden) await refreshQuick();
   return r;
 }
+$('#sidebarToggle').onclick = () => call(dot.sidebar.toggle());
 $('#panelAdd').onclick = () => call(dot.sidebar.quick());
 $('#quickOpen').onclick = () => call(dot.sidebar.quick());
 $('#panelClose').onclick = () => call(dot.sidebar.close());
 $('#panelWidth').onchange = () => configure('sidebar', { enabled: sidebarState.enabled, panels: sidebarState.panels, width: Number($('#panelWidth').value) });
-$('#panelForm').onsubmit = async e => {
+let addingPanel = false;
+async function addPanel(panel, preset = false) {
+  if (addingPanel) return;
+  addingPanel = true;
+  try {
+    const state = await call(dot.sidebar.state());
+    if (!state.ok) return;
+    if (preset && dotPanelPresets.added(state.panels, panel.url)) return;
+    const p = { id: crypto.randomUUID().replaceAll('-', ''), ...panel };
+    const r = await configure('sidebar', { enabled: true, panels: [...state.panels, p], width: state.width });
+    if (r.ok) { $('#panelForm').reset(); $('#panelCustom').open = false; closeQuick(); await call(dot.sidebar.open(p.id)); }
+  } finally { addingPanel = false; }
+}
+$('#panelForm').onsubmit = e => {
   e.preventDefault();
-  const state = await call(dot.sidebar.state());
-  if (!state.ok) return;
-  const p = { id: crypto.randomUUID().replaceAll('-', ''), name: $('#panelLabel').value.trim(), url: $('#panelUrl').value.trim() };
-  const r = await configure('sidebar', { enabled: true, panels: [...state.panels, p], width: state.width });
-  if (r.ok) { $('#panelForm').reset(); closeQuick(); await call(dot.sidebar.open(p.id)); }
+  addPanel({ name: $('#panelLabel').value.trim(), url: $('#panelUrl').value.trim() });
 };
 function closeQuick() {
   if (quick.hidden) return;
@@ -109,7 +121,7 @@ async function openQuick() {
   if (surface || isRail || isSplit) return;
   if (!quick.hidden) return closeQuick();
   closeShield(); closeMenu(); closeSuggest(); closeList(); closePanel(); closeStartPanel(); closeProfileMenu(); closeTabSearch();
-  quick.hidden = false; syncOverlay(); $('#quickClose').focus();
+  $('#panelCustom').open = false; quick.hidden = false; syncOverlay(); $('#quickClose').focus();
   await refreshQuick(); quickTimer = setInterval(refreshQuick, 2000);
 }
 $('#quickClose').onclick = closeQuick;

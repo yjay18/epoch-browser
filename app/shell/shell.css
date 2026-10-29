@@ -604,7 +604,9 @@ body.overlay.pane-drop::before { display: none; }
 .quick-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 #quickTabs { padding-left: 24px; color: var(--muted); font: 11px var(--mono); }
 #quickTabs li { padding: 3px 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-#panelForm { display: grid; gap: 8px; padding: 12px 0; margin: 8px 0; border-block: 1px solid var(--line); }
+#panelPicker { padding: 12px 0; margin: 8px 0; border-block: 1px solid var(--line); }
+#panelForm { display: grid; gap: 8px; padding-top: 8px; }
+#panelPresets .panel-preset { padding: 9px 2px; font-size: 10px; border: 1px solid var(--line); }
 #panelForm label { display: grid; gap: 5px; }
 #panelForm input { min-width: 0; }
 #quickMessage:empty, #siteMessage:empty { display: none; }

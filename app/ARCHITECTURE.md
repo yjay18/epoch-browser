@@ -5752,9 +5752,12 @@ This overrides sections 25.8–25.10, 43 and 46 where they differ. Phase A adds 
   history, another space or another profile. Chromium removes cookies at registrable-domain scope, so the confirmation
   names shared subdomain cookies. Safe Browsing “On” is a configured protection status, not a guarantee of safety.
 
-- **Sidebar.** `settings.sidebar = {enabled:false,panels:[],width:400}` is per profile. `/sidebar` and the single View
-  menu accelerator ⌘⇧S toggle it. Settings › Sidebar manages up to 20 named HTTP(S) panels; the strip's + opens the
-  add form and a pin's native context menu removes it. Credential-bearing URLs, duplicate/invalid ids and unknown
+- **Sidebar.** `settings.sidebar = {enabled:false,panels:[],width:400}` is per profile. The row 1 dot-art Sidebar button,
+  `/sidebar` and the single View menu accelerator ⌘⇧S toggle it. The button reflects the setting with `aria-pressed`.
+  Settings › Sidebar manages up to 20 named HTTP(S) panels; the strip's + opens the
+  picker and a pin's native context menu removes it. The picker and Settings offer WhatsApp, LinkedIn messaging,
+  X, Instagram and Messenger presets, mark existing presets Added, and keep custom URL/name fields under Custom.
+  Credential-bearing URLs, duplicate/invalid ids and unknown
   protocols are refused. Pins use dot-art panel glyphs and accessible names/tooltips.
 - `sidebar.js` hosts a trusted 40 px strip and 34 px panel toolbar as shell views. Panels are sandboxed
   WebContentsViews in `persist:panel-<profile>-<id>`, prepared through the existing space-session hooks before loading:
@@ -5811,7 +5814,8 @@ panel session/lifecycle/layout isolation, shared-process priority protection and
 classification and D1 shield expectations are updated. `test/e2eA.js` is registered in `e2e.js` for real renderer/UI,
 IPC sender refusal, isolated persistent sessions, rail/split/full-screen geometry, quick settings, sleeping/waking and
 incognito refusal. `shot.js` adds 91–97 (site settings, clear confirmation, web panel, quick settings, Sidebar settings,
-sleeping tab, sidebar with rail/split); the expected count is 102 PNGs. Tests stay hidden and use temporary userData.
+sleeping tab, sidebar with rail/split), plus `94a-panel-presets`; the current expected count is 136 PNGs.
+Tests stay hidden and use temporary userData.
 Electron e2e/screenshots and native behavior are run by the integrator, not the Phase A implementation pass.
 
 ## 48. Trusted agent sign-in, handoffs and passkeys
@@ -6165,7 +6169,9 @@ Phase E. This extends sections 39–40, 42, 47, 48 and 50. No dependency, backgr
   different tab is active. Incognito and Never open sites are refused; banking, health and payment URL/title markers
   and payment controls exclude recording. Every event rechecks exclusion and field sensitivity before reading values.
 - `teach-page.js` runs in a named isolated main-frame world. A random CDP Runtime binding exists only in that execution
-  context; main verifies the binding name and context. The web page has no recording IPC or binding. Only trusted DOM
+  context; main enables CDP Runtime before creating that world and verifies the binding name, current URL and context.
+  Startup reports specific setting, page-category, Never open and debugger/recorder refusals; ordinary HTTP(S), including
+  loopback, is eligible. The web page has no recording IPC or binding. Only trusted DOM
   actions enter the bounded semantic stream: navigation URLs without credentials/query/fragment; click role, accessible
   name and an adjacent label or heading (never other sibling text); clicks count only on controls; field kind; plain text/search/textarea values; selected option labels; selection/copy
   kind and role. Local page-category probes return no page text. Password/card/code fields reuse `autofill.isSensitiveField` and never have their values read. Copy and
@@ -6229,7 +6235,7 @@ Phase E. This extends sections 39–40, 42, 47, 48 and 50. No dependency, backgr
   Existing settings numbering/shared-settings checks are updated without removing their assertions.
 - `test/e2eE.js` is registered in `e2e.js`: hidden local fixtures, trusted versus scripted recording, abstract-only model
   input, draft editor, exact-test save, sender/incognito refusals, skill/command indexes, ghost execution and Runs UI.
-  `shot.js` adds 100–104: routines, routine draft, Teach recording, run cards and global pause (135 PNGs total).
+  `shot.js` adds 100–104: routines, routine draft, Teach recording, run cards and global pause (136 PNGs total).
   The implementation pass runs Node checks only. Electron e2e/screenshots and real macOS notification/away behavior are
   explicitly left for the integrator; no real profile, Keychain, credential file or provider is used by the checks.
 

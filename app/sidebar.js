@@ -35,7 +35,7 @@ function sync(W) {
   for (const [id, view] of W.panels || []) if (!s.panels.some(p => p.id === id)) { W.win.contentView.removeChildView(view); if (!view.webContents.isDestroyed()) view.webContents.close(); W.panels.delete(id); }
   if (!s.enabled || (W.panelId && !s.panels.some(p => p.id === W.panelId))) W.panelId = null;
   if (s.enabled && !W.sidebarView) W.sidebarView = chrome(W, 'sidebar');
-  for (const v of [W.shellView, W.sidebarView, W.panelBar]) if (v && !v.webContents.isDestroyed()) v.webContents.send('sidebar:update', state(W));
+  for (const v of [W.shellView, W.tabRail, W.sidebarView, W.panelBar]) if (v && !v.webContents.isDestroyed()) v.webContents.send('sidebar:update', state(W));
 }
 function open(W, id) {
   if (W.profile.incognito || !config(W.profile).enabled) return false;

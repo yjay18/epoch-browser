@@ -103,23 +103,56 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     settings.of(P).set('ai', { provider: 'anthropic', model: agent.MODELS.default, mode: 'free', baseUrl: '' });
     const tabsModule = require('../tabs'), realTabs = tabsModule.of;
     settings.of(P).set('teaching', { recording: true });
-    const debug = new EventEmitter(), wc = new EventEmitter(); let bindingName;
+    const debug = new EventEmitter(), wc = new EventEmitter();
+    let bindingName, raw = 'https://orders.test/?token=private', runtime = false, pageContext, failEvaluation = false, missingBinding = false;
     Object.assign(debug, { isAttached: () => true, sendCommand: async (method, args) => {
+      if (method === 'Runtime.enable') { runtime = true; return {}; }
       if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'top' } } };
-      if (method === 'Page.createIsolatedWorld') { bindingName = args.worldName; return { executionContextId: 101 }; }
-      if (method === 'Runtime.evaluate') return { result: { value: true } }; return {};
+      if (method === 'Page.createIsolatedWorld') {
+        a.ok(runtime, 'enable Runtime before creating the recording context'); bindingName = args.worldName;
+        pageContext = { document, location: new URL(raw), getSelection: () => selected, window: {} };
+        return { executionContextId: 101 };
+      }
+      if (method === 'Runtime.addBinding' && !missingBinding) pageContext.window[args.name] = payload => debug.emit('message', {}, 'Runtime.bindingCalled', { name: args.name, executionContextId: 101, payload });
+      if (method === 'Runtime.evaluate') {
+        if (failEvaluation) return { exceptionDetails: { text: 'Uncaught' } };
+        try { return { result: { value: vm.runInNewContext(args.expression, pageContext) } }; }
+        catch { return { exceptionDetails: { text: 'Uncaught' } }; }
+      }
+      return {};
     } });
-    Object.assign(wc, { debugger: debug, getURL: () => 'https://orders.test/?token=private', isDestroyed: () => false });
+    Object.assign(wc, { debugger: debug, getURL: () => raw, isDestroyed: () => false });
     tabsModule.of = () => ({ activeId: () => 1, wcOf: () => wc });
     try {
-      await teach.start(P); const rec = teach.records.get(P.id);
-      const input = { kind: 'type', field: 'text', value: 'native query' };
-      debug.emit('message', {}, 'Runtime.bindingCalled', { name: bindingName, executionContextId: 999, payload: JSON.stringify(input) });
-      debug.emit('message', {}, 'Runtime.bindingCalled', { name: 'page-controlled', executionContextId: 101, payload: JSON.stringify(input) });
-      a.equal(rec.steps.length, 1, 'foreign contexts and binding names cannot forge owner events');
-      debug.emit('message', {}, 'Runtime.bindingCalled', { name: bindingName, executionContextId: 101, payload: JSON.stringify(input) });
-      a.equal(rec.steps.at(-1).value, 'native query'); a.equal(rec.steps[0].url, 'https://orders.test/');
-      teach.discard(P); a.equal(debug.listenerCount('message'), 0, 'discard withdraws the private event channel');
+      a.match(teach.refusal({ ...P, incognito: true }, raw), /incognito/);
+      a.match(teach.refusal(B, raw), /Turn on Teach Dot/);
+      a.match(teach.refusal(P, 'dot://settings'), /http or https/);
+      a.match(teach.refusal(P, 'https://user:secret@orders.test/'), /credentials/);
+      settings.of(P).set('agentSites', { neverOpen: ['orders.test'], alwaysAsk: [] });
+      a.match(teach.refusal(P, 'http://sub.orders.test/'), /Never open/);
+      settings.of(P).set('agentSites', { neverOpen: [], alwaysAsk: [] });
+      for (const page of ['https://orders.test/?token=private', 'http://orders.test/notes', 'http://127.0.0.1:8765/notes', 'http://localhost:8765/notes', 'http://[::1]:8765/notes']) {
+        raw = page; runtime = false;
+        a.equal(teach.allowed(P, raw), true);
+        await teach.start(P); const rec = teach.records.get(P.id);
+        const input = { kind: 'type', field: 'text', value: 'native query' };
+        debug.emit('message', {}, 'Runtime.bindingCalled', { name: bindingName, executionContextId: 999, payload: JSON.stringify(input) });
+        debug.emit('message', {}, 'Runtime.bindingCalled', { name: 'page-controlled', executionContextId: 101, payload: JSON.stringify(input) });
+        a.equal(rec.steps.length, 1, 'foreign contexts and binding names cannot forge owner events');
+        hooks.get('input')({ isTrusted: true, type: 'input', target: plain });
+        a.equal(rec.steps.at(-1).value, 'new orders', 'the actual page recorder sends trusted input through the private binding');
+        a.equal(rec.steps[0].url, teach.safeUrl(raw));
+        teach.discard(P); await flush(); a.equal(debug.listenerCount('message'), 0, 'discard withdraws the private event channel');
+      }
+      raw = 'http://127.0.0.1:8765/payment'; await a.rejects(teach.start(P), /payment pages/);
+      raw = 'http://127.0.0.1:8765/notes';
+      for (const [pageTitle, expected] of [['Patient portal', /health pages/], ['Bank account', /banking pages/], ['Checkout', /payment pages/]]) {
+        title = pageTitle; await a.rejects(teach.start(P), expected); await flush(); a.equal(teach.records.has(P.id), false);
+      }
+      title = 'Notes'; fields = [{ ...plain, autocomplete: 'cc-number' }]; await a.rejects(teach.start(P), /payment pages/); await flush(); fields = [plain];
+      failEvaluation = true; await a.rejects(teach.start(P), /page recorder/); await flush(); failEvaluation = false;
+      missingBinding = true; await a.rejects(teach.start(P), /connect to this page/); await flush(); missingBinding = false;
+      a.equal(teach.records.has(P.id), false, 'failed startup leaves no recording');
     } finally { teach.discard(P); tabsModule.of = realTabs; }
     const operations = [], ghosts = [], requests = []; let replies = [];
     const tools = (...content) => ({ stop_reason: 'tool_use', content, usage: { inTokens: 10, outTokens: 10 } });

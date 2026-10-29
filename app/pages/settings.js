@@ -1313,6 +1313,7 @@ function wireSteps() {
 
 function renderSidebarSettings() {
   const c = S.settings.sidebar, locked = S.me?.incognito === true;
+  dotPanelPresets.render($('sidebarPresets'), c.panels, addSidebarPanel, locked);
   $('sidebarOn').checked = c.enabled; $('sidebarOn').disabled = locked;
   $('sidebarPanels').replaceChildren(...c.panels.map(p => {
     const row = el('li', 'row'), name = el('span', '', p.name), remove = el('button', 'btn quiet', 'Remove');
@@ -1321,13 +1322,21 @@ function renderSidebarSettings() {
     row.append(name, remove); return row;
   }));
 }
+let addingSidebarPanel = false;
+async function addSidebarPanel(panel, preset = false) {
+  if (addingSidebarPanel || (preset && dotPanelPresets.added(S.settings.sidebar.panels, panel.url))) return;
+  addingSidebarPanel = true;
+  try {
+    const p = { id: crypto.randomUUID().replaceAll('-', ''), ...panel };
+    const r = await save('sidebar', { ...S.settings.sidebar, panels: [...S.settings.sidebar.panels, p] }, 'sidebar', 'Panel added');
+    if (r.ok) { $('sidebarAdd').reset(); $('sidebarCustom').open = false; }
+  } finally { addingSidebarPanel = false; }
+}
 function wireSidebarSettings() {
   $('sidebarOn').onchange = e => save('sidebar', { ...S.settings.sidebar, enabled: e.target.checked }, 'sidebar', 'Saved');
   $('sidebarAdd').onsubmit = async e => {
     e.preventDefault();
-    const p = { id: crypto.randomUUID().replaceAll('-', ''), name: $('sidebarName').value.trim(), url: $('sidebarUrl').value.trim() };
-    const r = await save('sidebar', { ...S.settings.sidebar, panels: [...S.settings.sidebar.panels, p] }, 'sidebar', 'Panel added');
-    if (r.ok) $('sidebarAdd').reset();
+    await addSidebarPanel({ name: $('sidebarName').value.trim(), url: $('sidebarUrl').value.trim() });
   };
 }
 

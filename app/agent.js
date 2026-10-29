@@ -79,6 +79,11 @@ function endpointOf(baseUrl) {
 // Server error text shown to the user, minus anything that looks like a key.
 const scrub = (s, key) => (key ? s.split(key).join('…') : s).replace(/\bsk-[A-Za-z0-9_-]{8,}/g, 'sk-…');
 
+function networkCode(e, key) {
+  const code = e?.cause?.code || e?.code || /\bnet::(ERR_[A-Z0-9_]{1,50})\b/.exec(String(e?.message))?.[1]; // Chromium's stack (55) names its errors net::ERR_…
+  return typeof code === 'string' && /^(?:E[A-Z0-9_]{1,50}|UND_ERR_[A-Z0-9_]{1,50}|ERR_[A-Z0-9_]{1,50})$/.test(code) && (!key || !code.includes(key)) ? ` (${code})` : '';
+}
+
 /** POST JSON: 60 s timeout, one retry on 429/5xx, and never follow a redirect (a key must not move to another host). */
 async function post(url, headers, body, { signal, who, key }) {
   const json = JSON.stringify(body);
@@ -92,7 +97,7 @@ async function post(url, headers, body, { signal, who, key }) {
       if (signal && signal.aborted) throw stopped();
       if (e && e.name === 'TimeoutError') throw fail('timeout', `${who} did not answer within 60 s`);
       if (!res && /redirect/i.test(String(e && e.cause && e.cause.message))) throw fail('api', 'the API answered with a redirect; not followed');
-      throw fail('api', res ? 'unreadable response from the API' : 'could not reach the API (network)');
+      throw fail('api', res ? 'unreadable response from the API' : `could not reach ${new URL(url).host}${networkCode(e, key)}`);
     }
     if (attempt === 0 && (res.status === 429 || res.status >= 500)) {
       const h = res.headers.get('retry-after');
@@ -1812,7 +1817,7 @@ function register(ctx) {
   ctx.handle('ai:set-model', (p, { profile } = {}) => setModel(p, profileOr(profile)), 'both');
 }
 
-module.exports = { isBusy: P => busy.has(P?.id), assertAgentSite, safeLabel, NO_KEY_MESSAGE, NO_MODEL_MESSAGE, MODELS, MAX_STEPS, STEPS, READ_PAGE_JS, USE_TAB, BACKGROUND, hasKey, ask, run, quick, quickIntent, frontId, stepWords, tldr, oneShot, compact, sizeOf,
+module.exports = { networkCode, isBusy: P => busy.has(P?.id), assertAgentSite, safeLabel, NO_KEY_MESSAGE, NO_MODEL_MESSAGE, MODELS, MAX_STEPS, STEPS, READ_PAGE_JS, USE_TAB, BACKGROUND, hasKey, ask, run, quick, quickIntent, frontId, stepWords, tldr, oneShot, compact, sizeOf,
   toChat, stepSettings, browserTools, setProvider, setKeySource, setGhost, setLogin, keyFor: getKey, siteOf, currentProvider, keySlot, parseMentions, register, providers: PROVIDERS };
 
 // node agent.js --selftest : tool loop, risky-click confirm, request shape, retry, step limit,
@@ -1863,7 +1868,12 @@ if (require.main === module && process.argv.includes('--selftest')) {
 
     // 2. Anthropic provider over a fake fetch: retry, request shape, tool loop, risky click.
     const KEY = 'sk-ant-selftest-not-a-real-key';
+    for (const [error, expected] of [[{ cause: { code: 'ETIMEDOUT' }, code: 'EFAIL' }, ' (ETIMEDOUT)'], [{ code: 'ECONNRESET' }, ' (ECONNRESET)'], [{ cause: { code: KEY, message: KEY } }, ''], [{ cause: { code: 'EPRIVATE' } }, ''], [{}, '']]) {
+      assert.equal(networkCode(error, error.cause?.code === 'EPRIVATE' ? 'EPRIVATE' : KEY), expected);
+    }
+    globalThis.fetch = async () => { throw new Error('private ' + KEY, { cause: { code: 'ETIMEDOUT' } }); };
     process.env.ANTHROPIC_API_KEY = KEY;
+    assert.equal((await ask({ question: 'hi', page, log })).message, 'could not reach api.anthropic.com (ETIMEDOUT)');
     const sent = [];
     let replies = [];
     globalThis.fetch = async (url, init) => {

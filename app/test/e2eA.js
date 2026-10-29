@@ -44,6 +44,11 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
       && (await invoke('limiter:status', W(second))).error === 'forbidden');
     tabs.activate(first); await S(`closeShield(); run('/sidebar')`);
     check('A /sidebar enables the initially optional strip', !!await until(() => Wr.sidebarView?.getVisible()) && store.get('sidebar').enabled);
+    check('A row 1 has a sidebar button beside chat', await S(`document.querySelector('#sidebarToggle').nextElementSibling.id === 'chat' && document.querySelector('#sidebarToggle').title === 'Sidebar  ⌘⇧S' && document.querySelector('#sidebarToggle').getAttribute('aria-pressed') === 'true'`));
+    await S(`document.querySelector('#sidebarToggle').click(); true`);
+    check('A sidebar button closes the strip and clears pressed', !!await until(() => !store.get('sidebar').enabled && S(`document.querySelector('#sidebarToggle').getAttribute('aria-pressed') === 'false'`)));
+    await S(`document.querySelector('#sidebarToggle').click(); true`);
+    await until(() => store.get('sidebar').enabled);
     const menu = require('electron').Menu.getApplicationMenu(), accelerators = menu.items.flatMap(i => i.submenu?.items || []);
     check('A sidebar has one unclashed shortcut', accelerators.filter(i => i.accelerator === 'CmdOrCtrl+Shift+S').length === 1);
     store.set('sidebar', { enabled: true, width: 400, panels: [{ id: 'fixture', name: 'Messages', url: base + '/panel' }] });
@@ -63,6 +68,16 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('A panels use persistent per-profile partitions', wc.session === require('electron').session.fromPartition(sidebar.partition(P0, 'fixture')) && sidebar.partition(P0, 'fixture').startsWith('persist:panel-'));
     plugins.of(P0).configure({ layout: { position: 'top', verticalTabs: true, autoHide: false, compact: false } });
     check('A sidebar sits to the left of the vertical rail', !!await until(() => Wr.tabRail?.getVisible() && Wr.tabRail.getBounds().x === 40 && panel.getBounds().x === 224));
+    await S(`document.querySelector('#sidebarToggle').click(); true`);
+    check('A sidebar button works with a vertical rail', !!await until(() => !store.get('sidebar').enabled && Wr.tabRail.getBounds().x === 0));
+    await S(`document.querySelector('#sidebarToggle').click(); true`);
+    await until(() => store.get('sidebar').enabled); await S(`dot.sidebar.open('fixture')`);
+    plugins.of(P0).configure({ layout: { position: 'bottom', verticalTabs: true, autoHide: false, compact: false } });
+    await S(`document.querySelector('#sidebarToggle').click(); true`);
+    check('A sidebar button works in the bottom bar', !!await until(() => !store.get('sidebar').enabled && S(`document.documentElement.classList.contains('bar-bottom') && document.querySelector('#sidebarToggle').getBoundingClientRect().width > 0`)));
+    await S(`document.querySelector('#sidebarToggle').click(); true`); await until(() => store.get('sidebar').enabled);
+    plugins.of(P0).configure({ layout: { position: 'top', verticalTabs: true, autoHide: false, compact: false } });
+    await S(`dot.sidebar.open('fixture')`);
     tabs.split(first, second);
     check('A split panes fit beside the panel', Wr.tabs.viewOf(first).getBounds().x >= panel.getBounds().x + panel.getBounds().width && Wr.tabs.viewOf(second).getBounds().x > Wr.tabs.viewOf(first).getBounds().x);
     tabs.unsplit(first); tabs.activate(first); // leaving the split shows its other side; the checks below act on first with second hidden
@@ -72,6 +87,13 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     await S(`dot.sidebar.close(); dot.sidebar.quick()`);
     check('A quick settings shows live metrics and Phase B controls', !!await until(() => S(`!document.querySelector('#quickSettings').hidden && /MB RAM/.test(document.querySelector('#quickMetrics').textContent)`))
       && await S(`!document.querySelector('#quickReader').hidden && !document.querySelector('#quickTranslate').hidden`));
+    check('A add-panel picker shows five named presets with Custom collapsed', await S(`document.querySelectorAll('#panelPresets button').length === 5 && [...document.querySelectorAll('#panelPresets button span')].map(n => n.textContent).join(',') === 'WhatsApp,LinkedIn,X,Instagram,Messenger' && !document.querySelector('#panelCustom').open && document.querySelector('#panelUrl').getClientRects().length === 0`));
+    store.set('sidebar', { ...store.get('sidebar'), panels: [...store.get('sidebar').panels, { id: 'addedpreset', name: 'Instagram', url: 'https://www.instagram.com/' }] });
+    check('A an existing preset is marked Added', !!await until(() => S(`document.querySelector('#panelPresets button[data-url="https://www.instagram.com/"]').disabled && document.querySelector('#panelPresets button[data-url="https://www.instagram.com/"] small').textContent === 'Added'`)));
+    await S(`document.querySelector('#panelCustom').open = true; document.querySelector('#panelLabel').value = 'Local panel'; document.querySelector('#panelUrl').value = ${JSON.stringify(base + '/custom-panel')}; document.querySelector('#panelForm').requestSubmit(); true`);
+    check('A Custom still adds and opens a local web panel', !!await until(() => store.get('sidebar').panels.some(p => p.name === 'Local panel' && p.id === Wr.panelId)));
+    await S(`dot.sidebar.close(); dot.sidebar.quick()`);
+    await until(() => S(`!document.querySelector('#quickSettings').hidden`));
     await S(`document.querySelector('#quickTeach').click(); true`);
     check('A teaching is stored only in this profile', !!await until(() => store.get('teaching').recording) && (!PB || settings.of(PB).get('teaching').recording === false));
     await S(`document.querySelector('#quickBookmark').click(); true`);

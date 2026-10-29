@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, seven Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F scenes (135 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, eight Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F scenes (136 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -1332,6 +1332,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await S(`dot.sidebar.quick()`);
       await until('quick metrics', () => S(`!document.querySelector('#quickSettings').hidden && /MB RAM/.test(document.querySelector('#quickMetrics').textContent)`));
       await sleep(SETTLE_MS); await shoot(p + '94-quick-settings');
+      await S(`document.getElementById('panelCustom').open = false; document.getElementById('panelPicker').scrollIntoView(); true`);
+      await sleep(SETTLE_MS); await shoot(p + '94a-panel-presets');
       await S(`dotPhaseA.closeQuick(); dot.sidebar.close(); dot.settings.open('sidebar')`);
       const sid = tabs.activeId(), sw = tabs.wcOf(sid); made.push(sid);
       await until('sidebar settings', () => sw.executeJavaScript(`!!document.querySelector('#sidebarPanels li')`));
@@ -1572,6 +1574,24 @@ if (require.main === module) {
   const shellCSS = fs.readFileSync(path.join(__dirname, 'shell/shell.css'), 'utf8');
   assert.ok(/id="space"[^>]*title="Space · click to switch"[^>]*aria-haspopup="listbox"[^>]*><svg[^>]*><use href="#g-spaces"/.test(shellHTML));
   assert.ok(/id="g-spaces" viewBox="0 0 14 14">(?:<circle cx="\d+" cy="\d+" r=".8"\/>)+<\/symbol>/.test(shellHTML));
+  assert.ok(/id="g-sidebar" viewBox="0 0 14 14">(?:<circle cx="\d+" cy="\d+" r=".8"\/>)+<\/symbol>/.test(shellHTML));
+  assert.ok(/id="sidebarToggle"[^>]*title="Sidebar  ⌘⇧S"[^>]*aria-pressed="false"/.test(shellHTML));
+  const picker = require('./pages/panel-presets');
+  assert.deepStrictEqual(picker.presets.map(p => p.name), ['WhatsApp', 'LinkedIn', 'X', 'Instagram', 'Messenger']);
+  assert.ok(picker.added([{ url: 'https://www.linkedin.com/feed/' }], 'https://www.linkedin.com/messaging/'));
+  assert.ok(!picker.added([{ url: 'https://www.instagram.com/' }], 'https://x.com/'));
+  const savedDocument = global.document, picked = [];
+  global.document = { createElement: () => ({ children: [], dataset: {}, append(...nodes) { this.children.push(...nodes); }, setAttribute() {} }) };
+  try {
+    const container = { replaceChildren(...nodes) { this.children = nodes; } };
+    picker.render(container, [{ url: 'https://www.instagram.com/' }], (panel, preset) => picked.push({ panel, preset }));
+    assert.strictEqual(container.children.length, 5);
+    assert.strictEqual(container.children[3].disabled, true);
+    assert.strictEqual(container.children[3].children[1].textContent, 'Added');
+    container.children[0].onclick();
+    assert.deepStrictEqual(picked, [{ panel: { name: 'WhatsApp', url: 'https://web.whatsapp.com/' }, preset: true }]);
+  } finally { if (savedDocument === undefined) delete global.document; else global.document = savedDocument; }
+  assert.ok(/<details id="panelCustom"><summary>Custom<\/summary><form id="panelForm">/.test(shellHTML));
   const spaceRule = shellCSS.match(/\.space \{([^}]+)\}/)[1];
   assert.ok(/border: 0/.test(spaceRule) && /border-radius: 0/.test(spaceRule) && /background: none/.test(spaceRule) && /var\(--mono\)/.test(spaceRule), 'the space switcher has no group-like pill');
   assert.ok(!/\.space[^\n{]*::before|\.space\.away/.test(shellCSS), 'no coloured space dot');
