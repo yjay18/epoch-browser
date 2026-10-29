@@ -1043,6 +1043,8 @@ function createManager(o) {
       url: () => (W().isDestroyed() ? '' : W().getURL()),
       title: () => (W().isDestroyed() ? '' : W().getTitle()),
       frameUrls: () => { alive(); return W().mainFrame.framesInSubtree.map(f => f.url); },
+      /** A masked picture of the visible page (page-capture.js: sensitive fields painted over, no raw fallback). */
+      capture: () => { alive(); return require('./page-capture').capture(W()); },
       safety(since) { require('./safe-browsing').assertPage(W(), since); },
       async exec(code) {
         alive();

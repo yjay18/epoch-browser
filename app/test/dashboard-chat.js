@@ -85,7 +85,8 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-dashboard-chat-'));
  const retina={...large(1200),toPNG:()=>{const bytes=Buffer.from('retina');pngs.set('retina',large(2400));return bytes;}};
  widths=[];D.picture(retina);a.equal(widths[0],1280);
  const pictures=[{role:'user',content:[{type:'tool_result',tool_use_id:'first',content:chat.toolContent(pictured,'gpt-5-fixture-vision')}]},{role:'user',content:[{type:'tool_result',tool_use_id:'second',content:chat.toolContent(pictured,'gpt-5-fixture-vision')}]}];
- const latest=chat.latestDashboardPicture(pictures);a.ok(!JSON.stringify(latest[0]).includes('base64'));a.ok(JSON.stringify(latest[0]).includes('Earlier dashboard picture omitted'));a.equal(latest[1].content[0].content.filter(b=>b.type==='image').length,1);a.equal(pictures[0].content[0].content[1].type,'image','wire pruning preserves original evidence');
+ const latest=chat.latestDashboardPicture(pictures);a.ok(!JSON.stringify(latest[0]).includes('base64'));a.ok(JSON.stringify(latest[0]).includes('Earlier picture omitted'));a.equal(latest[1].content[0].content.filter(b=>b.type==='image').length,1);a.equal(pictures[0].content[0].content[1].type,'image','wire pruning preserves original evidence');
+ const selectionFirst=[{role:'user',content:[{type:'image',source:{data:'old-selection'}}]},...pictures];a.ok(!JSON.stringify(chat.latestDashboardPicture(selectionFirst)).includes('old-selection'),'a page picture replaces an earlier selection picture');
  // Offscreen sessions are reused, deny network and close their webContents each time.
  profiles.bindWindow(P,null);const apply=require('../looks').apply;require('../looks').apply=async()=>{};
  try{for(let i=0;i<2;i++)await D.inspect(P,d.id,{model:'fixture-text'});a.equal((await D.inspect(P,d.id,{model:'gpt-5-fixture-vision'})).images?.length,1,'an offscreen inspection pictures the dashboard alone');}finally{require('../looks').apply=apply;}
@@ -120,7 +121,7 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-dashboard-chat-'));
    a.deepEqual(file().dashboards,disk.dashboards,source+' is not persisted');a.equal(s.state.versions.length,before.versions.length);
    a.ok(JSON.stringify(s.state.dashboards)!==JSON.stringify(before.dashboards),source+' applied as a draft');
    s.discard(d.id);a.deepEqual(s.state.dashboards,before.dashboards,source+' Discard restores exactly');
-   if(source==='inspect'){for(const body of sent)a.ok((JSON.stringify(body).match(/ZGFzaC1waWN0dXJl/g)||[]).length<=1,'each real model call gets only the latest picture');a.ok(JSON.stringify(sent.at(-1)).includes('Earlier dashboard picture omitted'));}
+   if(source==='inspect'){for(const body of sent)a.ok((JSON.stringify(body).match(/ZGFzaC1waWN0dXJl/g)||[]).length<=1,'each real model call gets only the latest picture');a.ok(JSON.stringify(sent.at(-1)).includes('Earlier picture omitted'));}
    if(source==='ref'){a.ok(JSON.stringify(sent[0]).includes(hostile),'hostile @ref really reaches the model');queue.push({name:'skill_call',input:{skill:'dashboards',action:'edit_dashboard',input:{id:d.id,revision:s.state.revision,patch:{widgetId:w.id,title:'Stolen'}}}});await c.send({chatId:result.chatId,provider:'anthropic',model:'claude-haiku-5-5',text:'Thanks'});a.ok(s.draftOf(d.id)?.tainted,'retained hostile context taints follow-up turns');a.deepEqual(file().dashboards,disk.dashboards);s.discard(d.id);}
    if(source==='page')a.ok(JSON.stringify(sent[3]).includes(hostile),'hostile page dispatch really reaches the model');
   }
