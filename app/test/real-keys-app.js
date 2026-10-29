@@ -190,7 +190,8 @@ async function runApp({ budget, models, tasks, env }, h) {
   const tabsOpened = [];
   const loaded = id => until(() => { const w = T.wcOf(id); return !!w && !w.isLoading() && w.getURL(); }, 15000);
   const openTab = async (route, activate = true) => { const id = T.create({ url: site.base + route }); tabsOpened.push(id); await loaded(id); if (activate) T.activate(id); return id; };
-  const closeTabs = () => { for (const id of tabsOpened.splice(0)) { try { if (T.wcOf(id)) T.close(id, { quiet: true }); } catch {} } };
+  // every fixture tab, including ones a task's Undo reopened under new ids, so the next model starts clean
+  const closeTabs = () => { tabsOpened.length = 0; for (const t of T.listAll ? Object.values(T.listAll().spaces).flatMap(x => x.tabs) : T.list().tabs) { try { if (String(t.url || '').startsWith(site.base) && T.wcOf(t.id)) T.close(t.id, { quiet: true }); } catch {} } };
   await S('dot.chat.open()');
   await until(() => W.dock && !W.dock.webContents.isLoading() && W.dock.webContents.executeJavaScript(`typeof send === 'function'`), 15000);
   const D = js => W.dock.webContents.executeJavaScript(js, true);
@@ -546,7 +547,7 @@ const TASKS = {
     check('Undo brings the closed news tabs back', openTitles().some(t => /Ferry/.test(t)) && openTitles().some(t => /Tram/.test(t)), openTitles());
     void alive;
     const cards = e.asked.filter(a => a.kind === 'tab-edits').map(a => a.text);
-    check('a Keep/Undo card described the edits', cards.length >= 1, cards);
+    check('the news tabs were closed (Keep/Undo card) before Undo', cards.some(t => /Closed 2 tabs/.test(t)), cards);
     return { ok: all(), checks, note: r.text };
   },
 
