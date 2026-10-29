@@ -6412,7 +6412,8 @@ pricing-page lookup can supply `cacheReadPrice`; unknown OpenAI-compatible disco
 price. OpenCode's reported list/charge remains authoritative when present.
 
 The ledger persists signed `cacheSavings` (the uncached cost minus cost counted), including negative write premiums.
-Settings › Usage shows one line, “Saved by caching: $x this month”, net of premiums, floored at zero for display.
+Settings › Usage shows one line, “Saved by caching: $x this month”, net of premiums, floored at zero for display, in
+the bar's money words (`spend-words.money`: `$0.0017`, `<$0.0001`), since a Haiku month's saving is fractions of a cent.
 Historical rows without cache counters contribute zero savings; no backfill is inferred.
 
 `npm run check` includes the prompt-cache self-check plus real agent-loop prefix comparisons, streamed cache usage,
@@ -6524,6 +6525,44 @@ Checks: `node test/panel-resize.js` covers pointer capture, frame updates, relea
 `node plugins.js` and `node shot.js` validate symbols and looks. `node test/settings-groups.js` covers default collapse,
 session restoration, toggles, repeated deep links and search, and is included in `npm run check`. Electron-only checks
 in `test/e2eContext.js` use a local panel and fake streaming model for the menu, chip/removal, caps and field refusals;
-`test/e2eA.js` checks divider keyboard/reset and sender refusal. `shot.js` shows branded pins/tiles, the highlighted
-resize handle, collapsed Settings and the panel-context chip; expected screenshot count is 138. Electron was not run
-in this worktree.
+`test/e2eA.js` checks divider keyboard/reset and sender refusal. `shot.js` shows branded pins/tiles, the hovered
+resize handle, collapsed Settings and the panel-context chip; its Settings scenes open the section they show through
+`openSettingsSection`, and the expected screenshot count is 138.
+
+## 57. Live real-key test of the AI features (overrides earlier sections where they differ)
+
+`test/real-keys.js` keeps its module-only run (`ask`, `chat`, `do`). Any task from `test/real-keys-app.js`, or `--app`,
+boots the whole app in `--smoke` test mode instead (throwaway profile, mock Keychain, hidden windows) and drives it as
+the owner would: the chat dock, the shell's `/do` and `/translate`, dashboards, Select on page, tab tools, memory, Teach
+and routines, the trusted sign-in and payment refusals. The Anthropic key reaches Dot only through
+`process.env.ANTHROPIC_API_KEY` (keys.keyFor), stdout/stderr are redacted, every host but api.anthropic.com and
+127.0.0.1 is unresolvable, Dot's browser cap is set to `--budget` and every cap card is answered "stop". The harness
+records each request body and the provider's own usage (input, output, cache read/write) from the wire. `--list` names
+the tasks; `RK_JSON` / `RK_WIRE` write the results and the request bodies (never headers) for review.
+Two sandbox stand-ins, both named in the code: hidden tabs here have no display surface, so the select task's picker
+snapshot is an offscreen render of the same page, and native clicks never reach a hidden tab, so the teach task records
+real typing and adds the semantic click step the recorder would produce. e2eD/e2eE still cover both natively.
+
+Fixes from the live run:
+- `agent.js` `compact`: Claude 5.5 binds each thinking block to everything before it. Shrinking or dropping an earlier
+  step now removes every later thinking block (`unbind`); before, a long `/do` or routine failed with HTTP 400 "bound
+  to a different conversation" once compaction began.
+- `agent.js` `post` and `chat-store.js` streaming retry once when no answer arrives at all (net::ERR_TIMED_OUT, a VPN
+  blip); a 60-second silence is still final. `oneShot` unwraps a fenced JSON answer (Haiku fences Teach drafts).
+- `agent.js` click targets: a control wins over a `<label>` with the same name (label "Search" beside a "Search"
+  button clicked the label, so a routine's search never submitted).
+- `skill-format.js`: an undeclared/missing skill input error names the expected fields, and a type error names the
+  field and its type, so a model that guessed `{target}` corrects itself.
+- `skills.js`: a widget spec with fields beside `type` (`{type:'clock',zones:[…]}`, Haiku's habit) is refused with the
+  `data` shape instead of silently becoming a default (a local clock). CORE tells the model to fix a failed tool call
+  in the same turn; Haiku had ended a turn with "I'll retry".
+- `chat-store.js`: tool errors keep up to `TOOL_ERROR_MAX` (6000) characters, enough for read_page's 20-tab list;
+  300 cut it mid-list. `skills.PAGE_TOOL` now says it reads page contents only and points tab questions to list_tabs
+  (both models had answered "which tabs are open" from read_page's unknown-tab error).
+- `watch-page.js` outline: links count (with their address) and RSS/Atom feeds are read whether Chromium shows them as
+  text (`application/rss+xml`) or in its XML viewer; feed widgets refreshed to empty before.
+- `dashboards.inspect`: a window that paints nothing (hidden, minimised) falls back to the offscreen picture.
+- `providers.referencePrice`: Anthropic's own models on its API use the Claude API reference prices, so a paid routine
+  no longer demands a hand-set price; other unpriced paid models are still refused.
+- `usage.js`: Teach's draft call (`feature: 'teach'`) was silently dropped from the ledger and caps; Settings labels
+  every feature. Settings' "Saved by caching" uses the shared money words.

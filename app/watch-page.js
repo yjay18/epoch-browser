@@ -9,9 +9,10 @@ function watchPage(op, arg = {}) {
     const controls=[...(e.matches('input,textarea,select,[contenteditable="true"]')?[e]:[]),...e.querySelectorAll('input,textarea,select,[contenteditable="true"]')];
     return controls.some(n=>{const label=clean((n.labels ? [...n.labels].map(l=>l.textContent).join(' '):'')+' '+n.outerHTML.replace(/value\s*=\s*("[^"]*"|'[^']*')/gi,''));return /password|one.time|otp|verification|security.code|cc-|card|credit|debit|cvv|cvc|payment|iban|routing|account.number|pin\b/i.test(label);}) || !!e.closest('[data-dot-watch-ui],script,style,noscript,iframe');
   };
+  const safe = t => t && t.length<=2000 && !/(?:\d[ -]?){13,19}|\b(?:password|one.time.code|cvv|cvc|card.number|security.code)\s*[:=]/i.test(t) && !/\b(?:sk-[A-Za-z0-9_-]{20,}|(?:gsk|fw|hf)_[A-Za-z0-9]{20,})/.test(t) ? t : null;
   const value = e => {
     if((e.getClientRects&&!e.getClientRects().length)||sensitive(e)||e.matches('input,textarea,select,[contenteditable]'))return null;
-    const t=clean(e.textContent);return t && t.length<=2000 && !/(?:\d[ -]?){13,19}|\b(?:password|one.time.code|cvv|cvc|card.number|security.code)\s*[:=]/i.test(t) && !/\b(?:sk-[A-Za-z0-9_-]{20,}|(?:gsk|fw|hf)_[A-Za-z0-9]{20,})/.test(t) ? t : null;
+    return safe(clean(e.textContent));
   };
   const path = e => {const parts=[];for(let n=e;n&&n!==document.documentElement&&parts.length<16;n=n.parentElement){if(n.id){parts.unshift('#'+CSS.escape(n.id));break;}let p=n.localName;const peers=n.parentElement?[...n.parentElement.children].filter(x=>x.localName===n.localName):[];if(peers.length>1)p+=':nth-of-type('+(peers.indexOf(n)+1)+')';parts.unshift(p);}return parts.join(' > ');};
   const locator = e => {
@@ -24,7 +25,17 @@ function watchPage(op, arg = {}) {
   const query = s => {try{return [...document.querySelectorAll(s)].slice(0,100);}catch{return [];}};
   if(op==='cleanup'){window.__dotWatchPicker?.cleanup();delete window.__dotWatchPicker;return true;}
   if(op==='result')return window.__dotWatchPicker?.result||null;
-  if(op==='outline') return [...document.querySelectorAll('h1,h2,h3,p,span,div,td,dd,strong,b,li')].filter(e=>e.children.length===0&&value(e)).slice(0,400).map(e=>({css:path(e),text:value(e).slice(0,300)}));
+  if(op==='outline'){
+    // An RSS/Atom feed has no laid-out text: Chromium shows application/rss+xml as plain text and text/xml in its XML
+    // viewer (the source nodes are kept, unrendered). Its items by title, date, summary and link.
+    const raw=document.contentType==='text/plain'?document.body?.innerText||'':'';
+    const feed=/^\s*(<\?xml[^>]*>\s*)?<(rss|feed|rdf:RDF)\b/i.test(raw)?new DOMParser().parseFromString(raw,'application/xml'):document.querySelector?.('rss,feed')?document:null;
+    if(feed?.querySelector('item,entry'))return [...feed.querySelectorAll('item,entry')].slice(0,100).map(e=>{
+      const f=k=>clean(e.querySelector(k)?.textContent),link=e.querySelector('link');let url=clean(link?.getAttribute('href')||link?.textContent);try{url=new URL(url,location.href).href;}catch{}
+      return {css:path(e),text:safe([f('title'),f('pubDate')||f('updated')||f('published'),f('description')||f('summary')].filter(Boolean).join(' · ').slice(0,300)),...(/^https?:/i.test(url)?{url}:{})};}).filter(x=>x.text);
+    // Headlines are usually links (<li><a>…</a></li>, <h3><a>…</a></h3>): a link counts, with its address.
+    return [...document.querySelectorAll('h1,h2,h3,h4,h5,h6,p,span,div,td,dd,strong,b,li,a')].filter(e=>e.children.length===0&&value(e)).slice(0,400).map(e=>({css:path(e),text:value(e).slice(0,300),...(e.localName==='a'&&/^https?:/i.test(e.href||'')?{url:e.href}:{})}));
+  }
   if(op==='read') {
     const l=arg.locator;if(!l)return null;
     const pattern = e => {const v=value(e);return v!==null&&(l.pattern.kind==='number'?v.startsWith(l.pattern.prefix)&&v.endsWith(l.pattern.suffix)&&/\d/.test(v):true);};

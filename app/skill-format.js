@@ -105,11 +105,11 @@ function schema(s, depth = 0) {
     if (s[k] !== undefined && !Number.isFinite(s[k])) bad('invalid schema bound');
   return s;
 }
-function validate(s, v, depth = 0) {
+function validate(s, v, depth = 0, at = 'input') {
   if (depth > 12) bad('skill input is too deep');
   const type = v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
   if (s.type && (s.type === 'integer' ? !Number.isSafeInteger(v) : s.type !== type))
-    bad('wrong skill input type');
+    bad(`wrong skill input type · ${at} must be ${s.type === 'array' || s.type === 'object' || s.type === 'integer' ? 'an' : 'a'} ${s.type}, not ${type}`);
   if (s.enum && !s.enum.includes(v)) bad('unknown skill input choice');
   if (typeof v === 'string' && v.length > (s.maxLength ?? 65536)) bad('skill text is too long');
   if (
@@ -124,13 +124,14 @@ function validate(s, v, depth = 0) {
         Object.keys(v).some(k => !Object.hasOwn(s.properties, k)) ||
         s.required.some(k => !Object.hasOwn(v, k))
       )
-        bad('undeclared or missing skill input');
-      for (const [k, x] of Object.entries(v)) validate(s.properties[k], x, depth + 1);
+        // name the expected fields: a model that guessed {target} or {submit} corrects itself on the next call
+        bad(`undeclared or missing skill input · expected {${Object.keys(s.properties).map(k => k + (s.required.includes(k) ? '' : '?')).join(', ')}}`);
+      for (const [k, x] of Object.entries(v)) validate(s.properties[k], x, depth + 1, at + '.' + k);
     }
   }
   if (type === 'array') {
     if (v.length > (s.maxItems ?? 1000)) bad('too many skill items');
-    if (s.items) for (const x of v) validate(s.items, x, depth + 1);
+    if (s.items) for (const x of v) validate(s.items, x, depth + 1, at + '[]');
   }
   return v;
 }

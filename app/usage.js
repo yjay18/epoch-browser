@@ -16,7 +16,7 @@ const FILE = 'usage.json'; // { v:1, month:'YYYY-MM', spend:[Spend], lifetime:{p
 // The owner's own numbers again, apart from the spend log: a damaged usage.json never silently turns the caps off.
 const OWN_FILE = 'usage-caps.json'; // { v:1, caps, plans, rate }
 const transient = new WeakSet(); // Incognito translation costs live in the session counters only.
-const FEATURES = ['chat', 'agent', 'price-lookup', 'look', 'widget', 'dashboard', 'watch-refind', 'translate'];
+const FEATURES = ['chat', 'agent', 'price-lookup', 'look', 'widget', 'dashboard', 'watch-refind', 'translate', 'teach'];
 const DAY = 86400000;
 const KEEP_MS = 100 * DAY;  // rows kept for today / week / month views; lifetime totals are kept separately
 const MAX_ROWS = 20000;
@@ -407,6 +407,7 @@ if (require.main === module) {
       assert.equal(totals({ by: 'provider', id: 'groq' }).calls, 0, 'provider totals are this month');
       assert.deepEqual(Object.keys(breakdown('feature')).sort(), ['agent', 'chat']);
       assert.equal(breakdown('model')['claude-haiku-5-5'].inTokens, 1000);
+      for (const f of ['translate', 'teach']) assert.ok(toRow({ provider: 'anthropic', model: 'm', feature: f, usd: 0.001 }), f + ' spend is recorded'); // Teach's draft call was silently dropped
       assert.deepEqual(Object.keys(totals({ by: 'bogus' })).sort(), ['cacheSavings', 'calls', 'estCalls', 'freeCalls', 'inTokens', 'outTokens', 'planUsd', 'usd']);
 
       // caps: per task (agent only), month per provider, whole browser; >= the limit pauses

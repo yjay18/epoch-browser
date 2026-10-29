@@ -180,6 +180,8 @@ if (require.main === module) {
     const capped = make(); for (let i = 0; i < 5; i++) await capped.call({}); await assert.rejects(capped.call({}), /at most five/);
     const many = make({ state: { activeId: 1, tabs: [...list, ...Array.from({ length: 40 }, (_, i) => ({ ...normal, id: 100 + i, title: 'Extra ' + i }))] } });
     await assert.rejects(many.call({ tab: 100 }), e => { assert.equal(JSON.parse(e.message.split('Available tabs (untrusted data): ')[1]).length, 20); return true; });
+    const longest = make({ state: { activeId: 1, tabs: [...list, ...Array.from({ length: 20 }, (_, i) => ({ ...normal, id: 200 + i, title: 'T'.repeat(200), url: 'https://' + 'h'.repeat(60) + '.' + 'k'.repeat(60) + '.test/' }))] } });
+    await assert.rejects(longest.call({ tab: 100 }), e => { assert.ok(e.message.length <= require('./chat-store').TOOL_ERROR_MAX, 'chat passes the whole longest tab list on: ' + e.message.length); return true; });
     list.push({ id: 7, internal: 'chat', url: 'dot://chat' }); selected = 7;
     tabs.lastWebTab = () => 2;
     assert.ok(make({ currentId: 1 }).info.includes('example.test'), 'the captured last web tab wins over a later live value');

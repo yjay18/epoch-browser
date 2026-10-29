@@ -109,8 +109,9 @@ async function worker(layer, code, files = []) {
     await reject(
       () =>
         s.call('skill_call', { skill: 'browsing', action: 'navigate', input: { url: 'x', profile: B.id } }),
-      /undeclared/
+      /undeclared or missing skill input · expected \{url\}/
     );
+    await reject(() => s.call('skill_call', { skill: 'browsing', action: 'navigate', input: { url: 7 } }), /wrong skill input type · input\.url must be a string, not number/);
     await reject(() => s.call('skill_call', { skill: 'browsing', action: 'reveal', input: {} }), /unknown/);
     throws(() => plugins.of(P).patch('skill-browsing', { files: {} }), /read-only/);
     await reject(() => plugins.remove('skill-browsing'), /read-only/);

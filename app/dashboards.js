@@ -106,14 +106,14 @@ function behind(front,back){
   for(let i=0;i<f.length;i+=4){const k=(255-f[i+3])/255;for(let j=i;j<i+3;j++)f[j]=Math.min(255,f[j]+b[j]*k);f[i+3]=255;}
   return require('electron').nativeImage.createFromBitmap(f,size);
 }
-async function inspect(P,id,{model}={}){
+async function inspect(P,id,{model,offscreen=false}={}){
   const s=of(P),d=s.get(id);if(!d)K.bad('dashboard not found');
   const {pathToFileURL}=require('node:url'),url=pathToFileURL(path.join(__dirname,'pages/dashboard.html')).href,W=profiles.windowOf(P);
   let temporary,wc,host;
   try{
     const active=W?.tabs?.list().tabs.find(t=>t.id===W.tabs.activeId());
     // Both the tab's trusted kind and its current file URL are checked before reading or capturing it.
-    if(active?.internal==='dashboard'&&W.dashboardId===d.id){const candidate=W.tabs.wcOf(active.id);if(candidate?.getURL().split('?')[0]===url)wc=candidate;}
+    if(!offscreen&&active?.internal==='dashboard'&&W.dashboardId===d.id){const candidate=W.tabs.wcOf(active.id);if(candidate?.getURL().split('?')[0]===url)wc=candidate;}
     if(!wc){
       const {WebContentsView,session}=require('electron');
       const isolated=session.fromPartition('dashboard-inspect');
@@ -139,6 +139,8 @@ async function inspect(P,id,{model}={}){
         const image=picture(scene?.getVisible()?behind(captured,await bounded(scene.webContents.capturePage()).catch(()=>null)):captured);
         if(image)result.images=[image];else result.note='Dashboard picture unavailable';
       }catch{result.note='Dashboard picture unavailable';}
+      // A hidden, minimised or occluded window paints nothing to capture: render the same dashboard offscreen instead.
+      if(result.note&&!temporary){const again=await inspect(P,id,{model,offscreen:true});if(again.images){result.images=again.images;delete result.note;}}
     }
     return result;
   }catch{return {ok:true,note:'Dashboard state unavailable; inspect again',...(require('./providers').acceptsImages({model})?{pictureNote:'Dashboard picture unavailable'}:{})};}

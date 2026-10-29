@@ -21,11 +21,25 @@ anchor.textContent='New layout';assert.equal(run('read',{locator:loc}).via,'patt
 price.textContent='€14';assert.equal(run('read',{locator:loc}),null);
 price.textContent='$14';const duplicate=node('b','$20');nodes.push(duplicate);assert.equal(run('read',{locator:loc}),null,'ambiguous value pattern stays lost');nodes.pop();
 for(const [type,attrs]of [['password',{type:'password'}],['card',{autocomplete:'cc-number'}],['otp',{autocomplete:'one-time-code'}]]){
- const field=node('input','',{id:type,...attrs});nodes.push(field);run('pick');listeners.get('click')({target:field,preventDefault(){},stopImmediatePropagation(){}});assert.equal(run('result'),null,type+' refused in picker');run('cleanup');nodes.pop();
+ const field=node('input','',{id:type,...attrs});nodes.push(field);const link=node('a','Ferry timetable changes',{href:'https://news.example/ferry'});link.href='https://news.example/ferry';nodes.push(link);assert.equal(run('outline').find(x=>x.text==='Ferry timetable changes')?.url,'https://news.example/ferry','a headline link is outlined with its address');nodes.pop();
+{ // an RSS feed has no body or layout: its items, never a card number in them
+  const items=[['Tram line opens','https://news.example/tram','Tue, 20 Oct 2026'],['Card 4111 1111 1111 1111','https://x.example/','']].map(([t,u,d])=>{const it=node('item'),kids={title:node('title',t),link:node('link',u),pubDate:node('pubDate',d)};it.querySelector=k=>kids[k]||null;return it;});
+  const saved=document.querySelectorAll;document.querySelectorAll=css=>css==='item,entry'?items:[];document.querySelector=css=>css==='rss,feed'||css==='item,entry'?items[0]:null; // Chromium's XML viewer keeps the source nodes
+  const out=run('outline');document.querySelectorAll=saved;delete document.querySelector;
+  assert.equal(JSON.stringify(out.map(x=>[x.text,x.url])),JSON.stringify([['Tram line opens · Tue, 20 Oct 2026','https://news.example/tram']]),'feed items, with no card-like item');
+}
+run('pick');listeners.get('click')({target:field,preventDefault(){},stopImmediatePropagation(){}});assert.equal(run('result'),null,type+' refused in picker');run('cleanup');nodes.pop();
 }
 const password=node('input','',{type:'password'}),secret=node('span','never show this'),form=node('form');form.querySelector=()=>password;secret.form=form;nodes.push(secret);assert.ok(!JSON.stringify(run('outline')).includes('never show this'),'outline excludes sensitive form descendants');nodes.pop();
 nodes.push(node('span','Card number: 4111 1111 1111 1111'),node('p','Password: very-secret'));assert.ok(!JSON.stringify(run('outline')).includes('very-secret'));assert.ok(!JSON.stringify(run('outline')).includes('4111'));nodes.splice(-2);
+const link=node('a','Ferry timetable changes',{href:'https://news.example/ferry'});link.href='https://news.example/ferry';nodes.push(link);assert.equal(run('outline').find(x=>x.text==='Ferry timetable changes')?.url,'https://news.example/ferry','a headline link is outlined with its address');nodes.pop();
+{ // an RSS feed has no body or layout: its items, never a card number in them
+  const items=[['Tram line opens','https://news.example/tram','Tue, 20 Oct 2026'],['Card 4111 1111 1111 1111','https://x.example/','']].map(([t,u,d])=>{const it=node('item'),kids={title:node('title',t),link:node('link',u),pubDate:node('pubDate',d)};it.querySelector=k=>kids[k]||null;return it;});
+  const saved=document.querySelectorAll;document.querySelectorAll=css=>css==='item,entry'?items:[];document.querySelector=css=>css==='rss,feed'||css==='item,entry'?items[0]:null; // Chromium's XML viewer keeps the source nodes
+  const out=run('outline');document.querySelectorAll=saved;delete document.querySelector;
+  assert.equal(JSON.stringify(out.map(x=>[x.text,x.url])),JSON.stringify([['Tram line opens · Tue, 20 Oct 2026','https://news.example/tram']]),'feed items, with no card-like item');
+}
 run('pick');listeners.get('click')({target:price,preventDefault(){},stopImmediatePropagation(){}});assert.equal(run('result').value,'$14');assert.equal(run('result').locator.css,'#redesigned');assert.ok(!listeners.has('click'),'picker removes all handlers after pick');
 run('pick');listeners.get('keydown')({key:'Escape',preventDefault(){},stopImmediatePropagation(){}});assert.equal(run('result').cancelled,true);assert.ok(!listeners.has('keydown'),'Escape cleans up');
 assert.equal(run('candidate',{css:'input[type="password"]'}),null);
-console.log('watch-page isolated-world self-check ok · 18 checks');
+console.log('watch-page isolated-world self-check ok · 20 checks');

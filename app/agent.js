@@ -84,7 +84,8 @@ function networkCode(e, key) {
   return typeof code === 'string' && /^(?:E[A-Z0-9_]{1,50}|UND_ERR_[A-Z0-9_]{1,50}|ERR_[A-Z0-9_]{1,50})$/.test(code) && (!key || !code.includes(key)) ? ` (${code})` : '';
 }
 
-/** POST JSON: 60 s timeout, one retry on 429/5xx, and never follow a redirect (a key must not move to another host). */
+let NET_RETRY_MS = 1000;
+/** POST JSON: 60 s timeout, one retry on 429/5xx or no answer, and never follow a redirect (a key must not move to another host). */
 async function post(url, headers, body, { signal, who, key }) {
   const json = JSON.stringify(body);
   for (let attempt = 0; ; attempt++) {
@@ -97,6 +98,11 @@ async function post(url, headers, body, { signal, who, key }) {
       if (signal && signal.aborted) throw stopped();
       if (e && e.name === 'TimeoutError') throw fail('timeout', `${who} did not answer within 60 s`);
       if (!res && /redirect/i.test(String(e && e.cause && e.cause.message))) throw fail('api', 'the API answered with a redirect; not followed');
+      if (!res && attempt === 0) { // no answer at all (a VPN or Wi-Fi blip, net::ERR_TIMED_OUT): one more try
+        await new Promise(r => setTimeout(r, NET_RETRY_MS));
+        if (signal && signal.aborted) throw stopped();
+        continue;
+      }
       throw fail('api', res ? 'unreadable response from the API' : `could not reach ${new URL(url).host}${networkCode(e, key)}`);
     }
     if (attempt === 0 && (res.status === 429 || res.status >= 500)) {
@@ -303,7 +309,9 @@ function pageTool(op, a) {
     const q = clean(want).toLowerCase();
     if (!q) return null;
     const named = els.map(el => [el, names(el).map(n => n.toLowerCase())]);
-    const hit = named.find(([, ns]) => ns.includes(q)) || named.find(([, ns]) => ns.some(n => n.includes(q)));
+    // a field's label often shares the button's name (label "Search" beside a "Search" button): the control wins
+    const best = hits => hits.find(([el]) => el.tagName !== 'LABEL') || hits[0];
+    const hit = best(named.filter(([, ns]) => ns.includes(q))) || best(named.filter(([, ns]) => ns.some(n => n.includes(q))));
     return hit ? hit[0] : null;
   };
   const isSubmit = el => !!el.form && (el.tagName === 'BUTTON' || el.tagName === 'INPUT') && (el.type === 'submit' || el.type === 'image');
@@ -666,7 +674,7 @@ async function callModel(sel, req, task) {
   const q = capQuery(sel, req, task);
   if (task.budget) {
     const price = reg.priceOf(sel.preset, sel.model);
-    if (!sel.local && reg.mode(task.profile) !== 'free' && !price.free && price.priceSource === 'est') throw fail('budget', 'Set a model price before running a paid routine');
+    if (!sel.local && reg.mode(task.profile) !== 'free' && !price.free && price.priceSource === 'est' && !reg.referencePrice(sel.preset, sel.model)) throw fail('budget', 'Set a model price before running a paid routine');
     const reserve = reg.costOf({ provider: sel.preset, model: sel.model, inTokens: Buffer.byteLength(JSON.stringify(req)), outTokens: req.maxTokens || 16000, local: sel.local, mode: reg.mode(task.profile) });
     if (task.spent + reserve > task.budget.spend || task.spent >= task.budget.spend && reserve > 0 || usage.checkCap(q)) throw fail('budget', 'Stopped at the routine spending cap');
   }
@@ -1106,6 +1114,20 @@ function cutRead(b, n) {
  *    and keeps every owner's note those steps carried.
  */
 function compact(messages) {
+  const before = messages.map(m => JSON.stringify(m));
+  try { return compactSteps(messages); } finally { unbind(messages, before); }
+}
+/**
+ * Claude 5.5 binds each thinking block to everything before it: once an earlier step was shrunk or dropped, the API
+ * refuses the request ("bound to a different conversation") unless every later thinking block goes too. Blocks before
+ * the first change stay, so their prefix still matches.
+ */
+function unbind(messages, before) {
+  const first = messages.length !== before.length ? 0 : before.findIndex((s, i) => s !== JSON.stringify(messages[i]));
+  if (first < 0) return;
+  for (const m of messages.slice(first)) if (m.role === 'assistant' && Array.isArray(m.content) && m.content.some(b => b && /thinking/.test(b.type))) m.content = m.content.filter(b => !b || !/thinking/.test(b.type));
+}
+function compactSteps(messages) {
   const users = messages.map((m, i) => (i > 0 && m.role === 'user' && Array.isArray(m.content) ? i : -1)).filter(i => i > 0);
   for (const i of users.slice(0, -KEEP_READS)) messages[i].content = shrink(messages[i].content);
   const over = () => sizeOf(messages) > HISTORY_CHARS;
@@ -1732,7 +1754,8 @@ async function oneShot({ system, prompt, maxTokens = 4000, feature = 'price-look
   for (const sel of (single ? sels.slice(0, 1) : sels)) {
     try {
       const res = await callModel(sel, { system, maxTokens, effort: 'low', cacheTtl, cachePrefix: !!cachePrefix, messages: [{ role: 'user', content: cachePrefix ? [{ type: 'text', text: cachePrefix }, { type: 'text', text: String(prompt) }] : String(prompt) }] }, task);
-      const text = textOf(res.content);
+      // every caller asks for JSON only; a model that still wraps it in a Markdown fence (Haiku does) is unwrapped
+      const text = textOf(res.content).replace(/^```[\w-]*[ \t]*\n([\s\S]*?)\n?```$/, '$1').trim();
       return text ? { ok: true, text, usd: task.spent, model: sel.model, provider: sel.preset } : { ok: false, error: 'api', message: 'empty answer' };
     } catch (e) {
       out = { ok: false, error: (e && e.code) || 'internal', message: short((e && e.message) || e, 200) };
@@ -1871,9 +1894,15 @@ if (require.main === module && process.argv.includes('--selftest')) {
     for (const [error, expected] of [[{ cause: { code: 'ETIMEDOUT' }, code: 'EFAIL' }, ' (ETIMEDOUT)'], [{ code: 'ECONNRESET' }, ' (ECONNRESET)'], [{ cause: { code: KEY, message: KEY } }, ''], [{ cause: { code: 'EPRIVATE' } }, ''], [{}, '']]) {
       assert.equal(networkCode(error, error.cause?.code === 'EPRIVATE' ? 'EPRIVATE' : KEY), expected);
     }
-    globalThis.fetch = async () => { throw new Error('private ' + KEY, { cause: { code: 'ETIMEDOUT' } }); };
+    let tries = 0;
+    NET_RETRY_MS = 0;
+    globalThis.fetch = async () => { tries++; throw new Error('private ' + KEY, { cause: { code: 'ETIMEDOUT' } }); };
     process.env.ANTHROPIC_API_KEY = KEY;
     assert.equal((await ask({ question: 'hi', page, log })).message, 'could not reach api.anthropic.com (ETIMEDOUT)');
+    assert.equal(tries, 2, 'a request with no answer is tried once more');
+    tries = 0;
+    globalThis.fetch = async () => { if (++tries === 1) throw new Error('net::ERR_TIMED_OUT'); return new Response(JSON.stringify({ content: [{ type: 'text', text: 'Hello' }], stop_reason: 'end_turn' }), { status: 200 }); };
+    assert.equal((await ask({ question: 'hi', page, log })).answer, 'Hello', 'a blip is survived');
     const sent = [];
     let replies = [];
     globalThis.fetch = async (url, init) => {
@@ -2717,10 +2746,11 @@ if (require.main === module && process.argv.includes('--selftest')) {
     cfg = { provider: 'anthropic', model: MODELS.default, baseUrl: '' };
     keys4['openai-compatible@https://api.groq.com'] = 'gsk_test_' + 'g'.repeat(30);
     sent.length = 0;
-    replies = [reply(200, { content: [{ type: 'text', text: '{"unit":"per_1m","models":[]}' }], stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 100 } })];
+    replies = [reply(200, { content: [{ type: 'text', text: '```json\n{"unit":"per_1m","models":[]}\n```' }], stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 100 } })];
     const lk = usage.totals({ by: 'feature', id: 'price-lookup' }).calls;
     const os1 = await oneShot({ system: 's', prompt: 'p' });
     assert.ok(os1.ok && os1.provider === 'anthropic' && os1.model === MODELS.cheap && os1.usd > 0, JSON.stringify(os1));
+    assert.equal(os1.text, '{"unit":"per_1m","models":[]}', 'a fenced JSON answer is unwrapped');
     assert.equal(usage.totals({ by: 'feature', id: 'price-lookup' }).calls, lk + 1);
     testMode = 'free';
     replies = [reply(200, { choices: [{ message: { content: 'x' }, finish_reason: 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 10 } })];
@@ -3014,6 +3044,13 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.equal(many[0].content.at(-1).text, `[${dropped} earlier steps were left out to keep the request small]`);
     const snap42 = JSON.stringify(many);
     assert.equal(compact(many), 0); assert.equal(JSON.stringify(many), snap42, 'idempotent');
+    // Claude 5.5 binds thinking to its prefix: a shrunk step removes every later thinking block, earlier ones stay
+    const think = n => ({ type: 'thinking', thinking: '', signature: 'sig-' + n }), bound = [{ role: 'user', content: 'Goal: g' }];
+    for (let i = 0; i < 6; i++) bound.push({ role: 'assistant', content: [think(i), use('b' + i, 'read_page', {})] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'b' + i, content: JSON.stringify({ url: 'https://a.test/' + i, title: 'T', text: (i === 3 ? 'y' : 's').repeat(i === 3 ? 5000 : 10) }) }] });
+    compact(bound);
+    assert.deepEqual(bound.filter(m => m.role === 'assistant').map(m => m.content.some(b => b.type === 'thinking')), [true, true, true, true, false, false], 'only thinking after the shrunk read goes');
+    const unchanged = JSON.stringify(bound); compact(bound); assert.equal(JSON.stringify(bound), unchanged, 'still idempotent');
 
     // ---- pass 4.6 review ----
     // 43. the step cap and the spend cap at the same step: one card names both, continue raises both

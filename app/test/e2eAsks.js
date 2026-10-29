@@ -17,6 +17,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     res.end(`<!doctype html><title>Ask fixture</title>
       <form aria-label="the sign-up form"><label>Email <input type="email" name="email"></label><label>Phone <input type="tel" name="phone"></label><button>Submit</button></form>
       <form role="search"><input type="search" aria-label="Search"><button>Search now</button></form>
+      <form role="search" id="named"><label>Find <input type="search" name="q"></label><button>Find</button></form>
       <script>window.submits = 0; document.addEventListener('submit', e => { e.preventDefault(); window.submits++; });</script>`);
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
@@ -77,6 +78,8 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     await browser.call('type', { into: 'Search', text: 'socks' });
     await browser.call('click', { text: 'Search now' });
     check('asks search form submit needs no action question', questions === 0 && await W(id).executeJavaScript('window.submits === 1'));
+    await browser.call('click', { text: 'Find' }); // the field's label shares the button's name: the button is clicked
+    check('asks a button wins over a label with the same name', await W(id).executeJavaScript('window.submits === 2'));
     await browser.close(); browser = null;
 
     browser = agent.browserTools({ profile: P0, goal: 'use this tab', confirm: async () => true, onStop() {} });
