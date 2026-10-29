@@ -109,8 +109,8 @@ module.exports = async function pass45(h) {
   r = await S(`dot.sources.set('start-page', false)`);
   check('Show in bar is saved per profile', r.ok && JSON.parse(fs.readFileSync(path.join(pdir, 'start-page.json'), 'utf8')).showInBar === false);
   // the panel: on the home tab only; every hidden command's function is here
-  check('#startpage shows on the home tab', await until(() => visible('#startpage')));
-  await S(`document.querySelector('#startpage').click()`);
+  check('the Start page bar button is removed', await S(`!document.getElementById('startpage')`));
+  await S(`run('/start')`);
   check('it opens the start page panel (overlay)', !!await until(async () => await visible('#startPanel') && shellH() > 400 && await S(`document.querySelectorAll('#startBody .sp-row').length >= 9`)));
   esc();
   check('Esc closes it', !!await until(async () => !await visible('#startPanel') && shellH() === 81));
@@ -134,7 +134,7 @@ module.exports = async function pass45(h) {
   check('reset gives the page\'s own default back', r.ok && r.prefs.car === null && !!await until(async () => (await W(homeId).executeJavaScript('S.car').catch(() => '')) === 'retro', 8000));
   await S(`dot.startPage.set('speed', null)`); await S(`dot.startPage.set('accent', null)`);
   await S(`dot.tabs.activate(${F})`);
-  check('#startpage hides off the home tab', await until(async () => !await visible('#startpage')));
+  check('the Start page button stays absent off home', await S(`!document.getElementById('startpage')`));
 
   // =================================== A. agent takeover ===================================
   const siteHits = [];

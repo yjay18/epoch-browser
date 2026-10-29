@@ -14,8 +14,8 @@ const AI_CHANNELS = Object.freeze(['agent:', 'chat:', 'selection:', 'ghosts:', '
  * looks:change is here, not with AI: its edit lands in the parent profile's saved look.
  */
 const OFF_CHANNELS = Object.freeze(['routines:', 'teach:', 'bookmarks:add', 'bookmarks:remove', 'bookmarks:toggle', 'memory:', 'resume:', 'backup:', 'updates:', 'lab:', 'keys:set', 'keys:clear', 'keys:import', 'import:', 'profiles:create',
-  'profiles:update', 'profiles:delete', 'spaces:create', 'spaces:rename', 'vault:', 'signin:', 'mcp:', 'skills:approve',
-  'privacy:clear', 'history:delete', 'startpage:set', 'sources:set', 'plugins:load', 'plugins:reload', 'plugins:remove',
+  'profiles:update', 'profiles:delete', 'spaces:create', 'spaces:rename', 'spaces:delete', 'vault:', 'signin:', 'mcp:', 'skills:approve',
+  'commands:owner-run', 'privacy:clear', 'history:delete', 'startpage:set', 'sources:set', 'plugins:load', 'plugins:reload', 'plugins:remove',
   'plugins:set', 'plugins:configure', 'plugins:patch', 'plugins:resolve', 'plugins:restore', 'plugins:undo',
   'plugins:restore-look', 'plugins:preview', 'plugins:preview-resolve', 'plugins:close-preview', 'plugins:review-skill',
   'plugins:command', 'ai:set-price', 'ai:key-expiry', 'settings:pick-downloads-dir', 'usage:caps', 'usage:plans', 'looks:change',
@@ -167,7 +167,7 @@ if (require.main === module) {
     'downloads:list downloads:open downloads:reveal find:start find:stop history:search home:command home:state ' +
     'incognito:open incognito:set-ai incognito:state keys:status looks:get nav:back nav:forward nav:go nav:reload nav:stop omni:suggest ' +
     'safe-browsing:status permissions:list permissions:revoke pip:toggle plugins:list plugins:read print:pdf print:print profiles:list profiles:open ' +
-    'prompt:list prompt:reply settings:get settings:open settings:sections settings:set skills:list sources:list spaces:list spaces:switch ' +
+    'commands:menu prompt:list prompt:reply settings:get settings:open settings:sections settings:set skills:list sources:list spaces:list spaces:switch ' +
     'split:close split:drag split:new split:ratio split:swap startpage:get tabs:activate tabs:close tabs:menu tabs:new ' +
     'groups:menu groups:update tabs:act tabs:all tabs:move tabs:move-group ' + // the tab pass (27.11): memory only here
     'reading:state reading:reader reading:translate reading:configure site:get site:set limiter:status sidebar:state sidebar:close sidebar:quick ' + // site edits stay in the incognito session; panel writes/open are refused above

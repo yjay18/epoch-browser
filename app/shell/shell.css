@@ -655,3 +655,15 @@ body.overlay.pane-drop::before { display: none; }
 #performance :focus-visible { outline: 1px solid var(--accent); outline-offset: 3px; }
 #performanceMessage:empty { display: none; }
 @media (max-width: 440px) { :root[data-surface="performance"] #performance { padding: 16px; } .performance-gauges { gap: 16px; } .gauge-value { font-size: 13px; } }
+
+/* Small slash catalog, anchored to the bar in top and bottom layouts. */
+#commandButton { cursor:pointer; color:var(--muted); background:none; border:1px solid var(--line-strong); border-radius:5px; padding:1px 6px; font:12px var(--mono); }
+.command-popover { position:absolute; z-index:8; right:0; top:calc(100% + 6px); width:min(380px,calc(100vw - 24px)); max-height:min(520px,70vh); overflow:auto; border:1px solid var(--line-strong); border-radius:14px; background:var(--panel,var(--bg)); box-shadow:0 14px 40px #0006; padding:8px; }
+.command-popover input { width:100%; padding:9px 10px; margin-bottom:6px; background:var(--bg); border:1px solid var(--line); border-radius:8px; color:var(--fg); font:12px var(--mono); outline:none; }
+.command-popover summary { padding:9px; color:var(--muted); cursor:pointer; font:12px var(--sans); }
+.command-entry { display:flex; gap:12px; align-items:center; justify-content:space-between; width:100%; padding:8px 10px; border:0; border-radius:7px; text-align:left; background:none; color:var(--fg); cursor:pointer; font:11px var(--mono); }
+.command-entry .d { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.command-entry:hover, .command-entry:focus-visible { background:var(--hover); }
+html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
+
+.pcard[data-kind="space-delete"] select { max-width:140px; min-width:70px; height:24px; color:var(--fg); background:var(--panel,var(--bg)); border:1px solid var(--line-strong); border-radius:6px; font:11px var(--mono); }

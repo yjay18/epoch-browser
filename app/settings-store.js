@@ -17,7 +17,8 @@ const DEFAULTS = Object.freeze({
   downloads: { dir: '' },                                       // '' = app.getPath('downloads')
   safeBrowsing: { enabled: true },
   blocker: { enabled: true, exceptions: [] },                   // exceptions: sites (siteOf) where nothing is blocked
-  ai: { provider: 'anthropic', model: 'claude-sonnet-5-5', baseUrl: '', mode: 'free' }, // pass 4: mode free|paid (16.2)
+  ai: { provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: '', mode: 'free', defaultsVersion: 1 }, // pass 4: mode free|paid (16.2)
+  translation: { model: 'claude-haiku-5-5' },
   chat: { retention: '7d', readPages: true },                                    // chat-store RETENTIONS
   ghost: { cap: 4, session: 'space', replay: '1d' },                          // cap: ghost tabs per task for Dot's own agents; session: space|isolated
   vault: { enabled: true, onepassword: false },                 // enabled: offer to save logins; onepassword: ask the op CLI
@@ -118,15 +119,16 @@ const VALIDATE = {
     const mode = oneOf(v.mode === undefined ? ((prev && prev.mode) || DEFAULTS.ai.mode) : v.mode, ['free', 'paid'], 'mode');
     const model = text(v.model == null ? '' : v.model, 200, 'model');
     if (!/^[\w.:/@-]*$/.test(model)) bad('model: letters, digits and . : / @ - _ only');
-    if (provider === 'anthropic' || (preset && preset.kind === 'anthropic')) return { provider, model, baseUrl: '', mode };
+    if (provider === 'anthropic' || (preset && preset.kind === 'anthropic')) return { provider, model, baseUrl: '', mode, defaultsVersion: v.defaultsVersion === 0 ? 0 : 1 };
     const raw = text(v.baseUrl == null || v.baseUrl === '' ? (preset ? preset.baseUrl : '') : v.baseUrl, 300, 'base URL');
     if (!raw) bad('enter a base URL, or pick a preset');
     if (/[?#]/.test(raw)) bad('the base URL cannot have a query or #');
     const u = parseUrl(raw);
     if (u.username || u.password) bad('the base URL cannot hold a user name or password');
     if (u.protocol !== 'https:' && !(u.protocol === 'http:' && LOOPBACK.has(u.hostname))) bad('the base URL must be https://, or http:// to this computer');
-    return { provider, model, baseUrl: (u.origin + u.pathname).replace(/\/+$/, ''), mode };
+    return { provider, model, baseUrl: (u.origin + u.pathname).replace(/\/+$/, ''), mode, defaultsVersion: v.defaultsVersion === 0 ? 0 : 1 };
   },
+  translation(v) { obj(v); const model = text(v.model, 200, 'model'); if (!/^[\w.:/@-]{1,200}$/.test(model)) bad('choose a translation model'); return { model }; },
   chat(v) { v = withDefaults('chat', v); return { retention: oneOf(v.retention, require('./chat-store').RETENTIONS, 'retention'), readPages: bool(v.readPages, 'readPages') }; },
   ghost(v) {
     v = withDefaults('ghost', v);
@@ -200,11 +202,19 @@ function readFile(f, keys) {
   const out = {};
   for (const k of keys) out[k] = copy(DEFAULTS[k]);
   const data = f ? readJson(f, MAX_FILE) : undefined; // unparsable or oversized -> moved to .bad by store.js
-  if (!data || typeof data !== 'object' || Array.isArray(data) || data.v !== 1) return out;
+  if (!data || typeof data !== 'object' || Array.isArray(data) || data.v !== 1) {
+    if (keys.includes('ai') && f && fs.existsSync(path.join(path.dirname(f), 'chats.bin'))) out.ai = { ...out.ai, model: 'claude-sonnet-5-5', defaultsVersion: 0 };
+    return out;
+  }
   for (const k of keys) {
     if (!Object.hasOwn(data, k)) continue;
     const r = validate(k, data[k], false, out[k]);
     if (r.ok) out[k] = r.value;
+  }
+  if (keys.includes('ai') && data.ai?.defaultsVersion !== 1) {
+    // Existing profiles keep their former effective default until the encrypted chat pick is migrated.
+    if (!data.ai || data.ai.provider === 'anthropic' && !data.ai.model) out.ai.model = 'claude-sonnet-5-5';
+    out.ai.defaultsVersion = 0;
   }
   return out;
 }
@@ -446,16 +456,16 @@ if (require.main === module) {
 
     // ai
     assert.deepStrictEqual(set('ai', { provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: 'https://ignored.example' }).value,
-      { provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: '', mode: 'free' });
+      { provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: '', mode: 'free', defaultsVersion: 1 });
     assert.deepStrictEqual(set('ai', { provider: 'openai-compatible', model: 'openai/gpt-x:free', baseUrl: 'https://OpenRouter.ai/api/v1/' }).value,
-      { provider: 'openai-compatible', model: 'openai/gpt-x:free', baseUrl: 'https://openrouter.ai/api/v1', mode: 'free' });
+      { provider: 'openai-compatible', model: 'openai/gpt-x:free', baseUrl: 'https://openrouter.ai/api/v1', mode: 'free', defaultsVersion: 1 });
     // mode: set explicitly, then kept when a caller (ai:set-model, /model) leaves it out
     assert.strictEqual(set('ai', { ...get('ai'), mode: 'paid' }).value.mode, 'paid');
     assert.strictEqual(set('ai', { provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: '' }).value.mode, 'paid');
     bad('ai', { provider: 'anthropic', model: '', baseUrl: '', mode: 'cheap' });
     // a preset id is a provider: its base URL fills in, anthropic-kind gets none, the URL rules still hold
     assert.deepStrictEqual(set('ai', { provider: 'groq', model: 'llama-x' }).value,
-      { provider: 'groq', model: 'llama-x', baseUrl: require('./providers').preset('groq').baseUrl, mode: 'paid' });
+      { provider: 'groq', model: 'llama-x', baseUrl: require('./providers').preset('groq').baseUrl, mode: 'paid', defaultsVersion: 1 });
     assert.strictEqual(set('ai', { provider: 'commandcode', model: 'claude-x', baseUrl: '' }).value.baseUrl, 'https://api.commandcode.ai/provider/v1');
     assert.strictEqual(set('ai', { provider: 'opencode', model: 'm', baseUrl: 'https://opencode.ai/zen/go/v1/' }).value.baseUrl, 'https://opencode.ai/zen/go/v1');
     bad('ai', { provider: 'groq', model: 'm', baseUrl: 'http://evil.example/v1' });

@@ -21,7 +21,7 @@ const NO_MODEL_MESSAGE = 'no model set · /model openai <model>';
 const NO_BASE_MESSAGE = 'no base URL set · /model openai, openrouter or ollama';
 const FREE_NO_KEY = 'free mode · add a free key (Gemini, Groq, Cerebras, Mistral or OpenRouter) in Settings › AI, or switch to Paid there';
 const NO_PAGE = { ok: false, error: 'no-page', message: 'open a web page first' };
-const MODELS = { default: 'claude-sonnet-5-5', cheap: 'claude-haiku-5-5' };
+const MODELS = { default: 'claude-haiku-5-5', cheap: 'claude-haiku-5-5' };
 // /do's step cap and check-ins count model calls (pass 4.6; settings 'agent'). The cap pauses the task, never ends it.
 const STEPS = Object.freeze({ cap: 100, checkIn: 30, raise: 50 });
 const MAX_STEPS = STEPS.cap;     // deprecated name (pass 4.6): the default step cap
@@ -622,6 +622,8 @@ const isStop = e => !!e && e.code === 'stopped';
 
 // One request at a time per profile; every outcome is a Result (never rejects). fn gets the selection for the run.
 async function exclusive(cheap, P, fn) {
+  const chats = require('./chat-store').of;
+  if (P && chats.has(P.id)) await chats(P).ready;
   const sel = select(cheap, P);
   if (sel.err) return sel.err;
   if (busy.has(P.id)) return { ok: false, error: 'busy', message: 'the agent is already working' };
@@ -1739,6 +1741,8 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
  */
 async function oneShot({ system, prompt, maxTokens = 4000, feature = 'price-lookup', signal, profile, session, current = false, choice, onCap, single = false, cacheTtl, cachePrefix } = {}) {
   const P = profileOr(profile);
+  const chats = require('./chat-store').of;
+  if (P && chats.has(P.id)) await chats(P).ready;
   if (reg.mode(P) === 'free') choice = null; // a saved paid widget model cannot override Free mode
   const fallback = choice && !override ? route(presetChoice(choice.id, choice.model), false, P) : select(!current, P);
   // the cheapest capable model P has a key for (pass 4.6), then the usual cheap choice if that one fails
@@ -1799,7 +1803,7 @@ function models(P) {
     ok: true, mode: reg.mode(P),
     current: { provider: currentProvider(P), model: String(c.model || ''), baseUrl: String(configured(P).baseUrl || ''), preset: reg.currentPresetId(P) },
     providers: [
-      { id: 'anthropic', label: 'Anthropic', models: [MODELS.default, MODELS.cheap], needsKey: true, keySet: !!getKey('anthropic', P) },
+      { id: 'anthropic', label: 'Anthropic', models: [...new Set([MODELS.default, 'claude-sonnet-5-5', MODELS.cheap])], needsKey: true, keySet: !!getKey('anthropic', P) },
       { id: 'openai-compatible', label: 'OpenAI-compatible', models: [], needsKey: !(ep && ep.loopback), keySet: !!(ep && getKey(ep.slot, P)),
         presets: reg.PRESETS.filter(p => p.kind !== 'anthropic').map(p => ({ id: p.id, baseUrl: reg.effectiveBase(p.id) })) }
     ]
@@ -1933,11 +1937,11 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.equal(first.redirect, 'error', 'a key never follows a redirect');
     assert.equal(first.headers['x-api-key'], KEY);
     assert.equal(first.headers['anthropic-version'], '2023-06-01');
-    assert.equal(first.headers['anthropic-beta'], 'server-side-fallback-2026-07-01');
+    assert.equal(first.headers['anthropic-beta'], undefined);
     assert.equal(first.body.model, MODELS.default);
-    assert.equal(first.body.fallbacks, 'default');
+    assert.equal(first.body.fallbacks, undefined);
     assert.equal(first.body.max_tokens, 16000);
-    assert.deepEqual(first.body.output_config, { effort: 'medium' });
+    assert.deepEqual(first.body.output_config, { effort: 'low' });
     assert.deepEqual(first.body.tool_choice, { type: 'auto' });
     for (const k of ['temperature', 'top_p', 'top_k', 'thinking']) assert.ok(!(k in first.body), `never send ${k}`);
     for (const t of first.body.tools) assert.ok(t.input_schema.additionalProperties === false && Array.isArray(t.input_schema.required));
@@ -2529,7 +2533,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     let mo = H('ai:models');
     assert.deepEqual({ ...mo.current, preset: undefined }, { ...cfg, preset: undefined }); assert.equal(mo.current.preset, 'anthropic');
     assert.deepEqual(mo.providers.map(p => [p.id, p.needsKey, p.keySet]), [['anthropic', true, true], ['openai-compatible', true, false]]);
-    assert.deepEqual(mo.providers[0].models, ['claude-sonnet-5-5', 'claude-haiku-5-5']);
+    assert.deepEqual(mo.providers[0].models, ['claude-haiku-5-5', 'claude-sonnet-5-5']);
     assert.deepEqual(mo.providers[1].presets.map(p => p.id), reg.PRESETS.filter(p => p.kind !== 'anthropic').map(p => p.id));
     assert.ok(['openai', 'openrouter', 'ollama', 'opencode', 'commandcode', 'groq'].every(id => mo.providers[1].presets.some(p => p.id === id)));
     assert.ok(!JSON.stringify(mo).includes('sk-'), 'never a key');
@@ -2623,7 +2627,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     // 25. Caps: the per-task cap pauses before the call that would cross it; stop / continue / take over
     const pricey = (n = 0) => ({ name: 'fake', available: () => true, complete: async () => {
       n++;
-      return n < 4 ? { stop_reason: 'tool_use', content: [use('p' + n, 'read_page', {})], usage: { inTokens: 100000, outTokens: 0 } } // $0.20 each at est. Sonnet prices
+      return n < 4 ? { stop_reason: 'tool_use', content: [use('p' + n, 'read_page', {})], usage: { inTokens: 2000000, outTokens: 0 } } // $0.20 each at est. Haiku prices
         : { stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }], usage: { inTokens: 0, outTokens: 0 } };
     } });
     setProvider(pricey());
@@ -3059,7 +3063,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const capBefore43 = capCards.length;
     agentCfg = { steps: 5, checkIn: 0 }; capAnswer = 'stop';
     register({ handle: () => {}, notify: n => stepNotes.push(n), prompt: req => { stepCards.push(req); return Promise.resolve(req.kind === 'steps' ? 'continue' : 'stop'); } });
-    setProvider({ ...looper, complete: async req => ({ ...await looper.complete(req), usage: { inTokens: 17000, outTokens: 1000 } }) }); // ≈ $0.044 a call
+    setProvider({ ...looper, complete: async req => ({ ...await looper.complete(req), usage: { inTokens: 340000, outTokens: 20000 } }) }); // ≈ $0.044 a call
     const r43 = await run({ goal: 'spend and step', page, log, confirm, inTab: true });
     const s43 = stepCards.filter(c => c.kind === 'steps');
     assert.match(s43[0].text, /^paused · this task reached its 5-step cap, and the next step would pass its \$0\.25 spending cap · ≈\$0\.22 so far$/);

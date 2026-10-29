@@ -843,7 +843,7 @@ async function main() {
     && q2.body.messages.some(m => m.role === 'assistant' && m.tool_calls && m.tool_calls[0].id === 'call_1'), toolMsg);
   await S(`closePanel()`); aiServer.close();
   await S(`run('/model anthropic')`);
-  check('/model anthropic goes back to the default', !!await until(() => JSON.stringify(settings.get('ai')) === JSON.stringify({ provider: 'anthropic', model: 'claude-sonnet-5-5', baseUrl: '', mode: 'free' })), settings.get('ai'));
+  check('/model anthropic goes back to the default', !!await until(() => JSON.stringify(settings.get('ai')) === JSON.stringify({ provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: '', mode: 'free', defaultsVersion: 1 })), settings.get('ai'));
   r = await S(`dot.ai.setModel('pluto')`); check('ai:set-model with an unknown provider is bad-input', r.error === 'bad-input' && !!r.message, r);
   const asked = [];
   agent.setProvider({ name: 'fake', available: () => true, async complete(req) { asked.push(JSON.parse(JSON.stringify(req.messages))); return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'gist' }] }; } });
@@ -973,6 +973,9 @@ async function main() {
   check('a crashed bar reloads at bar height with its tabs', !!await until(async () => !shell.isCrashed() && shellH() === BAR_H
     && await S(`document.querySelectorAll('#tabs .tab').length`) === tabs.list().tabs.length, 10000));
 
+  try { await require(APP + '/test/e2eR4.js')({ check, until, sleep, P0, mainExports, invoke, base: BASE }); } catch (e) { check('phase R4 checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2eTitles.js')({ check, until, P0, mainExports }); } catch (e) { check('chat title checks ran to the end', false, e.stack); }
+
   try { await require(APP + '/test/e2eF.js')({ check, until, P0, mainExports, invoke, base: BASE }); } catch (e) { check('phase F checks ran to the end', false, e.stack); }
 
   // --- session restore across a real relaunch (v2, per space): close the window for real (that saves), then a child run on the same folder
@@ -1024,13 +1027,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 140 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F scenes at the first)
+  // --- screenshot mode: a separate run that must write 149 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F and 9 round-4 chat scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 380000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 140 PNGs', shot.code === 0 && out && out.ok && out.files.length === 140 && pngs.length === 140
+    check('--shot exits 0 with 149 PNGs', shot.code === 0 && out && out.ok && out.files.length === 149 && pngs.length === 149
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

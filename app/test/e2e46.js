@@ -29,8 +29,8 @@ module.exports = async function pass46(h) {
   // ---------------- 0. the start-page panel marks what the scene shows now, and Show in bar is a switch ----------------
   const home = tabs.homeTab({ create: true });
   tabs.activate(home); await loaded(home);
-  await until(() => visible('#startpage'));
-  await S(`document.querySelector('#startpage').click(); true`);
+  await until(() => S(`typeof openStartPanel === 'function'`));
+  await S(`run('/start'); true`);
   const pressed = k => S(`[...document.querySelectorAll('#startBody .sp-chip[data-k="${k}"][aria-pressed="true"]')].map(b => b.textContent)`);
   const sceneCar = await W(home).executeJavaScript('S.car');
   check('pass 4.6: the start-page panel marks the scene\'s current car, time and pull (none set by the owner)', !!await until(async () => {

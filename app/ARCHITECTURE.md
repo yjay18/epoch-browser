@@ -6630,3 +6630,130 @@ stop. `test/e2eA.js` now expects the 52 px strip, panel overlay over rail/split,
 controls. `shot.js` composites native layers in overlay order, uses a local messages fixture, updates overlay/rail/split
 scenes and adds `93c-panel-header-controls` plus `94b-performance-gauges`. Expected count: **140 PNGs**.
 All tests use temporary profiles/userData and stay hidden; no real provider, Keychain or owner profile is accessed.
+
+## 59. Model defaults, translate animation, composer and voice, command menu, deleting spaces
+
+**Model defaults.** `settings-store.js` owns the profile default in `ai`; a new Anthropic selection is
+`claude-haiku-5-5`. `providers.RECOMMENDED` and `agent.MODELS.default` agree. Free/Paid, keyed-provider fallback and
+local-server eligibility retain their existing gates: adding a model never silently enables paid calls. Chat's model
+picker now writes `ai`, so Ask, the bar's streamed chat, agents and new chats share that choice. Sending an older chat
+with its own model does not rewrite the profile default. A saved Sonnet, Opus or other provider/model stays selected;
+even a single-click agent task keeps an explicitly selected Sonnet.
+
+`ai.defaultsVersion` is a one-time migration marker. Existing settings without it retain their former model (including
+the former implicit Sonnet default). Chat opens with the other profile stores at window startup; once its encrypted
+store unlocks, its legacy `pick` becomes the shared default once, before retention removes old chats. A profile with
+only `chats.bin` also migrates. A locked Keychain leaves the old choice and file intact; migration waits for unlock.
+Ask/agent/oneShot and the chat catalog await an already-open chat store's readiness. Subsequent Settings or `/model`
+choices cannot be overwritten by an old encrypted pick. Model choice persists independently of chat retention.
+
+`translation: {model:'claude-haiku-5-5'}` is validated and edited in Settings › AI. Translation follows the chat provider;
+for an Anthropic/Claude selection its independent default is Haiku. With another provider and the untouched Haiku
+setting it follows that provider's chat model, rather than sending an Anthropic id to an unrelated API. An explicit
+translation model applies to the selected provider. This keeps §49's tool-free, history-free, capped/accounted transport
+and §53's prompt caching. New dashboard preferences use `model:'chat'`; scheduled widget calls and their price estimates
+use the shared chat choice. Explicit dashboard models and the older explicit `cheap` option remain supported. Routines and Teach drafts
+continue through the agent's profile selection; none forces Sonnet.
+
+**Chat titles.** New chats (including dashboard chats) set `autoTitle`; existing chats retain their titles. On
+assistant replies 1 and 3 only, `chat-title.js` appends the title instruction to the latest user content in the
+normal provider request; tool rounds belong to that same reply, and instant commands count as replies without
+making a model call. The instruction never enters the system prompt, tools or stored history. Anthropic title
+turns omit the automatic final-message cache marker, retaining byte-identical tool/system breakpoints before the
+transient suffix; other turns retain §53's rolling cache. This trades conversation-prefix caching on those two
+replies for keeping title instructions outside every cache breakpoint, works with Sonnet 5 too, and uses no
+mid-conversation system messages. OpenAI-compatible requests append to the latest user message. A main-process
+streaming filter withholds possible tag prefixes and the title trailer before any delta, visible text or tool
+transcript is stored or replayed. Only a complete own-line final tag with a 2–6 word title is accepted, with
+quotes/trailing punctuation removed, sentence case and a 60-character cap; missing/malformed, stopped or
+incomplete responses keep the current title. Malformed title trailers are discarded from the marker onward.
+Title events update the open header and list live; encrypted `renamed` persists manual rename protection,
+including renames during a request. There is no Retitle action or additional provider call. Titles are untrusted
+display text with no tool authority; profile and incognito storage gates stay unchanged. `test/chat-title.js`
+and chat-store's local streaming self-check cover placement, cached-prefix bytes, every tag split,
+malformed/missing tags, tool transcripts, turn counting, encrypted reload and rename races; `test/e2eTitles.js`
+covers live UI/dashboard titles and `r4-chat-title` adds one shot (147 PNGs total). Electron checks and
+real-provider adherence remain integration-only.
+
+**Translation dissolve.** The §49 runtime in isolated world 1009 keeps the original text node and its handlers.
+For eligible visible text, a Range supplies character rects; temporary canvases in closed shadow roots rasterise old and
+new glyph ink into radius-.8 dots. A CSS Custom Highlight hides only that text range while old dots scatter/fade and
+new dots resolve. The actual text changes synchronously, so observer/stale-source attestation remains unchanged and
+there are no delayed writes that can clobber a framework edit. Each animation lasts 480 ms with up to 100 ms of stagger;
+a 600 ms cleanup also removes the canvas and highlight. Show original uses the same path. Scrolling, moving or editing
+the node ends its overlay early. No wrapper, element replacement, event handler replacement or innerHTML is used.
+
+Reduced motion swaps instantly. Inputs, editable areas and all §49 exclusions remain untouched. Attributes, offscreen
+nodes, text over 300 characters, unavailable canvas/highlight APIs, transformed/vertical/RTL/clipped/translucent ancestry,
+oversized canvases and excess concurrent work use an instant swap. Canvases never intercept pointer events. Font shaping
+is approximated from per-character rects: unusual ligatures can differ during the dot phase; the final text is always
+the page's normal rendering. Page text remains untrusted translation data and has no new IPC or agent authority.
+
+**Composer and voice.** Both chat sizes share one rounded composer, textarea above controls. The plus is on the left;
+Attach page, Select on page, Attach side panel, Files, Lab and Background live in its keyboard-accessible popover. The
+model picker, dictation and the round action sit on the right. Draft text shows Send; an empty supported composer would
+show Voice mode. Expanded chat has no second attachment plus or scattered tool row.
+
+`pages/chat-voice.js` is a text-only state machine: listen, debounce non-composing text for 1500 ms, send, speak the
+completed reply with a `speechSynthesis` voice whose `localService` is true, then listen again. It cancels stale timers
+and continuations on stop, Escape, chat changes, hiding or unloading the page. Its visible stop state says “Voice mode ·
+tap to stop” with a dot pulse, stationary under reduced motion. Dot creates no audio stream, recording, audio file,
+SpeechRecognition client or provider audio request. Only the existing user text/reply path can reach the AI provider.
+
+**Dictation availability limit:** `dictation.js` currently reports unavailable and hides both mic and voice mode.
+The installed Electron typings and [Electron Menu documentation](https://www.electronjs.org/docs/latest/api/menu#menusendactiontofirstresponderaction-macos)
+confirm `Menu.sendActionToFirstResponder(action)` returns void; there is no supported responder-capability query or
+on-device recognition attestation. The checked AppKit SDK headers do not declare `startDictation:`, and the checked
+[Chromium text-view implementation](https://raw.githubusercontent.com/chromium/chromium/main/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm)
+does not implement it. This establishes no supported, verifiably local dictation capability for this build; a void
+send cannot establish success. The guarded main-process path focuses the exact chat sender's webContents and textarea
+before dispatching `Menu.sendActionToFirstResponder('startDictation:')`, but is disabled until native support and local
+recognition can be established. Main-frame chat sender validation remains mandatory; shell and web pages cannot call
+it. This phase cannot run Electron, so native support is explicitly unverified, not claimed to work. Voice screenshots
+and lifecycle tests use a text-only fake host, clearly labelled in their scene/test source.
+
+**Bar and catalog.** The Start page button is removed; `/start` and Settings › Start page retain its controls.
+The slash button opens a compact filterable dialog, populated afresh from the complete profile command-source index,
+including hidden sources, routines and dashboards. `command-menu.js` derives categories; Navigation and Tabs start open,
+others collapsed. Search expands matching groups. Native details/buttons and arrow keys, Enter/Space, Escape and outside
+click support navigation and dismissal. Required-argument commands are placed in the existing bar; commands without a required argument run
+through the existing owner/source handlers. An explicit catalog choice can run a hidden source through shell-only
+`commands:owner-run`; this is owner intent, without changing the Show in bar preference. Main rechecks the source's
+current command index, required arguments, key-shaped input and reserved owner-only built-ins. Incognito refuses this
+source mutation channel. The agent's command runner retains its existing gates. Typing slash retains the original completion menu. `commands:menu` is shell-only,
+read-only and profile-bound. `/space delete` and `/start` are owner-only, including the command-source shadowing guard.
+
+**Delete a space.** `/space delete [name]` and each space-switcher Delete action share shell-only `spaces:delete`.
+It refuses incognito, unknown/last spaces, concurrent deletions, agent-used tabs, ghosts using the space and native owner typing. The trusted
+bar card names the space and exact tab count across all windows of that profile, defaults to Cancel, and offers a
+space selector with Move tabs, Close tabs and Cancel. The tab snapshots and membership are rechecked after the answer;
+changes require a new card. A page or model cannot answer or invoke deletion.
+
+Moving reuses `nav-extras.reopenBatch`, preserving URLs/navigation history, pins, mute, groups and splits while creating
+new views in the destination partition. Internal pages already present there are reused without changing them. It does not transfer source cookies or live document/form state. The source
+tabs remain until destination preparation, archive/queue writes and the saved space-list removal succeed; preparation
+failures close newly prepared views and keep the source. Deleting the current space switches its windows to the target;
+quiet closes avoid last-tab fallback homes and closed-tab entries for the deleted partition are dropped. Session save
+then excludes the removed space. History and bookmarks belonging to it are archived with its tab snapshots and removed
+from active stores; other spaces/profiles are unaffected.
+
+`profiles.trashSpace` validates a fixed profile/space path, writes a private metadata archive and queues both that
+archive and the exact `Partitions/…` folder in the existing registry Trash queue. The prepared session is forgotten and
+its storage/cache cleared after closing the views. Chromium can hold its partition folder open: the existing next-launch
+Trash drain uses `shell.trashItem`, retaining failures for retry, never recursive deletion of a live partition. Archives
+use `Profiles/<id>/Deleted-space-<id>/space.json`, mode 0600 inside a private folder. Deletion is not a transaction across
+a power loss; the metadata archive preserves the original tab/history/bookmark snapshot for recovery. Live unsaved forms
+are not transferable between isolated partitions; moving reloads the page in the destination session.
+
+**Checks and integration.** `npm run check` adds `test/phaseR4.js`: fresh/legacy choices, history-retention independence,
+separate translation validation, fake-timer voice turn/stop/IME handling, positive canvas/highlight cleanup and instant
+fallbacks, catalog grouping/filtering, multi-window space move/close/cancel/stale/last/incognito/profile isolation and
+queued private metadata/partition paths. Existing agent cap fixtures now use Haiku-sized token counts to exercise the
+same cap boundaries; Sonnet routing and security checks remain. The renderer VM fixture loads the shared voice module.
+`test/e2eR4.js` is registered in `e2e.js` for trusted-sender UI, both composers, plus tools, voice fixture, catalog keyboard
+and outside dismissal, deletion/card/Trash paths and real isolated-world dissolve/restoration/reduced motion. Existing
+Start page tests/scenes use `/start`. Nine new shot scenes cover both composers, plus menu, fake voice state, catalog,
+delete card, AI defaults, a generated chat title and a deterministic mid-dissolve frame (only its isolated animation clock is frozen).
+The expected screenshot count is **147 PNGs**. All tests use throwaway data, local fakes and hidden windows; this phase
+runs plain Node checks only. Electron e2e, rendered shots, real provider behavior and native dictation remain for the
+integrator; no native or live-provider pass is claimed here.

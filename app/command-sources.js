@@ -89,7 +89,7 @@ async function run(P, input, state = {}) {
   if (!text || text.length > 2000 || /[\r\n\0]/.test(text) || require('./history').KEYISH.test(text))
     throw new Error('invalid command');
   // This guard runs before source lookup: a plugin cannot shadow a secret command.
-  if (/^\/(?:key|import|reader|translate|teach|run)(?:\s|$)/i.test(text)) throw new Error('this command is owner-only');
+  if (/^\/(?:key|import|reader|translate|teach|run|start|space\s+delete)(?:\s|$)/i.test(text)) throw new Error('this command is owner-only');
   const norm = value => value.toLowerCase().replace(/\s+/g, ' ');
   const q = norm(text);
   const row = (await index(P))
@@ -171,6 +171,16 @@ function barMode(P, mode) {
 /** IPC: sources:list {} and sources:set {id, showInBar} (shell + settings); sources:update to that profile's bar and settings. */
 function register(ctx) {
   context = ctx;
+  ctx.handle('commands:menu', async (_p, { profile }) => ({ ok: true, commands: await index(profile) }), 'shell');
+  ctx.handle('commands:owner-run', async ({ source, command }, { profile }) => {
+    if (typeof source !== 'string' || !sources.has(source) || typeof command !== 'string' || command.length > 2000 || /[\r\n\0]/.test(command) || require('./history').KEYISH.test(command)) return BAD;
+    const q = command.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (require('./command-list').some(row => row.secret && (q === row.c || q.startsWith(row.c + ' ')))) return BAD;
+    const row = (await index(profile)).filter(row => row.source === source).sort((a, b) => b.c.length - a.c.length)
+      .find(row => q === row.c.toLowerCase() || (row.arg || row.opt) && q.startsWith(row.c.toLowerCase() + ' '));
+    if (!row || row.arg && q === row.c.toLowerCase() || !sources.get(source)?.run) return BAD;
+    return sources.get(source).run(profile, command.trim(), row);
+  }, 'shell');
   ctx.handle('bar:mode', ({ mode }, { profile }) => barMode(profile, mode), 'shell');
   ctx.handle(
     'commands:result',

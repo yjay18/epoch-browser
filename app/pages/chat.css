@@ -190,7 +190,7 @@ body.dock #composer { padding: 8px 12px 12px; }
 
 /* pass 6: Background (its own accent, apart from Lab's), the live step line under a reply at work, and the paused strip.
    The docked panel shows Files only with Lab on (it is the lab's workspace), so the model button keeps room beside Background. */
-body.dock:not(.lab-on) #labFiles { display: none; }
+
 body.dock .row .lab-toggle { padding: 0 3px; }
 .lab-on .bg-toggle { color: var(--muted); }
 .bg-on .bg-toggle { color: var(--accent); }
@@ -206,3 +206,18 @@ body.dock .row .lab-toggle { padding: 0 3px; }
 .prompt-card .btn { margin-right: 8px; }
 
 .attachment-menu{position:absolute;bottom:72px;left:16px;z-index:5;background:var(--panel,#18181b);border:1px solid var(--line,#424244);padding:6px;border-radius:8px}.selection-chip{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0;padding:8px;border:1px solid var(--line,#424244);border-radius:8px}.selection-chip[hidden]{display:none}.selection-chip img{width:72px;height:48px;object-fit:cover;object-position:left top;border-radius:4px}.selection-chip .selection-name{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.selection-actions{display:flex;gap:4px;flex-basis:100%}
+
+/* One box in both chat sizes; the plus is the only tool entry point. */
+.composer-box { position:relative; border:1px solid var(--line-strong); border-radius:22px; background:color-mix(in srgb,var(--fg) 4%,var(--bg)); padding:6px; }
+.composer-box:focus-within { border-color:color-mix(in srgb,var(--accent) 50%,transparent); }
+#input, #input:focus { border:0; border-radius:16px; background:none; padding:12px 14px; min-height:72px; }
+.composer-box .row { margin:0; padding:0 4px 4px; gap:6px; }
+.action { flex:none; width:34px; height:34px; border:0; border-radius:50%; background:var(--fg); color:var(--bg); display:grid; place-items:center; cursor:pointer; }
+.action:hover { background:var(--accent); }
+.attachment-menu { bottom:calc(100% + 12px); left:0; width:250px; display:flex; flex-direction:column; align-items:stretch; gap:3px; padding:8px; border-radius:14px; box-shadow:0 12px 36px #0006; }
+.attachment-menu .btn { justify-content:space-between; }
+.attachment-menu .lab-toggle { padding:7px 10px; }
+.voice-state { border:0; color:var(--accent); background:none; cursor:pointer; display:flex; align-items:center; gap:10px; padding:8px; font-size:11px; }
+.voice-state .dots { animation:voice-pulse 1s ease-in-out infinite alternate; }
+@keyframes voice-pulse { to { opacity:.3; transform:scale(.8); } }
+@media(prefers-reduced-motion:reduce) { .voice-state .dots { animation:none; } }

@@ -639,6 +639,7 @@ function renderAi() {
   $('provider').value = cur;
   $('baseUrl').value = cur === CUSTOM ? a.baseUrl : '';
   $('model').value = a.model;
+  $('translationModel').value = S.settings.translation.model;
   showProvider(cur);
   markDirty();
   renderKey();
@@ -653,6 +654,11 @@ async function setMode(m) {
   loadProviders();
 }
 function wireAi() {
+  $('translationForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const r = await call(api.settings.set('translation', { model: $('translationModel').value.trim() }));
+    r.ok ? say('ai', 'Translation model saved') : fail('ai', r);
+  });
   for (const r of document.querySelectorAll('input[name=mode]')) r.addEventListener('change', () => setMode(r.value));
   $('provider').addEventListener('change', () => {
     const id = $('provider').value, a = S.settings.ai, same = id === presetIdOf(a), p = presetById(id);

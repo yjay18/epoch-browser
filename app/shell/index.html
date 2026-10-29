@@ -102,10 +102,9 @@
       <!-- Dot's own spend today (click = /usage), with a quiet "Free" tag in Free mode. Free/Paid itself is set in Settings › AI. -->
       <span class="meter"><span id="mode" class="modetag" title="Free mode · change it in Settings › AI" hidden>Free</span><button id="spend" hidden></button></span>
       <!-- pass 4.5: the start page's own controls, only while the active tab is home -->
-      <button id="startpage" class="tk" title="Start page" aria-expanded="false" aria-controls="startPanel" hidden>Start page</button>
       <!-- 31: on a Chrome Web Store extension page that is not installed yet -->
       <button id="extAdd" class="tk" type="button" hidden>Add to Dot</button>
-      <kbd class="hint" aria-hidden="true">/</kbd>
+      <button id="commandButton" class="hint" type="button" aria-label="Commands" aria-haspopup="dialog" aria-expanded="false" aria-controls="commandPopover">/</button>
       <!-- pass 6: while an AI task of this profile works: its live step, Watch for a background (ghost) task, and one Take over
            whose menu says what each way of taking over does (pass 4.5's pause and see). The menu is an overlay. -->
       <button id="teachRecord" class="tk" aria-label="Record a routine" title="Teach Dot  /teach" aria-pressed="false" hidden><svg aria-hidden="true"><use href="#g-record"/></svg><span>Record</span></button>
@@ -141,6 +140,7 @@
       </div>
       <!-- omnibox suggestions while typing words or an address; overlay -->
       <ul id="suggest" role="listbox" aria-label="Suggestions" hidden></ul>
+      <section id="commandPopover" class="command-popover" role="dialog" aria-label="Commands" hidden><input id="commandFilter" placeholder="Filter commands" aria-label="Filter commands" autocomplete="off" spellcheck="false"><div id="commandGroups"></div></section>
       <!-- One panel for lists: downloads, history, /model, spaces. Overlay. -->
       <section id="list" class="agent list" aria-label="List" hidden>
         <div class="agent-head"><span id="listTitle" class="q"></span><button id="listClose" class="esc" aria-label="Close list">Esc</button></div>
@@ -185,6 +185,7 @@
 <script src="../pages/ui-copy.js"></script>
 <script src="../pages/spend-words.js"></script>
 <script src="../command-list.js"></script>
+<script src="../command-menu.js"></script>
 <nav id="sidebarStrip" aria-label="Sidebar"><button id="performanceOpen" class="icon" title="Performance" aria-label="Performance" aria-pressed="false"><svg aria-hidden="true"><use href="#g-gauge"/></svg></button><div id="panelPins"></div><button id="panelAdd" class="icon" title="Add web panel" aria-label="Add web panel"><svg aria-hidden="true"><use href="#g-plus"/></svg></button><button id="quickOpen" class="icon" title="Quick settings" aria-label="Quick settings"><svg aria-hidden="true"><use href="#g-dials"/></svg></button></nav>
 <div id="panelResize" role="separator" aria-orientation="vertical" aria-label="Resize side panel" aria-valuemin="360" aria-valuenow="640" tabindex="0"></div>
 <div id="panelFrame"></div>

@@ -106,6 +106,13 @@ function create(c) {
       save();
       return true;
     },
+    remove(id) {
+      if (!api.has(id)) throw codeErr('not-found', 'unknown space');
+      if (spaces.length < 2) throw codeErr('bad-input', 'Dot needs at least one space');
+      const at = spaces.findIndex(s => s.id === id), removed = spaces.splice(at, 1)[0];
+      try { save(); } catch (e) { spaces.splice(at, 0, removed); throw e; }
+      return removed;
+    },
     partitionOf: id => partitionFor(P, id),
     sessionFor(id) { if (!api.has(id)) throw new Error('unknown space'); return sessionOf(P, id); }
   };
@@ -145,6 +152,82 @@ function sessionFor(name) {
   return sessionOf(P, name);
 }
 
+const deleting = new Set();
+/** Owner-only deletion. Recheck the exact tabs after the card; a concurrent edit requires a fresh confirmation. */
+async function removeSpace(P, name, pc, ctx) {
+  if (P.incognito) return { ok: false, error: 'incognito' };
+  const sp = of(P), id = sp.resolve(name);
+  if (!id) return { ok: false, error: 'bad-input', message: 'Unknown space' };
+  if (sp.ids().length < 2) return { ok: false, error: 'bad-input', message: 'Dot needs at least one space' };
+  if (deleting.has(P.id)) return { ok: false, error: 'busy' };
+  const tabs = require('./tabs'), nav = require('./nav-extras');
+  const managers = () => tabs.allManagers().filter(m => m.profile?.id === P.id);
+  const snapshot = () => managers().map(m => ({ m, space: m.currentSpace(), active: m.activeId?.(), tabs: (m.listAll().spaces[id]?.tabs || []).map(t => nav.snapshotTab(m, t.id)) }));
+  const busy = rows => {
+    if (require('./ghost').list(P).some(g => g.space === id)) return true;
+    const tasks = require('./takeover').list(P).flatMap(t => t.tabs || []);
+    return rows.some(row => row.tabs.some(t => tasks.includes(t.id) || row.m.isOwnerTyping(t.id)));
+  };
+  const before = snapshot(), signature = rows => JSON.stringify(rows.map(r => r.tabs));
+  if (busy(before)) return { ok: false, error: 'busy', message: 'A tab in this space is in use' };
+  const count = before.reduce((n, row) => n + row.tabs.length, 0), label = sp.labelOf(id);
+  const destinations = sp.list().filter(s => s.id !== id);
+  deleting.add(P.id);
+  try {
+    const choice = await pc.prompt({ kind: 'space-delete', origin: 'Spaces',
+      text: `Delete “${label}”? It holds ${count} ${count === 1 ? 'tab' : 'tabs'}.`,
+      choices: [...destinations.map(s => ({ id: 'move:' + s.id, label: 'Move tabs to ' + s.name })),
+        { id: 'close', label: 'Close tabs' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' });
+    if (choice === 'cancel' || !choice) return { ok: true, cancelled: true };
+    const target = choice.startsWith('move:') ? choice.slice(5) : destinations[0].id;
+    if ((choice !== 'close' && !choice.startsWith('move:')) || target === id || !sp.has(target) || !sp.has(id) || sp.ids().length < 2)
+      return { ok: false, error: 'bad-input', message: 'The spaces changed; try again' };
+    const after = snapshot();
+    if (signature(before) !== signature(after) || before.some(r => !after.some(a => a.m === r.m)) || busy(after))
+      return { ok: false, error: 'busy', message: 'The tabs changed; try again' };
+    const history = require('./history').of(P), marks = require('./bookmarks').of(P);
+    const data = { v: 1, space: { id, name: label }, windows: after.map(r => r.tabs),
+      history: [...history._entries.values()].filter(t => t.space === id), bookmarks: marks.list(id) };
+    // Reopen in the destination partition first; keep the source intact if preparation fails.
+    const made = []; let undoTrash;
+    try {
+      if (choice !== 'close') for (const row of after) {
+        const restored = new Map(), all = row.m.listAll(), destination = all.spaces[target]?.tabs || [];
+        const existing = new Set(Object.values(all.spaces).flatMap(s => s.tabs.map(t => t.id)));
+        const batch = row.tabs.filter(t => {
+          const internal = row.m.normalizeInput?.(t.url).internal;
+          const same = internal && destination.find(d => d.internal === internal);
+          if (same) { restored.set(t.id, same.id); return false; }
+          return true;
+        }).map(t => ({ ...t, space: target, at: destination.length + t.at }));
+        try { nav.reopenBatch(row.m, batch, restored); }
+        finally { made.push({ m: row.m, ids: [...restored.values()].filter(id => !existing.has(id)) }); }
+        if (restored.size !== row.tabs.length) throw new Error('The tabs could not be moved');
+      }
+      undoTrash = profiles.trashSpace(P, id, data);
+      sp.remove(id);
+    } catch (e) {
+      undoTrash?.();
+      for (const row of before) { row.m.setSpace(row.space); if (row.active) row.m.activate?.(row.active); }
+      for (const row of made) for (const tid of row.ids) row.m.close(tid, { quiet: true });
+      throw e;
+    }
+    for (const row of after) {
+      if (row.m.currentSpace() === id) row.m.setSpace(target);
+      for (const t of row.tabs) row.m.close(t.id, { quiet: true });
+      row.m.refresh();
+    }
+    // Closed-tab undo must not recreate a deleted space in a different partition.
+    const closed = nav.of(P).closed;
+    for (const entry of [...closed]) if ((entry.batch || [entry]).some(t => t.space === id)) nav.forgetClosed(P, entry);
+    history.clear({ spaces: [id] }); for (const b of data.bookmarks) marks.remove(b.id);
+    ctx.saveSessions?.();
+    const key = P.id + '/' + id, session = prepared.get(key)?.ses; prepared.delete(key);
+    try { await session?.clearStorageData(); await session?.clearCache(); } catch { /* the queued partition is trashed on restart */ }
+    return { ok: true, deleted: id, tabs: count, movedTo: choice === 'close' ? null : target };
+  } finally { deleting.delete(P.id); }
+}
+
 const BAD = { ok: false, error: 'bad-input', message: 'unknown space' };
 const str = (v, max) => (typeof v === 'string' && v.trim() && v.length <= max ? v.trim() : null);
 
@@ -157,6 +240,7 @@ function register(ctx) {
     const sp = of(P); // no window (cannot happen for a sender, which lives in one): the stored list
     return { ok: true, current: sp.defaultId(), spaces: sp.list().map(s => ({ name: s.id, label: s.name, tabs: 0 })) };
   };
+  ctx.handle('spaces:delete', ({ name }, { profile, ctx: pc }) => removeSpace(profile, name, pc || ctx, ctx));
   ctx.handle('spaces:list', (_p, { profile }) => listOf(profile), ['shell', 'settings']);
   ctx.handle('spaces:switch', ({ name }, { profile }) => {
     const m = tabs.of(profile), n = str(name, 64);
@@ -178,7 +262,7 @@ function register(ctx) {
   }, ['shell', 'settings']);
 }
 
-module.exports = { LEGACY, NAMES, ID_RE, of, forget, onSession, prepare, partitionFor, isSpace, partitionOf, sessionFor, register };
+module.exports = { LEGACY, NAMES, ID_RE, of, forget, removeSpace, onSession, prepare, partitionFor, isSpace, partitionOf, sessionFor, register };
 
 // `node spaces.js`: per-profile lists, ids, names, partitions and the IPC payload rules (temp dirs, fake tab managers).
 if (require.main === module) {

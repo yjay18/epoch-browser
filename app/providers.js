@@ -16,7 +16,7 @@ const { sane } = require('./pricing-lookup');
 // Checked against the providers' docs on 2026-10-24 unless marked unverified.
 // Pinned on top when the live list has them (before any fetch, they are the list). Anthropic: never Opus.
 const RECOMMENDED = Object.freeze({
-  anthropic: ['claude-sonnet-5-5', 'claude-haiku-5-5'], openai: ['gpt-5-mini', 'gpt-5'], deepseek: ['deepseek-chat'],
+  anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-5'], openai: ['gpt-5-mini', 'gpt-5'], deepseek: ['deepseek-chat'],
   commandcode: ['claude-haiku-5-5', 'deepseek/deepseek-v4-flash'], gemini: ['gemini-2.5-flash'], groq: ['llama-3.3-70b-versatile'],
   cerebras: ['llama-3.3-70b'], mistral: ['mistral-small-latest'], ollama: ['llama3.2']
 });
