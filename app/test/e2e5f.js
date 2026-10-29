@@ -134,15 +134,20 @@ module.exports = async h => {
     const fly = async slug => {
       await goHome(); await streetReady();
       const t0 = Date.now(); await S(`dot.dashboards.open('${slug}')`); const t = host.transitions.get(P0.id), end = watchStop(t), tw = t.view.webContents;
-      let marks = {}, flight = null; while (host.transitions.has(P0.id) && Date.now() - t0 < 12000) { const s = await state(tw); if (s?.marks) marks = s.marks; if (s?.flight) flight = s.flight; await sleep(25); }
-      return { reason: end.reason, ms: end.at - t0, marks, flight };
+      // start: the click to the first frame (the view loads and builds the world); flight: that frame to the hand-off
+      let marks = {}, flight = null, build = null, seen = 0; while (host.transitions.has(P0.id) && Date.now() - t0 < 12000) { const s = await state(tw); if (s?.marks) marks = s.marks; if (s?.flight) flight = s.flight; if (s?.ready && !seen) { seen = Date.now(); build = await js(tw, 'hkStreet.build?.ms'); } await sleep(25); }
+      return { reason: end.reason, ms: end.at - t0, start: seen - t0, flight: end.at - seen, build, marks, path: flight };
     };
     const work = await fly('work');
-    check('the transition flies to the shop, opens its doors, goes through and hands off with done() inside 4.25 s', work.reason === 'done' && work.ms < 4250 && work.marks.door >= .99 && work.marks.inside === true, work);
+    // 2.8 s from the first frame (less up to two frames before ready; at worst ready's 250 ms fallback), and that first
+    // frame within 2.5 s of the click (the view, the page and the world it builds)
+    const flew = f => f.reason === 'done' && f.flight > 2500 && f.flight < 3100 && f.start < 2500;
+    check('the transition flies to the shop, opens its doors, goes through and hands off with done() 2.8 s after its first frame, which shows inside 2.5 s', flew(work) && work.marks.door >= .99 && work.marks.inside === true, work);
     check('the Work dashboard is showing after the hand-off', tabs.list().tabs.find(t => t.id === tabs.activeId())?.internal === 'dashboard' && Wr.dashboardName === 'work');
     const studio = await fly('studio');
-    check('Work\'s sign is on the right: the camera turns right; Studio\'s is on the left: it turns left', sideOf('work') === 1 && work.flight?.side === 1 && work.flight.yaw === 90 && sideOf('studio') === -1 && studio.flight?.side === -1 && studio.flight.yaw === -90, { work: work.flight, studio: studio.flight });
-    check('a farther sign is a longer flight in the same time', studio.reason === 'done' && studio.flight.length - work.flight.length > 15 && work.flight.end === studio.flight.end && Math.abs(studio.ms - work.ms) < 350, { work: [work.flight?.length, work.ms], studio: [studio.flight?.length, studio.ms] });
+    check('Work\'s sign is on the right: the camera turns right; Studio\'s is on the left: it turns left', sideOf('work') === 1 && work.path?.side === 1 && work.path.yaw === 90 && sideOf('studio') === -1 && studio.path?.side === -1 && studio.path.yaw === -90, { work: work.path, studio: studio.path });
+    check('a farther sign is a longer flight in the same time', flew(studio) && studio.path.length - work.path.length > 15 && work.path.end === studio.path.end && Math.abs(studio.flight - work.flight) < 250,
+      { work: [work.path?.length, work.flight, work.start, work.build], studio: [studio.path?.length, studio.flight, studio.start, studio.build] });
     // /home: a short calm fade back to the street
     const h0 = Date.now(); await S('dot.dashboards.home()'); tr = host.transitions.get(P0.id); const back = watchStop(tr);
     const cover = await until(async () => { const s = await state(tr.view.webContents); return s && s; }, 3000);

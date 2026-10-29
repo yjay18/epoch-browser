@@ -6457,7 +6457,8 @@ This overrides sections 24, 44 and 46 where they differ.
 Checks: `node plugins.js` (2.8 s, 1 s reduced, renewal marker), `node start-page.js` (2.5× default and reset).
 E2E (`test/e2e5f.js`): the first flight frame equals the start page's; idle 30 fps and faster with the pointer about;
 a clicked sign's slot and side reach the flight; Work (right) turns right and Studio (left) turns left; Studio's
-longer path takes the same time as Work's; the flight hands off inside 4.25 s; reduced motion fades in about a second.
+longer path takes the same time as Work's; the flight hands off 2.8 s after its first frame, and that frame (the view, the page
+and the world it builds) shows within 2.5 s of the click; reduced motion fades in about a second.
 `shot.js` frames the flight at 1.0 s and the door at 1.95 s.
 
 ## 55. Main-process HTTP through Chromium (overrides every earlier section's use of Node's fetch)

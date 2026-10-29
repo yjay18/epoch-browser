@@ -40,9 +40,11 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('B /reader opens a closed-shadow reading overlay', !!await until(() => page(`!!document.querySelector('[data-dot-reader]') && document.body.inert`)) && await page(`document.querySelector('[data-dot-reader]').shadowRoot === null`));
     await S('dot.sidebar.quick()');
     check('B quick settings shows reading preferences', !!await until(() => S(`!document.querySelector('#readerPreferences').hidden && document.querySelector('#quickReader').checked`)));
+    // a new size redraws the reader (off, then on): mark this overlay so the test waits for the redrawn one before leaving
+    await page(`document.querySelector('[data-dot-reader]').dataset.e2eBefore = '1'; true`);
     await S(`document.querySelector('#readerSize').value='23';document.querySelector('#readerSize').dispatchEvent(new Event('change'));true`);
     check('B reader sizes persist in this profile', !!await until(() => store.get('reading').size === 23) && (!PB || require('../settings-store').of(PB).get('reading').size !== 23));
-    await until(() => page(`!!document.querySelector('[data-dot-reader]')`));
+    await until(() => page(`(o => !!o && !o.dataset.e2eBefore)(document.querySelector('[data-dot-reader]'))`));
     await S(`dotPhaseA.closeQuick();dot.reading.reader(${JSON.stringify(target)})`);
     check('B leaving reader retains the live page and scroll', !await page(`!!document.querySelector('[data-dot-reader]') || document.body.inert`) && await page('scrollY') === originalScroll);
     const strict = await make('/strict'); tabs.activate(strict);

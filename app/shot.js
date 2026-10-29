@@ -1253,7 +1253,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
         },
         { lab: true, prompt: async () => 'yes' }
       );
-      await require('./widget-service').refresh(profile, widget.widget.id);
+      const refreshed = await require('./widget-service').refresh(profile, widget.widget.id);
+      if (!refreshed.ok) throw new Error('computed widget refresh: ' + (refreshed.message || refreshed.error)); // say why, not only that the card never showed 94
       const db = tabs.wcOf(tabs.activeId());
       await until(
         'computed widget',
