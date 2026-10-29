@@ -251,7 +251,7 @@ async function stream({ sel, key, system, messages, signal, onText, session, loo
       catch (e) {
         if (signal.aborted) throw fail('stopped', 'stopped');
         if (idle.signal.aborted) throw fail('timeout', `${sel.label} did not answer within 60 s`);
-        throw fail('api', /redirect/i.test(String(e && e.cause && e.cause.message)) ? 'the API answered with a redirect; not followed' : `could not reach ${sel.e.host}`);
+        throw fail('api', /redirect/i.test(String(e && e.cause && e.cause.message)) ? 'the API answered with a redirect; not followed' : `could not reach ${sel.e.host}${require('./agent').networkCode(e, key)}`);
       }
       if (!res.ok && !anth && !echo && res.status === 400 && /reasoning_content/.test(await res.clone().text().catch(() => ''))) {
         await res.text().catch(() => {});
@@ -1442,6 +1442,14 @@ if (require.main === module) {
       const anthropicRow = () => catalog().providers.find(x => x.id === 'anthropic');
       assert.ok(anthropicRow().models.some(m => m.id === 'claude-haiku-5-5' && m.inPrice === 1));
 
+      const realFetch = globalThis.fetch;
+      try {
+        for (const code of ['ETIMEDOUT', 'ECONNREFUSED', 'sk-private-secret']) {
+          globalThis.fetch = async () => { throw new Error('private-key', { cause: { code, message: 'private-key' } }); };
+          await assert.rejects(stream({ sel: { id: 'anthropic', route: 'anthropic', model: 'claude-haiku-5-5', e: { host: 'api.anthropic.com', messages: 'https://api.anthropic.com/v1/messages' } }, key: 'private-key', messages: [], signal: new AbortController().signal }),
+            e => e.message === 'could not reach api.anthropic.com' + (code.startsWith('E') ? ` (${code})` : ''));
+        }
+      } finally { globalThis.fetch = realFetch; }
       // paid: Anthropic streaming with @page context; tokens + cost from the provider's own usage numbers
       const r1 = await handlers['chat:send']({ provider: 'anthropic', model: 'claude-haiku-5-5', text: '@page what is this?', nonce: 'n1' });
       assert.equal(r1.ok, true, JSON.stringify(r1));

@@ -148,7 +148,7 @@ async function main() {
   check('tabs grow with the first row', geo.rowH === 38 && geo.tabH === 32 && geo.titleSize === '13px', geo);
   if (process.platform === 'darwin') check('traffic lights follow the taller first row', win.getWindowButtonPosition().y === 13, win.getWindowButtonPosition());
   check('ghosts replace reload after back and forward; reload lives inside the field', await S(`document.querySelector('.nav').lastElementChild.id === 'ghosts' && document.querySelector('#term').contains(document.querySelector('#reload')) && !document.querySelector('#ghosts').hidden && document.querySelector('#reload use').getAttribute('href') === '#g-reload'`));
-  check('the new glyphs use the dot grid', await S(`['#g-ghost', '#g-stop'].every(s => { const n = document.querySelector(s); return n.getAttribute('viewBox') === '0 0 14 14' && n.children.length > 0 && [...n.children].every(c => c.tagName === 'circle' && c.getAttribute('r') === '.8'); })`));
+  check('the new glyphs use the dot grid', await S(`['#g-ghost', '#g-stop', '#g-sidebar'].every(s => { const n = document.querySelector(s); return n.getAttribute('viewBox') === '0 0 14 14' && n.children.length > 0 && [...n.children].every(c => c.tagName === 'circle' && c.getAttribute('r') === '.8'); })`));
   await S(`(() => { const c = document.querySelector('#cmd'); c.focus(); c.value = 'draft query'; c.dispatchEvent(new Event('input', {bubbles:true})); })()`);
   check('reload gives typing the whole field', await S(`getComputedStyle(document.querySelector('#reload')).display === 'none'`));
   // a hidden window gets no focus events: send the blur a focused window would
@@ -1012,13 +1012,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 135 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 7 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F scenes at the first)
+  // --- screenshot mode: a separate run that must write 136 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 8 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 380000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 135 PNGs', shot.code === 0 && out && out.ok && out.files.length === 135 && pngs.length === 135
+    check('--shot exits 0 with 136 PNGs', shot.code === 0 && out && out.ok && out.files.length === 136 && pngs.length === 136
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

@@ -1,15 +1,32 @@
 // Semantic owner events only, in a private isolated world. No page body, clipboard text or sensitive value is read.
 'use strict';
-function teachPage(op, sensitive, binding) {
+function category(text) {
+  if (/bank/i.test(text)) return "Recording isn't available on banking pages";
+  if (/health|medical|patient/i.test(text)) return "Recording isn't available on health pages";
+  if (/payment|checkout|billing|wallet|stripe|paypal/i.test(text)) return "Recording isn't available on payment pages";
+  return '';
+}
+function teachPage(op, sensitive, binding, category) {
   const key = '__dotTeach';
   if (op === 'stop') { window[key]?.stop(); delete window[key]; return true; }
   if (op === 'take') { const q = window[key]?.queue || []; if (window[key]) window[key].queue = []; return q; }
-  if (window[key]) return true;
+  if (window[key]) return { ok: true };
   const clean = v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 160);
   const names = e => [e.name, e.id, e.getAttribute('aria-label'), e.getAttribute('placeholder'), ...Array.from(e.labels || [], l => l.textContent)].filter(Boolean);
   const privateField = e => sensitive({ type: e.type, autocomplete: e.autocomplete, names: names(e) });
   const controls = () => [...document.querySelectorAll('input,textarea,select,[contenteditable]')];
-  const unsafe = () => /bank|health|medical|patient|payment|checkout|billing|wallet|stripe|paypal/i.test(location.hostname + location.pathname + ' ' + document.title) || /\b(bank(?:ing)?|account balance|transfer funds|medical|patient|health|hospital|clinic|diagnosis|prescription|medication|checkout|payment|card number)\b/i.test(document.body?.innerText || '') || controls().some(e => /cc-|card|cvv|cvc|iban|routing/i.test([e.autocomplete, ...names(e)].join(' ')));
+  const unsafe = () => {
+    const page = category(location.hostname + location.pathname + ' ' + document.title);
+    if (page) return page;
+    const text = document.body?.innerText || '';
+    if (/\b(bank(?:ing)?|account balance|transfer funds)\b/i.test(text)) return "Recording isn't available on banking pages";
+    if (/\b(medical|patient|health|hospital|clinic|diagnosis|prescription|medication)\b/i.test(text)) return "Recording isn't available on health pages";
+    if (/\b(checkout|payment|card number)\b/i.test(text) || controls().some(e => /cc-|card|cvv|cvc|iban|routing/i.test([e.autocomplete, ...names(e)].join(' ')))) return "Recording isn't available on payment pages";
+    return '';
+  };
+  const reason = unsafe();
+  if (reason) return { ok: false, message: reason };
+  if (binding && typeof window[binding] !== 'function') return { ok: false, message: "Recording couldn't connect to this page" };
   const secretText = v => /(?:\d[ -]?){13,19}|\b(?:sk-|gsk_|fw_|hf_)[A-Za-z0-9_-]{16,}|\b(?:password|secret|token|cvv|one.time.code)\s*[:=]/i.test(v);
   const label = e => {
     if (!e || e.closest('iframe,[data-sensitive]') || privateField(e) || e.querySelector('input,textarea,[contenteditable]')) return null;
@@ -43,7 +60,7 @@ function teachPage(op, sensitive, binding) {
   };
   const hooks = ['click', 'input', 'change', 'copy', 'selectionchange'].map(k => [k, event]);
   for (const [k, fn] of hooks) document.addEventListener(k, fn, true);
-  window[key] = state; return !unsafe();
+  window[key] = state; return { ok: true };
 }
-const script = (op, binding = '') => '(' + teachPage.toString() + ')(' + JSON.stringify(op) + ',' + require('./autofill').isSensitiveField.toString() + ',' + JSON.stringify(binding) + ')';
-module.exports = { teachPage, script, WORLD: 1011 };
+const script = (op, binding = '') => '(' + teachPage.toString() + ')(' + JSON.stringify(op) + ',' + require('./autofill').isSensitiveField.toString() + ',' + JSON.stringify(binding) + ',' + category.toString() + ')';
+module.exports = { category, teachPage, script, WORLD: 1011 };

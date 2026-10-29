@@ -8,6 +8,7 @@
 <title>Settings</title>
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="settings.css">
+<link rel="stylesheet" href="panel-presets.css">
 <link rel="stylesheet" href="phase-f.css">
 <link rel="stylesheet" href="routines.css">
 </head>
@@ -200,11 +201,14 @@
     <div class="body">
       <label class="switch-row"><span>Show sidebar</span><input id="sidebarOn" type="checkbox" class="switch" role="switch"></label>
       <ul id="sidebarPanels" class="rows" aria-label="Web panels"></ul>
+      <p>Add a web panel</p><div id="sidebarPresets" class="panel-presets"></div>
+      <details id="sidebarCustom"><summary>Custom</summary>
       <form id="sidebarAdd" class="inline wrap">
         <input id="sidebarName" class="field" maxlength="40" placeholder="Panel name" aria-label="Panel name" required spellcheck="false" autocomplete="off">
         <input id="sidebarUrl" class="field" type="url" maxlength="2048" placeholder="https://" aria-label="Panel URL" required spellcheck="false" autocomplete="off">
         <button class="btn" type="submit">Add panel</button>
       </form>
+      </details>
       <p id="st-sidebar" class="status" role="status"></p>
     </div>
   </section>
@@ -531,7 +535,7 @@
 </main>
 <script src="ui-copy.js"></script>
 <script src="spend-words.js"></script>
-<script src="settings.js"></script>
+<script src="panel-presets.js"></script><script src="settings.js"></script>
 <script src="plugins-settings.js"></script><script src="skills-settings.js"></script>
 <script src="widgets-settings.js"></script>
 <script src="extensions-settings.js"></script>

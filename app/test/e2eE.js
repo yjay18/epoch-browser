@@ -4,7 +4,7 @@ const http = require('node:http');
 module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) => {
   const W = mainExports.windowOf(P0), T = W.tabs, settings = require('../settings-store').of(P0), routines = require('../routines'), teach = require('../teach'), agent = require('../agent');
   const old = { teaching: settings.get('teaching'), background: settings.get('backgroundAgent'), ai: settings.get('ai') }, active = T.activeId();
-  const server = http.createServer((_req, res) => { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><title>Orders fixture</title><button aria-label="Show orders">Show orders</button><label>Query<input id="query" type="text"></label><input id="password" type="password" value="private-password"><table><tr><td>2 orders</td></tr></table>'); });
+  const server = http.createServer((req, res) => { res.setHeader('content-type', 'text/html'); if (req.url === '/checkout') return res.end('<!doctype html><title>Checkout</title><input autocomplete=cc-number>'); res.end('<!doctype html><title>Orders fixture</title><button aria-label="Show orders">Show orders</button><label>Query<input id="query" type="text"></label><input id="password" type="password" value="private-password"><table><tr><td>2 orders</td></tr></table>'); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); const url = `http://127.0.0.1:${server.address().port}/`;
   const id = T.create({ url }); let saved, settingsId, teachingPrompt;
   const savedGhosts = agent.setGhost(null); // the harness turns ghosts off; routines run only in ghost tabs
@@ -15,6 +15,10 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     await until(() => S(`!document.querySelector('#teachRecord').hidden`));
     check('E: Teach toggle reveals a dot-art Record button', await S(`document.querySelector('#teachRecord use').getAttribute('href')==='#g-record'`));
     check('E: a web page cannot start recording or configure routines', (await invoke('teach:toggle', wc, {})).error === 'forbidden' && (await invoke('routines:save', wc, { value: draft })).error === 'forbidden');
+    await wc.loadURL(url + 'checkout');
+    const refused = await S('dot.teach.toggle()');
+    check('E: Teach explains payment refusals without starting a recording', !refused.ok && /payment pages/.test(refused.message) && !teach.records.has(P0.id));
+    await wc.loadURL(url);
     check('E: /teach starts a recording of the current tab', (await S('dot.teach.toggle()')).recording === true && teach.records.has(P0.id));
     await wc.executeJavaScript(`document.querySelector('#query').value='scripted private';document.querySelector('#query').dispatchEvent(new Event('input',{bubbles:true}));true`);
     await teach.records.get(P0.id).drain();
