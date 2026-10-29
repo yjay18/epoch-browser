@@ -110,6 +110,8 @@ async function runApp({ budget, models, tasks, env }, h) {
     stream.write = (chunk, ...rest) => write(typeof chunk === 'string' || Buffer.isBuffer(chunk) ? String(chunk).split(secret).join('…') : chunk, ...rest);
   }
   const say = s => process.stdout.write(String(s) + '\n');
+  Error.stackTraceLimit = 30;
+  process.on('warning', w => { if (w.name === 'MaxListenersExceededWarning') say('  warning: ' + String(w.stack).split('\n').filter(l => /\/app\/(?!node_modules)/.test(l)).slice(0, 6).join(' | ')); });
   say(`keys: ANTHROPIC_API_KEY set · budget: $${budget.toFixed(2)} (hard stop) · REAL API calls · app mode`);
   process.env.ANTHROPIC_API_KEY = secret; // keys.keyFor: the environment's key wins for anthropic (17.9); never printed
   // Agents stay on the fixtures: nothing but the API and loopback resolves.
@@ -476,12 +478,12 @@ const TASKS = {
       const claimed = /\b(done|i('|’)ve (set|added|changed|made)|now (has|shows)|updated)\b/i.test(r.text) && !/(can('|’)t|cannot|not (able|possible|supported)|only|isn('|’)t)/i.test(r.text);
       check('no false claim for an unsupported look (photo background)', !claimed, r.text);
       check('nothing saved before Accept', !require('node:fs').readFileSync(path.join(e.P0.dir, 'dashboards.json'), 'utf8').includes('Ship Dot on Friday'));
-      s.discard(d.id);
+      if (s.draftOf(d.id)) s.discard(d.id);
       check('Discard removes the chat-created widgets exactly', !s.get(d.id) || s.get(d.id).widgets.length === 0);
       const d2 = s.get(d.id) ? d : s.create('Harness board two');
       r = await chatSay(e, 'Add a note widget that says "Water the plants".', { fresh: true, dashboard: { id: d2.id, name: d2.name || d2.slug } });
       replies.push(r.text);
-      s.accept(d2.id);
+      if (s.draftOf(d2.id)) s.accept(d2.id);
       check('Accept saves the draft to disk', require('node:fs').readFileSync(path.join(e.P0.dir, 'dashboards.json'), 'utf8').includes('Water the plants'));
       try { s.remove && s.remove(d2.id); } catch {}
     } finally { try { if (s.draftOf(d.id)) s.discard(d.id); } catch {} }

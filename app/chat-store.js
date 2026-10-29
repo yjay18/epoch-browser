@@ -35,6 +35,10 @@ const MODEL_RE = /^[\w.:/@-]{1,200}$/;
 const ID_RE = /^[a-f0-9]{16}$/;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 const SYSTEM = require('./skills').session(null).system;
+// A tool error can carry read_page's list of available tabs (up to 20, page-context.js): cut at 300 characters it ended
+// mid-list and the model told the owner their tab list "came back cut off".
+const TOOL_ERROR_MAX = 6000;
+let NET_RETRY_MS = 1000;
 
 /** @typedef {{ id:string, role:'user'|'assistant', text:string, at:number, context?:string, refs?:{title:string,url:string,ok:boolean}[],
  *             provider?:string, model?:string, usd?:number, inTokens?:number, outTokens?:number, est?:boolean, free?:boolean,
@@ -245,12 +249,14 @@ async function stream({ sel, key, system, messages, signal, onText, session, loo
   };
   try {
     poke();
-    let res, plainTried = false;
+    let res, plainTried = false, netRetried = false;
     for (;;) {
       try { res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: sig }); }
       catch (e) {
         if (signal.aborted) throw fail('stopped', 'stopped');
         if (idle.signal.aborted) throw fail('timeout', `${sel.label} did not answer within 60 s`);
+        const redirected = /redirect/i.test(String(e && ((e.cause && e.cause.message) || e.message)));
+        if (!redirected && !netRetried) { netRetried = true; await new Promise(r => setTimeout(r, NET_RETRY_MS)); if (signal.aborted) throw fail('stopped', 'stopped'); continue; } // no answer at all (a VPN or Wi-Fi blip): once more
         throw fail('api', /redirect/i.test(String(e && ((e.cause && e.cause.message) || e.message))) ? 'the API answered with a redirect; not followed' : `could not reach ${sel.e.host}${require('./agent').networkCode(e, key)}`);
       }
       if (!res.ok && !anth && !echo && res.status === 400 && /reasoning_content/.test(await res.clone().text().catch(() => ''))) {
@@ -1042,7 +1048,7 @@ function create(c = {}) {
               break;
             }
             is_error = true;
-            content = String(e.message).slice(0, 300);
+            content = String(e.message).slice(0, TOOL_ERROR_MAX);
           }
           results.push({
             type: 'tool_result',
@@ -1300,7 +1306,7 @@ const legacy = () => { const P = profiles.fallback(); return P ? of(P) : (loose 
 const load = () => legacy().load();     // deprecated (pass 4.5)
 const list = q => legacy().list(q);     // deprecated (pass 4.5)
 
-module.exports = { latestDashboardPicture,toolContent,textWire,wireTokens, of, create, RETENTIONS, windowMs, purge, parseRefs, sse, toWire, register, _setDeps,
+module.exports = { TOOL_ERROR_MAX, latestDashboardPicture,toolContent,textWire,wireTokens, of, create, RETENTIONS, windowMs, purge, parseRefs, sse, toWire, register, _setDeps,
   load, list }; // the last two: deprecated (pass 4.5)
 
 // ---------------------------------------------------------------------------------------------
@@ -1444,10 +1450,13 @@ if (require.main === module) {
 
       const realFetch = globalThis.fetch;
       try {
+        NET_RETRY_MS = 0;
         for (const code of ['ETIMEDOUT', 'ECONNREFUSED', 'sk-private-secret']) {
-          globalThis.fetch = async () => { throw new Error('private-key', { cause: { code, message: 'private-key' } }); };
+          let tries = 0;
+          globalThis.fetch = async () => { tries++; throw new Error('private-key', { cause: { code, message: 'private-key' } }); };
           await assert.rejects(stream({ sel: { id: 'anthropic', route: 'anthropic', model: 'claude-haiku-5-5', e: { host: 'api.anthropic.com', messages: 'https://api.anthropic.com/v1/messages' } }, key: 'private-key', messages: [], signal: new AbortController().signal }),
             e => e.message === 'could not reach api.anthropic.com' + (code.startsWith('E') ? ` (${code})` : ''));
+          assert.equal(tries, 2, 'a request with no answer is tried once more');
         }
       } finally { globalThis.fetch = realFetch; }
       // paid: Anthropic streaming with @page context; tokens + cost from the provider's own usage numbers

@@ -6412,7 +6412,8 @@ pricing-page lookup can supply `cacheReadPrice`; unknown OpenAI-compatible disco
 price. OpenCode's reported list/charge remains authoritative when present.
 
 The ledger persists signed `cacheSavings` (the uncached cost minus cost counted), including negative write premiums.
-Settings › Usage shows one line, “Saved by caching: $x this month”, net of premiums, floored at zero for display.
+Settings › Usage shows one line, “Saved by caching: $x this month”, net of premiums, floored at zero for display, in
+the bar's money words (`spend-words.money`: `$0.0017`, `<$0.0001`), since a Haiku month's saving is fractions of a cent.
 Historical rows without cache counters contribute zero savings; no backfill is inferred.
 
 `npm run check` includes the prompt-cache self-check plus real agent-loop prefix comparisons, streamed cache usage,
@@ -6479,3 +6480,37 @@ setup as web pages.
 - `--smoke --net-probe` on a packaged build prints whether the main process reaches api.anthropic.com. Run it after any
   signing or entitlement change.
 - Tests: `node http.js` (wrapper), the e2e and the real-key harness exercise the installed fetch end to end.
+
+## 56. Live real-key test of the AI features (overrides earlier sections where they differ)
+
+`test/real-keys.js` keeps its module-only run (`ask`, `chat`, `do`). Any task from `test/real-keys-app.js`, or `--app`,
+boots the whole app in `--smoke` test mode instead (throwaway profile, mock Keychain, hidden windows) and drives it as
+the owner would: the chat dock, the shell's `/do` and `/translate`, dashboards, Select on page, tab tools, memory, Teach
+and routines, the trusted sign-in and payment refusals. The Anthropic key reaches Dot only through
+`process.env.ANTHROPIC_API_KEY` (keys.keyFor), stdout/stderr are redacted, every host but api.anthropic.com and
+127.0.0.1 is unresolvable, Dot's browser cap is set to `--budget` and every cap card is answered "stop". The harness
+records each request body and the provider's own usage (input, output, cache read/write) from the wire. `--list` names
+the tasks; `RK_JSON` / `RK_WIRE` write the results and the request bodies (never headers) for review.
+Two sandbox stand-ins, both named in the code: hidden tabs here have no display surface, so the select task's picker
+snapshot is an offscreen render of the same page, and native clicks never reach a hidden tab, so the teach task records
+real typing and adds the semantic click step the recorder would produce. e2eD/e2eE still cover both natively.
+
+Fixes from the live run:
+- `agent.js` `compact`: Claude 5.5 binds each thinking block to everything before it. Shrinking or dropping an earlier
+  step now removes every later thinking block (`unbind`); before, a long `/do` or routine failed with HTTP 400 "bound
+  to a different conversation" once compaction began.
+- `agent.js` `post` and `chat-store.js` streaming retry once when no answer arrives at all (net::ERR_TIMED_OUT, a VPN
+  blip); a 60-second silence is still final. `oneShot` unwraps a fenced JSON answer (Haiku fences Teach drafts).
+- `agent.js` click targets: a control wins over a `<label>` with the same name (label "Search" beside a "Search"
+  button clicked the label, so a routine's search never submitted).
+- `skill-format.js`: an undeclared/missing skill input error names the expected fields, so a model that guessed
+  `{target}` corrects itself.
+- `chat-store.js`: tool errors keep up to `TOOL_ERROR_MAX` (6000) characters, enough for read_page's 20-tab list;
+  300 cut it mid-list.
+- `watch-page.js` outline: links count (with their address) and RSS/Atom feeds are read whether Chromium shows them as
+  text (`application/rss+xml`) or in its XML viewer; feed widgets refreshed to empty before.
+- `dashboards.inspect`: a window that paints nothing (hidden, minimised) falls back to the offscreen picture.
+- `providers.referencePrice`: Anthropic's own models on its API use the Claude API reference prices, so a paid routine
+  no longer demands a hand-set price; other unpriced paid models are still refused.
+- `usage.js`: Teach's draft call (`feature: 'teach'`) was silently dropped from the ledger and caps; Settings labels
+  every feature. Settings' "Saved by caching" uses the shared money words.

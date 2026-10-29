@@ -84,7 +84,8 @@ function networkCode(e, key) {
   return typeof code === 'string' && /^(?:E[A-Z0-9_]{1,50}|UND_ERR_[A-Z0-9_]{1,50}|ERR_[A-Z0-9_]{1,50})$/.test(code) && (!key || !code.includes(key)) ? ` (${code})` : '';
 }
 
-/** POST JSON: 60 s timeout, one retry on 429/5xx, and never follow a redirect (a key must not move to another host). */
+let NET_RETRY_MS = 1000;
+/** POST JSON: 60 s timeout, one retry on 429/5xx or no answer, and never follow a redirect (a key must not move to another host). */
 async function post(url, headers, body, { signal, who, key }) {
   const json = JSON.stringify(body);
   for (let attempt = 0; ; attempt++) {
@@ -97,6 +98,11 @@ async function post(url, headers, body, { signal, who, key }) {
       if (signal && signal.aborted) throw stopped();
       if (e && e.name === 'TimeoutError') throw fail('timeout', `${who} did not answer within 60 s`);
       if (!res && /redirect/i.test(String(e && e.cause && e.cause.message))) throw fail('api', 'the API answered with a redirect; not followed');
+      if (!res && attempt === 0) { // no answer at all (a VPN or Wi-Fi blip, net::ERR_TIMED_OUT): one more try
+        await new Promise(r => setTimeout(r, NET_RETRY_MS));
+        if (signal && signal.aborted) throw stopped();
+        continue;
+      }
       throw fail('api', res ? 'unreadable response from the API' : `could not reach ${new URL(url).host}${networkCode(e, key)}`);
     }
     if (attempt === 0 && (res.status === 429 || res.status >= 500)) {
@@ -1888,9 +1894,15 @@ if (require.main === module && process.argv.includes('--selftest')) {
     for (const [error, expected] of [[{ cause: { code: 'ETIMEDOUT' }, code: 'EFAIL' }, ' (ETIMEDOUT)'], [{ code: 'ECONNRESET' }, ' (ECONNRESET)'], [{ cause: { code: KEY, message: KEY } }, ''], [{ cause: { code: 'EPRIVATE' } }, ''], [{}, '']]) {
       assert.equal(networkCode(error, error.cause?.code === 'EPRIVATE' ? 'EPRIVATE' : KEY), expected);
     }
-    globalThis.fetch = async () => { throw new Error('private ' + KEY, { cause: { code: 'ETIMEDOUT' } }); };
+    let tries = 0;
+    NET_RETRY_MS = 0;
+    globalThis.fetch = async () => { tries++; throw new Error('private ' + KEY, { cause: { code: 'ETIMEDOUT' } }); };
     process.env.ANTHROPIC_API_KEY = KEY;
     assert.equal((await ask({ question: 'hi', page, log })).message, 'could not reach api.anthropic.com (ETIMEDOUT)');
+    assert.equal(tries, 2, 'a request with no answer is tried once more');
+    tries = 0;
+    globalThis.fetch = async () => { if (++tries === 1) throw new Error('net::ERR_TIMED_OUT'); return new Response(JSON.stringify({ content: [{ type: 'text', text: 'Hello' }], stop_reason: 'end_turn' }), { status: 200 }); };
+    assert.equal((await ask({ question: 'hi', page, log })).answer, 'Hello', 'a blip is survived');
     const sent = [];
     let replies = [];
     globalThis.fetch = async (url, init) => {
