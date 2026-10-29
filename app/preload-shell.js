@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('dot', {
   site: { get: target => call('site:get', target), set: (target, patch) => call('site:set', { ...target, ...patch }) },
   sidebar: {
     state: () => call('sidebar:state', {}), toggle: () => call('sidebar:toggle', {}), open: id => call('sidebar:open', { id }),
+    action: op => call('sidebar:action', { op }),
     resize: (width, active) => call('sidebar:resize', { width, active }),
     close: () => call('sidebar:close', {}), quick: () => call('sidebar:quick', {}), menu: id => call('sidebar:menu', { id }),
     configure: (key, value) => call('sidebar:configure', { key, value })

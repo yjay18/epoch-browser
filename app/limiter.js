@@ -20,21 +20,23 @@ function snapshot(P) {
   for (const t of rows) { const pid = t.wc.getOSProcessId(); counts.set(pid, (counts.get(pid) || 0) + 1); }
   const top = rows.map(t => { const pid = t.wc.getOSProcessId(); return { id: t.id, title: t.title, sleeping: !!t.sleeping,
     ramMB: (byPid.get(pid)?.memory?.workingSetSize || 0) / 1024 / counts.get(pid), shared: counts.get(pid) > 1 }; }).sort((a, b) => b.ramMB - a.ramMB).slice(0, 5);
-  return { ok: true, ...totals(metrics), top, limiter: cfg(P), schedules: settings.of(P).get('schedules'), teaching: settings.of(P).get('teaching'), backgroundAgent: settings.of(P).get('backgroundAgent') };
+  return { ok: true, ...totals(metrics), totalGB: os.totalmem() / 1024 ** 3, top, limiter: cfg(P), schedules: settings.of(P).get('schedules'), teaching: settings.of(P).get('teaching'), backgroundAgent: settings.of(P).get('backgroundAgent') };
 }
 /** A process shared with a visible tab, shell, panel or ghost must never be demoted. */
 function throttle() {
   if (!ctx) return;
-  const all = require('electron').webContents.getAllWebContents(), hidden = new Map();
+  const all = require('electron').webContents.getAllWebContents(), hidden = new Map(), levels = new Map();
   for (const m of tabs.allManagers()) for (const t of m.resourceTabs()) {
-    if (cfg(m.profile).cpu && eligible(t, busy(m.profile))) hidden.set(t.wc.id, t.wc);
+    if (cfg(m.profile).cpu && eligible(t, busy(m.profile))) { hidden.set(t.wc.id, t.wc); levels.set(t.wc.id, cfg(m.profile).cpu === true ? 2 : cfg(m.profile).cpu); }
   }
   for (const wc of all) {
     if (wc.isDestroyed()) continue;
     if (hidden.has(wc.id) && !throttled.has(wc.id)) {
       const before = { wc, background: wc.getBackgroundThrottling(), fps: wc.isOffscreen() ? wc.getFrameRate() : null };
       throttled.set(wc.id, before); wc.setBackgroundThrottling(true);
-      if (before.fps != null) wc.setFrameRate(5);
+      if (before.fps != null) wc.setFrameRate([0, 15, 5, 1][levels.get(wc.id)]);
+    } else if (hidden.has(wc.id) && throttled.has(wc.id)) {
+      if (throttled.get(wc.id).fps != null) wc.setFrameRate([0, 15, 5, 1][levels.get(wc.id)]);
     } else if (!hidden.has(wc.id) && throttled.has(wc.id)) {
       const before = throttled.get(wc.id); wc.setBackgroundThrottling(before.background);
       if (before.fps != null) wc.setFrameRate(before.fps);
@@ -49,8 +51,12 @@ function throttle() {
   for (const [pid, previous] of priority) if (!demote.has(pid)) {
     try { os.setPriority(pid, previous); priority.delete(pid); } catch (e) { if (e.code === 'ESRCH') priority.delete(pid); }
   }
-  for (const pid of demote) if (pid !== process.pid && !priority.has(pid)) {
-    try { const previous = os.getPriority(pid); os.setPriority(pid, Math.max(previous, os.constants.priority.PRIORITY_BELOW_NORMAL)); priority.set(pid, previous); } catch {}
+  for (const pid of demote) if (pid !== process.pid) {
+    try {
+      const previous = priority.get(pid) ?? os.getPriority(pid), level = Math.min(...groups.get(pid).map(w => levels.get(w.id)));
+      const target = level === 3 ? os.constants.priority.PRIORITY_LOW : level === 2 ? os.constants.priority.PRIORITY_BELOW_NORMAL : Math.ceil(os.constants.priority.PRIORITY_BELOW_NORMAL / 2);
+      os.setPriority(pid, Math.max(previous, target)); priority.set(pid, previous);
+    } catch {}
   }
 }
 async function tick() {

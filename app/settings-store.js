@@ -22,7 +22,7 @@ const DEFAULTS = Object.freeze({
   ghost: { cap: 4, session: 'space', replay: '1d' },                          // cap: ghost tabs per task for Dot's own agents; session: space|isolated
   vault: { enabled: true, onepassword: false },                 // enabled: offer to save logins; onepassword: ask the op CLI
   bookmarks: { bar: false },                                    // show the bookmarks bar under the shell bar
-  sidebar: { enabled: false, panels: [], width: 400 },
+  sidebar: { enabled: false, panels: [], width: 640 },
   reading: { size: 19, width: 720, language: 'en' },
   limiter: { ramGB: 0, sleepMinutes: 0, cpu: false },
   teaching: { recording: false },
@@ -150,9 +150,11 @@ const VALIDATE = {
       const id = text(p.id, 32, 'panel id'), name = text(p.name, 40, 'panel name'), u = parseUrl(text(p.url, 2048, 'panel URL'));
       if (!/^[a-z0-9]{1,32}$/.test(id) || ids.has(id) || !name || !['https:', 'http:'].includes(u.protocol) || u.username || u.password) bad('invalid panel');
       ids.add(id);
-      return { id, name, url: u.href };
+      const preset = require('./pages/panel-presets').presetFor(u.href);
+      const zoom = p.zoom === undefined ? (['whatsapp', 'messenger'].includes(preset) ? .8 : 1) : oneOf(p.zoom, require('./nav-extras').FACTORS, 'panel zoom');
+      return { id, name, url: u.href, width: int(p.width === undefined ? 640 : p.width, 360, 10000, 'panel width'), zoom };
     });
-    return { enabled: bool(v.enabled, 'enabled'), panels, width: Math.max(320, int(v.width, 280, 10000, 'panel width')) };
+    return { enabled: bool(v.enabled, 'enabled'), panels, width: Math.max(360, int(v.width, 280, 10000, 'panel width')) };
   },
   reading(v) {
     v = withDefaults('reading', v);
@@ -162,7 +164,7 @@ const VALIDATE = {
   },
   limiter(v) {
     v = withDefaults('limiter', v);
-    return { ramGB: oneOf(v.ramGB, [0, 2, 4, 6, 8], 'RAM limit'), sleepMinutes: int(v.sleepMinutes, 0, 1440, 'sleep minutes'), cpu: bool(v.cpu, 'CPU limiter') };
+    return { ramGB: int(v.ramGB, 0, Math.ceil(require('node:os').totalmem() / 1024 ** 3), 'RAM limit'), sleepMinutes: int(v.sleepMinutes, 0, 1440, 'sleep minutes'), cpu: oneOf(v.cpu, [false, true, 1, 2, 3], 'CPU limiter') };
   },
   schedules(v) { v = withDefaults('schedules', v); const zone = text(v.zone, 80, 'time zone'); try { new Intl.DateTimeFormat('en', { timeZone: zone }).format(); } catch { bad('invalid time zone'); } return { paused: bool(v.paused, 'paused'), zone }; },
   teaching(v) { v = withDefaults('teaching', v); return { recording: bool(v.recording, 'recording') }; },

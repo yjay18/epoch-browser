@@ -6566,3 +6566,67 @@ Fixes from the live run:
   no longer demands a hand-set price; other unpriced paid models are still refused.
 - `usage.js`: Teach's draft call (`feature: 'teach'`) was silently dropped from the ledger and caps; Settings labels
   every feature. Settings' "Saved by caching" uses the shared money words.
+
+## 58. Overlay panels, panel header, Performance gauges
+
+This overrides §47's docked layout/limiter controls and §56's resize bounds. No dependencies are added.
+
+- **Overlay.** The strip is 52 px with 19 px dot-art icons. The open panel starts at its right edge, including with
+  vertical tabs: it covers the rail/page rather than inserting space. Main subtracts only the strip and rail from the
+  tab frame; split panes, ghosts and the chat dock keep their normal frame beneath it. `sidebar.raise` stacks a trusted
+  transparent shadow/border frame, the panel, its header and resize handle above the page, below shell overlays.
+  Bottom bars and macOS window full screen keep their existing placement; page full screen hides all panel chrome.
+- **Dismissal/pin.** Panels start unpinned on every opening/switch. The compact header's dot-art pin toggles window-only
+  state, reflected with `aria-pressed`. Native `before-mouse-event` on the window's tabs or chat dock hides an unpinned
+  panel without consuming the page click; a pinned panel stays. Escape from the visible panel, trusted chrome or page,
+  its strip entry again, and the header × close it even when pinned. Closing focused panel chrome returns typing to
+  the page. The shadow gutter also closes an unpinned panel.
+- **Size/zoom.** Every `sidebar.panels[]` entry stores validated `width` (default 640) and `zoom` (the existing
+  `nav-extras.FACTORS`). Older entries acquire these defaults; the legacy top-level width remains readable but no
+  longer sizes web panels. WhatsApp/Messenger exact preset hosts default to .8; custom/other presets default to 1.
+  Changes persist only in the owning profile. The 6 px native separator keeps pointer capture, frame-aligned live
+  resizing, cancellation, 20 px arrow steps and double-click/Home reset, now to 640. Width clamps to 360–85% of the
+  window, or less to fit the strip, handle and shadow in a small window. Live drags write once on release, per panel.
+  The header's −/percent/+ control zooms/reset to 100%; Ctrl/⌘ +/−/0 and reload (Ctrl/⌘R) route to the focused panel
+  or its header, otherwise keep the existing page behavior. Reload uses a dot-art glyph beside close. Zoom reapplies
+  after navigation/reload; persistent per-panel partitions keep it separate from page/site zoom. Pin is never stored.
+- **Performance.** The strip's first entry is a dot-art gauge. It opens trusted `surface=performance` in the same
+  overlay, with pin/close/resize but no web reload/zoom controls. Its width is remembered for that window only.
+  `pages/performance-gauges.js` builds 14×14 symbols entirely from `r=".8"` circles: lit arc dots and a dotted needle.
+  RAM shows Dot's summed physical working sets over total system memory (`os.totalmem`, binary GB); CPU shows summed
+  Dot process CPU as a percent of total CPU. Electron already normalizes each process by processor count; do not
+  divide it again. The response contains aggregate usage and the existing current-profile top-five tab list only.
+  Metrics poll every 1.5 s while the surface is visible; close, switch, sidebar disable or page full screen clears the
+  interval and invalidates late responses. The limiter's existing five-second enforcement loop continues independently.
+- **Limits.** RAM slider is Off or a whole GB through system capacity (rounded to a whole GB). CPU slider is Off,
+  Low/Medium/High (stored as `false`/1/2/3; old `true` means Medium). These are soft background scheduling levels,
+  not a hard CPU-percentage cap. All preserve the existing eligibility, shared-process/subframe protection and original
+  settings restoration. Eligible offscreen renderers use 15/5/1 fps; native views use Chromium background scheduling.
+  Low uses a mild OS nice value, Medium below-normal priority, High low priority; shared eligible processes take the least restrictive
+  level. OS refusal fails softly. Sleep-unused-tabs control and the compact top-five list now live here. Quick settings
+  retains a Performance link and its other owner controls, with no limiter dropdowns, CPU checkbox or metrics timer.
+
+**Trust model.** `sidebar:action {op:pin|reload|in|out|reset}` is trusted shell IPC, checked against the sender's window's
+active panel. Performance and shadow chrome are sandboxed shell views, tagged to that window/profile; remote panels
+keep no Dot API/preload, agent registry entry or control IPC. Existing owner-only panel reading keeps §56's guarded
+isolated extraction, sensitive-field exclusions, URL/race checks and untrusted-text fencing. Performance has no panel
+context to attach. Incognito refuses the new action channel and all panel opens/configuration; no new incognito writes.
+No page text configures controls, and no password/card/form values enter metrics. Removing panels closes their web views; window disposal closes the added chrome; profile sessions/deletion retain §47's boundary.
+
+**Known limits.** 640 px at 80% zoom yields about 800 CSS px: a site with a 900 px breakpoint still needs roughly
+720–760 physical px or a lower zoom to show both columns. This is site-controlled responsive layout, not a forced
+mobile/desktop user agent or CSS injection. Resource accounting, shared renderer memory and OS limits remain approximate;
+foreground tabs, panels and ghosts are never discard candidates. Provider sign-in/layout and native stacking, shadow,
+mouse input and scheduling efficacy require integrator Electron checks; this implementation pass does not run Electron.
+
+**Tests.** `test/phase-a.js` extends existing temporary-profile/fake-view checks for defaults, per-panel persistence,
+zoom/input routing, pin/outside dismissal, overlay bounds, Performance isolation, CPU levels and restoration while
+retaining the sensitive-field/race/eligibility tests. New `test/overlay-panels.js` runs the production renderer controller
+in a minimal DOM to check dot symbols, readings, one polling timer, close/switch/reopen and late-response rejection;
+it is registered in `npm run check`. `test/panel-resize.js` retains capture/cancellation checks. New `test/e2ePanels.js`
+is registered in `e2e.js`: hidden local responsive fixture, unchanged page bounds, header controls/keyboard/reload,
+independent widths/zoom, native outside clicks (still delivered), pinned/Escape behavior, trusted IPC refusal and polling
+stop. `test/e2eA.js` now expects the 52 px strip, panel overlay over rail/split, per-panel widths/reset and Performance
+controls. `shot.js` composites native layers in overlay order, uses a local messages fixture, updates overlay/rail/split
+scenes and adds `93c-panel-header-controls` plus `94b-performance-gauges`. Expected count: **140 PNGs**.
+All tests use temporary profiles/userData and stay hidden; no real provider, Keychain or owner profile is accessed.

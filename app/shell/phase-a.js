@@ -1,9 +1,9 @@
 // Owner UI for site settings, panel pins and resource controls. No web content enters this renderer.
 'use strict';
 const surface = new URLSearchParams(location.search).get('surface');
-if (['sidebar', 'panelbar', 'panelresize'].includes(surface)) document.documentElement.dataset.surface = surface;
+if (['sidebar', 'panelbar', 'panelresize', 'panelframe', 'performance'].includes(surface)) document.documentElement.dataset.surface = surface;
 const quick = $('#quickSettings');
-let sidebarState, resourceState, siteTarget, quickTimer, siteRequest = 0;
+let sidebarState, resourceState, siteTarget, performanceTimer, performanceRequest = 0, siteRequest = 0;
 const siteLabels = { camera: 'Camera', microphone: 'Microphone', geolocation: 'Location', notifications: 'Notifications', 'clipboard-read': 'Clipboard', midi: 'MIDI', 'display-capture': 'Screen sharing' };
 const pageTarget = () => { const t = active(); return t ? { tabId: t.id, url: t.url } : null; };
 const sameTarget = target => target && activeId === target.tabId && active()?.url === target.url;
@@ -67,7 +67,19 @@ function renderSidebar(s) {
     b.innerHTML = dotPanelPresets.symbol(dotPanelPresets.presetFor(p.url));
     b.onclick = () => call(dot.sidebar.open(p.id)); b.oncontextmenu = e => { e.preventDefault(); call(dot.sidebar.menu(p.id)); }; return b;
   }));
-  $('#panelName').textContent = s.panels.find(p => p.id === s.active)?.name || '';
+  const panel = s.panels.find(p => p.id === s.active);
+  $('#panelName').textContent = s.active === '$performance' ? 'Performance' : panel?.name || '';
+  $('#performanceOpen').setAttribute('aria-pressed', String(s.active === '$performance'));
+  $('#panelPin').setAttribute('aria-pressed', String(s.pinned));
+  $('#panelPin').title = s.pinned ? 'Unpin panel' : 'Pin panel';
+  $('#panelPin').setAttribute('aria-label', $('#panelPin').title);
+  $('#panelZoom').hidden = !panel; $('#panelReload').hidden = !panel;
+  $('#panelZoomReset').textContent = Math.round((panel?.zoom || 1) * 100) + '%';
+  if (surface === 'performance') {
+    const visible = s.enabled && s.active === '$performance' && s.showing;
+    if (visible && !performanceTimer) { refreshPerformance(); performanceTimer = setInterval(refreshPerformance, 1500); }
+    if (!visible && performanceTimer) { clearInterval(performanceTimer); performanceTimer = null; ++performanceRequest; }
+  }
 }
 async function configure(key, value) {
   const r = await call(dot.sidebar.configure(key, value));
@@ -78,6 +90,12 @@ async function configure(key, value) {
 $('#sidebarToggle').onclick = () => call(dot.sidebar.toggle());
 $('#panelAdd').onclick = () => call(dot.sidebar.quick());
 $('#quickOpen').onclick = () => call(dot.sidebar.quick());
+$('#performanceOpen').onclick = () => call(dot.sidebar.open('$performance'));
+$('#quickPerformance').onclick = () => { closeQuick(); call(dot.sidebar.open('$performance')); };
+$('#panelPin').onclick = () => call(dot.sidebar.action('pin'));
+$('#panelReload').onclick = () => call(dot.sidebar.action('reload'));
+for (const [id, op] of [['panelZoomIn', 'in'], ['panelZoomOut', 'out'], ['panelZoomReset', 'reset']]) $('#' + id).onclick = () => call(dot.sidebar.action(op));
+if (surface === 'panelframe') addEventListener('pointerdown', () => { if (!sidebarState?.pinned) call(dot.sidebar.close()); });
 $('#panelClose').onclick = () => call(dot.sidebar.close());
 let addingPanel = false;
 async function addPanel(panel, preset = false) {
@@ -98,7 +116,7 @@ $('#panelForm').onsubmit = e => {
 };
 function closeQuick() {
   if (quick.hidden) return;
-  quick.hidden = true; clearInterval(quickTimer); syncOverlay();
+  quick.hidden = true; syncOverlay();
 }
 async function refreshQuick() {
   const r = await call(dot.limiter.status());
@@ -109,17 +127,13 @@ async function refreshQuick() {
   window.dotReading?.refreshQuick();
   $('#quickSchedules').checked = r.schedules.paused;
   $('#quickTeach').checked = r.teaching.recording; $('#quickAgent').checked = r.backgroundAgent.enabled;
-  if (!$('#quickSleep').querySelector(`option[value="${r.limiter.sleepMinutes}"]`)) { const o = el('option', '', r.limiter.sleepMinutes + ' minutes'); o.value = r.limiter.sleepMinutes; $('#quickSleep').append(o); }
-  $('#quickRam').value = r.limiter.ramGB; $('#quickSleep').value = r.limiter.sleepMinutes; $('#quickCpu').checked = r.limiter.cpu;
-  $('#quickMetrics').textContent = `${r.ramMB.toFixed(0)} MB RAM · ${r.cpu.toFixed(1)}% CPU`;
-  $('#quickTabs').replaceChildren(...r.top.map(t => el('li', '', `${t.title} · ${t.ramMB.toFixed(0)} MB${t.shared ? ' shared' : ''}${t.sleeping ? ' · sleeping' : ''}`)));
 }
 async function openQuick() {
   if (surface || isRail || isSplit) return;
   if (!quick.hidden) return closeQuick();
   closeShield(); closeMenu(); closeSuggest(); closeList(); closePanel(); closeStartPanel(); closeProfileMenu(); closeTabSearch();
   $('#panelCustom').open = false; quick.hidden = false; syncOverlay(); $('#quickClose').focus();
-  await refreshQuick(); quickTimer = setInterval(refreshQuick, 2000);
+  await refreshQuick();
 }
 $('#quickClose').onclick = closeQuick;
 $('#quickManage').onclick = () => { closeQuick(); openSettings('sidebar'); };
@@ -127,9 +141,38 @@ $('#quickBlock').onchange = async () => { await toggleBlock(); refreshQuick(); }
 $('#quickSchedules').onchange = e => resourceState && configure('schedules', { ...resourceState.schedules, paused: e.target.checked });
 $('#quickTeach').onchange = e => configure('teaching', { recording: e.target.checked });
 $('#quickAgent').onchange = e => configure('backgroundAgent', { enabled: e.target.checked });
-for (const [id, key] of [['quickRam', 'ramGB'], ['quickSleep', 'sleepMinutes'], ['quickCpu', 'cpu']]) $( '#' + id).onchange = e => {
-  if (resourceState) configure('limiter', { ...resourceState.limiter, [key]: key === 'cpu' ? e.target.checked : Number(e.target.value) });
-};
+async function refreshPerformance() {
+  const request = ++performanceRequest, r = await call(dot.limiter.status());
+  if (request !== performanceRequest || !sidebarState?.showing || sidebarState.active !== '$performance') return;
+  $('#performanceMessage').textContent = r.ok ? '' : refusal(r);
+  if (!r.ok) return;
+  resourceState = r;
+  $('#ramGauge').innerHTML = dotPerformance.dial('ramDial', r.ramMB / (r.totalGB * 1024));
+  $('#cpuGauge').innerHTML = dotPerformance.dial('cpuDial', r.cpu / 100);
+  $('#ramUsage').textContent = `${(r.ramMB / 1024).toFixed(1)} / ${r.totalGB.toFixed(0)} GB`;
+  $('#cpuUsage').textContent = `${r.cpu.toFixed(1)}%`;
+  $('#ramLimit').max = Math.ceil(r.totalGB);
+  if (document.activeElement !== $('#ramLimit')) $('#ramLimit').value = r.limiter.ramGB;
+  if (document.activeElement !== $('#cpuLimit')) $('#cpuLimit').value = r.limiter.cpu === true ? 2 : Number(r.limiter.cpu);
+  limitLabels();
+  if (!$('#performanceSleep').querySelector(`option[value="${r.limiter.sleepMinutes}"]`)) { const o = el('option', '', r.limiter.sleepMinutes + ' minutes'); o.value = r.limiter.sleepMinutes; $('#performanceSleep').append(o); }
+  $('#performanceSleep').value = r.limiter.sleepMinutes;
+  $('#performanceTabs').replaceChildren(...r.top.map(t => el('li', '', `${t.title} · ${t.ramMB.toFixed(0)} MB${t.shared ? ' shared' : ''}${t.sleeping ? ' · sleeping' : ''}`)));
+}
+function limitLabels() {
+  $('#ramLimitValue').textContent = Number($('#ramLimit').value) ? $('#ramLimit').value + ' GB' : 'Off';
+  $('#cpuLimitValue').textContent = ['Off', 'Low', 'Medium', 'High'][Number($('#cpuLimit').value)];
+}
+for (const [id, key] of [['ramLimit', 'ramGB'], ['cpuLimit', 'cpu'], ['performanceSleep', 'sleepMinutes']]) {
+  $('#' + id).oninput = limitLabels;
+  $('#' + id).onchange = async e => {
+    if (!resourceState) return;
+    const value = Number(e.target.value), limiter = { ...resourceState.limiter, [key]: key === 'cpu' && value === 0 ? false : value };
+    const r = await call(dot.sidebar.configure('limiter', limiter));
+    $('#performanceMessage').textContent = r.ok ? '' : refusal(r);
+    await refreshPerformance();
+  };
+}
 dot.on('sidebar:update', renderSidebar);
 dot.on('sidebar:quick', openQuick);
 dot.on('tabs:update', () => { if (!quick.hidden) refreshQuick(); if (!sameTarget(siteTarget)) { ++siteRequest; $('#siteClearConfirm').hidden = true; if (!shieldMenu.hidden) loadSite(); } });
@@ -143,7 +186,7 @@ call(dot.looks.get()).then(r => { if (r.ok) panelLooks(r); });
 // Like the split divider, this trusted view covers the content while the pointer is captured.
 if (surface === 'panelresize') {
   const root = document.documentElement, handle = $('#panelResize');
-  let dragging = false, width = 400, x = null, frame = 0;
+  let dragging = false, width = 640, x = null, frame = 0;
   const place = () => { handle.style.left = dragging && innerWidth > 6 ? width + 'px' : '50%'; handle.setAttribute('aria-valuenow', String(width)); };
   const end = () => {
     if (!dragging) return;

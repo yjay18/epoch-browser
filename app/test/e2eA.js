@@ -64,9 +64,9 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     await until(() => !handle.isLoading() && handle.executeJavaScript(`document.documentElement.dataset.surface === 'panelresize'`));
     const resize = code => handle.executeJavaScript(code);
     await resize(`document.getElementById('panelResize').dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight',bubbles:true})); true`);
-    check('panels: the divider supports keyboard resizing and saves only this profile', !!await until(() => store.get('sidebar').width === 420 && panel.getBounds().width === 420));
+    check('panels: the divider supports keyboard resizing and saves only this profile', !!await until(() => store.get('sidebar').panels[0].width === 660 && panel.getBounds().width === 660));
     await resize(`dispatchEvent(new MouseEvent('dblclick')); true`);
-    check('panels: double-click resets the width and removes the slider', !!await until(() => store.get('sidebar').width === 400) && await resize(`!document.getElementById('panelWidth')`));
+    check('panels: double-click resets the width and removes the slider', !!await until(() => store.get('sidebar').panels[0].width === 640) && await resize(`!document.getElementById('panelWidth')`));
     check('panels: web pages cannot resize owner chrome', (await invoke('sidebar:resize', wc, { width: 600 })).error === 'forbidden');
     await wc.session.cookies.set({ url: base, name: 'phaseA-panel', value: 'test-only', expirationDate: Date.now() / 1000 + 3600 });
     check('A panel cookies are isolated from tabs and other profiles', !(await W(first).session.cookies.get({ name: 'phaseA-panel' })).length
@@ -75,7 +75,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('A closing and reopening keeps the panel session', Wr.panels.get('fixture') === panel && (await wc.session.cookies.get({ name: 'phaseA-panel' })).length === 1);
     check('A panels use persistent per-profile partitions', wc.session === require('electron').session.fromPartition(sidebar.partition(P0, 'fixture')) && sidebar.partition(P0, 'fixture').startsWith('persist:panel-'));
     plugins.of(P0).configure({ layout: { position: 'top', verticalTabs: true, autoHide: false, compact: false } });
-    check('A sidebar sits to the left of the vertical rail', !!await until(() => Wr.tabRail?.getVisible() && Wr.tabRail.getBounds().x === 40 && panel.getBounds().x === 224));
+    check('A sidebar sits to the left of the vertical rail', !!await until(() => Wr.tabRail?.getVisible() && Wr.tabRail.getBounds().x === 52 && panel.getBounds().x === 52));
     await S(`document.querySelector('#sidebarToggle').click(); true`);
     check('A sidebar button works with a vertical rail', !!await until(() => !store.get('sidebar').enabled && Wr.tabRail.getBounds().x === 0));
     await S(`document.querySelector('#sidebarToggle').click(); true`);
@@ -87,13 +87,13 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     plugins.of(P0).configure({ layout: { position: 'top', verticalTabs: true, autoHide: false, compact: false } });
     await S(`dot.sidebar.open('fixture')`);
     tabs.split(first, second);
-    check('A split panes fit beside the panel', Wr.tabs.viewOf(first).getBounds().x >= panel.getBounds().x + panel.getBounds().width && Wr.tabs.viewOf(second).getBounds().x > Wr.tabs.viewOf(first).getBounds().x);
+    check('A split panes keep their frame under the overlay', Wr.tabs.viewOf(first).getBounds().x === 236 && Wr.tabs.viewOf(second).getBounds().x > Wr.tabs.viewOf(first).getBounds().x);
     tabs.unsplit(first); tabs.activate(first); // leaving the split shows its other side; the checks below act on first with second hidden
     mainExports.toggleFullScreen(P0, true);
     check('A sidebar and panel survive macOS full screen layout', Wr.sidebarView.getVisible() && panel.getVisible());
     mainExports.toggleFullScreen(P0, false);
     await S(`dot.sidebar.close(); dot.sidebar.quick()`);
-    check('A quick settings shows live metrics and Phase B controls', !!await until(() => S(`!document.querySelector('#quickSettings').hidden && /MB RAM/.test(document.querySelector('#quickMetrics').textContent)`))
+    check('A quick settings links to Performance and keeps Phase B controls', !!await until(() => S(`!document.querySelector('#quickSettings').hidden && !!document.querySelector('#quickPerformance')`))
       && await S(`!document.querySelector('#quickReader').hidden && !document.querySelector('#quickTranslate').hidden`));
     // a closed <details> skips painting its contents (content-visibility) but still lays them out: ask checkVisibility, not getClientRects
     check('A add-panel picker shows five named presets with Custom collapsed', await S(`document.querySelectorAll('#panelPresets button').length === 5 && [...document.querySelectorAll('#panelPresets button span')].map(n => n.textContent).join(',') === 'WhatsApp,LinkedIn,X,Instagram,Messenger' && !document.querySelector('#panelCustom').open && !document.querySelector('#panelUrl').checkVisibility()`));
@@ -111,12 +111,17 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     const off = W(second).isOffscreen(), frameRate = W(second).getFrameRate(), throttling = W(second).getBackgroundThrottling();
     if (!off) W(second).setBackgroundThrottling(false);
     const throttled = () => off ? W(second).getFrameRate() === 5 : W(second).getBackgroundThrottling();
-    await S(`document.querySelector('#quickCpu').click(); true`);
+    await S(`document.querySelector('#quickPerformance').click(); true`);
+    await until(() => Wr.performanceView?.getVisible());
+    await until(() => Wr.performanceView.webContents.executeJavaScript(`typeof resourceState === 'object' && !!resourceState`));
+    await Wr.performanceView.webContents.executeJavaScript(`document.getElementById('cpuLimit').value = '2'; document.getElementById('cpuLimit').dispatchEvent(new Event('change')); true`);
     check('A the CPU toggle throttles an eligible hidden view', !!await until(() => store.get('limiter').cpu && throttled()));
     tabs.activate(second);
     check('A foreground activation restores frame rate', off ? W(second).getFrameRate() === frameRate : !W(second).getBackgroundThrottling());
     if (!off) W(second).setBackgroundThrottling(throttling);
     store.set('limiter', saved.limiter); tabs.activate(first);
+    await S(`dot.sidebar.close(); dot.sidebar.quick()`);
+    await until(() => S(`!document.querySelector('#quickSettings').hidden`));
     await S(`document.querySelector('#quickManage').click(); true`);
     const manage = await until(() => tabs.list().tabs.find(t => t.id === tabs.activeId() && t.internal === 'settings'));
     check('A Manage opens the sidebar settings', !!manage);
@@ -145,7 +150,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
       const I = js => inc.shellView.webContents.executeJavaScript(js);
       await until(() => I("typeof dot?.sidebar?.state === 'function'"));
       check('A incognito has no panels and cannot enable persistence', !(await I('dot.sidebar.state()')).enabled && (await I('dot.sidebar.toggle()')).error === 'incognito'
-        && (await I(`dot.sidebar.open('fixture')`)).error === 'incognito' && JSON.stringify(store.get('sidebar')) === JSON.stringify(incSettings));
+        && (await I(`dot.sidebar.open('fixture')`)).error === 'incognito' && (await I(`dot.sidebar.action('pin')`)).error === 'incognito' && JSON.stringify(store.get('sidebar')) === JSON.stringify(incSettings));
     } else check('A incognito fixture opened', false, opened);
   } finally {
     if (inc?.win && !inc.win.isDestroyed()) inc.win.close();

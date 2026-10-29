@@ -20,7 +20,7 @@ class Contents extends EventEmitter {
     all.push(this);
   }
   getURL() { return this.url; } getTitle() { return this.title; } isDestroyed() { return this.dead; } isLoading() { return false; }
-  getZoomFactor() { return 1; } setZoomFactor() {} setWindowOpenHandler(fn) { this.popup = fn; } setAudioMuted() {} isAudioMuted() { return false; }
+  getZoomFactor() { return this.zoom || 1; } setZoomFactor(f) { this.zoom = f; } setWindowOpenHandler(fn) { this.popup = fn; } setAudioMuted() {} isAudioMuted() { return false; }
   getOSProcessId() { return this.pid; } getBackgroundThrottling() { return this.background; } setBackgroundThrottling(v) { this.background = v; }
   isOffscreen() { return true; } getFrameRate() { return this.fps; } setFrameRate(v) { this.fps = v; }
   focus() {} send() {} stop() {} reload() { this.reloaded = true; }
@@ -52,10 +52,19 @@ function windowRecord(P) {
     const A = profiles.fallback(), B = { id: 'other', dir: path.join(dir, 'other') }; fs.mkdirSync(B.dir);
     const sa = settings.of(A), sb = settings.of(B);
     assert.deepEqual(sa.get('limiter'), { ramGB: 0, sleepMinutes: 0, cpu: false }); assert.equal(sa.get('sidebar').enabled, false);
-    for (const [key, value] of [['limiter', { ramGB: 1, sleepMinutes: 0, cpu: false }], ['limiter', { ramGB: 2, sleepMinutes: -1, cpu: true }], ['teaching', { recording: 1 }], ['backgroundAgent', { enabled: 'true' }],
+    for (const [key, value] of [['limiter', { ramGB: -1, sleepMinutes: 0, cpu: false }], ['limiter', { ramGB: 2, sleepMinutes: -1, cpu: true }], ['teaching', { recording: 1 }], ['backgroundAgent', { enabled: 'true' }],
       ...['file:///private/tmp/x', 'javascript:alert(1)', 'https://user:pass@example.test'].map(url => ['sidebar', { enabled: true, width: 400, panels: [{ id: 'a', name: 'A', url }] }])]) assert.equal(sa.set(key, value).ok, false);
+    const panelDefaults = [{ id: 'wa', name: 'WhatsApp', url: 'https://web.whatsapp.com/' }, { id: 'ms', name: 'Messenger', url: 'https://www.messenger.com/' }, { id: 'custom', name: 'Custom', url: 'https://custom.test/' }];
+    assert.equal(sa.set('sidebar', { enabled: true, panels: panelDefaults }).ok, true);
+    assert.deepEqual(sa.get('sidebar').panels.map(p => [p.width, p.zoom]), [[640, .8], [640, .8], [640, 1]]);
+    for (const patch of [{ width: 359 }, { width: Infinity }, { zoom: 0 }, { zoom: '80' }]) assert.equal(sa.set('sidebar', { enabled: true, panels: [{ ...panelDefaults[0], ...patch }] }).ok, false);
+    assert.equal(sa.set('sidebar', { enabled: true, panels: [{ ...panelDefaults[0], width: 760, zoom: .67 }, panelDefaults[1]] }).ok, true);
+    assert.deepEqual(settings.create({ userData: A.dir }).get('sidebar').panels.map(p => [p.width, p.zoom]), [[760, .67], [640, .8]]);
+    assert.equal(sa.set('limiter', { ramGB: Math.ceil(os.totalmem() / 1024 ** 3) + 1, cpu: false }).ok, false);
+    assert.equal(sa.set('limiter', { ramGB: 0, cpu: 4 }).ok, false);
     assert.equal(sa.set('teaching', { recording: true }).ok, true); assert.equal(sb.get('teaching').recording, false);
     assert.equal(settings.create({ userData: A.dir }).get('teaching').recording, true);
+    sa.set('sidebar', { enabled: false, panels: [] });
     const Pi = profiles.ephemeral(A); settings.of(Pi).set('teaching', { recording: true });
     assert.equal(settings.of(Pi).get('sidebar').enabled, false); assert.equal(fs.existsSync(Pi.dir), false, 'incognito settings never reach disk'); profiles.dropEphemeral(Pi);
     const pa = permissions.of(A), pb = permissions.of(B);
@@ -123,20 +132,40 @@ function windowRecord(P) {
     assert.equal(panel.webContents.prefs.sandbox, true); assert.equal(panel.webContents.prefs.nodeIntegration, false);
     assert.deepEqual(panel.webContents.popup({ url: 'https://popup.test' }), { action: 'deny' });
     const placed = sidebar.layout(WA, { width: 1280, height: 800, top: 81, bottom: false, page: false, rail: 184, right: 0 });
-    assert.deepEqual(placed, { strip: 40, panel: 406 }); assert.equal(panel.getBounds().x, 224); assert.equal(panel.getBounds().width, 400);
-    assert.equal(WA.panelDivider.getBounds().x, 624);
-    assert.equal(sidebar.clampWidth(100, 1280), 320); assert.equal(sidebar.clampWidth(900, 1280), 768);
-    assert.equal(sidebar.clampWidth(400, 500, 200), 200, 'small windows keep page room');
+    assert.deepEqual(placed, { strip: 52, panel: 646 }); assert.equal(panel.getBounds().x, 52); assert.equal(panel.getBounds().width, 640);
+    assert.equal(WA.panelDivider.getBounds().x, 692);
+    assert.equal(sidebar.clampWidth(100, 1280), 360); assert.equal(sidebar.clampWidth(1200, 1280), 1088);
+    assert.equal(sidebar.clampWidth(400, 500, 200), 200, 'small windows keep the overlay in bounds');
     assert.equal(sbHooks['sidebar:resize']({ width: NaN }, { W: WA, profile: A }).ok, false);
     assert.equal(sbHooks['sidebar:resize']({ width: 500, active: true }, { W: WA, profile: A }).ok, true);
-    assert.equal(sa.get('sidebar').width, 400, 'live resizing does not write on every frame');
+    assert.equal(sa.get('sidebar').panels[0].width, 640, 'live resizing does not write on every frame');
     sidebar.layout(WA, { width: 1280, height: 800, top: 81, bottom: false, page: false, rail: 184, right: 0 });
-    assert.equal(panel.getBounds().width, 500); assert.equal(WA.panelDivider.getBounds().width, 1056);
+    assert.equal(panel.getBounds().width, 500); assert.equal(WA.panelDivider.getBounds().width, 1228);
     sbHooks['sidebar:resize']({ active: false }, { W: WA, profile: A });
-    assert.equal(sa.get('sidebar').width, 500); assert.equal(sb.get('sidebar').width, 400);
+    assert.equal(sa.get('sidebar').panels[0].width, 500); assert.equal(sb.get('sidebar').width, 640);
     sbHooks['sidebar:resize']({ width: 0, active: false }, { W: WA, profile: A });
-    assert.equal(sa.get('sidebar').width, 400, 'double-click resets');
+    assert.equal(sa.get('sidebar').panels[0].width, 640, 'double-click resets');
     sidebar.layout(WA, { width: 1280, height: 800, top: 81, bottom: false, page: false, rail: 184, right: 0 });
+    assert.equal(sidebar.action(WA, 'pin'), true); assert.equal(sidebar.close(WA, true), false);
+    assert.equal(sidebar.state(WA).pinned, true);
+    assert.equal(sidebar.action(WA, 'pin'), true); assert.equal(sidebar.close(WA, true), true);
+    sidebar.open(WA, 'inbox'); assert.equal(sidebar.state(WA).pinned, false);
+    assert.equal(sidebar.action(WA, 'out'), true); assert.equal(panel.webContents.getZoomFactor(), .9);
+    assert.equal(sa.get('sidebar').panels[0].zoom, .9);
+    assert.equal(settings.create({ userData: A.dir }).get('sidebar').panels[0].zoom, .9);
+    assert.equal(sb.get('sidebar').panels.length, 0);
+    let intercepted = 0;
+    sidebar.input(WA, panel.webContents, { preventDefault() { intercepted++; } }, { type: 'keyDown', key: '-', meta: true });
+    assert.equal(intercepted, 1); assert.equal(panel.webContents.getZoomFactor(), .8);
+    sidebar.input(WA, m.wcOf(one), { preventDefault() { intercepted++; } }, { type: 'keyDown', key: '+', control: true });
+    assert.equal(intercepted, 1, 'page zoom never changes the panel');
+    assert.equal(sidebar.action(WA, 'reload'), true); assert.equal(panel.webContents.reloaded, true);
+    assert.equal(sidebar.action(WA, 'invalid'), false);
+    assert.equal(sbHooks['sidebar:action']({ op: 'pin' }, { W: { ...WA, profile: { ...A, incognito: true } } }).ok, false);
+    sidebar.open(WA, sidebar.PERFORMANCE); assert.equal(sidebar.ownerPanel(WA), null);
+    sidebar.layout(WA, { width: 1280, height: 800, top: 81 });
+    assert.equal(WA.performanceView.getVisible(), true); assert.equal(panel.getVisible(), false);
+    sidebar.open(WA, 'inbox'); sidebar.layout(WA, { width: 1280, height: 800, top: 81 });
     // Execute the actual guarded source in a fake isolated world. No field values are ever read.
     const safety = require('../safe-browsing'), oldAssert = safety.assertPage, oldCheck = safety.agentCheck;
     safety.assertPage = () => {}; safety.agentCheck = async () => {};
@@ -181,6 +210,10 @@ function windowRecord(P) {
     limiter.register({ app, handle() {} });
     sa.set('limiter', { ramGB: 0, sleepMinutes: 0, cpu: true }); limiter.throttle();
     assert.equal(m.wcOf(one).fps, 5); assert.equal(m.wcOf(one).background, true);
+    sa.set('limiter', { ramGB: 0, sleepMinutes: 0, cpu: 1 }); assert.equal(m.wcOf(one).fps, 15);
+    assert.ok(priorities.some(([pid, value]) => pid === m.wcOf(one).pid && value === Math.ceil(os.constants.priority.PRIORITY_BELOW_NORMAL / 2)));
+    sa.set('limiter', { ramGB: 0, sleepMinutes: 0, cpu: 3 }); assert.equal(m.wcOf(one).fps, 1);
+    assert.ok(priorities.some(([pid, value]) => pid === m.wcOf(one).pid && value === os.constants.priority.PRIORITY_LOW));
     const hiddenPid = m.wcOf(one).pid; assert.ok(priorities.some(([pid, value]) => pid === hiddenPid && value > 0));
     m.activate(one); limiter.throttle(); assert.equal(m.wcOf(one).fps, 60); assert.equal(m.wcOf(one).background, false);
     assert.ok(priorities.some(([pid, value]) => pid === hiddenPid && value === 0));

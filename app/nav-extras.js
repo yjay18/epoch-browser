@@ -249,4 +249,4 @@ function devtools(P) {
   else wc.openDevTools({ mode: 'detach' });
 }
 
-module.exports = { of, create, register, onNavigated, onContextMenu, onClosed, onClosedBatch, snapshotTab, reopenBatch, forgetClosed, reopen, zoom, devtools, contextMenuItems };
+module.exports = { FACTORS, step, of, create, register, onNavigated, onContextMenu, onClosed, onClosedBatch, snapshotTab, reopenBatch, forgetClosed, reopen, zoom, devtools, contextMenuItems };

@@ -1,0 +1,81 @@
+// Phase 58: hidden native overlay views, local responsive pages and temporary profiles only.
+'use strict';
+const http = require('node:http');
+module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports, invoke }) => {
+  const store = require('../settings-store').of(P0), sidebar = require('../sidebar');
+  const wr = mainExports.windowOf(P0), saved = store.get('sidebar'), limiter = store.get('limiter'), active = tabs.activeId();
+  const server = http.createServer((_req, res) => {
+    res.setHeader('content-type', 'text/html');
+    res.end('<!doctype html><title>Overlay fixture</title><style>body{margin:0}button{position:fixed;right:24px;top:180px}main{display:flex}aside{width:300px}article{flex:1}@media(max-width:899px){article{display:none}}</style><main><aside>Conversations</aside><article id="chat">Chat column</article></main><button id="page">Page action</button><script>window.clicks=0;page.onclick=()=>clicks++;</script>');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/`, ids = [];
+  const exec = (view, code) => view.webContents.executeJavaScript(code);
+  const pageClick = async wc => {
+    const p = await wc.executeJavaScript(`(r => ({x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2)}))(document.getElementById('page').getBoundingClientRect())`);
+    for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, ...p, button: 'left', clickCount: 1 });
+  };
+  try {
+    const id = tabs.create({ url }); ids.push(id); await loaded(id);
+    store.set('sidebar', { enabled: true, panels: [{ id: 'overlayone', name: 'Messages', url, zoom: .8 }, { id: 'overlaytwo', name: 'Mail', url }] });
+    await until(() => wr.sidebarView?.getVisible());
+    const before = { ...tabs.viewOf(id).getBounds() }, pageZoom = tabs.wcOf(id).getZoomFactor();
+    await S(`dot.sidebar.open('overlayone')`);
+    await until(() => wr.panels?.get('overlayone')?.webContents.getURL() === url && !wr.panels.get('overlayone').webContents.isLoading());
+    const view = wr.panels.get('overlayone'), wc = view.webContents, bar = wr.panelBar;
+    await until(() => !bar.webContents.isLoading() && exec(bar, `typeof sidebarState === 'object' && sidebarState.active === 'overlayone'`));
+    check('58 overlay leaves the page bounds unchanged', JSON.stringify(tabs.viewOf(id).getBounds()) === JSON.stringify(before));
+    const layers = wr.win.contentView.children;
+    check('58 native panel layers sit above the unchanged page', layers.indexOf(view) > layers.indexOf(tabs.viewOf(id)) && layers.indexOf(bar) > layers.indexOf(view) && layers.indexOf(wr.panelDivider) > layers.indexOf(bar));
+    check('58 52 px strip anchors the 640 px overlay', wr.sidebarView.getBounds().width === 52 && view.getBounds().x === 52 && view.getBounds().width === 640);
+    check('58 all compact header controls are accessible', await exec(bar, `['panelZoomOut','panelZoomReset','panelZoomIn','panelPin','panelReload','panelClose'].every(id => document.getElementById(id).checkVisibility() && document.getElementById(id).hasAttribute('aria-label')) && document.getElementById('panelPin').getAttribute('aria-pressed') === 'false'`));
+    await S(`dot.sidebar.resize(760, false)`);
+    check('58 panel zoom gives a responsive chat column room', !!await until(() => wc.getZoomFactor() === .8 && wc.executeJavaScript(`innerWidth >= 900 && getComputedStyle(document.getElementById('chat')).display !== 'none'`)));
+    await exec(bar, `document.getElementById('panelZoomOut').click(); true`);
+    check('58 header zoom persists only this panel', !!await until(() => store.get('sidebar').panels[0].zoom === .75 && wc.getZoomFactor() === .75) && store.get('sidebar').panels[1].zoom === 1);
+    wc.sendInputEvent({ type: 'keyDown', keyCode: '-', modifiers: [process.platform === 'darwin' ? 'meta' : 'control'] });
+    check('58 focused panel shortcut changes only its zoom', !!await until(() => wc.getZoomFactor() === .67) && tabs.wcOf(id).getZoomFactor() === pageZoom);
+    await wc.executeJavaScript('window.reloadProof = true');
+    await exec(bar, `document.getElementById('panelReload').click(); true`);
+    check('58 header reload reloads panel content', !!await until(() => !wc.isLoading() && wc.executeJavaScript(`window.reloadProof === undefined`)));
+    await wc.executeJavaScript('window.reloadProof = true');
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'R', modifiers: [process.platform === 'darwin' ? 'meta' : 'control'] });
+    check('58 focused panel reload shortcut reloads content', !!await until(() => !wc.isLoading() && wc.executeJavaScript(`window.reloadProof === undefined`)));
+    await exec(bar, `document.getElementById('panelPin').click(); true`);
+    await until(() => wr.panelPinned);
+    await pageClick(tabs.wcOf(id)); await sleep(150);
+    check('58 a pinned overlay stays open on a page click', wr.panelId === 'overlayone' && view.getVisible() && await tabs.wcOf(id).executeJavaScript('clicks === 1'));
+    tabs.wcOf(id).sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+    check('58 Esc closes even a pinned panel from the page', !!await until(() => !wr.panelId && !view.getVisible()));
+    await S(`dot.sidebar.open('overlayone')`); wc.focus();
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+    check('58 closing a focused panel returns typing to the page', !!await until(() => !wr.panelId && require('electron').webContents.getFocusedWebContents() === tabs.wcOf(id)));
+    await S(`dot.sidebar.open('overlaytwo')`); await S(`dot.sidebar.open('overlayone')`);
+    check('58 widths are remembered independently', view.getBounds().width === 760 && store.get('sidebar').panels[1].width === 640 && !wr.panelPinned);
+    await pageClick(tabs.wcOf(id));
+    check('58 an unpinned overlay hides on a page click', !!await until(() => !wr.panelId) && !!await until(() => tabs.wcOf(id).executeJavaScript('clicks === 2')));
+    await S(`dot.sidebar.open('overlayone')`);
+    await exec(wr.sidebarView, `document.querySelector('#panelPins button[aria-label=Messages]').click(); true`);
+    await until(() => !wr.panelId);
+    check('58 clicking the same strip entry closes it', !wr.panelId);
+    await S(`dot.sidebar.open('${sidebar.PERFORMANCE}')`);
+    await until(() => wr.performanceView?.getVisible() && !wr.performanceView.webContents.isLoading());
+    const perf = wr.performanceView;
+    check('58 Performance is the first strip entry', await exec(wr.sidebarView, `document.getElementById('sidebarStrip').firstElementChild.id === 'performanceOpen'`));
+    check('58 Performance shows live dot gauges and sliders', !!await until(() => exec(perf, `document.querySelectorAll('.dot-gauge symbol circle').length === 32 && /GB/.test(document.getElementById('ramUsage').textContent) && /%/.test(document.getElementById('cpuUsage').textContent) && performanceTimer != null`)));
+    await exec(perf, `document.getElementById('ramLimit').value = document.getElementById('ramLimit').max; document.getElementById('ramLimit').dispatchEvent(new Event('change')); true`);
+    check('58 RAM slider configures the existing limiter up to system capacity', !!await until(() => store.get('limiter').ramGB === Math.ceil(require('node:os').totalmem() / 1024 ** 3)));
+    await exec(perf, `document.getElementById('ramLimit').value = '0'; document.getElementById('ramLimit').dispatchEvent(new Event('change')); true`);
+    check('58 RAM slider can turn the limit off', !!await until(() => store.get('limiter').ramGB === 0));
+    check('58 web panels cannot invoke new owner actions', (await invoke('sidebar:action', wc, { op: 'pin' })).error === 'forbidden' && (await invoke('sidebar:open', wc, { id: sidebar.PERFORMANCE })).error === 'forbidden');
+    await S(`dot.sidebar.close()`);
+    await until(() => exec(perf, 'performanceTimer === null'));
+    const requests = await exec(perf, 'performanceRequest'); await sleep(1700);
+    check('58 closed Performance stops polling', await exec(perf, 'performanceRequest') === requests && !perf.getVisible());
+  } finally {
+    await S('dot.sidebar.close()'); store.set('sidebar', saved); store.set('limiter', limiter);
+    for (const id of ids) if (tabs.has(id)) tabs.close(id, { quiet: true });
+    if (tabs.has(active)) tabs.activate(active);
+    await new Promise(resolve => server.close(resolve));
+  }
+};

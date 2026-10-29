@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, ten Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F scenes (138 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F scenes (140 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -47,6 +47,9 @@ input{font:inherit;width:100%;box-sizing:border-box;padding:9px 12px;border:1px 
 <label for=a>Address</label><input id=a name=line1 autocomplete="shipping address-line1">
 <div class=row><div><label for=t>City</label><input id=t name=city autocomplete="shipping address-level2"></div><div><label for=z>Postcode</label><input id=z name=zip autocomplete="shipping postal-code"></div></div></section>
 </form></main>`;
+// Local messages stand-in: never capture an owner's conversations or load a real provider for a shot.
+const PANEL_PAGE = `<!doctype html><title>Messages</title><style>
+body{margin:0;background:#101817;color:#e3e9e7;font:16px system-ui}main{display:flex;height:100vh}.chats{width:300px;flex:none;border-right:1px solid #2d3734}h2{font-size:20px;padding:20px;margin:0}.chat{padding:20px;border-top:1px solid #25302d}.chat small{display:block;color:#869690;margin-top:8px}article{flex:1;display:flex;flex-direction:column;background:#0b1310}header,footer{padding:20px;background:#1b2923}footer{margin-top:auto;color:#9aaca1}.thread{padding:30px 20px}.message{max-width:70%;padding:14px;background:#24372e;border-radius:12px;margin:16px 0}.sent{margin-left:auto;background:#185b43}@media(max-width:899px){article{display:none}.chats{width:100%}}</style><main><section class="chats"><h2>Messages</h2><div class="chat">Studio team<small>The next design review is ready.</small></div><div class="chat">Weekend plans<small>See you on Saturday</small></div><div class="chat">Notes<small>Saved links and ideas</small></div></section><article><header>Studio team</header><div class="thread"><div class="message">The next design review is ready.</div><div class="message sent">I’ll take a look this afternoon.</div><div class="message">Thanks. The updated layouts are in the shared folder.</div></div><footer>Type a message</footer></article></main>`;
 // the tab pass: the strip's pages (path -> title, favicon colour, favicon letters), each the reading page under its title
 const TAB_PAGES = { mail: ['Inbox', 'e06c75', 'M'], cal: ['Calendar', '5aa9e6', '31'], keepers: ['Lighthouse keepers of the north coast', '2f6f9f', 'L'],
   tides: ['Tide tables', '3a9d8f', 'T'], map: ['Harbour map', '7bc47f', 'H'], ferry: ['Ferry times', 'e6c35a', 'F'], knots: ['Knots and splices', 'c792ea', 'K'],
@@ -190,7 +193,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   async function shoot(name, extra = [], { fullPage = false, on = null } = {}) {
     const PR = on ? on.profile : profile, TB = on ? on.tabs : tabs, SV = on ? on.shellView : shellView, WIN = on ? on.win : win;
     const windowRecord = require('./profiles').windowOf(PR), tr = require('./plugin-host').transitions.get(PR.id);
-    extra = [...new Set([...extra, ...[windowRecord.sidebarView, windowRecord.tabRail, windowRecord.panelBar, windowRecord.panelDivider, ...windowRecord.panels?.values() || []].filter(v => v?.getVisible()), ...(tr ? [tr.view] : [])])];
+    extra = [...new Set([...extra, ...[windowRecord.sidebarView, windowRecord.tabRail, windowRecord.panelFrame, ...windowRecord.panels?.values() || [], windowRecord.performanceView, windowRecord.panelBar, windowRecord.panelDivider].filter(v => v?.getVisible()), ...(tr ? [tr.view] : [])])];
     const tab = TB.viewOf(TB.activeId());
     if (!tab) throw new Error('no active tab');
     let [si, ti, ...xi] = await Promise.all([SV.webContents.capturePage(), tab.webContents.capturePage(), ...extra.map(v => v.webContents.capturePage())]);
@@ -1324,13 +1327,16 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await fitView(tabs.viewOf(web)); await sleep(SETTLE_MS); await shoot(p + '91-site-settings');
       await S(`document.querySelector('#siteClear').click(); true`); await sleep(SETTLE_MS); await shoot(p + '92-site-clear');
       await S(`closeShield(); document.activeElement?.blur(); true`);
-      store.set('sidebar', { enabled: true, width: 400, panels: [{ id: 'shotmessages', name: 'WhatsApp', url: url + 'panel-a' }, ...require('./pages/panel-presets').presets.map(p => ({ id: 'shot' + p.id, name: p.name, url: p.url }))] }); layout();
+      store.set('sidebar', { enabled: true, width: 640, panels: [{ id: 'shotmessages', name: 'WhatsApp', url: url + 'panel-a', zoom: .8 }, ...require('./pages/panel-presets').presets.map(p => ({ id: 'shot' + p.id, name: p.name, url: p.url }))] }); layout();
       await S(`dot.sidebar.open('shotmessages')`);
       const pv = wr.panels.get('shotmessages');
       await until('web panel', () => tabReady(pv.webContents, url + 'panel-a'));
       for (const v of [wr.sidebarView, wr.panelBar]) await until('panel chrome', () => v.webContents.executeJavaScript(`typeof dotPhaseA === 'object'`));
-      for (const v of [wr.sidebarView, wr.panelBar, pv, tabs.viewOf(web)]) await fitView(v);
+      for (const v of [wr.sidebarView, wr.panelFrame, wr.panelBar, pv, tabs.viewOf(web)]) await fitView(v);
       await sleep(SETTLE_MS); await shoot(p + '93-web-panel');
+      await S(`dot.sidebar.resize(760, false); dot.sidebar.action('out'); dot.sidebar.action('pin')`);
+      for (const v of [wr.panelFrame, wr.panelBar, pv]) await fitView(v);
+      await sleep(SETTLE_MS); await shoot(p + '93c-panel-header-controls');
       await until('resize handle', () => !wr.panelDivider.webContents.isLoading() && wr.panelDivider.webContents.executeJavaScript(`document.documentElement.dataset.surface === 'panelresize'`));
       await fitView(wr.panelDivider);
       await wr.panelDivider.webContents.executeJavaScript(`document.getElementById('panelResize').focus(); true`);
@@ -1346,11 +1352,15 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await sleep(SETTLE_MS); await shoot(p + '93b-panel-chat-chip', [wr.dock]);
       if (!savedDock) await S(`dot.chat.toggle()`);
       await S(`dot.sidebar.quick()`);
-      await until('quick metrics', () => S(`!document.querySelector('#quickSettings').hidden && /MB RAM/.test(document.querySelector('#quickMetrics').textContent)`));
+      await until('quick settings', () => S(`!document.querySelector('#quickSettings').hidden && !!document.querySelector('#quickPerformance')`));
       await sleep(SETTLE_MS); await shoot(p + '94-quick-settings');
       await S(`document.getElementById('panelCustom').open = false; document.getElementById('panelPicker').scrollIntoView(); true`);
       await sleep(SETTLE_MS); await shoot(p + '94a-panel-presets');
-      await S(`dotPhaseA.closeQuick(); dot.sidebar.close(); dot.settings.open('sidebar')`);
+      await S(`dotPhaseA.closeQuick(); dot.sidebar.open('$performance')`);
+      await until('Performance gauges', () => wr.performanceView?.webContents.executeJavaScript(`document.querySelectorAll('.dot-gauge circle').length === 32 && /GB/.test(document.getElementById('ramUsage').textContent)`));
+      for (const v of [wr.performanceView, wr.panelFrame, wr.panelBar, wr.panelDivider]) await fitView(v);
+      await sleep(SETTLE_MS); await shoot(p + '94b-performance-gauges');
+      await S(`dot.sidebar.close(); dot.settings.open('sidebar')`);
       const sid = tabs.activeId(), sw = tabs.wcOf(sid); made.push(sid);
       await until('sidebar settings', () => sw.executeJavaScript(`!!document.querySelector('#sidebarPanels li')`));
       await fitView(tabs.viewOf(sid)); await sw.executeJavaScript(`openSettingsSection('sidebar'); true`);
@@ -1365,7 +1375,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       tabs.split(web, sleepy); tabs.activate(web); layout();
       await until('split wakes sleeping tab', () => tabReady(tabs.wcOf(sleepy), sleepyUrl));
       await until('sidebar rail', () => wr.tabRail?.webContents.executeJavaScript(`document.documentElement.classList.contains('rail')`));
-      for (const v of [wr.sidebarView, wr.tabRail, wr.panelBar, pv, tabs.viewOf(web), tabs.viewOf(sleepy)]) await fitView(v);
+      for (const v of [wr.sidebarView, wr.tabRail, wr.panelFrame, wr.panelDivider, wr.panelBar, pv, tabs.viewOf(web), tabs.viewOf(sleepy)]) await fitView(v);
       const splitter = wr.win.contentView.children.find(v => tabs.isSplitter(v.webContents)); if (splitter) await fitView(splitter);
       await sleep(SETTLE_MS); await shoot(p + '97-sidebar-rail-split', [tabs.viewOf(sleepy), ...(splitter ? [splitter] : [])]);
       tabs.unsplit(web);
@@ -1418,6 +1428,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     if(req.url==='/widget-art.svg'){res.setHeader('content-type','image/svg+xml');res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 90"><defs><pattern id="d" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.5" fill="%23ff6a2b"/></pattern></defs><rect width="240" height="90" fill="url(%23d)"/></svg>'.replaceAll('%23','#'));return;}
     // pass-4 chat fake: a model list with prices and a streaming OpenAI-compatible reply (markdown with a code block)
     // pass 4.6: a free model (only ever "free") and one with no known price (an estimate, labelled so) beside the priced one
+    if (req.url === '/panel-a') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(PANEL_PAGE); }
     if (req.url === '/reading-b') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(require('./test/e2eB').ARTICLE); }
     if (req.url === '/pixel.svg') { res.setHeader('content-type', 'image/svg+xml'); return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="#ff6a2b"/></svg>'); }
     if (req.url === '/v1/models') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ data: [{ id: 'dot-demo', pricing: { prompt: '0.000001', completion: '0.000004' } }, { id: 'reflection/beam:free' }, { id: 'mystery-pro' }] })); }

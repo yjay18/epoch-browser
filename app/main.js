@@ -419,8 +419,8 @@ function layout(W) {
   const visibleH = autoHide && !shown ? 4 : W.barH, top = visibleH;
   const bottom = options.position === 'bottom', rail = options.verticalTabs ? 184 : 0;
   const right = W.dockOpen ? Math.min(DOCK_W, Math.floor((width - rail - (sidebar.state(W).enabled ? sidebar.STRIP : 0)) / 2)) : 0;
-  const { strip, panel } = sidebar.layout(W, { width, height, top, bottom, page, rail, right });
-  const left = rail + strip + panel;
+  const { strip } = sidebar.layout(W, { width, height, top, bottom, page, rail, right });
+  const left = rail + strip;
   // Vertical tabs live in a second trusted shell view so the content keeps its own pointer routing.
   if (options.verticalTabs && !W.tabRail) {
     W.tabRail = new WebContentsView({ webPreferences: { ...OFFSCREEN, preload: path.join(__dirname, 'preload-shell.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
@@ -565,7 +565,7 @@ function sendTo(W, name, channel, data) {
 function raiseShell(W) {
   if (!alive(W) || !W.shellView) return;
   if (W.ghostsOpen && W.ghostView) { W.win.contentView.addChildView(W.ghostView); ghost.raisePeek(W.tabs); }
-  if (W.panelDivider?.getVisible()) W.win.contentView.addChildView(W.panelDivider);
+  sidebar.raise(W);
   W.win.contentView.addChildView(W.shellView);
   const f = W.tabs && W.tabs.fullscreenId(); if (f != null) W.win.contentView.addChildView(W.tabs.viewOf(f)); // a page in full screen stays on top
 }
@@ -644,7 +644,7 @@ function handle(channel, fn, from = 'shell') {
       if (!X.tabs) continue;
       for (const f of froms) {
         // the bar, the vertical tab rail and the split divider (pass D1) are this window's trusted shell views
-        if (f === 'shell') { if ((e.sender === X.shellView.webContents || e.sender === X.tabRail?.webContents || e.sender === X.sidebarView?.webContents || e.sender === X.panelBar?.webContents || e.sender === X.panelDivider?.webContents || X.tabs.isSplitter(e.sender)) && e.senderFrame === e.sender.mainFrame) { via = 'shell'; break; } }
+        if (f === 'shell') { if ((e.sender === X.shellView.webContents || e.sender === X.tabRail?.webContents || e.sender === X.sidebarView?.webContents || e.sender === X.panelBar?.webContents || e.sender === X.panelDivider?.webContents || e.sender === X.performanceView?.webContents || e.sender === X.panelFrame?.webContents || X.tabs.isSplitter(e.sender)) && e.senderFrame === e.sender.mainFrame) { via = 'shell'; break; } }
         else if (X.tabs.isInternalSender(e, f)) { via = f; break; }
       }
       if (via) { W = X; break; }
@@ -978,7 +978,7 @@ function buildMenu() {
         { label: 'Close tab', accelerator: 'CmdOrCtrl+W', click: onActive((W, id) => W.tabs.close(id)) },
         { label: 'Open location', accelerator: 'CmdOrCtrl+L', click: on(W => focusShell(W, 'address')) },
         { label: 'Bookmark this page', accelerator: 'CmdOrCtrl+D', click: onActive((W, id) => bookmarks.of(W.profile).bookmarkActive(id)) },
-        { label: 'Reload page', accelerator: 'CmdOrCtrl+R', click: onActive((W, id) => W.tabs.reload(id)) } // not role:'reload', which reloads the shell
+        { label: 'Reload page', accelerator: 'CmdOrCtrl+R', click: onActive((W, id) => sidebar.focused(W) ? sidebar.action(W, 'reload') : W.tabs.reload(id)) } // not role:'reload', which reloads the shell
       ]
     },
     {
@@ -986,10 +986,10 @@ function buildMenu() {
       submenu: [
         { label: 'Find…', accelerator: 'CmdOrCtrl+F', click: on(W => focusShell(W, 'find')) },
         { type: 'separator' },
-        { label: 'Zoom in', accelerator: 'CmdOrCtrl+Plus', click: on((_W, P) => navExtras.zoom('in', P)) },
-        { label: 'Zoom in', accelerator: 'CmdOrCtrl+=', visible: false, acceleratorWorksWhenHidden: true, click: on((_W, P) => navExtras.zoom('in', P)) },
-        { label: 'Zoom out', accelerator: 'CmdOrCtrl+-', click: on((_W, P) => navExtras.zoom('out', P)) },
-        { label: 'Actual size', accelerator: 'CmdOrCtrl+0', click: on((_W, P) => navExtras.zoom('reset', P)) },
+        { label: 'Zoom in', accelerator: 'CmdOrCtrl+Plus', click: on((W, P) => sidebar.focused(W) ? sidebar.action(W, 'in') : navExtras.zoom('in', P)) },
+        { label: 'Zoom in', accelerator: 'CmdOrCtrl+=', visible: false, acceleratorWorksWhenHidden: true, click: on((W, P) => sidebar.focused(W) ? sidebar.action(W, 'in') : navExtras.zoom('in', P)) },
+        { label: 'Zoom out', accelerator: 'CmdOrCtrl+-', click: on((W, P) => sidebar.focused(W) ? sidebar.action(W, 'out') : navExtras.zoom('out', P)) },
+        { label: 'Actual size', accelerator: 'CmdOrCtrl+0', click: on((W, P) => sidebar.focused(W) ? sidebar.action(W, 'reset') : navExtras.zoom('reset', P)) },
         { type: 'separator' },
         // pass D1 (25.6): ⌘P is the one new shortcut (the standard macOS print)
         // through the bar's own /print and /pdf, so a refusal (the start page, a Dot page) shows there too
@@ -1204,8 +1204,16 @@ app.on('select-client-certificate', (e, _wc, _url, _list, callback) => { e.preve
 
 app.on('web-contents-created', (_e, wc) => {
   wc.on('will-attach-webview', ev => ev.preventDefault()); // no <webview> anywhere
+  wc.on('before-mouse-event', (_e, input) => {
+    if (input.type !== 'mouseDown') return;
+    const P = profiles.ofWebContents(wc);
+    const W = P && windowsOf(P).find(w => w.tabs.idOf(wc) != null || w.dock?.webContents === wc);
+    if (W) sidebar.close(W, true);
+  });
   wc.on('before-input-event', (e, i) => {
     const P=profiles.ofWebContents(wc);
+    const owner = P && windowsOf(P).find(w => [w.shellView, w.tabRail, w.sidebarView, w.panelBar, w.panelDivider, w.performanceView, w.dock, ...w.panels?.values() || []].some(v => v?.webContents === wc) || w.tabs.idOf(wc) != null);
+    if (owner) sidebar.input(owner, wc, e, i);
     const W = P && windowsOf(P).find(w => w.ghostsOpen && [w.shellView, w.tabRail, w.ghostView].some(v => v?.webContents === wc));
     if (W && i.type === 'keyDown' && i.key === 'Escape') { e.preventDefault(); setGhosts(W, false); return; }
     if (P && i.type==='keyDown' && i.key==='Escape' && pluginHost.transitions.has(P.id)) { e.preventDefault(); pluginHost.endTransition(P); }
