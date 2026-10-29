@@ -1336,6 +1336,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await wr.panelDivider.webContents.executeJavaScript(`document.getElementById('panelResize').focus(); true`);
       wr.panelDivider.webContents.sendInputEvent({ type: 'mouseMove', x: 3, y: 200 }); // the hover highlight, as the pointer finds the handle
       await sleep(SETTLE_MS); await shoot(p + '93a-panel-resize-handle');
+      wr.panelDivider.webContents.sendInputEvent({ type: 'mouseLeave', x: -1, y: -1 });
       if (!wr.dockOpen) await S(`dot.chat.open()`);
       const chatWC = wr.dock.webContents;
       await until('panel chat context', () => !chatWC.isLoading() && chatWC.executeJavaScript(`typeof previewContext === 'function'`));
