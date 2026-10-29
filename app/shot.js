@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, ten Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F scenes (138 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, ten Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F scenes and one first-answer wait (139 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -981,6 +981,11 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const tasksIn = () => D(`(S.tasks = ${JSON.stringify(takeover.list(profile))}, paintLive(), true)`);
     let V = null;
     try {
+      await stage('', 'Waiting for Anthropic');
+      await D(`S.chatId = 'shot'; true`);
+      dwc.send('chat:update', { kind: 'wait', chatId: 'shot', messageId: 'r6', text: 'Waiting for Anthropic…' });
+      await until('first-answer wait with Stop', () => D(`document.querySelector('.msg.ai .wait')?.textContent === 'Waiting for Anthropic…' && !document.getElementById('stop').hidden`));
+      await sleep(SETTLE_MS); await shoot(p + '71a-chat-wait', [dockView()]);
       await stage('Looking through a few lists of documentaries.', 'Reading 127.0.0.1');
       await until('the live step', () => D(`document.querySelector('.msg.ai .steps')?.textContent === 'Reading 127.0.0.1'`));
       await until('the working line', () => visible('#working'));

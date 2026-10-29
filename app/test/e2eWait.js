@@ -1,5 +1,5 @@
 // The chat's first wait vs mid-reply silence, and view_page, against a local fake model (scaled-down clocks); run by
-// e2e.js, never a live provider. ARCHITECTURE.md 58.
+// e2e.js, never a live provider. ARCHITECTURE.md 62.
 'use strict';
 const http = require('node:http');
 module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
@@ -19,7 +19,9 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
       requests.push(JSON.parse(raw));
       const next = replies.shift() || { text: 'Done.' };
       const line = d => 'data: ' + JSON.stringify(d) + '\n\n';
+      if (next.hang) return; // a pooled connection that accepts the request but never sends headers
       await new Promise(r => setTimeout(r, next.headersAfter || 0)); // nothing at all, not even headers, until then
+      if (res.destroyed) return;
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       if (next.tool) return res.end(line({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'w' + requests.length, function: { name: next.tool, arguments: JSON.stringify(next.input || {}) } }] }, finish_reason: 'tool_calls' }] }) + 'data: [DONE]\n\n');
       res.write(line({ choices: [{ delta: { content: next.text } }] }));
@@ -29,7 +31,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
-  const was = chatStore._setWaits({ FIRST_MS: 4000, IDLE_MS: 700, ATTEMPT_MS: 3000, WAIT_NOTE_MS: 200 });
+  const was = chatStore._setWaits({ FIRST_MS: 6000, IDLE_MS: 700, ATTEMPT_MS: 3000, WAIT_NOTE_MS: 200 });
   try {
     settings.set('ai', { provider: 'openai-compatible', model: 'gpt-4o', baseUrl: base + '/v1', mode: 'paid' }); // a model that takes pictures
     settings.set('chat.readPages', true);
@@ -50,19 +52,39 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     if (!wr.dockOpen) await S('dot.chat.open()');
     const D = js => wr.dock.webContents.executeJavaScript(js, true);
     await until(() => !wr.dock.webContents.isLoading() && D(`typeof send === 'function'`));
-    const notes = [];
-    const say = async text => {
+    const notes = []; let stopAvailable = false;
+    const say = async (text, stopWhenWaiting = false) => {
       await D(`(() => { newChat(); S.provider = 'custom'; S.model = 'gpt-4o'; const t = document.getElementById('input'); t.value = ${JSON.stringify(text)}; send(); return true; })()`);
       await until(() => D('S.busy || !!S.live'), 4000, 20);
-      while (await D('S.busy || !!S.live')) { notes.push(await D(`[...document.querySelectorAll('.msg.ai .wait')].map(n => n.textContent).join('')`)); await new Promise(r => setTimeout(r, 100)); }
+      await until(async () => {
+        const note = await D(`[...document.querySelectorAll('.msg.ai .wait')].map(n => n.textContent).join('')`); notes.push(note);
+        if (/^Waiting for /.test(note)) {
+          stopAvailable ||= await D(`!document.getElementById('stop').hidden && !document.getElementById('stop').disabled`);
+          if (stopWhenWaiting) { await D(`document.getElementById('stop').click(); true`); stopWhenWaiting = false; }
+        }
+        return !await D('S.busy || !!S.live');
+      }, 12000, 50);
       const id = await D('S.chatId'); if (id) chats.push(id);
-      return D(`(() => { const m = [...document.querySelectorAll('.msg.ai')].at(-1); return { text: m?.querySelector('.md')?.textContent || '', note: m?.querySelector('.note')?.textContent || '', reads: [...(m?.querySelectorAll('.page-read') || [])].map(n => n.textContent) }; })()`);
+      return D(`(() => { const m = [...document.querySelectorAll('.msg.ai')].at(-1); return { text: m?.querySelector('.md')?.textContent || '', note: m?.querySelector('.note')?.textContent || '', stopped: S.messages.at(-1)?.stopped === true, reads: [...(m?.querySelectorAll('.page-read') || [])].map(n => n.textContent) }; })()`);
     };
 
     replies.push({ headersAfter: 1800, text: 'Late but fine.' });
     let r = await say('Hello?');
-    check('wait: a first byte after 1.8 s (inside the 4 s first wait, past the 0.7 s silence) still answers', r.text === 'Late but fine.' && !r.note, r);
+    check('wait: a first byte after 1.8 s (inside the 6 s first wait, past the 0.7 s silence) still answers', r.text === 'Late but fine.' && !r.note, r);
     check('wait: "Waiting for …" shows until the first output', notes.some(n => /^Waiting for 127\.0\.0\.1/.test(n)), [...new Set(notes)]);
+
+    check('wait: Stop stays available while the provider is silent', stopAvailable);
+    replies.push({ hang: true });
+    r = await say('Wait for this answer', true);
+    check('wait: Stop ends a pending first answer', r.stopped && !r.text, r);
+    const transport = require('../http'), realFresh = transport.fresh; let freshened = 0;
+    transport.fresh = async () => { freshened++; await realFresh(); };
+    try {
+      const before = requests.length;
+      replies.push({ hang: true }, { text: 'Fresh connection.' });
+      r = await say('Try another connection');
+      check('wait: a silent header attempt is retried once on a fresh connection', r.text === 'Fresh connection.' && requests.length === before + 2 && freshened === 1, { r, freshened });
+    } finally { transport.fresh = realFresh; }
 
     replies.push({ text: 'Starting', silence: 1500 });
     r = await say('Tell me more');
@@ -95,8 +117,9 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     await open('/secret');
     const k = requests.length;
     replies.push({ tool: 'view_page' }, { text: 'Refused.' });
-    await say('Show me this page');
+    await say('What does this page look like?');
     const refused = JSON.stringify(requests[k + 1]?.messages || []);
+    check('view_page: pictures do not persist in the saved chat', store._chats().filter(c => chats.includes(c.id)).every(c => !JSON.stringify(c.messages).includes('"type":"image"') && !JSON.stringify(c.messages).includes('data:image/jpeg')));
     check('view_page: a password page is refused like read_page, no picture', /password field/.test(refused) && !/data:image/.test(refused), refused.slice(-300));
   } finally {
     chatStore._setWaits(was);

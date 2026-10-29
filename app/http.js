@@ -34,7 +34,7 @@ function manual(net, ses, input, init) {
 
 let installed = null;
 /** Drop every pooled connection, so the next request opens a fresh one (a retry after a silent, dead socket). */
-const fresh = async () => { try { await installed?.closeAllConnections?.(); } catch { /* the retry still goes out */ } };
+const fresh = async () => { if (installed) await installed.closeAllConnections(); };
 
 /** Replace globalThis.fetch in the main process. @returns {{ ses, nodeFetch }} */
 function install(electron = require('electron')) {
@@ -58,14 +58,16 @@ if (require.main === module) {
   assert.deepEqual(headerPairs(new Headers({ x: 'y' })), [['x', 'y']]);
   assert.deepEqual(headerPairs(null), []);
   // install() swaps in a session fetch that never sends cookies, and routes manual redirects through net.request
+  let closed = 0;
   const calls = [], realFetch = globalThis.fetch;
-  const fake = { session: { fromPartition: p => ({ p, fetch: (u, o) => (calls.push([p, u, o]), Promise.resolve('net')) }) }, net: {} };
+  const fake = { session: { fromPartition: p => ({ p, closeAllConnections: async () => { closed++; }, fetch: (u, o) => (calls.push([p, u, o]), Promise.resolve('net')) }) }, net: {} };
   const { nodeFetch } = install(fake);
   assert.equal(nodeFetch, realFetch);
   globalThis.fetch('https://api.example/', { method: 'POST', redirect: 'error' }).then(r => {
     assert.equal(r, 'net'); assert.equal(calls[0][0], 'dot-http'); assert.equal(calls[0][2].credentials, 'omit'); assert.equal(calls[0][2].redirect, 'error');
     return globalThis.fetch('data:text/plain,hi').then(r => r.text()).then(t => { assert.equal(t, 'hi', 'data: URLs stay on Node'); assert.equal(calls.length, 1); });
-  }).then(() => {
+  }).then(async () => {
+    await fresh(); assert.equal(closed, 1, 'fresh awaits the installed session closing all pooled connections');
     globalThis.fetch = realFetch;
     console.log('http.js self-check ok · session fetch, no cookies, manual redirects via net.request, data: stays local');
   });

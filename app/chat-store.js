@@ -29,8 +29,8 @@ const OTHER_LIMIT = 8000;        // each @tab, like the agent's @ mentions
 const MAX_REFS = 5;              // @page + 4 tabs
 const HISTORY_CHARS = 120000;    // older turns are left out of the request past this
 const MAX_TOKENS = 8192;         // Anthropic needs max_tokens
-// Measured with real keys (ARCHITECTURE 58): Anthropic sends headers and message_start in 1-2 s, then nothing at all
-// (not even a ping) until adaptive thinking ends, 12 s for a long Sonnet answer. So the first wait runs until the model's
+// Measured with real keys (ARCHITECTURE 62): Anthropic sends headers and message_start in 1-2 s, then nothing at all
+// (not even a ping) until adaptive thinking ends, which can exceed 60 s with Lab on. So the first wait runs until the model's
 // first output, and silence is only counted after that.
 let FIRST_MS = 150000;           // headers through the model's first output
 let IDLE_MS = 60000;             // silence between events once output has started (every event counts, pings too)
@@ -200,11 +200,11 @@ async function httpError(res, sel, key) {
   return fail('api', `API error ${res.status}${detail ? ': ' + detail : ''}`);
 }
 
-// Dashboard pictures are current-turn evidence; keep text reports in history without retaining screenshots.
+// Dashboard and page pictures are current-turn evidence; keep text reports in history without retaining screenshots.
 const textWire = messages => messages.map(m=>({...m,content:Array.isArray(m.content)?m.content.filter(b=>b.type!=='image').map(b=>b.type==='tool_result'&&Array.isArray(b.content)?{...b,content:b.content.filter(x=>x.type!=='image')}:b):m.content}));
 function latestDashboardPicture(messages){
- let latest;for(const m of messages)for(const b of Array.isArray(m.content)?m.content:[])if(b.type==='tool_result'&&Array.isArray(b.content)&&b.content.some(x=>x.type==='image'))latest=b;
- return messages.map(m=>({...m,content:Array.isArray(m.content)?m.content.map(b=>b!==latest&&b.type==='tool_result'&&Array.isArray(b.content)?{...b,content:b.content.map(x=>x.type==='image'?{type:'text',text:'Earlier dashboard picture omitted'}:x)}:b):m.content}));
+ let latest;for(const m of messages)for(const b of Array.isArray(m.content)?m.content:[])if(b.type==='image'||b.type==='tool_result'&&Array.isArray(b.content)&&b.content.some(x=>x.type==='image'))latest=b;
+ return messages.map(m=>({...m,content:Array.isArray(m.content)?m.content.map(b=>b.type==='image'&&b!==latest?{type:'text',text:'Earlier picture omitted'}:b!==latest&&b.type==='tool_result'&&Array.isArray(b.content)?{...b,content:b.content.map(x=>x.type==='image'?{type:'text',text:'Earlier picture omitted'}:x)}:b):m.content}));
 }
 const wireTokens = messages => estTokens(JSON.stringify(textWire(messages))) + messages.reduce((n,m)=>n+(Array.isArray(m.content)?m.content.reduce((n,b)=>n+(b.type==='tool_result'&&Array.isArray(b.content)?b.content.filter(x=>x.type==='image').length:0),0):0),0)*1600;
 // Pictures stay image blocks, never base64 inside JSON. Recheck capability at the wire boundary.
@@ -273,13 +273,13 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
         const redirected = /redirect/i.test(String(e && ((e.cause && e.cause.message) || e.message)));
         if (!redirected && !netRetried && t0 + FIRST_MS - Date.now() > NET_RETRY_MS) { // no answer at all: once more
           netRetried = true;
-          if (attempt.signal.aborted) await require('./http').fresh();
+          await require('./http').fresh();
           await new Promise(r => setTimeout(r, NET_RETRY_MS));
           if (signal.aborted) throw fail('stopped', 'stopped');
           continue;
         }
-        if (attempt.signal.aborted) throw fail('timeout', nothingRan);
-        throw fail('api', redirected ? 'the API answered with a redirect; not followed' : `could not reach ${sel.e.host}${require('./agent').networkCode(e, key)} · the request did not get through, nothing ran`);
+        if (attempt.signal.aborted) throw fail('timeout', `${sel.label} did not respond after two attempts · no reply arrived, so Dot cannot tell whether the request reached it · nothing ran`);
+        throw fail('api', redirected ? 'the API answered with a redirect; not followed' : `could not reach ${sel.e.host}${require('./agent').networkCode(e, key)} · no reply arrived, so Dot cannot tell whether the request reached it · nothing ran`);
       } finally { clearTimeout(cut); }
       reached = true;
       if (!res.ok && !anth && !echo && res.status === 400 && /reasoning_content/.test(await res.clone().text().catch(() => ''))) {
@@ -309,7 +309,9 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
           let j;
           try { j = JSON.parse(data); } catch { continue; }
           let text = '';
-          if (!output && (anth ? j.type === 'content_block_delta' || j.type === 'message_delta' : Array.isArray(j.choices) && j.choices.length)) { started(); poke(); }
+          const delta = j.choices?.[0]?.delta;
+          if (!output && (anth ? j.type === 'content_block_delta' || j.type === 'message_delta' || j.type === 'content_block_start' && j.content_block?.type === 'tool_use'
+            : delta?.content || delta?.reasoning_content || delta?.reasoning || delta?.tool_calls?.length || j.choices?.[0]?.finish_reason)) { started(); poke(); }
           if (anth) {
             if (j.type === 'content_block_start' && j.content_block?.type === 'tool_use') { const t = { id:j.content_block.id||hex(8), name: j.content_block.name, args: j.content_block.input && Object.keys(j.content_block.input).length ? JSON.stringify(j.content_block.input) : '' }; toolCalls.set(j.index, t); out.tools.push(t); }
             if (j.type === 'content_block_delta' && j.delta?.type === 'input_json_delta') { const t = toolCalls.get(j.index); if (t && t.args.length < 1048576) t.args += String(j.delta.partial_json || '').slice(0,1048576-t.args.length); }
@@ -349,6 +351,10 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
       throw fail('api', 'the stream broke off');
     }
     return out;
+  } catch (e) {
+    if (signal.aborted) throw fail('stopped', 'stopped');
+    if (idle.signal.aborted) throw reached ? quiet() : fail('timeout', nothingRan);
+    throw e;
   } finally { clearTimeout(timer); clearTimeout(note); if (!output) onWait(''); }
 }
 
@@ -1498,11 +1504,18 @@ if (require.main === module) {
           let tries = 0;
           globalThis.fetch = async () => { tries++; throw new Error('private-key', { cause: { code, message: 'private-key' } }); };
           await assert.rejects(stream({ sel: { id: 'anthropic', route: 'anthropic', model: 'claude-haiku-5-5', e: { host: 'api.anthropic.com', messages: 'https://api.anthropic.com/v1/messages' } }, key: 'private-key', messages: [], signal: new AbortController().signal }),
-            e => e.message === 'could not reach api.anthropic.com' + (code.startsWith('E') ? ` (${code})` : '') + ' · the request did not get through, nothing ran');
+            e => e.message === 'could not reach api.anthropic.com' + (code.startsWith('E') ? ` (${code})` : '') + ' · no reply arrived, so Dot cannot tell whether the request reached it · nothing ran');
           assert.equal(tries, 2, 'a request with no answer is tried once more');
         }
         // The first wait (headers through first output) is separate from silence between events. Scaled-down clocks.
         const saved = { FIRST_MS, IDLE_MS, ATTEMPT_MS, WAIT_NOTE_MS };
+        const { mock } = require('node:test');
+        mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+        const drive = async p => {
+          let done = false; p.finally(() => { done = true; }).catch(() => {});
+          for (let i = 0; !done && i < 2000; i++) { mock.timers.tick(1); for (let n = 0; n < 20; n++) await Promise.resolve(); }
+          assert.ok(done, 'the fake-clock request settles within its bound'); return p;
+        };
         FIRST_MS = 600; IDLE_MS = 200; ATTEMPT_MS = 250; WAIT_NOTE_MS = 50;
         const sel = { id: 'anthropic', label: 'Anthropic', route: 'anthropic', model: 'claude-haiku-5-5', e: { host: 'api.anthropic.com', messages: 'https://api.anthropic.com/v1/messages' } };
         const ev = (type, extra = {}) => `event: ${type}\ndata: ${JSON.stringify({ type, ...extra })}\n\n`;
@@ -1515,32 +1528,42 @@ if (require.main === module) {
         const text = t => ev('content_block_delta', { index: 1, delta: { type: 'text_delta', text: t } }), stop = ev('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 3 } }) + ev('message_stop');
         // a first byte late (headers after 200 ms, thinking silence after message_start for 300 ms > IDLE_MS) still succeeds, showing the wait note
         globalThis.fetch = async (_u, init) => { await new Promise(r => setTimeout(r, 200)); if (init.signal.aborted) throw init.signal.reason; return sseOf([[0, start + think], [300, ev('content_block_delta', { index: 0, delta: { type: 'thinking_delta', thinking: '' } })], [0, text('Arial Black') + stop]]); };
-        let r = run(); assert.equal((await r.p).stop, 'end_turn'); assert.deepEqual(r.texts, ['Arial Black']);
+        let r = run(); assert.equal((await drive(r.p)).stop, 'end_turn'); assert.deepEqual(r.texts, ['Arial Black']);
         assert.equal(r.waits[0], 'Waiting for Anthropic…', 'the wait shows'); assert.equal(r.waits.at(-1), '', 'and clears at the first output');
-        // pings, thinking and signature deltas count as activity: 3 × 150 ms gaps (each < IDLE_MS, together > it) pass
-        globalThis.fetch = async () => sseOf([[0, start + text('a')], [150, ev('ping')], [150, ev('content_block_delta', { index: 0, delta: { type: 'thinking_delta', thinking: 'x' } })], [150, ev('content_block_delta', { index: 0, delta: { type: 'signature_delta', signature: 'y' } })], [0, text('b') + stop]]);
-        r = run(); assert.equal((await r.p).stop, 'end_turn'); assert.deepEqual(r.texts, ['a', 'b']);
+        // Any bytes count as activity, even an incomplete SSE comment; together these gaps also pass FIRST_MS.
+        globalThis.fetch = async () => sseOf([[0, start + text('a')], [150, ev('ping')], [150, ev('content_block_delta', { index: 0, delta: { type: 'thinking_delta', thinking: 'x' } })], [150, ev('content_block_delta', { index: 0, delta: { type: 'signature_delta', signature: 'y' } })], [150, ': still here\n'], [0, text('b') + stop]]);
+        r = run(); assert.equal((await drive(r.p)).stop, 'end_turn'); assert.deepEqual(r.texts, ['a', 'b']);
         // silence after output began: cut after IDLE_MS with the truthful mid-reply message
         globalThis.fetch = async (_u, init) => sseOf([[0, start + text('so far')], [400, text('late')]], init.signal);
-        r = run(); await assert.rejects(r.p, e => e.code === 'timeout' && /went quiet for 0\.2 s mid-reply · the request reached it; the reply so far is kept and nothing from this step ran/.test(e.message));
+        r = run(); await assert.rejects(drive(r.p), e => e.code === 'timeout' && /went quiet for 0\.2 s mid-reply · the request reached it; the reply so far is kept and nothing from this step ran/.test(e.message));
         assert.deepEqual(r.texts, ['so far']);
         // headers but no output within the first wait
         globalThis.fetch = async (_u, init) => sseOf([[0, start + think], [800, text('late')]], init.signal);
-        await assert.rejects(run().p, e => e.code === 'timeout' && /received the request but sent no answer within 0\.6 s · nothing ran/.test(e.message));
+        await assert.rejects(drive(run().p), e => e.code === 'timeout' && /received the request but sent no answer within 0\.6 s · nothing ran/.test(e.message));
+        // Pings before any output cannot keep the first wait alive forever.
+        globalThis.fetch = async (_u, init) => sseOf([[0, start], [150, ev('ping')], [150, ev('ping')], [150, ev('ping')], [150, ev('ping')], [150, text('late')]], init.signal);
+        await assert.rejects(drive(run().p), e => e.code === 'timeout' && /received the request but sent no answer/.test(e.message));
         // no headers: the attempt is abandoned at ATTEMPT_MS, the pooled connections dropped, and the retry gets the rest of the window
         let tries = 0, freshened = 0; const http = require('./http'), realFresh = http.fresh; http.fresh = async () => { freshened++; };
         try {
           globalThis.fetch = async (_u, init) => (++tries === 1 ? hang(init) : sseOf([[0, start + text('ok') + stop]]));
-          r = run(); assert.equal((await r.p).stop, 'end_turn'); assert.equal(tries, 2); assert.equal(freshened, 1, 'the retry goes out on a fresh connection');
+          r = run(); assert.equal((await drive(r.p)).stop, 'end_turn'); assert.equal(tries, 2); assert.equal(freshened, 1, 'the retry goes out on a fresh connection');
           tries = 0; globalThis.fetch = async (_u, init) => { tries++; return hang(init); };
           const t = Date.now();
-          await assert.rejects(run().p, e => e.code === 'timeout' && /did not respond within 0\.6 s · no reply arrived, so Dot cannot tell whether the request reached it · nothing ran/.test(e.message));
+          await assert.rejects(drive(run().p), e => e.code === 'timeout' && /did not respond after two attempts · no reply arrived, so Dot cannot tell whether the request reached it · nothing ran/.test(e.message));
           assert.equal(tries, 2); assert.ok(Date.now() - t < 900, 'the whole wait is bounded by FIRST_MS');
+          ATTEMPT_MS = 1000; tries = 0;
+          await assert.rejects(drive(run().p), e => e.code === 'timeout' && /did not respond within 0\.6 s/.test(e.message));
+          assert.equal(tries, 1, 'the first-response deadline also bounds a pending header attempt');
+          // A role-only OpenAI event is not output; neither it nor pings extend the first wait.
+          globalThis.fetch = async (_u, init) => sseOf([[0, 'data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n'], [300, 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\n']], init.signal);
+          const openai = run({ sel: { ...sel, route: 'openai', e: { chat: 'https://example.test/v1/chat/completions' } } });
+          await drive(openai.p); assert.deepEqual(openai.texts, ['ok']);
           // Stop works while waiting
           const ac = new AbortController(); globalThis.fetch = async (_u, init) => hang(init);
           const p = stream({ sel, key: 'k', system: 's', messages: [], signal: ac.signal, onText: () => {} }); setTimeout(() => ac.abort(), 30);
-          await assert.rejects(p, e => e.code === 'stopped');
-        } finally { http.fresh = realFresh; ({ FIRST_MS, IDLE_MS, ATTEMPT_MS, WAIT_NOTE_MS } = saved); }
+          await assert.rejects(drive(p), e => e.code === 'stopped');
+        } finally { http.fresh = realFresh; mock.timers.reset(); ({ FIRST_MS, IDLE_MS, ATTEMPT_MS, WAIT_NOTE_MS } = saved); }
       } finally { globalThis.fetch = realFetch; }
       // paid: Anthropic streaming with @page context; tokens + cost from the provider's own usage numbers
       const r1 = await handlers['chat:send']({ provider: 'anthropic', model: 'claude-haiku-5-5', text: '@page what is this?', nonce: 'n1' });
@@ -1876,7 +1899,7 @@ if (require.main === module) {
             await C.send({ provider, model, text: 'Which font is this?' });
             assert.equal(captures, before, 'the switch refuses view_page too'); assert.ok(JSON.stringify(reqs.at(-1).body).includes('Page reading is off'));
             settings.set('chat.readPages', true);
-            assert.equal(pageExecs - execs0, 2, 'each view runs read_page\'s guard first'); pageExecs = execs0; // the later read counts stay as they were
+            assert.equal(pageExecs - execs0, 4, 'each view runs read_page\'s guard before and after capture'); pageExecs = execs0; // the later read counts stay as they were
           } finally { require('./skills').session = skillFactory; }
         }
         assert.ok(!JSON.stringify(reqs.at(-1).body).includes('tangerine'), 'automatic text is not replayed next turn');

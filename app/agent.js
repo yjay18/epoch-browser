@@ -97,7 +97,7 @@ async function post(url, headers, body, { signal, who, key }) {
       if (res.ok) return (await res.json()) || {};
     } catch (e) {
       if (signal && signal.aborted) throw stopped();
-      if (e && e.name === 'TimeoutError') throw fail('timeout', res ? `${who} started answering but did not finish within ${API_TIMEOUT_MS / 1000} s · nothing from this step ran`
+      if (timeout.aborted) throw fail('timeout', res ? `${who} started answering but did not finish within ${API_TIMEOUT_MS / 1000} s · nothing from this step ran`
         : `${who} did not respond within ${API_TIMEOUT_MS / 1000} s · no reply arrived, so Dot cannot tell whether the request reached it · nothing ran`);
       if (!res && /redirect/i.test(String(e && e.cause && e.cause.message))) throw fail('api', 'the API answered with a redirect; not followed');
       if (!res && attempt === 0) { // no answer at all (a VPN or Wi-Fi blip, net::ERR_TIMED_OUT): one more try
@@ -105,7 +105,7 @@ async function post(url, headers, body, { signal, who, key }) {
         if (signal && signal.aborted) throw stopped();
         continue;
       }
-      throw fail('api', res ? 'unreadable response from the API' : `could not reach ${new URL(url).host}${networkCode(e, key)} · the request did not get through, nothing ran`);
+      throw fail('api', res ? 'unreadable response from the API' : `could not reach ${new URL(url).host}${networkCode(e, key)} · no reply arrived, so Dot cannot tell whether the request reached it · nothing ran`);
     }
     if (attempt === 0 && (res.status === 429 || res.status >= 500)) {
       const h = res.headers.get('retry-after');
@@ -1900,7 +1900,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     NET_RETRY_MS = 0;
     globalThis.fetch = async () => { tries++; throw new Error('private ' + KEY, { cause: { code: 'ETIMEDOUT' } }); };
     process.env.ANTHROPIC_API_KEY = KEY;
-    assert.equal((await ask({ question: 'hi', page, log })).message, 'could not reach api.anthropic.com (ETIMEDOUT) · the request did not get through, nothing ran');
+    assert.equal((await ask({ question: 'hi', page, log })).message, 'could not reach api.anthropic.com (ETIMEDOUT) · no reply arrived, so Dot cannot tell whether the request reached it · nothing ran');
     assert.equal(tries, 2, 'a request with no answer is tried once more');
     tries = 0;
     globalThis.fetch = async () => { if (++tries === 1) throw new Error('net::ERR_TIMED_OUT'); return new Response(JSON.stringify({ content: [{ type: 'text', text: 'Hello' }], stop_reason: 'end_turn' }), { status: 200 }); };
@@ -1908,9 +1908,9 @@ if (require.main === module && process.argv.includes('--selftest')) {
     { // 150 s per attempt (scaled here), with a message that says what is known: no reply means it may not have arrived
       const was = API_TIMEOUT_MS, keep = setInterval(() => {}, 1000); API_TIMEOUT_MS = 60; // AbortSignal.timeout does not hold the process open
       try {
-        globalThis.fetch = (_u, init) => new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(init.signal.reason), { once: true }));
+        globalThis.fetch = (_u, init) => new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(new DOMException('The operation was aborted', 'AbortError')), { once: true }));
         assert.equal((await ask({ question: 'hi', page, log })).message, 'Claude did not respond within 0.06 s · no reply arrived, so Dot cannot tell whether the request reached it · nothing ran');
-        globalThis.fetch = async (_u, init) => new Response(new ReadableStream({ start(c) { init.signal.addEventListener('abort', () => c.error(init.signal.reason), { once: true }); } }), { status: 200 });
+        globalThis.fetch = async (_u, init) => new Response(new ReadableStream({ start(c) { init.signal.addEventListener('abort', () => c.error(new DOMException('The operation was aborted', 'AbortError')), { once: true }); } }), { status: 200 });
         assert.equal((await ask({ question: 'hi', page, log })).message, 'Claude started answering but did not finish within 0.06 s · nothing from this step ran');
       } finally { API_TIMEOUT_MS = was; clearInterval(keep); }
     }

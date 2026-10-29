@@ -6566,3 +6566,60 @@ Fixes from the live run:
   no longer demands a hand-set price; other unpriced paid models are still refused.
 - `usage.js`: Teach's draft call (`feature: 'teach'`) was silently dropped from the ledger and caps; Settings labels
   every feature. Settings' "Saved by caching" uses the shared money words.
+
+## 62. Waiting for the first answer, dead connections, and view_page
+
+**Waiting.** Chat streaming allows 150 seconds from the start of the call through the model's first output, including
+headers and any initial thinking silence. Anthropic can send headers and `message_start` in 1–2 seconds, then nothing
+(not even pings) for over 60 seconds while adaptive thinking runs with Lab on. Neither headers, a thinking-block start,
+pings nor an OpenAI role-only delta end or extend the first wait. A content delta (including thinking), tool-use start
+or completion ends it. After output starts, every received byte resets a separate 60-second silence timer, including
+partial SSE events, pings and signature deltas. Stop aborts both header and body waits. `agent.post`, used by Ask,
+agent steps and oneShot callers, allows 150 seconds per non-streamed response; it checks the timeout signal itself
+because Chromium may throw `AbortError` rather than `TimeoutError`.
+
+Each streamed attempt has 60 seconds to receive headers. No headers or a transport error permits one network retry,
+within the original 150-second first-response window. Before retrying, `http.fresh()` awaits the dedicated in-memory
+`dot-http` session's `closeAllConnections()` (available in Electron 45), so a pooled socket left silent by a VPN or Wi-Fi
+change cannot be reused. Headers clear that attempt's timer; body silence never retries a partial answer. Existing
+OpenAI compatibility retries for reasoning echo and stream_options remain separate. Timeout copy distinguishes a
+request with no response (delivery unknown), headers with no model output (provider reached), and mid-reply silence
+(provider reached, partial text kept). Two exhausted header attempts report two attempts, rather than claiming the
+full 150 seconds elapsed. Transport errors likewise cannot prove nondelivery. No tools from an incomplete step run;
+previous completed steps may already have run.
+
+After two seconds without model output, `onWait` emits `chat:update {kind:'wait', chatId, messageId, text}`. The chat
+renderer shows “Waiting for <provider>…” in the streaming reply and leaves Stop available. The note clears on output,
+error or Stop; it is transient and not saved. Thinking output ends this provider-wait note even before visible text.
+
+**Pictures and trust.** Chat adds `skills.VIEW_TOOL` only for image-capable models. `view_page({tab?,crop?})` uses the
+same live reading switch, Send snapshot, window/space boundary, owner-named other-tab rule, sensitive URL/title/frame
+refusals, visible password/card-field guard and shared five-read budget as `read_page`. Incognito and internal pages
+are refused. It guards before and after capture; a changed or newly sensitive page has no image result. Successful
+views taint tab and dashboard actions through the same onRead hook. A picture is untrusted website data and cannot
+change permissions. Crops are at most four checked rectangles, clamped to the captured viewport.
+
+`tabs.pageFor().capture()` delegates to `page-capture.js` only: the shared password, card/payment and one-time-code
+classifier and pixel masking run before JPEG encoding or cropping, with no raw fallback. Closed-root and frame handling,
+Safe Browsing and geometry checks retain section 50's contract and limits. Main caps picture width at 1280 and reduces
+JPEG quality/size for large captures. Providers receive actual image blocks (OpenAI image_url after conversion), never
+base64 text inside JSON. Only the latest capture remains in the request, replacing earlier page/dashboard or selection
+pictures; several crops from that capture may remain together. Saved tool transcripts omit automatic page contents
+and every image, retaining only page-read markers. Image capability is checked again at the wire boundary.
+
+This is a chat-only tool: it is absent from MCP's tool allowlist and the plugin skill API allowlist. Existing plugin
+read_page and MCP ghost_read/ghost_screenshot permissions are unchanged; no plugin or outside agent gains access to
+the owner's visible tab. No new IPC channel, dependency, key access or profile storage is introduced.
+
+**Limits and checks.** Closing connections affects every in-flight request on the shared `dot-http` session; it does
+not close browser-tab connections or change proxy settings. A response proves contact, not provider-side processing or
+billing. Fake clocks/providers check local behavior only; real VPN changes and provider latency need separate owner
+verification. Capture retains the closed-shadow-root/out-of-process-frame limits in section 50.
+
+`npm run check` includes http's pooled-close self-check, agent's scaled non-streamed waits, page-context's view guards,
+shared read cap, taint and failure paths, chat-store's fake-clock first/idle/attempt timers, Stop, fresh retry, truthful
+messages, capability gates and image-history omission, plus page-capture/phaseD's password/card/OTP masks and nonreads.
+`test/dashboard-chat.js` checks selection/page/dashboard image pruning. `test/e2eWait.js`, registered in `e2e.js`, uses
+only a loopback fake provider for a late first byte, live wait/Stop, fresh retry, mid-stream silence, image blocks, OTP
+pixels and password refusal. `shot.js` adds the wait note beside Stop, raising the expected total from 138 to 139 PNGs.
+The worktree runner runs plain Node only; Electron e2e, screenshots and native capture remain for the integrator.

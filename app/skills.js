@@ -41,7 +41,7 @@ const TOOLS = Object.freeze([
     })
   }
 ]);
-// Chat adds this read-only tool only while its page-reading switch is on.
+// Chat always offers this schema; page-context enforces the live page-reading switch.
 const PAGE_TOOL = Object.freeze({ name: 'read_page', description: 'Read the current page. For another tab named by the owner this turn, use its number; an unknown number returns the available tabs. This tool may be unavailable when page reading is off or no web page is open. It reads page contents only: to list, open, group or close tabs use the browsing skill (list_tabs).',
   input_schema: { type: 'object', properties: { tab: { type: 'integer', minimum: 1 } }, additionalProperties: false } });
 // Chat adds this only for a model that accepts pictures.
