@@ -78,7 +78,7 @@
         "zip",
         "dir"
       ],
-      "hardenedRuntime": true,
+      "hardenedRuntime": false,
       "category": "public.app-category.productivity",
       "icon": "build/icon.icns",
       "extendInfo": {
@@ -86,7 +86,7 @@
         "NSMicrophoneUsageDescription": "A website you allow in Dot can use your microphone.",
         "NSLocationWhenInUseUsageDescription": "A website you allow in Dot can use your location."
       },
-      "notarize": true,
+      "notarize": false,
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist"
     },

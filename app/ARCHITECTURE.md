@@ -6345,7 +6345,7 @@ success for manual recovery. The owner needs write access to the install folder.
 semver only, and staged downloads are redownloaded after app restart; beta channels and privileged installers are absent.
 
 `mac.notarize: true` uses electron-builder **26.15.3**'s existing environment/keychain-profile support and skips when
-credentials are absent. Hardened runtime and Electron entitlements are configured, including camera, microphone and location (hardened runtime denies them silently otherwise); castLabs after-pack/fuses are retained and EVS `verify-pkg` still reports a valid VMP signature after Developer ID signing.
+credentials are absent. **Hardened runtime is OFF (2026-10-29), so notarization is off too:** with it on, every main-process `fetch` (all AI providers) timed out (ETIMEDOUT) on a Mac running a VPN network extension, while the same build without it connected. `--smoke --net-probe` on a packaged build prints the result. Before turning it back on, move main-process HTTP to Electron's `net.fetch` or find the filter interaction, and re-run the probe. The entitlements below stay ready. Hardened runtime and Electron entitlements are configured, including camera, microphone and location (hardened runtime denies them silently otherwise); castLabs after-pack/fuses are retained and EVS `verify-pkg` still reports a valid VMP signature after Developer ID signing.
 `build/RELEASING.md` documents the exact one-time owner `notarytool store-credentials` command and environment options.
 Dot never runs login, reads credential files, creates credentials, spends credits or uploads a release automatically.
 `bin/release.js` is owner-run only: build → fuses/VMP → Apple sign → notarize/staple → verify → SHA-512 manifest → gh

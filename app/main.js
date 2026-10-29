@@ -1078,6 +1078,10 @@ function reportMigration(W, mig) {
 app.whenReady().then(async () => {
   if ((SMOKE || SHOT) && app.dock) { try { app.dock.hide(); } catch {} } // test runs never show a Dock icon or take focus
   if (!SOLE) return;
+  if (SMOKE && process.argv.includes('--net-probe')) { // diagnose a packaged build's main-process networking: no key is sent
+    const r = await fetch('https://api.anthropic.com/v1/models').then(x => ({ ok: true, status: x.status }), e => ({ ok: false, error: String(e && e.message), cause: String(e && e.cause && (e.cause.code || e.cause.message)) }));
+    process.stdout.write(JSON.stringify(r) + '\n'); return app.exit(0);
+  }
   if (SHOT && !SHOT_DIR) return report({ ok: false, error: 'usage: electron . --shot <dir>' });
   // castLabs' Electron installs and updates Widevine through Chromium's component updater; the first window waits for it
   // as castLabs documents. Installed: no wait. First run or offline: at most WIDEVINE_WAIT_MS, then it lands in the
