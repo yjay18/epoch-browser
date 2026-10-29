@@ -67,10 +67,11 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-dashboard-chat-'));
  }
  const textOnly=await D.inspect(P,d.id,{model:'fixture-text'});a.equal(captures,1);a.ok(!textOnly.images);
  // Navigation between render and capture must never capture a web page.
+ const looksApply=require('../looks').apply;require('../looks').apply=async()=>{}; // the offscreen fallback applies the profile's look
  const exec=wc.executeJavaScript;wc.executeJavaScript=async script=>{const r=await exec(script);if(!script.startsWith('window.inspectDashboard'))url='https://example.test/private';return r;};
- const navigated=await D.inspect(P,d.id,{model:'gpt-5-fixture-vision'});a.equal(captures,1);a.equal(navigated.note,'Dashboard picture unavailable');
+ const navigated=await D.inspect(P,d.id,{model:'gpt-5-fixture-vision'});a.equal(captures,1);a.ok(navigated.images?.length===1&&!navigated.note,'the web page is never captured: the offscreen renderer pictures the dashboard instead');
  wc.executeJavaScript=exec;url=dashboardURL;wc.capturePage=async()=>{throw Error('No display surface');};
- a.equal((await D.inspect(P,d.id,{model:'gpt-5-fixture-vision'})).note,'Dashboard picture unavailable');
+ a.equal((await D.inspect(P,d.id,{model:'gpt-5-fixture-vision'})).images?.length,1,'a window with nothing painted falls back to the offscreen picture');require('../looks').apply=looksApply;
  // Oversized PNGs use JPEG and shrink again until the byte bound is met.
  let widths=[];const large=width=>({isEmpty:()=>false,getSize:()=>({width}),resize:({width:w})=>{widths.push(w);return large(w);},toPNG:()=>{const bytes=Buffer.alloc(600000);bytes.write(String(width));pngs.set(bytes.toString(),large(width));return bytes;},toJPEG:()=>Buffer.alloc(width>900?500000:300000)});
  const compact=D.picture(large(2400));a.equal(compact.mime,'image/jpeg');a.ok(Buffer.from(compact.data,'base64').length<=400*1024);a.ok(widths[0]===1280&&widths.at(-1)<=900);a.equal(D.picture(null),null);
@@ -87,7 +88,7 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-dashboard-chat-'));
  // Offscreen sessions are reused, deny network and close their webContents each time.
  profiles.bindWindow(P,null);const apply=require('../looks').apply;require('../looks').apply=async()=>{};
  try{for(let i=0;i<2;i++)await D.inspect(P,d.id,{model:'fixture-text'});a.equal((await D.inspect(P,d.id,{model:'gpt-5-fixture-vision'})).images?.length,1,'an offscreen inspection pictures the dashboard alone');}finally{require('../looks').apply=apply;}
- a.deepEqual(partitions,['dashboard-inspect','dashboard-inspect','dashboard-inspect']);a.equal(temporaryClosed,3);
+ a.deepEqual(partitions,Array(5).fill('dashboard-inspect'));a.equal(temporaryClosed,5);
  for(const [url,cancel]of [['file:///fixture',false],['https://evil.test/',true],['http://localhost/',true],['data:text/plain,x',true]])requestGate({url},r=>a.equal(r.cancel,cancel));
  const handlers={};let resumeSent=0;D.register({app:true,handle:(ch,fn,from)=>{handlers[ch]={fn,from};},forProfile:()=>({sendToAll:(kind,event)=>{a.equal(kind,'dashboard');a.equal(event,'dashboards:update');resumeSent++;}})});monitor.emit('resume');a.equal(resumeSent,profiles.list().length);
  a.ok(handlers['dashboards:undo'].from.includes('shell'));a.ok(require('../command-list').some(row=>row.c==='/undo dashboard'&&row.changes));

@@ -14,6 +14,8 @@
 //
 // Usage (later, by the main session):
 //   npx electron app/test/real-keys.js --budget 2.00 --models anthropic:claude-haiku-5-5,opencode:<model>,commandcode:<model> [--tasks ask,chat,do] [--env <file>]
+//   npx electron app/test/real-keys.js --budget 2 --models anthropic:claude-haiku-5-5 --tasks chatlong,context,translate,…
+//                                                  the whole app in test mode (test/real-keys-app.js; --list names the tasks)
 //   npx electron app/test/real-keys.js --fake      the same flow against local fake servers and a throwaway env file (no real calls, $0)
 //   node app/test/real-keys.js --selftest          argument + env parsing and the fake servers (no keys, no network)
 // Exports fakeServers() and fixtureSite() for e2e: a fake Anthropic + OpenAI-compatible API (streaming, tool calls,
@@ -29,14 +31,19 @@ const ENV_FILE = path.join(os.homedir(), '.config', 'dot', 'test-keys.env');
 const APP = path.resolve(__dirname, '..');
 const NAMES = { anthropic: 'ANTHROPIC_API_KEY', opencode: 'OPENCODE_API_KEY', commandcode: 'COMMANDCODE_API_KEY' };
 const TASK_MS = 180000;
+// Tasks that need the whole app (tabs, chat dock, dashboards…): test/real-keys-app.js. Selecting one, or --app, runs
+// every selected task there instead of in the module-only run below.
+const { APP_TASKS } = require('./real-keys-app');
+const appMode = o => o.app || o.tasks.some(t => !['ask', 'chat', 'do'].includes(t));
 
 /** Parse --budget, --models, --tasks, --env, --fake from argv. */
 function args(argv = process.argv.slice(2)) {
-  const out = { budget: 0, models: [], tasks: ['ask', 'chat', 'do'], env: '', fake: false };
+  const out = { budget: 0, models: [], tasks: ['ask', 'chat', 'do'], env: '', fake: false, app: false };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--budget') out.budget = Number(argv[++i]) || 0;
     else if (argv[i] === '--models') out.models = String(argv[++i] || '').split(',').map(s => s.trim()).filter(Boolean);
-    else if (argv[i] === '--tasks') out.tasks = String(argv[++i] || '').split(',').map(s => s.trim()).filter(t => ['ask', 'chat', 'do'].includes(t));
+    else if (argv[i] === '--tasks') out.tasks = String(argv[++i] || '').split(',').map(s => s.trim()).filter(t => ['ask', 'chat', 'do', ...Object.keys(APP_TASKS)].includes(t));
+    else if (argv[i] === '--app') out.app = true;
     else if (argv[i] === '--env') out.env = String(argv[++i] || '');
     else if (argv[i] === '--fake') out.fake = true;
   }
@@ -400,7 +407,8 @@ const asScript = require.main === module || (!!process.versions.electron && proc
 if (asScript && process.argv.includes('--selftest')) {
   // node test/real-keys.js --selftest : argument + env parsing and the fake servers (no keys, no network, nothing printed from values).
   const assert = require('node:assert/strict');
-  assert.deepEqual(args(['--budget', '1.5', '--models', 'a:b, c:d']), { budget: 1.5, models: ['a:b', 'c:d'], tasks: ['ask', 'chat', 'do'], env: '', fake: false });
+  assert.deepEqual(args(['--budget', '1.5', '--models', 'a:b, c:d']), { budget: 1.5, models: ['a:b', 'c:d'], tasks: ['ask', 'chat', 'do'], env: '', fake: false, app: false });
+  assert.ok(appMode(args(['--tasks', 'ask,translate'])) && !appMode(args(['--tasks', 'ask,do'])) && appMode(args(['--app'])), 'app tasks select the app run');
   assert.deepEqual(args(['--tasks', 'do,nope', '--fake']).tasks, ['do']);
   const tmp = path.join(os.tmpdir(), 'dot-rk-' + Date.now() + '.env');
   fs.writeFileSync(tmp, 'ANTHROPIC_API_KEY="sk-ant-xxx"\nOPENCODE_API_KEY=oc\n# comment\n');
@@ -450,5 +458,8 @@ if (asScript && process.argv.includes('--selftest')) {
   })().catch(e => { console.error(e); process.exit(1); });
 } else if (asScript) {
   const done = code => process.stdout.write('', () => process.exit(code)); // macOS pipes are async: flush first
-  run(args()).then(() => done(0), e => { process.stderr.write(`real-keys: ${e.message}\n`); done(1); });
+  const o = args();
+  if (process.argv.includes('--list')) { for (const [t, what] of Object.entries(APP_TASKS)) process.stdout.write(`${t.padEnd(10)} ${what}\n`); done(0); }
+  else (appMode(o) ? require('./real-keys-app').runApp(o, { loadKeys, ENV_FILE, NAMES }) : run(o))
+    .then(() => done(0), e => { process.stderr.write(`real-keys: ${e.message}\n`); done(1); });
 }

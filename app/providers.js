@@ -184,6 +184,8 @@ function saveStore() { if (dir) writePrivate(path.join(dir, CACHE_FILE), JSON.st
 function cache() { return JSON.parse(JSON.stringify(store())); }
 
 const est = id => (EST.find(([re]) => re.test(id)) || [null, ...EST_DEFAULT]).slice(1);
+/** Anthropic's own models on its own API: the EST row is the Claude API reference price, not a guess (a paid routine may rely on it). */
+const referencePrice = (id, model) => id === 'anthropic' && EST.some(([re]) => /claude/.test(re.source) && re.test(String(model)));
 /** A model id that names itself free: OpenRouter "x:free", OpenCode "beam-free", Command Code "reflection/beam:free". Pure. */
 const isFreeId = id => /[-:_]free$/i.test(String(id || ''));
 /** One model object from a provider's /models -> Row with provider prices and free flag when the data has them. */
@@ -661,7 +663,7 @@ function acceptsImages({ model } = {}) {
   return /^claude-/.test(m) || /^(gpt-4o|gpt-4\.1|gpt-5|o3|o4)/.test(m) || /^gemini-/.test(m);
 }
 
-module.exports = { acceptsImages, PRESETS, FREE_IDS, PAID_IDS, FREE_ORDER, RECOMMENDED, preset, routeFor, resolve, endpoints, effectiveBase, slotOf,
+module.exports = { referencePrice, acceptsImages, PRESETS, FREE_IDS, PAID_IDS, FREE_ORDER, RECOMMENDED, preset, routeFor, resolve, endpoints, effectiveBase, slotOf,
   cache, fetchModels, probeBaseUrl, refresh, modelsFor, priceOf, costOf, isFree, isFreeId, setPrice, applyLookup, mode, setMode, freePick,
   reportedCost, worth, isOpenCode, sessionUuid, sessionHeaders, cheapPick,
   currentPresetId, scanExpiry, isKeyRejection, keyRejected, keyAccepted, register, _setBase };
@@ -762,6 +764,7 @@ if (require.main === module) {
       assert.equal(costOf({ provider: 'openrouter', model: 'anthropic/claude-sonnet-5-5', inTokens: 1e6, cacheReadTokens: 1e6, mode: 'paid' }), 0.2, 'provider cached rate, OpenAI-style inclusive input');
       assert.equal(cleanRow(byId['anthropic/claude-sonnet-5-5']).cacheReadPrice, 0.2, 'discount survives disk validation');
       assert.equal(costOf({ provider: 'anthropic', model: 'claude-haiku-5-5', inTokens: 2e6, outTokens: 2e6, mode: 'paid' }), 1.2, 'est table');
+      assert.ok(referencePrice('anthropic', 'claude-sonnet-5-5') && !referencePrice('openrouter', 'anthropic/claude-sonnet-5-5') && !referencePrice('anthropic', 'mystery-model'), 'only Anthropic\'s own models on its API have reference prices');
       assert.equal(costOf({ provider: 'openrouter', model: 'meta/llama-4:free', inTokens: 1e6, outTokens: 1e6, mode: 'paid' }), 0);
       assert.equal(costOf({ provider: 'anthropic', model: 'claude-sonnet-5-5', inTokens: 1e6, outTokens: 1e6, mode: 'free' }), 0);
       assert.equal(costOf({ provider: '', model: 'llama3.2', inTokens: 1e6, local: true, mode: 'paid' }), 0);

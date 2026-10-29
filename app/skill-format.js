@@ -124,7 +124,8 @@ function validate(s, v, depth = 0) {
         Object.keys(v).some(k => !Object.hasOwn(s.properties, k)) ||
         s.required.some(k => !Object.hasOwn(v, k))
       )
-        bad('undeclared or missing skill input');
+        // name the expected fields: a model that guessed {target} or {submit} corrects itself on the next call
+        bad(`undeclared or missing skill input · expected {${Object.keys(s.properties).map(k => k + (s.required.includes(k) ? '' : '?')).join(', ')}}`);
       for (const [k, x] of Object.entries(v)) validate(s.properties[k], x, depth + 1);
     }
   }

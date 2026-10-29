@@ -959,7 +959,7 @@ function wireCaps() {
 // ---------- 9. plans & usage ----------
 const RESETS = [['monthly', 'Resets monthly'], ['weekly', 'Resets weekly'], ['none', 'No reset']];
 const CURRENCIES = [['EUR', 'EUR'], ['USD', 'USD']];
-const FEATURES = { chat: 'Chat', agent: 'Agents', 'price-lookup': 'Price lookups', look: 'Look edits', widget: 'Widgets', dashboard: 'Dashboards' };
+const FEATURES = { chat: 'Chat', agent: 'Agents', 'price-lookup': 'Price lookups', look: 'Look edits', widget: 'Widgets', dashboard: 'Dashboards', 'watch-refind': 'Watches', translate: 'Translation', teach: 'Teach Dot' };
 const usdOf = v => (typeof v === 'number' ? v : v && typeof v.usd === 'number' ? v.usd : 0);
 /** A spend as every counter says it: "free", "· plan", "+ $x plan", "≈" for an estimate (pages/spend-words.js, shared). */
 const spendText = v => window.spendWords.spendTag(typeof v === 'number' ? { usd: v } : v || {});
@@ -1013,7 +1013,8 @@ function wirePlans() {
 async function loadUsage() {
   const r = await call(api.usage.get());
   if (!r.ok) { fail('usage', r); return; }
-  $('cacheSavings').textContent = `Saved by caching: $${Math.max(0, r.month?.cacheSavings || 0).toFixed(2)} this month`;
+  // the bar's own money words: a cheap model's savings are fractions of a cent, which toFixed(2) showed as $0.00
+  $('cacheSavings').textContent = `Saved by caching: ${window.spendWords.money(Math.max(0, r.month?.cacheSavings || 0))} this month`;
   const mine = r.profile && typeof r.profile === 'object' ? r.profile.month : null; // pass 4.5: this profile's share
   const top = [['today', r.today], ['This month', r.month], ['This session', r.session],
     [S.profiles.length > 1 && S.me ? `${S.me.name} · this month` : null, mine]].filter(([k, v]) => k && v != null);
