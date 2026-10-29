@@ -654,7 +654,7 @@ function handle(channel, fn, from = 'shell') {
     if (P.incognito) { const no = incognito.refuse(channel, P); if (no) return no; } // pass D1 (25.4): AI off, nothing persisted
     const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
     if (KEY_GUARDED.has(channel) && Object.values(p).some(v => typeof v === 'string' && KEYISH.test(v))) return KEY_IN_TEXT;
-    try { return await fn(p, { from: via, profile: P, ctx: ctx.forProfile(P), W }); }
+    try { return await fn(p, { from: via, profile: P, ctx: ctx.forProfile(P), W, sender: e.sender }); }
     catch (err) { return { ok: false, error: CODES.has(err && err.code) ? err.code : 'internal', message: String(err && err.message || err) }; }
     finally { if (channel.startsWith('profiles:')) for (const x of allW) if (alive(x)) x.win.setTitle(titleOf(x.profile)); }
   });
@@ -1178,6 +1178,7 @@ app.whenReady().then(async () => {
     providers, usage, chatStore, ghost, require('./page-selection'), require('./replays'), vault, autofill, require('./trusted-signin'), require('./passkeys'), require('./twofactor'), onepassword, bookmarks, agentsRegistry, importers, mcpServer,
     takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info'),
     incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), sidebar, limiter, reading, require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
+  require('./dictation').register(ctx);
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
   app.on('second-instance', (_e, argv, cwd) => {

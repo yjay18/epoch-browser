@@ -1,6 +1,8 @@
 // Shared names and help for the bar and the model's command index.
 'use strict';
 const DotCommands = Object.freeze([
+  { c: '/start', d: 'Start page settings', secret: true },
+  { c: '/space delete', d: 'Delete a space', opt: 'space', secret: true, changes: true },
   { c: '/teach', d: 'Record or stop a routine', secret: true },
   { c: '/run', d: 'Run a routine', arg: 'routine', secret: true },
   { c: '/reader', d: 'Reader mode', secret: true },

@@ -15,7 +15,7 @@ const REGISTRY = 'profiles.json', META = 'profile.json';
 const MAX_NAME = 32;
 const CTRL = /[\u0000-\u001f\u007f-\u009f]/;
 // what profiles.json.trash may name: a partition folder of a deleted profile (17.3.6); anything else is ignored
-const TRASHABLE = /^(Partitions\/(space-[a-z0-9]{1,16}|p-[a-z0-9]{8}-[a-z0-9]{1,16})|Backup-4\.5-[a-z0-9-]{1,40}|Profiles\/\.default\.broken-[0-9-]{1,40})$/;
+const TRASHABLE = /^(Partitions\/(space-[a-z0-9]{1,16}|p-[a-z0-9]{8}-[a-z0-9]{1,16})|Profiles\/(default|[a-z0-9]{8})\/Deleted-space-[a-z0-9]{1,16}|Backup-4\.5-[a-z0-9-]{1,40}|Profiles\/\.default\.broken-[0-9-]{1,40})$/;
 // what deleting the first (migrated) profile also sends to the Trash: the migration's copies of its old data
 const MIGRATION_LEFTOVERS = [['', /^Backup-4\.5-[a-z0-9-]{1,40}$/], [PROFILES_DIRNAME, /^\.default\.broken-[0-9-]{1,40}$/]];
 
@@ -115,6 +115,19 @@ async function emptyTrash() {
   }
   trash = keep;
   try { writeRegistry(); } catch {}
+}
+
+/** Queue a deleted space's partition and a metadata archive through the same next-launch Trash path. */
+function trashSpace(P, id, data) {
+  if (!root || P.incognito || get(P.id) !== P || !/^[a-z0-9]{1,16}$/.test(id)) throw new Error('invalid space trash');
+  const partition = 'Partitions/' + require('./spaces').partitionFor(P, id).slice(8);
+  const archive = `Profiles/${P.id}/Deleted-space-${id}`;
+  fs.mkdirSync(path.join(root, archive), { recursive: true, mode: 0o700 });
+  writePrivate(path.join(root, archive, 'space.json'), JSON.stringify(data));
+  const previous = trash;
+  trash = [...new Set([...trash, partition, archive])];
+  try { writeRegistry(); } catch (e) { trash = previous; throw e; }
+  return () => { trash = previous; writeRegistry(); };
 }
 
 /** The macOS Trash (shell.trashItem; never rm). Tests inject one; test modes without one move it inside userData. */
@@ -442,7 +455,7 @@ function register(c) {
 module.exports = { DEFAULT_ID, PALETTE, ID_RE, init, list, get, fallback, lastUsed, setLast, tag, ofWebContents, ofSender,
   bindWindow, unbindWindow, windowOf, setOpener, isUnlocked, scoped, view, unlock, relock, open, launchProfile, emptyTrash,
   ephemeral, base, dropEphemeral, // pass D1 (25.4): incognito pseudo-profiles
-  create, rename, recolour, setLocked, remove, register, _setTouchId, _setTrash };
+  create, rename, recolour, setLocked, remove, trashSpace, register, _setTouchId, _setTrash };
 
 // node profiles.js : registry, management, lock, delete, tags and scoped instances, in temp dirs (no Electron).
 if (require.main === module) {

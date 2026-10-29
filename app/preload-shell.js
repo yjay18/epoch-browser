@@ -141,7 +141,8 @@ contextBridge.exposeInMainWorld('dot', {
     switch: name => call('spaces:switch', { name }),
     // pass 4.5 (17.3.7): this profile's own spaces; name/label = what the owner sees, id = the space's stable id
     create: name => call('spaces:create', { name }),
-    rename: (id, label) => call('spaces:rename', { name: id, label })
+    rename: (id, label) => call('spaces:rename', { name: id, label }),
+    delete: name => call('spaces:delete', { name })
   },
   // section (pass 4.5): 'profiles' | 'startpage' opens settings scrolled there
   settings: { open: section => call('settings:open', typeof section === 'string' ? { section } : {}) },
@@ -177,6 +178,8 @@ contextBridge.exposeInMainWorld('dot', {
     create: ({ name, color } = {}) => call('profiles:create', { ...opt('name', name), ...opt('color', color), open: true })
   },
   sources: {
+    commands: () => call('commands:menu', {}),
+    run: (source, command) => call('commands:owner-run', { source, command }),
     list: () => call('sources:list', {}),
     set: (id, on) => call('sources:set', { id, showInBar: on === true })
   },

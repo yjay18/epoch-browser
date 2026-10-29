@@ -22,7 +22,7 @@ const findEl = $('#find'), findTools = $('#findTools'), findCount = $('#findCoun
 const promptEl = $('#prompt'), promptText = $('#promptText'), promptChoices = $('#promptChoices'), promptMore = $('#promptMore');
 const dlChip = $('#dl'), list = $('#list'), listTitle = $('#listTitle'), listItems = $('#listItems'), listFoot = $('#listFoot');
 const chatBtn = $('#chat'), ghostsBtn = $('#ghosts'), modeTag = $('#mode'), spendBtn = $('#spend'), bmEl = $('#bookmarks');
-const profileBtn = $('#profile'), profileMenu = $('#profileMenu'), startBtn = $('#startpage'), startPanel = $('#startPanel'), startBody = $('#startBody');
+const profileBtn = $('#profile'), profileMenu = $('#profileMenu'), startPanel = $('#startPanel'), startBody = $('#startBody');
 const pauseBtn = $('#pause'), seeBtn = $('#see'), agentPauseBtn = $('#agentPause'), tkText = $('#takeoverText'), handNote = $('#handNote');
 const keepTabBtn = $('#keepTab'), handBackBtn = $('#handBack'), showTabBtn = $('#showTab');
 const pipBtn = $('#pip'), shieldMenu = $('#shieldMenu'), shieldSite = $('#shieldSite'), splitMark = $('#splitMark');   // pass D1
@@ -31,7 +31,8 @@ const tabSearch = $('#tabSearch'), tabQuery = $('#tabQuery'), tabResults = $('#t
 let ghostPeek = null;   // the ghost shown full size right now (ghosts:update), so Watch can say Stop watching
 document.documentElement.classList.toggle('mac', dot.platform === 'darwin');
 
-let routineCmds = [], pluginCmds = [], dashboardCmds = ['/work','/personal','/studio'].map(c=>({c,d:'Open dashboard',source:'dot',run:()=>dot.dashboards.open(c.slice(1))}));
+let routineCmds = [], pluginCmds = [], dashboardCmds = ['/work','/personal','/studio'].map(c=>({c,d:'Open dashboard',category:'Dashboards',source:'dot',run:()=>dot.dashboards.open(c.slice(1))}));
+let menuCommand = null;
 let tabs = [], activeId = 0, space = 'home', spaceLabel = '', spaces = [], homeCmds = [], homeLoading = null;
 let tasks = [], paused = [];   // this profile's takeover tasks (TaskView[]) and the paused ones among them
 let agentBusy = false, overlayOn = false, keyMode = false, findMode = false;
@@ -123,7 +124,7 @@ function unecho() {
 // the start page panel, the shield's menu, the Take over menu, tab search and a tab dragged over a split's panes ask for it
 // (never the paused strip: the page underneath is the owner's then).
 function syncOverlay() {
-  const want = !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
+  const want = $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
     || !tabSearch.hidden || $('#quickSettings')?.hidden === false || !!drag?.overlay;
   document.body.classList.toggle('overlay', want);
   document.body.classList.toggle('pane-drop', !!drag?.overlay);   // the panes stay undimmed under a pane drop's outline
@@ -881,6 +882,8 @@ addEventListener('resize', () => { if (!tabSearch.hidden) placeTabSearch(); });
 
 // ---------- row 2: commands ----------
 const commandHandlers = {
+  '/start': openStartPanel,
+  '/space delete': name => deleteSpace(name || space),
   '/new': newTab,
   '/close': () => activeId && call(dot.tabs.close(activeId)),
   '/reload': () => call(dot.nav.reload()),
@@ -1014,6 +1017,13 @@ async function run(raw, pick) {
   // "/key <anything>": the argument may be the key itself, so it is dropped unread and the hidden field opens.
   if (/^\/key\s/i.test(text) && q !== '/key clear') { enterKeyMode(); return echo('Paste the key into the hidden field'); }
   if (KEYISH.test(text)) return echo(ERR['key-in-text'], 4000);   // sent nowhere, shown nowhere
+  if (menuCommand) {
+    const selected = menuCommand; menuCommand = null;
+    if (q === norm(selected.c) || q.startsWith(norm(selected.c) + ' ')) {
+      if (selected.arg && q === norm(selected.c)) { menuCommand = selected; return focusCmd(selected.c + ' '); }
+      const r = await call(dot.sources.run(selected.source, text)); if (!r.ok) echo(errText(r)); return r;
+    }
+  }
   if (isModeCmd(text)) return modeHint();
   const widgetCommand = /^\/(watch|widget|dash)(?:\s+([\s\S]*))?$/i.exec(text);
   if (widgetCommand) {
@@ -1127,7 +1137,9 @@ async function printPage(pdf) {
 }
 // Spaces belong to the profile (17.3.7): `name` is the stable id, `label` what the owner calls it.
 const labelOf = id => spaces.find(s => s.name === id)?.label || id;
+async function deleteSpace(name) { closeList(); const r = await call(dot.spaces.delete(name)); if (!r.ok) echo(errText(r), 4000); return r; }
 async function spaceCmd(arg) {
+  if (/^delete(?:\s|$)/i.test(arg)) return deleteSpace(arg.replace(/^delete\s*/i, '') || space);
   if (!arg) return showSpaces();
   const m = /^(new|rename)(?:\s+(\S[\s\S]*))?$/i.exec(arg), verb = m?.[1].toLowerCase(), name = m?.[2]?.trim();
   if (m && !name) return focusCmd('/space ' + verb + ' ');
@@ -1144,7 +1156,8 @@ async function spaceCmd(arg) {
 }
 const spaceRows = () => [...spaces.map(s => ({
   key: s.name, title: s.label, sub: s.tabs ? s.tabs + (s.tabs === 1 ? ' tab' : ' tabs') : 'No tabs yet', current: s.name === space,
-  open: () => spaceCmd(s.name)
+  open: () => spaceCmd(s.name),
+  actions: spaces.length > 1 ? [{ act: 'delete', label: 'Delete', aria: 'Delete ' + s.label, fn: () => deleteSpace(s.name) }] : []
 })), { key: ' resume', title: 'Resume', sub: 'Past sessions', open: () => { closeList(); dot.resume.open(); } }, { key: ' new', title: 'New space…', sub: '/space new <name>', open: () => { closeList(); focusCmd('/space new '); } }];
 function showSpaces() { openList('spaces', 'Spaces', spaceRows(), 'No spaces', '/work, /personal and /studio also drive there on the road'); }
 
@@ -1498,7 +1511,7 @@ const PROMPT_ARM_MS = 500;
 const KIND_TAG = { cap: 'Spend cap', login: 'Save login', mcp: 'Outside agent', key: 'API key', data: 'Dot data', takeover: 'Takeover',
   steps: 'Step cap', checkin: 'Check-in', lab:'Lab', 'lab-export':'Export', 'lab-widget':'Dashboard', 'lab-network':'Local network',
   'tab-edits': 'Tabs', background: 'Background', ghosts: 'Background tabs', extension: 'Extension', autofill: 'Autofill',
-  signin: 'Agent sign-in', passkey: 'Passkey', twofactor: '2FA code' };
+  'space-delete': 'Spaces', signin: 'Agent sign-in', passkey: 'Passkey', twofactor: '2FA code' };
 function renderPrompt() {
   const p = prompts[0] || null;
   if (!p) {
@@ -1512,7 +1525,7 @@ function renderPrompt() {
     }
     shownPrompt = p; promptAt = performance.now();
     promptText.replaceChildren(...(KIND_TAG[p.kind] ? [el('span', 'tag', KIND_TAG[p.kind]), ' '] : []), ...(p.origin !== KIND_TAG[p.kind] ? [el('b', null, p.origin)] : []), ' ' + sentence(p.text));
-    promptEl.dataset.kind = p.kind;
+    promptEl.dataset.kind = p.kind; promptText.title = p.text;
     let lead = false;
     promptChoices.replaceChildren(...p.choices.map(c => {
       const b = el('button', 'btn', sentence(c.label)); b.type = 'button'; b.dataset.choice = c.id;
@@ -1521,6 +1534,17 @@ function renderPrompt() {
       else if (!lead) { lead = true; b.classList.add('lead'); }
       return b;
     }));
+    if (p.kind === 'space-delete') {
+      const moves = p.choices.filter(c => c.id.startsWith('move:'));
+      if (moves.length) {
+        const select = el('select'); select.setAttribute('aria-label', 'Move tabs to');
+        for (const c of moves) { const o = el('option', null, c.label.replace(/^Move tabs to /, '')); o.value = c.id; select.append(o); }
+        const move = el('button', 'btn lead', 'Move tabs'); move.type = 'button'; move.dataset.choice = moves[0].id;
+        select.onchange = () => { move.dataset.choice = select.value; };
+        for (const b of [...promptChoices.children]) if (b.dataset.choice.startsWith('move:')) b.remove();
+        promptChoices.prepend(select, move);
+      }
+    }
     term.classList.add('prompting'); promptEl.hidden = false;
     if (p.kind === 'action') promptChoices.querySelector('button')?.focus();
   }
@@ -1850,7 +1874,7 @@ startBody.addEventListener('click', e => { const b = e.target.closest('button[da
 async function openStartPanel() {
   if (!panel.hidden && !agentBusy && !pending) closePanel();
   closeMenu(); closeList(); closeProfileMenu(); closeTabSearch();
-  startPanel.hidden = false; startBtn.setAttribute('aria-expanded', 'true'); syncOverlay();
+  startPanel.hidden = false; syncOverlay();
   sp = null; renderStart();
   await loadStart();
 }
@@ -1865,9 +1889,8 @@ async function loadStart() {
 }
 function closeStartPanel() {
   if (startPanel.hidden) return;
-  startPanel.hidden = true; startBody.replaceChildren(); startBtn.setAttribute('aria-expanded', 'false'); syncOverlay();
+  startPanel.hidden = true; startBody.replaceChildren(); syncOverlay();
 }
-startBtn.onclick = () => (startPanel.hidden ? openStartPanel() : closeStartPanel());
 $('#startClose').onclick = closeStartPanel;
 dot.on('startpage:update', d => {
   if (!sp?.prefs || !d?.prefs || typeof d.prefs !== 'object') return;
@@ -1976,8 +1999,7 @@ dot.on('incognito:update', setIncognito);
 function onTabs() {
   if (findMode && activeId !== findTab) leaveFind();   // a tab switch ends the search
   renderStrip(); renderNav(); renderChat();
-  startBtn.hidden = !active()?.isHome;   // the start page's own button, only on its tab
-  if (startBtn.hidden) closeStartPanel();
+
   if (bmSpace !== null && bmSpace !== space) loadBookmarks();   // bookmarks are per space
   if (tabs.some(t => t.isHome)) loadHomeCmds();
   if (!menu.hidden) renderMenu();
@@ -2035,6 +2057,8 @@ dot.on('downloads:update', d => {
 // Esc, anywhere in the shell; the first match wins (contract 13.2, 14.10, 17.13). Leaving /key mode comes first.
 // Esc never hands back and never stops a paused task: in the hand-back note it only blurs.
 function onEscape() {
+  menuCommand = null;
+  if (!$('#commandPopover').hidden) return closeCommands(true);
   if (document.activeElement === handNote) return handNote.blur();
   if (keyMode) return leaveKeyMode();
   if (shownPrompt) return replyPrompt(shownPrompt, shownPrompt.safe);
@@ -2064,6 +2088,7 @@ addEventListener('keydown', e => {
 });
 // A press on the empty, transparent part of the overlay closes whatever hangs below the bar.
 document.addEventListener('mousedown', e => {
+  if (!e.target.closest('#commandPopover,#commandButton')) closeCommands();
   if (!e.target.closest('.bar')) { closeMenu(); closeSuggest(); closeList(); closePanel(); closeStartPanel(); }
   if (!e.target.closest('.prof')) closeProfileMenu();
   if (!e.target.closest('#shieldMenu, #blocked')) closeShield();
@@ -2166,7 +2191,7 @@ function dashboardOfferCard(offer) {
  const card=el('div','card dashboard-offer');card.append(el('p',null,'Make a dashboard from this?'));
  for(const [text,yes] of [['Yes',true],['No',false]]){const b=el('button','btn',text);b.onclick=async()=>{for(const n of card.querySelectorAll('button'))n.disabled=true;const r=await call(dot.dashboards.offer(offer.id,yes));if(r.ok)card.replaceChildren(el('p',null,yes?'Dashboard ready':'Kept in this conversation'));else{card.querySelector('p').textContent=errText(r);for(const n of card.querySelectorAll('button'))n.disabled=false;}};card.append(b);}return card;
 }
-async function loadDashboards(){const r=await call(dot.dashboards.list());if(r.ok){dashboardCmds=r.dashboards.map(d=>({c:'/'+d.slug,d:'Open '+d.name+' dashboard',source:'dot',run:()=>dot.dashboards.open(d.id)}));if(!menu.hidden)renderMenu();}}
+async function loadDashboards(){const r=await call(dot.dashboards.list());if(r.ok){dashboardCmds=r.dashboards.map(d=>({c:'/'+d.slug,d:'Open '+d.name+' dashboard',category:'Dashboards',source:'dot',run:()=>dot.dashboards.open(d.id)}));if(!menu.hidden)renderMenu();}}
 dot.on('dashboards:update',loadDashboards);dot.on('watch:picked',r=>echo(r.ok?'✓ watch added to your dashboard':r.message||'Could not save the watch',4000));loadDashboards();
 
 // Main selects a checked registry entry; the normal bar path keeps its validation and cards.
@@ -2232,3 +2257,52 @@ if (!isRail && !isSplit) {
   dot.on('tabs:update', renderExtAdd);
   refreshExts();
 }
+
+// The slash button is a compact catalog; typing slash still uses the existing completion list.
+let commandRows = [], commandOpen = new Set(['Navigation', 'Tabs']);
+function closeCommands(focus = false) {
+  const pop = $('#commandPopover'); if (pop.hidden) return;
+  pop.hidden = true; $('#commandButton').setAttribute('aria-expanded', 'false'); syncOverlay();
+  if (focus) $('#commandButton').focus();
+}
+function renderCommands() {
+  const q = $('#commandFilter').value;
+  $('#commandGroups').replaceChildren(...window.DotCommandMenu.groups(commandRows, q).map(group => {
+    const details = el('details'), summary = el('summary', null, group.name);
+    details.open = !!q || commandOpen.has(group.name); details.append(summary);
+    details.ontoggle = () => { if (!q) { if (details.open) commandOpen.add(group.name); else commandOpen.delete(group.name); } };
+    for (const row of group.rows) {
+      const b = el('button', 'command-entry'); b.type = 'button';
+      b.append(el('span', 'mono', row.c), el('span', 'd', row.d));
+      b.onclick = () => {
+        closeCommands(); closeMenu();
+        if (row.source && row.source !== 'dot') {
+          if (row.arg) { menuCommand = row; return focusCmd(row.c + ' '); }
+          return call(dot.sources.run(row.source, row.c)).then(r => { if (!r.ok) echo(errText(r)); });
+        }
+        if (row.arg || !BROWSER.some(c => c.c === row.c)) return focusCmd(row.c + (row.arg ? ' ' : ''));
+        run(row.c);
+      };
+      details.append(b);
+    }
+    return details;
+  }));
+}
+$('#commandButton').onclick = async () => {
+  if (!$('#commandPopover').hidden) return closeCommands(true);
+  menuCommand = null; closeMenu(); closeSuggest(); closeList(); closeStartPanel(); closeProfileMenu();
+  $('#commandFilter').value = ''; $('#commandPopover').hidden = false;
+  $('#commandButton').setAttribute('aria-expanded', 'true'); syncOverlay(); $('#commandFilter').focus();
+  const r = await call(dot.sources.commands());
+  if (!$('#commandPopover').hidden && r.ok) {
+    const all = [...dashboardCmds, ...routineCmds.map(row => ({ ...row, source: 'dot', category: 'AI' })), ...DotCommands.map(row => ({ ...row, source: 'dot' })), ...r.commands];
+    commandRows = all.filter((row, i) => all.findIndex(x => x.c === row.c && x.source === row.source) === i); renderCommands();
+  }
+};
+$('#commandFilter').oninput = renderCommands;
+$('#commandPopover').addEventListener('keydown', e => {
+  const items = [...$('#commandPopover').querySelectorAll('summary,details[open] > button')];
+  const i = items.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus(); }
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && document.activeElement.tagName === 'SUMMARY') { e.preventDefault(); document.activeElement.parentElement.open = e.key === 'ArrowRight'; }
+});

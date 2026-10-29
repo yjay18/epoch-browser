@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, ten Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F scenes (138 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, ten Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F and nine R4 scenes (147 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -408,8 +408,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await tabs.homeState(home);
     const homeWC = tabs.wcOf(home);
     await fit(homeWC, tabs.viewOf(home).getBounds());
-    await until('#startpage', () => visible('#startpage'));
-    await S(`document.querySelector('#startpage').click(); true`);
+    await until('/start', () => S(`typeof openStartPanel === 'function'`));
+    await S(`run('/start'); true`);
     await until('the start-page panel', () => S(`!document.querySelector('#startPanel').hidden && document.querySelectorAll('#startBody .sp-row').length >= 9`));
     await overlay(true);
     await sleep(SETTLE_MS);
@@ -913,6 +913,62 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       teach.discard(profile); if (routine) store.remove(routine.id); store.state.runs = store.state.runs.filter(r => r.id !== 'phase-e-shot'); store.flush();
       prefs.set('teaching', savedTeach); prefs.set('schedules', savedSchedules); if (ghostView()) setGhosts(false); tabs.activate(web);
     }
+  }
+
+  /** R4 surfaces; native voice is a labelled text-only fixture, never a microphone in test mode. */
+  async function passR4(p, web) {
+    const sp = require('./spaces').of(profile), store = require('./settings-store').of(profile);
+    const original = tabs.activeId(); let spaceId, stage;
+    setDock(false);
+    const cid = tabs.openChat(); await loaded(cid); const cw = tabs.wcOf(cid);
+    await fit(cw, tabs.viewOf(cid).getBounds());
+    await until('R4 chat', () => cw.executeJavaScript('typeof voice === "object"'));
+    await cw.executeJavaScript(`newChat(); $('input').value='What should I explore next?'; autosize(); true`);
+    await sleep(SETTLE_MS); await shoot(p + 'r4-composer-full');
+    await cw.executeJavaScript(`$('addAttachment').click(); true`);
+    await sleep(SETTLE_MS); await shoot(p + 'r4-plus-menu');
+    await cw.executeJavaScript(`$('attachmentMenu').hidden=true; $('addAttachment').setAttribute('aria-expanded','false'); $('input').value=''; autosize(); window.r4VoiceFixture=DotVoice.create({input:()=>'',listen:async()=>true,stopListening(){},send:async()=>'',speak:async()=>true,cancelSpeech(){},state:on=>{$('voiceState').hidden=!on;}}); r4VoiceFixture.start(); true`);
+    await sleep(SETTLE_MS); await shoot(p + 'r4-voice-state');
+    await cw.executeJavaScript(`r4VoiceFixture.stop(); newChat(); true`);
+    const providers = require('./providers'), savedMode = store.get('ai.mode');
+    providers._setBase('openrouter', { baseUrl: url + 'v1' });
+    providers.setMode(profile, 'paid');
+    try {
+      await require('./keys').set('sk-or-v1-shot-' + 'x'.repeat(30), providers.slotOf('openrouter'));
+      await cw.executeJavaScript(`dotChat.send('Help me plan a small project',{provider:'openrouter',model:'dot-demo',nonce:S.nonce='title-shot'})`);
+      await until('model-written chat title', () => cw.executeJavaScript(`$('title').textContent==='A small project plan' && S.chats.some(c=>c.id===S.chatId&&c.title==='A small project plan') && !S.live`));
+      await cw.executeJavaScript(`openSide(); true`);
+      await sleep(SETTLE_MS); await shoot(p + 'r4-chat-title');
+    } finally { providers._setBase('openrouter', null); store.set('ai.mode', savedMode); }
+    await unfit(cw);
+    tabs.activate(web); setDock(true);
+    const dw = dockView().webContents;
+    await until('R4 dock', () => !dw.isLoading() && dw.executeJavaScript('typeof renderAction === "function"'));
+    await fit(dw, dockView().getBounds());
+    await dw.executeJavaScript(`newChat(); $('input').value='Explain this page'; autosize(); true`);
+    await sleep(SETTLE_MS); await shoot(p + 'r4-composer-dock', [dockView()]); await unfit(dw); setDock(false);
+    await S(`document.getElementById('commandButton').click(); true`);
+    await until('R4 command groups', () => S(`document.querySelectorAll('#commandGroups details').length>3`));
+    await sleep(SETTLE_MS); await shoot(p + 'r4-command-menu'); await S('closeCommands(); true');
+    spaceId = sp.create('Research'); tabs.create({ url: url + '?r4-space', space: spaceId, activate: false, lazy: true }); tabs.refresh();
+    await S(`void dot.spaces.delete(${JSON.stringify(spaceId)}); true`);
+    await until('R4 delete card', () => S(`document.getElementById('prompt').dataset.kind==='space-delete' && !document.getElementById('prompt').hidden`));
+    await sleep(SETTLE_MS); await shoot(p + 'r4-space-delete'); press('Escape'); await gone('#prompt');
+    await require('./spaces').removeSpace(profile, spaceId, { prompt: async () => 'close' }, {}); spaceId = null;
+    stage = tabs.create({ url: url + 'reading-b' }); await loaded(stage, url + 'reading-b');
+    const page = tabs.wcOf(stage); await fit(page, tabs.viewOf(stage).getBounds());
+    await page.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    // Freeze only this isolated world's animation clock at the dissolve's middle for a deterministic still.
+    const source = require('./reading-page').readingPage;
+    await page.executeJavaScriptInIsolatedWorld(1009, [{ code: `window.__r4Shot={raf:requestAnimationFrame,later:setTimeout,frames:[],timers:[]}; window.requestAnimationFrame=fn=>__r4Shot.frames.push(fn); window.setTimeout=fn=>__r4Shot.timers.push(fn); (${source})('start'); const row=(${source})('batch').find(r=>r.text.length<200); (${source})('apply',[{id:row.id,text:'A quieter place to read'}]); for(const fn of __r4Shot.frames.splice(0))fn(performance.now()+240); if(!document.querySelector('[data-dot-dissolve]'))throw Error('dissolve overlay missing'); true` }]);
+    await sleep(SETTLE_MS); await shoot(p + 'r4-translation-dissolve');
+    await page.executeJavaScriptInIsolatedWorld(1009, [{ code: `for(const fn of __r4Shot.timers)fn(); window.requestAnimationFrame=__r4Shot.raf; window.setTimeout=__r4Shot.later; true` }]);
+    await unfit(page); tabs.close(stage, { quiet: true });
+    const sid = tabs.openSettings(); await loaded(sid); const sw = tabs.wcOf(sid);
+    await sw.loadURL(sw.getURL()); await loaded(sid); await fit(sw, tabs.viewOf(sid).getBounds());
+    await sw.executeJavaScript(`openSettingsSection('ai'); document.getElementById('translationForm').scrollIntoView({block:'center'}); true`);
+    await sleep(SETTLE_MS); await shoot(p + 'r4-ai-defaults'); await unfit(sw);
+    if (tabs.has(original)) tabs.activate(original); else tabs.activate(web);
   }
 
   async function passF(p, web) {
@@ -1426,8 +1482,10 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       return req.on('end', () => {
         const ask = String((JSON.parse(body || '{}').messages || []).filter(m => m.role === 'user').pop()?.content || '');
         let data; try { data = JSON.parse(ask).untrusted_page_data; } catch {}
-        const text = Array.isArray(data) ? JSON.stringify(data.map(r => ({ id: r.id, text: 'EN ' + r.text.trim() }))) : /script/.test(ask) ? 'Give the field a value and fire an **input** event, so the page notices:\n\n```js\nconst q = document.querySelector(\'#q\');\nq.value = \'billing\';\nq.dispatchEvent(new Event(\'input\', { bubbles: true }));\n```\n\nThe page has no submit button for search, so that is all it needs.'
+        let text = Array.isArray(data) ? JSON.stringify(data.map(r => ({ id: r.id, text: 'EN ' + r.text.trim() }))) : /small project/.test(ask) ? 'Start with a short list of tasks:\n\n- Choose one useful outcome\n- Build the smallest working version\n- Review it together'
+          : /script/.test(ask) ? 'Give the field a value and fire an **input** event, so the page notices:\n\n```js\nconst q = document.querySelector(\'#q\');\nq.value = \'billing\';\nq.dispatchEvent(new Event(\'input\', { bubbles: true }));\n```\n\nThe page has no submit button for search, so that is all it needs.'
           : 'It is an **account settings** page with two things on it:\n\n- a *Search settings* box\n- a red **Delete account** button\n\nNothing on it is real: it is a fixture for the screenshot run.';
+        if (ask.includes(require('./chat-title').INSTRUCTION)) text += '\n<dot-title>' + (/small project/.test(ask) ? 'A small project plan' : 'Account settings overview') + '</dot-title>';
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         for (const piece of text.match(/[\s\S]{1,24}/g)) res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`);
         res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`);
@@ -1575,7 +1633,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
         if (!tabs.has(web)) web = tabs.create({ url }); // passTabs closed the fixture page; the phase scenes after it share a new one
-        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); }
+        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); }
       tabs.close(web);
     }
     return { scale, files };

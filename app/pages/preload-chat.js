@@ -16,6 +16,8 @@ if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathna
         selectionId: s(o.selectionId), background: typeof o.background === 'boolean' ? o.background : undefined });
     },
     setLab:(chatId,on)=>call('chat:lab',{chatId,on}),lab:()=>call('lab:open',{}),prompts:()=>call('prompt:list',{}),reply:(id,choice)=>call('prompt:reply',{id,choice}),
+    dictationState: () => call('chat:dictation-state', {}),
+    dictation: () => call('chat:dictation', {}),
     stop: chatId => call('chat:stop', { chatId: s(chatId) }),
     undoMemory: id => call('memory:delete', { id: s(id) }),
     list: query => call('chat:list', { query: s(query) }),

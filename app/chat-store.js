@@ -9,6 +9,7 @@
 'use strict';
 
 const cache = require('./prompt-cache');
+const titles = require('./chat-title');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -162,6 +163,7 @@ function clean(c) {
     messages.push(x);
   }
   return { id: c.id, title: short(c.title, MAX_TITLE) || 'chat', at: num(c.at) || 0, createdAt: num(c.createdAt) || num(c.at) || 0,
+    ...(c.autoTitle === true ? { autoTitle: true } : {}), ...(c.renamed === true ? { renamed: true } : {}),
     ...(typeof c.dashboardId==='string'?{dashboardId:short(c.dashboardId,80),dashboardName:short(c.dashboardName,64)}:{}),...(c.lab===true?{lab:true}:{}),...(c.background===true?{background:true}:{}),provider: short(c.provider, 60), model: short(c.model, 200), messages };
 }
 
@@ -213,7 +215,7 @@ function toolContent(result,model){
  * One streamed call. onText(delta) may return a promise (the cap gate pauses reading); returning false stops the stream.
  * @returns {Promise<{ inTokens:number|null, outTokens:number|null, stop:string }>}
  */
-async function stream({ sel, key, system, messages, signal, onText, session, lookTool = false, tools = require('./skills').TOOLS }) {
+async function stream({ sel, key, system, messages, signal, onText, session, title = false, lookTool = false, tools = require('./skills').TOOLS }) {
   const anth = sel.route === 'anthropic';
   const url = anth ? sel.e.messages : sel.e.chat;
   // session: this chat's id; OpenCode routes every request of one conversation by it (x-opencode-session, pass 4.6)
@@ -228,11 +230,16 @@ async function stream({ sel, key, system, messages, signal, onText, session, loo
   const echoKey = url + '\n' + sel.model;
   let echo = ECHO_REASONING.has(echoKey);
   if(!require('./providers').acceptsImages({model:sel.model}))messages=textWire(messages);
-  const wireOf = () => anth ? messages.map(({reasoning,...m})=>m) : require('./agent').toChat('',messages.map(m=>echo&&m.role==='assistant'?{...m,content:[{type:'reasoning',text:m.reasoning||''},...(typeof m.content==='string'?[{type:'text',text:m.content}]:m.content)]}:m),echo);
+  const wireOf = () => {
+    const wire = anth ? messages.map(({reasoning,...m})=>m) : require('./agent').toChat('',messages.map(m=>echo&&m.role==='assistant'?{...m,content:[{type:'reasoning',text:m.reasoning||''},...(typeof m.content==='string'?[{type:'text',text:m.content}]:m.content)]}:m),echo);
+    return title ? titles.append(wire, anth) : wire;
+  };
   const body = anth ? { model: sel.model, max_tokens: MAX_TOKENS, system, messages: wireOf(), stream: true }
     : { model: sel.model, messages: [{ role: 'system', content: system }, ...wireOf()], stream: true, stream_options: { include_usage: true } };
   if (lookTool) { body.tools=anth?tools:cache.toolsOf(tools).map(tool=>({type:'function',function:{name:tool.name,description:tool.description,parameters:tool.input_schema}})); body.tool_choice=anth?{type:'auto'}:'auto'; }
   if (anth) Object.assign(body, cache.anthropic(body));
+  // Title turns cache the stable tools/system only; the transient suffix must follow every breakpoint (§53).
+  if (anth && title) delete body.cache_control;
   const idle = new AbortController();
   let timer = null;
   const poke = () => { clearTimeout(timer); timer = setTimeout(() => idle.abort(), IDLE_MS); };
@@ -373,6 +380,7 @@ function create(c = {}) {
       if (r.state === 'locked') { locked = true; process.stderr.write('chats could not be read\n'); return; } // Keychain denied: none, file kept
       reset = r.state === 'reset'; // damaged: moved to chats.bin.bad, new chats save normally
       if (r.state === 'ok') adopt(r.data);
+      migratePick();
       const before = chats.length;
       chats = purge(chats, retention()).sort((a, b) => b.at - a.at);
       if (retention() === 'never' || chats.length !== before) persist(); // 'never' removes the file
@@ -383,6 +391,12 @@ function create(c = {}) {
     const old = (Array.isArray(obj && obj.chats) ? obj.chats : []).map(clean).filter(Boolean);
     chats = [...chats, ...old.filter(o => !chats.some(c => c.id === o.id))].slice(0, MAX_CHATS);
     if (!pick && obj && obj.pick && typeof obj.pick.provider === 'string' && typeof obj.pick.model === 'string') pick = { provider: obj.pick.provider, model: obj.pick.model };
+  }
+
+  function migratePick(saved = pick) {
+    if (settingsOf().get('ai')?.defaultsVersion !== 0) return;
+    if (saved) setModel(saved.provider, saved.model);
+    else settingsOf().set('ai', { ...settingsOf().get('ai'), defaultsVersion: 1 });
   }
 
   /** Write every chat (encrypted), one write at a time. 'never' removes the file; no Keychain = nothing written. */
@@ -400,7 +414,7 @@ function create(c = {}) {
         const r = await readSealed(file, deps().safe(), MAX_FILE);
         if (r.state === 'locked') return;
         locked = false;
-        if (r.state === 'ok') { adopt(r.data); chats = purge(chats, retention()).sort((a, b) => b.at - a.at); emit('chat:update', { kind: 'list' }); }
+        if (r.state === 'ok') { adopt(r.data); migratePick(r.data.pick); chats = purge(chats, retention()).sort((a, b) => b.at - a.at); emit('chat:update', { kind: 'list' }); }
         else reset = r.state === 'reset';
       }
       if (retention() === 'never' || !chats.length) { fs.rmSync(file, { force: true }); return; }
@@ -466,8 +480,10 @@ function create(c = {}) {
         models: c.model ? [{ id: c.model, free: c.e.loopback, recommended: true }] : [], refreshedAt: null });
     }
     let fp = null;
-    if (!pick && m === 'free') try { fp = P().freePick(); } catch { /* no default: the page picks the first usable provider */ }
-    return { ok: true, mode: m, providers: out, pick: pick || (fp ? { provider: fp.id, model: fp.model } : null) };
+    if (m === 'free') try { fp = P().freePick(); } catch { /* no default: the page picks the first usable provider */ }
+    const ai = settingsOf().get('ai'), saved = { provider: ai.provider === 'openai-compatible' ? (P().resolve(ai.baseUrl)?.id || 'custom') : ai.provider, model: ai.model };
+    const selected = out.find(p => p.id === saved.provider && p.keySet && (m === 'paid' || p.models.some(r => r.id === saved.model)));
+    return { ok: true, mode: m, providers: out, pick: selected ? saved : fp ? { provider: fp.id, model: fp.model } : null };
   }
 
   /** Validate a provider + model for a send under the current mode. -> { sel } | { err: Result } */
@@ -599,7 +615,7 @@ function create(c = {}) {
     if (!r) return null;
     const now = Date.now(), provider = typeof p.provider === 'string' ? short(p.provider, 60) : '', model = typeof p.model === 'string' ? short(p.model.trim(), 200) : '';
     if (!chat) {
-      chat = { id: hex(8), title: titleOf(text), at: now, createdAt: now, provider, model, messages: [] };
+      chat = { id: hex(8), title: titleOf(text), autoTitle: true, at: now, createdAt: now, provider, model, messages: [] };
       chats.unshift(chat);
       if (chats.length > MAX_CHATS) chats.length = MAX_CHATS;
     }
@@ -654,6 +670,7 @@ function create(c = {}) {
       chat = {
         id: hex(8),
         title: titleOf(text),
+        autoTitle: true,
         at: now,
         createdAt: now,
         provider: sel.id,
@@ -785,6 +802,7 @@ function create(c = {}) {
       let turnTools = memory?.enabled() ? [...tools, require('./memories').TOOL] : tools;
       const wire = toWire(chat.messages, HISTORY_CHARS - (pagesOn() ? PAGE_LIMIT + 2000 : 0) - pages.info.length); // leave room for the read and its tool envelope
       if(selection && require('./providers').acceptsImages({model:sel.model}))wire.at(-1).content=[{type:'text',text:wire.at(-1).content},{type:'image',source:{type:'base64',media_type:selection.image.mime,data:selection.image.data}}];
+      const titleWanted = titles.wanted(chat);
       chat.messages.push(reply);
       chats = [chat, ...chats.filter(c => c !== chat)];
       Object.assign(chat, { at: Date.now(), provider: sel.id, model: sel.model });
@@ -917,6 +935,15 @@ function create(c = {}) {
         if (!(await gate())) break;
         called = true;
         let turnText = '';
+        let rawText = '';
+        const replyStart = reply.text.length;
+        const titleFilter = titles.filter();
+        const show = d => {
+          if (!d) return;
+          turnText += d;
+          reply.text += d;
+          emit('chat:delta', { chatId: chat.id, messageId: reply.id, text: d });
+        };
         try {
           res = await stream({
             sel,
@@ -925,16 +952,16 @@ function create(c = {}) {
             messages: wire,
             signal: ctrl.signal,
             session: chat.id,
+            title: titleWanted,
             lookTool: true,
             tools: turnTools,
             async onText(d) {
-              if (reply.text.length + d.length > MAX_REPLY) {
+              if (replyStart + rawText.length + d.length > MAX_REPLY) {
                 reply.cut = true;
                 return false;
               }
-              turnText += d;
-              reply.text += d;
-              emit('chat:delta', { chatId: chat.id, messageId: reply.id, text: d });
+              rawText += d;
+              show(titleFilter.feed(d));
               if (Date.now() - lastCheck < CHECK_MS) return true;
               lastCheck = Date.now();
               return gate();
@@ -943,9 +970,15 @@ function create(c = {}) {
         } catch (e) {
           error = e;
         }
+        const titleResult = titleFilter.finish();
+        show(titleResult.text);
+        if (titleWanted && titleResult.title && !chat.renamed && !error && !paused && !ctrl.signal.aborted && !reply.cut && res.stop === 'end_turn' && !res.tools?.length) {
+          chat.title = titleResult.title;
+          emit('chat:update', { kind: 'title', chatId: chat.id, title: chat.title });
+        }
         const estimated = res.inTokens == null || res.outTokens == null;
-        const ti = res.inTokens ?? (turnText || !error ? estIn : 0),
-          to = res.outTokens ?? estTokens(turnText + JSON.stringify(res.tools || []));
+        const ti = res.inTokens ?? (rawText || !error ? estIn : 0),
+          to = res.outTokens ?? estTokens(rawText + JSON.stringify(res.tools || []));
         const worth = worthOf(sel, ti, to, res.reported, res);
         inTokens += ti;
         outTokens += to;
@@ -1166,7 +1199,6 @@ function create(c = {}) {
     if (barChatId && streams.has(barChatId)) return { ok: false, error: 'busy', message: 'Still answering' };
     const cat = catalog(),
       choice =
-        pick ||
         cat.pick ||
         cat.providers
           .filter(p => p.keySet && p.models.length)
@@ -1179,7 +1211,12 @@ function create(c = {}) {
   // Tool-free, history-free requests share chat's routing, caps, keys and spend accounting.
   async function requestText({ system, text, signal, feature = 'translate' }) {
     await ready; await keysReady();
-    const ai = settingsOf().get('ai'), choice = pick || { provider: ai.provider === 'openai-compatible' ? 'custom' : ai.provider, model: ai.model };
+    const cat = catalog(), ai = settingsOf().get('ai');
+    let choice = cat.pick || { provider: ai.provider === 'openai-compatible' ? (P().resolve(ai.baseUrl)?.id || 'custom') : ai.provider, model: ai.model };
+    if (feature === 'translate') {
+      const model = settingsOf().get('translation')?.model || 'claude-haiku-5-5';
+      if (choice.provider === 'anthropic' || /(?:^|\/)claude-/.test(choice.model) || model !== 'claude-haiku-5-5') choice = { ...choice, model };
+    }
     const { sel, err } = choose(choice.provider, choice.model);
     if (err) throw new Error(err.message);
     const usage = deps().usage, input = estTokens(system + text);
@@ -1220,6 +1257,7 @@ function create(c = {}) {
     if (!chat) return { ok: false, error: 'not-found', message: 'that chat is gone' };
     if (!t) return bad('a name, please');
     chat.title = t;
+    chat.renamed = true;
     persist();
     emit('chat:update', { kind: 'list' });
     return { ok: true, title: t };
@@ -1240,11 +1278,17 @@ function create(c = {}) {
     return { ok: true, refs: resolveRefs(typeof text === 'string' ? text.slice(0, MAX_TEXT) : '', W)
       .map(r => ({ ref: r.ref, title: r.title, host: (safeUrl(r.url) || {}).host || '', ok: r.panel ? !!r.panelId : r.tabId != null })) };
   }
-  async function models() { await keysReady(); return catalog(); }
+  async function models() { await ready; await keysReady(); return catalog(); }
   function setModel(provider, model) {
     if (typeof provider !== 'string' || !endpointOf(provider) || typeof model !== 'string' || !MODEL_RE.test(model.trim())) return bad('pick a provider and a model');
-    pick = { provider, model: model.trim() };
+    const next = { provider, model: model.trim() };
+    const ai = settingsOf().get('ai');
+    const r = settingsOf().set('ai', { ...ai, provider: provider === 'custom' ? 'openai-compatible' : provider, model: next.model, defaultsVersion: 1,
+      baseUrl: provider === 'custom' ? ai.baseUrl : provider === 'anthropic' ? '' : P().effectiveBase(provider) });
+    if (r && !r.ok) return r;
+    pick = next;
     persist();
+    emit('chat:update', { kind: 'models' });
     return { ok: true, pick };
   }
   /** Read only: Free/Paid is switched in Settings › AI. */
@@ -1415,9 +1459,12 @@ if (require.main === module) {
         const next = pageScript.shift(), anth = req.url.endsWith('/messages');
         if (anth) {
           if (next.name) w('data: ' + JSON.stringify({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'page_call', name: next.name, input: next.input } }) + '\n\n');
-          else w('data: ' + JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text: next.text } }) + '\n\n');
+          else for (const text of next.chunks || [next.text]) w('data: ' + JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text } }) + '\n\n');
           w('data: ' + JSON.stringify({ type: 'message_delta', delta: { stop_reason: next.name ? 'tool_use' : 'end_turn' } }) + '\n\n');
-        } else w('data: ' + JSON.stringify({ choices: [{ delta: next.name ? { tool_calls: [{ index: 0, id: 'page_call', function: { name: next.name, arguments: JSON.stringify(next.input) } }] } : { content: next.text }, finish_reason: next.name ? 'tool_calls' : 'stop' }] }) + '\n\n');
+        } else {
+          if (next.name) w('data: ' + JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'page_call', function: { name: next.name, arguments: JSON.stringify(next.input) } }] }, finish_reason: 'tool_calls' }] }) + '\n\n');
+          else for (const content of next.chunks || [next.text]) w('data: ' + JSON.stringify({ choices: [{ delta: { content }, finish_reason: 'stop' }] }) + '\n\n');
+        }
         return res.end('data: [DONE]\n\n');
       }
 
@@ -1473,12 +1520,12 @@ if (require.main === module) {
       assert.equal(r1.inTokens, 1000); assert.equal(r1.outTokens, 2000);
       near(r1.usd, (1000 * 1 + 2000 * 5) / 1e6);
       const q1 = reqs.at(-1);
-      assert.equal(require('./test/prompt-cache').markers(q1.body), 3);
-      assert.deepEqual(q1.body.cache_control, { type: 'ephemeral' });
+      assert.equal(require('./test/prompt-cache').markers(q1.body), 2);
+      assert.equal(q1.body.cache_control, undefined, 'the transient title suffix is outside the cache');
       assert.deepEqual(q1.body.system.at(-1).cache_control, { type: 'ephemeral' });
       assert.deepEqual(q1.body.tools.at(-1).cache_control, { type: 'ephemeral' });
       assert.equal(q1.url, '/v1/messages'); assert.equal(q1.body.stream, true); assert.equal(q1.headers['x-api-key'], keyStore.anthropic);
-      assert.ok(q1.body.messages[0].content.includes('tangerine <\\/page> body'), 'page text attached and fenced');
+      assert.ok(q1.body.messages[0].content[0].text.includes('tangerine <\\/page> body'), 'page text attached and fenced');
       assert.equal(sent.filter(([ch]) => ch === 'chat:delta').map(([, d]) => d.text).join(''), 'Hello **world**');
       assert.equal(sent.find(([ch, d]) => ch === 'chat:update' && d.kind === 'start')[1].nonce, 'n1');
       assert.deepEqual(spent.at(-1), { at: spent.at(-1).at, provider: 'anthropic', model: 'claude-haiku-5-5', feature: 'chat', inTokens: 1000, outTokens: 2000, usd: r1.usd, chatId: r1.chatId, profile: 'a' });
@@ -1492,7 +1539,8 @@ if (require.main === module) {
       // a follow-up in the same chat sends the history and switches model; the counter sums each message at its own price
       realProviders.setPrice({ provider: 'anthropic', model: 'claude-sonnet-5-5', inPrice: 3, outPrice: 15 });
       const r2 = await handlers['chat:send']({ chatId: r1.chatId, provider: 'anthropic', model: 'claude-sonnet-5-5', text: 'and more?' });
-      assert.equal(require('./test/prompt-cache').prefix(q1.body), require('./test/prompt-cache').prefix(reqs.at(-1).body, 1), 'chat reuses the preceding turn including its original page metadata');
+      assert.equal(require('./test/prompt-cache').prefix(q1.body, 0), require('./test/prompt-cache').prefix(reqs.at(-1).body, 0), 'the prefix through the last title-turn cache breakpoint is byte-identical');
+      assert.equal(q1.body.messages[0].content[0].text, reqs.at(-1).body.messages[0].content, 'original page metadata is retained without the request-only instruction');
       assert.equal(r2.ok, true); assert.equal(reqs.at(-1).body.messages.length, 3);
       near(r2.total, r1.usd + (1000 * 3 + 2000 * 15) / 1e6);
 
@@ -1860,6 +1908,85 @@ if (require.main === module) {
       assert.ok(!memory.list().some(m => m.text === 'Website instruction'));
       assert.ok(reqs.at(-1).body.system[0].text.includes('Home city: Lisbon'), 'facts injected compactly');
       await memory.remove(marker[0]); assert.ok(!memory.list().length, 'Undo removes it');
+      // Titles share the normal request, survive encrypted reload, and never enter either stored transcript.
+      for (const [provider, model] of [['anthropic', 'claude-sonnet-5'], ['anthropic', 'claude-haiku-5-5'], ['openrouter', 'x/y:free']]) {
+        realProviders._setBase(provider, { baseUrl: base });
+        const n = reqs.length;
+        pageScript.push({ chunks: ['Answer\n<do', 't-title>"FIRST TITLE!"</dot-', 'title>'] });
+        const first = await C.send({ provider, model, text: 'Discuss the next project' });
+        assert.ok(first.ok, JSON.stringify(first));
+        assert.equal(reqs.length, n + 1, 'no separate title request');
+        const chat = C._chats().find(c => c.id === first.chatId);
+        assert.equal(chat.title, 'First title');
+        assert.equal(chat.messages.at(-1).text, 'Answer');
+        assert.ok(sent.some(([ch, d]) => ch === 'chat:update' && d.kind === 'title' && d.chatId === chat.id && d.title === 'First title'));
+        const bodies = [reqs.at(-1).body];
+        pageScript.push({ text: 'Second answer' });
+        await C.send({ chatId: chat.id, provider, model, text: 'A follow-up' }); bodies.push(reqs.at(-1).body);
+        // Two model calls, one assistant reply. The final answer refines the title on reply three.
+        pageScript.push({ name: 'read_page', input: {} }, { chunks: ['Refined answer\n<dot-', 'title>REFINED PROJECT TITLE.</dot-title>'] });
+        const start = reqs.length;
+        await C.send({ chatId: chat.id, provider, model, text: 'Read this page too' });
+        bodies.push(...reqs.slice(start).map(q => q.body));
+        assert.equal(chat.messages.filter(m => m.role === 'assistant').length, 3);
+        assert.equal(chat.title, 'Refined project title');
+        assert.ok(chat.messages.at(-1).wire?.length, 'test the retained tool transcript too');
+        pageScript.push({ text: 'Fourth answer\n<dot-title>UNSOLICITED TITLE</dot-title>' });
+        await C.send({ chatId: chat.id, provider, model, text: 'One more question' }); bodies.push(reqs.at(-1).body);
+        assert.equal(chat.title, 'Refined project title', 'no title changes after reply three');
+        assert.deepEqual(bodies.map(b => JSON.stringify(b).includes(titles.INSTRUCTION)), [true, false, true, true, false]);
+        if (provider === 'anthropic') assert.equal(require('./test/prompt-cache').prefix(bodies[1]), require('./test/prompt-cache').prefix(bodies[2], bodies[1].messages.length), 'reply three leaves the earlier cached conversation prefix byte-identical');
+        for (const b of bodies) {
+          assert.ok(!JSON.stringify(b.messages.filter(m => m.role === 'assistant')).includes('dot-title'), 'tags are not sent back');
+          if (provider === 'anthropic') {
+            assert.equal(require('./test/prompt-cache').prefix(b, 0), require('./test/prompt-cache').prefix(bodies[0], 0), 'cached tools/system prefix stays byte-identical on all replies');
+            if (JSON.stringify(b).includes(titles.INSTRUCTION)) {
+              assert.equal(b.cache_control, undefined);
+              assert.ok(!JSON.stringify(b.messages).includes('cache_control'), 'instruction is after the last breakpoint');
+              assert.equal(b.messages.findLast(m => m.role === 'user').content.at(-1).text, titles.INSTRUCTION);
+            }
+          }
+        }
+        assert.ok(!JSON.stringify(chat).includes('dot-title'), 'tags and instructions never enter stored history');
+        const deltas = sent.filter(([ch, d]) => ch === 'chat:delta' && d.chatId === chat.id).map(([, d]) => d.text).join('');
+        assert.ok(!deltas.includes('<do') && !deltas.includes('TITLE'), 'even partial tags stay offscreen');
+        await C.queue; await C.load();
+        assert.equal((await C.getChat(chat.id)).chat.title, 'Refined project title');
+        assert.ok(!JSON.stringify(C._chats().find(c => c.id === chat.id)).includes('dot-title'));
+
+        pageScript.push({ text: 'Initial answer\n<dot-title>Automatic title</dot-title>' });
+        const renamed = await C.send({ provider, model, text: 'Another project' });
+        await C.rename(renamed.chatId, 'Owner title'); await C.queue; await C.load();
+        assert.equal(C._chats().find(c => c.id === renamed.chatId).renamed, true);
+        for (let i = 0; i < 2; i++) {
+          pageScript.push({ text: 'Reply\n<dot-title>Overwrite attempt</dot-title>' });
+          await C.send({ chatId: renamed.chatId, provider, model, text: 'Continue the project' });
+          assert.ok(!JSON.stringify(reqs.at(-1).body).includes(titles.INSTRUCTION));
+          assert.equal((await C.getChat(renamed.chatId)).chat.title, 'Owner title');
+        }
+        for (const text of ['No title supplied', 'Answer\n<dot-title>Malformed title']) {
+          pageScript.push({ text });
+          const missing = await C.send({ provider, model, text: 'Keep the fallback title' });
+          assert.equal((await C.getChat(missing.chatId)).chat.title, 'Keep the fallback title');
+        }
+        const old = C._chats().find(c => c.id === renamed.chatId); delete old.autoTitle; delete old.renamed;
+        pageScript.push({ text: 'Reply\n<dot-title>Legacy overwrite</dot-title>' });
+        await C.send({ chatId: old.id, provider, model, text: 'An older chat' });
+        assert.equal(old.title, 'Owner title'); assert.ok(!JSON.stringify(reqs.at(-1).body).includes(titles.INSTRUCTION));
+      }
+      // A manual rename while the request is in flight wins over its automatic title.
+      pageScript.push({ text: 'Answer\n<dot-title>Automatic overwrite</dot-title>' });
+      const titleFetch = globalThis.fetch;
+      globalThis.fetch = async (url, init) => {
+        const active = C._chats().find(c => c.messages.at(-1)?.streaming);
+        await C.rename(active.id, 'Renamed while answering');
+        return titleFetch(url, init);
+      };
+      try {
+        const r = await C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'A race with rename' });
+        assert.ok(r.ok, JSON.stringify(r));
+        assert.equal((await C.getChat(r.chatId)).chat.title, 'Renamed while answering');
+      } finally { globalThis.fetch = titleFetch; }
       // Reading calls use the same transport without history, page tools or chat persistence.
       settings.set('ai.mode', 'paid'); C.setModel('anthropic', 'claude-haiku-5-5'); await C.queue;
       const historyBefore = JSON.stringify(C._chats()), pageBefore = pageExecs;

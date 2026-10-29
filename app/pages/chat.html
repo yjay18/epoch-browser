@@ -40,9 +40,19 @@
     <form id="composer" autocomplete="off">
       <p id="dashboardContext" class="mono" hidden></p><ul id="attach" class="attach" aria-label="Attached tabs" hidden></ul>
       <div id="selectionChip" class="selection-chip" hidden></div>
-      <textarea id="input" rows="1" placeholder="Message" aria-label="Message" spellcheck="true"></textarea>
-      <!-- one quiet row: the model button (its menu opens upward: providers with a key, then that provider's models), Lab, Background, Files, @page, Send -->
-      <div class="row">
+      <div class="composer-box">
+        <textarea id="input" rows="2" placeholder="Message" aria-label="Message" spellcheck="true"></textarea>
+        <div class="row">
+        <button id="addAttachment" class="btn small quiet" type="button" aria-label="Add attachment" aria-haspopup="dialog" aria-expanded="false" aria-controls="attachmentMenu"><svg width="14" height="14" aria-hidden="true"><defs><symbol id="i-add" viewBox="0 0 14 14"><g fill="currentColor"><circle cx="7" cy="3" r=".8"/><circle cx="7" cy="5" r=".8"/><circle cx="7" cy="7" r=".8"/><circle cx="7" cy="9" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="3" cy="7" r=".8"/><circle cx="5" cy="7" r=".8"/><circle cx="9" cy="7" r=".8"/><circle cx="11" cy="7" r=".8"/></g></symbol></defs><use href="#i-add"/></svg></button>
+          <div id="attachmentMenu" class="attachment-menu" role="dialog" aria-label="Attachments and tools" hidden>
+            <button id="addPage" class="btn small quiet" type="button">Attach page <span class="mono">@page</span></button>
+            <button id="selectPage" class="btn small quiet" type="button">Select on page <span class="mono">⌘⇧S</span></button>
+            <button id="attachPanel" class="btn small quiet" type="button">Attach side panel <span class="mono">@panel</span></button>
+            <button id="labFiles" class="btn small quiet" type="button">Files</button>
+            <label class="lab-toggle"><input id="lab" type="checkbox" role="switch">Lab</label>
+            <label class="lab-toggle bg-toggle"><input id="bg" type="checkbox" role="switch">Background</label>
+          </div>
+          <span class="grow"></span>
         <button id="modelBtn" class="btn small quiet pickbtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="modelMenu"><span class="mn"></span><span class="mp"></span></button>
         <div id="modelMenu" class="pop" role="dialog" aria-label="Choose a model" hidden>
           <ul id="provPane" class="pane" role="listbox" aria-label="Providers"></ul>
@@ -51,23 +61,20 @@
             <ul id="modelPane" role="listbox" aria-label="Models"></ul>
           </div>
         </div>
-        <label class="lab-toggle"><input id="lab" type="checkbox" role="switch">Lab</label>
-        <!-- off: the agent works on the visible screen; on: in hidden background tabs you can watch -->
-        <label class="lab-toggle bg-toggle" title="Work in background tabs you can watch"><input id="bg" type="checkbox" role="switch">Background</label>
-        <button id="labFiles" class="btn small quiet" type="button">Files</button>
-        <button id="addAttachment" class="btn small quiet" type="button" aria-label="Add attachment" aria-expanded="false" aria-controls="attachmentMenu"><svg width="14" height="14" aria-hidden="true"><defs><symbol id="i-add" viewBox="0 0 14 14"><g fill="currentColor"><circle cx="7" cy="3" r=".8"/><circle cx="7" cy="5" r=".8"/><circle cx="7" cy="7" r=".8"/><circle cx="7" cy="9" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="3" cy="7" r=".8"/><circle cx="5" cy="7" r=".8"/><circle cx="9" cy="7" r=".8"/><circle cx="11" cy="7" r=".8"/></g></symbol></defs><use href="#i-add"/></svg></button>
-        <div id="attachmentMenu" class="attachment-menu" role="menu" hidden><button id="attachPanel" class="btn small quiet" type="button" role="menuitem">Attach side panel <span class="mono">@panel</span></button><button id="selectPage" class="btn small quiet" type="button" role="menuitem">Select on page <span class="mono">⌘⇧S</span></button></div>
-        <button id="addPage" class="btn small quiet" type="button" title="Attach the page you are on">@page</button>
-        <span class="grow"></span>
-        <button id="stop" class="btn small" type="button" hidden>Stop</button>
-        <button id="send" class="btn small accent" type="submit">Send</button>
+          <button id="mic" class="icon" type="button" aria-label="Dictate" title="Dictate" hidden><svg width="14" height="14" aria-hidden="true"><symbol id="i-mic" viewBox="0 0 14 14"><g fill="currentColor"><circle cx="5" cy="2" r=".8"/><circle cx="7" cy="2" r=".8"/><circle cx="9" cy="2" r=".8"/><circle cx="5" cy="4" r=".8"/><circle cx="9" cy="4" r=".8"/><circle cx="5" cy="6" r=".8"/><circle cx="7" cy="6" r=".8"/><circle cx="9" cy="6" r=".8"/><circle cx="3" cy="6" r=".8"/><circle cx="11" cy="6" r=".8"/><circle cx="3" cy="8" r=".8"/><circle cx="5" cy="10" r=".8"/><circle cx="7" cy="10" r=".8"/><circle cx="9" cy="10" r=".8"/><circle cx="11" cy="8" r=".8"/><circle cx="7" cy="12" r=".8"/></g></symbol><use href="#i-mic"/></svg></button>
+          <button id="stop" class="btn small" type="button" hidden>Stop</button>
+          <button id="send" class="action" type="submit" aria-label="Send" title="Send" hidden><svg width="14" height="14" aria-hidden="true"><symbol id="i-send" viewBox="0 0 14 14"><g fill="currentColor"><circle cx="7" cy="2" r=".8"/><circle cx="5" cy="4" r=".8"/><circle cx="9" cy="4" r=".8"/><circle cx="3" cy="6" r=".8"/><circle cx="7" cy="6" r=".8"/><circle cx="11" cy="6" r=".8"/><circle cx="7" cy="4" r=".8"/><circle cx="7" cy="8" r=".8"/><circle cx="7" cy="10" r=".8"/><circle cx="7" cy="12" r=".8"/></g></symbol><use href="#i-send"/></svg></button>
+          <button id="voice" class="action" type="button" aria-label="Voice mode" title="Voice mode" hidden><svg width="14" height="14" aria-hidden="true"><symbol id="i-voice" viewBox="0 0 14 14"><g fill="currentColor"><circle cx="1" cy="6" r=".8"/><circle cx="1" cy="8" r=".8"/><circle cx="4" cy="4" r=".8"/><circle cx="4" cy="6" r=".8"/><circle cx="4" cy="8" r=".8"/><circle cx="4" cy="10" r=".8"/><circle cx="7" cy="2" r=".8"/><circle cx="7" cy="4" r=".8"/><circle cx="7" cy="6" r=".8"/><circle cx="7" cy="8" r=".8"/><circle cx="7" cy="10" r=".8"/><circle cx="7" cy="12" r=".8"/><circle cx="10" cy="4" r=".8"/><circle cx="10" cy="6" r=".8"/><circle cx="10" cy="8" r=".8"/><circle cx="10" cy="10" r=".8"/><circle cx="13" cy="6" r=".8"/><circle cx="13" cy="8" r=".8"/></g></symbol><use href="#i-voice"/></svg></button>
+        </div>
       </div>
+      <button id="voiceState" class="voice-state mono" type="button" hidden><span class="dots" aria-hidden="true"></span>Voice mode · tap to stop</button>
       <p id="status" class="status mono" aria-live="polite"></p>
     </form>
   </main>
 </div>
 <script src="ui-copy.js"></script>
 <script src="spend-words.js"></script>
+<script src="chat-voice.js"></script>
 <script src="chat.js"></script>
 </body>
 </html>

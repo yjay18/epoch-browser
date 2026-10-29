@@ -303,6 +303,7 @@ function renameRow(li, c) {
 }
 
 async function openChat(id) {
+  voice.stop();
   selection = null; renderSelection();
   const r = await call(api.get(id));
   if (!r.ok) { status(errText(r), true); return loadList(); }
@@ -324,7 +325,9 @@ async function openChat(id) {
 function newChat() {
   selection = null; renderSelection();
   dashboardContext();
+  voice.stop();
   S.chatId = null; S.messages = []; S.live = null;
+  S.provider = ''; S.model = ''; loadModels();
   $('lab').checked=false;document.body.classList.remove('lab-on');
   setBg(false); // a new chat starts on the visible screen
   $('title').textContent = 'New chat';
@@ -506,7 +509,7 @@ function previewContext() {
 // ---------- send / stop ----------
 function setBusy(on) {
   S.busy = on;
-  $('send').hidden = on;
+  renderAction();
   $('stop').hidden = !on;
 }
 async function send() {
@@ -523,6 +526,7 @@ async function send() {
   if (S.chatId === (r.chatId || sentFor)) setBusy(false); // the reply itself arrives through chat:update 'done'
   if (!r.ok && r.error !== 'stopped') status(errText(r), true); // before the start event the draft stays in the box
   loadList();
+  return r.ok ? S.messages.filter(m => m.role === 'assistant').at(-1)?.text : '';
 }
 function stop() { if (S.chatId) call(api.stop(S.chatId)); }
 // a simple command ("open youtube", "search for …") runs without a model; main decides for sure (agent.quickIntent)
@@ -533,6 +537,7 @@ function setBg(on) { $('bg').checked = on; document.body.classList.toggle('bg-on
 function listen() {
   api.on('chat:update', d => {
     if (!d) return;
+    if (d.kind === 'title' && d.chatId === S.chatId) $('title').textContent = d.title;
     if (d.kind === 'dashboard-context') { if(S.busy)return status('Stop the current reply before changing dashboards',true);newChat();dashboardContext(d.id,d.name);$('input').focus();return; }
     if(d.kind==='dashboard-detached'&&d.chatId===S.chatId)dashboardContext();
     if (d.kind === 'start' && (d.fromBar || d.nonce && d.nonce === S.nonce)) { // our own send: adopt the chat and show both turns
@@ -560,7 +565,7 @@ function listen() {
       setBusy(false);
     }
     if (d.kind === 'start' && d.chatId === S.chatId && d.nonce !== S.nonce) return openChat(S.chatId); // sent from the other view
-    if (d.kind === 'mode' || d.kind === 'models') return loadModels(); // a key added or cleared, a list refreshed
+    if (d.kind === 'mode' || d.kind === 'models') { S.provider = ''; S.model = ''; return loadModels(); } // a key added or cleared, a list refreshed
     if (d.kind === 'list' && d.deleted && d.deleted === S.chatId) newChat();
     loadList();
   });
@@ -580,7 +585,7 @@ function listen() {
 }
 
 // ---------- wiring ----------
-function autosize() { const t = $('input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; }
+function autosize() { renderAction(); const t = $('input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; }
 function openSide() { document.body.classList.add('side-open'); $('sideBtn').setAttribute('aria-expanded', 'true'); }
 function closeSide() { document.body.classList.remove('side-open'); $('sideBtn').setAttribute('aria-expanded', 'false'); }
 
@@ -610,6 +615,29 @@ async function selectOnPage() {
   else if (r.error !== 'cancelled') status(errText(r), true);
 }
 
+let dictationAvailable = false, utterance;
+function renderAction() {
+  const text = !!$('input').value.trim();
+  $('send').hidden = S.busy || !text;
+  $('voice').hidden = S.busy || text || !dictationAvailable;
+}
+async function dictate() { $('input').focus(); const r = await call(api.dictation()); if (!r.ok) status(errText(r), true); return r.ok; }
+const voice = window.DotVoice.create({
+  input: () => $('input').value,
+  listen: dictate,
+  stopListening: () => { $('input').blur(); },
+  send,
+  cancelSpeech: () => window.speechSynthesis?.cancel(),
+  state: active => { $('voiceState').hidden = !active; },
+  speak: text => new Promise(resolve => {
+    const synth = window.speechSynthesis, local = synth?.getVoices().find(v => v.localService);
+    if (!local) return resolve(false);
+    utterance = new SpeechSynthesisUtterance(text); utterance.voice = local;
+    utterance.onend = () => resolve(true); utterance.onerror = () => resolve(false); synth.speak(utterance);
+  })
+});
+addEventListener('pagehide', () => voice.stop());
+document.addEventListener('visibilitychange', () => { if (document.hidden) voice.stop(); });
 function init() {
   if (!api) { status('This page only works inside Dot', true); return; }
   emptyEl = $('empty');
@@ -624,6 +652,7 @@ function init() {
   $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadList, 150); });
   wireMenu();
   $('addPage').addEventListener('click', () => {
+    $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false');
     const t = $('input');
     if (!/(^|\s)@page\b/.test(t.value)) t.value = ('@page ' + t.value).trimEnd() + ' ';
     t.focus();
@@ -631,14 +660,21 @@ function init() {
     previewContext();
   });
   $('composer').addEventListener('submit', e => { e.preventDefault(); send(); });
+  $('voice').onclick = () => voice.start();
+  $('voiceState').onclick = () => voice.stop();
+  $('mic').onclick = () => { voice.stop(); dictate(); };
+  call(api.dictationState()).then(r => { dictationAvailable = r.ok && r.supported; $('mic').hidden = !dictationAvailable; renderAction(); });
   $('stop').addEventListener('click', stop);
-  $('input').addEventListener('input', () => { autosize(); previewContext(); });
+  $('input').addEventListener('input', e => { autosize(); previewContext(); voice.changed(e.isComposing); });
+  $('input').addEventListener('compositionstart', () => voice.changed(true));
+  $('input').addEventListener('compositionend', () => voice.changed());
   $('input').addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
   });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
-    if (S.busy) stop();
+    if (voice.active()) voice.stop();
+    else if (S.busy) stop();
     else if (document.body.classList.contains('side-open')) closeSide();
   });
   renderLog();
@@ -659,7 +695,13 @@ $('attachPanel').addEventListener('click', () => {
     if (!/(^|\s)@panel\b/i.test($('input').value)) $('input').value = ($('input').value.trimEnd() + ' @panel ').trimStart();
     $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false'); previewContext(); autosize(); $('input').focus();
   });
-  $('addAttachment').addEventListener('click', () => { const menu = $('attachmentMenu'); menu.hidden = !menu.hidden; $('addAttachment').setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) $('attachPanel').focus(); });
+  $('addAttachment').addEventListener('click', () => { const menu = $('attachmentMenu'); menu.hidden = !menu.hidden; $('addAttachment').setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) $('addPage').focus(); });
 $('selectPage').addEventListener('click', selectOnPage);
 document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); selectOnPage(); } if (e.key === 'Escape') { $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false'); } });
 document.addEventListener('mousedown', e => { if (!e.target.closest('#attachmentMenu,#addAttachment')) { $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false'); } });
+
+$('attachmentMenu').addEventListener('keydown', e => {
+  const items = [...$('attachmentMenu').querySelectorAll('button,input')], i = items.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus(); }
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false'); $('addAttachment').focus(); }
+});

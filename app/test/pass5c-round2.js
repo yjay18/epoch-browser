@@ -287,6 +287,7 @@ module.exports = async ({ P, check, reject }) => {
       KEYISH: require('../history').KEYISH,
       norm: s => s.trim().toLowerCase().replace(/\s+/g, ' '),
       askMode: false,
+      menuCommand: null,
       dot: {
         chat: {
           ask: async text => {

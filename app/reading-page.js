@@ -35,11 +35,95 @@ function readingPage(op, arg = {}) {
         else if (!excluded(n)) for (const attr of ['title', 'alt', 'placeholder', 'aria-label']) if (n.hasAttribute(attr)) remember(n, attr);
       } while ((n = walk.nextNode()) && ++count < 30000);
     }
+    const dissolves = new Set();
+    let highlight, sheet;
+    function swap(r, text, stagger = 0) {
+      const write = () => { if (r.attr) r.node.setAttribute(r.attr, text); else r.node.nodeValue = text; };
+      if (value(r) === text) return;
+      if (r.attr || !safe(r) || !viewport(element(r)) || typeof Highlight === 'undefined' ||
+          typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches ||
+          r.node.length > 300 || text.length > 300 || dissolves.size >= 24) { write(); return; }
+      let host, range, job;
+      const finish = () => { host?.remove(); if (range) highlight?.delete(range); dissolves.delete(job); };
+      try {
+        const e = element(r), style = getComputedStyle(e);
+        // Rotated, vertical, clipped and editable text keeps its own rendering.
+        for (let a = e; a; a = a.parentElement) {
+          const cs = getComputedStyle(a);
+          if (cs.transform !== 'none' || cs.writingMode !== 'horizontal-tb' || cs.direction !== 'ltr' ||
+              cs.opacity !== '1' || cs.filter !== 'none' || cs.overflow !== 'visible') { write(); return; }
+        }
+        range = document.createRange(); range.selectNodeContents(r.node);
+        const oldRect = range.getBoundingClientRect();
+        if (!oldRect.width || !oldRect.height || oldRect.width * oldRect.height > 400000) { write(); return; }
+        // Rasterise the glyphs at their actual character rects, then sample their ink as tiny dots.
+        const raster = () => {
+          const bounds = range.getBoundingClientRect(), c = document.createElement('canvas');
+          c.width = Math.ceil(bounds.width + 24); c.height = Math.ceil(bounds.height + 24);
+          if (c.width * c.height > 400000) throw new Error('large text');
+          const g = c.getContext('2d'); g.font = style.font; g.fillStyle = style.color;
+          for (let i = 0; i < r.node.length; i++) {
+            const ch = r.node.nodeValue[i]; if (/\s/.test(ch)) continue;
+            range.setStart(r.node, i); range.setEnd(r.node, i + 1);
+            const rects = range.getClientRects(); if (rects.length !== 1) throw new Error('complex text');
+            const box = rects[0], m = g.measureText(ch);
+            g.fillText(ch, box.left - bounds.left + 12, box.top - bounds.top + 12 +
+              (box.height + m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+          }
+          range.selectNodeContents(r.node);
+          const ink = g.getImageData(0, 0, c.width, c.height).data, dots = [];
+          for (let y = 0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2) {
+            if (ink[(y * c.width + x) * 4 + 3] > 48) dots.push([x + bounds.left - 12, y + bounds.top - 12]);
+          }
+          return { bounds, dots };
+        };
+        const old = raster(); write(); range.selectNodeContents(r.node); const next = raster();
+        const left = Math.min(old.bounds.left, next.bounds.left) - 28, top = Math.min(old.bounds.top, next.bounds.top) - 28;
+        const width = Math.ceil(Math.max(old.bounds.right, next.bounds.right) - left + 28);
+        const height = Math.ceil(Math.max(old.bounds.bottom, next.bounds.bottom) - top + 28);
+        if (width * height > 600000) throw new Error('large overlay');
+        if (!highlight) {
+          highlight = new Highlight(); sheet = new CSSStyleSheet();
+          sheet.replaceSync('::highlight(dot-translate){color:transparent!important;text-shadow:none!important}');
+          document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; CSS.highlights.set('dot-translate', highlight);
+        }
+        host = document.createElement('div'); host.dataset.dotDissolve = ''; host.setAttribute('aria-hidden', 'true');
+        for (const [k, v] of Object.entries({ all: 'initial', display: 'block', position: 'fixed', left: left + 'px', top: top + 'px', width: width + 'px', height: height + 'px', pointerEvents: 'none', zIndex: '2147483646', contain: 'strict' }))
+          host.style.setProperty(k.replace(/[A-Z]/g, c => '-' + c.toLowerCase()), v, 'important');
+        const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+        host.attachShadow({ mode: 'closed' }).append(canvas); document.documentElement.append(host);
+        highlight.add(range); const g = canvas.getContext('2d'), began = performance.now() + Math.min(stagger, 100);
+        const source = r.node.nodeValue, sx = scrollX, sy = scrollY;
+        job = finish; dissolves.add(job);
+        function frame(now) {
+          if (!dissolves.has(job)) return;
+          if (!safe(r) || r.node.nodeValue !== source || scrollX !== sx || scrollY !== sy ||
+              Math.abs(range.getBoundingClientRect().top - next.bounds.top) > 1 || Math.abs(range.getBoundingClientRect().left - next.bounds.left) > 1 ||
+              matchMedia('(prefers-reduced-motion: reduce)').matches) return finish();
+          const t = Math.max(0, (now - began) / 480);
+          if (t >= 1) return finish();
+          g.clearRect(0, 0, width, height); g.fillStyle = style.color;
+          const draw = (dots, progress, incoming) => {
+            g.globalAlpha = incoming ? progress : 1 - progress;
+            for (let i = 0; i < dots.length; i++) {
+              const [x, y] = dots[i], drift = incoming ? 1 - progress : progress;
+              const angle = i * 2.39996, distance = drift * (6 + i % 17);
+              g.beginPath(); g.arc(x - left + Math.cos(angle) * distance, y - top + Math.sin(angle) * distance, .8, 0, Math.PI * 2); g.fill();
+            }
+          };
+          if (t < .52) draw(old.dots, Math.min(1, t / .52), false);
+          if (t > .3) draw(next.dots, Math.min(1, (t - .3) / .7), true);
+          requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame); setTimeout(finish, 600);
+      } catch { finish(); write(); }
+    }
     function stop() {
+      for (const finish of [...dissolves]) finish();
       active = false; observer?.disconnect(); intersection?.disconnect(); roots.clear();
       for (const r of records.values()) {
         if (r.applied !== null && r.node.isConnected && value(r) === r.applied) {
-          if (r.attr) r.node.setAttribute(r.attr, r.original); else r.node.nodeValue = r.original;
+          swap(r, r.original, Number(r.id) % 6 * 16);
         }
         r.applied = null; r.pending = false;
       }
@@ -81,7 +165,7 @@ function readingPage(op, arg = {}) {
         const r = records.get(item.id);
         if (!r || !safe(r) || value(r) !== r.original || typeof item.text !== 'string') continue;
         const text = r.original.match(/^\s*/)[0] + item.text.trim() + r.original.match(/\s*$/)[0];
-        if (r.attr) r.node.setAttribute(r.attr, text); else r.node.nodeValue = text;
+        swap(r, text, Number(r.id) % 6 * 16);
         r.applied = text; r.pending = false;
       }
     }

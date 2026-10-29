@@ -133,7 +133,11 @@ const hasBrowserTools = body => { const names = (body.tools || []).map(t => t.na
  * @returns {Promise<{ base:string, requests:object[], status:number, close:()=>Promise<void> }>}
  */
 async function fakeServers() {
-  const state = { requests: [], status: 0, base: '' };
+  const state = { requests: [], status: 0, base: '', title: '' };
+  const titleReply = (out, userText) => {
+    if (state.title && !out.calls.length && userText.includes(require('../chat-title').INSTRUCTION)) out.text += '\n<dot-title>' + state.title + '</dot-title>';
+    return out;
+  };
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     const auth = req.headers['x-api-key'] || String(req.headers.authorization || '').replace(/^Bearer /, '');
@@ -151,7 +155,7 @@ async function fakeServers() {
       const last = (body.messages || []).at(-1) || {};
       const results = Array.isArray(last.content) ? last.content.filter(b => b.type === 'tool_result').map(b => flatText(b.content)) : [];
       const userText = (body.messages || []).filter(m => m.role === 'user').map(m => flatText(m.content)).join('\n');
-      const out = brain({ system: flatText(body.system), userText, results, hasTools: hasBrowserTools(body) });
+      const out = titleReply(brain({ system: flatText(body.system), userText, results, hasTools: hasBrowserTools(body) }), userText);
       const usage = { input_tokens: Math.ceil(JSON.stringify(body).length / 4), output_tokens: Math.ceil(out.text.length / 4) + 20 * out.calls.length };
       if (oc) Object.assign(usage, ocCost(body.model, usage.input_tokens, usage.output_tokens));
       const content = [{ type: 'text', text: out.text }, ...out.calls.map(c => ({ type: 'tool_use', id: c.id, name: c.name, input: c.input }))];
@@ -172,7 +176,7 @@ async function fakeServers() {
       const results = msgs.slice(i).map(m => String(m.content || ''));
       const userText = msgs.filter(m => m.role === 'user').map(m => String(m.content || '')).join('\n');
       const system = (msgs.find(m => m.role === 'system') || {}).content || '';
-      const out = brain({ system, userText, results, hasTools: hasBrowserTools(body) });
+      const out = titleReply(brain({ system, userText, results, hasTools: hasBrowserTools(body) }), userText);
       const usage = { prompt_tokens: Math.ceil(JSON.stringify(body).length / 4), completion_tokens: Math.ceil(out.text.length / 4) + 20 * out.calls.length };
       if (oc) Object.assign(usage, { completion_tokens_details: { reasoning_tokens: 4 } }, ocCost(body.model, usage.prompt_tokens, usage.completion_tokens));
       const tool_calls = out.calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.input) } }));
