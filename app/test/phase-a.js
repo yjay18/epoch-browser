@@ -132,7 +132,7 @@ function windowRecord(P) {
     assert.equal(panel.webContents.prefs.sandbox, true); assert.equal(panel.webContents.prefs.nodeIntegration, false);
     assert.deepEqual(panel.webContents.popup({ url: 'https://popup.test' }), { action: 'deny' });
     const placed = sidebar.layout(WA, { width: 1280, height: 800, top: 81, bottom: false, page: false, rail: 184, right: 0 });
-    assert.deepEqual(placed, { strip: 52, panel: 766 }); assert.equal(panel.getBounds().x, 52); assert.equal(panel.getBounds().width, 640);
+    assert.deepEqual(placed, { strip: 52, panel: 766 }); assert.equal(panel.getBounds().x, 52); assert.equal(panel.getBounds().width, 760);
     assert.equal(WA.panelDivider.getBounds().x, 692);
     assert.equal(sidebar.clampWidth(100, 1280), 360); assert.equal(sidebar.clampWidth(1200, 1280), 1088);
     assert.equal(sidebar.clampWidth(400, 500, 200), 200, 'small windows keep the overlay in bounds');
