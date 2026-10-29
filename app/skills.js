@@ -110,6 +110,7 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt, browserO
         instructions: Buffer.from(row.snapshot.files[e.instructions], 'base64').toString(),
         actions: e.actions.map(({ api, ...a }) => a)
       };
+      if(row.name==='dashboards')result.types=require('./widget-types').of(P).list();
       return result;
     }
     if (name !== 'skill_call') S.bad('use use_skill and skill_call');
@@ -147,14 +148,14 @@ function dashboardTurn(state){
 }
 // A model that writes a widget's own fields beside type ({type:'clock',zones:[…]}) got a silent default widget (a local
 // clock): an unknown spec field is refused with the shape to use, so it fixes the call.
-const SPEC_KEYS=new Set(['type','title','data','grid','style','recipe','schedule','source','computed','watch','id','space','runtime']); // the last three: a widget copied from list (they are replaced)
-function specKeys(spec){const extra=spec&&typeof spec==='object'&&!Array.isArray(spec)?Object.keys(spec).filter(k=>!SPEC_KEYS.has(k)):[];if(extra.length)S.bad(`unknown widget spec field ${extra.join(', ')} · put the widget's own fields under data, e.g. {type:"clock",data:{zones:["Asia/Tokyo"]},source:{kind:"live",data:"clock"}}`);}
+const SPEC_KEYS=new Set(['type','template','inputs','title','data','grid','style','recipe','schedule','source','computed','watch','id','space','runtime']); // the last three: a widget copied from list (they are replaced)
+function specKeys(spec){if(spec?.inputs!==undefined&&!spec.template)S.bad('inputs require a saved template · put built-in widget fields under data');const extra=spec&&typeof spec==='object'&&!Array.isArray(spec)?Object.keys(spec).filter(k=>!SPEC_KEYS.has(k)):[];if(extra.length)S.bad(`unknown widget spec field ${extra.join(', ')} · put the widget's own fields under data, e.g. {type:"clock",data:{zones:["Asia/Tokyo"]},source:{kind:"live",data:"clock"}}`);}
 const hasText=v=>typeof v==='string'?!!v:v&&typeof v==='object'?Object.values(v).some(hasText):false;
 const unresolvedZones=spec=>spec?.type==='clock'?require('./widget-kit').clockZones(spec.data||{}).unresolvedZones||[]:[];
 // Chat changes apply at once as a draft the owner accepts or discards when the turn ends; nothing here asks or persists.
 // The draft records URLs the owner did not name (held until Accept) and whether page/tool data reached this turn.
 function dashboardDraft(state,widgets=[]){
-  const urls=[...new Set(widgets.flatMap(w=>[...(w.recipe?.urls||[]),...(['feed','list','links'].includes(w.type)?(w.data?.items||[]).map(x=>x.url).filter(Boolean):[]),...(w.type==='image'&&w.data?.url?[w.data.url]:[])]))];
+  const urls=[...new Set(widgets.flatMap(w=>[...(w.recipe?.urls||[]),...(['feed','list','links'].includes(w.type)?(w.data?.items||[]).map(x=>x.url).filter(Boolean):[]),...(w.type==='image'&&w.data?.url?[w.data.url]:[]),...Object.values(w.inputs||{}).filter(v=>typeof v==='string'&&/^https?:\/\//.test(v))]))];
   const ownerUrls=new Set((state.ownerMessage?.match(/https?:\/\/[^\s<>"'`]+/g)||[]).map(u=>{try{return require('./widget-kit').url(u.replace(/[.,;)\]]+$/g,''));}catch{return '';}}));
   if(state.signal?.aborted)throw Object.assign(new Error('stopped'),{code:'stopped'});
   return {urls:urls.filter(u=>!ownerUrls.has(u)),tainted:state.dashboardTainted===true};
@@ -179,7 +180,8 @@ async function core(P, api, input, state) {
     return api === 'settings.get' ? s.get(input.key) : s.set(input.key, input.value);
   }
   if (api === 'dashboards.inspect') {dashboardTurn(state);if(require('./dashboards').of(P).get(input.id)?.id!==state.dashboardId)S.bad('inspect the attached dashboard only');return require('./dashboards').inspect(P,input.id,{model:state.model});}
-  if (api === 'dashboards.list') return require('./dashboards').of(P).list();
+  if (api === 'dashboards.list') return {...require('./dashboards').of(P).list(),types:require('./widget-types').of(P).list()};
+  if (api === 'widget-types.create') {dashboardTurn(state);return require('./widget-types').of(P).add(input.type,state);}
   if (api === 'dashboards.edit') {
     const D=require('./dashboards'),s=D.of(P),id=state.dashboardId;
     dashboardTurn(state);
@@ -188,6 +190,7 @@ async function core(P, api, input, state) {
     if(input.patch.spec){
       specKeys(input.patch.spec);
       if(input.patch.spec.computed||input.patch.spec.watch)S.bad('use the approved lab/watch flow');
+      if(input.patch.spec.template){if(input.patch.spec.computed||input.patch.spec.watch||input.patch.spec.recipe||input.patch.spec.source)S.bad('saved types take template and inputs only');input.patch.spec=await require('./widget-types').of(P).instantiate(input.patch.spec,state);}
       input.patch.spec=require('./widget-kit').widget({...input.patch.spec,id:input.patch.widgetId,space:space(),schedule:input.patch.spec.schedule??s.state.prefs.aiSchedule});
       if(input.patch.spec.source?.kind==='dot')input.patch.spec.source.space=space();
       D.checkOwnerContent(input.patch.spec,state.ownerContent||state.goal);
@@ -206,10 +209,11 @@ async function core(P, api, input, state) {
       K = require('./widget-kit'),
       s = D.of(P);
     const unresolved=[];
-    const checked = spec => {
+    const checked = async spec => {
       specKeys(spec);
+      if(spec?.template){if(spec.computed||spec.watch||spec.recipe||spec.source||spec.type||spec.data)S.bad('saved types take template and inputs only');spec=await require('./widget-types').of(P).instantiate(spec,state);}
       unresolved.push(...unresolvedZones(spec));
-      if (!K.plain(spec) || spec.computed || spec.watch) S.bad('use the approved lab/watch flow');
+      if (!K.plain(spec) || spec.computed&&!spec.template || spec.watch) S.bad('use the approved lab/watch flow');
       const w = K.widget({
         ...spec,
         id: require('node:crypto').randomUUID(),
@@ -222,11 +226,11 @@ async function core(P, api, input, state) {
     };
     if (api === 'create_widget') {
       const d=s.get(state.dashboardId);if(!d)S.bad('attach a dashboard with Change with chat first');
-      const spec=checked(input.spec);
+      const spec=await checked(input.spec);
       const widget=s.add(d.id,spec,{draft:dashboardDraft(state,[spec])});
       return { ...D.open(P, d.id), widget,...(unresolved.length?{unresolvedZones:unresolved}:{}),...await D.inspect(P,d.id,{model:state.model}) };
     }
-    const widgets=K.array(input.widgets,8).map(checked);
+    const widgets=[];for(const spec of K.array(input.widgets,8))widgets.push(await checked(spec));
     const d = s.create(input.name, widgets, {draft:dashboardDraft(state,widgets)});
     return {...D.open(P,d.id),...(unresolved.length?{unresolvedZones:unresolved}:{}),...await D.inspect(P,d.id,{model:state.model})};
   }

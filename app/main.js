@@ -868,7 +868,7 @@ function registerIpc() {
     const ids = [...new Set(mt.refs.map(m.resolveRef))].filter(id => id != null && id !== here).slice(0, 4);
     return agentCall(Wof(meta.profile), meta.profile, agent.ask, { question: mt.question.trim() || q, others: ids.map(m.pageFor).filter(Boolean) });
   });
-  handle('agent:do', async ({ goal, lab, background }, meta) => { const g = str(goal); if (!g) return BAD; const r = await agentCall(Wof(meta.profile), meta.profile, agent.run, { goal: g, lab:lab===true, background: background === true }); if (r.ok && !r.instant) { const offer = dashboards.offer(meta.profile, g, r.summary || ''); if (offer) r.dashboardOffer = offer; } return r; });
+  handle('agent:do', async ({ goal, lab, background }, meta) => { const g = str(goal); if (!g) return BAD; const r = await agentCall(Wof(meta.profile), meta.profile, agent.run, { goal: g, lab:lab===true, background: background === true }); return r; });
   handle('agent:tldr', (_p, meta) => agentCall(Wof(meta.profile), meta.profile, agent.tldr, {}));
   handle('agent:stop', (_p, meta) => stopAgent(Wof(meta.profile)));
   handle('agent:confirm-reply', ({ id, ok }, meta) => {

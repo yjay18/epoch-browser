@@ -1139,7 +1139,10 @@ function create(c = {}) {
         reply.wire = textWire(tail.map(m => m.role === 'user' && Array.isArray(m.content) ? { ...m, content: m.content.map(b => pageCalls.has(b.tool_use_id) ? { ...b, content: 'Earlier page read omitted. Call read_page again if needed.' } : b) } : m));
       }
       if (prof && !error && !paused && !ctrl.signal.aborted) {
-        const offer = require('./dashboards').offer(prof, text, reply.text);
+        const blocks=wire.slice(wireStart).flatMap(m=>Array.isArray(m.content)?m.content:[]);
+        const tools=blocks.filter(b=>b.type==='tool_use').map(b=>({name:b.name,input:b.input}));
+        const toolError=blocks.some(b=>b.type==='tool_result'&&(b.is_error||/\"ok\"\s*:\s*false/.test(typeof b.content==='string'?b.content:(b.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('\n'))));
+        const offer = require('./dashboards').offer(prof, text, lastTurnText, {dashboardId:chat.dashboardId,tools,error:toolError||res.stop==='max_tokens'||!!res.tools?.length,refusal:res.stop==='refusal'});
         if (offer) reply.dashboardOffer = offer;
       }
       if (res.reasoning) reply.reasoning = res.reasoning; // kept (encrypted with the chat) only to echo back; never shown

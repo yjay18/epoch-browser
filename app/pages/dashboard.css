@@ -85,10 +85,19 @@ th { font:10px var(--mono); color:var(--muted); font-weight:400; }
 .widget-card[data-size=huge] .widget-content { zoom:1.6; }
 /* Dot lettering: heavy mono glyphs seen through a grid of round dots sized to each line's own text. No font is fetched. */
 .widget-card[data-font=dot] { font-family:var(--mono); }
-.widget-card[data-font=dot] :is(h2,.widget-kind,.widget-refresh,.widget-number,.widget-time,.widget-weather,.widget-content p,.widget-content h3,.widget-content li,.widget-content td,.widget-content th,.widget-check span) {
+.widget-card[data-font=dot] :is(h2,.widget-kind,.widget-refresh,.widget-number,.widget-time,.widget-weather,.widget-content p,.widget-content h3,.widget-content li,.widget-content td,.widget-content th,.widget-check span,.widget-note,.widget-input) {
   font-family:var(--mono); font-weight:800; letter-spacing:.06em;
   -webkit-mask:radial-gradient(circle,#000 60%,transparent 66%) 0 0/.15em .15em; mask:radial-gradient(circle,#000 60%,transparent 66%) 0 0/.15em .15em;
 }
 .widget-card[data-font=dot] :is(.widget-number,.widget-time) { font-weight:900; letter-spacing:.1em; }
 .draft-bar { position:sticky; top:8px; z-index:2; display:flex; align-items:center; gap:8px; margin:0 0 16px; padding:10px 12px; border:1px solid var(--accent); border-radius:var(--radius); background:var(--panel); }
 .draft-bar p { flex:1; margin:0; font:11px var(--mono); color:var(--fg); overflow-wrap:anywhere; }
+
+.widget-check span { flex:1; overflow-wrap:anywhere; cursor:text; }
+.widget-check[draggable=true] { cursor:grab; }
+.widget-delete { border:0; background:transparent; color:var(--muted); opacity:0; padding:2px 6px; }
+.widget-check:hover .widget-delete,.widget-check:focus-within .widget-delete { opacity:1; }
+.widget-input { width:100%; font:inherit; }
+.widget-add { border:0; border-top:1px solid var(--line); border-radius:0; padding:10px 0; }
+.widget-note { width:100%; height:100%; min-height:80px; resize:none; border:0; padding:0; font:inherit; line-height:1.6; background:transparent; }
+.widget-card[data-font=dot] :is(.widget-input,.widget-note) { font-family:var(--mono); font-weight:800; letter-spacing:.06em; }

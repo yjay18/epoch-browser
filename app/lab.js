@@ -276,6 +276,12 @@ async function computed(P, input, state) {
   });
   return { ok: true, widget };
 }
+async function approveWidgetType(P, type, state={}) {
+  idle(P);
+  if(P.incognito)bad('Widget types are unavailable in incognito');
+  if(state.signal?.aborted)bad('stopped');
+  return ask(P, 'Use '+type.name+' as a reusable widget type?\n'+type.layer+' · '+type.render+' · '+Object.keys(type.schema).join(', ')+'\n'+type.code, state, 'lab-widget');
+}
 async function refresh(P, w, signal) {
   const code = W.read(W.folder(P, w.computed.workspace), w.computed.script).toString('utf8'),
     digest = crypto.createHash('sha256').update(code).digest('hex');
@@ -283,9 +289,11 @@ async function refresh(P, w, signal) {
     throw Object.assign(new Error('Script changed. Approve its dashboard use again in Lab.'), {
       code: 'not-approved'
     });
+  const values=w.template?require('./widget-types').of(P).validate(w):null;
+  const prelude=values?(w.computed.layer==='javascript'?'const input = '+JSON.stringify(values)+';\n':'import json\ninput = json.loads('+JSON.stringify(JSON.stringify(values))+')\n'):'';
   const r = await run(
     P,
-    { workspace: w.computed.workspace, layer: w.computed.layer, code },
+    { workspace: w.computed.workspace, layer: w.computed.layer, code:prelude+code },
     { lab: true, signal }
   );
   if (!r.ok)
@@ -384,6 +392,7 @@ module.exports = {
   read,
   run,
   computed,
+  approveWidgetType,
   refresh,
   stop,
   close,

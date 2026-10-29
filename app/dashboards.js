@@ -47,20 +47,38 @@ function create(c){const file=path.join(c.userData,'dashboards.json');let state=
     },
     add(id,w,{draft}={}){const d=get(id);if(!d||d.widgets.length>=64)K.bad('choose a dashboard with room');const item=fullWidget({...w,id:crypto.randomUUID(),grid:w.grid||{x:0,y:d.widgets.reduce((m,w)=>Math.max(m,w.grid.y+w.grid.h),0),w:4,h:3}});const push=()=>mutate(()=>{d.widgets.push(item);K.layout(d.widgets);},!draft);if(draft)drafting(d.id,d,draft,push);else push();return clone(item);},
     update(id,fn,{version=false}={}){const found=s.find(id);if(!found)K.bad('widget not found');mutate(()=>{const next=clone(found.widget);fn(next);const checked=fullWidget(next,{legacy:!found.widget.source});if(!checked.source&&JSON.stringify(checked.data)!==JSON.stringify(found.widget.data))K.bad('No data source · Ask chat to connect one');found.dashboard.widgets[found.dashboard.widgets.indexOf(found.widget)]=checked;},version);return clone(s.find(id).widget);},
+    interact(id,action,value){const found=s.find(id);if(!found)K.bad('widget not found');const next=clone(found.widget);K.interact(next,action,value);
+      const x=drafts.get(found.dashboard.id),oldBase=x?.base&&clone(x.base);
+      try{if(x){if(!x.base)x.base={id:found.dashboard.id,name:found.dashboard.name,slug:found.dashboard.slug,background:null,widgets:[]};const prior=x.base.widgets.find(w=>w.id===id);if(prior?.source?.kind==='owner'&&prior.type===next.type)ownerEdit(prior,found.widget,action,value);else {const safe=fullWidget({id:next.id,type:next.type,title:next.title,grid:next.grid,data:K.defaults(next.type),source:{kind:'owner'}});ownerEdit(safe,found.widget,action,value);x.base.widgets=x.base.widgets.filter(w=>w.id!==id);x.base.widgets.push(safe);K.layout(x.base.widgets);}}
+        return s.update(id,w=>{w.data=next.data;});
+      }catch(e){if(x)x.base=oldBase;throw e;}
+    },
     configure(p){const next=prefs({...state.prefs,...p});mutate(()=>state.prefs=next);return s.list();},
     undo(){if(drafts.size)K.bad('accept or discard the chat changes first');if(!state.versions.length)return s.list();const v=state.versions.at(-1);mutate(()=>{state.versions.pop();state.dashboards=clone(v.dashboards);state.prefs=clone(v.prefs);},false);return s.list();},dispose(){require('./widget-service').close(c.profile);closeBackground(c.profile);}};
   return s;
 }
 function checkOwnerContent(w,text){
   if(w.source?.kind!=='owner')return;
+  if(w.type==='checklist'&&!w.data.items.length||w.type==='note'&&w.data.text==='')return;
   const normalise=s=>s.toLowerCase().replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu,'').replace(/\s+/g,' ');
   const owner=normalise(text),parts=(w.type==='note'?[w.data.text]:w.data.items.map(x=>x.text)).map(normalise);
   const word=c=>c&&/[\p{L}\p{N}_]/u.test(c);
-  if(!parts.length||parts.some(part=>{
+  if(parts.some(part=>{
     if(part.replace(/[^\p{L}\p{N}]/gu,'').length<3)return true;
     for(let at=owner.indexOf(part);at!==-1;at=owner.indexOf(part,at+1))if(!word(owner[at-1])&&!word(owner[at+part.length]))return false;
     return true;
   }))K.bad('ask for the note text or checklist items; do not invent content');
+}
+// Apply the owner's action to the base, rather than accepting unrelated chat edits to the same checklist.
+function ownerEdit(base,current,action,value){
+  if(current.type==='note'){K.interact(base,action,value);return;}
+  if(action==='add'){K.interact(base,action,value);return;}
+  const items=current.data.items,locate=index=>{const text=items[index].text,n=items.slice(0,index).filter(x=>x.text===text).length;return base.data.items.map((x,i)=>x.text===text?i:-1).filter(i=>i>=0)[n]??-1;};
+  const source=action==='reorder'?value.from:value.index;let index=locate(source);
+  if(action==='delete'){if(index>=0)K.interact(base,action,{index});return;}
+  if(index<0){if(base.data.items.length>=100)K.bad('at most 100 items');index=base.data.items.length;base.data.items.push(clone(items[source]));}
+  if(action==='reorder'){const to=locate(value.to);K.interact(base,action,{from:index,to:to<0?base.data.items.length-1:to});}
+  else K.interact(base,action,{...value,index});
 }
 function starters(){
   const specs=[['clock','Local time',{kind:'live',data:'clock'}],['weather','Weather',{kind:'live',data:'weather'}],['list','Recent history',{kind:'dot',data:'history'}],['links','Bookmarks',{kind:'dot',data:'bookmarks'}],['stat',"Today's spend",{kind:'dot',data:'spend'}]];
@@ -146,10 +164,24 @@ async function inspect(P,id,{model,offscreen=false}={}){
   }catch{return {ok:true,note:'Dashboard state unavailable; inspect again',...(require('./providers').acceptsImages({model})?{pictureNote:'Dashboard picture unavailable'}:{})};}
   finally{if(temporary&&host&&!host.isDestroyed())host.contentView.removeChildView(temporary);temporary?.webContents.close();}
 }
-function findings(goal,text){return /compar|track|findings|research|options|list|monitor/i.test(goal)&&text.trim().length>80;}
-function offer(P,goal,text){if(!P||!findings(goal,text))return null;const id=crypto.randomUUID();offers.set(id,{profile:P.id,goal:goal.slice(0,4000),text:text.slice(0,12000)});for(const [k]of [...offers].slice(0,Math.max(0,offers.size-100)))offers.delete(k);return {id,text:'Make a dashboard from this?'};}
+// Offers depend on this turn's answer and actual tools, never a keyword in the owner's goal.
+function findings(goal,text,{dashboardId,tools=[],error,refusal}={}){
+  if(dashboardId||error||refusal||typeof text!=='string')return false;
+  const answer=text.trim();
+  if(!answer||/(?:^|\n)(?:which|what|would you|could you|can you|do you)\b[^\n]*\?/i.test(answer)||/\?\s*$/.test(answer)||/\b(?:can(?:not|[’']t)|couldn[’']t|unable to|sorry|declin(?:e|ed)|not supported|not possible|need (?:you|more)|which (?:source|page|items)|something went wrong|failed|error:)\b/i.test(answer))return false;
+  if(/\b(?:open|your|current|browser) tabs\s*:/i.test(answer))return false;
+  if(tools.some(t=>t.name==='list_tabs'||t.action==='list_tabs'||t.input?.action==='list_tabs'))return false;
+  if(tools.some(t=>t.error||t.ok===false))return false;
+  const lines=answer.split('\n'),list=lines.filter(l=>/^\s*(?:[-*•]|\d+[.)])\s+\S/.test(l)).length,table=lines.filter(l=>/^\s*\|.*\|\s*$/.test(l)&&!/^\s*\|[ :|\-]+\|\s*$/.test(l)).length;
+  const figures=(answer.match(/(?:[$€£]\s*\d[\d,.]*|\b\d[\d,.]*\s*%)/g)||[]).length;
+  const schedule=lines.filter(l=>/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/.test(l)).length;
+  const labelled=(answer.match(/\b[\p{L}][\p{L} _-]{1,40}[:=]\s*-?\d[\d,.]*/gu)||[]).length;
+  return list>=3||table>=4||figures>=2||labelled>=2||schedule>=3;
+}
+function offer(P,goal,text,context){if(!P||!findings(goal,text,context))return null;const id=crypto.randomUUID();offers.set(id,{profile:P.id,goal:goal.slice(0,4000),text:text.slice(0,12000)});for(const [k]of [...offers].slice(0,Math.max(0,offers.size-100)))offers.delete(k);return {id,text:'Make a dashboard from this?'};}
 async function respond(P,id,yes){const o=offers.get(id);if(!o||o.profile!==P.id)return {ok:false,error:'not-found'};if(!yes){offers.delete(id);return {ok:true};}if(o.inFlight)return {ok:false,error:'busy'};o.inFlight=true;try{const r=await require('./widget-service').generateDashboard(P,o.goal,{findings:o.text});if(r.ok)offers.delete(id);return r;}finally{o.inFlight=false;}}
 function register(c){
+  require('./widget-types').register(c);
   if(c.app)require('electron').powerMonitor.on('resume',()=>{for(const P of profiles.list())c.forProfile(P).sendToAll('dashboard','dashboards:update',{});});
   const all=['shell','settings','dashboard'];c.handle('dashboards:list',(_,{profile})=>of(profile).list(),all);
   c.handle('dashboards:home',(_,{profile})=>{const W=profiles.windowOf(profile),from=W.dashboardName||'home',hold=shown(profile,W);const tabId=W.tabs.homeTab({create:true});W.tabs.activate(tabId);W.dashboardName='home';syncBackground(profile);require('./plugin-host').startTransition(profile,from,'home',{hold});return {ok:true,tabId};},['shell']);
@@ -161,6 +193,6 @@ function register(c){
   c.handle('dashboards:configure',({patch},{profile})=>{if(!K.plain(patch))K.bad('invalid preferences');const r=of(profile).configure(patch);if(r.prefs.paused)require('./widget-service').close(profile);return r;},['settings']);
   c.handle('dashboards:offer',({id,yes},{profile})=>{if(typeof yes!=='boolean')K.bad('choose yes or no');return respond(profile,id,yes);},['shell','chat']);
   c.handle('dashboard:link',({url},{profile})=>({ok:true,id:require('./tabs').of(profile).create({url:K.url(url)})}),['dashboard']);
-  c.handle('widget:interact',({id,action,value},{profile})=>{const s=of(profile);s.update(id,w=>{if(action==='check'&&w.type==='checklist'&&Number.isInteger(value?.index)&&w.data.items[value.index])w.data.items[value.index].done=value.done===true;else if(action==='timer'&&['timer','countdown'].includes(w.type)){if(w.data.running)w.data.seconds=Math.max(0,w.data.seconds-(Date.now()-w.data.startedAt)/1000);w.data.running=!w.data.running;w.data.startedAt=Date.now();}else K.bad('invalid interaction');});return s.list();},['dashboard']);
+  c.handle('widget:interact',({id,action,value},{profile})=>{const s=of(profile);if(action!=='timer'){s.interact(id,action,value);return s.list();}s.update(id,w=>{if(action==='timer'&&['timer','countdown'].includes(w.type)){if(w.data.running)w.data.seconds=Math.max(0,w.data.seconds-(Date.now()-w.data.startedAt)/1000);w.data.running=!w.data.running;w.data.startedAt=Date.now();}else K.bad('invalid interaction');});return s.list();},['dashboard']);
 }
 module.exports={of,create,name,prefs,locator,watch,fullWidget,register,open,syncBackground,closeBackground,backgrounds,offer,respond,findings,DEFAULTS,starters,view,checkOwnerContent,inspect,picture,behind};

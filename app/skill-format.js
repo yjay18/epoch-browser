@@ -21,6 +21,7 @@ const APIS = Object.freeze([
   'looks.context',
   'settings.get',
   'settings.set',
+  'widget-types.create',
   'dashboards.list',
   'dashboards.create',
   'dashboards.edit',
