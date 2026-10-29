@@ -62,7 +62,7 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
     await until(() => wr.performanceView?.getVisible() && !wr.performanceView.webContents.isLoading());
     const perf = wr.performanceView;
     check('58 Performance is the first strip entry', await exec(wr.sidebarView, `document.getElementById('sidebarStrip').firstElementChild.id === 'performanceOpen'`));
-    check('58 Performance shows live dot gauges and sliders', !!await until(() => exec(perf, `document.querySelectorAll('.dot-gauge symbol circle').length === 32 && /GB/.test(document.getElementById('ramUsage').textContent) && /%/.test(document.getElementById('cpuUsage').textContent) && performanceTimer != null`)));
+    check('58 Performance shows live dot gauges and sliders', !!await until(() => exec(perf, `document.querySelectorAll('.dot-gauge circle').length === 2 * (dotPerformance.DOTS + 4) && document.querySelectorAll('.dot-gauge circle.lit').length > 0 && /GB/.test(document.getElementById('ramUsage').textContent) && /%/.test(document.getElementById('cpuUsage').textContent) && performanceTimer != null`)));
     await exec(perf, `document.getElementById('ramLimit').value = document.getElementById('ramLimit').max; document.getElementById('ramLimit').dispatchEvent(new Event('change')); true`);
     check('58 RAM slider configures the existing limiter up to system capacity', !!await until(() => store.get('limiter').ramGB === Math.ceil(require('node:os').totalmem() / 1024 ** 3)));
     await exec(perf, `document.getElementById('ramLimit').value = '0'; document.getElementById('ramLimit').dispatchEvent(new Event('change')); true`);

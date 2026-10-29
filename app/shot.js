@@ -1426,7 +1426,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await S(`document.getElementById('panelCustom').open = false; document.getElementById('panelPicker').scrollIntoView(); true`);
       await sleep(SETTLE_MS); await shoot(p + '94a-panel-presets');
       await S(`dotPhaseA.closeQuick(); dot.sidebar.open('$performance')`);
-      await until('Performance gauges', () => wr.performanceView?.webContents.executeJavaScript(`document.querySelectorAll('.dot-gauge circle').length === 32 && /GB/.test(document.getElementById('ramUsage').textContent)`));
+      await until('Performance gauges', () => wr.performanceView?.webContents.executeJavaScript(`document.querySelectorAll('.dot-gauge circle').length === 2 * (dotPerformance.DOTS + 4) && /GB/.test(document.getElementById('ramUsage').textContent)`));
       for (const v of [wr.performanceView, wr.panelFrame, wr.panelBar, wr.panelDivider]) await fitView(v);
       await sleep(SETTLE_MS); await shoot(p + '94b-performance-gauges');
       await S(`dot.sidebar.close(); dot.settings.open('sidebar')`);
