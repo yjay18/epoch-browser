@@ -27,9 +27,9 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
     check('58 overlay leaves the page bounds unchanged', JSON.stringify(tabs.viewOf(id).getBounds()) === JSON.stringify(before));
     const layers = wr.win.contentView.children;
     check('58 native panel layers sit above the unchanged page', layers.indexOf(view) > layers.indexOf(tabs.viewOf(id)) && layers.indexOf(bar) > layers.indexOf(view) && layers.indexOf(wr.panelDivider) > layers.indexOf(bar));
-    check('58 52 px strip anchors the 640 px overlay', wr.sidebarView.getBounds().width === 52 && view.getBounds().x === 52 && view.getBounds().width === 640);
+    check('58 52 px strip anchors the 760 px overlay', wr.sidebarView.getBounds().width === 52 && view.getBounds().x === 52 && view.getBounds().width === 760);
     check('58 all compact header controls are accessible', await exec(bar, `['panelZoomOut','panelZoomReset','panelZoomIn','panelPin','panelReload','panelClose'].every(id => document.getElementById(id).checkVisibility() && document.getElementById(id).hasAttribute('aria-label')) && document.getElementById('panelPin').getAttribute('aria-pressed') === 'false'`));
-    await S(`dot.sidebar.resize(760, false)`);
+    await S(`dot.sidebar.resize(820, false)`);
     check('58 panel zoom gives a responsive chat column room', !!await until(() => wc.getZoomFactor() === .8 && wc.executeJavaScript(`innerWidth >= 900 && getComputedStyle(document.getElementById('chat')).display !== 'none'`)));
     await exec(bar, `document.getElementById('panelZoomOut').click(); true`);
     check('58 header zoom persists only this panel', !!await until(() => store.get('sidebar').panels[0].zoom === .75 && wc.getZoomFactor() === .75) && store.get('sidebar').panels[1].zoom === 1);
@@ -51,7 +51,7 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
     wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
     check('58 closing a focused panel returns typing to the page', !!await until(() => !wr.panelId && require('electron').webContents.getFocusedWebContents() === tabs.wcOf(id)));
     await S(`dot.sidebar.open('overlaytwo')`); await S(`dot.sidebar.open('overlayone')`);
-    check('58 widths are remembered independently', view.getBounds().width === 760 && store.get('sidebar').panels[1].width === 640 && !wr.panelPinned);
+    check('58 widths are remembered independently', view.getBounds().width === 820 && store.get('sidebar').panels[1].width === 760 && !wr.panelPinned);
     await pageClick(tabs.wcOf(id));
     check('58 an unpinned overlay hides on a page click', !!await until(() => !wr.panelId) && !!await until(() => tabs.wcOf(id).executeJavaScript('clicks === 2')));
     await S(`dot.sidebar.open('overlayone')`);

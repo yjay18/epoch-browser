@@ -6581,11 +6581,11 @@ This overrides §47's docked layout/limiter controls and §56's resize bounds. N
   panel without consuming the page click; a pinned panel stays. Escape from the visible panel, trusted chrome or page,
   its strip entry again, and the header × close it even when pinned. Closing focused panel chrome returns typing to
   the page. The shadow gutter also closes an unpinned panel.
-- **Size/zoom.** Every `sidebar.panels[]` entry stores validated `width` (default 640) and `zoom` (the existing
+- **Size/zoom.** Every `sidebar.panels[]` entry stores validated `width` (default 760: at 80% zoom that is 950 CSS px, past WhatsApp Web's ~900 px two-column breakpoint) and `zoom` (the existing
   `nav-extras.FACTORS`). Older entries acquire these defaults; the legacy top-level width remains readable but no
   longer sizes web panels. WhatsApp/Messenger exact preset hosts default to .8; custom/other presets default to 1.
   Changes persist only in the owning profile. The 6 px native separator keeps pointer capture, frame-aligned live
-  resizing, cancellation, 20 px arrow steps and double-click/Home reset, now to 640. Width clamps to 360–85% of the
+  resizing, cancellation, 20 px arrow steps and double-click/Home reset, now to 760. Width clamps to 360–85% of the
   window, or less to fit the strip, handle and shadow in a small window. Live drags write once on release, per panel.
   The header's −/percent/+ control zooms/reset to 100%; Ctrl/⌘ +/−/0 and reload (Ctrl/⌘R) route to the focused panel
   or its header, otherwise keep the existing page behavior. Reload uses a dot-art glyph beside close. Zoom reapplies
@@ -6613,7 +6613,7 @@ isolated extraction, sensitive-field exclusions, URL/race checks and untrusted-t
 context to attach. Incognito refuses the new action channel and all panel opens/configuration; no new incognito writes.
 No page text configures controls, and no password/card/form values enter metrics. Removing panels closes their web views; window disposal closes the added chrome; profile sessions/deletion retain §47's boundary.
 
-**Known limits.** 640 px at 80% zoom yields about 800 CSS px: a site with a 900 px breakpoint still needs roughly
+**Known limits.** The 760 px default at 80% zoom yields about 950 CSS px, enough for WhatsApp's two columns; a site with a wider breakpoint still needs roughly
 720–760 physical px or a lower zoom to show both columns. This is site-controlled responsive layout, not a forced
 mobile/desktop user agent or CSS injection. Resource accounting, shared renderer memory and OS limits remain approximate;
 foreground tabs, panels and ghosts are never discard candidates. Provider sign-in/layout and native stacking, shadow,

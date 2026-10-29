@@ -186,7 +186,7 @@ call(dot.looks.get()).then(r => { if (r.ok) panelLooks(r); });
 // Like the split divider, this trusted view covers the content while the pointer is captured.
 if (surface === 'panelresize') {
   const root = document.documentElement, handle = $('#panelResize');
-  let dragging = false, width = 640, x = null, frame = 0;
+  let dragging = false, width = 760, x = null, frame = 0;
   const place = () => { handle.style.left = dragging && innerWidth > 6 ? width + 'px' : '50%'; handle.setAttribute('aria-valuenow', String(width)); };
   const end = () => {
     if (!dragging) return;

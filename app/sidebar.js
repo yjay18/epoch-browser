@@ -4,7 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const settings = require('./settings-store');
 const profiles = require('./profiles');
-const STRIP = 52, HEADER = 34, HANDLE = 6, DEFAULT_WIDTH = 640, PERFORMANCE = '$performance';
+const STRIP = 52, HEADER = 34, HANDLE = 6, DEFAULT_WIDTH = 760, PERFORMANCE = '$performance';
 const clampWidth = (value, width, room = width) => Math.round(Math.max(0, Math.min(Math.max(360, value), Math.floor(width * .85), room)));
 const sessions = new Map();
 let ctx;

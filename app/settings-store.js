@@ -22,7 +22,7 @@ const DEFAULTS = Object.freeze({
   ghost: { cap: 4, session: 'space', replay: '1d' },                          // cap: ghost tabs per task for Dot's own agents; session: space|isolated
   vault: { enabled: true, onepassword: false },                 // enabled: offer to save logins; onepassword: ask the op CLI
   bookmarks: { bar: false },                                    // show the bookmarks bar under the shell bar
-  sidebar: { enabled: false, panels: [], width: 640 },
+  sidebar: { enabled: false, panels: [], width: 760 },
   reading: { size: 19, width: 720, language: 'en' },
   limiter: { ramGB: 0, sleepMinutes: 0, cpu: false },
   teaching: { recording: false },
@@ -152,7 +152,7 @@ const VALIDATE = {
       ids.add(id);
       const preset = require('./pages/panel-presets').presetFor(u.href);
       const zoom = p.zoom === undefined ? (['whatsapp', 'messenger'].includes(preset) ? .8 : 1) : oneOf(p.zoom, require('./nav-extras').FACTORS, 'panel zoom');
-      return { id, name, url: u.href, width: int(p.width === undefined ? 640 : p.width, 360, 10000, 'panel width'), zoom };
+      return { id, name, url: u.href, width: int(p.width === undefined ? 760 : p.width, 360, 10000, 'panel width'), zoom };
     });
     return { enabled: bool(v.enabled, 'enabled'), panels, width: Math.max(360, int(v.width, 280, 10000, 'panel width')) };
   },
