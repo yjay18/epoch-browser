@@ -31,10 +31,10 @@ function fieldOp(op, max, sensitive) {
   if (!el || !el.isConnected || el.tagName === 'IFRAME') return none;
   const input = el.tagName === 'INPUT', area = el.tagName === 'TEXTAREA', editable = !input && !area && el.isContentEditable;
   if (!input && !area && !editable) return none;
-  if ((input && !/^(text|search|email|url)$/.test(el.type)) || el.readOnly || el.disabled) return { ok: false, message: 'Rewrite works in text fields' };
   const names = [el.name, el.id, el.placeholder, el.getAttribute('aria-label'), ...Array.from(el.labels || [], l => l.textContent)];
   if (sensitive({ type: el.type || '', autocomplete: el.getAttribute('autocomplete') || '', names }) || /^(disc|circle|square)$/.test(getComputedStyle(el).webkitTextSecurity))
     return { ok: false, message: 'Rewrite is off in password, card and code fields' };
+  if ((input && !/^(text|search|email|url)$/.test(el.type)) || el.readOnly || el.disabled) return { ok: false, message: 'Rewrite works in text fields' };
   const value = input || area ? el.value : el.innerText;
   let selected = '', start = 0, end = 0;
   if (input || area) { start = el.selectionStart || 0; end = el.selectionEnd || 0; selected = value.slice(start, end); }

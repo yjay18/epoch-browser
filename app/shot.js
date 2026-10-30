@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI, six Wave 2 navigation, eight Wave 2 keys and seven Wave 2 apps scenes (187 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI, six Wave 2 navigation, eight Wave 2 keys, seven Wave 2 apps and six Wave 3 AI scenes (193 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -11,7 +11,8 @@ const http = require('node:http');
 const { nativeImage } = require('electron');
 
 const SIZES = [[1280, 800], [1440, 900]];
-const EXPECTED_PNGS = 187;
+const W3_ANSWERS = { rewrite: 'Hello world. Thanks for the quick note, see you on Friday.', space: 'The Fresnel lens guided ships past the reef at night [1], and keepers read the tide from a brass gauge [2].', video: '[0:01] A welcome at the harbour\n[0:20] The tide turns at the lighthouse\n[0:41] A short goodbye' };
+const EXPECTED_PNGS = 193;
 const SETTLE_MS = 600; // a few frames after the DOM says ready; 300 ms caught stale frames on a loaded machine
 const TITLE = 'Account settings';
 const FIXTURE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${TITLE}</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ff6a2b'/%3E%3Cpath d='M9 9h9a7 7 0 0 1 0 14H9z' fill='white'/%3E%3C/svg%3E">
@@ -1555,6 +1556,59 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  /** Wave 3 (70): Settings › Recall, dot://recall, the bar's Recall rows, and the AI card for rewrite, space and video. */
+  async function passWave3Ai(p) {
+    const store = require('./settings-store').of(profile), chat = require('./chat-store').of(profile), recall = require('./recall').of(profile);
+    const saved = { ai: store.get('ai'), recall: store.get('recall'), pick: chat.catalog().pick }, made = [], fitted = new Set();
+    const fitTab = async id => { const v = tabs.viewOf(id); if (!v) return; await fit(v.webContents, v.getBounds()); fitted.add(v.webContents); };
+    const open = async slug => { const id = tabs.create({ url: url + slug }); made.push(id); await loaded(id, url + slug); return id; };
+    try {
+      store.set('ai', { provider: 'openai-compatible', baseUrl: url + 'v1', model: 'dot-demo', mode: 'paid' }); chat.setModel('custom', 'dot-demo');
+      store.set('recall', { enabled: true, paused: false, days: 90, excluded: ['mybank.example'], offered: true });
+      const day = 864e5, pages = [
+        ['https://coast.example/lighthouses', 'Lighthouses of the west coast', 'Every lighthouse keeper logged the tide in a ledger. The Fresnel lens guided ships past the reef at night, and the light at Hook Head has burned for eight hundred years.'],
+        ['https://kitchen.example/sourdough', 'Sourdough at home', 'A warm kitchen helps the starter. The lighthouse bakery on the pier sells a dark rye on Fridays; its crust cracks like old paint.'],
+        ['https://sea.example/tides', 'Tide tables explained', 'Spring tides follow the full and new moon. Keepers once read the tide from a brass gauge beside the lighthouse steps.']];
+      for (const [u, title, text] of pages) await recall.add({ url: u, title, text });
+      const st = tabs.openSettings(); made.push(st); await loaded(st); const sw = tabs.wcOf(st), J = code => sw.executeJavaScript(code);
+      await J(`openSettingsSection('recall');loadRecallSettings();scrollTo(0,0);true`);
+      await until('recall settings', () => J(`document.querySelector('#recallEnabled').checked && document.querySelectorAll('#recallExcluded li').length===1 && /pages/.test(document.querySelector('#recallSize').textContent)`));
+      await sleep(SETTLE_MS); await shoot(p + 'w3-01-recall-settings');
+      const page = (await S(`dot.recall.open('lighthouse keeper')`)).id; made.push(page); await loaded(page);
+      await until('recall results', () => tabs.wcOf(page).executeJavaScript(`document.querySelectorAll('#recallResults .recall-row').length>=2 && !!document.querySelector('#recallResults mark')`));
+      await sleep(SETTLE_MS); await shoot(p + 'w3-02-recall-page');
+      const art = await open('w3/article'); tabs.activate(art); await fitTab(art);
+      focusShell('command', 'lighthouse tide'); await typed('lighthouse tide');
+      await S(`document.querySelector('#cmd').dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: 'e' })); true`);
+      await until('recall rows in the bar', () => S(`document.querySelectorAll('#suggest li[data-kind=recall]').length>0`));
+      await sleep(SETTLE_MS); await shoot(p + 'w3-03-recall-bar');
+      await S('closeSuggest(); document.querySelector("#cmd").blur(); restoreBar(true); true');
+      const form = await open('w3/form'); tabs.activate(form); await fitTab(form);
+      await tabs.wcOf(form).executeJavaScript(`document.querySelector('#note').focus(); true`);
+      await S(`dot.writeAi.open()`);
+      await until('rewrite presets', () => S(`!document.querySelector('#aiPresets').hidden`));
+      await S(`document.querySelector('#aiPresets [data-preset=grammar]').click(); true`);
+      await until('rewrite draft', () => S(`!document.querySelector('#aiActions').hidden`));
+      await sleep(SETTLE_MS); await shoot(p + 'w3-04-rewrite');
+      await S('dotAi.close(); true');
+      tabs.activate(art);
+      await S(`dotAi.askSpace('What guided the ships past the reef?'); true`);
+      await until('space answer', () => S(`document.querySelectorAll('#aiList .ai-source').length>0`));
+      await sleep(SETTLE_MS); await shoot(p + 'w3-05-ask-space');
+      await S('dotAi.close(); true');
+      const vid = await open('w3/video'); tabs.activate(vid); await fitTab(vid);
+      await S(`dotAi.video(); true`);
+      await until('video points', () => S(`document.querySelectorAll('#aiList .ai-point').length>1`));
+      await sleep(SETTLE_MS); await shoot(p + 'w3-06-video-summary');
+    } finally {
+      await S('dotAi.close(); true').catch(() => {});
+      for (const wc of fitted) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});
+      for (const id of made.reverse()) if (tabs.has(id)) tabs.close(id);
+      await recall.clear().catch(() => {});
+      store.set('ai', saved.ai); store.set('recall', saved.recall); if (saved.pick) chat.setModel(saved.pick.provider, saved.pick.model);
+    }
+  }
+
   /** Wave 2: shared install picker, installed window, Apps, phone, panel counts and both player locations. */
   async function passWave2Apps(p) {
     const apps = require('./site-apps'), media = require('./media-player'), sidebar = require('./sidebar'), wr = require('./profiles').windowOf(profile);
@@ -1641,6 +1695,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     if(req.url==='/widget-art.svg'){res.setHeader('content-type','image/svg+xml');res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 90"><defs><pattern id="d" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.5" fill="%23ff6a2b"/></pattern></defs><rect width="240" height="90" fill="url(%23d)"/></svg>'.replaceAll('%23','#'));return;}
     // pass-4 chat fake: a model list with prices and a streaming OpenAI-compatible reply (markdown with a code block)
     // pass 4.6: a free model (only ever "free") and one with no known price (an estimate, labelled so) beside the priced one
+    if (req.url.startsWith('/w3/')) { const f = require('./test/e2eWave3Ai'); res.setHeader('content-type', req.url.endsWith('.vtt') ? 'text/vtt' : 'text/html; charset=utf-8'); return res.end({ '/w3/article': f.ARTICLE, '/w3/form': f.FORM, '/w3/video': f.VIDEO, '/w3/captions.vtt': f.VTT }[req.url] || f.ARTICLE); }
     if (req.url === '/wave2-media') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(require('./test/media-fixture')); }
     if (req.url === '/panel-a') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(PANEL_PAGE); }
     if (req.url === '/wave2-article') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(require('./test/e2eWave2').ARTICLE); }
@@ -1651,8 +1706,10 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       let body = ''; req.on('data', d => (body += d));
       return req.on('end', () => {
         const ask = String((JSON.parse(body || '{}').messages || []).filter(m => m.role === 'user').pop()?.content || '');
+        const sys = String((JSON.parse(body || '{}').messages || []).find(m => m.role === 'system')?.content || ''); // 70: rewrite, space and video calls
+        const w3 = sys.startsWith('You rewrite') ? 'rewrite' : sys.startsWith('Answer the owner') ? 'space' : sys.startsWith('Summarise a video') ? 'video' : '';
         let data; try { data = JSON.parse(ask).untrusted_page_data; } catch {}
-        let text = Array.isArray(data) ? JSON.stringify(data.map(r => ({ id: r.id, text: 'EN ' + r.text.trim() }))) : /small project/.test(ask) ? 'Start with a short list of tasks:\n\n- Choose one useful outcome\n- Build the smallest working version\n- Review it together'
+        let text = w3 ? W3_ANSWERS[w3] : Array.isArray(data) ? JSON.stringify(data.map(r => ({ id: r.id, text: 'EN ' + r.text.trim() }))) : /small project/.test(ask) ? 'Start with a short list of tasks:\n\n- Choose one useful outcome\n- Build the smallest working version\n- Review it together'
           : /script/.test(ask) ? 'Give the field a value and fire an **input** event, so the page notices:\n\n```js\nconst q = document.querySelector(\'#q\');\nq.value = \'billing\';\nq.dispatchEvent(new Event(\'input\', { bubbles: true }));\n```\n\nThe page has no submit button for search, so that is all it needs.'
           : 'It is an **account settings** page with two things on it:\n\n- a *Search settings* box\n- a red **Delete account** button\n\nNothing on it is real: it is a fixture for the screenshot run.';
         if (ask.includes(require('./chat-title').INSTRUCTION)) text += '\n<dot-title>' + (/small project/.test(ask) ? 'A small project plan' : 'Account settings overview') + '</dot-title>';
@@ -1877,7 +1934,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
         if (!tabs.has(web)) web = tabs.create({ url }); // passTabs closed the fixture page; the phase scenes after it share a new one
-        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); }
+        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); await passWave3Ai(p); }
       tabs.close(web);
     }
     if (files.length !== EXPECTED_PNGS) throw new Error(`Expected ${EXPECTED_PNGS} PNGs, captured ${files.length}`);
