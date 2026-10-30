@@ -4,7 +4,7 @@
   const api = window.dotInternal, groups = [...document.querySelectorAll('main > section[id^="s-"]')];
   const search = document.getElementById('settingsSearch'), nav = document.getElementById('settingsSections');
   const summaries = {
-    profiles: 'Separate your browsing, accounts and spaces.', search: 'Choose where address-bar searches go.',
+    profiles: 'Separate your browsing, accounts and spaces.', search: 'Choose search engines and site keywords.', shortcuts: 'Choose keyboard shortcuts.',
     looks: 'Choose colours, layout and motion.', plugins: 'Manage installed themes and extensions to Dot.',
     startpage: 'Choose what opens in a new tab.', downloads: 'Choose where files are saved.',
     browsing: 'Set spelling and video preferences.', blocking: 'Block ads and trackers, with site exceptions.',

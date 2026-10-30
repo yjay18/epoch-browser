@@ -98,7 +98,7 @@ const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…
 const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'chat:bar', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick', 'tabs:act', 'groups:update']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 const FORBIDDEN = { ok: false, error: 'forbidden' };
-const SECTIONS = new Set(['profiles', 'search', 'looks', 'plugins', 'startpage', 'downloads', 'browsing', 'blocking', 'permissions', 'sidebar', 'ai', 'spending', 'usage', 'chat', 'ghost', 'vault', 'wallet', 'import', 'agents', 'privacy', 'clear', 'widgets', 'skills', 'routines', 'extensions', 'memory', 'backup', 'about']); // settings:open {section}: the settings page scrolls there (#hash)
+const SECTIONS = new Set(['profiles', 'search', 'shortcuts', 'looks', 'plugins', 'startpage', 'downloads', 'browsing', 'blocking', 'permissions', 'sidebar', 'ai', 'spending', 'usage', 'chat', 'ghost', 'vault', 'wallet', 'import', 'agents', 'privacy', 'clear', 'widgets', 'skills', 'routines', 'extensions', 'memory', 'backup', 'about']); // settings:open {section}: the settings page scrolls there (#hash)
 // pass FS (ARCHITECTURE.md 28): cards that cannot wait behind a page in full screen (it ends first); every other card waits
 const URGENT = new Set(['action', 'cap', 'steps', 'takeover']);
 const FS_WORLD = 1008; // isolated world for the one constant full-screen snippet (1001 agent … 1007 picture in picture, 1010 watch)
@@ -148,6 +148,7 @@ function setCurrent(W) {
   windows.set(P.id, W);
   if (W.tabs) tabs.setCurrent(W.tabs);
   profiles.bindWindow(P, W);
+  if (menuProfile !== P.id && Menu.getApplicationMenu()) buildMenu(W);
   if (was && was !== W && W.tabs) { try { looks.refresh(P); } catch {} } // the profile's look, applied to the window now in use
 }
 let quitting = false;      // before-quit: each profile's windows are saved once, all of them (27.3)
@@ -249,6 +250,9 @@ function createWindow(P, { fill, body } = {}) {
     onActive: id => {
       if (W.ghostsOpen) setGhosts(W, false);
       send(W, 'tab:active', { id });
+      if (m.list().tabs.some(t => t.id === id && ['reading-list', 'tasks'].includes(t.internal))) setImmediate(() => {
+        if (alive(W) && m.activeId() === id) focusShell(W, 'internal-page');
+      });
       ownerFill.close(win); // 42: the suggestion list belongs to the tab that was showing
       try { pip.arrive(P, id); } catch {} // pass D1: back on a tab whose video popped out by itself
       try { extensions.activated(P, m, id); } catch {} // 31: chrome.tabs.onActivated and the bar's badges
@@ -417,7 +421,7 @@ function layout(W) {
   const page = W.tabs.fullscreenId() != null, autoHide = !!options.autoHide && !W.winFs;
   const shown = W.barRevealed || W.overlayOpen || W.ghostsOpen || W.prompts.size > 0 || W.live.size > 0;
   const visibleH = autoHide && !shown ? 4 : W.barH, top = visibleH;
-  const bottom = options.position === 'bottom', rail = options.verticalTabs ? 184 : 0;
+  const bottom = W.barBottom = options.position === 'bottom', rail = options.verticalTabs ? 184 : 0;
   const right = W.dockOpen ? Math.min(DOCK_W, Math.floor((width - rail - (sidebar.state(W).enabled ? sidebar.STRIP : 0)) / 2)) : 0;
   const { strip } = sidebar.layout(W, { width, height, top, bottom, page, rail, right });
   const left = rail + strip;
@@ -445,7 +449,7 @@ function layout(W) {
     W.ghostView.setBounds({ x: left, y: bottom ? 0 : top, width: Math.max(0, width - left - right), height: Math.max(0, height - top) });
   }
   raiseShell(W);
-  send(W, 'layout:update', { ...options, autoHide, fullscreen: W.winFs, barHeight: W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar, revealed: visibleH > 4 });
+  send(W, 'layout:update', { ...options, autoHide, fullscreen: W.winFs, pageLeft: left, pageRight: right, barHeight: W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar, revealed: visibleH > 4 });
   pluginHost.layout(W.profile);
   dashboards.syncBackground(W.profile);
 }
@@ -545,8 +549,10 @@ function toggleFullScreen(W) {
   if (W.tabs.fullscreenId() != null) return endPageFs(W);
   setWinFs(W, !(W.fsTarget ?? W.winFs));
 }
+let shortcutWindow = null;
+let menuProfile = null;
 let menuFs = null; // the View menu's label follows the focused window
-function syncMenu() { const W = focusedW(), fs = !!W && !!(W.fsTarget ?? W.winFs); if (fs !== menuFs) buildMenu(); }
+function syncMenu() { const W = focusedW(), fs = !!W && !!(W.fsTarget ?? W.winFs); if (fs !== menuFs || menuProfile !== W?.profile.id) buildMenu(); }
 
 // ---- main -> one window (W); the profile-bound ctx (17.2) uses these with its own window ----
 function send(W, channel, data) {
@@ -567,6 +573,10 @@ function raiseShell(W) {
   if (W.ghostsOpen && W.ghostView) { W.win.contentView.addChildView(W.ghostView); ghost.raisePeek(W.tabs); }
   sidebar.raise(W);
   W.win.contentView.addChildView(W.shellView);
+  if (W.pageOnly && W.overlayOpen) {
+    for (const v of [W.tabRail, W.sidebarView, W.dock]) if (v?.getVisible()) W.win.contentView.addChildView(v);
+    sidebar.raise(W);
+  }
   const f = W.tabs && W.tabs.fullscreenId(); if (f != null) W.win.contentView.addChildView(W.tabs.viewOf(f)); // a page in full screen stays on top
 }
 function focusShell(W, target, text) {
@@ -632,7 +642,7 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
  */
 // the pointer at a background window's bar edge, or its bar losing focus to another window of the profile: these never make
 // the sender's window current (27.3), or ⌘⇧T, zoom and the agent's cards would go to the window just left (pass FS, 28.2)
-const PASSIVE = new Set(['ui:bar-reveal', 'limiter:status', 'reading:state', 'teach:state', 'routines:list', 'routines:runs']);
+const PASSIVE = new Set(['ui:bar-reveal', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs']);
 function handle(channel, fn, from = 'shell') {
   const froms = Array.isArray(from) ? from : from === 'both' ? ['shell', 'settings'] : [from];
   ipcMain.handle(channel, async (e, payload) => {
@@ -888,12 +898,21 @@ function registerIpc() {
     p.finish(choice);
     return { ok: true };
   }, ['shell','chat','lab']);
+  handle('shortcuts:get', (_p, { profile: P }) => ({ ok: true, value: settings.of(P).get('shortcuts'), siteKeywords: settings.of(P).get('siteKeywords') }));
+  handle('shortcuts:run', ({ id }, { W }) => {
+    if (!require('./shortcuts').rows.some(row => row.id === id)) return BAD;
+    if (menuProfile !== W.profile.id) buildMenu(W);
+    const item = Menu.getApplicationMenu()?.getMenuItemById('shortcut:' + id);
+    if (!item) return BAD;
+    shortcutWindow = W;
+    try { item.click(item, W.win); return { ok: true }; } finally { shortcutWindow = null; }
+  });
   // Settings keeps its open groups in this window only.
-  handle('settings:sections', ({ open }, { W }) => {
-    if (open !== undefined) {
-      if (!Array.isArray(open) || open.length > SECTIONS.size || open.some(s => !SECTIONS.has(s))) return BAD;
-      W.settingsSections = [...new Set(open)];
-    }
+  handle('settings:sections', ({ open, recording }, { W, sender }) => {
+    if (recording !== undefined && typeof recording !== 'boolean') return BAD;
+    if (open !== undefined && (!Array.isArray(open) || open.length > SECTIONS.size || open.some(s => !SECTIONS.has(s)))) return BAD;
+    if (recording !== undefined) sender.setIgnoreMenuShortcuts(recording);
+    if (open !== undefined) W.settingsSections = [...new Set(open)];
     return { ok: true, open: W.settingsSections || [] };
   }, 'settings');
   handle('settings:open', async ({ section }, meta) => {
@@ -949,55 +968,63 @@ function registerIpc() {
     if (typeof open !== 'boolean') return BAD;
     W.barRevealed = open; layout(W); return { ok: true };
   });
-  handle('ui:overlay', ({ open }, meta) => {
-    if (typeof open !== 'boolean') return BAD;
+  handle('ui:overlay', ({ open, page }, meta) => {
+    if (typeof open !== 'boolean' || (page !== undefined && typeof page !== 'boolean')) return BAD;
     const W = Wof(meta.profile);
     W.overlayOpen = open;
+    W.pageOnly = open && page === true && W.tabs.list().tabs.some(t => t.id === W.tabs.activeId() && ['reading-list', 'tasks'].includes(t.internal));
     layout(W);
     return { ok: true };
   });
 }
 
-function buildMenu() {
-  const on = fn => () => { const W = focusedW(); if (W) fn(W, W.profile); }, fsW = focusedW();
+function buildMenu(target = focusedW()) {
+  const on = fn => () => { const W = shortcutWindow || focusedW(); if (W) fn(W, W.profile); }, fsW = target;
   const onActive = fn => on(W => { const id = W.tabs.activeId(); if (id != null) fn(W, id); });
+  const shortcuts = require('./shortcuts'), saved = fsW ? settings.of(fsW.profile).get('shortcuts') : {};
+  const binding = id => ({ id: 'shortcut:' + id, accelerator: shortcuts.effective(id, saved) });
+  menuProfile = fsW?.profile.id;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
     { role: 'editMenu' }, // copy/paste need it on macOS
     // pass FS: macOS full screen with its standard shortcut (⌃⌘F); the label follows the focused window
     { label: 'View', submenu: [{ label: (menuFs = !!fsW && !!(fsW.fsTarget ?? fsW.winFs)) ? 'Exit full screen' : 'Enter full screen',
-      accelerator: process.platform === 'darwin' ? 'Ctrl+Cmd+F' : 'F11', click: on(W => toggleFullScreen(W)) },
-      { label: 'Reader mode', accelerator: 'CmdOrCtrl+Shift+R', click: on(W => reading.reader(W.profile, {}, W.tabs).catch(() => {})) },
-      { label: 'Sidebar', accelerator: 'CmdOrCtrl+Shift+S', click: on(W => { if (!W.profile.incognito) settings.of(W.profile).set('sidebar', { ...settings.of(W.profile).get('sidebar'), enabled: !settings.of(W.profile).get('sidebar').enabled }); }) }] },
+      ...binding('/fullscreen'), click: on(W => toggleFullScreen(W)) },
+      { label: 'Reader mode', ...binding('/reader'), click: on(W => reading.reader(W.profile, {}, W.tabs).catch(() => {})) },
+      { label: 'Sidebar', ...binding('/sidebar'), click: on(W => { if (!W.profile.incognito) settings.of(W.profile).set('sidebar', { ...settings.of(W.profile).get('sidebar'), enabled: !settings.of(W.profile).get('sidebar').enabled }); }) }] },
     {
       label: 'Tab',
       submenu: [
-        { label: 'New tab', accelerator: 'CmdOrCtrl+T', click: on(W => { W.tabs.create(); focusShell(W, 'command'); }) },
+        { label: 'New tab', ...binding('/new'), click: on(W => { W.tabs.create(); focusShell(W, 'command'); }) },
         { label: 'New incognito window', click: on(W => incognito.open(profiles.base(W.profile))) }, // pass D1: no shortcut
-        { label: 'Reopen closed tab', accelerator: 'CmdOrCtrl+Shift+T', click: on((_W, P) => navExtras.reopen(P)) },
-        { label: 'Close tab', accelerator: 'CmdOrCtrl+W', click: onActive((W, id) => W.tabs.close(id)) },
-        { label: 'Open location', accelerator: 'CmdOrCtrl+L', click: on(W => focusShell(W, 'address')) },
-        { label: 'Bookmark this page', accelerator: 'CmdOrCtrl+D', click: onActive((W, id) => bookmarks.of(W.profile).bookmarkActive(id)) },
-        { label: 'Reload page', accelerator: 'CmdOrCtrl+R', click: onActive((W, id) => sidebar.focused(W) ? sidebar.action(W, 'reload') : W.tabs.reload(id)) } // not role:'reload', which reloads the shell
+        { label: 'Reopen closed tab', ...binding('/reopen'), click: on((_W, P) => navExtras.reopen(P)) },
+        { label: 'Close tab', ...binding('/close'), click: onActive((W, id) => W.tabs.close(id)) },
+        { label: 'Open location', ...binding('/location'), click: on(W => focusShell(W, 'address')) },
+        { label: 'Bookmark this page', ...binding('/bookmark'), click: onActive((W, id) => bookmarks.of(W.profile).bookmarkActive(id)) },
+        { label: 'Reload page', ...binding('/reload'), click: onActive((W, id) => sidebar.focused(W) ? sidebar.action(W, 'reload') : W.tabs.reload(id)) } // not role:'reload', which reloads the shell
       ]
     },
     {
       label: 'Page',
       submenu: [
-        { label: 'Find…', accelerator: 'CmdOrCtrl+F', click: on(W => focusShell(W, 'find')) },
+        { label: 'Find…', ...binding('/find'), click: on(W => focusShell(W, 'find')) },
         { type: 'separator' },
-        { label: 'Zoom in', accelerator: 'CmdOrCtrl+Plus', click: on((W, P) => sidebar.focused(W) ? sidebar.action(W, 'in') : navExtras.zoom('in', P)) },
-        { label: 'Zoom in', accelerator: 'CmdOrCtrl+=', visible: false, acceleratorWorksWhenHidden: true, click: on((W, P) => sidebar.focused(W) ? sidebar.action(W, 'in') : navExtras.zoom('in', P)) },
-        { label: 'Zoom out', accelerator: 'CmdOrCtrl+-', click: on((W, P) => sidebar.focused(W) ? sidebar.action(W, 'out') : navExtras.zoom('out', P)) },
-        { label: 'Actual size', accelerator: 'CmdOrCtrl+0', click: on((W, P) => sidebar.focused(W) ? sidebar.action(W, 'reset') : navExtras.zoom('reset', P)) },
+        { label: 'Zoom in', ...binding('/zoom in'), click: on((W, P) => sidebar.focused(W) ? sidebar.action(W, 'in') : navExtras.zoom('in', P)) },
+        { label: 'Zoom in', accelerator: shortcuts.effective('/zoom in', saved) === 'CmdOrCtrl+Plus' ? 'CmdOrCtrl+=' : undefined, visible: false, acceleratorWorksWhenHidden: true, click: on((W, P) => sidebar.focused(W) ? sidebar.action(W, 'in') : navExtras.zoom('in', P)) },
+        { label: 'Zoom out', ...binding('/zoom out'), click: on((W, P) => sidebar.focused(W) ? sidebar.action(W, 'out') : navExtras.zoom('out', P)) },
+        { label: 'Actual size', ...binding('/zoom reset'), click: on((W, P) => sidebar.focused(W) ? sidebar.action(W, 'reset') : navExtras.zoom('reset', P)) },
         { type: 'separator' },
         // pass D1 (25.6): ⌘P is the one new shortcut (the standard macOS print)
         // through the bar's own /print and /pdf, so a refusal (the start page, a Dot page) shows there too
-        { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: on(W => { W.shellView.webContents.executeJavaScript('printPage(false)').catch(() => {}); }) },
+        { label: 'Print…', ...binding('/print'), click: on(W => { W.shellView.webContents.executeJavaScript('printPage(false)').catch(() => {}); }) },
         { label: 'Save as PDF…', click: on(W => { W.shellView.webContents.executeJavaScript('printPage(true)').catch(() => {}); }) },
         { type: 'separator' },
-        { label: 'Developer tools', accelerator: 'Alt+CmdOrCtrl+I', click: on((_W, P) => navExtras.devtools(P)) },
+        { label: 'Developer tools', ...binding('/devtools'), click: on((_W, P) => navExtras.devtools(P)) },
         { type: 'separator' },
+        { label: 'Save to reading list', ...binding('/reading save'), click: on(W => { send(W, 'ui:focus', { target: 'reading-save' }); }) },
+        { label: 'Reading list', enabled: !fsW?.profile.incognito, click: on(W => W.tabs.openInternal('reading-list')) },
+        { label: 'Task manager', click: on(W => W.tabs.openInternal('tasks')) },
+        { label: 'Keyboard shortcuts', ...binding('/shortcuts'), click: on(W => focusShell(W, 'shortcuts')) },
         { label: 'Settings', click: on(W => W.tabs.openSettings()) } // no accelerator: pass 3 adds only the listed shortcuts
       ]
     }
@@ -1120,7 +1147,7 @@ app.whenReady().then(async () => {
   // The module context (17.2). ctx.root is the userData root (shared stores); ctx.forProfile(P) is the profile-bound
   // context (userData = P.dir; send/prompt/… bound to P's window, no-ops while it is closed) that handlers get as
   // meta.ctx. The unscoped send/prompt/… are deprecated: they go to the fallback profile's window.
-  ctx = { saveSessions: () => { for (const P of profiles.list()) saveSession(P); }, promptInWindow: (W, req, o) => prompt(W, req, o), homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
+  ctx = { saveSessions: () => { for (const P of profiles.list()) saveSession(P); }, promptInWindow: (W, req, o) => prompt(W, req, o), homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, windows: () => [...allW], userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
     ghostUpdate: (P, state) => { for (const W of windowsOf(P)) { const s = state(W); send(W, 'ghosts:update', s); sendTo(W, 'ghosts', 'ghosts:update', s); } },
     ghostWindow: P => windowsOf(P).find(W => W.ghostsOpen),
     toggleGhosts: W => ({ ok: true, open: setGhosts(W, !W.ghostsOpen) }),
@@ -1161,6 +1188,7 @@ app.whenReady().then(async () => {
   settings.onAnyChange((P, key) => {
     for (const W of windowsOf(P)) { // 27.3: every window of the profile
       if (!W.tabs) continue;
+      if (key === 'shortcuts' || key === 'siteKeywords') { send(W, 'shortcuts:update', { value: settings.of(P).get('shortcuts'), siteKeywords: settings.of(P).get('siteKeywords') }); if (focusedW()?.profile === P) buildMenu(); }
       if (key === 'sidebar') layout(W);
       if (key === 'search') W.tabs.setSearchTemplate(settings.of(P).searchTemplate());
       if (key === 'bookmarks' && wantBarH(P) !== W.barH) { W.barH = wantBarH(P); layout(W); } // the bar re-reads bookmarks:list itself
@@ -1177,7 +1205,7 @@ app.whenReady().then(async () => {
   for (const m of [spaces, permissions, downloads, safeBrowsing, blocker, history, navExtras, privacy, agent, settings,
     providers, usage, chatStore, ghost, require('./page-selection'), require('./replays'), vault, autofill, require('./trusted-signin'), require('./passkeys'), require('./twofactor'), onepassword, bookmarks, agentsRegistry, importers, mcpServer,
     takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info'),
-    incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), sidebar, limiter, reading, require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
+    incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), sidebar, limiter, reading, require('./reading-list'), require('./task-manager'), require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   require('./dictation').register(ctx);
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
@@ -1208,7 +1236,7 @@ app.on('web-contents-created', (_e, wc) => {
   wc.on('before-mouse-event', (_e, input) => {
     if (input.type !== 'mouseDown') return;
     const P = profiles.ofWebContents(wc);
-    const W = P && windowsOf(P).find(w => w.tabs.idOf(wc) != null || w.dock?.webContents === wc);
+    const W = P && windowsOf(P).find(w => w.tabs.idOf(wc) != null || w.dock?.webContents === wc || (w.pageOnly && w.shellView?.webContents === wc && (w.barBottom ? input.y < w.win.getContentSize()[1] - w.barH : input.y >= w.barH)));
     if (W) sidebar.close(W, true);
   });
   wc.on('before-input-event', (e, i) => {

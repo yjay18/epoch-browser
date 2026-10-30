@@ -17,6 +17,8 @@ const ERROR_URL = pathToFileURL(P.ERROR_FILE).href;
 // Internal pages (local files, each with a minimal preload). Pass 4 (ARCHITECTURE.md 16) adds chat, import, ghosts.
 // Keep 'settings' exactly as pass 3 had it; the others are additive.
 const INTERNAL = {
+  'reading-list': { label: 'dot://reading-list', url: pathToFileURL(path.join(P.PAGES_DIR, 'reading-list.html')).href, file: path.join(P.PAGES_DIR, 'reading-list.html'), title: 'Reading list' },
+  tasks: { label: 'dot://tasks', url: pathToFileURL(path.join(P.PAGES_DIR, 'tasks.html')).href, file: path.join(P.PAGES_DIR, 'tasks.html'), title: 'Task manager' },
   lab: {label:'dot://lab',url:pathToFileURL(P.LAB_FILE).href,file:P.LAB_FILE,preload:P.PRELOAD_LAB,title:'Lab'},
   dashboard: { label: 'dot://dashboard', url: pathToFileURL(P.DASHBOARD_FILE).href, file: P.DASHBOARD_FILE, preload: P.PRELOAD_DASHBOARD, title: 'Dashboard' },
   resume: { label: 'dot://resume', url: pathToFileURL(P.RESUME_FILE).href, file: P.RESUME_FILE, preload: P.PRELOAD_RESUME, title: 'Resume' },
@@ -254,7 +256,10 @@ function createManager(o) {
 
   const alive = t => !t.view.webContents.isDestroyed();
   const inSpace = s => [...tabs.values()].filter(t => t.space === s && alive(t));
-  const norm = input => normalizeInput(input, template || undefined);
+  const norm = input => {
+    const hit = require('./site-keywords').resolve(input, require('./settings-store').of(opts.profile).get('siteKeywords'));
+    return hit ? { ok: true, url: hit.url, home: false } : normalizeInput(input, template || undefined);
+  };
 
   /** @returns {TabState} */
   function stateOf(t) {
@@ -356,6 +361,7 @@ function createManager(o) {
     // every listener is recorded, so detach() can hand the page back to a ghost without closing it (pass 4.5, 17.6.4)
     t.listeners = [];
     const on = (ev, fn) => { wc.on(ev, fn); t.listeners.push([ev, fn]); };
+    if (t.internal === 'settings') for (const event of ['blur', 'did-start-loading']) on(event, () => { if (!wc.isDestroyed()) wc.setIgnoreMenuShortcuts?.(false); });
     // registered before `changed` so the resets are reported
     on('did-navigate', (_e, url) => {
       t.favicon = undefined; t.blocked = 0; t.ownerTyping = false; t.mediaPlaying = false;

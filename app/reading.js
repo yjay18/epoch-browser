@@ -151,6 +151,14 @@ async function translate(P, p = {}, manager) {
   s.ctrl = new AbortController(); s.offer = false; s.message = ''; publish(s); pump(s, s.ctrl, to);
   return { ok: true, ...view(s) };
 }
+async function snapshot(P, p = {}, manager) {
+  if (P.incognito) return null;
+  const x = target(P, p, manager);
+  if (!x || privateFrame(x.wc) || refusal({ ...x.t, incognito: false }, sites)) return null;
+  const data = await exec(x.wc, x.t.url, 'snapshot');
+  if (!target(P, { tabId: x.t.id, url: x.t.url }, x.m) || privateFrame(x.wc)) return null;
+  return data && { ...data, url: x.t.url };
+}
 function register(ctx) {
   ctx.handle('reading:state', async (p, { profile: P, W }) => {
     const x = target(P, p, W?.tabs); if (!x) return BAD;
@@ -161,4 +169,4 @@ function register(ctx) {
   ctx.handle('reading:translate', (p, { profile: P, W }) => translate(P, p, W?.tabs));
   ctx.handle('reading:configure', ({ value }, { profile: P }) => settings.of(P).set('reading', value));
 }
-module.exports = { WORLD, watch, reader, translate, register, language, detect, validate, exec, target };
+module.exports = { snapshot, WORLD, watch, reader, translate, register, language, detect, validate, exec, target };

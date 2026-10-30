@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="panel-presets.css">
 <link rel="stylesheet" href="phase-f.css">
 <link rel="stylesheet" href="routines.css">
+<link rel="stylesheet" href="wave2.css">
 </head>
 <body>
 <aside id="settingsNavigation"><h1><span class="mark" aria-hidden="true"></span>Settings</h1><form id="settingsSearchForm" role="search"><input id="settingsSearch" class="field" type="search" placeholder="Search settings" aria-label="Search settings"></form><nav id="settingsSections" aria-label="Settings sections"></nav><p id="settingsNoResults" role="status" hidden>No matching settings</p></aside>
@@ -44,7 +45,7 @@
   </div></section>
 
   <section id="s-search" aria-labelledby="h-search">
-    <h2 id="h-search"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-search-body"><span class="n">02</span>Search engine<span class="section-status sub"></span></button></h2><div id="s-search-body" class="section-body">
+    <h2 id="h-search"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-search-body"><span class="n">02</span>Search<span class="section-status sub"></span></button></h2><div id="s-search-body" class="section-body">
     <div class="body">
       <div id="engines" class="choices" role="radiogroup" aria-labelledby="h-search"></div>
       <form id="customForm" class="inline" hidden>
@@ -52,9 +53,18 @@
         <button class="btn" type="submit">Save</button>
       </form>
       <p class="status" id="st-search" aria-live="polite"></p>
+      <h3>Site keywords</h3><div id="siteKeywords" class="keyword-rows"></div>
+      <form id="keywordForm" class="inline wrap"><input id="keywordKey" class="field mono" maxlength="24" placeholder="Keyword" aria-label="Keyword" required><input id="keywordTemplate" class="field mono" maxlength="512" placeholder="https://example.com/search?q=%s" aria-label="Site search URL" required><button class="btn">Save keyword</button><button id="keywordCancel" class="btn quiet" type="button" hidden>Cancel</button></form>
+      <p class="status" id="keywordStatus" role="status"></p>
     </div>
   </div></section>
 
+  <section id="s-shortcuts" aria-labelledby="h-shortcuts">
+    <h2 id="h-shortcuts"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-shortcuts-body">Shortcuts<span class="section-status sub"></span></button></h2><div id="s-shortcuts-body" class="section-body"><div class="body">
+      <div class="actions"><button id="shortcutResetAll" class="btn quiet">Reset all</button></div>
+      <p id="shortcutStatus" class="status" role="status"></p><div id="shortcutRows"></div>
+    </div></div>
+  </section>
   <section id="s-looks" aria-labelledby="h-looks">
     <h2 id="h-looks"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-looks-body"><span class="n">03</span>Looks<span class="section-status sub"></span></button></h2><div id="s-looks-body" class="section-body">
     <div class="body" id="lookControls">
@@ -548,6 +558,7 @@
     </div>
   </div></section>
 </main>
+<script src="../command-list.js"></script><script src="../shortcuts.js"></script>
 <script src="ui-copy.js"></script>
 <script src="spend-words.js"></script>
 <script src="panel-presets.js"></script><script src="settings-groups.js"></script><script src="settings.js"></script>
@@ -555,6 +566,6 @@
 <script src="widgets-settings.js"></script>
 <script src="extensions-settings.js"></script>
 <script src="phase-f-settings.js"></script>
-<script src="routines-settings.js"></script>
+<script src="routines-settings.js"></script><script src="wave2-settings.js"></script>
 </body>
 </html>

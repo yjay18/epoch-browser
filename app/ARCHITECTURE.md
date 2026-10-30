@@ -7026,3 +7026,73 @@ optional data field such as a Time until `label` that was not yet set (fields ar
 Settings' `#section` hash made a same-URL load a same-document jump, so `shot.js` reloads instead. Hover-only
 Refresh/Schedule float on pointer devices rather than reserving an empty band under each card, and a spend below a
 cent reads `<$0.01 today`.
+
+## 67. Wave 2: shortcuts, site keywords, reading list, task manager
+
+**Site keywords.** `site-keywords.js` is the common parser for a window's navigation and `omni:suggest`.
+`settings.siteKeywords` starts with yt, gh, w, maps, amz, r, npm and mdn; Settings › Search adds, edits and removes
+entries. The entire table is validated on disk load and each write: up to 64 unique lowercase keywords, 24 characters,
+one HTTPS template placeholder `%s`, 512 characters, no credentials or controls. Removing a built-in is retained.
+A leading keyword or a standalone `!keyword` anywhere selects that table entry; the remaining words are encoded once.
+Slash commands always win; explicit URLs stay URLs. Suggestions say “Search YouTube for cats”. Explicit site searches
+remain navigation in Ask mode. Templates and overrides persist per profile within the existing 256 KB settings bound.
+
+**Shortcuts.** `command-list.js` owns accelerator metadata for all shortcut-bearing browser commands; `shortcuts.js`
+uses that table for validation, labels, recording and shell key matching. Settings › Shortcuts records combinations,
+reports conflicts against the effective table and reserved native edit/app shortcuts, resets a row or resets all.
+Recording temporarily suppresses menu accelerators only in that settings WebContents via the existing
+`settings:sections` channel. Cancel, blur, reload and leaving the recorder release suppression. Profile changes and
+settings writes rebuild menu accelerators. The shell dispatches its key handlers through the same native menu actions; focused-panel zoom/reload handlers
+match that profile table too, including Option-modified physical keys;
+only the caller window is selected, even when a hidden test has no focused native window. Alternate zoom-in `⌘=`
+tracks the default zoom-in binding and participates in conflicts. `⌘/` opens a searchable, grouped shortcut sheet
+with Escape dismissal and keyboard focus containment. Its binding, along with Save to reading list's free default
+`⌘⇧D`, is in the same table. New owner commands are secret and refused before command-source lookup, so an agent
+or plugin cannot invoke or shadow them.
+
+**Reading list.** `reading-list.js` uses `profiles.scoped` and `store.js` for private-mode-safe, atomic 0600 writes to
+`Profiles/<id>/reading-list.json`. Each article's URL, title and text are capped at 256 KiB; the complete JSON file is
+capped at 10 MiB and 200 articles. Over-cap writes refuse without evicting existing copies. Disk data is validated;
+identifiers, read flags and bounded scroll coordinates are checked at IPC. The bar's Save to reading list command,
+shield, quick settings and shortcut capture the current attested HTTP(S) article through world 1009's existing reader
+extractor. Snapshot uses its safe article tree, omits images/form values/card-like text, preserves paragraphs and code,
+and works while the reader's closed-shadow overlay is open. The existing auth/bank/payment/visible sensitive-field
+and embedded-frame guards run before extraction, with URL and active-tab rechecks after the async read. Nothing calls
+a model. Copies keep their id/read/scroll state on resave; new items start unread. `dot://reading-list` offers Unread/All,
+Mark read/Mark unread and Remove. Opening marks read and shows only saved text, with an Open live page link and saved
+scroll position; returning to the list flushes a pending scroll save. Live links open through normal tab URL guards.
+Private windows cannot read or mutate copies and never open a disk-backed reading-list store.
+
+**Task manager.** `dot://tasks`, the owner command and Performance's Task manager link open a profile-scoped inventory
+of all its tabs (all spaces/windows), retained side panels, ghosts and loaded extension backgrounds/workers.
+`task-manager.js` joins `app.getAppMetrics()` to `webContents.getOSProcessId()`; memory is MB and CPU is the native
+process percentage. Shared rows repeat the process total and are marked shared. A worker with no WebContents has
+only a Chromium process id in Electron's API: its OS metrics are shown as unavailable rather than fabricated.
+Headers sort title, type, memory or CPU. End re-enumerates a validated opaque row id: tabs use normal close, panels
+close/remove their view, ghosts use their existing close lifecycle, and extensions unload from that session until
+re-enabled/relaunched. No renderer-supplied PID is accepted, and another profile's targets cannot be ended. Existing
+renderer-crash recovery remains in tabs.js. The shell owns exactly one 2-second polling interval while that Task
+manager tab is active, stops it on tab/space change or destruction, and rejects late responses. Main refuses list/end
+when the caller window is no longer on Tasks. No additional main-process sampling timer is installed.
+
+**Surfaces and trust.** `pages/reading-list.html` and `pages/tasks.html` are inert internal-tab placeholders without
+preloads; `shell/wave2.js` paints their controls and offline text in the trusted shell above the page area.
+The existing overlay channel carries a validated page-only flag: native rails, sidebar and chat remain above the shell
+in that mode, with matching content insets; menus and dialogs restore the normal topmost shell. Internal page activation
+returns keyboard focus to the shell surface, so keyboard scrolling acts on the offline copy. They remain
+excluded from `pageFor`, mentions, agent context and session restore by the existing internal-tab rules. All new IPC
+(`shortcuts:get/run`, `reading-list:*`, `tasks:*`) uses the existing shell/main-frame sender check; settings only extends
+its existing validated writer and transient section channel. Settings keywords/shortcut writes are refused for an
+incognito sender. `agent.js` and `mcp-server.js` gain no API or access to stored copies or processes. No dependency,
+real-profile path, Keychain use or external test transport is added.
+
+**Checks and shots.** `test/wave2.js` runs in `npm run check`: keyword/bang parsing and command precedence, templates,
+shortcut canonicalisation/conflicts/reset semantics, profile isolation/persistence, article/item/total bounds, private
+refusal, capture/stale-target guards, shared process accounting and row ownership. It also runs the production shell
+controller in `test/wave2-ui.js` for single polling, stop/late-response rejection, saved scroll, text-only rendering,
+shortcut dispatch and searchable help. `test/e2eWave2.js` is registered from `e2e.js` for hidden local-fixture UI,
+recording/menu/shell application, settings CRUD, offline reading/state/removal, process sorting/end/polling and sender/
+private refusals. `shot.js` adds eight scenes: keyword suggestion, Search keywords, Shortcuts, conflict, shortcut sheet,
+reading list, saved article and Task manager. Expected total: **174 PNGs** (166 + 8), enforced in shot.js and e2e.js.
+Electron cannot launch in this worktree's sandbox; the e2e and screenshot coverage is authored for the native runner,
+not reported as fresh native UI or PNG proof. No commit is made by this pass.

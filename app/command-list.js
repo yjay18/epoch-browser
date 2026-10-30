@@ -1,24 +1,37 @@
 // Shared names and help for the bar and the model's command index.
 'use strict';
 const DotCommands = Object.freeze([
+  { c: '/reading save', d: 'Save to reading list', secret: true, shortcut: 'CmdOrCtrl+Shift+D', group: 'Reading' },
+  { c: '/reading list', d: 'Reading list', secret: true },
+  { c: '/tasks', d: 'Task manager', secret: true },
+  { c: '/shortcuts', d: 'Keyboard shortcuts', secret: true, shortcut: 'CmdOrCtrl+/' , group: 'Help' },
+  { c: '/location', d: 'Open location', secret: true, shortcut: 'CmdOrCtrl+L' },
+  { c: '/find', d: 'Find in page', secret: true, shortcut: 'CmdOrCtrl+F', group: 'Page' },
+  { c: '/bookmark', d: 'Bookmark this page', secret: true, shortcut: 'CmdOrCtrl+D', group: 'Reading' },
+  { c: '/reopen', d: 'Reopen closed tab', secret: true, shortcut: 'CmdOrCtrl+Shift+T', group: 'Tabs' },
+  { c: '/zoom in', d: 'Zoom in', secret: true, shortcut: 'CmdOrCtrl+Plus', group: 'Page' },
+  { c: '/zoom out', d: 'Zoom out', secret: true, shortcut: 'CmdOrCtrl+-', group: 'Page' },
+  { c: '/zoom reset', d: 'Actual size', secret: true, shortcut: 'CmdOrCtrl+0', group: 'Page' },
+  { c: '/fullscreen', d: 'Full screen', secret: true, shortcut: (typeof process !== 'undefined' ? process.platform : (window.dot?.platform || window.dotInternal?.platform)) !== 'darwin' ? 'F11' : 'CmdOrCtrl+Ctrl+F', group: 'Page' },
+  { c: '/devtools', d: 'Developer tools', secret: true, shortcut: 'CmdOrCtrl+Alt+I', group: 'Page' },
   { c: '/start', d: 'Start page settings', secret: true },
   { c: '/space delete', d: 'Delete a space', opt: 'space', secret: true, changes: true },
   { c: '/teach', d: 'Teach Dot · Record steps to make a reusable task', secret: true },
   { c: '/run', d: 'Run a routine', arg: 'routine', secret: true },
-  { c: '/reader', d: 'Reader mode', secret: true },
+  { c: '/reader', shortcut: 'CmdOrCtrl+Shift+R', group: 'Reading', d: 'Reader mode', secret: true },
   { c: '/translate', d: 'Translate this page', opt: 'language', secret: true },
-  { c: '/sidebar', d: 'Show or hide the sidebar', changes: true },
+  { c: '/sidebar', shortcut: 'CmdOrCtrl+Shift+S', group: 'View', d: 'Show or hide the sidebar', changes: true },
   {
-    c: '/new',
+    c: '/new', shortcut: 'CmdOrCtrl+T', group: 'Tabs',
     d: 'Open a new tab'
   },
   {
-    c: '/close',
+    c: '/close', shortcut: 'CmdOrCtrl+W', group: 'Tabs',
     d: 'Close this tab',
     changes: true
   },
   {
-    c: '/reload',
+    c: '/reload', shortcut: 'CmdOrCtrl+R', group: 'Page',
     d: 'Reload this page'
   },
   // the tab pass (ARCHITECTURE.md 27.10): commands that close tabs or open a window ask first when the agent runs them
@@ -90,7 +103,7 @@ const DotCommands = Object.freeze([
     d: 'Picture in picture for this video'
   },
   {
-    c: '/print',
+    c: '/print', shortcut: 'CmdOrCtrl+P', group: 'Page',
     d: 'Print this page',
     secret: true
   },

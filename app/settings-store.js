@@ -13,6 +13,8 @@ const DEFAULTS = Object.freeze({
   resume: { days: 30 },
   recovery: { log: false },
   updates: { automatic: true },
+  siteKeywords: require('./site-keywords').BUILTINS.map(({ keyword, template }) => ({ keyword, template })),
+  shortcuts: {},
   search: { engine: 'duckduckgo', custom: '' },                 // engine: duckduckgo|google|brave|kagi|custom; custom = https URL with one %s
   downloads: { dir: '' },                                       // '' = app.getPath('downloads')
   safeBrowsing: { enabled: true },
@@ -65,6 +67,8 @@ const withDefaults = (key, v) => ({ ...DEFAULTS[key], ...obj(v) }); // pass-4 ke
  * stays configured and downloads report "folder unavailable" instead of silently landing somewhere else.
  */
 const VALIDATE = {
+  siteKeywords(v) { try { return require('./site-keywords').validate(v); } catch (e) { bad(e.message); } },
+  shortcuts(v) { try { return require('./shortcuts').validate(v); } catch (e) { bad(e.message); } },
   memory(v) { obj(v); return { enabled: bool(v.enabled, 'enabled') }; },
   resume(v) { obj(v); return { days: oneOf(v.days, [7, 30, 90], 'days') }; },
   recovery(v) { obj(v); return { log: bool(v.log, 'log') }; },
@@ -352,7 +356,7 @@ function register(ctx) {
       electron: process.versions.electron, chrome: process.versions.chrome,
       node: process.versions.node, platform: process.platform, arch: process.arch }
   }), 'settings');
-  ctx.handle('settings:set', ({ key, value }, { profile } = {}) => (profile?.incognito && ['memory', 'resume', 'recovery', 'updates', 'schedules', 'teaching'].includes(key) ? { ok: false, error: 'incognito' } : typeof key === 'string' ? of(profile).set(key, value) : { ok: false, error: 'bad-input', message: 'unknown setting' }), 'settings');
+  ctx.handle('settings:set', ({ key, value }, { profile } = {}) => (profile?.incognito && ['siteKeywords', 'shortcuts', 'memory', 'resume', 'recovery', 'updates', 'schedules', 'teaching'].includes(key) ? { ok: false, error: 'incognito' } : typeof key === 'string' ? of(profile).set(key, value) : { ok: false, error: 'bad-input', message: 'unknown setting' }), 'settings');
   const picking = new Set(); // one folder dialog at a time per profile
   ctx.handle('settings:pick-downloads-dir', async (_p, { profile, ctx: pc } = {}) => {
     if (picking.has(profile.id)) return { ok: false, error: 'busy' };

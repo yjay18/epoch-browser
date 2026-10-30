@@ -394,6 +394,8 @@ function register(ctx) {
     const m = tabsOf(profile);
     if (!m) return { ok: true, items: [] };
     const l = m.list();
+    const hit = !KEYISH.test(q) && require('./site-keywords').resolve(q, require('./settings-store').of(profile).get('siteKeywords'));
+    if (hit) return { ok: true, items: [{ kind: 'search', title: hit.title, url: hit.url }] };
     return { ok: true, items: of(profile).suggest(q, { space: l.space, tabs: l.tabs, active: l.activeId, marks: require('./bookmarks').of(profile).list(l.space) }) };
   });
 }

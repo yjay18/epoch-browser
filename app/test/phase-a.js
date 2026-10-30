@@ -162,6 +162,12 @@ function windowRecord(P) {
     assert.equal(intercepted, 1); assert.equal(panel.webContents.getZoomFactor(), .8);
     sidebar.input(WA, m.wcOf(one), { preventDefault() { intercepted++; } }, { type: 'keyDown', key: '+', control: true });
     assert.equal(intercepted, 1, 'page zoom never changes the panel');
+    assert.ok(sa.set('shortcuts', { '/zoom out': 'CmdOrCtrl+Alt+O' }).ok);
+    sidebar.input(WA, panel.webContents, { preventDefault() { intercepted++; } }, { type: 'keyDown', key: '-', meta: true });
+    assert.equal(intercepted, 1, 'a rebound panel shortcut releases its original key');
+    sidebar.input(WA, panel.webContents, { preventDefault() { intercepted++; } }, { type: 'keyDown', key: 'ø', code: 'KeyO', meta: true, alt: true });
+    assert.equal(intercepted, 2, 'panel keyboard handlers use the profile binding too');
+    assert.ok(sa.set('shortcuts', {}).ok); sidebar.action(WA, 'in');
     assert.equal(sidebar.action(WA, 'reload'), true); assert.equal(panel.webContents.reloaded, true);
     assert.equal(sidebar.action(WA, 'invalid'), false);
     assert.equal(sbHooks['sidebar:action']({ op: 'pin' }, { W: { ...WA, profile: { ...A, incognito: true } } }).ok, false);

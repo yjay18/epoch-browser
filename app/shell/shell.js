@@ -35,6 +35,7 @@ let routineCmds = [], pluginCmds = [], dashboardCmds = ['/work','/personal','/st
 let menuCommand = null;
 let tabs = [], activeId = 0, space = 'home', spaceLabel = '', spaces = [], homeCmds = [], homeLoading = null;
 let tasks = [], paused = [];   // this profile's takeover tasks (TaskView[]) and the paused ones among them
+let overlayPage = false;
 let agentBusy = false, overlayOn = false, keyMode = false, findMode = false;
 const active = () => tabs.find(t => t.id === activeId);
 const norm = s => String(s).trim().toLowerCase().replace(/\s+/g, ' ');
@@ -96,6 +97,7 @@ barMode.onclick = () => {
 };
 // Explicit addresses stay navigation in either mode. Words and sentences are Ask input only in Ask mode.
 const typedAddress = text =>
+  (typeof window !== 'undefined' && !!window.dotWave2?.siteSearch(text)) ||
   /^[a-z][a-z0-9+.-]*:(?!\s|$)/i.test(text) ||
   /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3})(?::\d{1,5})?(?:[/?#]\S*)?$/i.test(text) ||
   /^[^\s/:?#.@]+(?:\.[^\s/:?#.@]+)*\.[a-z]{2,}(?::\d{1,5})?(?:[/?#]\S*)?$/i.test(text);
@@ -124,11 +126,12 @@ function unecho() {
 // the start page panel, the shield's menu, the Take over menu, tab search and a tab dragged over a split's panes ask for it
 // (never the paused strip: the page underneath is the owner's then).
 function syncOverlay() {
-  const want = $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
+  const blocking = window.dotWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
     || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay;
+  const pageOnly = !blocking && !!window.dotWave2?.pageOpen(), want = !!blocking || !!window.dotWave2?.pageOpen();
   document.body.classList.toggle('overlay', want);
   document.body.classList.toggle('pane-drop', !!drag?.overlay);   // the panes stay undimmed under a pane drop's outline
-  if (want !== overlayOn) { overlayOn = want; call(dot.ui.overlay(want)); }
+  if (want !== overlayOn || pageOnly !== overlayPage) { overlayOn = want; overlayPage = pageOnly; call(dot.ui.overlay(want, pageOnly)); }
 }
 
 // ---------- tabs ----------
@@ -740,7 +743,7 @@ function updateSuggest() {
   const text = typedText().trim(), seq = ++sugSeq;
   // commands have the / menu; Ask words are a question, not a place (an address typed in Ask still gets its list).
   // An empty bar in Search shows the quick picks.
-  if ((askMode && !typedAddress(text)) || text.startsWith('/') || text.length > 200 || KEYISH.test(text) || document.activeElement !== cmd) {
+  if ((askMode && !typedAddress(text)) || text.startsWith('/') || (text.length > 2048 || (text.length > 200 && !window.dotWave2?.siteSearch(text))) || KEYISH.test(text) || document.activeElement !== cmd) {
     return closeSuggest();
   }
   sugTimer = setTimeout(async () => {
@@ -883,6 +886,11 @@ addEventListener('resize', () => { if (!tabSearch.hidden) placeTabSearch(); });
 
 // ---------- row 2: commands ----------
 const commandHandlers = {
+  '/reading save': () => window.dotWave2.save(),
+  '/reading list': opener(() => dot.readingList.open()),
+  '/tasks': opener(() => dot.taskManager.open()),
+  '/shortcuts': () => window.dotWave2.cheat(),
+  ...Object.fromEntries(['/location','/find','/bookmark','/reopen','/zoom in','/zoom out','/zoom reset','/fullscreen','/devtools'].map(id => [id, () => dot.shortcuts.run(id)])),
   '/start': openStartPanel,
   '/space delete': name => deleteSpace(name || space),
   '/new': newTab,
@@ -2068,6 +2076,7 @@ dot.on('downloads:update', d => {
 // Esc never hands back and never stops a paused task: in the hand-back note it only blurs.
 function onEscape() {
   menuCommand = null;
+  if (window.dotWave2?.closeCheat()) return;
   if (!$('#commandPopover').hidden) return closeCommands(true);
   if (document.activeElement === handNote) return handNote.blur();
   if (keyMode) return leaveKeyMode();
@@ -2296,7 +2305,7 @@ function renderCommands() {
     for (const row of group.rows) {
       const b = el('button', 'command-entry'); b.type = 'button';
       b.append(el('span', 'mono', row.c), el('span', 'd', row.d));
-      const shortcut = window.DotCommandMenu.shortcut(row.c, dot.platform);
+      const shortcut = window.DotShortcuts ? window.DotShortcuts.label(row.c, window.dotWave2?.shortcuts() || {}, dot.platform) : window.DotCommandMenu.shortcut(row.c, dot.platform);
       if (shortcut) b.append(el('kbd', null, shortcut));
       b.onclick = () => {
         rememberCommand(row);
@@ -2333,3 +2342,10 @@ $('#commandPopover').addEventListener('keydown', e => {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus(); }
   if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && document.activeElement.tagName === 'SUMMARY') { e.preventDefault(); document.activeElement.parentElement.open = e.key === 'ArrowRight'; }
 });
+
+// Shared shortcut logic loads before the trusted Wave 2 surfaces; no tab gets these scripts.
+(async () => {
+  for (const src of ['../shortcuts.js', '../site-keywords.js', 'wave2.js']) await new Promise((resolve, reject) => {
+    const script = document.createElement('script'); script.src = src; script.onload = resolve; script.onerror = reject; document.head.append(script);
+  });
+})().catch(() => echo('Could not load browser controls'));

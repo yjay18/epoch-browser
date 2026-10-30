@@ -80,6 +80,10 @@ function fixture() {
     assert.equal(extracted.content[1].tag, 'PRE'); assert.equal(extracted.content[1].children[0].children[0].text, '<safe & code>');
     assert.equal(extracted.content[2].src, 'https://example.test/photo.png'); assert.equal(extracted.content[2].alt, 'A \"photo\"');
     assert.ok(!/steal|INPUT|href|SCRIPT/.test(JSON.stringify(extracted.content)));
+    p.childNodes.push(text('4111 1111 1111 1111'));
+    const snapshot = vm.runInContext(`(${readingPage})('snapshot')`, articleContext);
+    assert.equal(snapshot.title, 'A <title>'); assert.ok(snapshot.text.includes('<safe & code>'));
+    assert.ok(!/photo.png|steal|4111/.test(snapshot.text), 'offline copies omit images, scripts, fields and card-like text');
     const f = fixture(), first = f.para('  Bonjour le monde  '), below = f.para('Plus bas', 1500), attr = f.para('Image');
     attr.e.setAttribute('title', 'Titre'); attr.e.setAttribute('aria-label', 'Une image');
     for (const tag of ['input','textarea','code','pre','select']) f.para('secret-' + tag, 0, tag, { title: 'secret attribute' });
