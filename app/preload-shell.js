@@ -3,7 +3,7 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 // main -> shell events the shell may subscribe to; anything else is refused.
-const EVENTS = ['tabs:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:focus',
+const EVENTS = ['navigation:update', 'tabs:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:focus',
   'find:result', 'prompt:ask', 'prompt:settled', 'downloads:update',
   // pass 4 (ARCHITECTURE.md 16): ghost tabs, chat spend, key expiry/rejection, spend counters, bookmarks bar
   'routines:update', 'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update',
@@ -26,6 +26,8 @@ const pathOf = f => { try { return webUtils && f ? webUtils.getPathForFile(f) : 
 
 contextBridge.exposeInMainWorld('dot', {
   platform: process.platform,
+  navigation: { close: () => call('navigation:close', {}), promote: () => call('navigation:promote', {}), hover: (id, rect) => call('navigation:hover', { id, rect: box(rect) }), hideHover: () => call('navigation:hide-hover', {}) },
+  archived: { list: text => call('archived:list', { text }), reopen: id => call('archived:reopen', { id }) },
   site: { get: target => call('site:get', target), set: (target, patch) => call('site:set', { ...target, ...patch }) },
   siteStyles: { state: target => call('site-styles:state', target), resolve: (target, op, draftId) => call('site-styles:resolve', { ...target, op, ...opt('draftId', draftId) }) },
   sidebar: {

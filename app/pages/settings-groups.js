@@ -4,10 +4,10 @@
   const api = window.dotInternal, groups = [...document.querySelectorAll('main > section[id^="s-"]')];
   const search = document.getElementById('settingsSearch'), nav = document.getElementById('settingsSections');
   const summaries = {
-    profiles: 'Separate your browsing, accounts and spaces.', search: 'Choose where address-bar searches go.',
+    links: 'Route links to a space, profile or Peek.', profiles: 'Separate your browsing, accounts and spaces.', search: 'Choose where address-bar searches go.',
     looks: 'Choose colours, layout and motion.', plugins: 'Manage installed themes and extensions to Dot.',
     startpage: 'Choose what opens in a new tab.', downloads: 'Choose where files are saved.',
-    browsing: 'Set spelling and video preferences.', blocking: 'Block ads and trackers, with site exceptions.',
+    browsing: 'Set tab, gesture and video preferences.', blocking: 'Block ads and trackers, with site exceptions.',
     permissions: 'Review what websites can access.', sidebar: 'Keep favourite websites in side panels.',
     ai: 'Choose models, keys and browsing permissions.', spending: 'Set spending and task limits.', usage: 'Review model usage and costs.',
     chat: 'Choose what Dot can read in conversations.', ghost: 'Background tabs where agents work for you.',

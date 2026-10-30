@@ -737,3 +737,6 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 .panel-icon-mask { display:inline-block; width:22px; height:22px; mask-size:contain; mask-position:center; mask-repeat:no-repeat; }
 
 #performance > .limit-toggle { margin-top:20px; }
+
+.archive-toggle { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 6px; padding: 6px 10px; margin: 4px; font: inherit; cursor: pointer; }
+.archive-toggle[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }

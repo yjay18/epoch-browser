@@ -133,8 +133,9 @@ function contextMenuItems(tabId, p, P) {
   const http = u => typeof u === 'string' && /^https?:\/\//i.test(u);
   const link = [], edit = [];
   if (http(p.linkURL) && tabs.isAllowedUrl(p.linkURL)) {
-    link.push({ label: 'Open link in new tab', click: () => { const x = m(); if (x) x.create({ url: p.linkURL, activate: false, space: x.spaceOf(tabId) }); } });
+    link.push({ label: 'Open link in new tab', click: () => { const x = m(); if (x?.has(tabId)) require('./navigation').openLink(x, p.linkURL, { activate: false, space: x.spaceOf(tabId) }).catch(() => {}); } });
   }
+  if (http(p.linkURL) && require('./pages/link-rules').webUrl(p.linkURL)) link.push({ label: 'Peek link', click: () => { const x = m(); if (x?.has(tabId)) require('./navigation').peekLink(x, p.linkURL, x.spaceOf(tabId)); } });
   if (p.linkURL) link.push({ label: 'Copy link', click: () => require('electron').clipboard.writeText(p.linkURL) });
   if (p.mediaType === 'image' && (http(p.srcURL) || /^data:image\//i.test(p.srcURL || ''))) {
     edit.push({ label: 'Save image', click: live(wc => wc.downloadURL(p.srcURL)) }); // goes through the download prompt
@@ -228,14 +229,18 @@ function reopen(P) {
   while (closed.length) {
     const c = closed.pop();
     if (c.batch) {
+      const archives = require('./archived-tabs').of(P);
+      c.batch = c.batch.filter(t => !t.archivedId || archives.has(t.archivedId));
+      if (!c.batch.length) continue;
       const id = reopenBatch(m, c.batch, c.restored);
+      if (id != null) for (const t of c.batch) if (t.archivedId) archives.remove(t.archivedId);
       if (id != null && c.batch.length === 1) m.activate(id); // one closed tab comes back in front, as before
       if (id != null) return id; continue;
     }
     const n = m.normalizeInput(c.url);
     if (n.ok) return m.create({ url: n.url, space: c.space });
   }
-  return null;
+  return require('./archived-tabs').of(P).reopen(m);
 }
 
 /** ⌘+ ⌘- ⌘0 on the active tab of P's window. @param {'in'|'out'|'reset'} dir */
