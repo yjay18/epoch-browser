@@ -593,7 +593,7 @@ async function main() {
   const labels = p => navExtras.contextMenuItems(F, p, P0).map(i => i.type === 'separator' ? '-' : i.label);
   const allApply = { linkURL: BASE + '/next', mediaType: 'image', srcURL: BASE + '/i.png', isEditable: true, editFlags: { canCopy: true, canPaste: true }, x: 1, y: 1 };
   const codes = require(APP + '/twofactor').menuItems(F, allApply, P0).map(i => i.label); // Phase C: only with a saved login (and code) for this site
-  check('context menu: every item when all apply, in order (Print only on the plain page menu)', JSON.stringify(labels(allApply)) === JSON.stringify(['Open link in new tab', 'Peek link', 'Copy link', '-', 'Save image', 'Copy', 'Paste', ...codes, '-', 'Inspect element']), labels(allApply));
+  check('context menu: every item when all apply, in order (Print only on the plain page menu)', JSON.stringify(labels(allApply)) === JSON.stringify(['Open link in new tab', 'Peek link', 'Copy link', '-', 'Save image', 'Copy', 'Paste', ...codes, 'Rewrite with AI', '-', 'Inspect element']), labels(allApply));
   check('context menu: on plain page space only Print, Save as PDF and Inspect element', JSON.stringify(labels({ x: 1, y: 1, editFlags: {} })) === '["Print…","Save as PDF…","-","Inspect element"]'); // pass D1
   check('context menu: no "open" for a javascript: link', !labels({ linkURL: 'javascript:alert(1)', editFlags: {} }).includes('Open link in new tab'));
 

@@ -5,7 +5,7 @@ const ARTICLE = '<!doctype html><html lang="en"><meta charset="utf-8"><title>Lig
   Array.from({ length: 12 }, (_, i) => `<p>${i + 1}. Every lighthouse keeper logged the tide in a ledger. The Fresnel lens guided ships past the reef at night.</p>`).join('') + '</article></html>';
 const FORM = '<!doctype html><meta charset="utf-8"><title>Write a note</title><textarea id="note">helo wrld</textarea><input id="subject" value="quick hello there"><input id="pw" type="password" value="never-send-password"><input id="code" autocomplete="one-time-code" value="123456"><p>Card 4111 1111 1111 1111 is on this page text</p>';
 const LOGIN = '<!doctype html><meta charset="utf-8"><title>Members</title><p>Lighthouse members area</p><input type="password" value="never-send-password">';
-const VIDEO = '<!doctype html><meta charset="utf-8"><title>Harbour film</title><video id="v" width="320" height="180"><track kind="captions" srclang="en" src="/w3/captions.vtt" default></video>';
+const VIDEO = '<!doctype html><meta charset="utf-8"><title>Harbour film</title><video id="v" width="640" height="360" style="background:#111;display:block;margin:40px auto;border-radius:10px"><track kind="captions" srclang="en" src="/w3/captions.vtt" default></video>';
 const VTT = 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nWelcome to the harbour\n\n00:00:20.000 --> 00:00:22.000\nThe tide turns at the lighthouse\n\n00:00:41.000 --> 00:00:43.000\nGoodbye';
 const answers = { rewrite: 'Hello world', space: 'Keepers logged the tide and the lens guided ships [1].', video: '[0:01] A welcome at the harbour\n[0:20] The tide turns at the lighthouse' };
 
@@ -22,7 +22,12 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
         const tools = (body.tools || []).map(t => t.function?.name || t.name);
         if (kind === 'chat' && tools.includes('recall_search') && !body.messages.some(m => m.role === 'tool'))
           res.write('data: ' + JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'call1', function: { name: 'recall_search', arguments: '{"query":"lighthouse ledger"}' } }] }, finish_reason: 'tool_calls' }] }) + '\n\n');
-        else res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: answers[kind] || 'You read about lighthouses.' }, finish_reason: 'stop' }] }) + '\n\n');
+        else {
+          // cite the article tab, wherever earlier suites left other tabs in this space
+          const n = kind === 'space' ? JSON.parse(body.messages.at(-1).content).untrusted_tabs.find(t => t.title.startsWith('Lighthouses'))?.n : 0;
+          const text = kind === 'space' ? answers.space.replace('[1]', `[${n || 1}]`) : answers[kind] || 'You read about lighthouses.';
+          res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: 'stop' }] }) + '\n\n');
+        }
         res.end('data: ' + JSON.stringify({ choices: [], usage: { prompt_tokens: 120, completion_tokens: 30 } }) + '\n\ndata: [DONE]\n\n');
       });
     }
@@ -126,7 +131,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     // ---- ask about this space ----
     n = requests.length;
     await S(`run('/ask space What guided the ships?'); true`);
-    check('W3 Ask about this space answers with links to source tabs', !!await until(() => S(`document.querySelector('#aiDraft').textContent.includes('[1]') && document.querySelectorAll('#aiList .ai-source').length > 0`)));
+    check('W3 Ask about this space answers with links to source tabs', !!await until(() => S(`/\\[\\d+\\]/.test(document.querySelector('#aiDraft').textContent) && document.querySelectorAll('#aiList .ai-source').length > 0`)));
     const spaceReq = JSON.parse(requests.slice(n).find(b => String(b.messages[0].content).startsWith('Answer the owner')).messages.at(-1).content);
     check('W3 the space read skips password pages and caps each tab', spaceReq.untrusted_tabs.some(t => t.title.startsWith('Lighthouses')) && !spaceReq.untrusted_tabs.some(t => t.title === 'Members' || t.title === 'Write a note')
       && spaceReq.untrusted_tabs.every(t => t.text.length <= 6000) && !JSON.stringify(spaceReq).includes('never-send'));

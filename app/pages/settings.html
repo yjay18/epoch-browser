@@ -562,9 +562,9 @@
   </div></section>
   <section id="s-recall" aria-labelledby="h-recall">
     <h2 id="h-recall"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-recall-body"><span class="n">30</span>Recall<span class="section-status sub"></span></button></h2><div id="s-recall-body" class="section-body"><div class="body">
-      <label><input id="recallEnabled" type="checkbox" role="switch"> Search pages I read</label>
-      <label><input id="recallPause" type="checkbox" role="switch"> Pause saving</label>
-      <label for="recallDays">Keep pages for</label><select id="recallDays" class="field"><option value="30">1 month</option><option value="90">3 months</option><option value="365">1 year</option></select>
+      <label class="switch-row"><span><span class="label">Search pages I read</span><span class="sub">Pages you keep open for 20 seconds or read in reader mode</span></span><input id="recallEnabled" type="checkbox" class="switch" role="switch"></label>
+      <label class="switch-row"><span>Pause saving</span><input id="recallPause" type="checkbox" class="switch" role="switch"></label>
+      <div class="switch-row"><label class="label" for="recallDays">Keep pages for</label><select id="recallDays" class="field"><option value="30">1 month</option><option value="90">3 months</option><option value="365">1 year</option></select></div>
       <h3>Excluded sites</h3>
       <ul id="recallExcluded" class="rows" aria-label="Excluded sites"></ul>
       <form id="recallExclude" class="inline"><input id="recallSite" class="field" maxlength="253" placeholder="example.com" aria-label="Site to exclude" autocomplete="off"><button class="btn" type="submit">Exclude</button></form>
