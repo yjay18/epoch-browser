@@ -28,3 +28,6 @@ h1 { margin: 0; font-size: 19px; font-weight: 500; letter-spacing: -.01em; overf
 .btn:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 2px; }
 .hint { margin: 6px 0 0; color: var(--muted); font: 12px var(--mono); }
 [hidden] { display: none !important; }
+/* 69: HTTPS-only's "Always for this site" under Continue */
+label.hint { display: flex; align-items: center; gap: 6px; margin-top: 10px; cursor: pointer; }
+label.hint input { margin: 0; accent-color: var(--accent); }

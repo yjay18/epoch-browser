@@ -137,6 +137,14 @@ if (page) {
       totpSave: (id, value) => call('vault:totp-save', { id, value }),
       totpView: id => call('vault:totp-view', { id })
     },
+    // 69: password health; results name a login's site and username only, never a password
+    passwords: {
+      health: () => call('passwords:health', {}),
+      check: () => call('passwords:check', {}),
+      dismiss: id => call('passwords:dismiss', { id: str(id) }),
+      change: id => call('passwords:change', { id: str(id) }),
+      weekly: enabled => call('passwords:weekly', { enabled: enabled === true })
+    },
     // Addresses and cards (42): a card comes back as its last 4 digits and expiry only; a number goes in, never out
     wallet: {
       list: () => call('wallet:list', {}),

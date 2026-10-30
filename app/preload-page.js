@@ -1,12 +1,78 @@
 // The one preload web pages get (ARCHITECTURE.md 30), registered on every web session by streaming.js; web tabs and
 // ghosts set nodeIntegrationInSubFrames (sandboxed: still no Node), so it runs in every frame that loads a document.
 // Nothing exposed: inPage runs in the frame's own (main) world before the page's scripts. Its data comes from the view's
-// additionalArguments (streaming.pageArgs: a sandboxed preload cannot read files) and from one sync IPC, the frame's
-// scriptlets (blocker.js, ARCHITECTURE.md 33).
-if (typeof window === 'undefined') module.exports = { inPage }; // node: the self-checks (scriptlets.js) run inPage in a fake page
+// additionalArguments (streaming.pageArgs: a sandboxed preload cannot read files) and from two sync IPCs, the frame's
+// scriptlets (blocker.js, ARCHITECTURE.md 33) and its fingerprint seed and cookie-banner switch (privacy-guard.js, 69).
+// ---- 69: cookie banners. This runs in the preload's own isolated world, so no page script can reach or patch it. ----
+/** Known consent tools: what to hide (a user stylesheet) and their own reject-all / necessary-only button. */
+const BANNERS = Object.freeze([
+  { hide: '#onetrust-consent-sdk, #onetrust-banner-sdk', reject: '#onetrust-reject-all-handler, .ot-pc-refuse-all-handler' },
+  { hide: '#CybotCookiebotDialog, #CybotCookiebotDialogBodyUnderlay', reject: '#CybotCookiebotDialogBodyButtonDecline, #CybotCookiebotDialogBodyLevelButtonLevelOptinDeclineAll' },
+  { hide: '#didomi-host, #didomi-notice', reject: '#didomi-notice-disagree-button, .didomi-continue-without-agreeing' },
+  { hide: '.qc-cmp2-container, #qc-cmp2-container', reject: '' },
+  { hide: '#truste-consent-track, #truste-consent-content, .truste_box_overlay, .truste_overlay', reject: '#truste-consent-required' },
+  { hide: '#usercentrics-root, #usercentrics-cmp-ui', reject: '[data-testid="uc-deny-all-button"]', shadow: true },
+  { hide: '[id^="sp_message_container"]', reject: '.sp_choice_type_REJECT_ALL, .sp_choice_type_13' },
+  { hide: '.fc-consent-root', reject: '.fc-cta-do-not-consent' }
+]);
+// consent tools whose dialog is its own framed page: there, every button is a candidate
+const BANNER_HOSTS = /(^|\.)(consent-pref\.trustarc\.com|privacy-mgmt\.com|sourcepoint\.com|sp-prod\.net)$/;
+const GENERIC = '[id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i], [id*="gdpr" i], [class*="gdpr" i], [aria-label*="cookie" i], [aria-label*="consent" i]';
+const BUTTONS = 'button, a, [role="button"], input[type="button"], input[type="submit"]';
+/** A button's words -> 'reject' (reject all, necessary only…), 'accept', or null. Never says reject for an accept. */
+function bannerChoice(text) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!t || t.length > 48) return null;
+  const reject = /\b(reject|decline|deny|refuse|disagree|ablehnen|refuser|rechazar|rifiuta)\b|\b(necessary|essential|required)\b.{0,20}\bonly\b|\bonly\b.{0,20}\b(necessary|essential|required)\b|\b(do not|don't) (consent|accept|agree)\b|\bcontinue without (accepting|agreeing)\b/i.test(t);
+  const accept = /\b(accept|agree|allow|consent|ok|okay|got it|i understand|akzeptieren|accepter|aceptar|accetta)\b/i.test(t);
+  if (reject && !(accept && !/\b(only|necessary|essential|required|without|not|don't)\b/i.test(t))) return 'reject';
+  return accept ? 'accept' : null;
+}
+function cookieBanners(report, insertCSS) {
+  let done = false, told = false, styled = false, timer = 0, observer = null;
+  const tell = () => { if (!told) { told = true; try { report(); } catch {} } };
+  const shown = n => n.getClientRects().length > 0;
+  const pick = (root, all) => {
+    for (const b of root.querySelectorAll(BUTTONS)) if ((all || shown(b)) && bannerChoice(b.value || b.textContent) === 'reject') return b;
+    return null;
+  };
+  function scan() {
+    timer = 0;
+    if (done || !document.documentElement) return;
+    let target = null, found = false;
+    for (const r of BANNERS) {
+      const box = document.querySelector(r.hide);
+      if (!box) continue;
+      found = true;
+      const root = r.shadow && box.shadowRoot ? box.shadowRoot : document;
+      target = (r.reject && root.querySelector(r.reject)) || pick(r.shadow && box.shadowRoot ? box.shadowRoot : box, true);
+      if (target) break;
+    }
+    if (!target && BANNER_HOSTS.test(location.hostname)) target = pick(document, false);
+    if (!target) for (const box of [...document.querySelectorAll(GENERIC)].slice(0, 20)) if (shown(box) && (target = pick(box, false))) break;
+    if (found && !styled) { // whatever a known tool leaves on screen is hidden, and its scroll lock lifted
+      styled = true;
+      try { insertCSS(BANNERS.map(r => r.hide).join(', ') + ' { display: none !important; } html.sp-message-open, body.didomi-popup-open, body.qc-cmp-showing { overflow: auto !important; position: static !important; }'); } catch {}
+    }
+    if (target) { done = true; try { target.click(); } catch {} tell(); stop(); }
+    else if (found) tell();
+  }
+  const soon = () => { if (!timer && !done) timer = setTimeout(scan, 250); };
+  const stop = () => { if (observer) observer.disconnect(); observer = null; };
+  const start = () => {
+    scan();
+    if (done) return;
+    observer = new MutationObserver(soon);
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+    setTimeout(stop, 20000); // consent tools show within seconds; a page that changes forever is not watched forever
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
+}
+
+if (typeof window === 'undefined') module.exports = { inPage, bannerChoice, BANNERS }; // node: the self-checks (scriptlets.js, test/wave3-guard.js) run these in a fake page
 // 31: never in an extension's own pages (they share the space's session; electron-chrome-extensions' preload serves them)
 else if (location.protocol !== 'chrome-extension:') {
-  const { contextBridge, ipcRenderer } = require('electron');
+  const { contextBridge, ipcRenderer, webFrame } = require('electron');
   const arg = name => { const a = process.argv.find(x => x.startsWith(`--${name}=`)); return a ? a.slice(name.length + 3) : null; };
   // the one IPC (33): this frame's scriptlets, answered synchronously from main's per-host cache before any page script;
   // main decides from what it knows about this frame (URL, tab, profile), never from anything sent here
@@ -29,7 +95,11 @@ else if (location.protocol !== 'chrome-extension:') {
   }
   // 68: the owner's mini-player asks the top frame to run one Media Session action; only true/false goes back
   const media = window === window.top && !ghost ? cb => { ipcRenderer.on('dot:media', (_e, n, op) => { let ok = false; try { ok = cb(String(op)) === true; } catch {} ipcRenderer.send('dot:media-done', n, ok); }); } : null;
-  contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost, privateWindow: process.argv.includes('--dot-private'), chromeFull: arg('dot-chrome-full'), scriptlets: sl || null, store, listen, noStore: storeOrigin && !store, media }] });
+  // 69: this frame's fingerprint seed and whether cookie banners are rejected, from main's own facts (privacy-guard.js)
+  let guard = null;
+  try { guard = ipcRenderer.sendSync('dot:privacy'); } catch {}
+  contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost, privateWindow: process.argv.includes('--dot-private'), chromeFull: arg('dot-chrome-full'), scriptlets: sl || null, store, listen, noStore: storeOrigin && !store, media, fp: (guard && guard.fp) || null }] });
+  if (guard && guard.banners) cookieBanners(() => ipcRenderer.send('dot:banner'), css => webFrame.insertCSS(css, { cssOrigin: 'user' }));
 }
 
 /** Main world, once per frame. Overrides go through `kit` so they look native and never call what the page can patch. */
@@ -54,6 +124,7 @@ function inPage(opts) {
   // ---- the parts, in order. To add one: write `function part(kit, opts)` below, call it here, and pass its data in
   // opts (built from process.argv above, where streaming.pageArgs sets the arguments, or from the scriptlets IPC) ----
   passkeys(kit);
+  if (opts.fp) fingerprint(kit, opts.fp);
   chromeBrands(kit, opts);
   if (opts.ghost) noDrm(kit);
   if (typeof opts.media === 'function') mediaActions(kit, opts.media);
@@ -86,6 +157,133 @@ function inPage(opts) {
         }]);
       } }[op]);
     }
+  }
+
+  /**
+   * 69: fingerprint protection. What fingerprinting scripts read gets small noise from main's seed (this site, this run):
+   * canvas readback, WebGL's unmasked vendor and renderer, Web Audio data, CPU count and memory, and the widths font
+   * probes measure. Strict also hides the screen size and time zone. Each part is guarded: a failure leaves that API native.
+   */
+  function fingerprint(kit, { seed, strict }) {
+    const { apply } = kit, imul = Math.imul, charCodeAt = String.prototype.charCodeAt;
+    const mix = k => { let h = (seed ^ imul(k + 1, 0x9e3779b1)) >>> 0; h = imul(h ^ (h >>> 16), 0x85ebca6b); h = imul(h ^ (h >>> 13), 0xc2b2ae35); return (h ^ (h >>> 16)) >>> 0; };
+    const hashOf = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = imul(h ^ apply(charCodeAt, s, [i]), 0x01000193); return mix(h >>> 0); };
+    const part = fn => { try { fn(); } catch {} };
+    const C2D = typeof CanvasRenderingContext2D === 'function' ? CanvasRenderingContext2D.prototype : null;
+    const gain = 1 - (1 + mix(11) % 1000) * 1e-6; // Web Audio: one inaudible, per-site scale
+
+    // canvas: a few seeded opaque pixels move one level in one channel (a transparent pixel would lose it on encoding)
+    const noise = (d, n) => {
+      for (let k = 0, count = Math.min(n, 16 + (n >>> 12), 256); k < count; k++) {
+        const r = mix(k);
+        for (let j = 0, p = r % n; j < 32; j++, p = (p + 1) % n) if (d[p * 4 + 3] === 255) { const c = p * 4 + (r >>> 29) % 3; d[c] ^= 1; break; }
+      }
+    };
+    part(() => {
+      const HC = HTMLCanvasElement.prototype, getImageData = C2D.getImageData, putImageData = C2D.putImageData, drawImage = C2D.drawImage;
+      const toDataURL = HC.toDataURL, toBlob = HC.toBlob, getContext = HC.getContext, createElement = Document.prototype.createElement;
+      const w = getDesc(HC, 'width'), h = getDesc(HC, 'height'), data = getDesc(ImageData.prototype, 'data').get;
+      const read = (img, n) => { noise(apply(data, img, []), n); return img; };
+      // the canvas's pixels with the noise, on a copy; null (the native call decides) when empty, huge or tainted
+      const copyOf = canvas => {
+        const cw = apply(w.get, canvas, []), ch = apply(h.get, canvas, []);
+        if (!cw || !ch || cw * ch > 1 << 24) return null;
+        const c = apply(createElement, document, ['canvas']);
+        apply(w.set, c, [cw]); apply(h.set, c, [ch]);
+        const x = apply(getContext, c, ['2d']);
+        apply(drawImage, x, [canvas, 0, 0]);
+        apply(putImageData, x, [read(apply(getImageData, x, [0, 0, cw, ch]), cw * ch), 0, 0]);
+        return c;
+      };
+      kit.method(C2D, 'getImageData', { getImageData(sx, sy, sw, sh) { const img = apply(getImageData, this, arguments); try { read(img, img.width * img.height); } catch {} return img; } }.getImageData);
+      kit.method(HC, 'toDataURL', { toDataURL() { let c = null; try { c = copyOf(this); } catch {} return apply(toDataURL, c || this, arguments); } }.toDataURL);
+      kit.method(HC, 'toBlob', { toBlob(callback) { let c = null; try { c = copyOf(this); } catch {} return apply(toBlob, c || this, arguments); } }.toBlob);
+      if (typeof OffscreenCanvasRenderingContext2D === 'function') {
+        const O = OffscreenCanvasRenderingContext2D.prototype, og = O.getImageData;
+        kit.method(O, 'getImageData', { getImageData(sx, sy, sw, sh) { const img = apply(og, this, arguments); try { read(img, img.width * img.height); } catch {} return img; } }.getImageData);
+      }
+    });
+    // WebGL: plausible Apple GPU names instead of the exact one
+    part(() => {
+      const GPUS = ['Apple M1', 'Apple M1 Pro', 'Apple M2', 'Apple M2 Pro', 'Apple M3', 'Apple M3 Pro'];
+      const vendor = 'Google Inc. (Apple)', renderer = `ANGLE (Apple, ANGLE Metal Renderer: ${GPUS[mix(7) % GPUS.length]}, Unspecified Version)`;
+      for (const G of [typeof WebGLRenderingContext === 'function' && WebGLRenderingContext, typeof WebGL2RenderingContext === 'function' && WebGL2RenderingContext]) {
+        if (!G) continue;
+        const gp = G.prototype.getParameter;
+        kit.method(G.prototype, 'getParameter', { getParameter(pname) {
+          const v = apply(gp, this, arguments);
+          return typeof v !== 'string' ? v : pname === 0x9245 ? vendor : pname === 0x9246 ? renderer : v; // UNMASKED_VENDOR/RENDERER_WEBGL
+        } }.getParameter);
+      }
+    });
+    // Web Audio: rendered buffers (scaled once, in place) and analyser output
+    part(() => {
+      const AB = AudioBuffer.prototype, gcd = AB.getChannelData, cfc = AB.copyFromChannel, chans = getDesc(AB, 'numberOfChannels').get, len = getDesc(AB, 'length').get;
+      const done = new WeakSet(), has = WeakSet.prototype.has, add = WeakSet.prototype.add;
+      const scale = buf => {
+        if (apply(has, done, [buf])) return;
+        apply(add, done, [buf]);
+        const n = apply(chans, buf, []), l = apply(len, buf, []);
+        if (n * l > 1 << 23) return; // long media: left alone
+        for (let c = 0; c < n; c++) { const d = apply(gcd, buf, [c]); for (let i = 0; i < l; i++) d[i] *= gain; }
+      };
+      kit.method(AB, 'getChannelData', { getChannelData(channel) { try { scale(this); } catch {} return apply(gcd, this, arguments); } }.getChannelData);
+      kit.method(AB, 'copyFromChannel', { copyFromChannel(destination, channelNumber) { try { scale(this); } catch {} return apply(cfc, this, arguments); } }.copyFromChannel);
+      const AN = AnalyserNode.prototype, ff = AN.getFloatFrequencyData;
+      kit.method(AN, 'getFloatFrequencyData', { getFloatFrequencyData(array) { const r = apply(ff, this, arguments); try { for (let i = 0; i < array.length; i++) array[i] *= gain; } catch {} return r; } }.getFloatFrequencyData);
+    });
+    // CPU count and device memory: a seeded common value no higher than the real one
+    part(() => {
+      const NP = Navigator.prototype;
+      for (const key of ['hardwareConcurrency', 'deviceMemory']) {
+        const d = getDesc(NP, key);
+        if (!d || !d.get) continue; // deviceMemory: secure contexts only
+        const real = apply(d.get, navigator, []), ok = [2, 4, 8].filter(v => v <= real), value = ok.length ? ok[mix(key.length) % ok.length] : real;
+        kit.getter(NP, key, getDesc({ get [key]() { apply(d.get, this, []); return value; } }, key).get);
+      }
+    });
+    // fonts: a probe ("'Some Font', monospace" against "monospace") measures a seeded extra 1/64 px (canvas) or 1 px (an
+    // absolutely placed element), so the fonts a site sees installed are the real ones plus a stable per-site few
+    part(() => {
+      const generic = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-[a-z-]+|emoji|math|fangsong)$/;
+      const probe = family => {
+        family = String(family || '');
+        if (family.indexOf(',') < 0) return '';
+        const first = family.split(',')[0].trim().replace(/^['"]|['"]$/g, '').toLowerCase();
+        return first && !generic.test(first) ? first : '';
+      };
+      const mt = C2D.measureText, font = getDesc(C2D, 'font').get, width = getDesc(TextMetrics.prototype, 'width').get;
+      kit.method(C2D, 'measureText', { measureText(text) {
+        const m = apply(mt, this, arguments);
+        try { const f = probe(String(apply(font, this, [])).replace(/^.*?[\d.]+(px|pt|em|rem|%)(\s*\/\s*\S+)?\s+/, '')); if (f && hashOf(f) & 1) defineProperty(m, 'width', { value: apply(width, m, []) + 1 / 64, configurable: true }); } catch {}
+        return m;
+      } }.measureText);
+      const HE = HTMLElement.prototype, style = getDesc(HE, 'style').get, value = CSSStyleDeclaration.prototype.getPropertyValue;
+      for (const key of ['offsetWidth', 'offsetHeight']) {
+        const get = getDesc(HE, key).get;
+        kit.getter(HE, key, getDesc({ get [key]() {
+          const v = apply(get, this, []);
+          try { const st = apply(style, this, []); if (v && apply(value, st, ['position']) === 'absolute') { const f = probe(apply(value, st, ['font-family'])); if (f && hashOf(f + key) & 1) return v + 1; } } catch {}
+          return v;
+        } }, key).get);
+      }
+    });
+    if (!strict) return;
+    // strict: the screen is the window, at 24-bit colour, and the time zone reads as UTC
+    part(() => {
+      const SP = Screen.prototype, iw = getDesc(window, 'innerWidth').get, ih = getDesc(window, 'innerHeight').get;
+      const fixed = { width: () => apply(iw, window, []), availWidth: () => apply(iw, window, []), height: () => apply(ih, window, []), availHeight: () => apply(ih, window, []),
+        availLeft: () => 0, availTop: () => 0, colorDepth: () => 24, pixelDepth: () => 24 };
+      for (const key of Object.keys(fixed)) {
+        const d = getDesc(SP, key), val = fixed[key];
+        if (d && d.get) kit.getter(SP, key, getDesc({ get [key]() { apply(d.get, this, []); return val(); } }, key).get);
+      }
+    });
+    part(() => {
+      const tzo = Date.prototype.getTimezoneOffset, ro = Intl.DateTimeFormat.prototype.resolvedOptions, zone = apply(ro, new Intl.DateTimeFormat(), []).timeZone;
+      kit.method(Date.prototype, 'getTimezoneOffset', { getTimezoneOffset() { const v = apply(tzo, this, []); return v === v ? 0 : v; } }.getTimezoneOffset);
+      kit.method(Intl.DateTimeFormat.prototype, 'resolvedOptions', { resolvedOptions() { const o = apply(ro, this, []); if (o.timeZone === zone) o.timeZone = 'UTC'; return o; } }.resolvedOptions);
+    });
   }
 
   /** navigator.userAgentData: Chromium's two brands become Chrome's three (streaming.brands), full versions Chrome Stable's. */

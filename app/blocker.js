@@ -447,6 +447,8 @@ function attachSession(ses, Pr) {
       if (v && d.webContentsId != null) require('./tabs').noteBlocked(d.webContentsId);
       cb(v || {});
     };
+    const upgrade = require('./https-only').beforeRequest(Pr, d); // 69: HTTPS-only first; the https:// load comes back through here
+    if (upgrade) return cb(upgrade);
     require('./safe-browsing').beforeRequest(Pr, ses, d).then(v => v ? cb(v) : ads(), () => ads());
   });
 }

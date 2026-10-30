@@ -31,7 +31,8 @@ function register(ctx) {
       usedPermissions: permissions.usedFor(wc, origin),
       permissionsEditable: !!permissions.askableOrigin(origin), data,
       agent: ruleFor(settings.of(P).get('agentSites'), new URL(origin).hostname),
-      safeBrowsing: { enabled: settings.of(P).get('safeBrowsing').enabled, warning: !!require('./safe-browsing').warningOf(wc) } };
+      safeBrowsing: { enabled: settings.of(P).get('safeBrowsing').enabled, warning: !!require('./safe-browsing').warningOf(wc) },
+      guard: require('./privacy-guard').siteView(P, wc, t.url) }; // 69: fingerprint protection and cookie banners here
   });
   ctx.handle('site:set', async (p, { profile: P }) => {
     const x = target(P, p);
@@ -46,6 +47,11 @@ function register(ctx) {
       await privacy.clearSite(wc.session, origin);
       if (target(P, p)) m.reload(t.id);
       return { ok: true };
+    }
+    if ((p.op === 'fingerprint' || p.op === 'cookies') && typeof p.value === 'boolean') { // 69: the page reloads under the new choice
+      const r = require('./privacy-guard').setSite(P, p.op, t.url, p.value);
+      if (r.ok && target(P, p)) m.reload(t.id);
+      return r.ok ? { ok: true } : r;
     }
     if (p.op === 'zoom' && ['in', 'out', 'reset'].includes(p.value)) { require('./nav-extras').zoom(p.value, P); return { ok: true }; }
     if (p.op === 'agent' && ['default', 'never', 'ask'].includes(p.value)) {

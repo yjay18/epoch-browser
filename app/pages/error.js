@@ -3,7 +3,7 @@
 'use strict';
 (() => {
   const q = new URLSearchParams(location.search);
-  const kind = ['offline', 'dns', 'cert', 'crash', 'failed'].includes(q.get('kind')) ? q.get('kind') : 'failed';
+  const kind = ['offline', 'dns', 'cert', 'crash', 'failed', 'insecure'].includes(q.get('kind')) ? q.get('kind') : 'failed';
   const code = Number(q.get('code')) || 0;
   let url = null;
   try { url = new URL((q.get('url') || '').slice(0, 2048)); } catch {}
@@ -26,7 +26,8 @@
     dns: [`Cannot find ${host}`, ['Check the address']],
     cert: ["This connection isn't private", [`${host}'s certificate can't be trusted (`, mono(), ')']],
     crash: ['This tab crashed', ['Reload to try again (⌘R)']],
-    failed: [`${host} didn't load`, [mono()]]
+    failed: [`${host} didn't load`, [mono()]],
+    insecure: ["This site doesn't support a secure connection", [host]] // 69: HTTPS-only's upgrade failed
   };
   const [what, where] = COPY[kind];
   document.title = what;
@@ -37,13 +38,23 @@
   // try again: only to an http(s) URL, and never for a certificate error (no "proceed anyway")
   const retry = document.getElementById('retry');
   if (kind === 'crash') retry.textContent = 'Reload';
-  if (web && kind !== 'cert') { retry.href = url.href; retry.hidden = false; }
+  if (web && kind !== 'cert' && kind !== 'insecure') { retry.href = url.href; retry.hidden = false; }
+  // 69: Continue and Back are links back to this page that main catches (token + a real click or key): no IPC here
+  if (kind === 'insecure') {
+    const action = (name, always) => location.href.split('?')[0] + '?action=' + name + '&token=' + encodeURIComponent(q.get('token') || '') + (always ? '&always=1' : '');
+    const go = document.getElementById('insecureBack'), cont = document.getElementById('insecureContinue'), always = document.getElementById('insecureAlways');
+    go.hidden = cont.hidden = always.parentElement.hidden = false;
+    go.href = action('back');
+    const sync = () => { cont.href = action('continue', always.checked); };
+    always.addEventListener('change', sync); sync();
+    document.getElementById('hint').hidden = true;
+  }
   // tabs.js drops the blank entry of the failed URL right after this page commits (not for a crash), but the page's
   // history.length keeps counting it until the next load: on a fresh navigation, count one less
   const nav = performance.getEntriesByType('navigation')[0];
   const length = history.length - (kind !== 'crash' && (!nav || nav.type === 'navigate') ? 1 : 0);
   const back = document.getElementById('back');
-  if (length >= 2) { back.hidden = false; back.addEventListener('click', () => history.back()); }
+  if (length >= 2 && kind !== 'insecure') { back.hidden = false; back.addEventListener('click', () => history.back()); }
 
   // a 9x9 dot-matrix glyph per kind: '#' lit, '*' accent, '.' a faint dot
   const G = {
@@ -51,6 +62,7 @@
     dns: ['...###...', '..#...#..', '......#..', '.....#...', '....#....', '....#....', '.........', '....*....', '.........'],
     cert: ['...###...', '..#...#..', '..#...#..', '.#######.', '.#######.', '.###*###.', '.###*###.', '.#######.', '.........'],
     crash: ['....#....', '....#....', '....#....', '....#....', '....#....', '.........', '....*....', '.........', '.........'],
+    insecure: ['...###...', '..#...#..', '......#..', '.#######.', '.#######.', '.###*###.', '.###*###.', '.#######.', '.........'],
     failed: ['#.......#', '.#.....#.', '..#...#..', '...#.#...', '....*....', '...#.#...', '..#...#..', '.#.....#.', '#.......#']
   };
   const svg = document.getElementById('glyph'), NS = 'http://www.w3.org/2000/svg';

@@ -25,6 +25,7 @@ async function loadSite() {
   $('#siteSafe').textContent = '';
   $('#siteAgent').disabled = true;
   $('#siteClear').disabled = true;
+  $('#shieldPrint').hidden = $('#shieldBanners').hidden = true;
   if (!target) return;
   const r = await call(dot.site.get(target));
   if (request !== siteRequest || shieldMenu.hidden || !sameTarget(target)) return;
@@ -48,6 +49,13 @@ async function loadSite() {
   $('#siteAgent').title = r.agent.inherited.length ? 'Rule from ' + r.agent.inherited.join(', ') : '';
   $('#siteClear').disabled = false;
   $('#siteSafe').textContent = 'Safe Browsing · ' + (r.safeBrowsing.enabled ? r.safeBrowsing.warning ? 'Warning' : 'On' : 'Off');
+  // 69: per-site switches; each change reloads the page under the new choice
+  const g = r.guard;
+  $('#shieldPrint').hidden = !g.fingerprint.available; $('#shieldPrint').setAttribute('aria-checked', String(g.fingerprint.on));
+  $('#shieldBanners').hidden = !g.banners.available; $('#shieldBanners').setAttribute('aria-checked', String(g.banners.on));
+  $('#shieldBanners').textContent = 'Reject cookie banners' + (g.banners.count ? ` · ${g.banners.count}` : '');
+  $('#shieldPrint').onclick = () => siteEdit({ op: 'fingerprint', value: !g.fingerprint.on });
+  $('#shieldBanners').onclick = () => siteEdit({ op: 'cookies', value: !g.banners.on });
 }
 $('#siteZoomOut').onclick = () => siteEdit({ op: 'zoom', value: 'out' });
 $('#siteZoomIn').onclick = () => siteEdit({ op: 'zoom', value: 'in' });

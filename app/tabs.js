@@ -34,7 +34,7 @@ const SEARCH_URL = 'https://duckduckgo.com/?q=';
 const LOAD_WAIT_MS = 5000;   // home tab load wait
 const AGENT_WAIT_MS = 15000; // agent navigate / exec wait
 const MAX_INPUT = 2048;
-const ERROR_KINDS = new Set(['offline', 'dns', 'cert', 'crash', 'failed']);
+const ERROR_KINDS = new Set(['offline', 'dns', 'cert', 'crash', 'failed', 'insecure']); // insecure: HTTPS-only's failed upgrade (69)
 const GESTURE_MS = 5000; // a page may open one tab within this long after a click or key press in it (like Chrome's user activation)
 const GESTURES = new Set(['mouseDown', 'mouseUp', 'rawKeyDown', 'keyDown', 'touchEnd']);
 const ICON_PX = 32;
@@ -81,8 +81,9 @@ function errorKind(code) {
   return 'failed';
 }
 /** pages/error.html?kind=…&code=…&url=… (contract 14.4). */
-function errorPageUrl({ kind, code, url }) {
-  return ERROR_URL + '?' + new URLSearchParams({ kind: ERROR_KINDS.has(kind) ? kind : 'failed', code: String(Number(code) || 0), url: String(url).slice(0, MAX_INPUT) });
+function errorPageUrl({ kind, code, url, token }) {
+  return ERROR_URL + '?' + new URLSearchParams({ kind: ERROR_KINDS.has(kind) ? kind : 'failed', code: String(Number(code) || 0), url: String(url).slice(0, MAX_INPUT),
+    ...(kind === 'insecure' && /^[a-f0-9]{32}$/.test(token || '') ? { token } : {}) });
 }
 /** @returns {{kind:string, code:number, url:string}|null} for an error page URL, else null */
 function errorOf(url) {
@@ -398,7 +399,8 @@ function createManager(o) {
     on('did-fail-load', (_e, code, _desc, url, isMainFrame) => {
       if (!isMainFrame || code === -3 || t.internal || errorOf(url) || require('./safe-browsing').warningOf(wc)) return;
       if(t.plugin){setImmediate(()=>{if(mine())replaceView(t,HOME_URL,{fallback:true});});return;} // -3 ERR_ABORTED: replaced, stopped or a download
-      setImmediate(() => { if (mine()) load(t, errorPageUrl({ kind: errorKind(code), code, url })); });
+      const insecure = require('./https-only').failed(wc, url, code); // 69: the upgrade failed: offer http instead
+      setImmediate(() => { if (mine()) load(t, errorPageUrl(insecure ? { kind: 'insecure', code, ...insecure } : { kind: errorKind(code), code, url })); });
     });
     on('render-process-gone', (_e, d) => {
       if (d.reason === 'clean-exit') return;
