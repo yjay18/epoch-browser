@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="../pages/fonts.css"><link rel="stylesheet" href="navigation.css"><title>Preview</title></head>
+<body>
+<div id="peek" hidden><button id="backdrop" aria-label="Close preview"></button><header id="peekHeader"><span id="peekUrl"></span><button id="promote">Open as tab</button><button id="close" aria-label="Close preview">×</button></header></div>
+<article id="hover" role="tooltip" hidden><img id="thumbnail" alt="" hidden><strong id="title"></strong><span id="domain"></span></article>
+<div id="swipe" aria-hidden="true" hidden><svg viewBox="0 0 52 52"><circle class="track" cx="26" cy="26" r="23"/><circle id="fill" cx="26" cy="26" r="23"/><path id="arrow" d="M29 18L21 26L29 34M21 26H35"/></svg></div>
+<script src="navigation.js"></script></body></html>

@@ -7026,3 +7026,59 @@ optional data field such as a Time until `label` that was not yet set (fields ar
 Settings' `#section` hash made a same-URL load a same-document jump, so `shot.js` reloads instead. Hover-only
 Refresh/Schedule float on pointer devices rather than reserving an empty band under each card, and a spend below a
 cent reads `<$0.01 today`.
+
+## 66. Wave 2: link routing, Peek, auto-archive, swipe and hover previews
+
+`pages/link-rules.js` is the shared, authority-free rule parser/matcher used by main and Settings › Links.
+`settings.links.rules` holds at most 100 ordered `{domain, profile, space, target}` rules. Domains are hostnames
+only (IDNs become ASCII; no schemes, paths, ports, credentials, wildcards or IP literals). Matching includes exact
+hosts and subdomains, on a label boundary, first match wins. Optional profile IDs and space IDs are validated;
+`target` is `tab` or `peek`. At least one destination is required. Settings adds/removes/reorders rules and its
+Test form evaluates locally, without navigating, fetching or unlocking a profile. It uses existing settings IPC.
+
+`navigation.openLink` is the shared page-new-tab/context-menu/external router. Unmatched page pop-ups keep their
+existing opener-preserving path and user-activation limit. Matched ones are denied there and routed explicitly.
+`open-url` queues bounded HTTP(S) links before startup; second-instance argv and initial argv use the same router.
+The package declares HTTP/HTTPS handler schemes; it does not change macOS's default browser automatically.
+Rules belong to the originating profile. Another target profile opens through `profiles.open`, with the existing
+Touch ID unlock before its stores/sessions are read. Missing destinations fail closed. Incognito links stay in their
+own window and never route into saved profiles.
+
+Peek uses a separate sandboxed `WebContentsView`, the source tab's session (or the chosen space's session), the
+profile blocker and Safe Browsing. It never enters TabManager, `pageFor`, extension tab enumeration or agent/MCP
+registries. Its rounded page sits above trusted `shell/navigation.html` chrome, a dim backdrop and Open as tab.
+Esc in either view and backdrop clicks close it; tab switches and window teardown dispose it. Promotion adopts
+the live view into TabManager, retains page/session/history and removes preview listeners. New trusted-shell-only
+channels are `navigation:close/promote/hover/hide-hover`, `archived:list/reopen`; no new page IPC is introduced.
+Main checks sender, main frame and window through the existing handler. The renderer paints titles/domains as text.
+
+`settings.navigation` defaults to `{archiveHours:0, swipe:true}`. Archive choices are off/12/24/168 hours.
+`archived-tabs.js` writes at most 500 `{id,url,title,space,at}` entries through `store.writePrivate`, with a 2 MiB
+read limit and strict HTTP(S)/credential/shape validation. Its minute tick uses TabManager's activity timestamps,
+now retained in session metadata across restarts. Visible, pinned, audible, media/PiP, split, internal, panel,
+owner-editing, loading and agent-busy/gated tabs are excluded. The owner bar searches archived entries across spaces;
+tab search's Archived toggle lists and filters them. Reopening restores URL and space (the default space when the
+original was removed). Auto-archive also feeds the existing ⌘⇧T stack; reopening from either route consumes the
+archive entry, and stale stack entries are skipped. After a restart, ⌘⇧T falls back to the newest archive entry.
+Archives, archive settings and thumbnail requests are refused in private windows; Peek and swipe remain ephemeral.
+
+`navigation-page.js` runs in isolated world 1016 on HTTP(S) owner tabs. Its bounded queue contains only trusted
+Shift-click URLs and wheel deltas/scroll eligibility. Main drains it following native input events. Synthetic DOM
+events are ignored; no form content is read, no renderer IPC/API is added, and agents/ghosts never receive this
+collector. The native popup path also handles Shift/new-window links. Two-finger horizontal wheels accumulate to
+160 pixels; an orange dot-arrow edge ring fills with progress and navigates on gesture end. Horizontal scroll
+containers retain their gestures, including at their boundary. Dot's switch and macOS's swipe preference are honored.
+
+Hover requests from both tab layouts wait 500 ms, cancel on leave/click/activation, and use the requesting shell's
+window coordinates. The card shows title, domain and an optional cached thumbnail. `capturePage` runs on an active
+page's completed load and as it leaves view; images are downscaled to 256×148 JPEG, bounded to 96 KiB each and 40
+entries per window, kept only in memory. Navigations/closed tabs invalidate them; generations reject late captures.
+No private-window capture occurs and no thumbnail or Peek content is exposed to agents or MCP.
+
+`test/wave2.js` adds offline Node checks for parser boundaries/order/IDNs, settings and archive persistence/isolation,
+archive eligibility/caps, session inactivity, locked routing, Peek promotion, delayed hover cancellation, native-only
+input and horizontal-scroll handling. `e2e.js` adds hidden local-fixture checks for all five features, routing entry
+points, Touch ID refusal/success, renderer refusals and private-window guards. Six `shot.js` scenes cover Links/test,
+auto-archive settings, Peek, Archived, swipe progress and a cached hover preview. Composition now respects navigation
+views above the shell. The expected total is **172 PNGs** (166 + 6). Run Node checks and `git diff --check` here;
+Electron execution and fresh PNG generation require an environment where Electron can launch.

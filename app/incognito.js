@@ -13,7 +13,7 @@ const AI_CHANNELS = Object.freeze(['agent:', 'chat:', 'selection:', 'ghosts:', '
  * Always refused in an incognito window: each would write outside the window's memory (bookmarks excepted, 25.4).
  * looks:change is here, not with AI: its edit lands in the parent profile's saved look.
  */
-const OFF_CHANNELS = Object.freeze(['routines:', 'teach:', 'bookmarks:add', 'bookmarks:remove', 'bookmarks:toggle', 'memory:', 'resume:', 'backup:', 'updates:', 'lab:', 'widget-types:', 'keys:set', 'keys:clear', 'keys:import', 'import:', 'profiles:create',
+const OFF_CHANNELS = Object.freeze(['archived:', 'navigation:hover', 'routines:', 'teach:', 'bookmarks:add', 'bookmarks:remove', 'bookmarks:toggle', 'memory:', 'resume:', 'backup:', 'updates:', 'lab:', 'widget-types:', 'keys:set', 'keys:clear', 'keys:import', 'import:', 'profiles:create',
   'profiles:update', 'profiles:delete', 'spaces:create', 'spaces:rename', 'spaces:delete', 'vault:', 'signin:', 'mcp:', 'skills:approve',
   'commands:owner-run', 'privacy:clear', 'history:delete', 'startpage:set', 'sources:set', 'plugins:load', 'plugins:reload', 'plugins:remove',
   'plugins:set', 'plugins:configure', 'plugins:patch', 'plugins:resolve', 'plugins:restore', 'plugins:undo',
@@ -169,7 +169,7 @@ if (require.main === module) {
     'safe-browsing:status permissions:list permissions:revoke pip:toggle plugins:list plugins:read print:pdf print:print profiles:list profiles:open ' +
     'commands:menu prompt:list prompt:reply settings:get settings:open settings:sections settings:set skills:list sources:list spaces:list spaces:switch ' +
     'split:close split:drag split:new split:ratio split:swap startpage:get tabs:activate tabs:close tabs:menu tabs:new ' +
-    'groups:menu groups:update tabs:act tabs:all tabs:move tabs:move-group ' + // the tab pass (27.11): memory only here
+    'navigation:close navigation:promote navigation:hide-hover groups:menu groups:update tabs:act tabs:all tabs:move tabs:move-group ' + // the tab pass (27.11): memory only here
     'site-styles:state site-styles:resolve site-styles:list site-styles:edit reading:state reading:reader reading:translate reading:configure site:get site:set limiter:status limiter:action sidebar:state sidebar:close sidebar:quick ' + // site edits stay in the incognito session; panel writes/open are refused above
     'fill:pick ' + // 42: the autofill list's pick (filling saved entries is allowed; incognito never saves)
     'transition:skip ui:bar-reveal ui:focus-bar ui:overlay usage:get weather:find weather:get widget:configure widget:interact widget:edit zoom:set').split(' '));

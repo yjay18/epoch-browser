@@ -682,7 +682,7 @@ async function submit(v, pick) {
 }
 
 // ---------- omnibox: suggestions under the bar while typing words or an address ----------
-const KIND = { url: 'Open', search: 'Search', tab: 'Tab', bookmark: 'Bookmark', history: 'History' };   // main's kinds
+const KIND = { url: 'Open', search: 'Search', tab: 'Tab', bookmark: 'Bookmark', history: 'History', archived: 'Archived' };   // main's kinds
 let sugItems = [], sugSel = -1, sugTimer = 0, sugSeq = 0;
 // inl: the inline completion shown, { typed, full }: the bar holds typed + the rest of full, that rest selected.
 let inl = null, canInline = false;
@@ -722,7 +722,7 @@ function renderSuggest() {
     li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(i === sugSel));
     const typed = typedRow(s), title = s.kind === 'url' && !s.complete ? bare(s.url) : s.title || bare(s.url);
     li.append(sugIcon(s.kind), el('span', 't', title), el('span', 'u', s.kind === 'search' ? hostIn(s.url) : typed ? '' : bare(s.url)));
-    const tag = { tab: 'Tab', bookmark: 'Bookmark', history: 'History' }[s.kind];
+    const tag = { tab: 'Tab', bookmark: 'Bookmark', history: 'History', archived: 'Archived' }[s.kind];
     if (tag) li.append(el('span', 'sw', tag));
     return li;
   }));
@@ -760,6 +760,7 @@ function updateSuggest() {
   }, 80);
 }
 async function openSuggestion(s) {
+  if (s.kind === 'archived') { closeSuggest(); cmd.blur(); return call(dot.archived.reopen(s.archiveId)); }
   if (s.kind === 'tab' && Number.isInteger(s.tabId)) { cmd.blur(); return call(dot.tabs.activate(s.tabId)); }
   cmd.value = s.url; submitted = true;
   if (await go(s.url)) cmd.blur(); else submitted = false;
@@ -792,6 +793,10 @@ const tabAct = (op, done) => async text => {
   return r;
 };
 // ---------- tab search (27.8): every tab of this window from tabs:all, filtered here as you type ----------
+let tsArchived = false;
+const tsArchiveBtn = el('button', 'archive-toggle', 'Archived'); tsArchiveBtn.id = 'archivedTabs'; tsArchiveBtn.type = 'button'; tsArchiveBtn.setAttribute('aria-pressed', 'false');
+tabSearch.prepend(tsArchiveBtn);
+tsArchiveBtn.onclick = () => { tsArchived = !tsArchived; tsArchiveBtn.setAttribute('aria-pressed', String(tsArchived)); tabQuery.placeholder = tsArchived ? 'Search archived tabs' : 'Search tabs'; tsRows = null; tsSelId = 0; tabQuery.value = ''; tabQuery.focus(); loadTabSearch(); };
 let tsRows = null, tsSelId = 0, tsTimer = 0, tsSeq = 0, tsNote = '';   // tsRows null: not read yet
 const noScheme = u => u.replace(/^[a-z][a-z0-9+.-]*:(?:\/\/)?/i, '');
 // every word, lower case, in the title, the address without its scheme, or the group's name
@@ -816,15 +821,15 @@ function renderTabSearch() {
   let i = hits.findIndex(r => r.id === tsSelId);
   if (i < 0) i = 0;
   tsSelId = hits[i]?.id || 0;
-  tabResults.replaceChildren(...hits.map((r, k) => tsRow(r, k === i)), ...(!hits.length && tsRows ? [el('li', 'empty', tsNote || 'No matching tabs')] : []));
+  tabResults.replaceChildren(...hits.map((r, k) => tsRow(r, k === i)), ...(!hits.length && tsRows ? [el('li', 'empty', tsNote || (tsArchived ? 'No archived tabs' : 'No matching tabs'))] : []));
   if (tsSelId) tabQuery.setAttribute('aria-activedescendant', 'ts' + tsSelId); else tabQuery.removeAttribute('aria-activedescendant');
 }
 async function loadTabSearch() {
   clearTimeout(tsTimer);
-  const seq = ++tsSeq, r = await call(dot.tabs.all());
+  const seq = ++tsSeq, r = await call(tsArchived ? dot.archived.list('') : dot.tabs.all());
   if (seq !== tsSeq || tabSearch.hidden) return;
   tsNote = r.ok ? '' : errText(r);
-  tsRows = (r.ok && Array.isArray(r.tabs) ? r.tabs : []).filter(t => Number.isInteger(t?.id) && typeof t.url === 'string').map(t => {
+  tsRows = (r.ok && Array.isArray(tsArchived ? r.items : r.tabs) ? (tsArchived ? r.items : r.tabs) : []).filter(t => (tsArchived ? typeof t?.id === 'string' : Number.isInteger(t?.id)) && typeof t.url === 'string').map(t => {
     const title = typeof t.title === 'string' && t.title ? t.title : t.url || 'New tab', url = noScheme(t.url);
     const group = t.group && typeof t.group === 'object' ? { name: typeof t.group.name === 'string' ? t.group.name.slice(0, 40) : '', color: t.group.color } : null;
     const current = typeof t.current === 'boolean' ? t.current : t.space === space;
@@ -844,6 +849,7 @@ function openTabSearch(text = '') {
   if (!panel.hidden && !agentBusy && !pending) closePanel();   // a running agent keeps its panel
   closeMenu(); closeSuggest(); closeList(); closeShield(); closeProfileMenu(); closeStartPanel(); closeTakeOverMenu();
   const was = !tabSearch.hidden;
+  if (!was) { tsArchived = false; tsArchiveBtn.setAttribute('aria-pressed', 'false'); tabQuery.placeholder = 'Search tabs'; tsRows = null; }
   tabSearch.hidden = false; tabSearchBtn.setAttribute('aria-expanded', 'true');
   placeTabSearch();
   if (!was || text) { tabQuery.value = String(text || '').slice(0, 200); tsSelId = 0; }
@@ -861,7 +867,7 @@ function closeTabSearch() {
 }
 async function pickTab(id) {   // main switches space and opens a collapsed group first
   closeTabSearch();
-  const r = await call(dot.tabs.activate(id));
+  const r = await call(tsArchived ? dot.archived.reopen(String(id)) : dot.tabs.activate(id));
   if (!r.ok) echo(errText(r));
 }
 tabQuery.addEventListener('input', () => { tsSelId = 0; renderTabSearch(); });
@@ -876,7 +882,7 @@ tabQuery.addEventListener('keydown', e => {
 // Leaving the field for another part of the bar closes the list; the window losing focus keeps it.
 tabQuery.addEventListener('blur', () => setTimeout(() => { if (document.hasFocus() && !tabSearch.contains(document.activeElement)) closeTabSearch(); }, 0));
 tabResults.addEventListener('mousedown', e => e.preventDefault());   // keep focus in the field
-tabResults.addEventListener('click', e => { const li = e.target.closest('li[data-id]'); if (li) pickTab(+li.dataset.id); });
+tabResults.addEventListener('click', e => { const li = e.target.closest('li[data-id]'); if (li) pickTab(tsArchived ? li.dataset.id : +li.dataset.id); });
 tabSearchBtn.addEventListener('mousedown', e => e.preventDefault());   // a second click closes the list (the field keeps focus)
 tabSearchBtn.onclick = () => (isRail ? call(dot.ui.focus('tabs')) : tabSearch.hidden ? openTabSearch('') : closeTabSearch());
 addEventListener('resize', () => { if (!tabSearch.hidden) placeTabSearch(); });
@@ -1929,6 +1935,7 @@ function setIncognito(d) {
   incog = { on: d.incognito, ai: d.ai === true,
     parent: typeof p?.id === 'string' && typeof p.name === 'string' ? { id: p.id, name: p.name.slice(0, 64), color: p.color } : null };
   document.documentElement.classList.toggle('incognito', incog.on);
+  tsArchiveBtn.hidden = incog.on;
   ghostsBtn.hidden = incog.on && !incog.ai;
   renderBadge();
   if (!profileMenu.hidden) renderProfileMenu();
@@ -2333,3 +2340,15 @@ $('#commandPopover').addEventListener('keydown', e => {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus(); }
   if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && document.activeElement.tagName === 'SUMMARY') { e.preventDefault(); document.activeElement.parentElement.open = e.key === 'ArrowRight'; }
 });
+
+// Both tab layouts share the shell. Main owns the delay and the cached pixels.
+for (const event of ['pointerover', 'focusin']) document.addEventListener(event, e => {
+  const tab = e.target.closest('.tab[data-id]');
+  if (!tab || tab.contains(e.relatedTarget)) return;
+  dot.navigation.hover(Number(tab.dataset.id), tab.getBoundingClientRect());
+});
+for (const event of ['pointerout', 'focusout']) document.addEventListener(event, e => {
+  const tab = e.target.closest('.tab[data-id]');
+  if (tab && !tab.contains(e.relatedTarget)) dot.navigation.hideHover();
+});
+document.addEventListener('pointerdown', () => dot.navigation.hideHover());

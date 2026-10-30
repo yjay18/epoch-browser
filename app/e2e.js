@@ -101,6 +101,7 @@ async function main() {
     if (p === '/favpage') return res.end(`<!doctype html><title>Fav</title><link rel="icon" href="http://icon.test:${port}/fav.png?for-the-tab">`);
     if (p === '/guard') return res.end(`<!doctype html><title>Guard</title><textarea>unsaved</textarea><script>addEventListener('beforeunload', e => { e.preventDefault(); e.returnValue = ''; });</script>`);
     if (p === '/steal') return res.end('<!doctype html><title>Got it</title>');
+    if (p === '/wave2') return res.end('<!doctype html><title>Navigation fixture</title><style>body{margin:0;font:20px system-ui}a{display:block;padding:24px}#horizontal{width:300px;overflow-x:auto}#wide{width:1200px;height:100px;background:#ddd}</style><a id="peek" href="/next?peek">Preview this link</a><div id="horizontal"><div id="wide">Horizontal scroller</div></div>');
     if (p === '/next') return res.end('<!doctype html><title>Next</title><p>next page</p>');
     // pass 4 vault fixtures: a sign-in form and a payment form (both post back to this server)
     if (p === '/login') return res.end(LOGIN_FORM('/login'));
@@ -983,6 +984,109 @@ async function main() {
 
   try { await require(APP + '/test/e2eF.js')({ check, until, P0, mainExports, invoke, base: BASE }); } catch (e) { check('phase F checks ran to the end', false, e.stack); }
 
+  // --- Wave 2: local fixtures only; every surface remains in hidden windows.
+  try {
+    const nav = require('./navigation'), archived = require('./archived-tabs'), cfg = require('./settings-store').of(P0);
+    const wr = mainExports.windowOf(P0), m = wr.tabs, source = m.activeId(), made = [], originalLinks = cfg.get('links'), originalNav = cfg.get('navigation');
+    const sourceSpace = m.currentSpace(), routeUrl = new URL(BASE + '/next?route'); routeUrl.hostname = 'route.test';
+    let routingProfile;
+    try {
+      cfg.set('links', { rules: [{ domain: 'route.test', space: WORK }, { domain: 'test', space: sourceSpace }] });
+      profiles.setLast(P0);
+      const before = new Set(m.resourceTabs().map(t => t.id));
+      app.emit('open-url', { preventDefault() {} }, routeUrl.href);
+      check('C1 open-url uses the first matching rule and target space', !!await until(() => m.resourceTabs().find(t => !before.has(t.id) && t.space === WORK && t.url === routeUrl.href)));
+      made.push(...m.resourceTabs().filter(t => !before.has(t.id)).map(t => t.id));
+      const count = m.resourceTabs().length;
+      app.emit('second-instance', {}, ['Dot', '--profile=' + P0.id, routeUrl.href], APP);
+      check('C1 second-instance URLs use the same router', !!await until(() => m.resourceTabs().length === count + 1));
+      made.push(...m.resourceTabs().filter(t => !before.has(t.id) && !made.includes(t.id)).map(t => t.id));
+      const set = m.openSettings(); made.push(set); const sw = m.wcOf(set);
+      await until(() => !sw.isLoading() && sw.executeJavaScript(`!!document.getElementById('linkDomain')`));
+      const beforeTest = m.resourceTabs().length;
+      await sw.executeJavaScript(`openSettingsSection('links');document.getElementById('linkTestUrl').value=${JSON.stringify(routeUrl.href)};document.getElementById('linkTestForm').requestSubmit();true`);
+      check('C1 Settings test reports the target without opening a URL', await sw.executeJavaScript(`document.getElementById('linkTestResult').textContent.includes('Tab')`) && m.resourceTabs().length === beforeTest);
+      const created = await profiles.create({ name: 'Routing check' }); routingProfile = profiles.get(created.id);
+      profiles._setTouchId(async () => true); await profiles.setLocked(routingProfile.id, true); profiles._setTouchId(async () => false);
+      cfg.set('links', { rules: [{ domain: 'route.test', profile: routingProfile.id }] });
+      const locked = await nav.openLink(m, routeUrl.href);
+      check('C1 locked routing refuses declined Touch ID before opening target stores', locked.error === 'locked' && !mainExports.windowOf(routingProfile) && !fs.existsSync(path.join(routingProfile.dir, 'settings.json')));
+      profiles._setTouchId(async () => true);
+      check('C1 routing opens a locked profile after injected Touch ID', (await nav.openLink(m, routeUrl.href)).ok && !!mainExports.windowOf(routingProfile));
+      cfg.set('links', { rules: [] });
+      const page = m.create({ url: BASE + '/wave2' }); made.push(page); const wc = m.wcOf(page);
+      await until(() => !wc.isLoading() && wc.getURL() === BASE + '/wave2');
+      // Native trusted input reaches the isolated Shift-click collector, without any renderer IPC.
+      wc.sendInputEvent({ type: 'mouseDown', x: 35, y: 30, button: 'left', clickCount: 1, modifiers: ['shift'] });
+      wc.sendInputEvent({ type: 'mouseUp', x: 35, y: 30, button: 'left', clickCount: 1, modifiers: ['shift'] });
+      check('C2 Shift-click opens a separate Peek view', !!await until(() => nav.state(wr).peek));
+      let preview = nav.state(wr).peek;
+      check('C2 Peek shares its tab session and has no tab or agent identity', !!preview && preview.view.webContents.session === wc.session && m.idOf(preview.view.webContents) == null && !m.owns(preview.view.webContents));
+      if (preview) {
+        await until(() => !preview.view.webContents.isLoading()); await preview.view.webContents.executeJavaScript('window.previewMarker=42;true');
+        const promoted = await invoke('navigation:promote', wr.navigationView.webContents); made.push(promoted.id);
+        check('C2 Open as tab preserves the live preview page', promoted.ok && await m.wcOf(promoted.id).executeJavaScript('window.previewMarker===42'));
+      }
+      m.activate(page);
+      const menu = require('./nav-extras').contextMenuItems(page, { linkURL: BASE + '/next?context-peek' }, P0);
+      menu.find(i => i.label === 'Peek link').click();
+      check('C2 page menu opens Peek and Esc closes it', !!nav.state(wr).peek);
+      nav.state(wr).peek?.view.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+      check('C2 Escape closes Peek', !!await until(() => !nav.state(wr).peek));
+      cfg.set('links', { rules: [{ domain: 'route.test', target: 'peek' }] });
+      await nav.external(P0, routeUrl.href);
+      check('C2 external Peek target uses the rule', !!nav.state(wr).peek); await invoke('navigation:close', wr.navigationView.webContents);
+      cfg.set('links', { rules: [{ domain: 'route.test', space: WORK }] });
+      const opened = new Set(m.resourceTabs().map(t => t.id));
+      require('./nav-extras').contextMenuItems(page, { linkURL: routeUrl.href }, P0).find(i => i.label === 'Open link in new tab').click();
+      check('C1 a page new-tab menu uses routing', !!await until(() => m.resourceTabs().find(t => !opened.has(t.id) && t.space === WORK)));
+      made.push(...m.resourceTabs().filter(t => !opened.has(t.id)).map(t => t.id));
+      m.activate(page);
+      const popBefore = new Set(m.resourceTabs().map(t => t.id));
+      for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x: 450, y: 250, button: 'left', clickCount: 1 });
+      await sleep(150);
+      await wc.executeJavaScript(`window.open(${JSON.stringify(routeUrl.href)});true`);
+      check('C1 target-blank page links use routing', !!await until(() => m.resourceTabs().find(t => !popBefore.has(t.id) && t.space === WORK)));
+      made.push(...m.resourceTabs().filter(t => !popBefore.has(t.id)).map(t => t.id));
+      cfg.set('links', { rules: [] }); m.activate(page);
+      const oldAt = Date.now() - 13 * 3600000, idleUrl = BASE + '/next?archived-coast';
+      const idle = m.create({ url: idleUrl, space: WORK, activate: false, lazy: true, lastUsedAt: oldAt });
+      const pinned = m.create({ url: BASE + '/next?archive-pinned', activate: false, lazy: true, lastUsedAt: oldAt }); made.push(pinned); m.pin(pinned, true);
+      cfg.set('navigation', { archiveHours: 12, swipe: true });
+      check('C2 auto-archive closes idle tabs while pins remain', archived.tick(m) === 1 && !m.has(idle) && m.has(pinned));
+      const saved = archived.of(P0).search('archived-coast')[0];
+      const suggestions = await invoke('omni:suggest', wr.shellView.webContents, { text: 'archived-coast' });
+      check('C2 archived tabs are searchable from the bar', !!saved && suggestions.items.some(t => t.kind === 'archived' && t.archiveId === saved.id));
+      const restored = require('./nav-extras').reopen(P0); made.push(restored);
+      check('C2 Cmd-Shift-T restores an archived URL and its space once', m.spaceOf(restored) === WORK && !archived.of(P0).has(saved.id) && m.resourceTabs().find(t => t.id === restored)?.url === idleUrl);
+      m.activate(page); await nav.capture(wr, page);
+      await invoke('navigation:hover', wr.shellView.webContents, { id: page, rect: { x: 90, y: 0, width: 160, height: 35 } });
+      await sleep(250); check('C13 hover waits before showing a card', nav.state(wr).mode !== 'hover');
+      check('C13 hover card includes cached pixels and domain', !!await until(() => nav.state(wr).mode === 'hover' && nav.state(wr).info.image && nav.state(wr).info.domain));
+      await invoke('navigation:hide-hover', wr.shellView.webContents);
+      check('C13 web pages cannot invoke any new shell channels', (await invoke('navigation:promote', wc)).error === 'forbidden' && (await invoke('archived:list', wc)).error === 'forbidden');
+      m.navigate(page, BASE + '/next?swipe'); await until(() => !wc.isLoading());
+      // The actual isolated wheel collector rejects horizontal scrollers and accepts trusted native wheels.
+      wc.sendInputEvent({ type: 'mouseWheel', x: 20, y: 20, deltaX: 180, deltaY: 0, hasPreciseScrollingDeltas: true });
+      check('C13 a horizontal trackpad gesture navigates back', !!await until(() => wc.getURL() === BASE + '/wave2'));
+      const horizontalUrl = wc.getURL();
+      wc.sendInputEvent({ type: 'mouseWheel', x: 30, y: 100, deltaX: -220, deltaY: 0, hasPreciseScrollingDeltas: true }); await sleep(450);
+      check('C13 horizontal page scrollers retain the swipe', wc.getURL() === horizontalUrl);
+      cfg.set('navigation.swipe', false); wc.sendInputEvent({ type: 'mouseWheel', x: 20, y: 20, deltaX: -220, deltaY: 0 }); await sleep(350);
+      check('C13 swipe can be turned off', wc.getURL() === horizontalUrl);
+      const incognito = require('./incognito'); await incognito.open(P0); const pi = incognito.childOf(P0), iw = mainExports.windowOf(pi);
+      const result = await invoke('archived:list', iw.shellView.webContents);
+      check('C2/C13 private windows refuse archives and thumbnail requests', result.error === 'incognito' && (await invoke('navigation:hover', iw.shellView.webContents, { id: iw.tabs.activeId(), rect: { x: 0, y: 0, width: 100, height: 30 } })).error === 'incognito');
+      iw.win.close();
+    } finally {
+      nav.close(wr); cfg.set('links', originalLinks); cfg.set('navigation', originalNav);
+      for (const id of made) if (m.has(id)) m.close(id, { quiet: true });
+      if (m.has(source)) m.activate(source);
+      if (routingProfile) { mainExports.windowOf(routingProfile)?.win.close(); await profiles.remove(routingProfile.id); }
+      profiles._setTouchId(null);
+    }
+  } catch (e) { check('Wave 2 checks ran to the end', false, e.stack); }
+
   // --- session restore across a real relaunch (v2, per space): close the window for real (that saves), then a child run on the same folder
   for (const t of tabs.list().tabs.slice(1)) tabs.close(t.id); // home space: just its home tab
   await S(`dot.tabs.new(${JSON.stringify(BASE + '/')})`);
@@ -998,7 +1102,7 @@ async function main() {
   const closed = new Promise(res => win.once('closed', res));
   win.close(); await closed;
   const saved = JSON.parse(fs.readFileSync(path.join(pdir, 'session.json'), 'utf8'));
-  const basicSession = { ...saved, spaces: Object.fromEntries(Object.entries(saved.spaces).map(([name, state]) => [name, { ...state, tabs: state.tabs.map(t => { const { title, favicon, history, ...basic } = t; return basic; }) }])) };
+  const basicSession = { ...saved, spaces: Object.fromEntries(Object.entries(saved.spaces).map(([name, state]) => [name, { ...state, tabs: state.tabs.map(t => { const { title, favicon, history, lastUsedAt, ...basic } = t; return basic; }) }])) };
   check('session.json v2 keeps layout while adding bounded navigation metadata', JSON.stringify(basicSession) === JSON.stringify({ v: 2, current: WORK, spaces: {
     home: { tabs: [{ url: 'dot://home', active: false }, { url: BASE + '/', active: true }, { url: BASE + '/next', active: false }] },
     [WORK]: { tabs: [{ url: 'dot://home', active: false }, { url: BASE + '/?work', active: true }] } } }), saved);
@@ -1032,13 +1136,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 166 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F, 9 round-4 chat, 3 Phase 60, 4 restyle, 1 first-answer wait, 2 Wave 1 bar, 3 Wave 1 dashboard and 4 Wave 1 UI scenes at the first)
+  // --- screenshot mode: a separate run that must write 172 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F, 9 round-4 chat, 3 Phase 60, 4 restyle, 1 first-answer wait, 2 Wave 1 bar, 3 Wave 1 dashboard and 4 Wave 1 UI and 6 Wave 2 navigation scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 380000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 166 PNGs', shot.code === 0 && out && out.ok && out.files.length === 166 && pngs.length === 166
+    check('--shot exits 0 with 172 PNGs', shot.code === 0 && out && out.ok && out.files.length === 172 && pngs.length === 172
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

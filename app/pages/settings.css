@@ -388,3 +388,9 @@ input.switch:hover:not(:disabled) { border-color:var(--accent); }
 @media(max-width:650px) { #settingsNavigation { width:180px; padding:24px 12px; } main#settings { margin-left:180px; padding:24px 20px 72px; } }
 
 [data-search-match] { background:color-mix(in srgb,var(--accent) 10%,transparent); outline:1px solid color-mix(in srgb,var(--accent) 35%,transparent); border-radius:6px; }
+
+.link-rule-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 18px 0; }
+.link-rule-form label { display: grid; gap: 6px; flex: 1 1 130px; font-size: 12px; color: var(--muted); }
+.link-rule-form .field { width: 100%; }
+#linkRules li { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid #ffffff14; }
+#linkRules .rule-text { flex: 1; overflow-wrap: anywhere; }

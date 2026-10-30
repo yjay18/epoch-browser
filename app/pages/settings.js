@@ -93,7 +93,7 @@ function setProfiles(d) {
   S.me = S.profiles.find(p => p.current) || S.profiles.find(p => p.id === d.current) || S.me;
   if (S.editing && !S.profiles.some(p => p.id === S.editing)) S.editing = null;
   if (S.deleting && !S.profiles.some(p => p.id === S.deleting)) closeDelete(false);
-  renderProfiles();
+  renderProfiles(); renderLinks();
   if (!$('newName').value && !$('newProfile').contains(document.activeElement)) newColours(); // the next unused colour, unless one is being picked
   loadUsage(); // byProfile names
 }
@@ -224,7 +224,7 @@ async function loadSpaces() {
   if (!r.ok) { fail('spaces', r); return; }
   S.spaces = normSpaces(r.spaces);
   S.space = typeof r.current === 'string' ? r.current : null;
-  renderSpaces();
+  renderSpaces(); renderLinks();
 }
 function renderSpaces() {
   if (!(S.renaming && document.activeElement && document.activeElement.closest('#spaces form'))) $('spaces').replaceChildren(...S.spaces.map(spaceRow));
@@ -433,10 +433,14 @@ function wireDownloads() {
 
 // ---------- 4b. browsing (pass D1): picture in picture, spelling ----------
 function renderBrowsing() {
+  $('archiveHours').value = String(S.settings.navigation.archiveHours);
+  $('swipePages').checked = S.settings.navigation.swipe;
   $('pipAuto').checked = (S.settings.pip || {}).auto !== false;   // both default on (settings-store)
   $('spellOn').checked = (S.settings.spellcheck || {}).enabled !== false;
 }
 function wireBrowsing() {
+  $('archiveHours').onchange = e => save('navigation', { ...S.settings.navigation, archiveHours: Number(e.target.value) }, 'browsing', 'Saved');
+  $('swipePages').onchange = e => save('navigation', { ...S.settings.navigation, swipe: e.target.checked }, 'browsing', 'Saved');
   $('pipAuto').addEventListener('change', e => save('pip', { auto: e.target.checked }, 'browsing',
     e.target.checked ? '✓ playing videos pop out when you switch tabs' : '✓ videos stay in their tab'));
   $('spellOn').addEventListener('change', e => save('spellcheck', { enabled: e.target.checked }, 'browsing',
@@ -1356,7 +1360,46 @@ function wireSidebarSettings() {
   };
 }
 
-const RENDER = { sidebar: renderSidebarSettings, safeBrowsing: renderSafe, search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi, pip: renderBrowsing, spellcheck: renderBrowsing,
+function routeLabel(rule) {
+  const profile = rule.profile ? S.profiles.find(p => p.id === rule.profile) : S.me;
+  const space = !rule.profile || rule.profile === S.me?.id ? S.spaces.find(s => s.id === rule.space) : null;
+  return [profile ? profile.name + (profile.locked ? ' · Touch ID' : '') : rule.profile || 'This profile', rule.space ? space?.label || rule.space : 'Current space', rule.target === 'peek' ? 'Peek' : 'Tab'].join(' · ');
+}
+function renderLinks() {
+  if (!S.settings) return;
+  const value = $('linkProfile').value;
+  $('linkProfile').replaceChildren(el('option', '', 'This profile'), ...S.profiles.filter(p => p.id !== S.me?.id).map(p => { const o = el('option', '', p.name + (p.locked ? ' · locked' : '')); o.value = p.id; return o; }));
+  $('linkProfile').firstChild.value = ''; $('linkProfile').value = value;
+  $('linkSpaces').replaceChildren(...S.spaces.map(s => { const o = el('option', '', s.label); o.value = s.id; return o; }));
+  const list = S.settings.links.rules;
+  $('linkRules').replaceChildren(...list.map((r, i) => {
+    const li = el('li', '', null, el('span', 'rule-text', r.domain + ' → ' + routeLabel(r)));
+    for (const [label, delta] of [['Move up', -1], ['Move down', 1]]) {
+      const b = button(delta < 0 ? '↑' : '↓', 'btn quiet', label, () => { const next = [...list]; [next[i], next[i + delta]] = [next[i + delta], next[i]]; save('links', { rules: next }, 'links', 'Saved'); });
+      b.disabled = i + delta < 0 || i + delta >= list.length; li.append(b);
+    }
+    li.append(button('Remove', 'btn quiet', 'Remove rule for ' + r.domain, () => save('links', { rules: list.filter((_, n) => n !== i) }, 'links', 'Saved')));
+    return li;
+  }));
+}
+function wireLinks() {
+  $('linkRuleForm').onsubmit = async e => {
+    e.preventDefault();
+    const rules = window.DotLinkRules.rules([...S.settings.links.rules, { domain: $('linkDomain').value.trim(), profile: $('linkProfile').value, space: $('linkSpace').value.trim(), target: $('linkTarget').value }]);
+    if (!rules) return say('links', 'Enter a hostname and a target', 'err');
+    const r = await call(api.settings.set('links', { rules }));
+    if (!r.ok) return fail('links', r);
+    S.settings.links = r.value; $('linkDomain').value = ''; renderLinks(); say('links', 'Saved');
+  };
+  $('linkTestForm').onsubmit = e => {
+    e.preventDefault(); const url = $('linkTestUrl').value.trim();
+    if (!window.DotLinkRules.webUrl(url)) { $('linkTestResult').textContent = 'Enter an http or https URL'; return; }
+    const rule = !S.me?.id.startsWith('incognito-') && window.DotLinkRules.match(url, S.settings.links.rules);
+    $('linkTestResult').textContent = rule ? routeLabel(rule) : 'This profile · Current space · Tab';
+  };
+}
+
+const RENDER = { links: renderLinks, navigation: renderBrowsing, sidebar: renderSidebarSettings, safeBrowsing: renderSafe, search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi, pip: renderBrowsing, spellcheck: renderBrowsing,
   chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, agent: renderSteps, agentSites: renderAgentSites, weather: renderWeather };
 
 async function start() {
@@ -1373,7 +1416,7 @@ async function start() {
   if (r.profile && typeof r.profile.id === 'string') { S.me = { ...r.profile, current: true }; S.profiles = [S.me]; renderProfiles(); }
   S.spaces = normSpaces(r.spaces);
   wireSafe(); buildEngines(); wireProfiles(); wireStartPage(); wireWeather(); wireDownloads(); wireBrowsing(); wireAi(); wireAgentSites(); wireCaps(); wireSteps(); wirePlans(); wireSections(); wireWallet();
-  wireSidebarSettings();
+  wireSidebarSettings(); wireLinks();
   wireClear(); fillClearSpaces();
   $('blockOn').addEventListener('change', e => setBlocker({ enabled: e.target.checked }, e.target.checked ? '✓ blocking ads and trackers' : '✓ blocking is off'));
   $('listsUpdate').addEventListener('click', updateLists);

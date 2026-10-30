@@ -9,7 +9,8 @@ const { normalizeInput, isAllowedUrl, isSettingsUrl, HOME_URL, HOME_LABEL } = re
 const { NAMES } = require('./spaces');
 const tabGroups = require('./tab-groups');
 
-const metadata = require('./navigation-state').metadata;
+const metadata = t => ({ ...require('./navigation-state').metadata(t),
+  ...(Number.isSafeInteger(t.lastUsedAt) && t.lastUsedAt >= 0 && t.lastUsedAt <= Date.now() ? { lastUsedAt: t.lastUsedAt } : {}) });
 const FILE = 'session.json';
 const MAX_TABS = 500; // per space (the tab pass: 50 was too few once tabs pile up in pins and groups)
 const MAX_URL = 2048;

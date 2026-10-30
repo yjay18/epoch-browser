@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI scenes (166 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI and six Wave 2 navigation scenes (172 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -11,7 +11,7 @@ const http = require('node:http');
 const { nativeImage } = require('electron');
 
 const SIZES = [[1280, 800], [1440, 900]];
-const EXPECTED_PNGS = 166;
+const EXPECTED_PNGS = 172;
 const SETTLE_MS = 600; // a few frames after the DOM says ready; 300 ms caught stale frames on a loaded machine
 const TITLE = 'Account settings';
 const FIXTURE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${TITLE}</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ff6a2b'/%3E%3Cpath d='M9 9h9a7 7 0 0 1 0 14H9z' fill='white'/%3E%3C/svg%3E">
@@ -96,7 +96,7 @@ function pixels(img) {
  * toBitmap() is BGRA with premultiplied alpha, so per channel out = s + d * (255 - sA) / 255.
  * @param {{buf:Buffer,w:number,h:number}} s shell  @param {{buf:Buffer,w:number,h:number}} t tab
  */
-function composite(s, t, W, H, y0, layers = [], shellOffset = { x0: 0, y0: 0 }, tabX = 0) {
+function composite(s, t, W, H, y0, layers = [], shellOffset = { x0: 0, y0: 0 }, tabX = 0, aboveShell = []) {
   const out = Buffer.alloc(W * H * 4, Buffer.from([0x0a, 0x09, 0x09, 0xff]));
   // the tab at (0, y0), then opaque layers on top (the chat side panel, a peeked ghost) at their own (x0, y0)
   for (const { px: l, x0, y0: ly } of [{ px: t, x0: tabX, y0 }, ...layers]) {
@@ -109,6 +109,12 @@ function composite(s, t, W, H, y0, layers = [], shellOffset = { x0: 0, y0: 0 }, 
     for (let x = 0; x < sw; x++) {
       const i = (y * s.w + x) * 4, o = ((y + shellOffset.y0) * W + x + shellOffset.x0) * 4, k = 255 - s.buf[i + 3];
       for (let c = 0; c < 4; c++) out[o + c] = Math.min(255, s.buf[i + c] + Math.round(out[o + c] * k / 255));
+    }
+  }
+  for (const { px: l, x0, y0: ly } of aboveShell) {
+    for (let y = 0; y < l.h && ly + y < H; y++) for (let x = 0; x < l.w && x0 + x < W; x++) {
+      const i = (y * l.w + x) * 4, o = ((ly + y) * W + x0 + x) * 4, k = 255 - l.buf[i + 3];
+      for (let c = 0; c < 4; c++) out[o + c] = Math.min(255, l.buf[i + c] + Math.round(out[o + c] * k / 255));
     }
   }
   return out;
@@ -204,7 +210,9 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   async function shoot(name, extra = [], { fullPage = false, on = null } = {}) {
     const PR = on ? on.profile : profile, TB = on ? on.tabs : tabs, SV = on ? on.shellView : shellView, WIN = on ? on.win : win;
     const windowRecord = require('./profiles').windowOf(PR), tr = require('./plugin-host').transitions.get(PR.id);
-    extra = [...new Set([...extra, ...[windowRecord.sidebarView, windowRecord.tabRail, windowRecord.panelFrame, ...windowRecord.panels?.values() || [], windowRecord.performanceView, windowRecord.panelBar, windowRecord.panelDivider].filter(v => v?.getVisible()), ...(tr ? [tr.view] : [])])];
+    if (!name.includes('w2-hover')) require('./navigation').hideHover(windowRecord);
+    extra = [...new Set([...extra, ...[windowRecord.sidebarView, windowRecord.tabRail, windowRecord.panelFrame, ...windowRecord.panels?.values() || [], windowRecord.navigationView, require('./navigation').state(windowRecord).peek?.view, windowRecord.performanceView, windowRecord.panelBar, windowRecord.panelDivider].filter(v => v?.getVisible()), ...(tr ? [tr.view] : [])])];
+    const top = new Set([windowRecord.navigationView, require('./navigation').state(windowRecord).peek?.view]);
     const tab = TB.viewOf(TB.activeId());
     if (!tab) throw new Error('no active tab');
     // a view shown a moment ago may have no frame yet (UnknownVizError), more often under load: retry as page-capture.js does
@@ -231,7 +239,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     // a fitted layer captures at its own size (a ghost renders at 1x in test modes): bring it to the window's device pixels
     const xs = xi.map((img, i) => { const b = extra[i].getBounds(); return pixels(img.resize({ width: Math.round(b.width * scale), height: Math.round(b.height * scale) })); });
     const at = v => ({ x0: Math.round(v.getBounds().x * scale), y0: Math.round(v.getBounds().y * scale) });
-    const out = composite(s, t, W, H, Math.round(tab.getBounds().y * scale), xs.map((px, i) => ({ px, ...at(extra[i]) })), at(SV), Math.round(tab.getBounds().x * scale));
+    const out = composite(s, t, W, H, Math.round(tab.getBounds().y * scale), xs.flatMap((px, i) => top.has(extra[i]) ? [] : [{ px, ...at(extra[i]) }]), at(SV), Math.round(tab.getBounds().x * scale), xs.flatMap((px, i) => top.has(extra[i]) ? [{ px, ...at(extra[i]) }] : []));
     const png = nativeImage.createFromBitmap(out, { width: W, height: H, scaleFactor: scale }).toPNG({ scaleFactor: scale });
     if (!png.length) throw new Error('empty PNG for ' + name);
     const file = path.join(dir, name + '.png');
@@ -1595,6 +1603,47 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await unfit(settingsWC); await unfit(wc);
     } finally { await styles.resolve(host, 'remove'); if (sid) tabs.close(sid); tabs.close(id); }
   }
+  async function passWave2(p) {
+    const nav = require('./navigation'), archived = require('./archived-tabs').of(profile), cfg = require('./settings-store').of(profile);
+    const wr = require('./profiles').windowOf(profile), savedLinks = cfg.get('links'), savedNav = cfg.get('navigation'), made = [], fitted = [];
+    const fitView = async v => { await fit(v.webContents, v.getBounds()); fitted.push(v.webContents); };
+    let entry;
+    try {
+      await S(`closePanel();closeSuggest();closeTabSearch();closeMenu();true`); setDock(false); await overlay(false);
+      const web = tabs.create({ url }); made.push(web); await loaded(web, url);
+      cfg.set('links', { rules: [{ domain: 'example.com', space: tabs.currentSpace() }, { domain: 'docs.example.org', target: 'peek' }] });
+      const sid = tabs.openSettings(); made.push(sid); const sw = tabs.wcOf(sid);
+      await until('Wave 2 Settings', () => !sw.isLoading() && sw.executeJavaScript(`!!document.getElementById('linkDomain')`));
+      await sw.executeJavaScript(`renderLinks();openSettingsSection('links');document.getElementById('linkTestUrl').value='https://docs.example.org/guide';document.getElementById('linkTestForm').requestSubmit();true`);
+      await fitView(tabs.viewOf(sid)); await sleep(SETTLE_MS); await shoot(p + 'w2-links');
+      cfg.set('navigation', { archiveHours: 24, swipe: true });
+      await sw.executeJavaScript(`renderBrowsing();openSettingsSection('browsing');true`); await sleep(SETTLE_MS); await shoot(p + 'w2-auto-archive');
+      tabs.activate(web); await fitView(tabs.viewOf(web));
+      nav.peekLink(tabs, url + '?peek');
+      const preview = nav.state(wr).peek.view, chrome = wr.navigationView;
+      await until('Peek loaded', () => !preview.webContents.isLoading() && !chrome.webContents.isLoading());
+      await fitView(chrome); await fitView(preview); await sleep(SETTLE_MS); await shoot(p + 'w2-peek');
+      nav.close(wr);
+      entry = archived.add({ title: 'Coastal reading list', url: url + '?archived', space: tabs.currentSpace() });
+      await S(`openTabSearch('');document.getElementById('archivedTabs').click();true`);
+      await until('Archived list', () => S(`document.getElementById('tabResults').textContent.includes('Coastal reading list')`));
+      await sleep(SETTLE_MS); await shoot(p + 'w2-archived-list'); await S(`closeTabSearch();true`);
+      await nav.capture(wr, web);
+      await S(`dot.navigation.hover(${web},{x:96,y:3,width:180,height:34})`);
+      await until('Tab hover preview', () => nav.state(wr).mode === 'hover' && nav.state(wr).info.image);
+      await fit(chrome.webContents, chrome.getBounds()); await sleep(SETTLE_MS); await shoot(p + 'w2-hover'); nav.hideHover(wr);
+      tabs.navigate(web, url + '?swipe'); await loaded(web, url + '?swipe');
+      nav.wheel(wr, web, { deltaX: 115, deltaY: 0, allowed: true }); clearTimeout(nav.state(wr).swipeTimer);
+      await fit(chrome.webContents, chrome.getBounds()); await sleep(SETTLE_MS); await shoot(p + 'w2-swipe'); nav.close(wr);
+    } finally {
+      nav.close(wr); cfg.set('links', savedLinks); cfg.set('navigation', savedNav);
+      if (entry) archived.remove(entry.id);
+      await S(`closeTabSearch();true`);
+      for (const wc of new Set(fitted)) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});
+      for (const id of made) if (tabs.has(id)) tabs.close(id, { quiet: true });
+    }
+  }
+
   /** Phase D: attachment menu, isolated picker, selection chip, replay player and retention. */
   async function passD(p, web) {
     const selection = require('./page-selection'), replays = require('./replays'), settings = require('./settings-store').of(profile);
@@ -1730,7 +1779,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
         if (!tabs.has(web)) web = tabs.create({ url }); // passTabs closed the fixture page; the phase scenes after it share a new one
-        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); }
+        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2(p); }
       tabs.close(web);
     }
     if (files.length !== EXPECTED_PNGS) throw new Error(`Expected ${EXPECTED_PNGS} PNGs, captured ${files.length}`);
@@ -1782,6 +1831,8 @@ if (require.main === module) {
   // overlay case: the shell covers the tab rows too
   const cover = { buf: px([0, 0, 0, 0], [0, 0, 0, 0], [50, 50, 50, 255], [0, 0, 0, 0]), w: 2, h: 2 };
   assert.deepStrictEqual([...composite(cover, tab, 2, 2, 1)].slice(8), [50, 50, 50, 255, 4, 5, 6, 255]);
+  assert.deepStrictEqual([...composite({buf:px([10,10,10,255]),w:1,h:1},{buf:px([20,20,20,255]),w:1,h:1},1,1,0,[],{x0:0,y0:0},0,
+    [{px:{buf:px([30,30,30,255]),w:1,h:1},x0:0,y0:0}])], [30,30,30,255], 'navigation chrome paints above the shell');
   const moved=composite({buf:px([100,100,100,255]),w:1,h:1},{buf:px([10,20,30,255]),w:1,h:1},3,3,0,
     [{px:{buf:px([128,0,0,128]),w:1,h:1},x0:1,y0:0}],{x0:0,y0:2},1);
   assert.deepStrictEqual([...moved.slice(4,8)],[133,10,15,255]); // translucent transition over an offset tab

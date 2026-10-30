@@ -394,7 +394,12 @@ function register(ctx) {
     const m = tabsOf(profile);
     if (!m) return { ok: true, items: [] };
     const l = m.list();
-    return { ok: true, items: of(profile).suggest(q, { space: l.space, tabs: l.tabs, active: l.activeId, marks: require('./bookmarks').of(profile).list(l.space) }) };
+    const items = of(profile).suggest(q, { space: l.space, tabs: l.tabs, active: l.activeId, marks: require('./bookmarks').of(profile).list(l.space) });
+    if (!profile?.incognito && q.length <= 200 && !q.startsWith('/')) {
+      const archived = require('./archived-tabs').of(profile).search(q, 3).map(e => ({ kind: 'archived', title: e.title, url: e.url, archiveId: e.id, space: e.space }));
+      if (archived.length) return { ok: true, items: [...items.slice(0, 8 - archived.length), ...archived] };
+    }
+    return { ok: true, items };
   });
 }
 

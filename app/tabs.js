@@ -440,6 +440,7 @@ function createManager(o) {
       const blank = !url || url === 'about:blank';
       if (t.internal || t.plugin || !(blank || (isAllowedUrl(url) && !/^file:/i.test(url))) || Date.now() - (t.gestureAt || 0) > GESTURE_MS) return { action: 'deny' };
       t.gestureAt = 0;
+      if (!blank && opts.onOpenLink?.(t.id, url, disposition)) return { action: 'deny' };
       return {
         action: 'allow', outlivesOpener: true,
         overrideBrowserWindowOptions: { webPreferences: { ...tabPrefs(opts.profile), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } },
@@ -468,7 +469,7 @@ function createManager(o) {
    * An internal page gets its own preload and the default session (an incognito window's: its in-memory one); every other tab gets its space's session and no preload.
    * Activates it unless activate:false. @returns {number} id
    */
-  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null } = {}) {
+  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null, lastUsedAt = null } = {}) {
     const { WebContentsView } = require('electron');
     if (!sp.has(space)) space = current;
     const internal = internalOf(url); // 'settings'|'chat'|'import'|'ghosts'|null
@@ -483,7 +484,7 @@ function createManager(o) {
     const homePlugin = !internal && !adopt && !guest && isHomeUrl(url) && opts.profile && require('./plugins').isInitialized() ? require('./plugin-host').background(opts.profile, opts.viewPrefs) : null;
     if (!internal && !adopt && !guest && isHomeUrl(url) && opts.profile && require('./plugins').isInitialized() && !homePlugin) url = pathToFileURL(path.join(P.PAGES_DIR, 'start.html')).href;
     const view = homePlugin ? homePlugin.view : adopt && !internal ? adopt : new WebContentsView(guest && !internal ? { webContents: guest } : { webPreferences: prefs });
-    const t = { id: nextId++, view, plugin: homePlugin, backgroundId: homePlugin?.id || null, pending: url, favicon: undefined, closed: null, space, internal, blocked: 0, lazy: false, lastUsedAt: Date.now(), gestureAt: 0, gate: null,
+    const t = { id: nextId++, view, plugin: homePlugin, backgroundId: homePlugin?.id || null, pending: url, favicon: undefined, closed: null, space, internal, blocked: 0, lazy: false, lastUsedAt: Number.isSafeInteger(lastUsedAt) && lastUsedAt >= 0 && lastUsedAt <= Date.now() ? lastUsedAt : Date.now(), gestureAt: 0, gate: null,
       opener: Number.isInteger(opener) ? opener : null, mediaPlaying: !!(adopt || guest) }; // the tab whose page opened this one (takeover ties pop-ups to a task)
     tabs.set(t.id, t);
     const profiles = require('./profiles');
@@ -1345,10 +1346,11 @@ function createManager(o) {
       const all = listAll();
       for (const s of Object.values(all.spaces)) for (const t of s.tabs) {
         const live = tabs.get(t.id), h = live?.view.webContents.navigationHistory;
+        t.lastUsedAt = live.lastUsedAt;
         t.history = require('./navigation-state').clean(live?.savedHistory || (h?.getAllEntries ? { entries: h.getAllEntries(), index: h.getActiveIndex() } : null));
       }
       return all;
-    }, activeId, currentSpace, setSpace, create, close, activate, navigate, back, forward, reload, stop, layout, setFrame,
+    }, activeId, currentSpace, setSpace, create, close, activate, navigate, back, forward, reload, stop, layout, setFrame, frame,
     dockView, lastWebTab, openInternal, openSettings: () => openInternal('settings'), openChat: () => openInternal('chat'),
     openImport: () => openInternal('import'), openGhosts: () => openInternal('ghosts'), resolveRef, spaceOf, wcOf, refresh,
     settingsContents: () => internalContents('settings'), internalContents, isSettingsSender: e => isInternalSender(e, 'settings'),
@@ -1357,6 +1359,12 @@ function createManager(o) {
     setMeta, split, unsplit, swapSplit, setSplitRatio, splitOf, splitDrag, isSplitter, recentTab, // pass D1 (25.2, 25.5)
     move, moveBy, canMove, moveGroup, pin, group, addToGroup, ungroup, dissolveGroup, updateGroup, groups, groupOf, setMuted, // 27.2
     discard, resourceTabs,
+    restoreActivity(entries) {
+      for (const { id, lastUsedAt } of entries) {
+        const t = tabs.get(id);
+        if (t && !visibleIds().includes(id) && Number.isSafeInteger(lastUsedAt) && lastUsedAt >= 0 && lastUsedAt <= Date.now()) t.lastUsedAt = lastUsedAt;
+      }
+    },
     savedHistoryOf: id => tabs.get(id)?.savedHistory,
     isOwnerTyping: id => !!tabs.get(id)?.ownerTyping && visibleIds().includes(id),
     setFullscreen, fullscreenId: () => fsId // pass FS (28)
@@ -1847,6 +1855,11 @@ if (require.main === module) {
     assert.deepStrictEqual([E.wcOf(x).restored, E.wcOf(x).getURL()], [undefined, 'https://fallback.example/'], JSON.stringify(bad).slice(0, 60));
   }
   assert.strictEqual(E.wcOf(E.create({ history: hist })).restored, undefined, 'a home tab ignores it');
+  const idleArchive = E.create({ url: 'https://archive.test/', activate: false, lazy: true, lastUsedAt: 100 });
+  E.restoreActivity([{ id: idleArchive, lastUsedAt: 200 }, { id: E.activeId(), lastUsedAt: 1 }]);
+  assert.strictEqual(E.resourceTabs().find(t => t.id === idleArchive).lastUsedAt, 200, 'session restore retains background inactivity');
+  assert.ok(E.resourceTabs().find(t => t.id === E.activeId()).lastUsedAt > 1, 'visible tabs are in use now');
+  E.close(idleArchive, { quiet: true });
   const longHistory = { entries: Array.from({ length: 150 }, (_, i) => ({ url: 'https://history.example/' + i })), index: 75 };
   const lazyReopen = E.create({ url: longHistory.entries[75].url, history: longHistory, lazy: true, activate: false });
   assert.deepStrictEqual(E.savedHistoryOf(lazyReopen), longHistory, 'a lazy reopened tab retains all history before first activation');

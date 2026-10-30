@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { app, BaseWindow, WebContentsView, ipcMain, Menu, session, components } = require('electron');
 const tabs = require('./tabs');
+const navigation = require('./navigation');
 const agent = require('./agent');
 const keys = require('./keys');
 const tabSession = require('./session');
@@ -98,7 +99,7 @@ const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…
 const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'chat:bar', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick', 'tabs:act', 'groups:update']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 const FORBIDDEN = { ok: false, error: 'forbidden' };
-const SECTIONS = new Set(['profiles', 'search', 'looks', 'plugins', 'startpage', 'downloads', 'browsing', 'blocking', 'permissions', 'sidebar', 'ai', 'spending', 'usage', 'chat', 'ghost', 'vault', 'wallet', 'import', 'agents', 'privacy', 'clear', 'widgets', 'skills', 'routines', 'extensions', 'memory', 'backup', 'about']); // settings:open {section}: the settings page scrolls there (#hash)
+const SECTIONS = new Set(['profiles', 'links', 'search', 'looks', 'plugins', 'startpage', 'downloads', 'browsing', 'blocking', 'permissions', 'sidebar', 'ai', 'spending', 'usage', 'chat', 'ghost', 'vault', 'wallet', 'import', 'agents', 'privacy', 'clear', 'widgets', 'skills', 'routines', 'extensions', 'memory', 'backup', 'about']); // settings:open {section}: the settings page scrolls there (#hash)
 // pass FS (ARCHITECTURE.md 28): cards that cannot wait behind a page in full screen (it ends first); every other card waits
 const URGENT = new Set(['action', 'cap', 'steps', 'takeover']);
 const FS_WORLD = 1008; // isolated world for the one constant full-screen snippet (1001 agent … 1007 picture in picture, 1010 watch)
@@ -126,6 +127,13 @@ if (SMOKE || SHOT) {
 
 // One Dot per userData (17.3.3): a second launch hands its --profile to the running app, which opens or focuses it.
 // Test modes skip the lock: e2e's relaunch child reuses the folder of a harness that is still running.
+const pendingLinks = [];
+app.on('open-url', (e, url) => {
+  e.preventDefault();
+  if (!require('./pages/link-rules').webUrl(url)) return;
+  if (first) navigation.external(profiles.lastUsed(), url).catch(() => {});
+  else if (pendingLinks.length < 32) pendingLinks.push(url);
+});
 const SOLE = SMOKE || SHOT || app.requestSingleInstanceLock();
 if (!SOLE) app.quit();
 
@@ -189,7 +197,7 @@ function newWindow(P, fill) {
 function createWindow(P, { fill, body } = {}) {
   const W = { profile: P, win: null, shellView: null, tabs: null, dock: null, dockOpen: false, ghostView: null, ghostsOpen: false, overlayOpen: false, barH: BAR_H,
     viewPrefs: OFFSCREEN, barRevealed: false, prompts: new Map(), shellReady: null, saveTimer: null, live: new Set(), pending: new Map(),
-    winFs: false, fsTarget: null, fsOwned: false }; // pass FS (28): macOS full screen now, what Dot asked for, entered for a page; per window
+    agentTabs: new Set(), winFs: false, fsTarget: null, fsOwned: false }; // pass FS (28): macOS full screen now, what Dot asked for, entered for a page; per window
   const firstOfP = !windowsOf(P).length;
   const crashed = firstOfP && require('./recovery').begin(P);
   W.recoveryPending = crashed && !SMOKE && !SHOT;
@@ -247,6 +255,7 @@ function createWindow(P, { fill, body } = {}) {
     win, barHeight: W.barH, viewPrefs: OFFSCREEN, profile: P, spaces: spaces.of(P),
     onChange: s => { send(W, 'tabs:update', s); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); },
     onActive: id => {
+      navigation.changed(W);
       if (W.ghostsOpen) setGhosts(W, false);
       send(W, 'tab:active', { id });
       ownerFill.close(win); // 42: the suggestion list belongs to the tab that was showing
@@ -262,8 +271,9 @@ function createWindow(P, { fill, body } = {}) {
     titleOf: (space, url) => (P.incognito ? '' : history.of(P).titleOf(space, url)), // a restored tab's title before it loads
     // pass D1 (25.2): picture in picture and cosmetic filtering watch each tab; auto PiP when one stops showing; the shield's state
     // the disposers run in tabs.detach (a surfaced ghost going back to being a ghost): no scriptlets (33), no chrome.tabs (31)
-    onWebContents: (id, wc) => { const r = reading.watch(P, id, wc, (ch, data) => send(W, ch, data)), styles = require('./site-styles').watch(P, id, wc, (ch, data) => send(W, ch, data), W.tabs); pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc); return () => { r(); styles(); x(); if (typeof b === 'function') b(); }; },
-    onDeactivate: id => pip.leave(P, id),
+    onWebContents: (id, wc) => { const n = navigation.watch(W, id, wc), r = reading.watch(P, id, wc, (ch, data) => send(W, ch, data)), styles = require('./site-styles').watch(P, id, wc, (ch, data) => send(W, ch, data), W.tabs); pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc); return () => { n.dispose(); r(); styles(); x(); if (typeof b === 'function') b(); }; },
+    onDeactivate: id => { navigation.capture(W, id); pip.leave(P, id); },
+    onOpenLink: (id, url, disposition) => navigation.popup(W, id, url, disposition),
     onVisibility: () => limiter.throttle(),
     blockingOf: url => blocker.blockingFor(P, url),
     onSplit: state => { send(W, 'split:update', { split: state || null }); ghost.paint(); }, // ghosts under the panel follow its pane
@@ -333,9 +343,11 @@ function createWindow(P, { fill, body } = {}) {
  * tabs and groups, its active tab and split pairs, then the saved current space.
  */
 function restore(m, body = {}) {
+  const activity = [];
   for (const [space, list] of Object.entries(body.spaces || {})) {
     if (!m.spaces.has(space) || !Array.isArray(list) || !list.length) continue;
-    const ids = list.map(t => m.create({ url: t.url, history: t.history, activate: false, space, lazy: true }));
+    const ids = list.map(t => m.create({ url: t.url, history: t.history, lastUsedAt: t.lastUsedAt, activate: false, space, lazy: true }));
+    list.forEach((t, i) => activity.push({ id: ids[i], lastUsedAt: t.lastUsedAt }));
     list.forEach((t, i) => { if (t.pinned === true) m.pin(ids[i], true); });
     ((body.groups && body.groups[space]) || []).forEach((g, gi) => {
       const mine = ids.filter((_, i) => list[i].group === gi);
@@ -346,11 +358,13 @@ function restore(m, body = {}) {
   }
   if (m.activeId() == null) m.create();
   else m.setSpace(m.spaces.has(body.current) ? body.current : m.spaces.defaultId());
+  m.restoreActivity(activity);
 }
 
 /** P's window is gone: its runs, cards, ghosts and tasks end, its pages close, and a locked profile locks again. */
 function closeWindow(W) {
   const P = W.profile;
+  navigation.dispose(W);
   sidebar.dispose(W);
   if (!P.incognito && windowsOf(P).length === 1) require('./recovery').clean(P);
   ghost.panelClosed(W.tabs);
@@ -444,6 +458,7 @@ function layout(W) {
     W.ghostView.setVisible(W.ghostsOpen && !page);
     W.ghostView.setBounds({ x: left, y: bottom ? 0 : top, width: Math.max(0, width - left - right), height: Math.max(0, height - top) });
   }
+  navigation.layout(W);
   raiseShell(W);
   send(W, 'layout:update', { ...options, autoHide, fullscreen: W.winFs, barHeight: W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar, revealed: visibleH > 4 });
   pluginHost.layout(W.profile);
@@ -567,6 +582,7 @@ function raiseShell(W) {
   if (W.ghostsOpen && W.ghostView) { W.win.contentView.addChildView(W.ghostView); ghost.raisePeek(W.tabs); }
   sidebar.raise(W);
   W.win.contentView.addChildView(W.shellView);
+  navigation.raise(W);
   const f = W.tabs && W.tabs.fullscreenId(); if (f != null) W.win.contentView.addChildView(W.tabs.viewOf(f)); // a page in full screen stays on top
 }
 function focusShell(W, target, text) {
@@ -632,7 +648,7 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
  */
 // the pointer at a background window's bar edge, or its bar losing focus to another window of the profile: these never make
 // the sender's window current (27.3), or ⌘⇧T, zoom and the agent's cards would go to the window just left (pass FS, 28.2)
-const PASSIVE = new Set(['ui:bar-reveal', 'limiter:status', 'reading:state', 'teach:state', 'routines:list', 'routines:runs']);
+const PASSIVE = new Set(['ui:bar-reveal', 'limiter:status', 'reading:state', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover']);
 function handle(channel, fn, from = 'shell') {
   const froms = Array.isArray(from) ? from : from === 'both' ? ['shell', 'settings'] : [from];
   ipcMain.handle(channel, async (e, payload) => {
@@ -644,7 +660,7 @@ function handle(channel, fn, from = 'shell') {
       if (!X.tabs) continue;
       for (const f of froms) {
         // the bar, the vertical tab rail and the split divider (pass D1) are this window's trusted shell views
-        if (f === 'shell') { if ((e.sender === X.shellView.webContents || e.sender === X.tabRail?.webContents || e.sender === X.sidebarView?.webContents || e.sender === X.panelBar?.webContents || e.sender === X.panelDivider?.webContents || e.sender === X.performanceView?.webContents || e.sender === X.panelFrame?.webContents || X.tabs.isSplitter(e.sender)) && e.senderFrame === e.sender.mainFrame) { via = 'shell'; break; } }
+        if (f === 'shell') { if ((e.sender === X.navigationView?.webContents || e.sender === X.shellView.webContents || e.sender === X.tabRail?.webContents || e.sender === X.sidebarView?.webContents || e.sender === X.panelBar?.webContents || e.sender === X.panelDivider?.webContents || e.sender === X.performanceView?.webContents || e.sender === X.panelFrame?.webContents || X.tabs.isSplitter(e.sender)) && e.senderFrame === e.sender.mainFrame) { via = 'shell'; break; } }
         else if (X.tabs.isInternalSender(e, f)) { via = f; break; }
       }
       if (via) { W = X; break; }
@@ -801,7 +817,7 @@ async function agentCall(W, P, fn, args) {
   });
   const page = m.pageFor(runTab);
   const ctrl = new AbortController();
-  W.live.add(ctrl);
+  W.live.add(ctrl); W.agentTabs.add(runTab);
   const stopped = () => { log({ kind: 'info', text: 'stopped' }); return { ok: false, runId, error: 'stopped', message: 'stopped' }; };
   try {
     const r = await fn({ ...args, page, log, confirm, signal: ctrl.signal, profile: P, tabId: runTab });
@@ -809,7 +825,7 @@ async function agentCall(W, P, fn, args) {
     return r && r.error === 'stopped' ? stopped() : { ...r, runId };
   } catch (err) {
     return ctrl.signal.aborted ? stopped() : { ok: false, runId, error: 'internal', message: String(err && err.message || err) };
-  } finally { W.live.delete(ctrl); }
+  } finally { W.live.delete(ctrl); W.agentTabs.delete(runTab); }
 }
 
 /** Aborts every running ask/do of W and answers its open confirms with "no". Does not stop page loads. */
@@ -1050,7 +1066,7 @@ function runShot(W) {
 }
 
 // A store file that could not be read was moved aside (<file>.bad) and started fresh: say so once, never silently.
-const DATA_NAMES = { 'usage.json': 'spend counters', 'usage-caps.json': 'spending caps and plans', 'models.json': 'model lists and hand-set prices',
+const DATA_NAMES = { 'archived-tabs.json': 'archived tabs', 'usage.json': 'spend counters', 'usage-caps.json': 'spending caps and plans', 'models.json': 'model lists and hand-set prices',
   'key-meta.json': 'key expiry dates', 'settings.json': 'settings', 'bookmarks.json': 'bookmarks', 'history.json': 'history',
   'permissions.json': 'site permissions', 'mcp-agents.json': 'outside-agent approvals',
   'profiles.json': 'profile list', 'profile.json': 'profile details', 'spaces.json': 'spaces', 'start-page.json': 'start-page settings' }; // pass 4.5
@@ -1120,7 +1136,7 @@ app.whenReady().then(async () => {
   // The module context (17.2). ctx.root is the userData root (shared stores); ctx.forProfile(P) is the profile-bound
   // context (userData = P.dir; send/prompt/… bound to P's window, no-ops while it is closed) that handlers get as
   // meta.ctx. The unscoped send/prompt/… are deprecated: they go to the fallback profile's window.
-  ctx = { saveSessions: () => { for (const P of profiles.list()) saveSession(P); }, promptInWindow: (W, req, o) => prompt(W, req, o), homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
+  ctx = { windowsOf, saveSessions: () => { for (const P of profiles.list()) saveSession(P); }, promptInWindow: (W, req, o) => prompt(W, req, o), homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
     ghostUpdate: (P, state) => { for (const W of windowsOf(P)) { const s = state(W); send(W, 'ghosts:update', s); sendTo(W, 'ghosts', 'ghosts:update', s); } },
     ghostWindow: P => windowsOf(P).find(W => W.ghostsOpen),
     toggleGhosts: W => ({ ok: true, open: setGhosts(W, !W.ghostsOpen) }),
@@ -1174,7 +1190,7 @@ app.whenReady().then(async () => {
   });
   registerIpc();
   // Every module registers before the first window: session hooks must exist before the first space session.
-  for (const m of [spaces, permissions, downloads, safeBrowsing, blocker, history, navExtras, privacy, agent, settings,
+  for (const m of [navigation, spaces, permissions, downloads, safeBrowsing, blocker, history, navExtras, privacy, agent, settings,
     providers, usage, chatStore, ghost, require('./page-selection'), require('./replays'), vault, autofill, require('./trusted-signin'), require('./passkeys'), require('./twofactor'), onepassword, bookmarks, agentsRegistry, importers, mcpServer,
     takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info'),
     incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), sidebar, limiter, reading, require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
@@ -1183,6 +1199,8 @@ app.whenReady().then(async () => {
   buildMenu();
   app.on('second-instance', (_e, argv, cwd) => {
     const P = profiles.get(profileArg(argv)) || profiles.lastUsed(), file = importArg(argv, cwd);
+    const urls = navigation.externalUrls(argv);
+    if (urls.length) { (async () => { for (const url of urls) await navigation.external(P, url); })().catch(() => {}); return; }
     if (P) profiles.open(P.id).then(() => { if (file !== null && Wof(P)) return importFromFlag(Wof(P), file); }).catch(() => {});
   });
   // --profile=<id> when it exists, else the last used; a declined Touch ID falls back to another unlocked profile
@@ -1193,6 +1211,7 @@ app.whenReady().then(async () => {
   }
   if (!SMOKE && !SHOT) await Promise.race([widevine, new Promise(r => setTimeout(r, WIDEVINE_WAIT_MS))]);
   first = openWindow(P);
+  for (const url of [...pendingLinks.splice(0), ...navigation.externalUrls(process.argv)]) await navigation.external(P, url);
   reportDamaged(first);
   reportMigration(first, mig);
   if (IMPORT_ARG !== null) importFromFlag(first, IMPORT_ARG).catch(() => {});
