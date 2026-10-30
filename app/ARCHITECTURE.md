@@ -6840,9 +6840,10 @@ script injection from the model or page-world bridge.
   URLs, non-raster data URLs, expression/behavior/binding/javascript, CSS variables/attr/unknown functions, generated
   content/pseudo-elements, positioning/z-index, transforms, pointer routing, negative spacing and explicit overlapping
   grid placements are refused. URLs may only contain inline base64 PNG/JPEG/GIF/WebP images below 64 KB. Local font
-  family names are allowed. User-origin declarations become important so author rules cannot silently win; the
-  site's own inline style attributes are never changed.
-- **Applying and drafts.** `site-styles.js` watches ordinary tab WebContents. It uses `insertCSS({cssOrigin:'user'})`
+  family names are allowed. Every declaration becomes important inside one `@layer dot-site-style`, and layered
+  important rules beat the site's unlayered important rules; the site's own inline style attributes are never changed.
+- **Applying and drafts.** `site-styles.js` watches ordinary tab WebContents. It uses `insertCSS({cssOrigin:'author'})` (integration fix: Electron 45's `removeInsertedCSS` leaves
+  user-origin sheets applied, so Undo, shield Off and the sensitive-form guard could not remove them)
   on document load, same-host navigation and live edits; every superseded key is removed with `removeInsertedCSS`.
   Sequence/URL checks revoke stale asynchronous insertions. Exact `URL.host` includes the port, with no parent-host,
   wildcard or subdomain matching. Up to 100 saved hosts live in that profile's `site-styles.json`; drafts exist only
@@ -6873,7 +6874,7 @@ CSS (including all font-face rules, variables, calc, pseudo-elements and absolut
 to locally available families; this feature does not load additional fonts. Saved site styles are not added to the
 backup/export allowlist in this phase. An unknown owner phrasing may need an explicit “Restyle this site” request.
 
-Tests: `node test/site-styles.js` is in `npm run check`: forbidden/allowed CSS and caps, user-origin precedence,
+Tests: `node test/site-styles.js` is in `npm run check`: forbidden/allowed CSS and caps, layered important precedence,
 exact host/port matching, draft/Keep/Undo and saved-base exactness, stale draft ids and navigation races, sensitive
 fields/URLs/frames, Safe Browsing, missing owner consent, external plugin and agent/MCP denial, per-profile and
 incognito isolation, and reader/translate request/taint gates. `test/e2eRestyle.js` is registered in `e2e.js`: a loopback

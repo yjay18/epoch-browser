@@ -88,7 +88,7 @@ async function refresh(s) {
       const t = { id: s.id, url: s.wc.getURL(), title: s.wc.getTitle() };
       await guard(s.P, s.m, t);
       if (seq !== s.seq || s.disposed || s.wc.getURL() !== t.url) return;
-      const key = await s.wc.insertCSS(F.userCSS(row.css), { cssOrigin: 'user' });
+      const key = await s.wc.insertCSS(F.userCSS(row.css), { cssOrigin: 'author' });
       if (seq !== s.seq || s.disposed || s.wc.isDestroyed() || s.wc.getURL() !== t.url) { if (!s.wc.isDestroyed()) await s.wc.removeInsertedCSS(key).catch(() => {}); return; }
       s.key = key;
       const code = `(${safetyWatch})(${JSON.stringify(t.url)},${JSON.stringify(sites)},(${policy.refusal}),(${policy.guardedRead}),${JSON.stringify(require('./autofill').PAYMENT.source)})`;

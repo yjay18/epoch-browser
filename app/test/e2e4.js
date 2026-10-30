@@ -238,8 +238,8 @@ module.exports = async function pass4(h) {
   await S(`run('/chat')`); await until(() => mainExports.dockOpen());
   const chatRun = D(`dotChat.send('PONG', { provider: 'anthropic', model: 'claude-haiku-5-5' })`);
   c = await capCard();
-  check('a chat at the browser cap shows continue / stop only', !!c && /would pass Dot's .* cap for this month/.test(c.text) && JSON.stringify(c.choices.map(x => x.split(':')[0])) === '["continue","stop"]', c);
-  await answerCard('stop');
+  check('a chat at the browser cap shows continue / stop only', !!c && /would pass Dot's .* cap for this month/.test(c.text) && JSON.stringify(c.choices.map(x => x.split(':')[0])) === '["continue","stop"]', c || await Promise.race([chatRun, sleep(500).then(() => 'pending')]));
+  if (c) await answerCard('stop');
   r = await chatRun;
   check('and stops the chat as paused', r.error === 'paused', r);
   await I(`dotInternal.usage.caps({ task: 0.25, month: 0, browser: 0 })`);

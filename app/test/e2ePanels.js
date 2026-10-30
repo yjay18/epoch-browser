@@ -44,16 +44,19 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
     await exec(bar, `document.getElementById('panelPin').click(); true`);
     await until(() => wr.panelPinned);
     await pageClick(tabs.wcOf(id)); await sleep(150);
-    check('58 a pinned overlay stays open on a page click', wr.panelId === 'overlayone' && view.getVisible() && await tabs.wcOf(id).executeJavaScript('clicks === 1'));
+    check('58 a pinned overlay stays open on a page click', wr.panelId === 'overlayone' && view.getVisible() && await tabs.wcOf(id).executeJavaScript('clicks === 1'),
+      { panel: wr.panelId, visible: view.getVisible(), clicks: await tabs.wcOf(id).executeJavaScript('clicks') });
     tabs.wcOf(id).sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
     check('58 Esc closes even a pinned panel from the page', !!await until(() => !wr.panelId && !view.getVisible()));
     await S(`dot.sidebar.open('overlayone')`); wc.focus();
     wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
-    check('58 closing a focused panel returns typing to the page', !!await until(() => !wr.panelId && require('electron').webContents.getFocusedWebContents() === tabs.wcOf(id)));
+    check('58 closing a focused panel returns typing to the page', !!await until(() => !wr.panelId && require('electron').webContents.getFocusedWebContents() === tabs.wcOf(id)),
+      { panel: wr.panelId, focused: require('electron').webContents.getFocusedWebContents()?.getURL(), page: tabs.wcOf(id).getURL() });
     await S(`dot.sidebar.open('overlaytwo')`); await S(`dot.sidebar.open('overlayone')`);
     check('58 widths are remembered independently', view.getBounds().width === 820 && store.get('sidebar').panels[1].width === 760 && !wr.panelPinned);
     await pageClick(tabs.wcOf(id));
-    check('58 an unpinned overlay hides on a page click', !!await until(() => !wr.panelId) && !!await until(() => tabs.wcOf(id).executeJavaScript('clicks === 2')));
+    check('58 an unpinned overlay hides on a page click', !!await until(() => !wr.panelId) && !!await until(() => tabs.wcOf(id).executeJavaScript('clicks === 2')),
+      { panel: wr.panelId, clicks: await tabs.wcOf(id).executeJavaScript('clicks') });
     await S(`dot.sidebar.open('overlayone')`);
     await exec(wr.sidebarView, `document.querySelector('#panelPins button[aria-label=Messages]').click(); true`);
     await until(() => !wr.panelId);

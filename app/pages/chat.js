@@ -327,7 +327,7 @@ function newChat() {
   dashboardContext();
   voice.stop();
   S.chatId = null; S.messages = []; S.live = null;
-  S.provider = ''; S.model = ''; loadModels();
+  loadModels(true); // back to the saved default
   $('lab').checked=false;document.body.classList.remove('lab-on');
   setBg(false); // a new chat starts on the visible screen
   $('title').textContent = 'New chat';
@@ -343,11 +343,13 @@ function newChat() {
 // The menu lists providers that have a key (local ones need none), then the hovered or chosen provider's models.
 const shortId = id => String(id).replace(/^.*\//, '');   // "deepseek/deepseek-v4-flash" reads as its model name
 const keyed = () => !!S.cat && S.cat.providers.some(p => p.keySet && !p.local);
-async function loadModels() {
+// reset: start from the saved default instead of the current pick. The current pick stays until the catalog answers,
+// so a click or send in between never sees an empty provider.
+async function loadModels(reset = false) {
   const r = await call(api.ai.providers());
   if (!r.ok) return status(errText(r), true);
   S.cat = r;
-  const want = [S.provider && { provider: S.provider, model: S.model }, r.pick].filter(Boolean);
+  const want = [!reset && S.provider && { provider: S.provider, model: S.model }, r.pick].filter(Boolean);
   const usable = id => r.providers.find(p => p.id === id && p.keySet);
   // Ollama and other local servers are an option, never the default
   const first = r.providers.find(p => p.keySet && !p.local && p.models.length) || r.providers.find(p => p.keySet && !p.local);
@@ -566,7 +568,7 @@ function listen() {
       setBusy(false);
     }
     if (d.kind === 'start' && d.chatId === S.chatId && d.nonce !== S.nonce) return openChat(S.chatId); // sent from the other view
-    if (d.kind === 'mode' || d.kind === 'models') { S.provider = ''; S.model = ''; return loadModels(); } // a key added or cleared, a list refreshed
+    if (d.kind === 'mode' || d.kind === 'models') return loadModels(true); // a key added or cleared, a list refreshed
     if (d.kind === 'list' && d.deleted && d.deleted === S.chatId) newChat();
     loadList();
   });

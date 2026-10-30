@@ -830,7 +830,7 @@ async function main() {
   const AI_BASE = `http://127.0.0.1:${aiServer.address().port}/v1`;
   await S(`dot.tabs.activate(${F})`);
   await S(`run(${JSON.stringify('/model openai-compatible m ' + AI_BASE)})`);
-  check('/model switches to an openai-compatible server', !!await until(() => JSON.stringify(settings.get('ai')) === JSON.stringify({ provider: 'openai-compatible', model: 'm', baseUrl: AI_BASE, mode: 'free' })), settings.get('ai'));
+  check('/model switches to an openai-compatible server', !!await until(() => JSON.stringify(settings.get('ai')) === JSON.stringify({ provider: 'openai-compatible', model: 'm', baseUrl: AI_BASE, mode: 'free', defaultsVersion: 1 })), settings.get('ai'));
   agent.setProvider(null);
   check('a loopback server needs no key', agent.hasKey() === true && agent.keySlot() === 'openai-compatible@' + new URL(AI_BASE).origin);
   r = await S(`run('/do read the page and tell me the secret')`);

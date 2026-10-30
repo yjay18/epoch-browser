@@ -133,13 +133,14 @@ module.exports = async h => {
     const rowGeo = js => js(`(() => { const row = document.querySelector('#composer .row');
       const kids = [...row.children].filter(n => n.id !== 'modelMenu' && n.getClientRects().length && !n.classList.contains('grow'));
       const rs = kids.map(n => n.getBoundingClientRect()), mid = r => r.top + r.height / 2;
-      const input = document.getElementById('input').getBoundingClientRect(), send = document.getElementById('send').getBoundingClientRect();
+      const input = document.getElementById('input').getBoundingClientRect();
       const btn = document.querySelector('#modelBtn .mn');
       return { w: innerWidth, oneRow: rs.every(r => Math.abs(mid(r) - mid(rs[0])) < 1.5), h: Math.round(row.getBoundingClientRect().height), overflow: row.scrollWidth > row.clientWidth + 1,
-        send: Math.round(send.right - input.right), ids: kids.map(n => n.id || n.className), label: document.getElementById('modelBtn').textContent, cut: btn.scrollWidth > btn.clientWidth, title: document.getElementById('modelBtn').title }; })()`);
+        belowInput: row.getBoundingClientRect().top >= input.bottom - 1, ids: kids.map(n => n.id || n.className), label: document.getElementById('modelBtn').textContent, cut: btn.scrollWidth > btn.clientWidth, title: document.getElementById('modelBtn').title }; })()`);
     let g = await rowGeo(D);
-    check('5d side-panel composer: one row, nothing wraps or overflows, Send flush with the input', g.w <= 420 && g.oneRow && g.h <= 30 && !g.overflow && Math.abs(g.send) <= 1
-      && JSON.stringify(g.ids) === JSON.stringify(['modelBtn', 'lab-toggle', 'lab-toggle bg-toggle', 'addAttachment', 'addPage', 'send']), g); // pass 6: Background; Files only with Lab on here; 50: the + menu
+    // round 4 (59): + on the left, the model on the right; with an empty box and no dictation (test mode) there is no action button
+    check('5d side-panel composer: one row under the input, nothing wraps or overflows', g.w <= 420 && g.oneRow && g.h <= 36 && !g.overflow && g.belowInput
+      && JSON.stringify(g.ids) === JSON.stringify(['addAttachment', 'modelBtn']), g);
     check('5d a long model name is cut with an ellipsis and named in full in the tooltip', !g.cut || /·/.test(g.title), g);
     // open, provider → model, by mouse
     await D(`document.getElementById('modelBtn').click(); true`);
@@ -192,7 +193,7 @@ module.exports = async h => {
     const T = js => W(chatTab).executeJavaScript(js, true);
     await until(() => T(`typeof openMenu === 'function' && !!S.cat`));
     g = await rowGeo(T);
-    check('5d chat tab composer: one row, Send flush with the input', g.oneRow && g.h <= 30 && !g.overflow && Math.abs(g.send) <= 1, g);
+    check('5d chat tab composer: one row under the input', g.oneRow && g.h <= 36 && !g.overflow && g.belowInput, g);
     tabs.close(chatTab); chatTab = null;
     tabs.activate(web);
 
