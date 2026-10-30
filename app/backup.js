@@ -182,6 +182,13 @@ function register(ctx) {
 // Local pre-import rollback snapshot: ciphertext is copied as-is, never decrypted into an archive.
 async function beforeImport(P, session) {
   if (!P?.dir || P.incognito) throw new Error('A local target profile is required');
+  return require('./store-transaction').run(P.dir, async () => {
+    await Promise.all([require('./vault').of(P).ready, require('./wallet').of(P).ready]);
+    return snapshotImport(P, session);
+  });
+}
+async function snapshotImport(P, session) {
+  if (!P?.dir || P.incognito) throw new Error('A local target profile is required');
   const history = require('./history');
   if (history.of.has(P.id)) await history.of(P).flush?.();
   await session?.cookies?.flushStore?.();

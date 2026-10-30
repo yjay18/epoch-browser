@@ -75,8 +75,8 @@ function create(c = {}) {
   let state = 'ok';
   let settle;
   let ready = new Promise(resolve => { settle = resolve; });
-  let queue = ready; // writes one at a time
-  const serial = fn => { const p = queue.then(async () => { await unlocked(); return fn(); }); queue = p.catch(() => {}); return p; };
+  const transactionKey = dir || {};
+  const serial = fn => require('./store-transaction').run(transactionKey, async () => { await ready; await unlocked(); return fn(); });
 
   async function load() {
     data = { addresses: [], cards: [] };
@@ -177,7 +177,7 @@ function create(c = {}) {
     hasCard: n => data.cards.some(k => k.number === digits(n)),
     saveAddress, saveCard, importMany, remove, cardSecret,
     status: () => state,
-    reload: () => { ready = new Promise(resolve => { settle = resolve; }); queue = ready; return load().then(() => ready); },
+    reload: () => serial(() => { ready = new Promise(resolve => { settle = resolve; }); return load().then(() => ready); }),
     dispose() {}
   };
   load();

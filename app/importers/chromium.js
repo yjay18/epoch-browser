@@ -1,6 +1,7 @@
 // Main-only browser readers. Every database is opened from a private, disposable copy, including its WAL/journal.
 'use strict';
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
+const { sourcePath } = require('./source-path'), copies = require('./temp-copies');
 const MAC_PROFILES = Object.freeze({ chrome: 'Google/Chrome/Default', brave: 'BraveSoftware/Brave-Browser/Default',
   edge: 'Microsoft Edge/Default', vivaldi: 'Vivaldi/Default', arc: 'Arc/User Data/Default', comet: 'Comet/Default',
   perplexity: 'Perplexity/Default', chromium: 'Chromium/Default', opera: 'com.operasoftware.Opera/Default', operagx: 'com.operasoftware.OperaGX/Default' });
@@ -15,7 +16,7 @@ const PROFILE_RE = /^(?!\.)(?!.*[\\/])[a-zA-Z0-9 _.-]{1,100}$/;
 const CATEGORIES = ['logins', 'cookies', 'bookmarks', 'history', 'addresses', 'cards', 'searchEngines', 'extensions'];
 const FILES = { logins: 'Login Data', bookmarks: 'Bookmarks', history: 'History', cookies: 'Cookies', addresses: 'Web Data', cards: 'Web Data', searchEngines: 'Web Data', extensions: 'Preferences' };
 const MAX = { logins: 10000, bookmarks: 10000, history: 50000 };
-const tick = () => new Promise(resolve => setImmediate(resolve));
+const tick = () => new Promise(resolve => setImmediate(resolve)).then(() => copies.check());
 const isWeb = u => { try { const v = new URL(u); return ['http:', 'https:'].includes(v.protocol) && !v.username && !v.password; } catch { return false; } };
 const originOf = u => { try { return new URL(u).origin; } catch { return null; } };
 function profileDir(browserId, { appSupport, override, profile = 'Default' } = {}) {
@@ -31,44 +32,56 @@ function detect(appSupport) {
   for (const id of Object.keys(MAC_PROFILES)) {
     const root = path.join(appSupport, path.dirname(MAC_PROFILES[id]));
     try {
-      let cache = {}; try { cache = JSON.parse(fs.readFileSync(path.join(root, 'Local State'), 'utf8')).profile?.info_cache || {}; } catch {}
+      if (!sourcePath(appSupport, path.relative(appSupport, root))) continue;
+      let cache = {}; try { const state = sourcePath(root, 'Local State'); if (state) cache = JSON.parse(fs.readFileSync(state, 'utf8')).profile?.info_cache || {}; } catch (e) { if (e.code === 'unsafe-source') throw e; }
       const names = [...new Set([...Object.keys(cache), ...fs.readdirSync(root).filter(n => /^(Default|Profile \d+)$/.test(n))])].filter(n => PROFILE_RE.test(n)).sort();
-      if (id.startsWith('opera') && Object.values(FILES).some(f => fs.existsSync(path.join(root, f)))) names.push('Default');
-      const ps = [...new Set(names)].filter(n => Object.values(FILES).some(f => fs.existsSync(path.join(profileDir(id, { appSupport, profile: n }), f))));
+      if (id.startsWith('opera') && Object.values(FILES).some(f => sourcePath(root, f))) names.push('Default');
+      const ps = [...new Set(names)].filter(n => {
+        try { const dir = profileDir(id, { appSupport, profile: n }); return sourcePath(root, path.relative(root, dir)) && Object.values(FILES).some(f => sourcePath(root, path.relative(root, path.join(dir, f)))); } catch { return false; }
+      });
       if (ps.length) out.push({ id, name: NAMES[id], profiles: ps, profileNames: Object.fromEntries(ps.map(n => [n, String(cache[n]?.name || n).slice(0, 100)])) });
     } catch {}
   }
   return out;
 }
-async function withCopies(dir, want, fn) {
+function withCopies(dir, want, fn, root = dir) {
+  return copies.run(() => copySource(dir, want, fn, root));
+}
+async function copySource(dir, want, fn, root) {
   if (!dir || !fs.existsSync(dir)) throw Object.assign(new Error('that browser profile was not found'), { code: 'not-found' });
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-import-')); fs.chmodSync(tmp, 0o700);
+  sourcePath(root, path.relative(root, dir));
+  const source = name => sourcePath(root, path.relative(root, path.join(dir, name)));
+  const tmp = copies.create();
   try {
     const names = new Set(CATEGORIES.filter(k => want[k]).map(k => FILES[k]));
-    if (want.cookies && fs.existsSync(path.join(dir, 'Network/Cookies'))) { names.delete('Cookies'); names.add('Network/Cookies'); }
+    if (want.cookies && source('Network/Cookies')) { names.delete('Cookies'); names.add('Network/Cookies'); }
     if (want.extensions) names.add('Secure Preferences');
     for (const f of names) for (const suffix of ['', '-wal', '-journal']) {
-      const from = path.join(dir, f + suffix), to = path.join(tmp, f + suffix);
+      copies.check();
+      const from = source(f + suffix), to = path.join(tmp, f + suffix);
+      if (!from) continue;
       try { await fs.promises.mkdir(path.dirname(to), { recursive: true, mode: 0o700 }); await fs.promises.copyFile(from, to); await fs.promises.chmod(to, 0o600); }
       catch (e) { if (e.code !== 'ENOENT') throw e; }
     }
     const manifests = {};
     if (want.extensions) {
       // Inventory metadata only: never copy extension files, scripts, storage or data.
-      const ext = path.join(dir, 'Extensions');
-      if (fs.existsSync(ext)) for (const id of fs.readdirSync(ext).filter(n => /^[a-p]{32}$/.test(n))) {
-        const versions = fs.readdirSync(path.join(ext, id)).sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+      const ext = source('Extensions');
+      if (ext) for (const id of fs.readdirSync(ext).filter(n => /^[a-p]{32}$/.test(n))) {
+        const versions = fs.readdirSync(source('Extensions/' + id));
+        for (const version of versions) source(path.join('Extensions', id, version));
+        versions.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
         for (const version of versions) {
-          const from = path.join(ext, id, version, 'manifest.json');
-          if (!fs.existsSync(from)) continue;
+          const from = source(path.join('Extensions', id, version, 'manifest.json'));
+          if (!from) continue;
           try {
             const mf = require('../extensions').parseManifest(await fs.promises.readFile(from, 'utf8'));
             const message = /^__MSG_(.+)__$/i.exec(mf.name || '');
             if (message && /^[a-zA-Z0-9_-]+$/.test(mf.default_locale || '')) {
-              try { const messages = require('../extensions').parseManifest(await fs.promises.readFile(path.join(ext, id, version, '_locales', mf.default_locale, 'messages.json'), 'utf8')); mf.name = Object.entries(messages).find(([key]) => key.toLowerCase() === message[1].toLowerCase())?.[1]?.message || mf.name; } catch {}
+              try { const messages = require('../extensions').parseManifest(await fs.promises.readFile(source(path.join('Extensions', id, version, '_locales', mf.default_locale, 'messages.json')), 'utf8')); mf.name = Object.entries(messages).find(([key]) => key.toLowerCase() === message[1].toLowerCase())?.[1]?.message || mf.name; } catch (e) { if (e.code === 'unsafe-source') throw e; }
             }
             manifests[id] = { name: String(mf.name || id).slice(0, 200) };
-          } catch {}
+          } catch (e) { if (e.code === 'unsafe-source') throw e; }
           break;
         }
         await tick();
@@ -113,7 +126,7 @@ function decryptPassword(enc, key) { const b = decryptBytes(enc, key); if (!b) r
 async function storageKey(browserId, provider) {
   if (typeof provider !== 'function') throw Object.assign(new Error('no Keychain access for passwords'), { code: 'refused' });
   for (const service of SERVICES[browserId] || [SAFE_STORAGE_ACCOUNT(NAMES[browserId])]) {
-    const secret = await provider(service); if (secret) return keyFrom(secret);
+    const secret = await copies.wait(Promise.resolve().then(() => provider(service))); if (secret) return keyFrom(secret);
   }
   throw Object.assign(new Error('macOS did not hand over the browser Safe Storage key'), { code: 'cancelled' });
 }
@@ -212,6 +225,12 @@ function readExtensions(tmp, manifests) {
   return out;
 }
 const sourceOf = a => profileDir(a.browserId, { appSupport: a.appSupport, override: a.profilePath, profile: a.profile });
+function rootOf(a) {
+  if (a.profilePath) return path.dirname(a.profilePath);
+  const root = path.join(a.appSupport, path.dirname(MAC_PROFILES[a.browserId]));
+  sourcePath(a.appSupport, path.relative(a.appSupport, root));
+  return root;
+}
 async function read(a = {}) {
   const w = a.want || {}, out = Object.fromEntries(CATEGORIES.map(k => [k, []])); out.failed = 0; out.skipped = 0;
   return withCopies(sourceOf(a), w, async (tmp, manifests) => {
@@ -241,7 +260,7 @@ async function read(a = {}) {
       }
       return out;
     } finally { key?.fill(0); }
-  });
+  }, rootOf(a));
 }
 async function preview(a = {}) {
   if (!sourceOf(a) || !fs.existsSync(sourceOf(a))) throw Object.assign(new Error('that browser profile was not found'), { code: 'not-found' });
@@ -255,7 +274,7 @@ async function preview(a = {}) {
   return { counts, samples, errors };
 }
 function keychainSecret(service) {
-  const exec = args => new Promise(resolve => require('node:child_process').execFile('/usr/bin/security', args, { timeout: 120000 }, (error, stdout) => resolve({ error, stdout })));
+  const exec = args => new Promise(resolve => require('node:child_process').execFile('/usr/bin/security', args, { timeout: 120000, signal: copies.signal() }, (error, stdout) => resolve({ error, stdout })));
   return (async () => {
     const found = await exec(['find-generic-password', '-s', service]);
     if (found.error?.code === 44) return null; // missing service: continue the ordered candidate list

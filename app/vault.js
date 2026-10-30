@@ -81,8 +81,8 @@ function create(c = {}) {
   let settle;
   /** Settles when load() finishes, also on failure. */
   let ready = new Promise(resolve => { settle = resolve; });
-  let queue = ready;    // writes run one at a time, so two saves never drop each other
-  const serial = fn => { const p = queue.then(fn); queue = p.catch(() => {}); return p; };
+  const transactionKey = dir || {};
+  const serial = fn => require('./store-transaction').run(transactionKey, async () => { await ready; return fn(); });
 
   /** Decrypt the vault, drop malformed entries. When the instance is made, not awaited. Never rejects. */
   async function load() {
@@ -151,7 +151,11 @@ function create(c = {}) {
       for (const site of Object.keys(decisions)) if (!next.some(l => l.site === site)) decisions[site] = { ...decisions[site], allowed: false, away: false };
       if (out.length) await write(next, decisions);
       logins = next; grants = decisions;
-      return { out, skipped, existing, updated };
+      let confirmed = 0;
+      if (importing) for (const item of items) {
+        try { const l = clean(item), saved = next[byLogin.get(l.origin + "\0" + l.username)]; if (saved?.password === l.password) confirmed++; } catch {}
+      }
+      return { out, skipped, existing, updated, confirmed };
     });
   }
 
@@ -165,8 +169,8 @@ function create(c = {}) {
 
   // Import updates only a changed password for the exact origin + username.
   async function importMany(list) {
-    const { out, skipped, existing, updated } = await upsert(list, { importing: true });
-    return { saved: out.length - updated, updated, skipped: skipped + existing };
+    const { out, skipped, existing, updated, confirmed } = await upsert(list, { importing: true });
+    return { saved: out.length - updated, updated, skipped: skipped + existing, rejected: skipped, confirmed };
   }
 
   /** Delete one login. -> true if it was there. */
@@ -223,7 +227,7 @@ function create(c = {}) {
   /** 'ok' | 'locked' | 'reset' (see `state`). */
   const status = () => state;
   /** Read the file again (tests; a Keychain that unlocked later is also picked up by the next write). */
-  const reload = () => { ready = new Promise(resolve => { settle = resolve; }); queue = ready; return load().then(() => ready); };
+  const reload = () => serial(() => { ready = new Promise(resolve => { settle = resolve; }); return load().then(() => ready); });
   const inst = { profile: P, get ready() { return ready; }, listFor, save, saveMany, importMany, remove, secret, status, reload, agentDecision, agentGrants, decision, allowAgent, setTotp, code,
     _find: id => logins.find(x => x.id === id), dispose() {} };
   load().then(() => { // told once, in that profile's window

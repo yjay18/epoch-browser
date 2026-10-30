@@ -5,6 +5,7 @@ const chromium = require('./chromium'), safari = require('./safari'), files = re
 const { CATEGORIES, tick } = chromium;
 let overrides = {};
 function _setOverrides(o) { overrides = { ...o }; }
+const copies = require('./temp-copies');
 const MAX_FILE = 20 * 1024 * 1024;
 const SAMPLES = 5;
 const BAD = msg => ({ ok: false, error: 'bad-input', ...(msg ? { message: msg } : {}) });
@@ -51,9 +52,13 @@ function parseFile(entry) {
   const text = readText(entry.path);
   entry.digest = require('node:crypto').createHash('sha256').update(text).digest('hex');
   if (entry.type === 'passwords') {
-    const logins = files.parsePasswordsCsv(text).map(r => { try { return { origin: new URL(r.url).origin, username: r.username, password: r.password }; } catch { return null; } })
-      .filter(l => l && l.password);
-    return { logins, bookmarks: [], history: [] };
+    const parsed = files.parsePasswordsCsv(text, { report: true });
+    let rejected = parsed.rejected;
+    const logins = parsed.rows.map(r => {
+      try { if (!chromium.isWeb(r.url) || !r.password) throw new Error(); return { origin: new URL(r.url).origin, username: r.username, password: r.password }; }
+      catch { rejected++; return null; }
+    }).filter(Boolean);
+    return { logins, bookmarks: [], history: [], sourceRecords: parsed.total, complete: parsed.complete, failed: rejected };
   }
   return { logins: [], bookmarks: files.parseBookmarksHtml(text), history: [] };
 }
@@ -91,7 +96,7 @@ async function writeCategory(cat, rows, space, T, options, sender) {
   const out = { imported: 0, updated: 0, skipped: 0, failed: 0 };
   if (cat === 'logins') {
     const v = require('../vault').of(T), r = await v.importMany(rows);
-    out.imported = r.saved; out.updated = r.updated || 0; out.skipped = r.skipped || 0;
+    out.imported = r.saved; out.updated = r.updated || 0; out.skipped = (r.skipped || 0) - (r.rejected || 0); out.failed = r.rejected || 0; out.confirmed = r.confirmed;
   } else if (cat === 'addresses' || cat === 'cards') {
     const w = require('../wallet').of(T); await w.ready;
     const r = await w.importMany(cat, rows); out.imported = r.saved; out.skipped = r.skipped;
@@ -144,38 +149,48 @@ async function apply({ browserId, sourceProfile, profile, target: to, fileId, wa
     if (fileId != null && !entry) return { ok: false, error: 'not-found' };
     const src = entry ? null : sourceArgs({ browserId, profile: browserProfile });
     const session = w.cookies ? require('../spaces').of(T).sessionFor(space) : null;
-    const backup = await require('../backup').beforeImport(T, session);
-    const pc = ctxRef?.forProfile ? ctxRef.forProfile(sender) : ctxRef;
-    pc?.send?.('import:progress', { category: 'backup', done: 1, total: 1, backup });
-    await tick();
-    const out = { ok: true, imported: {}, updated: {}, skipped: {}, failed: {}, errors: {}, backup, space, profile: T.id };
-    for (const cat of CATEGORIES) {
-      for (const key of ['imported', 'updated', 'skipped', 'failed']) out[key][cat] = 0;
-      if (!w[cat]) continue;
-      progress(sender, cat, 0, 0); await tick();
-      let attempted = 0;
-      try {
-        data = entry ? parseFile(entry) : await (browserId === 'safari' ? safari : chromium).read({ ...src, want: { [cat]: true, sessionCookies: want?.sessionCookies === true }, secretProvider: secretProvider() });
-        const rows = data[cat] || []; attempted = rows.length;
-        const r = await writeCategory(cat, rows, space, T, { extensionIds }, sender);
-        for (const key of ['imported', 'updated', 'skipped', 'failed']) out[key][cat] = r[key];
-        out.failed[cat] += data.failed || 0; out.skipped[cat] += data.skipped || 0;
-        progress(sender, cat, rows.length, rows.length);
-      } catch (e) {
-        out.failed[cat] += Math.max(attempted, 1);
-        // Database/provider messages can contain source data: only fixed text crosses IPC.
-        out.errors[cat] = e.code === 'full-disk-access' ? safari.FDA : 'This category could not be imported. Try again.';
-      } finally {
-        for (const rows of Object.values(data || {})) if (Array.isArray(rows)) for (const row of rows) { if ('password' in row) row.password = ''; if ('number' in row) row.number = ''; if ('value' in row) row.value = ''; }
-        data = null;
+    if (entry) { entry.imported = false; delete entry.importedDigest; }
+    return await require('../store-transaction').run(T.dir, async () => {
+      copies.check();
+      const backup = await require('../backup').beforeImport(T, session);
+      const pc = ctxRef?.forProfile ? ctxRef.forProfile(sender) : ctxRef;
+      pc?.send?.('import:progress', { category: 'backup', done: 1, total: 1, backup });
+      await tick();
+      let csvConfirmed = false;
+      const out = { ok: true, imported: {}, updated: {}, skipped: {}, failed: {}, errors: {}, backup, space, profile: T.id };
+      for (const cat of CATEGORIES) {
+        for (const key of ['imported', 'updated', 'skipped', 'failed']) out[key][cat] = 0;
+        copies.check();
+        if (!w[cat]) continue;
+        progress(sender, cat, 0, 0); await tick();
+        let attempted = 0;
+        try {
+          data = entry ? parseFile(entry) : await (browserId === 'safari' ? safari : chromium).read({ ...src, want: { [cat]: true, sessionCookies: want?.sessionCookies === true }, secretProvider: secretProvider() });
+          copies.check();
+          const rows = data[cat] || []; attempted = rows.length;
+          const r = await writeCategory(cat, rows, space, T, { extensionIds }, sender);
+          for (const key of ['imported', 'updated', 'skipped', 'failed']) out[key][cat] = r[key];
+          if (entry?.type === 'passwords' && cat === 'logins') csvConfirmed = data.complete && data.sourceRecords > 0 && !data.failed && r.confirmed === data.sourceRecords;
+          out.failed[cat] += data.failed || 0; out.skipped[cat] += data.skipped || 0;
+          progress(sender, cat, rows.length, rows.length);
+        } catch (e) {
+          copies.check();
+          out.failed[cat] += Math.max(attempted, 1);
+          // Database/provider messages can contain source data: only fixed text crosses IPC.
+          out.errors[cat] = e.code === 'full-disk-access' ? safari.FDA : 'This category could not be imported. Try again.';
+        } finally {
+          for (const rows of Object.values(data || {})) if (Array.isArray(rows)) for (const row of rows) { if ('password' in row) row.password = ''; if ('number' in row) row.number = ''; if ('value' in row) row.value = ''; }
+          data = null;
+        }
       }
-    }
-    if (entry) {
-      if (entry.type === 'passwords' && !out.failed.logins && w.logins) { entry.imported = true; entry.importedDigest = entry.digest; out.trashFileId = entry.id; }
-      else if (!Object.values(out.failed).some(Boolean)) pendingOf(sender).delete(entry.id);
-      sendUpdate(sender);
-    }
-    return out;
+      if (entry) {
+        if (entry.type === 'passwords' && csvConfirmed && !out.failed.logins && w.logins) { entry.imported = true; entry.importedDigest = entry.digest; out.trashFileId = entry.id; }
+        else if (entry.type !== 'passwords' && !Object.values(out.failed).some(Boolean)) pendingOf(sender).delete(entry.id);
+        sendUpdate(sender);
+      }
+      copies.check();
+      return out;
+    });
   } finally { if (T !== sender) profiles.relock?.(T); }
 }
 function addFiles(paths, P) {
@@ -201,7 +216,7 @@ function sendUpdate(P) {
 
 const once = fn => async (p, meta) => {
   if (running) return { ok: false, error: 'busy' };
-  running = true; try { return await fn(p, meta); } finally { running = false; }
+  running = true; try { return await copies.run(() => fn(p, meta)); } finally { running = false; }
 };
 function countsReport(p) {
   return CATEGORIES.map(cat => ({ logins: 'Passwords', cookies: 'Cookies', bookmarks: 'Bookmarks', history: 'History', addresses: 'Addresses', cards: 'Cards', searchEngines: 'Search engines', extensions: 'Extensions' })[cat] + ': ' + ['imported', 'updated', 'skipped', 'failed'].map(key => key + ' ' + (Number.isSafeInteger(p[key]?.[cat]) && p[key][cat] >= 0 ? p[key][cat] : 0)).join(', ')).join('\n');
@@ -209,7 +224,7 @@ function countsReport(p) {
 function register(ctx) {
   ctxRef = ctx;
   // Each handler also refuses private profiles when called directly by fixture checks.
-  const handle = (ch, fn) => ctx.handle(ch, (p, meta = {}) => meta.profile?.incognito ? { ok: false, error: 'incognito' } : fn(p, meta), 'shell');
+  const handle = (ch, fn) => ctx.handle(ch, (p, meta = {}) => meta.profile?.incognito ? { ok: false, error: 'incognito' } : copies.run(() => fn(p, meta)).catch(e => { if (e.code === 'cancelled') return { ok: false, error: 'cancelled' }; throw e; }), 'shell');
   handle('import:detect', (_, { profile }) => ({ ok: true, browsers: detect(), files: [...pendingOf(profile).values()].filter(e => !e.imported).map(publicFile), profiles: profiles.list().map(P => profiles.view(P, profile)), current: profile.id }));
   handle('import:preview', async ({ browserId, sourceProfile, profile: bp, fileId, includeCardLast4 }, { profile }) => {
     if (fileId != null) { const entry = pendingOf(profile).get(fileId); return entry ? { ok: true, source: { name: entry.name }, ...filePreview(entry) } : { ok: false, error: 'not-found' }; }
@@ -247,7 +262,7 @@ function register(ctx) {
     return { ok: true };
   });
 }
-module.exports = { register, _setOverrides, countsReport };
+module.exports = { register, _setOverrides, countsReport, startup: copies.startup, shutdown: copies.shutdown };
 
 // The fixture integration self-check is in test/wave3-import.js (npm run check).
 if (require.main === module) console.log('import orchestrator loaded; fixture checks: test/wave3-import.js');

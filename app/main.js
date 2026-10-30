@@ -1136,6 +1136,7 @@ app.whenReady().then(async () => {
   require('./http').install(); // main-process fetch goes through Chromium's network stack (55): proxies, VPNs, hardened runtime
   if ((SMOKE || SHOT) && app.dock) { try { app.dock.hide(); } catch {} } // test runs never show a Dock icon or take focus
   if (!SOLE) return;
+  importers.startup();
   if (SMOKE && process.argv.includes('--net-probe')) { // diagnose a packaged build's main-process networking: no key is sent
     const r = await fetch('https://api.anthropic.com/v1/models').then(x => ({ ok: true, status: x.status }), e => ({ ok: false, error: String(e && e.message), cause: String(e && e.cause && (e.cause.code || e.cause.message)) }));
     process.stdout.write(JSON.stringify(r) + '\n'); return app.exit(0);
@@ -1284,7 +1285,13 @@ app.on('web-contents-created', (_e, wc) => {
   });
 });
 
-app.on('before-quit', () => { quitting = true; }); // 27.3: each profile's windows are saved once, all of them, as they close
+let importsStopped = false;
+app.on('before-quit', e => {
+  quitting = true;
+  if (importsStopped) return;
+  e.preventDefault();
+  importers.shutdown().then(() => { importsStopped = true; app.quit(); }, () => { process.stderr.write('Import cleanup failed\n'); });
+}); // 27.3: each profile's windows are saved once, all of them, as they close
 app.on('window-all-closed', () => app.quit());
 // 68: Dot launched as a site app has no browser window yet; the Dock icon opens one
 app.on('activate', () => { if (started && !allW.size && profiles.lastUsed()) profiles.open(profiles.lastUsed().id).catch(() => {}); });
