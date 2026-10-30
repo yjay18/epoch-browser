@@ -107,6 +107,11 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-wave2-'));
     assert.equal(handlers['tasks:end'].fn({ id: process.pid }, { profile: A, W: { tabs: { list: () => ({ tabs: [] }) } } }).error, 'bad-input');
     await require('./wave2-ui')();
     for (const inst of [sa, sb, reload]) inst.dispose();
+    { const big = reading.fit({ url: 'https://x.test/', title: 't'.repeat(900), text: '日本語\n'.repeat(90000) }); reading.clean(big); assert.ok(big.text.length > 40000 && big.title.length === 500, 'long articles are shortened to the cap, not refused'); }
+    // shortcuts follow the typed letter (the menu's rule), and Shift+symbol combos the menu can never fire are refused
+    assert.equal(shortcuts.fromEvent({ key: 'z', code: 'KeyW', metaKey: true }, 'darwin'), 'CmdOrCtrl+Z', 'AZERTY: the Z key is Z');
+    assert.equal(shortcuts.fromEvent({ key: 'å', code: 'KeyA', metaKey: true, altKey: true }, 'darwin'), 'CmdOrCtrl+Alt+A');
+    for (const v of ['CmdOrCtrl+Shift+/', 'CmdOrCtrl+Shift+1']) assert.throws(() => shortcuts.normalize(v), /another key/);
     console.log('Wave 2 self-check ok · keywords, shortcut conflicts, isolated stores, caps, capture guards and process ownership');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

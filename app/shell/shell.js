@@ -923,7 +923,7 @@ const commandHandlers = {
   '/run': name => window.dotRoutines.run(name),
   '/reader': () => window.dotReading.reader(),
   '/translate': text => window.dotReading.translate(text),
-  '/send to phone': () => window.dotWave2.sendPhone(),
+  '/send to phone': () => window.dotApps.sendPhone(),
   '/sidebar': opener(() => dot.sidebar.toggle()),
   '/bookmarks': showBookmarks,
   '/import': opener(() => dot.import.open()),
@@ -2097,7 +2097,7 @@ function onEscape() {
   if (!suggest.hidden) return closeSuggest();
   if (!tabSearch.hidden) return closeTabSearch();
   if (!profileMenu.hidden) return closeProfileMenu();
-  if (!$('#phonePopover').hidden) return window.dotWave2.closePhone();
+  if (!$('#phonePopover').hidden) return window.dotApps.closePhone();
   if (!$('#panelEditor').hidden) return window.dotPhaseA.closePanelEditor();
   if (!$('#quickSettings').hidden) return window.dotPhaseA.closeQuick();
   if (!shieldMenu.hidden) return closeShield();
@@ -2121,7 +2121,7 @@ document.addEventListener('mousedown', e => {
   if (!e.target.closest('.bar')) { closeMenu(); closeSuggest(); closeList(); closePanel(); closeStartPanel(); }
   if (!e.target.closest('.prof')) closeProfileMenu();
   if (!e.target.closest('#shieldMenu, #blocked')) closeShield();
-  if (!e.target.closest('#phonePopover') && !e.target.closest('#siteSendPhone')) window.dotWave2?.closePhone();
+  if (!e.target.closest('#phonePopover') && !e.target.closest('#siteSendPhone')) window.dotApps?.closePhone();
   if (!e.target.closest('#panelEditor')) window.dotPhaseA?.closePanelEditor();
   if (!e.target.closest('#quickSettings')) window.dotPhaseA?.closeQuick();
   if (!e.target.closest('.tkwrap')) closeTakeOverMenu();

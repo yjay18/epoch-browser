@@ -14,6 +14,8 @@
     const k = key?.length === 1 ? key.toUpperCase() : key;
     if (!k || !/^(?:[A-Z0-9/=[\]\\;,.\-`']|Plus|F(?:[1-9]|1[0-9]|2[0-4])|Left|Right|Up|Down|Home|End|PageUp|PageDown|Backspace|Delete|Space|Tab)$/.test(k)
       || (!mods.has('CmdOrCtrl') && !mods.has('Ctrl') && !mods.has('Alt') && !/^F\d+$/.test(k))) throw new Error('Include Command, Control or Option');
+    // macOS menus match the shifted character (⇧/ is ?), so Shift with a digit or symbol would never fire from the menu
+    if (mods.has('Shift') && /^[0-9/[\]\\;,.\-`']$/.test(k)) throw new Error('Choose another key');
     return ['CmdOrCtrl', 'Ctrl', 'Alt', 'Shift'].filter(m => mods.has(m)).concat(k).join('+');
   }
   const effective = (id, saved = {}) => saved[id] || rows.find(r => r.id === id)?.default || '';
@@ -38,8 +40,10 @@
     return out;
   }
   function fromEvent(e, platform) {
+    // the typed letter or digit, as the menu sees it (AZERTY, Dvorak); the physical key only for symbols and Option
+    const typed = !e.altKey && /^[a-z0-9]$/i.test(e.key || '') ? e.key.toUpperCase() : null;
     const codeKey = { Slash: '/', Equal: '=', Minus: '-', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Backquote: '`', Comma: ',', Period: '.', Space: 'Space' }[e.code];
-    const key = codeKey || (/^Key[A-Z]$/.test(e.code || '') ? e.code.slice(3) : /^Digit[0-9]$/.test(e.code || '') ? e.code.slice(5) :
+    const key = typed || codeKey || (/^Key[A-Z]$/.test(e.code || '') ? e.code.slice(3) : /^Digit[0-9]$/.test(e.code || '') ? e.code.slice(5) :
       ({ ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', ' ': 'Space' }[e.key] || (e.key === '+' ? 'Plus' : e.key?.length === 1 ? e.key.toUpperCase() : e.key)));
     const mods = [e.metaKey ? 'CmdOrCtrl' : null, e.ctrlKey ? (platform === 'darwin' ? 'Ctrl' : 'CmdOrCtrl') : null, e.altKey ? 'Alt' : null, e.shiftKey ? 'Shift' : null].filter(Boolean);
     return normalize(mods.concat(key).join('+'));

@@ -54,8 +54,11 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, PB, mainExports, in
     check('W2 media controls reject a different tab', !(await invoke('media:action', Wr.shellView.webContents, { tabId: id, op: 'toggle' })).ok);
     r = await invoke('media:action', Wr.shellView.webContents, { tabId: mid, op: 'toggle' }); check('W2 mini-player pauses its own media only', r.ok && !!await until(() => mw.executeJavaScript('media.paused')));
     await invoke('media:action', Wr.shellView.webContents, { tabId: mid, op: 'toggle' }); check('W2 mini-player resumes its own media', !!await until(() => mw.executeJavaScript('!media.paused')));
-    r = await invoke('media:action', Wr.shellView.webContents, { tabId: mid, op: 'next' });
-    check('W2 unsupported isolated-world track controls are refused without a focus/global-key fallback', !r.ok && r.error === 'refused' && await mw.executeJavaScript('nextCount === 0 && previousCount === 0'));
+    check('W2 the player offers next/previous when the page has Media Session handlers', !!await until(async () => { const p = await media.state(Wr); return p && p.next === true && p.previous === true; }));
+    r = await invoke('media:action', Wr.shellView.webContents, { tabId: mid, op: 'next' }); const r2 = await invoke('media:action', Wr.shellView.webContents, { tabId: mid, op: 'previous' });
+    check('W2 next/previous run the page\'s own handlers once each', r.ok && r2.ok && await mw.executeJavaScript('nextCount === 1 && previousCount === 1'));
+    const spoof = await mw.executeJavaScript(`navigator.mediaSession.setActionHandler('nexttrack', null); true`).then(async () => (await media.state(Wr))?.next);
+    check('W2 a removed handler hides the control and refuses the action', spoof === false && !(await invoke('media:action', Wr.shellView.webContents, { tabId: mid, op: 'next' })).ok && await mw.executeJavaScript('nextCount === 1'));
     await invoke('media:action', Wr.shellView.webContents, { tabId: mid, op: 'go' }); check('W2 Go to tab activates the playing tab', tabs.activeId() === mid); tabs.activate(id);
     store.set('sidebar', { enabled: true, panels: [{ id: 'wave2mail', name: 'Mail', url: base + '/panel', icon: { kind: 'glyph', value: 'mail' } }] }); sidebar.open(Wr, 'wave2mail');
     const panel = Wr.panels.get('wave2mail').webContents; await until(() => !panel.isLoading() && panel.getURL()); await panel.executeJavaScript(`document.title='(3) Mail'; true`);

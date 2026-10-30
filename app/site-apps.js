@@ -35,7 +35,7 @@ function writeLauncher(P, a, png) {
     fs.mkdirSync(path.join(tmp, 'Contents', 'MacOS'), { recursive: true }); fs.mkdirSync(path.join(tmp, 'Contents', 'Resources'));
     fs.writeFileSync(path.join(tmp, 'Contents', 'Info.plist'), plist().build({ CFBundleName: a.name, CFBundleDisplayName: a.name, CFBundleIdentifier: `com.yuuv.dotbrowser.site.${P.id}.${a.id}`, CFBundleVersion: '1', CFBundlePackageType: 'APPL', CFBundleExecutable: 'launch', CFBundleIconFile: 'icon.png' }), { mode: 0o600 });
     fs.writeFileSync(path.join(tmp, 'Contents', 'Resources', 'icon.png'), png, { mode: 0o600 });
-    fs.writeFileSync(path.join(tmp, 'Contents', 'MacOS', 'launch'), `#!/bin/sh\nexec /usr/bin/open -n -a Dot --args --site-app=${a.id} --profile=${P.id}\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(tmp, 'Contents', 'MacOS', 'launch'), `#!/bin/sh\nexec /usr/bin/open -n -b com.yuuv.dotbrowser --args --site-app=${a.id} --profile=${P.id}\n`, { mode: 0o755 });
     fs.renameSync(tmp, dest);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   return dest;
@@ -44,7 +44,7 @@ function ownedBundle(P, a) {
   const dest = bundlePath(P, a);
   if (!fs.existsSync(dest)) return null;
   if (fs.lstatSync(dest).isSymbolicLink()) throw new Error('Invalid app launcher');
-  const info = plist().parse(fs.readFileSync(path.join(dest, 'Contents', 'Info.plist'), 'utf8'));
+  let info; try { info = plist().parse(fs.readFileSync(path.join(dest, 'Contents', 'Info.plist'), 'utf8')); } catch { return null; } // damaged: leave it, never block uninstall
   if (info.CFBundleIdentifier !== `com.yuuv.dotbrowser.site.${P.id}.${a.id}`) throw new Error('This launcher belongs to another app');
   return dest;
 }
@@ -90,8 +90,11 @@ function open(P, id) {
   live.set(key, record); profiles.tag(wc, P); profiles.tag(bar, P); require('./looks').attach(bar, P, 'shell');
   require('./safe-browsing').watch(P, wc); const off = require('./blocker').watch(P, null, wc);
   const normal = url => { if (!webUrl(url)) return; ctx.openBrowser(P).tabs.create({ url }); };
-  const guard = (e, url) => { const u = e.url || url; if (!webUrl(u) || new URL(u).origin !== new URL(a.url).origin) { e.preventDefault(); normal(u); } };
-  wc.on('will-navigate', guard); wc.on('will-redirect', guard); wc.setWindowOpenHandler(({ url }) => { if (webUrl(url) && new URL(url).origin === new URL(a.url).origin) wc.loadURL(url).catch(() => {}); else normal(url); return { action: 'deny' }; });
+  // Same registrable site stays in the app (app.example.com <-> example.com, www). Server redirects are not checked, so
+  // sign-in round trips through another site land back in the app's own partition.
+  const { siteOf } = require('./agent'), home = siteOf(a.url), inApp = u => !!webUrl(u) && siteOf(u) === home;
+  const guard = (e, url) => { const u = e.url || url; if (e.isMainFrame !== false && !inApp(u)) { e.preventDefault(); normal(u); } };
+  wc.on('will-navigate', guard); wc.setWindowOpenHandler(({ url }) => { if (inApp(url)) wc.loadURL(url).catch(() => {}); else normal(url); return { action: 'deny' }; });
   bar.on('will-navigate', e => e.preventDefault()); bar.on('will-redirect', e => e.preventDefault()); bar.setWindowOpenHandler(() => ({ action: 'deny' }));
   const update = () => { if (!bar.isDestroyed()) bar.send('site-app:state', { host: new URL(a.url).host, back: wc.navigationHistory.canGoBack(), name: record.app.name }); };
   bar.on('did-finish-load', update); wc.on('did-navigate', update); wc.on('did-navigate-in-page', update);
@@ -114,7 +117,7 @@ async function manage(W, p) {
     try { validate(next); } catch { return BAD; }
     if (a.name === p.name) return { ok: true };
     const old = ownedBundle(P, a), renamed = bundlePath(P, next.find(x => x.id === a.id));
-    if (!old || fs.existsSync(renamed)) return BAD;
+    if (!old || (fs.existsSync(renamed) && renamed.toLowerCase() !== old.toLowerCase())) return BAD; // case-only renames: same file on APFS
     const infoFile = path.join(old, 'Contents', 'Info.plist'), original = fs.readFileSync(infoFile, 'utf8'), info = plist().parse(original);
     info.CFBundleName = info.CFBundleDisplayName = p.name;
     fs.writeFileSync(infoFile, plist().build(info));

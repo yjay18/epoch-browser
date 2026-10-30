@@ -20,7 +20,7 @@ function inventory(P, { windows, managers, contents, ghosts, extensions }) {
     end: () => require('./ghost').close(g.id, 'Ended in task manager', P) }); }
   for (const [ses, state] of extensions) {
     if (state.P !== P) continue;
-    const endExtension = id => { if (!ses.extensions.getExtension(id)) return false; ses.extensions.removeExtension(id); state.loaded.delete(id); return true; };
+    const endExtension = id => { if (!ses.extensions.getExtension(id)) return false; state.waiting?.delete(id); state.loaded.delete(id); try { ses.extensions.removeExtension(id); } catch {} return true; }; // as extensions.js unloadFrom
     for (const wc of contents) {
       if (wc.isDestroyed() || wc.session !== ses) continue;
       const id = /^chrome-extension:\/\/([a-p]{32})\//.exec(wc.getURL())?.[1], ext = id && ses.extensions.getExtension(id);

@@ -21,19 +21,16 @@ async function openLink(m, value, { activate = true, space = m.currentSpace() } 
   if (!url) return BAD;
   const rule = matching(m, url);
   let target = m;
-  if (rule?.profile && rule.profile !== m.profile.id) {
-    const P = profiles.get(rule.profile);
-    if (!P) return { ok: false, error: 'not-found', message: 'Profile unavailable' };
+  // a rule whose profile or space is gone falls back to this profile / the current space: a link is never dropped
+  const P = rule?.profile && rule.profile !== m.profile.id ? profiles.get(rule.profile) : null;
+  if (P) {
     const result = await profiles.open(P.id);
     if (!result.ok) return result;
     target = tabs.of(P);
     if (!target) return { ok: false, error: 'no-window' };
     space = target.currentSpace();
   }
-  if (rule?.space) {
-    if (!target.spaces.has(rule.space)) return { ok: false, error: 'not-found', message: 'Space unavailable' };
-    space = rule.space;
-  }
+  if (rule?.space && target.spaces.has(rule.space)) space = rule.space;
   if (rule?.target === 'peek') return peekLink(target, url, space);
   return { ok: true, id: target.create({ url, space, activate }) };
 }
@@ -114,8 +111,9 @@ function peekLink(m, value, space = m.currentSpace()) {
   if (!url || !W || !m.spaces.has(space)) return BAD;
   close(W, false);
   const s = state(W), source = m.resourceTabs().find(t => t.id === m.activeId() && t.space === space && !t.internal);
-  const view = new (require('electron').WebContentsView)({ webPreferences: { ...W.viewPrefs,
-    session: source ? source.wc.session : m.spaces.sessionFor(space), sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  // the tab's own webPreferences: "Open as tab" adopts this view as it is
+  const view = new (require('electron').WebContentsView)({ webPreferences: { ...W.viewPrefs, ...tabs.tabPrefs(W.profile),
+    session: source ? source.wc.session : m.spaces.sessionFor(space), sandbox: true, contextIsolation: true, nodeIntegration: false, disableHtmlFullscreenWindowResize: true } });
   view.setBorderRadius(14); view.setBackgroundColor('#ffffff'); profiles.tag(view.webContents, W.profile);
   const wc = view.webContents;
   const off = require('./blocker').watch(W.profile, null, wc); require('./safe-browsing').watch(W.profile, wc);
@@ -167,12 +165,12 @@ async function capture(W, id) {
 function hover(W, id, rect, sender) {
   const s = state(W), t = W.tabs.resourceTabs().find(t => t.id === id);
   if (W.profile.incognito || !t || s.peek || !rect || !['x', 'y', 'width', 'height'].every(k => Number.isFinite(rect[k]) && Math.abs(rect[k]) <= 20000) || rect.width < 0 || rect.height < 0) return BAD;
-  const view = sender === W.tabRail?.webContents ? W.tabRail : W.shellView, b = view.getBounds();
+  const rail = sender === W.tabRail?.webContents, view = rail ? W.tabRail : W.shellView, b = view.getBounds();
   clearTimeout(s.hoverTimer); const token = ++s.hover;
   s.hoverTimer = setTimeout(() => {
     if (token !== s.hover || !W.tabs.has(id) || W.win.isDestroyed() || s.peek) return;
     show(W, 'hover', { id, title: t.title, domain: rules.webUrl(t.url) ? new URL(t.url).hostname : t.url,
-      image: s.cache.get(id) || null, rect: { ...rect, x: b.x + rect.x, y: b.y + rect.y } });
+      image: s.cache.get(id) || null, rect: rail ? { x: b.x + b.width + 8, y: b.y + rect.y - rect.height - 8, width: 0, height: rect.height } : { ...rect, x: b.x + rect.x, y: b.y + rect.y } });
   }, 500);
   return { ok: true };
 }
@@ -220,7 +218,8 @@ function finishSwipe(W, gesture) {
 function popup(W, id, url, disposition) {
   const m = W.tabs, space = m.spaceOf(id), shift = state(W).gestures.get(m.wcOf(id));
   if (shift?.() && disposition === 'new-window') { peekLink(m, url, space); return true; }
-  if (matching(m, url)) { openLink(m, url, { space, activate: disposition !== 'background-tab' }).catch(() => {}); return true; }
+  // rules route links a page opens in a new tab; a scripted pop-up (OAuth, payments) keeps its opener
+  if (disposition !== 'new-window' && matching(m, url)) { openLink(m, url, { space, activate: disposition !== 'background-tab' }).catch(() => {}); return true; }
   return false;
 }
 function watch(W, id, wc) {
@@ -246,7 +245,8 @@ function watch(W, id, wc) {
     if (['mouseUp', 'mouseWheel', 'gestureScrollUpdate', 'gestureScrollEnd'].includes(i.type) && !timer) timer = setTimeout(drain, 20);
   };
   state(W).gestures.set(wc, () => shiftDown);
-  wc.on('before-input-event', keys); wc.on('input-event', input); wc.on('dom-ready', inject);
+  const blur = () => { shiftDown = false; }; // a Shift released elsewhere never leaves Peek armed
+  wc.on('blur', blur); wc.on('before-input-event', keys); wc.on('input-event', input); wc.on('dom-ready', inject);
   inject();
   const navigated = (_e, _url, inPlace, main) => {
     if ((_e?.isMainFrame ?? main) === false || (_e?.isSameDocument ?? inPlace)) return;
@@ -258,7 +258,7 @@ function watch(W, id, wc) {
   const gone = () => { const s = state(W); s.cache.delete(id); s.generation.delete(id); clearTimeout(timer); };
   wc.once('destroyed', gone);
   return { dispose: () => {
-    disposed = true; wc.removeListener('before-input-event', keys); wc.removeListener('input-event', input); wc.removeListener('dom-ready', inject);
+    disposed = true; wc.removeListener('blur', blur); wc.removeListener('before-input-event', keys); wc.removeListener('input-event', input); wc.removeListener('dom-ready', inject);
     wc.removeListener('did-start-navigation', navigated); wc.removeListener('did-stop-loading', loaded); wc.removeListener('destroyed', gone); gone();
   } };
 }

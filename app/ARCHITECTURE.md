@@ -7037,7 +7037,9 @@ hosts and subdomains, on a label boundary, first match wins. Optional profile ID
 Test form evaluates locally, without navigating, fetching or unlocking a profile. It uses existing settings IPC.
 
 `navigation.openLink` is the shared page-new-tab/context-menu/external router. Unmatched page pop-ups keep their
-existing opener-preserving path and user-activation limit. Matched ones are denied there and routed explicitly.
+existing opener-preserving path and user-activation limit. Matched ones are denied there and routed explicitly. Rules
+apply to new-tab dispositions only: a scripted `window.open` pop-up (OAuth, payments) keeps its opener. A rule whose
+profile or space no longer exists falls back to this profile and the current space, so a link is never dropped.
 `open-url` queues bounded HTTP(S) links before startup; second-instance argv and initial argv use the same router.
 The package declares HTTP/HTTPS handler schemes; it does not change macOS's default browser automatically.
 Rules belong to the originating profile. Another target profile opens through `profiles.open`, with the existing
@@ -7169,7 +7171,7 @@ not reported as fresh native UI or PNG proof. No commit is made by this pass.
   `site-app:action`. First launch and second-instance both accept `--site-app=<id>` with the profile flag; a locked
   profile must unlock before opening it. The profile stays unlocked while one of its site windows remains open.
 - Launchers are tiny bundles in `~/Applications/Dot Apps`, with plist-generated metadata, the selected PNG and an
-  executable that calls `/usr/bin/open -n -a Dot --args --site-app=<id> --profile=<id>` (the new process delivers flags through the single-instance lock). Other profiles append their ID to
+  executable that calls `/usr/bin/open -n -b com.yuuv.dotbrowser --args --site-app=<id> --profile=<id>` (the new process delivers flags through the single-instance lock). Other profiles append their ID to
   bundle names to avoid collisions. `ctx.siteAppsDir` injects the base directory; test mode defaults to
   `<temporary userData>/Applications/Dot Apps` and never executes a launcher. The already-installed plist module and
   its existing dependencies are copied into packaged resources explicitly, because electron-builder otherwise prunes
@@ -7190,9 +7192,12 @@ not reported as fresh native UI or PNG proof. No commit is made by this pass.
   source appears at the sidebar bottom, or as a bar chip when the sidebar is hidden, with title, favicon, Play/Pause
   and Go to tab/panel. Controls recheck the source identity. Media-element reads and controls run only in isolated
   world 1014; media state is sent only to the trusted owner UI and is never stored or sent to an agent. Disposed
-  windows discard pending media updates. Media Session action invocation/support detection requires the owner's
-  resolution of the isolated-world constraint; track actions are explicitly refused and their buttons stay hidden until that exception is approved. No native/global
-  media keys or focus changes are used as a substitute.
+  windows discard pending media updates. Next/previous (and play/pause on pages without media elements) use the
+  owner-approved main-world hook: the page preload (`preload-page.js` `mediaActions`) wraps
+  `MediaSession.setActionHandler` before page scripts and remembers only the page's own nexttrack/previoustrack/play/pause
+  handlers. Main sends `dot:media` (`has:<action>` or `run:<action>`) to the top frame and accepts one `dot:media-done`
+  boolean from that exact frame, or false after a second; no metadata, state or handler result leaves the page. The
+  buttons show only while the page has those handlers. No native/global media keys or focus changes are used.
 - **C10 unread counts.** Panel title updates parse only a bounded leading `(n)` count; favicon updates trigger a
   re-read of the title, never favicon pixel inspection or page-body reads. Counts are capped at 999 and display as
   `99+` above 99. A small orange badge includes an accessible unread label. Each panel's Settings › Sidebar switch

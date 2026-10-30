@@ -27,7 +27,9 @@ else if (location.protocol !== 'chrome-extension:') {
     // installs and removals anywhere in Dot, told by main (it checks this page again first): onInstalled / onUninstalled
     if (ok) listen = cb => { ipcRenderer.on('dot:store-event', (_e, d) => { try { cb(d); } catch {} }); };
   }
-  contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost, privateWindow: process.argv.includes('--dot-private'), chromeFull: arg('dot-chrome-full'), scriptlets: sl || null, store, listen, noStore: storeOrigin && !store }] });
+  // 68: the owner's mini-player asks the top frame to run one Media Session action; only true/false goes back
+  const media = window === window.top && !ghost ? cb => { ipcRenderer.on('dot:media', (_e, n, op) => { let ok = false; try { ok = cb(String(op)) === true; } catch {} ipcRenderer.send('dot:media-done', n, ok); }); } : null;
+  contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost, privateWindow: process.argv.includes('--dot-private'), chromeFull: arg('dot-chrome-full'), scriptlets: sl || null, store, listen, noStore: storeOrigin && !store, media }] });
 }
 
 /** Main world, once per frame. Overrides go through `kit` so they look native and never call what the page can patch. */
@@ -54,6 +56,7 @@ function inPage(opts) {
   passkeys(kit);
   chromeBrands(kit, opts);
   if (opts.ghost) noDrm(kit);
+  if (typeof opts.media === 'function') mediaActions(kit, opts.media);
   if (opts.scriptlets) scriptlets(kit, opts.scriptlets);
   if (typeof opts.store === 'function') webStore(kit, opts.store, opts.chromeFull, opts.listen);
   else if (opts.noStore) noStore(); // 34: Electron's own chrome.management on the store's origin (frames, ghosts, incognito) goes
@@ -165,6 +168,26 @@ function inPage(opts) {
 
   /** Electron gives the store's origin its own chrome.management (getAll, setEnabled, uninstall over the session's loaded
    *  extensions, no card): wherever the shim does not run on that origin, it is taken away. */
+  /** 68: remember the page's own next/previous/play/pause handlers so the owner's mini-player can run them. Only an
+   * action name comes in (has:/run:) and only true/false goes out; no metadata, state or handler result leaves. */
+  function mediaActions(kit, listen) {
+    const proto = typeof MediaSession === 'function' && MediaSession.prototype, set = proto && proto.setActionHandler;
+    if (typeof set !== 'function') return;
+    const ACTIONS = ['nexttrack', 'previoustrack', 'play', 'pause'], handlers = new Map();
+    const includes = Array.prototype.includes, mapGet = Map.prototype.get, mapSet = Map.prototype.set, mapDelete = Map.prototype.delete, slice = String.prototype.slice;
+    kit.method(proto, 'setActionHandler', { setActionHandler(action, handler) {
+      const r = kit.apply(set, this, arguments); // native validation first: a bad action throws exactly as before
+      if (kit.apply(includes, ACTIONS, [action])) kit.apply(typeof handler === 'function' ? mapSet : mapDelete, handlers, typeof handler === 'function' ? [action, handler] : [action]);
+      return r;
+    } }.setActionHandler);
+    listen(op => {
+      const kind = kit.apply(slice, op, [0, 4]), action = kit.apply(slice, op, [4]);
+      const fn = kit.apply(includes, ACTIONS, [action]) ? kit.apply(mapGet, handlers, [action]) : null;
+      if (typeof fn !== 'function' || (kind !== 'has:' && kind !== 'run:')) return false;
+      if (kind === 'run:') try { kit.apply(fn, null, [{ action }]); } catch {}
+      return true;
+    });
+  }
   function noStore() { deny(pinGlobals()); }
   function deny(o) {
     if (o && typeof o === 'object') for (const k of ['management', 'webstorePrivate']) try { defineProperty(o, k, { value: undefined, writable: false, enumerable: false, configurable: false }); } catch (e) {}

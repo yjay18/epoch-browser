@@ -128,10 +128,11 @@ if (SMOKE || SHOT) {
 // One Dot per userData (17.3.3): a second launch hands its --profile to the running app, which opens or focuses it.
 // Test modes skip the lock: e2e's relaunch child reuses the folder of a harness that is still running.
 const pendingLinks = [];
+let started = false; // startup has opened its first window or site app: links go straight to the router
 app.on('open-url', (e, url) => {
   e.preventDefault();
   if (!require('./pages/link-rules').webUrl(url)) return;
-  if (first) navigation.external(profiles.lastUsed(), url).catch(() => {});
+  if (started) navigation.external(profiles.lastUsed(), url).catch(() => {});
   else if (pendingLinks.length < 32) pendingLinks.push(url);
 });
 const SOLE = SMOKE || SHOT || app.requestSingleInstanceLock();
@@ -163,10 +164,12 @@ let quitting = false;      // before-quit: each profile's windows are saved once
 const quitSaved = new Set();
 /** The window the deprecated unscoped ctx calls use: the most recently focused profile's, else any open one. */
 const fallbackW = () => Wof(profiles.fallback()) || windows.values().next().value || null;
+const siteAppWindow = f => !!f && [...require('./site-apps').live.values()].some(r => r.win === f);
 /** Menu accelerators act on the focused window, else on the last-used profile's. */
 function focusedW() {
   const f = BaseWindow.getFocusedWindow();
   for (const W of allW) if (W.win === f) return W;
+  if (siteAppWindow(f)) return null; // 68: a focused site app never steers a hidden browser window
   return Wof(profiles.lastUsed()) || fallbackW();
 }
 const alive = W => !!W && !!W.win && !W.win.isDestroyed();
@@ -1017,7 +1020,7 @@ function buildMenu(target = focusedW()) {
         { label: 'New tab', ...binding('/new'), click: on(W => { W.tabs.create(); focusShell(W, 'command'); }) },
         { label: 'New incognito window', click: on(W => incognito.open(profiles.base(W.profile))) }, // pass D1: no shortcut
         { label: 'Reopen closed tab', ...binding('/reopen'), click: on((_W, P) => navExtras.reopen(P)) },
-        { label: 'Close tab', ...binding('/close'), click: onActive((W, id) => W.tabs.close(id)) },
+        { label: 'Close tab', ...binding('/close'), click: (...a) => { const f = BaseWindow.getFocusedWindow(); if (siteAppWindow(f)) f.close(); else onActive((W, id) => W.tabs.close(id))(...a); } },
         { label: 'Open location', ...binding('/location'), click: on(W => focusShell(W, 'address')) },
         { label: 'Bookmark this page', ...binding('/bookmark'), click: onActive((W, id) => bookmarks.of(W.profile).bookmarkActive(id)) },
         { label: 'Reload page', ...binding('/reload'), click: onActive((W, id) => sidebar.focused(W) ? sidebar.action(W, 'reload') : W.tabs.reload(id)) } // not role:'reload', which reloads the shell
@@ -1246,9 +1249,13 @@ app.whenReady().then(async () => {
   if (!SMOKE && !SHOT) await Promise.race([widevine, new Promise(r => setTimeout(r, WIDEVINE_WAIT_MS))]);
   require('./site-apps').clean(P);
   const siteId = require('./site-apps').fromArgv(process.argv);
-  if (siteId && !SMOKE && !SHOT) { const result = require('./site-apps').open(P, siteId); if (result.ok) return; }
-  first = openWindow(P);
-  for (const url of [...pendingLinks.splice(0), ...navigation.externalUrls(process.argv)]) await navigation.external(P, url);
+  const siteOnly = !!siteId && !SMOKE && !SHOT && require('./site-apps').open(P, siteId).ok;
+  if (!siteOnly) first = openWindow(P);
+  started = true;
+  // a link whose rule waits for Touch ID never holds up the rest of startup
+  const links = [...pendingLinks.splice(0), ...navigation.externalUrls(process.argv)];
+  (async () => { for (const url of links) await navigation.external(P, url); })().catch(() => {});
+  if (siteOnly) return;
   reportDamaged(first);
   reportMigration(first, mig);
   if (IMPORT_ARG !== null) importFromFlag(first, IMPORT_ARG).catch(() => {});
@@ -1279,6 +1286,8 @@ app.on('web-contents-created', (_e, wc) => {
 
 app.on('before-quit', () => { quitting = true; }); // 27.3: each profile's windows are saved once, all of them, as they close
 app.on('window-all-closed', () => app.quit());
+// 68: Dot launched as a site app has no browser window yet; the Dock icon opens one
+app.on('activate', () => { if (started && !allW.size && profiles.lastUsed()) profiles.open(profiles.lastUsed().id).catch(() => {}); });
 
 // for e2e and shot; nothing else imports main.js
 module.exports = { setTestNotification: value => { if (SMOKE || SHOT) notificationFixture = value; }, prompt: (req, o) => prompt(fallbackW(), req, o), promptIn: (P, req, o) => prompt(Wof(P), req, o), notified,

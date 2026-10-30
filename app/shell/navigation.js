@@ -4,10 +4,10 @@ const $ = id => document.getElementById(id);
 window.dot.on('navigation:update', data => {
   for (const mode of ['peek', 'hover', 'swipe']) $(mode).hidden = data.mode !== mode;
   if (data.mode === 'peek') {
-    const b = data.bounds, f = data.frame;
+    const b = data.bounds;
     if (!b) return;
+    // the backdrop fills this whole-window view, so a click on the bar or tabs closes Peek too
     Object.assign($('peekHeader').style, { left: b.x + 'px', top: b.y + 'px', width: b.width + 'px' });
-    if (f) Object.assign($('backdrop').style, { left: f.x + 'px', top: f.y + 'px', width: f.width + 'px', height: f.height + 'px' });
     $('peekUrl').textContent = data.url;
   } else if (data.mode === 'hover') {
     $('title').textContent = data.title; $('domain').textContent = data.domain;

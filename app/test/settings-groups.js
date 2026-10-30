@@ -6,7 +6,7 @@ const ids = [...html.matchAll(/<section id="s-([^"]+)"/g)].map(m => m[1]);
 const shell = fs.readFileSync(path.join(__dirname, '../shell/shell.js'), 'utf8');
 const withArgs = vm.runInNewContext(shell.match(/const WITH_ARGS = (.+);/)[1]);
 assert.equal(withArgs.exec('/settings ai')?.[2], 'ai');
-assert.equal(ids.length, 29);
+assert.equal(ids.length, 31);
 assert.equal((html.match(/class="section-toggle"/g) || []).length, ids.length);
 for (const id of ids) assert.ok(html.includes(`aria-controls="s-${id}-body"`) && html.includes(`id="s-${id}-body"`));
 function node() { return { textContent: '', attributes: {}, value: '', listeners: {}, children: [], after(n) { this.summary = n; }, setAttribute(k, v) { this.attributes[k] = v; }, addEventListener(k, fn) { this.listeners[k] = fn; }, append(n) { this.children.push(n); }, focus() { this.focused = true; } }; }

@@ -28,7 +28,7 @@ function create(c) {
   return { search, remove, has: id => entries.some(e => e.id === id),
     add(tab, at = Date.now()) {
       if (privateWindow) return null;
-      const entry = clean({ ...tab, id: crypto.randomBytes(8).toString('hex'), at });
+      const entry = clean({ ...tab, title: String(tab?.title || '').slice(0, 300), id: crypto.randomBytes(8).toString('hex'), at });
       if (!entry) return null;
       const old = entries; entries = [entry, ...entries].slice(0, MAX);
       try { save(); return { ...entry }; } catch (e) { entries = old; throw e; }

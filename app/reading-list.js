@@ -51,7 +51,14 @@ async function capture(P, p, manager) {
   if (P.incognito) return { ok: false, error: 'incognito' };
   const article = await require('./reading').snapshot(P, p, manager);
   if (!article) return { ok: false, error: 'bad-input', message: 'No article found' };
-  return of(P).add(article);
+  return of(P).add(fit(article));
+}
+/** A long article keeps its beginning instead of failing the per-item cap (escaped newlines and non-Latin text count more). */
+function fit(article) {
+  const title = String(article.title || '').slice(0, 500), size = text => Buffer.byteLength(JSON.stringify({ url: article.url, title, text }), 'utf8');
+  let text = String(article.text || '');
+  while (text && size(text) > ITEM_BYTES) text = text.slice(0, Math.floor(text.length * Math.min(0.98, ITEM_BYTES / size(text))));
+  return { ...article, title, text };
 }
 function register(ctx) {
   ctx.handle('reading-list:open', (_p, { W, profile: P }) => P.incognito ? { ok: false, error: 'incognito' } : { ok: true, id: W.tabs.openInternal('reading-list') });
@@ -64,4 +71,4 @@ function register(ctx) {
   ctx.handle('reading-list:update', ({ id, patch }, { profile: P }) => of(P).update(id, patch));
   ctx.handle('reading-list:remove', ({ id }, { profile: P }) => of(P).remove(id));
 }
-module.exports = { of, create, capture, clean, register, ITEM_BYTES, TOTAL_BYTES, MAX_ITEMS };
+module.exports = { of, create, capture, fit, clean, register, ITEM_BYTES, TOTAL_BYTES, MAX_ITEMS };
