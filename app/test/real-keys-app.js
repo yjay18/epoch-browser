@@ -655,7 +655,7 @@ const TASKS = {
     const w0 = e.wire.length, opened = await e.S('dot.writeAi.open()');
     check('Rewrite opens on the focused field', opened && opened.ok, opened);
     await e.S(`document.querySelector('#aiPresets [data-preset=grammar]').click(); true`);
-    await until(() => e.S(`!document.querySelector('#aiActions').hidden || /\S/.test(document.querySelector('#aiMessage').textContent)`), 90000);
+    await until(() => e.S(`!document.querySelector('#aiActions').hidden || (m => !!m && !m.endsWith('…'))(document.querySelector('#aiMessage').textContent.trim())`), 90000);
     const draft = await e.S(`document.querySelector('#aiDraft').textContent`), sent = wireSince(e, w0).map(c => JSON.stringify(c.body)).join('\n');
     check('the draft fixes the grammar and keeps the meaning', /\b(They're|They are)\b/.test(draft) && /tomorrow/.test(draft) && /\b(have|had) already (booked|bought)\b/i.test(draft) && /ferry/i.test(draft), draft);
     check('the draft is only the rewritten text (no preamble or quotes)', !/^(here|sure|certainly|corrected)/i.test(draft.trim()) && !/^["'`]/.test(draft.trim()) && draft.length < NOTE_TEXT.length * 2, draft);
@@ -674,7 +674,7 @@ const TASKS = {
     for (const route of Object.keys(SPACE)) await e.openTab(route);
     const w0 = e.wire.length;
     await e.S(`run('/ask space When does the first ferry leave, and how much is a lighthouse tour?'); true`);
-    await until(() => e.S(`/\S/.test(document.querySelector('#aiDraft').textContent) && !document.querySelector('#aiDraft').hidden && document.querySelector('#aiList').children.length > 0 || /\S/.test(document.querySelector('#aiMessage').textContent)`), 120000);
+    await until(() => e.S(`!!document.querySelector('#aiDraft').textContent.trim() && !document.querySelector('#aiDraft').hidden && document.querySelector('#aiList').children.length > 0 || (m => !!m && !m.endsWith('…'))(document.querySelector('#aiMessage').textContent.trim())`), 120000);
     await sleep(800);
     const r = await e.S(`({ answer: document.querySelector('#aiDraft').textContent, sources: [...document.querySelectorAll('#aiList .ai-source')].map(n => n.textContent), message: document.querySelector('#aiMessage').textContent })`);
     const sent = wireSince(e, w0).map(c => JSON.stringify(c.body)).join('\n');
@@ -692,7 +692,7 @@ const TASKS = {
     const { check, checks, all } = checker();
     const id = await e.openTab('/video'), wc = e.T.wcOf(id);
     await e.S(`run('/summarise video'); true`);
-    await until(() => e.S(`document.querySelectorAll('#aiList .ai-point').length > 1 || /\S/.test(document.querySelector('#aiMessage').textContent)`), 120000);
+    await until(() => e.S(`document.querySelectorAll('#aiList .ai-point').length > 1 || (m => !!m && !m.endsWith('…'))(document.querySelector('#aiMessage').textContent.trim())`), 120000);
     await sleep(800);
     const points = await e.S(`[...document.querySelectorAll('#aiList .ai-point')].map(n => ({ t: n.querySelector('.n')?.textContent, text: n.textContent }))`);
     const message = await e.S(`document.querySelector('#aiMessage').textContent`);

@@ -4,6 +4,8 @@ module.exports = async ({ S, check, until, tabs, W, loaded, P0, PB, mainExports,
   const fx = require('../importers/fixture').fixture(), importer = require('../importers');
   const target = PB || P0, ses = require('../spaces').of(target).sessionFor(require('../tabs').of(target)?.currentSpace() || require('../spaces').of(target).defaultId());
   const before = tabs.activeId(); let ip, inc, tempRoot;
+  const targetSettings = require('../settings-store').of(target), keywords = targetSettings.get('siteKeywords');
+  await require('../vault').of(target).ready; const vaultBefore = new Set(require('../vault').of(target).listFor('').map(l => l.id));
   try {
     importer._setOverrides({ appSupport: fx.appSupport, safariDir: fx.safariDir, secretProvider: () => fx.secret });
     ip = tabs.openImport(); await loaded(ip);
@@ -115,6 +117,8 @@ module.exports = async ({ S, check, until, tabs, W, loaded, P0, PB, mainExports,
     for (const c of await ses.cookies.get({ domain: 'shop.test' })) if (c.value === fx.cookieValue) await ses.cookies.remove('https://shop.test' + c.path, c.name);
     importer._setOverrides({}); fx.cleanup();
     try { importer.startup(); } catch {} // back to the system temp root, accepting imports again
+    targetSettings.set('siteKeywords', keywords); // later suites own the target's keywords and logins
+    const v = require('../vault').of(target); for (const l of v.listFor('')) if (!vaultBefore.has(l.id)) await v.remove(l.id).catch(() => {});
     if (tempRoot) require('node:fs').rmSync(tempRoot, { recursive: true, force: true });
   }
 };

@@ -7423,6 +7423,13 @@ and cross-profile targets, category failures, progress, CSV ownership/Trash, cou
 3,000+ logins/50,000 history rows/11,000+ cookies. `test/wave3-ui.js` runs the production controls with a tiny DOM.
 `test/e2eWave3Import.js`, registered in e2e.js, checks actual cookies in the target Electron session, flags, isolation,
 second-run dedupe, the summary and sender/private refusal. `passWave3Import` adds **four scenes**: profiles, selected
-preview with masked card, summary and Safari. This worktree's expected PNG total is **191 = base 187 + this pass's 4**;
-parallel builders must add their own deltas. Electron/e2e/shots cannot run in this sandbox; their native proof remains
-for the host runner. No dependency, AI/MCP surface, source-browser mutation, release or commit is added by this pass.
+preview with masked card, summary and Safari. With §69 and §70 the total is **201 PNGs** (187 + 4 + 6 + 4).
+No dependency, AI/MCP surface or source-browser mutation is added by this pass.
+
+**Integration (Electron-verified).** `test/e2eWave3Import.js` also drives every category through the page into the
+chosen profile and imports it again (nothing added), proves the backup holds an owner save that was queued before the
+import (the shared store transaction), that the backup folder is 0700 with 0600 files, that a linked profile folder is
+neither listed nor importable and a linked extension manifest fails only its category, that source copies exist only
+while an import reads them, that startup removes a dead import's marked copy but no unmarked folder, and that shutdown
+cancels a running import and removes its copy. The preview lists only categories the source has (or that failed with a
+message). A failed import cleanup no longer blocks quitting (startup removes stale copies).
