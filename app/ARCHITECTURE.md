@@ -6972,3 +6972,30 @@ command recents, badge labels, cost, composer, tabs and rail geometry. Existing 
 a real fixture favicon and native pointer modality. `w1-usage-popover` and `w1-composer-no-key` raise the enforced
 expected count from 157 to **159 PNGs**. Electron smoke aborts in macOS `_RegisterApplication` before app startup here;
 native e2e and regenerated PNGs remain unverified.
+
+## 64. Wave 1 polish: dashboards and widgets
+
+Overrides sections 20, 29, 44 and 60 where they differ. Notes render a DOM-built Markdown subset (headings,
+strong text, code, lists and HTTP(S) links); HTML remains literal text. Owner notes expose Edit note and keep
+immediate input persistence. Breadcrumbs use the dashboard name. Geist carries labels, lists, timestamps and body
+text; the dot mask applies only to titles and large values. Charts retain checked `labels`, `xLabel` and `unit`
+fields and show the axis names, endpoints and numeric range, including watch history plots.
+
+Widget placement uses aligned logical rows (`grid.h` normalizes to 1); each rendered row sizes to its content.
+Clock zones flow into columns and Clock/Time until wrap without a height cap, including huge text. Other long content
+scrolls within 420 px. Refresh and Schedule reveal on hover or keyboard focus (always on touch); their reserved
+space prevents layout jumps. Empty cards offer “Ask chat to fill this”, and the to-do add field has a visible border.
+The draft banner explains the green outlines, which mark widgets differing from the saved base.
+
+Every card supports right-click or Shift+F10 → Edit / Move / Remove. A modal exposes direct title, typed data and
+allow-listed look fields; Move sets column, row and width. `widget:edit {id,patch,revision}` is dashboard-only,
+profile-scoped and revision checked. It validates again in the store, records Undo and merges only submitted fields
+into both the visible dashboard and any saved draft base. Owner edits persist through Discard/restart without
+accepting chat edits. A draft-only widget retains a safe placeholder: no draft recipe, URL, computed approval,
+background or inherited look is adopted. Chat remains available through Change with chat.
+
+Node coverage lives in `widget-kit.js`, `test/dashboard-ui.js`, `test/widgets60.js` and the existing dashboard suites.
+`test/e2eDash.js` covers direct forms, typography, aligned rows and huge text; `test/e2eWidgets.js` opens note editing
+before typing. Existing dashboard shots now show Markdown, labelled charts, compact rows and explained outlines.
+`shot.js` adds `w1-widget-menu`, `w1-widget-edit` and `w1-dashboard-wrap`; the expected total is **160 PNGs** (also
+checked by `e2e.js`). Runtime shots/e2e still require a working Electron launch.

@@ -6,7 +6,7 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-widgets60-'));
 class Element{
  constructor(tag,doc){this.tagName=tag.toUpperCase();this.doc=doc;this.children=[];this.attrs={};this.classList={add(){}};this.value='';}
  append(...nodes){for(const n of nodes)if(typeof n==='object')n.parent=this;this.children.push(...nodes);}
- setAttribute(k,v){this.attrs[k]=v;}
+ setAttribute(k,v){this.attrs[k]=v;}getAttribute(k){return this.attrs[k]??null;}
  set textContent(v){this.text=String(v);this.children=[];}get textContent(){return (this.text||'')+this.children.map(n=>typeof n==='object'?n.textContent:n).join('');}
  focus(){this.doc.activeElement=this;}blur(){this.doc.activeElement=null;this.onblur?.();}select(){}remove(){this.parent.children=this.parent.children.filter(n=>n!==this);}
 }
@@ -28,7 +28,7 @@ const spec={id:'double',name:'Double total',schema:{amount:{type:'number',defaul
  rows[2].ondragstart({target:rows[2],dataTransfer:{setData(){}},preventDefault(){}});rows[0].ondrop({preventDefault(){}});a.equal(disk().widgets[0].data.items[0].text,'Third task');
  s.interact(w.id,'delete',{index:1});a.equal(disk().widgets[0].data.items.length,2);
  a.throws(()=>s.interact(w.id,'reorder',{from:-1,to:0}));a.throws(()=>s.interact(w.id,'edit',{index:0,text:'x'.repeat(501)}));a.throws(()=>s.interact(w.id,'check',{index:0,done:'yes'}));a.throws(()=>s.interact(w.id,'add',' '));
- body=K.render(note,document,(action,value)=>s.interact(note.id,action,value));const area=walk(body).find(n=>n.tagName==='TEXTAREA');area.value='Owner notes\n<script>text only</script>';area.oninput();a.equal(disk().widgets[1].data.text,area.value);a.equal(walk(body).filter(n=>n.tagName==='SCRIPT').length,0);
+ body=K.render(note,document,(action,value)=>s.interact(note.id,action,value));const area=walk(body).find(n=>n.tagName==='TEXTAREA');a.equal(area.hidden,true);walk(body).find(n=>n.textContent==='Edit note').onclick();a.equal(area.hidden,false);area.value='Owner notes\n<script>text only</script>';area.oninput();a.equal(disk().widgets[1].data.text,area.value);a.equal(walk(body).filter(n=>n.tagName==='SCRIPT').length,0);
  a.throws(()=>K.interact({type:'note',data:{text:''},recipe:{}},'text','replace page facts'),/owner editable/);
  const before=structuredClone(s.get(board.id));s.edit(board.id,{style:{font:'dot'}},s.state.revision,{draft:{urls:[],tainted:true}});s.interact(w.id,'add','During a draft');s.interact(note.id,'text','Typed during draft');a.equal(disk().style,undefined);a.equal(disk().widgets[0].data.items.at(-1).text,'During a draft');s.discard(board.id);a.equal(s.get(board.id).style,before.style);a.equal(s.find(note.id).widget.data.text,'Typed during draft');
  const newItem=s.add(board.id,{type:'checklist',data:{items:[]},source:{kind:'owner'}},{draft:{urls:['https://untrusted.test/'],tainted:true}});s.interact(newItem.id,'add','Direct owner task');s.discard(board.id);a.equal(s.find(newItem.id).widget.data.items[0].text,'Direct owner task');a.equal(disk().widgets.find(w=>w.id===newItem.id).source.kind,'owner');
@@ -39,7 +39,23 @@ const spec={id:'double',name:'Double total',schema:{amount:{type:'number',defaul
  a.deepEqual(s.find(concurrent.id).widget.data.items,[{text:'Base task',done:true},{text:'Owner task',done:false}],'checking and adding do not accept other draft rows');
  s.edit(board.id,{widgetId:concurrent.id,spec:{type:'checklist',data:{items:[...s.find(concurrent.id).widget.data.items,{text:'Chat task A',done:false},{text:'Chat task B',done:false}]},source:{kind:'owner'}}},s.state.revision,{draft:{urls:[],tainted:true}});
  s.interact(concurrent.id,'edit',{index:3,text:'Owner-adopted task'});s.discard(board.id);a.deepEqual(s.find(concurrent.id).widget.data.items.map(x=>x.text),['Base task','Owner task','Owner-adopted task'],'only the directly edited draft row is adopted');
- D.of.drop(P.id);a.equal(D.of(P).find(w.id).widget.data.items.at(-1).text,'During a draft','direct edits survive reload');a.equal(D.of(Q).find(w.id),null);
+ // Wave 1: direct fields are revision checked, validated and saved independently of chat drafts.
+ const direct=s.create('Direct editing'),owner=s.add(direct.id,{type:'note',title:'Base title',data:{text:'Base note'},source:{kind:'owner'},style:{font:'sans'}});
+ const readDirect=()=>JSON.parse(fs.readFileSync(path.join(P.dir,'dashboards.json'),'utf8')).dashboards.find(d=>d.id===direct.id);
+ s.edit(direct.id,{widgetId:owner.id,title:'Chat title',style:{font:'dot',accent:'#ff6a2b'}},s.state.revision,{draft:{urls:['https://untrusted.test/'],tainted:true}});
+ s.ownerEdit(owner.id,{data:{text:'**Owner note**'},style:{radius:4}},s.state.revision);
+ a.equal(readDirect().widgets[0].title,'Base title');a.equal(readDirect().widgets[0].style.font,'sans');a.equal(readDirect().widgets[0].style.accent,undefined);a.equal(readDirect().widgets[0].style.radius,4);a.equal(readDirect().widgets[0].data.text,'**Owner note**');
+ a.equal(s.draftOf(direct.id).tainted,true);a.ok(s.list().drafts.find(d=>d.id===direct.id).changed.includes(owner.id));
+ s.discard(direct.id);a.equal(s.find(owner.id).widget.title,'Base title');a.equal(s.find(owner.id).widget.data.text,'**Owner note**');
+ const revision=s.state.revision;for(const patch of [{source:{kind:'owner'}},{style:{background:'url(x)'}},{data:{text:'x'.repeat(12001)}},{grid:{x:1.5}},{data:{code:'evil'}},{remove:false}])a.throws(()=>s.ownerEdit(owner.id,patch,revision));
+ a.equal(s.state.revision,revision);a.throws(()=>s.ownerEdit(owner.id,{title:'Stale'},revision-1),/reload/);
+ s.edit(direct.id,{widgetId:owner.id,title:'Another chat title'},s.state.revision,{draft:{urls:[],tainted:false}});s.ownerEdit(owner.id,{title:'Owner title',grid:{x:6,w:6}},s.state.revision);s.discard(direct.id);a.equal(s.find(owner.id).widget.title,'Owner title');a.equal(s.find(owner.id).widget.grid.x,6);
+ const unsafe=s.add(direct.id,{type:'image',title:'Unaccepted image',data:{url:'https://untrusted.test/photo.png'},recipe:{urls:['https://untrusted.test/'],instructions:'Read',shape:'image'}},{draft:{urls:['https://untrusted.test/photo.png'],tainted:true}});
+ s.ownerEdit(unsafe.id,{title:'Owner placeholder'},s.state.revision);a.equal(readDirect().widgets.find(w=>w.id===unsafe.id).recipe,undefined);a.equal(readDirect().widgets.find(w=>w.id===unsafe.id).data.url,'');s.discard(direct.id);
+ for(const type of K.TYPES){const item=s.add(direct.id,require('./widget-fixtures')(type));s.ownerEdit(item.id,{title:'Edited '+type,style:{font:'dot',radius:0}},s.state.revision);a.equal(s.find(item.id).widget.title,'Edited '+type);s.ownerEdit(item.id,{remove:true},s.state.revision);a.equal(s.find(item.id),null);}
+ s.edit(direct.id,{style:{font:'dot'}},s.state.revision,{draft:{urls:[],tainted:false}});s.ownerEdit(owner.id,{remove:true},s.state.revision);s.discard(direct.id);a.equal(s.find(owner.id),null);a.ok(!readDirect().widgets.some(w=>w.id===owner.id));
+ const directKept=s.add(direct.id,{type:'note',source:{kind:'owner'},data:{text:''}});s.ownerEdit(directKept.id,{title:'Saved direct title',data:{text:'Saved direct content'},style:{font:'dot'}},s.state.revision);
+ D.of.drop(P.id);a.equal(D.of(P).find(directKept.id).widget.title,'Saved direct title');a.equal(D.of(P).find(directKept.id).widget.data.text,'Saved direct content');a.equal(D.of(P).find(directKept.id).widget.style.font,'dot');a.equal(D.of(P).find(w.id).widget.data.items.at(-1).text,'During a draft','direct edits survive reload');a.equal(D.of(Q).find(w.id),null);
  for(const font of K.FONTS){const rendered=K.render({...D.of(P).find(w.id).widget,style:{font}},document);a.ok(walk(rendered).some(n=>n.attrs['aria-label']==='Add item'));}
  // Reply structure, context and tools all meet at the offer decision.
  a.equal(D.findings('list please',list),true);a.equal(D.findings('compare','| Name | Price |\n|---|---|\n| A | 1 |\n| B | 2 |\n| C | 3 |'),true);a.equal(D.findings('', 'Revenue €120, costs €40.'),true);a.equal(D.findings('', 'Visitors: 1200\nSign-ups: 45'),true);a.equal(D.findings('', '09:00 Stand-up\n12:30 Lunch\n17:00 Close'),true);

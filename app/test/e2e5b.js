@@ -36,7 +36,7 @@ module.exports=async h=>{
    skill.state.goal='Move the widget to the top and make it wider';await edit({widgetId:added.id,grid:{x:0,y:0,w:6,h:4}});
    skill.state.goal='Rename the dashboard';await edit({name:'Fixture renamed'});
    const moved=s.get(dbId).widgets,noOverlap=moved.every((w,i)=>moved.slice(i+1).every(o=>w.grid.x>=o.grid.x+o.grid.w||o.grid.x>=w.grid.x+w.grid.w||w.grid.y>=o.grid.y+o.grid.h||o.grid.y>=w.grid.y+w.grid.h));
-   check('5b chat skill moves, resizes and renames with several widgets',s.get(dbId).name==='Fixture renamed'&&s.find(added.id).widget.grid.w===6&&s.find(added.id).widget.grid.y===0&&neighbours.slice(0,2).every(w=>s.find(w.id).widget.grid.y>=4)&&moved.length===4&&noOverlap,detail());
+   check('5b chat skill moves, resizes and renames with several widgets',s.get(dbId).name==='Fixture renamed'&&s.find(added.id).widget.grid.w===6&&s.find(added.id).widget.grid.y===0&&neighbours.slice(0,2).every(w=>s.find(w.id).widget.grid.y>=1)&&moved.length===4&&noOverlap,detail());
    await until(()=>B(`document.querySelectorAll('.widget-card').length===4&&document.getElementById('dashName').textContent==='Fixture renamed'`));
    check('5b moved cards do not overlap on screen',await B(`(()=>{const cards=[...document.querySelectorAll('.widget-card')].map(n=>n.getBoundingClientRect());return cards.every((a,i)=>cards.slice(i+1).every(b=>a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top));})()`),detail());
    check('5b chat edits stay off disk until Accept',JSON.parse(fs.readFileSync(path.join(P0.dir,'dashboards.json'))).dashboards.find(d=>d.id===dbId).widgets.length===3,detail());
@@ -54,7 +54,7 @@ module.exports=async h=>{
    const oldDisk=s.state,oldWidget=oldDisk.dashboards.find(d=>d.id===legacyBoard.id).widgets[0];delete oldWidget.recipe;delete oldWidget.source;
    oldDisk.dashboards.find(d=>d.slug==='work').widgets.push(...['shape','instructions'].map((field,i)=>({id:'legacy-recipe-'+i,type:'stat',title:'Legacy recipe '+i,data:{value:987654},recipe:{urls:[url],instructions:'Read count',shape:'{value:number}',[field]:''},grid:{x:i*4,y:9,w:4,h:4}})));
    require('../store').writePrivate(path.join(P0.dir,'dashboards.json'),JSON.stringify(oldDisk));D.of.drop(P0.id);s=D.of(P0);D.open(P0,legacyBoard.id);await B('load()');
-   check('5b legacy widget stays saved and shows No data source',!!await until(()=>B(`document.querySelector('.widget-no-source')?.textContent==='No data source · Ask chat to connect one'&&!document.getElementById('widgetGrid').textContent.includes('987654')`))&&s.find(legacy.id).widget.data.value===987654,detail());
+   check('5b legacy widget stays saved and shows No data source',!!await until(()=>B(`document.querySelector('.widget-no-source')?.textContent==='No data source'&&!document.getElementById('widgetGrid').textContent.includes('987654')`))&&s.find(legacy.id).widget.data.value===987654,detail());
    D.open(P0,dbId);await B('load()');
    // Every renderer type, both active theme token sets, no model/page markup execution.
    for(const [i,type] of K.TYPES.entries())s.add(dbId,{...require('./widget-fixtures')(type,url),title:type,schedule:0,grid:{x:i%3*4,y:Math.floor(i/3)*3,w:4,h:3}});

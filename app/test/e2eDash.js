@@ -19,6 +19,15 @@ module.exports=async ({check,until,tabs,loaded,W,P0,mainExports})=>{
   check('dash fallback is visible and Lisbon is resolved',await B(`document.querySelectorAll('.widget-clock-row .widget-meta')[1].textContent==='Lisbon'&&document.querySelectorAll('.widget-clock-row').length===3&&document.querySelectorAll('.widget-card')[2].textContent.includes('Local time')`));
   const expected=K.timeUntil(countdown.data).text;
   check('dash time until and progress render from local clock',await B(`document.querySelector('[data-type="time-until"] .widget-time').textContent===${JSON.stringify(expected)}&&!!document.querySelector('progress[aria-label="Work day progress"]')`));
+  check('dash breadcrumb displays its title',await B(`document.getElementById('dashSlug').textContent==='Dashboard round one'`));
+  check('dash aligned cards size to content',await B(`(()=>{const cards=[...document.querySelectorAll('.widget-card')],r=cards.slice(0,3).map(n=>n.getBoundingClientRect());return r.every(n=>n.top===r[0].top&&n.bottom===r[0].bottom)&&r[0].height<250;})()`));
+  await B(`document.querySelector('[data-type="note"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:200,clientY:200}));document.querySelector('#widgetMenu button').click();true`);
+  check('dash right-click opens direct title/data/look fields',await B(`document.getElementById('widgetDialog').open&&!!document.querySelector('[aria-label="Title"]')&&!!document.querySelector('[aria-label="Content · Text"]')&&!!document.querySelector('[aria-label="Font"]')`));
+  await B(`document.querySelector('[aria-label="Title"]').value='Owner note';document.querySelector('[aria-label="Content · Text"]').value='**Sprint notes**\\n<img src=x onerror=bad()>';document.getElementById('widgetForm').requestSubmit();true`);
+  check('dash direct fields save immediately without a draft',!!await until(()=>s.find(empty.id).widget.title==='Owner note'&&!s.draftOf(d.id)));
+  check('dash owner note renders Markdown with literal HTML',!!await until(()=>B(`!!document.querySelector('[data-type="note"] strong')&&!document.querySelector('[data-type="note"] img')&&document.querySelector('[data-type="note"] .widget-markdown').textContent.includes('<img')`)));
+  await B(`document.querySelector('[data-type="note"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:200,clientY:200}));document.querySelectorAll('#widgetMenu button')[1].click();document.querySelector('[aria-label="Column (1–12)"]').value='5';document.getElementById('widgetForm').requestSubmit();true`);
+  check('dash Move persists through its direct form',!!await until(async()=>s.find(empty.id).widget.grid.x===4&&await B(`!document.getElementById('widgetDialog').open`)));
   await B(`document.querySelector('[data-type="time-until"] .widget-time').textContent='stale';window.dispatchEvent(new Event('focus'));true`);
   check('dash focus refreshes a stale clock',!!await until(()=>B(`document.querySelector('[data-type="time-until"] .widget-time').textContent!=='stale'`)));
   // test windows stay hidden, so the page is told it is visible again the way a shown window would tell it
@@ -28,7 +37,7 @@ module.exports=async ({check,until,tabs,loaded,W,P0,mainExports})=>{
   require('electron').powerMonitor.emit('resume');
   check('dash native resume refreshes the dashboard clock',!!await until(()=>B(`document.querySelector('[data-type="time-until"] .widget-time').textContent!=='stale'`)));
   const text=await D.inspect(P0,d.id,{model:'fixture-text'});
-  check('dash report describes the actual rendered widgets',text.report?.widgets.length===6&&text.report.widgets.every(w=>['showing','empty','no source','error'].includes(w.state)&&typeof w.id==='string'&&typeof w.kind==='string'&&typeof w.title==='string'&&w.text.length<=200)&&text.report.widgets.find(w=>w.id===empty.id).state==='empty',text);
+  check('dash report describes the actual rendered widgets',text.report?.widgets.length===6&&text.report.widgets.every(w=>['showing','empty','no source','error'].includes(w.state)&&typeof w.id==='string'&&typeof w.kind==='string'&&typeof w.title==='string'&&w.text.length<=200)&&text.report.widgets.find(w=>w.id===empty.id).state==='showing',text);
   check('dash inspection waits for image decoding',text.report?.widgets.find(w=>w.id===photo.id)?.state==='showing'&&await B(`document.querySelector('[data-id="${photo.id}"] img').naturalWidth>0`),text);
   check('dash text-only model gets no image',!text.images,text);
   // A hidden test window paints nothing, so the picture comes from the offscreen renderer (the dashboard is not on screen).
@@ -39,6 +48,12 @@ module.exports=async ({check,until,tabs,loaded,W,P0,mainExports})=>{
   const retina=nativeImage.createFromBitmap(Buffer.alloc(2400*1200*4,255),{width:2400,height:1200,scaleFactor:2}),normalized=D.picture(retina);
   check('dash Retina pixels are bounded after encoding',!!normalized&&nativeImage.createFromBuffer(Buffer.from(normalized.data,'base64')).getSize().width<=1280);
   if(image){const content=chat.toolContent(picture,'gpt-5-fixture-vision');check('dash picture is an image block beside the tool report',content[0].type==='text'&&content[1].type==='image'&&content[1].source.media_type===image.mime);}
+  const clock=s.get(d.id).widgets.find(w=>w.type==='clock'),clockBefore=structuredClone(clock),untilBefore=structuredClone(s.find(countdown.id).widget);
+  s.ownerEdit(clock.id,{data:{zones:['Europe/Lisbon','America/New_York','Asia/Kolkata','Asia/Tokyo','Australia/Sydney','America/Los_Angeles','Europe/Paris','Pacific/Auckland']},style:{font:'dot',size:'huge'}},s.state.revision);
+  s.ownerEdit(countdown.id,{data:{label:'Time until the afternoon design review and final export'},style:{font:'dot',size:'huge'}},s.state.revision);
+  await B(`load()`);
+  check('dash Clock and Time until never clip at huge size',!!await until(()=>B(`document.querySelectorAll('[data-type="clock"] .widget-clock-row').length===8&&[...document.querySelectorAll('[data-type="clock"] .widget-content,[data-type="time-until"] .widget-content,.widget-time')].every(n=>n.scrollWidth<=n.clientWidth+1&&n.scrollHeight<=n.clientHeight+1)`)));
+  s.update(clock.id,w=>Object.assign(w,clockBefore,{style:clockBefore.style}));s.update(countdown.id,w=>Object.assign(w,untilBefore,{style:untilBefore.style}));await B(`load()`);
   const ss=skills.session(P0,{goal:'lisbon'});Object.assign(ss.state,{ownerMessage:'lisbon',dashboardId:d.id,model:'fixture-text'});await ss.call('use_skill',{name:'dashboards'});
   const before=JSON.stringify(s.get(d.id)),disk=()=>JSON.parse(require('node:fs').readFileSync(require('node:path').join(P0.dir,'dashboards.json'),'utf8')).dashboards.find(x=>x.id===d.id);
   const result=await ss.call('skill_call',{skill:'dashboards',action:'edit_dashboard',input:{id:d.id,revision:s.state.revision,patch:{widgetId:countdown.id,title:'Lisbon finish'}}});
@@ -50,7 +65,9 @@ module.exports=async ({check,until,tabs,loaded,W,P0,mainExports})=>{
   const pendingUndo=await shell(`run('/undo dashboard')`);check('dash Undo command refuses a pending draft',!pendingUndo.ok&&/accept or discard/i.test(pendingUndo.message));
   s.ready();
   check('dash the turn end shows one Accept / Discard bar',!!await until(()=>B(`!document.getElementById('draftBar').hidden&&document.querySelectorAll('#draftBar button').length===2`)));
-  check('dash dot lettering renders through a dot mask, with no font fetch',!!await until(()=>B(`(()=>{const n=document.querySelector('.widget-card[data-font="dot"] .widget-time');if(!n)return false;const st=getComputedStyle(n);return /radial-gradient/.test(st.maskImage||st.webkitMaskImage)&&/Geist Mono/.test(st.fontFamily)&&getComputedStyle(n.closest('.widget-card')).borderRadius==='0px';})()`)));
+  check('dash dot lettering renders through a dot mask, with no font fetch',!!await until(()=>B(`(()=>{const n=document.querySelector('.widget-card[data-font="dot"] .widget-time-value');if(!n)return false;const st=getComputedStyle(n);return /radial-gradient/.test(st.maskImage||st.webkitMaskImage)&&/Geist Mono/.test(st.fontFamily)&&getComputedStyle(n.closest('.widget-card')).borderRadius==='0px';})()`)));
+  check('dash body and timestamps use Geist without dot masks',await B(`(()=>{const n=document.querySelector('.widget-meta'),st=getComputedStyle(n);return st.maskImage==='none'&&/Geist/.test(st.fontFamily)&&!/Mono/.test(st.fontFamily);})()`));
+  check('dash draft explains changed outlines',await B(`document.getElementById('draftText').textContent.includes('Green outlines')&&!!document.querySelector('[data-changed="true"]')`));
   check('dash placement keeps the asked column and span',!!await until(()=>B(`(()=>{const c=document.querySelector('[data-id="${countdown.id}"]');return c&&c.style.gridColumn.startsWith('7')&&c.style.gridColumn.includes('span 6');})()`)));
   await B(`document.getElementById('discard').click();true`);
   check('dash Discard restores the dashboard exactly',!!await until(()=>!s.draftOf(d.id))&&JSON.stringify(s.get(d.id))===before&&!!await until(()=>B(`document.getElementById('draftBar').hidden&&!document.querySelector('.widget-card[data-font]')`)));

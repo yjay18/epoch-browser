@@ -518,7 +518,7 @@ async function worker(layer, code, files = []) {
       await edit({widgetId:r.widget.id,grid:{x:0,y:0,w:8,h:4}});
       check(D.of(P).find(r.widget.id).widget.grid.y===0&&D.of(P).find(r.widget.id).widget.grid.w===8,'skill moves and resizes backed widget');
       const moved=D.of(P).get(board.id).widgets;
-      check(others.filter(w=>w.grid.x<8&&w.grid.y<4).every(w=>moved.find(x=>x.id===w.id).grid.y>=4),'move pushes all colliding cards down');
+      check(others.filter(w=>w.grid.x<8&&w.grid.y<1).every(w=>moved.find(x=>x.id===w.id).grid.y>=1),'move pushes all colliding cards down');
       check(moved.every((w,i)=>moved.slice(i+1).every(o=>w.grid.x>=o.grid.x+o.grid.w||o.grid.x>=w.grid.x+w.grid.w||w.grid.y>=o.grid.y+o.grid.h||o.grid.y>=w.grid.y+w.grid.h)),'multi-card move leaves no overlaps');
       const tabs=require('../tabs'),ofBefore=tabs.of,prefsBefore=D.of(P).state.prefs;
       tabs.of=()=>({currentSpace:()=> 'research'});

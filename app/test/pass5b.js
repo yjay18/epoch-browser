@@ -4,7 +4,7 @@ const a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:p
 const K=require('../widget-kit'),D=require('../dashboards'),S=require('../widget-service'),profiles=require('../profiles'),agent=require('../agent'),usage=require('../usage');
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-5b-node-'));
 let assertions=0;const check=(v,n)=>{a.ok(v,n);assertions++;};
-class Element{constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.classList={add:()=>{}};}append(...n){this.children.push(...n);}setAttribute(k,v){this.attrs[k]=v;}set textContent(v){this.text=String(v);}get textContent(){return this.text||this.children.map(n=>typeof n==='string'?n:n.textContent).join('');}set innerHTML(v){throw Error('unsafe HTML');}}
+class Element{constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.classList={add:()=>{}};}append(...n){this.children.push(...n);}setAttribute(k,v){this.attrs[k]=v;}getAttribute(k){return this.attrs[k]??null;}set textContent(v){this.text=String(v);}get textContent(){return this.text||this.children.map(n=>typeof n==='string'?n:n.textContent).join('');}set innerHTML(v){throw Error('unsafe HTML');}}
 const doc={createElement:t=>new Element(t),createTextNode:t=>new Element('#text'),createElementNS:(ns,t)=>{const n=new Element(t);n.namespaceURI=ns;return n;}};
 doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
 (async()=>{try{
@@ -66,7 +66,7 @@ doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
  check(true,'owner content normalises case, spaces and edge punctuation, rejecting tiny items and partial words');
 
  for(const t of K.TYPES){const w=require('./widget-fixtures')(t);const node=K.render(w,doc);check(node instanceof Element,'renders '+t);}
- const note=K.render({type:'note',source:{kind:'owner'},data:{text:'<img src=x onerror=steal()> **bold** [bad](javascript:evil())'}},doc);check(!note.children.some(n=>n.tagName==='img'),'markdown never parses raw HTML');check(note.children[0].children[0].value.includes('<img'),'HTML stays literal text in the note field');
+ const note=K.render({type:'note',source:{kind:'owner'},data:{text:'<img src=x onerror=steal()> **bold** [bad](javascript:evil())'}},doc);check(!note.children.some(n=>n.tagName==='img'),'markdown never parses raw HTML');check(note.children[0].children.find(n=>n.tagName==='textarea').value.includes('<img'),'HTML stays literal text in the note field');
  for(const bad of ['javascript:alert(1)','file:///etc/passwd','https://user:password@example.com/'])a.throws(()=>K.url(bad));
  for(const bad of [NaN,Infinity,'2'])a.throws(()=>K.data('chart',{values:[bad]}));check(K.data('clock',{zones:['Not/AZone']}).zones.length===0&&K.clockZones(K.data('clock',{zones:['Not/AZone']})).zones[0]===K.localZone(),'invalid zone falls back to local time');a.throws(()=>K.interval(14));a.throws(()=>D.prefs({watchInterval:0}));
  a.throws(()=>s.create('home'));a.throws(()=>s.create('settings'));a.throws(()=>D.fullWidget({id:'x',type:'script',data:{}}));

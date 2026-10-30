@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle one first-answer wait and two Wave 1 scenes (159 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar and three Wave 1 dashboard scenes (162 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -11,7 +11,7 @@ const http = require('node:http');
 const { nativeImage } = require('electron');
 
 const SIZES = [[1280, 800], [1440, 900]];
-const EXPECTED_PNGS = 159;
+const EXPECTED_PNGS = 162;
 const SETTLE_MS = 300; // one or two frames after the DOM says ready
 const TITLE = 'Account settings';
 const FIXTURE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${TITLE}</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ff6a2b'/%3E%3Cpath d='M9 9h9a7 7 0 0 1 0 14H9z' fill='white'/%3E%3C/svg%3E">
@@ -500,7 +500,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       else if(['note','checklist'].includes(type))extras.source={kind:'owner'};
       else if(type!=='watch'){extras.recipe={urls:[url],instructions:'Read screenshot fixture '+type,shape:'Kit '+type+' data'};extras.schedule=0;extras.runtime={hasValue:true,status:'idle',checkedAt:now};}
       if(type==='stat')data={value:128,label:'Saved ideas',previous:116};
-      if(type==='chart')data={style:'bar',values:[4,7,5,8,6,10,9],labels:[]};
+      if(type==='chart')data={style:'bar',values:[4,7,5,8,6,10,9],labels:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],xLabel:'Day',unit:'Ideas'};
       if(type==='table')data={columns:['Project','State'],rows:[['Dot','Building'],['Studio','Ready']]};
       if(['list','feed','links'].includes(type))data={items:[{title:'The morning read',url:url,meta:'Reading list'},{title:'Studio notes',url:url,meta:'Updated today'}]};
       if(type==='note')data={text:'**Sprint notes**\nReview layouts.\nFinish export.'};
@@ -520,15 +520,21 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('dashboard chat attachment',()=>dockView()?.getVisible()&&dockView().webContents.executeJavaScript(`document.getElementById('dashboardContext').textContent==='Dashboard · Daily rhythm'`));
       await fit(dockView().webContents,dockView().getBounds());await fit(wc,tabs.viewOf(tab).getBounds());await sleep(SETTLE_MS);await shoot(p+'40-dashboard-chat',[dockView()]);await unfit(dockView().webContents);setDock(false);await fit(wc,tabs.viewOf(tab).getBounds());
       const watched=store.get(d.id).widgets.find(w=>w.watch);store.update(watched.id,w=>{w.watch.status='lost';w.grid.h=4;});await B(`load()`);await B(`document.querySelector('[data-type="watch"]').scrollIntoView({block:'center'});true`);await sleep(SETTLE_MS);await shoot(p+'42-watch-lost');
-      // 44: chat looks applied as a draft: dot lettering on every card, one green card, and the Accept / Discard bar
+      // 64: chat looks apply dot titles/numbers; the draft banner explains the green changed-card outlines.
       const stat=store.get(d.id).widgets.find(w=>w.type==='stat'),draft={urls:[],tainted:false};
       store.edit(d.id,{style:{font:'dot'}},store.state.revision,{draft});store.edit(d.id,{widgetId:stat.id,style:{accent:'#6dff8b',color:'#6dff8b',border:'#6dff8b',size:'large'}},store.state.revision,{draft});store.ready();
       await until('the draft bar',()=>B(`!document.getElementById('draftBar').hidden&&!!document.querySelector('.widget-card[data-font="dot"]')`));await B(`scrollTo(0,0);true`);await sleep(SETTLE_MS);await shoot(p+'90-dashboard-dotart');
-      store.discard(d.id);await B(`load()`);await unfit(wc);
+      store.discard(d.id);await B(`load()`);
+      await B(`document.querySelector('[data-type="note"]').scrollIntoView({block:'center'});const c=document.querySelector('[data-type="note"]'),r=c.getBoundingClientRect();c.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:r.left+24,clientY:r.top+24}));true`);await sleep(SETTLE_MS);await shoot(p+'w1-widget-menu');
+      await B(`document.querySelector('#widgetMenu button').click();true`);await until('widget direct editor',()=>B(`document.getElementById('widgetDialog').open`));await sleep(SETTLE_MS);await shoot(p+'w1-widget-edit');await B(`document.getElementById('widgetCancel').click();true`);
+      const clock=store.get(d.id).widgets.find(w=>w.type==='clock'),untilWidget=store.get(d.id).widgets.find(w=>w.type==='time-until');
+      store.ownerEdit(clock.id,{data:{zones:['Europe/Lisbon','America/New_York','Asia/Kolkata','Asia/Tokyo','Australia/Sydney','America/Los_Angeles','Europe/Paris','Pacific/Auckland']},style:{font:'dot',size:'huge'}},store.state.revision);
+      store.ownerEdit(untilWidget.id,{data:{label:'Time until the afternoon design review and final export'},style:{font:'dot',size:'huge'}},store.state.revision);
+      await B(`load();true`);await until('eight wrapped clocks',()=>B(`document.querySelectorAll('[data-type="clock"] .widget-clock-row').length===8`));await B(`document.querySelector('[data-type="time-until"]').scrollIntoView({block:'start'});true`);await sleep(SETTLE_MS);await shoot(p+'w1-dashboard-wrap');await unfit(wc);
       tabs.activate(web);const webWC=tabs.wcOf(web);await WS.pick(profile,'Keep an eye on this');await fit(webWC,tabs.viewOf(web).getBounds());const at=await webWC.executeJavaScript(`(()=>{const r=document.querySelector('h1').getBoundingClientRect();return{x:Math.round(r.x+20),y:Math.round(r.y+10)}})()`);webWC.sendInputEvent({type:'mouseMove',...at});await sleep(SETTLE_MS);await shoot(p+'41-watch-picker');WS.close(profile);await unfit(webWC);
       const offer=D.offer(profile,'compare my findings','Options compared:\n- Alpha: €20 per month\n- Beta: €30 per month\n- Gamma: €40 per month');await S(`agentQ.textContent='Compare the findings';agentLog.replaceChildren();agentOut.replaceChildren(dashboardOfferCard(${JSON.stringify(offer)}));showPanel();true`);await sleep(SETTLE_MS);await shoot(p+'43-dashboard-offer');await S(`closePanel();true`);
       const editable=store.create('Today’s to-do'),todo=store.add(editable.id,{type:'checklist',title:'To-do',source:{kind:'owner'},data:{items:[]},style:{font:'dot'},grid:{x:0,y:0,w:6,h:5}});
-      store.add(editable.id,{type:'note',title:'Notes',source:{kind:'owner'},data:{text:'Ideas for the afternoon'},style:{font:'mono'},grid:{x:6,y:0,w:6,h:5}});
+      store.add(editable.id,{type:'note',title:'Notes',source:{kind:'owner'},data:{text:'**Ideas for the afternoon**\n- Review the export\n- Plan tomorrow'},style:{font:'mono'},grid:{x:6,y:0,w:6,h:5}});
       const todoTab=D.open(profile,editable.id).tabId,todoWC=tabs.wcOf(todoTab),E=js=>todoWC.executeJavaScript(js);host.endTransition(profile);
       await until('empty to-do',()=>!todoWC.isLoading()&&E(`!!document.querySelector('.widget-add')`));await fit(todoWC,tabs.viewOf(todoTab).getBounds());await sleep(SETTLE_MS);await shoot(p+'150-empty-todo');
       for(const text of ['Review layouts','Export the clip','Share with the team'])store.interact(todo.id,'add',text);store.interact(todo.id,'check',{index:0,done:true});
