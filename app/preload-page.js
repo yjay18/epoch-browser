@@ -15,15 +15,11 @@ const BANNERS = Object.freeze([
   { hide: '[id^="sp_message_container"]', reject: '.sp_choice_type_REJECT_ALL, .sp_choice_type_13' },
   { hide: '.fc-consent-root', reject: '.fc-cta-do-not-consent' }
 ]);
-// consent tools whose dialog is its own framed page: there, every button is a candidate
-const BANNER_HOSTS = /(^|\.)(consent-pref\.trustarc\.com|privacy-mgmt\.com|sourcepoint\.com|sp-prod\.net)$/;
-const GENERIC = '[id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i], [id*="gdpr" i], [class*="gdpr" i], [aria-label*="cookie" i], [aria-label*="consent" i]';
-const BUTTONS = 'button, a, [role="button"], input[type="button"], input[type="submit"]';
 /** A button's words -> 'reject' (reject all, necessary only…), 'accept', or null. Never says reject for an accept. */
 function bannerChoice(text) {
   const t = String(text || '').replace(/\s+/g, ' ').trim();
   if (!t || t.length > 48) return null;
-  const reject = /\b(reject|decline|deny|refuse|disagree|ablehnen|refuser|rechazar|rifiuta)\b|\b(necessary|essential|required)\b.{0,20}\bonly\b|\bonly\b.{0,20}\b(necessary|essential|required)\b|\b(do not|don't) (consent|accept|agree)\b|\bcontinue without (accepting|agreeing)\b/i.test(t);
+  const reject = /^(?:(?:reject|decline|deny|refuse)(?: all)? (?:cookies|consent)|(?:reject|decline|deny|refuse) all|decline|disagree|refuse|alle ablehnen|ablehnen|refuser|rechazar|rifiuta|(?:(?:accept|allow) )?(?:necessary|essential|required)(?: cookies)? only|(?:(?:accept|allow) )?only (?:necessary|essential|required)(?: cookies)?|(?:do not|don't) (?:consent|accept|agree)|continue without (?:accepting|agreeing))$/i.test(t);
   const accept = /\b(accept|agree|allow|consent|ok|okay|got it|i understand|akzeptieren|accepter|aceptar|accetta)\b/i.test(t);
   if (reject && !(accept && !/\b(only|necessary|essential|required|without|not|don't)\b/i.test(t))) return 'reject';
   return accept ? 'accept' : null;
@@ -31,25 +27,24 @@ function bannerChoice(text) {
 function cookieBanners(report, insertCSS) {
   let done = false, told = false, styled = false, timer = 0, observer = null;
   const tell = () => { if (!told) { told = true; try { report(); } catch {} } };
-  const shown = n => n.getClientRects().length > 0;
-  const pick = (root, all) => {
-    for (const b of root.querySelectorAll(BUTTONS)) if ((all || shown(b)) && bannerChoice(b.value || b.textContent) === 'reject') return b;
-    return null;
-  };
+  const shown = n => n.getClientRects().length > 0 && n.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
   function scan() {
     timer = 0;
     if (done || !document.documentElement) return;
     let target = null, found = false;
     for (const r of BANNERS) {
-      const box = document.querySelector(r.hide);
-      if (!box) continue;
-      found = true;
-      const root = r.shadow && box.shadowRoot ? box.shadowRoot : document;
-      target = (r.reject && root.querySelector(r.reject)) || pick(r.shadow && box.shadowRoot ? box.shadowRoot : box, true);
+      for (const box of document.querySelectorAll(r.hide)) {
+        found = true;
+        const root = r.shadow && box.shadowRoot ? box.shadowRoot : box;
+        if (r.reject) for (const b of root.querySelectorAll(r.reject)) {
+          // Both the visible words and accessible name must describe rejection, never a mixed accept action.
+          const label = b.value || b.textContent, aria = b.getAttribute('aria-label');
+          if (shown(b) && !b.disabled && b.getAttribute('aria-disabled') !== 'true' && bannerChoice(label || aria) === 'reject' && (!aria || bannerChoice(aria) === 'reject')) { target = b; break; }
+        }
+        if (target) break;
+      }
       if (target) break;
     }
-    if (!target && BANNER_HOSTS.test(location.hostname)) target = pick(document, false);
-    if (!target) for (const box of [...document.querySelectorAll(GENERIC)].slice(0, 20)) if (shown(box) && (target = pick(box, false))) break;
     if (found && !styled) { // whatever a known tool leaves on screen is hidden, and its scroll lock lifted
       styled = true;
       try { insertCSS(BANNERS.map(r => r.hide).join(', ') + ' { display: none !important; } html.sp-message-open, body.didomi-popup-open, body.qc-cmp-showing { overflow: auto !important; position: static !important; }'); } catch {}
@@ -69,7 +64,7 @@ function cookieBanners(report, insertCSS) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
 }
 
-if (typeof window === 'undefined') module.exports = { inPage, bannerChoice, BANNERS }; // node: the self-checks (scriptlets.js, test/wave3-guard.js) run these in a fake page
+if (typeof window === 'undefined') module.exports = { inPage, bannerChoice, BANNERS, cookieBanners }; // node: the self-checks (scriptlets.js, test/wave3-guard.js) run these in a fake page
 // 31: never in an extension's own pages (they share the space's session; electron-chrome-extensions' preload serves them)
 else if (location.protocol !== 'chrome-extension:') {
   const { contextBridge, ipcRenderer, webFrame } = require('electron');
@@ -164,43 +159,77 @@ function inPage(opts) {
    * canvas readback, WebGL's unmasked vendor and renderer, Web Audio data, CPU count and memory, and the widths font
    * probes measure. Strict also hides the screen size and time zone. Each part is guarded: a failure leaves that API native.
    */
-  function fingerprint(kit, { seed, strict }) {
+  function fingerprint(kit, { seed, key, strict }) {
     const { apply } = kit, imul = Math.imul, charCodeAt = String.prototype.charCodeAt;
-    const mix = k => { let h = (seed ^ imul(k + 1, 0x9e3779b1)) >>> 0; h = imul(h ^ (h >>> 16), 0x85ebca6b); h = imul(h ^ (h >>> 13), 0xc2b2ae35); return (h ^ (h >>> 16)) >>> 0; };
+    // Fixed-length SHA-256(key || domain || index || content || width || height), truncated to 32 bits.
+    // The 256-bit key is independent of the legacy seed. No reversible mixer or reusable solid-colour XOR mask.
+    const words = new Uint32Array(64), secret = [];
+    for (let i = 0; i < 8; i++) secret[i] = kit.parseInt(key.slice(i * 8, i * 8 + 8), 16);
+    const K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+    const rotr = (v, n) => (v >>> n) | (v << (32 - n));
+    const keyed = (domain, index, content, width, height) => {
+      for (let i = 0; i < 8; i++) words[i] = secret[i];
+      words[8] = domain; words[9] = index; words[10] = content; words[11] = width; words[12] = height;
+      words[13] = 0x80000000; words[14] = 0; words[15] = 13 * 32;
+      for (let i = 16; i < 64; i++) {
+        const x = words[i - 15], y = words[i - 2];
+        words[i] = words[i - 16] + (rotr(x, 7) ^ rotr(x, 18) ^ (x >>> 3)) + words[i - 7] + (rotr(y, 17) ^ rotr(y, 19) ^ (y >>> 10));
+      }
+      let a = 0x6a09e667, b = 0xbb67ae85, c = 0x3c6ef372, d = 0xa54ff53a, e = 0x510e527f, f = 0x9b05688c, g = 0x1f83d9ab, h = 0x5be0cd19;
+      for (let i = 0; i < 64; i++) {
+        const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + words[i]) | 0;
+        const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      return (a + 0x6a09e667) >>> 0;
+    };
+    const mix = k => keyed(1, k, seed, 0, 0);
     const hashOf = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = imul(h ^ apply(charCodeAt, s, [i]), 0x01000193); return mix(h >>> 0); };
     const part = fn => { try { fn(); } catch {} };
     const C2D = typeof CanvasRenderingContext2D === 'function' ? CanvasRenderingContext2D.prototype : null;
     const gain = 1 - (1 + mix(11) % 1000) * 1e-6; // Web Audio: one inaudible, per-site scale
 
-    // canvas: a few seeded opaque pixels move one level in one channel (a transparent pixel would lose it on encoding)
-    const noise = (d, n) => {
-      for (let k = 0, count = Math.min(n, 16 + (n >>> 12), 256); k < count; k++) {
-        const r = mix(k);
-        for (let j = 0, p = r % n; j < 32; j++, p = (p + 1) % n) if (d[p * 4 + 3] === 255) { const c = p * 4 + (r >>> 29) % 3; d[c] ^= 1; break; }
+    // Sparse opaque pixels move one level in one channel; the hash includes the original pixel, not just its position.
+    const noise = (d, width, height) => {
+      const n = width * height, step = n < 64 ? 1 : 64;
+      for (let p = 0; p < n; p += step) {
+        const i = p * 4;
+        if (d[i + 3] !== 255) continue;
+        const r = keyed(2, p, (d[i] << 24) | (d[i + 1] << 16) | (d[i + 2] << 8) | d[i + 3], width, height);
+        const c = i + r % 3, v = d[c];
+        d[c] = v === 0 ? 1 : v === 255 ? 254 : v + ((r & 4) ? 1 : -1);
       }
     };
     part(() => {
       const HC = HTMLCanvasElement.prototype, getImageData = C2D.getImageData, putImageData = C2D.putImageData, drawImage = C2D.drawImage;
       const toDataURL = HC.toDataURL, toBlob = HC.toBlob, getContext = HC.getContext, createElement = Document.prototype.createElement;
       const w = getDesc(HC, 'width'), h = getDesc(HC, 'height'), data = getDesc(ImageData.prototype, 'data').get;
-      const read = (img, n) => { noise(apply(data, img, []), n); return img; };
+      const iw = getDesc(ImageData.prototype, 'width').get, ih = getDesc(ImageData.prototype, 'height').get, doc = document;
+      const read = img => { noise(apply(data, img, []), apply(iw, img, []), apply(ih, img, [])); return img; };
       // the canvas's pixels with the noise, on a copy; null (the native call decides) when empty, huge or tainted
       const copyOf = canvas => {
         const cw = apply(w.get, canvas, []), ch = apply(h.get, canvas, []);
         if (!cw || !ch || cw * ch > 1 << 24) return null;
-        const c = apply(createElement, document, ['canvas']);
+        const c = apply(createElement, doc, ['canvas']);
         apply(w.set, c, [cw]); apply(h.set, c, [ch]);
         const x = apply(getContext, c, ['2d']);
         apply(drawImage, x, [canvas, 0, 0]);
-        apply(putImageData, x, [read(apply(getImageData, x, [0, 0, cw, ch]), cw * ch), 0, 0]);
+        apply(putImageData, x, [read(apply(getImageData, x, [0, 0, cw, ch])), 0, 0]);
         return c;
       };
-      kit.method(C2D, 'getImageData', { getImageData(sx, sy, sw, sh) { const img = apply(getImageData, this, arguments); try { read(img, img.width * img.height); } catch {} return img; } }.getImageData);
+      kit.method(C2D, 'getImageData', { getImageData(sx, sy, sw, sh) { const img = apply(getImageData, this, arguments); try { read(img); } catch {} return img; } }.getImageData);
       kit.method(HC, 'toDataURL', { toDataURL() { let c = null; try { c = copyOf(this); } catch {} return apply(toDataURL, c || this, arguments); } }.toDataURL);
       kit.method(HC, 'toBlob', { toBlob(callback) { let c = null; try { c = copyOf(this); } catch {} return apply(toBlob, c || this, arguments); } }.toBlob);
       if (typeof OffscreenCanvasRenderingContext2D === 'function') {
         const O = OffscreenCanvasRenderingContext2D.prototype, og = O.getImageData;
-        kit.method(O, 'getImageData', { getImageData(sx, sy, sw, sh) { const img = apply(og, this, arguments); try { read(img, img.width * img.height); } catch {} return img; } }.getImageData);
+        kit.method(O, 'getImageData', { getImageData(sx, sy, sw, sh) { const img = apply(og, this, arguments); try { read(img); } catch {} return img; } }.getImageData);
       }
     });
     // WebGL: plausible Apple GPU names instead of the exact one
@@ -253,9 +282,14 @@ function inPage(opts) {
         return first && !generic.test(first) ? first : '';
       };
       const mt = C2D.measureText, font = getDesc(C2D, 'font').get, width = getDesc(TextMetrics.prototype, 'width').get;
+      const measurements = new WeakMap();
+      kit.getter(TextMetrics.prototype, 'width', getDesc({ get width() {
+        const original = apply(width, this, []); // preserve the native receiver check
+        return original + (apply(wmGet, measurements, [this]) || 0);
+      } }, 'width').get);
       kit.method(C2D, 'measureText', { measureText(text) {
         const m = apply(mt, this, arguments);
-        try { const f = probe(String(apply(font, this, [])).replace(/^.*?[\d.]+(px|pt|em|rem|%)(\s*\/\s*\S+)?\s+/, '')); if (f && hashOf(f) & 1) defineProperty(m, 'width', { value: apply(width, m, []) + 1 / 64, configurable: true }); } catch {}
+        try { const f = probe(String(apply(font, this, [])).replace(/^.*?[\d.]+(px|pt|em|rem|%)(\s*\/\s*\S+)?\s+/, '')); if (f && hashOf(f) & 1) apply(wmSet, measurements, [m, 1 / 64]); } catch {}
         return m;
       } }.measureText);
       const HE = HTMLElement.prototype, style = getDesc(HE, 'style').get, value = CSSStyleDeclaration.prototype.getPropertyValue;

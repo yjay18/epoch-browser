@@ -7219,7 +7219,8 @@ are the sandbox gates; native e2e/shots and actual macOS Handoff/Dock delivery r
 
 - **Settings.** New per-profile keys: `fingerprint = {level:'standard', off:[]}` (`off|standard|strict`), `cookieBanners =
   {enabled:true, off:[]}`, `httpsOnly = {enabled:false, always:[]}` (each list: up to 500 registrable sites, validated like
-  blocker exceptions) and `passwordHealth = {weekly:false}`. `dns = {provider:'off', nextdns:'', custom:'', strict:false}`
+  blocker exceptions, including canonical bracketed IPv6 literals) and `passwordHealth = {weekly:false}`.
+  `dns = {provider:'off', nextdns:'', custom:'', strict:false}`
   is a browser-wide shared key (Shared/settings.json), so a private window cannot change it. The first three follow the
   parent into an open private window (FOLLOWED); a private window's shield changes stay in its memory copy. Generic
   `settings:set` refuses `passwordHealth`: only `passwords:weekly` turns the re-check on, after Touch ID.
@@ -7228,23 +7229,26 @@ are the sandbox gates; native e2e/shots and actual macOS Handoff/Dock delivery r
   profile tag and that profile's settings. No answer for non-HTTP(S) top pages, so Dot's own pages (file:/dot://) and
   extension pages never get it; script-made about:blank/srcdoc frames take their top page's answer. The seed is
   HMAC-SHA256(per-run random secret, profile id + top site): stable within a site, different across sites, profiles and
-  restarts. In the main world, before page scripts and through the existing native-looking `kit`: up to 256 seeded opaque
-  pixels move one level in one channel on `getImageData` (2D and Offscreen) and on `toDataURL`/`toBlob` (a noised copy;
+  restarts. A separately domain-separated HMAC supplies a private 256-bit readback key. In the main world, before page
+  scripts and through the existing native-looking `kit`: fixed-length SHA-256 of that key, a domain, pixel index,
+  original RGBA and native image dimensions chooses a one-level channel adjustment for every 64th opaque pixel (every
+  pixel for images smaller than 64 pixels). All runtime dependencies, including native dimension getters and the document,
+  are captured at preload time. `getImageData` (2D and Offscreen) and `toDataURL`/`toBlob` use this noise (a noised copy;
   empty, huge or tainted canvases fall through to the native call and its errors); WebGL `UNMASKED_VENDOR/RENDERER`
   read a plausible Apple GPU chosen by seed; Web Audio buffers are scaled once in place by a per-site factor within
   1e-6..1e-3 of 1 (buffers above 8M samples are left alone) and `getFloatFrequencyData` likewise; `hardwareConcurrency`
   and `deviceMemory` read a seeded value from 2/4/8 no higher than the real one; font probes (a canvas font or an
   absolutely placed element's inline `font-family` naming one non-generic family before a fallback) measure a seeded
-  +1/64 px (canvas) or +1 px (offsetWidth/Height) for about half of the fonts. Strict also makes `screen` the window's
+  +1/64 px (canvas) or +1 px (offsetWidth/Height) for about half of the fonts. Canvas adjustments live in a private WeakMap
+  read through a guarded `TextMetrics.prototype.width` getter, preserving the native receiver check. Strict also makes `screen` the window's
   inner size at 24-bit colour and `getTimezoneOffset`/`resolvedOptions().timeZone` read UTC (the system zone only;
   `Date` strings stay local). Every part is guarded; a failure leaves that API native. Off per site from the shield.
   Known limits: workers and frames where the preload does not run keep native values; the strict time zone is partial.
 - **Cookie banners** (`preload-page.js` `cookieBanners`, in the preload's own isolated world). Eight known consent tools
   (OneTrust, Cookiebot, Didomi, Quantcast, TrustArc, Usercentrics including its open shadow root, Sourcepoint, Google
-  Funding Choices) get their own reject-all or necessary-only control clicked, or a button inside their container whose
-  words `bannerChoice` classifies as reject; their framed dialogs (TrustArc, Sourcepoint hosts) and visible generic
-  containers whose id/class/label says cookie, consent or GDPR are scanned the same way. A control that reads as accept
-  (accept, agree, allow, consent, OK, got it) is never clicked unless it also says only/necessary/without/not. Once a
+  Funding Choices) get their own reject-all or necessary-only control clicked only inside the recognized container or
+  its shadow root, with visible, enabled controls and unambiguous rejection words in both the label and accessible name.
+  Mixed accept/reject labels are refused. Generic containers and host-only matches never trigger clicks or hiding. Once a
   known tool is present, a user-origin stylesheet (`webFrame.insertCSS`) hides all known containers and lifts their
   scroll locks. Scans run at DOMContentLoaded and on DOM changes (250 ms debounce) for 20 seconds. Each frame reports
   at most once through `dot:banner`; main counts per page (reset by a new top document, at most 99) only when the top
@@ -7256,8 +7260,10 @@ are the sandbox gates; native e2e/shots and actual macOS Handoff/Dock delivery r
   address (shown in the address bar) and a one-time 128-bit token. Its Back and Continue links (plus Always for this
   site) navigate to the error page's own `?action=` URL, which main cancels and acts on only with the matching token, the
   page still showing that tab's insecure page and a real mouse/key input in the last 1.5 s (no IPC). Continue allows the
-  site for the run (memory, per profile) or always (settings); Back loads the http(s) page before the upgrade, else
-  about:blank. A https→http redirect loop ends in the same page.
+  site for the run (memory, per profile) or always (settings); a refused or failed Always write returns its failure and
+  grants the session exception before consuming the token. Back loads the http(s) page before the upgrade, else
+  about:blank. Upgrade state follows main-frame redirects across hosts, associates failures with the latest URL in that
+  navigation, and clears on a new navigation, commit, completion or stop. A https→http redirect loop ends in the same page.
 - **Secure DNS** (`secure-dns.js`). Off (system: `secureDnsMode:'off'`), Cloudflare, Quad9, Google, NextDNS (6 hex
   characters) or a custom https URL (512 characters, no credentials or fragment, `{?dns}` allowed). A provider runs in
   `automatic` mode; the strict switch makes it `secure`. Applied with `app.configureHostResolver` at startup and on
@@ -7267,8 +7273,10 @@ are the sandbox gates; native e2e/shots and actual macOS Handoff/Dock delivery r
   digits/punctuation, one repeated character, under 12 characters with fewer than three kinds, or under 16 with one),
   reused (the same password on two saved logins) and breached (SHA-1; only the 5-character prefix goes to
   `https://api.pwnedpasswords.com/range/<prefix>` with `Add-Padding: true` through http.js's session fetch, one request per
-  distinct prefix, 15 s timeout; padding rows with count 0 never count; a failed request is "not checked", never safe).
-  `<profile>/password-health.json` (0600) keeps `{v, at, offline, results:{id:{w,r,b,t}}, dismissed:{id:t}}`: booleans,
+  distinct prefix, 15 s timeout; padding rows with count 0 never count; an empty, malformed or failed response is "not
+  checked", never safe). Unchanged passwords retain known positive breaches through lookup failures; other failed
+  lookups store `b:null`. Incomplete checks suppress Settings' clean-result message.
+  `<profile>/password-health.json` (0600) keeps `{v, at, offline, results:{id:{w,r,b,t}}, dismissed:{id:t}}`: booleans/null,
   login ids and timestamps, never a password, hash or prefix. Results show site and username only and drop a login
   whose saved time changed since the check; Dismiss hides an entry until its password changes. Change password opens the
   login's own origin + `/.well-known/change-password` in a new tab. The weekly re-check (off by default; turning it on
@@ -7279,8 +7287,10 @@ are the sandbox gates; native e2e/shots and actual macOS Handoff/Dock delivery r
   renderer other than Settings' booleans, any AI, agent.js or mcp-server.js; neither gains any API. No dependency added.
 - **Checks.** `node test/wave3-guard.js` (in `npm run check`): settings validation and sharing, resolver configs, seeds
   per site/profile, per-site switches, banner counts, banner word classification, main-world noise in a vm (stable per
-  seed, native-looking), exemptions/upgrade/failure/token/input/Always/Back, k-anonymity requests against a local fake
-  (5 characters, padding), weak/reused/breached, the stored file's contents and mode. `test/e2eWave3Guard.js` (from
+  seed, native-looking), SHA-256 reference vectors, patched canvas dependencies, scoped consent clicks, native font getter
+  reads, exemptions/upgrade/redirect/failure/token/input/Always/Back, IPv6 and failed-write session fallback, k-anonymity
+  requests against a local fake (5 characters, padding), invalid ranges, retained breach warnings, incomplete Settings
+  results, weak/reused/breached, the stored file's contents and mode. `test/e2eWave3Guard.js` (from
   e2e.js; `insecure.example` and `insecure-b.example` map to the fixture) covers real canvas noise vs an isolated world,
   shield switches and count, OneTrust-style and generic banners, the insecure page with owner clicks, recorded resolver
   configs from Settings, and Check passwords with a fake Touch ID and range server. `shot.js` `passWave3Guard` adds four

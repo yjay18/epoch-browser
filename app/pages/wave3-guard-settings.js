@@ -66,7 +66,7 @@
         btn('Dismiss', `Dismiss the warning for ${i.username} on ${i.site}`, async () => { const x = await api.passwords.dismiss(i.id); status('st-pw', x); renderHealth(x); }));
       return li;
     }));
-    byId('pwNone').hidden = !r.at || r.items.length > 0;
+    byId('pwNone').hidden = !r.at || r.offline || r.items.length > 0;
     byId('pwWeekly').checked = r.weekly;
   }
   byId('pwCheck').onclick = async () => {

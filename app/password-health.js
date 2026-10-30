@@ -43,9 +43,14 @@ async function breached(passwords, { fetch = globalThis.fetch, from = base } = {
       const r = await fetch(`${from}/range/${prefix}`, { headers: { 'Add-Padding': 'true' }, signal: AbortSignal.timeout(15000) });
       if (!r.ok) throw new Error('status ' + r.status);
       const text = await r.text();
-      if (text.length > 4 * 1024 * 1024) throw new Error('too big');
-      hits = new Set();
-      for (const line of text.split('\n')) { const [suffix, count] = line.trim().split(':'); if (suffix && Number(count) > 0) hits.add(suffix.toUpperCase()); }
+      if (!text.trim() || text.length > 4 * 1024 * 1024) throw new Error('invalid range');
+      const parsed = new Set();
+      for (const line of text.trim().split(/\r?\n/)) {
+        const m = /^([0-9A-F]{35}):(\d+)$/i.exec(line);
+        if (!m || !Number.isSafeInteger(Number(m[2]))) throw new Error('invalid range');
+        if (Number(m[2]) > 0) parsed.add(m[1].toUpperCase());
+      }
+      hits = parsed; // publish only a completely validated response
     } catch {}
     for (const [pw, suffix] of items) out.set(pw, hits ? hits.has(suffix) : null);
   }
@@ -57,7 +62,7 @@ function load(P) {
   const d = P.dir ? readJson(path.join(P.dir, FILE), 1024 * 1024) : null;
   if (!d || d.v !== 1 || typeof d.results !== 'object' || !d.results) return { v: 1, at: 0, offline: false, results: {}, dismissed: {} };
   const results = {}, dismissed = {};
-  for (const [id, x] of Object.entries(d.results)) if (validId(id) && x && Number.isFinite(x.t)) results[id] = { w: x.w === true, r: x.r === true, b: x.b === true, t: x.t };
+  for (const [id, x] of Object.entries(d.results)) if (validId(id) && x && Number.isFinite(x.t)) results[id] = { w: x.w === true, r: x.r === true, b: x.b === true ? true : x.b === false && !d.offline ? false : null, t: x.t };
   for (const [id, t] of Object.entries(d.dismissed || {})) if (validId(id) && Number.isFinite(t)) dismissed[id] = t;
   return { v: 1, at: Number.isFinite(d.at) ? d.at : 0, offline: d.offline === true, results, dismissed };
 }
@@ -70,7 +75,8 @@ async function view(P) {
   const state = load(P), logins = v.listFor();
   const items = logins.map(l => ({ l, x: state.results[l.id] })).filter(({ l, x }) => x && x.t === l.at && (x.w || x.r || x.b) && state.dismissed[l.id] !== l.at)
     .map(({ l, x }) => ({ id: l.id, site: l.site, username: l.username, weak: x.w, reused: x.r, breached: x.b }));
-  return { ok: true, at: state.at || null, offline: state.offline, checked: logins.filter(l => state.results[l.id]?.t === l.at).length, items,
+  const incomplete = state.offline || logins.some(l => state.results[l.id]?.t !== l.at || state.results[l.id]?.b == null);
+  return { ok: true, at: state.at || null, offline: incomplete, checked: logins.filter(l => state.results[l.id]?.t === l.at).length, items,
     weekly: require('./settings-store').of(P).get('passwordHealth').weekly };
 }
 
@@ -88,7 +94,11 @@ function check(P, opts = {}) {
     const leaks = await breached(rows.map(r => r.pw), opts);
     const prev = load(P), results = {};
     let offline = false;
-    for (const r of rows) { const b = leaks.get(r.pw); if (b === null) offline = true; results[r.id] = { w: weak(r.pw), r: uses.get(r.pw) > 1, b: b === true, t: r.at }; }
+    for (const r of rows) {
+      const b = leaks.get(r.pw), old = prev.results[r.id];
+      if (b == null) offline = true;
+      results[r.id] = { w: weak(r.pw), r: uses.get(r.pw) > 1, b: b == null ? (old?.t === r.at && old.b === true ? true : null) : b, t: r.at };
+    }
     rows.length = 0; uses.clear(); leaks.clear();
     const dismissed = Object.fromEntries(Object.entries(prev.dismissed).filter(([id]) => results[id]));
     save(P, { v: 1, at: Date.now(), offline, results, dismissed });

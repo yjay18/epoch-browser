@@ -13,11 +13,13 @@ const SECRET = crypto.randomBytes(32); // memory only, new each run
 const web = url => /^https?:\/\//i.test(String(url || ''));
 const prefs = (P, key) => (P ? settings.of(P).get(key) : JSON.parse(JSON.stringify(settings.DEFAULTS[key])));
 
-/** {seed, strict} for pages under topUrl, or null (off, switched off for the site, or not a web page). */
+/** {seed, key, strict} for pages under topUrl, or null (off, switched off for the site, or not a web page). */
 function fingerprintFor(P, topUrl) {
   const s = prefs(P, 'fingerprint'), site = web(topUrl) ? siteOf(topUrl) : '';
   if (!site || s.level === 'off' || s.off.includes(site)) return null;
-  return { seed: crypto.createHmac('sha256', SECRET).update((P ? P.id : '') + '\n' + site).digest().readUInt32LE(0), strict: s.level === 'strict' };
+  const scope = (P ? P.id : '') + '\n' + site;
+  return { seed: crypto.createHmac('sha256', SECRET).update(scope).digest().readUInt32LE(0),
+    key: crypto.createHmac('sha256', SECRET).update('readback\n' + scope).digest('hex'), strict: s.level === 'strict' };
 }
 /** Whether cookie banners are rejected on pages under topUrl. */
 function bannersFor(P, topUrl) {
@@ -28,7 +30,7 @@ function bannersFor(P, topUrl) {
 /**
  * The preload's `dot:privacy` answer for one frame. An about:blank or srcdoc frame takes its top page's protection (a
  * script could otherwise read clean natives through it); only http(s) frames reject banners.
- * @returns {{fp: {seed:number, strict:boolean}|null, banners: boolean}|null}
+ * @returns {{fp: {seed:number, key:string, strict:boolean}|null, banners: boolean}|null}
  */
 function forFrame(wc, frame) {
   try {

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), os = requ
 const http = require('node:http'), crypto = require('node:crypto'), { EventEmitter } = require('node:events');
 const settings = require('../settings-store'), profiles = require('../profiles');
 const dns = require('../secure-dns'), guard = require('../privacy-guard'), https = require('../https-only'), health = require('../password-health');
-const { inPage, bannerChoice, BANNERS } = require('../preload-page');
+const { inPage, bannerChoice, BANNERS, cookieBanners } = require('../preload-page');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-wave3-guard-'));
 const A = { id: 'a', dir: path.join(dir, 'A') }, B = { id: 'b', dir: path.join(dir, 'B') };
 fs.mkdirSync(A.dir); fs.mkdirSync(B.dir);
@@ -57,8 +57,11 @@ fs.mkdirSync(A.dir); fs.mkdirSync(B.dir);
     const frame = (url, top) => ({ url, top: top ? { url: top } : null, processId: 1, routingId: Math.floor(Math.random() * 1e6) });
     const a1 = guard.forFrame(wc(A), frame('https://www.news.example/a')), a2 = guard.forFrame(wc(A), frame('https://cdn.news.example/x', 'https://www.news.example/b'));
     assert.ok(a1.fp && a1.banners && a1.fp.strict === false && Number.isInteger(a1.fp.seed));
+    assert.match(a1.fp.key, /^[0-9a-f]{64}$/);
+    assert.equal(a1.fp.key, a2.fp.key, 'the private readback key is stable within a site');
     assert.equal(a1.fp.seed, a2.fp.seed, 'one seed per site: every frame and page of it');
     assert.notEqual(guard.forFrame(wc(A), frame('https://other.example/')).fp.seed, a1.fp.seed, 'another site, another seed');
+    assert.notEqual(guard.forFrame(wc(A), frame('https://other.example/')).fp.key, a1.fp.key, 'another site, another readback key');
     assert.notEqual(guard.forFrame(wc(B), frame('https://www.news.example/a')).fp.seed, a1.fp.seed, 'another profile, another seed');
     const blank = guard.forFrame(wc(A), frame('about:blank', 'https://www.news.example/'));
     assert.equal(blank.fp.seed, a1.fp.seed, 'a script-made blank frame is covered too'); assert.equal(blank.banners, false);
@@ -188,12 +191,14 @@ fs.mkdirSync(A.dir); fs.mkdirSync(B.dir);
     const page2 = seed => {
       const g = vm.createContext({});
       vm.runInContext(`class DOMException extends Error {} class Navigator { get hardwareConcurrency() { return 10; } get deviceMemory() { return 8; } } var navigator = new Navigator();
-        class ImageData { constructor(w, h) { this.w = w; this.h = h; this.d = new Uint8ClampedArray(w * h * 4).fill(255); } get data() { return this.d; } get width() { return this.w; } get height() { return this.h; } }
-        class CanvasRenderingContext2D { getImageData(x, y, w, h) { return new ImageData(w, h); } putImageData() {} drawImage() {} measureText() { return new TextMetrics(); } get font() { return this.f || '10px sans-serif'; } set font(v) { this.f = v; } }
-        class TextMetrics { get width() { return 50; } }
-        class HTMLCanvasElement { toDataURL() { return 'data:'; } toBlob() {} getContext() { return new CanvasRenderingContext2D(); } get width() { return 4; } set width(v) {} get height() { return 4; } set height(v) {} }
+        class ImageData { constructor(w, h) { this.w = w; this.h = h; this.d = new Uint8ClampedArray(w * h * 4).fill(this.colour ?? 255); for (let i = 3; i < this.d.length; i += 4) this.d[i] = 255; } get data() { return this.d; } get width() { return this.w; } get height() { return this.h; } }
+        var exported = null;
+        class CanvasRenderingContext2D { getImageData(x, y, w, h) { return new ImageData(w, h); } putImageData(img) { exported = img; } drawImage() {} measureText() { return new TextMetrics(); } get font() { return this.f || '10px sans-serif'; } set font(v) { this.f = v; } }
+        class OffscreenCanvasRenderingContext2D { getImageData(x, y, w, h) { return new ImageData(w, h); } }
+        class TextMetrics { get width() { if (!(this instanceof TextMetrics)) throw new TypeError('Illegal invocation'); return 50; } }
+        class HTMLCanvasElement { toDataURL() { return 'data:'; } toBlob(callback) { callback('blob'); } getContext() { return new CanvasRenderingContext2D(); } get width() { return 4; } set width(v) {} get height() { return 4; } set height(v) {} }
         class Document { createElement() { return new HTMLCanvasElement(); } } var document = new Document();
-        (${inPage})(${JSON.stringify({ fp: seed == null ? null : { seed, strict: false } })});`, g);
+        (${inPage})(${JSON.stringify({ fp: seed == null ? null : { seed, key: crypto.createHash('sha256').update('test-key-' + seed).digest('hex'), strict: false } })});`, g);
       return g;
     };
     const p1 = page2(1), p1b = page2(1), p2 = page2(99), plain = page2(null);
@@ -207,6 +212,185 @@ fs.mkdirSync(A.dir); fs.mkdirSync(B.dir);
     const widths = g => vm.runInContext(`(c => ['Arial Narrow', 'Futura', 'Comic Neue', 'Optima', 'Papyrus', 'Zapfino'].map(f => { c.font = "16px '" + f + "', monospace"; return c.measureText('mmm').width; }).join())(new CanvasRenderingContext2D())`, g);
     assert.notEqual(widths(p1), widths(plain), 'font probes measure a seeded few as present');
     assert.equal(vm.runInContext(`(c => { c.font = '16px monospace'; return c.measureText('mmm').width; })(new CanvasRenderingContext2D())`, p1), 50, 'a plain measurement is untouched');
+
+    // Security regressions run independently so a baseline run demonstrates every finding.
+    const failures = [];
+    const security = async (name, fn) => {
+      try { await fn(); console.log('guard regression ok · ' + name); }
+      catch (e) { failures.push(name); console.error('guard regression failed · ' + name + ': ' + e.message); }
+    };
+    const button = (text, visible = true) => ({ textContent: text, getAttribute: () => null, checkVisibility: () => visible, getClientRects: () => visible ? [{}] : [], click() { this.clicked = true; } });
+    const bannerPage = ({ known = [], generic = [], outside = null, hostname = 'example.com' }) => {
+      const css = [];
+      const document = { documentElement: {}, readyState: 'complete',
+        querySelector: s => known.find(([selector]) => s.includes(selector))?.[1] || (s.includes('reject') ? outside : null),
+        querySelectorAll: s => BANNERS.some(r => r.hide === s) ? known.filter(([selector]) => s.includes(selector)).map(([, b]) => b) : s.startsWith('[id*=') ? generic : (outside ? [outside] : []) };
+      const g = vm.createContext({ document, location: { hostname }, BANNERS, bannerChoice,
+        BANNER_HOSTS: /(^|\.)(consent-pref\.trustarc\.com|privacy-mgmt\.com|sourcepoint\.com|sp-prod\.net)$/,
+        GENERIC: '[id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i], [id*="gdpr" i], [class*="gdpr" i], [aria-label*="cookie" i], [aria-label*="consent" i]',
+        BUTTONS: 'button, a, [role="button"], input[type="button"], input[type="submit"]',
+        MutationObserver: class { observe() {} disconnect() {} }, setTimeout: () => 1, css });
+      vm.runInContext(`(${cookieBanners})(() => {}, s => css.push(s))`, g);
+      return css;
+    };
+    const box = controls => ({ querySelector: () => controls[0] || null, querySelectorAll: () => controls, getClientRects: () => [{}] });
+    await security('1 · CMP controls stay inside their container and reject unsafe labels', () => {
+      const outside = button('Accept all');
+      bannerPage({ known: [['#onetrust-consent-sdk', box([])]], outside });
+      assert.ok(!outside.clicked, 'never click an unrelated control outside the CMP');
+      for (const label of ['Accept all', 'Reject order', 'Reject', 'Reject all and accept all', 'Manage settings']) {
+        const b = button(label); bannerPage({ known: [['#onetrust-consent-sdk', box([b])]] });
+        assert.ok(!b.clicked, label);
+      }
+      const hidden = button('Reject all', false), reject = button('Reject all');
+      bannerPage({ known: [['#onetrust-consent-sdk', box([hidden, reject])]] });
+      assert.ok(!hidden.clicked && reject.clicked, 'choose a visible rejection control');
+      for (const b of [Object.assign(button('Reject all'), { checkVisibility: () => false }),
+        Object.assign(button('Reject all'), { disabled: true }),
+        Object.assign(button('Reject all'), { getAttribute: key => key === 'aria-label' ? 'Accept all' : null })]) {
+        bannerPage({ known: [['#onetrust-consent-sdk', box([b])]] });
+        assert.ok(!b.clicked, 'hidden, disabled or conflicting accessible labels never click');
+      }
+      const shadowReject = button('Only necessary cookies'), shadow = box([shadowReject]);
+      const host = box([]); host.shadowRoot = shadow;
+      bannerPage({ known: [['#usercentrics-root', host]] });
+      assert.ok(shadowReject.clicked, 'recognized shadow-root control still works');
+    });
+    await security('2 · generic cookie containers and CMP host pages never click actions', () => {
+      for (const hostname of ['example.com', 'consent-pref.trustarc.com']) {
+        const b = button('Reject order'), recipes = box([b]);
+        assert.deepEqual(bannerPage({ generic: [recipes], outside: b, hostname }), [], 'ambiguous containers are untouched');
+        assert.ok(!b.clicked, 'no form submission in generic containers');
+      }
+    });
+    await security('3 · canvas noise survives patched builtins and native dimensions', () => {
+      const pristine = page2(1), patched = page2(1);
+      const expected = pixels(pristine);
+      const exportPixels = (g, op) => {
+        vm.runInContext(`exported = null; new HTMLCanvasElement().${op}(${op === 'toBlob' ? '() => {}' : ''})`, g);
+        return [...vm.runInContext('exported.data', g)];
+      };
+      const encoded = exportPixels(pristine, 'toDataURL');
+      vm.runInContext(`Math.min = () => 0;
+        Object.defineProperty(ImageData.prototype, 'width', { get() { return 0; } });
+        Object.defineProperty(ImageData.prototype, 'height', { get() { return 0; } });`, patched);
+      assert.ok(pixels(patched) === expected, 'page patches cannot disable noise');
+      vm.runInContext(`Math.min = () => 1; Math.imul = () => 0; Reflect.apply = () => { throw Error('patched'); };
+        Document.prototype.createElement = () => { throw Error('patched'); }; document = null;
+        Uint8Array = Uint32Array = Array = WeakMap = () => { throw Error('patched'); };`, patched);
+      const raw = g => vm.runInContext(`new CanvasRenderingContext2D().getImageData(0, 0, 64, 64).data`, g);
+      assert.deepEqual([...raw(patched)], [...raw(pristine)], 'all readback dependencies are captured');
+      assert.deepEqual(exportPixels(patched, 'toDataURL'), encoded, 'encoding uses the captured document and methods');
+      assert.deepEqual(exportPixels(patched, 'toBlob'), encoded, 'blob encoding retains noise after page patches');
+      assert.deepEqual([...vm.runInContext('new OffscreenCanvasRenderingContext2D().getImageData(0, 0, 64, 64).data', patched)], [...raw(pristine)], 'offscreen readback uses native dimensions too');
+      // A solid-colour calibration cannot supply a reusable XOR mask for arbitrary content.
+      const masks = [];
+      for (const colour of [64, 128]) {
+        const g = page2(1);
+        vm.runInContext(`ImageData.prototype.colour = ${colour};`, g);
+        const d = raw(g); masks.push([...d].map((v, i) => i % 4 === 3 ? 0 : v ^ colour));
+        const expected = new Uint8ClampedArray(64 * 64 * 4).fill(colour);
+        for (let i = 3; i < expected.length; i += 4) expected[i] = 255;
+        for (let p = 0; p < 64 * 64; p += 64) {
+          const message = Buffer.alloc(52), key = crypto.createHash('sha256').update('test-key-1').digest();
+          key.copy(message);
+          [2, p, ((colour << 24) | (colour << 16) | (colour << 8) | 255) >>> 0, 64, 64].forEach((v, i) => message.writeUInt32BE(v, 32 + i * 4));
+          const hash = crypto.createHash('sha256').update(message).digest().readUInt32BE(0), c = p * 4 + hash % 3;
+          expected[c] += (hash & 4) ? 1 : -1;
+        }
+        assert.deepEqual([...d], [...expected], 'preload hash agrees with Node SHA-256 for every sampled pixel');
+      }
+      assert.notDeepEqual(masks[0], masks[1], 'noise is keyed by pixel content as well as position');
+    });
+    await security('4 · TextMetrics native getter cannot expose unadjusted width', () => {
+      const g = page2(1);
+      assert.equal(vm.runInContext(`(c => {
+        const getter = Object.getOwnPropertyDescriptor(TextMetrics.prototype, 'width').get;
+        for (const f of ['Arial Narrow', 'Futura', 'Comic Neue', 'Optima', 'Papyrus', 'Zapfino']) {
+          c.font = "16px '" + f + "', monospace"; const m = c.measureText('mmm');
+          if (m.width !== getter.call(m) || Object.hasOwn(m, 'width')) return false;
+        }
+        try { getter.call({}); return false; } catch { return true; }
+      })(new CanvasRenderingContext2D())`, g), true, 'prototype reads use private adjusted state and retain brand checks');
+    });
+    await security('5 · invalid breach responses stay unknown and positive warnings survive failures', async () => {
+      for (const body of ['', ' ', '<html>unavailable</html>', 'ABC:1', 'A'.repeat(35) + ':NaN', 'A'.repeat(35) + ':-1', 'A'.repeat(35) + ':1\ninvalid']) {
+        const r = await health.breached(['private-test-password'], { fetch: async () => ({ ok: true, text: async () => body }) });
+        assert.equal(r.get('private-test-password'), null, 'invalid range body stays unknown');
+      }
+      const P = { id: 'regression-health', dir: path.join(dir, 'health') }; fs.mkdirSync(P.dir);
+      const previousVault = vault.of;
+      let at = 1;
+      vault.of = () => ({ ready: Promise.resolve(), listFor: () => [{ id: '1111111111111111', at, site: 'example.com', username: 'owner' }], secret: async () => leaked });
+      try {
+        const fetch = async () => ({ ok: true, text: async () => sha(leaked).slice(5) + ':42' });
+        assert.equal((await health.check(P, { fetch })).items[0].breached, true);
+        const down = async () => { throw Error('offline'); };
+        const failed = await health.check(P, { fetch: down });
+        assert.equal(failed.offline, true); assert.equal(failed.items[0]?.breached, true, 'keep an unchanged password\'s positive breach');
+        at++;
+        const unknown = await health.check(P, { fetch: down });
+        assert.equal(health.load(P).results['1111111111111111'].b, null, 'a changed password has an explicit unknown result');
+        const nodes = new Map(), byId = id => { if (!nodes.has(id)) nodes.set(id, { replaceChildren() {} }); return nodes.get(id); };
+        const ui = vm.createContext({ window: { dotInternal: { on() {}, settings: { get: async () => ({ ok: false }) }, passwords: { health: async () => unknown } } }, document: { getElementById: byId } });
+        vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages/wave3-guard-settings.js'), 'utf8'), ui);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(byId('pwNone').hidden, true, 'incomplete checks never display No problems found');
+      } finally { vault.of = previousVault; }
+    });
+    await security('6 · HTTPS upgrades follow redirects and end with their navigation', () => {
+      S.set('httpsOnly', { enabled: true, always: [] });
+      const tab = wc(A, 'https://start.example/');
+      const begin = () => https.beforeRequest(A, { resourceType: 'mainFrame', url: 'http://shop.example/start', webContents: tab });
+      begin();
+      tab.emit('did-redirect-navigation', { url: 'https://shop.example/home', isMainFrame: true, isSameDocument: false });
+      tab.getURL = () => 'https://shop.example/home'; tab.emit('did-finish-load');
+      assert.equal(https.failed(tab, 'https://shop.example/account', -107), null, 'successful redirects clear the upgrade');
+      begin();
+      tab.emit('did-redirect-navigation', { url: 'https://checkout.other.example/pay', isMainFrame: true, isSameDocument: false });
+      assert.equal(https.failed(tab, 'https://checkout.other.example/pay', -107)?.url, 'http://shop.example/start', 'cross-host redirected failures belong to the upgrade');
+      begin();
+      tab.emit('did-start-navigation', { url: 'https://shop.example/account', isMainFrame: true, isSameDocument: false });
+      assert.equal(https.failed(tab, 'https://shop.example/account', -107), null, 'superseding navigation clears stale upgrades');
+      begin();
+      tab.emit('did-start-navigation', { url: 'https://shop.example/start', isMainFrame: true, isSameDocument: false });
+      assert.equal(https.failed(tab, 'https://shop.example/start', -107), null, 'a new HTTPS navigation to the same URL is also independent');
+      begin();
+      tab.emit('did-start-navigation', { url: 'https://frame.example/', isMainFrame: false, isSameDocument: false });
+      tab.emit('did-redirect-navigation', { url: 'https://frame.example/other', isMainFrame: false, isSameDocument: false });
+      assert.ok(https.failed(tab, 'https://shop.example/start', -107), 'subframe navigation cannot alter the upgrade');
+      begin(); tab.emit('did-stop-loading');
+      assert.equal(https.failed(tab, 'https://shop.example/start', -107), null, 'stopping discards unfinished upgrades');
+      begin();
+      tab.emit('did-redirect-navigation', {}, 'https://other.example/end', false, true);
+      assert.ok(https.failed(tab, 'https://other.example/end', -107), 'legacy positional redirect events work too');
+    });
+    await security('7 · IPv6 Always persists and failed writes grant a session exception', () => {
+      assert.ok(S.set('httpsOnly', { enabled: true, always: ['[2001:db8::1]'] }).ok, 'valid IPv6 site entries');
+      assert.equal(https.upgradeUrl(A, 'http://[2001:db8::1]/'), null);
+      for (const site of ['[bad::ip]', '[::1]:80', 'example.com:80', 'user@example.com', '[::1]/path']) assert.equal(S.set('httpsOnly', { always: [site] }).ok, false, site);
+      S.set('httpsOnly', { enabled: true, always: Array.from({ length: 500 }, (_, i) => `site${i}.example`) });
+      const tab = wc(A, 'https://start.example/');
+      https.beforeRequest(A, { resourceType: 'mainFrame', url: 'http://full.example/', webContents: tab });
+      const bad = https.failed(tab, 'https://full.example/', -107), error = tabsMod.errorPageUrl({ kind: 'insecure', code: -107, ...bad });
+      tab.getURL = () => error;
+      tab.emit('input-event', {}, { type: 'mouseDown' });
+      tab.emit('will-navigate', { url: error.split('?')[0] + '?action=continue&token=' + bad.token + '&always=1', preventDefault() {} });
+      assert.equal(tab.loaded, 'http://full.example/');
+      assert.equal(https.upgradeUrl(A, tab.loaded), null, 'Continue cannot loop when Always is full');
+      assert.equal(S.get('httpsOnly').always.length, 500, 'full stored list stays intact');
+      const originalSet = S.set;
+      try {
+        S.set = () => ({ ok: false, error: 'bad-input', message: 'cannot save' });
+        const refused = https.allow(A, 'refused.example', true);
+        assert.equal(refused.ok, true); assert.equal(refused.always, false); assert.ok(refused.error, 'return the write failure with session fallback');
+        assert.equal(https.upgradeUrl(A, 'http://refused.example/'), null);
+        S.set = () => { throw Error('disk full'); };
+        assert.equal(https.allow(A, 'disk.example', true).always, false, 'disk failure also falls back');
+        assert.equal(https.upgradeUrl(A, 'http://disk.example/'), null);
+      } finally { S.set = originalSet; }
+    });
+    assert.deepEqual(failures, [], 'all seven security regressions pass');
 
     profiles.ofWebContents = realOf;
     console.log('wave 3 guard self-check ok · settings, secure DNS, per-site seeds, banner counts, HTTPS-only links, k-anonymity breach checks and stored booleans');

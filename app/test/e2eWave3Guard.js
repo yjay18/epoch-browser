@@ -63,7 +63,9 @@ module.exports = Object.assign(async ({ S, check, until, sleep, tabs, W, loaded,
     check('G the shield menu shows both switches and the count', !!await until(() => S(`!document.querySelector('#shieldPrint').hidden && document.querySelector('#shieldBanners').textContent === 'Reject cookie banners · 1' && document.querySelector('#shieldBanners').getAttribute('aria-checked') === 'true'`)));
     await S(`closeShield(); true`);
     const generic = await open(at('generic.test', '/generic'));
-    check('G a generic banner gets "necessary only"', !!await until(() => W(generic).getTitle() === 'necessary', 8000), W(generic).getTitle());
+    await sleep(1500);
+    check('G a generic banner stays untouched without a recognized consent container', W(generic).getTitle() === 'Generic fixture'
+      && await W(generic).executeJavaScript(`getComputedStyle(document.querySelector('.cookie-notice')).display !== 'none'`));
     tabs.activate(cmp);
     r = await S(`dot.site.set(${cmpTarget}, {op:'cookies',value:false})`);
     await sleep(1500); await until(() => !W(cmp).isLoading());

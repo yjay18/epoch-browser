@@ -9,10 +9,9 @@ const { siteOf } = require('./agent'); // pure
 const settings = require('./settings-store');
 
 const allowed = new Map();     // profile id -> Set<site> continued over http this run
-const upgrades = new WeakMap(); // wc -> {from, to, back}: the upgrade its current navigation made
+const upgrades = new WeakMap(); // wc -> {from, to, current, back}: this navigation's upgrade and latest redirect
 const warnings = new WeakMap(); // wc -> {token, url, back, site, P, input}: the insecure page it shows
 const watched = new WeakSet();
-const hostOf = url => { try { return new URL(url).hostname.toLowerCase().replace(/\.$/, ''); } catch { return ''; } };
 
 /** Local names never upgrade: localhost, .local, .test, one-label intranet names, loopback and private addresses. */
 function exempt(host) {
@@ -44,7 +43,10 @@ function beforeRequest(P, d) {
   const wc = d.webContents;
   if (wc && !wc.isDestroyed()) {
     const cur = wc.getURL(), w = warnings.get(wc);
-    upgrades.set(wc, { from: d.url, to, back: w ? w.back : /^https?:/i.test(cur) ? cur : '' });
+    const m = upgrades.get(wc);
+    // An HTTP redirect within the same navigation may itself need upgrading. Keep the original fallback and Back.
+    if (m && m.current === d.url) { m.to = to; m.current = to; }
+    else upgrades.set(wc, { from: d.url, to, current: to, back: w ? w.back : /^https?:/i.test(cur) ? cur : '' });
     watch(wc);
   }
   return { redirectURL: to };
@@ -56,7 +58,7 @@ function beforeRequest(P, d) {
  */
 function failed(wc, url, code) {
   const m = upgrades.get(wc);
-  if (!m || code === -3 || hostOf(url) !== hostOf(m.to)) return null;
+  if (!m || code === -3 || url !== m.current) return null;
   upgrades.delete(wc);
   const token = crypto.randomBytes(16).toString('hex'), P = require('./profiles').ofWebContents(wc);
   warnings.set(wc, { token, url: m.from, back: m.back, site: siteOf(m.from), P, input: 0 });
@@ -65,21 +67,39 @@ function failed(wc, url, code) {
 
 /** Continue: P may load site over http, this run or always. */
 function allow(P, site, always) {
-  if (!P || !site) return;
+  if (!P || !site) return { ok: false, error: 'bad-input' };
+  let failure = null;
   if (always) {
-    const s = settings.of(P), cur = s.get('httpsOnly');
-    if (!cur.always.includes(site) && cur.always.length < 500) s.set('httpsOnly', { ...cur, always: [...cur.always, site] });
-  } else {
-    if (!allowed.has(P.id)) allowed.set(P.id, new Set());
-    allowed.get(P.id).add(site);
+    try {
+      const s = settings.of(P), cur = s.get('httpsOnly');
+      const r = cur.always.includes(site) ? { ok: true } : s.set('httpsOnly', { ...cur, always: [...cur.always, site] });
+      if (r.ok) return { ok: true, always: true };
+      failure = r.error || 'not-saved';
+    } catch { failure = 'not-saved'; }
   }
+  // Continue always grants this run's exception, including when Always could not be saved.
+  if (!allowed.has(P.id)) allowed.set(P.id, new Set());
+  allowed.get(P.id).add(site);
+  return { ok: true, always: false, ...(failure ? { error: failure } : {}) };
 }
 
 function watch(wc) {
   if (watched.has(wc)) return;
   watched.add(wc);
   const tabs = require('./tabs'), ACTION = tabs.errorPageUrl({ kind: 'failed', code: 0, url: '' }).split('?')[0] + '?action=';
-  wc.on('did-finish-load', () => { const m = upgrades.get(wc); if (m && wc.getURL() === m.to) upgrades.delete(wc); }); // the upgrade worked
+  wc.on('did-start-navigation', (d, u, inPlace, isMain) => {
+    const main = d.isMainFrame ?? isMain, same = d.isSameDocument ?? inPlace;
+    if (!main || same) return;
+    upgrades.delete(wc); // redirects have their own event; every new navigation supersedes the upgrade
+  });
+  wc.on('did-redirect-navigation', (d, u, inPlace, isMain) => {
+    if (!(d.isMainFrame ?? isMain) || (d.isSameDocument ?? inPlace)) return;
+    const m = upgrades.get(wc);
+    if (m) m.current = d.url || u;
+  });
+  wc.on('did-navigate', () => upgrades.delete(wc)); // main-frame commit, including a successful redirect
+  wc.on('did-finish-load', () => upgrades.delete(wc));
+  wc.on('did-stop-loading', () => upgrades.delete(wc)); // stopped/aborted upgrades must not survive
   wc.on('input-event', (_e, i) => { const w = warnings.get(wc); if (w && ['mouseDown', 'keyDown', 'rawKeyDown'].includes(i.type)) w.input = Date.now(); });
   wc.on('will-navigate', (e, positional) => {
     const target = e.url || positional, w = warnings.get(wc);
@@ -89,9 +109,12 @@ function watch(wc) {
     if (!w || tabs.errorOf(wc.getURL())?.kind !== 'insecure' || !w.input || Date.now() - w.input > 1500) return;
     const q = new URL(target).searchParams;
     if (q.get('token') !== w.token) return;
-    warnings.delete(wc);
-    if (q.get('action') === 'continue') { allow(w.P, w.site, q.get('always') === '1'); wc.loadURL(w.url).catch(() => {}); }
-    else if (q.get('action') === 'back') wc.loadURL(w.back || 'about:blank').catch(() => {});
+    if (q.get('action') === 'continue') {
+      const r = allow(w.P, w.site, q.get('always') === '1');
+      if (!r.ok) return;
+      warnings.delete(wc);
+      wc.loadURL(w.url).catch(() => {});
+    } else if (q.get('action') === 'back') { warnings.delete(wc); wc.loadURL(w.back || 'about:blank').catch(() => {}); }
   });
 }
 

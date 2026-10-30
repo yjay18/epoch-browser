@@ -74,8 +74,11 @@ function siteList(list) {
   const { siteOf } = require('./agent');
   return [...new Set(list.map(raw => {
     const s = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
-    if (!/^[a-z0-9.-]+$/.test(s) || s.length > 253 || siteOf('http://' + s + '/') !== s) bad(`not a site: ${String(raw).slice(0, 80)}`);
-    return s;
+    const ipv6 = /^\[[0-9a-f:.]+\]$/.test(s);
+    if ((!/^[a-z0-9.-]+$/.test(s) && !ipv6) || s.length > 253) bad(`not a site: ${String(raw).slice(0, 80)}`);
+    const site = siteOf('http://' + s + '/'); // URL validates and canonicalizes bracketed IPv6 literals
+    if (!site || (!ipv6 && site !== s)) bad(`not a site: ${String(raw).slice(0, 80)}`);
+    return site;
   }))];
 }
 
