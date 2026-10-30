@@ -120,7 +120,7 @@ module.exports = Object.assign(async ({ S, check, until, sleep, tabs, W, loaded,
     const v = vault.of(P0); await v.ready;
     for (const l of [{ origin: at('mail.test'), username: 'me@mail.test', password: leaked }, { origin: at('shop.test'), username: 'shopper', password: leaked }, { origin: at('old.test'), username: 'old', password: 'password' }, { origin: at('bank.test'), username: 'safe', password: 'vK9#mQ2$wL7!x' }])
       logins.push(await v.save(l));
-    health._setBase(at('127.0.0.1'));
+    health._setBase(`http://127.0.0.1:${port}`);
     vault._setTouchId(async () => false);
     await js(`openSettingsSection('vault'); document.getElementById('pwCheck').click(); true`);
     check('G declining Touch ID runs no check', !!await until(() => js(`document.getElementById('st-pw').textContent === 'Touch ID did not confirm'`)) && ranges.length === 0);

@@ -8,13 +8,15 @@
   let S = null, dnsPick = null; // dnsPick: a provider chosen but not saved yet (it needs an ID or address first)
   const node = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const btn = (text, label, click) => { const b = node('button', 'btn quiet small', text); b.type = 'button'; if (label) b.setAttribute('aria-label', label); b.onclick = click; return b; };
-  const status = (id, r, ok) => { const p = byId(id); p.className = 'status ' + (r.ok ? 'ok' : 'err'); p.textContent = r.ok ? ok || '' : r.message || 'That did not work'; };
+  const sentence = window.DotCopy?.sentence || (t => t);
+  const status = (id, r, ok) => { const p = byId(id); p.className = 'status ' + (r.ok ? 'ok' : 'err'); p.textContent = sentence(r.ok ? ok || '' : r.message || 'That did not work'); };
 
   async function put(key, value, ok) {
     const r = await api.settings.set(key, value);
     status('st-guard', r, ok);
     if (r.ok) S[key] = r.value;
     render();
+    return r;
   }
   function render() {
     if (!S) return;
@@ -45,10 +47,10 @@
     if ((provider === 'nextdns' && !S.dns.nextdns) || (provider === 'custom' && !S.dns.custom)) { dnsPick = provider; render(); byId(provider === 'nextdns' ? 'dnsNext' : 'dnsCustom').focus(); return; }
     dnsPick = null; put('dns', { ...S.dns, provider }, 'Saved');
   };
-  byId('dnsForm').onsubmit = e => {
+  byId('dnsForm').onsubmit = async e => {
     e.preventDefault();
-    const provider = dnsPick || S.dns.provider; dnsPick = null;
-    put('dns', { ...S.dns, provider, nextdns: byId('dnsNext').value.trim(), custom: byId('dnsCustom').value.trim() }, 'Saved');
+    const provider = dnsPick || S.dns.provider; // a refused ID or address keeps the choice open
+    if ((await put('dns', { ...S.dns, provider, nextdns: byId('dnsNext').value.trim(), custom: byId('dnsCustom').value.trim() }, 'Saved')).ok) { dnsPick = null; render(); }
   };
   byId('dnsStrict').onchange = e => put('dns', { ...S.dns, strict: e.target.checked }, 'Saved');
 

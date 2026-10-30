@@ -1577,13 +1577,15 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await sleep(SETTLE_MS); await shoot(p + 'g-03-https-only');
       for (const l of [{ origin: 'https://mail.example.com', username: 'dana@example.com', password: 'shot-reused-1' }, { origin: 'https://shop.example.com', username: 'dana', password: 'shot-reused-1' },
         { origin: 'https://forum.example.net', username: 'dana_k', password: 'password' }]) logins.push(await vault.save(l));
-      await health.check(profile, { from: url.slice(0, -1) });
-      tabs.activate(st); await J(`location.reload();true`); await loaded(st);
-      await J(`openSettingsSection('vault');true`);
-      await until('password issues', () => J(`document.querySelectorAll('#pwIssues li').length >= 3`));
-      await J(`document.getElementById('pwCheck').scrollIntoView({block:'start'});true`);
+      health._setBase(url.slice(0, -1)); require('./vault')._setTouchId(async () => true); // the fake range server; Touch ID as approved
+      tabs.activate(st); await J(`openSettingsSection('vault');document.getElementById('pwCheck').click();true`);
+      try { await until('password issues', () => J(`document.querySelectorAll('#pwIssues li').length >= 3`)); }
+      catch (e) { throw new Error(e.message + ' · ' + await J(`document.getElementById('st-pw').textContent + ' · ' + document.querySelectorAll('#pwIssues li').length`)); }
+      await J(`loadVault();true`); await until('saved logins', () => J(`document.querySelectorAll('#logins li').length >= 3`));
+      await J(`document.getElementById('pwCheck').scrollIntoView({block:'center'});true`);
       await sleep(SETTLE_MS); await shoot(p + 'g-04-check-passwords');
     } finally {
+      require('./vault')._setTouchId(null); health._setBase('https://api.pwnedpasswords.com');
       for (const l of logins) await vault.remove(l.id).catch(() => {});
       require('node:fs').rmSync(require('node:path').join(profile.dir, 'password-health.json'), { force: true });
       settings.set('fingerprint', { level: 'standard', off: [] }); settings.set('httpsOnly', { enabled: false, always: [] });

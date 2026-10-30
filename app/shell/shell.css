@@ -577,7 +577,7 @@ body.overlay.pane-drop::before { display: none; }
 #blocked svg { width: 14px; height: 14px; fill: currentColor; }
 #shieldMenu { width: 320px; max-height: calc(100vh - var(--bar-h) - 24px); overflow-y: auto; }
 #shieldMenu button::before { display: none; }
-#shieldMenu #shieldSite::before { display: block; }
+#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners)::before { display: block; }
 .site-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 10px; color: var(--fg); font: 12px var(--sans); }
 .site-row select { min-width: 64px; max-width: 160px; }
 .site-row select, #panelForm input { color: var(--fg); background: var(--menu); border: 1px solid var(--line-strong); border-radius: 5px; padding: 4px; font: inherit; }
@@ -686,11 +686,11 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 #shieldConnection { color:var(--muted); font:11px var(--sans); }
 #shieldMenu .site-action { width:calc(100% - 16px); margin:4px 8px; min-height:30px; border:1px solid var(--line-strong); border-radius:7px; background:var(--hover); }
 /* the same switch as quick settings and Performance: tinted track, accent thumb when on */
-#shieldMenu #shieldSite::before { width:32px; height:18px; box-sizing:border-box; border-radius:9px; border:1px solid color-mix(in srgb,var(--fg) 48%,transparent); background:color-mix(in srgb,var(--fg) 13%,var(--bg)); box-shadow:none; }
-#shieldSite { position:relative; }
-#shieldSite::after { content:''; position:absolute; left:14px; top:50%; transform:translateY(-50%); width:10px; height:10px; border-radius:50%; background:var(--fg); }
-#shieldMenu #shieldSite[aria-checked="true"]::before { background:color-mix(in srgb,var(--accent) 16%,var(--bg)); border-color:var(--accent); }
-#shieldSite[aria-checked="true"]::after { left:28px; background:var(--accent); }
+#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners)::before { width:32px; height:18px; box-sizing:border-box; border-radius:9px; border:1px solid color-mix(in srgb,var(--fg) 48%,transparent); background:color-mix(in srgb,var(--fg) 13%,var(--bg)); box-shadow:none; }
+#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners) { position:relative; }
+#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners)::after { content:''; position:absolute; left:14px; top:50%; transform:translateY(-50%); width:10px; height:10px; border-radius:50%; background:var(--fg); }
+#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners)[aria-checked="true"]::before { background:color-mix(in srgb,var(--accent) 16%,var(--bg)); border-color:var(--accent); }
+#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners)[aria-checked="true"]::after { left:28px; background:var(--accent); }
 /* one typeface in the popover: the counts and dates were the only mono text left */
 #shieldMenu .sm-n, #shieldMenu .sm-when { font-family:var(--sans); }
 
