@@ -8,7 +8,7 @@
     looks: 'Choose colours, layout and motion.', plugins: 'Manage installed themes and extensions to Dot.',
     startpage: 'Choose what opens in a new tab.', downloads: 'Choose where files are saved.',
     browsing: 'Set tab, gesture and video preferences.', blocking: 'Block ads and trackers, with site exceptions.',
-    permissions: 'Review what websites can access.', sidebar: 'Keep favourite websites in side panels.',
+    apps: 'Manage installed site apps.', permissions: 'Review what websites can access.', sidebar: 'Keep favourite websites in side panels.',
     ai: 'Choose models, keys and browsing permissions.', spending: 'Set spending and task limits.', usage: 'Review model usage and costs.',
     chat: 'Choose what Dot can read in conversations.', ghost: 'Background tabs where agents work for you.',
     vault: 'Manage saved passwords and sign-ins.', wallet: 'Manage payment methods and addresses.',

@@ -14,7 +14,7 @@ const EVENTS = ['navigation:update', 'tabs:update', 'tab:active', 'agent:log', '
   // the tab pass (ARCHITECTURE.md 27.11): rename this group's label (from the group menu, or a new group)
   'tabs:edit-group',
   // Chrome extensions (ARCHITECTURE.md 31): the bar's action buttons, badges and the store's Add to Dot
-  'extensions:update', 'sidebar:update', 'sidebar:resize', 'sidebar:quick', 'sidebar:edit', 'reading:update', 'site-styles:update', 'shortcuts:update'];
+  'site-apps:edit', 'media:update', 'extensions:update', 'sidebar:update', 'sidebar:resize', 'sidebar:quick', 'sidebar:edit', 'reading:update', 'site-styles:update', 'shortcuts:update'];
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
@@ -33,6 +33,9 @@ contextBridge.exposeInMainWorld('dot', {
   taskManager: { open: () => call('tasks:open', {}), list: () => call('tasks:list', {}), end: id => call('tasks:end', { id }) },
   site: { get: target => call('site:get', target), set: (target, patch) => call('site:set', { ...target, ...patch }) },
   siteStyles: { state: target => call('site-styles:state', target), resolve: (target, op, draftId) => call('site-styles:resolve', { ...target, op, ...opt('draftId', draftId) }) },
+  siteApps: { edit: target => call('site-apps:edit', target), install: value => call('site-apps:install', value), cancel: () => call('site-apps:cancel', {}) },
+  phone: { send: target => call('phone:send', target) },
+  media: { state: () => call('media:state', {}), action: (target, op) => call('media:action', { ...target, op }) },
   sidebar: {
     state: () => call('sidebar:state', {}), toggle: () => call('sidebar:toggle', {}), open: id => call('sidebar:open', { id }),
     action: op => call('sidebar:action', { op }),

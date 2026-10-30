@@ -65,6 +65,7 @@ function renderSidebar(s) {
   $('#panelPins').replaceChildren(...s.panels.map(p => {
     const b = el('button', 'icon'); b.type = 'button'; b.title = p.name; b.setAttribute('aria-label', p.name); b.setAttribute('aria-pressed', String(p.id === s.active));
     dotPanelPresets.paintIcon(b, p);
+    if (p.unread) { const badge = el('span', 'panel-unread', p.unread > 99 ? '99+' : String(p.unread)); b.append(badge); b.setAttribute('aria-label', p.name + ' · ' + p.unread + ' unread'); }
     b.onclick = () => call(dot.sidebar.open(p.id)); b.oncontextmenu = e => { e.preventDefault(); call(dot.sidebar.menu(p.id)); }; return b;
   }));
   const panel = s.panels.find(p => p.id === s.active);
@@ -178,7 +179,7 @@ let panelDraft, panelIcon;
 const editor = $('#panelEditor');
 function closePanelEditor() {
   if (editor.hidden) return;
-  editor.hidden = true; panelDraft = null; call(dot.sidebar.cancelEdit()); syncOverlay();
+  const app = panelDraft?.siteApp; editor.hidden = true; panelDraft = null; call(app ? dot.siteApps.cancel() : dot.sidebar.cancelEdit()); syncOverlay();
 }
 function paintPanelEditor() {
   for (const b of $('#panelIconPicker').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.icon === (panelIcon?.kind === 'glyph' ? panelIcon.value : panelIcon?.kind || 'original')));
@@ -188,12 +189,12 @@ function paintPanelEditor() {
 function openPanelEditor(draft) {
   closeQuick(); closeShield(); closeMenu(); closeSuggest(); closeList(); closePanel(); closeStartPanel(); closeProfileMenu(); closeTabSearch();
   panelDraft = draft; panelIcon = draft.panel.icon; editor.hidden = false;
-  $('#panelEditorTitle').textContent = draft.editing ? 'Edit panel' : 'Add to sidebar';
-  $('#panelEditorSave').textContent = draft.editing ? 'Save panel' : 'Add to sidebar';
+  $('#panelEditorTitle').textContent = draft.siteApp ? 'Install as app' : draft.editing ? 'Edit panel' : 'Add to sidebar';
+  $('#panelEditorSave').textContent = draft.siteApp ? 'Install' : draft.editing ? 'Save panel' : 'Add to sidebar';
   $('#panelEditorName').value = draft.panel.name; $('#panelEditorUrl').textContent = draft.panel.url;
   $('#panelEditorMessage').textContent = ''; $('#panelEmoji').value = panelIcon?.kind === 'emoji' ? panelIcon.value : '';
   $('#panelColorEnabled').checked = !!draft.panel.color; $('#panelColor').value = draft.panel.color || '#ff6a2b';
-  const choices = [['original', 'Original', undefined], ...Object.keys(dotPanelPresets.glyphs).map(id => [id, id[0].toUpperCase() + id.slice(1), { kind: 'glyph', value: id }]), ...(draft.favicon ? [['favicon', 'Favicon', { kind: 'favicon', value: draft.favicon }]] : [])];
+  const choices = [['original', 'Original', draft.siteApp ? draft.panel.icon : undefined], ...Object.keys(dotPanelPresets.glyphs).map(id => [id, id[0].toUpperCase() + id.slice(1), { kind: 'glyph', value: id }]), ...(draft.favicon ? [['favicon', 'Favicon', { kind: 'favicon', value: draft.favicon }]] : [])];
   $('#panelIconPicker').replaceChildren(...choices.map(([id, label, icon]) => {
     const b = el('button'); b.type = 'button'; b.dataset.icon = id; b.title = label; b.setAttribute('aria-label', label);
     dotPanelPresets.paintIcon(b, { ...draft.panel, icon, color: undefined });
@@ -216,11 +217,13 @@ $('#panelEditorForm').onsubmit = async e => {
   if (panelIcon && !dotPanelPresets.validIcon(panelIcon)) { $('#panelEditorMessage').textContent = 'Choose one emoji or an icon from the picker.'; return; }
   const draft = panelDraft, b = $('#panelEditorSave'); b.disabled = true;
   try {
-    const r = await call(dot.sidebar.save({ name: $('#panelEditorName').value.trim(), icon: panelIcon, color: $('#panelColorEnabled').checked ? $('#panelColor').value : undefined }));
+    const value = { name: $('#panelEditorName').value.trim(), icon: panelIcon || (draft.siteApp ? draft.panel.icon : undefined), color: $('#panelColorEnabled').checked ? $('#panelColor').value : undefined };
+    const r = await call(draft.siteApp ? dot.siteApps.install({ ...value, png: await iconPng(value) }) : dot.sidebar.save(value));
     if (panelDraft !== draft) return;
     if (r.ok) closePanelEditor(); else $('#panelEditorMessage').textContent = refusal(r);
-  } finally { b.disabled = false; }
+  } catch { $('#panelEditorMessage').textContent = 'Could not install app'; } finally { b.disabled = false; }
 };
+dot.on('site-apps:edit', openPanelEditor);
 dot.on('sidebar:edit', openPanelEditor);
 dot.on('sidebar:update', renderSidebar);
 dot.on('sidebar:quick', openQuick);
@@ -261,4 +264,17 @@ if (surface === 'panelresize') {
   });
   dot.on('sidebar:resize', s => { width = s.width; handle.setAttribute('aria-valuemax', String(s.max)); place(); });
   addEventListener('resize', place); place();
+}
+
+async function iconPng(value) {
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
+  const g = canvas.getContext('2d'); g.clearRect(0, 0, 128, 128);
+  const icon = value.icon;
+  if (icon.kind === 'glyph') {
+    g.fillStyle = value.color || '#ff6a2b';
+    for (const [x, y] of dotPanelPresets.dots(icon.value)) { g.beginPath(); g.arc(8 + x * 8, 8 + y * 8, 5.5, 0, Math.PI * 2); g.fill(); }
+  } else if (icon.kind === 'emoji') { g.font = '88px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(icon.value, 64, 68); }
+  else { const image = new Image(); image.src = icon.value; await image.decode(); g.drawImage(image, 16, 16, 96, 96); }
+  if (value.color && icon.kind !== 'glyph') { g.globalCompositeOperation = 'source-in'; g.fillStyle = value.color; g.fillRect(0, 0, 128, 128); }
+  return canvas.toDataURL('image/png');
 }

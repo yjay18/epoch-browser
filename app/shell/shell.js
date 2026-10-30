@@ -127,7 +127,7 @@ function unecho() {
 // (never the paused strip: the page underneath is the owner's then).
 function syncOverlay() {
   const blocking = window.dotWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
-    || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay;
+    || $('#phonePopover')?.hidden === false || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay;
   const pageOnly = !blocking && !!window.dotWave2?.pageOpen(), want = !!blocking || !!window.dotWave2?.pageOpen();
   document.body.classList.toggle('overlay', want);
   document.body.classList.toggle('pane-drop', !!drag?.overlay);   // the panes stay undimmed under a pane drop's outline
@@ -923,6 +923,7 @@ const commandHandlers = {
   '/run': name => window.dotRoutines.run(name),
   '/reader': () => window.dotReading.reader(),
   '/translate': text => window.dotReading.translate(text),
+  '/send to phone': () => window.dotWave2.sendPhone(),
   '/sidebar': opener(() => dot.sidebar.toggle()),
   '/bookmarks': showBookmarks,
   '/import': opener(() => dot.import.open()),
@@ -987,7 +988,7 @@ function loadHomeCmds() {
 // Home commands are listed only on the home tab, where its own /home (leave a dashboard) replaces ours.
 function commands() {
   const home = active()?.isHome ? homeCmds.filter(x => shownCmd(x) && !x.unlisted && !CORE_HOME.includes(x.c)) : [];
-  return [...routineCmds, ...dashboardCmds, ...home, ...pluginCmds.filter(shownCmd), ...BROWSER.filter(b => !home.some(h => h.c === b.c))];
+  return [{ c: '/send to phone', d: 'Send to phone', run: commandHandlers['/send to phone'] }, ...routineCmds, ...dashboardCmds, ...home, ...pluginCmds.filter(shownCmd), ...BROWSER.filter(b => !home.some(h => h.c === b.c))];
 }
 
 let matches = [], sel = 0;
@@ -2096,6 +2097,7 @@ function onEscape() {
   if (!suggest.hidden) return closeSuggest();
   if (!tabSearch.hidden) return closeTabSearch();
   if (!profileMenu.hidden) return closeProfileMenu();
+  if (!$('#phonePopover').hidden) return window.dotWave2.closePhone();
   if (!$('#panelEditor').hidden) return window.dotPhaseA.closePanelEditor();
   if (!$('#quickSettings').hidden) return window.dotPhaseA.closeQuick();
   if (!shieldMenu.hidden) return closeShield();
@@ -2119,6 +2121,7 @@ document.addEventListener('mousedown', e => {
   if (!e.target.closest('.bar')) { closeMenu(); closeSuggest(); closeList(); closePanel(); closeStartPanel(); }
   if (!e.target.closest('.prof')) closeProfileMenu();
   if (!e.target.closest('#shieldMenu, #blocked')) closeShield();
+  if (!e.target.closest('#phonePopover') && !e.target.closest('#siteSendPhone')) window.dotWave2?.closePhone();
   if (!e.target.closest('#panelEditor')) window.dotPhaseA?.closePanelEditor();
   if (!e.target.closest('#quickSettings')) window.dotPhaseA?.closeQuick();
   if (!e.target.closest('.tkwrap')) closeTakeOverMenu();

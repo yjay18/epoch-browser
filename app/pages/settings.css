@@ -394,3 +394,8 @@ input.switch:hover:not(:disabled) { border-color:var(--accent); }
 .link-rule-form .field { width: 100%; }
 #linkRules li { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid #ffffff14; }
 #linkRules .rule-text { flex: 1; overflow-wrap: anywhere; }
+
+.settings-panel-icon { width:22px; height:22px; display:inline-flex; align-items:center; justify-content:center; flex:none; }
+.settings-panel-icon svg { width:22px; height:22px; }
+#sidebarPanels .switch-row { margin-left:auto; gap:10px; }
+#installedApps .field { min-width:100px; width:180px; }

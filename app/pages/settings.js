@@ -1339,7 +1339,10 @@ function renderSidebarSettings() {
     const row = el('li', 'row'), name = el('span', '', p.name), remove = el('button', 'btn quiet', 'Remove');
     name.title = p.url; remove.disabled = locked;
     remove.onclick = () => save('sidebar', { ...S.settings.sidebar, panels: S.settings.sidebar.panels.filter(x => x.id !== p.id) }, 'sidebar', 'Panel removed');
-    row.append(name, remove); return row;
+    const icon = el('span', 'settings-panel-icon'); dotPanelPresets.paintIcon(icon, p);
+    const label = el('label', 'switch-row', 'Unread count'), toggle = el('input', 'switch'); toggle.type = 'checkbox'; toggle.setAttribute('role', 'switch'); toggle.checked = p.showUnread !== false; toggle.disabled = locked; toggle.setAttribute('aria-label', 'Unread count for ' + p.name);
+    toggle.onchange = () => save('sidebar', { ...S.settings.sidebar, panels: S.settings.sidebar.panels.map(x => x.id === p.id ? { ...x, showUnread: toggle.checked } : x) }, 'sidebar', 'Saved');
+    label.append(toggle); row.append(icon, name, label, remove); return row;
   }));
 }
 let addingSidebarPanel = false;
@@ -1399,7 +1402,7 @@ function wireLinks() {
   };
 }
 
-const RENDER = { links: renderLinks, navigation: renderBrowsing, sidebar: renderSidebarSettings, safeBrowsing: renderSafe, search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi, pip: renderBrowsing, spellcheck: renderBrowsing,
+const RENDER = { links: renderLinks, siteApps: renderSiteApps, navigation: renderBrowsing, sidebar: renderSidebarSettings, safeBrowsing: renderSafe, search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi, pip: renderBrowsing, spellcheck: renderBrowsing,
   chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, agent: renderSteps, agentSites: renderAgentSites, weather: renderWeather };
 
 async function start() {
@@ -1452,4 +1455,24 @@ function panelLooks(look) { dotPanelPresets.setSymbols(look.panelSymbols); if (S
 if (api) {
   api.on('looks:update', panelLooks);
   call(api.looks.get()).then(r => { if (r.ok) panelLooks(r); });
+}
+
+function renderSiteApps() {
+  $('installedApps').replaceChildren(...S.settings.siteApps.map(a => {
+    const row = el('li', 'row'), icon = el('span', 'settings-panel-icon'), name = el('input', 'field');
+    dotPanelPresets.paintIcon(icon, a); name.value = a.name; name.maxLength = 40; name.setAttribute('aria-label', 'App name');
+    row.append(icon, name);
+    for (const [op, label] of [['open', 'Open'], ['rename', 'Rename'], ['uninstall', 'Uninstall']]) {
+      const b = el('button', 'btn quiet', label); b.type = 'button';
+      b.onclick = async () => {
+        if (op === 'uninstall' && b.dataset.confirm !== 'yes') { b.dataset.confirm = 'yes'; b.textContent = 'Remove app and data?'; return; }
+        b.disabled = true;
+        try { const r = await call(api.settings.set('siteAppAction', { id: a.id, op, name: name.value.trim(), confirmed: op === 'uninstall' })); $('st-apps').textContent = r.ok ? '' : r.message || 'Could not update app'; }
+        finally { b.disabled = false; }
+      };
+      row.append(b);
+    }
+    return row;
+  }));
+  $('appsEmpty').hidden = S.settings.siteApps.length > 0;
 }

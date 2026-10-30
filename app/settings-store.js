@@ -11,6 +11,7 @@ const { SHARED_DIRNAME } = require('./paths');
 const DEFAULTS = Object.freeze({
   links: { rules: [] },
   navigation: { archiveHours: 0, swipe: true },
+  siteApps: [],
   memory: { enabled: true },
   resume: { days: 30 },
   recovery: { log: false },
@@ -81,6 +82,7 @@ const VALIDATE = {
   },
   siteKeywords(v) { try { return require('./site-keywords').validate(v); } catch (e) { bad(e.message); } },
   shortcuts(v) { try { return require('./shortcuts').validate(v); } catch (e) { bad(e.message); } },
+  siteApps: value => require('./site-apps').validate(value),
   memory(v) { obj(v); return { enabled: bool(v.enabled, 'enabled') }; },
   resume(v) { obj(v); return { days: oneOf(v.days, [7, 30, 90], 'days') }; },
   recovery(v) { obj(v); return { log: bool(v.log, 'log') }; },
@@ -174,7 +176,7 @@ const VALIDATE = {
       if (p.color !== undefined && (typeof p.color !== 'string' || !/^#[a-fA-F0-9]{6}$/.test(p.color))) bad('invalid panel colour');
       const preset = symbols.presetFor(u.href);
       const zoom = p.zoom === undefined ? (['whatsapp', 'messenger'].includes(preset) ? .8 : 1) : oneOf(p.zoom, require('./nav-extras').FACTORS, 'panel zoom');
-      return { id, name, url: u.href, ...(p.favicon ? { favicon: p.favicon } : {}), ...(p.icon ? { icon: { kind: p.icon.kind, value: p.icon.value } } : {}), ...(p.color ? { color: p.color.toLowerCase() } : {}), width: int(p.width === undefined ? 760 : p.width, 360, 10000, 'panel width'), zoom };
+      return { id, name, url: u.href, showUnread: p.showUnread === undefined ? true : bool(p.showUnread, 'show unread'), ...(p.favicon ? { favicon: p.favicon } : {}), ...(p.icon ? { icon: { kind: p.icon.kind, value: p.icon.value } } : {}), ...(p.color ? { color: p.color.toLowerCase() } : {}), width: int(p.width === undefined ? 760 : p.width, 360, 10000, 'panel width'), zoom };
     });
     return { enabled: bool(v.enabled, 'enabled'), panels, width: Math.max(360, int(v.width, 280, 10000, 'panel width')) };
   },
@@ -368,7 +370,11 @@ function register(ctx) {
       electron: process.versions.electron, chrome: process.versions.chrome,
       node: process.versions.node, platform: process.platform, arch: process.arch }
   }), 'settings');
-  ctx.handle('settings:set', ({ key, value }, { profile } = {}) => (profile?.incognito && ['links', 'navigation', 'siteKeywords', 'shortcuts', 'memory', 'resume', 'recovery', 'updates', 'schedules', 'teaching'].includes(typeof key === 'string' ? key.split('.')[0] : key) ? { ok: false, error: 'incognito' } : typeof key === 'string' ? of(profile).set(key, value) : { ok: false, error: 'bad-input', message: 'unknown setting' }), 'settings');
+  ctx.handle('settings:set', ({ key, value }, { profile, W } = {}) => {
+    if (key === 'siteAppAction') return require('./site-apps').manage(W, value);
+    if (key === 'siteApps' || (typeof key === 'string' && key.startsWith('siteApps.'))) return { ok: false, error: 'forbidden' };
+    return profile?.incognito && ['links', 'navigation', 'siteKeywords', 'shortcuts', 'memory', 'resume', 'recovery', 'updates', 'schedules', 'teaching'].includes(key.split?.('.')[0] ?? key) ? { ok: false, error: 'incognito' } : typeof key === 'string' ? of(profile).set(key, value) : { ok: false, error: 'bad-input', message: 'unknown setting' };
+  }, 'settings');
   const picking = new Set(); // one folder dialog at a time per profile
   ctx.handle('settings:pick-downloads-dir', async (_p, { profile, ctx: pc } = {}) => {
     if (picking.has(profile.id)) return { ok: false, error: 'busy' };
