@@ -16,7 +16,7 @@ function refusal(t, sites) {
   try { u = new URL(t.url); } catch { return 'This page could not be checked.'; }
   const host = u.hostname.toLowerCase().replace(/\.$/, '');
   let route;
-  try { route = decodeURIComponent(u.pathname + u.search); } catch { route = u.pathname + u.search; }
+  try { route = decodeURIComponent(u.pathname + u.search + u.hash.replace(/^#/, '/')); } catch { route = u.pathname + u.search + u.hash.replace(/^#/, '/'); }
   if (u.username || u.password) return 'This address contains sign-in details. Use @page or @tab.';
   if (sites.some(s => { const i = s.indexOf('/'), h = i < 0 ? s : s.slice(0, i), p = i < 0 ? '' : s.slice(i); return (host === h || host.endsWith('.' + h)) && route.startsWith(p); }) ||
       /bank|banking|credit|wallet|pay|americanexpress|capitalone|citi|schwab|fidelity|vanguard|coinbase|venmo|revolut|monzo|wise|aib|boi|ptsb/i.test(host) ||
@@ -142,7 +142,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
   async function read(pg, t, fieldsOnly, source = readSource, mark = true) {
     if (!pg) throw new Error('That page is not available.');
     const frames = () => {
-      if (!fieldsOnly && (pg.frameUrls?.() || []).some(url => { try { return refusal({ url: new URL(url).origin + '/' }, frameSites); } catch { return false; } }))
+      if (!fieldsOnly && (pg.frameUrls?.() || []).some(url => { try { return refusal({ url }, frameSites); } catch { return false; } }))
         throw new Error('An embedded sign-in or payment page needs @page or @tab.');
     };
     pg.safety?.(safetyStart); frames();

@@ -97,6 +97,13 @@ function sse() {
   };
 }
 
+/** Recall snippets belong only to the requesting turn, never retained/replayed tool history. */
+function omitRecall(wire) {
+  const ids = new Set(wire.flatMap(m => Array.isArray(m?.content) ? m.content : []).filter(b => b?.type === 'tool_use' && b.name === 'recall_search').map(b => b.id));
+  return wire.map(m => m && ({ ...m, ...(Array.isArray(m.content) ? { content: m.content.map(b => b?.type === 'tool_result' && (ids.has(b.tool_use_id) || typeof b.content === 'string' && b.content.startsWith('Recall results ('))
+    ? { ...b, content: 'Earlier Recall results omitted. Search Recall again if needed.' } : b) } : {}) }));
+}
+
 /** Stored messages -> request turns (newest kept first, within HISTORY_CHARS; must start with a user turn). Pure. */
 function toWire(msgs, budget = HISTORY_CHARS) {
   const out = [];
@@ -104,10 +111,11 @@ function toWire(msgs, budget = HISTORY_CHARS) {
     const m = msgs[i];
     if (m.role === 'assistant' && !m.text) continue; // a failed reply sends nothing
     const content = (m.role === 'user' && m.context ? m.context + '\n\n' + m.text : m.text)+(m.role==='user'&&m.pageInfo?'\n\n'+m.pageInfo:'')+(m.role==='user'&&m.labOn?'\n\nLab is on for this chat.':'');
-    const size = m.wire ? JSON.stringify(m.wire).length : JSON.stringify({ role: m.role, content, ...(m.reasoning ? { reasoning: m.reasoning } : {}) }).length;
+    const saved = m.wire ? omitRecall(m.wire) : null;
+    const size = saved ? JSON.stringify(saved).length : JSON.stringify({ role: m.role, content, ...(m.reasoning ? { reasoning: m.reasoning } : {}) }).length;
     if (out.length && size > budget) break;
     budget -= size;
-    if(m.wire){out.unshift(...m.wire);continue;}
+    if(saved){out.unshift(...saved);continue;}
     out.unshift({ role: m.role, content, ...(m.role === 'assistant' && m.reasoning ? { reasoning: m.reasoning } : {}) });
   }
   while (out.length && out[0].role !== 'user') out.shift();
@@ -154,7 +162,7 @@ function clean(c) {
   for (const m of c.messages.slice(-MAX_MSGS)) {
     if (!m || (m.role !== 'user' && m.role !== 'assistant') || typeof m.text !== 'string') continue;
     const x = { id: typeof m.id === 'string' ? m.id.slice(0, 24) : 'm' + hex(4), role: m.role, text: m.text.slice(0, MAX_REPLY), at: num(m.at) || 0 };
-    if(Array.isArray(m.wire)&&JSON.stringify(m.wire).length<=HISTORY_CHARS)x.wire=m.wire;
+    if(Array.isArray(m.wire)&&JSON.stringify(m.wire).length<=HISTORY_CHARS)x.wire=omitRecall(m.wire);
     if(m.labOn===true)x.labOn=true;
     if(typeof m.pageInfo==='string')x.pageInfo=m.pageInfo.slice(0, PAGE_LIMIT);
     if (typeof m.context === 'string') x.context = m.context.slice(0, PAGE_LIMIT + 4 * OTHER_LIMIT + 2000);
@@ -410,18 +418,21 @@ function create(c = {}) {
       const r = await readSealed(path.join(dir, FILE), deps().safe(), MAX_FILE);
       if (r.state === 'locked') { locked = true; process.stderr.write('chats could not be read\n'); return; } // Keychain denied: none, file kept
       reset = r.state === 'reset'; // damaged: moved to chats.bin.bad, new chats save normally
-      if (r.state === 'ok') adopt(r.data);
+      const migrated = r.state === 'ok' && adopt(r.data);
       migratePick();
       const before = chats.length;
       chats = purge(chats, retention()).sort((a, b) => b.at - a.at);
-      if (retention() === 'never' || chats.length !== before) persist(); // 'never' removes the file
+      if (retention() === 'never' || chats.length !== before || migrated) persist(); // 'never' removes the file
     } finally { if (settle) settle(); }
   }
   /** Chats read from disk join the ones in memory (a store that unlocked late keeps this session's chats too). */
   function adopt(obj) {
-    const old = (Array.isArray(obj && obj.chats) ? obj.chats : []).map(clean).filter(Boolean);
+    const saved = Array.isArray(obj && obj.chats) ? obj.chats : [];
+    const migrated = saved.some(c => Array.isArray(c?.messages) && c.messages.some(m => Array.isArray(m?.wire) && JSON.stringify(m.wire) !== JSON.stringify(omitRecall(m.wire))));
+    const old = saved.map(clean).filter(Boolean);
     chats = [...chats, ...old.filter(o => !chats.some(c => c.id === o.id))].slice(0, MAX_CHATS);
     if (!pick && obj && obj.pick && typeof obj.pick.provider === 'string' && typeof obj.pick.model === 'string') pick = { provider: obj.pick.provider, model: obj.pick.model };
+    return migrated;
   }
 
   function migratePick(saved = pick) {
@@ -435,7 +446,7 @@ function create(c = {}) {
     const snapshot = () => {
       let keep = chats.slice(0, MAX_CHATS), json;
       // shortcut: past ~58 MB the oldest chats are left out (a bigger file could not be read back); upgrade to per-chat files if that ever matters
-      while ((json = JSON.stringify({ v: 1, chats: keep.map(c => ({ ...c, messages: c.messages.map(m => { const { streaming, ...rest } = m; return rest; }) })), pick })).length > MAX_FILE * 0.9 && keep.length > 1) keep = keep.slice(0, Math.ceil(keep.length * 0.9));
+      while ((json = JSON.stringify({ v: 1, chats: keep.map(c => ({ ...c, messages: c.messages.map(m => { const { streaming, ...rest } = m; return rest.wire ? { ...rest, wire: omitRecall(rest.wire) } : rest; }) })), pick })).length > MAX_FILE * 0.9 && keep.length > 1) keep = keep.slice(0, Math.ceil(keep.length * 0.9));
       return json;
     };
     queue = queue.then(async () => {
@@ -1183,7 +1194,7 @@ function create(c = {}) {
         if (!error && !paused)
           tail.push({ role: 'assistant', content: res.tools?.length ? 'Stopped.' : lastTurnText || 'Done' });
         // Automatic text is never replayed on a later turn; explicit @page/@tab history keeps its existing contract.
-        reply.wire = textWire(tail.map(m => m.role === 'user' && Array.isArray(m.content) ? { ...m, content: m.content.map(b => pageCalls.has(b.tool_use_id) ? { ...b, content: 'Earlier page read omitted. Call read_page again if needed.' } : b) } : m));
+        reply.wire = omitRecall(textWire(tail.map(m => m.role === 'user' && Array.isArray(m.content) ? { ...m, content: m.content.map(b => pageCalls.has(b.tool_use_id) ? { ...b, content: 'Earlier page read omitted. Call read_page again if needed.' } : b) } : m)));
       }
       if (prof && !error && !paused && !ctrl.signal.aborted) {
         const blocks=wire.slice(wireStart).flatMap(m=>Array.isArray(m.content)?m.content:[]);
@@ -1418,7 +1429,7 @@ const list = q => legacy().list(q);     // deprecated (pass 4.5)
 
 /** Tests only (e2eWait): scaled-down waits. Returns the previous values. */
 function _setWaits(w = {}) { const was = { FIRST_MS, IDLE_MS, ATTEMPT_MS, WAIT_NOTE_MS }; ({ FIRST_MS = FIRST_MS, IDLE_MS = IDLE_MS, ATTEMPT_MS = ATTEMPT_MS, WAIT_NOTE_MS = WAIT_NOTE_MS } = w); return was; }
-module.exports = { TOOL_ERROR_MAX, latestDashboardPicture,toolContent,textWire,wireTokens, of, create, RETENTIONS, windowMs, purge, parseRefs, sse, toWire, register, _setDeps, _setWaits,
+module.exports = { omitRecall, TOOL_ERROR_MAX, latestDashboardPicture,toolContent,textWire,wireTokens, of, create, RETENTIONS, windowMs, purge, parseRefs, sse, toWire, register, _setDeps, _setWaits,
   load, list }; // the last two: deprecated (pass 4.5)
 
 // ---------------------------------------------------------------------------------------------

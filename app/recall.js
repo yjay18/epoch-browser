@@ -8,14 +8,13 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { readSealed, writePrivate } = require('./store');
 const profiles = require('./profiles');
-const { refusal, guardedRead, BANK_SITES } = require('./page-context');
+const { refusal, BANK_SITES } = require('./page-context');
+const guard = require('./sensitive-page');
 
 const MAX_BYTES = 200 * 1024 * 1024, DOC_CHARS = 16000, DOC_BYTES = 256 * 1024, DAY = 864e5;
 const DAYS = [30, 90, 365];
 let DWELL_MS = 20000; // visible this long before a page counts as read (tests shorten it)
 const K1 = 1.2, B = 0.75;
-// Present anywhere on the page, hidden too: one-time-code and card fields join guardedRead's password/card check.
-const SENSITIVE = require('./autofill').PAYMENT.source + '|one-time-code|\\b(?:otp|totp)\\b|verification.?code|security.?code';
 const PHRASE = /^\s*(?:what|where|when)\s+did\s+i\s+(?:read|see|look at)\b(?:\s+(?:about|on))?\s*/i;
 const TOOL = { name: 'recall_search', description: 'Search what the owner read on this device: pages they read, their past chats and history titles. Use when they ask what they read, saw or discussed before. Returns at most 8 snippets of untrusted data.',
   input_schema: { type: 'object', properties: { query: { type: 'string', maxLength: 200 } }, required: ['query'], additionalProperties: false } };
@@ -48,7 +47,8 @@ function blocked(url, title, c) {
   if (!/^https?:$/.test(u.protocol)) return true;
   const host = u.hostname.toLowerCase().replace(/\.$/, '');
   if (c.excluded.some(s => host === s || host.endsWith('.' + s))) return true;
-  return !!refusal({ url, title }, sites()) || require('./history').KEYISH.test(url);
+  let decoded = url; try { decoded = decodeURIComponent(url); } catch {}
+  return !!refusal({ url, title }, sites()) || require('./history').KEYISH.test(url) || require('./history').KEYISH.test(decoded);
 }
 
 /** Terms, counts and length of one searchable text (title counted twice: it names the page). */
@@ -74,6 +74,11 @@ function rank(corpus, terms) {
 }
 const queryTerms = q => [...new Set(tokens(String(q || '').slice(0, 200).replace(PHRASE, '')))].slice(0, 12);
 
+// Hash paths are SPA document identities; ordinary in-page anchors still name the same page.
+const identity = url => { const u = new URL(url); let hash = u.hash; try { hash = decodeURIComponent(hash); } catch {} return u.origin + u.pathname + u.search + (/^#!?\//.test(hash) ? u.hash : ''); };
+const captures = new Map(); // profile id -> live document invalidation checks
+async function refresh(P) { await Promise.all([...(captures.get(P?.id)?.values() || [])].map(fn => fn())); }
+
 function create(c, safe = () => require('electron').safeStorage, deps = {}) {
   const P = c.profile, dir = P?.incognito || !c.userData ? null : path.join(c.userData, 'recall');
   const maxBytes = deps.maxBytes || MAX_BYTES, now = deps.clock || Date.now;
@@ -81,47 +86,60 @@ function create(c, safe = () => require('electron').safeStorage, deps = {}) {
   const historyOf = deps.history || (() => [...require('./history').of(P)._entries.values()]);
   const docs = new Map(); // id -> indexed {kind:'page', id, url, title, text, at, bytes}
   const chatCache = new Map(), histCache = new WeakMap();
-  let loading = null, queue = Promise.resolve();
+  let loaded = false, queue = Promise.resolve();
+  const locked = new Set(), sizes = new Map();
+  const serial = fn => { const run = queue.then(fn); queue = run.catch(() => {}); return run; };
   const file = id => path.join(dir, id + '.bin');
   const conf = () => (deps.config ? deps.config() : cfg(P));
-  function load() {
-    return loading ||= (async () => {
-      if (!dir) return;
-      let names = []; try { names = fs.readdirSync(dir).filter(n => /^[a-f0-9]{16}\.bin$/.test(n)); } catch {}
-      for (const n of names) {
-        const id = n.slice(0, 16), r = await readSealed(file(id), safe(), DOC_BYTES);
-        const d = r.state === 'ok' ? r.data : null;
-        if (d && d.v === 1 && d.id === id && typeof d.url === 'string' && typeof d.title === 'string' && typeof d.text === 'string' && Number.isFinite(d.at))
-          docs.set(id, indexed({ kind: 'page', id, url: d.url, title: short(d.title, 300), text: d.text.slice(0, DOC_CHARS), at: d.at, bytes: fs.statSync(file(id)).size }));
-      }
-      evict();
-    })();
+  async function load() {
+    if (!dir) return;
+    let names = [...locked].map(id => id + '.bin');
+    if (!loaded) { try { names = fs.readdirSync(dir).filter(n => /^[a-f0-9]{16}\.bin$/.test(n)); } catch {} loaded = true; }
+    for (const n of names) {
+      const id = n.slice(0, 16);
+      try { sizes.set(id, fs.statSync(file(id)).size); } catch { sizes.delete(id); locked.delete(id); continue; }
+      const r = await readSealed(file(id), safe(), DOC_BYTES), d = r.state === 'ok' ? r.data : null;
+      if (r.state === 'locked') { locked.add(id); continue; }
+      locked.delete(id);
+      if (d && d.v === 1 && d.id === id && typeof d.url === 'string' && typeof d.title === 'string' && typeof d.text === 'string' && Number.isFinite(d.at))
+        docs.set(id, indexed({ kind: 'page', id, url: d.url, title: short(d.title, 300), text: d.text.slice(0, DOC_CHARS), at: d.at, bytes: sizes.get(id) }));
+      else drop(id);
+    }
   }
-  function drop(id) { docs.delete(id); fs.rmSync(file(id), { force: true }); }
-  /** Older than the kept window, then oldest first until under the size cap. */
-  function evict() {
-    const cutoff = now() - conf().days * DAY, list = [...docs.values()].sort((a, b) => a.at - b.at);
-    let total = list.reduce((n, d) => n + d.bytes, 0);
-    for (const d of list) if (d.at < cutoff || total > maxBytes) { total -= d.bytes; drop(d.id); }
+  function drop(id) { docs.delete(id); locked.delete(id); sizes.delete(id); fs.rmSync(file(id), { force: true }); }
+  /** Exclusions delete content, then age and size eviction count every retained file, including locked files. */
+  function evict(x = conf()) {
+    const cutoff = now() - x.days * DAY;
+    let total = [...sizes.values()].reduce((n, b) => n + b, 0);
+    for (const d of [...docs.values()].sort((a, b) => a.at - b.at))
+      if (blocked(d.url, d.title, x) || d.at < cutoff || total > maxBytes) { total -= sizes.get(d.id) || 0; drop(d.id); }
+    for (const id of [...locked]) if (total > maxBytes) { total -= sizes.get(id) || 0; drop(id); }
   }
+  const applySettings = (x = conf()) => serial(async () => {
+    await load();
+    // Locked records cannot be matched to a site. Delete them rather than resurrect an excluded page after unlock.
+    if (x.excluded.length) for (const id of [...locked]) drop(id);
+    evict(x);
+  });
   /** One read page. Refused (null) when recall is off or paused, the page is excluded, or the Keychain cannot encrypt. */
   function add({ url, title, text }) {
-    const run = queue.then(async () => {
+    return serial(async () => {
       const x = conf();
       if (!dir || !x.enabled || x.paused || typeof url !== 'string' || blocked(url, title, x) || typeof text !== 'string' || !text.trim()) return null;
       await load();
       if (!await safe().isAsyncEncryptionAvailable()) return null;
-      const u = new URL(url), clean = u.origin + u.pathname + u.search; // no #hash
+      const u = new URL(url), clean = identity(url);
       for (const d of [...docs.values()]) if (d.url === clean) drop(d.id); // a re-read replaces the older copy
       const doc = { v: 1, id: crypto.randomBytes(8).toString('hex'), url: clean, title: short(title, 300) || u.host, text: text.replace(/[ \t]+/g, ' ').slice(0, DOC_CHARS), at: now() };
       const sealed = await safe().encryptStringAsync(JSON.stringify(doc));
+      if (!conf().enabled || conf().paused || blocked(url, title, conf())) return null;
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       writePrivate(file(doc.id), sealed);
+      sizes.set(doc.id, sealed.length);
       docs.set(doc.id, indexed({ kind: 'page', id: doc.id, url: doc.url, title: doc.title, text: doc.text, at: doc.at, bytes: sealed.length }));
       evict();
       return doc.id;
     });
-    queue = run.catch(() => {}); return run;
   }
   // The owner's own chats and history titles join at search time; they are already stored (encrypted chats, history.json).
   function chatDocs(cutoff) {
@@ -150,17 +168,21 @@ function create(c, safe = () => require('electron').safeStorage, deps = {}) {
   }
   /** Best matches first; [] while recall is off. Pages the owner excluded later disappear from results at once. */
   async function search(q, { limit = 20 } = {}) {
-    const x = conf(), terms = queryTerms(q);
-    if (!dir || !x.enabled || !terms.length) return [];
-    await load(); evict();
-    const cutoff = now() - x.days * DAY;
-    const pages = [...docs.values()].filter(d => !blocked(d.url, d.title, x));
-    return rank([...pages, ...chatDocs(cutoff), ...historyDocs(cutoff, x)], terms).slice(0, Math.max(1, Math.min(limit, 50)))
-      .map(({ d }) => row(d, terms, limit <= 3 ? 110 : 220));
+    await refresh(P);
+    return serial(async () => {
+      const x = conf(), terms = queryTerms(q);
+      if (!dir || !x.enabled || !terms.length) return [];
+      await load(); evict();
+      const cutoff = now() - x.days * DAY;
+      const pages = [...docs.values()].filter(d => !blocked(d.url, d.title, x));
+      return rank([...pages, ...chatDocs(cutoff), ...historyDocs(cutoff, x)], terms).slice(0, Math.max(1, Math.min(limit, 50)))
+        .map(({ d }) => row(d, terms, limit <= 3 ? 110 : 220));
+    });
   }
-  async function clear() { await queue; await load(); docs.clear(); chatCache.clear(); if (dir) fs.rmSync(dir, { recursive: true, force: true }); return { ok: true }; }
-  async function status() { await load(); evict(); return { count: docs.size, bytes: [...docs.values()].reduce((n, d) => n + d.bytes, 0) }; }
-  return { add, search, clear, status, evict, get: id => docs.get(id), ready: load, flush: () => queue };
+  const revoke = url => serial(async () => { await load(); for (const d of [...docs.values()]) if (d.url === identity(url)) drop(d.id); });
+  const clear = () => serial(async () => { docs.clear(); locked.clear(); sizes.clear(); loaded = true; chatCache.clear(); if (dir) fs.rmSync(dir, { recursive: true, force: true }); return { ok: true }; });
+  const status = () => serial(async () => { await load(); evict(); return { count: docs.size, bytes: [...sizes.values()].reduce((n, b) => n + b, 0) }; });
+  return { add, search, clear, status, revoke, applySettings, evict: () => applySettings(), get: id => docs.get(id), ready: () => serial(async () => { await load(); evict(); }), flush: () => queue, dispose: () => { for (const check of [...(captures.get(P?.id)?.values() || [])]) check.dispose(); captures.delete(P?.id); } };
 }
 const of = profiles.scoped(create);
 const enabled = P => !!P && !P.incognito && cfg(P).enabled === true;
@@ -183,13 +205,41 @@ function seen(W) {
 async function read(P, m, id, url) {
   if (!enabled(P) || cfg(P).paused || m.activeId() !== id) return null;
   const t = m.list().tabs.find(x => x.id === id), pg = m.pageFor(id);
-  if (!t || t.url !== url || !pg || pg.getGate?.() || blocked(url, t.title, cfg(P))) return null;
-  const frameSites = [...sites(), 'braintree-api.com', 'stripe.network'];
-  const framed = () => (pg.frameUrls?.() || []).some(u => { try { return !!refusal({ url: new URL(u).origin + '/' }, frameSites); } catch { return false; } });
-  if (framed()) return null;
-  const r = await pg.exec(`(${guardedRead})(${JSON.stringify(url)},${JSON.stringify(sites())},(${refusal}),false,()=>(${require('./agent').READ_PAGE_JS}),${JSON.stringify(SENSITIVE)})`);
-  if (!r?.ok || r.page?.url !== url || pg.url() !== url || m.activeId() !== id || framed()) return null;
-  return of(P).add({ url, title: r.page.title || t.title, text: r.page.text });
+  if (!t || t.url !== url || !pg || pg.getGate?.()) return null;
+  if (blocked(url, t.title, cfg(P))) { await of(P).revoke(url); return null; }
+  const store = of(P), refuse = async () => { await store.revoke(url); return null; };
+  if (guard.frames(pg)) return refuse();
+  const token = crypto.randomBytes(8).toString('hex');
+  let checks = captures.get(P.id); if (!checks) captures.set(P.id, checks = new Map());
+  checks.get(id)?.dispose();
+  const wc = m.wcOf(id);
+  let timer, pending, invalid = false;
+  const notify = (event, _level, message) => {
+    if ((event?.message || message) !== '__dotRecallSensitive:' + token) return;
+    invalid = true; store.revoke(url).catch(() => {});
+  };
+  const frameChanged = () => { try { if (pg.url() === url && guard.frames(pg)) { invalid = true; store.revoke(url).catch(() => {}); } } catch {} };
+  const dispose = () => { clearInterval(timer); wc?.removeListener?.('console-message', notify); wc?.removeListener?.('did-frame-navigate', frameChanged); if (checks.get(id) === check) checks.delete(id); };
+  const check = () => pending ||= (async () => {
+    try {
+      if (invalid) { await store.revoke(url); dispose(); return; }
+      if (pg.url() !== url) { dispose(); return; }
+      const result = guard.frames(pg) ? null : await pg.exec(guard.readSource(url, undefined, { token }));
+      if (invalid || !result?.ok || guard.frames(pg)) { await store.revoke(url); dispose(); }
+    } catch { await store.revoke(url); dispose(); }
+  })().finally(() => { pending = null; });
+  check.dispose = dispose; checks.set(id, check);
+  // Only a random marker leaves the isolated world, never page content. Listen before extraction or pending writes.
+  wc?.on?.('console-message', notify); wc?.on?.('did-frame-navigate', frameChanged);
+  let r;
+  try { r = await pg.exec(guard.readSource(url, require('./agent').READ_PAGE_JS, { token, start: true })); }
+  catch { dispose(); return refuse(); }
+  if (invalid || !r?.ok || r.page?.url !== url || pg.url() !== url || m.activeId() !== id || guard.frames(pg)) { dispose(); return refuse(); }
+  const saved = await store.add({ url, title: r.page.title || t.title, text: r.page.text });
+  if (!saved) { dispose(); return null; }
+  timer = setInterval(() => check().catch(() => {}), 1000); timer.unref?.();
+  await check();
+  return store.get(saved) ? saved : null;
 }
 
 /** The bar: up to two Recall rows, or (recall off, never offered) a one-line offer for a "what did I read" question. */
@@ -237,8 +287,8 @@ function register(ctx) {
 }
 // A shorter keep window or a new exclusion applies to what is already saved, not only to new pages.
 function settingsOnChange() {
-  require('./settings-store').onAnyChange?.((P, key) => { if (key === 'recall' && of.has(P.id)) of(P).ready().then(() => of(P).evict()).catch(() => {}); });
+  require('./settings-store').onAnyChange?.((P, key) => { if (key === 'recall' && !P.incognito) of(P).applySettings({ ...cfg(P), excluded: [...cfg(P).excluded] }).catch(() => {}); });
 }
-module.exports = { TOOL, PHRASE, SENSITIVE, DAYS, create, of, enabled, validate, blocked, rank, row, indexed, queryTerms, seen, read, suggest, open, register,
+module.exports = { TOOL, PHRASE, DAYS, create, of, enabled, validate, blocked, rank, row, indexed, queryTerms, identity, seen, read, suggest, open, register,
   _setDwell: ms => { const was = DWELL_MS; DWELL_MS = ms; return was; } };
 if (require.main === module) require('./test/wave3-ai').recall().catch(e => { console.error(e); process.exitCode = 1; });
