@@ -291,12 +291,18 @@ fs.mkdirSync(A.dir); fs.mkdirSync(B.dir);
         const d = raw(g); masks.push([...d].map((v, i) => i % 4 === 3 ? 0 : v ^ colour));
         const expected = new Uint8ClampedArray(64 * 64 * 4).fill(colour);
         for (let i = 3; i < expected.length; i += 4) expected[i] = 255;
-        for (let p = 0; p < 64 * 64; p += 64) {
-          const message = Buffer.alloc(52), key = crypto.createHash('sha256').update('test-key-1').digest();
-          key.copy(message);
-          [2, p, ((colour << 24) | (colour << 16) | (colour << 8) | 255) >>> 0, 64, 64].forEach((v, i) => message.writeUInt32BE(v, 32 + i * 4));
-          const hash = crypto.createHash('sha256').update(message).digest().readUInt32BE(0), c = p * 4 + hash % 3;
-          expected[c] += (hash & 4) ? 1 : -1;
+        const keyed = (...words) => { // SHA-256(key || words), first 32 bits: the preload's own construction
+          const message = Buffer.alloc(52); crypto.createHash('sha256').update('test-key-1').digest().copy(message);
+          words.forEach((v, i) => message.writeUInt32BE(v >>> 0, 32 + i * 4));
+          return crypto.createHash('sha256').update(message).digest().readUInt32BE(0);
+        };
+        let digest = 0x811c9dc5;
+        for (const word of new Uint32Array(expected.buffer)) digest = Math.imul(digest ^ word, 0x01000193);
+        digest >>>= 0;
+        for (let k = 0; k < 64; k++) { // 4096 pixels: 64 keyed positions
+          const p = keyed(3, k, digest, 64, 64) % 4096, i = p * 4;
+          const hash = keyed(2, p, (expected[i] << 24) | (expected[i + 1] << 16) | (expected[i + 2] << 8) | expected[i + 3], 64, 64), c = i + hash % 3;
+          expected[c] = expected[c] === 0 ? 1 : expected[c] === 255 ? 254 : expected[c] + ((hash & 4) ? 1 : -1);
         }
         assert.deepEqual([...d], [...expected], 'preload hash agrees with Node SHA-256 for every sampled pixel');
       }

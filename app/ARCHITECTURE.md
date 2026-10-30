@@ -7231,8 +7231,10 @@ are the sandbox gates; native e2e/shots and actual macOS Handoff/Dock delivery r
   HMAC-SHA256(per-run random secret, profile id + top site): stable within a site, different across sites, profiles and
   restarts. A separately domain-separated HMAC supplies a private 256-bit readback key. In the main world, before page
   scripts and through the existing native-looking `kit`: fixed-length SHA-256 of that key, a domain, pixel index,
-  original RGBA and native image dimensions chooses a one-level channel adjustment for every 64th opaque pixel (every
-  pixel for images smaller than 64 pixels). All runtime dependencies, including native dimension getters and the document,
+  original RGBA and native image dimensions chooses a one-level channel adjustment for opaque pixels at one position in
+  64, at most 1024 per readback (every pixel for images smaller than 64 pixels). The positions are the same keyed hash of
+  their index, an FNV digest of the whole image and its dimensions, so a solid calibration canvas does not reveal where
+  another image changes; a 1920x1080 `getImageData` adds a few ms (it added ~25 ms at every 64th pixel). All runtime dependencies, including native dimension getters and the document,
   are captured at preload time. `getImageData` (2D and Offscreen) and `toDataURL`/`toBlob` use this noise (a noised copy;
   empty, huge or tainted canvases fall through to the native call and its errors); WebGL `UNMASKED_VENDOR/RENDERER`
   read a plausible Apple GPU chosen by seed; Web Audio buffers are scaled once in place by a per-site factor within
@@ -7309,7 +7311,9 @@ a strict pattern: any password, card or one-time-code field anywhere on the page
 auth/payment frames, page-context's sign-in/account/bank/payment URL and title rules, `BANK_SITES` and banking-like hosts,
 key-bearing URLs and the owner's excluded sites (host or subdomain, up to 200). Never indexed: private windows (no folder,
 channels refused), agent-held tabs (a navigation gate), ghosts and site apps (never in a window's tab manager), internal
-pages. Chats (`chat-store` `_chats`, only when that profile's store is open) and history titles join at search time;
+pages. A saved page stays watched while its document is open (`sensitive-page.js` `watch`): a MutationObserver checks
+only added subtrees, changed controls and frames (a whole-document scan per mutation cost ~8 ms on a 6000-node page), main
+re-runs the full check every second, and a late password/card/code field or sign-in frame revokes the record. Chats (`chat-store` `_chats`, only when that profile's store is open) and history titles join at search time;
 they are already stored. Search is BM25 (k1 1.2, b 0.75, title counted twice) in plain JS over pages, chats and history,
 with "what did I read about" stripped from the query; results carry kind, title, address, date, a ~220-character
 snippet and highlight ranges, never the full text. Excluding a site hides its saved pages at once.

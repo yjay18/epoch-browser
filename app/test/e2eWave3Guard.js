@@ -8,6 +8,11 @@ const CMP = `<!doctype html><title>Consent fixture</title><h1>Article</h1><scrip
   + '<button id="onetrust-reject-all-handler" onclick="document.title=\\'rejected\\'">Reject all</button></div></div>'), 400);</script>`;
 const GENERIC = `<!doctype html><title>Generic fixture</title><div class="cookie-notice" style="position:fixed;bottom:0;padding:16px;background:#eee">We use cookies
   <button onclick="document.title='accepted'">Accept</button><button onclick="document.title='necessary'">Necessary cookies only</button></div>`;
+// a reject-button id outside the consent container, and one inside it that says Accept: neither is ever clicked
+const DECOY = `<!doctype html><title>Decoy fixture</title><div id="onetrust-consent-sdk"></div><p>Shop</p>
+  <button id="onetrust-reject-all-handler" onclick="document.title='clicked'">Accept all</button>`;
+const DECOY_INSIDE = `<!doctype html><title>Decoy fixture</title><div id="onetrust-consent-sdk"><div id="onetrust-banner-sdk" style="position:fixed;bottom:0;padding:16px;background:#eee">We use cookies
+  <button id="onetrust-reject-all-handler" onclick="document.title='clicked'">Accept all</button></div></div>`;
 const FP = `<!doctype html><title>Canvas fixture</title><canvas id="c" width="220" height="60"></canvas><script>
   const x = document.getElementById('c').getContext('2d'); x.fillStyle = '#f60'; x.fillRect(0, 0, 220, 60); x.fillStyle = '#123'; x.font = '18px serif'; x.fillText('Dot fingerprint 1234', 8, 36);</script>`;
 
@@ -22,6 +27,8 @@ module.exports = Object.assign(async ({ S, check, until, sleep, tabs, W, loaded,
     res.setHeader('content-type', 'text/html');
     if (p === '/cmp') return res.end(CMP);
     if (p === '/generic') return res.end(GENERIC);
+    if (p === '/decoy') return res.end(DECOY);
+    if (p === '/decoy-inside') return res.end(DECOY_INSIDE);
     if (p === '/fp') return res.end(FP);
     if (p === '/.well-known/change-password') return res.end('<!doctype html><title>Change password</title>');
     res.end(`<!doctype html><title>Plain ${host}${p}</title><p>plain http</p>`);
@@ -50,6 +57,15 @@ module.exports = Object.assign(async ({ S, check, until, sleep, tabs, W, loaded,
     await until(() => !W(fa).isLoading()); await sleep(200); await loaded(fa);
     check('G switching it off in the shield reloads the site without noise', r.ok && store.get('fingerprint').off.includes('fp-a.test') && !!await until(async () => (await seen(fa))[0] === await clean(fa)));
     check('G other sites keep it', (await seen(fb))[0] !== await clean(fb));
+    // 1920x1080 readback: the noise is a bounded number of keyed pixels, so it costs a few ms, not a full pass
+    const bench = `(() => { const c = document.createElement('canvas'); c.width = 1920; c.height = 1080; const x = c.getContext('2d');
+      const g = x.createLinearGradient(0, 0, 1920, 1080); g.addColorStop(0, '#f60'); g.addColorStop(1, '#123'); x.fillStyle = g; x.fillRect(0, 0, 1920, 1080);
+      x.fillStyle = '#fff'; x.font = '48px serif'; for (let i = 0; i < 20; i++) x.fillText('Dot fingerprint ' + i, 20, 50 + i * 50);
+      const med = a => a.sort((p, q) => p - q)[a.length >> 1], gi = [], du = [];
+      for (let i = 0; i < 7; i++) { let t = performance.now(); x.getImageData(0, 0, 1920, 1080); gi.push(performance.now() - t); t = performance.now(); c.toDataURL(); du.push(performance.now() - t); }
+      return { getImageData: Math.round(med(gi)), toDataURL: Math.round(med(du)) }; })()`;
+    const noisy = await W(fb).executeJavaScript(bench), native = await W(fb).executeJavaScriptInIsolatedWorld(1999, [{ code: bench }]);
+    check('G 1080p canvas noise adds under 30 ms to getImageData and toDataURL', noisy.getImageData - native.getImageData < 30 && noisy.toDataURL - native.toDataURL < 30, { noisy, native });
     store.set('fingerprint', saved.fingerprint);
 
     // ---- cookie banners ----
@@ -66,6 +82,9 @@ module.exports = Object.assign(async ({ S, check, until, sleep, tabs, W, loaded,
     await sleep(1500);
     check('G a generic banner stays untouched without a recognized consent container', W(generic).getTitle() === 'Generic fixture'
       && await W(generic).executeJavaScript(`getComputedStyle(document.querySelector('.cookie-notice')).display !== 'none'`));
+    const decoy = await open(at('decoy.test', '/decoy')), decoyInside = await open(at('decoy-in.test', '/decoy-inside'));
+    await sleep(1500);
+    check('G a known reject id outside its consent container, or labelled Accept, is never clicked', W(decoy).getTitle() === 'Decoy fixture' && W(decoyInside).getTitle() === 'Decoy fixture');
     tabs.activate(cmp);
     r = await S(`dot.site.set(${cmpTarget}, {op:'cookies',value:false})`);
     await sleep(1500); await until(() => !W(cmp).isLoading());

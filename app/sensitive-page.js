@@ -51,30 +51,31 @@ function sensitiveGuard(sites, refuse, classify) {
     if (!s || s.doc !== document || s.url !== expected || s.token !== options.token) {
       const revoked = s?.doc === document && s.url === expected && s.revoked;
       s?.stop();
-      s = window.__dotRecallGuard = { doc: document, url: expected, token: options.token, revoked: !!revoked, notified: false, roots: new Set(), observers: [], stop() { this.observers.forEach(o => o.disconnect()); this.roots.forEach(r => r.removeEventListener?.('load', this.inspect, true)); } };
+      s = window.__dotRecallGuard = { doc: document, url: expected, token: options.token, revoked: !!revoked, notified: false, roots: new Set(), observers: [], stop() { this.observers.forEach(o => o.disconnect()); this.roots.forEach(r => r.removeEventListener?.('load', this.onload, true)); } };
     }
-    const inspect = s.inspect || (() => {
-      s.revoked ||= !!check(expected);
-      if (s.revoked) { s.stop(); if (!s.notified) { s.notified = true; console.debug('__dotRecallSensitive:' + s.token); } return; }
-      const observe = root => {
-        if (!s.roots.has(root)) {
-          s.roots.add(root);
-          const o = new MutationObserver(records => {
-            s.revoked ||= records.some(r => r.type === 'attributes' && r.oldValue != null && scan(r.target, r) || Array.from(r.addedNodes || []).some(n => n.querySelectorAll && scan(n)));
-            inspect();
-          });
-          o.observe(root, { subtree: true, childList: true, attributes: true, attributeOldValue: true, characterData: true }); s.observers.push(o);
-          root.addEventListener?.('load', inspect, true);
-        }
-        for (const e of root.querySelectorAll('*')) {
-          if (e.shadowRoot) observe(e.shadowRoot);
-          try { if (e.contentDocument) observe(e.contentDocument); } catch {}
-        }
-      };
-      observe(document);
-    });
-    s.inspect = inspect;
-    inspect();
+    const flag = () => { s.stop(); if (!s.notified) { s.notified = true; console.debug('__dotRecallSensitive:' + s.token); } };
+    // Mutations are checked where they happen (added subtrees, changed controls and frames), never with a whole-document
+    // scan: a busy page mutates many times a second. Main re-runs the full check every second (recall.js).
+    const changed = r => r.type !== 'attributes' ? Array.from(r.addedNodes || []).some(n => n.querySelectorAll && scan(n))
+      : /^I?FRAME$/.test(r.target.tagName) ? !!(scan(r.target) || r.oldValue != null && scan(r.target, r)) : editable(r.target) && (field(r.target) || r.oldValue != null && field(r.target, r));
+    const observe = root => {
+      if (!s.roots.has(root)) {
+        s.roots.add(root);
+        const o = new MutationObserver(records => {
+          if (s.revoked) return;
+          s.revoked = location.href !== expected || records.some(changed);
+          if (s.revoked) return flag();
+          for (const r of records) for (const n of r.addedNodes || []) if (n.querySelectorAll) inner(n);
+        });
+        o.observe(root, { subtree: true, childList: true, attributes: true, attributeOldValue: true }); s.observers.push(o);
+        root.addEventListener?.('load', s.onload, true);
+      }
+      inner(root);
+    };
+    const inner = root => { for (const e of root.querySelectorAll('*')) { if (e.shadowRoot) observe(e.shadowRoot); try { if (e.contentDocument) observe(e.contentDocument); } catch {} } };
+    s.onload ||= e => { if (/^I?FRAME$/.test(e.target?.tagName) && !s.revoked) { s.revoked = !!check(expected); if (s.revoked) flag(); else observe(document); } };
+    s.revoked ||= !!check(expected);
+    if (s.revoked) flag(); else observe(document);
     return s.revoked ? 'This document became sensitive.' : '';
   }
   return { field, check, watch };

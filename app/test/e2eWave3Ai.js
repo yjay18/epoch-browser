@@ -82,12 +82,23 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     await until(() => sw.executeJavaScript(`document.querySelector('#recallEnabled').checked === true`));
     await sw.executeJavaScript(`document.querySelector('#recallSite').value = 'https://127.0.0.1/x'; document.querySelector('#recallExclude').requestSubmit(); true`);
     check('W3 Settings excludes a site and hides its saved pages', !!await until(() => store.get('recall').excluded.includes('127.0.0.1')) && (await R.of(P0).search('fresnel')).length === 0);
+    check('W3 excluding a site deletes its saved pages', (await R.of(P0).status()).count === 0);
     await sw.executeJavaScript(`document.querySelector('#recallExcluded button').click(); true`);
     await until(() => !store.get('recall').excluded.length);
+    check('W3 removing the exclusion brings nothing back', (await R.of(P0).search('fresnel')).length === 0);
+    await R.of(P0).add({ url: 'https://coast.example/lighthouses', title: 'Lighthouses', text: 'The Fresnel lens guided ships past the reef.' });
     await sw.executeJavaScript(`document.querySelector('#recallClear').click(); true`);
     check('W3 Clear all needs a second click', (await R.of(P0).status()).count === 1);
     await sw.executeJavaScript(`document.querySelector('#recallClear').click(); true`);
     check('W3 Clear all removes every saved page', !!await until(async () => (await R.of(P0).status()).count === 0));
+
+    // a page that grows a password field after it was saved is taken out of recall
+    tabs.activate(st.id); tabs.activate(article);
+    check('W3 a page read again after Clear all is saved again', !!await until(async () => (await R.of(P0).status()).count === 1, 8000));
+    await W(article).executeJavaScript(`setTimeout(() => { const i = document.createElement('input'); i.type = 'password'; document.body.append(i); setTimeout(() => i.remove(), 50); }, 100); true`);
+    check('W3 a late password field revokes the saved page, even once removed', !!await until(async () => (await R.of(P0).status()).count === 0, 8000));
+    await sleep(1500);
+    check('W3 and it is not saved again while that document stays open', (await R.of(P0).status()).count === 0);
 
     // ---- C8 rewrite ----
     const form = await open('/w3/form'); tabs.activate(form); const fw = W(form);
@@ -127,6 +138,15 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     check('W3 Accept refuses when the text changed meanwhile', !!await until(() => S(`document.querySelector('#aiMessage').textContent.includes('changed')`)) && await fw.executeJavaScript(`document.querySelector('#note').value === 'typed meanwhile'`));
     await S(`document.querySelector('#aiDiscard').click(); true`);
     check('W3 Discard closes the card', await S(`document.querySelector('#aiPopover').hidden`));
+    // Accept inserts only into the pinned field: a focus handler that moves focus elsewhere makes it refuse
+    await fw.executeJavaScript(`(n => { n.value = 'helo wrld'; n.focus(); return true; })(document.querySelector('#note'))`); await S(`dot.writeAi.open()`);
+    await S(`document.querySelector('#aiPresets [data-preset=grammar]').click(); true`); await until(() => visible('#aiActions'));
+    await fw.executeJavaScript(`(n => { n.addEventListener('focus', () => document.querySelector('#subject').focus()); n.blur(); return true; })(document.querySelector('#note'))`);
+    const subjectBefore = await fw.executeJavaScript(`document.querySelector('#subject').value`);
+    await S(`document.querySelector('#aiAccept').click(); true`);
+    check('W3 Accept refuses when the page moves focus to another field', !!await until(() => S(`document.querySelector('#aiMessage').textContent.includes('changed')`))
+      && await fw.executeJavaScript(`document.querySelector('#note').value === 'helo wrld' && document.querySelector('#subject').value === ${JSON.stringify(subjectBefore)}`));
+    await S(`document.querySelector('#aiDiscard').click(); true`);
 
     // ---- ask about this space ----
     n = requests.length;

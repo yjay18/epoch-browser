@@ -196,11 +196,17 @@ function inPage(opts) {
     const C2D = typeof CanvasRenderingContext2D === 'function' ? CanvasRenderingContext2D.prototype : null;
     const gain = 1 - (1 + mix(11) % 1000) * 1e-6; // Web Audio: one inaudible, per-site scale
 
-    // Sparse opaque pixels move one level in one channel; the hash includes the original pixel, not just its position.
+    // About one pixel in 64, at most 1024 per readback (a 1080p readback costs a few ms), at keyed positions that also
+    // depend on a digest of the whole image: a solid calibration canvas does not reveal where another image is changed.
+    // Each chosen opaque pixel moves one level in one channel; that hash includes the original pixel, not just its place.
+    const U32 = Uint32Array, bufferOf = getDesc(Object.getPrototypeOf(Uint8Array.prototype), 'buffer').get;
     const noise = (d, width, height) => {
-      const n = width * height, step = n < 64 ? 1 : 64;
-      for (let p = 0; p < n; p += step) {
-        const i = p * 4;
+      const n = width * height, count = n < 64 ? n : n >>> 6 > 1024 ? 1024 : n >>> 6, words32 = new U32(apply(bufferOf, d, []), 0, n);
+      let digest = 0x811c9dc5;
+      for (let p = 0; p < n; p++) digest = imul(digest ^ words32[p], 0x01000193);
+      digest >>>= 0;
+      for (let k = 0; k < count; k++) {
+        const p = n < 64 ? k : keyed(3, k, digest, width, height) % n, i = p * 4;
         if (d[i + 3] !== 255) continue;
         const r = keyed(2, p, (d[i] << 24) | (d[i + 1] << 16) | (d[i + 2] << 8) | d[i + 3], width, height);
         const c = i + r % 3, v = d[c];
