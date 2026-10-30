@@ -53,10 +53,19 @@ module.exports = async h => {
     tabs.activate(web);
     await until(async () => (await bar()).value === url);
 
+    const modeLeft = await S(`document.getElementById('barMode').getBoundingClientRect().left`);
+    const meterSaved = await S(`({spend,mode})`);
+    await S(`takeUsage({today:{usd:0.0163,planUsd:0.0112},session:{usd:0.0163}});true`);
+    check('W1 meter is one daily chip with a detailed native tooltip', await S(`$('#spend').textContent==='$0.02 today' && !$('#spend').hidden && $('#mode').hidden && $('#spend').title.includes('plan') && $('#spend').getAttribute('aria-label').includes('usage details')`));
+    await S(`takeUsage({today:{usd:0},session:{usd:0}});true`);
+    check('W1 zero spend hides the cost chip', await S(`$('#spend').hidden`));
+    await S(`spend=${JSON.stringify(meterSaved.spend)};mode=${JSON.stringify(meterSaved.mode)};renderMeter();true`);
+    check('W1 compact icons have 28px targets and both glyph representations', await S(`['back','forward','barMode','sidebarToggle','chat','commandButton'].every(id=>{const b=document.getElementById(id),r=b.getBoundingClientRect();return r.width>=28 && r.height>=28 && !!b.title;}) && !!document.querySelector('#g-shield .glyph-dots circle') && getComputedStyle(document.querySelector('#g-shield .glyph-stroke')).strokeWidth==='1.5px'`));
     // click: the whole URL selected; a second click: the caret where it lands
     const at = await S(`(r => ({ x: Math.round(r.left + 60), y: Math.round(r.top + r.height / 2), x2: Math.round(r.left + 12) }))(document.getElementById('cmd').getBoundingClientRect())`);
     await click(at.x, at.y);
     b = await bar();
+    check('W1 focusing the address keeps the mode icon in place',await S(`document.getElementById('barMode').getBoundingClientRect().left===${modeLeft} && document.getElementById('reload').getBoundingClientRect().width===28`));
     check('5d a click into the bar selects the whole URL', b.focused && b.start === 0 && b.end === url.length && !b.idle, b);
     await sleep(400);
     await click(at.x2, at.y);

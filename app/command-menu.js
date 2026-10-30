@@ -16,14 +16,21 @@
     if (row.source && row.source !== 'dot') return row.source === 'start-page' ? 'Start page' : 'Plugins';
     return categories.find(([, re]) => re.test(row.c))?.[0] || 'Other';
   }
-  function groups(rows, filter = '') {
+  function groups(rows, filter = '', recent = []) {
     const q = filter.trim().toLowerCase(), out = new Map();
     for (const row of rows) {
       if (q && !(row.c + ' ' + row.d + ' ' + category(row)).toLowerCase().includes(q)) continue;
       const name = category(row); if (!out.has(name)) out.set(name, []); out.get(name).push(row);
     }
-    return [...out].map(([name, rows]) => ({ name, rows }));
+    const groups = [...out].map(([name, rows]) => ({ name, rows }));
+    const recents = recent.map(key => rows.find(row => row.c === key.c && (row.source || 'dot') === key.source)).filter(Boolean);
+    if (!q && recents.length) groups.unshift({ name: 'Recent', rows: recents });
+    return groups;
   }
-  const api = { category, groups };
+  function shortcut(c, platform) {
+    const key = { '/new': 'T', '/close': 'W', '/reload': 'R', '/reader': '⇧R', '/sidebar': '⇧S', '/print': 'P' }[c];
+    return key ? (platform === 'darwin' ? '⌘' : 'Ctrl+') + key : '';
+  }
+  const api = { category, groups, shortcut };
   if (typeof module !== 'undefined') module.exports = api; else root.DotCommandMenu = api;
 })(typeof window === 'undefined' ? globalThis : window);

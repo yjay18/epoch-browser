@@ -55,7 +55,7 @@ module.exports = async h => {
   const SET = tabs.openSettings(); opened.add(SET); await loaded(SET);
   const I = js => W(SET).executeJavaScript(js);
   await I(`openSettingsSection('extensions'); true`);
-  const bar = () => S(`({ exts: [...document.querySelectorAll('#exts .ext')].map(b => ({ id: b.dataset.id, title: b.title, img: (b.querySelector('img').src || '').slice(0, 22),
+  const bar = () => S(`({ exts: [...document.querySelectorAll('#exts .ext')].map(b => ({ id: b.dataset.id, title: b.title, label: b.getAttribute('aria-label'), img: (b.querySelector('img').src || '').slice(0, 22),
     badge: b.querySelector('.xbadge')?.textContent || '' })), shown: !document.querySelector('#exts').hidden, menu: !document.querySelector('#extMenu').hidden,
     add: document.querySelector('#extAdd').hidden ? null : document.querySelector('#extAdd').dataset.id })`);
   let storePage = false;
@@ -205,7 +205,7 @@ module.exports = async h => {
     check('31 the menu button shows; an unpinned extension has no button', !!await until(async () => { const b = await bar(); return b.menu && !b.shown; }), await bar());
     r = await I(`dotInternal.extensions.set(${JSON.stringify(ID)}, { pinned: true })`);
     const pinned = await until(async () => { const b = await bar(); return b.shown && b.exts.length === 1 && b.exts[0].badge === '7' && b; });
-    check('31 pinned: its action button, icon and the badge its service worker set', r.ok && !!pinned && pinned.exts[0].id === ID && pinned.exts[0].title === 'Dot test'
+    check('31 pinned: its action button, icon and the badge its service worker set', r.ok && !!pinned && pinned.exts[0].id === ID && pinned.exts[0].title === 'Dot test · extension badge: 7' && pinned.exts[0].label === pinned.exts[0].title
       && pinned.exts[0].img === 'data:image/png;base64,', pinned || await bar());
     const btn = await S(`(r => ({ x: r.x, y: r.y, w: r.width, h: r.height }))(document.querySelector('#exts .ext').getBoundingClientRect())`);
     const wins0 = BrowserWindow.getAllWindows().length;

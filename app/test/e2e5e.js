@@ -82,7 +82,7 @@ module.exports = async h => {
     await focusBar(); type('quokka');
     b = await barUntil(x => x.rows.some(r => r.kind === 'tab'));
     const ti = b.rows.findIndex(r => r.kind === 'tab');
-    check('5e an open tab shows as Switch to tab', ti > 0 && b.rows[ti].sw === 'Switch to tab' && b.rows.filter(r => r.u === host + '/next?q=quokka-tab').length === 1, b.rows);
+    check('5e an open tab has a Tab source tag', ti > 0 && b.rows[ti].sw === 'Tab' && b.rows.filter(r => r.u === host + '/next?q=quokka-tab').length === 1, b.rows);
     for (let i = 0; i <= ti; i++) press('Down');
     await barUntil(x => x.rows[ti]?.sel);
     press('Return');

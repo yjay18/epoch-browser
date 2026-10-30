@@ -6942,3 +6942,33 @@ messages, capability gates and image-history omission, plus page-capture/phaseD'
 only a loopback fake provider for a late first byte, live wait/Stop, fresh retry, mid-stream silence, image blocks, OTP
 pixels and password refusal. `shot.js` adds the wait note beside Stop, raising the expected total from 138 to 139 PNGs.
 The worktree runner runs plain Node only; Electron e2e, screenshots and native capture remain for the integrator.
+
+
+## 63. Wave 1 polish: bar, tabs and popovers
+
+This overrides earlier presentation rules for the assigned Wave 1 items. Focus decoration uses `:focus-visible`
+in shell, Settings, chat and panels. Closing Find clears its selection, fixing the grey Account highlight.
+Compact glyphs use solid strokes, stronger contrast, native tooltips and targets of at least 28 px; larger sidebar
+glyphs retain dot art. Extension badges name their extension and count in the title and accessible label.
+
+One rounded `$0.02 today` chip replaces Free/plan accounting text and hides at zero; its usage dialog retains the
+breakdown. Keep/Undo is a pill with Keep primary. Unpinned tabs share widths and separators, retain decoded real
+favicons during loading and use dots only as fallback. Their orange active marker is independent of group colour.
+Suggestions retain reload/mode positions, dim less and label Tab/Bookmark/History sources.
+
+The shield shows host, connection state, a positive Blocking switch, requested permissions and All permissions….
+`permissions.usedFor` holds request names per WebContents document in a WeakMap, resets on navigation, ignores
+permission checks alone and persists nothing. Clear data and Agent rules have bordered buttons; existing sender,
+origin and confirmation guards remain. Each command-menu opening collapses everything except Recent; six command
+choices stay in this shell session, matched by source, with actual keyboard shortcuts at the right.
+
+Add a key is the keyless composer's primary action and Send is disabled; instant local commands retain their Enter
+path. New chat is a labelled button and clears draft text/previews, including a prior owner `@panel` mention.
+Opening a panel alone never attaches it. Vertical tabs move the existing address controls into the navigation row;
+main and renderer share a 45 px header plus optional 28 px bookmarks. Horizontal mode restores the original row order.
+
+Node and existing Electron tests cover these behaviors, including Find cleanup, no automatic panel attachment,
+command recents, badge labels, cost, composer, tabs and rail geometry. Existing shot scenes use the updated controls,
+a real fixture favicon and native pointer modality. `w1-usage-popover` and `w1-composer-no-key` raise the enforced
+expected count from 157 to **159 PNGs**. Electron smoke aborts in macOS `_RegisterApplication` before app startup here;
+native e2e and regenerated PNGs remain unverified.

@@ -58,6 +58,12 @@ function animation(reduced = false, unsafe = false) {
     assert.equal(require('../dashboards').prefs({model:'anthropic:claude-sonnet-5-5'}).model, 'anthropic:claude-sonnet-5-5');
     assert.ok(commands.groups(require('../command-list')).flatMap(g => g.rows).length === require('../command-list').length);
     assert.equal(commands.category({ c: '/space delete' }), 'Spaces');
+    const catalog = [{c:'/new',d:'New',source:'dot'}, {c:'/new',d:'Plugin',source:'plugin:x'}, {c:'/close',d:'Close',source:'dot'}];
+    assert.deepEqual(commands.groups(catalog, '', [{c:'/new',source:'plugin:x'}])[0], {name:'Recent', rows:[catalog[1]]});
+    assert.equal(commands.groups(catalog, 'Close', [{c:'/new',source:'dot'}])[0].name, 'Tabs');
+    assert.equal(commands.shortcut('/reload', 'darwin'), '⌘R');
+    assert.equal(commands.shortcut('/sidebar', 'linux'), 'Ctrl+⇧S');
+    assert.equal(commands.shortcut('/settings', 'darwin'), '');
     assert.equal(commands.groups([{ c: '/custom', d: 'One', source: 'plugin:x' }], 'custom')[0].name, 'Plugins');
     assert.equal(commands.groups(require('../command-list'), 'translate')[0].rows[0].c, '/translate');
     const source = require('../command-sources'), handlers = {}, calls = [];

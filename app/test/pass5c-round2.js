@@ -302,6 +302,8 @@ module.exports = async ({ P, check, reject }) => {
         return true;
       },
       echo: () => {},
+      commandRows: [],
+      rememberCommand() {},
       commands: () => [],
       homeCmds: [{ c: '/time night' }],
       dashboardCmds: [],

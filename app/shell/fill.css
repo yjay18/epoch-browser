@@ -5,3 +5,5 @@
 .fill li:hover, .fill li[aria-selected="true"] { background: var(--hover); }
 .fill .t { font-size: 13px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fill .s { font: 11.5px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+:focus:not(:focus-visible) { outline: none; }

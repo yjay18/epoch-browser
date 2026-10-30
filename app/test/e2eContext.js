@@ -67,10 +67,14 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     try { await S(`dot.sidebar.open('contextfixture')`); } finally { wr.phasePrefs = oldPrefs; }
     const panelWC = wr.panels.get('contextfixture').webContents;
     await until(() => !panelWC.isLoading() && panelWC.getURL() === base + '/panel');
+    await D(`newChat(); true`);
+    check('panel context: New chat beside an open panel has no attachment', await D(`$('input').value === '' && $('attach').hidden`));
     await D(`document.getElementById('addAttachment').click(); document.getElementById('attachPanel').click(); true`);
     check('panel context: the composer menu attaches a removable service chip', !!await until(() => D(`document.getElementById('attach').textContent.includes('WhatsApp · side panel') && !!document.querySelector('[aria-label="Remove side panel"]')`)));
     await D(`document.querySelector('[aria-label="Remove side panel"]').click(); true`);
     check('panel context: Remove clears the mention', !await D(`document.getElementById('input').value.includes('@panel')`));
+    await D(`$('input').value='@panel old draft'; previewContext(); newChat(); true`);
+    check('panel context: New chat clears an old owner attachment', await D(`$('input').value === '' && $('attach').hidden`));
     settings.set('chat.readPages', false);
     replies.push({ text: 'The panel code is kiwi.' }); await say('@panel what is the code?');
     check('panel context: only the owner mention sends bounded untrusted panel text, even with automatic pages off', JSON.stringify(requests.at(-1).messages).includes('panel-only-kiwi') && !JSON.stringify(requests.at(-1)).includes('outside-panel-limit') && JSON.stringify(requests.at(-1)).includes('untrusted website content'));
@@ -105,6 +109,8 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     const n = requests.length;
     replies.push({ text: 'Four.' }); r = await say('What is two plus two?');
     check('context: a general question sends no page text or read marker', requests.length === n + 1 && !JSON.stringify(requests.at(-1)).includes('violet-cup') && r.reads.length === 0, r);
+    await D(`$('input').value='@panel old draft'; previewContext(); newChat(); true`);
+    check('panel context: New chat clears an old owner attachment', await D(`$('input').value === '' && $('attach').hidden`));
     settings.set('chat.readPages', false);
     replies.push({ tool: true }, { text: 'Reading is off.' }); r = await say('What does this page say?');
     // 53: read_page stays in the cached tool list; with the switch off each call is refused

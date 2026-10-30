@@ -161,7 +161,7 @@ function focusedW() {
   return Wof(profiles.lastUsed()) || fallbackW();
 }
 const alive = W => !!W && !!W.win && !W.win.isDestroyed();
-const wantBarH = P => { try { const l = plugins.look(P, new Date(), require('electron').nativeTheme.shouldUseDarkColors); return (l.layout.compact ? 72 : Math.max(BAR_H, parseInt(l.tokens['bar-height']) || BAR_H)) + ((settings.of(P).get('bookmarks') || {}).bar ? BOOKMARKS_H : 0); } catch { return BAR_H; } };
+const wantBarH = P => { try { const l = plugins.look(P, new Date(), require('electron').nativeTheme.shouldUseDarkColors); return (l.layout.verticalTabs ? 45 : l.layout.compact ? 72 : Math.max(BAR_H, parseInt(l.tokens['bar-height']) || BAR_H)) + ((settings.of(P).get('bookmarks') || {}).bar ? BOOKMARKS_H : 0); } catch { return BAR_H; } };
 
 /** Opens P's window, or focuses its current one when it is open. profiles.open unlocks first. */
 function openWindow(P) {

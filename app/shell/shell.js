@@ -149,7 +149,7 @@ function glyph(id) {
 }
 function makeTab(id) {
   const n = el('div', 'tab'); n.setAttribute('role', 'tab'); n.dataset.id = id;
-  const x = el('button', 'x', '×'); x.tabIndex = -1; x.setAttribute('aria-label', 'Close tab');
+  const x = el('button', 'x', '×'); x.tabIndex = -1; x.setAttribute('aria-label', 'Close tab'); x.title = 'Close tab';
   const pm = el('span', 'pipmark'); pm.hidden = true; pm.append(glyph('g-pip'));   // pass D1: this tab's video is in picture in picture
   const aud = el('button', 'aud'); aud.type = 'button'; aud.tabIndex = -1; aud.hidden = true; aud.append(glyph('g-sound'));   // 27.6: the speaker
   n.append(el('span', 'ico'), el('span', 't'), pm, aud, x);
@@ -219,7 +219,7 @@ function renderTabs() {
     const side = t.split?.side === 'left' || t.split?.side === 'right' ? t.split.side : '';
     n.classList.toggle('split-left', side === 'left'); n.classList.toggle('split-right', side === 'right');
     n.classList.toggle('joined', side === 'left' && tabs[i + 1]?.id === t.split.with);
-    setIcon(n, !t.loading && favOk(t.favicon) ? t.favicon : '');   // the LED pulses while loading
+    setIcon(n, favOk(t.favicon) ? t.favicon : '');   // keep the real favicon while loading; a dot is the fallback
   });
   // gone nodes first, so the reorder below moves as little as it can; a label being renamed keeps its field and focus
   const live = new Set(tabs.map(t => t.id)), liveGroups = new Set(seq.filter(n => n.classList.contains('glabel')).map(n => +n.dataset.group));
@@ -236,7 +236,7 @@ function renderTabs() {
   const p = editPending; editPending = 0;
   if (p && labelNodes.has(p)) editGroup(p);
 }
-const PIN_STEP = 36;   // a pinned tab's width (32 px) plus the strip's gap: where each pin sticks in the top row
+const PIN_STEP = 32;   // pinned width; the horizontal strip has no gap
 // A soft fade at an end of the strip with tabs past it, so a long strip says it holds more than it shows.
 function edges() {
   const at = isRail ? tabsEl.scrollTop : tabsEl.scrollLeft, max = isRail ? tabsEl.scrollHeight - tabsEl.clientHeight : tabsEl.scrollWidth - tabsEl.clientWidth;
@@ -722,7 +722,8 @@ function renderSuggest() {
     li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(i === sugSel));
     const typed = typedRow(s), title = s.kind === 'url' && !s.complete ? bare(s.url) : s.title || bare(s.url);
     li.append(sugIcon(s.kind), el('span', 't', title), el('span', 'u', s.kind === 'search' ? hostIn(s.url) : typed ? '' : bare(s.url)));
-    if (s.kind === 'tab') li.append(el('span', 'sw', 'Switch to tab'));
+    const tag = { tab: 'Tab', bookmark: 'Bookmark', history: 'History' }[s.kind];
+    if (tag) li.append(el('span', 'sw', tag));
     return li;
   }));
   suggest.hidden = !sugItems.length;
@@ -1016,7 +1017,9 @@ async function run(raw, pick) {
   if (!text) return;
   // "/key <anything>": the argument may be the key itself, so it is dropped unread and the hidden field opens.
   if (/^\/key\s/i.test(text) && q !== '/key clear') { enterKeyMode(); return echo('Paste the key into the hidden field'); }
-  if (KEYISH.test(text)) return echo(ERR['key-in-text'], 4000);   // sent nowhere, shown nowhere
+  if (KEYISH.test(text)) return echo(ERR['key-in-text'], 4000);
+  const recent = [...commandRows, ...commands()].filter(row => q === row.c || q.startsWith(row.c + ' ')).sort((a, b) => b.c.length - a.c.length)[0];
+  if (recent) rememberCommand(recent);
   if (menuCommand) {
     const selected = menuCommand; menuCommand = null;
     if (q === norm(selected.c) || q.startsWith(norm(selected.c) + ' ')) {
@@ -1092,7 +1095,9 @@ let shieldTab = 0, shieldDate = '';
 function renderShield() {
   const t = active();
   $('#shieldCount').textContent = `${t?.blocked > 0 ? t.blocked : 0} blocked on this page`;
-  shieldSite.setAttribute('aria-checked', String(t?.blocking === false));
+  shieldSite.setAttribute('aria-checked', String(t?.blocking === true));
+  $('#shieldDomain').textContent = t?.url ? new URL(t.url).host : '';
+  $('#shieldConnection').textContent = t?.url?.startsWith('https:') ? 'Encrypted connection' : 'Not encrypted';
   $('#shieldWhen').textContent = shieldDate ? 'Lists updated ' + shieldDate : '';
   $('#siteZoomReset').textContent = (t?.zoom || 100) + '%';
 }
@@ -1236,11 +1241,15 @@ const usdOf = v => Math.max(0, typeof v === 'number' ? v : Number(v?.usd) || 0);
 const { money } = window.spendWords;
 const spendText = v => window.spendWords.spendTag(typeof v === 'number' ? { usd: usdOf(v) } : v || {});
 function renderMeter() {
-  spendBtn.hidden = !spend;
+  spendBtn.hidden = !spend || usdOf(spend.today) === 0;
   spendBtn.classList.toggle('warn', keyWarns.size > 0);   // a key expiring or refused: the row is in /usage
   if (spend) spendBtn.title = [`Spent today ${spendText(spend.today)} · this session ${spendText(spend.session)} · /usage`, ...keyWarns.values()].join('\n');
-  if (spend) spendBtn.textContent = spendText(spend.today);
-  modeTag.hidden = mode !== 'free' || (!!spend && /^free$/i.test(spendBtn.textContent.trim()));   // never "Free Free"
+  if (spend) {
+    spendBtn.textContent = '$' + usdOf(spend.today).toFixed(2) + ' today';
+    spendBtn.setAttribute('aria-label', spendBtn.textContent + ' · usage details');
+    spendBtn.setAttribute('aria-haspopup', 'dialog');
+  }
+  modeTag.hidden = true; // the breakdown lives in the usage popover
 }
 function takeUsage(u) {
   if (!u || typeof u !== 'object' || u.today == null) return false;
@@ -2159,11 +2168,16 @@ if (isSplit) {
 }
 function setLookLayout(l) {
   if (!l) return; const root = document.documentElement;
+  if (!isRail && !isSplit && !new URLSearchParams(location.search).has('surface')) {
+    const row = $('.row1'), field = $('.row2');
+    if (l.verticalTabs === true) row.insertBefore(field, $('#newtab'));
+    else row.after(field);
+  }
   root.classList.toggle('bar-bottom', l.position === 'bottom'); root.classList.toggle('vertical-tabs', l.verticalTabs === true);
   if (typeof l.fullscreen === 'boolean') root.classList.toggle('win-fs', l.fullscreen);
   root.classList.toggle('compact', l.compact === true); root.classList.toggle('auto-hide', l.autoHide === true && !root.classList.contains('win-fs'));
   if (typeof l.revealed === 'boolean') root.classList.toggle('bar-hidden', !l.revealed);
-  if (Number.isInteger(l.barHeight)) { root.style.setProperty('--bar-h',l.barHeight+'px'); const base=l.barHeight-(l.bookmarks?28:0),row1=base<81?34:38,row2=base-row1-1; root.style.setProperty('--row1-height',row1+'px'); root.style.setProperty('--row2-height',row2+'px'); root.style.setProperty('--term-height',Math.min(34,row2-8)+'px'); }
+  if (Number.isInteger(l.barHeight)) { root.style.setProperty('--bar-h',l.barHeight+'px'); const base=l.barHeight-(l.bookmarks?28:0),row1=l.verticalTabs?44:base<81?34:38,row2=l.verticalTabs?44:base-row1-1; root.style.setProperty('--row1-height',row1+'px'); root.style.setProperty('--row2-height',row2+'px'); root.style.setProperty('--term-height',Math.min(34,row2-8)+'px'); }
 }
 dot.on('layout:update', setLookLayout);
 dot.on('looks:update', l => { setLookLayout(l.layout); });
@@ -2224,7 +2238,7 @@ function renderExts(st) {
   if (st) { extOk = !!st.ok; extItems = st.ok && Array.isArray(st.items) ? st.items : []; extInstalled = st.ok && Array.isArray(st.installed) ? st.installed : []; }
   const pinned = extItems.filter(x => x.pinned);
   extsEl.replaceChildren(...pinned.map(x => {
-    const b = el('button', 'icon ext'); b.type = 'button'; b.dataset.id = x.id; b.title = x.title; b.setAttribute('aria-label', x.title);
+    const b = el('button', 'icon ext'); b.type = 'button'; b.dataset.id = x.id; b.title = x.title + (x.badge ? ' · extension badge: ' + x.badge : ''); b.setAttribute('aria-label', b.title);
     const img = el('img'); img.alt = ''; if (/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(x.icon || '')) img.src = x.icon;
     b.append(img);
     if (x.badge) { const s = el('span', 'xbadge', x.badge); if (/^#[0-9a-f]{3,6}$/i.test(x.badgeColor || '')) s.style.setProperty('--xb', x.badgeColor); b.append(s); }
@@ -2259,7 +2273,11 @@ if (!isRail && !isSplit) {
 }
 
 // The slash button is a compact catalog; typing slash still uses the existing completion list.
-let commandRows = [], commandOpen = new Set(['Navigation', 'Tabs']);
+function rememberCommand(row) {
+  const key = { c: row.c, source: row.source || 'dot' };
+  commandRecent = [key, ...commandRecent.filter(x => x.c !== key.c || x.source !== key.source)].slice(0, 6);
+}
+let commandRows = [], commandOpen = new Set(['Recent']), commandRecent = [];
 function closeCommands(focus = false) {
   const pop = $('#commandPopover'); if (pop.hidden) return;
   pop.hidden = true; $('#commandButton').setAttribute('aria-expanded', 'false'); syncOverlay();
@@ -2267,14 +2285,17 @@ function closeCommands(focus = false) {
 }
 function renderCommands() {
   const q = $('#commandFilter').value;
-  $('#commandGroups').replaceChildren(...window.DotCommandMenu.groups(commandRows, q).map(group => {
+  $('#commandGroups').replaceChildren(...window.DotCommandMenu.groups(commandRows, q, commandRecent).map(group => {
     const details = el('details'), summary = el('summary', null, group.name);
     details.open = !!q || commandOpen.has(group.name); details.append(summary);
-    details.ontoggle = () => { if (!q) { if (details.open) commandOpen.add(group.name); else commandOpen.delete(group.name); } };
+    details.ontoggle = () => { if (!q && details.isConnected) { if (details.open) commandOpen.add(group.name); else commandOpen.delete(group.name); } };
     for (const row of group.rows) {
       const b = el('button', 'command-entry'); b.type = 'button';
       b.append(el('span', 'mono', row.c), el('span', 'd', row.d));
+      const shortcut = window.DotCommandMenu.shortcut(row.c, dot.platform);
+      if (shortcut) b.append(el('kbd', null, shortcut));
       b.onclick = () => {
+        rememberCommand(row);
         closeCommands(); closeMenu();
         if (row.source && row.source !== 'dot') {
           if (row.arg) { menuCommand = row; return focusCmd(row.c + ' '); }
@@ -2291,7 +2312,9 @@ function renderCommands() {
 $('#commandButton').onclick = async () => {
   if (!$('#commandPopover').hidden) return closeCommands(true);
   menuCommand = null; closeMenu(); closeSuggest(); closeList(); closeStartPanel(); closeProfileMenu();
+  commandOpen = new Set(['Recent']);
   $('#commandFilter').value = ''; $('#commandPopover').hidden = false;
+  renderCommands();
   $('#commandButton').setAttribute('aria-expanded', 'true'); syncOverlay(); $('#commandFilter').focus();
   const r = await call(dot.sources.commands());
   if (!$('#commandPopover').hidden && r.ok) {

@@ -279,6 +279,8 @@ module.exports = async h => {
     colours.find(c => c.label === 'Blue').click();
     check('picking a colour recolours the label and its tabs', !!await until(() => m.groupOf(G1).color === '#5aa9e6')
       && !!await until(() => T(`document.querySelector('.glabel[data-group="${G1}"]').style.getPropertyValue('--gc') === '#5aa9e6' && document.querySelector('.tab[data-id="${B}"]').style.getPropertyValue('--gc') === '#5aa9e6'`)));
+    check('W1 active marker stays orange across group colours', await T(`getComputedStyle(document.querySelector('.tab[aria-selected="true"]')).boxShadow.includes('rgb(255, 106, 43)')`));
+    check('W1 unpinned tabs use equal widths and faint separators', await T(`(() => {const nodes=[...document.querySelectorAll('.tab:not(.pinned):not([hidden])')], widths=nodes.map(n=>n.getBoundingClientRect().width);return Math.max(...widths)-Math.min(...widths)<=1 && nodes.every(n=>getComputedStyle(n).borderRightColor!=='rgba(0, 0, 0, 0)');})()`));
     item(menu, 'New tab in group').click();
     const NT = await until(() => { const g = m.groupOf(G1); return g && g.tabs.length === 5 ? g.tabs[4] : null; });
     check('New tab in group adds a home tab at the group\'s end and shows it', !!NT && st(NT).isHome && m.activeId() === NT, m.groupOf(G1));

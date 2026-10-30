@@ -28,6 +28,7 @@ function register(ctx) {
     if (!target(P, p)) return BAD;
     return { ok: true, tabId: t.id, url: t.url, origin, blocking: t.blocking, blocked: t.blocked, zoom: t.zoom,
       permissions: Object.fromEntries(permissions.NAMES.map(n => [n, saved[n] || (permissions.hasOnce(wc, origin, [n]) ? 'once' : permissions.askableOrigin(origin) ? 'ask' : 'deny')])),
+      usedPermissions: permissions.usedFor(wc, origin),
       permissionsEditable: !!permissions.askableOrigin(origin), data,
       agent: ruleFor(settings.of(P).get('agentSites'), new URL(origin).hostname),
       safeBrowsing: { enabled: settings.of(P).get('safeBrowsing').enabled, warning: !!require('./safe-browsing').warningOf(wc) } };

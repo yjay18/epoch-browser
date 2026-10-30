@@ -221,7 +221,7 @@ module.exports = async h => {
       check('the shield shows the count on the page', !!await until(() => S(`/^\\d+$/.test(document.getElementById('blockedCount').textContent) && !document.getElementById('blocked').hidden`)));
       await S(`document.getElementById('blocked').click(); true`);
       check('the shield opens its menu: the count, the site switch and when the lists were updated', !!await until(() => visible('#shieldMenu'))
-        && await S(`/^\\d+ blocked on this page$/.test(document.getElementById('shieldCount').textContent) && document.getElementById('shieldSite').getAttribute('aria-checked') === 'false'`)
+        && await S(`/^\\d+ blocked on this page$/.test(document.getElementById('shieldCount').textContent) && document.getElementById('shieldSite').getAttribute('aria-checked') === 'true'`)
         && !!await until(() => S(`document.getElementById('shieldWhen').textContent.startsWith('Lists updated ')`)), await S(`document.getElementById('shieldMenu').textContent`));
       const before = hits.length;
       await S(`document.getElementById('shieldSite').click(); true`);

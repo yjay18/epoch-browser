@@ -101,6 +101,8 @@ function windowRecord(P) {
     const savedData = privacy.siteData; let releaseData; privacy.siteData = () => new Promise(resolve => { releaseData = resolve; });
     const reading = handlers['site:get'](target, { profile: A }); m.activate(two); releaseData({ cookies: 0, bytes: 0 });
     assert.equal((await reading).ok, false, 'site read is checked again after async data'); privacy.siteData = savedData; m.activate(one);
+    privacy.siteData=async()=>({cookies:0,bytes:0});
+    const siteRead=await handlers['site:get'](target,{profile:A});privacy.siteData=savedData; assert.deepEqual(siteRead.usedPermissions, []); assert.equal(Object.keys(siteRead.permissions).length,7);
     assert.ok(shield.target(A, target)); assert.equal(shield.target(B, target), null); assert.equal(shield.target(A, { ...target, url: 'https://other.test' }), null);
     assert.equal((await handlers['site:set']({ ...target, op: 'clear' }, { profile: A })).ok, false, 'confirmation mandatory');
     assert.equal((await handlers['site:set']({ ...target, op: 'agent', value: 'never' }, { profile: A })).ok, true);

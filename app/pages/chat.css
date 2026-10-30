@@ -27,7 +27,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .field { height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: color-mix(in srgb, var(--fg) 2.5%, transparent);
          color: var(--fg); outline: none; font: 12.5px var(--sans); min-width: 0; }
 .field:hover { border-color: var(--line-strong); }
-.field:focus { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--fg) 4.5%, transparent); }
+.field:focus-visible { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--fg) 4.5%, transparent); }
 select.field { appearance: none; cursor: pointer; padding-right: 26px; font-family: var(--mono); font-size: 11.5px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='%238b8982'%3E%3Ccircle cx='1' cy='1' r='.9'/%3E%3Ccircle cx='3' cy='3' r='.9'/%3E%3Ccircle cx='5' cy='5' r='.9'/%3E%3Ccircle cx='7' cy='3' r='.9'/%3E%3Ccircle cx='9' cy='1' r='.9'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 9px center; }
@@ -126,7 +126,7 @@ select.field option, select.field optgroup { background: var(--panel, var(--bg))
 .attach { list-style: none; padding: 0 0 8px; display: flex; flex-wrap: wrap; gap: 6px; }
 #input { display: block; width: 100%; min-height: 46px; max-height: 220px; resize: none; padding: 12px 14px; border-radius: 12px;
          border: 1px solid var(--line-strong); background: color-mix(in srgb, var(--fg) 3%, transparent); outline: none; line-height: 1.5; }
-#input:focus { border-color: color-mix(in srgb, var(--accent) 50%, transparent); background: color-mix(in srgb, var(--fg) 4.5%, transparent); }
+#input:focus-visible { border-color: color-mix(in srgb, var(--accent) 50%, transparent); background: color-mix(in srgb, var(--fg) 4.5%, transparent); }
 /* one row that never wraps: the model button gives way (ellipsis, full name in its tooltip), Send stays at the input's right edge */
 .row { position: relative; display: flex; align-items: center; gap: 4px; margin-top: 8px; flex-wrap: nowrap; }
 .grow { flex: 1 1 0; min-width: 0; }
@@ -209,8 +209,8 @@ body.dock .row .lab-toggle { padding: 0 3px; }
 
 /* One box in both chat sizes; the plus is the only tool entry point. */
 .composer-box { position:relative; border:1px solid var(--line-strong); border-radius:22px; background:color-mix(in srgb,var(--fg) 4%,var(--bg)); padding:6px; }
-.composer-box:focus-within { border-color:color-mix(in srgb,var(--accent) 50%,transparent); }
-#input, #input:focus { border:0; border-radius:16px; background:none; padding:12px 14px; min-height:72px; }
+.composer-box:has(:focus-visible) { border-color:color-mix(in srgb,var(--accent) 50%,transparent); }
+#input, #input:focus-visible { border:0; border-radius:16px; background:none; padding:12px 14px; min-height:72px; }
 .composer-box .row { margin:0; padding:0 4px 4px; gap:6px; }
 .action { flex:none; width:34px; height:34px; border:0; border-radius:50%; background:var(--fg); color:var(--bg); display:grid; place-items:center; cursor:pointer; }
 .action:hover { background:var(--accent); }
@@ -221,3 +221,14 @@ body.dock .row .lab-toggle { padding: 0 3px; }
 .voice-state .dots { animation:voice-pulse 1s ease-in-out infinite alternate; }
 @keyframes voice-pulse { to { opacity:.3; transform:scale(.8); } }
 @media(prefers-reduced-motion:reduce) { .voice-state .dots { animation:none; } }
+
+:focus:not(:focus-visible) { outline: none; }
+
+.pickbtn.nokey { background:var(--accent); color:var(--bg); border-color:var(--accent); padding:7px 12px; }
+.pickbtn.nokey .mn { color:var(--bg); }
+.action:disabled { opacity:.3; cursor:default; background:var(--fg); }
+#newTop { min-height:28px; min-width:80px; border:1px solid var(--line-strong); border-radius:8px; }
+
+/* Compact glyphs use connected strokes; larger brand art keeps its LED dots. */
+.glyph-dots { display:var(--glyph-dots, none); }
+.glyph-stroke { display:var(--glyph-stroke, inline); fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }

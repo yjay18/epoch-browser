@@ -323,6 +323,9 @@ async function openChat(id) {
   $('input').focus();
 }
 function newChat() {
+  $('input').value = '';
+  autosize();
+  clearTimeout(ctxTimer); $('attach').replaceChildren(); $('attach').hidden = true;
   selection = null; renderSelection();
   dashboardContext();
   voice.stop();
@@ -375,6 +378,7 @@ function renderPick() {
   b.querySelector('.mp').textContent = p ? p.label : '';
   b.title = p && S.model ? `${S.model} · ${p.label}` : add ? 'Add an API key in Settings › AI' : 'Choose a model';
   b.setAttribute('aria-label', add ? 'Add an API key in Settings' : 'Model: ' + b.title);
+  renderAction();
 }
 
 let menuProv = ''; // the provider whose models the right-hand list shows
@@ -498,7 +502,7 @@ function previewContext() {
         x.ok ? `${x.ref === 'page' ? 'this page' : '@' + x.ref} · ${x.title}${x.host ? ' · ' + x.host : ''}`
           : `${x.ref === 'page' ? '@page' : '@' + x.ref} · ${x.ref === 'page' ? 'no web page here (open the chat beside a page, or use @tab n)' : 'no web tab there'}`);
       if (x.ref === 'panel') {
-        const remove = el('button', 'btn small quiet', '×'); remove.type = 'button'; remove.setAttribute('aria-label', 'Remove side panel');
+        const remove = el('button', 'btn small quiet', '×'); remove.type = 'button'; remove.setAttribute('aria-label', 'Remove side panel'); remove.title = 'Remove side panel';
         remove.onclick = () => { $('input').value = $('input').value.replace(/(^|\s)@panel\b/gi, '$1').trim(); previewContext(); autosize(); $('input').focus(); };
         chip.append(remove);
       }
@@ -621,8 +625,11 @@ async function selectOnPage() {
 let dictationAvailable = false, dictationHelp = '', dictationTimer, utterance;
 function renderAction() {
   const text = !!$('input').value.trim();
+  const ready = !!S.provider && !!S.model;
   $('send').hidden = S.busy || !text;
-  $('voice').hidden = S.busy || text || !dictationAvailable;
+  $('send').disabled = !ready;
+  $('send').title = ready ? 'Send' : 'Add a key to send';
+  $('voice').hidden = S.busy || text || !dictationAvailable || !ready;
 }
 // The native call cannot report success: if no text arrives within 8 s, stop and say where dictation is turned on.
 async function dictate() {

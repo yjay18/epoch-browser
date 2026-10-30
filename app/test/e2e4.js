@@ -41,7 +41,7 @@ module.exports = async function pass4(h) {
   // ---------------- Free / Paid, live model lists, refresh only on click, price provenance ----------------
   r = await S(`dot.ai.mode()`);
   check('pass 4: Free mode is the default', r.ok && r.mode === 'free' && providers.mode() === 'free', r);
-  check('the bar has a quiet Free label, not a mode button', await until(() => S(`(t => t.tagName === 'SPAN' && (!t.hidden || /^free$/i.test(document.querySelector('#spend').textContent.trim())) && t.textContent.trim() === 'Free' && !document.querySelector('.meter #mode[role=button], button#mode'))(document.querySelector('#mode'))`)));
+  check('the bar hides the redundant Free label', await until(() => S(`(t => t.hidden && !document.querySelector('.meter #mode[role=button], button#mode'))(document.querySelector('#mode'))`)));
   r = await invoke('ai:mode', shell, { mode: 'paid' });
   check('the bar cannot switch Free/Paid (only Settings › AI can)', r.error === 'forbidden' && providers.mode() === 'free', r);
   r = await I(`dotInternal.ai.mode('paid')`);
@@ -215,7 +215,7 @@ module.exports = async function pass4(h) {
   const u = await S(`dot.usage.get()`);
   check('the cost counter adds up per session, provider and feature', u.ok && u.session.usd - spend0.usd >= 0.15 && u.byProvider.fake && u.byProvider.fake.usd > 0
     && u.byFeature.agent && u.byFeature.agent.usd >= 0.15, { session: u.session, byProvider: u.byProvider });
-  check('the bar shows today\'s spend (≈: priced at Dot\'s estimate)', !!await until(() => S(`/^≈?\\$\\d+\\.\\d{2,3}$/.test(document.querySelector('#spend').textContent)`)), await S(`document.querySelector('#spend').textContent`));
+  check('the bar shows one rounded daily cost chip', !!await until(() => S(`/^\\$\\d+\\.\\d{2} today$/.test(document.querySelector('#spend').textContent)`)), await S(`document.querySelector('#spend').textContent`));
   // pass 4.5 (17.6.2): the cap card's "take over" pauses the task; handing back raises the cap like "continue"
   const before = tabs.list().tabs.length;
   const run2 = S(`dot.agent.do('keep reading the page', false, true)`); // Background on: the ghost path

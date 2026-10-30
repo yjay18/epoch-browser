@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const K=require('../widget-kit'),copy=require('../pages/ui-copy');
 class Element {
  async decode(){this.complete=true;this.naturalWidth=100;}
- constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.dataset={};this.props={};this.style={setProperty:(k,v)=>{this.props[k]=v;}};this.value='';this.disabled=false;this.classes=new Set();this.classList={add:c=>this.classes.add(c),toggle:(c,on)=>on?this.classes.add(c):this.classes.delete(c)};}
+ constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.dataset={};this.props={};this.style={setProperty:(k,v)=>{this.props[k]=v;}};this.value='';this.disabled=false;this.classes=new Set();this.classList={remove:c=>this.classes.delete(c),add:c=>this.classes.add(c),toggle:(c,on)=>on?this.classes.add(c):this.classes.delete(c)};}
  append(...xs){this.children.push(...xs);} replaceChildren(...xs){this.children=xs;this.text='';}
  setAttribute(k,v){this.attrs[k]=String(v);} set textContent(v){this.text=String(v);this.children=[];} get textContent(){return (this.text||'')+this.children.map(x=>typeof x==='string'?x:x.textContent).join('');}
  getAttribute(k){return this.attrs[k]??null;}
@@ -32,7 +32,7 @@ const flush=()=>new Promise(setImmediate);
  await context.window.inspectDashboard(todoSnapshot,'desk');const todoCard=nodes.get('widgetGrid').children[0],addField=walk(todoCard).find(n=>n.className?.includes('widget-add'));
  addField.value='Next task in progress';addField.selectionStart=4;addField.selectionEnd=9;addField.matches=s=>s==='.widget-add';addField.closest=()=>todoCard;document.activeElement=addField;
  document.querySelector=()=>walk(nodes.get('widgetGrid')).find(n=>n.className?.includes('widget-add'));
- Element.prototype.focus=function(){document.activeElement=this;};Element.prototype.setSelectionRange=function(start,end){this.selectionStart=start;this.selectionEnd=end;};
+ Element.prototype.blur=function(){};Element.prototype.focus=function(){document.activeElement=this;};Element.prototype.setSelectionRange=function(start,end){this.selectionStart=start;this.selectionEnd=end;};
  await context.window.inspectDashboard({...todoSnapshot,dashboards:[{...todoSnapshot.dashboards[0],widgets:[{...todoSnapshot.dashboards[0].widgets[0],data:{items:[{text:'Just added',done:false}]}}]}]},'desk');
  assert.notEqual(document.activeElement,addField);assert.equal(document.activeElement.value,'Next task in progress');assert.equal(document.activeElement.selectionStart,4);assert.equal(document.activeElement.selectionEnd,9);assert.ok(nodes.get('widgetGrid').textContent.includes('Just added'));document.activeElement=null;
  const legacy={id:'legacy',type:'stat',title:'Old count',grid:{x:0,y:0,w:4,h:3},data:{value:987654,label:'Fake'}};
@@ -131,6 +131,13 @@ const flush=()=>new Promise(setImmediate);
  const nonce=vm.runInContext('S.nonce',chatContext);
  chatEvents['chat:update']({...start('attached-bar-chat',null,''),fromBar:false,nonce});
  assert.equal(chatNodes.get('dashboardContext').hidden,true,'normal send adopts authoritative empty attachment');
+ vm.runInContext(`loadModels=()=>{};renderList=()=>{};$('input').value='@panel old draft';newChat();`,chatContext);
+ assert.equal(chatNodes.get('input').value,'','New chat clears a prior panel attachment');
+ assert.equal(chatNodes.get('attach').hidden,true);
+ vm.runInContext(`S.provider='';S.model='';$('input').value='Hello';renderAction();`,chatContext);
+ assert.equal(chatNodes.get('send').disabled,true,'no provider/model leaves send disabled');
+ vm.runInContext(`S.provider='fixture';S.model='fixture-model';renderAction();`,chatContext);
+ assert.equal(chatNodes.get('send').disabled,false,'configured model enables send');
  const S=require('../widget-service'),plugins=require('../plugins'),profiles=require('../profiles'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-picker-regression-'));
  try{
   await profiles.init(tmp);plugins.init(tmp);const P=profiles.fallback(),initial=require('../dashboards').of(P).state.dashboards.flatMap(d=>d.widgets).length,wc=new EventEmitter();let cleanups=0,prevented=0,resolveResult;

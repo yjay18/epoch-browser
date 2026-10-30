@@ -30,7 +30,7 @@ async function loadSite() {
   if (request !== siteRequest || shieldMenu.hidden || !sameTarget(target)) return;
   siteMessage(r);
   if (!r.ok) return;
-  for (const [name, value] of Object.entries(r.permissions)) {
+  for (const [name, value] of Object.entries(r.permissions).filter(([name]) => r.usedPermissions.includes(name))) {
     const label = el('label', 'site-row', siteLabels[name]), select = el('select');
     select.setAttribute('aria-label', siteLabels[name]); select.dataset.permission = name;
     for (const [v, text] of [['ask', 'Ask'], ['allow', 'Allow'], ['deny', 'Deny'], ...(value === 'once' ? [['once', 'Allow once']] : [])]) {
@@ -53,6 +53,7 @@ $('#siteZoomOut').onclick = () => siteEdit({ op: 'zoom', value: 'out' });
 $('#siteZoomIn').onclick = () => siteEdit({ op: 'zoom', value: 'in' });
 $('#siteZoomReset').onclick = () => siteEdit({ op: 'zoom', value: 'reset' });
 $('#siteAgent').onchange = e => siteEdit({ op: 'agent', value: e.target.value });
+$('#siteAllPermissions').onclick = () => { closeShield(); openSettings('permissions'); };
 $('#siteAgentSettings').onclick = () => { closeShield(); openSettings('ai'); };
 $('#siteClear').onclick = () => { $('#siteClearConfirm').hidden = false; $('#siteClearYes').focus(); };
 $('#siteClearNo').onclick = () => { $('#siteClearConfirm').hidden = true; $('#siteClear').focus(); };

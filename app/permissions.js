@@ -109,7 +109,15 @@ const hasOnce = (wc, origin, names) => {
  * Resolves to true (allow) or false. Only an explicit "always" or "deny" is remembered; a timeout, a closed tab or a
  * navigation denies this once. Screen sharing offers only "allow once" and "deny", and is asked every time.
  */
+// Per-document request metadata only: checks alone do not mean a site used a permission.
+const used = new WeakMap();
+const usedFor = (wc, origin) => { const entry = used.get(wc); return entry?.origin === origin ? [...entry.names] : []; };
 async function request(ctx, st, { origin, names, wc }) {
+  if (wc && !wc.isDestroyed()) {
+    if (!used.has(wc)) wc.once('did-navigate', () => used.delete(wc));
+    if (used.get(wc)?.origin !== origin) used.set(wc, { origin, names: new Set() });
+    for (const name of names) used.get(wc).names.add(name);
+  }
   const verdict = decide(st.origins.get(origin), names);
   if (verdict !== 'ask') return verdict === 'allow';
   const screen = names.includes(ONCE_ONLY);
@@ -236,7 +244,7 @@ function setForSite(P, wc, origin, permission, value) {
   return { ok: true };
 }
 
-module.exports = { NAMES, ONCE_ONLY, hasOnce, setForSite, of, create, decide, namesFor, askableOrigin, textFor, register };
+module.exports = { usedFor, NAMES, ONCE_ONLY, hasOnce, setForSite, of, create, decide, namesFor, askableOrigin, textFor, register };
 
 // `node permissions.js`: assert-based self-check in a temp dir (no Electron).
 if (require.main === module) {
@@ -286,8 +294,7 @@ if (require.main === module) {
       register(ctx);
       assert.deepStrictEqual(h['permissions:list']({}).origins, { 'https://ok.example': { camera: 'allow' } }); // bad shapes dropped
       const req = ses.setPermissionRequestHandler, check = ses.setPermissionCheckHandler;
-      const tabEars = {};
-      const wc = { id: 7, isDestroyed: () => false, getURL: () => 'https://meet.example/room', once(ev, fn) { tabEars[ev] = fn; }, on(ev, fn) { tabEars[ev] = fn; }, removeListener() {} };
+      const wc = Object.assign(new (require('node:events').EventEmitter)(), { id: 7, isDestroyed: () => false, getURL: () => 'https://meet.example/room' });
       const ask = (perm, details) => new Promise(r => req(wc, perm, r, details));
       // silent, unlisted, non-https and cross-origin-iframe requests never ask
       assert.strictEqual(await ask('fullscreen', {}), true);
@@ -302,6 +309,7 @@ if (require.main === module) {
         [['permission', 'meet.example', 'wants to use your camera and microphone', 'deny', 'once,always,deny']]);
       assert.strictEqual(await ask('media', { mediaTypes: ['video'], securityOrigin: 'https://meet.example/', isMainFrame: true }), false);
       assert.strictEqual(asked.length, 1);
+      assert.deepEqual(usedFor(wc, 'https://maps.example'), [], 'checks alone do not count as use');
       // before any decision: notifications read "no"; camera, microphone and location read "yes" (still asked on request)
       assert.strictEqual(check(wc, 'notifications', 'https://news2.example', { isMainFrame: true }), false);
       assert.strictEqual(check(wc, 'media', 'https://cam.example', { mediaType: 'video', isMainFrame: true }), true);
@@ -311,14 +319,17 @@ if (require.main === module) {
       answer = 'once';
       assert.strictEqual(await ask('notifications', { requestingUrl: 'https://maps.example/', isMainFrame: true }), true);
       assert.strictEqual(h['permissions:list']({}).origins['https://maps.example'], undefined);
+      assert.deepEqual(usedFor(wc, 'https://maps.example'), ['notifications']);
+      assert.deepEqual(usedFor(wc, 'https://other.example'), []);
       assert.strictEqual(check(wc, 'notifications', 'https://maps.example', { isMainFrame: true }), true);
       assert.strictEqual(check({ ...wc, id: 8 }, 'notifications', 'https://maps.example', { isMainFrame: true }), false, 'another tab');
       const n1 = asked.length;
       assert.strictEqual(await ask('notifications', { requestingUrl: 'https://maps.example/', isMainFrame: true }), true);
       assert.strictEqual(asked.length, n1, 'not asked again in the same tab');
-      tabEars['did-navigate']({}, 'https://maps.example/other');
+      wc.emit('did-navigate', {}, 'https://maps.example/other');
+      assert.deepEqual(usedFor(wc, 'https://maps.example'), [], 'navigation clears document permission metadata');
       assert.strictEqual(check(wc, 'notifications', 'https://maps.example', { isMainFrame: true }), true, 'same origin keeps it');
-      tabEars['did-navigate']({}, 'https://elsewhere.example/');
+      wc.emit('did-navigate', {}, 'https://elsewhere.example/');
       assert.strictEqual(check(wc, 'notifications', 'https://maps.example', { isMainFrame: true }), false, 'leaving the origin ends it');
       // screen sharing: only "allow once" or "deny", asked every time, never remembered (an old stored allow was dropped)
       const sh = () => ask('display-capture', { requestingUrl: 'https://ok.example/', isMainFrame: true });

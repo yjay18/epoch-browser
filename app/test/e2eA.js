@@ -18,7 +18,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('A reload is at the left and the dot-art shield at the right', await S(`(t => t.firstElementChild.id === 'reload' && t.querySelector('#blocked').compareDocumentPosition(t.querySelector('#cmd')) & Node.DOCUMENT_POSITION_PRECEDING)(document.querySelector('#term'))`)
       && await S(`document.querySelector('#blocked use').getAttribute('href') === '#g-shield'`));
     await S(`document.querySelector('#blocked').click(); true`);
-    check('A shield uses the overlay and exposes permissions, zoom, data and safety', !!await until(() => S(`!document.querySelector('#shieldMenu').hidden && document.querySelectorAll('#sitePermissions select').length === 7 && document.querySelector('#siteSafe').textContent === 'Safe Browsing · On'`)) && Wr.overlayOpen);
+    check('A shield uses the overlay and exposes permissions, zoom, data and safety', !!await until(() => S(`!document.querySelector('#shieldMenu').hidden && document.querySelectorAll('#sitePermissions select').length === 0 && document.querySelector('#siteAllPermissions').textContent === 'All permissions…' && document.querySelector('#shieldDomain').textContent === new URL(active().url).host && document.querySelector('#siteSafe').textContent === 'Safe Browsing · On'`)) && Wr.overlayOpen);
     const target = { tabId: first, url: base + '/one' };
     let r = await S(`dot.site.set(${JSON.stringify(target)}, {op:'permission',permission:'notifications',value:'deny'})`);
     check('A permission edits use the existing store', r.ok && require('../permissions').of(P0).origins.get(base)?.notifications === 'deny', r);

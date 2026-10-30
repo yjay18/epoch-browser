@@ -98,7 +98,7 @@ function register(c) {
   });
   c.handle('find:stop', (_p, { profile }) => {
     const z = of(profile);
-    if (z.findWc && !z.findWc.isDestroyed()) z.findWc.stopFindInPage('keepSelection');
+    if (z.findWc && !z.findWc.isDestroyed()) z.findWc.stopFindInPage('clearSelection');
     z.findWc = null;
     return { ok: true };
   });

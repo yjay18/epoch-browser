@@ -24,7 +24,7 @@ p { margin: 0; }
 input::placeholder { color: var(--muted); }
 .defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 /* Overlay: a faint scrim says the page underneath is not clickable right now. */
-body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; background: color-mix(in srgb, var(--bg) 32%, transparent); }
+body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; background: color-mix(in srgb, var(--bg) 14%, transparent); }
 
 /* ---------- bar ---------- */
 .bar { position: fixed; top: 0; left: 0; right: 0; height: var(--bar-h); background: var(--bg); -webkit-app-region: drag; z-index: 1; }
@@ -40,7 +40,7 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 @keyframes sweep { to { background-position-x: 143%; } } /* -43% / 143%: the 30%-wide glow starts and ends fully outside */
 
 .icon { width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px;
-        background: none; color: var(--muted); }
+        background: none; color: var(--soft); }
 .icon svg { width: 14px; height: 14px; fill: currentColor; }
 .icon:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
 .icon:disabled { opacity: .3; }
@@ -57,12 +57,12 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 .row1 { height: 38px; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 var(--lights); }
 .nav { flex: none; display: flex; gap: 1px; margin-right: 4px; }
 /* The space switcher stays separate from the filled group labels. */
-.space { flex: none; height: 24px; display: inline-flex; align-items: center; gap: 7px; padding: 0 5px; border: 0;
+.space { flex: none; height: 28px; display: inline-flex; align-items: center; gap: 7px; padding: 0 5px; border: 0;
          border-radius: 0; background: none; color: var(--muted); font: 11.5px var(--mono); }
 .space svg { width: 14px; height: 14px; fill: currentColor; flex: none; }
 .space:hover, .space[aria-expanded="true"] { color: var(--fg); }
 /* The strip takes the free width, then scrolls sideways; the spacer after + keeps a drag handle. */
-#tabs { position: relative; /* the drag's geometry is offsetLeft/Top within the strip */ flex: 0 999 auto; display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+#tabs { position: relative; /* the drag's geometry is offsetLeft/Top within the strip */ flex: 1 1 0; display: flex; gap: 0; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 #tabs::-webkit-scrollbar { display: none; }
 /* A long strip fades out at an end with tabs past it (after the pins in the top row); the pins never scroll out of sight */
 #tabs { scroll-padding-inline-start: var(--pins, 0px); --fade-s: #000; --fade-e: #000; }
@@ -71,26 +71,26 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 #tabs:is(.more-start, .more-end) { mask-image: linear-gradient(to right, #000 var(--pins, 0px), var(--fade-s) var(--pins, 0px), #000 calc(var(--pins, 0px) + 24px), #000 calc(100% - 24px), var(--fade-e)); }
 :root.rail #tabs:is(.more-start, .more-end) { mask-image: linear-gradient(to bottom, var(--fade-s), #000 24px, #000 calc(100% - 24px), var(--fade-e)); }
 .tab { container: tab / inline-size; /* a narrow tab hides parts (below) */
-       position: relative; flex: 0 1 auto; width: 196px; min-width: 84px; /* width, not flex-basis, so the strip's own size counts it */
+       position: relative; flex: 1 1 0; width: 196px; min-width: 112px; max-width: 196px; /* width, not flex-basis, so the strip's own size counts it */
        height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px;
-       border-radius: 8px; border: 1px solid transparent; color: var(--muted); }
+       border-radius: 6px; border: 1px solid transparent; border-right-color: var(--line); color: var(--soft); }
 .tab:hover { background: color-mix(in srgb, var(--fg) 3%, transparent); color: var(--soft); }
 .tab[aria-selected="true"] { color: var(--fg); background: color-mix(in srgb, var(--fg) 5.5%, transparent); border-color: var(--line); }
 .tab .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
 .tab .ico { width: 14px; height: 14px; flex: none; display: grid; place-items: center; }
 .tab .ico img, #tabResults img { -webkit-user-drag: none; }
 .tab .ico img { width: 14px; height: 14px; border-radius: 3px; }
-.tab .x { width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted);
+.tab .x { width: 28px; height: 28px; flex: none; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted);
           font-size: 14px; line-height: 1; opacity: 0; }
 .tab:hover .x, .tab[aria-selected="true"] .x { opacity: 1; }
 /* As in Chrome, a narrow tab shows its × only while it is the shown one, so the title keeps some room */
 @container tab (max-width: 99px) { .tab:not([aria-selected="true"]) > .x { display: none; } }
-.tab.sounding[aria-selected="true"]:not(.pinned) { min-width: 88px; } /* icon, speaker and × side by side */
+.tab.sounding[aria-selected="true"]:not(.pinned) { min-width: 112px; } /* icon, speaker and × side by side */
 .tab .x:hover { background: var(--hover); color: var(--fg); }
 
-.row1 .grow { flex: 1 1 0; min-width: 12px; align-self: stretch; }
+.row1 .grow { flex: 0 0 12px; min-width: 12px; align-self: stretch; }
 /* Inside the bar, right of the text: blocked count and zoom. Quiet until hovered. */
-.badge { flex: none; height: 18px; padding: 0 6px; border: 0; border-radius: 5px; background: color-mix(in srgb, var(--fg) 6%, transparent);
+.badge { flex: none; min-width: 28px; height: 28px; padding: 0 6px; border: 0; border-radius: 5px; background: color-mix(in srgb, var(--fg) 6%, transparent);
          color: var(--muted); font: 11px var(--mono); white-space: nowrap; }
 .badge:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--fg); }
 
@@ -109,7 +109,7 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
         border-radius: 10px; border: 1px solid var(--line); background: color-mix(in srgb, var(--fg) 3%, transparent); font: 13px var(--mono);
         transition: border-color var(--motion,.15s), background-color var(--motion,.15s); }
 .term:hover { border-color: var(--line-strong); }
-.term:has(#cmd:focus, #key:focus, #find:focus) { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--fg) 4.5%, transparent); }
+.term:has(#cmd:focus-visible, #key:focus-visible, #find:focus-visible) { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--fg) 4.5%, transparent); }
 .term .prompt { color: var(--accent); font-weight: 500; }
 .term input { flex: 1; width: 0; height: 100%; border: 0; background: none; outline: none; caret-color: var(--accent); user-select: text; }
 #cmd::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--fg); } /* the selected address and an inline completion: the one accent, not the system blue */
@@ -133,7 +133,7 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 .term.busy .hint, .term.keymode .hint, .term.findmode .hint { display: none; }
 kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-strong); border-radius: 5px; padding: 1px 6px; }
 .term .hint { margin-right: 4px; }
-.term:is(.bar-editing, .keymode, .findmode, .paused, .prompting) #reload { display: none; }
+.term:is(.keymode, .findmode, .paused, .prompting) #reload { display: none; }
 
 /* stop: replaces the "/" hint while an ask or do runs */
 .stop { flex: none; height: 24px; display: inline-flex; align-items: center; gap: 8px; padding: 0 4px 0 10px; border: 0; border-radius: 6px;
@@ -142,7 +142,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .stop:disabled { opacity: .5; }
 
 /* Quiet mono text buttons in row 2: pause, see, start page; also the agent panel's own pause */
-.tk { flex: none; height: 22px; padding: 0 7px; border: 0; border-radius: 5px; background: none; color: var(--muted); font: 11.5px var(--mono); white-space: nowrap; }
+.tk { flex: none; height: 28px; padding: 0 7px; border: 0; border-radius: 5px; background: none; color: var(--muted); font: 11.5px var(--mono); white-space: nowrap; }
 .tk:hover:not(:disabled), .tk[aria-expanded="true"] { color: var(--fg); background: var(--hover); }
 .tk:disabled { opacity: .8; } /* "pausing · finishing the current step" */
 .restyle-strip { display: flex; flex: none; align-items: center; gap: 2px; color: var(--accent); font: 11.5px var(--mono); }
@@ -158,7 +158,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 #takeoverText { flex: 0 1 auto; max-width: 55%; }
 #handNote { flex: 1 1 0; min-width: 90px; height: 24px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 6px;
             background: color-mix(in srgb, var(--bg) 35%, transparent); color: var(--fg); font: 12px var(--sans); }
-#handNote:focus { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+#handNote:focus-visible { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .tk.keep { display: inline-flex; align-items: center; gap: 6px; }
 .tk.keep::before { content: ''; width: 7px; height: 7px; border: 1px solid currentColor; border-radius: 2px; }
 .tk.keep[aria-pressed="true"] { color: var(--fg); }
@@ -195,7 +195,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 
 /* Today's spend: quiet mono text at the right of the box, a warn dot when a key expires or is refused; "Free" beside it in Free mode */
 .meter { flex: none; display: flex; align-items: center; gap: 1px; }
-.meter button { height: 22px; padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--muted); font: 11.5px var(--mono); white-space: nowrap; }
+.meter button { height: 28px; padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--muted); font: 11.5px var(--mono); white-space: nowrap; }
 .meter button:hover, #spend[aria-expanded="true"] { color: var(--fg); background: var(--hover); }
 .modetag { padding: 0 2px; color: var(--muted); font: 11px var(--mono); opacity: .75; cursor: default; } /* a label, not a control */
 #spend.warn::after { content: ''; display: inline-block; width: 5px; height: 5px; margin: 0 0 1px 6px; border-radius: 50%; background: var(--warn); }
@@ -236,7 +236,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 /* Omnibox: hangs from the bar's left edge like the menu. A small mark (search glyph, page dot, bookmark ring, tab
    square), the title, then host and path in mono; open tabs say Switch to tab at the right. */
 #suggest { left: -1px; z-index: 4; width: min(560px, calc(100% + 2px)); max-height: min(440px, calc(100vh - var(--bar-h) - 24px)); font: 12.5px var(--sans); }
-#suggest .ico { flex: none; width: 14px; height: 14px; display: grid; place-items: center; color: var(--muted); }
+#suggest .ico { flex: none; width: 20px; height: 14px; display: grid; place-items: center; color: var(--muted); }
 #suggest .ico svg { width: 12px; height: 12px; fill: currentColor; }
 #suggest .mark { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 #suggest .mark.bookmark { width: 7px; height: 7px; background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
@@ -253,7 +253,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 
 /* ---------- profile badge and menu (row 1, right end) ---------- */
 .prof { position: relative; flex: none; }
-.profile { height: 24px; display: inline-flex; align-items: center; gap: 7px; padding: 0 8px; border: 1px solid transparent; border-radius: 7px;
+.profile { height: 28px; display: inline-flex; align-items: center; gap: 7px; padding: 0 8px; border: 1px solid transparent; border-radius: 7px;
            background: none; color: var(--muted); font: 11.5px var(--mono); white-space: nowrap; }
 .profile:hover, .profile[aria-expanded="true"] { color: var(--fg); border-color: var(--line-strong); }
 .pdot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
@@ -402,7 +402,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .lab-toggle{display:inline-flex;align-items:center;gap:6px;font:12px var(--mono,monospace);white-space:nowrap}.lab-toggle input{accent-color:var(--accent)}.lab-on .lab-toggle{color:var(--accent)}.lab-card{padding:14px;margin:12px 0;border:1px solid var(--accent);border-radius:10px}.lab-card button{margin-right:8px}
 
 /* Search/Ask is a sticky mode of the existing bar, not a second input. */
-.term .mode-toggle { display:grid; place-items:center; flex:0 0 20px; width:20px; height:24px; padding:0; border:0; border-radius:4px; background:none; color:var(--muted); cursor:pointer; }
+.term .mode-toggle { display:grid; place-items:center; flex:0 0 28px; width:28px; height:28px; padding:0; border:0; border-radius:4px; background:none; color:var(--muted); cursor:pointer; }
 .mode-toggle svg { width:14px; height:14px; fill:currentColor; }
 .term .mode-toggle:hover, .term.ask-mode .mode-toggle { color:var(--accent); }
 .term .mode-toggle:focus-visible { outline:1px solid var(--accent); outline-offset:2px; }
@@ -507,12 +507,12 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .tab.pinned :is(.t, .x) { display: none; }
 :root.rail .tab.pinned { width: 32px; height: 32px; }
 .tab.pinned :is(.aud, .pipmark) { position: absolute; right: 1px; width: 12px; height: 12px; border-radius: 50%; background: var(--bg); }
-.tab.pinned .aud { top: 1px; }
+.tab.pinned .aud { top: 1px; width:28px; height:28px; }
 .tab.pinned .pipmark { bottom: 1px; }
 .tab.pinned :is(.aud, .pipmark) svg { width: 8px; height: 8px; }
 
 /* The speaker: shown while the tab plays sound or is muted; a click mutes or unmutes, never switches tabs */
-.tab .aud { width: 18px; height: 18px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 5px;
+.tab .aud { width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 5px;
             background: none; color: var(--muted); }
 .tab .aud svg { width: 11px; height: 11px; fill: currentColor; }
 .tab .aud:hover { background: var(--hover); color: var(--fg); }
@@ -539,7 +539,7 @@ body.overlay.pane-drop::before { display: none; }
 :root.bar-bottom #tabSearch { top: auto; bottom: calc(var(--bar-h) + 6px); }
 #tabQuery { width: 100%; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; outline: none;
             background: color-mix(in srgb, var(--fg) 3%, transparent); caret-color: var(--accent); font: 13px var(--mono); user-select: text; }
-#tabQuery:focus { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+#tabQuery:focus-visible { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 #tabResults { list-style: none; margin: 6px 0 0; padding: 0; max-height: min(400px, calc(100vh - var(--bar-h) - 72px)); overflow-y: auto; }
 #tabResults:empty { display: none; }
 #tabResults li { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; white-space: nowrap; }
@@ -595,7 +595,7 @@ body.overlay.pane-drop::before { display: none; }
 #panelPins button { flex: none; }
 #sidebarStrip button { width: 38px; height: 38px; border-radius: 8px; -webkit-app-region: no-drag; }
 #sidebarStrip #quickOpen { margin-top: auto; flex: none; }
-#sidebarStrip svg { width: 19px; height: 19px; fill: currentColor; }
+#sidebarStrip svg { width: 22px; height: 22px; fill: currentColor; --glyph-dots:inline; --glyph-stroke:none; }
 #panelToolbar svg { width: 14px; height: 14px; fill: currentColor; }
 #sidebarStrip button[aria-pressed="true"] { color: var(--accent); background: var(--hover); }
 :root[data-surface="panelbar"] #panelToolbar { display: flex; align-items: center; gap: 3px; height: 34px; padding: 0 6px; box-sizing: border-box; border-bottom: 1px solid var(--line); color: var(--muted); font: 11px var(--mono); }
@@ -624,7 +624,7 @@ body.overlay.pane-drop::before { display: none; }
 #quickSettings :focus-visible, #shieldMenu :focus-visible, #sidebarStrip :focus-visible, #panelToolbar :focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 
 /* Owner reading controls share the address field and quick settings. */
-#readerBook { width: 26px; flex: 0 0 26px; }
+#readerBook { width: 28px; flex: 0 0 28px; }
 #readerBook[aria-pressed="true"], #quickBookmark[aria-pressed="true"] { color: var(--accent); }
 #readerBook svg, #quickBookmark svg { width: 14px; height: 14px; fill: currentColor; }
 #quickBookmark { display: inline-flex; align-items: center; gap: 7px; }
@@ -638,7 +638,7 @@ body.overlay.pane-drop::before { display: none; }
 /* Overlay chrome paints above native page views, with a transparent shadow gutter. */
 :root[data-surface="panelframe"] body { background: transparent; }
 :root[data-surface="panelframe"] #panelFrame { display: block; width: calc(100vw - 18px); height: 100vh; box-sizing: border-box; border: 1px solid var(--line-strong); box-shadow: 5px 0 14px rgba(0,0,0,.28); }
-#panelToolbar button { flex: none; height: 26px; width: 26px; border: 0; border-radius: 4px; color: var(--muted); background: transparent; font: inherit; cursor: pointer; }
+#panelToolbar button { flex: none; height: 28px; width: 28px; border: 0; border-radius: 4px; color: var(--soft); background: transparent; font: inherit; cursor: pointer; }
 #panelToolbar button:hover, #panelToolbar button[aria-pressed="true"] { color: var(--accent); background: var(--hover); }
 #panelZoomReset { min-width: 42px; }
 #panelZoom[hidden] { display: none; }
@@ -660,13 +660,44 @@ body.overlay.pane-drop::before { display: none; }
 @media (max-width: 440px) { :root[data-surface="performance"] #performance { padding: 16px; } .performance-gauges { gap: 16px; } .gauge-value { font-size: 13px; } }
 
 /* Small slash catalog, anchored to the bar in top and bottom layouts. */
-#commandButton { cursor:pointer; color:var(--muted); background:none; border:1px solid var(--line-strong); border-radius:5px; padding:1px 6px; font:12px var(--mono); }
+#commandButton { min-width:28px; min-height:28px; cursor:pointer; color:var(--muted); background:none; border:1px solid var(--line-strong); border-radius:5px; padding:1px 6px; font:12px var(--mono); }
 .command-popover { position:absolute; z-index:8; right:0; top:calc(100% + 6px); width:min(380px,calc(100vw - 24px)); max-height:min(520px,70vh); overflow:auto; border:1px solid var(--line-strong); border-radius:14px; background:var(--panel,var(--bg)); box-shadow:0 14px 40px #0006; padding:8px; }
 .command-popover input { width:100%; padding:9px 10px; margin-bottom:6px; background:var(--bg); border:1px solid var(--line); border-radius:8px; color:var(--fg); font:12px var(--mono); outline:none; }
+.command-popover input:focus-visible { outline:1.5px solid var(--accent); outline-offset:-2px; }
 .command-popover summary { padding:9px; color:var(--muted); cursor:pointer; font:12px var(--sans); }
 .command-entry { display:flex; gap:12px; align-items:center; justify-content:space-between; width:100%; padding:8px 10px; border:0; border-radius:7px; text-align:left; background:none; color:var(--fg); cursor:pointer; font:11px var(--mono); }
-.command-entry .d { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.command-entry .d { flex:1; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .command-entry:hover, .command-entry:focus-visible { background:var(--hover); }
 html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 
 .pcard[data-kind="space-delete"] select { max-width:140px; min-width:70px; height:24px; color:var(--fg); background:var(--panel,var(--bg)); border:1px solid var(--line-strong); border-radius:6px; font:11px var(--mono); }
+
+:focus:not(:focus-visible) { outline: none; }
+
+/* Wave 1: stable control geometry in the strip and the one-row rail header. */
+.tab[aria-selected="true"] { box-shadow: inset 0 2px var(--accent); }
+:root.rail .tab[aria-selected="true"] { box-shadow: inset -2px 0 var(--accent); }
+:root.vertical-tabs:not(.rail) .row1 { height: 44px; }
+:root.vertical-tabs:not(.rail) .row2 { display:flex; align-items:center; flex:1; min-width:0; padding:0; height:44px; }
+:root.vertical-tabs:not(.rail) .row1 > .grow { display:none; }
+:root.vertical-tabs:not(.rail) .term { width:100%; }
+:root.vertical-tabs:not(.rail) .prof { margin-left:auto; }
+#suggest .sw { padding:2px 6px; border:1px solid var(--line); border-radius:4px; font:10px var(--sans); }
+.command-entry kbd { flex:none; margin-left:auto; }
+.restyle-strip { gap:4px; padding:3px 4px 3px 10px; border:1px solid var(--line-strong); border-radius:18px; color:var(--soft); }
+.restyle-strip .tk { border-radius:14px; }
+#siteStyleKeep { background:var(--accent); color:var(--bg); padding-inline:12px; }
+#siteStyleKeep:hover { background:var(--fg); }
+.site-header { display:flex; flex-direction:column; gap:3px; padding:10px; border-bottom:1px solid var(--line); }
+.site-header strong { font:500 14px var(--sans); }
+#shieldConnection { color:var(--muted); font:11px var(--sans); }
+#shieldMenu .site-action { width:calc(100% - 16px); margin:4px 8px; min-height:30px; border:1px solid var(--line-strong); border-radius:7px; background:var(--hover); }
+#shieldMenu #shieldSite::before { width:28px; height:16px; border-radius:10px; background:var(--line-strong); box-shadow:none; }
+#shieldSite { position:relative; }
+#shieldSite::after { content:''; position:absolute; left:13px; top:50%; transform:translateY(-50%); width:10px; height:10px; border-radius:50%; background:var(--fg); }
+#shieldMenu #shieldSite[aria-checked="true"]::before { background:var(--accent); border-color:var(--accent); }
+#shieldSite[aria-checked="true"]::after { left:25px; background:var(--bg); }
+
+/* Compact glyphs use connected strokes; larger brand art keeps its LED dots. */
+.glyph-dots { display:var(--glyph-dots, none); }
+.glyph-stroke { display:var(--glyph-stroke, inline); fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }

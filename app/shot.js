@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle and one first-answer wait scenes (157 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle one first-answer wait and two Wave 1 scenes (159 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -11,9 +11,10 @@ const http = require('node:http');
 const { nativeImage } = require('electron');
 
 const SIZES = [[1280, 800], [1440, 900]];
+const EXPECTED_PNGS = 159;
 const SETTLE_MS = 300; // one or two frames after the DOM says ready
 const TITLE = 'Account settings';
-const FIXTURE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${TITLE}</title>
+const FIXTURE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${TITLE}</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ff6a2b'/%3E%3Cpath d='M9 9h9a7 7 0 0 1 0 14H9z' fill='white'/%3E%3C/svg%3E">
 <style>body{font:16px/1.55 -apple-system,system-ui,sans-serif;color:#1d1d1f;max-width:560px;margin:72px auto;padding:0 24px}
 label{display:block;margin:28px 0 6px;font-size:14px;color:#555}input{font:inherit;width:100%;box-sizing:border-box;
 padding:9px 12px;border:1px solid #ccc;border-radius:8px}button{font:inherit;margin-top:28px;padding:9px 16px;border:0;
@@ -121,6 +122,10 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   swc.debugger.attach();
   await swc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
   const S = js => swc.executeJavaScript(js);
+  const clickShell = async selector => {
+    const r = await S(`(() => { const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
+    for (const type of ['mouseDown','mouseUp']) swc.sendInputEvent({type,x:Math.round(r.x),y:Math.round(r.y),button:'left',clickCount:1});
+  };
   const visible = sel => S(`(e => !!e && !e.hidden && e.getClientRects().length > 0)(document.querySelector(${JSON.stringify(sel)}))`);
   const press = keyCode => { for (const type of ['keyDown', 'keyUp']) swc.sendInputEvent({ type, keyCode }); };
   const overlay = open => until(open ? 'the overlay' : 'the overlay to close', () => (shellView.getBounds().height > barH) === open);
@@ -544,6 +549,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('the idle address', () => S(`document.getElementById('term').classList.contains('url-idle') && document.getElementById('cmd').value === ${JSON.stringify(url)}`));
       await sleep(SETTLE_MS);
       await shoot(p + '52-bar-idle');
+      await S('showUsage()'); await until('usage popover', () => visible('#list'));
+      await shoot(p + 'w1-usage-popover'); await S('closeList(); true');
       await address();
       await sleep(SETTLE_MS);
       await shoot(p + '53-bar-focused');
@@ -687,7 +694,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       tabs.activate(web);
       for (let i = 0; i < 7; i++) tabsMod.noteBlocked(tabs.wcOf(web).id);
       await until('the shield count', () => S(`document.getElementById('blockedCount').textContent === '7'`));
-      await S(`document.getElementById('blocked').click(); true`);
+      await clickShell('#blocked');
       await until('#shieldMenu', () => visible('#shieldMenu')); await overlay(true); await sleep(SETTLE_MS);
       await shoot(p + '65-shield-menu');
       press('Escape'); await gone('#shieldMenu'); await overlay(false);
@@ -771,7 +778,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await shoot(p + '84-window-fullscreen');
       store.configure({ layout: { position: 'top', verticalTabs: true, autoHide: false, compact: false } }); layout();
       await until('the visible vertical tabs beside the page', () => W.tabRail?.getVisible() && W.tabRail.getBounds().width === 184
-        && tabs.viewOf(V).getBounds().x === 184 && tabs.viewOf(V).getBounds().y === barH
+        && tabs.viewOf(V).getBounds().x === 184 && tabs.viewOf(V).getBounds().y === W.barH
         && !W.tabRail.webContents.isLoading() && W.tabRail.webContents.executeJavaScript(`document.querySelectorAll('.tab').length > 0`));
       fitted.add(W.tabRail.webContents); await fit(W.tabRail.webContents, W.tabRail.getBounds());
       await fit(tabs.wcOf(V), tabs.viewOf(V).getBounds());
@@ -937,6 +944,10 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await until('R4 chat', () => cw.executeJavaScript('typeof voice === "object"'));
     await cw.executeJavaScript(`newChat(); $('input').value='What should I explore next?'; autosize(); true`);
     await sleep(SETTLE_MS); await shoot(p + 'r4-composer-full');
+    const previousPick = await cw.executeJavaScript(`({provider:S.provider,model:S.model,cat:S.cat})`);
+    await cw.executeJavaScript(`S.cat={providers:[]}; S.provider='';S.model='';renderPick(); true`);
+    await shoot(p + 'w1-composer-no-key');
+    await cw.executeJavaScript(`Object.assign(S,${JSON.stringify(previousPick)});renderPick();true`);
     await cw.executeJavaScript(`$('addAttachment').click(); true`);
     await sleep(SETTLE_MS); await shoot(p + 'r4-plus-menu');
     await cw.executeJavaScript(`$('attachmentMenu').hidden=true; $('addAttachment').setAttribute('aria-expanded','false'); $('input').value=''; autosize(); window.r4VoiceFixture=DotVoice.create({input:()=>'',listen:async()=>true,stopListening(){},send:async()=>'',speak:async()=>true,cancelSpeech(){},state:on=>{$('voiceState').hidden=!on;}}); r4VoiceFixture.start(); true`);
@@ -958,7 +969,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await fit(dw, dockView().getBounds());
     await dw.executeJavaScript(`newChat(); $('input').value='Explain this page'; autosize(); true`);
     await sleep(SETTLE_MS); await shoot(p + 'r4-composer-dock', [dockView()]); await unfit(dw); setDock(false);
-    await S(`document.getElementById('commandButton').click(); true`);
+    await clickShell('#commandButton');
     await until('R4 command groups', () => S(`document.querySelectorAll('#commandGroups details').length>3`));
     await sleep(SETTLE_MS); await shoot(p + 'r4-command-menu'); await S('closeCommands(); true');
     spaceId = sp.create('Research'); tabs.create({ url: url + '?r4-space', space: spaceId, activate: false, lazy: true }); tabs.refresh();
@@ -1391,8 +1402,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const fitView = async view => { if (!view || view.webContents.isDestroyed()) return; const wc = view.webContents; if (fitted.has(wc)) await unfit(wc); await fit(wc, view.getBounds()); fitted.add(wc); };
     try {
       tabs.activate(web); tabs.navigate(web, url); await loaded(web, url); await S(`document.activeElement?.blur(); closePanel(); closeShield(); true`);
-      await S(`document.querySelector('#blocked').click(); true`);
-      await until('site settings', () => S(`document.querySelectorAll('#sitePermissions select').length === 7 && !!document.querySelector('#siteSafe').textContent`));
+      await clickShell('#blocked');
+      await until('site settings', () => S(`document.querySelectorAll('#sitePermissions select').length === 0 && !!document.querySelector('#shieldDomain').textContent && !!document.querySelector('#siteSafe').textContent`));
       await fitView(tabs.viewOf(web)); await sleep(SETTLE_MS); await shoot(p + '91-site-settings');
       await S(`document.querySelector('#siteClear').click(); true`); await sleep(SETTLE_MS); await shoot(p + '92-site-clear');
       await S(`closeShield(); document.activeElement?.blur(); true`);
@@ -1543,7 +1554,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await sleep(SETTLE_MS); await shoot(p + '140-site-draft');
       await S(`document.getElementById('siteStyleKeep').click();true`);
       await until('kept site style', () => styles.state(host).saved && !styles.state(host).draft);
-      await S(`document.getElementById('blocked').click();true`);
+      await clickShell('#blocked');
       await until('restyled shield', () => visible('#shieldMenu'));
       await sleep(SETTLE_MS); await shoot(p + '141-site-shield');
       await S(`closeShield();true`);
@@ -1686,6 +1697,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
         await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); }
       tabs.close(web);
     }
+    if (files.length !== EXPECTED_PNGS) throw new Error(`Expected ${EXPECTED_PNGS} PNGs, captured ${files.length}`);
     return { scale, files };
   } finally { server.close(); }
 }
@@ -1698,8 +1710,8 @@ if (require.main === module) {
   const shellHTML = fs.readFileSync(path.join(__dirname, 'shell/index.html'), 'utf8');
   const shellCSS = fs.readFileSync(path.join(__dirname, 'shell/shell.css'), 'utf8');
   assert.ok(/id="space"[^>]*title="Space · click to switch"[^>]*aria-haspopup="listbox"[^>]*><svg[^>]*><use href="#g-spaces"/.test(shellHTML));
-  assert.ok(/id="g-spaces" viewBox="0 0 14 14">(?:<circle cx="\d+" cy="\d+" r=".8"\/>)+<\/symbol>/.test(shellHTML));
-  assert.ok(/id="g-sidebar" viewBox="0 0 14 14">(?:<circle cx="\d+" cy="\d+" r=".8"\/>)+<\/symbol>/.test(shellHTML));
+  assert.ok(/id="g-spaces" viewBox="0 0 14 14"><g class="glyph-dots">(?:<circle cx="\d+" cy="\d+" r=".8"\/>)+<\/g><path class="glyph-stroke"[^>]+\/><\/symbol>/.test(shellHTML));
+  assert.ok(/id="g-sidebar" viewBox="0 0 14 14"><g class="glyph-dots">(?:<circle cx="\d+" cy="\d+" r=".8"\/>)+<\/g><path class="glyph-stroke"[^>]+\/><\/symbol>/.test(shellHTML));
   assert.ok(/id="sidebarToggle"[^>]*title="Sidebar  ⌘⇧S"[^>]*aria-pressed="false"/.test(shellHTML));
   const picker = require('./pages/panel-presets');
   assert.deepStrictEqual(picker.presets.map(p => p.name), ['WhatsApp', 'LinkedIn', 'X', 'Instagram', 'Messenger']);

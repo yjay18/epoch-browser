@@ -119,7 +119,7 @@ function fixture() {
     assert.equal(disk.spend.length, 1); assert.equal(disk.spend[0].usd, 0.2); assert.equal(disk.lifetime.fixture, 0.2);
     assert.equal(usage.totals({ by: 'session' }).calls, 2, 'private costs remain visible for the session');
     const html = fs.readFileSync(path.join(__dirname, '../shell/index.html'), 'utf8');
-    for (const glyph of ['book','star']) assert.match(html, new RegExp('id="g-' + glyph + '" viewBox="0 0 14 14">(?:<circle cx="\\d+" cy="\\d+" r=".8"/>)+</symbol>'));
+    for (const glyph of ['book','star']) assert.match(html, new RegExp('id="g-' + glyph + '" viewBox="0 0 14 14"><g class="glyph-dots">(?:<circle cx="\\d+" cy="\\d+" r=".8"/>)+</g><path class="glyph-stroke"[^>]+/></symbol>'));
     console.log('phase B self-check ok · batches, observers, exact restoration, refusals, validation, profile isolation and private costs');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

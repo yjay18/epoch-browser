@@ -151,9 +151,9 @@ async function main() {
   check('tabs grow with the first row', geo.rowH === 38 && geo.tabH === 32 && geo.titleSize === '13px', geo);
   if (process.platform === 'darwin') check('traffic lights follow the taller first row', win.getWindowButtonPosition().y === 13, win.getWindowButtonPosition());
   check('ghosts replace reload after back and forward; reload lives inside the field', await S(`document.querySelector('.nav').lastElementChild.id === 'ghosts' && document.querySelector('#term').contains(document.querySelector('#reload')) && !document.querySelector('#ghosts').hidden && document.querySelector('#reload use').getAttribute('href') === '#g-reload'`));
-  check('the new glyphs use the dot grid', await S(`['#g-ghost', '#g-stop', '#g-sidebar'].every(s => { const n = document.querySelector(s); return n.getAttribute('viewBox') === '0 0 14 14' && n.children.length > 0 && [...n.children].every(c => c.tagName === 'circle' && c.getAttribute('r') === '.8'); })`));
+  check('compact glyphs have strokes and retain the larger dot grid', await S(`['#g-ghost', '#g-stop', '#g-sidebar'].every(s => { const n = document.querySelector(s); return n.getAttribute('viewBox') === '0 0 14 14' && !!n.querySelector('.glyph-stroke') && n.querySelector('.glyph-dots').children.length > 0 && [...n.querySelector('.glyph-dots').children].every(c => c.tagName === 'circle' && c.getAttribute('r') === '.8'); })`));
   await S(`(() => { const c = document.querySelector('#cmd'); c.focus(); c.value = 'draft query'; c.dispatchEvent(new Event('input', {bubbles:true})); })()`);
-  check('reload gives typing the whole field', await S(`getComputedStyle(document.querySelector('#reload')).display === 'none'`));
+  check('reload keeps its place while typing', await S(`getComputedStyle(document.querySelector('#reload')).display !== 'none'`));
   // a hidden window gets no focus events: send the blur a focused window would
   await S(`(() => { const c = document.querySelector('#cmd'); c.blur(); if (!document.hasFocus()) c.dispatchEvent(new FocusEvent('blur')); })()`);
   check('reload returns on leaving the field', await S(`getComputedStyle(document.querySelector('#reload')).display !== 'none' && document.querySelector('#reload').getAttribute('aria-label') === 'Reload'`));
@@ -552,6 +552,8 @@ async function main() {
   r = await S(`dot.find.start('   ')`); check('find:start with blank text is bad-input', r.error === 'bad-input', r);
   esc();
   check('Esc leaves find, the command box returns, no overlay', await until(async () => !await visible('#find') && await visible('#cmd')) && shellH() === BAR_H);
+
+  check('closing Find clears its text highlight', await until(() => tabs.wcOf(F).executeJavaScript(`getSelection().toString() === ''`)));
 
   // --- zoom (⌘+ ⌘- ⌘0): per host, saved in zoom.json
   r = await S(`dot.zoom.set('in')`);

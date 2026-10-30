@@ -9,7 +9,7 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke, base }) 
     check('R4: Start page button is absent', await S(`!document.getElementById('startpage')`));
     await S(`document.getElementById('commandButton').click(); true`);
     check('R4: slash button opens a compact catalog with a filter', !!await until(() => S(`!document.getElementById('commandPopover').hidden && document.querySelectorAll('#commandGroups details').length > 3 && document.activeElement.id === 'commandFilter'`)));
-    check('R4: uncommon categories begin collapsed', await S(`[...document.querySelectorAll('#commandGroups details')].filter(d => !['Navigation','Tabs'].includes(d.querySelector('summary').textContent)).every(d => !d.open)`));
+    check('R4: uncommon categories begin collapsed', await S(`[...document.querySelectorAll('#commandGroups details')].filter(d => !['Recent'].includes(d.querySelector('summary').textContent)).every(d => !d.open)`));
     await S(`document.getElementById('commandFilter').value='translate'; document.getElementById('commandFilter').dispatchEvent(new Event('input')); true`);
     check('R4: filtering finds commands inside collapsed groups', await S(`document.querySelector('#commandGroups details').open && document.querySelector('#commandGroups button').textContent.includes('/translate')`));
     await S(`document.getElementById('commandFilter').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true})); true`);
@@ -20,6 +20,10 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke, base }) 
     await until(() => S(`document.querySelectorAll('#commandGroups button').length > 0`));
     await S(`document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true})); true`);
     check('R4: outside click closes catalog', await S(`document.getElementById('commandPopover').hidden`));
+    await S(`run('/usage')`); await S(`document.getElementById('commandButton').click();true`);
+    check('W1 catalog opens only Recent and remembers the executed command', !!await until(()=>S(`document.querySelector('#commandGroups details[open] > summary')?.textContent==='Recent' && document.querySelector('#commandGroups details[open]').textContent.includes('/usage') && document.querySelectorAll('#commandGroups details[open]').length===1`)));
+    check('W1 catalog shows actual shortcuts at the row end',await S(`[...document.querySelectorAll('.command-entry')].some(b=>b.firstElementChild.textContent==='/reload' && b.lastElementChild.tagName==='KBD' && b.lastElementChild.textContent.endsWith('R'))`));
+    await S(`closeCommands();true`);
     await S(`focusCmd('/tra'); true`);
     check('R4: typing slash retains the existing completion menu', await S(`!document.getElementById('menu').hidden && document.getElementById('commandPopover').hidden`));
     await S(`closeMenu(); document.getElementById('cmd').blur(); true`);
@@ -27,6 +31,10 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke, base }) 
     await until(() => !cw.isLoading() && C(`typeof voice === 'object' && !!window.dotChat`));
     await C(`newChat(); $('input').value='A draft'; $('input').dispatchEvent(new Event('input')); true`);
     check('R4: full composer is one box with tools left and actions right', await C(`(() => { const b=$('input').closest('.composer-box').getBoundingClientRect(), t=$('input').getBoundingClientRect(), r=document.querySelector('.composer-box .row').getBoundingClientRect(); return t.bottom<=r.top+1 && r.bottom<=b.bottom && $('addAttachment').getBoundingClientRect().right<$('modelBtn').getBoundingClientRect().left && !$('send').hidden && $('voice').hidden && document.querySelectorAll('#addAttachment').length===1; })()`));
+    const picked = await C(`({provider:S.provider,model:S.model,cat:S.cat})`);
+    await C(`S.cat={providers:[]};S.provider='';S.model='';renderPick();true`);
+    check('W1 keyless composer makes Add a key primary and disables Send', await C(`$('send').disabled && $('modelBtn').classList.contains('nokey') && $('modelBtn').textContent.includes('Add a key') && $('newTop').textContent==='New chat'`));
+    await C(`Object.assign(S,${JSON.stringify(picked)});renderPick();true`);
     await C(`$('addAttachment').click(); true`);
     check('R4: plus menu owns attachments and toggles', await C(`['selectPage','attachPanel','addPage','labFiles','lab','bg'].every(id=>$('attachmentMenu').contains($(id))) && !$('attachmentMenu').hidden`));
     const capability = await C('dotChat.dictationState()');
