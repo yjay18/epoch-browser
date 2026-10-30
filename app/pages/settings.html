@@ -395,6 +395,12 @@
         <span><span class="label">Use 1Password</span><span class="sub">Requires the op CLI</span></span>
         <input id="opOn" type="checkbox" role="switch" class="switch">
       </label>
+      <h3>Check passwords</h3>
+      <div class="actions"><button id="pwCheck" class="btn" type="button">Check passwords</button><span id="pwWhen" class="sub mono"></span></div>
+      <ul id="pwIssues" class="rows"></ul>
+      <p id="pwNone" class="empty" hidden>No problems found</p>
+      <label class="switch-row"><span class="label">Re-check weekly</span><input id="pwWeekly" type="checkbox" role="switch" class="switch"></label>
+      <p id="st-pw" class="status" aria-live="polite"></p>
       <h3>Agent sign-in</h3>
       <ul id="agentGrants" class="rows"></ul>
       <p class="status" id="st-vault" aria-live="polite"></p>
@@ -466,6 +472,17 @@
       <label class="switch-row"><span>Safe Browsing</span><input id="safeOn" type="checkbox" role="switch" class="switch"></label>
       <ul id="safeLists" class="rows"></ul>
       <p id="st-safe" class="status" aria-live="polite"></p>
+      <h3>Protection</h3>
+      <div class="switch-row"><label class="label" for="fpLevel">Fingerprint protection</label><select id="fpLevel" class="field"><option value="standard">Standard</option><option value="strict">Strict</option><option value="off">Off</option></select></div>
+      <label class="switch-row"><span class="label">Reject cookie banners</span><input id="bannersOn" type="checkbox" role="switch" class="switch"></label>
+      <label class="switch-row"><span class="label">HTTPS-only mode</span><input id="httpsOnlyOn" type="checkbox" role="switch" class="switch"></label>
+      <div class="switch-row"><label class="label" for="dnsProvider">Secure DNS</label><select id="dnsProvider" class="field"><option value="off">Off (system)</option><option value="cloudflare">Cloudflare</option><option value="quad9">Quad9</option><option value="google">Google</option><option value="nextdns">NextDNS</option><option value="custom">Custom</option></select></div>
+      <form id="dnsForm" class="inline" hidden><input id="dnsNext" class="field mono" maxlength="6" placeholder="NextDNS ID" aria-label="NextDNS ID" autocomplete="off" spellcheck="false"><input id="dnsCustom" class="field mono" maxlength="512" placeholder="https://dns.example/dns-query" aria-label="DNS-over-HTTPS address" autocomplete="off" spellcheck="false"><button class="btn" type="submit">Save</button></form>
+      <label id="dnsStrictRow" class="switch-row"><span class="label">Only use secure DNS</span><input id="dnsStrict" type="checkbox" role="switch" class="switch"></label>
+      <h3>Site exceptions</h3>
+      <ul id="guardExceptions" class="rows"></ul>
+      <p id="noGuardExceptions" class="empty" hidden>No exceptions</p>
+      <p id="st-guard" class="status" aria-live="polite"></p>
     </div>
   </div></section>
 
@@ -592,6 +609,6 @@
 <script src="widgets-settings.js"></script>
 <script src="extensions-settings.js"></script>
 <script src="phase-f-settings.js"></script>
-<script src="routines-settings.js"></script><script src="wave2-settings.js"></script>
+<script src="routines-settings.js"></script><script src="wave2-settings.js"></script><script src="wave3-guard-settings.js"></script>
 </body>
 </html>

@@ -38,7 +38,12 @@ const DEFAULTS = Object.freeze({
   agent: { steps: 100, checkIn: 30 },                           // pass 4.6: /do's step cap (model calls; pauses, never ends) and check-in every N (0 = off)
   weather: { show: true, city: '', lat: null, lon: null, units: '' }, // 24: city '' = the time zone's city; units '' = the locale's (c|f)
   pip: { auto: true },                                          // pass D1 (25.3): pop out a playing video when the owner switches away
-  spellcheck: { enabled: true }                                 // pass D1 (25.7): the macOS spellchecker in web forms
+  spellcheck: { enabled: true },                                // pass D1 (25.7): the macOS spellchecker in web forms
+  fingerprint: { level: 'standard', off: [] },                  // 69: off|standard|strict; off: sites switched off in the shield
+  cookieBanners: { enabled: true, off: [] },                    // 69: reject cookie banners; off: sites switched off in the shield
+  httpsOnly: { enabled: false, always: [] },                    // 69: always: sites the owner let load over http
+  dns: { provider: 'off', nextdns: '', custom: '', strict: false }, // 69, browser-wide: secure DNS (secure-dns.js)
+  passwordHealth: { weekly: false }                             // 69: written only by password-health.js (Touch ID first)
 });
 const ENGINES = {
   duckduckgo: 'https://duckduckgo.com/?q=%s',
@@ -50,7 +55,7 @@ const FILE = 'settings.json';
 const MAX_FILE = 256 * 1024;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-const SHARED_KEYS = Object.freeze(['downloads', 'schedules']); // browser-wide: Shared/settings.json, never a profile's file
+const SHARED_KEYS = Object.freeze(['downloads', 'schedules', 'dns']); // browser-wide: Shared/settings.json, never a profile's file
 
 const copy = v => JSON.parse(JSON.stringify(v));
 
@@ -63,6 +68,19 @@ const bool = (v, what) => (typeof v === 'boolean' ? v : bad(`${what} must be tru
 const int = (v, lo, hi, what) => (Number.isInteger(v) && v >= lo && v <= hi ? v : bad(`${what}: a whole number from ${lo} to ${hi}`));
 const oneOf = (v, list, what) => (list.includes(v) ? v : bad(`${what}: one of ${list.join(', ')}`));
 const withDefaults = (key, v) => ({ ...DEFAULTS[key], ...obj(v) }); // pass-4 keys: a missing field takes its default
+/** 69: up to 500 registrable sites (siteOf), lower-case, de-duplicated. */
+function siteList(list) {
+  if (!Array.isArray(list) || list.length > 500) bad('at most 500 sites');
+  const { siteOf } = require('./agent');
+  return [...new Set(list.map(raw => {
+    const s = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+    const ipv6 = /^\[[0-9a-f:.]+\]$/.test(s);
+    if ((!/^[a-z0-9.-]+$/.test(s) && !ipv6) || s.length > 253) bad(`not a site: ${String(raw).slice(0, 80)}`);
+    const site = siteOf('http://' + s + '/'); // URL validates and canonicalizes bracketed IPv6 literals
+    if (!site || (!ipv6 && site !== s)) bad(`not a site: ${String(raw).slice(0, 80)}`);
+    return site;
+  }))];
+}
 
 /**
  * One validator per key: (value, {disk}) -> the normalised value, or throws Bad.
@@ -161,6 +179,11 @@ const VALIDATE = {
   },
   pip(v) { v = withDefaults('pip', v); return { auto: bool(v.auto, 'auto') }; },
   spellcheck(v) { v = withDefaults('spellcheck', v); return { enabled: bool(v.enabled, 'enabled') }; },
+  fingerprint(v) { v = withDefaults('fingerprint', v); return { level: oneOf(v.level, ['off', 'standard', 'strict'], 'level'), off: siteList(v.off) }; },
+  cookieBanners(v) { v = withDefaults('cookieBanners', v); return { enabled: bool(v.enabled, 'enabled'), off: siteList(v.off) }; },
+  httpsOnly(v) { v = withDefaults('httpsOnly', v); return { enabled: bool(v.enabled, 'enabled'), always: siteList(v.always) }; },
+  dns(v) { try { return require('./secure-dns').validate({ ...DEFAULTS.dns, ...obj(v) }); } catch (e) { bad(e.message); } },
+  passwordHealth(v) { v = withDefaults('passwordHealth', v); return { weekly: bool(v.weekly, 'weekly') }; },
   sidebar(v) {
     v = withDefaults('sidebar', v);
     if (!Array.isArray(v.panels) || v.panels.length > 20) bad('at most 20 panels');
@@ -244,7 +267,7 @@ function readFile(f, keys) {
 // 'ai.mode', 'chat.retention': one field of a key (other modules use both spellings)
 const split = key => (typeof key === 'string' && key.includes('.') ? key.split('.', 2) : [key, null]);
 const OWN_KEYS = Object.keys(DEFAULTS).filter(k => !SHARED_KEYS.includes(k));
-const FOLLOWED = Object.freeze(['search', 'blocker', 'safeBrowsing', 'pip', 'spellcheck', 'agentSites']); // pass D1: an open incognito window follows its parent's
+const FOLLOWED = Object.freeze(['search', 'blocker', 'safeBrowsing', 'pip', 'spellcheck', 'agentSites', 'fingerprint', 'cookieBanners', 'httpsOnly']); // pass D1: an open incognito window follows its parent's
 const anyListeners = new Set(); // fn(P, key, value) after any profile's change (a shared key: once per open profile)
 const live = new Set();         // every instance, so a shared change reaches each profile's listeners
 
@@ -373,6 +396,7 @@ function register(ctx) {
   ctx.handle('settings:set', ({ key, value }, { profile, W } = {}) => {
     if (key === 'siteAppAction') return require('./site-apps').manage(W, value);
     if (key === 'siteApps' || (typeof key === 'string' && key.startsWith('siteApps.'))) return { ok: false, error: 'forbidden' };
+    if (typeof key === 'string' && key.split('.')[0] === 'passwordHealth') return { ok: false, error: 'forbidden' }; // 69: passwords:weekly asks Touch ID first
     return profile?.incognito && ['links', 'navigation', 'siteKeywords', 'shortcuts', 'memory', 'resume', 'recovery', 'updates', 'schedules', 'teaching'].includes(key.split?.('.')[0] ?? key) ? { ok: false, error: 'incognito' } : typeof key === 'string' ? of(profile).set(key, value) : { ok: false, error: 'bad-input', message: 'unknown setting' };
   }, 'settings');
   const picking = new Set(); // one folder dialog at a time per profile
@@ -642,7 +666,7 @@ if (require.main === module) {
     assert.ok(of(PB).set('downloads', { dir: dl2 }).ok);
     assert.deepStrictEqual(A.get('downloads'), { dir: dl2 }, 'the downloads folder is browser-wide');
     assert.deepStrictEqual(shared.get('downloads'), { dir: dl2 });
-    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(tmp, SHARED_DIRNAME, FILE), 'utf8')), { v: 1, downloads: { dir: dl2 }, schedules: DEFAULTS.schedules });
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(tmp, SHARED_DIRNAME, FILE), 'utf8')), { v: 1, downloads: { dir: dl2 }, schedules: DEFAULTS.schedules, dns: DEFAULTS.dns });
     assert.ok(!('downloads' in JSON.parse(fs.readFileSync(path.join(PA.dir, FILE), 'utf8'))), 'never in a profile\'s own file');
     assert.deepStrictEqual(heardB, [['downloads', { dir: dl2 }]]);
     assert.deepStrictEqual(heard.filter(h => h[1] === 'downloads').map(h => h[0]).sort(), ['a', 'b'], 'every profile is told');

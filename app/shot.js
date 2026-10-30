@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI, six Wave 2 navigation, eight Wave 2 keys and seven Wave 2 apps scenes (187 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI, six Wave 2 navigation, eight Wave 2 keys, seven Wave 2 apps and four Wave 3 guard scenes (191 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -11,7 +11,7 @@ const http = require('node:http');
 const { nativeImage } = require('electron');
 
 const SIZES = [[1280, 800], [1440, 900]];
-const EXPECTED_PNGS = 187;
+const EXPECTED_PNGS = 191;
 const SETTLE_MS = 600; // a few frames after the DOM says ready; 300 ms caught stale frames on a loaded machine
 const TITLE = 'Account settings';
 const FIXTURE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${TITLE}</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ff6a2b'/%3E%3Cpath d='M9 9h9a7 7 0 0 1 0 14H9z' fill='white'/%3E%3C/svg%3E">
@@ -1555,6 +1555,44 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  /** Wave 3 guard (69): Privacy settings, the shield's per-site switches, HTTPS-only's page and Check passwords. */
+  async function passWave3Guard(p) {
+    const settings = require('./settings-store').of(profile), vault = require('./vault').of(profile), health = require('./password-health'), made = [], logins = [];
+    try {
+      settings.set('fingerprint', { level: 'standard', off: ['example.org'] }); settings.set('httpsOnly', { enabled: true, always: ['intranet.example'] });
+      const st = tabs.openSettings(); made.push(st); await loaded(st);
+      const J = code => tabs.wcOf(st).executeJavaScript(code);
+      await J(`openSettingsSection('privacy');scrollTo(0,0);true`);
+      await until('privacy controls', () => J(`document.querySelectorAll('#guardExceptions li').length === 2 && document.getElementById('httpsOnlyOn').checked`));
+      await J(`document.getElementById('fpLevel').scrollIntoView({block:'center'});true`);
+      await sleep(SETTLE_MS); await shoot(p + 'g-01-privacy');
+      const cmp = tabs.create({ url: url + 'guard-cmp' }); made.push(cmp); await loaded(cmp, url + 'guard-cmp');
+      await until('banner rejected', () => tabs.wcOf(cmp).getTitle() === 'rejected');
+      await clickShell('#blocked');
+      await until('shield switches', async () => await visible('#shieldMenu') && await S(`document.getElementById('shieldBanners').textContent === 'Reject cookie banners · 1'`)); await overlay(true);
+      await sleep(SETTLE_MS); await shoot(p + 'g-02-shield-guard');
+      press('Escape'); await gone('#shieldMenu'); await overlay(false); await S(`document.activeElement?.blur(); true`);
+      const err = require('./tabs').errorPageUrl({ kind: 'insecure', code: -107, url: 'http://intranet-wiki.example/', token: 'a'.repeat(32) });
+      const ins = tabs.create({ url: err }); made.push(ins); await loaded(ins, err);
+      await sleep(SETTLE_MS); await shoot(p + 'g-03-https-only');
+      for (const l of [{ origin: 'https://mail.example.com', username: 'dana@example.com', password: 'shot-reused-1' }, { origin: 'https://shop.example.com', username: 'dana', password: 'shot-reused-1' },
+        { origin: 'https://forum.example.net', username: 'dana_k', password: 'password' }]) logins.push(await vault.save(l));
+      health._setBase(url.slice(0, -1)); require('./vault')._setTouchId(async () => true); // the fake range server; Touch ID as approved
+      tabs.activate(st); await J(`openSettingsSection('vault');document.getElementById('pwCheck').click();true`);
+      try { await until('password issues', () => J(`document.querySelectorAll('#pwIssues li').length >= 3`)); }
+      catch (e) { throw new Error(e.message + ' · ' + await J(`document.getElementById('st-pw').textContent + ' · ' + document.querySelectorAll('#pwIssues li').length`)); }
+      await J(`loadVault();true`); await until('saved logins', () => J(`document.querySelectorAll('#logins li').length >= 3`));
+      await J(`document.getElementById('pwCheck').scrollIntoView({block:'center'});true`);
+      await sleep(SETTLE_MS); await shoot(p + 'g-04-check-passwords');
+    } finally {
+      require('./vault')._setTouchId(null); health._setBase('https://api.pwnedpasswords.com');
+      for (const l of logins) await vault.remove(l.id).catch(() => {});
+      require('node:fs').rmSync(require('node:path').join(profile.dir, 'password-health.json'), { force: true });
+      settings.set('fingerprint', { level: 'standard', off: [] }); settings.set('httpsOnly', { enabled: false, always: [] });
+      for (const id of made.reverse()) if (tabs.has(id)) tabs.close(id);
+    }
+  }
+
   /** Wave 2: shared install picker, installed window, Apps, phone, panel counts and both player locations. */
   async function passWave2Apps(p) {
     const apps = require('./site-apps'), media = require('./media-player'), sidebar = require('./sidebar'), wr = require('./profiles').windowOf(profile);
@@ -1641,6 +1679,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     if(req.url==='/widget-art.svg'){res.setHeader('content-type','image/svg+xml');res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 90"><defs><pattern id="d" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.5" fill="%23ff6a2b"/></pattern></defs><rect width="240" height="90" fill="url(%23d)"/></svg>'.replaceAll('%23','#'));return;}
     // pass-4 chat fake: a model list with prices and a streaming OpenAI-compatible reply (markdown with a code block)
     // pass 4.6: a free model (only ever "free") and one with no known price (an estimate, labelled so) beside the priced one
+    if (req.url.startsWith('/range/')) return res.end('0000000000000000000000000000000000A:0\r\n' + require('node:crypto').createHash('sha1').update('shot-reused-1').digest('hex').toUpperCase().slice(5) + ':3'); // 69: a fake breach range
+    if (req.url === '/guard-cmp') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(require('./test/e2eWave3Guard').CMP); }
     if (req.url === '/wave2-media') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(require('./test/media-fixture')); }
     if (req.url === '/panel-a') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(PANEL_PAGE); }
     if (req.url === '/wave2-article') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(require('./test/e2eWave2').ARTICLE); }
@@ -1877,7 +1917,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
         if (!tabs.has(web)) web = tabs.create({ url }); // passTabs closed the fixture page; the phase scenes after it share a new one
-        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); }
+        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); await passWave3Guard(p); }
       tabs.close(web);
     }
     if (files.length !== EXPECTED_PNGS) throw new Error(`Expected ${EXPECTED_PNGS} PNGs, captured ${files.length}`);

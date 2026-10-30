@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- Error page for failed loads and crashed tabs: ?kind=offline|dns|cert|crash|failed&code=<n>&url=<failed url>.
+<!-- Error page for failed loads and crashed tabs: ?kind=offline|dns|cert|crash|failed|insecure&code=<n>&url=<failed url>[&token=<insecure only>].
      No preload, no IPC. OWNER: NAV builder. Contract: ../ARCHITECTURE.md 14.4. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="color-scheme" content="dark">
@@ -18,7 +18,10 @@
   <div class="actions">
     <a id="retry" class="btn primary" hidden>Try again</a>
     <button id="back" class="btn" type="button" hidden>Go back</button>
+    <a id="insecureBack" class="btn primary" hidden>Back</a>
+    <a id="insecureContinue" class="btn" hidden>Continue</a>
   </div>
+  <label class="hint" hidden><input id="insecureAlways" type="checkbox"> Always for this site</label>
   <p id="hint" class="hint">⌘R retries</p>
 </main>
 <script src="ui-copy.js"></script>
