@@ -49,7 +49,6 @@
     <button id="tabSearchBtn" class="icon" aria-label="Search tabs" title="Search tabs  /tabs" aria-haspopup="listbox" aria-expanded="false" aria-controls="tabSearch"><svg aria-hidden="true"><use href="#g-tabs"/></svg></button>
     <span class="grow" aria-hidden="true"></span>
     <!-- 31: pinned extensions' action buttons (icon, badge), then the menu with every extension -->
-    <div id="mediaChip" class="mini-player" hidden></div>
     <div id="exts" class="exts" role="group" aria-label="Extensions" hidden></div>
     <button id="extMenu" class="icon" aria-label="Extensions" title="Extensions" aria-haspopup="menu" hidden><svg aria-hidden="true"><use href="#g-ext"/></svg></button>
     <button id="sidebarToggle" class="icon" aria-label="Sidebar" title="Sidebar  ⌘⇧S" aria-pressed="false"><svg aria-hidden="true"><use href="#g-sidebar"/></svg></button>
@@ -99,6 +98,8 @@
         <button id="keepTab" class="tk keep" aria-pressed="false" title="After hand back, the agent's tab stays a normal tab" hidden>Keep this tab</button>
         <button id="handBack" class="btn lead">Hand back</button>
       </div>
+      <!-- 68: the mini-player sits in the address row, so showing it never moves the tabs -->
+      <div id="mediaChip" class="mini-player" hidden></div>
       <button id="dl" class="chip" title="Downloads" hidden></button>
       <!-- Dot's own spend today (click = /usage), with a quiet "Free" tag in Free mode. Free/Paid itself is set in Settings › AI. -->
       <span class="meter"><span id="mode" class="modetag" title="Free mode · change it in Settings › AI" hidden>Free</span><button id="spend" hidden></button></span>

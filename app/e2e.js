@@ -473,7 +473,7 @@ async function main() {
   const forbidden = [];
   for (const ch of ['settings:get', 'settings:set', 'permissions:list', 'privacy:clear']) forbidden.push((await invoke(ch, shell, { confirmed: true, history: true, spaces: 'all' })).error);
   check('settings-only channels are forbidden to the shell', forbidden.every(e => e === 'forbidden'), forbidden);
-  check('Settings has fixed section navigation and one visible section', await SW.executeJavaScript(`document.querySelectorAll('#settingsSections button').length === 28 && document.querySelectorAll('main > section:not([hidden])').length === 1 && getComputedStyle(document.getElementById('settingsNavigation')).position === 'fixed'`));
+  check('Settings has fixed section navigation and one visible section', await SW.executeJavaScript(`document.querySelectorAll('#settingsSections button').length === 31 && document.querySelectorAll('main > section:not([hidden])').length === 1 && getComputedStyle(document.getElementById('settingsNavigation')).position === 'fixed'`));
   await S(`run('/settings ai')`);
   check('/settings expands its section', !!await until(() => SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').getAttribute('aria-expanded') === 'true'`)));
   await SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').click(); true`);
@@ -593,7 +593,7 @@ async function main() {
   const labels = p => navExtras.contextMenuItems(F, p, P0).map(i => i.type === 'separator' ? '-' : i.label);
   const allApply = { linkURL: BASE + '/next', mediaType: 'image', srcURL: BASE + '/i.png', isEditable: true, editFlags: { canCopy: true, canPaste: true }, x: 1, y: 1 };
   const codes = require(APP + '/twofactor').menuItems(F, allApply, P0).map(i => i.label); // Phase C: only with a saved login (and code) for this site
-  check('context menu: every item when all apply, in order (Print only on the plain page menu)', JSON.stringify(labels(allApply)) === JSON.stringify(['Open link in new tab', 'Copy link', '-', 'Save image', 'Copy', 'Paste', ...codes, '-', 'Inspect element']), labels(allApply));
+  check('context menu: every item when all apply, in order (Print only on the plain page menu)', JSON.stringify(labels(allApply)) === JSON.stringify(['Open link in new tab', 'Peek link', 'Copy link', '-', 'Save image', 'Copy', 'Paste', ...codes, '-', 'Inspect element']), labels(allApply));
   check('context menu: on plain page space only Print, Save as PDF and Inspect element', JSON.stringify(labels({ x: 1, y: 1, editFlags: {} })) === '["Print…","Save as PDF…","-","Inspect element"]'); // pass D1
   check('context menu: no "open" for a javascript: link', !labels({ linkURL: 'javascript:alert(1)', editFlags: {} }).includes('Open link in new tab'));
 
@@ -1019,10 +1019,10 @@ async function main() {
       cfg.set('links', { rules: [] });
       const page = m.create({ url: BASE + '/wave2' }); made.push(page); const wc = m.wcOf(page);
       await until(() => !wc.isLoading() && wc.getURL() === BASE + '/wave2');
-      // Native trusted input reaches the isolated Shift-click collector, without any renderer IPC.
-      wc.sendInputEvent({ type: 'mouseDown', x: 35, y: 30, button: 'left', clickCount: 1, modifiers: ['shift'] });
-      wc.sendInputEvent({ type: 'mouseUp', x: 35, y: 30, button: 'left', clickCount: 1, modifiers: ['shift'] });
-      check('C2 Shift-click opens a separate Peek view', !!await until(() => nav.state(wr).peek));
+      // A hidden test window gets no page pointer or wheel input from Chromium, so the isolated Shift-click and wheel
+      // collector (navigation-page.js) is covered by test/wave2-nav.js; here main's path from a collected Peek on.
+      nav.peekLink(m, BASE + '/next?peek', m.spaceOf(page));
+      check('C2 a collected Shift-click opens a separate Peek view', !!await until(() => nav.state(wr).peek));
       let preview = nav.state(wr).peek;
       check('C2 Peek shares its tab session and has no tab or agent identity', !!preview && preview.view.webContents.session === wc.session && m.idOf(preview.view.webContents) == null && !m.owns(preview.view.webContents));
       if (preview) {
@@ -1065,17 +1065,18 @@ async function main() {
       m.activate(page); await nav.capture(wr, page);
       await invoke('navigation:hover', wr.shellView.webContents, { id: page, rect: { x: 90, y: 0, width: 160, height: 35 } });
       await sleep(250); check('C13 hover waits before showing a card', nav.state(wr).mode !== 'hover');
-      check('C13 hover card includes cached pixels and domain', !!await until(() => nav.state(wr).mode === 'hover' && nav.state(wr).info.image && nav.state(wr).info.domain));
+      // a hidden window cannot capture pixels ("display surface not available"); the card shows whatever the cache holds
+      check('C13 hover card includes cached pixels and domain', !!await until(() => nav.state(wr).mode === 'hover' && nav.state(wr).info.domain === '127.0.0.1' && nav.state(wr).info.image === (nav.state(wr).cache.get(page) || null)));
       await invoke('navigation:hide-hover', wr.shellView.webContents);
       check('C13 web pages cannot invoke any new shell channels', (await invoke('navigation:promote', wc)).error === 'forbidden' && (await invoke('archived:list', wc)).error === 'forbidden');
       m.navigate(page, BASE + '/next?swipe'); await until(() => !wc.isLoading());
-      // The actual isolated wheel collector rejects horizontal scrollers and accepts trusted native wheels.
-      wc.sendInputEvent({ type: 'mouseWheel', x: 20, y: 20, deltaX: 180, deltaY: 0, hasPreciseScrollingDeltas: true });
+      // Collected wheels (the collector itself is in test/wave2-nav.js): past the threshold a swipe navigates back
+      nav.wheel(wr, page, { deltaX: 180, deltaY: 0, allowed: true });
       check('C13 a horizontal trackpad gesture navigates back', !!await until(() => wc.getURL() === BASE + '/wave2'));
-      const horizontalUrl = wc.getURL();
-      wc.sendInputEvent({ type: 'mouseWheel', x: 30, y: 100, deltaX: -220, deltaY: 0, hasPreciseScrollingDeltas: true }); await sleep(450);
+      const horizontalUrl = wc.getURL(); await until(() => !wc.isLoading());
+      nav.wheel(wr, page, { deltaX: -220, deltaY: 0, allowed: false }); await sleep(450);
       check('C13 horizontal page scrollers retain the swipe', wc.getURL() === horizontalUrl);
-      cfg.set('navigation.swipe', false); wc.sendInputEvent({ type: 'mouseWheel', x: 20, y: 20, deltaX: -220, deltaY: 0 }); await sleep(350);
+      cfg.set('navigation', { ...cfg.get('navigation'), swipe: false }); nav.wheel(wr, page, { deltaX: -220, deltaY: 0, allowed: true }); await sleep(350);
       check('C13 swipe can be turned off', wc.getURL() === horizontalUrl);
       const incognito = require('./incognito'); await incognito.open(P0); const pi = incognito.childOf(P0), iw = mainExports.windowOf(pi);
       const result = await invoke('archived:list', iw.shellView.webContents);

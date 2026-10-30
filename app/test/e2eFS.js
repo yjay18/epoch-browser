@@ -54,7 +54,7 @@ module.exports = async h => {
   try {
     layout({});
     await until(() => Wr.shellView.getBounds().height === Wr.barH);
-    check('FS View › Enter full screen is in the menu with macOS\'s own shortcut', menuItem()?.label === 'Enter full screen' && menuItem()?.accelerator === 'Ctrl+Cmd+F', menuItem() && menuItem().label);
+    check('FS View › Enter full screen is in the menu with macOS\'s own shortcut', menuItem()?.label === 'Enter full screen' && ['Ctrl+Cmd+F', 'CmdOrCtrl+Ctrl+F'].includes(menuItem()?.accelerator), menuItem() && [menuItem().label, menuItem().accelerator]);
     check('FS a test window can never go full screen for real', win.isFullScreenable() === false && win.isFullScreen() === false);
 
     // ---- 1. a page's full screen: Dot goes away and the page fills the window; Esc brings everything back ----

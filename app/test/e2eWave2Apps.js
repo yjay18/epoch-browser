@@ -20,7 +20,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, PB, mainExports, in
     const a = store.get('siteApps').find(a => a.name === 'Wave 2 fixture'); if (!a) throw Error('Site app was not installed'); appIds.push(a.id);
     const rec = apps.live.get(P0.id + ':' + a.id); await until(() => rec && !rec.view.webContents.isLoading() && rec.view.webContents.getURL() === a.url);
     check('W2 launcher stays in the temporary Applications folder', apps.bundlePath(P0, a).startsWith(require('electron').app.getPath('userData') + path.sep) && fs.existsSync(path.join(apps.bundlePath(P0, a), 'Contents/MacOS/launch')));
-    check('W2 apps have separate partitions and no tab/agent target', rec.view.webContents.session !== wc.session && tabs.idOf(rec.view.webContents) == null && !rec.win.isVisible() && rec.chrome.webContents.getLastWebPreferences().preload.endsWith('preload-site-app.js'));
+    check('W2 apps have separate partitions and no tab/agent target', rec.view.webContents.session !== wc.session && tabs.idOf(rec.view.webContents) == null && !rec.win.isVisible() && await rec.chrome.webContents.executeJavaScript(`typeof window.dotSiteApp?.action === 'function'`) && await rec.view.webContents.executeJavaScript(`typeof window.dotSiteApp === 'undefined' && typeof window.dot === 'undefined'`)); // the bridge is the bar's only
     check('W2 site-app controls refuse pages and subframes', (await invoke('site-app:action', rec.view.webContents, { op: 'reload' })).ok === false);
     await rec.view.webContents.executeJavaScript(`localStorage.setItem('site-app-fixture','kept'); true`);
     check('W2 site-app storage is separate from normal Dot', await wc.executeJavaScript(`localStorage.getItem('site-app-fixture') === null`));
