@@ -16,7 +16,7 @@ const FILE = 'usage.json'; // { v:1, month:'YYYY-MM', spend:[Spend], lifetime:{p
 // The owner's own numbers again, apart from the spend log: a damaged usage.json never silently turns the caps off.
 const OWN_FILE = 'usage-caps.json'; // { v:1, caps, plans, rate }
 const transient = new WeakSet(); // Incognito translation costs live in the session counters only.
-const FEATURES = ['chat', 'agent', 'price-lookup', 'look', 'widget', 'dashboard', 'watch-refind', 'translate', 'teach'];
+const FEATURES = ['chat', 'agent', 'price-lookup', 'look', 'widget', 'dashboard', 'watch-refind', 'translate', 'teach', 'rewrite', 'space', 'video']; // 70: AI where you type
 const DAY = 86400000;
 const KEEP_MS = 100 * DAY;  // rows kept for today / week / month views; lifetime totals are kept separately
 const MAX_ROWS = 20000;

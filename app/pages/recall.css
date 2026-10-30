@@ -1,0 +1,14 @@
+/* 70: dot://recall. The settings page's language: calm rows, one orange highlight. */
+#recallForm { margin: 26px 0 8px; }
+#recallQuery { height: 38px; font-size: 15px; }
+#recallOff { display: flex; align-items: center; gap: 14px; margin: 18px 0; color: var(--soft); }
+#recallPaused { margin: 6px 0 0; }
+#recallResults { margin-top: 14px; }
+#recallResults li { display: block; padding: 0; min-height: 0; }
+.recall-open { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 14px 10px; border-radius: 8px; cursor: pointer; }
+.recall-open:hover, .recall-open:focus-visible { background: var(--hover); }
+.recall-title { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recall-meta { display: flex; gap: 12px; margin-top: 2px; font: 11.5px var(--mono); color: var(--muted); }
+.recall-kind { color: var(--accent); }
+.recall-snippet { margin-top: 6px; color: var(--soft); font-size: 13px; line-height: 1.5; }
+.recall mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--fg); border-radius: 2px; padding: 0 1px; }

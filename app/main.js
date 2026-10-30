@@ -96,10 +96,10 @@ const CODES = new Set(['forbidden', 'bad-input', 'command', 'blocked-url', 'no-t
   'locked', 'no-touch-id', 'no-window', 'hidden-command', // pass 4.5 (17.11)
   'incognito']); // pass D1 (25.2): refused in an incognito window
 const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…, xai-…, AIza…, pplx-…, fw_…, hf_…
-const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'chat:bar', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick', 'tabs:act', 'groups:update']); // a pasted key must not become a search, a prompt or a note
+const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'chat:bar', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick', 'tabs:act', 'groups:update', 'recall:search', 'recall:suggest', 'write-ai:rewrite', 'write-ai:space']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 const FORBIDDEN = { ok: false, error: 'forbidden' };
-const SECTIONS = new Set(['profiles', 'links', 'search', 'shortcuts', 'looks', 'plugins', 'startpage', 'downloads', 'browsing', 'blocking', 'permissions', 'sidebar', 'apps', 'ai', 'spending', 'usage', 'chat', 'ghost', 'vault', 'wallet', 'import', 'agents', 'privacy', 'clear', 'widgets', 'skills', 'routines', 'extensions', 'memory', 'backup', 'about']); // settings:open {section}: the settings page scrolls there (#hash)
+const SECTIONS = new Set(['profiles', 'links', 'search', 'shortcuts', 'looks', 'plugins', 'startpage', 'downloads', 'browsing', 'blocking', 'permissions', 'sidebar', 'apps', 'ai', 'spending', 'usage', 'chat', 'ghost', 'vault', 'wallet', 'import', 'agents', 'privacy', 'clear', 'widgets', 'skills', 'routines', 'extensions', 'memory', 'recall', 'backup', 'about']); // settings:open {section}: the settings page scrolls there (#hash)
 // pass FS (ARCHITECTURE.md 28): cards that cannot wait behind a page in full screen (it ends first); every other card waits
 const URGENT = new Set(['action', 'cap', 'steps', 'takeover']);
 const FS_WORLD = 1008; // isolated world for the one constant full-screen snippet (1001 agent … 1007 picture in picture, 1010 watch)
@@ -258,7 +258,7 @@ function createWindow(P, { fill, body } = {}) {
   W.phasePrefs = OFFSCREEN;
   const m = W.tabs = tabs.createManager({
     win, barHeight: W.barH, viewPrefs: OFFSCREEN, profile: P, spaces: spaces.of(P),
-    onChange: s => { send(W, 'tabs:update', s); require('./phone').update(W); require('./media-player').refresh(W); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); },
+    onChange: s => { send(W, 'tabs:update', s); require('./phone').update(W); require('./media-player').refresh(W); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); require('./recall').seen(W); },
     onActive: id => {
       navigation.changed(W);
       if (W.ghostsOpen) setGhosts(W, false);
@@ -1043,6 +1043,7 @@ function buildMenu(target = focusedW()) {
         { type: 'separator' },
         { label: 'Developer tools', ...binding('/devtools'), click: on((_W, P) => navExtras.devtools(P)) },
         { type: 'separator' },
+        { label: 'Rewrite with AI', ...binding('/rewrite'), click: on(W => { require('./write-ai').open(W.profile, W.tabs).catch(() => {}); }) }, // 70
         { label: 'Save to reading list', ...binding('/reading save'), click: on(W => { send(W, 'ui:focus', { target: 'reading-save' }); }) },
         { label: 'Reading list', enabled: !fsW?.profile.incognito, click: on(W => W.tabs.openInternal('reading-list')) },
         { label: 'Task manager', click: on(W => W.tabs.openInternal('tasks')) },
@@ -1228,7 +1229,7 @@ app.whenReady().then(async () => {
   for (const m of [navigation, spaces, permissions, downloads, safeBrowsing, blocker, history, navExtras, privacy, agent, settings,
     providers, usage, chatStore, ghost, require('./page-selection'), require('./replays'), vault, autofill, require('./trusted-signin'), require('./passkeys'), require('./twofactor'), onepassword, bookmarks, agentsRegistry, importers, mcpServer,
     takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info'),
-    incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), require('./site-apps'), require('./phone'), require('./media-player'), sidebar, limiter, reading, require('./reading-list'), require('./task-manager'), require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
+    incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), require('./site-apps'), require('./phone'), require('./media-player'), sidebar, limiter, reading, require('./reading-list'), require('./task-manager'), require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach'), require('./recall'), require('./write-ai')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   require('./dictation').register(ctx);
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();

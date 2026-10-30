@@ -127,7 +127,7 @@ function unecho() {
 // (never the paused strip: the page underneath is the owner's then).
 function syncOverlay() {
   const blocking = window.dotWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
-    || $('#phonePopover')?.hidden === false || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay;
+    || $('#phonePopover')?.hidden === false || $('#aiPopover')?.hidden === false || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay;
   const pageOnly = !blocking && !!window.dotWave2?.pageOpen(), want = !!blocking || !!window.dotWave2?.pageOpen();
   document.body.classList.toggle('overlay', want);
   document.body.classList.toggle('pane-drop', !!drag?.overlay);   // the panes stay undimmed under a pane drop's outline
@@ -685,7 +685,7 @@ async function submit(v, pick) {
 }
 
 // ---------- omnibox: suggestions under the bar while typing words or an address ----------
-const KIND = { url: 'Open', search: 'Search', tab: 'Tab', bookmark: 'Bookmark', history: 'History', archived: 'Archived' };   // main's kinds
+const KIND = { url: 'Open', search: 'Search', tab: 'Tab', bookmark: 'Bookmark', history: 'History', archived: 'Archived', recall: 'Recall' };   // main's kinds
 let sugItems = [], sugSel = -1, sugTimer = 0, sugSeq = 0;
 // inl: the inline completion shown, { typed, full }: the bar holds typed + the rest of full, that rest selected.
 let inl = null, canInline = false;
@@ -724,8 +724,9 @@ function renderSuggest() {
     const li = el('li'); li.id = 'sug' + i; li.dataset.i = i; li.dataset.kind = s.kind;
     li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(i === sugSel));
     const typed = typedRow(s), title = s.kind === 'url' && !s.complete ? bare(s.url) : s.title || bare(s.url);
-    li.append(sugIcon(s.kind), el('span', 't', title), el('span', 'u', s.kind === 'search' ? hostIn(s.url) : typed ? '' : bare(s.url)));
-    const tag = { tab: 'Tab', bookmark: 'Bookmark', history: 'History', archived: 'Archived' }[s.kind];
+    if (s.kind === 'recall') li.append(sugIcon(s.kind), ...window.dotAi.recallRow(s));
+    else li.append(sugIcon(s.kind), el('span', 't', title), el('span', 'u', s.kind === 'search' ? hostIn(s.url) : typed ? '' : bare(s.url)));
+    const tag = { tab: 'Tab', bookmark: 'Bookmark', history: 'History', archived: 'Archived', recall: 'Recall' }[s.kind];
     if (tag) li.append(el('span', 'sw', tag));
     return li;
   }));
@@ -747,11 +748,13 @@ function updateSuggest() {
     return closeSuggest();
   }
   sugTimer = setTimeout(async () => {
-    const r = await call(dot.omni.suggest(text));
+    const [r, recalled] = await Promise.all([call(dot.omni.suggest(text)), call(dot.recall.suggest(text))]);   // 70: Recall rows join the list
     // the text changed, the field was left, or a command or address was set without typing meanwhile
     if (seq !== sugSeq || document.activeElement !== cmd || typedText().trim() !== text) return;
     let items = r.ok && Array.isArray(r.items)
       ? r.items.filter(s => s && typeof s.title === 'string' && typeof s.url === 'string' && Object.hasOwn(KIND, s.kind)).slice(0, 8) : [];
+    const extra = recalled.ok && Array.isArray(recalled.items) ? recalled.items.filter(s => s?.kind === 'recall' && typeof s.title === 'string' && typeof s.url === 'string').slice(0, 2) : [];
+    if (extra.length) items = [...items.slice(0, 8 - extra.length), ...extra];
     const c = items[0]?.complete === true && typeof items[0].inline === 'string' ? items[0] : null;
     if (c && (inl || (canInline && atEnd())) && inline(c.inline)) sugSel = 0;   // a visited site or page the text starts: shown in the bar, Enter opens it
     else {
@@ -764,6 +767,7 @@ function updateSuggest() {
 }
 async function openSuggestion(s) {
   if (s.kind === 'archived') { closeSuggest(); cmd.blur(); return call(dot.archived.reopen(s.archiveId)); }
+  if (s.kind === 'recall') { closeSuggest(); cmd.blur(); restoreBar(true); return call(s.offer ? dot.recall.settings() : dot.recall.pick(s.recall?.kind, s.recall?.id)); }
   if (s.kind === 'tab' && Number.isInteger(s.tabId)) { cmd.blur(); return call(dot.tabs.activate(s.tabId)); }
   cmd.value = s.url; submitted = true;
   if (await go(s.url)) cmd.blur(); else submitted = false;
@@ -895,8 +899,10 @@ const commandHandlers = {
   '/reading save': () => window.dotWave2.save(),
   '/reading list': opener(() => dot.readingList.open()),
   '/tasks': opener(() => dot.taskManager.open()),
+  '/recall': text => opener(() => dot.recall.open(text))(),
+  '/summarise video': () => window.dotAi.video(),
   '/shortcuts': () => window.dotWave2.cheat(),
-  ...Object.fromEntries(['/location','/find','/bookmark','/reopen','/zoom in','/zoom out','/zoom reset','/fullscreen','/devtools'].map(id => [id, () => dot.shortcuts.run(id)])),
+  ...Object.fromEntries(['/rewrite', '/location','/find','/bookmark','/reopen','/zoom in','/zoom out','/zoom reset','/fullscreen','/devtools'].map(id => [id, () => dot.shortcuts.run(id)])),
   '/start': openStartPanel,
   '/space delete': name => deleteSpace(name || space),
   '/new': newTab,
@@ -949,7 +955,7 @@ const commandHandlers = {
 };
 const BROWSER = DotCommands.map(command => ({ ...command, run: commandHandlers[command.c] }));
 
-const WITH_ARGS = /^\/(space|history|model|bookmarks|split|tabs|group|ungroup|translate|run|settings)\s+(\S[\s\S]*)$/i;
+const WITH_ARGS = /^\/(space|history|model|bookmarks|split|tabs|group|ungroup|translate|run|settings|recall)\s+(\S[\s\S]*)$/i;
 // "/mode" was the bar's switch: now one line that opens Settings › AI, where Free and Paid live
 const MODE_HINT = { c: '/mode', d: 'Free or Paid is set in Settings › AI', hint: true };
 const isModeCmd = q => /^\/mode(?:\s|$)/i.test(q);
@@ -1055,6 +1061,8 @@ async function run(raw, pick) {
   if (/^\/look\s+\S/i.test(text)) { const r = await call(dot.looks.change(text.replace(/^\/look\s+/i, ''))); echo(r.ok ? '✓ look updated · undo in Settings › Plugins' : r.message || r.error, 4000); return r; }
   const pluginCommand = pluginCmds.find(c => c.c === q);
   if (pluginCommand) { const r = await call(dot.plugins.command(pluginCommand.id, pluginCommand.c)); echo(r.ok ? '✓ ' + q : r.message || r.error); return r; }
+  const sp = /^\/ask space(?:\s+([\s\S]*))?$/i.exec(text);   // 70: before /ask, which reads only this page
+  if (sp) return sp[1]?.trim() ? window.dotAi.askSpace(sp[1].trim()) : focusCmd('/ask space ');
   const m = /^\/(ask|do|lab)\s+(\S[\s\S]*)$/i.exec(text);
   if (m) return agent(m[1].toLowerCase(), m[2].trim());
   const a = WITH_ARGS.exec(text), partial = pick && pick.c !== q && pick.c.startsWith(q);   // "/space n" + Enter on "/space new"
@@ -2098,6 +2106,7 @@ function onEscape() {
   if (!tabSearch.hidden) return closeTabSearch();
   if (!profileMenu.hidden) return closeProfileMenu();
   if (!$('#phonePopover').hidden) return window.dotApps.closePhone();
+  if ($('#aiPopover')?.hidden === false) return window.dotAi.close();
   if (!$('#panelEditor').hidden) return window.dotPhaseA.closePanelEditor();
   if (!$('#quickSettings').hidden) return window.dotPhaseA.closeQuick();
   if (!shieldMenu.hidden) return closeShield();
@@ -2122,6 +2131,7 @@ document.addEventListener('mousedown', e => {
   if (!e.target.closest('.prof')) closeProfileMenu();
   if (!e.target.closest('#shieldMenu, #blocked')) closeShield();
   if (!e.target.closest('#phonePopover') && !e.target.closest('#siteSendPhone')) window.dotApps?.closePhone();
+  if (!e.target.closest('#aiPopover')) window.dotAi?.close();
   if (!e.target.closest('#panelEditor')) window.dotPhaseA?.closePanelEditor();
   if (!e.target.closest('#quickSettings')) window.dotPhaseA?.closeQuick();
   if (!e.target.closest('.tkwrap')) closeTakeOverMenu();

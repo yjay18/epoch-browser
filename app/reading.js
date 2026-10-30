@@ -132,6 +132,7 @@ async function reader(P, p = {}, manager) {
     sans: fs.readFileSync(path.join(__dirname, 'pages/fonts/Geist-Variable.woff2')).toString('base64'),
     mono: fs.readFileSync(path.join(__dirname, 'pages/fonts/GeistMono-Variable.woff2')).toString('base64') }, false);
   publish(s);
+  if (s.reader) require('./recall').read(P, x.m, x.t.id, x.t.url).catch(() => {}); // 70: reader mode counts as read
   return s.reader ? { ok: true, ...view(s) } : { ok: true, ...view(s), message: s.readable ? '' : 'No article found' };
 }
 async function translate(P, p = {}, manager) {

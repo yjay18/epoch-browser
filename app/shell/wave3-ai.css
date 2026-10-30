@@ -1,0 +1,32 @@
+/* 70: the AI card and the bar's Recall rows. Look tokens only, so every look and the light theme carry over. */
+#aiPopover { position: fixed; top: calc(var(--bar-h) + 12px); left: 50%; transform: translateX(-50%); width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - var(--bar-h) - 36px); overflow: auto;
+  padding: 16px 18px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--menu); color: var(--fg); z-index: 20; font: 13px/1.5 var(--sans); }
+:root.bar-bottom #aiPopover { top: auto; bottom: calc(var(--bar-h) + 12px); }
+#aiPopover[hidden], #aiPopover [hidden] { display: none; }
+#aiPopover button { background: var(--hover); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; font: 12.5px var(--sans); cursor: pointer; }
+#aiPopover button:hover, #aiPopover button:focus-visible { border-color: var(--line-strong); outline: none; }
+#aiPopover button:focus-visible { box-shadow: 0 0 0 1.5px var(--accent); }
+#aiQuestion { margin: 0 0 10px; color: var(--soft); }
+#aiScope { margin: 10px 0 6px; color: var(--muted); font: 11px var(--mono); }
+#aiPresets { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-row { display: flex; gap: 6px; }
+#aiInstruction { flex: 1; min-width: 0; background: transparent; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: 12.5px var(--sans); }
+#aiInstruction:focus { outline: none; border-color: var(--accent); }
+#aiDraft { margin-top: 12px; padding: 10px 12px; border-left: 2px solid var(--accent); background: var(--hover); border-radius: 0 6px 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
+#aiActions { display: flex; gap: 6px; margin-top: 10px; }
+#aiPopover #aiAccept { background: var(--accent); border-color: var(--accent); color: #0b0b0c; }
+#aiList { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
+#aiList:empty { display: none; }
+#aiList button { display: flex; gap: 10px; width: 100%; text-align: left; align-items: baseline; background: transparent; border-color: transparent; padding: 5px 6px; }
+#aiList button:hover, #aiList button:focus-visible { background: var(--hover); }
+#aiList .n { flex: none; color: var(--accent); font: 11.5px var(--mono); }
+#aiList .t { flex: 1; min-width: 0; }
+#aiList .ai-source .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#aiList .u { flex: none; color: var(--muted); font: 11px var(--mono); }
+#aiMessage { margin: 10px 0 0; color: var(--accent); }
+#aiMessage:empty { display: none; }
+#suggest .mark.recall { width: 7px; height: 7px; border-radius: 50%; background: none; box-shadow: inset 0 0 0 1.5px currentColor; outline: 1px dotted currentColor; outline-offset: 1.5px; }
+#suggest li[data-kind="recall"] .recall-snip { flex: 1; font: 11.5px var(--sans); }
+#suggest li[data-kind="recall"] .recall-day { flex: none; }
+#suggest mark { background: none; color: var(--accent); }
+#suggest .recall-offer { max-width: none; color: var(--soft); }

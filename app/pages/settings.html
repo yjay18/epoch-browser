@@ -560,8 +560,21 @@
       <label><input id="crashLog" type="checkbox" role="switch"> Keep a local crash log</label>
     </div>
   </div></section>
+  <section id="s-recall" aria-labelledby="h-recall">
+    <h2 id="h-recall"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-recall-body"><span class="n">30</span>Recall<span class="section-status sub"></span></button></h2><div id="s-recall-body" class="section-body"><div class="body">
+      <label><input id="recallEnabled" type="checkbox" role="switch"> Search pages I read</label>
+      <label><input id="recallPause" type="checkbox" role="switch"> Pause saving</label>
+      <label for="recallDays">Keep pages for</label><select id="recallDays" class="field"><option value="30">1 month</option><option value="90">3 months</option><option value="365">1 year</option></select>
+      <h3>Excluded sites</h3>
+      <ul id="recallExcluded" class="rows" aria-label="Excluded sites"></ul>
+      <form id="recallExclude" class="inline"><input id="recallSite" class="field" maxlength="253" placeholder="example.com" aria-label="Site to exclude" autocomplete="off"><button class="btn" type="submit">Exclude</button></form>
+      <p class="sub">Never saved: private windows, banks, payments, sign-in pages and pages with password or card fields.</p>
+      <div class="actions"><button id="recallClear" class="btn danger" type="button">Clear all</button><span id="recallSize" class="sub mono"></span></div>
+      <p id="recallStatus" class="status" role="status"></p>
+    </div>
+  </div></section>
   <section id="s-backup" aria-labelledby="h-backup">
-    <h2 id="h-backup"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-backup-body"><span class="n">30</span>Backup<span class="section-status sub"></span></button></h2><div id="s-backup-body" class="section-body"><div class="body">
+    <h2 id="h-backup"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-backup-body"><span class="n">31</span>Backup<span class="section-status sub"></span></button></h2><div id="s-backup-body" class="section-body"><div class="body">
       <div class="inline"><button id="backupFolder" class="btn" type="button">Choose folder</button><span id="backupPath" class="sub mono"></span></div>
       <div class="phase-f-grid"><label><input id="backupSecrets" type="checkbox"> Include passwords and autofill</label><label><input id="backupWeekly" type="checkbox"> Back up weekly · keep last 4</label></div>
       <label for="backupPassword">Archive password</label><input id="backupPassword" class="field" type="password" autocomplete="new-password" minlength="10" maxlength="1024">
@@ -572,7 +585,7 @@
     </div>
   </div></section>
   <section id="s-about" aria-labelledby="h-about">
-    <h2 id="h-about"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-about-body"><span class="n">31</span>About<span class="section-status sub"></span></button></h2><div id="s-about-body" class="section-body">
+    <h2 id="h-about"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-about-body"><span class="n">32</span>About<span class="section-status sub"></span></button></h2><div id="s-about-body" class="section-body">
     <div class="body">
       <dl id="about" class="about mono"></dl>
     </div>
@@ -592,6 +605,6 @@
 <script src="widgets-settings.js"></script>
 <script src="extensions-settings.js"></script>
 <script src="phase-f-settings.js"></script>
-<script src="routines-settings.js"></script><script src="wave2-settings.js"></script>
+<script src="routines-settings.js"></script><script src="wave2-settings.js"></script><script src="wave3-settings.js"></script>
 </body>
 </html>
