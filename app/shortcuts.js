@@ -33,7 +33,8 @@
     const used = new Map([...reserved].map(v => [physical(v, platform), 'a system shortcut']));
     // The alternate zoom-in key belongs to Zoom in too.
     if (effective('/zoom in', out) === 'CmdOrCtrl+Plus') used.set(physical('CmdOrCtrl+=', platform), 'Zoom in');
-    for (const row of rows) {
+    // defaults first, so a clash names the command that already has the key, not the one being changed
+    for (const row of [...rows.filter(r => !out[r.id]), ...rows.filter(r => out[r.id])]) {
       const key = physical(effective(row.id, out), platform);
       if (used.has(key)) throw new Error('Already used by ' + used.get(key)); used.set(key, row.title);
     }

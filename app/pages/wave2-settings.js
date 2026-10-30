@@ -36,7 +36,7 @@
       const n = node('div', 'shortcut-row'), key = btn(keys.label(row.id, saved, api.platform), async () => {
         await stopRecording();
         const r = await api.settings.recordShortcut(true); if (!r.ok) return;
-        recording = { id: row.id, button: key }; key.textContent = 'Press keys…'; key.setAttribute('aria-pressed', 'true'); key.focus(); byId('shortcutStatus').textContent = '';
+        recording = { id: row.id, button: key }; key.textContent = 'Press keys…'; key.setAttribute('aria-pressed', 'true'); key.focus(); note(null, '');
       });
       key.classList.add('shortcut-key'); key.dataset.command = row.id; key.setAttribute('aria-label', 'Shortcut for ' + row.title);
       n.append(node('span', '', row.title), key, btn('Reset', async () => {
@@ -44,10 +44,17 @@
       })); return n;
     }));
   }
-  async function persist(next) {
-    try { keys.validate(next, api.platform); } catch (e) { byId('shortcutStatus').textContent = e.message; return; }
+  // the message also sits on the row being edited, which may be far below the section's status line
+  function note(id, message) {
+    byId('shortcutStatus').textContent = message;
+    for (const old of byId('shortcutRows').querySelectorAll('.shortcut-note')) old.remove();
+    const key = id && [...byId('shortcutRows').querySelectorAll('.shortcut-key')].find(b => b.dataset.command === id);
+    if (message && key) key.before(node('span', 'shortcut-note', message));
+  }
+  async function persist(next, id) {
+    try { keys.validate(next, api.platform); } catch (e) { note(id, e.message); return; }
     const r = await api.settings.set('shortcuts', next);
-    byId('shortcutStatus').textContent = r.ok ? '' : r.message || 'Could not save shortcut';
+    note(id, r.ok ? '' : r.message || 'Could not save shortcut');
     if (r.ok) { saved = r.value; renderShortcuts(); }
   }
   addEventListener('keydown', async e => {
@@ -56,8 +63,8 @@
     if (e.key === 'Escape') { await stopRecording(); return; }
     if (['Meta', 'Control', 'Shift', 'Alt', 'Dead'].includes(e.key) || e.isComposing || e.repeat) return;
     const id = recording.id;
-    let value; try { value = keys.fromEvent(e, api.platform); } catch (err) { byId('shortcutStatus').textContent = err.message; return; }
-    await stopRecording(); await persist({ ...saved, [id]: value });
+    let value; try { value = keys.fromEvent(e, api.platform); } catch (err) { note(id, err.message); return; }
+    await stopRecording(); await persist({ ...saved, [id]: value }, id);
   }, true);
   addEventListener('focusout', e => { if (recording && e.target === recording.button) stopRecording(); });
   addEventListener('blur', stopRecording); addEventListener('pagehide', stopRecording);

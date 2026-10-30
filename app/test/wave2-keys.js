@@ -111,6 +111,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-wave2-'));
     // shortcuts follow the typed letter (the menu's rule), and Shift+symbol combos the menu can never fire are refused
     assert.equal(shortcuts.fromEvent({ key: 'z', code: 'KeyW', metaKey: true }, 'darwin'), 'CmdOrCtrl+Z', 'AZERTY: the Z key is Z');
     assert.equal(shortcuts.fromEvent({ key: 'å', code: 'KeyA', metaKey: true, altKey: true }, 'darwin'), 'CmdOrCtrl+Alt+A');
+    assert.throws(() => shortcuts.validate({ '/new': 'CmdOrCtrl+R' }, 'darwin'), /Already used by Reload this page/, 'the clash names the other command');
     for (const v of ['CmdOrCtrl+Shift+/', 'CmdOrCtrl+Shift+1']) assert.throws(() => shortcuts.normalize(v), /another key/);
     console.log('Wave 2 self-check ok · keywords, shortcut conflicts, isolated stores, caps, capture guards and process ownership');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

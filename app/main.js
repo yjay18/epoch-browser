@@ -80,7 +80,7 @@ function importArg(argv, cwd) {
 }
 const IMPORT_ARG = importArg(process.argv);
 const SMOKE_TIMEOUT_MS = 15000;
-const SHOT_TIMEOUT_MS = 360000;
+const SHOT_TIMEOUT_MS = 600000; // 187 scenes on a loaded 16 GB machine
 // --shot renders every view offscreen at 2x: capturePage then needs no visible window, and also works where the
 // window server is out of reach (a real but invisible window fails there with "display surface not available").
 const OFFSCREEN = SHOT ? { offscreen: { deviceScaleFactor: 2 } } : {};

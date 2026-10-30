@@ -194,7 +194,7 @@ function openPanelEditor(draft) {
   $('#panelEditorName').value = draft.panel.name; $('#panelEditorUrl').textContent = draft.panel.url;
   $('#panelEditorMessage').textContent = ''; $('#panelEmoji').value = panelIcon?.kind === 'emoji' ? panelIcon.value : '';
   $('#panelColorEnabled').checked = !!draft.panel.color; $('#panelColor').value = draft.panel.color || '#ff6a2b';
-  const choices = [['original', 'Original', draft.siteApp ? draft.panel.icon : undefined], ...Object.keys(dotPanelPresets.glyphs).map(id => [id, id[0].toUpperCase() + id.slice(1), { kind: 'glyph', value: id }]), ...(draft.favicon ? [['favicon', 'Favicon', { kind: 'favicon', value: draft.favicon }]] : [])];
+  const choices = [['original', 'Original', draft.siteApp ? draft.panel.icon : undefined], ...Object.keys(dotPanelPresets.glyphs).map(id => [id, id[0].toUpperCase() + id.slice(1), { kind: 'glyph', value: id }]), ...(draft.favicon && !(draft.siteApp && draft.panel.icon?.kind === 'favicon') ? [['favicon', 'Favicon', { kind: 'favicon', value: draft.favicon }]] : [])]; // a site app's original already is its favicon
   $('#panelIconPicker').replaceChildren(...choices.map(([id, label, icon]) => {
     const b = el('button'); b.type = 'button'; b.dataset.icon = id; b.title = label; b.setAttribute('aria-label', label);
     dotPanelPresets.paintIcon(b, { ...draft.panel, icon, color: undefined });

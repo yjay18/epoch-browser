@@ -68,7 +68,7 @@
     for (const row of r.items.filter(x => view.filter === 'all' || !x.read)) {
       const item = el('article', 'reading-row'); item.dataset.id = row.id;
       const open = button(row.title, () => openItem(row.id), 'reading-title');
-      const copy = el('div'); copy.append(open, el('p', 'muted', new URL(row.url).hostname + ' · ' + (row.read ? 'Read' : 'Unread')), el('p', 'reading-excerpt', row.excerpt));
+      const copy = el('div'); copy.append(open, el('p', 'muted', new URL(row.url).hostname + ' · ' + (row.read ? 'Read' : 'Unread')), el('p', 'reading-excerpt', row.excerpt.length >= 180 ? row.excerpt.replace(/\s+\S*$/, '') + '…' : row.excerpt));
       item.append(copy, button(row.read ? 'Mark unread' : 'Mark read', async () => { await call(dot.readingList.update(row.id, { read: !row.read })); readingList(); }), button('Remove', async () => { const result = await call(dot.readingList.remove(row.id)); if (result.ok) readingList(); else echo(message(result, 'Could not remove article')); })); rows.append(item);
     }
     page.append(rows); if (!rows.children.length) status(view.filter === 'all' ? 'No saved articles' : 'Nothing unread');
@@ -110,7 +110,7 @@
       const cell = el('td'), end = button('End', async () => { end.disabled = true; const r = await call(dot.taskManager.end(row.id)); if (!r.ok) echo(message(r, 'This process is gone')); await refreshTasks(); });
       end.dataset.task = row.id; end.disabled = !row.canEnd; end.setAttribute('aria-label', 'End ' + row.title); cell.append(end); n.append(cell); body.append(n);
     }
-    table.append(body); page.replaceChildren(heading('Task manager'), el('p', 'muted', 'Shared processes repeat their totals. — means unavailable.'), table);
+    table.append(body); page.replaceChildren(heading('Task manager'), table);
     if (focus) [...page.querySelectorAll('button[data-task]')].find(b => b.dataset.task === focus)?.focus();
   }
   async function refreshTasks() {

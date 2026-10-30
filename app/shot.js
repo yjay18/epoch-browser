@@ -1727,7 +1727,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('Archived list', () => S(`document.getElementById('tabResults').textContent.includes('Coastal reading list')`));
       await sleep(SETTLE_MS); await shoot(p + 'w2-archived-list'); await S(`closeTabSearch();true`);
       await nav.capture(wr, web);
-      await S(`dot.navigation.hover(${web},{x:96,y:3,width:180,height:34})`);
+      await S(`(() => { const r = document.querySelector('.tab[data-id="${web}"]').getBoundingClientRect(); return dot.navigation.hover(${web}, { x: r.x, y: r.y, width: r.width, height: r.height }); })()`);
       await until('Tab hover preview', () => nav.state(wr).mode === 'hover' && nav.state(wr).info.image);
       await fit(chrome.webContents, chrome.getBounds()); await sleep(SETTLE_MS); await shoot(p + 'w2-hover'); nav.hideHover(wr);
       tabs.navigate(web, url + '?swipe'); await loaded(web, url + '?swipe');

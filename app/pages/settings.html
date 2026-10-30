@@ -14,6 +14,8 @@
 <link rel="stylesheet" href="wave2.css">
 </head>
 <body>
+<!-- panel-presets.js symbol() falls back to the shell's #g-panel; the dot form, since Settings draws it at 22 px -->
+<svg hidden aria-hidden="true"><symbol id="g-panel" viewBox="0 0 14 14" fill="currentColor"><circle cx="2" cy="2" r=".8"/><circle cx="4" cy="2" r=".8"/><circle cx="6" cy="2" r=".8"/><circle cx="8" cy="2" r=".8"/><circle cx="10" cy="2" r=".8"/><circle cx="12" cy="2" r=".8"/><circle cx="2" cy="4" r=".8"/><circle cx="6" cy="4" r=".8"/><circle cx="12" cy="4" r=".8"/><circle cx="2" cy="6" r=".8"/><circle cx="6" cy="6" r=".8"/><circle cx="12" cy="6" r=".8"/><circle cx="2" cy="8" r=".8"/><circle cx="6" cy="8" r=".8"/><circle cx="12" cy="8" r=".8"/><circle cx="2" cy="10" r=".8"/><circle cx="6" cy="10" r=".8"/><circle cx="12" cy="10" r=".8"/><circle cx="2" cy="12" r=".8"/><circle cx="4" cy="12" r=".8"/><circle cx="6" cy="12" r=".8"/><circle cx="8" cy="12" r=".8"/><circle cx="10" cy="12" r=".8"/><circle cx="12" cy="12" r=".8"/></symbol></svg>
 <aside id="settingsNavigation"><h1><span class="mark" aria-hidden="true"></span>Settings</h1><form id="settingsSearchForm" role="search"><input id="settingsSearch" class="field" type="search" placeholder="Search settings" aria-label="Search settings"></form><nav id="settingsSections" aria-label="Settings sections"></nav><p id="settingsNoResults" role="status" hidden>No matching settings</p></aside>
 <main id="settings">
   <span id="who" class="who" hidden><span class="pdot" aria-hidden="true"></span><span id="whoName"></span></span>
@@ -189,8 +191,8 @@
         <span><span class="label">Check spelling in web pages</span></span>
         <input id="spellOn" type="checkbox" role="switch" class="switch">
       </label>
-      <div class="grid"><label class="k" for="archiveHours">Auto-archive tabs</label><select id="archiveHours" class="field"><option value="0">Off</option><option value="12">12 hours</option><option value="24">1 day</option><option value="168">1 week</option></select></div>
-      <label class="switch-row"><span>Swipe between pages</span><input id="swipePages" type="checkbox" class="switch" role="switch"></label>
+      <div class="switch-row"><label class="label" for="archiveHours">Auto-archive unused tabs</label><select id="archiveHours" class="field"><option value="0">Off</option><option value="12">12 hours</option><option value="24">1 day</option><option value="168">1 week</option></select></div>
+      <label class="switch-row"><span class="label">Swipe between pages</span><input id="swipePages" type="checkbox" class="switch" role="switch"></label>
       <p class="status" id="st-browsing" aria-live="polite"></p>
     </div>
   </div></section>

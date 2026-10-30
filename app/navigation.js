@@ -77,7 +77,7 @@ function layout(W) {
     s.peek.view.setBounds({ ...b, y: b.y + 44, height: Math.max(1, b.height - 44) });
     s.info = { ...s.info, bounds: b, frame: W.tabs.frame() }; paint(W);
   } else if (s.mode === 'hover') {
-    const r = s.info.rect, w = 272, h = s.info.image ? 226 : 78;
+    const r = s.info.rect, w = 272, h = s.info.image ? 212 : 66; // thumbnail 148 + title, domain and padding
     s.chrome.setBounds({ x: Math.round(Math.max(8, Math.min(width - w - 8, r.x))),
       y: Math.round(r.y + r.height + h + 8 <= height ? r.y + r.height + 8 : Math.max(8, r.y - h - 8)), width: w, height: h });
   } else {
