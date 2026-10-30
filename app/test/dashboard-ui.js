@@ -15,15 +15,16 @@ const walk=n=>[n,...n.children.flatMap(c=>typeof c==='object'?walk(c):[])];
 const flush=()=>new Promise(setImmediate);
 (async()=>{
  const html=fs.readFileSync(path.join(__dirname,'../pages/dashboard.html'),'utf8'),nodes=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(([,id])=>[id,new Element('div')]));
+ nodes.get('widgetMenu').hidden=true;
  const baseline={ok:true,id:'desk',revision:1,undo:0,backgroundId:'',dashboards:[{id:'desk',slug:'desk',name:'Desk',background:'',widgets:[]}]};let saved=structuredClone(baseline),attached;const events={};
  const api={estimate:async()=>({ok:true,monthly:0}),current:async()=>structuredClone(saved),on:(e,f)=>events[e]=f,chat:async id=>{attached=id;return {ok:true};},
   };
  const document={body:new Element('body'),getElementById:id=>nodes.get(id),createElement:t=>new Element(t),createTextNode:t=>{const n=new Element('#text');n.textContent=t;return n;},createElementNS:(_ns,t)=>new Element(t),querySelectorAll:()=>[],addEventListener(){}};
  const timeouts=[],intervals=[];
  const context=vm.createContext({window:{dotDashboard:api,DotWidgets:K,DotCopy:copy,spendWords:require('../pages/spend-words'),addEventListener(){}},document,crypto:require('node:crypto'),URL,setInterval(fn,ms){intervals.push({fn,ms});},setTimeout(fn,ms){if(ms===1500)return setTimeout(fn,ms);timeouts.push({fn,ms});return 1;},clearTimeout,Date:class extends Date{static now(){return 10234;}},getComputedStyle:()=>({gridAutoRows:'56px',rowGap:'12px'})});
- vm.runInContext(fs.readFileSync(path.join(__dirname,'../pages/dashboard.js'),'utf8'),context);await flush();assert.equal(nodes.get('dashName').textContent,'Desk');
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../pages/dashboard.js'),'utf8'),context);await flush();assert.equal(nodes.get('dashName').textContent,'Desk');assert.equal(nodes.get('dashSlug').textContent,'Desk','breadcrumb uses the title');
  assert.ok(!/id="(?:edit|add|kit|editTools|rename|background|cancel|dashSwitcher|undo)"/.test(html),'no manual edit controls');
- assert.ok(!/pointerdown|function drag|function editor/.test(fs.readFileSync(path.join(__dirname,'../pages/dashboard.js'),'utf8')));
+ assert.ok(!/function drag/.test(fs.readFileSync(path.join(__dirname,'../pages/dashboard.js'),'utf8')));
  await nodes.get('changeChat').onclick();assert.equal(attached,'desk','chat opens with this dashboard attached');
  assert.equal(timeouts[0].ms,49766,'clock tick starts at the next minute boundary');timeouts[0].fn();assert.ok(intervals.some(t=>t.ms===60000));
  for(const text of ['Weather unavailable','Weather is off','Coffee Bay · 20°C · clear','Offaly · 12°C · cloudy'])assert.equal(K.render({type:'weather',data:{text},source:{kind:'live',data:'weather'}},document).getAttribute('data-state'),text.startsWith('Weather ')?'error':'showing');
@@ -35,12 +36,24 @@ const flush=()=>new Promise(setImmediate);
  Element.prototype.focus=function(){document.activeElement=this;};Element.prototype.setSelectionRange=function(start,end){this.selectionStart=start;this.selectionEnd=end;};
  await context.window.inspectDashboard({...todoSnapshot,dashboards:[{...todoSnapshot.dashboards[0],widgets:[{...todoSnapshot.dashboards[0].widgets[0],data:{items:[{text:'Just added',done:false}]}}]}]},'desk');
  assert.notEqual(document.activeElement,addField);assert.equal(document.activeElement.value,'Next task in progress');assert.equal(document.activeElement.selectionStart,4);assert.equal(document.activeElement.selectionEnd,9);assert.ok(nodes.get('widgetGrid').textContent.includes('Just added'));document.activeElement=null;
+ // Every card exposes the same context menu; direct forms send only changed fields with their revision.
+ Element.prototype.showModal=function(){this.open=true;};Element.prototype.close=function(){this.open=false;};
+ const directCalls=[];api.edit=async(id,patch,revision)=>{directCalls.push({id,patch,revision});return structuredClone(todoSnapshot);};
+ const menuCard=nodes.get('widgetGrid').children[0];menuCard.oncontextmenu({preventDefault(){},clientX:20,clientY:20});
+ assert.deepEqual(nodes.get('widgetMenu').children.map(b=>b.textContent),['Edit','Move','Remove']);await nodes.get('widgetMenu').children[0].onclick();assert.equal(nodes.get('widgetDialog').open,true);
+ walk(nodes.get('widgetFields')).find(n=>n.attrs['aria-label']==='Title').value='Owner to-do';await nodes.get('widgetForm').onsubmit({preventDefault(){}});
+ assert.equal(JSON.stringify(directCalls.at(-1)),JSON.stringify({id:'todo',patch:{title:'Owner to-do'},revision:1}));assert.equal(nodes.get('widgetDialog').open,false);
+ nodes.get('widgetGrid').children[0].oncontextmenu({preventDefault(){},clientX:20,clientY:20});await nodes.get('widgetMenu').children[1].onclick();walk(nodes.get('widgetFields')).find(n=>n.attrs['aria-label']==='Column (1–12)').value='7';await nodes.get('widgetForm').onsubmit({preventDefault(){}});assert.equal(directCalls.at(-1).patch.grid.x,6);
+ const emptyView=K.render({type:'note',data:{text:''},source:{kind:'owner'}},document,(action)=>directCalls.push(action));walk(emptyView).find(n=>n.className==='widget-fill').onclick({preventDefault(){}});assert.equal(directCalls.at(-1),'chat');
+ const markdown=K.render({type:'note',data:{text:'# Title\n**Bold** and `code`\n- item\n<img src=x onerror=bad()> [blocked](javascript:bad()) [safe](https://example.test/)'},source:{kind:'owner'}},document);
+ assert.ok(walk(markdown).some(n=>n.tagName==='strong'&&n.textContent==='Bold'));assert.ok(walk(markdown).some(n=>n.tagName==='code'));assert.ok(!walk(markdown).some(n=>['img','script'].includes(n.tagName)));assert.equal(walk(markdown).filter(n=>n.tagName==='a').length,1);
+ const labelled=K.render({type:'chart',data:K.data('chart',{values:[2,5],labels:['Mon','Tue'],unit:'Hours',xLabel:'Day'}),recipe:{},runtime:{hasValue:true}},document);assert.ok(labelled.textContent.includes('Hours'));assert.ok(labelled.textContent.includes('Day'));assert.ok(labelled.textContent.includes('Mon'));assert.ok(labelled.textContent.includes('Tue'));
  const legacy={id:'legacy',type:'stat',title:'Old count',grid:{x:0,y:0,w:4,h:3},data:{value:987654,label:'Fake'}};
  saved={...saved,revision:2,undo:1,dashboards:[{...saved.dashboards[0],name:'Renamed',widgets:[legacy]}]};events['dashboards:update']();await flush();
  assert.equal(nodes.get('dashName').textContent,'Renamed');
- assert.ok(nodes.get('widgetGrid').textContent.includes('No data source · Ask chat to connect one'));assert.ok(!nodes.get('widgetGrid').textContent.includes('987654'));
+ assert.ok(nodes.get('widgetGrid').textContent.includes('No data sourceAsk chat to fill this'));assert.ok(!nodes.get('widgetGrid').textContent.includes('987654'));
  const legacyReport=await context.window.inspectDashboard(saved,'desk');
- assert.deepEqual(JSON.parse(JSON.stringify(legacyReport)),{id:'desk',revision:2,widgets:[{id:'legacy',kind:'stat',title:'Old count',state:'no source',text:'No data source · Ask chat to connect one'}]});
+ assert.deepEqual(JSON.parse(JSON.stringify(legacyReport)),{id:'desk',revision:2,widgets:[{id:'legacy',kind:'stat',title:'Old count',state:'no source',text:'No data sourceAsk chat to fill this'}]});
  const reportWidgets=[
   {id:'clock',type:'clock',title:'Lisbon',data:K.data('clock',{zones:['Lisbon']}),source:{kind:'live',data:'clock'}},
   {id:'local',type:'clock',title:'Local',data:K.data('clock',{zones:[]}),source:{kind:'live',data:'clock'}},
@@ -68,13 +81,13 @@ const flush=()=>new Promise(setImmediate);
  const firstBody=nodes.get('widgetGrid').children[0].querySelector('.widget-content');firstBody.textContent='Rendered proof';
  assert.equal(vm.runInContext('report().widgets[0].text',context),'Rendered proof');
  await context.window.inspectDashboard(saved,'desk');
- saved={...structuredClone(baseline),revision:3};events['dashboards:update']();await flush();assert.equal(nodes.get('dashName').textContent,'Desk');assert.equal(nodes.get('widgetGrid').children.length,0,'command updates render immediately');
+ saved={...structuredClone(baseline),revision:3};events['dashboards:update']();await flush();assert.equal(nodes.get('dashName').textContent,'Desk');assert.equal(nodes.get('dashSlug').textContent,'Desk','breadcrumb uses the title');assert.equal(nodes.get('widgetGrid').children.length,0,'command updates render immediately');
  // 44: a ready chat draft shows one Accept / Discard bar, looks land as card tokens, an unnamed draft image waits for Accept.
  const styled={id:'styled',type:'image',title:'Art',data:{url:'https://evil.test/x.png',alt:'Art'},recipe:{urls:['https://owner.test/']},runtime:{hasValue:true},style:{font:'dot',accent:'#6dff8b',radius:0},grid:{x:2,y:0,w:4,h:3}};
  const drafted={...structuredClone(baseline),revision:4,undo:1,drafts:[{id:'desk',ready:true,urls:['https://evil.test/x.png'],tainted:true}],dashboards:[{...baseline.dashboards[0],style:{size:'large',color:'#ffffff'},widgets:[styled]}]};
  const verbs=[];api.accept=async id=>{verbs.push(['accept',id]);return {...structuredClone(drafted),drafts:[]};};api.discard=async id=>{verbs.push(['discard',id]);return structuredClone(baseline);};
  saved=drafted;events['dashboards:update']();await flush();
- assert.equal(nodes.get('draftBar').hidden,false);assert.equal(nodes.get('draftText').textContent,'Chat changed this dashboard · Reads evil.test after Accept');
+ assert.equal(nodes.get('draftBar').hidden,false);assert.equal(nodes.get('draftText').textContent,'Chat changed this dashboard · Green outlines mark changed widgets. Accept to keep them or Discard. · Reads evil.test after Accept');
  const card=nodes.get('widgetGrid').children[0];assert.equal(card.dataset.font,'dot');assert.equal(card.dataset.size,'large');
  assert.deepEqual(card.props,{'--fg':'#ffffff','--accent':'#6dff8b','--muted':'color-mix(in srgb,#ffffff 62%,transparent)','--radius':'0px'});
  assert.ok(!walk(card).some(n=>n.tagName==='img'),'an unnamed draft image is not fetched');assert.ok(card.textContent.includes('Image loads after Accept'));
@@ -92,7 +105,7 @@ const flush=()=>new Promise(setImmediate);
   assert.equal(footer.title,new Date(checkedAt).toLocaleString(),'full timestamp remains available on hover');
   assert.equal(actions.className,'widget-actions','refresh footer sits before the actions, outside scrolling content');
   assert.ok(!walk(content).includes(footer),'chart and other content have no inline refresh label');
-  if(type==='chart')assert.deepEqual(content.children.map(n=>n.tagName),['svg'],'chart alone occupies its content row');
+  if(type==='chart')assert.ok(content.children.some(n=>n.className==='widget-plot'),'chart has a labelled plot');
   for(const older of [new Date(2026,9,26,12,18),new Date(2025,9,27,12,18)]){
    const old=K.render({...widget,runtime:{hasValue:true,checkedAt:older.getTime()}},document,()=>{},now).children[1];
    assert.equal(old.textContent,'Refreshed '+older.toLocaleDateString(undefined,{month:'short',day:'numeric'}));
@@ -105,7 +118,7 @@ const flush=()=>new Promise(setImmediate);
  }
  const computed=K.render({type:'chart',computed:{},runtime:{hasValue:true,checkedAt},data:{values:[1,2]}},document,()=>{},now);
  assert.equal(computed.children[1].textContent,'Refreshed 12:18','computed charts share the refresh footer');
- const packed=K.layout([{...watch,grid:{x:0,y:0,w:4,h:2}},{type:'timer',grid:{x:0,y:2,w:4,h:2}}]);assert.equal(packed[0].grid.h,5);assert.ok(packed[1].grid.y>=packed[0].grid.h,'minimum card height cannot overlap the next card');
+ const packed=K.layout([{...watch,grid:{x:0,y:0,w:4,h:2}},{type:'timer',grid:{x:0,y:2,w:4,h:2}}]);assert.equal(packed[0].grid.h,1);assert.ok(packed[1].grid.y>=packed[0].grid.h,'logical rows cannot overlap');
  assert.equal(copy.sentence('✓ saved'),'✓ Saved');for(const literal of ['/look orange','dot://settings','https://example.test','claude-sonnet-5-5','openai/gpt-5','@2'])assert.equal(copy.sentence(literal),literal);
  // Exercise the production chat event handler and sender when the panel adopts another chat.
  const chatHTML=fs.readFileSync(path.join(__dirname,'../pages/chat.html'),'utf8'),chatNodes=new Map([...chatHTML.matchAll(/\bid="([^"]+)"/g)].map(([,id])=>[id,new Element('div')]));

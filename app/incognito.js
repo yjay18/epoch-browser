@@ -172,7 +172,7 @@ if (require.main === module) {
     'groups:menu groups:update tabs:act tabs:all tabs:move tabs:move-group ' + // the tab pass (27.11): memory only here
     'site-styles:state site-styles:resolve site-styles:list site-styles:edit reading:state reading:reader reading:translate reading:configure site:get site:set limiter:status sidebar:state sidebar:close sidebar:quick ' + // site edits stay in the incognito session; panel writes/open are refused above
     'fill:pick ' + // 42: the autofill list's pick (filling saved entries is allowed; incognito never saves)
-    'transition:skip ui:bar-reveal ui:focus-bar ui:overlay usage:get weather:find weather:get widget:configure widget:interact zoom:set').split(' '));
+    'transition:skip ui:bar-reveal ui:focus-bar ui:overlay usage:get weather:find weather:get widget:configure widget:interact widget:edit zoom:set').split(' '));
   const found = new Set();
   for (const f of fs.readdirSync(__dirname).filter(f => f.endsWith('.js') && !/^(e2e|shot)\b/.test(f))) {
     const t = fs.readFileSync(path.join(__dirname, f), 'utf8');
