@@ -1,0 +1,58 @@
+// One command table drives menu accelerators, recording and the shell's shortcut hints.
+'use strict';
+(function (root) {
+  const commands = typeof module !== 'undefined' ? require('./command-list') : DotCommands;
+  const rows = commands.filter(c => c.shortcut).map(c => ({ id: c.c, title: c.d, group: c.group || 'Navigation', default: c.shortcut }));
+  const reserved = new Set(['CmdOrCtrl+Q', 'CmdOrCtrl+H', 'CmdOrCtrl+M', 'CmdOrCtrl+C', 'CmdOrCtrl+V', 'CmdOrCtrl+X', 'CmdOrCtrl+A', 'CmdOrCtrl+Z', 'CmdOrCtrl+Shift+Z', 'CmdOrCtrl+Alt+H']);
+  function normalize(value) {
+    if (typeof value !== 'string' || value.length > 80) throw new Error('Choose a key combination');
+    const parts = value.split('+'), key = parts.pop(), mods = new Set();
+    for (const part of parts) {
+      const mod = { cmd: 'CmdOrCtrl', command: 'CmdOrCtrl', meta: 'CmdOrCtrl', cmdorctrl: 'CmdOrCtrl', control: 'Ctrl', ctrl: 'Ctrl', alt: 'Alt', option: 'Alt', shift: 'Shift' }[part.toLowerCase()];
+      if (!mod || mods.has(mod)) throw new Error('Choose a key combination'); mods.add(mod);
+    }
+    const k = key?.length === 1 ? key.toUpperCase() : key;
+    if (!k || !/^(?:[A-Z0-9/=[\]\\;,.\-`']|Plus|F(?:[1-9]|1[0-9]|2[0-4])|Left|Right|Up|Down|Home|End|PageUp|PageDown|Backspace|Delete|Space|Tab)$/.test(k)
+      || (!mods.has('CmdOrCtrl') && !mods.has('Ctrl') && !mods.has('Alt') && !/^F\d+$/.test(k))) throw new Error('Include Command, Control or Option');
+    return ['CmdOrCtrl', 'Ctrl', 'Alt', 'Shift'].filter(m => mods.has(m)).concat(k).join('+');
+  }
+  const effective = (id, saved = {}) => saved[id] || rows.find(r => r.id === id)?.default || '';
+  const physical = (v, platform) => {
+    let key = normalize(v);
+    if (key.endsWith('+Plus')) key = normalize(key.slice(0, -4) + (key.includes('Shift+') ? '=' : 'Shift+='));
+    return key.replace('CmdOrCtrl', platform === 'darwin' ? 'Cmd' : 'Ctrl').replace('Ctrl+Ctrl+', 'Ctrl+');
+  };
+  function validate(saved, platform = typeof process === 'undefined' ? 'darwin' : process.platform) {
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved) || Object.keys(saved).length > rows.length) throw new Error('Invalid shortcuts');
+    const out = {};
+    for (const [id, value] of Object.entries(saved)) {
+      if (!rows.some(r => r.id === id)) throw new Error('Unknown shortcut'); out[id] = normalize(value);
+    }
+    const used = new Map([...reserved].map(v => [physical(v, platform), 'a system shortcut']));
+    // The alternate zoom-in key belongs to Zoom in too.
+    if (effective('/zoom in', out) === 'CmdOrCtrl+Plus') used.set(physical('CmdOrCtrl+=', platform), 'Zoom in');
+    for (const row of rows) {
+      const key = physical(effective(row.id, out), platform);
+      if (used.has(key)) throw new Error('Already used by ' + used.get(key)); used.set(key, row.title);
+    }
+    return out;
+  }
+  function fromEvent(e, platform) {
+    const codeKey = { Slash: '/', Equal: '=', Minus: '-', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Backquote: '`', Comma: ',', Period: '.', Space: 'Space' }[e.code];
+    const key = codeKey || (/^Key[A-Z]$/.test(e.code || '') ? e.code.slice(3) : /^Digit[0-9]$/.test(e.code || '') ? e.code.slice(5) :
+      ({ ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', ' ': 'Space' }[e.key] || (e.key === '+' ? 'Plus' : e.key?.length === 1 ? e.key.toUpperCase() : e.key)));
+    const mods = [e.metaKey ? 'CmdOrCtrl' : null, e.ctrlKey ? (platform === 'darwin' ? 'Ctrl' : 'CmdOrCtrl') : null, e.altKey ? 'Alt' : null, e.shiftKey ? 'Shift' : null].filter(Boolean);
+    return normalize(mods.concat(key).join('+'));
+  }
+  function match(e, saved, platform) {
+    let key; try { key = physical(fromEvent(e, platform), platform); } catch { return null; }
+    if (['CmdOrCtrl+=', 'CmdOrCtrl+Shift+='].some(k => physical(k, platform) === key) && effective('/zoom in', saved) === 'CmdOrCtrl+Plus') return '/zoom in';
+    return rows.find(r => physical(effective(r.id, saved), platform) === key)?.id || null;
+  }
+  function label(id, saved, platform) {
+    const value = effective(id, saved);
+    return platform === 'darwin' ? value.replace('CmdOrCtrl+', '⌘').replace('Ctrl+', '⌃').replace('Alt+', '⌥').replace('Shift+', '⇧').replace('Plus', '+') : value.replace('CmdOrCtrl', 'Ctrl').replace('Plus', '+');
+  }
+  const api = { rows, normalize, validate, effective, fromEvent, match, label };
+  if (typeof module !== 'undefined') module.exports = api; else root.DotShortcuts = api;
+})(typeof window === 'undefined' ? globalThis : window);

@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI and six Wave 2 navigation scenes (172 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI, six Wave 2 navigation and eight Wave 2 keys scenes (180 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -11,7 +11,7 @@ const http = require('node:http');
 const { nativeImage } = require('electron');
 
 const SIZES = [[1280, 800], [1440, 900]];
-const EXPECTED_PNGS = 172;
+const EXPECTED_PNGS = 180;
 const SETTLE_MS = 600; // a few frames after the DOM says ready; 300 ms caught stale frames on a loaded machine
 const TITLE = 'Account settings';
 const FIXTURE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${TITLE}</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ff6a2b'/%3E%3Cpath d='M9 9h9a7 7 0 0 1 0 14H9z' fill='white'/%3E%3C/svg%3E">
@@ -1505,6 +1505,56 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  /** Wave 2: site keywords, shortcut editing/help, offline reading and live process inventory. */
+  async function passWave2(p) {
+    const settings = require('./settings-store').of(profile), copies = require('./reading-list').of(profile);
+    const saved = { keywords: settings.get('siteKeywords'), shortcuts: settings.get('shortcuts') }, made = [];
+    let copyId;
+    try {
+      settings.set('siteKeywords', require('./site-keywords').BUILTINS.map(({ keyword, template }) => ({ keyword, template })));
+      settings.set('shortcuts', {});
+      const web = tabs.create({ url: url + 'wave2-article' }); made.push(web); await loaded(web, url + 'wave2-article');
+      await until('Wave 2 controller', () => S('!!window.dotWave2'));
+      focusShell('command', 'yt cats'); await typed('yt cats');
+      await S(`document.querySelector('#cmd').dispatchEvent(new Event('input')); true`);
+      await until('keyword suggestion', () => S(`document.querySelector('#suggest')?.textContent.includes('Search YouTube for cats')`));
+      await sleep(SETTLE_MS); await shoot(p + 'w2-01-keyword-suggestion');
+      await S('closeSuggest(); document.querySelector("#cmd").blur(); true');
+      const st = tabs.openSettings(); made.push(st); await loaded(st);
+      const settingsWC = tabs.wcOf(st), J = code => settingsWC.executeJavaScript(code);
+      await J(`openSettingsSection('search');scrollTo(0,0);true`);
+      await until('site keyword rows', () => J(`document.querySelectorAll('#siteKeywords .keyword-row').length===8`));
+      await sleep(SETTLE_MS); await shoot(p + 'w2-02-site-keywords');
+      await J(`openSettingsSection('shortcuts');scrollTo(0,0);true`);
+      await until('shortcut rows', () => J(`document.querySelectorAll('#shortcutRows .shortcut-row').length>10`));
+      await sleep(SETTLE_MS); await shoot(p + 'w2-03-shortcuts');
+      await J(`document.querySelector('[data-command="/new"]').click();true`);
+      await until('shortcut recording', () => J(`document.querySelector('[data-command="/new"]').getAttribute('aria-pressed')==='true'`));
+      await J(`dispatchEvent(new KeyboardEvent('keydown',{key:'r',code:'KeyR',metaKey:true,bubbles:true}));true`);
+      await until('shortcut conflict', () => J(`document.querySelector('#shortcutStatus').textContent.includes('Already used')`));
+      await sleep(SETTLE_MS); await shoot(p + 'w2-04-shortcut-conflict');
+      await S('dotWave2.cheat(); true'); await overlay(true);
+      await sleep(SETTLE_MS); await shoot(p + 'w2-05-shortcut-sheet');
+      await S('dotWave2.closeCheat(); true');
+      tabs.activate(web);
+      const savedCopy = await S('dotWave2.save()'); if (!savedCopy.ok) throw new Error('Could not capture screenshot article'); copyId = savedCopy.id;
+      const list = (await S('dot.readingList.open()')).id; made.push(list); await loaded(list);
+      await until('reading list rows', () => S(`document.querySelectorAll('#readingItems .reading-row').length>0`));
+      await sleep(SETTLE_MS); await shoot(p + 'w2-06-reading-list');
+      await S(`dotWave2.openItem(${copyId})`);
+      await until('saved reader copy', () => S(`!!document.querySelector('#savedArticle')`));
+      await sleep(SETTLE_MS); await shoot(p + 'w2-07-saved-article');
+      const task = (await S('dot.taskManager.open()')).id; made.push(task); await loaded(task);
+      await until('task manager rows', () => S(`document.querySelectorAll('.task-table tbody tr').length>0 && dotWave2.polling()`));
+      await sleep(SETTLE_MS); await shoot(p + 'w2-08-task-manager');
+    } finally {
+      await S('dotWave2?.closeCheat(); true').catch(() => {});
+      if (copyId) copies.remove(copyId);
+      for (const id of made.reverse()) if (tabs.has(id)) tabs.close(id);
+      settings.set('siteKeywords', saved.keywords); settings.set('shortcuts', saved.shortcuts);
+    }
+  }
+
   /** Phase B: reader, language offer, in-place translation and quick reading/bookmark controls. */
   async function passB(p) {
     const store = require('./settings-store').of(profile), chat = require('./chat-store').of(profile);
@@ -1546,6 +1596,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     // pass-4 chat fake: a model list with prices and a streaming OpenAI-compatible reply (markdown with a code block)
     // pass 4.6: a free model (only ever "free") and one with no known price (an estimate, labelled so) beside the priced one
     if (req.url === '/panel-a') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(PANEL_PAGE); }
+    if (req.url === '/wave2-article') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(require('./test/e2eWave2').ARTICLE); }
     if (req.url === '/reading-b') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(require('./test/e2eB').ARTICLE); }
     if (req.url === '/pixel.svg') { res.setHeader('content-type', 'image/svg+xml'); return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="#ff6a2b"/></svg>'); }
     if (req.url === '/v1/models') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ data: [{ id: 'dot-demo', pricing: { prompt: '0.000001', completion: '0.000004' } }, { id: 'reflection/beam:free' }, { id: 'mystery-pro' }] })); }

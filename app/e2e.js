@@ -88,6 +88,7 @@ async function main() {
     if (req.method === 'POST') { let b = ''; req.on('data', d => (b += d)); req.on('end', () => { posts.push({ url: req.url, body: b }); res.setHeader('content-type', 'text/html');
       res.end(req.url.includes('wrong') ? LOGIN_FORM('/login?wrong', '<p>Wrong password</p>') : '<!doctype html><title>Welcome</title><p>signed in</p>'); }); return; } // ?wrong: the site rejects the password
     const p = req.url.split('?')[0], port = server.address().port;
+    if (p === '/wave2-article') { res.setHeader('content-type', 'text/html'); return res.end(require('./test/e2eWave2').ARTICLE); }
     if (p === '/report.txt') {
       res.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="report.txt"', 'content-length': 11 });
       return res.end('dot report\n');
@@ -944,6 +945,7 @@ async function main() {
   try { await require(APP + '/test/e2eA.js')({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainExports, invoke, visible }); } catch (e) { check('phase A checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2ePanels.js')({ S, check, until, sleep, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('overlay panel checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eB.js')({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainExports, invoke }); } catch (e) { check('phase B checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2eWave2.js')({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainExports, invoke, base: BASE }); } catch (e) { check('Wave 2 checks ran to the end', false, e.stack); }
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}
@@ -1136,13 +1138,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 172 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F, 9 round-4 chat, 3 Phase 60, 4 restyle, 1 first-answer wait, 2 Wave 1 bar, 3 Wave 1 dashboard and 4 Wave 1 UI and 6 Wave 2 navigation scenes at the first)
+  // --- screenshot mode: a separate run that must write 180 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F, 9 round-4 chat, 3 Phase 60, 4 restyle, 1 first-answer wait, 2 Wave 1 bar, 3 Wave 1 dashboard and 4 Wave 1 UI, 6 Wave 2 navigation and 8 Wave 2 keys scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 380000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 172 PNGs', shot.code === 0 && out && out.ok && out.files.length === 172 && pngs.length === 172
+    check('--shot exits 0 with 180 PNGs', shot.code === 0 && out && out.ok && out.files.length === 180 && pngs.length === 180
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

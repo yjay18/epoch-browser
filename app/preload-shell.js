@@ -14,7 +14,7 @@ const EVENTS = ['navigation:update', 'tabs:update', 'tab:active', 'agent:log', '
   // the tab pass (ARCHITECTURE.md 27.11): rename this group's label (from the group menu, or a new group)
   'tabs:edit-group',
   // Chrome extensions (ARCHITECTURE.md 31): the bar's action buttons, badges and the store's Add to Dot
-  'extensions:update', 'sidebar:update', 'sidebar:resize', 'sidebar:quick', 'sidebar:edit', 'reading:update', 'site-styles:update'];
+  'extensions:update', 'sidebar:update', 'sidebar:resize', 'sidebar:quick', 'sidebar:edit', 'reading:update', 'site-styles:update', 'shortcuts:update'];
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
@@ -28,6 +28,9 @@ contextBridge.exposeInMainWorld('dot', {
   platform: process.platform,
   navigation: { close: () => call('navigation:close', {}), promote: () => call('navigation:promote', {}), hover: (id, rect) => call('navigation:hover', { id, rect: box(rect) }), hideHover: () => call('navigation:hide-hover', {}) },
   archived: { list: text => call('archived:list', { text }), reopen: id => call('archived:reopen', { id }) },
+  shortcuts: { get: () => call('shortcuts:get', {}), run: id => call('shortcuts:run', { id }) },
+  readingList: { open: () => call('reading-list:open', {}), save: target => call('reading-list:save', target || {}), list: () => call('reading-list:list', {}), get: id => call('reading-list:get', { id }), update: (id, patch) => call('reading-list:update', { id, patch }), remove: id => call('reading-list:remove', { id }) },
+  taskManager: { open: () => call('tasks:open', {}), list: () => call('tasks:list', {}), end: id => call('tasks:end', { id }) },
   site: { get: target => call('site:get', target), set: (target, patch) => call('site:set', { ...target, ...patch }) },
   siteStyles: { state: target => call('site-styles:state', target), resolve: (target, op, draftId) => call('site-styles:resolve', { ...target, op, ...opt('draftId', draftId) }) },
   sidebar: {
@@ -198,7 +201,7 @@ contextBridge.exposeInMainWorld('dot', {
   ui: {
     focus: (target,text) => call('ui:focus-bar',{target,text}),
     revealBar: open => call('ui:bar-reveal', { open: open === true }),
-    overlay: open => call('ui:overlay', { open: open === true })
+    overlay: (open, page) => call('ui:overlay', { open: open === true, page: page === true })
   },
   // Returns an unsubscribe function. The raw IPC event object never reaches the page.
   on(event, cb) {

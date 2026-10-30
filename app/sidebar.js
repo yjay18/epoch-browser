@@ -176,8 +176,9 @@ function action(W, op) {
 function input(W, wc, event, key) {
   if (!W.panelId || !W.panelShowing || key.type !== 'keyDown') return;
   if (key.key === 'Escape') { event.preventDefault(); close(W); return; }
-  if (!(key.meta || key.control) || key.alt || ![W.panelBar, W.panels?.get(W.panelId)].some(v => v?.getVisible() && v.webContents === wc)) return;
-  const op = { '+': 'in', '=': 'in', '-': 'out', '0': 'reset', r: 'reload' }[key.key.toLowerCase()];
+  if (![W.panelBar, W.panels?.get(W.panelId)].some(v => v?.getVisible() && v.webContents === wc)) return;
+  const command = require('./shortcuts').match({ key: key.key, code: key.code, metaKey: key.meta, ctrlKey: key.control, altKey: key.alt, shiftKey: key.shift }, settings.of(W.profile).get('shortcuts'), process.platform);
+  const op = { '/zoom in': 'in', '/zoom out': 'out', '/zoom reset': 'reset', '/reload': 'reload' }[command];
   if (op && action(W, op)) event.preventDefault();
 }
 function dispose(W) {

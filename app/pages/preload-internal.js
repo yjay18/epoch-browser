@@ -29,6 +29,7 @@ if (page) {
     },
     profiles: { list: profilesList }
   } : {
+    platform: process.platform,
     siteStyles: { list: () => call('site-styles:list', {}), edit: (host, op) => call('site-styles:edit', { host, op }) },
     memory: { list: () => call('memory:list', {}), save: (text, id) => call('memory:save', { text, id }), remove: id => call('memory:delete', { id }) },
     backup: { weekly: enabled => call('backup:weekly', { enabled }), status: () => call('backup:status', {}), folder: () => call('backup:folder', {}), now: opts => call('backup:now', plain(opts)), preview: password => call('backup:preview', { password }), restore: id => call('backup:restore', { id }), export: kind => call('backup:export', { kind }) },
@@ -60,6 +61,7 @@ if (page) {
     },
     settings: {
       sections: open => call('settings:sections', { open }),
+      recordShortcut: recording => call('settings:sections', { recording }),
       get: () => call('settings:get', {}),
       set: (key, value) => call('settings:set', { key, value }),
       pickDownloadsDir: () => call('settings:pick-downloads-dir', {})

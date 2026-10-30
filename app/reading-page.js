@@ -5,7 +5,7 @@ function readingPage(op, arg = {}) {
   if (!state) {
     const blocked = 'input,textarea,select,option,[contenteditable]:not([contenteditable="false"]),pre,code,script,style,noscript,template,iframe,object,embed,svg,canvas,[autocomplete^="cc-"],[data-dot-reader]';
     const records = new Map(), nodes = new WeakMap(), roots = new Set();
-    let seq = 0, active = false, observer, intersection, overlay, scroll, bodyInert;
+    let seq = 0, active = false, observer, intersection, overlay, scroll, bodyInert, savedArticle;
     const excluded = e => !e || !!e.closest(blocked) || e.isContentEditable || /password|cc.?num|card.?num|credit.?card|\bcvv\b|\bcvc\b/i.test([e.id, e.getAttribute('name'), e.getAttribute('autocomplete')].join(' '));
     const visible = e => { const s = getComputedStyle(e); return e.getClientRects().length && s.visibility !== 'hidden' && s.display !== 'none'; };
     const viewport = e => { const r = e.getBoundingClientRect(); return r.bottom >= 0 && r.right >= 0 && r.top < innerHeight && r.left < innerWidth; };
@@ -199,6 +199,17 @@ function readingPage(op, arg = {}) {
         byline: (author?.textContent || document.querySelector('meta[name="author"]')?.content || '').trim().slice(0, 300), content: [...best.childNodes].flatMap(copy) };
     }
     state = window.__dotReading = { article, start, stop, batch, apply,
+      snapshot() {
+        const a = overlay ? savedArticle : article(); if (!a) return null;
+        let text = '', count = 0;
+        const walk = nodes => { for (const n of nodes) {
+          if (++count > 30000 || text.length > 262144) return;
+          if (n.text !== undefined) { if (!card(n.text)) text += n.text; }
+          else if (n.tag !== 'IMG') { walk(n.children || []); if (/^(P|H[1-6]|LI|PRE|BLOCKQUOTE|TR|BR|HR)$/.test(n.tag)) text += '\n\n'; }
+        } };
+        walk(a.content);
+        return { title: a.title, text: (a.byline ? a.byline + '\n\n' : '') + text.trim() };
+      },
       language() {
         const declared = document.documentElement.lang.trim();
         const sample = [...document.querySelectorAll('p')].filter(e => !excluded(e) && visible(e)).slice(0, 12).map(e => e.textContent).join(' ').slice(0, 4000);
@@ -206,7 +217,7 @@ function readingPage(op, arg = {}) {
       },
       reader(arg) {
         if (overlay) { overlay.remove(); overlay = null; document.body.inert = bodyInert; window.scrollTo(scroll.x, scroll.y); return false; }
-        const a = article(); if (!a) return false;
+        const a = article(); if (!a) return false; savedArticle = a;
         stop(); scroll = { x: scrollX, y: scrollY };
         overlay = document.createElement('div'); overlay.dataset.dotReader = ''; overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-label', 'Reader mode'); overlay.setAttribute('aria-modal', 'true'); overlay.tabIndex = -1;
         for (const [key, value] of Object.entries({ all: 'initial', position: 'fixed', inset: '0', width: '100%', height: '100%', border: '0', zIndex: '2147483647', background: arg.background, overflow: 'auto' })) overlay.style.setProperty(key.replace(/[A-Z]/g, c => '-' + c.toLowerCase()), value, 'important');
@@ -238,6 +249,7 @@ function readingPage(op, arg = {}) {
     };
   }
   if (op === 'probe') return { readable: !!state.article(), ...state.language(), reader: state.readerOn() };
+  if (op === 'snapshot') return state.snapshot();
   if (op === 'reader') return state.reader(arg);
   if (op === 'start') return state.start();
   if (op === 'stop') return state.stop();
