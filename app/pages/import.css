@@ -62,6 +62,8 @@ select.field { height: 26px; padding: 0 8px; border-radius: 7px; border: 1px sol
 #pKeychain { margin-top: 12px; }
 .cat label { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .cat .count { font: 12px var(--mono); color: var(--soft); }
+.cat > p, .cat > label + label { margin-left: 24px; } /* under the category's text, past its checkbox */
+.cat > p + label { margin-top: 4px; }
 .samples { list-style: none; padding: 4px 0 0 24px; display: grid; gap: 1px; }
 .samples li { font: 11.5px/1.6 var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -87,6 +89,8 @@ input[type=checkbox]:disabled { opacity: .35; cursor: default; }
 
 .report-table { width:100%; border-collapse:collapse; margin:16px 0; font:11px/1.8 var(--mono); text-align:left; }
 .report-table th,.report-table td { padding:4px; border-bottom:1px solid var(--line); }
-#backupPath { overflow-wrap:anywhere; }
+.report-table th { font-weight:500; color:var(--muted); }
+.report-table td + td, .report-table th + th { text-align:right; font-variant-numeric:tabular-nums; }
+#backupPath { overflow-wrap:anywhere; font:11.5px/1.6 var(--mono); }
 
 :host { color:var(--fg); font:14px/1.55 var(--sans); }

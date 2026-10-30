@@ -23,6 +23,7 @@ function renderCats(box, p, cats, onChange) {
   const boxes = {};
   for (const cat of cats) {
     const n = (p.counts && p.counts[cat]) || 0;
+    if (!n && !p.errors?.[cat] && cats.length > 1) continue; // a browser preview lists only what it can bring
     const wrap = el('div', 'cat'), label = el('label'), cb = el('input');
     cb.type = 'checkbox'; cb.checked = n > 0 && !['cookies', 'cards', 'extensions'].includes(cat); cb.disabled = n === 0;
     if (onChange) cb.addEventListener('change', onChange);
@@ -52,7 +53,7 @@ function renderCats(box, p, cats, onChange) {
     box.append(wrap);
     boxes[cat] = cb;
   }
-  return () => ({ ...Object.fromEntries(cats.map(c => [c, boxes[c].checked])), sessionCookies: !!boxes.sessionCookies?.checked });
+  return () => ({ ...Object.fromEntries(cats.map(c => [c, boxes[c]?.checked === true])), sessionCookies: !!boxes.sessionCookies?.checked });
 }
 
 let report = null;
@@ -70,7 +71,7 @@ function summary(r) {
   }
   $('reportRows').replaceChildren(table); $('trashCsv').hidden = !r.trashFileId;
   $('s-summary').scrollIntoView({ block: 'start' });
-  return 'Import complete. See the summary below.';
+  return 'Import complete';
 }
 $('copyReport').onclick = async () => { if (report) { const r = await api.copyReport(report); status('reportStatus', r.ok ? 'Report copied' : fail(r), !r.ok); } };
 $('trashCsv').onclick = async () => { if (!report?.trashFileId) return; const r = await api.trashCsv(report.trashFileId); status('reportStatus', r.ok ? 'CSV moved to Trash' : fail(r), !r.ok); if (r.ok) $('trashCsv').hidden = true; };
@@ -100,7 +101,7 @@ function intoNote() {
   const t = targetOf();
   $('intoNote').textContent = !t ? '' : t.locked ? 'Touch ID required'
     : t.current ? 'This window\'s profile' : `Into ${t.name}`;
-  if ($('preview').hidden === false && current) $('pProfile').textContent = current.label + spaceLine(current.space);
+  if ($('preview').hidden === false && current) $('pProfile').textContent = (current.label + spaceLine(current.space)).replace(/^ · /, '');
 }
 $('intoProfile').addEventListener('change', () => { target = $('intoProfile').value || null; intoNote(); });
 // the space the preview names is this window's; another profile puts them in its own space
@@ -123,7 +124,7 @@ function renderBrowsers(list) {
       sel.setAttribute('aria-label', `${b.name} profile`);
       for (const p of b.profiles) { const o = el('option', null, b.profileNames?.[p] || p); o.value = p; sel.append(o); }
       row.append(sel);
-    } else row.append(el('span', 'kind', b.profileNames?.[b.profiles[0]] || b.profiles[0]));
+    } else if ((b.profileNames?.[b.profiles[0]] || b.profiles[0]) !== b.name) row.append(el('span', 'kind', b.profileNames?.[b.profiles[0]] || b.profiles[0]));
     const go = el('button', 'btn small', 'Preview');
     go.type = 'button';
     go.addEventListener('click', () => preview(b, sel ? sel.value : b.profiles[0]));
@@ -140,9 +141,10 @@ async function preview(b, profile) {
   if (!r || !r.ok) { $('preview').hidden = true; return status('stBrowser', fail(r), true); }
   $('safariAccess').hidden = !Object.values(r.errors || {}).some(e => e.includes('Full Disk Access'));
   status('stBrowser', '');
-  current = { browserId: b.id, profile, label: b.profileNames?.[profile] || r.source.profile || '', space: r.space };
+  const label = b.profileNames?.[profile] || r.source.profile || '';
+  current = { browserId: b.id, profile, label: label === r.source.name ? '' : label, space: r.space };
   $('pName').textContent = r.source.name;
-  $('pProfile').textContent = current.label + spaceLine(r.space);
+  $('pProfile').textContent = (current.label + spaceLine(r.space)).replace(/^ · /, '');
   let cardPreviewRequested = false;
   const hint = async () => {
     $('pKeychain').hidden = !(wantOf && (wantOf().logins || wantOf().cookies || wantOf().cards));

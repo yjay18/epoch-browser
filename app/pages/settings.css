@@ -237,6 +237,7 @@ input[type=number].field { -moz-appearance: textfield; }
           font-size: 12.5px; color: var(--fg); overflow-wrap: anywhere; user-select: all; }
 #s-vault .switch-row + h3 { margin-top: 22px; }
 #s-vault .note + .switch-row { margin-top: 18px; }
+#s-vault .rows + .switch-row, #s-vault .empty + .switch-row { margin-top: 18px; } /* 69: 1Password and Re-check weekly after their lists */
 .howto { margin: 0; padding-left: 18px; color: var(--soft); font-size: 13px; display: grid; gap: 8px; }
 .howto li::marker { font: 11.5px var(--mono); color: var(--muted); }
 .cmd { display: block; margin-top: 6px; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--line);
@@ -329,6 +330,8 @@ input[type=range]:focus-visible::-webkit-slider-thumb { background: var(--accent
 
 /* pass D1 (25.9): Browsing's two switches; Blocking's filter lists */
 #s-browsing .switch-row + .switch-row { margin-top: 18px; }
+#s-privacy .switch-row + .switch-row, #s-privacy .switch-row + .inline, #s-privacy .inline + .switch-row, #s-recall .switch-row + .switch-row { margin-top: 18px; } /* 69, 70 */
+#s-recall .inline + .sub { margin-top: 10px; }
 #archiveHours, #recallDays { width: 150px; flex: none; }
 #filterLists li { min-height: 36px; }
 #filterLists + .actions { margin-top: 10px; }
