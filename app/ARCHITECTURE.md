@@ -7020,3 +7020,9 @@ Native smoke and screenshot launches in this worktree abort with Electron `SIGAB
 **Wave 1 integration.** The three branches merge in the order §63, §64, §65. Their scenes are a union, so the enforced
 screenshot total is **166 PNGs** (157 + 2 bar + 3 dashboard + 4 UI), checked by `shot.js` and `e2e.js`. The shield keeps
 §63's bordered actions and gains §65's Add to sidebar…; the panel header keeps §65's ⋯ menu at §63's 28 px targets.
+The first native runs found: the address row was re-inserted on every `layout:update`, blurring a focused `#cmd`
+(now moved only when the layout changes); the direct widget editor set `type` on a textarea; owner edits refused an
+optional data field such as a Time until `label` that was not yet set (fields are now checked after normalising);
+Settings' `#section` hash made a same-URL load a same-document jump, so `shot.js` reloads instead. Hover-only
+Refresh/Schedule float on pointer devices rather than reserving an empty band under each card, and a spend below a
+cent reads `<$0.01 today`.

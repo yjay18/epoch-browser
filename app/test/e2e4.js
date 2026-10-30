@@ -273,7 +273,7 @@ module.exports = async function pass4(h) {
   check('selecting a normal tab closes the view', !Wr.ghostsOpen);
   await S(`dot.ghosts.open()`);
   check('the panel shows owner, step and a live thumbnail', !!await until(() => GW(`(li => !!li && li.querySelector('.owner').textContent === 'Dot agent'
-    && /Reading the fixture|read_page/.test(li.querySelector('.step').textContent) && li.classList.contains('has-thumb') && li.querySelector('img').src.startsWith('data:image/jpeg'))(document.querySelector('#list li'))`), 10000),
+    && /Reading the fixture|Reading the page/.test(li.querySelector('.step').textContent) && li.classList.contains('has-thumb') && li.querySelector('img').src.startsWith('data:image/jpeg'))(document.querySelector('#list li'))`), 10000),
     await GW(`document.querySelector('#list')?.textContent`));
   const gid = ghost.list()[0].id;
   r = await GW(`dotGhost.peek(${gid}, true)`);

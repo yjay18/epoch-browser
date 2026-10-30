@@ -168,7 +168,7 @@ module.exports = async function pass46(h) {
       note: li.querySelector('.hand input').placeholder, take: li.querySelector('[data-act=take]').hidden } : null)(document.querySelector('#list li'))`), 8000);
     check('ghost panel while paused: the owner once, "paused · you’re driving", hand back first, a pause | see switch, the end actions grouped', !!gcard && gcard.kind === '' && gcard.owner === 'Dot agent'
       && gcard.step === 'Paused · you’re driving' && gcard.hand === 'Hand back · +50 steps' && gcard.take === true && JSON.stringify(gcard.modes) === '["pause:true","see:false"]'
-      && JSON.stringify(gcard.ends) === '["Keep this tab, end task","Stop"]', gcard);
+      && JSON.stringify(gcard.ends) === '["Keep tab, end task","Stop"]', gcard);
 
     await S(`dot.takeover.handBack({})`);
     const sc3 = await until(async () => (await kindNow()) === 'steps' && card(), 15000);

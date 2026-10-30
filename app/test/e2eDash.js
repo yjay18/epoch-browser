@@ -52,7 +52,7 @@ module.exports=async ({check,until,tabs,loaded,W,P0,mainExports})=>{
   s.ownerEdit(clock.id,{data:{zones:['Europe/Lisbon','America/New_York','Asia/Kolkata','Asia/Tokyo','Australia/Sydney','America/Los_Angeles','Europe/Paris','Pacific/Auckland']},style:{font:'dot',size:'huge'}},s.state.revision);
   s.ownerEdit(countdown.id,{data:{label:'Time until the afternoon design review and final export'},style:{font:'dot',size:'huge'}},s.state.revision);
   await B(`load()`);
-  check('dash Clock and Time until never clip at huge size',!!await until(()=>B(`document.querySelectorAll('[data-type="clock"] .widget-clock-row').length===8&&[...document.querySelectorAll('[data-type="clock"] .widget-content,[data-type="time-until"] .widget-content,.widget-time')].every(n=>n.scrollWidth<=n.clientWidth+1&&n.scrollHeight<=n.clientHeight+1)`)));
+  check('dash Clock and Time until never clip at huge size',!!await until(()=>B(`document.querySelectorAll('.widget-card[data-id="${clock.id}"] .widget-clock-row').length===8&&[...document.querySelectorAll('[data-type="clock"] .widget-content,[data-type="time-until"] .widget-content,.widget-time')].every(n=>n.scrollWidth<=n.clientWidth+1&&n.scrollHeight<=n.clientHeight+1)`)));
   s.update(clock.id,w=>Object.assign(w,clockBefore,{style:clockBefore.style}));s.update(countdown.id,w=>Object.assign(w,untilBefore,{style:untilBefore.style}));await B(`load()`);
   const ss=skills.session(P0,{goal:'lisbon'});Object.assign(ss.state,{ownerMessage:'lisbon',dashboardId:d.id,model:'fixture-text'});await ss.call('use_skill',{name:'dashboards'});
   const before=JSON.stringify(s.get(d.id)),disk=()=>JSON.parse(require('node:fs').readFileSync(require('node:path').join(P0.dir,'dashboards.json'),'utf8')).dashboards.find(x=>x.id===d.id);

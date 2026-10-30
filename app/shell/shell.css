@@ -711,7 +711,7 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 :is(#quickSettings,#performance,#panelEditor) input[role=switch]:checked { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,var(--bg)); }
 :is(#quickSettings,#performance,#panelEditor) input[role=switch]:checked::after { left:17px; background:var(--accent); }
 :is(#quickSettings,#performance,#panelEditor) input[role=switch]:disabled { opacity:.35; cursor:default; }
-#performance, #performance h2, #performanceTabs { font-family:var(--sans); }
+:root[data-surface="performance"] #performance, #performance h2, #performanceTabs { font-family:var(--sans); } /* outranks the surface rule that set mono */
 #performance .limit-toggle { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; color:var(--fg); }
 #performance input[type=range]:disabled { opacity:.4; }
 #performanceTabs li { display:flex; gap:8px; align-items:center; padding:8px 0; white-space:normal; }

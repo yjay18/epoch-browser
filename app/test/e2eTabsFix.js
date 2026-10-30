@@ -86,13 +86,14 @@ module.exports = async h => {
     check('a vertical mouse wheel over the top row scrolls it sideways', !!await until(async () => (await T(`document.getElementById('tabs').scrollLeft`)) < strip0.left - 100, 3000));
 
     // ---------- real use 12: a narrow tab: no × spilling into the next one, and room for the speaker on the shown one ----------
+    // §63 raised the narrowest tab to 112 px so the × keeps a 28 px target; a tab at that floor is the narrow case
     const nar = many[30], nw = m.wcOf(nar);
     nw.emit('audio-state-changed', { audible: true }); m.refresh();
     await until(() => T(`!document.querySelector('.tab[data-id="${nar}"] .aud').hidden`));
     const narrow = await T(`(n => { const r = n.getBoundingClientRect(), x = n.querySelector('.x'), a = n.querySelector('.aud').getBoundingClientRect(); return { w: r.width, x: getComputedStyle(x).display, audIn: a.right <= r.right + 0.5 }; })(document.querySelector('.tab[data-id="${nar}"]'))`);
     m.activate(nar); await sleep(200);
     const shownN = await T(`(n => { const r = n.getBoundingClientRect(), x = n.querySelector('.x').getBoundingClientRect(); return { w: r.width, xIn: x.right <= r.right + 0.5 }; })(document.querySelector('.tab[data-id="${nar}"]'))`);
-    check('a narrow tab playing sound keeps its speaker inside it and hides its × until shown; shown, both fit', narrow.w < 100 && narrow.x === 'none' && narrow.audIn && shownN.xIn && shownN.w >= 88, { narrow, shownN });
+    check('a narrow tab playing sound keeps its speaker inside it and hides its × until shown; shown, both fit', narrow.w <= 112 && narrow.x === 'none' && narrow.audIn && shownN.xIn && shownN.w >= 88, { narrow, shownN });
     nw.emit('audio-state-changed', { audible: false }); m.refresh();
 
     // ---------- real use 5: a dragged tab held at the strip's end keeps the strip scrolling ----------

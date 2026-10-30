@@ -109,6 +109,7 @@ th { font:11px var(--sans); color:var(--muted); font-weight:400; }
 .widget-number { overflow-wrap:anywhere; }
 .widget-heading { flex-wrap:wrap; }
 .widget-markdown { overflow-wrap:anywhere; }
+.widget-markdown ul { margin:6px 0; padding-left:0; } /* the li margin alone indents the bullets */
 .widget-markdown li { margin-left:16px; line-height:1.6; }
 .widget-fill { display:inline-block; border:0; padding:0; background:none; color:var(--accent); font:13px/1.8 var(--sans); text-decoration:underline; cursor:pointer; }
 .empty { padding:20px; }
