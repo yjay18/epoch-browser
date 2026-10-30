@@ -329,7 +329,7 @@ input[type=range]:focus-visible::-webkit-slider-thumb { background: var(--accent
 
 /* pass D1 (25.9): Browsing's two switches; Blocking's filter lists */
 #s-browsing .switch-row + .switch-row { margin-top: 18px; }
-#archiveHours { width: 150px; flex: none; }
+#archiveHours, #recallDays { width: 150px; flex: none; }
 #filterLists li { min-height: 36px; }
 #filterLists + .actions { margin-top: 10px; }
 

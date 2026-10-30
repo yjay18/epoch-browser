@@ -7295,3 +7295,70 @@ are the sandbox gates; native e2e/shots and actual macOS Handoff/Dock delivery r
   shield switches and count, OneTrust-style and generic banners, the insecure page with owner clicks, recorded resolver
   configs from Settings, and Check passwords with a fake Touch ID and range server. `shot.js` `passWave3Guard` adds four
   scenes (Privacy settings, shield, HTTPS-only page, Check passwords): **191 PNGs** (187 + 4).
+
+## 70. Wave 3: local recall and AI where you type
+
+**C6 Local recall.** `recall.js` keeps an on-device index of pages the owner actually read: the active tab of a window
+that stays on one loaded http(s) address for 20 s (tabs `onChange` arms one timer per window and moves it on every tab or
+address change; a minimized window is skipped), or a page put into reader mode (`reading.reader`). Each page is one
+safeStorage-sealed JSON file, `Profiles/<id>/recall/<16 hex>.bin` (0600, the memories/chats pattern; no Keychain, no
+write), holding address without `#hash`, title, at most 16 000 characters of text and the time. A re-read replaces the older
+copy. Age (Settings › Recall: 1 month, 3 months by default, 1 year) and a 200 MB total cap evict oldest first, on load,
+add, search and settings change. The text comes through page-context's `guardedRead` with agent `READ_PAGE_JS`, run with
+a strict pattern: any password, card or one-time-code field anywhere on the page (hidden too) refuses it, as do
+auth/payment frames, page-context's sign-in/account/bank/payment URL and title rules, `BANK_SITES` and banking-like hosts,
+key-bearing URLs and the owner's excluded sites (host or subdomain, up to 200). Never indexed: private windows (no folder,
+channels refused), agent-held tabs (a navigation gate), ghosts and site apps (never in a window's tab manager), internal
+pages. Chats (`chat-store` `_chats`, only when that profile's store is open) and history titles join at search time;
+they are already stored. Search is BM25 (k1 1.2, b 0.75, title counted twice) in plain JS over pages, chats and history,
+with "what did I read about" stripped from the query; results carry kind, title, address, date, a ~220-character
+snippet and highlight ranges, never the full text. Excluding a site hides its saved pages at once.
+
+`settings.recall` = `{enabled:false, paused:false, days:90, excluded:[], offered:false}`, validated by
+`recall.validate`, refused for private windows by the settings writer. Settings › Recall (section 30; Backup and About
+move to 31 and 32) has on/off, Pause saving, Keep pages for, excluded sites, the saved size and a two-click Clear all
+(`recall:status`, `recall:clear` from Settings only). `dot://recall` (`pages/recall.html`, its own preload
+`dotRecall`, sender kind `recall`) searches as you type and opens results through normal tab guards; a chat result
+opens the chat tab and shows that chat (`chat:update {kind:'show'}`). `/recall <text>` opens it with that query. The bar
+asks `recall:suggest` beside `omni:suggest` and shows up to two rows tagged Recall with the highlighted title, snippet
+and date. With Recall off and never offered, a "what did I read…" question in the bar gets one row that opens
+Settings › Recall, and chat adds one note line ("Recall is off · turn it on in Settings › Recall"); either marks it
+offered. Chat gets `recall_search` (query ≤ 200, at most 8 snippets as untrusted data, turn tainted like a page read)
+only in the owner's own chat while Recall is on. `agent.js`, `mcp-server.js`, skills, plugins and routines have no
+recall access, checked by the self-check.
+
+**C8 AI where you type.** `write-ai.js`, the shell's `#aiPopover` (`shell/wave3-ai.js`) and `write-ai:*` IPC from the
+shell only; every `write-ai:` and `recall:` channel is in incognito's always-off list, so private windows refuse them even
+with AI on, and the page menu leaves Rewrite out there. All three use `chat-store.requestText` with new usage features
+`rewrite`, `space` and `video`: the owner's chat model (else Haiku), spending caps before and while streaming, usage
+records and the bar's usage update, exactly as translation.
+- Rewrite with AI: the page menu on an editable spot, ⌘J (`/rewrite`, a secret owner command in the shortcut table)
+  or `/rewrite` pin the focused field of the active web tab in isolated world 1020. Password, card, one-time-code and
+  `cc-*`/`one-time-code` autocomplete fields (autofill's `isSensitiveField`, plus masked text) are refused before any
+  call; number/tel and read-only fields too. Only the selection, or the whole field when nothing is selected, is sent,
+  and text over 8 000 characters is refused rather than cut. Presets are Fix grammar, Shorter, Friendlier, More formal and
+  Translate to… (fills the instruction field); a custom instruction is at most 300 characters. The draft shows in the
+  card; main keeps it. Accept re-checks the tab, address, field kind and unchanged text, restores the selection (or
+  selects the whole field), focuses the page and uses `insertText`, so the page's own undo works. Discard, Esc or a
+  click outside drops it.
+- `/ask space <question>`: each loaded web tab of the current space (not asleep, restored or agent-held; not sign-in,
+  bank, payment or password/card/code pages; no auth/payment frames) is read through the same guarded read, at most
+  6 000 characters per tab, 40 000 in all and 20 tabs. The answer cites tabs as [n]; the card lists the cited tabs
+  (all read tabs when none are cited) and switches to one on click.
+- `/summarise video`: the page's own caption track, fetched by the page in the isolated world: a `<track
+  kind=captions|subtitles>` (default, then English, then first), or on youtube.com the caption list for exactly this
+  video id from the page's player data (English, non-automatic first; another video's stale data is ignored). WebVTT is
+  parsed in main (tags, entities and repeats removed) into 15-second lines, at most 30 000 characters. The model returns
+  `[m:ss] point` lines; only times inside the video are kept (at most 8). A point seeks the same tab's video.
+
+**Checks and shots.** `test/wave3-ai.js` (in `npm run check`) covers settings validation, the exclusion rules,
+sealed 0600 files, off/paused/locked refusals, BM25 order, snippets and highlights, re-read replacement, reload, age
+and size eviction, Clear all, chats and history (no bank history), private stores, tool isolation, incognito refusal,
+WebVTT parsing, transcript and point bounds, the field script's refusals/selection/apply, caption discovery (track,
+YouTube, stale data, bad schemes) and the page menu. `test/e2eWave3Ai.js`, called by `e2e.js`, drives hidden windows
+with local pages and a local fake model: dwell capture, password pages skipped, encrypted files, bar rows, the
+dot://recall page and its isolation, the chat tool on and off, the one-time offer, Settings exclusions and Clear all,
+rewrite refusals, ⌘J, field-only sending, Accept/undo/selection/changed-text refusal, ask-space sources and skipped
+pages, captions/seek, usage features and private-window refusals. `shot.js` `passWave3Ai` adds six scenes: Settings ›
+Recall, dot://recall, bar Recall rows, rewrite draft, ask about this space and video summary. Expected total:
+**193 PNGs** (187 + 6), in shot.js, its header and e2e.js; Settings has 32 sections.

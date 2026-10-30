@@ -14,7 +14,8 @@ const EVENTS = ['navigation:update', 'tabs:update', 'tab:active', 'agent:log', '
   // the tab pass (ARCHITECTURE.md 27.11): rename this group's label (from the group menu, or a new group)
   'tabs:edit-group',
   // Chrome extensions (ARCHITECTURE.md 31): the bar's action buttons, badges and the store's Add to Dot
-  'site-apps:edit', 'media:update', 'extensions:update', 'sidebar:update', 'sidebar:resize', 'sidebar:quick', 'sidebar:edit', 'reading:update', 'site-styles:update', 'shortcuts:update'];
+  'site-apps:edit', 'media:update', 'extensions:update', 'sidebar:update', 'sidebar:resize', 'sidebar:quick', 'sidebar:edit', 'reading:update', 'site-styles:update', 'shortcuts:update',
+  'write-ai:show']; // 70: AI where you type opens its card
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
@@ -29,6 +30,14 @@ contextBridge.exposeInMainWorld('dot', {
   navigation: { close: () => call('navigation:close', {}), promote: () => call('navigation:promote', {}), hover: (id, rect) => call('navigation:hover', { id, rect: box(rect) }), hideHover: () => call('navigation:hide-hover', {}) },
   archived: { list: text => call('archived:list', { text }), reopen: id => call('archived:reopen', { id }) },
   shortcuts: { get: () => call('shortcuts:get', {}), run: id => call('shortcuts:run', { id }) },
+  // 70: local recall and AI where you type
+  recall: { open: text => call('recall:open-page', opt('text', text)), suggest: text => call('recall:suggest', { text }), pick: (kind, id) => call('recall:open', { kind, id }), settings: () => call('recall:settings', {}) },
+  writeAi: {
+    open: () => call('write-ai:open', {}), close: () => call('write-ai:close', {}),
+    rewrite: (token, { preset, instruction } = {}) => call('write-ai:rewrite', { token, ...opt('preset', preset), ...opt('instruction', instruction) }),
+    accept: token => call('write-ai:accept', { token }), discard: token => call('write-ai:discard', { token }),
+    space: question => call('write-ai:space', { question }), video: () => call('write-ai:video', {}), seek: (token, t) => call('write-ai:seek', { token, t: +t })
+  },
   readingList: { open: () => call('reading-list:open', {}), save: target => call('reading-list:save', target || {}), list: () => call('reading-list:list', {}), get: id => call('reading-list:get', { id }), update: (id, patch) => call('reading-list:update', { id, patch }), remove: id => call('reading-list:remove', { id }) },
   taskManager: { open: () => call('tasks:open', {}), list: () => call('tasks:list', {}), end: id => call('tasks:end', { id }) },
   site: { get: target => call('site:get', target), set: (target, patch) => call('site:set', { ...target, ...patch }) },

@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="../pages/fonts.css">
 <link rel="stylesheet" href="shell.css">
 <link rel="stylesheet" href="../pages/panel-presets.css">
+<link rel="stylesheet" href="wave3-ai.css">
 </head>
 <body>
 <!-- Toolbar glyphs on a 7x7 LED grid, drawn once and reused with <use>. -->
@@ -237,6 +238,16 @@
   </form>
 </section>
 <section id="phonePopover" role="dialog" aria-modal="true" aria-labelledby="phoneTitle" hidden><div class="quick-head"><strong id="phoneTitle">Send to phone</strong><button id="phoneClose" aria-label="Close">Esc</button></div><canvas id="phoneQR" aria-label="Scan with your phone"></canvas><p id="phoneUrl"></p><p id="phoneMessage" role="status"></p></section>
-<script src="shell.js"></script><script src="../pages/panel-presets.js"></script><script src="../pages/performance-gauges.js"></script><script src="phase-a.js"></script><script src="wave2-apps.js"></script><script src="reading.js"></script><script src="routines.js"></script><script src="site-styles.js"></script>
+<section id="aiPopover" role="dialog" aria-modal="true" aria-labelledby="aiTitle" hidden>
+  <div class="quick-head"><strong id="aiTitle">Rewrite with AI</strong><button id="aiClose" type="button" aria-label="Close">Esc</button></div>
+  <p id="aiQuestion" hidden></p>
+  <div id="aiPresets" role="group" aria-labelledby="aiScope" hidden></div>
+  <form id="aiCustom" hidden><p id="aiScope"></p><div class="ai-row"><input id="aiInstruction" maxlength="300" autocomplete="off" placeholder="Describe a change" aria-label="Describe a change"><button type="submit">Rewrite</button></div></form>
+  <div id="aiDraft" tabindex="-1" hidden></div>
+  <div id="aiActions" hidden><button id="aiAccept" type="button">Accept</button><button id="aiDiscard" type="button">Discard</button></div>
+  <ol id="aiList"></ol>
+  <p id="aiMessage" role="status"></p>
+</section>
+<script src="shell.js"></script><script src="../pages/panel-presets.js"></script><script src="../pages/performance-gauges.js"></script><script src="phase-a.js"></script><script src="wave2-apps.js"></script><script src="reading.js"></script><script src="routines.js"></script><script src="site-styles.js"></script><script src="wave3-ai.js"></script>
 </body>
 </html>

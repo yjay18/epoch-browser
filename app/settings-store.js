@@ -13,6 +13,7 @@ const DEFAULTS = Object.freeze({
   navigation: { archiveHours: 0, swipe: true },
   siteApps: [],
   memory: { enabled: true },
+  recall: { enabled: false, paused: false, days: 90, excluded: [], offered: false }, // 70: off until the owner turns it on
   resume: { days: 30 },
   recovery: { log: false },
   updates: { automatic: true },
@@ -102,6 +103,7 @@ const VALIDATE = {
   shortcuts(v) { try { return require('./shortcuts').validate(v); } catch (e) { bad(e.message); } },
   siteApps: value => require('./site-apps').validate(value),
   memory(v) { obj(v); return { enabled: bool(v.enabled, 'enabled') }; },
+  recall: v => require('./recall').validate(v, bad),
   resume(v) { obj(v); return { days: oneOf(v.days, [7, 30, 90], 'days') }; },
   recovery(v) { obj(v); return { log: bool(v.log, 'log') }; },
   updates(v) { obj(v); return { automatic: bool(v.automatic, 'automatic') }; },
@@ -397,7 +399,7 @@ function register(ctx) {
     if (key === 'siteAppAction') return require('./site-apps').manage(W, value);
     if (key === 'siteApps' || (typeof key === 'string' && key.startsWith('siteApps.'))) return { ok: false, error: 'forbidden' };
     if (typeof key === 'string' && key.split('.')[0] === 'passwordHealth') return { ok: false, error: 'forbidden' }; // 69: passwords:weekly asks Touch ID first
-    return profile?.incognito && ['links', 'navigation', 'siteKeywords', 'shortcuts', 'memory', 'resume', 'recovery', 'updates', 'schedules', 'teaching'].includes(key.split?.('.')[0] ?? key) ? { ok: false, error: 'incognito' } : typeof key === 'string' ? of(profile).set(key, value) : { ok: false, error: 'bad-input', message: 'unknown setting' };
+    return profile?.incognito && ['links', 'navigation', 'siteKeywords', 'shortcuts', 'memory', 'recall', 'resume', 'recovery', 'updates', 'schedules', 'teaching'].includes(key.split?.('.')[0] ?? key) ? { ok: false, error: 'incognito' } : typeof key === 'string' ? of(profile).set(key, value) : { ok: false, error: 'bad-input', message: 'unknown setting' };
   }, 'settings');
   const picking = new Set(); // one folder dialog at a time per profile
   ctx.handle('settings:pick-downloads-dir', async (_p, { profile, ctx: pc } = {}) => {

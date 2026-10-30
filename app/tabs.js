@@ -18,6 +18,7 @@ const ERROR_URL = pathToFileURL(P.ERROR_FILE).href;
 // Keep 'settings' exactly as pass 3 had it; the others are additive.
 const INTERNAL = {
   'reading-list': { label: 'dot://reading-list', url: pathToFileURL(path.join(P.PAGES_DIR, 'reading-list.html')).href, file: path.join(P.PAGES_DIR, 'reading-list.html'), title: 'Reading list' },
+  recall: { label: 'dot://recall', url: pathToFileURL(path.join(P.PAGES_DIR, 'recall.html')).href, file: path.join(P.PAGES_DIR, 'recall.html'), preload: path.join(P.PAGES_DIR, 'preload-recall.js'), title: 'Recall' }, // 70
   tasks: { label: 'dot://tasks', url: pathToFileURL(path.join(P.PAGES_DIR, 'tasks.html')).href, file: path.join(P.PAGES_DIR, 'tasks.html'), title: 'Task manager' },
   lab: {label:'dot://lab',url:pathToFileURL(P.LAB_FILE).href,file:P.LAB_FILE,preload:P.PRELOAD_LAB,title:'Lab'},
   dashboard: { label: 'dot://dashboard', url: pathToFileURL(P.DASHBOARD_FILE).href, file: P.DASHBOARD_FILE, preload: P.PRELOAD_DASHBOARD, title: 'Dashboard' },
