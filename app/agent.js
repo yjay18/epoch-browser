@@ -954,7 +954,7 @@ function stepWords(name, input, extra = {}) {
     case 'request_takeover': return 'Waiting for you';
     case 'use_background': return 'Asking to work in background tabs';
     case 'install_extension': return 'Adding an extension';
-    default: return '';
+    default: return require('./pages/ui-copy').toolStatus(name);
   }
 }
 /**

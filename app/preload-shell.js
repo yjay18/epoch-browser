@@ -14,7 +14,7 @@ const EVENTS = ['tabs:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:f
   // the tab pass (ARCHITECTURE.md 27.11): rename this group's label (from the group menu, or a new group)
   'tabs:edit-group',
   // Chrome extensions (ARCHITECTURE.md 31): the bar's action buttons, badges and the store's Add to Dot
-  'extensions:update', 'sidebar:update', 'sidebar:resize', 'sidebar:quick', 'reading:update', 'site-styles:update'];
+  'extensions:update', 'sidebar:update', 'sidebar:resize', 'sidebar:quick', 'sidebar:edit', 'reading:update', 'site-styles:update'];
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('dot', {
     action: op => call('sidebar:action', { op }),
     resize: (width, active) => call('sidebar:resize', { width, active }),
     close: () => call('sidebar:close', {}), quick: () => call('sidebar:quick', {}), menu: id => call('sidebar:menu', { id }),
+    edit: target => call('sidebar:edit', target), save: value => call('sidebar:save', value), cancelEdit: () => call('sidebar:cancel-edit', {}),
     configure: (key, value) => call('sidebar:configure', { key, value })
   },
   reading: {
@@ -40,7 +41,7 @@ contextBridge.exposeInMainWorld('dot', {
     translate: (language, target) => call('reading:translate', { ...target, ...opt('language', language) }),
     configure: value => call('reading:configure', { value })
   },
-  limiter: { status: () => call('limiter:status', {}) },
+  limiter: { status: () => call('limiter:status', {}), action: (id, op) => call('limiter:action', { id, op }) },
   routines: { list: () => call('routines:list', {}), run: id => call('routines:run', { id }) },
   teach: { state: () => call('teach:state', {}), toggle: () => call('teach:toggle', {}) },
   commands:{mode:mode=>call('bar:mode',{mode}),result:(id,result)=>call('commands:result',{id,result})},

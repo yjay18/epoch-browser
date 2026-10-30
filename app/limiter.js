@@ -18,7 +18,7 @@ function snapshot(P) {
   const rows = tabs.allManagers().filter(m => m.profile?.id === P.id).flatMap(m => m.resourceTabs());
   const counts = new Map();
   for (const t of rows) { const pid = t.wc.getOSProcessId(); counts.set(pid, (counts.get(pid) || 0) + 1); }
-  const top = rows.map(t => { const pid = t.wc.getOSProcessId(); return { id: t.id, title: t.title, sleeping: !!t.sleeping,
+  const top = rows.map(t => { const pid = t.wc.getOSProcessId(); return { id: t.id, title: t.title, sleeping: !!t.sleeping, canSleep: eligible(t, busy(P)),
     ramMB: (byPid.get(pid)?.memory?.workingSetSize || 0) / 1024 / counts.get(pid), shared: counts.get(pid) > 1 }; }).sort((a, b) => b.ramMB - a.ramMB).slice(0, 5);
   return { ok: true, ...totals(metrics), totalGB: os.totalmem() / 1024 ** 3, top, limiter: cfg(P), schedules: settings.of(P).get('schedules'), teaching: settings.of(P).get('teaching'), backgroundAgent: settings.of(P).get('backgroundAgent') };
 }
@@ -79,6 +79,15 @@ async function tick() {
 }
 function register(c) {
   ctx = c;
+  c.handle('limiter:action', async ({ id, op }, { profile: P }) => {
+    if (!Number.isInteger(id) || !['sleep', 'close'].includes(op)) return { ok: false, error: 'bad-input' };
+    const m = tabs.allManagers().find(m => m.profile?.id === P.id && !!m.profile.incognito === !!P.incognito && m.has(id));
+    const t = m?.resourceTabs().find(t => t.id === id);
+    if (!t || busy(P).has(id)) return { ok: false, error: 'busy' };
+    if (op === 'close') return { ok: !!m.close(id) };
+    if (!eligible(t, busy(P))) return { ok: false, error: 'busy' };
+    return { ok: !!await m.discard(id, () => eligible(m.resourceTabs().find(t => t.id === id) || { visible: true }, busy(P))) };
+  });
   c.handle('limiter:status', (_p, { profile }) => snapshot(profile));
   settings.onAnyChange((_P, key) => { if (key === 'limiter') throttle(); });
   timer = setInterval(() => tick().catch(() => {}), 5000); timer.unref();

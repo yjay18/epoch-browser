@@ -120,3 +120,11 @@ button, input { font: inherit; color: inherit; }
 #routineRuns h2{font-size:14px;font-weight:500}.routine-run a{display:inline-block;margin:12px;color:var(--accent)}
 
 :focus:not(:focus-visible) { outline: none; }
+
+.btn.danger { background:color-mix(in srgb,var(--accent) 16%,var(--bg)); border-color:var(--accent); color:var(--accent); font-family:var(--sans); }
+.btn.danger:hover:not(:disabled) { background:color-mix(in srgb,var(--accent) 26%,var(--bg)); }
+.btn.secondary { border-color:var(--line-strong); background:var(--hover); color:var(--fg); font-family:var(--sans); }
+.replay-placeholder { padding:32px 16px; text-align:center; color:var(--muted); font:13px var(--sans); }
+
+.ghost .ends { gap:8px; }
+.ghost .ends .btn { padding:0 10px; }

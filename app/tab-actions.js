@@ -393,7 +393,7 @@ const sections = (...xs) => xs.filter(x => x.length).flatMap((x, i) => (i ? [{ t
  * The tab's menu (27.7). split: split.js's splitItems for this tab. Items only when they apply; every click re-checks that
  * the tab (and a picked group) still exists. Labels are plain text.
  */
-function menuItems(m, id, P, { split = [] } = {}) {
+function menuItems(m, id, P, { split = [], W } = {}) {
   const i = info(m, id);
   if (!i) return [];
   const { s, groups } = i, live = fn => () => { if (m.has(id)) fn(); };
@@ -403,6 +403,9 @@ function menuItems(m, id, P, { split = [] } = {}) {
   return sections(
     [
       { label: 'Reload', click: run('reload') },
+      ...(!P?.incognito && /^https?:\/\//i.test(s.url) && web(s) ? [{ label: 'Add to sidebar…', click: live(() => {
+        if (W?.tabs === m) require('./sidebar').edit(W, { tabId: id, url: info(m, id)?.s.url });
+      }) }] : []),
       { label: 'Duplicate', enabled: !s.internal, click: run('duplicate') },
       s.pinned ? { label: 'Unpin tab', click: run('unpin') } : { label: 'Pin tab', click: run('pin') },
       ...(web(s) ? [s.muted ? { label: 'Unmute tab', click: run('unmute') } : { label: 'Mute tab', click: run('mute') }] : [])
@@ -688,16 +691,16 @@ if (require.main === module) {
     const SPLIT = [{ label: 'Split with…', submenu: [] }];
     M = fake([{ id: 1, pinned: true }, { id: 2 }, { id: 3, group: 7 }, { id: 4, url: 'dot://home' }, { id: 5, url: 'dot://settings', internal: 'settings' }], [{ id: 7, name: '<b>Research</b> & more, a long name over forty' }]);
     let t = menuItems(M, 2, P, { split: SPLIT });
-    assert.deepEqual(labels(t), ['Reload', 'Duplicate', 'Pin tab', 'Mute tab', '-', 'Add to new group', 'Add to group', '-', 'Split with…', '-',
+    assert.deepEqual(labels(t), ['Reload', 'Add to sidebar…', 'Duplicate', 'Pin tab', 'Mute tab', '-', 'Add to new group', 'Add to group', '-', 'Split with…', '-',
       'Move left', 'Move right', 'Move to new window', '-', 'Close tab', 'Close other tabs', 'Close tabs to the right']);
-    assert.deepEqual(t[6].submenu.map(i => i.label), ['<b>Research</b> & more, a long name ove…'], 'plain text, cut to 40');
-    assert.equal(t[6].submenu[0].label.length, 40);
-    assert.deepEqual([t[10].enabled, t[11].enabled, t[12].enabled, t[15].enabled, t[16].enabled], [true, true, true, true, true]);
+    assert.deepEqual(t.find(i => i.label === 'Add to group').submenu.map(i => i.label), ['<b>Research</b> & more, a long name ove…'], 'plain text, cut to 40');
+    assert.equal(t.find(i => i.label === 'Add to group').submenu[0].label.length, 40);
+    assert.deepEqual(['Move left','Move right','Move to new window','Close other tabs','Close tabs to the right'].map(label => t.find(i => i.label === label).enabled), [true, true, true, true, true]);
     t = menuItems(M, 1, P, { split: SPLIT });
-    assert.deepEqual(labels(t), ['Reload', 'Duplicate', 'Unpin tab', 'Mute tab', '-', 'Split with…', '-', 'Move left', 'Move right', 'Move to new window', '-', 'Close tab', 'Close other tabs', 'Close tabs to the right'], 'no groups for a pinned tab');
-    assert.equal(t[7].enabled, false, 'Move left from canMove');
+    assert.deepEqual(labels(t), ['Reload', 'Add to sidebar…', 'Duplicate', 'Unpin tab', 'Mute tab', '-', 'Split with…', '-', 'Move left', 'Move right', 'Move to new window', '-', 'Close tab', 'Close other tabs', 'Close tabs to the right'], 'no groups for a pinned tab');
+    assert.equal(t.find(i => i.label === 'Move left').enabled, false, 'Move left from canMove');
     t = menuItems(M, 3, P, { split: SPLIT });
-    assert.deepEqual(labels(t).slice(4, 7), ['-', 'Add to new group', 'Remove from group'], 'its own group is not offered');
+    assert.deepEqual(labels(t).slice(5, 8), ['-', 'Add to new group', 'Remove from group'], 'its own group is not offered');
     assert.equal(t.find(i => i.label === 'Close tabs to the right').enabled, true);
     t = menuItems(M, 4, P, { split: SPLIT });
     assert.ok(!labels(t).includes('Mute tab') && !labels(t).includes('Unmute tab'), 'the start page has no mute');

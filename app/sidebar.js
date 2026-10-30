@@ -158,6 +158,15 @@ function action(W, op) {
   const p = config(W.profile).panels.find(p => p.id === W.panelId), wc = W.panels?.get(W.panelId)?.webContents;
   if (op === 'pin') { W.panelPinned = !W.panelPinned; sync(W); return true; }
   if (!p || !wc || wc.isDestroyed()) return false;
+  if (op === 'menu') {
+    const run = op => () => { if (W.panelId === p.id) action(W, op); };
+    require('electron').Menu.buildFromTemplate([
+      { label: 'Zoom out', click: run('out') },
+      { label: Math.round(p.zoom * 100) + '% · Reset zoom', click: run('reset') },
+      { label: 'Zoom in', click: run('in') }, { type: 'separator' },
+      { label: 'Reload panel', click: run('reload') }
+    ]).popup({ window: W.win }); return true;
+  }
   if (op === 'reload') { wc.reload(); return true; }
   if (!['in', 'out', 'reset'].includes(op)) return false;
   const zoom = require('./nav-extras').step(p.zoom, op);
@@ -173,7 +182,7 @@ function input(W, wc, event, key) {
 }
 function dispose(W) {
   for (const v of [W.sidebarView, W.panelBar, W.panelDivider, W.panelFrame, W.performanceView, ...W.panels?.values() || []]) if (v && !v.webContents.isDestroyed()) v.webContents.close();
-  W.panels?.clear();
+  W.panels?.clear(); delete W.panelEdit;
 }
 function forget(P) {
   const partitions = config(P).panels.map(p => 'Partitions/' + partition(P, p.id).slice(8)), found = [];
@@ -186,8 +195,50 @@ function forget(P) {
   }
   return { partitions, sessions: found };
 }
+// Drafts are window-owned; a web page cannot choose a panel URL or captured favicon.
+function edit(W, { tabId, url, id } = {}) {
+  if (!W || W.profile.incognito) return { ok: false, error: 'incognito' };
+  let panel, source;
+  if (id) panel = config(W.profile).panels.find(p => p.id === id);
+  else {
+    const t = Object.values(W.tabs.listAll().spaces).flatMap(s => s.tabs).find(t => t.id === tabId);
+    if (!t || t.url !== url || t.internal || t.isHome || !/^https?:\/\//i.test(t.url)) return { ok: false, error: 'bad-input' };
+    try { const u = new URL(t.url); if (u.username || u.password) return { ok: false, error: 'bad-input' }; } catch { return { ok: false, error: 'bad-input' }; }
+    panel = { id: require('node:crypto').randomUUID().replaceAll('-', ''), name: (t.title || new URL(t.url).hostname).slice(0, 40), url: t.url };
+    const icon = { kind: 'favicon', value: t.favicon };
+    if (require('./pages/panel-presets').validIcon(icon)) panel.icon = icon, panel.favicon = icon.value;
+    source = { tabId, url };
+  }
+  if (!panel) return { ok: false, error: 'bad-input' };
+  W.panelEdit = { panel, source };
+  W.shellView.webContents.send('sidebar:edit', { panel, favicon: panel.favicon || (panel.icon?.kind === 'favicon' ? panel.icon.value : ''), editing: !!id });
+  return { ok: true };
+}
+function saveEdit(W, { name, icon, color } = {}) {
+  const draft = W.panelEdit;
+  if (W.profile.incognito || !draft) return { ok: false, error: 'bad-input' };
+  const old = config(W.profile), exists = old.panels.some(p => p.id === draft.panel.id);
+  if (draft.source) {
+    const t = Object.values(W.tabs.listAll().spaces).flatMap(s => s.tabs).find(t => t.id === draft.source.tabId);
+    if (!t || t.url !== draft.source.url) return { ok: false, error: 'bad-input', message: 'The tab changed. Add it again from its menu.' };
+    if (require('./takeover').list(W.profile).some(t => (t.tabs || []).includes(draft.source.tabId))) return { ok: false, error: 'busy', message: 'End the task using this tab first.' };
+  } else if (!exists) return { ok: false, error: 'bad-input' };
+  const panel = { ...draft.panel, name, icon, color };
+  // Omitting a colour restores the original glyph/favicon/emoji colours.
+  if (color === undefined) delete panel.color;
+  const result = settings.of(W.profile).set('sidebar', { ...old, enabled: true, panels: exists ? old.panels.map(p => p.id === panel.id ? { ...p, name, icon, ...(color ? { color } : { color: undefined }) } : p) : [...old.panels, panel] });
+  if (!result.ok) return result;
+  delete W.panelEdit;
+  if (draft.source) W.tabs.close(draft.source.tabId);
+  if (W.panelId === panel.id) close(W);
+  open(W, panel.id); ctx.layoutWindow(W);
+  return { ok: true };
+}
 function register(c) {
   ctx = c;
+  c.handle('sidebar:edit', (payload, { W }) => edit(W, payload));
+  c.handle('sidebar:save', (payload, { W }) => saveEdit(W, payload));
+  c.handle('sidebar:cancel-edit', (_p, { W }) => { delete W.panelEdit; return { ok: true }; });
   c.handle('sidebar:resize', ({ width, active }, { W, profile: P }) => {
     if (P.incognito || !state(W).enabled || !W.panelId || (active !== undefined && typeof active !== 'boolean') || (width !== undefined && (!Number.isFinite(width) || width < 0))) return { ok: false, error: 'bad-input' };
     if (active !== undefined) W.panelDragging = active;
@@ -212,8 +263,8 @@ function register(c) {
   }, ['shell', 'settings']);
   c.handle('sidebar:menu', ({ id }, { W, profile: P }) => {
     if (P.incognito || !config(P).panels.some(p => p.id === id)) return { ok: false, error: 'bad-input' };
-    require('electron').Menu.buildFromTemplate([{ label: 'Remove panel', click: () => settings.of(P).set('sidebar', { ...config(P), panels: config(P).panels.filter(p => p.id !== id) }) }]).popup({ window: W.win });
+    require('electron').Menu.buildFromTemplate([{ label: 'Edit panel…', click: () => edit(W, { id }) }, { label: 'Remove panel', click: () => settings.of(P).set('sidebar', { ...config(P), panels: config(P).panels.filter(p => p.id !== id) }) }]).popup({ window: W.win });
     return { ok: true };
   });
 }
-module.exports = { register, state, sync, open, layout, dispose, forget, partition, sessionFor, STRIP, HANDLE, clampWidth, raise, close, focused, action, input, PERFORMANCE, ownerPanel, readOwnerPanel };
+module.exports = { edit, saveEdit, register, state, sync, open, layout, dispose, forget, partition, sessionFor, STRIP, HANDLE, clampWidth, raise, close, focused, action, input, PERFORMANCE, ownerPanel, readOwnerPanel };

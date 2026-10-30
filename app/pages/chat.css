@@ -232,3 +232,5 @@ body.dock .row .lab-toggle { padding: 0 3px; }
 /* Compact glyphs use connected strokes; larger brand art keeps its LED dots. */
 .glyph-dots { display:var(--glyph-dots, none); }
 .glyph-stroke { display:var(--glyph-stroke, inline); fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+
+.lab-toggle small { display:block; color:var(--muted); font:11px/1.4 var(--sans); }

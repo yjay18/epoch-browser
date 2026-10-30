@@ -13,13 +13,9 @@
 <link rel="stylesheet" href="routines.css">
 </head>
 <body>
+<aside id="settingsNavigation"><h1><span class="mark" aria-hidden="true"></span>Settings</h1><form id="settingsSearchForm" role="search"><input id="settingsSearch" class="field" type="search" placeholder="Search settings" aria-label="Search settings"></form><nav id="settingsSections" aria-label="Settings sections"></nav><p id="settingsNoResults" role="status" hidden>No matching settings</p></aside>
 <main id="settings">
-  <header class="top">
-    <h1><span class="mark" aria-hidden="true"></span>Settings</h1>
-    <p class="addr"><span id="who" class="who" hidden><span class="pdot" aria-hidden="true"></span><span id="whoName"></span></span>dot://settings</p>
-  </header>
-  <form id="settingsSearchForm" role="search"><input id="settingsSearch" class="field" type="search" placeholder="Search settings" aria-label="Search settings" list="settingsSections"><datalist id="settingsSections"></datalist><button class="btn" type="submit">Find</button></form>
-
+  <span id="who" class="who" hidden><span class="pdot" aria-hidden="true"></span><span id="whoName"></span></span>
   <section id="s-profiles" aria-labelledby="h-profiles">
     <h2 id="h-profiles"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-profiles-body"><span class="n">01</span>Profiles<span class="section-status sub"></span></button></h2><div id="s-profiles-body" class="section-body">
     <div class="body">

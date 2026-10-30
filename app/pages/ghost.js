@@ -35,7 +35,7 @@ function statusLine(g, t, state) {
   if (t?.why === 'verification' || g.needsYou) return 'Needs you · ' + (t?.reason || 'verification check');
   if (state === 'pausing') return 'Pausing · finishing the current step';
   if (state !== 'paused' && t && t.waiting) return t.waiting === 'steps' ? 'Paused at the step cap · answer in the bar' : 'Paused at the spending cap · answer in the bar';
-  if (state !== 'paused') return sentence(g.step || 'Starting');
+  if (state !== 'paused') return window.DotCopy.toolStatus(g.step || 'Starting');
   if (t && g.shownAs == null) return 'Paused · waiting for you'; // "later" on its request: the tab is not out yet
   return 'Paused · you’re driving';
 }
@@ -204,7 +204,8 @@ function replayPlayer(run) {
     const root = replayNode('article'); root.className = 'replay'; root.id = 'replay-' + run.id;
     const title = replayNode('h3'), body = replayNode('div'); body.className = 'replay-body';
     const left = replayNode('div'), screen = replayNode('div'); screen.className = 'replay-screen';
-    const img = replayNode('img'); img.alt = 'Replay frame'; screen.append(img);
+    const img = replayNode('img'); img.alt = 'Replay frame'; img.hidden = true;
+    const placeholder = replayNode('p', 'Waiting for the first replay frame…'); placeholder.className = 'replay-placeholder'; placeholder.setAttribute('role', 'status'); screen.append(img, placeholder);
     const controls = replayNode('div'); controls.className = 'replay-controls';
     const play = replayNode('button', 'Play'); play.type = 'button'; play.className = 'btn small'; play.setAttribute('aria-label', 'Play replay');
     const range = replayNode('input'); range.type = 'range'; range.min = '0'; range.step = '1'; range.setAttribute('aria-label', 'Replay timeline');
@@ -215,16 +216,28 @@ function replayPlayer(run) {
     const steps = replayNode('ol'); steps.className = 'replay-steps'; steps.setAttribute('aria-label', 'Replay steps');
     const track = replayNode('div'); track.className = 'replay-track'; track.append(range, markers); // markers share the range's width
     controls.append(play, track, speed, live); left.append(screen, controls); body.append(left, steps); root.append(title, body); $('replayList').append(root);
-    p = { root, title, img, play, range, speed, live, markers, steps, run, index: 0, following: run.live, playing: false, request: 0, shown: null };
+    p = { root, title, img, placeholder, play, range, speed, live, markers, steps, run, index: 0, following: run.live, playing: false, request: 0, shown: null };
     p.seek = async index => {
-      if (!p.run.frames.length) return;
+      if (!p.run.frames.length) { ++p.request; p.img.hidden = true; p.img.removeAttribute('src'); p.shown = null; p.placeholder.textContent = 'Waiting for the first replay frame…'; p.placeholder.hidden = false; return; }
       p.index = Math.max(0, Math.min(p.run.frames.length - 1, index)); p.range.value = String(p.index);
       const f = p.run.frames[p.index];
       for (const b of p.steps.querySelectorAll('button')) b.setAttribute('aria-current', String(Number(b.dataset.frame) <= p.index && !p.run.frames.slice(Number(b.dataset.frame) + 1, p.index + 1).some(x => x.step)));
       const key = p.run.id + ':' + f.n;
       if (p.shown === key) return;
       const request = ++p.request, result = await api.replayFrame(p.run.id, f.n);
-      if (request === p.request) { if (result?.image) { p.img.src = result.image; p.shown = key; } else { p.img.removeAttribute('src'); p.shown = null; } }
+      if (request !== p.request) return;
+      // Decode offscreen so initial, missing or corrupt frames never paint a broken image.
+      const frame = new Image();
+      try {
+        if (!result?.image?.startsWith('data:image/jpeg;base64,')) throw Error('missing frame');
+        frame.src = result.image; await frame.decode();
+        if (request !== p.request) return;
+        p.img.src = frame.src; p.img.hidden = false; p.placeholder.hidden = true; p.shown = key;
+      } catch {
+        if (request !== p.request) return;
+        p.img.hidden = true; p.img.removeAttribute('src'); p.shown = null;
+        p.placeholder.textContent = 'This replay frame is unavailable'; p.placeholder.hidden = false;
+      }
     };
     range.addEventListener('input', () => { p.following = false; p.playing = false; play.textContent = 'Play'; clearTimeout(p.timer); p.seek(Number(range.value)); });
     live.addEventListener('click', () => { p.following = true; p.playing = false; clearTimeout(p.timer); play.textContent = 'Play'; p.seek(p.run.frames.length - 1); });
@@ -245,9 +258,9 @@ function replayPlayer(run) {
   const shape = run.frames.length + ':' + (run.frames[0]?.n ?? '');
   if (p.shape !== shape) { p.shape = shape; p.steps.replaceChildren(); p.markers.replaceChildren(); }
   if (p.steps.childElementCount === 0 && p.markers.childElementCount === 0) run.frames.forEach((f, i) => { if (!f.step) return;
-    const li = replayNode('li'), b = replayNode('button', ((f.at - run.at) / 1000).toFixed(1) + 's · ' + f.step); b.type = 'button'; b.dataset.frame = String(i);
+    const li = replayNode('li'), b = replayNode('button', ((f.at - run.at) / 1000).toFixed(1) + 's · ' + window.DotCopy.toolStatus(f.step)); b.type = 'button'; b.dataset.frame = String(i);
     const jump = () => { p.following = false; p.seek(i); }; b.addEventListener('click', jump); li.append(b); p.steps.append(li);
-    const marker = replayNode('button'); marker.type = 'button'; marker.title = f.step; marker.setAttribute('aria-label', f.step); marker.style.left = (run.frames.length > 1 ? i / (run.frames.length - 1) * 100 : 0) + '%'; marker.addEventListener('click', jump); p.markers.append(marker);
+    const marker = replayNode('button'); marker.type = 'button'; marker.title = window.DotCopy.toolStatus(f.step); marker.setAttribute('aria-label', window.DotCopy.toolStatus(f.step)); marker.style.left = (run.frames.length > 1 ? i / (run.frames.length - 1) * 100 : 0) + '%'; marker.addEventListener('click', jump); p.markers.append(marker);
   });
   p.seek(p.following ? run.frames.length - 1 : Math.max(0, run.frames.findIndex(f => f.n === old)));
   return p;

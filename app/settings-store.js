@@ -152,9 +152,13 @@ const VALIDATE = {
       const id = text(p.id, 32, 'panel id'), name = text(p.name, 40, 'panel name'), u = parseUrl(text(p.url, 2048, 'panel URL'));
       if (!/^[a-z0-9]{1,32}$/.test(id) || ids.has(id) || !name || !['https:', 'http:'].includes(u.protocol) || u.username || u.password) bad('invalid panel');
       ids.add(id);
-      const preset = require('./pages/panel-presets').presetFor(u.href);
+      const symbols = require('./pages/panel-presets');
+      if (p.favicon !== undefined && !symbols.validIcon({ kind: 'favicon', value: p.favicon })) bad('invalid panel favicon');
+      if (p.icon !== undefined && !symbols.validIcon(p.icon)) bad('invalid panel icon');
+      if (p.color !== undefined && (typeof p.color !== 'string' || !/^#[a-fA-F0-9]{6}$/.test(p.color))) bad('invalid panel colour');
+      const preset = symbols.presetFor(u.href);
       const zoom = p.zoom === undefined ? (['whatsapp', 'messenger'].includes(preset) ? .8 : 1) : oneOf(p.zoom, require('./nav-extras').FACTORS, 'panel zoom');
-      return { id, name, url: u.href, width: int(p.width === undefined ? 760 : p.width, 360, 10000, 'panel width'), zoom };
+      return { id, name, url: u.href, ...(p.favicon ? { favicon: p.favicon } : {}), ...(p.icon ? { icon: { kind: p.icon.kind, value: p.icon.value } } : {}), ...(p.color ? { color: p.color.toLowerCase() } : {}), width: int(p.width === undefined ? 760 : p.width, 360, 10000, 'panel width'), zoom };
     });
     return { enabled: bool(v.enabled, 'enabled'), panels, width: Math.max(360, int(v.width, 280, 10000, 'panel width')) };
   },
@@ -277,7 +281,9 @@ function create(c = {}) {
       const r = validate(key, value, true, values[key]);
       if (!r.ok) return r;
       const next = { ...values, [key]: r.value };
-      if (file) writePrivate(file, JSON.stringify({ v: 1, ...next }, null, 1)); // disk first: memory never claims what was not saved
+      const json = JSON.stringify({ v: 1, ...next }, null, 1);
+      if (Buffer.byteLength(json, 'utf8') > MAX_FILE) return { ok: false, error: 'bad-input', message: 'Settings are full. Use a smaller panel icon or remove unused panels.' };
+      if (file) writePrivate(file, json); // disk first: memory never claims what was not saved
       values = next;
       inst._emit(key, r.value);
       return { ok: true, value: copy(r.value) };

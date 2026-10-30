@@ -612,11 +612,6 @@ body.overlay.pane-drop::before { display: none; }
 .quick-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 #performanceTabs { padding-left: 24px; color: var(--muted); font: 11px var(--mono); }
 #performanceTabs li { padding: 3px 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-#panelPicker { padding: 12px 0; margin: 8px 0; border-block: 1px solid var(--line); }
-#panelForm { display: grid; gap: 8px; padding-top: 8px; }
-#panelPresets .panel-preset { padding: 9px 2px; font-size: 10px; border: 1px solid var(--line); }
-#panelForm label { display: grid; gap: 5px; }
-#panelForm input { min-width: 0; }
 #quickMessage:empty, #siteMessage:empty { display: none; }
 #quickSettings input { accent-color: var(--accent); }
 #quickSettings .site-row { padding-inline: 0; }
@@ -640,8 +635,6 @@ body.overlay.pane-drop::before { display: none; }
 :root[data-surface="panelframe"] #panelFrame { display: block; width: calc(100vw - 18px); height: 100vh; box-sizing: border-box; border: 1px solid var(--line-strong); box-shadow: 5px 0 14px rgba(0,0,0,.28); }
 #panelToolbar button { flex: none; height: 28px; width: 28px; border: 0; border-radius: 4px; color: var(--soft); background: transparent; font: inherit; cursor: pointer; }
 #panelToolbar button:hover, #panelToolbar button[aria-pressed="true"] { color: var(--accent); background: var(--hover); }
-#panelZoomReset { min-width: 42px; }
-#panelZoom[hidden] { display: none; }
 :root[data-surface="performance"] #performance { display: block; height: 100vh; overflow-y: auto; box-sizing: border-box; padding: 24px; color: var(--fg); font: 12px var(--mono); }
 .performance-gauges { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
 #performance h2 { font: 12px var(--mono); color: var(--muted); font-weight: 500; }
@@ -701,3 +694,43 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 /* Compact glyphs use connected strokes; larger brand art keeps its LED dots. */
 .glyph-dots { display:var(--glyph-dots, none); }
 .glyph-stroke { display:var(--glyph-stroke, inline); fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+
+/* Wave 1: compact actions retain generous separation and an explicit pin state. */
+:root[data-surface="panelbar"] #panelToolbar { gap:10px; padding:0 10px; font:12px var(--sans); }
+#panelToolbar #panelPin { display:flex; align-items:center; justify-content:center; gap:6px; width:78px; }
+#panelPin[aria-pressed=true] { color:var(--accent); border:1px solid var(--accent); background:color-mix(in srgb,var(--accent) 15%,transparent); }
+#panelToolbar #panelMore { font-size:22px; }
+#quickSettings fieldset { border:0; border-top:1px solid var(--line); padding:12px 0 8px; margin:12px 0 0; }
+#quickSettings legend { padding:0 8px 0 0; font:500 11px var(--sans); color:var(--muted); }
+#quickSettings small, .lab-toggle small { display:block; color:var(--muted); font:11px/1.4 var(--sans); }
+:is(#quickSettings,#performance,#panelEditor) input[role=switch] { appearance:none; position:relative; flex:none; width:32px; height:18px; margin:0; border:1px solid color-mix(in srgb,var(--fg) 48%,transparent); border-radius:9px; background:color-mix(in srgb,var(--fg) 13%,var(--bg)); cursor:pointer; }
+:is(#quickSettings,#performance,#panelEditor) input[role=switch]::after { content:''; position:absolute; top:3px; left:3px; width:10px; height:10px; border-radius:50%; background:var(--fg); }
+:is(#quickSettings,#performance,#panelEditor) input[role=switch]:checked { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,var(--bg)); }
+:is(#quickSettings,#performance,#panelEditor) input[role=switch]:checked::after { left:17px; background:var(--accent); }
+:is(#quickSettings,#performance,#panelEditor) input[role=switch]:disabled { opacity:.35; cursor:default; }
+#performance, #performance h2, #performanceTabs { font-family:var(--sans); }
+#performance .limit-toggle { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; color:var(--fg); }
+#performance input[type=range]:disabled { opacity:.4; }
+#performanceTabs li { display:flex; gap:8px; align-items:center; padding:8px 0; white-space:normal; }
+#performanceTabs li span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#performance button, #panelEditor button { border:1px solid var(--line-strong); border-radius:6px; background:var(--hover); color:var(--fg); font:12px var(--sans); padding:6px 10px; cursor:pointer; }
+#performance button:disabled { opacity:.35; cursor:default; }
+#panelEditor { position:fixed; top:calc(var(--bar-h) + 16px); left:50%; transform:translateX(-50%); width:min(430px,calc(100vw - 32px)); max-height:calc(100vh - var(--bar-h) - 32px); overflow:auto; z-index:20; padding:20px; border:1px solid var(--line-strong); border-radius:12px; background:var(--menu); color:var(--fg); box-shadow:0 18px 48px #0006; font:13px var(--sans); }
+#panelEditorUrl { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-bottom:16px; }
+#panelEditorForm { display:grid; gap:16px; }
+#panelEditor label { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+#panelEditor input:not([role=switch]) { min-width:0; padding:6px; font:inherit; border:1px solid var(--line-strong); border-radius:6px; background:var(--bg); color:var(--fg); }
+#panelEditor fieldset { border:1px solid var(--line); border-radius:8px; padding:12px; }
+#panelIconPicker { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+#panelIconPicker button { width:40px; height:40px; padding:7px; }
+#panelIconPicker button[aria-pressed=true] { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,transparent); }
+#panelIconPicker svg, #panelIconPreview svg { width:100%; height:100%; fill:currentColor; }
+#panelIconPreview { width:40px; height:40px; margin:auto; display:grid; place-items:center; }
+#panelEditorSave { border-color:var(--accent); color:var(--accent); }
+#panelEditorMessage { margin:0; color:var(--accent); }
+#panelEditorMessage:empty { display:none; }
+#panelEditor :focus-visible { outline:1px solid var(--accent); outline-offset:3px; }
+.panel-emoji { font:24px/1 system-ui; }
+.panel-icon-mask { display:inline-block; width:22px; height:22px; mask-size:contain; mask-position:center; mask-repeat:no-repeat; }
+
+#performance > .limit-toggle { margin-top:20px; }

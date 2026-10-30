@@ -3,7 +3,7 @@
 const DotCommands = Object.freeze([
   { c: '/start', d: 'Start page settings', secret: true },
   { c: '/space delete', d: 'Delete a space', opt: 'space', secret: true, changes: true },
-  { c: '/teach', d: 'Record or stop a routine', secret: true },
+  { c: '/teach', d: 'Teach Dot · Record steps to make a reusable task', secret: true },
   { c: '/run', d: 'Run a routine', arg: 'routine', secret: true },
   { c: '/reader', d: 'Reader mode', secret: true },
   { c: '/translate', d: 'Translate this page', opt: 'language', secret: true },
@@ -149,7 +149,7 @@ const DotCommands = Object.freeze([
   },
   {
     c: '/lab',
-    d: 'Run a lab task',
+    d: 'Lab · Run code and work with files',
     arg: 'task'
   },
   {
@@ -214,7 +214,7 @@ const DotCommands = Object.freeze([
   { c: '/resume', d: 'Resume a past session' },
   {
     c: '/ghosts',
-    d: 'Open ghost tabs'
+    d: 'Ghost tabs · Background tabs where agents work for you'
   },
   {
     c: '/pause',

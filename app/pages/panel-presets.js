@@ -8,9 +8,46 @@
     instagram: ['.#####.', '#....##', '#..#..#', '#.#.#.#', '#..#..#', '#.....#', '.#####.'],
     messenger: ['..###..', '.#...#.', '#....##', '#.#.#.#', '##.#..#', '.#...#.', '#.###..']
   };
+  const glyphs = {
+    globe: ['..###..', '.#.#.#.', '#..#..#', '#######', '#..#..#', '.#.#.#.', '..###..'],
+    star: ['...#...', '...#...', '#######', '.#####.', '..###..', '.##.##.', '.#...#.'],
+    heart: ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...', '.......'],
+    mail: ['.......', '#######', '##...##', '#.#.#.#', '#..#..#', '#.....#', '#######'],
+    code: ['..#.#..', '.#...#.', '#.....#', '.#...#.', '..#.#..', '.......', '.......'],
+    home: ['...#...', '..###..', '.#...#.', '#.....#', '.#.#.#.', '.#.#.#.', '.#####.'],
+    music: ['...####', '...#..#', '...#..#', '...#.##', '.###.##', '.###...', '.##....']
+  };
+  Object.assign(masks, glyphs);
+  function validIcon(icon) {
+    if (!icon || typeof icon !== 'object' || Array.isArray(icon) || Object.keys(icon).some(k => !['kind', 'value'].includes(k)) || typeof icon.value !== 'string') return false;
+    if (icon.kind === 'glyph') return Object.hasOwn(glyphs, icon.value);
+    if (icon.kind === 'favicon') return icon.value.length <= 256 * 1024 && /^data:image\/(?:png|jpeg|webp);base64,[a-zA-Z0-9+/]+={0,2}$/.test(icon.value);
+    if (icon.kind === 'emoji') return icon.value.length <= 32 && [...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(icon.value)].length === 1 && /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(icon.value);
+    return false;
+  }
+  function paintIcon(container, panel) {
+    const icon = validIcon(panel.icon) ? panel.icon : null;
+    container.replaceChildren();
+    container.style.color = panel.color || '';
+    if (!icon || icon.kind === 'glyph') {
+      container.innerHTML = symbol(icon?.value || presetFor(panel.url), panel.color);
+    } else if (icon.kind === 'favicon' && !panel.color) {
+      const img = document.createElement('img'); img.src = icon.value; img.alt = ''; img.width = img.height = 22; container.append(img);
+    } else if (icon.kind === 'emoji' && !panel.color) {
+      const span = document.createElement('span'); span.className = 'panel-emoji'; span.textContent = icon.value; container.append(span);
+    } else {
+      const mark = document.createElement('span'); mark.className = 'panel-icon-mask';
+      let image = icon.value;
+      if (icon.kind === 'emoji') {
+        const canvas = document.createElement('canvas'); canvas.width = canvas.height = 64;
+        const ctx = canvas.getContext('2d'); ctx.font = '48px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(icon.value, 32, 34); image = canvas.toDataURL('image/png');
+      }
+      mark.style.maskImage = `url("${image}")`; mark.style.backgroundColor = panel.color; container.append(mark);
+    }
+  }
   const mix = (a, b, t) => '#' + [0, 2, 4].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('');
   const ink = (id, x, y) => id === 'instagram' ? (y > 6 ? mix('e1306c', 'ffb347', (y - 6) / 7) : mix('833ab4', 'e1306c', y / 7))
-    : id === 'messenger' ? mix('0084ff', 'a033ff', (x + y) / 26) : { whatsapp: '#25D366', linkedin: '#0A66C2', x: 'fg' }[id];
+    : id === 'messenger' ? mix('0084ff', 'a033ff', (x + y) / 26) : { whatsapp: '#25D366', linkedin: '#0A66C2', x: 'fg' }[id] || 'fg';
   const dots = id => masks[id].flatMap((row, y) => [...row].flatMap((c, x) => c === '#' ? [[x * 2 + 1, y * 2 + 1, ink(id, x * 2 + 1, y * 2 + 1)]] : []));
   const presets = [
     { id: 'whatsapp', name: 'WhatsApp', url: 'https://web.whatsapp.com/' },
@@ -21,10 +58,10 @@
   ];
   let replacements = {};
   const setSymbols = symbols => { replacements = symbols || {}; };
-  function symbol(id) {
+  function symbol(id, tint) {
     const data = replacements[id] || (masks[id] ? dots(id) : null);
     return data ? '<svg viewBox="0 0 14 14" aria-hidden="true">' + data.map(([x, y, color]) =>
-      `<circle cx="${x}" cy="${y}" r=".8" fill="${color.startsWith('#') ? color : 'var(--' + color + ')'}"/>`).join('') + '</svg>' : '<svg viewBox="0 0 14 14" aria-hidden="true"><use href="#g-panel"/></svg>';
+      `<circle cx="${x}" cy="${y}" r=".8" fill="${tint || (color.startsWith('#') ? color : 'var(--' + color + ')')}"/>`).join('') + '</svg>' : '<svg viewBox="0 0 14 14" aria-hidden="true"><use href="#g-panel"/></svg>';
   }
   const host = raw => { try { return new URL(raw).hostname.replace(/^www\./, ''); } catch { return ''; } };
   const added = (panels, url) => panels.some(p => host(p.url) === host(url));
@@ -42,6 +79,7 @@
       return button;
     }));
   }
-  const api = { presets, added, render, dots, symbol, setSymbols, presetFor: url => presets.find(p => host(p.url) === host(url))?.id };
+  const presetFor = url => presets.find(p => host(p.url) === host(url))?.id;
+  const api = { glyphs, validIcon, paintIcon, presets, added, render, dots, symbol, setSymbols, presetFor };
   if (typeof module === 'object') module.exports = api; else window.dotPanelPresets = api;
 })();
