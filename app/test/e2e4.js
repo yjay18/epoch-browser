@@ -234,7 +234,8 @@ module.exports = async function pass4(h) {
   check('and stop at the next card ends it as paused', r.error === 'paused' && !!await until(() => ghost.list().length === 0), r);
   await S(`dot.tabs.activate(${F})`);
   // a chat crossing the whole-browser cap pauses too (no "take over" for a chat)
-  await I(`dotInternal.usage.caps({ task: 0.25, month: 0, browser: ${usage.totals({ by: 'month' }).usd + 0.0000001} })`);
+  // caps are stored in whole cents: round down, so this month's spend already meets the browser cap whatever the next call costs
+  await I(`dotInternal.usage.caps({ task: 0.25, month: 0, browser: ${Math.max(0.01, Math.floor(usage.totals({ by: 'month' }).usd * 100) / 100)} })`);
   await S(`run('/chat')`); await until(() => mainExports.dockOpen());
   const chatRun = D(`dotChat.send('PONG', { provider: 'anthropic', model: 'claude-haiku-5-5' })`);
   c = await capCard();

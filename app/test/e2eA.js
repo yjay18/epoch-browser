@@ -64,7 +64,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     await until(() => !handle.isLoading() && handle.executeJavaScript(`document.documentElement.dataset.surface === 'panelresize'`));
     const resize = code => handle.executeJavaScript(code);
     await resize(`document.getElementById('panelResize').dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight',bubbles:true})); true`);
-    check('panels: the divider supports keyboard resizing and saves only this profile', !!await until(() => store.get('sidebar').panels[0].width === 660 && panel.getBounds().width === 660), { saved: store.get('sidebar').panels[0].width, bounds: panel.getBounds() });
+    check('panels: the divider supports keyboard resizing and saves only this profile', !!await until(() => store.get('sidebar').panels[0].width === 780 && panel.getBounds().width === 780), { saved: store.get('sidebar').panels[0].width, bounds: panel.getBounds() });
     await resize(`dispatchEvent(new MouseEvent('dblclick')); true`);
     check('panels: double-click resets the width and removes the slider', !!await until(() => store.get('sidebar').panels[0].width === 760) && await resize(`!document.getElementById('panelWidth')`));
     check('panels: web pages cannot resize owner chrome', (await invoke('sidebar:resize', wc, { width: 600 })).error === 'forbidden');

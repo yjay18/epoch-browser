@@ -11,7 +11,9 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}/`, ids = [];
   const exec = (view, code) => view.webContents.executeJavaScript(code);
+  let mouseSeen = 0; // diagnostic: mouse events the page's WebContents saw
   const pageClick = async wc => {
+    if (!wc.__probe) { wc.__probe = true; wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseDown') mouseSeen++; }); }
     const p = await wc.executeJavaScript(`(r => ({x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2)}))(document.getElementById('page').getBoundingClientRect())`);
     for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, ...p, button: 'left', clickCount: 1 });
   };
@@ -45,13 +47,21 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
     await until(() => wr.panelPinned);
     await pageClick(tabs.wcOf(id)); await sleep(150);
     check('58 a pinned overlay stays open on a page click', wr.panelId === 'overlayone' && view.getVisible() && await tabs.wcOf(id).executeJavaScript('clicks === 1'),
-      { panel: wr.panelId, visible: view.getVisible(), clicks: await tabs.wcOf(id).executeJavaScript('clicks') });
+      { panel: wr.panelId, visible: view.getVisible(), clicks: await tabs.wcOf(id).executeJavaScript('clicks'), active: tabs.activeId() === id, pageVisible: tabs.viewOf(id).getVisible(),
+        pageBounds: tabs.viewOf(id).getBounds(), at: await tabs.wcOf(id).executeJavaScript(`(r => [r.x, r.y, r.width, document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.id, innerWidth])(document.getElementById('page').getBoundingClientRect())`),
+        url: tabs.wcOf(id).getURL(), mouse: mouseSeen });
     tabs.wcOf(id).sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
     check('58 Esc closes even a pinned panel from the page', !!await until(() => !wr.panelId && !view.getVisible()));
     await S(`dot.sidebar.open('overlayone')`); wc.focus();
-    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
-    check('58 closing a focused panel returns typing to the page', !!await until(() => !wr.panelId && require('electron').webContents.getFocusedWebContents() === tabs.wcOf(id)),
-      { panel: wr.panelId, focused: require('electron').webContents.getFocusedWebContents()?.getURL(), page: tabs.wcOf(id).getURL() });
+    // A hidden test window is never the key window, so Electron reports no focused WebContents: stand in for the focus the
+    // owner's panel would have, and watch the page get it back.
+    const electronWc = require('electron').webContents, realFocused = electronWc.getFocusedWebContents, pageWc = tabs.wcOf(id), realFocus = pageWc.focus;
+    let pageFocused = 0;
+    electronWc.getFocusedWebContents = () => wc; pageWc.focus = function (...a) { pageFocused++; return realFocus.apply(this, a); };
+    try {
+      wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+      check('58 closing a focused panel returns typing to the page', !!await until(() => !wr.panelId && pageFocused > 0), { panel: wr.panelId, pageFocused });
+    } finally { electronWc.getFocusedWebContents = realFocused; pageWc.focus = realFocus; }
     await S(`dot.sidebar.open('overlaytwo')`); await S(`dot.sidebar.open('overlayone')`);
     check('58 widths are remembered independently', view.getBounds().width === 820 && store.get('sidebar').panels[1].width === 760 && !wr.panelPinned);
     await pageClick(tabs.wcOf(id));
