@@ -1048,7 +1048,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const tasksIn = () => D(`(S.tasks = ${JSON.stringify(takeover.list(profile))}, paintLive(), true)`);
     let V = null;
     try {
-      await stage('', 'Waiting for Anthropic');
+      await stage(''); // the app sets no task step for the wait: the reply's own note is the only one
       await D(`S.chatId = 'shot'; true`);
       dwc.send('chat:update', { kind: 'wait', chatId: 'shot', messageId: 'r6', text: 'Waiting for Anthropic…' });
       await until('first-answer wait with Stop', () => D(`document.querySelector('.msg.ai .wait')?.textContent === 'Waiting for Anthropic…' && !document.getElementById('stop').hidden`));
