@@ -40,12 +40,12 @@ function editWidget(w,moving=false){
    draw(value);wrap.append(button('Add '+label(key).replace(/s$/,''),()=>{const item=key==='items'?(w.type==='checklist'?{text:'',done:false}:{title:'',url:'',meta:''}):key==='rows'?w.data.columns.map(()=> ''):key==='values'?0:'';draw([...readers.map(r=>r()),item]);}));return()=>readers.map(r=>r());
   }
   if(value&&typeof value==='object'){const readers=Object.entries(value).map(([k,v])=>[k,field(wrap,name+' · '+label(k),v,k)]);return()=>Object.fromEntries(readers.map(([k,r])=>[k,r()]));}
-  const input=el(typeof value==='string'&&['text','value'].includes(key)?'textarea':'input');input.setAttribute('aria-label',name);if(typeof value==='boolean'){input.type='checkbox';input.checked=value;}else {input.type=typeof value==='number'?'number':'text';input.value=String(value);if(input.type==='number')input.step='any';}wrap.append(input);return()=>typeof value==='boolean'?input.checked:typeof value==='number'?Number(input.value):input.value;
+  const input=el(typeof value==='string'&&['text','value'].includes(key)?'textarea':'input');input.setAttribute('aria-label',name);if(typeof value==='boolean'){input.type='checkbox';input.checked=value;}else {if(input.tagName==='INPUT')input.type=typeof value==='number'?'number':'text';input.value=String(value);if(typeof value==='number')input.step='any';}wrap.append(input);return()=>typeof value==='boolean'?input.checked:typeof value==='number'?Number(input.value):input.value;
  }
  const readers={};
  if(moving){for(const [k,name]of [['x','Column (1–12)'],['y','Row (1–1001)'],['w','Width (2–12)']])readers[k]=field(fields,name,w.grid[k]+(['x','y'].includes(k)?1:0));}
  else {
-  readers.title=field(fields,'Title',w.title);const data=el('fieldset');data.append(el('legend','','Data'));fields.append(data);readers.data=field(data,'Content',w.data);
+  readers.title=field(fields,'Title',w.title);const data=el('fieldset');data.append(el('legend','','Data'));fields.append(data);const parts=Object.entries(w.data).map(([k,v])=>[k,field(data,label(k),v,k)]);readers.data=()=>Object.fromEntries(parts.map(([k,read])=>[k,read()]));
   const look=el('fieldset');look.append(el('legend','','Look'));fields.append(look);readers.style={};
   for(const [key,options]of [['font',K.FONTS],['size',K.SIZES],...['color','accent','background','border','radius'].map(k=>[k,null])]){
    const wrap=el('label','direct-field'),input=el(options?'select':'input');wrap.append(el('span','',label(key)),input);look.append(wrap);input.setAttribute('aria-label',label(key));

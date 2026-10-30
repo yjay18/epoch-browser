@@ -27,6 +27,8 @@
   }
   function paintIcon(container, panel) {
     const icon = validIcon(panel.icon) ? panel.icon : null;
+    // the colour reaches symbol()'s SVG markup, so only a plain hex passes (settings validate saved ones too)
+    panel = { ...panel, color: /^#[0-9a-f]{6}$/i.test(panel.color || '') ? panel.color : '' };
     container.replaceChildren();
     container.style.color = panel.color || '';
     if (!icon || icon.kind === 'glyph') {

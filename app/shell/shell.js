@@ -1245,7 +1245,8 @@ function renderMeter() {
   spendBtn.classList.toggle('warn', keyWarns.size > 0);   // a key expiring or refused: the row is in /usage
   if (spend) spendBtn.title = [`Spent today ${spendText(spend.today)} · this session ${spendText(spend.session)} · /usage`, ...keyWarns.values()].join('\n');
   if (spend) {
-    spendBtn.textContent = '$' + usdOf(spend.today).toFixed(2) + ' today';
+    const today = usdOf(spend.today);   // a fraction of a cent reads as under a cent, never "$0.00"
+    spendBtn.textContent = (today < 0.005 ? '<$0.01' : '$' + today.toFixed(2)) + ' today';
     spendBtn.setAttribute('aria-label', spendBtn.textContent + ' · usage details');
     spendBtn.setAttribute('aria-haspopup', 'dialog');
   }
@@ -2172,8 +2173,9 @@ function setLookLayout(l) {
   if (!l) return; const root = document.documentElement;
   if (!isRail && !isSplit && !new URLSearchParams(location.search).has('surface')) {
     const row = $('.row1'), field = $('.row2');
-    if (l.verticalTabs === true) row.insertBefore(field, $('#newtab'));
-    else row.after(field);
+    // move only on a real change: re-inserting the row blurs a focused #cmd on every layout:update
+    if (l.verticalTabs === true) { if (field.nextElementSibling !== $('#newtab')) row.insertBefore(field, $('#newtab')); }
+    else if (row.nextElementSibling !== field) row.after(field);
   }
   root.classList.toggle('bar-bottom', l.position === 'bottom'); root.classList.toggle('vertical-tabs', l.verticalTabs === true);
   if (typeof l.fullscreen === 'boolean') root.classList.toggle('win-fs', l.fullscreen);

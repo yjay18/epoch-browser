@@ -675,7 +675,7 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 :root.vertical-tabs:not(.rail) .row1 > .grow { display:none; }
 :root.vertical-tabs:not(.rail) .term { width:100%; }
 :root.vertical-tabs:not(.rail) .prof { margin-left:auto; }
-#suggest .sw { padding:2px 6px; border:1px solid var(--line); border-radius:4px; font:10px var(--sans); }
+#suggest .sw { width:auto; height:auto; padding:2px 6px; border:1px solid var(--line); border-radius:4px; font:10px var(--sans); } /* not the 18 px colour swatch (.sw) */
 .command-entry kbd { flex:none; margin-left:auto; }
 .restyle-strip { gap:4px; padding:3px 4px 3px 10px; border:1px solid var(--line-strong); border-radius:18px; color:var(--soft); }
 .restyle-strip .tk { border-radius:14px; }
@@ -685,11 +685,14 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 .site-header strong { font:500 14px var(--sans); }
 #shieldConnection { color:var(--muted); font:11px var(--sans); }
 #shieldMenu .site-action { width:calc(100% - 16px); margin:4px 8px; min-height:30px; border:1px solid var(--line-strong); border-radius:7px; background:var(--hover); }
-#shieldMenu #shieldSite::before { width:28px; height:16px; border-radius:10px; background:var(--line-strong); box-shadow:none; }
+/* the same switch as quick settings and Performance: tinted track, accent thumb when on */
+#shieldMenu #shieldSite::before { width:32px; height:18px; box-sizing:border-box; border-radius:9px; border:1px solid color-mix(in srgb,var(--fg) 48%,transparent); background:color-mix(in srgb,var(--fg) 13%,var(--bg)); box-shadow:none; }
 #shieldSite { position:relative; }
-#shieldSite::after { content:''; position:absolute; left:13px; top:50%; transform:translateY(-50%); width:10px; height:10px; border-radius:50%; background:var(--fg); }
-#shieldMenu #shieldSite[aria-checked="true"]::before { background:var(--accent); border-color:var(--accent); }
-#shieldSite[aria-checked="true"]::after { left:25px; background:var(--bg); }
+#shieldSite::after { content:''; position:absolute; left:14px; top:50%; transform:translateY(-50%); width:10px; height:10px; border-radius:50%; background:var(--fg); }
+#shieldMenu #shieldSite[aria-checked="true"]::before { background:color-mix(in srgb,var(--accent) 16%,var(--bg)); border-color:var(--accent); }
+#shieldSite[aria-checked="true"]::after { left:28px; background:var(--accent); }
+/* one typeface in the popover: the counts and dates were the only mono text left */
+#shieldMenu .sm-n, #shieldMenu .sm-when { font-family:var(--sans); }
 
 /* Compact glyphs use connected strokes; larger brand art keeps its LED dots. */
 .glyph-dots { display:var(--glyph-dots, none); }
@@ -726,7 +729,7 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 #panelIconPicker button[aria-pressed=true] { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,transparent); }
 #panelIconPicker svg, #panelIconPreview svg { width:100%; height:100%; fill:currentColor; }
 #panelIconPreview { width:40px; height:40px; margin:auto; display:grid; place-items:center; }
-#panelEditorSave { border-color:var(--accent); color:var(--accent); }
+#panelEditor #panelEditorSave { border-color:var(--accent); color:var(--accent); } /* beats the shared #panelEditor button rule */
 #panelEditorMessage { margin:0; color:var(--accent); }
 #panelEditorMessage:empty { display:none; }
 #panelEditor :focus-visible { outline:1px solid var(--accent); outline-offset:3px; }

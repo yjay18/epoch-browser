@@ -54,7 +54,7 @@ function create(c){const file=path.join(c.userData,'dashboards.json');let state=
       if(!Object.keys(patch).length)return s.list();
       const found=s.find(K.str(id,80));if(!found)K.bad('widget not found');
       const apply=w=>{const next=clone(w);if(patch.title!==undefined)next.title=K.str(patch.title,120);
-        if(patch.data!==undefined){if(!K.plain(patch.data)||Object.keys(patch.data).some(k=>!Object.hasOwn(K.data(next.type,next.data),k)))K.bad('invalid data field');next.data=K.data(next.type,{...next.data,...patch.data});if(next.recipe||next.computed)next.runtime={...next.runtime,hasValue:true};}
+        if(patch.data!==undefined){if(!K.plain(patch.data))K.bad('invalid data field');const data=K.data(next.type,{...next.data,...patch.data});if(Object.keys(patch.data).some(k=>!Object.hasOwn(data,k)))K.bad('invalid data field');next.data=data;if(next.recipe||next.computed)next.runtime={...next.runtime,hasValue:true};}
         if(Object.hasOwn(patch,'style'))next.style=K.style(patch.style,next.style);
         if(patch.grid){if(!K.plain(patch.grid)||Object.entries(patch.grid).some(([k,v])=>!['x','y','w','h'].includes(k)||!Number.isInteger(v)))K.bad('invalid position');next.grid=K.grid({...next.grid,...patch.grid});}
         return fullWidget(next,{legacy:!next.source});};

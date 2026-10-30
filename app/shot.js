@@ -12,7 +12,7 @@ const { nativeImage } = require('electron');
 
 const SIZES = [[1280, 800], [1440, 900]];
 const EXPECTED_PNGS = 166;
-const SETTLE_MS = 300; // one or two frames after the DOM says ready
+const SETTLE_MS = 600; // a few frames after the DOM says ready; 300 ms caught stale frames on a loaded machine
 const TITLE = 'Account settings';
 const FIXTURE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${TITLE}</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ff6a2b'/%3E%3Cpath d='M9 9h9a7 7 0 0 1 0 14H9z' fill='white'/%3E%3C/svg%3E">
 <style>body{font:16px/1.55 -apple-system,system-ui,sans-serif;color:#1d1d1f;max-width:560px;margin:72px auto;padding:0 24px}
@@ -140,6 +140,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   let scale = 1;
   const type = text => { for (const ch of text) swc.sendInputEvent({ type: 'char', keyCode: ch }); };
   const gone = sel => until(sel + ' to close', async () => !await visible(sel));
+  // Settings keeps its section in the #hash, so loading the same URL is a same-document jump, not a reload
+  const reloadPage = wc => new Promise(r => { wc.once('did-finish-load', r); wc.reload(); });
 
   /** Pass-3 scenes (14.10), first size only: omnibox, find, download card, permission card, space list, settings page. */
   async function pass3(p, wc) {
@@ -192,6 +194,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await shoot(p + '11-settings');
     await swv.executeJavaScript(`document.getElementById('settingsSearch').value='replay'; document.getElementById('settingsSearch').dispatchEvent(new Event('input')); scrollTo(0,0); true`);
     await until('matching settings controls', () => swv.executeJavaScript(`!document.getElementById('s-ghost').hidden && document.getElementById('replayRetention').checkVisibility()`));
+    await sleep(800); // let the filtered page paint before the capture, as 11-settings does
     await shoot(p + '11a-settings-search');
     tabs.close(set);
   }
@@ -204,7 +207,9 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     extra = [...new Set([...extra, ...[windowRecord.sidebarView, windowRecord.tabRail, windowRecord.panelFrame, ...windowRecord.panels?.values() || [], windowRecord.performanceView, windowRecord.panelBar, windowRecord.panelDivider].filter(v => v?.getVisible()), ...(tr ? [tr.view] : [])])];
     const tab = TB.viewOf(TB.activeId());
     if (!tab) throw new Error('no active tab');
-    let [si, ti, ...xi] = await Promise.all([SV.webContents.capturePage(), tab.webContents.capturePage(), ...extra.map(v => v.webContents.capturePage())]);
+    // a view shown a moment ago may have no frame yet (UnknownVizError), more often under load: retry as page-capture.js does
+    const cap = async v => { for (let i = 0; ; i++) { try { return await v.webContents.capturePage(); } catch (e) { if (i >= 10 || !/UnknownVizError/.test(e.message)) throw e; await sleep(200); } } };
+    let [si, ti, ...xi] = await Promise.all([cap(SV), cap(tab), ...extra.map(cap)]);
     if(fullPage){
       const wc=tab.webContents, metrics=await wc.debugger.sendCommand('Page.getLayoutMetrics');
       const size=metrics.cssContentSize, capture=await wc.debugger.sendCommand('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,fromSurface:true,clip:{x:0,y:0,width:Math.ceil(size.width),height:Math.ceil(size.height),scale:1}});
@@ -219,7 +224,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     if (Math.abs(t.w - want) > 2) t = pixels(ti.resize({ width: want, height: fullPage ? Math.round(t.h*want/t.w) : Math.round(tb.height * scale) }));
     const bg=require('./dashboards').backgrounds.get(PR.id);
     if(bg?.view.getVisible()&&TB.list().tabs.find(x=>x.id===TB.activeId())?.internal==='dashboard'){
-      const bp=pixels((await bg.view.webContents.capturePage()).resize({width:t.w,height:t.h}));
+      const bp=pixels((await cap(bg.view)).resize({width:t.w,height:t.h}));
       if(bp.w===t.w&&bp.h===t.h)for(let i=0;i<t.buf.length;i+=4){const k=255-t.buf[i+3];for(let c=0;c<4;c++)t.buf[i+c]=Math.min(255,t.buf[i+c]+Math.round(bp.buf[i+c]*k/255));}
     }
     const [cw, ch] = WIN.getContentSize(), W = Math.round(cw * scale), H = fullPage ? Math.max(Math.round(ch*scale),Math.round(tb.y*scale)+t.h) : Math.round(ch * scale);
@@ -402,6 +407,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await sleep(SETTLE_MS);
     await shoot(p + '20-profile-menu');
     press('Escape'); await gone('#profileMenu'); await overlay(false);
+    await S(`document.activeElement?.blur(); true`); // Esc rightly returns a keyboard ring to the button; later scenes start from the page
 
     // settings › profiles and › start page (the page scrolls to its #hash)
     for (const [name, hash] of [['21-settings-profiles', 'profiles'], ['22-settings-startpage', 'startpage']]) {
@@ -487,7 +493,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await sleep(SETTLE_MS);await shoot(p+'35-bottom-bar');await swc.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');await unfit(tabs.wcOf(tabs.activeId()));
       store.configure({layout:saved.layout,theme:'dot-light'});layout();tabs.activate(set);
       await until('light theme',()=>wc.executeJavaScript(`document.documentElement.dataset.dotTheme==='dot-light'`));
-      await wc.executeJavaScript(`openSettingsSection('looks'); true`);await sleep(SETTLE_MS);await shoot(p+'36-light-theme');
+      await wc.executeJavaScript(`openSettingsSection('looks'); true`);await until('the Looks section',()=>wc.executeJavaScript(`!document.getElementById('s-looks').hidden`));await sleep(800);await shoot(p+'36-light-theme');
       store.configure({theme:'dot-dark',transitions:{default:'dot-dissolve',random:[],pairs:{}}});store.set('dot-dissolve',{settings:{duration:3}});
       tabs.activate(tabs.homeTab({create:true}));await until('road background',()=>!tabs.wcOf(tabs.activeId()).isLoading());
       const tr=host.startTransition(profile,'home','work');await until('transition frame',()=>tr&&!tr.view.webContents.isLoading());await sleep(350);await shoot(p+'37-transition');host.endTransition(profile);
@@ -923,10 +929,10 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const value = { name: 'Morning orders', goal: 'Review new orders and report what needs attention', steps: ['Open the orders page', 'Filter orders by {{status}}', 'Read the table and summarize changes'], parameters: [{ name: 'status', default: 'New' }], sites: ['https://orders.example.com'], checks: ['A table is visible'], budgets: { steps: 40, minutes: 10, spend: 0.5, daily: 2 }, triggers: [{ kind: 'weekday', time: '09:00', zone: 'Europe/Lisbon' }, { kind: 'open' }] };
     try {
       routine = store.save(value); routine = store.save({ ...value, steps: [...value.steps, 'Check the order count'] }, routine.id, routine.version);
-      sid = tabs.openSettings(); await loaded(sid); let wc = tabs.wcOf(sid); await wc.loadURL(wc.getURL()); await loaded(sid);
+      sid = tabs.openSettings(); await loaded(sid); let wc = tabs.wcOf(sid); await reloadPage(wc); await loaded(sid);
       await until('routine list', () => wc.executeJavaScript(`document.querySelector('#routineList').textContent.includes('Morning orders')`));
       await fit(wc, tabs.viewOf(sid).getBounds()); await wc.executeJavaScript(`openSettingsSection('routines');true`); await sleep(SETTLE_MS); await shoot(p + '100-routines'); await unfit(wc);
-      teach.drafts.set(profile.id, { value, P: profile }); await wc.loadURL(wc.getURL()); await loaded(sid);
+      teach.drafts.set(profile.id, { value, P: profile }); await reloadPage(wc); await loaded(sid);
       await until('routine draft', () => wc.executeJavaScript(`!document.querySelector('#routineEditor').hidden`)); await fit(wc, tabs.viewOf(sid).getBounds());
       await wc.executeJavaScript(`document.getElementById('routineHeading').scrollIntoView();true`); await sleep(SETTLE_MS); await shoot(p + '101-routine-draft'); await unfit(wc); teach.discard(profile);
       tabs.activate(web); const page = tabs.wcOf(web); if (page.getURL() !== url) { await page.loadURL(url); await loaded(web, url); }
@@ -996,7 +1002,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await page.executeJavaScriptInIsolatedWorld(1009, [{ code: `for(const fn of __r4Shot.timers)fn(); window.requestAnimationFrame=__r4Shot.raf; window.setTimeout=__r4Shot.later; true` }]);
     await unfit(page); tabs.close(stage, { quiet: true });
     const sid = tabs.openSettings(); await loaded(sid); const sw = tabs.wcOf(sid);
-    await sw.loadURL(sw.getURL()); await loaded(sid); await fit(sw, tabs.viewOf(sid).getBounds());
+    await reloadPage(sw); await loaded(sid); await fit(sw, tabs.viewOf(sid).getBounds());
     await sw.executeJavaScript(`openSettingsSection('ai'); document.getElementById('translationForm').scrollIntoView({block:'center'}); true`);
     await sleep(SETTLE_MS); await shoot(p + 'r4-ai-defaults'); await unfit(sw);
     if (tabs.has(original)) tabs.activate(original); else tabs.activate(web);
@@ -1006,7 +1012,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const memory = require('./memories').of(profile); await memory.ready;
     const item = await memory.save('Home city: Lisbon');
     const settings = tabs.openSettings(); await loaded(settings);
-    const wc = tabs.wcOf(settings); await wc.loadURL(wc.getURL()); await loaded(settings); // an earlier scene's Settings tab predates the memory
+    const wc = tabs.wcOf(settings); await reloadPage(wc); await loaded(settings); // an earlier scene's Settings tab predates the memory
     await fit(wc, tabs.viewOf(settings).getBounds());
     await until('phase F settings', () => wc.executeJavaScript('!!document.getElementById("memoryItems")?.children.length'));
     for (const [section, name] of [['memory', '90-memory'], ['backup', '91-backup'], ['about', '92-updates']]) {
@@ -1427,6 +1433,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       for (const v of [wr.panelFrame, wr.panelBar, pv]) await fitView(v);
       await sleep(SETTLE_MS); await shoot(p + '93c-panel-header-controls');
       const iconTab = tabs.create({ url: url + 'icon-panel' }); made.push(iconTab); await loaded(iconTab, url + 'icon-panel');
+      await until('the icon tab favicon', () => tabs.list().tabs.find(t => t.id === iconTab)?.favicon); // the picker offers the captured favicon
       await S(`dot.sidebar.edit({tabId:${iconTab},url:${JSON.stringify(url + 'icon-panel')}})`);
       await until('panel icon picker', () => S(`!document.getElementById('panelEditor').hidden && document.querySelectorAll('#panelIconPicker button').length >= 8`));
       await S(`document.querySelector('#panelIconPicker [data-icon=star]').click(); document.getElementById('panelColorEnabled').click(); true`);
@@ -1621,14 +1628,15 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('a replay frame',async()=> (await replays.of(profile).list()).some(r=>r.owner==='Orders review'&&r.frames.length));
       await fit(gv.webContents,gv.getBounds());
       await gv.webContents.executeJavaScript('refreshReplays()');
-      await until('the replay player',()=>gv.webContents.executeJavaScript(`[...document.querySelectorAll('.replay-screen img')].some(img => !img.hidden && img.complete && img.naturalWidth > 0)`));
+      // wait for this run's own frame (another run's image used to pass), then let the scroll paint
+      await until('the replay player',()=>gv.webContents.executeJavaScript(`(img => !!img && !img.hidden && img.complete && img.naturalWidth > 0)([...players.values()].find(p=>p.run.owner==='Orders review')?.img)`));
       await gv.webContents.executeJavaScript(`([...players.values()].find(p=>p.run.owner==='Orders review')?.root).scrollIntoView();true`);
-      await shoot(p+'94-ghost-replay',[gv]);
+      await sleep(SETTLE_MS); await shoot(p+'94-ghost-replay',[gv]);
       const waiting = await replays.of(profile).start('Waiting for page');
       await gv.webContents.executeJavaScript('refreshReplays()');
       await until('empty replay placeholder', () => gv.webContents.executeJavaScript(`!![...players.values()].find(p=>p.run.owner==='Waiting for page' && p.img.hidden && !p.placeholder.hidden)`));
       await gv.webContents.executeJavaScript(`players.get(${JSON.stringify(waiting)}).root.scrollIntoView();true`);
-      await shoot(p+'94a-ghost-replay-waiting',[gv]); await replays.of(profile).end(waiting);
+      await sleep(SETTLE_MS); await shoot(p+'94a-ghost-replay-waiting',[gv]); await replays.of(profile).end(waiting);
       await unfit(gv.webContents);setGhosts(false);g.close();g=null;
       set=tabs.openSettings();const sw=tabs.wcOf(set);
       await until('replay retention setting',()=>!sw.isLoading()&&sw.executeJavaScript(`!!document.querySelector('#replayRetention')`));

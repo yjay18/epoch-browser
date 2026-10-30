@@ -135,3 +135,13 @@ th { font:11px var(--sans); color:var(--muted); font-weight:400; }
 .widget-card:is([data-type=clock],[data-type=time-until]) .widget-content { max-height:none; overflow:visible; }
 
 .widget-time-label { font:13px/1.6 var(--sans); letter-spacing:normal; }
+/* Hover-only controls float on pointer devices instead of reserving an empty band under every card (B8):
+   Refresh sits in the title row, Schedule beside the refreshed time, and its options open above it. */
+@media(hover:hover) {
+  .widget-card .widget-actions:not(:has(> :not(.widget-hover-action))) { position:absolute; top:12px; right:12px; z-index:1; }
+  .widget-card .widget-actions .widget-hover-action { background:var(--panel); }
+  .widget-card > .widget-editor { position:absolute; right:16px; bottom:16px; z-index:1; font:11px/1.6 var(--sans); color:var(--muted); }
+  .widget-card > .widget-editor summary { cursor:pointer; }
+  .widget-card > .widget-editor[open] .widget-controls { position:absolute; right:0; bottom:calc(100% + 6px); margin:0; width:max-content; max-width:260px; padding:10px; border:1px solid var(--line-strong); border-radius:var(--radius); background:var(--panel); box-shadow:0 8px 30px #0006; }
+  .widget-card:has(> .widget-editor) .widget-refresh { padding-right:120px; }
+}
