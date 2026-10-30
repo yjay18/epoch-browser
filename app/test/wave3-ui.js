@@ -1,0 +1,68 @@
+// Exercise production Import controls without Electron, real profiles or a browser dependency.
+'use strict';
+const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+module.exports = async () => {
+  class Element {
+    constructor(tag) { this.tagName = tag; this.children = []; this.dataset = {}; this.events = {}; this.hidden = false; this.checked = false; this.disabled = false; this.value = ''; this.className = ''; this.text = ''; this.classList = { toggle() {}, add() {}, remove() {} }; }
+    get textContent() { return this.text + this.children.map(n => n.textContent || '').join(''); }
+    set textContent(v) { this.text = String(v); this.children = []; }
+    append(...rows) { for (const n of rows) { this.children.push(n); n.parent = this; if (this.tagName === 'select' && !this.value) this.value = n.value; } }
+    replaceChildren(...rows) { this.children = []; this.append(...rows); }
+    remove() { this.parent.children = this.parent.children.filter(n => n !== this); }
+    setAttribute() {}
+    addEventListener(name, fn) { this.events[name] = fn; }
+    async click() { if (this.disabled) return; if (this.type === 'checkbox') { this.checked = !this.checked; await this.events.change?.(); } return (this.onclick || this.events.click)?.(); }
+    querySelectorAll(selector) {
+      const out = [], walk = n => { for (const c of n.children) { out.push(c); walk(c); } }; walk(this);
+      return out.filter(n => selector[0] === '#' ? n.id === selector.slice(1) : selector[0] === '.' ? n.className.split(' ').includes(selector.slice(1))
+        : selector === '[data-extension]:checked' ? !!n.dataset.extension && n.checked
+        : selector.startsWith('[data-category=') ? n.dataset.category === selector.split('"')[1]
+        : selector === 'input' ? n.tagName === 'input' : selector === 'button' ? n.tagName === 'button' : false);
+    }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+    focus() {}
+    scrollIntoView() {}
+  }
+  const root = new Element('main'), ids = new Map();
+  for (const [, id] of fs.readFileSync(path.join(__dirname, '../pages/import.html'), 'utf8').matchAll(/id="([^"]+)"/g)) { const n = new Element(id === 'intoProfile' ? 'select' : 'div'); n.id = id; ids.set(id, n); root.append(n); }
+  const $ = id => ids.get(id), events = {}, requests = [], applied = [], copied = [], trashed = [];
+  const categories = require('../importers/chromium').CATEGORIES, count = Object.fromEntries(categories.map(c => [c, 1]));
+  const report = { ok: true, backup: '/tmp/synthetic/import-backups/1', imported: count, updated: {}, skipped: {}, failed: {}, trashFileId: 7 };
+  const b = { id: 'brave', name: 'Brave', profiles: ['Default'], profileNames: { Default: 'Personal display name' } };
+  const api = { detect: async () => ({ ok: true, browsers: [b], profiles: [{ id: 'target', name: 'Dot profile', current: true }], files: [] }),
+    preview: async arg => { requests.push(arg); return { ok: true, source: { name: 'Brave', profile: arg.sourceProfile }, counts: count, samples: { cards: arg.includeCardLast4 ? [{ last4: '4242' }] : [], extensions: [{ id: 'a'.repeat(32), name: '<script>inert</script>', enabled: false }], searchEngines: [{ keyword: 'docs', template: 'https://docs.test/%s' }] } }; },
+    apply: async p => { applied.push(p); return report; }, copyReport: async r => { copied.push(r); return { ok: true }; }, trashCsv: async id => { trashed.push(id); return { ok: true }; }, safariAccess: async () => ({ ok: true }) };
+  const window = {}, context = vm.createContext({ window, document: { createElement: tag => new Element(tag) } });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages/import.js'), 'utf8'), context);
+  const view = window.DotImportMount(root, api, (name, fn) => { events[name] = fn; }); await view.refresh();
+  await $('browsers').querySelector('button').click();
+  assert.equal(requests[0].sourceProfile, 'Default', 'single profile uses its folder, never its display name');
+  const cats = $('pCats').children, cat = name => cats.find(n => n.dataset.category === name);
+  assert.equal(cats.length, 8); assert.equal(cat('cookies').querySelector('input').checked, false); assert.equal(cat('cards').querySelector('input').checked, false);
+  assert.equal(cat('addresses').querySelector('input').checked, true);
+  assert.ok(cat('cookies').textContent.includes('Keeps you signed in. Some sites may still ask you to sign in again.'));
+  assert.ok(cat('extensions').textContent.includes('<script>inert</script>'), 'extension strings are text');
+  await cat('cards').querySelector('input').click(); assert.equal(requests.at(-1).includeCardLast4, true); assert.ok(cat('cards').textContent.includes('4242'));
+  await cat('cookies').querySelector('input').click(); await cat('extensions').querySelector('input').click();
+  cat('extensions').querySelectorAll('input')[1].checked = true;
+  await $('pGo').click(); assert.equal(applied[0].want.cookies, true); assert.equal(applied[0].want.cards, true); assert.equal(applied[0].target, 'target'); assert.equal(applied[0].extensionIds[0], 'a'.repeat(32));
+  assert.equal($('s-summary').hidden, false); assert.ok($('backupPath').textContent.includes('import-backups')); assert.ok($('reportRows').textContent.includes('Updated'));
+  await $('copyReport').click(); assert.equal(copied.length, 1); await $('trashCsv').click(); assert.deepEqual(trashed, [7]);
+  events['import:progress']({ category: 'cookies', done: 500, total: 11000 }); assert.ok($('stBrowser').textContent.includes('500 / 11,000'));
+  // The shell controller must not detect browser metadata before the owner opens Import.
+  const controllerEvents = {}, body = new Element('body'), head = new Element('head'); let current = { internal: '' }, mounts = 0, refreshes = 0;
+  Element.prototype.attachShadow = function () { const n = new Element('shadow'); this.shadow = n; return n; };
+  const controllerWindow = { DotImportMount: shadow => {
+    mounts++; const template = fs.readFileSync(path.join(__dirname, '../pages/import.html'), 'utf8');
+    assert.equal(shadow.children[1].innerHTML, template.slice(template.indexOf('<main id="import">'), template.indexOf('</main>') + 7), 'shell template matches Import markup');
+    return { refresh: () => { refreshes++; } };
+  } };
+  const controller = vm.createContext({ window: controllerWindow, document: { body, head, createElement: t => new Element(t) }, el: t => new Element(t),
+    location: { search: '' }, URLSearchParams, isRail: false, isSplit: false, active: () => current, syncOverlay() {}, dot: { import: api, on: (ch, fn) => { controllerEvents[ch] = fn; } } });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../shell/import-view.js'), 'utf8'), controller);
+  assert.equal(mounts, 0); assert.equal(refreshes, 0);
+  current = { internal: 'import' }; controllerEvents['tabs:update'](); assert.equal(mounts, 1); assert.equal(refreshes, 1);
+  controllerEvents['tabs:update'](); assert.equal(refreshes, 1);
+  current = { internal: 'tasks' }; controllerEvents['tab:active'](); assert.equal(body.children[0].hidden, true);
+  current = { internal: 'import' }; controllerEvents['tab:active'](); assert.equal(mounts, 1); assert.equal(refreshes, 2);
+};

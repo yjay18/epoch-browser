@@ -20,13 +20,6 @@ if (page) {
 
   const api = page === 'import' ? {
     // dot://import (IMPORT builder's page): detect browsers, preview, apply ticked items, dropped files.
-    import: {
-      detect: () => call('import:detect', {}),
-      preview: opts => call('import:preview', plain(opts)),
-      // opts.profile stays the other browser's profile folder (pass 4); opts.target is the Dot profile to import into (17.9)
-      apply: opts => call('import:apply', plain(opts)),
-      files: files => call('import:files', { paths: Array.from(files || []).map(pathOf).filter(Boolean) })
-    },
     profiles: { list: profilesList }
   } : {
     platform: process.platform,

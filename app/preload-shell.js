@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 // main -> shell events the shell may subscribe to; anything else is refused.
 const EVENTS = ['navigation:update', 'tabs:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:focus',
-  'find:result', 'prompt:ask', 'prompt:settled', 'downloads:update',
+  'import:update', 'import:progress', 'find:result', 'prompt:ask', 'prompt:settled', 'downloads:update',
   // pass 4 (ARCHITECTURE.md 16): ghost tabs, chat spend, key expiry/rejection, spend counters, bookmarks bar
   'routines:update', 'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update',
   // pass 4.5 (ARCHITECTURE.md 17.12): takeover state, the profile list, command sources, the start-page panel
@@ -170,6 +170,8 @@ contextBridge.exposeInMainWorld('dot', {
   import: {
     open: () => call('import:open', {}),
     detect: () => call('import:detect', {}),
+    preview: opts => call('import:preview', opts), apply: opts => call('import:apply', opts),
+    copyReport: counts => call('import:copy-report', counts), trashCsv: fileId => call('import:trash-csv', { fileId }), safariAccess: () => call('import:safari-access', {}),
     // Dropped files: the preload turns File objects into paths (webUtils); main reads only the paths.
     files: files => call('import:files', { paths: (Array.isArray(files) ? files : []).map(pathOf).filter(Boolean) })
   },

@@ -137,6 +137,25 @@ function create(c = {}) {
       return publicCard(row);
     });
   }
+  // Import writes one encrypted batch; exact content duplicates do not replace owner edits.
+  function importMany(kind, rows) {
+    return serial(async () => {
+      if (!['addresses', 'cards'].includes(kind)) throw fail('bad-input', 'unknown wallet category');
+      const clean = kind === 'cards' ? cleanCard : cleanAddress, next = data[kind].slice();
+      const content = row => JSON.stringify(clean(row));
+      const seen = new Set(next.map(content)); let saved = 0, skipped = 0;
+      for (let i = 0; i < rows.length; i++) {
+        try {
+          const row = clean(rows[i]), key = JSON.stringify(row);
+          if (seen.has(key) || next.length >= MAX) skipped++;
+          else { next.push({ id: id(), ...row, at: Date.now() }); seen.add(key); saved++; }
+        } catch { skipped++; }
+        if (i % 100 === 0) await new Promise(resolve => setImmediate(resolve));
+      }
+      if (saved) await write({ ...data, [kind]: next });
+      return { saved, skipped };
+    });
+  }
   /** Delete an address or card by id. -> true if it was there. */
   function remove(rid) {
     return serial(async () => {
@@ -156,7 +175,7 @@ function create(c = {}) {
     address: rid => { const x = data.addresses.find(a => a.id === rid); return x ? publicAddress(x) : null; },
     hasAddress: a => { try { const x = cleanAddress(a); return data.addresses.some(y => sameAddress(y, x)); } catch { return false; } },
     hasCard: n => data.cards.some(k => k.number === digits(n)),
-    saveAddress, saveCard, remove, cardSecret,
+    saveAddress, saveCard, importMany, remove, cardSecret,
     status: () => state,
     reload: () => { ready = new Promise(resolve => { settle = resolve; }); queue = ready; return load().then(() => ready); },
     dispose() {}

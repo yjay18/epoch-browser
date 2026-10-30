@@ -24,7 +24,7 @@ const INTERNAL = {
   resume: { label: 'dot://resume', url: pathToFileURL(P.RESUME_FILE).href, file: P.RESUME_FILE, preload: P.PRELOAD_RESUME, title: 'Resume' },
   settings: { label: SETTINGS_LABEL, url: SETTINGS_URL, file: P.SETTINGS_FILE, preload: P.PRELOAD_INTERNAL, title: 'Settings' },
   chat: { label: 'dot://chat', url: pathToFileURL(P.CHAT_FILE).href, file: P.CHAT_FILE, preload: P.PRELOAD_CHAT, title: 'Chat' },
-  import: { label: 'dot://import', url: pathToFileURL(P.IMPORT_FILE).href, file: P.IMPORT_FILE, preload: P.PRELOAD_INTERNAL, title: 'Import' },
+  import: { label: 'dot://import', url: pathToFileURL(P.IMPORT_FILE).href, file: P.IMPORT_FILE, title: 'Import' },
   ghosts: { label: 'dot://ghosts', url: pathToFileURL(P.GHOSTS_FILE).href, file: P.GHOSTS_FILE, preload: P.PRELOAD_GHOST, title: 'Ghost tabs' }
 };
 const CHAT_URL = INTERNAL.chat.url, CHAT_LABEL = INTERNAL.chat.label;

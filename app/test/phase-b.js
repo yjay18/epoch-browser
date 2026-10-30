@@ -59,6 +59,9 @@ function fixture() {
     BM.addMany([{ url: b.url, folder: 'Imported' }], 'home');
     assert.equal(BM.list('home')[0].folder, 'Design'); assert.equal(BM.list('home')[0].id, b.id); assert.equal(BM.list('work').length, 0);
     assert.equal(bookmarks.create({ userData: path.join(dir, 'a') }).list('home')[0].folder, 'Design');
+    assert.equal(BM.list('home').length, 2, 'imports preserve a URL in another folder');
+    BM.remove(b.id, 'home'); assert.equal(BM.list('home').length, 1);
+    assert.equal(BM.list('home')[0].folder, 'Imported');
     BM.remove(b.url, 'home'); assert.equal(BM.list('home').length, 0);
     // Article scoring/sanitization copies inert data: probing must not create live images.
     const node = (tag, children = [], extra = {}) => ({ nodeType: 1, tagName: tag, childNodes: children, getClientRects: () => [1],

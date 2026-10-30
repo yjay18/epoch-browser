@@ -126,29 +126,32 @@ function create(c = {}) {
   }
 
   // Insert or update by site + username (or by id when given). One encrypted write for the whole batch.
-  // keep: an existing site + username is left as it is and counted (import never overwrites a login Dot already has).
-  function upsert(items, { keep = false } = {}) {
+  // keep is the legacy batch-save contract; importing uses exact origin + username and compares passwords.
+  function upsert(items, { keep = false, importing = false } = {}) {
     return serial(async () => {
       await unlocked();
       const next = logins.slice();
       const out = [];
-      let skipped = 0, existing = 0;
+      let skipped = 0, existing = 0, updated = 0;
+      const byLogin = new Map(next.map((x, i) => [x.origin + "\0" + x.username, i]));
       for (const item of items) {
         let l;
-        try { l = clean(item); } catch (e) { if (items.length === 1) throw e; skipped++; continue; }
-        const i = item.id != null ? next.findIndex(x => x.id === item.id) : next.findIndex(x => x.site === l.site && x.username === l.username);
-        if (keep && i >= 0) { existing++; continue; }
+        try { l = clean(item); } catch (e) { if (items.length === 1 && !importing) throw e; skipped++; continue; }
+        const i = item.id != null ? next.findIndex(x => x.id === item.id) : importing ? (byLogin.get(l.origin + "\0" + l.username) ?? -1) : next.findIndex(x => x.site === l.site && x.username === l.username);
+        if ((keep || importing && next[i]?.password === l.password) && i >= 0) { existing++; continue; }
         if (item.id != null && i < 0) throw fail('not-found', 'that login is gone');
+        if (importing && i < 0 && next.length >= MAX_LOGINS) { skipped++; continue; }
         if (i < 0 && next.length >= MAX_LOGINS) throw fail('refused', `the vault holds at most ${MAX_LOGINS} logins`);
         const row = { ...(i >= 0 && next[i].site === l.site && next[i].totp ? { totp: next[i].totp } : {}), id: i < 0 ? crypto.randomBytes(8).toString('hex') : next[i].id, ...l, at: Date.now() };
-        if (i < 0) next.push(row); else next[i] = row;
+        if (i < 0) { byLogin.set(l.origin + "\0" + l.username, next.length); next.push(row); } else { next[i] = row; updated++; }
+        if (importing && out.length % 250 === 0) await new Promise(resolve => setImmediate(resolve));
         out.push(publicView(row));
       }
       const decisions = { ...grants };
       for (const site of Object.keys(decisions)) if (!next.some(l => l.site === site)) decisions[site] = { ...decisions[site], allowed: false, away: false };
       if (out.length) await write(next, decisions);
       logins = next; grants = decisions;
-      return { out, skipped, existing };
+      return { out, skipped, existing, updated };
     });
   }
 
@@ -158,6 +161,12 @@ function create(c = {}) {
   async function saveMany(list) {
     const { out, skipped, existing } = await upsert(Array.isArray(list) ? list.slice(0, MAX_LOGINS) : [], { keep: true });
     return { saved: out.length, skipped, existing };
+  }
+
+  // Import updates only a changed password for the exact origin + username.
+  async function importMany(list) {
+    const { out, skipped, existing, updated } = await upsert(list, { importing: true });
+    return { saved: out.length - updated, updated, skipped: skipped + existing };
   }
 
   /** Delete one login. -> true if it was there. */
@@ -215,7 +224,7 @@ function create(c = {}) {
   const status = () => state;
   /** Read the file again (tests; a Keychain that unlocked later is also picked up by the next write). */
   const reload = () => { ready = new Promise(resolve => { settle = resolve; }); queue = ready; return load().then(() => ready); };
-  const inst = { profile: P, get ready() { return ready; }, listFor, save, saveMany, remove, secret, status, reload, agentDecision, agentGrants, decision, allowAgent, setTotp, code,
+  const inst = { profile: P, get ready() { return ready; }, listFor, save, saveMany, importMany, remove, secret, status, reload, agentDecision, agentGrants, decision, allowAgent, setTotp, code,
     _find: id => logins.find(x => x.id === id), dispose() {} };
   load().then(() => { // told once, in that profile's window
     const pc = pctx(P);

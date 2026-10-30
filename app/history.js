@@ -168,7 +168,7 @@ function create(c = {}) {
    * history keeps the larger count, the later time and the larger frecency (importing twice changes nothing).
    * @returns {{added:number, merged:number, skipped:number}}
    */
-  function importMany(list, space) {
+  function importMany(list, space, { reportChanges = false } = {}) {
     let added = 0, merged = 0, skipped = 0;
     if (!isSpaceName(space)) return { added, merged, skipped: Array.isArray(list) ? list.length : 0 };
     for (const h of Array.isArray(list) ? list : []) {
@@ -179,8 +179,10 @@ function create(c = {}) {
       const k = keyOf(space, u), e = entries.get(k);
       if (e) {
         const at = Math.max(e.last, last);
-        e.f = round(Math.max(decay(e.f, at - e.last), decay(estimate(count), at - last)));
-        e.count = Math.max(e.count, count); e.last = at; e.title = e.title || realTitle(h.title, u) || hostOf(u); merged++;
+        const f = round(Math.max(decay(e.f, at - e.last), decay(estimate(count), at - last)));
+        const title = e.title || realTitle(h.title, u) || hostOf(u), visits = Math.max(e.count, count);
+        if (reportChanges && e.f === f && e.count === visits && e.last === at && e.title === title) { skipped++; continue; }
+        e.f = f; e.count = visits; e.last = at; e.title = title; merged++;
       } else { entries.set(k, { url: u, title: realTitle(h.title, u) || hostOf(u), last, count, space, f: round(estimate(count)) }); added++; }
     }
     // keep the Map least recent first, at most MAX_ENTRIES

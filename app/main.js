@@ -263,7 +263,7 @@ function createWindow(P, { fill, body } = {}) {
       navigation.changed(W);
       if (W.ghostsOpen) setGhosts(W, false);
       send(W, 'tab:active', { id }); require('./phone').update(W); require('./media-player').refresh(W);
-      if (m.list().tabs.some(t => t.id === id && ['reading-list', 'tasks'].includes(t.internal))) setImmediate(() => {
+      if (m.list().tabs.some(t => t.id === id && ['reading-list', 'tasks', 'import'].includes(t.internal))) setImmediate(() => {
         if (alive(W) && m.activeId() === id) focusShell(W, 'internal-page');
       });
       ownerFill.close(win); // 42: the suggestion list belongs to the tab that was showing
@@ -994,7 +994,7 @@ function registerIpc() {
     if (typeof open !== 'boolean' || (page !== undefined && typeof page !== 'boolean')) return BAD;
     const W = Wof(meta.profile);
     W.overlayOpen = open;
-    W.pageOnly = open && page === true && W.tabs.list().tabs.some(t => t.id === W.tabs.activeId() && ['reading-list', 'tasks'].includes(t.internal));
+    W.pageOnly = open && page === true && W.tabs.list().tabs.some(t => t.id === W.tabs.activeId() && ['reading-list', 'tasks', 'import'].includes(t.internal));
     layout(W);
     return { ok: true };
   });

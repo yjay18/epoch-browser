@@ -30,17 +30,18 @@
     <h2 id="h-browsers"><span class="n">02</span>From a browser</h2>
     <div class="body">
       <div id="browsers" class="rows"></div>
-      <p id="noBrowsers" class="empty" hidden>No Chromium browser found on this Mac</p>
+      <p id="noBrowsers" class="empty" hidden>No browser profiles found on this Mac</p>
       <div id="preview" class="preview" hidden>
         <p class="ptitle"><span id="pName"></span> <span id="pProfile" class="mono sub"></span></p>
         <div id="pCats" class="cats"></div>
-        <p id="pKeychain" class="sub" hidden>macOS approval required for passwords</p>
+        <p id="pKeychain" class="sub" hidden>macOS may ask to unlock browser Safe Storage</p>
         <div class="actions">
           <button id="pGo" class="btn" type="button">Import selected</button>
           <button id="pCancel" class="btn quiet" type="button">Cancel</button>
         </div>
       </div>
       <p class="status" id="stBrowser" aria-live="polite"></p>
+      <button id="safariAccess" class="btn" type="button" hidden>Open Full Disk Access</button>
     </div>
   </section>
 
@@ -48,10 +49,14 @@
     <h2 id="h-files"><span class="n">03</span>From a file</h2>
     <div class="body">
       <p class="sub">Passwords (.csv) or bookmarks (.html)</p>
+      <p class="sub">Safari passwords: open the Passwords app, choose File → Export all passwords, then drop the CSV here.</p>
       <div id="drop" class="drop" tabindex="-1"><span class="mono">Drop a file</span></div>
       <div id="files" class="rows"></div>
       <p class="status" id="stFiles" aria-live="polite"></p>
     </div>
+  </section>
+  <section id="s-summary" hidden aria-labelledby="h-summary"><h2 id="h-summary"><span class="n">04</span>Import summary</h2>
+    <div class="body"><p id="backupPath" class="sub"></p><div id="reportRows"></div><button id="copyReport" class="btn" type="button">Copy report</button><button id="trashCsv" class="btn quiet" type="button" hidden>Move CSV to Trash</button><p id="reportStatus" class="status" aria-live="polite"></p></div>
   </section>
 </main>
 <script src="ui-copy.js"></script>
