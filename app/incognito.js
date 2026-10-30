@@ -19,7 +19,7 @@ const OFF_CHANNELS = Object.freeze(['routines:', 'teach:', 'bookmarks:add', 'boo
   'plugins:set', 'plugins:configure', 'plugins:patch', 'plugins:resolve', 'plugins:restore', 'plugins:undo',
   'plugins:restore-look', 'plugins:preview', 'plugins:preview-resolve', 'plugins:close-preview', 'plugins:review-skill',
   'plugins:command', 'ai:set-price', 'ai:key-expiry', 'settings:pick-downloads-dir', 'usage:caps', 'usage:plans', 'looks:change',
-  'extensions:', 'dot:store-call', 'wallet:', 'sidebar:toggle', 'sidebar:open', 'sidebar:menu', 'sidebar:configure', 'sidebar:resize', 'sidebar:action', 'replays:']); // 42: saved cards and addresses are the parent's (settings only); 31: Electron cannot load an extension into an in-memory session, and an install writes the parent's list; 34's page channel refuses incognito itself
+  'extensions:', 'dot:store-call', 'wallet:', 'sidebar:toggle', 'sidebar:open', 'sidebar:menu', 'sidebar:configure', 'sidebar:resize', 'sidebar:action', 'sidebar:edit', 'sidebar:save', 'sidebar:cancel-edit', 'replays:']); // 42: saved cards and addresses are the parent's (settings only); 31: Electron cannot load an extension into an in-memory session, and an install writes the parent's list; 34's page channel refuses incognito itself
 /** Stopping never calls a model, so it works with AI off (the owner may turn AI off while a run goes on). */
 const STOPS = new Set(['agent:stop', 'chat:stop', 'ghosts:stop', 'takeover:stop']);
 const STAGING = 'downloads-staging-incognito'; // <B.dir>/<STAGING>/<Pi.id>/ holds the window's .part files (downloads.js)
@@ -170,7 +170,7 @@ if (require.main === module) {
     'commands:menu prompt:list prompt:reply settings:get settings:open settings:sections settings:set skills:list sources:list spaces:list spaces:switch ' +
     'split:close split:drag split:new split:ratio split:swap startpage:get tabs:activate tabs:close tabs:menu tabs:new ' +
     'groups:menu groups:update tabs:act tabs:all tabs:move tabs:move-group ' + // the tab pass (27.11): memory only here
-    'site-styles:state site-styles:resolve site-styles:list site-styles:edit reading:state reading:reader reading:translate reading:configure site:get site:set limiter:status sidebar:state sidebar:close sidebar:quick ' + // site edits stay in the incognito session; panel writes/open are refused above
+    'site-styles:state site-styles:resolve site-styles:list site-styles:edit reading:state reading:reader reading:translate reading:configure site:get site:set limiter:status limiter:action sidebar:state sidebar:close sidebar:quick ' + // site edits stay in the incognito session; panel writes/open are refused above
     'fill:pick ' + // 42: the autofill list's pick (filling saved entries is allowed; incognito never saves)
     'transition:skip ui:bar-reveal ui:focus-bar ui:overlay usage:get weather:find weather:get widget:configure widget:interact zoom:set').split(' '));
   const found = new Set();

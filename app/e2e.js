@@ -471,14 +471,14 @@ async function main() {
   const forbidden = [];
   for (const ch of ['settings:get', 'settings:set', 'permissions:list', 'privacy:clear']) forbidden.push((await invoke(ch, shell, { confirmed: true, history: true, spaces: 'all' })).error);
   check('settings-only channels are forbidden to the shell', forbidden.every(e => e === 'forbidden'), forbidden);
-  check('Settings groups start collapsed and use keyboard-accessible buttons', await SW.executeJavaScript(`document.querySelectorAll('.section-toggle').length === 28 && [...document.querySelectorAll('.section-toggle')].every(b => b.tagName === 'BUTTON' && b.getAttribute('aria-expanded') === 'false')`));
+  check('Settings has fixed section navigation and one visible section', await SW.executeJavaScript(`document.querySelectorAll('#settingsSections button').length === 28 && document.querySelectorAll('main > section:not([hidden])').length === 1 && getComputedStyle(document.getElementById('settingsNavigation')).position === 'fixed'`));
   await S(`run('/settings ai')`);
   check('/settings expands its section', !!await until(() => SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').getAttribute('aria-expanded') === 'true'`)));
   await SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').click(); true`);
   await S(`dot.settings.open('ai')`);
-  check('opening an unchanged deep link expands a collapsed section', !!await until(() => SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').getAttribute('aria-expanded') === 'true'`)));
-  await SW.executeJavaScript(`document.querySelector('#settingsSearch').value = 'Passwords'; document.querySelector('#settingsSearchForm').requestSubmit(); true`);
-  check('Settings search expands the matching group', await SW.executeJavaScript(`document.querySelector('#s-vault .section-toggle').getAttribute('aria-expanded') === 'true'`));
+  check('opening an unchanged deep link reveals its controls', !!await until(() => SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').getAttribute('aria-expanded') === 'true'`)));
+  await SW.executeJavaScript(`document.querySelector('#settingsSearch').value = 'Passwords'; document.querySelector('#settingsSearch').dispatchEvent(new Event('input')); true`);
+  check('Settings search reveals matching controls while typing', await SW.executeJavaScript(`document.querySelector('#s-vault .section-toggle').getAttribute('aria-expanded') === 'true'`));
   r = await SW.executeJavaScript(`dotInternal.settings.get()`);
   check('settings:get from the page', r.ok && r.settings.search.engine === 'duckduckgo' && JSON.stringify(r.spaces) === '[{"name":"home","label":"home"}]' && r.profile.id === P0.id && !('dir' in r.profile)
     && r.about.electron === process.versions.electron && typeof r.defaultsDownloadsDir === 'string', r.ok ? r.settings : r);

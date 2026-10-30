@@ -37,7 +37,8 @@ class View {
   setVisible(v) { this.visible = v; } getVisible() { return this.visible; } setBounds(b) { this.bounds = b; } getBounds() { return this.bounds; } setBackgroundColor() {}
 }
 const sessions = new Map();
-const electron = { WebContentsView: View, session: { fromPartition: name => {
+let shownMenu;
+const electron = { Menu: { buildFromTemplate: template => ({ popup() { shownMenu = template; } }) }, WebContentsView: View, session: { fromPartition: name => {
   if (!sessions.has(name)) sessions.set(name, { partition: name }); return sessions.get(name);
 } }, dialog: { showMessageBoxSync: () => { nativeSheets++; throw new Error('unexpected native dialog'); } }, webContents: { getAllWebContents: () => all.filter(w => !w.dead) } };
 require.cache[require.resolve('electron')] = { exports: electron };
@@ -199,6 +200,37 @@ function windowRecord(P) {
     sidebar.dispose(WA); look.attach = savedAttach;
     fs.mkdirSync(path.join(dir, 'Partitions', `panel-${A.id}-removed`), { recursive: true });
     fs.mkdirSync(path.join(dir, 'Partitions', 'panel-other-removed'), { recursive: true });
+    // Custom icons use exactly the preset store/session path and remain isolated per profile.
+    const beforeIcons = sa.get('sidebar'), targetTab = m.create({ url: 'https://icons.test/' });
+    const favicon = 'data:image/png;base64,iVBORw0KGgo=';
+    const symbol = { kind: 'glyph', value: 'star' };
+    assert.equal(sidebar.edit(WA, { tabId: targetTab, url: 'https://stale.test/' }).ok, false);
+    assert.equal(sidebar.edit({ ...WA, profile: { ...A, incognito: true } }, { tabId: targetTab, url: 'https://icons.test/' }).ok, false);
+    assert.equal(sidebar.edit(WA, { tabId: targetTab, url: 'https://icons.test/' }).ok, true);
+    const panelId = WA.panelEdit.panel.id;
+    assert.equal(sidebar.saveEdit(WA, { name: 'My site', icon: { kind: 'favicon', value: 'javascript:bad' } }).ok, false);
+    assert.ok(m.has(targetTab), 'invalid edits leave the original tab in place');
+    assert.equal(sidebar.saveEdit(WA, { name: 'My site', icon: symbol, color: '#FF6A2B' }).ok, true);
+    assert.equal(m.has(targetTab), false, 'the tab becomes a panel only after Save succeeds');
+    assert.equal(sidebar.action(WA, 'menu'), true); assert.deepEqual(shownMenu.filter(i => i.label).map(i => i.label), ['Zoom out', '100% · Reset zoom', 'Zoom in', 'Reload panel']);
+    const overflow = shownMenu; const initialZoom = sa.get('sidebar').panels[0].zoom;
+    WA.panelId = '$performance'; overflow[0].click(); assert.equal(sa.get('sidebar').panels[0].zoom, initialZoom, 'stale overflow cannot affect another panel'); WA.panelId = panelId;
+    assert.equal(sbHooks['sidebar:menu']({ id: panelId }, { W: WA, profile: A }).ok, true);
+    assert.equal(shownMenu[0].label, 'Edit panel…'); shownMenu[0].click(); assert.equal(WA.panelEdit.panel.id, panelId);
+    assert.equal(sa.get('sidebar').panels[0].color, '#ff6a2b'); assert.equal(sb.get('sidebar').panels.length, 0);
+    assert.deepEqual(settings.create({ userData: A.dir }).get('sidebar').panels[0].icon, symbol);
+    assert.equal(sidebar.edit(WA, { id: panelId }).ok, true);
+    assert.equal(sidebar.saveEdit(WA, { name: 'My site', icon: { kind: 'emoji', value: '👩🏽‍💻' } }).ok, true);
+    assert.equal(sa.get('sidebar').panels[0].color, undefined, 'clearing colour restores original colours');
+    for (const patch of [{ color: ['#ffffff'] }, { color: 'red' }, { icon: { kind: 'glyph', value: 'missing' } }, { icon: { kind: 'emoji', value: 'two words' } }, { favicon: 'https://bad.test/icon' }, { url: 'https://u:p@bad.test/' }]) assert.equal(sa.set('sidebar', { enabled: true, panels: [{ ...sa.get('sidebar').panels[0], ...patch }] }).ok, false);
+    assert.equal(sa.set('sidebar', { enabled: true, panels: [{ ...sa.get('sidebar').panels[0], favicon, icon: { kind: 'favicon', value: favicon } }] }).ok, true);
+    assert.equal(sidebar.edit(WA, { id: panelId }).ok, true);
+    assert.equal(WA.panelEdit.panel.favicon, favicon);
+    const beforeFull = sa.get('sidebar');
+    const huge = 'data:image/png;base64,' + 'a'.repeat(20000);
+    assert.equal(sa.set('sidebar', { enabled: true, panels: Array.from({ length: 20 }, (_, i) => ({ id: 'large' + i, name: 'Large', url: 'https://icons.test/', favicon: huge, icon: { kind: 'favicon', value: huge } })) }).ok, false, 'new image bytes cannot produce a settings file that fails its read bound');
+    assert.deepEqual(sa.get('sidebar'), beforeFull);
+    sidebar.dispose(WA); sa.set('sidebar', beforeIcons);
     const forgotten = sidebar.forget(A);
     assert.ok(forgotten.partitions.includes(`Partitions/panel-${A.id}-removed`));
     assert.ok(!forgotten.partitions.includes('Partitions/panel-other-removed'));
@@ -207,7 +239,14 @@ function windowRecord(P) {
     const oldGet = os.getPriority, oldSet = os.setPriority; const priorities = [];
     os.getPriority = () => 0; os.setPriority = (pid, value) => priorities.push([pid, value]);
     const app = new EventEmitter(); app.getAppMetrics = () => [];
-    limiter.register({ app, handle() {} });
+    const limiterHooks = {}; limiter.register({ app, handle(ch, fn) { limiterHooks[ch] = fn; } });
+    assert.equal((await limiterHooks['limiter:action']({ id: 99999, op: 'close' }, { profile: A })).ok, false);
+    assert.equal((await limiterHooks['limiter:action']({ id: m.activeId(), op: 'sleep' }, { profile: A })).ok, false, 'active tab cannot sleep');
+    assert.equal((await limiterHooks['limiter:action']({ id: one, op: 'close' }, { profile: B })).ok, false, 'other profile cannot close this tab');
+    const actionTab = m.create({ url: 'https://sleep-action.test/', activate: false });
+    assert.equal((await limiterHooks['limiter:action']({ id: actionTab, op: 'sleep' }, { profile: A })).ok, true);
+    assert.equal(m.resourceTabs().find(t => t.id === actionTab).sleeping, true);
+    assert.equal((await limiterHooks['limiter:action']({ id: actionTab, op: 'close' }, { profile: A })).ok, true); assert.equal(m.has(actionTab), false);
     sa.set('limiter', { ramGB: 0, sleepMinutes: 0, cpu: true }); limiter.throttle();
     assert.equal(m.wcOf(one).fps, 5); assert.equal(m.wcOf(one).background, true);
     sa.set('limiter', { ramGB: 0, sleepMinutes: 0, cpu: 1 }); assert.equal(m.wcOf(one).fps, 15);

@@ -57,6 +57,11 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     // The test window is never shown, so the panel would report document.hidden and never poll replays; keep it 'visible'.
     W.ghostView.webContents.setBackgroundThrottling(false);
     await until(() => G(`players.size>0`));
+    check('65 replay paints a decoded image', !!await until(() => G(`[...players.values()].some(p => !p.img.hidden && p.img.complete && p.img.naturalWidth > 0)`)));
+    const pendingReplay = await replays.of(P0).start('Waiting fixture');
+    await G('refreshReplays()');
+    check('65 an empty replay shows a waiting message without a broken image', !!await until(() => G(`(p=>!!p && p.img.hidden && !p.img.hasAttribute('src') && !p.placeholder.hidden)(players.get(${JSON.stringify(pendingReplay)}))`)));
+    await replays.of(P0).end(pendingReplay);
     check('D: player has scrubber, step markers, step list and playback speeds', await G(`!!document.querySelector('.replay-controls input[type=range]') && !!document.querySelector('.replay-markers button') && [...document.querySelector('.replay-controls select').options].map(o=>o.textContent).join(',')==='1×,2×,4×'`));
     await G(`(p=>{p.following=false;p.seek(0)})([...players.values()].find(p=>p.run.owner==='Phase D fixture'));true`);
     check('D: a live run can scrub back', await G(`[...players.values()].find(p=>p.run.owner==='Phase D fixture').following===false`));

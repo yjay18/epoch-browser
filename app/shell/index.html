@@ -40,7 +40,7 @@
     <div class="nav">
       <button id="back" class="icon" aria-label="Back" title="Back" disabled><svg aria-hidden="true"><use href="#g-back"/></svg></button>
       <button id="forward" class="icon" aria-label="Forward" title="Forward" disabled><svg aria-hidden="true"><use href="#g-forward"/></svg></button>
-      <button id="ghosts" class="icon" aria-label="0 ghost tabs" title="0 ghost tabs · click to watch, stop or take over"><svg aria-hidden="true"><use href="#g-ghost"/></svg><span class="ghost-count" hidden aria-hidden="true"></span></button>
+      <button id="ghosts" class="icon" aria-label="0 ghost tabs" title="Ghost tabs · Background tabs where agents work for you · click to watch, stop or take over"><svg aria-hidden="true"><use href="#g-ghost"/></svg><span class="ghost-count" hidden aria-hidden="true"></span></button>
     </div>
     <button id="space" class="space" title="Space · click to switch" aria-haspopup="listbox" aria-expanded="false"><svg aria-hidden="true"><use href="#g-spaces"/></svg><span>Home</span></button>
     <div id="tabs" role="tablist" aria-label="Tabs"></div>
@@ -107,7 +107,7 @@
       <button id="commandButton" class="hint" type="button" aria-label="Commands" aria-haspopup="dialog" aria-expanded="false" aria-controls="commandPopover">/</button>
       <!-- pass 6: while an AI task of this profile works: its live step, Watch for a background (ghost) task, and one Take over
            whose menu says what each way of taking over does (pass 4.5's pause and see). The menu is an overlay. -->
-      <button id="teachRecord" class="tk" aria-label="Record a routine" title="Teach Dot  /teach" aria-pressed="false" hidden><svg aria-hidden="true"><use href="#g-record"/></svg><span>Record</span></button>
+      <button id="teachRecord" class="tk" aria-label="Record a routine" title="Teach Dot · Record steps to make a reusable task  /teach" aria-pressed="false" hidden><svg aria-hidden="true"><use href="#g-record"/></svg><span>Record</span></button>
       <span id="working" class="working" hidden><i aria-hidden="true"></i><span class="wt"></span></span>
       <button id="watch" class="tk" aria-pressed="false" title="Show the agent's background tab here, live · it keeps working" hidden>Watch</button>
       <div class="tkwrap">
@@ -138,7 +138,7 @@
         <div id="siteClearConfirm" class="site-confirm" hidden><p>Clear cookies and site data? Cookies shared with subdomains are cleared too.</p><button id="siteClearYes">Clear data</button><button id="siteClearNo">Cancel</button></div>
         <label class="site-row">Agent rules<select id="siteAgent" aria-label="Agent rules"><option value="default">Default</option><option value="never">Never open</option><option value="ask">Always ask</option></select></label>
         <button id="siteAgentSettings">Manage agent rules</button>
-        <p id="siteSafe" class="sm-n"></p><p id="siteMessage" class="sm-n" role="status"></p>
+        <p id="siteSafe" class="sm-n"></p><button id="siteAddPanel" type="button">Add to sidebar…</button><p id="siteMessage" class="sm-n" role="status"></p>
       </div>
       <!-- omnibox suggestions while typing words or an address; overlay -->
       <ul id="suggest" role="listbox" aria-label="Suggestions" hidden></ul>
@@ -151,7 +151,7 @@
       </section>
       <!-- Agent answers, step log and confirm card. Shown only while the overlay is open. -->
       <section id="agent" class="agent" aria-label="Agent" tabindex="-1" hidden>
-        <div class="agent-head"><span id="agentQ" class="q"></span><label class="lab-toggle"><input id="agentLab" type="checkbox" role="switch">Lab</label><button id="openLab" class="tk">Files</button><button id="agentPause" class="tk" title="Pause the agent and take the wheel" hidden>Pause</button><button id="agentClose" class="esc" aria-label="Close agent panel">Esc</button></div>
+        <div class="agent-head"><span id="agentQ" class="q"></span><label class="lab-toggle"><input id="agentLab" type="checkbox" role="switch"><span>Lab<small>Run code and work with files</small></span></label><button id="openLab" class="tk">Files</button><button id="agentPause" class="tk" title="Pause the agent and take the wheel" hidden>Pause</button><button id="agentClose" class="esc" aria-label="Close agent panel">Esc</button></div>
         <ol id="agentLog" class="log" aria-live="polite"></ol>
         <div id="confirm" class="confirm" role="alertdialog" aria-labelledby="confirmWhat" aria-describedby="confirmWhy" tabindex="-1" hidden>
           <p class="ask">The agent wants to</p>
@@ -191,33 +191,45 @@
 <nav id="sidebarStrip" aria-label="Sidebar"><button id="performanceOpen" class="icon" title="Performance" aria-label="Performance" aria-pressed="false"><svg aria-hidden="true"><use href="#g-gauge"/></svg></button><div id="panelPins"></div><button id="panelAdd" class="icon" title="Add web panel" aria-label="Add web panel"><svg aria-hidden="true"><use href="#g-plus"/></svg></button><button id="quickOpen" class="icon" title="Quick settings" aria-label="Quick settings"><svg aria-hidden="true"><use href="#g-dials"/></svg></button></nav>
 <div id="panelResize" role="separator" aria-orientation="vertical" aria-label="Resize side panel" aria-valuemin="360" aria-valuenow="640" tabindex="0"></div>
 <div id="panelFrame"></div>
-<div id="panelToolbar"><span id="panelName"></span><div id="panelZoom" class="site-zoom"><button id="panelZoomOut" aria-label="Zoom panel out">−</button><button id="panelZoomReset" aria-label="Reset panel zoom">100%</button><button id="panelZoomIn" aria-label="Zoom panel in">+</button></div><button id="panelPin" class="icon" aria-label="Pin panel" title="Pin panel" aria-pressed="false"><svg aria-hidden="true"><use href="#g-pin"/></svg></button><button id="panelReload" class="icon" aria-label="Reload panel" title="Reload panel  ⌘R"><svg aria-hidden="true"><use href="#g-panel-reload"/></svg></button><button id="panelClose" class="icon" aria-label="Close panel"><svg aria-hidden="true"><use href="#g-close"/></svg></button></div>
+<div id="panelToolbar"><span id="panelName"></span><button id="panelMore" aria-label="Panel zoom and reload menu" title="Zoom and reload">⋯</button><button id="panelPin" aria-label="Pin panel" title="Pin panel" aria-pressed="false"><svg aria-hidden="true"><use href="#g-pin"/></svg><span id="panelPinLabel">Pin</span></button><button id="panelClose" class="icon" aria-label="Close panel" title="Close panel"><svg aria-hidden="true"><use href="#g-close"/></svg></button></div>
 <section id="performance" aria-label="Performance">
   <div class="performance-gauges">
-    <section aria-label="RAM"><h2>RAM</h2><div id="ramGauge" class="dot-gauge"></div><p id="ramUsage" class="gauge-value" aria-live="polite">—</p><label>RAM limit <output id="ramLimitValue">Off</output><input id="ramLimit" type="range" min="0" max="1" step="1" value="0" aria-label="RAM limit"></label></section>
-    <section aria-label="CPU"><h2>CPU</h2><div id="cpuGauge" class="dot-gauge"></div><p id="cpuUsage" class="gauge-value" aria-live="polite">—</p><label>CPU limit <output id="cpuLimitValue">Off</output><input id="cpuLimit" type="range" min="0" max="3" step="1" value="0" aria-label="CPU limit"></label></section>
+    <section aria-label="RAM"><h2>RAM</h2><div id="ramGauge" class="dot-gauge"></div><p id="ramUsage" class="gauge-value" aria-live="polite">—</p><label class="limit-toggle">Limit RAM<input id="ramEnabled" type="checkbox" role="switch"></label><label>Budget <output id="ramLimitValue">2 GB</output><input id="ramLimit" type="range" min="1" max="16" step="1" value="2" aria-label="RAM budget" disabled></label></section>
+    <section aria-label="CPU"><h2>CPU</h2><div id="cpuGauge" class="dot-gauge"></div><p id="cpuUsage" class="gauge-value" aria-live="polite">—</p><label class="limit-toggle">Limit background CPU<input id="cpuEnabled" type="checkbox" role="switch"></label><label>Strength <output id="cpuLimitValue">Medium</output><input id="cpuLimit" type="range" min="1" max="3" step="1" value="2" aria-label="CPU limit strength" disabled></label></section>
   </div>
-  <label class="site-row">Sleep unused tabs<select id="performanceSleep"><option value="0">Off</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option></select></label>
+  <label class="limit-toggle">Sleep unused tabs<input id="sleepEnabled" type="checkbox" role="switch"></label><label>After <output id="sleepLimitValue">15 minutes</output><input id="performanceSleep" type="range" min="1" max="1440" step="1" value="15" aria-label="Sleep unused tabs after minutes" disabled></label>
   <h2>Top tabs</h2><ol id="performanceTabs"></ol><p id="performanceMessage" role="status"></p>
 </section>
 <section id="quickSettings" role="dialog" aria-label="Quick settings" hidden>
   <div class="quick-head"><strong>Quick settings</strong><button id="quickClose">Esc</button></div>
+  <fieldset><legend>This page</legend>
   <label class="site-row">Ad and tracker blocking<input id="quickBlock" type="checkbox" role="switch"></label>
   <label class="site-row">Reader mode<input id="quickReader" type="checkbox" role="switch"></label>
   <div id="readerPreferences">
     <label class="site-row">Text size<input id="readerSize" aria-label="Text size" type="range" min="14" max="32" step="1"></label>
     <label class="site-row">Reading width<input id="readerWidth" aria-label="Reading width" type="range" min="480" max="1000" step="20"></label>
   </div>
-  <button id="quickTranslate" aria-pressed="false">Translate</button>
-  <label class="site-row">Your language<input id="readingLanguage" aria-label="Your language" maxlength="40" placeholder="en" autocomplete="off"></label>
-  <button id="quickBookmark" aria-pressed="false"><svg aria-hidden="true"><use href="#g-star"/></svg><span>Add bookmark</span></button>
+  <label class="site-row">Translate page<input id="quickTranslate" type="checkbox" role="switch"></label>
+  <label class="site-row">Your language<select id="readingLanguage" aria-label="Your language"></select></label>
+  <label class="site-row">Bookmark page<input id="quickBookmark" type="checkbox" role="switch"></label>
   <label class="site-row">Folder<input id="bookmarkFolder" aria-label="Bookmark folder" list="bookmarkFolders" maxlength="300" autocomplete="off"></label><datalist id="bookmarkFolders"></datalist>
+  </fieldset><fieldset><legend>Automation</legend>
   <label class="site-row">Pause all schedules<input id="quickSchedules" type="checkbox" role="switch"></label>
-  <label class="site-row">Teach Dot recording<input id="quickTeach" type="checkbox" role="switch"></label>
+  <label class="site-row"><span>Teach Dot<small>Record steps to make a reusable task</small></span><input id="quickTeach" type="checkbox" role="switch"></label>
   <label class="site-row">Background agent<input id="quickAgent" type="checkbox" role="switch"></label>
-  <button id="quickPerformance">Performance</button>
-  <section id="panelPicker" aria-labelledby="panelHeading"><strong id="panelHeading">Add a web panel</strong><div id="panelPresets" class="panel-presets"></div><details id="panelCustom"><summary>Custom</summary><form id="panelForm"><label>Name<input id="panelLabel" maxlength="40" required autocomplete="off"></label><label>URL<input id="panelUrl" type="url" maxlength="2048" required placeholder="https://" autocomplete="off"></label><button type="submit">Add panel</button></form></details></section>
-  <button id="quickManage">Sidebar settings</button><p id="quickMessage" role="status"></p>
+  </fieldset><fieldset><legend>Browser</legend><button id="quickPerformance">Performance</button><button id="quickManage">Manage panels</button></fieldset><p id="quickMessage" role="status"></p>
+</section>
+<section id="panelEditor" role="dialog" aria-modal="true" aria-labelledby="panelEditorTitle" hidden>
+  <div class="quick-head"><strong id="panelEditorTitle">Add to sidebar</strong><button id="panelEditorClose" aria-label="Cancel panel edit">Esc</button></div>
+  <p id="panelEditorUrl"></p><form id="panelEditorForm">
+    <label>Name<input id="panelEditorName" maxlength="40" required autocomplete="off"></label>
+    <fieldset><legend>Icon</legend><div id="panelIconPicker" role="group" aria-label="Panel icon"></div>
+    <label>Emoji<input id="panelEmoji" aria-label="Panel emoji" maxlength="32" placeholder="⭐" autocomplete="off"></label></fieldset>
+    <label class="site-row">Custom colour<input id="panelColorEnabled" type="checkbox" role="switch"></label>
+    <label id="panelColorRow">Icon colour<input id="panelColor" type="color" value="#ff6a2b" aria-label="Panel icon colour"></label>
+    <div id="panelIconPreview" aria-label="Icon preview"></div><p id="panelEditorMessage" role="status"></p>
+    <button id="panelEditorSave" type="submit">Add to sidebar</button>
+  </form>
 </section>
 <script src="shell.js"></script><script src="../pages/panel-presets.js"></script><script src="../pages/performance-gauges.js"></script><script src="phase-a.js"></script><script src="reading.js"></script><script src="routines.js"></script><script src="site-styles.js"></script>
 </body>

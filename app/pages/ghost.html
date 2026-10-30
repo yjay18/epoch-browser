@@ -14,14 +14,14 @@
 <header class="top">
   <div class="bar" id="normal">
     <h1><span class="mark" aria-hidden="true"></span>Ghost tabs<span class="count mono" id="count"></span></h1>
-    <p class="addr mono">dot://ghosts</p>
+    <p class="addr mono">Background tabs where agents work for you</p>
   </div>
   <div class="bar" id="peekbar" hidden>
     <p class="peeking"><span class="mark" aria-hidden="true"></span><span class="mono">Watching</span><span id="peekWho"></span><span class="mono sub" id="peekUrl"></span></p>
     <div class="actions">
       <button class="btn" id="peekBack" type="button">Back <span class="key">Esc</span></button>
       <button class="btn" id="peekTake" type="button" title="Pause and take control">Take over</button>
-      <button class="btn quiet" id="peekStop" type="button">Stop</button>
+      <button class="btn danger" id="peekStop" type="button">Stop</button>
     </div>
   </div>
 </header>
@@ -58,8 +58,8 @@
     </div>
     <!-- ending the task: secondary, apart from the rest -->
     <div class="ends">
-      <button class="btn small quiet" data-act="keep" type="button" title="Keep tab and stop task">Keep this tab, end task</button>
-      <button class="btn small quiet" data-act="stop" type="button" title="Stop task and close tab">Stop</button>
+      <button class="btn small secondary" data-act="keep" type="button" title="Keep tab and stop task">Keep tab, end task</button>
+      <button class="btn small danger" data-act="stop" type="button" title="Stop task and close tab">Stop</button>
     </div>
   </li>
 </template>

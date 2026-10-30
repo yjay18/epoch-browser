@@ -221,3 +221,5 @@ body.dock .row .lab-toggle { padding: 0 3px; }
 .voice-state .dots { animation:voice-pulse 1s ease-in-out infinite alternate; }
 @keyframes voice-pulse { to { opacity:.3; transform:scale(.8); } }
 @media(prefers-reduced-motion:reduce) { .voice-state .dots { animation:none; } }
+
+.lab-toggle small { display:block; color:var(--muted); font:11px/1.4 var(--sans); }

@@ -61,10 +61,9 @@ $('#siteClearYes').onclick = async () => { $('#siteClearYes').disabled = true; a
 function renderSidebar(s) {
   sidebarState = s;
   $('#sidebarToggle').setAttribute('aria-pressed', String(s.enabled));
-  dotPanelPresets.render($('#panelPresets'), s.panels, addPanel);
   $('#panelPins').replaceChildren(...s.panels.map(p => {
     const b = el('button', 'icon'); b.type = 'button'; b.title = p.name; b.setAttribute('aria-label', p.name); b.setAttribute('aria-pressed', String(p.id === s.active));
-    b.innerHTML = dotPanelPresets.symbol(dotPanelPresets.presetFor(p.url));
+    dotPanelPresets.paintIcon(b, p);
     b.onclick = () => call(dot.sidebar.open(p.id)); b.oncontextmenu = e => { e.preventDefault(); call(dot.sidebar.menu(p.id)); }; return b;
   }));
   const panel = s.panels.find(p => p.id === s.active);
@@ -73,8 +72,8 @@ function renderSidebar(s) {
   $('#panelPin').setAttribute('aria-pressed', String(s.pinned));
   $('#panelPin').title = s.pinned ? 'Unpin panel' : 'Pin panel';
   $('#panelPin').setAttribute('aria-label', $('#panelPin').title);
-  $('#panelZoom').hidden = !panel; $('#panelReload').hidden = !panel;
-  $('#panelZoomReset').textContent = Math.round((panel?.zoom || 1) * 100) + '%';
+  $('#panelMore').hidden = !panel;
+  $('#panelPinLabel').textContent = s.pinned ? 'Pinned' : 'Pin';
   if (surface === 'performance') {
     const visible = s.enabled && s.active === '$performance' && s.showing;
     if (visible && !performanceTimer) { refreshPerformance(); performanceTimer = setInterval(refreshPerformance, 1500); }
@@ -88,32 +87,15 @@ async function configure(key, value) {
   return r;
 }
 $('#sidebarToggle').onclick = () => call(dot.sidebar.toggle());
-$('#panelAdd').onclick = () => call(dot.sidebar.quick());
+$('#panelAdd').onclick = () => openSettings('sidebar');
 $('#quickOpen').onclick = () => call(dot.sidebar.quick());
 $('#performanceOpen').onclick = () => call(dot.sidebar.open('$performance'));
 $('#quickPerformance').onclick = () => { closeQuick(); call(dot.sidebar.open('$performance')); };
 $('#panelPin').onclick = () => call(dot.sidebar.action('pin'));
-$('#panelReload').onclick = () => call(dot.sidebar.action('reload'));
-for (const [id, op] of [['panelZoomIn', 'in'], ['panelZoomOut', 'out'], ['panelZoomReset', 'reset']]) $('#' + id).onclick = () => call(dot.sidebar.action(op));
+$('#panelMore').onclick = () => call(dot.sidebar.action('menu'));
+$('#siteAddPanel').onclick = () => { const target = pageTarget(); closeShield(); if (target) call(dot.sidebar.edit(target)); };
 if (surface === 'panelframe') addEventListener('pointerdown', () => { if (!sidebarState?.pinned) call(dot.sidebar.close()); });
 $('#panelClose').onclick = () => call(dot.sidebar.close());
-let addingPanel = false;
-async function addPanel(panel, preset = false) {
-  if (addingPanel) return;
-  addingPanel = true;
-  try {
-    const state = await call(dot.sidebar.state());
-    if (!state.ok) return;
-    if (preset && dotPanelPresets.added(state.panels, panel.url)) return;
-    const p = { id: crypto.randomUUID().replaceAll('-', ''), ...panel };
-    const r = await configure('sidebar', { enabled: true, panels: [...state.panels, p], width: state.width });
-    if (r.ok) { $('#panelForm').reset(); $('#panelCustom').open = false; closeQuick(); await call(dot.sidebar.open(p.id)); }
-  } finally { addingPanel = false; }
-}
-$('#panelForm').onsubmit = e => {
-  e.preventDefault();
-  addPanel({ name: $('#panelLabel').value.trim(), url: $('#panelUrl').value.trim() });
-};
 function closeQuick() {
   if (quick.hidden) return;
   quick.hidden = true; syncOverlay();
@@ -132,7 +114,7 @@ async function openQuick() {
   if (surface || isRail || isSplit) return;
   if (!quick.hidden) return closeQuick();
   closeShield(); closeMenu(); closeSuggest(); closeList(); closePanel(); closeStartPanel(); closeProfileMenu(); closeTabSearch();
-  $('#panelCustom').open = false; quick.hidden = false; syncOverlay(); $('#quickClose').focus();
+  closePanelEditor(); quick.hidden = false; syncOverlay(); $('#quickClose').focus();
   await refreshQuick();
 }
 $('#quickClose').onclick = closeQuick;
@@ -149,35 +131,101 @@ async function refreshPerformance() {
   resourceState = r;
   $('#ramGauge').innerHTML = dotPerformance.dial('ramDial', r.ramMB / (r.totalGB * 1024));
   $('#cpuGauge').innerHTML = dotPerformance.dial('cpuDial', r.cpu / 100);
-  $('#ramUsage').textContent = `${(r.ramMB / 1024).toFixed(1)} / ${r.totalGB.toFixed(0)} GB`;
+  $('#ramUsage').textContent = `Dot uses ${(r.ramMB / 1024).toFixed(1)} of ${r.totalGB.toFixed(0)} GB`;
   $('#cpuUsage').textContent = `${r.cpu.toFixed(1)}%`;
   $('#ramLimit').max = Math.ceil(r.totalGB);
-  if (document.activeElement !== $('#ramLimit')) $('#ramLimit').value = r.limiter.ramGB;
-  if (document.activeElement !== $('#cpuLimit')) $('#cpuLimit').value = r.limiter.cpu === true ? 2 : Number(r.limiter.cpu);
+  $('#ramEnabled').checked = r.limiter.ramGB > 0; $('#ramLimit').disabled = !$('#ramEnabled').checked;
+  if (document.activeElement !== $('#ramLimit') && r.limiter.ramGB) $('#ramLimit').value = r.limiter.ramGB;
+  $('#cpuEnabled').checked = !!r.limiter.cpu; $('#cpuLimit').disabled = !$('#cpuEnabled').checked;
+  if (document.activeElement !== $('#cpuLimit') && r.limiter.cpu) $('#cpuLimit').value = r.limiter.cpu === true ? 2 : Number(r.limiter.cpu);
   limitLabels();
-  if (!$('#performanceSleep').querySelector(`option[value="${r.limiter.sleepMinutes}"]`)) { const o = el('option', '', r.limiter.sleepMinutes + ' minutes'); o.value = r.limiter.sleepMinutes; $('#performanceSleep').append(o); }
-  $('#performanceSleep').value = r.limiter.sleepMinutes;
-  $('#performanceTabs').replaceChildren(...r.top.map(t => el('li', '', `${t.title} · ${t.ramMB.toFixed(0)} MB${t.shared ? ' shared' : ''}${t.sleeping ? ' · sleeping' : ''}`)));
+  $('#sleepEnabled').checked = r.limiter.sleepMinutes > 0; $('#performanceSleep').disabled = !$('#sleepEnabled').checked;
+  if (document.activeElement !== $('#performanceSleep') && r.limiter.sleepMinutes) $('#performanceSleep').value = r.limiter.sleepMinutes;
+  limitLabels();
+  $('#performanceTabs').replaceChildren(...r.top.map(t => {
+    const row = el('li'), text = el('span', '', `${t.title} · ${t.ramMB.toFixed(0)} MB${t.shared ? ' shared' : ''}${t.sleeping ? ' · sleeping' : ''}`);
+    row.append(text);
+    for (const op of ['sleep', 'close']) {
+      const b = el('button', '', op === 'sleep' ? 'Sleep' : 'Close'); b.type = 'button';
+      b.disabled = op === 'sleep' && !t.canSleep; b.setAttribute('aria-label', (op === 'sleep' ? 'Sleep ' : 'Close ') + t.title);
+      if (b.disabled) b.title = t.sleeping ? 'Already sleeping' : 'Keep active, pinned, playing or busy tabs awake';
+      b.onclick = async () => { b.disabled = true; const result = await call(dot.limiter.action(t.id, op)); if (!result.ok) $('#performanceMessage').textContent = refusal(result); await refreshPerformance(); };
+      row.append(b);
+    }
+    return row;
+  }));
 }
 function limitLabels() {
-  $('#ramLimitValue').textContent = Number($('#ramLimit').value) ? $('#ramLimit').value + ' GB' : 'Off';
-  $('#cpuLimitValue').textContent = ['Off', 'Low', 'Medium', 'High'][Number($('#cpuLimit').value)];
+  $('#ramLimitValue').textContent = $('#ramLimit').value + ' GB';
+  $('#sleepLimitValue').textContent = $('#performanceSleep').value + ' minutes';
+  $('#cpuLimitValue').textContent = ['', 'Low', 'Medium', 'High'][Number($('#cpuLimit').value)];
 }
 for (const [id, key] of [['ramLimit', 'ramGB'], ['cpuLimit', 'cpu'], ['performanceSleep', 'sleepMinutes']]) {
   $('#' + id).oninput = limitLabels;
   $('#' + id).onchange = async e => {
     if (!resourceState) return;
-    const value = Number(e.target.value), limiter = { ...resourceState.limiter, [key]: key === 'cpu' && value === 0 ? false : value };
+    const value = key === 'ramGB' && !$('#ramEnabled').checked ? 0 : key === 'cpu' && !$('#cpuEnabled').checked ? 0 : key === 'sleepMinutes' && !$('#sleepEnabled').checked ? 0 : Number(e.target.value), limiter = { ...resourceState.limiter, [key]: key === 'cpu' && value === 0 ? false : value };
     const r = await call(dot.sidebar.configure('limiter', limiter));
     $('#performanceMessage').textContent = r.ok ? '' : refusal(r);
     await refreshPerformance();
   };
 }
+for (const [id, slider] of [['ramEnabled', 'ramLimit'], ['cpuEnabled', 'cpuLimit'], ['sleepEnabled', 'performanceSleep']]) {
+  $('#' + id).onchange = () => { $('#' + slider).disabled = !$('#' + id).checked; $('#' + slider).onchange({ target: $('#' + slider) }); };
+}
+let panelDraft, panelIcon;
+const editor = $('#panelEditor');
+function closePanelEditor() {
+  if (editor.hidden) return;
+  editor.hidden = true; panelDraft = null; call(dot.sidebar.cancelEdit()); syncOverlay();
+}
+function paintPanelEditor() {
+  for (const b of $('#panelIconPicker').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.icon === (panelIcon?.kind === 'glyph' ? panelIcon.value : panelIcon?.kind || 'original')));
+  $('#panelColorRow').hidden = !$('#panelColorEnabled').checked;
+  dotPanelPresets.paintIcon($('#panelIconPreview'), { ...panelDraft.panel, icon: panelIcon, color: $('#panelColorEnabled').checked ? $('#panelColor').value : undefined });
+}
+function openPanelEditor(draft) {
+  closeQuick(); closeShield(); closeMenu(); closeSuggest(); closeList(); closePanel(); closeStartPanel(); closeProfileMenu(); closeTabSearch();
+  panelDraft = draft; panelIcon = draft.panel.icon; editor.hidden = false;
+  $('#panelEditorTitle').textContent = draft.editing ? 'Edit panel' : 'Add to sidebar';
+  $('#panelEditorSave').textContent = draft.editing ? 'Save panel' : 'Add to sidebar';
+  $('#panelEditorName').value = draft.panel.name; $('#panelEditorUrl').textContent = draft.panel.url;
+  $('#panelEditorMessage').textContent = ''; $('#panelEmoji').value = panelIcon?.kind === 'emoji' ? panelIcon.value : '';
+  $('#panelColorEnabled').checked = !!draft.panel.color; $('#panelColor').value = draft.panel.color || '#ff6a2b';
+  const choices = [['original', 'Original', undefined], ...Object.keys(dotPanelPresets.glyphs).map(id => [id, id[0].toUpperCase() + id.slice(1), { kind: 'glyph', value: id }]), ...(draft.favicon ? [['favicon', 'Favicon', { kind: 'favicon', value: draft.favicon }]] : [])];
+  $('#panelIconPicker').replaceChildren(...choices.map(([id, label, icon]) => {
+    const b = el('button'); b.type = 'button'; b.dataset.icon = id; b.title = label; b.setAttribute('aria-label', label);
+    dotPanelPresets.paintIcon(b, { ...draft.panel, icon, color: undefined });
+    b.onclick = () => { panelIcon = icon; paintPanelEditor(); }; return b;
+  }));
+  paintPanelEditor(); syncOverlay(); $('#panelEditorName').focus();
+}
+$('#panelEditorClose').onclick = closePanelEditor;
+editor.addEventListener('keydown', e => {
+  if (e.key !== 'Tab') return;
+  const controls = [...editor.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled)')].filter(n => n.getClientRects().length);
+  const first = controls[0], last = controls.at(-1);
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+});
+$('#panelEmoji').oninput = () => { panelIcon = { kind: 'emoji', value: $('#panelEmoji').value }; paintPanelEditor(); };
+$('#panelColor').oninput = $('#panelColorEnabled').onchange = paintPanelEditor;
+$('#panelEditorForm').onsubmit = async e => {
+  e.preventDefault(); if (!panelDraft) return;
+  if (panelIcon && !dotPanelPresets.validIcon(panelIcon)) { $('#panelEditorMessage').textContent = 'Choose one emoji or an icon from the picker.'; return; }
+  const draft = panelDraft, b = $('#panelEditorSave'); b.disabled = true;
+  try {
+    const r = await call(dot.sidebar.save({ name: $('#panelEditorName').value.trim(), icon: panelIcon, color: $('#panelColorEnabled').checked ? $('#panelColor').value : undefined }));
+    if (panelDraft !== draft) return;
+    if (r.ok) closePanelEditor(); else $('#panelEditorMessage').textContent = refusal(r);
+  } finally { b.disabled = false; }
+};
+dot.on('sidebar:edit', openPanelEditor);
 dot.on('sidebar:update', renderSidebar);
 dot.on('sidebar:quick', openQuick);
 dot.on('tabs:update', () => { if (!quick.hidden) refreshQuick(); if (!sameTarget(siteTarget)) { ++siteRequest; $('#siteClearConfirm').hidden = true; if (!shieldMenu.hidden) loadSite(); } });
 call(dot.sidebar.state()).then(r => { if (r.ok) renderSidebar(r); });
-window.dotPhaseA = { loadSite, closeQuick, openQuick };
+window.dotPhaseA = { loadSite, closeQuick, openQuick, closePanelEditor, openPanelEditor };
 
 function panelLooks(look) { dotPanelPresets.setSymbols(look.panelSymbols); if (sidebarState) renderSidebar(sidebarState); }
 dot.on('looks:update', panelLooks);

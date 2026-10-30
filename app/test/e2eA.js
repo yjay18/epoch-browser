@@ -95,12 +95,17 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     await S(`dot.sidebar.close(); dot.sidebar.quick()`);
     check('A quick settings links to Performance and keeps Phase B controls', !!await until(() => S(`!document.querySelector('#quickSettings').hidden && !!document.querySelector('#quickPerformance')`))
       && await S(`!document.querySelector('#quickReader').hidden && !document.querySelector('#quickTranslate').hidden`));
-    // a closed <details> skips painting its contents (content-visibility) but still lays them out: ask checkVisibility, not getClientRects
-    check('A add-panel picker shows five named presets with Custom collapsed', await S(`document.querySelectorAll('#panelPresets button').length === 5 && [...document.querySelectorAll('#panelPresets button span')].map(n => n.textContent).join(',') === 'WhatsApp,LinkedIn,X,Instagram,Messenger' && !document.querySelector('#panelCustom').open && !document.querySelector('#panelUrl').checkVisibility()`));
+    check('65 quick settings has purpose groups, switches and one panel link', await S(`document.querySelectorAll('#quickSettings fieldset').length === 3 && document.querySelectorAll('#quickSettings input[type=checkbox]:not([role=switch])').length === 0 && document.getElementById('readingLanguage').tagName === 'SELECT' && document.getElementById('quickManage').textContent === 'Manage panels' && !document.getElementById('panelPresets')`));
+    await S(`document.getElementById('quickManage').click(); true`);
+    const panelSettings = tabs.activeId(), ps = tabs.wcOf(panelSettings);
+    await until(() => ps.executeJavaScript(`!!document.querySelector('#sidebarPresets button')`));
+    await ps.executeJavaScript(`openSettingsSection('sidebar'); true`);
+    check('A panel management shows five named presets with Custom collapsed', await ps.executeJavaScript(`document.querySelectorAll('#sidebarPresets button').length === 5 && !document.querySelector('#sidebarCustom').open`));
     store.set('sidebar', { ...store.get('sidebar'), panels: [...store.get('sidebar').panels, { id: 'addedpreset', name: 'Instagram', url: 'https://www.instagram.com/' }] });
-    check('A an existing preset is marked Added', !!await until(() => S(`document.querySelector('#panelPresets button[data-url="https://www.instagram.com/"]').disabled && document.querySelector('#panelPresets button[data-url="https://www.instagram.com/"] small').textContent === 'Added'`)));
-    await S(`document.querySelector('#panelCustom').open = true; document.querySelector('#panelLabel').value = 'Local panel'; document.querySelector('#panelUrl').value = ${JSON.stringify(base + '/custom-panel')}; document.querySelector('#panelForm').requestSubmit(); true`);
-    check('A Custom still adds and opens a local web panel', !!await until(() => store.get('sidebar').panels.some(p => p.name === 'Local panel' && p.id === Wr.panelId)));
+    check('A an existing preset is marked Added', !!await until(() => ps.executeJavaScript(`document.querySelector('#sidebarPresets button[data-url="https://www.instagram.com/"]').disabled && document.querySelector('#sidebarPresets button[data-url="https://www.instagram.com/"] small').textContent === 'Added'`)));
+    await ps.executeJavaScript(`document.querySelector('#sidebarCustom').open = true; document.querySelector('#sidebarName').value = 'Local panel'; document.querySelector('#sidebarUrl').value = ${JSON.stringify(base + '/custom-panel')}; document.querySelector('#sidebarAdd').requestSubmit(); true`);
+    check('A Custom still adds a local web panel', !!await until(() => store.get('sidebar').panels.some(p => p.name === 'Local panel')));
+    tabs.close(panelSettings); tabs.activate(first);
     await S(`dot.sidebar.close(); dot.sidebar.quick()`);
     await until(() => S(`!document.querySelector('#quickSettings').hidden`));
     await S(`document.querySelector('#quickTeach').click(); true`);
@@ -114,7 +119,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     await S(`document.querySelector('#quickPerformance').click(); true`);
     await until(() => Wr.performanceView?.getVisible());
     await until(() => Wr.performanceView.webContents.executeJavaScript(`typeof resourceState === 'object' && !!resourceState`));
-    await Wr.performanceView.webContents.executeJavaScript(`document.getElementById('cpuLimit').value = '2'; document.getElementById('cpuLimit').dispatchEvent(new Event('change')); true`);
+    await Wr.performanceView.webContents.executeJavaScript(`document.getElementById('cpuEnabled').checked=true; document.getElementById('cpuLimit').value = '2'; document.getElementById('cpuLimit').dispatchEvent(new Event('change')); true`);
     check('A the CPU toggle throttles an eligible hidden view', !!await until(() => store.get('limiter').cpu && throttled()));
     tabs.activate(second);
     check('A foreground activation restores frame rate', off ? W(second).getFrameRate() === frameRate : !W(second).getBackgroundThrottling());

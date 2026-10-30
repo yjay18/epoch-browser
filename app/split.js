@@ -34,7 +34,7 @@ function splitItems(m, id) {
   ];
 }
 // the tab pass (27.7): the whole tab menu comes from tab-actions, with the split rows inside; pass D1's menu when that fails
-let composeMenu = (m, id, P) => require('./tab-actions').menuItems(m, id, P, { split: splitItems(m, id) });
+let composeMenu = (m, id, P, W) => require('./tab-actions').menuItems(m, id, P, { split: splitItems(m, id), W });
 
 /** IPC (shell; split:ratio and split:drag come from the splitter view, which main counts as a shell sender). */
 function register(ctx) {
@@ -86,7 +86,7 @@ function register(ctx) {
   ctx.handle('tabs:menu', withTabs((m, p, meta) => {
     if (!Number.isInteger(p.id) || !m.list().tabs.some(t => t.id === p.id)) return NO_TAB;
     let template = null;
-    try { template = composeMenu(m, p.id, meta.profile); } catch (e) { process.stderr.write(`tab menu: ${e.message}\n`); }
+    try { template = composeMenu(m, p.id, meta.profile, meta.W); } catch (e) { process.stderr.write(`tab menu: ${e.message}\n`); }
     if (!Array.isArray(template) || !template.length) template = menuItems(m, p.id);
     const win = meta.ctx && meta.ctx.win ? meta.ctx.win() : null;
     if (popup) popup(template, win);

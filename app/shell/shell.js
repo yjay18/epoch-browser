@@ -125,7 +125,7 @@ function unecho() {
 // (never the paused strip: the page underneath is the owner's then).
 function syncOverlay() {
   const want = $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
-    || !tabSearch.hidden || $('#quickSettings')?.hidden === false || !!drag?.overlay;
+    || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay;
   document.body.classList.toggle('overlay', want);
   document.body.classList.toggle('pane-drop', !!drag?.overlay);   // the panes stay undimmed under a pane drop's outline
   if (want !== overlayOn) { overlayOn = want; call(dot.ui.overlay(want)); }
@@ -1287,7 +1287,7 @@ function renderGhosts(g) {
   ghostsBtn.classList.toggle('lit', n > 0);
   const count = ghostsBtn.querySelector('.ghost-count');
   count.hidden = !n; count.textContent = n ? String(n) : '';
-  ghostsBtn.title = `${n} ghost tab${n === 1 ? '' : 's'}${who ? ' · ' + who : ''} · click to watch, stop or take over`;
+  ghostsBtn.title = `${n} ghost tab${n === 1 ? '' : 's'}${who ? ' · ' + who : ''} · Background tabs where agents work for you · click to watch, stop or take over`;
   ghostsBtn.setAttribute('aria-label', ghostsBtn.title);
 }
 dot.on('ghosts:update', d => { renderGhosts(Array.isArray(d) ? d : d?.ghosts); ghostPeek = Number.isInteger(d?.peek) ? d.peek : null; renderTakeover(); });
@@ -1509,7 +1509,7 @@ let shownPrompt = null, promptAt = 0;
 const PROMPT_ARM_MS = 500;
 // Pass-4 cards are labelled by the shell itself, so a name an outside agent or a page picked cannot pose as Dot.
 const KIND_TAG = { cap: 'Spend cap', login: 'Save login', mcp: 'Outside agent', key: 'API key', data: 'Dot data', takeover: 'Takeover',
-  steps: 'Step cap', checkin: 'Check-in', lab:'Lab', 'lab-export':'Export', 'lab-widget':'Dashboard', 'lab-network':'Local network',
+  steps: 'Step cap', checkin: 'Check-in', lab:'Lab · Run code and work with files', 'lab-export':'Export', 'lab-widget':'Dashboard', 'lab-network':'Local network',
   'tab-edits': 'Tabs', background: 'Background', ghosts: 'Background tabs', extension: 'Extension', autofill: 'Autofill',
   'space-delete': 'Spaces', signin: 'Agent sign-in', passkey: 'Passkey', twofactor: '2FA code' };
 function renderPrompt() {
@@ -2070,6 +2070,7 @@ function onEscape() {
   if (!suggest.hidden) return closeSuggest();
   if (!tabSearch.hidden) return closeTabSearch();
   if (!profileMenu.hidden) return closeProfileMenu();
+  if (!$('#panelEditor').hidden) return window.dotPhaseA.closePanelEditor();
   if (!$('#quickSettings').hidden) return window.dotPhaseA.closeQuick();
   if (!shieldMenu.hidden) return closeShield();
   if (!takeOverMenu.hidden) return closeTakeOverMenu();
@@ -2092,6 +2093,7 @@ document.addEventListener('mousedown', e => {
   if (!e.target.closest('.bar')) { closeMenu(); closeSuggest(); closeList(); closePanel(); closeStartPanel(); }
   if (!e.target.closest('.prof')) closeProfileMenu();
   if (!e.target.closest('#shieldMenu, #blocked')) closeShield();
+  if (!e.target.closest('#panelEditor')) window.dotPhaseA?.closePanelEditor();
   if (!e.target.closest('#quickSettings')) window.dotPhaseA?.closeQuick();
   if (!e.target.closest('.tkwrap')) closeTakeOverMenu();
   if (!e.target.closest('#tabSearch, #tabSearchBtn')) closeTabSearch();

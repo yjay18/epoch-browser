@@ -317,3 +317,5 @@ summary:focus-visible {
     height: 220px;
   }
 }
+
+header p { margin:6px 0 0; color:var(--muted); font-size:13px; }

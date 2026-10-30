@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle and one first-answer wait scenes (157 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle and one first-answer wait and four Wave 1 scenes (161 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -182,9 +182,12 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
     const set = tabs.openSettings(), swv = tabs.viewOf(set).webContents;
     await until('the settings page', () => !swv.isLoading() && swv.executeJavaScript(`document.fonts.ready.then(() => !!document.querySelector('#about'))`));
-    await swv.executeJavaScript(`document.querySelectorAll('.section-toggle[aria-expanded="true"]').forEach(b => b.click()); scrollTo(0, 0); true`);
+    await swv.executeJavaScript(`openSettingsSection('profiles'); scrollTo(0, 0); true`);
     await sleep(800);
     await shoot(p + '11-settings');
+    await swv.executeJavaScript(`document.getElementById('settingsSearch').value='replay'; document.getElementById('settingsSearch').dispatchEvent(new Event('input')); scrollTo(0,0); true`);
+    await until('matching settings controls', () => swv.executeJavaScript(`!document.getElementById('s-ghost').hidden && document.getElementById('replayRetention').checkVisibility()`));
+    await shoot(p + '11a-settings-search');
     tabs.close(set);
   }
 
@@ -1406,6 +1409,19 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await S(`dot.sidebar.resize(760, false); dot.sidebar.action('out'); dot.sidebar.action('pin')`);
       for (const v of [wr.panelFrame, wr.panelBar, pv]) await fitView(v);
       await sleep(SETTLE_MS); await shoot(p + '93c-panel-header-controls');
+      const iconTab = tabs.create({ url: url + 'icon-panel' }); made.push(iconTab); await loaded(iconTab, url + 'icon-panel');
+      await S(`dot.sidebar.edit({tabId:${iconTab},url:${JSON.stringify(url + 'icon-panel')}})`);
+      await until('panel icon picker', () => S(`!document.getElementById('panelEditor').hidden && document.querySelectorAll('#panelIconPicker button').length >= 8`));
+      await S(`document.querySelector('#panelIconPicker [data-icon=star]').click(); document.getElementById('panelColorEnabled').click(); true`);
+      await sleep(SETTLE_MS); await shoot(p + '93d-panel-icon-picker');
+      await S(`document.getElementById('panelEditorName').value='My page'; document.getElementById('panelEditorForm').requestSubmit(); true`);
+      await until('saved custom panel', () => store.get('sidebar').panels.some(p => p.name === 'My page' && p.icon?.value === 'star'));
+      const customPanel = store.get('sidebar').panels.find(p => p.name === 'My page');
+      await S(`dot.sidebar.edit({id:${JSON.stringify(customPanel.id)}})`);
+      await until('editing a saved icon', () => S(`!document.getElementById('panelEditor').hidden && document.getElementById('panelEditorTitle').textContent === 'Edit panel'`));
+      await sleep(SETTLE_MS); await shoot(p + '93e-panel-icon-edit');
+      await S(`dotPhaseA.closePanelEditor(); dot.sidebar.close(); dot.sidebar.open('shotmessages')`);
+      tabs.activate(web);
       await until('resize handle', () => !wr.panelDivider.webContents.isLoading() && wr.panelDivider.webContents.executeJavaScript(`document.documentElement.dataset.surface === 'panelresize'`));
       await fitView(wr.panelDivider);
       await wr.panelDivider.webContents.executeJavaScript(`document.getElementById('panelResize').focus(); true`);
@@ -1423,8 +1439,6 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await S(`dot.sidebar.quick()`);
       await until('quick settings', () => S(`!document.querySelector('#quickSettings').hidden && !!document.querySelector('#quickPerformance')`));
       await sleep(SETTLE_MS); await shoot(p + '94-quick-settings');
-      await S(`document.getElementById('panelCustom').open = false; document.getElementById('panelPicker').scrollIntoView(); true`);
-      await sleep(SETTLE_MS); await shoot(p + '94a-panel-presets');
       await S(`dotPhaseA.closeQuick(); dot.sidebar.open('$performance')`);
       await until('Performance gauges', () => wr.performanceView?.webContents.executeJavaScript(`document.querySelectorAll('.dot-gauge circle').length === 2 * (dotPerformance.DOTS + 4) && /GB/.test(document.getElementById('ramUsage').textContent)`));
       for (const v of [wr.performanceView, wr.panelFrame, wr.panelBar, wr.panelDivider]) await fitView(v);
@@ -1434,6 +1448,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('sidebar settings', () => sw.executeJavaScript(`!!document.querySelector('#sidebarPanels li')`));
       await fitView(tabs.viewOf(sid)); await sw.executeJavaScript(`openSettingsSection('sidebar'); true`);
       await sleep(SETTLE_MS); await shoot(p + '95-sidebar-settings');
+      await sw.executeJavaScript(`document.getElementById('sidebarPresets').scrollIntoView(); true`);
+      await sleep(SETTLE_MS); await shoot(p + '94a-panel-presets');
       tabs.activate(web);
       const sleepyUrl = url + 'sleep-a', sleepy = tabs.create({ url: sleepyUrl }); made.push(sleepy);
       await loaded(sleepy, sleepyUrl); tabs.activate(web);
@@ -1475,7 +1491,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await sleep(SETTLE_MS); await shoot(p + '99-reader');
       const bm = require('./bookmarks').of(profile); bm.add({ url: url + 'reading-b', title: 'Une lecture calme', folder: 'Reading', space: tabs.currentSpace() });
       await S('dot.sidebar.quick()');
-      await until('reading controls', () => S(`!document.querySelector('#quickSettings').hidden && !document.querySelector('#readerPreferences').hidden && document.querySelector('#quickBookmark').getAttribute('aria-pressed') === 'true'`));
+      await until('reading controls', () => S(`!document.querySelector('#quickSettings').hidden && !document.querySelector('#readerPreferences').hidden && document.querySelector('#quickBookmark').checked`));
       await sleep(SETTLE_MS); await shoot(p + '100-reading-settings');
       await S('dotPhaseA.closeQuick(); dot.reading.reader()');
       await S("dot.reading.translate('en')");
@@ -1588,9 +1604,15 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('a replay frame',async()=> (await replays.of(profile).list()).some(r=>r.owner==='Orders review'&&r.frames.length));
       await fit(gv.webContents,gv.getBounds());
       await gv.webContents.executeJavaScript('refreshReplays()');
-      await until('the replay player',()=>gv.webContents.executeJavaScript(`!!document.querySelector('.replay-screen img[src]')`));
+      await until('the replay player',()=>gv.webContents.executeJavaScript(`[...document.querySelectorAll('.replay-screen img')].some(img => !img.hidden && img.complete && img.naturalWidth > 0)`));
       await gv.webContents.executeJavaScript(`([...players.values()].find(p=>p.run.owner==='Orders review')?.root).scrollIntoView();true`);
-      await shoot(p+'94-ghost-replay',[gv]);await unfit(gv.webContents);setGhosts(false);g.close();g=null;
+      await shoot(p+'94-ghost-replay',[gv]);
+      const waiting = await replays.of(profile).start('Waiting for page');
+      await gv.webContents.executeJavaScript('refreshReplays()');
+      await until('empty replay placeholder', () => gv.webContents.executeJavaScript(`!![...players.values()].find(p=>p.run.owner==='Waiting for page' && p.img.hidden && !p.placeholder.hidden)`));
+      await gv.webContents.executeJavaScript(`players.get(${JSON.stringify(waiting)}).root.scrollIntoView();true`);
+      await shoot(p+'94a-ghost-replay-waiting',[gv]); await replays.of(profile).end(waiting);
+      await unfit(gv.webContents);setGhosts(false);g.close();g=null;
       set=tabs.openSettings();const sw=tabs.wcOf(set);
       await until('replay retention setting',()=>!sw.isLoading()&&sw.executeJavaScript(`!!document.querySelector('#replayRetention')`));
       await fit(sw,tabs.viewOf(set).getBounds());
@@ -1718,7 +1740,8 @@ if (require.main === module) {
     container.children[0].onclick();
     assert.deepStrictEqual(picked, [{ panel: { name: 'WhatsApp', url: 'https://web.whatsapp.com/' }, preset: true }]);
   } finally { if (savedDocument === undefined) delete global.document; else global.document = savedDocument; }
-  assert.ok(/<details id="panelCustom"><summary>Custom<\/summary><form id="panelForm">/.test(shellHTML));
+  assert.ok(shellHTML.includes('id="quickManage">Manage panels</button>'));
+  assert.ok(!shellHTML.includes('id="panelPresets"') && shellHTML.includes('id="panelIconPicker"'));
   const spaceRule = shellCSS.match(/\.space \{([^}]+)\}/)[1];
   assert.ok(/border: 0/.test(spaceRule) && /border-radius: 0/.test(spaceRule) && /background: none/.test(spaceRule) && /var\(--mono\)/.test(spaceRule), 'the space switcher has no group-like pill');
   assert.ok(!/\.space[^\n{]*::before|\.space\.away/.test(shellCSS), 'no coloured space dot');

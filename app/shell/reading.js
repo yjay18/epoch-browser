@@ -1,6 +1,10 @@
 // Reading controls belong to the owner shell; page data never becomes a command.
 'use strict';
 (() => {
+  const languages = ['en','ar','bn','cs','da','de','el','es','fa','fi','fr','ga','he','hi','hu','id','it','ja','ko','ms','nl','no','pl','pt','ro','ru','sv','ta','th','tr','uk','ur','vi','zh'];
+  const languageNames = new Intl.DisplayNames(['en'], { type: 'language' });
+  const languageName = code => { try { return languageNames.of(code); } catch { return code; } };
+  for (const code of languages) { const option = el('option', '', languageName(code)); option.value = code; $('#readingLanguage').append(option); }
   const states = new Map();
   let request = 0, preferences, bookmark, bookmarkTarget, loading = '';
   const current = () => { const t = active(); return t && !t.isHome && !t.internal && !t.error && /^https?:/.test(t.url) ? { tabId: t.id, url: t.url } : null; };
@@ -15,8 +19,7 @@
     try { name = new Intl.DisplayNames(['en'], { type: 'language' }).of(name); } catch {}
     $('#translationOffer').textContent = s.translating ? 'Show original' : 'Translate' + (name ? ' to ' + name : '');
     $('#quickReader').disabled = !p || (!s.readable && !s.reader); $('#quickReader').checked = !!s.reader;
-    $('#quickTranslate').disabled = !p; $('#quickTranslate').textContent = s.translating ? 'Show original' : 'Translate';
-    $('#quickTranslate').setAttribute('aria-pressed', String(!!s.translating));
+    $('#quickTranslate').disabled = !p; $('#quickTranslate').checked = !!s.translating;
     $('#readerPreferences').hidden = !s.reader;
     if (s.message) $('#quickMessage').textContent = s.message;
   }
@@ -44,6 +47,7 @@
     await sync();
     if (n !== request || $('#quickSettings').hidden) return;
     if (preferences) {
+      if (![...$('#readingLanguage').options].some(o => o.value === preferences.language)) { const option = el('option', '', languageName(preferences.language)); option.value = preferences.language; $('#readingLanguage').append(option); }
       for (const [id, key] of [['readerSize', 'size'], ['readerWidth', 'width'], ['readingLanguage', 'language']]) if (document.activeElement !== $('#' + id)) $('#' + id).value = preferences[key];
     }
     const r = await call(dot.bookmarks.list());
@@ -53,8 +57,7 @@
     const u = new URL(p.url); u.hash = '';
     bookmark = r.ok ? r.items.find(b => b.url === u.href) : null;
     $('#quickBookmark').disabled = !p || incog.on; $('#bookmarkFolder').disabled = !p || incog.on;
-    $('#quickBookmark').setAttribute('aria-pressed', String(!!bookmark));
-    $('#quickBookmark span').textContent = bookmark ? 'Remove bookmark' : 'Add bookmark';
+    $('#quickBookmark').checked = !!bookmark;
     if (document.activeElement !== $('#bookmarkFolder') && (!samePage || prior?.id !== bookmark?.id || prior?.folder !== bookmark?.folder)) $('#bookmarkFolder').value = bookmark?.folder || '';
     $('#bookmarkFolders').replaceChildren(...[...new Set((r.items || []).map(b => b.folder).filter(Boolean))].sort().map(folder => { const o = el('option'); o.value = folder; return o; }));
     paint();
@@ -71,10 +74,10 @@
   }
   $('#readerBook').onclick = () => action('reader');
   $('#quickReader').onchange = () => action('reader');
-  $('#quickTranslate').onclick = () => action('translate');
+  $('#quickTranslate').onchange = () => action('translate');
   $('#translationOffer').onclick = () => action('translate');
   for (const id of ['readerSize', 'readerWidth', 'readingLanguage']) $('#' + id).onchange = configure;
-  $('#quickBookmark').onclick = async () => {
+  $('#quickBookmark').onchange = async () => {
     const p = bookmarkTarget; if (!same(p) || incog.on) return;
     const r = await call(bookmark ? dot.bookmarks.remove(bookmark.url) : dot.bookmarks.add(p.url, active().title, $('#bookmarkFolder').value));
     if (same(p)) { $('#quickMessage').textContent = r.ok ? '' : refusal(r); await refreshQuick(); }
