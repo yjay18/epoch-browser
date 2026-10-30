@@ -98,7 +98,7 @@ const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…
 const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'chat:bar', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick', 'tabs:act', 'groups:update']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 const FORBIDDEN = { ok: false, error: 'forbidden' };
-const SECTIONS = new Set(['profiles', 'search', 'looks', 'plugins', 'startpage', 'downloads', 'browsing', 'blocking', 'permissions', 'sidebar', 'ai', 'spending', 'usage', 'chat', 'ghost', 'vault', 'wallet', 'import', 'agents', 'privacy', 'clear', 'widgets', 'skills', 'routines', 'extensions', 'memory', 'backup', 'about']); // settings:open {section}: the settings page scrolls there (#hash)
+const SECTIONS = new Set(['profiles', 'search', 'looks', 'plugins', 'startpage', 'downloads', 'browsing', 'blocking', 'permissions', 'sidebar', 'apps', 'ai', 'spending', 'usage', 'chat', 'ghost', 'vault', 'wallet', 'import', 'agents', 'privacy', 'clear', 'widgets', 'skills', 'routines', 'extensions', 'memory', 'backup', 'about']); // settings:open {section}: the settings page scrolls there (#hash)
 // pass FS (ARCHITECTURE.md 28): cards that cannot wait behind a page in full screen (it ends first); every other card waits
 const URGENT = new Set(['action', 'cap', 'steps', 'takeover']);
 const FS_WORLD = 1008; // isolated world for the one constant full-screen snippet (1001 agent … 1007 picture in picture, 1010 watch)
@@ -209,7 +209,8 @@ function createWindow(P, { fill, body } = {}) {
   const swc = shellView.webContents;
   profiles.tag(swc, P);
   looks.attach(swc, P, 'shell'); // 17.3.2: every IPC resolves its profile from the sender
-  win.on('focus', () => { if (allW.has(W) && W.tabs) setCurrent(W); profiles.setLast(P); syncMenu(); });
+  win.on('blur', () => require('./phone').invalidate(W));
+  win.on('focus', () => { require('./phone').update(W, true); if (allW.has(W) && W.tabs) setCurrent(W); profiles.setLast(P); syncMenu(); });
   // pass FS: macOS full screen (the green button, View › Enter full screen, ⌃⌘F, or Dot for a page's full screen)
   win.on('enter-full-screen', () => { W.winFs = true; if (W.fsTarget === true) W.fsTarget = null; layout(W); syncMenu(); });
   win.on('leave-full-screen', () => {
@@ -245,10 +246,10 @@ function createWindow(P, { fill, body } = {}) {
   W.phasePrefs = OFFSCREEN;
   const m = W.tabs = tabs.createManager({
     win, barHeight: W.barH, viewPrefs: OFFSCREEN, profile: P, spaces: spaces.of(P),
-    onChange: s => { send(W, 'tabs:update', s); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); },
+    onChange: s => { send(W, 'tabs:update', s); require('./phone').update(W); require('./media-player').refresh(W); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); },
     onActive: id => {
       if (W.ghostsOpen) setGhosts(W, false);
-      send(W, 'tab:active', { id });
+      send(W, 'tab:active', { id }); require('./phone').update(W); require('./media-player').refresh(W);
       ownerFill.close(win); // 42: the suggestion list belongs to the tab that was showing
       try { pip.arrive(P, id); } catch {} // pass D1: back on a tab whose video popped out by itself
       try { extensions.activated(P, m, id); } catch {} // 31: chrome.tabs.onActivated and the bar's badges
@@ -262,7 +263,7 @@ function createWindow(P, { fill, body } = {}) {
     titleOf: (space, url) => (P.incognito ? '' : history.of(P).titleOf(space, url)), // a restored tab's title before it loads
     // pass D1 (25.2): picture in picture and cosmetic filtering watch each tab; auto PiP when one stops showing; the shield's state
     // the disposers run in tabs.detach (a surfaced ghost going back to being a ghost): no scriptlets (33), no chrome.tabs (31)
-    onWebContents: (id, wc) => { const r = reading.watch(P, id, wc, (ch, data) => send(W, ch, data)), styles = require('./site-styles').watch(P, id, wc, (ch, data) => send(W, ch, data), W.tabs); pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc); return () => { r(); styles(); x(); if (typeof b === 'function') b(); }; },
+    onWebContents: (id, wc) => { const media = require('./media-player').watch(W, wc, { tabId: id }); const r = reading.watch(P, id, wc, (ch, data) => send(W, ch, data)), styles = require('./site-styles').watch(P, id, wc, (ch, data) => send(W, ch, data), W.tabs); pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc); return () => { media(); r(); styles(); x(); if (typeof b === 'function') b(); }; },
     onDeactivate: id => pip.leave(P, id),
     onVisibility: () => limiter.throttle(),
     blockingOf: url => blocker.blockingFor(P, url),
@@ -351,6 +352,8 @@ function restore(m, body = {}) {
 /** P's window is gone: its runs, cards, ghosts and tasks end, its pages close, and a locked profile locks again. */
 function closeWindow(W) {
   const P = W.profile;
+  require('./phone').invalidate(W);
+  require('./media-player').dispose(W);
   sidebar.dispose(W);
   if (!P.incognito && windowsOf(P).length === 1) require('./recovery').clean(P);
   ghost.panelClosed(W.tabs);
@@ -373,7 +376,7 @@ function closeWindow(W) {
   try { takeover.endProfile(P); } catch {}
   try { W.tabs.dispose(); } catch {}
   for (const v of [W.shellView, W.dock, W.ghostView, W.tabRail]) { try { if (v && !v.webContents.isDestroyed()) v.webContents.close(); } catch {} }
-  profiles.unbindWindow(P);
+  profiles.unbindWindow(P, { keepUnlocked: require('./site-apps').has(P) });
   // pass D1 (25.4): an incognito window's session and memory stores are wiped; a locked parent takes its incognito window along
   try { if (P.incognito) { pctxs.delete(P.id); incognito.closed(P); } else incognito.parentClosed(P); } catch (e) { process.stderr.write(`incognito close: ${e.message}\n`); }
 }
@@ -1125,6 +1128,7 @@ app.whenReady().then(async () => {
     ghostWindow: P => windowsOf(P).find(W => W.ghostsOpen),
     toggleGhosts: W => ({ ok: true, open: setGhosts(W, !W.ghostsOpen) }),
     layoutWindow: W => layout(W),
+    openBrowser: P => openWindow(P),
     newWindow, // 27.3: another window of a profile (Move to new window)
     // a task's commands go to the window it started in (skills.session keeps it): false when that window is gone
     useWindow: (P, W) => { if (!P || !W || !allW.has(W) || W.profile.id !== P.id || !W.tabs || !alive(W)) return false; if (windows.get(P.id) !== W) setCurrent(W); return true; },
@@ -1154,7 +1158,7 @@ app.whenReady().then(async () => {
   // profiles first: it knows test mode (its Trash is a folder inside userData) before init empties the Trash queue
   profiles.register(ctx);
   await profiles.init(userData);
-  profiles.setOpener(async P => { openWindow(P); });
+  profiles.setOpener(async P => { require('./site-apps').clean(P); openWindow(P); });
   incognito.setOpener(P => openWindow(P)); // pass D1: an incognito pseudo-profile's window (25.4)
   agent.setKeySource((slot, P) => keys.keyFor(slot, P)); // P's own key, else the shared one; the environment wins for anthropic
   keys.load(userData); // the shared keys, not awaited; ask, do and keys:status wait for keys.readyFor(P)
@@ -1177,12 +1181,14 @@ app.whenReady().then(async () => {
   for (const m of [spaces, permissions, downloads, safeBrowsing, blocker, history, navExtras, privacy, agent, settings,
     providers, usage, chatStore, ghost, require('./page-selection'), require('./replays'), vault, autofill, require('./trusted-signin'), require('./passkeys'), require('./twofactor'), onepassword, bookmarks, agentsRegistry, importers, mcpServer,
     takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info'),
-    incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), sidebar, limiter, reading, require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
+    incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), require('./site-apps'), require('./phone'), require('./media-player'), sidebar, limiter, reading, require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   require('./dictation').register(ctx);
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
   app.on('second-instance', (_e, argv, cwd) => {
     const P = profiles.get(profileArg(argv)) || profiles.lastUsed(), file = importArg(argv, cwd);
+    const siteId = require('./site-apps').fromArgv(argv);
+    if (P && siteId) { profiles.unlock(P).then(ok => { if (ok) { require('./site-apps').clean(P); require('./site-apps').open(P, siteId); } }).catch(() => {}); return; }
     if (P) profiles.open(P.id).then(() => { if (file !== null && Wof(P)) return importFromFlag(Wof(P), file); }).catch(() => {});
   });
   // --profile=<id> when it exists, else the last used; a declined Touch ID falls back to another unlocked profile
@@ -1192,6 +1198,9 @@ app.whenReady().then(async () => {
     return app.quit();
   }
   if (!SMOKE && !SHOT) await Promise.race([widevine, new Promise(r => setTimeout(r, WIDEVINE_WAIT_MS))]);
+  require('./site-apps').clean(P);
+  const siteId = require('./site-apps').fromArgv(process.argv);
+  if (siteId && !SMOKE && !SHOT) { const result = require('./site-apps').open(P, siteId); if (result.ok) return; }
   first = openWindow(P);
   reportDamaged(first);
   reportMigration(first, mig);

@@ -49,6 +49,7 @@
     <button id="tabSearchBtn" class="icon" aria-label="Search tabs" title="Search tabs  /tabs" aria-haspopup="listbox" aria-expanded="false" aria-controls="tabSearch"><svg aria-hidden="true"><use href="#g-tabs"/></svg></button>
     <span class="grow" aria-hidden="true"></span>
     <!-- 31: pinned extensions' action buttons (icon, badge), then the menu with every extension -->
+    <div id="mediaChip" class="mini-player" hidden></div>
     <div id="exts" class="exts" role="group" aria-label="Extensions" hidden></div>
     <button id="extMenu" class="icon" aria-label="Extensions" title="Extensions" aria-haspopup="menu" hidden><svg aria-hidden="true"><use href="#g-ext"/></svg></button>
     <button id="sidebarToggle" class="icon" aria-label="Sidebar" title="Sidebar  ⌘⇧S" aria-pressed="false"><svg aria-hidden="true"><use href="#g-sidebar"/></svg></button>
@@ -139,7 +140,7 @@
         <div id="siteClearConfirm" class="site-confirm" hidden><p>Clear cookies and site data? Cookies shared with subdomains are cleared too.</p><button id="siteClearYes">Clear data</button><button id="siteClearNo">Cancel</button></div>
         <label class="site-row">Agent rules<select id="siteAgent" aria-label="Agent rules"><option value="default">Default</option><option value="never">Never open</option><option value="ask">Always ask</option></select></label>
         <button id="siteAgentSettings" type="button" class="site-action">Manage agent rules</button>
-        <p id="siteSafe" class="sm-n"></p><button id="siteAddPanel" type="button" class="site-action">Add to sidebar…</button><p id="siteMessage" class="sm-n" role="status"></p>
+        <p id="siteSafe" class="sm-n"></p><button id="siteInstallApp">Install as app…</button><button id="siteSendPhone">Send to phone</button><button id="siteAddPanel" type="button" class="site-action">Add to sidebar…</button><p id="siteMessage" class="sm-n" role="status"></p>
       </div>
       <!-- omnibox suggestions while typing words or an address; overlay -->
       <ul id="suggest" role="listbox" aria-label="Suggestions" hidden></ul>
@@ -189,7 +190,7 @@
 <script src="../pages/spend-words.js"></script>
 <script src="../command-list.js"></script>
 <script src="../command-menu.js"></script>
-<nav id="sidebarStrip" aria-label="Sidebar"><button id="performanceOpen" class="icon" title="Performance" aria-label="Performance" aria-pressed="false"><svg aria-hidden="true"><use href="#g-gauge"/></svg></button><div id="panelPins"></div><button id="panelAdd" class="icon" title="Add web panel" aria-label="Add web panel"><svg aria-hidden="true"><use href="#g-plus"/></svg></button><button id="quickOpen" class="icon" title="Quick settings" aria-label="Quick settings"><svg aria-hidden="true"><use href="#g-dials"/></svg></button></nav>
+<nav id="sidebarStrip" aria-label="Sidebar"><button id="performanceOpen" class="icon" title="Performance" aria-label="Performance" aria-pressed="false"><svg aria-hidden="true"><use href="#g-gauge"/></svg></button><div id="panelPins"></div><button id="panelAdd" class="icon" title="Add web panel" aria-label="Add web panel"><svg aria-hidden="true"><use href="#g-plus"/></svg></button><div id="mediaSidebar" class="mini-player" hidden></div><button id="quickOpen" class="icon" title="Quick settings" aria-label="Quick settings"><svg aria-hidden="true"><use href="#g-dials"/></svg></button></nav>
 <div id="panelResize" role="separator" aria-orientation="vertical" aria-label="Resize side panel" aria-valuemin="360" aria-valuenow="640" tabindex="0"></div>
 <div id="panelFrame"></div>
 <div id="panelToolbar"><span id="panelName"></span><button id="panelMore" aria-label="Panel zoom and reload menu" title="Zoom and reload">⋯</button><button id="panelPin" aria-label="Pin panel" title="Pin panel" aria-pressed="false"><svg aria-hidden="true"><use href="#g-pin"/></svg><span id="panelPinLabel">Pin</span></button><button id="panelClose" class="icon" aria-label="Close panel" title="Close panel"><svg aria-hidden="true"><use href="#g-close"/></svg></button></div>
@@ -232,6 +233,7 @@
     <button id="panelEditorSave" type="submit">Add to sidebar</button>
   </form>
 </section>
-<script src="shell.js"></script><script src="../pages/panel-presets.js"></script><script src="../pages/performance-gauges.js"></script><script src="phase-a.js"></script><script src="reading.js"></script><script src="routines.js"></script><script src="site-styles.js"></script>
+<section id="phonePopover" role="dialog" aria-modal="true" aria-labelledby="phoneTitle" hidden><div class="quick-head"><strong id="phoneTitle">Send to phone</strong><button id="phoneClose" aria-label="Close">Esc</button></div><canvas id="phoneQR" aria-label="Scan with your phone"></canvas><p id="phoneUrl"></p><p id="phoneMessage" role="status"></p></section>
+<script src="shell.js"></script><script src="../pages/panel-presets.js"></script><script src="../pages/performance-gauges.js"></script><script src="phase-a.js"></script><script src="wave2.js"></script><script src="reading.js"></script><script src="routines.js"></script><script src="site-styles.js"></script>
 </body>
 </html>

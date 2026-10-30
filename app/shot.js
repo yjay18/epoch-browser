@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI scenes (166 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI scenes and seven Wave 2 scenes (173 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -11,7 +11,7 @@ const http = require('node:http');
 const { nativeImage } = require('electron');
 
 const SIZES = [[1280, 800], [1440, 900]];
-const EXPECTED_PNGS = 166;
+const EXPECTED_PNGS = 173;
 const SETTLE_MS = 600; // a few frames after the DOM says ready; 300 ms caught stale frames on a loaded machine
 const TITLE = 'Account settings';
 const FIXTURE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${TITLE}</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ff6a2b'/%3E%3Cpath d='M9 9h9a7 7 0 0 1 0 14H9z' fill='white'/%3E%3C/svg%3E">
@@ -1497,6 +1497,52 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  /** Wave 2: shared install picker, installed window, Apps, phone, panel counts and both player locations. */
+  async function passWave2(p) {
+    const apps = require('./site-apps'), media = require('./media-player'), sidebar = require('./sidebar'), wr = require('./profiles').windowOf(profile);
+    const store = require('./settings-store').of(profile), saved = store.get('sidebar'), before = tabs.activeId(), made = [], fitted = new Set();
+    let installed;
+    const fitView = async view => { if (!view || view.webContents.isDestroyed()) return; await fit(view.webContents, view.getBounds()); fitted.add(view.webContents); };
+    try {
+      store.set('sidebar', { ...saved, enabled: false });
+      const web = tabs.create({ url }); made.push(web); await loaded(web, url); tabs.activate(web); await fitView(tabs.viewOf(web));
+      await S(`closeShield(); dot.siteApps.edit({tabId:${web},url:${JSON.stringify(url)}})`);
+      await until('site app picker', () => S(`!document.getElementById('panelEditor').hidden`));
+      await S(`document.getElementById('panelEditorName').value='Design journal';document.querySelector('#panelIconPicker [data-icon=star]').click();true`);
+      await sleep(SETTLE_MS); await shoot(p + 'w2-install-app');
+      await S(`document.getElementById('panelEditorSave').click();true`);
+      await until('site app installed', () => store.get('siteApps').some(a => a.name === 'Design journal'));
+      installed = store.get('siteApps').find(a => a.name === 'Design journal');
+      const app = apps.live.get(profile.id + ':' + installed.id);
+      await until('site window', () => app && !app.view.webContents.isLoading() && !app.chrome.webContents.isLoading());
+      app.win.setContentSize(...win.getContentSize()); await fitView(app.chrome); await fitView(app.view);
+      await sleep(SETTLE_MS);
+      await shoot(p + 'w2-site-window', [], { on: { profile, win: app.win, shellView: app.chrome, tabs: { activeId: () => 1, viewOf: () => app.view, list: () => ({ tabs: [] }) } } });
+      const set = tabs.openSettings('apps'); made.push(set); await loaded(set); const sw = tabs.wcOf(set);
+      await until('Apps settings', () => sw.executeJavaScript(`!!document.querySelector('#installedApps input')`)); await sw.executeJavaScript(`openSettingsSection('apps');true`); await fitView(tabs.viewOf(set));
+      await sleep(SETTLE_MS); await shoot(p + 'w2-apps-settings');
+      tabs.activate(web); await S('dotWave2.sendPhone()');
+      await until('phone QR', () => S(`!document.getElementById('phoneQR').hidden`)); await sleep(SETTLE_MS); await shoot(p + 'w2-phone'); await S('dotWave2.closePhone()');
+      store.set('sidebar', { enabled: true, panels: [{ id: 'wave2shot', name: 'Messages', url: url + 'panel-a', icon: { kind: 'glyph', value: 'mail' } }] });
+      sidebar.open(wr, 'wave2shot'); layout(); const panel = wr.panels.get('wave2shot');
+      await until('unread panel', () => !panel.webContents.isLoading() && panel.webContents.getURL()); await panel.webContents.executeJavaScript(`document.title='(3) Messages';true`);
+      await until('orange unread count', () => wr.sidebarView.webContents.executeJavaScript(`document.querySelector('.panel-unread')?.textContent === '3'`));
+      for (const view of [wr.sidebarView, wr.panelFrame, wr.panelBar, wr.panelDivider, panel, tabs.viewOf(web)]) await fitView(view);
+      await sleep(SETTLE_MS); await shoot(p + 'w2-panel-unread'); sidebar.close(wr);
+      const mid = tabs.create({ url: url + 'wave2-media' }); made.push(mid); await loaded(mid, url + 'wave2-media'); const mw = tabs.wcOf(mid); mw.setAudioMuted(true); await mw.executeJavaScript('media.play().then(()=>true)', true); tabs.activate(web);
+      await until('sidebar mini player', async () => { await media.refresh(wr); return wr.sidebarView.webContents.executeJavaScript(`!document.getElementById('mediaSidebar').hidden`); });
+      await fitView(wr.sidebarView); await fitView(tabs.viewOf(web)); await sleep(SETTLE_MS); await shoot(p + 'w2-media-sidebar');
+      store.set('sidebar', { ...store.get('sidebar'), enabled: false }); layout();
+      await until('bar mini player', async () => { await media.refresh(wr); return S(`!document.getElementById('mediaChip').hidden`); });
+      await fitView(tabs.viewOf(web)); await sleep(SETTLE_MS); await shoot(p + 'w2-media-chip');
+    } finally {
+      await S('dotWave2.closePhone(); dotPhaseA.closePanelEditor();true').catch(() => {});
+      for (const wc of fitted) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});
+      if (installed) await apps.manage(wr, { id: installed.id, op: 'uninstall', confirmed: true });
+      sidebar.close(wr); store.set('sidebar', saved); made.forEach(id => { if (tabs.has(id)) tabs.close(id); }); if (tabs.has(before)) tabs.activate(before); layout();
+    }
+  }
+
   /** Phase B: reader, language offer, in-place translation and quick reading/bookmark controls. */
   async function passB(p) {
     const store = require('./settings-store').of(profile), chat = require('./chat-store').of(profile);
@@ -1537,6 +1583,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     if(req.url==='/widget-art.svg'){res.setHeader('content-type','image/svg+xml');res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 90"><defs><pattern id="d" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.5" fill="%23ff6a2b"/></pattern></defs><rect width="240" height="90" fill="url(%23d)"/></svg>'.replaceAll('%23','#'));return;}
     // pass-4 chat fake: a model list with prices and a streaming OpenAI-compatible reply (markdown with a code block)
     // pass 4.6: a free model (only ever "free") and one with no known price (an estimate, labelled so) beside the priced one
+    if (req.url === '/wave2-media') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(require('./test/media-fixture')); }
     if (req.url === '/panel-a') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(PANEL_PAGE); }
     if (req.url === '/reading-b') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(require('./test/e2eB').ARTICLE); }
     if (req.url === '/pixel.svg') { res.setHeader('content-type', 'image/svg+xml'); return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="#ff6a2b"/></svg>'); }
@@ -1730,7 +1777,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
         if (!tabs.has(web)) web = tabs.create({ url }); // passTabs closed the fixture page; the phase scenes after it share a new one
-        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); }
+        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2(p); }
       tabs.close(web);
     }
     if (files.length !== EXPECTED_PNGS) throw new Error(`Expected ${EXPECTED_PNGS} PNGs, captured ${files.length}`);

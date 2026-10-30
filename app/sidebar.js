@@ -20,7 +20,8 @@ function sessionFor(P, id) {
   return sessions.get(key).ses;
 }
 function config(P) { return settings.of(P).get('sidebar'); }
-function state(W) { const c = config(W.profile); return { ...c, enabled: !W.profile.incognito && c.enabled, active: W.panelId || null, pinned: !!W.panelPinned, showing: !!W.panelShowing }; }
+const unreadCount = title => { const match = /^\s*\(([1-9][0-9]{0,5})\)\s*\S/.exec(typeof title === 'string' ? title.slice(0, 500) : ''); return match ? Math.min(999, Number(match[1])) : 0; };
+function state(W) { const c = config(W.profile); return { ...c, panels: c.panels.map(p => ({ ...p, unread: p.showUnread === false ? 0 : W.panelUnread?.get(p.id) || 0 })), enabled: !W.profile.incognito && c.enabled, active: W.panelId || null, pinned: !!W.panelPinned, showing: !!W.panelShowing }; }
 function chrome(W, surface, bounds) {
   const view = new (require('electron').WebContentsView)({ webPreferences: { ...W.phasePrefs, preload: path.join(__dirname, 'preload-shell.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
   const wc = view.webContents;
@@ -39,6 +40,7 @@ function chrome(W, surface, bounds) {
 }
 function sync(W) {
   const s = state(W);
+  for (const id of W.panelUnread?.keys() || []) if (!s.panels.some(p => p.id === id)) W.panelUnread.delete(id);
   for (const [id, view] of W.panels || []) if (!s.panels.some(p => p.id === id)) { W.win.contentView.removeChildView(view); if (!view.webContents.isDestroyed()) view.webContents.close(); W.panels.delete(id); }
   if (!s.enabled || (W.panelId && W.panelId !== PERFORMANCE && !s.panels.some(p => p.id === W.panelId))) W.panelId = null;
   if (!W.panelId) { W.panelDragging = false; delete W.panelWidth; }
@@ -66,6 +68,9 @@ function open(W, id) {
     // Popups cannot create tabs, bypass the panel's session or enroll a panel in an agent task.
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     wc.on('will-attach-webview', e => e.preventDefault());
+    require('./media-player').watch(W, wc, { panelId: id });
+    const unread = (_event, title) => { W.panelUnread ||= new Map(); W.panelUnread.set(id, unreadCount(typeof title === 'string' ? title : wc.getTitle())); sync(W); };
+    wc.on('page-title-updated', unread); wc.on('page-favicon-updated', () => unread());
     wc.on('did-finish-load', () => wc.setZoomFactor(config(W.profile).panels.find(p => p.id === id)?.zoom || 1));
     view.setVisible(false); W.win.contentView.addChildView(view); W.panels.set(id, view);
     wc.loadURL(p.url).catch(() => {});
@@ -135,6 +140,7 @@ function layout(W, { width, height, top, bottom, page }) {
     }
   }
   if (W.performanceView) W.performanceView.webContents.send('sidebar:update', state(W));
+  require('./media-player').refresh(W);
   return { strip, panel: panel ? panel + HANDLE : 0 };
 }
 function raise(W) {
@@ -267,4 +273,4 @@ function register(c) {
     return { ok: true };
   });
 }
-module.exports = { edit, saveEdit, register, state, sync, open, layout, dispose, forget, partition, sessionFor, STRIP, HANDLE, clampWidth, raise, close, focused, action, input, PERFORMANCE, ownerPanel, readOwnerPanel };
+module.exports = { unreadCount, edit, saveEdit, register, state, sync, open, layout, dispose, forget, partition, sessionFor, STRIP, HANDLE, clampWidth, raise, close, focused, action, input, PERFORMANCE, ownerPanel, readOwnerPanel };

@@ -737,3 +737,31 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 .panel-icon-mask { display:inline-block; width:22px; height:22px; mask-size:contain; mask-position:center; mask-repeat:no-repeat; }
 
 #performance > .limit-toggle { margin-top:20px; }
+
+/* Wave 2: separate extension tags, title-bar alignment, and owner media/phone surfaces. */
+.exts { gap:8px; margin-left:12px; padding-left:12px; border-left:1px solid var(--line); }
+.xbadge { right:-3px; bottom:0; border:1px solid var(--xb,var(--accent)); background:var(--bg); color:var(--xb,var(--accent)); border-radius:3px; }
+#panelToolbar #panelMore { display:flex; align-items:center; justify-content:center; padding:0; line-height:1; padding-bottom:5px; }
+#panelPins button { position:relative; }
+.panel-unread { position:absolute; top:0; right:-2px; background:var(--accent); color:#09090a; border:2px solid var(--bg); border-radius:9px; min-width:14px; padding:1px 2px; font:600 9px/13px var(--sans); }
+#phonePopover { position:fixed; top:calc(var(--bar-h) + 12px); left:50%; transform:translateX(-50%); width:300px; padding:18px; border:1px solid var(--line-strong); border-radius:12px; background:var(--menu); color:var(--fg); z-index:20; font:13px var(--sans); }
+#phonePopover button { background:var(--hover); color:var(--fg); border:1px solid var(--line); border-radius:5px; padding:4px 8px; }
+#phoneQR { display:block; width:280px; height:280px; max-width:100%; margin:auto; image-rendering:pixelated; }
+#phoneQR[hidden] { display:none; }
+#phoneUrl { overflow-wrap:anywhere; color:var(--muted); max-height:70px; overflow:auto; }
+#phoneMessage { color:var(--accent); }
+#phoneMessage:empty { display:none; }
+:root.bar-bottom #phonePopover { top:auto; bottom:calc(var(--bar-h) + 12px); }
+.mini-player { display:flex; align-items:center; gap:5px; border:1px solid var(--line-strong); border-radius:8px; padding:3px; -webkit-app-region:no-drag; }
+.mini-player[hidden] { display:none; }
+.mini-player img { width:16px; height:16px; }
+.mini-title { max-width:110px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:11px var(--sans); color:var(--muted); }
+.mini-player button { border:0; color:var(--fg); background:transparent; font:14px var(--sans); padding:3px; cursor:pointer; }
+.mini-player button:hover { color:var(--accent); }
+.mini-player button:focus-visible { outline:1px solid var(--accent); }
+#mediaSidebar { margin-top:auto; width:38px; box-sizing:border-box; flex-wrap:wrap; justify-content:center; }
+#mediaSidebar .mini-title { width:30px; }
+#sidebarStrip #mediaSidebar button { width:28px; height:26px; border-radius:4px; }
+#sidebarStrip #mediaSidebar:not([hidden]) + #quickOpen { margin-top:0; }
+
+.mini-mark { color:var(--accent); font-size:14px; }

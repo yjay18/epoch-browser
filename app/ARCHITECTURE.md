@@ -7026,3 +7026,60 @@ optional data field such as a Time until `label` that was not yet set (fields ar
 Settings' `#section` hash made a same-URL load a same-document jump, so `shot.js` reloads instead. Hover-only
 Refresh/Schedule float on pointer devices rather than reserving an empty band under each card, and a spend below a
 cent reads `<$0.01 today`.
+
+## 68. Wave 2: site apps, phone handoff, mini-player, panel unread counts
+
+- **C4 site apps.** A web tab's native menu and shield offer Install as app…. The existing Add to sidebar editor
+  supplies name, captured favicon, dot glyphs, emoji and optional colour; the chosen mark is rasterised locally to PNG.
+  `site-apps.js` validates a window-owned tab/URL draft again on install. `settings.siteApps` holds at most 40 records
+  `{id,name,url,icon,color?}` per profile, inside the existing 256 KB settings limit. IDs are exactly 32 lowercase hex
+  digits; profile IDs and bundle names are validated before any filesystem operation. Generic Settings writes cannot
+  replace app records. Settings › Apps uses the existing trusted `settings:set` channel with `siteAppAction` for Open,
+  Rename and a second-click Uninstall confirmation; new `site-apps:*` IPC is shell-only and refused in private windows.
+- An installed app has its own BaseWindow and sandboxed WebContentsView, a 48 px trusted title bar (Back, Reload,
+  host, Open in Dot), no tab manager, and `persist:site-app-<profile>-<id>`. Its page never enters tabs.pageFor, agent.js
+  or MCP. Existing session permission, download, blocking and streaming hooks prepare the partition once. Cross-origin
+  top-level links/popups open normal Dot; other schemes are refused. Only this app's exact title-bar main frame can use
+  `site-app:action`. First launch and second-instance both accept `--site-app=<id>` with the profile flag; a locked
+  profile must unlock before opening it. The profile stays unlocked while one of its site windows remains open.
+- Launchers are tiny bundles in `~/Applications/Dot Apps`, with plist-generated metadata, the selected PNG and an
+  executable that calls `/usr/bin/open -n -a Dot --args --site-app=<id> --profile=<id>` (the new process delivers flags through the single-instance lock). Other profiles append their ID to
+  bundle names to avoid collisions. `ctx.siteAppsDir` injects the base directory; test mode defaults to
+  `<temporary userData>/Applications/Dot Apps` and never executes a launcher. The already-installed plist module and
+  its existing dependencies are copied into packaged resources explicitly, because electron-builder otherwise prunes
+  this build-time dependency. No dependency is added. Rename verifies bundle ownership and rolls back on a failed
+  settings write. Uninstall closes its window, clears storage/cache/connections, removes its launcher and queues its
+  partition folder in bounded `site-app-trash.json`; removal runs before sessions open on the next profile launch.
+  Installed IDs are never deleted from a stale queue. Profile deletion includes app launchers, partitions and sessions.
+- **C7 phone handoff.** `phone.js` publishes the focused window's active HTTP(S) tab through
+  `app.setUserActivity('NSUserActivityTypeBrowsingWeb', {}, url)`. Navigation/tab changes refresh it; private/internal
+  pages, blur and window close invalidate it. Test mode uses no native activity API. The shell-only `/send to phone`
+  command and shield action attest the current tab and exact URL, then render a local QR popover. The popover closes
+  on a changed target. Private, credential-bearing and non-HTTP(S) URLs are refused. `qr.js` implements byte mode,
+  ECC M, versions 1–15, Reed–Solomon blocks/interleaving, format/version fields and all eight masks with penalty
+  selection. The QR byte limit is 412 (version 15/M); longer URLs keep Handoff but return a bounded QR refusal.
+  PNG scenes draw black dots on a light plate with a four-module quiet border. No QR service or network is used.
+- **C10 media.** `media-player.js` watches native audible/play/pause events in each window's tabs and panels, retains
+  paused sources for Resume, and excludes all visible tab/split views and the visible panel. The most recent playing
+  source appears at the sidebar bottom, or as a bar chip when the sidebar is hidden, with title, favicon, Play/Pause
+  and Go to tab/panel. Controls recheck the source identity. Media-element reads and controls run only in isolated
+  world 1014; media state is sent only to the trusted owner UI and is never stored or sent to an agent. Disposed
+  windows discard pending media updates. Media Session action invocation/support detection requires the owner's
+  resolution of the isolated-world constraint; track actions are explicitly refused and their buttons stay hidden until that exception is approved. No native/global
+  media keys or focus changes are used as a substitute.
+- **C10 unread counts.** Panel title updates parse only a bounded leading `(n)` count; favicon updates trigger a
+  re-read of the title, never favicon pixel inspection or page-body reads. Counts are capped at 999 and display as
+  `99+` above 99. A small orange badge includes an accessible unread label. Each panel's Settings › Sidebar switch
+  persists `showUnread` (default true); counts themselves are transient window state. Settings now paints each panel's
+  selected icon. Extension corner tags have a divider/gap and an outlined treatment to separate them from shield
+  counts. The panel header's ellipsis is vertically aligned with Pin and Close.
+
+**Verification.** `test/wave2.js` checks all 120 independent python-qrcode 8.2 byte/M matrix vectors (15 versions ×
+8 masks), bounds/mask selection, temporary launcher creation/rename/uninstall, profile isolation, URL/ID validation,
+private/stale refusals, a fake Handoff adapter, unread persistence and isolated media targeting. Test fixtures contain
+only synthetic data; Node tests never start Electron. `test/e2eWave2.js`, called by `e2e.js`, covers install/editor,
+persistent isolated windows, external navigation, trusted senders, Apps, QR, private refusals, silent local tab/panel
+media and unread toggles. Seven new `shot.js` scenes cover install, site window, Apps, phone, unread, sidebar player
+and bar chip. EXPECTED_PNGS, the shot header and e2e count are **173 PNGs** (166 + 7). Existing settings-section and
+native tab-menu self-check expectations include Apps and Install as app…. `npm run check` and `git diff --check`
+are the sandbox gates; native e2e/shots and actual macOS Handoff/Dock delivery require a working Electron runtime.

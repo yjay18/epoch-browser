@@ -199,7 +199,7 @@ function ofSender(e) { return (e && ofWebContents(e.sender)) || null; }
 
 function bindWindow(P, w) { if (P) windows.set(P.id, w); }
 /** Its window closed: a locked profile asks Touch ID again next time (17.3.5). */
-function unbindWindow(P) { if (!P) return; windows.delete(P.id); unlocked.delete(P.id); }
+function unbindWindow(P, { keepUnlocked = false } = {}) { if (!P) return; windows.delete(P.id); if (!keepUnlocked) unlocked.delete(P.id); }
 /** @returns {object|null} the window record main bound for this profile */
 function windowOf(P) { return (P && windows.get(P.id)) || null; }
 /** main: async P -> void, opens P's window, or focuses it when it is open (17.3.3). */
