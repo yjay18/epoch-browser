@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI, six Wave 2 navigation, eight Wave 2 keys, seven Wave 2 apps, four Wave 3 guard and six Wave 3 AI scenes (197 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI, six Wave 2 navigation, eight Wave 2 keys, seven Wave 2 apps, four Wave 3 guard, six Wave 3 AI and four Wave 3 import scenes (201 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -12,7 +12,7 @@ const { nativeImage } = require('electron');
 
 const SIZES = [[1280, 800], [1440, 900]];
 const W3_ANSWERS = { rewrite: 'Hello world. Thanks for the quick note, see you on Friday.', space: 'The Fresnel lens guided ships past the reef at night [1], and keepers read the tide from a brass gauge [2].', video: '[0:01] A welcome at the harbour\n[0:20] The tide turns at the lighthouse\n[0:41] A short goodbye' };
-const EXPECTED_PNGS = 197;
+const EXPECTED_PNGS = 201;
 const SETTLE_MS = 600; // a few frames after the DOM says ready; 300 ms caught stale frames on a loaded machine
 const TITLE = 'Account settings';
 const FIXTURE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${TITLE}</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ff6a2b'/%3E%3Cpath d='M9 9h9a7 7 0 0 1 0 14H9z' fill='white'/%3E%3C/svg%3E">
@@ -332,9 +332,9 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     require('./importers')._setOverrides({ appSupport: fx.appSupport, secretProvider: () => fx.secret });
     try {
       const ip = tabs.openImport(), iwc = tabs.viewOf(ip).webContents;
-      await until('the import page', () => !iwc.isLoading() && iwc.executeJavaScript(`!!document.querySelector('#browsers .row button')`));
-      await iwc.executeJavaScript(`document.querySelector('#browsers .row button').click(); true`);
-      await until('the import preview', () => iwc.executeJavaScript(`!document.querySelector('#preview').hidden && document.querySelectorAll('#pCats .cat').length === 3`));
+      await until('the import page', () => !iwc.isLoading() && S(`!!window.dotWave3Import?.query('#browsers .row button')`));
+      await S(`dotWave3Import.query('#browsers .row button').click(); true`);
+      await until('the import preview', () => S(`!dotWave3Import.query('#preview').hidden && dotWave3Import.query('#pCats').children.length === 8`));
       await sleep(SETTLE_MS);
       await shoot(p + '18-import');
       tabs.close(ip);
@@ -1506,6 +1506,30 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  // Four synthetic scenes; this pass contributes exactly +4 to the 187-PNG base.
+  async function passWave3Import(p) {
+    const fx = require('./importers/fixture').fixture(), importer = require('./importers'); let ip;
+    const J = code => S(`(()=>{const q=s=>dotWave3Import.query(s);${code}})()`);
+    try {
+      importer._setOverrides({ appSupport: fx.appSupport, safariDir: fx.safariDir, secretProvider: () => fx.secret });
+      ip = tabs.openImport(); await loaded(ip);
+      await until('Wave 3 browser profiles', () => J(`return q('#browsers')?.textContent.includes('Personal')`));
+      await J(`q('#pCancel').click();q('#s-summary').hidden=true;q('#import').scrollIntoView({block:'start'});return true`);
+      await sleep(SETTLE_MS); await shoot(p + 'w3-import-01-profiles');
+      await J(`q('#browsers .row button').click();return true`);
+      await until('Wave 3 preview', () => J(`return !q('#preview').hidden && q('#pCats').children.length===8`));
+      await J(`q('[data-category="cookies"] input').click();q('[data-category="cards"] input').click();q('#preview').scrollIntoView({block:'start'});return true`);
+      await until('Wave 3 masked card', () => J(`return q('[data-category="cards"]').textContent.includes('4242')`));
+      await sleep(SETTLE_MS); await shoot(p + 'w3-import-02-preview');
+      await J(`for(const cb of q('#pCats').querySelectorAll('input'))cb.checked=false;q('[data-category="bookmarks"] input').checked=true;q('[data-category="history"] input').checked=true;q('#pGo').click();return true`);
+      await until('Wave 3 summary', () => J(`return !q('#s-summary').hidden`));
+      await J(`q('#s-summary').scrollIntoView({block:'start'});return true`); await sleep(SETTLE_MS); await shoot(p + 'w3-import-03-summary');
+      await J(`[...q('#browsers').querySelectorAll('.row')].find(n=>n.textContent.includes('Safari')).querySelector('button').click();return true`);
+      await until('Wave 3 Safari', () => J(`return q('#pName').textContent==='Safari' && !q('#preview').hidden`));
+      await J(`q('#preview').scrollIntoView({block:'start'});return true`); await sleep(SETTLE_MS); await shoot(p + 'w3-import-04-safari');
+    } finally { if (ip && tabs.has(ip)) tabs.close(ip); importer._setOverrides({}); fx.cleanup(); }
+  }
+
   /** Wave 2: site keywords, shortcut editing/help, offline reading and live process inventory. */
   async function passWave2Keys(p) {
     const settings = require('./settings-store').of(profile), copies = require('./reading-list').of(profile);
@@ -1974,7 +1998,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
         if (!tabs.has(web)) web = tabs.create({ url }); // passTabs closed the fixture page; the phase scenes after it share a new one
-        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); await passWave3Guard(p); await passWave3Ai(p); }
+        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); await passWave3Guard(p); await passWave3Ai(p); await passWave3Import(p); }
       tabs.close(web);
     }
     if (files.length !== EXPECTED_PNGS) throw new Error(`Expected ${EXPECTED_PNGS} PNGs, captured ${files.length}`);

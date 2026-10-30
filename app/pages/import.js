@@ -1,23 +1,20 @@
-// dot://import: Chromium profiles + dropped CSV/HTML files -> logins (vault), bookmarks, history. Only ticked categories
-// are imported. textContent only: every name, title and URL here came from another browser's files. No password ever
-// reaches this page. OWNER: PAGES builder (pass 4.5). Bridge: dotInternal.import and .profiles (preload-internal.js).
-// Contract: ARCHITECTURE.md 16.5 and 17.9-17.10: everything is written into the Dot profile picked under "import into".
+// Import controls mounted in the trusted shell. Source strings use textContent; secrets never reach this view.
 'use strict';
+window.DotImportMount = function(root, api, on) {
 const sentence=window.DotCopy?.sentence||(text=>text);
 
-const api = window.dotInternal && window.dotInternal.import;
-const $ = id => document.getElementById(id);
+const $ = id => root.querySelector("#" + id);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-const CATS = ['logins', 'bookmarks', 'history'];
-const NOUN = { logins: ['password', 'passwords'], bookmarks: ['bookmark', 'bookmarks'], history: ['history entry', 'history entries'] };
+const CATS = ['logins', 'cookies', 'bookmarks', 'history', 'addresses', 'cards', 'searchEngines', 'extensions'];
+const NOUN = { logins: ['password', 'passwords'], bookmarks: ['bookmark', 'bookmarks'], history: ['history entry', 'history entries'], cookies: ['cookie', 'cookies'], addresses: ['address', 'addresses'], cards: ['payment card', 'payment cards'], searchEngines: ['search engine', 'search engines'], extensions: ['extension', 'extensions'] };
 const count = (n, cat) => `${n.toLocaleString('en')} ${NOUN[cat][n === 1 ? 0 : 1]}`;
 const status = (id, text, bad) => { const s = $(id); s.textContent = sentence(text || ''); s.classList.toggle('bad', !!bad); };
-const fail = r => (r && r.message) || (r && r.error === 'busy' ? 'An import is already running' : 'That did not work');
+const fail = r => (r && r.message) || (r?.error === 'incognito' ? 'Import is unavailable in private windows' : r?.error === 'busy' ? 'An import is already running' : 'That did not work');
 
 // A stray drop anywhere must never navigate the page.
-for (const ev of ['dragover', 'drop']) document.addEventListener(ev, e => e.preventDefault());
+for (const ev of ['dragover', 'drop']) root.addEventListener(ev, e => e.preventDefault());
 
-const sample = (cat, s) => (cat === 'logins' ? `${s.username || '(no username)'} · ${s.origin}`
+const sample = (cat, s) => cat === 'searchEngines' ? s.keyword + ' · ' + s.template : cat === 'cards' ? '•••• ' + s.last4 : cat === 'extensions' ? s.name + ' · ' + (s.enabled ? 'Enabled' : 'Disabled') : (cat === 'logins' ? `${s.username || '(no username)'} · ${s.origin}`
   : `${s.title || s.url}${s.folder ? ' · ' + s.folder : ''} · ${s.url}`);
 
 /** One tickable line per category (count + a few samples). Returns () => want. */
@@ -27,34 +24,57 @@ function renderCats(box, p, cats, onChange) {
   for (const cat of cats) {
     const n = (p.counts && p.counts[cat]) || 0;
     const wrap = el('div', 'cat'), label = el('label'), cb = el('input');
-    cb.type = 'checkbox'; cb.checked = n > 0; cb.disabled = n === 0;
+    cb.type = 'checkbox'; cb.checked = n > 0 && !['cookies', 'cards', 'extensions'].includes(cat); cb.disabled = n === 0;
     if (onChange) cb.addEventListener('change', onChange);
     label.append(cb, el('span', 'count', count(n, cat)));
+    wrap.dataset.category = cat;
     wrap.append(label);
-    const list = (p.samples && p.samples[cat]) || [];
+    if (cat === 'cookies') {
+      wrap.append(el('p', 'sub', 'Keeps you signed in. Some sites may still ask you to sign in again.'));
+      const opt = el('label'), session = el('input'); session.type = 'checkbox'; boxes.sessionCookies = session;
+      session.disabled = n === 0;
+      opt.append(session, el('span', 'sub', 'Include session-only cookies')); wrap.append(opt);
+    }
+    if (p.errors?.[cat]) wrap.append(el('p', 'sub', p.errors[cat]));
+    const list = (p.samples && p.samples[cat]) || [], extensionBoxes = [];
+    if (cat === 'extensions') cb.addEventListener('change', () => { for (const pick of extensionBoxes) pick.checked = cb.checked; });
     if (list.length) {
       const ul = el('ul', 'samples');
-      for (const s of list) ul.append(el('li', null, sample(cat, s)));
+      for (const s of list) {
+        const li = el('li');
+        if (cat === 'extensions') { const label = el('label'), pick = el('input'); pick.type = 'checkbox'; pick.dataset.extension = s.id; extensionBoxes.push(pick); pick.addEventListener('change', () => { cb.checked = extensionBoxes.some(n => n.checked); onChange?.(); }); label.append(pick, el('span', '', sample(cat, s))); li.append(label); }
+        else li.textContent = sample(cat, s);
+        ul.append(li);
+      }
       if (n > list.length) ul.append(el('li', null, `… and ${(n - list.length).toLocaleString('en')} more`));
       wrap.append(ul);
     }
     box.append(wrap);
     boxes[cat] = cb;
   }
-  return () => Object.fromEntries(cats.map(c => [c, boxes[c].checked]));
+  return () => ({ ...Object.fromEntries(cats.map(c => [c, boxes[c].checked])), sessionCookies: !!boxes.sessionCookies?.checked });
 }
 
+let report = null;
 function summary(r) {
-  const parts = CATS.filter(c => r.imported && r.imported[c]).map(c => count(r.imported[c], c));
-  let s = parts.length ? 'Imported ' + parts.join(', ') : 'Nothing new to import';
-  const skipped = CATS.reduce((a, c) => a + ((r.skipped && r.skipped[c]) || 0), 0);
-  if (skipped) s += ` · ${skipped.toLocaleString('en')} already here or unusable`;
-  if (r.failed && r.failed.logins) s += ` · ${count(r.failed.logins, 'logins')} could not be decrypted`;
-  if (r.errors && r.errors.logins) s += ` · passwords: ${r.errors.logins}`;
-  if (typeof r.space === 'string' && (r.imported.bookmarks || r.imported.history)) s += ` · bookmarks and history went into the “${r.space}” space`;
-  if (intoOther()) s += ` · in the ${targetOf().name} profile`;
-  return s;
+  report = r; $('s-summary').hidden = false;
+  $('backupPath').textContent = 'Local backup: ' + r.backup;
+  const table = el('table', 'report-table'), head = el('tr');
+  for (const title of ['Category', 'Imported', 'Updated', 'Skipped', 'Failed']) head.append(el('th', '', title));
+  table.append(head);
+  for (const cat of CATS) {
+    const row = el('tr'); row.append(el('td', '', NOUN[cat][1][0].toUpperCase() + NOUN[cat][1].slice(1)));
+    for (const key of ['imported', 'updated', 'skipped', 'failed']) row.append(el('td', '', String(r[key]?.[cat] || 0)));
+    table.append(row);
+    if (r.errors?.[cat]) { const e = el('tr'), cell = el('td', 'sub', r.errors[cat]); cell.colSpan = 5; e.append(cell); table.append(e); }
+  }
+  $('reportRows').replaceChildren(table); $('trashCsv').hidden = !r.trashFileId;
+  $('s-summary').scrollIntoView({ block: 'start' });
+  return 'Import complete. See the summary below.';
 }
+$('copyReport').onclick = async () => { if (report) { const r = await api.copyReport(report); status('reportStatus', r.ok ? 'Report copied' : fail(r), !r.ok); } };
+$('trashCsv').onclick = async () => { if (!report?.trashFileId) return; const r = await api.trashCsv(report.trashFileId); status('reportStatus', r.ok ? 'CSV moved to Trash' : fail(r), !r.ok); if (r.ok) $('trashCsv').hidden = true; };
+$('safariAccess').onclick = () => api.safariAccess();
 
 // ---- 01 import into: a Dot profile (default this window's); main asks Touch ID first for a locked one ----
 let profiles = [], target = null;
@@ -84,11 +104,11 @@ function intoNote() {
 }
 $('intoProfile').addEventListener('change', () => { target = $('intoProfile').value || null; intoNote(); });
 // the space the preview names is this window's; another profile puts them in its own space
-const spaceLine = space => (intoOther() ? ` · into ${targetOf().name}` : typeof space === 'string' ? ` · Space: ${space}` : '');
+const spaceLine = space => (intoOther() ? ` · into ${targetOf().name}` : typeof space === 'string' ? ` · space: ${space}` : '');
 const into = () => (target ? { target } : {});
 
 // ---- 02 from a browser ----
-let current = null, wantOf = null;
+let current = null, wantOf = null, previewRequest = 0;
 
 function renderBrowsers(list) {
   const box = $('browsers');
@@ -101,9 +121,9 @@ function renderBrowsers(list) {
     if (b.profiles.length > 1) {
       sel = el('select', 'field');
       sel.setAttribute('aria-label', `${b.name} profile`);
-      for (const p of b.profiles) { const o = el('option', null, p); o.value = p; sel.append(o); }
+      for (const p of b.profiles) { const o = el('option', null, b.profileNames?.[p] || p); o.value = p; sel.append(o); }
       row.append(sel);
-    } else row.append(el('span', 'kind', b.profiles[0]));
+    } else row.append(el('span', 'kind', b.profileNames?.[b.profiles[0]] || b.profiles[0]));
     const go = el('button', 'btn small', 'Preview');
     go.type = 'button';
     go.addEventListener('click', () => preview(b, sel ? sel.value : b.profiles[0]));
@@ -113,21 +133,36 @@ function renderBrowsers(list) {
 }
 
 async function preview(b, profile) {
+  const request = ++previewRequest;
   status('stBrowser', 'Reading a copy…');
-  const r = await api.preview({ browserId: b.id, profile });
+  const r = await api.preview({ browserId: b.id, sourceProfile: profile });
+  if (request !== previewRequest) return;
   if (!r || !r.ok) { $('preview').hidden = true; return status('stBrowser', fail(r), true); }
+  $('safariAccess').hidden = !Object.values(r.errors || {}).some(e => e.includes('Full Disk Access'));
   status('stBrowser', '');
-  current = { browserId: b.id, profile, label: r.source.profile || '', space: r.space };
+  current = { browserId: b.id, profile, label: b.profileNames?.[profile] || r.source.profile || '', space: r.space };
   $('pName').textContent = r.source.name;
   $('pProfile').textContent = current.label + spaceLine(r.space);
-  const hint = () => { $('pKeychain').hidden = !(wantOf && wantOf().logins); };
+  let cardPreviewRequested = false;
+  const hint = async () => {
+    $('pKeychain').hidden = !(wantOf && (wantOf().logins || wantOf().cookies || wantOf().cards));
+    if (!wantOf?.().cards || cardPreviewRequested) return;
+    cardPreviewRequested = true;
+    const result = await api.preview({ browserId: b.id, sourceProfile: profile, includeCardLast4: true });
+    if (current?.browserId !== b.id || current?.profile !== profile) return;
+    const card = root.querySelector('[data-category="cards"]'); card?.querySelector('.samples')?.remove();
+    const list = el('ul', 'samples');
+    if (result?.errors?.cards) { list.append(el('li', '', result.errors.cards)); cardPreviewRequested = false; }
+    else for (const row of result?.samples?.cards || []) list.append(el('li', '', '•••• ' + row.last4));
+    card?.append(list);
+  };
   wantOf = renderCats($('pCats'), r, CATS, hint);
   hint();
   $('preview').hidden = false;
   $('pGo').focus();
 }
 
-$('pCancel').addEventListener('click', () => { $('preview').hidden = true; current = null; status('stBrowser', ''); });
+$('pCancel').addEventListener('click', () => { ++previewRequest; $('preview').hidden = true; current = null; status('stBrowser', ''); });
 $('pGo').addEventListener('click', async () => {
   if (!current || !wantOf) return;
   const want = wantOf();
@@ -135,11 +170,11 @@ $('pGo').addEventListener('click', async () => {
   const btn = $('pGo');
   btn.disabled = true;
   status('stBrowser', want.logins ? 'Importing… macOS may ask about the passwords' : 'Importing…');
-  const r = await api.apply({ browserId: current.browserId, profile: current.profile, want, ...into() }); // profile: the other browser's
+  const r = await api.apply({ browserId: current.browserId, sourceProfile: current.profile, want, extensionIds: [...root.querySelectorAll('[data-extension]:checked')].map(n => n.dataset.extension), ...into() }); // profile: the other browser's
   btn.disabled = false;
   if (!r || !r.ok) return status('stBrowser', fail(r), true);
   $('preview').hidden = true; current = null;
-  status('stBrowser', summary(r), !!(r.errors && r.errors.logins));
+  status('stBrowser', summary(r), Object.values(r.failed || {}).some(n => n > 0));
 });
 
 // ---- 03 from a file ----
@@ -177,6 +212,7 @@ const drop = $('drop');
 drop.addEventListener('dragenter', () => drop.classList.add('over'));
 drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 drop.addEventListener('drop', async e => {
+  e.stopPropagation();
   drop.classList.remove('over');
   const list = [...((e.dataTransfer && e.dataTransfer.files) || [])];
   if (!list.length || !api || typeof api.files !== 'function') return;
@@ -187,15 +223,14 @@ drop.addEventListener('drop', async e => {
 });
 
 // ---- start ----
-(async () => {
-  if (!api) { $('absent').hidden = false; return; }
-  try { window.dotInternal.on('import:update', d => renderFiles(d && d.files)); } catch {} // a drop on the bar while open
-  try { window.dotInternal.on('profiles:update', setProfiles); } catch {}
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshFiles(); });
+if (!api) { $('absent').hidden = false; return; }
+on('import:update', d => renderFiles(d?.files));
+on('profiles:update', setProfiles);
+on('import:progress', d => status('stBrowser', d.backup ? 'Local backup: ' + d.backup : 'Importing ' + (NOUN[d.category]?.[1] || d.category) + (d.total ? ` · ${d.done.toLocaleString()} / ${d.total.toLocaleString()}` : '…')));
+async function refresh() {
   const r = await api.detect();
-  if (!r || !r.ok) return status('stBrowser', fail(r), true);
-  if (Array.isArray(r.profiles)) setProfiles(r);
-  else if (window.dotInternal.profiles) window.dotInternal.profiles.list().then(p => { if (p && p.ok) setProfiles(p); }, () => {});
-  renderBrowsers(r.browsers || []);
-  renderFiles(r.files);
-})();
+  if (!r?.ok) return status('stBrowser', fail(r), true);
+  setProfiles(r); renderBrowsers(r.browsers || []); renderFiles(r.files);
+}
+return { refresh };
+};

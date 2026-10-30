@@ -179,5 +179,35 @@ function register(ctx) {
     const timer = setInterval(weekly, 3600000); timer.unref(); setTimeout(weekly, 20000).unref();
   }
 }
-module.exports = { encrypt, decrypt, collect, stage, applyPending, validate, allowed, safePath, html, csv, register, MAX };
+// Local pre-import rollback snapshot: ciphertext is copied as-is, never decrypted into an archive.
+async function beforeImport(P, session) {
+  if (!P?.dir || P.incognito) throw new Error('A local target profile is required');
+  return require('./store-transaction').run(P.dir, async () => {
+    await Promise.all([require('./vault').of(P).ready, require('./wallet').of(P).ready]);
+    return snapshotImport(P, session);
+  });
+}
+async function snapshotImport(P, session) {
+  if (!P?.dir || P.incognito) throw new Error('A local target profile is required');
+  const history = require('./history');
+  if (history.of.has(P.id)) await history.of(P).flush?.();
+  await session?.cookies?.flushStore?.();
+  const folder = path.join(P.dir, 'import-backups', Date.now() + '-' + crypto.randomBytes(3).toString('hex'));
+  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+  try {
+    for (const name of [...FILES, 'extensions.json']) {
+      const from = path.join(P.dir, name); if (!fs.existsSync(from)) continue;
+      if (!fs.lstatSync(from).isFile()) throw new Error('Linked or invalid profile store');
+      const dest = path.join(folder, name); await fs.promises.copyFile(from, dest); fs.chmodSync(dest, 0o600);
+    }
+    const storage = session?.getStoragePath?.();
+    if (storage) for (const name of ['Cookies', 'Network/Cookies']) for (const suffix of ['', '-wal', '-journal']) {
+      const from = path.join(storage, name + suffix); if (!fs.existsSync(from)) continue;
+      const dest = path.join(folder, 'session', name + suffix); fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
+      await fs.promises.copyFile(from, dest); fs.chmodSync(dest, 0o600);
+    }
+    return folder;
+  } catch (e) { fs.rmSync(folder, { recursive: true, force: true }); throw e; }
+}
+module.exports = { beforeImport, encrypt, decrypt, collect, stage, applyPending, validate, allowed, safePath, html, csv, register, MAX };
 if (require.main === module) require('./test/phase-f').backup().catch(e => { console.error(e); process.exitCode = 1; });

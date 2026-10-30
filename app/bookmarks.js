@@ -12,7 +12,7 @@ const FILE = 'bookmarks.json'; // { v:1, items:[Bookmark] }
 const MAX = 10000;
 /** @typedef {{ id:number, url:string, title:string, folder:string, space:string, at:number }} Bookmark  (id: positive int, as the preload sends it) */
 
-/** Only http(s), hash stripped, de-duplicated by space+url. Pure. */
+/** Only http(s), hash stripped, de-duplicated by folder+space+url on import. Pure. */
 function normalize(url) {
   try {
     if (String(url).length > 2048) return null;
@@ -39,8 +39,8 @@ function create(c = {}) {
     for (const b of raw && Array.isArray(raw.items) ? raw.items : []) {
       if (items.length >= MAX) break;
       const url = b && normalize(b.url);
-      if (!url || !Number.isInteger(b.id) || b.id <= 0 || !isSpace(b.space) || seen.has(b.space + ' ' + url)) continue;
-      seen.add(b.space + ' ' + url);
+      if (!url || !Number.isInteger(b.id) || b.id <= 0 || !isSpace(b.space) || seen.has(b.space + ' ' + clip(b.folder, 300) + ' ' + url)) continue;
+      seen.add(b.space + ' ' + clip(b.folder, 300) + ' ' + url);
       items.push({ id: b.id, url, title: clip(b.title, 300) || hostOf(url), folder: clip(b.folder, 300), space: b.space, at: Number(b.at) || 0 });
       seq = Math.max(seq, b.id);
     }
@@ -60,7 +60,7 @@ function create(c = {}) {
   function put({ url, title, folder, space }, updateFolder = false) {
     const u = normalize(url);
     if (!u || !isSpace(space)) return { error: 'bad-input', message: 'only http(s) pages can be bookmarked' };
-    const have = find(u, space);
+    const have = updateFolder ? find(u, space) : items.find(b => b.url === u && b.space === space && b.folder === clip(folder, 300));
     if (have) {
       const updated = updateFolder && typeof folder === 'string' && have.folder !== clip(folder, 300);
       if (updated) have.folder = clip(folder, 300);

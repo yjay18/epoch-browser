@@ -838,7 +838,7 @@ function _setPicker(fn) { picker = typeof fn === 'function' ? fn : null; }
 /** Tests: {crx(id) -> url, update(id, version) -> url} on 127.0.0.1, or null for Google's update service. */
 function _setStore(s) { store = s && typeof s.crx === 'function' && typeof s.update === 'function' ? s : null; }
 
-module.exports = { register, watch, activated, inSession, holdSession, ghostTwin, cdpCookies, barState, checkUpdates, storeIdOf: crx.storeIdOf, reachOf, clean, agentInstall, storeFrame, storeCall, setItem,
+module.exports = { install, register, watch, activated, inSession, holdSession, ghostTwin, cdpCookies, barState, checkUpdates, storeIdOf: crx.storeIdOf, reachOf, clean, agentInstall, storeFrame, storeCall, setItem,
   matchPattern, parseManifest, _setPopup, _setPicker, _setStore, _lastMenu: () => lastMenu, _lastPopup: () => lastPopup, _sessions: () => sessions,
   _nativeRefusals: () => nativeRefusals, of };
 

@@ -128,7 +128,8 @@ function unecho() {
 function syncOverlay() {
   const blocking = window.dotWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
     || $('#phonePopover')?.hidden === false || $('#aiPopover')?.hidden === false || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay;
-  const pageOnly = !blocking && !!window.dotWave2?.pageOpen(), want = !!blocking || !!window.dotWave2?.pageOpen();
+  const pageOpen = !!window.dotWave2?.pageOpen() || !!window.dotWave3Import?.pageOpen();
+  const pageOnly = !blocking && pageOpen, want = !!blocking || pageOpen;
   document.body.classList.toggle('overlay', want);
   document.body.classList.toggle('pane-drop', !!drag?.overlay);   // the panes stay undimmed under a pane drop's outline
   if (want !== overlayOn || pageOnly !== overlayPage) { overlayOn = want; overlayPage = pageOnly; call(dot.ui.overlay(want, pageOnly)); }
@@ -2377,7 +2378,7 @@ document.addEventListener('pointerdown', () => dot.navigation.hideHover());
 
 // Shared shortcut logic loads before the trusted Wave 2 surfaces; no tab gets these scripts.
 (async () => {
-  for (const src of ['../shortcuts.js', '../site-keywords.js', 'wave2.js']) await new Promise((resolve, reject) => {
+  for (const src of ['../shortcuts.js', '../site-keywords.js', 'wave2.js', '../pages/import.js', 'import-view.js']) await new Promise((resolve, reject) => {
     const script = document.createElement('script'); script.src = src; script.onload = resolve; script.onerror = reject; document.head.append(script);
   });
 })().catch(() => echo('Could not load browser controls'));

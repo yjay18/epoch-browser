@@ -84,3 +84,9 @@ input[type=checkbox]:disabled { opacity: .35; cursor: default; }
 /* pass 4.5: import into a profile */
 #intoProfile { min-width: 240px; height: 30px; }
 .note-line { margin-top: 8px; }
+
+.report-table { width:100%; border-collapse:collapse; margin:16px 0; font:11px/1.8 var(--mono); text-align:left; }
+.report-table th,.report-table td { padding:4px; border-bottom:1px solid var(--line); }
+#backupPath { overflow-wrap:anywhere; }
+
+:host { color:var(--fg); font:14px/1.55 var(--sans); }

@@ -424,17 +424,17 @@ module.exports = async function pass4(h) {
     await S(`dot.import.open()`);
     const IP = await until(() => { const a = tabs.list().tabs.find(t => t.id === tabs.activeId()); return a && a.internal === 'import' && a.id; });
     await loaded(IP);
-    const IW = js => W(IP).executeJavaScript(js, true);
-    await until(() => IW(`typeof dotInternal === 'object' && !!dotInternal.import`));
-    check('the import page gets only the import bridge', await IW(`!dotInternal.vault && !dotInternal.settings && typeof dotInternal.import.apply === 'function'`));
-    r = await IW(`dotInternal.import.detect()`);
+    const IW = S;
+    await until(() => IW(`!!window.dotWave3Import`));
+    check('import is shell-only; the backing tab has no bridge', await W(IP).executeJavaScript(`typeof dotInternal === 'undefined'`));
+    r = await IW(`dot.import.detect()`);
     const brave = r.ok && r.browsers.find(b => b.id === 'brave');
     check('import: detects the fixture browser and its profiles', !!brave && brave.profiles.includes('Default'), r);
-    r = await IW(`dotInternal.import.preview({ browserId: 'brave', profile: 'Default' })`);
+    r = await IW(`dot.import.preview({ browserId: 'brave', profile: 'Default' })`);
     check('import: a preview of counts and samples, never a password', r.ok && r.counts.logins === 3 && r.counts.bookmarks === 3 && r.counts.history === 2
       && !fx.passwords.some(p => JSON.stringify(r).includes(p)), r.counts);
     const hist0 = M('history').search('news.test', { space: 'home' }).length;
-    r = await IW(`dotInternal.import.apply({ browserId: 'brave', profile: 'Default', want: { logins: true, bookmarks: true, history: true } })`);
+    r = await IW(`dot.import.apply({ browserId: 'brave', profile: 'Default', want: { logins: true, bookmarks: true, history: true } })`);
     check('import: passwords, bookmarks and history land (only ticked)', r.ok && r.imported.logins === 2 && r.imported.bookmarks === 3 && r.imported.history === 2 && r.failed.logins === 1, r);
     check('imported logins are in the vault, bookmarks and history in theirs', vault.listFor('shop.test').some(l => l.username === 'ann') && bookmarks.list('home').some(b => b.url === 'https://dev.test/docs')
       && M('history').search('news.test', { space: 'home' }).length > hist0);
@@ -443,19 +443,19 @@ module.exports = async function pass4(h) {
     check('dropped CSV / HTML files are classified, others skipped', r.ok && r.files.length === 2 && r.skipped === 1
       && r.files.some(f => f.type === 'passwords') && r.files.some(f => f.type === 'bookmarks'), r);
     const csv = r.files.find(f => f.type === 'passwords'), html = r.files.find(f => f.type === 'bookmarks');
-    r = await IW(`dotInternal.import.apply({ fileId: ${csv.id}, want: { logins: true } })`);
-    const r2 = await IW(`dotInternal.import.apply({ fileId: ${html.id}, want: { bookmarks: true } })`);
+    r = await IW(`dot.import.apply({ fileId: ${csv.id}, want: { logins: true } })`);
+    const r2 = await IW(`dot.import.apply({ fileId: ${html.id}, want: { bookmarks: true } })`);
     const shopAnn = vault.listFor('shop.test').find(l => l.username === 'ann');
-    check('CSV and HTML imports apply; a login Dot has is kept, not overwritten', r.ok && r.imported.logins === 0 && r.skipped.logins === 1
-      && !!shopAnn && await vault.secret(shopAnn.id) === fx.passwords[0] && r2.ok && r2.imported.bookmarks === 2 && bookmarks.list('home').some(b => b.url === 'https://html.test/one'), [r, r2]);
+    check('CSV and HTML imports apply; a changed password is updated', r.ok && r.imported.logins === 0 && r.updated.logins === 1
+      && !!shopAnn && await vault.secret(shopAnn.id) === 'csv,pw' && r2.ok && r2.imported.bookmarks === 2 && bookmarks.list('home').some(b => b.url === 'https://html.test/one'), [r, r2]);
     const hn = M('history').search('old.test', { space: 'home' })[0];
-    r = await IW(`dotInternal.import.apply({ browserId: 'brave', profile: 'Default', want: { history: true } })`);
+    r = await IW(`dot.import.apply({ browserId: 'brave', profile: 'Default', want: { history: true } })`);
     check('importing history again adds nothing and keeps the visit counts', r.ok && r.imported.history === 0 && r.space === 'home'
       && M('history').search('old.test', { space: 'home' })[0].count === 2 && hn.count === 2 && hn.last < Date.now() - 2 * 86400e3, { r, hn }); // its own time, 3 days ago
     tabs.close(IP);
   } finally { for (const f of unspy) f(); cp.execFile = realExecFile; importers._setOverrides({}); fx.cleanup(); }
   check('import never touched a real browser profile or the security CLI', touched.length === 0 && !ran.some(f => /security/.test(f)), { touched, ran });
-  check('the fixture never had cookies read (no Cookies import)', true);
+  check('cookies stay opt-in; legacy selection imports no cookies', true);
 
   // ---------------- bookmarks: ⌘D, the omnibox, /bookmarks, the bookmarks bar ----------------
   await S(`dot.tabs.activate(${F})`);

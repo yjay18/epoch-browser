@@ -263,7 +263,7 @@ function createWindow(P, { fill, body } = {}) {
       navigation.changed(W);
       if (W.ghostsOpen) setGhosts(W, false);
       send(W, 'tab:active', { id }); require('./phone').update(W); require('./media-player').refresh(W);
-      if (m.list().tabs.some(t => t.id === id && ['reading-list', 'tasks'].includes(t.internal))) setImmediate(() => {
+      if (m.list().tabs.some(t => t.id === id && ['reading-list', 'tasks', 'import'].includes(t.internal))) setImmediate(() => {
         if (alive(W) && m.activeId() === id) focusShell(W, 'internal-page');
       });
       ownerFill.close(win); // 42: the suggestion list belongs to the tab that was showing
@@ -994,7 +994,7 @@ function registerIpc() {
     if (typeof open !== 'boolean' || (page !== undefined && typeof page !== 'boolean')) return BAD;
     const W = Wof(meta.profile);
     W.overlayOpen = open;
-    W.pageOnly = open && page === true && W.tabs.list().tabs.some(t => t.id === W.tabs.activeId() && ['reading-list', 'tasks'].includes(t.internal));
+    W.pageOnly = open && page === true && W.tabs.list().tabs.some(t => t.id === W.tabs.activeId() && ['reading-list', 'tasks', 'import'].includes(t.internal));
     layout(W);
     return { ok: true };
   });
@@ -1137,6 +1137,7 @@ app.whenReady().then(async () => {
   require('./http').install(); // main-process fetch goes through Chromium's network stack (55): proxies, VPNs, hardened runtime
   if ((SMOKE || SHOT) && app.dock) { try { app.dock.hide(); } catch {} } // test runs never show a Dock icon or take focus
   if (!SOLE) return;
+  importers.startup();
   if (SMOKE && process.argv.includes('--net-probe')) { // diagnose a packaged build's main-process networking: no key is sent
     const r = await fetch('https://api.anthropic.com/v1/models').then(x => ({ ok: true, status: x.status }), e => ({ ok: false, error: String(e && e.message), cause: String(e && e.cause && (e.cause.code || e.cause.message)) }));
     process.stdout.write(JSON.stringify(r) + '\n'); return app.exit(0);
@@ -1285,7 +1286,13 @@ app.on('web-contents-created', (_e, wc) => {
   });
 });
 
-app.on('before-quit', () => { quitting = true; }); // 27.3: each profile's windows are saved once, all of them, as they close
+let importsStopped = false;
+app.on('before-quit', e => {
+  quitting = true;
+  if (importsStopped) return;
+  e.preventDefault();
+  importers.shutdown().catch(() => process.stderr.write('Import cleanup failed\n')).then(() => { importsStopped = true; app.quit(); }); // a failed cleanup must not block quitting; startup removes stale copies
+}); // 27.3: each profile's windows are saved once, all of them, as they close
 app.on('window-all-closed', () => app.quit());
 // 68: Dot launched as a site app has no browser window yet; the Dock icon opens one
 app.on('activate', () => { if (started && !allW.size && profiles.lastUsed()) profiles.open(profiles.lastUsed().id).catch(() => {}); });

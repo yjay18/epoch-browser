@@ -7362,3 +7362,63 @@ rewrite refusals, ⌘J, field-only sending, Accept/undo/selection/changed-text r
 pages, captions/seek, usage features and private-window refusals. `shot.js` `passWave3Ai` adds six scenes: Settings ›
 Recall, dot://recall, bar Recall rows, rewrite draft, ask about this space and video summary. Expected total:
 **193 PNGs** (187 + 6), in shot.js, its header and e2e.js; Settings has 32 sections.
+
+## 71. Wave 3: full import from other browsers
+
+`importers/index.js` owns the main-only import transaction. `import:*` handlers are shell-only and refused in private
+windows, including direct fixture calls. `dot://import` is now an inert backing tab without a preload or page adapter;
+`shell/import-view.js` mounts `pages/import.js` controls in a closed shadow root in the trusted shell. It shares the
+Reading list page overlay/focus contract, preserves native rails and prompt cards, and loads browser metadata only
+when the owner opens Import. Source browser/profile names are text, source folder IDs are separate from target Dot IDs.
+The existing target-profile Touch ID unlock/relock remains in place.
+
+- **Cookies:** a separate opt-in, default off, with “Keeps you signed in. Some sites may still ask you to sign in again.”
+  Session-only cookies have their own unchecked option. `chromium.js` reads a disposable `Cookies` or `Network/Cookies`
+  snapshot, including `-wal`/`-journal`. The same macOS v10 AES-CBC Safe Storage key decrypts logins, cards and cookies.
+  Cookie meta versions >=24 verify and remove the 32-byte SHA-256 host prefix. Electron `session.cookies.set` receives
+  the chosen target profile's current space's cookies, preserving host-only/domain, path, secure, httpOnly, sameSite and
+  expiry. Expired, malformed, non-web, invalid-prefix and unselected session cookies are skipped. Partitioned source
+  cookies are skipped rather than flattened into unrestricted cookies. Cookie values stay only in main memory and the
+  Electron-encrypted target cookie store; they never enter previews, reports, application JSON or logs.
+- **Wallet:** addresses and cards are separate ticks; cards default off. Web Data's legacy `autofill_profiles` plus
+  names/emails/phones and modern `address_type_tokens`, `local_addresses_type_tokens`, `contact_info_type_tokens` are
+  supported. Local `credit_cards.card_number_encrypted` goes directly into wallet's encrypted batch writer. No CVC is
+  read or stored. Initial preview contains card counts; selecting Cards explicitly asks Safe Storage for a preview of
+  last four digits only. Full numbers never reach a renderer.
+- **Search engines:** Web Data keywords convert `{searchTerms}` to `%s`, pass the existing HTTPS template validator,
+  and exclude built-ins, slash-command names, duplicates and invalid templates. The preview lists eligible engines;
+  import merges into the existing per-profile `siteKeywords` setting (64-entry cap) and preserves owner collisions.
+- **Extensions:** Preferences/Secure Preferences inventory joins read-only folder manifests and default-locale names.
+  Only `from_webstore` items with valid IDs are shown, with enabled state. No extension files or data are copied.
+  Each selected ID is installed serially by `extensions.install`, using its existing verified Chrome Web Store package
+  and native permission prompt. Declines are skipped. Test mode requires an injected installer and never contacts a store.
+- **Browsers:** Opera (`com.operasoftware.Opera`) and Opera GX (`com.operasoftware.OperaGX`) join the existing Chromium
+  list. Opera's single-profile application-root layout is also supported. Local State `profile.info_cache` supplies
+  every safe profile folder and its display name. Comet/Perplexity, Arc, Chromium and GX have ordered Safe Storage service
+  candidates; the first existing service wins. Detection and fixture overrides never substitute real paths in test mode.
+- **Safari:** `importers/safari.js` copies Bookmarks.plist and History.db with journals; binary plists are converted by
+  macOS plutil on the temporary copy, then parsed by the already-installed plist module. History retains URL, visits,
+  latest time and available title. EPERM/EACCES produces “Dot needs Full Disk Access to read Safari” and the shell button
+  opens `x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles`. The file section explains Passwords
+  app CSV export. A successful CSV import offers an explicit Move CSV to Trash action; it refuses if the CSV changed.
+- **Reliability:** before any category writes, `backup.beforeImport` creates a private local safety snapshot under
+  `<target profile>/import-backups/<timestamp>-<random>/`, copying existing Dot stores as-is (vault/wallet remain
+  encrypted) and, when cookies are selected, the target session cookie database and its journals. Backup failure stops
+  writes. The path is sent before writes and retained in the summary. Login import dedupes exact origin+username, skips
+  unchanged secrets, and updates only changed passwords. Wallet batches dedupe exact validated content. Bookmarks dedupe
+  URL within a folder/space and retain separate folders on reload. History keeps the larger visit count and later time;
+  cookies overwrite the same identity. Each category has its own failure boundary. SQL iteration, decryption and writes
+  yield in batches, and shell progress contains only category/counts. Final summary has imported/updated/skipped/failed
+  for all eight categories; Copy report builds only fixed category names and bounded integer counts in main.
+
+**Validation:** `test/wave3-import.js` is in `npm run check`. Fixtures create both cookie meta versions, root and Network
+cookie paths, a live synthetic WAL, legacy/modern Web Data, extension preferences/manifests, named multi-profile Local
+State, Opera layouts and Safari binary plist/history. Only fake secrets and safeStorage are used. Guards reject real
+browser/Dot paths and the security CLI. Checks cover backup-before-write, repeated imports, changed passwords, locked
+and cross-profile targets, category failures, progress, CSV ownership/Trash, counts-only reports, private refusal and
+3,000+ logins/50,000 history rows/11,000+ cookies. `test/wave3-ui.js` runs the production controls with a tiny DOM.
+`test/e2eWave3Import.js`, registered in e2e.js, checks actual cookies in the target Electron session, flags, isolation,
+second-run dedupe, the summary and sender/private refusal. `passWave3Import` adds **four scenes**: profiles, selected
+preview with masked card, summary and Safari. This worktree's expected PNG total is **191 = base 187 + this pass's 4**;
+parallel builders must add their own deltas. Electron/e2e/shots cannot run in this sandbox; their native proof remains
+for the host runner. No dependency, AI/MCP surface, source-browser mutation, release or commit is added by this pass.
