@@ -411,6 +411,10 @@ function menuItems(m, id, P, { split = [], W } = {}) {
       s.pinned ? { label: 'Unpin tab', click: run('unpin') } : { label: 'Pin tab', click: run('pin') },
       ...(web(s) ? [s.muted ? { label: 'Unmute tab', click: run('unmute') } : { label: 'Mute tab', click: run('mute') }] : [])
     ],
+    web(s) && W ? [
+      { label: 'Live captions', click: live(() => require('./captions').begin(W, 'captions', { tabId: id }).then(r => { if (!r.ok) W.shellView.webContents.send('listen:error', r); })) },
+      { label: 'Take meeting notes', click: live(() => require('./captions').begin(W, 'sheet', { tabId: id }).then(r => { if (!r.ok) W.shellView.webContents.send('listen:error', r); })) }
+    ] : [],
     s.pinned ? [] : [
       { label: 'Add to new group', click: live(() => editGroup(P, m.group([id]))) },
       ...(elsewhere.length ? [{ label: 'Add to group', submenu: elsewhere.map(g => ({ label: groupLabel(g), click: live(() => { if (m.groupOf(g.id)) m.addToGroup([id], g.id); }) })) }] : []),
@@ -426,11 +430,7 @@ function menuItems(m, id, P, { split = [], W } = {}) {
       { label: 'Close tab', click: live(() => m.close(id)) },
       { label: 'Close other tabs', enabled: others(m, id, i).length > 0, click: run('close-others') },
       { label: 'Close tabs to the right', enabled: rightOf(m, id, i).length > 0, click: run('close-right') }
-    ],
-    web(s) && W ? [
-      { label: 'Live captions', click: live(() => require('./captions').begin(W, 'captions', { tabId: id }).then(r => { if (!r.ok) W.shellView.webContents.send('listen:error', r); })) },
-      { label: 'Take meeting notes', click: live(() => require('./captions').begin(W, 'sheet', { tabId: id }).then(r => { if (!r.ok) W.shellView.webContents.send('listen:error', r); })) }
-    ] : []
+    ]
   );
 }
 

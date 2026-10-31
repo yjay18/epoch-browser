@@ -5,7 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 // Defense in depth: expose nothing unless this document is the chat page itself.
 if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathname)) {
-  const EVENTS = ['chat:delta', 'chat:update','prompt:ask','prompt:settled','takeover:update']; // streamed reply text; chat start/done, list, mode changes; the live step and paused state
+  const EVENTS = ['chat:delta', 'chat:update','prompt:ask','prompt:settled','takeover:update', 'voice:realtime-ended', 'voice:settings', 'voice:realtime-visibility', 'voice:closed']; // streamed reply text; chat start/done, list, mode changes; the live step and paused state
   const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
   const s = v => (typeof v === 'string' ? v : undefined);
   contextBridge.exposeInMainWorld('dotChat', {
@@ -16,6 +16,7 @@ if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathna
         selectionId: s(o.selectionId), background: typeof o.background === 'boolean' ? o.background : undefined });
     },
     setLab:(chatId,on)=>call('chat:lab',{chatId,on}),lab:()=>call('lab:open',{}),prompts:()=>call('prompt:list',{}),reply:(id,choice)=>call('prompt:reply',{id,choice}),
+    voiceState: () => call('voice:state', {}), voiceEngine: engine => call('voice:engine', { engine }),
     dictationState: () => call('chat:dictation-state', {}),
     dictation: () => call('chat:dictation', {}),
     stop: chatId => call('chat:stop', { chatId: s(chatId) }),
@@ -64,6 +65,13 @@ if (typeof location !== 'undefined' && location.protocol === 'file:' && /\/(?:sh
     editImage: value => ipcRenderer.invoke('media:edit-image', value),
     armMic: confirmationToken => ipcRenderer.invoke('media:arm-mic', { confirmationToken }),
     confirm: operation => ipcRenderer.invoke('media:confirm', { operation }),
-    stop: () => ipcRenderer.invoke('media:stop', {})
+    stop: () => ipcRenderer.invoke('media:stop', {}),
+    realtimeConnect: (sdp, chatId, transcribeToken, speakToken) => ipcRenderer.invoke('media:realtime-connect', { sdp, chatId, transcribeToken, speakToken }),
+    realtimeHangup: callId => ipcRenderer.invoke('media:realtime-hangup', { callId }),
+    realtimeUsage: value => ipcRenderer.invoke('media:realtime-usage', value),
+    realtimeTranscript: value => ipcRenderer.invoke('media:realtime-transcript', value),
+    realtimeTool: value => ipcRenderer.invoke('media:realtime-tool', value),
+    realtimeConfirm: (callId, token, allow) => ipcRenderer.invoke('media:realtime-tool-confirm', { callId, token, allow }),
+    realtimeVisible: visible => ipcRenderer.invoke('media:realtime-visible', { visible })
   });
 }

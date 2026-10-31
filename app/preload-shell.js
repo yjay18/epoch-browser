@@ -15,7 +15,7 @@ const EVENTS = ['navigation:update', 'tabs:update', 'tab:active', 'agent:log', '
   'tabs:edit-group',
   // Chrome extensions (ARCHITECTURE.md 31): the bar's action buttons, badges and the store's Add to Dot
   'site-apps:edit', 'media:update', 'extensions:update', 'sidebar:update', 'sidebar:resize', 'sidebar:quick', 'sidebar:edit', 'reading:update', 'site-styles:update', 'shortcuts:update',
-  'write-ai:show', 'listen:error', 'image:card']; // 70: AI where you type opens its card
+  'write-ai:show', 'listen:error', 'image:card', 'voice:push']; // 70: AI where you type opens its card
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
@@ -28,6 +28,8 @@ const pathOf = f => { try { return webUtils && f ? webUtils.getPathForFile(f) : 
 contextBridge.exposeInMainWorld('dot', {
   platform: process.platform,
   image: { screenshot: () => call('image:screenshot', {}), describe: () => call('image:describe-page', {}), art: () => call('image:open-art', {}), action: (token, action, question) => call('image:card-action', { token, action, question }) },
+  voice: { prepare: text => call('voice:prepare', { text }), execute: (token, tapped) => call('voice:execute', { token, tapped }), state: () => call('voice:state', {}), dictation: () => call('voice:dictation', {}) },
+  readAloud: { start: () => call('read-aloud:start', {}), stop: () => call('read-aloud:stop', {}) },
   navigation: { close: () => call('navigation:close', {}), promote: () => call('navigation:promote', {}), hover: (id, rect) => call('navigation:hover', { id, rect: box(rect) }), hideHover: () => call('navigation:hide-hover', {}) },
   archived: { list: text => call('archived:list', { text }), reopen: id => call('archived:reopen', { id }) },
   shortcuts: { get: () => call('shortcuts:get', {}), run: id => call('shortcuts:run', { id }) },

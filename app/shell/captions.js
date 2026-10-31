@@ -41,8 +41,11 @@
         const cost=el('p','listen-message');cost.id='captionCost';menu.append(cost,button('Copy last 2 minutes',()=>api.copy().then(()=>{message.textContent='Copied';})),button('Stop captions',()=>api.stop()));
       }
       let drag;
-      header.onpointerdown=e=>{if(e.target.closest('button'))return;drag={x:e.screenX,y:e.screenY,px:state.x,py:state.y};header.setPointerCapture(e.pointerId);};
-      header.onpointerup=e=>{if(!drag)return;api.options({x:Math.max(0,Math.min(1,drag.px+(e.screenX-drag.x)/Math.max(1,state.dragWidth||100))),y:Math.max(0,Math.min(1,drag.py+(e.screenY-drag.y)/Math.max(1,state.dragHeight||100)))});drag=null;};
+      header.onpointerdown=e=>{if(e.target.closest('button'))return;drag={x:e.screenX,y:e.screenY,px:state.x,py:state.y,frame:0};header.setPointerCapture(e.pointerId);};
+      // Screen coordinates, because the view itself moves under the pointer; live moves skip the disk write.
+      const dragTo=(e,live)=>{const x=Math.max(0,Math.min(1,drag.px+(e.screenX-drag.x)/Math.max(1,state.dragWidth||100))),y=Math.max(0,Math.min(1,drag.py+(e.screenY-drag.y)/Math.max(1,state.dragHeight||100)));api.options(live?{x,y,live:true}:{x,y});};
+      header.onpointermove=e=>{if(!drag||drag.frame)return;drag.frame=requestAnimationFrame(()=>{if(drag){drag.frame=0;dragTo(e,true);}});};
+      header.onpointerup=header.onpointercancel=e=>{if(!drag)return;cancelAnimationFrame(drag.frame);dragTo(e,false);drag=null;};
       header.tabIndex=0;header.setAttribute('aria-label','Move captions with arrow keys');header.onkeydown=e=>{if(!e.key.startsWith('Arrow'))return;e.preventDefault();api.options({x:Math.max(0,Math.min(1,state.x+(e.key==='ArrowLeft'?-.05:e.key==='ArrowRight'?.05:0))),y:Math.max(0,Math.min(1,state.y+(e.key==='ArrowUp'?-.05:e.key==='ArrowDown'?.05:0)))});};
     }
     if(s.mode==='sheet')return;

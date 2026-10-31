@@ -8315,3 +8315,204 @@ servers, hidden test windows and an in-memory clipboard, restoring test state af
 `w5-image-06-editor`. The checked-out foundation was already **227 PNGs**, so the image lane raises the manifest,
 header and e2e expectation by seven to **234**. Electron, save dialogs, macOS clipboard/VoiceOver and rendering remain
 integrator checks; this lane runs Node only.
+
+## 78. Wave 5: talk to Dot, read aloud, voice chat
+
+This lane builds on §77. The §59 paragraph saying “Dot creates no audio stream…” is superseded **for Standard voice
+with STT and for Realtime**. Without STT, the existing dictation/text loop remains. No agent or MCP audio, microphone
+or media-generation API is added. The appended commands and shortcut rows are:
+
+| Command | Shortcut | Behavior |
+|---|---|---|
+| `/talk` · Talk to Dot | ⌥Space (hold) | Release transcribes; the command-menu action toggles recording |
+| `/read aloud` · Read aloud | ⌘⌥R | Read the selection or start at the first visible paragraph |
+
+These defaults do not overlap Dot's existing commands or standard macOS Spotlight/input-source shortcuts. Talk uses
+both `before-input-event` key edges, so a native menu accelerator cannot consume key-up; it remains editable through
+the profile shortcut table. Blur cancels a held recording. Read aloud has a normal menu accelerator. Neither is global.
+
+**Talk to Dot.** `voice-command.js` exports the pure, ordered `routeUtterance(text, ctx)`: browser/tab/space/navigation
+and search commands, page questions, then an existing `/do` goal. Empty/noise/oversized input is ignored. A trusted main
+plan binds the understood text and an opaque one-use token to the exact renderer/window/tab snapshot for 60 seconds.
+`shell/voice-pill.js/.css` paints the words before execution. All closes need a tap, including the required multi-tab
+confirmation; changed tabs require a new plan. Multi-tab close reuses `tab-actions.chatTurn`, retaining pinned/busy
+checks and reopen records. Spoken yes cannot confirm. Other commands reuse `command-sources.inShell` or the normal tab
+navigation methods. Page questions open normal chat with `@page`; agent fallbacks use the existing `/do` path and show
+the result in the pill and chat.
+
+The five-dot meter remains visible while capture is open. `armMic` precedes every microphone acquisition. Push-to-talk
+uses `DotAudio`'s appended `capture:true` / `finish()` complete-WebM path; click mode uses VAD or the second click.
+Release transcribes with feature `voice`. Escape, Stop, hiding/unload, a 60-second recording limit and push-to-talk blur
+close capture. Missing STT shows “Add an OpenAI key in Settings › AI to talk to Dot” with Settings and, where the existing
+native capability supports it, Use dictation in the bar. Test mode cannot invoke native dictation or a real microphone.
+
+**Read aloud.** `read-aloud.js`, `read-aloud-page.js` and `shell/read-player.*` implement the command, Reader toolbar
+button, quick-settings action and main-frame selection context menu. Reader keeps its closed root. Its isolated state
+gives only the reading runtime access to that root; a native owner mouse/key event checks the toolbar request in world
+1009, with no website IPC bridge. Extraction uses Reader's rendered extraction when available, otherwise article/main/
+body text. The text-node walker never reads field values and excludes forms, controls, editable regions, frames,
+hidden/transparent/text-security content, password/card/OTP labels and card-like digit strings. At most 200,000 characters
+live in the session's memory, without transcript files.
+
+Exact sentence offsets map to admitted DOM nodes. CSS Custom Highlight ranges and paragraph jumps run in world 1009,
+without wrapping or replacing page nodes. Highlighting rechecks node connectivity, text and exclusions. Offscreen text
+scrolls smoothly, instantly with reduced motion. A real paragraph click chooses a position; it cannot supply model input.
+Natural speech uses short sentence chunks within paragraphs, with the next chunk prefetched so each sentence highlight
+starts at its playback boundary. For pages over 5,000 characters the player shows `About $… est. · Mac voice is free`
+before natural speech. Estimates use §77's single `PRICES` table. Natural calls use `media-ai.speak`, feature `voice`;
+Mac speech runs only in the trusted player and only with `localService` voices. Play/pause uses real pause/resume;
+previous/next sentence, 0.75–2× speed, natural/Mac voice and Close are present.
+
+The player is a small sandboxed, isolated native `WebContentsView` with a minimal preload and exact main-frame sender
+kind `read-player`. Only its rectangle intercepts input, leaving the page clickable. It is visible only on its source
+tab, while playback continues across tab switches. Navigation, crash, tab close, another read-aloud start and Close
+remove the view, highlight and session. `DotAudio` permits background playback on a visibility change **only** in this
+trusted player, still closes every capture, and stops playback on unload/Escape. Private reading reuses §50's Allow
+once card before extraction; that exact player/session authorization covers speech chunks, without private persistence.
+Theme refresh includes the player. `data/voice-symbols.json` holds 7×7 masks rendered by `panel-presets`; all new surfaces
+use §76 motion/popover tokens and stationary reduced-motion pulses.
+
+**Standard voice chat.** `pages/chat-voice.js.createAudio` is a second injectable state machine; `create` remains the
+dictation fallback. `pages/chat-voice-host.js` owns trusted device/renderer plumbing. VAD speech ends, transcription goes
+through §77, and the owner's text uses `chat.js`'s normal send function, preserving selected model, tools, caps,
+attachments and taint rules. Completed streamed sentences use §77 speech or a local Mac voice when natural voice is off
+or unkeyed. The microphone stays visibly monitored during Thinking/Speaking for barge-in. Owner speech immediately
+cancels playback and the old reply, invalidates stale continuations, then starts another turn. Listening, Thinking and
+Speaking appear beside “Voice mode · tap to stop”. Escape, chat change, hiding, unload, Stop, caps and two minutes without
+owner speech end it. No raw audio is written or retained after its transcription request.
+
+### GPT Realtime
+
+`pages/media-voice-settings.js` owns only `#media-voice` through `DotMediaSettings.register`. It adds Standard / Realtime
+segments, Realtime model, voice and time limit. The composer's attached menu remembers the same profile choice. Standard
+says “Any model, your tools”; Realtime says “Fastest, OpenAI only · about $0.10–0.30 a minute”. Without an OpenAI key,
+Realtime shows the key hint and keeps Standard. The existing settings-store `media-config.validate` delegate adds:
+
+| Field | Default / bounds |
+|---|---|
+| `voiceEngine` | `standard`; `standard` or `realtime` |
+| `realtimeModel` | `gpt-realtime`; `gpt-realtime` or `gpt-realtime-mini` |
+| `realtimeVoice` | `marin`; `marin`, `cedar` or a foundation voice |
+| `realtimeMaxMinutes` | 30; integer 1–120 |
+
+`media-ai.js` appends `realtimeConnect`, `realtimeHangup`, `realtimeUsage` and `realtimeCheck`, using only `globalThis.fetch`
+installed by `http.js`. The preset OpenAI host/key, redirect refusal and sanitized-error policy remain. Main posts
+multipart `sdp` + JSON `session` to `/v1/realtime/calls`, accepting only 201, `application/sdp`, a bounded answer and a
+same-origin Location ending in a valid call id. Shape failures name only the status. A 404 or 400 “unknown endpoint”
+uses `/v1/realtime/client_secrets` and a second SDP request **inside main**. Neither the owner key nor an ephemeral
+secret reaches a renderer, result/error or log. The fixed voice prompt treats page/tool text as untrusted data. This
+follows the [official WebRTC guide](https://developers.openai.com/api/docs/guides/voice-webrtc?api=realtime), retaining
+the owner's requested models.
+
+`voice-realtime.js` binds calls to the renderer/profile/window and owns tools, transcripts, caps and lifetime.
+`pages/realtime-client.js` is pure with an injected transport. The real host creates WebRTC and `oai-events` after mic
+arming, exchanges only SDP through main, applies the answer and plays the remote track. The client accepts both current
+and older audio-transcript names, streams assistant text, stores owner transcription, handles barge-in with output
+clear/cancel, and supports `session.update`. Live voice changes send an update; a model change ends the call so a new
+explicit start uses it. Mute/End and “Realtime · m:ss · $… so far · est.” appear in the composer.
+
+Tools are exactly `browser_command`, `read_page`, `ask_agent`. Browser commands reuse V1; destructive commands, and
+commands after untrusted reads, return a composer tap card. Cancel clears the pending main card as well. `read_page`
+uses the existing guarded page-context/agent read source, capped at 20,000 characters, with untrusted data and the
+existing tab/dashboard/view taint flags. Agent handoffs need a tap and reuse `agentCall` with `voiceTainted:true`;
+existing skill confirmation gates receive those initial flags and the instant-command shortcut cannot bypass them.
+No audio capability enters the agent. Tool output uses function-call-output, followed by `response.create`. Speech
+cannot invoke the tap IPC.
+
+`response.done` normalizes bounded nonnegative integer audio/text/cached tokens. Main deduplicates response ids and
+records OpenAI / the call model / feature `voice` via `usage.record`, with transient private rows. `PRICES.realtime`
+contains the requested USD-per-million estimates: gpt-realtime audio 32/64, text 4/16, cached audio .40; mini audio 10/20
+and text .60/2.40. Mini's unlisted cached-audio rate conservatively uses its uncached rate. Caps are checked before
+connect, after each response and every 15 seconds, reserving an estimated next minute. A main timer enforces the chosen
+time limit. Escape, chat close/change and unload close the peer and request best-effort main hangup. Hiding immediately
+stops mic tracks and pauses remote audio; a hidden call ends after 60 seconds. Returning needs an explicit Unmute tap
+to acquire a fresh armed track.
+
+Realtime text uses `chat-store.voiceMessage`, normal history rendering and encrypted retention, flagged
+`voice:'realtime'`. Private chats use the existing memory-only store and per-use transcription/speech confirmations.
+Only completed messages persist; audio never does. Page-derived voice replies retain the existing `tabTainted` and
+`dashboardTainted` flags in history, and later typed turns seed their normal confirmation gates from those flags.
+
+The appended trusted IPC is:
+
+| Channel | Sender / boundary |
+|---|---|
+| `voice:prepare`, `voice:execute` | Shell/chat; ≤4,000 chars, owner-bound plan, tap/stale-tab checks |
+| `voice:dictation`, `voice:state`, `voice:engine` | Dictation shell only; state shell/chat; engine chat only |
+| `read-aloud:start`, `read-aloud:reader-request`, `read-aloud:stop` | Shell; Stop also accepts the exact player |
+| `read-aloud:data`, `read-aloud:highlight` | Exact player only; current-session text/ranges |
+| `media:realtime-connect`, `media:realtime-hangup` | Chat only; ≤128 KiB SDP, owned call id; private per-use tokens |
+| `media:realtime-usage`, `media:realtime-transcript` | Chat only; bounded numeric usage/text, deduplicated ids |
+| `media:realtime-tool`, `media:realtime-tool-confirm` | Chat only; allowlist, ≤4,000-char args, expiring tap token |
+| `media:realtime-visible` | Chat only; boolean visibility and main 60-second deadline |
+
+Web pages, extensions and subframes cannot use these channels. All capture/playback paths consult the main test flag
+first. Realtime tests use a synthetic main call and fake transport, never a real peer or network audio. Shots use
+synthetic state and muted local/fake audio. `test/media-fake.js` adds SDP/session fields, 201 answer/Location, client
+secrets, hangup and configurable STT words, retaining no auth values or uploaded audio.
+
+**Checks and handoff.** `test/wave5-voice.js` is appended to `npm run check`: routing, close tap/stale-plan safety,
+extraction exclusions, sentence/position/highlight mapping, cost copy, fake-clock barge-in/hide/idle, pending mic
+cancellation and no devices/sound; SDP multipart/fallback/status/secret refusal, settings bounds, Realtime events,
+usage/cap stops, tool round trips, Cancel/Confirm, main renderer/call isolation, tainted handoff and private transcript
+nonpersistence. `test/e2eWave5Voice.js` is registered in `e2e.js`. Named check groups cover the fake pill command and
+agent paths; trusted player, sensitive exclusions, moving sentence range, controls/tab binding; Settings/composer
+engine choices; full Standard fake turn/barge-in; Realtime streamed history/cost/barge-in; and web-sender refusals.
+The test restores provider/settings overrides and closes its local fixtures.
+
+`passWave5Voice` calls `test/shotWave5Voice.js` for exactly seven scenes, retaining the usual size prefix:
+`w5-voice-pill-listening`, `w5-voice-pill-confirm`, `w5-voice-reader-dark`, `w5-voice-reader-light`,
+`w5-voice-standard-speaking`, `w5-voice-realtime-speaking`, `w5-voice-engine-menu`.
+The foundation was already **227**; this lane raises the constant, header and matching e2e assertion to **234 PNGs**.
+Electron e2e/shot code is written and syntax checked, not executed in this sandbox.
+
+`test/real-keys.js --tasks realtime --budget 0.30` (Electron, opt-in, `OPENAI_API_KEY`) dispatches to
+`test/real-keys-realtime.js`: fresh temporary userData, mock Keychain, hidden offscreen receive-only peer, no microphone
+or audio player, 45-second deadline, a 16-output-token text request for PONG, metering and hangup. No SDP, provider error
+or secret is printed. `--fake --tasks realtime` runs only synthetic Node checks. No real-key probe was run here.
+
+New production files: `voice-command.js`, `voice-realtime.js`, `read-aloud.js`, `read-aloud-page.js`,
+`data/voice-symbols.json`, `shell/voice-pill.js/.css`, `shell/read-player.html/.js/.css`,
+`shell/preload-read-player.js`, `pages/chat-voice-host.js/.css`, `pages/realtime-client.js`.
+Integration changes: `main.js`, `preload-shell.js`, `media-ipc.js`, `media-ai.js`, `media-config.js`, `command-list.js`,
+`incognito.js`, `looks.js`, `nav-extras.js`, `reading-page.js`, `chat-store.js`, `agent.js`, `shell/shell.js`,
+`pages/audio-capture.js`, `pages/chat-voice.js`, `pages/chat.js/.html`, `pages/preload-chat.js`,
+`pages/media-voice-settings.js`, `pages/media-settings.css`, `package.json`, `e2e.js`, `shot.js` and this section.
+New test/support files: `test/wave5-voice.js`, `test/e2eWave5Voice.js`, `test/shotWave5Voice.js`,
+`test/voice-fixture.js`, `test/real-keys-realtime.js`; extended `test/media-fake.js` and `test/real-keys.js`.
+
+No dependencies, commits, owner data, packaged-app launches or real-provider calls were made. Integration still needs
+to verify Electron WebRTC/permissions, live key/account endpoint access, Mac/natural playback, hardware VAD/barge-in/echo,
+closed-root highlighting, native player geometry/focus and rendered shots. Natural voice uses sentence-sized chunks
+within paragraphs to keep highlights aligned; there are no provider word timestamps.
+
+Exact new `test/e2eWave5Voice.js` check names (the last group expands per channel):
+
+- `Wave 5 Voice pill listening uses a fake microphone`
+- `Wave 5 Voice pill transcribes and executes the browser command`
+- `Wave 5 Voice pill reaches the gated agent fallback`
+- `Wave 5 Voice read aloud opens its trusted player`
+- `Wave 5 Voice read aloud excludes password card OTP and hidden text`
+- `Wave 5 Voice isolated sentence highlight appears`
+- `Wave 5 Voice player sentence controls move the highlight`
+- `Wave 5 Voice highlight moves to a different sentence range`
+- `Wave 5 Voice player speed and voice controls work`
+- `Wave 5 Voice player stays bound to its source tab`
+- `Wave 5 Voice player returns with its tab`
+- `Wave 5 Voice settings engine toggle renders`
+- `Wave 5 Voice settings engine choice saves per profile`
+- `Wave 5 Voice composer engine menu renders both engines`
+- `Wave 5 Voice Standard completes a fake chat turn`
+- `Wave 5 Voice Standard barge-in stops playback`
+- `Wave 5 Voice Realtime fake transport streams stored transcripts and cost`
+- `Wave 5 Voice Realtime barge-in changes the composer state`
+- `Wave 5 Voice Realtime can start without a standard chat model`
+- `Wave 5 Voice rejects web sender voice:prepare`
+- `Wave 5 Voice rejects web sender voice:execute`
+- `Wave 5 Voice rejects web sender voice:dictation`
+- `Wave 5 Voice rejects web sender read-aloud:start`
+- `Wave 5 Voice rejects web sender read-aloud:data`
+- `Wave 5 Voice rejects web sender media:realtime-connect`
+- `Wave 5 Voice rejects web sender media:realtime-usage`
+- `Wave 5 Voice rejects web sender media:realtime-tool`
+- `Wave 5 Voice rejects web sender media:realtime-tool-confirm`

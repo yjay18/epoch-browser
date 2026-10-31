@@ -5,3 +5,4 @@
 .media-controls .field { width:100%; min-width:0; }
 .media-controls input[type=range] { accent-color:var(--accent); width:100%; }
 @media(max-width:850px) { .media-controls { grid-template-columns:minmax(0,1fr); } }
+.media-engine-segments{display:flex;gap:6px;margin:12px 0 18px;flex-wrap:wrap}.media-engine-segments button{display:flex;flex:1;min-width:180px;flex-direction:column;align-items:flex-start;gap:5px;padding:12px;border-radius:12px;transition:background var(--t-quick) var(--ease-std)}.media-engine-segments button[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--bg))}.media-engine-segments small{font-size:11px;font-weight:400;color:var(--muted)}

@@ -147,7 +147,7 @@ function contextMenuItems(tabId, p, P) {
   // pass D1 (25.2): spelling and print entries (print.js) and picture in picture on a video (pip.js); a failure adds nothing
   const extra = (mod, fallback) => { try { return require(mod).menuItems(tabId, p, P, m()) || fallback; } catch { return fallback; } };
   const pr = extra('./print', {}), pip = extra('./pip', []), codes = extra('./twofactor', []), write = extra('./write-ai', []); // 70: Rewrite with AI
-  const groups = [Array.isArray(pr.top) ? pr.top : [], link, [...edit, ...codes, ...extra('./source-local', []), ...(Array.isArray(write) ? write : []), ...(Array.isArray(pip) ? pip : [])], Array.isArray(pr.bottom) ? pr.bottom : [], inspectItem, extra('./image-actions', [])];
+  const groups = [Array.isArray(pr.top) ? pr.top : [], link, [...edit, ...codes, ...extra('./source-local', []), ...extra('./read-aloud', []), ...(Array.isArray(write) ? write : []), ...(Array.isArray(pip) ? pip : [])], Array.isArray(pr.bottom) ? pr.bottom : [], inspectItem, extra('./image-actions', [])];
   return groups.filter(g => g.length).flatMap((g, i) => (i ? [{ type: 'separator' }, ...g] : g));
 }
 

@@ -144,12 +144,12 @@ function register(c) {
   c.handle('listen:mic-ready', async (_p, { W }) => { const s = states.get(W); if (!s?.active || s.micReady) return BAD; s.micReady = true; try { await s.capture.start(); return { ok: true }; } catch { stop(W, 'Audio capture is unavailable', !!s.transcript); return { ok: false, message: 'Audio capture is unavailable' }; } }, 'captions');
   c.handle('listen:chunk', (p, { W }) => { const s = states.get(W), b = require('./media-ipc').binary(p.audio, media.MAX_AUDIO); if (!s?.active || s.mode !== 'notes' || !s.includeMic || !b || !['audio/wav','audio/webm;codecs=opus'].includes(p.mime) || !s.mixPending) return BAD; s.mixPending--; if (!s.mixPending) s.mixed?.(); enqueue(s, { audio: b, mime: p.mime }); return { ok: true }; }, 'captions');
   c.handle('listen:options', (p, { W }) => {
-    const s = states.get(W); if (!s || Object.keys(p).some(k => !['x','y','size','showOriginal','language','translateTo','menu'].includes(k))) return BAD;
-    if (['x','y'].some(k => p[k] !== undefined && (!Number.isFinite(p[k]) || p[k] < 0 || p[k] > 1)) || p.size !== undefined && !['S','M','L'].includes(p.size) || ['showOriginal','menu'].some(k => p[k] !== undefined && typeof p[k] !== 'boolean')) return BAD;
+    const s = states.get(W); if (!s || Object.keys(p).some(k => !['x','y','size','showOriginal','language','translateTo','menu','live'].includes(k))) return BAD;
+    if (['x','y'].some(k => p[k] !== undefined && (!Number.isFinite(p[k]) || p[k] < 0 || p[k] > 1)) || p.size !== undefined && !['S','M','L'].includes(p.size) || ['showOriginal','menu','live'].some(k => p[k] !== undefined && typeof p[k] !== 'boolean')) return BAD;
     if (p.language !== undefined && (typeof p.language !== 'string' || p.language.length > 40)) return BAD;
     if (p.language !== undefined && p.language !== 'auto' && !/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(p.language) || p.translateTo !== undefined && (typeof p.translateTo !== 'string' || p.translateTo.length > 40 || p.translateTo !== '' && !/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(p.translateTo))) return BAD;
     const pref = prefs(W.profile); for (const k of ['x','y','size','showOriginal']) if (p[k] !== undefined) pref[k] = p[k];
-    if (!W.profile.incognito && W.profile.dir) { try { require('./store').writePrivate(path.join(W.profile.dir, 'captions.json'), JSON.stringify(pref)); } catch { return { ok: false, message: 'Caption position could not save' }; } }
+    if (!p.live && !W.profile.incognito && W.profile.dir) { try { require('./store').writePrivate(path.join(W.profile.dir, 'captions.json'), JSON.stringify(pref)); } catch { return { ok: false, message: 'Caption position could not save' }; } }
     for (const k of ['language','translateTo','menu']) if (p[k] !== undefined) s[k] = p[k]; layout(W); publish(s); return { ok: true };
   }, 'captions');
   c.handle('listen:copy', (_p, { W }) => { const s = states.get(W); if (!s || s.mode !== 'captions') return BAD; const text = s.lines.filter(r => r.at > Date.now() - 120000).map(r => r.text).join('\n'); require('electron').clipboard.writeText(text); return { ok: true }; }, 'captions');

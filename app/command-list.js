@@ -260,11 +260,13 @@ const DotCommands = Object.freeze([
     d: 'Open settings'
   },
   {c:'/capture',d:'Capture to inbox',secret:true},
-  { c: '/captions', d: 'Live captions', secret: true, shortcut: 'CmdOrCtrl+Alt+Shift+C', group: 'Voice and images' },
-  { c: '/meeting notes', d: 'Take meeting notes', secret: true, shortcut: 'CmdOrCtrl+Alt+Shift+N', group: 'Voice and images' },
+  { c: '/captions', d: 'Live captions', secret: true, shortcut: 'CmdOrCtrl+Alt+Shift+C', group: 'Voice' },
+  { c: '/meeting notes', d: 'Take meeting notes', secret: true, shortcut: 'CmdOrCtrl+Alt+Shift+N', group: 'Voice' },
   { c: '/notes', d: 'Meeting notes', secret: true },
   { c: '/screenshot ask', d: 'Screenshot and ask', secret: true, shortcut: 'CmdOrCtrl+Alt+Shift+S', group: 'Page' },
   { c: '/art', d: 'Make art', secret: true },
-  { c: '/describe images', d: 'Describe images on this page', secret: true }
+  { c: '/describe images', d: 'Describe images on this page', secret: true },
+  { c: '/talk', d: 'Talk to Dot', secret: true, shortcut: 'Alt+Space', group: 'Voice' },
+  { c: '/read aloud', d: 'Read aloud', secret: true, shortcut: 'CmdOrCtrl+Alt+R', group: 'Voice' }
 ]);
 if (typeof module !== 'undefined') module.exports = DotCommands;

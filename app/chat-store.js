@@ -163,6 +163,7 @@ function clean(c) {
     if (!m || (m.role !== 'user' && m.role !== 'assistant') || typeof m.text !== 'string') continue;
     const x = { id: typeof m.id === 'string' ? m.id.slice(0, 24) : 'm' + hex(4), role: m.role, text: m.text.slice(0, MAX_REPLY), at: num(m.at) || 0 };
     if(Array.isArray(m.wire)&&JSON.stringify(m.wire).length<=HISTORY_CHARS)x.wire=omitRecall(m.wire);
+    if(m.voice === 'realtime') x.voice = 'realtime';
     if(m.labOn===true)x.labOn=true;
     if(typeof m.pageInfo==='string')x.pageInfo=m.pageInfo.slice(0, PAGE_LIMIT);
     if (typeof m.context === 'string') x.context = m.context.slice(0, PAGE_LIMIT + 4 * OTHER_LIMIT + 2000);
@@ -172,7 +173,7 @@ function clean(c) {
     for (const k of ['provider', 'model', 'paused', 'error']) if (typeof m[k] === 'string') x[k] = m[k].slice(0, 300);
     for (const k of ['inTokens', 'outTokens']) if (num(m[k]) !== undefined) x[k] = num(m[k]);
     if (num(m.usd) !== undefined) x.usd = m.usd;
-    for (const k of ['est', 'free', 'plan', 'stopped', 'cut', 'instant']) if (m[k] === true) x[k] = true; // plan: a subscription covered it (pass 4.6)
+    for (const k of ['est', 'free', 'plan', 'stopped', 'cut', 'instant', 'tabTainted', 'dashboardTainted']) if (m[k] === true) x[k] = true; // plan: a subscription covered it (pass 4.6)
     if (typeof m.note === 'string') x.note = m.note.slice(0, 200);
     messages.push(x);
   }
@@ -655,7 +656,7 @@ function create(c = {}) {
     const window = require('./profiles').windowOf(prof), m = tabsOf();
     const prompt = (req, options) => ctx?.promptInWindow && window ? ctx.promptInWindow(window, req, options) : pctx(prof)?.prompt(req, options);
     const edits = require('./tab-actions').chatTurn(prof, m, {
-      tainted: () => !!chat?.messages.some(m => m.wire?.length || m.refs?.length),
+      tainted: () => !!chat?.messages.some(m => m.tabTainted || m.dashboardTainted || m.wire?.length || m.refs?.length),
       confirm: async req => await prompt({ kind: 'action', origin: 'Dot chat', text: req.question,
         choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }) === 'yes'
     });
@@ -805,7 +806,7 @@ function create(c = {}) {
       Object.assign(skills.state, {
         goal: text,
         ownerMessage:text,model:sel.model,window:turnWindow,viewTainted:false,
-        dashboardTainted:chat.messages.some(m=>m.wire?.length||m.refs?.some(r=>!r.url.startsWith('dot://dashboard/')))||!!dashboard?.widgets.some(w=>w.recipe||w.watch||w.computed||require('./dashboard-context').external(w)),
+        dashboardTainted:chat.messages.some(m=>m.tabTainted||m.dashboardTainted||m.wire?.length||m.refs?.some(r=>!r.url.startsWith('dot://dashboard/')))||!!dashboard?.widgets.some(w=>w.recipe||w.watch||w.computed||require('./dashboard-context').external(w)),
         prompt:turnPrompt,
         dashboardId:dashboard?.id,
         ownerContent:chat.messages.filter(m=>m.role==='user').map(m=>m.text).join('\n')+'\n'+text,
@@ -1321,6 +1322,24 @@ function create(c = {}) {
 
   // ---- what the IPC handlers ask (each on this profile's instance) ----
   const find = id => chats.find(x => x.id === idArg(id));
+  // External voice transcripts use the same encrypted retention policy as typed messages; no audio enters the store.
+  async function voiceMessage({ chatId, role, text, messageId, done = true, realtime = false, model = 'gpt-realtime', usd = 0, broadcast = true, tainted = false }) {
+    await ready;
+    if (!['user', 'assistant'].includes(role) || typeof text !== 'string' || text.length > MAX_REPLY || !text.trim()) return bad('Choose a short voice message');
+    let chat = chatId ? find(chatId) : null;
+    if (chatId && !chat) return bad('That chat is gone');
+    const ai = settingsOf().get('ai'), provider = ai.provider === 'openai-compatible' ? (P().resolve(ai.baseUrl)?.id || 'custom') : ai.provider;
+    if (!chat) { const now = Date.now(); chat = { id: hex(8), title: titleOf(text), at: now, createdAt: now, provider, model: ai.model, messages: [] }; chats.unshift(chat); if (chats.length > MAX_CHATS) chats.length = MAX_CHATS; }
+    if (streams.has(chat.id) || chat.messages.length >= MAX_MSGS) return bad('Start a new chat');
+    let message = messageId && chat.messages.find(m => m.id === messageId && m.role === role && m.voice === 'realtime');
+    if (!message) { message = { id: 'm' + hex(4), role, at: Date.now() }; chat.messages.push(message); }
+    Object.assign(message, { text, ...(realtime ? { voice: 'realtime' } : {}), ...(role === 'assistant' ? { provider: realtime ? 'openai' : provider, model: realtime ? model : ai.model, usd, est: true } : {}) });
+    if (tainted) message.tabTainted = message.dashboardTainted = true;
+    if (done) delete message.streaming; else message.streaming = true;
+    chat.at = Date.now(); if (done) persist();
+    if (broadcast) emit('chat:update', { kind: 'voice-transcript', chatId: chat.id, title: chat.title, message: pub(message) });
+    return { ok: true, chatId: chat.id, messageId: message.id, title: chat.title, message: pub(message) };
+  }
   async function listView(query) { await ready; return { ok: true, chats: list(typeof query === 'string' ? query : ''), retention: retention(), store: locked ? 'locked' : reset ? 'reset' : 'ok' }; }
   async function historyView() { await ready; return { ok: true, chats: list(), retention: retention() }; }
   function setLab(id,on){if(typeof on!=='boolean')return bad('choose Lab on or off');const chat=find(id);if(!chat)return {ok:false,error:'not-found'};chat.lab=on;const skill=skillSessions.get(chat.id);if(skill){skill.state.lab=on;if(!on&&prof)for(const j of require('./lab').list(prof).jobs)if(j.taskId===skill.state.taskId)require('./lab').stop(prof,j.id);}persist();emit('chat:update',{kind:'lab',chatId:chat.id,lab:on});return {ok:true};}
@@ -1394,7 +1413,7 @@ function create(c = {}) {
     }) || offSettings;
   } catch { /* settings without onChange: retention applies at the next start */ }
   const inst = { busy: () => streams.size > 0, requestText, barSend, profile: prof, get ready() { return ready; }, get queue() { return queue; }, load: () => { ready = new Promise(r => { settle = r; }); return load(); },
-    list, catalog, send, setLab, purgeNow, listView, historyView, stop, getChat, rename, remove, context, models, setModel, modeView, openLink, expand,
+    voiceMessage, list, catalog, send, setLab, purgeNow, listView, historyView, stop, getChat, rename, remove, context, models, setModel, modeView, openLink, expand,
     _chats: () => chats,
     dispose() { for (const s of streams.values()) s.abort(); offSettings(); live.delete(inst); } };
   live.add(inst);

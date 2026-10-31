@@ -536,7 +536,7 @@ async function send() {
   loadList();
   return r.ok ? S.messages.filter(m => m.role === 'assistant').at(-1)?.text : '';
 }
-function stop() { if (S.chatId) call(api.stop(S.chatId)); }
+function stop() { if (S.chatId) return call(api.stop(S.chatId)); }
 // a simple command ("open youtube", "search for …") runs without a model; main decides for sure (agent.quickIntent)
 const QUICK = /^\s*(?:please\s+)?(?:open|go\s+to|goto|visit|show\s+me|take\s+me\s+to|launch|bring\s+up|pull\s+up|navigate\s+to|search|google|look\s+up)\s+\S/i;
 function setBg(on) { $('bg').checked = on; document.body.classList.toggle('bg-on', on); }
@@ -546,6 +546,11 @@ function listen() {
   api.on('chat:update', d => {
     if (!d) return;
     if (d.kind === 'image-selection') { if (S.busy) return status('Stop the current reply before attaching an image', true); selection = d.selection; renderSelection(); $('input').value = 'Continue discussing this image'; autosize(); $('input').focus(); return; }
+    if (d.kind === 'voice-transcript' && d.message) {
+      if (S.chatId !== d.chatId) { S.chatId = d.chatId; S.messages = []; $('title').textContent = d.title; }
+      const i = S.messages.findIndex(m => m.id === d.message.id); if (i >= 0) S.messages[i] = d.message; else S.messages.push(d.message);
+      renderLog(); loadList(); return;
+    }
     if (d.kind === 'title' && d.chatId === S.chatId) $('title').textContent = d.title;
     if (d.kind === 'dashboard-context') { if(S.busy)return status('Stop the current reply before changing dashboards',true);newChat();dashboardContext(d.id,d.name);if(d.request)$('input').value=d.request;$('input').focus();return; }
     if(d.kind==='dashboard-detached'&&d.chatId===S.chatId)dashboardContext();
@@ -591,6 +596,7 @@ function listen() {
     const m = S.messages.find(x => x.id === d.messageId);
     if (!m) return;
     m.text += d.text;
+    voice.delta?.(m.text);
     paintLive();
   });
 }
@@ -630,6 +636,8 @@ async function selectOnPage() {
   else if (r.error !== 'cancelled') status(errText(r), true);
 }
 
+let mediaStt = false;
+window.dotMedia?.capabilities().then(c => { mediaStt = c.ok && c.stt; renderAction(); });
 let dictationAvailable = false, dictationHelp = '', dictationTimer, utterance;
 function renderAction() {
   const text = !!$('input').value.trim();
@@ -637,7 +645,7 @@ function renderAction() {
   $('send').hidden = S.busy || !text;
   $('send').disabled = !ready;
   $('send').title = ready ? 'Send' : 'Add a key to send';
-  $('voice').hidden = S.busy || text || !dictationAvailable || !ready;
+  $('voice').hidden = S.busy || text || !(dictationAvailable || mediaStt) || !ready && !window.dotVoiceChat?.canStartWithoutModel?.();
 }
 // The native call cannot report success: if no text arrives within 8 s, stop and say where dictation is turned on.
 async function dictate() {
@@ -649,22 +657,25 @@ async function dictate() {
   dictationTimer = setTimeout(() => { if ($('input').value === before) { voice.stop(); status(dictationHelp, true); } }, 8000);
   return true;
 }
-const voice = window.DotVoice.create({
+const dictationVoice = window.DotVoice.create({
   input: () => $('input').value,
   listen: dictate,
   stopListening: () => { clearTimeout(dictationTimer); $('input').blur(); },
   send,
   cancelSpeech: () => window.speechSynthesis?.cancel(),
   state: active => { $('voiceState').hidden = !active; },
-  speak: text => new Promise(resolve => {
+  speak: text => new Promise(async resolve => {
+    if ((await window.dotMedia?.capabilities())?.isTest) return resolve(true);
     const synth = window.speechSynthesis, local = synth?.getVoices().find(v => v.localService);
     if (!local) return resolve(false);
     utterance = new SpeechSynthesisUtterance(text); utterance.voice = local;
     utterance.onend = () => resolve(true); utterance.onerror = () => resolve(false); synth.speak(utterance);
   })
 });
+const voice = window.DotVoiceHost ? window.DotVoiceHost.install({ legacy: dictationVoice, input: $('input'), send, cancelSend: stop, state: active => { $('voiceState').hidden = !active; }, status, chatId: () => S.chatId, busy: () => S.busy, onEngineChange: renderAction }) : dictationVoice;
+window.dotVoiceChat = voice;
 addEventListener('pagehide', () => voice.stop());
-document.addEventListener('visibilitychange', () => { if (document.hidden) voice.stop(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && !voice.isRealtime?.()) voice.stop(); });
 function init() {
   if (!api) { status('This page only works inside Dot', true); return; }
   emptyEl = $('empty');

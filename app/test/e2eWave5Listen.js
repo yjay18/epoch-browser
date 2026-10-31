@@ -15,7 +15,7 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, invoke, mainExports
     s.capture.chunk({ audio: Buffer.from([1,2,3]), mime: 'audio/webm' });
     check('Wave 5 Listen captions show transcribed lines', !!await until(() => run("document.getElementById('captionLines').textContent.includes('Audio bytes:')")));
     check('Wave 5 Listen tab has recording indicator', !!await until(() => wr.shellView.webContents.executeJavaScript(`!!document.querySelector('.tab.listen-recording[data-id="${tab}"]')`)));
-    for (const event of [{ type: 'mouseDown', x: 80, y: 28, button: 'left', clickCount: 1 }, { type: 'mouseMove', x: 20, y: 12, button: 'left' }, { type: 'mouseUp', x: 20, y: 12, button: 'left', clickCount: 1 }]) wc.sendInputEvent(event);
+    for (const event of [{ type: 'mouseDown', x: 80, y: 28, globalX: 380, globalY: 428, button: 'left', clickCount: 1 }, { type: 'mouseMove', x: 20, y: 12, globalX: 320, globalY: 412, button: 'left' }, { type: 'mouseUp', x: 20, y: 12, globalX: 320, globalY: 412, button: 'left', clickCount: 1 }]) wc.sendInputEvent(event);
     check('Wave 5 Listen drag position is saved per profile', !!await until(() => C.prefs(P0).x < .5 && fs.existsSync(prefFile)));
     const remembered = C.prefs(P0).x;
     await run("document.getElementById('captionMenuButton').click();document.getElementById('captionTranslate').value='fr';document.getElementById('captionTranslate').dispatchEvent(new Event('change'));true");

@@ -259,7 +259,7 @@ function createWindow(P, { fill, body } = {}) {
   W.phasePrefs = OFFSCREEN;
   const m = W.tabs = tabs.createManager({
     win, barHeight: W.barH, viewPrefs: OFFSCREEN, profile: P, spaces: spaces.of(P),
-    onChange: s => { send(W, 'tabs:update', s); require('./phone').update(W); require('./media-player').refresh(W); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); require('./recall').seen(W); require('./captions').layout(W); },
+    onChange: s => { W.readAloudLayout?.(); send(W, 'tabs:update', s); require('./phone').update(W); require('./media-player').refresh(W); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); require('./recall').seen(W); require('./captions').layout(W); },
     onActive: id => {
       navigation.changed(W);
       if (W.ghostsOpen) setGhosts(W, false);
@@ -281,7 +281,7 @@ function createWindow(P, { fill, body } = {}) {
     titleOf: (space, url) => (P.incognito ? '' : history.of(P).titleOf(space, url)), // a restored tab's title before it loads
     // pass D1 (25.2): picture in picture and cosmetic filtering watch each tab; auto PiP when one stops showing; the shield's state
     // the disposers run in tabs.detach (a surfaced ghost going back to being a ghost): no scriptlets (33), no chrome.tabs (31)
-    onWebContents: (id, wc) => { const media = require('./media-player').watch(W, wc, { tabId: id }); const n = navigation.watch(W, id, wc), r = reading.watch(P, id, wc, (ch, data) => send(W, ch, data)), styles = require('./site-styles').watch(P, id, wc, (ch, data) => send(W, ch, data), W.tabs); pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc); return () => { media(); n.dispose(); r(); styles(); x(); if (typeof b === 'function') b(); }; },
+    onWebContents: (id, wc) => { const readVoice = require('./read-aloud').watch(W, id, wc); const media = require('./media-player').watch(W, wc, { tabId: id }); const n = navigation.watch(W, id, wc), r = reading.watch(P, id, wc, (ch, data) => send(W, ch, data)), styles = require('./site-styles').watch(P, id, wc, (ch, data) => send(W, ch, data), W.tabs); pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc); return () => { readVoice(); media(); n.dispose(); r(); styles(); x(); if (typeof b === 'function') b(); }; },
     onDeactivate: id => { navigation.capture(W, id); pip.leave(P, id); },
     onOpenLink: (id, url, disposition) => navigation.popup(W, id, url, disposition),
     onVisibility: () => limiter.throttle(),
@@ -378,6 +378,7 @@ function closeWindow(W) {
   require('./phone').invalidate(W);
   require('./media-player').dispose(W);
   require('./captions').closeWindow(W);
+  require('./read-aloud').dispose?.(W);
   sidebar.dispose(W);
   if (!P.incognito && windowsOf(P).length === 1) require('./recovery').clean(P);
   ghost.panelClosed(W.tabs);
@@ -486,6 +487,7 @@ function layout(W) {
   }
   navigation.layout(W);
   W.listenLayout?.();
+  W.readAloudLayout?.();
   raiseShell(W);
   send(W, 'layout:update', { ...options, autoHide, fullscreen: W.winFs, pageLeft: left, pageRight: right, barHeight: W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar, revealed: visibleH > 4 });
   pluginHost.layout(W.profile);
@@ -543,6 +545,7 @@ function setDock(W, open) {
   }
   W.dockEntering = !!open && !W.dockOpen && motion.enabled();
   W.dockOpen = !!open && !!W.dock;
+  if (!open) W.dock?.webContents.send?.('voice:closed', {});
   layout(W);
   if (W.dockNeedsLoad) { W.dockNeedsLoad = false; W.dock.webContents.loadURL(tabs.CHAT_URL + '?dock=1').catch(e => process.stderr.write(`chat panel load failed: ${e.message}\n`)); }
   if (W.dockOpen) W.dock.webContents.focus();
@@ -696,7 +699,7 @@ function handle(channel, fn, from = 'shell') {
       for (const f of froms) {
         // the bar, the vertical tab rail and the split divider (pass D1) are this window's trusted shell views
         if (f === 'shell') { if ((e.sender === X.navigationView?.webContents || e.sender === X.shellView.webContents || e.sender === X.tabRail?.webContents || e.sender === X.sidebarView?.webContents || e.sender === X.panelBar?.webContents || e.sender === X.panelDivider?.webContents || e.sender === X.performanceView?.webContents || e.sender === X.panelFrame?.webContents || X.tabs.isSplitter(e.sender)) && e.senderFrame === e.sender.mainFrame) { via = 'shell'; break; } }
-        else if (X.tabs.isInternalSender(e, f)) { via = f; break; }
+        else if (f === 'read-player' ? e.sender === X.readAloudView?.webContents && e.senderFrame === e.sender.mainFrame : X.tabs.isInternalSender(e, f)) { via = f; break; }
       }
       if (via) { W = X; break; }
     }
@@ -1074,7 +1077,9 @@ function buildMenu(target = focusedW()) {
         { label: 'Make art', enabled: !fsW?.profile.incognito, click: on(W => require('./art').open(W)) },
         { label: 'Describe images on this page', enabled: !fsW?.profile.incognito, click: on(W => { require('./image-actions').describe(W).catch(() => {}); }) },
         { label: 'Live captions', ...binding('/captions'), click: on(W => { require('./captions').begin(W, 'captions').then(r => { if (!r.ok) send(W, 'listen:error', r); }); }) },
-        { label: 'Take meeting notes', ...binding('/meeting notes'), click: on(W => { require('./captions').begin(W, 'sheet').then(r => { if (!r.ok) send(W, 'listen:error', r); }); }) }
+        { label: 'Take meeting notes', ...binding('/meeting notes'), click: on(W => { require('./captions').begin(W, 'sheet').then(r => { if (!r.ok) send(W, 'listen:error', r); }); }) },
+        { label: 'Talk to Dot', id: 'shortcut:/talk', click: on(W => send(W, 'voice:push', { toggle: true })) },
+        { label: 'Read aloud', ...binding('/read aloud'), click: on(W => require('./read-aloud').start(W).catch(() => {})) }
       ]
     }
   ]));
@@ -1201,6 +1206,8 @@ app.whenReady().then(async () => {
     toggleGhosts: W => ({ ok: true, open: setGhosts(W, !W.ghostsOpen) }),
     layoutWindow: W => layout(W),
     openBrowser: P => openWindow(P),
+    openVoiceChat: async W => { setDock(W, true); const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); },
+    runVoiceAgent: (W, goal, voiceTainted) => agentCall(W, W.profile, agent.run, { goal, voiceTainted }),
     newWindow, // 27.3: another window of a profile (Move to new window)
     // a task's commands go to the window it started in (skills.session keeps it): false when that window is gone
     useWindow: (P, W) => { if (!P || !W || !allW.has(W) || W.profile.id !== P.id || !W.tabs || !alive(W)) return false; if (windows.get(P.id) !== W) setCurrent(W); return true; },
@@ -1259,6 +1266,7 @@ app.whenReady().then(async () => {
   require('./media-ipc').register(ctx);
   require('./captions').register(ctx); require('./meeting-notes').register(ctx);
   require('./art').register(ctx); require('./image-actions').register(ctx);
+  require('./voice-command').register(ctx); require('./read-aloud').register(ctx); require('./voice-realtime').register(ctx);
   require('./source-local').register(ctx);require('./focus').register(ctx);require('./site-time').register(ctx);
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
@@ -1306,8 +1314,8 @@ app.on('web-contents-created', (_e, wc) => {
   });
   wc.on('before-input-event', (e, i) => {
     const P=profiles.ofWebContents(wc);
-    const owner = P && windowsOf(P).find(w => [w.shellView, w.tabRail, w.sidebarView, w.panelBar, w.panelDivider, w.performanceView, w.dock, ...w.panels?.values() || []].some(v => v?.webContents === wc) || w.tabs.idOf(wc) != null);
-    if (owner) sidebar.input(owner, wc, e, i);
+    const owner = P && windowsOf(P).find(w => [w.shellView, w.tabRail, w.sidebarView, w.panelBar, w.panelDivider, w.performanceView, w.readAloudView, w.dock, ...w.panels?.values() || []].some(v => v?.webContents === wc) || w.tabs.idOf(wc) != null);
+    if (owner) { require('./voice-command').input(owner, e, i); sidebar.input(owner, wc, e, i); }
     const W = P && windowsOf(P).find(w => w.ghostsOpen && [w.shellView, w.tabRail, w.ghostView].some(v => v?.webContents === wc));
     if (W && i.type === 'keyDown' && i.key === 'Escape') { e.preventDefault(); setGhosts(W, false); return; }
     if (P && i.type==='keyDown' && i.key==='Escape' && pluginHost.transitions.has(P.id)) { e.preventDefault(); pluginHost.endTransition(P); }

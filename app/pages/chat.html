@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <!-- dot://chat (full tab) and the docked side panel (?dock=1). OWNER: CHAT builder (pass 4). Contract: ../ARCHITECTURE.md 16.3.
      Keep this CSP: no inline script or style. Model and page text only ever go in as textContent. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; media-src blob: mediastream:">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chat</title>
 <link rel="stylesheet" href="motion.css"><link rel="stylesheet" href="fonts.css">
-<link rel="stylesheet" href="chat.css">
+<link rel="stylesheet" href="chat.css"><link rel="stylesheet" href="audio-capture.css"><link rel="stylesheet" href="panel-presets.css"><link rel="stylesheet" href="chat-voice.css">
 </head>
 <body>
 <div id="app">
@@ -74,7 +74,7 @@
 </div>
 <script src="motion.js"></script><script src="ui-copy.js"></script>
 <script src="spend-words.js"></script>
-<script src="chat-voice.js"></script>
+<script src="chat-voice.js"></script><script src="audio-capture.js"></script><script src="../read-aloud.js"></script><script src="realtime-client.js"></script><script src="panel-presets.js"></script><script src="chat-voice-host.js"></script>
 <script src="chat.js"></script>
 </body>
 </html>

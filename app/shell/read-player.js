@@ -1,0 +1,67 @@
+// Playback belongs to a trusted Dot document, never to the website. Nothing persists beyond this view.
+'use strict';
+(async () => {
+  const api = window.dotRead, media = window.dotMedia, $ = id => document.getElementById(id), core = window.DotReadAloud;
+  const data = await api.data(); if (!data.ok) return api.close();
+  window.dotPanelPresets.addMasks(data.symbols);
+  const icon = (id, name) => { $(id).innerHTML = window.dotPanelPresets.symbol(name); };
+  for (const [id, name] of [['readClose', 'voice-close'], ['readBack', 'voice-back'], ['readNext', 'voice-next']]) icon(id, name);
+  $('readTitle').textContent = data.title || 'Read aloud';
+  $('readSpeed').value = data.settings.speed;
+  $('readVoice').value = data.naturalVoice && data.settings.naturalVoice && !data.settings.voice.startsWith('system:') ? 'natural' : 'mac';
+  $('readVoice').options[0].disabled = !data.naturalVoice;
+  const chunks = core.sentences(data.text); let at = core.position(chunks, data.start), generation = 0, playing = false, paused = false, speechResolve, player, utterance, next, confirmationToken, confirmed = false, naturalApproved = data.text.length <= 5000, closed = false;
+  const status = text => { $('readStatus').textContent = text; };
+  const paint = () => { icon('readPlay', playing ? 'voice-pause' : 'voice-play'); $('readPlay').setAttribute('aria-label', playing ? 'Pause' : 'Play'); $('readPlay').title = playing ? 'Pause' : 'Play'; };
+  function pause() { playing = paused = false; speechResolve?.(false); speechResolve = null; generation++; player?.stop(); window.speechSynthesis?.cancel(); next = null; paint(); }
+  async function stop() { if (closed) return; closed = true; pause(); await media.stop(); api.close(); }
+  const request = i => media.speak({ text: chunks[i].text, voice: data.settings.voice.startsWith('system:') ? 'alloy' : data.settings.voice, speed: Number($('readSpeed').value), feature: 'voice', confirmationToken });
+  async function play() {
+    if (!chunks.length || closed) return;
+    if ($('readVoice').value === 'natural' && !naturalApproved) { naturalApproved = true; status(core.costCopy(data.text, data.prices.ttsPer1kChars) + ' · Play to start'); return; }
+    if (data.privateConfirmed && !confirmed) { const c = await media.confirm('speak'); if (!c.ok) return status(c.message); confirmationToken = c.confirmationToken; confirmed = true; }
+    playing = true; const turn = ++generation; paint();
+    while (playing && turn === generation && at < chunks.length) {
+      const chunk = chunks[at], h = await api.highlight({ start: chunk.start, end: chunk.end });
+      if (!h.ok || turn !== generation) { if (turn === generation) { pause(); status('The page changed'); } return; }
+      status(chunk.text);
+      if ($('readVoice').value === 'natural') {
+        const r = await (next?.at === at ? next.promise : request(at)); next = null;
+        if (turn !== generation) return;
+        if (!r.ok) { pause(); status(r.message); await media.stop(); return; }
+        if (at + 1 < chunks.length) next = { at: at + 1, promise: request(at + 1) };
+        player = window.DotAudio.play(r.audio); if (paused) player.pause(); await player.finished;
+      } else {
+        const ok = await new Promise(resolve => {
+          speechResolve = resolve;
+          if (data.isTest) return resolve(true);
+          const synth = window.speechSynthesis, locals = synth?.getVoices().filter(v => v.localService) || [], voice = locals.find(v => 'system:' + v.name === data.settings.voice) || locals[0];
+          if (!voice) return resolve(false);
+          utterance = new SpeechSynthesisUtterance(chunk.text); utterance.voice = voice; utterance.rate = Number($('readSpeed').value);
+          utterance.onend = () => resolve(true); utterance.onerror = () => resolve(false); synth.speak(utterance);
+        });
+        if (!ok && turn === generation) { pause(); status('No local Mac voice is available'); return; }
+      }
+      if (turn !== generation) return;
+      // Test mode never plays sound and advances only through the controls, keeping fixture positions observable.
+      if (data.isTest) { pause(); return; }
+      at++;
+    }
+    if (turn === generation) { pause(); at = 0; status('Finished'); }
+  }
+  $('readPlay').onclick = () => {
+    if (playing) { playing = false; paused = true; player?.pause(); window.speechSynthesis?.pause(); paint(); }
+    else if (paused) { paused = false; playing = true; player?.resume(); window.speechSynthesis?.resume(); paint(); }
+    else play();
+  };
+  const jump = offset => { pause(); at = Math.max(0, Math.min(chunks.length - 1, offset)); play(); };
+  $('readBack').onclick = () => jump(at - 1); $('readNext').onclick = () => jump(at + 1);
+  $('readSpeed').onchange = $('readVoice').onchange = () => { pause(); play(); };
+  $('readClose').onclick = stop;
+  api.onJump(({ offset }) => jump(core.position(chunks, offset)));
+  api.onLook(look => { const bg = look.tokens?.bg; if (bg) document.documentElement.style.setProperty('--bg', bg); for (const key of ['fg', 'muted', 'line', 'accent']) if (look.tokens?.[key]) document.documentElement.style.setProperty('--' + key, look.tokens[key]); document.body.classList.toggle('light', look.theme === 'light'); });
+  window.addEventListener('keydown', e => { if (e.key === 'Escape') stop(); });
+  window.addEventListener('pagehide', () => { closed = true; pause(); media.stop(); });
+  // Switching tabs hides only the player; playback continues until navigation or explicit Stop.
+  paint(); if (data.text.length > 5000 && $('readVoice').value === 'natural') status(core.costCopy(data.text, data.prices.ttsPer1kChars)); else play();
+})();
