@@ -83,7 +83,7 @@
         <span id="findCount" class="count" aria-live="polite"></span>
         <button id="findPrev" class="icon sm" aria-label="Previous match" title="Previous  ⇧↵"><svg aria-hidden="true"><use href="#g-back"/></svg></button>
         <button id="findNext" class="icon sm" aria-label="Next match" title="Next  ↵"><svg aria-hidden="true"><use href="#g-forward"/></svg></button>
-        <button id="findClose" class="esc" aria-label="Close find" title="Close find">Esc</button>
+        <button id="findClose" class="esc close-button" aria-label="Close" title="Close (Esc)">×</button>
       </span>
       <!-- a site asks (download, permission): takes row 2, never takes focus, no overlay -->
       <div id="prompt" class="pcard" role="group" aria-label="A site is asking" hidden>
@@ -144,20 +144,20 @@
         <div id="siteClearConfirm" class="site-confirm" hidden><p>Clear cookies and site data? Cookies shared with subdomains are cleared too.</p><button id="siteClearYes">Clear data</button><button id="siteClearNo">Cancel</button></div>
         <label class="site-row">Agent rules<select id="siteAgent" aria-label="Agent rules"><option value="default">Default</option><option value="never">Never open</option><option value="ask">Always ask</option></select></label>
         <button id="siteAgentSettings" type="button" class="site-action">Manage agent rules</button>
-        <p id="siteSafe" class="sm-n"></p><button id="siteInstallApp">Install as app…</button><button id="siteSendPhone">Send to phone</button><button id="siteAddPanel" type="button" class="site-action">Add to sidebar…</button><p id="siteMessage" class="sm-n" role="status"></p>
+        <button id="siteInstallApp">Install as app…</button><button id="siteSendPhone">Send to phone</button><button id="siteAddPanel" type="button" class="site-action">Add to sidebar…</button><p id="siteSafe" class="sm-n"></p><p id="siteMessage" class="sm-n" role="status"></p>
       </div>
       <!-- omnibox suggestions while typing words or an address; overlay -->
       <ul id="suggest" role="listbox" aria-label="Suggestions" hidden></ul>
       <section id="commandPopover" class="command-popover" role="dialog" aria-label="Commands" hidden><input id="commandFilter" placeholder="Filter commands" aria-label="Filter commands" autocomplete="off" spellcheck="false"><div id="commandGroups"></div></section>
       <!-- One panel for lists: downloads, history, /model, spaces. Overlay. -->
       <section id="list" class="agent list" role="dialog" aria-labelledby="listTitle" hidden>
-        <div class="agent-head"><span id="listTitle" class="q"></span><button id="listClose" class="esc" aria-label="Close list" title="Close list">Esc</button></div>
+        <div class="agent-head"><span id="listTitle" class="q"></span><button id="listClose" class="esc close-button" aria-label="Close" title="Close (Esc)">×</button></div>
         <ul id="listItems"></ul>
         <p id="listFoot" class="foot"></p>
       </section>
       <!-- Agent answers, step log and confirm card. Shown only while the overlay is open. -->
       <section id="agent" class="agent" aria-label="Agent" tabindex="-1" hidden>
-        <div class="agent-head"><span id="agentQ" class="q"></span><label class="lab-toggle"><input id="agentLab" type="checkbox" role="switch"><span>Lab<small>Run code and work with files</small></span></label><button id="openLab" class="tk">Files</button><button id="agentPause" class="tk" title="Pause the agent and take the wheel" hidden>Pause</button><button id="agentClose" class="esc" aria-label="Close agent panel" title="Close agent panel">Esc</button></div>
+        <div class="agent-head"><span id="agentQ" class="q"></span><label class="lab-toggle"><input id="agentLab" type="checkbox" role="switch"><span>Lab<small>Run code and work with files</small></span></label><button id="openLab" class="tk">Files</button><button id="agentPause" class="tk" title="Pause the agent and take the wheel" hidden>Pause</button><button id="agentClose" class="esc close-button" aria-label="Close" title="Close (Esc)">×</button></div>
         <ol id="agentLog" class="log" aria-live="polite"></ol>
         <div id="confirm" class="confirm" role="alertdialog" aria-labelledby="confirmWhat" aria-describedby="confirmWhy" tabindex="-1" hidden>
           <p class="ask">The agent wants to</p>
@@ -169,7 +169,7 @@
       </section>
       <!-- pass 4.5: the start page panel (17.8.3): every start-page command's function, plus Show in bar. Overlay. -->
       <section id="startPanel" class="agent start" aria-label="Start page" hidden>
-        <div class="agent-head"><span class="q">Start page</span><button id="startClose" class="esc" aria-label="Close start page panel" title="Close start page panel">Esc</button></div>
+        <div class="agent-head"><span class="q">Start page</span><button id="startClose" class="esc close-button" aria-label="Close" title="Close (Esc)">×</button></div>
         <div id="startBody"></div>
         <p id="startFoot" class="foot"></p>
       </section>
@@ -197,7 +197,7 @@
 <nav id="sidebarStrip" aria-label="Sidebar"><button id="performanceOpen" class="icon" title="Performance" aria-label="Performance" aria-pressed="false"><svg aria-hidden="true"><use href="#g-gauge"/></svg></button><div id="panelPins"></div><button id="panelAdd" class="icon" title="Add web panel" aria-label="Add web panel"><svg aria-hidden="true"><use href="#g-plus"/></svg></button><div id="mediaSidebar" class="mini-player" hidden></div><button id="quickOpen" class="icon" title="Quick settings" aria-label="Quick settings"><svg aria-hidden="true"><use href="#g-dials"/></svg></button></nav>
 <div id="panelResize" role="separator" aria-orientation="vertical" aria-label="Resize side panel" aria-valuemin="360" aria-valuenow="640" tabindex="0"></div>
 <div id="panelFrame"></div>
-<div id="panelToolbar"><span id="panelName"></span><button id="panelMore" aria-label="Panel zoom and reload menu" title="Zoom and reload">⋯</button><button id="panelPin" aria-label="Pin panel" title="Pin panel" aria-pressed="false"><svg aria-hidden="true"><use href="#g-pin"/></svg><span id="panelPinLabel">Pin</span></button><button id="panelClose" class="icon" aria-label="Close panel" title="Close panel"><svg aria-hidden="true"><use href="#g-close"/></svg></button></div>
+<div id="panelToolbar"><span id="panelName"></span><button id="panelMore" aria-label="Panel zoom and reload menu" title="Zoom and reload">⋯</button><button id="panelPin" aria-label="Pin panel" title="Pin panel" aria-pressed="false"><svg aria-hidden="true"><use href="#g-pin"/></svg><span id="panelPinLabel">Pin</span></button><button id="panelClose" class="icon close-button" aria-label="Close" title="Close (Esc)">×</button></div>
 <section id="performance" aria-label="Performance">
   <div class="performance-gauges">
     <section aria-label="RAM"><h2>RAM</h2><div id="ramGauge" class="dot-gauge"></div><p id="ramUsage" class="gauge-value" aria-live="polite">—</p><label class="limit-toggle">Limit RAM<input id="ramEnabled" type="checkbox" role="switch"></label><label>Budget <output id="ramLimitValue">2 GB</output><input id="ramLimit" type="range" min="1" max="16" step="1" value="2" aria-label="RAM budget" disabled></label></section>
@@ -207,7 +207,7 @@
   <h2>Top tabs</h2><ol id="performanceTabs"></ol><p id="performanceMessage" role="status"></p>
 </section>
 <section id="quickSettings" role="dialog" aria-label="Quick settings" hidden>
-  <div class="quick-head"><strong>Quick settings</strong><button id="quickClose">Esc</button></div>
+  <div class="quick-head"><strong>Quick settings</strong><button id="quickClose" class="close-button" aria-label="Close" title="Close (Esc)">×</button></div>
   <fieldset><legend>This page</legend>
   <label class="site-row">Ad and tracker blocking<input id="quickBlock" type="checkbox" role="switch"></label>
   <label class="site-row">Reader mode<input id="quickReader" type="checkbox" role="switch"></label>
@@ -223,10 +223,10 @@
   <label class="site-row">Pause all schedules<input id="quickSchedules" type="checkbox" role="switch"></label>
   <label class="site-row"><span>Teach Dot<small>Record steps to make a reusable task</small></span><input id="quickTeach" type="checkbox" role="switch"></label>
   <label class="site-row">Background agent<input id="quickAgent" type="checkbox" role="switch"></label>
-  </fieldset><fieldset><legend>Browser</legend><button id="quickPerformance">Performance</button><button id="quickManage">Manage panels</button></fieldset><p id="quickMessage" role="status"></p>
+  </fieldset><fieldset id="quickBrowser"><legend>Browser</legend><button id="quickPerformance">Performance</button><button id="quickManage">Manage panels</button></fieldset><p id="quickMessage" role="status"></p>
 </section>
 <section id="panelEditor" role="dialog" aria-modal="true" aria-labelledby="panelEditorTitle" hidden>
-  <div class="quick-head"><strong id="panelEditorTitle">Add to sidebar</strong><button id="panelEditorClose" aria-label="Cancel panel edit">Esc</button></div>
+  <div class="quick-head"><strong id="panelEditorTitle">Add to sidebar</strong><button id="panelEditorClose" class="close-button" aria-label="Close" title="Close (Esc)">×</button></div>
   <p id="panelEditorUrl"></p><form id="panelEditorForm">
     <label>Name<input id="panelEditorName" maxlength="40" required autocomplete="off"></label>
     <fieldset><legend>Icon</legend><div id="panelIconPicker" role="group" aria-label="Panel icon"></div>
@@ -237,9 +237,9 @@
     <button id="panelEditorSave" type="submit">Add to sidebar</button>
   </form>
 </section>
-<section id="phonePopover" role="dialog" aria-modal="true" aria-labelledby="phoneTitle" hidden><div class="quick-head"><strong id="phoneTitle">Send to phone</strong><button id="phoneClose" aria-label="Close">Esc</button></div><canvas id="phoneQR" aria-label="Scan with your phone"></canvas><p id="phoneUrl"></p><p id="phoneMessage" role="status"></p></section>
+<section id="phonePopover" role="dialog" aria-modal="true" aria-labelledby="phoneTitle" hidden><div class="quick-head"><strong id="phoneTitle">Send to phone</strong><button id="phoneClose" class="close-button" aria-label="Close" title="Close (Esc)">×</button></div><canvas id="phoneQR" aria-label="Scan with your phone"></canvas><p id="phoneUrl"></p><p id="phoneMessage" role="status"></p></section>
 <section id="aiPopover" role="dialog" aria-modal="true" aria-labelledby="aiTitle" hidden>
-  <div class="quick-head"><strong id="aiTitle">Rewrite with AI</strong><button id="aiClose" type="button" aria-label="Close">Esc</button></div>
+  <div class="quick-head"><strong id="aiTitle">Rewrite with AI</strong><button id="aiClose" type="button" class="close-button" aria-label="Close" title="Close (Esc)">×</button></div>
   <p id="aiQuestion" hidden></p>
   <div id="aiPresets" role="group" aria-labelledby="aiScope" hidden></div>
   <form id="aiCustom" hidden><p id="aiScope"></p><div class="ai-row"><input id="aiInstruction" maxlength="300" autocomplete="off" placeholder="Describe a change" aria-label="Describe a change"><button type="submit">Rewrite</button></div></form>

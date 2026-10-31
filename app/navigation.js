@@ -74,7 +74,7 @@ function layout(W) {
   const [width, height] = W.win.getContentSize();
   if (s.mode === 'peek') {
     const b = peekBounds(W);
-    s.peek.view.setBackgroundColor(motion.color(W.profile));
+    s.peek.view.setBackgroundColor('#ffffff');
     motion.place(W.win, s.chrome, { x: 0, y: 0, width, height }, true);
     motion.place(W.win, s.peek.view, { ...b, y: b.y + 44, height: Math.max(1, b.height - 44) }, true);
     s.info = { ...s.info, bounds: b, frame: W.tabs.frame() }; paint(W);
@@ -123,7 +123,7 @@ function peekLink(m, value, space = m.currentSpace()) {
   // the tab's own webPreferences: "Open as tab" adopts this view as it is
   const view = new (require('electron').WebContentsView)({ webPreferences: { ...W.viewPrefs, ...tabs.tabPrefs(W.profile),
     session: source ? source.wc.session : m.spaces.sessionFor(space), sandbox: true, contextIsolation: true, nodeIntegration: false, disableHtmlFullscreenWindowResize: true } });
-  view.setBorderRadius(14); view.setBackgroundColor(motion.color(W.profile)); profiles.tag(view.webContents, W.profile);
+  view.setBorderRadius(14); view.setBackgroundColor('#ffffff'); profiles.tag(view.webContents, W.profile);
   const wc = view.webContents;
   const off = require('./blocker').watch(W.profile, null, wc); require('./safe-browsing').watch(W.profile, wc);
   s.peek = { view, url, space, off };

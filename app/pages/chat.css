@@ -134,7 +134,7 @@ select.field option, select.field optgroup { background: var(--panel, var(--bg))
 .row .lab-toggle { flex: none; height: 28px; padding: 0 6px; color: var(--muted); font-size: 11.5px; cursor: pointer; }
 /* the Lab switch: a track with one dot, as on dot://settings */
 .row .lab-toggle input { appearance: none; flex: none; margin: 0; width: 24px; height: 14px; border-radius: 7px; position: relative; cursor: pointer;
-  border: 1px solid var(--line-strong); background: color-mix(in srgb, var(--fg) 4%, transparent); }
+  border: 1px solid var(--line-strong); background:var(--hover); }
 .row .lab-toggle input::after { content: ''; position: absolute; top: 2px; left: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .row .lab-toggle input:checked { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .row .lab-toggle input:checked::after { left: 12px; background: var(--accent); box-shadow: 0 0 6px var(--accent); }
@@ -181,7 +181,7 @@ body.dock #side { display: none; }
 body.dock #sideBtn, body.dock #newTop { display: grid; }
 @media (max-width: 760px) { #sideBtn, #newTop { display: grid; } }
 body.side-open #side { display: flex; position: fixed; z-index: 2; top: 48px; left: 0; bottom: 0; width: min(300px, 86vw);
-                       box-shadow: 18px 0 40px rgba(0,0,0,.45); }
+                       box-shadow:8px 0 24px #0006; border-right:1px solid var(--line-strong); }
 body.dock #log { padding: 18px 14px 8px; }
 body.dock #composer { padding: 8px 12px 12px; }
 .dashboard-offer{padding:12px;border:1px solid var(--line);border-radius:var(--radius,8px);margin-top:16px}.dashboard-offer button{margin:8px 8px 0 0;color:var(--fg);background:var(--panel);border:1px solid var(--line-strong);border-radius:var(--radius,8px);padding:6px 12px;font:11px var(--mono);cursor:pointer}
@@ -262,7 +262,7 @@ body.dock:not(.side-open) #side { opacity:0; transform:translateX(-8px); transit
 @media(max-height:560px) { #input,#input:focus-visible { min-height:52px; max-height:120px; } #log { padding-top:12px; } #modelMenu { bottom:calc(100% + 12px); max-height:calc(100dvh - 180px); } }
 @media(max-width:420px) { #provPane { flex-basis:36%; min-width:100px; } #top { gap:6px; padding-inline:10px; } #spend { padding-inline:5px; } .pop li[role=option] { gap:4px; padding-inline:5px; } }
 
-#send,#stop,#voice { position:absolute; right:10px; bottom:10px; min-width:34px; min-height:34px; }
+#send,#stop,#voice { position:absolute; right:10px; bottom:10px; width:28px; height:28px; min-width:28px; min-height:28px; padding:0; border-radius:50%; }
 .row .lab-toggle input::after,.row .lab-toggle input:checked::after { left:2px; animation:none; transition:transform var(--t-base) var(--ease-pop),background-color var(--t-base); }
 .row .lab-toggle input:checked::after { transform:translateX(10px); }
 /* Retain the drawer's geometry during its discrete display exit. */
@@ -271,3 +271,7 @@ body.dock #side { position:fixed; z-index:2; top:48px; left:0; bottom:0; width:m
 #composer .row { position:static; }
 
 .pop .tag { max-width:45%; overflow:hidden; text-overflow:ellipsis; }
+
+body.dock #side { box-shadow:8px 0 24px #0006; border-right:1px solid var(--line-strong); }
+.row .lab-toggle input:disabled { opacity:.4; border-color:var(--line-strong); background:var(--hover); }
+.row .lab-toggle input:disabled::after { background:var(--muted); box-shadow:none; transform:none; }

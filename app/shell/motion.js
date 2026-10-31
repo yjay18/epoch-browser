@@ -5,11 +5,11 @@
   const pending = new Set();
   function rows(n) {
     if (n.hidden) return pending.delete(n);
-    const items = [...n.querySelectorAll('li,.command-entry,.sp-row,.site-row,.cheat-row')].slice(0, 8);
+    const items = [...n.querySelectorAll('li,.command-entry,.sp-row,.site-row,.cheat-row')].filter(row => row.checkVisibility());
     if (!items.length) return;
     pending.delete(n);
     items.forEach((row, i) => {
-      row.style.setProperty('--row-i', i); row.classList.add('motion-row');
+      row.style.setProperty('--row-i', Math.min(i, 7)); row.classList.add('motion-row');
       row.addEventListener('animationend', () => row.classList.remove('motion-row'), { once: true });
     });
   }

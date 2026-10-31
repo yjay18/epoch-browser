@@ -78,3 +78,9 @@ html body button:not(:disabled):active,html body a.btn:active { transition-durat
 
 /* A hidden window renders no frames, so its transitions would freeze mid-way: hidden documents move instantly. */
 :root.still { --motion-k:0; }
+
+html body .close-button { display:grid; place-items:center; flex:none; width:28px; height:28px; min-width:28px; min-height:28px; padding:0; border:0; border-radius:6px; background:none; color:var(--muted); font:20px/1 var(--sans,system-ui,sans-serif); cursor:pointer; }
+html body .close-button:hover { background:var(--hover); color:var(--fg); }
+dialog > header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+html body .btn.primary { background:var(--accent); border-color:var(--accent); color:#09090a; }
+html body .btn.primary:hover:not(:disabled) { background:color-mix(in srgb,var(--accent) 88%,white); }

@@ -3,13 +3,23 @@
 module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, base, shell, win, layout, setDock, dockView, setGhosts, ghostView }) => {
   const motion = require('../motion'), nav = require('../navigation'), sidebar = require('../sidebar'), plugins = require('../plugins');
   const settings = require('../settings-store').of(profile), W = require('../profiles').windowOf(profile);
-  const saved = { scale: motion.scale, shellAttached: shell.debugger.isAttached(), shellMotion: await shell.executeJavaScript(`document.documentElement.style.getPropertyValue('--motion-k')`), sidebar: settings.get('sidebar'), layout: { ...plugins.of(profile).data.layout }, size: win.getContentSize(), active: tabs.activeId(), dock: W.dockOpen, ghosts: W.ghostsOpen };
-  const made = [], fitted = new Set();
+  const saved = { scale: motion.scale, film: motion.film, shellAttached: shell.debugger.isAttached(), shellMotion: await shell.executeJavaScript(`document.documentElement.style.getPropertyValue('--motion-k')`), sidebar: settings.get('sidebar'), layout: { ...plugins.of(profile).data.layout }, size: win.getContentSize(), active: tabs.activeId(), dock: W.dockOpen, ghosts: W.ghostsOpen };
+  const made = [], fitted = new Set(), sizes = new Map();
   const fitView = async v => {
     if (!v || v.webContents.isDestroyed()) return;
     const wc = v.webContents;
     if (fitted.has(wc) && wc !== shell) await unfit(wc);
-    await fit(wc, motion.target(v)); fitted.add(wc);
+    const b = motion.target(v); await fit(wc, b); fitted.add(wc); sizes.set(wc, [b.width, b.height]);
+  };
+  // Offscreen capture must reflow at the same boundary as the native page, never scale its old bitmap to fit.
+  const fitPage = async () => {
+    const v = tabs.viewOf(tabs.activeId()), wc = v.webContents, b = v.getBounds(), old = sizes.get(wc);
+    if (!old || old[0] !== b.width || old[1] !== b.height) {
+      if (!wc.debugger.isAttached()) wc.debugger.attach();
+      await wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: b.width, height: b.height, deviceScaleFactor: 0, mobile: false });
+      fitted.add(wc); sizes.set(wc, [b.width, b.height]);
+      await sleep(35);
+    }
   };
   const k = async value => {
     motion.scale = value;
@@ -17,15 +27,17 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
   };
   const configure = value => { plugins.of(profile).configure({ layout: { ...saved.layout, position: 'top', compact: false, autoHide: false, verticalTabs: false, ...value } }); };
   const views = () => [
-    ...tabs.list().tabs.map(t => tabs.viewOf(t.id)).filter(v => v !== tabs.viewOf(tabs.activeId())),W.sidebarView, W.panelFrame, W.panelBar, W.panelDivider, W.panels?.get('motionlocal'), W.performanceView, W.tabRail, dockView(), ghostView(), nav.state(W).chrome, nav.state(W).peek?.view].filter(v => v && !v.webContents.isDestroyed() && v.getVisible());
+    ...tabs.list().tabs.map(t => tabs.viewOf(t.id)).filter(v => v !== tabs.viewOf(tabs.activeId())),W.sidebarView, W.panelFrame, W.panelBar, W.panelDivider, W.panels?.get('motionlocal'), W.performanceView, W.tabRail, dockView(), ghostView(), nav.state(W).chrome, nav.state(W).peek?.view].filter(v => v && !v.webContents?.isDestroyed?.() && v.getVisible());
   const sequence = async (name, trigger, ms, extra = []) => {
+    motion.film = true;
     await k(12); const start = performance.now(); trigger();
     for (const [i, fraction] of [0, .35, .7, 1].entries()) {
       await sleep(Math.max(0, start + ms * 12 * fraction - performance.now()));
-      if (i === 3) { await motion.settled(); for (const v of [tabs.viewOf(tabs.activeId()), ...extra]) if (v.getVisible?.() && !v.webContents.isDestroyed()) await fitView(v); }
-      await shoot(p + 'mo-' + name + '-f' + (i + 1), [...new Set([...views(), ...extra.filter(v => !v.webContents.isDestroyed())])]);
+      if (i === 3) await motion.settled();
+      await fitPage();
+      await shoot(p + 'mo-' + name + '-f' + (i + 1), [...new Set([...views(), ...extra.filter(v => !v.webContents?.isDestroyed?.())])]);
     }
-    await motion.settled(); await k(1);
+    await motion.settled(); motion.film = saved.film; await k(1);
   };
   const narrow = async (name, open, close) => {
     await k(0); win.setContentSize(760, 560); layout(); open(); await motion.settled();
@@ -80,7 +92,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await sequence('split-exit', () => tabs.unsplit(page), 170);
     await narrow('split', () => { tabs.split(page, other); tabs.activate(page); }, () => tabs.unsplit(page));
   } finally {
-    await k(0); motion.snap(win); nav.close(W, false, false); sidebar.close(W); setDock(false); setGhosts(false);
+    motion.film = saved.film; await k(0); motion.snap(win); nav.close(W, false, false); sidebar.close(W); setDock(false); setGhosts(false);
     for (const wc of fitted) if (!wc.isDestroyed()) {
       await wc.executeJavaScript(`document.documentElement.style.setProperty('--motion-k','1');true`).catch(() => {});
       if (wc === shell && saved.shellAttached) await wc.debugger.sendCommand('Emulation.clearDeviceMetricsOverride'); else await unfit(wc).catch(() => {});

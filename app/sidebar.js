@@ -65,7 +65,7 @@ function open(W, id) {
     if (!W.performanceView) W.performanceView = chrome(W, 'performance');
   } else if (!W.panels.has(id)) {
     const view = new (require('electron').WebContentsView)({ webPreferences: { ...W.phasePrefs, ...require('./tabs').tabPrefs(), session: sessionFor(W.profile, id), sandbox: true, contextIsolation: true, nodeIntegration: false } });
-    view.setBackgroundColor(motion.color(W.profile));
+    view.setBackgroundColor('#ffffff');
     const wc = view.webContents;
     profiles.tag(wc, W.profile);
     require('./safe-browsing').watch(W.profile, wc);
@@ -128,7 +128,8 @@ function layout(W, { width, height, top, bottom, page, bg = motion.color(W.profi
   W.panelShowing = panel > 0;
   if (!panel) { W.panelDragging = false; delete W.panelWidth; }
   const y = bottom ? 0 : top, h = Math.max(0, height - top);
-  for (const v of [W.sidebarView, W.panelBar, W.performanceView, ...W.panels?.values() || []]) if (v) v.setBackgroundColor(bg);
+  for (const v of [W.sidebarView, W.panelBar, W.performanceView]) if (v) v.setBackgroundColor(bg);
+  for (const v of W.panels?.values() || []) v.setBackgroundColor('#ffffff');
   if (panel && !W.panelFrame) W.panelFrame = chrome(W, 'panelframe');
   const offset = { x: -Math.max(panel, W.panelBar ? motion.target(W.panelBar).width : DEFAULT_WIDTH) - strip - 18 };
   const place = (v, b, visible) => { if (v) motion.place(W.win, v, b, visible, offset); };

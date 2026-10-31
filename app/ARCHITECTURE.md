@@ -7730,7 +7730,7 @@ Native Electron and screenshots remain for the integrator; this worktree runs No
 - Menus/popovers use `@starting-style` opacity/translate/scale entries and discrete `display`/`overlay` exits.
   Panels/sheets use the slower 8 px entrance. `hidden` is set immediately, and contents remain through the exit;
   cancellable per-container clears keep rapid reopen/close sequences from erasing a new list. Row entrances run
-  once per open (first eight, 18 ms apart), never on filtering. Unchanged omnibox/command rows retain their DOM
+  once per open (visible rows, 18 ms apart with the delay capped at index 7), never on filtering. Unchanged omnibox/command rows retain their DOM
   and selected background. Keyboard highlights are instant, pointer hover uses the quick token.
 - `syncOverlay()` opens immediately. Closing keeps the native shell view expanded for the **computed** `--t-quick`
   duration, then sends `dot.ui.overlay(false, false)`. Any opener cancels that timer; repeated closes do not extend
@@ -7784,7 +7784,7 @@ OS preference changes.
 render, or explicitly once per menu/gallery opening. Filters and refreshes cannot replay it. Dashboard layout reads
 all previous rectangles, applies all placements, then reads final rectangles before animating individual `translate`
 values. Pointer and keyboard changes remain immediate. Drag lift uses independent scale 1.02 and shadow, with no
-rotation; drop settles on the standard curve. Value/freshness changes cross-fade only changed DOM. Temporary outgoing
+rotation; drop settles on the standard curve. Value/freshness changes animate only changed DOM: the old value fades 4 px up before the new value fades in. Temporary outgoing
 snapshots are inert, aria-hidden, stripped of IDs, removed after their 120 ms exit and never used by actions. Initial
 card paint and unchanged values do not fade. Clocks use the same changed-value path. Chat animates only messages
 passed by the new-turn event; history and streaming Markdown do not acquire entry animations. Composer growth uses
@@ -7792,7 +7792,7 @@ an immediate size update plus a translate FLIP, with no height transition. Send/
 slot so discrete exits do not displace the model control.
 
 Settings uses one translated navigation indicator and an independently scrolling nav list beneath its fixed title
-and search. Section fades share a grid area, avoiding an outgoing section pushing the new section below the fold;
+and search. Section fades share a grid area, with incoming opacity delayed until the old section has faded out;
 search retains ordinary stacked sections. Narrow screens use a 190 px settings rail and a two-column dashboard grid
 outside layout editing. Headers, account/actions rows, import profiles, Lab controls, disclosures, presets and long
 metadata wrap within their surface. Chat drawers retain fixed geometry through close; model menus are bounded above
@@ -7823,7 +7823,7 @@ syntax/fixture checked here, not executed or visually certified.
 
 `motion.js` owns main-process position offsets only. Entries use 240 ms and cubic-bezier(.16,1,.3,1);
 exits use 160 ms and cubic-bezier(.5,0,.75,0); split membership/side changes use a 170 ms, 12 px move.
-`scale` defaults to 1 (12 for motion shots, 0 for instant layout). `reduced()` caches the system animation
+`scale` defaults to 1 (12 for motion shots, 0 for instant layout). Hidden/minimized windows slide instantly unless a shot sequence sets `film=true`; reduced motion and scale 0 still win. `reduced()` caches the system animation
 setting, refreshes on `accessibility-display-options-changed` and `nativeTheme.updated`, and settles active
 slides when reduced motion becomes enabled. Node-only module callers retain synchronous bounds.
 
@@ -7842,7 +7842,7 @@ not resize; the strip stays above sliding layers so its controls remain visible.
 never follows the ghost panel's temporary offset. Link Peek moves its web view and existing shadow/scrim view
 together by 12 px. Its owner state clears synchronously on close; the temporary view is destroyed after exit,
 or immediately on replacement, promotion and disposal. Transparent shadows/scrims stay transparent; opaque
-native backings use the current theme background to avoid white unpainted frames.
+native chrome backings use the current theme background; web-content views (including Peek and web panels) keep `#ffffff`, as tabs do.
 
 `node motion.js` is in `npm run check`: curve endpoints/monotonicity, fixed dimensions, replacement/cancellation,
 resize/close/destruction, reduced-motion cache/events, scale 0, and the actual main dock/rail layout timing.
@@ -7855,3 +7855,22 @@ six surfaces. Names are `<p>mo-<surface>-<enter|exit|swap>-f1..f4` and `<p>mo-<s
 Each sequence uses native `scale=12` and document `--motion-k:12`, captures near 0/35/70/100%, then returns tokens to 1; fixture setup and narrow captures use scale 0. Finally it restores motion scale, shell token, layout, side-panel settings, window size,
 active tab, dock and ghosts, and removes only its temporary tabs. The baseline shot total stays 225 PNGs; these frames come only with `--shot <dir> --motion`;
 Electron filming remains an integrator check.
+
+
+### 76.4 Round 2 review fixes
+
+Shell entrances include every visible row with a capped stagger, and only `.tab.entering` gets a starting extent.
+Tab completion refreshes edge masks; active-tab reveal skips visible tabs and uses smooth scrolling only with motion.
+Drag previews retain the real strip/rail slot shifts, with independent scale/shadow lift. Narrow bars retain tab titles,
+vertical address space and unwrapped labels. Fields and prompt modes exit over half the quick token before entry.
+Popover placement, sheet clearance, shared 28 px icon closes, filled primaries, menu actions, fields and off/disabled
+switches are consistent. Native overlay expansion is unchanged; only panels/dialogs acquire the `dimmed` scrim.
+Inline settings confirms and new ghost cards reveal their height; settings sections and dashboard values fade in
+sequence. Chat history has an elevated drawer, and Send/Stop share a 28 px circle. Reading/task pages consume theme
+tokens; light dashboard content uses a continuous surface, and disabled Lab Stop all uses muted text.
+
+`npm run check` now includes both motion renderer checks (visible stagger, reveal policy, strip/rail drag slots,
+sequential values and hidden-window native filming); relevant e2e contracts cover the changed controls. Electron was
+not run. `shotMotionNative` opts into `film` only for sequences and restores it in cleanup. Capture emulation follows
+actual page-size boundaries, avoiding stretched old bitmaps: dock entry shrinks the page once at completion, exit
+restores it once at the start. Ordinary hidden documents keep `:root.still` and native e2e slides stay instant.

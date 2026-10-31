@@ -12,14 +12,15 @@
   const cheatHead = el('header'), filter = el('input', 'field'), cheatRows = el('div', 'cheat-rows');
   filter.id = 'shortcutSearch'; filter.type = 'search'; filter.placeholder = 'Search shortcuts'; filter.setAttribute('aria-label', 'Search shortcuts');
   const button = (text, fn, cls = 'btn') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; };
-  cheatHead.append(el('h1', '', 'Keyboard shortcuts'), button('Close', () => closeCheat())); cheat.append(cheatHead, filter, cheatRows); document.body.append(cheat);
+  const close = button('×', () => closeCheat(), 'close-button'); close.setAttribute('aria-label', 'Close'); close.title = 'Close (Esc)';
+  cheatHead.append(el('h1', '', 'Keyboard shortcuts'), close); cheat.append(cheatHead, filter, cheatRows); document.body.append(cheat);
   let bindings = {}, siteKeywords = window.DotKeywords.BUILTINS, route = '', request = 0, taskTimer = null, taskRows = [], sort = 'memory', ascending = false, priorFocus;
   const views = new Map(); let currentView = null, scrollTimer;
   const message = (r, fallback) => r.message || (r.error === 'incognito' ? 'Unavailable in private windows' : fallback);
   const saveButton = button('Save to reading list', save), shieldSave = button('Save to reading list', save);
   saveButton.id = 'quickReadingSave'; shieldSave.id = 'shieldReadingSave';
-  $('#quickSettings').append(saveButton, button('Reading list', () => { window.dotPhaseA.closeQuick(); call(dot.readingList.open()); }));
-  $('#shieldMenu').append(shieldSave);
+  $('#quickBrowser').append(saveButton, button('Reading list', () => { window.dotPhaseA.closeQuick(); call(dot.readingList.open()); }));
+  $('#siteSafe').before(shieldSave);
   function paintCheat() {
     const q = filter.value.trim().toLowerCase(), groups = new Map();
     for (const row of window.DotShortcuts.rows) {

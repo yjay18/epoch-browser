@@ -37,6 +37,7 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
     check('58 native panel layers sit above the unchanged page', layers.indexOf(view) > layers.indexOf(tabs.viewOf(id)) && layers.indexOf(bar) > layers.indexOf(view) && layers.indexOf(wr.panelDivider) > layers.indexOf(bar));
     check('58 52 px strip anchors the 760 px overlay', !!await until(() => wr.sidebarView.getBounds().width === 52 && view.getBounds().x === 52 && view.getBounds().width === 760));
     check('58 all compact header controls are accessible', await exec(bar, `['panelMore','panelPin','panelClose'].every(id => document.getElementById(id).checkVisibility() && document.getElementById(id).hasAttribute('aria-label')) && document.getElementById('panelPin').getAttribute('aria-pressed') === 'false'`));
+    check('motion panel close uses the shared 28 px icon', await exec(bar, `(()=>{const n=document.getElementById('panelClose'),s=getComputedStyle(n);return n.textContent==='×'&&n.getAttribute('aria-label')==='Close'&&n.title==='Close (Esc)'&&s.width==='28px'&&s.height==='28px';})()`));
     await S(`dot.sidebar.resize(820, false)`);
     check('58 panel zoom gives a responsive chat column room', !!await until(() => wc.getZoomFactor() === .8 && wc.executeJavaScript(`innerWidth >= 900 && getComputedStyle(document.getElementById('chat')).display !== 'none'`)));
     check('65 header offers zoom and reload in the overflow menu', await exec(bar, `!!document.getElementById('panelMore') && !document.getElementById('panelZoomOut')`));

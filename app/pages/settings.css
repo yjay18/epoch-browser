@@ -385,9 +385,9 @@ main#settings { margin:0 0 0 230px; max-width:1000px; padding:32px 40px 96px; }
 .section-summary { margin:6px 0 24px; color:var(--muted); font:13px/1.5 var(--sans); }
 section[data-open] > .section-body { padding-left:0; margin-top:0; }
 #settings :is(label, .k, .label, h3, .field, .btn, .sub, .section-toggle) { font-family:var(--sans); }
-input.switch:not(:checked) { border-color:color-mix(in srgb,var(--fg) 48%,transparent); background:color-mix(in srgb,var(--fg) 13%,var(--bg)); }
-input.switch:not(:checked)::after { background:var(--fg); }
-input.switch:disabled { opacity:.35; cursor:default; }
+input.switch:not(:checked),input.switch:disabled { border-color:var(--line-strong); background:var(--hover); }
+input.switch:not(:checked)::after,input.switch:disabled::after { background:var(--muted); box-shadow:none; }
+input.switch:disabled { opacity:.4; cursor:default; }
 input.switch:hover:not(:disabled) { border-color:var(--accent); }
 @media(max-width:650px) { #settingsNavigation { width:180px; padding:24px 12px; } main#settings { margin-left:180px; padding:24px 20px 72px; } }
 
@@ -417,8 +417,8 @@ input.switch:hover:not(:disabled) { border-color:var(--accent); }
 #settingsSections { position:relative; display:flex; flex-direction:column; overflow-y:auto; min-height:0; padding:2px 3px 8px; margin:0 -3px; scrollbar-width:thin; }
 #settingsSections button { flex:none; min-height:32px; transition:background-color var(--t-quick),color var(--t-quick); }
 #settingsSections button[aria-current=page] { background:color-mix(in srgb,var(--accent) 12%,transparent); }
-#settings > section { transition:opacity var(--t-base) var(--ease-out),display var(--t-base) allow-discrete; }
-#settings > section[hidden] { opacity:0; transition-duration:var(--t-quick); transition-timing-function:var(--ease-in); }
+#settings > section { transition:opacity var(--t-base) var(--ease-out) var(--t-quick),display var(--t-base) allow-discrete; }
+#settings > section[hidden] { opacity:0; transition-duration:var(--t-quick); transition-timing-function:var(--ease-in); transition-delay:0ms; }
 @starting-style { #settings > section:not([hidden]) { opacity:0; } }
 input.switch::after,input.switch:checked::after { left:3px; transition:transform var(--t-base) var(--ease-pop),background-color var(--t-base); animation:none; }
 input.switch:checked::after { transform:translateX(14px); }
@@ -448,3 +448,9 @@ main#settings:has(>section[id^=s-]) { display:grid; grid-template-columns:minmax
 #settings > section[id^=s-] { min-width:0; align-self:start; }
 
 #settings > section[hidden] > .section-body { display:block; margin-top:0; padding-left:0; }
+
+/* Inline confirmation occupies only the height currently revealed. */
+.confirm { interpolate-size:allow-keywords; height:auto; overflow:clip; transition:height var(--t-slow) var(--ease-out),padding-block var(--t-slow),margin-top var(--t-slow),border-block-width var(--t-slow),opacity var(--t-slow),display var(--t-slow) allow-discrete; }
+.confirm[hidden] { height:0; padding-block:0; margin-top:0; border-block-width:0; transition-duration:var(--t-quick); }
+@starting-style { .confirm:not([hidden]) { height:0; padding-block:0; margin-top:0; border-block-width:0; } }
+input.switch:disabled::after { transform:none; }

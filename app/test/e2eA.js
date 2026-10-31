@@ -96,6 +96,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('A quick settings links to Performance and keeps Phase B controls', !!await until(() => S(`!document.querySelector('#quickSettings').hidden && !!document.querySelector('#quickPerformance')`))
       && await S(`!document.querySelector('#quickReader').hidden && !document.querySelector('#quickTranslate').hidden`));
     check('65 quick settings has purpose groups, switches and one panel link', await S(`document.querySelectorAll('#quickSettings fieldset').length === 3 && document.querySelectorAll('#quickSettings input[type=checkbox]:not([role=switch])').length === 0 && document.getElementById('readingLanguage').tagName === 'SELECT' && document.getElementById('quickManage').textContent === 'Manage panels' && !document.getElementById('panelPresets')`));
+    check('motion quick settings keeps reading actions in Browser without dimming', await S(`document.getElementById('quickReadingSave').closest('fieldset').id==='quickBrowser' && !document.body.classList.contains('dimmed') && ['bookmarkFolder','readingLanguage'].every(id=>{const s=getComputedStyle(document.getElementById(id));return s.width==='144px'&&s.height==='28px';})`));
     await S(`document.getElementById('quickManage').click(); true`);
     const panelSettings = tabs.activeId(), ps = tabs.wcOf(panelSettings);
     await until(() => ps.executeJavaScript(`!!document.querySelector('#sidebarPresets button')`));

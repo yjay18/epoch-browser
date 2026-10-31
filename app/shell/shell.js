@@ -141,6 +141,7 @@ function syncOverlay() {
   const pageOpen = !!window.dotWave2?.pageOpen() || !!window.dotWave3Import?.pageOpen();
   const pageOnly = !blocking && pageOpen, want = !!blocking || pageOpen;
   document.body.classList.toggle('overlay', want);
+  document.body.classList.toggle('dimmed', !panel.hidden || !startPanel.hidden || !tabSearch.hidden || window.dotWave2?.sheetOpen() || $('#panelEditor')?.hidden === false);
   document.body.classList.toggle('pane-drop', !!drag?.overlay);   // the panes stay undimmed under a pane drop's outline
   if (want) {
     clearTimeout(overlayClose); overlayClose = 0;
@@ -277,7 +278,7 @@ function renderTabs() {
   for (const [id, n] of tabNodes) if (!live.has(id)) {
     tabNodes.delete(id); n.classList.add('leaving'); n.setAttribute('aria-hidden', 'true'); n.setAttribute('aria-selected', 'false'); n.tabIndex = -1; n.inert = true;
     const ms = exitTime ??= motionDuration('--t-quick');
-    if (ms && !n.hidden) setTimeout(() => n.remove(), ms); else n.remove();
+    if (ms && !n.hidden) setTimeout(() => { n.remove(); edges(); }, ms); else n.remove();
   }
   for (const [id, n] of labelNodes) if (!liveGroups.has(id)) { n.remove(); labelNodes.delete(id); if (editing === id) editing = 0; }
   const field = editing ? labelNodes.get(editing)?.querySelector('input') : null, typing = !!field && document.activeElement === field;
@@ -285,7 +286,7 @@ function renderTabs() {
   const liveNodes = [...tabsEl.children].filter(n => !n.classList.contains('leaving'));
   seq.forEach((n, i) => { if (liveNodes[i] !== n) { tabsEl.insertBefore(n, liveNodes[i] || null); const j = liveNodes.indexOf(n); if (j >= 0) liveNodes.splice(j, 1); liveNodes.splice(i, 0, n); } });
   reordering = false;
-  if (entering.length) { const ms = motionDuration('--t-base'); for (const n of entering) { clearTimeout(n.enterTimer); if (ms) n.enterTimer = setTimeout(() => n.classList.remove('entering'), ms); else n.classList.remove('entering'); } }
+  if (entering.length) { const ms = motionDuration('--t-base'); for (const n of entering) { clearTimeout(n.enterTimer); if (ms) n.enterTimer = setTimeout(() => { n.classList.remove('entering'); edges(); revealActiveTab(); }, ms); else n.classList.remove('entering'); } }
   if (before) {
     const after = seq.filter(n => before.has(n) && !n.hidden).map(n => [n, n.offsetLeft, n.offsetTop]);
     const duration = motionDuration('--t-base'), easing = getComputedStyle(document.documentElement).getPropertyValue('--ease-std').trim();
@@ -293,10 +294,15 @@ function renderTabs() {
   }
   if (typing && document.activeElement !== field && field.isConnected) field.focus();
   tabsEl.style.setProperty('--pins', tabs.filter(t => t.pinned).length * PIN_STEP + 'px');   // the top row's pins stay in sight as it scrolls
-  if (activeId !== shownActive) { shownActive = activeId; tabNodes.get(activeId)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  if (activeId !== shownActive) { shownActive = activeId; revealActiveTab(); }
   edges();
   const p = editPending; editPending = 0;
   if (p && labelNodes.has(p)) editGroup(p);
+}
+function revealActiveTab() {
+  const n = tabNodes.get(activeId), frame = tabsEl.getBoundingClientRect(), r = n?.getBoundingClientRect();
+  const start = isRail ? frame.top : frame.left + (n?.classList.contains('pinned') ? 0 : parseFloat(tabsEl.style.getPropertyValue('--pins')) || 0);
+  if (r && !n.hidden && (isRail ? r.top < start || r.bottom > frame.bottom : r.left < start || r.right > frame.right)) n.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: motionDuration('--t-base') ? 'smooth' : 'instant' });
 }
 const PIN_STEP = 32;   // pinned width; the horizontal strip has no gap
 // A soft fade at an end of the strip with tabs past it, so a long strip says it holds more than it shows.
@@ -305,6 +311,7 @@ function edges() {
   tabsEl.classList.toggle('more-start', at > 1); tabsEl.classList.toggle('more-end', at < max - 1);
 }
 tabsEl.addEventListener('scroll', edges, { passive: true });
+tabsEl.addEventListener('transitionend', e => { if (e.target.parentElement === tabsEl) edges(); });
 addEventListener('resize', edges);
 // A mouse wheel over the top row scrolls it sideways (a trackpad's sideways swipe already does).
 tabsEl.addEventListener('wheel', e => {

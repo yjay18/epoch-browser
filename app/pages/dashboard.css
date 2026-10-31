@@ -236,3 +236,7 @@ th { font:11px var(--sans); color:var(--muted); font-weight:400; }
 .widget-body { position:relative; }
 
 .widget-controls button,.widget-filter button,.widget-delete,.capture-action { min-height:28px; min-width:28px; }
+
+:root[data-dot-theme=dot-light] body.has-background #dashboard { background:var(--bg); }
+:root[data-dot-theme=dot-light] .has-background :is(.dash-header>div,#status:not(:empty)) { background:transparent; }
+@media(prefers-color-scheme:light) { :root:not([data-dot-theme]) body.has-background #dashboard { background:var(--bg); } :root:not([data-dot-theme]) .has-background :is(.dash-header>div,#status:not(:empty)) { background:transparent; } }

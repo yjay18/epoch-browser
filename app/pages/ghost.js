@@ -119,7 +119,12 @@ function draw(cap = lastCap) {
   lastCap = cap;
   const ids = new Set(ghosts.map(g => g.id)), list = $('list');
   for (const [id, c] of cards) if (!ids.has(id)) { c.li.remove(); cards.delete(id); }
-  for (const g of ghosts) list.appendChild(card(g)); // appendChild moves a kept card into order
+  for (const [i, g] of ghosts.entries()) {
+    const fresh = !cards.has(g.id), n = card(g);
+    if (fresh) n.classList.add('inserting');
+    if (list.children[i] !== n) list.insertBefore(n, list.children[i] || null);
+    if (fresh) setTimeout(() => n.classList.remove('inserting'), window.DotPageMotion?.time('--t-slow') || 0);
+  }
   window.DotPageMotion?.rows(list);
   $('empty').hidden = ghosts.length > 0;
   const count=$('count'),value=ghosts.length?String(ghosts.length):'',changed=count.textContent&&count.textContent!==value;count.textContent=value;if(changed)window.DotPageMotion?.pop(count);

@@ -131,6 +131,8 @@ button, input { font: inherit; color: inherit; }
 
 .ghost { border-radius:14px; transition:background-color var(--t-quick),border-color var(--t-quick),box-shadow var(--t-quick); }
 .ghost:hover { border-color:var(--line-strong); }
+.ghost.inserting { interpolate-size:allow-keywords; min-height:0; height:auto; transition:height var(--t-slow) var(--ease-out),opacity var(--t-slow); }
+@starting-style { .ghost.inserting { height:0; opacity:0; } }
 .btn { border-radius:6px; height:32px; }
 .btn.small { height:28px; }
 .seg { height:32px; }

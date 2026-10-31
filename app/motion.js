@@ -48,7 +48,7 @@ function tick() {
 }
 function slide(view, from, to, ms = 240, ease = out, done) {
   cancel(view);
-  const shown = placed.get(view)?.win, duration = enabled() && shown?.isVisible?.() !== false && !shown?.isMinimized?.() ? ms * module.exports.scale : 0; // hidden windows render no frames
+  const shown = placed.get(view)?.win, duration = enabled() && (module.exports.film || shown?.isVisible?.() !== false && !shown?.isMinimized?.()) ? ms * module.exports.scale : 0; // only shot scenes opt hidden windows into motion
   let resolve, finished = false;
   const promise = new Promise(r => { resolve = r; });
   const destroyed = () => finish();
@@ -102,7 +102,7 @@ function color(P) {
   try { const e = require('electron'); if (Object.hasOwn(e, 'nativeTheme')) return require('./plugins').look(P, new Date(), e.nativeTheme.shouldUseDarkColors).tokens.bg || '#09090a'; } catch {}
   return '#09090a';
 }
-module.exports = { reduced, scale: 1, slide, cancel, snap, bind, place, bounds, target, settled, enabled, out, into, color };
+module.exports = { reduced, scale: 1, film: false, slide, cancel, snap, bind, place, bounds, target, settled, enabled, out, into, color };
 if (require.main === module) (async () => {
   initialized = true; runtime = true;
   const a = require('node:assert/strict'), { EventEmitter } = require('node:events');
@@ -122,6 +122,9 @@ if (require.main === module) (async () => {
   module.exports.scale = 0; place(win, view, to, true); a.deepEqual(view.b, to); a.equal(view.visible, true); place(win, view, from, false); a.equal(view.visible, false);
   module.exports.scale = 1; place(win, view, to, true); a.deepEqual(target(view), to); snap(win); await settled(); a.deepEqual(view.b, to);
   place(win, view, from, false); a.equal(view.visible, true); snap(win); await settled(); a.equal(view.visible, false); a.deepEqual(view.b, from);
+  win.isVisible = () => false;
+  await slide(view, from, to); a.deepEqual(view.b, to); a.equal(running.size, 0, 'hidden e2e windows stay instant');
+  module.exports.film = true; slide(view, from, to); a.deepEqual(view.b, from); a.equal(running.size, 1, 'shots can film hidden native views'); snap(win); await settled(); module.exports.film = false;
   // Exercise main's real bounds contract: the page waits for entry, grows before exit, and relayout snaps.
   const fs = require('node:fs'), vm = require('node:vm'), source = fs.readFileSync(require('node:path').join(__dirname, 'main.js'), 'utf8');
   const hostWin = new EventEmitter(); hostWin.getContentSize = () => [1024, 800]; hostWin.isDestroyed = () => false;

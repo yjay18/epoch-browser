@@ -328,3 +328,5 @@ button { min-height:32px; border-radius:6px; }
 .lab-card { border-radius:14px; }
 #trash { margin-left:16px; order:2; }
 @media(max-width:900px) { header,nav,main { padding-inline:20px; } nav label { margin-left:0; } .file-layout { grid-template-columns:170px minmax(0,1fr); gap:16px; } }
+
+#kill:disabled { color:var(--muted); opacity:1; border-color:var(--line-strong,var(--line)); }

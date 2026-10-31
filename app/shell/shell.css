@@ -86,7 +86,7 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 .tab:hover .x, .tab[aria-selected="true"] .x { opacity: 1; }
 /* As in Chrome, a narrow tab shows its × only while it is the shown one, so the title keeps some room */
 @container tab (max-width: 99px) { .tab:not([aria-selected="true"]) > .x { display: none; } }
-.tab.sounding[aria-selected="true"]:not(.pinned) { min-width: 112px; } /* icon, speaker and × side by side */
+@container tab (max-width: 140px) { .tab[aria-selected="true"] > .aud { display: none; } }
 .tab .x:hover { background: var(--hover); color: var(--fg); }
 
 .row1 .grow { flex: 0 0 12px; min-width: 12px; align-self: stretch; }
@@ -124,7 +124,7 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 .urlview .h { color: var(--fg); }
 .urlview .i { color: var(--soft); } /* dot://settings and other Dot pages */
 .term.url-idle .urlview { display: grid; }
-.term.url-idle #cmd { color: transparent; }
+.term.url-idle #cmd { color: transparent; opacity:0; transition-delay:0ms; }
 .term:is(.keymode, .findmode, .paused, .prompting) .urlview { display: none; }
 /* feedback while the field holds text (the placeholder is hidden then): a quiet line at its right end */
 .becho { display: none; flex: 0 1 auto; max-width: 55%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--soft); font: 12.5px var(--sans); }
@@ -213,8 +213,8 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .pcard[data-kind="cap"]::before { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
 .pchoices { flex: none; display: flex; gap: 6px; }
 .pchoices .btn { height: 24px; padding: 0 10px; }
-.btn.lead { border-color: var(--accent); color: var(--accent); }
-.btn.lead:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.btn.lead { border-color: var(--accent); background:var(--accent); color:#09090a; }
+.btn.lead:hover { background:color-mix(in srgb,var(--accent) 88%,white); }
 .btn.quiet { border-color: transparent; color: var(--muted); }
 .btn.quiet:hover { color: var(--fg); }
 .more { flex: none; color: var(--muted); font: 11.5px var(--mono); }
@@ -298,7 +298,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .list { left: -1px; right: auto; z-index: 3; padding: 10px 8px 8px; }
 .list .agent-head { padding: 0 6px; }
 #listItems { list-style: none; margin: 6px 0 0; padding: 0; }
-#listItems li { display: flex; align-items: center; gap: 6px; padding-right: 6px; border-radius: 8px; }
+#listItems li { display: flex; align-items: center; gap: 16px; min-height: 30px; padding: 0 6px; border-radius: 8px; font: 12.5px/1.4 var(--sans); }
 #listItems li:hover { background: color-mix(in srgb, var(--fg) 3.5%, transparent); }
 #listItems li.empty { padding: 6px 8px; color: var(--muted); }
 #listItems .main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 6px 8px; border: 0; border-radius: 8px;
@@ -308,14 +308,14 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 #listItems .m { flex: none; margin-left: auto; color: var(--muted); } /* right-aligned even with no sub text (/usage) */
 #listItems button.main:hover .t { color: var(--accent); }
 #listItems li.current .main::before { content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
-#listItems .act { flex: none; height: 22px; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 5px; background: none;
+#listItems .act { flex: none; height: 28px; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 5px; background: none;
                   color: var(--muted); font: 11px var(--mono); }
 #listItems .act:hover { color: var(--fg); }
 .foot { padding: 8px 8px 2px; color: var(--muted); }
 .foot:empty { display: none; }
 
 /* ---------- start page panel: the agent panel's look, one row per setting ---------- */
-.agent.start { z-index: 3; width: min(600px, calc(100% + 2px)); } /* wide enough that the seven /pull choices fit one line */
+.agent.start { z-index: 3; width: fit-content; min-width: min(280px,calc(100vw - 24px)); }
 #startBody { margin-top: 8px; }
 .sp-row { display: flex; align-items: center; gap: 12px; padding: 4px 0; }
 .sp-row .l { flex: none; width: 11ch; color: var(--muted); white-space: nowrap; }
@@ -338,7 +338,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 #startFoot { padding: 10px 0 0; margin-top: 6px; border-top: 1px solid var(--line); } /* flush with the rows above */
 /* on/off switch: a track with one dot, as on dot://settings (Settings › Profiles › lock) */
 #startPanel input.switch { appearance: none; margin: 0; flex: none; width: 32px; height: 18px; border-radius: 9px; position: relative;
-  border: 1px solid var(--line-strong); background: color-mix(in srgb, var(--fg) 4%, transparent); cursor: pointer; }
+  border: 1px solid var(--line-strong); background: var(--hover); cursor: pointer; }
 #startPanel input.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
 #startPanel input.switch:checked { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 #startPanel input.switch:checked::after { left: 17px; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
@@ -357,7 +357,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
        border: 1px solid var(--line-strong); background: none; color: var(--fg); font: 12px var(--mono); }
 .btn:hover { background: var(--hover); }
 .btn kbd { padding: 0 5px; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 500; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #09090a; font-weight: 500; }
 .btn.primary:hover { background: #ff7d45; }
 .btn.primary kbd { color: var(--bg); border-color: color-mix(in srgb, var(--bg) 35%, transparent); }
 
@@ -418,16 +418,16 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 /* The shield: "⦸ 12" while blocking, "⦸ off" quieter when this site (or all of blocking) is off */
 #blocked.off { background: none; opacity: .7; }
 #blocked[aria-expanded="true"] { color: var(--fg); background: color-mix(in srgb, var(--fg) 10%, transparent); }
-#shieldMenu { position: absolute; top: calc(100% + 6px); right: -1px; z-index: 4; width: 260px; padding: 6px;
+#shieldMenu { position: fixed; top: calc(var(--bar-h) + 6px); right: 12px; z-index: 4; width: 260px; padding: 6px;
               border-radius: 12px; border: 1px solid var(--line-strong); background: var(--menu); box-shadow: 0 18px 48px rgba(0,0,0,.45); font: 12.5px var(--sans); }
-:root.bar-bottom #shieldMenu { top: auto; bottom: calc(100% + 6px); }
+:root.bar-bottom #shieldMenu { top: auto; bottom: calc(var(--bar-h) + 6px); }
 #shieldMenu .sm-n { padding: 6px 10px; color: var(--soft); font: 12px var(--mono); }
-#shieldMenu button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: 8px;
-                     background: none; color: var(--fg); text-align: left; }
+#shieldMenu button { width: 100%; min-height: 30px; display: flex; align-items: center; gap: 10px; padding: 5px 10px; border: 0; border-radius: 6px;
+                     background: none; color: var(--fg); text-align: left; font: 12.5px var(--sans); }
 #shieldMenu button:hover { background: var(--hover); }
 #shieldMenu button[role="menuitem"]::before { content: none; } /* an action, not a switch */
 /* an LED check, as on dot://settings: a ring, lit accent when on */
-#shieldMenu button::before { content: ''; flex: none; width: 12px; height: 12px; border: 1px solid var(--line-strong); border-radius: 3px; }
+#shieldMenu button[role=switch]::before { content: ''; flex: none; width: 12px; height: 12px; border: 1px solid var(--line-strong); border-radius: 3px; }
 #shieldMenu button[aria-checked="true"]::before { border-color: color-mix(in srgb, var(--accent) 70%, transparent); background: var(--accent); box-shadow: inset 0 0 0 2.5px var(--menu); }
 #shieldMenu .sm-when { padding: 6px 10px 2px; color: var(--muted); font: 11px var(--mono); }
 #shieldMenu .sm-when:empty { display: none; }
@@ -436,7 +436,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 :root.incognito .row1::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: rgba(62, 50, 98, .38); }
 :root.incognito .profile { color: var(--soft); }
 /* the AI switch in the incognito profile menu: the start panel's track and dot */
-#profileMenu .mswitch { flex: none; width: 28px; height: 16px; border-radius: 8px; position: relative; border: 1px solid var(--line-strong); }
+#profileMenu .mswitch { background:var(--hover); flex: none; width: 28px; height: 16px; border-radius: 8px; position: relative; border: 1px solid var(--line-strong); }
 #profileMenu .mswitch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
 #profileMenu [aria-checked="true"] .mswitch { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 #profileMenu [aria-checked="true"] .mswitch::after { left: 14px; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
@@ -463,14 +463,14 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 
 /* ---------- the tab pass (27.5-27.8): groups, pinned tabs, the speaker, drag, tab search ---------- */
 /* A filled group chip leads one tinted region, joined across the strip's gaps. Collapsed: chip and count only. */
-.glabel { position: relative; flex: none; align-self: center; height: 32px; max-width: 170px; display: inline-flex; align-items: center; gap: 6px;
+.glabel { position: relative; flex: 0 1 auto; min-width: min(64px,100%); align-self: center; height: 32px; max-width: min(170px,100%); display: inline-flex; align-items: center; gap: 6px;
           padding: 0 10px; border-radius: 8px; background: var(--gc, var(--muted));
           color: #09090a; font: 500 12px var(--sans); white-space: nowrap; cursor: default; }
 .glabel:hover { background: color-mix(in srgb, var(--gc, var(--muted)) 88%, white); }
 .glabel .gdot { flex: none; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .65; }
 .glabel .gn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .glabel :is(.gn, .gc):empty { display: none; }
-.glabel .gc { color: inherit; font: 11px var(--mono); }
+.glabel .gc { flex:none; color: inherit; font: 11px var(--mono); }
 .glabel input { width: 14ch; height: 18px; padding: 0 4px; border: 1px solid currentColor; border-radius: 4px;
                 background: var(--bg); color: var(--fg); font: 12px var(--sans); outline: none;
                 caret-color: var(--accent); user-select: text; }
@@ -522,7 +522,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 #tabs.sorting { cursor: grabbing; }
 #tabs.sorting > :is(.tab, .glabel) { transition: transform .12s ease-out; }
 #tabs.sorting > .dragging { transition: none; z-index: 2; }
-.tab.dragging { color: var(--fg); background: color-mix(in srgb, var(--fg) 9%, var(--bg)); border-color: var(--line-strong); }
+#tabs > .tab.dragging { color: var(--fg); background: color-mix(in srgb, var(--fg) 9%, var(--bg)); border-color: var(--line-strong); box-shadow: 0 6px 16px #0008; scale: 1.02; }
 .glabel.dragging { background: var(--gc, var(--muted)); }
 .glabel.drop { box-shadow: inset 0 0 0 1px var(--accent); } /* a tab dropped here joins the collapsed group */
 /* a tab dragged below the bar over a split: the pane it would show in */
@@ -674,7 +674,7 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 :root.vertical-tabs:not(.rail) .row1 { height: 44px; }
 :root.vertical-tabs:not(.rail) .row2 { display:flex; align-items:center; flex:1; min-width:0; padding:0; height:44px; }
 :root.vertical-tabs:not(.rail) .row1 > .grow { display:none; }
-:root.vertical-tabs:not(.rail) .term { width:100%; }
+:root.vertical-tabs:not(.rail) .term { flex:1; min-width:0; }
 :root.vertical-tabs:not(.rail) .prof { margin-left:auto; }
 #suggest .sw { width:auto; height:auto; padding:2px 6px; border:1px solid var(--line); border-radius:4px; font:10px var(--sans); } /* not the 18 px colour swatch (.sw) */
 .command-entry kbd { flex:none; margin-left:auto; }
@@ -685,11 +685,11 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 .site-header { display:flex; flex-direction:column; gap:3px; padding:10px; border-bottom:1px solid var(--line); }
 .site-header strong { font:500 14px var(--sans); }
 #shieldConnection { color:var(--muted); font:11px var(--sans); }
-#shieldMenu .site-action { width:calc(100% - 16px); margin:4px 8px; min-height:30px; border:1px solid var(--line-strong); border-radius:7px; background:var(--hover); }
+#siteSafe { border-top:1px solid var(--line); margin-top:8px; }
 /* the same switch as quick settings and Performance: tinted track, accent thumb when on */
-#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners)::before { width:32px; height:18px; box-sizing:border-box; border-radius:9px; border:1px solid color-mix(in srgb,var(--fg) 48%,transparent); background:color-mix(in srgb,var(--fg) 13%,var(--bg)); box-shadow:none; }
+#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners)::before { width:32px; height:18px; box-sizing:border-box; border-radius:9px; border:1px solid var(--line-strong); background:var(--hover); box-shadow:none; }
 #shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners) { position:relative; }
-#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners)::after { content:''; position:absolute; left:14px; top:50%; transform:translateY(-50%); width:10px; height:10px; border-radius:50%; background:var(--fg); }
+#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners)::after { content:''; position:absolute; left:14px; top:50%; transform:translateY(-50%); width:10px; height:10px; border-radius:50%; background:var(--muted); }
 #shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners)[aria-checked="true"]::before { background:color-mix(in srgb,var(--accent) 16%,var(--bg)); border-color:var(--accent); }
 #shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners)[aria-checked="true"]::after { left:28px; background:var(--accent); }
 /* one typeface in the popover: the counts and dates were the only mono text left */
@@ -707,11 +707,11 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 #quickSettings fieldset { border:0; border-top:1px solid var(--line); padding:12px 0 8px; margin:12px 0 0; }
 #quickSettings legend { padding:0 8px 0 0; font:500 11px var(--sans); color:var(--muted); }
 #quickSettings small, .lab-toggle small { display:block; color:var(--muted); font:11px/1.4 var(--sans); }
-:is(#quickSettings,#performance,#panelEditor) input[role=switch] { appearance:none; position:relative; flex:none; width:32px; height:18px; margin:0; border:1px solid color-mix(in srgb,var(--fg) 48%,transparent); border-radius:9px; background:color-mix(in srgb,var(--fg) 13%,var(--bg)); cursor:pointer; }
-:is(#quickSettings,#performance,#panelEditor) input[role=switch]::after { content:''; position:absolute; top:3px; left:3px; width:10px; height:10px; border-radius:50%; background:var(--fg); }
+:is(#quickSettings,#performance,#panelEditor) input[role=switch] { appearance:none; position:relative; flex:none; width:32px; height:18px; margin:0; border:1px solid var(--line-strong); border-radius:9px; background:var(--hover); cursor:pointer; }
+:is(#quickSettings,#performance,#panelEditor) input[role=switch]::after { content:''; position:absolute; top:3px; left:3px; width:10px; height:10px; border-radius:50%; background:var(--muted); }
 :is(#quickSettings,#performance,#panelEditor) input[role=switch]:checked { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,var(--bg)); }
 :is(#quickSettings,#performance,#panelEditor) input[role=switch]:checked::after { left:17px; background:var(--accent); }
-:is(#quickSettings,#performance,#panelEditor) input[role=switch]:disabled { opacity:.35; cursor:default; }
+:is(#quickSettings,#performance,#panelEditor) input[role=switch]:disabled { opacity:.4; cursor:default; }
 :root[data-surface="performance"] #performance, #performance h2, #performanceTabs { font-family:var(--sans); } /* outranks the surface rule that set mono */
 #performance .limit-toggle { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; color:var(--fg); }
 #performance input[type=range]:disabled { opacity:.4; }
@@ -725,12 +725,12 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 #panelEditor label { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 #panelEditor input:not([role=switch]) { min-width:0; padding:6px; font:inherit; border:1px solid var(--line-strong); border-radius:6px; background:var(--bg); color:var(--fg); }
 #panelEditor fieldset { border:1px solid var(--line); border-radius:8px; padding:12px; }
-#panelIconPicker { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+#panelIconPicker { display:grid; grid-template-columns:repeat(4,40px); justify-content:space-between; gap:8px; margin-bottom:12px; }
 #panelIconPicker button { width:40px; height:40px; padding:7px; }
 #panelIconPicker button[aria-pressed=true] { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,transparent); }
 #panelIconPicker svg, #panelIconPreview svg { width:100%; height:100%; fill:currentColor; }
 #panelIconPreview { width:40px; height:40px; margin:auto; display:grid; place-items:center; }
-#panelEditor #panelEditorSave { border-color:var(--accent); color:var(--accent); } /* beats the shared #panelEditor button rule */
+#panelEditor #panelEditorSave { border-color:var(--accent); background:var(--accent); color:#09090a; } /* beats the shared #panelEditor button rule */
 #panelEditorMessage { margin:0; color:var(--accent); }
 #panelEditorMessage:empty { display:none; }
 #panelEditor :focus-visible { outline:1px solid var(--accent); outline-offset:3px; }
@@ -778,7 +778,7 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 /* 75.1: hidden stays synchronous; discrete display retains the closing pixels. */
 :is(#menu,#suggest,#profileMenu,#shieldMenu,#takeOverMenu,#commandPopover,#agent,#list:not(.fill),#startPanel,#tabSearch,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.wave2-cheat) {
   --enter-time: var(--t-base); --enter-y: -4px;
-  opacity: 1; translate: 0 0; scale: 1; transform-origin: top right;
+  opacity: 1; translate: 0 0; scale: 1; transform-origin: var(--popover-origin,top right);
   transition: opacity var(--enter-time) var(--ease-out), translate var(--enter-time) var(--ease-out),
     scale var(--enter-time) var(--ease-out), display var(--enter-time) allow-discrete, overlay var(--enter-time) allow-discrete;
   border-radius: 10px; box-shadow: 0 18px 48px #0006;
@@ -795,11 +795,11 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
     opacity: 0; translate: 0 var(--enter-y); scale: .97;
   }
 }
-:root.bar-bottom :is(#menu,#suggest,#profileMenu,#shieldMenu,#takeOverMenu,#commandPopover,#agent,#list,#startPanel,#tabSearch,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.wave2-cheat) { --enter-y: 4px; transform-origin: bottom right; }
+:root.bar-bottom :is(#menu,#suggest,#profileMenu,#shieldMenu,#takeOverMenu,#commandPopover,#agent,#list,#startPanel,#tabSearch,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.wave2-cheat) { --enter-y: 4px; transform-origin: var(--popover-origin,bottom right); }
 :root.bar-bottom :is(#menu,#suggest) { transform-origin: bottom left; }
 :root.bar-bottom :is(#panelEditor,#phonePopover,#aiPopover,.wave2-cheat) { transform-origin: bottom center; }
 body::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; background: color-mix(in srgb,var(--bg) 14%,transparent); opacity: 0; pointer-events: none; transition: opacity var(--t-base); }
-body.overlay::before { opacity: 1; }
+body.dimmed::before { opacity: 1; }
 .term { transition: border-color var(--t-base), background-color var(--t-base), box-shadow var(--t-base); }
 .term:focus-within { box-shadow: 0 0 0 2px color-mix(in srgb,var(--accent) 9%,transparent); }
 :is(#menu,#suggest,#tabResults,#listItems) li { transition: background-color var(--t-quick); }
@@ -817,8 +817,8 @@ body.overlay::before { opacity: 1; }
 :root.rail #tabs > .tab:is(.leaving,[hidden]) { height: 0; max-width: none; margin-bottom: -5px; }
 :root.rail #tabs > .tab { max-width: 100%; }
 @starting-style {
-  #tabs > .tab:not([hidden]) { max-width: 0; min-width: 0; padding-inline: 0; opacity: 0; }
-  :root.rail #tabs > .tab:not([hidden]) { height: 0; max-width: 100%; margin-bottom: -5px; }
+  #tabs > .tab.entering:not([hidden]) { max-width: 0; min-width: 0; padding-inline: 0; opacity: 0; }
+  :root.rail #tabs > .tab.entering:not([hidden]) { height: 0; max-width: 100%; margin-bottom: -5px; }
 }
 #tabs.sorting > :is(.tab,.glabel) { transition: transform var(--t-base) var(--ease-std); }
 #tabs.sorting > .dragging { transition: none; }
@@ -832,14 +832,16 @@ body.overlay::before { opacity: 1; }
 .bar.loading::before { background: linear-gradient(90deg,transparent,var(--accent),transparent); background-size: 30% 100%; background-repeat: no-repeat; background-position: center; animation: shell-sweep 1.8s linear infinite; }
 @keyframes shell-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 
-:is(#cmd,#key,#find,#findTools,.urlview) { transition: opacity var(--t-quick), display var(--t-quick) allow-discrete; }
-:is(#cmd,#key,#find,#findTools,.urlview)[hidden] { opacity: 0; }
-@starting-style { :is(#cmd,#key,#find,#findTools):not([hidden]) { opacity: 0; } }
+:is(#cmd,#key,#find,#findTools,.urlview) { transition: opacity calc(var(--t-quick) * .5) calc(var(--t-quick) * .5), display var(--t-quick) allow-discrete; }
+:is(#cmd,#key,#find,#findTools,.urlview)[hidden] { opacity: 0; transition-delay:0ms; transition-duration:calc(var(--t-quick) * .5); }
+@starting-style { :is(#cmd,#key,#find,#findTools,.urlview):not([hidden]) { opacity: 0; } }
 :is(#prompt,#takeover,#confirm,.site-confirm,.restyle-strip) {
   opacity: 1; translate: 0 0;
   transition: opacity var(--t-slow) var(--ease-out), translate var(--t-slow) var(--ease-out), display var(--t-slow) allow-discrete;
 }
 :is(#prompt,#takeover,#confirm,.site-confirm,.restyle-strip)[hidden] { opacity: 0; translate: 0 6px; pointer-events: none; transition-duration: var(--t-quick); }
+:is(#prompt,#takeover):not([hidden]) { transition-delay:calc(var(--t-quick) * .5); }
+:is(#prompt,#takeover)[hidden] { transition-duration:calc(var(--t-quick) * .5); transition-delay:0ms; }
 @starting-style { :is(#prompt,#takeover,#confirm,.site-confirm,.restyle-strip):not([hidden]) { opacity: 0; translate: 0 6px; } }
 :is(#dl,#spend,#zoom,#pip,#blocked,#mediaChip,#mode,#working,.exts,.bms) {
   opacity: 1; scale: 1; transition: opacity var(--t-base), scale var(--t-base) var(--ease-pop), display var(--t-base) allow-discrete;
@@ -861,6 +863,9 @@ body.overlay::before { opacity: 1; }
 #takeOverMenu { position: fixed; top: calc(var(--bar-h) + 6px); right: 12px; }
 :root.bar-bottom #takeOverMenu { top: auto; bottom: calc(var(--bar-h) + 6px); }
 #profileMenu { max-height: calc(100vh - var(--bar-h) - 24px); }
+#shortcutSheet.wave2-cheat { max-height: calc(100vh - var(--bar-h) - 48px); }
+#quickSettings { --popover-origin:top left; }
+:root.bar-bottom #quickSettings { --popover-origin:bottom left; }
 #phoneQR { height: auto; aspect-ratio: 1; }
 .agent-head { align-items: center; gap: 8px; }
 .agent-head > button:last-child, .quick-head > button:last-child { margin-left: auto; }
@@ -874,7 +879,8 @@ body.overlay::before { opacity: 1; }
 #menu .c { min-width: min(20ch,32vw); }
 #menu .d, #suggest .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .exts { flex-shrink: 1; min-width: 28px; max-width: 20vw; overflow: clip; }
-.space { max-width: 120px; overflow: hidden; }
+.space { max-width: 120px; overflow: hidden; white-space:nowrap; }
+.space span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 #mediaChip { flex-shrink: 1; min-width: 0; }
 #spend { min-width: 11ch; font-variant-numeric: tabular-nums; }
 #blockedCount { font-variant-numeric: tabular-nums; }
@@ -882,6 +888,8 @@ body.overlay::before { opacity: 1; }
   .row1 { gap: 4px; } .row1 .grow { flex-basis: 0; min-width: 0; }
   .exts { margin-left: 4px; padding-left: 4px; gap: 4px; }
   .term { gap: 6px; padding-inline: 8px; }
+  .tab:not(.pinned) { gap:4px; padding-inline:6px; }
+  :root.vertical-tabs:not(.rail) :is(#spend,#space > span) { display:none; }
   .working { max-width: 140px; } .mini-title { max-width: 72px; }
   .tkstrip { gap: 4px; } #takeoverText { max-width: 34%; } #handNote { min-width: 60px; }
   .agent-head { flex-wrap: wrap; } .agent-head .q { flex-basis: 40%; }
@@ -894,10 +902,11 @@ body.overlay::before { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
   :is(#menu,#suggest,#profileMenu,#shieldMenu,#takeOverMenu,#commandPopover,#agent,#list,#startPanel,#tabSearch,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.wave2-cheat,#prompt,#takeover,#confirm,.site-confirm,.restyle-strip) { translate: none !important; scale: 1 !important; }
   .tab.loading .led { animation: none; background: var(--accent); }
+  #tabs > .tab.dragging { scale:1; }
 }
 :root.bar-bottom body::before { inset: 0 0 var(--bar-h); }
-.term:is(.keymode,.findmode,.paused,.prompting) #cmd { opacity: 0; }
-.term:not(.keymode) #key, .term:not(.findmode) :is(#find,#findTools) { opacity: 0; }
+.term:is(.keymode,.findmode,.paused,.prompting) #cmd { opacity: 0; transition-delay:0ms; }
+.term:not(.keymode) #key, .term:not(.findmode) :is(#find,#findTools) { opacity: 0; transition-delay:0ms; }
 
 #startPanel input.switch:checked::after { left: 3px; transform: translateX(14px); }
 #profileMenu [aria-checked="true"] .mswitch::after { left: 2px; transform: translateX(12px); }
@@ -927,6 +936,21 @@ body.overlay::before { opacity: 1; }
 .tk.keep[aria-pressed=true]::before { transform: scale(1); }
 .bms { background: var(--bg); }
 .term:is(.paused,.prompting) > :is(.mode-toggle,.meter,.tk,.badge,.chip,.working,.tkwrap,#mediaChip,#readerBook,.restyle-strip) { display: none; opacity: 0; position: absolute; pointer-events: none; }
-.term:not(.url-idle) .urlview, .term:is(.keymode,.findmode,.paused,.prompting) .urlview { opacity: 0; }
+.term:not(.url-idle) .urlview, .term:is(.keymode,.findmode,.paused,.prompting) .urlview { opacity: 0; transition-delay:0ms; }
 
-body:not(.overlay)::before { transition-duration: var(--t-quick); transition-timing-function: var(--ease-in); }
+body:not(.dimmed)::before { transition-duration: var(--t-quick); transition-timing-function: var(--ease-in); }
+
+#cmd { text-overflow:ellipsis; }
+.pchoices .btn,#handBack { font-family:var(--sans); }
+:is(#shieldMenu,#quickSettings,#panelEditor,#startPanel,#phonePopover,#aiPopover) :is(select,input:not([type]),input[type=text],input[type=url],input[type=search],input[type=password]) { flex:none; box-sizing:border-box; width:144px; height:28px; border:1px solid var(--line-strong); border-radius:6px; padding:0 6px; background:var(--bg); color:var(--fg); font:12px var(--sans); }
+#panelEditor fieldset { margin:0; padding:12px 0; border:0; border-top:1px solid var(--line); border-radius:0; }
+:is(.esc,.close-button),:is(#quickSettings,#panelEditor,#phonePopover,#aiPopover,#panelToolbar) .close-button { flex:none; display:grid; place-items:center; width:28px; height:28px; min-width:28px; min-height:28px; padding:0; border:0; border-radius:6px; background:none; color:var(--muted); font:20px/1 var(--sans); }
+:is(.esc,.close-button):hover,:is(#quickSettings,#panelEditor,#phonePopover,#aiPopover,#panelToolbar) .close-button:hover { background:var(--hover); color:var(--fg); }
+:is(#shieldMenu,#quickSettings,#startPanel,#performance,#panelEditor) input[role=switch]:disabled,#profileMenu [aria-disabled=true] .mswitch { opacity:.4; border-color:var(--line-strong); background:var(--hover); }
+:is(#shieldMenu,#quickSettings,#startPanel,#performance,#panelEditor) input[role=switch]:disabled::after,#profileMenu [aria-disabled=true] .mswitch::after { background:var(--muted); box-shadow:none; transform:none; }
+.lab-toggle input[role=switch]:disabled { opacity:.4; border-color:var(--line-strong); background:var(--hover); }
+.lab-toggle input[role=switch]:disabled::after { background:var(--muted); transform:none; }
+
+#shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners):is(:disabled,[aria-disabled=true]) { opacity:.4; }
+#shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners):is(:disabled,[aria-disabled=true])::before { border-color:var(--line-strong); background:var(--hover); box-shadow:none; }
+#shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners):is(:disabled,[aria-disabled=true])::after { left:14px; transform:translateY(-50%); background:var(--muted); }
