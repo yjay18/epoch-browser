@@ -23,6 +23,7 @@ if (page) {
     profiles: { list: profilesList }
   } : {
     platform: process.platform,
+    accounts: {list:()=>call('accounts:list',{}),add:account=>call('accounts:add',plain(account)),edit:(id,patch)=>call('accounts:edit',{id:str(id),patch:plain(patch)}),remove:id=>call('accounts:remove',{id:str(id)})},
     siteStyles: { list: () => call('site-styles:list', {}), edit: (host, op) => call('site-styles:edit', { host, op }) },
     recall: { status: () => call('recall:status', {}), clear: () => call('recall:clear', { confirmed: true }) }, // 70
     memory: { list: () => call('memory:list', {}), save: (text, id) => call('memory:save', { text, id }), remove: id => call('memory:delete', { id }) },
@@ -155,7 +156,7 @@ if (page) {
     privacy: { clear: opts => call('privacy:clear', plain(opts)) }
   };
   const EVENTS = page === 'import' ? ['import:update', 'profiles:update']
-    : ['looks:update', 'settings:section', 'routines:update', 'settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'keys:update', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'dashboards:update', 'extensions:update'];
+    : ['looks:update', 'settings:section', 'routines:update', 'settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'keys:update', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'dashboards:update', 'extensions:update', 'accounts:update'];
   api.on = (event, cb) => {
     if (!EVENTS.includes(event)) throw new Error('dotInternal.on: unknown event ' + event);
     const handler = (_e, data) => cb(data);

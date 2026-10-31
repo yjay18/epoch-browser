@@ -473,7 +473,7 @@ async function main() {
   const forbidden = [];
   for (const ch of ['settings:get', 'settings:set', 'permissions:list', 'privacy:clear']) forbidden.push((await invoke(ch, shell, { confirmed: true, history: true, spaces: 'all' })).error);
   check('settings-only channels are forbidden to the shell', forbidden.every(e => e === 'forbidden'), forbidden);
-  check('Settings has fixed section navigation and one visible section', await SW.executeJavaScript(`document.querySelectorAll('#settingsSections button').length === 32 && document.querySelectorAll('main > section:not([hidden])').length === 1 && getComputedStyle(document.getElementById('settingsNavigation')).position === 'fixed'`));
+  check('Settings has fixed section navigation and one visible section', await SW.executeJavaScript(`document.querySelectorAll('#settingsSections button').length === 33 && document.querySelectorAll('main > section:not([hidden])').length === 1 && getComputedStyle(document.getElementById('settingsNavigation')).position === 'fixed'`));
   await S(`run('/settings ai')`);
   check('/settings expands its section', !!await until(() => SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').getAttribute('aria-expanded') === 'true'`)));
   await SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').click(); true`);
@@ -950,6 +950,7 @@ async function main() {
   try { await require(APP + '/test/e2eWave2.js')({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainExports, invoke, base: BASE }); } catch (e) { check('Wave 2 keys checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eWave3Guard.js')({ S, check, until, sleep, tabs, W, loaded, P0, mainExports, invoke }); } catch (e) { check('Wave 3 guard checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eWave3Ai.js')({ S, check, until, sleep, tabs, W, loaded, P0, mainExports, invoke }); } catch (e) { check('Wave 3 recall and AI checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2eWave4Sources.js')({ check, until, tabs, W, loaded, P0, mainExports, invoke }); } catch (e) { check('Sources checks ran to the end', false, e.stack); }
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}
@@ -1143,13 +1144,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 201 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F, 9 round-4 chat, 3 Phase 60, 4 restyle, 1 first-answer wait, 2 Wave 1 bar, 3 Wave 1 dashboard and 4 Wave 1 UI, 6 Wave 2 navigation, 8 Wave 2 keys, 7 Wave 2 apps, 4 Wave 3 guard, 6 Wave 3 AI and 4 Wave 3 import scenes at the first)
+  // --- screenshot mode: a separate run that must write 207 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F, 9 round-4 chat, 3 Phase 60, 4 restyle, 1 first-answer wait, 2 Wave 1 bar, 3 Wave 1 dashboard and 4 Wave 1 UI, 6 Wave 2 navigation, 8 Wave 2 keys, 7 Wave 2 apps, 4 Wave 3 guard, 6 Wave 3 AI and 4 Wave 3 import and 6 Wave 4 Sources scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 620000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 201 PNGs', shot.code === 0 && out && out.ok && out.files.length === 201 && pngs.length === 201
+    check('--shot exits 0 with 207 PNGs', shot.code === 0 && out && out.ok && out.files.length === 207 && pngs.length === 207
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

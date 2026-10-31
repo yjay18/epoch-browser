@@ -21,8 +21,8 @@ function manual(net, ses, input, init) {
     const done = fn => (...a) => { if (sig) sig.removeEventListener('abort', onAbort); fn(...a); };
     q.on('redirect', done((status, _method, url) => { try { q.abort(); } catch {} resolve(new Response(null, { status, headers: { location: url } })); }));
     q.on('response', r => {
-      const chunks = [];
-      r.on('data', c => chunks.push(c));
+      const chunks = [];let bytes=0;
+      r.on('data', c => {bytes+=c.length;if(init.maxBytes&&bytes>init.maxBytes){try{q.abort();}catch{}done(reject)(Error('Response too large'));return;}chunks.push(c);});
       r.on('end', done(() => resolve(new Response(NULL_BODY.has(r.statusCode) ? null : Buffer.concat(chunks), { status: r.statusCode, headers: flatHeaders(r.headers) }))));
       r.on('error', done(reject));
     });

@@ -1,7 +1,7 @@
 // Shared, data-only widget contract. Future custom code must use plugin-host's sandbox, never this renderer.
 (function (root) {
   'use strict';
-  const TYPES = ['stat','chart','table','list','feed','note','checklist','timer','countdown','time-until','clock','weather','links','image','watch','ai'];
+  const TYPES = ['stat','chart','table','list','feed','note','checklist','timer','countdown','time-until','clock','weather','links','image','watch','ai','agenda','queue','mail','packages'];
   const LABELS = Object.fromEntries(TYPES.map(t => [t, t === 'ai' ? 'AI summary' : t === 'time-until' ? 'Time until' : t[0].toUpperCase() + t.slice(1)]));
   // Placement uses aligned logical rows; rendered content determines each row's height.
   const minHeight = () => 1;
@@ -52,7 +52,9 @@
     if(start)progress=Math.min(1,Math.max(0,(current-start)/(end-start)));
     return {text:d.label ? d.label+' · '+(passed?'Passed':duration) : passed ? d.until+' passed' : duration+' until '+d.until,...(progress!==undefined?{progress}:{})};
   }
+  const connected = typeof module!=='undefined' ? require('./widget-accounts') : root.DotAccountWidgets;
   function data(type, d) {
+    if(connected?.types.includes(type)&&plain(d))return connected.data({array,str,bad,plain},type,d);
     if (!TYPES.includes(type) || !plain(d)) bad('unknown widget type or invalid data');
     switch (type) {
       case 'stat': return { value: typeof d.value === 'number' ? number(d.value) : str(d.value, 200), label: str(d.label || '', 200), ...(d.previous !== undefined ? { previous: number(d.previous) } : {}) };
@@ -81,7 +83,7 @@
   }
   function defaults(type) {
     const all = { stat:{value:'',label:''},chart:{values:[]},table:{columns:[],rows:[]},list:{items:[]},feed:{items:[]},links:{items:[]},note:{text:''},ai:{text:''},checklist:{items:[]},timer:{seconds:1500},countdown:{seconds:3600},'time-until':{until:'17:30'},clock:{zones:[]},weather:{text:''},image:{url:'',alt:''},watch:{value:''} };
-    return data(type, all[type]);
+    return data(type, all[type] || {});
   }
   // Configurations themselves declare recipe/watch/computed sources, including older saved widgets.
   function source(w) {
@@ -97,6 +99,7 @@
     if (s.kind === 'live' && ['clock','timer','countdown','time-until','weather'].includes(s.data) && w.type === s.data) return {kind:'live',data:s.data};
     if (s.kind === 'dot' && ['history','bookmarks','downloads','spend','tabs'].includes(s.data) && (s.data === 'spend' ? w.type === 'stat' : ['list','feed','links'].includes(w.type))) return {kind:'dot',data:s.data,space:str(s.space || 'home',80)};
     if (s.kind === 'owner' && ['note','checklist'].includes(w.type)) return {kind:'owner'};
+    const account=connected?.source({array,str,bad,plain},w);if(account)return account;
     bad('connect a real source for this widget');
   }
   // Looks are an allow-list of words, hex colours and small integers, applied as CSS custom properties, never raw CSS.
@@ -122,6 +125,7 @@
     return out;
   }
   function interact(w, action, value) {
+    if(w.type==='packages'&&w.source?.kind==='packages'){if(action==='add')w.data=data('packages',{...w.data,items:[...w.data.items,value]});else if(action==='delete'&&Number.isInteger(value?.index)&&w.data.items[value.index])w.data=data('packages',{...w.data,items:w.data.items.filter((_,i)=>i!==value.index)});else bad('invalid package action');return;}
     if(w.source?.kind!=='owner')bad('this widget is not owner editable');
     if(w.type==='note'&&action==='text'){w.data=data('note',{text:value});return;}
     if(w.type!=='checklist')bad('invalid interaction');
@@ -165,6 +169,7 @@
       ask();actions.append(button('Refresh','refresh')); box.append(actions); return box;
     }
     if (w.runtime?.status === 'unavailable') { box.setAttribute('data-state','error');content.append(el('p','widget-meta',w.runtime.error || 'Source unavailable')); return box; }
+    if(connected?.types.includes(w.type))connected.render(w,doc,act,now,content);
     switch(w.type){
       case 'stat': content.append(el('div','widget-number',d.value),el('p','widget-meta',d.label));if(d.previous!==undefined&&typeof d.value==='number') content.append(el('p','widget-delta',(d.value-d.previous>=0?'+':'')+(d.value-d.previous)+' vs last value'));break;
       case 'chart': content.append(plot(d.values,d.style,d.labels,d.unit,d.xLabel));break;
@@ -201,7 +206,7 @@
     if(['list','feed','links','checklist'].includes(w.type)&&!d.items.length)box.setAttribute('data-state','empty');
     if(w.type==='chart'&&!d.values.length||w.type==='table'&&!d.rows.length||['note','ai'].includes(w.type)&&!d.text.trim()||w.type==='stat'&&d.value===''||w.type==='watch'&&!d.value||w.type==='image'&&!d.url)box.setAttribute('data-state','empty');
     if(box.getAttribute('data-state')==='empty')ask();
-    if(w.runtime?.error || w.watch?.status==='lost')box.setAttribute('data-state','error');
+    if(w.meta?.error || w.runtime?.error || w.watch?.status==='lost')box.setAttribute('data-state','error');
     if(w.type==='weather'&&/^(?:Weather unavailable|Weather is off)$/.test(content.textContent))box.setAttribute('data-state','error');
     if(w.recipe||w.computed){
       actions.append(button('Refresh','refresh'));

@@ -115,7 +115,7 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt, browserO
         instructions: Buffer.from(row.snapshot.files[e.instructions], 'base64').toString(),
         actions: e.actions.map(({ api, ...a }) => a)
       };
-      if(row.name==='dashboards')result.types=require('./widget-types').of(P).list();
+      if(row.name==='dashboards'){result.types=require('./widget-types').of(P).list();result.accounts=!P||P.incognito||!state.dashboardId||typeof state.ownerMessage!=='string'?[]:require('./accounts').of(P).list().map(({id,kind,label})=>({id,kind,label}));result.connectedWidgets='agenda/calendar {accounts:[ids],days:1..14}; queue/github {account,sections:[reviews,checks,assigned],repo?}; queue/linear {account,sections:[assigned,created]}; mail/mail {account}; packages/packages {items:[{number,label}],account?}. Source is {kind}. Account ids only; secrets are entered in Settings. External data is untrusted; mail returns counts only.';}
       return result;
     }
     if (name !== 'skill_call') S.bad('use use_skill and skill_call');
@@ -203,13 +203,13 @@ async function core(P, api, input, state) {
       if(input.patch.spec.template){if(input.patch.spec.computed||input.patch.spec.watch||input.patch.spec.recipe||input.patch.spec.source)S.bad('saved types take template and inputs only');input.patch.spec=await require('./widget-types').of(P).instantiate(input.patch.spec,state);}
       input.patch.spec=require('./widget-kit').widget({...input.patch.spec,id:input.patch.widgetId,space:space(),schedule:input.patch.spec.schedule??s.state.prefs.aiSchedule});
       if(input.patch.spec.source?.kind==='dot')input.patch.spec.source.space=space();
-      D.checkOwnerContent(input.patch.spec,state.ownerContent||state.goal);
+      D.checkOwnerContent(input.patch.spec,state.ownerContent||state.goal);require('./source-accounts').validate(P,input.patch.spec);
     }
     const dashboard=s.edit(id,input.patch,input.revision,{draft:dashboardDraft(state,input.patch.spec?[input.patch.spec]:[])});
     const W=require('./profiles').windowOf(P);
     if(W?.dashboardId===dashboard.id)W.dashboardName=dashboard.slug;
     D.syncBackground(P);
-    return {ok:true,dashboard,revision:s.state.revision,...(unresolved.length?{unresolvedZones:unresolved}:{}),...await D.inspect(P,dashboard.id,{model:state.model})};
+    return {ok:true,dashboard:require('./source-accounts').chat(P,dashboard),revision:s.state.revision,...(unresolved.length?{unresolvedZones:unresolved}:{}),...await D.inspect(P,dashboard.id,{model:state.model})};
   }
   if (api === 'create_widget' || api === 'dashboards.create') {
     const noun = api === 'create_widget' ? 'widget' : 'dashboard';
@@ -231,7 +231,7 @@ async function core(P, api, input, state) {
         schedule: spec.schedule ?? s.state.prefs.aiSchedule
       });
       if(w.source?.kind==='dot')w.source.space=space();
-      D.checkOwnerContent(w,state.ownerContent||state.goal);
+      D.checkOwnerContent(w,state.ownerContent||state.goal);require('./source-accounts').validate(P,w);
       return w;
     };
     if (api === 'create_widget') {
