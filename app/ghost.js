@@ -152,7 +152,7 @@ const panelWindow = P => { const W = require('./profiles').windowOf(P); return W
 /** The tab area of P's window (the active tab's bounds), where hidden ghosts lay out at a realistic size. */
 function area(P, W = panelWindow(P) || require('./profiles').windowOf(P)) {
   const tabs = W?.tabs || T(P), v = W?.ghostsOpen ? W.ghostView : tabs && tabs.viewOf(tabs.activeId()), win = winOf(P);
-  if (v) return v.getBounds();
+  if (v) return require('./motion').target(v);
   const [width, height] = win && !win.isDestroyed() ? win.getContentSize() : [1280, 731];
   return { x: 0, y: 0, width, height };
 }
@@ -254,6 +254,7 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
   g.handle = handleOf(g);
   ghosts.set(g.id, g);
   g.replay = require('./replays').start(P, g.wc, who);
+  view.setBackgroundColor(require('./motion').color(P));
   view.setVisible(false);
   view.setBounds(area(P));
   win.contentView.addChildView(view);
@@ -650,7 +651,7 @@ if (require.main === module) {
     setVisible(on) { this.visible = on; } setBackgroundColor() {}
   }
   const host = vm.runInNewContext(main.slice(main.indexOf('function setGhosts('), main.indexOf('/** The chat side panel')) + '; setGhosts', {
-    WebContentsView: View, OFFSCREEN: {}, path, __dirname, alive: W => !!W, incognito: { aiOn: P => P.ai, uiSession: P => P.session },
+    WebContentsView: View, OFFSCREEN: {}, path, __dirname, motion: require('./motion'), alive: W => !!W, incognito: { aiOn: P => P.ai, uiSession: P => P.session },
     profiles: { tag: (wc, P) => tagged.push([wc, P]) }, looks: { attach() {} }, tabs: { GHOSTS_URL: 'file:///ghost.html' },
     ghost: { panelClosed: m => hidden.push(m), paint() {} }, layout: W => W.ghostView?.setVisible(W.ghostsOpen), endPageFs() {}, ownerFill: { close() {} }, send() {}, setImmediate
   });

@@ -35,7 +35,7 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
     check('58 overlay leaves the page bounds unchanged', JSON.stringify(tabs.viewOf(id).getBounds()) === JSON.stringify(before));
     const layers = wr.win.contentView.children;
     check('58 native panel layers sit above the unchanged page', layers.indexOf(view) > layers.indexOf(tabs.viewOf(id)) && layers.indexOf(bar) > layers.indexOf(view) && layers.indexOf(wr.panelDivider) > layers.indexOf(bar));
-    check('58 52 px strip anchors the 760 px overlay', wr.sidebarView.getBounds().width === 52 && view.getBounds().x === 52 && view.getBounds().width === 760);
+    check('58 52 px strip anchors the 760 px overlay', !!await until(() => wr.sidebarView.getBounds().width === 52 && view.getBounds().x === 52 && view.getBounds().width === 760));
     check('58 all compact header controls are accessible', await exec(bar, `['panelMore','panelPin','panelClose'].every(id => document.getElementById(id).checkVisibility() && document.getElementById(id).hasAttribute('aria-label')) && document.getElementById('panelPin').getAttribute('aria-pressed') === 'false'`));
     await S(`dot.sidebar.resize(820, false)`);
     check('58 panel zoom gives a responsive chat column room', !!await until(() => wc.getZoomFactor() === .8 && wc.executeJavaScript(`innerWidth >= 900 && getComputedStyle(document.getElementById('chat')).display !== 'none'`)));
@@ -68,7 +68,7 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
       check('58 closing a focused panel returns typing to the page', !!await until(() => !wr.panelId && pageFocused > 0), { panel: wr.panelId, pageFocused });
     } finally { electronWc.getFocusedWebContents = realFocused; pageWc.focus = realFocus; }
     await S(`dot.sidebar.open('overlaytwo')`); await S(`dot.sidebar.open('overlayone')`);
-    check('58 widths are remembered independently', view.getBounds().width === 820 && store.get('sidebar').panels[1].width === 760 && !wr.panelPinned);
+    check('58 widths are remembered independently', !!await until(() => view.getBounds().x === 52 && view.getBounds().width === 820) && store.get('sidebar').panels[1].width === 760 && !wr.panelPinned);
     await pageClick(tabs.wcOf(id));
     check('58 an unpinned overlay hides on a page click, which still reaches the page', !!await until(() => !wr.panelId) && downs === 2 && prevented === 0, { panel: wr.panelId, downs, prevented });
     await S(`dot.sidebar.open('overlayone')`);

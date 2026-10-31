@@ -365,6 +365,7 @@ module.exports = async h => {
     const GS = st(L).group;
     // a third tab dragged below the bar onto the right pane takes that side
     let x1 = await rt(X);
+    await until(() => m.viewOf(R).getBounds().x === require('../motion').target(m.viewOf(R)).x);
     const right = m.viewOf(R).getBounds(); // window pixels, as split:update gives the bar
     bar.sendInputEvent({ type: 'mouseDown', x: Math.round(x1.cx), y: Math.round(x1.cy), button: 'left', clickCount: 1 }); await sleep(30);
     const target = { x: right.x + right.width / 2, y: right.y + 200 };
