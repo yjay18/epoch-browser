@@ -808,6 +808,7 @@ function closeSuggest() {
 }
 function updateSuggest() {
   clearTimeout(sugTimer);
+  if (suggest.hidden) suggest.replaceChildren();   // a closed list's rows wait out its exit; new typing never reuses them
   const text = typedText().trim(), seq = ++sugSeq;
   // commands have the / menu; Ask words are a question, not a place (an address typed in Ask still gets its list).
   // An empty bar in Search shows the quick picks.

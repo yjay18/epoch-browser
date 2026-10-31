@@ -35,7 +35,10 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
       await sleep(Math.max(0, start + ms * 12 * fraction - performance.now()));
       if (i === 3) await motion.settled();
       await fitPage();
-      await shoot(p + 'mo-' + name + '-f' + (i + 1), [...new Set([...views(), ...extra.filter(v => !v.webContents?.isDestroyed?.())])]);
+      const file = p + 'mo-' + name + '-f' + (i + 1);
+      // an exit's last frame may capture a view already removed from the window: film without it
+      try { await shoot(file, [...new Set([...views(), ...extra.filter(v => !v.webContents?.isDestroyed?.())])]); }
+      catch (e) { if (!/empty capture/.test(e.message)) throw e; await shoot(file, views()); }
     }
     await motion.settled(); motion.film = saved.film; await k(1);
   };
