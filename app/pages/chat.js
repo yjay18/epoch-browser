@@ -545,6 +545,7 @@ function setBg(on) { $('bg').checked = on; document.body.classList.toggle('bg-on
 function listen() {
   api.on('chat:update', d => {
     if (!d) return;
+    if (d.kind === 'image-selection') { if (S.busy) return status('Stop the current reply before attaching an image', true); selection = d.selection; renderSelection(); $('input').value = 'Continue discussing this image'; autosize(); $('input').focus(); return; }
     if (d.kind === 'title' && d.chatId === S.chatId) $('title').textContent = d.title;
     if (d.kind === 'dashboard-context') { if(S.busy)return status('Stop the current reply before changing dashboards',true);newChat();dashboardContext(d.id,d.name);if(d.request)$('input').value=d.request;$('input').focus();return; }
     if(d.kind==='dashboard-detached'&&d.chatId===S.chatId)dashboardContext();

@@ -3,6 +3,7 @@ const {contextBridge,ipcRenderer}=require('electron');
 if(location.protocol==='file:'&&/\/pages\/dashboard\.html$/.test(location.pathname)){
  const call=(ch,p={})=>ipcRenderer.invoke(ch,p);
  contextBridge.exposeInMainWorld('dotDashboard',{
+  makeArt:()=>call('image:open-art'),
   local:(id,action,value)=>call('local-widget:interact',{id,action,value}),
   current:filters=>call('dashboards:current',{filters}),chat:(id,kind)=>call('dashboard:chat',{id,kind}),accept:id=>call('dashboards:accept',{id}),discard:id=>call('dashboards:discard',{id}),open:id=>call('dashboards:open',{id}),create:name=>call('dashboards:new',{name}),
   layout:(id,change,revision)=>call('dashboards:layout',{id,change,revision}),gallery:type=>call('dashboards:gallery',{type}),retry:id=>call('dashboards:refresh',{id}),defaults:()=>call('dashboards:defaults'),setDefault:(space,id)=>call('dashboards:default',{space,id}),undo:()=>call('dashboards:undo'),

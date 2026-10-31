@@ -8,7 +8,7 @@ const path = require('node:path');
 
 /** Refused in an incognito window unless the owner turned AI on for it. An entry ending in ':' is a prefix. */
 const AI_CHANNELS = Object.freeze(['agent:', 'chat:', 'selection:', 'ghosts:', 'takeover:', 'widget:generate',
-  'widget:refresh', 'widget:estimate', 'dashboard:generate', 'dashboard:chat', 'watch:', 'dashboards:offer', 'ai:refresh-models', 'commands:result', 'media:transcribe', 'media:speak', 'media:see', 'media:arm-mic', 'media:confirm', 'listen:start', 'listen:mic-ready', 'listen:arm-mic', 'listen:chunk']);
+  'widget:refresh', 'widget:estimate', 'dashboard:generate', 'dashboard:chat', 'watch:', 'dashboards:offer', 'ai:refresh-models', 'commands:result', 'media:transcribe', 'media:speak', 'media:see', 'media:arm-mic', 'media:confirm', 'listen:start', 'listen:mic-ready', 'listen:arm-mic', 'listen:chunk', 'image:screenshot', 'image:card-action']);
 /**
  * Always refused in an incognito window: each would write outside the window's memory (bookmarks excepted, 25.4).
  * looks:change is here, not with AI: its edit lands in the parent profile's saved look.
@@ -19,7 +19,7 @@ const OFF_CHANNELS = Object.freeze(['dashboards:layout', 'dashboards:gallery', '
   'plugins:set', 'plugins:configure', 'plugins:patch', 'plugins:resolve', 'plugins:restore', 'plugins:undo',
   'plugins:restore-look', 'plugins:preview', 'plugins:preview-resolve', 'plugins:close-preview', 'plugins:review-skill',
   'plugins:command', 'ai:set-price', 'ai:key-expiry', 'settings:pick-downloads-dir', 'usage:caps', 'usage:plans', 'looks:change',
-  'site-app:', 'site-apps:', 'phone:send', 'extensions:', 'dot:store-call', 'wallet:', 'sidebar:toggle', 'sidebar:open', 'sidebar:menu', 'sidebar:configure', 'sidebar:resize', 'sidebar:action', 'sidebar:edit', 'sidebar:save', 'sidebar:cancel-edit', 'replays:', 'passwords:', 'recall:', 'write-ai:', 'accounts:', 'media:generate-image', 'media:edit-image']); // 70: recall stores page text; AI where you type is never offered in private windows // 42: saved cards and addresses are the parent's (settings only); 31: Electron cannot load an extension into an in-memory session, and an install writes the parent's list; 34's page channel refuses incognito itself
+  'site-app:', 'site-apps:', 'phone:send', 'extensions:', 'dot:store-call', 'wallet:', 'sidebar:toggle', 'sidebar:open', 'sidebar:menu', 'sidebar:configure', 'sidebar:resize', 'sidebar:action', 'sidebar:edit', 'sidebar:save', 'sidebar:cancel-edit', 'replays:', 'passwords:', 'recall:', 'write-ai:', 'accounts:', 'media:generate-image', 'media:edit-image', 'image:open-art', 'image:library', 'image:read-art', 'image:generate', 'image:save-library', 'image:use-art', 'image:edit', 'image:describe-page']); // 70: recall stores page text; AI where you type is never offered in private windows // 42: saved cards and addresses are the parent's (settings only); 31: Electron cannot load an extension into an in-memory session, and an install writes the parent's list; 34's page channel refuses incognito itself
 /** Stopping never calls a model, so it works with AI off (the owner may turn AI off while a run goes on). */
 const STOPS = new Set(['agent:stop', 'chat:stop', 'ghosts:stop', 'takeover:stop']);
 const STAGING = 'downloads-staging-incognito'; // <B.dir>/<STAGING>/<Pi.id>/ holds the window's .part files (downloads.js)
@@ -171,7 +171,7 @@ if (require.main === module) {
     'site-styles:state site-styles:resolve site-styles:list site-styles:edit reading:state reading:reader reading:translate reading:configure site:get site:set limiter:status limiter:action sidebar:state sidebar:close sidebar:quick ' + // site edits stay in the incognito session; panel writes/open are refused above
     'media:state media:action ' +
     'fill:pick ' + // 42: the autofill list's pick (filling saved entries is allowed; incognito never saves)
-    'transition:skip ui:bar-reveal ui:focus-bar ui:overlay usage:get weather:find weather:get widget:configure widget:interact widget:edit local-widget:interact zoom:set media:capabilities media:stop listen:state listen:stop listen:options listen:copy listen:confirm-notes listen:mic-flushed listen:mic-failed notes:list notes:get notes:delete notes:open notes:copy notes:checklist').split(' '));
+    'transition:skip ui:bar-reveal ui:focus-bar ui:overlay usage:get weather:find weather:get widget:configure widget:interact widget:edit local-widget:interact zoom:set media:capabilities media:stop listen:state listen:stop listen:options listen:copy listen:confirm-notes listen:mic-flushed listen:mic-failed notes:list notes:get notes:delete notes:open notes:copy notes:checklist image:config image:editor-source image:output image:stop').split(' '));
   const found = new Set();
   for (const f of fs.readdirSync(__dirname).filter(f => f.endsWith('.js') && !/^(e2e|shot)\b/.test(f))) {
     const t = fs.readFileSync(path.join(__dirname, f), 'utf8');

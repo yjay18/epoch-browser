@@ -381,6 +381,7 @@ function closeWindow(W) {
   sidebar.dispose(W);
   if (!P.incognito && windowsOf(P).length === 1) require('./recovery').clean(P);
   ghost.panelClosed(W.tabs);
+  require('./image-actions').close(W);
   require('./page-selection').closeWindow(W);
   allW.delete(W);
   const rest = windowsOf(P).filter(x => x.tabs);
@@ -1069,6 +1070,9 @@ function buildMenu(target = focusedW()) {
         { label: 'Task manager', click: on(W => W.tabs.openInternal('tasks')) },
         { label: 'Keyboard shortcuts', ...binding('/shortcuts'), click: on(W => focusShell(W, 'shortcuts')) },
         { label: 'Settings', click: on(W => W.tabs.openSettings()) }, // no accelerator: pass 3 adds only the listed shortcuts
+        { label: 'Screenshot and ask', ...binding('/screenshot ask'), click: on(W => { require('./image-actions').screenshot(W).catch(() => {}); }) },
+        { label: 'Make art', enabled: !fsW?.profile.incognito, click: on(W => require('./art').open(W)) },
+        { label: 'Describe images on this page', enabled: !fsW?.profile.incognito, click: on(W => { require('./image-actions').describe(W).catch(() => {}); }) },
         { label: 'Live captions', ...binding('/captions'), click: on(W => { require('./captions').begin(W, 'captions').then(r => { if (!r.ok) send(W, 'listen:error', r); }); }) },
         { label: 'Take meeting notes', ...binding('/meeting notes'), click: on(W => { require('./captions').begin(W, 'sheet').then(r => { if (!r.ok) send(W, 'listen:error', r); }); }) }
       ]
@@ -1254,6 +1258,7 @@ app.whenReady().then(async () => {
   require('./dictation').register(ctx);
   require('./media-ipc').register(ctx);
   require('./captions').register(ctx); require('./meeting-notes').register(ctx);
+  require('./art').register(ctx); require('./image-actions').register(ctx);
   require('./source-local').register(ctx);require('./focus').register(ctx);require('./site-time').register(ctx);
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();

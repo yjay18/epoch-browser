@@ -129,7 +129,7 @@ function capture(wc, area) {
   let timer;
   return Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Preview unavailable')),4000);})]).finally(()=>clearTimeout(timer));
 }
-module.exports = { WORLD, probe, source, inspect, capture, blacken, closedMasks, framesSensitive };
+module.exports = { scan, WORLD, probe, source, inspect, capture, blacken, closedMasks, framesSensitive };
 if (require.main === module) {
   const assert = require('node:assert/strict');
   const b = Buffer.alloc(20 * 20 * 4, 255); blacken(b, 20, 20, [{ x: 5, y: 5, width: 4, height: 4 }]);

@@ -3,7 +3,7 @@
 const http = require('node:http');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN2kAAAAASUVORK5CYII=', 'base64');
 const MP3 = Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x64]), Buffer.alloc(413)]);
-async function create() {
+async function create({ image = PNG, answer = 'Fixture image answer' } = {}) {
   const requests = []; let nextStatus = 200, failureMessage = 'Synthetic provider failure', redirectURL = null, delayMs = 0, active = 0, peak = 0;
   const server = http.createServer(async (req, res) => {
     active++; peak = Math.max(peak, active); res.once('close', () => active--);
@@ -27,13 +27,13 @@ async function create() {
     if (req.url.endsWith('/audio/speech')) { res.writeHead(200, { 'Content-Type': 'audio/mpeg' }); res.end(MP3); return; }
     if (req.url.endsWith('/chat/completions') || req.url.endsWith('/messages')) {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      if (req.url.endsWith('/messages')) res.end('data: '+JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Fixture image answer' } })+'\n\ndata: '+JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 4 } })+'\n\n');
-      else res.end('data: '+JSON.stringify({ choices: [{ delta: { content: 'Fixture image answer' }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 4 } })+'\n\ndata: [DONE]\n\n');
+      if (req.url.endsWith('/messages')) res.end('data: '+JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: answer } })+'\n\ndata: '+JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 4 } })+'\n\n');
+      else res.end('data: '+JSON.stringify({ choices: [{ delta: { content: answer }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 4 } })+'\n\ndata: [DONE]\n\n');
       return;
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     if (req.url.endsWith('/audio/transcriptions')) res.end(JSON.stringify({ text: 'Audio bytes: ' + fields.get('file'), duration: 2, language: 'en' }));
-    else if (/\/images\/(generations|edits)$/.test(req.url)) res.end(JSON.stringify({ data: [{ b64_json: PNG.toString('base64') }] }));
+    else if (/\/images\/(generations|edits)$/.test(req.url)) res.end(JSON.stringify({ data: [{ b64_json: image.toString('base64') }] }));
     else { res.statusCode = 404; res.end('{}'); }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

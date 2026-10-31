@@ -26,10 +26,10 @@ async function begin(meta) {
 async function confirmPrivate(context, W, { origin, text, label }) {
   return await context.promptInWindow(W, { kind: 'action', origin, text, choices: [{ id: 'yes', label }, { id: 'no', label: 'Cancel' }], safe: 'no' }) === 'yes';
 }
-async function beginPicker({ profile: P, W }) {
+async function beginPicker({ profile: P, W, purpose }) {
   if (!W?.tabs || !W.win || W.win.isDestroyed()) throw Error('Open a web page first');
   if (P.incognito) {
-    if (!await confirmPrivate(ctx, W, { origin: 'Select on page', text: 'Attach part of this incognito page to chat?', label: 'Select' })) return { ok: false, error: 'cancelled' };
+    if (!await confirmPrivate(ctx, W, { origin: 'Select on page', text: purpose === 'image' ? 'Use part of this private page for image questions?' : 'Attach part of this incognito page to chat?', label: 'Select' })) return { ok: false, error: 'cancelled' };
   }
   pending.get(W)?.end();
   const tabs = W.tabs, active = tabs.list().tabs.find(t => t.id === tabs.activeId());
@@ -45,7 +45,7 @@ async function beginPicker({ profile: P, W }) {
   view.webContents.on('will-navigate', e => e.preventDefault());
   view.setBounds(b); W.win.contentView.addChildView(view);
   return new Promise(resolve => {
-    const s = { W, P, tabs, id, wc, view, url, b, zoom, image, ended: false, busy: false,
+    const s = { W, P, tabs, id, purpose, wc, view, url, b, zoom, image, ended: false, busy: false,
       end(result = { ok: false, error: 'cancelled' }) {
         if (s.ended) return; s.ended = true; clearInterval(s.timer); clearTimeout(s.deadline);
         if (pending.get(W) === s) pending.delete(W);
@@ -81,11 +81,19 @@ async function pick(s, p) {
       locator: { css: clean(raw.css, 2048), tag: raw.tag, attrs: {}, anchor: text.slice(0, 160), pattern: { kind: 'text', prefix: text.slice(0, 60), suffix: '' } },
       image: { mime: 'image/jpeg', data: image.toJPEG(75).toString('base64') } };
     for (const [key, old] of attachments) if (Date.now() - old.at > 3600e3 || old.tabs === s.tabs) attachments.delete(key);
+    if (s.purpose === 'image') { a.png = image.toPNG(); if (a.png.length > require('./image-source').MAX_IMAGE) throw Error('Choose a smaller image'); }
     attachments.set(id, a);
     const thumbnail = image.resize({ width: Math.min(180, image.getSize().width) }).toDataURL();
-    s.end({ ok: true, selection: { id, thumbnail, text: text.slice(0, 100), url } });
+    s.end({ ok: true, selection: { id, thumbnail, text: text.slice(0, 100), url, ...(s.purpose === 'image' ? { rect: area, tabId: s.id } : {}) } });
     return { ok: true };
   } finally { s.busy = false; }
+}
+function attachImage(P, tabs, tabId, bytes, mime) {
+  const wc = tabs.wcOf(tabId), url = clean(require('./takeover').cleanUrl(wc?.getURL()), 500);
+  if (!url || !/^https?:/.test(url) || require('./image-source').sniff(bytes) !== mime) throw Error('Choose an image on a web page');
+  const id = crypto.randomUUID(), image = require('electron').nativeImage.createFromBuffer(bytes);
+  attachments.set(id, { id, profile: P, tabs, at: Date.now(), url, space: tabs.spaceOf(tabId), text: '', structure: { tag: 'img', role: 'img', label: '', links: [] }, locator: { css: 'img', tag: 'img', attrs: {}, anchor: '', pattern: { kind: 'text', prefix: '', suffix: '' } }, image: { mime, data: bytes.toString('base64') } });
+  return { id, url, thumbnail: image.resize({ width: 180 }).toDataURL(), text: 'Image' };
 }
 function closeWindow(W) {
   pending.get(W)?.end();
@@ -109,7 +117,7 @@ function register(c) {
   });
   setInterval(() => { for (const [id, a] of attachments) if (Date.now() - a.at > 3600e3 || !require('./profiles').windowOf(a.profile)) attachments.delete(id); }, 60000).unref();
 }
-module.exports = { confirmPrivate, begin, register, closeWindow, get, forget, rect, clean, pending, pick };
+module.exports = { attachImage, confirmPrivate, begin, register, closeWindow, get, forget, rect, clean, pending, pick };
 if (require.main === module) {
   const assert = require('node:assert/strict');
   assert.deepEqual(rect({ x: -1, y: 2, width: 500, height: 20 }, { width: 100, height: 100 }), { x: 0, y: 2, width: 100, height: 20 });

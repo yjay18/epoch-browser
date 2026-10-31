@@ -23,6 +23,7 @@ if (page) {
     profiles: { list: profilesList }
   } : {
     platform: process.platform,
+    imageArt: () => call('image:open-art', {}),
     accounts: {list:()=>call('accounts:list',{}),add:account=>call('accounts:add',plain(account)),edit:(id,patch)=>call('accounts:edit',{id:str(id),patch:plain(patch)}),remove:id=>call('accounts:remove',{id:str(id)})},
     siteStyles: { list: () => call('site-styles:list', {}), edit: (host, op) => call('site-styles:edit', { host, op }) },
     recall: { status: () => call('recall:status', {}), clear: () => call('recall:clear', { confirmed: true }) }, // 70

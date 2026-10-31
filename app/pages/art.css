@@ -1,0 +1,2 @@
+@import url('image.css');
+#make{background:var(--panel);border:1px solid var(--line);padding:18px;border-radius:10px}#make label[for=prompt]{display:block;margin-bottom:8px}#make .controls{margin-top:12px}#libraryHeading{margin-top:36px}#empty{padding:36px 0;color:var(--muted);border-top:1px dotted var(--line)}

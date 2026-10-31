@@ -137,7 +137,7 @@ function motionDuration(token) {
 }
 function syncOverlay() {
   const blocking = window.dotWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
-    || $('#phonePopover')?.hidden === false || $('#aiPopover')?.hidden === false || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay;
+    || $('#imagePopover')?.hidden === false || $('#phonePopover')?.hidden === false || $('#aiPopover')?.hidden === false || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay;
   const pageOpen = !!window.dotWave2?.pageOpen() || !!window.dotWave3Import?.pageOpen();
   const pageOnly = !blocking && pageOpen, want = !!blocking || pageOpen;
   document.body.classList.toggle('overlay', want);
@@ -270,7 +270,8 @@ function renderTabs() {
     const side = t.split?.side === 'left' || t.split?.side === 'right' ? t.split.side : '';
     n.classList.toggle('split-left', side === 'left'); n.classList.toggle('split-right', side === 'right');
     n.classList.toggle('joined', side === 'left' && tabs[i + 1]?.id === t.split.with);
-    setIcon(n, favOk(t.favicon) ? t.favicon : '');   // keep the real favicon while loading; a dot is the fallback
+    if (t.pageGlyph && window.dotPanelPresets) { const key = JSON.stringify(t.pageGlyph); if (n.fav !== key) { n.fav = key; window.dotPanelPresets.addMasks({ ['page-' + (t.internal || 'home')]: t.pageGlyph }); n.querySelector('.ico').innerHTML = window.dotPanelPresets.symbol('page-' + (t.internal || 'home')); } }
+    else setIcon(n, favOk(t.favicon) ? t.favicon : '');   // keep the real favicon while loading; a dot is the fallback
   });
   // gone nodes first, so the reorder below moves as little as it can; a label being renamed keeps its field and focus
   const live = new Set(tabs.map(t => t.id)), liveGroups = new Set(seq.filter(n => n.classList.contains('glabel')).map(n => +n.dataset.group));
@@ -967,6 +968,9 @@ const commandHandlers = {
   '/captions': () => window.dotListenStart('captions'),
   '/meeting notes': () => window.dotListenStart('sheet'),
   '/notes': () => window.dotListen.openNotes(),
+  '/screenshot ask': () => dot.image.screenshot(),
+  '/art': opener(() => dot.image.art()),
+  '/describe images': () => dot.image.describe(),
   '/capture':opener(()=>dot.capture.page()),
   '/reading save': () => window.dotWave2.save(),
   '/reading list': opener(() => dot.readingList.open()),
@@ -2185,6 +2189,7 @@ function onEscape() {
   if (!tabSearch.hidden) return closeTabSearch();
   if (!profileMenu.hidden) return closeProfileMenu();
   if (!$('#phonePopover').hidden) return window.dotApps.closePhone();
+  if ($('#imagePopover')?.hidden === false) return window.dotImages.close();
   if ($('#aiPopover')?.hidden === false) return window.dotAi.close();
   if (!$('#panelEditor').hidden) return window.dotPhaseA.closePanelEditor();
   if (!$('#quickSettings').hidden) return window.dotPhaseA.closeQuick();
@@ -2210,6 +2215,7 @@ document.addEventListener('mousedown', e => {
   if (!e.target.closest('.prof')) closeProfileMenu();
   if (!e.target.closest('#shieldMenu, #blocked')) closeShield();
   if (!e.target.closest('#phonePopover') && !e.target.closest('#siteSendPhone')) window.dotApps?.closePhone();
+  if (!e.target.closest('#imagePopover')) window.dotImages?.close();
   if (!e.target.closest('#aiPopover')) window.dotAi?.close();
   if (!e.target.closest('#panelEditor')) window.dotPhaseA?.closePanelEditor();
   if (!e.target.closest('#quickSettings')) window.dotPhaseA?.closeQuick();
@@ -2463,3 +2469,7 @@ document.addEventListener('pointerdown', () => dot.navigation.hideHover());
 
 // Wave 5 listening UI lives in its own module.
 { const listenScript = document.createElement('script'); listenScript.src = 'listen.js'; document.body.append(listenScript); }
+
+// Image lane keeps its surface and motion rules outside the shared shell implementation.
+{ const style = document.createElement('link'); style.rel = 'stylesheet'; style.href = 'wave5-image.css'; document.head.append(style);
+  const script = document.createElement('script'); script.src = 'wave5-image.js'; document.body.append(script); }

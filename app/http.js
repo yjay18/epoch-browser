@@ -87,14 +87,17 @@ function install(electron = require('electron')) {
   swap = () => { ses = session.fromPartition('dot-http-' + ++generation); };
   const nodeFetch = globalThis.fetch;
   globalThis.fetch = (input, init = {}) => {
-    if (!/^https?:/i.test(typeof input === 'string' ? input : input?.url || String(input))) return nodeFetch(input, init); // data:, blob: and file: stay local
-    const opts = { ...init, credentials: 'omit' };
+    const { dotSession, ...request } = init;
+    if (dotSession) return dotSession.fetch(input, { ...request, credentials: 'include' }); // owner-picked image, main-only session
+    if (!/^https?:/i.test(typeof input === 'string' ? input : input?.url || String(input))) return nodeFetch(input, request); // local schemes stay local
+    const opts = { ...request, credentials: 'omit' };
     return opts.redirect === 'manual' || opts.validateIP ? manual(net, ses, input, opts) : ses.fetch(input, opts);
   };
   return { ses, nodeFetch };
 }
 
-module.exports = { install, fresh, flatHeaders, headerPairs };
+const fetchInSession = (ses, url, init = {}) => globalThis.fetch(url, { ...init, dotSession: ses, credentials: 'include' });
+module.exports = { install, fresh, flatHeaders, headerPairs, fetchInSession };
 
 if (require.main === module) {
   const assert = require('node:assert/strict');

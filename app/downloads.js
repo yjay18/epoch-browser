@@ -116,11 +116,13 @@ function create(c) {
       item.cancel(); fs.rmSync(part, { force: true }); emit(d); return;
     }
     const ai = ghostOwner(wc); // a ghost tab's download is the AI's doing, and the card says so
+    const canEditImage = ['image/png', 'image/jpeg', 'image/webp'].includes(item.getMimeType?.()) && item.getTotalBytes() <= require('./image-source').MAX_IMAGE;
+    const editWindow = canEditImage && c.windows?.().find(W => W.profile === P && W.tabs?.list().tabs.some(t => W.tabs.wcOf(t.id) === wc));
     const choice = await c.prompt({
       kind: 'download', origin: host, text: `${ai ? `· in a ghost tab driven by ${ai.owner} (an AI, not you) · ` : ''}wants to save “${filename}”${size ? ' · ' + size : ''}`,
-      choices: [{ id: 'save', label: `save to ${path.basename(folder()) || folder()}` }, { id: 'cancel', label: 'cancel' }], safe: 'cancel'
+      choices: [{ id: 'save', label: `save to ${path.basename(folder()) || folder()}` }, { id: 'cancel', label: 'cancel' }, ...(editWindow ? [{ id: 'edit', label: 'Edit image…' }] : [])], safe: 'cancel'
     }, { signal: failed.signal });
-    if (choice !== 'save' || failed.signal.aborted) {
+    if (!['save', 'edit'].includes(choice) || failed.signal.aborted) {
       if (!ended) setImmediate(() => { try { item.cancel(); } catch {} }); // Chromium removes its own partial file
       fs.rmSync(part, { force: true });
       return;
@@ -130,6 +132,13 @@ function create(c) {
     if (items.length > MAX_ITEMS) items.shift();
     const finish = state => {
       Object.assign(x.d, { received: item.getReceivedBytes(), total: item.getTotalBytes() });
+      if (state === 'completed' && choice === 'edit') {
+        try {
+          if (!editWindow || editWindow.win.isDestroyed() || fs.statSync(part).size > require('./image-source').MAX_IMAGE) throw Error();
+          require('./art').openEditor(editWindow, fs.readFileSync(part)); x.d.state = 'completed';
+        } catch { Object.assign(x.d, { state: 'interrupted', error: 'Image could not open' }); }
+        fs.rmSync(part, { force: true }); emit(x.d); return;
+      }
       if (state === 'completed') {
         const dir = folder();
         try {

@@ -1,0 +1,60 @@
+// Hidden Electron integration with loopback media/images, synthetic key and an in-memory clipboard.
+'use strict';
+module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, invoke }) => {
+  const fixture = await require('./image-fixture').create(), owner = mainExports.windowOf(P0), actions = require('../image-actions'), selection = require('../page-selection'), art = require('../art'), store = require('../settings-store').of(P0), savedMedia = store.get('media'), previous = tabs.activeId();
+  const { clipboard } = require('electron'), clipboardMethods = { writeText: clipboard.writeText, readText: clipboard.readText, writeImage: clipboard.writeImage };
+  const restoreArt = require('./image-fixture').snapshotLibrary(P0), beforeTabs = new Set(Object.values(tabs.listAll().spaces).flatMap(s => s.tabs.map(t => t.id)));
+  let text = '', web, artTab, edit, settings, pick, board;
+  clipboard.writeText = value => { text = value; }; clipboard.readText = () => text; clipboard.writeImage = () => {};
+  const run = (id, js) => W(id).executeJavaScript(js, true);
+  try {
+    web = tabs.create({ url: fixture.base + '/' }); await loaded(web); W(web).setZoomFactor(1);
+    await until(() => S('!!window.dotImages'));
+    await S("window.__imageStreams=0;dot.on('image:card',d=>{if(d.streaming)window.__imageStreams++});true");
+    pick = actions.screenshot(owner); await until(() => selection.pending.has(owner));
+    const picker = selection.pending.get(owner); await until(() => !picker.view.webContents.isLoading());
+    await picker.view.webContents.executeJavaScript('dotSelection.pick({x:60,y:130,rect:{x:20,y:70,width:640,height:350},commit:true})').catch(e => { if (!/disposed|destroyed/i.test(e.message)) throw e; });
+    await pick; pick = null;
+    check('Wave 5 Image screenshot result card', !!await until(() => S("!document.getElementById('imagePopover').hidden && document.getElementById('imagePreview').complete")));
+    await S("document.getElementById('imageQuestion').value='What is shown?';document.getElementById('imageAsk').requestSubmit();true");
+    check('Wave 5 Image Ask streams a fake answer', !!await until(() => S("document.getElementById('imageAnswer').textContent.includes('quiet coast') && window.__imageStreams>0 && !document.getElementById('imageSubmit').disabled")));
+    await S("document.querySelector('#imageActions [data-action=ocr]').click();true");
+    check('Wave 5 Image Copy text uses strict OCR and clipboard', !!await until(() => text === require('./image-fixture').ANSWER) && fixture.fake.requests.some(r => JSON.stringify(r.json).includes(require('../image-source').OCR_PROMPT)));
+    check('Wave 5 Image screenshot masks password pixels before sending', fixture.masked);
+    actions.close(owner);
+    const params = { mediaType: 'image', srcURL: fixture.base + '/image.png', x: 180, y: 180 }, group = actions.menuItems(web, params, P0, owner.tabs)[0];
+    check('Wave 5 Image right-click Dot menu actions', group.label === 'Dot' && group.submenu.map(x => x.label).join('|') === 'Explain image|Copy text from image|Translate text in image|Describe for me|Find image source|Edit image…');
+    group.submenu[0].click();
+    check('Wave 5 Image Explain opens an image card', !!await until(() => S("!document.getElementById('imagePopover').hidden && document.getElementById('imageAnswer').textContent.includes('quiet coast')")));
+    actions.close(owner);
+    board = require('../dashboards').of(P0).create('Image lane fixture');
+    artTab = art.open(owner).id; await loaded(artTab); await until(() => run(artTab, "!document.getElementById('generate').disabled"));
+    const initial = art.library(P0).list().length;
+    await run(artTab, "document.getElementById('prompt').value='A quiet coast';document.getElementById('make').requestSubmit();true");
+    check('Wave 5 Image Make art saves two fake variations', !!await until(() => run(artTab, "document.querySelectorAll('.art-result').length===2 && !document.getElementById('generate').disabled"), 10000) && art.library(P0).list().length === initial + 2);
+    await run(artTab, "(()=>{const s=document.querySelector('.art-result select');s.value='Dot style';s.dispatchEvent(new Event('change'));return true})()");
+    check('Wave 5 Image Dot style is a local canvas toggle', await run(artTab, "document.querySelector('.art-result select').value==='Dot style' && document.querySelector('.art-result canvas').getContext('2d').getImageData(0,0,1,1).data[0]===0"));
+    await run(artTab, `(()=>{const c=document.querySelector('.art-result'),target=c.querySelector('[aria-label="Use image as"]');target.value=${JSON.stringify(board.id)};[...c.querySelectorAll('button')].find(b=>b.textContent==='Use as').click();return true})()`);
+    check('Wave 5 Image art sets a dashboard background', !!await until(() => require('../dashboards').of(P0).get(board.id).background.startsWith('art:')));
+    settings = tabs.openSettings(); await loaded(settings);
+    check('Wave 5 Image settings tab has a dot glyph favicon', !!await until(() => S(`!!document.querySelector('#tabs .tab[data-id="${settings}"] .ico svg circle')`)));
+    tabs.activate(web); store.set('media', { ...savedMedia, describeMissingAlt: false });
+    await actions.describe(owner);
+    check('Wave 5 Image visible descriptions have numbered labels', await W(web).executeJavaScriptInIsolatedWorld(require('../image-describe').WORLD, [{ code: 'window.__dotImages?.host?.isConnected && window.__dotImages.images.length===2' }]) && await S("document.querySelectorAll('#imageRows li').length===2"));
+    actions.close(owner); store.set('media', { ...savedMedia, describeMissingAlt: true }); await actions.describe(owner);
+    check('Wave 5 Image VoiceOver labels only images missing alt', await run(web, "document.getElementById('hero').getAttribute('aria-label')?.includes('coast') && !document.getElementById('second').hasAttribute('aria-label')")); actions.close(owner);
+    check('Wave 5 Image closing restores page accessibility labels', await run(web, "!document.getElementById('hero').hasAttribute('aria-label')"));
+    edit = art.openEditor(owner, fixture.image).id; await loaded(edit); await until(() => run(edit, "document.getElementById('width').value==='640'"));
+    await run(edit, "document.getElementById('aspect').value='1';document.getElementById('aspect').dispatchEvent(new Event('change'));document.getElementById('crop').click();document.getElementById('rotate').click();true");
+    check('Wave 5 Image local crop and rotate with undo', await run(edit, "document.getElementById('canvas').width===400 && document.getElementById('canvas').height===400 && !document.getElementById('undo').disabled"));
+    const before = fixture.fake.requests.length; await run(edit, "document.getElementById('remove').click();true");
+    check('Wave 5 Image Remove background uses the fake edit route', !!await until(() => run(edit, "document.getElementById('status').textContent.includes('Edited · output')"), 10000) && fixture.fake.requests.slice(before).some(r => r.path.endsWith('/images/edits')));
+    for (const channel of ['image:config', 'image:generate', 'image:edit', 'image:card-action', 'image:save-library']) check('Wave 5 Image rejects web sender ' + channel, (await invoke(channel, W(web), {})).error === 'forbidden');
+    check('Wave 5 Image calls use the image usage feature', fixture.rows.length >= 7 && fixture.rows.every(r => r.feature === 'image'));
+  } finally {
+    selection.pending.get(owner)?.end(); if (pick) await pick.catch(() => {}); actions.close(owner); store.set('media', savedMedia); Object.assign(clipboard, clipboardMethods);
+    for (const id of [edit, settings, artTab, web]) if (id && !beforeTabs.has(id) && tabs.has(id)) tabs.close(id);
+    if (board) require('../dashboards').of(P0).remove(board.id, require('../dashboards').of(P0).state.revision);
+    restoreArt(); if (tabs.has(previous)) tabs.activate(previous); await fixture.close();
+  }
+};
