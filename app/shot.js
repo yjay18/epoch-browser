@@ -1574,6 +1574,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
   async function passWave4Local(p) {
     await require('./test/shotWave4Local')({p,profile,tabs,loaded,until,fit,unfit,shoot,sleep,base:url,settle:SETTLE_MS});
+    await require('./test/shotMotionPages')({p,profile,tabs,loaded,until,fit,unfit,shoot,sleep,base:url,settle:SETTLE_MS,shell:swc,win,layout});
   }
 
   async function passWave3Import(p) {

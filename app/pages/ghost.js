@@ -120,8 +120,9 @@ function draw(cap = lastCap) {
   const ids = new Set(ghosts.map(g => g.id)), list = $('list');
   for (const [id, c] of cards) if (!ids.has(id)) { c.li.remove(); cards.delete(id); }
   for (const g of ghosts) list.appendChild(card(g)); // appendChild moves a kept card into order
+  window.DotPageMotion?.rows(list);
   $('empty').hidden = ghosts.length > 0;
-  $('count').textContent = ghosts.length ? String(ghosts.length) : '';
+  const count=$('count'),value=ghosts.length?String(ghosts.length):'',changed=count.textContent&&count.textContent!==value;count.textContent=value;if(changed)window.DotPageMotion?.pop(count);
   $('cap').textContent = '';
   const p = ghosts.find(g => g.id === peekId);
   $('normal').hidden = !!p;
@@ -274,7 +275,7 @@ async function refreshReplays() {
     const ids = new Set(result.runs.map(r => r.id));
     for (const [id, p] of players) if (!ids.has(id)) { clearTimeout(p.timer); ++p.request; p.root.remove(); players.delete(id); }
     for (const run of result.runs) replayPlayer(run);
-    $('replays').hidden = !result.runs.length;
+    $('replays').hidden = !result.runs.length;window.DotPageMotion?.rows($('replayList'));
   } finally { replayLoading = false; }
 }
 if (api?.replays) { refreshReplays(); setInterval(refreshReplays, 1000); document.addEventListener('visibilitychange', refreshReplays); }
@@ -294,6 +295,6 @@ async function refreshRoutineRuns() {
     }
     return row;
   }));
-  $('routineRuns').hidden = !r.runs.length;
+  $('routineRuns').hidden = !r.runs.length;window.DotPageMotion?.rows($('routineRunList'));
 }
 if (api?.runs) { refreshRoutineRuns(); api.on('routines:update', refreshRoutineRuns); setInterval(refreshRoutineRuns, 2000); }

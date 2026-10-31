@@ -1,1 +1,4 @@
 .resume-tabs{max-height:240px;overflow:auto}.resume-tabs label{display:flex;align-items:center;gap:12px;padding:8px 0}.resume-tabs img{width:16px;height:16px}.resume-tabs span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.memory-edit{flex:1;min-width:120px}.backup-preview{white-space:pre-wrap;max-height:240px;overflow:auto;font-size:12px}.memory-row{display:flex;gap:8px;padding:8px 0}.phase-f-grid{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}
+
+.resume-tabs label,.memory-row { transition:background-color var(--t-quick); }
+.memory-row,.actions { flex-wrap:wrap; } .memory-row>* { max-width:100%; }

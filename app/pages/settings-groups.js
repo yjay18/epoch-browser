@@ -21,6 +21,8 @@
   };
   const key = g => g.id.slice(2), links = new Map();
   let selected = key(groups[0]), changed = false;
+  const indicator=window.DotPageMotion&&document.createElement('span');
+  if(indicator){indicator.className='section-indicator';indicator.setAttribute('aria-hidden','true');nav.append(indicator);}
   function display() {
     const q = search.value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
     let matches = 0;
@@ -28,6 +30,7 @@
       const text = (g.textContent + ' ' + [...g.querySelectorAll('input, select, textarea')].map(n => n.id + ' ' + (n.placeholder || '')).join(' ')).toLowerCase();
       const match = !q || words.every(w => text.includes(w));
       g.hidden = q ? !match : key(g) !== selected;
+      g.toggleAttribute('data-query',!!q);
       for (const row of g.querySelectorAll('label, .moderow, .inline, .lede')) {
         const content = (row.textContent + ' ' + [...row.querySelectorAll('input, select, textarea')].map(n => n.id + ' ' + (n.placeholder || '')).join(' ')).toLowerCase();
         row.toggleAttribute('data-search-match', !!q && words.every(w => content.includes(w)));
@@ -39,11 +42,13 @@
       if (match) matches++;
     }
     document.getElementById('settingsNoResults').hidden = matches > 0;
+    if(indicator){indicator.hidden=!!q;indicator.style.transform='translateY('+links.get(selected).offsetTop+'px)';}
   }
   function show(section, remember = true) {
     const id = String(section).replace(/^s-/, ''), g = groups.find(g => key(g) === id);
     if (!g) return false;
-    selected = id; search.value = ''; display(); g.scrollIntoView({ block: 'start' });
+    selected = id; search.value = ''; display(); g.scrollIntoView({ block: 'start' }); links.get(id)?.scrollIntoView?.({block:'nearest'});
+    for(const list of g.querySelectorAll('.rows'))window.DotPageMotion?.rows(list);
     if (remember) { changed = true; window.history?.replaceState(null, '', '#' + id); api?.settings.sections([id]); }
     return true;
   }

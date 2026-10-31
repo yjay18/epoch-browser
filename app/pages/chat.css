@@ -1,5 +1,5 @@
 /* dot://chat and the docked chat panel. OWNER: CHAT builder (pass 4). Contract: ../ARCHITECTURE.md 16.3.
-   The shell's language: dark, calm, Geist for text, Geist Mono for models, numbers and costs. No motion. */
+   The shell's language: dark, calm, Geist for text, Geist Mono for models, numbers and costs. Quiet motion. */
 :root {
   color-scheme: dark;
   --bg: #09090a; --panel: #0d0d0e; --fg: #ecebe6; --muted: #8b8982; --soft: #c4c2bb;
@@ -234,3 +234,40 @@ body.dock .row .lab-toggle { padding: 0 3px; }
 .glyph-stroke { display:var(--glyph-stroke, inline); fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
 
 .lab-toggle small { display:block; color:var(--muted); font:11px/1.4 var(--sans); }
+
+/* Keep streaming text out of all entry selectors. Only the start event animates messages. */
+#log { scrollbar-gutter:stable; overflow-anchor:none; }
+.msg.ai .md { min-height:1.6em; }
+.code pre { scrollbar-gutter:stable; }
+.copy { min-height:28px; min-width:62px; }
+.copy[data-copied]::before { content:'✓'; display:inline-block; margin-right:4px; animation:page-check var(--t-base) var(--ease-pop); color:var(--accent); }
+.pop,.attachment-menu { border-radius:10px; box-shadow:var(--page-shadow); transform-origin:bottom right; max-height:min(360px,calc(100dvh - 140px)); }
+.attachment-menu { transform-origin:bottom left; max-width:calc(100vw - 40px); overflow-y:auto; }
+#composer .row { min-height:34px; padding-right:44px; }
+#modelMenu { bottom:calc(100% + 12px); }
+#modelBtn { min-width:0; max-width:calc(100% - 100px); }
+.pickbtn .mn { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#send,#stop,#voice,#mic { opacity:1; transition:opacity var(--t-base),transform var(--t-base) var(--ease-std),display var(--t-base) allow-discrete,background-color var(--t-quick); }
+#send[hidden],#stop[hidden],#voice[hidden],#mic[hidden] { opacity:0; transform:scale(.85); transition-duration:var(--t-quick); }
+@starting-style { #send:not([hidden]),#stop:not([hidden]),#voice:not([hidden]),#mic:not([hidden]) { opacity:0; transform:scale(.85); } }
+#side { transition:opacity var(--t-slow) var(--ease-out),transform var(--t-slow) var(--ease-out),display var(--t-slow) allow-discrete; }
+body.side-open #side { opacity:1; transform:none; }
+@starting-style { body.side-open #side { opacity:0; transform:translateX(-8px); } }
+body.dock:not(.side-open) #side { opacity:0; transform:translateX(-8px); transition-duration:var(--t-quick); }
+#chats .acts { display:flex; opacity:0; transition:opacity var(--t-quick); }
+#chats li:is(:hover,:focus-within) .acts { opacity:1; }
+#chats li:not(:hover):not(:focus-within) .acts { pointer-events:none; }
+.act { min-height:28px; }
+@media(max-width:760px) { body:not(.side-open) #side { opacity:0; transform:translateX(-8px); transition-duration:var(--t-quick); } #composer { padding:8px 16px 16px; } }
+@media(max-height:560px) { #input,#input:focus-visible { min-height:52px; max-height:120px; } #log { padding-top:12px; } #modelMenu { bottom:calc(100% + 12px); max-height:calc(100dvh - 180px); } }
+@media(max-width:420px) { #provPane { flex-basis:36%; min-width:100px; } #top { gap:6px; padding-inline:10px; } #spend { padding-inline:5px; } .pop li[role=option] { gap:4px; padding-inline:5px; } }
+
+#send,#stop,#voice { position:absolute; right:10px; bottom:10px; min-width:34px; min-height:34px; }
+.row .lab-toggle input::after,.row .lab-toggle input:checked::after { left:2px; animation:none; transition:transform var(--t-base) var(--ease-pop),background-color var(--t-base); }
+.row .lab-toggle input:checked::after { transform:translateX(10px); }
+/* Retain the drawer's geometry during its discrete display exit. */
+body.dock #side { position:fixed; z-index:2; top:48px; left:0; bottom:0; width:min(300px,86vw); }
+@media(max-width:760px) { #side { position:fixed; z-index:2; top:48px; left:0; bottom:0; width:min(300px,86vw); } }
+#composer .row { position:static; }
+
+.pop .tag { max-width:45%; overflow:hidden; text-overflow:ellipsis; }

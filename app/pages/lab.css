@@ -319,3 +319,12 @@ summary:focus-visible {
 }
 
 header p { margin:6px 0 0; color:var(--muted); font-size:13px; }
+
+nav { flex-wrap:wrap; }
+button { min-height:32px; border-radius:6px; }
+.task-row { flex-wrap:wrap; }
+.task-row > span { min-width:0; overflow-wrap:anywhere; }
+#jobs>li,#files button { transition:background-color var(--t-quick),border-color var(--t-quick); }
+.lab-card { border-radius:14px; }
+#trash { margin-left:16px; order:2; }
+@media(max-width:900px) { header,nav,main { padding-inline:20px; } nav label { margin-left:0; } .file-layout { grid-template-columns:170px minmax(0,1fr); gap:16px; } }

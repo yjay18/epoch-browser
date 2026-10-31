@@ -4,8 +4,8 @@
   --bg:#09090a; --fg:#ecebe6; --muted:#8b8982; --soft:#5d5b56;
   --line:rgba(255,255,255,.08); --line-strong:rgba(255,255,255,.14);
   --panel:#151516; --accent:#ff6a2b; --hover:rgba(255,255,255,.05);
-  --radius:8px; --spacing:12px; --sans:Geist,system-ui,sans-serif; --mono:'Geist Mono',ui-monospace,monospace;
-  --motion:150ms; color-scheme:dark;
+  --radius:14px; --spacing:12px; --sans:Geist,system-ui,sans-serif; --mono:'Geist Mono',ui-monospace,monospace;
+  --motion:var(--t-quick); color-scheme:dark;
 }
 * { box-sizing:border-box; }
 body { margin:0; color:var(--fg); font:14px var(--sans); background:var(--bg); }
@@ -115,7 +115,7 @@ th { font:11px var(--sans); color:var(--muted); font-weight:400; }
 .widget-markdown li { margin-left:16px; line-height:1.6; }
 .widget-fill { display:inline-block; border:0; padding:0; background:none; color:var(--accent); font:13px/1.8 var(--sans); text-decoration:underline; cursor:pointer; }
 .empty { padding:20px; }
-.widget-hover-action,.widget-editor { opacity:0; transition:opacity var(--motion); }
+.widget-hover-action,.widget-editor { opacity:0; transition:opacity var(--t-quick); }
 /* Refresh/Schedule remain in the focus order and reserve space, so revealing them never moves a row. */
 .widget-card:is(:hover,:focus-within) :is(.widget-hover-action,.widget-editor),.widget-editor[open] { opacity:1; }
 .widget-card[data-type=timer] .widget-actions,.widget-card[data-type=countdown] .widget-actions { opacity:1; }
@@ -211,3 +211,28 @@ th { font:11px var(--sans); color:var(--muted); font-weight:400; }
 .capture-preview{max-width:min(90vw,800px);max-height:85vh;overflow:auto;color:var(--fg);background:var(--panel);border:1px solid var(--card-line)}.capture-preview img{max-width:100%;max-height:65vh;object-fit:contain}.capture-preview p{white-space:pre-wrap;overflow-wrap:anywhere}
 
 .local-widget .widget-progress{accent-color:var(--muted)}.local-widget .widget-progress.budget-warning{accent-color:var(--accent)}
+
+/* Card motion never translates a dense grid on hover. */
+.widget-card { border-radius:var(--radius,14px); transition:background-color var(--t-quick),border-color var(--t-quick),box-shadow var(--t-base),scale var(--t-base) var(--ease-std); }
+.widget-card:hover { border-color:color-mix(in srgb,var(--fg) 20%,var(--card-line,var(--line))); background:color-mix(in srgb,var(--fg) 2%,var(--panel)); }
+.widget-card.layout-active { scale:1.02; rotate:0deg; box-shadow:var(--page-shadow),0 4px 12px #0003; }
+.layout-resize,.widget-select,.widget-delete { transition:opacity var(--t-quick),color var(--t-quick),transform var(--t-press); }
+.layout-resize { opacity:0; min-width:28px; min-height:28px; }
+.widget-card:is(:hover,:focus-within,.layout-active) .layout-resize { opacity:1; }
+:is(#widgetDialog,#layoutGallery,#layoutFollow,#spaceDefault) { border-radius:14px; box-shadow:var(--page-shadow); max-height:calc(100dvh - 32px); }
+:is(#layoutFollow,#spaceDefault) [data-close] { display:block; margin-left:auto; }
+.widget-menu { border-radius:10px; box-shadow:var(--page-shadow); max-height:calc(100dvh - 16px); overflow:auto; }
+.dash-header nav { position:relative; }
+#spaceOptions { top:calc(100% + 8px); right:0; max-width:calc(100vw - 48px); border-radius:10px; box-shadow:var(--page-shadow); transform-origin:top right; }
+.widget-heading h2 { flex:1; min-width:0; }
+.widget-kind { margin-left:auto; }
+.widget-refresh { transition:opacity var(--t-base); }
+.widget-card .motion-previous { z-index:1; }
+.dash-header .btn { min-height:32px; border-radius:6px; }
+@media(max-width:900px) { body:not(.layout-editing) .widget-card { grid-column:span 6!important; grid-row:auto!important; } .widget-refresh { padding-right:0!important; } }
+@media(max-width:600px) { body:not(.layout-editing) .widget-card { grid-column:1/-1!important; } }
+@media(hover:none) { .layout-resize { opacity:1; } }
+
+.widget-body { position:relative; }
+
+.widget-controls button,.widget-filter button,.widget-delete,.capture-action { min-height:28px; min-width:28px; }

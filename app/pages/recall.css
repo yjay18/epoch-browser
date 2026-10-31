@@ -12,3 +12,9 @@
 .recall-kind { color: var(--accent); }
 .recall-snippet { margin-top: 6px; color: var(--soft); font-size: 13px; line-height: 1.5; }
 .recall mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--fg); border-radius: 2px; padding: 0 1px; }
+
+.recall-open { transition:background-color var(--t-quick),transform var(--t-press); }
+.recall-meta { flex-wrap:wrap; gap:4px 12px; }
+.recall-host { min-width:0; overflow-wrap:anywhere; }
+.recall .top { flex-wrap:wrap; }
+#recallOff { flex-wrap:wrap; }

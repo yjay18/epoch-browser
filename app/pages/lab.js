@@ -51,6 +51,7 @@ async function loadFiles() {
       return li;
     })
   );
+  window.DotPageMotion?.rows($('files'));
 }
 async function open(n) {
   const r = await call(api.read(workspace(), n));
@@ -120,6 +121,7 @@ async function load() {
           return row;
         })
     );
+    window.DotPageMotion?.rows($('jobs'));window.DotPageMotion?.rows($('tasks'));
   } finally {
     loading = false;
     if (again) {

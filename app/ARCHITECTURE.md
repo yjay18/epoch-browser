@@ -7719,3 +7719,60 @@ suites add note growth/fixed scrolling and footer bounds, named filter focus, ca
 font checks; their Delete and alert assertions follow the intended UI. No screenshot scenes are added: **225 PNGs**.
 Recheck layout 01/03/04/05/07/08, local 03/04/06/07/08/09, and sources accounts/add-calendar/agenda/queue.
 Native Electron and screenshots remain for the integrator; this worktree runs Node checks only and makes no commit.
+
+## 75. Motion and polish pass
+
+### 75.2 Internal pages
+
+`pages/motion.css` is linked before page-specific styles by every internal page HTML. It defines the shared
+70/120/170/240 ms press/quick/base/slow tokens, `--motion-k` and the four motion curves. Dashboard's legacy `--motion`
+alias maps to `--t-quick`; its reveal rules consume the shared token directly. Tokens also apply to `:host`:
+`import.css` imports this sheet because the live Import view mounts that stylesheet in a closed shell shadow root.
+No shell files, process handlers, preload permissions, widget actions, providers or plugin files change here.
+
+Page entry is a CSS-only 4 px rise/fade for 240 ms, once for the document. It never depends on a ready class or on
+script execution. Selection animates only its hint so the underlying screenshot retains exact pointer coordinates.
+The Import shadow view enters once when its host opens. Menus use starting styles and discrete display transitions;
+`hidden` and dialog `open` still change synchronously. Menu entry is 170 ms, exit 120 ms; sheets enter over 240 ms
+and exit over 120 ms with a separately fading backdrop. Button/row feedback, switch translation, checkbox marks,
+disclosure chevrons and copy feedback use the same tokens; focus outlines never transition. Reduced motion sets all
+time tokens to zero and suppresses decorative transforms. The helper also cancels running Web Animations when the
+OS preference changes.
+
+`pages/motion.js` is a small renderer-only helper. Its first-eight-row stagger runs once per list's first populated
+render, or explicitly once per menu/gallery opening. Filters and refreshes cannot replay it. Dashboard layout reads
+all previous rectangles, applies all placements, then reads final rectangles before animating individual `translate`
+values. Pointer and keyboard changes remain immediate. Drag lift uses independent scale 1.02 and shadow, with no
+rotation; drop settles on the standard curve. Value/freshness changes cross-fade only changed DOM. Temporary outgoing
+snapshots are inert, aria-hidden, stripped of IDs, removed after their 120 ms exit and never used by actions. Initial
+card paint and unchanged values do not fade. Clocks use the same changed-value path. Chat animates only messages
+passed by the new-turn event; history and streaming Markdown do not acquire entry animations. Composer growth uses
+an immediate size update plus a translate FLIP, with no height transition. Send/stop/voice share one fixed action
+slot so discrete exits do not displace the model control.
+
+Settings uses one translated navigation indicator and an independently scrolling nav list beneath its fixed title
+and search. Section fades share a grid area, avoiding an outgoing section pushing the new section below the fold;
+search retains ordinary stacked sections. Narrow screens use a 190 px settings rail and a two-column dashboard grid
+outside layout editing. Headers, account/actions rows, import profiles, Lab controls, disclosures, presets and long
+metadata wrap within their surface. Chat drawers retain fixed geometry through close; model menus are bounded above
+the composer. CSS tokens and standalone light-theme fallbacks keep the same states legible with light Looks.
+
+`test/motion-pages.js` checks timing/multiplier resolution, once-only stagger, batched FLIP, reduced-motion immediacy
+and cancellation, inert snapshot cleanup and stylesheet links. `test/wave3-ui.js` includes the Import animation style
+surface and verifies a metadata refresh cannot replay entry. Existing settings/dashboard/layout regressions retain
+synchronous hidden/open behavior. Run the additional check with `node test/motion-pages.js`.
+
+`test/shotMotionPages.js`, wired immediately after `shotWave4Local`, creates a temporary space and dashboard inside
+the shot profile. It films four frames at 0/35/70/100 percent with k=12 for settings sections/switch/confirm,
+dashboard entry/layout/gallery/value, chat model/messages/composer/copy/action/dock history, ghost list, remaining
+page entries and Import preview. It adds dark/light 760×560 captures for each page and overflow probes at widths
+760/1024/1280/1440 and heights 480/800, including every settings section. It restores dimensions, theme, space,
+active tab, dashboard file/cache/selection, debugger fitting and multipliers in `finally`. Fixtures are renderer-only;
+no job, model call, import, focus session or dangerous-page continuation is invoked.
+
+Task manager and Reading list are painted by `shell/wave2.js` over bridge-free backing tabs. Their HTML now links
+the shared tokens, and shot scenes capture their narrow/theme boundary, but visible table/list motion belongs to
+75.1's shell owner. The start-page's visible panels likewise belong to the shell; this change covers only
+`pages/start.html` and its fallback stylesheet. Native visual/input proof is still required: Electron is unavailable
+in this builder sandbox, local Chrome aborts and the browser access host is unavailable. The shot scenes have been
+syntax/fixture checked here, not executed or visually certified.

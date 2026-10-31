@@ -103,6 +103,7 @@ function renderProfiles() {
   if (me) { paint($('who'), me.color); $('whoName').textContent = me.name; $('who').title = 'This window\'s profile'; }
   if (S.editing && document.activeElement && document.activeElement.closest('#profiles .edit')) return; // never rebuild a name being typed
   $('profiles').replaceChildren(...S.profiles.map(profileRow));
+  window.DotPageMotion?.rows($('profiles'));
 }
 function profileRow(p) {
   const li = el('li', 'profile');

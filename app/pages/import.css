@@ -1,3 +1,4 @@
+@import url('motion.css');
 /* dot://import. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 16.5 and 17.10. Same language as dot://settings. */
 :root {
   color-scheme: dark;
@@ -94,3 +95,17 @@ input[type=checkbox]:disabled { opacity: .35; cursor: default; }
 #backupPath { overflow-wrap:anywhere; font:11.5px/1.6 var(--mono); }
 
 :host { color:var(--fg); font:14px/1.55 var(--sans); }
+
+.preview { border-radius:14px; }
+.btn { border-radius:6px; height:32px; }
+.btn.small,select.field { height:28px; }
+.drop { transition:border-color var(--t-quick),color var(--t-quick),background-color var(--t-quick); }
+.actions { flex-wrap:wrap; }
+#pGo { order:1; margin-left:auto; }
+.report-table { table-layout:fixed; overflow-wrap:anywhere; }
+#intoProfile { min-width:0; width:min(100%,320px); }
+.row { flex-wrap:wrap; }
+.row select { max-width:100%; }
+.body { min-width:0; }
+
+:host(:not([hidden])) #import { animation:page-entry var(--t-slow) var(--ease-out); }

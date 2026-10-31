@@ -1,4 +1,4 @@
-/* dot://ghosts. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 16.4 and 17.6.4. The shell's language: calm, no motion. */
+/* dot://ghosts. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 16.4 and 17.6.4. The shell's language: calm motion. */
 :root {
   color-scheme: dark;
   --bg: #09090a; --fg: #ecebe6; --muted: #8b8982; --soft: #c4c2bb;
@@ -128,3 +128,15 @@ button, input { font: inherit; color: inherit; }
 
 .ghost .ends { gap:8px; }
 .ghost .ends .btn { padding:0 10px; }
+
+.ghost { border-radius:14px; transition:background-color var(--t-quick),border-color var(--t-quick),box-shadow var(--t-quick); }
+.ghost:hover { border-color:var(--line-strong); }
+.btn { border-radius:6px; height:32px; }
+.btn.small { height:28px; }
+.seg { height:32px; }
+.seg button { height:26px; }
+.bar > *, .peeking { min-width:0; }
+.addr { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.top .actions { flex:none; }
+@media(max-width:800px) { .top { padding-inline:16px; } .addr { max-width:40%; } .grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:560px) { .grid { grid-template-columns:minmax(0,1fr); } }
