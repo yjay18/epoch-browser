@@ -48,7 +48,7 @@ function tick() {
 }
 function slide(view, from, to, ms = 240, ease = out, done) {
   cancel(view);
-  const duration = enabled() ? ms * module.exports.scale : 0;
+  const shown = placed.get(view)?.win, duration = enabled() && shown?.isVisible?.() !== false && !shown?.isMinimized?.() ? ms * module.exports.scale : 0; // hidden windows render no frames
   let resolve, finished = false;
   const promise = new Promise(r => { resolve = r; });
   const destroyed = () => finish();

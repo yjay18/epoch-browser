@@ -55,7 +55,7 @@ module.exports = async h => {
     for(const id of [SET,CT,GT,IT])await W(id).executeJavaScript(`const probe=document.createElement('div');probe.className='probe';document.body.append(probe);true`);
     check('skins apply to each selected internal surface',!!await until(async()=>{for(const id of [SET,CT,GT,IT]){if(id===IT)continue;if(await W(id).executeJavaScript(`getComputedStyle(document.querySelector('.probe')).color`)!=='rgb(18, 52, 86)')return false;}return true;}));
     r=await I(`dotInternal.plugins.patch('fixture-art',{css:{bar:'.bar { position: fixed; height: 0; }'}})`);check('skin geometry changes rejected',!r.ok && /layout/.test(r.message));
-    await I(`dotInternal.plugins.patch('fixture-art',{css:{bar:'.bar { color: #123456; }',tabs:'.tab:not(.leaving) { color: #234567; }'}})`);
+    await I(`dotInternal.plugins.patch('fixture-art',{css:{bar:'.bar { color: #123456; }',tabs:'.tab { color: #234567; }'}})`);
     check('skin rules are scoped to their shell surfaces',!!await until(()=>S(`getComputedStyle(document.querySelector('.bar')).color==='rgb(18, 52, 86)' && getComputedStyle(document.querySelector('.tab:not(.leaving)')).color==='rgb(35, 69, 103)' && getComputedStyle(document.body).color!=='rgb(18, 52, 86)'`)));
     tabs.activate(SET); // dot://import (opened last) is painted in the shell over the page area, which fills the window (71)
     const baseLayout={position:'bottom',autoHide:false,verticalTabs:true,compact:false};await I(`dotInternal.plugins.configure({layout:${JSON.stringify(baseLayout)}})`);

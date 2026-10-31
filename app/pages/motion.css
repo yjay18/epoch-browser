@@ -75,3 +75,6 @@ html body button:not(:disabled):active,html body a.btn:active { transition-durat
 :where(details>summary)::-webkit-details-marker { display:none; }
 :where(details>summary)::before { content:'›'; display:inline-block; width:12px; margin-right:4px; flex:none; color:var(--muted); transition:transform var(--t-base) var(--ease-std); }
 :where(details[open]>summary)::before { transform:rotate(90deg); }
+
+/* A hidden window renders no frames, so its transitions would freeze mid-way: hidden documents move instantly. */
+:root.still { --motion-k:0; }

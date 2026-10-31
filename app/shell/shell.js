@@ -126,6 +126,8 @@ function unecho() {
 // the start page panel, the shield's menu, the Take over menu, tab search and a tab dragged over a split's panes ask for it
 // (never the paused strip: the page underneath is the owner's then).
 let overlayClose = 0;
+// A hidden window renders no frames, so its transitions would freeze mid-way: shell/motion.css stills it.
+{ const still = () => document.documentElement.classList.toggle('still', document.hidden); still(); document.addEventListener('visibilitychange', still); }
 // Resolve calc() and reduced-motion tokens through a computed time, never a hard-coded JS duration.
 function motionDuration(token) {
   const clock = el('i'); clock.style.transitionDuration = `var(${token})`; clock.hidden = true;
@@ -153,7 +155,9 @@ function syncOverlay() {
 const exitClears = new WeakMap();
 function clearAfterExit(n, owner = n) {
   clearTimeout(exitClears.get(n));
-  exitClears.set(n, setTimeout(() => { if (owner.hidden) n.replaceChildren(); }, motionDuration('--t-quick')));
+  const ms = motionDuration('--t-quick');
+  if (!ms) { n.replaceChildren(); return; }   // no exit to show: never leave stale rows behind
+  exitClears.set(n, setTimeout(() => { if (owner.hidden) n.replaceChildren(); }, ms));
 }
 // Reuse unchanged rows, including the selected background, across filtering and arrow keys.
 function paintRows(box, rows) {
@@ -163,6 +167,7 @@ function paintRows(box, rows) {
     if (!n || n.textContent !== fresh.textContent) return fresh;
     old.delete(fresh.dataset.motionKey);
     n.classList.toggle('sep', fresh.classList.contains('sep'));
+    for (const a of [...n.attributes]) if (!fresh.hasAttribute(a.name)) n.removeAttribute(a.name);
     for (const a of fresh.attributes) n.setAttribute(a.name, a.value);
     return n;
   });

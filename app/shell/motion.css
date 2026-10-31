@@ -41,3 +41,6 @@ details[open] > summary::before { rotate: 90deg; }
   button:active:not(:disabled), [role=button]:active { transform: none; }
   details::details-content { translate: none; }
 }
+
+/* A hidden window renders no frames, so its transitions would freeze mid-way: hidden documents move instantly. */
+:root.still { --motion-k:0; }

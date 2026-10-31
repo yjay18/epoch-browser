@@ -7853,5 +7853,5 @@ Site-app windows have only a fixed header and page, with no in-window panel, so 
 and rail entry/exit (four frames each), split enter/swap/exit (four each), plus a 760×560 scene for each of those
 six surfaces. Names are `<p>mo-<surface>-<enter|exit|swap>-f1..f4` and `<p>mo-<surface>-narrow-open`.
 Each sequence uses native `scale=12` and document `--motion-k:12`, captures near 0/35/70/100%, then returns tokens to 1; fixture setup and narrow captures use scale 0. Finally it restores motion scale, shell token, layout, side-panel settings, window size,
-active tab, dock and ghosts, and removes only its temporary tabs. The baseline shot total is now 283 PNGs;
-other motion builders must add their own counts when integrating. Electron filming remains an integrator check.
+active tab, dock and ghosts, and removes only its temporary tabs. The baseline shot total stays 225 PNGs; these frames come only with `--shot <dir> --motion`;
+Electron filming remains an integrator check.

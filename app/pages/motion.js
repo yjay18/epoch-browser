@@ -11,3 +11,5 @@
  function pop(node){animate(node,[{transform:'scale(.85)'},{transform:'scale(1)'}],'--t-base','--ease-pop');}
  window.DotPageMotion={time,animate,rows,flip,crossfade,pop};
 })();
+// A hidden window renders no frames, so its transitions would freeze mid-way: motion.css stills hidden documents.
+{ const still = () => document.documentElement.classList.toggle('still', document.hidden); still(); document.addEventListener('visibilitychange', still); }
