@@ -14,9 +14,17 @@
     }
     return out;
   }
+  function safeReading(text) {
+    const matches = [...text.matchAll(new RegExp(require('./history').KEYISH.source, 'g'))];
+    let delta = 0;
+    const ranges = matches.map(m => { const r = { original: m.index, length: m[0].length, start: m.index - delta }; delta += m[0].length - 12; return r; });
+    const toPage = offset => { let shift = 0; for (const r of ranges) { if (offset < r.start) break; if (offset < r.start + 12) return r.original; shift += r.length - 12; } return offset + shift; };
+    const fromPage = offset => { let shift = 0; for (const r of ranges) { if (offset < r.original) break; if (offset < r.original + r.length) return r.start; shift += r.length - 12; } return offset - shift; };
+    return { text: require('./media-text').redact(text), toPage, fromPage };
+  }
   const position = (chunks, offset) => { const at = chunks.findIndex(c => c.end > offset); return at < 0 ? Math.max(0, chunks.length - 1) : at; };
   const costCopy = (text, price) => 'About $' + (text.length / 1000 * price).toFixed(2) + ' est. · Mac voice is free';
-  if (typeof module === 'object') module.exports = { sentences, position, costCopy, register, start, layout, watch, menuItems, dispose: stop, privateAllowed: W => !!sessions.get(W)?.privateConfirmed }; else root.DotReadAloud = { sentences, position, costCopy };
+  if (typeof module === 'object') module.exports = { safeReading, sentences, position, costCopy, register, start, layout, watch, menuItems, dispose: stop, privateAllowed: W => !!sessions.get(W)?.privateConfirmed }; else root.DotReadAloud = { sentences, position, costCopy };
   let ctx;
   const sessions = new WeakMap(), requests = new WeakMap();
   const exec = (wc, op, arg = {}) => wc.executeJavaScriptInIsolatedWorld(1009, [{ code: `(${require('./read-aloud-page').readAloudPage})(${JSON.stringify(op)},${JSON.stringify(arg)})` }], true);
@@ -49,12 +57,13 @@
     require('./profiles').tag(view.webContents, W.profile); require('./looks').attach(view.webContents, W.profile, 'shell');
     view.setBackgroundColor('#00000000');
     view.webContents.on('will-navigate', e => e.preventDefault()); view.webContents.on('will-redirect', e => e.preventDefault()); view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    const s = { wc, id, url: t.url, ...extracted, view, privateConfirmed: token };
+    const s = { wc, id, url: t.url, ...extracted, ...safeReading(extracted.text), title: require('./media-text').redact(extracted.title), view, privateConfirmed: token };
+    s.start = s.fromPage(s.start || 0);
     W.readAloudLayout = () => layout(W);
     sessions.set(W, s); W.win.contentView.addChildView(view);
     s.timer = setInterval(async () => {
       if (wc.isDestroyed() || wc.getURL() !== s.url || !m.has(id)) return stop(W);
-      try { const offset = await exec(wc, 'poll'); if (Number.isInteger(offset) && offset >= 0 && sessions.get(W) === s) view.webContents.send('read-aloud:jump', { offset }); } catch { stop(W); }
+      try { const offset = await exec(wc, 'poll'); if (Number.isInteger(offset) && offset >= 0 && sessions.get(W) === s) view.webContents.send('read-aloud:jump', { offset: s.fromPage(offset) }); } catch { stop(W); }
     }, 250); s.timer.unref?.();
     await view.webContents.loadFile(path.join(__dirname, 'shell/read-player.html'));
     layout(W); return { ok: true };
@@ -90,7 +99,7 @@
     c.handle('read-aloud:highlight', async (p, { W }) => {
       const s = sessions.get(W);
       if (!s || Object.keys(p).some(k => !['start', 'end'].includes(k)) || !Number.isInteger(p.start) || !Number.isInteger(p.end) || p.start < 0 || p.end <= p.start || p.end > s.text.length || s.wc.getURL() !== s.url) return bad('The page changed');
-      return { ok: !!await exec(s.wc, 'highlight', p) };
+      return { ok: !!await exec(s.wc, 'highlight', { start: s.toPage(p.start), end: s.toPage(p.end) }) };
     }, 'read-player');
     c.handle('read-aloud:stop', (_p, { W }) => { stop(W); return { ok: true }; }, ['shell', 'read-player']);
     c.handle('read-aloud:reader-request', (_p, { W }) => start(W));

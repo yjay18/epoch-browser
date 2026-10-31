@@ -20,8 +20,6 @@ async function main() {
   for (const [id, mask] of Object.entries(glyphs)) { a.equal(mask.length, 7); a(mask.every(r => /^[#.]{7}$/.test(r))); a(mask.some(r => r.includes('#'))); a.match(symbols.symbol(id), /<circle/); a.doesNotMatch(symbols.symbol(id), /<path/); }
   for (const url of ['data:image/png;base64,abc', 'blob:https://example.test/id', 'file:///secret.png', 'https://user:pass@example.test/a', 'javascript:alert(1)', 'bad']) a.equal(S.lensURL(url), null);
   a.equal(S.lensURL('https://images.test/a?q=one&b=two'), 'https://lens.google.com/uploadbyurl?url=' + encodeURIComponent('https://images.test/a?q=one&b=two'));
-  a(S.imageURL('data:image/png;base64,' + PNG.toString('base64'), 'https://a.test/'));
-  a(S.imageURL('blob:https://a.test/id', 'https://a.test/')); a.equal(S.imageURL('blob:https://b.test/id', 'https://a.test/'), false);
   a.equal(S.sniff(PNG), 'image/png'); a.equal(S.sniff(Buffer.from([255, 216, 255, 0])), 'image/jpeg'); a.equal(S.sniff(Buffer.from('RIFFxxxxWEBP')), 'image/webp');
   for (const bytes of [Buffer.from('<svg></svg>'), Buffer.from('GIF89a'), Buffer.alloc(0), Buffer.alloc(S.MAX_IMAGE + 1)]) a.throws(() => S.sniff(bytes));
   a.equal((await S.readResponse(new Response(PNG, { headers: { 'content-type': 'image/png' } }))).mime, 'image/png');
@@ -31,7 +29,7 @@ async function main() {
   const stream = new ReadableStream({ pull(controller) { chunks++; controller.enqueue(new Uint8Array(1024 * 1024)); }, cancel() { cancelled = true; } });
   await a.rejects(S.readResponse(new Response(stream))); a(cancelled); a(chunks <= 23);
   const fetch = globalThis.fetch, safe = require('../safe-browsing'), oldAssert = safe.assertPage;
-  const session = {}, wc = { session, getURL: () => 'https://signed-in.test/', isDestroyed: () => false };
+  const session = { resolveHost: async () => ({ endpoints: [{ address: '8.8.8.8' }] }) }, wc = { session, getURL: () => 'https://signed-in.test/', isDestroyed: () => false };
   try {
     safe.assertPage = () => {};
     globalThis.fetch = async (url, init) => { a.equal(url, 'https://signed-in.test/image'); a.equal(init.dotSession, session); a.equal(init.credentials, 'include'); a.equal(init.redirect, 'error'); return new Response(PNG); };

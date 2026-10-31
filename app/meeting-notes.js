@@ -1,6 +1,7 @@
 // Per-profile owner notes. Audio never reaches storage. Model input remains untrusted and tool-free.
 'use strict';
 const path = require('node:path'), crypto = require('node:crypto'), store = require('./store');
+const secret = require('./media-text');
 const MAX_TRANSCRIPT = 200000, MAX_NOTE = 1024 * 1024, MAX_NOTES = 200, MAX_TOTAL = 32 * 1024 * 1024;
 const MAX_MS = 3 * 60 * 60 * 1000, WARN_MS = MAX_MS - 10 * 60 * 1000;
 const PRIVATE = { ok: false, error: 'incognito', message: "Meeting notes aren't available in private windows" };
@@ -12,11 +13,12 @@ function parse(raw) {
   const array = (key, max) => { if (!Array.isArray(o[key]) || o[key].length > max || o[key].some(s => !text(s, 4000))) throw Error('Invalid note sections'); return o[key]; };
   const summary = array('summary', 6); if (summary.length < 3) throw Error('Use 3–6 summary bullets');
   if (!Array.isArray(o.actionItems) || o.actionItems.length > 100 || o.actionItems.some(a => !a || !text(a.text, 4000) || !text(a.owner, 200) || !text(a.date, 100))) throw Error('Invalid action items');
-  return { title: o.title, summary, decisions: array('decisions', 100), actionItems: o.actionItems.map(a => ({ text: a.text, owner: a.owner, date: a.date })), openQuestions: array('openQuestions', 100) };
+  return { title: secret.redact(o.title), summary: summary.map(secret.redact), decisions: array('decisions', 100).map(secret.redact), actionItems: o.actionItems.map(a => ({ text: secret.redact(a.text), owner: secret.redact(a.owner), date: secret.redact(a.date) })), openQuestions: array('openQuestions', 100).map(secret.redact) };
 }
 function validate(n) {
+  secret.reject(n?.title, n?.tabTitle);
   if (!n || !/^[a-f0-9]{16}$/.test(n.id) || !Number.isSafeInteger(n.date) || n.date < 0 || !text(n.tabTitle, 300) || !text(n.host, 253) || !/^[a-z0-9.:[\]-]*$/i.test(n.host) || !Number.isFinite(n.duration) || n.duration < 0 || n.duration > MAX_MS || n.transcript !== undefined && !text(n.transcript, MAX_TRANSCRIPT)) throw Error('Invalid meeting note');
-  const out = { id: n.id, date: n.date, tabTitle: n.tabTitle, host: n.host, duration: n.duration, ...parse(n), ...(n.transcript !== undefined ? { transcript: n.transcript } : {}), ...(n.incomplete === true ? { incomplete: true } : {}) };
+  const out = { id: n.id, date: n.date, tabTitle: n.tabTitle, host: n.host, duration: n.duration, ...parse(n), ...(n.transcript !== undefined ? { transcript: secret.redact(n.transcript) } : {}), ...(n.incomplete === true ? { incomplete: true } : {}) };
   if (Buffer.byteLength(JSON.stringify(out)) > MAX_NOTE) throw Error('Meeting note is too large'); return out;
 }
 function create(P) {
@@ -46,13 +48,13 @@ function excerpts(transcript, capHit = false) {
     return { title: 'Meeting notes', summary: excerpt, decisions: [], actionItems: [], openQuestions: [] };
 }
 function buildNote(session, sections, incomplete) {
-  const transcript = session.transcript.slice(0, MAX_TRANSCRIPT);
+  const transcript = secret.redact(session.transcript.slice(0, MAX_TRANSCRIPT));
   let host = ''; try { host = new URL(session.url).hostname; } catch {}
-  return validate({ id: crypto.randomBytes(8).toString('hex'), date: session.date, duration: Math.min(MAX_MS, session.duration), tabTitle: session.tabTitle.slice(0, 300), host, ...sections, ...(incomplete ? { incomplete: true } : {}), ...(session.saveTranscript ? { transcript } : {}) });
+  return validate({ id: crypto.randomBytes(8).toString('hex'), date: session.date, duration: Math.min(MAX_MS, session.duration), tabTitle: secret.redact(session.tabTitle.slice(0, 300)), host, ...parse(sections), ...(incomplete ? { incomplete: true } : {}), ...(session.saveTranscript ? { transcript } : {}) });
 }
 async function summarise(P, session, media = require('./media-ai')) {
   if (P.incognito) return PRIVATE;
-  const transcript = session.transcript.slice(0, MAX_TRANSCRIPT);
+  const transcript = secret.redact(session.transcript.slice(0, MAX_TRANSCRIPT));
   let result, sections;
   if (session.capHit) result = { ok: false, error: 'cap' };
   if (transcript.trim() && !session.capHit) {
@@ -70,7 +72,7 @@ let ctx;
 function open(W, id) { if (W.profile.incognito) return PRIVATE; W.notesSelected = id || ''; const tabId = W.tabs.openInternal('notes'); const wc = W.tabs.wcOf(tabId); if (wc && !wc.isDestroyed()) wc.send('notes:changed', {}); return { ok: true, tabId }; }
 function register(c) {
   ctx = c;
-  const own = fn => async (p, m) => { if (m.profile.incognito) return PRIVATE; try { return await fn(p, m); } catch { return { ok: false, error: 'bad-input', message: 'The note could not be updated' }; } };
+  const own = fn => async (p, m) => { if (m.profile.incognito) return PRIVATE; try { return await fn(p, m); } catch (e) { return e.mediaError === 'key-in-text' ? { ...secret.KEY_IN_TEXT } : { ok: false, error: 'bad-input', message: 'The note could not be updated' }; } };
   c.handle('notes:list', own((_p, { profile, W }) => ({ ok: true, notes: of(profile).list().map(({ transcript, ...n }) => n), selected: W.notesSelected || '' })), ['shell', 'notes']);
   c.handle('notes:get', own(({ id }, { profile }) => { const n = typeof id === 'string' && /^[a-f0-9]{16}$/.test(id) && of(profile).get(id); return n ? { ok: true, note: n, markdown: markdown(n) } : { ok: false, error: 'not-found' }; }), 'notes');
   c.handle('notes:delete', own(({ id }, { profile }) => /^[a-f0-9]{16}$/.test(id || '') ? of(profile).remove(id) : { ok: false, error: 'bad-input' }), 'notes');
@@ -80,7 +82,7 @@ function register(c) {
     const n = typeof id === 'string' && /^[a-f0-9]{16}$/.test(id) && of(P).get(id); if (!n?.actionItems.length) return { ok: false, error: 'bad-input' };
     const ds = require('./dashboards').of(P), all = ds.list().dashboards, chosen = require('./dashboard-defaults').chosen(P, W.tabs.currentSpace()), d = all.find(d => d.id === chosen) || all[0];
     if (!d) return { ok: false, message: 'Open a dashboard in this space first' };
-    const widget = ds.add(d.id, { type: 'checklist', title: n.title.slice(0, 100), source: { kind: 'owner' }, data: { items: n.actionItems.slice(0, 100).map(a => ({ text: (a.text + (a.owner ? ' · ' + a.owner : '') + (a.date ? ' · ' + a.date : '')).slice(0, 500), done: false })) } });
+    const widget = ds.add(d.id, { type: 'checklist', title: n.title.slice(0, 100), source: { kind: 'captured', provenance: { from: 'meeting-notes' } }, data: { items: n.actionItems.slice(0, 100).map(a => ({ text: (a.text + (a.owner ? ' · ' + a.owner : '') + (a.date ? ' · ' + a.date : '')).slice(0, 500), done: false })) } });
     return { ok: true, id: widget.id };
   }), 'notes');
 }

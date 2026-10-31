@@ -10,6 +10,7 @@ function index(value) {
   const ids = new Set();
   for (const r of value.items) {
     if (!r || !ID.test(r.id) || ids.has(r.id) || !Number.isSafeInteger(r.bytes) || r.bytes < 1 || r.bytes > source.MAX_IMAGE || !Number.isFinite(r.at) || r.at < 0 || typeof r.title !== 'string' || r.title.length > 120 || /[\x00-\x1f]/.test(r.title) || Object.keys(r).some(k => !['id', 'bytes', 'at', 'title'].includes(k))) throw Error('Art index is invalid');
+    r.title = require('./media-text').redact(r.title);
     ids.add(r.id);
   }
   return value;
@@ -34,6 +35,7 @@ function library(P, limit = CAP) {
   }
   function add(png, title = 'Dot art') {
     if (source.sniff(png) !== 'image/png' || typeof title !== 'string') throw Error('Save a PNG image');
+    require('./media-text').reject(title);
     prepare(); const before = load(), id = crypto.randomBytes(16).toString('hex');
     const row = { id, bytes: png.length, at: Date.now(), title: title.replace(/[\x00-\x1f]/g, ' ').slice(0, 120) };
     const next = index({ v: 1, items: [...before.items, row] }), json = JSON.stringify(next);
@@ -84,7 +86,7 @@ function background(P, W, id) {
 }
 function register(c) {
   ctx = c;
-  const wrap = fn => async (p, meta) => { try { return await fn(p, meta); } catch (e) { const known = ['Art is unavailable in private windows', 'Art library is full · 200 MB maximum', 'Art index is invalid', 'Choose a dashboard', 'Choose a PNG under 20 MB', 'Choose a smaller image']; return { ok: false, error: 'bad-input', message: known.includes(e.message) ? e.message : 'Image action could not finish · check the image and try again' }; } };
+  const wrap = fn => async (p, meta) => { try { return await fn(p, meta); } catch (e) { if (e.mediaError === 'key-in-text') return { ...require('./media-text').KEY_IN_TEXT }; const known = ['Art is unavailable in private windows', 'Art library is full · 200 MB maximum', 'Art index is invalid', 'Choose a dashboard', 'Choose a PNG under 20 MB', 'Choose a smaller image']; return { ok: false, error: 'bad-input', message: known.includes(e.message) ? e.message : 'Image action could not finish · check the image and try again' }; } };
   const handle = (ch, fn, senders) => c.handle(ch, wrap(fn), senders);
   const state = sender => {
     if (!sessions.has(sender)) { const s = { calls: new Set() }; sessions.set(sender, s); s.stop = () => { for (const ctrl of s.calls) ctrl.abort(); }; sender.once('destroyed', s.stop); sender.on('did-start-navigation', (_e, _u, same, main) => { if (main && !same) s.stop(); }); }
@@ -96,7 +98,7 @@ function register(c) {
   handle('image:library', (_p, { profile }) => ({ ok: true, items: library(profile).list() }), ['art']);
   handle('image:read-art', ({ id }, { profile }) => ({ ok: true, image: 'data:image/png;base64,' + library(profile).read(id).toString('base64') }), ['art']);
   handle('image:generate', (p, meta) => {
-    privateCheck(meta.profile);
+    privateCheck(meta.profile); require('./media-text').reject(p.prompt);
     if (typeof p.prompt !== 'string' || !p.prompt.trim() || p.prompt.length > 4000 || !media.SIZES.includes(p.size)) throw Error();
     return run(meta, async signal => {
       const lib = library(meta.profile); if (lib.used() >= CAP) return { ok: false, message: 'Art library is full · 200 MB maximum' };
@@ -111,11 +113,11 @@ function register(c) {
       return { ok: true, items };
     });
   }, ['art']);
-  handle('image:save-library', ({ png, title }, { profile }) => { privateCheck(profile); return { ok: true, item: library(profile).add(pngInput(png), typeof title === 'string' ? title : 'Edited image') }; }, ['art', 'image-edit']);
+  handle('image:save-library', ({ png, title }, { profile }) => { privateCheck(profile); require('./media-text').reject(title); return { ok: true, item: library(profile).add(pngInput(png), typeof title === 'string' ? title : 'Edited image') }; }, ['art', 'image-edit']);
   handle('image:use-art', ({ id, target, dashboardId }, { profile }) => use(profile, id, target, dashboardId), ['art']);
   handle('image:editor-source', (_p, { W }) => { const image = editorInputs.get(W); if (!image) return { ok: false, message: 'Open an image from its menu or a download' }; editorInputs.delete(W); return { ok: true, image: 'data:' + image.mime + ';base64,' + image.bytes.toString('base64') }; }, ['image-edit']);
   handle('image:edit', (p, meta) => {
-    privateCheck(meta.profile); const image = pngInput(p.png);
+    privateCheck(meta.profile); require('./media-text').reject(p.prompt); const image = pngInput(p.png);
     const prompts = { remove: 'Remove the background. Keep the subject unchanged with clean edges. Return a transparent PNG.', upscale: 'Upscale this image to twice its detail. Preserve all content. The requested output dimensions are the model limit.' };
     const prompt = (Object.hasOwn(prompts, p.tool) ? prompts[p.tool] : null) || (p.tool === 'prompt' && typeof p.prompt === 'string' && p.prompt.trim().length > 0 && p.prompt.length <= 4000 ? p.prompt : null);
     if (!prompt || !media.SIZES.includes(p.size)) throw Error();

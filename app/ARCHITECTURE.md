@@ -7937,6 +7937,8 @@ _setBase(url|null)      // tests only; HTTP loopback only, never a remote overri
   main and use its masked result. Never use raw `capturePage`, renderer canvas readback or a failed-capture fallback.
   Uploaded owner images are distinct from page snapshots. Media IPC is not a way for a web page to upload a snapshot.
 
+**Secret text.** `media-text.js` reuses `history.KEYISH` and the existing `key-in-text` / “that looks like an API key · use /key” refusal. The main IPC guard and media transport both reject recognized key-shaped prompts, questions, system/instruction text, speech text, edit prompts and Realtime session instructions before transport. Art/note title writers enforce the same rule before storage. Captured read-aloud text is redacted to `[hidden key]` instead; main maps player offsets back to the original page so highlighting still aligns. OCR, transcription, vision answers, summaries and Realtime transcripts are redacted before renderer/chat/storage delivery. Vision and assistant Realtime streams withhold unfinished word tokens before redaction, so keys split across arbitrary chunks never leak partial credential text; the final result is filtered again. Realtime session instructions/tools stay main-owned; renderer updates can change only the voice.
+
 **Caps, costs, lifetime.** Each call checks `usage.capGate` before HTTP. `stopOnCap:true` returns Stop immediately
 when a cap is reached; live recording never stays open behind a cap dialog. Lanes display `message` and close their
 stream on `error:'cap'`. Estimated in-flight reservations are included in the next check so concurrent calls cannot
@@ -8129,8 +8131,7 @@ Per-profile `meeting-notes.json` uses `writePrivate` (0600 atomic swap). A recor
 URL **hostname only**, duration, validated sections and an optional transcript. A note is at most 1 MiB, the store
 at most 32 MiB/200 notes, with no silent eviction; Delete frees space. `dot://notes` renders all model/transcript
 content as text nodes and offers Copy as Markdown, Delete and Add action items to a checklist widget. The latter
-uses existing `dashboards.add` with an owner checklist on the current space's default dashboard, or the first existing
-dashboard. Recall joins saved notes as owner content **at search time**, under its existing enable/retention gates;
+uses existing `dashboards.add` on the current space's default dashboard, or the first existing dashboard. Its source remains `{kind:'captured',provenance:{from:'meeting-notes'}}`, which `dashboard-context.external()` treats as untrusted. Checking/editing/reordering actions preserves this source across persistence and drafts. Attaching the dashboard to a fresh chat seeds `viewTainted`, `tabTainted` and `dashboardTainted` before any tool call; an owner click never promotes transcript instructions to owner authority. Recall joins saved notes as owner content **at search time**, under its existing enable/retention gates;
 there is no second transcript index, and deletion disappears from search immediately. Tool results retain Recall's
 existing untrusted-data treatment. Private windows always receive “Meeting notes aren't available in private windows”.
 
@@ -8218,8 +8219,7 @@ The sender checks are named `Wave 5 Listen rejects web sender <channel>` for `li
 There is one picker: §50's separate trusted view, sensitive-field masks and private Allow once card remain the
 capture boundary. The committed crop additionally retains bounded PNG bytes and its region/source tab in memory.
 `image-actions.js` binds its shell card to that exact window, tab and document; Ask streams through `media-ai.see`
-with feature `image`. A main-only `onText` callback in that API holds a key-length suffix and refuses a key-bearing
-stream before exposing it. Copy text uses `image-source.OCR_PROMPT` exactly, preserves line breaks and writes the
+with feature `image`. Its main-only `onText` callback receives cumulative secret-filtered text with the unfinished word token withheld; arbitrary provider deltas cannot expose part of a credential. Copy text uses `image-source.OCR_PROMPT` exactly, preserves line breaks and writes the
 clipboard with “Copied”. Copy image and Save image… use the retained pixels; save is an explicit PNG dialog.
 Continue in chat adopts the existing selection attachment. Its image answer is added to the attachment's fenced
 untrusted text, so chat's existing view/tab/dashboard taint and confirmation gates apply before tools. No new agent
@@ -8228,12 +8228,11 @@ unloading, window close and the 30-minute per-use limit abort outstanding work a
 
 **I2 Image menus.** The existing `nav-extras` builder appends a Dot submenu for image context menus: Explain image,
 Copy text from image, Translate text in image, Describe for me, Find image source and Edit image…. Ordinary Dot
-internal pages cannot supply image sources. `image-source.js` reads http(s) images in main through
-`http.fetchInSession(tab.session,…)` and `globalThis.fetch`; this is §55's explicit owner-picked-image exception to
-the dedicated HTTP session's cookie omission. It uses only the chosen tab's session, includes its cookies, refuses
-redirects, streams with a **20 MiB** limit and sniffs PNG/JPEG/WebP bytes. MIME disagreement, unsupported image types
-and changed/unsafe pages fail closed. Base64 raster data images are decoded locally within the same bound; blob URLs
-must belong to the page's origin and use its session. No renderer canvas is used to read web image pixels. Lens
+internal pages cannot supply image sources. Explain, Copy text, Translate text and Describe get pixels only from `page-capture.capture()`, never from a network fetch, data-URL decode or blob fetch. An isolated-world probe retains the context image, scrolls it into view with nearest/instant scrolling if needed, and rechecks its rect after capture. Main requires the capture's WeakMap attestation (exact contents, document, viewport, masks and zoom), intersects the rect with that viewport and crops only the masked snapshot. Any intersecting mask, including an `<img id="password">`, or failed/changed/unattested capture refuses with “This image is near a private field”. Data and blob images follow this same path. Scrolling does not alter image semantics.
+
+Only explicit **Edit image…** may fetch original bytes. `image-source.validateImageURL(tab.session,url)` runs before `http.fetchInSession`, so the `http.js` dotSession branch cannot skip it. It permits credential-free http(s) only, rejects localhost/`.local` and non-public IP literals (including canonicalized/IPv4-mapped IPv6), and uses Electron `session.resolveHost` to reject empty results or **any** non-public resolved address. Loopback, private/LAN, CGNAT, link-local, ULA, multicast, unspecified, documentation and transition ranges are refused. All pages require public image destinations, including the public-page → private-image PNA case. The selected session includes its cookies, refuses redirects (`redirect:'error'`), streams at most **20 MiB**, sniffs PNG/JPEG/WebP and refuses MIME disagreement or changed/unsafe pages. Data/blob originals are unavailable in Edit; explicit owner file/download inputs remain separate from page-image AI actions.
+
+**Residual limit:** Chromium re-resolves between `resolveHost` and the GET; this preflight does not pin or attest the connected peer before sending, so a DNS-rebinding window remains for Edit only. The matching `shortcut:` comment requires upgrading when the session transport supports that guarantee. No `validateIP` option is relied upon in dotSession. Lens
 accepts only a credential-free http(s) image URL and opens a new tab; private use separately confirms sending that
 URL to Google. Private image questions require both AI opt-in and §50's explicit per-use Allow once.
 
@@ -8245,7 +8244,7 @@ density use deterministic local canvas circles, black ground, luminance radius a
 No model call is used for conversion. Derived Dot style is saved explicitly or before applying it.
 
 The per-profile `art/` library contains 0600 `<32 hex>.png` files and a validated `index.json`, in a 0700 directory.
-All indexed ids, sizes and titles are checked; symlinks, malformed indexes, foreign ids and non-PNG files fail closed.
+All indexed ids, sizes and titles are checked; key-shaped titles are rejected before writing (legacy displayed titles are redacted); symlinks, malformed indexes, foreign ids and non-PNG files fail closed.
 A **200 MiB** library budget counts actual files plus the next index; a failed addition does not replace the index.
 Art never becomes a shared plugin. Dashboard backgrounds use checked `art:<id>` references through the existing
 versioned dashboard writer; `syncBackground` creates a bridge-free static view. Looks retain validated per-theme
@@ -8407,7 +8406,7 @@ the owner's requested models.
 `voice-realtime.js` binds calls to the renderer/profile/window and owns tools, transcripts, caps and lifetime.
 `pages/realtime-client.js` is pure with an injected transport. The real host creates WebRTC and `oai-events` after mic
 arming, exchanges only SDP through main, applies the answer and plays the remote track. The client accepts both current
-and older audio-transcript names, streams assistant text, stores owner transcription, handles barge-in with output
+and older audio-transcript names, streams assistant text with unfinished tokens withheld for secret filtering, stores redacted owner transcription, handles barge-in with output
 clear/cancel, and supports `session.update`. Live voice changes send an update; a model change ends the call so a new
 explicit start uses it. Mute/End and “Realtime · m:ss · $… so far · est.” appear in the composer.
 
@@ -8419,12 +8418,9 @@ existing skill confirmation gates receive those initial flags and the instant-co
 No audio capability enters the agent. Tool output uses function-call-output, followed by `response.create`. Speech
 cannot invoke the tap IPC.
 
-`response.done` normalizes bounded nonnegative integer audio/text/cached tokens. Main deduplicates response ids and
-records OpenAI / the call model / feature `voice` via `usage.record`, with transient private rows. `PRICES.realtime`
-contains the requested USD-per-million estimates: gpt-realtime audio 32/64, text 4/16, cached audio .40; mini audio 10/20
-and text .60/2.40. Mini's unlisted cached-audio rate conservatively uses its uncached rate. Caps are checked before
-connect, after each response and every 15 seconds, reserving an estimated next minute. A main timer enforces the chosen
-time limit. Escape, chat close/change and unload close the peer and request best-effort main hangup. Hiding immediately
+`response.done` normalizes bounded nonnegative integer audio/text/cached tokens, but renderer reports are never billing authority. Main starts its own per-call meter at connect and ticks every **10 seconds**. `PRICES.realtime` marks estimated time floors of **$0.10/min gpt-realtime** and **$0.03/min gpt-realtime-mini**, covering audio input plus a conservative output share. The recorded total only increases: `max(elapsed-time floor, sum of reported response costs)`. Each response id retains its highest cost, so zero, duplicate, lower and out-of-order reports cannot reduce spend or suppress a later higher report. Main records only positive deltas via `usage.record` (OpenAI / call model / `voice`, transient in private windows), including the final elapsed remainder on hangup.
+
+Token estimates remain USD-per-million: gpt-realtime audio 32/64, text 4/16, cached audio .40; mini audio 10/20 and text .60/2.40. Mini's unlisted cached-audio rate conservatively uses its uncached rate. A live next-tick reservation survives the connect request and contributes to all media cap gates, including concurrent calls. Caps run before connect, after reports and on every tick. On cap, `realtimeMaxMinutes`, or **30 seconds without an owned renderer heartbeat**, main itself POSTs `/v1/realtime/calls/{id}/hangup` with the original main-held call credential (also after key rotation) and notifies the exact owning renderer to close. A late completion cannot end a replacement call. Provider hangup is attempted with a five-second timeout even when renderer usage is missing; transport failure still clears local authority/reservations. Heartbeats arrive every ten seconds and do not authenticate usage. Escape, chat close/change and unload close the peer and request main hangup. Hiding immediately
 stops mic tracks and pauses remote audio; a hidden call ends after 60 seconds. Returning needs an explicit Unmute tap
 to acquire a fresh armed track.
 
@@ -8445,6 +8441,7 @@ The appended trusted IPC is:
 | `media:realtime-usage`, `media:realtime-transcript` | Chat only; bounded numeric usage/text, deduplicated ids |
 | `media:realtime-tool`, `media:realtime-tool-confirm` | Chat only; allowlist, ≤4,000-char args, expiring tap token |
 | `media:realtime-visible` | Chat only; boolean visibility and main 60-second deadline |
+| `media:realtime-heartbeat` | Chat only; exact owned call id; updates main liveness, returns increasing estimated cost |
 
 Web pages, extensions and subframes cannot use these channels. All capture/playback paths consult the main test flag
 first. Realtime tests use a synthetic main call and fake transport, never a real peer or network audio. Shots use
@@ -8516,3 +8513,7 @@ Exact new `test/e2eWave5Voice.js` check names (the last group expands per channe
 - `Wave 5 Voice rejects web sender media:realtime-usage`
 - `Wave 5 Voice rejects web sender media:realtime-tool`
 - `Wave 5 Voice rejects web sender media:realtime-tool-confirm`
+
+**Wave 5 security regression checks (§77–80).** `test/wave5-security.js` is included in `npm run check`: every blocked IPv4/IPv6 class and public boundary, mixed/failed DNS and PNA refusal before a session GET; all four image AI actions with no original fetch, viewport/zoom crop, private-mask/capture/geometry refusal and password-name classification; secret input rejection across speech, STT, vision, captions/notes translation, art/edit/title and Realtime instructions; redacted OCR/transcripts/summaries/read-aloud offsets and split Realtime output; fake-clock/fake-server Realtime floor, zero/lower/duplicate reports, persistent reservations, autonomous cap/time/heartbeat hangup; saved meeting → checklist → reload → fresh chat initial taint and retained checklist editing. `test/wave5-image.js` supplies synthetic `resolveHost` results for its session-fetch check.
+
+Updated integrator e2e files: `test/e2eWave5Image.js` adds `Wave 5 Image Explain captures without fetching original bytes`, `Wave 5 Image password-named image is refused before AI`, and `Wave 5 Image <ocr|translate|describe> uses a masked crop without fetching`. `test/e2eWave5Voice.js` adds `Wave 5 Voice media text rejects recognizable keys` and `Wave 5 Voice rejects web sender media:realtime-heartbeat`. `test/e2eWave5Listen.js` adds `Wave 5 Listen promoted actions retain captured provenance and chat taint`. `test/shotWave5Image.js` points the existing context-card scene at actual image pixels; no scenes or shortcuts were added, and the integrated expected PNG count remains **248**. Electron/e2e/shots are not runnable in the fix-builder sandbox.

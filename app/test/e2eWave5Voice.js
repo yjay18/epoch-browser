@@ -71,12 +71,14 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     check('Wave 5 Voice Realtime fake transport streams stored transcripts and cost', !!await until(() => C("S.messages.some(m=>m.voice==='realtime'&&m.text==='Hello owner.') && document.getElementById('realtimeCost').textContent.includes('$0.22') && document.getElementById('voicePhase').textContent.includes('Speaking')")));
     await C("dotVoiceChat.testEvent({type:'input_audio_buffer.speech_started'})");
     check('Wave 5 Voice Realtime barge-in changes the composer state', await C("document.getElementById('voicePhase').textContent.includes('Listening')"));
+    const guarded = await invoke('media:speak', cwc, { text: 'sk-ant-synthetic-' + 'k'.repeat(40), feature: 'voice' });
+    check('Wave 5 Voice media text rejects recognizable keys', guarded.error === 'key-in-text');
     await C('dotVoiceChat.stop();true');
     const previousChoice = await C('({provider:S.provider,model:S.model})');
     await C("S.provider='';S.model='';renderAction();true");
     check('Wave 5 Voice Realtime can start without a standard chat model', await C("!document.getElementById('voice').hidden"));
     await C(`Object.assign(S,${JSON.stringify(previousChoice)});renderAction();true`);
-    for (const ch of ['voice:prepare', 'voice:execute', 'voice:dictation', 'read-aloud:start', 'read-aloud:data', 'media:realtime-connect', 'media:realtime-usage', 'media:realtime-tool', 'media:realtime-tool-confirm']) check('Wave 5 Voice rejects web sender ' + ch, (await invoke(ch, tabs.wcOf(web), {})).error === 'forbidden');
+    for (const ch of ['voice:prepare', 'voice:execute', 'voice:dictation', 'read-aloud:start', 'read-aloud:data', 'media:realtime-connect', 'media:realtime-usage', 'media:realtime-heartbeat', 'media:realtime-tool', 'media:realtime-tool-confirm']) check('Wave 5 Voice rejects web sender ' + ch, (await invoke(ch, tabs.wcOf(web), {})).error === 'forbidden');
     await C('dotVoiceChat.stop();true');
   } finally {
     if (chat && tabs.has(chat)) await tabs.wcOf(chat).executeJavaScript('dotVoiceChat?.stop();true').catch(() => {});

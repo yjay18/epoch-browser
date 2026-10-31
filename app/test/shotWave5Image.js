@@ -15,7 +15,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await pick; pick = null; const state = actions.states.get(owner); await actions.ask(owner, state.token, 'Describe the composition');
     await until('screenshot result card', () => run("!document.getElementById('imagePopover').hidden && document.getElementById('imageAnswer').textContent.includes('quiet coast')"));
     await sleep(settle); await shoot(p + 'w5-image-01-screenshot-card'); actions.close(owner);
-    await actions.contextAction(owner, web, { srcURL: fixture.base + '/image.png', x: 380, y: 130 }, 'explain');
+    await actions.contextAction(owner, web, { srcURL: fixture.base + '/image.png', x: 180, y: 180 }, 'explain');
     await until('context result card', () => run("!document.getElementById('imagePopover').hidden && document.getElementById('imageAnswer').textContent.includes('quiet coast')"));
     await sleep(settle); await shoot(p + 'w5-image-02-context-card'); actions.close(owner);
     const generated = await Promise.all([require('../media-ai').generateImage(profile, { prompt: 'A quiet coast', size: '1536x1024', feature: 'image' }), require('../media-ai').generateImage(profile, { prompt: 'A coastal study', size: '1536x1024', feature: 'image' })]);
