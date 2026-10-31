@@ -7719,3 +7719,45 @@ suites add note growth/fixed scrolling and footer bounds, named filter focus, ca
 font checks; their Delete and alert assertions follow the intended UI. No screenshot scenes are added: **225 PNGs**.
 Recheck layout 01/03/04/05/07/08, local 03/04/06/07/08/09, and sources accounts/add-calendar/agenda/queue.
 Native Electron and screenshots remain for the integrator; this worktree runs Node checks only and makes no commit.
+
+## 75. Motion and polish pass
+
+### 75.1 Shell
+
+- `shell/motion.css` owns the shared `--motion-k`, `--t-press` (70 ms), `--t-quick` (120 ms),
+  `--t-base` (170 ms), `--t-slow` (240 ms) and four easing tokens. The shell, navigation chrome and site-app chrome
+  import it. Reduced motion makes every time token zero and disables repeated animation; shot scenes use k=12.
+- Menus/popovers use `@starting-style` opacity/translate/scale entries and discrete `display`/`overlay` exits.
+  Panels/sheets use the slower 8 px entrance. `hidden` is set immediately, and contents remain through the exit;
+  cancellable per-container clears keep rapid reopen/close sequences from erasing a new list. Row entrances run
+  once per open (first eight, 18 ms apart), never on filtering. Unchanged omnibox/command rows retain their DOM
+  and selected background. Keyboard highlights are instant, pointer hover uses the quick token.
+- `syncOverlay()` opens immediately. Closing keeps the native shell view expanded for the **computed** `--t-quick`
+  duration, then sends `dot.ui.overlay(false, false)`. Any opener cancels that timer; repeated closes do not extend
+  it. A CSS computed transition resolves calc()/k and reduced motion, so there is no separate JS duration constant.
+  During that brief transparent exit window, another click still takes the existing close path; the page underneath
+  receives clicks after shrink, so one page click can arrive late. Bookmark-row exits briefly retain the full shell
+  too, because main has already reduced the bar height. The scrim itself fades independently.
+- Tabs remain keyed. New/expanded tabs grow and fade at base timing; removal marks `.leaving`, `aria-hidden`,
+  `inert`, `aria-selected=false`, and tabindex=-1, collapses at quick timing, then removes the node. Queries for
+  live tabs must use `.tab:not(.leaving)` (and `:not([hidden])` when visibility matters). Only entering/leaving
+  tabs clip their content, preserving the rail's joined group band at rest. Rail rows animate height; strip tabs
+  animate their small extent. Reorders batch old/new geometry reads for neighbour FLIP at base/std timing, and drag
+  previews share those tokens. Loading uses a 900 ms spinner and a smooth bar sweep; sound controls fade.
+- Buttons, extension actions, switches/disclosures, active tab markers, prompt/paused/confirm cards, field focus,
+  find/key swaps and changing counts share the tokens. Chip neighbours FLIP when a small status control appears;
+  the daily meter reserves a stable numeric width. Existing focus rings, title tooltips and keyboard routing remain.
+- Floating surfaces have viewport width/height limits and scrolling; profile/Take over menus sit below the complete
+  bar, bottom layouts reverse the anchor, phone QR sizing preserves its aspect ratio, close buttons align right,
+  and compact actions keep 28 px hit areas. Narrow rows reduce gaps and truncate full-title labels.
+- `test/motion-shell.js` runs actual renderer functions with deterministic timers and a minimal DOM. It checks
+  computed timing, overlay close/reopen/page-only/reduced motion, keyed updates/removal, FLIP and selected-row reuse.
+  E2E live-tab selectors exclude leaving nodes; close-bound expectations use `until`.
+- `test/shotMotionShell.js` supplies four frames at 0/35/70/100% for each transition, with top/bottom popovers,
+  narrow 760×560 surfaces, 1024/1440 short-window checks, bar modes/cards/chips and strip/rail lifecycle/group/drag
+  scenes. Every film restores k=1; final cleanup restores renderer data/content, layout, window size and active tab.
+  The one `shot.js` call keeps supplemental motion PNGs outside its fixed baseline PNG count and writes their names
+  to `<p>mo-shell-manifest.json` in the shot directory.
+- Native-view lifetime stays owned by main: navigation previews and autofill get local chrome/row polish, but their
+  native hide/remove cannot be delayed by shell CSS. Native title timing and navigation's existing 500 ms hover timer
+  are unchanged here; a 450 ms native tooltip policy and native preview/autofill exits need an integrator/main change.

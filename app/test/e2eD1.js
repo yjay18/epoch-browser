@@ -90,7 +90,7 @@ module.exports = async h => {
       await S(`document.getElementById('pip').click(); true`);
       check('the button pops the video out', !!await until(() => st(A).pip === true) && await marked(W(A))
         && !!await until(() => S(`document.getElementById('pip').getAttribute('aria-pressed') === 'true'`)), st(A));
-      check('the tab shows the picture-in-picture glyph in the strip', !!await until(() => S(`(t => !!t && !t.querySelector('.pipmark').hidden)(document.querySelector('.tab[aria-selected=true]'))`)));
+      check('the tab shows the picture-in-picture glyph in the strip', !!await until(() => S(`(t => !!t && !t.querySelector('.pipmark').hidden)(document.querySelector('.tab:not(.leaving)[aria-selected=true]'))`)));
       await S(`run('/pip')`);
       check('/pip brings it back', !!await until(() => st(A).pip === false) && !await marked(W(A)));
       const B = open(at('127.0.0.1', '/d1/page?t=Plain'));
@@ -383,7 +383,7 @@ module.exports = async h => {
       const sv = splitter(), swp = sv.webContents.getLastWebPreferences();
       check('the divider is a sandboxed, isolated shell view with no node', swp.sandbox === true && swp.contextIsolation === true && swp.nodeIntegration === false
         && /split=1/.test(sv.webContents.getURL()), { sandbox: swp.sandbox, ci: swp.contextIsolation });
-      check('the strip draws the pair as one group and the bar marks the focused side', !!await until(() => S(`!!document.querySelector('.tab.split-left') && !!document.querySelector('.tab.split-right')`))
+      check('the strip draws the pair as one group and the bar marks the focused side', !!await until(() => S(`!!document.querySelector('.tab:not(.leaving).split-left') && !!document.querySelector('.tab:not(.leaving).split-right')`))
         && !!await until(() => S(`(m => !m.hidden && parseInt(m.style.left) === ${vb(L).x} && parseInt(m.style.width) === ${vb(L).width})(document.getElementById('splitMark'))`)));
       // focus: a click in the other side makes it the focused (active) side, with no hiding
       let deact = 0; const pl = pip.leave; pip.leave = (...a) => { deact++; return pl(...a); };
@@ -488,7 +488,7 @@ module.exports = async h => {
       if (c) { await sleep(550); await clickCard('cancel'); await until(async () => !await card(), 5000); } // a card takes clicks only after half a second; none may outlive this suite
       await until(() => !tabs.list().tabs.some(t => t.id === DLP), 5000); opened.delete(DLP);
       const Y = open(at('127.0.0.1', '/d1/page?t=Print%20me%20%2F%20now')); await loaded(Y);
-      await until(() => S(`document.querySelector('.tab[aria-selected=true] .t')?.textContent === 'Print me / now'`));
+      await until(() => S(`document.querySelector('.tab:not(.leaving)[aria-selected=true] .t')?.textContent === 'Print me / now'`));
       const n = print._hooks().printed.length;
       await S(`run('/print')`);
       check('/print opens the print dialog for this tab (the fake printer in tests)', !!await until(() => print._hooks().printed.length === n + 1)

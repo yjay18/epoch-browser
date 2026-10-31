@@ -136,7 +136,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     const history = old.navigationHistory.getAllEntries();
     check('A active tabs cannot sleep', await tabs.discard(first) === false);
     check('A background tabs sleep and retain their strip entry', await tabs.discard(second) && !!tabs.list().tabs.find(t => t.id === second)?.sleeping && old.isDestroyed() && tabs.activeId() === first);
-    check('A sleeping tabs have a quiet visual state', !!await until(() => S(`document.querySelector('.tab[data-id="${second}"]')?.classList.contains('sleeping')`)));
+    check('A sleeping tabs have a quiet visual state', !!await until(() => S(`document.querySelector('.tab:not(.leaving)[data-id="${second}"]')?.classList.contains('sleeping')`)));
     tabs.activate(second); await until(() => W(second).getURL() === base + '/two-next' && !W(second).isLoading());
     check('A waking restores navigation history', W(second).navigationHistory.getAllEntries().length === history.length && W(second).navigationHistory.canGoBack());
     tabs.activate(second);

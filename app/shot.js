@@ -1574,6 +1574,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
   async function passWave4Local(p) {
     await require('./test/shotWave4Local')({p,profile,tabs,loaded,until,fit,unfit,shoot,sleep,base:url,settle:SETTLE_MS});
+    await require('./test/shotMotionShell')({p,profile,tabs,loaded,until,fit,unfit,shoot:async(...args)=>{const n=files.length;await shoot(...args);files.splice(n);},sleep,base:url,settle:SETTLE_MS,shell:swc,layout,dir}); // Supplemental frames have their own manifest; keep the baseline PNG count.
   }
 
   async function passWave3Import(p) {

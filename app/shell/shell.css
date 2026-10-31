@@ -1,3 +1,4 @@
+@import url("motion.css");
 /* OWNER: UI builder. Contract: ../ARCHITECTURE.md (13.1 for the stacked bar, 14.10 for pass 3, 16.8 for pass 4, 17.13 for pass 4.5, 25.9 for pass D1, 27.5-27.8 for the tab pass). */
 :root {
   --bar-h: 81px; /* = BAR_H in main.js: row 1 (38) + row 2 (42) + hairline (1). Smoke checks they match */
@@ -773,3 +774,159 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 
 #wave3Import { position:fixed; top:var(--bar-h); bottom:0; left:0; right:0; overflow:auto; background:var(--bg); z-index:0; user-select:text; -webkit-app-region:no-drag; }
 :root.bar-bottom #wave3Import { top:0; bottom:var(--bar-h); }
+
+/* 75.1: hidden stays synchronous; discrete display retains the closing pixels. */
+:is(#menu,#suggest,#profileMenu,#shieldMenu,#takeOverMenu,#commandPopover,#agent,#list:not(.fill),#startPanel,#tabSearch,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.wave2-cheat) {
+  --enter-time: var(--t-base); --enter-y: -4px;
+  opacity: 1; translate: 0 0; scale: 1; transform-origin: top right;
+  transition: opacity var(--enter-time) var(--ease-out), translate var(--enter-time) var(--ease-out),
+    scale var(--enter-time) var(--ease-out), display var(--enter-time) allow-discrete, overlay var(--enter-time) allow-discrete;
+  border-radius: 10px; box-shadow: 0 18px 48px #0006;
+}
+:is(#agent,#list:not(.fill),#startPanel,#tabSearch,#quickSettings,#panelEditor,.wave2-cheat) { --enter-time: var(--t-slow); --enter-y: 8px; border-radius: 14px; }
+:is(#menu,#suggest) { transform-origin: top left; }
+:is(#panelEditor,#phonePopover,#aiPopover,.wave2-cheat) { transform-origin: top center; }
+:is(#menu,#suggest,#profileMenu,#shieldMenu,#takeOverMenu,#commandPopover,#agent,#list:not(.fill),#startPanel,#tabSearch,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.wave2-cheat)[hidden] {
+  opacity: 0; scale: .98; translate: 0 0; pointer-events: none;
+  transition-duration: var(--t-quick); transition-timing-function: var(--ease-in);
+}
+@starting-style {
+  :is(#menu,#suggest,#profileMenu,#shieldMenu,#takeOverMenu,#commandPopover,#agent,#list:not(.fill),#startPanel,#tabSearch,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.wave2-cheat):not([hidden]) {
+    opacity: 0; translate: 0 var(--enter-y); scale: .97;
+  }
+}
+:root.bar-bottom :is(#menu,#suggest,#profileMenu,#shieldMenu,#takeOverMenu,#commandPopover,#agent,#list,#startPanel,#tabSearch,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.wave2-cheat) { --enter-y: 4px; transform-origin: bottom right; }
+:root.bar-bottom :is(#menu,#suggest) { transform-origin: bottom left; }
+:root.bar-bottom :is(#panelEditor,#phonePopover,#aiPopover,.wave2-cheat) { transform-origin: bottom center; }
+body::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; background: color-mix(in srgb,var(--bg) 14%,transparent); opacity: 0; pointer-events: none; transition: opacity var(--t-base); }
+body.overlay::before { opacity: 1; }
+.term { transition: border-color var(--t-base), background-color var(--t-base), box-shadow var(--t-base); }
+.term:focus-within { box-shadow: 0 0 0 2px color-mix(in srgb,var(--accent) 9%,transparent); }
+:is(#menu,#suggest,#tabResults,#listItems) li { transition: background-color var(--t-quick); }
+:is(#menu,#suggest,#tabResults) li[aria-selected=true], .motion-keyboard li { transition-duration: 0s; }
+.motion-row { animation: shell-row var(--t-base) var(--ease-out) both; animation-delay: calc(var(--row-i) * 18ms * var(--motion-k)); }
+@keyframes shell-row { from { opacity: 0; transform: translateY(4px); } }
+
+/* Tab extent is the deliberate exception to transform-only motion. */
+#tabs > :is(.tab,.glabel) { transition: background-color var(--t-base), color var(--t-base), box-shadow var(--t-base), border-color var(--t-base),
+  opacity var(--t-base), max-width var(--t-base) var(--ease-out), min-width var(--t-base) var(--ease-out), padding var(--t-base) var(--ease-out),
+  height var(--t-base) var(--ease-out), margin var(--t-base) var(--ease-out), display var(--t-base) allow-discrete; }
+#tabs > .tab:is(.entering,.leaving,[hidden]) { overflow: clip; }
+#tabs > .tab:is(.leaving,[hidden]) { max-width: 0; min-width: 0; padding-inline: 0; border-inline-width: 0; opacity: 0; pointer-events: none; transition-duration: var(--t-quick); }
+#tabs > .tab.leaving { flex-grow: 0; }
+:root.rail #tabs > .tab:is(.leaving,[hidden]) { height: 0; max-width: none; margin-bottom: -5px; }
+:root.rail #tabs > .tab { max-width: 100%; }
+@starting-style {
+  #tabs > .tab:not([hidden]) { max-width: 0; min-width: 0; padding-inline: 0; opacity: 0; }
+  :root.rail #tabs > .tab:not([hidden]) { height: 0; max-width: 100%; margin-bottom: -5px; }
+}
+#tabs.sorting > :is(.tab,.glabel) { transition: transform var(--t-base) var(--ease-std); }
+#tabs.sorting > .dragging { transition: none; }
+.tab :is(.x,.aud) { transition: opacity var(--t-quick), background-color var(--t-quick), color var(--t-quick), transform var(--t-quick); }
+.tab .aud { opacity: .72; }
+.tab:is(:hover,:focus-within,[aria-selected=true]) .aud { opacity: 1; }
+.tab .aud:not([hidden]) svg { transition: opacity var(--t-base); }
+.tab.loading .led { animation: shell-load 900ms linear infinite; background: conic-gradient(var(--accent),transparent); box-shadow: none; }
+@keyframes shell-load { to { rotate: 1turn; } }
+.bar::before { transition: opacity var(--t-base); }
+.bar.loading::before { background: linear-gradient(90deg,transparent,var(--accent),transparent); background-size: 30% 100%; background-repeat: no-repeat; background-position: center; animation: shell-sweep 1.8s linear infinite; }
+@keyframes shell-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
+:is(#cmd,#key,#find,#findTools,.urlview) { transition: opacity var(--t-quick), display var(--t-quick) allow-discrete; }
+:is(#cmd,#key,#find,#findTools,.urlview)[hidden] { opacity: 0; }
+@starting-style { :is(#cmd,#key,#find,#findTools):not([hidden]) { opacity: 0; } }
+:is(#prompt,#takeover,#confirm,.site-confirm,.restyle-strip) {
+  opacity: 1; translate: 0 0;
+  transition: opacity var(--t-slow) var(--ease-out), translate var(--t-slow) var(--ease-out), display var(--t-slow) allow-discrete;
+}
+:is(#prompt,#takeover,#confirm,.site-confirm,.restyle-strip)[hidden] { opacity: 0; translate: 0 6px; pointer-events: none; transition-duration: var(--t-quick); }
+@starting-style { :is(#prompt,#takeover,#confirm,.site-confirm,.restyle-strip):not([hidden]) { opacity: 0; translate: 0 6px; } }
+:is(#dl,#spend,#zoom,#pip,#blocked,#mediaChip,#mode,#working,.exts,.bms) {
+  opacity: 1; scale: 1; transition: opacity var(--t-base), scale var(--t-base) var(--ease-pop), display var(--t-base) allow-discrete;
+}
+:is(#dl,#spend,#zoom,#pip,#blocked,#mediaChip,#mode,#working,.exts,.bms)[hidden] { opacity: 0; scale: .85; transition-duration: var(--t-quick); }
+@starting-style { :root.motion-ready :is(#dl,#spend,#zoom,#pip,#blocked,#mediaChip,#mode,#working,.exts,.bms):not([hidden]) { opacity: 0; scale: .85; } }
+.motion-pop { animation: shell-pop var(--t-base) var(--ease-pop); }
+@keyframes shell-pop { from { scale: .85; } to { scale: 1; } }
+#shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners)::before { transition: background-color var(--t-base), border-color var(--t-base); }
+#shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners)::after { transition: transform var(--t-base) var(--ease-pop), background-color var(--t-base); }
+.icon.ext img { transition: opacity var(--t-quick), filter var(--t-quick); }
+
+/* Keep the trigger edge, but bound every floating surface to the available content frame. */
+:is(#menu,#suggest,#profileMenu,#shieldMenu,#takeOverMenu,#commandPopover,#agent,#list:not(.fill),#startPanel,#tabSearch,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.wave2-cheat) {
+  max-width: calc(100vw - 24px); max-height: calc(100vh - var(--bar-h) - 24px); overflow-y: auto; overscroll-behavior: contain;
+}
+:root.bar-bottom #panelEditor { top: auto; bottom: calc(var(--bar-h) + 12px); }
+:root.bar-bottom .wave2-cheat { top: auto; bottom: calc(var(--bar-h) + 12px); }
+#takeOverMenu { position: fixed; top: calc(var(--bar-h) + 6px); right: 12px; }
+:root.bar-bottom #takeOverMenu { top: auto; bottom: calc(var(--bar-h) + 6px); }
+#profileMenu { max-height: calc(100vh - var(--bar-h) - 24px); }
+#phoneQR { height: auto; aspect-ratio: 1; }
+.agent-head { align-items: center; gap: 8px; }
+.agent-head > button:last-child, .quick-head > button:last-child { margin-left: auto; }
+:is(.esc,.icon.sm,.chip,.stop,.sp-chip,.sp-reset,#handBack,.pchoices .btn) { min-height: 28px; }
+.icon.sm { width: 28px; height: 28px; }
+#panelEditorSave { justify-self: end; }
+#aiActions { justify-content: flex-end; }
+#aiAccept { order: 1; }
+#siteClear { margin-top: 12px; }
+#panelEditorUrl, #phoneUrl, .agent-head .q, .command-entry { min-width: 0; }
+#menu .c { min-width: min(20ch,32vw); }
+#menu .d, #suggest .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.exts { flex-shrink: 1; min-width: 28px; max-width: 20vw; overflow: clip; }
+.space { max-width: 120px; overflow: hidden; }
+#mediaChip { flex-shrink: 1; min-width: 0; }
+#spend { min-width: 11ch; font-variant-numeric: tabular-nums; }
+#blockedCount { font-variant-numeric: tabular-nums; }
+@media (max-width: 1024px) {
+  .row1 { gap: 4px; } .row1 .grow { flex-basis: 0; min-width: 0; }
+  .exts { margin-left: 4px; padding-left: 4px; gap: 4px; }
+  .term { gap: 6px; padding-inline: 8px; }
+  .working { max-width: 140px; } .mini-title { max-width: 72px; }
+  .tkstrip { gap: 4px; } #takeoverText { max-width: 34%; } #handNote { min-width: 60px; }
+  .agent-head { flex-wrap: wrap; } .agent-head .q { flex-basis: 40%; }
+}
+@media (max-width: 800px) {
+  .space { max-width: 72px; } .nav { margin-right: 0; }
+  .term > .working { max-width: 72px; } .term > .mini-player .mini-title { max-width: 48px; }
+  #handNote { width: 60px; } .pcard { gap: 4px; } .pchoices { gap: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(#menu,#suggest,#profileMenu,#shieldMenu,#takeOverMenu,#commandPopover,#agent,#list,#startPanel,#tabSearch,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.wave2-cheat,#prompt,#takeover,#confirm,.site-confirm,.restyle-strip) { translate: none !important; scale: 1 !important; }
+  .tab.loading .led { animation: none; background: var(--accent); }
+}
+:root.bar-bottom body::before { inset: 0 0 var(--bar-h); }
+.term:is(.keymode,.findmode,.paused,.prompting) #cmd { opacity: 0; }
+.term:not(.keymode) #key, .term:not(.findmode) :is(#find,#findTools) { opacity: 0; }
+
+#startPanel input.switch:checked::after { left: 3px; transform: translateX(14px); }
+#profileMenu [aria-checked="true"] .mswitch::after { left: 2px; transform: translateX(12px); }
+:is(#quickSettings,#performance,#panelEditor) input[role=switch]:checked::after { left: 3px; transform: translateX(14px); }
+#shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners)[aria-checked=true]::after { left: 14px; transform: translate(14px,-50%); }
+.motion-keyboard .command-entry:focus-visible { transition-duration: 0s; }
+#profileMenu { position: fixed; top: calc(var(--bar-h) + 6px); right: 12px; }
+:root.bar-bottom #profileMenu { top: auto; bottom: calc(var(--bar-h) + 6px); }
+/* Outgoing controls leave flex layout immediately, while their pixels cross-fade. */
+.term > :is(#cmd,#key,#find)[hidden], .term:is(.paused,.prompting) > :is(#cmd,#key,#find) { position: absolute; inset: 0 64px 0 52px; width: auto; pointer-events: none; }
+#findTools[hidden] { position: absolute; right: 8px; pointer-events: none; }
+:is(#prompt,#takeover)[hidden] { position: absolute; inset: 0 8px 0 14px; }
+#tabs > .glabel:active { transition-duration: var(--t-press); }
+
+.term:is(.prompting,.paused) > .mode-toggle { display: none; }
+.term > :is(#dl,#zoom,#pip,#blocked,#mediaChip,#working)[hidden], .meter > #spend[hidden] { position: absolute; pointer-events: none; }
+
+.tab.loading .led { mask: radial-gradient(circle,transparent 40%,#000 45%); }
+.tab .aud { transition: opacity var(--t-quick), background-color var(--t-quick), color var(--t-quick), transform var(--t-quick), display var(--t-quick) allow-discrete; }
+.tab .aud[hidden] { opacity: 0; }
+@starting-style { .tab .aud:not([hidden]) { opacity: 0; } }
+.lab-toggle input[role=switch] { appearance: none; position: relative; flex: none; width: 32px; height: 18px; margin: 0; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--hover); }
+.lab-toggle input[role=switch]::after { content: ''; position: absolute; top: 3px; left: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.lab-toggle input[role=switch]:checked { border-color: var(--accent); background: color-mix(in srgb,var(--accent) 16%,var(--bg)); }
+.lab-toggle input[role=switch]:checked::after { transform: translateX(14px); background: var(--accent); }
+.tk.keep::before { transition: background-color var(--t-base), border-color var(--t-base), transform var(--t-base) var(--ease-pop); transform: scale(.85); }
+.tk.keep[aria-pressed=true]::before { transform: scale(1); }
+.bms { background: var(--bg); }
+.term:is(.paused,.prompting) > :is(.mode-toggle,.meter,.tk,.badge,.chip,.working,.tkwrap,#mediaChip,#readerBook,.restyle-strip) { display: none; opacity: 0; position: absolute; pointer-events: none; }
+.term:not(.url-idle) .urlview, .term:is(.keymode,.findmode,.paused,.prompting) .urlview { opacity: 0; }
+
+body:not(.overlay)::before { transition-duration: var(--t-quick); transition-timing-function: var(--ease-in); }

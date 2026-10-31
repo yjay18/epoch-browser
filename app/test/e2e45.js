@@ -330,7 +330,7 @@ module.exports = async function pass45(h) {
   check('profiles:create makes a profile and opens its own window', !!PB && /^[a-z0-9]{8}$/.test(PB.id) && !!WB && nWin() === 2 && WB.win.getTitle() === 'dot · Work two', r);
   if (!WB) return;
   const shellB = WB.shellView.webContents, SB = js => shellB.executeJavaScript(js, true), mB = WB.tabs;
-  await until(() => SB(`document.querySelectorAll('#tabs .tab').length === 1`));
+  await until(() => SB(`document.querySelectorAll('#tabs .tab:not(.leaving)').length === 1`));
   check('the new profile starts with one space and a fresh home tab', JSON.stringify(mB.spaces.ids()) === '["home"]' && mB.list().tabs.length === 1 && mB.list().tabs[0].isHome);
   check('its partitions never share a name with the first profile\'s', mB.spaces.partitionOf('home') === `persist:p-${PB.id}-home` && tabs.spaces.partitionOf('home') === 'persist:space-home');
   check('its folder is its own', PB.dir === path.join(userData, 'Profiles', PB.id) && fs.existsSync(path.join(PB.dir, 'profile.json')));

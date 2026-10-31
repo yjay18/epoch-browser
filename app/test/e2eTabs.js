@@ -51,14 +51,14 @@ module.exports = async h => {
     await wcLoaded(id, mm); return id;
   };
   // the strip as the bar draws it: a group's label ("g<id>") before its tabs, a hidden (collapsed) tab as "-<id>"
-  const domOf = wc => wc.executeJavaScript(`[...document.querySelector('#tabs').children].map(n => n.classList.contains('glabel') ? 'g' + n.dataset.group : (n.hidden ? '-' : '') + n.dataset.id).join(' ')`, true);
+  const domOf = wc => wc.executeJavaScript(`[...document.querySelector('#tabs').children].filter(n => !n.classList.contains('leaving')).map(n => n.classList.contains('glabel') ? 'g' + n.dataset.group : (n.hidden ? '-' : '') + n.dataset.id).join(' ')`, true);
   const want = (mm = m) => { const l = mm.list(), gs = new Map(l.groups.map(g => [g.id, g])), out = []; let lastG = null;
     for (const t of l.tabs) { const g = t.group != null ? gs.get(t.group) : null; if (g && lastG !== g.id) out.push('g' + g.id); lastG = g ? g.id : null; out.push((g && g.collapsed ? '-' : '') + t.id); }
     return out.join(' '); };
-  const drawn = async (wc = bar, mm = m) => !!await until(async () => (await domOf(wc)) === want(mm), 5000);
+  const drawn = async (wc = bar, mm = m) => !!await until(async () => (await domOf(wc)) === want(mm) && await wc.executeJavaScript(`!document.getAnimations().some(a => a.playState === 'running' && a.effect?.target?.closest?.('#tabs') && a.effect.getTiming().iterations !== Infinity)`), 5000);
   const rect = (wc, sel) => wc.executeJavaScript(`(r => r && r.width ? { x: r.x, y: r.y, w: r.width, h: r.height, cx: r.x + r.width / 2, cy: r.y + r.height / 2 } : null)(document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect())`, true);
   const spaceSwitcher = () => T(`(() => { const b = document.getElementById('space'), s = getComputedStyle(b); return b.tagName === 'BUTTON' && b.title === 'Space · click to switch' && b.getAttribute('aria-haspopup') === 'listbox' && !!b.querySelector('use[href="#g-spaces"]') && !!b.querySelector('span').textContent && s.borderTopWidth === '0px' && s.borderRadius === '0px' && s.backgroundColor === 'rgba(0, 0, 0, 0)' && b.getBoundingClientRect().width > 0; })()`);
-  const settle = wc => until(() => wc.executeJavaScript(`(document.getAnimations().forEach(a => a.finish()), !document.querySelector('#tabs').classList.contains('sorting') && !document.querySelector('.tab.dragging'))`, true), 3000);
+  const settle = wc => until(() => wc.executeJavaScript(`(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).forEach(a => a.finish()), !document.querySelector('#tabs').classList.contains('sorting') && !document.querySelector('.tab:not(.leaving).dragging'))`, true), 3000);
   // a real pointer drag (input events into the bar or rail view): a hidden window delivers the moves as the button goes up
   const drag = async (wc, from, to, { steps = 8, esc = false } = {}) => {
     const ev = (type, p, extra) => wc.sendInputEvent({ type, x: Math.round(p.x), y: Math.round(p.y), button: 'left', ...extra });
@@ -92,7 +92,7 @@ module.exports = async h => {
       && item(menu, 'Move left').enabled === true && item(menu, 'Move right').enabled === true && item(menu, 'Close tabs to the right').enabled === true);
     item(menu, 'Pin tab').click();
     check('Pin tab puts the tab first, pinned', !!await until(() => st(A).pinned === true && ids()[0] === A) && await drawn());
-    const pinLook = await T(`(n => ({ w: n.getBoundingClientRect().width, title: getComputedStyle(n.querySelector('.t')).display, x: getComputedStyle(n.querySelector('.x')).display, tip: n.title }))(document.querySelector('#tabs .tab.pinned'))`);
+    const pinLook = await T(`(n => ({ w: n.getBoundingClientRect().width, title: getComputedStyle(n.querySelector('.t')).display, x: getComputedStyle(n.querySelector('.x')).display, tip: n.title }))(document.querySelector('#tabs .tab:not(.leaving).pinned'))`);
     check('a pinned tab is a compact icon at the start: no title text and no ×, the title in its tooltip', pinLook.w <= 40 && pinLook.title === 'none' && pinLook.x === 'none' && /^Alpha/.test(pinLook.tip), pinLook);
     menu = await tabMenu(A);
     check('a pinned tab\'s menu says Unpin tab and offers no group items', !!item(menu, 'Unpin tab') && !item(menu, 'Add to new group') && !item(menu, 'Add to group'), labels(menu || []));
@@ -113,9 +113,9 @@ module.exports = async h => {
     type(bar, 'Read'); key(bar, 'Return');
     check('typing a name and Enter renames the group', !!await until(() => m.groupOf(G1).name === 'Read')
       && !!await until(() => T(`!document.querySelector('.glabel input') && document.querySelector('.glabel[data-group="${G1}"] .gn').textContent === 'Read'`)), m.groupOf(G1));
-    const lab = await T(`(n => ({ exp: n.getAttribute('aria-expanded'), role: n.getAttribute('role'), gc: n.style.getPropertyValue('--gc'), band: document.querySelector('.tab[data-id="${B}"]').style.getPropertyValue('--gc') }))(document.querySelector('.glabel[data-group="${G1}"]'))`);
+    const lab = await T(`(n => ({ exp: n.getAttribute('aria-expanded'), role: n.getAttribute('role'), gc: n.style.getPropertyValue('--gc'), band: document.querySelector('.tab:not(.leaving)[data-id="${B}"]').style.getPropertyValue('--gc') }))(document.querySelector('.glabel[data-group="${G1}"]'))`);
     check('the label sits before its tabs, expanded, in the group colour; its tabs carry the colour', await drawn() && lab.exp === 'true' && lab.role === 'button' && lab.gc === '#ff6a2b' && lab.band === '#ff6a2b', lab);
-    const groupPaint = await T(`(() => { const label = document.querySelector('.glabel[data-group="${G1}"]'), tab = document.querySelector('.tab[data-id="${B}"]'), tint = getComputedStyle(tab, '::before'), band = getComputedStyle(tab, '::after'); return { fill: getComputedStyle(label).backgroundColor, ink: getComputedStyle(label).color, height: label.offsetHeight, tint: tint.backgroundColor, join: tint.left, band: band.height }; })()`);
+    const groupPaint = await T(`(() => { const label = document.querySelector('.glabel[data-group="${G1}"]'), tab = document.querySelector('.tab:not(.leaving)[data-id="${B}"]'), tint = getComputedStyle(tab, '::before'), band = getComputedStyle(tab, '::after'); return { fill: getComputedStyle(label).backgroundColor, ink: getComputedStyle(label).color, height: label.offsetHeight, tint: tint.backgroundColor, join: tint.left, band: band.height }; })()`);
     check('the space switcher uses a glyph and plain text, distinct from a group', await spaceSwitcher());
     await T(`document.getElementById('space').focus(); true`);
     for (const type of ['keyDown', 'char', 'keyUp']) bar.sendInputEvent({ type, keyCode: type === 'char' ? '\r' : 'Return' }); // a real Enter: a button activates on its char
@@ -140,7 +140,7 @@ module.exports = async h => {
       && m.groupOf(G1).name === 'Read' && m.groupOf(G1).color === '#ff6a2b', bads);
 
     // ================= drag to reorder in the top row (27.5): real pointer input =================
-    const rt = async id => rect(bar, `.tab[data-id="${id}"]`), rl = async gid => rect(bar, `.glabel[data-group="${gid}"]`);
+    const rt = async id => rect(bar, `.tab:not(.leaving)[data-id="${id}"]`), rl = async gid => rect(bar, `.glabel[data-group="${gid}"]`);
     // strip: [A*] H [Read: B C] D E
     let a1 = await rt(E), b1 = await rt(B), c1 = await rt(C);
     await drag(bar, { x: a1.cx, y: a1.cy }, { x: (b1.cx + c1.cx) / 2, y: a1.cy });
@@ -233,25 +233,25 @@ module.exports = async h => {
     check('mute (before any sound) answers muted', r.ok && r.muted === true && !!await until(() => st(V).muted === true), r);
     await m.wcOf(V).executeJavaScript(TONE, true);
     check('a muted tab playing sound reports both audible and muted', !!await until(() => st(V).audible === true && st(V).muted === true, 8000), st(V));
-    const spk = () => T(`(b => b && !b.hidden ? [b.querySelector('use').getAttribute('href'), b.getAttribute('aria-pressed'), b.getAttribute('aria-label')].join(' ') : 'hidden')(document.querySelector('.tab[data-id="${V}"] .aud'))`);
+    const spk = () => T(`(b => b && !b.hidden ? [b.querySelector('use').getAttribute('href'), b.getAttribute('aria-pressed'), b.getAttribute('aria-label')].join(' ') : 'hidden')(document.querySelector('.tab:not(.leaving)[data-id="${V}"] .aud'))`);
     check('the strip shows the muted speaker on it', !!await until(async () => (await spk()) === '#g-muted true Unmute tab'), await spk());
     menu = await tabMenu(V);
     check('its menu says Unmute tab', !!item(menu, 'Unmute tab') && !item(menu, 'Mute tab'), labels(menu || []));
     r = await pip.toggle(PT, V);
-    check('with picture in picture the strip shows both marks', !!await until(() => st(V).pip === true) && !!await until(() => T(`(t => !t.querySelector('.pipmark').hidden && !t.querySelector('.aud').hidden)(document.querySelector('.tab[data-id="${V}"]'))`)), st(V));
+    check('with picture in picture the strip shows both marks', !!await until(() => st(V).pip === true) && !!await until(() => T(`(t => !t.querySelector('.pipmark').hidden && !t.querySelector('.aud').hidden)(document.querySelector('.tab:not(.leaving)[data-id="${V}"]'))`)), st(V));
     await pip.toggle(PT, V); await until(() => st(V).pip !== true);
     await m.wcOf(V).executeJavaScript(`window.__stop()`, true);
     check('audible goes when the sound stops; the muted speaker stays', !!await until(() => !st(V).audible, 10000) && (await spk()) === '#g-muted true Unmute tab', st(V));
-    let sp = await rect(bar, `.tab[data-id="${V}"] .aud`), act0 = m.activeId();
+    let sp = await rect(bar, `.tab:not(.leaving)[data-id="${V}"] .aud`), act0 = m.activeId();
     await click(bar, { x: sp.cx, y: sp.cy });
     check('a click on the muted speaker unmutes, without switching tabs', !!await until(() => !st(V).muted) && m.activeId() === act0 && !!await until(async () => (await spk()) === 'hidden'), st(V));
     m.wcOf(V).emit('audio-state-changed', { audible: true }); // the speaker's own path, with no sound at all
     check('a tab playing sound shows the speaker', !!await until(async () => (await spk()) === '#g-sound false Mute tab'), await spk());
-    sp = await rect(bar, `.tab[data-id="${V}"] .aud`); await click(bar, { x: sp.cx, y: sp.cy });
+    sp = await rect(bar, `.tab:not(.leaving)[data-id="${V}"] .aud`); await click(bar, { x: sp.cx, y: sp.cy });
     check('a click on it mutes the tab', !!await until(() => st(V).muted === true) && m.activeId() === act0 && !!await until(async () => (await spk()) === '#g-muted true Unmute tab'));
     m.wcOf(V).emit('audio-state-changed', { audible: false });
     // "this tab" is the one the bar shows as active: wait for the bar to hear the switch (tab:active) before the command
-    const barShows = id => until(() => T(`document.querySelector('#tabs .tab[aria-selected="true"]')?.dataset.id === '${id}'`));
+    const barShows = id => until(() => T(`document.querySelector('#tabs .tab:not(.leaving)[aria-selected="true"]')?.dataset.id === '${id}'`));
     m.activate(H); await barShows(H); r = await T(`run('/mute')`);
     check('/mute on the start page says only a web page can be muted', r && r.error === 'no-page' && /only a web page/i.test(await T(`document.getElementById('echo').textContent`)), r);
     m.activate(V); await barShows(V); r = await T(`run('/unmute')`);
@@ -278,9 +278,9 @@ module.exports = async h => {
     check('Colour lists the seven colours by name, the current one checked', JSON.stringify(colours.map(c => c.label)) === '["Orange","Blue","Green","Purple","Yellow","Red","Grey"]' && colours.filter(c => c.checked).map(c => c.label).join() === 'Orange');
     colours.find(c => c.label === 'Blue').click();
     check('picking a colour recolours the label and its tabs', !!await until(() => m.groupOf(G1).color === '#5aa9e6')
-      && !!await until(() => T(`document.querySelector('.glabel[data-group="${G1}"]').style.getPropertyValue('--gc') === '#5aa9e6' && document.querySelector('.tab[data-id="${B}"]').style.getPropertyValue('--gc') === '#5aa9e6'`)));
-    check('W1 active marker stays orange across group colours', await T(`getComputedStyle(document.querySelector('.tab[aria-selected="true"]')).boxShadow.includes('rgb(255, 106, 43)')`));
-    check('W1 unpinned tabs use equal widths and faint separators', await T(`(() => {const nodes=[...document.querySelectorAll('.tab:not(.pinned):not([hidden])')], widths=nodes.map(n=>n.getBoundingClientRect().width);return Math.max(...widths)-Math.min(...widths)<=1 && nodes.every(n=>getComputedStyle(n).borderRightColor!=='rgba(0, 0, 0, 0)');})()`));
+      && !!await until(() => T(`document.querySelector('.glabel[data-group="${G1}"]').style.getPropertyValue('--gc') === '#5aa9e6' && document.querySelector('.tab:not(.leaving)[data-id="${B}"]').style.getPropertyValue('--gc') === '#5aa9e6'`)));
+    check('W1 active marker stays orange across group colours', await T(`getComputedStyle(document.querySelector('.tab:not(.leaving)[aria-selected="true"]')).boxShadow.includes('rgb(255, 106, 43)')`));
+    check('W1 unpinned tabs use equal widths and faint separators', await T(`(() => {const nodes=[...document.querySelectorAll('.tab:not(.leaving):not(.pinned):not([hidden])')], widths=nodes.map(n=>n.getBoundingClientRect().width);return Math.max(...widths)-Math.min(...widths)<=1 && nodes.every(n=>getComputedStyle(n).borderRightColor!=='rgba(0, 0, 0, 0)');})()`));
     item(menu, 'New tab in group').click();
     const NT = await until(() => { const g = m.groupOf(G1); return g && g.tabs.length === 5 ? g.tabs[4] : null; });
     check('New tab in group adds a home tab at the group\'s end and shows it', !!NT && st(NT).isHome && m.activeId() === NT, m.groupOf(G1));
@@ -317,7 +317,7 @@ module.exports = async h => {
       const C2 = W2.tabs.list().tabs.find(t => t.url.includes('/c'));
       check('the page moved alive: its state survives, in a new tab id', !!C2 && C2.id !== C && (await W2.tabs.wcOf(C2.id).executeJavaScript('window.n', true)) === 42 && W2.tabs.list().tabs.length === 1, W2.tabs.list().tabs.map(t => t.url));
       const B2bar = W2.shellView.webContents, X2 = js => B2bar.executeJavaScript(js, true);
-      check('the new window has its own bar with that tab', !!await until(() => X2(`document.querySelectorAll('#tabs .tab').length === 1 && document.querySelector('#tabs .tab .t').textContent === 'Charlie'`)));
+      check('the new window has its own bar with that tab', !!await until(() => X2(`document.querySelectorAll('#tabs .tab:not(.leaving)').length === 1 && document.querySelector('#tabs .tab:not(.leaving) .t').textContent === 'Charlie'`)));
       r = await X2(`dot.tabs.all()`);
       const r1 = await T(`dot.tabs.all()`);
       check('tab search lists only its own window\'s tabs', r.ok && r.tabs.length === 1 && r.tabs[0].id === C2.id && r1.ok && !r1.tabs.some(t => t.id === C2.id), r);
@@ -488,11 +488,11 @@ module.exports = async h => {
       await until(() => RJ(`document.documentElement.classList.contains('vertical-tabs') && !!document.querySelector('.glabel')`), 6000);
       check('the rail draws pins, group labels and tabs in strip order', await drawn(rw));
       check('the space switcher stays distinct with rail tabs', await spaceSwitcher());
-      check('rail groups keep the joined tint and 3 px vertical band', await RJ(`(() => { const n = document.querySelector('.tab[data-group]'), tint = getComputedStyle(n, '::before'), band = getComputedStyle(n, '::after'); return tint.top === '-6px' && tint.backgroundColor !== 'rgba(0, 0, 0, 0)' && band.width === '3px' && n.offsetHeight === 34; })()`));
-      const geo = await RJ(`(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { pin: r('.tab.pinned').width, label: r('.glabel').width, tab: r('.tab:not(.pinned)').width, btn: !!document.querySelector('#tabSearchBtn') && r('#tabSearchBtn').top > r('#tabs').top }; })()`);
+      check('rail groups keep the joined tint and 3 px vertical band', await RJ(`(() => { const n = document.querySelector('.tab:not(.leaving)[data-group]'), tint = getComputedStyle(n, '::before'), band = getComputedStyle(n, '::after'); return tint.top === '-6px' && tint.backgroundColor !== 'rgba(0, 0, 0, 0)' && band.width === '3px' && n.offsetHeight === 34; })()`));
+      const geo = await RJ(`(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { pin: r('.tab:not(.leaving).pinned').width, label: r('.glabel').width, tab: r('.tab:not(.leaving):not(.pinned)').width, btn: !!document.querySelector('#tabSearchBtn') && r('#tabSearchBtn').top > r('#tabs').top }; })()`);
       check('in the rail: pinned tabs as an icon grid at the top, full-width labels and tabs, the search button at the end', geo.pin <= 40 && geo.label > 120 && geo.tab > 120 && geo.btn
         && await T(`getComputedStyle(document.getElementById('tabSearchBtn')).display === 'none'`), geo);
-      const rc = await rect(rw, `.tab[data-id="${P2c}"]`), ra = await rect(rw, `.tab[data-id="${P2a}"]`), rb = await rect(rw, `.tab[data-id="${P2b}"]`);
+      const rc = await rect(rw, `.tab:not(.leaving)[data-id="${P2c}"]`), ra = await rect(rw, `.tab:not(.leaving)[data-id="${P2a}"]`), rb = await rect(rw, `.tab:not(.leaving)[data-id="${P2b}"]`);
       await drag(rw, { x: rc.cx, y: rc.cy }, { x: rc.cx, y: (ra.cy + rb.cy) / 2 });
       check('a vertical drag in the rail joins a group at that gap', !!await until(() => JSON.stringify(m.groupOf(GR).tabs) === JSON.stringify([P2a, P2c, P2b])) && await drawn(rw), m.groupOf(GR));
       menu = await groupMenu(GR, RJ); item(menu, 'Rename…').click();

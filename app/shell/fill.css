@@ -7,3 +7,5 @@
 .fill .s { font: 11.5px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 :focus:not(:focus-visible) { outline: none; }
+.fill li { transition:background-color var(--t-quick); }
+.fill li[aria-selected=true] { transition-duration:0s; }

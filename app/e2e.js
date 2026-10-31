@@ -135,7 +135,7 @@ async function main() {
   shell.on('console-message', (e) => consoleMsgs.push(e.message || String(e)));
 
   // --- shell rendering
-  check('shell renders one home tab', await until(() => S(`document.querySelectorAll('.tab').length===1 && document.querySelector('.tab .t').textContent==='Home'`)));
+  check('shell renders one home tab', await until(() => S(`document.querySelectorAll('.tab:not(.leaving)').length===1 && document.querySelector('.tab:not(.leaving) .t').textContent==='Home'`)));
   check('the bar is empty on the start page, with the search placeholder', await S(`(c => c.value === '' && c.placeholder === 'Search or enter address · / for commands' && !document.querySelector('#address'))(document.querySelector('#cmd'))`));
   check('mac class', await S(`document.documentElement.classList.contains('mac')`));
 
@@ -146,7 +146,7 @@ async function main() {
   check('shell view is 81 tall', shellH() === BAR_H, shellH());
   check('tab view starts at y=81', tabViews().length > 0 && tabViews().every(v => { const b = v.getBounds(); return b.y === BAR_H && b.height === winH - BAR_H; }), tabViews().map(v => v.getBounds()));
   const geo = await S(`(() => { const r = s => document.querySelector(s).getBoundingClientRect();
-    return { cmdTop: r('#term').top, rowBottom: r('.row1').bottom, termW: r('#term').width, termBottom: r('#term').bottom, rowH: r('.row1').height, tabH: r('.tab').height, tabBottom: r('.tab').bottom, titleSize: getComputedStyle(document.querySelector('.tab .t')).fontSize, w: innerWidth }; })()`);
+    return { cmdTop: r('#term').top, rowBottom: r('.row1').bottom, termW: r('#term').width, termBottom: r('#term').bottom, rowH: r('.row1').height, tabH: r('.tab:not(.leaving)').height, tabBottom: r('.tab:not(.leaving)').bottom, titleSize: getComputedStyle(document.querySelector('.tab:not(.leaving) .t')).fontSize, w: innerWidth }; })()`);
   check('the one bar sits in row 2, below the tabs', geo.cmdTop >= geo.rowBottom && geo.termBottom <= BAR_H - 1, geo);
   check('tabs and address field have a 5 px gap', geo.cmdTop - geo.tabBottom === 5, geo);
   check('command box is >= 90% of the window width', geo.termW >= 0.9 * winW, geo);
@@ -191,12 +191,12 @@ async function main() {
 
   // --- web tab
   r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/')})`); check('tabs:new http', r.ok && r.id === 2, r);
-  check('shell shows Fixture tab active', await until(() => S(`document.querySelector('.tab[aria-selected=true] .t')?.textContent==='Fixture'`)));
+  check('shell shows Fixture tab active', await until(() => S(`document.querySelector('.tab:not(.leaving)[aria-selected=true] .t')?.textContent==='Fixture'`)));
   check('the bar shows the fixture url', await until(() => S(`document.querySelector('#cmd').value===${JSON.stringify(BASE + '/')}`)));
   r = await S(`dot.nav.go('127.0.0.1:${server.address().port}/next')`); check('nav:go ipv4 rule', r.ok && r.url === BASE + '/next', r);
-  check('back enabled after nav', await until(() => S(`!document.querySelector('#back').disabled && document.querySelector('.tab[aria-selected=true] .t').textContent==='Next'`)));
+  check('back enabled after nav', await until(() => S(`!document.querySelector('#back').disabled && document.querySelector('.tab:not(.leaving)[aria-selected=true] .t').textContent==='Next'`)));
   await S(`dot.nav.back()`);
-  check('back goes to Fixture', await until(() => S(`document.querySelector('.tab[aria-selected=true] .t')?.textContent==='Fixture'`)));
+  check('back goes to Fixture', await until(() => S(`document.querySelector('.tab:not(.leaving)[aria-selected=true] .t')?.textContent==='Fixture'`)));
   const web = webContents.getAllWebContents().find(w => w.getURL().startsWith(BASE));
   await web.executeJavaScript(`location.href='file:///etc/passwd'`, true); await sleep(400);
   check('will-navigate blocks outside file', web.getURL().startsWith(BASE), web.getURL());
@@ -207,11 +207,11 @@ async function main() {
   const clickIn = async wc => { for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x: 5, y: 5, button: 'left', clickCount: 1 }); await sleep(150); };
   const lastTab = () => tabs.list().tabs.at(-1);
   await web.executeJavaScript(`window.open(${JSON.stringify(BASE + '/next?pop')}); true`); await sleep(500);
-  check('window.open without a click opens nothing', await S(`document.querySelectorAll('.tab').length===2`));
+  check('window.open without a click opens nothing', await S(`document.querySelectorAll('.tab:not(.leaving)').length===2`));
   await clickIn(web);
   const opened = await web.executeJavaScript(`(() => { const w = window.open(${JSON.stringify(BASE + '/next?pop')}); const again = window.open('/next?pop2'); return [!!w, !!again]; })()`);
   check('window.open after a click becomes one tab and returns its window', JSON.stringify(opened) === '[true,false]'
-    && !!await until(() => S(`document.querySelectorAll('.tab').length===3`)), opened);
+    && !!await until(() => S(`document.querySelectorAll('.tab:not(.leaving)').length===3`)), opened);
   const pop = tabs.wcOf(lastTab().id);
   check('the pop-up keeps its opener', await until(() => pop.executeJavaScript('window.opener ? window.opener.location.href : null')) === BASE + '/');
   const popPrefs = pop.getLastWebPreferences();
@@ -225,7 +225,7 @@ async function main() {
   tabs.close(lastTab().id); await S(`dot.tabs.activate(2)`);
   await clickIn(web);
   await web.executeJavaScript(`window.open(${JSON.stringify(require('node:url').pathToFileURL(APP + '/main.js').href)}); true`); await sleep(500);
-  check('web page cannot window.open a project file', await S(`document.querySelectorAll('.tab').length===2`));
+  check('web page cannot window.open a project file', await S(`document.querySelectorAll('.tab:not(.leaving)').length===2`));
   await S(`dot.tabs.activate(2)`);
 
   // Reload becomes page Stop while a local subresource is still loading.
@@ -389,12 +389,12 @@ async function main() {
   // --- shell command box: exact home command and /home from a web tab
   await S(`dot.tabs.activate(2)`); await sleep(150);
   await S(`run('/time day')`);
-  check('/time day from web tab switches to home', await until(() => S(`document.querySelector('.tab[aria-selected=true] .t').textContent==='Home' && document.querySelector('#cmd').placeholder`)), await S(`document.querySelector('#cmd').placeholder`));
+  check('/time day from web tab switches to home', await until(() => S(`document.querySelector('.tab:not(.leaving)[aria-selected=true] .t').textContent==='Home' && document.querySelector('#cmd').placeholder`)), await S(`document.querySelector('#cmd').placeholder`));
   r = await S(`dot.home.state()`); check('time now day', r.ok && r.state.time === 'day', r.state && r.state.time);
 
   // --- closing every tab leaves a fresh home tab
   await S(`dot.tabs.close(2)`); await S(`dot.tabs.close(1)`);
-  check('closing last tab opens home', await until(() => S(`document.querySelectorAll('.tab').length===1 && document.querySelector('.tab .t').textContent==='Home'`)));
+  check('closing last tab opens home', await until(() => S(`document.querySelectorAll('.tab:not(.leaving)').length===1 && document.querySelector('.tab:not(.leaving) .t').textContent==='Home'`)));
 
   // --- stored API key: real safeStorage into the throwaway profile's keys.bin; ask is never called meanwhile. Test modes
   // run with Chromium's mock keychain, so neither this nor cookie encryption ever touches the owner's real Keychain.
@@ -439,7 +439,7 @@ async function main() {
   await S(`document.querySelector('#key').value = 'typed-but-cancelled'`);
   shell.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); shell.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
   check('Esc hides /key and clears it', await until(() => S(`(k => k.hidden && k.value === '' && !document.querySelector('#cmd').hidden)(document.querySelector('#key'))`)));
-  check('/key never opened the overlay', shellH() === 81);
+  check('/key never opened the overlay', !!await until(() => shellH() === 81));
 
   // --- session.js on its own (temp folder)
   const tabSession = require(APP + '/session.js');
@@ -553,7 +553,7 @@ async function main() {
   await enter(true); check('Shift+Enter goes back', await until(async () => await count() === '1/3'), await count());
   r = await S(`dot.find.start('   ')`); check('find:start with blank text is bad-input', r.error === 'bad-input', r);
   esc();
-  check('Esc leaves find, the command box returns, no overlay', await until(async () => !await visible('#find') && await visible('#cmd')) && shellH() === BAR_H);
+  check('Esc leaves find, the command box returns, no overlay', await until(async () => !await visible('#find') && await visible('#cmd') && shellH() === BAR_H));
 
   check('closing Find clears its text highlight', await until(() => tabs.wcOf(F).executeJavaScript(`getSelection().toString() === ''`)));
 
@@ -782,7 +782,7 @@ async function main() {
   check('a new space of the first profile keeps the legacy partition scheme', tabs.spaces.partitionOf(WORK) === 'persist:space-' + WORK);
   await S(`run('/space work')`);
   check('/space work switches to the work space with a home tab', !!await until(async () => tabs.currentSpace() === WORK
-    && await S(`document.querySelector('#space').textContent === 'work' && document.querySelectorAll('#tabs .tab').length === 1 && document.querySelector('.tab .t').textContent === 'Home'`)));
+    && await S(`document.querySelector('#space').textContent === 'work' && document.querySelectorAll('#tabs .tab:not(.leaving)').length === 1 && document.querySelector('.tab:not(.leaving) .t').textContent === 'Home'`)));
   r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/?work')})`); const WK = r.id; await loaded(WK);
   await W(WK).executeJavaScript(`document.cookie = 'who=work; max-age=600'; true`);
   check('a cookie set in work', /who=work/.test(await W(WK).executeJavaScript('document.cookie')));
@@ -797,7 +797,7 @@ async function main() {
   check('activating a tab of another space switches space', tabs.currentSpace() === WORK);
   r = await S(`dot.spaces.switch('home')`);
   check('back to home shows only its tabs', r.ok && r.space === 'home' && !!await until(async () => await S(`document.querySelector('#space').textContent === 'home'
-    && document.querySelectorAll('#tabs .tab').length === ${tabs.list().tabs.length}`)));
+    && document.querySelectorAll('#tabs .tab:not(.leaving)').length === ${tabs.list().tabs.length}`)));
   r = await SW2.executeJavaScript(`dotInternal.spaces.rename(${JSON.stringify(PERSONAL)}, 'side')`);
   check('spaces:rename changes the label only', r.ok && tabs.spaces.labelOf(PERSONAL) === 'side' && tabs.spaces.has(PERSONAL), r);
   for (const t of tabs.listAll().spaces[PERSONAL].tabs) tabs.close(t.id);
@@ -864,7 +864,7 @@ async function main() {
   const shellReqs = [];
   session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (d, cb) => { shellReqs.push(d.url); cb({}); });
   r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/favpage')})`); const FV = r.id;
-  const icon = await until(() => S(`(i => i && i.getAttribute('src'))(document.querySelector('.tab[aria-selected=true] .ico img'))`), 8000);
+  const icon = await until(() => S(`(i => i && i.getAttribute('src'))(document.querySelector('.tab:not(.leaving)[aria-selected=true] .ico img'))`), 8000);
   session.defaultSession.webRequest.onBeforeRequest(null);
   check('a favicon reaches the bar as a PNG made by main, never as the page\'s URL', !!icon && icon.startsWith('data:image/png;base64,')
     && hits.some(h => h.url === '/fav.png?for-the-tab') && !shellReqs.some(u => u.includes('fav.png')), { icon: icon && icon.slice(0, 40), shellReqs });
@@ -986,7 +986,7 @@ async function main() {
   await S(`dot.ui.overlay(true)`); await until(() => shellH() > 400);
   shell.forcefullyCrashRenderer();
   check('a crashed bar reloads at bar height with its tabs', !!await until(async () => !shell.isCrashed() && shellH() === BAR_H
-    && await S(`document.querySelectorAll('#tabs .tab').length`) === tabs.list().tabs.length, 10000));
+    && await S(`document.querySelectorAll('#tabs .tab:not(.leaving)').length`) === tabs.list().tabs.length, 10000));
 
   try { await require(APP + '/test/e2eR4.js')({ check, until, sleep, P0, mainExports, invoke, base: BASE }); } catch (e) { check('phase R4 checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eTitles.js')({ check, until, P0, mainExports }); } catch (e) { check('chat title checks ran to the end', false, e.stack); }
@@ -1102,7 +1102,7 @@ async function main() {
   await S(`dot.tabs.new(${JSON.stringify(BASE + '/')})`);
   r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/next')})`);
   await S(`dot.tabs.activate(${r.id - 1})`);
-  await until(() => S(`document.querySelector('.tab[aria-selected=true] .t')?.textContent === 'Fixture'`));
+  await until(() => S(`document.querySelector('.tab:not(.leaving)[aria-selected=true] .t')?.textContent === 'Fixture'`));
   r = await S(`dot.zoom.set('in')`); check('zoom in before the relaunch', r.ok && r.zoom === 110, r);
   await S(`dot.tabs.activate(${WK})`); // the work space is current when the window closes
   app.removeAllListeners('window-all-closed'); app.on('window-all-closed', () => {}); // keep the harness alive

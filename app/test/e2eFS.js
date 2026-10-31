@@ -95,7 +95,7 @@ module.exports = async h => {
     check('FS View › Enter full screen puts the window in full screen', Wr.winFs && menuItem()?.label === 'Exit full screen');
     check('FS window full screen keeps the full bar and horizontal tabs above the page', Wr.shellView.getVisible()
       && box(Wr.shellView) === before.shell && box(view(V)) === before.tab && !full(V)
-      && !!await until(async () => await visible('#tabs .tab') && await S(`document.documentElement.classList.contains('win-fs')
+      && !!await until(async () => await visible('#tabs .tab:not(.leaving)') && await S(`document.documentElement.classList.contains('win-fs')
         && !document.documentElement.classList.contains('bar-hidden') && getComputedStyle(document.querySelector('.bar')).visibility === 'visible'`)),
       [box(Wr.shellView), box(view(V))]);
     const pointer = (wc, type) => wc.executeJavaScript(`document.dispatchEvent(new MouseEvent('${type}')); true`);

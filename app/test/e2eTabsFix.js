@@ -37,14 +37,14 @@ module.exports = async h => {
   const rect = sel => T(`(r => r && r.width ? { x: r.x, y: r.y, w: r.width, h: r.height, cx: r.x + r.width / 2, cy: r.y + r.height / 2, r: r.right } : null)(document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect())`);
   const key = (wc, keyCode) => { wc.sendInputEvent({ type: 'keyDown', keyCode }); wc.sendInputEvent({ type: 'keyUp', keyCode }); };
   const type = (wc, text) => { for (const ch of text) wc.sendInputEvent({ type: 'char', keyCode: ch }); };
-  const barShows = id => until(() => T(`document.querySelector('#tabs .tab[aria-selected="true"]')?.dataset.id === '${id}'`)); // "this tab" for a command
-  const drawn = () => until(() => T(`document.querySelectorAll('#tabs .tab').length === ${m.list().tabs.length}`), 5000);
+  const barShows = id => until(() => T(`document.querySelector('#tabs .tab:not(.leaving)[aria-selected="true"]')?.dataset.id === '${id}'`)); // "this tab" for a command
+  const drawn = () => until(() => T(`document.querySelectorAll('#tabs .tab:not(.leaving)').length === ${m.list().tabs.length}`), 5000);
   const H = ids()[0];
   try {
     // ---------- security 4: a favicon in the strip is never a native drag source ----------
     const F = await open('/fav?t=Fav');
-    const fav = await until(() => T(`(i => i && { drag: i.draggable, css: getComputedStyle(i).webkitUserDrag })(document.querySelector('.tab[data-id="${F}"] .ico img'))`), 8000);
-    const blocked = await T(`(e => (document.querySelector('.tab[data-id="${F}"] .ico img').dispatchEvent(e), e.defaultPrevented))(new DragEvent('dragstart', { bubbles: true, cancelable: true }))`).catch(() => null);
+    const fav = await until(() => T(`(i => i && { drag: i.draggable, css: getComputedStyle(i).webkitUserDrag })(document.querySelector('.tab:not(.leaving)[data-id="${F}"] .ico img'))`), 8000);
+    const blocked = await T(`(e => (document.querySelector('.tab:not(.leaving)[data-id="${F}"] .ico img').dispatchEvent(e), e.defaultPrevented))(new DragEvent('dragstart', { bubbles: true, cancelable: true }))`).catch(() => null);
     check('a tab\'s favicon is not draggable and a drag start in the strip is cancelled (nothing is dragged out of Dot)', !!fav && fav.drag === false && fav.css === 'none' && blocked === true, { fav, blocked });
 
     // ---------- security 3: a muted tab stays muted across a trip to the start page and back ----------
@@ -63,7 +63,7 @@ module.exports = async h => {
     await drawn();
     r = await T(`dot.tabs.all()`);
     check('a restored tab not loaded yet is titled from history: tab search and /group find it by title', !m.wcOf(L2).getURL() && st(L2).title === 'Notes about lighthouses'
-      && r.ok && r.tabs.some(t => t.id === L2 && t.title === 'Notes about lighthouses') && await T(`document.querySelector('.tab[data-id="${L2}"] .t').textContent === 'Notes about lighthouses'`), st(L2));
+      && r.ok && r.tabs.some(t => t.id === L2 && t.title === 'Notes about lighthouses') && await T(`document.querySelector('.tab:not(.leaving)[data-id="${L2}"] .t').textContent === 'Notes about lighthouses'`), st(L2));
     m.close(L2);
 
     // ---------- real use 1: more than 50 tabs in a space are all saved ----------
@@ -78,7 +78,7 @@ module.exports = async h => {
     m.pin(many[0], true); m.pin(many[1], true);
     m.activate(many[57]); await drawn(); await sleep(200);
     const strip0 = await T(`(s => ({ left: s.scrollLeft, more: s.classList.contains('more-start') && getComputedStyle(s).maskImage !== 'none' }))(document.getElementById('tabs'))`);
-    const sr = await rect('#tabs'), pinR = await rect(`.tab[data-id="${many[1]}"]`);
+    const sr = await rect('#tabs'), pinR = await rect(`.tab:not(.leaving)[data-id="${many[1]}"]`);
     check('scrolled to its end, the strip fades at its start and the pinned tabs stay in sight there', strip0.left > 500 && strip0.more && !!pinR && pinR.x >= sr.x && pinR.r <= sr.x + 80, { strip0, pinR, sr });
     bar.sendInputEvent({ type: 'mouseWheel', x: Math.round(sr.cx), y: Math.round(sr.cy), deltaX: 0, deltaY: 300, wheelTicksY: -3, canScroll: true });
     bar.sendInputEvent({ type: 'mouseWheel', x: Math.round(sr.cx), y: Math.round(sr.cy), deltaX: 0, deltaY: -600, wheelTicksY: 6, canScroll: true });
@@ -89,17 +89,17 @@ module.exports = async h => {
     // §63 raised the narrowest tab to 112 px so the × keeps a 28 px target; a tab at that floor is the narrow case
     const nar = many[30], nw = m.wcOf(nar);
     nw.emit('audio-state-changed', { audible: true }); m.refresh();
-    await until(() => T(`!document.querySelector('.tab[data-id="${nar}"] .aud').hidden`));
-    const narrow = await T(`(n => { const r = n.getBoundingClientRect(), x = n.querySelector('.x'), a = n.querySelector('.aud').getBoundingClientRect(); return { w: r.width, x: getComputedStyle(x).display, audIn: a.right <= r.right + 0.5 }; })(document.querySelector('.tab[data-id="${nar}"]'))`);
+    await until(() => T(`!document.querySelector('.tab:not(.leaving)[data-id="${nar}"] .aud').hidden`));
+    const narrow = await T(`(n => { const r = n.getBoundingClientRect(), x = n.querySelector('.x'), a = n.querySelector('.aud').getBoundingClientRect(); return { w: r.width, x: getComputedStyle(x).display, audIn: a.right <= r.right + 0.5 }; })(document.querySelector('.tab:not(.leaving)[data-id="${nar}"]'))`);
     m.activate(nar); await sleep(200);
-    const shownN = await T(`(n => { const r = n.getBoundingClientRect(), x = n.querySelector('.x').getBoundingClientRect(); return { w: r.width, xIn: x.right <= r.right + 0.5 }; })(document.querySelector('.tab[data-id="${nar}"]'))`);
+    const shownN = await T(`(n => { const r = n.getBoundingClientRect(), x = n.querySelector('.x').getBoundingClientRect(); return { w: r.width, xIn: x.right <= r.right + 0.5 }; })(document.querySelector('.tab:not(.leaving)[data-id="${nar}"]'))`);
     check('a narrow tab playing sound keeps its speaker inside it and hides its × until shown; shown, both fit', narrow.w <= 112 && narrow.x === 'none' && narrow.audIn && shownN.xIn && shownN.w >= 88, { narrow, shownN });
     nw.emit('audio-state-changed', { audible: false }); m.refresh();
 
     // ---------- real use 5: a dragged tab held at the strip's end keeps the strip scrolling ----------
     m.activate(many[57]); await drawn(); await sleep(200);
     await T(`document.getElementById('tabs').scrollLeft = 1e6`); await sleep(150);
-    const lastR = await rect(`.tab[data-id="${many[57]}"]`), sr2 = await rect('#tabs'), before = ids().indexOf(many[57]);
+    const lastR = await rect(`.tab:not(.leaving)[data-id="${many[57]}"]`), sr2 = await rect('#tabs'), before = ids().indexOf(many[57]);
     const ev = (t, x, y, extra) => bar.sendInputEvent({ type: t, x: Math.round(x), y: Math.round(y), button: 'left', ...extra });
     const edgeX = sr2.x + 80 + 6; // just past the pins, inside the strip's start
     ev('mouseDown', lastR.cx, lastR.cy, { clickCount: 1 }); await sleep(30);
@@ -108,9 +108,9 @@ module.exports = async h => {
     const s0 = await T(`document.getElementById('tabs').scrollLeft`);
     // a still pointer sends no events: the strip scrolls on by itself (a hidden window runs its timer about once a second)
     await until(async () => (await T(`document.getElementById('tabs').scrollLeft`)) < s0 - 4, 5000);
-    const s1 = await T(`document.getElementById('tabs').scrollLeft`), stillDragging = await T(`!!document.querySelector('.tab.dragging')`);
+    const s1 = await T(`document.getElementById('tabs').scrollLeft`), stillDragging = await T(`!!document.querySelector('.tab:not(.leaving).dragging')`);
     ev('mouseUp', edgeX, lastR.cy, { clickCount: 1 }); key(bar, 'Shift'); await sleep(400);
-    await until(() => T(`!document.querySelector('.tab.dragging') && !document.getElementById('tabs').classList.contains('sorting')`), 3000);
+    await until(() => T(`!document.querySelector('.tab:not(.leaving).dragging') && !document.getElementById('tabs').classList.contains('sorting')`), 3000);
     check('holding a dragged tab at the strip\'s start keeps it scrolling, and the tab lands further along', stillDragging && s1 < s0 - 4 && ids().indexOf(many[57]) < before, { s0, s1, before, after: ids().indexOf(many[57]) });
 
     // ---------- real use 2: Close other tabs and Close group come back with one ⌘⇧T, in place and grouped ----------

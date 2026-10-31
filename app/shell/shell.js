@@ -125,6 +125,14 @@ function unecho() {
 // Only the menu, the agent panel (which holds the confirm card), the omnibox list, the list panel, the profile menu,
 // the start page panel, the shield's menu, the Take over menu, tab search and a tab dragged over a split's panes ask for it
 // (never the paused strip: the page underneath is the owner's then).
+let overlayClose = 0;
+// Resolve calc() and reduced-motion tokens through a computed time, never a hard-coded JS duration.
+function motionDuration(token) {
+  const clock = el('i'); clock.style.transitionDuration = `var(${token})`; clock.hidden = true;
+  document.body.append(clock);
+  const value = getComputedStyle(clock).transitionDuration; clock.remove();
+  return parseFloat(value) * (value.endsWith('ms') ? 1 : 1000) || 0;
+}
 function syncOverlay() {
   const blocking = window.dotWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
     || $('#phonePopover')?.hidden === false || $('#aiPopover')?.hidden === false || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay;
@@ -132,7 +140,35 @@ function syncOverlay() {
   const pageOnly = !blocking && pageOpen, want = !!blocking || pageOpen;
   document.body.classList.toggle('overlay', want);
   document.body.classList.toggle('pane-drop', !!drag?.overlay);   // the panes stay undimmed under a pane drop's outline
-  if (want !== overlayOn || pageOnly !== overlayPage) { overlayOn = want; overlayPage = pageOnly; call(dot.ui.overlay(want, pageOnly)); }
+  if (want) {
+    clearTimeout(overlayClose); overlayClose = 0;
+    if (!overlayOn || pageOnly !== overlayPage) { overlayOn = true; overlayPage = pageOnly; call(dot.ui.overlay(true, pageOnly)); }
+  } else if (overlayOn && !overlayClose) {
+    const close = () => { overlayClose = 0; overlayOn = false; overlayPage = false; call(dot.ui.overlay(false, false)); };
+    const ms = motionDuration('--t-quick');
+    if (ms) overlayClose = setTimeout(close, ms); else close();
+  }
+}
+
+const exitClears = new WeakMap();
+function clearAfterExit(n, owner = n) {
+  clearTimeout(exitClears.get(n));
+  exitClears.set(n, setTimeout(() => { if (owner.hidden) n.replaceChildren(); }, motionDuration('--t-quick')));
+}
+// Reuse unchanged rows, including the selected background, across filtering and arrow keys.
+function paintRows(box, rows) {
+  const old = new Map([...box.children].map(n => [n.dataset.motionKey, n]));
+  const next = rows.map(fresh => {
+    const n = old.get(fresh.dataset.motionKey);
+    if (!n || n.textContent !== fresh.textContent) return fresh;
+    old.delete(fresh.dataset.motionKey);
+    n.classList.toggle('sep', fresh.classList.contains('sep'));
+    for (const a of fresh.attributes) n.setAttribute(a.name, a.value);
+    return n;
+  });
+  const keep = new Set(next);
+  for (const n of [...box.children]) if (!keep.has(n)) n.remove();
+  next.forEach((n, i) => { if (box.children[i] !== n) box.insertBefore(n, box.children[i] || null); });
 }
 
 // ---------- tabs ----------
@@ -187,7 +223,10 @@ function setIcon(n, fav) {
 let shownActive = 0, editing = 0, editPending = 0, reordering = false;   // the label being renamed; a rename asked for before its label arrived; renderTabs moving nodes
 // Keyed update, so a click is not lost when a load event re-renders mid-press.
 function renderTabs() {
-  const gs = new Map(groupList.map(g => [g.id, g])), seq = [];
+  const gs = new Map(groupList.map(g => [g.id, g])), seq = [], entering = [];
+  const order = tabs.map(t => t.id).join(','), moved = tabsEl.dataset.order && tabsEl.dataset.order !== order;
+  const before = moved && !drag && !settle ? new Map([...tabsEl.children].filter(n => !n.hidden && !n.classList.contains('leaving')).map(n => [n, { x: n.offsetLeft, y: n.offsetTop }])) : null;
+  tabsEl.dataset.order = order;
   const groupOf = t => (t && !t.pinned && gs.get(t.group)) || null;
   tabs.forEach((t, i) => {
     const g = groupOf(t);
@@ -198,7 +237,9 @@ function renderTabs() {
       seq.push(l);
     }
     let n = tabNodes.get(t.id);
+    const enters = !n || (n.hidden && !g?.collapsed);
     if (!n) tabNodes.set(t.id, n = makeTab(t.id));
+    if (enters) { n.classList.add('entering'); entering.push(n); }
     seq.push(n);
     const on = t.id === activeId, title = t.title || t.url || 'New tab', muted = t.muted === true;
     n.setAttribute('aria-selected', String(on)); n.tabIndex = on ? 0 : -1;
@@ -227,12 +268,24 @@ function renderTabs() {
   });
   // gone nodes first, so the reorder below moves as little as it can; a label being renamed keeps its field and focus
   const live = new Set(tabs.map(t => t.id)), liveGroups = new Set(seq.filter(n => n.classList.contains('glabel')).map(n => +n.dataset.group));
-  for (const [id, n] of tabNodes) if (!live.has(id)) { n.remove(); tabNodes.delete(id); }
+  let exitTime;
+  for (const [id, n] of tabNodes) if (!live.has(id)) {
+    tabNodes.delete(id); n.classList.add('leaving'); n.setAttribute('aria-hidden', 'true'); n.setAttribute('aria-selected', 'false'); n.tabIndex = -1; n.inert = true;
+    const ms = exitTime ??= motionDuration('--t-quick');
+    if (ms && !n.hidden) setTimeout(() => n.remove(), ms); else n.remove();
+  }
   for (const [id, n] of labelNodes) if (!liveGroups.has(id)) { n.remove(); labelNodes.delete(id); if (editing === id) editing = 0; }
   const field = editing ? labelNodes.get(editing)?.querySelector('input') : null, typing = !!field && document.activeElement === field;
   reordering = true;
-  seq.forEach((n, i) => { if (tabsEl.children[i] !== n) tabsEl.insertBefore(n, tabsEl.children[i] || null); });
+  const liveNodes = [...tabsEl.children].filter(n => !n.classList.contains('leaving'));
+  seq.forEach((n, i) => { if (liveNodes[i] !== n) { tabsEl.insertBefore(n, liveNodes[i] || null); const j = liveNodes.indexOf(n); if (j >= 0) liveNodes.splice(j, 1); liveNodes.splice(i, 0, n); } });
   reordering = false;
+  if (entering.length) { const ms = motionDuration('--t-base'); for (const n of entering) { clearTimeout(n.enterTimer); if (ms) n.enterTimer = setTimeout(() => n.classList.remove('entering'), ms); else n.classList.remove('entering'); } }
+  if (before) {
+    const after = seq.filter(n => before.has(n) && !n.hidden).map(n => [n, n.offsetLeft, n.offsetTop]);
+    const duration = motionDuration('--t-base'), easing = getComputedStyle(document.documentElement).getPropertyValue('--ease-std').trim();
+    if (duration) for (const [n, x, y] of after) { const p = before.get(n); if (p.x !== x || p.y !== y) n.animate([{ transform: `translate(${p.x - x}px,${p.y - y}px)` }, { transform: 'none' }], { duration, easing }); }
+  }
   if (typing && document.activeElement !== field && field.isConnected) field.focus();
   tabsEl.style.setProperty('--pins', tabs.filter(t => t.pinned).length * PIN_STEP + 'px');   // the top row's pins stay in sight as it scrolls
   if (activeId !== shownActive) { shownActive = activeId; tabNodes.get(activeId)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
@@ -271,34 +324,34 @@ tabsEl.addEventListener('click', e => { if (noClick) { e.stopImmediatePropagatio
 // With a split on screen, a press on another tab activates it on click instead: a drag of it can then still reach a pane (27.5)
 const offSplit = id => !isRail && !!splitNow && splitNow.left?.id !== id && splitNow.right?.id !== id;
 tabsEl.addEventListener('mousedown', e => {
-  const n = e.target.closest('.tab');
+  const n = e.target.closest('.tab:not(.leaving)');
   if (n && e.button === 0 && !e.target.closest('.x, .aud') && +n.dataset.id !== activeId && !offSplit(+n.dataset.id)) call(dot.tabs.activate(+n.dataset.id));
 });
 tabsEl.addEventListener('click', e => {
   if (e.target.closest('input')) return;   // the rename field
-  const n = e.target.closest('.tab'), x = e.target.closest('.x'), a = e.target.closest('.aud'), l = e.target.closest('.glabel');
+  const n = e.target.closest('.tab:not(.leaving)'), x = e.target.closest('.x'), a = e.target.closest('.aud'), l = e.target.closest('.glabel');
   if (n && x) call(dot.tabs.close(+n.dataset.id));
   else if (n && a) muteTab(+n.dataset.id, a.getAttribute('aria-pressed') === 'true');   // never activates the tab
   else if (l) toggleGroup(+l.dataset.group);
   else if (n && +n.dataset.id !== activeId && offSplit(+n.dataset.id)) call(dot.tabs.activate(+n.dataset.id));
 });
-tabsEl.addEventListener('auxclick', e => { const n = e.button === 1 && e.target.closest('.tab'); if (n) call(dot.tabs.close(+n.dataset.id)); });
+tabsEl.addEventListener('auxclick', e => { const n = e.button === 1 && e.target.closest('.tab:not(.leaving)'); if (n) call(dot.tabs.close(+n.dataset.id)); });
 // The tab's and the group's native menus (27.7), shown by main at the mouse
 tabsEl.addEventListener('contextmenu', e => {
   if (e.target.closest('input')) return;
-  const l = e.target.closest('.glabel'), n = !l && e.target.closest('.tab'); if (!l && !n) return;
+  const l = e.target.closest('.glabel'), n = !l && e.target.closest('.tab:not(.leaving)'); if (!l && !n) return;
   e.preventDefault();
   if (drag) return;
   call(l ? dot.groups.menu(+l.dataset.group) : dot.tabs.menu(+n.dataset.id)).then(r => { if (!r.ok) echo(errText(r)); });
 });
 tabsEl.addEventListener('keydown', e => {
   if (e.target.closest('input')) return;
-  const n = e.target.closest('.tab, .glabel'); if (!n) return;
+  const n = e.target.closest('.tab:not(.leaving), .glabel'); if (!n) return;
   const label = n.classList.contains('glabel');
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (label) toggleGroup(+n.dataset.group); else call(dot.tabs.activate(+n.dataset.id)); }
   else if (!label && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); call(dot.tabs.close(+n.dataset.id)); }
   else if (/^Arrow(Left|Right|Up|Down)$/.test(e.key)) {
-    const items = [...tabsEl.querySelectorAll('.tab:not([hidden]), .glabel')], i = items.indexOf(n);
+    const items = [...tabsEl.querySelectorAll('.tab:not([hidden]):not(.leaving), .glabel')], i = items.indexOf(n);
     items[i + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1)]?.focus();
   }
 });
@@ -347,7 +400,7 @@ dot.on('tabs:edit-group', d => { if (Number.isInteger(d?.group) && showsStrip())
 // pointer along the strip (x in the top row, y in the rail, both in the rail's pinned grid); the others slide aside.
 // Geometry is layout geometry (offsetLeft/Top ignore transforms) in the strip's own scrolled coordinates.
 let press = null, drag = null, settle = null, noClick = false;
-const isTab = n => !!n && n.classList.contains('tab');
+const isTab = n => !!n && n.classList.contains('tab') && !n.classList.contains('leaving');
 const isOpenLabel = n => !!n && n.classList.contains('glabel') && !n.classList.contains('collapsed');
 const tabGroup = n => (isTab(n) && n.dataset.group ? +n.dataset.group : 0);
 const geo = n => ({ n, x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight });
@@ -394,7 +447,7 @@ function labelGap(o, i, pa) {
 }
 tabsEl.addEventListener('pointerdown', e => {
   if (e.button !== 0 || drag || e.target.closest('.x, .aud, input')) return;
-  const n = e.target.closest('.tab, .glabel');
+  const n = e.target.closest('.tab:not(.leaving), .glabel');
   if (n && !n.classList.contains('editing')) press = { n, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
 });
 addEventListener('pointermove', e => {
@@ -428,7 +481,7 @@ function moveDrag(e) {
   autoScroll(e);
   const D = new Set(nodes), grid = isRail && drag.pinned, zone = n => !n.classList.contains('glabel') && n.classList.contains('pinned');
   const p = contentPoint(e), dx = p.x - drag.from.x, dy = p.y - drag.from.y, pa = isRail ? p.y : p.x, delta = isRail ? dy : dx;
-  const els = [...tabsEl.children].filter(n => !n.hidden && zone(n) === drag.pinned).map(geo);
+  const els = [...tabsEl.children].filter(n => !n.hidden && !n.classList.contains('leaving') && zone(n) === drag.pinned).map(geo);
   const others = els.filter(g => !D.has(g.n)), dg = els.filter(g => D.has(g.n)), dIndex = els.indexOf(dg[0]);
   if (!dg.length) return cancelDrag();
   const unitLen = a0(dg.at(-1)) + len(dg.at(-1)) - a0(dg[0]), was = drag.gid ? null : groupNow();
@@ -538,7 +591,7 @@ function endDrag(send) {
   if (d.overlay) syncOverlay();
   if (!send) return unshift(true);
   for (const [n, t] of d.settleTo) n.style.transform = t;
-  settle = { at: performance.now() + 120, got: false, timer: 0 };
+  settle = { at: performance.now() + motionDuration('--t-base'), got: false, timer: 0 };
   call(send()).then(r => { if (settle && !settle.got) unshift(true); if (!r.ok) echo(errText(r)); });   // no redraw: nothing moved, slide back
 }
 // Clears every preview offset: sliding back (animate), or at once under a redraw in the new order.
@@ -546,7 +599,7 @@ function unshift(animate) {
   if (settle) { clearTimeout(settle.timer); settle = null; }
   if (!animate) tabsEl.classList.remove('sorting');
   for (const n of tabsEl.children) { n.style.transform = ''; n.classList.remove('drop', 'drag-in'); }
-  if (animate) setTimeout(() => { if (!drag && !settle) tabsEl.classList.remove('sorting'); }, 140);
+  if (animate) setTimeout(() => { if (!drag && !settle) tabsEl.classList.remove('sorting'); }, motionDuration('--t-base'));
 }
 
 // ---------- row 1: space and navigation; the page's address lives in the bar (row 2) ----------
@@ -721,8 +774,8 @@ function syncCombo() {
   if (id) cmd.setAttribute('aria-activedescendant', id); else cmd.removeAttribute('aria-activedescendant');
 }
 function renderSuggest() {
-  suggest.replaceChildren(...sugItems.map((s, i) => {
-    const li = el('li'); li.id = 'sug' + i; li.dataset.i = i; li.dataset.kind = s.kind;
+  if (sugItems.length) paintRows(suggest, sugItems.map((s, i) => {
+    const li = el('li'); li.id = 'sug' + i; li.dataset.i = i; li.dataset.kind = s.kind; li.dataset.motionKey = [s.kind, s.url, s.tabId, s.title].join('\n'); li.title = [s.title, s.url].filter(Boolean).join(' · ');
     li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(i === sugSel));
     const typed = typedRow(s), title = s.kind === 'url' && !s.complete ? bare(s.url) : s.title || bare(s.url);
     if (s.kind === 'recall') li.append(sugIcon(s.kind), ...window.dotAi.recallRow(s));
@@ -732,6 +785,7 @@ function renderSuggest() {
     return li;
   }));
   suggest.hidden = !sugItems.length;
+  if (suggest.hidden) clearAfterExit(suggest);
   syncCombo();
   syncOverlay();
 }
@@ -869,7 +923,7 @@ function closeTabSearch() {
   if (tabSearch.hidden) return;
   const had = tabSearch.contains(document.activeElement);
   tabSearch.hidden = true; tabSearchBtn.setAttribute('aria-expanded', 'false');
-  clearTimeout(tsTimer); tsSeq++; tsRows = null; tabResults.replaceChildren();
+  clearTimeout(tsTimer); tsSeq++; tsRows = null; clearAfterExit(tabResults, tabSearch);
   if (had) document.activeElement.blur();
   syncOverlay();
 }
@@ -1006,8 +1060,8 @@ function renderMenu() {
   matches = q.startsWith('/') && document.activeElement === cmd ? (isModeCmd(q) ? [MODE_HINT] : commands().filter(x => x.c.startsWith(q))) : [];
   const hidden = !matches.length && q.startsWith('/') && document.activeElement === cmd ? hiddenFor(q) : null;
   sel = Math.min(sel, Math.max(0, matches.length - 1));
-  menu.replaceChildren(...matches.map((x, i) => {
-    const li = el('li'); li.id = 'opt' + i; li.dataset.i = i;
+  if (matches.length || hidden) paintRows(menu, [...matches.map((x, i) => {
+    const li = el('li'); li.id = 'opt' + i; li.dataset.i = i; li.dataset.motionKey = [x.c, x.source, !!x.home].join('\n'); li.title = x.c + ' · ' + x.d;
     li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(i === sel));
     if (i && !!x.home !== !!matches[i - 1].home) li.classList.add('sep');
     if (x.hint) { li.classList.add('hint'); li.append(el('span', 'd', x.d)); return li; }   // Enter or a click opens where it points
@@ -1016,13 +1070,14 @@ function renderMenu() {
     else if (x.opt) c.append(el('span', 'arg', ' [' + x.opt + ']'));
     li.append(c, el('span', 'd', x.d));
     return li;
-  }), ...(hidden ? [Object.assign(el('li', 'note', hintOf(hidden)), { role: 'option', ariaDisabled: 'true' })] : []));
+  }), ...(hidden ? [Object.assign(el('li', 'note', hintOf(hidden)), { role: 'option', ariaDisabled: 'true' })] : [])]);
   menu.hidden = !matches.length && !hidden;
+  if (menu.hidden) clearAfterExit(menu);
   syncCombo();
   syncOverlay();
 }
 function closeMenu() {
-  matches = []; menu.hidden = true; menu.replaceChildren();
+  matches = []; menu.hidden = true; clearAfterExit(menu);
   syncCombo();
   syncOverlay();
 }
@@ -1357,8 +1412,14 @@ async function loadBookmarks(fromEvent = false) {
 // The bar shows an imported "Bookmarks bar" folder's own items and every bookmark made in Dot (no folder), newest first.
 const BAR_FOLDER = /^(bookmarks|favorites|favourites)[ _-]?(bar|toolbar)$/i;
 function renderBookmarks() {
+  const leaving = !bmBar && !bmEl.hidden;
   document.documentElement.classList.toggle('bmbar', bmBar);
   bmEl.hidden = !bmBar;
+  if (!bmBar) {
+    // Main already reduced the bar height; retain a full shell for the outgoing bookmark row.
+    if (leaving && motionDuration('--t-quick') && !overlayOn) { overlayOn = true; overlayPage = false; call(dot.ui.overlay(true, false)); }
+    if (leaving) { clearAfterExit(bmEl); syncOverlay(); } return;
+  }
   const bar = bms.filter(b => !b.folder || BAR_FOLDER.test(b.folder)).sort((a, b) => (b.at || 0) - (a.at || 0));
   bmEl.replaceChildren(...(!bmBar ? [] : bar.length ? bar.slice(0, 60).map(b => {
     const n = el('button', 'bm', b.title || b.url.replace(/^https?:\/\//, '')); n.type = 'button'; n.dataset.url = b.url; n.title = b.url;
@@ -1483,7 +1544,7 @@ function openList(kind, title, rows, empty, foot = '') {
 }
 function closeList() {
   if (list.hidden) return;
-  listKind = ''; listRows = []; list.hidden = true; listItems.replaceChildren();
+  listKind = ''; listRows = []; list.hidden = true; clearAfterExit(listItems, list);
   spaceBtn.setAttribute('aria-expanded', 'false'); spendBtn.setAttribute('aria-expanded', 'false');
   syncOverlay();
 }
@@ -1550,7 +1611,7 @@ const KIND_TAG = { cap: 'Spend cap', login: 'Save login', mcp: 'Outside agent', 
 function renderPrompt() {
   const p = prompts[0] || null;
   if (!p) {
-    shownPrompt = null; promptEl.hidden = true; term.classList.remove('prompting'); promptChoices.replaceChildren();
+    shownPrompt = null; promptEl.hidden = true; term.classList.remove('prompting'); clearAfterExit(promptChoices, promptEl);
     return;
   }
   if (p !== shownPrompt) {
@@ -1924,7 +1985,7 @@ async function loadStart() {
 }
 function closeStartPanel() {
   if (startPanel.hidden) return;
-  startPanel.hidden = true; startBody.replaceChildren(); syncOverlay();
+  startPanel.hidden = true; clearAfterExit(startBody, startPanel); syncOverlay();
 }
 $('#startClose').onclick = closeStartPanel;
 dot.on('startpage:update', d => {
@@ -2002,7 +2063,7 @@ function openProfileMenu() {
 function closeProfileMenu() {
   if (profileMenu.hidden) return;
   const had = profileMenu.contains(document.activeElement);
-  profileMenu.hidden = true; profileMenu.replaceChildren(); profileBtn.setAttribute('aria-expanded', 'false'); syncOverlay();
+  profileMenu.hidden = true; clearAfterExit(profileMenu); profileBtn.setAttribute('aria-expanded', 'false'); syncOverlay();
   if (had) profileBtn.focus();
 }
 profileBtn.onclick = () => (profileMenu.hidden ? openProfileMenu() : closeProfileMenu());
@@ -2367,12 +2428,12 @@ $('#commandPopover').addEventListener('keydown', e => {
 
 // Both tab layouts share the shell. Main owns the delay and the cached pixels.
 for (const event of ['pointerover', 'focusin']) document.addEventListener(event, e => {
-  const tab = e.target.closest('.tab[data-id]');
+  const tab = e.target.closest('.tab:not(.leaving)[data-id]');
   if (!tab || tab.contains(e.relatedTarget)) return;
   dot.navigation.hover(Number(tab.dataset.id), tab.getBoundingClientRect());
 });
 for (const event of ['pointerout', 'focusout']) document.addEventListener(event, e => {
-  const tab = e.target.closest('.tab[data-id]');
+  const tab = e.target.closest('.tab:not(.leaving)[data-id]');
   if (tab && !tab.contains(e.relatedTarget)) dot.navigation.hideHover();
 });
 document.addEventListener('pointerdown', () => dot.navigation.hideHover());
