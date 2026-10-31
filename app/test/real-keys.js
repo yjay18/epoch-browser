@@ -1,5 +1,5 @@
 // Real-key test harness — BUILT IN PASS 4, NOT RUN IN THIS WORKFLOW. The main session runs it later, by hand.
-// It reads ~/.config/dot/test-keys.env (ANTHROPIC_API_KEY, OPENCODE_API_KEY, COMMANDCODE_API_KEY) WITHOUT ever printing
+// It reads ~/.config/dot/test-keys.env (ANTHROPIC_API_KEY, OPENCODE_API_KEY, COMMANDCODE_API_KEY, OPENAI_API_KEY) WITHOUT ever printing
 // a value, takes a hard --budget <USD> and --models <list>, runs /ask, /chat and a long /do task in a throwaway test-mode
 // profile against a local fixture shop, and prints a results table (success, steps, time, tokens, cost).
 // OWNER: AI builder (pass 4). Contract: ARCHITECTURE.md 16.2.
@@ -29,7 +29,7 @@ const http = require('node:http');
 
 const ENV_FILE = path.join(os.homedir(), '.config', 'dot', 'test-keys.env');
 const APP = path.resolve(__dirname, '..');
-const NAMES = { anthropic: 'ANTHROPIC_API_KEY', opencode: 'OPENCODE_API_KEY', commandcode: 'COMMANDCODE_API_KEY' };
+const NAMES = { anthropic: 'ANTHROPIC_API_KEY', opencode: 'OPENCODE_API_KEY', commandcode: 'COMMANDCODE_API_KEY', openai: 'OPENAI_API_KEY' };
 const TASK_MS = 180000;
 // Tasks that need the whole app (tabs, chat dock, dashboards…): test/real-keys-app.js. Selecting one, or --app, runs
 // every selected task there instead of in the module-only run below.
@@ -418,7 +418,7 @@ if (asScript && process.argv.includes('--selftest')) {
   fs.writeFileSync(tmp, 'ANTHROPIC_API_KEY="sk-ant-xxx"\nOPENCODE_API_KEY=oc\n# comment\n');
   try {
     const k = loadKeys(tmp);
-    assert.deepEqual(k.present, { ANTHROPIC_API_KEY: true, OPENCODE_API_KEY: true, COMMANDCODE_API_KEY: false });
+    assert.deepEqual(k.present, { ANTHROPIC_API_KEY: true, OPENCODE_API_KEY: true, COMMANDCODE_API_KEY: false, OPENAI_API_KEY: false });
     assert.equal(k._get('ANTHROPIC_API_KEY'), 'sk-ant-xxx'); // internal only; never printed
   } finally { fs.rmSync(tmp, { force: true }); }
   assert.match(brain({ system: '', userText: 'say PONG', results: [], hasTools: false }).text, /PONG/);

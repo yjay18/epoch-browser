@@ -16,7 +16,7 @@ const { sane } = require('./pricing-lookup');
 // Checked against the providers' docs on 2026-10-24 unless marked unverified.
 // Pinned on top when the live list has them (before any fetch, they are the list). Anthropic: never Opus.
 const RECOMMENDED = Object.freeze({
-  anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-5'], openai: ['gpt-5-mini', 'gpt-5'], deepseek: ['deepseek-chat'],
+  anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-5'], openai: ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-5-mini'], deepseek: ['deepseek-chat'],
   commandcode: ['claude-haiku-5-5', 'deepseek/deepseek-v4-flash'], gemini: ['gemini-2.5-flash'], groq: ['llama-3.3-70b-versatile'],
   cerebras: ['llama-3.3-70b'], mistral: ['mistral-small-latest'], ollama: ['llama3.2']
 });
@@ -25,7 +25,7 @@ const PRESETS = Object.freeze([
   // --- paid ---
   { id: 'anthropic', label: 'Anthropic', kind: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', modelsUrl: '/models', free: false, needsKey: true,
     docsUrl: 'https://docs.anthropic.com', pricingUrl: 'https://www.anthropic.com/pricing' },
-  { id: 'openai', label: 'OpenAI', kind: 'openai-compatible', baseUrl: 'https://api.openai.com/v1', free: false, needsKey: true,
+  { id: 'openai', label: 'OpenAI (ChatGPT)', kind: 'openai-compatible', baseUrl: 'https://api.openai.com/v1', free: false, needsKey: true,
     pricingUrl: 'https://openai.com/api/pricing' },
   { id: 'openrouter', label: 'OpenRouter', kind: 'openai-compatible', baseUrl: 'https://openrouter.ai/api/v1', free: false, needsKey: true,
     pricingUrl: 'https://openrouter.ai/models' }, // /models carries per-token prices and ":free" ids
@@ -77,6 +77,9 @@ const EST = [
 ];
 const EST_DEFAULT = [3, 15];
 const MODEL_RE = /^[\w.:/@-]{1,200}$/;
+// OpenAI's /models also lists image, voice, embedding and Responses-only models that /chat/completions refuses.
+// shortcut: name patterns, not capability flags (OpenAI's list has none); add a pattern when a new non-chat family appears.
+const OPENAI_NOT_CHAT = /embedding|whisper|tts|transcribe|dall-e|image|moderation|sora|realtime|audio|search|davinci|babbage|computer-use|codex|deep-research|-pro(?:-|$)/;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 const CACHE_FILE = 'models.json'; // { [presetId]: { models:[Row], at, source, baseUrl? } }
 const FETCH_MS = 20000;
@@ -269,7 +272,7 @@ async function fetchModels({ id, key, baseUrl, signal, probing = false, profile 
   const list = Array.isArray(b) ? b : Array.isArray(b && b.data) ? b.data : Array.isArray(b && b.models) ? b.models : null;
   if (!list) return { ok: false, error: 'api', message: `${p.label} sent no model list` };
   const seen = new Set();
-  const rows = list.slice(0, 5000).map(parseModel).filter(m => m && !seen.has(m.id) && seen.add(m.id));
+  const rows = list.slice(0, 5000).map(parseModel).filter(m => m && !(id === 'openai' && OPENAI_NOT_CHAT.test(m.id)) && !seen.has(m.id) && seen.add(m.id));
   const at = Date.now();
   const s = store();
   s[id] = { models: merge(rows, s[id]), at, source: e.models, ...(p.probe ? { baseUrl: e.base } : {}) };
@@ -856,6 +859,14 @@ if (require.main === module) {
       assert.equal(priceOf('deepseek', 'deepseek-reasoner').priceSource, 'est', 'not on the page: stays est.');
       assert.ok(require('./usage').totals({ by: 'feature', id: 'price-lookup' }).calls >= 1, "the lookup's own cost is counted");
       _setBase('deepseek', null);
+      // OpenAI: only models /chat/completions accepts reach the picker
+      _setBase('openai', { baseUrl: 'http://127.0.0.1:9/v1' });
+      vault['openai-compatible@http://127.0.0.1:9'] = 'sk-test-key-0123456789';
+      answer = () => ({ status: 200, body: { data: ['gpt-6.1-sol', 'gpt-6-luna', 'text-embedding-3-large', 'whisper-1', 'tts-1', 'dall-e-3',
+        'gpt-image-1', 'omni-moderation-latest', 'gpt-realtime', 'gpt-4o-mini-transcribe', 'gpt-5-codex', 'o3-pro', 'gpt-5-pro-2025-10-06',
+        'sora-2', 'davinci-002'].map(id => ({ id })) } });
+      assert.deepEqual((await fetchModels({ id: 'openai' })).models.map(m => m.id).sort(), ['gpt-6-luna', 'gpt-6.1-sol']);
+      _setBase('openai', null);
       // a "free" flag never zeroes a model with a real price: it is metered, in Free mode too, and not offered as free
       answer = () => ({ status: 200, body: { data: [{ id: 'premium-model', free: true, pricing: { prompt: '0.00001', completion: '0.00003' } },
         { id: 'cheap-free', pricing: { prompt: '0.000001', completion: '0.000002' } }, { id: 'meta/llama-4:free', pricing: { prompt: '0', completion: '0' } }] } });
