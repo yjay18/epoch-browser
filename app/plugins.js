@@ -99,11 +99,12 @@ function loadUnpacked(folder) {
   for (const st of instances.values()) emit(st.P, 'library');
   return { ok: true, id };
 }
-function defaults() { return { v: 1, starters: 2, liveEditing: true, theme: 'dot-dark', background: 'hk-street', skins: {}, layout: { position: 'top', autoHide: false, verticalTabs: false, compact: false }, auto: { mode: 'off', day: 'dot-light', night: 'dot-dark', schedule: [] }, transitions: { default: 'hk-street', random: [], pairs: {} }, lookVersions: [], plugins: {} }; }
+function defaults() { return { v: 1, starters: 2, liveEditing: true, theme: 'dot-dark', background: 'hk-street', skins: {}, layout: { position: 'top', autoHide: false, verticalTabs: false, compact: false }, auto: { mode: 'off', day: 'dot-light', night: 'dot-dark', schedule: [] }, transitions: { default: 'hk-street', random: [], pairs: {} }, lookVersions: [], plugins: {}, accentImages: {} }; }
 function options(value) {
   const d = defaults(), out = {};
   for (const [k, v] of Object.entries(value)) {
-    if (k === 'liveEditing') { if (typeof v !== 'boolean') F.error('live editing must be on or off'); }
+    if (k === 'accentImages') { if (!F.plain(v) || Object.keys(v).length > 100 || Object.entries(v).some(([theme, id]) => !themeId(theme) || !/^[a-f0-9]{32}$/.test(id))) F.error('invalid accent images'); }
+    else if (k === 'liveEditing') { if (typeof v !== 'boolean') F.error('live editing must be on or off'); }
     else if (['theme', 'background'].includes(k)) { if (v !== '' && (typeof v !== 'string' || !F.ID.test(v) || !entries.get(v)?.snapshot?.manifest.provides.includes(k === 'theme' ? 'theme' : 'background'))) F.error('unknown ' + k); }
     else if (k === 'layout') {
       if (!F.plain(v) || Object.keys(v).some(x => !Object.hasOwn(d.layout, x)) || !['top', 'bottom'].includes(v.position) || ['autoHide', 'verticalTabs', 'compact'].some(x => typeof v[x] !== 'boolean')) F.error('invalid layout options');
@@ -123,7 +124,7 @@ const transitionId = id => id === '' || typeof id === 'string' && !!entries.get(
 function create(c) {
   const P = c.profile, file = path.join(c.userData, 'plugins.json'), saved = readJson(file, 512 * 1024), data = defaults();
   if (saved && saved.v === 1) {
-    for (const k of ['liveEditing', 'theme', 'background', 'skins', 'layout', 'auto', 'transitions']) try { Object.assign(data, options({ [k]: saved[k] })); } catch {}
+    for (const k of ['liveEditing', 'theme', 'background', 'skins', 'layout', 'auto', 'transitions', 'accentImages']) try { Object.assign(data, options({ [k]: saved[k] })); } catch {}
     if (F.plain(saved.plugins)) for (const [id, v] of Object.entries(saved.plugins)) if (F.ID.test(id) && F.plain(v)) data.plugins[id] = { enabled: v.enabled === true, showInBar: v.showInBar === true, interactive: v.interactive !== false, sound: v.sound === true, settings: F.plain(v.settings) ? v.settings : {} };
     // Once per profile: the start page and transition still on the first starters' defaults move to the street (24.6).
     if (saved.starters !== 2 && entries.get('hk-street')?.snapshot) { if (data.background === 'road') data.background = 'hk-street'; if (data.transitions.default === 'fade') data.transitions.default = 'hk-street'; }
@@ -208,8 +209,8 @@ function create(c) {
     emit(P, 'settings');
     return { ok: true };
   }
-  function coreOptions() { return Object.fromEntries(['liveEditing','theme','background','skins','layout','auto','transitions'].map(k => [k,copy(data[k])])); }
-  function configure(patch) { const valid = options(patch); for(const kind of ['theme','background'])if(valid[kind]&&!current(valid[kind]).manifest.provides.includes(kind))F.error('apply the pending plugin version before selecting this slot'); data.lookVersions.push({id:crypto.randomUUID(),at:Date.now(),options:coreOptions()}); data.lookVersions=data.lookVersions.slice(-N); Object.assign(data, valid); for (const id of [valid.theme, valid.background].filter(Boolean)) state(id).enabled = true; save(); emit(P); return { ok: true }; }
+  function coreOptions() { return Object.fromEntries(['liveEditing','theme','background','skins','layout','auto','transitions','accentImages'].map(k => [k,copy(data[k])])); }
+  function configure(patch) { const valid = options(patch); if(valid.accentImages)for(const id of Object.values(valid.accentImages))require('./art').library(P).read(id); for(const kind of ['theme','background'])if(valid[kind]&&!current(valid[kind]).manifest.provides.includes(kind))F.error('apply the pending plugin version before selecting this slot'); data.lookVersions.push({id:crypto.randomUUID(),at:Date.now(),options:coreOptions()}); data.lookVersions=data.lookVersions.slice(-N); Object.assign(data, valid); for (const id of [valid.theme, valid.background].filter(Boolean)) state(id).enabled = true; save(); emit(P); return { ok: true }; }
   function restoreLook(id) { const row=id ? data.lookVersions.find(r=>r.id===id) : data.lookVersions.at(-1); if(!row)F.error('no earlier look'); return configure(row.options); }
   function patch(id, patch, label = 'look edit') {
     if(require('./skills').builtin(id))F.error('built-in skills are read-only');

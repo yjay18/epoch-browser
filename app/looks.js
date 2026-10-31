@@ -5,6 +5,7 @@ const states = new WeakMap(); let ctx;
 const ROOTS = { bar: '.bar', tabs: '#tabs', search: '.term, #suggest', chat: '[data-dot-surface="chat"]', ghosts: '[data-dot-surface="ghosts"]', settings: '[data-dot-surface="settings"]', cards: '.agent, .pcard, #profileMenu, #startPanel, #menu, #suggest, .ghost, .card, dialog' };
 function cssFor(look, surface) {
   const declarations = Object.entries(look.tokens).filter(([k]) => !['bar-height', 'color-scheme'].includes(k)).map(([k, v]) => `--${k}:${v}!important`).join(';');
+  const accentImage = look.accentImage;
   let out = `:root{${declarations};color-scheme:${look.tokens['color-scheme'] || 'dark'}!important}\n`;
   // The radius token shapes surfaces; switches, radio dots and icon buttons retain their functional silhouettes.
   out += `.field:not(.switch),.btn,.tab,.term,.card,.agent,#input{border-radius:var(--radius,8px)!important}\n`;
@@ -19,11 +20,14 @@ function cssFor(look, surface) {
       out += selectors.join(',') + '{' + r.declarations.split(';').map(d => d + '!important').join(';') + '}\n';
     }
   }
+  if (typeof accentImage === 'string' && /^data:image\/png;base64,[a-zA-Z0-9+/]+={0,2}$/.test(accentImage)) out += `[data-dot-surface] :is(.eyebrow,.dash-header h1,#h-looks){background-image:linear-gradient(90deg,transparent,transparent),url("${accentImage}");background-size:cover;background-clip:text;-webkit-text-fill-color:transparent}`;
   return out;
 }
 async function apply(wc, P, surface) {
   if (!wc || wc.isDestroyed()) return;
-  const e = require('electron'), look = plugins.look(P, new Date(), e.nativeTheme.shouldUseDarkColors), css = cssFor(look, surface);
+  const e = require('electron'), look = plugins.look(P, new Date(), e.nativeTheme.shouldUseDarkColors);
+  look.accentImage = require('./art').accent(P, look.theme);
+  const css = cssFor(look, surface);
   let state = states.get(wc); if (!state) { state = { seq: 0 }; states.set(wc, state); }
   const seq = ++state.seq;
   try {
@@ -42,7 +46,7 @@ function refresh(P) {
   apply(W.shellView.webContents, P, 'shell');
   if (W.tabRail) apply(W.tabRail.webContents, P, 'shell');
   for (const v of [W.sidebarView, W.panelBar, W.panelDivider]) if (v) apply(v.webContents, P, 'shell');
-  for (const surface of ['settings', 'chat', 'ghosts', 'import', 'dashboard', 'lab', 'focus']) for (const wc of W.tabs.internalContents(surface)) apply(wc, P, surface);
+  for (const surface of ['settings', 'chat', 'ghosts', 'import', 'dashboard', 'lab', 'focus', 'art', 'image-edit']) for (const wc of W.tabs.internalContents(surface)) apply(wc, P, surface);
   ctx?.forProfile(P).applyLookLayout?.();
   require('./dashboards').syncBackground(P);
 }

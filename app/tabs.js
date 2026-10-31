@@ -27,7 +27,9 @@ const INTERNAL = {
   chat: { label: 'dot://chat', url: pathToFileURL(P.CHAT_FILE).href, file: P.CHAT_FILE, preload: P.PRELOAD_CHAT, title: 'Chat' },
   import: { label: 'dot://import', url: pathToFileURL(P.IMPORT_FILE).href, file: P.IMPORT_FILE, title: 'Import' },
   ghosts: { label: 'dot://ghosts', url: pathToFileURL(P.GHOSTS_FILE).href, file: P.GHOSTS_FILE, preload: P.PRELOAD_GHOST, title: 'Ghost tabs' },
-  focus: {label:'dot://focus',url:require('./focus').PAGE,file:path.join(P.PAGES_DIR,'focus.html'),title:'Focus session'}
+  focus: {label:'dot://focus',url:require('./focus').PAGE,file:path.join(P.PAGES_DIR,'focus.html'),title:'Focus session'},
+  art: { label: 'dot://art', url: pathToFileURL(path.join(P.PAGES_DIR, 'art.html')).href, file: path.join(P.PAGES_DIR, 'art.html'), preload: path.join(P.PAGES_DIR, 'preload-image.js'), title: 'Dot art' },
+  'image-edit': { label: 'dot://image-edit', url: pathToFileURL(path.join(P.PAGES_DIR, 'image-edit.html')).href, file: path.join(P.PAGES_DIR, 'image-edit.html'), preload: path.join(P.PAGES_DIR, 'preload-image.js'), title: 'Image editor' }
 };
 const CHAT_URL = INTERNAL.chat.url, CHAT_LABEL = INTERNAL.chat.label;
 const IMPORT_URL = INTERNAL.import.url, IMPORT_LABEL = INTERNAL.import.label;
@@ -278,11 +280,12 @@ function createManager(o) {
       canGoBack: wc.navigationHistory.canGoBack() || !!t.boundaryBack?.length,
       canGoForward: wc.navigationHistory.canGoForward() || !!t.boundaryForward?.length,
       isHome: home,
+      ...(home ? { pageGlyph: require('./data/page-glyphs.json').home } : {}),
       ...(t.favicon && !home && !t.internal && !err ? { favicon: t.favicon } : {}),
       space: t.space,
       blocked: t.blocked,
       zoom: Math.round(wc.getZoomFactor() * 100),
-      ...(t.internal ? { internal: t.internal } : {}),
+      ...(t.internal ? { internal: t.internal, pageGlyph: require('./data/page-glyphs.json')[t.internal] } : {}),
       ...(err ? { error: err.kind } : {}),
       ...(t.meta || {}), // pass D1: video, pip (setMeta)
       ...(opts.blockingOf && !warning && !t.internal && !err && /^https?:/i.test(url) ? { blocking: blockingOf(url) } : {}),

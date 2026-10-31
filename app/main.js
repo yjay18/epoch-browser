@@ -380,6 +380,7 @@ function closeWindow(W) {
   sidebar.dispose(W);
   if (!P.incognito && windowsOf(P).length === 1) require('./recovery').clean(P);
   ghost.panelClosed(W.tabs);
+  require('./image-actions').close(W);
   require('./page-selection').closeWindow(W);
   allW.delete(W);
   const rest = windowsOf(P).filter(x => x.tabs);
@@ -1065,7 +1066,10 @@ function buildMenu(target = focusedW()) {
         { label: 'Reading list', enabled: !fsW?.profile.incognito, click: on(W => W.tabs.openInternal('reading-list')) },
         { label: 'Task manager', click: on(W => W.tabs.openInternal('tasks')) },
         { label: 'Keyboard shortcuts', ...binding('/shortcuts'), click: on(W => focusShell(W, 'shortcuts')) },
-        { label: 'Settings', click: on(W => W.tabs.openSettings()) } // no accelerator: pass 3 adds only the listed shortcuts
+        { label: 'Settings', click: on(W => W.tabs.openSettings()) },
+        { label: 'Screenshot and ask', ...binding('/screenshot ask'), click: on(W => { require('./image-actions').screenshot(W).catch(() => {}); }) },
+        { label: 'Make art', enabled: !fsW?.profile.incognito, click: on(W => require('./art').open(W)) },
+        { label: 'Describe images on this page', enabled: !fsW?.profile.incognito, click: on(W => { require('./image-actions').describe(W).catch(() => {}); }) } // no accelerator: pass 3 adds only the listed shortcuts
       ]
     }
   ]));
@@ -1248,6 +1252,7 @@ app.whenReady().then(async () => {
     incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), require('./site-apps'), require('./phone'), require('./media-player'), sidebar, limiter, reading, require('./reading-list'), require('./task-manager'), require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach'), require('./privacy-guard'), require('./secure-dns'), require('./password-health'), require('./recall'), require('./write-ai'), require('./accounts')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   require('./dictation').register(ctx);
   require('./media-ipc').register(ctx);
+  require('./art').register(ctx); require('./image-actions').register(ctx);
   require('./source-local').register(ctx);require('./focus').register(ctx);require('./site-time').register(ctx);
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();

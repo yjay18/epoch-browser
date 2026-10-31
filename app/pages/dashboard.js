@@ -2,6 +2,8 @@
 const sentence=window.DotCopy?.sentence||(text=>text);
 const api=window.dotDashboard,K=window.DotWidgets,$=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
+$('makeArt').onclick = () => call(api.makeArt());
+document.addEventListener('contextmenu', e => { if (e.target.closest('.widget-card')) return; e.preventDefault(); $('spaceOptions').hidden = false; });
 let state,board,loading=false,reload=false,layoutEditor;
 const widgetValues=new Map();
 const message=t=>$('status').textContent=sentence(t||'');

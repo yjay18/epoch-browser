@@ -8050,3 +8050,108 @@ status, web sender refusals and fake audio without microphone/sound. `passWave5B
 for `w5-base-settings-dark` and `w5-base-settings-light`: **227 baseline PNGs** (225 + 2). Node checks are runnable
 here. Electron e2e/shot rendering, actual macOS permission prompts, WebM/VAD quality and local/natural voice playback
 require integrator verification; no live-provider, microphone, sound, GUI or macOS test is claimed by this builder.
+
+## 80. Wave 5: screenshots, image actions, Dot art and image edits
+
+**I1 Screenshot and ask.** `/screenshot ask`, the Page menu and application-wide **⌘⌥⇧S**
+(`CmdOrCtrl+Alt+Shift+S`, checked against the command table) reuse `page-selection.begin({purpose:'image'})`.
+There is one picker: §50's separate trusted view, sensitive-field masks and private Allow once card remain the
+capture boundary. The committed crop additionally retains bounded PNG bytes and its region/source tab in memory.
+`image-actions.js` binds its shell card to that exact window, tab and document; Ask streams through `media-ai.see`
+with feature `image`. A main-only `onText` callback in that API holds a key-length suffix and refuses a key-bearing
+stream before exposing it. Copy text uses `image-source.OCR_PROMPT` exactly, preserves line breaks and writes the
+clipboard with “Copied”. Copy image and Save image… use the retained pixels; save is an explicit PNG dialog.
+Continue in chat adopts the existing selection attachment. Its image answer is added to the attachment's fenced
+untrusted text, so chat's existing view/tab/dashboard taint and confirmation gates apply before tools. No new agent
+or MCP authority exists. Reload (including the same address), crash, navigation, tab change, Escape, hiding,
+unloading, window close and the 30-minute per-use limit abort outstanding work and release card state.
+
+**I2 Image menus.** The existing `nav-extras` builder appends a Dot submenu for image context menus: Explain image,
+Copy text from image, Translate text in image, Describe for me, Find image source and Edit image…. Ordinary Dot
+internal pages cannot supply image sources. `image-source.js` reads http(s) images in main through
+`http.fetchInSession(tab.session,…)` and `globalThis.fetch`; this is §55's explicit owner-picked-image exception to
+the dedicated HTTP session's cookie omission. It uses only the chosen tab's session, includes its cookies, refuses
+redirects, streams with a **20 MiB** limit and sniffs PNG/JPEG/WebP bytes. MIME disagreement, unsupported image types
+and changed/unsafe pages fail closed. Base64 raster data images are decoded locally within the same bound; blob URLs
+must belong to the page's origin and use its session. No renderer canvas is used to read web image pixels. Lens
+accepts only a credential-free http(s) image URL and opens a new tab; private use separately confirms sending that
+URL to Google. Private image questions require both AI opt-in and §50's explicit per-use Allow once.
+
+**I3 Dot art.** `art.js`, `pages/art.*`, `pages/preload-image.js` and `image-tools.js` implement `/art` / Make art,
+Settings › Looks, the dashboard menu/background menu and the image settings slot. A prompt is at most 4,000 chars;
+sizes and estimates come from `media-ai.SIZES/PRICES`. Two separately gated/metered `generateImage` calls save two
+variations. A successful first variation is retained if the second reaches a cap. Original/Dot style and S/M/L
+density use deterministic local canvas circles, black ground, luminance radius and the current look's palette.
+No model call is used for conversion. Derived Dot style is saved explicitly or before applying it.
+
+The per-profile `art/` library contains 0600 `<32 hex>.png` files and a validated `index.json`, in a 0700 directory.
+All indexed ids, sizes and titles are checked; symlinks, malformed indexes, foreign ids and non-PNG files fail closed.
+A **200 MiB** library budget counts actual files plus the next index; a failed addition does not replace the index.
+Art never becomes a shared plugin. Dashboard backgrounds use checked `art:<id>` references through the existing
+versioned dashboard writer; `syncBackground` creates a bridge-free static view. Looks retain validated per-theme
+`accentImages` in their existing per-profile `plugins.json` options and look undo versions. `looks.js` resolves only
+this profile's checked PNG and applies it as a decorative heading accent. The start street is not a target.
+`data/page-glyphs.json` hand-authors 7×7 dot masks covering every internal tab and the named internal surfaces.
+Tab state carries those masks; shell/rail favicons use `panel-presets.addMasks/symbol` circles instead of the generic
+dot. Web titles and favicons are unchanged, so similarly named account tabs retain their full distinct titles.
+Private profiles cannot generate, save, browse or apply art.
+
+**I4 Page descriptions.** `/describe images` / Describe images on this page uses `image-describe.js` in isolated
+world 1031. At most 20 fully visible images qualify: rendered/intrinsic dimensions ≥48 px, loaded, meaningful,
+not decorative/presentation/aria-hidden/empty-alt, and outside/away from sensitive controls (including their labels,
+payment forms and §50's closed-shadow/frame masks). Main crops one masked `page-capture` snapshot, re-attests image
+geometry and runs up to three `media-ai.see` calls in parallel, each with feature `image`. Over five images requires
+an explicit estimate card first; `media-ai.estimateSee` uses the selected vision provider's existing token prices.
+A cap or cancellation aborts the rest. Numbered labels live in a closed-shadow overlay and a shell side list;
+page semantics stay unchanged by default. `settings.media.describeMissingAlt` is off by default and registered only
+in `#media-image` through `DotMediaSettings.register`. With it enabled, this explicit command targets missing alt text
+and sets `aria-label` from the isolated world only; closing restores previous labels unless the page changed them.
+Private pages are always refused and no descriptions are persisted.
+
+**I5 Quick edits.** `pages/image-edit.*` opens from the Dot image submenu or the existing image download prompt's
+Edit image… choice. Downloads retain their safety checks and staging lifecycle; Edit reads only that bounded staged
+image and removes the staging file. Crop has free/1:1/4:3/16:9 presets and pointer selection; rotate, both flips and
+locked-ratio resize use local canvas. `image-tools.History` keeps at most 12 PNG states / 100 MiB in memory with
+undo/redo (⌘Z / ⌘⇧Z locally). Raster canvases are bounded to 8192 per axis / 16M pixels. AI Remove background,
+Upscale ×2 (AI) and Edit with a prompt call only `media-ai.editImage`, show the single-table est. cost, and show the
+actual output dimensions. Upscale copy explicitly states the model's output-size limit. Save as… uses a PNG dialog,
+Copy writes an image, and Save to art library uses I3's validation/cap. Private windows expose local tools and
+explicit Copy/Save as… only. Page hiding, Escape, navigation or destruction aborts pending AI; stale replies cannot
+replace a newer image. All new surfaces use shared motion tokens and dot masks, including reduced-motion behavior.
+
+**Owner IPC (appended).** All use main's existing unlocked-profile, exact-window and main-frame sender checks;
+ordinary pages, extensions and subframes gain no bridge. `pages/preload-image.js` is bound to the exact art/editor
+files; settings/dashboard/shell receive only their named opener/card actions. Fixed local errors never expose file
+paths, upstream bodies or keys. The incognito policy explicitly classifies every channel.
+
+| Channel | Owner surface / payload |
+|---|---|
+| `image:open-art` | Shell, Settings, dashboard; no payload |
+| `image:config` | Art/editor; capabilities, estimates, palette, masks and dashboard ids only |
+| `image:library`, `image:read-art` | Art; metadata / checked library id |
+| `image:generate` | Art; prompt ≤4,000 chars and supported size |
+| `image:save-library` | Art/editor; PNG ≤20 MiB, bounded title |
+| `image:use-art` | Art; checked id, dashboard/accent target, dashboard id |
+| `image:editor-source` | Editor; consumes this window's in-memory image input |
+| `image:edit` | Editor; bounded PNG, checked tool/prompt and supported size |
+| `image:output` | Editor; bounded PNG, Copy/Save as… |
+| `image:stop` | Art/editor; abort this renderer's requests |
+| `image:screenshot` | Shell; start §50's masked picker |
+| `image:describe-page` | Shell; explicit current-page descriptions |
+| `image:card-action` | Shell; opaque card token, checked action, question ≤4,000 chars |
+
+**Checks and shots.** `test/wave5-image.js` is appended to `npm run check`: deterministic dot raster/hash and browser
+parity, all internal-page glyph masks, Lens schemes, MIME/stream/header bounds, tab-session routing, strict OCR and
+line breaks, actual isolated-world filtering, library cap/index/symlinks, private refusals, edit history, reload/crash
+cleanup and local fake media calls with image usage/caps. It reads/writes only temp folders and never starts Electron.
+`test/e2eWave5Image.js`, registered after the foundation tests, covers the picker/card, streamed fake answer, fake OCR
+clipboard, masked sent pixels, Dot image menu/Explain, two art variations and local Dot style, applying a dashboard
+background, Settings glyph favicon, numbered descriptions/VoiceOver restoration, crop/rotate/undo availability,
+fake Remove background, rejected web senders and image usage features. It uses synthetic keys/images, loopback-only
+servers, hidden test windows and an in-memory clipboard, restoring test state afterwards.
+`shot.js`'s `passWave5Image` delegates to `test/shotWave5Image.js` and adds seven scenes:
+`w5-image-01-screenshot-card`, `w5-image-02-context-card`, `w5-image-03-art-dark`, `w5-image-03-art-light`
+(each art scene shows Original and Dot style together), `w5-image-04-page-glyphs`, `w5-image-05-describe-labels`,
+`w5-image-06-editor`. The checked-out foundation was already **227 PNGs**, so the image lane raises the manifest,
+header and e2e expectation by seven to **234**. Electron, save dialogs, macOS clipboard/VoiceOver and rendering remain
+integrator checks; this lane runs Node only.

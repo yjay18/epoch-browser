@@ -259,6 +259,9 @@ const DotCommands = Object.freeze([
     c: '/settings',
     d: 'Open settings'
   },
-  {c:'/capture',d:'Capture to inbox',secret:true}
+  {c:'/capture',d:'Capture to inbox',secret:true},
+  { c: '/screenshot ask', d: 'Screenshot and ask', secret: true, shortcut: 'CmdOrCtrl+Alt+Shift+S', group: 'Page' },
+  { c: '/art', d: 'Make art', secret: true },
+  { c: '/describe images', d: 'Describe images on this page', secret: true }
 ]);
 if (typeof module !== 'undefined') module.exports = DotCommands;
