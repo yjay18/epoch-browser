@@ -12,7 +12,8 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, inv
     await until(() => S('!!window.dotImages'));
     await S("window.__imageStreams=0;dot.on('image:card',d=>{if(d.streaming)window.__imageStreams++});true");
     pick = actions.screenshot(owner); await until(() => selection.pending.has(owner));
-    const picker = selection.pending.get(owner); await until(() => !picker.view.webContents.isLoading());
+    const picker = selection.pending.get(owner); if (!picker) throw new Error('picker ended early: ' + JSON.stringify(await pick));
+    await until(() => !picker.view.webContents.isLoading());
     await picker.view.webContents.executeJavaScript('dotSelection.pick({x:60,y:130,rect:{x:20,y:70,width:640,height:350},commit:true})').catch(e => { if (!/disposed|destroyed/i.test(e.message)) throw e; });
     await pick; pick = null;
     check('Wave 5 Image screenshot result card', !!await until(() => S("!document.getElementById('imagePopover').hidden && document.getElementById('imagePreview').complete")));

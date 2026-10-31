@@ -3,7 +3,7 @@
 module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke }) => {
   const media = require('../media-ai'), providers = require('../providers'), settings = require('../settings-store').of(P0), agent = require('../agent');
   const owner = mainExports.windowOf(P0), shell = owner.shellView.webContents, S = js => shell.executeJavaScript(js, true);
-  const saved = { media: settings.get('media'), ai: settings.get('ai') }, oldActive = tabs.activeId(), oldBase = providers.effectiveBase('openai');
+  const saved = { media: settings.get('media'), ai: settings.get('ai') }, oldActive = tabs.activeId();
   const fake = await require('./media-fake').create(), site = await require('./voice-fixture').create();
   const made = []; let agentCalls = 0, chat;
   async function click(wc, selector) {
@@ -12,7 +12,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
   }
   try {
     media._setDeps({ keys: { get: () => 'synthetic-voice-key' } }); media._setBase(fake.base);
-    providers._setBase('openai', fake.base);
+    providers._setBase('openai', { baseUrl: fake.base });
     require('../chat-store')._setDeps({ keys: { get: () => 'synthetic-voice-key', readyFor: async () => {} } });
     settings.set('ai', { ...saved.ai, provider: 'openai', mode: 'paid', model: 'gpt-4o-mini', baseUrl: '' });
     settings.set('media', { ...saved.media, voiceEngine: 'standard' });
@@ -21,13 +21,13 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     fake.transcript('new tab'); const before = tabs.list().tabs.length;
     await S('DotAudio.fake();dotVoicePill.start(true)');
     check('Wave 5 Voice pill listening uses a fake microphone', !!await until(() => S("!document.getElementById('voicePill').hidden && document.querySelector('#voicePill .dot-audio-meter i') && document.getElementById('voicePill').textContent.includes('Release to send')")));
-    await S('dotVoicePill.release()');
-    check('Wave 5 Voice pill transcribes and executes the browser command', !!await until(() => tabs.list().tabs.length === before + 1));
+    await S('dotVoicePill.release();true');
+    check('Wave 5 Voice pill transcribes and executes the browser command', !!await until(() => tabs.list().tabs.length === before + 1), await S("document.getElementById('voicePill').textContent") + ' · requests ' + JSON.stringify(fake.requests.map(r => r.url)));
     made.push(tabs.activeId()); await S('dotVoicePill.stop();true'); tabs.activate(web);
     agent.setProvider({ name: 'voice-fixture', available: () => true, complete: async () => { agentCalls++; return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Fixture voice task finished.' }], usage: { inTokens: 10, outTokens: 8 } }; } });
     fake.transcript('Find three imaginary orange birds');
-    await S('dotVoicePill.start(true)'); await until(() => S("!!document.querySelector('#voicePill .dot-audio-meter')")); await S('dotVoicePill.release()');
-    check('Wave 5 Voice pill reaches the gated agent fallback', !!await until(() => agentCalls > 0));
+    await S('dotVoicePill.start(true)'); await until(() => S("!!document.querySelector('#voicePill .dot-audio-meter')")); await S('dotVoicePill.release();true');
+    check('Wave 5 Voice pill reaches the gated agent fallback', !!await until(() => agentCalls > 0), await S("document.getElementById('voicePill').textContent"));
     await until(() => S("document.getElementById('voicePill').textContent.includes('finished')")); await S('dotVoicePill.stop();closePanel();true');
     tabs.activate(web); const started = await invoke('read-aloud:start', shell, {});
     check('Wave 5 Voice read aloud opens its trusted player', started.ok && !!await until(() => owner.readAloudView && !owner.readAloudView.webContents.isLoading()));
@@ -56,10 +56,11 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     chat = tabs.openChat(); made.push(chat); await loaded(chat); const cwc = tabs.wcOf(chat), C = js => cwc.executeJavaScript(js, true);
     await until(() => C('!!window.dotVoiceChat')); await C('dotVoiceChat.ready');
     await click(cwc, '#voiceEngineButton');
-    check('Wave 5 Voice composer engine menu renders both engines', await C("!document.getElementById('voiceEngineMenu').hidden && document.querySelectorAll('#voiceEngineMenu button').length===2"));
+    check('Wave 5 Voice composer engine menu renders both engines', !!await until(() => C("!document.getElementById('voiceEngineMenu').hidden && document.querySelectorAll('#voiceEngineMenu button').length===2")), await C("JSON.stringify({btn: !!document.getElementById('voiceEngineButton'), btnHidden: document.getElementById('voiceEngineButton')?.hidden, rect: document.getElementById('voiceEngineButton')?.getBoundingClientRect(), menu: !!document.getElementById('voiceEngineMenu'), menuHidden: document.getElementById('voiceEngineMenu')?.hidden, items: document.querySelectorAll('#voiceEngineMenu button').length})"));
     await click(cwc, '#voiceEngineMenu [data-engine="standard"]');
     fake.transcript('Tell me about the coast');
-    await C("window.w5OriginalPlay=DotAudio.play;DotAudio.play=()=>{let end;const finished=new Promise(r=>end=r);return {finished,stop(){end();}}};DotAudio.fake();dotVoiceChat.start()");
+    const voiceStart = await C("(async()=>{try{window.w5OriginalPlay=DotAudio.play;DotAudio.play=()=>{let end;const finished=new Promise(r=>end=r);return {finished,stop(){end();}}};DotAudio.fake();await dotVoiceChat.start();return 'ok'}catch(e){return 'ERR '+(e&&e.stack||e)}})()");
+    check('Wave 5 Voice Standard voice mode starts', voiceStart === 'ok', voiceStart);
     await until(() => C('!!dotVoiceChat.testAudio()'));
     await C("dotVoiceChat.testAudio().push({level:.3,ms:200});dotVoiceChat.testAudio().push({level:0,ms:900});true");
     check('Wave 5 Voice Standard completes a fake chat turn', !!await until(() => C("S.messages.some(m=>m.role==='user'&&m.text.includes('coast')) && S.messages.some(m=>m.role==='assistant'&&m.text.includes('Fixture')) && document.getElementById('voicePhase').textContent.includes('Speaking')")));
@@ -80,7 +81,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
   } finally {
     if (chat && tabs.has(chat)) await tabs.wcOf(chat).executeJavaScript('dotVoiceChat?.stop();true').catch(() => {});
     await invoke('read-aloud:stop', shell, {}).catch(() => {}); await S('dotVoicePill?.stop();true').catch(() => {});
-    agent.setProvider(null); media._setDeps(null); media._setBase(null); providers._setBase('openai', oldBase); require('../chat-store')._setDeps({ keys: require('../keys') });
+    agent.setProvider(null); media._setDeps(null); media._setBase(null); providers._setBase('openai', null); require('../chat-store')._setDeps({ keys: require('../keys') });
     settings.set('media', saved.media); settings.set('ai', saved.ai);
     for (const id of made.reverse()) if (tabs.has(id)) tabs.close(id); if (tabs.has(oldActive)) tabs.activate(oldActive);
     await site.close(); await fake.close();

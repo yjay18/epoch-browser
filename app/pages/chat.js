@@ -646,6 +646,7 @@ function renderAction() {
   $('send').disabled = !ready;
   $('send').title = ready ? 'Send' : 'Add a key to send';
   $('voice').hidden = S.busy || text || !(dictationAvailable || mediaStt) || !ready && !window.dotVoiceChat?.canStartWithoutModel?.();
+  if ($('voiceEngineButton')) $('voiceEngineButton').hidden = S.busy || !!text || !(dictationAvailable || mediaStt); // the engine choice shows whenever voice can start
 }
 // The native call cannot report success: if no text arrives within 8 s, stop and say where dictation is turned on.
 async function dictate() {

@@ -88,7 +88,7 @@ async function contextAction(W, id, p, action) {
 function menuItems(id, p, P, manager) {
   if (p.mediaType !== 'image' || !source.webURL(manager?.wcOf(id)?.getURL())) return [];
   const labels = [['explain', 'Explain image'], ['ocr', 'Copy text from image'], ['translate', 'Translate text in image'], ['describe', 'Describe for me'], ['lens', 'Find image source'], ['edit', 'Edit image…']];
-  return [{ label: 'Dot', submenu: labels.map(([action, label]) => ({ label, enabled: action === 'lens' ? !!source.lensURL(p.srcURL) : source.imageURL(p.srcURL, manager.wcOf(id).getURL()), click: () => {
+  return [{ label: 'Image tools', submenu: labels.map(([action, label]) => ({ label, enabled: action === 'lens' ? !!source.lensURL(p.srcURL) : source.imageURL(p.srcURL, manager.wcOf(id).getURL()), click: () => {
     const W = ctx?.windows().find(w => w.tabs === manager && w.profile === P);
     if (W) contextAction(W, id, p, action).catch(() => {});
   } })) }];

@@ -9,11 +9,11 @@
   const api=window.dotListen, css=el('link');css.rel='stylesheet';css.href='captions.css';document.head.append(css);
   const chip=el('div','listen-chip');chip.id='listenChip';chip.hidden=true;
   const pulse=el('i','listen-dot'), title=el('button'), stop=el('button','','Stop');title.type=stop.type='button';chip.append(pulse,title,stop);$('#mediaChip').after(chip);
-  const start=el('button','btn small','Take notes');start.id='listenStart';start.title='Take meeting notes';start.type='button';start.onclick=()=>window.dotListenStart('sheet');chip.after(start);if(isRail)start.hidden=true;
+  const start=el('button','btn small','Take notes');start.id='listenStart';start.title='Take meeting notes';start.type='button';start.onclick=()=>window.dotListenStart('sheet');chip.after(start);start.hidden=true;
   stop.onclick=()=>api.stop();title.onclick=()=>{if(state?.mode==='notes')api.openNotes();else api.stop();};
   let state;
   window.dotListenStart=async(mode,tabId)=>{const r=await api.start({mode,...(tabId!==undefined?{tabId}:{})});if(!r.ok)echo(r.message||'Choose a web tab');return r;};
-  function paint(s){if(!s.active&&s.message&&!s.message.startsWith('Saving'))echo(s.message);state=s;chip.hidden=!s.active||isRail;start.hidden=!!s.active||isRail;title.textContent=s.mode==='notes'?'Taking notes · '+Math.floor((s.elapsed||0)/60000)+':'+String(Math.floor((s.elapsed||0)/1000)%60).padStart(2,'0'):'Captions';title.title=s.mode==='notes'?'Open meeting notes':'Stop captions';
+  function paint(s){if(!s.active&&s.message&&!s.message.startsWith('Saving'))echo(s.message);state=s;chip.hidden=!s.active||isRail;start.hidden=!!s.active||isRail||!tabs.find(t=>t.id===activeId)?.audible;title.textContent=s.mode==='notes'?'Taking notes · '+Math.floor((s.elapsed||0)/60000)+':'+String(Math.floor((s.elapsed||0)/1000)%60).padStart(2,'0'):'Captions';title.title=s.mode==='notes'?'Open meeting notes':'Stop captions';
     for(const tab of tabsEl.querySelectorAll('.tab:not(.leaving)')){const id=Number(tab.dataset.id);tab.classList.toggle('listen-recording',!!s.active&&id===s.tabId);let dot=tab.querySelector('.listen-tab-dot');if(s.active&&id===s.tabId&&!dot){dot=el('i','listen-tab-dot');dot.setAttribute('aria-hidden','true');tab.append(dot);}else if((!s.active||id!==s.tabId)&&dot)dot.remove();if(id===s.tabId&&s.active)tab.setAttribute('aria-description',s.mode==='notes'?'Taking notes':'Captions on');else tab.removeAttribute('aria-description');}}
   dot.on('listen:error',r=>echo(r.message||'Could not start audio'));
   api.on('listen:update',paint);dot.on('tabs:update',()=>{if(state)paint(state);});api.state().then(paint);

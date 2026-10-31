@@ -41,7 +41,7 @@
         const cost=el('p','listen-message');cost.id='captionCost';menu.append(cost,button('Copy last 2 minutes',()=>api.copy().then(()=>{message.textContent='Copied';})),button('Stop captions',()=>api.stop()));
       }
       let drag;
-      header.onpointerdown=e=>{if(e.target.closest('button'))return;drag={x:e.screenX,y:e.screenY,px:state.x,py:state.y,frame:0};header.setPointerCapture(e.pointerId);};
+      header.onpointerdown=e=>{if(e.target.closest('button'))return;drag={x:e.screenX,y:e.screenY,px:state.x,py:state.y,frame:0};try{header.setPointerCapture(e.pointerId);}catch{}};
       // Screen coordinates, because the view itself moves under the pointer; live moves skip the disk write.
       const dragTo=(e,live)=>{const x=Math.max(0,Math.min(1,drag.px+(e.screenX-drag.x)/Math.max(1,state.dragWidth||100))),y=Math.max(0,Math.min(1,drag.py+(e.screenY-drag.y)/Math.max(1,state.dragHeight||100)));api.options(live?{x,y,live:true}:{x,y});};
       header.onpointermove=e=>{if(!drag||drag.frame)return;drag.frame=requestAnimationFrame(()=>{if(drag){drag.frame=0;dragTo(e,true);}});};

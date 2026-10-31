@@ -467,6 +467,18 @@ async function main() {
   const esc = () => { shell.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); shell.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); };
   const visible = sel => S(`(e => !!e && !e.hidden && e.getClientRects().length > 0)(document.querySelector(${JSON.stringify(sel)}))`);
   const readJson = f => { try { return JSON.parse(fs.readFileSync(path.join(pdir, f), 'utf8')); } catch { return null; } }; // the profile's own files
+  // Integrator shortcut: DOT_E2E_ONLY=wave5 runs only the wave 5 suites on the same fixtures; the full run stays the gate.
+  const only = process.env.DOT_E2E_ONLY ? new Set(process.env.DOT_E2E_ONLY.replace('wave5', 'base,listen,image,voice').split(',')) : null;
+  if (only) {
+    if (only.has('base')) try { await require(APP + '/test/e2eWave5Base.js')({ check, until, tabs, W, loaded, P0, invoke, base: BASE }); } catch (e) { check('Wave 5 Base checks ran to the end', false, e.stack); }
+    if (only.has('listen')) try { await require(APP + '/test/e2eWave5Listen.js')({ check, until, tabs, W, loaded, P0, invoke, mainExports, base: BASE }); } catch (e) { check('Wave 5 Listen checks ran to the end', false, e.stack); }
+    if (only.has('image')) try { await require(APP + '/test/e2eWave5Image.js')({ check, until, tabs, W, loaded, P0, S, mainExports, invoke }); } catch (e) { check('Wave 5 Image checks ran to the end', false, e.stack); }
+    if (only.has('voice')) try { await require(APP + '/test/e2eWave5Voice.js')({ check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('Wave 5 Voice checks ran to the end', false, e.stack); }
+    check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);
+    server.close();
+    const failed = results.filter(x => !x.ok).map(x => x.name);
+    return process.stdout.write(JSON.stringify({ ok: !failed.length, passed: results.length - failed.length, failed }) + '\n', () => realExit(failed.length ? 1 : 0));
+  }
 
   // --- settings page (14.7, 14.4): only it gets dotInternal; settings-only channels refuse the shell and web tabs
   check('the shell has no dotInternal', await S(`typeof dotInternal`) === 'undefined');
@@ -593,7 +605,7 @@ async function main() {
   const labels = p => navExtras.contextMenuItems(F, p, P0).map(i => i.type === 'separator' ? '-' : i.label);
   const allApply = { linkURL: BASE + '/next', mediaType: 'image', srcURL: BASE + '/i.png', isEditable: true, editFlags: { canCopy: true, canPaste: true }, x: 1, y: 1 };
   const codes = require(APP + '/twofactor').menuItems(F, allApply, P0).map(i => i.label); // Phase C: only with a saved login (and code) for this site
-  check('context menu: every item when all apply, in order (Print only on the plain page menu)', JSON.stringify(labels(allApply)) === JSON.stringify(['Open link in new tab', 'Peek link', 'Copy link', '-', 'Save image', 'Copy', 'Paste', ...codes, 'Capture to inbox', 'Rewrite with AI', '-', 'Inspect element']), labels(allApply));
+  check('context menu: every item when all apply, in order (Print only on the plain page menu)', JSON.stringify(labels(allApply)) === JSON.stringify(['Open link in new tab', 'Peek link', 'Copy link', '-', 'Save image', 'Image tools', 'Copy', 'Paste', ...codes, 'Capture to inbox', 'Rewrite with AI', '-', 'Inspect element']), labels(allApply));
   check('context menu: on plain page space only Print, Save as PDF and Inspect element', JSON.stringify(labels({ x: 1, y: 1, editFlags: {} })) === '["Print…","Save as PDF…","-","Inspect element"]'); // pass D1
   check('context menu: no "open" for a javascript: link', !labels({ linkURL: 'javascript:alert(1)', editFlags: {} }).includes('Open link in new tab'));
 

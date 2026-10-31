@@ -34,8 +34,8 @@
       hint.textContent = plan.route.kind === 'close-tabs' ? 'Close ' + plan.route.ids.length + ' matching tabs?' : 'Close this tab?';
       action('Cancel', () => stop()); action('Confirm', () => execute(true), true);
     } else {
-      // Two frames let the owner see the interpretation before the existing command path runs.
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      // A short beat lets the owner see the interpretation before the existing command path runs (a timer: hidden windows draw no frames).
+      await new Promise(resolve => setTimeout(resolve, 160));
       if (turn === generation) await execute(false);
     }
   }
