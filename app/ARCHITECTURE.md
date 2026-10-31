@@ -7686,7 +7686,7 @@ concurrency, fresh partitions, stripped nonce headers, account IPC factory injec
 fifty image rows, thumbnail size and byte budgets, original Open/Delete, Unicode/JSON-escaped store limits and reload,
 refusal without orphan image files, and private-memory image retention. Native regressions are appended to
 `e2eWave4Sources`, `e2eWave4Local` and `e2eWave4Layout`; no new scenes or PNG count changes (**225**).
-See `test/wave4-fixer-report.md` for each original failure, security finding and native verification step.
+See `checkpoint/wave4/wave4-fixer-report.md` (repo root) for each original failure, security finding and native verification step.
 
 
 ## 75. Wave 4 screenshot polish
