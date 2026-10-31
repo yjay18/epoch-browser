@@ -23,7 +23,7 @@
     return { text: require('./media-text').redact(text), toPage, fromPage };
   }
   const position = (chunks, offset) => { const at = chunks.findIndex(c => c.end > offset); return at < 0 ? Math.max(0, chunks.length - 1) : at; };
-  const costCopy = (text, price) => 'About $' + (text.length / 1000 * price).toFixed(2) + ' est. · Mac voice is free';
+  const costCopy = (text, price) => 'About $' + (text.length / 1000 * price).toFixed(2) + ' · Mac voice is free';
   if (typeof module === 'object') module.exports = { safeReading, sentences, position, costCopy, register, start, layout, watch, menuItems, dispose: stop, privateAllowed: W => !!sessions.get(W)?.privateConfirmed }; else root.DotReadAloud = { sentences, position, costCopy };
   let ctx;
   const sessions = new WeakMap(), requests = new WeakMap();

@@ -1,6 +1,7 @@
 // Trusted native captions overlay. No page JS, HTML or audio reaches a model from this renderer.
 'use strict';
 (() => {
+  const menuOnly = new URLSearchParams(location.search).has('menu');
   const api = window.dotListen, host = document.getElementById('listenSurface'); if (!api || !host) return;
   const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls || ''; if (text !== undefined) n.textContent = text; return n; };
   const button = (label, fn, cls = 'btn small') => { const b = el('button', cls, label); b.type = 'button'; b.onclick = fn; return b; };
@@ -12,34 +13,41 @@
     field.value = value; field.onchange = () => fn(field.value); row.append(field); parent.append(row); return field;
   }
   function check(parent, label, id, checked) { const row = el('label', 'listen-switch', label), input = el('input'); input.id = id; input.type = 'checkbox'; input.className = 'switch'; input.setAttribute('role','switch'); input.checked = checked; row.append(input); parent.append(row); return input; }
+  function buildMenu(s) {
+    menu=el('div','listen-menu dot-floating');menu.id='captionMenu';host.replaceChildren(menu);
+    select(menu,'Language','captionLanguage',langs,s.language,v=>api.options({language:v}));
+    select(menu,'Translate to','captionTranslate',[['','Off'],...langs.slice(1)],s.translateTo,v=>api.options({translateTo:v}));
+    select(menu,'Text size','captionSize',[['S','Small'],['M','Medium'],['L','Large']],s.size,v=>api.options({size:v}));
+    const show=check(menu,'Show original','captionShowOriginal',s.showOriginal);show.onchange=()=>api.options({showOriginal:show.checked});
+    const cost=el('p','listen-message');cost.id='captionCost';menu.append(cost,button('Copy last 2 minutes',()=>api.copy().then(()=>{cost.textContent='Copied';}),'listen-menu-action'));
+  }
   function paint(s) {
     if (closed) return;
     const changed = state?.mode !== s.mode; state = s;
     if (!s.mode) { host.replaceChildren(); stopMic(); return; }
+    if (menuOnly) {
+      document.body.classList.add('listen-menu-surface');
+      if (!menu) buildMenu(s);
+      for (const [id,value] of [['captionLanguage',s.language],['captionTranslate',s.translateTo],['captionSize',s.size]]) document.getElementById(id).value=value;
+      const show=document.getElementById('captionShowOriginal');show.checked=!!s.translateTo && s.showOriginal;show.disabled=!s.translateTo;
+      document.getElementById('captionCost').textContent='$'+s.usd.toFixed(2)+' so far · est.';return;
+    }
     if (changed || !plate) {
-      host.replaceChildren(); plate = el('article', 'listen-plate'); plate.id = 'captionPlate'; host.append(plate);
+      host.replaceChildren(); plate = el('article', 'listen-plate dot-floating'); plate.id = 'captionPlate'; host.append(plate);
       if (s.mode === 'sheet') {
         plate.classList.add('listen-start'); plate.setAttribute('role','dialog'); plate.setAttribute('aria-label','Take meeting notes');
         const icon = el('span','listen-symbol'); window.dotPanelPresets.addMasks(s.symbols); icon.innerHTML = window.dotPanelPresets.symbol('notes');
-        const heading = el('h1','','Take meeting notes'); heading.prepend(icon); plate.append(heading, el('p','sub',s.title));
+        const heading = el('h1','','Take meeting notes'), head = el('div','dot-card-header'); icon.classList.add('dot-card-glyph'); head.append(icon, heading); plate.append(head, el('p','sub',s.title));
         const include = check(plate,'Include my microphone','notesIncludeMic',true), save = check(plate,'Save transcript','notesSaveTranscript',s.saveTranscript);
-        plate.append(el('p','sub',"Let others know you're taking notes."));
+        plate.append(el('p','sub',"Let others know you’re taking notes."));
         const actions = el('div','actions'); actions.append(button('Cancel',()=>api.stop()),button('Start notes',()=>api.confirmNotes({ includeMic: include.checked, saveTranscript: save.checked }).then(r=>{if(!r.ok)message.textContent=r.message||'Could not start notes';}),'btn primary')); plate.append(actions); message=el('p','listen-message'); plate.append(message); return;
       }
-      const header = el('header'), dot = el('i','listen-dot'), title = el('span','title',s.mode === 'notes' ? 'Taking notes · '+s.title : 'Live captions'); header.id = 'captionDrag'; header.append(dot,title);
-      const more = button('Options',()=> { menu.hidden=!menu.hidden;api.options({menu:!menu.hidden}); }); more.id='captionMenuButton';
+      const header = el('header','dot-card-header'), dot = el('i','listen-dot'), title = el('strong','title',s.mode === 'notes' ? 'Taking notes · '+s.title : 'Live captions'); header.id = 'captionDrag'; const glyph=el('i','dot-card-glyph'); window.dotPanelPresets.addMasks(s.symbols);glyph.innerHTML=window.dotPanelPresets.symbol(s.mode==='notes'?'notes':'captions');header.append(glyph,dot,title);
+      const more = button('Options',()=> { api.options({menu:!state.menu}); }); more.id='captionMenuButton';
       if (s.mode === 'captions') header.append(more); header.append(button('Stop',()=>api.stop())); plate.append(header);
       if(s.mode==='notes') { transcript=el('div','listen-transcript');transcript.id='liveTranscript';transcript.setAttribute('aria-live','polite');plate.append(transcript); }
       else { lines=el('div','listen-lines');lines.id='captionLines';lines.setAttribute('aria-live','polite');original=el('div','listen-original');original.id='captionOriginal';plate.append(lines,original); }
       message=el('p','listen-message');message.setAttribute('role','status');plate.append(message);
-      menu=el('div','listen-menu');menu.id='captionMenu';menu.hidden=true;plate.append(menu);
-      if(s.mode==='captions') {
-        select(menu,'Language','captionLanguage',langs,s.language,v=>api.options({language:v}));
-        select(menu,'Translate to','captionTranslate',[['','Off'],...langs.slice(1)],s.translateTo,v=>api.options({translateTo:v}));
-        select(menu,'Size','captionSize',[['S','S'],['M','M'],['L','L']],s.size,v=>api.options({size:v}));
-        const show=check(menu,'Show original','captionShowOriginal',s.showOriginal);show.onchange=()=>api.options({showOriginal:show.checked});
-        const cost=el('p','listen-message');cost.id='captionCost';menu.append(cost,button('Copy last 2 minutes',()=>api.copy().then(()=>{message.textContent='Copied';})),button('Stop captions',()=>api.stop()));
-      }
       let drag;
       header.onpointerdown=e=>{if(e.target.closest('button'))return;drag={x:e.screenX,y:e.screenY,px:state.x,py:state.y,frame:0};try{header.setPointerCapture(e.pointerId);}catch{}};
       // Screen coordinates, because the view itself moves under the pointer; live moves skip the disk write.
@@ -51,11 +59,11 @@
     if(s.mode==='sheet')return;
     if(s.active && !(s.mode==='notes' && s.includeMic) && !captureReady){captureReady=true;api.micReady();}
     plate.dataset.size=s.size;
-    if(s.mode==='captions'){for(const [id,value] of [['captionLanguage',s.language],['captionTranslate',s.translateTo],['captionSize',s.size]])document.getElementById(id).value=value;document.getElementById('captionShowOriginal').checked=s.showOriginal;}
+    document.getElementById('captionMenuButton')?.setAttribute('aria-expanded',String(!!s.menu));
     const last=s.lines?.at(-1);
-    if(lines && s.mode==='captions') { const text=last?.text||'Listening…';if(lines.textContent!==text){lines.textContent=text;lines.getAnimations().forEach(a=>a.cancel());if(!matchMedia('(prefers-reduced-motion: reduce)').matches)lines.animate([{opacity:0},{opacity:1}],{duration:parseFloat(getComputedStyle(lines).transitionDuration)*1000||0});} original.textContent=s.translateTo&&s.showOriginal?last?.original||'':'';original.hidden=!original.textContent;document.getElementById('captionCost').textContent='$'+s.usd.toFixed(2)+' so far · est.'; }
-    if(s.mode==='notes' && transcript) { transcript.textContent=s.transcript||'Listening to the meeting…';transcript.scrollTop=transcript.scrollHeight; }
-    message.textContent=s.message||(s.mode==='notes'?(s.includeMic?'Tab audio and microphone':'Tab audio only'):'');
+    if(lines && s.mode==='captions') { const text=last?.text||'Listening…';if(lines.textContent!==text){lines.textContent=text;lines.getAnimations().forEach(a=>a.cancel());if(!matchMedia('(prefers-reduced-motion: reduce)').matches)lines.animate([{opacity:0},{opacity:1}],{duration:parseFloat(getComputedStyle(lines).transitionDuration)*1000||0});} original.textContent=s.translateTo&&s.showOriginal?last?.original||'':'';original.hidden=!original.textContent; }
+    if(s.mode==='notes' && transcript) { transcript.replaceChildren(...(s.transcript||'Listening to the meeting…').split('\n').map(line=>{const row=el('div'),match=/^([^:]{1,60}:)(.*)$/.exec(line);if(match)row.append(el('strong','',match[1]),document.createTextNode(match[2]));else row.textContent=line;return row;}));transcript.scrollTop=transcript.scrollHeight; }
+    message.textContent=s.message||(s.mode==='notes'?(s.includeMic?'Tab audio and microphone':'Mic unavailable · tab audio only'):'');
     if(s.mode==='notes' && s.active && !s.stopping && s.includeMic && !mic && !openingMic) startMic();
     if(!s.active)stopMic();
   }
@@ -88,7 +96,7 @@
   }
   api.on('listen:flush-mic',async()=>{await mic?.flush?.();await api.micFlushed();});
   api.on('listen:update',paint);api.on('listen:audio',p=>{mixQueue=mixQueue.then(()=>mix(p)).catch(()=>{api.stop();});});api.state().then(paint);
-  function leave(){closed=true;stopMic();if(state?.active)api.stop();window.dotMedia.stop();}
-  addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();mic?.flush?.();api.stop();}},true);addEventListener('pagehide',leave);addEventListener('beforeunload',leave);
+  function leave(){closed=true;if(menuOnly)return;stopMic();if(state?.active)api.stop();window.dotMedia.stop();}
+  addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();if(menuOnly||state?.menu){api.options({menu:false});return;}mic?.flush?.();api.stop();}},true);addEventListener('pagehide',leave);addEventListener('beforeunload',leave);
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&mic)api.stop();});
 })();

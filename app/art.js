@@ -33,7 +33,7 @@ function library(P, limit = CAP) {
     const f = path.join(dir, id + '.png'), row = load().items.find(r => r.id === id); if (regular(f).size !== row.bytes || row.bytes > source.MAX_IMAGE) throw Error('Image is too large');
     const png = fs.readFileSync(f); if (source.sniff(png) !== 'image/png') throw Error('Art file is invalid'); return png;
   }
-  function add(png, title = 'Dot art') {
+  function add(png, title = 'Make art') {
     if (source.sniff(png) !== 'image/png' || typeof title !== 'string') throw Error('Save a PNG image');
     require('./media-text').reject(title);
     prepare(); const before = load(), id = crypto.randomBytes(16).toString('hex');

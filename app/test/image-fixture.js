@@ -9,7 +9,11 @@ function png() {
     const color = sun ? [255, 113, 46] : coast ? sea ? [56 + Math.floor(y / 14), 81, 83] : [170, 154, 125] : [218 + Math.floor(y / 16), 210, 182];
     const i = (y * width + x) * 4; bytes[i] = color[2]; bytes[i + 1] = color[1]; bytes[i + 2] = color[0]; bytes[i + 3] = 255;
   }
-  return require('electron').nativeImage.createFromBitmap(bytes, { width, height }).toPNG();
+  const image = require('electron').nativeImage.createFromBitmap(bytes, { width, height }), png = image.toPNG();
+  require('node:assert/strict').deepEqual(image.getSize(), { width, height });
+  require('node:assert/strict').equal(png.readUInt32BE(16), width);
+  require('node:assert/strict').equal(png.readUInt32BE(20), height);
+  return png;
 }
 async function create() {
   const image = png(), fake = await require('./media-fake').create({ image, answer: ANSWER }), media = require('../media-ai'), providers = require('../providers'), chat = require('../chat-store'), settings = require('../settings-store'), rows = [];

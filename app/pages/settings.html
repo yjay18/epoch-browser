@@ -303,7 +303,20 @@
       <p class="status" id="st-prov" aria-live="polite"></p>
     </div>
   </div></section>
-<section id="s-accounts" aria-labelledby="h-accounts"><h2 id="h-accounts"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-accounts-body"><span class="n">15</span>Accounts</button></h2><div id="s-accounts-body" class="section-body">
+
+  <section id="s-media" aria-labelledby="h-media">
+    <h2 id="h-media"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-media-body"><span class="n">15</span><span class="media-section-icon" aria-hidden="true"></span>Voice and images<span class="section-status sub"></span></button></h2>
+    <div id="s-media-body" class="section-body"><div class="body">
+      <h3>Read aloud</h3><div class="switch-row"><span id="mediaProvider" class="sub">Add an OpenAI key in Settings › AI</span><button id="mediaAddKey" class="btn quiet" type="button">Add key</button></div>
+      <label class="switch-row"><span>Natural voice</span><input id="mediaNaturalVoice" class="switch" role="switch" type="checkbox"></label>
+      <div class="media-controls"><label for="mediaVoice">Voice<select id="mediaVoice" class="field"></select></label><label for="mediaSpeed"><span class="media-speed-label">Speed <output id="mediaSpeedValue" for="mediaSpeed">1×</output></span><input id="mediaSpeed" type="range" min="0.75" max="2" step="0.05" value="1"></label></div>
+      <div class="actions"><button id="mediaSample" class="btn" type="button">Play sample</button><span id="mediaSampleCost" class="sub"></span></div>
+      <h3>Models</h3><div class="media-controls"><label for="sttModel">Speech to text<select id="sttModel" class="field"></select></label><label for="ttsModel">Text to speech<select id="ttsModel" class="field"></select></label><label for="imageModel">Image model<select id="imageModel" class="field"></select></label></div>
+      <p id="mediaStatus" class="status" role="status"></p>
+      <div id="media-voice"></div><div id="media-listen"></div><div id="media-image"></div>
+    </div></div>
+  </section>
+<section id="s-accounts" aria-labelledby="h-accounts"><h2 id="h-accounts"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-accounts-body"><span class="n">16</span>Accounts</button></h2><div id="s-accounts-body" class="section-body">
   <div id="accountList" aria-live="polite"></div><button id="accountAdd" class="btn" type="button">Add account</button>
   <form id="accountForm" hidden>
     <label for="accountKind">Kind</label><select id="accountKind" class="field"><option value="calendar">Calendar link</option><option value="github">GitHub</option><option value="linear">Linear</option><option value="mail">Mail</option><option value="17track">17TRACK</option></select>
@@ -316,7 +329,7 @@
 </div></section>
 
   <section id="s-spending" aria-labelledby="h-spending">
-    <h2 id="h-spending"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-spending-body"><span class="n">16</span>Spending<span class="section-status sub"></span></button></h2><div id="s-spending-body" class="section-body">
+    <h2 id="h-spending"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-spending-body"><span class="n">17</span>Spending<span class="section-status sub"></span></button></h2><div id="s-spending-body" class="section-body">
     <div class="body">
       <p class="sub">USD · 0 = No cap · Shared</p>
       <form id="capsForm" class="grid caps">
@@ -345,7 +358,7 @@
   </div></section>
 
   <section id="s-usage" aria-labelledby="h-usage">
-    <h2 id="h-usage"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-usage-body"><span class="n">17</span>Plans &amp; usage<span class="section-status sub"></span></button></h2><div id="s-usage-body" class="section-body">
+    <h2 id="h-usage"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-usage-body"><span class="n">18</span>Plans &amp; usage<span class="section-status sub"></span></button></h2><div id="s-usage-body" class="section-body">
     <div class="body">
       <ul id="plans" class="rows"></ul>
       <p id="noPlans" class="empty" hidden>No plans</p>
@@ -371,7 +384,7 @@
   </div></section>
 
   <section id="s-chat" aria-labelledby="h-chat">
-    <h2 id="h-chat"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-chat-body"><span class="n">18</span>Chat<span class="section-status sub"></span></button></h2><div id="s-chat-body" class="section-body">
+    <h2 id="h-chat"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-chat-body"><span class="n">19</span>Chat<span class="section-status sub"></span></button></h2><div id="s-chat-body" class="section-body">
     <div class="body">
       <label class="choice"><input type="checkbox" id="readPages"><span class="label">Read pages when needed</span></label>
       <div id="retention" class="choices" role="radiogroup" aria-labelledby="h-chat"></div>
@@ -380,7 +393,7 @@
   </div></section>
 
   <section id="s-ghost" aria-labelledby="h-ghost">
-    <h2 id="h-ghost"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-ghost-body"><span class="n">19</span>Ghost tabs<span class="section-status sub"></span></button></h2><div id="s-ghost-body" class="section-body">
+    <h2 id="h-ghost"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-ghost-body"><span class="n">20</span>Ghost tabs<span class="section-status sub"></span></button></h2><div id="s-ghost-body" class="section-body">
     <div class="body">
       <div class="inline">
         <label class="k" for="ghostCap">At most</label>
@@ -395,7 +408,7 @@
   </div></section>
 
   <section id="s-vault" aria-labelledby="h-vault">
-    <h2 id="h-vault"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-vault-body"><span class="n">20</span>Passwords<span class="section-status sub"></span></button></h2><div id="s-vault-body" class="section-body">
+    <h2 id="h-vault"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-vault-body"><span class="n">21</span>Passwords<span class="section-status sub"></span></button></h2><div id="s-vault-body" class="section-body">
     <div class="body">
       <label class="switch-row">
         <span><span class="label">Offer to save logins</span></span>
@@ -421,7 +434,7 @@
   </div></section>
 
   <section id="s-wallet" aria-labelledby="h-wallet">
-    <h2 id="h-wallet"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-wallet-body"><span class="n">21</span>Payment methods and addresses<span class="section-status sub"></span></button></h2><div id="s-wallet-body" class="section-body">
+    <h2 id="h-wallet"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-wallet-body"><span class="n">22</span>Payment methods and addresses<span class="section-status sub"></span></button></h2><div id="s-wallet-body" class="section-body">
     <div class="body">
       <h3>Cards</h3>
       <ul id="cards" class="rows"></ul>
@@ -456,7 +469,7 @@
   </div></section>
 
   <section id="s-import" aria-labelledby="h-import">
-    <h2 id="h-import"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-import-body"><span class="n">22</span>Bookmarks &amp; import<span class="section-status sub"></span></button></h2><div id="s-import-body" class="section-body">
+    <h2 id="h-import"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-import-body"><span class="n">23</span>Bookmarks &amp; import<span class="section-status sub"></span></button></h2><div id="s-import-body" class="section-body">
     <div class="body">
       <label class="switch-row">
         <span><span class="label">Show bookmarks bar</span></span>
@@ -469,7 +482,7 @@
   </div></section>
 
   <section id="s-agents" aria-labelledby="h-agents">
-    <h2 id="h-agents"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-agents-body"><span class="n">23</span>Outside agents<span class="section-status sub"></span></button></h2><div id="s-agents-body" class="section-body">
+    <h2 id="h-agents"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-agents-body"><span class="n">24</span>Outside agents<span class="section-status sub"></span></button></h2><div id="s-agents-body" class="section-body">
     <div class="body">
       <ul id="agents" class="rows"></ul>
       <p id="noAgents" class="empty" hidden>No approved agents</p>
@@ -480,7 +493,7 @@
   </div></section>
 
   <section id="s-privacy" aria-labelledby="h-privacy">
-    <h2 id="h-privacy"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-privacy-body"><span class="n">24</span>Privacy<span class="section-status sub"></span></button></h2><div id="s-privacy-body" class="section-body">
+    <h2 id="h-privacy"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-privacy-body"><span class="n">25</span>Privacy<span class="section-status sub"></span></button></h2><div id="s-privacy-body" class="section-body">
     <div class="body">
       <label class="switch-row"><span>Safe Browsing</span><input id="safeOn" type="checkbox" role="switch" class="switch"></label>
       <ul id="safeLists" class="rows"></ul>
@@ -501,7 +514,7 @@
   </div></section>
 
   <section id="s-clear" aria-labelledby="h-clear">
-    <h2 id="h-clear"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-clear-body"><span class="n">25</span>Clear browsing data<span class="section-status sub"></span></button></h2><div id="s-clear-body" class="section-body">
+    <h2 id="h-clear"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-clear-body"><span class="n">26</span>Clear browsing data<span class="section-status sub"></span></button></h2><div id="s-clear-body" class="section-body">
     <div class="body">
       <div class="checks">
         <label><input type="checkbox" id="cHistory" checked><span>History and time per site</span></label>
@@ -522,7 +535,7 @@
   </div></section>
 
   <section id="s-widgets" aria-labelledby="h-widgets">
-    <h2 id="h-widgets"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-widgets-body"><span class="n">26</span>Dashboards &amp; widgets<span class="section-status sub"></span></button></h2><div id="s-widgets-body" class="section-body">
+    <h2 id="h-widgets"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-widgets-body"><span class="n">27</span>Dashboards &amp; widgets<span class="section-status sub"></span></button></h2><div id="s-widgets-body" class="section-body">
     <div class="body">
       <div id="widgetDefaults" class="widget-defaults"></div>
       <p id="widgetStatus" class="note" role="status"></p>
@@ -545,9 +558,9 @@
     </div>
   </div></section>
 
-<section id="s-skills" aria-labelledby="h-skills"><h2 id="h-skills"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-skills-body"><span class="n">27</span>Skills<span class="section-status sub"></span></button></h2><div id="s-skills-body" class="section-body"><div class="body"><div id="skillList"></div><p id="skillStatus" class="status" role="status"></p></div></div></section>
+<section id="s-skills" aria-labelledby="h-skills"><h2 id="h-skills"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-skills-body"><span class="n">28</span>Skills<span class="section-status sub"></span></button></h2><div id="s-skills-body" class="section-body"><div class="body"><div id="skillList"></div><p id="skillStatus" class="status" role="status"></p></div></div></section>
   <section id="s-routines" aria-labelledby="h-routines">
-    <h2 id="h-routines"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-routines-body"><span class="n">28</span>Routines<span class="section-status sub"></span></button></h2><div id="s-routines-body" class="section-body"><div class="body">
+    <h2 id="h-routines"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-routines-body"><span class="n">29</span>Routines<span class="section-status sub"></span></button></h2><div id="s-routines-body" class="section-body"><div class="body">
       <label class="switch-row"><span>Pause all schedules</span><input id="routinePauseAll" type="checkbox" class="switch" role="switch"></label>
       <div class="grid sp"><label class="k" for="routineZone">Default time zone</label><input id="routineZone" class="field" placeholder="Europe/Lisbon" maxlength="80"></div>
       <ul id="routineList" class="rows" aria-label="Routines"></ul><button id="routineNew" class="btn" type="button">New routine</button>
@@ -573,7 +586,7 @@
     </div>
   </div></section>
   <section id="s-extensions" aria-labelledby="h-extensions">
-    <h2 id="h-extensions"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-extensions-body"><span class="n">29</span>Extensions<span class="section-status sub"></span></button></h2><div id="s-extensions-body" class="section-body">
+    <h2 id="h-extensions"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-extensions-body"><span class="n">30</span>Extensions<span class="section-status sub"></span></button></h2><div id="s-extensions-body" class="section-body">
     <div class="body">
       <ul id="extList" class="rows" aria-label="Extensions"></ul>
       <p id="noExts" class="empty" hidden>No extensions</p>
@@ -582,7 +595,7 @@
     </div>
   </div></section>
   <section id="s-memory" aria-labelledby="h-memory">
-    <h2 id="h-memory"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-memory-body"><span class="n">30</span>Memory<span class="section-status sub"></span></button></h2><div id="s-memory-body" class="section-body"><div class="body">
+    <h2 id="h-memory"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-memory-body"><span class="n">31</span>Memory<span class="section-status sub"></span></button></h2><div id="s-memory-body" class="section-body"><div class="body">
       <label><input id="memoryEnabled" type="checkbox" role="switch"> Remember facts from chat</label>
       <ul id="memoryItems" class="rows"></ul>
       <form id="memoryAdd" class="inline"><input id="memoryText" class="field" maxlength="240" placeholder="Add a fact" aria-label="New memory"><button class="btn" type="submit">Add</button></form>
@@ -592,7 +605,7 @@
     </div>
   </div></section>
   <section id="s-recall" aria-labelledby="h-recall">
-    <h2 id="h-recall"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-recall-body"><span class="n">31</span>Recall<span class="section-status sub"></span></button></h2><div id="s-recall-body" class="section-body"><div class="body">
+    <h2 id="h-recall"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-recall-body"><span class="n">32</span>Recall<span class="section-status sub"></span></button></h2><div id="s-recall-body" class="section-body"><div class="body">
       <label class="switch-row"><span><span class="label">Search pages I read</span><span class="sub">Pages you keep open for 20 seconds or read in reader mode</span></span><input id="recallEnabled" type="checkbox" class="switch" role="switch"></label>
       <label class="switch-row"><span>Pause saving</span><input id="recallPause" type="checkbox" class="switch" role="switch"></label>
       <div class="switch-row"><label class="label" for="recallDays">Keep pages for</label><select id="recallDays" class="field"><option value="30">1 month</option><option value="90">3 months</option><option value="365">1 year</option></select></div>
@@ -605,7 +618,7 @@
     </div>
   </div></section>
   <section id="s-backup" aria-labelledby="h-backup">
-    <h2 id="h-backup"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-backup-body"><span class="n">32</span>Backup<span class="section-status sub"></span></button></h2><div id="s-backup-body" class="section-body"><div class="body">
+    <h2 id="h-backup"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-backup-body"><span class="n">33</span>Backup<span class="section-status sub"></span></button></h2><div id="s-backup-body" class="section-body"><div class="body">
       <div class="inline"><button id="backupFolder" class="btn" type="button">Choose folder</button><span id="backupPath" class="sub mono"></span></div>
       <div class="phase-f-grid"><label><input id="backupSecrets" type="checkbox"> Include passwords and autofill</label><label><input id="backupWeekly" type="checkbox"> Back up weekly · keep last 4</label></div>
       <label for="backupPassword">Archive password</label><input id="backupPassword" class="field" type="password" autocomplete="new-password" minlength="10" maxlength="1024">
@@ -616,7 +629,7 @@
     </div>
   </div></section>
   <section id="s-about" aria-labelledby="h-about">
-    <h2 id="h-about"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-about-body"><span class="n">33</span>About<span class="section-status sub"></span></button></h2><div id="s-about-body" class="section-body">
+    <h2 id="h-about"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-about-body"><span class="n">34</span>About<span class="section-status sub"></span></button></h2><div id="s-about-body" class="section-body">
     <div class="body">
       <dl id="about" class="about mono"></dl>
     </div>
@@ -626,18 +639,7 @@
       <div class="actions"><button id="updateCheck" class="btn" type="button">Check for updates</button><button id="updateInstall" class="btn" type="button" hidden>Install and restart</button></div><p id="updateStatus" class="status" role="status"></p>
     </div>
   </div></section>
-  <section id="s-media" aria-labelledby="h-media">
-    <h2 id="h-media"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-media-body"><span class="n">34</span><span class="media-section-icon" aria-hidden="true"></span>Voice and images<span class="section-status sub"></span></button></h2>
-    <div id="s-media-body" class="section-body"><div class="body">
-      <div class="switch-row"><span id="mediaProvider" class="sub">Add an OpenAI key in Settings › AI</span><button id="mediaAddKey" class="btn quiet" type="button">Add key</button></div>
-      <label class="switch-row"><span>Natural voice</span><input id="mediaNaturalVoice" class="switch" role="switch" type="checkbox"></label>
-      <div class="media-controls"><label for="mediaVoice">Voice<select id="mediaVoice" class="field"></select></label><label for="mediaSpeed">Speed <output id="mediaSpeedValue" for="mediaSpeed">1×</output><input id="mediaSpeed" type="range" min="0.75" max="2" step="0.05" value="1"></label></div>
-      <div class="actions"><button id="mediaSample" class="btn" type="button">Play sample</button><span id="mediaSampleCost" class="sub"></span></div>
-      <h3>Models</h3><div class="media-controls"><label for="sttModel">Speech to text<select id="sttModel" class="field"></select></label><label for="ttsModel">Text to speech<select id="ttsModel" class="field"></select></label><label for="imageModel">Images<select id="imageModel" class="field"></select></label></div>
-      <p id="mediaStatus" class="status" role="status"></p>
-      <div id="media-voice"></div><div id="media-listen"></div><div id="media-image"></div>
-    </div></div>
-  </section>
+
 </main>
 <script src="motion.js"></script><script src="../command-list.js"></script><script src="../shortcuts.js"></script>
 <script src="ui-copy.js"></script>

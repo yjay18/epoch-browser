@@ -20,10 +20,11 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await S('dot.readAloud.stop()'); player = null; plugins.configure({ theme: 'dot-dark' });
     chat = tabs.openChat(); await loaded(chat); const cwc = tabs.wcOf(chat), C = code => cwc.executeJavaScript(code, true);
     await until('Voice chat host ready', () => C('!!window.dotVoiceChat')); await C('dotVoiceChat.ready');
-    await C("dotVoiceChat.fixtureState('speaking')"); await sleep(settle); await shoot(p + 'w5-voice-standard-speaking');
+    await C("dotVoiceChat.fixtureState('speaking')"); const standardGeo = await C('(' + require('./voice-geometry') + ')()'); if (!standardGeo.inside || !standardGeo.phase || !standardGeo.oneRow) throw Error('Standard voice footer is outside the shot'); await sleep(settle); await shoot(p + 'w5-voice-standard-speaking');
     await C(`dotVoiceChat.fixture([{type:'conversation.item.input_audio_transcription.completed',item_id:'shot-owner',transcript:'Tell me about the western coast.'},{type:'response.output_audio_transcript.done',item_id:'shot-dot',transcript:'Old lighthouses line the coast. Their lights guide the boats home.'},{type:'response.done',response:{id:'shot-response',usage:{input_tokens:1000,output_tokens:3000,input_token_details:{audio_tokens:1000,text_tokens:0},output_token_details:{audio_tokens:3000,text_tokens:0}}}},{type:'output_audio_buffer.started'}])`);
+    const realtimeGeo = await C('(' + require('./voice-geometry') + ')()'); if (!realtimeGeo.inside || !realtimeGeo.phase || !realtimeGeo.cost || !realtimeGeo.oneRow) throw Error('Realtime footer/cost is outside the shot');
     await sleep(settle); await shoot(p + 'w5-voice-realtime-speaking');
-    await C("document.getElementById('voiceEngineButton').click();true"); await sleep(settle); await shoot(p + 'w5-voice-engine-menu');
+    await C("document.getElementById('voiceEngineButton').click();true"); await sleep(settle); const menuGeo = await C('(' + require('./voice-geometry') + ')()'); if (!menuGeo.inside || !menuGeo.menuAnchored) throw Error('Voice engine menu is outside the shot'); await shoot(p + 'w5-voice-engine-menu');
     await C('dotVoiceChat.stop();true');
   } finally {
     if (player && !player.isDestroyed()) await unfit(player);

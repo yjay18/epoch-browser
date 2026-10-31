@@ -21,8 +21,9 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     const generated = await Promise.all([require('../media-ai').generateImage(profile, { prompt: 'A quiet coast', size: '1536x1024', feature: 'image' }), require('../media-ai').generateImage(profile, { prompt: 'A coastal study', size: '1536x1024', feature: 'image' })]);
     for (const [i, result] of generated.entries()) { if (!result.ok) throw Error('Fake art failed'); art.library(profile).add(result.png, i ? 'A quiet coast · study two' : 'A quiet coast · study one'); }
     artTab = art.open(owner).id; await loaded(artTab); const awc = tabs.wcOf(artTab), A = js => awc.executeJavaScript(js, true);
-    await until('two art results', () => A("document.querySelectorAll('.art-result').length>=2"));
+    await until('two art results', () => A("document.querySelectorAll('.art-result[data-state=ready]').length>=2"));
     await A("(()=>{const modes=document.querySelectorAll('.art-result [aria-label=\"Image style\"]');modes[0].value='Original';modes[1].value='Dot style';modes[1].dispatchEvent(new Event('change'));return true})()");
+    await A("document.getElementById('results').scrollIntoView({block:'start',behavior:'instant'});true");
     for (const mode of ['dark', 'light']) { plugins.configure({ theme: 'dot-' + mode }); await frame(artTab, 'w5-image-03-art-' + mode); }
     settings = tabs.openSettings(); await loaded(settings); tabs.openInternal('chat'); tabs.openInternal('recall'); tabs.openInternal('lab'); tabs.activate(settings);
     await until('settings glyph favicon', () => run(`!!document.querySelector('#tabs .tab[data-id="${settings}"] .ico svg circle')`));
@@ -31,7 +32,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await until('description list', () => run("document.querySelectorAll('#imageRows li').length===2"));
     await sleep(settle); await shoot(p + 'w5-image-05-describe-labels'); actions.close(owner);
     edit = art.openEditor(owner, fixture.image).id; await loaded(edit); const ewc = tabs.wcOf(edit);
-    await until('image editor canvas', () => ewc.executeJavaScript("document.getElementById('width').value==='640'"));
+    await until('image editor canvas', () => ewc.executeJavaScript("document.getElementById('width').value==='640' && document.getElementById('canvas').getContext('2d').getImageData(410,118,1,1).data[3]===255 && document.getElementById('editorLoading').hidden"));
     await frame(edit, 'w5-image-06-editor');
   } finally {
     selection.pending.get(owner)?.end(); if (pick) await pick.catch(() => {}); actions.close(owner);

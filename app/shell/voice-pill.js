@@ -3,21 +3,21 @@
 (() => {
   if (new URLSearchParams(location.search).has('rail')) return;
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'voice-pill.css'; document.head.append(css);
-  const pill = document.createElement('section'); pill.id = 'voicePill'; pill.hidden = true; pill.setAttribute('role', 'dialog'); pill.setAttribute('aria-label', 'Talk to Dot');
-  const head = document.createElement('div'); head.className = 'voice-top'; const title = document.createElement('strong'); title.textContent = 'Talk to Dot';
-  const close = document.createElement('button'); close.type = 'button'; close.textContent = '×'; close.setAttribute('aria-label', 'Cancel voice command');
-  head.append(title, close);
+  const pill = document.createElement('section'); pill.id = 'voicePill'; pill.className = 'dot-floating'; pill.hidden = true; pill.setAttribute('role', 'dialog'); pill.setAttribute('aria-label', 'Talk to Dot');
+  const head = document.createElement('div'); head.className = 'voice-top dot-card-header'; const title = document.createElement('strong'); title.textContent = 'Talk to Dot';
+  const close = document.createElement('button'); close.type = 'button'; close.id = 'voiceClose'; close.className = 'dot-close'; close.textContent = '×'; close.setAttribute('aria-label', 'Cancel voice command');
+  const glyph = document.createElement('i'); glyph.className = 'dot-card-glyph'; head.append(glyph, title, close);
   const words = document.createElement('p'); words.setAttribute('aria-live', 'polite');
   const hint = document.createElement('small'), meter = document.createElement('div'), actions = document.createElement('div'); actions.className = 'voice-actions';
   pill.append(head, meter, words, hint, actions); document.body.append(pill);
   let capture, recording = false, push = false, generation = 0, pending = false, token, elapsed, timeout;
-  const show = (text, help = 'Esc to cancel') => { pill.hidden = false; words.textContent = text; hint.textContent = help; syncOverlay(); };
+  const show = (text, help = 'Esc to cancel') => { pill.hidden = false; pill.dataset.phase = text === 'Listening' ? 'listening' : 'card'; words.textContent = text === 'Listening' ? text + ' · ' + help : text; hint.textContent = text === 'Listening' ? '' : help; syncOverlay(); };
   function stop(hide = true) {
     generation++; recording = pending = false; capture?.close(); capture = null; clearTimeout(timeout); meter.replaceChildren(); actions.replaceChildren();
     window.dotMedia.stop(); if (hide) { pill.hidden = true; syncOverlay(); }
   }
   function action(text, run, primary = false) {
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = text; if (primary) b.className = 'voice-confirm';
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = text; if (primary) b.className = 'dot-primary';
     b.onclick = e => { if (e.isTrusted) run(); }; actions.append(b); return b;
   }
   async function understood(text) {
@@ -31,8 +31,8 @@
       show(text, r.summary || r.answer || r.message || (r.ok ? 'Done' : 'Stopped'));
     };
     if (plan.route.needsConfirmation) {
-      hint.textContent = plan.route.kind === 'close-tabs' ? 'Close ' + plan.route.ids.length + ' matching tabs?' : 'Close this tab?';
-      action('Cancel', () => stop()); action('Confirm', () => execute(true), true);
+      words.textContent = plan.route.kind === 'close-tabs' ? text.replace(/^close all /i, 'Close ' + plan.route.ids.length + ' ').replace(/[.!?]+$/, '') + '?' : 'Close this tab?';
+      hint.textContent = ''; action('Cancel', () => stop()); action(plan.route.kind === 'close-tabs' ? 'Close tabs' : 'Close tab', () => execute(true), true);
     } else {
       // A short beat lets the owner see the interpretation before the existing command path runs (a timer: hidden windows draw no frames).
       await new Promise(resolve => setTimeout(resolve, 160));
@@ -56,6 +56,7 @@
     try {
       const [caps, state] = await Promise.all([window.dotMedia.capabilities(), dot.voice.state()]);
       if (turn !== generation) return;
+      window.dotPanelPresets.addMasks(caps.symbols); glyph.innerHTML = window.dotPanelPresets.symbol('media');
       if (!caps.ok || !caps.stt) {
         pending = false; show('Add an OpenAI key in Settings › AI to talk to Dot');
         action('Open AI settings', () => dot.settings.open('ai'));
@@ -90,6 +91,6 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
   window.addEventListener('pagehide', () => stop()); window.addEventListener('beforeunload', () => stop());
   window.dotVoicePill = { toggle, start, release, stop, open: () => !pill.hidden, understood,
-    fixture: async (phase, text) => { const c = await window.dotMedia.capabilities(); if (!c.isTest) return; stop(); show(text || 'Listening', phase === 'listening' ? 'Release to send' : 'Close 3 matching tabs?'); if (phase === 'listening') { const fake = await window.DotAudio.openMic({}); capture = fake; meter.append(fake.meter); } else { action('Cancel', () => stop()); action('Confirm', () => stop(), true); } } };
+    fixture: async (phase, text) => { const c = await window.dotMedia.capabilities(); if (!c.isTest) return; stop(); window.dotPanelPresets.addMasks(c.symbols); glyph.innerHTML = window.dotPanelPresets.symbol('media'); show(phase === 'listening' ? 'Listening' : 'Close 3 YouTube tabs?', phase === 'listening' ? 'Release to send' : ''); if (phase === 'listening') { const fake = await window.DotAudio.openMic({}); capture = fake; meter.append(fake.meter); fake.push(.65); } else { action('Cancel', () => stop()); action('Close tabs', () => stop(), true); } } };
   const quick = document.createElement('button'); quick.type = 'button'; quick.textContent = 'Read aloud'; quick.id = 'quickReadAloud'; quick.onclick = () => { document.getElementById('quickSettings').hidden = true; syncOverlay(); dot.readAloud.start(); }; document.getElementById('readerPreferences')?.before(quick);
 })();

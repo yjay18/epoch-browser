@@ -1,2 +1,8 @@
 @import url('image.css');
-#editPrompt{width:100%}#aiTools p{font-size:12px}#emptyEditor{position:absolute;pointer-events:none;color:#ecebe6}#canvas{display:block}#cropRect{box-shadow:0 0 0 2000px #0005}#editorTitle{margin-bottom:4px}#outputSize{margin:0 0 20px}
+#editPrompt{width:100%}#aiTools p{font-size:12px}#emptyEditor{position:absolute;pointer-events:none;color:var(--muted)}#canvas{display:block}#cropRect{box-shadow:0 0 0 2000px #0005}#editorTitle{margin-bottom:4px}#outputSize{margin:0 0 20px}
+
+#editorLoading { position:absolute; padding:12px; background:var(--surface-raised); border-radius:8px; }
+aside .controls { gap:8px; }aside label:has(#width),aside label:has(#height) { display:grid; grid-template-columns:56px 1fr; gap:8px; width:100%; }
+aside .controls input[type=number] { width:100%; min-width:0; color:var(--fg); }
+aside section:has(#rotate) .controls { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }aside section:has(#rotate) button { padding:8px 4px; font-size:11px; }
+#aiTools label[for=aiSize] { display:block; margin-bottom:8px; }#aiSize { width:100%; }

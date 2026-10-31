@@ -7,6 +7,7 @@ const shell = fs.readFileSync(path.join(__dirname, '../shell/shell.js'), 'utf8')
 const withArgs = vm.runInNewContext(shell.match(/const WITH_ARGS = (.+);/)[1]);
 assert.equal(withArgs.exec('/settings ai')?.[2], 'ai');
 assert.equal(ids.length, 34);
+assert.equal(ids[ids.indexOf('ai')+1],'media','Voice and images follows AI in navigation and search');
 assert.deepEqual([...html.matchAll(/<span class="n">(\d+)<\/span>/g)].map(m=>Number(m[1])), ids.map((_,i)=>i+1), 'section numbers follow navigation order');
 assert.equal((html.match(/class="section-toggle"/g) || []).length, ids.length);
 for (const id of ids) assert.ok(html.includes(`aria-controls="s-${id}-body"`) && html.includes(`id="s-${id}-body"`));

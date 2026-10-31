@@ -6,13 +6,13 @@
     let caps, preferences, engine = 'standard', current = legacy, capture, playback, speech, naturalToken, transcribeToken, epoch = 0, started = 0, clock, client, pc, remote, stream, callId, muted = false, cost = 0, connecting = false, testTransport;
     const menuButton = document.createElement('button'); menuButton.id = 'voiceEngineButton'; menuButton.className = 'icon voice-engine'; menuButton.type = 'button'; menuButton.title = 'Voice engine'; menuButton.setAttribute('aria-label', 'Choose voice engine'); menuButton.setAttribute('aria-haspopup', 'menu'); menuButton.setAttribute('aria-expanded', 'false'); menuButton.textContent = '⌄';
     $('voice').after(menuButton);
-    const menu = document.createElement('div'); menu.id = 'voiceEngineMenu'; menu.className = 'voice-engine-menu'; menu.hidden = true; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'Voice engine');
-    for (const [value, title, help] of [['standard', 'Standard', 'Any model, your tools'], ['realtime', 'Realtime', 'Fastest, OpenAI only · about $0.10–0.30 a minute · est.']]) {
+    const menu = document.createElement('div'); menu.id = 'voiceEngineMenu'; menu.className = 'voice-engine-menu dot-floating'; menu.hidden = true; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'Voice engine');
+    for (const [value, title, help] of [['standard', 'Standard', 'Any model, your tools'], ['realtime', 'Realtime', 'Fastest, OpenAI only · about $0.10–0.30 a minute']]) {
       const b = document.createElement('button'); b.type = 'button'; b.dataset.engine = value; b.setAttribute('role', 'menuitemradio');
       const label = document.createElement('strong'), line = document.createElement('small'); label.textContent = title; line.textContent = help; b.append(label, line);
       b.onclick = async () => { if (value === 'realtime' && !caps?.stt) { status('Add an OpenAI key in Settings › AI', true); return; } const saved = await api.voiceEngine(value); if (!saved.ok) return status(saved.message, true); stop(); engine = value; menu.hidden = true; menuButton.setAttribute('aria-expanded', 'false'); paintEngine(); menuButton.focus(); }; menu.append(b);
     }
-    $('composer').append(menu);
+    const anchor = document.createElement('span'); anchor.className = 'voice-engine-anchor'; menuButton.before(anchor); anchor.append(menuButton, menu);
     const line = document.createElement('span'); line.id = 'voicePhase'; $('voiceState').append(line);
     const controls = document.createElement('div'); controls.id = 'realtimeControls'; controls.hidden = true;
     const costLine = document.createElement('span'); costLine.id = 'realtimeCost'; costLine.className = 'mono';
@@ -21,7 +21,7 @@
     controls.append(costLine, mute, end); $('voiceState').after(controls);
     const card = document.createElement('div'); card.id = 'voiceToolCard'; card.hidden = true; const question = document.createElement('p');
     card.append(question);
-    for (const [label, yes] of [['Cancel', false], ['Confirm', true]]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = e => { if (!e.isTrusted) return; card.hidden = true; client?.confirm(yes); }; card.append(b); }
+    for (const [label, yes] of [['Cancel', false], ['Confirm', true]]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (yes) b.className = 'dot-primary'; b.onclick = e => { if (!e.isTrusted) return; card.hidden = true; client?.confirm(yes); }; card.append(b); }
     controls.after(card);
     function paintEngine() { for (const b of menu.querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.engine === engine)); menuButton.title = 'Voice engine · ' + (engine === 'realtime' ? 'Realtime' : 'Standard'); onEngineChange(); }
     menuButton.onclick = () => { menu.hidden = !menu.hidden; menuButton.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) menu.querySelector('button[aria-checked="true"]').focus(); };
@@ -58,7 +58,7 @@
     });
     function costPaint() { const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000)); costLine.textContent = 'Realtime · ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') + ' · $' + cost.toFixed(2) + ' so far · est.'; }
     function stop() {
-      epoch++; connecting = false; current.stop(); client?.stop(); client = null; pc?.close(); pc = null; testTransport = null;
+      epoch++; connecting = false; current.stop(); capture?.close(); capture = null; client?.stop(); client = null; pc?.close(); pc = null; testTransport = null;
       stream?.getTracks().forEach(t => t.stop()); stream = null; if (remote) { remote.pause(); remote.srcObject = null; remote.remove(); remote = null; }
       if (callId) media.realtimeHangup(callId); callId = null; clearInterval(clock); controls.hidden = card.hidden = true; cancelSpeech(); media.stop(); state(false, ''); line.textContent = '';
     }
@@ -146,7 +146,7 @@
       }
       if (g !== epoch) return; connecting = false; return current.start();
     }, active: () => connecting || !!client?.active() || current.active(), stop, changed: composing => current.changed(composing), delta: text => { if (current === audio) audio.delta(text); }, isRealtime: () => !!client || connecting && engine === 'realtime', canStartWithoutModel: () => engine === 'realtime' && caps?.stt === true,
-      async fixtureState(phase) { await ready; if (caps.isTest) { state(true, phase); line.textContent = ' · ' + (phase === 'speaking' ? 'Speaking' : 'Listening'); } },
+      async fixtureState(phase) { await ready; if (caps.isTest) { const fake = await window.DotAudio.openMic({}); capture = fake; $('voiceState').prepend(fake.meter); fake.push(.65); state(true, phase); line.textContent = ' · ' + (phase === 'speaking' ? 'Speaking' : 'Listening'); } },
       async fixture(events) { await ready; if (!caps.isTest) return; stop(); engine = 'realtime'; paintEngine(); epoch++; await realtime(epoch); for (const event of events || []) await testTransport?.emit(event); },
       testEvent: event => caps?.isTest ? testTransport?.emit(event) : undefined,
       testAudio: () => caps?.isTest ? capture : null,

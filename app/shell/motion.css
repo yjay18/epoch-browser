@@ -1,3 +1,4 @@
+@import url('../pages/media-chrome.css');
 /* Shared by the trusted shell, navigation and site-app chrome. */
 :root {
   --motion-k: 1;

@@ -6,36 +6,41 @@
   const say = text => { $('status').textContent = text || ''; };
   const element = (tag, text) => { const n = document.createElement(tag); if (text) n.textContent = text; return n; };
   function palette() { const style = getComputedStyle(document.documentElement), sample = document.createElement('canvas'); sample.width = sample.height = 1; const ctx = sample.getContext('2d'); return ['accent', 'fg', 'muted'].map((key, i) => { ctx.fillStyle = config.palette[i]; ctx.fillStyle = style.getPropertyValue('--' + key).trim() || config.palette[i]; ctx.fillRect(0, 0, 1, 1); return '#' + [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).map(n => n.toString(16).padStart(2, '0')).join(''); }); }
-  function estimate() { if (config) $('estimate').textContent = `2 variations · est. $${(2 * config.prices.imagePerSize[$('size').value]).toFixed(3)} · uses your OpenAI key`; }
+  function estimate() { if (config) $('estimate').textContent = `About $${(2 * config.prices.imagePerSize[$('size').value]).toFixed(2)} · uses your OpenAI key`; }
   const bytes = canvas => { const raw = atob(canvas.toDataURL('image/png').split(',')[1]); return Uint8Array.from(raw, c => c.charCodeAt(0)); };
-  function lock(value) { busy = value; $('generate').disabled = value || !config?.imageGen; $('stop').hidden = !value; }
+  function lock(value) { busy = value; $('generate').disabled = value || !config?.imageGen; $('stop').hidden = !value; $('artProgress').hidden = !value; }
   async function result(row, turn) {
-    const loaded = await api.read(row.id); if (!loaded.ok || turn !== generation) return;
-    const image = new Image(); image.src = loaded.image; await image.decode(); if (turn !== generation) return;
-    T.dimensions(image.naturalWidth, image.naturalHeight);
-    const card = element('article'); card.className = 'art-result'; card.dataset.id = row.id;
-    const canvas = element('canvas'); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
-    canvas.setAttribute('aria-label', row.title); const ctx = canvas.getContext('2d'); ctx.drawImage(image, 0, 0);
-    const original = ctx.getImageData(0, 0, canvas.width, canvas.height), controls = element('div'); controls.className = 'controls';
-    const mode = element('select'), density = element('select'), target = element('select');
-    mode.setAttribute('aria-label', 'Image style'); density.setAttribute('aria-label', 'Dot density'); target.setAttribute('aria-label', 'Use image as');
-    for (const name of ['Original', 'Dot style']) { const o = element('option', name); mode.append(o); }
-    for (const name of ['S', 'M', 'L']) { const o = element('option', name); density.append(o); } density.value = 'M'; density.hidden = true;
-    const accent = element('option', 'Look accent image'); accent.value = 'accent'; target.append(accent);
-    for (const d of config.dashboards) { const o = element('option', d.name + ' background'); o.value = d.id; target.append(o); }
-    if (config.dashboards.length) target.value = config.dashboards[0].id;
-    const save = element('button', 'Save Dot style'), use = element('button', 'Use as'); save.type = use.type = 'button'; save.hidden = true;
-    let derivative;
-    const paint = () => { const dot = mode.value === 'Dot style'; density.hidden = save.hidden = !dot; derivative = null;
-      if (!dot) ctx.putImageData(original, 0, 0);
-      else ctx.putImageData(new ImageData(T.dotStyle(original.data, canvas.width, canvas.height, density.value, palette()), canvas.width, canvas.height), 0, 0);
-    };
-    mode.onchange = density.onchange = paint;
-    async function savedId() { if (mode.value === 'Original') return row.id; if (derivative) return derivative; const r = await api.saveLibrary(bytes(canvas), row.title + ' · Dot style'); if (!r.ok) { say(r.message); return null; } derivative = r.item.id; say('Saved to art library'); return derivative; }
-    save.onclick = () => savedId().catch(() => say('Art could not save'));
-    use.onclick = async () => { use.disabled = true; try { const id = await savedId(); if (!id) return; const r = await api.use(id, target.value === 'accent' ? 'accent' : 'dashboard', target.value); say(r.ok ? 'Applied' : r.message); } finally { use.disabled = false; } };
-    controls.append(mode, density, save); const actions = element('div'); actions.className = 'controls'; actions.append(target, use);
-    card.append(canvas, element('h2', row.title), controls, actions); $('results').append(card);
+    const card = element('article'); card.className = 'art-result'; card.dataset.id = row.id; card.dataset.state = 'loading'; card.setAttribute('aria-busy','true');
+    const loader = element('span'); loader.className = 'dot-loader'; loader.setAttribute('aria-label','Loading image'); for (let i=0;i<3;i++) loader.append(element('i')); card.append(loader); $('results').append(card);
+    try {
+      const loaded = await api.read(row.id); if (turn !== generation) return; if (!loaded.ok) throw Error();
+      const image = new Image(); image.src = loaded.image; await image.decode(); if (turn !== generation) return;
+      T.dimensions(image.naturalWidth, image.naturalHeight);
+      const canvas = element('canvas'); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+      canvas.setAttribute('aria-label', row.title); const ctx = canvas.getContext('2d'); ctx.drawImage(image, 0, 0);
+      const original = ctx.getImageData(0, 0, canvas.width, canvas.height), controls = element('div'); controls.className = 'controls';
+      const mode = element('select'), density = element('select'), target = element('select');
+      mode.setAttribute('aria-label', 'Image style'); density.setAttribute('aria-label', 'Dot density'); target.setAttribute('aria-label', 'Use image as');
+      for (const name of ['Original', 'Dot style']) { const o = element('option', name); mode.append(o); }
+      for (const name of ['S', 'M', 'L']) { const o = element('option', name); density.append(o); } density.value = 'M'; density.hidden = true;
+      const accent = element('option', 'Look accent image'); accent.value = 'accent'; target.append(accent);
+      for (const d of config.dashboards) { const o = element('option', d.name + ' background'); o.value = d.id; target.append(o); }
+      if (config.dashboards.length) target.value = config.dashboards[0].id;
+      const save = element('button', 'Save Dot style'), use = element('button', 'Use as'); save.type = use.type = 'button'; save.hidden = true;
+      const caption = element('p','Original'); caption.className = 'art-caption';
+      let derivative;
+      const paint = () => { const dot = mode.value === 'Dot style'; caption.textContent = mode.value; density.hidden = save.hidden = !dot; derivative = null;
+        if (!dot) ctx.putImageData(original, 0, 0);
+        else ctx.putImageData(new ImageData(T.dotStyle(original.data, canvas.width, canvas.height, density.value, palette()), canvas.width, canvas.height), 0, 0);
+      };
+      mode.onchange = density.onchange = paint;
+      async function savedId() { if (mode.value === 'Original') return row.id; if (derivative) return derivative; const r = await api.saveLibrary(bytes(canvas), row.title + ' · Dot style'); if (!r.ok) { say(r.message); return null; } derivative = r.item.id; say('Saved to art library'); return derivative; }
+      save.onclick = () => savedId().catch(() => say('Art could not save'));
+      use.onclick = async () => { use.disabled = true; try { const id = await savedId(); if (!id) return; const r = await api.use(id, target.value === 'accent' ? 'accent' : 'dashboard', target.value); say(r.ok ? 'Applied' : r.message); } finally { use.disabled = false; } };
+      controls.append(mode, density, save); const actions = element('div'); actions.className = 'controls'; actions.append(target, use);
+      card.replaceChildren(canvas, caption, element('h2', row.title), controls, actions); card.dataset.state = 'ready';
+    } catch { if (turn === generation) { card.dataset.state = 'error'; card.replaceChildren(element('h2',row.title),element('p','Image could not load')); } }
+    finally { card.setAttribute('aria-busy','false'); }
   }
   async function render() {
     const turn = ++generation; $('results').replaceChildren(); shown = 0; $('empty').hidden = !!items.length;
@@ -45,7 +50,7 @@
   async function refresh() { const r = await api.library(); if (r.ok) { items = [...r.items].reverse(); await render(); } else say(r.message); }
   $('make').onsubmit = async e => {
     e.preventDefault(); if (busy || !config?.imageGen) return; lock(true); const turn = ++request; say('Making two variations…');
-    try { const r = await api.generate($('prompt').value, $('size').value); if (turn !== request) return; await refresh(); say(r.ok ? 'Two variations saved to your art library' : r.message); }
+    try { const r = await api.generate($('prompt').value, $('size').value); if (turn !== request) return; await refresh(); $('results').firstElementChild?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}); say(r.ok ? 'Two variations saved to your art library' : r.message); }
     catch { if (turn === request) say('Art could not be made'); } finally { if (turn === request) lock(false); }
   };
   function stop() { request++; api.stop(); lock(false); }

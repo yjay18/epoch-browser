@@ -32,7 +32,22 @@ function readAloudPage(op, arg = {}) {
       const range = selection.getRangeAt(0), at = nodes.find(p => p.node === range.startContainer);
       if (at) start = at.start + Math.max(0, Math.min(at.value.length, range.startOffset));
     }
-    let jump = null, style;
+    let jump = null, style, highlightHost, highlightRoot, activeRange;
+    // Custom Highlights preserve sentence ranges; line plates supply rounded ends without changing page nodes.
+    const drawHighlight = () => {
+      if (!activeRange) return;
+      if (!highlightHost) {
+        highlightHost = document.createElement('div'); highlightHost.setAttribute('aria-hidden','true');
+        highlightHost.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647;contain:strict';
+        highlightRoot = highlightHost.attachShadow({mode:'closed'}); document.documentElement.append(highlightHost);
+      }
+      highlightRoot.replaceChildren(...Array.from(activeRange.getClientRects(), r => {
+        const plate = document.createElement('span');
+        plate.style.cssText = `position:absolute;left:${r.x-2}px;top:${r.y}px;width:${r.width}px;height:${r.height}px;padding:0 2px;border-radius:3px;box-decoration-break:clone;background:#ff6a2b44;pointer-events:none`;
+        return plate;
+      }));
+    };
+    window.addEventListener('scroll',drawHighlight,true); window.addEventListener('resize',drawHighlight);
     const clicked = e => { if (!e.isTrusted) return; const p = paragraphs.find(p => p.element === e.target || p.element.contains(e.target)); if (p) jump = p.start; };
     root.addEventListener('click', clicked, true);
     s = window.__dotReadAloud = { text, nodes,
@@ -41,15 +56,16 @@ function readAloudPage(op, arg = {}) {
         if (!from || !to || !from.node.isConnected || !to.node.isConnected || from.node.textContent !== from.value || to.node.textContent !== to.value || !safe(from.node.parentElement) || !safe(to.node.parentElement)) return false;
         const range = document.createRange(); range.setStart(from.node, a - from.start); range.setEnd(to.node, b - to.start);
         if (typeof Highlight !== 'undefined' && CSS.highlights) {
-          if (!style) { style = new CSSStyleSheet(); style.replaceSync('::highlight(dot-read-aloud){background:#ff6a2b55;color:inherit}'); if (root.getRootNode() instanceof ShadowRoot) root.getRootNode().adoptedStyleSheets = [...root.getRootNode().adoptedStyleSheets, style]; else document.adoptedStyleSheets = [...document.adoptedStyleSheets, style]; }
+          if (!style) { style = new CSSStyleSheet(); style.replaceSync('::highlight(dot-read-aloud){background:transparent;color:inherit}'); if (root.getRootNode() instanceof ShadowRoot) root.getRootNode().adoptedStyleSheets = [...root.getRootNode().adoptedStyleSheets, style]; else document.adoptedStyleSheets = [...document.adoptedStyleSheets, style]; }
           CSS.highlights.set('dot-read-aloud', new Highlight(range));
+          activeRange = range; drawHighlight();
         }
         const e = from.node.parentElement, r = e.getBoundingClientRect();
         if (r.top < 0 || r.bottom > innerHeight) e.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
         return true;
       },
       poll() { const value = jump; jump = null; return value; },
-      stop() { root.removeEventListener('click', clicked, true); CSS.highlights?.delete('dot-read-aloud'); if (style) { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => s !== style); if (root.getRootNode() instanceof ShadowRoot) root.getRootNode().adoptedStyleSheets = root.getRootNode().adoptedStyleSheets.filter(s => s !== style); } nodes.length = 0; text = ''; }
+      stop() { activeRange = null; highlightHost?.remove(); window.removeEventListener('scroll',drawHighlight,true); window.removeEventListener('resize',drawHighlight); root.removeEventListener('click', clicked, true); CSS.highlights?.delete('dot-read-aloud'); if (style) { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => s !== style); if (root.getRootNode() instanceof ShadowRoot) root.getRootNode().adoptedStyleSheets = root.getRootNode().adoptedStyleSheets.filter(s => s !== style); } nodes.length = 0; text = ''; }
     };
     return { text, start, title: document.title.slice(0, 200) };
   }

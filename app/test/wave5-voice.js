@@ -24,7 +24,7 @@ function extraction() {
     const e = { tagName: tag.toUpperCase(), id: '', parentElement: parent, style: { opacity: '1', display: 'block', visibility: 'visible', webkitTextSecurity: 'none' }, getAttribute(k) { return this[k] || ''; },
       matches(selector) { return selector.split(',').some(raw => { const s = raw.trim(); return s === tag || s === 'form' && tag === 'form' || s === '[hidden]' && this.hidden || s === '[aria-hidden="true"]' && this['aria-hidden'] === 'true' || s.startsWith('[contenteditable]') && this.isContentEditable || s === '[autocomplete]' && !!this.autocomplete; }); },
       closest(selector) { for (let p = this; p; p = p.parentElement) if (selector.split(',').includes(p.tagName.toLowerCase())) return p; return null; },
-      getClientRects: () => [1], getBoundingClientRect: () => ({ top: 20, bottom: 60 }), addEventListener() {}, removeEventListener() {}, getRootNode: () => document,
+      getClientRects: () => [1], getBoundingClientRect: () => ({ top: 20, bottom: 60 }), addEventListener() {}, removeEventListener() {}, getRootNode: () => document, attachShadow: () => ({replaceChildren(...nodes){state.plates=nodes;}}), setAttribute() {}, remove() {state.removed=true;},
       scrollIntoView() { state.scrolled = true; }, ...properties };
     Object.defineProperty(e, 'value', { get() { throw Error('Field value read'); } }); elements.push(e); return e;
   };
@@ -34,9 +34,9 @@ function extraction() {
   text('password-secret', element('input', main)); text('card-secret', element('p', element('form', main))); text('OTP-secret', element('span', main, { id: 'one-time-code' }));
   text('hidden-secret', element('span', element('div', main, { hidden: true }))); text('invisible-secret', element('span', main, { style: { opacity: '0' } })); text('4111 1111 1111 1111', p1);
   let cursor = 0;
-  const document = { title: 'Fixture article', body: main, querySelector: () => main, createTreeWalker: () => ({ nextNode: () => texts[cursor++] || null }),
-    createRange: () => ({ setStart(n, p) { state.from = [n.textContent, p]; }, setEnd(n, p) { state.to = [n.textContent, p]; } }), adoptedStyleSheets: [] };
-  const window = { getSelection: () => null };
+  const document = { documentElement: {append() {}}, createElement: tag => element(tag), title: 'Fixture article', body: main, querySelector: () => main, createTreeWalker: () => ({ nextNode: () => texts[cursor++] || null }),
+    createRange: () => ({ getClientRects: () => [{x:20,y:20,width:160,height:20},{x:20,y:40,width:80,height:20}], setStart(n, p) { state.from = [n.textContent, p]; }, setEnd(n, p) { state.to = [n.textContent, p]; } }), adoptedStyleSheets: [] };
+  const window = { getSelection: () => null, addEventListener() {}, removeEventListener() {} };
   const sandbox = { window, document, NodeFilter: { SHOW_TEXT: 4 }, getComputedStyle: e => e.style, innerHeight: 800, CSS: { highlights }, Highlight: class { constructor(r) { this.range = r; } }, ShadowRoot: class {}, CSSStyleSheet: class { replaceSync() {} }, matchMedia: () => ({ matches: true }) };
   const run = (op, args) => vm.runInNewContext('(' + require('../read-aloud-page').readAloudPage + ')(' + JSON.stringify(op) + ',' + JSON.stringify(args || {}) + ')', sandbox);
   const result = run('extract');
@@ -45,10 +45,10 @@ function extraction() {
   const chunks = reading.sentences(result.text);
   assert.deepEqual(chunks.map(c => c.text), ['Hello world.', 'Second sentence!', 'Another paragraph.']);
   for (const chunk of chunks) { assert.equal(result.text.slice(chunk.start, chunk.end), chunk.text); assert.equal(run('highlight', chunk), true); }
-  assert.equal(highlights.size, 1); run('stop'); assert.equal(highlights.size, 0);
+  assert.equal(highlights.size, 1); assert.equal(state.plates.length,2); assert.match(state.plates[0].style.cssText,/padding:0 2px;border-radius:3px;box-decoration-break:clone/); run('stop'); assert.equal(highlights.size, 0); assert(state.removed);
   assert.equal(reading.position(chunks, 15), 1);
   const long = reading.sentences('word '.repeat(2000)); assert(long.length > 1); assert(long.every(c => c.text.length <= 4000));
-  assert.equal(reading.costCopy('x'.repeat(6000), .015), 'About $0.09 est. · Mac voice is free');
+  assert.equal(reading.costCopy('x'.repeat(6000), .015), 'About $0.09 · Mac voice is free');
 }
 function timerFixture() {
   let now = 0, id = 0; const timers = new Map();
@@ -73,7 +73,7 @@ async function voiceLoop() {
 }
 async function noDevices() {
   const events = {}; let microphones = 0, sounds = 0;
-  const node = () => ({ children: [], classList: { toggle() {} }, setAttribute() {}, append(n) { this.children.push(n); }, remove() {} });
+  const node = () => ({ children: [], style: { setProperty() {} }, classList: { toggle() {} }, setAttribute() {}, append(n) { this.children.push(n); }, remove() {} });
   const window = { dotMedia: { capabilities: async () => ({ ok: true, isTest: true }), stop: async () => ({ ok: true }) }, addEventListener: (n, f) => events[n] = f };
   const sandbox = { window, document: { hidden: false, createElement: node, body: { append() {} }, addEventListener: (n, f) => events[n] = f }, Blob, Uint8Array, ArrayBuffer, queueMicrotask, setTimeout, clearTimeout,
     navigator: { mediaDevices: { getUserMedia() { microphones++; throw Error(); } } }, Audio: function () { sounds++; throw Error(); } };

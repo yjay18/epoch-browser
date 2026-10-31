@@ -8517,3 +8517,68 @@ Exact new `test/e2eWave5Voice.js` check names (the last group expands per channe
 **Wave 5 security regression checks (§77–80).** `test/wave5-security.js` is included in `npm run check`: every blocked IPv4/IPv6 class and public boundary, mixed/failed DNS and PNA refusal before a session GET; all four image AI actions with no original fetch, viewport/zoom crop, private-mask/capture/geometry refusal and password-name classification; secret input rejection across speech, STT, vision, captions/notes translation, art/edit/title and Realtime instructions; redacted OCR/transcripts/summaries/read-aloud offsets and split Realtime output; fake-clock/fake-server Realtime floor, zero/lower/duplicate reports, persistent reservations, autonomous cap/time/heartbeat hangup; saved meeting → checklist → reload → fresh chat initial taint and retained checklist editing. `test/wave5-image.js` supplies synthetic `resolveHost` results for its session-fetch check.
 
 Updated integrator e2e files: `test/e2eWave5Image.js` adds `Wave 5 Image Explain captures without fetching original bytes`, `Wave 5 Image password-named image is refused before AI`, and `Wave 5 Image <ocr|translate|describe> uses a masked crop without fetching`. `test/e2eWave5Voice.js` adds `Wave 5 Voice media text rejects recognizable keys` and `Wave 5 Voice rejects web sender media:realtime-heartbeat`. `test/e2eWave5Listen.js` adds `Wave 5 Listen promoted actions retain captured provenance and chat taint`. `test/shotWave5Image.js` points the existing context-card scene at actual image pixels; no scenes or shortcuts were added, and the integrated expected PNG count remains **248**. Electron/e2e/shots are not runnable in the fix-builder sandbox.
+
+## 81. Wave 5 design review fixes
+
+`pages/media-chrome.css`, imported by both motion sheets, owns `.dot-floating`, `.dot-close`,
+`.dot-primary`/`.primary`, `.dot-card-header`, Dot media selects and the three-dot loader. Floating media plates
+use an opaque raised surface, a 1 px border and only an inset `0 1px 2px rgb(0 0 0/.08)` shadow.
+Native captions, notes sheets and the reader fill their existing view bounds without transparent shadow padding.
+Chrome buttons use 13 px Geist Mono; headers pair a 16 px mask with a 15 px medium title. All three media close
+buttons share a 28 px hit target and a 12 px, 1.5 px cross, with keyboard-only focus outlines. `light-dark()` gives
+shared primaries `#b4441a` / `#fff` in every light Look without changing the accent. Dot's field chevron, checkbox
+accent and existing switch are reused. Entrances/loaders retain §76 tokens; reduced motion disables repeats.
+
+Chat's app grid has a bounded `minmax(0,1fr)` row. Its main column clips, the transcript uses `flex:1 1 0` with
+`min-height:0` and scrolling, and the composer does not shrink. Voice status, Realtime cost/controls and tool confirms
+live in one composer footer. The engine popover belongs to its trigger anchor, above the composer action row;
+the chevron stays beside the round voice button and hides with typing. `test/voice-geometry.js` is serialized into
+both hidden e2e and shot renderers: it checks every visible footer/menu bound, the unchanged one-row contract and
+menu anchoring. E2E checks full chat and the 400 px dock, including transcript shrinkage for both voice engines.
+The existing `test/e2e5d.js` row checks remain intact.
+
+Captions options occupy a separate tightly bounded 280 px native `menuView`, registered as the same trusted
+captions document with `?menu=1`. Opening/closing it never changes the live plate's bounds. It appears above Options,
+flipping/clamping only when the viewport cannot fit it. It uses descriptive sizes, disables/unchecks the displayed
+original switch while translation is off, and exposes Copy as a menu action with no duplicate Stop. The menu does
+not arm a microphone, mix audio or end recording on unload. Session teardown destroys both views and clears the
+bar/tab indicators. The existing exact-document/window/frame IPC boundary remains; no new channels were added.
+Notes sheets receive a bounded trigger rectangle from the shell and open 8 px below it (above a bottom bar),
+clamped to the page. A new session clears stale bar feedback. Recording dots are 6 px badges inside favicons, so
+neither pinned nor regular tabs gain width. Take notes retains its existing active-audible-tab condition.
+
+Voice listening is a fitted, single-line pill with a 360 px maximum; confirmations use a card capped at 420 px.
+Multi-tab confirmations show one count/target question and Cancel / Close tabs. DotAudio paints its accent dots
+with independent, mic-level-driven opacity from .35 to 1. Reader transport masks distinguish previous/pause/next;
+test playback holds the current sentence in the speaking state. Reader preferences are grouped on the right,
+with × speed labels and actual voice names. Isolated rounded line plates supply the sentence highlight's 2 px
+insets/3 px ends without replacing source text nodes; the existing Custom Highlight ranges still identify sentences.
+Scroll/resize updates and teardown preserve those bounds and remove the decoration/listeners.
+
+Settings places Voice and images immediately after AI and renumbers navigation consecutively. Media engine cards
+size to their content; Realtime-only fields follow the selected engine, including an 80 px minutes field. Captions
+use the Models grid and the existing transcript switch. Voice speed uses the full 36 px control row, accent fill
+and thumb, and a right-aligned value. The image model, Make art row and key link have explicit labels. Read aloud
+owns the key helper; redundant estimate/default copy is removed.
+
+Image cards and the right-docked description list use the shared surface/header/close rules. Image labels are
+number-only badges inset 8 px inside the image. Make art and the editor share glyph-left page headers; Make art
+is also the tab title. Art cards expose loading/ready/error states and Original/Dot style captions; newly generated
+results scroll into view. The editor exposes loading/empty/error states and a light 8 px checker for light Looks.
+The existing synthetic fixture already produces a 640×400 coast picture; its output dimensions are now asserted.
+E2E reads opaque, distinct sky/sun pixels from both original art and editor canvases, rather than accepting dimensions
+alone. The editor uses labelled resize rows, an 8 px gap, Apply crop and three equal transform buttons.
+
+Saved notes automatically open the sole note while hiding its picker, and selected choices get an accent state.
+Safe actions precede a trailing danger-coloured Delete. Dates omit seconds, note titles are 20 px medium and light
+section headings use `#b4441a`. The profile-storage filler line is removed.
+
+`test/wave5-design.js` is added to `npm run check`: actual native layout with fake views (normal/narrow/short and
+bottom-bar placement), plus the real notes renderer with synthetic records (one-note access, picker selection,
+action order and date). Audio level and rounded-highlight assertions extend the existing base/voice Node checks.
+Wave 5 Base/Listen/Image/Voice e2e assertions and existing Listen/Image/Voice shot fixtures cover the changed labels,
+state and geometry. The scene names/count remain **248 PNGs**. Electron, e2e, screenshot rendering, real microphone,
+sound, native input and macOS voice behavior remain integrator verification; this builder runs Node only.
+Review item 40's tab squeeze and already-fixed Take notes behavior are intentionally unchanged. Image tools remains
+immediately beside Save image in the existing context-menu builder. No new dependency, shortcut, model call, key
+access, install or commit is introduced.

@@ -357,8 +357,8 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
        border: 1px solid var(--line-strong); background: none; color: var(--fg); font: 12px var(--mono); }
 .btn:hover { background: var(--hover); }
 .btn kbd { padding: 0 5px; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #09090a; font-weight: 500; }
-.btn.primary:hover { background: #ff7d45; }
+.btn.primary { background: var(--primary-fill); border-color: var(--primary-fill); color: var(--primary-text); font-weight: 500; }
+.btn.primary:hover { background: color-mix(in srgb,var(--primary-fill) 90%,var(--primary-text)); }
 .btn.primary kbd { color: var(--bg); border-color: color-mix(in srgb, var(--bg) 35%, transparent); }
 
 /* ---------- bookmarks bar: optional row 3 under the command box ---------- */

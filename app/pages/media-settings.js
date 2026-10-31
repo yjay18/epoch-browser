@@ -28,7 +28,7 @@
   }
   function render() {
     if (!value) return;
-    $('mediaNaturalVoice').checked = value.naturalVoice; $('mediaSpeed').value = value.speed; $('mediaSpeedValue').textContent = value.speed + '×';
+    $('mediaNaturalVoice').checked = value.naturalVoice; $('mediaSpeed').value = value.speed; $('mediaSpeed').style.setProperty('--range-fill', ((value.speed - .75) / 1.25 * 100) + '%'); $('mediaSpeedValue').textContent = value.speed + '×';
     voices(); for (const key of Object.keys(config.MODELS)) $(key).value = value[key];
     renderSlots();
   }
@@ -64,7 +64,7 @@
   $('mediaAddKey').onclick = () => window.openSettingsSection('ai');
   $('mediaNaturalVoice').onchange = () => save({ naturalVoice: $('mediaNaturalVoice').checked });
   $('mediaVoice').onchange = () => { stop(); save({ voice: $('mediaVoice').value }); };
-  $('mediaSpeed').oninput = () => { $('mediaSpeedValue').textContent = $('mediaSpeed').value + '×'; };
+  $('mediaSpeed').oninput = () => { $('mediaSpeed').style.setProperty('--range-fill', ((Number($('mediaSpeed').value) - .75) / 1.25 * 100) + '%'); $('mediaSpeedValue').textContent = $('mediaSpeed').value + '×'; };
   $('mediaSpeed').onchange = () => save({ speed: Number($('mediaSpeed').value) });
   for (const [key, models] of Object.entries(config.MODELS)) {
     for (const model of models) { const o = document.createElement('option'); o.value = model; o.textContent = model; $(key).append(o); }

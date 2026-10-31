@@ -31,12 +31,12 @@ function overlay(descriptions, aria, tokens, motion) {
   if (document.hidden) host.style.setProperty('--motion-k', '0');
   const shadow = host.attachShadow({ mode: 'closed' }), style = document.createElement('style');
   style.textContent = motion + '\nspan{animation:page-row var(--t-base) var(--ease-out)}'; shadow.append(style);
-  const place = () => { for (const child of shadow.children) { if (!child.dataset.n) continue; const image = s.images[Number(child.dataset.n) - 1]?.el; if (!image?.isConnected) { child.hidden = true; continue; } const r = image.getBoundingClientRect(); child.style.left = Math.max(0, r.x) + 'px'; child.style.top = Math.max(0, r.y) + 'px'; } };
+  const place = () => { for (const child of shadow.children) { if (!child.dataset.n) continue; const image = s.images[Number(child.dataset.n) - 1]?.el; if (!image?.isConnected) { child.hidden = true; continue; } const r = image.getBoundingClientRect(); child.style.left = Math.max(0, r.x + 8) + 'px'; child.style.top = Math.max(0, r.bottom - 8) + 'px'; child.style.maxWidth = Math.max(0,r.width - 16) + 'px'; } };
   for (const d of descriptions) {
     const original = s.images[d.n - 1], image = original?.el;
     if (!image?.isConnected || image.currentSrc !== original.src) continue;
-    const label = document.createElement('span'); label.dataset.n = d.n; label.textContent = d.n + ' · ' + d.text;
-    label.style.cssText = 'position:absolute;max-width:250px;padding:5px 9px;border-radius:6px;background:var(--panel,#181818);color:var(--fg,#ecebe6);border:1px solid var(--accent,#ff6a2b);font:12px/1.4 system-ui;box-shadow:0 2px 8px #0005'; shadow.append(label);
+    const label = document.createElement('span'); label.dataset.n = d.n; label.textContent = String(d.n); label.title = d.text;
+    label.style.cssText = 'position:absolute;box-sizing:border-box;transform:translateY(-100%);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;padding:5px 9px;border-radius:6px;background:var(--panel,#181818);color:var(--fg,#ecebe6);border:1px solid var(--accent,#ff6a2b);font:12px/1.4 Geist,system-ui;box-shadow:inset 0 1px 2px rgb(0 0 0/.08)'; shadow.append(label);
     if (aria && !image.getAttribute('alt')?.trim() && image.getAttribute('role') !== 'presentation') { const before = image.getAttribute('aria-label'); image.setAttribute('aria-label', d.text); s.labels.push({ el: image, before, text: d.text }); }
   }
   s.host = host; document.documentElement.append(host); place();

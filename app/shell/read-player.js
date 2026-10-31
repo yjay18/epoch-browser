@@ -5,11 +5,14 @@
   const data = await api.data(); if (!data.ok) return api.close();
   window.dotPanelPresets.addMasks(data.symbols);
   const icon = (id, name) => { $(id).innerHTML = window.dotPanelPresets.symbol(name); };
-  for (const [id, name] of [['readClose', 'voice-close'], ['readBack', 'voice-back'], ['readNext', 'voice-next']]) icon(id, name);
-  $('readTitle').textContent = data.title || 'Read aloud';
+  for (const [id, name] of [['readGlyph', 'voice-mic'], ['readBack', 'voice-back'], ['readNext', 'voice-next']]) icon(id, name);
+  $('readTitle').textContent = 'Read aloud'; $('readTitle').title = data.title;
   $('readSpeed').value = data.settings.speed;
   $('readVoice').value = data.naturalVoice && data.settings.naturalVoice && !data.settings.voice.startsWith('system:') ? 'natural' : 'mac';
   $('readVoice').options[0].disabled = !data.naturalVoice;
+  $('readVoice').options[0].textContent = data.settings.voice.startsWith('system:') ? 'Alloy' : data.settings.voice[0].toUpperCase() + data.settings.voice.slice(1);
+  function localVoiceName() { const voices = window.speechSynthesis?.getVoices().filter(v => v.localService) || []; const voice = voices.find(v => 'system:' + v.name === data.settings.voice) || voices[0]; $('readVoice').options[1].textContent = voice?.name || (data.settings.voice.startsWith('system:') ? data.settings.voice.slice(7) : 'System voice'); }
+  localVoiceName(); window.speechSynthesis?.addEventListener('voiceschanged', localVoiceName);
   const chunks = core.sentences(data.text); let at = core.position(chunks, data.start), generation = 0, playing = false, paused = false, speechResolve, player, utterance, next, confirmationToken, confirmed = false, naturalApproved = data.text.length <= 5000, closed = false;
   const status = text => { $('readStatus').textContent = text; };
   const paint = () => { icon('readPlay', playing ? 'voice-pause' : 'voice-play'); $('readPlay').setAttribute('aria-label', playing ? 'Pause' : 'Play'); $('readPlay').title = playing ? 'Pause' : 'Play'; };
@@ -44,7 +47,7 @@
       }
       if (turn !== generation) return;
       // Test mode never plays sound and advances only through the controls, keeping fixture positions observable.
-      if (data.isTest) { pause(); return; }
+      if (data.isTest) return;
       at++;
     }
     if (turn === generation) { pause(); at = 0; status('Finished'); }
@@ -59,7 +62,7 @@
   $('readSpeed').onchange = $('readVoice').onchange = () => { pause(); play(); };
   $('readClose').onclick = stop;
   api.onJump(({ offset }) => jump(core.position(chunks, offset)));
-  api.onLook(look => { const bg = look.tokens?.bg; if (bg) document.documentElement.style.setProperty('--bg', bg); for (const key of ['fg', 'muted', 'line', 'accent']) if (look.tokens?.[key]) document.documentElement.style.setProperty('--' + key, look.tokens[key]); document.body.classList.toggle('light', look.theme === 'light'); });
+  api.onLook(look => { const bg = look.tokens?.bg; if (bg) document.documentElement.style.setProperty('--bg', bg); for (const key of ['fg', 'muted', 'line', 'accent']) if (look.tokens?.[key]) document.documentElement.style.setProperty('--' + key, look.tokens[key]); document.body.classList.toggle('light', look.tokens?.['color-scheme'] === 'light'); });
   window.addEventListener('keydown', e => { if (e.key === 'Escape') stop(); });
   window.addEventListener('pagehide', () => { closed = true; pause(); media.stop(); });
   // Switching tabs hides only the player; playback continues until navigation or explicit Stop.

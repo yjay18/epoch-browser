@@ -8,6 +8,7 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, invoke, base }) => 
     tab = tabs.openSettings(); await loaded(tab); const wc = W(tab), run = js => wc.executeJavaScript(js, true);
     await run("openSettingsSection('media');true");
     check('Wave 5 Base settings section renders', !!await until(() => run("!document.getElementById('s-media').hidden && document.getElementById('mediaVoice').options.length >= 11 && !!window.DotMediaSettings")));
+    check('Wave 5 Base media follows AI and uses labelled image controls', await run("document.getElementById('s-ai').nextElementSibling.id==='s-media' && document.querySelector('label[for=imageModel]').textContent.includes('Image model') && document.querySelector('#media-listen .media-controls') && document.getElementById('notesSaveTranscript').getAttribute('role')==='switch'"));
     check('Wave 5 Base settings show missing OpenAI key', !!await until(() => run("document.getElementById('mediaProvider').textContent === 'Add an OpenAI key in Settings › AI' && !document.getElementById('mediaAddKey').hidden")));
     await run("document.getElementById('mediaVoice').value='coral';document.getElementById('mediaVoice').dispatchEvent(new Event('change'));true");
     check('Wave 5 Base settings save through IPC', !!await until(() => store.get('media').voice === 'coral'));

@@ -31,7 +31,7 @@
       else voiceMs = 0;
     };
   }
-  function paint(node, level, opts) { for (let i = 0; i < 5; i++) node.children[i].classList.toggle('lit', level * 5 > i); opts.onLevel?.(level); }
+  function paint(node, level, opts) { for (let i = 0; i < 5; i++) { node.children[i].classList.toggle('lit', level * 5 > i); node.children[i].style.setProperty('--level-opacity', .35 + .65 * Math.max(0, Math.min(1, level * 5 - i))); } opts.onLevel?.(level); }
   function watch(controller) {
     live.add(controller);
     return controller;
