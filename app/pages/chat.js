@@ -88,9 +88,9 @@ function inlineLines(parent, lines) {
 }
 function codeBlock(lang, text) {
   const copy = button('Copy', 'copy mono', 'Copy code', async () => {
-    try { await navigator.clipboard.writeText(text); copy.textContent = 'Copied'; }
+    try { await navigator.clipboard.writeText(text); copy.textContent = 'Copied'; copy.dataset.copied='true'; }
     catch { const r = document.createRange(); r.selectNodeContents(pre); getSelection().removeAllRanges(); getSelection().addRange(r); copy.textContent = 'Press ⌘C'; }
-    setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
+    setTimeout(() => { copy.textContent = 'Copy'; delete copy.dataset.copied; }, 1500);
   });
   const pre = el('pre', null, null, el('code', null, text));
   return el('div', 'code', null, el('div', 'code-head', null, el('span', 'lang mono', lang || 'Code'), copy), pre);
@@ -227,15 +227,15 @@ function fillReply(node, m) {
 const replyNode = id => document.querySelector(`.msg.ai[data-id="${CSS.escape(id)}"]`);
 
 let emptyEl = null; // the "ask anything" note, shown while a chat has no messages
-function renderLog() {
+function renderLog(inserted = []) {
   const log = $('log');
-  log.replaceChildren(...(S.messages.length ? S.messages.map(msgNode) : [emptyEl]));
+  log.replaceChildren(...(S.messages.length ? S.messages.map(m=>{const node=msgNode(m);if(inserted.includes(m))window.DotPageMotion?.animate(node,[{opacity:0,transform:'translateY(6px)'},{opacity:1,transform:'none'}]);return node;}) : [emptyEl]));
   log.scrollTop = log.scrollHeight;
   renderSpend();
 }
 function renderSpend() {
   // each message at its own model's prices (a chat may switch models), as main recorded it
-  $('spend').textContent = spendText(spendOf(S.messages));
+  const badge=$('spend'),value=spendText(spendOf(S.messages)),changed=badge.textContent&&badge.textContent!==value;badge.textContent=value;if(changed)window.DotPageMotion?.pop(badge);
 }
 const near = () => { const l = $('log'); return l.scrollHeight - l.scrollTop - l.clientHeight < 80; };
 
@@ -281,6 +281,7 @@ function renderList() {
     const li = el('li', null, null, open, el('span', 'acts', null, ren, del));
     return li;
   }));
+  window.DotPageMotion?.rows(ul);
 }
 function renameRow(li, c) {
   const f = el('input', 'field');
@@ -302,7 +303,7 @@ function renameRow(li, c) {
   f.select();
 }
 
-async function openChat(id) {
+async function openChat(id, inserted = false) {
   voice.stop();
   selection = null; renderSelection();
   const r = await call(api.get(id));
@@ -317,7 +318,7 @@ async function openChat(id) {
   $('title').textContent = r.chat.title;
   if (r.chat.provider && r.chat.model) selectModel(r.chat.provider, r.chat.model);
   setBusy(!!live);
-  renderLog();
+  renderLog(inserted ? S.messages.slice(-2) : []);
   renderList();
   closeSide();
   $('input').focus();
@@ -396,6 +397,7 @@ function openMenu() {
   $('modelFilter').value = '';
   $('modelMenu').hidden = false; $('modelBtn').setAttribute('aria-expanded', 'true');
   renderMenu();
+  window.DotPageMotion?.rows($('provPane'),false);window.DotPageMotion?.rows($('modelPane'),false);
   ($('provPane').querySelector('li[aria-selected="true"]') || $('provPane').querySelector('li[role="option"]'))?.focus();
 }
 function closeMenu(refocus) {
@@ -558,7 +560,7 @@ function listen() {
       selection = null; renderSelection();
       autosize();
       $('attach').hidden = true;
-      renderLog();
+      renderLog([d.user,d.reply]);
       return loadList();
     }
     if (d.kind === 'wait' && d.chatId === S.chatId) { const m = S.messages.find(x => x.id === d.messageId), node = replyNode(d.messageId); if (m && m.streaming) { m.waiting = d.text || ''; if (node) fillReply(node, m); } return; }
@@ -571,7 +573,7 @@ function listen() {
       renderSpend();
       setBusy(false);
     }
-    if (d.kind === 'start' && d.chatId === S.chatId && d.nonce !== S.nonce) return openChat(S.chatId); // sent from the other view
+    if (d.kind === 'start' && d.chatId === S.chatId && d.nonce !== S.nonce) return openChat(S.chatId, true); // sent from the other view
     if (d.kind === 'show' && typeof d.chatId === 'string' && /^[a-f0-9]{16}$/.test(d.chatId)) return openChat(d.chatId); // 70: a Recall result
     if (d.kind === 'mode' || d.kind === 'models') return loadModels(true); // a key added or cleared, a list refreshed
     if (d.kind === 'list' && d.deleted && d.deleted === S.chatId) newChat();
@@ -593,7 +595,11 @@ function listen() {
 }
 
 // ---------- wiring ----------
-function autosize() { renderAction(); const t = $('input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; }
+function autosize() {
+  renderAction(); const t=$('input'),box=$('composer'),before=box.getBoundingClientRect();
+  t.style.height='auto';t.style.height=Math.min(t.scrollHeight,Math.min(220,innerHeight*.3))+'px';
+  const after=box.getBoundingClientRect();if(before.top!==after.top)window.DotPageMotion?.animate(box,[{translate:'0px '+(before.top-after.top)+'px'},{translate:'0px 0px'}],'--t-base','--ease-std');
+}
 function openSide() { document.body.classList.add('side-open'); $('sideBtn').setAttribute('aria-expanded', 'true'); }
 function closeSide() { document.body.classList.remove('side-open'); $('sideBtn').setAttribute('aria-expanded', 'false'); }
 

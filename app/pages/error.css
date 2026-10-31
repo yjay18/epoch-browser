@@ -1,4 +1,4 @@
-/* Error page. OWNER: NAV builder. Contract: ../ARCHITECTURE.md 14.4. The shell's tokens; calm, no motion. */
+/* Error page. OWNER: NAV builder. Contract: ../ARCHITECTURE.md 14.4. The shell's tokens; calm motion. */
 :root {
   --bg: #09090a; --fg: #ecebe6; --muted: #8b8982;
   --line: rgba(255,255,255,.08); --line-strong: rgba(255,255,255,.14); --accent: #ff6a2b;
@@ -31,3 +31,7 @@ h1 { margin: 0; font-size: 19px; font-weight: 500; letter-spacing: -.01em; overf
 /* 69: HTTPS-only's "Always for this site" under Continue */
 label.hint { display: flex; align-items: center; gap: 6px; margin-top: 10px; cursor: pointer; }
 label.hint input { margin: 0; accent-color: var(--accent); }
+
+.btn { border-radius:6px; transition:background-color var(--t-quick),color var(--t-quick),transform var(--t-quick) var(--ease-out); background:color-mix(in srgb,var(--fg) 3%,transparent); }
+.btn:hover { background:var(--hover,color-mix(in srgb,var(--fg) 6%,transparent)); }
+.actions { flex-wrap:wrap; justify-content:center; }

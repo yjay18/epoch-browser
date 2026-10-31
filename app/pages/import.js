@@ -1,6 +1,8 @@
 // Import controls mounted in the trusted shell. Source strings use textContent; secrets never reach this view.
 'use strict';
 window.DotImportMount = function(root, api, on) {
+const entered=new WeakSet();
+const enterRows=box=>{if(window.DotPageMotion)return window.DotPageMotion.rows(box);if(!box.children.length||entered.has(box))return;entered.add(box);[...box.children].slice(0,8).forEach((row,i)=>{row.style.animation='page-row var(--t-base) var(--ease-out) backwards';row.style.animationDelay='calc(18ms * '+i+' * var(--motion-k,1))';});};
 const sentence=window.DotCopy?.sentence||(text=>text);
 
 const $ = id => root.querySelector("#" + id);
@@ -117,7 +119,7 @@ function renderBrowsers(list) {
   $('noBrowsers').hidden = list.length > 0;
   for (const b of list) {
     const row = el('div', 'row');
-    row.append(el('span', 'name', b.name));
+    const name=el('span','name',b.name);name.title=b.name;row.append(name);
     let sel = null;
     if (b.profiles.length > 1) {
       sel = el('select', 'field');
@@ -131,6 +133,7 @@ function renderBrowsers(list) {
     row.append(go);
     box.append(row);
   }
+  enterRows(box);
 }
 
 async function preview(b, profile) {

@@ -26,8 +26,9 @@ async function search() {
     open.append(marked('span', 'recall-title', item.title, item.titleMarks), meta);
     if (item.snippet) open.append(marked('p', 'recall-snippet', item.snippet, item.marks));
     open.onclick = async () => { const x = await api.open(item.kind, item.id); if (!x.ok) $('recallStatus').textContent = x.message || 'That result is gone'; };
-    li.append(open); list.append(li);
+    open.title=item.title;li.append(open); list.append(li);
   }
+  window.DotPageMotion?.rows(list);
 }
 $('recallForm').onsubmit = e => { e.preventDefault(); clearTimeout(timer); search(); };
 $('recallQuery').oninput = () => { clearTimeout(timer); timer = setTimeout(search, 150); };

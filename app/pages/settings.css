@@ -1,4 +1,4 @@
-/* dot://settings. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 14.7, 17.10 and 25.9. The shell's language: calm, no motion. */
+/* dot://settings. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 14.7, 17.10 and 25.9. The shell's language: calm motion. */
 :root {
   color-scheme: dark;
   --bg: #09090a; --fg: #ecebe6; --muted: #8b8982; --soft: #c4c2bb;
@@ -410,3 +410,41 @@ input.switch:hover:not(:disabled) { border-color:var(--accent); }
 .account-glyph{width:22px;height:22px;fill:var(--accent);flex:none}#accountForm{margin-top:20px;max-width:560px}#accountForm label{display:block;margin-top:12px}#accountForm .field{width:100%}
 
 #s-accounts .status,#accountHelp{font-family:var(--sans)}
+
+/* Motion and placement: a fixed header above a separately scrolling section list. */
+#settingsNavigation { display:flex; flex-direction:column; overflow:hidden; padding-bottom:16px; }
+#settingsNavigation h1,#settingsSearchForm { flex:none; }
+#settingsSections { position:relative; display:flex; flex-direction:column; overflow-y:auto; min-height:0; padding:2px 3px 8px; margin:0 -3px; scrollbar-width:thin; }
+#settingsSections button { flex:none; min-height:32px; transition:background-color var(--t-quick),color var(--t-quick); }
+#settingsSections button[aria-current=page] { background:color-mix(in srgb,var(--accent) 12%,transparent); }
+#settings > section { transition:opacity var(--t-base) var(--ease-out),display var(--t-base) allow-discrete; }
+#settings > section[hidden] { opacity:0; transition-duration:var(--t-quick); transition-timing-function:var(--ease-in); }
+@starting-style { #settings > section:not([hidden]) { opacity:0; } }
+input.switch::after,input.switch:checked::after { left:3px; transition:transform var(--t-base) var(--ease-pop),background-color var(--t-base); animation:none; }
+input.switch:checked::after { transform:translateX(14px); }
+.btn,.field { border-radius:6px; }
+.btn:not(.small) { height:32px; }
+.btn.small { height:28px; }
+.actions,.inline { flex-wrap:wrap; }
+.inline > .field { flex:1 1 160px; }
+.grid > * { min-width:0; max-width:100%; }
+.rows li { flex-wrap:wrap; }
+.profile > .label,.space > .label { overflow-wrap:anywhere; }
+#linkRules li { border-color:var(--line); flex-wrap:wrap; }
+#settingsNavigation ~ main { min-width:0; }
+main#settings:not(:has(> section[id^=s-])) { margin-inline:auto; max-width:1000px; }
+@media(max-width:900px) {
+ #settingsNavigation { width:190px; padding:24px 14px 12px; }
+ main#settings { margin-left:190px; padding:28px 24px 64px; }
+ .grid { grid-template-columns:80px minmax(0,1fr); gap:12px; }
+ .widget-setting { flex-wrap:wrap; }
+}
+
+#settingsSections .section-indicator { position:absolute; left:3px; right:3px; top:0; height:32px; pointer-events:none; border-radius:6px; background:color-mix(in srgb,var(--accent) 12%,transparent); transition:transform var(--t-base) var(--ease-std),opacity var(--t-quick); }
+#settingsSections:has(.section-indicator) button { position:relative; z-index:1; }
+#settingsSections:has(.section-indicator) button[aria-current=page] { background:transparent; }
+main#settings:has(>section[id^=s-]) { display:grid; grid-template-columns:minmax(0,1fr); }
+#settings > section[id^=s-]:not([data-query]) { grid-area:2/1; padding-top:0; }
+#settings > section[id^=s-] { min-width:0; align-self:start; }
+
+#settings > section[hidden] > .section-body { display:block; margin-top:0; padding-left:0; }

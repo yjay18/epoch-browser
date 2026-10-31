@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 module.exports = async () => {
   class Element {
-    constructor(tag) { this.tagName = tag; this.children = []; this.dataset = {}; this.events = {}; this.hidden = false; this.checked = false; this.disabled = false; this.value = ''; this.className = ''; this.text = ''; this.classList = { toggle() {}, add() {}, remove() {} }; }
+    constructor(tag) { this.tagName = tag; this.style = {}; this.children = []; this.dataset = {}; this.events = {}; this.hidden = false; this.checked = false; this.disabled = false; this.value = ''; this.className = ''; this.text = ''; this.classList = { toggle() {}, add() {}, remove() {} }; }
     get textContent() { return this.text + this.children.map(n => n.textContent || '').join(''); }
     set textContent(v) { this.text = String(v); this.children = []; }
     append(...rows) { for (const n of rows) { this.children.push(n); n.parent = this; if (this.tagName === 'select' && !this.value) this.value = n.value; } }
@@ -35,6 +35,7 @@ module.exports = async () => {
   const window = {}, context = vm.createContext({ window, document: { createElement: tag => new Element(tag) } });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages/import.js'), 'utf8'), context);
   const view = window.DotImportMount(root, api, (name, fn) => { events[name] = fn; }); await view.refresh();
+  assert.match($('browsers').children[0].style.animation,/page-row/);await view.refresh();assert.equal($('browsers').children[0].style.animation,undefined,'metadata refresh does not replay the initial row entry');
   await $('browsers').querySelector('button').click();
   assert.equal(requests[0].sourceProfile, 'Default', 'single profile uses its folder, never its display name');
   const cats = $('pCats').children, cat = name => cats.find(n => n.dataset.category === name);

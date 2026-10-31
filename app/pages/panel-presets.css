@@ -5,3 +5,6 @@
 .panel-presets .panel-preset:disabled { cursor: default; color: var(--muted); }
 #panelCustom summary, #sidebarCustom summary { color: var(--muted); cursor: pointer; }
 #sidebarCustom form { margin-top: 10px; }
+
+.panel-preset { transition:background-color var(--t-quick),border-color var(--t-quick),transform var(--t-quick) var(--ease-out); }
+@media(max-width:900px) { .panel-presets { grid-template-columns:repeat(auto-fit,minmax(76px,1fr)); } }

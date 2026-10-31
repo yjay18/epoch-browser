@@ -12,7 +12,7 @@ async function loadResume() {
       const li = node('li'), label = node('label'), check = node('input'); check.type = 'checkbox'; check.onchange = () => check.checked ? selected.add(i) : selected.delete(i);
       label.append(check);
       if (tab.favicon?.startsWith('data:image/')) { const icon = node('img'); icon.src = tab.favicon; icon.alt = ''; label.append(icon); }
-      label.append(node('span', tab.title || tab.url)); li.append(label); list.append(li);
+      const title=node('span',tab.title||tab.url);title.title=tab.title||tab.url;label.append(title); li.append(label); list.append(li);
     });
     const actions = node('div', '', 'actions');
     for (const [mode, title] of [['replace', 'Replace current space'], ['new', 'Open as new space'], ['selected', 'Open selected tabs']]) {
@@ -25,5 +25,6 @@ async function loadResume() {
     }
     section.append(list, actions); root.append(section);
   }
+  window.DotPageMotion?.rows(root);
 }
 loadResume();
