@@ -68,6 +68,7 @@ if (typeof location !== 'undefined' && location.protocol === 'file:' && /\/(?:sh
     stop: () => ipcRenderer.invoke('media:stop', {}),
     realtimeConnect: (sdp, chatId, transcribeToken, speakToken) => ipcRenderer.invoke('media:realtime-connect', { sdp, chatId, transcribeToken, speakToken }),
     realtimeHangup: callId => ipcRenderer.invoke('media:realtime-hangup', { callId }),
+    realtimeHeartbeat: callId => ipcRenderer.invoke('media:realtime-heartbeat', { callId }),
     realtimeUsage: value => ipcRenderer.invoke('media:realtime-usage', value),
     realtimeTranscript: value => ipcRenderer.invoke('media:realtime-transcript', value),
     realtimeTool: value => ipcRenderer.invoke('media:realtime-tool', value),

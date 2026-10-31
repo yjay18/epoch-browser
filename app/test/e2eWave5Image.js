@@ -24,9 +24,20 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, inv
     actions.close(owner);
     const params = { mediaType: 'image', srcURL: fixture.base + '/image.png', x: 180, y: 180 }, group = actions.menuItems(web, params, P0, owner.tabs)[0];
     check('Wave 5 Image right-click Dot menu actions', group.label === 'Dot' && group.submenu.map(x => x.label).join('|') === 'Explain image|Copy text from image|Translate text in image|Describe for me|Find image source|Edit image…');
+    const fetched = fixture.imageRequests;
     group.submenu[0].click();
     check('Wave 5 Image Explain opens an image card', !!await until(() => S("!document.getElementById('imagePopover').hidden && document.getElementById('imageAnswer').textContent.includes('quiet coast')")));
     actions.close(owner);
+    check('Wave 5 Image Explain captures without fetching original bytes', fixture.imageRequests === fetched);
+    await run(web, "document.querySelector('input').id='private-input';document.getElementById('hero').id='password';true");
+    const beforePrivate = fixture.fake.requests.length;
+    const refused = await actions.contextAction(owner, web, params, 'ocr');
+    check('Wave 5 Image password-named image is refused before AI', !refused.ok && refused.message.includes('private field') && fixture.fake.requests.length === beforePrivate);
+    actions.close(owner); await run(web, "document.getElementById('password').id='hero';document.querySelector('input').id='password';true");
+    for (const action of ['ocr', 'translate', 'describe']) {
+      const result = await actions.contextAction(owner, web, params, action);
+      check('Wave 5 Image ' + action + ' uses a masked crop without fetching', result.ok && fixture.imageRequests === fetched); actions.close(owner);
+    }
     board = require('../dashboards').of(P0).create('Image lane fixture');
     artTab = art.open(owner).id; await loaded(artTab); await until(() => run(artTab, "!document.getElementById('generate').disabled"));
     const initial = art.library(P0).list().length;

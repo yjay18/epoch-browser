@@ -23,16 +23,37 @@ async function readResponse(response) {
   } catch (e) { await reader.cancel().catch(() => {}); throw e; }
   finally { reader.releaseLock(); }
 }
-function imageURL(value, page) {
-  if (webURL(value)) return true;
-  if (typeof value !== 'string') return false;
-  if (value.length <= Math.ceil(MAX_IMAGE / 3) * 4 + 64 && /^data:image\/(?:png|jpeg|webp);base64,[a-zA-Z0-9+/]+={0,2}$/.test(value)) return true;
-  try { const u = new URL(value); return value.length <= 8192 && u.protocol === 'blob:' && u.origin === new URL(page).origin; } catch { return false; }
+// Only global unicast is eligible. URL canonicalization also catches integer/octal IPv4 spellings.
+function publicIP(address) {
+  const net = require('node:net'), ip = String(address).replace(/^\[|\]$/g, '');
+  if (net.isIP(ip) === 4) {
+    const [a, b, c] = ip.split('.').map(Number);
+    return !(a === 0 || a === 10 || a === 127 || a >= 224 || a === 100 && b >= 64 && b <= 127 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 192 && (b === 168 || b === 0 || b === 2) || a === 198 && (b === 18 || b === 19 || b === 51 && c === 100) || a === 203 && b === 0 && c === 113);
+  }
+  if (net.isIP(ip) !== 6 || ip.includes('%')) return false;
+  const canonical = new URL('http://[' + ip + ']/').hostname.slice(1, -1);
+  const halves = canonical.split('::'), left = halves[0] ? halves[0].split(':') : [], right = halves[1] ? halves[1].split(':') : [];
+  const words = (halves.length === 2 ? [...left, ...Array(8 - left.length - right.length).fill('0'), ...right] : left).map(x => parseInt(x, 16));
+  if (words.slice(0, 5).every(x => x === 0) && words[5] === 0xffff) return publicIP([words[6] >> 8, words[6] & 255, words[7] >> 8, words[7] & 255].join('.'));
+  // Reject non-global, documentation, transition/tunnel and benchmark ranges as well as ULA/link-local/multicast.
+  return (words[0] & 0xe000) === 0x2000 && !(words[0] === 0x2001 && (words[1] < 0x200 || words[1] === 0xdb8)) && words[0] !== 0x2002 && !(words[0] === 0x3fff && words[1] < 0x1000);
+}
+async function validateImageURL(session, value) {
+  const url = webURL(value); if (!url) throw Error('Choose a public http or https image');
+  const host = new URL(url).hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
+  if (host === 'localhost' || host.endsWith('.localhost') || host === 'local' || host.endsWith('.local')) throw Error('Choose a public image');
+  if (require('node:net').isIP(host) && !publicIP(host)) throw Error('Choose a public image');
+  const result = await session.resolveHost(host);
+  if (!result?.endpoints?.length || result.endpoints.some(e => !publicIP(e.address))) throw Error('Choose a public image');
+  return url;
 }
 async function fetchImage(wc, url, signal) {
-  if (!wc || wc.isDestroyed() || !webURL(wc.getURL()) || !imageURL(url, wc.getURL())) throw Error('Open an image on a web page first');
+  if (!wc || wc.isDestroyed() || !webURL(wc.getURL())) throw Error('Open an image on a web page first');
   const before = wc.getURL(); require('./safe-browsing').assertPage(wc);
-  if (url.startsWith('data:')) { const bytes = Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'); return { bytes, mime: sniff(bytes) }; }
+  // All original-image requests require a public destination, including public-page → private-image PNA requests.
+  url = await validateImageURL(wc.session, url);
+  if (wc.isDestroyed() || wc.getURL() !== before || signal?.aborted) throw Error('Page changed · try again');
+  // shortcut: Chromium re-resolves after resolveHost, leaving a DNS-rebinding window; upgrade when session transport can pin/attest the connected peer before sending.
   const r = await require('./http').fetchInSession(wc.session, url, { signal, redirect: 'error', cache: 'no-store' });
   const image = await readResponse(r);
   if (wc.isDestroyed() || wc.getURL() !== before) throw Error('Page changed · try again');
@@ -44,4 +65,4 @@ function ocrText(result) {
   // Preserve whitespace and line breaks: the model has already been asked for text only.
   return result.text.replace(/\r\n?/g, '\n');
 }
-module.exports = { imageURL, MAX_IMAGE, sniff, webURL, lensURL, readResponse, fetchImage, OCR_PROMPT, ocrText };
+module.exports = { MAX_IMAGE, sniff, webURL, lensURL, readResponse, publicIP, validateImageURL, fetchImage, OCR_PROMPT, ocrText };

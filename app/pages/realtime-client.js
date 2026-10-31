@@ -9,7 +9,7 @@
     if (!nums.every(valid) || nums[0] + nums[1] > u.input_tokens || nums[2] + nums[3] > u.output_tokens || nums[4] > u.input_tokens || nums[5] > nums[0] || nums[5] > nums[4]) return null;
     return { audioIn: nums[0] - nums[5], audioOut: nums[2], textIn: nums[1], textOut: nums[3], cachedAudioIn: nums[5] };
   }
-  function create({ transport, transcript = async () => {}, meter = async () => ({ ok: true, usd: 0 }), tool = async () => ({ ok: false }), confirmTool, state = () => {}, error = () => {}, end = () => {} }) {
+  function create({ transport, redact = text => text, transcript = async () => {}, meter = async () => ({ ok: true, usd: 0 }), tool = async () => ({ ok: false }), confirmTool, state = () => {}, error = () => {}, end = () => {} }) {
     let active = true, responding = false, phase = 'listening', pending = null, cost = 0;
     const texts = new Map(), tools = new Set(), billed = new Set();
     let work = Promise.resolve();
@@ -32,7 +32,7 @@
       if (e.type === 'output_audio_buffer.started') { update('speaking'); return; }
       if (e.type === 'output_audio_buffer.stopped') { update('listening'); return; }
       if (e.type === 'conversation.item.input_audio_transcription.completed') {
-        if (typeof e.transcript === 'string' && e.transcript.trim() && e.transcript.length <= 64000) work = work.then(() => transcript({ role: 'user', text: e.transcript, itemId: String(e.item_id || '').slice(0, 180), done: true }));
+        if (typeof e.transcript === 'string' && e.transcript.trim() && e.transcript.length <= 64000) work = work.then(() => transcript({ role: 'user', text: redact(e.transcript), itemId: String(e.item_id || '').slice(0, 180), done: true }));
         return work;
       }
       if (/^response\.(?:output_audio_transcript|audio_transcript|output_text)\.(?:delta|done)$/.test(e.type)) {
@@ -41,7 +41,9 @@
         if (!text || text.length > 64000) return;
         texts.set(id, text); if (texts.size > 1000) return stop('Voice transcript limit reached');
         update('speaking');
-        work = work.then(() => transcript({ role: 'assistant', text, itemId: id, done })); return work;
+        // Hold the unfinished token so a credential split across deltas is never exposed.
+        const clean = redact(done ? text : text.replace(/[A-Za-z0-9_-]+$/, ''));
+        if (clean) work = work.then(() => transcript({ role: 'assistant', text: clean, itemId: id, done })); return work;
       }
       if (e.type === 'response.function_call_arguments.done') {
         if (pending) return finishTool(e.call_id, { ok: false, message: 'Wait for the owner’s tap' });
@@ -71,7 +73,12 @@
       }
     }
     return { event, stop, active: () => active, phase: () => phase, flush: () => work,
-      update(session) { send({ type: 'session.update', session }); },
+      update(session) {
+        // Main owns instructions and tools. The renderer can change only the offered voice.
+        const voice = session?.audio?.output?.voice;
+        if (Object.keys(session || {}).some(k => !['type', 'audio'].includes(k)) || typeof voice !== 'string' || !/^[a-z]{1,24}$/.test(voice)) return;
+        send({ type: 'session.update', session: { type: 'realtime', audio: { output: { voice } } } });
+      },
       async confirm(allow) {
         if (!active || !pending) return;
         const p = pending; pending = null; update('thinking');

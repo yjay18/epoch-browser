@@ -97,7 +97,7 @@ function create(c){const file=path.join(c.userData,'dashboards.json');let state=
     },
     interact(id,action,value){const found=s.find(id);if(!found)K.bad('widget not found');const next=clone(found.widget);K.interact(next,action,value);
       const x=drafts.get(found.dashboard.id),oldBase=x?.base&&clone(x.base);
-      try{if(x){if(!x.base)x.base={id:found.dashboard.id,name:found.dashboard.name,slug:found.dashboard.slug,background:null,widgets:[]};const prior=x.base.widgets.find(w=>w.id===id);if(['owner','packages'].includes(prior?.source?.kind)&&prior.type===next.type)ownerEdit(prior,found.widget,action,value);else {const safe=fullWidget({id:next.id,type:next.type,title:next.title,grid:next.grid,data:K.defaults(next.type),source:{kind:next.type==='packages'?'packages':'owner'}});ownerEdit(safe,found.widget,action,value);x.base.widgets=x.base.widgets.filter(w=>w.id!==id);x.base.widgets.push(safe);K.layout(x.base.widgets);}}
+      try{if(x){if(!x.base)x.base={id:found.dashboard.id,name:found.dashboard.name,slug:found.dashboard.slug,background:null,widgets:[]};const prior=x.base.widgets.find(w=>w.id===id);if(['owner','packages','captured'].includes(prior?.source?.kind)&&prior.type===next.type)ownerEdit(prior,found.widget,action,value);else {const safe=fullWidget({id:next.id,type:next.type,title:next.title,grid:next.grid,data:K.defaults(next.type),source:{kind:next.type==='packages'?'packages':'owner'}});ownerEdit(safe,found.widget,action,value);x.base.widgets=x.base.widgets.filter(w=>w.id!==id);x.base.widgets.push(safe);K.layout(x.base.widgets);}}
         return s.update(id,w=>{w.data=next.data;});
       }catch(e){if(x)x.base=oldBase;throw e;}
     },
@@ -107,7 +107,7 @@ function create(c){const file=path.join(c.userData,'dashboards.json');let state=
 }
 function checkOwnerContent(w,text){
   if(w.type==='packages'&&w.source?.kind==='packages'){checkOwnerContent({type:'checklist',source:{kind:'owner'},data:{items:w.data.items.flatMap(x=>[x.number,x.label].filter(Boolean).map(text=>({text})))}},text);return;}
-  if(w.source?.kind!=='owner')return;
+  if(!['owner','captured'].includes(w.source?.kind))return;
   if(w.type==='capture')return;
   if(w.type==='habit'){if(w.data.habits.some(h=>h.days.length))K.bad('Check habits on the widget');for(const h of w.data.habits)if(!h.autoFocus&&!text.toLowerCase().includes(h.name.toLowerCase()))K.bad('Use the owner’s habit names');return;}
   if(w.type==='checklist'&&!w.data.items.length||w.type==='note'&&w.data.text==='')return;

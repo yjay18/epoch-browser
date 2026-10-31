@@ -99,6 +99,7 @@ async function scan(wc) {
   const closed = await closedMasks(wc), top = await inspect(wc, { frames: closed.frames || await framesSensitive(wc) });
   return { ...top, masks: [...top.masks, ...closed.masks] };
 }
+const attestations = new WeakMap();
 async function captureFrame(wc, area) {
   const url = wc.getURL();
   if (!/^https?:/.test(url)) throw Error('Open a web page first');
@@ -119,6 +120,7 @@ async function captureFrame(wc, area) {
   let out = nativeImage.createFromBitmap(buf, size).resize({ width: Math.max(1, Math.round(before.width * wc.getZoomFactor())) });
   if (area) out = out.crop(area);
   require('./safe-browsing').assertPage(wc);
+  attestations.set(out, { wc, url, masks: before.masks, width: before.width, height: before.height, zoom: wc.getZoomFactor(), area });
   return out;
 }
 const captures = new WeakMap();
@@ -129,7 +131,7 @@ function capture(wc, area) {
   let timer;
   return Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Preview unavailable')),4000);})]).finally(()=>clearTimeout(timer));
 }
-module.exports = { scan, WORLD, probe, source, inspect, capture, blacken, closedMasks, framesSensitive };
+module.exports = { attestation: image => attestations.get(image), scan, WORLD, probe, source, inspect, capture, blacken, closedMasks, framesSensitive };
 if (require.main === module) {
   const assert = require('node:assert/strict');
   const b = Buffer.alloc(20 * 20 * 4, 255); blacken(b, 20, 20, [{ x: 5, y: 5, width: 4, height: 4 }]);

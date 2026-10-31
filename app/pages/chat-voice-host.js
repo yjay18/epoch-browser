@@ -93,7 +93,7 @@
         if (g !== epoch) { if (r.ok) media.realtimeHangup(r.callId); return; }
         if (!r.ok) { status(r.message, true); stop(); return; }
         callId = r.callId;
-        client = window.DotRealtime.create({ transport,
+        client = window.DotRealtime.create({ transport, redact: text => text.replace(new RegExp(r.keyPattern, 'g'), '[hidden key]'),
           transcript: p => media.realtimeTranscript({ ...p, callId }),
           meter: p => media.realtimeUsage({ ...p, callId }),
           tool: (name, args) => media.realtimeTool({ callId, toolId: crypto.randomUUID(), name, args }),
@@ -103,7 +103,7 @@
         });
         if (!caps.isTest) await pc.setRemoteDescription({ type: 'answer', sdp: r.sdp });
         if (g !== epoch) return;
-        connecting = false; clock = setInterval(costPaint, 1000);
+        connecting = false; let beats = 0; clock = setInterval(() => { costPaint(); if (++beats % 10 === 0 && callId) media.realtimeHeartbeat(callId).then(r => { if (!r.ok) { status(r.message, true); stop(); } else { cost = Math.max(cost || 0, r.usd || 0); costPaint(); } }).catch(stop); }, 1000);
       } catch { if (g === epoch) { status('Realtime could not connect', true); stop(); } }
     }
     mute.onclick = async () => {

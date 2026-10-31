@@ -102,6 +102,7 @@
     if (!plain(s)) bad('invalid widget source');
     if (s.kind === 'live' && ['clock','timer','countdown','time-until','weather'].includes(s.data) && w.type === s.data) return {kind:'live',data:s.data};
     if (s.kind === 'dot' && ['history','bookmarks','downloads','spend','tabs'].includes(s.data) && (s.data === 'spend' ? w.type === 'stat' : ['list','feed','links'].includes(w.type))) return {kind:'dot',data:s.data,space:str(s.space || 'home',80)};
+    if (s.kind === 'captured' && w.type === 'checklist' && s.provenance?.from === 'meeting-notes') return {kind:'captured',provenance:{from:'meeting-notes'}};
     if (s.kind === 'owner' && ['note','checklist','habit','capture'].includes(w.type)) return {kind:'owner'};
     if(s.kind==='focus'&&w.type==='focus')return {kind:'focus'};
     if(s.kind==='dot'&&({panels:['list'],sites:['chart','table'],budget:['stat'],routines:['table','list']}[s.data]||[]).includes(w.type))return {kind:'dot',data:s.data};
@@ -132,9 +133,10 @@
     const backing = source(w); if (backing) out.source = backing;
     return out;
   }
+  const editable = w => w.source?.kind === 'owner' || w.type === 'checklist' && w.source?.kind === 'captured' && w.source.provenance?.from === 'meeting-notes';
   function interact(w, action, value) {
     if(w.type==='packages'&&w.source?.kind==='packages'){if(action==='add')w.data=data('packages',{...w.data,items:[...w.data.items,value]});else if(action==='delete'&&Number.isInteger(value?.index)&&w.data.items[value.index])w.data=data('packages',{...w.data,items:w.data.items.filter((_,i)=>i!==value.index)});else bad('invalid package action');return;}
-    if(w.source?.kind!=='owner')bad('this widget is not owner editable');
+    if(!editable(w))bad('this widget is not owner editable');
     if(w.type==='habit'&&action==='habit-toggle'){local().toggle(w,value);w.data=data('habit',w.data);return;}
     if(w.type==='note'&&action==='text'){w.data=data('note',{text:value});return;}
     if(w.type!=='checklist')bad('invalid interaction');
@@ -196,7 +198,7 @@
       case 'chart': content.append(plot(d.values,d.style,d.labels,d.unit,d.xLabel));break;
       case 'table': {const t=el('table'),h=el('tr');d.columns.forEach(x=>h.append(el('th','',x)));const head=el('thead');head.append(h);t.append(head);const body=el('tbody');d.rows.forEach(r=>{const tr=el('tr');r.forEach(x=>tr.append(el('td','',x)));body.append(tr);});t.append(body);content.append(t);break;}
       case 'list':case 'feed':case 'links': {const list=el('ul','widget-list');d.items.forEach(x=>{const li=el('li');li.append(link(x),el('small','widget-meta',x.meta));list.append(li);});content.append(list);if(!d.items.length)content.append(el('p','widget-meta','No items yet'));break;}
-      case 'note':if(w.source?.kind==='owner'){const preview=el('div','widget-markdown');markdown(d.text,preview);content.append(preview);
+      case 'note':if(editable(w)){const preview=el('div','widget-markdown');markdown(d.text,preview);content.append(preview);
         const input=el('textarea','widget-note');input.hidden=true;input.value=d.text;input.maxLength=12000;input.setAttribute('aria-label','Note text');input.placeholder='Write a note';input.rows=Math.max(3,d.text.split('\n').length);
         input.oninput=()=>{input.rows=Math.max(3,input.value.split('\n').length);act('text',input.value);};
         const edit=button('Edit note','edit-note');edit.onclick=()=>{preview.hidden=true;input.hidden=false;edit.hidden=true;input.focus();};
@@ -206,7 +208,7 @@
       case 'checklist': {
         let dragging;
         d.items.forEach((x,i)=>{const row=el('div','widget-check'),input=el('input'),text=el('span','',x.text);input.type='checkbox';input.checked=x.done;input.setAttribute('aria-label',x.text);input.onchange=()=>act('check',{index:i,done:input.checked});row.append(input,text);
-          if(w.source?.kind==='owner'){
+          if(editable(w)){
             row.draggable=true;row.ondragstart=e=>{if(e.target.tagName==='INPUT'){e.preventDefault();return;}dragging=i;e.dataTransfer.setData('text/plain',String(i));};row.ondragover=e=>e.preventDefault();row.ondrop=e=>{e.preventDefault();if(Number.isInteger(dragging)&&dragging!==i)act('reorder',{from:dragging,to:i});dragging=undefined;};
             text.ondblclick=()=>{const edit=el('input','widget-input');edit.value=x.text;edit.maxLength=500;edit.setAttribute('aria-label','Edit item');text.hidden=true;row.append(edit);edit.oninput=()=>{text.textContent=edit.value;act('edit',{index:i,text:edit.value});};edit.onblur=()=>{text.hidden=false;edit.remove();};edit.onkeydown=e=>{if(e.key==='Enter'||e.key==='Escape'){e.preventDefault();edit.blur();}};edit.focus();edit.select();};
             const remove=button('×','delete',{index:i});remove.className='widget-delete';remove.setAttribute('aria-label','Delete '+x.text);row.append(remove);
@@ -214,7 +216,7 @@
           }
           content.append(row);
         });
-        if(w.source?.kind==='owner'){const add=el('input','widget-input widget-add');add.placeholder='+ Add item';add.maxLength=500;add.setAttribute('aria-label','Add item');add.onkeydown=e=>{if(e.key==='Enter'&&add.value.trim()){e.preventDefault();const text=add.value.trim();add.value='';act('add',text);}};content.append(add);}break;
+        if(editable(w)){const add=el('input','widget-input widget-add');add.placeholder='+ Add item';add.maxLength=500;add.setAttribute('aria-label','Add item');add.onkeydown=e=>{if(e.key==='Enter'&&add.value.trim()){e.preventDefault();const text=add.value.trim();add.value='';act('add',text);}};content.append(add);}break;
       }
       case 'timer':case 'countdown': {const sec=Math.max(0,Math.ceil(d.seconds-(d.running?(now-d.startedAt)/1000:0)));content.append(el('div','widget-number',Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')));actions.append(button(d.running?'Pause':'Start','timer'));break;}
       case 'time-until': {const result=timeUntil(d,now),time=el('div','widget-time');if(d.label)time.append(el('span','widget-time-label',d.label+' · '));time.append(el('span','widget-time-value',d.label?result.text.slice(d.label.length+3):result.text));content.append(time);if(result.progress!==undefined){const bar=el('progress','widget-progress');bar.max=1;bar.value=result.progress;bar.setAttribute('aria-label','Work day progress');content.append(bar);}break;}

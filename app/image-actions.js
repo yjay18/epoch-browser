@@ -46,6 +46,7 @@ async function screenshot(W) {
 async function ask(W, token, question, ocr = false) {
   const s = live(W, token);
   if (!s || !s.bytes || typeof question !== 'string' || !question.trim() || question.length > 4000) return bad('Choose an image and a short question');
+  if (require('./media-text').has(question)) return { ...require('./media-text').KEY_IN_TEXT };
   if (s.busy) return bad('Finish the current question');
   s.busy = true; s.question = question;
   try {
@@ -58,6 +59,32 @@ async function ask(W, token, question, ocr = false) {
     else send(W, { token, answer: r.text, streaming: false });
     return r;
   } finally { s.busy = false; }
+}
+// Retain the actual element only in the isolated world; never decode or fetch its original source for AI.
+function imageElement(p, check = false) {
+  if (check) {
+    const e = window.__dotContextImage; if (!e?.isConnected) return null;
+    const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height };
+  }
+  let e = document.elementFromPoint(p.x, p.y);
+  if (e?.localName !== 'img') return null;
+  window.__dotContextImage = e;
+  let b = e.getBoundingClientRect();
+  if (b.x < 0 || b.y < 0 || b.right > innerWidth || b.bottom > innerHeight) e.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height };
+}
+async function captureImage(wc, p) {
+  const capture = require('./page-capture'), url = wc.getURL(), zoom = wc.getZoomFactor();
+  const inspect = check => wc.executeJavaScriptInIsolatedWorld(capture.WORLD, [{ code: `(${imageElement})(${JSON.stringify({ x: p.x, y: p.y })},${check})` }], true);
+  try {
+    const before = await inspect(false), image = await capture.capture(wc), a = capture.attestation(image), after = await inspect(true);
+    if (!a || a.wc !== wc || a.url !== url || a.area || wc.isDestroyed() || wc.getURL() !== url || a.zoom !== zoom || wc.getZoomFactor() !== zoom || !before || !after || ['x', 'y', 'width', 'height'].some(k => !Number.isFinite(before[k]) || before[k] !== after[k])) throw Error();
+    const x = Math.max(0, before.x), y = Math.max(0, before.y), right = Math.min(a.width, before.x + before.width), bottom = Math.min(a.height, before.y + before.height);
+    if (right <= x || bottom <= y || a.masks.some(m => m.x - 3 < right && m.x + m.width + 3 > x && m.y - 3 < bottom && m.y + m.height + 3 > y)) throw Error();
+    const rect = { x: Math.ceil(x * zoom), y: Math.ceil(y * zoom), width: Math.floor(right * zoom) - Math.ceil(x * zoom), height: Math.floor(bottom * zoom) - Math.ceil(y * zoom) };
+    if (rect.width < 1 || rect.height < 1) throw Error();
+    return { bytes: image.crop(rect).toPNG(), mime: 'image/png' };
+  } catch { throw Error('This image is near a private field'); }
 }
 async function contextAction(W, id, p, action) {
   const wc = W.tabs.wcOf(id), page = wc?.getURL();
@@ -72,23 +99,25 @@ async function contextAction(W, id, p, action) {
   if (wc.isDestroyed() || wc.getURL() !== page || W.tabs.activeId() !== id) return bad('Page changed · try again');
   const s = start(W, id, { title: action === 'edit' ? 'Edit image' : 'Image', x: p.x, y: p.y });
   try {
-    const image = await source.fetchImage(wc, p.srcURL, s.ctrl.signal);
+    const image = action === 'edit' ? await source.fetchImage(wc, p.srcURL, s.ctrl.signal) : await captureImage(wc, p);
     if (!live(W, s.token)) return bad('Page changed · try again');
-    const { nativeImage } = require('electron'), decoded = nativeImage.createFromBuffer(image.bytes);
-    if (decoded.isEmpty()) return bad('Image could not open');
-    require('./image-tools').dimensions(decoded.getSize().width, decoded.getSize().height);
+    if (action === 'edit') {
+      const decoded = require('electron').nativeImage.createFromBuffer(image.bytes);
+      if (decoded.isEmpty()) return bad('Image could not open');
+      require('./image-tools').dimensions(decoded.getSize().width, decoded.getSize().height);
+      close(W); return require('./art').openEditor(W, image.bytes);
+    }
     s.bytes = image.bytes; s.mime = image.mime;
-    if (action === 'edit') { close(W); return require('./art').openEditor(W, image.bytes); }
     send(W, { token: s.token, thumbnail: 'data:' + image.mime + ';base64,' + image.bytes.toString('base64') });
     const question = { explain: 'Explain this image briefly.', ocr: source.OCR_PROMPT, translate: 'Transcribe the text in this image, then translate it to ' + (require('./settings-store').of(W.profile).get('media').translateTo || require('electron').app.getLocale()) + '. Output text only.', describe: 'Describe this image in one short alt-text-style sentence.' }[action];
     if (!question) return bad('Choose an image action');
     return ask(W, s.token, question, action === 'ocr');
-  } catch { if (live(W, s.token)) send(W, { token: s.token, message: 'Image could not open · use Screenshot and ask' }); return bad('Image could not open · use Screenshot and ask'); }
+  } catch { const message = action === 'edit' ? 'Image could not open · use Screenshot and ask' : 'This image is near a private field'; if (live(W, s.token)) send(W, { token: s.token, message }); return bad(message); }
 }
 function menuItems(id, p, P, manager) {
   if (p.mediaType !== 'image' || !source.webURL(manager?.wcOf(id)?.getURL())) return [];
   const labels = [['explain', 'Explain image'], ['ocr', 'Copy text from image'], ['translate', 'Translate text in image'], ['describe', 'Describe for me'], ['lens', 'Find image source'], ['edit', 'Edit image…']];
-  return [{ label: 'Dot', submenu: labels.map(([action, label]) => ({ label, enabled: action === 'lens' ? !!source.lensURL(p.srcURL) : source.imageURL(p.srcURL, manager.wcOf(id).getURL()), click: () => {
+  return [{ label: 'Dot', submenu: labels.map(([action, label]) => ({ label, enabled: ['lens', 'edit'].includes(action) ? !!source.webURL(p.srcURL) : true, click: () => {
     const W = ctx?.windows().find(w => w.tabs === manager && w.profile === P);
     if (W) contextAction(W, id, p, action).catch(() => {});
   } })) }];
@@ -135,4 +164,4 @@ function register(c) {
     return bad('Choose an image action');
   }, ['shell']);
 }
-module.exports = { register, screenshot, ask, close, start, live, states, menuItems, contextAction, describe };
+module.exports = { register, screenshot, ask, close, start, live, states, imageElement, captureImage, menuItems, contextAction, describe };

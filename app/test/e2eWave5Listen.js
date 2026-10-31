@@ -3,7 +3,7 @@
 module.exports = async ({ check, until, tabs, W, loaded, P0, invoke, mainExports, base }) => {
   const C = require('../captions'), N = require('../meeting-notes'), settings = require('../settings-store').of(P0), saved = settings.get('media'), previous = tabs.activeId(), wr = mainExports.windowOf(P0), fixture = await require('./listen-fixture').create();
   const fs = require('node:fs'), path = require('node:path'), prefFile = path.join(P0.dir, 'captions.json'), priorPrefs = fs.existsSync(prefFile) ? fs.readFileSync(prefFile) : null;
-  const baseline = new Set(N.of(P0).list().map(n => n.id)); let tab, noteTab;
+  const baseline = new Set(N.of(P0).list().map(n => n.id)); let tab, noteTab, checklist;
   const overlay = async (mode) => { await until(() => { const s = C.states.get(wr); return (!mode || s?.mode === mode) && s?.view && !s.view.webContents.isDestroyed() && !s.view.webContents.isLoading(); }); return C.states.get(wr).view.webContents; };
   try {
     settings.set('media', { ...saved, translateTo: '' });
@@ -34,11 +34,18 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, invoke, mainExports
     await C.stop(wr); noteTab = tabs.activeId(); await loaded(noteTab); const nw = W(noteTab);
     check('Wave 5 Listen saved note shows summary sections', !!await until(() => nw.executeJavaScript("document.getElementById('noteView').textContent.includes('Launch review') && document.getElementById('noteView').textContent.includes('Open questions') && document.getElementById('noteView').textContent.includes('Action items')")));
     check('Wave 5 Listen saved note strips URL path', !JSON.stringify(N.of(P0).list().filter(n => !baseline.has(n.id))).includes('/?'));
+    const savedNote = N.of(P0).list().find(n => !baseline.has(n.id));
+    const promoted = await invoke('notes:checklist', nw, { id: savedNote.id });
+    checklist = promoted.ok && promoted.id;
+    const found = checklist && require('../dashboards').of(P0).find(checklist), taint = { viewTainted: false, tabTainted: false, dashboardTainted: false };
+    if (found) require('../dashboard-context').taint(taint, found.dashboard);
+    check('Wave 5 Listen promoted actions retain captured provenance and chat taint', !!found && found.widget.source.kind === 'captured' && found.widget.source.provenance.from === 'meeting-notes' && taint.viewTainted && taint.tabTainted && taint.dashboardTainted);
     await nw.executeJavaScript("[...document.querySelectorAll('#noteView button')].find(b=>b.textContent==='Delete').click();true");
     check('Wave 5 Listen delete removes saved note', !!await until(() => N.of(P0).list().every(n => baseline.has(n.id))));
     for (const channel of ['listen:start','listen:state','listen:stop','listen:chunk','listen:options','listen:arm-mic','notes:list','notes:get','notes:delete','notes:copy','notes:checklist']) check('Wave 5 Listen rejects web sender ' + channel, (await invoke(channel, W(tab), {})).error === 'forbidden');
     check('Wave 5 Listen hidden tests made only loopback audio requests', fixture.fake.requests.every(r => r.path.endsWith('/audio/transcriptions')));
   } finally {
+    if (checklist) { const ds = require('../dashboards').of(P0), found = ds.find(checklist); if (found) ds.edit(found.dashboard.id, { widgetId: checklist, remove: true }, ds.state.revision); }
     C.closeWindow(wr, { save: false }); settings.set('media', saved); await fixture.close();
     for (const n of N.of(P0).list()) if (!baseline.has(n.id)) N.of(P0).remove(n.id);
     if (priorPrefs) require('../store').writePrivate(prefFile, priorPrefs); else fs.rmSync(prefFile, { force: true });
