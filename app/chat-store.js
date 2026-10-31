@@ -618,7 +618,7 @@ function create(c = {}) {
       persist();
       emit('chat:update',{kind:'dashboard-detached',chatId:chat.id});
     }
-    return require('./dashboard-context').dashboard(dashboard);
+    return dashboard&&require('./dashboard-context').dashboard(require('./source-accounts').chat(prof,dashboard));
   }
   function offerTabEdits(edits, prompt) {
     const summary = edits?.summary();

@@ -7434,6 +7434,75 @@ while an import reads them, that startup removes a dead import's marked copy but
 cancels a running import and removes its copy. The preview lists only categories the source has (or that failed with a
 message). A failed import cleanup no longer blocks quitting (startup removes stale copies).
 
+## 72. Wave 4: connected accounts and their widgets
+
+`accounts.js` owns profile-local `accounts.json` (v1, 0600, 256 KB read limit, at most 40 accounts): ids,
+kinds, labels, non-secret IMAP settings, display login, masked hint, added/sync/attempt times, retry time and fixed errors.
+Whole calendar URLs and tokens/passwords live only in profile `keys.js` slots `ics:<uuid>`, `github:<uuid>`,
+`linear:<uuid>`, `imap:<uuid>` and `17track:<uuid>`. Settings › Accounts follows AI, with Add, Rename,
+Replace credential and Remove. Settings-only `accounts:list/add/edit/remove` IPC uses the sender's profile;
+the named preload has no secret read method. Password fields clear before awaiting IPC. Remove clears the
+slot and memory snapshots; late responses cannot restore removed/replaced accounts. Agent and MCP APIs are
+unchanged. Only an attached owner chat receives account ids/kinds/labels when loading the dashboards skill.
+
+`source-accounts.js` registers calendar/github/linear/mail/packages through
+`dashboards.registerSource(kind, {snapshot(P, w, {force})})`. `dashboards.refresh(P, widgetId)` is the common
+retry function; existing widget refresh IPC delegates there. Account retries require that widget's dashboard to be displayed and share the layout registry's ten-second limiter.
+Snapshots immediately return the last memory result and `meta:{label,updatedAt,staleAfter,error?,retry?}` while
+refreshing asynchronously. Several views of one account coalesce into one due sync cycle. Retry cannot bypass
+minimum intervals, including after restart. There is no account scheduler, background mail poll, plain event/message cache or network
+work for hidden/offscreen inspection. External snapshots never replace versioned definitions. Incognito refuses
+account IPC before store/key access and returns empty connected widgets without reading parent accounts.
+
+All HTTP uses the `http.js`-installed main fetch: no cookies, 15-second timeout, bounded bodies, no automatic
+credential-bearing redirects. The manual Chromium transport enforces a byte cap while accumulating calendars.
+Tokens go only to api.github.com, api.linear.app/graphql or api.17track.net as appropriate. Calendar links accept
+HTTPS or rewritten webcal, reject URL credentials and private/loopback hosts (including DNS answers), and follow
+at most three HTTPS redirects within the saved origin. Factory-only injection supplies local test endpoints,
+private-host permission, resolver, clock, transport and IMAP CA; IPC cannot set them. Errors are fixed categories,
+never raw protocol/provider exceptions. Snapshots scrub the account credential from provider responses.
+
+`ics.js` unfolds lines and expands VEVENTs in a local today/+14-day window, retaining at most 500 earliest
+instances. DATE, floating/UTC/TZID date-times, common Windows aliases, DTEND/DURATION, cancellations,
+DAILY/WEEKLY/MONTHLY/YEARLY rules, interval/count/until, ordinal BYDAY, BYMONTHDAY/BYMONTH, EXDATE and
+RECURRENCE-ID overrides are supported. Bounded workers keep feed parsing off main and stop after five seconds;
+invalid/unsupported rules fail closed and retain the last good snapshot. Agenda selects calendar ids and 1–14 days,
+with day headings, local ranges, location, Now/Starts in chips and HTTP(S) meeting links. This wave is ICS only;
+there is no native macOS Calendar integration.
+
+GitHub validates `/user` on Add; queue supports reviews, authored PRs with failing combined/check-run status
+(at most 20 PRs), assigned issues and repository filtering, with ETag/304 reuse and a 15-minute floor. Rate limits
+show a local retry time; a 401 stops polling until credential replacement. Linear validates `viewer { name }`
+and reads bounded assigned-active and created-in-progress queues with the same interval/rejection rule.
+Linear filters follow its official developer schema (https://linear.app/developers/filtering).
+
+`imap.js` uses `node:tls` with certificate validation/SNI, synchronizing LOGIN literals, EXAMINE INBOX,
+UID SEARCH UNSEEN and at most ten newest UID FETCHes with ENVELOPE and BODY.PEEK. It never SELECTs,
+STOREs, EXPUNGEs or APPENDs. Literal-aware framing precedes tagged-reply detection, with a 12-second total timeout
+and 2 MB response cap. Encoded headers, multipart text/plain, base64, quoted-printable and charset handling fall
+back to stripped HTML; previews stop at 200 characters. Gmail/iCloud/Outlook presets provide web-mail links;
+custom mail has none. Mail snapshots have a five-minute floor and stay in memory. Chat attachments and inspection
+reports contain unread counts only; a dashboard with mail never supplies a chat picture. External attached account
+data sets recall's view/tab/dashboard taint flags, preserving existing draft and confirmation gates.
+
+Packages persist owner numbers/labels with inline Add/Remove; chat content uses existing owner-word rules.
+Carrier detection links UPS, USPS, FedEx, DHL, Royal Mail, India Post and generic numbers. Without a 17TRACK key
+rows show an add-key hint; with one, register/gettrackinfo run in batches of at most forty at a 60-minute floor.
+The maintained v2.2 API is documented at https://asset.17track.net/api/document/v2.2_en/index.html.
+Transit departures are out of scope. `widget-accounts.js` holds connected validation/DOM rendering, leaving shared
+widget-kit edits small. New types/source kinds are appended. Icons use the supplied `data/widget-glyphs.json`
+7×7 masks with circle-based dot symbols and shared light/dark tokens.
+
+`test/wave4-sources.js` is in `npm run check`: fixed recurrence/zones/overrides, literal framing/MIME, local TLS
+IMAP, five accounts/sources, slots/isolation, polling, ETags/rate limits/rejection, Settings and widget rendering,
+chat/inspection redaction and incognito. `test/source-account-fixture.js` creates only temporary self-signed local
+HTTPS/TLS servers and fake accounts. `test/e2eWave4Sources.js`, wired in e2e.js, adds Settings account forms,
+agenda/GitHub/Linear/mail/packages rendering, token rejection, slot/cache removal, web/private sender refusal and
+chat/inspection redaction. `passWave4Sources` adds six scenes: w4-sources-accounts, w4-sources-add-calendar,
+w4-sources-agenda, w4-sources-queue, w4-sources-mail, w4-sources-packages. The integrated run expects **216 PNGs** (201 + 9 Layout + 6 Sources).
+Electron cannot run in this builder's sandbox: native e2e, both-theme visual review and actual PNG generation
+remain for the integrator. No dependencies, commits, real accounts, owner profiles, Keychain or installed app are used.
+
 ## 74. Wave 4: direct layout, freshness and linked widgets (overrides §29's no-pointer-editing rule)
 
 The dashboard retains chat editing and adds an owner layout draft. `pages/dashboard-layout.js` owns Edit layout
@@ -7503,6 +7572,6 @@ real store/revision/draft/Undo logic and production keyboard/pointer handlers. I
 adapters, gallery defaults, height migration/persistence, private refusal, per-space cleanup, source fallback and Retry.
 `test/e2eWave4Layout.js` is registered in e2e.js for hidden native UI/IPC coverage. `passWave4Layout` adds nine shot scenes:
 edit, static mid-resize, gallery, fresh/stale/error footers dark and light, space picker, Follow picker, filtered
-follower and Settings defaults. The expected total is **210 PNGs** (201 + 9 on this branch). Node checks establish no
+follower and Settings defaults. The integrated expected total is **216 PNGs** (201 + 9 Layout + 6 Sources). Node checks establish no
 native visual/input proof: Electron is unavailable in the builder sandbox; the integrator must run e2e and shots after
 merging all three builders and add their scene increments to the common baseline.

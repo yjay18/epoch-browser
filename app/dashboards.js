@@ -89,7 +89,7 @@ function create(c){const file=path.join(c.userData,'dashboards.json');let state=
         if(x){if(!x.base)x.base={id:found.dashboard.id,name:found.dashboard.name,slug:found.dashboard.slug,background:null,widgets:[]};
           const prior=x.base.widgets.find(w=>w.id===id);
           // A direct edit never adopts a draft recipe, URL, Lab approval, or inherited look.
-          const safe=prior||{id,type:found.widget.type,title:K.LABELS[found.widget.type],grid:found.widget.grid,data:K.defaults(found.widget.type),...(['note','checklist'].includes(found.widget.type)?{source:{kind:'owner'}}:['clock','timer','countdown','time-until','weather'].includes(found.widget.type)?{source:{kind:'live',data:found.widget.type}}:{})};
+          const safe=prior||{id,type:found.widget.type,title:K.LABELS[found.widget.type],grid:found.widget.grid,data:K.defaults(found.widget.type),...(found.widget.type==='packages'?{source:{kind:'packages'}}:['note','checklist'].includes(found.widget.type)?{source:{kind:'owner'}}:['clock','timer','countdown','time-until','weather'].includes(found.widget.type)?{source:{kind:'live',data:found.widget.type}}:{})};
           const nextBase=patch.remove?null:apply(safe);x.base.widgets=x.base.widgets.flatMap(w=>w.id===id?(nextBase?[nextBase]:[]):[w]);if(nextBase&&!prior)x.base.widgets.push(nextBase);for(const w of x.base.widgets)if(w.follows===id&&!nextBase)delete w.follows;K.layout(x.base.widgets,patch.grid?id:undefined,x.base.style?.size);
         }
         const next=patch.remove?null:apply(found.widget);found.dashboard.widgets=found.dashboard.widgets.flatMap(w=>w.id===id?(next?[next]:[]):[w]);for(const w of found.dashboard.widgets)if(w.follows===id&&!next)delete w.follows;K.layout(found.dashboard.widgets,patch.grid?id:undefined,found.dashboard.style?.size);
@@ -97,7 +97,7 @@ function create(c){const file=path.join(c.userData,'dashboards.json');let state=
     },
     interact(id,action,value){const found=s.find(id);if(!found)K.bad('widget not found');const next=clone(found.widget);K.interact(next,action,value);
       const x=drafts.get(found.dashboard.id),oldBase=x?.base&&clone(x.base);
-      try{if(x){if(!x.base)x.base={id:found.dashboard.id,name:found.dashboard.name,slug:found.dashboard.slug,background:null,widgets:[]};const prior=x.base.widgets.find(w=>w.id===id);if(prior?.source?.kind==='owner'&&prior.type===next.type)ownerEdit(prior,found.widget,action,value);else {const safe=fullWidget({id:next.id,type:next.type,title:next.title,grid:next.grid,data:K.defaults(next.type),source:{kind:'owner'}});ownerEdit(safe,found.widget,action,value);x.base.widgets=x.base.widgets.filter(w=>w.id!==id);x.base.widgets.push(safe);K.layout(x.base.widgets);}}
+      try{if(x){if(!x.base)x.base={id:found.dashboard.id,name:found.dashboard.name,slug:found.dashboard.slug,background:null,widgets:[]};const prior=x.base.widgets.find(w=>w.id===id);if(['owner','packages'].includes(prior?.source?.kind)&&prior.type===next.type)ownerEdit(prior,found.widget,action,value);else {const safe=fullWidget({id:next.id,type:next.type,title:next.title,grid:next.grid,data:K.defaults(next.type),source:{kind:next.type==='packages'?'packages':'owner'}});ownerEdit(safe,found.widget,action,value);x.base.widgets=x.base.widgets.filter(w=>w.id!==id);x.base.widgets.push(safe);K.layout(x.base.widgets);}}
         return s.update(id,w=>{w.data=next.data;});
       }catch(e){if(x)x.base=oldBase;throw e;}
     },
@@ -106,6 +106,7 @@ function create(c){const file=path.join(c.userData,'dashboards.json');let state=
   return s;
 }
 function checkOwnerContent(w,text){
+  if(w.type==='packages'&&w.source?.kind==='packages'){checkOwnerContent({type:'checklist',source:{kind:'owner'},data:{items:w.data.items.flatMap(x=>[x.number,x.label].filter(Boolean).map(text=>({text})))}},text);return;}
   if(w.source?.kind!=='owner')return;
   if(w.type==='checklist'&&!w.data.items.length||w.type==='note'&&w.data.text==='')return;
   const normalise=s=>s.toLowerCase().replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu,'').replace(/\s+/g,' ');
@@ -119,6 +120,7 @@ function checkOwnerContent(w,text){
 }
 // Apply the owner's action to the base, rather than accepting unrelated chat edits to the same checklist.
 function ownerEdit(base,current,action,value){
+  if(current.type==='packages'){if(action==='add'){K.interact(base,action,value);return;}const number=current.data.items[value.index]?.number,index=base.data.items.findIndex(x=>x.number===number);if(index>=0)K.interact(base,action,{index});return;}
   if(current.type==='note'){K.interact(base,action,value);return;}
   if(action==='add'){K.interact(base,action,value);return;}
   const items=current.data.items,locate=index=>{const text=items[index].text,n=items.slice(0,index).filter(x=>x.text===text).length;return base.data.items.map((x,i)=>x.text===text?i:-1).filter(i=>i>=0)[n]??-1;};
@@ -207,8 +209,9 @@ async function inspect(P,id,{model,offscreen=false}={}){
     if(wc.isLoadingMainFrame?.())await bounded(new Promise(resolve=>wc.once('did-finish-load',resolve)));
     const snapshot={...require('./dashboard-context').list(await view(P,d.id,{wait:true,readOnly:true})),backgroundId:temporary?'':backgrounds.get(P.id)?.id||''};
     const report=await bounded(wc.executeJavaScript('window.inspectDashboard('+JSON.stringify(snapshot)+','+JSON.stringify(d.id)+')'));
+    for(const row of report?.widgets||[])if(d.widgets.find(w=>w.id===row.id)?.type==='mail'){const mail=require('./source-accounts').snapshot(P,d.widgets.find(w=>w.id===row.id),{readOnly:true});row.text=mail.data.count+' unread';}
     const result={ok:true,report,...(s.draftOf(d.id)?{draft:'Applied as a draft · the owner accepts or discards it on the dashboard'}:{})};
-    if(require('./providers').acceptsImages({model})){
+    if(!d.widgets.some(w=>w.type==='mail')&&require('./providers').acceptsImages({model})){
       try{
         await bounded(wc.executeJavaScript('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'));
         // Never capture a navigated or repurposed WebContents, even after an asynchronous render.
@@ -242,6 +245,7 @@ function findings(goal,text,{dashboardId,tools=[],error,refusal}={}){
 function offer(P,goal,text,context){if(!P||!findings(goal,text,context))return null;const id=crypto.randomUUID();offers.set(id,{profile:P.id,goal:goal.slice(0,4000),text:text.slice(0,12000)});for(const [k]of [...offers].slice(0,Math.max(0,offers.size-100)))offers.delete(k);return {id,text:'Make a dashboard from this?'};}
 async function respond(P,id,yes){const o=offers.get(id);if(!o||o.profile!==P.id)return {ok:false,error:'not-found'};if(!yes){offers.delete(id);return {ok:true};}if(o.inFlight)return {ok:false,error:'busy'};o.inFlight=true;try{const r=await require('./widget-service').generateDashboard(P,o.goal,{findings:o.text});if(r.ok)offers.delete(id);return r;}finally{o.inFlight=false;}}
 function register(c){
+  require('./source-accounts').register(module.exports);
   require('./widget-types').register(c);
   if(c.app)require('electron').powerMonitor.on('resume',()=>{for(const P of profiles.list())c.forProfile(P).sendToAll('dashboard','dashboards:update',{});});
   const all=['shell','settings','dashboard'];c.handle('dashboards:list',(_,{profile})=>of(profile).list(),all);

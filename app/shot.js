@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI, six Wave 2 navigation, eight Wave 2 keys, seven Wave 2 apps, four Wave 3 guard, six Wave 3 AI and four Wave 3 import and nine Wave 4 Layout scenes (210 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI, six Wave 2 navigation, eight Wave 2 keys, seven Wave 2 apps, four Wave 3 guard, six Wave 3 AI and four Wave 3 import and nine Wave 4 Layout and six Wave 4 Sources scenes (216 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -12,7 +12,7 @@ const { nativeImage } = require('electron');
 
 const SIZES = [[1280, 800], [1440, 900]];
 const W3_ANSWERS = { rewrite: 'Hello world. Thanks for the quick note, see you on Friday.', space: 'The Fresnel lens guided ships past the reef at night [1], and keepers read the tide from a brass gauge [1].', video: '[0:01] A welcome at the harbour\n[0:20] The tide turns at the lighthouse\n[0:41] A short goodbye' };
-const EXPECTED_PNGS = 210;
+const EXPECTED_PNGS = 216;
 const SETTLE_MS = 600; // a few frames after the DOM says ready; 300 ms caught stale frames on a loaded machine
 const TITLE = 'Account settings';
 const FIXTURE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${TITLE}</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ff6a2b'/%3E%3Cpath d='M9 9h9a7 7 0 0 1 0 14H9z' fill='white'/%3E%3C/svg%3E">
@@ -1506,6 +1506,32 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
+  // Six scenes from synthetic connected accounts; the servers and encrypted slots are thrown away.
+  async function passWave4Sources(p) {
+    const A=require('./accounts'),D=require('./dashboards'),fx=await require('./test/source-account-fixture')(),oldOf=A.of,store=D.of(profile),baseline=store.state,selected=wr.dashboardId,selectedName=wr.dashboardName,accountFile=path.join(profile.dir,'accounts.json'),saved=fs.existsSync(accountFile)?fs.readFileSync(accountFile):null;
+    if(saved)require('./store').writePrivate(accountFile,JSON.stringify({v:1,accounts:[]}));
+    const accounts=A.create({profile,userData:profile.dir},fx.options),made=[];A.of=P=>P===profile?accounts:oldOf(P);
+    try {
+      for(const input of fx.inputs)await accounts.add(input);
+      const set=tabs.openSettings();made.push(set);await loaded(set);const swc=tabs.wcOf(set),C=js=>swc.executeJavaScript(js);
+      await C(`openSettingsSection('accounts');loadAccountSettings();true`);await until('Sources account list',()=>C(`document.querySelectorAll('.account-row').length===5`));await fit(swc,tabs.viewOf(set).getBounds());await sleep(SETTLE_MS);await shoot(p+'w4-sources-accounts');
+      await C(`document.getElementById('accountAdd').click();document.getElementById('accountLabel').value='Work calendar';true`);await sleep(SETTLE_MS);await shoot(p+'w4-sources-add-calendar');await unfit(swc);
+      const all=accounts.list(),id=kind=>all.find(a=>a.kind===kind).id;
+      for(const [name,specs]of [
+        ['agenda',[{type:'agenda',title:'Work calendar',source:{kind:'calendar'},data:{accounts:[id('calendar')],days:7}}]],
+        ['queue',[{type:'queue',title:'GitHub',source:{kind:'github'},data:{account:id('github'),sections:['reviews','checks','assigned']}},{type:'queue',title:'Linear',source:{kind:'linear'},data:{account:id('linear'),sections:['assigned','created']}}]],
+        ['mail',[{type:'mail',title:'Inbox',source:{kind:'mail'},data:{account:id('mail')}}]],
+        ['packages',[{type:'packages',title:'On the way',source:{kind:'packages'},data:{account:id('17track'),items:[{number:'1Z999AA10123456784',label:'Fake studio keyboard'}]}}]]
+      ]) {
+        const d=store.create('Sources '+name);for(const [i,spec]of specs.entries())store.add(d.id,{...spec,grid:{x:i*6,y:0,w:6}});store.save(d.id,{...store.get(d.id),background:null},store.state.revision);
+        const tab=D.open(profile,d.id).tabId;made.push(tab);require('./plugin-host').endTransition(profile);await loaded(tab);D.view(profile,d.id);await accounts.settled();const wc=tabs.wcOf(tab);await wc.executeJavaScript('load();true');await until('Sources '+name+' mounted',()=>wc.executeJavaScript(`document.querySelectorAll('.widget-card').length===${specs.length}`));await fit(wc,tabs.viewOf(tab).getBounds());await sleep(SETTLE_MS);await shoot(p+'w4-sources-'+name);await unfit(wc);
+      }
+    } finally {
+      for(const a of accounts.list())await accounts.remove(a.id);accounts.dispose();A.of=oldOf;await fx.close();if(saved)fs.writeFileSync(accountFile,saved);else fs.rmSync(accountFile,{force:true});
+      require('./store').writePrivate(path.join(profile.dir,'dashboards.json'),JSON.stringify({...baseline,layoutVersion:1}));D.of.drop(profile.id);wr.dashboardId=selected;wr.dashboardName=selectedName;for(const tab of made.reverse())if(tabs.has(tab))tabs.close(tab);D.syncBackground(profile);
+    }
+  }
+
   // Four synthetic scenes; this pass contributes exactly +4 to the 187-PNG base.
   /** Wave 4 Layout: the real editor, gallery, shared footers, space homes and ephemeral links. */
   async function passWave4Layout(p) {
@@ -2036,7 +2062,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
         if (!tabs.has(web)) web = tabs.create({ url }); // passTabs closed the fixture page; the phase scenes after it share a new one
-        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); await passWave3Guard(p); await passWave3Ai(p); await passWave3Import(p); await passWave4Layout(p); }
+        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); await passWave3Guard(p); await passWave3Ai(p); await passWave3Import(p); await passWave4Layout(p); await passWave4Sources(p); }
       tabs.close(web);
     }
     if (files.length !== EXPECTED_PNGS) throw new Error(`Expected ${EXPECTED_PNGS} PNGs, captured ${files.length}`);

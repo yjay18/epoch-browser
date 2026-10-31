@@ -79,7 +79,7 @@ async function changeCheck(P, t) {
 function register(c){ctx=c;const all=['shell','settings','dashboard'];c.handle('watch:pick',({note,id},{profile})=>pick(profile,note||'',{id}),['shell','dashboard']);
  c.handle('widget:generate',({request,dashboardId},{profile})=>generateWidget(profile,request,{dashboardId}),['shell','chat','dashboard']);
  c.handle('dashboard:generate',({goal},{profile})=>generateDashboard(profile,goal),['shell']);
- c.handle('widget:refresh',({id},{profile})=>refresh(profile,K.str(id,80)),all);
+ c.handle('widget:refresh',({id},{profile})=>require('./dashboards').refresh(profile,K.str(id,80)),all);
  c.handle('widget:estimate',({id},{profile})=>{const w=D.of(profile).find(id)?.widget;if(!w)K.bad('widget not found');return {ok:true,monthly:monthly(profile,w),refind:estimateCall(profile)};},all);
  c.handle('watch:refind',async({id},{profile})=>{const usd=estimateCall(profile),choice=await c.forProfile(profile).prompt({kind:'watch',origin:'Re-find with AI',text:'one cheap model call · estimated '+require('./pages/spend-words').money(usd)+' · you confirm the proposed value',choices:[{id:'yes',label:'re-find'},{id:'no',label:'cancel'}],safe:'no'});if(choice!=='yes')return {ok:false,error:'cancelled'};return exclusive(profile,signal=>refind(profile,id,{signal}));},['dashboard']);
  c.handle('watch:confirm',({id,yes},{profile})=>{if(typeof yes!=='boolean')K.bad('choose yes or no');const s=D.of(profile),w=s.find(id)?.widget;if(!w?.watch?.proposal)K.bad('no proposal to confirm');if(yes)patchWatch(profile,id,w.watch.proposal,deps().now());else s.update(id,x=>delete x.watch.proposal);return s.list();},['dashboard']);

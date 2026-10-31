@@ -8,6 +8,7 @@
 // Pass 4.5: the SHARED keys stay at the userData root (load(root), where pass 4 put them; every profile uses them), and
 // a profile may OVERRIDE a slot with its own key in Profiles/<id>/keys.bin + key-meta.json (loadProfile(P)). For P a
 // slot's key is P's override, else the shared key; `scope` says which ('profile' | 'shared' | null).
+// Connected-account UUID slots: ics/github/linear/imap/17track:<id>; accounts.js writes these only in the owning profile.
 // Self-check (fake safeStorage, temp dirs, no Keychain): node keys.js
 const fs = require('node:fs');
 const path = require('node:path');
@@ -17,7 +18,7 @@ const profiles = require('./profiles');
 const FILE = 'keys.bin';
 const META = 'key-meta.json';
 const DAY = 86400000;
-const SLOT = /^(anthropic|google-safe-browsing|github-updates|openai-compatible@https?:\/\/[a-z0-9.:[\]-]+)$/;
+const SLOT = /^(anthropic|google-safe-browsing|github-updates|(?:ics|github|linear|imap|17track):[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}|openai-compatible@https?:\/\/[a-z0-9.:[\]-]+)$/;
 const safe = () => require('electron').safeStorage; // looked up per call, so the self-check can swap in a fake
 const listeners = new Set();
 

@@ -16,6 +16,7 @@
     privacy: 'Choose what browsing data Dot keeps.', clear: 'Remove browsing data from this profile.',
     skills: 'Choose what Dot knows how to do.', widgets: 'Manage the cards on your dashboards.', routines: 'Save and schedule repeatable browser tasks.',
     extensions: 'Manage browser extensions.', memory: 'Choose what Dot remembers between chats.', recall: 'Search the pages you read on this device.',
+    accounts: 'Connect calendars, queues, mail and tracking.',
     backup: 'Export or restore this profile.', about: 'Check the version and updates.'
   };
   const key = g => g.id.slice(2), links = new Map();

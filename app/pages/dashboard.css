@@ -188,3 +188,5 @@ th { font:11px var(--sans); color:var(--muted); font-weight:400; }
   .widget-narrow > .widget-editor { position:relative; right:auto; bottom:auto; margin-top:8px; }
   .widget-narrow:has(> .widget-editor) .widget-refresh,.layout-editing .widget-card:has(> .widget-editor) .widget-refresh { padding-right:0; }
 }
+
+.account-glyph{width:18px;height:18px;fill:var(--accent);flex:none}.account-event{display:grid;gap:4px;padding:10px 0;border-bottom:1px solid var(--card-line);overflow-wrap:anywhere}.account-event a{color:var(--fg);text-decoration:none}.account-event a:hover{color:var(--accent)}.account-day{font:500 .85em var(--mono);color:var(--muted);margin:14px 0 4px}.account-chip{font:.75em var(--mono);color:var(--accent)}.account-package-add{display:grid;gap:6px;margin-top:12px}

@@ -12,7 +12,7 @@ function keyed(w,value,filter){
 function snapshot(handler,P,w,options){
  if(w.type!=='agenda'||!w.data.accounts?.length)return handler.snapshot(P,w,options);
  const accounts=w.data.accounts.filter(id=>!options.filter||id===options.filter.key),values=accounts.map(id=>handler.snapshot(P,{...w,data:{...w.data,accounts:[id]}},options));
- const combine=results=>{const events=results.flatMap((r,i)=>(r?.data?.events||[]).map(e=>({...e,key:e.key||accounts[i],keyLabel:r.meta?.label||'Calendar'}))).sort((a,b)=>a.start-b.start).slice(0,500),meta=results[0]?.meta;return {data:{...w.data,events},...(meta?{meta:{...meta,label:results.length===1?meta.label:'Calendars',updatedAt:Math.min(...results.map(r=>r.meta?.updatedAt||0))}}:{})};};
+ const combine=results=>{const events=results.flatMap((r,i)=>(r?.data?.events||[]).map(e=>({...e,key:e.key||accounts[i],keyLabel:r.meta?.label||'Calendar'}))).sort((a,b)=>a.start-b.start).slice(0,500),meta=results[0]?.meta,error=results.find(r=>r.meta?.error)?.meta;return {...results[0],data:{...w.data,events},...(meta?{meta:{...meta,label:results.length===1?meta.label:'Calendars',updatedAt:Math.min(...results.map(r=>r.meta?.updatedAt||0)),...(error?{error:error.error,retry:error.retry}:{})}}:{})};};
  return values.some(v=>v?.then)?Promise.all(values).then(combine):combine(values);
 }
 function bounded(value){if(!K.plain(value)||JSON.stringify(value).length>2*1024*1024)K.bad('invalid source snapshot');return JSON.parse(JSON.stringify(value));}
