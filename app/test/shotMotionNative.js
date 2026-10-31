@@ -27,7 +27,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
   };
   const configure = value => { plugins.of(profile).configure({ layout: { ...saved.layout, position: 'top', compact: false, autoHide: false, verticalTabs: false, ...value } }); };
   const views = () => [
-    ...tabs.list().tabs.map(t => tabs.viewOf(t.id)).filter(v => v !== tabs.viewOf(tabs.activeId())),W.sidebarView, W.panelFrame, W.panelBar, W.panelDivider, W.panels?.get('motionlocal'), W.performanceView, W.tabRail, dockView(), ghostView(), nav.state(W).chrome, nav.state(W).peek?.view].filter(v => v && !v.webContents?.isDestroyed?.() && v.getVisible());
+    ...tabs.list().tabs.map(t => tabs.viewOf(t.id)).filter(v => v !== tabs.viewOf(tabs.activeId())),W.sidebarView, W.panelFrame, W.panelBar, W.panelDivider, W.panels?.get('motionlocal'), W.performanceView, W.tabRail, dockView(), ghostView(), nav.state(W).chrome, nav.state(W).peek?.view].filter(v => v?.webContents && !v.webContents.isDestroyed() && v.getVisible());
   const sequence = async (name, trigger, ms, extra = []) => {
     motion.film = true;
     await k(12); const start = performance.now(); trigger();
