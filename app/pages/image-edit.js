@@ -8,7 +8,7 @@
   function controls() { for (const b of document.querySelectorAll('button')) b.disabled = busy || !ready; $('stop').disabled = false; $('stop').hidden = !busy; $('undo').disabled = busy || !history.canUndo; $('redo').disabled = busy || !history.canRedo; $('library').disabled = busy || !ready || config?.private; for (const id of ['remove', 'upscale', 'promptEdit']) $(id).disabled = busy || !ready || !config?.imageEdit; }
   function sync() { $('emptyEditor').hidden = ready; $('width').value = canvas.width; $('height').value = canvas.height; $('outputSize').textContent = canvas.width + ' × ' + canvas.height + ' px'; cropArea = null; $('cropRect').hidden = true; controls(); }
   async function load(data, push = true) {
-    const image = new Image(); image.src = data; await image.decode(); T.dimensions(image.naturalWidth, image.naturalHeight);
+    const image = new Image(); await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = data; }); T.dimensions(image.naturalWidth, image.naturalHeight);
     const saved = document.createElement('canvas'); saved.width = image.naturalWidth; saved.height = image.naturalHeight; saved.getContext('2d').drawImage(image, 0, 0);
     const next = saved.toDataURL('image/png'); if (push) history.push(next);
     canvas.width = saved.width; canvas.height = saved.height; canvas.getContext('2d').drawImage(saved, 0, 0); ready = true; sync();

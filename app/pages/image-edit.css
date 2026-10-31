@@ -4,5 +4,5 @@
 #editorLoading { position:absolute; padding:12px; background:var(--surface-raised); border-radius:8px; }
 aside .controls { gap:8px; }aside label:has(#width),aside label:has(#height) { display:grid; grid-template-columns:56px 1fr; gap:8px; width:100%; }
 aside .controls input[type=number] { width:100%; min-width:0; color:var(--fg); }
-aside section:has(#rotate) .controls { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }aside section:has(#rotate) button { padding:8px 4px; font-size:11px; }
+aside section:has(#rotate) .controls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }aside section:has(#rotate) button { white-space:nowrap; }aside #rotate { grid-column:1 / -1; }
 #aiTools label[for=aiSize] { display:block; margin-bottom:8px; }#aiSize { width:100%; }

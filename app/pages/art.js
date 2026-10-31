@@ -14,7 +14,7 @@
     const loader = element('span'); loader.className = 'dot-loader'; loader.setAttribute('aria-label','Loading image'); for (let i=0;i<3;i++) loader.append(element('i')); card.append(loader); $('results').append(card);
     try {
       const loaded = await api.read(row.id); if (turn !== generation) return; if (!loaded.ok) throw Error();
-      const image = new Image(); image.src = loaded.image; await image.decode(); if (turn !== generation) return;
+      const image = new Image(); await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = loaded.image; }); if (turn !== generation) return;
       T.dimensions(image.naturalWidth, image.naturalHeight);
       const canvas = element('canvas'); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
       canvas.setAttribute('aria-label', row.title); const ctx = canvas.getContext('2d'); ctx.drawImage(image, 0, 0);
