@@ -52,6 +52,7 @@ function open(W, id) {
   W.panels ||= new Map();
   const p = config(W.profile).panels.find(p => p.id === id);
   if (!p && id !== PERFORMANCE) return false;
+  const focus=require('./focus').of(W.profile);if(focus.session?.hidePanels||p&&focus.blocks(p.url))return false;
   if (W.panelId === id) { close(W); return true; }
   W.panelDragging = false; delete W.panelWidth; W.panelPinned = false;
   if (id === PERFORMANCE) {
@@ -63,7 +64,7 @@ function open(W, id) {
     require('./safe-browsing').watch(W.profile, wc);
     const off = require('./blocker').watch(W.profile, null, wc);
     wc.once('destroyed', () => { if (typeof off === 'function') off(); });
-    const guard = (e, url) => { if (!/^https?:\/\//i.test(e.url || url || '')) e.preventDefault(); };
+    const guard = (e, url) => { if(require('./focus').blocks(W.profile,e.url||url)){e.preventDefault();W.focusPanel||={id:W.panelId,pinned:W.panelPinned};close(W);ctx.layoutWindow(W);return;}if (!/^https?:\/\//i.test(e.url || url || '')) e.preventDefault(); };
     wc.on('will-navigate', guard); wc.on('will-redirect', guard);
     // Popups cannot create tabs, bypass the panel's session or enroll a panel in an agent task.
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));

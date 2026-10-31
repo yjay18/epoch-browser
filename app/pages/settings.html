@@ -479,6 +479,7 @@
       <div class="switch-row"><label class="label" for="dnsProvider">Secure DNS</label><select id="dnsProvider" class="field"><option value="off">Off (system)</option><option value="cloudflare">Cloudflare</option><option value="quad9">Quad9</option><option value="google">Google</option><option value="nextdns">NextDNS</option><option value="custom">Custom</option></select></div>
       <form id="dnsForm" class="inline" hidden><input id="dnsNext" class="field mono" maxlength="6" placeholder="NextDNS ID" aria-label="NextDNS ID" autocomplete="off" spellcheck="false"><input id="dnsCustom" class="field mono" maxlength="512" placeholder="https://dns.example/dns-query" aria-label="DNS-over-HTTPS address" autocomplete="off" spellcheck="false"><button class="btn" type="submit">Save</button></form>
       <label id="dnsStrictRow" class="switch-row"><span class="label">Only use secure DNS</span><input id="dnsStrict" type="checkbox" role="switch" class="switch"></label>
+      <label class="toggle-row"><span>Track time per site</span><input id="siteTimeOn" type="checkbox" role="switch" class="switch"></label>
       <h3>Site exceptions</h3>
       <ul id="guardExceptions" class="rows"></ul>
       <p id="noGuardExceptions" class="empty" hidden>No exceptions</p>
@@ -490,7 +491,7 @@
     <h2 id="h-clear"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-clear-body"><span class="n">24</span>Clear browsing data<span class="section-status sub"></span></button></h2><div id="s-clear-body" class="section-body">
     <div class="body">
       <div class="checks">
-        <label><input type="checkbox" id="cHistory" checked><span>History</span></label>
+        <label><input type="checkbox" id="cHistory" checked><span>History and time per site</span></label>
         <label><input type="checkbox" id="cCookies"><span>Cookies and site data</span><span class="sub">Signs you out of sites</span></label>
         <label><input type="checkbox" id="cCache" checked><span>Cached files</span></label>
       </div>
@@ -622,6 +623,6 @@
 <script src="widgets-settings.js"></script>
 <script src="extensions-settings.js"></script>
 <script src="phase-f-settings.js"></script>
-<script src="routines-settings.js"></script><script src="wave2-settings.js"></script><script src="wave3-guard-settings.js"></script><script src="wave3-settings.js"></script>
+<script src="routines-settings.js"></script><script src="wave2-settings.js"></script><script src="wave3-guard-settings.js"></script><script src="wave3-settings.js"></script><script src="local-settings.js"></script>
 </body>
 </html>

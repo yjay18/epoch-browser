@@ -258,6 +258,7 @@ const DotCommands = Object.freeze([
   {
     c: '/settings',
     d: 'Open settings'
-  }
+  },
+  {c:'/capture',d:'Capture to inbox',secret:true}
 ]);
 if (typeof module !== 'undefined') module.exports = DotCommands;

@@ -1,7 +1,8 @@
 // Shared, data-only widget contract. Future custom code must use plugin-host's sandbox, never this renderer.
 (function (root) {
   'use strict';
-  const TYPES = ['stat','chart','table','list','feed','note','checklist','timer','countdown','time-until','clock','weather','links','image','watch','ai'];
+  const local=()=>typeof module!=='undefined'?require('./local-widget-kit'):root.DotLocalWidgets;
+  const TYPES = ['stat','chart','table','list','feed','note','checklist','timer','countdown','time-until','clock','weather','links','image','watch','ai','focus','habit','capture'];
   const LABELS = Object.fromEntries(TYPES.map(t => [t, t === 'ai' ? 'AI summary' : t === 'time-until' ? 'Time until' : t[0].toUpperCase() + t.slice(1)]));
   // Placement uses aligned logical rows; rendered content determines each row's height.
   const minHeight = () => 1;
@@ -54,6 +55,7 @@
   }
   function data(type, d) {
     if (!TYPES.includes(type) || !plain(d)) bad('unknown widget type or invalid data');
+    if(['focus','habit','capture'].includes(type))return local().data(type,d,api);
     switch (type) {
       case 'stat': return { value: typeof d.value === 'number' ? number(d.value) : str(d.value, 200), label: str(d.label || '', 200), ...(d.previous !== undefined ? { previous: number(d.previous) } : {}) };
       case 'chart': return { style: ['line','bar','sparkline'].includes(d.style) ? d.style : 'line', values: array(d.values).map(number), labels: array(d.labels || []).map(x => str(x, 100)), xLabel: str(d.xLabel || 'Sample', 100), unit: str(d.unit || 'Value', 80) };
@@ -80,12 +82,13 @@
     const w = n(g.w, 2, 12, 4); return { x: n(g.x, 0, 12-w, 0), y: n(g.y, 0, 1000, 0), w, h: 1 };
   }
   function defaults(type) {
-    const all = { stat:{value:'',label:''},chart:{values:[]},table:{columns:[],rows:[]},list:{items:[]},feed:{items:[]},links:{items:[]},note:{text:''},ai:{text:''},checklist:{items:[]},timer:{seconds:1500},countdown:{seconds:3600},'time-until':{until:'17:30'},clock:{zones:[]},weather:{text:''},image:{url:'',alt:''},watch:{value:''} };
+    const all = { stat:{value:'',label:''},chart:{values:[]},table:{columns:[],rows:[]},list:{items:[]},feed:{items:[]},links:{items:[]},note:{text:''},ai:{text:''},checklist:{items:[]},timer:{seconds:1500},countdown:{seconds:3600},'time-until':{until:'17:30'},clock:{zones:[]},weather:{text:''},image:{url:'',alt:''},watch:{value:''},focus:{},habit:{habits:[]},capture:{} };
     return data(type, all[type]);
   }
   // Configurations themselves declare recipe/watch/computed sources, including older saved widgets.
   function source(w) {
     const declared = [w.recipe && 'recipe', w.watch && 'watch', w.computed && 'computed'].filter(Boolean);
+    if(declared.length&&['focus','habit','capture'].includes(w.type))bad('use a local widget source');
     if (declared.length > 1) bad('choose one widget source');
     if (declared.length) {
       if (w.source && (w.source.kind !== declared[0] || Object.keys(w.source).length !== 1)) bad('widget source does not match its configuration');
@@ -96,7 +99,9 @@
     if (!plain(s)) bad('invalid widget source');
     if (s.kind === 'live' && ['clock','timer','countdown','time-until','weather'].includes(s.data) && w.type === s.data) return {kind:'live',data:s.data};
     if (s.kind === 'dot' && ['history','bookmarks','downloads','spend','tabs'].includes(s.data) && (s.data === 'spend' ? w.type === 'stat' : ['list','feed','links'].includes(w.type))) return {kind:'dot',data:s.data,space:str(s.space || 'home',80)};
-    if (s.kind === 'owner' && ['note','checklist'].includes(w.type)) return {kind:'owner'};
+    if (s.kind === 'owner' && ['note','checklist','habit','capture'].includes(w.type)) return {kind:'owner'};
+    if(s.kind==='focus'&&w.type==='focus')return {kind:'focus'};
+    if(s.kind==='dot'&&({panels:['list'],sites:['chart','table'],budget:['stat'],routines:['table','list']}[s.data]||[]).includes(w.type))return {kind:'dot',data:s.data};
     bad('connect a real source for this widget');
   }
   // Looks are an allow-list of words, hex colours and small integers, applied as CSS custom properties, never raw CSS.
@@ -115,6 +120,7 @@
     if (!plain(w)) bad('invalid widget');
     const out = { id: str(w.id, 80), type: str(w.type, 20), title: str(w.title || w.type, 120), grid: grid(w.grid), data: data(w.type, w.data || defaults(w.type)) };
     if(w.template){out.template=str(w.template,120);if(!plain(w.inputs)||JSON.stringify(w.inputs).length>100000)bad('invalid widget inputs');out.inputs=JSON.parse(JSON.stringify(w.inputs));}
+    if(w.alert){const a=w.alert;if(!plain(a)||!['above','below','change','changes','contains'].includes(a.kind))bad('invalid alert');out.alert={kind:a.kind==='changes'?'change':a.kind,threshold:['above','below'].includes(a.kind)?number(a.threshold):str(a.threshold??'',200),...(a.previous!==undefined?{previous:str(a.previous,2000)}:{}),...(a.lastAt!==undefined?{lastAt:Math.max(0,number(a.lastAt))}:{})};}
     const look = style(w.style); if (Object.keys(look).length) out.style = look;
     if (w.computed) { const c=w.computed;if(!plain(c)||!['stat','chart','table','list'].includes(w.type)||!['javascript','python','command'].includes(c.layer)||!/^[a-z][a-z0-9-]{0,47}$/.test(c.workspace)||typeof c.script!=='string'||!c.script||c.script.length>240||c.script.startsWith('/')||['.jobs','.home','.tmp'].includes(c.script.split('/')[0])||c.script.split('/').some(p=>!p||p==='..'||p==='.'||/[\\:\x00-\x1f]/.test(p))||!/^[a-f0-9]{64}$/.test(c.digest))bad('invalid computed widget');out.computed={workspace:c.workspace,script:c.script,layer:c.layer,digest:c.digest};out.schedule=interval(w.schedule??120);}
     if (w.recipe) { out.recipe = recipe(w.recipe); if (!out.recipe.urls.length) bad('a recipe needs a start URL'); out.schedule = interval(w.schedule ?? 120); out.space = str(w.space || 'home',80); }
@@ -123,6 +129,7 @@
   }
   function interact(w, action, value) {
     if(w.source?.kind!=='owner')bad('this widget is not owner editable');
+    if(w.type==='habit'&&action==='habit-toggle'){local().toggle(w,value);w.data=data('habit',w.data);return;}
     if(w.type==='note'&&action==='text'){w.data=data('note',{text:value});return;}
     if(w.type!=='checklist')bad('invalid interaction');
     const items=w.data.items,index=value?.index;
@@ -138,9 +145,10 @@
     return per * (30*24*60 / schedule);
   }
   function render(w, doc, act = () => {}, now = Date.now()) {
+    const localBody=local()?.render(w,doc,act,now);
     const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className=cls; if (text != null) n.textContent=String(text); return n; };
-    const box = el('div','widget-body'), content = el('div','widget-content'), actions = el('div','widget-actions'), d=w.data;
-    box.setAttribute('data-state','showing');box.append(content);
+    const box = localBody||el('div','widget-body'), content = localBody?.children[0]||el('div','widget-content'), actions = el('div','widget-actions'), d=w.data;
+    box.setAttribute('data-state','showing');if(!localBody)box.append(content);
     const link = x => { const n=el(x.url?'a':'span','',x.title); if(x.url){n.href=url(x.url);n.onclick=e=>{e.preventDefault();act('open',x.url);};} return n; };
     const button = (text, name, val) => {const b=el('button',name==='refresh'?'btn widget-hover-action':'btn',text);b.onclick=()=>act(name,val);return b;};
     function plot(values, style='line', labels=[], unit='Value', xLabel='Sample') {
@@ -165,7 +173,7 @@
       ask();actions.append(button('Refresh','refresh')); box.append(actions); return box;
     }
     if (w.runtime?.status === 'unavailable') { box.setAttribute('data-state','error');content.append(el('p','widget-meta',w.runtime.error || 'Source unavailable')); return box; }
-    switch(w.type){
+    if(!localBody)switch(w.type){
       case 'stat': content.append(el('div','widget-number',d.value),el('p','widget-meta',d.label));if(d.previous!==undefined&&typeof d.value==='number') content.append(el('p','widget-delta',(d.value-d.previous>=0?'+':'')+(d.value-d.previous)+' vs last value'));break;
       case 'chart': content.append(plot(d.values,d.style,d.labels,d.unit,d.xLabel));break;
       case 'table': {const t=el('table'),h=el('tr');d.columns.forEach(x=>h.append(el('th','',x)));const head=el('thead');head.append(h);t.append(head);const body=el('tbody');d.rows.forEach(r=>{const tr=el('tr');r.forEach(x=>tr.append(el('td','',x)));body.append(tr);});t.append(body);content.append(t);break;}
@@ -198,8 +206,8 @@
       case 'watch': {const v=w.watch;content.append(el('div','widget-number watch-value',d.value||'—'),el('p','widget-meta',v?.status==='lost'?'Value lost':v?.changedAt?'Changed '+new Date(v.changedAt).toLocaleString():'No changes'));
         if(w.runtime?.error)content.append(el('p','widget-meta',w.runtime.error));if(v){if(v.checkedAt)content.append(el('p','widget-meta','Checked '+new Date(v.checkedAt).toLocaleString()));const ns=(v.history||[]).map(x=>x.number).filter(Number.isFinite);if(ns.length>1)content.append(plot(ns,'sparkline',[],w.watch.locator?.pattern?.prefix||w.watch.locator?.pattern?.suffix||'Value','Check'));else {const ul=el('ul','widget-list');(v.history||[]).slice(-4).reverse().forEach(x=>ul.append(el('li','widget-meta',x.value)));content.append(ul);}actions.append(button('Check now','refresh'));if(v.status==='lost')actions.append(button('Re-find with AI','refind'),button('Pick again','pick'));}break;}
     }
-    if(['list','feed','links','checklist'].includes(w.type)&&!d.items.length)box.setAttribute('data-state','empty');
-    if(w.type==='chart'&&!d.values.length||w.type==='table'&&!d.rows.length||['note','ai'].includes(w.type)&&!d.text.trim()||w.type==='stat'&&d.value===''||w.type==='watch'&&!d.value||w.type==='image'&&!d.url)box.setAttribute('data-state','empty');
+    if(!localBody&&['list','feed','links','checklist'].includes(w.type)&&!d.items.length)box.setAttribute('data-state','empty');
+    if(!localBody&&(w.type==='chart'&&!d.values.length||w.type==='table'&&!d.rows.length||['note','ai'].includes(w.type)&&!d.text.trim()||w.type==='stat'&&d.value===''||w.type==='watch'&&!d.value||w.type==='image'&&!d.url))box.setAttribute('data-state','empty');
     if(box.getAttribute('data-state')==='empty')ask();
     if(w.runtime?.error || w.watch?.status==='lost')box.setAttribute('data-state','error');
     if(w.type==='weather'&&/^(?:Weather unavailable|Weather is off)$/.test(content.textContent))box.setAttribute('data-state','error');

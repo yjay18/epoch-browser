@@ -334,6 +334,7 @@ function create(c = {}) {
 
   /** @param {{spaces?: string[]}} [opts] omit spaces = every space. Written at once. */
   function clear({ spaces } = {}) {
+    if(c.profile?.dir&&!c.profile.incognito)require('./site-time').clear(c.profile);
     if (!Array.isArray(spaces)) entries.clear();
     else for (const [k, e] of entries) if (spaces.includes(e.space)) entries.delete(k);
     lastByTab.clear();

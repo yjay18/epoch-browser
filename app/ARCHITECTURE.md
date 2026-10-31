@@ -7433,3 +7433,79 @@ neither listed nor importable and a linked extension manifest fails only its cat
 while an import reads them, that startup removes a dead import's marked copy but no unmarked folder, and that shutdown
 cancels a running import and removes its copy. The preview lists only categories the source has (or that failed with a
 message). A failed import cleanup no longer blocks quitting (startup removes stale copies).
+
+## 73. Wave 4: local widgets, focus sessions and alerts
+
+`source-local.js` registers `focus`, `owner` (habit/capture only) and the new `dot` data sources through
+`dashboards.registerSource(kind, {snapshot(P,w,{force}), ...})`. `dashboards.refresh(P,widgetId)` is the shared
+refresh entry point; recipe/watch/computed refreshes retain widget-service's existing scheduler and gates. Local
+snapshots carry `meta:{label,updatedAt,staleAfter,error?,retry?}` and computed display-only `local` data. No account,
+credential, HTTP transport, agent API or MCP capability is added. `local-widget-kit.js` holds authority-free
+validation, calendar math and safe DOM; it is shared by Node and the internal dashboard. Glyphs are round dots from
+`data/widget-glyphs.json`, and panel identity reuses `panel-presets.js`. All new UI uses theme tokens.
+
+- **Focus (D3).** `focus.js` owns one clock per profile, stored in private `focus.json` (incognito: memory only),
+  an end timestamp, session options, at most 400 session records and 400 completion days. Sessions last 5–240 minutes, default 25;
+  the widget offers 25/50/90 and a custom field, editable domain list, sleep other tabs, hide panels and mute web
+  notifications. Domains match exact hosts and subdomains at label boundaries. Tab loads, redirect guards,
+  native history and history restoration all apply the same block decision. A blocked web renderer is replaced
+  by the internal, no-preload `focus.html`; only its exact file URL and a tab's main-owned blocked target can
+  activate End session / Allow 5 minutes. No web origin receives a focus bridge. The exemption lasts five minutes
+  for the matching domain; it does not survive a restart. Session end time does survive restart. A main-process
+  tick expires sessions and rechecks exemptions while Dot is open, independent of the dashboard. Blocked targets
+  remain restorable as their original web URLs in session snapshots. Hidden panels are restored on end, while
+  sleeping tabs stay asleep. Panel and site-app navigation check the same profile clock; blocked site apps hide.
+  The permission request/check handlers deny web notifications during opted-in sessions, including saved grants.
+- **Habits (D4).** `habit` / `owner` data contains up to eight `{name,days,autoFocus}` records, at most 400 local
+  calendar days per habit. The 12-week dot heatmap has accessible labels, editable recent seven days, current and
+  best streaks. A missing today does not erase a streak ending yesterday. Auto-focus habits derive only completed
+  session dates and cannot be manually checked. Direct habit checks preserve the touched day through unrelated
+  pending chat drafts, using the existing saved-base merge. New chat habit content must use the owner's names and has no
+  invented checkoffs. The existing owner-interaction store path persists toggles without creating chat drafts.
+- **Capture (D5).** `capture` / `owner` definitions contain no inbox payload. Private `captures.json` holds at most
+  50 items per profile, with bounded text, credential-free HTTP(S) links and UUID-owned image files in `captures/`.
+  PNG/JPEG/WebP are limited to 2 MB each; MIME/magic/base64 and native decode/dimensions are checked. SVG and
+  symlinks are refused. Data images never enter dashboards.json or Undo. The renderer supports text/URL input and
+  text/link/image drops, thumbnails, age, open, checklist destination and delete. Moving writes the chosen owner
+  checklist before removing the capture, refuses full targets and pending drafts, and keeps long text in consecutive
+  bounded to-do rows. `/capture` (Capture to inbox) is owner-only in the command menu. The native page menu captures
+  the current page, selection, link or a loaded image through an isolated-world canvas. Cross-origin images use
+  a bounded capture of their visible pixels; no network fetch or clipboard read/write is needed. Capture is refused in incognito and is absent from agent/MCP APIs.
+- **Panels (D8).** `list` / `dot:panels` snapshots use sidebar's own symbols, names and unread state. Muted panels
+  remain listed without counts. Clicking a row opens that panel through sidebar's existing owner path.
+- **Site time (D9).** `site-time.js` counts only the foreground window's active HTTP(S) tab, or a focused site app,
+  under the existing registrable-domain function. Incognito, internal pages, screen lock, 120 seconds of system
+  idle and long suspension gaps never count. Local-day buckets retain at most 90 days/500 domains per day with a
+  bounded private journal. Writes occur at most once per minute, on quit, or explicit history clearing. `dot:sites`
+  charts/tables show the current Monday-start week, top eight domains and total. `siteTime:{enabled:false,offered:false}`
+  becomes enabled only after the first accepted sites widget; a subsequent owner-off choice is respected. Settings
+  › Privacy exposes Track time per site. History clearing also clears this journal; Clear browsing data names both.
+- **Budget (D10).** `stat` / `dot:budget` reads usage.js's actual browser-wide month total and its browser monthly
+  cap (zero means No cap), projects month-end using elapsed local calendar days, and shows the top three usage
+  features. The progress bar takes the accent warning treatment at 80 percent. Private snapshots are empty.
+- **Routines (D11).** `dot:routines` supports list/table, with next/last clocks and ok/failed/asked/skipped results.
+  Run now and Retry last failed both call `routines.run(...,{scheduled:true})`, including the existing forced
+  Yes/No scheduled-run question, pause/background-agent/open-profile checks and runner lock. Neither action grants
+  unattended execution authority. Disabled/busy/paused routines cannot run from the console.
+- **Alerts (D7).** `widget-alerts.js` reuses widget-service's watch crossing predicate for above/below/change/contains.
+  Alert rules and their previous value/last-fired timestamp are validated on the widget. Recipe/computed updates
+  and local refreshes apply the same evaluation; local alert sources refresh every 30 seconds while a profile is
+  open. One crossing emits one existing main-process notification, and returning across the threshold re-arms it.
+  The alert control and dot bell/time stay on the widget. Watch widgets retain their original alert UI/logic to
+  avoid duplicate notifications. Package-status values can participate when supplied by the sources builder.
+
+`local-widget:interact` is dashboard-only; `capture:page` is shell-only. Main.handle supplies sender/main-frame,
+profile, unlock and own-window checks. Actions validate source/type/id again and refuse private reads or storage;
+focus is the explicit private, memory-only exception. Existing chat editing still uses validated sources, owner
+content checks and the normal draft Accept/Discard flow. No direct local-action tool is advertised to chat.
+
+`test/wave4-local.js` is included in `npm run check`: injected clocks, temporary profiles, fake routine consent,
+real usage ledger numbers, persistence/isolation, streak math, capture movement/deletion/size checks, per-site
+foreground/idle/lock/private rules, metadata, and crossing/re-arm assertions. `test/e2eWave4Local.js` is registered
+in `e2e.js` for native controls, focus blocked navigation/subdomains/allow/end/module restart, habit dots, capture
+movement/deletion, usage parity, site-time filtering, scheduled-routine confirmation, alerts and sender/private
+refusals. Its fixture page traffic is loopback only. `passWave4Local` delegates to `test/shotWave4Local.js` and adds
+exactly nine scenes: `w4-local-01-focus-idle`, `02-focus-running-blocked`, `03-habit-heatmap`, `04-capture-inbox`,
+`05-panels-unread`, `06-site-time`, `07-budget-near-cap`, `08-routine-console`, `09-stat-alert` (each has the
+`w4-local-` prefix). The shot/e2e expected total is **210 PNGs** (201 + 9). These builders run Node only; Electron,
+native notifications, actual screenshots and visual/input QA require the integrator's run. No commit or install.

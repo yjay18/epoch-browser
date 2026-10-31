@@ -15,7 +15,7 @@ const AI_CHANNELS = Object.freeze(['agent:', 'chat:', 'selection:', 'ghosts:', '
  */
 const OFF_CHANNELS = Object.freeze(['archived:', 'navigation:hover', 'reading-list:', 'routines:', 'teach:', 'bookmarks:add', 'bookmarks:remove', 'bookmarks:toggle', 'memory:', 'resume:', 'backup:', 'updates:', 'lab:', 'widget-types:', 'keys:set', 'keys:clear', 'keys:import', 'import:', 'profiles:create',
   'profiles:update', 'profiles:delete', 'spaces:create', 'spaces:rename', 'spaces:delete', 'vault:', 'signin:', 'mcp:', 'skills:approve',
-  'commands:owner-run', 'privacy:clear', 'history:delete', 'startpage:set', 'sources:set', 'plugins:load', 'plugins:reload', 'plugins:remove',
+  'capture:', 'commands:owner-run', 'privacy:clear', 'history:delete', 'startpage:set', 'sources:set', 'plugins:load', 'plugins:reload', 'plugins:remove',
   'plugins:set', 'plugins:configure', 'plugins:patch', 'plugins:resolve', 'plugins:restore', 'plugins:undo',
   'plugins:restore-look', 'plugins:preview', 'plugins:preview-resolve', 'plugins:close-preview', 'plugins:review-skill',
   'plugins:command', 'ai:set-price', 'ai:key-expiry', 'settings:pick-downloads-dir', 'usage:caps', 'usage:plans', 'looks:change',
@@ -173,7 +173,7 @@ if (require.main === module) {
     'site-styles:state site-styles:resolve site-styles:list site-styles:edit reading:state reading:reader reading:translate reading:configure site:get site:set limiter:status limiter:action sidebar:state sidebar:close sidebar:quick ' + // site edits stay in the incognito session; panel writes/open are refused above
     'media:state media:action ' +
     'fill:pick ' + // 42: the autofill list's pick (filling saved entries is allowed; incognito never saves)
-    'transition:skip ui:bar-reveal ui:focus-bar ui:overlay usage:get weather:find weather:get widget:configure widget:interact widget:edit zoom:set').split(' '));
+    'transition:skip ui:bar-reveal ui:focus-bar ui:overlay usage:get weather:find weather:get widget:configure widget:interact widget:edit local-widget:interact zoom:set').split(' '));
   const found = new Set();
   for (const f of fs.readdirSync(__dirname).filter(f => f.endsWith('.js') && !/^(e2e|shot)\b/.test(f))) {
     const t = fs.readFileSync(path.join(__dirname, f), 'utf8');

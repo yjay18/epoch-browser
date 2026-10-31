@@ -9,6 +9,7 @@ const profiles = require('./profiles');
 const { SHARED_DIRNAME } = require('./paths');
 
 const DEFAULTS = Object.freeze({
+  siteTime: {enabled:false,offered:false},
   links: { rules: [] },
   navigation: { archiveHours: 0, swipe: true },
   siteApps: [],
@@ -89,6 +90,7 @@ function siteList(list) {
  * stays configured and downloads report "folder unavailable" instead of silently landing somewhere else.
  */
 const VALIDATE = {
+  siteTime(v){obj(v);return {enabled:bool(v.enabled,'enabled'),offered:bool(v.offered,'offered')};},
   links(v) {
     obj(v);
     const rules = require('./pages/link-rules').rules(v.rules);
@@ -399,7 +401,7 @@ function register(ctx) {
     if (key === 'siteAppAction') return require('./site-apps').manage(W, value);
     if (key === 'siteApps' || (typeof key === 'string' && key.startsWith('siteApps.'))) return { ok: false, error: 'forbidden' };
     if (typeof key === 'string' && key.split('.')[0] === 'passwordHealth') return { ok: false, error: 'forbidden' }; // 69: passwords:weekly asks Touch ID first
-    return profile?.incognito && ['links', 'navigation', 'siteKeywords', 'shortcuts', 'memory', 'recall', 'resume', 'recovery', 'updates', 'schedules', 'teaching'].includes(key.split?.('.')[0] ?? key) ? { ok: false, error: 'incognito' } : typeof key === 'string' ? of(profile).set(key, value) : { ok: false, error: 'bad-input', message: 'unknown setting' };
+    return profile?.incognito && ['siteTime', 'links', 'navigation', 'siteKeywords', 'shortcuts', 'memory', 'recall', 'resume', 'recovery', 'updates', 'schedules', 'teaching'].includes(key.split?.('.')[0] ?? key) ? { ok: false, error: 'incognito' } : typeof key === 'string' ? of(profile).set(key, value) : { ok: false, error: 'bad-input', message: 'unknown setting' };
   }, 'settings');
   const picking = new Set(); // one folder dialog at a time per profile
   ctx.handle('settings:pick-downloads-dir', async (_p, { profile, ctx: pc } = {}) => {
