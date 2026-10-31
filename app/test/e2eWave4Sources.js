@@ -24,6 +24,7 @@ module.exports=async({check,until,tabs,W,loaded,P0,mainExports,invoke})=>{
    check('Sources add '+input.kind+' through Settings',!!await until(()=>store.list().length===index+1),await C(`document.getElementById('accountStatus').textContent`));
    check('Sources '+input.kind+' secret input clears',await C(`document.getElementById('accountSecret').value===''`));
   }
+  check('Sources account helpers use sans and mail identifies host and username',await C(`(()=>{const text=document.getElementById('accountList').textContent;return text.includes(${JSON.stringify(fx.inputs[3].settings.host)})&&text.includes(${JSON.stringify(fx.inputs[3].settings.username)})&&!getComputedStyle(document.getElementById('accountHelp')).fontFamily.includes('Mono');})()`));
   const rows=store.list(),by=kind=>rows.find(a=>a.kind===kind),d=boardStore.create('Connected fixtures');
   const specs=[['agenda','calendar',{accounts:[by('calendar').id],days:7}],['queue','github',{account:by('github').id,sections:['reviews','checks','assigned']}],['queue','linear',{account:by('linear').id,sections:['assigned','created']}],['mail','mail',{account:by('mail').id}],['packages','packages',{account:by('17track').id,items:[{number:'1Z999AA10123456784',label:'Fake keyboard'}]}]];
   for(const [type,kind,data]of specs)boardStore.add(d.id,{type,title:'Fake '+kind,source:{kind},data,grid:{x:0,y:0,w:6}});

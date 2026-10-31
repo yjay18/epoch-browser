@@ -14,7 +14,7 @@ function thumbnail(bytes,nativeImage){
  for(let width=320;width>=40;width=Math.floor(width/2)){const data='data:image/jpeg;base64,'+picture.toJPEG(60).toString('base64');if(Buffer.byteLength(data)<=THUMBNAIL_BYTES)return data;picture=picture.resize({width:Math.max(1,Math.floor(picture.getSize().width/2))});}return null;
 }
 function createCapture(P,{now=()=>Date.now(),nativeImage=process.versions.electron?require('electron').nativeImage:null}={}){
- privateProfile(P);const dir=path.join(P.dir,'captures'),file=path.join(P.dir,'captures.json'),raw=readJson(file,CAPTURE_BYTES);let items=[];
+ privateProfile(P);const dir=path.join(P.dir,'captures'),file=path.join(P.dir,'captures.json'),raw=readJson(file,CAPTURE_BYTES);let items=[],deleted=null;
  const id=v=>typeof v==='string'&&/^[a-f0-9-]{36}$/.test(v),target=i=>path.join(dir,i.id+'.'+i.mime);
  if(raw?.v===1)for(const x of (Array.isArray(raw.items)?raw.items:[]).slice(0,50))try{if(!id(x.id)||!Number.isFinite(x.at)||!['png','jpeg','webp',undefined].includes(x.mime))continue;items.push({id:x.id,widget:K.str(x.widget,80),at:x.at,text:K.str(x.text||'',12000),...(x.url?{url:K.url(x.url)}:{}),...(x.mime?{mime:x.mime}:{})});}catch{}
  const serialize=next=>{const text=JSON.stringify({v:1,items:next});if(Buffer.byteLength(text,'utf8')>CAPTURE_BYTES)K.bad('Inbox storage is full (1 MB). Delete an item first');return text;};
@@ -24,7 +24,8 @@ function createCapture(P,{now=()=>Date.now(),nativeImage=process.versions.electr
   open(widget,key){const item=api.get(widget,key);return {...item,...(item.mime?{image:readImage(item)}:{})};},
   add(widget,value){if(!K.plain(value))K.bad('Invalid capture');K.str(widget,80);const text=K.str(value.text||'',12000).trim(),img=value.image?image(value.image):null;let url;try{url=K.url(value.url||text);}catch{if(value.url)K.bad('Use a web link');}if(!text&&!img&&!url)K.bad('Type or drop something');if(items.length>=50)K.bad('Inbox is full (50 items)');const item={id:crypto.randomUUID(),widget,text,at:now(),...(url?{url}:{}),...(img?{mime:img.mime}:{})};serialize([...items,item]);if(img){fs.mkdirSync(dir,{recursive:true,mode:0o700});if(fs.lstatSync(dir).isSymbolicLink())K.bad('Capture folder unavailable');writePrivate(target(item),img.bytes);}items.push(item);try{save();}catch(e){items.pop();if(img)fs.rmSync(target(item),{force:true});throw e;}return item;},
   get(widget,key){const item=items.find(x=>x.widget===widget&&x.id===key);if(!item)K.bad('Capture not found');return item;},
-  remove(widget,key){const item=api.get(widget,key),before=items;items=items.filter(x=>x!==item);try{save();}catch(e){items=before;throw e;}thumbs.delete(item.id);if(item.mime)try{if(!fs.lstatSync(dir).isSymbolicLink())fs.rmSync(target(item),{force:true});}catch{}},dispose(){}
+  canUndo:widget=>deleted?.item.widget===widget,undo(widget){if(!api.canUndo(widget))K.bad('Nothing to undo');const {item,image:original}=deleted;if(items.length>=50)K.bad('Inbox is full (50 items)');serialize([...items,item]);if(original){fs.mkdirSync(dir,{recursive:true,mode:0o700});if(fs.lstatSync(dir).isSymbolicLink())K.bad('Capture folder unavailable');writePrivate(target(item),image(original).bytes);}items.push(item);try{save();}catch(e){items.pop();if(original)fs.rmSync(target(item),{force:true});throw e;}deleted=null;},
+  remove(widget,key,{undo=false}={}){const item=api.get(widget,key),before=items;let original=null;if(undo&&item.mime)try{original=readImage(item);}catch{}items=items.filter(x=>x!==item);try{save();}catch(e){items=before;throw e;}if(undo)deleted=item.mime&&!original?null:{item:{...item},image:original};thumbs.delete(item.id);if(item.mime)try{if(!fs.lstatSync(dir).isSymbolicLink())fs.rmSync(target(item),{force:true});}catch{}},dispose(){deleted=null;thumbs.clear();}
  };return api;
 }
 const captures=profiles.scoped(c=>createCapture(c.profile));
@@ -40,7 +41,7 @@ function snapshot(P,w){
  if(kind==='focus'){const f=require('./focus').of(P);return {data:w.data,local:{session:f.session,log:f.log.slice(-5).reverse(),completed:f.log.filter(x=>x.completed).length},meta:meta(label,now,1000)};}
  if(w.type==='habit'){const days=require('./focus').of(P).completedDays;return {data:{habits:w.data.habits.map(h=>h.autoFocus?{...h,name:'Focus session completed',days:[...new Set([...h.days,...days])].sort().slice(-400)}:h)},meta:meta(label,now)};}
  if(w.type==='capture'){
-  const local={items:captures(P).list(w.id),checklists:[]};let bytes=Buffer.byteLength(JSON.stringify(local));
+  const local={items:captures(P).list(w.id),checklists:[],canUndo:captures(P).canUndo(w.id)};let bytes=Buffer.byteLength(JSON.stringify(local));
   // Destination choices are optional; every inbox row, including Open and Delete, always fits first.
   for(const d of D.of(P).state.dashboards)for(const x of d.widgets)if(x.type==='checklist'&&x.source?.kind==='owner'){
    const choice={id:x.id,name:d.name+' · '+x.title},size=Buffer.byteLength(JSON.stringify(choice))+1;
@@ -60,7 +61,8 @@ async function interact(P,id,action,value){
  else if(w.type==='focus'&&action==='focus-end')require('./focus').of(P).end();
  else if(w.type==='habit'&&action==='habit-toggle')s.interact(id,'habit-toggle',value);
  else if(w.type==='capture'&&action==='capture-add')captures(P).add(id,value);
- else if(w.type==='capture'&&action==='capture-delete')captures(P).remove(id,K.str(value?.id,80));
+ else if(w.type==='capture'&&action==='capture-delete')captures(P).remove(id,K.str(value?.id,80),{undo:true});
+ else if(w.type==='capture'&&action==='capture-undo')captures(P).undo(id);
  else if(w.type==='capture'&&action==='capture-open'){const item=captures(P).open(id,K.str(value?.id,80));if(item.url)require('./tabs').of(P).create({url:K.url(item.url)});return {ok:true,item};}
  else if(w.type==='capture'&&action==='capture-move'){const item=captures(P).get(id,K.str(value?.id,80)),to=owner(P,K.str(value?.to,80));if(to.type!=='checklist'||to.source?.kind!=='owner')K.bad('Choose a to-do widget');const text=item.text?item.text+(item.url&&!item.text.includes(item.url)?'\n'+item.url:''):item.url||'Image capture',chunks=text.match(/[\s\S]{1,500}/g);if(to.data.items.length+chunks.length>100)K.bad('To-do is full');s.update(to.id,x=>{x.data.items.push(...chunks.map(text=>({text,done:false})));});captures(P).remove(id,item.id);}
  else if(w.source?.data==='panels'&&action==='panel-open'){const W=profiles.windowOf(P);if(!W||!require('./sidebar').state(W).panels.some(p=>p.id===value?.id))K.bad('Panel not found');require('./sidebar').open(W,value.id);context?.layoutWindow(W);}

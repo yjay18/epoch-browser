@@ -408,3 +408,5 @@ input.switch:hover:not(:disabled) { border-color:var(--accent); }
 .account-row{display:flex;align-items:center;gap:12px;padding:16px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .account-copy{display:grid;gap:5px;flex:1;min-width:180px}.account-copy small{color:var(--muted)}
 .account-glyph{width:22px;height:22px;fill:var(--accent);flex:none}#accountForm{margin-top:20px;max-width:560px}#accountForm label{display:block;margin-top:12px}#accountForm .field{width:100%}
+
+#s-accounts .status,#accountHelp{font-family:var(--sans)}

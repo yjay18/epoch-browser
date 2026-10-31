@@ -7687,3 +7687,35 @@ fifty image rows, thumbnail size and byte budgets, original Open/Delete, Unicode
 refusal without orphan image files, and private-memory image retention. Native regressions are appended to
 `e2eWave4Sources`, `e2eWave4Local` and `e2eWave4Layout`; no new scenes or PNG count changes (**225**).
 See `test/wave4-fixer-report.md` for each original failure, security finding and native verification step.
+
+
+## 75. Wave 4 screenshot polish
+
+Linked-row actions are attached in `pages/dashboard-layout.js` only when the displayed board has a follower.
+Lists, tables, agendas, queues and site rows share a right-aligned hover/focus button naming the follower and item;
+the existing transient leader selection still filters its followers together. Follow names the follower and offers
+“Don't follow”. Gallery kinds have distinct 7×7 dot masks, including Table, Queue, Mail and Packages.
+
+Content-height cards have no content cap or flex shrink. Fixed cards scroll the content while retaining their
+source footer outside it; local rows never shrink into partial rows. Habits use twelve left-aligned weekly columns,
+3 px gaps and square cells derived from card width, capped at 12 px. Heading and streak share a compact row.
+Capture rows use thumbnail/title/meta and Open, a native disclosure of checklist destinations, and labelled × Delete.
+Sub-minute ages say “Just now”. The capture store keeps only the most recent deletion in profile memory for Undo,
+including original pixels; restoring preserves its id/time and rechecks inbox limits and private-file writes. Moves
+keep their existing checked owner-destination path and do not create an Undo deletion. No new IPC authority.
+
+Budget uses tight amount/bar/cap-percentage/projection/features spacing and sentence-case feature labels. Site time
+starts with the week total. Routine dates are compact local dates with full timestamp titles, and results use sans
+and existing foreground/warning/accent/muted tokens. Alert summaries show their configured rule before firing and
+append a 24-hour fired time afterwards. The stat-alert shot previously overwrote a budget source with a recipe
+while keeping the old snapshot metadata; the fixture now derives metadata again whenever its source changes.
+Production source metadata remains source-owned. Scene-backed header text uses a theme-token scrim; controls keep
+their theme. Account secret labels match their kind, mail rows show existing non-secret host/username settings, and
+account helpers plus agenda/queue section labels use sans.
+
+Existing Node wave-4 suites cover distinct gallery masks, follower-gated actions across row kinds, compact dates,
+result words, budget/weekly totals, capture destination choice/Undo and account labels/mail identity. Existing native
+suites add note growth/fixed scrolling and footer bounds, named filter focus, capture menu/Undo and account helper
+font checks; their Delete and alert assertions follow the intended UI. No screenshot scenes are added: **225 PNGs**.
+Recheck layout 01/03/04/05/07/08, local 03/04/06/07/08/09, and sources accounts/add-calendar/agenda/queue.
+Native Electron and screenshots remain for the integrator; this worktree runs Node checks only and makes no commit.
