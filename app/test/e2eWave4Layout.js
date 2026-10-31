@@ -5,8 +5,9 @@ module.exports=async({check,until,tabs,W,loaded,P0,mainExports,invoke})=>{
  const store=D.of(P0),baseline=store.state,win=mainExports.windowOf(P0),selected=win.dashboardId,initial=tabs.activeId(),choices=defaults.of(P0).list();let tab,settingsTab,inc,extraSpace,extraTab;
  const originalHistory=require('../history').of,originalBookmarks=require('../bookmarks').of;
  try{
-  require('../history').of=P=>P===P0?{search:()=>[{title:'GitHub',url:'https://github.com/dot',last:Date.now()},{title:'Docs',url:'https://example.test/docs',last:Date.now()}]}:originalHistory(P);
-  require('../bookmarks').of=P=>P===P0?{list:()=>[{title:'Repo',url:'https://github.com/dot'},{title:'Docs',url:'https://example.test/'}]}:originalBookmarks(P);
+  require('../history').of=P=>P===P0?{...originalHistory(P),search:()=>[{title:'GitHub',url:'https://github.com/dot',last:Date.now()},{title:'Docs',url:'https://example.test/docs',last:Date.now()}]}:originalHistory(P);
+  require('../bookmarks').of=P=>P===P0?{...originalBookmarks(P),list:()=>[{title:'Repo',url:'https://github.com/dot'},{title:'Docs',url:'https://example.test/'}]}:originalBookmarks(P);
+  check('W4 Layout fixtures retain history writes and bookmark mutations',['add','title','titleOf','markTyped'].every(k=>typeof require('../history').of(P0)[k]==='function')&&['add','remove'].every(k=>typeof require('../bookmarks').of(P0)[k]==='function'));
   const d=store.create('Wave four layout'),leader=store.add(d.id,{type:'list',title:'History',source:{kind:'dot',data:'history'},grid:{x:0,y:0,w:4,h:1}}),follower=store.add(d.id,{type:'links',title:'Bookmarks',source:{kind:'dot',data:'bookmarks'},grid:{x:4,y:0,w:4,h:1}});
   store.add(d.id,{type:'note',title:'Notes',source:{kind:'owner'},grid:{x:8,y:0,w:4,h:1}});
   tab=D.open(P0,d.id).tabId;await loaded(tab);require('../plugin-host').endTransition(P0);const B=js=>W(tab).executeJavaScript(js),card=`document.querySelector('[data-id="${leader.id}"]')`;

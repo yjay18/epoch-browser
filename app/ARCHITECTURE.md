@@ -7652,3 +7652,38 @@ edit, static mid-resize, gallery, fresh/stale/error footers dark and light, spac
 follower and Settings defaults. The integrated expected total is **225 PNGs** (201 + 9 Layout + 6 Sources + 9 Local). Node checks establish no
 native visual/input proof: Electron is unavailable in the builder sandbox; the integrator must run e2e and shots after
 merging all three builders.
+
+## 75. Wave 4 integration fixes and response guards
+
+Calendar preflight resolution is supplemented by a main-only `validateIP` callback passed through `accounts.request`
+to `http.js`. The existing Chromium manual transport on the current in-memory HTTP partition correlates a nonce
+(stripped in `onBeforeSendHeaders`) with Chromium's request id. `onResponseStarted` and `onBeforeRedirect` validate
+that request's actual `ip` and URL before releasing either its body or Location. Missing/non-public IP evidence
+fails closed; forbidden responses abort their ClientRequest. Requests use `cache:no-store`, never call
+`followRedirect`, and each caller-approved hop gets another guard. `http.fresh` partitions install the same hooks
+on demand; concurrent requests to an identical URL cannot authorize one another. The factory-only `allowPrivate`
+fixture option remains available. Other HTTP clients retain `session.fetch`, cookies stay omitted, and VPN/proxy
+and certificate handling remain Chromium's. No raw connection errors, calendar URL or nonce enter owner messages.
+Electron's WebRequestInfo supplies response_ip to these events even where public TypeScript declarations omit it.
+
+Focus start/ticks and sidebar reopening share `sidebar.panelURL`: an existing live WebContents URL wins over the
+configured landing page. New/unloaded panels fall back to their configuration. Existing private-memory dashboard
+content still renders (including recipe images through the incognito UI session); account, history and local-store
+snapshots remain empty before any parent-backed handler runs. Private focus clocks remain in memory and no private
+snapshot evaluates alerts. Capture belongs to the selection/link/image editing menu group; plain page space keeps
+only Print, Save as PDF and Inspect. Whole-page capture remains in the owner's command menu.
+
+The capture writer serializes and measures UTF-8 bytes against the reader's 1 MiB limit before changing its state or
+creating an image file. Refusal preserves the saved file and asks the owner to delete an item. Snapshot thumbnails
+are nativeImage JPEGs, at most 320 px on either axis and 16 KiB per data URL, sharing a 128 KiB budget per inbox.
+All item metadata survives absent/unreadable/excess-budget thumbnails; destination choices fill only the remaining
+2 MiB local snapshot budget. `capture-open` uses the existing dashboard-only owner action, rechecks the item/profile
+and loads the original only on Open. The renderer awaits that response before opening its preview. Delete never
+needs the original. `dashboard-linked.bounded` also measures serialized UTF-8 bytes.
+
+`test/wave4-fixes.js` is part of `npm run check`: endpoint rebinding, missing IP, private redirect hops, identical-URL
+concurrency, fresh partitions, stripped nonce headers, account IPC factory injection, live panel start/tick/reopen,
+fifty image rows, thumbnail size and byte budgets, original Open/Delete, Unicode/JSON-escaped store limits and reload,
+refusal without orphan image files, and private-memory image retention. Native regressions are appended to
+`e2eWave4Sources`, `e2eWave4Local` and `e2eWave4Layout`; no new scenes or PNG count changes (**225**).
+See `test/wave4-fixer-report.md` for each original failure, security finding and native verification step.

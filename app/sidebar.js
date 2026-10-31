@@ -47,12 +47,16 @@ function sync(W) {
   if (s.enabled && !W.sidebarView) W.sidebarView = chrome(W, 'sidebar');
   for (const v of [W.shellView, W.tabRail, W.sidebarView, W.panelBar, W.panelDivider, W.panelFrame, W.performanceView]) if (v && !v.webContents.isDestroyed()) v.webContents.send('sidebar:update', state(W));
 }
+function panelURL(W, p) {
+  const wc = W.panels?.get(p.id)?.webContents;
+  return wc && !wc.isDestroyed() ? wc.getURL() || p.url : p.url;
+}
 function open(W, id) {
   if (W.profile.incognito || !config(W.profile).enabled) return false;
   W.panels ||= new Map();
   const p = config(W.profile).panels.find(p => p.id === id);
   if (!p && id !== PERFORMANCE) return false;
-  const focus=require('./focus').of(W.profile);if(focus.session?.hidePanels||p&&focus.blocks(p.url))return false;
+  const focus=require('./focus').of(W.profile);if(focus.session?.hidePanels||p&&focus.blocks(panelURL(W,p)))return false;
   if (W.panelId === id) { close(W); return true; }
   W.panelDragging = false; delete W.panelWidth; W.panelPinned = false;
   if (id === PERFORMANCE) {
@@ -275,4 +279,4 @@ function register(c) {
     return { ok: true };
   });
 }
-module.exports = { unreadCount, edit, saveEdit, register, state, sync, open, layout, dispose, forget, partition, sessionFor, STRIP, HANDLE, clampWidth, raise, close, focused, action, input, PERFORMANCE, ownerPanel, readOwnerPanel };
+module.exports = { panelURL, unreadCount, edit, saveEdit, register, state, sync, open, layout, dispose, forget, partition, sessionFor, STRIP, HANDLE, clampWidth, raise, close, focused, action, input, PERFORMANCE, ownerPanel, readOwnerPanel };

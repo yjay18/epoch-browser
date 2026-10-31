@@ -3,17 +3,25 @@
 module.exports=async({check,until,tabs,W,loaded,P0,mainExports,invoke})=>{
  const fs=require('node:fs'),path=require('node:path'),A=require('../accounts'),D=require('../dashboards'),keys=require('../keys'),sources=require('../source-accounts'),profiles=require('../profiles');
  const fx=await require('./source-account-fixture')(),oldOf=A.of,boardStore=D.of(P0),baseline=boardStore.state,win=mainExports.windowOf(P0),selected=win.dashboardId,selectedName=win.dashboardName,previous=tabs.activeId(),file=path.join(P0.dir,'accounts.json'),saved=fs.existsSync(file)?fs.readFileSync(file):null,made=[];let privateWindow;
- const settingsStore=require('../settings-store').of(P0),chatModule=require('../chat-store'),chat=chatModule.of(P0),savedAi=settingsStore.get('ai'),savedPick=chat.catalog().pick,modelRequests=[];let chatId;
- const modelServer=require('node:http').createServer((req,res)=>{let raw='';req.on('data',b=>raw+=b);req.on('end',()=>{modelRequests.push(JSON.parse(raw));res.writeHead(200,{'content-type':'text/event-stream'});res.end('data: '+JSON.stringify({choices:[{delta:{content:'Fixture widgets are connected.'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');});});
+ const settingsStore=require('../settings-store').of(P0),chatModule=require('../chat-store'),chat=chatModule.of(P0),savedAi=settingsStore.get('ai'),savedPick=chat.catalog().pick,modelRequests=[],guardHits=[];let chatId;
+ const modelServer=require('node:http').createServer((req,res)=>{if(req.url.startsWith('/guard')){guardHits.push(req.url);if(req.url==='/guard-redirect')res.writeHead(302,{location:'/guard-target'});else res.writeHead(200,{'content-type':'text/plain'});res.end('Fixture');return;}let raw='';req.on('data',b=>raw+=b);req.on('end',()=>{modelRequests.push(JSON.parse(raw));res.writeHead(200,{'content-type':'text/event-stream'});res.end('data: '+JSON.stringify({choices:[{delta:{content:'Fixture widgets are connected.'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');});});
  await new Promise(resolve=>modelServer.listen(0,'127.0.0.1',resolve));
  const update=()=>{for(const w of mainExports.windowsOf(P0))for(const space of Object.values(w.tabs.listAll().spaces))for(const tab of space.tabs){const wc=w.tabs.wcOf(tab.id);if(wc&&!wc.isDestroyed())wc.send('dashboards:update',{});}};
  if(saved)require('../store').writePrivate(file,JSON.stringify({v:1,accounts:[]}));
  const store=A.create({profile:P0,userData:P0.dir,sendToAll:update},fx.options);A.of=p=>p===P0?store:oldOf(p);
  try{
+  const guardURL='http://127.0.0.1:'+modelServer.address().port,seen=[];
+  const read=route=>globalThis.fetch(guardURL+route,{redirect:'manual',signal:AbortSignal.timeout(5000),validateIP:ip=>{seen.push(ip);return !!require('node:net').isIP(ip||'')&&!A.privateHost(ip);}});
+  let refused=false;try{await read('/guard-body');}catch{refused=true;}
+  check('Sources Chromium rejects the actual private response IP',refused&&seen.length>0&&seen.every(ip=>!!require('node:net').isIP(ip||'')&&A.privateHost(ip)),seen);
+  seen.length=0;refused=false;try{await read('/guard-redirect');}catch{refused=true;}
+  check('Sources Chromium rejects a private redirect hop without following',refused&&seen.length>0&&seen.every(ip=>!!require('node:net').isIP(ip||'')&&A.privateHost(ip))&&!guardHits.includes('/guard-target'),seen);
+  seen.length=0;const permitted=await globalThis.fetch(guardURL+'/guard-allowed',{redirect:'manual',signal:AbortSignal.timeout(5000),validateIP:ip=>{seen.push(ip);return !!require('node:net').isIP(ip||'');}});
+  check('Sources Chromium guard permits an injected local fixture',permitted.status===200&&seen.length>0&&A.privateHost(seen[0]));
   const settings=tabs.openSettings();made.push(settings);await loaded(settings);const C=js=>W(settings).executeJavaScript(js,true);await C(`openSettingsSection('accounts');true`);
   for(const [index,input]of fx.inputs.entries()){
    await C(`(()=>{const a=${JSON.stringify(input)};document.getElementById('accountAdd').click();document.getElementById('accountKind').value=a.kind;document.getElementById('accountKind').dispatchEvent(new Event('change'));document.getElementById('accountLabel').value=a.label;document.getElementById('accountSecret').value=a.secret;if(a.settings)for(const [k,id]of [['host','accountHost'],['port','accountPort'],['username','accountUsername'],['preset','accountPreset']])document.getElementById(id).value=a.settings[k];document.getElementById('accountForm').requestSubmit();return true;})()`);
-   check('Sources add '+input.kind+' through Settings',!!await until(()=>store.list().length===index+1));
+   check('Sources add '+input.kind+' through Settings',!!await until(()=>store.list().length===index+1),await C(`document.getElementById('accountStatus').textContent`));
    check('Sources '+input.kind+' secret input clears',await C(`document.getElementById('accountSecret').value===''`));
   }
   const rows=store.list(),by=kind=>rows.find(a=>a.kind===kind),d=boardStore.create('Connected fixtures');

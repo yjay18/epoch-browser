@@ -144,9 +144,10 @@ function view(P,id=profiles.windowOf(P)?.dashboardId,{filters,wait=false,readOnl
  const r=of(P).list(),d=r.dashboards.find(d=>d.id===id||d.slug===id)||r.dashboards[0],pending=[];
  const selected=selections(d||{widgets:[]},filters);readOnly=readOnly||profiles.windowOf(P)?.tabs?.list?.().tabs.find(t=>t.id===profiles.windowOf(P)?.tabs?.activeId?.())?.internal!=='dashboard';
  for(const w of d?.widgets||[]){
-  if(P.incognito){w.data=K.defaults(w.type);w.local={incognito:true};w.runtime={status:'unavailable',error:'Not available in a private window'};continue;}
+  // Existing definitions are private memory data; only new parent-backed sources must stop before snapshot handlers.
+  if(P.incognito&&(!['owner','live','recipe','watch','computed','focus'].includes(w.source?.kind)||['habit','capture'].includes(w.type))){w.data=K.defaults(w.type);w.local={incognito:true};w.runtime={status:'unavailable',error:'Not available in a private window'};continue;}
   w.meta=require('./dashboard-sources').meta(w);const handler=sourceRegistry.get(w.source?.kind);if(!handler)continue;
-  const apply=value=>{applySnapshot(w,value,filter);if(!readOnly&&!filter&&!of(P).draftOf(d.id))require('./widget-alerts').check(P,w);},filter=w.follows?selected[w.follows]:null;
+  const apply=value=>{applySnapshot(w,value,filter);if(!P.incognito&&!readOnly&&!filter&&!of(P).draftOf(d.id))require('./widget-alerts').check(P,w);},filter=w.follows?selected[w.follows]:null;
   const failed=()=>{w.meta={...(w.meta||{label:'Source',updatedAt:0,staleAfter:60000}),updatedAt:0,error:'Source unavailable',retry:true};};
   try{const value=require('./dashboard-linked').snapshot(handler,P,w,{force:false,filter,readOnly});if(value?.then){if(wait)pending.push(Promise.resolve(value).then(apply).catch(failed));else value.catch(()=>{});}else apply(value);}catch{failed();}
  }

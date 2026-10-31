@@ -246,8 +246,8 @@ if (require.main === module) {
     let real = 0; _setDictionary(() => { real++; return true; }); assert.ok(addWord(m.wcOf(web).session, 'dotty') && real === 1); _setDictionary(null);
     // nav-extras folds the entries in: suggestions first, print before Inspect
     const all = require('./nav-extras').contextMenuItems(web, { isEditable: true, misspelledWord: 'teh', dictionarySuggestions: ['the'], editFlags: {} }, P);
-    assert.deepEqual(all.map(i => i.label || i.type), ['the', 'Add to dictionary', 'separator', 'Capture to inbox', 'Rewrite with AI', 'separator', 'Inspect element']); // 70: editable spots offer Rewrite with AI
-    assert.deepEqual(require('./nav-extras').contextMenuItems(web, { editFlags: {} }, P).map(i => i.label || i.type), ['Capture to inbox', 'separator', 'Print…', 'Save as PDF…', 'separator', 'Inspect element']);
+    assert.deepEqual(all.map(i => i.label || i.type), ['the', 'Add to dictionary', 'separator', 'Rewrite with AI', 'separator', 'Inspect element']); // 70: editable spots offer Rewrite with AI
+    assert.deepEqual(require('./nav-extras').contextMenuItems(web, { editFlags: {} }, P).map(i => i.label || i.type), ['Print…', 'Save as PDF…', 'separator', 'Inspect element']);
 
     // spellcheck: every space session follows the profile's switch, re-applied on change
     const spaces = require('./spaces');

@@ -1509,7 +1509,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
   // Six scenes from synthetic connected accounts; the servers and encrypted slots are thrown away.
   async function passWave4Sources(p) {
-    const A=require('./accounts'),D=require('./dashboards'),fx=await require('./test/source-account-fixture')(),oldOf=A.of,store=D.of(profile),baseline=store.state,selected=wr.dashboardId,selectedName=wr.dashboardName,accountFile=path.join(profile.dir,'accounts.json'),saved=fs.existsSync(accountFile)?fs.readFileSync(accountFile):null;
+    const A=require('./accounts'),D=require('./dashboards'),fx=await require('./test/source-account-fixture')(),oldOf=A.of,store=D.of(profile),baseline=store.state,wr=require('./profiles').windowOf(profile),selected=wr.dashboardId,selectedName=wr.dashboardName,accountFile=path.join(profile.dir,'accounts.json'),saved=fs.existsSync(accountFile)?fs.readFileSync(accountFile):null;
     if(saved)require('./store').writePrivate(accountFile,JSON.stringify({v:1,accounts:[]}));
     const accounts=A.create({profile,userData:profile.dir},fx.options),made=[];A.of=P=>P===profile?accounts:oldOf(P);
     try {

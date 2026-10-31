@@ -30,7 +30,7 @@ function apply(P,event,s){
  if(event==='end'&&W.focusPanel){const p=W.focusPanel;delete W.focusPanel;if(p.id){require('./sidebar').open(W,p.id);W.panelPinned=p.pinned;context?.layoutWindow(W);}}
  if(event!=='start')for(const [id,url]of of(P).blocked)if(event==='end'||!blocks(P,url)){if(m.resumeFocus?.(id,url))of(P).blocked.delete(id);}
  for(const space of Object.values(m.listAll().spaces))for(const t of space.tabs){if(blocks(P,t.url))m.navigate(t.id,t.url);else if(event==='start'&&s.sleepTabs&&t.id!==m.activeId()&&!t.internal)Promise.resolve(m.discard(t.id)).catch(()=>{});}
- if(W.panelId){const p=require('./sidebar').state(W).panels.find(p=>p.id===W.panelId);if(p&&blocks(P,p.url)){W.focusPanel||={id:W.panelId,pinned:W.panelPinned};require('./sidebar').close(W);context?.layoutWindow(W);}}
+ if(W.panelId){const p=require('./sidebar').state(W).panels.find(p=>p.id===W.panelId);if(p&&blocks(P,require('./sidebar').panelURL(W,p))){W.focusPanel||={id:W.panelId,pinned:W.panelPinned};require('./sidebar').close(W);context?.layoutWindow(W);}}
  }
  for(const r of require('./site-apps').live.values())if(r.profile.id===P.id){const blocked=blocks(P,r.focusTarget||r.view.webContents.getURL()||r.app.url);if(blocked){r.focusHidden=true;r.view.webContents.stop();r.win.hide();}else if(r.focusHidden){delete r.focusHidden;delete r.focusTarget;if(!context?.isTest)r.win.show();}}
 }

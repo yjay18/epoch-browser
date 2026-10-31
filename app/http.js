@@ -10,23 +10,64 @@ const NULL_BODY = new Set([101, 204, 205, 304]);
 const flatHeaders = h => Object.fromEntries(Object.entries(h || {}).map(([k, v]) => [k, Array.isArray(v) ? v.join(', ') : String(v)]));
 const headerPairs = h => (h == null ? [] : typeof h.forEach === 'function' && !Array.isArray(h) ? (a => (h.forEach((v, k) => a.push([k, v])), a))([]) : Array.isArray(h) ? h : Object.entries(h));
 
-/** redirect:'manual' through net.request: session.fetch refuses it, and updates.js needs the Location to drop its token. */
+// Bind the main-only guard to Chromium's request id before stripping its nonce header from the wire.
+const guards = new WeakMap(), GUARD_HEADER = 'X-Dot-Response-Guard';
+function responseGuards(ses) {
+  if (guards.has(ses)) return guards.get(ses);
+  const pending = new Map(), requests = new Map(), wr = ses.webRequest;
+  wr.onBeforeSendHeaders((d, cb) => {
+    const headers = { ...d.requestHeaders }, key = Object.keys(headers).find(k => k.toLowerCase() === GUARD_HEADER.toLowerCase());
+    if (key) {
+      const guard = pending.get(headers[key]); delete headers[key];
+      if (guard && d.url === guard.url) { requests.set(d.id, guard); guard.id = d.id; }
+      else { cb({ cancel: true }); return; }
+    }
+    cb({ requestHeaders: headers });
+  });
+  const verify = d => {
+    const guard = requests.get(d.id); if (!guard) return;
+    // Electron populates response_ip on WebRequestInfo (including ResponseStarted), even where typings omit it.
+    let valid = false; try { valid = d.url === guard.url && guard.check(d.ip) === true; } catch {}
+    guard.verified(valid);
+  };
+  wr.onResponseStarted(verify); wr.onBeforeRedirect(verify);
+  const api = { add(guard) {
+    const nonce = require('node:crypto').randomUUID(); pending.set(nonce, guard);
+    return { nonce, dispose() { pending.delete(nonce); if (guard.id !== undefined) requests.delete(guard.id); } };
+  } };
+  guards.set(ses, api); return api;
+}
+
+/** redirect:'manual' through Chromium: never follows a hop until the caller has checked its response. */
 function manual(net, ses, input, init) {
   return new Promise((resolve, reject) => {
-    const q = net.request({ url: String(input), method: init.method || 'GET', session: ses, redirect: 'manual', credentials: 'omit' });
+    const q = net.request({ url: String(input), method: init.method || 'GET', session: ses, redirect: 'manual', credentials: 'omit', ...(init.validateIP ? { cache: 'no-store' } : {}) });
+    const sig = init.signal; let stopped = false, guard, release;
+    const verified = init.validateIP ? new Promise(r => { release = r; }) : Promise.resolve(true);
+    const cleanup = () => { sig?.removeEventListener('abort', onAbort); guard?.dispose(); };
+    const abort = () => { try { q.abort(); } catch {} };
+    const fail = error => { if (stopped) return; stopped = true; cleanup(); release?.(false); reject(error); abort(); };
+    const onAbort = () => fail(sig.reason);
+    const finish = async response => { if (!await verified || stopped) return; stopped = true; cleanup(); resolve(response); };
+    q.on('error', fail);
     for (const [k, v] of headerPairs(init.headers)) q.setHeader(k, v);
-    const sig = init.signal;
-    const onAbort = () => { try { q.abort(); } catch {} reject(sig.reason); };
+    if (init.validateIP) {
+      guard = responseGuards(ses).add({ url: String(input), check: init.validateIP, verified(valid) {
+        if (!valid) fail(Error('Source unavailable')); else release(true);
+      } });
+      q.setHeader(GUARD_HEADER, guard.nonce);
+    }
     if (sig) { if (sig.aborted) return onAbort(); sig.addEventListener('abort', onAbort, { once: true }); }
-    const done = fn => (...a) => { if (sig) sig.removeEventListener('abort', onAbort); fn(...a); };
-    q.on('redirect', done((status, _method, url) => { try { q.abort(); } catch {} resolve(new Response(null, { status, headers: { location: url } })); }));
-    q.on('response', r => {
-      const chunks = [];let bytes=0;
-      r.on('data', c => {bytes+=c.length;if(init.maxBytes&&bytes>init.maxBytes){try{q.abort();}catch{}done(reject)(Error('Response too large'));return;}chunks.push(c);});
-      r.on('end', done(() => resolve(new Response(NULL_BODY.has(r.statusCode) ? null : Buffer.concat(chunks), { status: r.statusCode, headers: flatHeaders(r.headers) }))));
-      r.on('error', done(reject));
+    q.on('redirect', (status, _method, url) => {
+      // No followRedirect: Chromium cancels this hop even if WebRequest verification arrives later.
+      finish(new Response(null, { status, headers: { location: url } }));
     });
-    q.on('error', done(reject));
+    q.on('response', r => {
+      const chunks = []; let bytes = 0;
+      r.on('data', c => { if (stopped) return; bytes += c.length; if (init.maxBytes && bytes > init.maxBytes) { fail(Error('Response too large')); return; } chunks.push(c); });
+      r.on('end', () => { if (!stopped) finish(new Response(NULL_BODY.has(r.statusCode) ? null : Buffer.concat(chunks), { status: r.statusCode, headers: flatHeaders(r.headers) })); });
+      r.on('error', fail);
+    });
     if (init.body != null) q.write(init.body);
     q.end();
   });
@@ -48,7 +89,7 @@ function install(electron = require('electron')) {
   globalThis.fetch = (input, init = {}) => {
     if (!/^https?:/i.test(typeof input === 'string' ? input : input?.url || String(input))) return nodeFetch(input, init); // data:, blob: and file: stay local
     const opts = { ...init, credentials: 'omit' };
-    return opts.redirect === 'manual' ? manual(net, ses, input, opts) : ses.fetch(input, opts);
+    return opts.redirect === 'manual' || opts.validateIP ? manual(net, ses, input, opts) : ses.fetch(input, opts);
   };
   return { ses, nodeFetch };
 }
