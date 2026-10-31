@@ -47,6 +47,7 @@
         time += ms; chunkTime += ms; bytes.push(new Uint8Array([Math.round(level * 255)])); paint(node, level, opts); detect(level, ms);
         if (chunkTime >= (opts.chunkMs || 1000)) { opts.onChunk?.(new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm;codecs=opus' })); chunkTime = 0; }
       },
+      async flush() { if (!closed) opts.onChunk?.(new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm;codecs=opus' })); controller.close(); },
       close() { if (closed) return; closed = true; bytes = []; stream?.getTracks().forEach(t => t.stop()); node.remove(); live.delete(controller); opts.onClose?.(); }
     });
     queueMicrotask(() => { for (const sample of fakeSamples) controller.push(sample); });
@@ -57,8 +58,14 @@
     if (await testMode()) { stream?.getTracks().forEach(t => t.stop()); return fakeCapture(opts); }
     if (document.hidden || started !== epoch) { stream?.getTracks().forEach(t => t.stop()); throw Error('Stopped'); }
     if (!stream?.getAudioTracks().length || stream.getVideoTracks().length) { stream?.getTracks().forEach(t => t.stop()); throw Error('Choose an audio-only stream'); }
-    const node = meter(), recorders = new Set(); let closed = false, raf, context, speech, last = performance.now();
-    const controller = watch({ meter: node, fake: false, pushToTalk: opts.pushToTalk === true, close() {
+    const node = meter(), recorders = new Set(); let closed = false, flushing = false, raf, context, speech, last = performance.now();
+    const controller = watch({ meter: node, fake: false, pushToTalk: opts.pushToTalk === true,
+      async flush() {
+        if (closed || flushing) return; flushing = true;
+        stream.getTracks().forEach(t => t.stop());
+        await Promise.all([...recorders].map(r => new Promise(resolve => { const previous = r.onstop; r.onstop = () => { previous?.(); resolve(); }; if (r.state !== 'inactive') r.stop(); else resolve(); })));
+        controller.close();
+      }, close() {
       if (closed) return; closed = true; cancelAnimationFrame(raf);
       for (const r of recorders) if (r.state !== 'inactive') r.stop(); recorders.clear();
       stream.getTracks().forEach(t => t.stop()); context?.close().catch(() => {}); node.remove(); live.delete(controller); opts.onClose?.();
@@ -76,7 +83,7 @@
           clearTimeout(timer); recorders.delete(r);
           const blob = !closed && chunks.length ? new Blob(chunks, { type: mimeType }) : null; chunks = [];
           if (blob) done?.(blob);
-          if (!closed && cycle) record(done, true);
+          if (!closed && !flushing && cycle) record(done, true);
         };
         r.start();
         timer = setTimeout(() => { if (r.state !== 'inactive') r.stop(); }, cycle ? Math.max(250, Math.min(60000, opts.chunkMs || 1000)) : 60000);

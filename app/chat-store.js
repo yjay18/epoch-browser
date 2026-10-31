@@ -214,7 +214,7 @@ async function httpError(res, sel, key) {
 async function requestMedia({ sel, key, system, image, question, signal, maxTokens, onText }) {
   let text = '';
   const result = await stream({ sel, key, system, messages: [{ role: 'user', content: [
-    { type: 'text', text: question }, { type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data } }
+    { type: 'text', text: question }, ...(image ? [{ type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data } }] : [])
   ] }], signal, maxTokens, tools: [], onText: async delta => { text += delta; await onText?.(text); } });
   return { text, ...result };
 }

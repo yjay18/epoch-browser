@@ -1,0 +1,91 @@
+// Trusted native captions overlay. No page JS, HTML or audio reaches a model from this renderer.
+'use strict';
+(() => {
+  const api = window.dotListen, host = document.getElementById('listenSurface'); if (!api || !host) return;
+  const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls || ''; if (text !== undefined) n.textContent = text; return n; };
+  const button = (label, fn, cls = 'btn small') => { const b = el('button', cls, label); b.type = 'button'; b.onclick = fn; return b; };
+  let state, plate, lines, original, message, transcript, menu, mic, captureReady = false, openingMic = false, micQueue = [], mixQueue = Promise.resolve(), generation = 0, closed = false;
+  const langs = [['auto','Auto'],['en','English'],['es','Spanish'],['fr','French'],['de','German'],['it','Italian'],['pt','Portuguese'],['ga','Irish'],['ar','Arabic'],['hi','Hindi'],['ja','Japanese'],['zh','Chinese'],['ko','Korean']];
+  function select(parent, label, id, options, value, fn) {
+    const row = el('label', '', label), field = el('select', 'field'); field.id = id; field.setAttribute('aria-label', label);
+    for (const [v, text] of options) { const o = el('option', '', text); o.value = v; field.append(o); } if (!options.some(o => o[0] === value)) { const o = el('option','',value);o.value=value;field.append(o); }
+    field.value = value; field.onchange = () => fn(field.value); row.append(field); parent.append(row); return field;
+  }
+  function check(parent, label, id, checked) { const row = el('label', 'listen-switch', label), input = el('input'); input.id = id; input.type = 'checkbox'; input.className = 'switch'; input.setAttribute('role','switch'); input.checked = checked; row.append(input); parent.append(row); return input; }
+  function paint(s) {
+    if (closed) return;
+    const changed = state?.mode !== s.mode; state = s;
+    if (!s.mode) { host.replaceChildren(); stopMic(); return; }
+    if (changed || !plate) {
+      host.replaceChildren(); plate = el('article', 'listen-plate'); plate.id = 'captionPlate'; host.append(plate);
+      if (s.mode === 'sheet') {
+        plate.classList.add('listen-start'); plate.setAttribute('role','dialog'); plate.setAttribute('aria-label','Take meeting notes');
+        const icon = el('span','listen-symbol'); window.dotPanelPresets.addMasks(s.symbols); icon.innerHTML = window.dotPanelPresets.symbol('notes');
+        const heading = el('h1','','Take meeting notes'); heading.prepend(icon); plate.append(heading, el('p','sub',s.title));
+        const include = check(plate,'Include my microphone','notesIncludeMic',true), save = check(plate,'Save transcript','notesSaveTranscript',s.saveTranscript);
+        plate.append(el('p','sub',"Let others know you're taking notes."));
+        const actions = el('div','actions'); actions.append(button('Cancel',()=>api.stop()),button('Start notes',()=>api.confirmNotes({ includeMic: include.checked, saveTranscript: save.checked }).then(r=>{if(!r.ok)message.textContent=r.message||'Could not start notes';}),'btn primary')); plate.append(actions); message=el('p','listen-message'); plate.append(message); return;
+      }
+      const header = el('header'), dot = el('i','listen-dot'), title = el('span','title',s.mode === 'notes' ? 'Taking notes · '+s.title : 'Live captions'); header.id = 'captionDrag'; header.append(dot,title);
+      const more = button('Options',()=> { menu.hidden=!menu.hidden;api.options({menu:!menu.hidden}); }); more.id='captionMenuButton';
+      if (s.mode === 'captions') header.append(more); header.append(button('Stop',()=>api.stop())); plate.append(header);
+      if(s.mode==='notes') { transcript=el('div','listen-transcript');transcript.id='liveTranscript';transcript.setAttribute('aria-live','polite');plate.append(transcript); }
+      else { lines=el('div','listen-lines');lines.id='captionLines';lines.setAttribute('aria-live','polite');original=el('div','listen-original');original.id='captionOriginal';plate.append(lines,original); }
+      message=el('p','listen-message');message.setAttribute('role','status');plate.append(message);
+      menu=el('div','listen-menu');menu.id='captionMenu';menu.hidden=true;plate.append(menu);
+      if(s.mode==='captions') {
+        select(menu,'Language','captionLanguage',langs,s.language,v=>api.options({language:v}));
+        select(menu,'Translate to','captionTranslate',[['','Off'],...langs.slice(1)],s.translateTo,v=>api.options({translateTo:v}));
+        select(menu,'Size','captionSize',[['S','S'],['M','M'],['L','L']],s.size,v=>api.options({size:v}));
+        const show=check(menu,'Show original','captionShowOriginal',s.showOriginal);show.onchange=()=>api.options({showOriginal:show.checked});
+        const cost=el('p','listen-message');cost.id='captionCost';menu.append(cost,button('Copy last 2 minutes',()=>api.copy().then(()=>{message.textContent='Copied';})),button('Stop captions',()=>api.stop()));
+      }
+      let drag;
+      header.onpointerdown=e=>{if(e.target.closest('button'))return;drag={x:e.screenX,y:e.screenY,px:state.x,py:state.y};header.setPointerCapture(e.pointerId);};
+      header.onpointerup=e=>{if(!drag)return;api.options({x:Math.max(0,Math.min(1,drag.px+(e.screenX-drag.x)/Math.max(1,state.dragWidth||100))),y:Math.max(0,Math.min(1,drag.py+(e.screenY-drag.y)/Math.max(1,state.dragHeight||100)))});drag=null;};
+      header.tabIndex=0;header.setAttribute('aria-label','Move captions with arrow keys');header.onkeydown=e=>{if(!e.key.startsWith('Arrow'))return;e.preventDefault();api.options({x:Math.max(0,Math.min(1,state.x+(e.key==='ArrowLeft'?-.05:e.key==='ArrowRight'?.05:0))),y:Math.max(0,Math.min(1,state.y+(e.key==='ArrowUp'?-.05:e.key==='ArrowDown'?.05:0)))});};
+    }
+    if(s.mode==='sheet')return;
+    if(s.active && !(s.mode==='notes' && s.includeMic) && !captureReady){captureReady=true;api.micReady();}
+    plate.dataset.size=s.size;
+    if(s.mode==='captions'){for(const [id,value] of [['captionLanguage',s.language],['captionTranslate',s.translateTo],['captionSize',s.size]])document.getElementById(id).value=value;document.getElementById('captionShowOriginal').checked=s.showOriginal;}
+    const last=s.lines?.at(-1);
+    if(lines && s.mode==='captions') { const text=last?.text||'Listening…';if(lines.textContent!==text){lines.textContent=text;lines.getAnimations().forEach(a=>a.cancel());if(!matchMedia('(prefers-reduced-motion: reduce)').matches)lines.animate([{opacity:0},{opacity:1}],{duration:parseFloat(getComputedStyle(lines).transitionDuration)*1000||0});} original.textContent=s.translateTo&&s.showOriginal?last?.original||'':'';original.hidden=!original.textContent;document.getElementById('captionCost').textContent='$'+s.usd.toFixed(2)+' so far · est.'; }
+    if(s.mode==='notes' && transcript) { transcript.textContent=s.transcript||'Listening to the meeting…';transcript.scrollTop=transcript.scrollHeight; }
+    message.textContent=s.message||(s.mode==='notes'?(s.includeMic?'Tab audio and microphone':'Tab audio only'):'');
+    if(s.mode==='notes' && s.active && !s.stopping && s.includeMic && !mic && !openingMic) startMic();
+    if(!s.active)stopMic();
+  }
+  async function startMic(){
+    openingMic=true;const turn=generation;
+    try { const r=await window.dotMedia.armMic();if(!r.ok)throw Error(r.message||'Microphone unavailable');if(turn!==generation)return;
+      const c=await window.DotAudio.openMic({chunkMs:10000,onChunk:blob=>{micQueue.push(blob);if(micQueue.length>3)micQueue.shift();},onClose:()=>{if(state?.active && !closed)api.stop();}});
+      if(turn!==generation||closed||!state?.active){c.close();return;}mic=c;plate.querySelector('header').append(c.meter);const ready=await api.micReady();if(!ready.ok)throw Error();
+    }catch{message.textContent='Microphone unavailable · check System Settings › Privacy & Security';api.micFailed();}
+    finally{openingMic=false;}
+  }
+  function stopMic(){generation++;const c=mic;mic=null;c?.close();window.DotAudio?.close();micQueue=[];}
+  async function mix(p){
+    if(closed||!state?.active)return;
+    if(typeof state.isTest!=='boolean')throw Error('Audio mode unavailable');
+    if(state.isTest){await api.chunk({audio:new Uint8Array([1,2,3]),mime:'audio/webm;codecs=opus'});return;}
+    // Offline mixing never connects to speakers. The original tab continues its own playback unchanged.
+    const turn=generation, deadline=Date.now()+1500;
+    while(!micQueue.length&&Date.now()<deadline&&turn===generation)await new Promise(r=>setTimeout(r,50));
+    if(turn!==generation||!state.active)return;
+    const microphone=micQueue.shift();if(!microphone)throw Error('Microphone chunk unavailable');
+    const decode=new OfflineAudioContext(1,16000,16000), tab=await decode.decodeAudioData(p.audio.buffer.slice(p.audio.byteOffset,p.audio.byteOffset+p.audio.byteLength)), own=await decode.decodeAudioData(await microphone.arrayBuffer());
+    if(tab.duration>30||own.duration>30)throw Error('Audio chunk too long');
+    const length=Math.ceil(Math.max(tab.duration,own.duration)*16000), context=new OfflineAudioContext(1,length,16000);
+    for(const buffer of [tab,own]){const source=context.createBufferSource(),gain=context.createGain();gain.gain.value=.5;source.buffer=buffer;source.connect(gain);gain.connect(context.destination);source.start();}
+    const result=await context.startRendering(), samples=result.getChannelData(0), wav=new ArrayBuffer(44+samples.length*2), view=new DataView(wav), str=(at,v)=>{for(let i=0;i<v.length;i++)view.setUint8(at+i,v.charCodeAt(i));};
+    str(0,'RIFF');view.setUint32(4,wav.byteLength-8,true);str(8,'WAVEfmt ');view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,16000,true);view.setUint32(28,32000,true);view.setUint16(32,2,true);view.setUint16(34,16,true);str(36,'data');view.setUint32(40,samples.length*2,true);
+    for(let i=0;i<samples.length;i++)view.setInt16(44+i*2,Math.round(Math.max(-1,Math.min(1,samples[i]))*32767),true);
+    if(turn===generation)await api.chunk({audio:new Uint8Array(wav),mime:'audio/wav'});
+  }
+  api.on('listen:flush-mic',async()=>{await mic?.flush?.();await api.micFlushed();});
+  api.on('listen:update',paint);api.on('listen:audio',p=>{mixQueue=mixQueue.then(()=>mix(p)).catch(()=>{api.stop();});});api.state().then(paint);
+  function leave(){closed=true;stopMic();if(state?.active)api.stop();window.dotMedia.stop();}
+  addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();mic?.flush?.();api.stop();}},true);addEventListener('pagehide',leave);addEventListener('beforeunload',leave);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&mic)api.stop();});
+})();

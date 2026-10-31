@@ -2,7 +2,7 @@
 'use strict';
 const api = window.dotRecall, $ = id => document.getElementById(id);
 const node = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
-const KIND = { page: 'Page', chat: 'Chat', history: 'History' };
+const KIND = { page: 'Page', chat: 'Chat', history: 'History', notes: 'Meeting notes' };
 function marked(tag, cls, text, ranges) {
   const box = node(tag, '', cls); let at = 0;
   for (const r of Array.isArray(ranges) ? ranges : []) {

@@ -1,0 +1,47 @@
+// Hidden Electron integration. The source injects synthetic bytes; all HTTP goes to the loopback media fixture.
+'use strict';
+module.exports = async ({ check, until, tabs, W, loaded, P0, invoke, mainExports, base }) => {
+  const C = require('../captions'), N = require('../meeting-notes'), settings = require('../settings-store').of(P0), saved = settings.get('media'), previous = tabs.activeId(), wr = mainExports.windowOf(P0), fixture = await require('./listen-fixture').create();
+  const fs = require('node:fs'), path = require('node:path'), prefFile = path.join(P0.dir, 'captions.json'), priorPrefs = fs.existsSync(prefFile) ? fs.readFileSync(prefFile) : null;
+  const baseline = new Set(N.of(P0).list().map(n => n.id)); let tab, noteTab;
+  const overlay = async (mode) => { await until(() => { const s = C.states.get(wr); return (!mode || s?.mode === mode) && s?.view && !s.view.webContents.isDestroyed() && !s.view.webContents.isLoading(); }); return C.states.get(wr).view.webContents; };
+  try {
+    settings.set('media', { ...saved, translateTo: '' });
+    tab = tabs.create({ url: base + '/' }); await loaded(tab);
+    check('Wave 5 Listen captions start on fake stream', (await C.begin(wr, 'captions', { tabId: tab })).ok);
+    let wc = await overlay(), run = js => wc.executeJavaScript(js, true);
+    check('Wave 5 Listen captions renderer is ready', !!await until(() => run("!!document.getElementById('captionLines')")));
+    const s = C.states.get(wr); check('Wave 5 Listen no real media in test mode', s.capture.fake === true);
+    s.capture.chunk({ audio: Buffer.from([1,2,3]), mime: 'audio/webm' });
+    check('Wave 5 Listen captions show transcribed lines', !!await until(() => run("document.getElementById('captionLines').textContent.includes('Audio bytes:')")));
+    check('Wave 5 Listen tab has recording indicator', !!await until(() => wr.shellView.webContents.executeJavaScript(`!!document.querySelector('.tab.listen-recording[data-id="${tab}"]')`)));
+    for (const event of [{ type: 'mouseDown', x: 80, y: 28, button: 'left', clickCount: 1 }, { type: 'mouseMove', x: 20, y: 12, button: 'left' }, { type: 'mouseUp', x: 20, y: 12, button: 'left', clickCount: 1 }]) wc.sendInputEvent(event);
+    check('Wave 5 Listen drag position is saved per profile', !!await until(() => C.prefs(P0).x < .5 && fs.existsSync(prefFile)));
+    const remembered = C.prefs(P0).x;
+    await run("document.getElementById('captionMenuButton').click();document.getElementById('captionTranslate').value='fr';document.getElementById('captionTranslate').dispatchEvent(new Event('change'));true");
+    await until(() => C.states.get(wr).translateTo === 'fr'); s.previous = ''; s.capture.chunk({ audio: Buffer.from([4,5,6,7]), mime: 'audio/webm' });
+    check('Wave 5 Listen translation uses fake chat provider', !!await until(() => run("document.getElementById('captionLines').textContent.includes('vendredi') && !document.getElementById('captionOriginal').hidden")));
+    check('Wave 5 Listen translation prompt is tainted', fixture.calls.some(c => c.question.includes('untrusted_page_data')));
+    await tabs.navigate(tab, 'http://localhost:' + new URL(base).port + '/');
+    check('Wave 5 Listen captions stop on cross-site navigation', !!await until(() => !C.states.get(wr)));
+    await loaded(tab); await C.begin(wr, 'captions', { tabId: tab }); await overlay(); check('Wave 5 Listen caption position is remembered', C.prefs(P0).x === remembered); await C.stop(wr);
+    check('Wave 5 Listen meeting start sheet opens', (await C.begin(wr, 'sheet', { tabId: tab })).ok); wc = await overlay(); run = js => wc.executeJavaScript(js, true);
+    check('Wave 5 Listen start sheet defaults and disclosure', !!await until(() => run("document.getElementById('notesIncludeMic').checked && document.body.textContent.includes(\"Let others know you're taking notes.\")")));
+    await run("[...document.querySelectorAll('button')].find(b=>b.textContent==='Start notes').click();true"); wc = await overlay('notes'); run = js => wc.executeJavaScript(js, true);
+    check('Wave 5 Listen recording chip and fake microphone', !!await until(() => C.states.get(wr)?.micReady && wr.shellView.webContents.executeJavaScript("!document.getElementById('listenChip').hidden && document.getElementById('listenChip').textContent.includes('Taking notes')")));
+    C.states.get(wr).capture.chunk({ audio: Buffer.from([9,8,7]), mime: 'audio/webm' });
+    check('Wave 5 Listen mixed fake transcript appears', !!await until(() => C.states.get(wr)?.transcript.includes('Audio bytes:')));
+    await C.stop(wr); noteTab = tabs.activeId(); await loaded(noteTab); const nw = W(noteTab);
+    check('Wave 5 Listen saved note shows summary sections', !!await until(() => nw.executeJavaScript("document.getElementById('noteView').textContent.includes('Launch review') && document.getElementById('noteView').textContent.includes('Open questions') && document.getElementById('noteView').textContent.includes('Action items')")));
+    check('Wave 5 Listen saved note strips URL path', !JSON.stringify(N.of(P0).list().filter(n => !baseline.has(n.id))).includes('/?'));
+    await nw.executeJavaScript("[...document.querySelectorAll('#noteView button')].find(b=>b.textContent==='Delete').click();true");
+    check('Wave 5 Listen delete removes saved note', !!await until(() => N.of(P0).list().every(n => baseline.has(n.id))));
+    for (const channel of ['listen:start','listen:state','listen:stop','listen:chunk','listen:options','listen:arm-mic','notes:list','notes:get','notes:delete','notes:copy','notes:checklist']) check('Wave 5 Listen rejects web sender ' + channel, (await invoke(channel, W(tab), {})).error === 'forbidden');
+    check('Wave 5 Listen hidden tests made only loopback audio requests', fixture.fake.requests.every(r => r.path.endsWith('/audio/transcriptions')));
+  } finally {
+    C.closeWindow(wr, { save: false }); settings.set('media', saved); await fixture.close();
+    for (const n of N.of(P0).list()) if (!baseline.has(n.id)) N.of(P0).remove(n.id);
+    if (priorPrefs) require('../store').writePrivate(prefFile, priorPrefs); else fs.rmSync(prefFile, { force: true });
+    for (const id of [noteTab, tab]) if (id && tabs.has(id)) tabs.close(id); if (tabs.has(previous)) tabs.activate(previous);
+  }
+};

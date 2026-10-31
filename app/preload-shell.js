@@ -15,7 +15,7 @@ const EVENTS = ['navigation:update', 'tabs:update', 'tab:active', 'agent:log', '
   'tabs:edit-group',
   // Chrome extensions (ARCHITECTURE.md 31): the bar's action buttons, badges and the store's Add to Dot
   'site-apps:edit', 'media:update', 'extensions:update', 'sidebar:update', 'sidebar:resize', 'sidebar:quick', 'sidebar:edit', 'reading:update', 'site-styles:update', 'shortcuts:update',
-  'write-ai:show']; // 70: AI where you type opens its card
+  'write-ai:show', 'listen:error']; // 70: AI where you type opens its card
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
@@ -240,4 +240,16 @@ if (typeof location !== 'undefined' && location.protocol === 'file:' && /\/(?:sh
     confirm: operation => ipcRenderer.invoke('media:confirm', { operation }),
     stop: () => ipcRenderer.invoke('media:stop', {})
   });
+}
+
+// Wave 5: owner-only listening surfaces.
+if (typeof location !== 'undefined' && location.protocol === 'file:' && /\/shell\/[^/]+\.html$/.test(location.pathname)) {
+const listenCall = (channel, payload = {}) => ipcRenderer.invoke(channel, payload);
+contextBridge.exposeInMainWorld('dotListen', {
+  state: () => listenCall('listen:state'), start: p => listenCall('listen:start', p), stop: () => listenCall('listen:stop'),
+  confirmNotes: p => listenCall('listen:confirm-notes', p), options: p => listenCall('listen:options', p), copy: () => listenCall('listen:copy'),
+  micReady: () => listenCall('listen:mic-ready'), micFailed: () => listenCall('listen:mic-failed'), micFlushed: () => listenCall('listen:mic-flushed'), chunk: p => listenCall('listen:chunk', p),
+  openNotes: id => listenCall('notes:open', id ? { id } : {}),
+  on: (event, fn) => { if (!['listen:update','listen:audio','listen:flush-mic'].includes(event)) return () => {}; const f = (_e, value) => fn(value); ipcRenderer.on(event, f); return () => ipcRenderer.removeListener(event, f); }
+});
 }

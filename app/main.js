@@ -259,7 +259,7 @@ function createWindow(P, { fill, body } = {}) {
   W.phasePrefs = OFFSCREEN;
   const m = W.tabs = tabs.createManager({
     win, barHeight: W.barH, viewPrefs: OFFSCREEN, profile: P, spaces: spaces.of(P),
-    onChange: s => { send(W, 'tabs:update', s); require('./phone').update(W); require('./media-player').refresh(W); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); require('./recall').seen(W); },
+    onChange: s => { send(W, 'tabs:update', s); require('./phone').update(W); require('./media-player').refresh(W); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); require('./recall').seen(W); require('./captions').layout(W); },
     onActive: id => {
       navigation.changed(W);
       if (W.ghostsOpen) setGhosts(W, false);
@@ -377,6 +377,7 @@ function closeWindow(W) {
   navigation.dispose(W);
   require('./phone').invalidate(W);
   require('./media-player').dispose(W);
+  require('./captions').closeWindow(W);
   sidebar.dispose(W);
   if (!P.incognito && windowsOf(P).length === 1) require('./recovery').clean(P);
   ghost.panelClosed(W.tabs);
@@ -483,6 +484,7 @@ function layout(W) {
     motion.place(W.win, W.ghostView, { x: left, y: bottom ? 0 : top, width: Math.max(0, width - left - right), height: Math.max(0, height - top) }, W.ghostsOpen && !page);
   }
   navigation.layout(W);
+  W.listenLayout?.();
   raiseShell(W);
   send(W, 'layout:update', { ...options, autoHide, fullscreen: W.winFs, pageLeft: left, pageRight: right, barHeight: W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar, revealed: visibleH > 4 });
   pluginHost.layout(W.profile);
@@ -607,6 +609,7 @@ function sendTo(W, name, channel, data) {
 function raiseShell(W) {
   if (!alive(W) || !W.shellView) return;
   if (W.ghostsOpen && W.ghostView) { W.win.contentView.addChildView(W.ghostView); ghost.raisePeek(W.tabs); }
+  W.listenRaise?.();
   sidebar.raise(W);
   W.win.contentView.addChildView(W.shellView);
   if (W.pageOnly && W.overlayOpen) {
@@ -1065,7 +1068,9 @@ function buildMenu(target = focusedW()) {
         { label: 'Reading list', enabled: !fsW?.profile.incognito, click: on(W => W.tabs.openInternal('reading-list')) },
         { label: 'Task manager', click: on(W => W.tabs.openInternal('tasks')) },
         { label: 'Keyboard shortcuts', ...binding('/shortcuts'), click: on(W => focusShell(W, 'shortcuts')) },
-        { label: 'Settings', click: on(W => W.tabs.openSettings()) } // no accelerator: pass 3 adds only the listed shortcuts
+        { label: 'Settings', click: on(W => W.tabs.openSettings()) }, // no accelerator: pass 3 adds only the listed shortcuts
+        { label: 'Live captions', ...binding('/captions'), click: on(W => { require('./captions').begin(W, 'captions').then(r => { if (!r.ok) send(W, 'listen:error', r); }); }) },
+        { label: 'Take meeting notes', ...binding('/meeting notes'), click: on(W => { require('./captions').begin(W, 'sheet').then(r => { if (!r.ok) send(W, 'listen:error', r); }); }) }
       ]
     }
   ]));
@@ -1248,6 +1253,7 @@ app.whenReady().then(async () => {
     incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), require('./site-apps'), require('./phone'), require('./media-player'), sidebar, limiter, reading, require('./reading-list'), require('./task-manager'), require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach'), require('./privacy-guard'), require('./secure-dns'), require('./password-health'), require('./recall'), require('./write-ai'), require('./accounts')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   require('./dictation').register(ctx);
   require('./media-ipc').register(ctx);
+  require('./captions').register(ctx); require('./meeting-notes').register(ctx);
   require('./source-local').register(ctx);require('./focus').register(ctx);require('./site-time').register(ctx);
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();

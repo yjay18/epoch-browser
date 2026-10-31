@@ -426,7 +426,11 @@ function menuItems(m, id, P, { split = [], W } = {}) {
       { label: 'Close tab', click: live(() => m.close(id)) },
       { label: 'Close other tabs', enabled: others(m, id, i).length > 0, click: run('close-others') },
       { label: 'Close tabs to the right', enabled: rightOf(m, id, i).length > 0, click: run('close-right') }
-    ]
+    ],
+    web(s) && W ? [
+      { label: 'Live captions', click: live(() => require('./captions').begin(W, 'captions', { tabId: id }).then(r => { if (!r.ok) W.shellView.webContents.send('listen:error', r); })) },
+      { label: 'Take meeting notes', click: live(() => require('./captions').begin(W, 'sheet', { tabId: id }).then(r => { if (!r.ok) W.shellView.webContents.send('listen:error', r); })) }
+    ] : []
   );
 }
 

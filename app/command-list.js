@@ -259,6 +259,9 @@ const DotCommands = Object.freeze([
     c: '/settings',
     d: 'Open settings'
   },
-  {c:'/capture',d:'Capture to inbox',secret:true}
+  {c:'/capture',d:'Capture to inbox',secret:true},
+  { c: '/captions', d: 'Live captions', secret: true, shortcut: 'CmdOrCtrl+Alt+Shift+C', group: 'Voice and images' },
+  { c: '/meeting notes', d: 'Take meeting notes', secret: true, shortcut: 'CmdOrCtrl+Alt+Shift+N', group: 'Voice and images' },
+  { c: '/notes', d: 'Meeting notes', secret: true }
 ]);
 if (typeof module !== 'undefined') module.exports = DotCommands;

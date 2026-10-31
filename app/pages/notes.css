@@ -1,0 +1,7 @@
+/* The shared page tokens and Looks supply both themes. */
+#noteList { display: flex; gap: 8px; flex-wrap: wrap; padding: 22px 0; }#noteView h2 { color: var(--fg); font: 500 24px/1.4 var(--sans); }
+#noteView h3 { margin: 0 0 10px; font: 500 13px var(--mono); color: var(--accent); }
+#noteView ul { padding-left: 20px; }#noteView li { margin: 5px 0; }#noteView .actions { flex-wrap: wrap; }
+#noteView details { padding: 20px 0; }#noteView pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.6 var(--sans); }
+
+#noteView { overflow-wrap: anywhere; }

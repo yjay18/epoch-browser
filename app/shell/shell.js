@@ -964,6 +964,9 @@ addEventListener('resize', () => { if (!tabSearch.hidden) placeTabSearch(); });
 
 // ---------- row 2: commands ----------
 const commandHandlers = {
+  '/captions': () => window.dotListenStart('captions'),
+  '/meeting notes': () => window.dotListenStart('sheet'),
+  '/notes': () => window.dotListen.openNotes(),
   '/capture':opener(()=>dot.capture.page()),
   '/reading save': () => window.dotWave2.save(),
   '/reading list': opener(() => dot.readingList.open()),
@@ -2457,3 +2460,6 @@ document.addEventListener('pointerdown', () => dot.navigation.hideHover());
     const script = document.createElement('script'); script.src = src; script.onload = resolve; script.onerror = reject; document.head.append(script);
   });
 })().catch(() => echo('Could not load browser controls'));
+
+// Wave 5 listening UI lives in its own module.
+{ const listenScript = document.createElement('script'); listenScript.src = 'listen.js'; document.body.append(listenScript); }

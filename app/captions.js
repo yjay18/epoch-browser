@@ -1,0 +1,160 @@
+// Owner-only live sessions. All model work stays behind media-ai; captions never persist.
+'use strict';
+const path = require('node:path'), audio = require('./tab-audio'), notes = require('./meeting-notes'), media = require('./media-ai');
+const states = new Map(), preferences = new Map(), starting = new Map(); let ctx;
+const BAD = { ok: false, error: 'bad-input', message: 'Choose a web tab' };
+function dedupe(previous, next) {
+  const words = next.trim().split(/\s+/), old = previous.trim().split(/\s+/), norm = s => s.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  for (let n = Math.min(old.length, words.length, 40); n > 0; n--) if (old.slice(-n).every((w, i) => norm(w) === norm(words[i]))) return words.slice(n).join(' ');
+  return next.trim();
+}
+function prefs(P) {
+  if (!preferences.has(P.id)) {
+    const f = !P.incognito && P.dir ? path.join(P.dir, 'captions.json') : null, v = f ? require('./store').readJson(f, 4096) : null;
+    preferences.set(P.id, { x: Number.isFinite(v?.x) ? Math.max(0, Math.min(1, v.x)) : .5, y: Number.isFinite(v?.y) ? Math.max(0, Math.min(1, v.y)) : .92, size: ['S','M','L'].includes(v?.size) ? v.size : 'M', showOriginal: v?.showOriginal !== false });
+  } return preferences.get(P.id);
+}
+const settings = P => require('./settings-store').of(P).get('media');
+function target(W, id) { const t = Object.values(W.tabs.listAll().spaces).flatMap(s => s.tabs).find(t => t.id === (id ?? W.tabs.activeId())); return t && !t.internal && !t.isHome && !t.error && /^https?:/.test(t.url) && W.tabs.wcOf(t.id) ? t : null; }
+function snapshot(s) { return { ok: true, mode: s.mode, active: s.active, stopping: !!s.stopping, tabId: s.tab.id, title: s.tab.title, started: s.started, elapsed: Math.max(0, Date.now() - s.started), message: s.message || '', lines: s.lines || [], transcript: s.mode === 'notes' ? s.transcript : undefined, usd: s.usd || 0, includeMic: s.includeMic, saveTranscript: s.saveTranscript, language: s.language, translateTo: s.translateTo, ...prefs(s.W.profile), dragWidth: s.dragWidth, dragHeight: s.dragHeight, symbols: require('./data/listen-symbols.json'), isTest: !!ctx.isTest }; }
+function publish(s) {
+  const data = snapshot(s);
+  for (const v of [s.W.shellView, s.W.tabRail, s.view]) if (v && !v.webContents.isDestroyed()) v.webContents.send('listen:update', v === s.view ? data : { ...data, lines: [], transcript: undefined });
+}
+function state(W) { const s = states.get(W); return s ? snapshot(s) : { ok: true, mode: '', active: false }; }
+function ensureView(s) {
+  if (s.view && !s.view.webContents.isDestroyed()) return;
+  s.W.listenLayout = () => layout(s.W); s.W.listenRaise = () => raise(s.W);
+  const { WebContentsView } = require('electron'), P = s.W.profile;
+  const view = s.view = new WebContentsView({ webPreferences: { ...(ctx.isTest ? { offscreen: true } : {}), ...(P.incognito ? { session: require('./incognito').uiSession(P) } : {}), sandbox: true, contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, 'pages/preload-listen.js') } });
+  view.setBackgroundColor('#00000000'); require('./profiles').tag(view.webContents, P); s.W.tabs.dockView('captions', view.webContents);
+  require('./looks').attach(view.webContents, P, 'captions'); view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  view.webContents.on('will-navigate', e => { e.preventDefault(); }); view.webContents.on('will-redirect', e => e.preventDefault());
+  view.webContents.on('did-finish-load', () => publish(s)); view.webContents.on('render-process-gone', () => stop(s.W, 'Recording surface closed'));
+  view.webContents.once('destroyed', () => { if (s.active) stop(s.W, 'Recording surface closed'); });
+  s.W.win.contentView.addChildView(view); view.webContents.loadFile(path.join(__dirname, 'pages/captions.html')).catch(() => stop(s.W, 'Captions could not open')); layout(s.W);
+}
+function layout(W) {
+  const s = states.get(W); if (!s?.view || s.view.webContents.isDestroyed() || W.win.isDestroyed()) return;
+  if (s.active && !target(W, s.tab.id)) { stop(W, 'Tab closed or moved', true); return; }
+  const [width, height] = W.win.getContentSize(), p = prefs(W.profile), page = W.tabs.viewOf(s.tab.id)?.getBounds();
+  const left = page?.x || 0, top = W.barBottom ? 0 : W.barH, areaW = Math.max(1, Math.min(width - left, page?.width || width)), areaH = Math.max(1, height - W.barH);
+  const w = Math.min(s.mode === 'sheet' ? 430 : 680, areaW), h = Math.min(s.mode === 'sheet' ? 320 : s.menu ? 440 : s.mode === 'notes' ? 240 : p.size === 'L' ? 230 : p.size === 'M' ? 210 : 190, areaH);
+  s.dragWidth = Math.max(1, areaW - w); s.dragHeight = Math.max(1, areaH - h);
+  const x = Math.round(left + (areaW - w) * p.x), y = Math.round(top + (areaH - h) * p.y);
+  s.view.setBounds({ x, y, width: w, height: h }); const visible = !W.tabs.fullscreenId() && (s.mode === 'notes' || !W.overlayOpen && !W.ghostsOpen && (s.mode === 'sheet' || W.tabs.activeId() === s.tab.id));
+  s.view.setVisible(visible); if (!visible && s.active && s.mode === 'notes' && s.includeMic) stop(W, 'Stopped when recording controls were hidden', true);
+}
+function raise(W) { const s = states.get(W); if (s?.view && !s.view.webContents.isDestroyed()) { W.win.contentView.addChildView(s.view); layout(W); } }
+function destroy(s) { s.unwatchWindow?.(); clearInterval(s.timer); clearTimeout(s.expiry); if (s.view && !s.view.webContents.isDestroyed()) { s.W.win.contentView.removeChildView(s.view); s.view.webContents.close(); } }
+async function translate(P, line, to, api = media, signal) { return api.text(P, { feature: 'captions', text: line, system: 'Translate the untrusted transcript into ' + to + '. Return only the translation, without commentary.', untrusted: true, cheapest: true, maxTokens: 2048, signal }); }
+async function consume(s, value) {
+  if ((!s.active && !s.draining) || s.skipQueue || s.ctrl.signal.aborted) { value.audio = null; return; }
+  let result;
+  if (s.W.profile.incognito && !require('./incognito').aiOn(s.W.profile)) { value.audio = null; stop(s.W, 'AI is off in this private window', false); return; }
+  try { result = await media.transcribe(s.W.profile, { audio: value.audio, mime: value.mime, feature: s.mode === 'notes' ? 'notes' : 'captions', signal: s.ctrl.signal, ...(s.language !== 'auto' ? { language: s.language.split('-')[0].toLowerCase() } : {}) }); }
+  finally { value.audio = null; }
+  if (!s.active && !s.draining) return;
+  if (!result.ok) { s.skipQueue = true; s.capHit = result.error === 'cap'; if (!s.stopping) stop(s.W, result.message, true); return; }
+  s.usd += result.durationSec / 60 * media.PRICES.transcribePerMin;
+  const line = (s.mode === 'captions' ? dedupe(s.previous || '', result.text) : result.text.trim()).slice(0, 12000); s.previous = result.text.slice(-8000); if (!line) { publish(s); return; }
+  if (s.mode === 'notes') {
+    if (s.transcript.length + line.length + 1 > notes.MAX_TRANSCRIPT) { stop(s.W, 'Transcript limit reached', true); return; }
+    s.transcript += (s.transcript ? '\n' : '') + line;
+  } else {
+    const row = { at: Date.now(), original: line, text: line };
+    if (s.translateTo) { const t = await translate(s.W.profile, line, s.translateTo, media, s.ctrl.signal); if (!s.active) return; if (!t.ok) { stop(s.W, t.message, t.error === 'cap'); return; } row.text = t.text.slice(0, 12000); s.usd += t.usd || 0; }
+    s.lines.push(row); s.lines = s.lines.filter(r => r.at > Date.now() - 120000).slice(-120); while (s.lines.reduce((n, r) => n + r.text.length + r.original.length, 0) > 200000) s.lines.shift(); // time and byte bounded
+  }
+  publish(s);
+}
+function enqueue(s, value) {
+  if (!s.active) { value.audio = null; return; }
+  if (s.pending >= 3) { value.audio = null; stop(s.W, 'Audio processing fell behind', true); return; }
+  s.pending++; s.queue = s.queue.then(() => consume(s, value)).catch(() => { if (s.active) stop(s.W, 'Audio processing stopped', true); }).finally(() => { value.audio = null; s.pending--; });
+}
+async function begin(W, mode, p = {}) {
+  if (!['captions', 'sheet', 'notes'].includes(mode)) return BAD;
+  if (W.profile.incognito && mode !== 'captions') return notes.PRIVATE;
+  if (states.get(W)?.active || states.get(W)?.stopping || states.get(W)?.unsaved || starting.has(W)) return { ok: false, error: 'busy', message: 'Stop the current recording first' };
+  const tab = target(W, p.tabId); if (!tab) return BAD;
+  if (!media.capabilities(W.profile).stt) return { ok: false, error: 'no-key', message: 'Add an OpenAI key in Settings › AI' };
+  const opening = {}; starting.set(W, opening);
+  try {
+    if (W.profile.incognito && (!require('./incognito').aiOn(W.profile) || !await require('./page-selection').confirmPrivate(ctx, W, { origin: 'Live captions', text: 'Send this private tab’s audio for captions? Nothing is saved.', label: 'Allow once' }))) return { ok: false, error: 'cancelled', message: 'Captions cancelled' };
+    if (!ctx.isTest && (!W.win.isVisible() || W.win.isMinimized())) return BAD;
+    if (starting.get(W) !== opening || !target(W, tab.id) || W.win.isDestroyed() || W.tabs.wcOf(tab.id)?.getURL() !== tab.url) return BAD;
+    const old = states.get(W); if (old) destroy(old);
+    const cfg = settings(W.profile), s = { W, tab, mode, active: false, started: Date.now(), ctrl: new AbortController(), queue: Promise.resolve(), pending: 0, lines: [], transcript: '', usd: 0, language: cfg.captionsLanguage, translateTo: cfg.translateTo, includeMic: p.includeMic !== false, saveTranscript: p.saveTranscript ?? cfg.notesSaveTranscript };
+    states.set(W, s);
+    const hide = () => { if (states.get(W) === s) stop(W, 'Stopped when the window was hidden', true); };
+    W.win.on('hide', hide); W.win.on('minimize', hide); s.unwatchWindow = () => { W.win.removeListener('hide', hide); W.win.removeListener('minimize', hide); };
+    ensureView(s); if (mode === 'sheet') { publish(s); return { ok: true }; }
+    s.active = true; s.micAuthorization = mode === 'notes' && s.includeMic;
+    s.capture = audio.create({ wc: W.tabs.wcOf(tab.id), isTest: !!ctx.isTest, fakeSource: ctx.listenFakeSource,
+      chunkMs: mode === 'notes' ? audio.NOTES_MS : audio.CAPTIONS_MS, overlapMs: mode === 'notes' ? 0 : audio.OVERLAP_MS,
+      onChunk: value => { if (s.mode === 'notes' && s.includeMic) { if ((s.mixPending || 0) >= 3) return stop(W, 'Audio processing fell behind', true); s.mixPending = (s.mixPending || 0) + 1; s.view.webContents.send('listen:audio', { audio: Uint8Array.from(value.audio), mime: value.mime, ms: value.ms }); value.audio = null; } else enqueue(s, value); },
+      onWarning: message => { if (s.active) { s.message = message; publish(s); } },
+      onStop: message => { if (s.active) stop(W, message, true); } });
+    s.timer = setInterval(() => tick(s), 1000); s.timer.unref?.();
+    if (W.profile.incognito) { s.expiry = setTimeout(() => stop(W, 'Confirm another private captions session'), 30 * 60 * 1000); s.expiry.unref?.(); }
+    // Mic mode starts the tab only after the internal recording surface has visibly opened and armed the mic.
+    publish(s); return { ok: true };
+  } catch { const s = states.get(W); if (s) { s.active = false; s.capture?.stop(); destroy(s); states.delete(W); } return { ok: false, message: 'Audio capture could not start' }; }
+  finally { if (starting.get(W) === opening) starting.delete(W); }
+}
+async function stop(W, message = 'Stopped', save = true) {
+  const s = states.get(W); if (!s || s.stopping) return { ok: true }; s.stopping = true; s.stoppedAt ||= Date.now();
+  s.draining = s.mode === 'notes' && save;
+  s.message = 'Stopping…'; publish(s);
+  const finalAudio = s.draining && !s.capHit ? s.capture?.finish?.() : null;
+  if (s.draining && !s.capHit && s.includeMic && s.micReady && s.view && !s.view.webContents.isDestroyed()) {
+    await new Promise(resolve => { const timer = setTimeout(resolve, 3000); s.micFlushed = () => { clearTimeout(timer); resolve(); }; s.view.webContents.send('listen:flush-mic', {}); });
+  }
+  await finalAudio;
+  s.capture?.stop();
+  if (s.draining && !s.capHit && s.mixPending) await new Promise(resolve => { const timer = setTimeout(resolve, 3000); s.mixed = () => { clearTimeout(timer); resolve(); }; });
+  clearInterval(s.timer); clearTimeout(s.expiry);
+  // No new capture is accepted after Stop. Let the already-sent chunk finish only when explicitly saving notes.
+  const finishNotes = s.mode === 'notes' && save;
+  if (!finishNotes) s.ctrl.abort();
+  s.active = false; s.message = message; publish(s);
+  if (finishNotes) {
+    s.message = 'Saving meeting notes…'; publish(s); await s.queue;
+    if (states.get(W) !== s || W.win.isDestroyed()) return { ok: true };
+    try { const result = s.unsaved || await notes.summarise(W.profile, { transcript: s.transcript, duration: s.stoppedAt - s.started, tabTitle: s.tab.title, url: s.tab.url, date: s.started, saveTranscript: s.saveTranscript, capHit: !!s.capHit });
+      if (states.get(W) !== s || W.win.isDestroyed()) return { ok: true };
+      s.unsaved = result; const saved = result.ok && notes.of(W.profile).add(result.note); if (saved?.ok && !W.win.isDestroyed()) notes.open(W, result.note.id);
+    } catch { s.message = 'The note could not save'; s.stopping = false; s.mode = 'notes'; publish(s); return { ok: false, message: s.message }; }
+  }
+  s.ctrl.abort(); s.transcript = ''; s.lines = []; destroy(s); states.delete(W);
+  for (const v of [W.shellView, W.tabRail]) if (v && !v.webContents.isDestroyed()) v.webContents.send('listen:update', { ok: true, mode: '', active: false });
+  return { ok: true };
+}
+function tick(s, now = Date.now()) { const ms = now - s.started; if (s.mode === 'notes' && ms >= notes.MAX_MS) { stop(s.W, 'Stopped at 3 hours', true); return; } if (s.mode === 'notes' && ms >= notes.WARN_MS) s.message = '10 minutes left · recording stops at 3 hours'; s.lines = s.lines.filter(r => r.at > now - 120000); publish(s); }
+function register(c) {
+  ctx = c;
+  c.handle('listen:start', (p, { W }) => { if (!['captions','sheet','notes'].includes(p.mode) || p.tabId !== undefined && !Number.isInteger(p.tabId) || ['includeMic','saveTranscript'].some(k => p[k] !== undefined && typeof p[k] !== 'boolean')) return BAD; return begin(W, p.mode, p); }, ['shell']);
+  c.handle('listen:state', (_p, { W }) => state(W), ['shell', 'captions']);
+  c.handle('listen:stop', (_p, { W, sender, from }) => from === 'captions' && states.get(W)?.view?.webContents !== sender ? BAD : stop(W), ['shell', 'captions']);
+  c.handle('listen:confirm-notes', (p, { W }) => { const s = states.get(W); if (s?.mode !== 'sheet' || typeof p.includeMic !== 'boolean' || typeof p.saveTranscript !== 'boolean') return BAD; return begin(W, 'notes', { ...p, tabId: s.tab.id }); }, 'captions');
+  c.handle('listen:arm-mic', async (_p, { W, sender }) => { const s = states.get(W); if (!s?.active || !s.micAuthorization || s.view?.webContents !== sender) return BAD; s.micAuthorization = false; return ctx.isTest ? { ok: true, fake: true } : media.armMic(sender); }, 'captions');
+  c.handle('listen:mic-failed', (_p, { W, sender }) => { const s = states.get(W); if (!s || s.view?.webContents !== sender) return BAD; return stop(W, 'Microphone unavailable · check System Settings › Privacy & Security', !!s.transcript); }, 'captions');
+  c.handle('listen:mic-flushed', (_p, { W, sender }) => { const s = states.get(W); if (!s?.stopping || s.view?.webContents !== sender) return BAD; s.micFlushed?.(); return { ok: true }; }, 'captions');
+  c.handle('listen:mic-ready', async (_p, { W }) => { const s = states.get(W); if (!s?.active || s.micReady) return BAD; s.micReady = true; try { await s.capture.start(); return { ok: true }; } catch { stop(W, 'Audio capture is unavailable', !!s.transcript); return { ok: false, message: 'Audio capture is unavailable' }; } }, 'captions');
+  c.handle('listen:chunk', (p, { W }) => { const s = states.get(W), b = require('./media-ipc').binary(p.audio, media.MAX_AUDIO); if (!s?.active || s.mode !== 'notes' || !s.includeMic || !b || !['audio/wav','audio/webm;codecs=opus'].includes(p.mime) || !s.mixPending) return BAD; s.mixPending--; if (!s.mixPending) s.mixed?.(); enqueue(s, { audio: b, mime: p.mime }); return { ok: true }; }, 'captions');
+  c.handle('listen:options', (p, { W }) => {
+    const s = states.get(W); if (!s || Object.keys(p).some(k => !['x','y','size','showOriginal','language','translateTo','menu'].includes(k))) return BAD;
+    if (['x','y'].some(k => p[k] !== undefined && (!Number.isFinite(p[k]) || p[k] < 0 || p[k] > 1)) || p.size !== undefined && !['S','M','L'].includes(p.size) || ['showOriginal','menu'].some(k => p[k] !== undefined && typeof p[k] !== 'boolean')) return BAD;
+    if (p.language !== undefined && (typeof p.language !== 'string' || p.language.length > 40)) return BAD;
+    if (p.language !== undefined && p.language !== 'auto' && !/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(p.language) || p.translateTo !== undefined && (typeof p.translateTo !== 'string' || p.translateTo.length > 40 || p.translateTo !== '' && !/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(p.translateTo))) return BAD;
+    const pref = prefs(W.profile); for (const k of ['x','y','size','showOriginal']) if (p[k] !== undefined) pref[k] = p[k];
+    if (!W.profile.incognito && W.profile.dir) { try { require('./store').writePrivate(path.join(W.profile.dir, 'captions.json'), JSON.stringify(pref)); } catch { return { ok: false, message: 'Caption position could not save' }; } }
+    for (const k of ['language','translateTo','menu']) if (p[k] !== undefined) s[k] = p[k]; layout(W); publish(s); return { ok: true };
+  }, 'captions');
+  c.handle('listen:copy', (_p, { W }) => { const s = states.get(W); if (!s || s.mode !== 'captions') return BAD; const text = s.lines.filter(r => r.at > Date.now() - 120000).map(r => r.text).join('\n'); require('electron').clipboard.writeText(text); return { ok: true }; }, 'captions');
+}
+function closeWindow(W, { save = true } = {}) { starting.delete(W); W.listenLayout = W.listenRaise = null; const s = states.get(W); if (!s) return;
+  if (save && s.mode === 'notes' && s.transcript.trim() && !W.profile.incognito) { try { if (s.unsaved?.note) notes.of(W.profile).add(s.unsaved.note); else notes.checkpoint(W.profile, { transcript: s.transcript, duration: Math.max(0, (s.stoppedAt || Date.now()) - s.started), tabTitle: s.tab.title, url: s.tab.url, date: s.started, saveTranscript: s.saveTranscript }); } catch {} }
+  s.active = false; s.ctrl.abort(); s.capture?.stop(); s.transcript = ''; s.lines = []; destroy(s); states.delete(W); if (W.profile.incognito) preferences.delete(W.profile.id); }
+module.exports = { register, begin, stop, state, layout, raise, closeWindow, dedupe, translate, states, prefs, consume, enqueue, tick };

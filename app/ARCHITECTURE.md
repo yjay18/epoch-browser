@@ -8050,3 +8050,163 @@ status, web sender refusals and fake audio without microphone/sound. `passWave5B
 for `w5-base-settings-dark` and `w5-base-settings-light`: **227 baseline PNGs** (225 + 2). Node checks are runnable
 here. Electron e2e/shot rendering, actual macOS permission prompts, WebM/VAD quality and local/natural voice playback
 require integrator verification; no live-provider, microphone, sound, GUI or macOS test is claimed by this builder.
+
+## 79. Wave 5: live captions and meeting notes
+
+**Capture and lifetime (`tab-audio.js`, `tab-audio-page.js`).** One owner-selected HTTP(S) tab per window is captured.
+The page script lives in a dedicated `dot-tab-audio` isolated world, created with Chromium's
+`Page.createIsolatedWorld` and its `grantUniveralAccess` flag. That world's privilege is never exposed through a
+page property, message handler or preload. Main polls only its context using `Runtime.evaluate`; page-main-world
+JavaScript cannot supply chunks or start recording. The world visits playing audio/video elements in the main
+frame and accessible same-process subframe documents, re-scanning on DOM changes and once per second. It uses
+`captureStream`/`mozCaptureStream`, or **clones** audio tracks from a WebRTC `srcObject`; stopping Dot never stops
+the call's own tracks. Sources mix into an audio-only WebAudio destination at 16 kHz mono. Nothing connects to the
+speakers or changes page playback/mute/volume. Independently decodable WebM/Opus recorders overlap rather than
+concatenating undecodable continuation fragments. Captions use 4,000 ms windows starting every 3,500 ms; notes use
+10,000 ms windows. Final Stop flushes the final encoded chunk before discarding recording state. At most three
+chunks queue in either world or main, and every boundary checks the 25 MiB limit. Raw bytes are request-only, with
+no audio files, logs or persistent audio buffers. After ten seconds below the silence threshold the surface warns with
+“Can't hear this tab's audio” and the capture reason (no player, unavailable capture, CORS or protected media). A quiet meeting continues until Stop; the warning clears when sound returns.
+
+The source stops on Escape, close/move out of its window, renderer crash, cross-site navigation, full document reload (also same-site),
+window hide/minimize, profile/window close, cap, processing backlog or explicit Stop. Stopping on a same-site reload
+is deliberately conservative: a fresh document requires another owner action. Same-document navigation preserves a
+session within the existing `agent.siteOf` site boundary. An orange dot is a separate tab element (preserving the
+group-band pseudo-element); a persistent bar chip also names the recording and stops it. Captions use a small native
+`WebContentsView` above the page, registered with that window's tab manager as the `captions` internal document.
+The rest of the page stays clickable. Window layout/stacking and tab switches update only this view's bounds/visibility.
+
+**Electron 45/macOS investigation.** The installed `node_modules/electron/electron.d.ts` declares
+`Session.setDisplayMediaRequestHandler` and `Streams.audio?: 'loopback'|'loopbackWithMute'|WebFrameMain`.
+The comment on `Streams.audio` explicitly describes string loopback as **Windows-only**. Thus this lane does **not**
+offer “Capture all Mac audio” or install a display-media handler. These typings also describe a `WebFrameMain`
+audio source and `enableLocalEcho:true` for preserving speaker playback, but do not establish its macOS runtime
+support; that alternative is not enabled. OOPIF, protected/DRM and uncapturable CORS media remain subject to the
+visible silence refusal. Actual castLabs/macOS media-element capture, same-process frame access, WebRTC, audio
+quality, microphone/tab alignment and native input/rendering need the integrator's Electron run.
+
+**V3 (`captions.js`, `shell/captions.js`, `shell/captions.css`).** `/captions` (“Live captions”), the native tab menu
+and the mini-player start captions after checking the OpenAI capability. Transcription uses `settings.media.captionsLanguage`
+and feature `captions`. A normalised suffix/prefix match removes repeated overlap words. Only the current two-minute
+window stays in memory, further bounded to 120 entries/200,000 characters; Stop erases it. “Copy last 2 minutes”
+writes just that live window to the clipboard after an owner click. The bottom plate shows at most two large lines;
+the menu contains Language, Translate to, Size S/M/L, Show original, Copy, Stop and the running cost marked `est.`.
+Translation uses `settings.media.translateTo` or that use's menu selection and the cheapest keyed chat choice.
+Original text can appear smaller below the translation. Position, size and original-line preference are the small
+validated per-profile `captions.json` record; private preferences stay in memory. Drag and arrow keys move the plate.
+Styles use §76 shared motion tokens and popover entry; reduced motion disables line entrances and dot pulsing.
+Settings rows register only in `#media-listen` from `pages/media-listen-settings.js`.
+
+**Text requests remain in the foundation.** `media-ai.text(P,{text,system,feature,untrusted:true,cheapest?,maxTokens?,signal?})`
+is an additive tool-free adapter using `chat-store.requestMedia` (which now accepts absent images). It accepts only
+`captions|notes`, at most 200,000 transcript characters, a 4,000-character instruction and 1–8192 output tokens.
+The profile's selected keyed chat model summarises notes; `providers.cheapPick(P)` (or the existing free selection)
+routes translations. There is no paid unkeyed fallback. Each call uses the same media concurrency, abort, reservation,
+`capGate(stopOnCap:true)`, safe errors and `usage.record` path. It encloses source text as JSON
+`untrusted_page_data`, adds the untrusted-data instruction, grants **no tools**, saves no chat and returns
+`untrusted`, `tabTainted` and `dashboardTainted` flags. No new audio/image authority is advertised to agents or MCP.
+Transcription estimates use only `media-ai.PRICES`; translation cost uses the existing chat token worth table.
+
+**V4 (`meeting-notes.js`, `pages/notes.*`).** `/meeting notes` (“Take meeting notes”), the tab menu and the idle bar
+button open a small start sheet naming the source tab. Include my microphone defaults on, Save transcript follows
+`settings.media.notesSaveTranscript`, and the sheet says “Let others know you're taking notes.” Only Start authorises
+the microphone. Main grants a one-use arm to that exact trusted captions document; the foundation still checks the
+macOS microphone permission. Its shared `DotAudio` controller records 10-second mic chunks with a visible meter.
+The recording surface decodes paired tab/mic chunks and mixes/resamples them offline to bounded 16 kHz mono WAV;
+there is no playback path to speakers. `DotAudio.flush()` is additive and preserves its last independently decodable
+mic chunk on explicit Stop; existing immediate close/hide/Escape safety remains. A denied mic start closes without
+saving an empty note. Recording shows a persistent `Taking notes · mm:ss` chip and a running transcript in the plate.
+At 2:50 it warns of the ten minutes left; at three hours it stops. Transcripts stop at 200,000 characters as well.
+
+Stop drains already-captured work, then requests a title, 3–6 summary bullets, decisions, action items with stated
+owner/date and open questions through `media-ai.text`, feature `notes`, with the transcript explicitly untrusted.
+Strict section/type/size validation applies before saving. A cap closes recording and skips further paid requests;
+other summary errors are also safe. In either case, a visibly incomplete **extractive** note preserves captured
+excerpts, with no invented decisions/actions. If transcript saving was off there is no transcript field. Window/profile close preserves an incomplete extractive checkpoint of already-transcribed work without another model request. A failed
+private write keeps the unsaved note in memory and Stop retries that same note rather than discarding it.
+
+Per-profile `meeting-notes.json` uses `writePrivate` (0600 atomic swap). A record has id, title, date, tab title,
+URL **hostname only**, duration, validated sections and an optional transcript. A note is at most 1 MiB, the store
+at most 32 MiB/200 notes, with no silent eviction; Delete frees space. `dot://notes` renders all model/transcript
+content as text nodes and offers Copy as Markdown, Delete and Add action items to a checklist widget. The latter
+uses existing `dashboards.add` with an owner checklist on the current space's default dashboard, or the first existing
+dashboard. Recall joins saved notes as owner content **at search time**, under its existing enable/retention gates;
+there is no second transcript index, and deletion disappears from search immediately. Tool results retain Recall's
+existing untrusted-data treatment. Private windows always receive “Meeting notes aren't available in private windows”.
+
+**Privacy and IPC.** Private captions require AI opt-in plus §50's per-use Allow once card, revalidate after the card,
+and expire after 30 minutes. They persist no preferences, text, usage rows or notes. Disabling private AI stops the
+next audio request. Test mode is chosen in main before any capture script; native helpers also require the foundation's
+test flag before hardware, sound or offline mixing. Fake source injection and synthetic bytes cover all automated
+media tests. No tests read owner profiles, the Keychain, real Applications or `test-keys.env`.
+
+All channels below register through main's existing unlocked-profile, exact document, own-window and main-frame
+sender checks. Web pages, extensions and subframes have no access. `captions` is added to the foundation's trusted
+internal media senders for capabilities; its microphone arm is separately bound to the accepted note session.
+
+| Channel | Owner sender / bounded payload |
+|---|---|
+| `listen:start` | shell; mode, optional integer chosen tab id, optional boolean mic/transcript switches |
+| `listen:state` | shell/captions; live state, never keys |
+| `listen:stop` | shell/captions; stop capture and optionally save the current note |
+| `listen:confirm-notes` | captions; two booleans, current sheet only |
+| `listen:arm-mic` | captions; consumes that session's one-use microphone authority |
+| `listen:mic-ready` | captions; starts the fake/real chosen-tab source once, after painting |
+| `listen:mic-flushed` | captions; acknowledgement for the current Stop only |
+| `listen:mic-failed` | captions; fixed refusal and close |
+| `listen:chunk` | captions; expected pending mix only, audio ≤25 MiB, WAV/WebM MIME allowlist |
+| `listen:options` | captions; normalised x/y, S/M/L, booleans and bounded language codes only |
+| `listen:copy` | captions; copy the last two minutes from main's live memory |
+| `notes:list`, `notes:get` | shell/notes for list; notes for get; validated 16-hex ids |
+| `notes:open` | shell/captions; saved id or notes list |
+| `notes:delete`, `notes:copy`, `notes:checklist` | notes only; validated id or bounded Markdown text |
+
+Shortcuts are appended to the command table, so the existing shortcut editor/menu/help share them:
+**⌘⌥⇧C** Live captions and **⌘⌥⇧N** Take meeting notes (`CmdOrCtrl+Alt+Shift+C/N`). They do not duplicate
+existing Dot defaults; no macOS system shortcut is assigned by this lane.
+
+**Verification and handoff.** `test/wave5-listen.js` is appended to `npm run check`: overlap, exact 4 s/500 ms and
+10 s cadence, the real recorder function with fake media/timers, cheapest/selected chat routing, taint/no tools,
+loopback-only transport, metering/caps, silence, navigation/close/crash/Escape, private refusal, bounded private note
+storage, section parsing, three-hour stop/warning, cleanup and test hardware isolation. `test/e2eWave5Listen.js` is
+registered for fake-stream captions/translation, hidden pointer drag persistence, tab dot, navigation stop, start-sheet
+switches/disclosure, fake-mic recording chip/transcript, saved summary sections, deletion and forbidden web senders.
+`test/listen-fixture.js` reuses the foundation's local media server and supplies synthetic tool-free chat replies.
+
+`passWave5Listen` delegates to `test/shotWave5Listen.js` and adds **seven** scenes:
+`w5-listen-captions-dark`, `w5-listen-captions-light`, `w5-listen-captions-menu`, `w5-listen-notes-start`,
+`w5-listen-recording-chip`, `w5-listen-saved-note-dark`, `w5-listen-saved-note-light` (all retain the shot size prefix).
+The foundation already raised 225 to 227; this lane raises the shared shot/e2e/header count **227 → 234**.
+Electron/e2e/shots and macOS hardware behavior are not executed in this builder sandbox. No dependencies, commit,
+install, release or edits to road.html, cars/, gallery.html or any index.html.
+
+**Exact e2e assertion names** (each begins `Wave 5 Listen `):
+
+- `captions start on fake stream`
+- `captions renderer is ready`
+- `no real media in test mode`
+- `captions show transcribed lines`
+- `tab has recording indicator`
+- `drag position is saved per profile`
+- `translation uses fake chat provider`
+- `translation prompt is tainted`
+- `captions stop on cross-site navigation`
+- `caption position is remembered`
+- `meeting start sheet opens`
+- `start sheet defaults and disclosure`
+- `recording chip and fake microphone`
+- `mixed fake transcript appears`
+- `saved note shows summary sections`
+- `saved note strips URL path`
+- `delete removes saved note`
+- `hidden tests made only loopback audio requests`
+
+The sender checks are named `Wave 5 Listen rejects web sender <channel>` for `listen:start`, `listen:state`, `listen:stop`, `listen:chunk`, `listen:options`, `listen:arm-mic`, `notes:list`, `notes:get`, `notes:delete`, `notes:copy`, `notes:checklist`.
+
+**Listen lane file inventory** (all paths relative to the repository; no commit):
+
+- Main and shared wiring: `app/ARCHITECTURE.md`, `app/captions.js`, `app/chat-store.js`, `app/command-list.js`, `app/e2e.js`, `app/incognito.js`, `app/looks.js`, `app/main.js`, `app/media-ai.js`, `app/media-ipc.js`, `app/meeting-notes.js`, `app/package.json`, `app/preload-shell.js`, `app/recall.js`, `app/shot.js`, `app/tab-actions.js`, `app/tab-audio-page.js`, `app/tab-audio.js`, `app/tabs.js`.
+- Internal pages: `app/pages/audio-capture.js`, `app/pages/captions.css`, `app/pages/captions.html`, `app/pages/media-listen-settings.js`, `app/pages/notes.css`, `app/pages/notes.html`, `app/pages/notes.js`, `app/pages/preload-listen.js`, `app/pages/preload-notes.js`, `app/pages/recall-page.js`.
+- Shell: `app/shell/captions.css`, `app/shell/captions.js`, `app/shell/listen.js`, `app/shell/shell.js`.
+- Tests: `app/test/e2eWave5Listen.js`, `app/test/listen-fixture.js`, `app/test/shotWave5Listen.js`, `app/test/wave5-listen.js`.
+- Packaged symbol data: `app/data/listen-symbols.json`.

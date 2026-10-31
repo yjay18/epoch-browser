@@ -152,6 +152,7 @@ function create(c, safe = () => require('electron').safeStorage, deps = {}) {
       const doc = indexed({ kind: 'chat', id: ch.id, title: short(ch.title, 200) || 'Chat', text, at: ch.at });
       chatCache.set(ch.id, { key, doc }); out.push(doc);
     }
+    for (const n of P?.id ? require('./meeting-notes').of(P).list() : []) if (n.date >= cutoff) out.push(indexed({ kind: 'notes', id: n.id, title: n.title, text: require('./meeting-notes').markdown(n).slice(0, DOC_CHARS), at: n.date }));
     return out;
   }
   function historyDocs(cutoff, x) {
@@ -248,11 +249,12 @@ async function suggest(P, q) {
   const x = cfg(P);
   if (!x.enabled) return !x.offered && PHRASE.test(q) ? [{ kind: 'recall', offer: true, title: 'Turn on Recall to search pages you read', url: 'dot://settings' }] : [];
   if (q.trim().length < 3) return [];
-  return (await of(P).search(q, { limit: 2 })).map(r => ({ ...r, recall: { kind: r.kind, id: r.id }, kind: 'recall', source: r.kind, url: r.url || 'dot://chat' }));
+  return (await of(P).search(q, { limit: 2 })).map(r => ({ ...r, recall: { kind: r.kind, id: r.id }, kind: 'recall', source: r.kind, url: r.url || (r.kind === 'notes' ? 'dot://notes' : 'dot://chat') }));
 }
 /** Open a result: pages and history through the normal tab guards, a chat in the chat tab. */
 function open(P, m, p) {
   const kind = p?.kind, id = typeof p?.id === 'string' ? p.id.slice(0, 2048) : '';
+  if (kind === 'notes' && /^[a-f0-9]{16}$/.test(id)) { const n = require('./meeting-notes').of(P).get(id); return n ? require('./meeting-notes').openForTabs(P, m, id) : { ok: false, error: 'not-found' }; }
   if (kind === 'chat' && /^[a-f0-9]{16}$/.test(id)) {
     const tab = m.openChat(), wc = m.wcOf(tab), show = () => { if (!wc.isDestroyed()) wc.send('chat:update', { kind: 'show', chatId: id }); };
     if (wc?.isLoading()) wc.once('did-finish-load', show); else if (wc) show();

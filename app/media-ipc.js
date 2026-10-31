@@ -1,7 +1,7 @@
 // Owner-only media IPC and per-use private confirmation. No media authority is added to agents or MCP.
 'use strict';
 const crypto = require('node:crypto'), media = require('./media-ai');
-const SENDERS = Object.freeze(['shell', 'settings', 'chat', 'dashboard', 'import', 'ghosts', 'lab', 'resume', 'recall']);
+const SENDERS = Object.freeze(['shell', 'settings', 'chat', 'dashboard', 'import', 'ghosts', 'lab', 'resume', 'recall', 'captions']);
 const denied = message => ({ ok: false, error: 'bad-input', message });
 function binary(value, max) {
   if (!(value instanceof Uint8Array || value instanceof ArrayBuffer)) return null;

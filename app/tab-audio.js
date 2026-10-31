@@ -1,0 +1,52 @@
+// Chosen-tab audio lifetime and isolated-world polling. No preload, page messages, disk or model calls.
+'use strict';
+const { tabAudioPage } = require('./tab-audio-page');
+const WORLD = 1020, CAPTIONS_MS = 4000, OVERLAP_MS = 500, NOTES_MS = 10000, SILENCE_MS = 10000;
+function sameSite(a, b) { try { const x = new URL(a), y = new URL(b); return /^https?:$/.test(y.protocol) && x.protocol === y.protocol && require('./agent').siteOf(a) === require('./agent').siteOf(b); } catch { return false; } }
+function create({ wc, isTest = false, fakeSource, chunkMs = CAPTIONS_MS, overlapMs = OVERLAP_MS, onChunk, onStop = () => {}, onWarning = () => {}, clock = Date.now }) {
+  let closed = false, timer, polling = false, silentAt = clock(), started = false, warned = false, fake;
+  let contextId;
+  const url = wc.getURL(), listeners = [];
+  const call = async (op, a) => {
+    const expression = `(${tabAudioPage})(${JSON.stringify(op)},${JSON.stringify(a || {})})`;
+    const result = await wc.debugger.sendCommand('Runtime.evaluate', { expression, contextId, returnByValue: true, awaitPromise: true, userGesture: op === 'start' });
+    if (result.exceptionDetails) throw Error('Audio capture unavailable'); return result.result.value;
+  };
+  const listen = (name, fn) => { wc.on(name, fn); listeners.push([name, fn]); };
+  const stop = (message = '', flush = false) => { if (closed) return; closed = true; clearInterval(timer); for (const [name, fn] of listeners) wc.removeListener(name, fn); fake?.close?.();
+    if (started && !isTest && !wc.isDestroyed()) call('stop').catch(() => {}); onStop(message, flush); };
+  const sample = (level, reason) => { if (closed) return; if (level > .002) { silentAt = clock(); if (warned) { warned = false; onWarning(''); } } if (!warned && clock() - silentAt >= SILENCE_MS) { warned = true; onWarning("Can't hear this tab's audio · " + (reason || 'Cross-origin media may require CORS')); } };
+  const chunk = value => { if (closed) return; if (!value || !Buffer.isBuffer(value.audio) || !value.audio.length || value.audio.length > 25 * 1024 * 1024) return stop('Audio chunk is too large'); onChunk(value); };
+  listen('before-input-event', (_e, input) => { if (input.type === 'keyDown' && input.key === 'Escape') stop('Stopped', true); });
+  listen('destroyed', () => stop('Tab closed', true)); listen('render-process-gone', () => stop('Tab stopped', true));
+  listen('did-start-navigation', (e, next, inPlace, main) => { const nextUrl = e?.url || next; if ((e?.isMainFrame ?? main) !== false && !sameSite(url, nextUrl)) stop('Stopped when the tab changed site', true);
+    else if ((e?.isMainFrame ?? main) !== false && !(e?.isSameDocument ?? inPlace)) stop('Stopped when the page reloaded', true); });
+  async function start() {
+    if (closed) return;
+    // Fake mode is chosen in main before any page script can be executed.
+    if (isTest) { fake = fakeSource?.({ chunk, sample, stop, chunkMs, overlapMs }); return; }
+    if (!wc.debugger.isAttached()) wc.debugger.attach('1.3');
+    const { frameTree } = await wc.debugger.sendCommand('Page.getFrameTree');
+    // Chromium's API spells this flag grantUniveralAccess. Only Dot's isolated world receives it.
+    const world = await wc.debugger.sendCommand('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'dot-tab-audio', grantUniveralAccess: true });
+    contextId = world.executionContextId;
+    if (closed) return; started = true; await call('start', { chunkMs, overlapMs }); if (closed) { await call('stop').catch(() => {}); return; }
+    timer = setInterval(async () => { if (polling || closed) return; polling = true;
+      try { const data = await call('poll'); if (closed) return; if (!data || data.error) return stop(data?.error || 'Audio capture stopped', true);
+        sample(data.level, data.reason); for (const item of data.chunks || []) { if (typeof item.data !== 'string' || item.data.length > 35 * 1024 * 1024 || !/^[a-zA-Z0-9+/]*={0,2}$/.test(item.data)) return stop('Invalid audio chunk'); chunk({ audio: Buffer.from(item.data, 'base64'), mime: item.mime, ms: item.ms }); }
+      } catch { stop('Audio capture stopped', true); } finally { polling = false; }
+    }, 250); timer.unref?.();
+  }
+  async function finish() {
+    if (closed) return; clearInterval(timer);
+    if (isTest) { fake?.flush?.(); stop(); return; }
+    if (started && !wc.isDestroyed()) {
+      try { const result = await Promise.race([call('finish'), new Promise(resolve => { const t = setTimeout(() => resolve([]), 3000); t.unref?.(); })]);
+        for (const item of result || []) if (typeof item.data === 'string' && item.data.length <= 35 * 1024 * 1024) chunk({ audio: Buffer.from(item.data, 'base64'), mime: item.mime, ms: item.ms });
+      } catch {}
+    }
+    stop();
+  }
+  return { start, stop, finish, sample, chunk, get closed() { return closed; }, fake: isTest };
+}
+module.exports = { create, sameSite, WORLD, CAPTIONS_MS, OVERLAP_MS, NOTES_MS, SILENCE_MS };
