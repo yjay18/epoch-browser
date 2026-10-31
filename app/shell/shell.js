@@ -136,7 +136,7 @@ function motionDuration(token) {
   return parseFloat(value) * (value.endsWith('ms') ? 1 : 1000) || 0;
 }
 function syncOverlay() {
-  const blocking = window.dotWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
+  const blocking = window.dotVoicePill?.open() || window.dotWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
     || $('#phonePopover')?.hidden === false || $('#aiPopover')?.hidden === false || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay;
   const pageOpen = !!window.dotWave2?.pageOpen() || !!window.dotWave3Import?.pageOpen();
   const pageOnly = !blocking && pageOpen, want = !!blocking || pageOpen;
@@ -1020,7 +1020,9 @@ const commandHandlers = {
   '/ungroup': tabAct('ungroup', () => '✓ Ungrouped'),
   '/close others': tabAct('close-others', r => '✓ Closed ' + plural(Number(r.closed) || 0, 'tab')),
   '/close right': tabAct('close-right', r => '✓ Closed ' + plural(Number(r.closed) || 0, 'tab')),
-  '/move window': tabAct('move-window', () => '✓ Moved to a new window')
+  '/move window': tabAct('move-window', () => '✓ Moved to a new window'),
+  '/talk': () => window.dotVoicePill?.toggle(),
+  '/read aloud': () => dot.readAloud.start()
 };
 const BROWSER = DotCommands.map(command => ({ ...command, run: commandHandlers[command.c] }));
 
@@ -2453,7 +2455,7 @@ document.addEventListener('pointerdown', () => dot.navigation.hideHover());
 
 // Shared shortcut logic loads before the trusted Wave 2 surfaces; no tab gets these scripts.
 (async () => {
-  for (const src of ['../shortcuts.js', '../site-keywords.js', 'wave2.js', '../pages/import.js', 'import-view.js']) await new Promise((resolve, reject) => {
+  for (const src of ['../shortcuts.js', '../site-keywords.js', 'wave2.js', '../pages/import.js', 'import-view.js', '../pages/audio-capture.js', 'voice-pill.js']) await new Promise((resolve, reject) => {
     const script = document.createElement('script'); script.src = src; script.onload = resolve; script.onerror = reject; document.head.append(script);
   });
 })().catch(() => echo('Could not load browser controls'));

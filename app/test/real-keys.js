@@ -17,6 +17,7 @@
 //   npx electron app/test/real-keys.js --budget 2 --models anthropic:claude-haiku-5-5 --tasks chatlong,context,translate,…
 //                                                  the whole app in test mode (test/real-keys-app.js; --list names the tasks)
 //   npx electron app/test/real-keys.js --fake      the same flow against local fake servers and a throwaway env file (no real calls, $0)
+//   npx electron app/test/real-keys.js --tasks realtime --budget 0.30 [--env <file>] (OPENAI_API_KEY; never run during the build)
 //   node app/test/real-keys.js --selftest          argument + env parsing and the fake servers (no keys, no network)
 // Exports fakeServers() and fixtureSite() for e2e: a fake Anthropic + OpenAI-compatible API (streaming, tool calls,
 // model lists with and without prices and :free flags, a pricing page) and the fixture shop.
@@ -42,7 +43,7 @@ function args(argv = process.argv.slice(2)) {
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--budget') out.budget = Number(argv[++i]) || 0;
     else if (argv[i] === '--models') out.models = String(argv[++i] || '').split(',').map(s => s.trim()).filter(Boolean);
-    else if (argv[i] === '--tasks') out.tasks = String(argv[++i] || '').split(',').map(s => s.trim()).filter(t => ['ask', 'chat', 'do', ...Object.keys(APP_TASKS)].includes(t));
+    else if (argv[i] === '--tasks') out.tasks = String(argv[++i] || '').split(',').map(s => s.trim()).filter(t => ['ask', 'chat', 'do', ...Object.keys(APP_TASKS), 'realtime'].includes(t));
     else if (argv[i] === '--app') out.app = true;
     else if (argv[i] === '--env') out.env = String(argv[++i] || '');
     else if (argv[i] === '--fake') out.fake = true;
@@ -463,7 +464,7 @@ if (asScript && process.argv.includes('--selftest')) {
 } else if (asScript) {
   const done = code => process.stdout.write('', () => process.exit(code)); // macOS pipes are async: flush first
   const o = args();
-  if (process.argv.includes('--list')) { for (const [t, what] of Object.entries(APP_TASKS)) process.stdout.write(`${t.padEnd(10)} ${what}\n`); done(0); }
-  else (appMode(o) ? require('./real-keys-app').runApp(o, { loadKeys, ENV_FILE, NAMES }) : run(o))
+  if (process.argv.includes('--list')) { for (const [t, what] of Object.entries({ ...APP_TASKS, realtime: 'OpenAI Realtime SDP and text PONG · no mic or sound' })) process.stdout.write(`${t.padEnd(10)} ${what}\n`); done(0); }
+  else (o.tasks.includes('realtime') ? require('./real-keys-realtime')(o, { loadKeys, ENV_FILE }) : appMode(o) ? require('./real-keys-app').runApp(o, { loadKeys, ENV_FILE, NAMES }) : run(o))
     .then(() => done(0), e => { process.stderr.write(`real-keys: ${e.message}\n`); done(1); });
 }

@@ -1191,13 +1191,13 @@ function addHandBack(blocks, hb) { blocks.push({ type: 'text', text: hb.text }, 
  *   steps = number of tool calls made; url = where a ghost run ended. error 'stopped' after an abort, 'paused' at a cap.
  */
 async function run(opts) {
-  if (!opts.routine && !opts.lab && quickIntent(opts.goal)) { // simple commands are instant: one direct action, no browsing loop
+  if (!opts.voiceTainted && !opts.routine && !opts.lab && quickIntent(opts.goal)) { // simple commands are instant: one direct action, no browsing loop
     const r = await quick({ text: opts.goal, profile: opts.profile, log: opts.log || (() => {}), confirm: opts.confirm, signal: opts.signal });
     if (r) return r.ok ? { ...r, steps: 1, instant: true, spend: spendOf({}) } : r;
   }
   return runLoop(opts);
 }
-function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabId, lab = false, background = false, unattended = false, scheduled = false, routine = false, dryRun = false, budget, onCost, onGhost, onTask, personalValues = [] }) {
+function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabId, lab = false, background = false, unattended = false, scheduled = false, routine = false, dryRun = false, budget, onCost, onGhost, onTask, personalValues = [], voiceTainted = false }) {
   const safetyStart = require('./safe-browsing').warningVersion();
   const P = profileOr(profile);
   return exclusive(goal.length < 80 && SINGLE_CLICK.test(goal), P, async sel => {
@@ -1302,6 +1302,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
       if (P?.dir && !P.incognito) await require('./memories').of(P).ready;
       skillSession = require('./skills').session(P,{goal,lab,browserOnly:routine,signal:sig,dispatch:(name,input)=>runTool(name,input,{env,log:say,confirm,guard,jump,tk,settle})});
       skillSession.state.taskId=tk.id;
+      if (voiceTainted === true) skillSession.state.tabTainted = skillSession.state.dashboardTainted = skillSession.state.viewTainted = true;
       const tools=TOOLS;
       const offerTools=[];let offerError=false;
       const dashboardOffer=summary=>{const offer=P&&require('./dashboards').offer(P,goal,summary,{tools:offerTools,error:offerError});return offer?{dashboardOffer:offer}:{};};

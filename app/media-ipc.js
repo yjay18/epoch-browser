@@ -1,7 +1,7 @@
 // Owner-only media IPC and per-use private confirmation. No media authority is added to agents or MCP.
 'use strict';
 const crypto = require('node:crypto'), media = require('./media-ai');
-const SENDERS = Object.freeze(['shell', 'settings', 'chat', 'dashboard', 'import', 'ghosts', 'lab', 'resume', 'recall']);
+const SENDERS = Object.freeze(['shell', 'settings', 'chat', 'dashboard', 'import', 'ghosts', 'lab', 'resume', 'recall', 'read-player']);
 const denied = message => ({ ok: false, error: 'bad-input', message });
 function binary(value, max) {
   if (!(value instanceof Uint8Array || value instanceof ArrayBuffer)) return null;
@@ -12,7 +12,7 @@ function register(ctx) {
   const owners = new WeakMap();
   const own = wc => {
     const event = { sender: wc, senderFrame: wc?.mainFrame };
-    return !!wc && !wc.isDestroyed() && ctx.windows().some(W => [W.shellView, W.navigationView, W.tabRail, W.sidebarView, W.panelBar, W.panelDivider, W.performanceView, W.panelFrame].some(v => v?.webContents === wc) || SENDERS.slice(1).some(k => W.tabs?.isInternalSender(event, k)));
+    return !!wc && !wc.isDestroyed() && ctx.windows().some(W => [W.shellView, W.navigationView, W.tabRail, W.sidebarView, W.panelBar, W.panelDivider, W.performanceView, W.panelFrame, W.readAloudView].some(v => v?.webContents === wc) || SENDERS.slice(1).some(k => W.tabs?.isInternalSender(event, k)));
   };
   require('./permissions').media.configure({ isTest: ctx.isTest, isInternal: own });
   function session(sender) {
@@ -25,11 +25,16 @@ function register(ctx) {
     }
     return owners.get(sender);
   }
-  ctx.handle('media:capabilities', (_p, { profile }) => ({ ok: true, ...media.capabilities(profile), prices: media.PRICES, symbols: require('./data/media-symbols.json'), isTest: !!ctx.isTest }), SENDERS);
+  module.exports.privateUseAllowed = (sender, P, operation, value) => {
+    const token = typeof value === 'string' && session(sender).tokens.get(value);
+    return !P.incognito || require('./incognito').aiOn(P) && !!token && token.P === P && token.operation === operation && token.until >= Date.now();
+  };
+  ctx.handle('media:capabilities', (_p, { profile }) => ({ ok: true, ...media.capabilities(profile), prices: media.PRICES, symbols: { ...require('./data/media-symbols.json'), ...require('./data/voice-symbols.json') }, isTest: !!ctx.isTest }), SENDERS);
   const action = (operation, method) => async (p, meta) => {
-    const { profile: P, sender } = meta, s = session(sender);
+    const { profile: P, sender, W } = meta, s = session(sender);
+    const privateReader = operation === 'speak' && sender === W?.readAloudView?.webContents && require('./read-aloud').privateAllowed(W);
     if (P.incognito && (operation === 'generate-image' || operation === 'edit-image')) return denied('Images cannot be made in a private window');
-    if (P.incognito) {
+    if (P.incognito && !privateReader) {
       const token = typeof p.confirmationToken === 'string' && s.tokens.get(p.confirmationToken);
       if (!require('./incognito').aiOn(P) || !token || token.P !== P || token.operation !== operation || token.until < Date.now()) return denied('Confirm this use in your private window');
     }
@@ -62,7 +67,7 @@ function register(ctx) {
   // The §50 confirmation is a main-owned bar card. Tokens never pass through page content and end on Stop/navigation.
   ctx.handle('media:confirm', async ({ operation }, { profile: P, W, sender }) => {
     if (!['transcribe', 'speak', 'see'].includes(operation)) return denied('Choose a media action');
-    if (!P.incognito) return { ok: true, confirmationToken: null };
+    if (!P.incognito || operation === 'speak' && sender === W?.readAloudView?.webContents && require('./read-aloud').privateAllowed(W)) return { ok: true, confirmationToken: null };
     if (!require('./incognito').aiOn(P)) return denied('Turn on AI for this private window first');
     const s = session(sender), url = sender.getURL(), generation = s.generation;
     if (!await require('./page-selection').confirmPrivate(ctx, W, { origin: 'Voice and images', text: 'Use this private content with AI for this session?', label: 'Allow once' })) return denied('Cancelled');
@@ -72,6 +77,6 @@ function register(ctx) {
     s.tokens.set(confirmationToken, { P, operation, until: Date.now() + 30 * 60 * 1000 });
     return { ok: true, confirmationToken };
   }, SENDERS);
-  ctx.handle('media:stop', (_p, { sender }) => { session(sender).stop(); return { ok: true }; }, SENDERS);
+  ctx.handle('media:stop', (_p, { sender }) => { require('./voice-realtime').stopSender(sender); session(sender).stop(); return { ok: true }; }, SENDERS);
 }
 module.exports = { register, binary, SENDERS };

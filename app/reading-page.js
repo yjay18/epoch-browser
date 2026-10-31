@@ -5,7 +5,7 @@ function readingPage(op, arg = {}) {
   if (!state) {
     const blocked = 'input,textarea,select,option,[contenteditable]:not([contenteditable="false"]),pre,code,script,style,noscript,template,iframe,object,embed,svg,canvas,[autocomplete^="cc-"],[data-dot-reader]';
     const records = new Map(), nodes = new WeakMap(), roots = new Set();
-    let seq = 0, active = false, observer, intersection, overlay, scroll, bodyInert, savedArticle;
+    let seq = 0, active = false, observer, intersection, overlay, scroll, bodyInert, savedArticle, readerRoot, readAloudRequested = false;
     const excluded = e => !e || !!e.closest(blocked) || e.isContentEditable || /password|cc.?num|card.?num|credit.?card|\bcvv\b|\bcvc\b/i.test([e.id, e.getAttribute('name'), e.getAttribute('autocomplete')].join(' '));
     const visible = e => { const s = getComputedStyle(e); return e.getClientRects().length && s.visibility !== 'hidden' && s.display !== 'none'; };
     const viewport = e => { const r = e.getBoundingClientRect(); return r.bottom >= 0 && r.right >= 0 && r.top < innerHeight && r.left < innerWidth; };
@@ -237,7 +237,11 @@ function readingPage(op, arg = {}) {
             into.append(e);
           }
         };
-        add(a.content, main); shadow.append(main);
+        add(a.content, main); readerRoot = main;
+        const aloud = document.createElement('button'); aloud.textContent = 'Read aloud'; aloud.dataset.dotReadControl = ''; aloud.type = 'button';
+        aloud.addEventListener('click', e => { if (e.isTrusted) readAloudRequested = true; });
+        const toolbar = document.createElement('nav'); toolbar.append(aloud); shadow.append(toolbar, main);
+        const controls = new CSSStyleSheet(); controls.replaceSync('nav{position:fixed;right:24px;top:16px}button{font:14px "Dot Reader Geist",sans-serif;color:inherit;background:transparent;border:1px solid #8886;border-radius:12px;padding:8px 14px;cursor:pointer;transition:background var(--t-quick,120ms) var(--ease-std,ease)}button:hover{background:#ff6a2b22}button:focus-visible{outline:2px solid #ff6a2b}@media(prefers-reduced-motion:reduce){button{transition:none}}'); shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, controls];
         for (const [name, bytes] of [['Dot Reader Geist', arg.sans], ['Dot Reader Mono', arg.mono]]) {
           const font = new FontFace(name, Uint8Array.from(atob(bytes), c => c.charCodeAt(0)), { weight: '100 900' });
           font.load().then(f => document.fonts.add(f)).catch(() => {});
@@ -245,6 +249,8 @@ function readingPage(op, arg = {}) {
         bodyInert = document.body.inert; document.body.inert = true;
         document.documentElement.append(overlay); overlay.focus(); return true;
       },
+      readAloudRoot: () => overlay ? readerRoot : null,
+      takeReadAloudRequest: () => { const requested = readAloudRequested; readAloudRequested = false; return requested; },
       readerOn: () => !!overlay
     };
   }

@@ -259,6 +259,8 @@ const DotCommands = Object.freeze([
     c: '/settings',
     d: 'Open settings'
   },
-  {c:'/capture',d:'Capture to inbox',secret:true}
+  {c:'/capture',d:'Capture to inbox',secret:true},
+  { c: '/talk', d: 'Talk to Dot', secret: true, shortcut: 'Alt+Space', group: 'Voice' },
+  { c: '/read aloud', d: 'Read aloud', secret: true, shortcut: 'CmdOrCtrl+Alt+R', group: 'Voice' }
 ]);
 if (typeof module !== 'undefined') module.exports = DotCommands;

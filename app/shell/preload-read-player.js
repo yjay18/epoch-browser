@@ -1,0 +1,14 @@
+// Only this small trusted player can read the session text and highlight it. No browser, keys or model endpoints.
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+if (location.protocol === 'file:' && /\/shell\/read-player\.html$/.test(location.pathname)) {
+  contextBridge.exposeInMainWorld('dotRead', {
+    data: () => ipcRenderer.invoke('read-aloud:data', {}), highlight: value => ipcRenderer.invoke('read-aloud:highlight', value), close: () => ipcRenderer.invoke('read-aloud:stop', {}),
+    onJump: cb => ipcRenderer.on('read-aloud:jump', (_e, p) => cb(p)),
+    onLook: cb => ipcRenderer.on('looks:update', (_e, p) => cb(p))
+  });
+  contextBridge.exposeInMainWorld('dotMedia', {
+    capabilities: () => ipcRenderer.invoke('media:capabilities', {}), speak: value => ipcRenderer.invoke('media:speak', value),
+    confirm: operation => ipcRenderer.invoke('media:confirm', { operation }), stop: () => ipcRenderer.invoke('media:stop', {})
+  });
+}

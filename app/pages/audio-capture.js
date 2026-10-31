@@ -47,6 +47,7 @@
         time += ms; chunkTime += ms; bytes.push(new Uint8Array([Math.round(level * 255)])); paint(node, level, opts); detect(level, ms);
         if (chunkTime >= (opts.chunkMs || 1000)) { opts.onChunk?.(new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm;codecs=opus' })); chunkTime = 0; }
       },
+      finish() { const blob = new Blob(bytes.length ? bytes : [new Uint8Array([0, 1, 2])], { type: 'audio/webm;codecs=opus' }); controller.close(); return Promise.resolve(blob); },
       close() { if (closed) return; closed = true; bytes = []; stream?.getTracks().forEach(t => t.stop()); node.remove(); live.delete(controller); opts.onClose?.(); }
     });
     queueMicrotask(() => { for (const sample of fakeSamples) controller.push(sample); });
@@ -83,6 +84,13 @@
         return r;
       }
       if (opts.onChunk) record(opts.onChunk, true);
+      if (opts.capture) {
+        let resolve; const finished = new Promise(r => { resolve = r; });
+        const whole = record(blob => resolve(blob));
+        controller.finish = async () => { if (closed) return null; if (whole.state !== 'inactive') whole.stop(); const blob = await finished; controller.close(); return blob; };
+        const close = controller.close;
+        controller.close = () => { resolve(null); close(); };
+      }
       const originalStart = opts.onSpeechStart;
       const detect = detector({ ...opts, onSpeechStart: () => { speech = record(blob => { speech = null; opts.onSpeechEnd?.(blob); }); originalStart?.(); } }, () => { if (speech?.state === 'recording') speech.stop(); });
       context = new AudioContext(); const source = context.createMediaStreamSource(stream), analyser = context.createAnalyser();
@@ -109,9 +117,9 @@
     } finally { if (opts.pushToTalk) pendingPush--; }
   }
   function play(arrayBuffer, { onEnd } = {}) {
-    let stopped = false, audio, url, resolve;
+    let stopped = false, paused = false, audio, url, resolve;
     const finished = new Promise(r => { resolve = r; });
-    const player = { finished, stop() {
+    const player = { finished, pause() { paused = true; audio?.pause(); }, resume() { paused = false; if (audio && !stopped) audio.play().catch(() => player.stop()); }, stop() {
       if (stopped) return; stopped = true; audio?.pause(); if (audio) audio.src = ''; if (url) URL.revokeObjectURL(url); players.delete(player); resolve(); onEnd?.();
     } };
     players.add(player);
@@ -120,13 +128,13 @@
         if (await testMode() || stopped) { player.stop(); return; }
         if (!(arrayBuffer instanceof ArrayBuffer || arrayBuffer instanceof Uint8Array) || arrayBuffer.byteLength > 25 * 1024 * 1024) { player.stop(); return; }
         url = URL.createObjectURL(new Blob([arrayBuffer], { type: 'audio/mpeg' })); audio = new Audio(url);
-        audio.onended = audio.onerror = () => player.stop(); await audio.play();
+        audio.onended = audio.onerror = () => player.stop(); if (!paused) await audio.play();
       } catch { player.stop(); }
     })();
     return player;
   }
-  function close() { epoch++; window.dotMedia?.stop?.().catch(() => {}); for (const c of [...live]) c.close(); for (const p of [...players]) p.stop(); }
-  document.addEventListener('visibilitychange', () => { if (document.hidden) close(); });
+  function close(keepPlayback = false) { epoch++; if (!(keepPlayback === true && window.dotRead)) window.dotMedia?.stop?.().catch(() => {}); for (const c of [...live]) c.close(); if (!(keepPlayback === true && window.dotRead)) for (const p of [...players]) p.stop(); }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) close(true); });
   window.addEventListener('pagehide', close); window.addEventListener('beforeunload', close);
   window.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   window.addEventListener('blur', () => {
