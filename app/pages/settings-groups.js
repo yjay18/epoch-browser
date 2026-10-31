@@ -57,7 +57,6 @@
   for (const g of groups) {
     const heading = g.querySelector('.section-toggle'), title = heading.textContent.trim().replace(/^\d+/, '').trim();
     const link = document.createElement('button'); link.type = 'button'; link.textContent = title; link.title = summaries[key(g)] || title; link.onclick = () => show(key(g));
-    const icon = g.querySelector('.media-section-icon'); if (icon) link.prepend(icon.cloneNode(true));
     links.set(key(g), link); nav.append(link);
     heading.addEventListener('click', () => show(key(g)));
     const summary = document.createElement('p'); summary.className = 'section-summary'; summary.textContent = summaries[key(g)] || 'Manage your preferences.';

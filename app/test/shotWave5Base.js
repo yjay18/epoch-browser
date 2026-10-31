@@ -9,12 +9,13 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await wc.executeJavaScript("openSettingsSection('media');true");
     await until('Voice and images settings ready', () => wc.executeJavaScript("document.getElementById('mediaVoice').options.length >= 11 && !!document.querySelector('.media-section-icon svg')"));
     for (const mode of ['dark', 'light']) {
-      plugins.configure({ theme: mode });
+      plugins.configure({ theme: 'dot-' + mode });
+      await until('settings in ' + mode, () => wc.executeJavaScript(`document.documentElement.dataset.dotTheme === 'dot-${mode}'`).catch(() => false));
       await fit(wc, tabs.viewOf(tab).getBounds()); await sleep(settle);
       await shoot(p + 'w5-base-settings-' + mode); await unfit(wc);
     }
   } finally {
-    if (wc && !wc.isDestroyed()) await unfit(wc);
+    if (wc && !wc.isDestroyed() && wc.debugger.isAttached()) await unfit(wc).catch(() => {}); // the loop already unfits after each frame
     media._setDeps(null); settings.set('media', saved); plugins.configure({ theme });
     if (tab && tabs.has(tab)) tabs.close(tab); if (tabs.has(previous)) tabs.activate(previous);
   }
