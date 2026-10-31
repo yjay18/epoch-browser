@@ -1105,7 +1105,7 @@ function runSmoke(W) {
 }
 
 function runShot(W) {
-  const fail = e => report({ ok: false, error: String(e && e.message || e) });
+  const fail = e => { if (e?.stack && process.argv.includes('--motion')) process.stderr.write(e.stack + '\n'); report({ ok: false, error: String(e && e.message || e) }); };
   setTimeout(() => fail('timeout'), SHOT_TIMEOUT_MS);
   W.shellReady
     .then(() => require('./shot').run({ win: W.win, shellView: W.shellView, tabs: W.tabs, agent, layout: () => layout(W),

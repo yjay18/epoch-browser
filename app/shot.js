@@ -213,12 +213,13 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const PR = on ? on.profile : profile, TB = on ? on.tabs : tabs, SV = on ? on.shellView : shellView, WIN = on ? on.win : win;
     const windowRecord = require('./profiles').windowOf(PR), tr = require('./plugin-host').transitions.get(PR.id);
     if (!name.includes('w2-hover')) require('./navigation').hideHover(windowRecord);
-    extra = [...new Set([...extra, ...[windowRecord.sidebarView, windowRecord.tabRail, windowRecord.panelFrame, ...windowRecord.panels?.values() || [], windowRecord.navigationView, require('./navigation').state(windowRecord).peek?.view, windowRecord.performanceView, windowRecord.panelBar, windowRecord.panelDivider].filter(v => v?.getVisible()), ...(tr ? [tr.view] : [])])];
+    extra = [...new Set([...extra, ...[windowRecord.sidebarView, windowRecord.tabRail, windowRecord.panelFrame, ...windowRecord.panels?.values() || [], windowRecord.navigationView, require('./navigation').state(windowRecord).peek?.view, windowRecord.performanceView, windowRecord.panelBar, windowRecord.panelDivider].filter(v => v?.webContents && !v.webContents.isDestroyed() && v.getVisible()), ...(tr ? [tr.view] : [])])];
+    extra = extra.filter(v => v?.webContents && !v.webContents.isDestroyed());   // a closing peek or transition may leave a view without a page
     const top = new Set([windowRecord.navigationView, require('./navigation').state(windowRecord).peek?.view]);
     const tab = TB.viewOf(TB.activeId());
     if (!tab) throw new Error('no active tab');
     // a view shown a moment ago may have no frame yet (UnknownVizError), more often under load: retry as page-capture.js does
-    const cap = async v => { for (let i = 0; ; i++) { try { return await v.webContents.capturePage(); } catch (e) { if (i >= 10 || !/UnknownVizError/.test(e.message)) throw e; await sleep(200); } } };
+    const cap = async v => { if (!v?.webContents) throw new Error('capture of a view without a page: ' + (v === SV ? 'shell' : v === tab ? 'active tab' : 'extra')); for (let i = 0; ; i++) { try { return await v.webContents.capturePage(); } catch (e) { if (i >= 10 || !/UnknownVizError/.test(e.message)) throw e; await sleep(200); } } };
     let [si, ti, ...xi] = await Promise.all([cap(SV), cap(tab), ...extra.map(cap)]);
     if(fullPage){
       const wc=tab.webContents, metrics=await wc.debugger.sendCommand('Page.getLayoutMetrics');

@@ -38,7 +38,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
       const file = p + 'mo-' + name + '-f' + (i + 1);
       // an exit's last frame may capture a view already removed from the window: film without it
       try { await shoot(file, [...new Set([...views(), ...extra.filter(v => !v.webContents?.isDestroyed?.())])]); }
-      catch (e) { if (!/empty capture/.test(e.message)) throw e; await shoot(file, views()); }
+      catch (e) { if (!/empty capture|without a page/.test(e.message)) throw e; console.log('motion frame', file, e.message); await shoot(file, views()).catch(err => console.log('motion frame skipped', file, err.message)); }
     }
     await motion.settled(); motion.film = saved.film; await k(1);
   };
