@@ -5,7 +5,7 @@ function keyed(w,value,filter){
  if(!value?.data)return value;const data={...value.data};let local=value.local&&{...value.local};
  if(w.type==='queue')data.items=(data.items||[]).map(x=>{const repo=x.key||x.repo||String(x.detail||'').replace(/#\d+$/,'');return /^[\w.-]+\/[\w.-]+$/.test(repo)?{...x,key:repo}:x;});
  if(filter){if(data.items&&['list','feed','links','queue'].includes(w.type))data.items=data.items.filter(x=>x.key===filter.key);if(data.events)data.events=data.events.filter(x=>x.key===filter.key);
-  if(w.source?.data==='sites'){const rows=(local?.rows||[]).filter(([host])=>host===filter.key);local={...local,rows,total:rows.reduce((n,[,sec])=>n+sec,0)};data.values=rows.map(([,sec])=>Math.round(sec/60));data.labels=rows.map(([host])=>host);}
+  if(w.source?.data==='sites'){const rows=(local?.rows||[]).filter(([host])=>host===filter.key);local={...local,rows,total:rows.reduce((n,[,sec])=>n+sec,0)};data.values=rows.map(([,sec])=>Math.round(sec/60));data.labels=rows.map(([host])=>host);if(w.type==='table'){data.rows=(data.rows||[]).filter(row=>row[0]===filter.key);if(data.rowKeys)data.rowKeys=data.rowKeys.filter(key=>key===filter.key);}}
  }
  return {...value,data,...(local?{local}:{})};
 }

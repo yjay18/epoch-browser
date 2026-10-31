@@ -59,6 +59,7 @@ contextBridge.exposeInMainWorld('dot', {
     configure: value => call('reading:configure', { value })
   },
   limiter: { status: () => call('limiter:status', {}), action: (id, op) => call('limiter:action', { id, op }) },
+  capture: {page:()=>call('capture:page',{})},
   routines: { list: () => call('routines:list', {}), run: id => call('routines:run', { id }) },
   teach: { state: () => call('teach:state', {}), toggle: () => call('teach:toggle', {}) },
   commands:{mode:mode=>call('bar:mode',{mode}),result:(id,result)=>call('commands:result',{id,result})},

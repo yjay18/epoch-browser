@@ -897,6 +897,7 @@ addEventListener('resize', () => { if (!tabSearch.hidden) placeTabSearch(); });
 
 // ---------- row 2: commands ----------
 const commandHandlers = {
+  '/capture':opener(()=>dot.capture.page()),
   '/reading save': () => window.dotWave2.save(),
   '/reading list': opener(() => dot.readingList.open()),
   '/tasks': opener(() => dot.taskManager.open()),

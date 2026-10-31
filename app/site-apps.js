@@ -76,6 +76,7 @@ function open(P, id) {
   if (!P || P.incognito || !profiles.isUnlocked(P) || !validId(id)) return BAD;
   const a = settings.of(P).get('siteApps').find(a => a.id === id);
   if (!a) return BAD;
+  if(require('./focus').blocks(P,a.url))return {ok:false,error:'focus',message:'End focus to open this app'};
   const key = P.id + ':' + id, old = live.get(key);
   if (old) { if (!ctx.isTest) old.win.focus(); return { ok: true }; }
   const { BaseWindow, WebContentsView, session } = require('electron');
@@ -93,8 +94,9 @@ function open(P, id) {
   // Same registrable site stays in the app (app.example.com <-> example.com, www). Server redirects are not checked, so
   // sign-in round trips through another site land back in the app's own partition.
   const { siteOf } = require('./agent'), home = siteOf(a.url), inApp = u => !!webUrl(u) && siteOf(u) === home;
-  const guard = (e, url) => { const u = e.url || url; if (e.isMainFrame !== false && !inApp(u)) { e.preventDefault(); normal(u); } };
-  wc.on('will-navigate', guard); wc.setWindowOpenHandler(({ url }) => { if (inApp(url)) wc.loadURL(url).catch(() => {}); else normal(url); return { action: 'deny' }; });
+  const focusGuard=(e,url)=>{if(e.isMainFrame!==false&&require('./focus').blocks(P,e.url||url)){e.preventDefault();record.focusTarget=e.url||url;record.focusHidden=true;wc.stop();win.hide();return true;}return false;};
+  const guard = (e, url) => { const u = e.url || url;if(focusGuard(e,url))return;if (e.isMainFrame !== false && !inApp(u)) { e.preventDefault(); normal(u); } };
+  wc.on('will-navigate', guard);wc.on('will-redirect',focusGuard); wc.setWindowOpenHandler(({ url }) => { if(require('./focus').blocks(P,url))return {action:'deny'};if (inApp(url)) wc.loadURL(url).catch(() => {}); else normal(url); return { action: 'deny' }; });
   bar.on('will-navigate', e => e.preventDefault()); bar.on('will-redirect', e => e.preventDefault()); bar.setWindowOpenHandler(() => ({ action: 'deny' }));
   const update = () => { if (!bar.isDestroyed()) bar.send('site-app:state', { host: new URL(a.url).host, back: wc.navigationHistory.canGoBack(), name: record.app.name }); };
   bar.on('did-finish-load', update); wc.on('did-navigate', update); wc.on('did-navigate-in-page', update);

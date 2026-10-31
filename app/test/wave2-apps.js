@@ -68,7 +68,7 @@ const oldWatch = require('../safe-browsing').watch, oldBlock = require('../block
     const host = new URL(a.url).hostname; prevented = false;
     record.view.webContents.emit('will-navigate', { preventDefault() { prevented = true; } }, `https://accounts.${host}/login`); assert.equal(prevented, false, 'same registrable site stays in the app');
     record.view.webContents.emit('will-navigate', { isMainFrame: false, preventDefault() { prevented = true; } }, 'https://ads.example/'); assert.equal(prevented, false, 'frames never open browser tabs'); assert.equal(normalUrls.length, 1);
-    assert.equal(record.view.webContents.listenerCount('will-redirect'), 0, 'server redirects (sign-in round trips) stay in the app');
+    prevented=false;record.view.webContents.emit('will-redirect',{isMainFrame:true,preventDefault(){prevented=true;}},'https://signin.example/');assert.equal(prevented,false,'server sign-in redirects stay in the app outside focus');assert.equal(normalUrls.length,1);
     await apps.manage(W, { id: a.id, op: 'rename', name: 'fixture' }); assert.equal(settings.of(actual).get('siteApps')[0].name, 'fixture', 'case-only rename');
     await apps.manage(W, { id: a.id, op: 'rename', name: 'Renamed' }); assert.equal(fs.existsSync(dest), false); assert.equal(settings.of(actual).get('siteApps')[0].name, 'Renamed');
     assert.equal((await apps.manage(W, { id: a.id, op: 'uninstall' })).ok, false); assert.equal((await apps.manage({ profile: { incognito: true } }, { id: a.id, op: 'open' })).ok, false);

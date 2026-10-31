@@ -163,6 +163,7 @@ function register(ctx) {
   require('./spaces').onSession((ses, _space, P) => {
     const mine = () => st(P);
     ses.setPermissionRequestHandler((wc, permission, callback, details = {}) => {
+      if(permission==='notifications'&&require('./focus').muted(P))return callback(false);
       if (isGhost(wc)) return callback(false); // an AI's hidden ghost tab never gets a permission, not even an "always" one
       if (SILENT.has(permission)) return callback(true);
       const names = namesFor(permission, details.mediaTypes);
@@ -177,6 +178,7 @@ function register(ctx) {
     });
 
     ses.setPermissionCheckHandler((wc, permission, requestingOrigin, details = {}) => {
+      if(permission==='notifications'&&require('./focus').muted(P))return false;
       if (isGhost(wc)) return false;
       if (SILENT.has(permission)) return true;
       const names = namesFor(permission, details.mediaType ? [details.mediaType] : []);
