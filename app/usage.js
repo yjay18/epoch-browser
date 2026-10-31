@@ -16,7 +16,7 @@ const FILE = 'usage.json'; // { v:1, month:'YYYY-MM', spend:[Spend], lifetime:{p
 // The owner's own numbers again, apart from the spend log: a damaged usage.json never silently turns the caps off.
 const OWN_FILE = 'usage-caps.json'; // { v:1, caps, plans, rate }
 const transient = new WeakSet(); // Incognito translation costs live in the session counters only.
-const FEATURES = ['chat', 'agent', 'price-lookup', 'look', 'widget', 'dashboard', 'watch-refind', 'translate', 'teach', 'rewrite', 'space', 'video']; // 70: AI where you type
+const FEATURES = ['chat', 'agent', 'price-lookup', 'look', 'widget', 'dashboard', 'watch-refind', 'translate', 'teach', 'rewrite', 'space', 'video', 'voice', 'captions', 'notes', 'image']; // 70: AI where you type
 const DAY = 86400000;
 const KEEP_MS = 100 * DAY;  // rows kept for today / week / month views; lifetime totals are kept separately
 const MAX_ROWS = 20000;
@@ -317,12 +317,13 @@ function raise({ cap, taskId, limit, spent }, usd = 0) {
  * continue (raise cap) -> the cap is raised, 'continue'; take over (agent only) -> 'takeover'; stop -> 'stop'.
  * Without a ctx (plain node) a crossed cap is always 'stop'. The caps themselves are browser-wide (every profile).
  * @param {{ kind:'agent'|'chat', taskId?:string, chatId?:string, provider?:string, origin?:string, usd?:number, signal?:AbortSignal,
- *           profile?:object|string }} q  profile: whose window shows the card (omitted: the fallback profile's)
+ *           profile?:object|string, stopOnCap?:boolean }} q  profile: whose window shows the card (omitted: the fallback profile's)
  * @returns {Promise<'ok'|'continue'|'takeover'|'stop'>}
  */
 async function capGate(q) {
   const hit = checkCap(q);
   if (!hit) return 'ok';
+  if (q.stopOnCap) return 'stop'; // live media ends immediately; no recording remains open behind a cap card
   const pc = pctx(q.profile && typeof q.profile === 'object' ? q.profile : profiles.get(q.profile));
   if (!pc) return 'stop';
   const what = hit.cap === 'task' ? `the next step would pass this task's ${money(hit.limit)} spending cap`

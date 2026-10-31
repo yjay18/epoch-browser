@@ -22,11 +22,14 @@ async function begin(meta) {
   starting.add(meta.W);
   try {return await beginPicker(meta);}finally{starting.delete(meta.W);}
 }
+// Shared per-use incognito card; only trusted owner surfaces call this helper.
+async function confirmPrivate(context, W, { origin, text, label }) {
+  return await context.promptInWindow(W, { kind: 'action', origin, text, choices: [{ id: 'yes', label }, { id: 'no', label: 'Cancel' }], safe: 'no' }) === 'yes';
+}
 async function beginPicker({ profile: P, W }) {
   if (!W?.tabs || !W.win || W.win.isDestroyed()) throw Error('Open a web page first');
   if (P.incognito) {
-    const choice = await ctx.promptInWindow(W, { kind: 'action', origin: 'Select on page', text: 'Attach part of this incognito page to chat?', choices: [{ id: 'yes', label: 'Select' }, { id: 'no', label: 'Cancel' }], safe: 'no' });
-    if (choice !== 'yes') return { ok: false, error: 'cancelled' };
+    if (!await confirmPrivate(ctx, W, { origin: 'Select on page', text: 'Attach part of this incognito page to chat?', label: 'Select' })) return { ok: false, error: 'cancelled' };
   }
   pending.get(W)?.end();
   const tabs = W.tabs, active = tabs.list().tabs.find(t => t.id === tabs.activeId());
@@ -106,7 +109,7 @@ function register(c) {
   });
   setInterval(() => { for (const [id, a] of attachments) if (Date.now() - a.at > 3600e3 || !require('./profiles').windowOf(a.profile)) attachments.delete(id); }, 60000).unref();
 }
-module.exports = { begin, register, closeWindow, get, forget, rect, clean, pending, pick };
+module.exports = { confirmPrivate, begin, register, closeWindow, get, forget, rect, clean, pending, pick };
 if (require.main === module) {
   const assert = require('node:assert/strict');
   assert.deepEqual(rect({ x: -1, y: 2, width: 500, height: 20 }, { width: 100, height: 100 }), { x: 0, y: 2, width: 100, height: 20 });

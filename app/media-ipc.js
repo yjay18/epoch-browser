@@ -1,0 +1,77 @@
+// Owner-only media IPC and per-use private confirmation. No media authority is added to agents or MCP.
+'use strict';
+const crypto = require('node:crypto'), media = require('./media-ai');
+const SENDERS = Object.freeze(['shell', 'settings', 'chat', 'dashboard', 'import', 'ghosts', 'lab', 'resume', 'recall']);
+const denied = message => ({ ok: false, error: 'bad-input', message });
+function binary(value, max) {
+  if (!(value instanceof Uint8Array || value instanceof ArrayBuffer)) return null;
+  const size = value.byteLength;
+  return size > 0 && size <= max ? Buffer.from(value instanceof ArrayBuffer ? new Uint8Array(value) : value) : null;
+}
+function register(ctx) {
+  const owners = new WeakMap();
+  const own = wc => {
+    const event = { sender: wc, senderFrame: wc?.mainFrame };
+    return !!wc && !wc.isDestroyed() && ctx.windows().some(W => [W.shellView, W.navigationView, W.tabRail, W.sidebarView, W.panelBar, W.panelDivider, W.performanceView, W.panelFrame].some(v => v?.webContents === wc) || SENDERS.slice(1).some(k => W.tabs?.isInternalSender(event, k)));
+  };
+  require('./permissions').media.configure({ isTest: ctx.isTest, isInternal: own });
+  function session(sender) {
+    if (!owners.has(sender)) {
+      const s = { tokens: new Map(), calls: new Set(), spoken: 0, generation: 0 };
+      owners.set(sender, s);
+      const stop = () => { s.generation++; for (const c of s.calls) c.abort(); s.tokens.clear(); s.spoken = 0; require('./permissions').media.disarmMic(sender); };
+      sender.once('destroyed', stop); sender.on('did-start-navigation', (e, _url, inPlace, main) => { if ((e?.isMainFrame ?? main) && !(e?.isSameDocument ?? inPlace)) stop(); });
+      s.stop = stop;
+    }
+    return owners.get(sender);
+  }
+  ctx.handle('media:capabilities', (_p, { profile }) => ({ ok: true, ...media.capabilities(profile), prices: media.PRICES, symbols: require('./data/media-symbols.json'), isTest: !!ctx.isTest }), SENDERS);
+  const action = (operation, method) => async (p, meta) => {
+    const { profile: P, sender } = meta, s = session(sender);
+    if (P.incognito && (operation === 'generate-image' || operation === 'edit-image')) return denied('Images cannot be made in a private window');
+    if (P.incognito) {
+      const token = typeof p.confirmationToken === 'string' && s.tokens.get(p.confirmationToken);
+      if (!require('./incognito').aiOn(P) || !token || token.P !== P || token.operation !== operation || token.until < Date.now()) return denied('Confirm this use in your private window');
+    }
+    const args = { ...p }; delete args.confirmationToken; delete args.signal;
+    if (!require('./usage').FEATURES.includes(args.feature)) return denied('Choose a media feature');
+    if (operation === 'transcribe') { args.audio = binary(p.audio, media.MAX_AUDIO); if (!args.audio) return denied('Audio must be 25 MB or less'); }
+    if (operation === 'edit-image') { args.image = binary(p.image, media.MAX_IMAGE); if (!args.image) return denied('Images must be 20 MB or less'); if (p.mask !== undefined) { args.mask = binary(p.mask, media.MAX_IMAGE); if (!args.mask) return denied('Masks must be 20 MB or less'); } }
+    if (operation === 'speak') { if (typeof p.text !== 'string' || p.text.length > 4000 || s.spoken + p.text.length > 200000) return denied('Speak up to 200,000 characters per session, in short chunks'); s.spoken += p.text.length; }
+    const ctrl = new AbortController(); args.signal = ctrl.signal; s.calls.add(ctrl);
+    try {
+      const r = await media[method](P, args);
+      if (r.ok) for (const k of ['audio', 'png']) if (Buffer.isBuffer(r[k])) r[k] = new Uint8Array(r[k]);
+      return r;
+    } catch { return { ok: false, error: 'api', message: 'The media request failed · try again' }; }
+    finally { s.calls.delete(ctrl); }
+  };
+  ctx.handle('media:transcribe', action('transcribe', 'transcribe'), SENDERS);
+  ctx.handle('media:speak', action('speak', 'speak'), SENDERS);
+  ctx.handle('media:see', action('see', 'see'), SENDERS);
+  ctx.handle('media:generate-image', action('generate-image', 'generateImage'), SENDERS);
+  ctx.handle('media:edit-image', action('edit-image', 'editImage'), SENDERS);
+  ctx.handle('media:arm-mic', async (p, { profile, sender }) => {
+    if (profile.incognito) {
+      const token = typeof p.confirmationToken === 'string' && session(sender).tokens.get(p.confirmationToken);
+      if (!require('./incognito').aiOn(profile) || !token || token.P !== profile || token.operation !== 'transcribe' || token.until < Date.now()) return denied('Confirm this use in your private window');
+    }
+    session(sender);
+    return media.armMic(sender, 5000);
+  }, SENDERS);
+  // The §50 confirmation is a main-owned bar card. Tokens never pass through page content and end on Stop/navigation.
+  ctx.handle('media:confirm', async ({ operation }, { profile: P, W, sender }) => {
+    if (!['transcribe', 'speak', 'see'].includes(operation)) return denied('Choose a media action');
+    if (!P.incognito) return { ok: true, confirmationToken: null };
+    if (!require('./incognito').aiOn(P)) return denied('Turn on AI for this private window first');
+    const s = session(sender), url = sender.getURL(), generation = s.generation;
+    if (!await require('./page-selection').confirmPrivate(ctx, W, { origin: 'Voice and images', text: 'Use this private content with AI for this session?', label: 'Allow once' })) return denied('Cancelled');
+    if (sender.isDestroyed() || s.generation !== generation || sender.getURL() !== url || !require('./incognito').aiOn(P)) return denied('Confirm again');
+    const confirmationToken = crypto.randomBytes(24).toString('hex');
+    for (const [key, token] of s.tokens) if (token.until < Date.now() || token.operation === operation) s.tokens.delete(key);
+    s.tokens.set(confirmationToken, { P, operation, until: Date.now() + 30 * 60 * 1000 });
+    return { ok: true, confirmationToken };
+  }, SENDERS);
+  ctx.handle('media:stop', (_p, { sender }) => { session(sender).stop(); return { ok: true }; }, SENDERS);
+}
+module.exports = { register, binary, SENDERS };

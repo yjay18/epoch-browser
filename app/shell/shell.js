@@ -1365,7 +1365,7 @@ async function showUsage() {
   takeUsage(r);
   const row = (key, title, v, sub) => ({ key, title, sub, meta: spendText(v) });
   const by = (axis, o) => Object.entries(o && typeof o === 'object' && !Array.isArray(o) ? o : {})
-    .sort((a, b) => usdOf(b[1]) - usdOf(a[1])).map(([k, v]) => row(axis + ' ' + k, k, v, 'By ' + axis));
+    .sort((a, b) => usdOf(b[1]) - usdOf(a[1])).map(([k, v]) => row(axis + ' ' + k, axis === 'feature' ? ({ voice: 'Voice', captions: 'Captions', notes: 'Notes', image: 'Images' }[k] || k) : k, v, 'By ' + axis));
   const rows = [row('today', 'Today', r.today), ...(r.month != null ? [row('month', 'This month', r.month)] : []), row('session', 'This session', r.session),
     ...by('provider', r.byProvider), ...by('feature', r.byFeature),
     { key: 'settings', title: 'Plans & usage', sub: 'Allowances and caps', open: () => { closeList(); openSettings(); } },

@@ -100,7 +100,7 @@ const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…
 const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'chat:bar', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick', 'tabs:act', 'groups:update', 'recall:search', 'recall:suggest', 'write-ai:rewrite', 'write-ai:space']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 const FORBIDDEN = { ok: false, error: 'forbidden' };
-const SECTIONS = new Set(['profiles', 'links', 'search', 'shortcuts', 'looks', 'plugins', 'startpage', 'downloads', 'browsing', 'blocking', 'permissions', 'sidebar', 'apps', 'ai', 'spending', 'usage', 'chat', 'ghost', 'vault', 'wallet', 'import', 'agents', 'privacy', 'clear', 'widgets', 'skills', 'routines', 'extensions', 'memory', 'recall', 'backup', 'about', 'accounts']); // settings:open {section}: the settings page scrolls there (#hash)
+const SECTIONS = new Set(['profiles', 'links', 'search', 'shortcuts', 'looks', 'plugins', 'startpage', 'downloads', 'browsing', 'blocking', 'permissions', 'sidebar', 'apps', 'ai', 'spending', 'usage', 'chat', 'ghost', 'vault', 'wallet', 'import', 'agents', 'privacy', 'clear', 'widgets', 'skills', 'routines', 'extensions', 'memory', 'recall', 'backup', 'about', 'accounts', 'media']); // settings:open {section}: the settings page scrolls there (#hash)
 // pass FS (ARCHITECTURE.md 28): cards that cannot wait behind a page in full screen (it ends first); every other card waits
 const URGENT = new Set(['action', 'cap', 'steps', 'takeover']);
 const FS_WORLD = 1008; // isolated world for the one constant full-screen snippet (1001 agent … 1007 picture in picture, 1010 watch)
@@ -399,6 +399,7 @@ function closeWindow(W) {
   try { takeover.endProfile(P); } catch {}
   try { W.tabs.dispose(); } catch {}
   for (const v of [W.shellView, W.dock, W.ghostView, W.tabRail]) { try { if (v && !v.webContents.isDestroyed()) v.webContents.close(); } catch {} }
+  require('./media-ai').abortProfile(P);
   profiles.unbindWindow(P, { keepUnlocked: require('./site-apps').has(P) });
   // pass D1 (25.4): an incognito window's session and memory stores are wiped; a locked parent takes its incognito window along
   try { if (P.incognito) { pctxs.delete(P.id); incognito.closed(P); } else incognito.parentClosed(P); } catch (e) { process.stderr.write(`incognito close: ${e.message}\n`); }
@@ -1179,9 +1180,7 @@ app.whenReady().then(async () => {
   }
   // The default session holds only the shells and internal pages: nothing is allowed, nothing downloads.
   // Web tabs use their profile's space sessions (spaces.of(P).sessionFor), set up by the modules' onSession hooks.
-  const allowed = new Set(['fullscreen', 'clipboard-sanitized-write']);
-  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(allowed.has(perm)));
-  session.defaultSession.setPermissionCheckHandler((_wc, perm) => allowed.has(perm));
+  require('./permissions').media.install(session.defaultSession);
   session.defaultSession.on('will-download', e => e.preventDefault());
 
   // The module context (17.2). ctx.root is the userData root (shared stores); ctx.forProfile(P) is the profile-bound
@@ -1248,6 +1247,7 @@ app.whenReady().then(async () => {
     takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info'),
     incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), require('./site-apps'), require('./phone'), require('./media-player'), sidebar, limiter, reading, require('./reading-list'), require('./task-manager'), require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach'), require('./privacy-guard'), require('./secure-dns'), require('./password-health'), require('./recall'), require('./write-ai'), require('./accounts')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   require('./dictation').register(ctx);
+  require('./media-ipc').register(ctx);
   require('./source-local').register(ctx);require('./focus').register(ctx);require('./site-time').register(ctx);
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();

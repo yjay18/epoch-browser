@@ -979,7 +979,7 @@ function wireCaps() {
 // ---------- 9. plans & usage ----------
 const RESETS = [['monthly', 'Resets monthly'], ['weekly', 'Resets weekly'], ['none', 'No reset']];
 const CURRENCIES = [['EUR', 'EUR'], ['USD', 'USD']];
-const FEATURES = { chat: 'Chat', agent: 'Agents', 'price-lookup': 'Price lookups', look: 'Look edits', widget: 'Widgets', dashboard: 'Dashboards', 'watch-refind': 'Watches', translate: 'Translation', teach: 'Teach Dot · Record reusable tasks', rewrite: 'Rewrite', space: 'Ask about this space', video: 'Video summaries' };
+const FEATURES = { chat: 'Chat', agent: 'Agents', 'price-lookup': 'Price lookups', look: 'Look edits', widget: 'Widgets', dashboard: 'Dashboards', 'watch-refind': 'Watches', translate: 'Translation', teach: 'Teach Dot · Record reusable tasks', rewrite: 'Rewrite', space: 'Ask about this space', video: 'Video summaries', voice: 'Voice', captions: 'Captions', notes: 'Notes', image: 'Images' };
 const usdOf = v => (typeof v === 'number' ? v : v && typeof v.usd === 'number' ? v.usd : 0);
 /** A spend as every counter says it: "free", "· plan", "+ $x plan", "≈" for an estimate (pages/spend-words.js, shared). */
 const spendText = v => window.spendWords.spendTag(typeof v === 'number' ? { usd: v } : v || {});
@@ -1043,10 +1043,10 @@ async function loadUsage() {
   const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
   const groups = [['byProvider', obj(r.byProvider), k => (presetById(k) || {}).label || k],
     ['byModel', obj(r.byModel), k => k],
-    ['byFeature', { chat: 0, agent: 0, 'price-lookup': 0, ...obj(r.byFeature) }, k => FEATURES[k] || k],
+    ['byFeature', { chat: 0, agent: 0, 'price-lookup': 0, voice: 0, captions: 0, notes: 0, image: 0, ...obj(r.byFeature) }, k => FEATURES[k] || k],
     ['byProfile', obj(r.byProfile), k => { const p = S.profiles.find(x => x.id === k); return p ? p.name : S.profiles.length ? 'A deleted profile' : k; }]];
   for (const [id, data, name] of groups) {
-    const rows = Object.entries(data).map(([k, v]) => [k, usdOf(v), v]).sort((a, b) => b[1] - a[1]).slice(0, 12);
+    const rows = Object.entries(data).map(([k, v]) => [k, usdOf(v), v]).sort((a, b) => b[1] - a[1]).slice(0, id === 'byFeature' ? Object.keys(data).length : 12);
     $(id).replaceChildren(...(rows.length ? rows.flatMap(([k, , v]) => [el('dt', null, name(k)), el('dd', null, spendText(v))])
       : [el('dt', null, 'Nothing yet')]));
   }

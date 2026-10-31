@@ -147,6 +147,40 @@ async function request(ctx, st, { origin, names, wc }) {
   }
 }
 
+// Internal media is separate from website grants. An arm belongs to one current main document, never an origin.
+const micArms = new WeakMap(), micEpoch = new WeakMap();
+let mediaContext = { isTest: true, isInternal: () => false };
+const MIC_HELP = 'Allow Dot in System Settings › Privacy & Security › Microphone';
+const media = {
+  configure(context) { mediaContext = context; },
+  isInternal(wc) { return !!mediaContext.isInternal(wc); },
+  disarmMic(wc) { micArms.delete(wc); micEpoch.set(wc, (micEpoch.get(wc) || 0) + 1); },
+  async armMic(wc, ms = 5000) {
+    if (!media.isInternal(wc)) return { ok: false, error: 'bad-input', message: 'Open a Dot page first' };
+    if (mediaContext.isTest) return { ok: true, fake: true }; // never ask macOS or grant real audio in a test
+    const url = wc.getURL(), epoch = micEpoch.get(wc) || 0;
+    try {
+      if (process.platform === 'darwin' && !await (mediaContext.askMicrophone ? mediaContext.askMicrophone() : require('electron').systemPreferences.askForMediaAccess('microphone'))) return { ok: false, error: 'denied', message: MIC_HELP };
+    } catch { return { ok: false, error: 'denied', message: MIC_HELP }; }
+    if (wc.isDestroyed() || wc.getURL() !== url || (micEpoch.get(wc) || 0) !== epoch || !media.isInternal(wc)) return { ok: false, error: 'aborted', message: 'Try the microphone again' };
+    const arm = { url, until: Date.now() + Math.min(5000, Math.max(0, Number(ms) || 0)) };
+    micArms.set(wc, arm);
+    const clear = () => { if (micArms.get(wc) === arm) micArms.delete(wc); };
+    wc.once('destroyed', clear); wc.once('did-navigate', clear);
+    const timer = setTimeout(() => { clear(); if (!wc.isDestroyed()) { wc.removeListener('destroyed', clear); wc.removeListener('did-navigate', clear); } }, 5000); timer.unref?.();
+    return { ok: true };
+  },
+  allowed(wc, details = {}, check = false) {
+    const arm = wc && micArms.get(wc), types = check ? [details.mediaType] : details.mediaTypes;
+    return !mediaContext.isTest && media.isInternal(wc) && details.isMainFrame !== false && !!arm && arm.until > Date.now() && arm.url === wc.getURL() && Array.isArray(types) && types.length === 1 && types[0] === 'audio';
+  },
+  install(ses) {
+    const silent = new Set(['fullscreen', 'clipboard-sanitized-write']);
+    ses.setPermissionRequestHandler((wc, permission, cb, details = {}) => cb(permission === 'media' ? media.allowed(wc, details) : silent.has(permission)));
+    ses.setPermissionCheckHandler((wc, permission, _origin, details = {}) => permission === 'media' ? media.allowed(wc, details, true) : silent.has(permission));
+  }
+};
+
 const isGhost = wc => { try { return !!require('./ghost').ownerOf(wc); } catch { return false; } };
 
 /** Origin of the top page in wc, or null. */
@@ -163,6 +197,7 @@ function register(ctx) {
   require('./spaces').onSession((ses, _space, P) => {
     const mine = () => st(P);
     ses.setPermissionRequestHandler((wc, permission, callback, details = {}) => {
+      if (permission === 'media' && media.isInternal(wc)) return callback(media.allowed(wc, details));
       if(permission==='notifications'&&require('./focus').muted(P))return callback(false);
       if (isGhost(wc)) return callback(false); // an AI's hidden ghost tab never gets a permission, not even an "always" one
       if (SILENT.has(permission)) return callback(true);
@@ -178,6 +213,7 @@ function register(ctx) {
     });
 
     ses.setPermissionCheckHandler((wc, permission, requestingOrigin, details = {}) => {
+      if (permission === 'media' && media.isInternal(wc)) return media.allowed(wc, details, true);
       if(permission==='notifications'&&require('./focus').muted(P))return false;
       if (isGhost(wc)) return false;
       if (SILENT.has(permission)) return true;
@@ -246,7 +282,7 @@ function setForSite(P, wc, origin, permission, value) {
   return { ok: true };
 }
 
-module.exports = { usedFor, NAMES, ONCE_ONLY, hasOnce, setForSite, of, create, decide, namesFor, askableOrigin, textFor, register };
+module.exports = { media, usedFor, NAMES, ONCE_ONLY, hasOnce, setForSite, of, create, decide, namesFor, askableOrigin, textFor, register };
 
 // `node permissions.js`: assert-based self-check in a temp dir (no Electron).
 if (require.main === module) {

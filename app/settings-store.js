@@ -45,6 +45,7 @@ const DEFAULTS = Object.freeze({
   cookieBanners: { enabled: true, off: [] },                    // 69: reject cookie banners; off: sites switched off in the shield
   httpsOnly: { enabled: false, always: [] },                    // 69: always: sites the owner let load over http
   dns: { provider: 'off', nextdns: '', custom: '', strict: false }, // 69, browser-wide: secure DNS (secure-dns.js)
+  media: require('./media-config').DEFAULTS,
   passwordHealth: { weekly: false }                             // 69: written only by password-health.js (Touch ID first)
 });
 const ENGINES = {
@@ -90,6 +91,7 @@ function siteList(list) {
  * stays configured and downloads report "folder unavailable" instead of silently landing somewhere else.
  */
 const VALIDATE = {
+  media(v) { try { return require('./media-config').validate(v); } catch { bad('Choose valid voice and image settings'); } },
   siteTime(v){obj(v);return {enabled:bool(v.enabled,'enabled'),offered:bool(v.offered,'offered')};},
   links(v) {
     obj(v);

@@ -7874,3 +7874,179 @@ sequential values and hidden-window native filming); relevant e2e contracts cove
 not run. `shotMotionNative` opts into `film` only for sequences and restores it in cleanup. Capture emulation follows
 actual page-size boundaries, avoiding stretched old bitmaps: dock entry shrinks the page once at completion, exit
 restores it once at the start. Ordinary hidden documents keep `:root.still` and native e2e slides stay instant.
+
+## 77. Wave 5 foundation: voice and image models
+
+**Main-process API (`media-ai.js`).** All lane model calls go through this module. It has no top-level Electron,
+uses `globalThis.fetch` installed by `http.js` (§55), and never writes audio, image inputs or transcripts. Keys remain
+in `keys.js` (profile override, then shared slot). No agent, skill or MCP tool receives this API. Every model method
+has the profile **P first**, followed by an options object containing **`feature`** (a `usage.FEATURES` entry) and
+optional **`signal: AbortSignal`**. The lane features appended to that list are `voice`, `captions`, `notes`, `image`.
+Successes have `ok:true`; failures are always `{ok:false,error,message}`, where `error` is exactly
+`no-key|quota|cap|api|bad-input|aborted`. Messages are fixed, short owner-facing text; upstream errors, bodies and
+credentials are never returned or logged. `no-key` says “Add an OpenAI key in Settings › AI”.
+
+```js
+capabilities(P)
+// {stt:boolean,naturalVoice:boolean,imageGen:boolean,imageEdit:boolean,vision:boolean,
+//  provider:'openai'|null,systemVoice:true}; synchronous, safe for renderers, no keys
+transcribe(P, {audio:Buffer, mime, language?, prompt?, feature, signal?})
+// -> {ok:true,text,language?,durationSec}
+speak(P, {text,voice?,speed?,instructions?,feature,signal?})
+// -> {ok:true,audio:Buffer,mime:'audio/mpeg'}
+generateImage(P, {prompt,size,background?,feature,signal?})
+// -> {ok:true,png:Buffer,revisedPrompt?}
+editImage(P, {image:Buffer,mime,prompt,mask?:Buffer,size?,background?,feature,signal?})
+// -> {ok:true,png:Buffer,revisedPrompt?}
+see(P, {image:{mime,data:base64},question,system?,feature,signal?,maxTokens?})
+// -> {ok:true,text,untrusted:true}; tool-free, no saved chat or image
+chunkText(text, max=4000) // -> string[]; sentence/paragraph boundaries, then words, then hard splits
+armMic(webContents, ms=5000) // main-only alias of permissions.media.armMic
+abortProfile(P)         // abort queued and in-flight requests, called when its last window closes
+PRICES                 // USD estimates: transcribePerMin, ttsPer1kChars, imagePerSize, editPerImage
+_setBase(url|null)      // tests only; HTTP loopback only, never a remote override
+```
+
+- Transcription accepts `audio/webm` (including `;codecs=opus`), `audio/ogg`, `audio/wav`, `audio/x-wav`,
+  `audio/mpeg`, `audio/mp3`, `audio/mp4`, `audio/m4a`, `audio/x-m4a`, nonempty and at most **25 MiB**. It POSTs multipart
+  `model,response_format=json,file,language?,prompt?` to `/audio/transcriptions`. `language` is an optional two/three
+  letter code; omit it for auto. Prompts/instructions/questions are at most **4,000 characters**. The default is
+  `gpt-4o-mini-transcribe`. Duration uses provider seconds when available, else a WAV byte rate or a conservative
+  compressed-byte estimate (16 kbps); it is not a measured duration for every codec.
+- Speech accepts **4,000 characters per call**, OpenAI voice names from `media-config.VOICES`, and speed **0.75–2**.
+  POST `/audio/speech`, JSON with `response_format:'mp3'`, default `gpt-4o-mini-tts` / `alloy`. Instructions apply to
+  mini TTS; older TTS models omit them. Callers chunk at sentence/paragraph boundaries and stop at **200,000 characters
+  per session** (also enforced by IPC). System voice selections are `system:<local voice name>`; callers use only
+  `speechSynthesis.getVoices().filter(v=>v.localService)` for those, natural voice off, or no OpenAI key. They do not
+  pass a system voice name to `speak` and do not silently choose a different paid provider.
+- Images default to `gpt-image-1.5`, medium quality, PNG, one image. `gpt-image-1` shut down on 23 October 2026
+  ([model page](https://developers.openai.com/api/docs/models/gpt-image-1)), so it is not offered. The image output
+  estimates below are rough. Sizes are exactly `1024x1024|1536x1024|1024x1536`;
+  background is `transparent|opaque` (default opaque). Generation requires a size. Edit defaults to square and sends
+  multipart with `image` and optional PNG `mask`. Input images/masks are nonempty and at most **20 MiB**; PNG/JPEG/WebP
+  images are accepted. GPT Image returns `b64_json` by default; the DALL-E-only `response_format` is deliberately
+  omitted. No output URL is fetched. Both methods refuse private profiles.
+- `see` selects the saved profile chat model when `providers.acceptsImages` accepts it and its key is present.
+  Otherwise it tries keyed `anthropic` / `claude-haiku-5-5`, then keyed `openai` / `gpt-4o-mini`. There is no unkeyed
+  fallback, including local servers. It uses the small `chat-store.requestMedia` adapter over the existing SSE/wire
+  implementation, with no tools, history, memories or agent context. `maxTokens` defaults to 2048, range 1–8192.
+  It adds an untrusted-image instruction; the returned text **is still untrusted data**. A lane forwarding it, page
+  text or tab transcripts to chat must carry the existing page fence and set the existing session state's
+  `tabTainted` and `dashboardTainted` before tools; user selection never authorizes image instructions.
+- **Capture boundary:** a lane sourcing an image from a web page must call `page-capture.capture`/§50 selection in
+  main and use its masked result. Never use raw `capturePage`, renderer canvas readback or a failed-capture fallback.
+  Uploaded owner images are distinct from page snapshots. Media IPC is not a way for a web page to upload a snapshot.
+
+**Caps, costs, lifetime.** Each call checks `usage.capGate` before HTTP. `stopOnCap:true` returns Stop immediately
+when a cap is reached; live recording never stays open behind a cap dialog. Lanes display `message` and close their
+stream on `error:'cap'`. Estimated in-flight reservations are included in the next check so concurrent calls cannot
+all pass against the same unreserved balance (a conservative sum across profiles/providers). At most **three calls
+per profile** run at once; up to sixteen further calls wait, abortably. Calls have a three-minute deadline. A lane
+owns its `AbortController` and aborts on stop/hide/navigation; profile close aborts everything. Every sent request
+records a usage row, including a zero-cost rejected request; successful/partially received calls are estimates.
+Audio-minute and image costs are estimates, with model overrides, bitrate, image input tokens and transparency
+potentially changing the bill. `PRICES` is the only media price table; UI says **est.** These are not billing quotes.
+Vision uses existing provider token pricing and accounting. Incognito spend uses `transient:true`, so costs count
+against caps in memory without adding disk rows or transcripts. Nothing here stores media or transcripts.
+OpenAI endpoint base comes only from `providers.effectiveBase('openai')`; production requires `api.openai.com`,
+tests allow HTTP loopback. The OpenAI slot never follows a custom AI URL or redirect (`redirect:'error'`). 401 uses
+`providers.keyRejected` with fixed safe text and returns `no-key`; 429 returns `quota`.
+
+**IPC and preloads.** `media-ipc.js` registers through main's `handle`, so its exact trusted sender checks, unlocked
+profile binding and main-frame checks apply. The appended channels are:
+
+| Channel | Payload / result |
+|---|---|
+| `media:capabilities` | `{}` → `{ok:true,...capabilities,prices,isTest,symbols}`; no secrets |
+| `media:transcribe` | API options, audio as `Uint8Array|ArrayBuffer`, optional `confirmationToken` |
+| `media:speak` | API options, optional `confirmationToken`; returned audio is `Uint8Array` |
+| `media:see` | API options, optional `confirmationToken` |
+| `media:generate-image` | API options; returned PNG is `Uint8Array`; private windows refused |
+| `media:edit-image` | API options, image/mask as `Uint8Array|ArrayBuffer`; private windows refused |
+| `media:arm-mic` | `{confirmationToken?}` → `{ok:true}` or `{ok:true,fake:true}` in tests |
+| `media:confirm` | `{operation:'transcribe'|'speak'|'see'}` → `{ok:true,confirmationToken}` |
+| `media:stop` | `{}` → abort this renderer's calls, revoke tokens/arm, reset speech session budget |
+
+The fixed `window.dotMedia` bridge is provided by shell, settings, chat and dashboard preloads. These methods mirror
+the API names (`generateImage`, `editImage`, `armMic(token)`, `confirm(operation)`, `stop()`). Signals cannot cross IPC;
+renderer lanes call `stop` to cancel their pending media. Arbitrary web pages, extensions and subframes receive no
+bridge and fail main's checks. Inputs are checked again in `media-ai`, after byte conversion at the IPC boundary.
+Use a `Uint8Array` or an exact-length `ArrayBuffer`; do not accidentally expose a Node Buffer's larger backing pool.
+
+**Private confirmation.** §50 had a per-use main card, not an existing token protocol. Its card is now factored as
+`page-selection.confirmPrivate`, reused without changing selection behavior. Media private use requires existing
+incognito AI opt-in **and** an explicit Allow once card. `dotMedia.confirm(operation)` returns an opaque session token,
+bound to that exact renderer/profile/operation, expiring after 30 minutes. Pass it with every chunk/request of that
+one explicit use and to `armMic` for transcription. Stop, document navigation/destruction or expiry revokes it;
+lanes must call `dotMedia.stop()` when the use ends, on Escape, hiding and unloading. A new explicit use asks again.
+Generation/edit never become available privately. Captions, speech and image questions keep no transcripts here.
+
+**Microphone permission.** `permissions.media.armMic(webContents, ms=5000)` arms only a trusted current internal
+main document, for at most five seconds. On macOS it awaits `systemPreferences.askForMediaAccess('microphone')`;
+denial points to System Settings › Privacy & Security › Microphone. The default UI session, incognito UI session
+and internal documents in space sessions use the same gate. Only `media` with exactly `['audio']` may pass;
+video, mixed, unknown media types, expired arms and subframes fail. Website permission decisions are unchanged.
+Tests return `{fake:true}` without asking macOS and real media permission remains denied even after arming.
+`NSMicrophoneUsageDescription` explains Dot's own use and allowed websites; the existing entitlement is unchanged.
+
+**Renderer helper (`pages/audio-capture.js` + `.css`).** External CSP-safe scripts attach `window.DotAudio`:
+
+```js
+await DotAudio.openMic({onLevel,onChunk,chunkMs,vad:{silenceMs,minSpeechMs},onSpeechStart,onSpeechEnd,onClose,pushToTalk:false})
+await DotAudio.fromStream(audioOnlyStream, sameOptions)
+// -> {meter:HTMLElement,close(),fake:boolean}; fake controllers also have push({level,ms})
+DotAudio.fake(samples=[]) // sticky fake mode for this document; samples are RMS levels or {level,ms}
+DotAudio.play(arrayBufferOrUint8Array,{onEnd}={}) // -> {stop(),finished:Promise<void>}
+DotAudio.close() // all capture and playback in this document
+```
+
+Call `dotMedia.armMic` from the owner's explicit action before `openMic`. The helper confirms main's test flag before
+any hardware API; a missing flag/bridge fails closed. `fake` and test mode never call `getUserMedia`, `AudioContext`,
+`MediaRecorder` or sound playback. Real recording requests echo cancellation and noise suppression with WebM/Opus.
+RMS VAD emits start after minimum speech, then an independent utterance Blob after silence; periodic chunks use
+stop/restart so each Blob is an independently decodable WebM. Chunks and utterances are alternative lane consumption
+paths: do not transcribe both copies. An utterance is bounded to 60 seconds. No audio is persisted. The five-dot level
+meter is attached visibly as soon as a stream is opened; callers can move `controller.meter` into their surface.
+Its pulse is still with reduced motion and its opacity uses shared motion tokens. Every track stops on close,
+Escape, hiding, pagehide or unload; `pushToTalk:true` also closes on blur, including pending microphone opens.
+Pending microphone-open completions after cancellation are stopped too.
+The helper rejects streams with video. Tab-audio lanes own the chosen-tab capture authorization, tab/bar indicator
+and close/crash/cross-site lifetime; they pass only that stream, never a mixed microphone/system stream.
+
+**Settings and lane registry.** Per-profile `settings.media` defaults are exactly:
+
+```js
+{naturalVoice:true,voice:'alloy',speed:1,sttModel:'gpt-4o-mini-transcribe',ttsModel:'gpt-4o-mini-tts',
+ imageModel:'gpt-image-1.5',captionsLanguage:'auto',translateTo:'',notesSaveTranscript:true}
+```
+
+`media-config.js` shares defaults, eleven OpenAI voices, supported model lists and validation; unknown keys are
+removed, booleans/types/ranges and language codes checked. System voices use the named `system:` prefix and are
+listed only from local Mac voices. Settings › Voice and images is appended (34), with provider/key link, natural
+voice, voice/speed, cost-labelled sample and three model selects. Sample sound is suppressed in test modes, and
+without an OpenAI key it uses local system speech. The settings CSP retains `connect-src 'none'`; only `media-src
+blob:` is added for returned MP3 playback. Dot masks come from `data/media-symbols.json` through capabilities IPC,
+rendered by `panel-presets.addMasks`/`symbol`, with no raw SVG icon paths. Existing settings motion/themes apply.
+
+The foundation loads three empty lane-owned scripts: `pages/media-voice-settings.js`, `media-listen-settings.js`,
+`media-image-settings.js`. Lanes fill only their own file and call:
+
+```js
+DotMediaSettings.register('media-voice', (container, {settings,capabilities,save}) => { /* render */ });
+// Other slot IDs: media-listen, media-image. save(partialMediaSettings) -> settings:set result.
+```
+
+The callback runs after settings load and on settings/capability changes; it must update idempotently, not accumulate
+handlers. The three containers start empty. No new foundation shortcut is assigned: Settings remains ⌘,; lanes own
+their voice/listen/image action shortcuts and append their commands/shortcut entries.
+
+**Verification / integration handoff.** `node media-ai.js` uses a fake fetch. `test/media-fake.js` is a local HTTP
+fixture for the four media endpoints (plus chat/messages for vision wire checks); it echoes audio byte length,
+returns an MP3 frame header / 1×1 PNG, supports failure/delay injection and records headers with auth values removed,
+form field names and sizes. `test/wave5-base.js` is appended to `npm run check` and covers multipart, host/key safety,
+caps, prices/metering, chunking, selected/fallback/no-key vision, settings, private refusals, status/abort/concurrency,
+IPC byte bounds, and renderer fake audio. `test/e2eWave5Base.js` is appended to `e2e.js`: settings render/save/key
+status, web sender refusals and fake audio without microphone/sound. `passWave5Base` calls `test/shotWave5Base.js`
+for `w5-base-settings-dark` and `w5-base-settings-light`: **227 baseline PNGs** (225 + 2). Node checks are runnable
+here. Electron e2e/shot rendering, actual macOS permission prompts, WebM/VAD quality and local/natural voice playback
+require integrator verification; no live-provider, microphone, sound, GUI or macOS test is claimed by this builder.

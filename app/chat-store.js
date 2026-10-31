@@ -204,10 +204,19 @@ async function httpError(res, sel, key) {
   }
   if (P().isKeyRejection(res.status, detail)) { // not a 403 about a model or plan
     const message = `${sel.e.host} rejected the key${/expir/i.test(detail) ? ' (expired)' : ''} · update it in settings`;
-    try { P().keyRejected(sel.e.slot, sel.e.host, message); } catch { /* the reply still reports it */ } // flags it, key:rejected (slot + host only)
+    try { P().keyRejected(sel.e.slot, sel.e.host, message, sel.profile); } catch { /* the reply still reports it */ } // flags it, key:rejected (slot + host only)
     return fail('expired', message);
   }
   return fail('api', `API error ${res.status}${detail ? ': ' + detail : ''}`);
+}
+
+// Media vision reuses the chat wire/stream machinery without opening or persisting a chat or granting tools.
+async function requestMedia({ sel, key, system, image, question, signal, maxTokens, onText }) {
+  let text = '';
+  const result = await stream({ sel, key, system, messages: [{ role: 'user', content: [
+    { type: 'text', text: question }, { type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data } }
+  ] }], signal, maxTokens, tools: [], onText: async delta => { text += delta; await onText?.(text); } });
+  return { text, ...result };
 }
 
 // Dashboard and page pictures are current-turn evidence; keep text reports in history without retaining screenshots.
@@ -229,7 +238,7 @@ function toolContent(result,model){
  * One streamed call. onText(delta) may return a promise (the cap gate pauses reading); returning false stops the stream.
  * @returns {Promise<{ inTokens:number|null, outTokens:number|null, stop:string }>}
  */
-async function stream({ sel, key, system, messages, signal, onText, onWait = () => {}, session, title = false, lookTool = false, tools = require('./skills').TOOLS }) {
+async function stream({ sel, key, system, messages, signal, onText, onWait = () => {}, session, title = false, lookTool = false, tools = require('./skills').TOOLS, maxTokens = MAX_TOKENS }) {
   const anth = sel.route === 'anthropic';
   const url = anth ? sel.e.messages : sel.e.chat;
   // session: this chat's id; OpenCode routes every request of one conversation by it (x-opencode-session, pass 4.6)
@@ -248,8 +257,9 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
     const wire = anth ? messages.map(({reasoning,...m})=>m) : require('./agent').toChat('',messages.map(m=>echo&&m.role==='assistant'?{...m,content:[{type:'reasoning',text:m.reasoning||''},...(typeof m.content==='string'?[{type:'text',text:m.content}]:m.content)]}:m),echo);
     return title ? titles.append(wire, anth) : wire;
   };
-  const body = anth ? { model: sel.model, max_tokens: MAX_TOKENS, system, messages: wireOf(), stream: true }
+  const body = anth ? { model: sel.model, max_tokens: maxTokens, system, messages: wireOf(), stream: true }
     : { model: sel.model, messages: [{ role: 'system', content: system }, ...wireOf()], stream: true, stream_options: { include_usage: true } };
+  if (!anth && maxTokens !== MAX_TOKENS) body.max_completion_tokens = maxTokens;
   if (lookTool) { body.tools=anth?tools:cache.toolsOf(tools).map(tool=>({type:'function',function:{name:tool.name,description:tool.description,parameters:tool.input_schema}})); body.tool_choice=anth?{type:'auto'}:'auto'; }
   if (anth) Object.assign(body, cache.anthropic(body));
   // Title turns cache the stable tools/system only; the transient suffix must follow every breakpoint (§53).
@@ -314,7 +324,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
       break;
     }
     if (!res.ok) throw await httpError(res, sel, key);
-    try { P().keyAccepted(sel.e.slot); } catch { /* a stale rejected mark is only cosmetic */ }
+    try { P().keyAccepted(sel.e.slot, sel.profile); } catch { /* a stale rejected mark is only cosmetic */ }
     const dec = new TextDecoder(), feed = sse();
     try {
       for await (const chunk of res.body) {
@@ -1430,7 +1440,7 @@ const list = q => legacy().list(q);     // deprecated (pass 4.5)
 
 /** Tests only (e2eWait): scaled-down waits. Returns the previous values. */
 function _setWaits(w = {}) { const was = { FIRST_MS, IDLE_MS, ATTEMPT_MS, WAIT_NOTE_MS }; ({ FIRST_MS = FIRST_MS, IDLE_MS = IDLE_MS, ATTEMPT_MS = ATTEMPT_MS, WAIT_NOTE_MS = WAIT_NOTE_MS } = w); return was; }
-module.exports = { omitRecall, TOOL_ERROR_MAX, latestDashboardPicture,toolContent,textWire,wireTokens, of, create, RETENTIONS, windowMs, purge, parseRefs, sse, toWire, register, _setDeps, _setWaits,
+module.exports = { requestMedia, omitRecall, TOOL_ERROR_MAX, latestDashboardPicture,toolContent,textWire,wireTokens, of, create, RETENTIONS, windowMs, purge, parseRefs, sse, toWire, register, _setDeps, _setWaits,
   load, list }; // the last two: deprecated (pass 4.5)
 
 // ---------------------------------------------------------------------------------------------

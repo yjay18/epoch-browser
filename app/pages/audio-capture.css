@@ -1,0 +1,6 @@
+@import url('motion.css');
+.dot-audio-meter { position:fixed; bottom:20px; left:50%; z-index:10000; display:inline-flex; gap:5px; padding:12px; border-radius:18px; background:var(--bg, #171717); color:var(--accent, #ff6a2b); box-shadow:0 0 0 1px var(--line, #777); animation:dot-audio-pulse calc(900ms * var(--motion-k,1)) var(--ease-std) infinite alternate; }
+.dot-audio-meter i { display:block; width:5px; height:5px; border-radius:50%; background:currentColor; opacity:.3; transition:opacity var(--t-quick) var(--ease-std); }
+.dot-audio-meter i.lit { opacity:1; }
+@keyframes dot-audio-pulse { to { opacity:.65; } }
+@media(prefers-reduced-motion:reduce) { .dot-audio-meter { animation:none; } }

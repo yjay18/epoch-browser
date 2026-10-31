@@ -226,3 +226,18 @@ contextBridge.exposeInMainWorld('dot', {
     return () => ipcRenderer.removeListener(event, handler);
   }
 });
+
+// Wave 5 media bridge: fixed channels only; main validates the exact sender and every payload.
+if (typeof location !== 'undefined' && location.protocol === 'file:' && /\/(?:shell\/[^/]+|pages\/(?:settings|chat|dashboard))\.html$/.test(location.pathname)) {
+  contextBridge.exposeInMainWorld('dotMedia', {
+    capabilities: () => ipcRenderer.invoke('media:capabilities', {}),
+    transcribe: value => ipcRenderer.invoke('media:transcribe', value),
+    speak: value => ipcRenderer.invoke('media:speak', value),
+    see: value => ipcRenderer.invoke('media:see', value),
+    generateImage: value => ipcRenderer.invoke('media:generate-image', value),
+    editImage: value => ipcRenderer.invoke('media:edit-image', value),
+    armMic: confirmationToken => ipcRenderer.invoke('media:arm-mic', { confirmationToken }),
+    confirm: operation => ipcRenderer.invoke('media:confirm', { operation }),
+    stop: () => ipcRenderer.invoke('media:stop', {})
+  });
+}

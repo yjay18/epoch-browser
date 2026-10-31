@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- dot://settings. OWNER: PAGES builder (pass 4.5). Contract: ../ARCHITECTURE.md 14.7, 16.8, 17.10 and 25.9. Keep this CSP: no inline script or style. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; media-src blob:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Settings</title>
 <link rel="stylesheet" href="motion.css"><link rel="stylesheet" href="fonts.css">
@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="phase-f.css">
 <link rel="stylesheet" href="routines.css">
 <link rel="stylesheet" href="wave2.css">
+<link rel="stylesheet" href="media-settings.css"><link rel="stylesheet" href="audio-capture.css">
 </head>
 <body>
 <!-- panel-presets.js symbol() falls back to the shell's #g-panel; the dot form, since Settings draws it at 22 px -->
@@ -624,6 +625,19 @@
       <div class="actions"><button id="updateCheck" class="btn" type="button">Check for updates</button><button id="updateInstall" class="btn" type="button" hidden>Install and restart</button></div><p id="updateStatus" class="status" role="status"></p>
     </div>
   </div></section>
+  <section id="s-media" aria-labelledby="h-media">
+    <h2 id="h-media"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-media-body"><span class="n">34</span><span class="media-section-icon" aria-hidden="true"></span>Voice and images<span class="section-status sub"></span></button></h2>
+    <div id="s-media-body" class="section-body"><div class="body">
+      <div class="switch-row"><span id="mediaProvider" class="sub">Add an OpenAI key in Settings › AI</span><button id="mediaAddKey" class="btn quiet" type="button">Open AI settings</button></div>
+      <label class="switch-row"><span>Natural voice</span><input id="mediaNaturalVoice" class="switch" role="switch" type="checkbox"></label>
+      <div class="media-controls"><label for="mediaVoice">Voice<select id="mediaVoice" class="field"></select></label><label for="mediaSpeed">Speed <output id="mediaSpeedValue" for="mediaSpeed">1×</output><input id="mediaSpeed" type="range" min="0.75" max="2" step="0.05" value="1"></label></div>
+      <div class="actions"><button id="mediaSample" class="btn" type="button">Play sample</button><span id="mediaSampleCost" class="sub"></span></div>
+      <h3>Models</h3><div class="media-controls"><label for="sttModel">Speech to text<select id="sttModel" class="field"></select></label><label for="ttsModel">Natural voice<select id="ttsModel" class="field"></select></label><label for="imageModel">Images<select id="imageModel" class="field"></select></label></div>
+      <p class="sub">gpt-image-1 is retired. Choose gpt-image-1.5 for new images.</p>
+      <p id="mediaStatus" class="status" role="status"></p>
+      <div id="media-voice"></div><div id="media-listen"></div><div id="media-image"></div>
+    </div></div>
+  </section>
 </main>
 <script src="motion.js"></script><script src="../command-list.js"></script><script src="../shortcuts.js"></script>
 <script src="ui-copy.js"></script>
@@ -636,5 +650,7 @@
 <script src="extensions-settings.js"></script>
 <script src="phase-f-settings.js"></script>
 <script src="routines-settings.js"></script><script src="wave2-settings.js"></script><script src="wave3-guard-settings.js"></script><script src="wave3-settings.js"></script><script src="local-settings.js"></script>
+<script src="../media-config.js"></script><script src="audio-capture.js"></script><script src="media-settings.js"></script>
+<script src="media-voice-settings.js"></script><script src="media-listen-settings.js"></script><script src="media-image-settings.js"></script>
 </body>
 </html>
