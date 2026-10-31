@@ -158,7 +158,7 @@ function dashboardTurn(state){
 }
 // A model that writes a widget's own fields beside type ({type:'clock',zones:[…]}) got a silent default widget (a local
 // clock): an unknown spec field is refused with the shape to use, so it fixes the call.
-const SPEC_KEYS=new Set(['type','template','inputs','title','data','grid','style','recipe','schedule','source','computed','watch','id','space','runtime']); // the last three: a widget copied from list (they are replaced)
+const SPEC_KEYS=new Set(['type','template','inputs','title','data','grid','style','recipe','schedule','source','computed','watch','id','space','runtime','follows']); // the last three: a widget copied from list (they are replaced)
 function specKeys(spec){if(spec?.inputs!==undefined&&!spec.template)S.bad('inputs require a saved template · put built-in widget fields under data');const extra=spec&&typeof spec==='object'&&!Array.isArray(spec)?Object.keys(spec).filter(k=>!SPEC_KEYS.has(k)):[];if(extra.length)S.bad(`unknown widget spec field ${extra.join(', ')} · put the widget's own fields under data, e.g. {type:"clock",data:{zones:["Asia/Tokyo"]},source:{kind:"live",data:"clock"}}`);}
 const hasText=v=>typeof v==='string'?!!v:v&&typeof v==='object'?Object.values(v).some(hasText):false;
 const unresolvedZones=spec=>spec?.type==='clock'?require('./widget-kit').clockZones(spec.data||{}).unresolvedZones||[]:[];
@@ -190,7 +190,7 @@ async function core(P, api, input, state) {
     return api === 'settings.get' ? s.get(input.key) : s.set(input.key, input.value);
   }
   if (api === 'dashboards.inspect') {dashboardTurn(state);if(require('./dashboards').of(P).get(input.id)?.id!==state.dashboardId)S.bad('inspect the attached dashboard only');return require('./dashboards').inspect(P,input.id,{model:state.model});}
-  if (api === 'dashboards.list') return {...require('./dashboards').of(P).list(),types:require('./widget-types').of(P).list()};
+  if (api === 'dashboards.list') return {...require('./dashboard-context').list(require('./dashboards').of(P).list()),types:require('./widget-types').of(P).list()};
   if (api === 'widget-types.create') {dashboardTurn(state);return require('./widget-types').of(P).add(input.type,state);}
   if (api === 'dashboards.edit') {
     const D=require('./dashboards'),s=D.of(P),id=state.dashboardId;

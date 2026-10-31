@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI, six Wave 2 navigation, eight Wave 2 keys, seven Wave 2 apps, four Wave 3 guard, six Wave 3 AI and four Wave 3 import scenes (201 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI, six Wave 2 navigation, eight Wave 2 keys, seven Wave 2 apps, four Wave 3 guard, six Wave 3 AI and four Wave 3 import and nine Wave 4 Layout scenes (210 PNGs), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -12,7 +12,7 @@ const { nativeImage } = require('electron');
 
 const SIZES = [[1280, 800], [1440, 900]];
 const W3_ANSWERS = { rewrite: 'Hello world. Thanks for the quick note, see you on Friday.', space: 'The Fresnel lens guided ships past the reef at night [1], and keepers read the tide from a brass gauge [1].', video: '[0:01] A welcome at the harbour\n[0:20] The tide turns at the lighthouse\n[0:41] A short goodbye' };
-const EXPECTED_PNGS = 201;
+const EXPECTED_PNGS = 210;
 const SETTLE_MS = 600; // a few frames after the DOM says ready; 300 ms caught stale frames on a loaded machine
 const TITLE = 'Account settings';
 const FIXTURE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${TITLE}</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ff6a2b'/%3E%3Cpath d='M9 9h9a7 7 0 0 1 0 14H9z' fill='white'/%3E%3C/svg%3E">
@@ -1507,6 +1507,44 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   }
 
   // Four synthetic scenes; this pass contributes exactly +4 to the 187-PNG base.
+  /** Wave 4 Layout: the real editor, gallery, shared footers, space homes and ephemeral links. */
+  async function passWave4Layout(p) {
+    const D=require('./dashboards'),defaults=require('./dashboard-defaults'),host=require('./plugin-host'),store=D.of(profile),baseline=store.state,looks=require('./plugins').of(profile),theme=looks.data.theme;
+    const H=require('./history'),BM=require('./bookmarks'),oldHistory=H.of,oldBookmarks=BM.of,choices=defaults.of(profile).list(),wr=require('./profiles').windowOf(profile),selected=wr.dashboardId,previous=tabs.activeId();let tab,settingsTab,wc,settingsWC;
+    try {
+      setDock(false);
+      H.of=P=>P===profile?{...oldHistory(P),search:()=>[{title:'github.com',url:'https://github.com/dot',last:Date.now()-120000},{title:'Design notes',url:'https://example.test/design',last:Date.now()-300000}]}:oldHistory(P);
+      BM.of=P=>P===profile?{...oldBookmarks(P),list:()=>[{title:'Dot repository',url:'https://github.com/dot'},{title:'Reading list',url:'https://example.test/reading'}]}:oldBookmarks(P);
+      const d=store.create('A clear afternoon'),now=Date.now();
+      const leader=store.add(d.id,{type:'list',title:'Recent history',source:{kind:'dot',data:'history'},grid:{x:0,y:0,w:4,h:2}});
+      const follower=store.add(d.id,{type:'links',title:'Saved for later',source:{kind:'dot',data:'bookmarks'},grid:{x:4,y:0,w:4,h:2}});
+      store.add(d.id,{type:'clock',title:'Local time',source:{kind:'live',data:'clock'},data:{zones:['Europe/Lisbon']},grid:{x:8,y:0,w:4,h:2}});
+      for(const [i,title,runtime]of [[0,'Weekly reading',{hasValue:true,checkedAt:now-7200000}],[1,'Project updates',{hasValue:true,checkedAt:now-180000,error:'Source unavailable'}]])store.add(d.id,{type:'stat',title,data:{value:i?'12':'8',label:i?'Open items':'Articles saved'},recipe:{urls:[url],instructions:'Read fixture count',shape:'{value:string,label:string}'},schedule:0,runtime,grid:{x:i*4,y:2,w:4,h:2}});
+      store.add(d.id,{type:'note',title:'Next up',source:{kind:'owner'},data:{text:'**A little room to think**\n- Finish the layout\n- Take a walk'},grid:{x:8,y:2,w:4,h:2}});
+      tab=D.open(profile,d.id).tabId;wc=tabs.wcOf(tab);await loaded(tab);host.endTransition(profile);const B=js=>wc.executeJavaScript(js);
+      await until('Wave 4 cards',()=>B(`document.querySelectorAll('.widget-card').length===6`));await fit(wc,tabs.viewOf(tab).getBounds());
+      looks.configure({theme:'dot-dark'});await until('Wave 4 dark theme',()=>B(`document.documentElement.dataset.dotTheme==='dot-dark'`));
+      await B(`document.getElementById('layoutEdit').click();true`);await sleep(SETTLE_MS);await shoot(p+'w4-layout-01-edit');
+      await B(`(()=>{const corner=document.querySelector('[data-id="${leader.id}"] .layout-resize'),r=corner.getBoundingClientRect(),col=(document.querySelector('.widget-grid').getBoundingClientRect().width+12)/12;corner.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,pointerId:4,clientX:r.x,clientY:r.y}));document.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:4,clientX:r.x+col*2,clientY:r.y+108}));})();true`);
+      await sleep(SETTLE_MS);await shoot(p+'w4-layout-02-resize');await B(`document.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:4}));document.getElementById('layoutCancel').click();document.getElementById('layoutEdit').click();document.getElementById('layoutAdd').click();true`);
+      await until('Wave 4 gallery',()=>B(`document.getElementById('layoutGallery').open`));await sleep(SETTLE_MS);await shoot(p+'w4-layout-03-gallery');
+      await B(`document.getElementById('layoutGallery').close();document.getElementById('layoutCancel').click();true`);
+      for(const [name,key]of [['dark','dot-dark'],['light','dot-light']]){looks.configure({theme:key});await until('Wave 4 '+name,()=>B(`document.documentElement.dataset.dotTheme===${JSON.stringify(key)}`));await sleep(SETTLE_MS);await shoot(p+'w4-layout-'+(name==='dark'?'04':'05')+'-freshness-'+name);}
+      looks.configure({theme:'dot-dark'});await until('Wave 4 dark again',()=>B(`document.documentElement.dataset.dotTheme==='dot-dark'`));
+      await B(`document.getElementById('spaceMenu').click();document.getElementById('useSpace').click();true`);await until('Wave 4 space picker',()=>B(`document.getElementById('spaceDefault').open`));await sleep(SETTLE_MS);await shoot(p+'w4-layout-06-space-default');await B(`document.getElementById('spaceDefault').close();document.getElementById('layoutEdit').click();document.querySelector('[data-id="${follower.id}"] .layout-more').click();document.querySelector('#widgetMenu button').click();true`);
+      await until('Wave 4 follow picker',()=>B(`document.getElementById('layoutFollow').open`));await sleep(SETTLE_MS);await shoot(p+'w4-layout-07-follow-menu');await B(`document.getElementById('layoutFollow').close();document.getElementById('layoutCancel').click();true`);
+      store.edit(d.id,{widgetId:follower.id,follows:leader.id},store.state.revision);await B(`load()`);await B(`document.querySelector('[data-id="${leader.id}"] .widget-select').click();true`);await until('Wave 4 filtered follower',()=>B(`document.querySelector('[data-id="${follower.id}"] .widget-filter')?.textContent.includes('github.com')`));await sleep(SETTLE_MS);await shoot(p+'w4-layout-08-filtered');
+      defaults.of(profile).set(tabs.currentSpace(),d.id);settingsTab=tabs.openSettings();await loaded(settingsTab);settingsWC=tabs.wcOf(settingsTab);await fit(settingsWC,tabs.viewOf(settingsTab).getBounds());await settingsWC.executeJavaScript(`openSettingsSection('widgets');document.getElementById('widgetDefaults').scrollIntoView({block:'start'});true`);await until('Wave 4 Settings home choices',()=>settingsWC.executeJavaScript(`document.querySelectorAll('#widgetDefaults select[aria-label^="Default dashboard for "]').length>0`));await sleep(SETTLE_MS);await shoot(p+'w4-layout-09-settings-defaults');
+    } finally {
+      H.of=oldHistory;BM.of=oldBookmarks;
+      if(settingsWC&&!settingsWC.isDestroyed()&&settingsWC.debugger.isAttached())await unfit(settingsWC);if(wc&&!wc.isDestroyed()&&wc.debugger.isAttached())await unfit(wc);
+      if(settingsTab&&tabs.has(settingsTab))tabs.close(settingsTab);if(tab&&tabs.has(tab))tabs.close(tab);
+      for(const space of Object.keys(defaults.of(profile).list()))defaults.of(profile).set(space,null);
+      require('./store').writePrivate(require('node:path').join(profile.dir,'dashboards.json'),JSON.stringify({...baseline,layoutVersion:1}));D.of.drop(profile.id);for(const [space,id]of Object.entries(choices))defaults.of(profile).set(space,id);
+      looks.configure({theme});wr.dashboardId=selected;const restored=D.of(profile).get(selected);if(restored)wr.dashboardName=restored.slug;if(tabs.has(previous))tabs.activate(previous);host.endTransition(profile);D.syncBackground(profile);
+    }
+  }
+
   async function passWave3Import(p) {
     const fx = require('./importers/fixture').fixture(), importer = require('./importers'); let ip;
     const J = code => S(`(()=>{const q=s=>dotWave3Import.query(s);${code}})()`);
@@ -1998,7 +2036,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
         if (!tabs.has(web)) web = tabs.create({ url }); // passTabs closed the fixture page; the phase scenes after it share a new one
-        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); await passWave3Guard(p); await passWave3Ai(p); await passWave3Import(p); }
+        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); await passWave3Guard(p); await passWave3Ai(p); await passWave3Import(p); await passWave4Layout(p); }
       tabs.close(web);
     }
     if (files.length !== EXPECTED_PNGS) throw new Error(`Expected ${EXPECTED_PNGS} PNGs, captured ${files.length}`);

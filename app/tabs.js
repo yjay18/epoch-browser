@@ -478,12 +478,13 @@ function createManager(o) {
    * An internal page gets its own preload and the default session (an incognito window's: its in-memory one); every other tab gets its space's session and no preload.
    * Activates it unless activate:false. @returns {number} id
    */
-  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null, lastUsedAt = null } = {}) {
+  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null, lastUsedAt = null, homeDefault = true, dashboardId = null } = {}) {
     const { WebContentsView } = require('electron');
     if (!sp.has(space)) space = current;
+    if(homeDefault&&isHomeUrl(url)&&opts.profile){dashboardId=require('./dashboard-defaults').chosen(opts.profile,space);if(dashboardId)url=INTERNAL.dashboard.url;}
     const internal = internalOf(url); // 'settings'|'chat'|'import'|'ghosts'|null
     const open = internal && inSpace(space).find(x => x.internal === internal); // one of each internal page per space (⌘⇧T, tabs:new)
-    if (open) { if (act || active == null) activate(open.id); return open.id; }
+    if (open) { if(dashboardId)open.dashboardId=dashboardId;if (act || active == null) activate(open.id); return open.id; }
     const prefs = { ...opts.viewPrefs, ...(internal ? {} : tabPrefs()), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS };
     if (internal) prefs.preload = INTERNAL[internal].preload;
     else if (sp.sessionFor) prefs.session = sp.sessionFor(space);
@@ -493,7 +494,7 @@ function createManager(o) {
     const homePlugin = !internal && !adopt && !guest && isHomeUrl(url) && opts.profile && require('./plugins').isInitialized() ? require('./plugin-host').background(opts.profile, opts.viewPrefs) : null;
     if (!internal && !adopt && !guest && isHomeUrl(url) && opts.profile && require('./plugins').isInitialized() && !homePlugin) url = pathToFileURL(path.join(P.PAGES_DIR, 'start.html')).href;
     const view = homePlugin ? homePlugin.view : adopt && !internal ? adopt : new WebContentsView(guest && !internal ? { webContents: guest } : { webPreferences: prefs });
-    const t = { id: nextId++, view, plugin: homePlugin, backgroundId: homePlugin?.id || null, pending: url, favicon: undefined, closed: null, space, internal, blocked: 0, lazy: false, lastUsedAt: Number.isSafeInteger(lastUsedAt) && lastUsedAt >= 0 && lastUsedAt <= Date.now() ? lastUsedAt : Date.now(), gestureAt: 0, gate: null,
+    const t = { id: nextId++, view, plugin: homePlugin, backgroundId: homePlugin?.id || null, pending: url, favicon: undefined, closed: null, space, internal, dashboardId, blocked: 0, lazy: false, lastUsedAt: Number.isSafeInteger(lastUsedAt) && lastUsedAt >= 0 && lastUsedAt <= Date.now() ? lastUsedAt : Date.now(), gestureAt: 0, gate: null,
       opener: Number.isInteger(opener) ? opener : null, mediaPlaying: !!(adopt || guest) }; // the tab whose page opened this one (takeover ties pop-ups to a task)
     tabs.set(t.id, t);
     const profiles = require('./profiles');
@@ -610,6 +611,7 @@ function createManager(o) {
   function activate(id) {
     const t = tabs.get(id);
     if (!t) return false;
+    if(t.dashboardId)opts.onDashboardDefault?.(t.dashboardId);
     if (fsId != null && id !== fsId) endFs(); // a tab switch while a page is in full screen leaves it first, as in Chrome
     const previous = current, wasVisible = visibleIds();
     active = id;
@@ -833,6 +835,7 @@ function createManager(o) {
     const t = tabs.get(id);
     if (!t) return false;
     if (gated && t.gate && !t.gate(url)) return false;
+    const homeDashboard=isHomeUrl(url)&&opts.profile&&require('./dashboard-defaults').chosen(opts.profile,t.space);if(homeDashboard){openInternal('dashboard',homeDashboard);return true;}
     const ik = internalOf(url);
     if (ik) { if (t.internal !== ik) openInternal(ik); return true; } // internal pages never load in a web view
     if (t.internal) { // web content never loads in an internal view: a new tab takes its place, and its side of a split
@@ -883,12 +886,12 @@ function createManager(o) {
   function stop(id) { return withTab(id, wc => wc.stop()); }
 
   /** Activate the named internal tab (settings in any space of this window), else create one. @returns {number} id */
-  function openInternal(name) {
+  function openInternal(name, dashboardId) {
     if (!Object.hasOwn(INTERNAL, name)) throw new Error('unknown internal page');
     const t = inSpace(current).find(x => x.internal === name)
       || (name === 'settings' && [...tabs.values()].find(x => x.internal === name && alive(x)));
-    if (t) { activate(t.id); return t.id; }
-    return create({ url: INTERNAL[name].url });
+    if (t) { if(dashboardId)t.dashboardId=dashboardId;activate(t.id); return t.id; }
+    return create({ url: INTERNAL[name].url, dashboardId });
   }
 
   /** "@2" = 2nd tab of the current space's strip; "@word" = first tab there whose title or host contains word. @returns {number|null} */
@@ -988,12 +991,13 @@ function createManager(o) {
   // ---- home bridge ----
 
   /** In the current space: active tab if it is home, else first home tab, else (create:true) a new home tab. @returns {number|null} */
-  function homeTab({ create: make = false } = {}) {
+  function homeTab({ create: make = false, startPage = false } = {}) {
+    const chosen=!startPage&&opts.profile&&require('./dashboard-defaults').chosen(opts.profile,current);if(chosen){const existing=inSpace(current).find(t=>t.internal==='dashboard');if(existing){existing.dashboardId=chosen;opts.onDashboardDefault?.(chosen);return existing.id;}return make?create({url:INTERNAL.dashboard.url,dashboardId:chosen}):null;}
     const isHome = t => isHomeUrl(t.view.webContents.getURL() || t.pending);
     const a = tabs.get(active);
     if (a && isHome(a)) return a.id;
     for (const t of inSpace(current)) if (isHome(t)) return t.id;
-    return make ? create() : null;
+    return make ? create({homeDefault:!startPage}) : null;
   }
 
   /** Resolves true once loaded, false on timeout; rejects if the tab is closed. Starts a restored tab that never loaded. */
@@ -1363,6 +1367,7 @@ function createManager(o) {
     dockView, lastWebTab, openInternal, openSettings: () => openInternal('settings'), openChat: () => openInternal('chat'),
     openImport: () => openInternal('import'), openGhosts: () => openInternal('ghosts'), resolveRef, spaceOf, wcOf, refresh,
     settingsContents: () => internalContents('settings'), internalContents, isSettingsSender: e => isInternalSender(e, 'settings'),
+    dashboardIdOf: wc => tabs.get(idOf(wc))?.dashboardId || null,
     isInternalSender, homeTab, homeState, homeRun, pageFor, viewOf, detach, openerOf: id => (tabs.get(id) || {}).opener ?? null,
     refreshBackgrounds, idOf, noteBlocked, downloadStarted, owns, has: id => tabs.has(id), dispose,
     setMeta, split, unsplit, swapSplit, setSplitRatio, splitOf, splitDrag, isSplitter, recentTab, // pass D1 (25.2, 25.5)

@@ -2,11 +2,11 @@
 const sentence=window.DotCopy?.sentence||(text=>text);
 const api=window.dotDashboard,K=window.DotWidgets,$=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
-let state,board,loading=false,reload=false;
+let state,board,loading=false,reload=false,layoutEditor;
 const message=t=>$('status').textContent=sentence(t||'');
 const call=async p=>{try{const r=await p;if(!r.ok)message(r.message||r.error);return r;}catch(e){message(e.message);return {ok:false};}};
 function button(text,fn,label){const b=el('button','btn',text);b.type='button';b.onclick=fn;if(label)b.setAttribute('aria-label',label);return b;}
-function place(card,w){Object.assign(card.style,{gridColumn:(w.grid.x+1)+' / span '+w.grid.w,gridRow:String(w.grid.y+1)});}
+function place(card,w){if(window.DotLayout)return window.DotLayout.place(card,w,parseFloat(window.getComputedStyle?.($('widgetGrid')).rowGap)||12);Object.assign(card.style,{gridColumn:(w.grid.x+1)+' / span '+w.grid.w,gridRow:String(w.grid.y+1)});}
 const draftOf=d=>state?.drafts?.find(x=>x.id===d?.id);
 // Looks arrive validated by widget-kit (words, hex colours, a bounded radius); each becomes a card-scoped token, never raw CSS.
 function look(card,st){
@@ -15,7 +15,7 @@ function look(card,st){
  if(st.color)card.style.setProperty('--muted','color-mix(in srgb,'+st.color+' 62%,transparent)');
  if(st.radius!==undefined)card.style.setProperty('--radius',st.radius+'px');
 }
-async function action(w,a,v){if(a==='chat')return call(api.chat(board.id));if(a==='open')return call(api.link(v));if(a==='refresh')await call(api.refresh(w.id));else if(a==='refind')await call(api.refind(w.id));else if(a==='pick')await call(api.pick(w.id));else await call(api.interact(w.id,a,v));await load();if(a==='add')document.querySelector('[data-id="'+w.id+'"] .widget-add')?.focus();}
+async function action(w,a,v){if(a==='select')return layoutEditor?.select(w,v);if(a==='retry'){await call(api.retry(w.id));return load();}if(a==='chat')return call(api.chat(board.id));if(a==='open')return call(api.link(v));if(a==='refresh')await call(api.refresh(w.id));else if(a==='refind')await call(api.refind(w.id));else if(a==='pick')await call(api.pick(w.id));else await call(api.interact(w.id,a,v));await load();if(a==='add')document.querySelector('[data-id="'+w.id+'"] .widget-add')?.focus();}
 function schedule(w,card){if(!w.recipe&&!w.computed&&!w.watch)return;const details=el('details','widget-editor'),sum=el('summary','',w.watch?'Schedule & alerts':'Schedule'),row=el('div','widget-controls'),select=el('select');select.setAttribute('aria-label',w.title+' schedule');const mins=w.watch?[5,15,30,60,120,360,720,1440]:[0,15,30,60,120,360,720,1440];const actual=w.watch?w.watch.interval:w.schedule;if(!mins.includes(actual))mins.push(actual);for(const n of mins){const o=el('option','',n===0?'Manual only':n<60?n+' minutes':n/60+' hours');o.value=n;select.append(o);}select.value=actual;select.onchange=async()=>{await call(api.configure(w.id,w.watch?{interval:Number(select.value)}:{schedule:Number(select.value)}));await load();};row.append(select);details.append(sum,row);
  if(w.recipe||w.computed){const cost=el('p','widget-meta','Estimating monthly cost…');row.append(cost);api.estimate(w.id).then(r=>{if(r.ok)cost.textContent='≈ '+window.spendWords.money(r.monthly)+' / month';});if(w.runtime?.status==='paused')row.append(button('Resume',async()=>{await call(api.configure(w.id,{resume:true}));await load();}));}
  if(w.watch){if(w.runtime?.status==='paused')details.append(button('Resume',async()=>{await call(api.configure(w.id,{resume:true}));await load();}));const auto=el('input');auto.type='checkbox';auto.checked=w.watch.autoRefind;auto.onchange=()=>call(api.configure(w.id,{autoRefind:auto.checked}));const label=el('label','widget-check');label.append(auto,'Auto re-find with AI');details.append(label);const cost=el('p','widget-meta');api.estimate(w.id).then(r=>{if(r.ok)cost.textContent='Re-find estimate '+window.spendWords.money(r.refind)+' per attempt';});details.append(cost);
@@ -25,7 +25,7 @@ function schedule(w,card){if(!w.recipe&&!w.computed&&!w.watch)return;const detai
 }
 function widgetMenu(w,x,y){
  const menu=$('widgetMenu');menu.replaceChildren();menu.hidden=false;menu.style.left=Math.max(8,Math.min(x,window.innerWidth-170))+'px';menu.style.top=Math.max(8,Math.min(y,window.innerHeight-150))+'px';
- for(const name of ['Edit','Move','Remove']){const b=button(name,async()=>{menu.hidden=true;if(name==='Remove'){const r=await call(api.edit(w.id,{remove:true},state.revision));if(r.ok)applyState(r);}else editWidget(w,name==='Move');});b.setAttribute('role','menuitem');menu.append(b);}menu.firstElementChild?.focus();menu.onkeydown=e=>{const items=[...menu.children],index=items.indexOf(document.activeElement);if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();items[e.key==='Home'?0:e.key==='End'?items.length-1:(index+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].focus();}else if(e.key==='Escape'){e.preventDefault();menu.hidden=true;[...document.querySelectorAll('.widget-card')].find(n=>n.dataset.id===w.id)?.focus();}};
+ for(const name of (layoutEditor?.editing()?['Follow…']:['Edit','Move','Remove'])){const b=button(name,async()=>{menu.hidden=true;if(name==='Follow…')return layoutEditor.follow(w);if(name==='Remove'){const r=await call(api.edit(w.id,{remove:true},state.revision));if(r.ok)applyState(r);}else editWidget(w,name==='Move');});b.setAttribute('role','menuitem');menu.append(b);}menu.firstElementChild?.focus();menu.onkeydown=e=>{const items=[...menu.children],index=items.indexOf(document.activeElement);if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();items[e.key==='Home'?0:e.key==='End'?items.length-1:(index+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].focus();}else if(e.key==='Escape'){e.preventDefault();menu.hidden=true;[...document.querySelectorAll('.widget-card')].find(n=>n.dataset.id===w.id)?.focus();}};
 }
 document.addEventListener('pointerdown',e=>{if(!$('widgetMenu').contains(e.target))$('widgetMenu').hidden=true;});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('widgetMenu').hidden=true;});
@@ -62,20 +62,21 @@ function editWidget(w,moving=false){
  };dialog.showModal();
 }
 
-function render(){const d=board;if(!d)return;$('dashName').textContent=d.name;$('dashSlug').textContent=d.name;$('empty').hidden=!!d.widgets.length;
+function render(){layoutEditor?.controls();const d=board;if(!d)return;$('dashName').textContent=d.name;$('dashSlug').textContent=d.name;$('empty').hidden=!!d.widgets.length;
  const draft=draftOf(d),held=new Set(draft?.urls||[]);$('draftBar').hidden=!draft?.ready;
  if(draft?.ready){let hosts=[];try{hosts=[...new Set(draft.urls.map(u=>new URL(u).host))];}catch{}$('draftText').textContent='Chat changed this dashboard · Green outlines mark changed widgets. Accept to keep them or Discard.'+(hosts.length?' · Reads '+hosts.join(', ')+' after Accept':'');}
  $('widgetGrid').replaceChildren(...d.widgets.map(w=>{const card=el('article','widget-card');card.dataset.id=w.id;card.dataset.type=w.type;card.tabIndex=0;card.oncontextmenu=e=>{e.preventDefault();widgetMenu(w,e.clientX,e.clientY);};card.onkeydown=e=>{if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10'){e.preventDefault();const r=card.getBoundingClientRect();widgetMenu(w,r.left,r.top);}};if(draft?.ready&&draft.changed?.includes(w.id))card.dataset.changed='true';place(card,w);look(card,{...d.style,...w.style});
   // A draft's image from a URL the owner did not name loads only after Accept.
-  if(w.type==='image'&&held.has(w.data.url))w={...w,data:{url:'',alt:'Image loads after Accept'}};const head=el('header','widget-heading');const title=w.title===w.type?K.LABELS[w.type]:w.title;head.append(el('h2','',title));if(title!==K.LABELS[w.type])head.append(el('span','widget-kind',w.computed?'Computed · '+K.LABELS[w.type]:w.recipe?(w.type==='ai'?'AI summary':'AI · '+K.LABELS[w.type]):K.LABELS[w.type]));card.append(head);try{card.append(K.render(w,document,(a,v)=>action(w,a,v)));if(api&&K.source(w))schedule(w,card);}catch{const body=el('div','widget-body'),content=el('p','widget-content','Widget unavailable');body.setAttribute('data-state','error');body.append(content);card.append(body);}return card;}));}
+  if(w.type==='image'&&held.has(w.data.url))w={...w,data:{url:'',alt:'Image loads after Accept'}};const head=el('header','widget-heading');const title=w.title===w.type?K.LABELS[w.type]:w.title;head.append(el('h2','',title));if(title!==K.LABELS[w.type])head.append(el('span','widget-kind',w.computed?'Computed · '+K.LABELS[w.type]:w.recipe?(w.type==='ai'?'AI summary':'AI · '+K.LABELS[w.type]):K.LABELS[w.type]));card.append(head);try{const body=K.render(w,document,(a,v)=>action(w,a,v));if(w.meta&&!body.querySelector('.widget-refresh'))K.freshness(body,w.meta,document,(a,v)=>action(w,a,v));card.append(body);if(api&&K.source(w))schedule(w,card);}catch{const body=el('div','widget-body'),content=el('p','widget-content','Widget unavailable');body.setAttribute('data-state','error');body.append(content);card.append(body);}layoutEditor?.decorate(card,w);layoutEditor?.filteredBadge(card,w);return card;}));}
 function applyState(r, id=r.id||board?.id){
+ if(r.revision<(state?.revision??-1))return;
  const active=document.activeElement,add=active?.matches?.('.widget-add')?{id:active.closest('.widget-card').dataset.id,text:active.value,start:active.selectionStart,end:active.selectionEnd}:null;
  state={...r,backgroundId:r.backgroundId??state?.backgroundId};board=r.dashboards.find(d=>d.id===id)||r.dashboards[0];
  document.body.classList.toggle('has-background',!!state.backgroundId);
  render();
  if(add){const input=document.querySelector('[data-id="'+add.id+'"] .widget-add');if(input){input.value=add.text;input.focus();input.setSelectionRange(add.start,add.end);}}
 }
-async function load(){if(loading){reload=true;return;}loading=true;try{const r=await call(api.current());if(document.activeElement?.matches?.('.widget-input:not(.widget-add),.widget-note'))return;if($('widgetDialog').open||!$('widgetMenu').hidden)return;if(!r.ok||r.revision<(state?.revision??-1))return;applyState(r);}finally{loading=false;if(reload){reload=false;load();}}}
+async function load(){if(loading){reload=true;return;}loading=true;try{const r=await call(api.current(layoutEditor?.filters()));if(r.ok&&layoutEditor?.update(r))return;if(document.activeElement?.matches?.('.widget-input:not(.widget-add),.widget-note'))return;if($('widgetDialog').open||!$('widgetMenu').hidden)return;if(!r.ok||r.revision<(state?.revision??-1))return;applyState(r);}finally{loading=false;if(reload){reload=false;load();}}}
 // Reports read the mounted cards, including placeholders and render errors, never saved widget data.
 function report(){
  const clean=s=>String(s||'').replace(/\s+/g,' ').trim(),ws=board?.widgets||[],gaps=[];
@@ -96,6 +97,7 @@ window.inspectDashboard=async(snapshot,id)=>{
  return report();
 };
 if(api){
+ if(window.DotLayoutEditor)layoutEditor=window.DotLayoutEditor({api,getState:()=>state,getBoard:()=>board,setBoard:d=>board=d,applyState,render,message,button,el,openMenu:widgetMenu});
  $('emptyChat').onclick=()=>board&&call(api.chat(board.id));
  $('changeChat').onclick=()=>board&&call(api.chat(board.id));
  for(const verb of ['accept','discard'])$(verb).onclick=async()=>{const r=await call(api[verb](board.id));if(r.ok){applyState({...r,backgroundId:r.backgroundId??state.backgroundId},board.id);message(verb==='accept'?'Changes kept':'Changes discarded');}};

@@ -6,18 +6,19 @@
   // Placement uses aligned logical rows; rendered content determines each row's height.
   const minHeight = () => 1;
   const overlap = (w, o, dy = 0) => w.grid.x < o.grid.x+o.grid.w && w.grid.x+w.grid.w > o.grid.x && w.grid.y+dy < o.grid.y+o.grid.h && w.grid.y+dy+w.grid.h > o.grid.y;
-  function layout(widgets, firstId, size) {
+  function layout(widgets, firstId, size, {keepRows=false}={}) {
     const placed = [];
     for (const w of [...widgets].sort((a,b) => (firstId ? (a.id===firstId?-1:b.id===firstId?1:0) : 0) || a.grid.y-b.grid.y || a.grid.x-b.grid.x)) {
-      w.grid.h = 1;
+      w.grid.h = grid(w.grid).h;
       while (placed.some(o => overlap(w, o))) {
         if (++w.grid.y > 1000) bad('Dashboard grid is full');
       }
       placed.push(w);
     }
     // Cards rise into empty rows above them, so a move or removal never leaves a blank band.
-    const settled = [];
-    for (const w of placed.sort((a,b) => a.grid.y-b.grid.y || a.grid.x-b.grid.x)) { while (w.grid.y > 0 && !settled.some(o => overlap(w, o, -1))) w.grid.y--; settled.push(w); }
+    if(keepRows)return widgets;
+    const settled = firstId ? placed.filter(w=>w.id===firstId) : [];
+    for (const w of placed.filter(w=>w.id!==firstId).sort((a,b) => a.grid.y-b.grid.y || a.grid.x-b.grid.x)) { while (w.grid.y > 0 && !settled.some(o => overlap(w, o, -1))) w.grid.y--; settled.push(w); }
     return widgets;
   }
   const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -57,8 +58,8 @@
     switch (type) {
       case 'stat': return { value: typeof d.value === 'number' ? number(d.value) : str(d.value, 200), label: str(d.label || '', 200), ...(d.previous !== undefined ? { previous: number(d.previous) } : {}) };
       case 'chart': return { style: ['line','bar','sparkline'].includes(d.style) ? d.style : 'line', values: array(d.values).map(number), labels: array(d.labels || []).map(x => str(x, 100)), xLabel: str(d.xLabel || 'Sample', 100), unit: str(d.unit || 'Value', 80) };
-      case 'table': return { columns: array(d.columns, 12).map(x => str(x, 100)), rows: array(d.rows).map(r => array(r, 12).map(x => typeof x === 'number' ? number(x) : str(x, 1000))) };
-      case 'list': case 'feed': case 'links': return { items: array(d.items).map(x => { if (!plain(x)) bad('invalid list item'); return { title: str(x.title, 500), ...(x.url ? { url: url(x.url) } : {}), meta: str(x.meta || '', 500) }; }) };
+      case 'table': return { columns: array(d.columns, 12).map(x => str(x, 100)), rows: array(d.rows).map(r => array(r, 12).map(x => typeof x === 'number' ? number(x) : str(x, 1000))), ...(d.rowKeys?{rowKeys:array(d.rowKeys).map(x=>str(x,512))}:{}) };
+      case 'list': case 'feed': case 'links': return { items: array(d.items).map(x => { if (!plain(x)) bad('invalid list item'); return { title: str(x.title, 500), ...(x.url ? { url: url(x.url) } : {}), meta: str(x.meta || '', 500), ...(x.key!==undefined?{key:str(x.key,512)}:{}) }; }) };
       case 'note': case 'ai': return { text: str(d.text || '', 12000) };
       case 'checklist': return { items: array(d.items ?? []).map(x => ({ text: str(x.text, 500), done: x.done === true })) };
       case 'timer': case 'countdown': return { seconds: Math.max(0, Math.min(31536000, number(d.seconds ?? 1500))), startedAt: Math.max(0, number(d.startedAt || 0)), running: d.running === true };
@@ -77,7 +78,7 @@
   function interval(v, min = 15, max = 1440) { return Number.isInteger(v) && (v === 0 || v >= min && v <= max) ? v : bad('schedule is outside its allowed range'); }
   function grid(g = {}) {
     const n = (v, lo, hi, fallback) => Number.isInteger(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
-    const w = n(g.w, 2, 12, 4); return { x: n(g.x, 0, 12-w, 0), y: n(g.y, 0, 1000, 0), w, h: 1 };
+    const w = n(g.w, 2, 12, 4); return { x: n(g.x, 0, 12-w, 0), y: n(g.y, 0, 1000, 0), w, h: n(g.h, 1, 12, 1) };
   }
   function defaults(type) {
     const all = { stat:{value:'',label:''},chart:{values:[]},table:{columns:[],rows:[]},list:{items:[]},feed:{items:[]},links:{items:[]},note:{text:''},ai:{text:''},checklist:{items:[]},timer:{seconds:1500},countdown:{seconds:3600},'time-until':{until:'17:30'},clock:{zones:[]},weather:{text:''},image:{url:'',alt:''},watch:{value:''} };
@@ -115,6 +116,7 @@
     if (!plain(w)) bad('invalid widget');
     const out = { id: str(w.id, 80), type: str(w.type, 20), title: str(w.title || w.type, 120), grid: grid(w.grid), data: data(w.type, w.data || defaults(w.type)) };
     if(w.template){out.template=str(w.template,120);if(!plain(w.inputs)||JSON.stringify(w.inputs).length>100000)bad('invalid widget inputs');out.inputs=JSON.parse(JSON.stringify(w.inputs));}
+    if(w.follows!==undefined&&w.follows!==null)out.follows=str(w.follows,80);
     const look = style(w.style); if (Object.keys(look).length) out.style = look;
     if (w.computed) { const c=w.computed;if(!plain(c)||!['stat','chart','table','list'].includes(w.type)||!['javascript','python','command'].includes(c.layer)||!/^[a-z][a-z0-9-]{0,47}$/.test(c.workspace)||typeof c.script!=='string'||!c.script||c.script.length>240||c.script.startsWith('/')||['.jobs','.home','.tmp'].includes(c.script.split('/')[0])||c.script.split('/').some(p=>!p||p==='..'||p==='.'||/[\\:\x00-\x1f]/.test(p))||!/^[a-f0-9]{64}$/.test(c.digest))bad('invalid computed widget');out.computed={workspace:c.workspace,script:c.script,layer:c.layer,digest:c.digest};out.schedule=interval(w.schedule??120);}
     if (w.recipe) { out.recipe = recipe(w.recipe); if (!out.recipe.urls.length) bad('a recipe needs a start URL'); out.schedule = interval(w.schedule ?? 120); out.space = str(w.space || 'home',80); }
@@ -136,6 +138,16 @@
     const samples = costs.filter(v => Number.isFinite(v) && v >= 0).slice(-10);
     const per = samples.length ? samples.reduce((a,b)=>a+b,0)/samples.length : (inTokens * inPrice + outTokens * outPrice)/1e6;
     return per * (30*24*60 / schedule);
+  }
+  function freshness(box, meta, doc, act, now=Date.now()) {
+    const footer=doc.createElement('p');footer.className='widget-meta widget-refresh';
+    const age=Math.max(0,now-meta.updatedAt),relative=age<60000?'just now':age<3600000?Math.floor(age/60000)+'m ago':age<86400000?Math.floor(age/3600000)+'h ago':Math.floor(age/86400000)+'d ago';
+    footer.textContent=meta.label+' · '+(meta.updatedAt?'Updated '+relative:'Not updated yet');
+    if(meta.updatedAt)footer.title=new Date(meta.updatedAt).toLocaleString();
+    if(now>meta.updatedAt+meta.staleAfter){const stale=doc.createElement('span');stale.className='widget-stale';stale.textContent='Stale';footer.append(' · ',stale);}
+    if(meta.error)footer.append(' · '+meta.error);
+    if(meta.retry){const retry=doc.createElement('button');retry.className='widget-retry';retry.textContent='Retry';retry.onclick=()=>act('retry');footer.append(' ',retry);}
+    box.append(footer);return footer;
   }
   function render(w, doc, act = () => {}, now = Date.now()) {
     const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className=cls; if (text != null) n.textContent=String(text); return n; };
@@ -159,17 +171,18 @@
         for(const s of parts){const m=/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(s);if(m){try{p.append(link({title:m[1],url:url(m[2])}));}catch{p.append(doc.createTextNode(s));}}else p.append(/^\*\*/.test(s)?el('strong','',s.slice(2,-2)):/^`/.test(s)?el('code','',s.slice(1,-1)):doc.createTextNode(s));}if(p.tagName.toLowerCase()==='li'){if(!list){list=el('ul');target.append(list);}list.append(p);}else {list=null;target.append(p);}}
     }
     const ask=()=>{const a=el('a','widget-fill','Ask chat to fill this');a.href='#';a.onclick=e=>{e.preventDefault();act('chat');};content.append(a);};
-    if (!source(w)) { box.setAttribute('data-state','no source');content.append(el('p','widget-meta widget-no-source','No data source'));ask();return box; }
+    const finish=()=>{if(w.meta){const footer=freshness(box,w.meta,doc,act,now);if(actions.children.length)box.insertBefore?.(footer,actions);}return box;};
+    if (!source(w)) { box.setAttribute('data-state','no source');content.append(el('p','widget-meta widget-no-source','No data source'));ask();return finish(); }
     if ((w.recipe || w.computed) && !w.runtime?.hasValue && !(w.runtime?.hasValue===undefined && w.runtime?.status==='idle' && w.runtime?.checkedAt)) {
       box.setAttribute('data-state',w.runtime?.error?'error':'empty');content.append(el('p','widget-meta',w.runtime?.error || 'Not refreshed yet'));
-      ask();actions.append(button('Refresh','refresh')); box.append(actions); return box;
+      ask();actions.append(button('Refresh','refresh')); box.append(actions); return finish();
     }
-    if (w.runtime?.status === 'unavailable') { box.setAttribute('data-state','error');content.append(el('p','widget-meta',w.runtime.error || 'Source unavailable')); return box; }
+    if (w.runtime?.status === 'unavailable') { box.setAttribute('data-state','error');content.append(el('p','widget-meta',w.runtime.error || 'Source unavailable')); return finish(); }
     switch(w.type){
       case 'stat': content.append(el('div','widget-number',d.value),el('p','widget-meta',d.label));if(d.previous!==undefined&&typeof d.value==='number') content.append(el('p','widget-delta',(d.value-d.previous>=0?'+':'')+(d.value-d.previous)+' vs last value'));break;
       case 'chart': content.append(plot(d.values,d.style,d.labels,d.unit,d.xLabel));break;
-      case 'table': {const t=el('table'),h=el('tr');d.columns.forEach(x=>h.append(el('th','',x)));const head=el('thead');head.append(h);t.append(head);const body=el('tbody');d.rows.forEach(r=>{const tr=el('tr');r.forEach(x=>tr.append(el('td','',x)));body.append(tr);});t.append(body);content.append(t);break;}
-      case 'list':case 'feed':case 'links': {const list=el('ul','widget-list');d.items.forEach(x=>{const li=el('li');li.append(link(x),el('small','widget-meta',x.meta));list.append(li);});content.append(list);if(!d.items.length)content.append(el('p','widget-meta','No items yet'));break;}
+      case 'table': {const t=el('table'),h=el('tr');d.columns.forEach(x=>h.append(el('th','',x)));const head=el('thead');head.append(h);t.append(head);const body=el('tbody');d.rows.forEach((r,i)=>{const tr=el('tr');r.forEach(x=>tr.append(el('td','',x)));if(d.rowKeys?.[i]!==undefined){tr.tabIndex=0;tr.setAttribute('data-filter-key',d.rowKeys[i]);tr.setAttribute('aria-label','Filter by '+String(r[0]||d.rowKeys[i]).slice(0,200));const select=()=>act('select',{key:d.rowKeys[i],label:String(r[0]||d.rowKeys[i]).slice(0,200)});tr.onclick=select;tr.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select();}};}body.append(tr);});t.append(body);content.append(t);break;}
+      case 'list':case 'feed':case 'links': {const list=el('ul','widget-list');d.items.forEach(x=>{const li=el('li');li.append(link(x),el('small','widget-meta',x.meta));if(x.key!==undefined){const label=String(x.key).slice(0,200),choose=button('Filter','select',{key:x.key,label});choose.className='widget-select';choose.setAttribute('aria-label','Filter by '+label);choose.setAttribute('data-filter-key',x.key);li.append(choose);}list.append(li);});content.append(list);if(!d.items.length)content.append(el('p','widget-meta','No items yet'));break;}
       case 'note':if(w.source?.kind==='owner'){const preview=el('div','widget-markdown');markdown(d.text,preview);content.append(preview);
         const input=el('textarea','widget-note');input.hidden=true;input.value=d.text;input.maxLength=12000;input.setAttribute('aria-label','Note text');input.placeholder='Write a note';input.rows=Math.max(3,d.text.split('\n').length);
         input.oninput=()=>{input.rows=Math.max(3,input.value.split('\n').length);act('text',input.value);};
@@ -205,18 +218,18 @@
     if(w.type==='weather'&&/^(?:Weather unavailable|Weather is off)$/.test(content.textContent))box.setAttribute('data-state','error');
     if(w.recipe||w.computed){
       actions.append(button('Refresh','refresh'));
-      const checked = w.runtime?.checkedAt ? new Date(w.runtime.checkedAt) : null;
+      if(!w.meta){const checked = w.runtime?.checkedAt ? new Date(w.runtime.checkedAt) : null;
       const stamp = checked && (checked.toDateString() === new Date(now).toDateString()
         ? checked.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',hour12:false})
         : checked.toLocaleDateString(undefined,{month:'short',day:'numeric'}));
       const footer = el('p','widget-meta widget-refresh',w.runtime?.status==='paused'?'Paused at spending cap':w.runtime?.status==='refreshing'?'Refreshing…':w.runtime?.error|| (stamp?'Refreshed '+stamp:'Not refreshed yet'));
       if(checked)footer.title=checked.toLocaleString();
-      box.append(footer);
+      box.append(footer);}
     }
     if(actions.children.length)box.append(actions);
-    return box;
+    return finish();
   }
-  const api={ TYPES,LABELS,FONTS,SIZES,style,localZone,clockZones,timeUntil,minHeight,layout,plain,bad,str,number,array,url,data,recipe,interval,grid,defaults,source,widget,interact,estimate,render };
+  const api={ TYPES,LABELS,FONTS,SIZES,style,localZone,clockZones,timeUntil,minHeight,layout,plain,bad,str,number,array,url,data,recipe,interval,grid,defaults,source,widget,interact,estimate,render,freshness };
   if(typeof module!=='undefined') module.exports=api; else root.DotWidgets=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
 
@@ -251,8 +264,8 @@ if(typeof module!=='undefined' && require.main === module){
  a.throws(()=>K.widget({id:'s',type:'note',data:{text:'x'},source:{kind:'owner'},style:{color:'expression(alert(1))'}}),/hex colour/);
  // Placement: cards rise into blank rows; an explicit column and span are kept.
  const cards=[{id:'a',type:'note',grid:{x:0,y:0,w:6,h:3}},{id:'b',type:'note',grid:{x:6,y:9,w:6,h:3}},{id:'c',type:'note',grid:{x:2,y:20,w:4,h:3}}];
- K.layout(cards);a.deepEqual(cards.map(c=>[c.grid.x,c.grid.y,c.grid.w]),[[0,0,6],[6,0,6],[2,1,4]]);
- const big=[{id:'a',type:'note',grid:{x:0,y:0,w:6,h:3},style:{size:'huge'}},{id:'b',type:'note',grid:{x:6,y:0,w:6,h:3}}];K.layout(big,undefined,'large');a.deepEqual(big.map(c=>c.grid.h),[1,1],'text size does not split logical rows');
- const moved=[{id:'a',type:'note',grid:{x:0,y:0,w:12,h:3}},{id:'b',type:'note',grid:{x:0,y:0,w:6,h:3}}];K.layout(moved,'b');a.deepEqual(moved.map(c=>c.grid.y),[1,0],'the moved card wins its row and the other packs right below');
+ K.layout(cards);a.deepEqual(cards.map(c=>[c.grid.x,c.grid.y,c.grid.w]),[[0,0,6],[6,0,6],[2,3,4]]);
+ const big=[{id:'a',type:'note',grid:{x:0,y:0,w:6,h:3},style:{size:'huge'}},{id:'b',type:'note',grid:{x:6,y:0,w:6,h:3}}];K.layout(big,undefined,'large');a.deepEqual(big.map(c=>c.grid.h),[3,3],'explicit row heights survive text size');
+ const moved=[{id:'a',type:'note',grid:{x:0,y:0,w:12,h:3}},{id:'b',type:'note',grid:{x:0,y:0,w:6,h:3}}];K.layout(moved,'b');a.deepEqual(moved.map(c=>c.grid.y),[3,0],'the moved card wins its row and the other packs right below');
  console.log('widget-kit self-check ok · local/city zones, time until and progress, looks and placement');
 }

@@ -1,6 +1,9 @@
 // Profile-owned, versioned dashboard definitions. Page/watch/model data is validated before persistence.
 'use strict';
 const path=require('node:path'),crypto=require('node:crypto'),K=require('./widget-kit'),{readJson,writePrivate}=require('./store'),profiles=require('./profiles');
+const L=require('./dashboard-layout'),G=require('./dashboard-gallery'),sourceRegistry=new Map(),refreshTimes=new WeakMap();
+function registerSource(kind,handler){if(typeof kind!=='string'||!kind||!K.plain(handler)||typeof handler.snapshot!=='function')K.bad('invalid source handler');const prior=sourceRegistry.get(kind);if(!prior){sourceRegistry.set(kind,handler);return;}sourceRegistry.set(kind,{...prior,...handler,snapshot(P,w,options){const value=handler.snapshot(P,w,options);return value?.then?value.then(v=>v??prior.snapshot(P,w,options)):value??prior.snapshot(P,w,options);}});}
+require('./dashboard-sources').install(registerSource);
 const clone=v=>JSON.parse(JSON.stringify(v));
 const RESERVED=new Set('home dash widget watch lab files new close reload undo look ask do tldr history downloads space block model key mode chat ghosts pause see usage bookmarks import settings time weather car pull tweak'.split(' '));
 const DEFAULTS={watchInterval:30,aiSchedule:120,model:'chat',notifications:true,paused:false};
@@ -8,7 +11,7 @@ const backgrounds=new Map(),offers=new Map();
 function name(s){s=K.str(s,64).trim();if(!s||!/[a-z0-9]/i.test(s))K.bad('name the dashboard');const slug=s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');if(RESERVED.has(slug))K.bad('that name is a browser command');return {name:s,slug};}
 function prefs(p){if(p?.watchInterval===0)K.bad('watch intervals start at five minutes');if(!K.plain(p))K.bad('invalid widget preferences');return {watchInterval:K.interval(p.watchInterval??30,5),aiSchedule:K.interval(p.aiSchedule??120),model:(p.model==='chat'||p.model==='cheap'||p.model===undefined||/^[a-z][a-z0-9-]*:[^\s]{1,160}$/.test(p.model))?K.str(p.model||'chat',200):K.bad('choose an AI widget model'),notifications:p.notifications!==false,paused:p.paused===true};}
 function locator(l){if(!K.plain(l)||!K.plain(l.attrs)||!K.plain(l.pattern))K.bad('invalid watch locator');const attrs={};for(const [k,v]of Object.entries(l.attrs)){if(!['id','data-testid','data-test','itemprop','aria-label','role'].includes(k))K.bad('invalid locator attribute');attrs[k]=K.str(v,200);}return {css:K.str(l.css,2048),tag:/^[a-z][a-z0-9-]*$/.test(l.tag)?l.tag:K.bad('invalid element tag'),attrs,anchor:K.str(l.anchor||'',160),pattern:{kind:['number','text'].includes(l.pattern.kind)?l.pattern.kind:K.bad('invalid pattern'),prefix:K.str(l.pattern.prefix||'',80),suffix:K.str(l.pattern.suffix||'',80)}};}
-function watch(v){if(!K.plain(v))K.bad('invalid watch');const a=v.alert||{kind:'change'};if(!['change','above','below','contains','stops'].includes(a.kind))K.bad('invalid alert');const n=K.interval(v.interval??30,5);if(n===0)K.bad('watch intervals start at five minutes');return {url:K.url(v.url),space:K.str(v.space||'home',80),locator:locator(v.locator),interval:n,autoRefind:v.autoRefind===true,paused:v.paused===true,alert:{kind:a.kind,threshold:['above','below'].includes(a.kind)?K.number(a.threshold):K.str(a.threshold||'',200)},status:['lost','ok','paused'].includes(v.status)?v.status:'ok',checkedAt:Math.max(0,Number(v.checkedAt)||0),changedAt:Math.max(0,Number(v.changedAt)||0),history:K.array(v.history||[],100).map(h=>({at:K.number(h.at),value:K.str(h.value,2000),...(Number.isFinite(h.number)?{number:h.number}:{})})),...(v.proposal?{proposal:{value:K.str(v.proposal.value,2000),locator:locator(v.proposal.locator)}}:{})};}
+function watch(v){if(!K.plain(v))K.bad('invalid watch');const a=v.alert||{kind:'change'};if(!['change','above','below','contains','stops'].includes(a.kind))K.bad('invalid alert');const n=K.interval(v.interval??30,5);if(n===0)K.bad('watch intervals start at five minutes');return {url:K.url(v.url),space:K.str(v.space||'home',80),locator:locator(v.locator),interval:n,autoRefind:v.autoRefind===true,paused:v.paused===true,alert:{kind:a.kind,threshold:['above','below'].includes(a.kind)?K.number(a.threshold):K.str(a.threshold||'',200)},status:['lost','ok','paused'].includes(v.status)?v.status:'ok',checkedAt:Math.max(0,Number(v.checkedAt)||0),...(v.updatedAt!==undefined?{updatedAt:Math.max(0,K.number(v.updatedAt))}:{}),changedAt:Math.max(0,Number(v.changedAt)||0),history:K.array(v.history||[],100).map(h=>({at:K.number(h.at),value:K.str(h.value,2000),...(Number.isFinite(h.number)?{number:h.number}:{})})),...(v.proposal?{proposal:{value:K.str(v.proposal.value,2000),locator:locator(v.proposal.locator)}}:{})};}
 function fullWidget(w,{legacy=false,load=false}={}){
   if(load&&!w.source&&!w.recipe&&!w.watch&&!w.computed&&['clock','timer','countdown','time-until'].includes(w.type))w={...w,source:{kind:'live',data:w.type}};
   let out;
@@ -17,16 +20,17 @@ function fullWidget(w,{legacy=false,load=false}={}){
     // Old incomplete recipes stay unbacked; they must be reconnected before they can run.
     out=K.widget({...w,recipe:undefined,source:undefined});
   }
-  if(!out.source&&!legacy)K.bad('No data source · Ask chat to connect one');if(w.watch){if(out.type!=='watch')K.bad('watch config needs a watch widget');out.watch=watch(w.watch);}if(w.runtime){out.runtime={status:K.str(w.runtime.status||'',40),error:K.str(w.runtime.error||'',300),checkedAt:Math.max(0,Number(w.runtime.checkedAt)||0),costs:K.array(w.runtime.costs||[],10).map(K.number),...(w.runtime.hasValue===true?{hasValue:true}:{}),...(w.runtime.model?{model:K.str(w.runtime.model,200)}:{}),...(w.runtime.provider?{provider:K.str(w.runtime.provider,100)}:{})};}out.grid.h=Math.max(out.grid.h,K.minHeight(out));return out;}
-function dashboard(d,{legacy=false,load=false}={}){if(!K.plain(d))K.bad('invalid dashboard');const nm=name(d.name),look=K.style(d.style);return {id:K.str(d.id,80),...nm,background:d.background===null?null:K.str(d.background||'',100),...(Object.keys(look).length?{style:look}:{}),widgets:K.layout(K.array(d.widgets||[],64).map(w=>fullWidget(w,{legacy,load})),undefined,look.size)};}
+  if(!out.source&&!legacy)K.bad('No data source · Ask chat to connect one');if(w.watch){if(out.type!=='watch')K.bad('watch config needs a watch widget');out.watch=watch(w.watch);}if(w.runtime){out.runtime={status:K.str(w.runtime.status||'',40),error:K.str(w.runtime.error||'',300),checkedAt:Math.max(0,Number(w.runtime.checkedAt)||0),...(w.runtime.updatedAt!==undefined?{updatedAt:Math.max(0,K.number(w.runtime.updatedAt))}:{}),costs:K.array(w.runtime.costs||[],10).map(K.number),...(w.runtime.hasValue===true?{hasValue:true}:{}),...(w.runtime.model?{model:K.str(w.runtime.model,200)}:{}),...(w.runtime.provider?{provider:K.str(w.runtime.provider,100)}:{})};}out.grid.h=Math.max(out.grid.h,K.minHeight(out));return out;}
+function dashboard(d,{legacy=false,load=false}={}){if(!K.plain(d))K.bad('invalid dashboard');const nm=name(d.name),look=K.style(d.style);return {id:K.str(d.id,80),...nm,...(d.directLayout===true?{directLayout:true}:{}),background:d.background===null?null:K.str(d.background||'',100),...(Object.keys(look).length?{style:look}:{}),widgets:L.links(K.layout(K.array(d.widgets||[],64).map(w=>fullWidget(w,{legacy,load})),undefined,look.size,{keepRows:d.directLayout===true}))};}
 function create(c){const file=path.join(c.userData,'dashboards.json');let state={v:1,revision:0,prefs:{...DEFAULTS},dashboards:['work','personal','studio'].map(n=>({id:crypto.randomUUID(),name:n,slug:n,background:'',widgets:starters()})),versions:[]};const raw=readJson(file);
+  if(raw?.v===1&&!raw.layoutVersion)for(const d of [...(raw.dashboards||[]),...(raw.versions||[]).flatMap(v=>v.dashboards||[])])for(const w of d.widgets||[])if(w.grid)w.grid.h=1;
   if(raw?.v===1)try{state={v:1,revision:Number(raw.revision)||0,prefs:prefs(raw.prefs),dashboards:K.array(raw.dashboards,40).map(d=>dashboard(d,{legacy:true,load:true})),versions:K.array(raw.versions||[],10).map(v=>({at:K.number(v.at),dashboards:K.array(v.dashboards,40).map(d=>dashboard(d,{legacy:true,load:true})),prefs:prefs(v.prefs)}))};}catch{throw Object.assign(new Error('dashboard store is invalid; original retained'),{code:'bad-input'});}
   // Chat edits are drafts: {base (the pre-turn dashboard, null when chat created it), ready (turn ended), urls, tainted}. Disk and
   // Undo versions only ever hold bases, so a draft is never persisted and an app quit discards it.
   const drafts=new Map();
-  const saved=()=>({...state,dashboards:state.dashboards.flatMap(d=>{const x=drafts.get(d.id);return !x?[d]:x.base?[x.base]:[];})});
+  const saved=()=>({...state,layoutVersion:1,dashboards:state.dashboards.flatMap(d=>{const x=drafts.get(d.id);return !x?[d]:x.base?[x.base]:[];})});
   function emit(){require('./plugin-host').refresh(c.profile);c.send?.('dashboards:update',{});c.sendTo?.('dashboard','dashboards:update',{});c.sendTo?.('settings','dashboards:update',{});}
-  function write(){let json=JSON.stringify(saved());while(Buffer.byteLength(json)>12*1024*1024&&state.versions.length){state.versions.shift();json=JSON.stringify(saved());}if(Buffer.byteLength(json)>12*1024*1024)K.bad('dashboard storage is full (12 MB)');writePrivate(file,json);emit();}
+  function write(){let json=JSON.stringify(saved());while(Buffer.byteLength(json)>12*1024*1024&&state.versions.length){state.versions.shift();json=JSON.stringify(saved());}if(Buffer.byteLength(json)>12*1024*1024)K.bad('dashboard storage is full (12 MB)');writePrivate(file,json);if(c.profile?.dir&&!c.profile.incognito)for(const id of Object.values(require('./dashboard-defaults').of(c.profile).list()))if(!state.dashboards.some(d=>d.id===id))try{require('./dashboard-defaults').of(c.profile).clearDashboard(id);}catch{}emit();}
   function mutate(fn,version=true){const before=clone(state),kept=clone(saved());try{fn();if(version){state.versions.push({at:Date.now(),dashboards:kept.dashboards,prefs:kept.prefs});state.versions=state.versions.slice(-10);}state.revision++;write();}catch(e){state=before;throw e;}}
   const get=id=>state.dashboards.find(d=>d.id===id||d.slug===id);
   // Starts or continues the draft for dashboard id (base: its state before this chat change), then runs fn without an Undo version.
@@ -42,11 +46,33 @@ function create(c){const file=path.join(c.userData,'dashboards.json');let state=
     edit(id,patch,revision,options){const old=get(id);if(!old)K.bad('dashboard not found');if(!K.plain(patch))K.bad('invalid dashboard change');const d=clone(old);
       for(const k of ['name','background'])if(Object.hasOwn(patch,k))d[k]=k==='background'&&patch[k]==='none'?null:patch[k];
       if(Object.hasOwn(patch,'style')&&!patch.widgetId)d.style=K.style(patch.style,patch.style===null?{}:d.style);
-      if(patch.widgetId){const w=d.widgets.find(w=>w.id===patch.widgetId);if(!w)K.bad('widget not found');if(patch.remove===true)d.widgets=d.widgets.filter(x=>x!==w);else {if(patch.spec){if(!K.plain(patch.spec))K.bad('invalid widget spec');Object.assign(w,{source:undefined,recipe:undefined,computed:undefined,watch:undefined,runtime:undefined},patch.spec,{id:w.id,grid:w.grid});}if(patch.title!==undefined)w.title=patch.title;if(Object.hasOwn(patch,'style'))w.style=K.style(patch.style,patch.style===null?{}:w.style);if(patch.grid){w.grid=K.grid({...w.grid,...patch.grid});d.widgets=[w,...d.widgets.filter(x=>x!==w)];K.layout(d.widgets,w.id);}}}
+      if(patch.widgetId){const w=d.widgets.find(w=>w.id===patch.widgetId);if(!w)K.bad('widget not found');if(patch.remove===true){d.widgets=d.widgets.filter(x=>x!==w);for(const x of d.widgets)if(x.follows===w.id)delete x.follows;}else {if(patch.spec){if(!K.plain(patch.spec))K.bad('invalid widget spec');Object.assign(w,{source:undefined,recipe:undefined,computed:undefined,watch:undefined,runtime:undefined},patch.spec,{id:w.id,grid:w.grid});}if(patch.title!==undefined)w.title=patch.title;if(Object.hasOwn(patch,'follows')){if(patch.follows===null||patch.follows==='')delete w.follows;else w.follows=K.str(patch.follows,80);}if(Object.hasOwn(patch,'style'))w.style=K.style(patch.style,patch.style===null?{}:w.style);if(patch.grid){w.grid=K.grid({...w.grid,...patch.grid});d.widgets=[w,...d.widgets.filter(x=>x!==w)];K.layout(d.widgets,w.id);}}}
       return s.save(id,d,revision,options);
     },
-    add(id,w,{draft}={}){const d=get(id);if(!d||d.widgets.length>=64)K.bad('choose a dashboard with room');const item=fullWidget({...w,id:crypto.randomUUID(),grid:w.grid||{x:0,y:d.widgets.reduce((m,w)=>Math.max(m,w.grid.y+w.grid.h),0),w:4,h:3}});const push=()=>mutate(()=>{d.widgets.push(item);K.layout(d.widgets);},!draft);if(draft)drafting(d.id,d,draft,push);else push();return clone(item);},
+    add(id,w,{draft}={}){const d=get(id);if(!d||d.widgets.length>=64)K.bad('choose a dashboard with room');const item=fullWidget({...w,id:crypto.randomUUID(),grid:w.grid||{x:0,y:d.widgets.reduce((m,w)=>Math.max(m,w.grid.y+w.grid.h),0),w:4,h:1}});const push=()=>mutate(()=>{d.widgets.push(item);L.links(d.widgets);K.layout(d.widgets);},!draft);if(draft)drafting(d.id,d,draft,push);else push();return clone(item);},
     update(id,fn,{version=false}={}){const found=s.find(id);if(!found)K.bad('widget not found');mutate(()=>{const next=clone(found.widget);fn(next);const checked=fullWidget(next,{legacy:!found.widget.source});if(!checked.source&&JSON.stringify(checked.data)!==JSON.stringify(found.widget.data))K.bad('No data source · Ask chat to connect one');found.dashboard.widgets[found.dashboard.widgets.indexOf(found.widget)]=checked;},version);return clone(s.find(id).widget);},
+    remove(id,revision){if(c.profile.incognito)K.bad('not in an incognito window');if(revision!==state.revision)throw Object.assign(new Error('dashboard changed; reload before saving'),{code:'busy'});const d=get(K.str(id,80));if(!d)K.bad('dashboard not found');if(drafts.has(d.id))K.bad('accept or discard the chat changes first');mutate(()=>state.dashboards=state.dashboards.filter(x=>x!==d));return s.list();},
+    ownerLayout(id,change,revision){
+      if(c.profile.incognito)K.bad('not in an incognito window');
+      if(revision!==state.revision)throw Object.assign(new Error('dashboard changed; reload before saving'),{code:'busy'});
+      const d=get(K.str(id,80));if(!d)K.bad('dashboard not found');
+      if(!K.plain(change)||Object.keys(change).some(k=>!['positions','remove','add'].includes(k)))K.bad('invalid layout');
+      const positions=K.array(change.positions||[],64),remove=K.array(change.remove||[],64).map(x=>K.str(x,80)),adds=K.array(change.add||[],64),ids=new Set();
+      for(const p of positions){if(!K.plain(p)||Object.keys(p).some(k=>!['id','grid','follows'].includes(k))||!d.widgets.some(w=>w.id===p.id)||ids.has(p.id)||remove.includes(p.id))K.bad('unknown or duplicate widget');ids.add(p.id);L.position(p.grid);if(p.follows!==undefined&&p.follows!==null)K.str(p.follows,80);}
+      if(new Set(remove).size!==remove.length||remove.some(id=>!d.widgets.some(w=>w.id===id)))K.bad('unknown widget');
+      if(d.widgets.length-remove.length+adds.length>64)K.bad('at most 64 widgets');
+      const localIds=new Map();for(const a of adds){if(a?.localId!==undefined){if(typeof a.localId!=='string'||!/^new-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(a.localId)||localIds.has(a.localId)||d.widgets.some(w=>w.id===a.localId))K.bad('invalid gallery id');localIds.set(a.localId,crypto.randomUUID());}}
+      const next=clone(d);next.directLayout=true;next.widgets=next.widgets.filter(w=>!remove.includes(w.id));
+      for(const w of next.widgets){const p=positions.find(p=>p.id===w.id);if(p){w.grid=L.position(p.grid);if(p.follows==null)delete w.follows;else w.follows=p.follows;}if(remove.includes(w.follows))delete w.follows;}
+      for(const a of adds){if(!K.plain(a)||Object.keys(a).some(k=>!['type','grid','localId','follows'].includes(k)))K.bad('invalid gallery widget');if(a.follows!==undefined&&a.follows!==null)K.str(a.follows,80);const spec=G.defaultWidget(a.type,sourceRegistry,require('./tabs').of(c.profile).currentSpace());if(!spec)K.bad('configure this widget with chat');next.widgets.push(fullWidget({...spec,id:localIds.get(a.localId)||crypto.randomUUID(),grid:L.position(a.grid),...(a.follows?{follows:K.str(a.follows,80)}:{})}));}
+      for(const w of next.widgets)if(localIds.has(w.follows))w.follows=localIds.get(w.follows);
+      L.links(next.widgets);K.layout(next.widgets,undefined,undefined,{keepRows:true});
+      const draft=drafts.get(d.id),base=draft?.base&&clone(draft.base);
+      try{mutate(()=>{if(draft){const saved=base||{id:d.id,name:d.name,slug:d.slug,background:null,widgets:[]};saved.directLayout=true;
+        saved.widgets=saved.widgets.filter(w=>!remove.includes(w.id)).map(w=>{const p=positions.find(p=>p.id===w.id);return p?{...w,grid:p.grid,...(p.follows?{follows:p.follows}:{follows:undefined})}:w;});
+        saved.widgets.push(...next.widgets.filter(w=>!d.widgets.some(old=>old.id===w.id)));for(const w of saved.widgets)if(!saved.widgets.some(x=>x.id===w.follows))delete w.follows;L.links(saved.widgets);K.layout(saved.widgets,undefined,undefined,{keepRows:true});draft.base=saved;
+      }state.dashboards[state.dashboards.indexOf(d)]=next;});return s.list();}catch(e){if(draft)draft.base=base;throw e;}
+    },
     ownerEdit(id,patch,revision){
       if(revision!==state.revision)throw Object.assign(new Error('dashboard changed; reload before saving'),{code:'busy'});
       if(!K.plain(patch)||Object.keys(patch).some(k=>!['title','data','style','grid','remove'].includes(k)))K.bad('invalid owner edit');
@@ -64,9 +90,9 @@ function create(c){const file=path.join(c.userData,'dashboards.json');let state=
           const prior=x.base.widgets.find(w=>w.id===id);
           // A direct edit never adopts a draft recipe, URL, Lab approval, or inherited look.
           const safe=prior||{id,type:found.widget.type,title:K.LABELS[found.widget.type],grid:found.widget.grid,data:K.defaults(found.widget.type),...(['note','checklist'].includes(found.widget.type)?{source:{kind:'owner'}}:['clock','timer','countdown','time-until','weather'].includes(found.widget.type)?{source:{kind:'live',data:found.widget.type}}:{})};
-          const nextBase=patch.remove?null:apply(safe);x.base.widgets=x.base.widgets.flatMap(w=>w.id===id?(nextBase?[nextBase]:[]):[w]);if(nextBase&&!prior)x.base.widgets.push(nextBase);K.layout(x.base.widgets,patch.grid?id:undefined,x.base.style?.size);
+          const nextBase=patch.remove?null:apply(safe);x.base.widgets=x.base.widgets.flatMap(w=>w.id===id?(nextBase?[nextBase]:[]):[w]);if(nextBase&&!prior)x.base.widgets.push(nextBase);for(const w of x.base.widgets)if(w.follows===id&&!nextBase)delete w.follows;K.layout(x.base.widgets,patch.grid?id:undefined,x.base.style?.size);
         }
-        const next=patch.remove?null:apply(found.widget);found.dashboard.widgets=found.dashboard.widgets.flatMap(w=>w.id===id?(next?[next]:[]):[w]);K.layout(found.dashboard.widgets,patch.grid?id:undefined,found.dashboard.style?.size);
+        const next=patch.remove?null:apply(found.widget);found.dashboard.widgets=found.dashboard.widgets.flatMap(w=>w.id===id?(next?[next]:[]):[w]);for(const w of found.dashboard.widgets)if(w.follows===id&&!next)delete w.follows;K.layout(found.dashboard.widgets,patch.grid?id:undefined,found.dashboard.style?.size);
       });return s.list();}catch(e){if(x)x.base=oldBase;throw e;}
     },
     interact(id,action,value){const found=s.find(id);if(!found)K.bad('widget not found');const next=clone(found.widget);K.interact(next,action,value);
@@ -104,24 +130,37 @@ function ownerEdit(base,current,action,value){
 }
 function starters(){
   const specs=[['clock','Local time',{kind:'live',data:'clock'}],['weather','Weather',{kind:'live',data:'weather'}],['list','Recent history',{kind:'dot',data:'history'}],['links','Bookmarks',{kind:'dot',data:'bookmarks'}],['stat',"Today's spend",{kind:'dot',data:'spend'}]];
-  return K.layout(specs.map(([type,title,source],i)=>fullWidget({id:crypto.randomUUID(),type,title,source,data:type==='clock'?{zones:[Intl.DateTimeFormat().resolvedOptions().timeZone]}:K.defaults(type),grid:{x:i%3*4,y:Math.floor(i/3)*3,w:4,h:3}})));
+  return K.layout(specs.map(([type,title,source],i)=>fullWidget({id:crypto.randomUUID(),type,title,source,data:type==='clock'?{zones:[Intl.DateTimeFormat().resolvedOptions().timeZone]}:K.defaults(type),grid:{x:i%3*4,y:Math.floor(i/3)*3,w:4,h:1}})));
 }
-function view(P,id=profiles.windowOf(P)?.dashboardId){const r=of(P).list(),d=r.dashboards.find(d=>d.id===id||d.slug===id)||r.dashboards[0];for(const w of d?.widgets||[]){const source=w.source;if(!source||!['dot','live'].includes(source.kind))continue;
-  try{
-    if(source.kind==='live'){if(source.data==='weather'){const v=require('./scene-info').weather(P);w.data={text:v?.temp!=null?`${v.city} · ${v.temp}°${v.unit} · ${v.condition}`:v?'Weather unavailable':'Weather is off'};}continue;}
-    const space=source.space||'home';let items;
-    if(source.data==='spend'){const t=require('./usage').profileSummary(P.id).today;w.data={value:require('./pages/spend-words').spendTag(t),label:"Today's spend"};continue;}
-    if(P.incognito&&['history','tabs'].includes(source.data))items=[];
-    else if(source.data==='history')items=require('./history').of(P).search('',{space,limit:8}).map(x=>({title:x.title,url:x.url,meta:new Date(x.last).toLocaleString()}));
-    if(source.data==='bookmarks')items=require('./bookmarks').of(P).list(space).slice(0,8).map(x=>({title:x.title,url:x.url}));
-    if(source.data==='downloads')items=require('./downloads').of(P).list().slice(0,8).map(x=>({title:x.filename,meta:x.state}));
-    if(source.data==='tabs'&&!P.incognito)items=(require('./tabs').of(P).listAll().spaces[space]?.tabs||[]).filter(x=>/^https?:/.test(x.url)).slice(0,20).map(x=>({title:x.title,url:x.url}));
-    w.data=K.data(w.type,{items});
-  }catch{w.runtime={...w.runtime,status:'unavailable',error:'Source unavailable'};}
-}return r;}
+function snapshotMeta(value){if(!value)return null;if(!K.plain(value))K.bad('invalid freshness');return {label:K.str(value.label,80),updatedAt:Math.max(0,K.number(value.updatedAt)),staleAfter:Math.max(0,K.number(value.staleAfter)),...(value.error?{error:K.str(value.error,300)}:{}),...(value.retry===true?{retry:true}:{})};}
+function applySnapshot(w,value,filter){value=require('./dashboard-linked').keyed(w,value,filter);if(value?.data)w.data=['agenda','queue','mail','packages'].includes(w.type)?require('./dashboard-linked').bounded(value.data):K.data(w.type,value.data);if(value?.local)w.local=require('./dashboard-linked').bounded(value.local);if(value?.glyph){w.glyph=K.str(value.glyph,40);w.glyphs=require('./data/widget-glyphs.json');}if(value?.meta)w.meta=snapshotMeta(value.meta);}
+function selections(d,input){if(input===undefined)return {};if(!K.plain(input)||Object.keys(input).length>64)K.bad('invalid selections');const selected={};for(const [id,value]of Object.entries(input)){const checked=L.filter(value),leader=d.widgets.find(w=>w.id===id);if(!leader)continue;if(!L.followable(leader))K.bad('invalid leader');selected[id]=checked;}return selected;}
+function view(P,id=profiles.windowOf(P)?.dashboardId,{filters,wait=false,readOnly=false}={}){
+ const r=of(P).list(),d=r.dashboards.find(d=>d.id===id||d.slug===id)||r.dashboards[0],pending=[];
+ const selected=selections(d||{widgets:[]},filters);readOnly=readOnly||profiles.windowOf(P)?.tabs?.list?.().tabs.find(t=>t.id===profiles.windowOf(P)?.tabs?.activeId?.())?.internal!=='dashboard';
+ for(const w of d?.widgets||[]){
+  if(P.incognito){w.data=K.defaults(w.type);w.local={incognito:true};w.runtime={status:'unavailable',error:'Not available in a private window'};continue;}
+  w.meta=require('./dashboard-sources').meta(w);const handler=sourceRegistry.get(w.source?.kind);if(!handler)continue;
+  const failed=()=>{w.meta={...(w.meta||{label:'Source',updatedAt:0,staleAfter:60000}),updatedAt:0,error:'Source unavailable',retry:true};};
+  try{const filter=w.follows?selected[w.follows]:null,value=require('./dashboard-linked').snapshot(handler,P,w,{force:false,filter,readOnly});if(value?.then){if(wait)pending.push(Promise.resolve(value).then(v=>applySnapshot(w,v,filter)).catch(failed));else value.catch(()=>{});}else applySnapshot(w,value,filter);}catch{failed();}
+ }
+ return wait?Promise.all(pending).then(()=>r):r;
+}
+function galleryPreview(P,type){
+ const spec=G.defaultWidget(K.str(type,20),sourceRegistry,require('./tabs').of(P).currentSpace());if(!spec)K.bad('configure this widget with chat');const w={...spec,id:crypto.randomUUID()};w.meta=require('./dashboard-sources').meta(w);
+ if(!['owner','dot','live','focus'].includes(w.source.kind))return {ok:true,widget:w};
+ const handler=sourceRegistry.get(w.source.kind),finish=value=>{applySnapshot(w,value);if(w.meta)delete w.meta.retry;return {ok:true,widget:w};},failed=()=>({ok:true,widget:{...w,meta:{label:w.meta?.label||'Source',updatedAt:0,staleAfter:60000,error:'Source unavailable'}}});
+ try{const value=handler.snapshot(P,w,{force:false,readOnly:true});return value?.then?value.then(finish).catch(failed):finish(value);}catch{return failed();}
+}
+async function refresh(P,widgetId){
+ if(P.incognito)K.bad('not in an incognito window');const s=of(P),found=s.find(K.str(widgetId,80));if(!found)K.bad('widget not found');if(s.draftOf(found.dashboard.id))K.bad('accept or discard the chat changes first');
+ let times=refreshTimes.get(P);if(!times){times=new Map();refreshTimes.set(P,times);}const now=Date.now();if(times.has(widgetId)&&now-times.get(widgetId)<10000)return {ok:false,error:'busy',message:'Try again in a few seconds'};times.set(widgetId,now);
+ const w=found.widget,handler=sourceRegistry.get(w.source?.kind);if(!handler)K.bad('source unavailable');
+ try{if(handler.refresh)return await handler.refresh(P,w,{force:true});const value=await handler.snapshot(P,w,{force:true}),widget=clone(w);if(value?.data)applySnapshot(widget,value);return {ok:true,widget};}catch{return {ok:false,error:'unavailable',message:'Source unavailable'};}
+}
 const of=profiles.scoped(create);
 const shown=(P,W)=>[W.tabs.viewOf(W.tabs.activeId()),backgrounds.get(P.id)?.view].filter(v=>v?.getVisible()); // what is on screen before a switch
-function open(P,id){const s=of(P),d=s.get(id);if(!d)K.bad('dashboard not found');const W=profiles.windowOf(P);if(!W)K.bad('open this profile first');const from=W.dashboardName||'home',hold=shown(P,W);W.dashboardId=d.id;W.dashboardName=d.slug;const tabId=W.tabs.openInternal('dashboard');W.tabs.wcOf(tabId)?.send('dashboards:update',{});syncBackground(P);require('./plugin-host').startTransition(P,from,d.slug,{hold});return {ok:true,tabId,dashboard:clone(d)};}
+function open(P,id){const s=of(P),d=s.get(id);if(!d)K.bad('dashboard not found');const W=profiles.windowOf(P);if(!W)K.bad('open this profile first');const from=W.dashboardName||'home',hold=shown(P,W);W.dashboardId=d.id;W.dashboardName=d.slug;const tabId=W.tabs.openInternal('dashboard',d.id);W.tabs.wcOf(tabId)?.send('dashboards:update',{});syncBackground(P);require('./plugin-host').startTransition(P,from,d.slug,{hold});return {ok:true,tabId,dashboard:clone(d)};}
 function closeBackground(P){const b=backgrounds.get(P.id);if(b){try{profiles.windowOf(P)?.win.contentView.removeChildView(b.view);}catch{}b.close();backgrounds.delete(P.id);}}
 function syncBackground(P){const W=profiles.windowOf(P);if(!W)return;const active=W.tabs.list().tabs.find(t=>t.id===W.tabs.activeId());if(active?.internal!=='dashboard'){const b=backgrounds.get(P.id);if(!require('./plugin-host').held(P,b?.view))b?.view.setVisible(false);if(active?.isHome)W.dashboardName='home';return;}
   const d=of(P).get(W.dashboardId)||of(P).state.dashboards[0];if(!d)return;
@@ -153,7 +192,7 @@ async function inspect(P,id,{model,offscreen=false}={}){
   try{
     const active=W?.tabs?.list().tabs.find(t=>t.id===W.tabs.activeId());
     // Both the tab's trusted kind and its current file URL are checked before reading or capturing it.
-    if(!offscreen&&active?.internal==='dashboard'&&W.dashboardId===d.id){const candidate=W.tabs.wcOf(active.id);if(candidate?.getURL().split('?')[0]===url)wc=candidate;}
+    if(!offscreen&&!d.widgets.some(require('./dashboard-context').mail)&&active?.internal==='dashboard'&&W.dashboardId===d.id){const candidate=W.tabs.wcOf(active.id);if(candidate?.getURL().split('?')[0]===url)wc=candidate;}
     if(!wc){
       const {WebContentsView,session}=require('electron');
       const isolated=session.fromPartition('dashboard-inspect');
@@ -166,7 +205,7 @@ async function inspect(P,id,{model,offscreen=false}={}){
       await bounded(require('./looks').apply(wc,P,'dashboard'));
     }
     if(wc.isLoadingMainFrame?.())await bounded(new Promise(resolve=>wc.once('did-finish-load',resolve)));
-    const snapshot={...view(P,d.id),backgroundId:temporary?'':backgrounds.get(P.id)?.id||''};
+    const snapshot={...require('./dashboard-context').list(await view(P,d.id,{wait:true,readOnly:true})),backgroundId:temporary?'':backgrounds.get(P.id)?.id||''};
     const report=await bounded(wc.executeJavaScript('window.inspectDashboard('+JSON.stringify(snapshot)+','+JSON.stringify(d.id)+')'));
     const result={ok:true,report,...(s.draftOf(d.id)?{draft:'Applied as a draft · the owner accepts or discards it on the dashboard'}:{})};
     if(require('./providers').acceptsImages({model})){
@@ -206,8 +245,8 @@ function register(c){
   require('./widget-types').register(c);
   if(c.app)require('electron').powerMonitor.on('resume',()=>{for(const P of profiles.list())c.forProfile(P).sendToAll('dashboard','dashboards:update',{});});
   const all=['shell','settings','dashboard'];c.handle('dashboards:list',(_,{profile})=>of(profile).list(),all);
-  c.handle('dashboards:home',(_,{profile})=>{const W=profiles.windowOf(profile),from=W.dashboardName||'home',hold=shown(profile,W);const tabId=W.tabs.homeTab({create:true});W.tabs.activate(tabId);W.dashboardName='home';syncBackground(profile);require('./plugin-host').startTransition(profile,from,'home',{hold});return {ok:true,tabId};},['shell']);
-  c.handle('dashboards:current',(_,{profile})=>({ok:true,id:profiles.windowOf(profile)?.dashboardId,...view(profile),backgroundId:backgrounds.get(profile.id)?.id||''}),['dashboard']);
+  c.handle('dashboards:home',(_,{profile})=>{const id=require('./dashboard-defaults').chosen(profile,require('./tabs').of(profile).currentSpace());if(id)return open(profile,id);const W=profiles.windowOf(profile),from=W.dashboardName||'home',hold=shown(profile,W);const tabId=W.tabs.homeTab({create:true});W.tabs.activate(tabId);W.dashboardName='home';syncBackground(profile);require('./plugin-host').startTransition(profile,from,'home',{hold});return {ok:true,tabId};},['shell']);
+  c.handle('dashboards:current',async({filters},{profile,sender})=>({ok:true,id:profiles.windowOf(profile)?.tabs?.dashboardIdOf?.(sender)||profiles.windowOf(profile)?.dashboardId,...await view(profile,profiles.windowOf(profile)?.tabs?.dashboardIdOf?.(sender)||profiles.windowOf(profile)?.dashboardId,{filters,wait:true}),backgroundId:backgrounds.get(profile.id)?.id||''}),['dashboard']);
   c.handle('dashboards:open',({id},{profile})=>open(profile,K.str(id,80)),all);
   c.handle('dashboards:new',({name:n},{profile})=>{const d=of(profile).create(n);return open(profile,d.id);},['shell','dashboard']);
   c.handle('dashboards:undo',(_,{profile})=>{const r=of(profile).undo();syncBackground(profile);return {...view(profile),backgroundId:backgrounds.get(profile.id)?.id||''};},['shell','dashboard','settings']);
@@ -215,7 +254,13 @@ function register(c){
   c.handle('dashboards:configure',({patch},{profile})=>{if(!K.plain(patch))K.bad('invalid preferences');const r=of(profile).configure(patch);if(r.prefs.paused)require('./widget-service').close(profile);return r;},['settings']);
   c.handle('dashboards:offer',({id,yes},{profile})=>{if(typeof yes!=='boolean')K.bad('choose yes or no');return respond(profile,id,yes);},['shell','chat']);
   c.handle('dashboard:link',({url},{profile})=>({ok:true,id:require('./tabs').of(profile).create({url:K.url(url)})}),['dashboard']);
+  const privateCheck=P=>{if(P.incognito)K.bad('not in an incognito window');};
+  c.handle('dashboards:layout',({id,change,revision},{profile,sender})=>{privateCheck(profile);if(of(profile).get(id)?.id!==(profiles.windowOf(profile)?.tabs?.dashboardIdOf?.(sender)||profiles.windowOf(profile)?.dashboardId))K.bad('change the displayed dashboard only');of(profile).ownerLayout(id,change,revision);return view(profile,id,{wait:true}).then(r=>({...r,id:of(profile).get(id).id,backgroundId:backgrounds.get(profile.id)?.id||''}));},['dashboard']);
+  c.handle('dashboards:gallery',({type},{profile})=>{privateCheck(profile);return type===undefined?{ok:true,entries:G.catalog(sourceRegistry)}:galleryPreview(profile,type);},['dashboard']);
+  c.handle('dashboards:refresh',({id},{profile})=>refresh(profile,id),['dashboard','settings']);
+  c.handle('dashboards:defaults',(_,{profile})=>{privateCheck(profile);return {ok:true,spaces:require('./spaces').of(profile).list(),choices:require('./dashboard-defaults').of(profile).list(),currentSpace:require('./tabs').of(profile).currentSpace()};},['dashboard','settings']);
+  c.handle('dashboards:default',({space,id},{profile})=>{privateCheck(profile);return require('./dashboard-defaults').of(profile).set(K.str(space,80),id);},['dashboard','settings']);
   c.handle('widget:edit',({id,patch,revision},{profile})=>of(profile).ownerEdit(id,patch,revision),['dashboard']);
   c.handle('widget:interact',({id,action,value},{profile})=>{const s=of(profile);if(action!=='timer'){s.interact(id,action,value);return s.list();}s.update(id,w=>{if(action==='timer'&&['timer','countdown'].includes(w.type)){if(w.data.running)w.data.seconds=Math.max(0,w.data.seconds-(Date.now()-w.data.startedAt)/1000);w.data.running=!w.data.running;w.data.startedAt=Date.now();}else K.bad('invalid interaction');});return s.list();},['dashboard']);
 }
-module.exports={of,create,name,prefs,locator,watch,fullWidget,register,open,syncBackground,closeBackground,backgrounds,offer,respond,findings,DEFAULTS,starters,view,checkOwnerContent,inspect,picture,behind};
+module.exports={registerSource,refresh,sourceRegistry,snapshotMeta,of,create,name,prefs,locator,watch,fullWidget,register,open,syncBackground,closeBackground,backgrounds,offer,respond,findings,DEFAULTS,starters,view,checkOwnerContent,inspect,picture,behind};

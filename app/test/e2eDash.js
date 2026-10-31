@@ -8,13 +8,13 @@ module.exports=async ({check,until,tabs,loaded,W,P0,mainExports})=>{
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const imageURL='http://127.0.0.1:'+server.address().port+'/image.png';
  try{
   const d=s.create('Dashboard round one');
-  for(const [i,zones]of [[],['Lisbon'],['Unknown city']].entries())s.add(d.id,{type:'clock',title:['Local clock','Lisbon clock','Fallback clock'][i],data:{zones},source:{kind:'live',data:'clock'},grid:{x:i*4,y:0,w:4,h:3}});
-  const countdown=s.add(d.id,{type:'time-until',title:'Work ends',data:{from:'09:00',until:'17:30'},source:{kind:'live',data:'time-until'},grid:{x:0,y:3,w:6,h:3}});
-  const empty=s.add(d.id,{type:'note',data:{text:''},source:{kind:'owner'},grid:{x:6,y:3,w:6,h:3}});
+  for(const [i,zones]of [[],['Lisbon'],['Unknown city']].entries())s.add(d.id,{type:'clock',title:['Local clock','Lisbon clock','Fallback clock'][i],data:{zones},source:{kind:'live',data:'clock'},grid:{x:i*4,y:0,w:4,h:1}});
+  const countdown=s.add(d.id,{type:'time-until',title:'Work ends',data:{from:'09:00',until:'17:30'},source:{kind:'live',data:'time-until'},grid:{x:0,y:3,w:6,h:1}});
+  const empty=s.add(d.id,{type:'note',data:{text:''},source:{kind:'owner'},grid:{x:6,y:3,w:6,h:1}});
   const photo=s.add(d.id,{type:'image',title:'Decoded photo',data:{url:imageURL,alt:'Photo'},recipe:{urls:[imageURL],instructions:'Read image',shape:'{url:string}'},schedule:0,runtime:{hasValue:true}});
   const opened=D.open(P0,d.id);tab=opened.tabId;await loaded(tab);require('../plugin-host').endTransition(P0);
   const B=js=>W(tab).executeJavaScript(js), shell=js=>win.shellView.webContents.executeJavaScript(js,true);
-  check('dash header keeps chat without the picker or Undo button',await B(`!!document.getElementById('changeChat')&&!document.getElementById('dashSwitcher')&&!document.getElementById('undo')`));
+  check('dash header keeps chat beside direct layout controls',await B(`!!document.getElementById('changeChat')&&!!document.getElementById('layoutEdit')&&!!document.getElementById('layoutUndo')&&!document.getElementById('dashSwitcher')`));
   check('dash local and city clocks render rather than blank',!!await until(()=>B(`document.querySelectorAll('.widget-clock-row .widget-time').length===3&&[...document.querySelectorAll('.widget-clock-row .widget-time')].every(n=>/\\d/.test(n.textContent))`)));
   check('dash fallback is visible and Lisbon is resolved',await B(`document.querySelectorAll('.widget-clock-row .widget-meta')[1].textContent==='Lisbon'&&document.querySelectorAll('.widget-clock-row').length===3&&document.querySelectorAll('.widget-card')[2].textContent.includes('Local time')`));
   const expected=K.timeUntil(countdown.data).text;

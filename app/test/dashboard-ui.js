@@ -23,7 +23,7 @@ const flush=()=>new Promise(setImmediate);
  const timeouts=[],intervals=[];
  const context=vm.createContext({window:{dotDashboard:api,DotWidgets:K,DotCopy:copy,spendWords:require('../pages/spend-words'),addEventListener(){}},document,crypto:require('node:crypto'),URL,setInterval(fn,ms){intervals.push({fn,ms});},setTimeout(fn,ms){if(ms===1500)return setTimeout(fn,ms);timeouts.push({fn,ms});return 1;},clearTimeout,Date:class extends Date{static now(){return 10234;}},getComputedStyle:()=>({gridAutoRows:'56px',rowGap:'12px'})});
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../pages/dashboard.js'),'utf8'),context);await flush();assert.equal(nodes.get('dashName').textContent,'Desk');assert.equal(nodes.get('dashSlug').textContent,'Desk','breadcrumb uses the title');
- assert.ok(!/id="(?:edit|add|kit|editTools|rename|background|cancel|dashSwitcher|undo)"/.test(html),'no manual edit controls');
+ assert.ok(html.includes('id="layoutEdit"')&&html.includes('id="layoutDone"')&&html.includes('id="layoutAdd"')&&!html.includes('id="dashSwitcher"'),'direct layout controls sit beside chat');
  assert.ok(!/function drag/.test(fs.readFileSync(path.join(__dirname,'../pages/dashboard.js'),'utf8')));
  await nodes.get('changeChat').onclick();assert.equal(attached,'desk','chat opens with this dashboard attached');
  assert.equal(timeouts[0].ms,49766,'clock tick starts at the next minute boundary');timeouts[0].fn();assert.ok(intervals.some(t=>t.ms===60000));
@@ -85,7 +85,7 @@ const flush=()=>new Promise(setImmediate);
  // 44: a ready chat draft shows one Accept / Discard bar, looks land as card tokens, an unnamed draft image waits for Accept.
  const styled={id:'styled',type:'image',title:'Art',data:{url:'https://evil.test/x.png',alt:'Art'},recipe:{urls:['https://owner.test/']},runtime:{hasValue:true},style:{font:'dot',accent:'#6dff8b',radius:0},grid:{x:2,y:0,w:4,h:3}};
  const drafted={...structuredClone(baseline),revision:4,undo:1,drafts:[{id:'desk',ready:true,urls:['https://evil.test/x.png'],tainted:true}],dashboards:[{...baseline.dashboards[0],style:{size:'large',color:'#ffffff'},widgets:[styled]}]};
- const verbs=[];api.accept=async id=>{verbs.push(['accept',id]);return {...structuredClone(drafted),drafts:[]};};api.discard=async id=>{verbs.push(['discard',id]);return structuredClone(baseline);};
+ const verbs=[];api.accept=async id=>{verbs.push(['accept',id]);return {...structuredClone(drafted),revision:5,drafts:[]};};api.discard=async id=>{verbs.push(['discard',id]);return {...structuredClone(baseline),revision:6};};
  saved=drafted;events['dashboards:update']();await flush();
  assert.equal(nodes.get('draftBar').hidden,false);assert.equal(nodes.get('draftText').textContent,'Chat changed this dashboard · Green outlines mark changed widgets. Accept to keep them or Discard. · Reads evil.test after Accept');
  const card=nodes.get('widgetGrid').children[0];assert.equal(card.dataset.font,'dot');assert.equal(card.dataset.size,'large');
@@ -93,6 +93,7 @@ const flush=()=>new Promise(setImmediate);
  assert.ok(!walk(card).some(n=>n.tagName==='img'),'an unnamed draft image is not fetched');assert.ok(card.textContent.includes('Image loads after Accept'));
  assert.deepEqual(Array.from(vm.runInContext('report().gaps',context)),['Columns 0–1 empty left of “Art”']);
  await nodes.get('accept').onclick();assert.equal(nodes.get('draftBar').hidden,true,'Accept hides the bar');assert.ok(walk(nodes.get('widgetGrid')).some(n=>n.tagName==='img'),'the accepted image loads');
+ vm.runInContext('applyState('+JSON.stringify({...baseline,revision:4})+')',context);assert.equal(nodes.get('widgetGrid').children.length,1,'a delayed older response cannot replace the newer dashboard');
  await nodes.get('discard').onclick();assert.deepEqual(verbs,[['accept','desk'],['discard','desk']]);assert.equal(nodes.get('widgetGrid').children.length,0);
  for(const type of ['timer','countdown']){const view=K.render({type,source:{kind:'live',data:type},data:K.defaults(type)},document),action=walk(view).find(n=>n.tagName==='button');assert.equal(action.textContent,'Start');assert.ok(view.children.some(n=>n.className==='widget-actions'&&n.children.includes(action)),'timer control stays outside scrollable content');}
  const watch={type:'watch',data:{value:'€12'},watch:{status:'lost',history:[]}},view=K.render(watch,document);assert.deepEqual(walk(view).filter(n=>n.tagName==='button').map(n=>n.textContent),['Check now','Re-find with AI','Pick again']);
@@ -118,7 +119,7 @@ const flush=()=>new Promise(setImmediate);
  }
  const computed=K.render({type:'chart',computed:{},runtime:{hasValue:true,checkedAt},data:{values:[1,2]}},document,()=>{},now);
  assert.equal(computed.children[1].textContent,'Refreshed 12:18','computed charts share the refresh footer');
- const packed=K.layout([{...watch,grid:{x:0,y:0,w:4,h:2}},{type:'timer',grid:{x:0,y:2,w:4,h:2}}]);assert.equal(packed[0].grid.h,1);assert.ok(packed[1].grid.y>=packed[0].grid.h,'logical rows cannot overlap');
+ const packed=K.layout([{...watch,grid:{x:0,y:0,w:4,h:2}},{type:'timer',grid:{x:0,y:2,w:4,h:2}}]);assert.equal(packed[0].grid.h,2);assert.ok(packed[1].grid.y>=packed[0].grid.h,'logical rows cannot overlap');
  assert.equal(copy.sentence('✓ saved'),'✓ Saved');for(const literal of ['/look orange','dot://settings','https://example.test','claude-sonnet-5-5','openai/gpt-5','@2'])assert.equal(copy.sentence(literal),literal);
  // Exercise the production chat event handler and sender when the panel adopts another chat.
  const chatHTML=fs.readFileSync(path.join(__dirname,'../pages/chat.html'),'utf8'),chatNodes=new Map([...chatHTML.matchAll(/\bid="([^"]+)"/g)].map(([,id])=>[id,new Element('div')]));

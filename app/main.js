@@ -274,6 +274,7 @@ function createWindow(P, { fill, body } = {}) {
     },
     raiseShell: () => raiseShell(W), // re-adding moves it to the top
     onSlash: () => focusShell(W, 'command', '/'),
+    onDashboardDefault: id => { const d=dashboards.of(P).get(id);if(d){W.dashboardId=d.id;W.dashboardName=d.slug;} },
     onVisit: v => { if (!P.incognito) history.of(P).add(v); },   // pass D1: an incognito window records nothing
     onTitle: v => { if (!P.incognito) history.of(P).title(v); },
     titleOf: (space, url) => (P.incognito ? '' : history.of(P).titleOf(space, url)), // a restored tab's title before it loads
@@ -756,9 +757,10 @@ async function homeCommand(P, text, model = false) {
   if (!t) return BAD;
   const dash = dashboards.of(P).get(normCmd(t).slice(1));
   if (dash) return dashboards.open(P, dash.id);
+  if(normCmd(t)==='/home'){const id=require('./dashboard-defaults').chosen(P,m.currentSpace());if(id)return dashboards.open(P,id);}
   // no home tab yet: one is opened in the background to read the page's commands, and closed again when nothing runs
-  const had = m.homeTab(),
-    probe = had ?? m.create({ activate: false });
+  const had = m.homeTab({startPage:true}),
+    probe = had ?? m.create({ activate: false, homeDefault: false });
   const refuse = r => {
     if (had == null) m.close(probe, { quiet: true });
     return r;
@@ -778,7 +780,7 @@ async function homeCommand(P, text, model = false) {
   const word = normCmd(match.c).slice(1),
     space = startPage.isCore(match.c) && word !== 'home' ? m.spaces.resolve(word) : null;
   if (space) m.setSpace(space);
-  const tabId = m.homeTab({ create: true });
+  const tabId = m.homeTab({ create: true, startPage: true });
   m.activate(tabId);
   const before = known.dashboard || 'home';
   await m.homeRun(tabId, match.c);
@@ -787,8 +789,8 @@ async function homeCommand(P, text, model = false) {
 }
 async function homeCommands(P) {
   const m = tabs.of(P),
-    had = m.homeTab(),
-    probe = had ?? m.create({ activate: false });
+    had = m.homeTab({startPage:true}),
+    probe = had ?? m.create({ activate: false, homeDefault: false });
   try {
     return (await m.homeState(probe)).commands.map(row => ({
       ...row,
@@ -887,7 +889,7 @@ function registerIpc() {
   // The start page's commands (17.8.2): a hidden one (not a dashboard, Show in bar off) is refused, nothing driven.
   handle('home:command', ({text}, {profile}) => homeCommand(profile,text));
   handle('home:state', async (_p, meta) => {
-    const m = M(meta), tabId = m.homeTab();
+    const m = M(meta), tabId = m.homeTab({startPage:true});
     if (tabId == null) return { ok: false, error: 'no-home' };
     return { ok: true, tabId, state: await m.homeState(tabId) };
   });
@@ -954,15 +956,16 @@ function registerIpc() {
   // pass 4 (16.9): /chat and the bar's chat icon open the side panel beside the page; its "expand" (chat:expand) opens
   // the full dot://chat tab, which then replaces the panel.
   handle('chat:open', (_p, meta) => ({ ok: true, open: setDock(Wof(meta.profile), true) }));
-  handle('dashboard:chat', async ({id}, {profile}) => {
+  handle('dashboard:chat', async ({id,kind}, {profile}) => {
     if(typeof id!=='string'||id.length>80)return BAD;
+    const request=kind===undefined?undefined:require('./dashboard-gallery').prefill(kind,dashboards.sourceRegistry);
     const d = require('./dashboards').of(profile).get(id);
     if (!d) return {ok:false,error:'not-found'};
     const W = Wof(profile);
     setDock(W, true);
     const wc = W.dock.webContents;
     if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve));
-    wc.send('chat:update', {kind:'dashboard-context',id:d.id,name:d.name});
+    wc.send('chat:update', {kind:'dashboard-context',id:d.id,name:d.name,request});
     return {ok:true};
   }, ['dashboard']);
   handle('chat:bar', async ({text},{profile}) => {
@@ -1081,7 +1084,7 @@ function runSmoke(W) {
       return getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim() === '${W.barH}px' && !document.querySelector('#address')
         && !!c && !!a && c.height > 0 && c.top >= a.bottom && c.bottom <= ${W.barH};
     })()`) === true;
-    const state = await W.tabs.homeState(W.tabs.homeTab({ create: true }));
+    const state = await W.tabs.homeState(W.tabs.homeTab({ create: true, startPage: true }));
     checks.home = true;
     checks.dotRun = !!state && Array.isArray(state.commands) && state.commands.length > 0;
     finish(Object.values(checks).every(Boolean), 'check-failed');

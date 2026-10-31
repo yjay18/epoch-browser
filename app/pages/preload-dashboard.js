@@ -3,7 +3,8 @@ const {contextBridge,ipcRenderer}=require('electron');
 if(location.protocol==='file:'&&/\/pages\/dashboard\.html$/.test(location.pathname)){
  const call=(ch,p={})=>ipcRenderer.invoke(ch,p);
  contextBridge.exposeInMainWorld('dotDashboard',{
-  current:()=>call('dashboards:current'),chat:id=>call('dashboard:chat',{id}),accept:id=>call('dashboards:accept',{id}),discard:id=>call('dashboards:discard',{id}),open:id=>call('dashboards:open',{id}),create:name=>call('dashboards:new',{name}),
+  current:filters=>call('dashboards:current',{filters}),chat:(id,kind)=>call('dashboard:chat',{id,kind}),accept:id=>call('dashboards:accept',{id}),discard:id=>call('dashboards:discard',{id}),open:id=>call('dashboards:open',{id}),create:name=>call('dashboards:new',{name}),
+  layout:(id,change,revision)=>call('dashboards:layout',{id,change,revision}),gallery:type=>call('dashboards:gallery',{type}),retry:id=>call('dashboards:refresh',{id}),defaults:()=>call('dashboards:defaults'),setDefault:(space,id)=>call('dashboards:default',{space,id}),undo:()=>call('dashboards:undo'),
   edit:(id,patch,revision)=>call('widget:edit',{id,patch,revision}),plugins:()=>call('plugins:list'),link:url=>call('dashboard:link',{url}),interact:(id,action,value)=>call('widget:interact',{id,action,value}),
   refresh:id=>call('widget:refresh',{id}),estimate:id=>call('widget:estimate',{id}),generate:request=>call('widget:generate',{request}),configure:(id,patch)=>call('widget:configure',{id,patch}),
   pick:id=>call('watch:pick',{id}),refind:id=>call('watch:refind',{id}),confirm:(id,yes)=>call('watch:confirm',{id,yes}),

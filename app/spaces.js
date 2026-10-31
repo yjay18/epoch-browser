@@ -111,6 +111,7 @@ function create(c) {
       if (spaces.length < 2) throw codeErr('bad-input', 'Dot needs at least one space');
       const at = spaces.findIndex(s => s.id === id), removed = spaces.splice(at, 1)[0];
       try { save(); } catch (e) { spaces.splice(at, 0, removed); throw e; }
+      try { require('./dashboard-defaults').of(P).clearSpace(id); } catch {} // a missing space never uses its old home choice
       return removed;
     },
     partitionOf: id => partitionFor(P, id),

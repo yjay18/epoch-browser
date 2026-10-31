@@ -70,6 +70,7 @@
                   "title": {
                     "type": "string"
                   },
+                  "follows": {"type":"string","description":"Leader widget id on this dashboard; empty string clears. No self-links or cycles; at most four followers."},
                   "grid": {
                     "type": "object",
                     "properties": {

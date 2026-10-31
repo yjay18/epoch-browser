@@ -7433,3 +7433,76 @@ neither listed nor importable and a linked extension manifest fails only its cat
 while an import reads them, that startup removes a dead import's marked copy but no unmarked folder, and that shutdown
 cancels a running import and removes its copy. The preview lists only categories the source has (or that failed with a
 message). A failed import cleanup no longer blocks quitting (startup removes stale copies).
+
+## 74. Wave 4: direct layout, freshness and linked widgets (overrides §29's no-pointer-editing rule)
+
+The dashboard retains chat editing and adds an owner layout draft. `pages/dashboard-layout.js` owns Edit layout
+(also ⌘E), Done/Cancel, pointer handles, the dot guide, keyboard moves, Shift+arrow resizing and live announcements.
+Escape cancels. It submits only checked geometry, removals, linked ids and gallery kinds through
+`dashboards:layout {id,revision,change:{positions,remove,add}}`. Main accepts only this profile's dashboard page,
+checks the dashboard attached to that tab and rejects private windows, stale revisions, unknown/duplicate ids and
+out-of-range coordinates. One save makes one Undo version. New gallery cards may carry validated temporary ids, resolved to main-generated UUIDs in the same save so they can
+be linked before Done. Renderer payloads cannot supply content, recipes,
+accounts, URLs or code. Chat changes arriving during editing discard the local layout and announce “Changed by chat”.
+During an existing chat draft, owner geometry/removals also update its saved base; safe gallery additions go into
+both. Moving a draft-only widget never adopts its source/content. Accept/Discard retain their existing authority.
+
+`dashboard-layout.js` is the shared validator, graph checker, snapper and placement function (including offscreen
+inspection). `grid.h` is now 1–12. One remains content height; greater heights span logical rows with a fixed height
+of h × 96 px plus the active row gaps, with content scrolling inside. The moved card keeps its requested row while
+other cards pack around it. Direct saves mark `directLayout:true` so reload preserves deliberate empty rows.
+Pre-wave dashboard stores migrate their old ignored heights to 1 once; `layoutVersion:1` on disk preserves explicit
+heights thereafter. Automatic new/chat widgets use height 1 unless an explicit height is supplied.
+
+`dashboard-gallery.js` lists kit TYPES in their existing order and appends validated source variants. It tries
+registered source kinds through `K.widget`, so new types such as agenda, queue, mail, packages, focus, habit and
+capture appear without a second type list. Valid `{kind,data}` variants (including downloads, panels, sites, budget
+and routines) are discovered from the glyph catalogue and source registry. Only kit-validated empty defaults are
+accepted; recipe/watch/computed defaults always require chat. Every default is validated again on save. No account is selected
+automatically. Picking a local source reads a bounded preview without persisting it; account-backed previews stay
+empty and read no account. Unbacked recipe/watch/computed kinds open attached chat with a prefilled request and never run merely
+because the gallery opens. Dot icons use the packaged 7×7 masks in data/widget-glyphs.json and SVG circles, never paths.
+Remove stays local until Done; Cancel and Undo restore it.
+
+`dashboards.registerSource(kind,{snapshot(P,w,{force,filter,readOnly}),...})` is the shared main-process registry.
+Built-ins are installed by `dashboard-sources.js`; a later partial handler falls back to the earlier handler when it
+returns null (needed for owner/dot local variants). Snapshot handlers may be synchronous or asynchronous; current-page
+IPC awaits them. `readOnly:true` is passed for inspection and when no dashboard is active. Source handlers own parsing
+of connected snapshot fields; existing kit data still passes `K.data`, and transient extended data/local fields are
+bounded and never persisted. `dashboard-linked.js` attaches calendar/repository keys and applies transient filters;
+agenda snapshots keep calendar provenance by reading each configured non-secret account id separately.
+
+Every computed source may attach `meta:{label,updatedAt,staleAfter,error?,retry?}`. `K.freshness` renders the one shared
+footer, including placeholder/error paths; the page also attaches it to source renderers that return early. It shows
+relative age, a full local timestamp title, Stale after the deadline, short errors and Retry. Live clocks/timers have
+no footer. Watch/recipe/computed updates retain a separate successful `updatedAt`; `checkedAt` remains the attempt
+time used by scheduling, so a failed read or lost locator cannot make retained data look newly updated. Legacy
+values fall back to their existing timestamp until the next refresh. `dashboards:refresh {id}` (dashboard/settings only) calls the shared `dashboards.refresh(P,widgetId)`, refuses
+private/drafted dashboards and limits each profile/widget to one attempt per ten seconds, including failures. Built-in
+weather retries use the existing scene-info transport; recipe/watch/computed retry uses widget-service's existing
+approval/cap gates. No new HTTP transport or credential access is introduced.
+
+`dashboard-defaults.js` stores `{v:1,choices:{spaceId:dashboardId}}` in per-profile dashboard-defaults.json (bounded
+64 KB reader, private atomic writer). Settings › Widgets and the dashboard ⋯ → Use for this space picker choose it.
+Deleting a dashboard through the store, or deleting its space, clears the choice; missing targets fall back to the
+start page. Private windows never open this store. New-tab, Home and `/home` use the choice. Internal dashboard tabs
+remember their selected dashboard so returning from another space restores the correct one; command catalogue
+probes explicitly request a start-page tab and do not accidentally run start-page scripts on a dashboard.
+
+A widget's optional `follows` is validated on create/save/chat edits and layout saves: both widgets must be linkable,
+the leader must exist on that dashboard, no self-links/cycles, at most four followers. Lists/feeds/links use item `key`,
+tables use optional `rowKeys`, agendas use calendar keys, queues repository keys and site-time rows their domain.
+Selection sends only bounded `{key,label}` through current-page snapshot reads and stays in renderer memory. Followers
+show “Filtered by … ×”; clearing removes the ephemeral selection. Removing a leader unlinks its followers, including
+saved draft bases. `dashboard-context.js` marks account-backed attachments as untrusted using the same three taint
+flags as Recall. Mail data is reduced to counts; mail inspections render offscreen from that reduced snapshot so
+subjects, previews and bodies cannot appear in either a chat report or a screenshot. Agents/MCP gain no new surface.
+
+Verification: `test/wave4-layout.js` runs in npm run check, using temp profiles, fake sources, a network-denying fetch,
+real store/revision/draft/Undo logic and production keyboard/pointer handlers. It covers the graph and all filter
+adapters, gallery defaults, height migration/persistence, private refusal, per-space cleanup, source fallback and Retry.
+`test/e2eWave4Layout.js` is registered in e2e.js for hidden native UI/IPC coverage. `passWave4Layout` adds nine shot scenes:
+edit, static mid-resize, gallery, fresh/stale/error footers dark and light, space picker, Follow picker, filtered
+follower and Settings defaults. The expected total is **210 PNGs** (201 + 9 on this branch). Node checks establish no
+native visual/input proof: Electron is unavailable in the builder sandbox; the integrator must run e2e and shots after
+merging all three builders and add their scene increments to the common baseline.

@@ -618,7 +618,7 @@ function create(c = {}) {
       persist();
       emit('chat:update',{kind:'dashboard-detached',chatId:chat.id});
     }
-    return dashboard;
+    return require('./dashboard-context').dashboard(dashboard);
   }
   function offerTabEdits(edits, prompt) {
     const summary = edits?.summary();
@@ -795,7 +795,7 @@ function create(c = {}) {
       Object.assign(skills.state, {
         goal: text,
         ownerMessage:text,model:sel.model,window:turnWindow,viewTainted:false,
-        dashboardTainted:chat.messages.some(m=>m.wire?.length||m.refs?.some(r=>!r.url.startsWith('dot://dashboard/')))||!!dashboard?.widgets.some(w=>w.recipe||w.watch||w.computed),
+        dashboardTainted:chat.messages.some(m=>m.wire?.length||m.refs?.some(r=>!r.url.startsWith('dot://dashboard/')))||!!dashboard?.widgets.some(w=>w.recipe||w.watch||w.computed||require('./dashboard-context').external(w)),
         prompt:turnPrompt,
         dashboardId:dashboard?.id,
         ownerContent:chat.messages.filter(m=>m.role==='user').map(m=>m.text).join('\n')+'\n'+text,
@@ -806,6 +806,7 @@ function create(c = {}) {
         labDecision: undefined
       });
       skills.state.tabTainted = skills.state.dashboardTainted;
+      require('./dashboard-context').taint(skills.state,dashboard);
       skills.state.tabCommand = command => browser?.tabCommand(command);
       if (tk) skills.state.taskId = tk.id;
       const pagesOn = () => setting('chat.readPages') !== false;

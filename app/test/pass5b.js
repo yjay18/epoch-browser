@@ -41,7 +41,7 @@ doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
  check(!dashIPC['dashboards:save'],'manual save IPC is gone');
  profiles.bindWindow(Q,{dashboardId:work.id,dashboardName:'work',tabs:{activeId:()=>1,viewOf:()=>null,openInternal:()=>1,wcOf:()=>null,list:()=>({tabs:[{id:1,internal:'dashboard'}]})}});
  try{
-  const opened=dashIPC['dashboards:open']({id:'work'},{profile:Q}),current=dashIPC['dashboards:current']({}, {profile:Q});
+  const opened=dashIPC['dashboards:open']({id:'work'},{profile:Q}),current=await dashIPC['dashboards:current']({}, {profile:Q});
   check(opened.ok&&opened.dashboard.slug==='work'&&current.ok,'legacy incomplete recipes still serve the /work dashboard');
   for(const w of current.dashboards[0].widgets){
    if(w.id.startsWith('old-')&&['clock','timer','countdown'].includes(w.type)){
@@ -82,7 +82,7 @@ doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
  check(S.alert({...watch,watch:{...watch.watch,alert:{kind:'above',threshold:11}}},'$10','$12'),'above crossing');check(!S.alert({...watch,watch:{...watch.watch,alert:{kind:'above',threshold:11}}},'$12','$13'),'one threshold crossing');
  check(S.alert({...watch,watch:{...watch.watch,alert:{kind:'stops',threshold:'stock'}}},'in stock','gone'),'text stops');
  open=false;const before=opens;await S.tick(P,now+86400000);check(opens===before,'closed profile never schedules');open=true;await S.tick(P,now+1000);check(opens===before,'not due');now+=31*60000;await S.tick(P,now);check(opens===before+1,'watch interval schedules');
- found=null;r=await S.refresh(P,watch.id);check(r.ok&&s.find(watch.id).widget.watch.status==='lost','lost state');check(calls===0,'lost does not auto use AI');
+ const watchUpdated=s.find(watch.id).widget.watch.updatedAt;now+=1000;found=null;r=await S.refresh(P,watch.id);check(r.ok&&s.find(watch.id).widget.watch.status==='lost','lost state');check(calls===0,'lost does not auto use AI');check(s.find(watch.id).widget.watch.updatedAt===watchUpdated&&s.find(watch.id).widget.watch.checkedAt>watchUpdated,'a lost watch retains the successful data timestamp');
  require('../providers').setMode(P,'paid');usage.init(tmp);agent.setProvider({name:'fake-widget',available:()=>true,complete:async req=>{calls++;seen=req;return {stop_reason:'end_turn',content:[{type:'text',text:JSON.stringify({value:42,label:'reading'})}],usage:{inTokens:500,outTokens:50}};}});
  const ai=s.add(d.id,{type:'stat',title:'AI',data:{value:1,label:'reading'},recipe:{urls:['https://example.test'],instructions:'read count',shape:'{value:number,label:string}'},schedule:120});
  r=await S.refresh(P,ai.id);check(r.ok&&s.find(ai.id).widget.data.value===42,'validated recipe output');check(s.find(ai.id).widget.data.previous===undefined,'no delta before the first successful refresh');check(calls===1,'one model call per refresh');check(seen.model===agent.MODELS.cheap,'cheap model');check(seen.system.includes('UNTRUSTED DATA'),'prompt injection boundary');check(usage.totals({by:'feature',id:'widget'}).calls===1,'cost recorded');check(S.monthly(P,s.find(ai.id).widget)>0,'monthly from last cost');
@@ -92,7 +92,7 @@ doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
  s.update(ai.id,x=>x.schedule=0,{version:true});const prevCalls=calls;now+=86400000;await S.tick(P,now);check(calls===prevCalls,'manual recipe not scheduled');
  // Invalid model JSON never replaces good data.
  agent.setProvider({name:'fake-widget',available:()=>true,complete:async()=>({content:[{type:'text',text:'{"value":{},"label":"bad"}'}],usage:{inTokens:20,outTokens:10}})});
- r=await S.refresh(P,ai.id);check(!r.ok&&s.find(ai.id).widget.data.value===42,'bad output retains last value');
+ const dataUpdated=s.find(ai.id).widget.runtime.updatedAt;r=await S.refresh(P,ai.id);check(!r.ok&&s.find(ai.id).widget.data.value===42,'bad output retains last value');check(s.find(ai.id).widget.runtime.updatedAt===dataUpdated&&s.find(ai.id).widget.runtime.checkedAt>dataUpdated,'a failed recipe keeps the successful data timestamp');
  const handlers={};usage.register({userData:tmp,send(){},sendTo(){},notify(){},prompt:async()=> 'stop',handle:(ch,fn)=>handlers[ch]=fn});handlers['usage:caps']({caps:{task:.01,month:0,browser:0}});
  agent.setProvider({name:'fake-widget',available:()=>true,complete:async()=>{calls++;return {content:[{type:'text',text:'{"value":99}'}],usage:{inTokens:20,outTokens:10}};}});
  s.update(ai.id,x=>x.recipe.instructions='x'.repeat(2000));handlers['usage:caps']({caps:{task:0,month:0,browser:.01}});usage.record({provider:'fake-widget',model:'x',feature:'widget',inTokens:1,outTokens:1,usd:.02,profile:P.id});
@@ -149,7 +149,7 @@ doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
  const pending=S.refresh(P,ai.id);await new Promise(setImmediate);S.close(P);r=await pending;check(!r.ok&&r.error==='stopped','profile close aborts pending refresh');finish({content:[{type:'text',text:'{"value":999,"label":"late"}'}],usage:{inTokens:20,outTokens:10}});await new Promise(setImmediate);check(s.find(ai.id).widget.data.value===42,'late result never applies after close');
  // Real settings controller under a minimal DOM, with per-profile schedule/cost controls.
  const html=fs.readFileSync(path.join(__dirname,'../pages/settings.html'),'utf8'),nodes=new Map([...html.matchAll(/id="([^"]+)"/g)].map(([,id])=>[id,new Element('div')]));for(const n of nodes.values())n.replaceChildren=function(...xs){this.children=xs;};const events={};
- vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../pages/widgets-settings.js'),'utf8'),{window:{spendWords:require('../pages/spend-words'),dotInternal:{dashboards:{list:async()=>s.list(),estimate:async()=>({ok:true,monthly:1}),configure:async()=>({ok:true})},ai:{providers:async()=>({ok:true,presets:[]})},on:(e,f)=>events[e]=f}},document:{getElementById:id=>nodes.get(id),createElement:t=>new Element(t)}});await new Promise(setImmediate);check(nodes.get('widgetDefaults').children.length===5,'settings has defaults, model, notifications and pause all');check(nodes.get('scheduledWidgets').children.length>=2,'settings lists watches and recipes');
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../pages/widgets-settings.js'),'utf8'),{window:{spendWords:require('../pages/spend-words'),dotInternal:{dashboards:{defaults:async()=>({ok:true,spaces:[],choices:{}}),list:async()=>s.list(),estimate:async()=>({ok:true,monthly:1}),configure:async()=>({ok:true})},ai:{providers:async()=>({ok:true,presets:[]})},on:(e,f)=>events[e]=f}},document:{getElementById:id=>nodes.get(id),createElement:t=>new Element(t)}});await new Promise(setImmediate);check(nodes.get('widgetDefaults').children.length===5,'settings has defaults, model, notifications and pause all');check(nodes.get('scheduledWidgets').children.length>=2,'settings lists watches and recipes');
 
  // Dot-backed cards read this profile's stores, not supplied display figures.
  require('../history').of(P).add({tabId:1,space:'home',url:'https://mine.test/',title:'My visit'});
@@ -181,7 +181,7 @@ doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
   profiles.bindWindow(P,{dashboardId:s.get('work').id});
   const current={};D.register({handle:(ch,fn)=>current[ch]=fn});
   for(let i=0;i<3;i++){
-   reads={};const result=current['dashboards:current']({}, {profile:P});
+   reads={};const result=await current['dashboards:current']({}, {profile:P});
    check(result.ok&&Object.keys(reads).length===6&&Object.values(reads).every(n=>n===1),'current dashboard sources read once per load/update/poll');
    check(result.dashboards.find(d=>d.slug==='personal').widgets.find(w=>w.source.data==='history').data.items.length===0,'hidden dashboards have no computed snapshots');
   }

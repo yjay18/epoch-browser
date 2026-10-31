@@ -32,7 +32,7 @@ if (page) {
     teach: { state: () => call('teach:state', {}), discard: () => call('teach:discard', {}) },
     skills:{list:()=>call('skills:list',{}),approve:(id,apis)=>call('skills:approve',{id,apis})},
     widgetTypes:{list:()=>call('widget-types:list',{}),add:type=>call('widget-types:add',{type}),remove:id=>call('widget-types:delete',{id})},
-    dashboards: { list: () => call('dashboards:list', {}), configure: patch => call('dashboards:configure', { patch }), widget: (id, patch) => call('widget:configure', { id, patch }), refresh: id => call('widget:refresh', { id }), estimate: id => call('widget:estimate', { id }) },
+    dashboards: { defaults: () => call('dashboards:defaults', {}), setDefault: (space,id) => call('dashboards:default', {space,id}), list: () => call('dashboards:list', {}), configure: patch => call('dashboards:configure', { patch }), widget: (id, patch) => call('widget:configure', { id, patch }), refresh: id => call('widget:refresh', { id }), estimate: id => call('widget:estimate', { id }) },
     looks: { get: () => call('looks:get', {}), change: (request, id) => call('looks:change', { request, id }) },
     plugins: {
       list: () => call('plugins:list', {}), restoreLook: version => call('plugins:restore-look', { version }), read: id => call('plugins:read', { id }), configure: patch => call('plugins:configure', { patch }),

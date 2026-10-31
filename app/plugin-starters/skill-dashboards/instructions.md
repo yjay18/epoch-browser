@@ -45,3 +45,9 @@ Every change returns a rendered report with widget id, kind, title, state and vi
 For /dash goals and accepted findings offers, use only those same backed widgets. A research answer is not permission to label invented summaries as owner content. Use recipes with known source URLs; ask when the source is missing. Dot offers a dashboard only for structured findings outside dashboard chat; never add this offer yourself inside dashboard chat.
 
 Owners may also right-click any widget for Edit (title, data and look), Move or Remove. Direct edits save immediately outside the chat draft. Chat remains the fast path.
+
+Widgets may follow a list, links, feed, table, agenda, queue or time-per-site widget on the same dashboard.
+Set `patch.follows` to the leader's widget id, or an empty string to unlink. Notes and checklists cannot follow.
+Self-links, cycles, missing leaders and more than four followers per leader are refused. Selection filters are
+local to the owner's page; never persist a selected item. Table data may carry `rowKeys` alongside `rows`, and
+list items may carry an optional `key`. Grid height is 1–12: 1 sizes to content; larger heights scroll in fixed rows.
