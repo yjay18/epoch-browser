@@ -7,8 +7,10 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, inv
   let text = '', web, artTab, edit, settings, pick, board;
   clipboard.writeText = value => { text = value; }; clipboard.readText = () => text; clipboard.writeImage = () => {};
   const run = (id, js) => W(id).executeJavaScript(js, true);
+  // The test window is never shown: as e2eD does for its ghost panel, keep each test tab 'visible' so it paints, captures and decodes images.
+  const shown = id => W(id).setBackgroundThrottling(false);
   try {
-    web = tabs.create({ url: fixture.base + '/' }); await loaded(web); W(web).setZoomFactor(1);
+    web = tabs.create({ url: fixture.base + '/' }); await loaded(web); W(web).setZoomFactor(1); shown(web);
     await until(() => S('!!window.dotImages'));
     await S("window.__imageStreams=0;dot.on('image:card',d=>{if(d.streaming)window.__imageStreams++});true");
     pick = actions.screenshot(owner); await until(() => selection.pending.has(owner));
@@ -24,7 +26,7 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, inv
     check('Wave 5 Image screenshot masks password pixels before sending', fixture.masked);
     actions.close(owner);
     const params = { mediaType: 'image', srcURL: fixture.base + '/image.png', x: 180, y: 180 }, group = actions.menuItems(web, params, P0, owner.tabs)[0];
-    check('Wave 5 Image right-click Dot menu actions', group.label === 'Dot' && group.submenu.map(x => x.label).join('|') === 'Explain image|Copy text from image|Translate text in image|Describe for me|Find image source|Edit image…');
+    check('Wave 5 Image right-click Dot menu actions', group.label === 'Image tools' && group.submenu.map(x => x.label).join('|') === 'Explain image|Copy text from image|Translate text in image|Describe for me|Find image source|Edit image…');
     const fetched = fixture.imageRequests;
     group.submenu[0].click();
     check('Wave 5 Image Explain opens an image card', !!await until(() => S("!document.getElementById('imagePopover').hidden && document.getElementById('imageAnswer').textContent.includes('quiet coast')")));
@@ -40,10 +42,10 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, inv
       check('Wave 5 Image ' + action + ' uses a masked crop without fetching', result.ok && fixture.imageRequests === fetched); actions.close(owner);
     }
     board = require('../dashboards').of(P0).create('Image lane fixture');
-    artTab = art.open(owner).id; await loaded(artTab); await until(() => run(artTab, "!document.getElementById('generate').disabled"));
+    artTab = art.open(owner).id; await loaded(artTab); shown(artTab); await until(() => run(artTab, "!document.getElementById('generate').disabled"));
     const initial = art.library(P0).list().length;
     await run(artTab, "document.getElementById('prompt').value='A quiet coast';document.getElementById('make').requestSubmit();true");
-    check('Wave 5 Image Make art saves two fake variations', !!await until(() => run(artTab, "document.querySelectorAll('.art-result').length===2 && !document.getElementById('generate').disabled"), 10000) && art.library(P0).list().length === initial + 2);
+    check('Wave 5 Image Make art saves two fake variations', !!await until(() => run(artTab, "document.querySelectorAll('.art-result').length===2 && !document.getElementById('generate').disabled"), 10000) && art.library(P0).list().length === initial + 2, await run(artTab, "document.getElementById('status').textContent+' · '+document.querySelectorAll('.art-result').length") + ' · library ' + art.library(P0).list().length);
     await run(artTab, "(()=>{const s=document.querySelector('.art-result select');s.value='Dot style';s.dispatchEvent(new Event('change'));return true})()");
     check('Wave 5 Image Dot style is a local canvas toggle', await run(artTab, "document.querySelector('.art-result select').value==='Dot style' && document.querySelector('.art-result canvas').getContext('2d').getImageData(0,0,1,1).data[0]===0"));
     await run(artTab, `(()=>{const c=document.querySelector('.art-result'),target=c.querySelector('[aria-label="Use image as"]');target.value=${JSON.stringify(board.id)};[...c.querySelectorAll('button')].find(b=>b.textContent==='Use as').click();return true})()`);
@@ -56,7 +58,7 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, inv
     actions.close(owner); store.set('media', { ...savedMedia, describeMissingAlt: true }); await actions.describe(owner);
     check('Wave 5 Image VoiceOver labels only images missing alt', await run(web, "document.getElementById('hero').getAttribute('aria-label')?.includes('coast') && !document.getElementById('second').hasAttribute('aria-label')")); actions.close(owner);
     check('Wave 5 Image closing restores page accessibility labels', await run(web, "!document.getElementById('hero').hasAttribute('aria-label')"));
-    edit = art.openEditor(owner, fixture.image).id; await loaded(edit); await until(() => run(edit, "document.getElementById('width').value==='640'"));
+    edit = art.openEditor(owner, fixture.image).id; await loaded(edit); shown(edit); await until(() => run(edit, "document.getElementById('width').value==='640'"));
     await run(edit, "document.getElementById('aspect').value='1';document.getElementById('aspect').dispatchEvent(new Event('change'));document.getElementById('crop').click();document.getElementById('rotate').click();true");
     check('Wave 5 Image local crop and rotate with undo', await run(edit, "document.getElementById('canvas').width===400 && document.getElementById('canvas').height===400 && !document.getElementById('undo').disabled"));
     const before = fixture.fake.requests.length; await run(edit, "document.getElementById('remove').click();true");

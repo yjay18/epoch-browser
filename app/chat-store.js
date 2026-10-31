@@ -148,8 +148,8 @@ const deps = () => D || (D = {
   tabs: require('./tabs'), agent: require('./agent'), settings: require('./settings-store'), keys: require('./keys'),
   memories: require('./memories'), usage: require('./usage'), providers: require('./providers'), safe: () => require('electron').safeStorage
 });
-/** Test hook: replace some dependencies. */
-function _setDeps(partial) { D = { ...deps(), ...partial }; }
+/** Test hook: replace some dependencies; null restores the real ones. */
+function _setDeps(partial) { D = partial ? { ...deps(), ...partial } : null; }
 
 
 // providers.js owns presets, endpoints, Free/Paid, model lists and prices; chat only filters, shows and calls.

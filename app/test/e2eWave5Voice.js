@@ -57,7 +57,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     await until(() => C('!!window.dotVoiceChat')); await C('dotVoiceChat.ready');
     await click(cwc, '#voiceEngineButton');
     check('Wave 5 Voice composer engine menu renders both engines', !!await until(() => C("!document.getElementById('voiceEngineMenu').hidden && document.querySelectorAll('#voiceEngineMenu button').length===2")), await C("JSON.stringify({btn: !!document.getElementById('voiceEngineButton'), btnHidden: document.getElementById('voiceEngineButton')?.hidden, rect: document.getElementById('voiceEngineButton')?.getBoundingClientRect(), menu: !!document.getElementById('voiceEngineMenu'), menuHidden: document.getElementById('voiceEngineMenu')?.hidden, items: document.querySelectorAll('#voiceEngineMenu button').length})"));
-    await click(cwc, '#voiceEngineMenu [data-engine="standard"]');
+    await click(cwc, '#voiceEngineMenu [data-engine="standard"]'); await until(() => C("document.getElementById('voiceEngineMenu').hidden")); // the choice ends any voice session, so it must land first
     fake.transcript('Tell me about the coast');
     const voiceStart = await C("(async()=>{try{window.w5OriginalPlay=DotAudio.play;DotAudio.play=()=>{let end;const finished=new Promise(r=>end=r);return {finished,stop(){end();}}};DotAudio.fake();await dotVoiceChat.start();return 'ok'}catch(e){return 'ERR '+(e&&e.stack||e)}})()");
     check('Wave 5 Voice Standard voice mode starts', voiceStart === 'ok', voiceStart);

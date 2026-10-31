@@ -8226,7 +8226,7 @@ untrusted text, so chat's existing view/tab/dashboard taint and confirmation gat
 or MCP authority exists. Reload (including the same address), crash, navigation, tab change, Escape, hiding,
 unloading, window close and the 30-minute per-use limit abort outstanding work and release card state.
 
-**I2 Image menus.** The existing `nav-extras` builder appends a Dot submenu for image context menus: Explain image,
+**I2 Image menus.** The existing `nav-extras` builder places an “Image tools” submenu right after Save image in image context menus: Explain image,
 Copy text from image, Translate text in image, Describe for me, Find image source and Edit image…. Ordinary Dot
 internal pages cannot supply image sources. Explain, Copy text, Translate text and Describe get pixels only from `page-capture.capture()`, never from a network fetch, data-URL decode or blob fetch. An isolated-world probe retains the context image, scrolls it into view with nearest/instant scrolling if needed, and rechecks its rect after capture. Main requires the capture's WeakMap attestation (exact contents, document, viewport, masks and zoom), intersects the rect with that viewport and crops only the masked snapshot. Any intersecting mask, including an `<img id="password">`, or failed/changed/unattested capture refuses with “This image is near a private field”. Data and blob images follow this same path. Scrolling does not alter image semantics.
 
