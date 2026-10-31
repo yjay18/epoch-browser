@@ -329,8 +329,9 @@ function createManager(o) {
   }
   /** A tab fills the frame, or its pane of a split (25.5). */
   function place(t) {
-    if (t.id === fsId) { const [width, height] = opts.win.getContentSize(); return t.view.setBounds({ x: 0, y: 0, width, height }); } // the whole window
-    const s = pairs.get(t.id); t.view.setBounds(s ? panes(s)[s.left === t.id ? 'left' : 'right'] : frame());
+    if (t.id === fsId) { const [width, height] = opts.win.getContentSize(); return require('./motion').bounds(opts.win, t.view, { x: 0, y: 0, width, height }, null); } // the whole window
+    const s = pairs.get(t.id);
+    require('./motion').bounds(opts.win, t.view, s ? panes(s)[s.left === t.id ? 'left' : 'right'] : frame(), s ? `${s.left}:${s.right}` : 'single');
   }
   /** The bar's height (81, or 109 with the bookmarks bar) and the side panel's width; call layout() after. */
   function setFrame({ barHeight, right, left, bottom } = {}) {

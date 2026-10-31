@@ -4,6 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const settings = require('./settings-store');
 const profiles = require('./profiles');
+const motion = require('./motion');
 const STRIP = 52, HEADER = 34, HANDLE = 6, DEFAULT_WIDTH = 760, PERFORMANCE = '$performance';
 const clampWidth = (value, width, room = width) => Math.round(Math.max(0, Math.min(Math.max(360, value), Math.floor(width * .85), room)));
 const sessions = new Map();
@@ -24,6 +25,7 @@ const unreadCount = title => { const match = /^\s*\(([1-9][0-9]{0,5})\)\s*\S/.ex
 function state(W) { const c = config(W.profile); return { ...c, panels: c.panels.map(p => ({ ...p, unread: p.showUnread === false ? 0 : W.panelUnread?.get(p.id) || 0 })), enabled: !W.profile.incognito && c.enabled, active: W.panelId || null, pinned: !!W.panelPinned, showing: !!W.panelShowing }; }
 function chrome(W, surface, bounds) {
   const view = new (require('electron').WebContentsView)({ webPreferences: { ...W.phasePrefs, preload: path.join(__dirname, 'preload-shell.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  view.setBackgroundColor(motion.color(W.profile));
   const wc = view.webContents;
   profiles.tag(wc, W.profile); require('./looks').attach(wc, W.profile, 'shell');
   wc.on('will-navigate', e => e.preventDefault()); wc.on('will-redirect', e => e.preventDefault()); wc.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -63,6 +65,7 @@ function open(W, id) {
     if (!W.performanceView) W.performanceView = chrome(W, 'performance');
   } else if (!W.panels.has(id)) {
     const view = new (require('electron').WebContentsView)({ webPreferences: { ...W.phasePrefs, ...require('./tabs').tabPrefs(), session: sessionFor(W.profile, id), sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    view.setBackgroundColor(motion.color(W.profile));
     const wc = view.webContents;
     profiles.tag(wc, W.profile);
     require('./safe-browsing').watch(W.profile, wc);
@@ -117,7 +120,7 @@ async function readOwnerPanel(W, expected, { signal, safetyStart, readSource }) 
   if (!after || after.panelId !== expected.panelId || after.url !== expected.url) throw new Error('The side panel changed. Attach it again.');
   return result.page;
 }
-function layout(W, { width, height, top, bottom, page }) {
+function layout(W, { width, height, top, bottom, page, bg = motion.color(W.profile) }) {
   sync(W);
   const on = state(W).enabled && !page, strip = on ? STRIP : 0;
   const saved = config(W.profile).panels.find(p => p.id === W.panelId);
@@ -125,20 +128,19 @@ function layout(W, { width, height, top, bottom, page }) {
   W.panelShowing = panel > 0;
   if (!panel) { W.panelDragging = false; delete W.panelWidth; }
   const y = bottom ? 0 : top, h = Math.max(0, height - top);
+  for (const v of [W.sidebarView, W.panelBar, W.performanceView, ...W.panels?.values() || []]) if (v) v.setBackgroundColor(bg);
   if (panel && !W.panelFrame) W.panelFrame = chrome(W, 'panelframe');
-  if (W.panelFrame) { W.panelFrame.setVisible(panel > 0); W.panelFrame.setBounds({ x: strip, y, width: panel + 18, height: h }); }
-  if (W.performanceView) { W.performanceView.setVisible(panel > 0 && W.panelId === PERFORMANCE); W.performanceView.setBounds({ x: strip, y: y + HEADER, width: panel, height: Math.max(0, h - HEADER) }); }
+  const offset = { x: -Math.max(panel, W.panelBar ? motion.target(W.panelBar).width : DEFAULT_WIDTH) - strip - 18 };
+  const place = (v, b, visible) => { if (v) motion.place(W.win, v, b, visible, offset); };
+  place(W.panelFrame, { x: strip, y, width: panel + 18, height: h }, panel > 0);
+  place(W.performanceView, { x: strip, y: y + HEADER, width: panel, height: Math.max(0, h - HEADER) }, panel > 0 && W.panelId === PERFORMANCE);
   if (panel && !W.panelDivider) W.panelDivider = chrome(W, 'panelresize', { x: strip + panel, y, width: HANDLE, height: h });
-  if (W.sidebarView) { W.sidebarView.setVisible(on); W.sidebarView.setBounds({ x: 0, y, width: STRIP, height: h }); }
-  if (W.panelBar) { W.panelBar.setVisible(panel > 0); W.panelBar.setBounds({ x: strip, y, width: panel, height: HEADER }); }
-  for (const [id, view] of W.panels || []) {
-    view.setVisible(panel > 0 && id === W.panelId);
-    view.setBounds({ x: strip, y: y + HEADER, width: panel, height: Math.max(0, h - HEADER) });
-  }
+  if (W.sidebarView) motion.place(W.win, W.sidebarView, { x: 0, y, width: STRIP, height: h }, on, { x: -STRIP });
+  place(W.panelBar, { x: strip, y, width: panel, height: HEADER }, panel > 0);
+  for (const [id, view] of W.panels || []) place(view, { x: strip, y: y + HEADER, width: panel, height: Math.max(0, h - HEADER) }, panel > 0 && id === W.panelId);
   if (W.panelDivider) {
     const v = W.panelDivider, origin = strip;
-    v.setVisible(panel > 0);
-    v.setBounds(W.panelDragging ? { x: origin, y, width: Math.max(0, width - origin), height: h } : { x: origin + panel, y, width: HANDLE, height: h });
+    place(v, W.panelDragging ? { x: origin, y, width: Math.max(0, width - origin), height: h } : { x: origin + panel, y, width: HANDLE, height: h }, panel > 0);
     if (panel) {
       W.win.contentView.addChildView(v);
       v.webContents.send('sidebar:resize', { width: panel, max: clampWidth(width, width, width - origin - HANDLE - 18), dragging: !!W.panelDragging });
@@ -149,7 +151,7 @@ function layout(W, { width, height, top, bottom, page }) {
   return { strip, panel: panel ? panel + HANDLE : 0 };
 }
 function raise(W) {
-  for (const v of [W.panelFrame, W.panels?.get(W.panelId), W.performanceView, W.panelBar, W.panelDivider]) if (v?.getVisible()) W.win.contentView.addChildView(v);
+  for (const v of [W.panelFrame, W.panels?.get(W.panelId), W.performanceView, W.panelBar, W.panelDivider, W.sidebarView]) if (v?.getVisible()) W.win.contentView.addChildView(v);
 }
 function close(W, outside = false) {
   if (!W.panelId || (outside && W.panelPinned)) return false;

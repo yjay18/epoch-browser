@@ -6,12 +6,13 @@ const profiles = require('./profiles');
 const tabs = require('./tabs');
 const settings = require('./settings-store');
 const archives = require('./archived-tabs');
+const motion = require('./motion');
 const states = new WeakMap();
 const BAD = { ok: false, error: 'bad-input' };
 const WORLD = 1016, THRESHOLD = 160;
 let context;
 const state = W => {
-  if (!states.has(W)) states.set(W, { peek: null, chrome: null, mode: null, cache: new Map(), captures: new Set(), gestures: new WeakMap(), generation: new Map(), swipe: null, hover: 0 });
+  if (!states.has(W)) states.set(W, { peek: null, closing: null, chrome: null, mode: null, cache: new Map(), captures: new Set(), gestures: new WeakMap(), generation: new Map(), swipe: null, hover: 0 });
   return states.get(W);
 };
 const windowFor = m => context?.windowsOf(m.profile).find(W => W.tabs === m);
@@ -73,8 +74,9 @@ function layout(W) {
   const [width, height] = W.win.getContentSize();
   if (s.mode === 'peek') {
     const b = peekBounds(W);
-    s.chrome.setBounds({ x: 0, y: 0, width, height });
-    s.peek.view.setBounds({ ...b, y: b.y + 44, height: Math.max(1, b.height - 44) });
+    s.peek.view.setBackgroundColor(motion.color(W.profile));
+    motion.place(W.win, s.chrome, { x: 0, y: 0, width, height }, true);
+    motion.place(W.win, s.peek.view, { ...b, y: b.y + 44, height: Math.max(1, b.height - 44) }, true);
     s.info = { ...s.info, bounds: b, frame: W.tabs.frame() }; paint(W);
   } else if (s.mode === 'hover') {
     const r = s.info.rect, w = 272, h = s.info.image ? 212 : 66; // thumbnail 148 + title, domain and padding
@@ -95,26 +97,33 @@ function raise(W) {
 function show(W, mode, info) {
   const s = state(W); chrome(W); s.mode = mode; s.info = info; layout(W); paint(W);
 }
-function close(W, focus = true) {
+function close(W, focus = true, animate = true) {
   const s = states.get(W);
   if (!s) return;
   clearTimeout(s.swipeTimer); clearTimeout(s.hoverTimer); s.hover++; s.swipe = null;
-  if (s.peek) {
-    const p = s.peek; p.cleanup?.(); s.peek = null; p.off?.(); if (!W.win.isDestroyed()) W.win.contentView.removeChildView(p.view);
-    if (!p.view.webContents.isDestroyed()) p.view.webContents.close();
-  }
-  s.mode = null; s.info = null; s.chrome?.setVisible(false);
+  if (!animate && s.closing) motion.cancel(s.closing.view);
+  const p = s.peek, frame = s.chrome;
+  s.peek = null; s.mode = null; s.info = null;
+  if (p) {
+    p.cleanup?.(); p.off?.();
+    const dispose = () => { if (s.closing === p) s.closing = null; if (!W.win.isDestroyed()) W.win.contentView.removeChildView(p.view); if (!p.view.webContents.isDestroyed()) p.view.webContents.close(); };
+    if (animate && !W.win.isDestroyed()) {
+      s.closing = p;
+      motion.place(W.win, p.view, motion.target(p.view), false, { y: 12 }, dispose);
+      if (frame) motion.place(W.win, frame, motion.target(frame), false);
+    } else { motion.cancel(p.view); dispose(); if (frame) { motion.place(W.win, frame, motion.target(frame), false); motion.cancel(frame); } }
+  } else if (frame) { motion.place(W.win, frame, motion.target(frame), false); motion.cancel(frame); }
   if (focus && !W.win.isDestroyed() && W.win.isFocused()) W.tabs.wcOf(W.tabs.activeId())?.focus();
 }
 function peekLink(m, value, space = m.currentSpace()) {
   const W = windowFor(m), url = rules.webUrl(value);
   if (!url || !W || !m.spaces.has(space)) return BAD;
-  close(W, false);
+  close(W, false, false);
   const s = state(W), source = m.resourceTabs().find(t => t.id === m.activeId() && t.space === space && !t.internal);
   // the tab's own webPreferences: "Open as tab" adopts this view as it is
   const view = new (require('electron').WebContentsView)({ webPreferences: { ...W.viewPrefs, ...tabs.tabPrefs(W.profile),
     session: source ? source.wc.session : m.spaces.sessionFor(space), sandbox: true, contextIsolation: true, nodeIntegration: false, disableHtmlFullscreenWindowResize: true } });
-  view.setBorderRadius(14); view.setBackgroundColor('#ffffff'); profiles.tag(view.webContents, W.profile);
+  view.setBorderRadius(14); view.setBackgroundColor(motion.color(W.profile)); profiles.tag(view.webContents, W.profile);
   const wc = view.webContents;
   const off = require('./blocker').watch(W.profile, null, wc); require('./safe-browsing').watch(W.profile, wc);
   s.peek = { view, url, space, off };
@@ -142,6 +151,7 @@ function promote(W) {
   const p = state(W).peek;
   if (!p) return { ok: false, error: 'no-page' };
   // The preview itself becomes the tab, retaining its session, scroll and navigation history.
+  motion.cancel(p.view); motion.cancel(state(W).chrome);
   const view = p.view; p.cleanup?.(); p.off?.(); state(W).peek = null; close(W, false);
   const id = W.tabs.create({ url: p.url, space: p.space, view });
   view.setBorderRadius(0);
@@ -269,7 +279,7 @@ function changed(W) {
   hideHover(W);
 }
 function dispose(W) {
-  close(W, false);
+  close(W, false, false);
   const s = states.get(W);
   if (s?.chrome && !s.chrome.webContents.isDestroyed()) s.chrome.webContents.close();
   s?.cache.clear(); states.delete(W);

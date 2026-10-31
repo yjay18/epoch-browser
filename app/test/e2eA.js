@@ -87,7 +87,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     plugins.of(P0).configure({ layout: { position: 'top', verticalTabs: true, autoHide: false, compact: false } });
     await S(`dot.sidebar.open('fixture')`);
     tabs.split(first, second);
-    check('A split panes keep their frame under the overlay', Wr.tabs.viewOf(first).getBounds().x === 236 && Wr.tabs.viewOf(second).getBounds().x > Wr.tabs.viewOf(first).getBounds().x);
+    check('A split panes keep their frame under the overlay', !!await until(() => Wr.tabs.viewOf(first).getBounds().x === 236 && Wr.tabs.viewOf(second).getBounds().x > Wr.tabs.viewOf(first).getBounds().x));
     tabs.unsplit(first); tabs.activate(first); // leaving the split shows its other side; the checks below act on first with second hidden
     mainExports.toggleFullScreen(P0, true);
     check('A sidebar and panel survive macOS full screen layout', Wr.sidebarView.getVisible() && panel.getVisible());

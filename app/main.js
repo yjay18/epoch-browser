@@ -8,6 +8,7 @@ const path = require('node:path');
 const { app, BaseWindow, WebContentsView, ipcMain, Menu, session, components } = require('electron');
 const tabs = require('./tabs');
 const navigation = require('./navigation');
+const motion = require('./motion');
 const agent = require('./agent');
 const keys = require('./keys');
 const tabSession = require('./session');
@@ -435,6 +436,10 @@ function saveSoon(W) {
 
 function layout(W) {
   if (!alive(W)) return;
+  motion.snap(W.win);
+  W.layoutVersion = (W.layoutVersion || 0) + 1;
+  const relayout = () => { const version = W.layoutVersion; queueMicrotask(() => { if (version === W.layoutVersion) layout(W); }); };
+  W.leftEntering = false;
   const [width, height] = W.win.getContentSize();
   let options; try { options = plugins.of(W.profile).data.layout; } catch { options = { position: 'top' }; }
   W.barH = wantBarH(W.profile);
@@ -444,30 +449,37 @@ function layout(W) {
   const visibleH = autoHide && !shown ? 4 : W.barH, top = visibleH;
   const bottom = W.barBottom = options.position === 'bottom', rail = options.verticalTabs ? 184 : 0;
   const right = W.dockOpen ? Math.min(DOCK_W, Math.floor((width - rail - (sidebar.state(W).enabled ? sidebar.STRIP : 0)) / 2)) : 0;
-  const { strip } = sidebar.layout(W, { width, height, top, bottom, page, rail, right });
+  const bg = motion.color(W.profile);
+  const { strip } = sidebar.layout(W, { width, height, top, bottom, page, rail, right, bg });
+  for (const v of [W.dock, W.ghostView, W.tabRail]) if (v) v.setBackgroundColor(bg);
   const left = rail + strip;
+  const oldLeft = W.nativeLeft ?? left; W.nativeLeft = left;
+  W.leftEntering = left > oldLeft && motion.enabled();
+  const finishLeft = () => { if (W.leftEntering) { W.leftEntering = false; relayout(); } };
   // Vertical tabs live in a second trusted shell view so the content keeps its own pointer routing.
   if (options.verticalTabs && !W.tabRail) {
     W.tabRail = new WebContentsView({ webPreferences: { ...OFFSCREEN, preload: path.join(__dirname, 'preload-shell.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    W.tabRail.setBackgroundColor(motion.color(W.profile));
     const wc = W.tabRail.webContents; profiles.tag(wc, W.profile); looks.attach(wc, W.profile, 'shell');
     wc.on('will-navigate', e => e.preventDefault()); wc.on('will-redirect', e => e.preventDefault()); wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     wc.on('did-finish-load', () => { wc.send('tabs:update', W.tabs.list()); wc.send('ghosts:view', { open: W.ghostsOpen }); wc.send('looks:update', { ...plugins.look(W.profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), rail: true }); layout(W); });
     W.win.contentView.addChildView(W.tabRail); wc.loadFile(path.join(__dirname, 'shell', 'index.html'), { query: { rail: '1' } }).catch(() => {});
   }
   if (W.tabRail) {
-    W.tabRail.setVisible(!!options.verticalTabs && !page);
-    W.tabRail.setBounds({ x: strip, y: bottom ? 0 : visibleH, width: 184, height: Math.max(0, height - visibleH) });
+    motion.place(W.win, W.tabRail, { x: strip, y: bottom ? 0 : visibleH, width: 184, height: Math.max(0, height - visibleH) }, !!options.verticalTabs && !page, { x: -184 }, finishLeft);
   }
   W.shellView.setVisible(!page);
   W.shellView.setBounds({ x: 0, y: W.overlayOpen ? 0 : bottom ? height - visibleH : 0, width, height: W.overlayOpen ? height : visibleH });
   // in macOS full screen the window buttons are macOS's own (they show with its menu bar): never hidden or moved there
   if (process.platform === 'darwin') { const y = options.compact ? 11 : 13; if (!W.winFs) W.win.setWindowButtonPosition({x:14,y:bottom?Math.max(y,height-W.barH+y):y}); W.win.setWindowButtonVisibility(W.winFs || visibleH>4); }
-  W.tabs.setFrame({ barHeight: top, right, left, bottom });
+  if (W.leftEntering) motion.settled().then(finishLeft);
+  W.tabs.setFrame({ barHeight: top, right: W.dockEntering ? 0 : right, left: W.leftEntering ? oldLeft : left, bottom });
   W.tabs.layout();
-  if (W.dock) { W.dock.setVisible(W.dockOpen && !page); W.dock.setBounds({ x: width - right, y: bottom ? 0 : top, width: right, height: Math.max(0, height - top) }); }
+  if (W.dock) motion.place(W.win, W.dock, { x: width - right, y: bottom ? 0 : top, width: right, height: Math.max(0, height - top) }, W.dockOpen && !page, { x: right || DOCK_W }, () => {
+    if (W.dockEntering) { W.dockEntering = false; relayout(); }
+  });
   if (W.ghostView) {
-    W.ghostView.setVisible(W.ghostsOpen && !page);
-    W.ghostView.setBounds({ x: left, y: bottom ? 0 : top, width: Math.max(0, width - left - right), height: Math.max(0, height - top) });
+    motion.place(W.win, W.ghostView, { x: left, y: bottom ? 0 : top, width: Math.max(0, width - left - right), height: Math.max(0, height - top) }, W.ghostsOpen && !page);
   }
   navigation.layout(W);
   raiseShell(W);
@@ -490,15 +502,16 @@ function setGhosts(W, open) {
     wc.on('will-navigate', e => e.preventDefault()); wc.on('will-redirect', e => e.preventDefault());
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     wc.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') { setGhosts(W, false); setImmediate(() => { if (!wc.isDestroyed()) wc.reload(); }); } });
-    view.setBackgroundColor('#09090a'); view.setVisible(false);
+    view.setBackgroundColor(motion.color(W.profile)); view.setVisible(false);
     W.win.contentView.addChildView(view);
-    W.ghostsOpen = true; layout(W);
-    wc.loadURL(tabs.GHOSTS_URL).catch(() => setGhosts(W, false));
+    W.ghostNeedsLoad = true;
   }
   W.ghostsOpen = open;
   if (!open) ghost.panelClosed(W.tabs);
   else { endPageFs(W); ownerFill.close(W.win); }
-  layout(W); ghost.paint();
+  layout(W);
+  if (W.ghostNeedsLoad) { W.ghostNeedsLoad = false; W.ghostView.webContents.loadURL(tabs.GHOSTS_URL).catch(() => setGhosts(W, false)); }
+  ghost.paint();
   if (open) W.ghostView.webContents.focus();
   else W.tabs.wcOf(W.tabs.activeId())?.focus();
   send(W, 'ghosts:view', { open });
@@ -507,6 +520,7 @@ function setGhosts(W, open) {
 
 /** The chat side panel beside the current page: the same chat page, docked (?dock=1), with the chat preload. */
 function setDock(W, open) {
+  motion.snap(W.win);
   if (open && !W.dock && alive(W)) {
     const dock = W.dock = new WebContentsView({ webPreferences: { ...OFFSCREEN, preload: path.join(__dirname, 'pages', 'preload-chat.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
     const wc = dock.webContents;
@@ -517,17 +531,16 @@ function setDock(W, open) {
     wc.on('will-redirect', e => e.preventDefault());
     wc.setWindowOpenHandler(() => ({ action: 'deny' })); // links in replies open through chat:open-link
     wc.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') setImmediate(() => { if (!wc.isDestroyed()) wc.reload(); }); });
-    dock.setBackgroundColor('#09090a');
+    dock.setBackgroundColor(motion.color(W.profile));
     dock.setVisible(false);
     W.win.contentView.addChildView(dock);
     raiseShell(W);
-    W.dockOpen = true;
-    layout(W); // sized before the first load: an offscreen view (--shot) keeps the size it first rendered at
-    wc.loadURL(tabs.CHAT_URL + '?dock=1').catch(e => process.stderr.write(`chat panel load failed: ${e.message}\n`));
+    W.dockNeedsLoad = true;
   }
+  W.dockEntering = !!open && !W.dockOpen && motion.enabled();
   W.dockOpen = !!open && !!W.dock;
-  if (W.dock) W.dock.setVisible(W.dockOpen);
   layout(W);
+  if (W.dockNeedsLoad) { W.dockNeedsLoad = false; W.dock.webContents.loadURL(tabs.CHAT_URL + '?dock=1').catch(e => process.stderr.write(`chat panel load failed: ${e.message}\n`)); }
   if (W.dockOpen) W.dock.webContents.focus();
   send(W, 'chat:update', { open: W.dockOpen });
   return W.dockOpen;

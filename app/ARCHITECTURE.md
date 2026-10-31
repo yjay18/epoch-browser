@@ -7719,3 +7719,42 @@ suites add note growth/fixed scrolling and footer bounds, named filter focus, ca
 font checks; their Delete and alert assertions follow the intended UI. No screenshot scenes are added: **225 PNGs**.
 Recheck layout 01/03/04/05/07/08, local 03/04/06/07/08/09, and sources accounts/add-calendar/agenda/queue.
 Native Electron and screenshots remain for the integrator; this worktree runs Node checks only and makes no commit.
+
+## 75. Motion and polish pass
+
+### 75.3 Native views and layout destinations
+
+`motion.js` owns main-process position offsets only. Entries use 240 ms and cubic-bezier(.16,1,.3,1);
+exits use 160 ms and cubic-bezier(.5,0,.75,0); split membership/side changes use a 170 ms, 12 px move.
+`scale` defaults to 1 (12 for motion shots, 0 for instant layout). `reduced()` caches the system animation
+setting, refreshes on `accessibility-display-options-changed` and `nativeTheme.updated`, and settles active
+slides when reduced motion becomes enabled. Node-only module callers retain synchronous bounds.
+
+A view is sized once at its destination. One shared roughly 16 ms frame timer changes only x/y (panel layers share a clock); a replacement slide settles
+the previous one first. `place()` keeps logical visibility and destination bounds separate from the temporary
+native position. Closing state changes and focus restoration happen immediately; the view hides after its exit.
+`target(view)` exposes destination geometry; `settled()` waits for running slides and their completion layout.
+Window resize/close, WebContents destruction, and every subsequent main layout settle old offsets. Fullscreen
+bounds bypass split motion. Layout remains the authority after overlay, theme, fullscreen and profile changes.
+
+The chat dock starts outside the right edge at its final size, over the unchanged page; only its completion
+layout reserves the dock width. Closing grows the page first, then slides the dock out. The optional side strip
+and vertical tab rail follow the same reserve-after-entry rule on the left. Web/Performance panels remain overlays
+and move their page, header, transparent shadow frame and divider together from the left edge. Their page does
+not resize; the strip stays above sliding layers so its controls remain visible. Ghosts open/close with a 12 px rise; hidden ghost renderers use destination geometry, so their layout
+never follows the ghost panel's temporary offset. Link Peek moves its web view and existing shadow/scrim view
+together by 12 px. Its owner state clears synchronously on close; the temporary view is destroyed after exit,
+or immediately on replacement, promotion and disposal. Transparent shadows/scrims stay transparent; opaque
+native backings use the current theme background to avoid white unpainted frames.
+
+`node motion.js` is in `npm run check`: curve endpoints/monotonicity, fixed dimensions, replacement/cancellation,
+resize/close/destruction, reduced-motion cache/events, scale 0, and the actual main dock/rail layout timing.
+Bounds-reading Electron checks use their existing `until` helper for settled panel and split positions.
+Site-app windows have only a fixed header and page, with no in-window panel, so need no native transition.
+
+`test/shotMotionNative.js`, called immediately after `shotWave4Local`, adds 58 PNGs: dock, web panel, Peek, ghost
+and rail entry/exit (four frames each), split enter/swap/exit (four each), plus a 760×560 scene for each of those
+six surfaces. Names are `<p>mo-<surface>-<enter|exit|swap>-f1..f4` and `<p>mo-<surface>-narrow-open`.
+Each sequence uses native `scale=12` and document `--motion-k:12`, captures near 0/35/70/100%, then returns tokens to 1; fixture setup and narrow captures use scale 0. Finally it restores motion scale, shell token, layout, side-panel settings, window size,
+active tab, dock and ghosts, and removes only its temporary tabs. The baseline shot total is now 283 PNGs;
+other motion builders must add their own counts when integrating. Electron filming remains an integrator check.
