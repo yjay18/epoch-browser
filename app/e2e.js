@@ -470,6 +470,7 @@ async function main() {
   // Integrator shortcut: DOT_E2E_ONLY=wave5 runs only the wave 5 suites on the same fixtures; the full run stays the gate.
   const only = process.env.DOT_E2E_ONLY ? new Set(process.env.DOT_E2E_ONLY.replace('wave5', 'base,listen,image,voice').split(',')) : null;
   if (only) {
+    if (process.env.DOT_E2E_PREDOCK) { await invoke('chat:toggle', shell, {}); await sleep(1500); } // reproduce the full run: chat dock loaded before the suites set their keys
     if (only.has('base')) try { await require(APP + '/test/e2eWave5Base.js')({ check, until, tabs, W, loaded, P0, invoke, base: BASE }); } catch (e) { check('Wave 5 Base checks ran to the end', false, e.stack); }
     if (only.has('listen')) try { await require(APP + '/test/e2eWave5Listen.js')({ check, until, tabs, W, loaded, P0, invoke, mainExports, base: BASE }); } catch (e) { check('Wave 5 Listen checks ran to the end', false, e.stack); }
     if (only.has('image')) try { await require(APP + '/test/e2eWave5Image.js')({ check, until, tabs, W, loaded, P0, S, mainExports, invoke }); } catch (e) { check('Wave 5 Image checks ran to the end', false, e.stack); }

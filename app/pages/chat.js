@@ -545,6 +545,7 @@ function setBg(on) { $('bg').checked = on; document.body.classList.toggle('bg-on
 function listen() {
   api.on('chat:update', d => {
     if (!d) return;
+    if (d.kind === 'models') readMedia();
     if (d.kind === 'image-selection') { if (S.busy) return status('Stop the current reply before attaching an image', true); selection = d.selection; renderSelection(); $('input').value = 'Continue discussing this image'; autosize(); $('input').focus(); return; }
     if (d.kind === 'voice-transcript' && d.message) {
       if (S.chatId !== d.chatId) { S.chatId = d.chatId; S.messages = []; $('title').textContent = d.title; }
@@ -637,7 +638,9 @@ async function selectOnPage() {
 }
 
 let mediaStt = false;
-window.dotMedia?.capabilities().then(c => { mediaStt = c.ok && c.stt; renderAction(); });
+// Re-read on show and on key changes: a key added while this panel is open must reveal voice without a reload.
+const readMedia = () => window.dotMedia?.capabilities().then(c => { mediaStt = !!(c?.ok && c.stt); renderAction(); }).catch(() => {});
+readMedia(); document.addEventListener('visibilitychange', () => { if (!document.hidden) readMedia(); });
 let dictationAvailable = false, dictationHelp = '', dictationTimer, utterance;
 function renderAction() {
   const text = !!$('input').value.trim();
@@ -673,7 +676,7 @@ const dictationVoice = window.DotVoice.create({
     utterance.onend = () => resolve(true); utterance.onerror = () => resolve(false); synth.speak(utterance);
   })
 });
-const voice = window.DotVoiceHost ? window.DotVoiceHost.install({ legacy: dictationVoice, input: $('input'), send, cancelSend: stop, state: active => { $('voiceState').hidden = !active; }, status, chatId: () => S.chatId, busy: () => S.busy, onEngineChange: renderAction }) : dictationVoice;
+const voice = window.DotVoiceHost ? window.DotVoiceHost.install({ legacy: dictationVoice, input: $('input'), send, cancelSend: stop, state: active => { $('voiceState').hidden = !active; }, status, chatId: () => S.chatId, busy: () => S.busy, onEngineChange: renderAction, onCaps: c => { mediaStt = !!(c?.ok && c.stt); renderAction(); } }) : dictationVoice;
 window.dotVoiceChat = voice;
 addEventListener('pagehide', () => voice.stop());
 document.addEventListener('visibilitychange', () => { if (document.hidden && !voice.isRealtime?.()) voice.stop(); });

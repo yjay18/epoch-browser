@@ -1,7 +1,7 @@
 // Trusted chat host for the two engines. All provider exchanges and transcript persistence stay in main.
 'use strict';
 (() => {
-  window.DotVoiceHost = { install({ legacy, input, send, cancelSend, state, status, chatId, busy = () => false, onEngineChange = () => {} }) {
+  window.DotVoiceHost = { install({ legacy, input, send, cancelSend, state, status, chatId, busy = () => false, onEngineChange = () => {}, onCaps = () => {} }) {
     const media = window.dotMedia, api = window.dotChat, $ = id => document.getElementById(id);
     let caps, preferences, engine = 'standard', current = legacy, capture, playback, speech, naturalToken, transcribeToken, epoch = 0, started = 0, clock, client, pc, remote, stream, callId, muted = false, cost = 0, connecting = false, testTransport;
     const menuButton = document.createElement('button'); menuButton.id = 'voiceEngineButton'; menuButton.className = 'icon voice-engine'; menuButton.type = 'button'; menuButton.title = 'Voice engine'; menuButton.setAttribute('aria-label', 'Choose voice engine'); menuButton.setAttribute('aria-haspopup', 'menu'); menuButton.setAttribute('aria-expanded', 'false'); menuButton.textContent = '⌄';
@@ -10,7 +10,7 @@
     for (const [value, title, help] of [['standard', 'Standard', 'Any model, your tools'], ['realtime', 'Realtime', 'Fastest, OpenAI only · about $0.10–0.30 a minute']]) {
       const b = document.createElement('button'); b.type = 'button'; b.dataset.engine = value; b.setAttribute('role', 'menuitemradio');
       const label = document.createElement('strong'), line = document.createElement('small'); label.textContent = title; line.textContent = help; b.append(label, line);
-      b.onclick = async () => { if (value === 'realtime' && !caps?.stt) { status('Add an OpenAI key in Settings › AI', true); return; } const saved = await api.voiceEngine(value); if (!saved.ok) return status(saved.message, true); stop(); engine = value; menu.hidden = true; menuButton.setAttribute('aria-expanded', 'false'); paintEngine(); menuButton.focus(); }; menu.append(b);
+      b.onclick = async () => { if (value === 'realtime' && !(await refreshCaps().catch(() => caps))?.stt) { status('Add an OpenAI key in Settings › AI', true); return; } const saved = await api.voiceEngine(value); if (!saved.ok) return status(saved.message, true); stop(); engine = value; menu.hidden = true; menuButton.setAttribute('aria-expanded', 'false'); paintEngine(); menuButton.focus(); }; menu.append(b);
     }
     const anchor = document.createElement('span'); anchor.className = 'voice-engine-anchor'; menuButton.before(anchor); anchor.append(menuButton, menu);
     const line = document.createElement('span'); line.id = 'voicePhase'; $('voiceState').append(line);
@@ -129,14 +129,17 @@
       if (client || connecting && engine === 'realtime') { media.realtimeVisible(visible); if (!visible) { stream?.getTracks().forEach(t => t.stop()); muted = true; mute.textContent = 'Unmute mic'; remote?.pause(); } }
       else if (!visible) stop();
     }
-    document.addEventListener('visibilitychange', () => visibility(!document.hidden));
+    // A key added while this chat is open (Settings › AI) must not leave voice reading as unavailable.
+    async function refreshCaps() { [caps, { settings: preferences }] = await Promise.all([media.capabilities(), api.voiceState()]); onCaps(caps); return caps; }
+    document.addEventListener('visibilitychange', () => { visibility(!document.hidden); if (!document.hidden && !host.active()) refreshCaps().catch(() => {}); });
+    api.on('chat:update', d => { if (d?.kind === 'models' && !host.active()) refreshCaps().catch(() => {}); });
     api.on('voice:realtime-visibility', ({ visible }) => visibility(visible));
     window.addEventListener('beforeunload', stop); window.addEventListener('pagehide', stop);
     const host = { ready, async start() {
       if (host.active()) return stop(); const g = ++epoch; connecting = true; state(true, 'listening');
       await ready; if (g !== epoch) return;
       // Refresh key/settings state for every explicit owner start.
-      [caps, { settings: preferences }] = await Promise.all([media.capabilities(), api.voiceState()]);
+      await refreshCaps();
       if (g !== epoch) return;
       if (engine === 'realtime') return realtime(g);
       current = caps.stt ? audio : legacy;
@@ -147,7 +150,7 @@
       if (g !== epoch) return; connecting = false; return current.start();
     }, active: () => connecting || !!client?.active() || current.active(), stop, changed: composing => current.changed(composing), delta: text => { if (current === audio) audio.delta(text); }, isRealtime: () => !!client || connecting && engine === 'realtime', canStartWithoutModel: () => engine === 'realtime' && caps?.stt === true,
       async fixtureState(phase) { await ready; if (caps.isTest) { const fake = await window.DotAudio.openMic({}); capture = fake; $('voiceState').prepend(fake.meter); fake.push(.65); state(true, phase); line.textContent = ' · ' + (phase === 'speaking' ? 'Speaking' : 'Listening'); } },
-      async fixture(events) { await ready; if (!caps.isTest) return; stop(); engine = 'realtime'; paintEngine(); epoch++; await realtime(epoch); for (const event of events || []) await testTransport?.emit(event); },
+      async fixture(events) { await ready; if (!caps.isTest) return; await refreshCaps(); stop(); engine = 'realtime'; paintEngine(); epoch++; await realtime(epoch); for (const event of events || []) await testTransport?.emit(event); },
       testEvent: event => caps?.isTest ? testTransport?.emit(event) : undefined,
       testAudio: () => caps?.isTest ? capture : null,
       engineMenu: menuButton

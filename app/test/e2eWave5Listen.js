@@ -21,12 +21,13 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, invoke, mainExports
       ev('pointerdown', 400); ev('pointermove', 300); ev('pointerup', 200); return true; })()`);
     check('Wave 5 Listen drag position is saved per profile', !!await until(() => C.prefs(P0).x < .5 && fs.existsSync(prefFile)));
     const remembered = C.prefs(P0).x;
+    let settled = ''; await until(async () => { const now = JSON.stringify(s.view.getBounds()); await new Promise(r => setTimeout(r, 250)); const same = now === JSON.stringify(s.view.getBounds()) && now === settled; settled = now; return same; }); // the drag's last layout has landed
     const plateBounds = s.view.getBounds(), lineTop = await run("document.getElementById('captionLines').getBoundingClientRect().top");
     await run("document.getElementById('captionMenuButton').click();true");
     await until(() => s.menuView && !s.menuView.webContents.isLoading());
     const M = js => s.menuView.webContents.executeJavaScript(js,true);
     await until(() => M("!!document.getElementById('captionTranslate')"));
-    check('Wave 5 Listen options leave live caption lines still', JSON.stringify(plateBounds) === JSON.stringify(s.view.getBounds()) && Math.abs(lineTop - await run("document.getElementById('captionLines').getBoundingClientRect().top")) < .1);
+    { const after = s.view.getBounds(), top = await run("document.getElementById('captionLines').getBoundingClientRect().top"); check('Wave 5 Listen options leave live caption lines still', JSON.stringify(plateBounds) === JSON.stringify(after) && Math.abs(lineTop - top) < .1, { plateBounds, after, lineTop, top }); }
     check('Wave 5 Listen options use a bounded popover and descriptive controls', s.menuView.getBounds().width === 280 && s.menuView.getBounds().y + s.menuView.getBounds().height <= plateBounds.y - 8 && await M("document.getElementById('captionShowOriginal').disabled && !document.getElementById('captionShowOriginal').checked && [...document.getElementById('captionSize').options].map(o=>o.textContent).join('|')==='Small|Medium|Large' && ![...document.querySelectorAll('button')].some(b=>b.textContent==='Stop captions')"));
     await M("document.getElementById('captionTranslate').value='fr';document.getElementById('captionTranslate').dispatchEvent(new Event('change'));true");
     await until(() => C.states.get(wr).translateTo === 'fr'); s.previous = ''; s.capture.chunk({ audio: Buffer.from([4,5,6,7]), mime: 'audio/webm' });
