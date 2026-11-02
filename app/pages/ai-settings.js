@@ -20,10 +20,10 @@ window.DotAISettings = (() => {
     });
     return node;
   }
-  function dropdown(label, value, groups, save, hint) {
+  function dropdown(label, value, groups, save) {
     const row = el('div', 'ai-default'), text = el('div'), trigger = button(value || 'Add a provider', () => open(), 'btn ai-pick');
     trigger.setAttribute('aria-label', label); trigger.setAttribute('aria-haspopup', 'listbox'); trigger.setAttribute('aria-expanded', 'false');
-    text.append(el('span', 'label', label)); if (hint) text.append(el('p', 'sub', hint));
+    text.append(el('span', 'label', label));
     row.append(text, trigger);
     function open() {
       if (popup && popup._trigger === trigger) { close(); trigger.focus(); return; }
@@ -67,6 +67,7 @@ window.DotAISettings = (() => {
     if (!r.ok) env.fail('ai', r); else { env.S.settings.ai = r.value; env.renderAi(); }
   }
   function defaults() {
+    const focused = document.activeElement?.dataset.reasoning, focusGroup = document.activeElement?.parentElement?.getAttribute('aria-label');
     const { S } = env, ai = S.settings.ai, cur = env.presetIdOf(ai), selected = S.presets.find(p => p.id === cur);
     const groups = S.presets.filter(eligible).map(p => ({ label: p.label, items: choices(p).map(m => ({ text: m.id, p, m })) }));
     const translated = S.settings.translation.model === 'claude-haiku-5-5' && selected?.kind !== 'anthropic' && !/(?:^|\/)claude-/.test(ai.model) ? ai.model : S.settings.translation.model;
@@ -74,17 +75,27 @@ window.DotAISettings = (() => {
     const dashGroups = [{ label: 'Automatic', items: [{ text: 'Chat model', value: 'chat' }, { text: 'Cheapest model', value: 'cheap' }] }, ...groups];
     $('aiDefaults').replaceChildren(
       dropdown('Chat', ai.model, groups, saveAI),
-      dropdown('Agent (/do)', ai.model, groups, saveAI, 'Shares the chat default'),
+      dropdown('Agent (/do)', ai.model, groups, saveAI),
       dropdown('Translate and writing help', translated, translationGroups, async item => {
         const r = await env.call(env.api.settings.set('translation', { model: item.m.id }));
         if (!r.ok) env.fail('ai', r); else { S.settings.translation = r.value; defaults(); }
-      }, 'Uses the chat provider · Haiku by default'),
+      }),
       dropdown('Dashboards and routines', dashboard === 'chat' ? 'Chat model' : dashboard === 'cheap' ? 'Cheapest model' : dashboard.slice(dashboard.indexOf(':') + 1), dashGroups, async item => {
         const model = item.value || item.p.id + ':' + item.m.id;
         const r = await env.call(env.api.dashboards.configure({ model }));
         if (!r.ok) env.fail('ai', r); else { dashboard = model; defaults(); }
-      }, 'Dashboard default · routines use the chat default')
+      })
     );
+    [...$('aiDefaults').children].forEach((row, i) => {
+      const job = ['chat', 'agent', 'translation', 'dashboard'][i], box = el('div', 'ai-job');
+      const control = window.DotReasoning.control(S.settings.reasoning?.[job] || 'auto', async level => {
+        const r = await env.call(env.api.settings.set('reasoning', { ...S.settings.reasoning, [job]: level }));
+        if (!r.ok) env.fail('ai', r); else S.settings.reasoning = r.value;
+        return r;
+      }, ['Chat', 'Agent', 'Translate and writing', 'Dashboards and routines'][i] + ' reasoning');
+      row.replaceWith(box); box.append(row, control);
+    });
+    if (focused && focusGroup) $('aiDefaults').querySelector(`[aria-label="${CSS.escape(focusGroup)}"] [data-reasoning="${focused}"]`)?.focus();
     $('aiPaid').checked = ai.mode === 'paid';
   }
   function modelList(p) {

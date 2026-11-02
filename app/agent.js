@@ -48,7 +48,7 @@ const ISOLATED = /\b(isolated|private|incognito|signed[- ]out|logged[- ]out) (gh
  * (an HTTP failure also carries .status and a key-free .detail).
  * @typedef {{ name:string, who:string, available:()=>boolean,
  *   complete:(req:{ model:string, system:string, messages:object[], tools?:object[], maxTokens:number,
- *                   effort?:'low'|'medium'|'high', signal?:AbortSignal })
+ *                   effort?:'low'|'medium'|'high', reasoning?:'auto'|'low'|'medium'|'high', signal?:AbortSignal })
  *     => Promise<{ content:object[], stop_reason:string, usage?:{inTokens:number, outTokens:number} }> }} Provider
  */
 
@@ -144,7 +144,7 @@ function anthropicAt({ url, slot, direct = true, ep = null }) {
   return {
     name: 'anthropic', who: 'Claude',
     available: P => Boolean(getKey(slot(), P)),
-    async complete({ model, system, messages, tools, maxTokens, effort, signal, profile, session, cacheTtl, cachePrefix }) {
+    async complete({ model, system, messages, tools, maxTokens, effort, reasoning = 'auto', signal, profile, session, cacheTtl, cachePrefix }) {
       const key = getKey(slot(), profile); // read per call; never logged, stored or sent anywhere else
       if (!key) throw fail('no-key', direct ? NO_KEY_MESSAGE : `no API key for ${hostOf(url())} · type /key to add one`);
       const headers = { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', ...reg.sessionHeaders(ep, session) };
@@ -153,12 +153,14 @@ function anthropicAt({ url, slot, direct = true, ep = null }) {
         ? { ...m, content: m.content.filter(b => !b || b.type !== 'reasoning') } : m)); // reasoning blocks are the chat route's only
       const body = { model, max_tokens: maxTokens, system, messages: plain };
       if (tools && tools.length) { body.tools = tools; body.tool_choice = { type: 'auto' }; }
-      if (direct && effort) body.output_config = { effort };
+      if (direct && reasoning === 'auto' && effort) body.output_config = { effort };
       if (direct && model.startsWith('claude-sonnet')) { // server-side retry on a safety decline; Haiku has none, so never there
         headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
         body.fallbacks = 'default';
       }
-      const data = await post(url(), headers, cache.anthropic(body, { cacheTtl, cachePrefix }), { signal, who: 'Claude', key });
+      const data = await require('./reasoning').post(cache.anthropic(body, { cacheTtl, cachePrefix }),
+        { provider: ep?.preset || 'anthropic', model, route: 'anthropic', url: url(), level: reasoning },
+        body => post(url(), headers, body, { signal, who: 'Claude', key }));
       return { content: Array.isArray(data.content) ? data.content : [], stop_reason: data.stop_reason, usage: usageOf(data.usage) };
     }
   };
@@ -231,7 +233,7 @@ function openaiAt(epOf) {
   return {
     name: 'openai-compatible', who: 'the model',
     available(P) { const ep = epOf(P); return !!ep && (ep.loopback || !!getKey(ep.slot, P)); },
-    async complete({ model, system, messages, tools, signal, profile, session }) {
+    async complete({ model, system, messages, tools, reasoning = 'auto', signal, profile, session }) {
       const ep = epOf(profile);
       if (!ep) throw fail('no-model', NO_BASE_MESSAGE);
       const key = getKey(ep.slot, profile); // only the key saved for this exact origin
@@ -242,15 +244,17 @@ function openaiAt(epOf) {
       const echo = ep.url + '\n' + model;
       const body = { model, messages: toChat(system, messages, ECHO_REASONING.has(echo)) };
       if (tools && tools.length) { body.tools = cache.toolsOf(tools).map(toFunction); body.tool_choice = 'auto'; }
+      const send = () => require('./reasoning').post(body, { provider: ep.preset, model, route: 'openai-compatible', url: ep.url, level: reasoning },
+        body => post(ep.url, headers, body, { signal, who: 'the model', key }));
       let data;
-      try { data = await post(ep.url, headers, body, { signal, who: 'the model', key }); }
+      try { data = await send(); }
       catch (e) {
         // some thinking models (e.g. Command Code's beam) refuse a history without their earlier reasoning; others refuse it
         // with it, so it is sent back only after the model asked, and remembered for that endpoint + model
         if (ECHO_REASONING.has(echo) || e.status !== 400 || !/reasoning_content/.test(String(e.detail || e.message))) throw e;
         ECHO_REASONING.add(echo);
         body.messages = toChat(system, messages, true);
-        data = await post(ep.url, headers, body, { signal, who: 'the model', key });
+        data = await send();
       }
       return { ...fromChat(data), usage: usageOf(data.usage) };
     }
@@ -700,7 +704,7 @@ async function callModel(sel, req, task) {
   }
   let res;
   // session: one id per conversation (this task, this lookup): OpenCode routes requests by it
-  const call = () => sel.p.complete({ model: sel.model, ...req, signal: task.signal, profile: task.profile, session: task.session || task.taskId });
+  const call = () => sel.p.complete({ model: sel.model, ...req, reasoning: require('./reasoning').level(task.profile, task.reasoningJob || 'agent'), signal: task.signal, profile: task.profile, session: task.session || task.taskId });
   // busy: a pause asked while the reply is on its way lets it arrive, then freezes before its tool calls run
   try { res = await task.guard(() => (task.tk ? task.tk.busy(call()) : call())); }
   catch (e) { throw explain(sel, e, task.profile); }
@@ -752,7 +756,7 @@ function ask({ question, others = [], page, log = () => {}, signal, profile }) {
   const P = profileOr(profile);
   return exclusive(false, P, async sel => {
     const guard = guardFor(signal);
-    const task = newTask(guard, signal, log, P);
+    const task = newTask(guard, signal, log, P); task.reasoningJob = 'chat';
     if (sel.note) log({ kind: 'info', text: sel.note });
     const pages = [];
     if (page && !page.isHome) pages.push({ pg: page, limit: PAGE_TEXT_LIMIT, current: true });
@@ -790,7 +794,7 @@ function tldr({ page, log = () => {}, signal, profile } = {}) {
   const P = profileOr(profile);
   return exclusive(false, P, async sel => {
     const guard = guardFor(signal);
-    const task = newTask(guard, signal, log, P);
+    const task = newTask(guard, signal, log, P); task.reasoningJob = 'chat';
     if (sel.note) log({ kind: 'info', text: sel.note });
     log({ kind: 'info', text: 'reading the page' });
     let r;
@@ -1133,7 +1137,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
       if (env.page && env.page.report && (e.kind === 'step' || e.kind === 'tool')) env.page.report(e.text);
     };
     const task = newTask(guard, sig, say, P);
-    task.tk = tk; task.budget = routine ? budget : null;
+    task.tk = tk; task.budget = routine ? budget : null; task.reasoningJob = routine ? 'dashboard' : 'agent';
     task.onCost = (usd, spend) => { onCost?.(usd, spend); require('./lab').cost(P,tk.id,usd); for (const g of env.ghosts) if (g.setCost) g.setCost(usd, spend); };
     if (sel.note) log({ kind: 'info', text: sel.note });
     const space = (() => { try { return require('./tabs').of(P).currentSpace(); } catch { return undefined; } })();
@@ -1672,6 +1676,7 @@ async function oneShot({ system, prompt, maxTokens = 4000, feature = 'price-look
     .filter((x, i, a) => x && a.findIndex(y => y && y.preset === x.preset && y.model === x.model) === i);
   if (!sels.length) return fallback.err || { ok: false, error: 'no-key', message: NO_KEY_MESSAGE };
   const task = { ...newTask(guardFor(signal), signal, () => {}, P), feature };
+  task.reasoningJob = ['widget', 'dashboard', 'watch-refind', 'teach', 'look'].includes(feature) ? 'dashboard' : 'agent';
   task.onCap = onCap;
   task.session = session || task.taskId; // one id for the whole lookup, however many calls it makes
   let out = null;

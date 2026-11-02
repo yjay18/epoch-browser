@@ -163,6 +163,7 @@ const billed = r => (r.priceSource === 'provider' || r.priceSource === 'pricing-
 function cleanRow(r) {
   if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !MODEL_RE.test(r.id)) return null;
   const row = { id: r.id, free: r.free === true, inPrice: num(r.inPrice), outPrice: num(r.outPrice), priceSource: priceSources.has(r.priceSource) ? r.priceSource : 'est' };
+  Object.assign(row, require('./reasoning').metadata(r));
   if (contextWindow(r)) row.context_length = contextWindow(r);
   if (num(r.cacheReadPrice) != null) row.cacheReadPrice = num(r.cacheReadPrice);
   if (row.free && billed(row)) row.free = false; // a contradictory cache row (or a hand-edited models.json) is not free
@@ -206,7 +207,7 @@ function parseModel(m) {
   const free = price ? price.in === 0 && price.out === 0
     : m.free === true || m.is_free === true || isFreeId(id) || /\bfree\b/i.test(String(m.name || m.display_name || ''));
   const read = pr?.input_cache_read != null ? Number(pr.input_cache_read) * 1e6 : m.cost?.cache_read ?? pr?.cache_read;
-  const cached = { ...(contextWindow(m) ? { context_length: contextWindow(m) } : {}), ...(num(read) != null ? { cacheReadPrice: round(num(read)) } : {}) };
+  const cached = { ...require('./reasoning').metadata(m), ...(contextWindow(m) ? { context_length: contextWindow(m) } : {}), ...(num(read) != null ? { cacheReadPrice: round(num(read)) } : {}) };
   return price ? { ...cached, id, free, inPrice: round(price.in), outPrice: round(price.out), priceSource: 'provider' } : { ...cached, id, free, inPrice: null, outPrice: null, priceSource: null };
 }
 /** New live rows + the old entry: the owner's manual rows always win, provider prices next, then a looked-up price, then est. */
@@ -214,11 +215,11 @@ function merge(rows, old) {
   const prev = new Map(((old && old.models) || []).map(r => [r.id, r]));
   const out = rows.map(m => {
     const o = prev.get(m.id);
-    if (o && o.priceSource === 'manual') return { ...o, ...(m.context_length ? { context_length: m.context_length } : {}) };
+    if (o && o.priceSource === 'manual') return { ...o, ...require('./reasoning').metadata(m), ...(m.context_length ? { context_length: m.context_length } : {}) };
     if (m.priceSource === 'provider') return { ...(o?.cacheReadPrice !== undefined ? { cacheReadPrice: o.cacheReadPrice } : {}), ...m };
-    if (o && o.priceSource === 'pricing-page') return { ...o, ...(m.context_length ? { context_length: m.context_length } : {}), free: (o.free || m.free) && !billed(o) }; // a price above zero wins over a list's flag
+    if (o && o.priceSource === 'pricing-page') return { ...o, ...require('./reasoning').metadata(m), ...(m.context_length ? { context_length: m.context_length } : {}), free: (o.free || m.free) && !billed(o) }; // a price above zero wins over a list's flag
     const [i, x] = m.free ? [0, 0] : est(m.id); // a free model is never given an estimated price
-    return { ...(m.context_length ? { context_length: m.context_length } : {}), id: m.id, free: m.free, inPrice: i, outPrice: x, priceSource: 'est' };
+    return { ...require('./reasoning').metadata(m), ...(m.context_length ? { context_length: m.context_length } : {}), id: m.id, free: m.free, inPrice: i, outPrice: x, priceSource: 'est' };
   });
   for (const o of prev.values()) if (o.priceSource === 'manual' && !out.some(r => r.id === o.id)) out.push(o);
   return out;

@@ -266,6 +266,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
   };
   const body = anth ? { model: sel.model, max_tokens: maxTokens, system, messages: wireOf(), stream: true }
     : { model: sel.model, messages: [{ role: 'system', content: system }, ...wireOf()], stream: true, stream_options: { include_usage: true } };
+  const reasoningField = require('./reasoning').apply(body, { provider: sel.id, route: sel.route, url, level: sel.reasoning });
   if (!anth && maxTokens !== MAX_TOKENS) body.max_completion_tokens = maxTokens;
   if (lookTool) { body.tools=anth?tools:cache.toolsOf(tools).map(tool=>({type:'function',function:{name:tool.name,description:tool.description,parameters:tool.input_schema}})); body.tool_choice=anth?{type:'auto'}:'auto'; }
   if (anth) Object.assign(body, cache.anthropic(body));
@@ -319,6 +320,10 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
         echo = true;
         ECHO_REASONING.add(echoKey);
         body.messages = [{ role: 'system', content: system }, ...wireOf()];
+        continue;
+      }
+      if (!res.ok && res.status === 400 && require('./reasoning').omit(body, reasoningField, url)) {
+        await res.text().catch(() => {});
         continue;
       }
       // some OpenAI-compatible servers reject stream_options: ask once more without it
@@ -528,7 +533,7 @@ function create(c = {}) {
       const e = P().endpoints(p.id);
       if (!e) continue;
       const models = P().modelsFor(p.id, m, prof).map(r => ({ id: r.id, free: m === 'free' || !!r.free, inPrice: r.inPrice, outPrice: r.outPrice,
-        priceSource: r.priceSource, recommended: !!r.pinned }));
+        priceSource: r.priceSource, recommended: !!r.pinned, reasoning: require('./reasoning').supports(r.id, r) }));
       if (m === 'free' && !models.length) continue; // a paid-only provider with no free models
       out.push({ id: p.id, label: p.label, free: !!p.free, local: e.loopback, keySet: !p.needsKey || e.loopback || !!keyFor(e.slot),
         models, refreshedAt: (cache[p.id] || {}).at || null });
@@ -536,13 +541,13 @@ function create(c = {}) {
     const c = custom();
     if (c && (m === 'paid' || c.e.loopback)) { // custom endpoints count as free only on this machine
       out.push({ id: 'custom', label: c.e.host, free: c.e.loopback, local: c.e.loopback, keySet: c.e.loopback || !!keyFor(c.e.slot),
-        models: c.model ? [{ id: c.model, free: c.e.loopback, recommended: true }] : [], refreshedAt: null });
+        models: c.model ? [{ id: c.model, free: c.e.loopback, recommended: true, reasoning: require('./reasoning').supports(c.model) }] : [], refreshedAt: null });
     }
     let fp = null;
     if (m === 'free') try { fp = P().freePick(prof); } catch { /* no default: the page picks the first usable provider */ }
     const ai = settingsOf().get('ai'), saved = { provider: ai.provider === 'openai-compatible' ? (P().resolve(ai.baseUrl)?.id || 'custom') : ai.provider, model: ai.model };
     const selected = out.find(p => p.id === saved.provider && p.keySet && (m === 'paid' || p.models.some(r => r.id === saved.model)));
-    return { ok: true, mode: m, providers: out, pick: selected ? saved : fp ? { provider: fp.id, model: fp.model } : null };
+    return { ok: true, mode: m, providers: out, reasoning: settingsOf().get('reasoning')?.chat || 'auto', pick: selected ? saved : fp ? { provider: fp.id, model: fp.model } : null };
   }
 
   /** Validate a provider + model for a send under the current mode. -> { sel } | { err: Result } */
@@ -559,7 +564,7 @@ function create(c = {}) {
     const price = P().priceOf(p.id, model);
     const local = p.id === 'custom' ? e.loopback : !P().preset(p.id).needsKey; // on this machine (Ollama, a loopback server): $0
     const free = inFree || local || !!price.free;
-    return { sel: { id: p.id, label: p.label, model, e, local, free, freeTier: inFree, est: !free && price.priceSource === 'est',
+    return { sel: { id: p.id, label: p.label, reasoning: settingsOf().get('reasoning')?.chat || 'auto', model, e, local, free, freeTier: inFree, est: !free && price.priceSource === 'est',
       route: p.id === 'custom' ? 'openai-compatible' : P().routeFor(model, p.id) } };
   }
   /** USD for tokens at this model's own prices (providers.costOf: $0 in Free mode, for free models and on this machine). */
@@ -1362,6 +1367,7 @@ function create(c = {}) {
     let { sel, err } = choose(choice.provider, choice.model);
     if (err && feature !== 'translate') ({ sel, err } = choose('anthropic', 'claude-haiku-5-5')); // 70: AI where you type falls back to Haiku
     if (err) throw new Error(err.message);
+    sel.reasoning = settingsOf().get('reasoning')?.translation || 'auto';
     const word = feature === 'translate' ? 'Translation' : 'Answer';
     const usage = deps().usage, input = estTokens(system + text);
     let output = '', result, called = false;
@@ -1441,6 +1447,10 @@ function create(c = {}) {
     return { ok: true, refs: resolveRefs(typeof text === 'string' ? text.slice(0, MAX_TEXT) : '', W)
       .map(r => ({ ref: r.ref, title: r.title, host: (safeUrl(r.url) || {}).host || '', ok: r.panel ? !!r.panelId : r.tabId != null })) };
   }
+  function setReasoning(input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length !== 1 || !Object.hasOwn(input, 'level') || !require('./reasoning').LEVELS.includes(input.level)) return bad('Choose a reasoning level');
+    return settingsOf().set('reasoning', { ...settingsOf().get('reasoning'), chat: input.level });
+  }
   async function models() { await ready; await keysReady(); return catalog(); }
   function setModel(provider, model) {
     if (typeof provider !== 'string' || !endpointOf(provider) || typeof model !== 'string' || !MODEL_RE.test(model.trim())) return bad('pick a provider and a model');
@@ -1473,11 +1483,12 @@ function create(c = {}) {
   try {
     offSettings = settingsOf().onChange(key => {
       if (key === 'chat.retention' || key === 'chat') purgeNow();
+      if (key === 'reasoning' || key.startsWith('reasoning.')) emit('chat:update', { kind: 'models' });
       if (key === 'ai.mode' || key === 'ai') emit('chat:update', { kind: 'mode' });
     }) || offSettings;
   } catch { /* settings without onChange: retention applies at the next start */ }
   const inst = { busy: () => streams.size > 0, requestText, barSend, profile: prof, get ready() { return ready; }, get queue() { return queue; }, load: () => { ready = new Promise(r => { settle = r; }); return load(); },
-    voiceMessage, list, catalog, send, setLab, purgeNow, listView, historyView, stop, getChat, rename, remove, context, models, setModel, modeView, openLink, expand,
+    voiceMessage, list, catalog, send, setLab, purgeNow, listView, historyView, stop, getChat, rename, remove, context, models, setModel, modeView, openLink, expand, setReasoning,
     _chats: () => chats,
     dispose() { for (const s of streams.values()) s.abort(); offSettings(); live.delete(inst); } };
   live.add(inst);
@@ -1512,6 +1523,7 @@ function register(c) {
   H('chat:mode', (C, { mode: m }) => C.modeView(m));
   H('chat:open-link', (C, { url }) => C.openLink(url));
   H('chat:expand', C => C.expand());
+  H('chat:reasoning', (C, input) => C.setReasoning(input));
   setInterval(() => { for (const C of live) C.ready.then(C.purgeNow); }, 3600e3).unref(); // auto-delete keeps working while Dot stays open
 }
 
