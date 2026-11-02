@@ -164,7 +164,7 @@ async function preview(b, profile) {
     const card = root.querySelector('[data-category="cards"]'); card?.querySelector('.samples')?.remove();
     const list = el('ul', 'samples');
     if (result?.errors?.cards) { list.append(el('li', '', result.errors.cards)); cardPreviewRequested = false; }
-    else for (const row of result?.samples?.cards || []) list.append(el('li', '', '•••• ' + row.last4));
+    else for (const row of result?.samples?.cards || []) { const li = el('li'); li.append(sample('cards', row)); list.append(li); } // the same two-line rows as every other category
     card?.append(list);
   };
   wantOf = renderCats($('pCats'), r, CATS, hint);
