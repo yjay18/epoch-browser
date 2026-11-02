@@ -1,7 +1,12 @@
-#performance .performance-choices { display:flex; flex-wrap:wrap; gap:4px; margin-top:8px; }
-#performance .performance-choices button { flex:1 0 auto; padding:6px; white-space:nowrap; transition:background var(--t-quick) var(--ease-std), color var(--t-quick) var(--ease-std), border-color var(--t-quick) var(--ease-std); }
-#performance .performance-choices button:hover:enabled { background:var(--hover); border-color:var(--accent); }
-#performance .performance-choices button[aria-checked=true]:enabled { color:var(--accent); border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,var(--bg)); }
+#performance .performance-choices { display:flex; align-items:center; gap:4px; box-sizing:border-box; width:112px; max-width:100%; height:32px; margin-top:6px; padding-left:8px; border:1px solid var(--line-strong); border-radius:6px; background:var(--hover); font-variant-numeric:tabular-nums; }
+#performance .performance-value { flex:1; min-width:0; width:0; padding:0; border:0; border-radius:0; background:transparent; color:var(--fg); font:12px var(--mono); }
+#performance input.performance-value { appearance:textfield; -moz-appearance:textfield; }
+#performance input.performance-value::-webkit-inner-spin-button, #performance input.performance-value::-webkit-outer-spin-button { appearance:none; margin:0; }
+#performance .performance-arrows { display:flex; flex-direction:column; align-self:stretch; width:28px; flex:none; border-left:1px solid var(--line-strong); }
+#performance .performance-arrows button { display:flex; align-items:center; justify-content:center; flex:1; min-height:0; padding:0; border:0; border-radius:3px; background:transparent; transition:background var(--t-quick) var(--ease-std), color var(--t-quick) var(--ease-std); }
+#performance .performance-arrows button:hover:enabled { color:var(--accent); background:var(--hover); }
+#performance .performance-arrows button:hover:enabled circle { fill:var(--accent); }
+#performance .performance-arrows svg { display:block; width:12px; height:12px; }
 #performance .performance-choices[hidden] { display:none; }
-#performance .performance-choices button:disabled { color:var(--muted); opacity:.45; pointer-events:none; }
+#performance .performance-value-label[hidden] { display:none; }
 .performance-gauges > section { min-width:0; }

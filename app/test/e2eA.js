@@ -122,6 +122,8 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     await until(() => Wr.performanceView.webContents.executeJavaScript(`typeof resourceState === 'object' && !!resourceState`));
     await Wr.performanceView.webContents.executeJavaScript(`if (!document.getElementById('cpuEnabled').checked) document.getElementById('cpuEnabled').click(); true`);
     check('A the CPU toggle throttles an eligible hidden view', !!await until(() => store.get('limiter').cpu && throttled()));
+    await Wr.performanceView.webContents.executeJavaScript(`document.querySelector('#cpuLimit [role=spinbutton]').dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true})); true`);
+    check('A the CPU stepper saves High through the existing limiter', !!await until(() => store.get('limiter').cpu === 3));
     tabs.activate(second);
     check('A foreground activation restores frame rate', off ? W(second).getFrameRate() === frameRate : !W(second).getBackgroundThrottling());
     if (!off) W(second).setBackgroundThrottling(throttling);

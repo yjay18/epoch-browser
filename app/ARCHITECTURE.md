@@ -9427,3 +9427,27 @@ Removed-copy inventory below uses current source anchors (paths relative to `app
 | `shell/voice-pill.js:14` | Understood (redundant status before the decision card) |
 | `shell/read-player.js:22` | About $… · Mac voice is free |
 | `shell/read-player.js:22` | Play to start |
+
+## 97. Performance steppers
+
+Overrides §87's segmented controls. `shell/performance-choices.js` now builds one 32 px stepper per limit:
+RAM is an editable whole-GB number from 1 through `floor(totalGB) - 1`; CPU remains Low/Medium/High; idle sleep
+uses 5/10/15/30/45/60/120/240/480/1440 minutes. Each value is a labelled spinbutton with numeric bounds and
+spoken value text. Up/down dot buttons and ArrowUp/ArrowDown adjust without wrapping; PageUp/PageDown move
+five steps, and Home/End reach the bounds. RAM commits on change, Enter or blur, clamps numeric edits to the
+nearest step and restores invalid edits. Polling retains the control nodes, focus and an uncommitted RAM edit.
+Legacy values display their nearest step (ties lower; CPU true is Medium) without rewriting settings. Switches
+remember their value while the view lives and hide both the value label and stepper when off.
+
+`data/performance-symbols.json` supplies fixed 7×7 chevrons through the existing trusted `sidebar:state` response
+and `panel-presets.js` dot-mask renderer. Styling retains the light/dark tokens, focus-visible rings and §76 timing.
+The existing below-usage warning node is removed during control setup; there is no warning rendering path.
+Top tabs shows no MB value for shared processes and omits unavailable Sleep buttons. Close remains available.
+
+Settings keys, value meanings, IPC sender checks, validation and private-window restrictions are unchanged.
+No new channel, persistence, network call or dependency is introduced. Tests use local fakes and disposable
+profiles. Node checks in `test/w6-performance.js` and `test/overlay-panels.js` cover arrows, keyboard, typed GB,
+bounds, legacy mapping, polling, hidden labels/controls and Top tabs. The existing hidden
+`test/e2eW6Performance.js` suite (`DOT_E2E_ONLY=performance`), `test/e2ePanels.js` and `test/e2eA.js` exercise the
+updated controls. The existing Performance screenshot scenes show the steppers; the count stays **291 PNGs**.
+Electron e2e and screenshot execution remain integrator checks; no commit is created.

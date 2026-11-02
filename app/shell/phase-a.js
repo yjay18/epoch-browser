@@ -69,6 +69,7 @@ $('#siteClearYes').onclick = async () => { $('#siteClearYes').disabled = true; a
 
 function renderSidebar(s) {
   sidebarState = s;
+  if (s.performanceSymbols) performanceLimits.icons(s.performanceSymbols);
   $('#sidebarToggle').setAttribute('aria-pressed', String(s.enabled));
   $('#panelPins').replaceChildren(...s.panels.map(p => {
     const b = el('button', 'icon'); b.type = 'button'; b.title = p.name; b.setAttribute('aria-label', p.name); b.setAttribute('aria-pressed', String(p.id === s.active));
@@ -146,13 +147,16 @@ async function refreshPerformance() {
   globalThis.DotMemoryUI?.breakdown(r.breakdown);
   $('#cpuUsage').textContent = `${r.cpu.toFixed(1)}%`;
   performanceLimits.update(r);
-  $('#performanceTabs').replaceChildren(...r.top.map(t => {
-    const row = el('li'), text = el('span', '', `${t.title} · ${t.ramMB.toFixed(0)} MB${t.shared ? ' shared' : ''}${t.sleeping ? ' · sleeping' : ''}`);
+  renderPerformanceTabs(r.top);
+}
+function renderPerformanceTabs(top) {
+  $('#performanceTabs').replaceChildren(...top.map(t => {
+    const row = el('li'), text = el('span', '', `${t.title}${t.shared ? '' : ' · ' + t.ramMB.toFixed(0) + ' MB'}${t.sleeping ? ' · sleeping' : ''}`);
     row.append(text);
     for (const op of ['sleep', 'close']) {
+      if (op === 'sleep' && !t.canSleep) continue;
       const b = el('button', '', op === 'sleep' ? 'Sleep' : 'Close'); b.type = 'button';
-      b.disabled = op === 'sleep' && !t.canSleep; b.setAttribute('aria-label', (op === 'sleep' ? 'Sleep ' : 'Close ') + t.title);
-      if (b.disabled) b.title = t.sleeping ? 'Already sleeping' : 'Keep active, pinned, playing or busy tabs awake';
+      b.setAttribute('aria-label', (op === 'sleep' ? 'Sleep ' : 'Close ') + t.title);
       b.onclick = async () => { b.disabled = true; const result = await call(dot.limiter.action(t.id, op)); if (!result.ok) $('#performanceMessage').textContent = refusal(result); await refreshPerformance(); };
       row.append(b);
     }
@@ -166,7 +170,7 @@ const performanceLimits = dotPerformanceChoices.bind($, async (key, value) => {
   const r = await call(dot.sidebar.configure('limiter', limiter));
   $('#performanceMessage').textContent = r.ok ? '' : refusal(r);
   await refreshPerformance();
-});
+}, dotPanelPresets);
 let panelDraft, panelIcon;
 const editor = $('#panelEditor');
 function closePanelEditor() {
