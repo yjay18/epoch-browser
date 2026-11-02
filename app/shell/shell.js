@@ -1268,11 +1268,24 @@ async function spaceCmd(arg) {
   echo('✓ space · ' + labelOf(r.space));
 }
 const spaceRows = () => [...spaces.map(s => ({
-  key: s.name, title: s.label, sub: s.tabs ? s.tabs + (s.tabs === 1 ? ' tab' : ' tabs') : 'No tabs yet', current: s.name === space,
+  key: s.name, title: s.label, meta: s.tabs ? s.tabs + (s.tabs === 1 ? ' tab' : ' tabs') : '', current: s.name === space,
   open: () => spaceCmd(s.name),
-  actions: spaces.length > 1 ? [{ act: 'delete', label: 'Delete', aria: 'Delete ' + s.label, fn: () => deleteSpace(s.name) }] : []
-})), { key: ' resume', title: 'Resume', sub: 'Past sessions', open: () => { closeList(); dot.resume.open(); } }, { key: ' new', title: 'New space…', sub: '/space new <name>', open: () => { closeList(); focusCmd('/space new '); } }];
-function showSpaces() { openList('spaces', 'Spaces', spaceRows(), 'No spaces', '/work, /personal and /studio also drive there on the road'); }
+  menu: [{ label: 'Rename', fn: () => renameSpaceRow(s.name) }, ...(spaces.length > 1 ? [{ label: 'Delete', fn: () => deleteSpace(s.name) }] : [])]
+})), { key: ' resume', title: 'Resume', open: () => { closeList(); dot.resume.open(); } }, { key: ' new', title: 'New space…', open: () => { closeList(); focusCmd('/space new '); } }];
+function showSpaces() { openList('spaces', 'Spaces', spaceRows(), 'No spaces'); }
+// Rename in place: the row's name becomes a field; Enter saves, Escape or leaving keeps the old name.
+function renameSpaceRow(id) {
+  const n = [...listItems.children].find(x => x.dataset.key === id), t = n?.querySelector('.t'); if (!t) return;
+  const field = el('input', 'rename'); field.value = labelOf(id); field.maxLength = 24; field.setAttribute('aria-label', 'Space name');
+  let done = false; const finish = async save => {
+    if (done) return; done = true; const name = field.value.trim();
+    if (save && name && name !== labelOf(id)) { const r = await call(dot.spaces.rename(id, name)); if (!r.ok) echo(errText(r), 3200); }
+    renderList(spaceRows());
+  };
+  field.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') { e.preventDefault(); finish(false); } };
+  field.onblur = () => finish(false); field.onclick = e => e.stopPropagation();
+  t.replaceWith(field); field.focus(); field.select();
+}
 
 function ago(ms) {
   const s = (Date.now() - ms) / 1000;
@@ -1519,11 +1532,26 @@ function renderList(rows, empty = listEmpty) {
       if (a.aria) b.setAttribute('aria-label', a.aria);
       n.append(b);
     }
+    if (r.menu?.length) n.append(rowMenu(r));
     return n;
   }));
   if (!rows.length) listItems.append(el('li', 'empty', empty));
   if (again) [...listItems.children].find(n => n.dataset.key === again[0])
     ?.querySelector(again[1] === 'main' ? '.main' : `[data-act="${again[1]}"]`)?.focus();
+}
+// A row's ⋮: a small menu under the button; Escape, a pick or a click elsewhere closes it.
+function rowMenu(r) {
+  const wrap = el('span', 'row-more'), b = el('button', 'more', '⋮'), menu = el('div', 'row-menu');
+  b.dataset.act = 'more'; b.type = 'button'; b.setAttribute('aria-label', 'More for ' + r.title); b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false');
+  menu.setAttribute('role', 'menu'); menu.hidden = true;
+  const close = () => { menu.hidden = true; b.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', outside, true); };
+  const outside = e => { if (!wrap.contains(e.target)) close(); };
+  for (const item of r.menu) { const i = el('button', null, item.label); i.type = 'button'; i.setAttribute('role', 'menuitem'); i.onclick = () => { close(); item.fn(); }; menu.append(i); }
+  b.onclick = e => { e.stopPropagation(); const open = menu.hidden; for (const m of listItems.querySelectorAll('.row-menu')) m.hidden = true; menu.hidden = !open; b.setAttribute('aria-expanded', String(open)); if (open) { document.addEventListener('pointerdown', outside, true); menu.querySelector('button')?.focus(); } };
+  menu.onkeydown = e => { const items = [...menu.querySelectorAll('button')], i = items.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); b.focus(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus(); } };
+  wrap.append(b, menu); return wrap;
 }
 function openList(kind, title, rows, empty, foot = '') {
   if (!panel.hidden && !agentBusy && !pending) closePanel();   // a running agent keeps its panel; the list sits beside it

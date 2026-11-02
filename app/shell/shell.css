@@ -311,6 +311,16 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 #listItems .act { flex: none; height: 28px; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 5px; background: none;
                   color: var(--muted); font: 11px var(--mono); }
 #listItems .act:hover { color: var(--fg); }
+#listItems .row-more { position: relative; flex: none; }
+#listItems .more { width: 24px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 16px/1 var(--sans); cursor: pointer; }
+#listItems .more:hover, #listItems .more[aria-expanded="true"] { color: var(--fg); background: color-mix(in srgb, var(--fg) 6%, transparent); }
+#listItems .row-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; min-width: 120px; padding: 4px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg); box-shadow: 0 1px 2px rgb(0 0 0 / .08);
+  transition: opacity var(--t-quick) var(--ease-out), transform var(--t-quick) var(--ease-out), display var(--t-quick) allow-discrete; }
+#listItems .row-menu[hidden] { display: none; opacity: 0; transform: translateY(-2px); }
+@starting-style { #listItems .row-menu:not([hidden]) { opacity: 0; transform: translateY(-2px); } }
+#listItems .row-menu button { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 6px; background: none; color: var(--fg); font: 12.5px var(--sans); text-align: left; cursor: pointer; }
+#listItems .row-menu button:hover, #listItems .row-menu button:focus-visible { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+#listItems input.rename { flex: none; width: 160px; height: 24px; padding: 0 6px; border: 1px solid var(--accent); border-radius: 5px; background: none; color: var(--fg); font: 12.5px var(--sans); }
 .foot { padding: 8px 8px 2px; color: var(--muted); }
 .foot:empty { display: none; }
 

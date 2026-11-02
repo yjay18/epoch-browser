@@ -57,6 +57,13 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, base }) =
     const removed = await profiles.remove(P.id), queued = JSON.parse(fs.readFileSync(path.join(root, 'profiles.json'), 'utf8')).trash;
     check('W6 profile deletion queues every old space, panel and app partition', removed.ok && parts.every(p => queued.includes('Partitions/' + p.slice(8))));
     P = null;
+    { const sh = mainExports.windowOf(P0).shellView.webContents, X = js => sh.executeJavaScript(js, true);
+      await X('showSpaces();true');
+      const row = await X(`(() => { const li = [...document.querySelectorAll('#listItems li')].find(n => n.querySelector('.more')); return li ? { meta: li.querySelector('.m')?.textContent || '', del: !!li.querySelector('[data-act="delete"]'), sub: !!li.querySelector('.s') } : null; })()`);
+      await X(`document.querySelector('#listItems .more').click();true`);
+      const items = await X(`[...(document.querySelector('#listItems .row-menu:not([hidden])')?.querySelectorAll('button') || [])].map(b => b.textContent)`);
+      check('W6 space rows: tab count on the right, ⋮ menu with Rename (and Delete when there are others), no inline Delete', !!row && !row.del && !row.sub && items[0] === 'Rename', { row, items });
+      await X('closeList();true'); }
   } finally {
     sleeper._setDelay(null);
     if (Pi) await incognito.closeFor(Pi.parent);
