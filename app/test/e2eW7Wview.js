@@ -2,7 +2,9 @@
 'use strict';
 module.exports=async({S,check,until,tabs,loaded,P0,mainExports,invoke})=>{
  const http=require('node:http'),D=require('../dashboards'),data=require('./w7-wview-fixture'),store=D.of(P0),settings=require('../settings-store').of(P0),wr=mainExports.windowOf(P0),chat=require('../chat-store').of(P0);
- const oldAI=settings.get('ai'),oldChat=settings.get('chat'),oldPrefs=store.state.prefs,previous=tabs.activeId(),oldDashboard=wr.dashboardId,wasDock=wr.dockOpen,clipboard=require('electron').clipboard,oldClipboard=clipboard.readText();
+ const oldAI=settings.get('ai'),oldChat=settings.get('chat'),oldPrefs=store.state.prefs,previous=tabs.activeId(),oldDashboard=wr.dashboardId,wasDock=wr.dockOpen,clipboard=require('electron').clipboard,realClipboard={writeText:clipboard.writeText,readText:clipboard.readText};
+  let copied='';clipboard.writeText=v=>{copied=String(v);};clipboard.readText=()=>copied; // in-memory: tests never touch the owner's clipboard
+ 
  let d,w,tab,web,chatId,base,toolSent=false,pageHits=0,advertised=false;
  const server=http.createServer((req,res)=>{
   if(req.url==='/releases'){pageHits++;res.writeHead(200,{'content-type':'text/html'});return res.end('<!doctype html><title>Release fixture</title><table>'+data.rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</table>');}
@@ -34,7 +36,7 @@ module.exports=async({S,check,until,tabs,loaded,P0,mainExports,invoke})=>{
   await B(`${card}.querySelector('.widget-more').click();$('widgetMenu').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));$('widgetMenu').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));true`);check('W7 Wview menu supports arrows and Escape',await B("$('widgetMenu').hidden&&document.activeElement.classList.contains('widget-more')"));
   web=tabs.create({url:base+'/releases'});await loaded(web);check('W7 Wview web pages cannot reach widget actions',(await invoke('widget:action',tabs.wcOf(web),{id:w.id,action:'duplicate',revision:store.state.revision})).error==='forbidden');
  }finally{
-  if(chatId)await chat.remove(chatId);if(d&&store.draftOf(d.id))store.discard(d.id);if(d&&store.get(d.id))store.remove(d.id,store.state.revision);settings.set('ai',oldAI);settings.set('chat',oldChat);store.configure(oldPrefs);wr.dashboardId=oldDashboard;clipboard.writeText(oldClipboard);
+  if(chatId)await chat.remove(chatId);if(d&&store.draftOf(d.id))store.discard(d.id);if(d&&store.get(d.id))store.remove(d.id,store.state.revision);settings.set('ai',oldAI);settings.set('chat',oldChat);store.configure(oldPrefs);wr.dashboardId=oldDashboard;Object.assign(clipboard,realClipboard);
   for(const id of [web,tab])if(id&&tabs.has(id))tabs.close(id);if(tabs.has(previous))tabs.activate(previous);if(!wasDock&&wr.dockOpen)await S('dot.chat.toggle()');server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
  }
 };
