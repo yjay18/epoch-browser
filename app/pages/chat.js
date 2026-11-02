@@ -483,7 +483,17 @@ async function send() {
   loadList();
   return r.ok ? S.messages.filter(m => m.role === 'assistant').at(-1)?.text : '';
 }
-function stop() { if (S.chatId) return call(api.stop(S.chatId)); }
+async function stop() {
+  const id = S.chatId; if (!id) return;
+  const r = await call(api.stop(id));
+  setTimeout(resync, r.stopped ? 2500 : 0); // main settles a stopped turn at once; if its final event never came, ask main
+}
+// Main is the truth: a missed start or done event, or a turn that ended while this page was away, never leaves it answering.
+async function resync() {
+  const id = S.chatId; if (!id) return;
+  const r = await call(api.get(id));
+  if (r.ok && S.chatId === id && (r.chat.streaming ? !S.busy : !!S.live || S.messages.some(m => m.streaming))) openChat(id);
+}
 // a simple command ("open youtube", "search for …") runs without a model; main decides for sure (agent.quickIntent)
 const QUICK = /^\s*(?:please\s+)?(?:open|go\s+to|goto|visit|show\s+me|take\s+me\s+to|launch|bring\s+up|pull\s+up|navigate\s+to|search|google|look\s+up)\s+\S/i;
 function setBg(on) { $('bg').checked = on; document.body.classList.toggle('bg-on', on); }
@@ -643,6 +653,7 @@ const chatList = window.DotChatList.install({ api, dock: DOCK, rename: renameRow
   await loadList(); return true;
 } });
 addEventListener('pagehide', () => { voice.stop(); if (S.chatId) api.closeConsent(S.chatId); });
+addEventListener('pageshow', resync); document.addEventListener('visibilitychange', () => { if (!document.hidden) resync(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && !voice.isRealtime?.()) voice.stop(); });
 function init() {
   if (!api) { status('This page only works inside Dot', true); return; }

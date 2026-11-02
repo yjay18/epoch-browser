@@ -7,6 +7,7 @@ const policy = require('./page-context');
 const { AUTH_SITES, AUTH_HOSTS } = require('./blocker');
 const sites = [...AUTH_SITES, ...AUTH_HOSTS, ...policy.BANK_SITES];
 const watchers = new Set();
+const REFRESH_MS = 5000;
 const bad = message => { throw Object.assign(new Error(message), { code: 'refused' }); };
 // An isolated-world observer reports only a safety boolean, never field values or page content.
 function safetyWatch(expected, sites, refuse, guarded, payment) {
@@ -28,7 +29,10 @@ function create({ profile: P, userData }) {
     try { if (F.host('https://' + row.host) === row.host && typeof row.enabled === 'boolean') saved.set(row.host, { host: row.host, css: F.css(row.css), enabled: row.enabled }); } catch {}
   }
   const persist = () => { if (!P.incognito) writePrivate(file, JSON.stringify([...saved.values()])); };
-  const changed = () => Promise.all([...watchers].filter(s => s.P === P).map(s => refresh(s)));
+  // Only that host's tabs, each waited on for at most REFRESH_MS: a tab whose renderer never answers (a busy script, a dialog,
+  // an endless load) must not hold up Keep or the chat turn that applied the draft; its refresh still lands when it answers.
+  const changed = host => Promise.all([...watchers].filter(s => s.P === P && F.host(s.wc.getURL()) === host)
+    .map(s => new Promise(resolve => { const t = setTimeout(resolve, REFRESH_MS); refresh(s).finally(() => { clearTimeout(t); resolve(); }); })));
   const get = host => drafts.get(host) || saved.get(host);
   return {
     privateConfirmed: false,
@@ -39,7 +43,7 @@ function create({ profile: P, userData }) {
       if (F.host('https://' + host) !== host) bad('Choose an exact web host');
       if (!saved.has(host) && !drafts.has(host) && saved.size + drafts.size >= 100) bad('Remove a saved site style first');
       F.userCSS(css);
-      drafts.set(host, { host, css: F.css(css), enabled: true, draftId: require('node:crypto').randomUUID() }); await changed();
+      drafts.set(host, { host, css: F.css(css), enabled: true, draftId: require('node:crypto').randomUUID() }); await changed(host);
       return { ok: true, host, draft: true };
     },
     async resolve(host, op, draftId) {
@@ -49,7 +53,7 @@ function create({ profile: P, userData }) {
       if (op === 'undo') drafts.delete(host);
       if (op === 'remove') { saved.delete(host); drafts.delete(host); persist(); }
       if (op === 'on' || op === 'off') { if (drafts.has(host)) bad('Keep or Undo the draft first'); const row = saved.get(host); if (!row) bad('No saved site style'); saved.set(host, { ...row, enabled: op === 'on' }); persist(); }
-      await changed(); return { ok: true };
+      await changed(host); return { ok: true };
     },
     dispose() { drafts.clear(); saved.clear(); for (const s of [...watchers]) if (s.P === P) s.dispose(); }
   };

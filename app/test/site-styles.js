@@ -27,6 +27,15 @@ const tick = () => new Promise(r => setImmediate(r));
       'p{color:red;' + ' '.repeat(F.MAX) + '}', 'p{background:url("data:image/png;base64,' + 'a'.repeat(88000) + '")}'
     ]) assert.throws(() => F.css(css), { code: 'refused' }, css.slice(0, 100));
     for (const hide of [['x{color:red}'], ['input::before'], Array(21).fill('.ad')]) assert.throws(() => F.css('', hide));
+    const harmless = 'p{opacity:0.2;visibility:hidden;overflow:hidden;overflow-x:auto;overflow-y:scroll;text-overflow:ellipsis;white-space:nowrap;text-shadow:0 1px 2px rgb(0,0,0);text-indent:2em;'
+      + 'font-variant:small-caps;font-feature-settings:"liga" 1, "tnum";outline:2px solid red;outline-color:blue;outline-width:1px;outline-style:dashed;outline-offset:2px;cursor:pointer;'
+      + 'aspect-ratio:16/9;object-position:center top;filter:blur(2px) brightness(1.1) contrast(1.2) grayscale(.5) saturate(1.3) opacity(.8);columns:2;column-gap:1em}';
+    assert.equal(F.css(harmless), harmless);
+    for (const value of ['1', '1!important', '50%', '.2']) F.css('p{opacity:' + value + '}');
+    for (const css of ['p{opacity:0.19}', 'p{opacity:0}', 'p{opacity:10%}', 'p{opacity:1.5}', 'p{filter:opacity(0.1)}', 'p{filter:drop-shadow(0 0 2px red)}', 'p{filter:url(#x)}',
+      'p{color:blur(2px)}', 'p{font-feature-settings:"liga1"}', 'p{inset:0}', 'p{top:0}', 'p{left:0}', 'p{right:0}', 'p{bottom:0}']) assert.throws(() => F.css(css), { code: 'refused' }, css);
+    assert.throws(() => F.css('p{opacity:0.1}'), /opacity from 0\.2 to 1/);
+    assert.throws(() => F.css('div{position:fixed}'), e => /^Unsupported site CSS property: position\. Allowed: [^\n]*opacity \(0\.2 to 1\)/.test(e.message) && !/\bz-index\b|pointer-events|\binset\b/.test(e.message.split('Allowed:')[1]));
     assert.equal(F.host('https://a.example.test:8443/x'), 'a.example.test:8443');
     assert.notEqual(F.host('https://a.example.test/'), F.host('https://example.test/'));
     assert.ok(F.requested('Can you make this site prettier to look at'));
