@@ -8842,3 +8842,69 @@ drops native presses before a tab's DOM, so fixture tabs disable background thro
 in flight. Existing context, translation, reading-list and image attestation regressions now assert document identity. `passW6Browse` calls `test/shotW6Browse.js` for confirm dark,
 confirm light, quiet chip and Settings list: four new scenes, **252 PNGs** total. Electron/e2e/shot execution and native
 visual/input proof remain the integrator's checks; this worktree cannot run Electron.
+
+## 86. Chat keeps working when browsing fills its context
+
+`context-compact.js` owns `compact`, `compactSteps`, `shrink`, `sizeOf` and thinking-block `unbind`. The default
+`/do` path is moved without changing its order, thresholds, pair dropping, kept owner notes or picture estimates;
+`agent.js` retains its exports and self-checks. Chat calls the shared module before every tool-loop request. Reads
+(including search-result pages), tool results, attached pages and pictures share its budget: older reads become
+page-address/title stubs, the newest two reads and recent other results stay whole when they fit, and oversized newest reads share
+the remaining space with a note to read again with a narrower goal or scroll. Pictures count estimated context cost,
+not base64 length. Any changed prefix unbinds later Claude thinking blocks.
+
+Provider-list `context_length` / `context_window` integers (1,024–10,000,000 tokens) survive model-cache validation
+and price merges as `context_length`. `windowFor` falls back to a small rough family table, then 128,000 tokens.
+Chat budgets 60% of that window at 3.5 characters per token, capped at the existing 120,000 characters, reserving
+system/tool definitions and envelope space before compacting messages. Output is limited to 30% of the model window,
+up to the existing 8,192 tokens. No new transport is introduced: model and summary calls use the existing stream path
+and §55's installed `http.js` fetch. `_setDeps({contextBudget})` is a main-only test override, absent from IPC.
+
+The visible transcript remains separate from model history. A completed turn saves a compact, text-only
+`contextWire` in the existing encrypted profile chat store; all saved read results and attachments become stubs and
+pictures are removed. Legacy per-reply wires are compacted too. Read log lines, owner messages and assistant answers
+remain visible after reload. Instant turns join this wire; revised realtime messages invalidate it so later typed
+turns rebuild from the transcript. The wire and continuation seed never go to a renderer. Existing retention and
+incognito memory-only storage apply unchanged; private chat accounting is transient.
+
+When compaction cannot fit, chat makes at most one tool-free, 1,000-output-token summary call in that owner turn,
+using the selected model and the existing session. Summary input is bounded, retaining the beginning and end if the
+conversation itself cannot fit. It is explicitly untrusted data, including page content. The call passes the normal
+spend gates before and during streaming, records tokens, provider-reported/estimated cost and cache accounting in
+the same chat ledger, and observes Stop. Chat replaces old model turns with **Summary so far**, the owner's current
+request and the latest intact tool-call/result pair or current attached image, then continues. Summary data never grants authority: all three
+page/dashboard/tab taint flags are set and the saved `contextTainted` bit carries this through restarts.
+
+`pages/chat-context.js` and `.css` render one quiet **Earlier steps summarized to keep going** line on that answer.
+If the summary fails or still cannot fit, the answer says **This chat is too long** and offers **Continue in a new
+chat**. The existing guarded `chat:send` accepts only a source chat id, verifies that the sender's profile owns the
+last failed answer and that its last owner request matches, then seeds a new chat with main's summary and request.
+It accepts no renderer-supplied summary and introduces no new channel. Existing chat-page main-frame/sender checks,
+confirmation gates and runaway step count remain in force; the latter retains **Stopped at the step cap**.
+The inline line/button use shared theme and §76 motion tokens, no new icons, keyboard Tab/Enter and Escape back to
+the composer; focus styling is `:focus-visible` only. Reduced-motion and hidden-document tokens remain still.
+
+`test/w6-chat.js` is appended to `npm run check`: 14 simulated 30,000-character reads with the last two whole,
+older stubs, single-read shares, nested images, short-page persistence, Claude unbinding, metadata/family/default
+budgets, real streamed summary accounting, preserved transcripts, restart, failed-summary continuation, forged seeds,
+cap refusal and private-directory nonpersistence. It uses fake fetch, fake encryption and a disposable directory.
+`test/e2eW6Chat.js` runs in the full suite and `DOT_E2E_ONLY=chat`. Its exact check names are:
+
+- `W6 Chat twelve long page reads finish with an answer`
+- `W6 Chat old reads are stubs and the last two stay whole`
+- `W6 Chat saved reads omit whole pages`
+- `W6 Chat web sender cannot seed a continuation`
+- `W6 Chat summary fallback continues the task`
+- `W6 Chat transcript shows the quiet summary line once`
+- `W6 Chat summary line survives reopening`
+- `W6 Chat original transcript stays visible`
+- `W6 Chat failed summary offers continuation`
+- `W6 Chat Tab leaves the continuation button`
+- `W6 Chat Escape returns focus to the composer`
+- `W6 Chat Enter starts a seeded new chat`
+
+`passW6Chat` delegates to `test/shotW6Chat.js` for four scenes: `w6-chat-summary-dark`, `w6-chat-continue-dark`,
+`w6-chat-summary-light`, `w6-chat-continue-light`. This checkout already contained 269 scenes from the other lanes;
+the count, header and e2e assertion rise by exactly four to **273 PNGs**. These fixtures make no live-provider calls,
+open no external app and use the existing hidden throwaway test windows. Node checks run in this lane; Electron e2e,
+keyboard-native behavior and PNG capture require the integrator. No dependency or commit is added.

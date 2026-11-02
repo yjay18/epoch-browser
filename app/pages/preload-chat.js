@@ -13,7 +13,7 @@ if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathna
     send: (text, opts = {}) => {
       const o = opts && typeof opts === 'object' ? opts : {};
       return call('chat:send', { text: s(text) || '', chatId: s(o.chatId), dashboardId:s(o.dashboardId), provider: s(o.provider), model: s(o.model), nonce: s(o.nonce),lab:typeof o.lab==='boolean'?o.lab:undefined,
-        selectionId: s(o.selectionId), background: typeof o.background === 'boolean' ? o.background : undefined });
+        continueFrom: s(o.continueFrom), selectionId: s(o.selectionId), background: typeof o.background === 'boolean' ? o.background : undefined });
     },
     setLab:(chatId,on)=>call('chat:lab',{chatId,on}),lab:()=>call('lab:open',{}),prompts:()=>call('prompt:list',{}),reply:(id,choice)=>call('prompt:reply',{id,choice}),
     voiceState: () => call('voice:state', {}), voiceEngine: engine => call('voice:engine', { engine }),
