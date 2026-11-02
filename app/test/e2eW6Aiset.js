@@ -1,0 +1,56 @@
+// Hidden-window settings and picker proof against the existing local provider/pricing fake.
+'use strict';
+const fs = require('node:fs'), path = require('node:path');
+module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke }) => {
+  const providers = require('../providers'), settings = require('../settings-store').of(P0), keys = require('../keys');
+  const ai = require('../ai-settings'), fake = await require('./real-keys').fakeServers(), previous = tabs.activeId();
+  const savedAI = settings.get('ai'), savedTranslation = settings.get('translation'), realFetch = globalThis.fetch;
+  const file = path.join(P0.dir, ai.FILE), saved = fs.existsSync(file) ? fs.readFileSync(file) : null;
+  let tab, chat, web, I, D, slot;
+  globalThis.fetch = (url, options) => new URL(String(url)).hostname === '127.0.0.1' ? realFetch(url, options) : Promise.reject(new Error('Local fixtures only'));
+  try {
+    providers._setBase('commandcode', { baseUrl: fake.base + '/cc/v1', modelsUrl: fake.base + '/cc/v1/models', messagesUrl: fake.base + '/cc/v1/messages', pricingUrl: fake.base + '/pricing' });
+    slot = providers.slotOf('commandcode');
+    settings.set('ai', { provider: 'commandcode', baseUrl: fake.base + '/cc/v1', model: 'claude-haiku-5-5', mode: 'paid' });
+    await keys.set('oc-aiset-synthetic-' + 'k'.repeat(30), slot);
+    tab = tabs.openSettings(); await loaded(tab); I = code => tabs.wcOf(tab).executeJavaScript(code);
+    await until(() => I("!!document.querySelector('#aiDefaults .ai-pick')"));
+    await I("openSettingsSection('ai');loadProviders();true");
+    await until(() => I("!!document.querySelector('#provList > [data-provider=commandcode]')"));
+    check('W6 Aiset defaults and provider cards render', await I("document.querySelectorAll('#aiDefaults .ai-pick').length===4 && !document.getElementById('aiAdvanced').open && document.getElementById('aiAddList').children.length>0"));
+    await I("document.querySelector('[data-refresh=commandcode]').click();true");
+    check('W6 Aiset refresh shows counts and prices', !!await until(() => I("(()=>{const c=document.querySelector('#provList > [data-provider=commandcode]');return c?.querySelector('.ai-models')?.open && /models · [1-9]\\d* free/.test(c.querySelector('.ai-catalog-status').textContent) && [...c.querySelectorAll('.price')].some(p=>p.textContent==='$0.50 / $1.50')})()"), 30000));
+    check('W6 Aiset refresh runs the existing price lookup', providers.cache().commandcode.models.find(m => m.id === 'plain-model')?.priceSource === 'pricing-page');
+    // Start from an explicit empty set so the owner-starred model is the first recommendation.
+    await I("(async()=>{for(const m of (await dotInternal.ai.providers()).presets.find(p=>p.id==='commandcode').models)await dotInternal.ai.recommended('commandcode',m.id,false);await loadProviders();return true})()");
+    await I("document.querySelector('.ai-models[data-provider=commandcode]').open=true;document.querySelector('.ai-models[data-provider=commandcode] [data-model=\"plain-model\"]').click();true");
+    await until(() => ai.recommended('commandcode', P0).includes('plain-model'));
+    chat = tabs.openChat(); await loaded(chat); D = code => tabs.wcOf(chat).executeJavaScript(code);
+    await until(() => D("typeof loadModels==='function' && !!S.cat"));
+    await D("(async()=>{await loadModels();openMenu();showProvider('commandcode');return true})()");
+    check('W6 Aiset star is first in the chat picker', await D("document.querySelector('#modelPane [data-k=m]').dataset.id==='plain-model'"));
+    tabs.activate(tab);
+    await I("document.querySelector('[data-reset=commandcode]').click();true");
+    await until(() => JSON.stringify(ai.recommended('commandcode', P0)) === JSON.stringify(providers.RECOMMENDED.commandcode || []));
+    await D("(async()=>{await loadModels();showProvider('commandcode');return true})()");
+    check('W6 Aiset reset restores Dot picks', await D("document.querySelector('#modelPane [data-k=m]').dataset.id==='claude-haiku-5-5' && S.cat.providers.find(p=>p.id==='commandcode').models.find(m=>m.id==='claude-haiku-5-5').recommended"));
+    await I("document.getElementById('aiAdvanced').open=true;document.getElementById('provider').value='custom';document.getElementById('provider').dispatchEvent(new Event('change'));true");
+    check('W6 Aiset Advanced holds custom base URL', await I("document.getElementById('aiAdvanced').contains(document.getElementById('baseUrl')) && !document.getElementById('baseUrl').closest('[hidden]')"));
+    await I("document.getElementById('aiAdvanced').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));true");
+    check('W6 Aiset Escape closes Advanced', await I("!document.getElementById('aiAdvanced').open && document.activeElement===document.querySelector('#aiAdvanced>summary')"));
+    await I("document.querySelector('#aiDefaults .ai-pick').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));true");
+    check('W6 Aiset default menu arrows and Escape', await I("(()=>{const menu=document.querySelector('.ai-pick-menu:popover-open');if(!menu)return false;menu.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true}));const end=document.activeElement===[...menu.querySelectorAll('[role=option]')].at(-1);menu.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));return end && document.activeElement===document.querySelector('#aiDefaults .ai-pick')})()"));
+    const shell = mainExports.windowOf(P0).shellView.webContents;
+    web = tabs.create({ url: fake.base + '/fixture' }); await loaded(web);
+    for (const sender of [shell, tabs.wcOf(web)]) check('W6 Aiset recommendation write refuses ' + (sender === shell ? 'shell' : 'web'), (await invoke('ai:recommended', sender, { provider: 'commandcode', reset: true })).error === 'forbidden');
+    check('W6 Aiset no secret in renderer catalog', !JSON.stringify(await I('dotInternal.ai.providers()')).includes('oc-aiset-synthetic-'));
+  } finally {
+    settings.set('ai', savedAI); settings.set('translation', savedTranslation);
+    if (saved) require('../store').writePrivate(file, saved); else fs.rmSync(file, { force: true });
+    if (slot) await keys.clear(slot); providers._setBase('commandcode', null);
+    globalThis.fetch = realFetch;
+    for (const id of [web, chat, tab]) if (id && tabs.has(id)) tabs.close(id);
+    if (tabs.has(previous)) tabs.activate(previous);
+    await fake.close();
+  }
+};

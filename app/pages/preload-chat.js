@@ -43,7 +43,8 @@ if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathna
       providers: () => call('chat:models', {}),
       models: () => call('chat:models', {}),
       setModel: (provider, model) => call('chat:set-model', { provider: s(provider), model: s(model) }),
-      mode: () => call('chat:mode', {}) // read only: Free/Paid is switched in Settings › AI
+      mode: () => call('chat:mode', {}), // read only: Free/Paid is switched in Settings › AI
+      reasoning: level => call('chat:reasoning', { level })
     },
     on(event, cb) {
       if (!EVENTS.includes(event)) throw new Error('dotChat.on: unknown event ' + event);

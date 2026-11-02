@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="routines.css">
 <link rel="stylesheet" href="wave2.css">
 <link rel="stylesheet" href="media-settings.css"><link rel="stylesheet" href="audio-capture.css">
+<link rel="stylesheet" href="ai-settings.css"><link rel="stylesheet" href="ai-reasoning.css">
 </head>
 <body>
 <!-- panel-presets.js symbol() falls back to the shell's #g-panel; the dot form, since Settings draws it at 22 px -->
@@ -252,18 +253,21 @@
   <section id="s-ai" aria-labelledby="h-ai">
     <h2 id="h-ai"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-ai-body"><span class="n">14</span>AI<span class="section-status sub"></span></button></h2><div id="s-ai-body" class="section-body">
     <div class="body">
-      <div class="moderow">
-        <div id="modeSeg" class="seg" role="radiogroup" aria-label="AI mode">
-          <label><input type="radio" name="mode" value="free"><span>Free</span></label>
-          <label><input type="radio" name="mode" value="paid"><span>Paid</span></label>
-        </div>
-        <span id="modeNote" class="sub"></span>
-      </div>
+      <h3>Defaults</h3>
+      <div id="aiDefaults"></div>
+      <p class="status" id="st-ai" aria-live="polite"></p>
+      <h3>Providers</h3>
+      <div class="inline"><button id="importKeys" class="btn small" type="button">Import keys from a file…</button></div>
+      <ul id="provList" class="plist"></ul>
+      <details id="aiAddProvider"><summary>Add a provider</summary><ul id="aiAddList" class="plist"></ul></details>
+      <p class="status" id="st-prov" aria-live="polite"></p>
+      <label class="switch-row"><span><span class="label">Paid models</span><span id="modeNote" class="sub">Off uses free models and free provider tiers. On also allows paid models.</span></span><input id="aiPaid" class="switch" role="switch" type="checkbox"></label>
+      <a class="sub" href="#spending">Spend caps</a>
       <p class="status" id="st-mode" aria-live="polite"></p>
-
-      <h3>Translation model</h3>
+      <details id="aiAdvanced"><summary>Advanced</summary>
+      <h3>Custom translation model</h3>
       <form id="translationForm" class="grid"><label class="k" for="translationModel">Model</label><div><input id="translationModel" class="field mono" spellcheck="false" autocomplete="off"></div><span></span><div class="actions"><button class="btn" type="submit">Save</button></div></form>
-      <h3>Default model</h3>
+      <h3>Custom OpenAI-compatible server</h3>
       <form id="aiForm" class="grid">
         <label class="k" for="provider">Provider</label>
         <div><select id="provider" class="field mono"></select></div>
@@ -279,8 +283,9 @@
         <span></span>
         <div class="actions"><button class="btn" type="submit">Save</button><span id="aiDirty" class="sub" hidden>Not saved yet</span></div>
       </form>
-      <p class="status" id="st-ai" aria-live="polite"></p>
 
+
+      <div id="aiCustomKey"></div>
       <h3>Never open</h3>
       <ul id="neverOpenSites" class="rows"></ul>
       <form id="neverOpenForm" class="inline"><input id="neverOpenSite" class="field mono" placeholder="example.com" aria-label="Never open site" autocomplete="off" spellcheck="false"><button class="btn" type="submit">Add</button></form>
@@ -289,19 +294,16 @@
       <form id="alwaysAskForm" class="inline"><input id="alwaysAskSite" class="field mono" placeholder="example.com" aria-label="Always ask site" autocomplete="off" spellcheck="false"><button class="btn" type="submit">Add</button></form>
       <p id="st-agentSites" class="status" aria-live="polite"></p>
 
-      <h3>Providers</h3>
-      <div class="inline"><button id="importKeys" class="btn small" type="button" title="A .env file with lines like ANTHROPIC_API_KEY=…">Import keys from a file…</button></div>
       <details class="prov" id="safeKey"><summary>Google Safe Browsing <span id="safeKeyState" class="sub"></span></summary>
         <form id="safeKeyForm" class="inline"><input id="safeKeyInput" class="field mono" type="password" autocomplete="off" spellcheck="false" aria-label="Google Safe Browsing API key" placeholder="Paste your API key"><button class="btn" type="submit">Save</button><button id="safeKeyClear" class="btn quiet" type="button">Clear</button></form>
         <p id="st-safeKey" class="status" aria-live="polite"></p>
       </details>
-      <ul id="provList" class="plist"></ul>
       <div class="inline">
         <label class="k" for="warnDays">Warn</label>
         <input id="warnDays" class="field mono num" type="number" min="1" max="90" step="1">
         <span class="sub">Days before expiry</span>
       </div>
-      <p class="status" id="st-prov" aria-live="polite"></p>
+      </details>
     </div>
   </div></section>
 
@@ -647,7 +649,7 @@
 <script src="ui-copy.js"></script>
 <script src="spend-words.js"></script>
 <script src="panel-presets.js"></script><script src="settings-groups.js"></script><script src="link-rules.js"></script>
-<script src="settings.js"></script>
+<script src="ai-reasoning.js"></script><script src="ai-settings.js"></script><script src="settings.js"></script>
 <script src="../widget-accounts.js"></script><script src="accounts-settings.js"></script>
 <script src="plugins-settings.js"></script><script src="skills-settings.js"></script>
 <script src="widgets-settings.js"></script>

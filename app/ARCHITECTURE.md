@@ -9121,3 +9121,107 @@ Exact new e2e check names:
 - `W6 Mem task manager renders groups and total`
 - `W6 Mem web pages cannot list or sleep processes`
 - `W6 Mem child frames cannot list processes`
+
+## 89. A simpler AI settings page
+
+Settings › AI starts with four job defaults, then keyed provider cards, Add a provider, the Paid models switch
+and the Spending link. Advanced holds the existing custom provider/base URL/model, exact translation model,
+browsing permissions, Safe Browsing key and expiry warning controls. Profile/shared key scopes, import, expiry,
+manual price/free overrides and OpenCode's automatic probing remain available. The key editor opens only for
+Add/Replace; entered keys clear before IPC and when the editor closes. Saved keys never return to the page.
+
+`pages/ai-settings.js` and `.css` own the new surfaces. Defaults use grouped Dot popovers with keyed providers
+(and existing local-server eligibility), mode-filtered models, Tab/Enter/Escape and arrow/Home/End navigation.
+Models have search, arrow-key star controls, Free badges and input/output USD per 1M; estimates say `est.`.
+Symbols come from `data/ai-settings-symbols.json` through `panel-presets.js`. Popovers originate at the trigger,
+use §76 tokens/discrete transitions and timer cleanup, and stay still with reduced motion. No animation frame,
+canvas or image decode controls logic.
+
+The §59 storage/routing relationships remain explicit: Chat and Agent edit the shared `ai` choice; translation
+keeps `translation.model`, defaults to Haiku and uses the chat provider (the untouched Haiku setting follows a
+non-Claude provider's chat choice). Writing help now uses that same translation model preference. Dashboard
+choices edit the existing dashboard preferences (`chat`, `cheap`, or `provider:model`); routines continue using
+the shared chat/agent choice. No separate agent/routine model setting or migration rewrites an owner's choice.
+
+`ai-settings.js` stores only validated per-provider model ids in the profile's owner-only
+`recommended-models.json` (`{v:1,providers:{id:[model]}}`). An absent provider uses `providers.RECOMMENDED`; an explicit
+empty array means no recommendations; Reset removes that override. Updates validate the provider, model grammar,
+cached-list membership, boolean star/reset and exact payload keys. Incognito refuses writes and refreshes, even
+when AI is enabled. `ai:recommended` is Settings-main-frame only through the existing `main.handle` sender/profile
+gate, is appended to incognito’s always-refused channels, and its chat refresh event reaches only that profile. No web page, extension or shell can mutate stars.
+`providers.modelsFor(id, mode, profile)` applies profile pins to the actual chat catalog and free fallback;
+price lookup's cheap-model candidates also use the profile recommendations. Catalog reads and stars never fetch.
+
+Refresh models is the existing explicit live-list + pricing-page lookup, through §55's installed HTTP transport;
+key entry retains its existing list-only refresh and there is no polling. Results include the full catalog and
+`summary` (model/free counts) with the saved timestamp. Settings requests `ai:providers {all:true}` for full lists;
+other consumers keep the existing mode-filtered payload. Only Settings may request `all`; all results are public
+metadata, never credentials. Price provenance, real-price-over-free precedence, manual overrides, lookup caps and
+accounting stay in providers/pricing-lookup.
+
+`test/w6-aiset.js` covers profile storage, reset/validation/private refusal, actual chat catalog ordering, sticky
+choices, refresh summary and secret-free renderer payloads; it is appended to `npm run check`. Hidden Electron
+`test/e2eW6Aiset.js` is registered in the full run and `DOT_E2E_ONLY=aiset`: cards/defaults, local fake refresh +
+pricing lookup, stars in the real chat picker, reset, Advanced custom URL, keyboard and sender refusal.
+`test/e2e46.js` uses the new provider disclosure hook and estimate wording. Existing pass-4.6 provider and R4-default
+shots use the regrouped controls. `passW6Aiset` adds dark/light page and expanded prices/stars scenes (3 PNGs):
+277 → 280 in this lane. Electron/e2e/PNG execution remains the integrator's gate; no Electron is run in this sandbox.
+
+## 90. Reasoning levels
+
+`reasoning.js` owns Auto, Low, Medium and High, capability normalization, the family fallback and the request-edge
+parameter retry. Profile settings append `reasoning: {chat:'auto', agent:'auto', translation:'auto', dashboard:'auto'}`.
+Validation rejects unknown jobs, non-object values and every level outside that enum; dotted settings keep the other
+jobs. Existing settings need no migration. Chat/Ask/TLDR use Chat, `/do` uses Agent, translation/writing use Translate
+and writing, and widget/dashboard generation, refresh/refind, Teach/look generation and routine runs use Dashboards
+and routines. Each request takes its job's setting through the existing profile selection, Free/Paid gates and caps.
+Reasoning does not change output allowances, estimates, metering or pricing. No temperature, top_p, top_k or thinking
+field is introduced.
+
+Auto preserves the old request bytes: direct Anthropic agents retain their internal low/medium `output_config.effort`;
+chat, mixed Messages and OpenAI-compatible calls retain their previous omission. Explicit choices only reach capable
+models: Messages (direct or mixed Claude) gets `output_config: {effort}`, OpenRouter gets `reasoning: {effort}`, other
+OpenAI-compatible reasoning models (including Gemini's compatibility endpoint) get `reasoning_effort`. Unknown or
+explicitly unsupported models receive none. Fetched `supported_parameters`, boolean reasoning/thinking capability
+fields and nested capability `supported` flags normalize to one boolean, surviving model-cache reloads and price
+merges. Explicit metadata wins over the small Claude 4.5+/5, GPT-5/6/o-series, Gemini 2.5+, DeepSeek reasoner and
+Qwen/Kimi/GLM reasoning-family fallback. A 400 with an explicit parameter gets one retry without that field, remembered
+in process memory per endpoint/model and shared by agent and streaming paths. Auth errors do not trigger it; the
+existing reasoning-content echo and stream-options fallbacks remain. Auto bypasses this new fallback to keep its
+existing behavior. All HTTP remains on §55's installed fetch; there is no new provider, network path or polling.
+
+`pages/ai-reasoning.js` and `.css` supply label/value-only controls in Settings › AI › Defaults and the existing composer
+model menu. Each job has four choices. The chat control is absent for unsupported models, and its non-Auto level is
+shown beside the model name. Chat's choice updates the profile Chat default, independent of chat-history retention.
+Buttons support Tab/Enter and arrow/Home/End focus, with Escape inherited from the model menu and focus-visible rings.
+The menu opens from the model trigger with §76 timing; reduced motion remains still. No icons, captions or cost warnings
+are added. Updates retain the reasoning control's nodes/focus; Settings restores focused reasoning buttons on rerender.
+
+`chat:reasoning {level}` is appended to chat-store's trusted-chat-only handlers and the chat preload. It validates exact
+payload keys and the enum, then updates only the sender profile's Chat default. Main's existing profile, internal-page
+and main-frame gate refuses shell, Settings, web pages, extensions and subframes. Settings uses its existing guarded
+settings channel for all four jobs. Private settings keep using the existing ephemeral memory store; retry memory is
+never written. No credential or request content enters a renderer or any new file.
+
+`test/w6-reasoning.js` is appended to `npm run check`. It checks legacy request bytes for all routes, each explicit level,
+unsupported omission, metadata/price merge/cache reload, stream-first and agent-first 400 retry memory, auth refusal,
+distinct job defaults, IPC/settings validation, profile/private storage and renderer keyboard/focus/choice behavior.
+Existing sampling/thinking omission assertions remain. Fixtures use synthetic fetch/encryption and temporary directories.
+`test/e2eW6Reasoning.js` extends `DOT_E2E_ONLY=aiset` (also `reasoning`) and the full run, with these check names:
+
+- `W6 Aiset reasoning picker has four choices`
+- `W6 Aiset reasoning High appears beside the model`
+- `W6 Aiset reasoning arrows and Escape`
+- `W6 Aiset reasoning High reaches the fake provider`
+- `W6 Aiset unsupported model hides reasoning`
+- `W6 Aiset Auto omits reasoning for the plain fake model`
+- `W6 Aiset reasoning defaults save per job`
+- `W6 Aiset reasoning refuses shell sender`
+- `W6 Aiset reasoning refuses settings sender`
+- `W6 Aiset reasoning refuses web sender`
+- `W6 Aiset reasoning rejects invalid IPC`
+
+`passW6Reasoning` delegates to `test/shotW6Reasoning.js` for `w6-aiset-reasoning-dark`, one renderer-only scene,
+raising this branch's PNG count exactly once from 280 to **281**. The new controls inherit both themes. All Node checks
+run here; hidden Electron e2e, rendered PNG/keyboard-native proof and real provider acceptance remain integrator checks.
+No Electron, external app, real profile, Keychain or live provider is used in this lane, and no commit is made.

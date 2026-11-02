@@ -1,0 +1,12 @@
+/* Labels and values only; inherits the parent menu's theme, origin and §76 motion. */
+.reasoning-choice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); }
+.reasoning-choice > div { display: flex; gap: 2px; }
+.reasoning-choice button { border: 1px solid transparent; border-radius: 5px; background: none; color: var(--soft); padding: 5px 7px; min-height: 28px; cursor: pointer; transition: background var(--t-quick), color var(--t-quick); font: inherit; }
+.reasoning-choice button:hover { background: var(--hover); color: var(--fg); }
+.reasoning-choice button[aria-pressed=true] { color: var(--accent); background: var(--hover); }
+.reasoning-choice button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.reasoning-choice button:focus:not(:focus-visible) { outline: none; }
+#chatReasoning { flex: none; border-top: 1px solid var(--line); padding: 6px 2px 0; }
+#aiDefaults > .ai-job + .ai-job { border-top: 1px solid var(--line); }
+.ai-job > .reasoning-choice { padding: 0 0 12px; }
+@media (prefers-reduced-motion: reduce) { .reasoning-choice button { transition: none; } }

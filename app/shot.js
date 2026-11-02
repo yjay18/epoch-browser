@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI, six Wave 2 navigation, eight Wave 2 keys, seven Wave 2 apps, four Wave 3 guard, six Wave 3 AI and four Wave 3 import and nine Wave 4 Layout and six Wave 4 Sources and nine Wave 4 Local scenes and two Wave 5 Base settings scenes and seven Wave 5 Listen and seven Wave 5 Image and seven Wave 5 Voice and nine W6 Tabs scenes and four Wave 6 UI scenes and two Wave 6 Spaces copy and six Wave 6 Downloads and four Wave 6 Browse and four Wave 6 Chat scenes and one Wave 6 Widget scene and three Wave 6 Memory scenes (281 PNGs; --motion adds slow-motion frames with their own manifests), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI, six Wave 2 navigation, eight Wave 2 keys, seven Wave 2 apps, four Wave 3 guard, six Wave 3 AI and four Wave 3 import and nine Wave 4 Layout and six Wave 4 Sources and nine Wave 4 Local scenes and two Wave 5 Base settings scenes and seven Wave 5 Listen and seven Wave 5 Image and seven Wave 5 Voice and nine W6 Tabs scenes and four Wave 6 UI scenes and two Wave 6 Spaces copy and six Wave 6 Downloads and four Wave 6 Browse and four Wave 6 Chat and three Wave 6 AI settings scenes and one reasoning picker scene and one Wave 6 Widget scene and three Wave 6 Memory scenes (285 PNGs; --motion adds slow-motion frames with their own manifests), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -385,10 +385,10 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     usage.record({ at: now, provider: 'commandcode', model: 'reflection/beam:free', feature: 'chat', inTokens: 2400, outTokens: 300, usd: 0, free: true, profile: profile.id });
     usage.record({ at: now, provider: 'anthropic', model: 'claude-haiku-5-5', feature: 'chat', inTokens: 4200, outTokens: 600, usd: 0.0007, profile: profile.id });
     const set = tabs.openSettings(), swv = tabs.viewOf(set).webContents;
-    await until('the settings page', () => !swv.isLoading() && swv.executeJavaScript(`document.fonts.ready.then(() => !!document.querySelector('#provList details'))`));
-    await swv.executeJavaScript(`openSettingsSection('ai'); (d => { d.open = true; return true; })([...document.querySelectorAll('#provList details')].find(d => d.querySelector('summary .label').textContent === 'OpenRouter'))`);
+    await until('the settings page', () => !swv.isLoading() && swv.executeJavaScript(`document.fonts.ready.then(() => !!document.querySelector('.ai-models[data-provider=openrouter]'))`));
+    await swv.executeJavaScript(`openSettingsSection('ai'); (d => { d.open = true; return true; })(document.querySelector('.ai-models[data-provider=openrouter]'))`);
     await until('the OpenRouter models', () => swv.executeJavaScript(`[...document.querySelectorAll('#provList .model .mid')].some(n => n.textContent === 'reflection/beam:free')`));
-    await swv.executeJavaScript(`[...document.querySelectorAll('#provList details')].find(d => d.open).scrollIntoView(); scrollBy(0, -12); true`);
+    await swv.executeJavaScript(`document.querySelector('.ai-models[data-provider=openrouter]').scrollIntoView(); scrollBy(0, -12); true`);
     await sleep(900);
     await shoot(p + '29-settings-models');
     for (const [name, hash] of [['30-settings-spending', 's-spending'], ['31-settings-usage', 's-usage']]) {
@@ -1015,7 +1015,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await unfit(page); tabs.close(stage, { quiet: true });
     const sid = tabs.openSettings(); await loaded(sid); const sw = tabs.wcOf(sid);
     await reloadPage(sw); await loaded(sid); await fit(sw, tabs.viewOf(sid).getBounds());
-    await sw.executeJavaScript(`openSettingsSection('ai'); document.getElementById('translationForm').scrollIntoView({block:'center'}); true`);
+    await sw.executeJavaScript(`openSettingsSection('ai'); document.getElementById('aiDefaults').scrollIntoView({block:'center'}); true`);
     await sleep(SETTLE_MS); await shoot(p + 'r4-ai-defaults'); await unfit(sw);
     if (tabs.has(original)) tabs.activate(original); else tabs.activate(web);
   }
@@ -1650,6 +1650,14 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await require('./test/shotW6Mem')({ p, profile, tabs, loaded, until, shoot, sleep, settle: SETTLE_MS, shell: swc });
   }
 
+  async function passW6Aiset(p) {
+    await require('./test/shotW6Aiset')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS });
+  }
+
+  async function passW6Reasoning(p) {
+    await require('./test/shotW6Reasoning')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS });
+  }
+
   async function passWave3Import(p) {
     const fx = require('./importers/fixture').fixture(), importer = require('./importers'); let ip;
     const J = code => S(`(()=>{const q=s=>dotWave3Import.query(s);${code}})()`);
@@ -2141,7 +2149,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
         if (!tabs.has(web)) web = tabs.create({ url }); // passTabs closed the fixture page; the phase scenes after it share a new one
-        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); await passWave3Guard(p); await passWave3Ai(p); await passWave3Import(p); await passWave4Layout(p); await passWave4Sources(p); await passWave4Local(p); await passWave5Base(p); await passWave5Listen(p); await passWave5Image(p); await passWave5Voice(p); await passW6Tabs(p); await passW6Ui(p); await passW6Spaces(p); await passW6Downloads(p); await passW6Browse(p); await passW6Chat(p); await passW6Widget(p); await passW6Mem(p); }
+        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); await passWave3Guard(p); await passWave3Ai(p); await passWave3Import(p); await passWave4Layout(p); await passWave4Sources(p); await passWave4Local(p); await passWave5Base(p); await passWave5Listen(p); await passWave5Image(p); await passWave5Voice(p); await passW6Tabs(p); await passW6Ui(p); await passW6Spaces(p); await passW6Downloads(p); await passW6Browse(p); await passW6Chat(p); await passW6Widget(p); await passW6Mem(p); await passW6Aiset(p); await passW6Reasoning(p); }
       tabs.close(web);
     }
     if (files.length !== EXPECTED_PNGS) throw new Error(`Expected ${EXPECTED_PNGS} PNGs, captured ${files.length}`);

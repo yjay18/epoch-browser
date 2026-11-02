@@ -383,11 +383,20 @@ function rememberModel() { if (S.provider && S.model) call(api.ai.setModel(S.pro
 function renderPick() {
   const b = $('modelBtn'), p = S.cat && S.cat.providers.find(x => x.id === S.provider), add = !p && !keyed();
   b.classList.toggle('nokey', add);
-  b.querySelector('.mn').textContent = p && S.model ? shortId(S.model) : add ? 'Add a key' : 'Pick a model';
+  b.querySelector('.mn').textContent = p && S.model ? shortId(S.model) + (window.DotReasoning?.suffix(S.cat, S.provider, S.model) || '') : add ? 'Add a key' : 'Pick a model';
   b.querySelector('.mp').textContent = p ? p.label : '';
   b.title = p && S.model ? `${S.model} · ${p.label}` : add ? 'Add an API key in Settings › AI' : 'Choose a model';
   b.setAttribute('aria-label', add ? 'Add an API key in Settings' : 'Model: ' + b.title);
+  renderReasoning();
   renderAction();
+}
+function renderReasoning() {
+  window.DotReasoning?.picker(S.cat, S.provider, S.model, async level => {
+    const r = await call(api.ai.reasoning(level));
+    if (!r.ok) status(errText(r), true);
+    else { S.cat.reasoning = level; renderPick(); }
+    return r;
+  });
 }
 
 let menuProv = ''; // the provider whose models the right-hand list shows
@@ -404,6 +413,8 @@ function openMenu() {
   menuProv = S.provider || (S.cat.providers.find(p => p.keySet) || {}).id || '';
   $('modelFilter').value = '';
   $('modelMenu').hidden = false; $('modelBtn').setAttribute('aria-expanded', 'true');
+  const trigger = $('modelBtn').getBoundingClientRect(), menu = $('modelMenu').getBoundingClientRect();
+  $('modelMenu').style.transformOrigin = `${Math.max(0, Math.min(menu.width, trigger.left + trigger.width / 2 - menu.left))}px bottom`;
   renderMenu();
   window.DotPageMotion?.rows($('provPane'),false);window.DotPageMotion?.rows($('modelPane'),false);
   ($('provPane').querySelector('li[aria-selected="true"]') || $('provPane').querySelector('li[role="option"]'))?.focus();
@@ -424,6 +435,7 @@ function renderMenu() {
     return li;
   }), add);
   renderModels();
+  renderReasoning();
 }
 function renderModels() {
   const p = S.cat.providers.find(x => x.id === menuProv), all = p ? p.models : [], q = $('modelFilter').value.trim().toLowerCase();
@@ -431,6 +443,7 @@ function renderModels() {
   const ms = all.filter(m => !q || m.id.toLowerCase().includes(q));
   const row = m => {
     const li = option('m', m.id, m.id, m.free ? 'free' : priceTag(m), p.id === S.provider && m.id === S.model);
+    if (p.id === S.provider && m.id === S.model) li.tabIndex = 0;
     li.title = m.free ? m.id + ' · free' : per1M(m) ? `${m.id} · ${per1M(m)} per 1M tokens in/out` : m.id;
     return li;
   };
