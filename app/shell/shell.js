@@ -2423,7 +2423,7 @@ document.addEventListener('pointerdown', () => dot.navigation.hideHover());
 
 // Shared shortcut logic loads before the trusted Wave 2 surfaces; no tab gets these scripts.
 (async () => {
-  for (const src of ['../shortcuts.js', '../site-keywords.js', 'wave2.js', '../pages/import.js', 'import-view.js', '../pages/audio-capture.js', 'voice-pill.js', '../pages/import-samples.js', 'consent-sheet.js', 'external-apps.js', 'quick-settings.js']) await new Promise((resolve, reject) => {
+  for (const src of ['../shortcuts.js', '../site-keywords.js', 'wave2.js', '../pages/import.js', 'import-view.js', '../pages/audio-capture.js', 'voice-pill.js', '../pages/import-samples.js', 'consent-sheet.js', 'external-apps.js', 'quick-settings.js', 'w6-memory-ui.js']) await new Promise((resolve, reject) => {
     const script = document.createElement('script'); script.src = src; script.onload = resolve; script.onerror = reject; document.head.append(script);
   });
   window.dotWave3Import?.sync();

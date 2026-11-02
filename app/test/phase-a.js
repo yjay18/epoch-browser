@@ -221,7 +221,7 @@ function windowRecord(P) {
     assert.ok(m.has(targetTab), 'invalid edits leave the original tab in place');
     assert.equal(sidebar.saveEdit(WA, { name: 'My site', icon: symbol, color: '#FF6A2B' }).ok, true);
     assert.equal(m.has(targetTab), false, 'the tab becomes a panel only after Save succeeds');
-    assert.equal(sidebar.action(WA, 'menu'), true); assert.deepEqual(shownMenu.filter(i => i.label).map(i => i.label), ['Zoom out', '100% · Reset zoom', 'Zoom in', 'Reload panel']);
+    assert.equal(sidebar.action(WA, 'menu'), true); assert.deepEqual(shownMenu.filter(i => i.label).map(i => i.label), ['Zoom out', '100% · Reset zoom', 'Zoom in', 'Reload panel', 'Keep running in background']);
     const overflow = shownMenu; const initialZoom = sa.get('sidebar').panels[0].zoom;
     WA.panelId = '$performance'; overflow[0].click(); assert.equal(sa.get('sidebar').panels[0].zoom, initialZoom, 'stale overflow cannot affect another panel'); WA.panelId = panelId;
     assert.equal(sbHooks['sidebar:menu']({ id: panelId }, { W: WA, profile: A }).ok, true);

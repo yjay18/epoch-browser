@@ -556,6 +556,7 @@ function createManager(o) {
     if (fsId === t.id) endFs(); // its page leaves the screen with its renderer
     const old = t.view, wc = old.webContents;
     t.stopMedia?.(); t.stopMedia = null;
+    if (t.unhook) { try { t.unhook(); } catch {} t.unhook = null; }
     for (const [ev, fn] of t.listeners || []) wc.removeListener(ev, fn);
     opts.win.contentView.removeChildView(old);
     if (t.plugin) t.plugin.close(); else if (!wc.isDestroyed()) wc.close();
@@ -575,6 +576,7 @@ function createManager(o) {
     const store = require('./plugins').of(opts.profile), selected = store.data.background;
     const id = selected && require('./plugins').entries.has(selected) && store.state(selected).enabled && store.current(selected).manifest.provides.includes('background') ? selected : null;
     for (const t of tabs.values()) if (isHomeUrl(t.pending) || isHomeUrl(t.view.webContents.getURL())) {
+      if (t.sleeping) continue;
       const same = id === t.backgroundId && (!id || JSON.stringify(store.current(id)) === JSON.stringify(t.plugin.snapshot));
       if (!same) replaceView(t, HOME_URL);
     }
@@ -657,7 +659,7 @@ function createManager(o) {
   /** Shows exactly visibleIds() (a restored tab loads when first shown); tabs that stop showing hear it first. */
   function showOnly(wasVisible) {
     const shown = visibleIds();
-    for (const x of shown) { const v = tabs.get(x); if (v && v.lazy) { if (v.savedHistory) restoreHistory(v, v.savedHistory, v.pending); else load(v, v.pending); } }
+    for (const x of shown) { const v = tabs.get(x); if (v && v.lazy) { if (v.sleeping && isHomeUrl(v.pending)) replaceView(v, HOME_URL); else if (v.savedHistory) restoreHistory(v, v.savedHistory, v.pending); else load(v, v.pending); } }
     // pass D1 (25.2): tabs that stop being visible hear it before their view hides (auto picture in picture)
     if (opts.onDeactivate) for (const x of wasVisible) if (!shown.includes(x) && tabs.has(x)) { try { opts.onDeactivate(x); } catch {} }
     for (const x of tabs.values()) { if (wasVisible.includes(x.id) && !shown.includes(x.id)) x.lastUsedAt = Date.now(); x.view.setVisible(shown.includes(x.id)); }
@@ -940,16 +942,17 @@ function createManager(o) {
   function wcOf(id) { const t = tabs.get(id); return t && alive(t) ? t.view.webContents : null; }
   function noteBlocked(webContentsId) { const t = tabOfWc(webContentsId); if (t) { t.blocked++; if (t.space === current) emitSoon(); } }
   /** Real beforeunload, never the owner's Leave sheet. A dormant view starts no navigation until shown. */
-  async function discard(id, eligible = () => true) {
+  async function discard(id, eligible = () => true, { surface = false } = {}) {
     const t = tabs.get(id);
     if (!t || !alive(t) || t.discarding) return false;
     const observed = t.view.webContents; await require('./media-state').reconcile(observed);
     if (tabs.get(id) !== t || t.view.webContents !== observed) return false;
-    const safe = () => t && alive(t) && !visibleIds().includes(id) && !pairs.has(id) && !t.pinned && !t.audible && !t.mediaPlaying && !t.meta?.video && !t.meta?.pip && !t.ownerTyping && !t.gate && !t.lazy && !t.internal && isWeb(t) && eligible();
+    const ownSurface = surface && (isHomeUrl(t.pending) || t.internal === 'dashboard');
+    const safe = () => t && alive(t) && !visibleIds().includes(id) && !pairs.has(id) && !t.pinned && !t.audible && !t.mediaPlaying && !t.meta?.video && !t.meta?.pip && !t.meta?.recording && !t.ownerTyping && !t.gate && !t.lazy && (ownSurface || !t.internal && isWeb(t)) && !require('./w6-memory').protectedContents(observed) && eligible();
     if (!safe() || t.discarding) return false;
     const old = t.view, wc = old.webContents, h = wc.navigationHistory;
     const history = { entries: h.getAllEntries(), index: h.getActiveIndex() };
-    if (!okHistory(history)) return false;
+    if (!ownSurface && !okHistory(history)) return false;
     const saved = stateOf(t);
     return new Promise(resolve => {
       let timer;
@@ -960,11 +963,12 @@ function createManager(o) {
         for (const [ev, fn] of t.listeners || []) wc.removeListener(ev, fn);
         if (t.unhook) { t.unhook(); t.unhook = null; }
         opts.win.contentView.removeChildView(old);
-        t.view = new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, ...tabPrefs(), session: sp.sessionFor(t.space), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } });
+        t.view = new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, ...(t.internal ? { preload: INTERNAL[t.internal].preload, ...(opts.profile?.incognito ? { session: require('./incognito').uiSession(opts.profile) } : {}) } : { ...tabPrefs(opts.profile), session: sp.sessionFor(t.space) }), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } });
         require('./profiles').tag(t.view.webContents, opts.profile);
         if (t.muted) t.view.webContents.setAudioMuted(true);
         t.pending = saved.url; t.savedTitle = saved.title; t.favicon = saved.favicon;
-        t.savedHistory = history; t.lazy = true; t.sleeping = true;
+        if (ownSurface) { t.plugin?.close(); t.plugin = null; t.backgroundId = null; t.pending = t.internal ? INTERNAL[t.internal].url : HOME_URL; }
+        t.savedHistory = ownSurface ? null : history; t.lazy = true; t.sleeping = true;
         wire(t); t.view.setVisible(false); opts.win.contentView.addChildView(t.view); place(t); opts.raiseShell();
         if (visibleIds().includes(id)) showOnly([]);
         finish(true); emit();

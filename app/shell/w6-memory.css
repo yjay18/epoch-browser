@@ -1,0 +1,7 @@
+.memory-breakdown { color:var(--muted); font:11px/1.7 'Geist Mono',monospace; margin:8px 0 20px; }
+.memory-total { color:var(--muted); font:13px 'Geist Mono',monospace; }
+.memory-table .memory-group th { padding-top:28px; color:var(--accent); font-size:12px; font-weight:500; }
+.memory-table td { padding-block:10px; }
+.memory-table td:first-child { overflow-wrap:anywhere; }
+.memory-table button { transition:background var(--t-quick) var(--ease-std),color var(--t-quick) var(--ease-std); }
+.memory-table button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }

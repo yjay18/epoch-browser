@@ -9012,3 +9012,112 @@ renders Test data and accepts the retained rows. It also checks quiet step lines
 filled draft and chat step lines together. This lane raises the baseline **277 → 278 PNGs** in shot.js and e2e.js;
 parallel lanes must add their own increments when integrated. Electron/native input and capture cannot run in this
 builder sandbox; the integrator must run the hidden native suite and screenshot review. No commit or dependency.
+
+## 87. Dot's own memory: load on use, sleep when hidden, show every process
+
+**Baseline and accounting.** The integrator's fresh-profile measurement was approximately 410 MB: main 154,
+Graphics 58, Network 43, Bar 78 and Home 77 MB. The owner's 1.03–1.2 GB snapshot had 19 processes, including
+16 renderers; five web tabs accounted for about 270 MB. This lane cannot launch Electron and makes no new
+physical-memory savings claim. Node checks measure view lifetimes and accounting with fake metrics/views.
+No Chromium switches, V8 limits, GPU settings or isolation changes are added.
+
+`w6-memory.js` joins every `app.getAppMetrics()` entry to `webContents.getAllWebContents()`, their OS PIDs,
+subframe `osProcessId`s and the window/tab/panel/caption/selection/ghost/plugin/dashboard registries. It names
+Dot, Graphics, Network, other utilities, Bar, Chat, Tab rail, Dashboard, Side panel, Overlay, Extension and Tab
+owners. The inventory contains one row per OS process, MB (working-set KiB / 1024), native CPU percentage,
+shared status and action eligibility. A shared process has one combined label and no destructive action.
+Unattributable worker/utility processes retain Electron's name/type rather than an invented extension owner.
+Process totals therefore include those processes, and the four groups sum to the app total. A process shared
+between groups belongs to Dot; this conservative grouping is approximate, not a per-page heap measurement.
+Other profiles' tab/panel titles are masked and their actions are unavailable.
+
+`task-manager.js` retains the existing shell-only `tasks:*` channels and their active-Tasks check. The main
+process resolves an opaque row id again for every action; the renderer never selects a PID. Tabs offer
+“End tab process” through normal tab close. Hidden eligible panels, Chat and dashboards offer “Sleep”.
+Dot, Graphics, Network, utilities, extensions, shared processes and running ghosts have no End action.
+`shell/w6-memory-ui.js` paints the grouped table, group subtotals, total, sort buttons and arrow/Escape focus
+routing with text nodes, the existing shell buttons and §76 tokens. Polling remains the single active-page
+interval from `shell/wave2.js`. `limiter:status` adds the same inventory's breakdown; one quiet line directly
+under RAM usage reads “Tabs 270 MB · Dot 410 MB · Panels 250 MB · Extensions 90 MB” for that example.
+The Performance controller change is one optional renderer call.
+
+**Load and release.** Audit confirmed that Chat, the ghost list, sidebar web panels, vertical rail, captions,
+notes start sheet, selection and read-aloud views already create on use. Voice pill, consent sheets, image
+cards and downloads popovers live in the existing shell and allocate no separate WebContents. Closing the
+ghost list, panel chrome, Performance, navigation chrome or autofill now removes and closes their view;
+caption menus also close independently of their live caption plate. Native motion completes first where
+applicable; hidden/reduced-motion windows settle immediately. Rapid reopen checks preserve the new surface.
+Turning off the rail/sidebar releases their chrome. Autofill removes its per-open window/source listeners.
+External plugin-renderer destruction now calls the host's normal close path, clearing its poller, registry
+entry and per-session protocol handler.
+
+**Idle policy.** A main-process five-second timer checks window-owned grace clocks. It never depends on
+animation frames and stores no timestamps or remembered addresses on disk.
+
+- Side panels release ten minutes after hiding. `showUnread !== false` or the validated per-panel
+  `keepRunning` preference prevents sleep. Both panel menus append the native checkbox “Keep running in
+  background”. A sleeping panel remembers its last HTTP(S) URL only in that window and reloads it on use;
+  session cookies remain in the existing profile session. Removing the pin/window drops remembered URLs.
+- Hidden Chat releases after ten minutes. Streaming replies, any live/paused agent reservation, voice/microphone
+  use, media requests, audible/captured content, downloads and unsent composer text prevent release. Chat
+  history/selection remain in the existing main-owned store; reopening rehydrates the same conversation.
+- Hidden Home tabs discard after 60 seconds and hidden dashboard tabs after five minutes. They use
+  `tabs.discard(..., {surface:true})`, preserving tab ids, unload vetoes, visibility/split/pin/audio/video/PiP,
+  native typing, navigation gates, capture, downloading and agent checks. Home wakes through the normal
+  plugin/fallback creation path; dashboards retain their dashboard id and regain their trusted preload.
+  Their unloaded placeholder WebContents has no loaded Home/dashboard renderer. Active Home stays awake;
+  inactive Home renderers are released unless a safety exception applies.
+- Dashboard source snapshots/manual refreshes and widget-service work count as busy. Hidden dashboard
+  background scenes release after five minutes too. Main-frame/subframe unsaved-form probes expose only a
+  boolean and fail closed; the late eligibility check runs again after every asynchronous probe. Internal
+  probes ignore already-saved widget values and chat switches, while preserving layout drafts, editing dialogs,
+  unsent checklist/message text and attached selections.
+
+Pages which requested camera/microphone/display capture remain protected until navigation, conservatively,
+because Electron does not expose a reliable end-of-track signal for arbitrary page streams. Panels with
+unread badges enabled intentionally keep their renderer, even at zero unread messages. A hung unload is
+never forced; it retains one cleanup hook until destruction, and a panel reopened during closing is restored.
+All new in-memory state is window/weak-map owned. Incognito gains no persistence, panel preference writes,
+web/extension IPC authority, network request or external-app action.
+
+**Checks and native handoff.** `test/w6-mem.js` is appended to `npm run check`. It covers fake metrics including
+system/shared/subframe processes, unique totals, group rendering, hostile titles, focus keys, fake-clock grace
+periods, panel background/unread/typing/audio/capture/download exceptions, URL restoration, Home/dashboard
+sleep/wake, refresh guards, streaming/agent/voice guards and twenty real lifecycle cycles against fake Electron
+views. These cover dock/ghost, captions/menu, notes sheet, read player, selection, image card, navigation/Peek,
+autofill and panel/Performance chrome, asserting WebContents and window-listener counts return to baseline.
+Existing Wave 2 native assertions now count actual processes, sleep panels and protect running ghosts.
+
+`test/e2eW6Mem.js` runs in the full suite and `DOT_E2E_ONLY=mem`: a fresh disposable profile has exactly Bar and
+Home WebContents; dock/native overlay close returns to the initial set; an injected short panel timeout releases
+and restores its URL; Keep running retains it; Tasks shows Bar, Side panel and Tab MB, groups and a unique total;
+web senders and child frames are refused. It uses a loopback server and the existing hidden test/app-handler fakes.
+`passW6Mem` calls `test/shotW6Mem.js` for `w6-mem-tasks-dark`, `w6-mem-tasks-light` and
+`w6-mem-performance`. The baseline count/header/e2e assertion increase by exactly three, **277 → 280 PNGs**.
+Electron e2e, native keyboard/visual behavior, actual renderer release and physical MB savings require the
+integrator's run; no Electron, installed app, owner profile, Keychain, live network, real app opener or commit
+is used by this lane.
+
+Files in this lane (relative to `app/`):
+
+- New implementation: `w6-memory.js`, `shell/w6-memory-ui.js`, `shell/w6-memory.css`.
+- Process/lifetime hooks: `main.js`, `tabs.js`, `sidebar.js`, `settings-store.js`, `task-manager.js`, `limiter.js`,
+  `dashboards.js`, `captions.js`, `media-ipc.js`, `media-state.js`, `voice-realtime.js`, `navigation.js`,
+  `owner-fill.js`, `plugin-host.js`.
+- Shell wiring: `shell/shell.js`, `shell/wave2.js`, `shell/phase-a.js`.
+- Checks/captures/docs: `test/w6-mem.js`, `test/e2eW6Mem.js`, `test/shotW6Mem.js`, `test/phase-a.js`,
+  `test/e2eWave2.js`, `test/wave5-design.js`, `e2e.js`, `shot.js`, `package.json`, `ARCHITECTURE.md`.
+
+Exact new e2e check names:
+
+- `W6 Mem fresh profile has exactly Bar and Home WebContents`
+- `W6 Mem chat close and idle release return to the initial set`
+- `W6 Mem closing a native overlay returns to the same WebContents set`
+- `W6 Mem hidden side panel releases its WebContents after the injected grace period`
+- `W6 Mem sleeping side panel reopens at its remembered URL`
+- `W6 Mem Keep running retains a hidden panel`
+- `W6 Mem task manager lists Bar, Side panel and Tab with MB values`
+- `W6 Mem task manager total counts each OS process once`
+- `W6 Mem task manager renders groups and total`
+- `W6 Mem web pages cannot list or sleep processes`
+- `W6 Mem child frames cannot list processes`

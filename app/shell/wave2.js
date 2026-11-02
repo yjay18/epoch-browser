@@ -93,6 +93,7 @@
     page.replaceChildren(controls, article); page.scrollTop = view.scroll || 0;
   }
   function renderTasks() {
+    if (window.DotMemoryUI) return window.DotMemoryUI.tasks(page, taskRows, { sort, ascending, sortBy(key) { if (sort === key) ascending = !ascending; else { sort = key; ascending = key === 'title' || key === 'kind'; } renderTasks(); }, async end(id) { const r = await call(dot.taskManager.end(id)); if (!r.ok) echo(message(r, 'This process is gone')); await refreshTasks(); } });
     const focus = page.querySelector('button:focus')?.dataset.task;
     const table = el('table', 'task-table'), head = el('thead'), tr = el('tr');
     for (const [key, label] of [['title', 'Title'], ['kind', 'Type'], ['memory', 'Memory'], ['cpu', 'CPU %']]) {

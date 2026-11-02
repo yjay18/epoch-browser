@@ -36,6 +36,7 @@ function chrome(W, surface, bounds) {
 function sync(W) {
   const s = state(W);
   for (const id of W.panelUnread?.keys() || []) if (!s.panels.some(p => p.id === id)) W.panelUnread.delete(id);
+  for (const id of W.panelURLs?.keys() || []) if (!s.panels.some(p => p.id === id)) W.panelURLs.delete(id);
   for (const [id, view] of W.panels || []) if (!s.panels.some(p => p.id === id)) { W.win.contentView.removeChildView(view); if (!view.webContents.isDestroyed()) view.webContents.close(); W.panels.delete(id); }
   if (!s.enabled || (W.panelId && W.panelId !== PERFORMANCE && !s.panels.some(p => p.id === W.panelId))) W.panelId = null;
   if (!W.panelId) { W.panelDragging = false; delete W.panelWidth; }
@@ -44,7 +45,7 @@ function sync(W) {
 }
 function panelURL(W, p) {
   const wc = W.panels?.get(p.id)?.webContents;
-  return wc && !wc.isDestroyed() ? wc.getURL() || p.url : p.url;
+  return wc && !wc.isDestroyed() ? wc.getURL() || p.url : W.panelURLs?.get(p.id) || p.url;
 }
 function open(W, id) {
   if (W.profile.incognito || !config(W.profile).enabled) return false;
@@ -74,7 +75,8 @@ function open(W, id) {
     wc.on('page-title-updated', unread); wc.on('page-favicon-updated', () => unread());
     wc.on('did-finish-load', () => wc.setZoomFactor(config(W.profile).panels.find(p => p.id === id)?.zoom || 1));
     view.setVisible(false); W.win.contentView.addChildView(view); W.panels.set(id, view);
-    wc.loadURL(p.url).catch(() => {});
+    require('./w6-memory').watch(wc);
+    wc.loadURL(W.panelURLs?.get(id) || p.url).catch(() => {});
   }
   W.panelId = id;
   if (p) W.panels.get(id).webContents.setZoomFactor(p.zoom);
@@ -141,6 +143,8 @@ function layout(W, { width, height, top, bottom, page, bg = motion.color(W.profi
     }
   }
   if (W.performanceView) W.performanceView.webContents.send('sidebar:update', state(W));
+  if (W.performanceView && W.panelId !== PERFORMANCE) motion.settled().then(() => { if (W.panelId !== PERFORMANCE) require('./w6-memory').release(W, 'performanceView'); });
+  if (!state(W).enabled && W.sidebarView) motion.settled().then(() => { if (!state(W).enabled) require('./w6-memory').release(W, 'sidebarView'); });
   require('./media-player').refresh(W);
   return { strip, panel: panel ? panel + HANDLE : 0 };
 }
@@ -154,6 +158,7 @@ function close(W, outside = false) {
   W.panelId = null; W.panelDragging = false; delete W.panelWidth;
   ctx.layoutWindow(W);
   if (restore && !outside) W.tabs.wcOf(W.tabs.activeId())?.focus();
+  motion.settled().then(() => { if (!W.panelId) for (const key of ['panelBar', 'panelDivider', 'panelFrame', 'performanceView']) require('./w6-memory').release(W, key); });
   return true;
 }
 function focused(W) {
@@ -171,7 +176,8 @@ function action(W, op) {
       { label: 'Zoom out', click: run('out') },
       { label: Math.round(p.zoom * 100) + '% · Reset zoom', click: run('reset') },
       { label: 'Zoom in', click: run('in') }, { type: 'separator' },
-      { label: 'Reload panel', click: run('reload') }
+      { label: 'Reload panel', click: run('reload') },
+      require('./w6-memory').backgroundItem(W, p)
     ]).popup({ window: W.win }); return true;
   }
   if (op === 'reload') { wc.reload(); return true; }
@@ -190,7 +196,7 @@ function input(W, wc, event, key) {
 }
 function dispose(W) {
   for (const v of [W.sidebarView, W.panelBar, W.panelDivider, W.panelFrame, W.performanceView, ...W.panels?.values() || []]) if (v && !v.webContents.isDestroyed()) v.webContents.close();
-  W.panels?.clear(); delete W.panelEdit;
+  W.panels?.clear(); W.panelURLs?.clear(); delete W.panelEdit;
 }
 function forget(P) {
   const partitions = config(P).panels.map(p => 'Partitions/' + partition(P, p.id).slice(8)), found = [];
@@ -270,7 +276,7 @@ function register(c) {
   }, ['shell', 'settings']);
   c.handle('sidebar:menu', ({ id }, { W, profile: P }) => {
     if (P.incognito || !config(P).panels.some(p => p.id === id)) return { ok: false, error: 'bad-input' };
-    require('electron').Menu.buildFromTemplate([{ label: 'Edit panel…', click: () => edit(W, { id }) }, { label: 'Remove panel', click: () => settings.of(P).set('sidebar', { ...config(P), panels: config(P).panels.filter(p => p.id !== id) }) }]).popup({ window: W.win });
+    require('electron').Menu.buildFromTemplate([{ label: 'Edit panel…', click: () => edit(W, { id }) }, { label: 'Remove panel', click: () => settings.of(P).set('sidebar', { ...config(P), panels: config(P).panels.filter(p => p.id !== id) }) }, require('./w6-memory').backgroundItem(W, config(P).panels.find(p => p.id === id))]).popup({ window: W.win });
     return { ok: true };
   });
 }

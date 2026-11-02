@@ -102,4 +102,4 @@ function register(ctx) {
     s.pending = null; return allow ? execute(s, plan, true) : bad('Owner declined');
   }, 'chat');
 }
-module.exports = { register, stopSender };
+module.exports = { register, stopSender, active: sender => !!sender && owners.has(sender) };

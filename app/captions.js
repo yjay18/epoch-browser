@@ -56,7 +56,8 @@ function layout(W) {
   if (s.menuView && !s.menuView.webContents.isDestroyed()) {
     const mw = Math.min(280, areaW), mh = Math.min(310, areaH);
     s.menuView.setBounds({ x: Math.max(left, Math.min(left + areaW - mw, x + w - mw - 64)), y: Math.max(top, Math.min(top + areaH - mh, y - top >= mh + 8 ? y - mh - 8 : y + h + 8)), width: mw, height: mh });
-    s.menuView.setVisible(visible && !!s.menu);
+    if (!s.menu) { s.W.win.contentView.removeChildView(s.menuView); s.menuView.webContents.close(); s.menuView = null; }
+    else s.menuView.setVisible(visible);
   }
   if (!visible && s.active && s.mode === 'notes' && s.includeMic) stop(W, 'Stopped when recording controls were hidden', true);
 }

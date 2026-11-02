@@ -77,7 +77,7 @@ function make(P, id, slot, { preview = false, prefs = {}, context = {} } = {}) {
     } catch {} finally { polling = false; }
   }, 75); poll.unref();
   rec.close = () => { if (closed) return; closed = true; clearInterval(poll); views.delete(rec); try { ses.protocol.unhandle('dot-plugin'); if (!wc.isDestroyed()) wc.close(); } catch {} };
-  wc.once('destroyed', () => { closed = true; clearInterval(poll); views.delete(rec); });
+  wc.once('destroyed', rec.close);
   wc.on('render-process-gone', () => rec.stop?.('crash'));
   wc.on('did-fail-load', (_e, _code, _desc, _url, main) => { if (main) rec.stop?.('failed'); });
   views.add(rec); view.setBackgroundColor(slot === 'transition' ? '#00000000' : '#09090a');

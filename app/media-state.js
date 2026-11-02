@@ -60,4 +60,4 @@ function observe(wc, changed) {
   return () => { r.listeners.delete(changed); if (!r.listeners.size) r.stop(); };
 }
 async function reconcile(wc) { return records.get(wc)?.read(); }
-module.exports = { WORLD, PAUSED_MS, AUDIBLE_MS, probe, decide, observe, reconcile };
+module.exports = { WORLD, PAUSED_MS, AUDIBLE_MS, probe, decide, observe, reconcile, current: wc => records.get(wc)?.state };
