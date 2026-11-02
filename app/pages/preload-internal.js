@@ -67,9 +67,11 @@ if (page) {
       revoke: (origin, permission) => call('permissions:revoke', { origin, ...(typeof permission === 'string' ? { permission } : {}) })
     },
     ai: {
+      recommended: (provider, model, starred) => call('ai:recommended', { provider, model, starred }),
+      resetRecommended: provider => call('ai:recommended', { provider, reset: true }),
       models: () => call('ai:models', {}),
       setModel: (provider, model, baseUrl) => call('ai:set-model', strs({ provider, model, baseUrl })),
-      providers: () => call('ai:providers', {}),
+      providers: (all = false) => call('ai:providers', all === true ? { all: true } : {}),
       mode: m => call('ai:mode', typeof m === 'string' ? { mode: m } : {}),
       // the live /models fetch, then the pricing-page lookup in a ghost tab for models still unpriced
       refreshModels: provider => call('ai:refresh-models', prov(provider)),

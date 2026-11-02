@@ -302,12 +302,12 @@ async function probeBaseUrl({ id, key, signal, profile } = {}) {
 /** Free under this preset? Free-tier presets: every model (the owner's free key). Others: models flagged free. */
 const freeEligible = (p, r) => !!p && (p.free || !!(r && r.free));
 /** The owner's view of a preset's models: recommended pinned first, then by id; Free mode shows only free ones. */
-function modelsFor(id, m = mode()) {
+function modelsFor(id, m = mode(), P) {
   const p = preset(id);
   if (!p) return [];
-  const rec = RECOMMENDED[id] || [];
+  const rec = require('./ai-settings').recommended(id, P);
   const e = store()[id];
-  let rows = e ? e.models.map(r => ({ ...r })) : rec.map(mid => ({ ...priceOf(id, mid) }));
+  let rows = e ? e.models.map(r => ({ ...r })) : (RECOMMENDED[id] || []).map(mid => ({ ...priceOf(id, mid) }));
   // free: only "free" is ever shown, never a price (pass 4.6); est: a paid model's price is Dot's estimate
   rows = rows.map(r => ({ ...r, ...(r.free ? { inPrice: 0, outPrice: 0 } : {}), est: r.priceSource === 'est' && !r.free, pinned: rec.includes(r.id) }));
   if (m === 'free') rows = rows.filter(r => freeEligible(p, r));
@@ -408,7 +408,7 @@ function cheapPick(P) {
     const e = endpoints(p.id);
     if (!e || p.id === 'ollama' || !keyFor(e.slot, P)) continue;
     const listed = store()[p.id] ? new Set(store()[p.id].models.map(r => r.id)) : null;
-    const ids = [...RECOMMENDED[p.id] || [], ...(p.id === cur && typeof ai.model === 'string' && ai.model ? [ai.model] : [])];
+    const ids = [...require('./ai-settings').recommended(p.id, P), ...(p.id === cur && typeof ai.model === 'string' && ai.model ? [ai.model] : [])];
     for (const model of new Set(ids)) {
       if (listed && !listed.has(model)) continue;
       const pr = priceOf(p.id, model), cost = pr.free && !billed(pr) ? 0 : pr.inPrice * 20 + pr.outPrice;
@@ -487,13 +487,14 @@ async function lookupPrices(id, { signal, log = () => {}, profile } = {}) {
  * priced "est." (refresh button only, never on key add).
  */
 async function refresh(id, { signal, lookup = false, profile } = {}) {
+  if (profile?.incognito) return { ok: false, error: 'forbidden', message: 'Refresh models in a regular window' };
   const p = preset(id);
   if (!p) return { ok: false, error: 'bad-input', message: 'unknown provider' };
   const r = p.probe && !overrides.has(id) ? await probeBaseUrl({ id, signal, profile }) : await fetchModels({ id, signal, profile });
   if (!r.ok) return r;
   const looked = lookup ? await lookupPrices(id, { signal, profile }) : null;
   const e = store()[id];
-  return { ok: true, provider: id, baseUrl: effectiveBase(id), at: e.at, source: e.source, models: modelsFor(id, mode(profile)), ...(looked ? { lookup: looked } : {}) };
+  return { ok: true, provider: id, baseUrl: effectiveBase(id), at: e.at, source: e.source, models: modelsFor(id, 'paid', profile), summary: require('./ai-settings').summary(modelsFor(id, 'paid', profile)), ...(looked ? { lookup: looked } : {}) };
 }
 
 // ---- Free / Paid ----
@@ -518,7 +519,7 @@ function freePick(P) {
   for (const id of FREE_ORDER) {
     const e = endpoints(id);
     if (!e || !(keyFor(e.slot, P) || e.loopback)) continue;
-    const m = modelsFor(id, 'free')[0];
+    const m = modelsFor(id, 'free', P)[0];
     if (m) return { id, model: m.id };
   }
   return null;
@@ -600,15 +601,15 @@ function keyRejected(slot, host, message, P) {
 }
 
 // ---- IPC ----
-function publicPresets(m = mode(), P) {
+function publicPresets(m = mode(), P, all = false) {
   const keys = require('./keys');
   return PRESETS.map(p => {
     const e = endpoints(p.id), c = store()[p.id] || {};
-    const models = modelsFor(p.id, m);
+    const models = modelsFor(p.id, all ? 'paid' : m, P);
     return {
       id: p.id, label: p.label, kind: p.kind, free: p.free, needsKey: p.needsKey && !e.loopback, baseUrl: effectiveBase(p.id),
       pricingUrl: e.pricing || '', docsUrl: p.docsUrl || '', keySet: !!keyFor(e.slot, P), ...keys.info(e.slot, P),
-      offered: m === 'paid' || models.length > 0, at: c.at || 0, source: c.source || '', models
+      offered: m === 'paid' || models.some(r => freeEligible(p, r)), recommended: require('./ai-settings').recommended(p.id, P), at: c.at || 0, source: c.source || '', models
     };
   });
 }
@@ -624,13 +625,15 @@ function currentPresetId(P) {
 
 /** ai:providers, ai:refresh-models, ai:mode, ai:set-price, ai:key-expiry (shell and settings), on the sender's profile. */
 function register(c) {
+  require('./ai-settings').register(c);
   ctx = c; dir = c.root || c.userData; mem = null; // models.json is shared: the userData root (17.9)
   const providerArg = (v, P) => { const id = typeof v === 'string' && v ? v.trim().toLowerCase() : currentPresetId(P); if (!preset(id)) throw fail('bad-input', 'unknown provider'); return id; };
-  c.handle('ai:providers', (_p, { profile } = {}) => {
+  c.handle('ai:providers', ({ all }, { profile, from } = {}) => {
+    if (all !== undefined && (typeof all !== 'boolean' || from !== 'settings')) return { ok: false, error: 'bad-input' };
     const m = mode(profile);
     let ai = {};
     try { ai = settingsOf(profile).get('ai') || {}; } catch {}
-    return { ok: true, mode: m, current: { preset: currentPresetId(profile), model: String(ai.model || '') }, free: [...FREE_IDS], paid: [...PAID_IDS], presets: publicPresets(m, profile) };
+    return { ok: true, symbols: require('./data/ai-settings-symbols.json'), mode: m, current: { preset: currentPresetId(profile), model: String(ai.model || '') }, free: [...FREE_IDS], paid: [...PAID_IDS], presets: publicPresets(m, profile, all === true) };
   }, 'both');
   c.handle('ai:refresh-models', ({ provider }, { profile } = {}) => refresh(providerArg(provider, profile), { lookup: true, profile }), 'both');
   // the bar reads the mode; only Settings › AI switches it

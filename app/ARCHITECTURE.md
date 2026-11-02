@@ -8908,3 +8908,48 @@ cap refusal and private-directory nonpersistence. It uses fake fetch, fake encry
 the count, header and e2e assertion rise by exactly four to **273 PNGs**. These fixtures make no live-provider calls,
 open no external app and use the existing hidden throwaway test windows. Node checks run in this lane; Electron e2e,
 keyboard-native behavior and PNG capture require the integrator. No dependency or commit is added.
+
+## 89. A simpler AI settings page
+
+Settings › AI starts with four job defaults, then keyed provider cards, Add a provider, the Paid models switch
+and the Spending link. Advanced holds the existing custom provider/base URL/model, exact translation model,
+browsing permissions, Safe Browsing key and expiry warning controls. Profile/shared key scopes, import, expiry,
+manual price/free overrides and OpenCode's automatic probing remain available. The key editor opens only for
+Add/Replace; entered keys clear before IPC and when the editor closes. Saved keys never return to the page.
+
+`pages/ai-settings.js` and `.css` own the new surfaces. Defaults use grouped Dot popovers with keyed providers
+(and existing local-server eligibility), mode-filtered models, Tab/Enter/Escape and arrow/Home/End navigation.
+Models have search, arrow-key star controls, Free badges and input/output USD per 1M; estimates say `est.`.
+Symbols come from `data/ai-settings-symbols.json` through `panel-presets.js`. Popovers originate at the trigger,
+use §76 tokens/discrete transitions and timer cleanup, and stay still with reduced motion. No animation frame,
+canvas or image decode controls logic.
+
+The §59 storage/routing relationships remain explicit: Chat and Agent edit the shared `ai` choice; translation
+keeps `translation.model`, defaults to Haiku and uses the chat provider (the untouched Haiku setting follows a
+non-Claude provider's chat choice). Writing help now uses that same translation model preference. Dashboard
+choices edit the existing dashboard preferences (`chat`, `cheap`, or `provider:model`); routines continue using
+the shared chat/agent choice. No separate agent/routine model setting or migration rewrites an owner's choice.
+
+`ai-settings.js` stores only validated per-provider model ids in the profile's owner-only
+`recommended-models.json` (`{v:1,providers:{id:[model]}}`). An absent provider uses `providers.RECOMMENDED`; an explicit
+empty array means no recommendations; Reset removes that override. Updates validate the provider, model grammar,
+cached-list membership, boolean star/reset and exact payload keys. Incognito refuses writes and refreshes, even
+when AI is enabled. `ai:recommended` is Settings-main-frame only through the existing `main.handle` sender/profile
+gate, is appended to incognito’s always-refused channels, and its chat refresh event reaches only that profile. No web page, extension or shell can mutate stars.
+`providers.modelsFor(id, mode, profile)` applies profile pins to the actual chat catalog and free fallback;
+price lookup's cheap-model candidates also use the profile recommendations. Catalog reads and stars never fetch.
+
+Refresh models is the existing explicit live-list + pricing-page lookup, through §55's installed HTTP transport;
+key entry retains its existing list-only refresh and there is no polling. Results include the full catalog and
+`summary` (model/free counts) with the saved timestamp. Settings requests `ai:providers {all:true}` for full lists;
+other consumers keep the existing mode-filtered payload. Only Settings may request `all`; all results are public
+metadata, never credentials. Price provenance, real-price-over-free precedence, manual overrides, lookup caps and
+accounting stay in providers/pricing-lookup.
+
+`test/w6-aiset.js` covers profile storage, reset/validation/private refusal, actual chat catalog ordering, sticky
+choices, refresh summary and secret-free renderer payloads; it is appended to `npm run check`. Hidden Electron
+`test/e2eW6Aiset.js` is registered in the full run and `DOT_E2E_ONLY=aiset`: cards/defaults, local fake refresh +
+pricing lookup, stars in the real chat picker, reset, Advanced custom URL, keyboard and sender refusal.
+`test/e2e46.js` uses the new provider disclosure hook and estimate wording. Existing pass-4.6 provider and R4-default
+shots use the regrouped controls. `passW6Aiset` adds dark/light page and expanded prices/stars scenes (3 PNGs):
+277 → 280 in this lane. Electron/e2e/PNG execution remains the integrator's gate; no Electron is run in this sandbox.

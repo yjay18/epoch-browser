@@ -553,12 +553,10 @@ async function revoke(origin, perm, name) {
 // ---------- 7. ai: mode, default model, providers (keys and their scope, expiry, models, prices) ----------
 // Everything here comes from main as data and goes into the page as textContent. A key goes in once and never comes back.
 const CUSTOM = 'custom';
-const DAY = 86400000;
-const MAX_MODELS = 80;
-const SRC = { provider: 'From provider', 'pricing-page': 'Pricing page', est: 'Estimated', manual: 'Set by you' };
 
 /** ai:providers -> presets, each with its cached models [{id, free, inPrice, outPrice, priceSource, source?, at?}], at, source, rec. */
 function normProviders(r) {
+  window.dotPanelPresets.addMasks(r.symbols);
   const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
   const cache = isObj(r.models) ? r.models : isObj(r.cache) ? r.cache : {};
   return (Array.isArray(r.presets) ? r.presets : []).filter(p => p && typeof p.id === 'string' && typeof p.label === 'string').map(p => {
@@ -576,8 +574,6 @@ const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const presetById = id => S.presets.find(p => p.id === id) || null;
 // may FREE mode use it (providers.js freeEligible): any model of a free-tier provider, else only one marked free
 const isFree = (p, m) => p.free === true || m.free === true;
-// shown as $0: marked free, or any free-tier model while in FREE mode (Dot counts those calls at $0)
-const shownFree = (p, m) => m.free === true || (S.settings.ai.mode === 'free' && p.free === true);
 // FREE mode offers free-tier providers, and paid ones only for the free models they list (OpenRouter :free, OpenCode, Command Code)
 const allowed = p => S.settings.ai.mode === 'paid' || p.free === true || p.models.some(m => m.free === true);
 const warnDays = () => S.warnDays ?? 7;
@@ -590,7 +586,6 @@ function money(n, cur = 'USD') {
   const v = Number.isFinite(n) ? n : 0, a = Math.abs(v);
   return (v < 0 ? '−' : '') + (SYM[cur] || String(cur).slice(0, 3) + ' ') + (a === 0 ? '0' : a < 0.01 ? a.toFixed(4) : a.toFixed(2));
 }
-const per1M = n => (n == null ? '?' : '$' + Number(n.toPrecision(3)));
 function option(value, text) { const o = el('option', null, text); o.value = value; return o; }
 function numInput(v, label) {
   const i = el('input', 'field mono num'); i.type = 'number'; i.min = '0'; i.step = 'any'; i.value = num(v) ?? '';
@@ -645,8 +640,7 @@ function markDirty() {
 }
 function renderAi() {
   const a = S.settings.ai, cur = presetIdOf(a);
-  for (const r of document.querySelectorAll('input[name=mode]')) r.checked = r.value === a.mode;
-  $('modeNote').textContent = '';
+  $('modeNote').textContent = 'Off uses free models and free provider tiers. On also allows paid models.';
   const opts = S.presets.filter(p => allowed(p) || p.id === cur).map(p => option(p.id, p.label + (allowed(p) ? '' : ' · paid')));
   if (a.mode === 'paid' || cur === CUSTOM) opts.push(option(CUSTOM, 'Custom · OpenAI-compatible'));
   $('provider').replaceChildren(...opts);
@@ -656,8 +650,9 @@ function renderAi() {
   $('translationModel').value = S.settings.translation.model;
   showProvider(cur);
   markDirty();
+  if (S.loadedMode === a.mode) window.DotAISettings.defaults();
   renderKey();
-  if (S.loadedMode !== a.mode) loadProviders(); // ai:providers lists a mode's models: fetch them again
+  if (S.loadedMode !== a.mode) loadProviders(); // the cached catalog also carries mode eligibility
   else if (S.provSig !== a.mode + '|' + cur + '|' + a.baseUrl) renderProviders(); // keeps open panels
 }
 async function setMode(m) {
@@ -668,12 +663,12 @@ async function setMode(m) {
   loadProviders();
 }
 function wireAi() {
+  window.DotAISettings.init(aiSettingsEnv());
   $('translationForm').addEventListener('submit', async e => {
     e.preventDefault();
     const r = await call(api.settings.set('translation', { model: $('translationModel').value.trim() }));
     r.ok ? say('ai', 'Translation model saved') : fail('ai', r);
   });
-  for (const r of document.querySelectorAll('input[name=mode]')) r.addEventListener('change', () => setMode(r.value));
   $('provider').addEventListener('change', () => {
     const id = $('provider').value, a = S.settings.ai, same = id === presetIdOf(a), p = presetById(id);
     $('model').value = same ? a.model : (p && modelChoices(p)[0]) || '';
@@ -723,31 +718,14 @@ function customPreset() {
   return { id: 'openai-compatible', label: 'Custom', kind: 'openai-compatible', baseUrl: a.baseUrl, free: false,
     needsKey: !isLoopback(a.baseUrl), models: [], rec: new Set(), at: null, source: '' };
 }
+const aiSettingsEnv = () => ({ S, api, call, fail, say, presetIdOf, customPreset, fillProvider, openOverride, clearKey,
+  loadProviders, loadKeyStates, renderAi, setMode });
 function renderProviders() {
-  const a = S.settings.ai, cur = presetIdOf(a);
-  S.provSig = a.mode + '|' + cur + '|' + a.baseUrl;
-  const list = [...S.presets].sort((x, y) => (a.mode === 'free' ? allowed(y) - allowed(x) : 0));
-  if (cur === CUSTOM && a.baseUrl) list.push(customPreset());
-  S.chips.clear(); S.dates.clear(); S.scopes.clear();
-  $('provList').replaceChildren(...list.map(providerRow));
-  loadKeyStates();
+  const a = S.settings.ai;
+  S.provSig = a.mode + '|' + presetIdOf(a) + '|' + a.baseUrl;
+  window.DotAISettings.providers(aiSettingsEnv());
 }
-function providerRow(p) {
-  const d = el('details', 'prov'), body = el('div', 'pbody');
-  const chip = el('span', p.needsKey === false ? 'state on' : 'state off', p.needsKey === false ? 'No key needed' : '…');
-  S.chips.set(p.id, { p, chip });
-  const tags = el('span', 'tags', null,
-    p.free ? el('span', 'badge free', 'Free tier') : null,
-    !p.free && p.models.some(m => m.free === true) ? el('span', 'badge', 'Free models') : null,
-    allowed(p) ? null : el('span', 'badge dim', 'Paid mode'));
-  const host = hostOf(p.baseUrl) || (p.kind === 'anthropic' ? 'api.anthropic.com' : '');
-  d.append(el('summary', null, null, el('span', 'label', p.label), tags, el('span', 'host sub mono', host), chip), body);
-  const fill = () => { if (d.open && !body.childElementCount) fillProvider(p, body); };
-  d.addEventListener('toggle', () => { if (d.open) S.open.add(p.id); else S.open.delete(p.id); fill(); });
-  d.open = S.open.has(p.id);
-  fill();
-  return el('li', null, null, d);
-}
+
 function fillProvider(p, body) {
   const parts = [];
   if (p.needsKey === false) parts.push(el('p', 'sub', 'Local · No key required'));
@@ -775,7 +753,7 @@ function fillProvider(p, body) {
       el('div', 'inline', null, el('span', 'k', 'Expires'), date, el('span', 'sub', 'Optional')));
     if (p.docsUrl) parts.push(el('p', 'sub keyhint', 'Keys: ', el('span', 'mono', shortUrl(p.docsUrl))));
   }
-  parts.push(modelsBlock(p));
+
   body.replaceChildren(...parts);
   renderScope(p.id, S.keyState.get(p.id));
 }
@@ -788,45 +766,6 @@ function renderScope(id, r) {
   s.ownRow.hidden = scope === 'profile';
   s.back.hidden = scope !== 'profile';
   s.clear.hidden = scope === 'profile'; // for an override, "use the shared key" is the clear
-}
-function modelsBlock(p) {
-  const btn = button('Refresh', 'btn small', `Refresh the ${p.label} model list and prices`, () => refreshModels(p, btn));
-  const when = p.at ? `refreshed ${stamp(p.at)}` + (p.source ? ` · ${shortUrl(p.source)}` : '') : 'Not fetched yet';
-  const kids = [el('div', 'mhead', null, el('span', 'k', `Models · ${p.models.length}`), el('span', 'sub mono', when), btn)];
-  const ul = el('ul', 'models'), more = el('p', 'sub');
-  let q = '';
-  const draw = () => {
-    const ms = p.models.filter(m => !q || m.id.toLowerCase().includes(q)).sort((x, y) => p.rec.has(y.id) - p.rec.has(x.id));
-    ul.replaceChildren(...ms.slice(0, MAX_MODELS).map(m => modelRow(p, m)));
-    more.textContent = ms.length > MAX_MODELS ? `${ms.length - MAX_MODELS} more`
-      : p.models.length ? '' : S.settings.ai.mode === 'free' && p.at ? 'No free models' : 'No models';
-  };
-  if (p.models.length > 12) {
-    const filter = el('input', 'field mono');
-    filter.type = 'search'; filter.placeholder = 'Filter models'; filter.setAttribute('aria-label', `Filter ${p.label} models`);
-    filter.addEventListener('input', () => { q = filter.value.trim().toLowerCase(); draw(); });
-    kids.push(filter);
-  }
-  draw();
-  kids.push(ul, more);
-  return el('div', 'mblock', null, ...kids);
-}
-function priceText(p, m) {
-  const i = num(m.inPrice), o = num(m.outPrice), e = m.priceSource === 'est' ? '≈' : ''; // an estimate reads as one
-  return i == null && o == null ? 'No price yet' : `${e}${per1M(i)} · ${e}${per1M(o)}`;
-}
-function sourceTag(m) {
-  if (!Object.hasOwn(SRC, m.priceSource)) return null;
-  const t = el('span', 'src ' + m.priceSource, SRC[m.priceSource] + (m.priceSource === 'pricing-page' && typeof m.at === 'number' ? ' · ' + day(m.at) : ''));
-  if (typeof m.source === 'string') t.title = m.source;
-  return t;
-}
-function modelRow(p, m) {
-  const free = shownFree(p, m); // a free model shows only "free": never a price, never an estimate (pass 4.6)
-  const li = el('li', 'model', null, el('span', 'mid mono', m.id), p.rec.has(m.id) ? el('span', 'badge', 'Recommended') : null,
-    free ? el('span', 'badge free', 'Free') : null, free ? null : el('span', 'price mono', priceText(p, m)), free ? null : sourceTag(m));
-  li.append(button('Edit', 'btn quiet small', `Set the price of ${m.id} by hand`, () => openOverride(p, m, li)));
-  return li;
 }
 /** A hand-set price or free flag: kept across refreshes until "use theirs" drops it. */
 function openOverride(p, m, li) {
@@ -856,15 +795,6 @@ async function savePrice(p, m, price) {
   say('prov', price ? `✓ ${m.id} · your price stays across refreshes` : `✓ ${m.id} · back to ${p.label}'s price`);
   loadProviders();
 }
-async function refreshModels(p, btn) {
-  btn.disabled = true; btn.textContent = 'Refreshing…';
-  const r = await call(api.ai.refreshModels(p.id));
-  btn.disabled = false; btn.textContent = 'Refresh';
-  if (!r.ok) { fail('prov', r); return; }
-  if (r.lookup && !r.lookup.ok) say('prov', `${p.label} · the model list is new, but its prices were not looked up: ${r.lookup.message || r.lookup.error}`, 'note');
-  else say('prov', `✓ ${p.label} · models refreshed`);
-  loadProviders();
-}
 async function saveKey(p, input, scope) {
   const pending = input.value;
   input.value = ''; // cleared before the call, so the page never holds the key while waiting
@@ -874,10 +804,11 @@ async function saveKey(p, input, scope) {
   S.rejected.delete(slotOf(p));
   say('prov', `✓ ${p.label} key saved${r.scope === 'profile' || scope === 'profile' ? ' for this profile only' : ' · Shared key'} · fetching its models`);
   renderKey();
-  loadProviders();
+  await loadProviders();
+  document.querySelector(`.ai-provider[data-provider="${p.id}"] .ai-key-editor>summary`)?.focus();
   // main fetches the new key's model list in the background (no pricing lookup); show it once it has landed.
   // shortcut: one delayed re-read, upgrade to a models event if slow providers make it miss
-  setTimeout(() => { if (!$('provList').querySelector('input[type=password]:not(:placeholder-shown)')) loadProviders(); }, 4000); // never wipe a key being typed
+  setTimeout(() => { if (!$('s-ai').querySelector('input[type=password]:not(:placeholder-shown)')) loadProviders(); }, 4000); // never wipe a key being typed
 }
 /** A .env file, picked in main's own dialog; main asks in the bar first. The page only ever hears provider names. */
 async function importKeys() {
@@ -890,7 +821,7 @@ async function importKeys() {
     const names = r.imported.length > 1 ? r.imported.slice(0, -1).join(', ') + ' and ' + r.imported.at(-1) : r.imported[0];
     say('prov', `✓ keys saved for ${names}${r.skipped && r.skipped.length ? ' · skipped ' + r.skipped.join(', ') : ''} · fetching their models`);
     renderKey(); loadProviders();
-    setTimeout(() => { if (!$('provList').querySelector('input[type=password]:not(:placeholder-shown)')) loadProviders(); }, 4000); // as after a typed key
+    setTimeout(() => { if (!$('s-ai').querySelector('input[type=password]:not(:placeholder-shown)')) loadProviders(); }, 4000); // as after a typed key
   } else if (r.error === 'cancelled') say('prov', r.message || '');
   else fail('prov', r);
 }
@@ -900,7 +831,7 @@ async function clearKey(p, scope) {
   say('prov', scope === 'profile' ? `✓ this profile uses the shared ${p.label} key again${r.set ? '' : ' · there is none yet'}`
     : r.set && p.kind === 'anthropic' ? '✓ stored key removed · ANTHROPIC_API_KEY from the environment is still used' : `✓ ${p.label} key removed, for every profile`);
   renderKey();
-  loadProviders();
+  await loadProviders();
 }
 async function setExpiry(p, date) {
   const r = await call(api.ai.keyExpiry(p.id, { expires: date || '' }));
@@ -912,11 +843,7 @@ function keyChip(p, r) {
   if (!r.ok) return ['Unavailable', 'off'];
   if (r.rejected || S.rejected.has(slotOf(p))) return ['Rejected', 'warn'];
   if (!r.set) return ['Not set', 'off'];
-  const left = typeof r.expires === 'string' ? Math.ceil((Date.parse(r.expires + 'T00:00:00') - Date.now()) / DAY) : NaN;
-  if (left < 0) return ['Expired', 'warn'];
-  if (left === 0) return ['Expires today', 'warn'];
-  if (left <= warnDays()) return [`Expires in ${left}d`, 'warn'];
-  return [r.scope === 'profile' ? 'This profile' : 'Shared', 'on'];
+  return ['Saved' + (r.expires ? ' · expires ' + r.expires : ''), 'on'];
 }
 async function loadKeyStates() {
   await Promise.all([...S.chips].map(async ([id, { p, chip }]) => {
@@ -935,7 +862,7 @@ async function loadKeyStates() {
   }));
 }
 async function loadProviders() {
-  const mode = S.settings.ai.mode, r = await call(api.ai.providers());
+  const mode = S.settings.ai.mode, r = await call(api.ai.providers(true));
   if (r.ok) S.presets = normProviders(r);
   else fail('prov', r);
   S.loadedMode = mode;
@@ -1395,11 +1322,11 @@ function wireLinks() {
 }
 
 const RENDER = { links: renderLinks, siteApps: renderSiteApps, navigation: renderBrowsing, sidebar: renderSidebarSettings, safeBrowsing: renderSafe, search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi, pip: renderBrowsing, spellcheck: renderBrowsing,
-  chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, agent: renderSteps, agentSites: renderAgentSites, weather: renderWeather };
+  chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, translation: () => window.DotAISettings.defaults(), agent: renderSteps, agentSites: renderAgentSites, weather: renderWeather };
 
 async function start() {
   if (!api) { $('settings').replaceChildren(el('p', 'empty', 'Open in Dot')); return; }
-  const [r, pr] = await Promise.all([call(api.settings.get()), call(api.ai.providers())]);
+  const [r, pr] = await Promise.all([call(api.settings.get()), call(api.ai.providers(true))]);
   if (!r.ok) { $('settings').replaceChildren(el('p', 'empty', 'Settings could not load')); return; }
   S.settings = r.settings;
   S.defaultsDir = typeof r.defaultsDownloadsDir === 'string' ? r.defaultsDownloadsDir : '';

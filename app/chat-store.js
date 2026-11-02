@@ -527,7 +527,7 @@ function create(c = {}) {
     for (const p of P().PRESETS) {
       const e = P().endpoints(p.id);
       if (!e) continue;
-      const models = P().modelsFor(p.id, m).map(r => ({ id: r.id, free: m === 'free' || !!r.free, inPrice: r.inPrice, outPrice: r.outPrice,
+      const models = P().modelsFor(p.id, m, prof).map(r => ({ id: r.id, free: m === 'free' || !!r.free, inPrice: r.inPrice, outPrice: r.outPrice,
         priceSource: r.priceSource, recommended: !!r.pinned }));
       if (m === 'free' && !models.length) continue; // a paid-only provider with no free models
       out.push({ id: p.id, label: p.label, free: !!p.free, local: e.loopback, keySet: !p.needsKey || e.loopback || !!keyFor(e.slot),
@@ -539,7 +539,7 @@ function create(c = {}) {
         models: c.model ? [{ id: c.model, free: c.e.loopback, recommended: true }] : [], refreshedAt: null });
     }
     let fp = null;
-    if (m === 'free') try { fp = P().freePick(); } catch { /* no default: the page picks the first usable provider */ }
+    if (m === 'free') try { fp = P().freePick(prof); } catch { /* no default: the page picks the first usable provider */ }
     const ai = settingsOf().get('ai'), saved = { provider: ai.provider === 'openai-compatible' ? (P().resolve(ai.baseUrl)?.id || 'custom') : ai.provider, model: ai.model };
     const selected = out.find(p => p.id === saved.provider && p.keySet && (m === 'paid' || p.models.some(r => r.id === saved.model)));
     return { ok: true, mode: m, providers: out, pick: selected ? saved : fp ? { provider: fp.id, model: fp.model } : null };
@@ -1355,7 +1355,7 @@ function create(c = {}) {
     await ready; await keysReady();
     const cat = catalog(), ai = settingsOf().get('ai');
     let choice = cat.pick || { provider: ai.provider === 'openai-compatible' ? (P().resolve(ai.baseUrl)?.id || 'custom') : ai.provider, model: ai.model };
-    if (feature === 'translate') {
+    if (feature === 'translate' || feature === 'rewrite') {
       const model = settingsOf().get('translation')?.model || 'claude-haiku-5-5';
       if (choice.provider === 'anthropic' || /(?:^|\/)claude-/.test(choice.model) || model !== 'claude-haiku-5-5') choice = { ...choice, model };
     }

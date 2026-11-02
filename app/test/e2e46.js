@@ -104,11 +104,11 @@ module.exports = async function pass46(h) {
       closeMenu(); return rows; })()`);
     check('the chat picker: free models read "free" only; an unknown price is marked estimated', opts.some(t => t.startsWith('beam-free · free · ') && !t.includes('$'))
       && opts.some(t => /^plain-model · ≈\$[\d.]+\/\$[\d.]+ · .* estimated per 1M tokens/.test(t)), opts);
-    const rows = await I(`(async () => { await loadProviders(); const d = [...document.querySelectorAll('#provList details')].find(x => x.querySelector('summary .label').textContent === 'OpenCode');
+    const rows = await I(`(async () => { await loadProviders(); const d = document.querySelector('.ai-models[data-provider=opencode]');
       d.open = true; await new Promise(r => setTimeout(r, 50));
-      return [...d.querySelectorAll('.model')].map(li => ({ id: li.querySelector('.mid').textContent, free: !!li.querySelector('.badge.free'), price: li.querySelector('.price')?.textContent || '', src: li.querySelector('.src')?.textContent || '' })); })()`);
+      return [...d.querySelectorAll('.model')].map(li => ({ id: li.querySelector('.mid').textContent, free: !!li.querySelector('.badge.free'), price: li.querySelector('.price')?.textContent || '', src: li.querySelector('.price')?.title || '' })); })()`);
     const bf = rows.find(x => x.id === 'beam-free'), pm = rows.find(x => x.id === 'plain-model');
-    check('settings model list: a free model shows only "free"; an estimate is labelled', !!bf && bf.free && !bf.price && !bf.src && !!pm && /^≈\$/.test(pm.price) && pm.src === 'Estimated', rows);
+    check('settings model list: a free model shows only "free"; an estimate is labelled', !!bf && bf.free && !bf.price && !bf.src && !!pm && /^\$[\d.]+ \/ \$[\d.]+ est\.$/.test(pm.price) && pm.src === 'Estimated price', rows);
     // ---------------- 4. price lookup: Command Code's plans-only page yields nothing, so the docs page is read ----------------
     r = await I(`dotInternal.ai.refreshModels('commandcode')`);
     const ccPlain = ((providers.cache().commandcode || {}).models || []).find(m => m.id === 'plain-model') || {};

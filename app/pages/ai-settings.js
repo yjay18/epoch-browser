@@ -1,0 +1,172 @@
+// Calm AI settings over the existing secure key forms and profile settings.
+'use strict';
+window.DotAISettings = (() => {
+  const $ = id => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const button = (text, fn, cls = 'btn quiet small') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; };
+  let env, dashboard = 'chat', popup;
+  const eligible = p => p.keySet || p.needsKey === false;
+  const free = (p, m) => m.free || (env.S.settings.ai.mode === 'free' && p.free);
+  const choices = p => p.models.filter(m => env.S.settings.ai.mode === 'paid' || p.free || m.free);
+  const price = n => n == null ? '?' : '$' + n.toFixed(n > 0 && n < 0.01 ? 4 : 2);
+  const pick = (p, m) => ({ provider: p.kind === 'anthropic' ? 'anthropic' : 'openai-compatible', baseUrl: p.kind === 'anthropic' ? '' : p.baseUrl, model: m.id });
+  const age = at => !at ? 'Not refreshed' : Date.now() - at < 60000 ? 'Updated just now' : Date.now() - at < 3600000
+    ? `Updated ${Math.floor((Date.now() - at) / 60000)} min ago` : `Updated ${new Date(at).toLocaleDateString()}`;
+  const summary = p => `${p.models.length} model${p.models.length === 1 ? '' : 's'} · ${p.models.filter(m => m.free).length} free`;
+  function close() { if (popup) { const menu = popup; popup = null; menu._trigger.setAttribute('aria-expanded', 'false'); menu.inert = true; menu.hidePopover(); setTimeout(() => menu.remove(), window.DotPageMotion?.time('--t-quick') || 0); } }
+  function disclosure(node) {
+    node.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && node.open) { e.preventDefault(); e.stopPropagation(); node.open = false; node.querySelector('summary').focus(); }
+    });
+    return node;
+  }
+  function dropdown(label, value, groups, save, hint) {
+    const row = el('div', 'ai-default'), text = el('div'), trigger = button(value || 'Add a provider', () => open(), 'btn ai-pick');
+    trigger.setAttribute('aria-label', label); trigger.setAttribute('aria-haspopup', 'listbox'); trigger.setAttribute('aria-expanded', 'false');
+    text.append(el('span', 'label', label)); if (hint) text.append(el('p', 'sub', hint));
+    row.append(text, trigger);
+    function open() {
+      if (popup && popup._trigger === trigger) { close(); trigger.focus(); return; }
+      close();
+      const menu = el('div', 'ai-pick-menu'); menu.popover = 'auto'; menu.setAttribute('role', 'listbox'); menu.setAttribute('aria-label', label);
+      menu._trigger = trigger; popup = menu;
+      for (const group of groups) {
+        const box = el('div', 'ai-pick-group'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', group.label);
+        box.append(el('div', 'sub', group.label));
+        for (const item of group.items) {
+          const b = button(item.text, async () => { close(); trigger.focus(); await save(item); document.querySelector(`#aiDefaults [aria-label="${CSS.escape(label)}"]`)?.focus(); }, 'ai-option');
+          b.setAttribute('role', 'option'); b.setAttribute('aria-selected', String(item.text === value)); box.append(b);
+        }
+        if (group.items.length) menu.append(box);
+      }
+      if (!menu.childElementCount) menu.append(el('p', 'sub', 'Add a key to choose models'));
+      document.body.append(menu);
+      const r = trigger.getBoundingClientRect(), width = Math.min(460, window.innerWidth - 24);
+      menu.style.width = width + 'px'; menu.style.left = Math.max(12, Math.min(r.right - width, window.innerWidth - width - 12)) + 'px';
+      const below = window.innerHeight - r.bottom, above = r.top;
+      menu.style.maxHeight = Math.max(100, Math.min(360, Math.max(below, above) - 20)) + 'px';
+      if (below >= above) { menu.style.top = r.bottom + 5 + 'px'; menu.style.transformOrigin = 'right top'; }
+      else { menu.style.bottom = window.innerHeight - r.top + 5 + 'px'; menu.style.transformOrigin = 'right bottom'; }
+      trigger.setAttribute('aria-expanded', 'true');
+      menu.addEventListener('toggle', e => { if (e.newState === 'closed') { trigger.setAttribute('aria-expanded', 'false'); if (popup === menu) popup = null; setTimeout(() => menu.remove(), window.DotPageMotion?.time('--t-quick') || 0); } });
+      menu.addEventListener('keydown', e => {
+        const items = [...menu.querySelectorAll('[role=option]')], index = items.indexOf(document.activeElement);
+        if (e.key === 'Escape') { e.preventDefault(); close(); trigger.focus(); }
+        else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+          e.preventDefault(); const at = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+          items[at]?.focus();
+        } else if (e.key === 'Tab') close();
+      });
+      menu.showPopover(); (menu.querySelector('[aria-selected=true]') || menu.querySelector('[role=option]'))?.focus();
+    }
+    trigger.onkeydown = e => { if (['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); open(); } };
+    return row;
+  }
+  async function saveAI(item) {
+    const r = await env.call(env.api.settings.set('ai', { ...pick(item.p, item.m), mode: env.S.settings.ai.mode }));
+    if (!r.ok) env.fail('ai', r); else { env.S.settings.ai = r.value; env.renderAi(); }
+  }
+  function defaults() {
+    const { S } = env, ai = S.settings.ai, cur = env.presetIdOf(ai), selected = S.presets.find(p => p.id === cur);
+    const groups = S.presets.filter(eligible).map(p => ({ label: p.label, items: choices(p).map(m => ({ text: m.id, p, m })) }));
+    const translated = S.settings.translation.model === 'claude-haiku-5-5' && selected?.kind !== 'anthropic' && !/(?:^|\/)claude-/.test(ai.model) ? ai.model : S.settings.translation.model;
+    const translationGroups = groups.filter(g => g.label === selected?.label);
+    const dashGroups = [{ label: 'Automatic', items: [{ text: 'Chat model', value: 'chat' }, { text: 'Cheapest model', value: 'cheap' }] }, ...groups];
+    $('aiDefaults').replaceChildren(
+      dropdown('Chat', ai.model, groups, saveAI),
+      dropdown('Agent (/do)', ai.model, groups, saveAI, 'Shares the chat default'),
+      dropdown('Translate and writing help', translated, translationGroups, async item => {
+        const r = await env.call(env.api.settings.set('translation', { model: item.m.id }));
+        if (!r.ok) env.fail('ai', r); else { S.settings.translation = r.value; defaults(); }
+      }, 'Uses the chat provider · Haiku by default'),
+      dropdown('Dashboards and routines', dashboard === 'chat' ? 'Chat model' : dashboard === 'cheap' ? 'Cheapest model' : dashboard.slice(dashboard.indexOf(':') + 1), dashGroups, async item => {
+        const model = item.value || item.p.id + ':' + item.m.id;
+        const r = await env.call(env.api.dashboards.configure({ model }));
+        if (!r.ok) env.fail('ai', r); else { dashboard = model; defaults(); }
+      }, 'Dashboard default · routines use the chat default')
+    );
+    $('aiPaid').checked = ai.mode === 'paid';
+  }
+  function modelList(p) {
+    const root = disclosure(el('details', 'ai-models')), head = el('summary', null, 'Models'), list = el('ul', 'models ai-model-list'), input = el('input', 'field');
+    root.dataset.provider = p.id; root.open = env.S.open.has(p.id);
+    root.addEventListener('toggle', () => { if (root.open) env.S.open.add(p.id); else env.S.open.delete(p.id); });
+    input.type = 'search'; input.placeholder = 'Search models'; input.setAttribute('aria-label', `Search ${p.label} models`);
+    const reset = button("Reset to Dot's picks", async () => {
+      const r = await env.call(env.api.ai.resetRecommended(p.id)); if (!r.ok) env.fail('prov', r); else { await env.loadProviders(); document.querySelector(`[data-reset="${p.id}"]`)?.focus(); }
+    }); reset.dataset.reset = p.id;
+    const draw = () => {
+      const query = input.value.trim().toLowerCase();
+      const models = p.models.filter(m => m.id.toLowerCase().includes(query)).sort((a, b) => p.rec.has(b.id) - p.rec.has(a.id));
+      list.replaceChildren(...models.map(m => {
+        const row = el('li', 'model ai-model'), star = button('', async () => {
+          star.disabled = true;
+          const r = await env.call(env.api.ai.recommended(p.id, m.id, !p.rec.has(m.id))); star.disabled = false;
+          if (!r.ok) return env.fail('prov', r);
+          p.rec = new Set(r.recommended); draw(); list.querySelector(`[data-model="${CSS.escape(m.id)}"]`)?.focus(); defaults();
+        }, 'btn quiet small ai-star');
+        star.dataset.model = m.id; star.setAttribute('aria-label', `Recommend ${m.id}`); star.setAttribute('aria-pressed', String(p.rec.has(m.id)));
+        const icon = el('span'); icon.innerHTML = window.dotPanelPresets.symbol('ai-recommended'); star.append(icon);
+        const cost = el('span', 'price mono', free(p, m) ? 'Free' : `${price(m.inPrice)} / ${price(m.outPrice)}${m.est ? ' est.' : ''}`);
+        if (free(p, m)) cost.className = 'badge free';
+        else cost.title = m.source || (m.est ? 'Estimated price' : m.priceSource === 'manual' ? 'Set by you' : 'From provider');
+        row.append(star, el('span', 'mid mono', m.id), cost);
+        const advanced = disclosure(el('details', 'ai-price-edit')); advanced.append(el('summary', 'sub', 'Edit price'));
+        advanced.addEventListener('toggle', () => { if (advanced.open && !advanced.querySelector('form')) env.openOverride(p, m, advanced); });
+        row.append(advanced); return row;
+      }));
+      if (!models.length) list.append(el('li', 'sub', p.models.length ? 'No matching models' : 'Refresh to load models'));
+    };
+    input.oninput = draw;
+    list.onkeydown = e => {
+      if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key) || !e.target.classList.contains('ai-star')) return;
+      const items = [...list.querySelectorAll('.ai-star')], i = items.indexOf(e.target);
+      e.preventDefault(); items[e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+    };
+    draw(); root.append(head, el('p', 'sub', 'Stars appear first in the chat model picker. Prices are input / output per 1M tokens.'), input, list, reset); return root;
+  }
+  function card(p) {
+    const { S } = env, li = el('li', 'ai-provider'), heading = el('div', 'ai-provider-head'), name = el('div'), status = el('span', p.needsKey === false ? 'state on' : 'state', p.needsKey === false ? 'No key needed' : '');
+    li.dataset.provider = p.id;
+    name.append(el('strong', null, p.label), status); S.chips.set(p.id, { p, chip: status }); heading.append(name);
+    const actions = el('div', 'actions'), editor = disclosure(el('details', 'ai-key-editor'));
+    if (p.needsKey !== false) {
+      const keyButton = el('summary', 'btn quiet small', p.keySet ? 'Replace key' : 'Add key'); editor.append(keyButton);
+      editor.addEventListener('toggle', () => {
+        if (editor.open && !editor.querySelector('form')) { const body = el('div', 'pbody'); editor.append(body); env.fillProvider(p, body); env.loadKeyStates(); }
+        if (!editor.open) editor.querySelectorAll('input[type=password]').forEach(i => { i.value = ''; });
+      }); actions.append(editor);
+      if (p.keySet) actions.append(button('Remove key', async () => { await env.clearKey(p); document.querySelector(`.ai-provider[data-provider="${p.id}"] .ai-key-editor>summary`)?.focus(); }));
+    }
+    const refresh = button('Refresh models', async () => {
+      refresh.disabled = true; refresh.textContent = 'Refreshing…';
+      const r = await env.call(env.api.ai.refreshModels(p.id)); refresh.disabled = false; refresh.textContent = 'Refresh models';
+      if (!r.ok) return env.fail('prov', r);
+      if (r.lookup && !r.lookup.ok) env.say('prov', 'Models updated · some prices are estimated', 'note');
+      S.open.add(p.id); await env.loadProviders(); document.querySelector(`[data-refresh="${p.id}"]`)?.focus();
+    }, 'btn small'); refresh.dataset.refresh = p.id; refresh.disabled = !eligible(p); actions.append(refresh);
+    heading.append(actions); li.append(heading, el('p', 'sub ai-catalog-status', `${age(p.at)} · ${summary(p)}`), modelList(p)); return li;
+  }
+  function providers(e) {
+    env = e; const { S } = e; S.chips.clear(); S.dates.clear(); S.scopes.clear();
+    const keyed = S.presets.filter(eligible), rest = S.presets.filter(p => !eligible(p));
+    $('provList').replaceChildren(...keyed.map(card)); $('aiAddList').replaceChildren(...rest.map(card));
+    $('aiAddProvider').hidden = !rest.length;
+    $('aiCustomKey').replaceChildren();
+    if (e.presetIdOf(S.settings.ai) === 'custom' && S.settings.ai.baseUrl) {
+      const p = e.customPreset(), body = el('div', 'pbody'), status = el('span', 'state');
+      S.chips.set(p.id, { p, chip: status }); $('aiCustomKey').append(status, body); e.fillProvider(p, body);
+    }
+    defaults(); e.loadKeyStates();
+  }
+  function init(e) {
+    env = e;
+    $('aiPaid').onchange = () => e.setMode($('aiPaid').checked ? 'paid' : 'free');
+    e.api.dashboards.list().then(r => { if (r.ok) { dashboard = r.prefs.model; if (env.S.settings) defaults(); } }).catch(() => {});
+    e.api.on('dashboards:update', () => e.api.dashboards.list().then(r => { if (r.ok) { dashboard = r.prefs.model; defaults(); } }));
+    document.querySelectorAll('#s-ai details').forEach(disclosure);
+    window.addEventListener('scroll', close, { passive: true });
+    document.addEventListener('click', e => { if (popup && !popup.contains(e.target) && e.target !== popup._trigger) close(); });
+  }
+  return { init, providers, defaults, age, summary };
+})();
