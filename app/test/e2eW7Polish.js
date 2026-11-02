@@ -12,7 +12,7 @@ module.exports = async ({ check, until, P0, mainExports }) => {
   try {
     await wc.loadFile(path.join(__dirname, '../pages/dashboard.html'));
     const widgets = ['sans', 'mono', 'dot'].flatMap((font, i) => [
-      K.widget({ id: 'number-' + i, type: 'stat', title: 'Number', data: { value: 12345678, label: 'Total' }, style: { font }, grid: { x: i * 4, y: 0, w: 4, h: 1 } }),
+      K.widget({ id: 'number-' + i, type: 'stat', title: 'Number', data: { value: 12345678, label: 'Total' }, source: { kind: 'dot', data: 'spend' }, style: { font }, grid: { x: i * 4, y: 0, w: 4, h: 1 } }),
       K.widget({ id: 'clock-' + i, type: 'clock', title: 'Clock', data: { zones: ['Europe/Lisbon'] }, source: { kind: 'live', data: 'clock' }, style: { font, size: 'small' }, grid: { x: i * 4, y: 1, w: 4, h: 1 } })
     ]);
     widgets.push(...['timer', 'countdown', 'time-until'].map((type, i) => K.widget({ id: type, type, title: type, data: type==='time-until'?{until:'17:30',label:'Work'}:{seconds:3599}, source: {kind:'live',data:type}, grid: {x:i*4,y:2,w:4,h:1} })));
@@ -25,11 +25,12 @@ module.exports = async ({ check, until, P0, mainExports }) => {
       for (const theme of ['dark', 'light']) {
         const tokens = require('../plugin-starters/dot-' + theme + '/tokens.json');
         await D(`document.documentElement.dataset.dotTheme='dot-${theme}';Object.entries(${JSON.stringify(tokens)}).forEach(([k,v])=>{if(typeof v==='string')document.documentElement.style.setProperty('--'+k,v);});true`);
-        check('W7 ' + width + ' ' + theme + ' display values fit and labels stay in Geist', await D(`(() => {
+        {const ok=await D(`(() => {
           const values=[...document.querySelectorAll('.widget-number,.widget-time-value')];
           const fits=n=>{const b=n.closest('.widget-content').getBoundingClientRect(),r=document.createRange();r.selectNodeContents(n);return [...r.getClientRects()].every(t=>t.left>=b.left-1&&t.right<=b.right+1);};
           return values.length===10 && values.every(n=>{const c=getComputedStyle(n);return c.fontFamily.startsWith('Doto')&&c.fontWeight==='700'&&c.maskImage==='none'&&c.fontVariantNumeric==='tabular-nums'&&fits(n);}) && [...document.querySelectorAll('.widget-heading h2,.widget-meta')].every(n=>!getComputedStyle(n).fontFamily.includes('Doto')) && document.documentElement.scrollWidth<=innerWidth;
-        })()`));
+        })()`);
+        check('W7 ' + width + ' ' + theme + ' display values fit and labels stay in Geist', ok, ok?undefined:await D(`(() => {const values=[...document.querySelectorAll('.widget-number,.widget-time-value')];return JSON.stringify({n:values.length,v:values.map(n=>{const c=getComputedStyle(n),b=n.closest('.widget-content')?.getBoundingClientRect(),r=document.createRange();r.selectNodeContents(n);const rs=[...r.getClientRects()];return [n.className,c.fontFamily.slice(0,12),c.fontWeight,c.maskImage.slice(0,10),c.fontVariantNumeric,b&&Math.round(b.left)+'-'+Math.round(b.right),rs.map(t=>Math.round(t.left)+'-'+Math.round(t.right)).join('|'),n.textContent.slice(0,16)];}),heads:[...document.querySelectorAll('.widget-heading h2,.widget-meta')].filter(n=>getComputedStyle(n).fontFamily.includes('Doto')).length,sw:document.documentElement.scrollWidth,iw:innerWidth});})()`));}
       }
     }
     check('W7 clock digits keep their width on ticks', await D(`(() => {
