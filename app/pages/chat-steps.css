@@ -1,0 +1,14 @@
+.tool-steps { margin: 0 0 12px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.tool-steps-toggle { display: flex; align-items: baseline; gap: 7px; width: 100%; padding: 0; border: 0; background: none; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.tool-steps-toggle:hover { color: var(--fg); }
+.tool-steps-chevron { display: inline-flex; flex: none; width: 12px; height: 12px; align-self: flex-start; margin-top: 4px; transition: transform var(--t-base) var(--ease-std); }
+.tool-steps-chevron svg { width: 100%; height: 100%; }
+.tool-steps[data-open="true"] .tool-steps-chevron { transform: rotate(90deg); }
+.tool-steps-wrap { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows var(--t-base) var(--ease-std), opacity var(--t-quick) var(--ease-std), visibility var(--t-base); transform-origin: top left; }
+.tool-steps[data-open="true"] .tool-steps-wrap { grid-template-rows: 1fr; opacity: 1; visibility: visible; }
+.tool-steps-list { min-height: 0; overflow: hidden; list-style: none; margin: 0; padding: 0; }
+.tool-step, .tool-steps-earlier { overflow-wrap: anywhere; padding: 2px 0; }
+.tool-step-current { display: flex; align-items: baseline; gap: 7px; }
+.tool-step-current .dots { display: inline-block; width: 7px; height: 7px; flex: none; animation: voice-pulse 1s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .tool-steps *, .tool-step-current .dots { animation: none; transition: none; } .tool-steps-chevron { transform: none !important; } }
+.still .tool-step-current .dots { animation: none; }

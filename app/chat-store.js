@@ -12,6 +12,8 @@ const cache = require('./prompt-cache');
 const titles = require('./chat-title');
 const compact = require('./context-compact');
 const scheduleTools = require('./schedules-chat');
+const toolSteps = require('./chat-steps');
+const stepSymbols = require('./data/chat-steps-symbols.json');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -173,8 +175,9 @@ function clean(c) {
     if(typeof m.pageInfo==='string')x.pageInfo=m.pageInfo.slice(0, PAGE_LIMIT);
     if (typeof m.context === 'string') x.context = m.context.slice(0, PAGE_LIMIT + 4 * OTHER_LIMIT + 2000);
     if (Array.isArray(m.memories)) x.memories = m.memories.filter(id => ID_RE.test(id)).slice(0, 10);
+    if (Array.isArray(m.toolSteps)) x.toolSteps = toolSteps.clean(m.toolSteps).map(r => ({ ...r, state: r.state === 'running' ? 'error' : r.state }));
     if(Array.isArray(m.widgetSteps))x.widgetSteps=m.widgetSteps.slice(0,128).map(r=>({title:short(r?.title,120),text:short(r?.text,200)}));
-    if (Array.isArray(m.pageReads)) x.pageReads = m.pageReads.slice(0, MAX_MSGS).map(r => ({ title: short(r?.title, 120), current: r?.current === true }));
+    if (Array.isArray(m.pageReads)) x.pageReads = m.pageReads.slice(-50).map(r => ({ title: toolSteps.text(r?.title), host: toolSteps.host(r?.host || ''), current: r?.current === true }));
     if (Array.isArray(m.refs)) x.refs = m.refs.slice(0, MAX_REFS).map(r => ({ title: short(r && r.title, 120), url: short(r && r.url, 500), ok: !!(r && r.ok) }));
     for (const k of ['provider', 'model', 'paused', 'error']) if (typeof m[k] === 'string') x[k] = m[k].slice(0, 300);
     for (const k of ['inTokens', 'outTokens']) if (num(m[k]) !== undefined) x[k] = num(m[k]);
@@ -198,7 +201,7 @@ function chatSpend(c) {
     estCalls: costed.filter(m => m.est).length };
 }
 const ECHO_REASONING = new Set(); // 'url\nmodel' of models that asked for their reasoning back
-const pub = m => { const { context, pageInfo, reasoning, wire, continuation, ...rest } = m; return rest; }; // attached page text and model reasoning stay in main
+const pub = m => { const { context, pageInfo, reasoning, wire, continuation, ...rest } = m; return { ...rest, ...(m.toolSteps?.length || m.pageReads?.length || m.widgetSteps?.length ? { stepSymbols } : {}) }; }; // attached page text and model reasoning stay in main
 
 // ---- streaming HTTP ---------------------------------------------------------------------------------
 
@@ -692,6 +695,8 @@ function create(c = {}) {
     if (typeof p.background === 'boolean') chat.background = p.background;
     const user = { id: 'm' + hex(4), role: 'user', text, at: now };
     const reply = { id: 'm' + hex(4), role: 'assistant', text: r.ok ? r.summary : '', at: now, usd: 0, instant: true, ...(r.ok ? {} : { error: short(r.message || 'that did not work', 300) }) };
+    const intent = require('./agent').quickIntent(text);
+    if (r.ok && intent && ['site', 'search'].includes(intent.kind)) reply.toolSteps = toolSteps.clean([{ ...toolSteps.fromCall(intent.where === 'new' ? 'new_tab' : 'navigate', { url: intent.kind === 'search' ? intent.query : r.url }), state: 'done' }]);
     chat.messages.push(user, reply);
     if (chat.contextWire) chat.contextWire.push(...toWire([user, reply], Infinity));
     chats = [chat, ...chats.filter(c => c !== chat)];
@@ -769,6 +774,7 @@ function create(c = {}) {
       model: sel.model,
       streaming: true
     };
+    const steps = toolSteps.recorder(reply, rows => emit('chat:update', { kind: 'tool-steps', chatId: chat.id, messageId: reply.id, toolSteps: rows, stepSymbols }));
     let usd = 0,
       inTokens = 0,
       outTokens = 0,
@@ -823,7 +829,7 @@ function create(c = {}) {
               { signal: req.signal ? AbortSignal.any([ctrl.signal, req.signal]) : ctrl.signal }
             )) === 'yes'
         });
-        skills.state.dispatch = (name, input) => browser.call(name, input);
+        skills.state.dispatch = (name, input) => { steps.action(name, input); return browser.call(name, input); };
       }
       if (p.fromBar) barChatId = chat.id;
       if (typeof p.lab === 'boolean') chat.lab = p.lab;
@@ -849,7 +855,7 @@ function create(c = {}) {
       const pages = require('./page-context').session({ tabs: pageTabs, state: pageState, enabled: pagesOn, incognito: !!prof?.incognito,
         currentId: currentPageId, ownerText: text,
         readSource: deps().agent.READ_PAGE_JS, signal: ctrl.signal, maxReads: MAX_REFS - attached.length, safetyStart,
-        onRead: (r, current) => { skills.state.viewTainted = skills.state.tabTainted = skills.state.dashboardTainted = true; (reply.pageReads ||= []).push({ title: short(r.title, 120), current }); } });
+        onRead: (r, current) => { skills.state.viewTainted = skills.state.tabTainted = skills.state.dashboardTainted = true; (reply.pageReads ||= []).push({ title: toolSteps.text(r.title), host: toolSteps.host(r.url), current }); reply.pageReads = reply.pageReads.slice(-50); steps.read(r); } });
       skills.state.siteStyles = prof && require('./site-styles').ownerTurn(prof, {
         m: pageTabs, t: pageState?.tabs.find(t => t.id === currentPageId), text, signal: ctrl.signal, prompt: turnPrompt, state: skills.state,
         read: () => { pageCalls.add(toolCallId); return pages.call({}, { privateConfirmed: !!prof.incognito }); }
@@ -885,7 +891,7 @@ function create(c = {}) {
       const sees = require('./providers').acceptsImages({ model: sel.model });
       // 70: recall_search only in the owner's own chat (never agents, ghosts, routines or MCP) while Recall is on
       const recallOn = !!prof && !prof.incognito && settingsOf().get('recall')?.enabled === true;
-      const widgetTools=dashboard?require('./w6-widget').session(prof,skills.state,{onStep:step=>{(reply.widgetSteps||=[]).push(step);emit('chat:update',{kind:'widget-test',chatId:chat.id,messageId:reply.id,widgetSteps:reply.widgetSteps});}}):null;
+      const widgetTools=dashboard?require('./w6-widget').session(prof,skills.state,{onStep:step=>steps.widget(step)}):null;
       const tools = [...require('./skills').TOOLS, require('./skills').PAGE_TOOL, ...(sees ? [require('./skills').VIEW_TOOL] : []), ...(recallOn ? [require('./recall').TOOL] : []), ...(dashboard?require('./w6-widget').TOOLS:[]), ...(prof?.dir ? scheduleTools.TOOLS : [])];
       let turnTools = memory?.enabled() ? [...tools, require('./memories').TOOL] : tools;
       const wire = chat.contextWire ? [...structuredClone(chat.contextWire), ...toWire([user], Infinity)] : toWire(chat.messages, Infinity);
@@ -1171,13 +1177,14 @@ function create(c = {}) {
         const results = [];
         for (const call of blocks.filter(b => b.type === 'tool_use')) {
           toolCallId = call.id;
-          let content,
+          let content, step,
             is_error = false;
           try {
             const hb = await tk?.checkpoint();
             if (hb) {
               content = require('./takeover').NOT_RUN + '\n' + (browser ? browser.settle(hb).text : hb.text);
             } else {
+              step = steps.begin(call.name, call.input);
               // Compatibility with saved pre-5c provider turns; only built-in aliases, never arbitrary APIs.
               if (widgetTools&&require('./w6-widget').TOOLS.some(t=>t.name===call.name)) {
                 content=await widgetTools(call.name,call.input);
@@ -1233,7 +1240,7 @@ function create(c = {}) {
             }
             is_error = true;
             content = String(e.message).slice(0, TOOL_ERROR_MAX);
-          }
+          } finally { steps.finish(step, is_error || !!error || ctrl.signal.aborted || content?.ok === false || content === 'user declined; do not retry'); }
           results.push({
             type: 'tool_result',
             tool_use_id: call.id,
@@ -2083,7 +2090,8 @@ if (require.main === module) {
         assert.equal(pageExecs, reads + 1);
         assert.ok(!JSON.stringify(C._chats().find(c => c.id === r.chatId)).includes('tangerine'), 'automatic text is omitted from storage');
         await C.queue; await C.load();
-        assert.deepEqual((await C.getChat(r.chatId)).chat.messages.at(-1).pageReads, [{ title: 'Example', current: true }], 'marker survives encrypted reload');
+        assert.deepEqual((await C.getChat(r.chatId)).chat.messages.at(-1).pageReads, [{ title: 'Example', host: 'example.test', current: true }], 'marker survives encrypted reload');
+        assert.deepEqual((await C.getChat(r.chatId)).chat.messages.at(-1).toolSteps, toolSteps.clean([{ kind: 'read', title: 'Example', host: 'example.test', state: 'done' }]));
         await C.send({ chatId: r.chatId, provider, model, text: 'What is two plus two?' });
         assert.equal(pageExecs, reads + 1, 'general question executes no page code');
         if (provider === 'anthropic') { // view_page: picture to the model, taint, only the latest picture in a request, none saved

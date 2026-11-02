@@ -473,7 +473,7 @@ async function main() {
     const failed = results.filter(x => !x.ok).map(x => x.name);
     return process.stdout.write(JSON.stringify({ ok: !failed.length, passed: results.length - failed.length, failed }) + '\n', () => realExit(failed.length ? 1 : 0));
   };
-  // Integrator shortcut: DOT_E2E_ONLY=<suite>[,<suite>] (wave5, w6tabs, ui, spaces, downloads, browse, chat, performance, quick, widget, mem, aiset, reasoning, sched, copy) runs focused suites on the same fixtures; the full run stays the gate.
+  // Integrator shortcut: DOT_E2E_ONLY=<suite>[,<suite>] (wave5, w6tabs, ui, spaces, downloads, browse, chat, performance, quick, widget, mem, aiset, reasoning, sched, copy, steps) runs focused suites on the same fixtures; the full run stays the gate.
   const only = process.env.DOT_E2E_ONLY ? new Set(process.env.DOT_E2E_ONLY.replace('wave5', 'base,listen,image,voice').split(',')) : null;
   if (only) {
     if (process.env.DOT_E2E_PREDOCK) { await invoke('chat:toggle', shell, {}); await sleep(1500); } // reproduce the full run: chat dock loaded before the suites set their keys
@@ -496,6 +496,7 @@ async function main() {
     if (only.has('sched')) try { await require(APP + '/test/e2eW6Sched.js')({ S, check, until, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Schedules checks ran to the end', false, e.stack); }
     if (only.has('sched')) try { await require(APP + '/test/e2eW6SchedPanel.js')({ S, check, until, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Schedules panel checks ran to the end', false, e.stack); }
     if (only.has('copy')) try { await require(APP + '/test/e2eW6Copy.js')({ check, until, tabs, loaded }); } catch (e) { check('W6 Copy checks ran to the end', false, e.stack); }
+    if (only.has('steps')) try { await require(APP + '/test/e2eW6Steps.js')({ S, check, until, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Steps checks ran to the end', false, e.stack); }
     return finish();
   }
   // Integrator shortcut: DOT_E2E_UNTIL=<E|5c|6|panels|w6> stops the full run right after that suite, with the shell console check; the full run stays the gate.
@@ -1009,6 +1010,7 @@ async function main() {
   try { await require(APP + '/test/e2eW6Sched.js')({ S, check, until, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Schedules checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eW6SchedPanel.js')({ S, check, until, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Schedules panel checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eW6Copy.js')({ check, until, tabs, loaded }); } catch (e) { check('W6 Copy checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2eW6Steps.js')({ S, check, until, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Steps checks ran to the end', false, e.stack); }
   if (stopAt('w6')) return finish();
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);

@@ -189,7 +189,7 @@ function liveNode(m) {
     hand.disabled = t.state === 'pausing';
     return el('div', 'held', null, el('p', null, text), hand);
   }
-  return t.step ? el('p', 'steps mono', t.step) : null;
+  return null;
 }
 function msgNode(m) {
   if (m.role === 'user') {
@@ -220,11 +220,10 @@ function fillReply(node, m) {
     undo.onclick = async () => { const r = await window.dotChat.undoMemory(id); if (r.ok) { undoneMemories.add(id); line.textContent = 'Memory removed'; undo.disabled = true; } };
     line.append(undo); body.append(line);
   }
-  const widgetSteps=(m.widgetSteps||[]).map(r=>el('p','page-read mono widget-test-step',r.text));
   body.append(...window.DotChatSchedules.render(m, S.chatId, node));
-  const reads = (m.pageReads || []).map(r => el('p', 'page-read mono', r.current ? 'Read this page' : 'Read ' + (r.title || 'tab')));
+  const steps = window.DotChatSteps.render(m, node);
   const live = liveNode(m);
-  node.replaceChildren(body, ...reads, ...widgetSteps, ...window.DotChatContext.render(m, async button => {
+  node.replaceChildren(...(steps ? [steps] : []), body, ...window.DotChatContext.render(m, async button => {
     if (S.busy) return;
     const previous = S.chatId, request = S.messages.filter(x => x.role === 'user').at(-1)?.text;
     if (!previous || !request) return;
@@ -596,6 +595,7 @@ function listen() {
     if (d.kind === 'summarized' && d.chatId === S.chatId) { const m = S.messages.find(x => x.id === d.messageId), node = replyNode(d.messageId); if (m) { m.summarized = true; if (node) fillReply(node, m); } return; }
     if (d.kind === 'wait' && d.chatId === S.chatId) { const m = S.messages.find(x => x.id === d.messageId), node = replyNode(d.messageId); if (m && m.streaming) { m.waiting = d.text || ''; if (node) fillReply(node, m); } return; }
     if(d.kind==='lab'&&d.chatId===S.chatId){$('lab').checked=d.lab===true;document.body.classList.toggle('lab-on',$('lab').checked);}
+    if (d.kind === 'tool-steps' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.toolSteps = d.toolSteps; m.stepSymbols = d.stepSymbols; if (node) fillReply(node, m); } return; }
     if(d.kind==='widget-test'&&d.chatId===S.chatId){const m=S.messages.find(m=>m.id===d.messageId),node=replyNode(d.messageId);if(m){m.widgetSteps=d.widgetSteps;if(node)fillReply(node,m);}return;}
     if (d.kind === 'memory' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.memories = d.memories; if (node) fillReply(node, m); } }
     if (d.kind === 'schedule' && d.chatId === S.chatId && d.message) {

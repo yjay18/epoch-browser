@@ -40,11 +40,11 @@ function session(P,state,{onStep=()=>{}}={}){
    if(gate!=='ok'&&gate!=='continue')K.bad('Paused at spending cap');
    if(state.signal?.aborted)K.bad('widgets stopped');
    usage.record({provider:price.provider,model:price.model,feature:'widget',profile:P.id,inTokens:0,outTokens:0,usd:0});
-   onStep({title:w.title,text:(testing?'Testing “':'Refreshing “')+w.title+'”…'});
+   onStep({phase:'start',testing,title:w.title,text:(testing?'Testing “':'Refreshing “')+w.title+'”…'});
    let r;try{r=await D.refresh(P,w.id,{test:testing,signal:state.signal});}catch(e){if(state.signal?.aborted)throw e;r={ok:false,error:'unavailable'};}
    const current=s.find(w.id)?.widget||w,out=result(r.widget||current,r);
    if(testing&&s.draftOf(d.id))s.tested(w.id,r.widget||{...current,meta:out.freshness});
-   onStep({title:w.title,text:(testing?'Test: ':'Refresh: ')+(out.errors[0]||out.count+' '+(out.count===1?'row':'rows'))});
+   onStep({phase:'done',testing,status:out.status,count:out.count,title:w.title,text:(testing?'Test: ':'Refresh: ')+(out.errors[0]||out.count+' '+(out.count===1?'row':'rows'))});
    results.push({widget:w.id,...out});
   }
   return name==='test_widget'?results[0]:{results};

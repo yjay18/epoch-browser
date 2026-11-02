@@ -103,8 +103,8 @@ module.exports = async h => {
     n0 = wire.length;
     await say('what does this page say about the next page?');
     await until(() => hold, 10000);
-    const step = await until(() => D(`document.querySelector('.msg.ai .steps')?.textContent || null`));
-    check('6 chat shows a live step line under the answer', step === 'Reading 127.0.0.1', step || await D(`({ live: S.live, tasks: S.tasks, last: S.messages.at(-1), html: [...document.querySelectorAll('.msg.ai')].at(-1)?.outerHTML.slice(0, 400) })`));
+    const step = await until(() => D(`document.querySelector('.msg.ai .tool-step-current')?.textContent || null`));
+    check('6 chat shows live steps above the answer', /^Read .* · 127\.0\.0\.1$/.test(step), step || await D(`({ live: S.live, tasks: S.tasks, last: S.messages.at(-1), html: [...document.querySelectorAll('.msg.ai')].at(-1)?.outerHTML.slice(0, 400) })`));
     check('6 the bar shows the same step, quietly', await until(async () => (await S(`document.querySelector('#working .wt').textContent`)) === 'Reading 127.0.0.1' && visible('#working')));
     check('6 front screen: no ghost tab, the visible tab is the one read', ghost.list().length === 0 && active().id === web && JSON.stringify(wire.at(-1)).includes(BASE + '/next'));
     check('6 one Take over in the bar (no separate Pause / See)', await visible('#takeOver') && !await visible('#pause') && !await visible('#see')

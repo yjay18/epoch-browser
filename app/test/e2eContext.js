@@ -51,16 +51,16 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
       await D(`(() => { newChat(); S.provider = 'custom'; S.model = 'context-chat'; const t = document.getElementById('input'); t.value = ${JSON.stringify(text)}; send(); return true; })()`);
       await until(() => D('!S.busy && !S.live'), 15000);
       const id = await D('S.chatId'); if (id) chats.push(id);
-      return D(`({ text: document.querySelector('.msg.ai .md')?.textContent, reads: [...document.querySelectorAll('.page-read')].map(n => n.textContent) })`);
+      return D(`({ text: document.querySelector('.msg.ai .md')?.textContent, reads: [...document.querySelectorAll('.tool-step[data-state=done]')].map(n => n.textContent) })`);
     };
     replies.push({ tool: true }, { text: 'The page code is violet-cup.' });
     let r = await say('What is the code on this page?');
     check('context: chat beside the fixture answers through read_page without @page', r.text === 'The page code is violet-cup.' && requests.length === 2, { r, calls: requests.length });
     check('context: first request has title and address, no page text', JSON.stringify(requests[0]).includes('Context fixture') && JSON.stringify(requests[0]).includes(base + '/fixture') && !JSON.stringify(requests[0]).includes('violet-cup'));
     check('context: tool result contains extracted page text', requests[1]?.messages.some(m => m.role === 'tool' && m.content.includes('violet-cup')));
-    check('context: the answer shows Read this page', JSON.stringify(r.reads) === '["Read this page"]', r);
+    check('context: the answer shows the labelled page step', JSON.stringify(r.reads) === '["Read Context fixture · 127.0.0.1"]', r);
     await D(`openChat(${JSON.stringify(chats.at(-1))})`);
-    check('context: the marker survives reopening the chat', !!await until(() => D(`document.querySelector('.page-read')?.textContent === 'Read this page'`)));
+    check('context: the marker survives reopening the chat', !!await until(() => D(`document.querySelector('.tool-step[data-kind=read]')?.textContent === 'Read Context fixture · 127.0.0.1'`)));
 
     settings.set('sidebar', { enabled: true, width: 400, panels: [{ id: 'contextfixture', name: 'WhatsApp', url: base + '/panel' }] });
     const oldPrefs = wr.phasePrefs; wr.phasePrefs = { ...oldPrefs, offscreen: true };
@@ -119,7 +119,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     replies.push({ tool: true, name: 'use_skill', input: { name: 'browsing' } },
       { tool: true, name: 'skill_call', input: { skill: 'browsing', action: 'read_page', input: {} } }, { text: 'The page code is violet-cup.' });
     r = await say('Read this page through browsing');
-    check('context: switch off preserves browsing-agent reads', requests.at(-1).messages.some(m => m.role === 'tool' && /violet-cup/.test(m.content)) && r.reads.includes('Read this page'), r);
+    check('context: switch off preserves browsing-agent reads', requests.at(-1).messages.some(m => m.role === 'tool' && /violet-cup/.test(m.content)) && r.reads.includes('Read Context fixture · 127.0.0.1'), r);
     const savedResults = store._chats().find(c => c.id === chats.at(-1))?.messages.at(-1).wire.filter(m => m.role === 'user');
     check('context: browsing reads are omitted from saved history', !!savedResults?.length && !JSON.stringify(savedResults).includes('violet-cup'));
 

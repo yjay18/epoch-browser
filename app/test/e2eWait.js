@@ -65,7 +65,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
         return !await D('S.busy || !!S.live');
       }, 12000, 50);
       const id = await D('S.chatId'); if (id) chats.push(id);
-      return D(`(() => { const m = [...document.querySelectorAll('.msg.ai')].at(-1); return { text: m?.querySelector('.md')?.textContent || '', note: m?.querySelector('.note')?.textContent || '', stopped: S.messages.at(-1)?.stopped === true, reads: [...(m?.querySelectorAll('.page-read') || [])].map(n => n.textContent) }; })()`);
+      return D(`(() => { const m = [...document.querySelectorAll('.msg.ai')].at(-1); return { text: m?.querySelector('.md')?.textContent || '', note: m?.querySelector('.note')?.textContent || '', stopped: S.messages.at(-1)?.stopped === true, reads: [...(m?.querySelectorAll('.tool-step[data-state=done]') || [])].map(n => n.textContent) }; })()`);
     };
 
     replies.push({ headersAfter: 1800, text: 'Late but fine.' });
@@ -96,7 +96,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     const toolTurn = requests[n + 1];
     const pic = toolTurn && JSON.stringify(toolTurn.messages).match(/data:image\/jpeg;base64,[A-Za-z0-9+/=]+/);
     check('view_page: the tool is offered to a model that takes pictures', (requests[n]?.tools || []).some(t => t.function?.name === 'view_page'));
-    check('view_page: the model sees a JPEG of the page', !!pic && r.text === 'It looks like Arial Black.' && r.reads.includes('Read this page'), { r, pic: !!pic });
+    check('view_page: the model sees a JPEG of the page', !!pic && r.text === 'It looks like Arial Black.' && r.reads.includes('Viewed Logo fixture · 127.0.0.1'), { r, pic: !!pic });
     if (pic) {
       const { nativeImage } = require('electron'), img = nativeImage.createFromDataURL(pic[0]), size = img.getSize();
       check('view_page: about 1× the page, at most 1280 wide', size.width > 0 && size.width <= 1280, size);

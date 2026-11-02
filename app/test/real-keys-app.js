@@ -300,7 +300,7 @@ async function chatSay(e, text, { fresh = false, dashboard = null, ms = 240000 }
   await until(() => D('S.busy || !!S.live'), 4000, 50);
   await until(() => D('!S.busy && !S.live'), ms, 200);
   return D(`(() => { const last = [...document.querySelectorAll('.msg.ai')].at(-1);
-    return { text: (last?.querySelector('.md')?.textContent || last?.textContent || '').trim(), reads: [...(last?.querySelectorAll('.page-read') || [])].map(n => n.textContent),
+    return { text: (last?.querySelector('.md')?.textContent || last?.textContent || '').trim(), reads: [...(last?.querySelectorAll('.tool-step[data-state=done]') || [])].map(n => n.textContent),
       chatId: S.chatId, status: document.getElementById('status')?.textContent || '' }; })()`);
 }
 const lastBodies = (e, n) => e.wire.slice(-n).map(c => JSON.stringify(c.body || {}));
@@ -448,7 +448,7 @@ const TASKS = {
     let sent = wireSince(e, w0).map(c => JSON.stringify(c.body));
     check('first request carries title/address but no page text', sent[0] && sent[0].includes('The Lantern Bridge') && !sent[0].includes('Vlčková'));
     check('answers through read_page with the facts', /Vl[čc]kov/i.test(r.text) && /212/.test(r.text), r.text);
-    check('marker "Read this page"', r.reads.includes('Read this page'), r.reads);
+    check('labelled page step', r.reads.some(x => x.startsWith('Read The Lantern Bridge · ')), r.reads);
     w0 = e.wire.length;
     r = await chatSay(e, 'What is the capital of Australia? One word.', { fresh: true });
     check('a general question reads nothing', /Canberra/i.test(r.text) && !wireSince(e, w0).some(c => JSON.stringify(c.body).includes('Vlčková')) && !r.reads.length, r.text);

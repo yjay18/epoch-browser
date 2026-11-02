@@ -9451,3 +9451,36 @@ bounds, legacy mapping, polling, hidden labels/controls and Top tabs. The existi
 `test/e2eW6Performance.js` suite (`DOT_E2E_ONLY=performance`), `test/e2ePanels.js` and `test/e2eA.js` exercise the
 updated controls. The existing Performance screenshot scenes show the steppers; the count stays **291 PNGs**.
 Electron e2e and screenshot execution remain integrator checks; no commit is created.
+
+
+## 98. Chat tool steps above the answer
+
+`chat-steps.js` records a reply's ordered `toolSteps`: page reads and views, browsing searches/navigation/new tabs,
+clicks, field labels, skill calls, widget tests/refreshes and schedule requests. The chat tool loop starts and settles
+each step; actual browsing dispatch and successful reads supply its final action/title/host. Widget callbacks supply
+structured start/result metadata. Instant navigation/search replies use the same completed block. Memory saves/Undo,
+schedule confirmation cards and context recovery lines retain their existing positions; model/token/cost stays last.
+
+At most 50 steps survive live recording and encrypted chat reload. Titles/queries/labels are capped at 120 characters;
+URL labels are reduced to hosts and addresses retain only hostnames, without credentials, paths, queries or fragments.
+Typed field values, raw tool results, page content and arbitrary error strings never enter this log. Failed steps get
+only a fixed Failed state. Legacy `pageReads` and `widgetSteps` render through the same disclosure without rewriting
+old chats. Existing retention and private memory-only storage apply. There is no new IPC channel, trust grant,
+dependency or network transport; the existing chat main-frame/profile sender checks and §55 HTTP path remain.
+
+`pages/chat-steps.js` and `.css` render above Markdown. Streaming stays open with the last four steps and +N earlier;
+the newest row uses the existing dot pulse, disabled in hidden/reduced-motion documents. Completion collapses to one
+count summary. A native button supports Tab/Enter/Space, arrows navigate expanded rows, and Escape collapses to the
+trigger (then returns to the composer). Open state belongs only to the current DOM, survives answer-text updates and
+resets on completion/history reload. The disclosure uses shared theme colours, 12 px mono, focus-visible outlines and
+§76 grid/opacity/chevron motion. `data/chat-steps-symbols.json` supplies the fixed 7×7 chevron through the existing
+trusted chat response and `panel-presets.js` dot-mask renderer. No helper subtext is added.
+
+`test/w6-steps.js` runs in npm check: production rendering/order, four-row streaming, counts, labels, keyboard,
+transient expansion, legacy chats, bounds/redaction, widget outcomes, encrypted reload and private nonpersistence.
+The chat-store self-check also verifies real fake-provider read steps after encrypted reload. Existing context,
+view-page, takeover, widget and real-key test assertions use the new block. `test/e2eW6Steps.js` runs in the full suite
+and `DOT_E2E_ONLY=steps` against a loopback provider and hidden dock. It covers streaming, completion, expansion,
+native-button key contracts, list arrows/Escape, persisted reload, old messages and web-sender refusal.
+The existing `passW6Chat` and `passW6Widget` fixtures show collapsed tool blocks; screenshot totals remain **291 PNGs**.
+Electron e2e, native input and screenshot capture require the integrator; this sandbox runs Node only. No commit.
