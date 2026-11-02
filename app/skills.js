@@ -34,7 +34,7 @@ const TOOLS = Object.freeze([
   },
   {
     name: 'skill_call',
-    description: 'Call an action of a loaded skill with its checked JSON input.',
+    description: 'Call an action of a loaded skill with its checked JSON input. Unrequested chat actions show a Yes/No card in the reply; call the tool rather than ask the owner to type a phrase.',
     input_schema: TOOL_SCHEMA({
       skill: { type: 'string' },
       action: { type: 'string' },
@@ -140,9 +140,10 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt, browserO
     }
     if (row.routine) {
       const owner = String(state.ownerMessage || state.goal).toLowerCase();
-      if (!owner.includes(row.name.toLowerCase())) S.bad('the owner must request this routine by name');
       // Values the model picked from page or tool text never reach a routine: each must be in the owner's own words.
       if (Object.values(input.input).some(v => !owner.includes(String(v).toLowerCase()))) S.bad('routine values must come from the owner');
+      if (state.consent) await state.consent.require('Run routine', row.name, { fast: owner.includes(row.name.toLowerCase()) });
+      else if (!owner.includes(row.name.toLowerCase())) S.bad('the owner must request this routine by name');
       return require('./routines').run(P, row.id, { parameters: input.input, signal: state.signal });
     }
     const result = await core(P, action.api, input.input, state);
@@ -214,7 +215,8 @@ async function core(P, api, input, state) {
   if (api === 'create_widget' || api === 'dashboards.create') {
     const noun = api === 'create_widget' ? 'widget' : 'dashboard';
     if(api==='create_widget')dashboardTurn(state);
-    if (noun==='dashboard' && (!/(?:\b(?:create|make|add|build|want|need)\b[^.!?]{0,120}\bdashboard\b|^\/dashboard\b)/i.test(state.goal) || /\b(?:don.t|do not|never)\s+(?:create|make|add|build)\b/i.test(state.goal)))S.bad('ask to create a dashboard first');
+    if (noun==='dashboard' && !state.consent && (!/(?:\b(?:create|make|add|build|want|need)\b[^.!?]{0,120}\bdashboard\b|^\/dashboard\b)/i.test(state.goal) || /\b(?:don.t|do not|never)\s+(?:create|make|add|build)\b/i.test(state.goal)))S.bad('ask to create a dashboard first');
+    if (state.consent && P.incognito) S.bad('Dashboard changes are unavailable in incognito');
     const D = require('./dashboards'),
       K = require('./widget-kit'),
       s = D.of(P);
@@ -237,11 +239,14 @@ async function core(P, api, input, state) {
     if (api === 'create_widget') {
       const d=s.get(state.dashboardId);if(!d)S.bad('attach a dashboard with Change with chat first');
       const spec=await checked(input.spec);
+      if (state.consent) await require('./chat-consent').creation(state, noun, d.name, d.id);
       const widget=s.add(d.id,spec,{draft:dashboardDraft(state,[spec])});
       return { ...D.open(P, d.id), widget,...(unresolved.length?{unresolvedZones:unresolved}:{}),...await D.inspect(P,d.id,{model:state.model}) };
     }
     const widgets=[];for(const spec of K.array(input.widgets,8))widgets.push(await checked(spec));
-    const d = s.create(input.name, widgets, {draft:dashboardDraft(state,widgets)});
+    const name = D.name(input.name).name;
+    if (state.consent) await require('./chat-consent').creation(state, noun, name);
+    const d = s.create(name, widgets, {draft:dashboardDraft(state,widgets)});
     return {...D.open(P,d.id),...(unresolved.length?{unresolvedZones:unresolved}:{}),...await D.inspect(P,d.id,{model:state.model})};
   }
   if (api === 'watch.list')

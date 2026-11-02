@@ -244,8 +244,8 @@ const layoutKey = m => JSON.stringify(Object.entries(m.listAll().spaces).map(([s
 
 /** One owner chat turn, bound to its starting window. Mutations use the same model and reopen path as the menus. */
 function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm = async () => false, signal, startId = m?.activeId(), onOpened, tabNumber } = {}) {
-  let before = null, after = null, declined = false, settled = false, conflicted = false;
-  const closed = [], opened = new Set(), touched = new Set(), changes = [];
+  let before = null, after = null, settled = false, conflicted = false;
+  const closed = [], opened = new Set(), touched = new Set(), changes = [], decisions = new Map();
   const all = () => Object.values(m.listAll().spaces).flatMap(s => s.tabs);
   const live = () => m && (!m.profile || require('./tabs').managerOf(m.activeId()) === m);
   const check = () => {
@@ -262,7 +262,6 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
       return { id: t.id, title: t.title, host, group: g ? { id: g.id, name: g.name, color: g.color } : null, pinned: !!t.pinned, start: t.id === startId, active: t.id === m.activeId(), ...(tabNumber?.(t.id) ? { n: tabNumber(t.id) } : {}) };
     }), colors: COLORS };
     if (name === 'switch_tab') return require('./w7-chattabs').switchTab(m, input);
-    if (declined) throw new Error('tab change declined; do not retry');
     let ids = input.ids, g;
     if (name === 'close_group') { g = m.groupOf(input.group); if (!g) throw new Error('no such group here'); ids = g.tabs; }
     if (name !== 'open_tab') {
@@ -289,9 +288,14 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
     }
     const requestedLayout = layoutKey(m);
     const action = name === 'open_tab' ? 'Open a tab' : name === 'group_tabs' ? `Group ${ids.length} tabs as ${input.name}` : name === 'ungroup_tabs' ? `Ungroup ${ids.length} tabs` : `Close ${ids.length} ${ids.length === 1 ? 'tab' : 'tabs'}`;
-    if ((tainted() || !ownerAsked(name)) && !await confirm({ action, target: '', question: action + '?', signal })) {
-      declined = true; throw new Error('tab change declined; do not retry');
+    const target = name === 'open_tab' ? input.url : JSON.stringify([ids.slice().sort((a, b) => a - b), name === 'group_tabs' ? [input.name, input.color, input.group] : null]);
+    const permission = name === 'close_group' ? 'close_tabs' : name;
+    const key = permission + '\0' + target;
+    if (tainted() || !ownerAsked(name)) {
+      if (!decisions.has(key)) decisions.set(key, Promise.resolve(confirm({ action: permission, target, question: action + (name === 'open_tab' ? ' on ' + new URL(input.url).host : '') + '?', signal })));
+      if (!await decisions.get(key)) throw new Error('tab change declined; do not retry');
     }
+
     check();
     if (requestedLayout !== layoutKey(m)) throw new Error('these tabs changed while asking');
     if (before && after !== requestedLayout) conflicted = true;

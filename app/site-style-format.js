@@ -85,11 +85,12 @@ function userCSS(value) {
   // important rules, without changing the site's inline styles.
   return '@layer dot-site-style{' + css(css(value).replace(/([^{}]+)\{([^{}]*)\}/g, (_all, head, body) => head + '{' + split(body, ';').filter(d => d.trim()).map(d => /!\s*important\s*$/i.test(d) ? d : d + '!important').join(';') + '}')) + '}';
 }
-function requested(text, existing = false) {
+function requested(text, existing = false, target = '') {
   const own = String(text || '').replace(/```[\s\S]*?```|`[^`]*`|"[^"]*"|'[^'\n]*'/g, '');
   if (/\b(?:don.t|do not|never|without|stop)\b/i.test(own)) return false;
   return own.split(/[.!?]\s+/).some(part => {
     if (!/^(?:(?:please|can you|could you|would you|will you|i want you to|i'd like you to)\s+)?(?:restyle|redesign|beautify|make|style|change|use|set|increase|decrease|bigger|smaller|larger)\b/i.test(part.trim())) return false;
+    if (target && /\b(?:restyle|redesign|beautify)\b/i.test(part) && part.split(/\s+/).some(word => host(/^https?:\/\//i.test(word) ? word.replace(/[!?.,]+$/, '') : 'https://' + word.replace(/[!?.,]+$/, '')) === target)) return true;
     if (/\b(?:restyle|redesign|beautify)\b[^.!?]{0,80}\b(?:site|page|website|it|this)\b/i.test(part)) return true;
     return /\b(?:prettier|nicer|beautiful|dark(?:er)?|light(?:er)?|text|font|spacing|colou?rs?|layout)\b/i.test(part) &&
       (existing || /\b(?:site|page|website|prettier|nicer)\b/i.test(part));

@@ -110,13 +110,13 @@ const tick = () => new Promise(r => setImmediate(r));
     const plugin = require('../skills').session(P); plugin.state.ownerMessage = 'Restyle this site'; plugin.state.siteStyles = () => { throw new Error('must not reach'); };
     await plugin.call('use_skill', { name: manifest.id }); await assert.rejects(plugin.call('skill_call', { skill: manifest.id, action: 'apply', input: { css: allowed, hide: [] } }), /owner-chat only/);
     const otherDir = path.join(dir, 'other'); fs.mkdirSync(otherDir); assert.deepEqual(styles.create({ profile: { id: 'other' }, userData: otherDir }).list(), []);
-    const Pi = profiles.ephemeral(P), privateStore = styles.of(Pi); let prompts = 0;
+    const Pi = profiles.ephemeral(P), privateDispose = styles.watch(Pi, 1, wc, () => {}, m), privateStore = styles.of(Pi); let prompts = 0;
     const privateTurn = answer => { const text = 'Restyle this site'; state.ownerMessage = text; return styles.ownerTurn(Pi, { m, t: tab(), text, state, prompt: async () => { prompts++; return answer; } }); };
     await assert.rejects(privateTurn('no')('apply', { css: allowed }), /not confirmed/);
     await privateTurn('yes')('apply', { css: allowed }); await privateStore.resolve('example.test', 'keep');
     assert.equal(prompts, 2); assert.equal(privateStore.privateConfirmed, true);
     assert.ok(!fs.existsSync(path.join(Pi.dir, 'site-styles.json'))); assert.equal(fs.readFileSync(file, 'utf8'), saved);
-    profiles.dropEphemeral(Pi);
+    privateDispose(); profiles.dropEphemeral(Pi);
     const reading = require('../reading'), oldReader = reading.reader, oldTranslate = reading.translate;
     try {
       let views = 0; reading.reader = reading.translate = async () => ({ ok: true, views: ++views });

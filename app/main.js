@@ -551,7 +551,7 @@ function setDock(W, open) {
   }
   W.dockEntering = !!open && !W.dockOpen && motion.enabled();
   W.dockOpen = !!open && !!W.dock;
-  if (!open) W.dock?.webContents.send?.('voice:closed', {});
+  if (!open) { W.dock?.webContents.send?.('voice:closed', {}); W.dock?.webContents.emit?.('dot-chat-closed'); }
   layout(W);
   if (W.dockNeedsLoad) { W.dockNeedsLoad = false; W.dock.webContents.loadURL(tabs.CHAT_URL + '?dock=1').catch(e => process.stderr.write(`chat panel load failed: ${e.message}\n`)); }
   if (W.dockOpen) W.dock.webContents.focus();

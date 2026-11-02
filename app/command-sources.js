@@ -117,7 +117,7 @@ async function run(P, input, state = {}) {
     const prompt = state.prompt || context?.forProfile(P).prompt;
     const answer = await prompt?.(
       {
-        kind: 'command',
+        kind: 'command', target: JSON.stringify([row.source, text]),
         origin: 'Dot',
         text: (pv && pv.text) || 'Run ' + text + '?',
         choices: [

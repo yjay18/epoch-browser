@@ -1321,6 +1321,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
   const own = new AbortController();
   signal = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
   const guard = guardFor(signal), env = { unattended: unattended === true || scheduled === true, profile, page: null, ghosts: [], background: require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled !== false && (background === true || BACKGROUND.test(goal)) }, jump = { url: '' };
+  env.chatConsent = () => tabState?.()?.consent;
   let initialized = false, startingPage = null, startURL = '', space, tabManager, tabEdits;
   const editPages = [];
   const ownerAsked = name => {
@@ -1367,7 +1368,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     pg.setGate?.(url => gate(url, pg));
     return pg;
   };
-  if (ghostApi(profile)) env.askBackground = reason => askBackground(profile, 'Dot chat', reason, signal);
+  if (ghostApi(profile)) env.askBackground = () => confirm({ action: 'Work in background tabs', target: 'Dot chat', question: 'Work in background tabs?', signal });
   const settle = hb => {
     jump.url = ''; jump.page = null; jump.wait = null; jump.queue = [];
     if (env.page?.gone) env.page = env.ghosts.filter(g => !g.gone).at(-1) || openGhost();
@@ -1584,7 +1585,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     const word = (m.label.match(RISKY) || [])[0], signingIn = /\b(sign[ -]?in|log[ -]?in|login)\b/i.test(m.label);
     if (/^https?:/i.test(href) && !(await destination(href, 'navigate'))) return DECLINED;
     if ((word && !m.searchSubmit) || m.submit || signingIn) {
-      if (!(await askUser({ action: 'click', target: m.label, reason: signingIn ? 'this signs you in' : word ? `"${word}" may make a purchase, send, publish or delete something` : 'this submits a form', question: `Click “${safeLabel(m.label, env.personal)}” on ${hostOf(page.url())}?` }))) return DECLINED;
+      if (!(await askUser({ action: 'click', scope: JSON.stringify([page.tabId, page.document?.()?.id, page.url(), m.label, href]), target: m.label, reason: signingIn ? 'this signs you in' : word ? `"${word}" may make a purchase, send, publish or delete something` : 'this submits a form', question: `Click “${safeLabel(m.label, env.personal)}” on ${hostOf(page.url())}?` }))) return DECLINED;
     }
     env.opening ||= new Map();
     if (href) { env.opening.set(page, href); env.linkAllowed ||= new Map(); env.linkAllowed.set(page, href); }
@@ -1607,7 +1608,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     const form = (f.form || page.url() + ':' + f.field) + '@' + route; // consent is per route: an in-page (SPA) move to a new page asks again, even in the same document
     if (!f.search && !forms.has(form)) {
       const kinds = f.personalKinds || [], includes = kinds.length ? ` Includes your ${kinds.length > 1 ? kinds.slice(0, -1).join(', ') + ' and ' : ''}${kinds.at(-1)}.` : '';
-      if (!(await askUser({ action: 'form', target: f.formLabel || f.field, reason: `fill a form on ${hostOf(page.url())}`, question: `Fill “${safeLabel(f.formLabel || 'the form', env.personal)}” on ${hostOf(page.url())}?${includes}` }))) return DECLINED;
+      if (!(await askUser({ action: 'form', scope: JSON.stringify([page.tabId, page.url(), form]), target: f.formLabel || f.field, reason: `fill a form on ${hostOf(page.url())}`, question: `Fill “${safeLabel(f.formLabel || 'the form', env.personal)}” on ${hostOf(page.url())}?${includes}` }))) return DECLINED;
       forms.add(form);
     }
     // A form Yes covers its fields, including personal fields. Personal text in a search still needs its own Yes.
@@ -1659,7 +1660,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     step();
     const stop = new AbortController(); // the task's Stop (guard rejects then) also closes the card and cancels the install
     guard(() => new Promise(() => {})).catch(() => stop.abort());
-    const r = await guard(() => require('./extensions').agentInstall(tk?.profile, s('extension'), askUser, stop.signal));
+    const r = await guard(() => require('./extensions').agentInstall(tk?.profile, s('extension'), askUser, stop.signal, env.chatConsent?.()?.prompt));
     return r === null ? DECLINED : r;
   }
   throw new Error(`unknown tool ${name}`);

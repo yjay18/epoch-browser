@@ -123,29 +123,40 @@ function watch(P, id, wc, send, m) {
   wc.on('destroyed', s.dispose); return s.dispose;
 }
 // The callback is minted by chat-store for one Send, never by /do, MCP, a page or a plugin.
-function ownerTurn(P, { m, t, text, signal, prompt, read, state }) {
+function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () => true, state }) {
   let confirmed = !P.incognito || of(P).privateConfirmed;
   return async (op, input = {}) => {
     if (!t || signal?.aborted || state.ownerMessage !== text) bad('Site styles need an owner chat turn');
     const host = F.host(t.url), store = of(P);
+    if (!['reader', 'translate', 'context', 'apply'].includes(op)) bad('Unknown site style action');
+    if (op === 'context' && !canRead()) bad('Page reading is off');
+    const css = op === 'apply' ? F.css(input.css, input.hide || []) : null;
+    await guard(P, m, t, signal);
     if (op === 'reader' || op === 'translate') {
-      if ((state.viewTainted ?? state.tabTainted) || !F.viewRequested(text, op)) bad('Ask for this view change in a fresh owner turn');
+      const fast = !(state.viewTainted ?? state.tabTainted) && F.viewRequested(text, op);
+      if (consent) await consent.require(op === 'reader' ? 'Use reader on' : 'Translate', host, { fast });
+      else if (!fast) bad('Ask for this view change in a fresh owner turn');
       await guard(P, m, t, signal);
       return require('./reading')[op](P, { tabId: t.id, url: t.url, ...input, start: true }, m);
     }
-    if (!F.requested(text, !!store.get(host))) bad('Ask to restyle this site first');
-    await guard(P, m, t, signal);
-    if (!confirmed) {
-      confirmed = await prompt?.({ kind: 'action', origin: host, text: 'Restyle this site in this incognito session?', choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }, { signal }) === 'yes';
-      if (!confirmed) bad('Incognito restyling was not confirmed');
-      store.privateConfirmed = true;
-      await guard(P, m, t, signal);
+    if (consent) {
+      await consent.require('Restyle', host, { fast: confirmed && F.requested(text, !!store.get(host), host) });
+      if (!confirmed) { confirmed = true; store.privateConfirmed = true; }
+    } else {
+      if (!F.requested(text, !!store.get(host), host)) bad('Ask to restyle this site first');
+      if (!confirmed) {
+        confirmed = await prompt?.({ kind: 'action', origin: host, text: 'Restyle this site in this incognito session?', choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }, { signal }) === 'yes';
+        if (!confirmed) bad('Incognito restyling was not confirmed');
+        store.privateConfirmed = true;
+      }
     }
-    if (op === 'context') return { ...(await read()).page, host, css: store.get(host)?.css || '' };
-    if (op !== 'apply') bad('Unknown site style action');
-    const css = F.css(input.css, input.hide || []);
     await guard(P, m, t, signal);
-    return store.draft(host, css);
+    if (op === 'context') return { ...(await read()).page, host, css: store.get(host)?.css || '' };
+    const result = await store.draft(host, css);
+    const watched = [...watchers].find(s => s.P === P && s.id === t.id && s.wc === m.wcOf(t.id));
+    await guard(P, m, t, signal);
+    if (!watched?.key) bad('Could not apply the site style');
+    return result;
   };
 }
 function register(ctx) {
