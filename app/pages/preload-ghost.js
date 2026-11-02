@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 if (location.protocol === 'file:' && /\/pages\/ghost\.html$/.test(location.pathname)) {
   // ghost list changes, per-ghost live thumbnails, and (pass 4.5) which tasks are paused
-  const EVENTS = ['routines:update', 'ghosts:update', 'ghosts:thumb', 'takeover:update'];
+  const EVENTS = ['routines:update', 'ghosts:update', 'ghosts:thumb', 'takeover:update', 'schedules:replay'];
   const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
   contextBridge.exposeInMainWorld('dotGhost', {
     schedules: () => call('schedules:open', { view: 'settings' }),

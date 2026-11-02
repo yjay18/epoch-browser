@@ -4,7 +4,7 @@ const http = require('node:http');
 module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) => {
   const module = require('../chat-store'), routines = require('../routines').of(P0), settings = require('../settings-store').of(P0);
   const wr = mainExports.windowOf(P0), tabs = wr.tabs, active = tabs.activeId(), wasDock = wr.dockOpen, wasGhosts = wr.ghostsOpen;
-  const oldAI = settings.get('ai'), oldSchedules = settings.get('schedules'), ids = [], saved = [];
+  const oldAI = settings.get('ai'), oldSchedules = settings.get('schedules'), oldSidebar = settings.get('sidebar'), ids = [], saved = [];
   let tool, step = 0, web, settingsId, wc, attached = false;
   const input = { name: 'W6 weekday fixture', goal: 'Check the example fixture', trigger: { kind: 'weekday', time: '09:00', zone: 'Europe/Lisbon' } };
   const server = http.createServer((req, res) => {
@@ -52,6 +52,10 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     await until(() => routines.state.routines.length === before + 1);
     const routine = routines.state.routines.find(r => r.name === input.name); saved.push(routine.id);
     check('W6 Schedules trusted Save creates the reviewed routine', routine.triggers[0].kind === 'weekday' && routine.triggers[0].zone === 'Europe/Lisbon' && routine.budgets.spend === .5);
+    await until(() => D("document.querySelector('.msg.ai:last-child .schedule-card button')?.textContent === 'Saved · Open Schedules'"));
+    await click(latest + ' button');
+    check('W6 Schedules saved card opens the sidebar panel', !!await until(() => wr.panelId === '$schedules' && wr.schedulesView && !wr.schedulesView.webContents.isLoading()));
+    require('../sidebar').close(wr);
     settingsId = tabs.openSettings(); await loaded(settingsId); const sw = tabs.wcOf(settingsId);
     await sw.executeJavaScript("openSettingsSection('routines');true");
     check('W6 Schedules saved routine is visible in Settings Schedules', !!await until(() => sw.executeJavaScript("$('h-routines').textContent.includes('Schedules') && $('routineList').textContent.includes('W6 weekday fixture')")));
@@ -85,8 +89,9 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     await D("$('input').value='';$('scheduleThis').click();true");
     check('W6 Schedules composer menu prefills the owner input', await D("$('input').value === 'Schedule: ' && document.activeElement === $('input')"));
     await S("run('/schedules')");
-    check('W6 Schedules command opens the schedules place', (await require('../command-sources').index(P0)).some(c => c.c === '/schedules' && c.ownerOnly) && tabs.activeId() === settingsId && !!await until(() => sw.executeJavaScript("!$('s-routines').hidden && $('h-routines').textContent.includes('Schedules')")));
+    check('W6 Schedules command opens the schedules place', (await require('../command-sources').index(P0)).some(c => c.c === '/schedules' && c.ownerOnly) && wr.panelId === '$schedules' && !!await until(() => wr.schedulesView?.webContents.executeJavaScript("!!window.DotSchedules")));
   } finally {
+    require('../sidebar').close(wr); settings.set('sidebar', oldSidebar);
     if (attached && wc && !wc.isDestroyed() && wc.debugger.isAttached()) wc.debugger.detach();
     for (const id of saved) if (routines.get(id)) routines.remove(id);
     for (const id of ids) await module.of(P0).remove(id);

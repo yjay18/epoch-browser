@@ -45,7 +45,7 @@ function refresh(P) {
   const W = require('./profiles').windowOf(P); if (!W) return;
   apply(W.shellView.webContents, P, 'shell');
   if (W.tabRail) apply(W.tabRail.webContents, P, 'shell');
-  for (const v of [W.sidebarView, W.panelBar, W.panelDivider, W.readAloudView]) if (v) apply(v.webContents, P, 'shell');
+  for (const v of [W.sidebarView, W.panelBar, W.panelDivider, W.readAloudView, W.schedulesView]) if (v) apply(v.webContents, P, 'shell');
   for (const surface of ['settings', 'chat', 'ghosts', 'import', 'dashboard', 'lab', 'focus', 'captions', 'notes', 'art', 'image-edit', 'downloads']) for (const wc of W.tabs.internalContents(surface)) apply(wc, P, surface);
   ctx?.forProfile(P).applyLookLayout?.();
   require('./dashboards').syncBackground(P);

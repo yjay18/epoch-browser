@@ -30,6 +30,7 @@ if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathna
     selectionAction: (id, action) => call('chat:selection-action', { id, action }),
     context: text => call('chat:context', { text: s(text) }),   // which tabs @page / @tab n would attach (titles only)
     openLink: url => call('chat:open-link', { url: s(url) }),   // a link in a reply opens in a new web tab
+    schedules: () => call('schedules:open', { view: 'list' }),
     schedule: (chatId, messageId, token, accept) => call('chat:schedule', { chatId, messageId, token, accept }),
     dashboardOffer: (id, yes) => call('dashboards:offer', { id, yes }),
     // the reply's own task (takeover, own profile only): its live step, Hand back when the owner paused it by using the tab

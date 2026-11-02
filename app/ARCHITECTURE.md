@@ -8993,3 +8993,55 @@ hidden existing fixture windows and debugger input for trusted owner clicks. Its
 deltas during integration. Node checks run in this lane. Electron e2e, native keyboard/click behavior,
 notification presentation and captured visual review remain for the integrator; Electron cannot run in this sandbox.
 No dependencies or commits are added.
+
+## 91. Built-in Schedules sidebar panel
+
+`schedules-panel.js` routes the owner-only `/schedules`, chat's **Saved · Open Schedules** link and the
+existing Settings/ghost schedule links into the built-in `$schedules` panel. Opening it enables the sidebar
+if needed. `sidebar.js` gives it the same overlay geometry, resize/pin/close lifecycle, native §76 slide and
+theme background as Performance. The pin is appended by `shell/schedules.js`; its 7×7 schedule mask comes
+from `data/schedules-symbols.json` through `panel-presets.js`, with no logo request or SVG paths.
+
+`pages/schedules-panel.html`, `.css` and `.js` contain the list, detail/new editor and Runs segment. Lists show
+the shared plain-language triggers, relative next time/global pause, latest status/cost and enabled switch.
+The editor keeps custom steps, checks, parameters and additional triggers when editing the basic fields;
+start page maps to the existing first `Open <URL>` step and informational site. Recent runs use the same
+300-record routines history, including results of deleted schedules in the all-runs view. Replay links are
+checked against that profile's run and open §50's existing ghost player; expired recording reports unavailable.
+The new-schedule chat hint opens the existing composer with `Schedule: ` prefixed and sends nothing.
+
+`pages/routines-editor.js` is shared with Settings: trigger controls, cap parsing and the exact successful
+test/save flow have one implementation. Save remains disabled until the unchanged draft passes its watched
+ghost test. Main reuses `routine-format.js`, the session digest and optimistic routine revision. This panel
+does not add a second persistence format, test bypass, permission grant or scheduler. Switches use the same
+pause path as chat, preserving clocks and aborting pending runs. Run now and Delete have Cancel-first inline
+confirmations; Delete checks the displayed revision. Run now checks it too, then uses `{scheduled:true}` so
+the ordinary notification Yes, Pause all, budgets and unattended sign-in rules still apply. Test modes refuse
+Run now before any execution or notification. Changes refresh open Settings and panel views.
+
+The panel is sandboxed and navigation/popup blocked. Main recognizes only `W.schedulesView`'s own main
+frame as the new `schedules` sender; it is not a shell sender and cannot call navigation or ordinary run IPC.
+The existing routines list/test/save/delete channels admit Settings and this panel; runs also admits ghosts.
+New `schedules:pause`, `:run-now`, `:replay` and `:chat` channels admit only the panel, validate their fixed
+payloads and check saved ids/revisions or run/replay membership. `schedules:open` accepts only fixed views
+from shell, chat, Settings or ghosts. Existing incognito guards refuse every routines/schedules channel,
+and the sidebar refuses private creation before touching any store. No new HTTP or external-app path exists.
+
+Tab/Enter, segment and list arrows, Escape back/close, confirmation focus trapping and Cancel focus return
+are handled in the renderer. Focus rings use `:focus-visible`. View/confirmation motion uses the shared
+§76 tokens; reduced motion is still. Logic and replay readiness use promises/timers, never animation frames.
+
+`test/w6-sched-panel.js` is appended to `npm run check`, with temporary directories, a fake agent and no
+network, real profile, Keychain, notification or external app. It covers preservation of advanced routine
+fields, exact-test saves across the shared store, stale revisions, pause clocks, cap/URL validation, private
+refusal, renderer confirmation/cancellation, safe text rendering and edits made while a test is pending. `test/e2eW6SchedPanel.js` is registered after the chat suite
+in both the full run and `DOT_E2E_ONLY=sched`; it covers panel opening/pin, trigger edit/test/save, switch off,
+Run now and Delete confirmation/cancellation, test-mode execution refusal, creation visible in Settings,
+Runs, sender isolation and the chat prefill. The chat suite now expects `/schedules` to open the panel.
+
+`passW6SchedPanel` delegates to `test/shotW6SchedPanel.js` for exactly four more PNGs:
+`w6-sched-panel-list-dark`, `w6-sched-panel-detail-dark`, `w6-sched-panel-runs-dark` and
+`w6-sched-panel-list-light`. This follow-up raises the branch's existing **279** to **283 PNGs**, including
+the header and e2e count. Fixtures are synthetic and never execute. Node checks run here; Electron e2e,
+notification presentation, keyboard delivery and captured visual review remain integrator checks because
+Electron cannot run in this sandbox. No dependencies or commits are added.

@@ -1010,7 +1010,7 @@ const commandHandlers = {
   '/bookmarks': showBookmarks,
   '/import': opener(() => dot.import.open()),
   '/settings': openSettings,
-  '/schedules': () => openSettings('routines'),
+  '/schedules': () => dot.schedules.open(),
   // pass D1 (25.2)
   '/pip': pipToggle,
   '/split': splitCmd,
@@ -2439,3 +2439,6 @@ document.addEventListener('pointerdown', () => dot.navigation.hideHover());
 
 // Downloads owns its bar button and popover outside the shared shell.
 { const script = document.createElement('script'); script.src = 'downloads-panel.js'; document.body.append(script); }
+
+// Built-in Schedules pin and toolbar label.
+{ const script = document.createElement('script'); script.src = 'schedules.js'; document.body.append(script); }

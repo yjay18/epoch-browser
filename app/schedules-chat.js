@@ -77,7 +77,7 @@ function create(P, overrides = {}) {
           d.changed(item.chatId, message);
         }).catch(() => { card.status = 'failed'; card.error = 'Could not start this run'; d.changed(item.chatId, message); });
       } else {
-        if (card.action === 'resume_schedule' && routine.failures >= 3) S.bad('test and save this schedule in Settings before resuming');
+        if (card.action === 'resume_schedule' && routine.failures >= 3) S.bad('test and save this schedule before resuming');
         d.pause(routine.id, card.action === 'pause_schedule');
         card.status = card.action === 'pause_schedule' ? 'paused' : 'resumed';
       }
@@ -97,12 +97,9 @@ function register(c) {
   c.handle('schedules:open', (p, { W, from, profile }) => {
     if (profile?.incognito) S.bad('Schedules are unavailable in private windows');
     object(p, ['view']);
-    if (!['runs', 'settings'].includes(p.view) || p.view === 'runs' && from !== 'settings' || p.view === 'settings' && from !== 'ghosts') S.bad('invalid schedules view');
-    if (p.view === 'runs') return W.ghostsOpen ? { ok: true } : c.toggleGhosts(W);
-    const id = W.tabs.openSettings(), wc = W.tabs.wcOf(id);
-    const go = () => { if (!wc.isDestroyed()) wc.send('settings:section', { section: 'routines' }); };
-    if (wc.isLoading()) wc.once('did-finish-load', go); else go();
-    return { ok: true, id };
-  }, ['settings', 'ghosts']);
+    if (!['runs', 'settings', 'list'].includes(p.view)) S.bad('invalid schedules view');
+    return require('./schedules-panel').open(c, W, p.view === 'runs' ? 'runs' : 'list');
+  }, ['settings', 'ghosts', 'shell', 'chat']);
+
 }
 module.exports = { TOOLS, INSTRUCTIONS, NOTE, TAINT, SYMBOLS, draft, phrase, capsText, create, register };

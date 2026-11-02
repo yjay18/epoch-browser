@@ -58,7 +58,7 @@ async function main() {
   a.ok(require('../incognito').OFF_CHANNELS.includes('schedules:'));
   const handlers = {}, interval = global.setInterval; let timers = 0;
   try { global.setInterval = () => { timers++; a.fail('test modes must not start a scheduler'); }; R.register({ isTest: true, handle: (name, fn, from) => { handlers[name] = { fn, from }; } }); } finally { global.setInterval = interval; }
-  a.equal(timers, 0); a.deepEqual(handlers['schedules:open'].from, ['settings', 'ghosts']);
+  a.equal(timers, 0); a.deepEqual(handlers['schedules:open'].from, ['settings', 'ghosts', 'shell', 'chat']);
   await renderer();
   await chatDispatch();
   console.log('w6 schedules self-check ok');

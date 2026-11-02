@@ -13,7 +13,8 @@
         heading.append(icon, node('strong', card.name)); box.append(heading, node('p', card.goal), node('p', card.trigger, 'schedule-trigger mono'), node('p', card.caps, 'schedule-caps mono'), node('p', card.note, 'schedule-note'));
         if (card.tainted) box.append(node('p', 'Suggested from page content · check before saving', 'schedule-taint'));
         if (card.status !== 'pending') box.append(node('p', card.error || results[card.status] || 'Card expired · ask again', 'schedule-result mono'));
-        else {
+        if (card.status === 'saved') { const link = node('button', 'Saved · Open Schedules', 'btn small quiet'); link.type = 'button'; link.onclick = () => window.dotChat.schedules(); box.append(link); }
+        if (card.status === 'pending') {
           const actions = node('div', null, 'schedule-actions'), error = node('p', null, 'schedule-error'); error.setAttribute('role', 'status');
           for (const [label, accept] of [[labels[card.action], true], ['Cancel', false]]) {
             const b = node('button', label, 'btn small' + (accept ? ' accent' : ' quiet')); b.type = 'button'; b.disabled = !!message.streaming;
@@ -42,6 +43,7 @@
       });
     }
   };
+  window.dotChat.on?.('chat:update', d => { if (d?.kind === 'schedule-input') document.getElementById('scheduleThis').click(); });
   document.getElementById('scheduleThis').onclick = () => {
     document.getElementById('attachmentMenu').hidden = true; document.getElementById('addAttachment').setAttribute('aria-expanded', 'false');
     const input = document.getElementById('input'); input.value = 'Schedule: ' + input.value.replace(/^Schedule:\s*/i, '');
