@@ -63,6 +63,7 @@ function open(W, id) {
     const view = new (require('electron').WebContentsView)({ webPreferences: { ...W.phasePrefs, ...require('./tabs').tabPrefs(), session: sessionFor(W.profile, id), sandbox: true, contextIsolation: true, nodeIntegration: false } });
     view.setBackgroundColor('#ffffff');
     const wc = view.webContents;
+    wc.setZoomMode('isolated'); // panels share the profile session (§85); Chromium zoom is per host there, so keep the panel's own
     profiles.tag(wc, W.profile);
     require('./safe-browsing').watch(W.profile, wc);
     const off = require('./blocker').watch(W.profile, null, wc);

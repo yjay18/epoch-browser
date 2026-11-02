@@ -20,7 +20,7 @@ class Contents extends EventEmitter {
     all.push(this);
   }
   getURL() { return this.url; } getTitle() { return this.title; } isDestroyed() { return this.dead; } isLoading() { return false; }
-  getZoomFactor() { return this.zoom || 1; } setZoomFactor(f) { this.zoom = f; } setWindowOpenHandler(fn) { this.popup = fn; } setAudioMuted() {} isAudioMuted() { return false; }
+  getZoomFactor() { return this.zoom || 1; } setZoomFactor(f) { this.zoom = f; } setZoomMode(m) { this.zoomMode = m; } setWindowOpenHandler(fn) { this.popup = fn; } setAudioMuted() {} isAudioMuted() { return false; }
   getOSProcessId() { return this.pid; } getBackgroundThrottling() { return this.background; } setBackgroundThrottling(v) { this.background = v; }
   isOffscreen() { return true; } getFrameRate() { return this.fps; } setFrameRate(v) { this.fps = v; }
   focus() {} send() {} stop() {} reload() { this.reloaded = true; }
@@ -154,6 +154,7 @@ function windowRecord(P) {
     assert.equal(sidebar.state(WA).pinned, true);
     assert.equal(sidebar.action(WA, 'pin'), true); assert.equal(sidebar.close(WA, true), true);
     sidebar.open(WA, 'inbox'); assert.equal(sidebar.state(WA).pinned, false);
+    assert.equal(panel.webContents.zoomMode, 'isolated', 'a panel zoom never follows a same-site tab in the shared session');
     assert.equal(sidebar.action(WA, 'out'), true); assert.equal(panel.webContents.getZoomFactor(), .9);
     assert.equal(sa.get('sidebar').panels[0].zoom, .9);
     assert.equal(settings.create({ userData: A.dir }).get('sidebar').panels[0].zoom, .9);

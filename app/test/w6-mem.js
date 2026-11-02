@@ -6,7 +6,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w6-mem-')), contents = n
 class Contents extends EventEmitter {
   constructor(prefs = {}) { super(); this.id = ++serial; this.session = prefs.session; this.url = ''; this.title = 'Local page'; this.mainFrame = { framesInSubtree: [] }; contents.add(this); this.navigationHistory = { getAllEntries: () => [{ url: this.url }], getActiveIndex: () => 0, canGoBack: () => false, canGoForward: () => false }; }
   isDestroyed() { return !contents.has(this); } getURL() { return this.url; } getTitle() { return this.title; } getOSProcessId() { return this.id + 100; }
-  isLoading() { return false; } isAudioMuted() { return true; } setAudioMuted() {} getZoomFactor() { return this.zoom || 1; } setZoomFactor(n) { this.zoom = n; }
+  isLoading() { return false; } isAudioMuted() { return true; } setAudioMuted() {} getZoomFactor() { return this.zoom || 1; } setZoomFactor(n) { this.zoom = n; } setZoomMode() {}
   setWindowOpenHandler() {} send() {} focus() {} stop() {}
   loadURL(url) { this.url = url; return Promise.resolve(); } loadFile(file) { this.url = require('node:url').pathToFileURL(file).href; return Promise.resolve(); }
   async executeJavaScriptInIsolatedWorld(world) { if (world === 1009) return { text: 'One short sentence.', title: 'Local reading' }; return false; }
