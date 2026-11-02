@@ -77,7 +77,7 @@ function parsePlist(xml) {
 async function preview(args) {
   const counts = {}, errors = {}, samples = {};
   for (const cat of ['bookmarks', 'history']) {
-    try { const r = await read({ ...args, want: { [cat]: true } }); counts[cat] = r[cat].length; samples[cat] = r[cat].slice(0, 5); }
+    try { const r = await read({ ...args, want: { [cat]: true } }); counts[cat] = r[cat].length; samples[cat] = (cat === 'history' ? require('../pages/import-samples').distinct(r[cat]) : r[cat]).slice(0, 5); }
     catch (e) { counts[cat] = 0; errors[cat] = e.code === 'full-disk-access' ? FDA : 'This category could not be read'; }
   }
   return { counts, errors, samples };

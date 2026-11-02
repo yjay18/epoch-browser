@@ -65,8 +65,14 @@ select.field { height: 26px; padding: 0 8px; border-radius: 7px; border: 1px sol
 .cat .count { font: 12px var(--mono); color: var(--soft); }
 .cat > p, .cat > label + label { margin-left: 24px; } /* under the category's text, past its checkbox */
 .cat > p + label { margin-top: 4px; }
-.samples { list-style: none; padding: 4px 0 0 24px; display: grid; gap: 1px; }
-.samples li { font: 11.5px/1.6 var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.samples { list-style: none; padding: 8px 0 0 24px; display: grid; gap: 10px; }
+.samples li { min-width: 0; color: var(--muted); font: 12px/1.5 var(--sans); }
+.sample-body { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+.sample-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.sample-title { color: var(--fg); font: 13px/1.4 var(--sans); overflow-wrap: anywhere; }
+.sample-detail { color: var(--muted); font: 11.5px/1.5 var(--sans); overflow-wrap: anywhere; }
+.sample-badge { flex: none; padding: 1px 7px; border: 1px solid var(--line-strong); border-radius: 5px; color: var(--muted); font: 10.5px/1.6 var(--mono); }
+.sample-badge[data-on=true] { border-color: color-mix(in srgb, var(--accent) 35%, transparent); color: var(--accent); }
 
 /* checkboxes are LEDs, as in settings */
 input[type=checkbox] { appearance: none; margin: 0; flex: none; width: 14px; height: 14px; display: grid; place-items: center;

@@ -208,11 +208,16 @@ async function readKeywords(tmp) {
   return { rows: out, skipped };
 }
 function readExtensions(tmp, manifests) {
-  const settings = {};
+  const settings = Object.create(null);
   let readable = 0, damaged = 0;
   for (const name of ['Preferences', 'Secure Preferences']) {
     const f = path.join(tmp, name); if (!fs.existsSync(f)) continue;
-    try { const rows = JSON.parse(fs.readFileSync(f, 'utf8')).extensions?.settings || {}; for (const [id, row] of Object.entries(rows)) settings[id] = { ...settings[id], ...row }; readable++; }
+    try {
+      const rows = JSON.parse(fs.readFileSync(f, 'utf8')).extensions?.settings || {};
+      // Secure Preferences wins per field; an empty disable_reasons list must replace an older bitmask.
+      for (const [id, row] of Object.entries(rows)) if (row && typeof row === 'object' && !Array.isArray(row)) settings[id] = { ...settings[id], ...row };
+      readable++;
+    }
     catch { damaged++; }
   }
   if (damaged && !readable) throw new Error('Extension preferences could not be read');
@@ -220,7 +225,8 @@ function readExtensions(tmp, manifests) {
   for (const [id, r] of Object.entries(settings)) {
     if (!/^[a-p]{32}$/.test(id) || r.from_webstore !== true) continue;
     const mf = manifests[id]; if (!mf) continue;
-    out.push({ id, name: String(mf.name || r.manifest?.name || id).slice(0, 200), enabled: r.state === 1 });
+    const noReasons = r.disable_reasons === undefined || r.disable_reasons === 0 || Array.isArray(r.disable_reasons) && r.disable_reasons.length === 0;
+    out.push({ id, name: String(mf.name || r.manifest?.name || id).slice(0, 200), enabled: noReasons && (r.state === undefined || r.state === 1) });
   }
   return out;
 }
@@ -268,7 +274,8 @@ async function preview(a = {}) {
   for (const cat of CATEGORIES) {
     try {
       const r = await read({ ...a, preview: true, want: { [cat]: true, sessionCookies: true } }); counts[cat] = r[cat].length;
-      samples[cat] = ['searchEngines', 'extensions'].includes(cat) ? r[cat] : cat === 'cards' || cat === 'cookies' || cat === 'addresses' ? [] : r[cat].slice(0, 5).map(({ password, ...row }) => row);
+      const rows = cat === 'history' ? require('../pages/import-samples').distinct(r[cat]) : r[cat];
+      samples[cat] = ['searchEngines', 'extensions'].includes(cat) ? rows : cat === 'cards' || cat === 'cookies' || cat === 'addresses' ? [] : rows.slice(0, 5).map(({ password, ...row }) => row);
     } catch { counts[cat] = 0; errors[cat] = 'This category could not be read'; }
   }
   return { counts, samples, errors };

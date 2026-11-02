@@ -136,12 +136,12 @@ function motionDuration(token) {
   return parseFloat(value) * (value.endsWith('ms') ? 1 : 1000) || 0;
 }
 function syncOverlay() {
-  const blocking = window.dotVoicePill?.open() || window.dotWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
+  const blocking = window.dotConsent?.open() || window.dotVoicePill?.open() || window.dotWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
     || $('#imagePopover')?.hidden === false || $('#phonePopover')?.hidden === false || $('#aiPopover')?.hidden === false || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay;
   const pageOpen = !!window.dotWave2?.pageOpen() || !!window.dotWave3Import?.pageOpen();
   const pageOnly = !blocking && pageOpen, want = !!blocking || pageOpen;
   document.body.classList.toggle('overlay', want);
-  document.body.classList.toggle('dimmed', !panel.hidden || !startPanel.hidden || !tabSearch.hidden || window.dotWave2?.sheetOpen() || $('#panelEditor')?.hidden === false);
+  document.body.classList.toggle('dimmed', window.dotConsent?.open() || !panel.hidden || !startPanel.hidden || !tabSearch.hidden || window.dotWave2?.sheetOpen() || $('#panelEditor')?.hidden === false);
   document.body.classList.toggle('pane-drop', !!drag?.overlay);   // the panes stay undimmed under a pane drop's outline
   if (want) {
     clearTimeout(overlayClose); overlayClose = 0;
@@ -1633,7 +1633,7 @@ const KIND_TAG = { cap: 'Spend cap', login: 'Save login', mcp: 'Outside agent', 
 function renderPrompt() {
   const p = prompts[0] || null;
   if (!p) {
-    shownPrompt = null; promptEl.hidden = true; term.classList.remove('prompting'); clearAfterExit(promptChoices, promptEl);
+    shownPrompt = null; promptEl.hidden = true; term.classList.remove('prompting'); clearAfterExit(promptChoices, promptEl); window.dotConsent?.sync(null);
     return;
   }
   if (p !== shownPrompt) {
@@ -1667,6 +1667,7 @@ function renderPrompt() {
     if (p.kind === 'action') promptChoices.querySelector('button')?.focus();
   }
   promptMore.textContent = prompts.length > 1 ? '+' + (prompts.length - 1) : '';
+  window.dotConsent?.sync(p);
 }
 function dropPrompt(id) {
   const i = prompts.findIndex(p => p.id === id);
@@ -1688,7 +1689,7 @@ dot.on('prompt:ask', p => {
   const choices = p.choices.filter(c => typeof c?.id === 'string' && typeof c?.label === 'string');
   if (!choices.length) return;
   prompts.push({ id: p.id, kind: String(p.kind || ''), origin: String(p.origin || ''), text: String(p.text || ''), choices,
-    safe: choices.some(c => c.id === p.safe) ? p.safe : choices[choices.length - 1].id });
+    safe: choices.some(c => c.id === p.safe) ? p.safe : choices[choices.length - 1].id, icon: p.icon, symbols: p.symbols });
   renderPrompt();
 });
 dot.on('prompt:settled', d => {if(prompts.find(p=>p.id===d?.id)?.kind==='lab'&&d.choice==='yes'){document.getElementById('agentLab').checked=true;panel.classList.add('lab-on');}dropPrompt(d?.id);});
@@ -2464,9 +2465,10 @@ document.addEventListener('pointerdown', () => dot.navigation.hideHover());
 
 // Shared shortcut logic loads before the trusted Wave 2 surfaces; no tab gets these scripts.
 (async () => {
-  for (const src of ['../shortcuts.js', '../site-keywords.js', 'wave2.js', '../pages/import.js', 'import-view.js', '../pages/audio-capture.js', 'voice-pill.js']) await new Promise((resolve, reject) => {
+  for (const src of ['../shortcuts.js', '../site-keywords.js', 'wave2.js', '../pages/import.js', 'import-view.js', '../pages/audio-capture.js', 'voice-pill.js', '../pages/import-samples.js', 'consent-sheet.js']) await new Promise((resolve, reject) => {
     const script = document.createElement('script'); script.src = src; script.onload = resolve; script.onerror = reject; document.head.append(script);
   });
+  window.dotWave3Import?.sync();
 })().catch(() => echo('Could not load browser controls'));
 
 // Wave 5 listening UI lives in its own module.

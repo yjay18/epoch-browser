@@ -1,0 +1,56 @@
+// Hidden shell checks. Prompts use the real guarded reply channel; imports read only synthetic profiles.
+'use strict';
+module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke }) => {
+  const fx = require('../importers/fixture').fixture({ extensionStates: true, repeatedHistory: true }), importer = require('../importers');
+  const shell = mainExports.windowOf(P0).shellView.webContents, before = tabs.activeId();
+  const key = name => { for (const type of name === 'Return' ? ['keyDown', 'char', 'keyUp'] : ['keyDown', 'keyUp']) shell.sendInputEvent({ type, keyCode: name }); };
+  const req = { kind: 'extension', origin: 'Fixture extension', text: 'add to Dot? It can read and change everything on every site, including your sign-in cookies', choices: [{ id: 'add', label: 'Add' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' };
+  let pending, stop, ip, finished = false;
+  const ask = async request => {
+    stop = new AbortController(); finished = false; pending = mainExports.promptIn(P0, request, { timeoutMs: 0, signal: stop.signal }); pending.then(() => { finished = true; });
+    await until(() => S(`window.dotConsent?.open() && !document.querySelector('#prompt').hidden`));
+    await until(() => S(`performance.now()-promptAt>=PROMPT_ARM_MS`));
+  };
+  const Q = code => S(`(()=>{const q=s=>dotWave3Import.query(s);${code}})()`);
+  try {
+    await until(() => S('!!window.dotConsent'));
+    await ask(req);
+    check('W6 UI extension consent wraps the full question and lists site and cookie access', await S(`(()=>{const p=document.querySelector('#prompt'),t=document.querySelector('#promptText');return p.classList.contains('consent-sheet') && p.getAttribute('aria-describedby')==='promptText' && /Add to Dot\\? It can read and change everything on every site, including your sign-in cookies/.test(t.textContent) && [...p.querySelectorAll('.consent-permissions li')].map(n=>n.textContent).join('|')==='Read and change everything on every site|Read your sign-in cookies' && p.scrollWidth<=p.clientWidth && getComputedStyle(p.querySelector('.consent-permissions')).whiteSpace==='normal' && !!p.querySelector('.consent-icon svg circle')})()`));
+    await S(`document.querySelector('#consentTrigger').focus();true`); key('Return');
+    check('W6 UI Enter on the trigger focuses Cancel and never adds', !!await until(() => S(`document.activeElement.dataset.choice==='cancel'`)) && !finished);
+    key('Escape'); check('W6 UI Escape cancels extension consent', await pending === 'cancel'); pending = null;
+    const icon = 'data:image/png;base64,' + require('node:fs').readFileSync(require('node:path').join(__dirname, 'fixtures/ext-basic/icon.png')).toString('base64');
+    await ask({ ...req, icon });
+    check('W6 UI extension consent paints a supplied package icon', !!await until(() => S(`!!document.querySelector('.consent-icon img')?.complete`)));
+    await S(`document.querySelector('#promptChoices [data-choice=cancel]').focus();true`); key('Right');
+    check('W6 UI consent action arrows focus Add', !!await until(() => S(`document.activeElement.dataset.choice==='add'`)));
+    key('Tab'); check('W6 UI consent Tab reaches Cancel', !!await until(() => S(`document.activeElement.dataset.choice==='cancel'`)));
+    key('Return'); check('W6 UI Cancel button cancels', await pending === 'cancel'); pending = null;
+    await ask(req);
+    await S(`document.querySelector('#promptChoices [data-choice=add]').focus();true`); key('Return');
+    check('W6 UI Enter adds only from the focused Add button', await pending === 'add'); pending = null;
+    await ask({ ...req, kind: 'permission', text: 'A long consent question '.repeat(35), choices: [{ id: 'allow', label: 'Allow' }, { id: 'cancel', label: 'Cancel' }] });
+    check('W6 UI overflowing non-extension questions also wrap', await S(`getComputedStyle(document.querySelector('#promptText')).whiteSpace==='normal' && document.querySelector('#prompt').classList.contains('consent-sheet')`));
+    key('Escape'); await pending; pending = null;
+    stop = new AbortController(); pending = mainExports.promptIn(P0, { ...req, kind: 'permission', text: 'Allow?', origin: 'Site' }, { timeoutMs: 0, signal: stop.signal });
+    await until(() => S(`!document.querySelector('#prompt').hidden && !document.querySelector('#prompt').classList.contains('consent-sheet')`));
+    check('W6 UI short cards stay in the bar', await S(`document.querySelector('#term').contains(document.querySelector('#prompt'))`));
+    key('Escape'); await pending; pending = null;
+
+    importer._setOverrides({ appSupport: fx.appSupport, secretProvider: () => fx.secret });
+    ip = tabs.openImport(); await loaded(ip);
+    await until(() => Q(`return !!q('#browsers .row button')`));
+    await Q(`q('#browsers .row button').click();return true`);
+    await until(() => Q(`return !q('#preview').hidden && !!q('.sample-badge')`));
+    check('W6 UI import history samples are distinct while the count stays intact', await Q(`const rows=[...q('[data-category=history] .samples').querySelectorAll('.sample-title')].map(n=>n.textContent);return rows.join('|')==='News|Another page|Old page' && q('[data-category=history] .count').textContent==='9 history entries'`));
+    check('W6 UI import samples use two lines and hosts without full URLs', await Q(`const rows=[...q('#pCats').querySelectorAll('.sample-body')];return rows.length>0 && rows.every(n=>n.querySelector('.sample-title') && n.querySelector('.sample-detail') && !/https?:\\/\\//.test(n.textContent))`));
+    check('W6 UI extension badges show source On and Off and explain install state', await Q(`const box=q('[data-category=extensions]'), badges=[...box.querySelectorAll('.sample-badge')].map(n=>n.textContent);return badges.includes('On') && badges.includes('Off') && box.textContent.includes('On in Dot after you approve') && [...box.querySelectorAll('.samples input')].every(n=>getComputedStyle(n).appearance==='none')`));
+    await Q(`q('[data-category=cards] > label input').click();return true`);
+    check('W6 UI card samples show only masked last four and expiry', !!await until(() => Q(`return q('[data-category=cards] .sample-title')?.textContent==='•••• 4242' && q('[data-category=cards] .sample-detail').textContent==='12/2030' && !q('#pCats').textContent.includes(${JSON.stringify(fx.cardNumber)})`)));
+    check('W6 UI import backing frames cannot reach consent replies', (await invoke('prompt:reply', tabs.wcOf(ip), { id: 'p0', choice: 'add' })).error === 'forbidden');
+  } finally {
+    if (pending) { stop.abort(); await pending; }
+    if (ip && tabs.has(ip)) tabs.close(ip); if (tabs.has(before)) tabs.activate(before);
+    importer._setOverrides({}); fx.cleanup();
+  }
+};

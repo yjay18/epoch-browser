@@ -68,7 +68,7 @@ const digest = folder => {
     const workPreview = await call('import:preview', { browserId: 'brave', sourceProfile: 'Profile 1' });
     assert.equal(workPreview.counts.bookmarks, 1); assert.equal(workPreview.samples.bookmarks[0].url, 'https://work-profile.test/');
     const cardPreview = await call('import:preview', { browserId: 'brave', includeCardLast4: true });
-    assert.deepEqual(cardPreview.samples.cards, [{ last4: '4242' }]); assert.ok(!JSON.stringify(cardPreview).includes(fx.cardNumber));
+    assert.deepEqual(cardPreview.samples.cards, [{ last4: '4242', expMonth: 12, expYear: 2030 }]); assert.ok(!JSON.stringify(cardPreview).includes(fx.cardNumber));
     assert.equal(preview.counts.cookies, 6); assert.equal(preview.counts.cards, 1); assert.equal(preview.counts.addresses, 1);
     assert.deepEqual(preview.samples.searchEngines, [{ keyword: 'docs', template: 'https://docs.test/search?q=%s' }]);
     assert.deepEqual(preview.samples.extensions, [{ id: fx.extensionId, name: 'Fixture extension', enabled: true }]);
