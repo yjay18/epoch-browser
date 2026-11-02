@@ -47,7 +47,7 @@ function create(c){const file=path.join(c.userData,'dashboards.json');let state=
     edit(id,patch,revision,options){const old=get(id);if(!old)K.bad('dashboard not found');if(!K.plain(patch))K.bad('invalid dashboard change');const d=clone(old);
       for(const k of ['name','background'])if(Object.hasOwn(patch,k))d[k]=k==='background'&&patch[k]==='none'?null:patch[k];
       if(Object.hasOwn(patch,'style')&&!patch.widgetId)d.style=K.style(patch.style,patch.style===null?{}:d.style);
-      if(patch.widgetId){const w=d.widgets.find(w=>w.id===patch.widgetId);if(!w)K.bad('widget not found');if(patch.remove===true){d.widgets=d.widgets.filter(x=>x!==w);for(const x of d.widgets)if(x.follows===w.id)delete x.follows;}else {if(patch.spec){if(!K.plain(patch.spec))K.bad('invalid widget spec');Object.assign(w,{source:undefined,recipe:undefined,computed:undefined,watch:undefined,runtime:undefined},patch.spec,{id:w.id,grid:w.grid});}if(patch.title!==undefined)w.title=patch.title;if(Object.hasOwn(patch,'follows')){if(patch.follows===null||patch.follows==='')delete w.follows;else w.follows=K.str(patch.follows,80);}if(Object.hasOwn(patch,'style'))w.style=K.style(patch.style,patch.style===null?{}:w.style);if(patch.grid){w.grid=K.grid({...w.grid,...patch.grid});d.widgets=[w,...d.widgets.filter(x=>x!==w)];K.layout(d.widgets,w.id);}}}
+      if(patch.widgetId){const w=d.widgets.find(w=>w.id===patch.widgetId);if(!w)K.bad('widget not found');if(patch.remove===true){d.widgets=d.widgets.filter(x=>x!==w);for(const x of d.widgets)if(x.follows===w.id)delete x.follows;}else {if(patch.spec){if(!K.plain(patch.spec))K.bad('invalid widget spec');Object.assign(w,{source:undefined,recipe:undefined,computed:undefined,watch:undefined,runtime:undefined},patch.spec,{id:w.id,grid:w.grid});}if(patch.title!==undefined)w.title=patch.title;if(patch.display!==undefined)w.display=require('./carousel-map').display(w,patch.display);if(Object.hasOwn(patch,'follows')){if(patch.follows===null||patch.follows==='')delete w.follows;else w.follows=K.str(patch.follows,80);}if(Object.hasOwn(patch,'style'))w.style=K.style(patch.style,patch.style===null?{}:w.style);if(patch.grid){w.grid=K.grid({...w.grid,...patch.grid});d.widgets=[w,...d.widgets.filter(x=>x!==w)];K.layout(d.widgets,w.id);}}}
       return s.save(id,d,revision,options);
     },
     add(id,w,{draft}={}){const d=get(id);if(!d||d.widgets.length>=64)K.bad('choose a dashboard with room');const item=fullWidget({...w,id:crypto.randomUUID(),grid:w.grid||{x:0,y:d.widgets.reduce((m,w)=>Math.max(m,w.grid.y+w.grid.h),0),w:4,h:1}});const push=()=>mutate(()=>{d.widgets.push(item);L.links(d.widgets);K.layout(d.widgets);},!draft);if(draft)drafting(d.id,d,draft,push);else push();return clone(item);},
@@ -76,11 +76,12 @@ function create(c){const file=path.join(c.userData,'dashboards.json');let state=
     },
     ownerEdit(id,patch,revision){
       if(revision!==state.revision)throw Object.assign(new Error('dashboard changed; reload before saving'),{code:'busy'});
-      if(!K.plain(patch)||Object.keys(patch).some(k=>!['title','data','style','grid','remove'].includes(k)))K.bad('invalid owner edit');
+      if(!K.plain(patch)||Object.keys(patch).some(k=>!['title','data','style','grid','remove','display'].includes(k)))K.bad('invalid owner edit');
+      if(patch.display!==undefined&&c.profile.incognito)K.bad('not in an incognito window');
       if(patch.remove!==undefined&&patch.remove!==true)K.bad('invalid removal');
       if(!Object.keys(patch).length)return s.list();
       const found=s.find(K.str(id,80));if(!found)K.bad('widget not found');
-      const apply=w=>{const next=clone(w);if(patch.title!==undefined)next.title=K.str(patch.title,120);
+      const apply=w=>{const next=clone(w);if(patch.display!==undefined)next.display=require('./carousel-map').display(next,patch.display);if(patch.title!==undefined)next.title=K.str(patch.title,120);
         if(patch.data!==undefined){if(!K.plain(patch.data))K.bad('invalid data field');const data=K.data(next.type,{...next.data,...patch.data});if(Object.keys(patch.data).some(k=>!Object.hasOwn(data,k)))K.bad('invalid data field');next.data=data;if(next.recipe||next.computed)next.runtime={...next.runtime,hasValue:true};}
         if(Object.hasOwn(patch,'style'))next.style=K.style(patch.style,next.style);
         if(patch.grid){if(!K.plain(patch.grid)||Object.entries(patch.grid).some(([k,v])=>!['x','y','w','h'].includes(k)||!Number.isInteger(v)))K.bad('invalid position');next.grid=K.grid({...next.grid,...patch.grid});}
@@ -265,7 +266,7 @@ function register(c){
   for(const verb of ['accept','discard'])c.handle('dashboards:'+verb,({id},{profile})=>{of(profile)[verb](K.str(id,80));const W=profiles.windowOf(profile),shown=of(profile).get(W?.dashboardId)||of(profile).state.dashboards[0];if(W&&shown){W.dashboardId=shown.id;W.dashboardName=shown.slug;}syncBackground(profile);return {...view(profile),backgroundId:backgrounds.get(profile.id)?.id||''};},['dashboard']);
   c.handle('dashboards:configure',({patch},{profile})=>{if(!K.plain(patch))K.bad('invalid preferences');const r=of(profile).configure(patch);if(r.prefs.paused)require('./widget-service').close(profile);return r;},['settings']);
   c.handle('dashboards:offer',({id,yes},{profile})=>{if(typeof yes!=='boolean')K.bad('choose yes or no');return respond(profile,id,yes);},['shell','chat']);
-  c.handle('dashboard:link',({url},{profile})=>({ok:true,id:require('./tabs').of(profile).create({url:K.url(url)})}),['dashboard']);
+  c.handle('dashboard:link',({url,video},{profile})=>{if(video!==undefined&&typeof video!=='boolean')K.bad('invalid link');return video?require('./carousel-display').trailer(profile,url):{ok:true,id:require('./tabs').of(profile).create({url:K.url(url)})};},['dashboard']);
   const privateCheck=P=>{if(P.incognito)K.bad('not in an incognito window');};
   c.handle('dashboards:layout',({id,change,revision},{profile,sender})=>{privateCheck(profile);if(of(profile).get(id)?.id!==(profiles.windowOf(profile)?.tabs?.dashboardIdOf?.(sender)||profiles.windowOf(profile)?.dashboardId))K.bad('change the displayed dashboard only');of(profile).ownerLayout(id,change,revision);return view(profile,id,{wait:true}).then(r=>({...r,id:of(profile).get(id).id,backgroundId:backgrounds.get(profile.id)?.id||''}));},['dashboard']);
   c.handle('dashboards:gallery',({type},{profile})=>{privateCheck(profile);return type===undefined?{ok:true,entries:G.catalog(sourceRegistry)}:galleryPreview(profile,type);},['dashboard']);
