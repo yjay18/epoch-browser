@@ -21,7 +21,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     await until(() => S('!!window.dotVoicePill'));
     fake.transcript('new tab'); const before = tabs.list().tabs.length;
     await S('DotAudio.fake();dotVoicePill.start(true)');
-    check('Wave 5 Voice pill listening uses a fake microphone', !!await until(() => S("!document.getElementById('voicePill').hidden && document.querySelector('#voicePill .dot-audio-meter i') && document.getElementById('voicePill').textContent.includes('Release to send')")));
+    check('Wave 5 Voice pill listening uses a fake microphone', !!await until(() => S("!document.getElementById('voicePill').hidden && document.querySelector('#voicePill .dot-audio-meter i') && document.getElementById('voicePill').textContent.includes('Listening') && !/Release to send|Esc to cancel/.test(document.getElementById('voicePill').textContent)")));
     await S('dotVoicePill.release();true');
     check('Wave 5 Voice pill transcribes and executes the browser command', !!await until(() => tabs.list().tabs.length === before + 1), await S("document.getElementById('voicePill').textContent") + ' · requests ' + JSON.stringify(fake.requests.map(r => r.url)));
     made.push(tabs.activeId()); await S('dotVoicePill.stop();true'); tabs.activate(web);

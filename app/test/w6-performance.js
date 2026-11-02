@@ -34,21 +34,21 @@ function selftest() {
   assert.equal(selected('#cpuLimit').textContent, 'Medium', 'legacy true still means Medium');
   assert.equal(selected('#performanceSleep').dataset.value, '60');
   for (const id of ['ramLimit', 'cpuLimit', 'performanceSleep']) {
+    assert.equal($('#' + id).hidden, false);
     assert.equal($('#' + id).children.filter(b => b.tabIndex === 0).length, 1, 'one Tab stop per enabled group');
     assert.ok($('#' + id).children.every(b => b.attrs.role === 'radio' && !b.disabled));
   }
   assert.deepEqual(writes, [], 'display mapping never saves');
   assert.deepEqual(status.limiter, { ramGB: 3, cpu: true, sleepMinutes: 90 });
-  assert.equal($('#ramLimitWarning').hidden, false);
-  assert.equal($('#ramLimitWarning').textContent, 'Below what Dot uses now · tabs will sleep');
-  assert.equal($('#ramLimit').attrs['aria-describedby'], 'ramLimitWarning');
-  assert.equal(selected('#ramLimit').title, $('#ramLimitWarning').textContent);
+  assert.equal($('#ramLimitWarning').textContent, '');
+  assert.equal($('#ramLimit').attrs['aria-describedby'], undefined);
+  assert.equal(selected('#ramLimit').title, undefined);
   assert.ok(key(selected('#ramLimit'), 'ArrowRight'));
   assert.equal(selected('#ramLimit').dataset.value, '4');
   assert.equal(document.activeElement, selected('#ramLimit'));
   assert.deepEqual(writes.at(-1), ['ramGB', 4]);
-  assert.equal($('#ramLimitWarning').hidden, true);
-  assert.equal($('#ramLimit').attrs['aria-describedby'], '', 'safe choices have no warning description');
+  assert.equal($('#ramLimitWarning').textContent, '');
+  assert.equal($('#ramLimit').attrs['aria-describedby'], undefined);
   key(selected('#ramLimit'), 'ArrowUp'); assert.equal(selected('#ramLimit').dataset.value, '2');
   key(selected('#ramLimit'), 'ArrowLeft'); assert.equal(selected('#ramLimit').dataset.value, '12', 'left wraps');
   key(selected('#ramLimit'), 'ArrowDown'); assert.equal(selected('#ramLimit').dataset.value, '2', 'down wraps');
@@ -61,14 +61,14 @@ function selftest() {
   const cpuButton = selected('#cpuLimit'); cpuButton.focus(); controller.update(status);
   assert.equal(selected('#cpuLimit'), cpuButton, 'polling keeps the focused button in place');
   controller.update({ ...status, limiter: { ramGB: 0, cpu: false, sleepMinutes: 0 } });
-  for (const [id, reason] of [['ramLimit', 'Turn on Limit RAM to choose a budget'], ['cpuLimit', 'Turn on Limit background CPU to choose a strength'], ['performanceSleep', 'Turn on Sleep unused tabs to choose a time']]) {
+  for (const id of ['ramLimit', 'cpuLimit', 'performanceSleep']) {
     const group = $('#' + id);
-    assert.equal(group.attrs['aria-disabled'], 'true'); assert.equal(group.title, reason);
-    assert.ok(group.children.every(b => b.disabled && b.tabIndex === -1 && b.title === reason));
+    assert.equal(group.attrs['aria-disabled'], 'true'); assert.equal(group.title, undefined); assert.equal(group.hidden, true);
+    assert.ok(group.children.every(b => b.disabled && b.tabIndex === -1 && b.title === undefined));
     for (const b of group.children) { b.click(); key(b, 'ArrowRight'); }
   }
   assert.equal(writes.length, before, 'off rows cannot save by click or arrow');
-  assert.equal($('#ramLimitWarning').hidden, true);
+  assert.equal($('#ramLimitWarning').textContent, '');
   $('#sleepEnabled').checked = true; $('#sleepEnabled').onchange();
   assert.deepEqual(writes.at(-1), ['sleepMinutes', 90], 'switch preserves a remembered non-choice value');
   selected('#performanceSleep').click(); assert.deepEqual(writes.at(-1), ['sleepMinutes', 60]);
@@ -85,7 +85,7 @@ function selftest() {
   for (const id of ['ramLimit', 'cpuLimit', 'performanceSleep']) assert.match(html, new RegExp('id="' + id + '"[^>]+role="radiogroup"'));
   assert.ok(!/id="(?:ramLimitValue|cpuLimitValue|sleepLimitValue)"/.test(html));
   assert.ok(!/<input[^>]+id="(?:ramLimit|cpuLimit|performanceSleep)"/.test(html));
-  console.log('W6 performance self-check ok · machine choices, legacy mapping, disabled tooltips, warning and keyboard');
+  console.log('W6 performance self-check ok · machine choices, legacy mapping, hidden unavailable choices, no helper copy and keyboard');
 }
 module.exports = { createDom };
 if (require.main === module) selftest();

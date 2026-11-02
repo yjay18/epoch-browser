@@ -29,7 +29,7 @@
       document.body.classList.add('listen-menu-surface');
       if (!menu) buildMenu(s);
       for (const [id,value] of [['captionLanguage',s.language],['captionTranslate',s.translateTo],['captionSize',s.size]]) document.getElementById(id).value=value;
-      const show=document.getElementById('captionShowOriginal');show.checked=!!s.translateTo && s.showOriginal;show.disabled=!s.translateTo;
+      const show=document.getElementById('captionShowOriginal');show.checked=!!s.translateTo && s.showOriginal;show.disabled=!s.translateTo;show.parentElement.hidden=!s.translateTo;
       document.getElementById('captionCost').textContent='$'+s.usd.toFixed(2)+' so far · est.';return;
     }
     if (changed || !plate) {
@@ -39,7 +39,6 @@
         const icon = el('span','listen-symbol'); window.dotPanelPresets.addMasks(s.symbols); icon.innerHTML = window.dotPanelPresets.symbol('notes');
         const heading = el('h1','','Take meeting notes'), head = el('div','dot-card-header'); icon.classList.add('dot-card-glyph'); head.append(icon, heading); plate.append(head, el('p','sub',s.title));
         const include = check(plate,'Include my microphone','notesIncludeMic',true), save = check(plate,'Save transcript','notesSaveTranscript',s.saveTranscript);
-        plate.append(el('p','sub',"Let others know you’re taking notes."));
         const actions = el('div','actions'); actions.append(button('Cancel',()=>api.stop()),button('Start notes',()=>api.confirmNotes({ includeMic: include.checked, saveTranscript: save.checked }).then(r=>{if(!r.ok)message.textContent=r.message||'Could not start notes';}),'btn primary')); plate.append(actions); message=el('p','listen-message'); plate.append(message); return;
       }
       const header = el('header','dot-card-header'), dot = el('i','listen-dot'), title = el('strong','title',s.mode === 'notes' ? 'Taking notes · '+s.title : 'Live captions'); header.id = 'captionDrag'; const glyph=el('i','dot-card-glyph'); window.dotPanelPresets.addMasks(s.symbols);glyph.innerHTML=window.dotPanelPresets.symbol(s.mode==='notes'?'notes':'captions');header.append(glyph,dot,title);

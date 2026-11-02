@@ -9362,3 +9362,67 @@ Runs, sender isolation and the chat prefill. The chat suite now expects `/schedu
 the header and e2e count. Fixtures are synthetic and never execute. Node checks run here; Electron e2e,
 notification presentation, keyboard delivery and captured visual review remain integrator checks because
 Electron cannot run in this sandbox. No dependencies or commits are added.
+
+## 92. Wave 5 and 6 copy cleanup
+
+Overrides the helper-copy descriptions in §§77–91. These surfaces show labels and values; unavailable choices are hidden. Make art puts its short cost in the action label. Read aloud keeps the explicit Play action for long natural-voice text without a cost caption. Schedule cards retain name, goal, trigger, caps and the exact origin label **From page content**. Extension permission bullets, app-link decisions, accessible names, older Settings descriptions and real status/error messages remain.
+
+No IPC, sender validation, persistence, private-window gate, HTTP path, provider request, dependency or permission changes. Tests use their existing disposable profiles, synthetic media and local fakes. Nothing is committed.
+
+`test/w6-copy.js` is appended to `npm run check`. Existing Node checks for Performance, schedules, import previews, Settings descriptions and read aloud now assert the removed copy is absent, retaining behavioral checks. Existing Wave 5 / W6 e2e and shot fixtures gain absence checks. `test/e2eW6Copy.js` runs in full e2e and `DOT_E2E_ONLY=copy`, with four checks: `W6 Copy voice and images has labels without helper lines`, `W6 Copy AI keeps freshness without explanatory copy`, `W6 Copy schedule retains decision values and short origin`, and `W6 Copy voice engine menu has labels only`. No new scene is needed: the PNG count stays **291**, including the shot header and e2e expectation. Electron e2e and shots cannot run in this sandbox.
+
+Validation: `npm run check` reached the existing history CPU benchmark and failed its timing assertion. Two isolated history reruns also exceeded the budget (the last measured 35,316 µs for `topic 42`). Every remaining command from the check script passed, including all Wave 5 / W6 checks and the new copy contract; all changed JavaScript parses and `git diff --check` passes. The benchmark was not changed.
+
+Updated checks: Node — `test/settings-groups.js`, `test/wave5-voice.js`, `test/w6-ui.js`, `test/w6-performance.js`, `test/w6-sched.js`, plus new `test/w6-copy.js`. E2E — `test/e2eWave5Base.js`, `test/e2eWave5Image.js`, `test/e2eWave5Listen.js`, `test/e2eWave5Voice.js`, `test/e2eW6Ui.js`, `test/e2eW6Performance.js`, `test/e2eW6Sched.js`, plus new `test/e2eW6Copy.js`. Shots — `test/shotWave5Base.js`, `test/shotWave5Image.js`, `test/shotWave5Voice.js`, `test/shotW6Sched.js`, `test/shotW6SchedPanel.js`. The shared registrations change only `package.json` and `e2e.js`; `shot.js` and its count remain untouched.
+
+Removed-copy inventory below uses current source anchors (paths relative to `app/`); deleted strings are quoted for review only.
+
+| Source | Removed copy |
+| --- | --- |
+| `shell/performance-choices.js:14` | Below what Dot uses now · tabs will sleep |
+| `shell/performance-choices.js:14` | Turn on Limit RAM to choose a budget |
+| `shell/performance-choices.js:14` | Turn on Limit background CPU to choose a strength |
+| `shell/performance-choices.js:14` | Turn on Sleep unused tabs to choose a time |
+| `pages/schedules-panel.html:32` | Test the draft before saving. |
+| `pages/schedules-panel.html:35` | Or ask chat: “check … every weekday at 9” → Ask chat |
+| `pages/schedules-panel.html:40` | Runs only while Dot is open · asks first by notification |
+| `pages/schedules-panel.js:73` | Uses the saved version. Dot asks again by notification before running. |
+| `pages/schedules-panel.js:73` | This removes the schedule. Recent runs stay in Runs. |
+| `schedules-chat.js:5` | Each run asks first by notification. Runs only while Dot is open. |
+| `schedules-chat.js:5` | Suggested from page content · check before saving → From page content |
+| `pages/ai-settings.js:27` | Add a key to choose models |
+| `pages/ai-settings.js:122` | Estimated price / Set by you / From provider and source URL tooltips |
+| `pages/ai-settings.js:136` | Stars appear first in the chat model picker. Prices are input / output per 1M tokens. |
+| `pages/ai-settings.js:128` | Refresh to load models → No models |
+| `pages/settings.html:264` | Off uses free models and free provider tiers. On also allows paid models. |
+| `pages/settings.html:313` | Add an OpenAI key in Settings › AI (replaced by the existing Add key action) |
+| `pages/media-settings.js:39` | Uses your OpenAI key |
+| `pages/media-settings.js:39` | Natural voice · est. $… per sample. Mac voices are free. |
+| `pages/settings-groups.js:20` | Choose voices and models for speech and images. |
+| `pages/media-listen-settings.js:12` | Captions stay in memory for 2 minutes. Meeting notes stay in this profile. |
+| `pages/media-image-settings.js:11` | Run “Describe images on this page” when needed. Private pages are never sent. |
+| `pages/media-image-settings.js:11` | Art and AI edits use your OpenAI key · estimates shown before each request |
+| `pages/media-image-settings.js:11` | Add an OpenAI key (redundant image-slot link) |
+| `pages/media-voice-settings.js:7` | Any model, your tools |
+| `pages/media-voice-settings.js:7` | Fastest, OpenAI only · about $0.10–0.30 a minute |
+| `pages/chat-voice-host.js:10` | Any model, your tools |
+| `pages/chat-voice-host.js:10` | Fastest, OpenAI only · about $0.10–0.30 a minute |
+| `pages/art.html:5` | A quiet orange moon above a cream sea (example placeholder) |
+| `pages/art.html:6` | Saved in this profile · 200 MB maximum. Dot style is made locally. |
+| `pages/art.js:9` | About $… · uses your OpenAI key → Make 2 · $… in the action button |
+| `pages/art.js:40` | Original / Dot style (duplicate caption; selected values stay) |
+| `pages/art.js:59` | Art is unavailable in private windows |
+| `pages/art.js:59` | Add an OpenAI key in Settings › AI (unavailable form now hidden) |
+| `pages/image-edit.html:4` | Open an image from its menu or a download (initial helper; loaded pixel size stays) |
+| `pages/image-edit.html:9` | Upscale asks for twice the detail. Pixel dimensions are limited to the selected model output size. |
+| `pages/image-edit.js:16` | Local tools only in private windows |
+| `pages/image-edit.js:53` | Add an OpenAI key in Settings › AI (unavailable AI tools now hidden) |
+| `pages/import.js:47` | On in Dot after you approve |
+| `pages/downloads.html:5` | Recent files from this profile |
+| `pages/settings.html:526` | Keeps saved files |
+| `shell/captions.js:41` | Let others know you’re taking notes. |
+| `shell/voice-pill.js:14` | Esc to cancel |
+| `shell/voice-pill.js:14` | Release to send |
+| `shell/voice-pill.js:14` | Understood (redundant status before the decision card) |
+| `shell/read-player.js:22` | About $… · Mac voice is free |
+| `shell/read-player.js:22` | Play to start |

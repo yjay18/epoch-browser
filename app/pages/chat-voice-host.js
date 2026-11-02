@@ -7,9 +7,9 @@
     const menuButton = document.createElement('button'); menuButton.id = 'voiceEngineButton'; menuButton.className = 'icon voice-engine'; menuButton.type = 'button'; menuButton.title = 'Voice engine'; menuButton.setAttribute('aria-label', 'Choose voice engine'); menuButton.setAttribute('aria-haspopup', 'menu'); menuButton.setAttribute('aria-expanded', 'false'); menuButton.textContent = '⌄';
     $('voice').after(menuButton);
     const menu = document.createElement('div'); menu.id = 'voiceEngineMenu'; menu.className = 'voice-engine-menu dot-floating'; menu.hidden = true; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'Voice engine');
-    for (const [value, title, help] of [['standard', 'Standard', 'Any model, your tools'], ['realtime', 'Realtime', 'Fastest, OpenAI only · about $0.10–0.30 a minute']]) {
+    for (const [value, title] of [['standard', 'Standard'], ['realtime', 'Realtime']]) {
       const b = document.createElement('button'); b.type = 'button'; b.dataset.engine = value; b.setAttribute('role', 'menuitemradio');
-      const label = document.createElement('strong'), line = document.createElement('small'); label.textContent = title; line.textContent = help; b.append(label, line);
+      b.textContent = title;
       b.onclick = async () => { if (value === 'realtime' && !(await refreshCaps().catch(() => caps))?.stt) { status('Add an OpenAI key in Settings › AI', true); return; } const saved = await api.voiceEngine(value); if (!saved.ok) return status(saved.message, true); stop(); engine = value; menu.hidden = true; menuButton.setAttribute('aria-expanded', 'false'); paintEngine(); menuButton.focus(); }; menu.append(b);
     }
     const anchor = document.createElement('span'); anchor.className = 'voice-engine-anchor'; menuButton.before(anchor); anchor.append(menuButton, menu);
@@ -23,9 +23,9 @@
     card.append(question);
     for (const [label, yes] of [['Cancel', false], ['Confirm', true]]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (yes) b.className = 'dot-primary'; b.onclick = e => { if (!e.isTrusted) return; card.hidden = true; client?.confirm(yes); }; card.append(b); }
     controls.after(card);
-    function paintEngine() { for (const b of menu.querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.engine === engine)); menuButton.title = 'Voice engine · ' + (engine === 'realtime' ? 'Realtime' : 'Standard'); onEngineChange(); }
+    function paintEngine() { if (engine === 'realtime' && !caps?.stt) engine = 'standard'; for (const b of menu.querySelectorAll('button')) { b.hidden = b.dataset.engine === 'realtime' && !caps?.stt; b.setAttribute('aria-checked', String(b.dataset.engine === engine)); } menuButton.title = 'Voice engine · ' + (engine === 'realtime' ? 'Realtime' : 'Standard'); onEngineChange(); }
     menuButton.onclick = () => { menu.hidden = !menu.hidden; menuButton.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) menu.querySelector('button[aria-checked="true"]').focus(); };
-    menu.onkeydown = e => { const buttons = [...menu.querySelectorAll('button')]; if (e.key === 'Escape') { e.stopPropagation(); menu.hidden = true; menuButton.focus(); } else if (['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); const n = buttons.indexOf(document.activeElement); buttons[(n + (e.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length].focus(); } };
+    menu.onkeydown = e => { const buttons = [...menu.querySelectorAll('button')].filter(b => !b.hidden); if (e.key === 'Escape') { e.stopPropagation(); menu.hidden = true; menuButton.focus(); } else if (['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); const n = buttons.indexOf(document.activeElement); buttons[(n + (e.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length].focus(); } };
     document.addEventListener('pointerdown', e => { if (!menu.contains(e.target) && !menuButton.contains(e.target)) { menu.hidden = true; menuButton.setAttribute('aria-expanded', 'false'); } });
     function cancelSpeech() { playback?.stop(); playback = null; window.speechSynthesis?.cancel(); speech?.(); speech = null; }
     async function say(text) {
@@ -130,7 +130,7 @@
       else if (!visible) stop();
     }
     // A key added while this chat is open (Settings › AI) must not leave voice reading as unavailable.
-    async function refreshCaps() { [caps, { settings: preferences }] = await Promise.all([media.capabilities(), api.voiceState()]); onCaps(caps); return caps; }
+    async function refreshCaps() { [caps, { settings: preferences }] = await Promise.all([media.capabilities(), api.voiceState()]); paintEngine(); onCaps(caps); return caps; }
     document.addEventListener('visibilitychange', () => { visibility(!document.hidden); if (!document.hidden && !host.active()) refreshCaps().catch(() => {}); });
     api.on('chat:update', d => { if (d?.kind === 'models' && !host.active()) refreshCaps().catch(() => {}); });
     api.on('voice:realtime-visibility', ({ visible }) => visibility(visible));

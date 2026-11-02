@@ -3,7 +3,6 @@
 (() => {
   const cpu = [[1, 'Low'], [2, 'Medium'], [3, 'High']];
   const sleep = [[5, '5 min'], [15, '15 min'], [60, '1 hour'], [240, '4 hours'], [1440, '1 day']];
-  const warning = 'Below what Dot uses now · tabs will sleep';
   function ramChoices(totalGB) {
     return [...new Set([1 / 8, 1 / 4, 1 / 2, 3 / 4].map(f => Math.max(1, Math.round(totalGB * f))))]
       .filter(n => n < totalGB).map(n => [n, n + ' GB']);
@@ -12,29 +11,21 @@
     return choices.reduce((best, c) => Math.abs(c[0] - value) < Math.abs(best[0] - value) ? c : best)[0];
   }
   function bind($, save) {
-    let usageGB = 0;
-    $('#ramLimitWarning').textContent = warning;
     const rows = [
-      ['ramLimit', 'ramEnabled', 'ramGB', 2, 'Turn on Limit RAM to choose a budget'],
-      ['cpuLimit', 'cpuEnabled', 'cpu', 2, 'Turn on Limit background CPU to choose a strength'],
-      ['performanceSleep', 'sleepEnabled', 'sleepMinutes', 15, 'Turn on Sleep unused tabs to choose a time']
-    ].map(([id, toggle, key, value, reason]) => ({ group: $('#' + id), toggle: $('#' + toggle), key, value, reason, choices: [], enabled: false }));
+      ['ramLimit', 'ramEnabled', 'ramGB', 2],
+      ['cpuLimit', 'cpuEnabled', 'cpu', 2],
+      ['performanceSleep', 'sleepEnabled', 'sleepMinutes', 15]
+    ].map(([id, toggle, key, value]) => ({ group: $('#' + id), toggle: $('#' + toggle), key, value, choices: [], enabled: false }));
     function paint(row) {
       const selected = nearest(row.choices, row.value);
       row.group.setAttribute('aria-disabled', String(!row.enabled));
-      row.group.title = row.enabled ? '' : row.reason;
+      row.group.hidden = !row.enabled;
       for (const b of row.group.children) {
         const checked = Number(b.dataset.value) === selected;
         b.setAttribute('aria-checked', String(checked));
         b.disabled = !row.enabled; b.tabIndex = row.enabled && checked ? 0 : -1;
-        b.title = !row.enabled ? row.reason : row.key === 'ramGB' && Number(b.dataset.value) < usageGB ? warning : '';
       }
       row.toggle.checked = row.enabled;
-      if (row.key === 'ramGB') {
-        const below = row.enabled && selected < usageGB;
-        $('#ramLimitWarning').hidden = !below;
-        row.group.setAttribute('aria-describedby', below ? 'ramLimitWarning' : '');
-      }
     }
     function choose(row, value) {
       if (!row.enabled) return;
@@ -68,7 +59,6 @@
       };
     }
     return { update(status) {
-      usageGB = status.ramMB / 1024;
       for (const row of rows) {
         if (row.key === 'ramGB') setChoices(row, ramChoices(status.totalGB));
         const value = status.limiter[row.key];

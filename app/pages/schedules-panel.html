@@ -29,15 +29,14 @@
         <label>Steps<input id="routineMaxSteps" type="number" min="1" max="1000" step="1" required></label>
         <label>Minutes<input id="routineMaxMinutes" type="number" min="1" max="120" step="any" required></label>
       </div>
-      </div><div class="schedule-save"><p class="quiet">Test the draft before saving.</p>
+      </div><div class="schedule-save">
       <div class="actions"><button id="routineTest" type="button">Test run</button><button id="routineSave" type="submit" class="primary" disabled>Save</button></div></div>
     </form>
-    <p id="scheduleChatHint"><button id="scheduleChat" type="button">Or ask chat: “check … every weekday at 9”</button></p>
+    <p id="scheduleChatHint"><button id="scheduleChat" type="button">Ask chat</button></p>
     <div id="scheduleActions" class="actions"><button id="scheduleRunNow" type="button">Run now</button><button id="scheduleDelete" type="button">Delete</button></div>
-    <div id="scheduleConfirm" role="alertdialog" aria-labelledby="scheduleQuestion" hidden><p id="scheduleQuestion"></p><p id="scheduleConfirmNote" class="quiet"></p><div class="actions"><button id="scheduleCancel" type="button">Cancel</button><button id="scheduleAccept" type="button" class="primary">Confirm</button></div></div>
+    <div id="scheduleConfirm" role="alertdialog" aria-labelledby="scheduleQuestion" hidden><p id="scheduleQuestion"></p><div class="actions"><button id="scheduleCancel" type="button">Cancel</button><button id="scheduleAccept" type="button" class="primary">Confirm</button></div></div>
     <section id="scheduleRecent"><h3>Recent runs</h3><div id="scheduleRecentRuns"></div></section>
   </section>
-  <footer>Runs only while Dot is open · asks first by notification</footer>
 </main>
 <script src="motion.js"></script><script src="routines-editor.js"></script><script src="schedule-fields.js"></script><script src="schedules-panel.js"></script>
 </body>

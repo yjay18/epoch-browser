@@ -17,7 +17,7 @@
     skills: 'Choose what Dot knows how to do.', widgets: 'Manage the cards on your dashboards.', routines: 'Save and schedule repeatable browser tasks.',
     extensions: 'Manage browser extensions.', memory: 'Choose what Dot remembers between chats.', recall: 'Search the pages you read on this device.',
     accounts: 'Connect calendars, queues, mail and tracking.',
-    media: 'Choose voices and models for speech and images.', backup: 'Export or restore this profile.', about: 'Check the version and updates.'
+    backup: 'Export or restore this profile.', about: 'Check the version and updates.'
   };
   const key = g => g.id.slice(2), links = new Map();
   let selected = key(groups[0]), changed = false;
@@ -59,8 +59,10 @@
     const link = document.createElement('button'); link.type = 'button'; link.textContent = title; link.title = summaries[key(g)] || title; link.onclick = () => show(key(g));
     links.set(key(g), link); nav.append(link);
     heading.addEventListener('click', () => show(key(g)));
-    const summary = document.createElement('p'); summary.className = 'section-summary'; summary.textContent = summaries[key(g)] || 'Manage your preferences.';
-    g.querySelector('h2').after(summary);
+    if (summaries[key(g)]) {
+      const summary = document.createElement('p'); summary.className = 'section-summary'; summary.textContent = summaries[key(g)];
+      g.querySelector('h2').after(summary);
+    }
   }
   search.addEventListener('input', () => { changed = true; display(); });
   document.getElementById('settingsSearchForm').addEventListener('submit', e => { e.preventDefault(); display(); });

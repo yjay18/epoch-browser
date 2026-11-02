@@ -10,6 +10,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     store.state.runs.push({ id: runId, routine: r.id, name: r.name, version: r.version, at: at - 3600000, ended: at - 3570000, status: 'done', cost: .042, summary: '12 new orders · 2 need your attention', replays: [] }); store.flush();
     await S("dot.schedules.open()"); await until('W6 schedule panel loaded', () => W.schedulesView && !W.schedulesView.webContents.isLoading()); wc = W.schedulesView.webContents;
     await until('W6 schedule panel renderer', () => wc.executeJavaScript("!!window.DotSchedules && document.getElementById('scheduleList').textContent.includes('Morning orders')"));
+    if (!await wc.executeJavaScript("!document.querySelector('footer, #scheduleConfirmNote, .schedule-save .quiet') && document.getElementById('scheduleChat').textContent === 'Ask chat'")) throw Error('Schedules panel contains helper copy');
     for (const view of [W.schedulesView, W.panelFrame, W.panelBar, W.panelDivider, W.sidebarView, tabs.viewOf(tabs.activeId())]) if (view?.getVisible()) { await fit(view.webContents, view.getBounds()); fitted.add(view.webContents); }
     for (const theme of ['dark', 'light']) {
       plugins.configure({ theme: 'dot-' + theme });

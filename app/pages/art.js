@@ -6,7 +6,7 @@
   const say = text => { $('status').textContent = text || ''; };
   const element = (tag, text) => { const n = document.createElement(tag); if (text) n.textContent = text; return n; };
   function palette() { const style = getComputedStyle(document.documentElement), sample = document.createElement('canvas'); sample.width = sample.height = 1; const ctx = sample.getContext('2d'); return ['accent', 'fg', 'muted'].map((key, i) => { ctx.fillStyle = config.palette[i]; ctx.fillStyle = style.getPropertyValue('--' + key).trim() || config.palette[i]; ctx.fillRect(0, 0, 1, 1); return '#' + [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).map(n => n.toString(16).padStart(2, '0')).join(''); }); }
-  function estimate() { if (config) $('estimate').textContent = `About $${(2 * config.prices.imagePerSize[$('size').value]).toFixed(2)} · uses your OpenAI key`; }
+  function estimate() { if (config) $('generate').textContent = `Make 2 · $${(2 * config.prices.imagePerSize[$('size').value]).toFixed(2)}`; }
   const bytes = canvas => { const raw = atob(canvas.toDataURL('image/png').split(',')[1]); return Uint8Array.from(raw, c => c.charCodeAt(0)); };
   function lock(value) { busy = value; $('generate').disabled = value || !config?.imageGen; $('stop').hidden = !value; $('artProgress').hidden = !value; }
   async function result(row, turn) {
@@ -27,9 +27,8 @@
       for (const d of config.dashboards) { const o = element('option', d.name + ' background'); o.value = d.id; target.append(o); }
       if (config.dashboards.length) target.value = config.dashboards[0].id;
       const save = element('button', 'Save Dot style'), use = element('button', 'Use as'); save.type = use.type = 'button'; save.hidden = true;
-      const caption = element('p','Original'); caption.className = 'art-caption';
       let derivative;
-      const paint = () => { const dot = mode.value === 'Dot style'; caption.textContent = mode.value; density.hidden = save.hidden = !dot; derivative = null;
+      const paint = () => { const dot = mode.value === 'Dot style'; density.hidden = save.hidden = !dot; derivative = null;
         if (!dot) ctx.putImageData(original, 0, 0);
         else ctx.putImageData(new ImageData(T.dotStyle(original.data, canvas.width, canvas.height, density.value, palette()), canvas.width, canvas.height), 0, 0);
       };
@@ -38,7 +37,7 @@
       save.onclick = () => savedId().catch(() => say('Art could not save'));
       use.onclick = async () => { use.disabled = true; try { const id = await savedId(); if (!id) return; const r = await api.use(id, target.value === 'accent' ? 'accent' : 'dashboard', target.value); say(r.ok ? 'Applied' : r.message); } finally { use.disabled = false; } };
       controls.append(mode, density, save); const actions = element('div'); actions.className = 'controls'; actions.append(target, use);
-      card.replaceChildren(canvas, caption, element('h2', row.title), controls, actions); card.dataset.state = 'ready';
+      card.replaceChildren(canvas, element('h2', row.title), controls, actions); card.dataset.state = 'ready';
     } catch { if (turn === generation) { card.dataset.state = 'error'; card.replaceChildren(element('h2',row.title),element('p','Image could not load')); } }
     finally { card.setAttribute('aria-busy','false'); }
   }
@@ -57,5 +56,5 @@
   $('stop').onclick = () => { stop(); say('Stopped'); }; $('size').onchange = estimate; $('more').onclick = () => more();
   document.addEventListener('keydown', e => { if (e.key === 'Escape') stop(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); }); window.addEventListener('pagehide', stop);
-  api.config().then(async r => { if (!r.ok) return say(r.message); config = r; window.dotPanelPresets.addMasks(r.glyphs); $('glyph').innerHTML = window.dotPanelPresets.symbol('art'); estimate(); lock(false); if (r.private) { $('make').hidden = true; say('Art is unavailable in private windows'); return; } if (!r.imageGen) say('Add an OpenAI key in Settings › AI'); await refresh(); }).catch(() => say('Art could not open'));
+  api.config().then(async r => { if (!r.ok) return say(r.message); config = r; window.dotPanelPresets.addMasks(r.glyphs); $('glyph').innerHTML = window.dotPanelPresets.symbol('art'); estimate(); lock(false); $('make').hidden = r.private || !r.imageGen; if (r.private) return; await refresh(); }).catch(() => say('Art could not open'));
 })();

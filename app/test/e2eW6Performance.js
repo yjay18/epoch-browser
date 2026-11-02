@@ -12,10 +12,10 @@ module.exports = async ({ S, check, until, P0, mainExports }) => {
     wc = wr.performanceView.webContents;
     const run = code => wc.executeJavaScript(code);
     await until(() => run(`!!resourceState && document.querySelectorAll('#ramLimit button').length > 0`));
-    check('W6 Performance off choices are disabled with reason tooltips', await run(`['ramLimit','cpuLimit','performanceSleep'].every(id => {
+    check('W6 Performance off choices are hidden without tooltips', await run(`['ramLimit','cpuLimit','performanceSleep'].every(id => {
       const g = document.getElementById(id);
-      return g.getAttribute('role') === 'radiogroup' && g.getAttribute('aria-disabled') === 'true' && /^Turn on /.test(g.title) &&
-        [...g.children].every(b => b.disabled && b.tabIndex === -1 && b.getAttribute('role') === 'radio');
+      return g.getAttribute('role') === 'radiogroup' && g.getAttribute('aria-disabled') === 'true' && g.hidden && getComputedStyle(g).display === 'none' && !g.title &&
+        [...g.children].every(b => b.disabled && b.tabIndex === -1 && b.getAttribute('role') === 'radio' && !b.title);
     })`));
     await run(`document.querySelector('#performanceSleep button').click(); true`);
     check('W6 Performance disabled choices cannot change settings', store.get('limiter').sleepMinutes === 0);
@@ -34,7 +34,7 @@ module.exports = async ({ S, check, until, P0, mainExports }) => {
     await run(`document.getElementById('sleepEnabled').click(); true`);
     check('W6 Performance switch removes every choice from Tab order', !!await until(() => store.get('limiter').sleepMinutes === 0 && run(`[...document.querySelectorAll('#performanceSleep button')].every(b => b.disabled && b.tabIndex === -1)`)));
     // Metrics-only fixtures cannot trigger enforcement or write a synthetic budget on the host.
-    check('W6 Performance RAM choices and below-usage warning reflect metrics', await run(`(() => {
+    check('W6 Performance RAM choices reflect metrics without warning copy', await run(`(() => {
       clearInterval(performanceTimer); performanceTimer = null; ++performanceRequest;
       const real = resourceState;
       try {
@@ -44,9 +44,9 @@ module.exports = async ({ S, check, until, P0, mainExports }) => {
         }
         performanceLimits.update({...real,totalGB:16,ramMB:3.3*1024,limiter:{...real.limiter,ramGB:2}});
         const w = document.getElementById('ramLimitWarning');
-        if (w.hidden || w.textContent !== 'Below what Dot uses now · tabs will sleep') return false;
+        if (!w.hidden || w.textContent || document.querySelector('#ramLimit [title]:not([title=""])')) return false;
         performanceLimits.update({...real,totalGB:16,ramMB:3.3*1024,limiter:{...real.limiter,ramGB:4}});
-        return w.hidden;
+        return w.hidden && !w.textContent;
       } finally { performanceLimits.update(real); }
     })()`));
   } finally {

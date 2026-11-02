@@ -9,5 +9,5 @@ DotMediaSettings.register('media-listen',(container,{settings,save})=>{
   if(!choices.some(([v])=>v===settings[key]))choices.push([settings[key],settings[key]]);
   for(const [v,label]of choices){const option=el('option',label);option.value=v;select.append(option);}select.value=settings[key];select.onchange=()=>save({[key]:select.value});row.append(select);controls.append(row);
  }
- const row=el('label','Save meeting transcripts'),toggle=el('input');toggle.type='checkbox';toggle.className='switch';toggle.setAttribute('role','switch');toggle.checked=settings.notesSaveTranscript;toggle.id='notesSaveTranscript';toggle.onchange=()=>save({notesSaveTranscript:toggle.checked});row.className='switch-row';row.append(toggle);const help=el('p','Captions stay in memory for 2 minutes. Meeting notes stay in this profile.');help.className='sub';container.append(row,help);
+ const row=el('label','Save meeting transcripts'),toggle=el('input');toggle.type='checkbox';toggle.className='switch';toggle.setAttribute('role','switch');toggle.checked=settings.notesSaveTranscript;toggle.id='notesSaveTranscript';toggle.onchange=()=>save({notesSaveTranscript:toggle.checked});row.className='switch-row';row.append(toggle);container.append(row);
 });

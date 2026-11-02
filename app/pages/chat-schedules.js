@@ -10,8 +10,8 @@
         const box = node('section', null, 'schedule-card'); box.dataset.token = card.token; box.setAttribute('aria-label', 'Schedule confirmation');
         const heading = node('div', null, 'schedule-heading'), icon = node('span', null, 'schedule-glyph');
         window.dotPanelPresets.addMasks(card.symbols); icon.innerHTML = window.dotPanelPresets.symbol('schedule');
-        heading.append(icon, node('strong', card.name)); box.append(heading, node('p', card.goal), node('p', card.trigger, 'schedule-trigger mono'), node('p', card.caps, 'schedule-caps mono'), node('p', card.note, 'schedule-note'));
-        if (card.tainted) box.append(node('p', 'Suggested from page content · check before saving', 'schedule-taint'));
+        heading.append(icon, node('strong', card.name)); box.append(heading, node('p', card.goal), node('p', card.trigger, 'schedule-trigger mono'), node('p', card.caps, 'schedule-caps mono'));
+        if (card.tainted) box.append(node('p', 'From page content', 'schedule-taint'));
         if (card.status !== 'pending') box.append(node('p', card.error || results[card.status] || 'Card expired · ask again', 'schedule-result mono'));
         if (card.status === 'saved') { const link = node('button', 'Saved · Open Schedules', 'btn small quiet'); link.type = 'button'; link.onclick = () => window.dotChat.schedules(); box.append(link); }
         if (card.status === 'pending') {

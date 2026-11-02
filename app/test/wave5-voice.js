@@ -48,7 +48,7 @@ function extraction() {
   assert.equal(highlights.size, 1); assert.equal(state.plates.length,2); assert.match(state.plates[0].style.cssText,/padding:0 2px;border-radius:3px;box-decoration-break:clone/); run('stop'); assert.equal(highlights.size, 0); assert(state.removed);
   assert.equal(reading.position(chunks, 15), 1);
   const long = reading.sentences('word '.repeat(2000)); assert(long.length > 1); assert(long.every(c => c.text.length <= 4000));
-  assert.equal(reading.costCopy('x'.repeat(6000), .015), 'About $0.09 · Mac voice is free');
+  assert.equal(reading.costCopy, undefined, 'read aloud has no cost helper copy');
 }
 function timerFixture() {
   let now = 0, id = 0; const timers = new Map();

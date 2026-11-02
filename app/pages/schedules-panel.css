@@ -20,8 +20,8 @@ input[role="switch"]:checked { background:color-mix(in srgb,var(--accent) 16%,va
 .switch-row { justify-content:space-between; margin:20px 0; } .field,input[type="number"],select { background:var(--hover); border:1px solid var(--line-strong); border-radius:7px; padding:9px; }
 .field { width:100%; } #routineEditor { margin:0; } #routineEditor > label:not(.switch-row) { margin-top:14px; } #routineEditor .routine-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .routine-trigger { margin-top:0; border-radius:9px; } .routine-trigger > div { display:flex; flex-wrap:wrap; gap:10px; width:100%; } .routine-trigger input { width:100%; min-width:0; } .routine-trigger label { flex:1; min-width:130px; } .routine-trigger > select { width:100%; max-width:none; }
-.run-card { border-bottom:1px solid var(--line); padding:14px 0; overflow-wrap:anywhere; } .run-card h4 { margin:0 0 6px; font-size:13px; font-weight:500; } .run-card p { margin:6px 0; } .run-card small,.quiet,footer { color:var(--muted); } .run-card small { font:11px var(--mono); }
-footer { margin-top:auto; padding-top:12px; font-size:11px; border-top:1px solid var(--line); } #scheduleStatus:empty { display:none; } #scheduleStatus { color:var(--accent); margin:0; } #scheduleChat { border:0; padding:0; background:none; color:var(--muted); text-align:left; }
+.run-card { border-bottom:1px solid var(--line); padding:14px 0; overflow-wrap:anywhere; } .run-card h4 { margin:0 0 6px; font-size:13px; font-weight:500; } .run-card p { margin:6px 0; } .run-card small,.quiet { color:var(--muted); } .run-card small { font:11px var(--mono); }
+#scheduleStatus:empty { display:none; } #scheduleStatus { color:var(--accent); margin:0; } #scheduleChat { border:0; padding:0; background:none; color:var(--muted); text-align:left; }
 #scheduleConfirm { padding:16px; border:1px solid var(--accent); border-radius:9px; background:var(--bg); transform-origin:top left; transition:opacity var(--t-quick),transform var(--t-base) var(--ease-out),display var(--t-quick) allow-discrete; }
 @starting-style { #scheduleConfirm { opacity:0; transform:translateY(8px); } }
 @media(prefers-reduced-motion:reduce) { #scheduleConfirm { transform:none; } }
@@ -37,5 +37,4 @@ footer { margin-top:auto; padding-top:12px; font-size:11px; border-top:1px solid
 .schedule-basics,.schedule-plan { min-width:0; }
 .schedule-plan > h3:first-child { margin-top:0 !important; }
 .schedule-save { grid-column:1/-1; }
-.schedule-save p { margin:0 0 10px; }
 @media(max-width:640px) { #routineEditor { grid-template-columns:1fr; gap:12px; } }

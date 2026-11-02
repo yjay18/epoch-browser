@@ -80,7 +80,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     await click(latest + ' button'); await until(() => !routines.get(routine.id));
     check('W6 Schedules confirmed deletion removes the routine', !routines.get(routine.id));
     await say('create_schedule', { ...input, name: 'W6 page suggestion' }, '@page Schedule this fixture every weekday', true);
-    check('W6 Schedules page content labels the draft', (await card()).includes('Suggested from page content · check before saving'));
+    check('W6 Schedules page content labels the draft', (await card()).includes('From page content'));
     await click(latest + ' button:last-child');
     check('W6 Schedules web and shell senders cannot confirm cards', (await invoke('chat:schedule', tabs.wcOf(web), {})).error === 'forbidden' && (await invoke('chat:schedule', wr.shellView.webContents, {})).error === 'forbidden');
     check('W6 Schedules malformed confirmations are refused', !(await invoke('chat:schedule', wc, { chatId, messageId: 'fake', token: '../wrong', accept: true })).ok);

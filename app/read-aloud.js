@@ -23,8 +23,7 @@
     return { text: require('./media-text').redact(text), toPage, fromPage };
   }
   const position = (chunks, offset) => { const at = chunks.findIndex(c => c.end > offset); return at < 0 ? Math.max(0, chunks.length - 1) : at; };
-  const costCopy = (text, price) => 'About $' + (text.length / 1000 * price).toFixed(2) + ' · Mac voice is free';
-  if (typeof module === 'object') module.exports = { safeReading, sentences, position, costCopy, register, start, layout, watch, menuItems, dispose: stop, privateAllowed: W => !!sessions.get(W)?.privateConfirmed }; else root.DotReadAloud = { sentences, position, costCopy };
+  if (typeof module === 'object') module.exports = { safeReading, sentences, position, register, start, layout, watch, menuItems, dispose: stop, privateAllowed: W => !!sessions.get(W)?.privateConfirmed }; else root.DotReadAloud = { sentences, position };
   let ctx;
   const sessions = new WeakMap(), requests = new WeakMap();
   const exec = (wc, op, arg = {}) => wc.executeJavaScriptInIsolatedWorld(1009, [{ code: `(${require('./read-aloud-page').readAloudPage})(${JSON.stringify(op)},${JSON.stringify(arg)})` }], true);

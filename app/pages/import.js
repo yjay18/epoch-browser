@@ -45,7 +45,6 @@ function renderCats(box, p, cats, onChange) {
     }
     if (p.errors?.[cat]) wrap.append(el('p', 'sub', p.errors[cat]));
     const rows = (p.samples && p.samples[cat]) || [], list = cat === 'history' ? window.DotImportSamples.distinct(rows) : rows, extensionBoxes = [];
-    if (cat === 'extensions' && list.length) wrap.append(el('p', 'sub', 'On in Dot after you approve'));
     if (cat === 'extensions') cb.addEventListener('change', () => { for (const pick of extensionBoxes) pick.checked = cb.checked; });
     if (list.length) {
       const ul = el('ul', 'samples');

@@ -640,7 +640,6 @@ function markDirty() {
 }
 function renderAi() {
   const a = S.settings.ai, cur = presetIdOf(a);
-  $('modeNote').textContent = 'Off uses free models and free provider tiers. On also allows paid models.';
   const opts = S.presets.filter(p => allowed(p) || p.id === cur).map(p => option(p.id, p.label + (allowed(p) ? '' : ' · paid')));
   if (a.mode === 'paid' || cur === CUSTOM) opts.push(option(CUSTOM, 'Custom · OpenAI-compatible'));
   $('provider').replaceChildren(...opts);

@@ -13,7 +13,7 @@ html:has(.listen-surface),body.listen-surface { background:transparent; }
 .listen-dot { width:7px; height:7px; display:inline-block; border-radius:50%; background:var(--accent); flex:none; animation:listen-pulse calc(var(--t-slow) * 5) var(--ease-std) infinite alternate; }
 .listen-menu { display:grid; align-content:start; gap:10px; padding:14px; height:100vh; border-radius:12px; font:13px var(--mono); overflow:auto; transition:opacity var(--t-base) var(--ease-out),translate var(--t-base) var(--ease-out); }
 .listen-menu label,.listen-switch { display:flex; gap:12px; align-items:center; justify-content:space-between; }.listen-menu label { color:inherit; }.listen-menu select { max-width:60%; }
-.listen-menu label:has(input:disabled) { opacity:.5; }
+.listen-menu label[hidden] { display:none; }
 .listen-menu-action { text-align:left; padding:8px; border:0; border-radius:8px; background:transparent; color:var(--fg); cursor:pointer; }.listen-menu-action:hover { background:var(--hover); }
 .listen-start { color:var(--fg); padding:22px; overflow:auto; }.listen-start p { margin:12px 0; }.listen-start .listen-switch { margin:14px 0; font-size:13px; }
 .listen-transcript { min-height:0; overflow:auto; font-size:14px; line-height:1.55; white-space:pre-wrap; margin-top:9px; }.listen-transcript strong { font-weight:500; }

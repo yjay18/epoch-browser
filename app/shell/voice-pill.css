@@ -2,13 +2,13 @@
 #voicePill { position:fixed; z-index:130; top:calc(var(--bar-h) + 10px); left:50%; translate:-50% 0; width:min(420px,calc(100vw - 32px)); max-height:calc(100vh - var(--bar-h) - 24px); overflow:auto; display:grid; gap:10px; padding:16px 18px; border-radius:16px; color:var(--fg); transform-origin:50% 0; transition:opacity var(--t-quick) var(--ease-out),transform var(--t-quick) var(--ease-out),display var(--t-quick) allow-discrete; }
 @starting-style { #voicePill { opacity:0; transform:translateY(-4px) scale(.98); } }
 #voicePill[hidden] { display:none; opacity:0; transform:translateY(-4px) scale(.98); }
-#voicePill p { margin:0; overflow-wrap:anywhere; }#voicePill small { color:var(--muted); }#voicePill small:empty,#voicePill .voice-actions:empty,#voicePill > div:empty { display:none; }
+#voicePill p { margin:0; overflow-wrap:anywhere; }#voicePill [role=status] { color:var(--muted); }#voicePill .voice-actions:empty,#voicePill > div:empty { display:none; }
 #voicePill .dot-audio-meter { position:static; margin:0; padding:4px 0; background:none; box-shadow:none; }
 #voicePill button { min-height:28px; border:1px solid var(--line-strong); border-radius:8px; padding:4px 10px; color:var(--fg); background:var(--hover); cursor:pointer; }
 #voicePill button:focus-visible { outline:2px solid var(--accent); outline-offset:-1px; }
 #voicePill .voice-actions { display:flex; gap:8px; justify-content:flex-end; }
 #voicePill[data-phase=listening] { display:flex; align-items:center; gap:10px; width:fit-content; max-width:min(360px,calc(100vw - 24px)); padding:8px 14px; border-radius:999px; }
-#voicePill[data-phase=listening] .voice-top { display:contents; }#voicePill[data-phase=listening] :is(strong,.dot-card-glyph,small) { display:none; }
+#voicePill[data-phase=listening] .voice-top { display:contents; }#voicePill[data-phase=listening] :is(strong,.dot-card-glyph) { display:none; }
 #voicePill[data-phase=listening] #voiceClose { order:3; }#voicePill[data-phase=listening] p { white-space:nowrap; font-size:13px; }
 body.bar-bottom #voicePill { top:auto; bottom:calc(var(--bar-h) + 10px); transform-origin:50% 100%; }
 @media(prefers-reduced-motion:reduce) { #voicePill { transform:none; transition:none; } }

@@ -9,11 +9,11 @@
   $('readTitle').textContent = 'Read aloud'; $('readTitle').title = data.title;
   $('readSpeed').value = data.settings.speed;
   $('readVoice').value = data.naturalVoice && data.settings.naturalVoice && !data.settings.voice.startsWith('system:') ? 'natural' : 'mac';
-  $('readVoice').options[0].disabled = !data.naturalVoice;
+  $('readVoice').options[0].hidden = $('readVoice').options[0].disabled = !data.naturalVoice;
   $('readVoice').options[0].textContent = data.settings.voice.startsWith('system:') ? 'Alloy' : data.settings.voice[0].toUpperCase() + data.settings.voice.slice(1);
   function localVoiceName() { const voices = window.speechSynthesis?.getVoices().filter(v => v.localService) || []; const voice = voices.find(v => 'system:' + v.name === data.settings.voice) || voices[0]; $('readVoice').options[1].textContent = voice?.name || (data.settings.voice.startsWith('system:') ? data.settings.voice.slice(7) : 'System voice'); }
   localVoiceName(); window.speechSynthesis?.addEventListener('voiceschanged', localVoiceName);
-  const chunks = core.sentences(data.text); let at = core.position(chunks, data.start), generation = 0, playing = false, paused = false, speechResolve, player, utterance, next, confirmationToken, confirmed = false, naturalApproved = data.text.length <= 5000, closed = false;
+  const chunks = core.sentences(data.text); let at = core.position(chunks, data.start), generation = 0, playing = false, paused = false, speechResolve, player, utterance, next, confirmationToken, confirmed = false, closed = false;
   const status = text => { $('readStatus').textContent = text; };
   const paint = () => { icon('readPlay', playing ? 'voice-pause' : 'voice-play'); $('readPlay').setAttribute('aria-label', playing ? 'Pause' : 'Play'); $('readPlay').title = playing ? 'Pause' : 'Play'; };
   function pause() { playing = paused = false; speechResolve?.(false); speechResolve = null; generation++; player?.stop(); window.speechSynthesis?.cancel(); next = null; paint(); }
@@ -21,7 +21,6 @@
   const request = i => media.speak({ text: chunks[i].text, voice: data.settings.voice.startsWith('system:') ? 'alloy' : data.settings.voice, speed: Number($('readSpeed').value), feature: 'voice', confirmationToken });
   async function play() {
     if (!chunks.length || closed) return;
-    if ($('readVoice').value === 'natural' && !naturalApproved) { naturalApproved = true; status(core.costCopy(data.text, data.prices.ttsPer1kChars) + ' · Play to start'); return; }
     if (data.privateConfirmed && !confirmed) { const c = await media.confirm('speak'); if (!c.ok) return status(c.message); confirmationToken = c.confirmationToken; confirmed = true; }
     playing = true; const turn = ++generation; paint();
     while (playing && turn === generation && at < chunks.length) {
@@ -66,5 +65,5 @@
   window.addEventListener('keydown', e => { if (e.key === 'Escape') stop(); });
   window.addEventListener('pagehide', () => { closed = true; pause(); media.stop(); });
   // Switching tabs hides only the player; playback continues until navigation or explicit Stop.
-  paint(); if (data.text.length > 5000 && $('readVoice').value === 'natural') status(core.costCopy(data.text, data.prices.ttsPer1kChars)); else play();
+  paint(); if (data.text.length > 5000 && $('readVoice').value === 'natural') status(''); else play();
 })();

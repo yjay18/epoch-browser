@@ -71,7 +71,6 @@
     if (session.busy() || !current) return;
     confirmation = { op, trigger, id: current.id, version: current.version };
     $('scheduleQuestion').textContent = (op === 'run' ? 'Run “' : 'Delete “') + current.name + '”?';
-    $('scheduleConfirmNote').textContent = op === 'run' ? 'Uses the saved version. Dot asks again by notification before running.' : 'This removes the schedule. Recent runs stay in Runs.';
     $('scheduleAccept').disabled = false; $('scheduleAccept').textContent = op === 'run' ? 'Run now' : 'Delete'; $('scheduleConfirm').hidden = false;
     $('routineEditor').inert = true; $('scheduleActions').inert = true; $('scheduleCancel').focus();
   }

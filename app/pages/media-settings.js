@@ -36,10 +36,7 @@
     const [s, c] = await Promise.all([api.settings.get(), media.capabilities()]);
     if (s.ok) value = s.settings.media;
     if (c.ok) { capabilities = c; window.dotPanelPresets.addMasks(c.symbols); for (const node of document.querySelectorAll('.media-section-icon')) node.innerHTML = window.dotPanelPresets.symbol('media'); }
-    $('mediaProvider').textContent = capabilities?.stt ? 'Uses your OpenAI key' : 'Add an OpenAI key in Settings › AI';
     $('mediaAddKey').hidden = !!capabilities?.stt;
-    const estimate = sample.length / 1000 * (capabilities?.prices.ttsPer1kChars || 0);
-    $('mediaSampleCost').textContent = 'Natural voice · est. $' + estimate.toFixed(4) + ' per sample. Mac voices are free.';
     render();
   }
   const sample = 'Hello. I’m Dot. This is how I sound.';

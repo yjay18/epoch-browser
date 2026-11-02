@@ -24,6 +24,7 @@ window.DotAISettings = (() => {
     const row = el('div', 'ai-default'), text = el('div'), trigger = button(value || 'Add a provider', () => open(), 'btn ai-pick');
     trigger.setAttribute('aria-label', label); trigger.setAttribute('aria-haspopup', 'listbox'); trigger.setAttribute('aria-expanded', 'false');
     text.append(el('span', 'label', label));
+    trigger.hidden = !groups.some(g => g.items.length);
     row.append(text, trigger);
     function open() {
       if (popup && popup._trigger === trigger) { close(); trigger.focus(); return; }
@@ -39,7 +40,6 @@ window.DotAISettings = (() => {
         }
         if (group.items.length) menu.append(box);
       }
-      if (!menu.childElementCount) menu.append(el('p', 'sub', 'Add a key to choose models'));
       document.body.append(menu);
       const r = trigger.getBoundingClientRect(), width = Math.min(460, window.innerWidth - 24);
       menu.style.width = width + 'px'; menu.style.left = Math.max(12, Math.min(r.right - width, window.innerWidth - width - 12)) + 'px';
@@ -120,13 +120,12 @@ window.DotAISettings = (() => {
         const icon = el('span'); icon.innerHTML = window.dotPanelPresets.symbol('ai-recommended'); star.append(icon);
         const cost = el('span', 'price mono', free(p, m) ? 'Free' : `${price(m.inPrice)} / ${price(m.outPrice)}${m.est ? ' est.' : ''}`);
         if (free(p, m)) cost.className = 'badge free';
-        else cost.title = m.source || (m.est ? 'Estimated price' : m.priceSource === 'manual' ? 'Set by you' : 'From provider');
         row.append(star, el('span', 'mid mono', m.id), cost);
         const advanced = disclosure(el('details', 'ai-price-edit')); advanced.append(el('summary', 'sub', 'Edit price'));
         advanced.addEventListener('toggle', () => { if (advanced.open && !advanced.querySelector('form')) env.openOverride(p, m, advanced); });
         row.append(advanced); return row;
       }));
-      if (!models.length) list.append(el('li', 'sub', p.models.length ? 'No matching models' : 'Refresh to load models'));
+      if (!models.length) list.append(el('li', 'sub', p.models.length ? 'No matching models' : 'No models'));
     };
     input.oninput = draw;
     list.onkeydown = e => {
@@ -134,7 +133,7 @@ window.DotAISettings = (() => {
       const items = [...list.querySelectorAll('.ai-star')], i = items.indexOf(e.target);
       e.preventDefault(); items[e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
     };
-    draw(); root.append(head, el('p', 'sub', 'Stars appear first in the chat model picker. Prices are input / output per 1M tokens.'), input, list, reset); return root;
+    draw(); root.append(head, input, list, reset); return root;
   }
   function card(p) {
     const { S } = env, li = el('li', 'ai-provider'), heading = el('div', 'ai-provider-head'), name = el('div'), status = el('span', p.needsKey === false ? 'state on' : 'state', p.needsKey === false ? 'No key needed' : '');

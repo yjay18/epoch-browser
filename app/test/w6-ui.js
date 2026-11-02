@@ -34,7 +34,7 @@ const chromium = require('../importers/chromium'), samples = require('../pages/i
   await require('./wave3-ui')({ verify: ({ cat }) => {
     assert.equal(cat('history').querySelector('.samples').children.length, 2);
     assert.deepEqual(cat('extensions').querySelectorAll('.sample-badge').map(n => n.textContent), ['Off', 'On']);
-    assert.ok(cat('extensions').textContent.includes('On in Dot after you approve'));
+    assert.ok(!cat('extensions').textContent.includes('On in Dot after you approve'));
     assert.equal(cat('bookmarks').querySelector('.sample-title').textContent, 'Docs');
     assert.equal(cat('bookmarks').querySelector('.sample-detail').textContent, 'Bookmarks bar · docs.test');
     for (const name of ['bookmarks', 'history', 'searchEngines']) assert.ok(!cat(name).querySelector('.samples').textContent.includes('https://'));

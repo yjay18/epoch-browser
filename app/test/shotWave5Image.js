@@ -23,6 +23,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     artTab = art.open(owner).id; await loaded(artTab); tabs.wcOf(artTab).setBackgroundThrottling(false); const awc = tabs.wcOf(artTab), A = js => awc.executeJavaScript(js, true);
     await until('two art results', () => A("document.querySelectorAll('.art-result[data-state=ready]').length>=2"));
     await A("(()=>{const modes=document.querySelectorAll('.art-result [aria-label=\"Image style\"]');modes[0].value='Original';modes[1].value='Dot style';modes[1].dispatchEvent(new Event('change'));return true})()");
+    if (await A("!!document.getElementById('estimate') || !!document.querySelector('.art-caption')")) throw Error('Art contains helper copy');
     await A("document.getElementById('results').scrollIntoView({block:'start',behavior:'instant'});true");
     for (const mode of ['dark', 'light']) { plugins.configure({ theme: 'dot-' + mode }); await frame(artTab, 'w5-image-03-art-' + mode); }
     settings = tabs.openSettings(); await loaded(settings); tabs.openInternal('chat'); tabs.openInternal('recall'); tabs.openInternal('lab'); tabs.activate(settings);

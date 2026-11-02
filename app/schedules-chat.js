@@ -2,8 +2,7 @@
 'use strict';
 const crypto = require('node:crypto'), F = require('./routine-format'), S = require('./skill-format');
 const SYMBOLS = require('./data/schedules-symbols.json');
-const NOTE = 'Each run asks first by notification. Runs only while Dot is open.';
-const TAINT = 'Suggested from page content · check before saving';
+const TAINT = 'From page content';
 const object = (v, keys) => { if (!S.plain(v) || Object.keys(v).some(k => !keys.includes(k))) S.bad('invalid schedule input'); return v; };
 const idOf = v => { if (typeof v !== 'string' || !/^routine-[a-f0-9-]{36}$/.test(v)) S.bad('invalid schedule id'); return v; };
 function trigger(v) {
@@ -51,10 +50,10 @@ function create(P, overrides = {}) {
     }
     if ((message.scheduleCards?.length || 0) >= 8 || pending.size >= 100) S.bad('review the pending schedule cards first');
     const card = { token: crypto.randomBytes(24).toString('hex'), action: name, name: (value || routine).name, goal: (value || routine).goal,
-      trigger: (value || routine).triggers.map(phrase).join('; '), caps: capsText((value || routine).budgets), note: NOTE, tainted: !!(state.viewTainted || state.tabTainted || state.dashboardTainted), status: 'pending', symbols: SYMBOLS };
+      trigger: (value || routine).triggers.map(phrase).join('; '), caps: capsText((value || routine).budgets), tainted: !!(state.viewTainted || state.tabTainted || state.dashboardTainted), status: 'pending', symbols: SYMBOLS };
     (message.scheduleCards ||= []).push(card);
     pending.set(card.token, { chatId, message, card, value, routine, version: routine?.version, digest: routine && F.digest(routine) });
-    return { ok: true, status: 'awaiting owner confirmation', name: card.name, trigger: card.trigger, caps: card.caps, note: NOTE };
+    return { ok: true, status: 'awaiting owner confirmation', name: card.name, trigger: card.trigger, caps: card.caps };
   }
   async function confirm(input, message) {
     allowed(); object(input, ['chatId', 'messageId', 'token', 'accept']);
@@ -102,4 +101,4 @@ function register(c) {
   }, ['settings', 'ghosts', 'shell', 'chat']);
 
 }
-module.exports = { TOOLS, INSTRUCTIONS, NOTE, TAINT, SYMBOLS, draft, phrase, capsText, create, register };
+module.exports = { TOOLS, INSTRUCTIONS, TAINT, SYMBOLS, draft, phrase, capsText, create, register };

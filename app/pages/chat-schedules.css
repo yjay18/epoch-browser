@@ -4,7 +4,6 @@
 .schedule-glyph svg{width:100%;height:100%}
 .schedule-card p{margin:10px 0;white-space:pre-wrap}
 .schedule-card .schedule-trigger,.schedule-card .schedule-caps{font-size:12px;line-height:1.6}
-.schedule-card .schedule-note{color:var(--muted);font-size:12px}
 .schedule-card .schedule-taint,.schedule-card .schedule-error{color:var(--accent);font-size:12px}
 .schedule-card .schedule-error:empty{display:none}
 .schedule-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}

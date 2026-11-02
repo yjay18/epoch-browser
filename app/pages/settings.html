@@ -261,7 +261,7 @@
       <ul id="provList" class="plist"></ul>
       <details id="aiAddProvider"><summary>Add a provider</summary><ul id="aiAddList" class="plist"></ul></details>
       <p class="status" id="st-prov" aria-live="polite"></p>
-      <label class="switch-row"><span><span class="label">Paid models</span><span id="modeNote" class="sub">Off uses free models and free provider tiers. On also allows paid models.</span></span><input id="aiPaid" class="switch" role="switch" type="checkbox"></label>
+      <label class="switch-row"><span><span class="label">Paid models</span></span><input id="aiPaid" class="switch" role="switch" type="checkbox"></label>
       <a class="sub" href="#spending">Spend caps</a>
       <p class="status" id="st-mode" aria-live="polite"></p>
       <details id="aiAdvanced"><summary>Advanced</summary>
@@ -310,10 +310,10 @@
   <section id="s-media" aria-labelledby="h-media">
     <h2 id="h-media"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-media-body"><span class="n">15</span><span class="media-section-icon" aria-hidden="true"></span>Voice and images<span class="section-status sub"></span></button></h2>
     <div id="s-media-body" class="section-body"><div class="body">
-      <h3>Read aloud</h3><div class="switch-row"><span id="mediaProvider" class="sub">Add an OpenAI key in Settings › AI</span><button id="mediaAddKey" class="btn quiet" type="button">Add key</button></div>
+      <h3>Read aloud</h3><div class="switch-row"><button id="mediaAddKey" class="btn quiet" type="button">Add key</button></div>
       <label class="switch-row"><span>Natural voice</span><input id="mediaNaturalVoice" class="switch" role="switch" type="checkbox"></label>
       <div class="media-controls"><label for="mediaVoice">Voice<select id="mediaVoice" class="field"></select></label><label for="mediaSpeed"><span class="media-speed-label">Speed <output id="mediaSpeedValue" for="mediaSpeed">1×</output></span><input id="mediaSpeed" type="range" min="0.75" max="2" step="0.05" value="1"></label></div>
-      <div class="actions"><button id="mediaSample" class="btn" type="button">Play sample</button><span id="mediaSampleCost" class="sub"></span></div>
+      <div class="actions"><button id="mediaSample" class="btn" type="button">Play sample</button></div>
       <h3>Models</h3><div class="media-controls"><label for="sttModel">Speech to text<select id="sttModel" class="field"></select></label><label for="ttsModel">Text to speech<select id="ttsModel" class="field"></select></label><label for="imageModel">Image model<select id="imageModel" class="field"></select></label></div>
       <p id="mediaStatus" class="status" role="status"></p>
       <div id="media-voice"></div><div id="media-listen"></div><div id="media-image"></div>
@@ -523,7 +523,7 @@
         <label><input type="checkbox" id="cHistory" checked><span>History and time per site</span></label>
         <label><input type="checkbox" id="cCookies"><span>Cookies and site data</span><span class="sub">Signs you out of sites</span></label>
         <label><input type="checkbox" id="cCache" checked><span>Cached files</span></label>
-        <label><input type="checkbox" id="cDownloads"><span>Download list</span><span class="sub">Keeps saved files</span></label>
+        <label><input type="checkbox" id="cDownloads"><span>Download list</span></label>
       </div>
       <div class="inline">
         <label class="k" for="cSpace">From</label>

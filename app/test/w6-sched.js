@@ -14,7 +14,7 @@ async function main() {
   a.equal(Q.phrase({ kind: 'change', url: 'https://example.test', selector: '#value', minutes: 5 }), 'When https://example.test/ changes · #value · Check every 5 minutes');
   a.equal(Q.capsText({ spend: .2, daily: 1, steps: 5, minutes: 2 }), 'Up to $0.20 a run, $1 a day · 5 steps · 2 minutes');
   a.ok(Q.capsText({ spend: .204, daily: 1, steps: 5, minutes: 2 }).includes('$0.204 a run'), 'the approval never understates a fractional-cent cap');
-  a.equal(Q.NOTE, 'Each run asks first by notification. Runs only while Dot is open.');
+  a.equal(Q.NOTE, undefined, 'schedule cards carry no helper note');
   for (const patch of [{ name: '' }, { goal: '' }, { name: 'Bad\nname' }, { startUrl: 'file:///tmp/private' }, { startUrl: 'https://owner:secret@example.test' }, { permissions: ['*'] }, { grants: { away: true } }, { caps: { spend: 101 } }, { caps: { steps: 1.5 } }, { caps: { unattended: true } }, { trigger: { kind: 'weekday', time: '9:00', zone: 'Europe/Lisbon' } }, { trigger: { kind: 'weekday', time: '09:00', zone: 'bad/zone' } }, { trigger: { kind: 'weekly', time: '09:00', zone: 'UTC', day: 1.5 } }, { trigger: { kind: 'change', url: 'https://example.test', selector: '', minutes: 5 } }, { trigger: { kind: 'change', url: 'https://example.test', selector: '#v', minutes: 4 } }, { trigger: { kind: 'hours', hours: 0 } }, { trigger: { kind: 'open', permissions: ['*'] } }]) a.throws(() => Q.draft({ ...input, ...patch }));
   const turn = (name, value = {}, state = {}) => {
     const message = { id: 'mtest' }, chatId = '0123456789abcdef';
@@ -30,7 +30,7 @@ async function main() {
   turn1.message.streaming = true; await a.rejects(() => service.confirm(turn1.approval(true), turn1.message)); delete turn1.message.streaming;
   await service.confirm(turn1.approval(false), turn1.message); a.equal(store.state.routines.length, 0);
   await a.rejects(() => service.confirm(turn1.approval(true), turn1.message));
-  turn1 = turn('create_schedule', input, { tabTainted: true }); a.equal(turn1.message.scheduleCards[0].tainted, true); a.ok(Q.TAINT.includes('Suggested from page content'));
+  turn1 = turn('create_schedule', input, { tabTainted: true }); a.equal(turn1.message.scheduleCards[0].tainted, true); a.ok(Q.TAINT === 'From page content');
   await service.confirm(turn1.approval(true), turn1.message); a.equal(store.state.routines.length, 1);
   const saved = store.state.routines[0], clocks = JSON.stringify(saved.clocks); a.deepEqual(saved.budgets, defaults); a.equal(saved.permissions, undefined); a.equal(saved.sites[0], 'https://example.test');
   a.equal(fs.statSync(path.join(root, 'routines.json')).mode & 0o777, 0o600);
@@ -78,10 +78,12 @@ async function renderer() {
   const document = { createElement: tag => new Node(tag), getElementById: id => nodes[id], activeElement: null };
   const window = { dotPanelPresets: { addMasks() {}, symbol: () => '<svg></svg>' }, dotChat: { schedule: async () => { calls++; return { ok: true }; } } };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../pages/chat-schedules.js'), 'utf8'), { window, document, CSS: { escape: x => x }, Event: class {} });
-  const value = Q.draft(input), message = { id: 'm', scheduleCards: [{ token: 'a'.repeat(48), action: 'create_schedule', name: '<script>untrusted</script>', goal: value.goal, trigger: Q.phrase(value.triggers[0]), caps: Q.capsText(value.budgets), note: Q.NOTE, tainted: true, status: 'pending', symbols: Q.SYMBOLS }] };
+  const value = Q.draft(input), message = { id: 'm', scheduleCards: [{ token: 'a'.repeat(48), action: 'create_schedule', name: '<script>untrusted</script>', goal: value.goal, trigger: Q.phrase(value.triggers[0]), caps: Q.capsText(value.budgets), tainted: true, status: 'pending', symbols: Q.SYMBOLS }] };
   const [box] = window.DotChatSchedules.render(message, 'chat'), buttons = box.querySelectorAll('button');
   a.equal(buttons[0].textContent, 'Save schedule'); a.equal(buttons[1].textContent, 'Cancel');
   a.ok(box.children.some(n => n.textContent === Q.TAINT));
+  a.ok(!box.children.some(n => n.className === 'schedule-note'));
+  for (const text of [value.goal, Q.phrase(value.triggers[0]), Q.capsText(value.budgets)]) a.ok(box.children.some(n => n.textContent === text));
   a.equal(box.children[0].children[1].textContent, '<script>untrusted</script>', 'model text is only textContent');
   await buttons[0].onclick({ isTrusted: false }); a.equal(calls, 0);
   buttons[0].focus(); box.onkeydown({ key: 'ArrowRight', preventDefault() {} }); a.equal(focused, buttons[1]);
