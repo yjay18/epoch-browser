@@ -473,7 +473,7 @@ async function main() {
     const failed = results.filter(x => !x.ok).map(x => x.name);
     return process.stdout.write(JSON.stringify({ ok: !failed.length, passed: results.length - failed.length, failed }) + '\n', () => realExit(failed.length ? 1 : 0));
   };
-  // Integrator shortcut: DOT_E2E_ONLY=<suite>[,<suite>] (wave5, w6tabs, ui, spaces, downloads, browse, chat, performance, quick, widget, mem, aiset, reasoning, sched, copy, steps, markdown, chatui, wview, wcar, polish) runs focused suites on the same fixtures; the full run stays the gate.
+  // Integrator shortcut: DOT_E2E_ONLY=<suite>[,<suite>] (wave5, w6tabs, ui, spaces, downloads, browse, chat, performance, quick, widget, mem, aiset, reasoning, sched, copy, steps, markdown, chatui, wview, wcar, polish, fill) runs focused suites on the same fixtures; the full run stays the gate.
   const only = process.env.DOT_E2E_ONLY ? new Set(process.env.DOT_E2E_ONLY.replace('wave5', 'base,listen,image,voice').split(',')) : null;
   if (only) {
     if (process.env.DOT_E2E_PREDOCK) { await invoke('chat:toggle', shell, {}); await sleep(1500); } // reproduce the full run: chat dock loaded before the suites set their keys
@@ -501,6 +501,7 @@ async function main() {
     if (only.has('chatui')) try { await require(APP + '/test/e2eW6ChatUi.js')({ check, until, tabs, loaded, P0, invoke, base: BASE }); } catch (e) { check('W6 Chat UI checks ran to the end', false, e.stack); }
     if (only.has('wview')) try { await require(APP + '/test/e2eW7Wview.js')({ S, check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W7 Wview checks ran to the end', false, e.stack); }
     if (only.has('wcar')) try { await require(APP + '/test/e2eW7Wcar.js')({ S, check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W7 Wcar checks ran to the end', false, e.stack); }
+    if (only.has('fill')) try { await require(APP + '/test/e2eD3.js')({ check, until, sleep, P0, mainExports, invoke }); } catch (e) { check('pass D3 autofill checks ran to the end', false, e.stack); }
     if (only.has('polish')) try { await require(APP + '/test/e2eW7Polish.js')({ check, until, P0, mainExports }); } catch (e) { check('W7 Polish checks ran to the end', false, e.stack); }
     return finish();
   }
