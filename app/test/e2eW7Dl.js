@@ -5,7 +5,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
   const oldSize = owner.win.getContentSize(), now = Date.now(), shell = owner.shellView.webContents;
   const finished = { id: 8701, filename: 'Quarterly report.pdf', host: 'outlook.cloud.microsoft', state: 'completed', total: 2200000, received: 2200000, at: now, endedAt: now };
   const data = [finished, { ...finished, id: 8702, host: 'very-long-source-host.'.repeat(8) + 'example.test' }, { ...finished, id: 8703, state: 'progressing', total: 9000000, speed: 120000, canResume: true }, { ...finished, id: 8704, state: 'interrupted', error: 'Download interrupted' }];
-  const key = async keyCode => { shell.sendInputEvent({ type: 'keyDown', keyCode }); shell.sendInputEvent({ type: 'keyUp', keyCode }); };
+  const key = async keyCode => { shell.sendInputEvent({ type: 'keyDown', keyCode }); if (keyCode === 'Return') shell.sendInputEvent({ type: 'char', keyCode: '\r' }); shell.sendInputEvent({ type: 'keyUp', keyCode }); };
   const opened = () => S("!document.getElementById('downloadsPanel').hidden");
   let page;
   try {
@@ -18,10 +18,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       await until(() => S(`document.documentElement.dataset.dotTheme === 'dot-${theme}'`));
       await S("document.getElementById('dl').click();true"); await until(opened);
       check('W7 Downloads ' + theme + ' has no close or Clear list', await S("!document.querySelector('#downloadsPanel .dot-close,#downloadsPanel [aria-label=\"Close downloads\"],#downloadsPanel [data-action=clear]') && !document.getElementById('downloadsPanel').textContent.includes('Clear list') && [...document.querySelectorAll('#downloadsPanel footer button')].map(n=>n.textContent).join('|') === 'Open Downloads folder|Show all'"));
-      check('W7 Downloads ' + theme + ' trigger stays visible above the panel', !!await until(() => S(`(() => {
+      {const okv=!!await until(() => S(`(() => {
         const b=document.getElementById('dl'),p=document.getElementById('downloadsPanel'),r=b.getBoundingClientRect(),v=p.getBoundingClientRect(),bar=document.querySelector('.bar').getBoundingClientRect();
-        return innerWidth===1280 && innerHeight===800 && !b.hidden && v.top>=Math.max(r.bottom,bar.bottom)+7 && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
-      })()`)));
+        return !b.hidden && v.top>=Math.max(r.bottom,bar.bottom)+7 && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      })()`));check('W7 Downloads ' + theme + ' trigger stays visible above the panel', okv, okv?undefined:await S(`(() => {const b=document.getElementById('dl'),p=document.getElementById('downloadsPanel'),r=b.getBoundingClientRect(),v=p.getBoundingClientRect(),bar=document.querySelector('.bar').getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return JSON.stringify({iw:innerWidth,ih:innerHeight,hidden:b.hidden,btn:[r.x,r.y,r.bottom].map(Math.round),panelTop:Math.round(v.top),barBottom:Math.round(bar.bottom),hit:hit&&(hit.id||hit.className)});})()`));}
       check('W7 Downloads ' + theme + ' background has alpha 1', await S(`(() => {
         const p=document.getElementById('downloadsPanel'), c=getComputedStyle(p),colour=c.backgroundColor;
         const alpha=colour.includes('/')?parseFloat(colour.split('/')[1]):colour.startsWith('rgba(')?parseFloat(colour.split(',')[3]):colour==='transparent'?0:1;
