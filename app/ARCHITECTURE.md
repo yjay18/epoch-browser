@@ -9484,3 +9484,30 @@ and `DOT_E2E_ONLY=steps` against a loopback provider and hidden dock. It covers 
 native-button key contracts, list arrows/Escape, persisted reload, old messages and web-sender refusal.
 The existing `passW6Chat` and `passW6Widget` fixtures show collapsed tool blocks; screenshot totals remain **291 PNGs**.
 Electron e2e, native input and screenshot capture require the integrator; this sandbox runs Node only. No commit.
+
+## 99. Chat Markdown
+
+`pages/chat-markdown.js` is the shared reply renderer for the chat tab and dock. It builds DOM nodes only;
+model HTML, attributes and image syntax stay text. HTTP(S) links alone get anchors, routed through the existing
+`dotChat.openLink` handler into a new Dot tab. No IPC, network transport, persistence or dependencies are added;
+existing sender checks, private memory-only chats and §55 HTTP handling remain unchanged. Reply source stays
+Markdown in the message; code-copy uses the original fenced contents and the existing copy button.
+
+The block parser supports GFM tables with alignment and inline cells, headings 1–4, quotes, rules, nested ordered
+and unordered lists, disabled task checkboxes, fenced code and paragraphs retaining line breaks. The inline
+delimiter stack handles nested bold/italic, triples, underscores, strikethrough, inline code and HTTP(S) autolinks.
+Intraword underscores stay literal. An unfinished fence stays plain text; a table at the streaming tail stays plain
+until a line boundary ends it or the final message arrives. Every paint parses the source afresh in O(n) bounded
+passes; block/inline DOM nesting and table columns cap at 64, with oversized content shown as text. Chunk paints coalesce through
+a 16 ms timer so hidden renderers need no animation frames. The completed message follows the same full parse.
+
+`pages/chat-markdown.css` uses the shared light/dark colours, small sans table text, hairline row borders and muted
+headers without zebra stripes. Tables scroll within a focusable region; Tab and arrow scrolling use native browser
+behaviour. Existing link/copy buttons and focus-visible rings remain. Streaming content has no entry animation (§76).
+
+`test/w6-markdown.js` runs in npm check with `test/fixtures/w6-markdown.json`: the owner's table/header and exact
+nested-bold sentence, every required feature, HTML/URL attacks, every streaming prefix, final-parse equality,
+hidden paint scheduling and adversarial 64k inputs. `test/e2eW6Markdown.js`, full-suite and `DOT_E2E_ONLY=markdown`,
+uses loopback SSE in the hidden dock to check the streaming fallback, three-column table, strong/em nesting,
+scroll/font styles, unchanged stored source, reopened output and inert hostile markup. Electron execution belongs
+to the integrator; screenshot totals stay **291 PNGs** and no new capture scene is added.

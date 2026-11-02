@@ -102,13 +102,11 @@ select.field option, select.field optgroup { background: var(--panel, var(--bg))
 .md h3 { font-size: 16px; } .md h4 { font-size: 15px; } .md h5, .md h6 { font-size: 14.5px; }
 .md ul, .md ol { padding-left: 22px; }
 .md li + li { margin-top: 3px; }
-.md li.nest { margin-left: 18px; }
 .md blockquote { border-left: 2px solid var(--line-strong); padding-left: 12px; color: var(--soft); }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .md a.link { color: var(--accent); text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
 .md a.link:hover { border-bottom-color: var(--accent); }
 .md code.ic { font: 12.5px var(--mono); padding: 1px 5px; border-radius: 5px; background: color-mix(in srgb, var(--fg) 7%, transparent); }
-.md pre.table { font: 12px/1.5 var(--mono); color: var(--soft); overflow-x: auto; white-space: pre; }
 .code { border: 1px solid var(--line); border-radius: 10px; background: var(--panel, var(--bg)); overflow: hidden; }
 .code-head { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); }
 .code .lang { font-size: 10.5px; color: var(--muted); }

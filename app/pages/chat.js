@@ -57,34 +57,13 @@ function ago(at) {
   return s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : Math.floor(s / 86400) + 'd';
 }
 
-// ---------- safe Markdown: a small block + inline parser that builds DOM nodes ----------
-const INLINE = /(`+)([^`][\s\S]*?)\1(?!`)|\*\*([^*]+?)\*\*|__([^_]+?)__|(?<![\w*])\*([^*\s][^*]*?)\*(?!\w)|(?<!\w)_([^_\s][^_]*?)_(?!\w)|~~([^~]+?)~~|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"\]])/g;
-
+// ---------- safe Markdown and existing link/code actions ----------
 function link(text, url) {
   const a = el('a', 'link', text);
-  a.href = url; // only http(s) reaches here (the pattern above); a click opens a new web tab through main
+  a.href = url; // the Markdown parser admits only http(s); clicks open a new web tab through main
   a.title = url;
   a.addEventListener('click', e => { e.preventDefault(); call(api.openLink(url)).then(r => { if (!r.ok) status(errText(r), true); }); });
   return a;
-}
-function inline(parent, text) {
-  let last = 0;
-  for (const m of text.matchAll(INLINE)) {
-    if (m.index > last) parent.append(text.slice(last, m.index));
-    last = m.index + m[0].length;
-    if (m[1]) parent.append(el('code', 'ic', m[2].replace(/^ (.*) $/, '$1')));
-    else if (m[3] || m[4]) inline(parent.appendChild(el('strong')), m[3] || m[4]);
-    else if (m[5] || m[6]) inline(parent.appendChild(el('em')), m[5] || m[6]);
-    else if (m[7]) inline(parent.appendChild(el('s')), m[7]);
-    else if (m[8]) parent.append(link(m[8], m[9]));
-    else if (m[10]) parent.append(link(m[10], m[10]));
-  }
-  if (last < text.length) parent.append(text.slice(last));
-}
-/** Lines of a paragraph keep their breaks (chat replies use single newlines on purpose). */
-function inlineLines(parent, lines) {
-  lines.forEach((l, i) => { if (i) parent.append(el('br')); inline(parent, l); });
-  return parent;
 }
 function codeBlock(lang, text) {
   const copy = button('Copy', 'copy mono', 'Copy code', async () => {
@@ -95,64 +74,8 @@ function codeBlock(lang, text) {
   const pre = el('pre', null, null, el('code', null, text));
   return el('div', 'code', null, el('div', 'code-head', null, el('span', 'lang mono', lang || 'Code'), copy), pre);
 }
-const FENCE = /^\s{0,3}(`{3,}|~{3,})\s*([\w+#.-]*)/;
-const LIST = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
-const HEAD = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
-const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
-const isBlockStart = l => FENCE.test(l) || HEAD.test(l) || RULE.test(l) || /^\s*>/.test(l) || /^\s*\|/.test(l) || LIST.test(l);
-
-/** Markdown text -> DocumentFragment. Unclosed fences (a reply still streaming) render as code so far. */
-function md(src) {
-  const frag = document.createDocumentFragment();
-  const lines = String(src).replace(/\r\n?/g, '\n').split('\n');
-  for (let i = 0; i < lines.length;) {
-    const line = lines[i];
-    const f = FENCE.exec(line);
-    if (f) {
-      const body = [];
-      for (i++; i < lines.length && !new RegExp('^\\s{0,3}' + f[1][0] + '{' + f[1].length + ',}\\s*$').test(lines[i]); i++) body.push(lines[i]);
-      i++;
-      frag.append(codeBlock(f[2], body.join('\n')));
-      continue;
-    }
-    if (!line.trim()) { i++; continue; }
-    const h = HEAD.exec(line);
-    if (h) { frag.append(inlineLines(el('h' + Math.min(h[1].length + 2, 6), 'h'), [h[2]])); i++; continue; }
-    if (RULE.test(line)) { frag.append(el('hr')); i++; continue; }
-    if (/^\s*>/.test(line)) {
-      const q = [];
-      for (; i < lines.length && /^\s*>/.test(lines[i]); i++) q.push(lines[i].replace(/^\s*>\s?/, ''));
-      frag.append(el('blockquote', null, null, md(q.join('\n'))));
-      continue;
-    }
-    if (/^\s*\|/.test(line)) { // tables stay aligned as monospace text (shortcut: no cell layout; upgrade if replies need it)
-      const t = [];
-      for (; i < lines.length && /^\s*\|/.test(lines[i]); i++) t.push(lines[i].trim());
-      frag.append(el('pre', 'table', t.join('\n')));
-      continue;
-    }
-    const li = LIST.exec(line);
-    if (li) { // shortcut: nested items are shown flat with their indent; upgrade to real nesting if replies need it
-      const ordered = /\d/.test(li[2]);
-      const list = el(ordered ? 'ol' : 'ul');
-      if (ordered && parseInt(li[2], 10) > 1) list.start = parseInt(li[2], 10);
-      for (; i < lines.length; i++) {
-        const m = LIST.exec(lines[i]);
-        if (m && /\d/.test(m[2]) === ordered) {
-          const item = inlineLines(el('li'), [m[3]]);
-          if (m[1].length >= 2) item.className = 'nest';
-          list.append(item);
-        } else if (lines[i].trim() && !isBlockStart(lines[i]) && list.lastChild) { list.lastChild.append(el('br')); inline(list.lastChild, lines[i].trim()); }
-        else break;
-      }
-      frag.append(list);
-      continue;
-    }
-    const para = [];
-    for (; i < lines.length && lines[i].trim() && (!para.length || !isBlockStart(lines[i])); i++) para.push(lines[i]);
-    frag.append(inlineLines(el('p'), para));
-  }
-  return frag;
+function md(src, streaming = false) {
+  return window.DotChatMarkdown.render(src, { document, link, codeBlock, streaming });
 }
 
 // ---------- messages ----------
@@ -209,7 +132,7 @@ function msgNode(m) {
 const undoneMemories = new Set();
 function fillReply(node, m) {
   const body = el('div', 'md');
-  if (m.text) body.append(md(m.text));
+  if (m.text) body.append(md(m.text, !!m.streaming));
   if (m.streaming && (m.waiting || !m.text)) body.append(el('p', 'wait', m.waiting || 'Thinking…')); // "Waiting for Anthropic…" until its first output
   const note = noteOf(m);
   node.setAttribute('aria-busy', String(!!m.streaming)); // screen readers hear the reply once it is complete
@@ -247,9 +170,9 @@ function renderSpend() {
 const near = () => { const l = $('log'); return l.scrollHeight - l.scrollTop - l.clientHeight < 80; };
 
 let frame = 0;
-function paintLive() { // one repaint per animation frame while text streams in
+function paintLive() { // coalesce chunks even when a hidden renderer draws no animation frames
   if (frame) return;
-  frame = requestAnimationFrame(() => {
+  frame = setTimeout(() => {
     frame = 0;
     const m = S.live && S.messages.find(x => x.id === S.live.messageId);
     const node = m && replyNode(m.id);
@@ -257,7 +180,7 @@ function paintLive() { // one repaint per animation frame while text streams in
     const stick = near();
     fillReply(node, m);
     if (stick) $('log').scrollTop = $('log').scrollHeight;
-  });
+  }, 16);
 }
 
 // ---------- the sidebar ----------
