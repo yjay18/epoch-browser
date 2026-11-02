@@ -265,7 +265,7 @@ function popupOf(win, P, prefs) {
   win.contentView.addChildView(view);
   const p = { view, open: null, ready: wc.loadFile(path.join(__dirname, 'shell', 'fill.html')).catch(() => {}) };
   popups.set(win, p);
-  win.once('closed', () => { popups.delete(win); seqs.delete(win); });
+  p.closed = () => { close(win); popups.delete(win); seqs.delete(win); }; win.once('closed', p.closed);
   return p;
 }
 
@@ -276,18 +276,20 @@ function close(win) {
   const o = p.open;
   p.open = null;
   for (const off of o.off) { try { off(); } catch {} }
-  if (!p.view.webContents.isDestroyed()) p.view.setVisible(false);
+  popups.delete(win); win.removeListener('closed', p.closed);
+  if (!win.isDestroyed()) win.contentView.removeChildView(p.view);
+  if (!p.view.webContents.isDestroyed()) p.view.webContents.close();
 }
 
 async function show(o) {
-  const p = popupOf(o.win, o.P, o.prefs); // prefs: --shot's offscreen rendering, as the tabs'
   close(o.win);
   const view = o.tabs.viewOf(o.tabId);
   if (!view || o.wc.isDestroyed()) return;
+  const p = popupOf(o.win, o.P, o.prefs); // prefs: --shot's offscreen rendering, as the tabs'
   const st = { ...o, sel: -1, off: [], at: Infinity }; // at: when it went on screen
   p.open = st;
   await p.ready;
-  if (p.open !== st || o.wc.isDestroyed()) return;
+  if (p.open !== st || o.wc.isDestroyed()) { if (p.open === st) close(o.win); return; }
   const send = () => p.view.webContents.send('fill:show', { items: st.items.map(({ title, sub }) => ({ title, sub })), sel: st.sel });
   const on = (em, ev, fn) => { em.on(ev, fn); st.off.push(() => em.removeListener(ev, fn)); };
   on(o.wc, 'before-input-event', (e, i) => { // the page never sees the keys the list takes

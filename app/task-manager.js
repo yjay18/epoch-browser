@@ -37,21 +37,18 @@ function inventory(P, { windows, managers, contents, ghosts, extensions }) {
   return rows;
 }
 function register(ctx) {
-  const data = P => {
-    const contents = require('electron').webContents.getAllWebContents();
-    const rows = inventory(P, { windows: ctx.windows(), managers: require('./tabs').allManagers(), contents, ghosts: require('./ghost')._views(P), extensions: require('./extensions')._sessions() });
-    return { rows, contents };
-  };
   ctx.handle('tasks:open', (_p, { W }) => { require('./sidebar').close(W); return { ok: true, id: W.tabs.openInternal('tasks') }; });
   ctx.handle('tasks:list', (_p, { profile: P, W }) => {
     if (!W.tabs.list().tabs.some(t => t.id === W.tabs.activeId() && t.internal === 'tasks')) return { ok: false, error: 'not-open' };
-    const { rows, contents } = data(P);
-    return { ok: true, items: measurements(rows, ctx.app.getAppMetrics(), contents) };
+    const { items, total, groups, breakdown } = require('./w6-memory').snapshot(P, ctx);
+    return { ok: true, items, total, groups, breakdown };
   });
   ctx.handle('tasks:end', ({ id }, { profile: P, W }) => {
     if (typeof id !== 'string' || id.length > 160 || !W.tabs.list().tabs.some(t => t.id === W.tabs.activeId() && t.internal === 'tasks')) return { ok: false, error: 'bad-input' };
-    const row = data(P).rows.find(r => r.id === id);
-    return row?.end ? { ok: !!row.end() } : { ok: false, error: 'not-found' };
+    const current = require('./w6-memory').snapshot(P, ctx);
+    const item = current.items.find(r => r.id === id && r.canEnd);
+    const row = item && current.rows.find(r => r.id === id && r.action);
+    return row?.end ? Promise.resolve(row.end()).then(ok => ({ ok: !!ok })) : { ok: false, error: 'not-found' };
   });
 }
 module.exports = { inventory, measurements, register };

@@ -19,12 +19,13 @@ function register(ctx) {
     if (!owners.has(sender)) {
       const s = { tokens: new Map(), calls: new Set(), spoken: 0, generation: 0 };
       owners.set(sender, s);
-      const stop = () => { s.generation++; for (const c of s.calls) c.abort(); s.tokens.clear(); s.spoken = 0; require('./permissions').media.disarmMic(sender); };
+      const stop = () => { s.generation++; for (const c of s.calls) c.abort(); s.tokens.clear(); s.spoken = 0; s.capture = false; require('./permissions').media.disarmMic(sender); };
       sender.once('destroyed', stop); sender.on('did-start-navigation', (e, _url, inPlace, main) => { if ((e?.isMainFrame ?? main) && !(e?.isSameDocument ?? inPlace)) stop(); });
       s.stop = stop;
     }
     return owners.get(sender);
   }
+  module.exports.active = sender => !!sender && (!!owners.get(sender)?.calls.size || !!owners.get(sender)?.capture);
   module.exports.privateUseAllowed = (sender, P, operation, value) => {
     const token = typeof value === 'string' && session(sender).tokens.get(value);
     return !P.incognito || require('./incognito').aiOn(P) && !!token && token.P === P && token.operation === operation && token.until >= Date.now();
@@ -61,8 +62,7 @@ function register(ctx) {
       const token = typeof p.confirmationToken === 'string' && session(sender).tokens.get(p.confirmationToken);
       if (!require('./incognito').aiOn(profile) || !token || token.P !== profile || token.operation !== 'transcribe' || token.until < Date.now()) return denied('Confirm this use in your private window');
     }
-    session(sender);
-    return media.armMic(sender, 5000);
+    const s = session(sender), r = await media.armMic(sender, 5000); if (r.ok) s.capture = true; return r;
   }, SENDERS);
   // The §50 confirmation is a main-owned bar card. Tokens never pass through page content and end on Stop/navigation.
   ctx.handle('media:confirm', async ({ operation }, { profile: P, W, sender }) => {

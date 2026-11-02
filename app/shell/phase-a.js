@@ -142,6 +142,7 @@ async function refreshPerformance() {
   $('#ramGauge').innerHTML = dotPerformance.dial('ramDial', r.ramMB / (r.totalGB * 1024));
   $('#cpuGauge').innerHTML = dotPerformance.dial('cpuDial', r.cpu / 100);
   $('#ramUsage').textContent = `Dot uses ${(r.ramMB / 1024).toFixed(1)} of ${r.totalGB.toFixed(0)} GB`;
+  globalThis.DotMemoryUI?.breakdown(r.breakdown);
   $('#cpuUsage').textContent = `${r.cpu.toFixed(1)}%`;
   $('#ramLimit').max = Math.ceil(r.totalGB);
   $('#ramEnabled').checked = r.limiter.ramGB > 0; $('#ramLimit').disabled = !$('#ramEnabled').checked;

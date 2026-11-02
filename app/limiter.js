@@ -20,7 +20,7 @@ function snapshot(P) {
   for (const t of rows) { const pid = t.wc.getOSProcessId(); counts.set(pid, (counts.get(pid) || 0) + 1); }
   const top = rows.map(t => { const pid = t.wc.getOSProcessId(); return { id: t.id, title: t.title, sleeping: !!t.sleeping, canSleep: eligible(t, busy(P)),
     ramMB: (byPid.get(pid)?.memory?.workingSetSize || 0) / 1024 / counts.get(pid), shared: counts.get(pid) > 1 }; }).sort((a, b) => b.ramMB - a.ramMB).slice(0, 5);
-  return { ok: true, ...totals(metrics), totalGB: os.totalmem() / 1024 ** 3, top, limiter: cfg(P), schedules: settings.of(P).get('schedules'), teaching: settings.of(P).get('teaching'), backgroundAgent: settings.of(P).get('backgroundAgent') };
+  return { ok: true, ...totals(metrics), totalGB: os.totalmem() / 1024 ** 3, breakdown: require('./w6-memory').snapshot(P, ctx, metrics).breakdown, top, limiter: cfg(P), schedules: settings.of(P).get('schedules'), teaching: settings.of(P).get('teaching'), backgroundAgent: settings.of(P).get('backgroundAgent') };
 }
 /** A process shared with a visible tab, shell, panel or ghost must never be demoted. */
 function throttle() {

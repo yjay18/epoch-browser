@@ -149,7 +149,7 @@ function view(P,id=profiles.windowOf(P)?.dashboardId,{filters,wait=false,readOnl
   w.meta=require('./dashboard-sources').meta(w);const handler=sourceRegistry.get(w.source?.kind);if(!handler)continue;
   const apply=value=>{applySnapshot(w,value,filter);if(!P.incognito&&!readOnly&&!filter&&!of(P).draftOf(d.id))require('./widget-alerts').check(P,w);},filter=w.follows?selected[w.follows]:null;
   const failed=()=>{w.meta={...(w.meta||{label:'Source',updatedAt:0,staleAfter:60000}),updatedAt:0,error:'Source unavailable',retry:true};};
-  try{const value=require('./dashboard-linked').snapshot(handler,P,w,{force:false,filter,readOnly});if(value?.then){if(wait)pending.push(Promise.resolve(value).then(apply).catch(failed));else value.catch(()=>{});}else apply(value);}catch{failed();}
+  try{const value=require('./dashboard-linked').snapshot(handler,P,w,{force:false,filter,readOnly});if(value?.then){require('./w6-memory').refresh(P,1);const done=Promise.resolve(value).finally(()=>require('./w6-memory').refresh(P,-1));if(wait)pending.push(done.then(apply).catch(failed));else done.catch(()=>{});}else apply(value);}catch{failed();}
  }
  const finish=()=>({...r,revision:of(P).state.revision,glyphs:require('./data/widget-glyphs.json')});return wait?Promise.all(pending).then(finish):finish();
 }
@@ -163,7 +163,8 @@ async function refresh(P,widgetId){
  if(P.incognito)K.bad('not in an incognito window');const s=of(P),found=s.find(K.str(widgetId,80));if(!found)K.bad('widget not found');if(s.draftOf(found.dashboard.id))K.bad('accept or discard the chat changes first');
  let times=refreshTimes.get(P);if(!times){times=new Map();refreshTimes.set(P,times);}const now=Date.now();if(times.has(widgetId)&&now-times.get(widgetId)<10000)return {ok:false,error:'busy',message:'Try again in a few seconds'};times.set(widgetId,now);
  const w=found.widget,handler=sourceRegistry.get(w.source?.kind);if(!handler)K.bad('source unavailable');
- try{const result=handler.refresh?await handler.refresh(P,w,{force:true}):null;if(result&&result.ok!==true)return result;const widget=clone(s.find(widgetId).widget),value=await handler.snapshot(P,widget,{force:true});applySnapshot(widget,value);require('./widget-alerts').check(P,widget);return {...result,ok:true,widget};}catch{return {ok:false,error:'unavailable',message:'Source unavailable'};}
+ require('./w6-memory').refresh(P,1);
+ try{const result=handler.refresh?await handler.refresh(P,w,{force:true}):null;if(result&&result.ok!==true)return result;const widget=clone(s.find(widgetId).widget),value=await handler.snapshot(P,widget,{force:true});applySnapshot(widget,value);require('./widget-alerts').check(P,widget);return {...result,ok:true,widget};}catch{return {ok:false,error:'unavailable',message:'Source unavailable'};}finally{require('./w6-memory').refresh(P,-1);}
 }
 const of=profiles.scoped(create);
 const shown=(P,W)=>[W.tabs.viewOf(W.tabs.activeId()),backgrounds.get(P.id)?.view].filter(v=>v?.getVisible()); // what is on screen before a switch

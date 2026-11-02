@@ -205,7 +205,7 @@ const VALIDATE = {
       if (p.color !== undefined && (typeof p.color !== 'string' || !/^#[a-fA-F0-9]{6}$/.test(p.color))) bad('invalid panel colour');
       const preset = symbols.presetFor(u.href);
       const zoom = p.zoom === undefined ? (['whatsapp', 'messenger'].includes(preset) ? .8 : 1) : oneOf(p.zoom, require('./nav-extras').FACTORS, 'panel zoom');
-      return { id, name, url: u.href, showUnread: p.showUnread === undefined ? true : bool(p.showUnread, 'show unread'), ...(p.favicon ? { favicon: p.favicon } : {}), ...(p.icon ? { icon: { kind: p.icon.kind, value: p.icon.value } } : {}), ...(p.color ? { color: p.color.toLowerCase() } : {}), width: int(p.width === undefined ? 760 : p.width, 360, 10000, 'panel width'), zoom };
+      return { id, name, url: u.href, showUnread: p.showUnread === undefined ? true : bool(p.showUnread, 'show unread'), keepRunning: p.keepRunning === undefined ? false : bool(p.keepRunning, 'keep running'), ...(p.favicon ? { favicon: p.favicon } : {}), ...(p.icon ? { icon: { kind: p.icon.kind, value: p.icon.value } } : {}), ...(p.color ? { color: p.color.toLowerCase() } : {}), width: int(p.width === undefined ? 760 : p.width, 360, 10000, 'panel width'), zoom };
     });
     return { enabled: bool(v.enabled, 'enabled'), panels, width: Math.max(360, int(v.width, 280, 10000, 'panel width')) };
   },

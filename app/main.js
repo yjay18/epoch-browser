@@ -204,7 +204,7 @@ function newWindow(P, fill) {
 /** opts.fill(m): a new window's tabs (newWindow); opts.body: a saved window's tabs (27.4); neither: P's session file. */
 function createWindow(P, { fill, body } = {}) {
   const W = { profile: P, win: null, shellView: null, tabs: null, dock: null, dockOpen: false, ghostView: null, ghostsOpen: false, overlayOpen: false, barH: BAR_H,
-    viewPrefs: OFFSCREEN, barRevealed: false, prompts: new Map(), shellReady: null, saveTimer: null, live: new Set(), pending: new Map(),
+    memory: require('./w6-memory'), viewPrefs: OFFSCREEN, barRevealed: false, prompts: new Map(), shellReady: null, saveTimer: null, live: new Set(), pending: new Map(),
     agentTabs: new Set(), winFs: false, fsTarget: null, fsOwned: false }; // pass FS (28): macOS full screen now, what Dot asked for, entered for a page; per window
   const firstOfP = !windowsOf(P).length;
   const crashed = firstOfP && require('./recovery').begin(P);
@@ -496,6 +496,8 @@ function layout(W) {
   send(W, 'layout:update', { ...options, autoHide, fullscreen: W.winFs, pageLeft: left, pageRight: right, barHeight: W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar, revealed: visibleH > 4 });
   pluginHost.layout(W.profile);
   dashboards.syncBackground(W.profile);
+  W.memory?.track(W);
+  if (!options.verticalTabs && W.tabRail) motion.settled().then(() => { if (!W.tabRail?.getVisible()) W.memory?.release(W, 'tabRail'); });
 }
 
 /** The ghost list covers this window's tab area without becoming a tab or changing the active page. */
@@ -521,6 +523,7 @@ function setGhosts(W, open) {
   else { endPageFs(W); ownerFill.close(W.win); }
   layout(W);
   if (W.ghostNeedsLoad) { W.ghostNeedsLoad = false; W.ghostView.webContents.loadURL(tabs.GHOSTS_URL).catch(() => setGhosts(W, false)); }
+  if (!open) motion.settled().then(() => { if (!W.ghostsOpen) W.memory?.release(W, 'ghostView'); });
   ghost.paint();
   if (open) W.ghostView.webContents.focus();
   else W.tabs.wcOf(W.tabs.activeId())?.focus();
@@ -1280,6 +1283,7 @@ app.whenReady().then(async () => {
   require('./source-local').register(ctx);require('./focus').register(ctx);require('./site-time').register(ctx);
   require('./space-sleep').register(ctx);
   require('./external-apps').register(ctx);
+  require('./w6-memory').register(ctx);
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
   app.on('second-instance', (_e, argv, cwd) => {

@@ -113,6 +113,7 @@ function close(W, focus = true, animate = true) {
       if (frame) motion.place(W.win, frame, motion.target(frame), false);
     } else { motion.cancel(p.view); dispose(); if (frame) { motion.place(W.win, frame, motion.target(frame), false); motion.cancel(frame); } }
   } else if (frame) { motion.place(W.win, frame, motion.target(frame), false); motion.cancel(frame); }
+  motion.settled().then(() => { if (s.chrome === frame && !s.mode && frame) { s.chrome = null; if (W.navigationView === frame) W.navigationView = null; if (!W.win.isDestroyed()) W.win.contentView.removeChildView(frame); if (!frame.webContents.isDestroyed()) frame.webContents.close(); } });
   if (focus && !W.win.isDestroyed() && W.win.isFocused()) W.tabs.wcOf(W.tabs.activeId())?.focus();
 }
 function peekLink(m, value, space = m.currentSpace()) {
