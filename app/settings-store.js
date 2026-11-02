@@ -47,7 +47,8 @@ const DEFAULTS = Object.freeze({
   dns: { provider: 'off', nextdns: '', custom: '', strict: false }, // 69, browser-wide: secure DNS (secure-dns.js)
   media: require('./media-config').DEFAULTS,
   passwordHealth: { weekly: false },                             // 69: written only by password-health.js (Touch ID first)
-  reasoning: require('./reasoning').DEFAULTS
+  reasoning: require('./reasoning').DEFAULTS,
+  chatLayout: require('./chat-layout').DEFAULTS
 });
 const ENGINES = {
   duckduckgo: 'https://duckduckgo.com/?q=%s',
@@ -240,7 +241,8 @@ const VALIDATE = {
     v = withDefaults('agent', v);
     return { steps: int(v.steps, 10, 1000, 'step cap'), checkIn: v.checkIn === 0 ? 0 : int(v.checkIn, 5, 1000, 'check-in (0 = off)') };
   },
-  reasoning(v) { try { return require('./reasoning').validate(v); } catch (e) { bad(e.message); } }
+  reasoning(v) { try { return require('./reasoning').validate(v); } catch (e) { bad(e.message); } },
+  chatLayout(v) { try { return require('./chat-layout').validate(v); } catch (e) { bad(e.message); } }
 };
 
 /** @returns {{ok:true, value}|{ok:false, error:'bad-input', message:string}} prev: the key's current value */

@@ -1287,6 +1287,7 @@ app.whenReady().then(async () => {
   require('./space-sleep').register(ctx);
   require('./external-apps').register(ctx);
   require('./w6-memory').register(ctx);
+  require('./chat-layout').register(ctx);
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
   app.on('second-instance', (_e, argv, cwd) => {

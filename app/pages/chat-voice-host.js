@@ -116,7 +116,7 @@
       }
       stream?.getAudioTracks().forEach(t => { t.enabled = !muted; }); if (!muted && remote) remote.play().catch(() => {}); mute.textContent = muted ? 'Unmute mic' : 'Mute mic'; mute.setAttribute('aria-pressed', String(muted));
     };
-    const ready = Promise.all([media.capabilities(), api.voiceState()]).then(([c, s]) => { caps = c; preferences = s.settings; window.dotPanelPresets.addMasks(c.symbols); menuButton.innerHTML = window.dotPanelPresets.symbol('voice-menu'); $('voice').innerHTML = window.dotPanelPresets.symbol('voice-mic'); engine = preferences.voiceEngine; if (engine === 'realtime' && !caps.stt) engine = 'standard'; paintEngine(); });
+    const ready = Promise.all([media.capabilities(), api.voiceState()]).then(([c, s]) => { caps = c; preferences = s.settings; window.dotPanelPresets.addMasks(c.symbols); menuButton.innerHTML = window.dotPanelPresets.symbol('voice-menu'); $('voice').innerHTML = window.dotPanelPresets.symbol('voice-wave', 'currentColor'); $('voice').dataset.glyph = 'voice-wave'; engine = preferences.voiceEngine; if (engine === 'realtime' && !caps.stt) engine = 'standard'; paintEngine(); });
     api.on('voice:settings', ({ settings: next }) => {
       const previous = preferences; preferences = next;
       if (previous && next.voiceEngine !== engine) { stop(); engine = next.voiceEngine; paintEngine(); }

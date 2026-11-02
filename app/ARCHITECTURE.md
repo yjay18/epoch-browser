@@ -9567,3 +9567,40 @@ The new native check names are:
 - `W7 Chat tabs attached widget works after returning`
 - `W7 Chat tabs steps show the tab switches`
 - `W7 Chat tabs web sender cannot reach chat tools`
+
+
+## 100. Full chat list and compact composer
+
+`pages/chat-list.js` and `.css` own the chat list's search/+ row, full-width two-line history rows,
+dot-art options menu and resizer. Rename replaces the existing row with a named input; Enter/blur saves once,
+Escape cancels, and focus returns to the row. Delete retains its two-click, three-second confirmation. Menus
+anchor to the options trigger, clamp inside the viewport, close on outside press/focus leaving/scroll, support
+arrow/Home/End keys and Escape back to the trigger, and use §76 tokens with stationary reduced motion.
+The options glyph sits beside metadata so neither invisible controls nor hover shorten titles.
+
+The header's Chat list button collapses the list; its subtree becomes inert immediately. The separator captures
+one pointer, clamps to 200–420 px, saves once at release/cancellation/blur, and resets to 252 px on double-click
+or Home. Left/Right adjust 20 px; End selects 420 px. Hidden renderers need no animation frames. Width and
+full-tab visibility use the profile's `settings.json` key `chatLayout`, validated by `chat-layout.js`. The
+`chat:layout` channel admits only trusted chat main frames through main's existing sender gate, refuses unknown
+fields and invalid widths/types, and selects the profile from the sender. Private settings use the existing
+memory-only store; docked history is a temporary drawer and never saves full-tab visibility. No web storage,
+network, external app launch or dependency is added; §55 remains the HTTP boundary. ⌘N starts a new chat inside
+this page; ⌘⌥S toggles its list when no saved command uses that combination.
+
+Only the full tab's empty composer puts its single-line textarea beside controls, at most 64 px including
+padding. Content restores the existing growing textarea and height cap; attachments, voice status and actual
+errors may add their own height. The dock retains its controls-below-input geometry. The voice host now paints
+`voice-wave` from `data/voice-symbols.json` through `panel-presets.js` with `currentColor`: using `--fg` on a button
+whose background is also `--fg` had hidden the old mic. Five dot columns remain visible in both themes; text
+still chooses Send and busy chooses Stop. Additional list glyphs live in `data/chat-ui-symbols.json`.
+
+`test/w6-chatui.js` joins npm check: offline DOM interactions, focus, confirmation, pointer ownership/bounds,
+cancellation/reset, conflict detection, strict IPC/settings validation, disk reload, profile isolation, private
+non-persistence and waveform geometry/contrast. `test/e2eW6ChatUi.js` runs in the full suite and
+`DOT_E2E_ONLY=chatui`, using synthetic chats in the hidden runner and renderer-only voice availability. It checks
+real row/composer geometry, menu/rename, drag bounds, saved reload, toggling, waveform, send/stop and web-sender
+refusal. `e2e5d` and `voice-geometry.js` retain the dock contract and accept the compact full-tab row.
+`passW6ChatUi` reuses the four existing `w6-chat-{summary,continue}-{dark,light}` captures for the options menu,
+inline rename, collapsed/resized list and compact voice action. The screenshot total remains **291 PNGs**.
+Electron e2e and captures must be run by the integrator; this builder runs Node checks only.

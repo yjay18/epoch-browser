@@ -202,7 +202,7 @@ module.exports = async h => {
     const T = js => W(chatTab).executeJavaScript(js, true);
     await until(() => T(`typeof openMenu === 'function' && !!S.cat`));
     g = await rowGeo(T);
-    check('5d chat tab composer: one row under the input', g.oneRow && g.h <= 36 && !g.overflow && g.belowInput, g);
+    check('5d chat tab composer: one compact row with the empty input', g.oneRow && g.h <= 36 && !g.overflow && await T("$('composer').getBoundingClientRect().height<=64"), g);
     tabs.close(chatTab); chatTab = null;
     tabs.activate(web);
 
