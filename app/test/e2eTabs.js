@@ -177,14 +177,11 @@ module.exports = async h => {
     // ================= collapse and expand =================
     m.activate(B);
     g1 = await rl(G1); await click(bar, { x: g1.cx, y: g1.cy });
-    check('a click on the label opens its group menu', tabActions._lastMenu()?.some(i => i.label === 'Collapse group'));
-    item(tabActions._lastMenu(), 'Collapse group').click();
-    check('the group menu collapses the group', !!await until(() => m.groupOf(G1).collapsed === true) && await drawn()
+    check('a click on the label collapses the group', !!await until(() => m.groupOf(G1).collapsed === true) && await drawn()
       && await T(`(n => n.getAttribute('aria-expanded') === 'false' && n.querySelector('.gc').textContent === '2')(document.querySelector('.glabel[data-group="${G1}"]'))`), m.groupOf(G1));
     check('collapsing the active tab\'s group shows the nearest tab outside it', m.activeId() === C, m.activeId());
     g1 = await rl(G1); await click(bar, { x: g1.cx, y: g1.cy });
-    item(tabActions._lastMenu(), 'Expand group').click();
-    check('the group menu expands it', !!await until(() => m.groupOf(G1).collapsed === false) && await drawn());
+    check('a second click expands it', !!await until(() => m.groupOf(G1).collapsed === false) && await drawn());
     r = await invoke('groups:update', bar, { group: G1, collapsed: true });
     check('groups:update collapses too, and the bar follows', r.ok && r.group.collapsed === true && await drawn(), r);
     const Fx = await open('/foxtrot', 'Foxtrot');

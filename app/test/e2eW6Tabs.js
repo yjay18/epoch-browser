@@ -35,7 +35,7 @@ module.exports = async ({ S: rootS, check, until, mainExports, invoke }) => {
       plugins.configure({ theme: 'dot-' + theme }); await S('document.fonts.ready.then(()=>true)');
       check('W6 ' + theme + ' tabs use straight dividers and normal group surfaces', await S(`(() => { const n=document.querySelector('.tab[data-id="${beep}"]'), a=document.querySelector('.tab[data-id="${front}"]'); return getComputedStyle(n).borderRightColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(n,'::after').height === '2px' && getComputedStyle(a).borderTopRightRadius === '8px'; })()`));
       await S(`document.querySelector('.glabel[data-group="${g}"]').click();true`);
-      const menu = require('../tab-actions')._lastMenu(); check('W6 group chip opens the existing menu', !!menu?.find(i => i.label === 'Collapse group')); menu.find(i => i.label === 'Collapse group').click();
+      check('W6 clicking the group name collapses it', !!await until(() => tabs.groupOf(g)?.collapsed === true));
       check('W6 ' + theme + ' collapsed pill shows its count', !!await until(() => S(`document.querySelector('.glabel[data-group="${g}"] .gc')?.textContent === '2'`)));
       tabs.updateGroup(g, { collapsed: false }); await drawn(long);
     }

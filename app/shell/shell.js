@@ -349,7 +349,7 @@ tabsEl.addEventListener('click', e => {
   const n = e.target.closest('.tab:not(.leaving)'), x = e.target.closest('.x'), a = e.target.closest('.aud'), l = e.target.closest('.glabel');
   if (n && x) call(dot.tabs.close(+n.dataset.id));
   else if (n && a) muteTab(+n.dataset.id, a.getAttribute('aria-pressed') === 'true');   // never activates the tab
-  else if (l) call(dot.groups.menu(+l.dataset.group));
+  else if (l) toggleGroup(+l.dataset.group);   // click collapses or expands; right-click opens the group menu
   else if (n && +n.dataset.id !== activeId && offSplit(+n.dataset.id)) call(dot.tabs.activate(+n.dataset.id));
 });
 tabsEl.addEventListener('auxclick', e => { const n = e.button === 1 && e.target.closest('.tab:not(.leaving)'); if (n) call(dot.tabs.close(+n.dataset.id)); });
@@ -365,7 +365,7 @@ tabsEl.addEventListener('keydown', e => {
   if (e.target.closest('input')) return;
   const n = e.target.closest('.tab:not(.leaving), .glabel'); if (!n) return;
   const label = n.classList.contains('glabel');
-  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (label) call(dot.groups.menu(+n.dataset.group)); else call(dot.tabs.activate(+n.dataset.id)); }
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (label) toggleGroup(+n.dataset.group); else call(dot.tabs.activate(+n.dataset.id)); }
   else if (!label && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); call(dot.tabs.close(+n.dataset.id)); }
   else if (/^Arrow(Left|Right|Up|Down)$/.test(e.key)) {
     const items = [...tabsEl.querySelectorAll('.tab:not([hidden]):not(.leaving), .glabel')], i = items.indexOf(n);
@@ -375,6 +375,10 @@ tabsEl.addEventListener('keydown', e => {
 // The reply can beat the tab:active event: the bar then still held the old page's address, selected, and showed no picks
 function newTab() { call(dot.tabs.new()).then(r => { if (r.ok && Number.isInteger(r.id)) { activeId = r.id; restoreBar(); } focusCmd(); }); }
 function muteTab(id, muted) { call(dot.tabs.act(muted ? 'unmute' : 'mute', { id })).then(r => { if (!r.ok) echo(errText(r)); }); }
+function toggleGroup(gid) {
+  const g = groupList.find(x => x.id === gid);
+  if (g) call(dot.groups.update(gid, { collapsed: !g.collapsed })).then(r => { if (!r.ok) echo(errText(r)); });
+}
 // Rename (27.6): the label becomes a field; Enter or leaving it saves, Esc keeps the old name.
 function editGroup(gid) {
   const n = labelNodes.get(gid), g = groupList.find(x => x.id === gid);

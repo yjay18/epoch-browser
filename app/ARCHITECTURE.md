@@ -8607,7 +8607,7 @@ access, install or commit is introduced.
   after it. The flexible drag space precedes Search tabs, which stays at the right end. Button aria and ⌘T are unchanged.
 - Group pills use a dot, readable colour-mixed text, 16% tint and a 1 px tinted border. Tabs retain their normal
   surfaces; a rounded 2 px line connects the pill and its tabs (down the left edge in the rail). Collapsed pills show
-  `Name · count`. Click/Enter/Space opens the existing group menu; Collapse group/Expand group is appended to that
+  `Name · count`. Click/Enter/Space collapses or expands the group (as before §84); right-click opens the group menu, which also lists Collapse group/Expand group, appended to that
   menu, with the same live group checks. Arrow-key focus, focus-visible rings, rename and pointer drag/drop remain.
 - `test/w6-tabs.js`, appended to `npm run check`, exercises the real probe/observer and pure decisions: generated
   event sequences, beep/ended suppression, paused expiry, live streams, visible video, Media Session, malformed and
