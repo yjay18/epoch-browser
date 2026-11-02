@@ -1,12 +1,13 @@
 // Downloads: always confirmed in the bar, saved to the folder from the settings, progress, cancel, open/reveal.
 // OWNER: SAFETY builder; PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 14.5 and 17.9. Per profile: its own
 // list, staging under <profile>/downloads-staging (emptied when the profile's downloads first start), the card in its
-// window; the folder itself is browser-wide (Shared/settings.json). Nothing persisted.
+// window; the folder itself is browser-wide (Shared/settings.json). Recent metadata follows section 82.
 const fs = require('node:fs');
 const path = require('node:path');
 const profiles = require('./profiles');
 
-const MAX_ITEMS = 100;
+const recent = require('./downloads-recent');
+const MAX_ITEMS = 200;
 const TICK_MS = 250;
 // opened with "reveal in Finder" instead of being run; '' = no extension (could be a bare executable)
 const RISKY = new Set(['', 'app', 'command', 'sh', 'bash', 'zsh', 'csh', 'pkg', 'mpkg', 'dmg', 'terminal', 'tool', 'workflow', 'scpt',
@@ -67,7 +68,8 @@ function folderOk(dir) {
   catch { return false; }
 }
 
-const hostOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.host : ''; } catch { return ''; } };
+const hostOf = recent.hostOf;
+const consentHost = raw => { try { const u = new URL(raw); return /^https?:$/.test(u.protocol) ? u.host : ''; } catch { return ''; } };
 
 const ghostOwner = wc => { try { return require('./ghost').ownerOf(wc); } catch { return null; } };
 
@@ -84,20 +86,34 @@ function create(c) {
   fs.mkdirSync(staging, { recursive: true, mode: 0o700 });
   const folder = () => (P ? settings.of(P) : settings).get('downloads').dir || (c.app || require('electron').app).getPath('downloads'); // browser-wide
 
-  let seq = 0;
-  const items = []; // newest last: { d: DownloadState, item, file? }
+  const history = recent.create({ dir: c.userData, private: !!P?.incognito });
+  const items = history.items; // newest last: { d, item?, file?, url?, session? }
+  let seq = Math.max(0, ...items.map(x => x.d.id));
+  const savedStates = new Map();
+  const live = x => !!x.item && !x.ended && !x.blocked;
+  const trim = () => { while (items.length > MAX_ITEMS) { const i = items.findIndex(x => !live(x)); if (i < 0) break; savedStates.delete(items[i].d.id); items.splice(i, 1); } };
+  const send = (ch, data) => {
+    if (!c.windows) return c.send(ch, data);
+    for (const W of c.windows()) if (W.profile === P && !W.shellView?.webContents.isDestroyed()) W.shellView?.webContents.send(ch, data);
+  };
+  const changed = () => { send('downloads:changed', {}); (c.sendToAll || c.sendTo)?.('downloads', 'downloads:changed', {}); };
+  const view = x => ({ ...x.d, canRetry: recent.retryable(x), canResume: !x.ended && !!x.item?.canResume?.() });
   const emit = d => {
-    c.send('downloads:update', { ...d });
+    const x = find(d.id);
+    if (savedStates.get(d.id) !== d.state) { savedStates.set(d.id, d.state); history.save(); }
+    send('downloads:update', x ? view(x) : { ...d });
+    changed();
     for (const fn of updateHooks) { try { fn(P, { ...d }); } catch {} } // pass 4.5: takeover lists downloads made during a pause
   };
   const find = id => (Number.isInteger(id) && id > 0 ? items.find(x => x.d.id === id) : undefined);
 
   function blocked(url, filename, hit) {
     const d = { id: ++seq, filename: cleanName(filename), host: hostOf(url), state: 'interrupted', error: `Blocked · ${hit.list}`, received: 0, total: 0, at: Date.now() };
-    items.push({ d, item: null }); if (items.length > MAX_ITEMS) items.shift(); emit(d);
+    items.push({ d, item: null, blocked: true }); trim(); emit(d);
   }
 
-  async function onDownload(item, wc) {
+  async function onDownload(item, wc, sourceSession = null) {
+    sourceSession ||= wc && !wc.isDestroyed() ? wc.session : null;
     const id = ++seq, part = path.join(staging, id + '.part');
     item.setSavePath(part); // both synchronous: nothing is written outside staging until "save"
     let ended = null; // 'completed' | 'cancelled' | 'interrupted' once the item is done
@@ -109,17 +125,17 @@ function create(c) {
     const filename = cleanName(item.getFilename()), host = hostOf(item.getURL()) || hostOf(pageUrl) || 'this page';
     const size = formatSize(item.getTotalBytes());
     let hit = null;
-    for (const url of new Set([item.getURL(), ...(item.getURLChain?.() || [])])) { hit = await require('./safe-browsing').check(url, P, wc?.session, { download: true }); if (hit) break; }
+    for (const url of new Set([item.getURL(), ...(item.getURLChain?.() || [])])) { hit = await require('./safe-browsing').check(url, P, sourceSession, { download: true }); if (hit) break; }
     if (hit) {
       const d = { id, filename, host, state: 'interrupted', error: `Blocked · ${hit.list}`, received: 0, total: item.getTotalBytes(), at: Date.now() };
-      items.push({ d, item }); if (items.length > MAX_ITEMS) items.shift();
+      items.push({ d, item, blocked: true }); trim();
       item.cancel(); fs.rmSync(part, { force: true }); emit(d); return;
     }
     const ai = ghostOwner(wc); // a ghost tab's download is the AI's doing, and the card says so
     const canEditImage = ['image/png', 'image/jpeg', 'image/webp'].includes(item.getMimeType?.()) && item.getTotalBytes() <= require('./image-source').MAX_IMAGE;
     const editWindow = canEditImage && c.windows?.().find(W => W.profile === P && W.tabs?.list().tabs.some(t => W.tabs.wcOf(t.id) === wc));
     const choice = await c.prompt({
-      kind: 'download', origin: host, text: `${ai ? `· in a ghost tab driven by ${ai.owner} (an AI, not you) · ` : ''}wants to save “${filename}”${size ? ' · ' + size : ''}`,
+      kind: 'download', origin: consentHost(item.getURL()) || consentHost(pageUrl) || host, text: `${ai ? `· in a ghost tab driven by ${ai.owner} (an AI, not you) · ` : ''}wants to save “${filename}”${size ? ' · ' + size : ''}`,
       choices: [{ id: 'save', label: `save to ${path.basename(folder()) || folder()}` }, { id: 'cancel', label: 'cancel' }, ...(editWindow ? [{ id: 'edit', label: 'Edit image…' }] : [])], safe: 'cancel'
     }, { signal: failed.signal });
     if (!['save', 'edit'].includes(choice) || failed.signal.aborted) {
@@ -127,11 +143,13 @@ function create(c) {
       fs.rmSync(part, { force: true });
       return;
     }
-    const x = { d: { id, filename, host, state: 'progressing', received: item.getReceivedBytes(), total: item.getTotalBytes(), at: Date.now() }, item };
+    const x = { d: { id, filename, host, state: 'progressing', received: item.getReceivedBytes(), total: item.getTotalBytes(), at: Date.now() }, item, url: item.getURL(), session: sourceSession };
+    let sampleAt = Date.now(), sampleBytes = item.getReceivedBytes();
     items.push(x);
-    if (items.length > MAX_ITEMS) items.shift();
+    trim();
     const finish = state => {
-      Object.assign(x.d, { received: item.getReceivedBytes(), total: item.getTotalBytes() });
+      x.ended = true; trim();
+      Object.assign(x.d, { received: item.getReceivedBytes(), total: item.getTotalBytes(), endedAt: Date.now(), speed: 0 });
       if (state === 'completed' && choice === 'edit') {
         try {
           if (!editWindow || editWindow.win.isDestroyed() || fs.statSync(part).size > require('./image-source').MAX_IMAGE) throw Error();
@@ -152,16 +170,19 @@ function create(c) {
           // never falls back to another folder, and never keeps a file that Gatekeeper would not check
           Object.assign(x.d, { state: 'interrupted', error: /Gatekeeper/.test(e && e.message) ? e.message : 'folder unavailable' });
         }
-      } else x.d.state = state;
+      } else { x.d.state = state; if (state === 'interrupted') x.d.error = 'Download interrupted'; }
       fs.rmSync(part, { force: true });
       emit(x.d);
     };
     if (ended) return finish(ended); // finished while the card was up
     let last = 0;
     item.on('updated', (_e, state) => {
-      const s = item.isPaused() ? 'paused' : state, changed = s !== x.d.state;
+      const s = item.isPaused() || state === 'interrupted' && item.canResume?.() ? 'paused' : state, changed = s !== x.d.state;
       Object.assign(x.d, { state: s, received: item.getReceivedBytes(), total: item.getTotalBytes() });
-      if (changed || Date.now() - last >= TICK_MS) { last = Date.now(); emit(x.d); }
+      if (changed || Date.now() - last >= TICK_MS) {
+        last = Date.now(); x.d.speed = Math.max(0, (x.d.received - sampleBytes) * 1000 / Math.max(1, last - sampleAt));
+        sampleAt = last; sampleBytes = x.d.received; emit(x.d);
+      }
     });
     item.once('done', (_e, state) => finish(state));
     emit(x.d);
@@ -170,19 +191,35 @@ function create(c) {
 
   const done = id => {
     const x = find(id);
-    return x && x.d.state === 'completed' && x.file && fs.existsSync(x.file) ? x : null;
+    if (!x || x.d.state !== 'completed') return null;
+    if (x.file && fs.existsSync(x.file)) { if (x.d.missing) { delete x.d.missing; changed(); } return x; }
+    if (!x.d.missing) { x.d.missing = true; changed(); }
+    return null;
   };
   return {
     profile: P, onDownload, blocked,
-    list: () => items.map(x => ({ ...x.d })).reverse(),
+    list: () => items.map(view).reverse(),
+    file: id => find(id)?.file,
+    control(id, action) {
+      const x = find(id);
+      if (!x || x.ended || !x.item || !['progressing', 'interrupted'].includes(x.item.getState())) return false;
+      if (action === 'pause' && x.d.state === 'progressing') { x.item.pause(); x.d.state = 'paused'; }
+      else if (action === 'resume' && ['paused', 'interrupted'].includes(x.d.state) && x.item.canResume()) { x.item.resume(); x.d.state = 'progressing'; }
+      else return false;
+      emit(x.d); return true;
+    },
+    retry(id) { const x = find(id); if (!recent.retryable(x)) return false; x.session.downloadURL(x.url); return true; },
+    remove(id) { const i = items.findIndex(x => x.d.id === id); if (i < 0 || live(items[i])) return false; items.splice(i, 1); savedStates.delete(id); history.save(); changed(); return true; },
+    clear() { for (let i = items.length - 1; i >= 0; i--) if (!live(items[i])) { savedStates.delete(items[i].d.id); items.splice(i, 1); } history.save(); changed(); },
+    folder,
     cancel(id) {
       const x = find(id);
-      if (!x || (x.d.state !== 'progressing' && x.d.state !== 'paused') || x.item.getState() !== 'progressing') return false;
+      if (!x || (x.d.state !== 'progressing' && x.d.state !== 'paused') || !['progressing', 'interrupted'].includes(x.item.getState())) return false;
       x.item.cancel();
       return true;
     },
     done, // id -> { d, file } of a completed download still on disk, else null
-    dispose() { for (const x of items) { try { if (x.item.getState() === 'progressing') x.item.cancel(); } catch {} } }
+    dispose() { for (const x of items) { try { if (live(x)) x.item.cancel(); } catch {} } }
   };
 }
 
@@ -195,27 +232,13 @@ function register(ctx) {
     let inst;
     try { inst = of(P || profiles.fallback()); } catch { inst = null; } // a deleted or locked profile: nothing is saved
     if (!inst) { item.cancel(); return; }
-    inst.onDownload(item, wc).catch(err => {
+    inst.onDownload(item, wc, ses).catch(err => {
       process.stderr.write(`download failed: ${err && err.code || 'error'}\n`);
       try { item.cancel(); } catch {}
     });
   }));
 
-  ctx.handle('downloads:list', (_p, { profile } = {}) => ({ ok: true, items: of(profile).list() }));
-  ctx.handle('downloads:cancel', ({ id }, { profile } = {}) => (of(profile).cancel(id) ? { ok: true } : { ok: false, error: 'not-found', message: 'that is gone' }));
-  ctx.handle('downloads:open', async ({ id }, { profile } = {}) => {
-    const x = of(profile).done(id), { shell } = require('electron');
-    if (!x) return { ok: false, error: 'not-found', message: 'that is gone' };
-    if (isRisky(x.file)) { shell.showItemInFolder(x.file); return { ok: true, revealed: true }; }
-    const err = await shell.openPath(x.file);
-    return err ? { ok: false, error: 'internal', message: 'it could not be opened' } : { ok: true, revealed: false };
-  });
-  ctx.handle('downloads:reveal', ({ id }, { profile } = {}) => {
-    const x = of(profile).done(id);
-    if (!x) return { ok: false, error: 'not-found', message: 'that is gone' };
-    require('electron').shell.showItemInFolder(x.file);
-    return { ok: true };
-  });
+  require('./downloads-ipc').register(ctx, of, isRisky);
 }
 
 // pass 4.5 (ARCHITECTURE.md 17.9): fn(profile, DownloadState) on every downloads:update, for takeover.js.

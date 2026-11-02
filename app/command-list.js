@@ -184,7 +184,8 @@ const DotCommands = Object.freeze([
   },
   {
     c: '/downloads',
-    d: 'Show downloads'
+    d: 'Downloads',
+    shortcut: 'CmdOrCtrl+Shift+J'
   },
   {
     c: '/space',

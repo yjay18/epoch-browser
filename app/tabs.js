@@ -31,7 +31,8 @@ const INTERNAL = {
   captions: { label: 'dot://captions', url: pathToFileURL(path.join(P.PAGES_DIR, 'captions.html')).href, file: path.join(P.PAGES_DIR, 'captions.html'), preload: path.join(P.PAGES_DIR, 'preload-listen.js'), title: 'Live captions' },
   notes: { label: 'dot://notes', url: pathToFileURL(path.join(P.PAGES_DIR, 'notes.html')).href, file: path.join(P.PAGES_DIR, 'notes.html'), preload: path.join(P.PAGES_DIR, 'preload-notes.js'), title: 'Meeting notes' },
   art: { label: 'dot://art', url: pathToFileURL(path.join(P.PAGES_DIR, 'art.html')).href, file: path.join(P.PAGES_DIR, 'art.html'), preload: path.join(P.PAGES_DIR, 'preload-image.js'), title: 'Make art' },
-  'image-edit': { label: 'dot://image-edit', url: pathToFileURL(path.join(P.PAGES_DIR, 'image-edit.html')).href, file: path.join(P.PAGES_DIR, 'image-edit.html'), preload: path.join(P.PAGES_DIR, 'preload-image.js'), title: 'Image editor' }
+  'image-edit': { label: 'dot://image-edit', url: pathToFileURL(path.join(P.PAGES_DIR, 'image-edit.html')).href, file: path.join(P.PAGES_DIR, 'image-edit.html'), preload: path.join(P.PAGES_DIR, 'preload-image.js'), title: 'Image editor' },
+  downloads: { label: 'dot://downloads', url: pathToFileURL(path.join(P.PAGES_DIR, 'downloads.html')).href, file: path.join(P.PAGES_DIR, 'downloads.html'), preload: path.join(P.PAGES_DIR, 'preload-downloads.js'), title: 'Downloads' }
 };
 const CHAT_URL = INTERNAL.chat.url, CHAT_LABEL = INTERNAL.chat.label;
 const IMPORT_URL = INTERNAL.import.url, IMPORT_LABEL = INTERNAL.import.label;

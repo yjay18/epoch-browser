@@ -6,11 +6,11 @@ const spaces = require('./spaces');
  * Validates a privacy:clear payload against one profile's space ids.
  * @returns {{history:boolean, cookies:boolean, cache:boolean, names:string[], all:boolean}|null}
  */
-function parse({ history = false, cookies = false, cache = false, spaces: which, confirmed } = {}, ids = spaces.NAMES) {
-  if (confirmed !== true || ![history, cookies, cache].every(v => typeof v === 'boolean') || !(history || cookies || cache)) return null;
-  if (which === 'all') return { history, cookies, cache, names: [...ids], all: true };
+function parse({ history = false, cookies = false, cache = false, downloads = false, spaces: which, confirmed } = {}, ids = spaces.NAMES) {
+  if (confirmed !== true || ![history, cookies, cache, downloads].every(v => typeof v === 'boolean') || !(history || cookies || cache || downloads)) return null;
+  if (which === 'all') return { history, cookies, cache, ...(downloads ? { downloads } : {}), names: [...ids], all: true };
   if (!Array.isArray(which) || !which.length || which.length > ids.length || !which.every(n => typeof n === 'string' && ids.includes(n))) return null;
-  return { history, cookies, cache, names: [...new Set(which)], all: false };
+  return { history, cookies, cache, ...(downloads ? { downloads } : {}), names: [...new Set(which)], all: false };
 }
 
 /** IPC (settings): privacy:clear, on the sender's profile: its history, its spaces' sessions. */
@@ -18,13 +18,14 @@ function register(ctx) {
   ctx.handle('privacy:clear', async (p, { profile } = {}) => {
     const sp = spaces.of(profile), r = parse(p, sp.ids());
     if (!r) return { ok: false, error: 'bad-input', message: 'choose what to clear, then confirm' };
+    if (r.downloads) require('./downloads').of(profile).clear();
     if (r.history) require('./history').of(profile).clear(r.all ? {} : { spaces: r.names }); // all: also entries of spaces that no longer exist
     for (const name of r.names) {
       const ses = sp.sessionFor(name);
       if (r.cookies) { await ses.clearStorageData(); await ses.clearAuthCache(); require('./streaming').forget(ses); } // every storage type, and the client-hint opt-ins (30)
       if (r.cache) await ses.clearCache();
     }
-    return { ok: true, cleared: { history: r.history, cookies: r.cookies, cache: r.cache }, spaces: r.names };
+    return { ok: true, cleared: { history: r.history, cookies: r.cookies, cache: r.cache, ...(r.downloads ? { downloads: true } : {}) }, spaces: r.names };
   }, 'settings');
 }
 

@@ -15,7 +15,7 @@ const EVENTS = ['navigation:update', 'tabs:update', 'tab:active', 'agent:log', '
   'tabs:edit-group',
   // Chrome extensions (ARCHITECTURE.md 31): the bar's action buttons, badges and the store's Add to Dot
   'site-apps:edit', 'media:update', 'extensions:update', 'sidebar:update', 'sidebar:resize', 'sidebar:quick', 'sidebar:edit', 'reading:update', 'site-styles:update', 'shortcuts:update',
-  'write-ai:show', 'listen:error', 'image:card', 'voice:push']; // 70: AI where you type opens its card
+  'write-ai:show', 'listen:error', 'image:card', 'voice:push', 'downloads:changed']; // 70: AI where you type opens its card
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
@@ -155,7 +155,15 @@ contextBridge.exposeInMainWorld('dot', {
     list: () => call('downloads:list', {}),
     cancel: id => call('downloads:cancel', { id }),
     open: id => call('downloads:open', { id }),
-    reveal: id => call('downloads:reveal', { id })
+    reveal: id => call('downloads:reveal', { id }),
+    pause: id => call('downloads:pause', { id }),
+    resume: id => call('downloads:resume', { id }),
+    retry: id => call('downloads:retry', { id }),
+    remove: id => call('downloads:remove', { id }),
+    drag: id => call('downloads:drag', { id }),
+    clear: () => call('downloads:clear', {}),
+    folder: () => call('downloads:folder', {}),
+    showAll: () => call('downloads:show-all', {})
   },
   signin: { site: () => call('signin:site', {}), revoke: () => call('signin:revoke', {}) },
   blocker: { toggleSite: () => call('blocker:toggle-site', {}), status: () => call('blocker:status', {}) }, // status: pass D1 (25.8)

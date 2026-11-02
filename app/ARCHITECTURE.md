@@ -8582,3 +8582,55 @@ sound, native input and macOS voice behavior remain integrator verification; thi
 Review item 40's tab squeeze and already-fixed Take notes behavior are intentionally unchanged. Image tools remains
 immediately beside Save image in the existing context-menu builder. No new dependency, shortcut, model call, key
 access, install or commit is introduced.
+
+## 82. Downloads button and panel
+
+`downloads.js` retains §14.5's synchronous staging/pause, Safe Browsing check, bar confirmation, unique destination and
+quarantine flow. Consent still identifies the source host and port. The recent list uses the hostname only. It holds
+live DownloadItems and their original URL/session in memory, including session-originated retries after the source tab
+closes. Retry calls that exact session's `downloadURL`, so it passes through the normal consent flow again. Blocked
+items and records restored from disk cannot be retried. Pause/Resume use `pause`, `resume`, and `canResume`; updated
+interrupted items that can resume appear paused. Speed is sampled with progress updates, with no animation-frame clock.
+
+`downloads-recent.js` reads/writes `<profile>/downloads.json` using `store.js` (owner-only atomic writes). It retains at
+most 200 records: id, filename, saved path, source hostname, size, state, start and end times. No URL, query, session,
+icon, provider error or request is serialized. Live states become interrupted on restart. A private profile skips both
+read and write; its existing temporary staging and manager are destroyed by incognito's close flow. History trimming
+keeps active transfers manageable until they end. Remove/Clear list and the confirmed Settings › Clear browsing data
+“Download list” choice remove finished metadata only, preserving active transfers and every saved file.
+
+`downloads-ipc.js` registers `downloads:list`, `:cancel`, `:pause`, `:resume`, `:retry`, `:remove`, `:clear`, `:folder`,
+`:show-all`, `:open`, `:reveal` and `:drag` for `['shell', 'downloads']`. Main's existing profile/main-frame ownership
+checks apply; web pages, extensions, other internal pages and subframes cannot call them. Payloads accept only bounded
+positive integer ids, or an empty object for list/footer actions. No caller chooses a path or URL. Every open, reveal
+or native drag rechecks file existence, publishing “Moved or deleted” when absent; risky files use the unchanged
+`isRisky` reveal rule. File icons come from `app.getFileIcon(path, {size:'normal'})`, cached by extension within each
+profile, and reach the renderer only as data URLs. File and action fallbacks use `data/downloads-symbols.json` 7×7 masks
+through `pages/panel-presets.js`; the native drag bitmap in `data/downloads-drag.json` uses the same download mask.
+
+`shell/downloads-panel.{js,css}` upgrades the existing bar `#dl` node beside spend and commands. It stays available while
+recent rows exist, with a total-progress ring/count while transfers run and a short completion drop. `/downloads`, the
+command menu's “Downloads”, and the free default ⌘⇧J shortcut open its trigger-anchored 380 px popover. `syncOverlay`
+includes it and preserves §76's exit lifetime. Top/bottom anchors, bounded scrolling, shared motion tokens, reduced
+motion and hidden-document stillness apply. Up to 30 newest rows use `pages/downloads-rows.{js,css}` and shared pure
+formatters in `pages/downloads-format.js`. Keyboard rows support arrows/Home/End, Enter to open, Delete/Backspace to
+remove, Tab for actions and Escape to close. Focus survives state updates/removal. Footer actions open the configured
+Downloads folder, clear finished history and open the full page.
+
+`dot://downloads` is registered at the end of `tabs.js`'s internal page table with the existing downloads page glyph.
+`pages/downloads.{html,js,css}` uses a dedicated `preload-downloads.js`, local-only CSP, shared page motion/theme tokens,
+the same rows, name/site search, and Today/Yesterday/Earlier groups. `downloads:update` and `downloads:changed` reach
+this profile's shells; changed notifications reach all its downloads pages, including other windows.
+
+`test/w6-downloads.js` is appended to `npm run check`: persistence bounds/permissions/host-only records, private bypass,
+state transitions, session retry, icon caching, id/payload validation, safe open/reveal/drag fakes, moved files, metadata
+removal, formatting and day groups. `test/e2eW6Downloads.js` is registered in the full runner and in
+`DOT_E2E_ONLY=downloads`; its throttled local server exercises consent, progress, the panel and controls, fake native
+file actions, Show all/search, keyboard removal, clearing and private close. Test modes replace shell openExternal,
+showItemInFolder and openPath with no-ops; the downloads IPC module additionally defaults to a fake shell and accepts
+injected shell/drag fakes. Test-only screenshot list/renderer fixtures are disabled outside `ctx.isTest`.
+
+`passW6Downloads` calls `test/shotW6Downloads.js` once at the first size: idle button, two-transfer progress button,
+mixed active/finished/failed panel in dark/light, and grouped page in dark/light. Six new PNGs bring the expected total
+from 248 to **254**. Node checks run in this lane; Electron e2e, native dragging and screenshot visual proof require the
+integrator's unsandboxed hidden run.
