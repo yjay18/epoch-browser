@@ -158,14 +158,14 @@ function dashboardTurn(state){
 }
 // A model that writes a widget's own fields beside type ({type:'clock',zones:[…]}) got a silent default widget (a local
 // clock): an unknown spec field is refused with the shape to use, so it fixes the call.
-const SPEC_KEYS=new Set(['type','template','inputs','title','data','grid','style','recipe','schedule','source','computed','watch','id','space','runtime','follows','view','subtitle']); // copied id, space and runtime are replaced
+const SPEC_KEYS=new Set(['type','template','inputs','title','data','grid','style','recipe','schedule','source','computed','watch','id','space','runtime','follows','view','subtitle','display']); // copied id, space and runtime are replaced
 function specKeys(spec){if(spec?.inputs!==undefined&&!spec.template)S.bad('inputs require a saved template · put built-in widget fields under data');const extra=spec&&typeof spec==='object'&&!Array.isArray(spec)?Object.keys(spec).filter(k=>!SPEC_KEYS.has(k)):[];if(extra.length)S.bad(`unknown widget spec field ${extra.join(', ')} · put the widget's own fields under data, e.g. {type:"clock",data:{zones:["Asia/Tokyo"]},source:{kind:"live",data:"clock"}}`);}
 const hasText=v=>typeof v==='string'?!!v:v&&typeof v==='object'?Object.values(v).some(hasText):false;
 const unresolvedZones=spec=>spec?.type==='clock'?require('./widget-kit').clockZones(spec.data||{}).unresolvedZones||[]:[];
 // Chat changes apply at once as a draft the owner accepts or discards when the turn ends; nothing here asks or persists.
 // The draft records URLs the owner did not name (held until Accept) and whether page/tool data reached this turn.
 function dashboardDraft(state,widgets=[]){
-  const urls=[...new Set(widgets.flatMap(w=>[...(w.recipe?.urls||[]),...(w.watch?.url?[w.watch.url]:[]),...(['feed','list','links'].includes(w.type)?(w.data?.items||[]).map(x=>x.url).filter(Boolean):[]),...(w.type==='image'&&w.data?.url?[w.data.url]:[]),...Object.values(w.inputs||{}).filter(v=>typeof v==='string'&&/^https?:\/\//.test(v))]))];
+  const urls=[...new Set(widgets.flatMap(w=>[...(w.recipe?.urls||[]),...(w.watch?.url?[w.watch.url]:[]),...(['feed','list','links','carousel'].includes(w.type)?(w.data?.items||[]).flatMap(x=>[x.url,x.image,x.video]).filter(Boolean):[]),...(w.type==='image'&&w.data?.url?[w.data.url]:[]),...Object.values(w.inputs||{}).filter(v=>typeof v==='string'&&/^https?:\/\//.test(v))]))];
   const ownerUrls=new Set((state.ownerMessage?.match(/https?:\/\/[^\s<>"'`]+/g)||[]).map(u=>{try{return require('./widget-kit').url(u.replace(/[.,;)\]]+$/g,''));}catch{return '';}}));
   if(state.signal?.aborted)throw Object.assign(new Error('stopped'),{code:'stopped'});
   return {urls:urls.filter(u=>!ownerUrls.has(u)),tainted:state.dashboardTainted===true};
