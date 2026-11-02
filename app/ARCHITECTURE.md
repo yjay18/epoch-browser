@@ -8936,3 +8936,27 @@ cover disabled rows, legacy values, focus retention, arrow selection/persistence
 The existing `94b-performance-gauges` shot now uses a 16 GB/3.3 GB fixture to show the warning, enabled RAM/CPU and
 disabled sleep choices. No scenes are added: **277 PNGs**. Electron e2e and PNG rendering are left to the integrator;
 this sandbox runs Node checks only, with no real profile access or commit.
+
+## 88. Quick settings page actions and Browser tiles
+
+`shell/quick-settings.{js,css}` upgrades the existing Quick settings markup after the reading-list and voice modules
+load. Home, error and internal tabs hide every page control behind “Open a website to use page options”. Websites
+name their hostname in the legend. Blocking and Reader retain switches; an unavailable Reader has an explicit reason.
+Read aloud, Translate/Show original, Bookmark/Bookmarked and Save to reading list are actions. Translation keeps a
+compact language picker; bookmarked pages expose existing folders, No folder and New folder… with an inline name form.
+The two pickers wrap the existing select values in local listboxes with arrow/Home/End, Enter, Tab and Escape handling.
+The folder form is discarded on tab changes; asynchronous reading/bookmark/list results retain their target checks.
+Private bookmarks and reading-list saves remain refused, with visible explanatory copy, and nothing new persists.
+
+The Browser group is an equal 2×2 grid: Performance, Manage panels, Reading list and Downloads. Tiles use
+`data/quick-settings-symbols.json` validated 7×7 masks through `panel-presets.js`, delivered by the existing trusted
+`sidebar:state` response. Downloads calls the existing panel API. Background agent explains hidden tabs. Styling reuses
+light/dark tokens and §76 timing, press feedback, picker origins and reduced-motion rules. No new IPC channels, network
+requests, dependencies or profile stores are added; existing sender/main-frame and payload validation remain authoritative.
+
+`test/w6-quick-settings.js` runs the production controllers with a small DOM and fake bridges, covering page visibility,
+hostnames, translated and bookmarked state, folder creation/removal, reading-list save feedback, private refusal,
+keyboard navigation and stale responses. It is appended to `npm run check`. `test/e2eW6QuickSettings.js` is registered in
+full e2e and `DOT_E2E_ONLY=quick` using hidden windows and a local article. Earlier Phase A/B tests now expect action
+buttons and folder selection. `passW6QuickSettings` reuses baseline scenes 94 and 100 for the Home hint and website
+folder picker, so the screenshot count remains **277**. Electron e2e and visual proof require the integrator's run.

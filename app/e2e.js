@@ -467,7 +467,7 @@ async function main() {
   const esc = () => { shell.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); shell.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); };
   const visible = sel => S(`(e => !!e && !e.hidden && e.getClientRects().length > 0)(document.querySelector(${JSON.stringify(sel)}))`);
   const readJson = f => { try { return JSON.parse(fs.readFileSync(path.join(pdir, f), 'utf8')); } catch { return null; } }; // the profile's own files
-  // Integrator shortcut: DOT_E2E_ONLY=<suite>[,<suite>] (wave5, w6tabs, ui, spaces, downloads, browse, chat, performance) runs focused suites on the same fixtures; the full run stays the gate.
+  // Integrator shortcut: DOT_E2E_ONLY=<suite>[,<suite>] (wave5, w6tabs, ui, spaces, downloads, browse, chat, performance, quick) runs focused suites on the same fixtures; the full run stays the gate.
   const only = process.env.DOT_E2E_ONLY ? new Set(process.env.DOT_E2E_ONLY.replace('wave5', 'base,listen,image,voice').split(',')) : null;
   if (only) {
     if (process.env.DOT_E2E_PREDOCK) { await invoke('chat:toggle', shell, {}); await sleep(1500); } // reproduce the full run: chat dock loaded before the suites set their keys
@@ -482,6 +482,7 @@ async function main() {
     if (only.has('browse')) try { await require(APP + '/test/e2eW6Browse.js')({ check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Browse checks ran to the end', false, e.stack); }
     if (only.has('chat')) try { await require(APP + '/test/e2eW6Chat.js')({ S, check, until, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Chat checks ran to the end', false, e.stack); }
     if (only.has('performance')) try { await require(APP + '/test/e2eW6Performance.js')({ S, check, until, P0, mainExports }); } catch (e) { check('W6 Performance checks ran to the end', false, e.stack); }
+    if (only.has('quick')) try { await require(APP + '/test/e2eW6QuickSettings.js')({ S, check, until, tabs, loaded, P0 }); } catch (e) { check('W6 Quick settings checks ran to the end', false, e.stack); }
     check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);
     server.close();
     const failed = results.filter(x => !x.ok).map(x => x.name);
@@ -984,6 +985,7 @@ async function main() {
   try { await require(APP + '/test/e2eW6Browse.js')({ check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Browse checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eW6Chat.js')({ S, check, until, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Chat checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eW6Performance.js')({ S, check, until, P0, mainExports }); } catch (e) { check('W6 Performance checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2eW6QuickSettings.js')({ S, check, until, tabs, loaded, P0 }); } catch (e) { check('W6 Quick settings checks ran to the end', false, e.stack); }
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}

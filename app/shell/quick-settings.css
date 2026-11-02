@@ -1,0 +1,26 @@
+#quickSettings .quick-note { margin:4px 0 8px; color:var(--muted); font:11px/1.4 var(--sans); }
+#quickPageLegend { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#quickSettings .quick-action-row { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:6px 0; }
+#quickSettings .quick-action { min-height:32px; text-align:left; border:1px solid var(--line); }
+#quickSettings #quickReadAloud, #quickSettings #quickReadingSave { display:flex; align-items:center; width:100%; margin-top:6px; }
+#quickSettings button:disabled { opacity:.45; cursor:default; }
+#quickSettings .quick-picker { position:relative; min-width:0; width:144px; flex:none; }
+#quickSettings .quick-picker > button { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; height:32px; border:1px solid var(--line-strong); background:var(--bg); text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#quickSettings .quick-picker > button::after { content:'⌄'; color:var(--muted); margin-left:auto; }
+#quickSettings .quick-options { position:absolute; top:calc(100% + 4px); right:0; width:180px; max-width:calc(100vw - 100px); max-height:172px; overflow:auto; padding:4px; z-index:2; background:var(--menu); border:1px solid var(--line-strong); border-radius:8px; box-shadow:0 8px 24px #0004; transform-origin:top right; transition:opacity var(--t-quick) var(--ease-out), transform var(--t-base) var(--ease-out), display var(--t-quick) allow-discrete; }
+#quickSettings .quick-options button { display:block; width:100%; min-height:28px; text-align:left; background:none; overflow-wrap:anywhere; }
+#quickSettings .quick-options button[aria-selected=true] { color:var(--accent); background:var(--hover); }
+#quickSettings .quick-new-folder { display:flex; gap:6px; margin:6px 0; }
+#quickSettings #quickFolderName { width:0; flex:1; min-width:0; height:30px; background:var(--bg); color:var(--fg); border:1px solid var(--line-strong); border-radius:6px; padding:0 6px; font:inherit; }
+#quickSettings .quick-tiles { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-rows:1fr; gap:8px; }
+#quickSettings .quick-tiles button { display:flex; align-items:center; gap:9px; min-height:48px; width:100%; border:1px solid var(--line); border-radius:8px; padding:10px; text-align:left; }
+#quickSettings .quick-tiles button > span:last-child { min-width:0; overflow-wrap:anywhere; }
+#quickSettings .quick-glyph { display:flex; flex:none; width:18px; height:18px; color:var(--accent); }
+#quickSettings .quick-glyph svg { width:100%; height:100%; }
+#quickSettings :is(.quick-action,.quick-tiles button,.quick-picker > button) { transition:background var(--t-quick), color var(--t-quick), border-color var(--t-quick), transform var(--t-press) var(--ease-std); }
+#quickSettings :is(.quick-action,.quick-tiles button,.quick-picker > button):hover:enabled { background:var(--hover); border-color:var(--accent); }
+#quickSettings :is(.quick-action,.quick-tiles button,.quick-picker > button):active:enabled { transform:scale(.97); }
+#quickSettings :is(.quick-picker,.quick-options,.quick-new-folder,#quickPageControls,.quick-note)[hidden] { display:none; }
+@starting-style { #quickSettings .quick-options:not([hidden]) { opacity:0; transform:translateY(-4px); } }
+@media (prefers-reduced-motion:reduce) { #quickSettings :is(button,.quick-options) { transform:none !important; scale:1 !important; } }
+#quickSettings .quick-options[hidden] { opacity:0; transform:translateY(-4px); }

@@ -259,7 +259,7 @@ function register(c) {
     ctx.layoutWindow(W); return { ok: true };
   });
   c.handle('sidebar:action', ({ op }, { W }) => ({ ok: action(W, op) }));
-  c.handle('sidebar:state', (_p, { W }) => ({ ok: true, ...state(W) }));
+  c.handle('sidebar:state', (_p, { W }) => ({ ok: true, ...state(W), quickSymbols: require('./data/quick-settings-symbols.json') }));
   c.handle('sidebar:toggle', (_p, { profile: P }) => P.incognito ? { ok: false, error: 'incognito' } : settings.of(P).set('sidebar', { ...config(P), enabled: !config(P).enabled }));
   c.handle('sidebar:open', ({ id }, { W }) => { const ok = open(W, id); if (ok) ctx.layoutWindow(W); return { ok }; });
   c.handle('sidebar:close', (_p, { W }) => { close(W); return { ok: true }; });

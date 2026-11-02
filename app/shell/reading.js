@@ -19,9 +19,10 @@
     try { name = new Intl.DisplayNames(['en'], { type: 'language' }).of(name); } catch {}
     $('#translationOffer').textContent = s.translating ? 'Show original' : 'Translate' + (name ? ' to ' + name : '');
     $('#quickReader').disabled = !p || (!s.readable && !s.reader); $('#quickReader').checked = !!s.reader;
-    $('#quickTranslate').disabled = !p; $('#quickTranslate').checked = !!s.translating;
+    $('#quickTranslate').disabled = !p; $('#quickTranslate').textContent = s.translating ? 'Show original' : 'Translate';
     $('#readerPreferences').hidden = !s.reader;
     if (s.message) $('#quickMessage').textContent = s.message;
+    window.dotQuickSettings?.paint();
   }
   async function sync(force = false) {
     paint(); const p = current(); if (!p) return;
@@ -52,14 +53,14 @@
     }
     const r = await call(dot.bookmarks.list());
     if (n !== request || !same(p) || $('#quickSettings').hidden) return;
-    const samePage = bookmarkTarget?.tabId === p.tabId && bookmarkTarget?.url === p.url, prior = bookmark;
     bookmarkTarget = p;
     const u = new URL(p.url); u.hash = '';
     bookmark = r.ok ? r.items.find(b => b.url === u.href) : null;
     $('#quickBookmark').disabled = !p || incog.on; $('#bookmarkFolder').disabled = !p || incog.on;
-    $('#quickBookmark').checked = !!bookmark;
-    if (document.activeElement !== $('#bookmarkFolder') && (!samePage || prior?.id !== bookmark?.id || prior?.folder !== bookmark?.folder)) $('#bookmarkFolder').value = bookmark?.folder || '';
-    $('#bookmarkFolders').replaceChildren(...[...new Set((r.items || []).map(b => b.folder).filter(Boolean))].sort().map(folder => { const o = el('option'); o.value = folder; return o; }));
+    $('#quickBookmark').setAttribute('aria-pressed', String(!!bookmark));
+    $('#quickBookmark').textContent = bookmark ? 'Bookmarked' : 'Bookmark';
+    if (bookmark) { const mark = el('span'); mark.innerHTML = dotPanelPresets.symbol('quick-check'); $('#quickBookmark').prepend(mark); }
+    window.dotQuickSettings?.folders(bookmark, r.items || []);
     paint();
   }
   async function configure() {
@@ -74,22 +75,30 @@
   }
   $('#readerBook').onclick = () => action('reader');
   $('#quickReader').onchange = () => action('reader');
-  $('#quickTranslate').onchange = () => action('translate');
   $('#translationOffer').onclick = () => action('translate');
   for (const id of ['readerSize', 'readerWidth', 'readingLanguage']) $('#' + id).onchange = configure;
-  $('#quickBookmark').onchange = async () => {
-    const p = bookmarkTarget; if (!same(p) || incog.on) return;
-    const r = await call(bookmark ? dot.bookmarks.remove(bookmark.url) : dot.bookmarks.add(p.url, active().title, $('#bookmarkFolder').value));
-    if (same(p)) { $('#quickMessage').textContent = r.ok ? '' : refusal(r); await refreshQuick(); }
-  };
-  $('#bookmarkFolder').onchange = async () => {
-    const p = bookmarkTarget; if (!bookmark || !same(p) || incog.on) return;
-    const r = await call(dot.bookmarks.add(p.url, active().title, $('#bookmarkFolder').value));
-    if (same(p)) { $('#quickMessage').textContent = r.ok ? '' : refusal(r); await refreshQuick(); }
-  };
+  function bindActions() {
+    $('#quickTranslate').onclick = () => action('translate');
+    $('#quickBookmark').onclick = async () => {
+      const chosen = current(); if (!chosen || incog.on) return;
+      if (!same(bookmarkTarget)) await refreshQuick();
+      if (!same(chosen)) return;
+      const p = bookmarkTarget; if (!same(p) || incog.on) return;
+      const r = await call(bookmark ? dot.bookmarks.remove(bookmark.url) : dot.bookmarks.add(p.url, active().title));
+      if (same(p)) { $('#quickMessage').textContent = r.ok ? '' : refusal(r); await refreshQuick(); }
+    };
+    $('#bookmarkFolder').onchange = async () => {
+      const p = bookmarkTarget; if (!bookmark || !same(p) || incog.on) return;
+      if ($('#bookmarkFolder').value === '\u0000new') return window.dotQuickSettings.newFolder();
+      const r = await call(dot.bookmarks.add(p.url, active().title, $('#bookmarkFolder').value));
+      if (same(p)) { $('#quickMessage').textContent = r.ok ? '' : refusal(r); await refreshQuick(); }
+    };
+  }
+  bindActions();
   dot.on('reading:update', s => { const prior = states.get(s.tabId); states.set(s.tabId, s); if (same(s)) { paint(); if (s.message && s.message !== prior?.message) echo(s.message); } });
   dot.on('bookmarks:update', () => { if (!$('#quickSettings').hidden) refreshQuick(); });
   dot.on('tab:active', () => sync(true));
-  window.dotReading = { reader: () => action('reader'), translate: language => action('translate', language), sync, refreshQuick };
+  dot.on('tabs:update', () => { if (!$('#quickSettings').hidden && !same(bookmarkTarget)) refreshQuick(); });
+  window.dotReading = { reader: () => action('reader'), translate: language => action('translate', language), sync, refreshQuick, bindActions };
   sync(true);
 })();

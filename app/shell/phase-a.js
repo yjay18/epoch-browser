@@ -108,9 +108,10 @@ if (surface === 'panelframe') addEventListener('pointerdown', () => { if (!sideb
 $('#panelClose').onclick = () => call(dot.sidebar.close());
 function closeQuick() {
   if (quick.hidden) return;
-  quick.hidden = true; syncOverlay();
+  quick.hidden = true; window.dotQuickSettings?.close(); syncOverlay();
 }
 async function refreshQuick() {
+  window.dotQuickSettings?.paint(); window.dotQuickSettings?.refreshSaved();
   const r = await call(dot.limiter.status());
   if (!r.ok || quick.hidden) return;
   resourceState = r;

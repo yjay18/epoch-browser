@@ -66,7 +66,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('B framework text updates are translated without replacing nodes', !!await until(() => page(`document.querySelector('#added').textContent === 'EN Updated by React'`)));
     check('B model requests contain only an envelope of text with no tools or secrets', requests.length > 0 && requests.every(r => !r.tools && r.messages.length === 2 && /untrusted_page_data/.test(r.messages[1].content)) && !/Keep input|Keep textarea|Keep editable|never-send-password|4111|const secret/.test(JSON.stringify(requests)));
     check('B translation reaches the shared spend counters', require('../usage').totals({ by: 'feature', id: 'translate' }).calls > costBefore);
-    await S('dot.sidebar.quick()'); await until(() => S(`document.querySelector('#quickTranslate').checked`));
+    await S('dot.sidebar.quick()'); await until(() => S(`document.querySelector('#quickTranslate').textContent === 'Show original'`));
     await S(`document.querySelector('#quickTranslate').click();true`);
     await until(() => page(`!document.querySelector('#first').textContent.startsWith('EN ')`)); await S('dotPhaseA.closeQuick()');
     check('B Show original restores exact text and attributes', await page(`document.querySelector('#first').textContent === ${JSON.stringify(originals.text)} && document.querySelector('#first').title === ${JSON.stringify(originals.title)} && document.querySelector('img').alt === ${JSON.stringify(originals.alt)} && document.querySelector('#counter').getAttribute('aria-label') === ${JSON.stringify(originals.label)} && document.querySelector('#added').textContent === 'Updated by React'`));
@@ -76,11 +76,17 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('B pages cannot invoke reading IPC', (await invoke('reading:translate', wc, target)).error === 'forbidden' && (await invoke('reading:configure', wc, { value: store.get('reading') })).error === 'forbidden');
     check('B stale targets cannot translate another tab', !(await S(`dot.reading.translate('en',{tabId:${id},url:'https://stale.test/'})`)).ok);
     await S('dot.sidebar.quick()'); await until(() => S(`!document.querySelector('#quickBookmark').disabled`));
-    await S(`document.querySelector('#bookmarkFolder').value='Reading';document.querySelector('#quickBookmark').click();true`);
-    check('B quick bookmark shows star state and chosen folder', !!await until(() => S(`document.querySelector('#quickBookmark').checked`)) && require('../bookmarks').of(P0).list(tabs.currentSpace()).some(b => b.url === target.url && b.folder === 'Reading'));
+    const bm = require('../bookmarks').of(P0);
+    bm.add({url:base+'/folder-seed',title:'Folder seed',folder:'Reading',space:tabs.currentSpace()});
+    bm.add({url:base+'/design-seed',title:'Folder seed',folder:'Design',space:tabs.currentSpace()});
+    await S(`document.querySelector('#quickBookmark').click();true`);
+    await until(() => S(`document.querySelector('#quickBookmark').getAttribute('aria-pressed') === 'true'`));
+    await S(`document.querySelector('#bookmarkFolder').value='Reading';document.querySelector('#bookmarkFolder').dispatchEvent(new Event('change'));true`);
+    check('B quick bookmark shows checked state and chosen folder', !!await until(() => require('../bookmarks').of(P0).list(tabs.currentSpace()).some(b => b.url === target.url && b.folder === 'Reading')) && await S(`document.querySelector('#quickBookmark').getAttribute('aria-pressed') === 'true'`));
     await S(`document.querySelector('#bookmarkFolder').value='Design';document.querySelector('#bookmarkFolder').dispatchEvent(new Event('change'));true`);
     check('B a bookmark can move folders', !!await until(() => require('../bookmarks').of(P0).list(tabs.currentSpace()).some(b => b.url === target.url && b.folder === 'Design')));
     await S(`document.querySelector('#quickBookmark').click();true`);
+    bm.remove(base+'/folder-seed',tabs.currentSpace());bm.remove(base+'/design-seed',tabs.currentSpace());
     check('B quick bookmark removes the page', !!await until(() => !require('../bookmarks').of(P0).list(tabs.currentSpace()).some(b => b.url === target.url)));
     await S('dotPhaseA.closeQuick()');
     for (const slug of ['/login','/card','/checkout']) { const blocked = await make(slug); tabs.activate(blocked); const r = await S('dot.reading.translate()'); check('B translation refuses ' + slug, !r.ok && requests.length === count); }

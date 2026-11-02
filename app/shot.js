@@ -1474,7 +1474,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       if (!savedDock) await S(`dot.chat.toggle()`);
       await S(`dot.sidebar.quick()`);
       await until('quick settings', () => S(`!document.querySelector('#quickSettings').hidden && !!document.querySelector('#quickPerformance')`));
-      await sleep(SETTLE_MS); await shoot(p + '94-quick-settings');
+      await passW6QuickSettings(p, '94-quick-settings', true);
       await S(`dotPhaseA.closeQuick(); dot.sidebar.open('$performance')`);
       await until('Performance gauges', () => wr.performanceView?.webContents.executeJavaScript(`document.querySelectorAll('.dot-gauge circle').length === 2 * (dotPerformance.DOTS + 4) && /GB/.test(document.getElementById('ramUsage').textContent)`));
       await wr.performanceView.webContents.executeJavaScript(`
@@ -1621,6 +1621,21 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
   async function passW6Spaces(p) {
     await require('./test/shotW6Spaces')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS });
+  }
+
+  // Reuse the two baseline Quick settings scenes: Home hint and bookmarked website picker.
+  async function passW6QuickSettings(p, name, home = false) {
+    const previous = tabs.activeId(); let id;
+    try {
+      if (home) { await S('dotPhaseA.closeQuick()'); id = tabs.create({ homeDefault: false }); await loaded(id); tabs.activate(id); await S('dot.sidebar.quick()'); }
+      await until('W6 quick settings ready', () => S(`!!window.dotQuickSettings && !document.getElementById('quickSettings').hidden && document.querySelectorAll('#quickTiles svg circle').length > 0`));
+      if (home) await until('W6 website hint', () => S(`!document.getElementById('quickPageNote').hidden && document.getElementById('quickPageControls').hidden`));
+      else { await S(`document.getElementById('bookmarkFolderButton').click();true`); await until('W6 folder picker', () => S(`!document.getElementById('bookmarkFolderOptions').hidden`)); }
+      await sleep(SETTLE_MS); await shoot(p + name);
+    } finally {
+      await S('window.dotQuickSettings.close();true');
+      if (id) { await S('dotPhaseA.closeQuick()'); if (tabs.has(id)) tabs.close(id); if (tabs.has(previous)) tabs.activate(previous); }
+    }
   }
 
   async function passW6Chat(p) {
@@ -1855,8 +1870,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await sleep(SETTLE_MS); await shoot(p + '99-reader');
       const bm = require('./bookmarks').of(profile); bm.add({ url: url + 'reading-b', title: 'Une lecture calme', folder: 'Reading', space: tabs.currentSpace() });
       await S('dot.sidebar.quick()');
-      await until('reading controls', () => S(`!document.querySelector('#quickSettings').hidden && !document.querySelector('#readerPreferences').hidden && document.querySelector('#quickBookmark').checked`));
-      await sleep(SETTLE_MS); await shoot(p + '100-reading-settings');
+      await until('reading controls', () => S(`!document.querySelector('#quickSettings').hidden && !document.querySelector('#readerPreferences').hidden && document.querySelector('#quickBookmark').getAttribute('aria-pressed') === 'true'`));
+      await passW6QuickSettings(p, '100-reading-settings');
       await S('dotPhaseA.closeQuick(); dot.reading.reader()');
       await S("dot.reading.translate('en')");
       await until('translated article', () => wc.executeJavaScript(`document.querySelector('h1').textContent.startsWith('EN ')`));
