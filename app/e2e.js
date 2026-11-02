@@ -467,6 +467,12 @@ async function main() {
   const esc = () => { shell.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); shell.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); };
   const visible = sel => S(`(e => !!e && !e.hidden && e.getClientRects().length > 0)(document.querySelector(${JSON.stringify(sel)}))`);
   const readJson = f => { try { return JSON.parse(fs.readFileSync(path.join(pdir, f), 'utf8')); } catch { return null; } }; // the profile's own files
+  const finish = () => {
+    check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);
+    server.close();
+    const failed = results.filter(x => !x.ok).map(x => x.name);
+    return process.stdout.write(JSON.stringify({ ok: !failed.length, passed: results.length - failed.length, failed }) + '\n', () => realExit(failed.length ? 1 : 0));
+  };
   // Integrator shortcut: DOT_E2E_ONLY=<suite>[,<suite>] (wave5, w6tabs, ui, spaces, downloads, browse, chat, performance, quick, widget, mem, aiset, reasoning, sched, copy) runs focused suites on the same fixtures; the full run stays the gate.
   const only = process.env.DOT_E2E_ONLY ? new Set(process.env.DOT_E2E_ONLY.replace('wave5', 'base,listen,image,voice').split(',')) : null;
   if (only) {
@@ -490,11 +496,10 @@ async function main() {
     if (only.has('sched')) try { await require(APP + '/test/e2eW6Sched.js')({ S, check, until, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Schedules checks ran to the end', false, e.stack); }
     if (only.has('sched')) try { await require(APP + '/test/e2eW6SchedPanel.js')({ S, check, until, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Schedules panel checks ran to the end', false, e.stack); }
     if (only.has('copy')) try { await require(APP + '/test/e2eW6Copy.js')({ check, until, tabs, loaded }); } catch (e) { check('W6 Copy checks ran to the end', false, e.stack); }
-    check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);
-    server.close();
-    const failed = results.filter(x => !x.ok).map(x => x.name);
-    return process.stdout.write(JSON.stringify({ ok: !failed.length, passed: results.length - failed.length, failed }) + '\n', () => realExit(failed.length ? 1 : 0));
+    return finish();
   }
+  // Integrator shortcut: DOT_E2E_UNTIL=<E|5c|6|panels|w6> stops the full run right after that suite, with the shell console check; the full run stays the gate.
+  const stopAt = mark => process.env.DOT_E2E_UNTIL === mark && (check('no shell console errors (CSP etc.)', !consoleMsgs.some(m => /refused|violat|error/i.test(m)), consoleMsgs), true);
 
   // --- settings page (14.7, 14.4): only it gets dotInternal; settings-only channels refuse the shell and web tabs
   check('the shell has no dotInternal', await S(`typeof dotInternal`) === 'undefined');
@@ -927,6 +932,7 @@ async function main() {
   try { await require(APP + '/test/e2eWait.js')({ S, check, until, loaded, P0, mainExports }); } catch (e) { check('chat wait and view_page checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eD.js')({ S, check, until, loaded, P0, mainExports }); } catch (e) { check('Phase D checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eE.js')({ S, check, until, loaded, P0, mainExports, invoke }); } catch (e) { check('Phase E checks ran to the end', false, e.stack); }
+  if (stopAt('E')) return finish();
   // ======================= pass 4.5 (ARCHITECTURE.md 17.14): bar, start page, takeover, profiles =======================
   let PB = null;
   try {
@@ -942,6 +948,7 @@ async function main() {
   try { await require(APP + '/test/e2eWidgets.js')({check,until,tabs,W,loaded,P0,PB,mainExports,invoke,shell}); } catch(e) { check('editable widgets and types ran to the end',false,e.stack); }
   try { await require(APP + '/test/e2eDash.js')({check,until,tabs,loaded,W,P0,mainExports}); } catch(e) { check('dashboard round one checks ran to the end',false,e.stack); }
   try { await require(APP + '/test/e2e5c.js')({S,shell,check,until,sleep,tabs,agent,W,loaded,P0,PB,mainExports,invoke,card,answerCard,BASE}); } catch(e) {check('pass 5c checks ran to the end',false,e.stack);}
+  if (stopAt('5c')) return finish();
   // ======================= pass 5d (ARCHITECTURE.md 22): the one bar, the chat model button, the key import =======================
   try { await require(APP + '/test/e2e5d.js')({ S, shell, check, until, sleep, tabs, W, loaded, P0, mainExports, card, answerCard, BASE, esc, visible, app }); } catch (e) { check('pass 5d checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2e5e.js')({ S, shell, check, until, sleep, tabs, W, loaded, P0, PB, BASE, esc, visible }); } catch (e) { check('pass 5e checks ran to the end', false, e.stack); }
@@ -950,6 +957,7 @@ async function main() {
   try { await require(APP + '/test/e2eD1.js')({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainExports, visible, app, userData, card, clickCard, invoke }); } catch (e) { check('pass D1 checks ran to the end', false, e.stack); }
   // ======================= pass 6 (ARCHITECTURE.md 26): front screen first =======================
   try { await require(APP + '/test/e2e6.js')({ S, check, until, sleep, tabs, agent, W, loaded, P0, mainExports, BASE, visible, esc }); } catch (e) { check('pass 6 checks ran to the end', false, e.stack); }
+  if (stopAt('6')) return finish();
   // ======================= the tab pass (ARCHITECTURE.md 27): drag, groups, pins, tab search, tab actions, mute, windows =======================
   try { await require(APP + '/test/e2eTabs.js')({ S, check, until, sleep, P0, mainExports, invoke, child, userData }); } catch (e) { check('tab pass checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eTabsFix.js')({ S, check, until, sleep, mainExports, invoke }); } catch (e) { check('tab pass review-fix checks ran to the end', false, e.stack); }
@@ -972,6 +980,7 @@ async function main() {
   try { await require(APP + '/test/e2eD3.js')({ check, until, sleep, P0, mainExports, invoke }); } catch (e) { check('pass D3 autofill checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eA.js')({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainExports, invoke, visible }); } catch (e) { check('phase A checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2ePanels.js')({ S, check, until, sleep, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('overlay panel checks ran to the end', false, e.stack); }
+  if (stopAt('panels')) return finish();
   try { await require(APP + '/test/e2eWave2Apps.js')({ S, check, until, tabs, loaded, P0, PB, mainExports, invoke }); } catch (e) { check('Wave 2 apps checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eB.js')({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainExports, invoke }); } catch (e) { check('phase B checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eWave3Import.js')({ S, check, until, tabs, W, loaded, P0, PB, mainExports, invoke }); } catch (e) { check('Wave 3 import checks ran to the end', false, e.stack); }
@@ -1000,6 +1009,7 @@ async function main() {
   try { await require(APP + '/test/e2eW6Sched.js')({ S, check, until, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Schedules checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eW6SchedPanel.js')({ S, check, until, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Schedules panel checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eW6Copy.js')({ check, until, tabs, loaded }); } catch (e) { check('W6 Copy checks ran to the end', false, e.stack); }
+  if (stopAt('w6')) return finish();
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}
