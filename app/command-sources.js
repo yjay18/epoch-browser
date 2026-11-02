@@ -119,7 +119,7 @@ async function run(P, input, state = {}) {
       {
         kind: 'command', target: JSON.stringify([row.source, text]),
         origin: 'Dot',
-        text: (pv && pv.text) || 'Run ' + text + '?',
+        text: (pv && pv.text) || 'Run ' + require('./chat-consent').quote(text) + '?',
         choices: [
           { id: 'yes', label: 'Yes' },
           { id: 'no', label: 'No' }

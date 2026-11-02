@@ -8,7 +8,15 @@
         const old = previous?.querySelector(`[data-consent="${CSS.escape(card.id)}"]`);
         if (old && old.dataset.answer === (card.answer || '')) return old;
         const box = node('section', 'chat-consent'); box.dataset.consent = card.id; box.dataset.answer = card.answer || '';
-        box.setAttribute('aria-label', card.question); box.append(node('div', 'chat-consent-question', card.question));
+        box.setAttribute('aria-label', 'Dot: ' + card.question);
+        const header = node('div', 'chat-consent-header'); header.append(node('strong', '', 'Dot'));
+        if (card.origin) header.append(node('span', 'mono', card.origin));
+        if (card.tainted) header.append(node('span', 'chat-consent-chip', 'Web content'));
+        box.append(header);
+        if (card.icon) { const img = node('img', 'chat-consent-icon'); img.alt = ''; img.src = card.icon; box.append(img); }
+        box.append(node('div', 'chat-consent-question', card.question));
+        if (card.reason) box.append(node('div', 'chat-consent-reason', card.reason));
+        if (card.detail) { const code = node('pre', 'chat-consent-detail mono', card.detail); code.tabIndex = 0; code.setAttribute('aria-label', 'Action details'); box.append(code); }
         if (card.answer) box.append(node('span', 'chat-consent-answer mono', card.answer));
         else {
           const actions = node('div', 'chat-consent-actions');

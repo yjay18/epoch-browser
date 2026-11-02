@@ -9,7 +9,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   const server = http.createServer((req, res) => {
     if (req.url === '/site') {
       res.writeHead(200, { 'content-type': 'text/html' });
-      return res.end(`<!doctype html><title>Changing story</title><style>body{background:rgb(240,240,240)!important;color:rgb(20,20,20)}h1{color:rgb(30,30,30)!important}</style><main><h1>Changing story</h1></main><script>window.rewrites=0;setInterval(()=>{document.querySelector('main').innerHTML='<h1>Changing story '+(++window.rewrites)+'</h1>';document.querySelector('style').textContent='body{background:rgb(240,240,240)!important;color:rgb(20,20,20)}h1{color:rgb(30,30,30)!important}'},150)</script>`);
+      return res.end(`<!doctype html><title>Changing story</title><style>body{background:rgb(240,240,240)!important;color:rgb(20,20,20)}h1{color:rgb(30,30,30)!important}</style><main><h1>Changing story</h1></main><button onclick="window.sends++">Send</button><script>window.sends=0;window.rewrites=0;setInterval(()=>{document.querySelector('main').innerHTML='<h1>Changing story '+(++window.rewrites)+'</h1>';document.querySelector('style').textContent='body{background:rgb(240,240,240)!important;color:rgb(20,20,20)}h1{color:rgb(30,30,30)!important}'},150)</script>`);
     }
     if (req.url !== '/v1/chat/completions' || req.method !== 'POST') { res.writeHead(404); return res.end(); }
     let raw = ''; req.on('data', b => raw += b); req.on('end', () => {
@@ -64,13 +64,25 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W7 Yes cards answered data survives chat reload', !!await until(() => C("document.querySelector('.chat-consent-answer')?.textContent==='Yes' && !document.querySelector('.chat-consent-actions')")));
     flow('rgb(60,40,20)'); await begin('yes'); await click('.consent-yes'); await until(() => C('!S.busy&&!S.live'), 30000); await until(() => S("!document.getElementById('siteStyleDraft').hidden"));
     await S("document.getElementById('siteStyleUndo').click();true"); check('W7 Yes cards Undo restores the kept base', !!await until(async () => await color() === 'rgb(16, 32, 48)'));
+    tabs.activate(web);
+    queue.push({ name: 'use_skill', input: { name: 'browsing' } },
+      { name: 'skill_call', input: { skill: 'browsing', action: 'read_page', input: {} } },
+      { name: 'skill_call', input: { skill: 'browsing', action: 'click', input: { text: 'Send' } } },
+      { name: 'skill_call', input: { skill: 'browsing', action: 'click', input: { text: 'Send' } } });
+    await begin('Read and click Send twice on this tab');
+    check('W7 Yes cards browser reason and trusted origin frame', await C(`document.querySelector('.chat-consent-header strong').textContent==='Dot' && document.querySelector('.chat-consent-header .mono').textContent===${JSON.stringify(new URL(base).hostname)} && document.querySelector('.chat-consent-chip').textContent==='Web content' && document.querySelector('.chat-consent-reason').textContent.includes('may make a purchase, send, publish or delete')`) && await page('window.sends') === 0);
+    await click('.consent-yes');
+    await until(async () => await page('window.sends') === 1 && await C("S.messages.at(-1).consentCards.length===2 && !!document.querySelector('.chat-consent-actions')"), 30000);
+    check('W7 Yes cards two Send clicks require two cards in one turn', await C("S.messages.at(-1).consentCards[0].answer==='Yes' && S.messages.at(-1).consentCards[1].answer===null") && await page('window.sends') === 1);
+    await click('.consent-yes'); await until(() => C('!S.busy&&!S.live'), 30000);
+    check('W7 Yes cards second Send runs only after its own Yes', await page('window.sends') === 2 && await C("S.messages.at(-1).consentCards.length===2 && S.messages.at(-1).consentCards.every(c=>c.answer==='Yes')"));
     dashboard = dashboards.create('Personal yes cards', []); const dashTab = D.open(P0, dashboard.id).tabId; opened.push(dashTab); await loaded(dashTab); require('../plugin-host').endTransition(P0);
     await C(`newChat();dashboardContext(${JSON.stringify(dashboard.id)},${JSON.stringify(dashboard.name)});true`);
     const before = JSON.stringify(dashboards.get(dashboard.id));
     queue.push({ name: 'create_widget', input: { request: 'A clock' } });
     await C(`S.provider='custom';S.model='w7-yescards-model';$('input').value='Something here';send();true`);
     await until(() => C("!!document.querySelector('.chat-consent-actions')"), 30000); chatIds.push(await C('S.chatId'));
-    check('W7 Yes cards vague widget request shows a card', await C("document.querySelector('.chat-consent-question').textContent.startsWith('Create a widget on Personal')"));
+    check('W7 Yes cards vague widget request shows a card', await C("document.querySelector('.chat-consent-question').textContent.startsWith('Create a widget on \"Personal')"));
     await click('.chat-consent-actions button:last-child'); await until(() => C('!S.busy&&!S.live'), 30000);
     check('W7 Yes cards No leaves the dashboard unchanged', JSON.stringify(dashboards.get(dashboard.id)) === before && await C("document.querySelector('.chat-consent-answer').textContent==='No'") && /declined; do not retry/.test(chat._chats().find(c => c.id === chatIds.at(-1)).messages.at(-1).text));
   } finally {

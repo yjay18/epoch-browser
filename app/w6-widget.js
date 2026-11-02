@@ -31,7 +31,7 @@ function session(P,state,{onStep=()=>{}}={}){
   if(name==='refresh_widgets'&&s.draftOf(d.id))K.bad('accept or discard the chat changes first');
   if(name==='refresh_widgets'){
    const fast=/\brefresh\b/i.test(state.ownerMessage);
-   if(state.consent)await state.consent.require('Refresh widgets',JSON.stringify([d.id,matches.map(w=>w.id).sort()]),{fast,question:input.widget?'Refresh '+matches[0].title+' on '+d.name+'?':'Refresh widgets on '+d.name+'?'});
+   if(state.consent)await state.consent.require('Refresh widgets',JSON.stringify([d.id,matches.map(w=>w.id).sort()]),{fast,question:input.widget?'Refresh '+require('./chat-consent').quote(matches[0].title)+' on '+require('./chat-consent').quote(d.name)+'?':'Refresh widgets on '+require('./chat-consent').quote(d.name)+'?'});
    else if(!fast)K.bad('the owner must ask to refresh widgets');
   }
   const results=[];

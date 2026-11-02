@@ -9607,116 +9607,91 @@ Electron e2e and captures must be run by the integrator; this builder runs Node 
 
 ## 102. Yes cards in chat replies
 
-`chat-consent.js` owns turn-local decisions. Main builds the question from the action and its exact target;
-model text and Markdown cannot create cards. A missing explicit owner request now suspends the tool on a compact
-Yes/No card inside its streaming assistant message. Existing owner matchers remain the fast path. Yes is cached for
-that action/target through the turn; No is cached too and returns a final decline to the model. Restyle context and
-apply share one host decision. Tab targets include the exact tab ids (and grouping values), with close-group and
-close-tabs sharing their close authority. Different targets do not inherit permission. Up to 100 cards fit a reply.
+`chat-consent.js` owns turn-local decisions. Only main constructs cards; model text and Markdown cannot create
+permission controls. Missing explicit owner requests suspend tools on Yes/No cards in their streaming assistant
+message. Existing owner matchers remain fast paths. No is final for the exact action/target. Only restyle, tab layout
+edits, widget/dashboard creation, routines and refresh keep a turn-long Yes. Browser click, type, form, navigation,
+open-tab policy, commands and generic prompt approvals never cache Yes. The browser's existing per-form field and
+saved-login gates remain; chat navigation does not reuse an Always ask host approval. Restyle context/apply share
+one host decision. Tab layout targets include exact tab ids and grouping values; close-group and close-tabs share
+close authority. After two explicit No answers of one action kind, further requests of that kind fail without a
+card. A single tab-edit No refuses all further tab edits, even another kind or target. Each reply has at most ten
+cards. Suppressed actions return a final decline to the model.
 
-The new `chat:consent` IPC is registered only for the existing checked chat main-frame sender, on its own unlocked
-profile/window. It accepts exactly `{chatId,messageId,cardId,yes}` with a boolean answer and matches all three ids
-against a still-waiting card in the same running turn. Card ids are random UUIDs. No tool, web page, extension,
-Markdown button, old turn, replayed answer or other internal/shell frame can approve. Renderer buttons also require
-trusted native clicks (including keyboard activation); Escape explicitly answers No. Stop, a new owner message,
-changing chats, chat navigation/destruction/closing the dock, turn completion and a five-minute timer deny pending
-cards. `chat:consent-close` can only deny, never approve. Main emits `chat:update` kind `consent` to refresh that reply.
-Answered cards remain ordinary message data and use the existing encrypted retention policy. Pending disk snapshots
-reload as No, without restoring authority. Incognito chats/cards remain memory-only; no new profile file is added.
+Cards have a fixed Dot header, the origin host when available, an orange-edged frame, and a fixed Web content chip
+when the turn has read untrusted content. Browser reasons written by main are a separate second line, including
+sign-in, risky-click, form, sending-data and Always ask reasons. A tainted `open_tab` passes its navigation policy to
+`tab-actions` and asks once, carrying that reason; opening the same risky target again requires another decision.
+Names from pages/models (button/form labels, groups, dashboards, commands, routines, extension names and widget
+refresh targets) are quoted and capped at 160 characters. Controls and bidi formatting are removed from those
+values. Hosts come from parsed URLs. All renderer content uses text nodes, never HTML.
 
-The converted gates and sheets are:
+`prompt` preserves multiline requests: the first line is the question and the remaining text is a focusable,
+scrollable monospace block. In particular, reusable Lab widget-type approvals show the quoted name, layer, render
+kind, schema keys and complete script (up to 60 KB). The bounded 70,000-character detail field preserves code tabs
+and newlines. This approval still authorizes the existing content-hashed, persisted widget type and its schedule;
+Lab filesystem, execution and network boundaries remain unchanged. Other multiline prompt kinds use the same
+renderer instead of losing everything after the first line.
 
-- `site-styles.ownerTurn`: restyle request matching for context/apply, reader and translate request matching, their
-  current-turn taint refusal, and the incognito restyle confirmation. The private restyle still requires a click even
-  when the owner phrasing matches, and Keep in a private session stays memory-only.
-- `chat-store`'s legacy `create_widget` phrase gate and `skills`' direct `create_widget` action: the card names the
-  attached dashboard. `skills`' dashboard-creation phrase gate and routine-name gate also use the helper. Routine
-  parameter values still must originate in the owner's message; this data boundary is not a permission shortcut.
-- `w6-widget.refresh_widgets`'s current-owner refresh-word gate: the card identifies the attached dashboard and
-  exact selected widgets. Draft refresh and private/test limits still refuse without a card.
-- `tab-actions.chatTurn`'s tainted/unrequested open/group/ungroup/close confirmation. Denial is per action/target,
-  replacing the old blanket refusal of all later tab edits. Existing `switch_tab` and newly opened tab reads from
-  §101 are unchanged.
-- Main chat browser action confirmations (site/data-sending navigation, forms, risky clicks and login actions),
-  including instant chat commands, and the `use_background` sheet. Chat extension installation shows one inline
-  card after package verification, including the verified name/site reach/sign-in cookie reach; /do and owner
-  installs retain the existing install sheet. Chat skips the preliminary id-only question so installation asks once. `/do` retains its existing chrome prompts.
-- Chat skill `state.prompt` users: changing commands, Lab enablement, local-network access, exports, computed-widget
-  use and reusable widget-type approval. These now use the same inline card, with a question built by their main
-  services. Lab execution authority, filesystem isolation and the native export destination picker remain intact.
-- The chat step-cap continuation and periodic check-in now use inline Yes/No cards too. Each step threshold has its
-  own target. Spending caps, owner takeover, schedule review cards and post-turn Keep/Undo review keep their existing
-  specialized flows; they are not owner-phrase permission gates.
+Chat extension installation follows the original two-step order: an id/store-link card before any package download,
+then the verified package's quoted name, permissions, id and icon. Declining the first card downloads nothing;
+declining the second removes the unpacked package. Icons are existing locally decoded PNG data images, bounded by
+the card sanitizer; no remote icon URL, new symbol format or raw SVG is accepted. The second header identifies the
+Chrome Web Store. Existing private-window extension refusal remains.
 
-Passwords, payment details, forbidden CSS, blocked/unsafe sites, private persistence, API keys, sender/profile rules,
-page-reading switches, existing-tab naming, owner-only commands and external-app launches remain hard boundaries.
-Checks happen before asking where the target/input is available and again after consent before execution. There is
-no new HTTP path: all provider work still uses §55's `http.js`, and all tests use injected responses or loopback servers.
-The skill tool descriptions, site-style action descriptions and instructions tell the model to call tools directly
-and let Dot show the card, never ask for typed permission phrases or invent a separate permission sheet.
+The `chat:consent` IPC remains restricted to the existing checked chat main-frame sender on its own unlocked
+profile/window. It accepts exactly `{chatId,messageId,cardId,yes}`, with a boolean answer and all three ids matching
+a waiting card in the same running turn. Card ids are random UUIDs. Web pages, extensions, shell/other internal
+frames, model tools, Markdown buttons, old turns and replayed answers cannot approve. Renderer buttons still require
+trusted native clicks, including keyboard activation; Escape explicitly answers No. No channels or preload grants
+are added by the security fixes.
 
-The reported restyle failure occurred before CSS insertion: `requested()` did not match either “yes” or
-“please restyle kremlin.ru”, so both context and apply refused and the model described a nonexistent prompt. This
-path now waits for one real card. An anchored restyle request naming the exact live host is also recognized as a
-fast path, so “please restyle kremlin.ru” no longer needs a redundant card. Application also checks that the target's live watcher holds an inserted stylesheet
-before reporting success; a stored draft alone is not proof of application. The existing removable author-origin,
-layered-important CSS path remains: the live DOM and site handlers stay intact, Keep persists only on its trusted
-bar click, reload reapplies the exact host, and Undo restores the saved base or removes the draft. Sensitive DOM
-changes still revoke the sheet. Dynamic DOM/stylesheet rewrites are covered by the local changing-site fixture.
+Stop, chat close/navigation/destruction, turn completion, a new owner message and the five-minute timer settle
+waiting cards without granting authority. Prompt cancellations return that kind's `req.safe`; a check-in timeout
+or close therefore continues, while an explicit No stops. Step-cap dismissal still stops. Electron 45 navigation
+uses `isMainFrame`/`isSameDocument` from its details object, with the older positional fallback; subframe and in-page
+navigation do not invalidate cards. `chat:consent-close` can only dismiss. Main emits `chat:update` kind `consent`.
+Answered cards use the existing encrypted retention; pending disk snapshots reload as No without restoring any
+authority. Incognito chats/cards remain memory-only. Unconfirmed private restyle says “Restyle host in this private
+session?” before setting the existing session-only `privateConfirmed` flag.
 
-`pages/chat-consent.js` and `.css` render only structured cards, through text nodes and existing theme tokens. Yes is
-accent-filled, the question/buttons fit narrow replies, Tab/Enter work natively, arrows move between buttons and
-Escape declines. Focus rings are focus-visible only, and streaming paints preserve a focused card button. Waiting
-cards are exposed immediately to assistive technology rather than hidden behind the streaming aria-busy state.
-The entrance uses §76's base token from the card's action corner, with hidden/reduced-motion documents stationary.
-No icon is added, so no new SVG or icon format is introduced. Current chat-list/composer structure is retained.
+Translation sends page text through `reading` → `chat-store.requestText` to the selected provider. Its chat card says
+“Translate host with provider?”. `textProvider()` and `requestText()` share selection logic; the approved identity
+includes provider, model and endpoints. A main-only argument binds translation batches to it. A selection change
+fails before any page-text request instead of silently switching provider. No new IPC field carries this identity.
+Reader/translation sensitive-page checks remain intact. All main HTTP still uses §55's `http.js`.
 
-`test/w7-yescards.js` is appended to npm check: Yes executes, No is final, forged sender/chat/message/card ids are
-ignored, stop/close/navigation/timeout deny, fast paths skip cards, exact live insertion and sensitive-field/URL
-refusals, real legacy-widget dispatcher decline, persisted answered data, private non-persistence, trusted renderer
-clicks, arrow navigation and Escape. Existing site-style checks now attach a real fake private watcher, and the chat
-step renderer fixture includes the new structured-card renderer.
+The original restyle fix remains: vague “yes” waits for a card, an anchored request naming the exact live host is a
+fast path, and apply reports success only after the live watcher holds an inserted stylesheet. Author-origin layered
+important CSS preserves the live DOM/site handlers; Keep persists only through its existing bar action, reload
+reapplies the exact host, and Undo restores the saved base or removes the draft. Sensitive DOM changes revoke it.
 
-`test/e2eW7YesCards.js` is registered in the full suite and `DOT_E2E_ONLY=yescards`. Its hidden fake-provider/local-site
-flow starts with the owner saying “yes”, calls real restyle context/apply, checks card sender/id/trusted-click gates,
-uses Yes to insert CSS, checks computed colours after site DOM and stylesheet rewrites, checks Restyled/Undo, Keep
-and page reload, answered chat reload, a saved-base Undo, and a vague `create_widget` No leaving the dashboard exact.
-It also covers Tab/arrows/Enter on the waiting card. Check names use the prefix `W7 Yes cards`.
+`pages/chat-consent.js`/`.css` use existing light/dark tokens and §76 motion from the action corner, with hidden and
+reduced-motion documents still. Tab/Enter work natively, arrows move between Yes/No, Escape declines, and the detail
+block supports native keyboard scrolling. Focus outlines are focus-visible only. Streaming updates retain a focused
+card control, and waiting controls are exposed immediately outside the reply's streaming aria-busy state.
 
-`passW7YesCards` delegates to `test/shotW7YesCards.js` for exactly two renderer-only scenes:
-`w7-yescards-waiting-dark` and `w7-yescards-answered-light`. The header, EXPECTED_PNGS and e2e assertions move from
-291 to **293 PNGs**, exactly +2. No dependency or commit is added. Electron/e2e execution, native input proof and
-captured visual review remain the integrator's checks; Electron cannot run in this sandbox.
+`test/w7-yescards.js`, already appended to npm check, covers each review finding: repeated browser approvals;
+reason/origin preservation and one combined tab-policy card; complete 60 KB Lab and generic multiline prompts;
+quoted/capped hostile values, taint/header/text-only rendering; actual pre-download refusal and verified-package
+id/permissions/icon forwarding; two-No/kind, one-No/tab and ten-card limits; safe check-in dismissal versus explicit
+No; Electron 45 and positional navigation; session-only private restyle; repeated identical command dispatch;
+provider-labelled translation and rejection before fetching on provider change. Existing forged sender/id, trusted
+click, stop, live CSS, sensitive input/URL, saved-answer and private non-persistence checks remain.
 
-Validation: `npm run check` passed, including the prior `w7-chattabs` checks. The history CPU benchmark failed in
-initial loaded runs, passed alone, and passed in the completed full runs; it was not changed. The final exact-host
-matcher adjustment also passed `test/site-styles.js` and `test/w7-yescards.js`. Changed JavaScript parses and
-`git diff --check` passes. No Electron process or real browser profile was used.
+`test/e2eW7YesCards.js` remains registered in the full suite and `DOT_E2E_ONLY=yescards`. Its hidden fake-provider and
+loopback-site flow retains restyle/Keep/Undo/reload, widget-decline and keyboard checks, and adds:
 
-Files added: `chat-consent.js`, `pages/chat-consent.js`, `pages/chat-consent.css`, `test/w7-yescards.js`,
-`test/e2eW7YesCards.js`, `test/shotW7YesCards.js`.
-Integration files updated: `chat-store.js`, `site-styles.js`, `site-style-format.js`, `skills.js`, `tab-actions.js`,
-`w6-widget.js`, `agent.js`, `lab.js`, `extensions.js`, `command-sources.js`, `main.js`, `pages/chat.js`,
-`pages/chat.html`, `pages/preload-chat.js`, `plugin-starters/skill-site-styles/dot-plugin.json`,
-`plugin-starters/skill-site-styles/instructions.md`, `test/dashboard-ui.js`, `test/site-styles.js`,
-`test/w6-steps.js`, `e2e.js`, `shot.js`, `package.json` and this architecture file.
+- `W7 Yes cards browser reason and trusted origin frame`
+- `W7 Yes cards two Send clicks require two cards in one turn`
+- `W7 Yes cards second Send runs only after its own Yes`
 
-The new native check names are:
+`passW7YesCards` delegates to `test/shotW7YesCards.js`. The original waiting-dark and answered-light scenes remain;
+new browser-dark, code-light and extension-dark scenes cover reasons/taint, scrolling code and the verified extension
+card. There are five Yes-card scenes total. Exactly three scenes are added to the existing 293-PNG baseline, so the
+shot header, EXPECTED_PNGS and e2e assertion now require **296 PNGs**. All fixtures use temp profiles, fake dependencies
+or loopback servers, and run no external apps. No dependency or commit is added. Electron/e2e/shot execution and
+captured visual/input review remain the integrator's checks because Electron cannot run in this sandbox.
 
-- `W7 Yes cards vague restyle waits inside the reply`
-- `W7 Yes cards web and shell senders cannot answer`
-- `W7 Yes cards forged chatId is ignored`
-- `W7 Yes cards forged messageId is ignored`
-- `W7 Yes cards forged cardId is ignored`
-- `W7 Yes cards scripted clicks do not consent`
-- `W7 Yes cards Tab reaches No`
-- `W7 Yes cards arrows return to Yes`
-- `W7 Yes cards Yes inserts live CSS and shares context/apply consent`
-- `W7 Yes cards restyle survives DOM and stylesheet rewrites`
-- `W7 Yes cards Restyled bar appears`
-- `W7 Yes cards Undo restores the original page`
-- `W7 Yes cards Keep survives a page reload`
-- `W7 Yes cards answered data survives chat reload`
-- `W7 Yes cards Undo restores the kept base`
-- `W7 Yes cards vague widget request shows a card`
-- `W7 Yes cards No leaves the dashboard unchanged`
+Validation: the final `npm run check` passes, including all eleven Yes-card security regressions. Changed JavaScript
+parses and `git diff --check` passes. Electron, e2e and screenshot execution were not attempted in this sandbox.

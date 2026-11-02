@@ -134,13 +134,15 @@ function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () 
     await guard(P, m, t, signal);
     if (op === 'reader' || op === 'translate') {
       const fast = !(state.viewTainted ?? state.tabTainted) && F.viewRequested(text, op);
-      if (consent) await consent.require(op === 'reader' ? 'Use reader on' : 'Translate', host, { fast });
+      const provider = op === 'translate' && consent ? await require('./chat-store').of(P).textProvider() : null;
+      if (consent) await consent.require(op === 'reader' ? 'Use reader on' : 'Translate', host, { fast, origin: host,
+        question: op === 'translate' ? 'Translate ' + host + ' with ' + require('./chat-consent').quote(provider.label) + '?' : 'Use reader on ' + host + '?' });
       else if (!fast) bad('Ask for this view change in a fresh owner turn');
       await guard(P, m, t, signal);
-      return require('./reading')[op](P, { tabId: t.id, url: t.url, ...input, start: true }, m);
+      return require('./reading')[op](P, { tabId: t.id, url: t.url, ...input, start: true }, m, provider?.token);
     }
     if (consent) {
-      await consent.require('Restyle', host, { fast: confirmed && F.requested(text, !!store.get(host), host) });
+      await consent.require('Restyle', host, { fast: confirmed && F.requested(text, !!store.get(host), host), origin: host, question: 'Restyle ' + host + (!confirmed ? ' in this private session?' : '?') });
       if (!confirmed) { confirmed = true; store.privateConfirmed = true; }
     } else {
       if (!F.requested(text, !!store.get(host), host)) bad('Ask to restyle this site first');

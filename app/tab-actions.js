@@ -244,7 +244,7 @@ const layoutKey = m => JSON.stringify(Object.entries(m.listAll().spaces).map(([s
 
 /** One owner chat turn, bound to its starting window. Mutations use the same model and reopen path as the menus. */
 function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm = async () => false, signal, startId = m?.activeId(), onOpened, tabNumber } = {}) {
-  let before = null, after = null, settled = false, conflicted = false;
+  let before = null, after = null, settled = false, conflicted = false, declined = false;
   const closed = [], opened = new Set(), touched = new Set(), changes = [], decisions = new Map();
   const all = () => Object.values(m.listAll().spaces).flatMap(s => s.tabs);
   const live = () => m && (!m.profile || require('./tabs').managerOf(m.activeId()) === m);
@@ -253,7 +253,7 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
     if (!live() || (m.profile && (m.profile.id !== P.id || !!m.profile.incognito !== !!P.incognito))) throw new Error('no window here');
     if (settled) throw new Error('this tab edit has ended');
   };
-  async function call(name, input = {}) {
+  async function call(name, input = {}, policy = {}) {
     check();
     if (!CHAT_TOOLS.includes(name)) throw new Error('unknown tab tool');
     if (name === 'list_tabs') return { ok: true, tabs: all().map(t => {
@@ -287,13 +287,15 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
       if (!ids.length) return { ok: true, count: 0 };
     }
     const requestedLayout = layoutKey(m);
-    const action = name === 'open_tab' ? 'Open a tab' : name === 'group_tabs' ? `Group ${ids.length} tabs as ${input.name}` : name === 'ungroup_tabs' ? `Ungroup ${ids.length} tabs` : `Close ${ids.length} ${ids.length === 1 ? 'tab' : 'tabs'}`;
+    if (declined) throw new Error('tab change declined; do not retry');
+    const action = name === 'open_tab' ? 'Open a tab' : name === 'group_tabs' ? `Group ${ids.length} tabs as ${require('./chat-consent').quote(input.name)}` : name === 'ungroup_tabs' ? `Ungroup ${ids.length} tabs` : `Close ${ids.length} ${ids.length === 1 ? 'tab' : 'tabs'}`;
     const target = name === 'open_tab' ? input.url : JSON.stringify([ids.slice().sort((a, b) => a - b), name === 'group_tabs' ? [input.name, input.color, input.group] : null]);
     const permission = name === 'close_group' ? 'close_tabs' : name;
     const key = permission + '\0' + target;
-    if (tainted() || !ownerAsked(name)) {
-      if (!decisions.has(key)) decisions.set(key, Promise.resolve(confirm({ action: permission, target, question: action + (name === 'open_tab' ? ' on ' + new URL(input.url).host : '') + '?', signal })));
-      if (!await decisions.get(key)) throw new Error('tab change declined; do not retry');
+    if (policy.reason || tainted() || !ownerAsked(name)) {
+      if (!decisions.has(key)) decisions.set(key, Promise.resolve(confirm({ action: permission, target, question: policy.question || action + (name === 'open_tab' ? ' on ' + new URL(input.url).host : '') + '?', reason: policy.reason, origin: policy.host || (name === 'open_tab' ? new URL(input.url).host : ''), signal })));
+      if (!await decisions.get(key)) { declined = true; throw new Error('tab change declined; do not retry'); }
+      if (name === 'open_tab') decisions.delete(key);
     }
 
     check();

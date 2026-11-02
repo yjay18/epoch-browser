@@ -600,7 +600,7 @@ function assertAgentSite(url, profile) {
 // Navigation events are synchronous: hold only policy/data-sensitive jumps, then run the ordinary permission flow.
 function navigationGate(env, profile, jump, log) {
   return (url, pg = env.page) => {
-    const policy = navigationPolicy(url, profile, env.personal, { model: false, approved: env.siteApproved });
+    const policy = navigationPolicy(url, profile, env.personal, { model: false, approved: env.chatConsent?.() ? new Set() : env.siteApproved });
     if (!policy.refused && env.opening?.get(pg) === url) return true;
     if (!policy.refused && env.linkAllowed?.get(pg) === url) { env.linkAllowed.delete(pg); return true; }
     if (!policy.refused && !policy.reason) return true;
@@ -903,7 +903,7 @@ async function quick({ text, profile, log = () => {}, confirm, signal, createTab
   const ask = confirm || (async req => (await pctxOf(P)?.prompt({ kind: 'action', origin: 'Dot agent', text: req.question,
     choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }, { signal: req.signal || signal })) === 'yes');
   if (policy.reason) {
-    if (await guardFor(signal)(() => ask({ action: 'navigate', target: policy.host, reason: policy.reason, question: policy.question, signal })) !== true)
+    if (await guardFor(signal)(() => ask({ action: 'navigate', target: policy.host, reason: policy.reason, origin: policy.host, question: policy.question, signal })) !== true)
       return { ok: false, error: 'refused', message: DECLINED };
   }
   try { await require('./safe-browsing').agentCheck(url, P); }
@@ -1406,8 +1406,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
           const policy = navigationPolicy(dest.url, profile, env.personal, { model: true });
           if (policy.refused) throw new Error(policy.refused);
           await guard(() => require('./safe-browsing').agentCheck(dest.url, profile));
-          if (policy.reason && !await confirm({ action: 'Open a tab', target: policy.host, question: policy.question, signal })) throw new Error(DECLINED);
-          const result = await tabEdits.call(name, { ...input, url: dest.url });
+          const result = await tabEdits.call(name, { ...input, url: dest.url }, policy);
           const pg = tabManager.pageFor(result.id);
           if (pg) { pg.tabId = result.id; pg.setGate?.(url => gate(url, pg)); editPages.push(pg); }
           return result;
@@ -1457,7 +1456,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
   };
   const askNow = async req => {
     if (env.dryRun) return false;
-    req = { ...req, target: safeLabel(req.target, env.personal), question: req.question && redactPersonal(req.question, env.personal) };
+    req = { ...req, origin: req.origin || hostOf(page.url()), target: safeLabel(req.target, env.personal), question: req.question && redactPersonal(req.question, env.personal) };
     const controller = new AbortController();
     const answer = Promise.resolve().then(() => confirm({ ...req, signal: controller.signal })).then(v => v === true, () => false);
     let yes;
@@ -1478,11 +1477,11 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     if (!dest.ok || !/^https?:/i.test(dest.url)) throw new Error(`navigation refused (${dest.ok ? 'blocked-url' : dest.error}); only http and https pages are allowed`);
     if (model && /^https?:/i.test(page.url()) && await exec(inPage('href', { url: dest.url })) === true) model = false;
     env.urlTotals ||= new Map(); env.siteApproved ||= new Set();
-    const policy = navigationPolicy(dest.url, profile, env.personal, { model, total: env.urlTotals.get(hostOf(dest.url)) || 0, approved: env.siteApproved });
+    const policy = navigationPolicy(dest.url, profile, env.personal, { model, total: env.urlTotals.get(hostOf(dest.url)) || 0, approved: env.chatConsent?.() ? new Set() : env.siteApproved });
     if (policy.refused) { log({ kind: 'info', text: policy.refused }); tk?.step?.(policy.refused); throw new Error(policy.refused); }
     await require('./safe-browsing').agentCheck(dest.url, profile);
     const preapproved = env.preapprovedUrl === dest.url; env.preapprovedUrl = '';
-    if (!preapproved && policy.reason && !(await askUser({ action, target: policy.host, reason: policy.reason, question: policy.question }))) return null;
+    if (!preapproved && policy.reason && !(await askUser({ action, target: policy.host, reason: policy.reason, origin: policy.host, question: policy.question }))) return null;
     if (policy.reason || preapproved) env.siteApproved.add(policy.host);
     if (model) env.urlTotals.set(policy.host, policy.sends && policy.reason ? 0 : (env.urlTotals.get(policy.host) || 0) + policy.size);
     const latest = navigationPolicy(dest.url, profile, env.personal, { model: false });
@@ -1585,7 +1584,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     const word = (m.label.match(RISKY) || [])[0], signingIn = /\b(sign[ -]?in|log[ -]?in|login)\b/i.test(m.label);
     if (/^https?:/i.test(href) && !(await destination(href, 'navigate'))) return DECLINED;
     if ((word && !m.searchSubmit) || m.submit || signingIn) {
-      if (!(await askUser({ action: 'click', scope: JSON.stringify([page.tabId, page.document?.()?.id, page.url(), m.label, href]), target: m.label, reason: signingIn ? 'this signs you in' : word ? `"${word}" may make a purchase, send, publish or delete something` : 'this submits a form', question: `Click “${safeLabel(m.label, env.personal)}” on ${hostOf(page.url())}?` }))) return DECLINED;
+      if (!(await askUser({ action: 'click', scope: JSON.stringify([page.tabId, page.document?.()?.id, page.url(), m.label, href]), target: m.label, reason: signingIn ? 'this signs you in' : word ? `"${word}" may make a purchase, send, publish or delete something` : 'this submits a form', question: `Click ${require('./chat-consent').quote(safeLabel(m.label, env.personal))} on ${hostOf(page.url())}?` }))) return DECLINED;
     }
     env.opening ||= new Map();
     if (href) { env.opening.set(page, href); env.linkAllowed ||= new Map(); env.linkAllowed.set(page, href); }
@@ -1608,7 +1607,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     const form = (f.form || page.url() + ':' + f.field) + '@' + route; // consent is per route: an in-page (SPA) move to a new page asks again, even in the same document
     if (!f.search && !forms.has(form)) {
       const kinds = f.personalKinds || [], includes = kinds.length ? ` Includes your ${kinds.length > 1 ? kinds.slice(0, -1).join(', ') + ' and ' : ''}${kinds.at(-1)}.` : '';
-      if (!(await askUser({ action: 'form', scope: JSON.stringify([page.tabId, page.url(), form]), target: f.formLabel || f.field, reason: `fill a form on ${hostOf(page.url())}`, question: `Fill “${safeLabel(f.formLabel || 'the form', env.personal)}” on ${hostOf(page.url())}?${includes}` }))) return DECLINED;
+      if (!(await askUser({ action: 'form', scope: JSON.stringify([page.tabId, page.url(), form]), target: f.formLabel || f.field, reason: `fill a form on ${hostOf(page.url())}`, question: `Fill ${require('./chat-consent').quote(safeLabel(f.formLabel || 'the form', env.personal))} on ${hostOf(page.url())}?${includes}` }))) return DECLINED;
       forms.add(form);
     }
     // A form Yes covers its fields, including personal fields. Personal text in a search still needs its own Yes.

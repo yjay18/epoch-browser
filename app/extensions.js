@@ -759,9 +759,9 @@ async function agentInstall(P, what, ask, signal = null, chatPrompt = null) {
   if (!id) throw new Error('give the extension\'s Chrome Web Store address (chromewebstore.google.com/detail/…) or its 32-letter id');
   if (!P || P.incognito || !ctx) throw new Error('extensions are not available here');
   if (of(P).find(id)) return 'already installed';
-  if (!chatPrompt && !(await ask({ action: 'install', target: id, reason: 'a Chrome extension from the Chrome Web Store · Dot shows its install card next' }))) return null;
+  if (!(await ask({ action: 'install', target: id, origin: 'chromewebstore.google.com', question: 'Download extension ' + require('./chat-consent').quote(id) + '?', reason: 'https://chromewebstore.google.com/detail/' + id, signal }))) return null;
   if (signal && signal.aborted) throw Object.assign(new Error('stopped'), { code: 'stopped' });
-  const r = await install(P, id, chatPrompt ? { prompt: (req, options) => chatPrompt({ ...req, target: id }, options) } : ctx.forProfile(P), signal ? { signal } : null);
+  const r = await install(P, id, chatPrompt ? { prompt: (req, options) => chatPrompt({ ...req, target: id, text: req.text + '\n' + id }, options) } : ctx.forProfile(P), signal ? { signal } : null);
   if (signal && signal.aborted) throw Object.assign(new Error('stopped'), { code: 'stopped' });
   if (r.ok) return r.already ? 'already installed' : `installed ${r.name || id}`;
   if (r.error === 'cancelled') return 'the owner cancelled in the install card; do not retry';

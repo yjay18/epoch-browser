@@ -685,7 +685,7 @@ function create(c = {}) {
     const user = { id: 'm' + hex(4), role: 'user', text, at: now };
     const reply = { id: 'm' + hex(4), role: 'assistant', text: '', at: now, usd: 0, instant: true, streaming: true };
     const ctrl = new AbortController(); streams.set(chat.id, ctrl);
-    const consent = consentCards.turn({ chatId: chat.id, message: reply, source: sender || (p.fromBar ? require('./profiles').windowOf(prof)?.dock?.webContents : null), signal: ctrl.signal, running: () => streams.get(chat.id) === ctrl,
+    const consent = consentCards.turn({ chatId: chat.id, message: reply, source: sender || (p.fromBar ? require('./profiles').windowOf(prof)?.dock?.webContents : null), tainted: () => !!chat.messages.some(m => m.tabTainted || m.dashboardTainted || m.wire?.length || m.refs?.length), signal: ctrl.signal, running: () => streams.get(chat.id) === ctrl,
       changed: () => { persist(); emit('chat:update', { kind: 'consent', chatId: chat.id, messageId: reply.id, consentCards: reply.consentCards }); } });
     consents.set(chat.id, consent);
     const window = require('./profiles').windowOf(prof), m = tabsOf();
@@ -793,7 +793,7 @@ function create(c = {}) {
       browser;
     const turnWindow = ownerWindow || (prof ? require('./profiles').windowOf(prof) : null);
     const consent = consentCards.turn({ chatId: chat.id, message: reply, signal: ctrl.signal, source: sender || (p.fromBar ? turnWindow?.dock?.webContents : null),
-      running: () => streams.get(chat.id) === ctrl,
+      running: () => streams.get(chat.id) === ctrl, tainted: () => !!(skills?.state.tabTainted || skills?.state.viewTainted || skills?.state.dashboardTainted),
       changed: () => { persist(); emit('chat:update', { kind: 'consent', chatId: chat.id, messageId: reply.id, consentCards: reply.consentCards }); } });
     consents.set(chat.id, consent);
     const turnPrompt = consent.prompt;
@@ -1376,7 +1376,7 @@ function create(c = {}) {
   }
 
   // Tool-free, history-free requests share chat's routing, caps, keys and spend accounting.
-  async function requestText({ system, text, signal, feature = 'translate' }) {
+  async function textSelection(feature = 'translate') {
     await ready; await keysReady();
     const cat = catalog(), ai = settingsOf().get('ai');
     let choice = cat.pick || { provider: ai.provider === 'openai-compatible' ? (P().resolve(ai.baseUrl)?.id || 'custom') : ai.provider, model: ai.model };
@@ -1388,6 +1388,16 @@ function create(c = {}) {
     if (err && feature !== 'translate') ({ sel, err } = choose('anthropic', 'claude-haiku-5-5')); // 70: AI where you type falls back to Haiku
     if (err) throw new Error(err.message);
     sel.reasoning = settingsOf().get('reasoning')?.translation || 'auto';
+    return sel;
+  }
+  const textIdentity = sel => JSON.stringify([sel.id, sel.model, sel.e.baseUrl, sel.e.messagesUrl]);
+  async function textProvider() {
+    const sel = await textSelection();
+    return { label: sel.label, token: textIdentity(sel) };
+  }
+  async function requestText({ system, text, signal, feature = 'translate', expectedProvider }) {
+    const sel = await textSelection(feature);
+    if (expectedProvider && expectedProvider !== textIdentity(sel)) throw Error('Translation provider changed');
     const word = feature === 'translate' ? 'Translation' : 'Answer';
     const usage = deps().usage, input = estTokens(system + text);
     let output = '', result, called = false;
@@ -1515,7 +1525,7 @@ function create(c = {}) {
       if (key === 'ai.mode' || key === 'ai') emit('chat:update', { kind: 'mode' });
     }) || offSettings;
   } catch { /* settings without onChange: retention applies at the next start */ }
-  const inst = { busy: () => streams.size > 0, requestText, barSend, profile: prof, get ready() { return ready; }, get queue() { return queue; }, load: () => { ready = new Promise(r => { settle = r; }); return load(); },
+  const inst = { busy: () => streams.size > 0, requestText, textProvider, barSend, profile: prof, get ready() { return ready; }, get queue() { return queue; }, load: () => { ready = new Promise(r => { settle = r; }); return load(); },
     answerConsent: (input, trusted) => consents.get(input?.chatId)?.answer(input, trusted) || { ok: false, error: 'expired' },
     closeConsent: chatId => { consents.get(chatId)?.close(); return { ok: true }; },
     confirmSchedule, voiceMessage, list, catalog, send, setLab, purgeNow, listView, historyView, stop, getChat, rename, remove, context, models, setModel, modeView, openLink, expand, setReasoning,
