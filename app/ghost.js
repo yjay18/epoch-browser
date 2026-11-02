@@ -42,7 +42,7 @@ function prefs(P) {
   return { cap: Number.isInteger(s.cap) && s.cap >= 1 && s.cap <= 16 ? s.cap : DOT_AGENT_CAP, session: s.session === 'isolated' ? 'isolated' : 'space' };
 }
 
-/** Pure: the session a new ghost gets. Shared = its space's persist: partition (logins carry); isolated = in-memory throwaway. */
+/** Pure: the session a new ghost gets. Shared = its profile's Home partition (logins carry); isolated = in-memory throwaway. */
 function pickSession({ space, isolated }, def = 'space', partitionOf = require('./spaces').partitionOf) {
   const iso = typeof isolated === 'boolean' ? isolated : def === 'isolated';
   return iso ? { isolated: true, partition: 'ghost-' + require('node:crypto').randomUUID() }
@@ -597,9 +597,9 @@ if (require.main === module) {
   assert.ok(!underCap('agent', 4));                            // at the cap
   assert.ok(underCap('agent', 4, 8));                          // configurable cap
   assert.deepEqual(prefs(), { cap: DOT_AGENT_CAP, session: 'space' }); // no ghost settings yet -> defaults
-  // session choice: shared = the space's persist: partition; isolated = a fresh in-memory one (never persist:)
-  assert.deepEqual(pickSession({ space: 'work' }), { isolated: false, partition: 'persist:space-work' });
-  assert.deepEqual(pickSession({ space: 'work', isolated: false }, 'isolated'), { isolated: false, partition: 'persist:space-work' });
+  // session choice: shared = the profile's Home partition; isolated = a fresh in-memory one (never persist:)
+  assert.deepEqual(pickSession({ space: 'work' }), { isolated: false, partition: 'persist:space-home' });
+  assert.deepEqual(pickSession({ space: 'work', isolated: false }, 'isolated'), { isolated: false, partition: 'persist:space-home' });
   const i1 = pickSession({ space: 'work', isolated: true }), i2 = pickSession({ space: 'home' }, 'isolated');
   for (const i of [i1, i2]) assert.ok(i.isolated && /^ghost-[0-9a-f-]{36}$/.test(i.partition));
   assert.notEqual(i1.partition, i2.partition);

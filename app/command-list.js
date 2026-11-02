@@ -193,7 +193,7 @@ const DotCommands = Object.freeze([
   },
   {
     c: '/space new',
-    d: 'Add a space to this profile',
+    d: 'Add a set of tabs',
     arg: 'name',
     changes: true
   },

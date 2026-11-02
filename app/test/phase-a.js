@@ -118,12 +118,12 @@ function windowRecord(P) {
     assert.equal(limiter.eligible(safe, new Set()), true);
     for (const flag of ['visible', 'pinned', 'split', 'audible', 'mediaPlaying', 'video', 'pip', 'ownerTyping', 'gated', 'lazy', 'sleeping', 'isHome', 'internal', 'loading']) assert.equal(limiter.eligible({ ...safe, [flag]: true }, new Set()), false, flag);
     assert.equal(limiter.eligible(safe, new Set([1])), false);
-    // Session hooks, isolation and no incognito persistence. No tab or page adapter is created for a panel.
+    // Shared profile sessions and no incognito persistence. No tab or page adapter is created for a panel.
     const spaces = require('../spaces'), originalPrepare = spaces.prepare;
     spaces.prepare = (ses, id, P) => { ses.prepared = { id, P }; };
     const panelSession = sidebar.sessionFor(A, 'inbox');
     assert.equal(panelSession, sidebar.sessionFor(A, 'inbox')); assert.notEqual(panelSession, sidebar.sessionFor(B, 'inbox'));
-    assert.equal(panelSession.prepared.P, A); assert.match(panelSession.partition, /^persist:panel-/);
+    assert.equal(panelSession, spaces.of(A).sessionFor('home')); assert.equal(panelSession.partition, 'persist:space-home');
     assert.throws(() => sidebar.sessionFor({ ...A, incognito: true }, 'inbox'), /incognito/);
     spaces.prepare = originalPrepare;
     sa.set('sidebar', { enabled: true, width: 400, panels: [{ id: 'inbox', name: 'Inbox', url: 'https://inbox.test/' }] });
@@ -242,7 +242,7 @@ function windowRecord(P) {
     const forgotten = sidebar.forget(A);
     assert.ok(forgotten.partitions.includes(`Partitions/panel-${A.id}-removed`));
     assert.ok(!forgotten.partitions.includes('Partitions/panel-other-removed'));
-    assert.ok(forgotten.sessions.includes(panelSession));
+    assert.ok(!forgotten.sessions.includes(panelSession), 'spaces owns the one shared session');
     // Priority changes never hit the real process table.
     const oldGet = os.getPriority, oldSet = os.setPriority; const priorities = [];
     os.getPriority = () => 0; os.setPriority = (pid, value) => priorities.push([pid, value]);

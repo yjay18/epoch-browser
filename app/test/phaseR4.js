@@ -122,7 +122,8 @@ function animation(reduced = false, unsafe = false) {
       assert.equal(done.ok, true); assert.equal(done.tabs, 3); assert.equal(sp.has(id), false); assert.equal(saved, 1);
       assert.equal(a.data[target].length + b.data[target].length, 3); assert.equal(a.data[id].length + b.data[id].length, 0);
       const registry = JSON.parse(fs.readFileSync(path.join(dir, 'profiles.json')));
-      assert.ok(registry.trash.includes('Partitions/' + spaces.partitionFor(P, id).slice(8)));
+      assert.ok(!registry.trash.includes('Partitions/' + spaces.partitionFor(P, id).slice(8)), 'space deletion preserves shared sign-ins');
+      assert.equal(require('../history').of(P)._entries.size, 1, 'space deletion preserves profile history');
       assert.ok(registry.trash.includes(`Profiles/${P.id}/Deleted-space-${id}`));
       const archive = JSON.parse(fs.readFileSync(path.join(P.dir, 'Deleted-space-' + id, 'space.json')));
       assert.equal(archive.bookmarks.length, 1); assert.equal(archive.history.length, 1); assert.equal(marks.of(P).list(id).length, 0);

@@ -63,6 +63,7 @@ const DOCK_W = 400;               // the chat side panel (16.9), right of the ta
 const SMOKE = process.argv.includes('--smoke');
 const SHOT_AT = process.argv.indexOf('--shot');
 const SHOT = SHOT_AT > -1;
+if (SMOKE || SHOT) Object.assign(require('electron').shell, { openExternal: async () => {}, showItemInFolder: () => {} });
 const SHOT_ARG = SHOT ? process.argv[SHOT_AT + 1] : undefined;
 const SHOT_DIR = SHOT_ARG && !SHOT_ARG.startsWith('-') ? path.resolve(process.cwd(), SHOT_ARG) : null;
 /** --profile=<id>: open that profile's window (17.3.3; tests use it). */
@@ -1237,7 +1238,7 @@ app.whenReady().then(async () => {
   // profiles first: it knows test mode (its Trash is a folder inside userData) before init empties the Trash queue
   profiles.register(ctx);
   await profiles.init(userData);
-  profiles.setOpener(async P => { require('./site-apps').clean(P); openWindow(P); });
+  profiles.setOpener(async P => { await require('./space-merge').run(P, { root: userData }); require('./site-apps').clean(P); openWindow(P); });
   incognito.setOpener(P => openWindow(P)); // pass D1: an incognito pseudo-profile's window (25.4)
   agent.setKeySource((slot, P) => keys.keyFor(slot, P)); // P's own key, else the shared one; the environment wins for anthropic
   keys.load(userData); // the shared keys, not awaited; ask, do and keys:status wait for keys.readyFor(P)
@@ -1268,12 +1269,13 @@ app.whenReady().then(async () => {
   require('./art').register(ctx); require('./image-actions').register(ctx);
   require('./voice-command').register(ctx); require('./read-aloud').register(ctx); require('./voice-realtime').register(ctx);
   require('./source-local').register(ctx);require('./focus').register(ctx);require('./site-time').register(ctx);
+  require('./space-sleep').register(ctx);
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
   app.on('second-instance', (_e, argv, cwd) => {
     const P = profiles.get(profileArg(argv)) || profiles.lastUsed(), file = importArg(argv, cwd);
     const siteId = require('./site-apps').fromArgv(argv);
-    if (P && siteId) { profiles.unlock(P).then(ok => { if (ok) { require('./site-apps').clean(P); require('./site-apps').open(P, siteId); } }).catch(() => {}); return; }
+    if (P && siteId) { profiles.unlock(P).then(ok => { if (ok) { return require('./space-merge').run(P, { root: userData }).then(() => { require('./site-apps').clean(P); require('./site-apps').open(P, siteId); }); } }).catch(() => {}); return; }
     const urls = navigation.externalUrls(argv);
     if (urls.length) { (async () => { for (const url of urls) await navigation.external(P, url); })().catch(() => {}); return; }
     if (P) profiles.open(P.id).then(() => { if (file !== null && Wof(P)) return importFromFlag(Wof(P), file); }).catch(() => {});
@@ -1285,6 +1287,7 @@ app.whenReady().then(async () => {
     return app.quit();
   }
   if (!SMOKE && !SHOT) await Promise.race([widevine, new Promise(r => setTimeout(r, WIDEVINE_WAIT_MS))]);
+  await require('./space-merge').run(P, { root: userData });
   require('./site-apps').clean(P);
   const siteId = require('./site-apps').fromArgv(process.argv);
   const siteOnly = !!siteId && !SMOKE && !SHOT && require('./site-apps').open(P, siteId).ok;

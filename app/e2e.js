@@ -475,6 +475,7 @@ async function main() {
     if (only.has('listen')) try { await require(APP + '/test/e2eWave5Listen.js')({ check, until, tabs, W, loaded, P0, invoke, mainExports, base: BASE }); } catch (e) { check('Wave 5 Listen checks ran to the end', false, e.stack); }
     if (only.has('image')) try { await require(APP + '/test/e2eWave5Image.js')({ check, until, tabs, W, loaded, P0, S, mainExports, invoke }); } catch (e) { check('Wave 5 Image checks ran to the end', false, e.stack); }
     if (only.has('voice')) try { await require(APP + '/test/e2eWave5Voice.js')({ check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('Wave 5 Voice checks ran to the end', false, e.stack); }
+    if (only.has('spaces')) try { await require(APP + '/test/e2eW6Spaces.js')({ check, until, tabs, loaded, P0, mainExports, base: BASE }); } catch (e) { check('W6 Spaces checks ran to the end', false, e.stack); }
     check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);
     server.close();
     const failed = results.filter(x => !x.ok).map(x => x.name);
@@ -515,7 +516,7 @@ async function main() {
   check('a web tab has no dotInternal or dot', await W(F).executeJavaScript(`typeof dotInternal === 'undefined' && typeof dot === 'undefined'`));
   r = await invoke('settings:get', W(F)); check('a web tab calling settings:get is forbidden', r.error === 'forbidden', r);
 
-  // --- history and omnibox (14.3): per space, prefix before substring, more visits rank higher
+  // --- history and omnibox (85): per profile, prefix before substring, more visits rank higher
   r = await S(`dot.history.search('')`);
   check('history: most recent first', r.ok && r.items.length >= 2 && r.items[0].url === BASE + '/', r.items && r.items.map(i => i.url));
   r = await S(`dot.history.search(${JSON.stringify('127.0.0.1:' + PORT + '/ne')})`);
@@ -523,7 +524,7 @@ async function main() {
   r = await S(`dot.history.search('fixture')`);
   check('history: found by title substring', r.ok && r.items.some(i => i.url === BASE + '/' && i.title === 'Fixture'), r.items);
   r = await S(`dot.history.search('127.0.0.1')`);
-  const frOf = u => (history.of(P0)._entries.get('home\n' + u) || {}).f || 0; // pass 5e: frecency (a bar visit counts 4, a link 1)
+  const frOf = u => (history.of(P0)._entries.get(u) || {}).f || 0; // pass 5e: frecency (a bar visit counts 4, a link 1)
   check('history: more frecent pages rank first (visits typed in the bar count more)', r.ok && r.items.length >= 2
     && r.items.every((x, i) => !i || frOf(r.items[i - 1].url) >= frOf(x.url) - 0.01), r.items.map(x => [x.url, x.count, frOf(x.url)]));
   r = await S(`dot.omni.suggest(${JSON.stringify('127.0.0.1:' + PORT + '/ne')})`);
@@ -784,7 +785,7 @@ async function main() {
   await answerCard('deny');
   check('a MIDI deny reaches the page', await midi === 'NotAllowedError');
 
-  // --- spaces (14.6): /work from the bar, isolated cookies, switching
+  // --- spaces (85): /work from the bar, shared profile cookies, switching
   r = await S(`dot.spaces.list()`);
   check('spaces:list (a fresh profile: home only)', r.ok && r.current === 'home' && JSON.stringify(r.spaces.map(s => s.name)) === '["home"]', r);
   // pass 4.5 (17.3.7): spaces are made per profile; ids stay fixed, names are labels
@@ -802,9 +803,9 @@ async function main() {
   await S(`run('/space personal')`);
   await until(() => tabs.currentSpace() === PERSONAL);
   r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/?personal')})`); const PS = r.id; await loaded(PS);
-  check('is invisible in personal (page and server)', await W(PS).executeJavaScript('document.cookie') === ''
-    && hits.filter(h => h.url === '/?personal').every(h => !h.cookie.includes('who=work')));
-  check('the spaces use different sessions', W(PS).session !== W(WK).session && W(F).session !== W(WK).session);
+  check('is shared with personal (page and server)', /who=work/.test(await W(PS).executeJavaScript('document.cookie'))
+    && hits.filter(h => h.url === '/?personal').some(h => h.cookie.includes('who=work')));
+  check('the spaces use one profile session', W(PS).session === W(WK).session && W(F).session === W(WK).session);
   r = await S(`dot.spaces.switch('mars')`); check('spaces:switch to an unknown space is bad-input', r.error === 'bad-input', r);
   await S(`dot.tabs.activate(${WK})`);
   check('activating a tab of another space switches space', tabs.currentSpace() === WORK);
@@ -819,7 +820,7 @@ async function main() {
   r = await SW2.executeJavaScript(`dotInternal.privacy.clear({ cookies: true, spaces: [${JSON.stringify(WORK)}] })`);
   check('privacy:clear without confirmed is bad-input', r.error === 'bad-input', r);
   r = await SW2.executeJavaScript(`dotInternal.privacy.clear({ cookies: true, spaces: [${JSON.stringify(WORK)}], confirmed: true })`);
-  check('clearing work cookies', r.ok && r.cleared.cookies && !r.cleared.history && JSON.stringify(r.spaces) === JSON.stringify([WORK])
+  check('clearing shared profile cookies', r.ok && r.cleared.cookies && !r.cleared.history && JSON.stringify(r.spaces) === JSON.stringify([WORK])
     && await W(WK).executeJavaScript('document.cookie') === '', r);
   r = await SW2.executeJavaScript(`dotInternal.privacy.clear({ history: true, spaces: 'all', confirmed: true })`);
   const left = await S(`dot.history.search('')`);
@@ -970,6 +971,7 @@ async function main() {
   try { await require(APP + '/test/e2eWave5Listen.js')({ check, until, tabs, W, loaded, P0, invoke, mainExports, base: BASE }); } catch (e) { check('Wave 5 Listen checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eWave5Image.js')({ check, until, tabs, W, loaded, P0, S, mainExports, invoke }); } catch (e) { check('Wave 5 Image checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eWave5Voice.js')({ check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('Wave 5 Voice checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2eW6Spaces.js')({ check, until, tabs, loaded, P0, mainExports, base: BASE }); } catch (e) { check('W6 Spaces checks ran to the end', false, e.stack); }
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}
@@ -1163,13 +1165,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 248 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F, 9 round-4 chat, 3 Phase 60, 4 restyle, 1 first-answer wait, 2 Wave 1 bar, 3 Wave 1 dashboard and 4 Wave 1 UI, 6 Wave 2 navigation, 8 Wave 2 keys, 7 Wave 2 apps, 4 Wave 3 guard, 6 Wave 3 AI and 4 Wave 3 import and 9 Wave 4 Layout and 6 Wave 4 Sources and 9 Wave 4 Local and 2 Wave 5 Base settings scenes and 7 Wave 5 Listen and 7 Wave 5 Image and 7 Wave 5 Voice scenes at the first)
+  // --- screenshot mode: a separate run that must write 250 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F, 9 round-4 chat, 3 Phase 60, 4 restyle, 1 first-answer wait, 2 Wave 1 bar, 3 Wave 1 dashboard and 4 Wave 1 UI, 6 Wave 2 navigation, 8 Wave 2 keys, 7 Wave 2 apps, 4 Wave 3 guard, 6 Wave 3 AI and 4 Wave 3 import and 9 Wave 4 Layout and 6 Wave 4 Sources and 9 Wave 4 Local and 2 Wave 5 Base settings scenes and 7 Wave 5 Listen and 7 Wave 5 Image and 7 Wave 5 Voice and 2 Wave 6 Spaces copy scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 620000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 248 PNGs', shot.code === 0 && out && out.ok && out.files.length === 248 && pngs.length === 248
+    check('--shot exits 0 with 250 PNGs', shot.code === 0 && out && out.ok && out.files.length === 250 && pngs.length === 250
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

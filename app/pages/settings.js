@@ -1054,7 +1054,7 @@ async function loadUsage() {
 
 // ---------- 10. chat · 11. ghost tabs · 12. passwords · 13. bookmarks & import · 14. outside agents ----------
 const RETENTION = [['1d', '1 day'], ['7d', '7 days'], ['30d', '30 days'], ['forever', 'Keep forever'], ['never', 'Never save']];
-const SESSIONS = [['space', 'Use this space\'s logins'], ['isolated', 'Temporary session', 'Signed out']];
+const SESSIONS = [['space', 'Use this profile\'s logins'], ['isolated', 'Temporary session', 'Signed out']];
 function radios(box, name, items, onPick) {
   box.replaceChildren(...items.map(([id, label, sub]) => {
     const r = el('input'); r.type = 'radio'; r.name = name; r.value = id;
@@ -1227,7 +1227,7 @@ function wireSections() {
   radios($('retention'), 'retention', RETENTION, id => save('chat', { ...S.settings.chat, retention: id }, 'chat',
     id === 'never' ? '✓ chats are not saved' : id === 'forever' ? '✓ chats are kept' : `✓ chats are deleted after ${RETENTION.find(x => x[0] === id)[1]}`));
   radios($('ghostSession'), 'ghostSession', SESSIONS, id => save('ghost', { ...S.settings.ghost, session: id }, 'ghost',
-    id === 'space' ? '✓ ghost tabs use this space\'s logins' : '✓ ghost tabs start signed out'));
+    id === 'space' ? '✓ ghost tabs use this profile\'s logins' : '✓ ghost tabs start signed out'));
   $('ghostCap').addEventListener('change', () => save('ghost', { ...S.settings.ghost, cap: Number($('ghostCap').value) }, 'ghost',
     `✓ at most ${$('ghostCap').value} ghost tabs per task`));
   $('vaultOn').addEventListener('change', e => save('vault', { ...S.settings.vault, enabled: e.target.checked }, 'vault',
@@ -1242,20 +1242,11 @@ function wireSections() {
 // ---------- 15. clear browsing data ----------
 const CLEAR_WORDS = [['cHistory', 'history'], ['cCookies', 'cookies and site data'], ['cCache', 'cached files']];
 function clearChoice() {
-  const space = $('cSpace').value, sp = S.spaces.find(x => x.id === space);
   return { history: $('cHistory').checked, cookies: $('cCookies').checked, cache: $('cCache').checked,
-    spaces: space === 'all' ? 'all' : [space],
-    words: CLEAR_WORDS.filter(([id]) => $(id).checked).map(([, w]) => w),
-    where: space === 'all' ? 'every space of this profile' : `the ${sp ? sp.label : space} space` };
+    spaces: 'all', words: CLEAR_WORDS.filter(([id]) => $(id).checked).map(([, w]) => w), where: 'this profile' };
 }
 function closeClear(focus) { $('clearConfirm').hidden = true; if (focus) $('clearAsk').focus(); }
-/** the "from" list: all of this profile's spaces, then each by its label (the value is the space id) */
-function fillClearSpaces() {
-  const sel = $('cSpace'), was = sel.value;
-  sel.replaceChildren(sel.options[0], ...S.spaces.map(sp => option(sp.id, sp.label)));
-  sel.value = S.spaces.some(sp => sp.id === was) ? was : 'all';
-  if (sel.value !== was) closeClear(false); // what the card asked about is what gets cleared
-}
+function fillClearSpaces() { $('cSpace').value = 'all'; }
 function wireClear() {
   $('clearAsk').addEventListener('click', () => {
     const c = clearChoice();
