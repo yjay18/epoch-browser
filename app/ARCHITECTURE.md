@@ -8908,3 +8908,31 @@ cap refusal and private-directory nonpersistence. It uses fake fetch, fake encry
 the count, header and e2e assertion rise by exactly four to **273 PNGs**. These fixtures make no live-provider calls,
 open no external app and use the existing hidden throwaway test windows. Node checks run in this lane; Electron e2e,
 keyboard-native behavior and PNG capture require the integrator. No dependency or commit is added.
+
+
+## 87. Performance segmented choices
+
+Overrides §58's slider controls. `shell/performance-choices.js` owns three button radiogroups in the trusted
+Performance surface, with accent selection, one Tab stop per enabled row, arrow wrapping and Home/End. Native
+button Enter/Space selection and the existing shell Escape path remain. `performance-choices.css` uses the shared
+light/dark theme and §76 motion tokens; disabled buttons are muted, unfocusable and inert, with the switch-on reason
+as a tooltip on the row. Gauges, polling and Top tabs keep their existing behavior.
+
+RAM choices are rounded whole-GB eighth/quarter/half/three-quarter fractions of `totalGB`, deduplicated and strictly
+below capacity: 8 GB → 1/2/4/6, 16 GB → 2/4/8/12, 32 GB → 4/8/16/24. The selected RAM budget below current Dot usage
+shows **Below what Dot uses now · tabs will sleep**. CPU stays Low/Medium/High (1/2/3; old true displays Medium);
+sleep choices are 5/15/60/240/1440 minutes. Non-choice saved values display the nearest option (ties prefer lower),
+without a settings write. Picking a button saves that option; switches retain their existing off meanings of 0/false
+and remember the prior value while the view lives. A first enable uses the displayed machine-sized default.
+
+Settings writes still use `phase-a.js` and the existing validated `sidebar:configure` limiter path, with the same keys,
+trust checks and private-window restrictions. No IPC, persistence file, dependency or network call is added.
+
+`test/w6-performance.js` is appended to `npm run check`: machine sizes, nearest mapping without writes, legacy CPU,
+disabled tooltips/no focus/no action, below-usage warning, switches and all arrow directions/wrapping/Home/End.
+`test/overlay-panels.js` checks that polling retains focused buttons; `test/e2eA.js` and `test/e2ePanels.js` now select
+buttons. The new hidden suite `test/e2eW6Performance.js` runs in the full e2e and `DOT_E2E_ONLY=performance`; checks
+cover disabled rows, legacy values, focus retention, arrow selection/persistence/wrapping, disabling and RAM metrics.
+The existing `94b-performance-gauges` shot now uses a 16 GB/3.3 GB fixture to show the warning, enabled RAM/CPU and
+disabled sleep choices. No scenes are added: **277 PNGs**. Electron e2e and PNG rendering are left to the integrator;
+this sandbox runs Node checks only, with no real profile access or commit.

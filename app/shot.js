@@ -1477,6 +1477,12 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await sleep(SETTLE_MS); await shoot(p + '94-quick-settings');
       await S(`dotPhaseA.closeQuick(); dot.sidebar.open('$performance')`);
       await until('Performance gauges', () => wr.performanceView?.webContents.executeJavaScript(`document.querySelectorAll('.dot-gauge circle').length === 2 * (dotPerformance.DOTS + 4) && /GB/.test(document.getElementById('ramUsage').textContent)`));
+      await wr.performanceView.webContents.executeJavaScript(`
+        clearInterval(performanceTimer); performanceTimer = null; ++performanceRequest;
+        performanceLimits.update({totalGB:16,ramMB:3.3*1024,limiter:{ramGB:2,cpu:2,sleepMinutes:0}});
+        document.getElementById('ramUsage').textContent='Dot uses 3.3 of 16 GB';
+        document.getElementById('ramGauge').innerHTML=dotPerformance.dial('ramDial',3.3/16);
+        true`);
       for (const v of [wr.performanceView, wr.panelFrame, wr.panelBar, wr.panelDivider]) await fitView(v);
       await sleep(SETTLE_MS); await shoot(p + '94b-performance-gauges');
       await S(`dot.sidebar.close(); dot.settings.open('sidebar')`);

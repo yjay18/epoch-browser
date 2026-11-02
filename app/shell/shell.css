@@ -645,8 +645,6 @@ body.overlay.pane-drop::before { display: none; }
 .dot-gauge .needle { fill: var(--fg); }
 .gauge-value { text-align: center; font-size: 16px; margin: 0 0 24px; font-variant-numeric: tabular-nums; }
 #performance label { display: block; color: var(--muted); }
-#performance output { float: right; color: var(--fg); }
-#performance input[type="range"] { display: block; width: 100%; margin: 12px 0 0; accent-color: var(--accent); }
 #performance .site-row { display: flex; margin: 16px 0 24px; padding: 0; }
 #performanceTabs { padding-left: 20px; }
 #performance :focus-visible { outline: 1px solid var(--accent); outline-offset: 3px; }
@@ -714,7 +712,6 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 :is(#quickSettings,#performance,#panelEditor) input[role=switch]:disabled { opacity:.4; cursor:default; }
 :root[data-surface="performance"] #performance, #performance h2, #performanceTabs { font-family:var(--sans); } /* outranks the surface rule that set mono */
 #performance .limit-toggle { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; color:var(--fg); }
-#performance input[type=range]:disabled { opacity:.4; }
 #performanceTabs li { display:flex; gap:8px; align-items:center; padding:8px 0; white-space:normal; }
 #performanceTabs li span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #performance button, #panelEditor button { border:1px solid var(--line-strong); border-radius:6px; background:var(--hover); color:var(--fg); font:12px var(--sans); padding:6px 10px; cursor:pointer; }

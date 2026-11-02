@@ -143,15 +143,7 @@ async function refreshPerformance() {
   $('#cpuGauge').innerHTML = dotPerformance.dial('cpuDial', r.cpu / 100);
   $('#ramUsage').textContent = `Dot uses ${(r.ramMB / 1024).toFixed(1)} of ${r.totalGB.toFixed(0)} GB`;
   $('#cpuUsage').textContent = `${r.cpu.toFixed(1)}%`;
-  $('#ramLimit').max = Math.ceil(r.totalGB);
-  $('#ramEnabled').checked = r.limiter.ramGB > 0; $('#ramLimit').disabled = !$('#ramEnabled').checked;
-  if (document.activeElement !== $('#ramLimit') && r.limiter.ramGB) $('#ramLimit').value = r.limiter.ramGB;
-  $('#cpuEnabled').checked = !!r.limiter.cpu; $('#cpuLimit').disabled = !$('#cpuEnabled').checked;
-  if (document.activeElement !== $('#cpuLimit') && r.limiter.cpu) $('#cpuLimit').value = r.limiter.cpu === true ? 2 : Number(r.limiter.cpu);
-  limitLabels();
-  $('#sleepEnabled').checked = r.limiter.sleepMinutes > 0; $('#performanceSleep').disabled = !$('#sleepEnabled').checked;
-  if (document.activeElement !== $('#performanceSleep') && r.limiter.sleepMinutes) $('#performanceSleep').value = r.limiter.sleepMinutes;
-  limitLabels();
+  performanceLimits.update(r);
   $('#performanceTabs').replaceChildren(...r.top.map(t => {
     const row = el('li'), text = el('span', '', `${t.title} · ${t.ramMB.toFixed(0)} MB${t.shared ? ' shared' : ''}${t.sleeping ? ' · sleeping' : ''}`);
     row.append(text);
@@ -165,24 +157,14 @@ async function refreshPerformance() {
     return row;
   }));
 }
-function limitLabels() {
-  $('#ramLimitValue').textContent = $('#ramLimit').value + ' GB';
-  $('#sleepLimitValue').textContent = $('#performanceSleep').value + ' minutes';
-  $('#cpuLimitValue').textContent = ['', 'Low', 'Medium', 'High'][Number($('#cpuLimit').value)];
-}
-for (const [id, key] of [['ramLimit', 'ramGB'], ['cpuLimit', 'cpu'], ['performanceSleep', 'sleepMinutes']]) {
-  $('#' + id).oninput = limitLabels;
-  $('#' + id).onchange = async e => {
-    if (!resourceState) return;
-    const value = key === 'ramGB' && !$('#ramEnabled').checked ? 0 : key === 'cpu' && !$('#cpuEnabled').checked ? 0 : key === 'sleepMinutes' && !$('#sleepEnabled').checked ? 0 : Number(e.target.value), limiter = { ...resourceState.limiter, [key]: key === 'cpu' && value === 0 ? false : value };
-    const r = await call(dot.sidebar.configure('limiter', limiter));
-    $('#performanceMessage').textContent = r.ok ? '' : refusal(r);
-    await refreshPerformance();
-  };
-}
-for (const [id, slider] of [['ramEnabled', 'ramLimit'], ['cpuEnabled', 'cpuLimit'], ['sleepEnabled', 'performanceSleep']]) {
-  $('#' + id).onchange = () => { $('#' + slider).disabled = !$('#' + id).checked; $('#' + slider).onchange({ target: $('#' + slider) }); };
-}
+const performanceLimits = dotPerformanceChoices.bind($, async (key, value) => {
+  if (!resourceState) return;
+  const limiter = { ...resourceState.limiter, [key]: value };
+  resourceState = { ...resourceState, limiter };
+  const r = await call(dot.sidebar.configure('limiter', limiter));
+  $('#performanceMessage').textContent = r.ok ? '' : refusal(r);
+  await refreshPerformance();
+});
 let panelDraft, panelIcon;
 const editor = $('#panelEditor');
 function closePanelEditor() {

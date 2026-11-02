@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="../pages/panel-presets.css">
 <link rel="stylesheet" href="wave3-ai.css">
 <link rel="stylesheet" href="w6-tabs.css">
+<link rel="stylesheet" href="performance-choices.css">
 </head>
 <body>
 <!-- Toolbar glyphs on a 7x7 LED grid, drawn once and reused with <use>. -->
@@ -201,10 +202,10 @@
 <div id="panelToolbar"><span id="panelName"></span><button id="panelMore" aria-label="Panel zoom and reload menu" title="Zoom and reload">⋯</button><button id="panelPin" aria-label="Pin panel" title="Pin panel" aria-pressed="false"><svg aria-hidden="true"><use href="#g-pin"/></svg><span id="panelPinLabel">Pin</span></button><button id="panelClose" class="icon close-button" aria-label="Close" title="Close (Esc)">×</button></div>
 <section id="performance" aria-label="Performance">
   <div class="performance-gauges">
-    <section aria-label="RAM"><h2>RAM</h2><div id="ramGauge" class="dot-gauge"></div><p id="ramUsage" class="gauge-value" aria-live="polite">—</p><label class="limit-toggle">Limit RAM<input id="ramEnabled" type="checkbox" role="switch"></label><label>Budget <output id="ramLimitValue">2 GB</output><input id="ramLimit" type="range" min="1" max="16" step="1" value="2" aria-label="RAM budget" disabled></label></section>
-    <section aria-label="CPU"><h2>CPU</h2><div id="cpuGauge" class="dot-gauge"></div><p id="cpuUsage" class="gauge-value" aria-live="polite">—</p><label class="limit-toggle">Limit background CPU<input id="cpuEnabled" type="checkbox" role="switch"></label><label>Strength <output id="cpuLimitValue">Medium</output><input id="cpuLimit" type="range" min="1" max="3" step="1" value="2" aria-label="CPU limit strength" disabled></label></section>
+    <section aria-label="RAM"><h2>RAM</h2><div id="ramGauge" class="dot-gauge"></div><p id="ramUsage" class="gauge-value" aria-live="polite">—</p><label class="limit-toggle">Limit RAM<input id="ramEnabled" type="checkbox" role="switch"></label><div>Budget</div><div id="ramLimit" class="performance-choices" role="radiogroup" aria-label="RAM budget" aria-disabled="true"></div><p id="ramLimitWarning" role="status" hidden></p></section>
+    <section aria-label="CPU"><h2>CPU</h2><div id="cpuGauge" class="dot-gauge"></div><p id="cpuUsage" class="gauge-value" aria-live="polite">—</p><label class="limit-toggle">Limit background CPU<input id="cpuEnabled" type="checkbox" role="switch"></label><div>Strength</div><div id="cpuLimit" class="performance-choices" role="radiogroup" aria-label="Background CPU strength" aria-disabled="true"></div></section>
   </div>
-  <label class="limit-toggle">Sleep unused tabs<input id="sleepEnabled" type="checkbox" role="switch"></label><label>After <output id="sleepLimitValue">15 minutes</output><input id="performanceSleep" type="range" min="1" max="1440" step="1" value="15" aria-label="Sleep unused tabs after minutes" disabled></label>
+  <label class="limit-toggle">Sleep unused tabs<input id="sleepEnabled" type="checkbox" role="switch"></label><div>After</div><div id="performanceSleep" class="performance-choices" role="radiogroup" aria-label="Sleep unused tabs after" aria-disabled="true"></div>
   <h2>Top tabs</h2><ol id="performanceTabs"></ol><p id="performanceMessage" role="status"></p>
 </section>
 <section id="quickSettings" role="dialog" aria-label="Quick settings" hidden>
@@ -249,6 +250,6 @@
   <ol id="aiList"></ol>
   <p id="aiMessage" role="status"></p>
 </section>
-<script src="shell.js"></script><script src="motion.js"></script><script src="../pages/panel-presets.js"></script><script src="../pages/performance-gauges.js"></script><script src="phase-a.js"></script><script src="wave2-apps.js"></script><script src="reading.js"></script><script src="routines.js"></script><script src="site-styles.js"></script><script src="wave3-ai.js"></script>
+<script src="shell.js"></script><script src="motion.js"></script><script src="../pages/panel-presets.js"></script><script src="../pages/performance-gauges.js"></script><script src="performance-choices.js"></script><script src="phase-a.js"></script><script src="wave2-apps.js"></script><script src="reading.js"></script><script src="routines.js"></script><script src="site-styles.js"></script><script src="wave3-ai.js"></script>
 </body>
 </html>

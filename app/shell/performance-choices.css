@@ -1,0 +1,8 @@
+#performance .performance-choices { display:flex; flex-wrap:wrap; gap:4px; margin-top:8px; }
+#performance .performance-choices button { flex:1 0 auto; padding:6px; white-space:nowrap; transition:background var(--t-quick) var(--ease-std), color var(--t-quick) var(--ease-std), border-color var(--t-quick) var(--ease-std); }
+#performance .performance-choices button:hover:enabled { background:var(--hover); border-color:var(--accent); }
+#performance .performance-choices button[aria-checked=true]:enabled { color:var(--accent); border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,var(--bg)); }
+#performance .performance-choices[aria-disabled=true] { cursor:default; }
+#performance .performance-choices button:disabled { color:var(--muted); opacity:.45; pointer-events:none; }
+#ramLimitWarning { margin-top:8px; color:var(--warn); font-size:11px; }
+.performance-gauges > section { min-width:0; }
