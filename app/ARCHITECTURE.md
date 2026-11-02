@@ -8790,7 +8790,7 @@ mixed active/finished/failed panel in dark/light, and grouped page in dark/light
 from 248 to **254**. Node checks run in this lane; Electron e2e, native dragging and screenshot visual proof require the
 integrator's unsandboxed hidden run.
 
-## 81. Reading changing pages and opening other apps
+## 93. Reading changing pages and opening other apps
 
 `page-document.js` owns one counter/token per WebContents. Only main-frame `did-navigate` commits replace the token;
 `did-navigate-in-page` never does. A main-frame cross-document load is in flight from `did-start-navigation` until it
@@ -8961,7 +8961,7 @@ full e2e and `DOT_E2E_ONLY=quick` using hidden windows and a local article. Earl
 buttons and folder selection. `passW6QuickSettings` reuses baseline scenes 94 and 100 for the Home hint and website
 folder picker, so the screenshot count remains **277**. Electron e2e and visual proof require the integrator's run.
 
-## 88. Chat tests the widgets it builds
+## 94. Chat tests the widgets it builds
 
 `w6-widget.js` supplies `test_widget({widget})` and `refresh_widgets({widget?})` only to owner chats with an attached
 dashboard. Widget is an id or an unambiguous exact title on that dashboard. Inputs reject unknown fields, non-strings,
@@ -9013,7 +9013,7 @@ filled draft and chat step lines together. This lane raises the baseline **277 â
 parallel lanes must add their own increments when integrated. Electron/native input and capture cannot run in this
 builder sandbox; the integrator must run the hidden native suite and screenshot review. No commit or dependency.
 
-## 87. Dot's own memory: load on use, sleep when hidden, show every process
+## 95. Dot's own memory: load on use, sleep when hidden, show every process
 
 **Baseline and accounting.** The integrator's fresh-profile measurement was approximately 410 MB: main 154,
 Graphics 58, Network 43, Bar 78 and Home 77 MB. The owner's 1.03â€“1.2 GB snapshot had 19 processes, including
@@ -9226,7 +9226,7 @@ raising this branch's PNG count exactly once from 280 to **281**. The new contro
 run here; hidden Electron e2e, rendered PNG/keyboard-native proof and real provider acceptance remain integrator checks.
 No Electron, external app, real profile, Keychain or live provider is used in this lane, and no commit is made.
 
-## 90. Schedules from chat
+## 96. Schedules from chat
 
 `schedules-chat.js` adds six tools to the main chat only: `create_schedule`, `list_schedules`,
 `pause_schedule`, `resume_schedule`, `delete_schedule` and `run_schedule_now`. Agents, /do, skills,

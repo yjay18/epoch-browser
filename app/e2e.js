@@ -807,7 +807,7 @@ async function main() {
   const r2s = await SW2.executeJavaScript(`dotInternal.spaces.create('personal')`), PERSONAL = r2s.space;
   check('spaces:create gives a new id (s + 7) for a name', r.ok && /^s[a-z0-9]{7}$/.test(WORK) && r2s.ok && WORK !== PERSONAL && tabs.currentSpace() === 'home', [r, r2s]);
   r = await SW2.executeJavaScript(`dotInternal.spaces.create('Work')`); check('space names are unique in a profile (any case)', r.error === 'bad-input', r);
-  check('a new space of the first profile keeps the legacy partition scheme', tabs.spaces.partitionOf(WORK) === 'persist:space-' + WORK);
+  check('a new space of the first profile shares the profile session (§85)', tabs.spaces.partitionOf(WORK) === 'persist:space-home');
   await S(`run('/space work')`);
   check('/space work switches to the work space with a home tab', !!await until(async () => tabs.currentSpace() === WORK
     && await S(`document.querySelector('#space').textContent === 'work' && document.querySelectorAll('#tabs .tab:not(.leaving)').length === 1 && document.querySelector('.tab:not(.leaving) .t').textContent === 'Home'`)));

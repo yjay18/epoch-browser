@@ -2,7 +2,7 @@
 'use strict';
 const DELAYS = { panel: 600000, chat: 600000, home: 60000, dashboard: 300000 };
 const GROUPS = ['Tabs', 'Dot', 'Panels', 'Extensions'];
-let ctx, timer, running = false, delays = { ...DELAYS }, testProfile = null;
+let ctx, timer, running = false, delays = { ...DELAYS }, testProfile = null, testRelease = false; // test runs release nothing unless a suite opts in with _setDelays
 const clocks = new WeakMap(), activity = new WeakMap(), refreshing = new WeakMap(), closing = new WeakSet();
 function createClock(now = Date.now) {
   const hidden = new Map();
@@ -102,7 +102,7 @@ function track(W) {
   clock.retain(keys);
 }
 async function tick() {
-  if (!ctx || running) return;
+  if (!ctx || running || ctx.isTest && !testRelease) return;
   running = true;
   try { for (const W of ctx.windows()) {
     track(W); const clock = clocks.get(W), idle = testProfile && testProfile !== W.profile ? DELAYS : delays; if (!clock || W.win.isDestroyed()) continue;
@@ -186,4 +186,4 @@ function register(c) {
 }
 module.exports = { DELAYS, GROUPS, createClock, safe, watch, protectedContents, release, sleepPanel, chatBusy, surfaceBusy, track, tick, owners, processes, summarize, snapshot, register, backgroundItem,
   refresh(P, delta) { refreshing.set(P, Math.max(0, (refreshing.get(P) || 0) + delta)); },
-  _setDelays(value, profile = null) { if (!ctx?.isTest) throw Error('test only'); if (value !== null && (!value || typeof value !== 'object' || Object.entries(value).some(([k, v]) => !Object.hasOwn(DELAYS, k) || !Number.isInteger(v) || v < 0 || v > DELAYS[k]))) throw Error('bad delay'); delays = value === null ? { ...DELAYS } : { ...DELAYS, ...value }; testProfile = value === null ? null : profile; } };
+  _setDelays(value, profile = null) { if (!ctx?.isTest) throw Error('test only'); if (value !== null && (!value || typeof value !== 'object' || Object.entries(value).some(([k, v]) => !Object.hasOwn(DELAYS, k) || !Number.isInteger(v) || v < 0 || v > DELAYS[k]))) throw Error('bad delay'); testRelease = value !== null; delays = value === null ? { ...DELAYS } : { ...DELAYS, ...value }; testProfile = value === null ? null : profile; } };
