@@ -8770,7 +8770,7 @@ includes it and preserves §76's exit lifetime. Top/bottom anchors, bounded scro
 motion and hidden-document stillness apply. Up to 30 newest rows use `pages/downloads-rows.{js,css}` and shared pure
 formatters in `pages/downloads-format.js`. Keyboard rows support arrows/Home/End, Enter to open, Delete/Backspace to
 remove, Tab for actions and Escape to close. Focus survives state updates/removal. Footer actions open the configured
-Downloads folder, clear finished history and open the full page.
+Downloads folder and open the full page; Clear list belongs to the full page.
 
 `dot://downloads` is registered at the end of `tabs.js`'s internal page table with the existing downloads page glyph.
 `pages/downloads.{html,js,css}` uses a dedicated `preload-downloads.js`, local-only CSP, shared page motion/theme tokens,
@@ -8789,6 +8789,15 @@ injected shell/drag fakes. Test-only screenshot list/renderer fixtures are disab
 mixed active/finished/failed panel in dark/light, and grouped page in dark/light. Six new PNGs bring the expected total
 from 248 to **254**. Node checks run in this lane; Electron e2e, native dragging and screenshot visual proof require the
 integrator's unsandboxed hidden run.
+
+Wave 7 panel fixes remove the header close and panel Clear list. The bar arrow toggles it, stays exposed beyond
+its complete bar edge, and takes focus after Escape or outside dismissal. Empty lists focus the first footer action.
+The panel overrides `--surface-raised` (consumed by shared `.dot-floating` with `!important`) with the theme panel
+colour at alpha 1, so alpha theme tokens cannot expose the underlying web view. Shared row metadata stays on one
+line with a shrinking, ellipsized host between fixed size/time spans. `test/w7-dl.js` checks the renderer and
+`test/e2eW7Dl.js` (`DOT_E2E_ONLY=dl`) covers toggle/focus, opacity in both themes and an alpha token, 1280×800
+metadata, keyboard actions and the full page's Clear list. Existing Wave 6 screenshots cover these fixes; no PNGs
+are added. Electron checks remain for the integrator.
 
 ## 93. Reading changing pages and opening other apps
 

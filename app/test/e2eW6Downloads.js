@@ -57,7 +57,7 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, invoke, mainExpo
     tabs.activate(web); W(web).downloadURL(base + '/file?cancel'); await confirm(S); const cancel = inst.list()[0].id;
     await invoke('downloads:cancel', shell, { id: cancel }); await until(() => inst.list().find(d => d.id === cancel)?.state === 'cancelled');
     check('W6 Downloads Retry is session-only and asks again', (await invoke('downloads:retry', shell, { id: cancel })).ok); await confirm(S, 'cancel');
-    await S('dotDownloadsPanel.show()'); await S("document.querySelector('#downloadsPanel [data-action=clear]').click();true");
+    tabs.activate(all); await run("document.getElementById('downloadsClear').click();true");
     check('W6 Downloads Clear removes finished rows without deleting files', !!await until(() => inst.list().length === 0) && fs.existsSync(files[0]));
     await S('dotDownloadsPanel.hide()');
     const disk = fs.readFileSync(path.join(P0.dir, 'downloads.json'), 'utf8');

@@ -17,7 +17,12 @@
       const body = make('div', 'download-body'), title = make('div', 'download-name', F.middle(d.filename)); title.title = d.filename;
       const dot = d.filename.lastIndexOf('.');
       if (dot > 0 && d.filename.length - dot < 18) { const full = F.middle(d.filename), ext = d.filename.slice(dot); title.replaceChildren(make('span', 'download-stem', full.slice(0, -ext.length)), make('span', 'download-ext', ext)); }
-      const meta = make('div', 'download-meta', F.status(d)); body.append(title, meta);
+      const meta = make('div', 'download-meta', F.status(d)); meta.title = F.status(d);
+      if (d.state === 'completed' && !d.missing && d.host) {
+        meta.classList.add('download-meta-parts');
+        meta.replaceChildren(make('span', '', F.size(d.total || d.received) + ' · '), make('span', 'download-host', d.host), make('span', '', ' · ' + F.ago(d.endedAt || d.at)));
+      }
+      body.append(title, meta);
       if (F.running(d)) { const progress = make('progress'); progress.max = 100; if (d.total > 0) progress.value = Math.min(100, d.received / d.total * 100); progress.setAttribute('aria-label', 'Download progress'); body.append(progress); }
       const actions = make('div', 'download-actions');
       const run = async method => { const r = await api[method](d.id); if (!r.ok) report(r.message || 'Action unavailable'); };
@@ -37,7 +42,7 @@
     box.replaceChildren(...nodes);
     if (focusId) {
       const row = nodes.find(n => n.dataset.id === focusId) || nodes[0];
-      const fallback = box.closest('.downloads-panel')?.querySelector('.dot-close') || box.closest('#downloadsPage')?.querySelector('input');
+      const fallback = box.closest('.downloads-panel')?.querySelector('footer button') || box.closest('#downloadsPage')?.querySelector('input');
       (action && row?.querySelector('[data-action="' + action + '"]') || row || fallback)?.focus({ preventScroll: true });
     }
   }

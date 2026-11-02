@@ -4,7 +4,8 @@
 .downloads-glyph svg { width:100%; height:100%; }
 .downloads-ring { position:absolute; inset:0; border-radius:50%; background:conic-gradient(var(--accent) var(--download-progress),var(--line) 0); mask:radial-gradient(transparent 60%,#000 64%); pointer-events:none; }
 .downloads-count { position:absolute; right:-4px; top:-4px; min-width:13px; font:9px var(--mono); background:var(--accent); color:var(--bg); border-radius:8px; text-align:center; }
-.downloads-panel { position:fixed; z-index:35; width:min(380px,calc(100vw - 16px)); max-height:calc(100vh - 130px); overflow:auto; padding:14px; box-sizing:border-box; background:var(--panel,var(--bg)); color:var(--fg); border:1px solid var(--line); border-radius:14px; box-shadow:0 16px 60px #0005; opacity:1; transform:translateY(0) scale(1); transition:opacity var(--t-quick) var(--ease-out),transform var(--t-base) var(--ease-out),display var(--t-quick) allow-discrete; }
+/* dot-floating paints this token with !important over the transparent shell view. */
+.downloads-panel { --surface-raised:rgb(from var(--panel,var(--bg)) r g b / 1); position:fixed; z-index:35; width:min(380px,calc(100vw - 16px)); max-height:calc(100vh - 130px); overflow:auto; padding:14px; box-sizing:border-box; background:var(--surface-raised); color:var(--fg); border:1px solid var(--line); border-radius:14px; box-shadow:0 16px 60px #0005; opacity:1; transform:translateY(0) scale(1); transition:opacity var(--t-quick) var(--ease-out),transform var(--t-base) var(--ease-out),display var(--t-quick) allow-discrete; }
 .downloads-panel[hidden] { display:none; opacity:0; transform:translateY(-4px) scale(.98); }
 @starting-style { .downloads-panel:not([hidden]) { opacity:0; transform:translateY(-4px) scale(.98); } }
 .downloads-panel header { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }

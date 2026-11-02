@@ -11,14 +11,14 @@
   button.className = 'icon downloads-button'; button.type = 'button'; button.setAttribute('aria-haspopup', 'dialog'); button.setAttribute('aria-controls', 'downloadsPanel'); button.setAttribute('aria-expanded', 'false');
   const ring = make('span', 'downloads-ring'), mark = make('span', 'downloads-glyph'), count = make('span', 'downloads-count'); count.hidden = true; button.replaceChildren(ring, mark, count);
   const panel = make('section', 'downloads-panel dot-floating'); panel.id = 'downloadsPanel'; panel.hidden = true; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Downloads');
-  const head = make('header', 'dot-card-header'), title = make('strong', '', 'Downloads'), close = make('button', 'dot-close', '×'); close.type = 'button'; close.setAttribute('aria-label', 'Close downloads');
-  head.append(title, close); const rows = make('ol', 'downloads-rows'), empty = make('p', 'download-empty', 'No downloads yet'), status = make('p', 'download-message'); status.setAttribute('role', 'status');
+  const head = make('header', 'dot-card-header'), title = make('strong', '', 'Downloads');
+  head.append(title); const rows = make('ol', 'downloads-rows'), empty = make('p', 'download-empty', 'No downloads yet'), status = make('p', 'download-message'); status.setAttribute('role', 'status');
   const foot = make('footer'); panel.append(head, rows, empty, status, foot); document.body.append(panel);
   let items = [], turn = 0, fixture = false, animationTimer, entering = false;
   const report = text => { status.textContent = text; };
   function paint() {
     const live = items.filter(DotDownloadsFormat.running), total = live.reduce((n, d) => n + Math.max(d.total, d.received), 0), received = live.reduce((n, d) => n + d.received, 0);
-    button.hidden = !items.length; button.classList.toggle('downloading', !!live.length); count.hidden = live.length < 2; count.textContent = live.length;
+    button.hidden = !items.length && panel.hidden; button.classList.toggle('downloading', !!live.length); count.hidden = live.length < 2; count.textContent = live.length;
     const pct = total ? Math.min(100, Math.floor(received / total * 100)) : 0;
     ring.style.setProperty('--download-progress', pct + '%'); ring.hidden = !live.length; ring.setAttribute('role', 'progressbar'); ring.setAttribute('aria-label', 'Total download progress'); ring.setAttribute('aria-valuemin', '0'); ring.setAttribute('aria-valuemax', '100'); ring.setAttribute('aria-valuenow', pct);
     const label = 'Downloads' + (live.length ? ' · ' + live.length + ' active · ' + pct + '%' : ' · ' + items.length + ' recent'); button.title = label + '  ' + (window.DotShortcuts?.label('/downloads', window.dotWave2?.shortcuts() || {}, dot.platform) || '⌘⇧J'); button.setAttribute('aria-label', label);
@@ -29,23 +29,23 @@
     dotPanelPresets.addMasks(r.symbols); mark.innerHTML = dotPanelPresets.symbol('downloads'); items = r.items; paint();
   }
   function anchor() {
-    const b = (button.hidden ? document.getElementById('spend') : button).getBoundingClientRect(), bottom = document.documentElement.classList.contains('bar-bottom');
-    panel.style.right = Math.max(8, innerWidth - b.right) + 'px'; panel.style.top = bottom ? 'auto' : b.bottom + 8 + 'px'; panel.style.bottom = bottom ? innerHeight - b.top + 8 + 'px' : 'auto';
+    const b = (button.hidden ? document.getElementById('spend') : button).getBoundingClientRect(), bar = document.querySelector('.bar').getBoundingClientRect(), bottom = document.documentElement.classList.contains('bar-bottom');
+    panel.style.right = Math.max(8, innerWidth - b.right) + 'px'; panel.style.top = bottom ? 'auto' : Math.max(b.bottom, bar.bottom) + 8 + 'px'; panel.style.bottom = bottom ? innerHeight - Math.min(b.top, bar.top) + 8 + 'px' : 'auto';
     panel.style.transformOrigin = bottom ? 'right bottom' : 'right top';
   }
   function hide(focus = false) { panel.hidden = true; button.setAttribute('aria-expanded', 'false'); syncOverlay(); if (focus) button.focus(); }
   async function show() {
     closeMenu(); closeList(); closeSuggest(); closeProfileMenu(); closeStartPanel(); closeShield(); closeTabSearch(); closeCommands();
-    entering = true; panel.hidden = false; status.textContent = ''; button.setAttribute('aria-expanded', 'true'); anchor(); paint(); syncOverlay(); await refresh();
-    if (!panel.hidden) (rows.querySelector('.download-row') || close).focus();
+    entering = true; panel.hidden = false; status.textContent = ''; button.setAttribute('aria-expanded', 'true'); paint(); anchor(); syncOverlay(); await refresh();
+    if (!panel.hidden) (rows.querySelector('.download-row') || foot.querySelector('button')).focus();
   }
-  close.onclick = () => hide(true); button.onclick = () => panel.hidden ? show() : hide(true);
-  for (const [label, method] of [['Open Downloads folder', 'folder'], ['Clear list', 'clear'], ['Show all', 'showAll']]) {
+  button.onclick = () => panel.hidden ? show() : hide(true);
+  for (const [label, method] of [['Open Downloads folder', 'folder'], ['Show all', 'showAll']]) {
     const b = make('button', '', label); b.type = 'button'; b.dataset.action = method; b.onclick = async () => { const r = await dot.downloads[method](); if (!r.ok) report(r.message || 'Action unavailable'); if (method === 'showAll' && r.ok) hide(); }; foot.append(b);
   }
   DotDownloadsRows.keys(rows);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) { e.preventDefault(); e.stopImmediatePropagation(); hide(true); } }, true);
-  document.addEventListener('pointerdown', e => { if (!panel.hidden && !panel.contains(e.target) && !button.contains(e.target)) hide(); });
+  document.addEventListener('pointerdown', e => { if (!panel.hidden && !panel.contains(e.target) && !button.contains(e.target)) hide(true); });
   addEventListener('resize', anchor);
   dot.on('ui:focus', d => { if (d.target === 'downloads') show(); });
   dot.on('downloads:changed', refresh);
