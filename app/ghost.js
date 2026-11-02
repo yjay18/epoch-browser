@@ -269,7 +269,7 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
 function wire(g) {
   require('./page-document').track(g.wc);
   const wc = g.wc, on = (ev, fn) => { wc.on(ev, fn); g.listeners.push([ev, fn]); };
-  on('did-navigate', (_e, url) => { g.url = url; emitSoon(); });
+  on('did-navigate', (_e, url, httpResponseCode) => { g.httpStatus = httpResponseCode; g.url = url; emitSoon(); });
   on('did-navigate-in-page', (_e, url, main) => { if (main) { g.url = url; emitSoon(); } });
   on('page-title-updated', (_e, t) => { g.title = clip(t, 200); emitSoon(); });
   // web pages only; while a caller holds a gate (agent.run), it decides every main-frame navigation and redirect
@@ -320,7 +320,7 @@ function handleOf(g) {
       g.gate = typeof fn === 'function' ? fn : null; if (!g.gate) g.externalRefusal = '';
       if (g.shownAs != null) { const pg = T(g.profile).pageFor(g.shownAs); if (pg) pg.setGate(g.gate); }
     },
-    async navigate(input) {
+    async navigate(input, { responseMeta = false } = {}) {
       alive();
       if (require('./external-apps').classify(input)) return { ok: false, error: 'owner', message: require('./external-apps').OWNER };
       const n = require('./tabs').normalizeInput(String(input));
@@ -329,14 +329,15 @@ function handleOf(g) {
       require('./agent').assertAgentSite(n.url, g.profile);
       if (g.twin) await bounded(g.twin.ready); // 31: the space's cookies are in the twin before its first request
       await require('./safe-browsing').agentCheck(n.url, g.profile, wc);
+      g.httpStatus = null;
       try { await bounded(wc.loadURL(n.url)); }
       catch (e) { // ERR_ABORTED = replaced by a redirect or a client-side navigation: still a success
         alive();
         require('./safe-browsing').assertPage(wc);
-        if (e.code !== 'ERR_ABORTED') return { ok: false, error: e.code === 'timeout' ? 'timeout' : 'load-failed', url: wc.getURL() };
+        if (e.code !== 'ERR_ABORTED') return { ok: false, error: e.code === 'timeout' ? 'timeout' : 'load-failed', url: wc.getURL(), ...(responseMeta ? { httpStatus: g.httpStatus } : {}) };
       }
       require('./safe-browsing').assertPage(wc);
-      return { ok: true, url: wc.getURL() };
+      return { ok: true, url: wc.getURL(), ...(responseMeta ? { httpStatus: g.httpStatus } : {}) };
     },
     /** What the panel shows as this ghost's current step (model text: the panel renders it with textContent). */
     replayId: () => g.replay?.id,

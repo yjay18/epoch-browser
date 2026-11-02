@@ -220,9 +220,10 @@ function fillReply(node, m) {
     undo.onclick = async () => { const r = await window.dotChat.undoMemory(id); if (r.ok) { undoneMemories.add(id); line.textContent = 'Memory removed'; undo.disabled = true; } };
     line.append(undo); body.append(line);
   }
+  const widgetSteps=(m.widgetSteps||[]).map(r=>el('p','page-read mono widget-test-step',r.text));
   const reads = (m.pageReads || []).map(r => el('p', 'page-read mono', r.current ? 'Read this page' : 'Read ' + (r.title || 'tab')));
   const live = liveNode(m);
-  node.replaceChildren(body, ...reads, ...window.DotChatContext.render(m, async button => {
+  node.replaceChildren(body, ...reads, ...widgetSteps, ...window.DotChatContext.render(m, async button => {
     if (S.busy) return;
     const previous = S.chatId, request = S.messages.filter(x => x.role === 'user').at(-1)?.text;
     if (!previous || !request) return;
@@ -581,6 +582,7 @@ function listen() {
     if (d.kind === 'summarized' && d.chatId === S.chatId) { const m = S.messages.find(x => x.id === d.messageId), node = replyNode(d.messageId); if (m) { m.summarized = true; if (node) fillReply(node, m); } return; }
     if (d.kind === 'wait' && d.chatId === S.chatId) { const m = S.messages.find(x => x.id === d.messageId), node = replyNode(d.messageId); if (m && m.streaming) { m.waiting = d.text || ''; if (node) fillReply(node, m); } return; }
     if(d.kind==='lab'&&d.chatId===S.chatId){$('lab').checked=d.lab===true;document.body.classList.toggle('lab-on',$('lab').checked);}
+    if(d.kind==='widget-test'&&d.chatId===S.chatId){const m=S.messages.find(m=>m.id===d.messageId),node=replyNode(d.messageId);if(m){m.widgetSteps=d.widgetSteps;if(node)fillReply(node,m);}return;}
     if (d.kind === 'memory' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.memories = d.memories; if (node) fillReply(node, m); } }
     if (d.kind === 'done' && d.chatId === S.chatId && d.message) {
       const i = S.messages.findIndex(m => m.id === d.message.id);

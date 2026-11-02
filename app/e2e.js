@@ -467,7 +467,7 @@ async function main() {
   const esc = () => { shell.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); shell.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); };
   const visible = sel => S(`(e => !!e && !e.hidden && e.getClientRects().length > 0)(document.querySelector(${JSON.stringify(sel)}))`);
   const readJson = f => { try { return JSON.parse(fs.readFileSync(path.join(pdir, f), 'utf8')); } catch { return null; } }; // the profile's own files
-  // Integrator shortcut: DOT_E2E_ONLY=<suite>[,<suite>] (wave5, w6tabs, ui, spaces, downloads, browse, chat) runs focused suites on the same fixtures; the full run stays the gate.
+  // Integrator shortcut: DOT_E2E_ONLY=<suite>[,<suite>] (wave5, w6tabs, ui, spaces, downloads, browse, chat, widget) runs focused suites on the same fixtures; the full run stays the gate.
   const only = process.env.DOT_E2E_ONLY ? new Set(process.env.DOT_E2E_ONLY.replace('wave5', 'base,listen,image,voice').split(',')) : null;
   if (only) {
     if (process.env.DOT_E2E_PREDOCK) { await invoke('chat:toggle', shell, {}); await sleep(1500); } // reproduce the full run: chat dock loaded before the suites set their keys
@@ -481,6 +481,7 @@ async function main() {
     if (only.has('downloads')) try { await require(APP + '/test/e2eW6Downloads.js')({ check, until, tabs, W, loaded, P0, S, invoke, mainExports }); } catch (e) { check('W6 Downloads checks ran to the end', false, e.stack); }
     if (only.has('browse')) try { await require(APP + '/test/e2eW6Browse.js')({ check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Browse checks ran to the end', false, e.stack); }
     if (only.has('chat')) try { await require(APP + '/test/e2eW6Chat.js')({ S, check, until, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Chat checks ran to the end', false, e.stack); }
+    if (only.has('widget')) try { await require(APP + '/test/e2eW6Widget.js')({ S, check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Widget checks ran to the end', false, e.stack); }
     check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);
     server.close();
     const failed = results.filter(x => !x.ok).map(x => x.name);
@@ -982,6 +983,7 @@ async function main() {
   try { await require(APP + '/test/e2eW6Downloads.js')({ check, until, tabs, W, loaded, P0, S, invoke, mainExports }); } catch (e) { check('W6 Downloads checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eW6Browse.js')({ check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Browse checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eW6Chat.js')({ S, check, until, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Chat checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2eW6Widget.js')({ S, check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W6 Widget checks ran to the end', false, e.stack); }
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
   let mcpOut = null; try { mcpOut = JSON.parse(mcp.out.trim().split('\n').pop()); } catch {}
@@ -1175,13 +1177,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 277 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F, 9 round-4 chat, 3 Phase 60, 4 restyle, 1 first-answer wait, 2 Wave 1 bar, 3 Wave 1 dashboard and 4 Wave 1 UI, 6 Wave 2 navigation, 8 Wave 2 keys, 7 Wave 2 apps, 4 Wave 3 guard, 6 Wave 3 AI and 4 Wave 3 import and 9 Wave 4 Layout and 6 Wave 4 Sources and 9 Wave 4 Local and 2 Wave 5 Base settings scenes and 7 Wave 5 Listen and 7 Wave 5 Image and 7 Wave 5 Voice and 9 W6 Tabs and 4 Wave 6 UI and 2 Wave 6 Spaces copy and 6 Wave 6 Downloads and 4 Wave 6 Browse and 4 Wave 6 Chat scenes at the first)
+  // --- screenshot mode: a separate run that must write 278 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F, 9 round-4 chat, 3 Phase 60, 4 restyle, 1 first-answer wait, 2 Wave 1 bar, 3 Wave 1 dashboard and 4 Wave 1 UI, 6 Wave 2 navigation, 8 Wave 2 keys, 7 Wave 2 apps, 4 Wave 3 guard, 6 Wave 3 AI and 4 Wave 3 import and 9 Wave 4 Layout and 6 Wave 4 Sources and 9 Wave 4 Local and 2 Wave 5 Base settings scenes and 7 Wave 5 Listen and 7 Wave 5 Image and 7 Wave 5 Voice and 9 W6 Tabs and 4 Wave 6 UI and 2 Wave 6 Spaces copy and 6 Wave 6 Downloads and 4 Wave 6 Browse and 4 Wave 6 Chat scenes and 1 Wave 6 Widget scene at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 920000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 277 PNGs', shot.code === 0 && out && out.ok && out.files.length === 277 && pngs.length === 277
+    check('--shot exits 0 with 278 PNGs', shot.code === 0 && out && out.ok && out.files.length === 278 && pngs.length === 278
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

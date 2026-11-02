@@ -54,9 +54,9 @@ function parse(json, units) {
   const day = c.is_day === 1, kmh = units === 'f' ? wind * 1.609 : wind; // the wind arrives in the unit asked for
   return { temp: Math.round(temp), unit: units === 'f' ? 'F' : 'C', day, ...describe(code, day, Number.isFinite(kmh) ? kmh : 0) };
 }
-async function getJson(url) {
-  const net = electron().net, f = net?.fetch ? net.fetch.bind(net) : fetch;
-  const r = await f(url, { signal: AbortSignal.timeout(10000), headers: { accept: 'application/json' }, credentials: 'omit', cache: 'no-store' });
+async function getJson(url, onFetch) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(10000), headers: { accept: 'application/json' }, credentials: 'omit', cache: 'no-store' });
+  onFetch?.(require('./w6-widget').fetchMeta(r.status,r.url||url));
   if (!r.ok) throw new Error('weather service said ' + r.status);
   const text = await r.text(); if (text.length > MAX_BYTES) throw new Error('weather reply too large');
   return JSON.parse(text);
@@ -86,7 +86,8 @@ async function refresh(P, { force = false } = {}) {
 async function ask(P, r, key, pl, units) {
   try {
     const q = new URLSearchParams({ latitude: pl.lat, longitude: pl.lon, current: 'temperature_2m,weather_code,is_day,wind_speed_10m', timezone: 'auto', ...(units === 'f' ? { temperature_unit: 'fahrenheit', wind_speed_unit: 'mph' } : {}) });
-    const json = await getJson(host('forecast') + '/v1/forecast?' + q), value = parse(json, units);
+    r.fetches=[];
+    const json = await getJson(host('forecast') + '/v1/forecast?' + q,meta=>{if(meta)r.fetches.push(meta);}), value = parse(json, units);
     if (settingsOf(P).show && keyOf(place(P), unitsOf(P)) === key) { // a later settings change wins over this reply
       Object.assign(r, { value, at: Date.now(), key, current: json.current, failedAt: 0 });
       try { writePrivate(path.join(P.dir, FILE), JSON.stringify({ at: r.at, key, units, current: { temperature_2m: json.current.temperature_2m, weather_code: json.current.weather_code, is_day: json.current.is_day, wind_speed_10m: json.current.wind_speed_10m } })); } catch {}
