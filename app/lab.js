@@ -41,12 +41,12 @@ function list(P) {
       : ['main']
   };
 }
-async function ask(P, text, state, kind = 'lab') {
+async function ask(P, text, state, kind = 'lab', target = text) {
   const prompt = state?.prompt || ((r, o) => ctx?.forProfile(P).prompt(r, o));
   return (
     (await prompt?.(
       {
-        kind,
+        kind, target,
         origin: 'Lab',
         text,
         choices: [
@@ -234,7 +234,7 @@ async function exportFile(P, workspace, n, state) {
   ensure(state);
   idle(P);
   const bytes = W.read(W.folder(P, workspace), n);
-  if (!(await ask(P, 'Export ' + n + ' out of the workspace?', state, 'lab-export')))
+  if (!(await ask(P, 'Export ' + require('./chat-consent').quote(n) + ' out of the workspace?', state, 'lab-export', JSON.stringify([workspace, n, crypto.createHash('sha256').update(bytes).digest('hex')]))))
     return { ok: false, error: 'cancelled' };
   if (state.signal?.aborted) return { ok: false, error: 'stopped' };
   const { dialog } = require('electron'),
@@ -261,7 +261,7 @@ async function computed(P, input, state) {
   K.interval(input.schedule);
   const title = K.str(input.title, 120);
   const digest = crypto.createHash('sha256').update(W.read(root, script)).digest('hex');
-  if (!(await ask(P, 'Use ' + script + ' in a dashboard?', state, 'lab-widget')))
+  if (!(await ask(P, 'Use ' + require('./chat-consent').quote(script) + ' in a dashboard?', state, 'lab-widget', JSON.stringify([W.name(input.workspace), script, digest, input.layer, state.dashboardId]))))
     return { ok: false, error: 'cancelled' };
   ensure(state);
   const computed = { workspace: W.name(input.workspace), script, layer: input.layer, digest };
@@ -282,7 +282,7 @@ async function approveWidgetType(P, type, state={}) {
   idle(P);
   if(P.incognito)bad('Widget types are unavailable in incognito');
   if(state.signal?.aborted)bad('stopped');
-  return ask(P, 'Use '+type.name+' as a reusable widget type?\n'+type.layer+' · '+type.render+' · '+Object.keys(type.schema).join(', ')+'\n'+type.code, state, 'lab-widget');
+  return ask(P, 'Use '+require('./chat-consent').quote(type.name)+' as a reusable widget type?\n'+type.layer+' · '+type.render+' · '+Object.keys(type.schema).join(', ')+'\n'+type.code, state, 'lab-widget');
 }
 async function refresh(P, w, signal) {
   const code = W.read(W.folder(P, w.computed.workspace), w.computed.script).toString('utf8'),

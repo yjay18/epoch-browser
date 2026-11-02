@@ -13,7 +13,7 @@
       "actions": [
         {
           "name": "context",
-          "description": "Read guarded page structure and the current site CSS.",
+          "description": "Read guarded page structure and the current site CSS. If not requested outright, shows an inline Yes/No card.",
           "api": "site_styles.context",
           "input_schema": {
             "type": "object",
@@ -24,7 +24,7 @@
         },
         {
           "name": "apply",
-          "description": "Apply a live CSS restyle as a draft. The owner must click Keep.",
+          "description": "Apply a live CSS restyle as a draft. If not requested outright, shows an inline Yes/No card. The owner must click Keep.",
           "api": "site_styles.apply",
           "input_schema": {
             "type": "object",
@@ -51,7 +51,7 @@
         },
         {
           "name": "reader",
-          "description": "Turn on reader mode when the owner asks this turn.",
+          "description": "Turn on reader mode. If not requested outright or after page content, shows an inline Yes/No card.",
           "api": "site_styles.reader",
           "input_schema": {
             "type": "object",
@@ -62,7 +62,7 @@
         },
         {
           "name": "translate",
-          "description": "Start in-place translation when the owner asks this turn.",
+          "description": "Start in-place translation. If not requested outright or after page content, shows an inline Yes/No card.",
           "api": "site_styles.translate",
           "input_schema": {
             "type": "object",

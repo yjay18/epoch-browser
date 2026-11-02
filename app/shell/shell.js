@@ -1035,11 +1035,12 @@ const commandHandlers = {
   '/close right': tabAct('close-right', r => '✓ Closed ' + plural(Number(r.closed) || 0, 'tab')),
   '/move window': tabAct('move-window', () => '✓ Moved to a new window'),
   '/talk': () => window.dotVoicePill?.toggle(),
-  '/read aloud': () => dot.readAloud.start()
+  '/read aloud': () => dot.readAloud.start(),
+  '/restyle': async text => { const r = await call(dot.chat.ask('/restyle' + (text ? ' ' + text : ''))); if (!r.ok) echo(r.error === 'refused' && r.message || errText(r)); return r; }
 };
 const BROWSER = DotCommands.map(command => ({ ...command, run: commandHandlers[command.c] }));
 
-const WITH_ARGS = /^\/(space|history|model|bookmarks|split|tabs|group|ungroup|translate|run|settings|recall)\s+(\S[\s\S]*)$/i;
+const WITH_ARGS = /^\/(space|history|model|bookmarks|split|tabs|group|ungroup|translate|run|settings|recall|restyle)\s+(\S[\s\S]*)$/i;
 // "/mode" was the bar's switch: now one line that opens Settings › AI, where Free and Paid live
 const MODE_HINT = { c: '/mode', d: 'Free or Paid is set in Settings › AI', hint: true };
 const isModeCmd = q => /^\/mode(?:\s|$)/i.test(q);

@@ -600,7 +600,7 @@ function assertAgentSite(url, profile) {
 // Navigation events are synchronous: hold only policy/data-sensitive jumps, then run the ordinary permission flow.
 function navigationGate(env, profile, jump, log) {
   return (url, pg = env.page) => {
-    const policy = navigationPolicy(url, profile, env.personal, { model: false, approved: env.siteApproved });
+    const policy = navigationPolicy(url, profile, env.personal, { model: false, approved: env.chatConsent?.() ? new Set() : env.siteApproved });
     if (!policy.refused && env.opening?.get(pg) === url) return true;
     if (!policy.refused && env.linkAllowed?.get(pg) === url) { env.linkAllowed.delete(pg); return true; }
     if (!policy.refused && !policy.reason) return true;
@@ -903,7 +903,7 @@ async function quick({ text, profile, log = () => {}, confirm, signal, createTab
   const ask = confirm || (async req => (await pctxOf(P)?.prompt({ kind: 'action', origin: 'Dot agent', text: req.question,
     choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }, { signal: req.signal || signal })) === 'yes');
   if (policy.reason) {
-    if (await guardFor(signal)(() => ask({ action: 'navigate', target: policy.host, reason: policy.reason, question: policy.question, signal })) !== true)
+    if (await guardFor(signal)(() => ask({ action: 'navigate', target: policy.host, reason: policy.reason, origin: policy.host, question: policy.question, signal })) !== true)
       return { ok: false, error: 'refused', message: DECLINED };
   }
   try { await require('./safe-browsing').agentCheck(url, P); }
@@ -967,7 +967,7 @@ function stepWords(name, input, extra = {}) {
  * to it, reuses the start page or a blank tab, and never opens a second tab for a page it already has open.
  */
 const FRONT_CAP = 4; // new visible tabs one task may open
-function frontTabs(P, startId) {
+function frontTabs(P, startId, onOpened) {
   const opened = []; // page handles of the visible tabs this task opened (each carries tabId)
   const pageOf = id => { const m = tabsOf(P), pg = m && m.pageFor(id); if (pg && pg.tabId == null) pg.tabId = id; return pg || null; };
   const live = pg => { const m = tabsOf(P); return !!pg && Number.isInteger(pg.tabId) && !!m && !!m.pageFor(pg.tabId); };
@@ -979,6 +979,7 @@ function frontTabs(P, startId) {
     const pg = pageOf(m.create({ url: 'about:blank' }));
     if (!pg) throw new Error('could not open a tab');
     opened.push(pg);
+    onOpened?.(pg.tabId);
     return pg;
   };
   return {
@@ -1316,10 +1317,11 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
 // Chat owns the model loop; this lazy browser session shares /do's tool boundary, gates and takeover task. Front screen
 // first, as /do: the visible tab the owner was on at Send (a new visible tab when that is a Dot page, such as the chat
 // tab), new visible tabs for new_tab; ghosts only with the composer's Background switch on, or after the owner's Yes.
-function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState, unattended = false, scheduled = false }) {
+function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState, pageSession, startTabId, unattended = false, scheduled = false }) {
   const own = new AbortController();
   signal = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
   const guard = guardFor(signal), env = { unattended: unattended === true || scheduled === true, profile, page: null, ghosts: [], background: require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled !== false && (background === true || BACKGROUND.test(goal)) }, jump = { url: '' };
+  env.chatConsent = () => tabState?.()?.consent;
   let initialized = false, startingPage = null, startURL = '', space, tabManager, tabEdits;
   const editPages = [];
   const ownerAsked = name => {
@@ -1333,13 +1335,16 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
   try {
     const m = require('./tabs').of(profile);
     tabManager = m;
+    startTabId ??= m.activeId();
     const fid = frontId(m);
     startingPage = m.pageFor(fid);
     if (startingPage && startingPage.tabId == null) startingPage.tabId = fid;
     space = m.currentSpace();
     if (startingPage && !startingPage.isHome && /^https?:/i.test(startingPage.url())) startURL = startingPage.url();
   } catch {}
-  const front = frontTabs(profile, startingPage ? startingPage.tabId : null);
+  const editOptions = { signal, confirm, ownerAsked, tainted: () => tabState().tabTainted === true,
+    startId: startTabId, onOpened: id => pageSession?.()?.registerOpened(id), tabNumber: id => pageSession?.()?.tabNumber(id) };
+  const front = frontTabs(profile, startingPage ? startingPage.tabId : null, id => pageSession?.()?.registerOpened(id));
   env.front = front;
   const inTab = !!startingPage && USE_TAB.test(goal);
   const gate = navigationGate(env, profile, jump, log);
@@ -1363,7 +1368,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     pg.setGate?.(url => gate(url, pg));
     return pg;
   };
-  if (ghostApi(profile)) env.askBackground = reason => askBackground(profile, 'Dot chat', reason, signal);
+  if (ghostApi(profile)) env.askBackground = () => confirm({ action: 'Work in background tabs', target: 'Dot chat', question: 'Work in background tabs?', signal });
   const settle = hb => {
     jump.url = ''; jump.page = null; jump.wait = null; jump.queue = [];
     if (env.page?.gone) env.page = env.ghosts.filter(g => !g.gone).at(-1) || openGhost();
@@ -1387,14 +1392,13 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     tabEdits: () => tabEdits,
     tabCommand(command) {
       if (!tabState || typeof tabState().ownerMessage !== 'string') throw new Error('tab edits need an owner chat turn');
-      tabEdits ||= require('./tab-actions').chatTurn(profile, tabManager, { signal, confirm, ownerAsked, tainted: () => tabState().tabTainted === true });
+      tabEdits ||= require('./tab-actions').chatTurn(profile, tabManager, editOptions);
       return tabEdits.command(command);
     },
     async call(name, input) {
       if (require('./tab-actions').CHAT_TOOLS.includes(name)) {
         if (!tabState || typeof tabState().ownerMessage !== 'string') throw new Error('tab edits need an owner chat turn');
-        tabEdits ||= require('./tab-actions').chatTurn(profile, tabManager, { signal, confirm, ownerAsked,
-          tainted: () => tabState().tabTainted === true });
+        tabEdits ||= require('./tab-actions').chatTurn(profile, tabManager, editOptions);
         if (name === 'open_tab') {
           if (require('./external-apps').classify(input.url)) throw Error('Opening other apps needs the owner');
           const dest = tabManager.normalizeInput(input.url);
@@ -1402,8 +1406,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
           const policy = navigationPolicy(dest.url, profile, env.personal, { model: true });
           if (policy.refused) throw new Error(policy.refused);
           await guard(() => require('./safe-browsing').agentCheck(dest.url, profile));
-          if (policy.reason && !await confirm({ action: 'Open a tab', target: policy.host, question: policy.question, signal })) throw new Error(DECLINED);
-          const result = await tabEdits.call(name, { ...input, url: dest.url });
+          const result = await tabEdits.call(name, { ...input, url: dest.url }, policy);
           const pg = tabManager.pageFor(result.id);
           if (pg) { pg.tabId = result.id; pg.setGate?.(url => gate(url, pg)); editPages.push(pg); }
           return result;
@@ -1411,7 +1414,10 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
         return tabEdits.call(name, input);
       }
       await initialize();
-      return runTool(name, input, { env, log, confirm, guard, jump, tk, settle, readPage });
+      const result = await runTool(name, input, { env, log, confirm, guard, jump, tk, settle, readPage });
+      if (name === 'new_tab' && result?.ok && front.opened.includes(env.page) && pageSession?.())
+        return { ...result, id: env.page.tabId, tab: pageSession().registerOpened(env.page.tabId) };
+      return result;
     },
     /** The turn ended: gates off; background tabs close with a note, or the owner may keep them (ok: it finished). */
     close({ ok = false, note } = {}) {
@@ -1450,7 +1456,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
   };
   const askNow = async req => {
     if (env.dryRun) return false;
-    req = { ...req, target: safeLabel(req.target, env.personal), question: req.question && redactPersonal(req.question, env.personal) };
+    req = { ...req, origin: req.origin || hostOf(page.url()), target: safeLabel(req.target, env.personal), question: req.question && redactPersonal(req.question, env.personal) };
     const controller = new AbortController();
     const answer = Promise.resolve().then(() => confirm({ ...req, signal: controller.signal })).then(v => v === true, () => false);
     let yes;
@@ -1462,7 +1468,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
   };
   const profile = tk?.profile || env.profile;
   if (env.dryRun && ['login', 'install_extension', 'use_background'].includes(name)) throw new Error('Unavailable in a dry run');
-  if (env.routine && ['list_tabs', 'open_tab', 'close_tabs', 'group_tabs', 'ungroup_tabs', 'close_group', 'use_background'].includes(name)) throw new Error('Routines use their own ghost tabs');
+  if (env.routine && ['list_tabs', 'open_tab', 'close_tabs', 'group_tabs', 'ungroup_tabs', 'close_group', 'use_background', 'switch_tab'].includes(name)) throw new Error('Routines use their own ghost tabs');
   assertAgentSite(page.url(), profile);
   await guard(() => require('./trusted-signin').check({ page, tk, profile, unattended: env.unattended === true, dryRun: env.dryRun === true, noPaymentActions: env.unattended === true && ['click', 'type', 'login'].includes(name) }));
   const destination = async (url, action, model = false) => {
@@ -1471,11 +1477,11 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     if (!dest.ok || !/^https?:/i.test(dest.url)) throw new Error(`navigation refused (${dest.ok ? 'blocked-url' : dest.error}); only http and https pages are allowed`);
     if (model && /^https?:/i.test(page.url()) && await exec(inPage('href', { url: dest.url })) === true) model = false;
     env.urlTotals ||= new Map(); env.siteApproved ||= new Set();
-    const policy = navigationPolicy(dest.url, profile, env.personal, { model, total: env.urlTotals.get(hostOf(dest.url)) || 0, approved: env.siteApproved });
+    const policy = navigationPolicy(dest.url, profile, env.personal, { model, total: env.urlTotals.get(hostOf(dest.url)) || 0, approved: env.chatConsent?.() ? new Set() : env.siteApproved });
     if (policy.refused) { log({ kind: 'info', text: policy.refused }); tk?.step?.(policy.refused); throw new Error(policy.refused); }
     await require('./safe-browsing').agentCheck(dest.url, profile);
     const preapproved = env.preapprovedUrl === dest.url; env.preapprovedUrl = '';
-    if (!preapproved && policy.reason && !(await askUser({ action, target: policy.host, reason: policy.reason, question: policy.question }))) return null;
+    if (!preapproved && policy.reason && !(await askUser({ action, target: policy.host, reason: policy.reason, origin: policy.host, question: policy.question }))) return null;
     if (policy.reason || preapproved) env.siteApproved.add(policy.host);
     if (model) env.urlTotals.set(policy.host, policy.sends && policy.reason ? 0 : (env.urlTotals.get(policy.host) || 0) + policy.size);
     const latest = navigationPolicy(dest.url, profile, env.personal, { model: false });
@@ -1578,7 +1584,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     const word = (m.label.match(RISKY) || [])[0], signingIn = /\b(sign[ -]?in|log[ -]?in|login)\b/i.test(m.label);
     if (/^https?:/i.test(href) && !(await destination(href, 'navigate'))) return DECLINED;
     if ((word && !m.searchSubmit) || m.submit || signingIn) {
-      if (!(await askUser({ action: 'click', target: m.label, reason: signingIn ? 'this signs you in' : word ? `"${word}" may make a purchase, send, publish or delete something` : 'this submits a form', question: `Click “${safeLabel(m.label, env.personal)}” on ${hostOf(page.url())}?` }))) return DECLINED;
+      if (!(await askUser({ action: 'click', scope: JSON.stringify([page.tabId, page.document?.()?.id, page.url(), m.label, href]), target: m.label, reason: signingIn ? 'this signs you in' : word ? `"${word}" may make a purchase, send, publish or delete something` : 'this submits a form', question: `Click ${require('./chat-consent').quote(safeLabel(m.label, env.personal))} on ${hostOf(page.url())}?` }))) return DECLINED;
     }
     env.opening ||= new Map();
     if (href) { env.opening.set(page, href); env.linkAllowed ||= new Map(); env.linkAllowed.set(page, href); }
@@ -1601,7 +1607,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     const form = (f.form || page.url() + ':' + f.field) + '@' + route; // consent is per route: an in-page (SPA) move to a new page asks again, even in the same document
     if (!f.search && !forms.has(form)) {
       const kinds = f.personalKinds || [], includes = kinds.length ? ` Includes your ${kinds.length > 1 ? kinds.slice(0, -1).join(', ') + ' and ' : ''}${kinds.at(-1)}.` : '';
-      if (!(await askUser({ action: 'form', target: f.formLabel || f.field, reason: `fill a form on ${hostOf(page.url())}`, question: `Fill “${safeLabel(f.formLabel || 'the form', env.personal)}” on ${hostOf(page.url())}?${includes}` }))) return DECLINED;
+      if (!(await askUser({ action: 'form', scope: JSON.stringify([page.tabId, page.url(), form]), target: f.formLabel || f.field, reason: `fill a form on ${hostOf(page.url())}`, question: `Fill ${require('./chat-consent').quote(safeLabel(f.formLabel || 'the form', env.personal))} on ${hostOf(page.url())}?${includes}` }))) return DECLINED;
       forms.add(form);
     }
     // A form Yes covers its fields, including personal fields. Personal text in a search still needs its own Yes.
@@ -1653,7 +1659,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     step();
     const stop = new AbortController(); // the task's Stop (guard rejects then) also closes the card and cancels the install
     guard(() => new Promise(() => {})).catch(() => stop.abort());
-    const r = await guard(() => require('./extensions').agentInstall(tk?.profile, s('extension'), askUser, stop.signal));
+    const r = await guard(() => require('./extensions').agentInstall(tk?.profile, s('extension'), askUser, stop.signal, env.chatConsent?.()?.prompt));
     return r === null ? DECLINED : r;
   }
   throw new Error(`unknown tool ${name}`);

@@ -48,6 +48,8 @@ if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathna
       mode: () => call('chat:mode', {}), // read only: Free/Paid is switched in Settings › AI
       reasoning: level => call('chat:reasoning', { level })
     },
+    consent: (chatId, messageId, cardId, yes) => call('chat:consent', { chatId, messageId, cardId, yes }),
+    closeConsent: chatId => call('chat:consent-close', { chatId }),
     layout: value => call('chat:layout', value === undefined ? {} : { value }),
     on(event, cb) {
       if (!EVENTS.includes(event)) throw new Error('dotChat.on: unknown event ' + event);

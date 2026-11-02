@@ -124,7 +124,7 @@ const flush=()=>new Promise(setImmediate);
  // Exercise the production chat event handler and sender when the panel adopts another chat.
  const chatHTML=fs.readFileSync(path.join(__dirname,'../pages/chat.html'),'utf8'),chatNodes=new Map([...chatHTML.matchAll(/\bid="([^"]+)"/g)].map(([,id])=>[id,new Element('div')]));
  const chatEvents={},sent=[];
- const chatAPI={on:(ch,fn)=>chatEvents[ch]=fn,send:async(text,options)=>{sent.push({text,...options});return {ok:true,chatId:options.chatId};}};
+ const chatAPI={closeConsent(){},on:(ch,fn)=>chatEvents[ch]=fn,send:async(text,options)=>{sent.push({text,...options});return {ok:true,chatId:options.chatId};}};
  const chatDocument={getElementById:id=>chatNodes.get(id),body:new Element('body')};
  chatDocument.addEventListener=()=>{};
  const chatContext=vm.createContext({addEventListener:()=>{},window:{dotChat:chatAPI,DotVoice:require('../pages/chat-voice'),DotChatList:{install:()=>({closeDrawer(){}})}},document:chatDocument,URLSearchParams,location:{search:'?dock=1'},setTimeout,clearTimeout});

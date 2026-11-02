@@ -131,11 +131,12 @@ function msgNode(m) {
 }
 const undoneMemories = new Set();
 function fillReply(node, m) {
+  const consentFocus = document.activeElement?.closest?.('.chat-consent') && node.contains(document.activeElement) ? document.activeElement : null;
   const body = el('div', 'md');
   if (m.text) body.append(md(m.text, !!m.streaming));
-  if (m.streaming && (m.waiting || !m.text)) body.append(el('p', 'wait', m.waiting || 'Thinking…')); // "Waiting for Anthropic…" until its first output
+  if (m.streaming && !m.consentCards?.some(c => !c.answer) && (m.waiting || !m.text)) body.append(el('p', 'wait', m.waiting || 'Thinking…')); // "Waiting for Anthropic…" until its first output
   const note = noteOf(m);
-  node.setAttribute('aria-busy', String(!!m.streaming)); // screen readers hear the reply once it is complete
+  node.setAttribute('aria-busy', String(!!m.streaming && !m.consentCards?.some(c => !c.answer))); // screen readers hear the reply once it is complete
   if(m.dashboardOffer){const offer=el('div','card dashboard-offer',null,el('p',null,'Make a dashboard from this?'));for(const [text,yes]of [['Yes',true],['No',false]])offer.append(button(text,'btn',text,async()=>{for(const b of offer.querySelectorAll('button'))b.disabled=true;const r=await call(api.dashboardOffer(m.dashboardOffer.id,yes));if(r.ok){delete m.dashboardOffer;offer.replaceChildren(el('p',null,yes?'Dashboard ready':'Kept in this chat'));}else{offer.querySelector('p').textContent=errText(r);for(const b of offer.querySelectorAll('button'))b.disabled=false;}}));body.append(offer);}
   for (const id of m.memories || []) {
     if (undoneMemories.has(id)) { body.append(el('p', 'page-read mono', 'Memory removed')); continue; }
@@ -144,6 +145,7 @@ function fillReply(node, m) {
     line.append(undo); body.append(line);
   }
   body.append(...window.DotChatSchedules.render(m, S.chatId, node));
+  body.append(...window.DotChatConsent.render(m, S.chatId, node));
   const steps = window.DotChatSteps.render(m, node);
   const live = liveNode(m);
   node.replaceChildren(...(steps ? [steps] : []), body, ...window.DotChatContext.render(m, async button => {
@@ -153,6 +155,7 @@ function fillReply(node, m) {
     button.disabled = true; newChat(); S.continueFrom = previous; $('input').value = request;
     await send(); $('input').focus();
   }, node, m.id === S.messages.at(-1)?.id), ...(live ? [live] : []), ...(note ? [el('p', 'note' + (m.error ? ' err' : ''), note)] : []), el('p', 'meta mono', metaOf(m)));
+  if (consentFocus?.isConnected) consentFocus.focus({ preventScroll: true });
 }
 const replyNode = id => document.querySelector(`.msg.ai[data-id="${CSS.escape(id)}"]`);
 
@@ -232,6 +235,7 @@ function renameRow(li, c) {
 }
 
 async function openChat(id, inserted = false) {
+  if (S.chatId && S.chatId !== id) api.closeConsent(S.chatId);
   voice.stop();
   selection = null; renderSelection();
   const r = await call(api.get(id));
@@ -252,6 +256,7 @@ async function openChat(id, inserted = false) {
   $('input').focus();
 }
 function newChat() {
+  if (S.chatId) api.closeConsent(S.chatId);
   delete S.continueFrom;
   $('input').value = '';
   autosize();
@@ -516,6 +521,7 @@ function listen() {
     if (d.kind === 'summarized' && d.chatId === S.chatId) { const m = S.messages.find(x => x.id === d.messageId), node = replyNode(d.messageId); if (m) { m.summarized = true; if (node) fillReply(node, m); } return; }
     if (d.kind === 'wait' && d.chatId === S.chatId) { const m = S.messages.find(x => x.id === d.messageId), node = replyNode(d.messageId); if (m && m.streaming) { m.waiting = d.text || ''; if (node) fillReply(node, m); } return; }
     if(d.kind==='lab'&&d.chatId===S.chatId){$('lab').checked=d.lab===true;document.body.classList.toggle('lab-on',$('lab').checked);}
+    if (d.kind === 'consent' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.consentCards = d.consentCards; if (node) { fillReply(node, m); node.querySelector('.chat-consent:last-of-type')?.scrollIntoView({ block: 'nearest' }); } } return; }
     if (d.kind === 'tool-steps' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.toolSteps = d.toolSteps; m.stepSymbols = d.stepSymbols; if (node) fillReply(node, m); } return; }
     if(d.kind==='widget-test'&&d.chatId===S.chatId){const m=S.messages.find(m=>m.id===d.messageId),node=replyNode(d.messageId);if(m){m.widgetSteps=d.widgetSteps;if(node)fillReply(node,m);}return;}
     if (d.kind === 'memory' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.memories = d.memories; if (node) fillReply(node, m); } }
@@ -636,7 +642,7 @@ const chatList = window.DotChatList.install({ api, dock: DOCK, rename: renameRow
   if (S.chatId === c.id) newChat();
   await loadList(); return true;
 } });
-addEventListener('pagehide', () => voice.stop());
+addEventListener('pagehide', () => { voice.stop(); if (S.chatId) api.closeConsent(S.chatId); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && !voice.isRealtime?.()) voice.stop(); });
 function init() {
   if (!api) { status('This page only works inside Dot', true); return; }

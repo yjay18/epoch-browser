@@ -1,0 +1,128 @@
+'use strict';
+const assert = require('node:assert/strict'), vm = require('node:vm');
+const { session } = require('../page-context'), { chatTurn, CHAT_TOOLS } = require('../tab-actions');
+const D = require('../page-document');
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const image = { getSize: () => ({ width: 800, height: 600 }), toJPEG: () => Buffer.from('masked picture') };
+function fixture(options = {}) {
+  let active = 1, next = 3, taints = 0, captures = 0;
+  const rows = [{ id: 1, url: 'dot://dashboard/personal', title: 'Personal', internal: 'dashboard', space: 'home' },
+    { id: 2, url: 'https://existing.test/', title: 'Existing', space: 'home' }];
+  const pages = new Map();
+  const add = (id, url) => {
+    const t = rows.find(t => t.id === id); t.token = {}; t.url = url;
+    const pg = { tabId: id, document: () => t.token, url: () => t.url, title: () => t.title,
+      navigating: () => !!t.loading, settle: async () => { if (t.wait) await t.wait; if (t.loading) throw Error(D.RELOADING); },
+      setGate: () => {}, navigate: async url => { t.url = url; t.token = {}; return { ok: true, url }; },
+      frameUrls: () => t.frames || [], capture: async () => { captures++; return image; },
+      exec: async code => vm.runInNewContext(code, { URL, location: { href: t.url }, document: { title: t.title,
+        querySelectorAll: () => t.password || t.payment ? [{ tagName: 'INPUT', type: t.password ? 'password' : 'text', autocomplete: t.payment ? 'cc-number' : '',
+          ownerDocument: { defaultView: { getComputedStyle: () => ({ visibility: 'visible', display: 'block' }) } }, getClientRects: () => [1], getAttribute: () => '' }] : [] } }) };
+    pages.set(id, pg); return pg;
+  };
+  add(2, rows[1].url);
+  const m = { list: () => ({ activeId: active, tabs: rows.filter(t => t.space === m.currentSpace()).map(t => ({ ...t })) }), activeId: () => active,
+    listAll: () => ({ spaces: Object.fromEntries(['home', 'work'].map(space => [space, { tabs: rows.filter(t => t.space === space).map(t => ({ ...t })), groups: [] }])) }),
+    pageFor: id => pages.get(id), has: id => rows.some(t => t.id === id), spaceOf: id => rows.find(t => t.id === id)?.space,
+    currentSpace: () => rows.find(t => t.id === active).space, groupOf: () => null,
+    isOwnerTyping: id => !!rows.find(t => t.id === id)?.typing, normalizeInput: url => ({ ok: /^https?:/.test(url), url }),
+    activate: id => { if (!m.has(id)) return false; active = id; return true; },
+    create: ({ url }) => { const id = next++; rows.push({ id, url, title: 'Research', space: 'work' }); add(id, url); return id; } };
+  const pagesSession = session({ tabs: m, enabled: () => true, readSource: '({url:location.href,title:document.title,text:"Release on Friday"})',
+    maxReads: 5, onRead: () => taints++, ...options });
+  const edits = chatTurn({ id: 'test' }, m, { tainted: () => true, confirm: async () => { throw Error('unexpected confirmation'); },
+    ownerAsked: () => true, onOpened: pagesSession.registerOpened, tabNumber: pagesSession.tabNumber });
+  return { m, rows, pagesSession, edits, get taints() { return taints; }, get captures() { return captures; },
+    open: url => { const id = m.create({ url }); return { id, tab: pagesSession.registerOpened(id) }; } };
+}
+(async () => {
+  assert.equal(CHAT_TOOLS.at(-1), 'switch_tab');
+  const f = fixture(), { id, tab } = f.open('https://research.test/article');
+  assert.equal(tab, 2); assert.equal(f.pagesSession.registerOpened(id), tab, 'registration is idempotent');
+  assert.equal((await f.pagesSession.call({ tab })).page.text, 'Release on Friday', 'new tab needs no owner name');
+  assert.equal((await f.pagesSession.view({ tab })).images[0].mime, 'image/jpeg');
+  assert.equal(f.taints, 2); assert.equal(f.captures, 1);
+  await assert.rejects(f.pagesSession.call({ tab: 1 }), /Name the tab/, 'existing tabs keep the naming guard');
+  const listing = await f.edits.call('list_tabs');
+  assert.equal(listing.tabs.find(t => t.id === 1).start, true); assert.equal(listing.tabs.find(t => t.id === 1).active, true);
+  assert.equal(listing.tabs.find(t => t.id === id).n, tab);
+  await f.edits.call('switch_tab', { id }); assert.equal(f.m.currentSpace(), 'work');
+  const moved = await f.edits.call('list_tabs');
+  assert.equal(moved.tabs.find(t => t.id === 1).start, true); assert.equal(moved.tabs.find(t => t.id === id).active, true);
+  assert.equal((await f.pagesSession.call({ tab })).page.text, 'Release on Friday', 'read numbers survive space switches');
+  await f.edits.call('switch_tab', { id: 1 }); assert.equal(f.m.activeId(), 1); assert.equal(f.m.currentSpace(), 'home');
+  assert.equal(f.edits.summary(), '', 'switching creates no confirm or Keep/Undo card');
+  const otherWindow = fixture(); otherWindow.rows.push({ id: 10000, url: 'https://foreign.test/', space: 'home' });
+  assert.equal(otherWindow.m.has(10000), true);
+  for (const input of [{ id: 999 }, { id: 10000 }, { id: '1' }, { id: 1, profile: 'other' }, null, []])
+    await assert.rejects(f.edits.call('switch_tab', input), /this window/, 'foreign/unknown/malformed ids are refused');
+  f.rows.find(t => t.id === id).typing = true;
+  await assert.rejects(f.edits.call('switch_tab', { id }), /typing/);
+  f.rows[0].typing = true; await assert.rejects(f.edits.call('switch_tab', { id: 2 }), /typing/, 'do not move away from typing either');
+  delete f.rows[0].typing;
+  const foreign = fixture(); foreign.m.profile = { id: 'other-profile' };
+  const tabs = require('../tabs'), managerOf = tabs.managerOf; tabs.managerOf = () => foreign.m;
+  try { await assert.rejects(foreign.edits.call('switch_tab', { id: 1 }), /no window/); }
+  finally { tabs.managerOf = managerOf; }
+  for (const url of ['https://research.test/login', 'https://aib.ie/', 'https://research.test/checkout']) {
+    const a = fixture(), o = a.open(url); await assert.rejects(a.pagesSession.call({ tab: o.tab }), /Sign-in, account, bank and payment/);
+    await assert.rejects(a.pagesSession.view({ tab: o.tab }), /Sign-in, account, bank and payment/); assert.equal(a.captures, 0);
+  }
+  for (const flag of ['password', 'payment', 'frames', 'incognito', 'internal']) {
+    const a = fixture(), o = a.open('https://research.test/'); const row = a.rows.find(t => t.id === o.id);
+    row[flag] = flag === 'frames' ? ['https://js.stripe.com/v3/'] : true;
+    await assert.rejects(a.pagesSession.call({ tab: o.tab }), /password field|payment field|embedded|Incognito|needs @page/);
+    await assert.rejects(a.pagesSession.view({ tab: o.tab }), /password field|payment field|embedded|Incognito|needs @page/); assert.equal(a.captures, 0);
+  }
+  const slow = fixture(), o = slow.open('https://research.test/start'), row = slow.rows.find(t => t.id === o.id);
+  row.loading = true; row.wait = new Promise(resolve => setTimeout(() => { row.token = {}; row.url = 'https://final.test/article'; row.loading = false; resolve(); }, 20));
+  assert.equal((await slow.pagesSession.call({ tab: o.tab })).page.url, 'https://final.test/article', 'initial cross-site redirect settles before reading');
+  row.token = {}; row.url = 'https://final.test/article-details';
+  assert.equal((await slow.pagesSession.call({ tab: o.tab })).page.url, row.url, 'same-site document changes retain the existing policy');
+  row.token = {}; row.url = 'https://owner.test/';
+  await assert.rejects(slow.pagesSession.call({ tab: o.tab }), /page changed/);
+  await assert.rejects(slow.pagesSession.view({ tab: o.tab }), /page changed/);
+  const later = fixture(), l = later.open('https://research.test/'); await tick();
+  const lr = later.rows.find(t => t.id === l.id); lr.token = {}; lr.url = 'https://owner.test/';
+  await assert.rejects(later.pagesSession.call({ tab: l.tab }), /page changed/, 'owner navigation before the first read is refused');
+  const stuck = fixture(), stuckOpen = stuck.open('https://research.test/'), stuckRow = stuck.rows.find(t => t.id === stuckOpen.id); stuckRow.loading = true;
+  await assert.rejects(stuck.pagesSession.call({ tab: stuckOpen.tab }), /still loading/); stuckRow.loading = false;
+  assert.equal((await stuck.pagesSession.call({ tab: stuckOpen.tab })).page.text, 'Release on Friday', 'loading failure is retryable');
+  const capped = fixture(), cap = capped.open('https://research.test/');
+  for (let i = 0; i < 5; i++) await capped.pagesSession.call({ tab: cap.tab });
+  await assert.rejects(capped.pagesSession.view({ tab: cap.tab }), /at most five/);
+  const off = fixture({ enabled: () => false }), offOpen = off.open('https://research.test/');
+  await assert.rejects(off.pagesSession.call({ tab: offOpen.tab }), /reading is off/);
+  const privateTurn = fixture({ incognito: true }), privateOpen = privateTurn.open('https://research.test/');
+  await assert.rejects(privateTurn.pagesSession.call({ tab: privateOpen.tab }), /Incognito/);
+  const opened = fixture(), owned = chatTurn({ id: 'test' }, opened.m, { tainted: () => false, onOpened: opened.pagesSession.registerOpened });
+  const result = await owned.call('open_tab', { url: 'https://research.test/' });
+  assert.equal(result.tab, 2); assert.equal((await opened.pagesSession.call({ tab: result.tab })).page.text, 'Release on Friday');
+  const agent = require('../agent'), profiles = require('../profiles'), settings = require('../settings-store'), safety = require('../safe-browsing'), ghosts = require('../ghost'), signin = require('../trusted-signin');
+  const original = { tabs: tabs.of, window: profiles.windowOf, settings: settings.of, safe: safety.agentCheck, ghost: ghosts.of, signin: signin.check };
+  const browserFixture = fixture();
+  let browser;
+  try {
+    tabs.of = () => browserFixture.m; profiles.windowOf = () => null; settings.of = () => ({ get: () => null });
+    safety.agentCheck = async () => {}; ghosts.of = () => null; signin.check = async () => {};
+    browser = agent.browserTools({ profile: { id: 'test' }, goal: 'Find the release in a new tab', tabState: () => ({ ownerMessage: 'Find the release in a new tab', tabTainted: false }),
+      pageSession: () => browserFixture.pagesSession, startTabId: 1, confirm: async () => { throw Error('unexpected card'); }, onStop() {} });
+    const fresh = await browser.call('new_tab', { url: 'https://release.test/' });
+    assert.equal((await browserFixture.pagesSession.call({ tab: fresh.tab })).page.text, 'Release on Friday', 'browsing-created tabs register too');
+    const list = await browser.call('list_tabs', {});
+    assert.equal(list.tabs.find(t => t.id === 1).start, true, 'lazy tab tools retain Send-time start after browsing moved the front tab');
+    assert.equal(list.tabs.find(t => t.id === fresh.id).active, true);
+    await browser.call('switch_tab', { id: 1 });
+    const research = await browser.call('open_tab', { url: 'https://other-research.test/' });
+    assert.equal((await browserFixture.pagesSession.view({ tab: research.tab })).images[0].mime, 'image/jpeg', 'owner open_tab registers through browserTools');
+  } finally {
+    await browser?.close(); tabs.of = original.tabs; profiles.windowOf = original.window; settings.of = original.settings;
+    safety.agentCheck = original.safe; ghosts.of = original.ghost; signin.check = original.signin;
+  }
+  const step = require('../chat-steps'); assert.equal(step.label(step.fromCall('switch_tab', { id: 1 })), 'Switched tab');
+  const skills = require('../skills').session(null, { dispatch: async (name, input) => f.edits.call(name, input) });
+  await skills.call('use_skill', { name: 'browsing' });
+  assert.equal((await skills.call('skill_call', { skill: 'browsing', action: 'switch_tab', input: { id: 1 } })).ok, true);
+  await assert.rejects(skills.call('skill_call', { skill: 'browsing', action: 'switch_tab', input: { id: 1, extra: true } }), /unknown|unexpected|input|field/);
+  console.log('w7-chattabs self-check ok');
+})().catch(e => { console.error(e); process.exitCode = 1; });
