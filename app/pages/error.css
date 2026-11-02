@@ -3,7 +3,7 @@
   --bg: #09090a; --fg: #ecebe6; --muted: #8b8982;
   --line: rgba(255,255,255,.08); --line-strong: rgba(255,255,255,.14); --accent: #ff6a2b;
   --sans: Geist, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace; --display: Doto, var(--sans);
   color-scheme: dark;
 }
 * { box-sizing: border-box; }

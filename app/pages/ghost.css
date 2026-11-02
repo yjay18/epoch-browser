@@ -5,7 +5,7 @@
   --line: rgba(255,255,255,.08); --line-strong: rgba(255,255,255,.14);
   --hover: rgba(255,255,255,.06); --accent: #ff6a2b;
   --sans: Geist, system-ui, -apple-system, sans-serif;
-  --mono: "Geist Mono", ui-monospace, Menlo, monospace;
+  --mono: "Geist Mono", ui-monospace, Menlo, monospace; --display: Doto, var(--sans);
   --peek-top: 48px; /* equals PEEK_TOP in ghost.js */
 }
 * { box-sizing: border-box; }

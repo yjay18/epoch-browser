@@ -34,6 +34,13 @@ module.exports = async ({ S: rootS, check, until, mainExports, invoke }) => {
     for (const theme of ['dark', 'light']) {
       plugins.configure({ theme: 'dot-' + theme }); await S('document.fonts.ready.then(()=>true)');
       check('W6 ' + theme + ' tabs use straight dividers and normal group surfaces', await S(`(() => { const n=document.querySelector('.tab[data-id="${beep}"]'), a=document.querySelector('.tab[data-id="${front}"]'); return getComputedStyle(n).borderRightColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(n,'::after').height === '2px' && getComputedStyle(a).borderTopRightRadius === '8px'; })()`));
+      tabs.activate(long); await drawn(long);
+      check('W7 ' + theme + ' group line is continuous and selected tabs keep normal borders', !!await until(() => S(`(() => {
+        const label=document.querySelector('.glabel[data-group="${g}"]'), nodes=[label,...document.querySelectorAll('.tab:not(.leaving)[data-group="${g}"]')];
+        const lines=nodes.map(n=>{const r=n.getBoundingClientRect(), c=getComputedStyle(n), a=getComputedStyle(n,'::after');return {left:r.left+parseFloat(c.borderLeftWidth)+parseFloat(a.left),right:r.right-parseFloat(c.borderRightWidth)-parseFloat(a.right),bottom:r.bottom-parseFloat(c.borderBottomWidth)-parseFloat(a.bottom),height:a.height};});
+        const active=getComputedStyle(nodes.at(-1)), probe=document.createElement('div');probe.className='tab';probe.setAttribute('aria-selected','true');document.body.append(probe);const shadow=getComputedStyle(probe).boxShadow;probe.remove();
+        return nodes.length===3 && nodes.every(n=>n.offsetHeight===32) && lines.every((l,i)=>l.height==='2px' && Math.abs(l.bottom-lines[0].bottom)<.1 && (!i || Math.abs(l.left-lines[i-1].right)<.1)) && Math.abs(lines[0].left-label.getBoundingClientRect().left)<.1 && Math.abs(lines.at(-1).right-nodes.at(-1).getBoundingClientRect().right)<.1 && ['Top','Right','Bottom','Left'].every(side=>active['border'+side+'Color']==='rgba(0, 0, 0, 0)') && active.outlineStyle==='none' && active.boxShadow===shadow;
+      })()`)));
       await S(`document.querySelector('.glabel[data-group="${g}"]').click();true`);
       check('W6 clicking the group name collapses it', !!await until(() => tabs.groupOf(g)?.collapsed === true));
       check('W6 ' + theme + ' collapsed pill shows its count', !!await until(() => S(`document.querySelector('.glabel[data-group="${g}"] .gc')?.textContent === '2'`)));
@@ -47,7 +54,12 @@ module.exports = async ({ S: rootS, check, until, mainExports, invoke }) => {
     check('W6 plus stays beside the scroll viewport under overflow', !!await until(() => S(`(() => { const strip=document.getElementById('tabs'), r=strip.getBoundingClientRect(), plus=document.getElementById('newtab').getBoundingClientRect(); return strip.scrollWidth>strip.clientWidth && Math.abs(plus.left-r.right)<12 && plus.right<=innerWidth; })()`)));
     plugins.configure({ layout: { ...saved.layout, position: 'top', verticalTabs: true, autoHide: false, compact: false } }); owner.win.emit('resize');
     const rail = await until(() => owner.tabRail && !owner.tabRail.webContents.isLoading() && owner.tabRail);
-    check('W6 rail keeps compact pills and thin group lines', !!rail && !!await until(() => rail.webContents.executeJavaScript(`(() => { const n=document.querySelector('.glabel'), t=document.querySelector('.tab[data-group]'); return !!n && !!t && getComputedStyle(n).height==='26px' && getComputedStyle(t,'::after').width==='2px' && getComputedStyle(t,'::before').content==='none'; })()`)));
+    check('W6 rail keeps aligned labels and thin group lines', !!rail && !!await until(() => rail.webContents.executeJavaScript(`(() => { const n=document.querySelector('.glabel'), t=document.querySelector('.tab[data-group]'); return !!n && !!t && getComputedStyle(n).height==='34px' && getComputedStyle(t,'::after').width==='2px' && getComputedStyle(t,'::before').content==='none'; })()`)));
+    check('W7 rail group line joins each row without doubled ends', await rail.webContents.executeJavaScript(`(() => {
+      const nodes=[document.querySelector('.glabel[data-group="${g}"]'),...document.querySelectorAll('.tab:not(.leaving)[data-group="${g}"]')];
+      const lines=nodes.map(n=>{const r=n.getBoundingClientRect(),c=getComputedStyle(n),a=getComputedStyle(n,'::after');return {left:r.left+parseFloat(c.borderLeftWidth)+parseFloat(a.left),top:r.top+parseFloat(c.borderTopWidth)+parseFloat(a.top),bottom:r.bottom-parseFloat(c.borderBottomWidth)-parseFloat(a.bottom),width:a.width};});
+      return lines.length===3 && lines.every((l,i)=>l.width==='2px'&&Math.abs(l.left-lines[0].left)<.1&&(!i||Math.abs(l.top-lines[i-1].bottom)<.1))&&Math.abs(lines.at(-1).bottom-nodes.at(-1).getBoundingClientRect().bottom)<.1;
+    })()`));
   } finally {
     external.openExternal = openExternal; external.showItemInFolder = showItemInFolder;
     plugins.configure({ theme: saved.theme, layout: saved.layout }); store.set('sidebar', saved.sidebar);

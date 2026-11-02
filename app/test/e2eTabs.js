@@ -121,7 +121,7 @@ module.exports = async h => {
     for (const type of ['keyDown', 'char', 'keyUp']) bar.sendInputEvent({ type, keyCode: type === 'char' ? '\r' : 'Return' }); // a real Enter: a button activates on its char
     check('the space switcher opens with the keyboard', !!await until(() => T(`document.getElementById('space').getAttribute('aria-expanded') === 'true'`)));
     key(bar, 'Escape');
-    check('group labels are tinted pills; normal tab surfaces have a thin joined line', /0\.16/.test(groupPaint.fill) && groupPaint.ink !== 'rgb(9, 9, 10)' && groupPaint.height === 26 && groupPaint.border === '1px' && (groupPaint.tint === 'none' || groupPaint.divider === '1px') && groupPaint.band === '2px', groupPaint);
+    check('open group labels match tabs; normal surfaces have a thin joined line', groupPaint.fill === 'rgba(0, 0, 0, 0)' && groupPaint.ink !== 'rgb(9, 9, 10)' && groupPaint.height === 32 && groupPaint.border === '1px' && (groupPaint.tint === 'none' || groupPaint.divider === '1px') && groupPaint.band === '2px', groupPaint);
 
     menu = await tabMenu(C);
     const sub = item(menu, 'Add to group');
@@ -491,7 +491,7 @@ module.exports = async h => {
       check('the space switcher stays distinct with rail tabs', await spaceSwitcher());
       check('rail groups keep normal surfaces and a 2 px vertical line', await RJ(`(() => { const n = document.querySelector('.tab:not(.leaving)[data-group]'), tint = getComputedStyle(n, '::before'), band = getComputedStyle(n, '::after'); return tint.content === 'none' && band.width === '2px' && n.offsetHeight === 34; })()`));
       const geo = await RJ(`(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { pin: r('.tab:not(.leaving).pinned').width, label: r('.glabel').width, tab: r('.tab:not(.leaving):not(.pinned)').width, btn: !!document.querySelector('#tabSearchBtn') && r('#tabSearchBtn').top > r('#tabs').top }; })()`);
-      check('in the rail: pinned icon grid, compact group pills, full-width tabs and search at the end', geo.pin <= 40 && geo.label > geo.pin && geo.label < geo.tab && geo.tab > 120 && geo.btn
+      check('in the rail: pinned icon grid, aligned group labels, full-width tabs and search at the end', geo.pin <= 40 && geo.label > geo.pin && Math.abs(geo.label - geo.tab) < 1 && geo.tab > 120 && geo.btn
         && await T(`getComputedStyle(document.getElementById('tabSearchBtn')).display === 'none'`), geo);
       const rc = await rect(rw, `.tab:not(.leaving)[data-id="${P2c}"]`), ra = await rect(rw, `.tab:not(.leaving)[data-id="${P2a}"]`), rb = await rect(rw, `.tab:not(.leaving)[data-id="${P2b}"]`);
       await drag(rw, { x: rc.cx, y: rc.cy }, { x: rc.cx, y: (ra.cy + rb.cy) / 2 });

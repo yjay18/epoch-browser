@@ -9548,3 +9548,37 @@ refusal. `e2e5d` and `voice-geometry.js` retain the dock contract and accept the
 `passW6ChatUi` reuses the four existing `w6-chat-{summary,continue}-{dark,light}` captures for the options menu,
 inline rename, collapsed/resized list and compact voice action. The screenshot total remains **291 PNGs**.
 Electron e2e and captures must be run by the integrator; this builder runs Node checks only.
+
+## 105. Group label and Doto accent
+
+Overrides §84's expanded group pill and §44's big-value font treatment. `shell/w6-tabs.css` now owns group geometry
+once; the superseded group blocks in `shell.css` are removed. An expanded label has the strip's 32 px height,
+13 px title and 8 px top corners, a transparent surface and no tinted border. Each 2 px line segment occupies its
+own outer bottom edge, from the label's left edge through the last tab's right edge, with rounded ends only at the
+group's ends. Grouped tabs use the ordinary selected surface/accent marker and transparent borders. The rail uses
+full-width 34 px labels matching its tabs and a left band that spans each 5 px row gap once. Collapsed labels retain
+the compact 26 px tinted chip and count. Text and line colours mix the palette with the active foreground for both
+themes (including the pale group). Existing click/keyboard collapse, rename, drag-in colour, hover, focus-visible
+and §76 motion/reduced-motion handling remain in place; no new surface or interaction is introduced.
+
+`pages/fonts.css` declares the packaged Latin-subset Doto variable face (100–900, swap), with its SIL OFL 1.1 licence
+in `pages/fonts/Doto-OFL.txt`. Shell and internal-page sans/mono token blocks also define `--display: Doto, var(--sans)`.
+Dashboard imports the shared font sheet rather than duplicating Geist faces. Doto 700, default ROND=0 (square dots),
+now carries `.widget-number` (stat, timer, countdown, focus and budget values), `.widget-time` (clock and
+time-until), and `.local-count` (panel unread totals). Saved mono/dot label looks no longer replace or mask big values.
+Labels, metadata, body text and chat retain Geist/Geist Mono. There is no separate dashboard date or start/new-tab
+clock/greeting in this checkout, and no eligible non-chat empty-state title at 20 px or above. The Road and
+street-scene sign renderers are unchanged. Numeric faces use tabular numbers; all ten Doto digit advances were checked
+at 600/1000 em. Clock columns reserve 150 px and the 22 px minimum keeps small-size clock text above 18 px. Existing
+wrapping and responsive card sizing remain. The builder's existing `pages/**` rule includes both font and licence.
+
+`test/motion-shell.js` checks single-owner group geometry and line placement; `test/w7-polish.js`, appended to
+`npm run check`, checks local font/licence/packaging, display tokens, numeric styles and every palette colour's
+text/line contrast on dark/light resting and hovered surfaces. Existing `test/e2eTabs.js`, `test/e2eW6Tabs.js` and
+`test/e2eDash.js` follow the new geometry/font contract. W6 Tabs additionally checks the actual bottom edge under the
+label and both tabs, segment joins/endpoints, normal selected borders/marker, and the rail's continuous band.
+`test/e2eW7Polish.js` runs in the full runner and `DOT_E2E_ONLY=polish`: the bridge-free hidden dashboard loads only
+file assets, renders synthetic sans/mono/dot widgets, checks local font loading, value fit at 1280×800, 1440×900 and a narrow 1024×700
+in both themes, Geist labels and equal-width clock ticks. External-open/reveal functions are fakes. No IPC, HTTP,
+profile persistence (including private windows), dependency or screenshot scene is added; the baseline remains
+**291 PNGs**. This builder runs Node checks only; Electron e2e, screenshots and native visual review belong to integration.

@@ -7,7 +7,7 @@
   --hover: rgba(255,255,255,.06); --menu: rgba(14,14,16,.97);
   --accent: #ff6a2b; --warn: #ff9a70;
   --sans: Geist, system-ui, -apple-system, sans-serif;
-  --mono: "Geist Mono", ui-monospace, Menlo, monospace;
+  --mono: "Geist Mono", ui-monospace, Menlo, monospace; --display: Doto, var(--sans);
   --lights: 12px;
   --dots: linear-gradient(90deg, #000 1px, transparent 1px) 0 0 / 3px 1px; /* one LED every 3 px */
 }
@@ -74,9 +74,9 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 .tab { container: tab / inline-size; /* a narrow tab hides parts (below) */
        position: relative; flex: 1 1 0; width: 196px; min-width: 112px; max-width: 196px; /* width, not flex-basis, so the strip's own size counts it */
        height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px;
-       border-radius: 6px; border: 1px solid transparent; border-right-color: var(--line); color: var(--soft); }
+       border-radius: 8px 8px 0 0; border: 1px solid transparent; color: var(--soft); }
 .tab:hover { background: color-mix(in srgb, var(--fg) 3%, transparent); color: var(--soft); }
-.tab[aria-selected="true"] { color: var(--fg); background: color-mix(in srgb, var(--fg) 5.5%, transparent); border-color: var(--line); }
+.tab[aria-selected="true"] { color: var(--fg); background: color-mix(in srgb, var(--fg) 5.5%, var(--bg)); }
 .tab .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
 .tab .ico { width: 14px; height: 14px; flex: none; display: grid; place-items: center; }
 .tab .ico img, #tabResults img { -webkit-user-drag: none; }
@@ -472,41 +472,6 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 :root.split #divider:hover::before, :root.split.dragging #divider::before, :root.split #divider:focus-visible::before { background: color-mix(in srgb, var(--accent) 60%, transparent); }
 
 /* ---------- the tab pass (27.5-27.8): groups, pinned tabs, the speaker, drag, tab search ---------- */
-/* A filled group chip leads one tinted region, joined across the strip's gaps. Collapsed: chip and count only. */
-.glabel { position: relative; flex: 0 1 auto; min-width: min(64px,100%); align-self: center; height: 32px; max-width: min(170px,100%); display: inline-flex; align-items: center; gap: 6px;
-          padding: 0 10px; border-radius: 8px; background: var(--gc, var(--muted));
-          color: #09090a; font: 500 12px var(--sans); white-space: nowrap; cursor: default; }
-.glabel:hover { background: color-mix(in srgb, var(--gc, var(--muted)) 88%, white); }
-.glabel .gdot { flex: none; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .65; }
-.glabel .gn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.glabel :is(.gn, .gc):empty { display: none; }
-.glabel .gc { flex:none; color: inherit; font: 11px var(--mono); }
-.glabel input { width: 14ch; height: 18px; padding: 0 4px; border: 1px solid currentColor; border-radius: 4px;
-                background: var(--bg); color: var(--fg); font: 12px var(--sans); outline: none;
-                caret-color: var(--accent); user-select: text; }
-.tab:is([data-group], .drag-in) { isolation: isolate; border-radius: 0; }
-.tab:is([data-group], .drag-in)::before { content: ''; position: absolute; inset: -1px -1px -1px -5px; z-index: -1;
-                                       background: color-mix(in srgb, var(--gc) 14%, transparent); pointer-events: none; }
-.glabel:not(.collapsed) { border-radius: 8px 0 0 8px; }
-.tab.gend { border-radius: 0 8px 8px 0; }
-.tab.gend::before { border-radius: inherit; }
-.tab.drag-in::before { background: color-mix(in srgb, var(--dgc) 20%, transparent); }
-.tab.dragging:not(.drag-in)::before { display: none; }
-/* The 3 px band joins label and tabs; the rail turns the same region and band down the left edge. */
-.glabel:not(.collapsed)::after, .tab:is([data-group], .drag-in)::after { content: ''; position: absolute; height: 3px; background: var(--gc); pointer-events: none; }
-.glabel:not(.collapsed)::after { left: 0; right: -4px; bottom: 0; }
-.tab:is([data-group], .drag-in)::after { left: -1px; right: -5px; bottom: -1px; }
-.tab.gend::after { right: -1px; border-bottom-right-radius: 8px; }
-.tab.drag-in::after { background: var(--dgc); }
-.tab.dragging:not(.drag-in)::after { display: none; }
-:root.rail .glabel { width: 100%; max-width: none; height: 32px; }
-:root.rail .glabel:not(.collapsed) { border-radius: 8px 8px 0 0; }
-:root.rail .tab:is([data-group], .drag-in)::before { inset: -6px -1px -1px; }
-:root.rail .tab.gend { border-radius: 0 0 8px 8px; }
-:root.rail .glabel:not(.collapsed)::after { left: 0; right: auto; top: 0; bottom: -5px; width: 3px; height: auto; }
-:root.rail .tab:is([data-group], .drag-in)::after { left: -1px; right: auto; top: -1px; bottom: -6px; width: 3px; height: auto; }
-:root.rail .tab.gend::after { bottom: -1px; border-radius: 0 0 0 8px; }
-
 /* Pinned tabs: icon only, at the start (the rail: a grid at the top); the speaker and PiP mark sit on the icon's corners */
 .tab.pinned { flex: none; width: 32px; min-width: 32px; padding: 0; gap: 0; justify-content: center; }
 /* The top row keeps its pins in sight while it scrolls: each sticks at its slot (--pin-x), opaque over the tabs going under */
@@ -533,7 +498,6 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 #tabs.sorting > :is(.tab, .glabel) { transition: transform .12s ease-out; }
 #tabs.sorting > .dragging { transition: none; z-index: 2; }
 #tabs > .tab.dragging { color: var(--fg); background: color-mix(in srgb, var(--fg) 9%, var(--bg)); border-color: var(--line-strong); box-shadow: 0 6px 16px #0008; scale: 1.02; }
-.glabel.dragging { background: var(--gc, var(--muted)); }
 .glabel.drop { box-shadow: inset 0 0 0 1px var(--accent); } /* a tab dropped here joins the collapsed group */
 /* a tab dragged below the bar over a split: the pane it would show in */
 body.overlay.pane-drop::before { display: none; }
