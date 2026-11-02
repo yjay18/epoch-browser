@@ -70,7 +70,10 @@
                   "title": {
                     "type": "string"
                   },
-                  "follows": {"type":"string","description":"Leader widget id on this dashboard; empty string clears. No self-links or cycles; at most four followers."},
+                  "follows": {
+                    "type": "string",
+                    "description": "Leader widget id on this dashboard; empty string clears. No self-links or cycles; at most four followers."
+                  },
                   "grid": {
                     "type": "object",
                     "properties": {
@@ -128,10 +131,35 @@
                           null
                         ],
                         "description": "Text size"
+                      },
+                      "density": {
+                        "enum": [
+                          "compact",
+                          "comfortable",
+                          null
+                        ]
+                      },
+                      "header": {
+                        "enum": [
+                          true,
+                          false,
+                          null
+                        ]
+                      },
+                      "footer": {
+                        "enum": [
+                          true,
+                          false,
+                          null
+                        ]
                       }
                     },
                     "required": [],
                     "additionalProperties": false
+                  },
+                  "view": {},
+                  "subtitle": {
+                    "type": "string"
                   }
                 },
                 "additionalProperties": false,

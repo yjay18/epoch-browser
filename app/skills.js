@@ -158,14 +158,14 @@ function dashboardTurn(state){
 }
 // A model that writes a widget's own fields beside type ({type:'clock',zones:[…]}) got a silent default widget (a local
 // clock): an unknown spec field is refused with the shape to use, so it fixes the call.
-const SPEC_KEYS=new Set(['type','template','inputs','title','data','grid','style','recipe','schedule','source','computed','watch','id','space','runtime','follows']); // the last three: a widget copied from list (they are replaced)
+const SPEC_KEYS=new Set(['type','template','inputs','title','data','grid','style','recipe','schedule','source','computed','watch','id','space','runtime','follows','view','subtitle']); // copied id, space and runtime are replaced
 function specKeys(spec){if(spec?.inputs!==undefined&&!spec.template)S.bad('inputs require a saved template · put built-in widget fields under data');const extra=spec&&typeof spec==='object'&&!Array.isArray(spec)?Object.keys(spec).filter(k=>!SPEC_KEYS.has(k)):[];if(extra.length)S.bad(`unknown widget spec field ${extra.join(', ')} · put the widget's own fields under data, e.g. {type:"clock",data:{zones:["Asia/Tokyo"]},source:{kind:"live",data:"clock"}}`);}
 const hasText=v=>typeof v==='string'?!!v:v&&typeof v==='object'?Object.values(v).some(hasText):false;
 const unresolvedZones=spec=>spec?.type==='clock'?require('./widget-kit').clockZones(spec.data||{}).unresolvedZones||[]:[];
 // Chat changes apply at once as a draft the owner accepts or discards when the turn ends; nothing here asks or persists.
 // The draft records URLs the owner did not name (held until Accept) and whether page/tool data reached this turn.
 function dashboardDraft(state,widgets=[]){
-  const urls=[...new Set(widgets.flatMap(w=>[...(w.recipe?.urls||[]),...(['feed','list','links'].includes(w.type)?(w.data?.items||[]).map(x=>x.url).filter(Boolean):[]),...(w.type==='image'&&w.data?.url?[w.data.url]:[]),...Object.values(w.inputs||{}).filter(v=>typeof v==='string'&&/^https?:\/\//.test(v))]))];
+  const urls=[...new Set(widgets.flatMap(w=>[...(w.recipe?.urls||[]),...(w.watch?.url?[w.watch.url]:[]),...(['feed','list','links'].includes(w.type)?(w.data?.items||[]).map(x=>x.url).filter(Boolean):[]),...(w.type==='image'&&w.data?.url?[w.data.url]:[]),...Object.values(w.inputs||{}).filter(v=>typeof v==='string'&&/^https?:\/\//.test(v))]))];
   const ownerUrls=new Set((state.ownerMessage?.match(/https?:\/\/[^\s<>"'`]+/g)||[]).map(u=>{try{return require('./widget-kit').url(u.replace(/[.,;)\]]+$/g,''));}catch{return '';}}));
   if(state.signal?.aborted)throw Object.assign(new Error('stopped'),{code:'stopped'});
   return {urls:urls.filter(u=>!ownerUrls.has(u)),tainted:state.dashboardTainted===true};
@@ -201,7 +201,8 @@ async function core(P, api, input, state) {
       specKeys(input.patch.spec);
       if(input.patch.spec.computed||input.patch.spec.watch)S.bad('use the approved lab/watch flow');
       if(input.patch.spec.template){if(input.patch.spec.computed||input.patch.spec.watch||input.patch.spec.recipe||input.patch.spec.source)S.bad('saved types take template and inputs only');input.patch.spec=await require('./widget-types').of(P).instantiate(input.patch.spec,state);}
-      input.patch.spec=require('./widget-kit').widget({...input.patch.spec,id:input.patch.widgetId,space:space(),schedule:input.patch.spec.schedule??s.state.prefs.aiSchedule});
+      const nativeWatch=input.patch.spec.template&&input.patch.spec.watch;input.patch.spec=require('./widget-kit').widget({...input.patch.spec,id:input.patch.widgetId,space:space(),schedule:input.patch.spec.schedule??s.state.prefs.aiSchedule});
+      if(nativeWatch)input.patch.spec.watch=D.watch(nativeWatch);
       if(input.patch.spec.source?.kind==='dot')input.patch.spec.source.space=space();
       D.checkOwnerContent(input.patch.spec,state.ownerContent||state.goal);require('./source-accounts').validate(P,input.patch.spec);
     }
@@ -223,13 +224,14 @@ async function core(P, api, input, state) {
       specKeys(spec);
       if(spec?.template){if(spec.computed||spec.watch||spec.recipe||spec.source||spec.type||spec.data)S.bad('saved types take template and inputs only');spec=await require('./widget-types').of(P).instantiate(spec,state);}
       unresolved.push(...unresolvedZones(spec));
-      if (!K.plain(spec) || spec.computed&&!spec.template || spec.watch) S.bad('use the approved lab/watch flow');
+      if (!K.plain(spec) || spec.computed&&!spec.template || spec.watch&&!spec.template) S.bad('use the approved lab/watch flow');
       const w = K.widget({
         ...spec,
         id: require('node:crypto').randomUUID(),
         space: space(),
         schedule: spec.schedule ?? s.state.prefs.aiSchedule
       });
+      if(spec.template&&spec.watch)w.watch=D.watch(spec.watch);
       if(w.source?.kind==='dot')w.source.space=space();
       D.checkOwnerContent(w,state.ownerContent||state.goal);require('./source-accounts').validate(P,w);
       return w;

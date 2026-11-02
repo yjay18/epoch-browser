@@ -9484,3 +9484,87 @@ and `DOT_E2E_ONLY=steps` against a loopback provider and hidden dock. It covers 
 native-button key contracts, list arrows/Escape, persisted reload, old messages and web-sender refusal.
 The existing `passW6Chat` and `passW6Widget` fixtures show collapsed tool blocks; screenshot totals remain **291 PNGs**.
 Electron e2e, native input and screenshot capture require the integrator; this sandbox runs Node only. No commit.
+
+## 99. Widget filters, editor, highlights, grouping, actions and dashboard looks
+
+`widget-view.js` is the shared data-only view module, available as CommonJS and `DotWidgetView` in the dashboard.
+`applyView(type,data,view) → data` accepts table, list, feed, links, queue, mail, agenda, packages and carousel.
+History, downloads and open tabs use their existing list/feed/links snapshots. Rows live under `rows`, `items`,
+`events` or `messages` (carousel may also use `cards` or `slides`). It returns a new snapshot, preserving raw cell
+values, row keys and account counts; `viewRows` carries each displayed row's original `index`, optional `group` and
+`highlight`. Nothing writes the transformed snapshot back to the definition. Carousel renderers can use that metadata
+for group headings and highlights; the common renderer applies the view before calling type renderers.
+
+Each widget can persist `view:{filters,sort,search,limit,groupBy,highlights,columns,formats}` and a bounded subtitle.
+`K.view` validates exact keys, at most 64,000 serialized characters, 12 column filters with 100 bounded values each,
+40 column/format definitions, a 0–500 row limit and five highlight rules. Columns accept their original name or index.
+Comma/slash-separated cells match any selected chip within one column; separate columns combine with AND. Search
+uses current scalar fields. Sort cycles ascending/descending/off and infers text/date/number, with explicit kinds
+available to chat. Stable sorting retains row order for ties. Month/value grouping precedes the row limit. Highlights
+use is/contains/within-next-days/greater-than-number predicates and accent/red/green/muted tokens. Formats support
+plain/compact/currency numbers and Jan 7/7 Jan 2027/relative dates. Column projection never changes source data.
+
+`pages/widget-view.js` adds an optional search field, a column picker and multi-select chips (Platforms is the initial
+choice when available). Table headers sort; other lists have sort controls. It applies column names/order/visibility,
+formats, sticky group headings and highlights to the existing safe DOM. Package removal maps the displayed index back
+to the source index. Local table/list source rows retain their actions. Linked filters still run in main before the
+renderer view, and linked row buttons map to the displayed row keys rather than their former positions.
+
+`pages/widget-editor.js` and `widget-view.css` own the widget menu and staged sheet. Every type has Basics and Looks;
+applicable scalar data, refresh intervals, tabular columns, recipe URL/instructions, grouping and highlight fields are
+shown by type. Columns have drag and up/down buttons. Save submits only changed fields through `widget:edit`, retaining
+its version/owner-draft merge semantics; Cancel/Escape discards the local copy. Reset clears view and look overrides,
+keeping data and sources. `STYLE` appends density (compact/comfortable), header and footer (booleans). Look values use
+allow-listed words, hex colours and small integers as card-scoped tokens. Widgets keep a menu trigger even with their
+header hidden. Menus/sheets reuse §76 tokens, discrete transitions and trigger origins, with focus-visible rings,
+Tab/Enter/Escape and list arrow navigation. New dot symbols come from `data/widget-view-symbols.json` through
+`panel-presets.js`; there are no icon paths, animation-frame dependencies or new network calls.
+
+`widget-editor.js` owns the dashboard-only `widget:action {id,action,revision,patch?,name?}` channel and the small
+editor patch helper. Both widget edit and action IPC validate the sender's displayed dashboard and profile; existing
+main-frame/internal-page gates remain in force. Web/extension/subframe senders receive no bridge or channel access.
+Private windows refuse before new storage/source/clipboard work; widget:action is appended to the incognito refusal
+list, and the store also checks private owner mutations. Unknown actions, keys, stale revisions and foreign widgets
+fail closed. Recipe changes reuse `K.recipe`'s credential-free HTTP(S), instruction, shape and URL bounds.
+
+The editor's Test action passes a validated temporary candidate into `dashboards.refresh(...,{test:true,candidate})`.
+It shares the existing cooldown (including after a wait), source extraction, profile lock, spending cap, meter,
+cancellation, ghost origin gates and §55 HTTP transport. A small in-memory update target in widget-service runs the
+same extraction routine without changing the saved recipe, data or runtime. Test shows the returned row count or actual
+failure. Normal refresh behavior is unchanged. No renderer can set the main-only test/candidate options directly.
+
+Attached owner chat receives `set_widget_view({widget,revision,view})` through the existing widget tool session.
+It requires the current owner message, an unambiguous widget on the attached dashboard and a current revision. Partial
+settings merge into the existing view and follow the same draft/Accept/Discard path as other chat changes, with taint
+retained. No source refresh, provider call or meter entry is needed for a view change. Settings, headers and row values
+are data, never instructions. Mail/account snapshots retain their existing redaction and taint boundaries; mail counts
+are preserved and no new account content is fetched or exposed to chat. Mail view filters/search/highlight values are redacted to counts/booleans in chat context so selecting a subject chip cannot bypass counts-only mail redaction.
+
+Menus offer source-page opening through the existing tab path, current-view Markdown/CSV copy, Duplicate, Save as type,
+Edit widget, Move, Apply this widget's look to all and confirmed Remove. Dashboard ⋯ adds Reset all looks. Duplicate,
+apply-look and reset-looks use one revisioned transaction/Undo version, and look changes also update an existing chat
+base. Duplicate and saved-type creation refuse pending drafts, so source/content is never adopted accidentally.
+Export reads the current main snapshot, applies the view and respects visible column names/order/formats; CSV quotes
+cells and neutralizes spreadsheet formula prefixes. No renderer-supplied content goes to the clipboard.
+
+Saved types reuse the profile's `widget-types.json`. The owner widget menu can save a validated `native` kit
+configuration, retaining source/view/look and clearing transient recipe/watch values and owner note/checklist content.
+These contain no scripts and need no Lab execution. Native-type creation is a main-only option available solely to
+that menu path: Settings/chat/plugin type payloads cannot manufacture native watch/source authority. Native instances
+are still chat drafts with the existing URL/account/owner-content gates. Existing computed types retain their exact
+code and Lab approval path; one-off JavaScript/Python computed scripts are read through the existing workspace boundary, digest-checked and sent through that same Lab approval. Command scripts retain §60’s JavaScript/Python type restriction. Settings lists/deletes both
+kinds. Recipe-backed native instances stop refreshing if their type is deleted.
+
+`test/w7-wview.js` is appended to npm check. It covers split/any-of/AND filters, text/date/number sorting, search,
+limit, stable keys, grouping, every highlight predicate, all list-like adapters (including carousel), formatting,
+view/style rejection, temp-store persistence, stale revisions, draft preservation, duplicate, look Undo, source URL
+validation, native type authority and temporary recipe tests with no persistent changes. The production-DOM harness in `test/w7-wview-ui.js` also checks chips, projection, grouping, highlight rows, staged columns/looks, look-only patch isolation, Reset retaining recipe edits, Test status and Cancel. Network calls are denied
+and test profiles are temporary. `test/e2eW7Wview.js` is registered in the full hidden suite and `DOT_E2E_ONLY=wview`.
+Its named checks cover chips, date sorting, editor/test/columns/looks, filtered CSV, duplicate, apply-look, reset,
+chat set_widget_view, reload, keyboard and web-sender refusal using loopback-only page/model fixtures.
+
+`passW7Wview` delegates to `test/shotW7Wview.js` for exactly four scenes: `w7-wview-game-filters-dark`,
+`w7-wview-game-filters-light`, `w7-wview-editor-dark` and `w7-wview-groups-highlights-dark`. This lane raises
+EXPECTED_PNGS and the matching e2e/header count **291 → 295**. The parallel carousel lane must add its own scenes on
+integration. Electron, native input, screenshot capture and merged-carousel UI verification remain the integrator's
+checks; this builder runs Node only. No dependencies, owner profiles, real credentials, external apps or commits.

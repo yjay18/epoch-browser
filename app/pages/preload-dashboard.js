@@ -10,6 +10,7 @@ if(location.protocol==='file:'&&/\/pages\/dashboard\.html$/.test(location.pathna
   edit:(id,patch,revision)=>call('widget:edit',{id,patch,revision}),plugins:()=>call('plugins:list'),link:url=>call('dashboard:link',{url}),interact:(id,action,value)=>call('widget:interact',{id,action,value}),
   refresh:id=>call('widget:refresh',{id}),estimate:id=>call('widget:estimate',{id}),generate:request=>call('widget:generate',{request}),configure:(id,patch)=>call('widget:configure',{id,patch}),
   pick:id=>call('watch:pick',{id}),refind:id=>call('watch:refind',{id}),confirm:(id,yes)=>call('watch:confirm',{id,yes}),
+  widgetAction:(id,action,revision,extra={})=>call('widget:action',{id,action,revision,...extra}),
   on:(event,cb)=>{if(event!=='dashboards:update')throw Error('unknown event');const h=(_,v)=>cb(v);ipcRenderer.on(event,h);return()=>ipcRenderer.removeListener(event,h);}
  });
 }
