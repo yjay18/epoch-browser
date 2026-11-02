@@ -1495,6 +1495,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       tabs.activate(web);
       const sleepyUrl = url + 'sleep-a', sleepy = tabs.create({ url: sleepyUrl }); made.push(sleepy);
       await loaded(sleepy, sleepyUrl); tabs.activate(web);
+      await until('sleeping tab preview capture', () => !tabs.wcOf(sleepy).isBeingCaptured()); // the hover preview captures each loaded tab; a captured tab stays awake (§95)
       if (!await tabs.discard(sleepy) || tabs.activeId() !== web) throw new Error('screenshot tab did not sleep in the background');
       await fitView(tabs.viewOf(web)); await sleep(SETTLE_MS); await shoot(p + '96-sleeping-tab');
       look.configure({ layout: { position: 'top', verticalTabs: true, autoHide: false, compact: false } }); layout();
@@ -2009,10 +2010,10 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await nav.capture(wr, web);
       await S(`(() => { const r = document.querySelector('.tab[data-id="${web}"]').getBoundingClientRect(); return dot.navigation.hover(${web}, { x: r.x, y: r.y, width: r.width, height: r.height }); })()`);
       await until('Tab hover preview', () => nav.state(wr).mode === 'hover' && nav.state(wr).info.image);
-      await fit(chrome.webContents, chrome.getBounds()); await sleep(SETTLE_MS); await shoot(p + 'w2-hover'); nav.hideHover(wr);
+      await fitView(wr.navigationView); await sleep(SETTLE_MS); await shoot(p + 'w2-hover'); nav.hideHover(wr); // closing Peek freed its chrome (§95): the hover has a new one
       tabs.navigate(web, url + '?swipe'); await loaded(web, url + '?swipe');
       nav.wheel(wr, web, { deltaX: 115, deltaY: 0, allowed: true }); clearTimeout(nav.state(wr).swipeTimer);
-      await fit(chrome.webContents, chrome.getBounds()); await sleep(SETTLE_MS); await shoot(p + 'w2-swipe'); nav.close(wr);
+      await fitView(wr.navigationView); await sleep(SETTLE_MS); await shoot(p + 'w2-swipe'); nav.close(wr);
     } finally {
       nav.close(wr); cfg.set('links', savedLinks); cfg.set('navigation', savedNav);
       if (entry) archived.remove(entry.id);
