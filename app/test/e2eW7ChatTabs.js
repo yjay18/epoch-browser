@@ -44,7 +44,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   try {
     chatModule._setDeps({ keys: { get: () => 'synthetic-w7-key', readyFor: async () => {} } });
     settings.set('ai', { ...saved.ai, provider: 'openai-compatible', model: 'w7-chattabs-model', baseUrl: base + '/v1', mode: 'paid' }); settings.set('chat.readPages', true); store.configure({ model: 'chat', paused: false });
-    dashboard = store.create('Chat tabs research', [{ type: 'clock', title: 'Research clock', data: { zones: ['Europe/Lisbon'] }, source: { kind: 'live', data: 'clock' }, grid: { x: 0, y: 0, w: 6, h: 1 } }]);
+    dashboard = store.create('Chat tabs research', [{ id: 'w7-chattabs-clock', type: 'clock', title: 'Research clock', data: { zones: ['Europe/Lisbon'] }, source: { kind: 'live', data: 'clock' }, grid: { x: 0, y: 0, w: 6, h: 1 } }]);
     dashboardTab = D.open(P0, dashboard.id).tabId; await loaded(dashboardTab); require('../plugin-host').endTransition(P0);
     const B = code => tabs.wcOf(dashboardTab).executeJavaScript(code);
     await until(() => B("typeof load === 'function'")); await B("$('changeChat').click();true");
