@@ -222,7 +222,13 @@ function fillReply(node, m) {
   }
   const reads = (m.pageReads || []).map(r => el('p', 'page-read mono', r.current ? 'Read this page' : 'Read ' + (r.title || 'tab')));
   const live = liveNode(m);
-  node.replaceChildren(body, ...reads, ...(live ? [live] : []), ...(note ? [el('p', 'note' + (m.error ? ' err' : ''), note)] : []), el('p', 'meta mono', metaOf(m)));
+  node.replaceChildren(body, ...reads, ...window.DotChatContext.render(m, async button => {
+    if (S.busy) return;
+    const previous = S.chatId, request = S.messages.filter(x => x.role === 'user').at(-1)?.text;
+    if (!previous || !request) return;
+    button.disabled = true; newChat(); S.continueFrom = previous; $('input').value = request;
+    await send(); $('input').focus();
+  }, node, m.id === S.messages.at(-1)?.id), ...(live ? [live] : []), ...(note ? [el('p', 'note' + (m.error ? ' err' : ''), note)] : []), el('p', 'meta mono', metaOf(m)));
 }
 const replyNode = id => document.querySelector(`.msg.ai[data-id="${CSS.escape(id)}"]`);
 
@@ -324,6 +330,7 @@ async function openChat(id, inserted = false) {
   $('input').focus();
 }
 function newChat() {
+  delete S.continueFrom;
   $('input').value = '';
   autosize();
   clearTimeout(ctxTimer); $('attach').replaceChildren(); $('attach').hidden = true;
@@ -530,7 +537,7 @@ async function send() {
   setBusy(true);
   const sentFor = S.chatId;
   if(/^\/lab\s/i.test(text)){$('lab').checked=true;document.body.classList.add('lab-on');}
-  const r = await call(api.send(text, { chatId: S.chatId || undefined, dashboardId:S.dashboardId || undefined, provider: S.provider, model: S.model, nonce: S.nonce, selectionId: selection?.id,lab:document.getElementById('lab').checked, background: $('bg').checked }));
+  const r = await call(api.send(text, { chatId: S.chatId || undefined, continueFrom: S.continueFrom, dashboardId:S.dashboardId || undefined, provider: S.provider, model: S.model, nonce: S.nonce, selectionId: selection?.id,lab:document.getElementById('lab').checked, background: $('bg').checked }));
   if (S.chatId === (r.chatId || sentFor)) setBusy(false); // the reply itself arrives through chat:update 'done'
   if (!r.ok && r.error !== 'stopped') status(errText(r), true); // before the start event the draft stays in the box
   loadList();
@@ -558,6 +565,7 @@ function listen() {
     if (d.kind === 'start' && (d.fromBar || d.nonce && d.nonce === S.nonce)) { // our own send: adopt the chat and show both turns
       if(d.fromBar){if(S.chatId!==d.chatId)S.messages=[];setBusy(true);$('lab').checked=d.lab===true;document.body.classList.toggle('lab-on',d.lab===true);}
       S.chatId = d.chatId;
+      delete S.continueFrom;
       dashboardContext(d.dashboardId,d.dashboardName);
       $('title').textContent = d.title;
       if (typeof d.taskId === 'string') d.reply.taskId = d.taskId;
@@ -570,6 +578,7 @@ function listen() {
       renderLog([d.user,d.reply]);
       return loadList();
     }
+    if (d.kind === 'summarized' && d.chatId === S.chatId) { const m = S.messages.find(x => x.id === d.messageId), node = replyNode(d.messageId); if (m) { m.summarized = true; if (node) fillReply(node, m); } return; }
     if (d.kind === 'wait' && d.chatId === S.chatId) { const m = S.messages.find(x => x.id === d.messageId), node = replyNode(d.messageId); if (m && m.streaming) { m.waiting = d.text || ''; if (node) fillReply(node, m); } return; }
     if(d.kind==='lab'&&d.chatId===S.chatId){$('lab').checked=d.lab===true;document.body.classList.toggle('lab-on',$('lab').checked);}
     if (d.kind === 'memory' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.memories = d.memories; if (node) fillReply(node, m); } }
