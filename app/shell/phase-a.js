@@ -167,6 +167,7 @@ const performanceLimits = dotPerformanceChoices.bind($, async (key, value) => {
   if (!resourceState) return;
   const limiter = { ...resourceState.limiter, [key]: value };
   resourceState = { ...resourceState, limiter };
+  ++performanceRequest; // a status read already in flight predates this edit; it must not put the old value back
   const r = await call(dot.sidebar.configure('limiter', limiter));
   $('#performanceMessage').textContent = r.ok ? '' : refusal(r);
   await refreshPerformance();

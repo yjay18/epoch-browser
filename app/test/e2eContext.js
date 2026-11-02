@@ -99,7 +99,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     replies.push({ tool: true, input: { tab: 999 } }, { tool: true, input: { tab: otherN } }, { text: 'The other code is copper-leaf.' });
     r = await say('What is the code on Other fixture?');
     const otherResult = requests.at(-1).messages.filter(m => m.role === 'tool').at(-1);
-    check('context: another listed tab is read with the 8000-character limit and its own marker', r.reads.includes('Read Other fixture') && otherResult?.content.includes('copper-leaf') && !otherResult.content.includes('outside-other-limit'), r);
+    check('context: another listed tab is read with the 8000-character limit and its own marker', r.reads.includes('Read Other fixture · 127.0.0.1') && otherResult?.content.includes('copper-leaf') && !otherResult.content.includes('outside-other-limit'), r);
     const listed = requests.at(-2).messages.find(m => m.role === 'tool')?.content;
     check('context: unknown tab returns a numbered list without query strings', listed?.includes('Available tabs') && listed.includes('"n":') && !listed.includes('?other'), listed);
     replies.push({ tool: true, input: { tab: otherN } }, { text: 'Name the tab in your message to read it.' });
@@ -132,7 +132,8 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
       { tool: true, name: 'skill_call', input: { skill: 'browsing', action: 'read_page', input: {} } },
       { text: 'This page has a password field. Use @page or @tab.' });
     r = await say('Read this page through the browsing skill');
-    check('context: browsing reads still refuse password fields', requests.at(-1).messages.some(m => m.role === 'tool' && /password field/.test(m.content)) && !JSON.stringify(requests.at(-1)).includes('violet-cup') && !r.reads.length, r);
+    // The skill step itself succeeds; the refused read leaves no done Read step.
+    check('context: browsing reads still refuse password fields', requests.at(-1).messages.some(m => m.role === 'tool' && /password field/.test(m.content)) && !JSON.stringify(requests.at(-1)).includes('violet-cup') && JSON.stringify(r.reads) === '["Used browsing"]', r);
     replies.push({ text: 'The page code is violet-cup.' }); await say('@page what is the code?');
     check('context: explicit @page still reads the password page', JSON.stringify(requests.at(-1).messages).includes('violet-cup'));
 

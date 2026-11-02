@@ -1081,7 +1081,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     let tk = takeover.task({ profile, owner: 'Dot chat', label: 'Find three niche documentaries about lighthouses', tabs: () => [page] });
     const stage = (text, step) => { if (step) tk.step(step); return D(`(() => { newChat();
       S.messages = [{ id: 'u6', role: 'user', text: 'Find three niche documentaries about lighthouses', at: Date.now() },
-        { id: 'r6', role: 'assistant', text: ${JSON.stringify(text)}, at: Date.now(), model: 'dot-demo', streaming: true, taskId: ${JSON.stringify(tk.id)} }];
+        { id: 'r6', role: 'assistant', text: ${JSON.stringify(text)}, at: Date.now(), model: 'dot-demo', streaming: true, taskId: ${JSON.stringify(tk.id)},
+          ...${JSON.stringify(step ? { toolSteps: [{ kind: 'read', title: 'Lighthouse documentaries', host: '127.0.0.1', state: 'running' }], stepSymbols: require('./data/chat-steps-symbols.json') } : {})} }];
       S.live = { chatId: 'shot', messageId: 'r6' }; S.tasks = ${JSON.stringify(takeover.list(profile))}; setBusy(true); renderLog(); return true; })()`); };
     const tasksIn = () => D(`(S.tasks = ${JSON.stringify(takeover.list(profile))}, paintLive(), true)`);
     let V = null;
@@ -1092,7 +1093,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('first-answer wait with Stop', () => D(`document.querySelector('.msg.ai .wait')?.textContent === 'Waiting for Anthropic…' && !document.getElementById('stop').hidden`));
       await sleep(SETTLE_MS); await shoot(p + '71a-chat-wait', [dockView()]);
       await stage('Looking through a few lists of documentaries.', 'Reading 127.0.0.1');
-      await until('the live step', () => D(`document.querySelector('.msg.ai .steps')?.textContent === 'Reading 127.0.0.1'`));
+      await until('the live step', () => D(`document.querySelector('.msg.ai .tool-step-current')?.textContent === 'Read Lighthouse documentaries · 127.0.0.1'`));
       await until('the working line', () => visible('#working'));
       await sleep(SETTLE_MS);
       await shoot(p + '71-chat-steps', [dockView()]);
@@ -1364,7 +1365,11 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
         },
         { lab: true, prompt: async () => 'yes' }
       );
-      const refreshed = await require('./widget-service').refresh(profile, widget.widget.id);
+      const refreshWidget = () => require('./widget-service').refresh(profile, widget.widget.id);
+      let refreshed = await refreshWidget();
+      // shortcut: one retry when the lab runner's 30 s clock ran out, which so far happens only inside a loaded full e2e run
+      // (two standalone runs, one under CPU stress, pass first time); a second timeout still fails the run.
+      if (!refreshed.ok && refreshed.error === 'timeout') refreshed = await refreshWidget();
       if (!refreshed.ok) throw new Error('computed widget refresh: ' + (refreshed.message || refreshed.error)); // say why, not only that the card never showed 94
       const db = tabs.wcOf(tabs.activeId());
       await until(

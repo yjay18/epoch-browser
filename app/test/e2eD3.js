@@ -62,7 +62,8 @@ module.exports = async h => {
   const open = async (url, m = tabs) => { const id = m.create({ url }); opened.push([m, id]); await until(() => { const w = m.wcOf(id); return w && !w.isLoading() && w.getURL().startsWith('http'); }, 10000); await sleep(150); return id; };
   const pop = (win = Wm.win) => ownerFill._popup(win);
   const isOpen = (win = Wm.win) => { const p = pop(win); return !!(p && p.open && p.view.getVisible()); };
-  const popText = (win = Wm.win) => pop(win).view.webContents.executeJavaScript('document.body.innerText');
+  // The list paints on a fill:show message that can land after the view turns visible; wait for its text.
+  const popText = async (win = Wm.win) => await until(() => pop(win).view.webContents.executeJavaScript('document.body.innerText.trim()'), 4000) || '';
   const val = (wc, sel, frame) => (frame || wc).executeJavaScript(`document.querySelector(${JSON.stringify(sel)}).value`);
   const evs = wc => wc.executeJavaScript('window.__ev.slice()');
   /** The owner's click on a field (in a frame: frame index path from the top). Returns the click point. */
