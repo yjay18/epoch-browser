@@ -67,7 +67,7 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke, base }) 
     const moved = await remove('move:' + target);
     check('R4: moving removes the old tabs and opens them in the target space', moved.ok && !tabs.has(tid) && !spaces.of(P0).has(id) && tabs.listAll().spaces[target].tabs.some(t => t.url.includes('r4-space')));
     const registry = JSON.parse(require('node:fs').readFileSync(require('node:path').join(P0.dir, '..', '..', 'profiles.json')));
-    check('R4: deleted partition is queued for Trash', registry.trash.includes('Partitions/' + spaces.partitionFor(P0, id).slice(8)));
+    check('R4: a deleted space queues only its tab archive for Trash, never the shared profile session (§85)', registry.trash.includes(`Profiles/${P0.id}/Deleted-space-${id}`) && !registry.trash.includes('Partitions/' + spaces.partitionFor(P0, id).slice(8)), registry.trash);
     for (const t of tabs.listAll().spaces[target].tabs) if (t.url.includes('r4-space')) tabs.close(t.id, { quiet: true });
     const fresh = await profiles.create({ name: 'R4 last space' }); await profiles.open(fresh.id);
     const BW = mainExports.windowOf(profiles.get(fresh.id)); await BW.shellReady;
