@@ -30,7 +30,7 @@ if (page) {
     memory: { list: () => call('memory:list', {}), save: (text, id) => call('memory:save', { text, id }), remove: id => call('memory:delete', { id }) },
     backup: { weekly: enabled => call('backup:weekly', { enabled }), status: () => call('backup:status', {}), folder: () => call('backup:folder', {}), now: opts => call('backup:now', plain(opts)), preview: password => call('backup:preview', { password }), restore: id => call('backup:restore', { id }), export: kind => call('backup:export', { kind }) },
     updates: { status: () => call('updates:status', {}), token: token => call('updates:token', { token }), check: () => call('updates:check', {}), install: () => call('updates:install', {}) },
-    routines: { list: () => call('routines:list', {}), test: value => call('routines:test', { value }), save: (value, id, version) => call('routines:save', { value, id, version }), remove: id => call('routines:delete', { id }) },
+    routines: { list: () => call('routines:list', {}), test: value => call('routines:test', { value }), save: (value, id, version) => call('routines:save', { value, id, version }), remove: id => call('routines:delete', { id }), runs: () => call('schedules:open', { view: 'runs' }) },
     teach: { state: () => call('teach:state', {}), discard: () => call('teach:discard', {}) },
     skills:{list:()=>call('skills:list',{}),approve:(id,apis)=>call('skills:approve',{id,apis})},
     widgetTypes:{list:()=>call('widget-types:list',{}),add:type=>call('widget-types:add',{type}),remove:id=>call('widget-types:delete',{id})},

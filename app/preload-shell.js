@@ -15,7 +15,7 @@ const EVENTS = ['navigation:update', 'tabs:update', 'tab:active', 'agent:log', '
   'tabs:edit-group',
   // Chrome extensions (ARCHITECTURE.md 31): the bar's action buttons, badges and the store's Add to Dot
   'site-apps:edit', 'media:update', 'extensions:update', 'sidebar:update', 'sidebar:resize', 'sidebar:quick', 'sidebar:edit', 'reading:update', 'site-styles:update', 'shortcuts:update',
-  'write-ai:show', 'listen:error', 'image:card', 'voice:push', 'downloads:changed', 'external-apps:update']; // 70: AI where you type opens its card
+  'write-ai:show', 'listen:error', 'image:card', 'voice:push', 'downloads:changed', 'external-apps:update', 'schedules:view']; // 70: AI where you type opens its card
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
@@ -63,7 +63,8 @@ contextBridge.exposeInMainWorld('dot', {
   },
   limiter: { status: () => call('limiter:status', {}), action: (id, op) => call('limiter:action', { id, op }) },
   capture: {page:()=>call('capture:page',{})},
-  routines: { list: () => call('routines:list', {}), run: id => call('routines:run', { id }) },
+  routines: { list: () => call('routines:list', {}), run: id => call('routines:run', { id }), test: value => call('routines:test', { value }), save: (value, id, version) => call('routines:save', { value, id, version }), remove: (id, version, confirmed) => call('routines:delete', { id, version, confirmed }), runs: () => call('routines:runs', {}) },
+  schedules: { open: view => call('schedules:open', { view: view || 'list' }), pause: (id, version, paused) => call('schedules:pause', { id, version, paused }), run: (id, version, confirmed) => call('schedules:run-now', { id, version, confirmed }), replay: (run, id) => call('schedules:replay', { run, id }), chat: () => call('schedules:chat', {}) },
   teach: { state: () => call('teach:state', {}), toggle: () => call('teach:toggle', {}) },
   commands:{mode:mode=>call('bar:mode',{mode}),result:(id,result)=>call('commands:result',{id,result})},
   dashboards: { undo: () => call('dashboards:undo', {}), home: () => call('dashboards:home', {}), list: () => call('dashboards:list', {}), open: id => call('dashboards:open', { id }), create: name => call('dashboards:new', { name }), generate: goal => call('dashboard:generate', { goal }), offer: (id, yes) => call('dashboards:offer', { id, yes }) },

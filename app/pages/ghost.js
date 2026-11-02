@@ -272,8 +272,8 @@ function replayPlayer(run) {
   return p;
 }
 let replayLoading = false;
-async function refreshReplays() {
-  if (!api?.replays || replayLoading || document.hidden) return;
+async function refreshReplays(force = false) {
+  if (!api?.replays || replayLoading || document.hidden && force !== true) return;
   replayLoading = true;
   try {
     const result = await api.replays(); if (!result?.ok) return;
@@ -300,6 +300,10 @@ async function refreshRoutineRuns() {
     }
     return row;
   }));
-  $('routineRuns').hidden = !r.runs.length;window.DotPageMotion?.rows($('routineRunList'));
+  $('routineRuns').hidden = false;window.DotPageMotion?.rows($('routineRunList'));
 }
 if (api?.runs) { refreshRoutineRuns(); api.on('routines:update', refreshRoutineRuns); setInterval(refreshRoutineRuns, 2000); }
+
+$('manageSchedules').onclick = () => api.schedules();
+
+api.on('schedules:replay', async ({ id }) => { while (replayLoading) await new Promise(resolve => setTimeout(resolve, 50)); await refreshReplays(true); const player = players.get(id); if (player) player.root.scrollIntoView({ block: 'start' }); else say('Replay expired or recording is off'); });

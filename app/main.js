@@ -610,6 +610,7 @@ function send(W, channel, data) {
   if (v && v === W.shellView && v.getBounds().height === 4) { W.barRevealed = true; layout(W); }
   if (W && W.shellView && !W.shellView.webContents.isDestroyed()) W.shellView.webContents.send(channel, data);
   if (W?.tabRail && !W.tabRail.webContents.isDestroyed() && ['tabs:update', 'looks:update', 'layout:update', 'split:update', 'incognito:update', 'tabs:edit-group'].includes(channel)) W.tabRail.webContents.send(channel, data);
+  if (channel === 'routines:update') for (const X of W ? windowsOf(W.profile) : []) if (X.schedulesView && !X.schedulesView.webContents.isDestroyed()) X.schedulesView.webContents.send(channel, data);
   if (v && !v.webContents.isDestroyed()) v.webContents.focus();
 }
 /** main -> every open internal page of one kind ('settings'|'chat'|'import'|'ghosts') of W. */
@@ -689,6 +690,7 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
  * Every handler: the sender's profile first (17.3.2): none, or locked and not unlocked -> forbidden. The from-check then
  * runs against THAT profile's window only: 'shell' = its bar; an internal kind = its tabs' (and dock's) main frame of that
  * page. from: 'shell' | 'settings' | 'chat' | 'import' | 'ghosts' | 'both' (= shell+settings) | an array of those.
+ * 'schedules' identifies only the built-in sidebar panel's main frame.
  * fn(payload, { from, profile, ctx: pctx, W }) resolves a Result and never throws (W: the sender's window).
  */
 // the pointer at a background window's bar edge, or its bar losing focus to another window of the profile: these never make
@@ -706,6 +708,7 @@ function handle(channel, fn, from = 'shell') {
       for (const f of froms) {
         // the bar, the vertical tab rail and the split divider (pass D1) are this window's trusted shell views
         if (f === 'shell') { if ((e.sender === X.navigationView?.webContents || e.sender === X.shellView.webContents || e.sender === X.tabRail?.webContents || e.sender === X.sidebarView?.webContents || e.sender === X.panelBar?.webContents || e.sender === X.panelDivider?.webContents || e.sender === X.performanceView?.webContents || e.sender === X.panelFrame?.webContents || X.tabs.isSplitter(e.sender)) && e.senderFrame === e.sender.mainFrame) { via = 'shell'; break; } }
+        else if (f === 'schedules') { if (e.sender === X.schedulesView?.webContents && e.senderFrame === e.sender.mainFrame) { via = f; break; } }
         else if (f === 'read-player' ? e.sender === X.readAloudView?.webContents && e.senderFrame === e.sender.mainFrame : X.tabs.isInternalSender(e, f)) { via = f; break; }
       }
       if (via) { W = X; break; }
@@ -1259,6 +1262,7 @@ app.whenReady().then(async () => {
       if (!W.tabs) continue;
       if (key === 'shortcuts' || key === 'siteKeywords') { send(W, 'shortcuts:update', { value: settings.of(P).get('shortcuts'), siteKeywords: settings.of(P).get('siteKeywords') }); if (focusedW()?.profile === P) buildMenu(); }
       if (key === 'sidebar') layout(W);
+      if (key === 'schedules') send(W, 'routines:update', {});
       if (key === 'search') W.tabs.setSearchTemplate(settings.of(P).searchTemplate());
       if (key === 'bookmarks' && wantBarH(P) !== W.barH) { W.barH = wantBarH(P); layout(W); } // the bar re-reads bookmarks:list itself
       if (key === 'ai') send(W, 'usage:update', { ...usage.report(P), mode: providers.mode(P) }); // the bar's free/paid
@@ -1331,7 +1335,7 @@ app.on('web-contents-created', (_e, wc) => {
   });
   wc.on('before-input-event', (e, i) => {
     const P=profiles.ofWebContents(wc);
-    const owner = P && windowsOf(P).find(w => [w.shellView, w.tabRail, w.sidebarView, w.panelBar, w.panelDivider, w.performanceView, w.readAloudView, w.dock, ...w.panels?.values() || []].some(v => v?.webContents === wc) || w.tabs.idOf(wc) != null);
+    const owner = P && windowsOf(P).find(w => [w.shellView, w.tabRail, w.sidebarView, w.panelBar, w.panelDivider, w.performanceView, w.schedulesView, w.readAloudView, w.dock, ...w.panels?.values() || []].some(v => v?.webContents === wc) || w.tabs.idOf(wc) != null);
     if (owner) { require('./voice-command').input(owner, e, i); sidebar.input(owner, wc, e, i); }
     const W = P && windowsOf(P).find(w => w.ghostsOpen && [w.shellView, w.tabRail, w.ghostView].some(v => v?.webContents === wc));
     if (W && i.type === 'keyDown' && i.key === 'Escape') { e.preventDefault(); setGhosts(W, false); return; }
