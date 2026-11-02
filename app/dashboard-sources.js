@@ -20,7 +20,7 @@ function meta(w,now=Date.now()){
 function install(registerSource){
  registerSource('dot',{snapshot:(P,w,options)=>({...dot(P,w,options),meta:meta(w)})});
  registerSource('owner',{snapshot:(_P,w)=>({data:w.data,meta:meta(w)})});
- registerSource('live',{refresh:async(P,w)=>{if(w.type==='weather')await require('./scene-info').refresh(P,{force:true});return {ok:true};},snapshot:(P,w,{readOnly=false}={})=>{if(w.type!=='weather')return {data:w.data};const v=require('./scene-info').weather(P,!readOnly);return {data:{text:v?.temp!=null?`${v.city} · ${v.temp}°${v.unit} · ${v.condition}`:v?'Weather unavailable':'Weather is off'},meta:{label:'Weather',updatedAt:require('./scene-info')._live.get(P.id)?.at||0,staleAfter:1800000,...(v?.temp==null?{error:v?'Weather unavailable':'Weather is off',retry:true}:{})}};}});
- for(const kind of ['recipe','watch','computed'])registerSource(kind,{snapshot:(_P,w)=>({data:w.data,meta:meta(w)}),refresh:(P,w)=>require('./widget-service').refresh(P,w.id)});
+ registerSource('live',{refresh:async(P,w)=>{if(w.type==='weather')await require('./scene-info').refresh(P,{force:true});return {ok:true,...(w.type==='weather'?{fetches:require('./scene-info')._live.get(P.id)?.fetches||[]}: {})};},snapshot:(P,w,{readOnly=false}={})=>{if(w.type!=='weather')return {data:w.data};const v=require('./scene-info').weather(P,!readOnly);return {data:{text:v?.temp!=null?`${v.city} · ${v.temp}°${v.unit} · ${v.condition}`:v?'Weather unavailable':'Weather is off'},meta:{label:'Weather',updatedAt:require('./scene-info')._live.get(P.id)?.at||0,staleAfter:1800000,...(v?.temp==null?{error:v?'Weather unavailable':'Weather is off',retry:true}:{})}};}});
+ for(const kind of ['recipe','watch','computed'])registerSource(kind,{snapshot:(_P,w)=>({data:w.data,meta:meta(w)}),refresh:(P,w,options)=>require('./widget-service').refresh(P,w.id,options)});
 }
 module.exports={install,meta,domain};

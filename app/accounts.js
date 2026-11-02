@@ -26,7 +26,7 @@ function metadata(a){if(!a||!ID.test(a.id)||!KINDS.includes(a.kind))bad();const 
 }
 function create(c,{keyStore=keys,fetch:fetcher,allowPrivate=false,resolve=dns.lookup,imap=require('./imap').inbox,imapOptions={},origins=ORIGINS,now=Date.now}={}){
  if(c.profile?.incognito)throw Object.assign(Error('Accounts are unavailable in private windows'),{code:'incognito'});
- const P=c.profile,file=path.join(c.userData,'accounts.json'),cache=new Map(),groups=new Map(),sentAt=new Map(),listeners=new Set();let disposed=false,queue=Promise.resolve();
+ const P=c.profile,file=path.join(c.userData,'accounts.json'),cache=new Map(),groups=new Map(),sentAt=new Map(),fetchTrace=new Map(),listeners=new Set();let disposed=false,queue=Promise.resolve();
  const raw=readJson(file,256*1024);let accounts=[];if(raw&&raw.v!==1)throw Error('Account store is invalid; original retained');if(raw?.v===1){try{if(!Array.isArray(raw.accounts)||raw.accounts.length>40)bad();accounts=raw.accounts.map(metadata);if(new Set(accounts.map(a=>a.id)).size!==accounts.length)bad();}catch{throw Error('Account store is invalid; original retained');}}
  const write=()=>writePrivate(file,JSON.stringify({v:1,accounts}));
  const emit=()=>{c.sendToAll?.('settings','accounts:update',{});c.sendToAll?.('dashboard','dashboards:update',{});for(const f of listeners)f();};
@@ -37,6 +37,7 @@ function create(c,{keyStore=keys,fetch:fetcher,allowPrivate=false,resolve=dns.lo
  const safeJSON=r=>{try{return JSON.parse(r.text);}catch{throw Error('Source unavailable');}};
  async function api(a,route,body,extra={}){if(disposed||!accounts.includes(a))throw Error('Source unavailable');const token=await secret(a);if(!token)throw Error('Token rejected');const origin=origins[a.kind];if(!origin)bad();
   const url=new URL(route,origin);if(url.origin!==new URL(origin).origin)bad();if(a.kind==='17track'){const wait=Math.max(0,350-(Date.now()-(sentAt.get(a.id)||0)));if(wait)await new Promise(resolve=>setTimeout(resolve,wait));if(disposed||!accounts.includes(a))throw Error('Source unavailable');sentAt.set(a.id,Date.now());}const r=await request(url.href,{method:body?'POST':'GET',headers:{...(a.kind==='github'?{Authorization:'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28',Accept:'application/vnd.github+json'}:a.kind==='linear'?{Authorization:token}:{'17token':token}),'Content-Type':'application/json',...extra},...(body?{body:JSON.stringify(body)}:{})},{fetch:fetcher,limit:1024*1024});
+  fetchTrace.get(a.id)?.push(require('./w6-widget').fetchMeta(r.status,url.href));
   if(r.status===401)throw Error('Token rejected');if(a.kind==='github'&&(r.status===429||r.status===403&&r.headers.get('x-ratelimit-remaining')==='0')){const at=Number(r.headers.get('x-ratelimit-reset'))*1000||now()+3600000;const error=Error('GitHub rate limit · retry at '+new Date(at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false}));error.retryAt=at;throw error;}
   if(r.status===304)return r;if(r.status<200||r.status>=300)throw Error('Source unavailable');return {...r,json:safeJSON(r)};
  }
@@ -56,7 +57,7 @@ function create(c,{keyStore=keys,fetch:fetcher,allowPrivate=false,resolve=dns.lo
  const bounded=(s,n=500)=>String(s||'').replace(/[\x00-\x1f\x7f]/g,' ').slice(0,n);
  const link=s=>{if(typeof s!=='string'||s.length>4096)return '';try{const u=new URL(s);return /^https?:$/.test(u.protocol)&&!u.username&&!u.password?u.href:'';}catch{return '';}};
  async function calendar(a){let u=calendarURL(await secret(a),{allowPrivate});const origin=u.origin;
-  for(let redirects=0;redirects<=3;redirects++){await publicHost(u.hostname,{allowPrivate,resolve});if(disposed||!accounts.includes(a))throw Error('Source unavailable');const r=await request(u.href,{redirect:'manual',...(!allowPrivate?{validateIP:ip=>!!net.isIP(ip||'')&&!privateHost(ip)}:{})},{fetch:fetcher});if([301,302,303,307,308].includes(r.status)){if(redirects===3)throw Error('Source unavailable');const next=calendarURL(new URL(r.headers.get('location'),u).href,{allowPrivate});if(next.origin!==origin)throw Error('Source unavailable');u=next;continue;}if(r.status!==200)throw Error('Source unavailable');return {events:await require('./ics').expandAsync(r.text,{now:now()})};}throw Error('Source unavailable');
+  for(let redirects=0;redirects<=3;redirects++){await publicHost(u.hostname,{allowPrivate,resolve});if(disposed||!accounts.includes(a))throw Error('Source unavailable');const r=await request(u.href,{redirect:'manual',...(!allowPrivate?{validateIP:ip=>!!net.isIP(ip||'')&&!privateHost(ip)}:{})},{fetch:fetcher});fetchTrace.get(a.id)?.push(require('./w6-widget').fetchMeta(r.status,u.href));if([301,302,303,307,308].includes(r.status)){if(redirects===3)throw Error('Source unavailable');const next=calendarURL(new URL(r.headers.get('location'),u).href,{allowPrivate});if(next.origin!==origin)throw Error('Source unavailable');u=next;continue;}if(r.status!==200)throw Error('Source unavailable');return {events:await require('./ics').expandAsync(r.text,{now:now()})};}throw Error('Source unavailable');
  }
  async function github(a,config,prior){const items=[],etags={},responses={};
   const select=(route,json)=>route.startsWith('/search/')?{items:(json.items||[]).slice(0,20).map(x=>({title:bounded(x.title),repository_url:bounded(x.repository_url),number:x.number,html_url:link(x.html_url),created_at:bounded(x.created_at,80)}))}:route.includes('/pulls/')?{head:{sha:bounded(json.head?.sha,80)}}:route.endsWith('/status')?{state:bounded(json.state,40),total_count:Number(json.total_count)||0}:{check_runs:(json.check_runs||[]).slice(0,100).map(x=>({status:bounded(x.status,40),conclusion:bounded(x.conclusion,40)}))};
@@ -78,15 +79,15 @@ function create(c,{keyStore=keys,fetch:fetcher,allowPrivate=false,resolve=dns.lo
    if(!old.pending){old.pending=true;group.requested.set(key,{old,config});}
    if(!group.pending){group.pending=true;group.attempt=now();a.lastAttempt=group.attempt;group.promise=Promise.resolve().then(async()=>{
     try{for(const [key,{old,config}]of group.requested){if(disposed||groups.get(id)!==group||!get(id))break;
-     try{let value=a.kind==='calendar'?await calendar(a):a.kind==='github'?await github(a,config,old.value):a.kind==='linear'?await linear(a,config):a.kind==='mail'?(await publicHost(a.settings.host,{allowPrivate,resolve}),await imap({...a.settings,password:await secret(a),limit:10},mailOptions)):await packages(a,config);
+     fetchTrace.set(a.id,[]);try{let value=a.kind==='calendar'?await calendar(a):a.kind==='github'?await github(a,config,old.value):a.kind==='linear'?await linear(a,config):a.kind==='mail'?(await publicHost(a.settings.host,{allowPrivate,resolve}),await imap({...a.settings,password:await secret(a),limit:10},mailOptions)):await packages(a,config);
       const token=await secret(a);if(token)value=typeof value==='string'?value.split(token).join('[private]'):JSON.parse(JSON.stringify(value,(_k,v)=>typeof v==='string'?(v.includes(token)&&['url','html_url','repository_url'].includes(_k)?'':v.split(token).join('[private]')):v));
       if(disposed||groups.get(id)!==group||cache.get(key)!==old)break;old.value=value;old.at=now();old.error='';group.retryAt=a.retryAt=0;a.error='';a.lastSync=old.at;
-     }catch(e){if(disposed||groups.get(id)!==group||cache.get(key)!==old)break;old.error=e.message==='Token rejected'?'Token rejected':/^GitHub rate limit · retry at \d\d:\d\d$/.test(e.message)?e.message:a.kind==='mail'?'Mail unavailable':'Source unavailable';group.retryAt=a.retryAt=e.retryAt||0;a.error=old.error;if(a.error==='Token rejected'||group.retryAt)break;}
+     }catch(e){if(disposed||groups.get(id)!==group||cache.get(key)!==old)break;old.error=e.message==='Token rejected'?'Token rejected':/^GitHub rate limit · retry at \d\d:\d\d$/.test(e.message)?e.message:a.kind==='mail'?'Mail unavailable':'Source unavailable';group.retryAt=a.retryAt=e.retryAt||0;a.error=old.error;if(a.error==='Token rejected'||group.retryAt)break;}finally{old.fetches=(fetchTrace.get(a.id)||[]).filter(Boolean).slice(-10);fetchTrace.delete(a.id);}
     }}finally{for(const {old}of group.requested.values())old.pending=false;group.requested.clear();group.pending=false;if(!disposed&&get(id)&&groups.get(id)===group){try{write();}catch{a.error='Source unavailable';}emit();}}
    });}
    old.promise=group.promise;
   }
-  return {value:old.value,at:old.at,error:a.error||old.error,pending:old.pending};
+  return {value:old.value,at:old.at,error:a.error||old.error,pending:old.pending,fetches:old.fetches||[]};
  }
  return {list:()=>accounts.map(a=>({...a,settings:{...a.settings}})),get:id=>{const a=get(id);return a&&{...a,settings:{...a.settings}};},add,edit,remove,snapshot,async settled(){await Promise.all([...cache.values()].map(c=>c.promise));},onChange(fn){listeners.add(fn);return()=>listeners.delete(fn);},dispose(){disposed=true;cache.clear();groups.clear();listeners.clear();}};
 }

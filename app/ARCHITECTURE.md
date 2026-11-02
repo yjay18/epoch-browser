@@ -8960,3 +8960,55 @@ keyboard navigation and stale responses. It is appended to `npm run check`. `tes
 full e2e and `DOT_E2E_ONLY=quick` using hidden windows and a local article. Earlier Phase A/B tests now expect action
 buttons and folder selection. `passW6QuickSettings` reuses baseline scenes 94 and 100 for the Home hint and website
 folder picker, so the screenshot count remains **277**. Electron e2e and visual proof require the integrator's run.
+
+## 88. Chat tests the widgets it builds
+
+`w6-widget.js` supplies `test_widget({widget})` and `refresh_widgets({widget?})` only to owner chats with an attached
+dashboard. Widget is an id or an unambiguous exact title on that dashboard. Inputs reject unknown fields, non-strings,
+empty/oversized selectors and foreign widgets. A non-empty current owner message is required; private windows refuse
+before any store, account or meter access. No new IPC channel, preload method, skill API, agent or MCP action exists.
+The existing chat sender/main-frame/profile checks remain the only renderer entry point. Refresh requests require the
+owner's current message to ask for refresh; omission selects all widgets on the attached board.
+
+Testing calls the shared `dashboards.refresh` and registered source handlers. Its main-only `test` option allows a
+pending draft through the two existing draft guards; ordinary refresh IPC and scheduling still refuse drafts. The
+same recipe/watch ghost session, origin gate, Safe Browsing, bounded page extraction, Lab approvals, HTTP transport,
+connected-account credential slots, isolation and timeouts apply. Ghost navigation now reports its main-frame HTTP
+status; weather uses the §55 global HTTP transport and retains the same bounded fetch metadata; account sync retains only status/final host in its memory snapshot, never the URL path, query, headers or key.
+Account tests await the existing due sync before reading its snapshot; the five/fifteen/sixty-minute account floors,
+ETags and rejection/backoff are unchanged. The ten-second per-profile/widget refresh floor also applies to tests:
+retests wait with an abortable timer, then revalidate the widget. No animation frame is needed for progress.
+
+Each owner Send owns one test counter across all model rounds: at most three attempts per widget and six overall.
+Caps are checked before source work. Every started run records a zero-token `widget` meter attempt (including a 404
+or fixed-source read); recipe AI calls additionally record their actual tokens/cost through the existing oneShot
+meter. This does not duplicate token cost. Test updates suppress alert firing. Model results contain `status` (ok,
+empty, error), fetch statuses and final hosts when fetched, count, up to five bounded rows (2,000 serialized characters
+in total), column names, fixed parse/extraction/source errors and freshness metadata. External content is marked
+untrusted and sets view/tab/dashboard taint, including Dot browsing titles and capture content. Mail supplies counts
+only, never messages, subjects or previews.
+
+Successful recipe data follows the existing store updates inside the draft: disk and Undo still contain only its
+saved base. Transient source snapshots and the Test data marker live in profile memory, keyed to the exact tested
+widget definition/value; later changes invalidate the preview. The dashboard renders this snapshot with its existing
+kit renderer, footer and a muted Test data line. Accept retains recipe data and the normal source caches; Discard
+restores the base and clears the preview. No test label is persisted. Tested draft images keep their image load held until Accept. Chat uses existing quiet page-read styling for
+Testing “…”… and Test: … step lines, retained with the transcript. No new popover, icon, focus behavior or motion is
+introduced; existing controls and §76 motion/reduced-motion handling remain in use.
+
+The dashboard chat system prompt, test tool description and dashboards skill instructions require testing every
+created/changed widget before claiming completion, repairing an empty/error source or recipe and retesting within
+limits, and reporting honestly when data could not be obtained. Owner refresh uses the same accepted-widget refresh
+path and returns the same bounded, tainted outcome.
+
+`test/w6-widget.js` is appended to npm run check. It uses temporary profiles, denied network access, fake ghosts,
+providers, account responses and an in-memory credential store to cover validation, foreign/private refusal, actual
+ok/empty/404/parse refreshes, bounded results, mail redaction, taint, meter/cap ordering, per-widget/turn limits,
+Accept/reload/Discard, accepted refresh, cancellation/cooldown and connected sync completion/polling floors.
+`test/e2eW6Widget.js` is registered in the full run and `DOT_E2E_ONLY=widget`: a loopback fake-provider dashboard chat
+creates a recipe against a real local 404, receives that failure, repairs its source to a local table, tests again,
+renders Test data and accepts the retained rows. It also checks quiet step lines and the web-sender refusal.
+`passW6Widget` delegates to `test/shotW6Widget.js` and adds exactly one scene, `w6-widget-test-data-dark`, showing the
+filled draft and chat step lines together. This lane raises the baseline **277 → 278 PNGs** in shot.js and e2e.js;
+parallel lanes must add their own increments when integrated. Electron/native input and capture cannot run in this
+builder sandbox; the integrator must run the hidden native suite and screenshot review. No commit or dependency.
