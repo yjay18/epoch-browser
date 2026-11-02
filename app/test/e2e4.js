@@ -259,15 +259,14 @@ module.exports = async function pass4(h) {
   check('the visible tab is left alone', W(F).getURL() === BASE + '/' && tabs.activeId() === F);
   check('the nav ghost signal lights with its count and owner', await until(() => S(`(b => !b.hidden && b.classList.contains('lit') && b.querySelector('.ghost-count').textContent === '1' && b.title.includes('Dot agent') && b.closest('.nav') !== null)(document.querySelector('#ghosts'))`)));
   await S(`document.querySelector('#ghosts').click()`);
-  const Wr = mainExports.windowOf(P0); let GP = await until(() => Wr.ghostsOpen && Wr.ghostView.webContents);
+  const Wr = mainExports.windowOf(P0), GP = await until(() => Wr.ghostsOpen && Wr.ghostView.webContents);
   check('the ghost button covers the page without adding a tab', !!GP && tabs.activeId() === F && !tabs.list().tabs.some(t => t.internal === 'ghosts'));
   await until(() => !GP.isLoading());
-  const GW = js => (Wr.ghostView && !Wr.ghostView.webContents.isDestroyed() ? Wr.ghostView.webContents : GP).executeJavaScript(js, true); // the open view: closing it releases it (§95)
+  const GW = js => GP.executeJavaScript(js, true);
   await S(`document.querySelector('#ghosts').click()`);
   check('clicking again returns to the same page', !Wr.ghostsOpen && tabs.activeId() === F);
   await S(`run('/ghosts')`);
-  GP = await until(() => Wr.ghostsOpen && Wr.ghostView?.webContents && !Wr.ghostView.webContents.isDestroyed() && Wr.ghostView.webContents); await until(() => !GP.isLoading());
-  check('/ghosts opens the ghost view again', !!GP && Wr.ghostsOpen);
+  check('/ghosts opens the same view', Wr.ghostsOpen && Wr.ghostView.webContents === GP); // §95: closing keeps the view; it is freed only after 10 minutes hidden
   GP.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
   check('Escape returns to the page', !!await until(() => !Wr.ghostsOpen) && tabs.activeId() === F);
   await S(`dot.ghosts.open()`); await S(`dot.tabs.activate(${F})`);

@@ -96,6 +96,7 @@ function track(W) {
   const clock = clocks.get(W), keys = new Set(), idle = testProfile && testProfile !== W.profile ? DELAYS : delays;
   const due = (key, visible, delay) => { keys.add(key); return clock.due(key, visible, delay); };
   if (W.dock) due('chat', W.dockOpen, idle.chat);
+  if (W.ghostView) due('ghosts', W.ghostsOpen, idle.chat);
   for (const [id, v] of W.panels || []) { watch(v.webContents); due('panel:' + id, W.panelId === id && W.panelShowing, idle.panel); }
   for (const t of W.tabs.resourceTabs()) if (t.isHome || t.internal === 'dashboard') due('tab:' + t.id, t.visible, t.isHome ? idle.home : idle.dashboard);
   const bg = require('./dashboards').backgrounds.get(W.profile.id); if (bg) due('background', bg.view.getVisible(), idle.dashboard);

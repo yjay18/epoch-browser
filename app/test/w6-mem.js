@@ -125,6 +125,8 @@ async function main() {
   sandbox.setDock(W, true); sandbox.setDock(W, false); chat.busy = () => true; await memory.tick(); assert(W.dock, 'streaming reply protects chat'); chat.busy = busy;
   takeover.list = () => [{ state: 'running', tabs: [] }]; await memory.tick(); assert(W.dock, 'an agent protects chat'); takeover.list = list;
   realtime.active = () => true; await memory.tick(); assert(W.dock, 'voice protects chat'); realtime.active = active; await memory.tick(); assert(!W.dock);
+  memory._setDelays({ chat: 40 }, P); sandbox.setGhosts(W, true); sandbox.setGhosts(W, false); await memory.tick(); assert(W.ghostView, 'a closed ghost view stays for reopening');
+  await new Promise(resolve => setTimeout(resolve, 60)); await memory.tick(); assert(!W.ghostView, 'a hidden ghost view is freed once its grace period ends'); memory._setDelays({ panel: 0, home: 0, dashboard: 0, chat: 0 }, P);
   const start = contents.size, windowListeners = win.eventNames().reduce((n, e) => n + win.listenerCount(e), 0), sourceListeners = source.eventNames().reduce((n, e) => n + source.listenerCount(e), 0);
   for (let i = 0; i < 20; i++) {
     sandbox.setGhosts(W, true); sandbox.setGhosts(W, false); await motion.settled(); await Promise.resolve();
