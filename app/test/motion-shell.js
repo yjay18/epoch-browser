@@ -86,3 +86,12 @@ for (const rail of [false,true]) {
   assert.ok(map.get(11).classes.has('dragging')); assert.ok([12,13].every(id=>map.get(id).style.transform.includes(rail?'-39px':'-112px')),'neighbours shift along the '+(rail?'rail':'strip')); assert.equal(preview.drag.land.index,2);
 }
 console.log('shell motion self-check ok · overlay/dim lifecycle, keyed tabs, visible-only stagger, capped delays, scroll policy and strip/rail drag slots');
+
+const groupCSS = fs.readFileSync(require.resolve('../shell/w6-tabs.css'), 'utf8');
+const shellCSS = fs.readFileSync(require.resolve('../shell/shell.css'), 'utf8');
+assert.ok(!/\.glabel[^{}]*\{[^}]*height:/.test(shellCSS), 'group geometry has one owner');
+assert.match(groupCSS, /height: 32px; padding: 0 12px/);
+assert.match(groupCSS, /\.glabel\.collapsed \{ height: 26px/);
+assert.match(groupCSS, /left: -1px; right: -1px; bottom: -1px; height: 2px/);
+assert.match(groupCSS, /top: -1px; bottom: -6px; right: auto; width: 2px/);
+assert.ok(!/\.tab[^{}]*\{[^}]*border[^;]*var\(--[dg]*gc\)/.test(shellCSS + groupCSS), 'group colour belongs to the line');

@@ -1,28 +1,42 @@
-/* Calm tabs, straight separators and a compact group pill (§84). */
+/* Calm tabs, straight separators and joined group labels (§105). */
 :root:not(.rail) #tabs { flex: 0 1 auto; width: max-content; }
 :root:not(.rail) .row1 > .grow { flex: 1 0 12px; }
 :root:not(.rail) #tabSearchBtn { margin-left: auto; }
-.tab, .tab:is([data-group], .drag-in), .tab.gend { border-color: transparent; border-radius: 8px 8px 0 0; }
-.tab[aria-selected="true"] { border-color: transparent; background: color-mix(in srgb, var(--fg) 5.5%, var(--bg)); }
-.tab::before, .tab:is([data-group], .drag-in)::before { content: none; }
+.tab::before { content: none; }
 :root:not(.rail) .tab.separator::before { content: ''; position: absolute; inset: auto 0 auto auto; width: 1px; height: 16px;
   background: var(--line); z-index: auto; pointer-events: none; border-radius: 0; }
 :root:not(.rail) .tab.separator:hover::before, :root:not(.rail) .tab.separator:has(+ .tab:hover)::before { opacity: 0; }
-.glabel, .glabel:not(.collapsed), :root.rail .glabel, :root.rail .glabel:not(.collapsed) {
-  --gtext: color-mix(in srgb, var(--gc) 55%, var(--fg));
-  flex: 0 1 auto; width: max-content; min-width: 0; max-width: min(170px,100%); height: 26px; padding: 0 9px;
-  border-radius: 13px; border: 1px solid color-mix(in srgb, var(--gc) 35%, transparent);
-  color: var(--gtext); background: color-mix(in srgb, var(--gc) 16%, transparent);
+.glabel {
+  --gtext: color-mix(in srgb, var(--gc) 40%, var(--fg));
+  position: relative; display: inline-flex; align-items: center; align-self: center; gap: 6px;
+  flex: 0 1 auto; width: max-content; min-width: 0; max-width: min(170px,100%); height: 32px; padding: 0 12px;
+  border: 1px solid transparent; border-radius: 8px 8px 0 0;
+  color: var(--gtext); background: transparent; font: 500 13px var(--sans); white-space: nowrap; cursor: default;
 }
 .glabel.grey { --gtext: color-mix(in srgb, var(--gc) 25%, var(--fg)); }
-.glabel:is(:hover,:active,.dragging) { background: color-mix(in srgb, var(--gc) 23%, transparent); }
-.glabel .gdot { background: var(--gc); opacity: 1; }
+.glabel:is(:hover,:active,.dragging) { background: color-mix(in srgb, var(--gc) 12%, transparent); }
+.glabel.collapsed { height: 26px; padding: 0 9px; border-radius: 13px; font-size: 12px;
+  border-color: color-mix(in srgb, var(--gc) 35%, transparent); background: color-mix(in srgb, var(--gc) 16%, transparent); }
+.glabel.collapsed:is(:hover,:active,.dragging) { background: color-mix(in srgb, var(--gc) 23%, transparent); }
+.glabel .gdot { flex: none; width: 5px; height: 5px; border-radius: 50%; background: color-mix(in srgb, var(--gc) 40%, var(--fg)); }
+.glabel .gn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.glabel :is(.gn, .gc):empty { display: none; }
+.glabel .gc { flex: none; color: inherit; font: 11px var(--mono); }
 .glabel .gc:not(:empty)::before { content: '· '; }
-.glabel:not(.collapsed)::after, .tab:is([data-group], .drag-in)::after { height: 2px; border-radius: 1px; }
-.glabel:not(.collapsed)::after { left: -1px; right: -1px; bottom: -4px; }
-.tab:is([data-group], .drag-in)::after { left: -1px; right: -1px; bottom: -1px; }
+.glabel input { width: 14ch; min-width: 0; height: 18px; padding: 0 4px; border: 1px solid currentColor; border-radius: 4px;
+  background: var(--bg); color: var(--fg); font: 12px var(--sans); caret-color: var(--accent); user-select: text; }
+/* Each segment owns its outer edge; only the rail extends through its 5 px row gap. */
+.glabel:not(.collapsed)::after, .tab:is([data-group], .drag-in)::after {
+  content: ''; position: absolute; left: -1px; right: -1px; bottom: -1px; height: 2px; background: color-mix(in srgb, var(--gc) 40%, var(--fg)); pointer-events: none;
+}
+.glabel:not(.collapsed)::after { border-radius: 1px 0 0 1px; }
 .tab.gend::after { border-radius: 0 1px 1px 0; }
-:root.rail .tab, :root.rail .tab.gend { border-radius: 6px; }
-:root.rail .glabel:not(.collapsed)::after { left: -1px; top: 0; bottom: -8px; width: 2px; height: auto; }
-:root.rail .tab:is([data-group], .drag-in)::after { width: 2px; height: auto; border-radius: 1px; }
-:root.rail .tab.gend::after { border-radius: 0 0 1px 1px; }
+.tab.drag-in::after { background: color-mix(in srgb, var(--dgc) 40%, var(--fg)); }
+.tab.dragging:not(.drag-in)::after { display: none; }
+:root.rail .tab { border-radius: 6px; }
+:root.rail .glabel:not(.collapsed) { width: 100%; max-width: none; height: 34px; border-radius: 6px; }
+:root.rail .glabel:not(.collapsed)::after, :root.rail .tab:is([data-group], .drag-in)::after {
+  top: -1px; bottom: -6px; right: auto; width: 2px; height: auto; border-radius: 0;
+}
+:root.rail .glabel:not(.collapsed)::after { border-radius: 1px 1px 0 0; }
+:root.rail .tab.gend::after { bottom: -1px; border-radius: 0 0 1px 1px; }

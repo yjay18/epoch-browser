@@ -1,4 +1,4 @@
-:root { --bg:#09090a; --fg:#ecebe6; --muted:#8b8982; --line:rgba(255,255,255,.08); --line-strong:rgba(255,255,255,.14); --hover:rgba(255,255,255,.06); --accent:#ff6a2b; --sans:Geist,system-ui,sans-serif; --mono:"Geist Mono",monospace; color-scheme:dark; }
+:root { --bg:#09090a; --fg:#ecebe6; --muted:#8b8982; --line:rgba(255,255,255,.08); --line-strong:rgba(255,255,255,.14); --hover:rgba(255,255,255,.06); --accent:#ff6a2b; --sans:Geist,system-ui,sans-serif; --mono:"Geist Mono",monospace; --display: Doto, var(--sans); color-scheme:dark; }
 :root[data-dot-theme="dot-light"] { color-scheme:light; }
 * { box-sizing:border-box; }
 body { margin:0; background:var(--bg); color:var(--fg); font:13px/1.5 var(--sans); }
