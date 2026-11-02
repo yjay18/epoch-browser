@@ -156,7 +156,8 @@ if (page) {
     },
     import: { open: () => call('import:open', {}) },
     // The page asks "are you sure?" first and only then passes confirmed: true.
-    privacy: { clear: opts => call('privacy:clear', plain(opts)) }
+    privacy: { clear: opts => call('privacy:clear', plain(opts)) },
+    labWorkspaces: { list: () => call('lab-workspaces:list', {}), remove: name => call('lab-workspaces:delete', { name, confirmed: true }) }
   };
   const EVENTS = page === 'import' ? ['import:update', 'profiles:update']
     : ['looks:update', 'settings:section', 'routines:update', 'settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'keys:update', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'dashboards:update', 'extensions:update', 'accounts:update'];

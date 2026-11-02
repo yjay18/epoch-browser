@@ -44,4 +44,4 @@ function create(c){const file=path.join(c.userData,'widget-types.json'),raw=c.pr
 }
 const of=profiles.scoped(create);
 function register(c){c.handle('widget-types:list',(_,{profile})=>({ok:true,types:of(profile).list()}),['settings','dashboard']);c.handle('widget-types:add',({type},{profile})=>of(profile).add(type),['settings']);c.handle('widget-types:delete',({id},{profile})=>of(profile).remove(id),['settings']);}
-module.exports={definition,inputs,of,create,register};
+module.exports={definition,inputs,of,create,register,workspace};

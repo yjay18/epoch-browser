@@ -46,6 +46,7 @@ function recover(parent, n) {
   fs.unlinkSync(journal);
 }
 function folder(P, n = 'main') {
+  if (P?.incognito) bad('workspaces are unavailable in incognito');
   if (!P?.dir || !path.isAbsolute(P.dir)) bad('profile workspace is unavailable');
   const root = fs.realpathSync(P.dir);
   let dir = root;
@@ -126,6 +127,7 @@ function write(root, n, bytes) {
   } finally {
     fs.closeSync(fd);
   }
+  require('./lab-cleanup').wrote(root);
 }
 function list(root, { strict = false } = {}) {
   const out = [];

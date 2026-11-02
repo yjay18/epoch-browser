@@ -1,0 +1,12 @@
+.lab-workspace { display:flex; align-items:start; justify-content:space-between; gap:20px; padding:16px 0; border-bottom:1px solid var(--line); }
+.lab-workspace-values { min-width:0; overflow-wrap:anywhere; }
+.lab-workspace-values dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:6px 20px; margin:12px 0 0; }
+.lab-workspace-values dt { color:var(--muted); }
+.lab-workspace-values dd { margin:0; }
+.lab-workspace-actions { flex-shrink:0; }
+.lab-workspace .confirm { margin:0; display:flex; gap:8px; transform-origin:top right; transition:opacity var(--t-base) var(--ease-out), scale var(--t-base) var(--ease-out), display var(--t-quick) allow-discrete; }
+.lab-workspace .confirm[hidden] { display:none; opacity:0; scale:.98; }
+@starting-style { .lab-workspace .confirm:not([hidden]) { opacity:0; scale:.98; } }
+#s-lab[data-unavailable="true"] { display:none; }
+@media (prefers-reduced-motion:reduce) { .lab-workspace .confirm, .lab-workspace .confirm:not([hidden]), .lab-workspace .confirm[hidden] { transform:none; scale:1; } }
+@media (max-width:760px) { .lab-workspace { flex-wrap:wrap; } }
