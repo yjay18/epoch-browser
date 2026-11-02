@@ -1240,9 +1240,9 @@ function wireSections() {
 }
 
 // ---------- 15. clear browsing data ----------
-const CLEAR_WORDS = [['cHistory', 'history'], ['cCookies', 'cookies and site data'], ['cCache', 'cached files']];
+const CLEAR_WORDS = [['cHistory', 'history'], ['cCookies', 'cookies and site data'], ['cCache', 'cached files'], ['cDownloads', 'download list']];
 function clearChoice() {
-  return { history: $('cHistory').checked, cookies: $('cCookies').checked, cache: $('cCache').checked,
+  return { history: $('cHistory').checked, cookies: $('cCookies').checked, cache: $('cCache').checked, downloads: $('cDownloads').checked,
     spaces: 'all', words: CLEAR_WORDS.filter(([id]) => $(id).checked).map(([, w]) => w), where: 'this profile' };
 }
 function closeClear(focus) { $('clearConfirm').hidden = true; if (focus) $('clearAsk').focus(); }
@@ -1256,12 +1256,12 @@ function wireClear() {
     $('clearNo').focus(); // the safe choice has focus
   });
   // what the card asked about is what gets cleared: any change closes it
-  for (const id of ['cHistory', 'cCookies', 'cCache', 'cSpace']) $(id).addEventListener('change', () => closeClear(false));
+  for (const id of ['cHistory', 'cCookies', 'cCache', 'cDownloads', 'cSpace']) $(id).addEventListener('change', () => closeClear(false));
   $('clearNo').addEventListener('click', () => closeClear(true));
   $('clearYes').addEventListener('click', async () => {
     const c = clearChoice();
     closeClear(true);
-    const r = await call(api.privacy.clear({ history: c.history, cookies: c.cookies, cache: c.cache, spaces: c.spaces, confirmed: true }));
+    const r = await call(api.privacy.clear({ history: c.history, cookies: c.cookies, cache: c.cache, downloads: c.downloads, spaces: c.spaces, confirmed: true }));
     r.ok ? say('clear', `✓ cleared ${c.words.join(', ')} · ${c.where}`) : fail('clear', r);
   });
   document.addEventListener('keydown', e => {

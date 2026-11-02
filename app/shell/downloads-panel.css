@@ -1,0 +1,24 @@
+@import url('../pages/downloads-rows.css');
+.downloads-button { position:relative; flex:none; }
+.downloads-glyph { display:flex; width:18px; height:18px; }
+.downloads-glyph svg { width:100%; height:100%; }
+.downloads-ring { position:absolute; inset:0; border-radius:50%; background:conic-gradient(var(--accent) var(--download-progress),var(--line) 0); mask:radial-gradient(transparent 60%,#000 64%); pointer-events:none; }
+.downloads-count { position:absolute; right:-4px; top:-4px; min-width:13px; font:9px var(--mono); background:var(--accent); color:var(--bg); border-radius:8px; text-align:center; }
+.downloads-panel { position:fixed; z-index:35; width:min(380px,calc(100vw - 16px)); max-height:calc(100vh - 130px); overflow:auto; padding:14px; box-sizing:border-box; background:var(--panel,var(--bg)); color:var(--fg); border:1px solid var(--line); border-radius:14px; box-shadow:0 16px 60px #0005; opacity:1; transform:translateY(0) scale(1); transition:opacity var(--t-quick) var(--ease-out),transform var(--t-base) var(--ease-out),display var(--t-quick) allow-discrete; }
+.downloads-panel[hidden] { display:none; opacity:0; transform:translateY(-4px) scale(.98); }
+@starting-style { .downloads-panel:not([hidden]) { opacity:0; transform:translateY(-4px) scale(.98); } }
+.downloads-panel header { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
+.downloads-panel footer { display:flex; flex-wrap:wrap; justify-content:space-between; border-top:1px solid var(--line); padding-top:10px; gap:6px; }
+.downloads-panel footer button { background:none; border:0; color:var(--soft); padding:6px 2px; font:10px var(--mono); cursor:pointer; }
+.download-empty { color:var(--muted); font:12px var(--mono); padding:24px 0; }
+.download-message:empty { display:none; }
+.download-message { font:11px var(--mono); color:var(--accent); }
+.download-finished .downloads-glyph { animation:download-drop var(--t-slow) var(--ease-out); }
+@keyframes download-drop { 0% { transform:translateY(-5px); opacity:.3; } 70% { transform:translateY(2px); } 100% { transform:none; opacity:1; } }
+@media(prefers-reduced-motion:reduce) { .download-finished .downloads-glyph { animation:none; } .downloads-panel { transform:none!important; } }
+:root.still .download-finished .downloads-glyph { animation:none; }
+
+.download-enter { animation:download-enter var(--t-base) var(--ease-out) both; animation-delay:calc(var(--download-delay) * var(--t-base) * .106); }
+@keyframes download-enter { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
+:root.still .download-enter { animation:none; }
+@media(prefers-reduced-motion:reduce) { .download-enter { animation:none; } }

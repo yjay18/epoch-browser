@@ -1,0 +1,9 @@
+// dot://downloads alone gets this id-only bridge. Main verifies the owning main frame again.
+const { contextBridge, ipcRenderer } = require('electron');
+if (location.protocol === 'file:' && location.pathname.endsWith('/pages/downloads.html')) {
+  const call = (name, p = {}) => ipcRenderer.invoke('downloads:' + name, p);
+  const api = { list: () => call('list'), clear: () => call('clear'), folder: () => call('folder'), showAll: () => call('show-all'),
+    onChanged: fn => { const cb = () => fn(); ipcRenderer.on('downloads:changed', cb); return () => ipcRenderer.removeListener('downloads:changed', cb); } };
+  for (const name of ['cancel', 'open', 'reveal', 'pause', 'resume', 'retry', 'remove', 'drag']) api[name] = id => call(name, { id });
+  contextBridge.exposeInMainWorld('dotDownloads', api);
+}

@@ -20,7 +20,7 @@ const panel = $('#agent'), agentQ = $('#agentQ'), agentLog = $('#agentLog'), age
 const spaceBtn = $('#space'), blockedBtn = $('#blocked'), zoomBtn = $('#zoom'), suggest = $('#suggest');
 const findEl = $('#find'), findTools = $('#findTools'), findCount = $('#findCount');
 const promptEl = $('#prompt'), promptText = $('#promptText'), promptChoices = $('#promptChoices'), promptMore = $('#promptMore');
-const dlChip = $('#dl'), list = $('#list'), listTitle = $('#listTitle'), listItems = $('#listItems'), listFoot = $('#listFoot');
+const list = $('#list'), listTitle = $('#listTitle'), listItems = $('#listItems'), listFoot = $('#listFoot');
 const chatBtn = $('#chat'), ghostsBtn = $('#ghosts'), modeTag = $('#mode'), spendBtn = $('#spend'), bmEl = $('#bookmarks');
 const profileBtn = $('#profile'), profileMenu = $('#profileMenu'), startPanel = $('#startPanel'), startBody = $('#startBody');
 const pauseBtn = $('#pause'), seeBtn = $('#see'), agentPauseBtn = $('#agentPause'), tkText = $('#takeoverText'), handNote = $('#handNote');
@@ -137,7 +137,7 @@ function motionDuration(token) {
 }
 function syncOverlay() {
   const blocking = window.dotConsent?.open() || window.dotVoicePill?.open() || window.dotWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
-    || $('#imagePopover')?.hidden === false || $('#phonePopover')?.hidden === false || $('#aiPopover')?.hidden === false || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay;
+    || $('#imagePopover')?.hidden === false || $('#phonePopover')?.hidden === false || $('#aiPopover')?.hidden === false || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay || $('#downloadsPanel')?.hidden === false;
   const pageOpen = !!window.dotWave2?.pageOpen() || !!window.dotWave3Import?.pageOpen();
   const pageOnly = !blocking && pageOpen, want = !!blocking || pageOpen;
   document.body.classList.toggle('overlay', want);
@@ -1490,45 +1490,9 @@ addEventListener('drop', async e => {
 });
 
 // ---------- downloads ----------
-const dls = new Map();   // id -> DownloadState, this run only (main keeps the last 100 too)
-const running = d => d.state === 'progressing' || d.state === 'paused';
-function size(n) {
-  n = Number(n) || 0;
-  return n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n >= 1e3 ? Math.round(n / 1e3) + ' KB' : n + ' B';
-}
-const pct = d => (d.total > 0 ? Math.min(100, Math.floor(d.received / d.total * 100)) + '%' : size(d.received));
-function keepDownload(d) {
-  if (!d || !Number.isInteger(d.id) || d.id < 1 || typeof d.state !== 'string') return null;
-  const prev = dls.get(d.id);
-  dls.set(d.id, { ...d, filename: String(d.filename || 'download'), host: String(d.host || '') });
-  if (dls.size > 100) dls.delete(Math.min(...dls.keys()));
-  return prev || {};
-}
-function dlRows() {
-  return [...dls.values()].sort((a, b) => b.id - a.id).map(d => {
-    const state = d.state === 'progressing' ? pct(d) + (d.total > 0 ? ' of ' + size(d.total) : '')
-      : d.state === 'completed' ? 'saved' : d.state === 'interrupted' ? 'failed' + (d.error ? ' · ' + d.error : '') : d.state;
-    const act = (a, ok) => ({ act: a, label: a, fn: async () => { const r = await call(dot.downloads[a](d.id)); if (!r.ok) echo(errText(r)); else ok?.(r); } });
-    const actions = running(d) ? [act('cancel')] : d.state === 'completed'
-      ? [act('open', r => r.revealed && echo('Shown in Finder · this kind of file does not open from here', 4000)), act('reveal')] : [];
-    return { key: String(d.id), title: d.filename, sub: [d.host, state].filter(Boolean).join(' · '), actions };
-  });
-}
-function renderDl() {
-  const live = [...dls.values()].filter(running);
-  dlChip.hidden = !live.length;
-  if (live.length) dlChip.textContent = '↓ ' + (live.length > 1 ? live.length : pct(live[0]));
-  if (listKind === 'downloads') renderList(dlRows(), 'No downloads yet');
-}
-async function showDownloads() {
-  const r = await call(dot.downloads.list());
-  if (r.ok && Array.isArray(r.items)) for (const d of r.items) keepDownload(d);
-  openList('downloads', 'Downloads', dlRows(), 'No downloads yet', 'Every download asks first · the folder is in /settings');
-  renderDl();
-}
-dlChip.onclick = () => (listKind === 'downloads' ? closeList() : showDownloads());
+async function showDownloads() { await window.dotDownloadsPanel?.show(); }
 
-// ---------- list panel: downloads, history, /model, spaces ----------
+// ---------- list panel: history, /model, spaces ----------
 // row = { key, title, sub?, meta?, current?, open?(), actions?: [{act, label, aria?, fn}] }
 let listKind = '', listRows = [], listEmpty = '';
 function renderList(rows, empty = listEmpty) {
@@ -2165,13 +2129,7 @@ dot.on('agent:confirm', req => {
   // main counts no answer within 60 s as no; drop the card at the same time
   pendingTimer = setTimeout(() => { if (pending === req) { clearConfirm(); note('info', 'No answer in 60 s'); } }, 60000);
 });
-dot.on('downloads:update', d => {
-  const prev = keepDownload(d);
-  if (!prev) return;
-  if (prev.state !== d.state && d.state === 'completed') echo('✓ saved “' + String(d.filename || 'download') + '”', 3200);
-  if (prev.state !== d.state && d.state === 'interrupted') echo('Download failed · ' + String(d.error || 'interrupted'), 4000);
-  renderDl();
-});
+
 
 // ---------- global keys and clicks ----------
 // Esc, anywhere in the shell; the first match wins (contract 13.2, 14.10, 17.13). Leaving /key mode comes first.
@@ -2477,3 +2435,6 @@ document.addEventListener('pointerdown', () => dot.navigation.hideHover());
 // Image lane keeps its surface and motion rules outside the shared shell implementation.
 { const style = document.createElement('link'); style.rel = 'stylesheet'; style.href = 'wave5-image.css'; document.head.append(style);
   const script = document.createElement('script'); script.src = 'wave5-image.js'; document.body.append(script); }
+
+// Downloads owns its bar button and popover outside the shared shell.
+{ const script = document.createElement('script'); script.src = 'downloads-panel.js'; document.body.append(script); }

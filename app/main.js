@@ -110,6 +110,8 @@ const FS_EXIT = 'document.fullscreenElement && void document.exitFullscreen().ca
 
 // Test modes never touch the real session, keys or cookies: a throwaway profile, set before the app is ready.
 if (SMOKE || SHOT) {
+  const external = require('electron').shell;
+  external.openExternal = async () => {}; external.showItemInFolder = () => {}; external.openPath = async () => '';
   const given = process.env.DOT_TEST_USER_DATA; // e2e's relaunch check reuses its own throwaway folder; the caller removes it
   const tmp = given || fs.mkdtempSync(path.join(os.tmpdir(), 'dot-test-'));
   app.setPath('userData', tmp);
@@ -1084,7 +1086,8 @@ function buildMenu(target = focusedW()) {
         { label: 'Live captions', ...binding('/captions'), click: on(W => { require('./captions').begin(W, 'captions').then(r => { if (!r.ok) send(W, 'listen:error', r); }); }) },
         { label: 'Take meeting notes', ...binding('/meeting notes'), click: on(W => { require('./captions').begin(W, 'sheet').then(r => { if (!r.ok) send(W, 'listen:error', r); }); }) },
         { label: 'Talk to Dot', id: 'shortcut:/talk', click: on(W => send(W, 'voice:push', { toggle: true })) },
-        { label: 'Read aloud', ...binding('/read aloud'), click: on(W => require('./read-aloud').start(W).catch(() => {})) }
+        { label: 'Read aloud', ...binding('/read aloud'), click: on(W => require('./read-aloud').start(W).catch(() => {})) },
+        { label: 'Downloads', ...binding('/downloads'), click: on(W => focusShell(W, 'downloads')) }
       ]
     }
   ]));

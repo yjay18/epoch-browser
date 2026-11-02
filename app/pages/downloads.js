@@ -1,0 +1,28 @@
+'use strict';
+(() => {
+  const api = window.dotDownloads, groups = document.getElementById('downloadGroups'), query = document.getElementById('downloadSearch'), status = document.getElementById('downloadsStatus');
+  let items = [], generation = 0;
+  const report = text => { status.textContent = text; };
+  const lists = new Map();
+  for (const name of ['Today', 'Yesterday', 'Earlier']) {
+    const section = document.createElement('section'); section.className = 'download-group';
+    const title = document.createElement('h2'); title.textContent = name;
+    const list = document.createElement('ol'); list.className = 'downloads-rows'; list.setAttribute('aria-label', name);
+    section.append(title, list); groups.append(section); lists.set(name, list);
+  }
+  DotDownloadsRows.keys(groups);
+  function paint() {
+    const text = query.value.trim().toLowerCase(), found = items.filter(d => (d.filename + ' ' + d.host).toLowerCase().includes(text));
+    for (const [name, list] of lists) { const rows = found.filter(d => DotDownloadsFormat.group(d.at) === name); list.parentElement.hidden = !rows.length; DotDownloadsRows.render(list, rows, api, report); if (rows.length) window.DotPageMotion?.rows(list); }
+    document.getElementById('downloadsEmpty').hidden = !!found.length;
+    document.getElementById('downloadsEmpty').textContent = text ? 'No matching downloads' : 'No downloads yet';
+  }
+  async function refresh() {
+    const turn = ++generation, r = await api.list(); if (turn !== generation || !r.ok) return;
+    dotPanelPresets.addMasks(r.symbols); document.getElementById('downloadsGlyph').innerHTML = dotPanelPresets.symbol('downloads'); items = r.items; paint();
+  }
+  query.oninput = paint; query.onkeydown = e => { if (e.key === 'Escape') { query.value = ''; paint(); query.blur(); } if (e.key === 'ArrowDown') { e.preventDefault(); groups.querySelector('.download-group:not([hidden]) .download-row')?.focus(); } };
+  for (const [id, action] of [['downloadsFolder', 'folder'], ['downloadsClear', 'clear']]) document.getElementById(id).onclick = async () => { const r = await api[action](); if (!r.ok) report(r.message || 'Action unavailable'); };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); query.focus(); } });
+  api.onChanged(refresh); window.addEventListener('focus', refresh); refresh();
+})();
