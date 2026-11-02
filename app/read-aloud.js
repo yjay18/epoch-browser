@@ -40,6 +40,7 @@
   async function start(W, tabId) {
     const m = W.tabs, id = tabId ?? m.activeId(), t = m.list().tabs.find(t => t.id === id), wc = m.wcOf(id);
     if (!ctx || !wc || !t || t.internal || t.isHome || !/^https?:/.test(t.url)) return bad('Choose a web page');
+    const documents = require('./page-document'), document = documents.snapshot(wc);
     stop(W); const request = requests.get(W);
     let token;
     if (W.profile.incognito) {
@@ -47,22 +48,22 @@
       if (!await require('./page-selection').confirmPrivate(ctx, W, { origin: 'Read aloud', text: 'Read this private page aloud for this use?', label: 'Allow once' })) return bad('Cancelled');
       token = true;
     }
-    if (requests.get(W) !== request || !m.has(id) || wc.isDestroyed() || wc.getURL() !== t.url) return bad('The page changed');
+    if (requests.get(W) !== request || !m.has(id) || !documents.current(wc, document)) return bad('The page changed');
     const extracted = await exec(wc, 'extract');
     if (requests.get(W) !== request) return bad('Stopped');
-    if (!extracted?.text?.trim() || wc.isDestroyed() || wc.getURL() !== t.url || !m.has(id)) { if (!wc.isDestroyed()) exec(wc, 'stop').catch(() => {}); return bad('No readable text here'); }
+    if (!extracted?.text?.trim() || !documents.current(wc, document) || !m.has(id)) { if (!wc.isDestroyed()) exec(wc, 'stop').catch(() => {}); return bad('No readable text here'); }
     const { WebContentsView } = require('electron'), path = require('node:path');
     const view = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'shell/preload-read-player.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, ...(W.profile.incognito ? { session: require('./incognito').uiSession(W.profile) } : {}), ...(ctx.isTest ? { offscreen: true } : {}) } });
     W.readAloudView = view;
     require('./profiles').tag(view.webContents, W.profile); require('./looks').attach(view.webContents, W.profile, 'shell');
     view.setBackgroundColor('#00000000');
     view.webContents.on('will-navigate', e => e.preventDefault()); view.webContents.on('will-redirect', e => e.preventDefault()); view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    const s = { wc, id, url: t.url, ...extracted, ...safeReading(extracted.text), title: require('./media-text').redact(extracted.title), view, privateConfirmed: token };
+    const s = { wc, id, document, url: wc.getURL(), ...extracted, ...safeReading(extracted.text), title: require('./media-text').redact(extracted.title), view, privateConfirmed: token };
     s.start = s.fromPage(s.start || 0);
     W.readAloudLayout = () => layout(W);
     sessions.set(W, s); W.win.contentView.addChildView(view);
     s.timer = setInterval(async () => {
-      if (wc.isDestroyed() || wc.getURL() !== s.url || !m.has(id)) return stop(W);
+      if (!documents.current(wc, s.document) || !m.has(id)) return stop(W);
       try { const offset = await exec(wc, 'poll'); if (Number.isInteger(offset) && offset >= 0 && sessions.get(W) === s) view.webContents.send('read-aloud:jump', { offset: s.fromPage(offset) }); } catch { stop(W); }
     }, 250); s.timer.unref?.();
     await view.webContents.loadFile(path.join(__dirname, 'shell/read-player.html'));
@@ -89,8 +90,8 @@
   }
   function menuItems(id, params, P) {
     if (!params.selectionText?.trim() || params.isEditable || params.frame && params.frame !== require('./tabs').of(P)?.wcOf(id)?.mainFrame) return [];
-    const W = ctx?.windows().find(W => W.profile === P && W.tabs.has(id)), url = W?.tabs.wcOf(id)?.getURL();
-    return W ? [{ label: 'Read aloud', click: () => { if (W.tabs.wcOf(id)?.getURL() === url) start(W, id).catch(() => {}); } }] : [];
+    const W = ctx?.windows().find(W => W.profile === P && W.tabs.has(id)), wc = W?.tabs.wcOf(id), document = wc && require('./page-document').snapshot(wc);
+    return W ? [{ label: 'Read aloud', click: () => { if (require('./page-document').current(W.tabs.wcOf(id), document)) start(W, id).catch(() => {}); } }] : [];
   }
   function register(c) {
     ctx = c;
@@ -98,7 +99,7 @@
     c.handle('read-aloud:data', (_p, { W }) => { const s = sessions.get(W); return s ? { ok: true, text: s.text, start: s.start, title: s.title, privateConfirmed: !!s.privateConfirmed, settings: require('./settings-store').of(W.profile).get('media'), ...require('./media-ai').capabilities(W.profile), isTest: !!ctx.isTest, prices: require('./media-ai').PRICES, symbols: require('./data/voice-symbols.json') } : bad('Stopped'); }, 'read-player');
     c.handle('read-aloud:highlight', async (p, { W }) => {
       const s = sessions.get(W);
-      if (!s || Object.keys(p).some(k => !['start', 'end'].includes(k)) || !Number.isInteger(p.start) || !Number.isInteger(p.end) || p.start < 0 || p.end <= p.start || p.end > s.text.length || s.wc.getURL() !== s.url) return bad('The page changed');
+      if (!s || Object.keys(p).some(k => !['start', 'end'].includes(k)) || !Number.isInteger(p.start) || !Number.isInteger(p.end) || p.start < 0 || p.end <= p.start || p.end > s.text.length || !require('./page-document').current(s.wc, s.document)) return bad('The page changed');
       return { ok: !!await exec(s.wc, 'highlight', { start: s.toPage(p.start), end: s.toPage(p.end) }) };
     }, 'read-player');
     c.handle('read-aloud:stop', (_p, { W }) => { stop(W); return { ok: true }; }, ['shell', 'read-player']);

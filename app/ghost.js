@@ -267,6 +267,7 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
 }
 
 function wire(g) {
+  require('./page-document').track(g.wc);
   const wc = g.wc, on = (ev, fn) => { wc.on(ev, fn); g.listeners.push([ev, fn]); };
   on('did-navigate', (_e, url) => { g.url = url; emitSoon(); });
   on('did-navigate-in-page', (_e, url, main) => { if (main) { g.url = url; emitSoon(); } });
@@ -274,17 +275,18 @@ function wire(g) {
   // web pages only; while a caller holds a gate (agent.run), it decides every main-frame navigation and redirect
   const guard = (e, url) => {
     const u = e.url || url;
-    if (!/^https?:/i.test(u)) { e.preventDefault(); return; }
+    if (!/^https?:/i.test(u)) { if (require('./external-apps').classify(u)) g.externalRefusal = require('./external-apps').OWNER; e.preventDefault(); return; }
     if (g.gate && e.isMainFrame !== false) { if (!g.gate(u)) e.preventDefault(); return; }
     try { require('./agent').assertAgentSite(u, g.profile); } catch { e.preventDefault(); }
   };
   on('will-navigate', guard);
   on('will-redirect', guard);
+  on('will-frame-navigate', guard);
   on('will-prevent-unload', e => e.preventDefault()); // nobody is there to answer "leave this page?"
   on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'Escape' && peeking && peeking.id === g.id) { e.preventDefault(); if (peeking.window?.ghostsOpen) ctx.toggleGhosts(peeking.window); else unpeek(); } });
   on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') { g.step = 'this page stopped working'; emitSoon(); } });
   on('destroyed', () => end(g, 'gone'));
-  wc.setWindowOpenHandler(() => ({ action: 'deny' })); // pop-ups: the AI navigates the ghost itself
+  wc.setWindowOpenHandler(({ url } = {}) => { if (require('./external-apps').classify(url)) g.externalRefusal = require('./external-apps').OWNER; return { action: 'deny' }; }); // pop-ups: the AI navigates the ghost itself
   wc.setAudioMuted(true);
 }
 
@@ -296,12 +298,15 @@ function handleOf(g) {
     return Promise.race([p, g.closed, new Promise((_, rej) => { timer = setTimeout(rej, WAIT_MS, codeErr('timeout', 'page did not respond')); })])
       .finally(() => clearTimeout(timer));
   };
-  const exec = async code => { alive(); require('./agent').assertAgentSite(wc.getURL(), g.profile); require('./safe-browsing').assertPage(wc); await require('./safe-browsing').agentCheck(wc.getURL(), g.profile, wc); return bounded(wc.executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true)); };
+  const exec = async code => { alive(); require('./agent').assertAgentSite(wc.getURL(), g.profile); require('./safe-browsing').assertPage(wc); await require('./safe-browsing').agentCheck(wc.getURL(), g.profile, wc); const result = await bounded(wc.executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true)); if (g.externalRefusal) { const message = g.externalRefusal; g.externalRefusal = ''; throw Error(message); } return result; };
   return {
     id: g.id, owner: g.owner, ownerKind: g.ownerKind, isGhost: true,
     isHome: false,
     /** set once the owner kept it as a normal tab at hand back: the visible tab it is (takeover brings that forward) */
     get tabId() { return g.kept ? g.shownAs : undefined; },
+    document: () => require('./page-document').track(wc).token,
+    loading: () => wc.isLoading(),
+    settle: () => require('./page-document').settle(wc),
     url: () => (wc.isDestroyed() ? '' : wc.getURL()),
     title: () => (wc.isDestroyed() ? '' : wc.getTitle()),
     exec,
@@ -312,11 +317,12 @@ function handleOf(g) {
     setGate(fn, expected) {
       if (expected && g.gate !== expected) return false;
       require('./safe-browsing').markAgent(wc, !!fn);
-      g.gate = typeof fn === 'function' ? fn : null;
+      g.gate = typeof fn === 'function' ? fn : null; if (!g.gate) g.externalRefusal = '';
       if (g.shownAs != null) { const pg = T(g.profile).pageFor(g.shownAs); if (pg) pg.setGate(g.gate); }
     },
     async navigate(input) {
       alive();
+      if (require('./external-apps').classify(input)) return { ok: false, error: 'owner', message: require('./external-apps').OWNER };
       const n = require('./tabs').normalizeInput(String(input));
       if (!n.ok) return n;
       if (!/^https?:/i.test(n.url)) return { ok: false, error: 'blocked-url' }; // never home, an internal page or a local file
@@ -666,6 +672,13 @@ if (require.main === module) {
   host(wa, true); assert.equal(wa.ghostView, firstView); assert.equal(hosted.length, 2);
   assert.equal(host(wi, true), false); assert.equal(hosted.length, 2); pi.ai = true; host(wi, true);
   assert.equal(wi.ghostView.options.webPreferences.session, pi.session); pi.ai = false; host(wi, true); assert.equal(wi.ghostsOpen, false);
+  const appWC = new EventEmitter(); appWC.setWindowOpenHandler = fn => { appWC.open = fn; }; appWC.setAudioMuted = () => {};
+  const appGhost = { wc: appWC, listeners: [] }; wire(appGhost);
+  let externalPrevented = false;
+  appWC.emit('will-frame-navigate', { url: 'slack://x', isMainFrame: false, preventDefault() { externalPrevented = true; } });
+  assert.ok(externalPrevented && appGhost.externalRefusal === 'Opening other apps needs the owner');
+  appGhost.externalRefusal = ''; assert.equal(appWC.open({ url: 'magnet:?xt=test' }).action, 'deny');
+  assert.equal(appGhost.externalRefusal, 'Opening other apps needs the owner');
   // in-page refusals (the pure 'kind' op of the code that runs in the page)
   const kind = f => ghostTool('kind', { type: '', autocomplete: '', names: [], label: '', ...f });
   assert.ok(kind({ type: 'password' }).secret);

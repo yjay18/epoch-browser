@@ -118,7 +118,10 @@ function fixture() {
     const dispose = reading.watch({ id: 'test' }, 1, wc, () => {});
     url = 'https://example.test/login';
     await assert.rejects(reading.exec(wc, url, 'batch'), /unavailable/); assert.ok(worlds.every(w => w === reading.WORLD));
-    await assert.rejects(reading.exec(wc, 'https://example.test/old', 'batch'), /changed/);
+    await assert.rejects(reading.exec(wc, 'https://example.test/old', 'batch'), /unavailable/, 'the current login route is still refused after an in-page change');
+    url = 'https://example.test/article';
+    wc.executeJavaScriptInIsolatedWorld = async () => { wc.emit('did-navigate', {}, url); return {}; };
+    await assert.rejects(reading.exec(wc, url, 'probe', {}, false), /changed/, 'a same-address document commit invalidates extraction');
     dispose(); assert.equal(wc.listenerCount('did-finish-load'), 0);
     usage.init(path.join(dir, 'usage')); usage.record({ provider: 'fixture', model: 'm', feature: 'translate', usd: 0.1, transient: true });
     usage.record({ provider: 'fixture', model: 'm', feature: 'translate', usd: 0.2 }); usage.flush();

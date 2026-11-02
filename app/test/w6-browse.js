@@ -1,0 +1,76 @@
+// Plain Node only: synthetic contents, injectable protocol handlers and disposable profile folders.
+'use strict';
+const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm'), { EventEmitter } = require('node:events');
+const D = require('../page-document'), apps = require('../external-apps');
+function contents(url = 'https://store.test/mac') {
+  const wc = new EventEmitter(); wc.url = url; wc.loading = false; wc.dead = false;
+  Object.assign(wc, { getURL: () => wc.url, isDestroyed: () => wc.dead, isLoading: () => wc.loading,
+    commit(url = wc.url) { wc.url = url; wc.emit('did-navigate', {}, url); }, inPage(url) { wc.url = url; wc.emit('did-navigate-in-page', {}, url, true); } });
+  D.track(wc); return wc;
+}
+async function run() {
+  const wc = contents(), initial = D.snapshot(wc);
+  for (const url of ['https://store.test/mac?ref=one', 'https://store.test/shop/mac#trade-in']) { wc.inPage(url); assert(D.current(wc, initial)); }
+  assert.equal(D.track(wc).token.id, 0); wc.commit(); assert.equal(D.track(wc).token.id, 1); assert(!D.current(wc, initial), 'same URL reload is a new document');
+  assert(!D.same(D.snapshot(wc), { ...D.snapshot(wc), url: 'https://other.test/' }));
+  assert(!D.same({ document: { id: 1 }, url: wc.url }, D.snapshot(wc)), 'different contents cannot reuse an id');
+  const pg = { url: () => wc.url, document: () => D.track(wc).token }; let reads = 0;
+  assert.equal(await D.read(pg, async () => { if (++reads === 1) { wc.commit('https://store.test/second'); throw Error('context destroyed'); } return 'second page'; }), 'second page'); assert.equal(reads, 2);
+  let navigating = false, interrupted = 0;
+  const redirecting = { ...pg, loading: () => navigating, settle: async () => { if (navigating) { wc.commit('https://store.test/after-redirect'); navigating = false; } } };
+  assert.equal(await D.read(redirecting, async () => { if (++interrupted === 1) { navigating = true; throw Error('Execution context was destroyed'); } return wc.url; }), 'https://store.test/after-redirect'); assert.equal(interrupted, 2);
+  reads = 0; await assert.rejects(D.read(pg, async () => { reads++; wc.commit(); }), e => e.message === D.RELOADING); assert.equal(reads, 3);
+  wc.loading = true; const load = D.settle(wc); setTimeout(() => { wc.commit('https://store.test/final'); wc.loading = false; wc.emit('did-stop-loading'); }, 30); await load;
+  const { session, guardedRead, refusal } = require('../page-context');
+  let extracts = 0, marked;
+  wc.inPage('https://store.test/mac');
+  const page = { ...pg, title: () => 'Store', frameUrls: () => [], exec: async code => { extracts++; wc.inPage('https://store.test/shop/mac?tracking=2#details'); return vm.runInNewContext(code, { URL, location: { href: wc.url }, document: { title: 'Store', querySelectorAll: () => [] } }); } };
+  const tabs = { list: () => ({ activeId: 1, tabs: [{ id: 1, url: wc.url, title: 'Store' }] }), activeId: () => 1, pageFor: () => page };
+  const reader = () => session({ tabs, enabled: () => true, maxReads: 5, onRead: p => { marked = p; }, readSource: '({url:location.href,title:document.title,text:"Mac trade in"})' });
+  const stale = { activeId: 1, tabs: [D.stamp({ id: 1, url: wc.url, title: 'Store' }, wc)] }; wc.commit();
+  await assert.rejects(session({ tabs, state: stale, enabled: () => true, maxReads: 5, onRead() {}, readSource: '{}' }).call(), e => e.message === D.RELOADING);
+  assert(!JSON.stringify(stale).includes('document'), 'document tokens never serialize');
+  const result = await reader().call(); assert.equal(extracts, 1); assert.equal(result.page.url, 'https://store.test/shop/mac'); assert.equal(marked.url, wc.url);
+  const read = () => ({ text: 'private trap', url: wc.url });
+  wc.inPage('https://store.test/login');
+  const refused = vm.runInNewContext(`(${guardedRead})('https://store.test/mac',[],(${refusal}),false,read)`, { URL, location: { href: wc.url }, document: { title: 'Store' }, read }); assert(!refused.ok); assert.match(refused.message, /Sign-in/);
+  for (const url of ['slack://open?team=T1', 'magnet:?xt=urn:btih:123', 'zoommtg://zoom.us/join', 'mailto:owner@example.test', 'tel:+123', 'spotify:track:123', 'vscode://file/x', 'dot-test-app://x']) assert(apps.classify(url), url);
+  for (const url of ['javascript:alert(1)', 'vbscript:x', 'data:text/plain,x', 'blob:https://a.test/x', 'file:///tmp/x', 'about:blank', 'chrome://x', 'chrome-extension://x', 'devtools://x', 'view-source:https://x', 'filesystem:x', 'dot://settings', 'ws://x', 'wss://x', 'x-apple.systempreferences:x', 'http://x', 'https://x', 'slack://', 'slack://user:password@host', 'slack:%zz', 'slack:x\n', 'no scheme', 'slack:' + 'x'.repeat(2043)]) assert.equal(apps.classify(url), null, url.slice(0, 80));
+  const symbols = require('../pages/panel-presets'); symbols.addMasks(require('../data/external-app-symbols.json')); assert(symbols.symbol('external-app').includes('<circle'));
+  const base = { foreground: true, gestureAt: 1000, now: 1000 };
+  assert.equal(apps.decision(base), 'sheet'); assert.equal(apps.decision({ ...base, now: 6001 }), 'chip'); assert.equal(apps.decision({ ...base, gestureAt: 0 }), 'chip');
+  assert.equal(apps.decision({ ...base, remembered: true }), 'open'); assert.equal(apps.decision({ ...base, remembered: true, private: true }), 'sheet');
+  for (const flag of ['agent', 'internal']) assert.equal(apps.decision({ ...base, [flag]: true, remembered: true }), 'owner');
+  for (const flags of [{ foreground: false }, { launched: true }]) assert.equal(apps.decision({ ...base, ...flags }), 'ignore');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w6-')), handlers = {}, calls = [], P = { dir, incognito: false };
+  const t = { id: 1, view: { webContents: wc }, gestureAt: Date.now(), gate: null }; let active = 1;
+  const W = { profile: P, win: { isDestroyed: () => false, isFocused: () => false }, tabs: { activeId: () => active, wcOf: () => wc }, shellView: { webContents: { isDestroyed: () => false, send() {} } } };
+  const meta = { W, profile: P };
+  apps.register({ isTest: true, handle(ch, fn, from = 'shell') { handlers[ch] = { fn, from }; } });
+  apps._setDeps({ name: () => 'Test app', open: async (...args) => { calls.push(args); } });
+  const call = (ch, p = {}, m = meta) => handlers['external-apps:' + ch].fn(p, m);
+  const reply = (open, remember = false, token = apps.state(W).token) => call('reply', { token, open, remember });
+  try {
+    assert.equal(handlers['external-apps:list'].from, 'settings'); assert.equal(handlers['external-apps:reply'].from, 'shell');
+    wc.commit('https://store.test/mac'); assert.equal((await apps.request(W, t, 'dot-test-app://x')).mode, 'sheet'); assert.equal(calls.length, 0);
+    assert.equal((await call('reply', { token: apps.state(W).token, open: true, remember: false, url: 'slack://injected' })).error, 'bad-input');
+    await reply(true, true); assert.equal(calls.length, 1); assert.deepEqual(calls[0], ['dot-test-app://x', { activate: true }]);
+    assert.equal((await apps.request(W, t, 'dot-test-app://x')).error, 'already-offered');
+    assert.equal(call('list').items.length, 1); assert(fs.existsSync(path.join(dir, 'external-apps.json')));
+    apps._drop(P); assert.equal(call('list').items.length, 1, 'remembered allow reloads from its injected profile');
+    wc.commit(); t.gestureAt = 0; assert((await apps.request(W, t, 'dot-test-app://x')).ok); assert.equal(calls.length, 2, 'remembered opens once after a new document');
+    await call('remove', { origin: 'https://store.test', scheme: 'dot-test-app' }); wc.commit();
+    assert.equal((await apps.request(W, t, 'dot-test-app://x')).mode, 'chip'); assert.equal(calls.length, 2); await reply(false);
+    t.gestureAt = Date.now(); await apps.request(W, t, 'dot-test-app://x'); const token = apps.state(W).token; wc.commit(); assert.equal((await reply(true, false, token)).error, 'expired'); assert.equal(calls.length, 2);
+    await apps.request(W, t, 'dot-test-app://x'); const now = Date.now; Date.now = () => now() + apps.TTL + 1; try { assert(apps.state(W).closed); } finally { Date.now = now; }
+    wc.commit(); t.gate = () => true; assert.equal((await apps.request(W, t, 'dot-test-app://x')).message, apps.OWNER); t.gate = null;
+    active = 2; assert.equal((await apps.request(W, t, 'dot-test-app://x')).error, 'no-page'); active = 1;
+    const privateDir = path.join(dir, 'private'); W.profile = { dir: privateDir, incognito: true }; const privateMeta = { W, profile: W.profile };
+    wc.commit(); await apps.request(W, t, 'dot-test-app://x'); assert(apps.state(W).private); assert.equal((await call('reply', { token: apps.state(W).token, open: true, remember: true }, privateMeta)).error, 'bad-input'); await reply(true); assert(!fs.existsSync(privateDir)); assert.deepEqual(call('list', {}, privateMeta).items, []);
+    W.profile = P; wc.commit(); apps._setDeps({ name: () => '', open: async () => assert.fail('No handler may launch') });
+    assert.equal((await apps.request(W, t, 'slack://x')).mode, 'notice'); assert.equal(apps.state(W).message, 'No app on this Mac opens slack: links'); assert.equal((await apps.request(W, t, 'slack://x')).error, 'already-offered'); await reply(false);
+    const shell = {}, fakeCalls = require('../external-apps-test').install(shell); await shell.openExternal('slack://x'); shell.showItemInFolder('/synthetic'); assert.equal(fakeCalls.length, 2);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  console.log('w6-browse self-check ok · document identity, retries, current-route refusals and owner-only app consent');
+}
+run().catch(e => { console.error(e); process.exitCode = 1; });

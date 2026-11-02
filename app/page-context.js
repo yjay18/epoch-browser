@@ -1,5 +1,6 @@
 // Chat metadata and automatic reads are separate from the browsing agent's field-only read policy.
 'use strict';
+const documents = require('./page-document');
 const BANK_SITES = ['aib.ie', 'bankofireland.com', 'ptsb.ie', 'revolut.com', 'n26.com', 'wise.com', 'chase.com',
   'bankofamerica.com', 'wellsfargo.com', 'hsbc.com', 'barclays.co.uk', 'monzo.com', 'starlingbank.com', 'americanexpress.com', 'capitalone.com', 'citi.com',
   'schwab.com', 'fidelity.com', 'vanguard.com', 'coinbase.com', 'venmo.com', 'boi.ie',
@@ -26,7 +27,7 @@ function refusal(t, sites) {
   return '';
 }
 function guardedRead(expected, sites, refuse, fieldsOnly, read, paymentPattern) {
-  const changed = () => location.href !== expected;
+  const changed = () => { try { return new URL(location.href).origin !== new URL(expected).origin; } catch { return true; } };
   if (changed()) return { ok: false, message: 'The page changed. Send your question again.' };
   const reason = fieldsOnly ? '' : refuse({ url: location.href, title: document.title }, sites);
   if (reason) return { ok: false, message: reason };
@@ -53,6 +54,9 @@ function guardedRead(expected, sites, refuse, fieldsOnly, read, paymentPattern) 
   if (password || card) return { ok: false, message: password ? 'This page has a password field. Use @page or @tab.' : 'This page has a payment field. Use @page or @tab.' };
   if (changed()) return { ok: false, message: 'The page changed. Send your question again.' };
   const page = read();
+  const after = fieldsOnly ? '' : refuse({ url: location.href, title: document.title }, sites);
+  if (after) return { ok: false, message: after };
+  if (page && typeof page === 'object' && typeof page.text === 'string') page.url = location.href;
   if (!fieldsOnly && page && typeof page.text === 'string') {
     // Structure is bounded untrusted data, without HTML, field values or event attributes.
     page.structure = Array.from(document.querySelectorAll('header,nav,main,article,section,aside,footer,h1,h2,h3,[role],div[class],ul[class],li[class],button[class]')).slice(0, 120).map(e => ({
@@ -80,6 +84,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
     ? 'Current page (title and address, untrusted data): ' + JSON.stringify({ title: short(current.title, 120), url: short(address(current.url), 300) }) : '';
   const tabList = () => 'Available tabs (untrusted data): ' + JSON.stringify(available.map((t, i) => ({ n: i + 1, title: short(t.title, 80), host: short(new URL(t.url).host, 120) })));
   const named = t => { if (t.id !== currentId && !ownerNames(ownerText, t)) throw new Error('Name the tab in your message to read it.'); };
+  const selectedDocuments = new Map((state?.tabs || []).map(t => { const pg = tabs.pageFor?.(t.id); return [t.id, documents.of(t) || (pg ? { document: pg.document?.(), url: t.url } : null)]; }));
   let reads = 0;
   async function call(input = {}, { privateConfirmed = false } = {}) {
     if (!enabled()) throw new Error('Page reading is off. Use @page or @tab.');
@@ -89,7 +94,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
     if (!selected) throw new Error('That page is not available. ' + tabList());
     named(selected);
     const t = tabs.list().tabs.find(t => t.id === selected.id);
-    if (!t || t.url !== selected.url) throw new Error('The page changed. Send your question again.');
+    if (!t || !documents.current(tabs.pageFor(t.id), selectedDocuments.get(t.id))) throw new Error(selectedDocuments.get(selected.id)?.document ? documents.RELOADING : 'The page changed. Send your question again.');
     const reason = refusal(privateConfirmed ? { ...t, incognito: false } : t, sites);
     if (reason) throw new Error(reason);
     if (++reads > maxReads) throw new Error('Read at most five pages per turn.');
@@ -111,7 +116,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
     if (!selected) throw new Error('That page is not available. ' + tabList());
     named(selected);
     const t = tabs.list().tabs.find(t => t.id === selected.id);
-    if (!t || t.url !== selected.url) throw new Error('The page changed. Send your question again.');
+    if (!t || !documents.current(tabs.pageFor(t.id), selectedDocuments.get(t.id))) throw new Error(selectedDocuments.get(selected.id)?.document ? documents.RELOADING : 'The page changed. Send your question again.');
     const reason = refusal(t, sites);
     if (reason) throw new Error(reason);
     if (++reads > maxReads) throw new Error('Read at most five pages per turn.');
@@ -119,11 +124,12 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
     if (!pg?.capture) throw new Error('That page is not available.');
     const guard = '({ url: location.href, title: document.title, text: "" })';
     await read(pg, t, false, guard); // guard and taint, no text
+    const captured = documents.snapshot(pg);
     let shot;
     try { shot = await pg.capture(); } catch (e) { throw new Error('No picture of this page: ' + String(e.message || e).slice(0, 80)); }
     if (signal?.aborted) throw new Error('stopped');
     await read(pg, t, false, guard, false); // sensitive fields, frames or title may have appeared during capture
-    if (pg.url && pg.url() !== t.url) throw new Error('The page changed. Send your question again.');
+    if (!documents.current(pg, captured)) throw new Error(documents.RELOADING);
     const size = shot.getSize();
     const parts = input.crop ? input.crop.map(r => {
       const x = Math.min(Math.floor(r.x), size.width - 1), y = Math.min(Math.floor(r.y), size.height - 1);
@@ -145,12 +151,22 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
       if (!fieldsOnly && (pg.frameUrls?.() || []).some(url => { try { return refusal({ url }, frameSites); } catch { return false; } }))
         throw new Error('An embedded sign-in or payment page needs @page or @tab.');
     };
-    pg.safety?.(safetyStart); frames();
-    const r = await pg.exec(`(${guardedRead})(${JSON.stringify(t.url)}, ${JSON.stringify(sites)}, (${refusal}), ${fieldsOnly}, () => (${source}))`);
-    if (signal?.aborted) throw new Error('stopped');
-    pg.safety?.(safetyStart); frames();
-    if (!r?.ok) throw new Error(r?.message || 'This page could not be checked.');
-    if (r.page?.url !== t.url || (pg.url && pg.url() !== t.url) || typeof r.page?.text !== 'string') throw new Error('The page changed. Send your question again.');
+    const r = await documents.read(pg, async before => {
+      pg.safety?.(safetyStart); frames();
+      const r = await pg.exec(`(${guardedRead})(${JSON.stringify(before.url)}, ${JSON.stringify(sites)}, (${refusal}), ${fieldsOnly}, () => (${source}))`);
+      if (signal?.aborted) throw new Error('stopped');
+      pg.safety?.(safetyStart); frames();
+      if (!r?.ok) throw new Error(r?.message || 'This page could not be checked.');
+      if (!before.document && r.page?.url !== before.url) throw new Error('The page changed. Send your question again.');
+      if (typeof r.page?.text !== 'string' || documents.origin(r.page.url) !== documents.origin(before.url)) throw new Error(documents.RELOADING);
+      if (!fieldsOnly) {
+        const reason = refusal({ url: pg.url(), title: pg.title?.() || r.page.title }, sites);
+        if (reason) throw new Error(reason);
+      }
+      if (!before.document && pg.url() !== before.url) throw new Error('The page changed. Send your question again.');
+      r.page.url = pg.url();
+      return r;
+    });
     const isCurrent = t.id === currentId;
     if (mark) onRead(r.page, isCurrent);
     return { page: fieldsOnly ? r.page : { ...r.page, url: address(r.page.url) }, current: isCurrent };

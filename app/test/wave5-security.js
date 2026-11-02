@@ -32,7 +32,7 @@ async function images() {
   try {
     source.fetchImage = async () => { throw Error('AI actions must never fetch'); };
     capture.capture = async () => { captures++; if (fail) throw Error(); return snapshot; };
-    capture.attestation = image => image === snapshot ? { wc, url: wc.getURL(), zoom: 2, width: 200, height: 100, masks } : null;
+    capture.attestation = image => image === snapshot ? { wc, url: wc.getURL(), document: require('../page-document').snapshot(wc), zoom: 2, width: 200, height: 100, masks } : null;
     media.see = async (_P, o) => { sends++; a.equal(o.image.data, PNG.toString('base64')); return { ok: true, text: 'Safe image answer' }; };
     const settings = require('../settings-store'), originalOf = settings.of; settings.of = () => ({ get: () => ({ translateTo: 'fr' }) });
     for (const action of ['explain', 'ocr', 'translate', 'describe']) {

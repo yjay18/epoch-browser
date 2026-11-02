@@ -154,10 +154,8 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     check('context: hidden password fields still allow reads', (await make().call({})).page.text.includes('visible-parent-text'));
     await wc.loadURL(base + '/dom');
     const changing = { ...pg, exec: async code => { await pg.exec(`history.replaceState(null, '', '/dom-changed'); true`); return pg.exec(code); } };
-    let changed = '';
-    try { await make({ tabs: { list: () => tabs.list(), pageFor: () => changing }, readSource: '(() => { window.contextExtracted = true; return {}; })()' }).call({}); } catch (e) { changed = e.message; }
-    check('context: URL change between check and extraction fails safely', /page changed/.test(changed), changed);
-    check('context: changed page text was never extracted', await pg.exec('window.contextExtracted !== true'));
+    const changed = await make({ tabs: { list: () => tabs.list(), pageFor: () => changing } }).call({});
+    check('context: in-page URL changes keep the same readable document', changed.page.url === base + '/dom-changed' && changed.page.text.includes('visible-parent-text'));
 
     const browsingPages = make({ enabled: () => false }), provenance = [];
     const browser = require('../agent').browserTools({ profile: P0, goal: 'Read this page', confirm: async () => false, onStop() {},

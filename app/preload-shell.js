@@ -15,7 +15,7 @@ const EVENTS = ['navigation:update', 'tabs:update', 'tab:active', 'agent:log', '
   'tabs:edit-group',
   // Chrome extensions (ARCHITECTURE.md 31): the bar's action buttons, badges and the store's Add to Dot
   'site-apps:edit', 'media:update', 'extensions:update', 'sidebar:update', 'sidebar:resize', 'sidebar:quick', 'sidebar:edit', 'reading:update', 'site-styles:update', 'shortcuts:update',
-  'write-ai:show', 'listen:error', 'image:card', 'voice:push']; // 70: AI where you type opens its card
+  'write-ai:show', 'listen:error', 'image:card', 'voice:push', 'external-apps:update']; // 70: AI where you type opens its card
 // Every invoke resolves (never rejects) to { ok: true, ... } or { ok: false, error, message? }.
 const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
 const prov = p => (typeof p === 'string' ? { provider: p } : {}); // provider omitted = the current one
@@ -256,3 +256,9 @@ contextBridge.exposeInMainWorld('dotListen', {
   on: (event, fn) => { if (!['listen:update','listen:audio','listen:flush-mic'].includes(event)) return () => {}; const f = (_e, value) => fn(value); ipcRenderer.on(event, f); return () => ipcRenderer.removeListener(event, f); }
 });
 }
+
+// Owner consent bridge; web and extension preloads never expose it.
+if (typeof location !== 'undefined' && location.protocol === 'file:' && /\/shell\/[^/]+\.html$/.test(location.pathname)) contextBridge.exposeInMainWorld('dotExternalApps', {
+  state: () => call('external-apps:state', {}),
+  reply: (token, open, remember = false) => call('external-apps:reply', { token, open, remember })
+});
