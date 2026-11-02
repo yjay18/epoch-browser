@@ -202,7 +202,7 @@ module.exports = async h => {
     } else check('31 incognito window opened', false, r);
 
     // ---- the bar: badge, pin, pop-up, the menu ----
-    check('31 the menu button shows; an unpinned extension has no button', !!await until(async () => { const b = await bar(); return b.menu && !b.shown; }), await bar());
+    check('31 no extensions button in the bar; an unpinned extension has no button', !!await until(async () => { const b = await bar(); return !b.menu && !b.shown; }), await bar());
     r = await I(`dotInternal.extensions.set(${JSON.stringify(ID)}, { pinned: true })`);
     const pinned = await until(async () => { const b = await bar(); return b.shown && b.exts.length === 1 && b.exts[0].badge === '7' && b; });
     check('31 pinned: its action button, icon and the badge its service worker set', r.ok && !!pinned && pinned.exts[0].id === ID && pinned.exts[0].title === 'Dot test · extension badge: 7' && pinned.exts[0].label === pinned.exts[0].title
@@ -239,7 +239,7 @@ module.exports = async h => {
     check('31 the extensions menu: each extension, then Manage extensions', !!menu && JSON.stringify(labels(menu)) === JSON.stringify(['Dot test extension', '-', 'Manage extensions'])
       && JSON.stringify(labels(menu[0].submenu)) === JSON.stringify(['Open', 'Pin to bar', 'Options', '-', 'Remove…']) && menu[0].submenu[1].checked === true, menu && labels(menu));
     menu[0].submenu[1].click();
-    check('31 Pin to bar unpins: the button goes, the menu stays', !!await until(async () => { const b = await bar(); return !b.shown && b.menu; }));
+    check('31 Pin to bar unpins: the button goes', !!await until(async () => { const b = await bar(); return !b.shown && !b.menu; }));
     await S(`document.querySelector('#extMenu').click(); true`); menu = ext._lastMenu();
     menu[0].submenu[1].click();
     check('31 … and pins it again', !!await until(async () => (await bar()).shown));

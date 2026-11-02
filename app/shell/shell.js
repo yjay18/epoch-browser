@@ -1015,6 +1015,7 @@ const commandHandlers = {
   '/import': opener(() => dot.import.open()),
   '/settings': openSettings,
   '/schedules': () => dot.schedules.open(),
+  '/extensions': () => dot.settings.open('extensions'),
   // pass D1 (25.2)
   '/pip': pipToggle,
   '/split': splitCmd,
@@ -2330,7 +2331,7 @@ function renderExts(st) {
     return b;
   }));
   extsEl.hidden = !pinned.length;
-  extMenuBtn.hidden = !extItems.length;
+  extMenuBtn.hidden = true; // owner: no extensions button in the bar; Settings › Extensions and /extensions instead
   renderExtAdd();
 }
 function renderExtAdd() {
