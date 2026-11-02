@@ -88,7 +88,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     queue.push({ name: 'create_widget', input: { request: 'A clock' } });
     await C(`S.provider='custom';S.model='w7-yescards-model';$('input').value='Something here';send();true`);
     await until(() => C("!!document.querySelector('.chat-consent-actions')"), 30000); chatIds.push(await C('S.chatId'));
-    check('W7 Yes cards vague widget request shows a card', await C("document.querySelector('.chat-consent-question').textContent.startsWith('Create a widget on \"Personal')"));
+    check('W7 Yes cards vague widget request shows a card', await C("document.querySelector('.chat-consent-question').textContent.startsWith('Create a widget on “Personal')"));
     await click('.chat-consent-actions button:last-child'); await until(() => C('!S.busy&&!S.live'), 30000);
     check('W7 Yes cards No leaves the dashboard unchanged', JSON.stringify(dashboards.get(dashboard.id)) === before && await C("document.querySelector('.chat-consent-answer').textContent==='No'") && /declined; do not retry/.test(chat._chats().find(c => c.id === chatIds.at(-1)).messages.at(-1).text));
   } finally {

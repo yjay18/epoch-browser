@@ -37,7 +37,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     for (const suffix of ['/login', '/checkout']) {
       await tabs.wcOf(web).loadURL(base + suffix); await loaded(web); const before = requests;
       const r = await S("run('/restyle bigger text')");
-      check('W7 Restyle bar refuses ' + suffix, !r.ok && /unavailable/.test(r.message) && requests === before && await S("echoEl.textContent.includes('Site styles unavailable')"));
+      {const echo=await S('echoEl.textContent');check('W7 Restyle bar refuses ' + suffix, !r.ok && /unavailable/.test(r.message) && requests === before && echo.includes('Site styles unavailable'), {r, requests, before, echo});}
     }
     const internal = tabs.openSettings(); opened.push(internal); await loaded(internal); const before = requests;
     const r = await S("run('/restyle')");
