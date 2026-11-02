@@ -14,7 +14,7 @@ const { EventEmitter } = require('node:events'), Q = require('../chat-consent');
   const input = (x, extra = {}) => ({ chatId: 'chat', messageId: 'message', cardId: x.message.consentCards.at(-1).id, yes: true, ...extra });
   let x = make();
   let action = x.turn.require('Restyle', 'example.test').then(() => ran++);
-  assert.equal(x.message.consentCards[0].question, 'Restyle "example.test"?');
+  assert.equal(x.message.consentCards[0].question, 'Restyle “example.test”?');
   for (const extra of [{ chatId: 'other' }, { messageId: 'later' }, { cardId: 'forged' }, { yes: 'yes' }, { permissions: true }]) assert.equal(x.turn.answer(input(x, extra), true).ok, false);
   assert.equal(x.turn.answer(input(x), false).ok, false, 'a non-chat sender cannot answer'); assert.equal(ran, 0);
   assert.equal(x.turn.answer(input(x), true).ok, true); await action; assert.equal(ran, 1);
@@ -33,7 +33,7 @@ const { EventEmitter } = require('node:events'), Q = require('../chat-consent');
   action = x.turn.browser({ action: 'form', target: 'the form', scope: 'doc-1:form-2', question: 'Fill the form on example.test?' });
   assert.equal(x.message.consentCards.length, 2); x.turn.answer(input(x), true); assert.equal(await action, true); x.turn.dispose();
   x = make(); action = x.turn.prompt({ kind: 'extension', origin: 'Verified fixture', text: 'add to Dot? It can read and change everything on every site, including your sign-in cookies', choices: [{ id: 'add' }, { id: 'cancel' }], safe: 'cancel' });
-  assert.ok(x.message.consentCards[0].question.includes('\"Verified fixture\"') && x.message.consentCards[0].reason.includes('sign-in cookies'));
+  assert.ok(x.message.consentCards[0].question.includes('“Verified fixture”') && x.message.consentCards[0].reason.includes('sign-in cookies'));
   x.turn.answer(input(x, { yes: false }), true); assert.equal(await action, 'cancel'); x.turn.dispose();
   x = make({ timeoutMs: 5 }); action = x.turn.ask('Restyle', 'example.test'); await new Promise(r => setTimeout(r, 15)); assert.equal(await action, null); x.turn.dispose();
   x = make(); assert.equal(await x.turn.ask('Restyle', 'example.test', { fast: true }), true); assert.equal(x.message.consentCards, undefined); x.turn.dispose();
@@ -124,7 +124,7 @@ async function chatDispatch(P, dir) {
     await assert.rejects(c.requestText({ system: 'Translate', text: 'page text', signal: new AbortController().signal, expectedProvider: provider.token }), /provider changed/);
     assert.equal(step, 0, 'a changed provider receives no page text'); settings.set('ai', { provider: 'openrouter', model: 'deepseek-fixture', mode: 'paid' });
     const pending = c.send({ text: 'Something here', dashboardId: dashboard.id, provider: 'openrouter', model: 'deepseek-fixture' });
-    await shown; assert.equal(cardEvent.consentCards[0].question, 'Create a widget on "Personal yes cards"?');
+    await shown; assert.equal(cardEvent.consentCards[0].question, 'Create a widget on “Personal yes cards”?');
     const payload = { chatId: cardEvent.chatId, messageId: cardEvent.messageId, cardId: cardEvent.consentCards[0].id, yes: false };
     assert.equal(c.answerConsent(payload, false).ok, false); assert.equal(c.answerConsent(payload, true).ok, true);
     turnResult = await pending; assert.equal(turnResult.ok, true, JSON.stringify(turnResult)); assert.equal(JSON.stringify(dashboards.get(dashboard.id)), before);
@@ -135,14 +135,14 @@ async function chatDispatch(P, dir) {
     dashboards.add(dashboard.id, { type: 'clock', title: 'Clock', data: { zones: ['UTC'] }, source: { kind: 'live', data: 'clock' } });
     const message = { id: 'refresh', streaming: true }, consent = Q.turn({ chatId: 'refresh', message, running: () => true, changed() {} });
     const refresh = require('../w6-widget').session(P, { dashboardId: dashboard.id, ownerMessage: 'yes', consent });
-    const pendingRefresh = refresh('refresh_widgets', {}); assert.equal(message.consentCards[0].question, 'Refresh widgets on "Personal yes cards"?');
+    const pendingRefresh = refresh('refresh_widgets', {}); assert.equal(message.consentCards[0].question, 'Refresh widgets on “Personal yes cards”?');
     consent.answer({ chatId: 'refresh', messageId: 'refresh', cardId: message.consentCards[0].id, yes: false }, true);
     await assert.rejects(pendingRefresh, /declined/); consent.dispose();
     const widget = dashboards.get(dashboard.id).widgets[0], quotedMessage = { id: 'quoted-refresh', streaming: true };
     const quotedConsent = Q.turn({ chatId: 'quoted-refresh', message: quotedMessage, running: () => true, changed() {} });
     const quotedRefresh = require('../w6-widget').session(P, { dashboardId: dashboard.id, ownerMessage: 'yes', consent: quotedConsent });
     const pendingQuoted = quotedRefresh('refresh_widgets', { widget: widget.id });
-    assert.equal(quotedMessage.consentCards[0].question, 'Refresh "Clock" on "Personal yes cards"?');
+    assert.equal(quotedMessage.consentCards[0].question, 'Refresh “Clock” on “Personal yes cards”?');
     quotedConsent.answer({ chatId: 'quoted-refresh', messageId: quotedMessage.id, cardId: quotedMessage.consentCards[0].id, yes: false }, true);
     await assert.rejects(pendingQuoted, /declined/); quotedConsent.dispose();
   } finally {
@@ -241,7 +241,7 @@ async function extensionOrder(P, make, input) {
     const rejected = assert.rejects(pending, /synthetic download failure/); x.turn.answer(input(x), true); await rejected; assert.equal(downloads, 1); x.turn.dispose();
     x = make(); const icon = 'data:image/png;base64,AAAA';
     pending = x.turn.prompt({ kind: 'extension', origin: 'Hostile\nname', target: id, icon, text: 'add to Dot? It can read every site, including sign-in cookies\n' + id, choices: [{ id: 'add' }, { id: 'cancel' }], safe: 'cancel' });
-    const card = x.message.consentCards[0]; assert.equal(card.question, 'Add "Hostile name" to Dot?'); assert.equal(card.detail, id); assert.equal(card.icon, icon); assert.ok(card.reason.includes('sign-in cookies'));
+    const card = x.message.consentCards[0]; assert.equal(card.question, 'Add “Hostile name” to Dot?'); assert.equal(card.detail, id); assert.equal(card.icon, icon); assert.ok(card.reason.includes('sign-in cookies'));
     x.turn.answer(input(x, { yes: false }), true); assert.equal(await pending, 'cancel'); x.turn.dispose();
     const packed = crx._pack(path.join(__dirname, 'fixtures/ext-basic'));
     crx.fetchBytes = async () => { downloads++; return packed.crx; };
@@ -249,7 +249,7 @@ async function extensionOrder(P, make, input) {
     x = make(); pending = extensions.agentInstall(P, packed.id, x.turn.browser, null, x.turn.prompt);
     const before = downloads; x.turn.answer(input(x), true);
     await new Promise(r => setImmediate(r)); assert.equal(downloads, before + 1); assert.equal(x.message.consentCards.length, 2);
-    const verified = x.message.consentCards[1]; assert.equal(verified.question, 'Add "Dot test extension" to Dot?'); assert.equal(verified.detail, packed.id); assert.equal(verified.icon, icon);
+    const verified = x.message.consentCards[1]; assert.equal(verified.question, 'Add “Dot test extension” to Dot?'); assert.equal(verified.detail, packed.id); assert.equal(verified.icon, icon);
     assert.equal(verified.origin, 'chromewebstore.google.com'); assert.match(verified.reason, /everything on every site/);
     x.turn.answer(input(x, { yes: false }), true); assert.match(await pending, /cancelled/);
     assert.equal(fs.existsSync(path.join(P.dir, 'Extensions', packed.id)), false, 'declining the verified card removes the unpacked package');
@@ -262,7 +262,7 @@ async function commandRepeat(P, make, input) {
   const x = make(), state = { prompt: x.turn.prompt };
   try {
     for (let i = 1; i <= 2; i++) { const pending = commands.run(P, { command: '/fixture' }, state); await new Promise(r => setImmediate(r));
-      assert.equal(x.message.consentCards.length, i); assert.equal(x.message.consentCards.at(-1).question, 'Run "/fixture"?'); x.turn.answer(input(x), true); await pending; }
+      assert.equal(x.message.consentCards.length, i); assert.equal(x.message.consentCards.at(-1).question, 'Run “/fixture”?'); x.turn.answer(input(x), true); await pending; }
     assert.equal(ran, 2);
   } finally { commands.remove('yescards'); x.turn.dispose(); }
 }
@@ -283,7 +283,7 @@ async function privateAndTranslate(P, make, input, m, styles, wc, reset) {
     reading.translate = async (_P, _p, _m, expectedProvider) => { sent = expectedProvider; return { ok: true }; };
     x = make(); state = { ownerMessage: 'yes', tabTainted: true };
     const pending = styles.ownerTurn(P, { m, t: { id: 1, url: 'https://example.test/' }, text: 'yes', state, consent: x.turn })('translate');
-    await new Promise(r => setImmediate(r)); assert.equal(x.message.consentCards[0].question, 'Translate example.test with "Fixture cloud"?'); assert.equal(sent, undefined);
+    await new Promise(r => setImmediate(r)); assert.equal(x.message.consentCards[0].question, 'Translate example.test with “Fixture cloud”?'); assert.equal(sent, undefined);
     x.turn.answer(input(x), true); await pending; assert.equal(sent, 'selected-provider');
   } finally { chat.of = savedOf; reading.translate = savedTranslate; x.turn.dispose(); }
 }

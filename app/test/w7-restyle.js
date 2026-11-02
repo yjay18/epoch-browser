@@ -14,8 +14,8 @@ const F = require('../site-style-format'), styles = require('../site-styles'), Q
   finally { commands.remove('restyle-fixture'); }
   const shell = fs.readFileSync(require.resolve('../shell/shell'), 'utf8');
   const args = vm.runInNewContext(shell.match(/const WITH_ARGS = (.+);/)[1]); assert.equal(args.exec('/restyle bigger text without a poster')[2], 'bigger text without a poster');
-  const handler = vm.runInNewContext('(' + shell.match(/'\/restyle': (.+)\n/)[1] + ')', { opener: fn => fn, dot: { chat: { ask: text => text } } });
-  assert.equal(handler(''), '/restyle'); assert.equal(handler('bigger text'), '/restyle bigger text');
+  const handler = vm.runInNewContext('(' + shell.match(/'\/restyle': (.+)\n/)[1] + ')', { call: async r => ({ ok: true, text: r }), echo() {}, errText: r => r.message, dot: { chat: { ask: text => text } } });
+  assert.equal((await handler('')).text, '/restyle'); assert.equal((await handler('bigger text')).text, '/restyle bigger text');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w7-restyle-'));
   let dispose, privateP;
   try {

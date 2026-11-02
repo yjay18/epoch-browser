@@ -1036,7 +1036,7 @@ const commandHandlers = {
   '/move window': tabAct('move-window', () => '✓ Moved to a new window'),
   '/talk': () => window.dotVoicePill?.toggle(),
   '/read aloud': () => dot.readAloud.start(),
-  '/restyle': async text => { const r = await call(dot.chat.ask('/restyle' + (text ? ' ' + text : ''))); if (!r.ok) echo(r.error === 'refused' && r.message || errText(r)); return r; } // a refusal names its reason, not the generic decline
+  '/restyle': async text => { const r = await call(dot.chat.ask('/restyle' + (text ? ' ' + text : ''))); if (!r.ok) echo(r.error === 'refused' && r.message || errText(r)); return r; }
 };
 const BROWSER = DotCommands.map(command => ({ ...command, run: commandHandlers[command.c] }));
 
