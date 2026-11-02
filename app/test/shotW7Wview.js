@@ -1,0 +1,12 @@
+// Four renderer-only widget view scenes. No source refresh or provider request.
+'use strict';
+module.exports=async({p,profile,tabs,loaded,until,fit,unfit,shoot,sleep,settle})=>{
+ const D=require('../dashboards'),store=D.of(profile),looks=require('../plugins').of(profile),theme=looks.data.theme,wr=require('../profiles').windowOf(profile),previous=tabs.activeId(),oldDashboard=wr.dashboardId,fixture=require('./w7-wview-fixture');let d,tab,wc;
+ try{
+  d=store.create('Personal');const data={columns:fixture.columns.slice(0,3),rows:fixture.rows.map(r=>r.slice(0,3))},w=store.add(d.id,{type:'table',title:'Upcoming game releases',recipe:{urls:['https://fixture.test/releases'],instructions:'Read game names, dates and platforms',shape:'table'},schedule:0,data,view:{filters:[{column:2,values:['PS5','Switch 2']}]},grid:{x:0,y:0,w:12,h:1}});store.update(w.id,x=>x.runtime={status:'idle',hasValue:true,checkedAt:Date.now(),updatedAt:Date.now()},{alerts:false});
+  tab=D.open(profile,d.id).tabId;await loaded(tab);require('../plugin-host').endTransition(profile);wc=tabs.wcOf(tab);const B=js=>wc.executeJavaScript(js);await until('widget view mounted',()=>B("!!document.querySelector('.widget-view-chips')"));await fit(wc,tabs.viewOf(tab).getBounds());
+  for(const mode of ['dark','light']){looks.configure({theme:'dot-'+mode});await until('widget '+mode+' theme',()=>B(`document.documentElement.dataset.dotTheme==='dot-${mode}'`));await sleep(settle);await shoot(p+'w7-wview-game-filters-'+mode);}
+  looks.configure({theme:'dot-dark'});await until('dark editor theme',()=>B("document.documentElement.dataset.dotTheme==='dot-dark'"));await B("widgetEditor.edit(board.widgets[0]);true");await sleep(settle);await shoot(p+'w7-wview-editor-dark');await B("$('widgetDialog').close();true");
+  store.ownerEdit(w.id,{view:{groupBy:{column:1,mode:'month'},highlights:[{column:2,op:'contains',value:'PS5',color:'accent'},{column:2,op:'contains',value:'Switch 2',color:'green'}]}},store.state.revision);await B('load()');await until('groups and highlights',()=>B("!!document.querySelector('.widget-group')&&!!document.querySelector('[data-highlight]')"));await sleep(settle);await shoot(p+'w7-wview-groups-highlights-dark');
+ }finally{if(wc&&!wc.isDestroyed())await unfit(wc).catch(()=>{});if(d&&store.get(d.id))store.remove(d.id,store.state.revision);wr.dashboardId=oldDashboard;if(tab&&tabs.has(tab))tabs.close(tab);if(tabs.has(previous))tabs.activate(previous);looks.configure({theme});}
+};

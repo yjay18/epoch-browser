@@ -1,6 +1,7 @@
 // Shared, data-only widget contract. Future custom code must use plugin-host's sandbox, never this renderer.
 (function (root) {
   'use strict';
+  const views=()=>typeof module!=='undefined'?require('./widget-view'):root.DotWidgetView;
   const local=()=>typeof module!=='undefined'?require('./local-widget-kit'):root.DotLocalWidgets;
   const TYPES = ['stat','chart','table','list','feed','note','checklist','timer','countdown','time-until','clock','weather','links','image','watch','ai','agenda','queue','mail','packages','focus','habit','capture'];
   const LABELS = Object.fromEntries(TYPES.map(t => [t, t === 'ai' ? 'AI summary' : t === 'time-until' ? 'Time until' : t[0].toUpperCase() + t.slice(1)]));
@@ -114,6 +115,7 @@
   const hex = v => typeof v === 'string' && /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v) ? v.toLowerCase() : bad('use a hex colour such as #ff6a2b');
   const STYLE = { font: v => FONTS.includes(v) ? v : bad('font is one of ' + FONTS.join(', ')), color: hex, accent: hex, background: hex, border: hex,
     radius: v => Number.isInteger(v) && v >= 0 && v <= 32 ? v : bad('radius is a whole number from 0 to 32'), size: v => SIZES.includes(v) ? v : bad('size is one of ' + SIZES.join(', ')) };
+  Object.assign(STYLE,{density:v=>['compact','comfortable'].includes(v)?v:bad('invalid density'),header:v=>typeof v==='boolean'?v:bad('invalid header'),footer:v=>typeof v==='boolean'?v:bad('invalid footer')});
   function style(s, base = {}) {
     if (s === null || s === undefined) return {};
     if (!plain(s)) bad('invalid style');
@@ -124,6 +126,8 @@
   function widget(w) {
     if (!plain(w)) bad('invalid widget');
     const out = { id: str(w.id, 80), type: str(w.type, 20), title: str(w.title || w.type, 120), grid: grid(w.grid), data: data(w.type, w.data || defaults(w.type)) };
+    if(w.view!==undefined)out.view=views().validate(w.view);
+    if(w.subtitle!==undefined)out.subtitle=str(w.subtitle,200);
     if(w.template){out.template=str(w.template,120);if(!plain(w.inputs)||JSON.stringify(w.inputs).length>100000)bad('invalid widget inputs');out.inputs=JSON.parse(JSON.stringify(w.inputs));}
     if(w.follows!==undefined&&w.follows!==null)out.follows=str(w.follows,80);
     if(w.alert){const a=w.alert;if(!plain(a)||!['above','below','change','changes','contains'].includes(a.kind))bad('invalid alert');out.alert={kind:a.kind==='changes'?'change':a.kind,threshold:['above','below'].includes(a.kind)?number(a.threshold):str(a.threshold??'',200),...(a.previous!==undefined?{previous:str(a.previous,2000)}:{}),...(a.lastAt!==undefined?{lastAt:Math.max(0,number(a.lastAt))}:{})};}
@@ -163,6 +167,9 @@
     box.append(footer);return footer;
   }
   function render(w, doc, act = () => {}, now = Date.now()) {
+    const original=w,ownerAct=act;w={...w,data:views()?.applyView(w.type,w.data,w.view,now)||w.data};
+    act=(action,value)=>{if(w.type==='packages'&&value&&Number.isInteger(value.index))value={...value,index:w.data.viewRows?.[value.index]?.index??value.index};return ownerAct(action,value);};
+    if(w.view&&w.data.viewRows&&w.local){const indexes=w.data.viewRows.map(r=>r.index);w={...w,local:{...w.local}};for(const key of ['panels','routines','rows'])if(Array.isArray(w.local[key]))w.local[key]=indexes.map(i=>w.local[key][i]);}
     const localBody=local()?.render(w,doc,act,now);
     const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className=cls; if (text != null) n.textContent=String(text); return n; };
     const box = localBody||el('div','widget-body'), content = localBody?.children[0]||el('div','widget-content'), actions = el('div','widget-actions'), d=w.data;
@@ -185,7 +192,7 @@
         for(const s of parts){const m=/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(s);if(m){try{p.append(link({title:m[1],url:url(m[2])}));}catch{p.append(doc.createTextNode(s));}}else p.append(/^\*\*/.test(s)?el('strong','',s.slice(2,-2)):/^`/.test(s)?el('code','',s.slice(1,-1)):doc.createTextNode(s));}if(p.tagName.toLowerCase()==='li'){if(!list){list=el('ul');target.append(list);}list.append(p);}else {list=null;target.append(p);}}
     }
     const ask=()=>{const a=el('a','widget-fill','Ask chat to fill this');a.href='#';a.onclick=e=>{e.preventDefault();act('chat');};content.append(a);};
-    const finish=()=>{if(w.meta){const footer=freshness(box,w.meta,doc,act,now);if(actions.children.length)box.insertBefore?.(footer,actions);}return box;};
+    const finish=()=>{if(root.DotWidgetViewUI)root.DotWidgetViewUI.decorate(box,original,w,doc,ownerAct,now);if(w.meta){const footer=freshness(box,w.meta,doc,act,now);if(actions.children.length)box.insertBefore?.(footer,actions);}return box;};
     if (!source(w)) { box.setAttribute('data-state','no source');content.append(el('p','widget-meta widget-no-source','No data source'));ask();return finish(); }
     if ((w.recipe || w.computed) && !w.runtime?.hasValue && !(w.runtime?.hasValue===undefined && w.runtime?.status==='idle' && w.runtime?.checkedAt)) {
       box.setAttribute('data-state',w.runtime?.error?'error':'empty');content.append(el('p','widget-meta',w.runtime?.error || 'Not refreshed yet'));
@@ -244,7 +251,7 @@
     if(actions.children.length)box.append(actions);
     return finish();
   }
-  const api={ TYPES,LABELS,FONTS,SIZES,style,localZone,clockZones,timeUntil,minHeight,layout,plain,bad,str,number,array,url,data,recipe,interval,grid,defaults,source,widget,interact,estimate,render,freshness };
+  const api={ TYPES,LABELS,FONTS,SIZES,style,localZone,clockZones,timeUntil,minHeight,layout,plain,bad,str,number,array,url,data,recipe,interval,grid,defaults,source,widget,interact,estimate,render,freshness,view:v=>views().validate(v) };
   if(typeof module!=='undefined') module.exports=api; else root.DotWidgets=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
 
