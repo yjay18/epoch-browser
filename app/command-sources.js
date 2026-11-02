@@ -91,7 +91,7 @@ async function run(P, input, state = {}) {
   // This guard runs before source lookup: a plugin cannot shadow a secret command.
   const view = /^\/(reader|translate)(?:\s+(.*))?$/i.exec(text);
   if (view && state.siteStyles && typeof state.ownerMessage === 'string') return state.siteStyles(view[1].toLowerCase(), view[1].toLowerCase() === 'translate' ? { language: view[2] || '' } : {});
-  if (/^\/(?:key|import|reader|reading|tasks|shortcuts|location|find|bookmark|reopen|zoom|fullscreen|devtools|translate|teach|run|start|space\s+delete)(?:\s|$)/i.test(text)) throw new Error('this command is owner-only');
+  if (/^\/(?:key|import|reader|reading|tasks|shortcuts|location|find|bookmark|reopen|zoom|fullscreen|devtools|translate|teach|run|start|space\s+delete|restyle)(?:\s|$)/i.test(text)) throw new Error('this command is owner-only');
   const norm = value => value.toLowerCase().replace(/\s+/g, ' ');
   const q = norm(text);
   const row = (await index(P))

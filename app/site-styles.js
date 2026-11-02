@@ -55,14 +55,16 @@ function create({ profile: P, userData }) {
   };
 }
 const of = require('./profiles').scoped(create);
-async function guard(P, m, t, signal) {
+async function guard(P, m, t, signal, frontOnly = false) {
   if (signal?.aborted) bad('Stopped');
+  if (!t || t.internal || t.isHome || t.error || !F.host(t.url)) bad('Open a web page to restyle');
   const wc = m.wcOf(t.id), pg = m.pageFor(t.id), url = t.url;
-  if (!wc || wc.isDestroyed() || wc.getURL() !== url || !F.host(url) || t.internal || t.isHome || t.error) bad('The page changed');
+  if (!wc || wc.isDestroyed() || wc.getURL() !== url) bad('The page changed');
   const reason = policy.refusal({ ...t, incognito: false }, sites);
   if (reason) bad('Site styles unavailable on sign-in, bank or payment pages');
   const check = () => {
     if (signal?.aborted || wc.isDestroyed() || wc.getURL() !== url) bad('The page changed');
+    if (frontOnly && m.activeId() !== t.id) bad('The page changed');
     pg.safety?.();
     if ((pg.frameUrls?.() || []).some(url => /^https?:/.test(url) && policy.refusal({ url }, sites))) bad('An embedded sign-in or payment page prevents site styles');
   };
@@ -125,20 +127,21 @@ function watch(P, id, wc, send, m) {
 // The callback is minted by chat-store for one Send, never by /do, MCP, a page or a plugin.
 function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () => true, state }) {
   let confirmed = !P.incognito || of(P).privateConfirmed;
+  const frontOnly = F.restyleCommand(text);
   return async (op, input = {}) => {
     if (!t || signal?.aborted || state.ownerMessage !== text) bad('Site styles need an owner chat turn');
     const host = F.host(t.url), store = of(P);
     if (!['reader', 'translate', 'context', 'apply'].includes(op)) bad('Unknown site style action');
     if (op === 'context' && !canRead()) bad('Page reading is off');
     const css = op === 'apply' ? F.css(input.css, input.hide || []) : null;
-    await guard(P, m, t, signal);
+    await guard(P, m, t, signal, frontOnly);
     if (op === 'reader' || op === 'translate') {
       const fast = !(state.viewTainted ?? state.tabTainted) && F.viewRequested(text, op);
       const provider = op === 'translate' && consent ? await require('./chat-store').of(P).textProvider() : null;
       if (consent) await consent.require(op === 'reader' ? 'Use reader on' : 'Translate', host, { fast, origin: host,
         question: op === 'translate' ? 'Translate ' + host + ' with ' + require('./chat-consent').quote(provider.label) + '?' : 'Use reader on ' + host + '?' });
       else if (!fast) bad('Ask for this view change in a fresh owner turn');
-      await guard(P, m, t, signal);
+      await guard(P, m, t, signal, frontOnly);
       return require('./reading')[op](P, { tabId: t.id, url: t.url, ...input, start: true }, m, provider?.token);
     }
     if (consent) {
@@ -152,11 +155,11 @@ function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () 
         store.privateConfirmed = true;
       }
     }
-    await guard(P, m, t, signal);
+    await guard(P, m, t, signal, frontOnly);
     if (op === 'context') return { ...(await read()).page, host, css: store.get(host)?.css || '' };
     const result = await store.draft(host, css);
     const watched = [...watchers].find(s => s.P === P && s.id === t.id && s.wc === m.wcOf(t.id));
-    await guard(P, m, t, signal);
+    await guard(P, m, t, signal, frontOnly);
     if (!watched?.key) bad('Could not apply the site style');
     return result;
   };

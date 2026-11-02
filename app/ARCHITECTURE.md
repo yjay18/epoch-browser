@@ -9695,3 +9695,12 @@ captured visual/input review remain the integrator's checks because Electron can
 
 Validation: the final `npm run check` passes, including all eleven Yes-card security regressions. Changed JavaScript
 parses and `git diff --check` passes. Electron, e2e and screenshot execution were not attempted in this sandbox.
+
+`/restyle [change]` in chat explicitly requests a draft for the page in front, including descriptions with “without”
+or “don't”; it skips the restyle card except for the existing private-session confirmation. The shared command
+catalogue appends “Restyle this page”; the bar opens the chat dock and sends the same owner message through
+`chat:bar`. Send checks page eligibility before the model runs; tool calls recheck the original front tab and URL,
+sign-in/bank/payment fields, embedded frames and Safe Browsing. No IPC or persistence grant is added, and external
+command sources cannot shadow it. `test/w7-restyle.js` is appended to npm check; `e2eW7YesCards` checks the composer
+fast path and Keep/Undo bar, and `e2eW7Restyle` (`DOT_E2E_ONLY=restyle`) checks bar routing and refusals.
+`passW7Restyle` adds dark/light catalogue scenes, raising the current 296-PNG baseline by two to **298 PNGs**.

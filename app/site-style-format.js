@@ -85,7 +85,9 @@ function userCSS(value) {
   // important rules, without changing the site's inline styles.
   return '@layer dot-site-style{' + css(css(value).replace(/([^{}]+)\{([^{}]*)\}/g, (_all, head, body) => head + '{' + split(body, ';').filter(d => d.trim()).map(d => /!\s*important\s*$/i.test(d) ? d : d + '!important').join(';') + '}')) + '}';
 }
+const restyleCommand = text => typeof text === 'string' && /^\/restyle(?:\s|$)/i.test(text.trim());
 function requested(text, existing = false, target = '') {
+  if (restyleCommand(text)) return true;
   const own = String(text || '').replace(/```[\s\S]*?```|`[^`]*`|"[^"]*"|'[^'\n]*'/g, '');
   if (/\b(?:don.t|do not|never|without|stop)\b/i.test(own)) return false;
   return own.split(/[.!?]\s+/).some(part => {
@@ -103,4 +105,4 @@ function viewRequested(text, op) {
   return op === 'reader' ? /(?:^\/reader\b|\b(?:turn on|enable|use|open|start|switch to|show)\b[^.!?]{0,60}\breader(?: mode)?\b|^reader(?: mode)?(?: please)?[.!]?$)/i.test(own)
     : /(?:^\/translate\b|^(?:(?:please|can you|could you|would you)\s+)?translate\b|\b(?:start|enable|use|turn on)\b[^.!?]{0,60}\btranslation\b)/i.test(own);
 }
-module.exports = { MAX, css, userCSS, selector, host, requested, viewRequested };
+module.exports = { MAX, css, userCSS, selector, host, requested, viewRequested, restyleCommand };

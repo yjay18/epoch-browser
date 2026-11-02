@@ -270,6 +270,7 @@ const DotCommands = Object.freeze([
   { c: '/talk', d: 'Talk to Dot', secret: true, shortcut: 'Alt+Space', group: 'Voice' },
   { c: '/read aloud', d: 'Read aloud', secret: true, shortcut: 'CmdOrCtrl+Alt+R', group: 'Voice' },
   { c: '/schedules', d: 'Schedules', category: 'AI', secret: true },
-  { c: '/extensions', d: 'Extensions', secret: true }
+  { c: '/extensions', d: 'Extensions', secret: true },
+  { c: '/restyle', d: 'Restyle this page', opt: 'change', secret: true }
 ]);
 if (typeof module !== 'undefined') module.exports = DotCommands;

@@ -728,6 +728,10 @@ function create(c = {}) {
     const text = typeof p.text === 'string' ? p.text.trim() : '';
     if (!text) return bad('type a message first');
     if (text.length > MAX_TEXT) return bad('that message is too long (16 000 characters at most)');
+    if (require('./site-style-format').restyleCommand(text)) {
+      try { await require('./site-styles').guard(prof, pageTabs, activePage, undefined, true); }
+      catch (e) { return { ok: false, error: 'refused', message: e.message }; }
+    }
     const nonce = typeof p.nonce === 'string' ? p.nonce.slice(0, 40) : '';
     let continuation;
     if (p.continueFrom != null) {
