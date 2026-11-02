@@ -9,7 +9,17 @@ const PROPERTIES = new Set(('color background background-color background-image 
   + 'border border-color border-style border-width border-radius border-top border-right border-bottom border-left box-shadow box-sizing '
   + 'width max-width min-width height min-height max-height display gap row-gap column-gap grid-template-columns grid-template-rows grid-auto-flow grid-auto-rows grid-column grid-row '
   + 'flex flex-direction flex-wrap flex-grow flex-shrink flex-basis align-items align-content align-self justify-content justify-items justify-self order '
-  + 'list-style-type list-style-position color-scheme accent-color vertical-align object-fit appearance').split(' '));
+  + 'list-style-type list-style-position color-scheme accent-color vertical-align object-fit appearance '
+  + 'opacity visibility overflow overflow-x overflow-y text-overflow white-space text-shadow text-indent font-variant font-feature-settings '
+  + 'outline outline-color outline-width outline-style outline-offset cursor aspect-ratio object-position filter columns').split(' '));
+// Never position, z-index, transform, pointer-events or inset/top/left/right/bottom: they let a restyle lay one control over another.
+const ALLOWED = 'Allowed: color, background*, font*, text-align/decoration/transform/shadow/indent/overflow, line-height, letter/word-spacing, white-space, '
+  + 'margin*, padding*, border*, outline*, box-shadow, width/height (min/max), display, gap, flex*, grid*, align-*, justify-*, order, columns, '
+  + 'overflow*, visibility, opacity (0.2 to 1), filter, cursor, aspect-ratio, object-fit/position, list-style-*, vertical-align, appearance';
+const FUNCTIONS = ['rgb', 'rgba', 'hsl', 'hsla', 'oklch', 'oklab', 'calc', 'min', 'max', 'clamp', 'repeat', 'minmax', 'fit-content', 'linear-gradient', 'radial-gradient', 'color-mix'];
+const FILTERS = ['blur', 'brightness', 'contrast', 'grayscale', 'saturate', 'opacity'];
+// Below 0.2 a control could be invisible yet still clickable.
+const faint = value => { const m = /^(\d*\.?\d+)(%?)$/.exec(value.trim()); const n = m ? +m[1] / (m[2] ? 100 : 1) : NaN; return !(n >= 0.2 && n <= 1); };
 function selector(value) {
   if (typeof value !== 'string' || !value.trim() || value.length > 500 ||
       !/^[\w\s.#*>,+~:[\]()="'|^$-]+$/.test(value) || /::|:(?:before|after)\b/i.test(value)) bad('Unsupported site style selector');
@@ -32,7 +42,7 @@ function split(text, delimiter) {
 function declarations(text) {
   for (const d of split(text, ';').filter(x => x.trim())) {
     const at = d.indexOf(':'), key = d.slice(0, at).trim().toLowerCase(), value = d.slice(at + 1).trim();
-    if (at < 1 || !PROPERTIES.has(key) || !value) bad('Unsupported site CSS property: ' + key);
+    if (at < 1 || !PROPERTIES.has(key) || !value) bad('Unsupported site CSS property: ' + key + '. ' + ALLOWED);
     let checked = value.replace(/url\(\s*(["']?)(data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/=]+)\1\s*\)/gi, (_all, _q, data) => {
       const bytes = Buffer.from(data.slice(data.indexOf(',') + 1), 'base64');
       if (!bytes.length || bytes.length >= MAX) bad('Site style image is too large');
@@ -41,8 +51,13 @@ function declarations(text) {
     if (/url\s*\(/i.test(checked)) bad('Site CSS cannot load URLs');
     if (/(?:^|[^\w-])([\w-]+)\s*\(/g.test(checked)) {
       for (const m of checked.matchAll(/([\w-]+)\s*\(/g))
-        if (!['rgb', 'rgba', 'hsl', 'hsla', 'oklch', 'oklab', 'calc', 'min', 'max', 'clamp', 'repeat', 'minmax', 'fit-content', 'linear-gradient', 'radial-gradient', 'color-mix'].includes(m[1].toLowerCase())) bad('Unsupported site CSS function');
+        if (!FUNCTIONS.includes(m[1].toLowerCase()) && !(key === 'filter' && FILTERS.includes(m[1].toLowerCase()))) bad('Unsupported site CSS function');
     }
+    const plain = value.replace(/\s*!\s*important\s*$/i, '');
+    if (key === 'opacity' && faint(plain)) bad('Use opacity from 0.2 to 1');
+    if (key === 'filter' && [...plain.matchAll(/opacity\s*\(([^)]*)\)/gi)].some(m => faint(m[1]))) bad('Use filter opacity from 0.2 to 1');
+    // font-feature-settings names four-letter OpenType tags in quotes; nothing else may be quoted.
+    if (key === 'font-feature-settings') checked = checked.replace(/(["'])[a-z0-9]{4}\1/gi, 'tag');
     if (/[{}@<>:]|\b(?:javascript|expression|behavior|-moz-binding)\b/i.test(checked)) bad('Forbidden site CSS value');
     if (key !== 'font-family' && /["']/.test(checked)) bad('Site CSS cannot generate text or load images by name');
     // Negative spacing and grid placement can cover controls even without position:absolute.
