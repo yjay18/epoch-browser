@@ -197,7 +197,9 @@ module.exports = async function pass4(h) {
   r = await I(`dotInternal.usage.caps({ task: 0.08, month: 0, browser: 0 })`);
   check('caps are editable in settings', r.ok && r.caps.task === 0.08, r);
   const spend0 = (await S(`dot.usage.get()`)).session, nOff = mainExports.notified.length;
-  const capCard = () => until(async () => { const c = await card(); return c && (await S(`document.querySelector('#prompt').dataset.kind`)) === 'cap' && c; }, 10000);
+  // The kind is read on both sides of the card: a check-in card swapped for the cap card between two reads is not the cap card.
+  const kind = () => S(`document.querySelector('#prompt').dataset.kind`);
+  const capCard = () => until(async () => { if (await kind() !== 'cap') return null; const c = await card(); return c && (await kind()) === 'cap' && c; }, 10000);
   const run1 = S(`dot.agent.do('keep reading the page')`);
   let c = await capCard();
   check('a task reaching its cap pauses on the cap card', !!c && c.text.startsWith('Spend cap ' + c.origin + ' Paused · ')

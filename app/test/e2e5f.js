@@ -169,8 +169,10 @@ module.exports = async h => {
     app.on('web-contents-created', onCreated);
     const m0 = Date.now(); await S(`dot.dashboards.open('work')`); tr = host.transitions.get(P0.id); const rm = watchStop(tr);
     app.removeListener('web-contents-created', onCreated);
-    let rs = null; while (host.transitions.has(P0.id) && Date.now() - m0 < 8000) { rs = (await state(tr.view.webContents)) || rs; await sleep(100); }
-    check('reduced motion: the transition fades to the shop and into the dashboard in about a second, without flying', rm.reason === 'done' && rm.at - m0 < 2000 && rs?.flight?.end === 1 && rs?.reduce === true && !(rs?.marks?.door > 0), { reason: rm.reason, ms: rm.at - m0, rs });
+    // Timed from the first frame, as the flight above: loading the view and building the world is the start, not the fade.
+    let rs = null, seen = 0; while (host.transitions.has(P0.id) && Date.now() - m0 < 8000) { rs = (await state(tr.view.webContents)) || rs; if (rs?.ready && !seen) seen = Date.now(); await sleep(25); }
+    const fade = rm.at - seen, start = seen - m0;
+    check('reduced motion: the transition fades to the shop and into the dashboard in about a second, without flying', rm.reason === 'done' && !!seen && fade > 700 && fade < 1500 && start < 2500 && rs?.flight?.end === 1 && rs?.reduce === true && !(rs?.marks?.door > 0), { reason: rm.reason, fade, start, rs });
     hwc().debugger.detach();
   } finally {
     host.endTransition(P0);
