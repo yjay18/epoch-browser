@@ -1010,6 +1010,7 @@ const commandHandlers = {
   '/bookmarks': showBookmarks,
   '/import': opener(() => dot.import.open()),
   '/settings': openSettings,
+  '/schedules': () => openSettings('routines'),
   // pass D1 (25.2)
   '/pip': pipToggle,
   '/split': splitCmd,

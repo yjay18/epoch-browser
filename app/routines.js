@@ -135,8 +135,24 @@ let context, engine;
 const tests = new Map();
 function catalog(P) { return !P?.dir || P.incognito ? [] : of(P).state.routines.map(r => ({ id: r.id, name: r.name, description: r.goal.slice(0, 200), snapshot: r.skill, builtin: true, routine: true })); }
 function run(P, id, opts) { return engine.start(P, id, opts); }
+function pause(P, id, paused) {
+  const store = of(P), r = store.get(id); if (!r) S.bad('routine not found');
+  if (!paused && r.failures >= 3) S.bad('test and save this schedule in Settings before resuming');
+  if (r.paused === paused) return;
+  const before = { paused: r.paused, version: r.version, at: r.at, skill: r.skill, history: r.history }, value = F.clean(r);
+  r.paused = paused; r.version++; r.at = Date.now(); r.skill = F.snapshot(r.id, F.clean(r), r.version);
+  r.history = [...r.history, { version: before.version, at: before.at, value }].slice(-30);
+  try { store.flush(); } catch (e) { Object.assign(r, before); throw e; }
+  tests.delete(P.id);
+  if (paused) engine?.active.get(P.id + ':' + r.id)?.ac.abort();
+}
+function remove(P, id) {
+  const r = of(P).get(id); if (r && engine?.active.has(P.id + ':' + r.id)) S.bad('stop this routine first');
+  of(P).remove(id);
+}
 function register(c) {
   context = c; engine = runtime();
+  require('./schedules-chat').register(c);
   c.handle('routines:list', (_p, { profile: P }) => ({ ok: true, routines: of(P).state.routines }), ['settings', 'shell']);
   c.handle('routines:runs', (_p, { profile: P }) => ({ ok: true, runs: of(P).state.runs.slice().reverse() }), 'ghosts');
   c.handle('routines:test', async ({ value }, { profile: P }) => { const v = F.clean(value), hash = F.digest(v); const r = await run(P, null, { draft: v, test: true }); if (r.ok) tests.set(P.id, hash); return r; }, 'settings');
@@ -144,7 +160,7 @@ function register(c) {
     if (tests.get(P.id) !== F.digest(value)) S.bad('test this draft before saving');
     const r = of(P).save(value, id, version); tests.delete(P.id); require('./teach').discard(P); c.forProfile(P).send('routines:update', {}); return { ok: true, routine: r };
   }, 'settings');
-  c.handle('routines:delete', ({ id }, { profile: P }) => { const r = of(P).get(id); if (r && engine.active.has(P.id + ':' + r.id)) S.bad('stop this routine first'); of(P).remove(id); c.forProfile(P).send('routines:update', {}); return { ok: true }; }, 'settings');
+  c.handle('routines:delete', ({ id }, { profile: P }) => { remove(P, id); c.forProfile(P).send('routines:update', {}); return { ok: true }; }, 'settings');
   c.handle('routines:run', ({ id, parameters }, { profile: P }) => run(P, id, { parameters }), 'shell');
   if (!c.isTest) {
     let ticking = false, lastTick = 0;
@@ -153,4 +169,4 @@ function register(c) {
   }
 }
 function clearTest(P) { tests.delete(P.id); }
-module.exports = { clearTest, create, of, runtime, catalog, run, register };
+module.exports = { clearTest, create, of, runtime, catalog, run, pause, remove, register };

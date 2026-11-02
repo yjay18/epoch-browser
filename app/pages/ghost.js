@@ -300,6 +300,8 @@ async function refreshRoutineRuns() {
     }
     return row;
   }));
-  $('routineRuns').hidden = !r.runs.length;window.DotPageMotion?.rows($('routineRunList'));
+  $('routineRuns').hidden = false;window.DotPageMotion?.rows($('routineRunList'));
 }
 if (api?.runs) { refreshRoutineRuns(); api.on('routines:update', refreshRoutineRuns); setInterval(refreshRoutineRuns, 2000); }
+
+$('manageSchedules').onclick = () => api.schedules();

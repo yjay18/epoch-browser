@@ -220,6 +220,7 @@ function fillReply(node, m) {
     undo.onclick = async () => { const r = await window.dotChat.undoMemory(id); if (r.ok) { undoneMemories.add(id); line.textContent = 'Memory removed'; undo.disabled = true; } };
     line.append(undo); body.append(line);
   }
+  body.append(...window.DotChatSchedules.render(m, S.chatId, node));
   const reads = (m.pageReads || []).map(r => el('p', 'page-read mono', r.current ? 'Read this page' : 'Read ' + (r.title || 'tab')));
   const live = liveNode(m);
   node.replaceChildren(body, ...reads, ...window.DotChatContext.render(m, async button => {
@@ -582,6 +583,11 @@ function listen() {
     if (d.kind === 'wait' && d.chatId === S.chatId) { const m = S.messages.find(x => x.id === d.messageId), node = replyNode(d.messageId); if (m && m.streaming) { m.waiting = d.text || ''; if (node) fillReply(node, m); } return; }
     if(d.kind==='lab'&&d.chatId===S.chatId){$('lab').checked=d.lab===true;document.body.classList.toggle('lab-on',$('lab').checked);}
     if (d.kind === 'memory' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.memories = d.memories; if (node) fillReply(node, m); } }
+    if (d.kind === 'schedule' && d.chatId === S.chatId && d.message) {
+      const i = S.messages.findIndex(m => m.id === d.message.id);
+      if (i >= 0) { S.messages[i] = d.message; const node = replyNode(d.message.id); if (node) fillReply(node, d.message); }
+      return;
+    }
     if (d.kind === 'done' && d.chatId === S.chatId && d.message) {
       const i = S.messages.findIndex(m => m.id === d.message.id);
       if (i >= 0) { S.messages[i] = d.message; const node = replyNode(d.message.id); if (node) fillReply(node, d.message); }

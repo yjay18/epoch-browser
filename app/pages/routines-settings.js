@@ -38,7 +38,7 @@
       budgets: { steps: Number($('routineMaxSteps').value), minutes: Number($('routineMaxMinutes').value), spend: Number($('routineMaxSpend').value), daily: Number($('routineDailySpend').value) }, paused: $('routinePaused').checked };
   }
   function edit(r = {}, meta = r) {
-    current = meta.id ? meta : null; editor.hidden = false; $('routineHeading').textContent = r.id ? r.name + ' · Version ' + r.version : 'Draft routine';
+    current = meta.id ? meta : null; editor.hidden = false; $('routineHeading').textContent = r.id ? r.name + ' · Version ' + r.version : 'Draft schedule';
     for (const [id, v] of [['Name', r.name || ''], ['Goal', r.goal || ''], ['Steps', (r.steps || []).join('\n')], ['Sites', (r.sites || []).join('\n')], ['Checks', (r.checks || []).join('\n')], ['MaxSteps', r.budgets?.steps ?? 40], ['MaxMinutes', r.budgets?.minutes ?? 10], ['MaxSpend', r.budgets?.spend ?? 0.5], ['DailySpend', r.budgets?.daily ?? 2]]) $('routine' + id).value = v;
     $('routinePaused').checked = r.paused === true; $('routineParameters').replaceChildren(); (r.parameters || []).forEach(parameter);
     $('routineTriggers').replaceChildren(); (r.triggers || []).forEach(trigger);
@@ -50,9 +50,10 @@
     $('routineList').replaceChildren(...r.routines.map(r => {
       const li = node('li'); li.append(node('strong', r.name), node('p', 'Version ' + r.version + (r.paused ? ' · Paused' : '') + ' · ' + r.triggers.length + ' triggers'));
       const actions = node('div'); actions.className = 'actions';
-      actions.append(button('View and edit', () => edit(r)), button('Delete', async e => { if (working) return; const b = e.target; if (b.dataset.confirm !== r.id) { b.dataset.confirm = r.id; b.textContent = 'Delete routine?'; return; } const answer = await api.routines.remove(r.id); if (answer.ok) { if (current?.id === r.id) editor.hidden = true; load(); } else message(answer); })); li.append(actions); return li;
+      actions.append(button('View and edit', () => edit(r)), button('Delete', async e => { if (working) return; const b = e.target; if (b.dataset.confirm !== r.id) { b.dataset.confirm = r.id; b.textContent = 'Delete schedule?'; return; } const answer = await api.routines.remove(r.id); if (answer.ok) { if (current?.id === r.id) editor.hidden = true; load(); } else message(answer); })); li.append(actions); return li;
     }));
   }
+  $('scheduleRuns').onclick = () => api.routines.runs();
   $('routineNew').onclick = () => edit(); $('routineAddParameter').onclick = () => { parameter(); dirty(); }; $('routineAddTrigger').onclick = () => { trigger(); dirty(); };
   editor.addEventListener('input', dirty); editor.addEventListener('change', dirty);
   $('routineDiscard').onclick = async () => { if (working) return; await api.teach.discard(); editor.hidden = true; current = null; $('routineStatus').textContent = ''; };
@@ -65,7 +66,7 @@
   editor.onsubmit = async e => {
     e.preventDefault(); if (working || $('routineSave').disabled) return;
     const r = await api.routines.save(value(), current?.id, current?.version);
-    if (!r.ok) return message(r); editor.hidden = true; current = null; $('routineStatus').textContent = 'Routine saved'; load();
+    if (!r.ok) return message(r); editor.hidden = true; current = null; $('routineStatus').textContent = 'Schedule saved'; load();
   };
   const settings = await api.settings.get(); if (!settings.ok) return;
   prefs = settings.settings.schedules; $('routineZone').value = prefs.zone; $('routinePauseAll').checked = prefs.paused;

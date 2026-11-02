@@ -562,12 +562,12 @@
 
 <section id="s-skills" aria-labelledby="h-skills"><h2 id="h-skills"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-skills-body"><span class="n">28</span>Skills<span class="section-status sub"></span></button></h2><div id="s-skills-body" class="section-body"><div class="body"><div id="skillList"></div><p id="skillStatus" class="status" role="status"></p></div></div></section>
   <section id="s-routines" aria-labelledby="h-routines">
-    <h2 id="h-routines"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-routines-body"><span class="n">29</span>Routines<span class="section-status sub"></span></button></h2><div id="s-routines-body" class="section-body"><div class="body">
+    <h2 id="h-routines"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-routines-body"><span class="n">29</span>Schedules<span class="section-status sub"></span></button></h2><div id="s-routines-body" class="section-body"><div class="body">
       <label class="switch-row"><span>Pause all schedules</span><input id="routinePauseAll" type="checkbox" class="switch" role="switch"></label>
       <div class="grid sp"><label class="k" for="routineZone">Default time zone</label><input id="routineZone" class="field" placeholder="Europe/Lisbon" maxlength="80"></div>
-      <ul id="routineList" class="rows" aria-label="Routines"></ul><button id="routineNew" class="btn" type="button">New routine</button>
+      <ul id="routineList" class="rows" aria-label="Schedules"></ul><button id="routineNew" class="btn" type="button">New schedule</button><button id="scheduleRuns" class="btn quiet" type="button">View runs</button>
       <form id="routineEditor" hidden>
-        <h3 id="routineHeading">New routine</h3>
+        <h3 id="routineHeading">New schedule</h3>
         <label for="routineName">Name</label><input id="routineName" class="field" maxlength="64" required>
         <label for="routineGoal">Goal</label><textarea id="routineGoal" class="field" maxlength="4000" required></textarea>
         <label for="routineSteps">Steps · one per line</label><textarea id="routineSteps" class="field" rows="6" required></textarea>
@@ -582,7 +582,7 @@
         </div>
         <h3>Triggers</h3><div id="routineTriggers"></div><button id="routineAddTrigger" class="btn quiet" type="button">Add trigger</button>
         <label><input id="routinePaused" type="checkbox"> Pause this schedule</label>
-        <div class="actions"><button id="routineTest" class="btn" type="button">Test run</button><button id="routineSave" class="btn" type="submit" disabled>Save routine</button><button id="routineDiscard" class="btn quiet" type="button">Discard</button></div>
+        <div class="actions"><button id="routineTest" class="btn" type="button">Test run</button><button id="routineSave" class="btn" type="submit" disabled>Save schedule</button><button id="routineDiscard" class="btn quiet" type="button">Discard</button></div>
         <details><summary>Version history</summary><ul id="routineHistory" class="rows"></ul></details>
       </form><p id="routineStatus" class="status" role="status"></p>
     </div>
