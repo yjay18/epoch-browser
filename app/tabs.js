@@ -450,8 +450,8 @@ function createManager(o) {
     on('focus', () => focusSide(t)); // pass D1 (25.5): a click or key in the other side of a split makes it the focused one
     // 27.9: Chromium's audio state (it reports a muted tab's sound too); a moved view starts from what it plays now
     t.audible = typeof wc.isCurrentlyAudible === 'function' && wc.isCurrentlyAudible();
-    on('media-started-playing', () => { t.mediaPlaying = (t.mediaPlaying || 0) + 1; });
-    on('media-paused', () => { t.mediaPlaying = Math.max(0, (t.mediaPlaying || 0) - 1); });
+    t.stopMedia?.();
+    t.stopMedia = require('./media-state').observe(wc, state => { t.mediaPlaying = state.eligible; });
     on('audio-state-changed', e => { t.audible = !!(e && e.audible); changed(); });
     // pass FS: the page asked for full screen (a video's button, F on a player) or left it (Esc, its own button, a navigation, a crash)
     on('enter-html-full-screen', () => { if (opts.onFullscreen && tabs.get(t.id) === t) opts.onFullscreen(t.id, true); });
@@ -550,6 +550,7 @@ function createManager(o) {
     const blocked=opts.profile&&require('./focus').page(opts.profile,url,t.id);if(blocked){url=blocked;history=null;t.internal='focus';}
     if (fsId === t.id) endFs(); // its page leaves the screen with its renderer
     const old = t.view, wc = old.webContents;
+    t.stopMedia?.(); t.stopMedia = null;
     for (const [ev, fn] of t.listeners || []) wc.removeListener(ev, fn);
     opts.win.contentView.removeChildView(old);
     if (t.plugin) t.plugin.close(); else if (!wc.isDestroyed()) wc.close();
@@ -609,6 +610,7 @@ function createManager(o) {
     normalize(t.space); // 27.2: a group whose last tab left is gone
     if (lastActive.get(t.space) === id) lastActive.delete(t.space);
     if (lastWeb.get(t.space) === id) lastWeb.delete(t.space);
+    t.stopMedia?.(); t.stopMedia = null;
     for (const [ev, fn] of t.listeners || []) wc.removeListener(ev, fn);
     t.listeners = [];
     if (t.unhook) { try { t.unhook(); } catch {} t.unhook = null; } // the blocker's cosmetic and scriptlet listeners too
@@ -934,6 +936,9 @@ function createManager(o) {
   /** Real beforeunload, never the owner's Leave sheet. A dormant view starts no navigation until shown. */
   async function discard(id, eligible = () => true) {
     const t = tabs.get(id);
+    if (!t || !alive(t) || t.discarding) return false;
+    const observed = t.view.webContents; await require('./media-state').reconcile(observed);
+    if (tabs.get(id) !== t || t.view.webContents !== observed) return false;
     const safe = () => t && alive(t) && !visibleIds().includes(id) && !pairs.has(id) && !t.pinned && !t.audible && !t.mediaPlaying && !t.meta?.video && !t.meta?.pip && !t.ownerTyping && !t.gate && !t.lazy && !t.internal && isWeb(t) && eligible();
     if (!safe() || t.discarding) return false;
     const old = t.view, wc = old.webContents, h = wc.navigationHistory;
@@ -945,6 +950,7 @@ function createManager(o) {
       const finish = ok => { clearTimeout(timer); wc.removeListener('destroyed', destroyed); t.discarding = null; resolve(ok); };
       const destroyed = () => {
         if (!managers.has(m) || tabs.get(id) !== t) return finish(false);
+        t.stopMedia?.(); t.stopMedia = null;
         for (const [ev, fn] of t.listeners || []) wc.removeListener(ev, fn);
         if (t.unhook) { t.unhook(); t.unhook = null; }
         opts.win.contentView.removeChildView(old);

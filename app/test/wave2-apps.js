@@ -31,10 +31,10 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-wave2-')), channels = {},
 }
 let seq = 0, normalUrls = [];
 class Contents extends EventEmitter {
-  constructor(prefs) { super(); this.id = ++seq; this.prefs = prefs; this.ops = []; this.mainFrame = { send: (channel, n, op) => { assert.equal(channel, 'dot:media'); this.ops.push(op); setImmediate(() => { channels['dot:media-done']({ sender: this, senderFrame: {} }, n, true); channels['dot:media-done']({ sender: this, senderFrame: this.mainFrame }, n, this.hasSession); }); } }; this.url = ''; this.title = 'Media fixture'; this.keys = []; this.paused = false; this.hasSession = false; this.navigationHistory = { canGoBack: () => false }; }
+  constructor(prefs) { super(); this.id = ++seq; this.prefs = prefs; this.ops = []; this.mainFrame = { send: (channel, n, op) => { assert.equal(channel, 'dot:media'); this.ops.push(op); setImmediate(() => { channels['dot:media-done']({ sender: this, senderFrame: {} }, n, true); channels['dot:media-done']({ sender: this, senderFrame: this.mainFrame }, n, op === 'state' ? { metadata: this.hasSession, playing: false, paused: false } : this.hasSession); }); } }; this.url = ''; this.title = 'Media fixture'; this.keys = []; this.paused = false; this.hasSession = false; this.navigationHistory = { canGoBack: () => false }; }
   isDestroyed() { return !!this.dead; } getURL() { return this.url; } getTitle() { return this.title; } setWindowOpenHandler(fn) { this.popup = fn; } send(channel, value) { this.last = { channel, value }; }
   async loadFile() { this.emit('did-finish-load'); } async loadURL(url) { this.url = url; } close() { this.dead = true; this.emit('destroyed'); } reload() { this.reloaded = true; }
-  async executeJavaScriptInIsolatedWorld(world, scripts) { assert.equal(world, media.WORLD); this.script = scripts[0].code; assert.ok(!/querySelector.*input|password|fetch\(/.test(this.script)); if (this.script.includes('media.forEach')) { this.paused = !this.paused; return true; } return { paused: this.paused, session: this.hasSession }; }
+  async executeJavaScriptInIsolatedWorld(world, scripts) { assert.equal(world, media.WORLD); this.script = scripts[0].code; assert.ok(!/querySelector.*input|password|fetch\(/.test(this.script)); if (this.script.includes('media.forEach')) { this.paused = !this.paused; return true; } return { playing: !this.paused, paused: this.paused }; }
   sendInputEvent(key) { this.keys.push(key); } }
 class View { constructor({ webPreferences }) { this.webContents = new Contents(webPreferences); } setBounds(b) { this.bounds = b; } }
 class Window extends EventEmitter { constructor(opts) { super(); assert.equal(opts.show, false); this.contentView = { addChildView() {} }; } getContentSize() { return [1000, 760]; } isDestroyed() { return !!this.dead; } isFocused() { return false; } close() { this.dead = true; this.emit('closed'); } focus() { throw Error('Tests must never focus'); } setTitle(t) { this.title = t; } }
@@ -76,16 +76,16 @@ const oldWatch = require('../safe-browsing').watch, oldBlock = require('../block
     const part = path.join(tmp, 'Partitions', apps.partition(actual, a.id).slice(8)); fs.mkdirSync(part, { recursive: true }); fs.writeFileSync(path.join(part, 'fixture'), 'old session'); apps.clean(actual); assert.equal(fs.existsSync(part), false);
     phone.update(W, true); assert.deepEqual(activity.at(-1), ['NSUserActivityTypeBrowsingWeb', {}, wc.url]); assert.equal(phone.send(W, { tabId: 1, url: wc.url }).ok, true); assert.equal(phone.send(W, { tabId: 1, url: 'https://stale.test/' }).ok, false);
     phone.update({ ...W, profile: { incognito: true } }, true); assert.equal(activity.at(-1), null); wc.url = 'file:///tmp/test'; phone.update(W, true); assert.equal(activity.at(-1), null); wc.url = 'https://a.test/';
-    media.watch(W, wc, { tabId: 1 }); media.watch(W, other, { panelId: 'mail' }); wc.emit('media-started-playing'); assert.equal(await media.state(W), null, 'active views are excluded'); active = 2;
+    media.watch(W, wc, { tabId: 1 }); media.watch(W, other, { panelId: 'mail' }); wc.emit('media-started-playing'); await require('../media-state').reconcile(wc); assert.equal(await media.state(W), null, 'active views are excluded'); active = 2;
     let player = await media.state(W); assert.equal(player.tabId, 1); assert.equal(player.next, false);
     assert.equal((await media.action(W, { tabId: 2, op: 'toggle' })).ok, false);
     assert.equal((await media.action(W, { tabId: 1, op: 'next' })).ok, false); wc.hasSession = true;
     assert.equal((await media.action(W, { tabId: 1, op: 'next' })).ok, true, 'the page main frame runs its own handler'); assert.deepEqual(wc.keys, [], 'no global/native media keys or focus changes');
-    assert.equal(wc.ops.at(-1), 'run:nexttrack'); assert.ok(wc.ops.every(op => /^(has|run):(nexttrack|previoustrack|play|pause)$/.test(op)), 'only action names reach the page');
+    assert.equal(wc.ops.filter(op => op.startsWith('run:')).at(-1), 'run:nexttrack'); assert.ok(wc.ops.every(op => /^(state|(has|run):(nexttrack|previoustrack|play|pause))$/.test(op)), 'only action names reach the page');
     player = await media.state(W); assert.equal(player.next, true); assert.equal(player.previous, true);
     await media.action(W, { tabId: 1, op: 'toggle' }); assert.equal((await media.state(W)).paused, true);
     await media.action(W, { tabId: 1, op: 'go' }); assert.equal(active, 1);
-    other.url = 'https://mail.test/'; other.emit('media-started-playing'); assert.equal((await media.state(W)).panelId, 'mail'); W.panelId = 'mail'; W.panelShowing = true; assert.equal(await media.state(W), null);
+    other.url = 'https://mail.test/'; other.emit('media-started-playing'); await require('../media-state').reconcile(other); assert.equal((await media.state(W)).panelId, 'mail'); W.panelId = 'mail'; W.panelShowing = true; assert.equal(await media.state(W), null);
     media.dispose(W); wc.close(); other.close();
     const s = settings.of(actual); assert.equal(s.set('sidebar', { enabled: true, panels: [{ id: 'mail', name: 'Mail', url: 'https://mail.test/', showUnread: false }] }).ok, true); assert.equal(settings.create(pc(actual)).get('sidebar').panels[0].showUnread, false); assert.equal(s.set('sidebar', { enabled: true, panels: [{ id: 'mail', name: 'Mail', url: 'https://mail.test/', showUnread: 'yes' }] }).ok, false);
     const source = fs.readFileSync(path.join(__dirname, '../shell/index.html'), 'utf8');

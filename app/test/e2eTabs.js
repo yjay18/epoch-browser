@@ -115,13 +115,13 @@ module.exports = async h => {
       && !!await until(() => T(`!document.querySelector('.glabel input') && document.querySelector('.glabel[data-group="${G1}"] .gn').textContent === 'Read'`)), m.groupOf(G1));
     const lab = await T(`(n => ({ exp: n.getAttribute('aria-expanded'), role: n.getAttribute('role'), gc: n.style.getPropertyValue('--gc'), band: document.querySelector('.tab:not(.leaving)[data-id="${B}"]').style.getPropertyValue('--gc') }))(document.querySelector('.glabel[data-group="${G1}"]'))`);
     check('the label sits before its tabs, expanded, in the group colour; its tabs carry the colour', await drawn() && lab.exp === 'true' && lab.role === 'button' && lab.gc === '#ff6a2b' && lab.band === '#ff6a2b', lab);
-    const groupPaint = await T(`(() => { const label = document.querySelector('.glabel[data-group="${G1}"]'), tab = document.querySelector('.tab:not(.leaving)[data-id="${B}"]'), tint = getComputedStyle(tab, '::before'), band = getComputedStyle(tab, '::after'); return { fill: getComputedStyle(label).backgroundColor, ink: getComputedStyle(label).color, height: label.offsetHeight, tint: tint.backgroundColor, join: tint.left, band: band.height }; })()`);
+    const groupPaint = await T(`(() => { const label = document.querySelector('.glabel[data-group="${G1}"]'), tab = document.querySelector('.tab:not(.leaving)[data-id="${B}"]'), tint = getComputedStyle(tab, '::before'), band = getComputedStyle(tab, '::after'); return { fill: getComputedStyle(label).backgroundColor, ink: getComputedStyle(label).color, height: label.offsetHeight, tint: tint.content, divider: tint.width, border: getComputedStyle(label).borderTopWidth, band: band.height }; })()`);
     check('the space switcher uses a glyph and plain text, distinct from a group', await spaceSwitcher());
     await T(`document.getElementById('space').focus(); true`);
     for (const type of ['keyDown', 'char', 'keyUp']) bar.sendInputEvent({ type, keyCode: type === 'char' ? '\r' : 'Return' }); // a real Enter: a button activates on its char
     check('the space switcher opens with the keyboard', !!await until(() => T(`document.getElementById('space').getAttribute('aria-expanded') === 'true'`)));
     key(bar, 'Escape');
-    check('group labels are filled with dark readable ink; tabs share a tint and stronger joined band', groupPaint.fill === 'rgb(255, 106, 43)' && groupPaint.ink === 'rgb(9, 9, 10)' && groupPaint.height === 32 && groupPaint.tint !== 'rgba(0, 0, 0, 0)' && groupPaint.join === '-5px' && groupPaint.band === '3px', groupPaint);
+    check('group labels are tinted pills; normal tab surfaces have a thin joined line', /0\.16/.test(groupPaint.fill) && groupPaint.ink !== 'rgb(9, 9, 10)' && groupPaint.height === 26 && groupPaint.border === '1px' && (groupPaint.tint === 'none' || groupPaint.divider === '1px') && groupPaint.band === '2px', groupPaint);
 
     menu = await tabMenu(C);
     const sub = item(menu, 'Add to group');
@@ -177,11 +177,14 @@ module.exports = async h => {
     // ================= collapse and expand =================
     m.activate(B);
     g1 = await rl(G1); await click(bar, { x: g1.cx, y: g1.cy });
-    check('a click on the label collapses the group', !!await until(() => m.groupOf(G1).collapsed === true) && await drawn()
+    check('a click on the label opens its group menu', tabActions._lastMenu()?.some(i => i.label === 'Collapse group'));
+    item(tabActions._lastMenu(), 'Collapse group').click();
+    check('the group menu collapses the group', !!await until(() => m.groupOf(G1).collapsed === true) && await drawn()
       && await T(`(n => n.getAttribute('aria-expanded') === 'false' && n.querySelector('.gc').textContent === '2')(document.querySelector('.glabel[data-group="${G1}"]'))`), m.groupOf(G1));
     check('collapsing the active tab\'s group shows the nearest tab outside it', m.activeId() === C, m.activeId());
     g1 = await rl(G1); await click(bar, { x: g1.cx, y: g1.cy });
-    check('a second click expands it', !!await until(() => m.groupOf(G1).collapsed === false) && await drawn());
+    item(tabActions._lastMenu(), 'Expand group').click();
+    check('the group menu expands it', !!await until(() => m.groupOf(G1).collapsed === false) && await drawn());
     r = await invoke('groups:update', bar, { group: G1, collapsed: true });
     check('groups:update collapses too, and the bar follows', r.ok && r.group.collapsed === true && await drawn(), r);
     const Fx = await open('/foxtrot', 'Foxtrot');
@@ -273,7 +276,7 @@ module.exports = async h => {
 
     // ================= the group menu =================
     menu = await groupMenu(G1);
-    check('the group menu: rename, colour, new tab in group, ungroup, close group, move group to new window', JSON.stringify(labels(menu || [])) === JSON.stringify(['Rename…', 'Colour', 'New tab in group', 'Ungroup', 'Close group', 'Move group to new window']), labels(menu || []));
+    check('the group menu: rename, colour, new tab in group, ungroup, close group, move group to new window, collapse', JSON.stringify(labels(menu || [])) === JSON.stringify(['Rename…', 'Colour', 'New tab in group', 'Ungroup', 'Close group', 'Move group to new window', 'Collapse group']), labels(menu || []));
     const colours = item(menu, 'Colour').submenu;
     check('Colour lists the seven colours by name, the current one checked', JSON.stringify(colours.map(c => c.label)) === '["Orange","Blue","Green","Purple","Yellow","Red","Grey"]' && colours.filter(c => c.checked).map(c => c.label).join() === 'Orange');
     colours.find(c => c.label === 'Blue').click();
@@ -489,9 +492,9 @@ module.exports = async h => {
       await until(() => RJ(`document.documentElement.classList.contains('vertical-tabs') && !!document.querySelector('.glabel')`), 6000);
       check('the rail draws pins, group labels and tabs in strip order', await drawn(rw));
       check('the space switcher stays distinct with rail tabs', await spaceSwitcher());
-      check('rail groups keep the joined tint and 3 px vertical band', await RJ(`(() => { const n = document.querySelector('.tab:not(.leaving)[data-group]'), tint = getComputedStyle(n, '::before'), band = getComputedStyle(n, '::after'); return tint.top === '-6px' && tint.backgroundColor !== 'rgba(0, 0, 0, 0)' && band.width === '3px' && n.offsetHeight === 34; })()`));
+      check('rail groups keep normal surfaces and a 2 px vertical line', await RJ(`(() => { const n = document.querySelector('.tab:not(.leaving)[data-group]'), tint = getComputedStyle(n, '::before'), band = getComputedStyle(n, '::after'); return tint.content === 'none' && band.width === '2px' && n.offsetHeight === 34; })()`));
       const geo = await RJ(`(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { pin: r('.tab:not(.leaving).pinned').width, label: r('.glabel').width, tab: r('.tab:not(.leaving):not(.pinned)').width, btn: !!document.querySelector('#tabSearchBtn') && r('#tabSearchBtn').top > r('#tabs').top }; })()`);
-      check('in the rail: pinned tabs as an icon grid at the top, full-width labels and tabs, the search button at the end', geo.pin <= 40 && geo.label > 120 && geo.tab > 120 && geo.btn
+      check('in the rail: pinned icon grid, compact group pills, full-width tabs and search at the end', geo.pin <= 40 && geo.label > geo.pin && geo.label < geo.tab && geo.tab > 120 && geo.btn
         && await T(`getComputedStyle(document.getElementById('tabSearchBtn')).display === 'none'`), geo);
       const rc = await rect(rw, `.tab:not(.leaving)[data-id="${P2c}"]`), ra = await rect(rw, `.tab:not(.leaving)[data-id="${P2a}"]`), rb = await rect(rw, `.tab:not(.leaving)[data-id="${P2b}"]`);
       await drag(rw, { x: rc.cx, y: rc.cy }, { x: rc.cx, y: (ra.cy + rb.cy) / 2 });

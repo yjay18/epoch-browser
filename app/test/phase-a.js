@@ -26,6 +26,7 @@ class Contents extends EventEmitter {
   focus() {} send() {} stop() {} reload() { this.reloaded = true; }
   async loadURL(url) { this.url = url; this.entries.push({ url, title: this.title }); this.index = this.entries.length - 1; }
   async loadFile() {}
+  async executeJavaScriptInIsolatedWorld() { return { playing: !!this.realMedia, paused: false }; }
   close(opts) {
     if (opts?.waitForBeforeUnload && this.hang) return;
     if (opts?.waitForBeforeUnload && this.dirty) { this.emit('will-prevent-unload', { preventDefault() { throw new Error('must not override veto'); } }); return; }
@@ -90,7 +91,7 @@ function windowRecord(P) {
     assert.equal(await m.discard(two), false, 'active');
     m.pin(one, true); assert.equal(await m.discard(one), false, 'pinned'); m.pin(one, false);
     for (const name of ['video', 'pip']) { m.setMeta(one, { [name]: true }); assert.equal(await m.discard(one), false, name); m.setMeta(one, { [name]: false }); }
-    first.emit('media-started-playing'); first.emit('media-started-playing'); first.emit('media-paused'); assert.equal(await m.discard(one), false, 'another muted or PiP-disabled player is still running'); first.emit('media-paused');
+    first.realMedia = true; first.emit('media-started-playing'); first.emit('media-started-playing'); first.emit('media-paused'); assert.equal(await m.discard(one), false, 'another muted or PiP-disabled player is still running'); first.realMedia = false; first.emit('media-paused');
     first.dirty = true; assert.equal(await m.discard(one), false, 'real beforeunload veto'); assert.equal(nativeSheets, 0); assert.equal(first.dead, false); first.dirty = false;
     assert.equal(await m.discard(one, () => false), false, 'late agent reservation');
     assert.equal(await m.discard(one), true); assert.equal(first.dead, true); assert.equal(hooks, originalHooks);

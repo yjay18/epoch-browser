@@ -88,8 +88,8 @@ else if (location.protocol !== 'chrome-extension:') {
     // installs and removals anywhere in Dot, told by main (it checks this page again first): onInstalled / onUninstalled
     if (ok) listen = cb => { ipcRenderer.on('dot:store-event', (_e, d) => { try { cb(d); } catch {} }); };
   }
-  // 68: the owner's mini-player asks the top frame to run one Media Session action; only true/false goes back
-  const media = window === window.top && !ghost ? cb => { ipcRenderer.on('dot:media', (_e, n, op) => { let ok = false; try { ok = cb(String(op)) === true; } catch {} ipcRenderer.send('dot:media-done', n, ok); }); } : null;
+  // 68/84: top-frame media actions answer booleans; state answers three bounded flags.
+  const media = window === window.top && !ghost ? cb => { ipcRenderer.on('dot:media', (_e, n, op) => { if (!Number.isSafeInteger(n) || typeof op !== 'string' || !/^(state|(has|run):(nexttrack|previoustrack|play|pause))$/.test(op)) return; let ok = false; try { ok = cb(op); } catch {} ipcRenderer.send('dot:media-done', n, ok); }); } : null;
   // 69: this frame's fingerprint seed and whether cookie banners are rejected, from main's own facts (privacy-guard.js)
   let guard = null;
   try { guard = ipcRenderer.sendSync('dot:privacy'); } catch {}
@@ -407,7 +407,7 @@ function inPage(opts) {
   /** Electron gives the store's origin its own chrome.management (getAll, setEnabled, uninstall over the session's loaded
    *  extensions, no card): wherever the shim does not run on that origin, it is taken away. */
   /** 68: remember the page's own next/previous/play/pause handlers so the owner's mini-player can run them. Only an
-   * action name comes in (has:/run:) and only true/false goes out; no metadata, state or handler result leaves. */
+   * action name or state request comes in; only booleans leave, never metadata text or handler results. */
   function mediaActions(kit, listen) {
     const proto = typeof MediaSession === 'function' && MediaSession.prototype, set = proto && proto.setActionHandler;
     if (typeof set !== 'function') return;
@@ -419,6 +419,7 @@ function inPage(opts) {
       return r;
     } }.setActionHandler);
     listen(op => {
+      if (op === 'state') return { metadata: !!navigator.mediaSession.metadata, playing: navigator.mediaSession.playbackState === 'playing', paused: navigator.mediaSession.playbackState === 'paused' };
       const kind = kit.apply(slice, op, [0, 4]), action = kit.apply(slice, op, [4]);
       const fn = kit.apply(includes, ACTIONS, [action]) ? kit.apply(mapGet, handlers, [action]) : null;
       if (typeof fn !== 'function' || (kind !== 'has:' && kind !== 'run:')) return false;

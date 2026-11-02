@@ -8582,3 +8582,42 @@ sound, native input and macOS voice behavior remain integrator verification; thi
 Review item 40's tab squeeze and already-fixed Take notes behavior are intentionally unchanged. Image tools remains
 immediately beside Save image in the existing context-menu builder. No new dependency, shortcut, model call, key
 access, install or commit is introduced.
+
+## 84. Honest media player, tab strip dividers, new-tab button and tab groups
+
+- `media-state.js` replaces native play/pause counters with one transient observer per WebContents, shared by
+  `media-player.js` and `tabs.js`. Events debounce for 120 ms; eligible or audible sources reconcile every two seconds.
+  Isolated world 1014 reads only media-element flags: playing, paused mid-way, ended, duration, stream and video
+  visibility. Elements qualify at 15 seconds, for live streams, with Media Session metadata, or as visible videos.
+  Unstarted/ended elements and short sound effects never qualify. Sustained native audio without elements qualifies
+  after three seconds; known short/ended elements cannot be promoted by Chromium's lingering audible flag.
+  Paused sources remain available for ten minutes after last observed playback; a first mid-way pause starts that
+  bounded window too. Both paused retention and sleeping use
+  this same decision; discard reconciles again before its existing late eligibility and beforeunload checks.
+- The existing preload `dot:media`/`dot:media-done` path also accepts `state`. It returns only three boolean flags
+  (metadata present, playing, paused), never metadata text. Main validates that shape, request identity, owning
+  WebContents and its exact top frame; unsolicited replies, page/subframe/extension shell calls remain refused.
+  DOM reads and controls stay isolated; Media Session handlers stay in their existing preload hook. Navigation,
+  detach, renderer replacement and disposal cancel observers/timers; late navigation reads cannot restore old state.
+  No new UI channel, network request, permission, dependency or persistent data is added, including in private windows.
+- `shell/w6-tabs.css` supplies straight 1 px × 16 px muted separators between inactive tabs, hidden beside selected
+  or hovered tabs and at the strip ends. Tabs retain the shared motion lifecycle, rounded top corners, an opaque
+  surface on selection and the existing accent marker. Pins keep their sticky slots; the rail omits separators.
+  The strip sizes to its contents and shrinks/scrolls under overflow, keeping the existing New tab button immediately
+  after it. The flexible drag space precedes Search tabs, which stays at the right end. Button aria and ⌘T are unchanged.
+- Group pills use a dot, readable colour-mixed text, 16% tint and a 1 px tinted border. Tabs retain their normal
+  surfaces; a rounded 2 px line connects the pill and its tabs (down the left edge in the rail). Collapsed pills show
+  `Name · count`. Click/Enter/Space opens the existing group menu; Collapse group/Expand group is appended to that
+  menu, with the same live group checks. Arrow-key focus, focus-visible rings, rename and pointer drag/drop remain.
+- `test/w6-tabs.js`, appended to `npm run check`, exercises the real probe/observer and pure decisions: generated
+  event sequences, beep/ended suppression, paused expiry, live streams, visible video, Media Session, malformed and
+  wrong-frame replies, navigation reset and cleanup. Existing `test/phase-a.js` and `test/wave2-apps.js` fake actual
+  reconciled state rather than counters; `test/e2eTabs.js` expects chip-to-menu collapse/expand, the appended item,
+  compact tinted pills, normal grouped surfaces and 2 px lines in the strip and rail.
+- `test/e2eW6Tabs.js` is registered in the full suite and `DOT_E2E_ONLY=w6tabs`. Its separate temporary profile uses
+  generated 1 s/30 s loopback WAVs, mutes before playback, checks player and sleeping eligibility, sender rejection,
+  both themes, group menus/counts, plus placement/action and rail treatment. External-open/reveal functions are fakes.
+  `passW6Tabs` calls `test/shotW6Tabs.js` for nine hidden scenes: dark/light dividers, plus after last, expanded and
+  collapsed groups in both themes, beep hidden and long media shown. The fixture lives in `test/w6-media-fixture.js`.
+  Baseline PNG count is **257** (248 + 9), with the shot header and e2e count updated together. Electron e2e/shots
+  require the integrator's runtime; this builder runs only the Node checks and syntax checks.

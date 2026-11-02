@@ -1,0 +1,28 @@
+/* Calm tabs, straight separators and a compact group pill (§84). */
+:root:not(.rail) #tabs { flex: 0 1 auto; width: max-content; }
+:root:not(.rail) .row1 > .grow { flex: 1 0 12px; }
+:root:not(.rail) #tabSearchBtn { margin-left: auto; }
+.tab, .tab:is([data-group], .drag-in), .tab.gend { border-color: transparent; border-radius: 8px 8px 0 0; }
+.tab[aria-selected="true"] { border-color: transparent; background: color-mix(in srgb, var(--fg) 5.5%, var(--bg)); }
+.tab::before, .tab:is([data-group], .drag-in)::before { content: none; }
+:root:not(.rail) .tab.separator::before { content: ''; position: absolute; inset: auto 0 auto auto; width: 1px; height: 16px;
+  background: var(--line); z-index: auto; pointer-events: none; border-radius: 0; }
+:root:not(.rail) .tab.separator:hover::before, :root:not(.rail) .tab.separator:has(+ .tab:hover)::before { opacity: 0; }
+.glabel, .glabel:not(.collapsed), :root.rail .glabel, :root.rail .glabel:not(.collapsed) {
+  --gtext: color-mix(in srgb, var(--gc) 55%, var(--fg));
+  flex: 0 1 auto; width: max-content; min-width: 0; max-width: min(170px,100%); height: 26px; padding: 0 9px;
+  border-radius: 13px; border: 1px solid color-mix(in srgb, var(--gc) 35%, transparent);
+  color: var(--gtext); background: color-mix(in srgb, var(--gc) 16%, transparent);
+}
+.glabel.grey { --gtext: color-mix(in srgb, var(--gc) 25%, var(--fg)); }
+.glabel:is(:hover,:active,.dragging) { background: color-mix(in srgb, var(--gc) 23%, transparent); }
+.glabel .gdot { background: var(--gc); opacity: 1; }
+.glabel .gc:not(:empty)::before { content: '· '; }
+.glabel:not(.collapsed)::after, .tab:is([data-group], .drag-in)::after { height: 2px; border-radius: 1px; }
+.glabel:not(.collapsed)::after { left: -1px; right: -1px; bottom: -4px; }
+.tab:is([data-group], .drag-in)::after { left: -1px; right: -1px; bottom: -1px; }
+.tab.gend::after { border-radius: 0 1px 1px 0; }
+:root.rail .tab, :root.rail .tab.gend { border-radius: 6px; }
+:root.rail .glabel:not(.collapsed)::after { left: -1px; top: 0; bottom: -8px; width: 2px; height: auto; }
+:root.rail .tab:is([data-group], .drag-in)::after { width: 2px; height: auto; border-radius: 1px; }
+:root.rail .tab.gend::after { border-radius: 0 0 1px 1px; }

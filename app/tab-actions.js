@@ -447,7 +447,8 @@ function groupMenuItems(m, gid, P) {
     { label: 'Ungroup', click: live(() => m.dissolveGroup(gid)) },
     // the active tab closes last, so no other tab of the group is shown (and loaded) on the way
     { label: 'Close group', click: live(x => { const a = m.activeId(); closeMany(P, m, [...x.tabs.filter(t => t !== a), ...x.tabs.filter(t => t === a)]); }) },
-    ...(!P || P.incognito ? [] : [{ label: 'Move group to new window', enabled: !refuseMove(P, m, g.tabs, i ? i.total : 0, 'group'), click: live(() => moveGroupOut(P, m, gid, pc(P))) }])
+    ...(!P || P.incognito ? [] : [{ label: 'Move group to new window', enabled: !refuseMove(P, m, g.tabs, i ? i.total : 0, 'group'), click: live(() => moveGroupOut(P, m, gid, pc(P))) }]),
+    { label: g.collapsed ? 'Expand group' : 'Collapse group', click: live(x => m.updateGroup(gid, { collapsed: !x.collapsed })) }
   ];
 }
 
@@ -748,7 +749,7 @@ if (require.main === module) {
     // the group menu
     M = fake([{ id: 1, group: 7 }, { id: 2, group: 7 }, { id: 3 }, { id: 4, space: 'work' }], [{ id: 7, name: 'Trip', color: G }]); M.active = 1; sent.length = 0;
     t = groupMenuItems(M, 7, P);
-    assert.deepEqual(labels(t), ['Rename…', 'Colour', 'New tab in group', 'Ungroup', 'Close group', 'Move group to new window']);
+    assert.deepEqual(labels(t), ['Rename…', 'Colour', 'New tab in group', 'Ungroup', 'Close group', 'Move group to new window', 'Collapse group']);
     assert.deepEqual(t[1].submenu.map(i => i.label), ['Orange', 'Blue', 'Green', 'Purple', 'Yellow', 'Red', 'Grey']);
     assert.deepEqual(t[1].submenu.map(i => i.checked), [false, true, false, false, false, false, false]);
     assert.ok(t[5].enabled);

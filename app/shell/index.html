@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="shell.css">
 <link rel="stylesheet" href="../pages/panel-presets.css">
 <link rel="stylesheet" href="wave3-ai.css">
+<link rel="stylesheet" href="w6-tabs.css">
 </head>
 <body>
 <!-- Toolbar glyphs on a 7x7 LED grid, drawn once and reused with <use>. -->
@@ -46,9 +47,9 @@
     <button id="space" class="space" title="Space · click to switch" aria-haspopup="listbox" aria-expanded="false"><svg aria-hidden="true"><use href="#g-spaces"/></svg><span>Home</span></button>
     <div id="tabs" role="tablist" aria-label="Tabs"></div>
     <button id="newtab" class="icon" aria-label="New tab" title="New tab  ⌘T"><svg aria-hidden="true"><use href="#g-plus"/></svg></button>
+    <span class="grow" aria-hidden="true"></span>
     <!-- the tab pass (27.8): tab search; with vertical tabs it sits at the end of the rail's list -->
     <button id="tabSearchBtn" class="icon" aria-label="Search tabs" title="Search tabs  /tabs" aria-haspopup="listbox" aria-expanded="false" aria-controls="tabSearch"><svg aria-hidden="true"><use href="#g-tabs"/></svg></button>
-    <span class="grow" aria-hidden="true"></span>
     <!-- 31: pinned extensions' action buttons (icon, badge), then the menu with every extension -->
     <div id="exts" class="exts" role="group" aria-label="Extensions" hidden></div>
     <button id="extMenu" class="icon" aria-label="Extensions" title="Extensions" aria-haspopup="menu" hidden><svg aria-hidden="true"><use href="#g-ext"/></svg></button>
