@@ -173,6 +173,7 @@ module.exports = async h => {
       globalThis.fetch = (u, o) => { fetched.push(String(u)); return realFetch(u, o); };
       try {
         blocker._setListUrls({ easylist: at('127.0.0.1', '/lists/easylist.txt'), easyprivacy: at('127.0.0.1', '/lists/easyprivacy.txt') });
+        const fresh = blocker.status().updatedAt; if (fresh) blocker._setNow(() => fresh + 864e5); // shipped lists age in real time: test a day after they were fetched
         r = await blocker._check();
         check('the hourly check does nothing while the lists are under a week old', r === null && !fetched.length, r);
         const later = Date.now() + 8 * 864e5; blocker._setNow(() => later);

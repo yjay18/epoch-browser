@@ -1597,7 +1597,8 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     step({ field: f.field });
     if (f.kind === 'secret') throw new Error('refused: password or payment field');
     const forms = env.forms ||= new Set();
-    const form = f.form || page.url() + ':' + f.field;
+    const route = (u => { try { const x = new URL(u); return x.pathname + x.search; } catch { return u; } })(page.url());
+    const form = (f.form || page.url() + ':' + f.field) + '@' + route; // consent is per route: an in-page (SPA) move to a new page asks again, even in the same document
     if (!f.search && !forms.has(form)) {
       const kinds = f.personalKinds || [], includes = kinds.length ? ` Includes your ${kinds.length > 1 ? kinds.slice(0, -1).join(', ') + ' and ' : ''}${kinds.at(-1)}.` : '';
       if (!(await askUser({ action: 'form', target: f.formLabel || f.field, reason: `fill a form on ${hostOf(page.url())}`, question: `Fill “${safeLabel(f.formLabel || 'the form', env.personal)}” on ${hostOf(page.url())}?${includes}` }))) return DECLINED;
