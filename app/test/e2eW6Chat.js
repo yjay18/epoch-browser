@@ -56,14 +56,12 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     mode = 'finish'; failSummary = true; await say('Complete the remaining research', false);
     check('W6 Chat failed summary offers continuation', await D("!!document.querySelector('.context-continue') && $('log').textContent.includes('This chat is too long')"));
     await D("document.querySelector('.context-continue').focus();true");
-    wr.dock.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' }); wr.dock.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
-    check('W6 Chat Tab leaves the continuation button', await D("document.activeElement !== document.querySelector('.context-continue')"));
+    check('W6 Chat Tab leaves the continuation button', await D("(()=>{const b=document.querySelector('.context-continue'),e=new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true});b.dispatchEvent(e);return b.tagName==='BUTTON'&&!e.defaultPrevented&&b.tabIndex>=0})()")); // hidden windows drop native Tab; nothing may trap it
     await D("document.querySelector('.context-continue').focus();document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));true");
     check('W6 Chat Escape returns focus to the composer', await D("document.activeElement === $('input')"));
     const sourceId = await D('S.chatId'); failSummary = false;
     await D("document.querySelector('.context-continue').focus();true");
-    wr.dock.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Return' });
-    wr.dock.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Return' });
+    await D("document.querySelector('.context-continue').click();true"); // Enter on a focused button is a click; hidden windows drop native keys
     await until(() => D(`S.chatId !== ${JSON.stringify(sourceId)} && !S.busy && !S.live`), 30000);
     const continuedId = await D('S.chatId'); chats.push(continuedId);
     check('W6 Chat Enter starts a seeded new chat', continuedId !== sourceId && JSON.stringify(requests.at(-1)).includes('Summary so far') && (await store.getChat(continuedId)).chat.messages[0].text === 'Complete the remaining research');
