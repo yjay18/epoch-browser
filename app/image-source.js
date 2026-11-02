@@ -49,14 +49,14 @@ async function validateImageURL(session, value) {
 }
 async function fetchImage(wc, url, signal) {
   if (!wc || wc.isDestroyed() || !webURL(wc.getURL())) throw Error('Open an image on a web page first');
-  const before = wc.getURL(); require('./safe-browsing').assertPage(wc);
+  const documents = require('./page-document'), before = documents.snapshot(wc); require('./safe-browsing').assertPage(wc);
   // All original-image requests require a public destination, including public-page → private-image PNA requests.
   url = await validateImageURL(wc.session, url);
-  if (wc.isDestroyed() || wc.getURL() !== before || signal?.aborted) throw Error('Page changed · try again');
+  if (!documents.current(wc, before) || signal?.aborted) throw Error('Page changed · try again');
   // shortcut: Chromium re-resolves after resolveHost, leaving a DNS-rebinding window; upgrade when session transport can pin/attest the connected peer before sending.
   const r = await require('./http').fetchInSession(wc.session, url, { signal, redirect: 'error', cache: 'no-store' });
   const image = await readResponse(r);
-  if (wc.isDestroyed() || wc.getURL() !== before) throw Error('Page changed · try again');
+  if (!documents.current(wc, before)) throw Error('Page changed · try again');
   require('./safe-browsing').assertPage(wc); return image;
 }
 const OCR_PROMPT = 'Transcribe the visible text exactly, keep line breaks, output text only.';

@@ -101,7 +101,7 @@ async function scan(wc) {
 }
 const attestations = new WeakMap();
 async function captureFrame(wc, area) {
-  const url = wc.getURL();
+  const documents = require('./page-document'), document = documents.snapshot(wc), url = wc.getURL();
   if (!/^https?:/.test(url)) throw Error('Open a web page first');
   require('./safe-browsing').assertPage(wc);
   const before = await scan(wc);
@@ -112,7 +112,7 @@ async function captureFrame(wc, area) {
   }
   const after = await scan(wc);
   if(JSON.stringify(before.masks)!==JSON.stringify(after.masks))throw Error('Fields moved · try again');
-  if (wc.isDestroyed() || wc.getURL() !== url || before.width !== after.width || before.height !== after.height || raw.isEmpty()) throw Error('Page changed · select again');
+  if (!documents.current(wc, document) || before.width !== after.width || before.height !== after.height || raw.isEmpty()) throw Error('Page changed · select again');
   const { nativeImage } = require('electron'), img = nativeImage.createFromBuffer(raw.toPNG());
   const size = img.getSize(), buf = img.toBitmap();
   if (buf.length !== size.width * size.height * 4 || !before.width || !before.height) throw Error('Preview unavailable');
@@ -120,7 +120,7 @@ async function captureFrame(wc, area) {
   let out = nativeImage.createFromBitmap(buf, size).resize({ width: Math.max(1, Math.round(before.width * wc.getZoomFactor())) });
   if (area) out = out.crop(area);
   require('./safe-browsing').assertPage(wc);
-  attestations.set(out, { wc, url, masks: before.masks, width: before.width, height: before.height, zoom: wc.getZoomFactor(), area });
+  attestations.set(out, { wc, url: wc.getURL(), document, masks: before.masks, width: before.width, height: before.height, zoom: wc.getZoomFactor(), area });
   return out;
 }
 const captures = new WeakMap();

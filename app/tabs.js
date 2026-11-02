@@ -274,7 +274,7 @@ function createManager(o) {
     const wc = t.view.webContents, raw = wc.getURL() || t.pending, home = isHomeUrl(raw), err = errorOf(raw), title = wc.getTitle();
     const warning = require('./safe-browsing').warningOf(wc);
     const url = warning ? warning.displayUrl : home ? HOME_LABEL : t.internal ? INTERNAL[t.internal].label : err ? (isHomeUrl(err.url) ? HOME_LABEL : err.url) : raw;
-    return {
+    return require('./page-document').stamp({
       id: t.id,
       title: home ? 'Home' : t.internal ? INTERNAL[t.internal].title : err ? hostOf(err.url) : (title && title !== raw ? title : (t.lazy && t.savedTitle) || hostOf(raw)),
       url,
@@ -295,7 +295,7 @@ function createManager(o) {
       ...(splitOf(t.id) ? { split: splitState(t.id) } : {}),
       ...(t.pinned ? { pinned: true } : {}), ...(t.group != null ? { group: t.group } : {}), // 27.2
       ...(t.audible ? { audible: true } : {}), ...(isWeb(t) && wc.isAudioMuted() ? { muted: true } : {}) // 27.9
-    };
+    }, wc);
   }
   /** A web tab: not the start page, a plugin home view or a Dot page (27.9: only these mute). */
   const isWeb = t => !t.internal && !t.plugin && !isHomeUrl(t.view.webContents.getURL() || t.pending);
@@ -368,6 +368,7 @@ function createManager(o) {
 
   function wire(t) {
     const wc = t.view.webContents;
+    require('./page-document').track(wc);
     const mine = () => tabs.get(t.id) === t && !wc.isDestroyed();
     const changed = () => { if (tabs.get(t.id) === t) emit(); };
     // every listener is recorded, so detach() can hand the page back to a ghost without closing it (pass 4.5, 17.6.4)
@@ -428,6 +429,7 @@ function createManager(o) {
     // while an agent run holds the tab, its gate decides every main-frame navigation and redirect (agent.run).
     const guard = (e, url) => {
       const u = e.url || url;
+      if (require('./external-apps').classify(u)) { e.preventDefault(); if (t.gate) t.externalRefusal = require('./external-apps').OWNER; opts.onExternalApp?.(t, u); return; }
       if(e.isMainFrame!==false&&opts.profile){
         if(t.internal==='focus'&&u?.split('?')[0]===require('./focus').PAGE&&wc.getURL().split('?')[0]===require('./focus').PAGE){const action=new URL(u).searchParams.get('action');if(['allow','end'].includes(action)){e.preventDefault();require('./focus').action(opts.profile,t.id,action);return;}}
         if(require('./focus').blocks(opts.profile,u)){e.preventDefault();load(t,u);return;}
@@ -436,6 +438,7 @@ function createManager(o) {
     };
     on('will-navigate', guard);
     on('will-redirect', guard);
+    on('will-frame-navigate', guard);
     // A page leaving with unsaved changes (beforeunload): the event is synchronous, so a native sheet asks, not the bar.
     on('will-prevent-unload', e => {
       if (t.discarding) { t.discarding(false); return; }
@@ -460,6 +463,7 @@ function createManager(o) {
     // window.open and target=_blank: a real tab that keeps its opener (sign-in and payment pop-ups need it), at most one
     // per click or key press in the page, in the opener's space. Never from internal pages, never to settings or a file.
     wc.setWindowOpenHandler(({ url, disposition }) => {
+      if (require('./external-apps').classify(url)) { if (t.gate) t.externalRefusal = require('./external-apps').OWNER; opts.onExternalApp?.(t, url); return { action: 'deny' }; }
       const blank = !url || url === 'about:blank';
       if (t.internal || t.plugin || !(blank || (isAllowedUrl(url) && !/^file:/i.test(url))) || Date.now() - (t.gestureAt || 0) > GESTURE_MS) return { action: 'deny' };
       t.gestureAt = 0;
@@ -1077,6 +1081,9 @@ function createManager(o) {
     };
     return {
       tabId: id,
+      document: () => require('./page-document').track(W()).token,
+      navigating: () => require('./page-document').navigating(W()),
+      settle: () => require('./page-document').settle(W()),
       get isHome() { const wc = W(); return !wc.isDestroyed() && isHomeUrl(wc.getURL() || t.pending); },
       url: () => (W().isDestroyed() ? '' : W().getURL()),
       title: () => (W().isDestroyed() ? '' : W().getTitle()),
@@ -1089,13 +1096,16 @@ function createManager(o) {
         require('./safe-browsing').assertPage(W());
         await require('./safe-browsing').agentCheck(W().getURL(), opts.profile, W());
         if (t.lazy) await waitLoad(t, AGENT_WAIT_MS); // an @-mentioned tab restored but never shown
-        return bounded(W().executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true));
+        const result = await bounded(W().executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true));
+        if (t.externalRefusal) { const message = t.externalRefusal; t.externalRefusal = ''; throw Error(message); }
+        return result;
       },
       getGate: () => t.gate,
       /** fn(url) -> boolean decides every main-frame navigation and redirect in this tab; null removes it. */
-      setGate(fn, expected) { if (expected && t.gate !== expected) return false; require('./safe-browsing').markAgent(W(), !!fn); t.gate = typeof fn === 'function' ? fn : null; },
+      setGate(fn, expected) { if (expected && t.gate !== expected) return false; require('./safe-browsing').markAgent(W(), !!fn); t.gate = typeof fn === 'function' ? fn : null; if (!t.gate) t.externalRefusal = ''; },
       async navigate(input) {
         alive();
+        if (require('./external-apps').classify(input)) return { ok: false, error: 'owner', message: require('./external-apps').OWNER };
         const n = norm(String(input));
         if (!n.ok) return n;
         if (n.internal || isInternalUrl(n.url)) return fail('blocked-url');
@@ -1610,7 +1620,7 @@ if (require.main === module) {
   // detach keeps the page alive, out of the strip; dispose closes every page and forgets the window
   const bwc = B.wcOf(b1), view = B.detach(b1);
   assert.ok(view && !bwc.isDestroyed() && B.wcOf(b1) === null && !B.list().tabs.some(t => t.id === b1));
-  assert.ok(bwc.listeners('did-navigate').length === 0, 'its listeners came off');
+  assert.ok(bwc.listeners('did-navigate').length === 1, 'only the document tracker stays with the detached page');
   const n = changes.b; const left = B.wcOf(B.activeId());
   B.dispose();
   assert.ok(left.isDestroyed() && of(PB) === null && managerOf(b1) === null);

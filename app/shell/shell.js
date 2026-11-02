@@ -136,7 +136,7 @@ function motionDuration(token) {
   return parseFloat(value) * (value.endsWith('ms') ? 1 : 1000) || 0;
 }
 function syncOverlay() {
-  const blocking = window.dotConsent?.open() || window.dotVoicePill?.open() || window.dotWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
+  const blocking = window.dotConsent?.open() || window.dotExternalAppsUI?.open() || window.dotVoicePill?.open() || window.dotWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
     || $('#imagePopover')?.hidden === false || $('#phonePopover')?.hidden === false || $('#aiPopover')?.hidden === false || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay || $('#downloadsPanel')?.hidden === false;
   const pageOpen = !!window.dotWave2?.pageOpen() || !!window.dotWave3Import?.pageOpen();
   const pageOnly = !blocking && pageOpen, want = !!blocking || pageOpen;
@@ -2423,7 +2423,7 @@ document.addEventListener('pointerdown', () => dot.navigation.hideHover());
 
 // Shared shortcut logic loads before the trusted Wave 2 surfaces; no tab gets these scripts.
 (async () => {
-  for (const src of ['../shortcuts.js', '../site-keywords.js', 'wave2.js', '../pages/import.js', 'import-view.js', '../pages/audio-capture.js', 'voice-pill.js', '../pages/import-samples.js', 'consent-sheet.js']) await new Promise((resolve, reject) => {
+  for (const src of ['../shortcuts.js', '../site-keywords.js', 'wave2.js', '../pages/import.js', 'import-view.js', '../pages/audio-capture.js', 'voice-pill.js', '../pages/import-samples.js', 'consent-sheet.js', 'external-apps.js']) await new Promise((resolve, reject) => {
     const script = document.createElement('script'); script.src = src; script.onload = resolve; script.onerror = reject; document.head.append(script);
   });
   window.dotWave3Import?.sync();

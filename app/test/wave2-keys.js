@@ -83,7 +83,8 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-wave2-'));
     assert.equal((await require('../reading').snapshot(A, { tabId: 1, url: article.url }, manager)).text, article.text);
     assert.ok(code.includes('guardedRead') && code.includes('snapshot'));
     assert.equal(await require('../reading').snapshot(A, { tabId: 2 }, manager), null);
-    current = 'https://reading.test/changed'; assert.equal(await require('../reading').snapshot(A, { tabId: 1 }, manager), null);
+    current = 'https://reading.test/changed'; assert.equal((await require('../reading').snapshot(A, { tabId: 1 }, manager)).url, current, 'same-document routes return the current address');
+    current = 'https://other.test/changed'; assert.equal(await require('../reading').snapshot(A, { tabId: 1 }, manager), null, 'a different origin cannot attest the selected document');
     // Use the runtime's own article data: no image URLs or card-like text enter the saved copy.
     const context = vm.createContext({ window: { __dotReading: { snapshot: () => ({ title: 'Runtime', text: 'Body' }) } } });
     assert.equal(vm.runInContext(`(${require('../reading-page').readingPage})('snapshot')`, context).text, 'Body');

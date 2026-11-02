@@ -1,6 +1,7 @@
 // Owner-only picker in a separate trusted view. Attachment bytes stay in memory in the sending window.
 'use strict';
 const path = require('node:path'), crypto = require('node:crypto'), capture = require('./page-capture');
+const documents = require('./page-document');
 const pending = new Map(), attachments = new Map(), starting = new Set();
 let ctx;
 const clean = (s, n = 2000) => { const t = String(s || '').replace(/\s+/g, ' ').trim().slice(0, n); return require('./takeover').secretText(t) ? '' : t; };
@@ -36,16 +37,16 @@ async function beginPicker({ profile: P, W, purpose }) {
   const id = active?.internal === 'chat' ? tabs.lastWebTab() : active?.id;
   const wc = tabs.wcOf(id), page = tabs.viewOf(id);
   if (!wc || !page || !/^https?:/.test(wc.getURL())) throw Error('Open a web page first');
-  const url = wc.getURL(), b = page.getBounds(), zoom = wc.getZoomFactor();
+  const document = documents.snapshot(wc), url = wc.getURL(), b = page.getBounds(), zoom = wc.getZoomFactor();
   const image = await capture.capture(wc);
-  if (wc.isDestroyed() || wc.getURL() !== url || W.win.isDestroyed() || tabs.activeId()!==active.id) throw Error('Page changed · select again');
+  if (!documents.current(wc, document) || W.win.isDestroyed() || tabs.activeId()!==active.id) throw Error('Page changed · select again');
   const { WebContentsView } = require('electron');
   const view = new WebContentsView({ webPreferences: { ...(ctx.isTest ? { offscreen: true } : {}), sandbox: true, contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, 'pages/preload-selection.js') } });
   view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   view.webContents.on('will-navigate', e => e.preventDefault());
   view.setBounds(b); W.win.contentView.addChildView(view);
   return new Promise(resolve => {
-    const s = { W, P, tabs, id, purpose, wc, view, url, b, zoom, image, ended: false, busy: false,
+    const s = { W, P, tabs, id, purpose, wc, view, url, document, b, zoom, image, ended: false, busy: false,
       end(result = { ok: false, error: 'cancelled' }) {
         if (s.ended) return; s.ended = true; clearInterval(s.timer); clearTimeout(s.deadline);
         if (pending.get(W) === s) pending.delete(W);
@@ -53,7 +54,7 @@ async function beginPicker({ profile: P, W, purpose }) {
         if (!view.webContents.isDestroyed()) view.webContents.close();
         resolve(result);
       } };
-    s.timer = setInterval(() => { if (W.win.isDestroyed() || wc.isDestroyed() || wc.getURL() !== url || tabs.activeId() !== active.id || JSON.stringify(page.getBounds()) !== JSON.stringify(b) || wc.getZoomFactor() !== zoom) s.end(); }, 150);
+    s.timer = setInterval(() => { if (W.win.isDestroyed() || !documents.current(wc, document) || tabs.activeId() !== active.id || JSON.stringify(page.getBounds()) !== JSON.stringify(b) || wc.getZoomFactor() !== zoom) s.end(); }, 150);
     s.timer.unref(); s.deadline = setTimeout(() => s.end(), 120000); s.deadline.unref();
     pending.set(W, s);
     view.webContents.once('did-finish-load', () => { if (!s.ended) { view.webContents.send('selection:show', { image: image.toDataURL(), width: b.width, height: b.height }); view.webContents.focus(); } });
@@ -61,13 +62,13 @@ async function beginPicker({ profile: P, W, purpose }) {
   });
 }
 async function pick(s, p) {
-  if (s.ended || s.busy || s.wc.isDestroyed() || s.wc.getURL() !== s.url) return { ok: false };
+  if (s.ended || s.busy || !documents.current(s.wc, s.document)) return { ok: false };
   if (p.cancel === true) { s.end(); return { ok: true }; }
   if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return { ok: false };
   const query = { x: p.x / s.zoom, y: p.y / s.zoom };
   if (p.rect) { const r = rect(p.rect, s.b); query.rect = Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v / s.zoom])); }
   const result = await capture.inspect(s.wc, query), raw = result.selection;
-  if (!raw || s.ended || s.wc.getURL() !== s.url) return { ok: false, message: 'Choose content outside fields' };
+  if (!raw || s.ended || !documents.current(s.wc, s.document)) return { ok: false, message: 'Choose content outside fields' };
   const area = rect(Object.fromEntries(Object.entries(raw.rect).map(([k, v]) => [k, v * s.zoom])), s.b);
   if (!p.commit) return { ok: true, rect: area };
   s.busy = true;

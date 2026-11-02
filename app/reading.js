@@ -1,5 +1,6 @@
 // Owner-only reading commands. Page content is data; this module exposes no agent tool.
 'use strict';
+const documents = require('./page-document');
 const { readingPage } = require('./reading-page');
 const { refusal, guardedRead, BANK_SITES } = require('./page-context');
 const { AUTH_SITES, AUTH_HOSTS } = require('./blocker');
@@ -35,10 +36,11 @@ function validate(text, batch) {
 }
 function source(op, arg) { return `(${readingPage})(${JSON.stringify(op)},${JSON.stringify(arg || {})})`; }
 async function exec(wc, url, op, arg, guard = true) {
+  const before = documents.snapshot(wc);
   const read = source(op, arg);
   const code = guard ? `(${guardedRead})(${JSON.stringify(url)},${JSON.stringify(sites)},(${refusal}),false,()=>(${read}))` : read;
   const result = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code }]);
-  if (wc.isDestroyed() || wc.getURL() !== url) throw new Error('The page changed');
+  if (!documents.current(wc, before)) throw new Error('The page changed');
   if (guard && !result?.ok) throw new Error('Translation unavailable on sign-in, bank or payment pages');
   return guard ? result.page : result;
 }
@@ -49,9 +51,9 @@ function target(P, p, manager) {
   const m = manager || require('./tabs').of(P), active = m?.list().tabs.find(t => t.id === m.activeId());
   const id = active?.internal === 'chat' && p.tabId === m.lastWebTab?.() ? p.tabId : m?.activeId();
   const t = m?.list().tabs.find(t => t.id === id);
-  if (!t || (p.tabId != null && p.tabId !== t.id) || (p.url != null && p.url !== t.url) || t.internal || t.isHome || t.error || !/^https?:/.test(t.url)) return null;
+  if (!t || (p.tabId != null && p.tabId !== t.id) || (p.url != null && documents.origin(p.url) !== documents.origin(t.url)) || t.internal || t.isHome || t.error || !/^https?:/.test(t.url)) return null;
   const wc = m.wcOf(t.id);
-  return wc && wc.getURL() === t.url ? { m, t, wc } : null;
+  return wc && documents.origin(wc.getURL()) === documents.origin(t.url) ? { m, t, wc } : null;
 }
 function view(s) { return { readable: !!s.readable, reader: !!s.reader, translating: !!s.ctrl, language: s.language || '', offer: !!s.offer, message: s.message || '' }; }
 function publish(s) { if (!s.wc.isDestroyed()) s.send('reading:update', { tabId: s.id, url: s.url, ...view(s) }); }
@@ -61,7 +63,7 @@ async function probe(s) {
   if (!/^https?:/.test(url)) return;
   try {
     const data = await exec(s.wc, url, 'probe', {}, false);
-    if (states.get(s.wc) !== s || s.url !== url) return;
+    if (states.get(s.wc) !== s || !documents.current(s.wc, s.document)) return;
     s.readable = data.readable; s.reader = data.reader;
     s.language = language(data.declared) || detect(data.sample);
     s.offer = !s.P.incognito && !!s.language && s.language.split('-')[0] !== settings.of(s.P).get('reading').language.split('-')[0]
@@ -72,7 +74,7 @@ async function probe(s) {
 function watch(P, id, wc, send) {
   const reset = () => {
     const old = states.get(wc); if (old) cancel(old);
-    states.set(wc, { P, id, wc, send, url: wc.getURL(), cache: new Map() });
+    states.set(wc, { P, id, wc, send, url: wc.getURL(), document: documents.snapshot(wc), cache: new Map() });
   };
   reset();
   const navigated = (_e, _url, inPlace, main) => {
@@ -82,13 +84,13 @@ function watch(P, id, wc, send) {
     reset(); publish(states.get(wc));
   };
   const ready = () => { const s = states.get(wc); s.url = wc.getURL(); probe(s); };
-  const inPage = (_e, _url, main) => { if (main === false) return; const s = states.get(wc); cancel(s); exec(wc, wc.getURL(), 'stop', {}, false).catch(() => {}); reset(); ready(); };
-  wc.on('did-start-navigation', navigated); wc.on('did-finish-load', ready); wc.on('did-navigate-in-page', inPage);
-  const dispose = () => { const s = states.get(wc); if (s) cancel(s); states.delete(wc); wc.removeListener('did-start-navigation', navigated); wc.removeListener('did-finish-load', ready); wc.removeListener('did-navigate-in-page', inPage); wc.removeListener('destroyed', dispose); };
+  const inPage = (_e, _url, main) => { if (main === false) return; const s = states.get(wc); s.url = wc.getURL(); if (refusal({ url: s.url, title: wc.getTitle() }, sites)) { cancel(s); exec(wc, s.url, 'stop', {}, false).catch(() => {}); } ready(); };
+  wc.on('did-navigate', reset); wc.on('did-start-navigation', navigated); wc.on('did-finish-load', ready); wc.on('did-navigate-in-page', inPage);
+  const dispose = () => { const s = states.get(wc); if (s) cancel(s); states.delete(wc); wc.removeListener('did-navigate', reset); wc.removeListener('did-start-navigation', navigated); wc.removeListener('did-finish-load', ready); wc.removeListener('did-navigate-in-page', inPage); wc.removeListener('destroyed', dispose); };
   wc.on('destroyed', dispose); return dispose;
 }
 async function pump(s, ctrl, to) {
-  const current = () => states.get(s.wc) === s && s.ctrl === ctrl && !ctrl.signal.aborted && !s.wc.isDestroyed() && s.wc.getURL() === s.url;
+  const current = () => states.get(s.wc) === s && s.ctrl === ctrl && !ctrl.signal.aborted && documents.current(s.wc, s.document);
   try {
     if (!current()) return;
     if (privateFrame(s.wc)) throw new Error('Translation unavailable on sign-in, bank or payment pages');
@@ -158,7 +160,7 @@ async function snapshot(P, p = {}, manager) {
   if (!x || privateFrame(x.wc) || refusal({ ...x.t, incognito: false }, sites)) return null;
   const data = await exec(x.wc, x.t.url, 'snapshot');
   if (!target(P, { tabId: x.t.id, url: x.t.url }, x.m) || privateFrame(x.wc)) return null;
-  return data && { ...data, url: x.t.url };
+  return data && { ...data, url: x.wc.getURL() };
 }
 function register(ctx) {
   ctx.handle('reading:state', async (p, { profile: P, W }) => {

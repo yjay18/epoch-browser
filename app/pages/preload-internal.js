@@ -181,3 +181,8 @@ if (typeof location !== 'undefined' && location.protocol === 'file:' && /\/(?:sh
     stop: () => ipcRenderer.invoke('media:stop', {})
   });
 }
+
+if (page === 'settings') contextBridge.exposeInMainWorld('dotExternalApps', {
+  list: () => ipcRenderer.invoke('external-apps:list', {}),
+  remove: (origin, scheme) => ipcRenderer.invoke('external-apps:remove', { origin, scheme })
+});

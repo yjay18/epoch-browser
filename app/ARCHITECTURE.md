@@ -8789,3 +8789,56 @@ injected shell/drag fakes. Test-only screenshot list/renderer fixtures are disab
 mixed active/finished/failed panel in dark/light, and grouped page in dark/light. Six new PNGs bring the expected total
 from 248 to **254**. Node checks run in this lane; Electron e2e, native dragging and screenshot visual proof require the
 integrator's unsandboxed hidden run.
+
+## 81. Reading changing pages and opening other apps
+
+`page-document.js` owns one counter/token per WebContents. Only main-frame `did-navigate` commits replace the token;
+`did-navigate-in-page` never does. A main-frame cross-document load is in flight from `did-start-navigation` until it
+commits or loading stops (app links, downloads and 204s stop without a commit). Tab and ghost page adapters expose
+`document`, `navigating` and `settle` without exposing WebContents. Tab-state Send snapshots retain a non-serialized
+document attestation. Reads compare the token and HTTP(S) origin before/after asynchronous work. Path, query and hash
+rewrites within that document are allowed. A chat read whose tab moved to another document on the asked-about origin
+after Send (a redirect) reads that document once it settles; another origin answers “The page changed. Send your
+question again.” Extraction uses the actual URL, and automatic chat keeps its existing query/fragment scrubbing when
+presenting addresses to the model. URL/title, embedded-frame, password/card and Safe
+Browsing checks still run on the current page; a History API route to `/login` remains refused by automatic reading,
+and that route refusal runs before the embedded-frame check, whose frame list includes the page itself.
+Explicit attachments and browsing reads retain their existing distinct refusal policies.
+
+`read_page` and explicit chat reads wait for loading to stop (at most eight seconds), including a 400 ms quiet period
+for newly committed documents with scheduled redirects; a committed page still loading slow resources is then read,
+while a document still being replaced is not. A load that commits or starts during a read retries, at most twice.
+Persistent reloads return “The page kept reloading · try again after it settles”. Reader/translation, read aloud, selection,
+image actions, original-image fetches and masked-capture attestations use the same identity rule while retaining their
+own field, viewport, geometry and privacy guards. Translation continues across benign History API rewrites and stops
+on a refused route. Agent form grants use the isolated world's document lifetime and element identity, so a query
+rewrite no longer changes a form's identity. Click target/href and field classification checks remain intact.
+
+`external-apps.js` handles external protocols from tab `will-navigate`, `will-redirect`, `will-frame-navigate` and
+window-open guards; in-tab navigation is always prevented. It rejects the specified internal/active-content schemes,
+malformed/credential-bearing URLs and raw or canonical URLs over 2,048 characters. Main resolves the local app name
+with `app.getApplicationNameForProtocol`. Missing handlers show one quiet notice per scheme/document. A gesture within
+five seconds opens the bar-anchored owner sheet; otherwise only a quiet Open chip appears. Neither a page nor an
+extension has consent IPC. Requests use opaque one-use tokens, expire after 60 seconds and recheck the originating
+window/tab/document/origin and foreground state before calling `shell.openExternal(url,{activate:true})`. Agent gates,
+ghosts (including surfaced ghosts), peeks and internal/plugin pages cannot launch an app. Agent tools report
+“Opening other apps needs the owner”. No HTTP request is added; existing main-process HTTP remains through `http.js`.
+
+Normal profiles store up to 1,000 `{origin,scheme,name}` allows in `<profile>/external-apps.json` through
+`store.writePrivate`, keyed by exact origin plus scheme. Remembered consent permits at most one foreground launch per
+document. Private windows do not read or save this file, never inherit remembered consent, hide the checkbox and
+refuse `remember:true`. Settings' existing site-permissions area appends Open other apps with Remove; private removal
+is also refused. New shell channels are `external-apps:state` and `external-apps:reply`; settings main frames alone get
+`external-apps:list` and `external-apps:remove`, all through the existing sender/profile/frame checks and validated
+payloads. Shell UI uses shared theme/motion tokens, `panel-presets` with `data/external-app-symbols.json`, keyboard
+focus, Tab/Enter/Escape and arrow navigation. Reduced motion stays still.
+
+`external-apps-test.js` replaces `shell.openExternal` and `shell.showItemInFolder` with injected fakes before test
+windows exist; protocol names/openers also default to inert fakes in smoke/shot mode. `test/w6-browse.js` is appended
+to `npm run check`. `test/e2eW6Browse.js` uses local changing/redirect/login fixtures, a local streaming fake model and
+fake app handlers; the focused suite is `DOT_E2E_ONLY=browse`. The hidden window aligns page timers to whole seconds and
+drops native presses before a tab's DOM, so fixture tabs disable background throttling, link clicks pair a native press
+(main's gesture) with a DOM click carrying user activation, and the redirect read is asked while a delayed redirect is
+in flight. Existing context, translation, reading-list and image attestation regressions now assert document identity. `passW6Browse` calls `test/shotW6Browse.js` for confirm dark,
+confirm light, quiet chip and Settings list: four new scenes, **252 PNGs** total. Electron/e2e/shot execution and native
+visual/input proof remain the integrator's checks; this worktree cannot run Electron.

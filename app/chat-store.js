@@ -599,7 +599,7 @@ function create(c = {}) {
         try { r = await require('./sidebar').readOwnerPanel(W, f, { signal, safetyStart, readSource: agent.READ_PAGE_JS }); }
         catch (e) { refused = e.message; }
       }
-      if (pg && !pg.isHome) { try { r = await pg.exec(agent.READ_PAGE_JS); } catch { r = null; } }
+      if (pg && !pg.isHome) { try { r = await require('./page-document').read(pg, () => pg.exec(agent.READ_PAGE_JS)); } catch { r = null; } }
       if (signal && signal.aborted) throw fail('stopped', 'stopped');
       const name = f.page ? 'this page' : '@' + f.ref;
       if (!r || typeof r.text !== 'string') {

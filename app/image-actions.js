@@ -1,6 +1,7 @@
 // Owner image actions and shell result card. Page bytes/answers stay bound to the exact window and document.
 'use strict';
 const crypto = require('node:crypto'), source = require('./image-source'), media = require('./media-ai');
+const documents = require('./page-document');
 const states = new Map(); let ctx;
 const bad = message => ({ ok: false, error: 'bad-input', message });
 const send = (W, value) => { if (!W.shellView.webContents.isDestroyed()) W.shellView.webContents.send('image:card', value); };
@@ -14,12 +15,12 @@ function close(W) {
 }
 function live(W, token) {
   const s = states.get(W);
-  return s && s.token === token && !s.ctrl.signal.aborted && !s.wc.isDestroyed() && s.wc.getURL() === s.url && W.tabs.activeId() === s.tabId ? s : null;
+  return s && s.token === token && !s.ctrl.signal.aborted && documents.current(s.wc, s.document) && W.tabs.activeId() === s.tabId ? s : null;
 }
 function start(W, id, data = {}) {
   close(W); const wc = W.tabs.wcOf(id);
   if (!wc || !source.webURL(wc.getURL())) throw Error('Open a web page first');
-  const s = { token: crypto.randomUUID(), tabId: id, wc, url: wc.getURL(), ctrl: new AbortController(), ...data };
+  const s = { token: crypto.randomUUID(), tabId: id, wc, document: documents.snapshot(wc), url: wc.getURL(), ctrl: new AbortController(), ...data };
   states.set(W, s); const until = Date.now() + 30 * 60 * 1000;
   const end = () => close(W), navigate = (_e, _url, same, main) => { if (main && !same) close(W); };
   s.listeners = [['did-start-navigation', navigate], ['render-process-gone', end], ['destroyed', end]];
@@ -74,11 +75,11 @@ function imageElement(p, check = false) {
   b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height };
 }
 async function captureImage(wc, p) {
-  const capture = require('./page-capture'), url = wc.getURL(), zoom = wc.getZoomFactor();
+  const capture = require('./page-capture'), document = documents.snapshot(wc), zoom = wc.getZoomFactor();
   const inspect = check => wc.executeJavaScriptInIsolatedWorld(capture.WORLD, [{ code: `(${imageElement})(${JSON.stringify({ x: p.x, y: p.y })},${check})` }], true);
   try {
     const before = await inspect(false), image = await capture.capture(wc), a = capture.attestation(image), after = await inspect(true);
-    if (!a || a.wc !== wc || a.url !== url || a.area || wc.isDestroyed() || wc.getURL() !== url || a.zoom !== zoom || wc.getZoomFactor() !== zoom || !before || !after || ['x', 'y', 'width', 'height'].some(k => !Number.isFinite(before[k]) || before[k] !== after[k])) throw Error();
+    if (!a || a.wc !== wc || !documents.same(document, a.document) || a.area || !documents.current(wc, document) || a.zoom !== zoom || wc.getZoomFactor() !== zoom || !before || !after || ['x', 'y', 'width', 'height'].some(k => !Number.isFinite(before[k]) || before[k] !== after[k])) throw Error();
     const x = Math.max(0, before.x), y = Math.max(0, before.y), right = Math.min(a.width, before.x + before.width), bottom = Math.min(a.height, before.y + before.height);
     if (right <= x || bottom <= y || a.masks.some(m => m.x - 3 < right && m.x + m.width + 3 > x && m.y - 3 < bottom && m.y + m.height + 3 > y)) throw Error();
     const rect = { x: Math.ceil(x * zoom), y: Math.ceil(y * zoom), width: Math.floor(right * zoom) - Math.ceil(x * zoom), height: Math.floor(bottom * zoom) - Math.ceil(y * zoom) };
@@ -87,16 +88,16 @@ async function captureImage(wc, p) {
   } catch { throw Error('This image is near a private field'); }
 }
 async function contextAction(W, id, p, action) {
-  const wc = W.tabs.wcOf(id), page = wc?.getURL();
+  const wc = W.tabs.wcOf(id), page = wc?.getURL(), document = wc && documents.snapshot(wc);
   if (!source.webURL(page)) return bad('Image actions are unavailable on Dot pages');
   if (action === 'lens') {
     const url = source.lensURL(p.srcURL); if (!url) return bad('Find image source needs an http or https image URL');
     if (W.profile.incognito && !await require('./page-selection').confirmPrivate(ctx, W, { origin: 'Google Lens', text: 'Send this image URL to Google?', label: 'Open Lens' })) return bad('Cancelled');
-    if (wc.isDestroyed() || wc.getURL() !== page) return bad('Page changed · try again');
+    if (!documents.current(wc, document)) return bad('Page changed · try again');
     return { ok: true, id: W.tabs.create({ url, space: W.tabs.spaceOf(id) }) };
   }
   if (action !== 'edit' && !await confirm(W)) return bad('Cancelled');
-  if (wc.isDestroyed() || wc.getURL() !== page || W.tabs.activeId() !== id) return bad('Page changed · try again');
+  if (!documents.current(wc, document) || W.tabs.activeId() !== id) return bad('Page changed · try again');
   const s = start(W, id, { title: action === 'edit' ? 'Edit image' : 'Image', x: p.x, y: p.y });
   try {
     const image = action === 'edit' ? await source.fetchImage(wc, p.srcURL, s.ctrl.signal) : await captureImage(wc, p);

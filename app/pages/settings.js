@@ -1468,3 +1468,6 @@ function renderSiteApps() {
   }));
   $('appsEmpty').hidden = S.settings.siteApps.length > 0;
 }
+
+// The permission list owns this small appended surface.
+const externalAppsScript = document.createElement('script'); externalAppsScript.src = 'external-apps.js'; document.body.append(externalAppsScript);

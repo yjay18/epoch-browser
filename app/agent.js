@@ -371,7 +371,7 @@ function pageTool(op, a) {
     if (kind !== 'secret') el.setAttribute('data-dot-agent', a.token);
     const form = formOf(el), search = searchOf(el, form);
     const state = globalThis.__dotAgentForms ||= { ids: new WeakMap(), seq: 0 };
-    if (state.url !== location.href) { state.url = location.href; state.doc = String(Date.now()) + Math.random(); }
+    if (!state.doc) { state.origin = location.origin; state.doc = String(Date.now()) + Math.random(); }
     if (!state.ids.has(form)) state.ids.set(form, ++state.seq);
     const heading = form.querySelector('legend, h1, h2, h3');
     const formLabel = clean(form.getAttribute('aria-label') || (heading && heading.innerText) || 'the form').slice(0, 80);
@@ -389,7 +389,7 @@ function pageTool(op, a) {
     const form = formOf(el);
     const state = globalThis.__dotAgentForms;
     if (a.search !== undefined && searchOf(el, form) !== a.search) return { ok: false, error: 'the field changed; read the page again' };
-    if (a.form && (!state || state.url !== location.href || a.form !== state.doc + ':' + state.ids.get(form))) return { ok: false, error: 'the form changed; read the page again' };
+    if (a.form && (!state || state.origin !== location.origin || a.form !== state.doc + ':' + state.ids.get(form))) return { ok: false, error: 'the form changed; read the page again' };
     if (fieldOf(el) !== a.field || kindOfEl(el) !== a.kind) return { ok: false, error: 'the field changed; read the page again' };
     el.focus();
     if (el.isContentEditable) {
@@ -1482,6 +1482,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
         tabEdits ||= require('./tab-actions').chatTurn(profile, tabManager, { signal, confirm, ownerAsked,
           tainted: () => tabState().tabTainted === true });
         if (name === 'open_tab') {
+          if (require('./external-apps').classify(input.url)) throw Error('Opening other apps needs the owner');
           const dest = tabManager.normalizeInput(input.url);
           if (!dest.ok || !/^https?:/i.test(dest.url)) throw new Error('only http and https pages are allowed');
           const policy = navigationPolicy(dest.url, profile, env.personal, { model: true });
@@ -1551,6 +1552,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
   assertAgentSite(page.url(), profile);
   await guard(() => require('./trusted-signin').check({ page, tk, profile, unattended: env.unattended === true, dryRun: env.dryRun === true, noPaymentActions: env.unattended === true && ['click', 'type', 'login'].includes(name) }));
   const destination = async (url, action, model = false) => {
+    if (require('./external-apps').classify(url)) throw Error('Opening other apps needs the owner');
     const dest = normalizeInput(url);
     if (!dest.ok || !/^https?:/i.test(dest.url)) throw new Error(`navigation refused (${dest.ok ? 'blocked-url' : dest.error}); only http and https pages are allowed`);
     if (model && /^https?:/i.test(page.url()) && await exec(inPage('href', { url: dest.url })) === true) model = false;
@@ -1603,7 +1605,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
   if (name === 'read_page') {
     log({ kind: 'tool', text: 'read_page' });
     step({ host: hostOf(page.url()).replace(/^www\./, '') });
-    return readPage ? guard(() => { assertAgentSite(page.url(), tk?.profile || env.profile); return readPage(page, !!(env.front?.opened.includes(page) || env.ghosts?.includes(page))); }) : exec(READ_PAGE_JS);
+    return readPage ? guard(() => { assertAgentSite(page.url(), tk?.profile || env.profile); return readPage(page, !!(env.front?.opened.includes(page) || env.ghosts?.includes(page))); }) : require('./page-document').read(page, () => exec(READ_PAGE_JS));
   }
   if (name === 'navigate') {
     const url = s('url').trim();
@@ -1654,6 +1656,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     const m = await exec(inPage('mark', { text, token }));
     if (!m || !m.found) throw new Error(`no visible link or button matches "${short(text, 80)}"`);
     const href = typeof m.href === 'string' ? m.href : '';
+    if (require('./external-apps').classify(href)) throw Error('Opening other apps needs the owner');
     if (/^https?:/i.test(href)) await require('./safe-browsing').agentCheck(href, tk?.profile);
     log({ kind: 'tool', text: `click · ${m.label}` });
     step({ label: m.label });
