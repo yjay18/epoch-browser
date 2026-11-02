@@ -1074,7 +1074,7 @@ function createManager(o) {
     return {
       tabId: id,
       document: () => require('./page-document').track(W()).token,
-      loading: () => W().isLoading(),
+      navigating: () => require('./page-document').navigating(W()),
       settle: () => require('./page-document').settle(W()),
       get isHome() { const wc = W(); return !wc.isDestroyed() && isHomeUrl(wc.getURL() || t.pending); },
       url: () => (W().isDestroyed() ? '' : W().getURL()),

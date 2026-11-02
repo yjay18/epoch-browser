@@ -8586,16 +8586,22 @@ access, install or commit is introduced.
 ## 81. Reading changing pages and opening other apps
 
 `page-document.js` owns one counter/token per WebContents. Only main-frame `did-navigate` commits replace the token;
-`did-navigate-in-page` never does. Tab and ghost page adapters expose `document`, `loading` and `settle` without
-exposing WebContents. Tab-state Send snapshots retain a non-serialized document attestation. Reads compare the token and HTTP(S) origin before/after asynchronous work. Path, query and hash
-rewrites within that document are allowed. Extraction uses the actual URL, and automatic chat keeps its existing
-query/fragment scrubbing when presenting addresses to the model. URL/title, embedded-frame, password/card and Safe
-Browsing checks still run on the current page; a History API route to `/login` remains refused by automatic reading.
+`did-navigate-in-page` never does. A main-frame cross-document load is in flight from `did-start-navigation` until it
+commits or loading stops (app links, downloads and 204s stop without a commit). Tab and ghost page adapters expose
+`document`, `navigating` and `settle` without exposing WebContents. Tab-state Send snapshots retain a non-serialized
+document attestation. Reads compare the token and HTTP(S) origin before/after asynchronous work. Path, query and hash
+rewrites within that document are allowed. A chat read whose tab moved to another document on the asked-about origin
+after Send (a redirect) reads that document once it settles; another origin answers “The page changed. Send your
+question again.” Extraction uses the actual URL, and automatic chat keeps its existing query/fragment scrubbing when
+presenting addresses to the model. URL/title, embedded-frame, password/card and Safe
+Browsing checks still run on the current page; a History API route to `/login` remains refused by automatic reading,
+and that route refusal runs before the embedded-frame check, whose frame list includes the page itself.
 Explicit attachments and browsing reads retain their existing distinct refusal policies.
 
 `read_page` and explicit chat reads wait for loading to stop (at most eight seconds), including a 400 ms quiet period
-for newly committed documents with scheduled redirects. Cross-document interruptions retry at most twice. Persistent
-reloads return “The page kept reloading · try again after it settles”. Reader/translation, read aloud, selection,
+for newly committed documents with scheduled redirects; a committed page still loading slow resources is then read,
+while a document still being replaced is not. A load that commits or starts during a read retries, at most twice.
+Persistent reloads return “The page kept reloading · try again after it settles”. Reader/translation, read aloud, selection,
 image actions, original-image fetches and masked-capture attestations use the same identity rule while retaining their
 own field, viewport, geometry and privacy guards. Translation continues across benign History API rewrites and stops
 on a refused route. Agent form grants use the isolated world's document lifetime and element identity, so a query
@@ -8623,7 +8629,9 @@ focus, Tab/Enter/Escape and arrow navigation. Reduced motion stays still.
 `external-apps-test.js` replaces `shell.openExternal` and `shell.showItemInFolder` with injected fakes before test
 windows exist; protocol names/openers also default to inert fakes in smoke/shot mode. `test/w6-browse.js` is appended
 to `npm run check`. `test/e2eW6Browse.js` uses local changing/redirect/login fixtures, a local streaming fake model and
-fake app handlers; the focused suite is `DOT_E2E_ONLY=browse`. Existing context, translation, reading-list and image
-attestation regressions now assert document identity. `passW6Browse` calls `test/shotW6Browse.js` for confirm dark,
+fake app handlers; the focused suite is `DOT_E2E_ONLY=browse`. The hidden window aligns page timers to whole seconds and
+drops native presses before a tab's DOM, so fixture tabs disable background throttling, link clicks pair a native press
+(main's gesture) with a DOM click carrying user activation, and the redirect read is asked while a delayed redirect is
+in flight. Existing context, translation, reading-list and image attestation regressions now assert document identity. `passW6Browse` calls `test/shotW6Browse.js` for confirm dark,
 confirm light, quiet chip and Settings list: four new scenes, **252 PNGs** total. Electron/e2e/shot execution and native
 visual/input proof remain the integrator's checks; this worktree cannot run Electron.

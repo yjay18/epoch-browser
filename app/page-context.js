@@ -85,6 +85,8 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
   const tabList = () => 'Available tabs (untrusted data): ' + JSON.stringify(available.map((t, i) => ({ n: i + 1, title: short(t.title, 80), host: short(new URL(t.url).host, 120) })));
   const named = t => { if (t.id !== currentId && !ownerNames(ownerText, t)) throw new Error('Name the tab in your message to read it.'); };
   const selectedDocuments = new Map((state?.tabs || []).map(t => { const pg = tabs.pageFor?.(t.id); return [t.id, documents.of(t) || (pg ? { document: pg.document?.(), url: t.url } : null)]; }));
+  // A redirect after the owner asked is read once it settles; another site in that tab needs a new question.
+  const unchanged = t => { const sent = selectedDocuments.get(t.id), pg = tabs.pageFor(t.id); return sent?.document ? !!pg && !!documents.origin(sent.url) && documents.origin(pg.url()) === documents.origin(sent.url) : documents.current(pg, sent); };
   let reads = 0;
   async function call(input = {}, { privateConfirmed = false } = {}) {
     if (!enabled()) throw new Error('Page reading is off. Use @page or @tab.');
@@ -94,7 +96,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
     if (!selected) throw new Error('That page is not available. ' + tabList());
     named(selected);
     const t = tabs.list().tabs.find(t => t.id === selected.id);
-    if (!t || !documents.current(tabs.pageFor(t.id), selectedDocuments.get(t.id))) throw new Error(selectedDocuments.get(selected.id)?.document ? documents.RELOADING : 'The page changed. Send your question again.');
+    if (!t || !unchanged(t)) throw new Error('The page changed. Send your question again.');
     const reason = refusal(privateConfirmed ? { ...t, incognito: false } : t, sites);
     if (reason) throw new Error(reason);
     if (++reads > maxReads) throw new Error('Read at most five pages per turn.');
@@ -116,7 +118,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
     if (!selected) throw new Error('That page is not available. ' + tabList());
     named(selected);
     const t = tabs.list().tabs.find(t => t.id === selected.id);
-    if (!t || !documents.current(tabs.pageFor(t.id), selectedDocuments.get(t.id))) throw new Error(selectedDocuments.get(selected.id)?.document ? documents.RELOADING : 'The page changed. Send your question again.');
+    if (!t || !unchanged(t)) throw new Error('The page changed. Send your question again.');
     const reason = refusal(t, sites);
     if (reason) throw new Error(reason);
     if (++reads > maxReads) throw new Error('Read at most five pages per turn.');
@@ -151,18 +153,15 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
       if (!fieldsOnly && (pg.frameUrls?.() || []).some(url => { try { return refusal({ url }, frameSites); } catch { return false; } }))
         throw new Error('An embedded sign-in or payment page needs @page or @tab.');
     };
+    const route = title => { if (!fieldsOnly) { const reason = refusal({ url: pg.url(), title }, sites); if (reason) throw new Error(reason); } };
     const r = await documents.read(pg, async before => {
-      pg.safety?.(safetyStart); frames();
+      route(pg.title?.()); pg.safety?.(safetyStart); frames(); // the route's own refusal first: the frame list includes the page itself
       const r = await pg.exec(`(${guardedRead})(${JSON.stringify(before.url)}, ${JSON.stringify(sites)}, (${refusal}), ${fieldsOnly}, () => (${source}))`);
       if (signal?.aborted) throw new Error('stopped');
-      pg.safety?.(safetyStart); frames();
+      route(pg.title?.() || r?.page?.title); pg.safety?.(safetyStart); frames();
       if (!r?.ok) throw new Error(r?.message || 'This page could not be checked.');
       if (!before.document && r.page?.url !== before.url) throw new Error('The page changed. Send your question again.');
       if (typeof r.page?.text !== 'string' || documents.origin(r.page.url) !== documents.origin(before.url)) throw new Error(documents.RELOADING);
-      if (!fieldsOnly) {
-        const reason = refusal({ url: pg.url(), title: pg.title?.() || r.page.title }, sites);
-        if (reason) throw new Error(reason);
-      }
       if (!before.document && pg.url() !== before.url) throw new Error('The page changed. Send your question again.');
       r.page.url = pg.url();
       return r;

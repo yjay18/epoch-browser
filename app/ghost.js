@@ -305,7 +305,7 @@ function handleOf(g) {
     /** set once the owner kept it as a normal tab at hand back: the visible tab it is (takeover brings that forward) */
     get tabId() { return g.kept ? g.shownAs : undefined; },
     document: () => require('./page-document').track(wc).token,
-    loading: () => wc.isLoading(),
+    navigating: () => require('./page-document').navigating(wc),
     settle: () => require('./page-document').settle(wc),
     url: () => (wc.isDestroyed() ? '' : wc.getURL()),
     title: () => (wc.isDestroyed() ? '' : wc.getTitle()),

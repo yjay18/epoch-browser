@@ -17,20 +17,30 @@ async function run() {
   const pg = { url: () => wc.url, document: () => D.track(wc).token }; let reads = 0;
   assert.equal(await D.read(pg, async () => { if (++reads === 1) { wc.commit('https://store.test/second'); throw Error('context destroyed'); } return 'second page'; }), 'second page'); assert.equal(reads, 2);
   let navigating = false, interrupted = 0;
-  const redirecting = { ...pg, loading: () => navigating, settle: async () => { if (navigating) { wc.commit('https://store.test/after-redirect'); navigating = false; } } };
+  const redirecting = { ...pg, navigating: () => navigating, settle: async () => { if (navigating) { wc.commit('https://store.test/after-redirect'); navigating = false; } } };
   assert.equal(await D.read(redirecting, async () => { if (++interrupted === 1) { navigating = true; throw Error('Execution context was destroyed'); } return wc.url; }), 'https://store.test/after-redirect'); assert.equal(interrupted, 2);
+  for (const [isMainFrame, isSameDocument] of [[true, true], [false, false]]) { wc.emit('did-start-navigation', { isMainFrame, isSameDocument }); assert(!D.navigating(wc), 'History API and frame loads keep the document'); }
+  wc.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false }); assert(D.navigating(wc)); wc.emit('did-stop-loading'); assert(!D.navigating(wc), 'an app link or download stops without replacing the document');
+  let started = 0; const leaving = { ...pg, navigating: () => D.navigating(wc), settle: async () => { if (D.navigating(wc)) wc.commit('https://store.test/replaced'); } };
+  assert.equal(await D.read(leaving, async () => { if (++started === 1) wc.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false }); return wc.url; }), 'https://store.test/replaced', 'a load that starts during a read is read once it commits'); assert.equal(started, 2);
   reads = 0; await assert.rejects(D.read(pg, async () => { reads++; wc.commit(); }), e => e.message === D.RELOADING); assert.equal(reads, 3);
   wc.loading = true; const load = D.settle(wc); setTimeout(() => { wc.commit('https://store.test/final'); wc.loading = false; wc.emit('did-stop-loading'); }, 30); await load;
+  wc.loading = true; await D.settle(wc, 60); wc.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+  await assert.rejects(D.settle(wc, 60), e => e.message === D.RELOADING, 'a document still being replaced is not read'); wc.loading = false; wc.emit('did-stop-loading');
   const { session, guardedRead, refusal } = require('../page-context');
   let extracts = 0, marked;
   wc.inPage('https://store.test/mac');
   const page = { ...pg, title: () => 'Store', frameUrls: () => [], exec: async code => { extracts++; wc.inPage('https://store.test/shop/mac?tracking=2#details'); return vm.runInNewContext(code, { URL, location: { href: wc.url }, document: { title: 'Store', querySelectorAll: () => [] } }); } };
   const tabs = { list: () => ({ activeId: 1, tabs: [{ id: 1, url: wc.url, title: 'Store' }] }), activeId: () => 1, pageFor: () => page };
   const reader = () => session({ tabs, enabled: () => true, maxReads: 5, onRead: p => { marked = p; }, readSource: '({url:location.href,title:document.title,text:"Mac trade in"})' });
-  const stale = { activeId: 1, tabs: [D.stamp({ id: 1, url: wc.url, title: 'Store' }, wc)] }; wc.commit();
-  await assert.rejects(session({ tabs, state: stale, enabled: () => true, maxReads: 5, onRead() {}, readSource: '{}' }).call(), e => e.message === D.RELOADING);
+  const stale = { activeId: 1, tabs: [D.stamp({ id: 1, url: wc.url, title: 'Store' }, wc)] }; wc.commit('https://other.test/');
+  await assert.rejects(session({ tabs, state: stale, enabled: () => true, maxReads: 5, onRead() {}, readSource: '{}' }).call(), /The page changed/, 'another site in the asked-about tab needs a new question');
   assert(!JSON.stringify(stale).includes('document'), 'document tokens never serialize');
-  const result = await reader().call(); assert.equal(extracts, 1); assert.equal(result.page.url, 'https://store.test/shop/mac'); assert.equal(marked.url, wc.url);
+  wc.commit('https://store.test/mac'); const result = await reader().call(); assert.equal(extracts, 1); assert.equal(result.page.url, 'https://store.test/shop/mac'); assert.equal(marked.url, wc.url);
+  const redirected = { activeId: 1, tabs: [D.stamp({ id: 1, url: wc.url, title: 'Store' }, wc)] }; wc.commit('https://store.test/second');
+  assert.equal((await session({ tabs, state: redirected, enabled: () => true, maxReads: 5, onRead() {}, readSource: '({url:location.href,title:document.title,text:"Second"})' }).call()).page.text, 'Second', 'a same-site redirect after the question is read');
+  const routed = { ...page, frameUrls: () => [wc.url], settle: async () => wc.inPage('https://store.test/login') }; // framesInSubtree lists the page itself
+  await assert.rejects(session({ tabs: { ...tabs, pageFor: () => routed }, enabled: () => true, maxReads: 5, onRead() {}, readSource: '{}' }).call(), /^Error: Sign-in, account/, 'a route that becomes /login before extraction keeps its own refusal');
   const read = () => ({ text: 'private trap', url: wc.url });
   wc.inPage('https://store.test/login');
   const refused = vm.runInNewContext(`(${guardedRead})('https://store.test/mac',[],(${refusal}),false,read)`, { URL, location: { href: wc.url }, document: { title: 'Store' }, read }); assert(!refused.ok); assert.match(refused.message, /Sign-in/);
