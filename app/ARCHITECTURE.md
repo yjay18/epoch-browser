@@ -8940,7 +8940,7 @@ this sandbox runs Node checks only, with no real profile access or commit.
 ## 88. Quick settings page actions and Browser tiles
 
 `shell/quick-settings.{js,css}` upgrades the existing Quick settings markup after the reading-list and voice modules
-load. Home, error and internal tabs hide every page control behind “Open a website to use page options”. Websites
+load. Home, error and internal tabs hide the whole page section; options that do not apply are hidden, never explained. Websites
 name their hostname in the legend. Blocking and Reader retain switches; an unavailable Reader has an explicit reason.
 Read aloud, Translate/Show original, Bookmark/Bookmarked and Save to reading list are actions. Translation keeps a
 compact language picker; bookmarked pages expose existing folders, No folder and New folder… with an inline name form.
