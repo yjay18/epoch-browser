@@ -34,9 +34,19 @@ cards[0].onclick();a.deepEqual(events.pop(),['open',sample.items[0].url]);all.fi
 const key=k=>track.onkeydown({key:k,preventDefault(){},stopPropagation(){}});doc.activeElement=cards[0];key('ArrowRight');a.equal(doc.activeElement,cards[1]);a.ok(track.scrollLeft>0);key('Home');a.equal(doc.activeElement,cards[0]);key('End');a.equal(doc.activeElement,cards[1]);
 all.find(n=>n.className==='carousel-arrow carousel-left').onclick();a.equal(track.scrollLeft,0);all.find(n=>n.className==='carousel-arrow carousel-right').onclick();a.ok(track.scrollLeft>0);let prevented=false;track.onwheel({shiftKey:true,deltaX:0,deltaY:40,preventDefault(){prevented=true;}});a.ok(prevented);
 a.ok(!walk(K.render({...w,holdImages:true},doc)).some(n=>n.tagName==='img'));
-// Optional sibling view adapter is invoked with canonical tag fields.
-let viewed=false;globalThis.DotWidgetView={applyView(type,d,view){a.equal(type,'carousel');a.deepEqual(view,{filters:[{column:'tags',values:['PS5']}]});viewed=true;return {...d,items:d.items.filter(x=>x.tags?.includes('PS5'))};}};
-a.equal(walk(K.render({...w,view:{filters:[{column:'tags',values:['PS5']}]}},doc)).filter(n=>n.className==='carousel-open').length,1);a.ok(viewed);delete globalThis.DotWidgetView;
+// The real shared view runs once, after mapping, and keeps its row metadata.
+const V=require('../widget-view'),applyView=V.applyView;let viewed=0;
+V.applyView=(type,d,view,now)=>{viewed++;a.equal(type,'carousel');a.ok(d.items);a.deepEqual(view.filters,[{column:'tags',values:['PS5']}]);return applyView(type,d,view,now);};
+try{
+ a.equal(walk(K.render({...w,view:{filters:[{column:'tags',values:['PS5']}]}},doc)).filter(n=>n.className==='carousel-open').length,1);a.equal(viewed,1);
+ viewed=0;const body=K.render({...w,type:'table',source:undefined,recipe:{urls:['https://fixture.test/releases'],instructions:'Read',shape:'table'},runtime:{hasValue:true},display:'carousel',data:table,view:{filters:[{column:'Platforms',values:['PS5']}],sort:{column:'Release date',direction:'desc'},search:'broken',limit:1,groupBy:{column:1,mode:'month'},highlights:[{column:2,op:'contains',value:'PS5',color:'green'}]}},doc,()=>{},now),nodes=walk(body);
+ a.equal(viewed,1);a.deepEqual(nodes.filter(n=>n.className==='carousel-title').map(n=>n.textContent),['BrokenLore: Ascend']);a.equal(nodes.find(n=>n.className==='carousel-card').attrs['data-highlight'],'green');a.equal(nodes.find(n=>n.className==='carousel-date-group').textContent,'January 2027');
+}finally{V.applyView=applyView;}
+const roundView={filters:[{column:'tags',values:['PS5']}],sort:{column:'date',direction:'desc'},groupBy:{column:'date',mode:'month'},highlights:[{column:'tags',op:'contains',value:'PS5',color:'accent'}]},round={...w,view:roundView};
+a.deepEqual(M.sourceView({...round,display:'table'},M.presentation({...round,display:'table'}).view),roundView);
+for(const display of ['carousel','table','carousel']){const nodes=walk(K.render({...round,display},doc,()=>{},now));a.equal(nodes.filter(n=>n.className==='carousel-open'||n.tagName==='tr'&&n.parentElement.tagName==='tbody').length,1);}
+a.deepEqual(M.tags('PC / Switch 2, Xbox Series X|S'),['PC','Switch 2','Xbox Series X|S']);
+a.deepEqual(M.sourceView({type:'table',data:table,display:'carousel'},{filters:[{column:'tags',values:['PS5']}]}),{filters:[{column:2,values:['PS5']}]});
 a.ok(G.catalog(D.sourceRegistry).some(x=>x.type==='release-calendar'&&!x.chat&&x.spec.schedule===1440));a.equal(G.defaultWidget('release-calendar',D.sourceRegistry).recipe.urls[0],R.URL);
 a.equal(vm.runInNewContext(R.script('#missing'),{document:{querySelector:()=>null}}).length,0);
 const outline=vm.runInNewContext(R.script(),{URL,location:{href:'https://fixture.test/releases'},document:{querySelectorAll:()=>[{localName:'img',currentSrc:'https://fixture.test/cover.png',getAttribute:k=>k==='alt'?'Moonbound':'',closest:()=>null},{localName:'a',href:'javascript:bad()',getAttribute:()=>'',closest:()=>null},{localName:'video',src:'https://fixture.test/trailer',getAttribute:()=>'',closest:()=>null}]}});a.equal(outline.length,2);a.equal(outline[0].image,'https://fixture.test/cover.png');
@@ -48,6 +58,13 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-w7-wcar-')),fetch=globalThis
  await Display.call(P,state,{widget:original.id,display:'carousel'});a.equal(s.find(original.id).widget.display,'carousel');a.deepEqual(s.find(original.id).widget.data,table);a.deepEqual(JSON.parse(fs.readFileSync(path.join(P.dir,'dashboards.json'))).dashboards,JSON.parse(disk).dashboards);
  s.discard(d.id);a.equal(JSON.stringify(s.find(original.id).widget),before);
  await Display.call(P,state,{widget:original.id,display:'carousel'});s.ready();s.accept(d.id);s.ownerEdit(original.id,{display:'table'},s.state.revision);a.deepEqual(s.find(original.id).widget,{...JSON.parse(before),display:'table'});
+ const E=require('../widget-editor'),both={dashboardId:d.id,ownerMessage:'Only PS5, show cards and switch back'};
+ const first=await Display.call(P,both,{widget:original.id,display:'carousel'});a.equal(first.revision,s.state.revision);
+ const filtered=await E.chat(P,both,{widget:original.id,revision:first.revision,view:{filters:[{column:'Platforms',values:['PS5']}]}});a.equal(filtered.revision,s.state.revision);
+ await Display.call(P,both,{widget:original.id,display:'table'});a.deepEqual(s.find(original.id).widget.view.filters,[{column:'Platforms',values:['PS5']}]);
+ await E.chat(P,both,{widget:original.id,revision:s.state.revision,view:{limit:1}});await Display.call(P,both,{widget:original.id,display:'carousel'});a.equal(s.find(original.id).widget.view.limit,1);
+ s.ready();s.accept(d.id);const native=s.add(d.id,{...R.releaseCalendar(),schedule:0});s.ownerEdit(original.id,{style:{accent:'#abc',density:'compact',header:false}},s.state.revision);s.ownerAction(original.id,'apply-look',s.state.revision);a.deepEqual(s.find(native.id).widget.style,{accent:'#abc',density:'compact',header:false});
+ s.ownerEdit(original.id,{display:'table'},s.state.revision);
  const foreign=s.create('Other');const other=s.add(foreign.id,R.releaseCalendar());await a.rejects(()=>Display.call(P,state,{widget:other.id,display:'carousel'}),/attached/);
  for(const input of [{widget:original.id,display:'grid'},{widget:42,display:'carousel'},{widget:original.id,display:'carousel',url:'https://evil.test/'}])await a.rejects(()=>Display.call(P,state,input),/invalid/);
  await a.rejects(()=>Display.call({...P,incognito:true},state,{widget:original.id,display:'carousel'}),/incognito/);await a.rejects(()=>Display.call(P,{dashboardId:d.id},{widget:original.id,display:'carousel'}),/owner chat/);

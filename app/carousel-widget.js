@@ -1,7 +1,6 @@
 // Bounded data and DOM-only carousel rendering, shared by Node and the trusted dashboard.
 (function(root){
  'use strict';
- const map=()=>typeof module!=='undefined'?require('./carousel-map'):root.DotCarouselMap;
  function fields(x,K){
   const item={};
   for(const [key,max]of [['subtitle',500],['date',100],['badge',80]])if(x[key]!==undefined)item[key]=K.str(x[key],max);
@@ -45,25 +44,21 @@
   for(let y=0;y<7;y++){let row='';for(let x=0;x<4;x++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;row+=(seed>>>30)&1?'#':'.';}rows.push(row+row.slice(0,3).split('').reverse().join(''));}
   rows[3]=rows[3].slice(0,3)+'#'+rows[3].slice(4);return {id,rows};
  }
- function applyView(d,view,now){
-  let V=root.DotWidgetView||root.DotWidgetViews;
-  if(typeof module!=='undefined'){try{V=require('./widget-view');}catch(e){if(e.code!=='MODULE_NOT_FOUND')throw e;}}
-  return typeof V?.applyView==='function'?V.applyView('carousel',d,view,now):d;
- }
  function render(w,doc,act,now,K){
   const el=(tag,cls,text)=>{const n=doc.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
-  const viewed=applyView(data(map().toCarousel(w.type,w.data),K),map().view(w.type,w.data,w.view),now),d=data(viewed,K),outer=el('div','carousel'),track=el('div','carousel-track');
+  const d=w.data,outer=el('div','carousel'),track=el('div','carousel-track');
   const P=typeof module!=='undefined'?require('./pages/panel-presets'):root.dotPanelPresets;
   P?.addMasks(typeof module!=='undefined'?require('./data/widget-glyphs.json'):root.dotWidgetGlyphs||{});
   const symbol=name=>{const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 14 14');svg.setAttribute('aria-hidden','true');for(const [x,y]of P?.dots(name)||[]){const dot=doc.createElementNS(svg.namespaceURI,'circle');dot.setAttribute('cx',x);dot.setAttribute('cy',y);dot.setAttribute('r','.8');dot.setAttribute('fill','currentColor');svg.append(dot);}return svg;};
   const icon=name=>{const n=el('span','carousel-symbol');n.append(symbol(name));return n;};
   outer.setAttribute('data-aspect',d.aspect||'3:4');track.setAttribute('role','list');track.setAttribute('aria-label',w.title||'Carousel');track.tabIndex=0;outer.append(track);
   const cards=[];let lastGroup;
-  const rows=d.groupByDate||map().view(w.type,w.data,w.view)?.groupBy?.column==='date'?grouped(d.items,now).map(row=>({...row,highlight:viewed.viewRows?.[d.items.indexOf(row.item)]?.highlight})):d.items.map((item,i)=>({item,group:viewed.viewRows?.[i]?.group,highlight:viewed.viewRows?.[i]?.highlight}));
+  const items=d.groupByDate&&!w.view?.groupBy&&!w.view?.sort?grouped(d.items,now).map(row=>row.item):d.items;
+  const rows=items.map(item=>{const meta=d.viewRows?.[d.items.indexOf(item)];return {item,group:meta?.group??(d.groupByDate?group(item.date,now):undefined),highlight:meta?.highlight};});
   for(const {item:x,group:heading,highlight}of rows){
    if(heading&&heading!==lastGroup){const h=el('div','carousel-date-group',heading);h.setAttribute('role','separator');h.setAttribute('aria-label',heading);track.append(h);lastGroup=heading;}
    const card=el('div','carousel-card'),coverBox=el('div','carousel-cover'),art=cover(x.title),placeholder=el('span','carousel-placeholder');
-   card.setAttribute('role','listitem');if(['accent','red','green','muted'].includes(highlight))card.setAttribute('data-highlight',highlight);P?.addMasks({[art.id]:art.rows});placeholder.append(symbol(w.source?.data==='downloads'?'carousel-file':art.id));coverBox.append(placeholder);
+   card.setAttribute('role','listitem');card.dataset.viewIndex=d.viewRows?.[d.items.indexOf(x)]?.index??d.items.indexOf(x);if(['accent','red','green','muted'].includes(highlight))card.setAttribute('data-highlight',highlight);P?.addMasks({[art.id]:art.rows});placeholder.append(symbol(w.source?.data==='downloads'?'carousel-file':art.id));coverBox.append(placeholder);
    if(x.image&&!w.holdImages){const img=el('img');img.alt='';img.referrerPolicy='no-referrer';img.loading='lazy';img.onload=()=>{coverBox.dataset.state='loaded';};img.onerror=()=>{coverBox.dataset.state='error';img.hidden=true;coverBox.append(el('span','carousel-image-error','Image unavailable'));};img.src=K.url(x.image);coverBox.append(img);}
    const open=el('button','carousel-open');open.type='button';open.setAttribute('aria-label',x.title);open.append(coverBox,el('span','carousel-title',x.title));if(x.url)open.onclick=()=>act('open',K.url(x.url));
    if(x.subtitle)open.append(el('span','carousel-subtitle',x.subtitle));
@@ -81,5 +76,5 @@
   if(!d.items.length)outer.append(el('p','widget-meta','No items yet'));
   return outer;
  }
- const api={data,fields,date,dateInfo,group,grouped,cover,applyView,render};if(typeof module!=='undefined')module.exports=api;else root.DotCarousel=api;
+ const api={data,fields,date,dateInfo,group,grouped,cover,render};if(typeof module!=='undefined')module.exports=api;else root.DotCarousel=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

@@ -11,7 +11,7 @@ async function call(P,state,input){
  if(matches.length!==1)K.bad('choose one widget on the attached dashboard');const w=matches[0],display=M.display(w,input.display);
  if(require('./dashboard-context').external(w)||w.source?.kind==='dot')state.viewTainted=state.tabTainted=state.dashboardTainted=true;
  s.edit(d.id,{widgetId:w.id,display},s.state.revision,{draft:require('./skills').dashboardDraft(state)});
- return {ok:true,widget:w.id,display,draft:true};
+ return {ok:true,widget:w.id,display,draft:true,revision:s.state.revision};
 }
 function trailer(P,value){const url=K.url(value),tabs=require('./tabs').of(P),peek=require('./navigation').peekLink;if(peek){const result=peek(tabs,url);if(result?.ok)return result;}return {ok:true,id:tabs.create({url})};}
 module.exports={TOOLS,INSTRUCTIONS,call,trailer};

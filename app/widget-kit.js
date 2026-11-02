@@ -171,13 +171,13 @@
     box.append(footer);return footer;
   }
   function render(w, doc, act = () => {}, now = Date.now()) {
-    const original=w,ownerAct=act;w={...w,data:views()?.applyView(w.type,w.data,w.view,now)||w.data};
+    const sourceWidget=w,sourceAct=act,original=carouselMap().presentation(w),ownerAct=(action,value)=>sourceAct(action,action==='view'?carouselMap().sourceView(sourceWidget,value):value);w={...original,data:views()?.applyView(original.type,original.data,original.view,now)||original.data};
     act=(action,value)=>{if(w.type==='packages'&&value&&Number.isInteger(value.index))value={...value,index:w.data.viewRows?.[value.index]?.index??value.index};return ownerAct(action,value);};
     if(w.view&&w.data.viewRows&&w.local){const indexes=w.data.viewRows.map(r=>r.index);w={...w,local:{...w.local}};for(const key of ['panels','routines','rows'])if(Array.isArray(w.local[key]))w.local[key]=indexes.map(i=>w.local[key][i]);}
-    const localBody=local()?.render(w,doc,act,now);
+    const localBody=w.type===sourceWidget.type?local()?.render(w,doc,act,now):null;
     const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className=cls; if (text != null) n.textContent=String(text); return n; };
     const renderType=w.display||w.type;
-    const box = localBody||el('div','widget-body'), content = localBody?.children[0]||el('div','widget-content'), actions = el('div','widget-actions'), d=renderType==='table'&&w.type!=='table'?carouselMap().toTable(carouselMap().toCarousel(w.type,w.data)):w.data;
+    const box = localBody||el('div','widget-body'), content = localBody?.children[0]||el('div','widget-content'), actions = el('div','widget-actions'), d=w.data;
     box.setAttribute('data-state','showing');if(!localBody)box.append(content);
     const link = x => { const n=el(x.url?'a':'span','',x.title); if(x.url){n.href=url(x.url);n.onclick=e=>{e.preventDefault();act('open',x.url);};} return n; };
     const button = (text, name, val) => {const b=el('button',name==='refresh'?'btn widget-hover-action':'btn',text);b.onclick=()=>act(name,val);return b;};
@@ -197,8 +197,8 @@
         for(const s of parts){const m=/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(s);if(m){try{p.append(link({title:m[1],url:url(m[2])}));}catch{p.append(doc.createTextNode(s));}}else p.append(/^\*\*/.test(s)?el('strong','',s.slice(2,-2)):/^`/.test(s)?el('code','',s.slice(1,-1)):doc.createTextNode(s));}if(p.tagName.toLowerCase()==='li'){if(!list){list=el('ul');target.append(list);}list.append(p);}else {list=null;target.append(p);}}
     }
     const ask=()=>{const a=el('a','widget-fill','Ask chat to fill this');a.href='#';a.onclick=e=>{e.preventDefault();act('chat');};content.append(a);};
-    const finish=()=>{if(root.DotWidgetViewUI)root.DotWidgetViewUI.decorate(box,original,w,doc,ownerAct,now);if(w.meta){const footer=freshness(box,w.meta,doc,act,now);if(actions.children.length)box.insertBefore?.(footer,actions);}return box;};
-    if (!source(w)) { box.setAttribute('data-state','no source');content.append(el('p','widget-meta widget-no-source','No data source'));ask();return finish(); }
+    const finish=()=>{if(root.DotWidgetViewUI)root.DotWidgetViewUI.decorate(box,original,w,doc,ownerAct,now,()=>render(sourceWidget,doc,sourceAct,now));if(w.meta){const footer=freshness(box,w.meta,doc,act,now);if(actions.children.length)box.insertBefore?.(footer,actions);}return box;};
+    if (!source(sourceWidget)) { box.setAttribute('data-state','no source');content.append(el('p','widget-meta widget-no-source','No data source'));ask();return finish(); }
     if ((w.recipe || w.computed) && !w.runtime?.hasValue && !(w.runtime?.hasValue===undefined && w.runtime?.status==='idle' && w.runtime?.checkedAt)) {
       box.setAttribute('data-state',w.runtime?.error?'error':'empty');content.append(el('p','widget-meta',w.runtime?.error || 'Not refreshed yet'));
       ask();actions.append(button('Refresh','refresh')); box.append(actions); return finish();

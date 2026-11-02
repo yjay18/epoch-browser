@@ -9653,10 +9653,10 @@ its checked optional `video` boolean routes trailers to existing ephemeral Peek,
 canonical card fields. Platform splitting preserves Xbox Series X|S. It also maps cards to generic table columns.
 A widget's optional `display:"carousel"|"table"` changes only presentation: original type, source, data, recipe
 shape, schedule, runtime and columns survive either direction. Table/list switching needs title/date data and
-at most 60 rows; mapped data is validated before the display is saved. There is no fetch on conversion. Owner
-right-click actions append Show as carousel / Show as table. `window.setWidgetDisplay(widget,display)` is the
+at most 60 rows; mapped data is validated before the display is saved. There is no fetch on conversion. The shared widget ⋯
+menu appends Show as carousel / Show as list. `window.setWidgetDisplay(widget,display)` is the
 minimal menu integration hook; it sends `{display}` through revision-checked widget:edit and the existing
-saved-base merge. The parallel widget-menu lane should wire its action to that hook. `carousel-display.js`
+saved-base merge. The widget editor menu calls that hook. `carousel-display.js`
 adds the attached-owner-chat-only `set_widget_display({widget,display})` tool using normal Accept/Discard drafts;
 foreign, ambiguous, malformed, ownerless and private requests fail before mutation. It adds no agent/MCP action.
 
@@ -9671,12 +9671,12 @@ through chat. Any recipe can choose carousel output, including films or episodes
 list and downloads also accept carousel; downloads expose names/status/extension and a dot file cover, never file
 paths or file URLs. Fixed-source snapshots remain transient and private snapshots never read the parent stores.
 
-`carousel-widget.render` calls optional `widget-view.js` `applyView('carousel',data,w.view,now)` before rendering,
-with canonical `tags` as the filterable platform column. Absent modules are a no-op. The browser export is
-`DotWidgetView`; the view lane supplies its script tag and persisted view validation. During integration, apply a
-carousel's view once, after mapping: skip the view lane's outer pre-transform for native carousel or
-`display==='carousel'`, leaving this renderer to apply it. Native carousel filters use title/date/tags keys; the adapter maps original table column names/indices to those keys.
-Group metadata and highlights returned by the shared view adapter are rendered as text headings/checked colours.
+`carousel-map.presentation` maps the source snapshot and view columns to the selected display before
+`widget-kit.render` applies the shared view exactly once. Canonical `tags` is the platform column. Table column
+names and indices map to card fields, and view-control changes map back to source columns before persistence.
+Native carousels shown as lists use the same table adapter in reverse. `carousel-widget.render` consumes the
+resulting rows and metadata without another view pass; shared grouping and sort take precedence over legacy
+date grouping. Group headings and highlights have one renderer. Linked selection buttons reuse card row indices.
 No source definition is filtered or rewritten. The dashboard retains `connect-src none`; the only new renderer
 network work is the already-permitted `<img>` loading. Changed carousel images are held during chat drafts, including
 when switching views invalidates the tested preview signature, until Accept. New URLs join draft tracking.
@@ -9703,3 +9703,10 @@ Localized integrations: `widget-kit.js`, `widget-service.js`, `dashboards.js`, `
 `dashboard-gallery.js`, `chat-store.js`, `skills.js`, `pages/dashboard.js`, `pages/dashboard.html`,
 `pages/preload-dashboard.js`, `data/widget-glyphs.json`, `plugin-starters/skill-dashboards/instructions.md`,
 `test/pass5b.js`, `package.json`, `e2e.js`, `shot.js`, and this section.
+
+**Carousels and views.** Both display modes retain the same validated source view, editor, actions and dashboard-wide
+look. Display-tool results include the current revision so `set_widget_view` can follow `set_widget_display` in one
+owner chat turn. Node checks cover the real view module, one application after mapping, metadata, editor/menu controls,
+round-trips and shared looks. The Wcar hidden e2e suite also combines both chat tools and filters cards by tag before
+switching to a list and back through the shared menu, retaining the view without refresh. Both lanes' shot passes and
+the integrated **299 PNGs** remain unchanged; Electron e2e and captures still require the integrator environment.

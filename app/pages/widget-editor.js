@@ -11,7 +11,8 @@
    const entries=layoutEditor()?.editing()?[['Follow…',()=>layoutEditor().follow(w)]]:[
     ['Edit widget',()=>edit(w)],['Move',()=>move(w,true)],['Remove',()=>remove(w)],
     ...(w.recipe||w.watch?[['Open source page',()=>api.link(w.recipe?.urls[0]||w.watch.url)]]:[]),
-    ['Copy as Markdown',()=>operation(w,'copy-markdown')],['Copy as CSV',()=>operation(w,'copy-csv')],['Duplicate',()=>operation(w,'duplicate')],['Save as type',()=>saveType(w)],['Apply this widget’s look to all',()=>operation(w,'apply-look')]];
+    ['Copy as Markdown',()=>operation(w,'copy-markdown')],['Copy as CSV',()=>operation(w,'copy-csv')],['Duplicate',()=>operation(w,'duplicate')],['Save as type',()=>saveType(w)],['Apply this widget’s look to all',()=>operation(w,'apply-look')],
+    ...(root.DotCarouselMap?.canSwitch(w)?[[(w.display||w.type)==='carousel'?'Show as list':'Show as carousel',()=>root.setWidgetDisplay(w,(w.display||w.type)==='carousel'?'table':'carousel')]]:[])];
    for(const [name,fn]of entries){const b=button(name,async()=>{menu.hidden=true;try{await fn();}catch(e){message(e.message);}});b.setAttribute('role','menuitem');menu.append(b);}
    root.DotPageMotion?.rows(menu,false);menu.firstElementChild?.focus();menu.onkeydown=e=>{const items=[...menu.children],i=items.indexOf(document.activeElement);if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();items[e.key==='Home'?0:e.key==='End'?items.length-1:(i+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].focus();}else if(e.key==='Escape'){menu.hidden=true;opener?.focus();}};
   }
