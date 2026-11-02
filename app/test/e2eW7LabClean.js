@@ -23,11 +23,11 @@ module.exports = async ({ check, until, loaded, mainExports, invoke }) => {
     await until(() => I("document.querySelector('#labWorkspaces .confirm').hidden"));
     check('W7 Lab cleanup Escape cancels without deleting', fs.existsSync(path.join(P.dir, 'Workspaces', fixture.unused)));
     await I(`document.querySelector('[data-workspace="${fixture.unused}"] button').focus();true`);
-    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Return' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Return' });
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Return' }); wc.sendInputEvent({ type: 'char', keyCode: '\r' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Return' });
     await until(() => I("!document.querySelector('#labWorkspaces .confirm').hidden"));
     wc.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
     await until(() => I("document.activeElement.textContent==='Delete now'"));
-    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Return' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Return' });
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Return' }); wc.sendInputEvent({ type: 'char', keyCode: '\r' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Return' });
     await until(() => !fs.existsSync(path.join(P.dir, 'Workspaces', fixture.unused)));
     await until(() => I("document.querySelectorAll('#labWorkspaces > li').length===1"));
     check('W7 Lab cleanup confirmed Delete removes its folder and row', !fs.existsSync(path.join(P.dir, 'Workspaces', fixture.unused)));
