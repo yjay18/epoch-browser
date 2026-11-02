@@ -426,9 +426,9 @@ module.exports = async h => {
     r = await S(`run('/downloads')`);
     check(
       '5c slash commands retain their bar behavior in Ask',
-      await S(`!document.getElementById('list').hidden&&askMode`)
+      !!(await until(() => S(`!document.getElementById('downloadsPanel').hidden&&askMode`))) // §82: /downloads opens the Downloads popover
     );
-    await S(`closeList();setAskMode(false);true`);
+    await S(`window.dotDownloadsPanel.hide();setAskMode(false);true`);
     tabs.close(barPage);
     const commandSession = skills.session(P0);
     await commandSession.call('use_skill', { name: 'commands' });
@@ -447,10 +447,10 @@ module.exports = async h => {
     });
     check(
       '5c model command uses the normal Downloads panel',
-      r.ok && (await S(`!document.getElementById('list').hidden`)),
+      r.ok && !!(await until(() => S(`!document.getElementById('downloadsPanel').hidden`))),
       r
     );
-    await S('closeList();true');
+    await S('window.dotDownloadsPanel.hide();true');
     let refused = false;
     try {
       await commandSession.call('skill_call', {
