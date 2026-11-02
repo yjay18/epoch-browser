@@ -108,6 +108,7 @@ async function tick() {
     track(W); const clock = clocks.get(W), idle = testProfile && testProfile !== W.profile ? DELAYS : delays; if (!clock || W.win.isDestroyed()) continue;
     for (const [id] of W.panels || []) if (clock.due('panel:' + id, W.panelId === id && W.panelShowing, idle.panel)) await sleepPanel(W, id);
     if (W.dock && clock.due('chat', W.dockOpen, idle.chat)) await sleepChat(W);
+    if (W.ghostView && clock.due('ghosts', W.ghostsOpen, idle.chat) && !require('./ghost')._views(W.profile).length) await release(W, 'ghostView'); // like chat: kept for reopening, freed after 10 min hidden with no ghost tabs
     for (const t of W.tabs.resourceTabs()) {
       const kind = t.isHome ? 'home' : t.internal === 'dashboard' ? 'dashboard' : null;
       if (kind && clock.due('tab:' + t.id, t.visible, idle[kind])) await sleepSurface(W.tabs, t.id);

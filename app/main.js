@@ -523,7 +523,6 @@ function setGhosts(W, open) {
   else { endPageFs(W); ownerFill.close(W.win); }
   layout(W);
   if (W.ghostNeedsLoad) { W.ghostNeedsLoad = false; W.ghostView.webContents.loadURL(tabs.GHOSTS_URL).catch(() => setGhosts(W, false)); }
-  if (!open) motion.settled().then(() => { if (!W.ghostsOpen) W.memory?.release(W, 'ghostView'); });
   ghost.paint();
   if (open) W.ghostView.webContents.focus();
   else W.tabs.wcOf(W.tabs.activeId())?.focus();
