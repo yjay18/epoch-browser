@@ -9240,7 +9240,7 @@ an informational site, never a grant. Unknown input fields, including permission
 are refused. There is no new transport; provider calls still use §55's `http.js` path.
 
 Creation produces an in-memory structured card attached to the assistant message, with name, goal,
-plain-language trigger, all caps and “Each run asks first by notification. Runs only while Dot is open.”
+plain-language trigger and all caps; since §92 it carries no helper note.
 Only the owner's **Save schedule** click saves the exact main-held value. **Cancel** discards it.
 This is the new owner approval path for chat-created routines; Settings edits retain §51's exact test/save
 requirement. Pause, resume, delete and run-now also produce explicit review cards. Listing is read-only.

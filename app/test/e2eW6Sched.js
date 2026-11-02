@@ -41,7 +41,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     const latest = '.msg.ai:last-child .schedule-card';
     const before = routines.state.routines.length;
     await say('create_schedule', input, 'check example fixture every weekday at 9', true);
-    check('W6 Schedules chat drafts the weekday trigger and default caps', (await card()).includes('Every weekday at 9:00 · Europe/Lisbon') && (await card()).includes('Up to $0.50 a run, $2 a day') && (await card()).includes('Each run asks first by notification') && routines.state.routines.length === before, { card: await card(), before, now: routines.state.routines.length });
+    check('W6 Schedules chat drafts the weekday trigger and default caps, with no helper note (§92)', (await card()).includes('Every weekday at 9:00 · Europe/Lisbon') && (await card()).includes('Up to $0.50 a run, $2 a day') && !(await card()).includes('asks first') && routines.state.routines.length === before, { card: await card(), before, now: routines.state.routines.length });
     await D(`document.querySelector('${latest} button').click();true`);
     check('W6 Schedules scripted clicks cannot save', routines.state.routines.length === before);
     await D(`document.querySelector('${latest} button').focus();document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));true`);
