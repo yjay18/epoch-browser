@@ -17,7 +17,8 @@ module.exports = async ({ check, until, P0, tabs, mainExports, invoke }) => {
     const initial = ids();
     await S('dot.chat.open()'); await until(() => W.dock && !W.dock.webContents.isLoading() && W.dock.webContents.getURL().includes('chat.html'));
     await S('dot.chat.toggle()'); await until(async () => { await memory.tick(); return !W.dock; });
-    check('W6 Mem chat close and idle release return to the initial set', ids() === initial);
+    await until(() => ids() === initial, 3000); // a released view's WebContents closes asynchronously
+    check('W6 Mem chat close and idle release return to the initial set', ids() === initial, { initial, now: ids(), urls: webContents.getAllWebContents().map(wc => wc.id + ' ' + wc.getType() + ' ' + (wc.isDestroyed() ? 'destroyed' : wc.getURL().replace(/^file:.*\/app\//, '')).slice(0, 80)) });
     const page = m.create({ url: base + '/page' }); await until(() => !m.wcOf(page).isLoading() && m.wcOf(page).getURL() === base + '/page');
     const overlayStart = ids(); navigation.peekLink(m, base + '/preview'); await until(() => navigation.state(W).peek?.view.webContents.getURL() === base + '/preview'); navigation.close(W);
     await until(() => !W.navigationView && ids() === overlayStart);
