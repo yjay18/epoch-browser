@@ -1623,13 +1623,13 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await require('./test/shotW6Spaces')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS });
   }
 
-  // Reuse the two baseline Quick settings scenes: Home hint and bookmarked website picker.
+  // Reuse the two baseline Quick settings scenes: Home (no page options, §88) and bookmarked website picker.
   async function passW6QuickSettings(p, name, home = false) {
     const previous = tabs.activeId(); let id;
     try {
       if (home) { await S('dotPhaseA.closeQuick()'); id = tabs.create({ homeDefault: false }); await loaded(id); tabs.activate(id); await S('dot.sidebar.quick()'); }
       await until('W6 quick settings ready', () => S(`!!window.dotQuickSettings && !document.getElementById('quickSettings').hidden && document.querySelectorAll('#quickTiles svg circle').length > 0`));
-      if (home) await until('W6 website hint', () => S(`!document.getElementById('quickPageNote').hidden && document.getElementById('quickPageControls').hidden`));
+      if (home) await until('W6 Home hides page options', () => S(`document.getElementById('quickPage').hidden && document.getElementById('quickPageControls').hidden`));
       else { await S(`document.getElementById('bookmarkFolderButton').click();true`); await until('W6 folder picker', () => S(`!document.getElementById('bookmarkFolderOptions').hidden`)); }
       await sleep(SETTLE_MS); await shoot(p + name);
     } finally {
