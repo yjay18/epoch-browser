@@ -28,8 +28,8 @@
     let matches = 0;
     for (const g of groups) {
       const text = (g.textContent + ' ' + [...g.querySelectorAll('input, select, textarea')].map(n => n.id + ' ' + (n.placeholder || '')).join(' ')).toLowerCase();
-      const match = !q || words.every(w => text.includes(w));
-      g.hidden = q ? !match : key(g) !== selected;
+      const match = g.dataset?.unavailable !== 'true' && (!q || words.every(w => text.includes(w)));
+      g.hidden = !match || (!q && key(g) !== selected);
       g.toggleAttribute('data-query',!!q);
       for (const row of g.querySelectorAll('label, .moderow, .inline, .lede')) {
         const content = (row.textContent + ' ' + [...row.querySelectorAll('input, select, textarea')].map(n => n.id + ' ' + (n.placeholder || '')).join(' ')).toLowerCase();
@@ -46,7 +46,7 @@
   }
   function show(section, remember = true) {
     const id = String(section).replace(/^s-/, ''), g = groups.find(g => key(g) === id);
-    if (!g) return false;
+    if (!g || g.dataset?.unavailable === 'true') return false;
     selected = id; search.value = ''; display(); g.scrollIntoView({ block: 'start' }); links.get(id)?.scrollIntoView?.({block:'nearest'});
     for(const list of g.querySelectorAll('.rows'))window.DotPageMotion?.rows(list);
     if (remember) { changed = true; window.history?.replaceState(null, '', '#' + id); api?.settings.sections([id]); }

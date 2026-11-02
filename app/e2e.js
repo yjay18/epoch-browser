@@ -503,6 +503,7 @@ async function main() {
     if (only.has('wcar')) try { await require(APP + '/test/e2eW7Wcar.js')({ S, check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W7 Wcar checks ran to the end', false, e.stack); }
     if (only.has('polish')) try { await require(APP + '/test/e2eW7Polish.js')({ check, until, P0, mainExports }); } catch (e) { check('W7 Polish checks ran to the end', false, e.stack); }
     if (only.has('dl')) try { await require(APP + '/test/e2eW7Dl.js')({ S, check, until, tabs, loaded, P0, mainExports }); } catch (e) { check('W7 Downloads checks ran to the end', false, e.stack); }
+    if (only.has('labclean')) try { await require(APP + '/test/e2eW7LabClean.js')({ check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W7 Lab cleanup checks ran to the end', false, e.stack); }
     return finish();
   }
   // Integrator shortcut: DOT_E2E_UNTIL=<E|5c|6|panels|w6> stops the full run right after that suite, with the shell console check; the full run stays the gate.
@@ -513,7 +514,7 @@ async function main() {
   const forbidden = [];
   for (const ch of ['settings:get', 'settings:set', 'permissions:list', 'privacy:clear']) forbidden.push((await invoke(ch, shell, { confirmed: true, history: true, spaces: 'all' })).error);
   check('settings-only channels are forbidden to the shell', forbidden.every(e => e === 'forbidden'), forbidden);
-  check('Settings has fixed section navigation and one visible section', await SW.executeJavaScript(`document.querySelectorAll('#settingsSections button').length === 34 && document.querySelectorAll('main > section:not([hidden])').length === 1 && getComputedStyle(document.getElementById('settingsNavigation')).position === 'fixed'`));
+  check('Settings has fixed section navigation and one visible section', await SW.executeJavaScript(`document.querySelectorAll('#settingsSections button').length === 35 && document.querySelectorAll('main > section:not([hidden])').length === 1 && getComputedStyle(document.getElementById('settingsNavigation')).position === 'fixed'`));
   await S(`run('/settings ai')`);
   check('/settings expands its section', !!await until(() => SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').getAttribute('aria-expanded') === 'true'`)));
   await SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').click(); true`);
@@ -1023,6 +1024,7 @@ async function main() {
   try { await require(APP + '/test/e2eW7Wcar.js')({ S, check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W7 Wcar checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eW7Polish.js')({ check, until, P0, mainExports }); } catch (e) { check('W7 Polish checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eW7Dl.js')({ S, check, until, tabs, loaded, P0, mainExports }); } catch (e) { check('W7 Downloads checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2eW7LabClean.js')({ check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W7 Lab cleanup checks ran to the end', false, e.stack); }
   if (stopAt('w6')) return finish();
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
@@ -1217,13 +1219,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 299 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F, 9 round-4 chat, 3 Phase 60, 4 restyle, 1 first-answer wait, 2 Wave 1 bar, 3 Wave 1 dashboard and 4 Wave 1 UI, 6 Wave 2 navigation, 8 Wave 2 keys, 7 Wave 2 apps, 4 Wave 3 guard, 6 Wave 3 AI and 4 Wave 3 import and 9 Wave 4 Layout and 6 Wave 4 Sources and 9 Wave 4 Local and 2 Wave 5 Base settings scenes and 7 Wave 5 Listen and 7 Wave 5 Image and 7 Wave 5 Voice and 9 W6 Tabs and 4 Wave 6 UI and 2 Wave 6 Spaces copy and 6 Wave 6 Downloads and 4 Wave 6 Browse and 4 Wave 6 Chat UI and 3 Wave 6 Memory and 3 Wave 6 AI settings and 1 reasoning picker and 6 Wave 6 Schedules scenes and 1 Wave 6 Widget scene and 4 Wave 7 Widget view scenes and 4 Wave 7 Carousel scenes at the first)
+  // --- screenshot mode: a separate run that must write 300 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F, 9 round-4 chat, 3 Phase 60, 4 restyle, 1 first-answer wait, 2 Wave 1 bar, 3 Wave 1 dashboard and 4 Wave 1 UI, 6 Wave 2 navigation, 8 Wave 2 keys, 7 Wave 2 apps, 4 Wave 3 guard, 6 Wave 3 AI and 4 Wave 3 import and 9 Wave 4 Layout and 6 Wave 4 Sources and 9 Wave 4 Local and 2 Wave 5 Base settings scenes and 7 Wave 5 Listen and 7 Wave 5 Image and 7 Wave 5 Voice and 9 W6 Tabs and 4 Wave 6 UI and 2 Wave 6 Spaces copy and 6 Wave 6 Downloads and 4 Wave 6 Browse and 4 Wave 6 Chat UI and 3 Wave 6 Memory and 3 Wave 6 AI settings and 1 reasoning picker and 6 Wave 6 Schedules scenes and 1 Wave 6 Widget scene and 4 Wave 7 Widget view scenes and 4 Wave 7 Carousel scenes and 1 Lab workspaces scene at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 920000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 299 PNGs', shot.code === 0 && out && out.ok && out.files.length === 299 && pngs.length === 299
+    check('--shot exits 0 with 300 PNGs', shot.code === 0 && out && out.ok && out.files.length === 300 && pngs.length === 300
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

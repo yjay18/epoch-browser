@@ -9753,3 +9753,42 @@ file assets, renders synthetic sans/mono/dot widgets, checks local font loading,
 in both themes, Geist labels and equal-width clock ticks. External-open/reveal functions are fakes. No IPC, HTTP,
 profile persistence (including private windows), dependency or screenshot scene is added; the baseline remains
 **291 PNGs**. This builder runs Node checks only; Electron e2e, screenshots and native visual review belong to integration.
+
+## 106. Lab workspace cleanup
+
+`lab-cleanup.js` owns workspace retention, the validated private `lab-workspace-usage.json` index next to
+`Workspaces`, and the single direct-child removal function. Successful writes through `lab-workspace.write`,
+Lab job starts/finishes (including computed-widget refreshes), and routine/schedule execution record usage.
+Unrecorded workspaces use their newest file modification time, or the directory time when empty. Scratch staging,
+process supervision and per-run cleanup retain their existing owners.
+
+Each list/removal reads the saved dashboard widgets (including Undo versions and draft bases), saved widget types,
+routines/schedules and live stores afresh. Computed/Lab workspace fields and saved type workspace hashes are
+protected. Routines currently store plain-language instructions rather than a Lab binding, so exact workspace-name
+mentions conservatively protect and refresh their workspace usage. Running/paused Lab jobs and active job locks
+protect their workspace; any outstanding process lease conservatively protects all workspaces until it releases.
+Unreadable stores, recovery journals, unsafe trees and damaged usage indexes cannot authorize deletion.
+
+Startup, an unref'd daily timer and retention changes sweep all saved profiles, including closed/locked profiles
+without opening their stores or Keychain. Profile setting `lab.retention` accepts `never`, `7d`, `30d` (default),
+or `90d`. Settings appends Lab after the existing sections. `pages/lab-cleanup-settings.js` and its stylesheet show
+that selector and workspace name, size, last used and Used by values. Unused rows have Delete, then inline
+Cancel/Delete now using `.confirm`; Escape cancels, Enter/Tab activate, and arrows/Home/End move among row actions.
+Existing page tokens, light/dark colours, focus-visible and §76 motion/reduced-motion rules apply. There is no
+helper copy or new icon. Incognito creates no workspace/index and hides this section and its navigation entry.
+
+`lab-workspaces:list {}` and `lab-workspaces:delete {name,confirmed:true}` are settings-main-frame-only handlers
+through the existing sender/profile/unlock checks. Payload keys and workspace names are strict. Removal re-reads
+references and jobs synchronously, validates a direct child of the real profile's non-link `Workspaces`, reuses
+`lab-workspace` checks and checks hidden/deep trees for links, hardlinks and special files. Neither renderer-supplied
+paths nor an untrusted page/extension can select a target. No network, provider, external launch or dependency is added.
+
+`test/w7-labclean.js` joins npm run check: temporary profiles, fake clock, all retention options/defaults, startup/
+daily/settings-change sweeps, widget/type/routine/schedule/job/lease protection, legacy mtime, write/run usage hooks,
+index validation, link/traversal refusal, delete validation, sender scopes and private no-write checks.
+`test/e2eW7LabClean.js` runs in full e2e and `DOT_E2E_ONLY=labclean`: two real workspace rows, in-use names/no Delete,
+inline confirmation/cancel/keyboard delete, disk removal and main-frame/shell/input refusals in a hidden temp profile.
+Private settings hide the section/navigation and refuse both new channels and retention writes.
+External open/reveal are injected fakes. `passW7LabClean` delegates to `test/shotW7LabClean.js` for exactly one scene,
+`w7-labclean-workspaces`; the shot constant, header and e2e count rise **299 → 300 PNGs**. Electron execution,
+capture generation and native visual/input proof require the integrator; this lane runs Node checks and does not commit.

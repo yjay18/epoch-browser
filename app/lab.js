@@ -126,8 +126,9 @@ async function run(P, { workspace = 'main', layer, code }, state = {}) {
     code.length > 65536
   )
     bad('invalid lab job');
-  const root = W.folder(P, workspace),
-    controller = new AbortController(),
+  const root = W.folder(P, workspace);
+  require('./lab-cleanup').touch(P, workspace);
+  const controller = new AbortController(),
     signal = state.signal ? AbortSignal.any([state.signal, controller.signal]) : controller.signal;
   const tk = state.taskId
     ? null
@@ -182,6 +183,7 @@ async function run(P, { workspace = 'main', layer, code }, state = {}) {
     job.result = sanitize.value(r.result);
     return { ...r, jobId: job.id };
   } finally {
+    try { require('./lab-cleanup').touch(P, workspace); } catch {}
     tk?.end();
     if (active.get(P.id) === job) active.delete(P.id);
     if (signal.aborted) job.status = 'stopped';
@@ -285,6 +287,7 @@ async function approveWidgetType(P, type, state={}) {
 async function refresh(P, w, signal) {
   const code = W.read(W.folder(P, w.computed.workspace), w.computed.script).toString('utf8'),
     digest = crypto.createHash('sha256').update(code).digest('hex');
+  require('./lab-cleanup').touch(P, w.computed.workspace);
   if (digest !== w.computed.digest)
     throw Object.assign(new Error('Script changed. Approve its dashboard use again in Lab.'), {
       code: 'not-approved'

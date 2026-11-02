@@ -48,7 +48,8 @@ const DEFAULTS = Object.freeze({
   media: require('./media-config').DEFAULTS,
   passwordHealth: { weekly: false },                             // 69: written only by password-health.js (Touch ID first)
   reasoning: require('./reasoning').DEFAULTS,
-  chatLayout: require('./chat-layout').DEFAULTS
+  chatLayout: require('./chat-layout').DEFAULTS,
+  lab: { retention: '30d' }
 });
 const ENGINES = {
   duckduckgo: 'https://duckduckgo.com/?q=%s',
@@ -242,7 +243,8 @@ const VALIDATE = {
     return { steps: int(v.steps, 10, 1000, 'step cap'), checkIn: v.checkIn === 0 ? 0 : int(v.checkIn, 5, 1000, 'check-in (0 = off)') };
   },
   reasoning(v) { try { return require('./reasoning').validate(v); } catch (e) { bad(e.message); } },
-  chatLayout(v) { try { return require('./chat-layout').validate(v); } catch (e) { bad(e.message); } }
+  chatLayout(v) { try { return require('./chat-layout').validate(v); } catch (e) { bad(e.message); } },
+  lab(v) { v = obj(v); if (Object.keys(v).some(k => k !== 'retention') || typeof v.retention !== 'string' || !Object.hasOwn(require('./lab-cleanup').RETENTIONS, v.retention)) bad('invalid workspace retention'); return { retention: v.retention }; }
 };
 
 /** @returns {{ok:true, value}|{ok:false, error:'bad-input', message:string}} prev: the key's current value */
@@ -407,7 +409,7 @@ function register(ctx) {
     if (key === 'siteAppAction') return require('./site-apps').manage(W, value);
     if (key === 'siteApps' || (typeof key === 'string' && key.startsWith('siteApps.'))) return { ok: false, error: 'forbidden' };
     if (typeof key === 'string' && key.split('.')[0] === 'passwordHealth') return { ok: false, error: 'forbidden' }; // 69: passwords:weekly asks Touch ID first
-    return profile?.incognito && ['siteTime', 'links', 'navigation', 'siteKeywords', 'shortcuts', 'memory', 'recall', 'resume', 'recovery', 'updates', 'schedules', 'teaching'].includes(key.split?.('.')[0] ?? key) ? { ok: false, error: 'incognito' } : typeof key === 'string' ? of(profile).set(key, value) : { ok: false, error: 'bad-input', message: 'unknown setting' };
+    return profile?.incognito && ['siteTime', 'links', 'navigation', 'siteKeywords', 'shortcuts', 'memory', 'recall', 'resume', 'recovery', 'updates', 'schedules', 'teaching', 'lab'].includes(key.split?.('.')[0] ?? key) ? { ok: false, error: 'incognito' } : typeof key === 'string' ? of(profile).set(key, value) : { ok: false, error: 'bad-input', message: 'unknown setting' };
   }, 'settings');
   const picking = new Set(); // one folder dialog at a time per profile
   ctx.handle('settings:pick-downloads-dir', async (_p, { profile, ctx: pc } = {}) => {

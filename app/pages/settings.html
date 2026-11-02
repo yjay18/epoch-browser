@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="wave2.css">
 <link rel="stylesheet" href="media-settings.css"><link rel="stylesheet" href="audio-capture.css">
 <link rel="stylesheet" href="ai-settings.css"><link rel="stylesheet" href="ai-reasoning.css">
+<link rel="stylesheet" href="lab-cleanup-settings.css">
 </head>
 <body>
 <!-- panel-presets.js symbol() falls back to the shell's #g-panel; the dot form, since Settings draws it at 22 px -->
@@ -644,6 +645,14 @@
     </div>
   </div></section>
 
+  <section id="s-lab" aria-labelledby="h-lab">
+    <h2 id="h-lab"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-lab-body"><span class="n">35</span>Lab<span class="section-status sub"></span></button></h2><div id="s-lab-body" class="section-body"><div class="body">
+      <div class="grid"><label class="k" for="labRetention">Remove unused workspaces after</label><select id="labRetention" class="field"><option value="never">Never</option><option value="7d">7 days</option><option value="30d" selected>30 days</option><option value="90d">90 days</option></select></div>
+      <h3>Workspaces</h3>
+      <ul id="labWorkspaces" class="rows" aria-label="Workspaces"></ul>
+      <p id="labWorkspaceStatus" class="status" role="status"></p>
+    </div></div>
+  </section>
 </main>
 <script src="motion.js"></script><script src="../command-list.js"></script><script src="../shortcuts.js"></script>
 <script src="ui-copy.js"></script>
@@ -658,5 +667,6 @@
 <script src="routines-editor.js"></script><script src="routines-settings.js"></script><script src="wave2-settings.js"></script><script src="wave3-guard-settings.js"></script><script src="wave3-settings.js"></script><script src="local-settings.js"></script>
 <script src="../media-config.js"></script><script src="audio-capture.js"></script><script src="media-settings.js"></script>
 <script src="media-voice-settings.js"></script><script src="media-listen-settings.js"></script><script src="media-image-settings.js"></script>
+<script src="lab-cleanup-settings.js"></script>
 </body>
 </html>
