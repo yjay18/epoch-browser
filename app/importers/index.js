@@ -232,7 +232,7 @@ function register(ctx) {
     const result = await (browserId === 'safari' ? safari : chromium).preview(src);
     if (includeCardLast4 === true && browserId !== 'safari') {
       let data;
-      try { data = await chromium.read({ ...src, want: { cards: true }, secretProvider: secretProvider() }); result.samples.cards = data.cards.map(c => ({ last4: String(c.number).slice(-4) })); }
+      try { data = await chromium.read({ ...src, want: { cards: true }, secretProvider: secretProvider() }); result.samples.cards = data.cards.map(c => ({ last4: String(c.number).slice(-4), expMonth: c.expMonth, expYear: c.expYear })); }
       catch { result.errors.cards = 'macOS did not unlock the card preview'; }
       finally { for (const card of data?.cards || []) card.number = ''; }
     }

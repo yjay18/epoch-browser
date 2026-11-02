@@ -8621,3 +8621,53 @@ access, install or commit is introduced.
   collapsed groups in both themes, beep hidden and long media shown. The fixture lives in `test/w6-media-fixture.js`.
   Baseline PNG count is **257** (248 + 9), with the shot header and e2e count updated together. Electron e2e/shots
   require the integrator's runtime; this builder runs only the Node checks and syntax checks.
+
+## 83. Readable consent sheets and a clearer import
+
+`shell/consent-sheet.js` moves the existing prompt card into a sheet when its text overflows the available bar row,
+and always for extension Add requests. Short cards remain inline. The original `#promptText`, its origin and
+`#promptChoices` buttons stay intact, including the strict extension reach sentence used by existing tests. The
+sheet wraps text within 460 px, anchors below the bar (above a bottom bar), scrolls in short windows, and uses §76's
+slow/quick tokens and reduced-motion/hidden-document stillness. It expands the existing shell overlay; queue order,
+timeouts, settlement and the double-click arm delay remain owned by the prompt controller. No frame callback drives
+logic. Closing uses a cancellable timer, keeping content through the exit. Tab and arrow keys move among actions;
+Escape chooses the existing safe answer. Opening never steals focus; the bar's Review button focuses the safe action.
+Enter only activates the focused control, so reviewing a sheet cannot itself consent.
+
+Extension sheets show the package manifest's name, Add to Dot?, site access and sign-in cookie access as separate
+bullets. `extensions.install` supplies its existing local `fileIcon` result from the verified unpacked package, never
+the store page's claimed icon. Main forwards only bounded PNG data URLs; the renderer validates that shape again and
+uses `onload`, not `decode`. Missing icons use `data/consent-symbols.json`'s 7×7 mask through `panel-presets.js`. All
+external text uses text nodes. No HTTP path, preload API or IPC channel is added; §55's transport and the existing
+main-frame/sender/choice validation for `prompt:reply` remain unchanged. These UI changes persist nothing, including
+in private windows. Import remains refused in private windows under §71.
+
+The Chromium extension inventory merges Preferences then Secure Preferences by ID and field, with secure values
+taking precedence (including an empty replacement reason list). An item is enabled when disable reasons are absent,
+an empty array or zero, and legacy `state` is absent or 1. Nonempty arrays, nonzero bitmasks and `state:0` are disabled;
+malformed reason values fail closed. Chrome, Edge, Brave and Arc share this reader and these keys in the synthetic
+compatibility checks; vendor-specific live profiles are not inspected. The upstream key and list/bitmask migration
+are documented in [Chromium's extension preferences](https://chromium.googlesource.com/chromium/src.git/+/master/extensions/browser/extension_prefs.cc).
+
+`pages/import-samples.js` supplies host-only, two-line preview descriptions in the UI font. History samples dedupe
+URLs and then normalized title+host before the five-row limit, for Chromium and Safari; import totals and stored
+history are unchanged. Bookmarks show folder · host, logins and search engines show hosts, and card previews carry
+only last four digits and available expiry. No full number reaches the renderer. A supplied brand is rendered when
+available. Extensions have source-state On/Off badges and nested accent checkboxes. §71's install behavior is
+unchanged: every selected extension still requires the existing verified package/consent flow, and approved new
+installs are on regardless of source state; “On in Dot after you approve” makes that distinction explicit.
+Count headings and “… and N more” remain. Import mounting waits for its shared formatter during shell startup.
+
+`test/w6-ui.js`, appended to `npm run check`, exercises reason formats, missing/legacy state, secure-field precedence
+and localized names for all four Chromium browser IDs, repeat-heavy history, masked card metadata and the actual
+import controls. `test/w6-consent-dom.js` runs the production sheet with a tiny DOM, covering overflow/inline resize,
+unchanged reply controls, wrapped permissions, keyboard focus and cancellable exit timers. Existing Wave 3 importer
+checks retain their coverage and now expect expiry in explicitly requested card previews.
+
+`test/e2eW6Ui.js` is registered in the full suite and as `DOT_E2E_ONLY=ui`: full accessible consent text, separate
+permission bullets, fallback glyph, Enter/Tab/arrows, Add/Cancel/Escape, overflowing general cards, short inline cards,
+distinct history, two-line host samples, source-state badges, masked expiry and refusal of an internal backing frame's
+consent reply. Existing extension e2e checks continue to drive real fixture package installs. `passW6Ui` delegates to
+`test/shotW6Ui.js` for exactly four scenes: `w6-ui-consent-dark`, `w6-ui-consent-light`, `w6-ui-import-dark` and
+`w6-ui-import-light`, under the usual size prefix. The PNG total is **252** (248 + 4); Electron e2e and captures are
+integrator validation. The builder runs Node checks only and adds no dependency or commit.

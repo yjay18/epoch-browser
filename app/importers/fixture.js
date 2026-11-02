@@ -17,7 +17,7 @@ function encrypt(text, secret) {
 const micros = ms => (BigInt(ms) + 11644473600000n) * 1000n; // ms since 1970 -> Chromium time (past 2^53)
 
 /** @returns {{root, appSupport, profile, secret, passwords:string[], csvPath, htmlPath, at:number, cleanup():void}} */
-function fixture({ cookieVersion = 24, large = false } = {}) {
+function fixture({ cookieVersion = 24, large = false, extensionStates = false, repeatedHistory = false } = {}) {
   const at = Date.now();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-fixture-'));
   const appSupport = path.join(root, 'AS');
@@ -57,6 +57,10 @@ function fixture({ cookieVersion = 24, large = false } = {}) {
   hi.run('https://news.test/', 'News', 9, micros(at - 60000), 0);
   hi.run('https://hidden.test/', 'Hidden', 1, micros(at), 1);
   hi.run('file:///etc/hosts', 'hosts', 1, micros(at), 0);
+  if (repeatedHistory) {
+    for (let i = 0; i < 6; i++) hi.run(i < 2 ? 'https://news.test/' : 'https://news.test/page/' + i, 'News', 1, micros(at - i * 1000), 0);
+    hi.run('https://news.test/another', 'Another page', 1, micros(at - 30000), 0);
+  }
   h.close();
   fs.writeFileSync(path.join(appSupport, 'BraveSoftware/Brave-Browser/Local State'), JSON.stringify({ profile: { info_cache: { Default: { name: 'Personal' }, 'Profile 1': { name: 'Work' } } } }));
   fs.mkdirSync(path.join(profile, 'Network'));
@@ -90,8 +94,18 @@ function fixture({ cookieVersion = 24, large = false } = {}) {
   web.close();
   const extensionId = 'a'.repeat(32), unpackedId = 'b'.repeat(32);
   for (const id of [extensionId, unpackedId]) { fs.mkdirSync(path.join(profile, 'Extensions', id, '1.0_0'), { recursive: true }); fs.writeFileSync(path.join(profile, 'Extensions', id, '1.0_0/manifest.json'), JSON.stringify({ name: id === extensionId ? 'Fixture extension' : 'Unpacked fixture', version: '1.0', manifest_version: 3 })); }
-  fs.writeFileSync(path.join(profile, 'Preferences'), JSON.stringify({ extensions: { settings: { [extensionId]: { from_webstore: true, state: 1 }, [unpackedId]: { from_webstore: false, state: 1 } } } }));
-  fs.writeFileSync(path.join(profile, 'Secure Preferences'), JSON.stringify({ extensions: { settings: { [extensionId]: { state: 1 } } } }));
+  const prefs = { [extensionId]: { from_webstore: true }, [unpackedId]: { from_webstore: false, state: 1 } }, secure = { [extensionId]: { disable_reasons: [] } };
+  if (extensionStates) {
+    for (const [letter, state] of Object.entries({ c: { disable_reasons: [1] }, d: { disable_reasons: 1 }, e: { state: 0 }, f: { disable_reasons: 0 }, g: { disable_reasons: 1 }, h: { state: 1 } })) {
+      const id = letter.repeat(32), dir = path.join(profile, 'Extensions', id, '1.0_0');
+      fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ name: 'Fixture ' + letter, version: '1.0', manifest_version: 3 }));
+      prefs[id] = { from_webstore: true, ...state };
+    }
+    secure['g'.repeat(32)] = { disable_reasons: [] };
+    secure['h'.repeat(32)] = { disable_reasons: [1] };
+  }
+  fs.writeFileSync(path.join(profile, 'Preferences'), JSON.stringify({ extensions: { settings: prefs } }));
+  fs.writeFileSync(path.join(profile, 'Secure Preferences'), JSON.stringify({ extensions: { settings: secure } }));
   fs.mkdirSync(path.join(profile, 'Extensions', extensionId, '1.0_0/_locales/en'), { recursive: true });
   fs.writeFileSync(path.join(profile, 'Extensions', extensionId, '1.0_0/manifest.json'), JSON.stringify({ name: '__MSG_ExtName__', default_locale: 'en', version: '1.0', manifest_version: 3 }));
   fs.writeFileSync(path.join(profile, 'Extensions', extensionId, '1.0_0/_locales/en/messages.json'), JSON.stringify({ extname: { message: 'Fixture extension' } }));

@@ -741,6 +741,10 @@ function prompt(W, req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow } = {}) 
     }
     const ask = { id, kind: req.kind, origin: String(req.origin), text: String(req.text),
       choices: req.choices.map(c => ({ id: String(c.id), label: String(c.label) })), safe: String(req.safe) };
+    if (req.kind === 'extension') {
+      ask.symbols = require('./data/consent-symbols.json');
+      if (typeof req.icon === 'string' && req.icon.length <= 256 * 1024 && /^data:image\/png;base64,[a-zA-Z0-9+/]+={0,2}$/.test(req.icon)) ask.icon = req.icon;
+    }
     // the bar shows one card at a time, oldest first: each card's time runs only while it is the one on screen
     W.prompts.set(id, { ids: req.choices.map(c => c.id), finish, ask, start() {
       if (started) return;

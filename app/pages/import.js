@@ -16,8 +16,13 @@ const fail = r => (r && r.message) || (r?.error === 'incognito' ? 'Import is una
 // A stray drop anywhere must never navigate the page.
 for (const ev of ['dragover', 'drop']) root.addEventListener(ev, e => e.preventDefault());
 
-const sample = (cat, s) => cat === 'searchEngines' ? s.keyword + ' · ' + s.template : cat === 'cards' ? '•••• ' + s.last4 : cat === 'extensions' ? s.name + ' · ' + (s.enabled ? 'Enabled' : 'Disabled') : (cat === 'logins' ? `${s.username || '(no username)'} · ${s.origin}`
-  : `${s.title || s.url}${s.folder ? ' · ' + s.folder : ''} · ${s.url}`);
+function sample(cat, s) {
+  const row = window.DotImportSamples.describe(cat, s), text = el('span', 'sample-text');
+  text.append(el('span', 'sample-title', row.title), el('span', 'sample-detail', row.detail));
+  const body = el('span', 'sample-body'); body.append(text);
+  if (row.badge) { const badge = el('span', 'sample-badge', row.badge); badge.dataset.on = String(s.enabled === true); badge.setAttribute('aria-label', row.badge + ' in source browser'); body.append(badge); }
+  return body;
+}
 
 /** One tickable line per category (count + a few samples). Returns () => want. */
 function renderCats(box, p, cats, onChange) {
@@ -39,14 +44,15 @@ function renderCats(box, p, cats, onChange) {
       opt.append(session, el('span', 'sub', 'Include session-only cookies')); wrap.append(opt);
     }
     if (p.errors?.[cat]) wrap.append(el('p', 'sub', p.errors[cat]));
-    const list = (p.samples && p.samples[cat]) || [], extensionBoxes = [];
+    const rows = (p.samples && p.samples[cat]) || [], list = cat === 'history' ? window.DotImportSamples.distinct(rows) : rows, extensionBoxes = [];
+    if (cat === 'extensions' && list.length) wrap.append(el('p', 'sub', 'On in Dot after you approve'));
     if (cat === 'extensions') cb.addEventListener('change', () => { for (const pick of extensionBoxes) pick.checked = cb.checked; });
     if (list.length) {
       const ul = el('ul', 'samples');
       for (const s of list) {
         const li = el('li');
-        if (cat === 'extensions') { const label = el('label'), pick = el('input'); pick.type = 'checkbox'; pick.dataset.extension = s.id; extensionBoxes.push(pick); pick.addEventListener('change', () => { cb.checked = extensionBoxes.some(n => n.checked); onChange?.(); }); label.append(pick, el('span', '', sample(cat, s))); li.append(label); }
-        else li.textContent = sample(cat, s);
+        if (cat === 'extensions') { const label = el('label'), pick = el('input'); pick.type = 'checkbox'; pick.dataset.extension = s.id; extensionBoxes.push(pick); pick.addEventListener('change', () => { cb.checked = extensionBoxes.some(n => n.checked); onChange?.(); }); label.append(pick, sample(cat, s)); li.append(label); }
+        else li.append(sample(cat, s));
         ul.append(li);
       }
       if (n > list.length) ul.append(el('li', null, `… and ${(n - list.length).toLocaleString('en')} more`));
@@ -158,7 +164,7 @@ async function preview(b, profile) {
     const card = root.querySelector('[data-category="cards"]'); card?.querySelector('.samples')?.remove();
     const list = el('ul', 'samples');
     if (result?.errors?.cards) { list.append(el('li', '', result.errors.cards)); cardPreviewRequested = false; }
-    else for (const row of result?.samples?.cards || []) list.append(el('li', '', '•••• ' + row.last4));
+    else for (const row of result?.samples?.cards || []) { const li = el('li'); li.append(sample('cards', row)); list.append(li); } // the same two-line rows as every other category
     card?.append(list);
   };
   wantOf = renderCats($('pCats'), r, CATS, hint);

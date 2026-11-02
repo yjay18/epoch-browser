@@ -605,7 +605,7 @@ async function install(P, id, pc, stop = null) {
     if (gone()) return { ok: false, error: 'cancelled', gone: true };
     unpacked = unpackStore(reg, pkg);
     const mf = unpacked.manifest;
-    const ok = await pc.prompt({ kind: 'extension', origin: mf.name, text: `add to Dot? ${reachOf(mf).replace(/^i/, 'I')}`, choices: [{ id: 'add', label: 'Add' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' }, stop ? { signal: stop.signal } : undefined);
+    const ok = await pc.prompt({ kind: 'extension', origin: mf.name, icon: fileIcon(unpacked.dir, mf), text: `add to Dot? ${reachOf(mf).replace(/^i/, 'I')}`, choices: [{ id: 'add', label: 'Add' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' }, stop ? { signal: stop.signal } : undefined);
     if (ok !== 'add' || gone()) { fs.rmSync(path.join(reg.dir, DIR, id), { recursive: true, force: true }); return { ok: false, error: 'cancelled', ...(ok === 'add' ? { gone: true } : {}) }; }
     return await add(P, { id, kind: 'store', name: mf.name, version: unpacked.version });
   } catch (e) { return { ok: false, error: 'internal', message: String(e.message).slice(0, 200) }; }

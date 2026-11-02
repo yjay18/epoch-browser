@@ -9,6 +9,7 @@
   const listeners = new Map(), listen = (ch, fn) => { if (!listeners.has(ch)) { listeners.set(ch, []); dot.on(ch, d => listeners.get(ch).forEach(f => f(d))); } listeners.get(ch).push(fn); };
   let view;
   function sync() {
+    if (!window.DotImportSamples) return;
     const open = active()?.internal === 'import', wasHidden = host.hidden; host.hidden = !open;
     if (open && wasHidden) { view ||= window.DotImportMount(shadow, dot.import, listen); view.refresh(); }
     syncOverlay();
