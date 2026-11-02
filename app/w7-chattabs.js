@@ -1,0 +1,52 @@
+// Turn-local provenance for research tabs; it never reaches a profile store or renderer.
+'use strict';
+const documents = require('./page-document');
+function openedPages(tabs, available, signal) {
+  const opened = new Map();
+  const tab = id => (tabs.listAll ? Object.values(tabs.listAll().spaces).flatMap(s => s.tabs) : tabs.list().tabs).find(t => t.id === id);
+  const number = id => { const i = available.findIndex(t => t.id === id); return i < 0 ? undefined : i + 1; };
+  function settling(entry, pg) {
+    if (!entry.wait) entry.wait = Promise.resolve().then(async () => {
+      await pg.settle?.();
+      if (pg.navigating?.() || !documents.origin(pg.url())) throw Error('Page still loading. Try again.');
+      entry.document = documents.snapshot(pg);
+    }).catch(() => {}).finally(() => { entry.wait = null; });
+    return entry.wait;
+  }
+  function register(id) {
+    if (opened.has(id)) {
+      const entry = opened.get(id), pg = tabs.pageFor(id);
+      if (!entry.document && pg) settling(entry, pg);
+      return number(id);
+    }
+    const t = tab(id), pg = tabs.pageFor(id);
+    if (!t || !pg) return;
+    const entry = { document: null, wait: null };
+    opened.set(id, entry);
+    if (!number(id)) available.push({ ...t });
+    // Start waiting at creation, so a later owner navigation cannot become the initial document at first read.
+    settling(entry, pg);
+    return number(id);
+  }
+  async function check(id) {
+    const entry = opened.get(id);
+    if (!entry) return false;
+    if (signal?.aborted) throw Error('stopped');
+    const pg = tabs.pageFor(id);
+    if (!pg) throw Error('The page changed. Send your question again.');
+    if (!entry.document) await settling(entry, pg);
+    if (signal?.aborted) throw Error('stopped');
+    if (!entry.document) throw Error('Page still loading. Try again.');
+    const same = entry.document.document ? documents.origin(pg.url()) === documents.origin(entry.document.url) : documents.current(pg, entry.document);
+    if (!same) throw Error('The page changed. Send your question again.');
+    return true;
+  }
+  return { register, number, check, tab, has: id => opened.has(id) };
+}
+function switchTab(m, input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(k => k !== 'id') || !Number.isInteger(input.id) || !m.has(input.id)) throw Error('pick a tab in this window');
+  if (m.isOwnerTyping?.(input.id) || m.isOwnerTyping?.(m.activeId())) throw Error('the owner is typing in this tab');
+  if (!m.activate(input.id)) throw Error('pick a tab in this window');
+  return { ok: true, id: input.id };
+}
+module.exports = { openedPages, switchTab };

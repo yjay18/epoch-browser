@@ -9511,3 +9511,59 @@ hidden paint scheduling and adversarial 64k inputs. `test/e2eW6Markdown.js`, ful
 uses loopback SSE in the hidden dock to check the streaming fallback, three-column table, strong/em nesting,
 scroll/font styles, unchanged stored source, reopened output and inert hostile markup. Electron execution belongs
 to the integrator; screenshot totals stay **291 PNGs** and no new capture scene is added.
+
+## 101. Chat moves between tabs
+
+`w7-chattabs.js` keeps research-tab provenance only in the current page session. Previously `page-context.js`
+snapshotted the available tabs and document attestations at Send; `open_tab` created a tab without adding either,
+so automatic reads could not select it or passed an absent attestation to the changed-page guard. The lazy tab-edit
+session also had no way to restore the starting dashboard. `chat-store.js` now passes the Send-time active id and
+page session to `agent.browserTools`. Both owner `open_tab` and browsing-created visible tabs register at creation;
+`open_tab` returns `{id,tab}` and `list_tabs` adds `n` for the same stable read/view number. Existing tab numbers
+never move. The newly created tab alone bypasses the owner-naming requirement; existing tabs retain it.
+
+Registration immediately starts the existing bounded `page-document.settle` wait (eight seconds, timers, including
+its quiet period). Initial redirects may cross origins while loading. Once settled, the initial origin is
+pinned even before the first read: later owner navigation to another site invalidates access. Same-origin document
+changes retain the existing page-context policy, with document identity still checked around each extraction/capture.
+An unfinished initial load returns
+“Page still loading. Try again.” and can be retried. Reads and masked views retain URL/title/sign-in/account/bank/
+payment/incognito/internal refusals, sensitive-field and embedded-frame checks, Safe Browsing, the shared per-turn
+read budget, post-capture checks and taint. Lookup uses the bound window's tabs across spaces. No profile data,
+credential access, dependency, new transport or IPC channel is added; §55's HTTP path remains unchanged.
+
+`switch_tab({id})` is appended to `CHAT_TOOLS`, the closed skill API list and the browsing skill's action/API lists.
+It validates the payload and checks the existing main-only owner-turn/window/profile authority, local membership
+and native typing protection (both target and current tab). It calls the tab strip's manager activation, including
+space switching, without a permission or Keep/Undo card. `list_tabs` marks `start` at Send and `active` at call time;
+the tool tells the model to switch back when done if it moved the owner away. Nothing automatically returns it.
+Routines cannot switch owner tabs. `pages/ui-copy.js` adds the tool's short status wording; `chat-steps.js` records
+“Switched tab” through the existing step renderer and §76 motion/focus/reduced-motion behavior; there is no new
+surface or icon.
+
+Dashboard attachment lookup, dashboard inspect/edit/add actions and widget test/refresh tools were checked: all
+resolve the attached canonical dashboard id, independent of the front tab, so no dashboard implementation change
+is needed. `test/w7-chattabs.js`, appended to npm check, exercises unnamed opened reads/views, initial redirects,
+loading retry, later owner navigation, existing-tab naming, sensitive fields/frames and URLs, read limits, private
+refusal, switching/foreign-window/profile/typing/input checks, numbering across spaces, start/active flags, skill
+routing and the step label. All fixtures are in memory, with no network or real profile access.
+
+`test/e2eW7ChatTabs.js` is registered in the full run and `DOT_E2E_ONLY=chattabs`. Its hidden dashboard chat uses a
+loopback fake provider/page: list, open, read the returned number, switch to research, test the attached widget,
+inspect the attached dashboard, switch back, test again, and refuse a web sender. The existing smoke harness
+injects inert `shell.openExternal`/`showItemInFolder` fakes before windows exist. No screenshot scenes are added:
+the PNG baseline remains **291**. Electron/e2e execution is an integrator check; this sandbox runs Node only.
+
+Validation: the final `npm run check` passed, including `test/w7-chattabs.js`; the known history CPU benchmark
+needed retries and was left unchanged. Changed JavaScript parses and `git diff --check` passes. No commit.
+The new native check names are:
+
+- `W7 Chat tabs research turn finishes`
+- `W7 Chat tabs list marks the starting dashboard active`
+- `W7 Chat tabs opened tab returns a readable page number`
+- `W7 Chat tabs attached widget works while research is in front`
+- `W7 Chat tabs attached dashboard inspection works during research`
+- `W7 Chat tabs switch returns to the dashboard`
+- `W7 Chat tabs attached widget works after returning`
+- `W7 Chat tabs steps show the tab switches`
+- `W7 Chat tabs web sender cannot reach chat tools`

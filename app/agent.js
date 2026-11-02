@@ -967,7 +967,7 @@ function stepWords(name, input, extra = {}) {
  * to it, reuses the start page or a blank tab, and never opens a second tab for a page it already has open.
  */
 const FRONT_CAP = 4; // new visible tabs one task may open
-function frontTabs(P, startId) {
+function frontTabs(P, startId, onOpened) {
   const opened = []; // page handles of the visible tabs this task opened (each carries tabId)
   const pageOf = id => { const m = tabsOf(P), pg = m && m.pageFor(id); if (pg && pg.tabId == null) pg.tabId = id; return pg || null; };
   const live = pg => { const m = tabsOf(P); return !!pg && Number.isInteger(pg.tabId) && !!m && !!m.pageFor(pg.tabId); };
@@ -979,6 +979,7 @@ function frontTabs(P, startId) {
     const pg = pageOf(m.create({ url: 'about:blank' }));
     if (!pg) throw new Error('could not open a tab');
     opened.push(pg);
+    onOpened?.(pg.tabId);
     return pg;
   };
   return {
@@ -1316,7 +1317,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
 // Chat owns the model loop; this lazy browser session shares /do's tool boundary, gates and takeover task. Front screen
 // first, as /do: the visible tab the owner was on at Send (a new visible tab when that is a Dot page, such as the chat
 // tab), new visible tabs for new_tab; ghosts only with the composer's Background switch on, or after the owner's Yes.
-function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState, unattended = false, scheduled = false }) {
+function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState, pageSession, startTabId, unattended = false, scheduled = false }) {
   const own = new AbortController();
   signal = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
   const guard = guardFor(signal), env = { unattended: unattended === true || scheduled === true, profile, page: null, ghosts: [], background: require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled !== false && (background === true || BACKGROUND.test(goal)) }, jump = { url: '' };
@@ -1333,13 +1334,16 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
   try {
     const m = require('./tabs').of(profile);
     tabManager = m;
+    startTabId ??= m.activeId();
     const fid = frontId(m);
     startingPage = m.pageFor(fid);
     if (startingPage && startingPage.tabId == null) startingPage.tabId = fid;
     space = m.currentSpace();
     if (startingPage && !startingPage.isHome && /^https?:/i.test(startingPage.url())) startURL = startingPage.url();
   } catch {}
-  const front = frontTabs(profile, startingPage ? startingPage.tabId : null);
+  const editOptions = { signal, confirm, ownerAsked, tainted: () => tabState().tabTainted === true,
+    startId: startTabId, onOpened: id => pageSession?.()?.registerOpened(id), tabNumber: id => pageSession?.()?.tabNumber(id) };
+  const front = frontTabs(profile, startingPage ? startingPage.tabId : null, id => pageSession?.()?.registerOpened(id));
   env.front = front;
   const inTab = !!startingPage && USE_TAB.test(goal);
   const gate = navigationGate(env, profile, jump, log);
@@ -1387,14 +1391,13 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     tabEdits: () => tabEdits,
     tabCommand(command) {
       if (!tabState || typeof tabState().ownerMessage !== 'string') throw new Error('tab edits need an owner chat turn');
-      tabEdits ||= require('./tab-actions').chatTurn(profile, tabManager, { signal, confirm, ownerAsked, tainted: () => tabState().tabTainted === true });
+      tabEdits ||= require('./tab-actions').chatTurn(profile, tabManager, editOptions);
       return tabEdits.command(command);
     },
     async call(name, input) {
       if (require('./tab-actions').CHAT_TOOLS.includes(name)) {
         if (!tabState || typeof tabState().ownerMessage !== 'string') throw new Error('tab edits need an owner chat turn');
-        tabEdits ||= require('./tab-actions').chatTurn(profile, tabManager, { signal, confirm, ownerAsked,
-          tainted: () => tabState().tabTainted === true });
+        tabEdits ||= require('./tab-actions').chatTurn(profile, tabManager, editOptions);
         if (name === 'open_tab') {
           if (require('./external-apps').classify(input.url)) throw Error('Opening other apps needs the owner');
           const dest = tabManager.normalizeInput(input.url);
@@ -1411,7 +1414,10 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
         return tabEdits.call(name, input);
       }
       await initialize();
-      return runTool(name, input, { env, log, confirm, guard, jump, tk, settle, readPage });
+      const result = await runTool(name, input, { env, log, confirm, guard, jump, tk, settle, readPage });
+      if (name === 'new_tab' && result?.ok && front.opened.includes(env.page) && pageSession?.())
+        return { ...result, id: env.page.tabId, tab: pageSession().registerOpened(env.page.tabId) };
+      return result;
     },
     /** The turn ended: gates off; background tabs close with a note, or the owner may keep them (ok: it finished). */
     close({ ok = false, note } = {}) {
@@ -1462,7 +1468,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
   };
   const profile = tk?.profile || env.profile;
   if (env.dryRun && ['login', 'install_extension', 'use_background'].includes(name)) throw new Error('Unavailable in a dry run');
-  if (env.routine && ['list_tabs', 'open_tab', 'close_tabs', 'group_tabs', 'ungroup_tabs', 'close_group', 'use_background'].includes(name)) throw new Error('Routines use their own ghost tabs');
+  if (env.routine && ['list_tabs', 'open_tab', 'close_tabs', 'group_tabs', 'ungroup_tabs', 'close_group', 'use_background', 'switch_tab'].includes(name)) throw new Error('Routines use their own ghost tabs');
   assertAgentSite(page.url(), profile);
   await guard(() => require('./trusted-signin').check({ page, tk, profile, unattended: env.unattended === true, dryRun: env.dryRun === true, noPaymentActions: env.unattended === true && ['click', 'type', 'login'].includes(name) }));
   const destination = async (url, action, model = false) => {

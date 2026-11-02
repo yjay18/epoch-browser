@@ -18,7 +18,8 @@
     apply: 'Applying changes', bookmarks: 'Reading bookmarks', context: 'Reading context', export: 'Exporting files', files: 'Listing files',
     get: 'Reading settings', history: 'Searching history', index: 'Listing available tools', inspect: 'Inspecting the page', list: 'Listing items',
     network: 'Checking network access', read: 'Reading a file', reader: 'Opening reader mode', refresh: 'Refreshing', request: 'Requesting data',
-    run: 'Running your task', set: 'Updating settings', translate: 'Translating the page', write: 'Writing a file'
+    run: 'Running your task', set: 'Updating settings', translate: 'Translating the page', write: 'Writing a file',
+    switch_tab: 'Switching tabs'
   };
   function toolStatus(text) {
     if (typeof text !== 'string') return text;

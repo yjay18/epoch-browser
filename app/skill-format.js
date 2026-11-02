@@ -44,7 +44,8 @@ const APIS = Object.freeze([
   'lab.export',
   'lab.widget',
   'commands.index',
-  'commands.run'
+  'commands.run',
+  'switch_tab'
 ]);
 const bad = text => {
   throw Object.assign(new Error(text), { code: 'bad-input' });

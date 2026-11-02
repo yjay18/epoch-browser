@@ -812,6 +812,7 @@ function create(c = {}) {
           tk,
           background: chat.background === true,
           tabState: () => skills.state,
+          pageSession: () => pages, startTabId: pageState?.activeId,
           readPage: async (pg, opened) => { pageCalls.add(toolCallId); return (await pages.readForAgent(pg, opened)).page; },
           onStop: () => ctrl.abort(),
           confirm: async req =>

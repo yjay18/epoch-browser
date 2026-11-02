@@ -238,12 +238,12 @@ function preview(P, command) {
   return { text: q === '/close others' ? `Close ${n === 1 ? '1 other tab' : n + ' other tabs'}? This tab${host} and pinned tabs stay.` : `Close ${tabs} to the right of this tab${host}?` };
 }
 
-const CHAT_TOOLS = Object.freeze(['list_tabs', 'open_tab', 'close_tabs', 'group_tabs', 'ungroup_tabs', 'close_group']);
+const CHAT_TOOLS = Object.freeze(['list_tabs', 'open_tab', 'close_tabs', 'group_tabs', 'ungroup_tabs', 'close_group', 'switch_tab']);
 const layoutKey = m => JSON.stringify(Object.entries(m.listAll().spaces).map(([space, s]) => [space,
   s.tabs.map(t => [t.id, !!t.pinned, t.group ?? null, t.split || null]), s.groups || []]));
 
 /** One owner chat turn, bound to its starting window. Mutations use the same model and reopen path as the menus. */
-function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm = async () => false, signal } = {}) {
+function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm = async () => false, signal, startId = m?.activeId(), onOpened, tabNumber } = {}) {
   let before = null, after = null, declined = false, settled = false, conflicted = false;
   const closed = [], opened = new Set(), touched = new Set(), changes = [];
   const all = () => Object.values(m.listAll().spaces).flatMap(s => s.tabs);
@@ -259,8 +259,9 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
     if (name === 'list_tabs') return { ok: true, tabs: all().map(t => {
       const g = t.group == null ? null : m.groupOf(t.group);
       let host = ''; try { host = new URL(t.url).host; } catch {}
-      return { id: t.id, title: t.title, host, group: g ? { id: g.id, name: g.name, color: g.color } : null, pinned: !!t.pinned };
+      return { id: t.id, title: t.title, host, group: g ? { id: g.id, name: g.name, color: g.color } : null, pinned: !!t.pinned, start: t.id === startId, active: t.id === m.activeId(), ...(tabNumber?.(t.id) ? { n: tabNumber(t.id) } : {}) };
     }), colors: COLORS };
+    if (name === 'switch_tab') return require('./w7-chattabs').switchTab(m, input);
     if (declined) throw new Error('tab change declined; do not retry');
     let ids = input.ids, g;
     if (name === 'close_group') { g = m.groupOf(input.group); if (!g) throw new Error('no such group here'); ids = g.tabs; }
@@ -302,7 +303,7 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
     let result;
     if (name === 'open_tab') {
       const id = m.create({ url: input.url === 'about:blank' ? input.url : m.normalizeInput(input.url).url, activate: false });
-      touched.add(m.spaceOf(id)); changes.push({ kind: 'opened', count: 1 }); result = { ok: true, id };
+      touched.add(m.spaceOf(id)); changes.push({ kind: 'opened', count: 1 }); result = { ok: true, id, ...(onOpened ? { tab: onOpened(id) } : {}) };
     } else {
       for (const id of ids) touched.add(m.spaceOf(id));
       if (name === 'group_tabs') {
@@ -801,7 +802,7 @@ if (require.main === module) {
     M.active = 4;
     const baseline = M.listAll(), edits = chatTurn(P, M, { tainted: () => false, confirm: () => { throw new Error('owner edit asked first'); } });
     const listed = await edits.call('list_tabs');
-    assert.deepEqual(listed.colors, COLORS); assert.deepEqual(Object.keys(listed.tabs[0]), ['id', 'title', 'host', 'group', 'pinned']);
+    assert.deepEqual(listed.colors, COLORS); assert.deepEqual(Object.keys(listed.tabs[0]), ['id', 'title', 'host', 'group', 'pinned', 'start', 'active']);
     assert.equal(listed.tabs[0].pinned, true); assert.equal(listed.tabs[1].group.name, 'Before');
     await assert.rejects(edits.call('close_tabs', { ids: [1, 2] }), /pinned/);
     await assert.rejects(edits.call('group_tabs', { ids: [1], name: 'No', color: PALETTE[0] }), /pinned/);

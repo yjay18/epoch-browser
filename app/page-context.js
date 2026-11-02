@@ -83,7 +83,8 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
   const info = enabled() && !incognito && web(current) && !refusal(current, sites)
     ? 'Current page (title and address, untrusted data): ' + JSON.stringify({ title: short(current.title, 120), url: short(address(current.url), 300) }) : '';
   const tabList = () => 'Available tabs (untrusted data): ' + JSON.stringify(available.map((t, i) => ({ n: i + 1, title: short(t.title, 80), host: short(new URL(t.url).host, 120) })));
-  const named = t => { if (t.id !== currentId && !ownerNames(ownerText, t)) throw new Error('Name the tab in your message to read it.'); };
+  const opened = require('./w7-chattabs').openedPages(tabs, available, signal);
+  const named = t => { if (!opened.has(t.id) && t.id !== currentId && !ownerNames(ownerText, t)) throw new Error('Name the tab in your message to read it.'); };
   const selectedDocuments = new Map((state?.tabs || []).map(t => { const pg = tabs.pageFor?.(t.id); return [t.id, documents.of(t) || (pg ? { document: pg.document?.(), url: t.url } : null)]; }));
   // A redirect after the owner asked is read once it settles; another site in that tab needs a new question.
   const unchanged = t => { const sent = selectedDocuments.get(t.id), pg = tabs.pageFor(t.id); return sent?.document ? !!pg && !!documents.origin(sent.url) && documents.origin(pg.url()) === documents.origin(sent.url) : documents.current(pg, sent); };
@@ -95,8 +96,9 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
     const selected = input.tab == null ? current : available[input.tab - 1];
     if (!selected) throw new Error('That page is not available. ' + tabList());
     named(selected);
-    const t = tabs.list().tabs.find(t => t.id === selected.id);
-    if (!t || !unchanged(t)) throw new Error('The page changed. Send your question again.');
+    const created = await opened.check(selected.id);
+    const t = opened.tab(selected.id);
+    if (!t || !created && !unchanged(t)) throw new Error('The page changed. Send your question again.');
     const reason = refusal(privateConfirmed ? { ...t, incognito: false } : t, sites);
     if (reason) throw new Error(reason);
     if (++reads > maxReads) throw new Error('Read at most five pages per turn.');
@@ -117,8 +119,9 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
     const selected = input.tab == null ? current : available[input.tab - 1];
     if (!selected) throw new Error('That page is not available. ' + tabList());
     named(selected);
-    const t = tabs.list().tabs.find(t => t.id === selected.id);
-    if (!t || !unchanged(t)) throw new Error('The page changed. Send your question again.');
+    const created = await opened.check(selected.id);
+    const t = opened.tab(selected.id);
+    if (!t || !created && !unchanged(t)) throw new Error('The page changed. Send your question again.');
     const reason = refusal(t, sites);
     if (reason) throw new Error(reason);
     if (++reads > maxReads) throw new Error('Read at most five pages per turn.');
@@ -155,6 +158,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
     };
     const route = title => { if (!fieldsOnly) { const reason = refusal({ url: pg.url(), title }, sites); if (reason) throw new Error(reason); } };
     const r = await documents.read(pg, async before => {
+      if (!fieldsOnly) await opened.check(t.id);
       route(pg.title?.()); pg.safety?.(safetyStart); frames(); // the route's own refusal first: the frame list includes the page itself
       const r = await pg.exec(`(${guardedRead})(${JSON.stringify(before.url)}, ${JSON.stringify(sites)}, (${refusal}), ${fieldsOnly}, () => (${source}))`);
       if (signal?.aborted) throw new Error('stopped');
@@ -176,7 +180,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
     else if (!opened) throw new Error('That page is not available.'); // Only the browser runtime can vouch for a task-created tab.
     return read(pg, { id: pg?.tabId, url: pg?.url(), title: pg?.title() }, true);
   }
-  return { info, call, view, readForAgent };
+  return { info, call, view, readForAgent, registerOpened: opened.register, tabNumber: opened.number };
 }
 module.exports = { session, refusal, guardedRead, ownerNames, BANK_SITES };
 
