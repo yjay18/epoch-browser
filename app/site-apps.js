@@ -3,7 +3,7 @@
 const fs = require('node:fs'), path = require('node:path');
 const settings = require('./settings-store'), profiles = require('./profiles'), icons = require('./pages/panel-presets');
 const plist = () => require(require('./paths').PACKAGED ? path.join(process.resourcesPath, 'site-app-libs/node_modules/plist') : 'plist');
-const BAD = { ok: false, error: 'bad-input' }, live = new Map(), sessions = new Map(), cleaned = new Set();
+const BAD = { ok: false, error: 'bad-input' }, live = new Map(), cleaned = new Set();
 const validId = id => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id);
 const fromArgv = argv => { const id = (Array.isArray(argv) && argv.find(a => typeof a === 'string' && a.startsWith('--site-app=')) || '').slice(11); return validId(id) ? id : null; };
 const validName = name => typeof name === 'string' && name === name.trim() && name.length > 0 && name.length <= 40 && !/[\x00-\x1f\x7f/\\:]/.test(name) && name !== '.' && name !== '..';
@@ -79,11 +79,9 @@ function open(P, id) {
   if(require('./focus').blocks(P,a.url))return {ok:false,error:'focus',message:'End focus to open this app'};
   const key = P.id + ':' + id, old = live.get(key);
   if (old) { if (!ctx.isTest) old.win.focus(); return { ok: true }; }
-  const { BaseWindow, WebContentsView, session } = require('electron');
+  const { BaseWindow, WebContentsView } = require('electron');
   const win = new BaseWindow({ width: 1000, height: 760, minWidth: 460, minHeight: 320, title: a.name, show: !ctx.isTest, fullscreenable: !ctx.isTest, ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 16 } } : {}), backgroundColor: '#09090a' });
-  const part = partition(P, id);
-  if (!sessions.has(part)) { const ses = session.fromPartition(part); require('./spaces').prepare(ses, 'site-app-' + id, P); sessions.set(part, { ses, P }); }
-  const ses = sessions.get(part).ses;
+  const ses = require('./spaces').of(P).sessionFor(require('./spaces').of(P).defaultId());
   const prefs = { sandbox: true, contextIsolation: true, nodeIntegration: false, ...(ctx.isTest ? { offscreen: { deviceScaleFactor: 2 } } : {}) };
   const view = new WebContentsView({ webPreferences: { ...prefs, ...require('./tabs').tabPrefs(), session: ses } });
   const chrome = new WebContentsView({ webPreferences: { ...prefs, preload: path.join(__dirname, 'preload-site-app.js') } });
@@ -92,7 +90,7 @@ function open(P, id) {
   require('./safe-browsing').watch(P, wc); const off = require('./blocker').watch(P, null, wc);
   const normal = url => { if (!webUrl(url)) return; ctx.openBrowser(P).tabs.create({ url }); };
   // Same registrable site stays in the app (app.example.com <-> example.com, www). Server redirects are not checked, so
-  // sign-in round trips through another site land back in the app's own partition.
+  // sign-in round trips through another site use the profile's shared session.
   const { siteOf } = require('./agent'), home = siteOf(a.url), inApp = u => !!webUrl(u) && siteOf(u) === home;
   const focusGuard=(e,url)=>{if(e.isMainFrame!==false&&require('./focus').blocks(P,e.url||url)){e.preventDefault();record.focusTarget=e.url||url;record.focusHidden=true;wc.stop();win.hide();return true;}return false;};
   const guard = (e, url) => { const u = e.url || url;if(focusGuard(e,url))return;if (e.isMainFrame !== false && !inApp(u)) { e.preventDefault(); normal(u); } };
@@ -132,8 +130,6 @@ async function manage(W, p) {
   }
   if (p.confirmed !== true) return BAD;
   const dest = ownedBundle(P, a), r = live.get(P.id + ':' + a.id); if (r) r.win.close();
-  const ses = r?.session || require('electron').session.fromPartition(partition(P, a.id));
-  await ses.clearStorageData(); await ses.clearCache(); await ses.closeAllConnections();
   // Chromium holds partition files open. Queue deletion before any sessions are prepared next launch.
   const pending = path.join(P.dir, 'site-app-trash.json'), saved = require('./store').readJson(pending, 16384), queued = Array.isArray(saved) ? saved : [];
   const trash = [...new Set([...queued.filter(validId), a.id])];
@@ -157,9 +153,8 @@ function clean(P) {
 function forget(P) {
   const partitions = [], found = [];
   for (const [key, r] of live) if (r.profile.id === P.id) { r.win.close(); live.delete(key); }
-  for (const [key, value] of sessions) if (value.P.id === P.id) { found.push(value.ses); sessions.delete(key); }
   const prefix = `site-app-${P.id}-`;
-  let entries = []; try { entries = fs.readdirSync(path.join(ctx.root, 'Partitions'), { withFileTypes: true }); } catch {}
+  let entries = []; try { entries = fs.readdirSync(path.join(ctx?.root || path.dirname(path.dirname(P.dir)), 'Partitions'), { withFileTypes: true }); } catch {}
   for (const e of entries) if (e.isDirectory() && e.name.startsWith(prefix) && validId(e.name.slice(prefix.length))) partitions.push('Partitions/' + e.name);
   for (const a of settings.of(P).get('siteApps')) { const dest = ownedBundle(P, a); if (dest) fs.rmSync(dest, { recursive: true }); const rel = 'Partitions/' + partition(P, a.id).slice(8); if (!partitions.includes(rel)) partitions.push(rel); }
   return { partitions, sessions: found };

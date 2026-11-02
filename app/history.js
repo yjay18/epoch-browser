@@ -1,4 +1,4 @@
-// Browsing history (per profile, per space) and the address bar's suggestions. No Electron at the top level.
+// Browsing history (per profile) and the address bar's suggestions. No Electron at the top level.
 // OWNER: NAV builder; PROFILES-STORES in pass 4.5. Contract: ARCHITECTURE.md 14.3, 17.9 and 23. File: <profile>/history.json.
 const path = require('node:path');
 const store = require('./store');
@@ -25,7 +25,7 @@ const estimate = count => Math.min(count, F_CAP); // a visit count without its t
 // IPC text with it, and history never keeps a URL that holds one (a key typed into the address bar became a search).
 const KEYISH = /\b(?:sk-[A-Za-z0-9_-]{20,}|(?:gsk|fw|hf)_[A-Za-z0-9]{20,}|(?:xai|pplx)-[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{30,})/;
 const keyIn = url => { try { return KEYISH.test(decodeURIComponent(url)); } catch { return KEYISH.test(url); } };
-const keyOf = (space, url) => space + '\n' + url;
+const keyOf = (_space, url) => url;
 const parse = s => { try { return new URL(s); } catch { return null; } };
 const isSpaceName = s => typeof s === 'string' && s.length > 0 && s.length <= 64;
 const noScheme = u => u.replace(/^https?:\/\//i, '');
@@ -100,13 +100,13 @@ function formFor(url, typed, hostOnly) {
 
 /**
  * One profile's history (17.2): <c.userData>/history.json, or memory only without a folder. c.clock: () => ms (tests).
- * @typedef {{url:string, title:string, last:number, count:number, space:string}} Entry  (space: the space id)
+ * @typedef {{url:string, title:string, last:number, count:number, space:string}} Entry  (space: last visited space id)
  */
 function create(c = {}) {
   const P = c.profile || null;
   const clock = typeof c.clock === 'function' ? c.clock : Date.now; // the self-check freezes time: frecency decays by the millisecond
   const file = c.userData ? path.join(c.userData, 'history.json') : null;
-  /** @type {Map<string, Entry>} space + '\n' + url -> entry; Map order = least recent first */
+  /** @type {Map<string, Entry>} url -> entry; Map order = least recent first */
   const entries = new Map();
   const lastByTab = new Map(); // tabId -> last recorded URL (no hash), for in-page visits
   const typedTabs = new Map(); // tabId -> when the bar sent it somewhere (markTyped)
@@ -137,7 +137,7 @@ function create(c = {}) {
       good.push({ url, title: e.title.slice(0, MAX_TITLE) || hostOf(url), last: e.last, count: e.count, space: e.space, f });
     }
     good.sort((a, b) => a.last - b.last);
-    for (const e of good.slice(-MAX_ENTRIES)) { entries.set(keyOf(e.space, e.url), e); hayOf(e); }
+    for (const e of require('./space-merge').mergeHistory(good).slice(-MAX_ENTRIES)) { entries.set(keyOf(e.space, e.url), e); hayOf(e); }
   }
 
   /** The bar is about to navigate this tab (nav:go): its next page counts as typed. */
@@ -156,6 +156,7 @@ function create(c = {}) {
     entries.delete(k); // re-insert: the Map stays ordered least recent first
     e.f = round(decay(e.f, now - e.last) + (at !== undefined && now - at < TYPED_WINDOW ? TYPED : LINK));
     e.count++;
+    e.space = space; // metadata only: lookups and clearing cover the profile
     e.last = now;
     e.title = realTitle(t, u) || e.title || hostOf(u);
     entries.set(k, e);
@@ -206,7 +207,7 @@ function create(c = {}) {
   const frOf = (e, now, marked) => decay(e.f, now - e.last) + (marked ? BOOKMARKED : 0);
 
   /**
-   * One pass over the space's pages and bookmarks: the best KEEP matches (tier, then frecency) and the inline completion.
+   * One pass over the profile's pages and this space's bookmarks: the best KEEP matches (tier, then frecency) and the inline completion.
    * marks: the space's bookmarks [{url, title, at}]. @returns {{top: object[], complete: object|null}}
    */
   function rank(text, { space, marks = [], limit = KEEP } = {}) {
@@ -234,7 +235,6 @@ function create(c = {}) {
     };
     const shown = new Set(); // bookmarked pages already matched by their history entry
     for (const e of entries.values()) {
-      if (space !== undefined && e.space !== space) continue;
       const tier = tierOf(hayOf(e), q);
       if (!tier) continue;
       const b = byUrl.get(e.url);
@@ -262,16 +262,15 @@ function create(c = {}) {
   function search(text, { space, limit = 50 } = {}) {
     const q = typeof text === 'string' ? text.trim() : '';
     const n = Math.max(1, Math.min(200, Number.isInteger(limit) ? limit : 50));
-    const mine = q ? [] : [...entries.values()].filter(e => space === undefined || e.space === space);
+    const mine = q ? [] : [...entries.values()];
     const hits = q ? rank(q, { space, limit: n }).top.map(h => h.o) : mine.sort(recent).slice(0, n);
     return hits.map(({ url, title: t, last, count }) => ({ url, title: t, last, count }));
   }
 
-  /** The empty bar's quick picks: the space's most frecent sites, each as its home page when visited, else its best page. */
+  /** The empty bar's quick picks: the profile's most frecent sites, each as its home page when visited, else its best page. */
   function topSites({ space, marks = [] } = {}) {
     const now = clock(), marked = new Set(marks.map(b => b && b.url)), hosts = new Map();
     for (const e of entries.values()) {
-      if (e.space !== space) continue;
       const fr = frOf(e, now, marked.has(e.url)), { host, home } = indexOf(e), h = hosts.get(host) || { score: 0, last: 0, url: host, best: null, root: null };
       h.score += fr; h.last = Math.max(h.last, e.last);
       const item = { url: e.url, title: e.title, last: e.last, fr };
@@ -326,17 +325,16 @@ function create(c = {}) {
     return out;
   }
 
-  /** Forget one URL (hash ignored) in a space. Written at once. */
+  /** Forget one URL (hash ignored) in the profile. Written at once. */
   function remove(url, space) {
     const u = clean(url);
     if (u && entries.delete(keyOf(space, u))) save(true);
   }
 
-  /** @param {{spaces?: string[]}} [opts] omit spaces = every space. Written at once. */
+  /** Clear the profile, including callers with the legacy spaces filter. Written at once. */
   function clear({ spaces } = {}) {
     if(c.profile?.dir&&!c.profile.incognito)require('./site-time').clear(c.profile);
-    if (!Array.isArray(spaces)) entries.clear();
-    else for (const [k, e] of entries) if (spaces.includes(e.space)) entries.delete(k);
+    entries.clear();
     lastByTab.clear();
     save(true);
   }
@@ -346,6 +344,7 @@ function create(c = {}) {
 
   load();
   const inst = { profile: P, add, markTyped, importMany, title, titleOf, search, suggest, topSites, remove, clear, flush,
+    mergeSpaces() { if (file) store.writePrivate(file, JSON.stringify({ v: 1, entries: [...entries.values()] })); },
     dispose() { flush(); clearTimeout(timer); live.delete(inst); }, _entries: entries };
   live.add(inst);
   return inst;
@@ -376,7 +375,7 @@ const BAD = { ok: false, error: 'bad-input' };
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : null);
 const spaceOf = P => { const m = tabsOf(P); return m ? m.currentSpace() : null; };
 
-/** IPC (shell): history:search, history:delete, omni:suggest. All for the sender's profile and its current space. */
+/** IPC (shell): history:search, history:delete, omni:suggest. All history is for the sender's profile; open-tab suggestions stay in its current space. */
 function register(ctx) {
   ctx.handle('history:search', ({ text: t = '', limit }, { profile } = {}) => {
     const q = text(t, MAX_URL);
@@ -426,7 +425,7 @@ if (require.main === module) {
   try {
     const f = path.join(dir, 'history.json');
     init(dir);
-    // only http(s), hash stripped, counted per space + URL
+    // only http(s), hash stripped, counted per profile + URL
     add({ tabId: 1, space: 'home', url: 'https://www.example.com/a#x', title: '  Example \n  A ', inPage: false });
     add({ tabId: 1, space: 'home', url: 'https://www.example.com/a#y', title: 'Example A', inPage: true }); // same URL: no count
     add({ tabId: 1, space: 'home', url: 'file:///etc/passwd', title: 'x' });
@@ -444,23 +443,23 @@ if (require.main === module) {
     title({ tabId: 3, space: 'home', url: 'https://docs.example.org/guide#top', title: 'The Guide' });
     assert.strictEqual(search('docs', { space: 'home' })[0].title, 'The Guide');
     add({ tabId: 4, space: 'work', url: 'https://example.com/work', title: 'Work page' });
-    // prefix (scheme and www. ignored) ranks above substring; spaces are separate
+    // prefix (scheme and www. ignored) ranks above substring; spaces share history
     for (let i = 0; i < 3; i++) add({ tabId: 5, space: 'home', url: 'https://news.site/example', title: 'news' });
-    assert.deepStrictEqual(search('exa', { space: 'home' }).map(e => e.url), ['https://www.example.com/a', 'https://news.site/example', 'https://docs.example.org/guide']);
+    assert.deepStrictEqual(search('exa', { space: 'home' }).map(e => e.url), ['https://www.example.com/a', 'https://example.com/work', 'https://news.site/example', 'https://docs.example.org/guide']);
     assert.deepStrictEqual(search('GUIDE', { space: 'home' }).map(e => e.url), ['https://docs.example.org/guide']);
-    assert.deepStrictEqual(search('work', { space: 'home' }), []);
+    assert.equal(search('work', { space: 'home' })[0].url, 'https://example.com/work');
     assert.strictEqual(search('', { space: 'home', limit: 1 }).length, 1);
     assert.strictEqual(search('').length, 4); // no space = every space
     // suggest: url or search first, then open tabs, then history; '/' and long text -> []
     const tabsMod = require('./tabs');
     const sg = suggest('exa', { space: 'home', tabs: [{ id: 9, title: 'Exam notes', url: 'https://notes.app/1' }] });
-    assert.deepStrictEqual(sg.map(x => x.kind), ['url', 'search', 'tab', 'history', 'history', 'history']);
+    assert.deepStrictEqual(sg.map(x => x.kind), ['url', 'search', 'tab', 'history', 'history', 'history', 'history']);
     assert.deepStrictEqual(sg[0], { kind: 'url', title: 'www.example.com', url: 'https://www.example.com/', complete: true, inline: 'example.com' }); // a visited host completes
     assert.strictEqual(sg[1].url, tabsMod.SEARCH_URL + 'exa'); assert.strictEqual(sg[1].title, 'Search “exa”'); assert.strictEqual(sg[2].tabId, 9);
     assert.strictEqual(suggest('docs.exa', { space: 'home' })[0].url, 'https://docs.example.org/');
-    assert.strictEqual(suggest('wor', { space: 'home' })[0].kind, 'search', 'another space\'s history never completes');
+    assert.strictEqual(suggest('wor', { space: 'home' })[0].kind, 'search', 'matching still needs a title or URL prefix');
     assert.strictEqual(suggest('kumquat', { space: 'home' })[0].kind, 'search');
-    assert.deepStrictEqual(suggest('example.com/work', { space: 'home' })[0], { kind: 'url', title: 'https://example.com/work', url: 'https://example.com/work' });
+    assert.equal(suggest('example.com/work', { space: 'home' })[0].url, 'https://example.com/work');
     assert.strictEqual(suggest('www.example.com/a', { space: 'home' }).length, 1); // the url item and the history entry are the same URL
     assert.strictEqual(suggest('dot://home', {})[0].url, 'dot://home');
     assert.strictEqual(suggest('dot://settings', {})[0].url, 'dot://settings');
@@ -484,7 +483,7 @@ if (require.main === module) {
     assert.strictEqual(JSON.parse(fs.readFileSync(f, 'utf8')).entries.length, 3);
     clear({ spaces: ['work'] });
     assert.deepStrictEqual(search('', { space: 'work' }), []);
-    assert.strictEqual(search('', { space: 'home' }).length, 2);
+    assert.strictEqual(search('', { space: 'home' }).length, 0);
     clear();
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(f, 'utf8')), { v: 1, entries: [] });
     // the cap drops the least recent
@@ -552,7 +551,7 @@ if (require.main === module) {
       const tops = R.suggest('', sp);
       assert.deepStrictEqual(tops.slice(0, 2).map(x => x.url), ['https://x.test/mypage', 'https://alpha.test/'], 'by site, the home page when known');
       assert.ok(tops.length <= 8 && new Set(tops.map(x => new URL(x.url).host)).size === tops.length && tops.every(x => x.kind === 'history'));
-      assert.deepStrictEqual(R.suggest('', { space: 'work' }), []);
+      assert.deepStrictEqual(R.suggest('', { space: 'work' }), tops, 'quick picks cover the profile');
       // Exact ties ignore insertion order; recency wins before URL, including the representative page and completion.
       const ties = create({ clock: () => T });
       for (const reverse of [false, true]) {

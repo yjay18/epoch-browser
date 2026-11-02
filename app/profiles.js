@@ -15,7 +15,7 @@ const REGISTRY = 'profiles.json', META = 'profile.json';
 const MAX_NAME = 32;
 const CTRL = /[\u0000-\u001f\u007f-\u009f]/;
 // what profiles.json.trash may name: a partition folder of a deleted profile (17.3.6); anything else is ignored
-const TRASHABLE = /^(Partitions\/(space-[a-z0-9]{1,16}|p-[a-z0-9]{8}-[a-z0-9]{1,16})|Profiles\/(default|[a-z0-9]{8})\/Deleted-space-[a-z0-9]{1,16}|Backup-4\.5-[a-z0-9-]{1,40}|Profiles\/\.default\.broken-[0-9-]{1,40})$/;
+const TRASHABLE = /^(Partitions\/(space-[a-z0-9]{1,16}|p-[a-z0-9]{8}-[a-z0-9]{1,16})|Profiles\/(default|[a-z0-9]{8})\/Deleted-space-[a-z0-9]{1,16}|Backup-4\.5-[a-z0-9-]{1,40}|Profiles\/\.default\.broken-[0-9-]{1,40}|Partitions\/panel-(default|[a-z0-9]{8})-[a-z0-9]{1,32}|Partitions\/site-app-(default|[a-z0-9]{8})-[a-f0-9]{32})$/;
 // what deleting the first (migrated) profile also sends to the Trash: the migration's copies of its old data
 const MIGRATION_LEFTOVERS = [['', /^Backup-4\.5-[a-z0-9-]{1,40}$/], [PROFILES_DIRNAME, /^\.default\.broken-[0-9-]{1,40}$/]];
 
@@ -117,15 +117,14 @@ async function emptyTrash() {
   try { writeRegistry(); } catch {}
 }
 
-/** Queue a deleted space's partition and a metadata archive through the same next-launch Trash path. */
+/** Queue a deleted space's metadata archive through the same next-launch Trash path. */
 function trashSpace(P, id, data) {
   if (!root || P.incognito || get(P.id) !== P || !/^[a-z0-9]{1,16}$/.test(id)) throw new Error('invalid space trash');
-  const partition = 'Partitions/' + require('./spaces').partitionFor(P, id).slice(8);
   const archive = `Profiles/${P.id}/Deleted-space-${id}`;
   fs.mkdirSync(path.join(root, archive), { recursive: true, mode: 0o700 });
   writePrivate(path.join(root, archive, 'space.json'), JSON.stringify(data));
   const previous = trash;
-  trash = [...new Set([...trash, partition, archive])];
+  trash = [...new Set([...trash, archive])];
   try { writeRegistry(); } catch (e) { trash = previous; throw e; }
   return () => { trash = previous; writeRegistry(); };
 }

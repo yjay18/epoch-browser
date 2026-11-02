@@ -1,5 +1,5 @@
 // Chrome extensions, per profile: installed from the Chrome Web Store (crx.js) or loaded unpacked, loaded into each of the
-// profile's space sessions, with electron-chrome-extensions (MIT) for chrome.action, tabs and windows over Dot's tabs.
+// profile's shared session, with electron-chrome-extensions (MIT) for chrome.action, tabs and windows over Dot's tabs.
 // OWNER: EXTENSIONS. Contract: ARCHITECTURE.md 31. Electron and the library are required inside functions, so
 // `node extensions.js` runs the self-check under plain Node.
 // Never in incognito (Electron cannot load an extension into an in-memory session), never in a ghost tab (a ghost on a
@@ -262,7 +262,7 @@ function guard(ext, ses) {
   });
 }
 
-/** chrome.tabs.create / windows.create: a tab in this session's space, in the given window or P's current one. */
+/** chrome.tabs.create / windows.create: a tab in the current space, in the given window or P's current one. */
 async function openTab(s, d = {}) {
   const T = tabsMod(), url = typeof d.url === 'string' ? d.url : undefined;
   const ses = [...sessions].find(([, x]) => x === s)?.[0];
@@ -271,7 +271,7 @@ async function openTab(s, d = {}) {
   if (Number.isInteger(d.windowId)) for (const t of tracked.values()) if (t.P.id === s.P.id && t.win && !t.win.isDestroyed() && t.win.id === d.windowId) { m = T.managerOf(t.wc); if (m) break; }
   m = m || T.of(s.P);
   if (!m) throw new Error('no window');
-  const id = m.create({ url, space: m.spaces.has(s.space) ? s.space : undefined, activate: d.active !== false });
+  const id = m.create({ url, space: m.currentSpace(), activate: d.active !== false });
   const wc = m.wcOf(id), t = wc && tracked.get(wc.id);
   if (!wc || !t) throw new Error('the tab did not open');
   return [wc, t.win];

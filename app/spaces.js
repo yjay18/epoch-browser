@@ -1,5 +1,5 @@
-// Spaces: named, isolated browsing contexts inside a profile (own cookies/storage via a persist: partition, own tab set
-// and home tab). Each profile keeps its own list in Profiles/<id>/spaces.json; ids are fixed, names (labels) change.
+// Spaces: named sets of tabs inside a profile, sharing its Home browsing session and sign-ins. Each has a home tab.
+// Each profile keeps its own list in Profiles/<id>/spaces.json; ids are fixed, names (labels) change.
 // OWNER: PROFILES-CORE builder (pass 4.5). Contract: ARCHITECTURE.md 14.6 and 17.3.4, 17.3.7. Tab bookkeeping per
 // space lives in tabs.js (a TabManager per window). Electron is required inside functions.
 'use strict';
@@ -17,25 +17,25 @@ const MAX_NAME = 24;
 const MAX_SPACES = 32;
 const CTRL = /[\u0000-\u001f\u007f-\u009f]/;
 const hooks = [];
-const prepared = new Map(); // '<profileId>/<spaceId>' -> { ses, id, P }
+const prepared = new Map(); // profile id -> { ses, id: 'home', P }
 
 const codeErr = (code, message) => Object.assign(new Error(message), { code });
 const cleanName = v => { const s = typeof v === 'string' ? v.trim() : ''; return s && s.length <= MAX_NAME && !CTRL.test(s) ? s : null; };
 
-/** The partition of a profile's space (17.3.4): the legacy names for the default profile, per-profile names otherwise. */
+/** Every space uses the profile's existing Home partition (85). */
 function partitionFor(P, id) {
   if (P.incognito) return P.partition; // pass D1 (25.4): an incognito window's one space lives in memory (no persist:)
-  return P.id === profiles.DEFAULT_ID ? 'persist:space-' + id : `persist:p-${P.id}-${id}`;
+  return require('./space-merge').legacyPartition(P, 'home');
 }
 
 /** A session for (P, id); every onSession hook runs on it once, before its first request. No membership check. */
 function sessionOf(P, id) {
-  const key = P.id + '/' + id;
+  const key = P.id;
   let s = prepared.get(key);
   if (!s) {
-    s = { ses: require('electron').session.fromPartition(partitionFor(P, id)), id, P };
+    s = { ses: require('electron').session.fromPartition(partitionFor(P, id)), id: 'home', P };
     prepared.set(key, s);
-    for (const fn of hooks) fn(s.ses, id, P);
+    for (const fn of hooks) fn(s.ses, s.id, P);
   }
   return s.ses;
 }
@@ -126,18 +126,21 @@ const of = profiles.scoped(create);
  * made this run (to clear), and forgets those sessions.
  */
 function forget(P) {
-  const ids = of(P).ids(), sessions = [];
+  const ids = [...new Set(['home', ...of(P).ids()])], sessions = [];
   for (const [key, s] of prepared) if (s.P.id === P.id) { sessions.push(s.ses); prepared.delete(key); }
+  if (P.incognito) return { partitions: [], sessions };
   const panels = require('./sidebar').forget(P);
   const apps = require('./site-apps').forget(P);
-  return { partitions: [...ids.map(id => 'Partitions/' + partitionFor(P, id).slice('persist:'.length)), ...panels.partitions, ...apps.partitions], sessions: [...sessions, ...panels.sessions, ...apps.sessions] };
+  const root = path.dirname(path.dirname(P.dir));
+  const old = require('./space-merge').partitions(P, root).map(p => 'Partitions/' + p.slice(8));
+  return { partitions: [...new Set([...old, ...ids.map(id => 'Partitions/' + require('./space-merge').legacyPartition(P, id).slice(8)), ...panels.partitions, ...apps.partitions])], sessions: [...sessions, ...panels.sessions, ...apps.sessions] };
 }
 
 /** 31: a ghost's twin session gets the hooks its space's session got (blocker, downloads, permissions, spellcheck). */
 function prepare(ses, id, P) { for (const fn of hooks) fn(ses, id, P); }
 
 /**
- * fn(session, spaceId, profile) for every space session of every profile, including ones created before the call, so a
+ * fn(session, 'home', profile) for every profile session of every profile, including ones created before the call, so a
  * hook binds the session to that profile's stores (17.2).
  */
 function onSession(fn) { hooks.push(fn); for (const s of prepared.values()) fn(s.ses, s.id, s.P); }
@@ -145,8 +148,8 @@ function onSession(fn) { hooks.push(fn); for (const s of prepared.values()) fn(s
 // ---- deprecated (pass 4.5): pass 3's module-level names, for callers not yet given a profile ----
 /** @returns {boolean} one of pass 3's four names */
 function isSpace(name) { return typeof name === 'string' && NAMES.includes(name); }
-/** 'persist:space-<name>' (the default profile's partitions) */
-function partitionOf(name) { return 'persist:space-' + name; }
+/** The default profile's shared Home partition. */
+function partitionOf(name) { return 'persist:space-home'; }
 /** The fallback profile's session for a space: one of its own, or one of pass 3's four names. */
 function sessionFor(name) {
   const P = profiles.fallback();
@@ -222,10 +225,8 @@ async function removeSpace(P, name, pc, ctx) {
     // Closed-tab undo must not recreate a deleted space in a different partition.
     const closed = nav.of(P).closed;
     for (const entry of [...closed]) if ((entry.batch || [entry]).some(t => t.space === id)) nav.forgetClosed(P, entry);
-    history.clear({ spaces: [id] }); for (const b of data.bookmarks) marks.remove(b.id);
+    for (const b of data.bookmarks) marks.remove(b.id);
     ctx.saveSessions?.();
-    const key = P.id + '/' + id, session = prepared.get(key)?.ses; prepared.delete(key);
-    try { await session?.clearStorageData(); await session?.clearCache(); } catch { /* the queued partition is trashed on restart */ }
     return { ok: true, deleted: id, tabs: count, movedTo: choice === 'close' ? null : target };
   } finally { deleting.delete(P.id); }
 }
@@ -275,7 +276,7 @@ if (require.main === module) {
   try {
     assert.ok(NAMES[0] === 'home' && NAMES.every(isSpace) && Object.isFrozen(NAMES));
     for (const bad of ['', 'Work', 'nope', '__proto__', 'constructor', null, 1, ['work']]) assert.ok(!isSpace(bad), String(bad));
-    assert.equal(partitionOf('work'), 'persist:space-work');
+    assert.equal(partitionOf('work'), 'persist:space-home');
     const D = { id: 'default', name: 'main', dir: path.join(tmp, 'd') }, A = { id: 'abcd1234', name: 'a', dir: path.join(tmp, 'a') };
     fs.mkdirSync(D.dir); fs.mkdirSync(A.dir);
     // no file: the default profile keeps pass 3's four spaces, any other profile starts with one

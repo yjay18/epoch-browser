@@ -69,11 +69,11 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('panels: double-click resets the width and removes the slider', !!await until(() => store.get('sidebar').panels[0].width === 760) && await resize(`!document.getElementById('panelWidth')`));
     check('panels: web pages cannot resize owner chrome', (await invoke('sidebar:resize', wc, { width: 600 })).error === 'forbidden');
     await wc.session.cookies.set({ url: base, name: 'phaseA-panel', value: 'test-only', expirationDate: Date.now() / 1000 + 3600 });
-    check('A panel cookies are isolated from tabs and other profiles', !(await W(first).session.cookies.get({ name: 'phaseA-panel' })).length
-      && (!PB || sidebar.partition(P0, 'fixture') !== sidebar.partition(PB, 'fixture')));
+    check('A panel cookies are shared with tabs and isolated from other profiles', (await W(first).session.cookies.get({ name: 'phaseA-panel' })).length === 1
+      && (!PB || !(await sidebar.sessionFor(PB, 'fixture').cookies.get({ name: 'phaseA-panel' })).length));
     await S(`dot.sidebar.close()`); await S(`dot.sidebar.open('fixture')`);
     check('A closing and reopening keeps the panel session', Wr.panels.get('fixture') === panel && (await wc.session.cookies.get({ name: 'phaseA-panel' })).length === 1);
-    check('A panels use persistent per-profile partitions', wc.session === require('electron').session.fromPartition(sidebar.partition(P0, 'fixture')) && sidebar.partition(P0, 'fixture').startsWith('persist:panel-'));
+    check('A panels use the persistent profile session', wc.session === require('../spaces').of(P0).sessionFor(tabs.currentSpace()));
     plugins.of(P0).configure({ layout: { position: 'top', verticalTabs: true, autoHide: false, compact: false } });
     check('A sidebar sits to the left of the vertical rail', !!await until(() => Wr.tabRail?.getVisible() && Wr.tabRail.getBounds().x === 52 && panel.getBounds().x === 52));
     await S(`document.querySelector('#sidebarToggle').click(); true`);

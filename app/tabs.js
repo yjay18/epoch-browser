@@ -635,6 +635,7 @@ function createManager(o) {
     active = id;
     t.lastUsedAt = Date.now();
     current = t.space;
+    if (previous !== current) require('./space-sleep').changed(m);
     t.seenAt = ++seen;
     if (t.group != null && gmap.has(t.group)) gmap.get(t.group).collapsed = false; // 27.2 invariant 4: the active tab shows
     if (previous !== current && opts.onSpaceChange) opts.onSpaceChange(sp.labelOf(previous) || previous, sp.labelOf(current) || current);
@@ -1361,6 +1362,7 @@ function createManager(o) {
 
   /** The window closed: close every tab's page (a BaseWindow does not) and forget this manager. Save the session first. */
   function dispose() {
+    require('./space-sleep').dispose(m);
     managers.delete(m);
     if (m.profile && currentOf.get(m.profile.id) === m) currentOf.delete(m.profile.id);
     clearTimeout(emitTimer);
@@ -1408,6 +1410,7 @@ function createManager(o) {
     setFullscreen, fullscreenId: () => fsId // pass FS (28)
   };
   managers.add(m);
+  require('./space-sleep').attach(m);
   return m;
 }
 

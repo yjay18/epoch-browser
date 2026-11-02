@@ -1,4 +1,4 @@
-// Clear browsing data: history, cookies and site storage, cache; per space or all, of the sender's profile only (17.9).
+// Clear browsing data: history, cookies and site storage, cache; of the sender's whole profile (17.9).
 // Settings page only, confirmed there. OWNER: SAFETY builder; per profile since pass 4.5. Contract: ARCHITECTURE.md 14.5.
 const spaces = require('./spaces');
 
@@ -18,9 +18,8 @@ function register(ctx) {
   ctx.handle('privacy:clear', async (p, { profile } = {}) => {
     const sp = spaces.of(profile), r = parse(p, sp.ids());
     if (!r) return { ok: false, error: 'bad-input', message: 'choose what to clear, then confirm' };
-    if (r.history) require('./history').of(profile).clear(r.all ? {} : { spaces: r.names }); // all: also entries of spaces that no longer exist
-    for (const name of r.names) {
-      const ses = sp.sessionFor(name);
+    if (r.history) require('./history').of(profile).clear({}); // all: also entries of spaces that no longer exist
+    for (const ses of new Set(r.names.map(name => sp.sessionFor(name)))) {
       if (r.cookies) { await ses.clearStorageData(); await ses.clearAuthCache(); require('./streaming').forget(ses); } // every storage type, and the client-hint opt-ins (30)
       if (r.cache) await ses.clearCache();
     }
@@ -73,7 +72,7 @@ if (require.main === module) {
   (async () => {
     assert.deepStrictEqual(await h['privacy:clear']({ history: true, cookies: true, spaces: ['work'], confirmed: true }, { profile: A }),
       { ok: true, cleared: { history: true, cookies: true, cache: false }, spaces: ['work'] });
-    assert.deepStrictEqual(calls.splice(0), ['a history:{"spaces":["work"]}', 'a/work:storage', 'a/work:auth', 'hints:forget']);
+    assert.deepStrictEqual(calls.splice(0), ['a history:{}', 'a/work:storage', 'a/work:auth', 'hints:forget']);
     await h['privacy:clear']({ history: true, cache: true, spaces: 'all', confirmed: true }, { profile: A });
     assert.deepStrictEqual(calls.splice(0), ['a history:{}', 'a/home:cache', 'a/work:cache', 'a/personal:cache', 'a/studio:cache']);
     await h['privacy:clear']({ cookies: true, spaces: 'all', confirmed: true }, { profile: B });

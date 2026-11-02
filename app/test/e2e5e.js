@@ -31,7 +31,7 @@ module.exports = async h => {
       if (!i) { await W(web).executeJavaScript(`location.href = '/next?suggest'; true`); await until(() => !W(web).isLoading() && W(web).getURL() === BASE + '/next?suggest'); }
     }
     H.importMany([{ url: Z + 'old', title: 'Old zephyr', count: 30, last: Date.now() - 200 * 86400000 }], 'home');
-    const rec = u => H._entries.get('home\n' + u) || {};
+    const rec = u => H._entries.get(u) || {};
     check('5e a bar visit weighs 4, a link click 1', Math.abs(rec(Z + 'typed').f - 4) < 0.01 && Math.abs(rec(Z + 'clicked').f - 2) < 0.01, [rec(Z + 'typed').f, rec(Z + 'clicked').f]);
     let r = await S(`dot.omni.suggest('zephyr')`);
     const order = r.ok ? r.items.filter(i => i.kind !== 'search').map(i => i.url) : [];
@@ -101,7 +101,7 @@ module.exports = async h => {
     press('Delete', ['shift']);
     b = await barUntil(x => !x.rows.some(r => r.u === host + '/next?q=zephyr-old'));
     check('5e Shift+Delete removes the highlighted history row and its history entry', !b.rows.some(r => r.u === host + '/next?q=zephyr-old')
-      && b.value === 'zephyr' && !!await until(() => !H._entries.has('home\n' + Z + 'old')), b.rows);
+      && b.value === 'zephyr' && !!await until(() => !H._entries.has(Z + 'old')), b.rows);
     await leave();
 
     // ============ an empty bar: the most visited sites ============

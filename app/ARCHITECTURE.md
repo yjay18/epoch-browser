@@ -8671,3 +8671,69 @@ consent reply. Existing extension e2e checks continue to drive real fixture pack
 `test/shotW6Ui.js` for exactly four scenes: `w6-ui-consent-dark`, `w6-ui-consent-light`, `w6-ui-import-dark` and
 `w6-ui-import-light`, under the usual size prefix. The PNG total is **252** (248 + 4); Electron e2e and captures are
 integrator validation. The builder runs Node checks only and adds no dependency or commit.
+
+## 85. Spaces share the profile's sign-ins (overrides §14.6 and §17.3.4 isolation)
+
+A space is a set of tabs. Every saved profile has one browsing session: the default profile keeps
+`persist:space-home`, and another profile keeps `persist:p-<id>-home`, even if its Home space is renamed or deleted.
+`spaces.partitionFor` and `spaces.of(P).sessionFor(id)` use it for every space. The deprecated default-profile
+partition helper agrees. Tabs still switch, restore and group by space. Panels and installed site apps use the same
+profile session; their owner-only view/agent/IPC boundaries are unchanged. Other profiles never share this session.
+Private windows retain their own in-memory session and never run or record a migration.
+
+`spaces.onSession` runs once per profile session with `(ses, 'home', P)`. The hook audit covers blocker, permissions,
+downloads, spellcheck, streaming/client hints, passkeys and extensions: their choices bind to P or to the requesting
+WebContents, not a space. Safe Browsing and privacy/fingerprint rules already use profile/session/WebContents scope.
+Extensions now load once into the profile session; extension-created tabs use the destination window's current space.
+Explicit ghost isolation, the extensions-free ghost twin, and `isolated: true` price lookups stay as before.
+
+`space-merge.js` runs after profile unlock and before its first browser or site-app window loads pages, including
+second-instance site-app launches. It discovers only this profile's real directories under the injected userData
+`Partitions/`: legacy spaces (including removed ones), panels and site apps; symlinks and other profiles are excluded.
+It reads each old jar through `session.fromPartition(...).cookies.get({})`. Home wins a name/domain/path conflict;
+otherwise the cookie keeps its path, secure/httpOnly/sameSite, expiry and host-only status (host-only sets omit domain).
+Expired cookies are skipped. The run caps at 256 partitions and 100,000 cookies, counting conflicts too; exceeding a
+cap or a read/set/write/flush failure leaves no completion marker and does not open the profile's window. Successful
+copies are safe to encounter again after a crash. Chromium's cookie store is flushed and consolidated history is
+written before the atomic, private `Profiles/<id>/space-merge.json` marker (`{v:1}`) commits success. Concurrent opens
+join the same migration promise. No source partition is deleted or cleared by migration. Old partitions therefore
+continue to use disk space until the profile is deleted. localStorage and IndexedDB cannot be merged: Home's existing
+storage remains, and sites that kept sign-in only in another partition's storage may ask once.
+
+History now keys by URL across the profile. Loading legacy `history.json` consolidates duplicate URLs: summed counts,
+latest visit, latest meaningful title (falling back to an older meaningful title), and summed frecency decayed to that
+visit. The existing 50,000-entry/64 MB limits remain; another load cannot sum the consolidated row twice. History search,
+quick picks and omnibox completion cover the whole profile; open-tab and bookmark suggestions retain their space sets.
+Permissions (`permissions.json`, origin), zoom (`zoom.json`, host), blocker/agent rules, fingerprint/cookie-banner
+exceptions and site styles were already per profile and need no per-space merge. Space-labelled tab/session/group,
+bookmark, dashboard/default and archive records remain tab organization, not separate browsing identities.
+
+Clear browsing data now names this profile, with no per-space storage choice. The old validated privacy payload shape
+is accepted, but history and session data clearing cover the profile, clearing the shared session once. Deleting a
+space preserves shared history and storage and queues only its tab/bookmark metadata archive; uninstalling an app also
+preserves profile storage. Profile deletion still discovers and queues every old partition, including removed spaces,
+panels and apps. The Trash queue validator accepts those legacy panel/app paths across relaunches.
+
+`space-sleep.js` owns a cancellable 60-second timer for a space left behind, with only attach/change/dispose calls in
+`tabs.js`. Direct activation of another space's tab also schedules it; returning cancels it. At the deadline it calls
+`tabs.discard()` only for safe background web tabs. Audible/media/video/PiP, owner typing, agent reservations/gates,
+DevTools, loading, active downloads (including the confirmation wait), and tabs excluded by discard's existing rules
+stay awake. A bounded standard-form probe (5000 controls/frame, 32 frames, one-second timeout) returns only a dirty
+boolean; no field values leave the renderer. Top-frame inspection uses isolated world 1040; child frames use their
+constant boolean snippet, as the existing frame APIs provide. Failed checks stay awake. Real beforeunload remains the
+final veto without a native sheet. A late form probe cannot survive cancellation and skip a fresh grace period. Sleeping
+preserves navigation state and wakes on activation. Timers, not animation frames, drive all scheduling; disposal cancels
+them. The test-only delay knob is main-process-only and enabled by the existing test context, never exposed by IPC.
+
+Settings and command copy describe tab sets and profile sign-ins. Existing motion/theme/keyboard patterns are reused;
+there is no new interactive surface or channel. Smoke and shot modes inject no-op `shell.openExternal` and
+`shell.showItemInFolder` functions so tests cannot launch anything outside Dot. No dependency or HTTP request is added.
+
+`test/w6-spaces.js` is appended to `npm run check`: cookie conflicts/attributes/expiry/caps, marker/crash/flush retries,
+history consolidation, session-hook deduplication, profile boundaries, legacy partition deletion, fake-clock scheduling,
+cancellation, late-probe races and protection exclusions. Existing panel/app/space/history assertions now check sharing
+within a profile. `test/e2eW6Spaces.js` runs in the full suite and `DOT_E2E_ONLY=spaces`: two old space jars plus old
+panel/app jars migrate into every space, remain absent from another profile/private window, sign into a panel, preserve
+an audible tab while sleeping its neighbour, cancel on return and queue every old partition on profile deletion.
+`passW6Spaces` adds `w6-spaces-profiles` (dark) and `w6-spaces-clear` (light) PNGs for visible Settings copy: baseline
+**250 PNGs**, up from 248 by exactly two. Node checks can run here; Electron e2e and PNG capture require the integrator.

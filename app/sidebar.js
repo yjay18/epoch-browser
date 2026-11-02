@@ -1,4 +1,4 @@
-// Owner-only web panels, outside the tab/agent registry. Each panel keeps its own profile-bound session.
+// Owner-only web panels, outside the tab/agent registry. Panels share the profile session.
 'use strict';
 const path = require('node:path');
 const fs = require('node:fs');
@@ -7,18 +7,11 @@ const profiles = require('./profiles');
 const motion = require('./motion');
 const STRIP = 52, HEADER = 34, HANDLE = 6, DEFAULT_WIDTH = 760, PERFORMANCE = '$performance';
 const clampWidth = (value, width, room = width) => Math.round(Math.max(0, Math.min(Math.max(360, value), Math.floor(width * .85), room)));
-const sessions = new Map();
 let ctx;
-const partition = (P, id) => `persist:panel-${P.id}-${id}`;
+const partition = (P, id) => `persist:panel-${P.id}-${id}`; // legacy folders: migration and profile deletion only
 function sessionFor(P, id) {
   if (P.incognito) throw new Error('Panels are unavailable in incognito');
-  const key = partition(P, id);
-  if (!sessions.has(key)) {
-    const ses = require('electron').session.fromPartition(key);
-    require('./spaces').prepare(ses, 'panel-' + id, P);
-    sessions.set(key, { ses, P });
-  }
-  return sessions.get(key).ses;
+  return require('./spaces').of(P).sessionFor(require('./spaces').of(P).defaultId());
 }
 function config(P) { return settings.of(P).get('sidebar'); }
 const unreadCount = title => { const match = /^\s*\(([1-9][0-9]{0,5})\)\s*\S/.exec(typeof title === 'string' ? title.slice(0, 500) : ''); return match ? Math.min(999, Number(match[1])) : 0; };
@@ -201,7 +194,6 @@ function dispose(W) {
 }
 function forget(P) {
   const partitions = config(P).panels.map(p => 'Partitions/' + partition(P, p.id).slice(8)), found = [];
-  for (const [key, s] of sessions) if (s.P.id === P.id) { found.push(s.ses); sessions.delete(key); if (!partitions.includes('Partitions/' + key.slice(8))) partitions.push('Partitions/' + key.slice(8)); }
   // Removed pins from earlier runs still belong to this profile's deletion boundary.
   if (ctx?.root) {
     const prefix = `panel-${P.id}-`;
