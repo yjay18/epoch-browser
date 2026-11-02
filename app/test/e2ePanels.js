@@ -101,9 +101,7 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
     await S(`document.getElementById('panelEmoji').value='⭐'; document.getElementById('panelEmoji').dispatchEvent(new Event('input')); document.getElementById('panelEditorForm').requestSubmit(); true`);
     check('65 saved panel icons can be edited later', !!await until(() => store.get('sidebar').panels.find(p => p.id === customId)?.icon.kind === 'emoji'));
     await S(`dot.sidebar.close()`);
-    await until(() => exec(perf, 'performanceTimer === null'));
-    const requests = await exec(perf, 'performanceRequest'); await sleep(1700);
-    check('58 closed Performance stops polling', await exec(perf, 'performanceRequest') === requests && !perf.getVisible());
+    check('58 closed Performance stops polling: its view is freed (§95)', !!await until(() => !wr.performanceView && (!perf.webContents || perf.webContents.isDestroyed())) && !wr.win.contentView.children.includes(perf));
   } finally {
     await S('dot.sidebar.close()'); store.set('sidebar', saved); store.set('limiter', limiter);
     for (const id of ids) if (tabs.has(id)) tabs.close(id, { quiet: true });

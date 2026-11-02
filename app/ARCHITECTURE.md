@@ -8958,7 +8958,7 @@ requests, dependencies or profile stores are added; existing sender/main-frame a
 hostnames, translated and bookmarked state, folder creation/removal, reading-list save feedback, private refusal,
 keyboard navigation and stale responses. It is appended to `npm run check`. `test/e2eW6QuickSettings.js` is registered in
 full e2e and `DOT_E2E_ONLY=quick` using hidden windows and a local article. Earlier Phase A/B tests now expect action
-buttons and folder selection. `passW6QuickSettings` reuses baseline scenes 94 and 100 for the Home hint and website
+buttons and folder selection. `passW6QuickSettings` reuses baseline scenes 94 and 100 for Home (no page options) and website
 folder picker, so the screenshot count remains **277**. Electron e2e and visual proof require the integrator's run.
 
 ## 94. Chat tests the widgets it builds
@@ -9043,8 +9043,9 @@ The Performance controller change is one optional renderer call.
 
 **Load and release.** Audit confirmed that Chat, the ghost list, sidebar web panels, vertical rail, captions,
 notes start sheet, selection and read-aloud views already create on use. Voice pill, consent sheets, image
-cards and downloads popovers live in the existing shell and allocate no separate WebContents. Closing the
-ghost list, panel chrome, Performance, navigation chrome or autofill now removes and closes their view;
+cards and downloads popovers live in the existing shell and allocate no separate WebContents. Closing
+panel chrome, Performance, navigation chrome or autofill now removes and closes their view; the ghost list,
+like Chat, stays for reopening and is freed after 10 minutes hidden with no ghost tabs;
 caption menus also close independently of their live caption plate. Native motion completes first where
 applicable; hidden/reduced-motion windows settle immediately. Rapid reopen checks preserve the new surface.
 Turning off the rail/sidebar releases their chrome. Autofill removes its per-open window/source listeners.
