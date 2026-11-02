@@ -194,21 +194,16 @@ async function loadList() {
   renderList();
 }
 function renderList() {
+  chatList.clear();
   const ul = $('chats');
   if (!S.chats.length) { ul.replaceChildren(el('li', 'none', $('search').value ? 'No chat matches' : 'No chats yet')); return; }
   ul.replaceChildren(...S.chats.map(c => {
     const open = button(null, 'item', null, () => openChat(c.id));
+    open.dataset.id = c.id;
     open.append(el('span', 'name', c.title), el('span', 'sub mono', `${ago(c.at)} · ${c.spend ? spendText(c.spend) : usd(c.usd)}`));
     if (c.id === S.chatId) open.setAttribute('aria-current', 'true');
-    const ren = button('Rename', 'act mono', 'Rename ' + c.title, () => renameRow(li, c));
-    const del = button('Delete', 'act mono', 'Delete ' + c.title, async () => {
-      if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Delete?'; setTimeout(() => { del.dataset.armed = ''; del.textContent = 'Delete'; }, 3000); return; }
-      const r = await call(api.delete(c.id));
-      if (!r.ok) return status(errText(r), true);
-      if (S.chatId === c.id) newChat();
-      loadList();
-    });
-    const li = el('li', null, null, open, el('span', 'acts', null, ren, del));
+    const li = el('li', null, null, open);
+    chatList.rowMenu(li, c);
     return li;
   }));
   window.DotPageMotion?.rows(ul);
@@ -217,16 +212,19 @@ function renameRow(li, c) {
   const f = el('input', 'field');
   f.value = c.title;
   f.setAttribute('aria-label', 'Chat name');
+  let finished = false;
   const done = async save => {
-    if (!f.isConnected) return;
+    if (finished || !f.isConnected) return;
+    finished = true;
     if (save && f.value.trim() && f.value.trim() !== c.title) {
       const r = await call(api.rename(c.id, f.value));
       if (!r.ok) status(errText(r), true);
       else if (c.id === S.chatId) $('title').textContent = r.title;
     }
-    loadList();
+    await loadList();
+    [...$('chats').querySelectorAll('.item')].find(b => b.dataset.id === c.id)?.focus();
   };
-  f.addEventListener('keydown', e => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+  f.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(e.key === 'Enter'); } });
   f.addEventListener('blur', () => done(true));
   li.replaceChildren(f);
   f.focus();
@@ -558,11 +556,12 @@ function listen() {
 // ---------- wiring ----------
 function autosize() {
   renderAction(); const t=$('input'),box=$('composer'),before=box.getBoundingClientRect();
+  box.classList.toggle('empty-input', !t.value.length);
   t.style.height='auto';t.style.height=Math.min(t.scrollHeight,Math.min(220,innerHeight*.3))+'px';
   const after=box.getBoundingClientRect();if(before.top!==after.top)window.DotPageMotion?.animate(box,[{translate:'0px '+(before.top-after.top)+'px'},{translate:'0px 0px'}],'--t-base','--ease-std');
 }
-function openSide() { document.body.classList.add('side-open'); $('sideBtn').setAttribute('aria-expanded', 'true'); }
-function closeSide() { document.body.classList.remove('side-open'); $('sideBtn').setAttribute('aria-expanded', 'false'); }
+function openSide() { chatList.setOpen(true); }
+function closeSide() { chatList.closeDrawer(); }
 
 // Owner-picked content remains attached until Send or Remove.
 
@@ -631,6 +630,12 @@ const dictationVoice = window.DotVoice.create({
 });
 const voice = window.DotVoiceHost ? window.DotVoiceHost.install({ legacy: dictationVoice, input: $('input'), send, cancelSend: stop, state: active => { $('voiceState').hidden = !active; }, status, chatId: () => S.chatId, busy: () => S.busy, onEngineChange: renderAction, onCaps: c => { mediaStt = !!(c?.ok && c.stt); renderAction(); } }) : dictationVoice;
 window.dotVoiceChat = voice;
+const chatList = window.DotChatList.install({ api, dock: DOCK, rename: renameRow, status, remove: async c => {
+  const r = await call(api.delete(c.id));
+  if (!r.ok) { status(errText(r), true); return false; }
+  if (S.chatId === c.id) newChat();
+  await loadList(); return true;
+} });
 addEventListener('pagehide', () => voice.stop());
 document.addEventListener('visibilitychange', () => { if (document.hidden && !voice.isRealtime?.()) voice.stop(); });
 function init() {
@@ -642,7 +647,6 @@ function init() {
   $('expand').addEventListener('click', () => call(api.expand()));
   $('new').addEventListener('click', newChat);
   $('newTop').addEventListener('click', newChat);
-  $('sideBtn').addEventListener('click', () => (document.body.classList.contains('side-open') ? closeSide() : openSide()));
   let searchTimer = 0;
   $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadList, 150); });
   wireMenu();
@@ -667,6 +671,7 @@ function init() {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
   });
   document.addEventListener('keydown', e => {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); newChat(); return; }
     if (e.key !== 'Escape') return;
     if (voice.active()) voice.stop();
     else if (S.busy) stop();

@@ -1,0 +1,47 @@
+/* History titles keep the row width; the options trigger sits beside the metadata. */
+.side-top { display:flex; align-items:center; gap:6px; }
+.side-top #search { flex:1; width:0; }
+#new { width:30px; height:30px; border:1px solid var(--line-strong); }
+#new svg,#sideBtn svg,.chat-more svg { width:14px; height:14px; }
+#kept:empty { display:none; }
+#sideBtn { display:grid; }
+#chats .item { flex:none; width:100%; }
+#chats .sub { max-width:calc(100% - 28px); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.chat-more { position:absolute; right:3px; bottom:1px; width:28px; height:28px; opacity:0; transition:opacity var(--t-quick); }
+#chats li:is(:hover,:focus-within):not(:has(>input)) .chat-more,#chats li:has([aria-current=true]) .chat-more { opacity:1; }
+#chats li:not(:hover):not(:focus-within):not(:has([aria-current=true])) .chat-more { pointer-events:none; }
+.chat-row-menu { position:fixed; z-index:20; min-width:132px; max-width:calc(100vw - 16px); padding:5px; border:1px solid var(--line-strong); border-radius:10px; background:var(--panel); color:var(--fg); opacity:1;
+  transition:opacity var(--t-base) var(--ease-out),transform var(--t-base) var(--ease-out),display var(--t-quick) allow-discrete; }
+.chat-row-menu button { display:block; width:100%; min-height:30px; padding:4px 10px; text-align:left; background:none; border:0; border-radius:6px; color:var(--fg); cursor:pointer; font:12px var(--mono); }
+.chat-row-menu button:hover,.chat-row-menu button:focus-visible { background:var(--hover); }
+.chat-row-menu [data-armed="1"] { color:var(--accent); }
+.chat-row-menu[hidden] { opacity:0; transform:translateY(-4px) scale(.98); transition-duration:var(--t-quick); }
+@starting-style { .chat-row-menu:not([hidden]) { opacity:0; transform:translateY(-4px) scale(.98); } }
+#side { position:relative; min-width:0; transition:opacity var(--t-slow) var(--ease-out),transform var(--t-slow) var(--ease-out),visibility var(--t-quick) allow-discrete,display var(--t-quick) allow-discrete; }
+#chatListResize { position:absolute; z-index:3; right:0; top:0; bottom:0; width:6px; cursor:col-resize; touch-action:none; }
+#chatListResize::after { content:''; position:absolute; top:12px; bottom:12px; right:1px; width:2px; border-radius:2px; background:var(--accent); opacity:0; transition:opacity var(--t-quick); }
+#chatListResize:hover::after,#chatListResize:focus-visible::after,.chat-list-dragging #chatListResize::after { opacity:1; }
+.chat-list-dragging,.chat-list-dragging * { cursor:col-resize!important; user-select:none; }
+body:not(.dock) #app { transition:grid-template-columns var(--t-slow) var(--ease-out); }
+body.chat-list-dragging #app { transition:none; }
+@media(min-width:761px) {
+  body:not(.dock) #side { grid-column:1; grid-row:1; width:var(--side); }
+  body:not(.dock) #main { grid-column:2; grid-row:1; }
+  body.chat-list-hidden:not(.dock) #app { grid-template-columns:0 minmax(0,1fr); }
+  body.chat-list-hidden:not(.dock) #side { visibility:hidden; opacity:0; transform:translateX(-8px); transition-duration:var(--t-quick); }
+}
+body.dock.side-open #side { width:min(var(--side),86vw); }
+@media(max-width:760px) { body.side-open #side { width:min(var(--side),86vw); } }
+
+/* Empty full-tab input shares a single row with its controls; text restores the growing textarea. */
+body:not(.dock) #composer { padding:8px 16px; }
+body:not(.dock) #composer.empty-input .composer-box { display:flex; align-items:center; }
+body:not(.dock) #composer.empty-input #input { flex:1; width:0; min-width:24px; min-height:34px; height:34px; padding:6px 8px; }
+body:not(.dock) #composer.empty-input .row { flex:0 1 auto; max-width:70%; min-width:0; min-height:34px; height:34px; padding-block:0; }
+body:not(.dock) #composer.empty-input .grow { display:none; }
+body:not(.dock) #composer.empty-input #modelBtn { max-width:100%; }
+body:not(.dock) #composer.empty-input :is(#send,#voice,#stop) { bottom:9px; }
+body:not(.dock) #composer.empty-input .voice-engine-anchor { bottom:9px; }
+body:not(.dock) #status:empty { display:none; }
+#voice svg { width:14px; height:14px; }
+@media(prefers-reduced-motion:reduce) { .chat-row-menu,#side,body.chat-list-hidden:not(.dock) #side { transform:none; } }

@@ -85,3 +85,8 @@ html body .close-button:hover { background:var(--hover); color:var(--fg); }
 dialog > header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 html body .btn.primary { background:var(--primary-fill); border-color:var(--primary-fill); color:var(--primary-text); }
 html body .btn.primary:hover:not(:disabled) { background:color-mix(in srgb,var(--primary-fill) 90%,var(--primary-text)); }
+
+/* Owner: icon-only buttons brighten on hover instead of sitting in a faded box; an on state uses the accent. Keyboard focus keeps its ring. */
+:is(.icon, .tab .x, .close-button, .esc, #listItems .more, .row-more .more):is(:hover, [aria-pressed="true"], [aria-expanded="true"]) { background: none !important; }
+:is(.icon, .tab .x, .close-button, .esc, #listItems .more, .row-more .more):hover:not(:disabled) { color: var(--fg); }
+.icon[aria-pressed="true"] { color: var(--accent); }

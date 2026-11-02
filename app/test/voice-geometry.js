@@ -9,6 +9,7 @@ module.exports = function voiceGeometry() {
   const composer = rect('composer'), phase = rect('voiceState'), controls = rect('realtimeControls'), cost = rect('realtimeCost'), menu = rect('voiceEngineMenu'), trigger = rect('voiceEngineButton');
   return { width:innerWidth,height:innerHeight,composer,phase,controls,cost,menu,trigger,log:rect('log'),
     inside:composer.bottom <= innerHeight + .5 && [phase,controls,cost,menu].every(inside),
-    oneRow:mids.every(y => Math.abs(y-mids[0]) < 1.5) && row.getBoundingClientRect().height <= 36 && row.scrollWidth <= row.clientWidth + 1 && row.getBoundingClientRect().top >= input.bottom - 1,
+    oneRow:mids.every(y => Math.abs(y-mids[0]) < 1.5) && row.getBoundingClientRect().height <= 36 && row.scrollWidth <= row.clientWidth + 1 &&
+      (document.body.classList.contains('dock') || !document.getElementById('composer').classList.contains('empty-input') ? row.getBoundingClientRect().top >= input.bottom - 1 : Math.abs(row.getBoundingClientRect().y + row.getBoundingClientRect().height/2 - input.y - input.height/2) < 1.5),
     menuAnchored:!menu || !!trigger && Math.abs(menu.right-trigger.right) < 1 && Math.abs(menu.bottom-trigger.y+8) < 1 };
 };

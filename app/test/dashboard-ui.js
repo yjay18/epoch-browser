@@ -127,7 +127,7 @@ const flush=()=>new Promise(setImmediate);
  const chatAPI={on:(ch,fn)=>chatEvents[ch]=fn,send:async(text,options)=>{sent.push({text,...options});return {ok:true,chatId:options.chatId};}};
  const chatDocument={getElementById:id=>chatNodes.get(id),body:new Element('body')};
  chatDocument.addEventListener=()=>{};
- const chatContext=vm.createContext({addEventListener:()=>{},window:{dotChat:chatAPI,DotVoice:require('../pages/chat-voice')},document:chatDocument,URLSearchParams,location:{search:'?dock=1'},setTimeout,clearTimeout});
+ const chatContext=vm.createContext({addEventListener:()=>{},window:{dotChat:chatAPI,DotVoice:require('../pages/chat-voice'),DotChatList:{install:()=>({closeDrawer(){}})}},document:chatDocument,URLSearchParams,location:{search:'?dock=1'},setTimeout,clearTimeout});
  const chatCode=fs.readFileSync(path.join(__dirname,'../pages/chat.js'),'utf8');
  vm.runInContext(chatCode.slice(0,chatCode.indexOf('\ninit();')),chatContext);
  vm.runInContext(`renderLog=()=>{};loadList=()=>{};renderSpend=()=>{};autosize=()=>{};listen();S.provider='fixture';S.model='fixture-model';dashboardContext('previous','Previous');S.chatId='previous-chat';`,chatContext);

@@ -81,8 +81,8 @@ body.overlay::before { content: ''; position: fixed; inset: var(--bar-h) 0 0; ba
 .tab .ico { width: 14px; height: 14px; flex: none; display: grid; place-items: center; }
 .tab .ico img, #tabResults img { -webkit-user-drag: none; }
 .tab .ico img { width: 14px; height: 14px; border-radius: 3px; }
-.tab .x { width: 28px; height: 28px; flex: none; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted);
-          font-size: 14px; line-height: 1; opacity: 0; }
+.tab .x { width: 24px; height: 24px; flex: none; display: grid; place-items: center; align-self: center; padding: 1px 0 0; border: 0; border-radius: 5px; background: none; color: var(--muted);
+          font-size: 15px; line-height: 1; opacity: 0; }
 .tab:hover .x, .tab[aria-selected="true"] .x { opacity: 1; }
 /* As in Chrome, a narrow tab shows its × only while it is the shown one, so the title keeps some room */
 @container tab (max-width: 99px) { .tab:not([aria-selected="true"]) > .x { display: none; } }
@@ -961,3 +961,8 @@ body:not(.dimmed)::before { transition-duration: var(--t-quick); transition-timi
 #shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners):is(:disabled,[aria-disabled=true]) { opacity:.4; }
 #shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners):is(:disabled,[aria-disabled=true])::before { border-color:var(--line-strong); background:var(--hover); box-shadow:none; }
 #shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners):is(:disabled,[aria-disabled=true])::after { left:14px; transform:translateY(-50%); background:var(--muted); }
+
+/* Owner: icon-only buttons brighten on hover instead of sitting in a faded box; an on state uses the accent. Keyboard focus keeps its ring. */
+:is(.icon, .tab .x, .close-button, .esc, #listItems .more, .row-more .more):is(:hover, [aria-pressed="true"], [aria-expanded="true"]) { background: none !important; }
+:is(.icon, .tab .x, .close-button, .esc, #listItems .more, .row-more .more):hover:not(:disabled) { color: var(--fg); }
+.icon[aria-pressed="true"] { color: var(--accent); }

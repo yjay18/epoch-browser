@@ -10,21 +10,23 @@
 <link rel="stylesheet" href="motion.css"><link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="chat.css"><link rel="stylesheet" href="chat-schedules.css"><link rel="stylesheet" href="audio-capture.css"><link rel="stylesheet" href="panel-presets.css"><link rel="stylesheet" href="chat-voice.css">
 <link rel="stylesheet" href="chat-steps.css"><link rel="stylesheet" href="chat-context.css"><link rel="stylesheet" href="ai-reasoning.css"><link rel="stylesheet" href="chat-markdown.css">
+<link rel="stylesheet" href="chat-list.css">
 </head>
 <body>
 <div id="app">
   <aside id="side" aria-label="Chats">
     <div class="side-top">
-      <button id="new" class="btn wide" type="button">New chat</button>
+      <input id="search" class="field" type="search" placeholder="Search chats" aria-label="Search chats" spellcheck="false" autocomplete="off">
+      <button id="new" class="icon" type="button" aria-label="New chat" title="New chat">+</button>
     </div>
-    <input id="search" class="field" type="search" placeholder="Search chats" aria-label="Search chats" spellcheck="false" autocomplete="off">
     <ul id="chats"></ul>
     <p id="kept" class="kept mono"></p>
+    <div id="chatListResize" role="separator" tabindex="0" aria-label="Chat list width" aria-orientation="vertical" aria-valuemin="200" aria-valuemax="420" aria-valuenow="252"></div>
   </aside>
 
   <main id="main">
     <header id="top">
-      <button id="sideBtn" class="icon" type="button" aria-label="Show chats" aria-expanded="false" title="Show chats"><span class="dots" aria-hidden="true"></span></button>
+      <button id="sideBtn" class="icon" type="button" aria-label="Chat list" aria-expanded="true" aria-controls="side" title="Chat list"><span class="dots" aria-hidden="true"></span></button>
       <h1 id="title">New chat</h1>
       <span id="spend" class="spend mono" title="Chat cost">$0</span>
       <button id="newTop" class="btn small" type="button" title="New chat">New chat</button>
@@ -34,15 +36,14 @@
     <div id="log" role="log" aria-live="polite" aria-relevant="additions">
       <div id="empty" class="empty">
         <p class="hello">New chat</p>
-        <p class="hint mono">Attach a tab with @page or @tab 2</p>
       </div>
     </div>
 
-    <form id="composer" autocomplete="off">
+    <form id="composer" class="empty-input" autocomplete="off">
       <p id="dashboardContext" class="mono" hidden></p><ul id="attach" class="attach" aria-label="Attached tabs" hidden></ul>
       <div id="selectionChip" class="selection-chip" hidden></div>
       <div class="composer-box">
-        <textarea id="input" rows="2" placeholder="Message" aria-label="Message" spellcheck="true"></textarea>
+        <textarea id="input" rows="1" placeholder="Message" aria-label="Message" spellcheck="true"></textarea>
         <div class="row">
         <button id="addAttachment" class="btn small quiet" type="button" aria-label="Add attachment" aria-haspopup="dialog" aria-expanded="false" aria-controls="attachmentMenu" title="Add attachment"><svg width="14" height="14" aria-hidden="true"><defs><symbol id="i-add" viewBox="0 0 14 14"><g class="glyph-dots"><g fill="currentColor"><circle cx="7" cy="3" r=".8"/><circle cx="7" cy="5" r=".8"/><circle cx="7" cy="7" r=".8"/><circle cx="7" cy="9" r=".8"/><circle cx="7" cy="11" r=".8"/><circle cx="3" cy="7" r=".8"/><circle cx="5" cy="7" r=".8"/><circle cx="9" cy="7" r=".8"/><circle cx="11" cy="7" r=".8"/></g></g><path class="glyph-stroke" d="M7 1v12 M1 7h12"/></symbol></defs><use href="#i-add"/></svg></button>
           <div id="attachmentMenu" class="attachment-menu" role="dialog" aria-label="Attachments and tools" hidden>
@@ -50,7 +51,7 @@
             <button id="selectPage" class="btn small quiet" type="button">Select on page <span class="mono">⌘⇧S</span></button>
             <button id="attachPanel" class="btn small quiet" type="button">Attach side panel <span class="mono">@panel</span></button>
             <button id="labFiles" class="btn small quiet" type="button">Files</button>
-            <label class="lab-toggle"><input id="lab" type="checkbox" role="switch"><span>Lab<small>Run code and work with files</small></span></label>
+            <label class="lab-toggle"><input id="lab" type="checkbox" role="switch"><span>Lab</span></label>
             <label class="lab-toggle bg-toggle"><input id="bg" type="checkbox" role="switch">Background</label>
             <button id="scheduleThis" class="btn small quiet" type="button">Schedule this…</button>
           </div>
@@ -82,6 +83,7 @@
 <script src="chat-schedules.js"></script>
 <script src="../chat-steps.js"></script><script src="chat-steps.js"></script>
 <script src="chat-markdown.js"></script>
+<script src="chat-list.js"></script>
 <script src="chat.js"></script>
 </body>
 </html>
