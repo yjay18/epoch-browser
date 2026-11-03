@@ -135,7 +135,7 @@ async function writeCategory(cat, rows, space, T, options, sender) {
   }
   return out;
 }
-async function apply({ browserId, sourceProfile, profile, target: to, fileId, want, extensionIds }, { profile: sender } = {}) {
+async function apply({ browserId, sourceProfile, profile, target: to, fileId, want, extensionIds, googleOnly = false, googleSpace }, { profile: sender } = {}) {
   if (!sender || sender.incognito) return { ok: false, error: 'incognito' };
   const w = Object.fromEntries(CATEGORIES.map(c => [c, want?.[c] === true]));
   if (!Object.values(w).some(Boolean)) return BAD('tick something to import');
@@ -145,7 +145,7 @@ async function apply({ browserId, sourceProfile, profile, target: to, fileId, wa
   if (!T || T.incognito) return { ok: false, error: 'incognito' };
   let data;
   try {
-    const space = spaceFor(T), entry = fileId != null ? pendingOf(sender).get(fileId) : null;
+    const space = googleOnly ? googleSpace : spaceFor(T), entry = fileId != null ? pendingOf(sender).get(fileId) : null;
     if (fileId != null && !entry) return { ok: false, error: 'not-found' };
     const src = entry ? null : sourceArgs({ browserId, profile: browserProfile });
     const session = w.cookies ? require('../spaces').of(T).sessionFor(space) : null;
@@ -165,9 +165,9 @@ async function apply({ browserId, sourceProfile, profile, target: to, fileId, wa
         progress(sender, cat, 0, 0); await tick();
         let attempted = 0;
         try {
-          data = entry ? parseFile(entry) : await (browserId === 'safari' ? safari : chromium).read({ ...src, want: { [cat]: true, sessionCookies: want?.sessionCookies === true }, secretProvider: secretProvider() });
+          data = entry ? parseFile(entry) : await (browserId === 'safari' ? safari : chromium).read({ ...src, googleOnly, want: { [cat]: true, sessionCookies: want?.sessionCookies === true }, secretProvider: secretProvider() });
           copies.check();
-          const rows = data[cat] || []; attempted = rows.length;
+          const rows = googleOnly && cat === 'cookies' ? (data[cat] || []).filter(require('../google-signin').googleCookie) : data[cat] || []; attempted = rows.length;
           const r = await writeCategory(cat, rows, space, T, { extensionIds }, sender);
           for (const key of ['imported', 'updated', 'skipped', 'failed']) out[key][cat] = r[key];
           if (entry?.type === 'passwords' && cat === 'logins') csvConfirmed = data.complete && data.sourceRecords > 0 && !data.failed && r.confirmed === data.sourceRecords;
@@ -238,7 +238,7 @@ function register(ctx) {
     }
     return { ok: true, ...result, source: { name: browserId === 'safari' ? 'Safari' : chromium.NAMES[browserId], profile: sourceProfile || bp || 'Default' }, space: spaceFor(profile) };
   });
-  handle('import:apply', once(apply));
+  handle('import:apply', once((p, meta) => apply({ ...p, googleOnly: false, googleSpace: undefined }, meta)));
   handle('import:files', ({ paths }, { profile, from }) => {
     if (!Array.isArray(paths)) return BAD();
     const r = addFiles(paths, profile); if (r.files.length && from === 'shell') require('../tabs').of(profile).openImport(); sendUpdate(profile); return { ok: true, ...r };
@@ -262,7 +262,12 @@ function register(ctx) {
     return { ok: true };
   });
 }
-module.exports = { register, _setOverrides, countsReport, startup: copies.startup, shutdown: copies.shutdown };
+async function importGoogle(P, space) {
+  if (!P || P.incognito) return { ok: false, error: 'incognito' };
+  const r = await copies.run(() => once(apply)({ browserId: 'chrome', sourceProfile: 'Default', want: { cookies: true, sessionCookies: true }, googleOnly: true, googleSpace: space }, { profile: P }));
+  return r.ok && !r.failed.cookies && (r.imported.cookies || r.updated.cookies) ? { ok: true } : { ok: false, error: 'import-failed', message: 'Google sign-in could not be imported' };
+}
+module.exports = { register, _setOverrides, countsReport, startup: copies.startup, shutdown: copies.shutdown, importGoogle };
 
 // The fixture integration self-check is in test/wave3-import.js (npm run check).
 if (require.main === module) console.log('import orchestrator loaded; fixture checks: test/wave3-import.js');

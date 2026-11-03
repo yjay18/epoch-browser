@@ -1,0 +1,8 @@
+#googleSignInBar { display: flex; align-items: center; flex: none; gap: 4px; max-width: 60%; padding: 0 6px; border-radius: 5px; background: var(--panel); color: var(--accent); z-index: 2; transition: opacity var(--t-base) var(--ease-std), display var(--t-quick) allow-discrete; }
+#googleSignInBar[hidden] { display: none; opacity: 0; }
+#googleSignInBar svg { width: 14px; height: 14px; flex: none; fill: currentColor; }
+#googleSignInBar .tk { min-width: 0; flex: 0 1 auto; color: var(--fg); overflow: hidden; text-overflow: ellipsis; }
+#googleSignInBar .tk:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#googleSignInBar [role="status"] { font: 11px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@starting-style { #googleSignInBar:not([hidden]) { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #googleSignInBar { transition: none; } }

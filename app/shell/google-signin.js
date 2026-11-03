@@ -1,0 +1,34 @@
+// A failed Google sign-in has one owner action, scoped to the active tab.
+(() => {
+  const bar = document.createElement('div'); bar.id = 'googleSignInBar'; bar.hidden = true;
+  bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Google sign-in');
+  const dots = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  dots.setAttribute('viewBox', '0 0 14 14'); dots.setAttribute('aria-hidden', 'true');
+  for (const [x, y] of [[3, 3], [7, 3], [11, 3], [3, 7], [11, 7], [3, 11], [7, 11], [11, 11]]) {
+    const c = document.createElementNS(dots.namespaceURI, 'circle'); c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('r', '.8'); dots.append(c);
+  }
+  const button = document.createElement('button'); button.type = 'button'; button.className = 'tk';
+  button.textContent = 'Import Google sign-in from Chrome';
+  const status = document.createElement('span'); status.setAttribute('role', 'status'); status.hidden = true;
+  bar.append(dots, button, status); document.getElementById('term').append(bar);
+  let tabId = null, dismissed = null, seq = 0, importing = false;
+  async function refresh() {
+    const n = ++seq, r = await dot.googleSignIn.state(); if (n !== seq || !r.ok) return;
+    if (r.tabId !== tabId) { dismissed = null; status.hidden = true; status.textContent = ''; }
+    tabId = r.tabId; bar.hidden = !r.rejected || dismissed === tabId;
+  }
+  button.addEventListener('click', async () => {
+    if (importing) return;
+    importing = true; button.disabled = true; const id = tabId;
+    status.hidden = false; status.textContent = 'Importing…';
+    try {
+      const r = await dot.googleSignIn.import(id);
+      if (id === tabId) { status.textContent = r.ok ? '' : r.message || 'Google sign-in could not be imported'; status.hidden = r.ok; }
+    } finally { importing = false; button.disabled = false; await refresh(); }
+  });
+  bar.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); dismissed = tabId; bar.hidden = true; document.getElementById('cmd').focus(); }
+    else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) { e.preventDefault(); button.focus(); }
+  });
+  dot.on('tabs:update', refresh); dot.on('tab:active', refresh); refresh();
+})();

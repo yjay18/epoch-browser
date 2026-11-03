@@ -144,7 +144,7 @@ function cookieDetails(r, value, sessions = false, now = Date.now() / 1000) {
   try { if (new URL(url).hostname !== bare.toLowerCase()) return null; } catch { return null; }
   return { url, name: r.name, value, ...(domain ? { domain: host } : {}), path: r.path, secure, httpOnly: r.is_httponly === 1, sameSite, ...(persistent ? { expirationDate: expires } : {}) };
 }
-async function readCookies(tmp, key, sessions, preview) {
+async function readCookies(tmp, key, sessions, preview, googleOnly = false) {
   const file = fs.existsSync(path.join(tmp, 'Network/Cookies')) ? path.join(tmp, 'Network/Cookies') : path.join(tmp, 'Cookies');
   if (!fs.existsSync(file)) return { rows: [], skipped: 0, failed: 0 };
   const meta = await query(file, "SELECT value FROM meta WHERE key='version'"), version = Number(meta[0]?.value || 0);
@@ -152,7 +152,9 @@ async function readCookies(tmp, key, sessions, preview) {
   const fields = ['host_key', 'name', 'value', 'encrypted_value', 'path', 'expires_utc', 'is_secure', 'is_httponly', 'samesite', 'has_expires', 'is_persistent', 'source_scheme', 'top_frame_site_key'].filter(c => cols.includes(c)).map(c => c === 'expires_utc' ? 'CAST(expires_utc AS REAL) AS expires_utc' : c);
   const rows = [], raw = await query(file, 'SELECT ' + fields.join(',') + ' FROM cookies'); let skipped = 0, failed = 0;
   for (let i = 0; i < raw.length; i++) {
-    const r = raw[i]; let value = r.value || '', plain;
+    const r = raw[i];
+    if (googleOnly && !require('../google-signin').googleCookie({ domain: r.host_key })) { skipped++; continue; }
+    let value = r.value || '', plain;
     if (!preview && r.encrypted_value?.length) {
       plain = decryptBytes(r.encrypted_value, key);
       if (!plain) { failed++; continue; }
@@ -262,7 +264,7 @@ async function read(a = {}) {
       }
       if (w.cookies) {
         if (!a.preview) key ||= await storageKey(a.browserId, a.secretProvider);
-        const r = await readCookies(tmp, key, w.sessionCookies === true, a.preview); out.cookies = r.rows; out.skipped = r.skipped; out.failed = r.failed;
+        const r = await readCookies(tmp, key, w.sessionCookies === true, a.preview, a.googleOnly === true); out.cookies = r.rows; out.skipped = r.skipped; out.failed = r.failed;
       }
       return out;
     } finally { key?.fill(0); }

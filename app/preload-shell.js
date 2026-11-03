@@ -236,7 +236,8 @@ contextBridge.exposeInMainWorld('dot', {
     const handler = (_e, data) => cb(data);
     ipcRenderer.on(event, handler);
     return () => ipcRenderer.removeListener(event, handler);
-  }
+  },
+  googleSignIn: { state: () => call('google-signin:state', {}), import: tabId => call('google-signin:import', { tabId }) }
 });
 
 // Wave 5 media bridge: fixed channels only; main validates the exact sender and every payload.

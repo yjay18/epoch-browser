@@ -49,7 +49,8 @@ const DEFAULTS = Object.freeze({
   passwordHealth: { weekly: false },                             // 69: written only by password-health.js (Touch ID first)
   reasoning: require('./reasoning').DEFAULTS,
   chatLayout: require('./chat-layout').DEFAULTS,
-  lab: { retention: '30d' }
+  lab: { retention: '30d' },
+  googleSignIn: { enabled: true }
 });
 const ENGINES = {
   duckduckgo: 'https://duckduckgo.com/?q=%s',
@@ -244,7 +245,8 @@ const VALIDATE = {
   },
   reasoning(v) { try { return require('./reasoning').validate(v); } catch (e) { bad(e.message); } },
   chatLayout(v) { try { return require('./chat-layout').validate(v); } catch (e) { bad(e.message); } },
-  lab(v) { v = obj(v); if (Object.keys(v).some(k => k !== 'retention') || typeof v.retention !== 'string' || !Object.hasOwn(require('./lab-cleanup').RETENTIONS, v.retention)) bad('invalid workspace retention'); return { retention: v.retention }; }
+  lab(v) { v = obj(v); if (Object.keys(v).some(k => k !== 'retention') || typeof v.retention !== 'string' || !Object.hasOwn(require('./lab-cleanup').RETENTIONS, v.retention)) bad('invalid workspace retention'); return { retention: v.retention }; },
+  googleSignIn(v) { obj(v); return { enabled: bool(v.enabled, 'enabled') }; }
 };
 
 /** @returns {{ok:true, value}|{ok:false, error:'bad-input', message:string}} prev: the key's current value */
