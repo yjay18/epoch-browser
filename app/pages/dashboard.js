@@ -4,7 +4,7 @@ const api=window.dotDashboard,K=window.DotWidgets,$=id=>document.getElementById(
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
 $('makeArt').onclick = () => call(api.makeArt());
 document.addEventListener('contextmenu', e => { if (e.target.closest('.widget-card')) return; e.preventDefault(); $('spaceOptions').hidden = false; });
-let state,board,loading=false,reload=false,layoutEditor,widgetEditor;
+let state,board,loading=false,reload=false,layoutEditor,widgetEditor,shown;
 const widgetValues=new Map();
 const message=t=>$('status').textContent=sentence(t||'');
 const call=async p=>{try{const r=await p;if(!r.ok)message(r.message||r.error);return r;}catch(e){message(e.message);return {ok:false};}};
@@ -13,7 +13,7 @@ function place(card,w){if(window.DotLayout)return window.DotLayout.place(card,w,
 const draftOf=d=>state?.drafts?.find(x=>x.id===d?.id);
 // Looks arrive validated by widget-kit (words, hex colours, a bounded radius); each becomes a card-scoped token, never raw CSS.
 function look(card,st){
- for(const key of ['density','header','footer'])if(st[key]!==undefined)card.dataset[key]=String(st[key]);
+ for(const key of ['density','header','footer','chrome'])if(st[key]!==undefined)card.dataset[key]=String(st[key]);
  if(st.font)card.dataset.font=st.font;if(st.size)card.dataset.size=st.size;
  for(const [k,token]of [['color','--fg'],['accent','--accent'],['background','--panel'],['border','--card-line']])if(st[k])card.style.setProperty(token,st[k]);
  if(st.color)card.style.setProperty('--muted','color-mix(in srgb,'+st.color+' 62%,transparent)');
@@ -72,9 +72,11 @@ function editWidget(w,moving=false){
 function render(){const previous=new Map([...$('widgetGrid').children].map(card=>[card.dataset.id,card]));layoutEditor?.controls();const d=board;if(!d)return;$('dashName').textContent=d.name;$('dashSlug').textContent=d.name;$('empty').hidden=!!d.widgets.length;
  const draft=draftOf(d),held=new Set(draft?.urls||[]);$('draftBar').hidden=!draft?.ready;
  if(draft?.ready){let hosts=[];try{hosts=[...new Set(draft.urls.map(u=>new URL(u).host))];}catch{}$('draftText').textContent='Chat changed this dashboard · Green outlines mark changed widgets. Accept to keep them or Discard.'+(hosts.length?' · Reads '+hosts.join(', ')+' after Accept':'');}
- $('widgetGrid').replaceChildren(...d.widgets.map(w=>{const card=el('article','widget-card');card.dataset.id=w.id;card.dataset.type=w.type;card.tabIndex=0;card.oncontextmenu=e=>{e.preventDefault();widgetMenu(w,e.clientX,e.clientY);};card.onkeydown=e=>{if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10'){e.preventDefault();const r=card.getBoundingClientRect();widgetMenu(w,r.left,r.top);}};if(draft?.ready&&draft.changed?.includes(w.id))card.dataset.changed='true';place(card,w);look(card,{...d.style,...w.style});
+ const grid=$('widgetGrid');grid.dataset.dashboardId=d.id;document.getElementById('dashboardDesignCSS')?.remove();
+ $('widgetGrid').replaceChildren(...d.widgets.map(w=>{const card=el('article','widget-card');card.dataset.id=w.id;card.dataset.widgetId=w.id;card.dataset.template=K.templates.selected(w);card.dataset.type=w.type;card.tabIndex=0;card.oncontextmenu=e=>{e.preventDefault();widgetMenu(w,e.clientX,e.clientY);};card.onkeydown=e=>{if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10'){e.preventDefault();const r=card.getBoundingClientRect();widgetMenu(w,r.left,r.top);}};if(draft?.ready&&draft.changed?.includes(w.id))card.dataset.changed='true';place(card,w);look(card,{...d.style,...w.style});if(w.design?.css){const css=el('style');css.textContent=window.DotWidgetDesignCSS.scope(w.design.css,w.id);card.append(css);}
   // A draft's image from a URL the owner did not name loads only after Accept.
   if(w.type==='carousel'||w.display==='carousel')w={...w,holdImages:!!draft?.changed?.includes(w.id)||!!w.testData||(w.data.items||[]).some(x=>held.has(x.image))};if(w.type==='image'&&(held.has(w.data.url)||w.testData))w={...w,data:{url:'',alt:'Image loads after Accept'}};const head=el('header','widget-heading');const title=w.title===w.type?K.LABELS[w.type]:w.title;if(w.glyph&&w.glyphs)head.append(window.DotAccountWidgets.icon(document,w.glyph,w.glyphs));const glyph=window.DotLocalWidgets?.glyph(w.source?.data||w.type,document,window.dotWidgetGlyphs);if(glyph&&!w.glyph)head.append(glyph);head.append(el('h2','',title));if(title!==K.LABELS[w.type])head.append(el('span','widget-kind',w.computed?'Computed · '+K.LABELS[w.type]:w.recipe?(w.type==='ai'?'AI summary':'AI · '+K.LABELS[w.type]):K.LABELS[w.type]));card.append(head);if(w.subtitle)card.append(el('p','widget-subtitle',w.subtitle));if(w.testData)card.append(el('p','widget-meta','Test data'));if(w.alert||w.watch?.alert){const rule=w.alert||w.watch.alert,at=w.alert?.lastAt||w.watch?.lastAlertAt,bell=el('p','widget-last-alert'),g=window.DotLocalWidgets?.glyph('alert',document,window.dotWidgetGlyphs);if(g)bell.append(g);bell.append(window.DotLocalWidgets.alertLabel(rule));if(at){const stamp=el('time','',new Date(at).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',hour12:false}));stamp.title=new Date(at).toLocaleString();stamp.setAttribute('datetime',new Date(at).toISOString());bell.append(' · fired ',stamp);}card.append(bell);}try{const body=K.render(w,document,(a,v)=>action(w,a,v));if(w.meta&&!body.querySelector('.widget-refresh'))K.freshness(body,w.meta,document,(a,v)=>action(w,a,v));card.append(body);if(api&&K.source(w)){schedule(w,card);window.dotLocalControls?.(card,w,(a,v)=>action(w,a,v));}}catch{const body=el('div','widget-body'),content=el('p','widget-content','Widget unavailable');body.setAttribute('data-state','error');body.append(content);card.append(body);}widgetEditor?.decorate(card,w);layoutEditor?.decorate(card,w);layoutEditor?.filteredBadge(card,w);return card;}));
+ if(d.design?.css){const css=el('style');css.id='dashboardDesignCSS';css.textContent=window.DotWidgetDesignCSS.scope(d.design.css,d.id,true);document.head.append(css);}
  for(const w of d.widgets){const value=JSON.stringify([w.data,w.runtime?.error,w.meta?.error,w.meta?.stale,w.local]),prior=widgetValues.get(w.id),card=[...$('widgetGrid').children].find(c=>c.dataset.id===w.id),old=previous.get(w.id);
   if(old&&prior!==undefined&&prior!==value){window.DotPageMotion?.crossfade(old.querySelector('.widget-content'),card.querySelector('.widget-content'));const count=card.querySelector('.local-count'),priorCount=old.querySelector('.local-count');if(count&&priorCount&&count.textContent!==priorCount.textContent)window.DotPageMotion?.pop(count);}
   if(old)window.DotPageMotion?.crossfade(old.querySelector('.widget-refresh'),card.querySelector('.widget-refresh'));
@@ -83,14 +85,27 @@ function render(){const previous=new Map([...$('widgetGrid').children].map(card=
 }
 function applyState(r, id=r.id||board?.id){
  if(r.revision<(state?.revision??-1))return;
- const active=document.activeElement,add=active?.matches?.('.widget-add')?{id:active.closest('.widget-card').dataset.id,text:active.value,start:active.selectionStart,end:active.selectionEnd}:null;
+ const place=remember();
  if(r.viewGlyphs)window.dotPanelPresets?.addMasks(r.viewGlyphs);
  if(r.glyphs)window.dotWidgetGlyphs=r.glyphs;state={...r,backgroundId:r.backgroundId??state?.backgroundId};board=r.dashboards.find(d=>d.id===id)||r.dashboards[0];
  document.body.classList.toggle('has-background',!!state.backgroundId);
- render();
- if(add){const input=document.querySelector('[data-id="'+add.id+'"] .widget-add');if(input){input.value=add.text;input.focus();input.setSelectionRange(add.start,add.end);}}
+ render();restore(place);shown={key:JSON.stringify(r),board};
 }
-async function load(){if(loading){reload=true;return;}loading=true;try{const r=await call(api.current(layoutEditor?.filters()));if(r.ok&&layoutEditor?.update(r))return;if(document.activeElement?.matches?.('.widget-input:not(.widget-add),.widget-note'))return;if($('widgetDialog').open||!$('widgetMenu').hidden)return;if(!r.ok||r.revision<(state?.revision??-1))return;applyState(r);}finally{loading=false;if(reload){reload=false;load();}}}
+// Re-renders keep a keyboard user's place: the same control in the same widget, typed text and an open view popover.
+function remember(){
+ const grid=$('widgetGrid'),a=document.activeElement,card=grid.contains(a)?a.closest('.widget-card'):null,open=grid.querySelector('.widget-view-popover:popover-open')?.closest('.widget-card')?.dataset.id;
+ if(!card)return {open};if(a===card)return {id:card.dataset.id,open};
+ const sig=n=>n.tagName+'|'+n.className+'|'+n.getAttribute('aria-label'),same=[...card.querySelectorAll('*')].filter(n=>sig(n)===sig(a)),twins=same.filter(n=>n.textContent===a.textContent);
+ return {id:card.dataset.id,open,sig:sig(a),text:a.textContent,index:same.indexOf(a),twin:twins.indexOf(a),value:/^(input|textarea)$/i.test(a.tagName)&&!/^(checkbox|radio)$/.test(a.type)?a.value:undefined,start:a.selectionStart,end:a.selectionEnd};
+}
+function restore(p){
+ const card=[...$('widgetGrid').children].find(c=>c.dataset.id===p.id),panel=p.open&&[...$('widgetGrid').children].find(c=>c.dataset.id===p.open)?.querySelector('.widget-view-popover');
+ if(panel&&!panel.matches(':popover-open'))panel.showPopover();if(!card||document.activeElement!==document.body&&!document.activeElement?.closest?.('#widgetGrid'))return;
+ if(!p.sig)return card.focus();
+ const same=[...card.querySelectorAll('*')].filter(n=>(n.tagName+'|'+n.className+'|'+n.getAttribute('aria-label'))===p.sig),node=same.filter(n=>n.textContent===p.text)[p.twin]||same[p.index];if(!node)return;
+ if(p.value!==undefined&&node.value!==p.value)node.value=p.value;node.focus();if(p.start!=null&&node.setSelectionRange)try{node.setSelectionRange(p.start,p.end);}catch{}
+}
+async function load(){if(loading){reload=true;return;}loading=true;try{const r=await call(api.current(layoutEditor?.filters()));if(r.ok&&layoutEditor?.update(r))return;if(document.activeElement?.matches?.('.widget-input:not(.widget-add),.widget-note'))return;if($('widgetDialog').open||!$('widgetMenu').hidden)return;if(!r.ok||r.revision<(state?.revision??-1))return;if(shown&&shown.board===board&&shown.key===JSON.stringify(r))return;applyState(r);}finally{loading=false;if(reload){reload=false;load();}}}
 // Reports read the mounted cards, including placeholders and render errors, never saved widget data.
 function report(){
  const clean=s=>String(s||'').replace(/\s+/g,' ').trim(),ws=board?.widgets||[],gaps=[];
@@ -103,7 +118,12 @@ function report(){
   return {id:card.dataset.id,kind:card.dataset.type,title:clean(card.querySelector('h2')?.textContent),state:status==='error'||status==='no source'?status:!text||status==='empty'?'empty':'showing',text:text.slice(0,200)};
  })};
 }
-function refreshClocks(types=['clock','timer','countdown','time-until']){for(const w of board?.widgets||[])if(types.includes(w.type)){const card=[...$('widgetGrid').querySelectorAll('.widget-card')].find(c=>c.dataset.id===w.id);if(card){const old=card.querySelector('.widget-body'),next=K.render(w,document,(a,v)=>action(w,a,v));old.replaceWith(next);window.DotPageMotion?.crossfade(old.querySelector('.widget-content'),next.querySelector('.widget-content'));}}}
+// Ticks rewrite only the changed text (and progress) in place, so focus and open controls survive; a changed shape re-renders the body.
+// The previous tick's crossfade ghost is skipped so it never counts as a shape change.
+function refreshClocks(types=['clock','timer','countdown','time-until']){for(const w of board?.widgets||[])if(types.includes(w.type)){const card=[...$('widgetGrid').children].find(c=>c.dataset.id===w.id),old=card?.querySelector('.widget-body');if(!old)continue;const next=K.render(w,document,(a,v)=>action(w,a,v)),before=old.querySelector('.widget-content')?.cloneNode(true);
+ const a=[old,...old.querySelectorAll(':not(.motion-previous,.motion-previous *)')],b=[next,...next.querySelectorAll('*')];
+ if(a.length===b.length&&a.every((n,i)=>n.tagName===b[i].tagName)){a.forEach((n,i)=>{n.childNodes.forEach((t,j)=>{const u=b[i].childNodes[j];if(t.nodeType===3&&u?.nodeType===3&&t.nodeValue!==u.nodeValue)t.nodeValue=u.nodeValue;});if(n.tagName==='PROGRESS'&&n.value!==b[i].value)n.value=b[i].value;});window.DotPageMotion?.crossfade(before,old.querySelector('.widget-content'));}
+ else {const place=remember();old.replaceWith(next);restore(place);window.DotPageMotion?.crossfade(before,next.querySelector('.widget-content'));}}}
 // Main calls only in the trusted dashboard file; an offscreen inspection has no preload or IPC.
 window.inspectDashboard=async(snapshot,id)=>{
  if(state?.revision>snapshot.revision)throw Error('Dashboard changed; inspect again');applyState(snapshot,id);

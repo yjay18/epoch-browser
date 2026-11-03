@@ -8,8 +8,8 @@ class Element {
  append(...xs){this.children.push(...xs);} replaceChildren(...xs){this.children=xs;this.text='';}
  setAttribute(k,v){this.attrs[k]=String(v);} set textContent(v){this.text=String(v);this.children=[];} get textContent(){return (this.text||'')+this.children.map(x=>typeof x==='string'?x:x.textContent).join('');}
  getAttribute(k){return this.attrs[k]??null;}
- querySelectorAll(selector){const matches=n=>selector==='svg[aria-label],img'?n.tagName==='svg'&&n.attrs['aria-label']!==undefined||n.tagName==='img':['h2','img','textarea'].includes(selector)?n.tagName===selector:selector.startsWith('.')?n.className?.split(' ').includes(selector.slice(1)):false;return this.children.filter(n=>typeof n==='object').flatMap(n=>[...(matches(n)?[n]:[]),...n.querySelectorAll(selector)]);}
- querySelector(selector){return this.querySelectorAll(selector)[0]||null;} addEventListener(){} checkValidity(){return true;}
+ querySelectorAll(selector){const matches=n=>selector==='svg[aria-label],img'?n.tagName==='svg'&&n.attrs['aria-label']!==undefined||n.tagName==='img':['h2','img','textarea'].includes(selector)?n.tagName===selector:selector==='*'?true:selector.startsWith('.')?n.className?.split(' ').includes(selector.slice(1)):false;return this.children.filter(n=>typeof n==='object').flatMap(n=>[...(matches(n)?[n]:[]),...n.querySelectorAll(selector)]);}
+ querySelector(selector){return this.querySelectorAll(selector)[0]||null;} contains(n){return walk(this).includes(n);} addEventListener(){} checkValidity(){return true;}
 }
 const walk=n=>[n,...n.children.flatMap(c=>typeof c==='object'?walk(c):[])];
 const flush=()=>new Promise(setImmediate);
