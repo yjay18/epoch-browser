@@ -42,6 +42,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W8 Undo from original closes Compare and split', !!await until(() => !tabs.has(original) && !tabs.list().tabs.find(t => t.id === web)?.split && !styles.state(host).draft) && tabs.activeId() === web);
     flow(); await S("run('/restyle')");
     const shell = W.shellView.webContents, key = code => { for (const type of code === 'Return' ? ['keyDown', 'char', 'keyUp'] : ['keyDown', 'keyUp']) shell.sendInputEvent({ type, keyCode: code }); };
+    await until(() => S("!document.getElementById('siteStyleDraft').hidden")); // the new draft's bar is up before keys go to it
     await S("document.getElementById('siteStyleKeep').focus();true"); key('Tab');
     check('W8 Restyle Tab reaches Undo', !!await until(() => S("document.activeElement.id==='siteStyleUndo'")));
     key('Right'); check('W8 Restyle arrows reach Compare', !!await until(() => S("document.activeElement.id==='siteStyleCompare'")));

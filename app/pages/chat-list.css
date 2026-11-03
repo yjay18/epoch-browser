@@ -47,7 +47,5 @@ body:not(.dock) #status:empty { display:none; }
 @media(prefers-reduced-motion:reduce) { .chat-row-menu,#side,body.chat-list-hidden:not(.dock) #side { transform:none; } }
 
 /* Slim one-line composer: + sits at the left edge, then the message, then the model; Send keeps its corner. */
-body:not(.dock) #composer.empty-input .composer-box { padding-right:48px; }
-body:not(.dock) #composer.empty-input .row { display:contents; }
-body:not(.dock) #composer.empty-input #addAttachment { order:-1; flex:none; align-self:center; }
-body:not(.dock) #composer.empty-input .row > :not(#addAttachment) { order:1; }
+body:not(.dock) #composer.empty-input #addAttachment { position:absolute; left:8px; top:50%; transform:translateY(-50%); }
+body:not(.dock) #composer.empty-input #input { padding-left:40px; }

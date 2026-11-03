@@ -36,7 +36,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   try {
     module._setDeps({ keys: { get: () => 'synthetic-mention-key', readyFor: async () => {} } });
     settings.set('ai', { ...saved.ai, provider: 'openai-compatible', model: 'w8-mention-model', baseUrl: base + '/v1', mode: 'paid' }); settings.set('chat.readPages', false);
-    space = spaces.create('Mention fixture'); tabs.setSpace(space);
+    space = spaces.create('Mention fixture'); tabs.setSpace(space); require('../plugin-host').endTransition(P0);
     for (const page of ['claude', 'models', 'notes']) { const id = tabs.create({ url: base + '/' + page }); opened.push(id); await loaded(id); }
     const group = tabs.group(opened.slice(0, 2), { name: 'AI' }); tabs.activate(opened[2]);
     if (!W.dockOpen) await S('dot.chat.open()');
@@ -63,7 +63,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     if (C) await C('mention.reset();true').catch(() => {});
     for (const id of new Set(chats)) { await chat.stop(id); await chat.remove(id); }
     if (space) {
-      const mine = tabs.listAll().spaces[space]?.tabs || []; tabs.setSpace(saved.space); spaces.remove(space);
+      const mine = tabs.listAll().spaces[space]?.tabs || []; tabs.setSpace(saved.space); spaces.remove(space); require('../plugin-host').endTransition(P0); // hidden windows never finish the space transition, which would hold the next suite's Escape
       for (const t of mine) if (tabs.has(t.id)) tabs.close(t.id, { quiet: true });
     }
     if (tabs.has(saved.active)) tabs.activate(saved.active);
