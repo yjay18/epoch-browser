@@ -6,11 +6,15 @@ function openedPages(tabs, available, signal) {
   const tab = id => (tabs.listAll ? Object.values(tabs.listAll().spaces).flatMap(s => s.tabs) : tabs.list().tabs).find(t => t.id === id);
   const number = id => { const i = available.findIndex(t => t.id === id); return i < 0 ? undefined : i + 1; };
   function settling(entry, pg) {
-    if (!entry.wait) entry.wait = Promise.resolve().then(async () => {
-      await pg.settle?.();
-      if (pg.navigating?.() || !documents.origin(pg.url())) throw Error('Page still loading. Try again.');
-      entry.document = documents.snapshot(pg);
-    }).catch(() => {}).finally(() => { entry.wait = null; });
+    if (!entry.wait) {
+      const gen = ++entry.gen, wait = Promise.resolve().then(async () => {
+        await pg.settle?.();
+        if (entry.gen !== gen) return;
+        if (pg.navigating?.() || !documents.origin(pg.url())) throw Error('Page still loading. Try again.');
+        entry.document = documents.snapshot(pg);
+      }).catch(() => {}).finally(() => { if (entry.wait === wait) entry.wait = null; });
+      entry.wait = wait;
+    }
     return entry.wait;
   }
   function register(id) {
@@ -21,7 +25,7 @@ function openedPages(tabs, available, signal) {
     }
     const t = tab(id), pg = tabs.pageFor(id);
     if (!t || !pg) return;
-    const entry = { document: null, wait: null };
+    const entry = { document: null, wait: null, gen: 0 };
     opened.set(id, entry);
     if (!number(id)) available.push({ ...t });
     // Start waiting at creation, so a later owner navigation cannot become the initial document at first read.

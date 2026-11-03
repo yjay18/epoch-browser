@@ -85,6 +85,18 @@ function fixture(options = {}) {
   const later = fixture(), l = later.open('https://research.test/'); await tick();
   const lr = later.rows.find(t => t.id === l.id); lr.token = {}; lr.url = 'https://owner.test/';
   await assert.rejects(later.pagesSession.call({ tab: l.tab }), /page changed/, 'owner navigation before the first read is refused');
+  const overlap = fixture(), overlapPage = overlap.m.pageFor(2), waits = [];
+  const attested = require('../w7-chattabs').openedPages(overlap.m, []);
+  attested.register(2); await tick();
+  overlapPage.settle = () => new Promise(resolve => waits.push(resolve));
+  attested.renew(2); await tick();
+  attested.renew(2); await tick();
+  assert.equal(waits.length, 2);
+  waits[1](); await tick();
+  assert.equal(await attested.check(2), true, 'the newer settle attests the original site');
+  await overlapPage.navigate('https://elsewhere.test/');
+  waits[0](); await tick();
+  await assert.rejects(attested.check(2), /page changed/, 'the older settle cannot re-attest a cross-site page');
   const stuck = fixture(), stuckOpen = stuck.open('https://research.test/'), stuckRow = stuck.rows.find(t => t.id === stuckOpen.id); stuckRow.loading = true;
   await assert.rejects(stuck.pagesSession.call({ tab: stuckOpen.tab }), /still loading/); stuckRow.loading = false;
   assert.equal((await stuck.pagesSession.call({ tab: stuckOpen.tab })).page.text, 'Release on Friday', 'loading failure is retryable');
