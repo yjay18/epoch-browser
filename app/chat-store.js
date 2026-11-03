@@ -593,12 +593,14 @@ function create(c = {}) {
   // ---- page context (@page, @tab n, @name) ----------------------------------------------------------
 
   /** The tabs this text attaches, without reading them: [{ref, tabId|null, title, url, page}]. */
-  function resolveRefs(text, W, tabs = W?.tabs || tabsOf()) {
+  function resolveRefs(text, W, tabs = W?.tabs || tabsOf(), mentions, mentionSpans) {
     if (!tabs) return []; // no window for this profile: nothing to attach
     const state = tabs.list(), byId = new Map(state.tabs.map(t => [t.id, t]));
-    const out = [], ids = new Set();
-    for (const ref of parseRefs(text)) {
+    const picked = require('./chat-mention').resolve(text, mentions, mentionSpans, W, tabs, MAX_REFS);
+    const out = picked.refs, ids = new Set(out.filter(r => !r.panel).map(r => r.tabId));
+    for (const ref of parseRefs(picked.text)) {
       if (ref === 'panel') {
+        if (out.some(r => r.panel)) continue;
         const panel = require('./sidebar').ownerPanel(W);
         out.push({ ref, panel: true, ...(panel || {}), title: panel?.title ? panel.title + ' · side panel' : 'Side panel', url: panel?.url || '' });
         continue;
@@ -612,7 +614,7 @@ function create(c = {}) {
       if (usable) ids.add(id);
       out.push({ ref, tabId: usable ? id : null, title: usable ? t.title : '', url: usable ? t.url : '', page });
     }
-    return out;
+    return out.slice(0, MAX_REFS);
   }
 
   /** Reads each attached tab (isolated world, read only). -> { context, refs } */
@@ -724,7 +726,9 @@ function create(c = {}) {
 
   async function send(p, pageTabs = tabsOf(), ownerWindow, sender) {
     if (typeof p.chatId === 'string') consents.get(p.chatId)?.close();
-    const attached = resolveRefs(typeof p.text === 'string' ? p.text : '', ownerWindow, pageTabs);
+    let attached;
+    try { attached = resolveRefs(typeof p.text === 'string' ? p.text.trim() : '', ownerWindow, pageTabs, p.mentions, p.mentionSpans); }
+    catch (e) { return bad(e.message); }
     const pageState = pageTabs?.list();
     const activePage = pageState?.tabs.find(t => t.id === (pageState.activeId ?? pageTabs.activeId()));
     const currentPageId = (activePage?.internal === 'chat' ? pageTabs.lastWebTab?.() : activePage?.id) ?? null;
@@ -864,7 +868,7 @@ function create(c = {}) {
       if (tk) skills.state.taskId = tk.id;
       const pagesOn = () => setting('chat.readPages') !== false;
       const pages = require('./page-context').session({ tabs: pageTabs, state: pageState, enabled: pagesOn, incognito: !!prof?.incognito,
-        currentId: currentPageId, ownerText: text,
+        currentId: currentPageId, ownerText: text, ownerIds: attached.filter(r => r.picked && !r.panel).map(r => r.tabId),
         readSource: deps().agent.READ_PAGE_JS, signal: ctrl.signal, maxReads: MAX_REFS - attached.length, safetyStart,
         onRead: (r, current) => { skills.state.viewTainted = skills.state.tabTainted = skills.state.dashboardTainted = true; (reply.pageReads ||= []).push({ title: toolSteps.text(r.title), host: toolSteps.host(r.url), current }); reply.pageReads = reply.pageReads.slice(-50); steps.read(r); } });
       skills.state.siteStyles = prof && require('./site-styles').ownerTurn(prof, {
@@ -1498,9 +1502,11 @@ function create(c = {}) {
     return { ok: true };
   }
   // which tabs a draft would attach (titles only; nothing is read until send)
-  function context(text, W) {
-    return { ok: true, refs: resolveRefs(typeof text === 'string' ? text.slice(0, MAX_TEXT) : '', W)
-      .map(r => ({ ref: r.ref, title: r.title, host: (safeUrl(r.url) || {}).host || '', ok: r.panel ? !!r.panelId : r.tabId != null })) };
+  function context(text, W, mentions, mentionSpans) {
+    let found;
+    try { found = resolveRefs(typeof text === 'string' ? text.slice(0, MAX_TEXT) : '', W, W?.tabs || tabsOf(), mentions, mentionSpans); }
+    catch (e) { return bad(e.message); }
+    return { ok: true, refs: found.map(r => ({ ref: r.ref, title: r.title, host: (safeUrl(r.url) || {}).host || '', ok: r.panel ? !!r.panelId : r.tabId != null })) };
   }
   function setReasoning(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length !== 1 || !Object.hasOwn(input, 'level') || !require('./reasoning').LEVELS.includes(input.level)) return bad('Choose a reasoning level');
@@ -1574,7 +1580,7 @@ function register(c) {
   H('chat:get', (C, { id }) => C.getChat(id));
   H('chat:rename', (C, { id, title }) => C.rename(id, title));
   H('chat:delete', (C, { id }) => C.remove(id));
-  H('chat:context', (C, { text }, meta) => C.context(text, meta.W));
+  H('chat:context', (C, { text, mentions, mentionSpans }, meta) => C.context(text, meta.W, mentions, mentionSpans));
   H('chat:models', C => C.models());
   H('chat:set-model', (C, { provider, model }) => C.setModel(provider, model));
   H('chat:mode', (C, { mode: m }) => C.modeView(m));
@@ -1584,6 +1590,7 @@ function register(c) {
   H('chat:schedule', (C, p) => C.confirmSchedule(p));
   H('chat:consent', (C, p, meta) => C.answerConsent(p, meta.from === 'chat'));
   H('chat:consent-close', (C, p) => idArg(p.chatId) && Object.keys(p).length === 1 ? C.closeConsent(p.chatId) : bad('invalid chat'));
+  require('./chat-mention').register(c);
   setInterval(() => { for (const C of live) C.ready.then(C.purgeNow); }, 3600e3).unref(); // auto-delete keeps working while Dot stays open
 }
 

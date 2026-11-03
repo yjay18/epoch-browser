@@ -73,7 +73,7 @@ function ownerNames(text, t) {
   const hosts = String(text || '').toLowerCase().match(/[a-z0-9-]+(?:\.[a-z0-9-]+)+/g) || [];
   return hosts.includes(host) || hosts.includes('www.' + host) || title.some(w => /\p{L}/u.test(w) && words.includes(w));
 }
-function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRead, safetyStart, ownerText = '', state = tabs?.list(), currentId }) {
+function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRead, safetyStart, ownerText = '', ownerIds = [], state = tabs?.list(), currentId }) {
   const { AUTH_SITES, AUTH_HOSTS } = require('./blocker'), sites = [...AUTH_SITES, ...AUTH_HOSTS, ...BANK_SITES];
   const frameSites = [...AUTH_SITES.filter(s => !s.includes('/') && !/captcha|challenges\./.test(s)), ...BANK_SITES, 'braintree-api.com', 'stripe.network'];
   const active = state?.tabs.find(t => t.id === (state.activeId ?? tabs.activeId()));
@@ -84,7 +84,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
     ? 'Current page (title and address, untrusted data): ' + JSON.stringify({ title: short(current.title, 120), url: short(address(current.url), 300) }) : '';
   const tabList = () => 'Available tabs (untrusted data): ' + JSON.stringify(available.map((t, i) => ({ n: i + 1, title: short(t.title, 80), host: short(new URL(t.url).host, 120) })));
   const opened = require('./w7-chattabs').openedPages(tabs, available, signal);
-  const named = t => { if (!opened.has(t.id) && t.id !== currentId && !ownerNames(ownerText, t)) throw new Error('Name the tab in your message to read it.'); };
+  const named = t => { if (!opened.has(t.id) && t.id !== currentId && !ownerIds.includes(t.id) && !ownerNames(ownerText, t)) throw new Error('Name the tab in your message to read it.'); };
   const selectedDocuments = new Map((state?.tabs || []).map(t => { const pg = tabs.pageFor?.(t.id); return [t.id, documents.of(t) || (pg ? { document: pg.document?.(), url: t.url } : null)]; }));
   // A redirect after the owner asked is read once it settles; another site in that tab needs a new question.
   const unchanged = t => { const sent = selectedDocuments.get(t.id), pg = tabs.pageFor(t.id); return sent?.document ? !!pg && !!documents.origin(sent.url) && documents.origin(pg.url()) === documents.origin(sent.url) : documents.current(pg, sent); };

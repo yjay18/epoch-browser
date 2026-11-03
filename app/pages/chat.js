@@ -8,6 +8,7 @@ const sentence=window.DotCopy?.sentence||(text=>text);
 
 const api = window.dotChat;
 const $ = id => document.getElementById(id);
+let mention;
 const DOCK = new URLSearchParams(location.search).get('dock') === '1';
 const S = {
   dashboardId:null, chatId: null, chats: [], cat: null, provider: '', model: '',
@@ -259,6 +260,7 @@ function newChat() {
   if (S.chatId) api.closeConsent(S.chatId);
   delete S.continueFrom;
   $('input').value = '';
+  mention?.reset();
   autosize();
   clearTimeout(ctxTimer); $('attach').replaceChildren(); $('attach').hidden = true;
   selection = null; renderSelection();
@@ -442,7 +444,7 @@ function previewContext() {
   const text = $('input').value;
   if (!text.includes('@')) { $('attach').hidden = true; return; }
   ctxTimer = setTimeout(async () => {
-    const r = await call(api.context(text));
+    const r = await call(api.context(text, mention?.payload()));
     const ul = $('attach');
     if (!r.ok || !r.refs.length) { ul.hidden = true; return; }
     if ($('input').value !== text) return;
@@ -477,7 +479,7 @@ async function send() {
   setBusy(true);
   const sentFor = S.chatId;
   if(/^\/lab\s/i.test(text)){$('lab').checked=true;document.body.classList.add('lab-on');}
-  const r = await call(api.send(text, { chatId: S.chatId || undefined, continueFrom: S.continueFrom, dashboardId:S.dashboardId || undefined, provider: S.provider, model: S.model, nonce: S.nonce, selectionId: selection?.id,lab:document.getElementById('lab').checked, background: $('bg').checked }));
+  const r = await call(api.send(text, { ...mention?.payload(true), chatId: S.chatId || undefined, continueFrom: S.continueFrom, dashboardId:S.dashboardId || undefined, provider: S.provider, model: S.model, nonce: S.nonce, selectionId: selection?.id,lab:document.getElementById('lab').checked, background: $('bg').checked }));
   if (S.chatId === (r.chatId || sentFor)) setBusy(false); // the reply itself arrives through chat:update 'done'
   if (!r.ok && r.error !== 'stopped') status(errText(r), true); // before the start event the draft stays in the box
   loadList();
@@ -522,6 +524,7 @@ function listen() {
       S.messages.push(d.user, d.reply);
       S.live = { chatId: d.chatId, messageId: d.reply.id };
       $('input').value = '';
+      mention?.reset();
       selection = null; renderSelection();
       autosize();
       $('attach').hidden = true;
@@ -667,6 +670,7 @@ function init() {
   let searchTimer = 0;
   $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadList, 150); });
   wireMenu();
+  mention = window.DotChatMention.mount({ input: $('input'), api, changed: () => { autosize(); previewContext(); } });
   $('addPage').addEventListener('click', () => {
     $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false');
     const t = $('input');

@@ -13,7 +13,7 @@ if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathna
     send: (text, opts = {}) => {
       const o = opts && typeof opts === 'object' ? opts : {};
       return call('chat:send', { text: s(text) || '', chatId: s(o.chatId), dashboardId:s(o.dashboardId), provider: s(o.provider), model: s(o.model), nonce: s(o.nonce),lab:typeof o.lab==='boolean'?o.lab:undefined,
-        continueFrom: s(o.continueFrom), selectionId: s(o.selectionId), background: typeof o.background === 'boolean' ? o.background : undefined });
+        continueFrom: s(o.continueFrom), selectionId: s(o.selectionId), mentions: o.mentions, mentionSpans: o.mentionSpans, background: typeof o.background === 'boolean' ? o.background : undefined });
     },
     setLab:(chatId,on)=>call('chat:lab',{chatId,on}),lab:()=>call('lab:open',{}),prompts:()=>call('prompt:list',{}),reply:(id,choice)=>call('prompt:reply',{id,choice}),
     voiceState: () => call('voice:state', {}), voiceEngine: engine => call('voice:engine', { engine }),
@@ -28,7 +28,7 @@ if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathna
     delete: id => call('chat:delete', { id: s(id) }),
     selectPage: () => call('chat:select-page', {}),
     selectionAction: (id, action) => call('chat:selection-action', { id, action }),
-    context: text => call('chat:context', { text: s(text) }),   // which tabs @page / @tab n would attach (titles only)
+    context: (text, refs = {}) => call('chat:context', { text: s(text), mentions: refs.mentions, mentionSpans: refs.mentionSpans }),   // which tabs @page / @tab n would attach (titles only)
     openLink: url => call('chat:open-link', { url: s(url) }),   // a link in a reply opens in a new web tab
     schedules: () => call('schedules:open', { view: 'list' }),
     schedule: (chatId, messageId, token, accept) => call('chat:schedule', { chatId, messageId, token, accept }),
@@ -56,7 +56,8 @@ if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathna
       const handler = (_e, data) => cb(data);
       ipcRenderer.on(event, handler);
       return () => ipcRenderer.removeListener(event, handler);
-    }
+    },
+    mentions: () => call('chat:mentions', {})
   });
 }
 
