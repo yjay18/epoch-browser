@@ -19,6 +19,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   const firefox = v => v.ua === G.FIREFOX_UA && v.appVersion === '5.0 (Macintosh)' && v.platform === 'MacIntel' && v.uad === 'undefined' && v.chrome === 'undefined';
   let fx, IW;
   try {
+    // an earlier suite's space switch can leave a transition running (no frames when hidden, so it waits out its 10 s cap); Escape would skip it instead of reaching the bar
+    require('../plugin-host').endTransition(P0);
     check('W8 Google runner stays hidden', !owner.win.isVisible());
     G._setTestHosts(['127.0.0.1']); settings.set('googleSignIn', { enabled: true });
     const id = tabs.create({ url: at('/accounts') }); opened.push(id); await loaded(id); const wc = tabs.wcOf(id);
