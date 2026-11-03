@@ -13,9 +13,6 @@ const PROPERTIES = new Set(('color background background-color background-image 
   + 'opacity visibility overflow overflow-x overflow-y text-overflow white-space text-shadow text-indent font-variant font-feature-settings '
   + 'outline outline-color outline-width outline-style outline-offset cursor aspect-ratio object-position filter columns').split(' '));
 // Never position, z-index, transform, pointer-events or inset/top/left/right/bottom: they let a restyle lay one control over another.
-const ALLOWED = 'Allowed: color, background*, font*, text-align/decoration/transform/shadow/indent/overflow, line-height, letter/word-spacing, white-space, '
-  + 'margin*, padding*, border*, outline*, box-shadow, width/height (min/max), display, gap, flex*, grid*, align-*, justify-*, order, columns, '
-  + 'overflow*, visibility, opacity (0.2 to 1), filter, cursor, aspect-ratio, object-fit/position, list-style-*, vertical-align, appearance';
 const FUNCTIONS = ['rgb', 'rgba', 'hsl', 'hsla', 'oklch', 'oklab', 'calc', 'min', 'max', 'clamp', 'repeat', 'minmax', 'fit-content', 'linear-gradient', 'radial-gradient', 'color-mix'];
 const FILTERS = ['blur', 'brightness', 'contrast', 'grayscale', 'saturate', 'opacity'];
 // Below 0.2 a control could be invisible yet still clickable.
@@ -39,66 +36,106 @@ function split(text, delimiter) {
   if (quote || depth) bad('Invalid site CSS');
   return [...parts, text.slice(start)];
 }
-function declarations(text) {
-  for (const d of split(text, ';').filter(x => x.trim())) {
+function flat(text, head, drop) {
+  let out = '', rest = text;
+  while (rest.includes('{')) {
+    const at = rest.indexOf('{'), start = rest.lastIndexOf(';', at) + 1;
+    out += rest.slice(0, start);
+    let end = at + 1, level = 1;
+    for (; end < rest.length && level; end++) { if (rest[end] === '{') level++; if (rest[end] === '}') level--; }
+    drop(head + ' ' + rest.slice(start, at).trim(), '', 'Nested rule');
+    rest = rest.slice(end);
+  }
+  return out + rest;
+}
+function declarations(text, head, drop) {
+  const kept = [];
+  for (const d of split(text, ';')) {
+    if (!d.trim()) { kept.push(d); continue; }
     const at = d.indexOf(':'), key = d.slice(0, at).trim().toLowerCase(), value = d.slice(at + 1).trim();
-    if (at < 1 || !PROPERTIES.has(key) || !value) bad('Unsupported site CSS property: ' + key + '. ' + ALLOWED);
-    let checked = value.replace(/url\(\s*(["']?)(data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/=]+)\1\s*\)/gi, (_all, _q, data) => {
-      const bytes = Buffer.from(data.slice(data.indexOf(',') + 1), 'base64');
-      if (!bytes.length || bytes.length >= MAX) bad('Site style image is too large');
-      return 'none';
-    });
-    if (/url\s*\(/i.test(checked)) bad('Site CSS cannot load URLs');
-    if (/(?:^|[^\w-])([\w-]+)\s*\(/g.test(checked)) {
+    try {
+      if (at < 1 || !PROPERTIES.has(key) || !value) bad('Unsupported property');
+      let checked = value.replace(/url\(\s*(["']?)(data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/=]+)\1\s*\)/gi, (_all, _q, data) => {
+        const bytes = Buffer.from(data.slice(data.indexOf(',') + 1), 'base64');
+        if (!bytes.length || bytes.length >= MAX) bad('Image is too large');
+        return 'none';
+      });
+      if (/url\s*\(/i.test(checked)) bad('External or unsupported image URL');
       for (const m of checked.matchAll(/([\w-]+)\s*\(/g))
-        if (!FUNCTIONS.includes(m[1].toLowerCase()) && !(key === 'filter' && FILTERS.includes(m[1].toLowerCase()))) bad('Unsupported site CSS function');
-    }
-    const plain = value.replace(/\s*!\s*important\s*$/i, '');
-    if (key === 'opacity' && faint(plain)) bad('Use opacity from 0.2 to 1');
-    if (key === 'filter' && [...plain.matchAll(/opacity\s*\(([^)]*)\)/gi)].some(m => faint(m[1]))) bad('Use filter opacity from 0.2 to 1');
-    // font-feature-settings names four-letter OpenType tags in quotes; nothing else may be quoted.
-    if (key === 'font-feature-settings') checked = checked.replace(/(["'])[a-z0-9]{4}\1/gi, 'tag');
-    if (/[{}@<>:]|\b(?:javascript|expression|behavior|-moz-binding)\b/i.test(checked)) bad('Forbidden site CSS value');
-    if (key !== 'font-family' && /["']/.test(checked)) bad('Site CSS cannot generate text or load images by name');
-    // Negative spacing and grid placement can cover controls even without position:absolute.
-    if (/(?:^|[\s,(])-\s*\d|\bcalc\s*\(/i.test(checked)) bad('Site CSS cannot overlap regions');
-    if (/^grid-(?:row|column)$/.test(key) && !/^(?:auto|span\s+[1-9]\d?)\s*(?:!important)?$/i.test(value)) bad('Use grid spans without overlapping cells');
-    // appearance:none lets a restyle drop a control's native look; only none/auto.
-    if (key === 'appearance' && !/^(?:none|auto)\s*(?:!important)?$/i.test(value)) bad('Unsupported appearance value');
-    if (key === 'display' && !/^(?:none|block|inline|inline-block|flex|inline-flex|grid|inline-grid|flow-root|list-item|table|table-row|table-cell)\s*(?:!important)?$/i.test(value)) bad('Unsupported display value');
+        if (!FUNCTIONS.includes(m[1].toLowerCase()) && !(key === 'filter' && FILTERS.includes(m[1].toLowerCase()))) bad('Unsupported function');
+      const plain = value.replace(/\s*!\s*important\s*$/i, '');
+      if (key === 'opacity' && faint(plain)) bad('Use opacity from 0.2 to 1');
+      if (key === 'filter' && [...plain.matchAll(/opacity\s*\(([^)]*)\)/gi)].some(m => faint(m[1]))) bad('Use filter opacity from 0.2 to 1');
+      if (key === 'font-feature-settings') checked = checked.replace(/(["'])[a-z0-9]{4}\1/gi, 'tag');
+      if (/[{}@<>:]/.test(checked)) bad('Forbidden value');
+      if (key !== 'font-family' && /["']/.test(checked)) bad('Generated text or named image');
+      if (/^(?:margin|padding|gap|row-gap|column-gap|text-indent|letter-spacing|word-spacing|outline-offset)/.test(key) && /(?:^|[\s,(])-\s*\d/.test(checked)) bad('Negative spacing');
+      if (/^grid-(?:row|column)$/.test(key) && !/^(?:auto|span\s+[1-9]\d?)\s*(?:!important)?$/i.test(value)) bad('Use grid spans without overlapping cells');
+      if (key === 'appearance' && !/^(?:none|auto)\s*(?:!important)?$/i.test(value)) bad('Unsupported appearance value');
+      if (key === 'display' && !/^(?:none|block|inline|inline-block|flex|inline-flex|grid|inline-grid|flow-root|list-item|table|table-row|table-cell)\s*(?:!important)?$/i.test(value)) bad('Unsupported display value');
+      kept.push(d);
+    } catch (e) { drop(head, key, e.message); }
   }
+  return kept.some(d => d.trim()) ? kept.join(';') : '';
 }
-function css(value, hide = []) {
-  if (typeof value !== 'string' || Buffer.byteLength(value) > MAX || /[\\<>\x00-\x08\x0b\x0c\x0e-\x1f]|\/\*|\*\/|javascript\s*:|expression\s*\(|behavior\s*:|-moz-binding\s*:/i.test(value)) bad('Forbidden site CSS construct or size');
+function sanitize(value, hide = []) {
+  if (typeof value !== 'string' || Buffer.byteLength(value) > MAX) bad('Site CSS exceeds 64 KB');
   if (!Array.isArray(hide) || hide.length > 20) bad('Hide at most twenty selectors');
-  const hidden = hide.map(selector);
+  const injection = /[\\<>\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|\/\*|\*\/|javascript\s*:|expression\s*\(|behavior\s*:|-moz-binding/i;
+  if (injection.test(value) || hide.some(h => typeof h === 'string' && injection.test(h))) bad('Forbidden site CSS injection marker');
+  const dropped = [];
+  const drop = (selector, property, reason) => { if (dropped.length < 20) dropped.push({ selector: selector.slice(0, 160), property: property.slice(0, 80), reason }); };
   function rules(text, depth = 0) {
-    if (depth > 3) bad('Site CSS is too deep');
-    let rest = text.trim();
-    while (rest) {
-      const at = rest.indexOf('{'); if (at < 1) bad('Invalid site CSS rule');
-      const head = rest.slice(0, at).trim(); let end = at + 1, level = 1;
-      for (; end < rest.length && level; end++) { if (rest[end] === '{') level++; if (rest[end] === '}') level--; }
-      if (level) bad('Invalid site CSS rule');
+    let rest = text, out = '';
+    while (rest.trim()) {
+      // At-rule statements end at a semicolon; never swallow the next ordinary rule.
+      const prefix = rest.match(/^\s*/)[0]; rest = rest.slice(prefix.length);
+      const at = rest.indexOf('{'), semi = rest.indexOf(';');
+      if (rest.startsWith('@') && semi >= 0 && (at < 0 || semi < at)) {
+        drop(rest.slice(0, semi), '', 'Unsupported at-rule'); rest = rest.slice(semi + 1); continue;
+      }
+      if (at < 1) { drop(rest, '', 'Invalid rule'); break; }
+      let head = rest.slice(0, at).trim(); let end = at + 1, level = 1, quote = '';
+      for (; end < rest.length && level; end++) {
+        const c = rest[end];
+        if (quote) { if (c === quote) quote = ''; }
+        else if (c === '"' || c === "'") quote = c;
+        else if (c === '{') level++;
+        else if (c === '}') level--;
+      }
+      if (level) { drop(head, '', 'Unclosed rule'); break; }
       const body = rest.slice(at + 1, end - 1);
-      if (head.startsWith('@')) {
-        if (!/^@media\s+[\w\s():.,/-]+$/i.test(head) || /(?:url|import|font-face)/i.test(head)) bad('Only media queries are supported');
-        rules(body, depth + 1);
-      } else { selector(head); if (/[{}]/.test(body)) bad('Nested site CSS is unsupported'); declarations(body); }
-      rest = rest.slice(end).trim();
+      try {
+        let clean;
+        if (head.startsWith('@')) {
+          if (depth >= 3 || !/^@media(?:\s+|(?=\())[\w\s():.,/=-]+$/i.test(head) || /(?:url|import|font-face)/i.test(head)) bad('Unsupported at-rule');
+          clean = rules(body, depth + 1);
+        } else {
+          head = split(head, ',').filter(part => { try { selector(part); return true; } catch (e) { drop(part, '', e.message); return false; } }).join(',');
+          if (!head) bad('No usable selector');
+          clean = declarations(flat(body, head, drop), head, drop);
+        }
+        if (clean) out += prefix + head + '{' + clean + '}';
+      } catch (e) { drop(head, '', e.message); }
+      rest = rest.slice(end);
     }
+    return out;
   }
-  rules(value);
-  const result = value.trim() + (hidden.length ? '\n' + hidden.join(',') + '{display:none!important}' : '');
-  if (!result || Buffer.byteLength(result) > MAX) bad('Site CSS is empty or too large');
-  return result;
+  let result = rules(value).trim();
+  const hidden = [];
+  for (const h of hide) { try { hidden.push(selector(h)); } catch (e) { drop(String(h), '', e.message); } }
+  if (hidden.length) result += (result ? '\n' : '') + hidden.join(',') + '{display:none!important}';
+  if (!result) bad('No usable site CSS' + (dropped[0] ? ': ' + dropped[0].reason : ''));
+  if (Buffer.byteLength(result) > MAX) bad('Site CSS exceeds 64 KB');
+  return { css: result, dropped };
 }
+const css = (value, hide) => sanitize(value, hide).css;
 function host(url) { try { const u = new URL(url); return /^https?:$/.test(u.protocol) && !u.username && !u.password ? u.host.toLowerCase() : ''; } catch { return ''; } }
 function userCSS(value) {
   // Inserted as an author sheet (Electron 45's removeInsertedCSS leaves user-origin sheets applied, so Undo/Off failed).
   // Every declaration is important and the sheet is one cascade layer: layered important rules beat the site's unlayered
   // important rules, without changing the site's inline styles.
-  return '@layer dot-site-style{' + css(css(value).replace(/([^{}]+)\{([^{}]*)\}/g, (_all, head, body) => head + '{' + split(body, ';').filter(d => d.trim()).map(d => /!\s*important\s*$/i.test(d) ? d : d + '!important').join(';') + '}')) + '}';
+  return '@layer dot-site-style{' + css(value).replace(/([^{}]+)\{([^{}]*)\}/g, (_all, head, body) => head + '{' + split(body, ';').filter(d => d.trim()).map(d => /!\s*important\s*$/i.test(d) ? d : d + '!important').join(';') + '}') + '}';
 }
 const restyleCommand = text => typeof text === 'string' && /^\/restyle(?:\s|$)/i.test(text.trim());
 function requested(text, existing = false, target = '') {
@@ -120,4 +157,4 @@ function viewRequested(text, op) {
   return op === 'reader' ? /(?:^\/reader\b|\b(?:turn on|enable|use|open|start|switch to|show)\b[^.!?]{0,60}\breader(?: mode)?\b|^reader(?: mode)?(?: please)?[.!]?$)/i.test(own)
     : /(?:^\/translate\b|^(?:(?:please|can you|could you|would you)\s+)?translate\b|\b(?:start|enable|use|turn on)\b[^.!?]{0,60}\btranslation\b)/i.test(own);
 }
-module.exports = { MAX, css, userCSS, selector, host, requested, viewRequested, restyleCommand };
+module.exports = { MAX, css, sanitize, userCSS, selector, host, requested, viewRequested, restyleCommand };

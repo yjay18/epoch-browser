@@ -38,20 +38,12 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     };
     const flow = (color = 'rgb(16,32,48)') => queue.push({ name: 'use_skill', input: { name: 'site-styles' } }, { name: 'skill_call', input: { skill: 'site-styles', action: 'context', input: {} } }, { name: 'skill_call', input: { skill: 'site-styles', action: 'apply', input: { css: `body{background:${color}}h1{color:rgb(200,100,50)}`, hide: [] } } });
     const color = () => page('getComputedStyle(document.body).backgroundColor'), initial = await color();
-    flow(); const id = await begin('yes');
-    check('W7 Yes cards vague restyle waits inside the reply', await C(`document.querySelector('.chat-consent-question').textContent===${JSON.stringify('Restyle ' + host + '?')}`) && !styles.state(host).draft && await color() === initial);
-    const card = chat._chats().find(c => c.id === id).messages.at(-1).consentCards[0], answer = { chatId: id, messageId: chat._chats().find(c => c.id === id).messages.at(-1).id, cardId: card.id, yes: true };
-    check('W7 Yes cards web and shell senders cannot answer', (await invoke('chat:consent', tabs.wcOf(web), answer)).error === 'forbidden' && (await invoke('chat:consent', W.shellView.webContents, answer)).error === 'forbidden');
-    for (const extra of [{ chatId: '0'.repeat(16) }, { messageId: 'other' }, { cardId: 'forged' }]) check('W7 Yes cards forged ' + Object.keys(extra)[0] + ' is ignored', !(await invoke('chat:consent', wc, { ...answer, ...extra })).ok);
-    await C("document.querySelector('.consent-yes').click();true"); check('W7 Yes cards scripted clicks do not consent', await color() === initial && !styles.state(host).draft);
-    await C("document.querySelector('.consent-yes').focus();true");
-    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
-    check('W7 Yes cards Tab reaches No', !!await until(() => C("document.activeElement.textContent==='No'")));
-    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Left' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Left' });
-    check('W7 Yes cards arrows return to Yes', !!await until(() => C("document.activeElement.textContent==='Yes'")));
-    for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode: 'Return' }); // char: Enter activates the focused button
-    await until(() => C('!S.busy&&!S.live'), 30000);
-    check('W7 Yes cards Yes inserts live CSS and shares context/apply consent', styles.state(host).draft && await color() === 'rgb(16, 32, 48)' && await C('S.messages.at(-1).consentCards.length===1 && S.messages.at(-1).consentCards[0].answer===\'Yes\''));
+    const draft = async text => {
+      await C(`newChat();S.provider='custom';S.model='w7-yescards-model';$('input').value=${JSON.stringify(text)};send();true`);
+      await until(() => C('!S.busy&&!S.live'), 30000); chatIds.push(await C('S.chatId'));
+    };
+    flow(); await draft('yes');
+    check('W8 Restyle vague owner turn applies a draft without a card', styles.state(host).draft && await color() === 'rgb(16, 32, 48)' && await C('!S.messages.at(-1).consentCards?.length'));
     const rewrites = await page('window.rewrites'); await until(() => page('window.rewrites>' + rewrites));
     check('W7 Yes cards restyle survives DOM and stylesheet rewrites', await color() === 'rgb(16, 32, 48)' && await page("getComputedStyle(document.querySelector('h1')).color") === 'rgb(200, 100, 50)');
     check('W7 Yes cards Restyled bar appears', !!await until(() => S("!document.getElementById('siteStyleDraft').hidden")));
@@ -62,13 +54,13 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W7 Yes cards /restyle bigger text applies without a card', styles.state(host).draft && await color() === 'rgb(16, 32, 48)' && await C("S.messages.find(m=>m.role==='user').text==='/restyle bigger text' && !S.messages.at(-1).consentCards?.length && !document.querySelector('.chat-consent')"));
     check('W7 Yes cards /restyle shows Restyled Keep and Undo', !!await until(() => S("!document.getElementById('siteStyleDraft').hidden && document.getElementById('siteStyleDraft').textContent.includes('Restyled') && document.getElementById('siteStyleKeep').textContent==='Keep' && document.getElementById('siteStyleUndo').textContent==='Undo'")));
     await S("document.getElementById('siteStyleUndo').click();true"); await until(async () => await color() === initial);
-    flow(); await begin('yes'); await click('.consent-yes'); await until(() => C('!S.busy&&!S.live'), 30000);
+    flow(); await draft('yes');
     await until(() => S("!document.getElementById('siteStyleDraft').hidden")); await S("document.getElementById('siteStyleKeep').click();true");
     await until(() => styles.state(host).saved && !styles.state(host).draft); tabs.wcOf(web).reload(); await loaded(web);
     check('W7 Yes cards Keep survives a page reload', !!await until(async () => await color() === 'rgb(16, 32, 48)'));
     wc.reload(); await until(() => !wc.isLoading() && C("typeof openChat==='function'")); await C(`openChat(${JSON.stringify(chatIds.at(-1))});true`);
-    check('W7 Yes cards answered data survives chat reload', !!await until(() => C("document.querySelector('.chat-consent-answer')?.textContent==='Yes' && !document.querySelector('.chat-consent-actions')")));
-    flow('rgb(60,40,20)'); await begin('yes'); await click('.consent-yes'); await until(() => C('!S.busy&&!S.live'), 30000); await until(() => S("!document.getElementById('siteStyleDraft').hidden"));
+    check('W8 Restyle chat reload keeps no synthetic approval', !!await until(() => C("S.messages.length>0 && !document.querySelector('.chat-consent')")));
+    flow('rgb(60,40,20)'); await draft('yes'); await until(() => S("!document.getElementById('siteStyleDraft').hidden"));
     await S("document.getElementById('siteStyleUndo').click();true"); check('W7 Yes cards Undo restores the kept base', !!await until(async () => await color() === 'rgb(16, 32, 48)'));
     tabs.activate(web);
     queue.push({ name: 'use_skill', input: { name: 'browsing' } },
@@ -77,7 +69,17 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       { name: 'skill_call', input: { skill: 'browsing', action: 'click', input: { text: 'Send' } } });
     await begin('Read and click Send twice on this tab');
     check('W7 Yes cards browser reason and trusted origin frame', await C(`document.querySelector('.chat-consent-header strong').textContent==='Dot' && document.querySelector('.chat-consent-header .mono').textContent===${JSON.stringify(new URL(base).hostname)} && document.querySelector('.chat-consent-chip').textContent==='Web content' && document.querySelector('.chat-consent-reason').textContent.includes('may make a purchase, send, publish or delete')`) && await page('window.sends') === 0);
-    await click('.consent-yes');
+    const id = chatIds.at(-1), message = chat._chats().find(c => c.id === id).messages.at(-1);
+    const answer = { chatId: id, messageId: message.id, cardId: message.consentCards[0].id, yes: true };
+    check('W7 Yes cards web and shell senders cannot answer', (await invoke('chat:consent', tabs.wcOf(web), answer)).error === 'forbidden' && (await invoke('chat:consent', W.shellView.webContents, answer)).error === 'forbidden');
+    for (const extra of [{ chatId: '0'.repeat(16) }, { messageId: 'other' }, { cardId: 'forged' }]) check('W7 Yes cards forged ' + Object.keys(extra)[0] + ' is ignored', !(await invoke('chat:consent', wc, { ...answer, ...extra })).ok);
+    await C("document.querySelector('.consent-yes').click();true"); check('W7 Yes cards scripted clicks do not consent', await page('window.sends') === 0);
+    await C("document.querySelector('.consent-yes').focus();true");
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
+    check('W7 Yes cards Tab reaches No', !!await until(() => C("document.activeElement.textContent==='No'")));
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Left' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Left' });
+    check('W7 Yes cards arrows return to Yes', !!await until(() => C("document.activeElement.textContent==='Yes'")));
+    for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode: 'Return' });
     await until(async () => await page('window.sends') === 1 && await C("S.messages.at(-1).consentCards.length===2 && !!document.querySelector('.chat-consent-actions')"), 30000);
     check('W7 Yes cards two Send clicks require two cards in one turn', await C("S.messages.at(-1).consentCards[0].answer==='Yes' && S.messages.at(-1).consentCards[1].answer===null") && await page('window.sends') === 1);
     await click('.consent-yes'); await until(() => C('!S.busy&&!S.live'), 30000);

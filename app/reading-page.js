@@ -36,11 +36,11 @@ function readingPage(op, arg = {}) {
       } while ((n = walk.nextNode()) && ++count < 30000);
     }
     const dissolves = new Set();
-    let highlight, sheet;
+    let highlight, sheet, restyled = false;
     function swap(r, text, stagger = 0) {
       const write = () => { if (r.attr) r.node.setAttribute(r.attr, text); else r.node.nodeValue = text; };
       if (value(r) === text) return;
-      if (r.attr || !safe(r) || !viewport(element(r)) || typeof Highlight === 'undefined' ||
+      if (restyled || r.attr || !safe(r) || !viewport(element(r)) || typeof Highlight === 'undefined' ||
           typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches ||
           r.node.length > 300 || text.length > 300 || dissolves.size >= 24) { write(); return; }
       let host, range, job;
@@ -117,6 +117,10 @@ function readingPage(op, arg = {}) {
         }
         requestAnimationFrame(frame); setTimeout(finish, 600);
       } catch { finish(); write(); }
+    }
+    function restyle(enabled) {
+      restyled = enabled;
+      for (const finish of [...dissolves]) finish();
     }
     function stop() {
       for (const finish of [...dissolves]) finish();
@@ -198,7 +202,7 @@ function readingPage(op, arg = {}) {
       return { title: heading?.textContent?.trim().slice(0, 500) || document.title,
         byline: (author?.textContent || document.querySelector('meta[name="author"]')?.content || '').trim().slice(0, 300), content: [...best.childNodes].flatMap(copy) };
     }
-    state = window.__dotReading = { article, start, stop, batch, apply,
+    state = window.__dotReading = { article, start, stop, batch, apply, restyle,
       snapshot() {
         const a = overlay ? savedArticle : article(); if (!a) return null;
         let text = '', count = 0;
@@ -254,6 +258,7 @@ function readingPage(op, arg = {}) {
       readerOn: () => !!overlay
     };
   }
+  if (op === 'restyle') return state.restyle(arg.enabled === true);
   if (op === 'probe') return { readable: !!state.article(), ...state.language(), reader: state.readerOn() };
   if (op === 'snapshot') return state.snapshot();
   if (op === 'reader') return state.reader(arg);

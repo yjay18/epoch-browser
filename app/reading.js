@@ -163,6 +163,11 @@ async function snapshot(P, p = {}, manager) {
   if (!target(P, { tabId: x.t.id, url: x.t.url }, x.m) || privateFrame(x.wc)) return null;
   return data && { ...data, url: x.wc.getURL() };
 }
+async function restyled(wc, enabled) {
+  // Settling glyph overlays never stops the translation pump or rewrites translated nodes.
+  if (!states.has(wc) || wc.isDestroyed()) return;
+  await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: source('restyle', { enabled }) }]).catch(() => {});
+}
 function register(ctx) {
   ctx.handle('reading:state', async (p, { profile: P, W }) => {
     const x = target(P, p, W?.tabs); if (!x) return BAD;
@@ -173,4 +178,4 @@ function register(ctx) {
   ctx.handle('reading:translate', (p, { profile: P, W }) => translate(P, p, W?.tabs));
   ctx.handle('reading:configure', ({ value }, { profile: P }) => settings.of(P).set('reading', value));
 }
-module.exports = { snapshot, WORLD, watch, reader, translate, register, language, detect, validate, exec, target };
+module.exports = { restyled, snapshot, WORLD, watch, reader, translate, register, language, detect, validate, exec, target };
