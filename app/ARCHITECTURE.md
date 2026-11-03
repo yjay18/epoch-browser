@@ -10061,14 +10061,18 @@ another: 16–45 minutes depending on how busy the Mac was. It now runs as chunk
 while the machine has room.
 
 **How to run it.** Every Electron run takes the shared lock `/tmp/dot-electron.lock` (mkdir-based); the runner waits
-for it and holds it for the whole run, releasing it on exit, errors and Ctrl-C.
+for it and holds it for the whole run, releasing it on exit, errors and Ctrl-C. Waiting is first come first served:
+each waiter drops a ticket (`<ms>-<pid>`) in `/tmp/dot-electron.queue`, and only the oldest live ticket may take the
+lock, so a run that just released it cannot take it straight back while others wait. `test/electron-lock.sh <cmd...>`
+does the same for any other command (`test/electron-lock.sh ./node_modules/.bin/electron e2e.js`). Older plain
+`until mkdir` loops still work; they simply take no ticket.
 
 - `npm run e2e` = `node test/run-parallel.js`: adaptive parallel run, up to 4 chunks at once. The gate before an install.
 - `npm run e2e:serial` = `node test/run-parallel.js --serial`: the same chunks, one at a time (for a busy machine).
 - Options: `--serial`, `--max N` (at most N at once), `--no-shots` (skip the screenshot chunk), `--only <suite>[,<suite>]`
   (focused run; each named suite brings its whole dependency group). Per change, run the focused suites; the full run
   is for before an install.
-- One process, as before: `electron e2e.js` (takes no lock by itself; wrap it in the lock).
+- One process, as before: `test/electron-lock.sh ./node_modules/.bin/electron e2e.js` (e2e.js takes no lock itself).
 
 Output matches one serial run: PASS/FAIL lines on stderr and one `{"ok","passed","failed"}` line on stdout. Checks every
 process makes (the shared setup's three and the two whole-run checks, `suite` `(setup)` and `(final)`) count once,

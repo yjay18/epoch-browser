@@ -12,6 +12,7 @@ const suites = require('./e2e-suites');
 
 const APP = path.join(__dirname, '..');
 const LOCK = '/tmp/dot-electron.lock'; // shared with every other Electron run on this Mac (mkdir-based)
+const QUEUE = '/tmp/dot-electron.queue'; // first-come tickets for it (test/electron-lock.sh)
 const CORES = os.cpus().length;
 const START_BELOW = 0.6 * CORES, HOLD_ABOVE = 1.2 * CORES, HIGH = 1.5 * CORES; // load average (1 min)
 const MIN_FREE = 2.5 * 2 ** 30, TICK = 10000, MAX_RERUN_WAIT = 180000;
@@ -72,17 +73,30 @@ function runChunk(chunk, sampleLoad) {
   });
 }
 
-/** Waits for the shared Electron lock and holds it until this process exits (errors and Ctrl-C included). */
+/** Waits for the shared Electron lock, first come first served (a ticket in QUEUE, as test/electron-lock.sh does), and
+ *  holds it until this process exits (errors and Ctrl-C included). Plain `until mkdir` waiters still race for it. */
 async function lock() {
-  let said = false;
-  for (;;) {
-    try { fs.mkdirSync(LOCK); break; } catch (e) { if (e.code !== 'EEXIST') throw e; }
-    if (!said) { log(`waiting for ${LOCK}`); said = true; }
-    await new Promise(r => setTimeout(r, 5000));
-  }
-  const release = () => { for (const c of children) try { process.kill(-c.pid, 'SIGTERM'); } catch {} try { fs.rmdirSync(LOCK); } catch {} };
+  fs.mkdirSync(QUEUE, { recursive: true });
+  const ticket = path.join(QUEUE, `${Date.now()}-${process.pid}`);
+  fs.writeFileSync(ticket, '');
+  let said = false, held = false;
+  const release = () => {
+    for (const c of children) try { process.kill(-c.pid, 'SIGTERM'); } catch {}
+    try { fs.rmSync(ticket, { force: true }); } catch {}
+    if (held) try { fs.rmdirSync(LOCK); } catch {}
+  };
   process.on('exit', release);
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { log(`${sig}: stopping`); process.exit(130); });
+  for (;;) {
+    const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+    for (const t of fs.readdirSync(QUEUE)) if (!alive(Number(t.split('-')[1]))) fs.rmSync(path.join(QUEUE, t), { force: true });
+    const first = fs.readdirSync(QUEUE).sort()[0];
+    if (first === path.basename(ticket)) {
+      try { fs.mkdirSync(LOCK); held = true; fs.rmSync(ticket, { force: true }); break; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    }
+    if (!said) { log(`waiting for ${LOCK} (${fs.readdirSync(QUEUE).length} in the queue)`); said = true; }
+    await new Promise(r => setTimeout(r, 2000));
+  }
   process.on('uncaughtException', e => { log('runner crashed: ' + (e && e.stack || e)); process.exit(3); });
 }
 
