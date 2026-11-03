@@ -43,7 +43,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W8 Tabs2 a web sender cannot set fading', (await invoke('settings:set', tabs.wcOf(front), { key: 'fadeSleepingTabs', value: true })).error === 'forbidden');
     await settingsWC.executeJavaScript("openSettingsSection('browsing');true");
     await until(() => settingsWC.executeJavaScript("!!document.getElementById('fadeSleepingTabs')"));
-    await settingsWC.executeJavaScript("document.getElementById('fadeSleepingTabs').focus();true");
+    settingsWC.focus(); await settingsWC.executeJavaScript("document.getElementById('fadeSleepingTabs').focus();true");
     for (const type of ['keyDown', 'char', 'keyUp']) settingsWC.sendInputEvent({ type, keyCode: 'Return' });
     check('W8 Tabs2 toggle restores half-opacity sleeping title and icon', !!await until(async () => settings.get('fadeSleepingTabs') && JSON.stringify(await opacity()) === '[0.5,0.5]'));
     for (const type of ['keyDown', 'keyUp']) settingsWC.sendInputEvent({ type, keyCode: 'Left' });
@@ -62,7 +62,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const realNow = Date.now; let filtered;
     try {
       Date.now = () => now;
-      filtered = await require('../tab-actions').chatTurn(P0, tabs).call('list_tabs', { inactiveFor: 60 });
+      filtered = await require('../tab-actions').chatTurn(P0, W.tabs).call('list_tabs', { inactiveFor: 60 }); // the window's own tab manager, as a chat turn gets it
     } finally { Date.now = realNow; }
     check('W8 Tabs2 inactive filter uses the fake clock and excludes pinned and active tabs', JSON.stringify(filtered.tabs.map(t => t.id).sort((a,b)=>a-b)) === JSON.stringify(idleIds.slice().sort((a,b)=>a-b)) && filtered.tabs.every(t => t.lastActive === 90), filtered);
     mode = 'close'; await begin('Close all my inactive tabs please');
