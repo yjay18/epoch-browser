@@ -10140,3 +10140,101 @@ attaches its page` and `W8 Mention refuses a web sender`. Keys use keyDown/char/
 all five sections; its temporary tab/space/theme/layout are restored. The shot constant, header and e2e count rise
 **307 → 308 PNGs**. Node checks pass here; Electron e2e, captures and native visual/input proof remain for the
 integrator's runtime. No commit.
+
+## 112. Google sign-in
+
+`google-signin.js` owns the origin policy, sandboxed frame/service-worker preload, public identity facts and
+owner-only recovery. `streaming.js` remains the sole web-session header listener; no second listener replaces it.
+No main-process HTTP is added (§55). All changes use the existing sandbox/context isolation; pages and workers get
+no Node, IPC object, importer, credentials or profile paths. No dependency is added.
+
+**Identity findings and changes.** These are source findings, not a live fingerprint comparison or a claim that
+Google's private rejection checks have been reverse engineered:
+
+- **UA / appVersion:** the fallback stripped Electron and the app token and reduced Chrome's version, but there was
+  no per-origin identity policy. Main keeps that Chrome reduction. Every web request (including isolated ghost sessions), including redirects,
+  subresources and requests without a WebContents (service workers), now uses the same policy as the frame preload.
+  `navigator.userAgent`, `appVersion` and `platform` are set together, before page scripts. Normal hosts retain the
+  reduced Chrome UA and MacIntel; compatibility hosts use Firefox's macOS UA, `5.0 (Macintosh)` and MacIntel.
+- **UA data:** the original frame preload changed Chromium's two brands into Chrome's three and changed full
+  versions, but did not run in workers. The new service-worker preload and dedicated/module/shared worker bootstrap
+  apply the same three brands, `toJSON`, `getHighEntropyValues.fullVersionList` and `uaFullVersion`. Chrome versions
+  still follow `streaming.CHROME_FULL` and its existing Chrome-major check. Compatibility origins return undefined
+  for `navigator.userAgentData`, with no client-hint headers. `vendor` also follows the selected identity.
+- **Headers:** the existing request listener already had no resource-type restriction. Its policy now removes every
+  `Sec-CH-UA*` header, regardless of casing, in Firefox mode and sets the Firefox UA. Other destinations use Chrome's
+  existing low-entropy hints and first-party Accept-CH full-version-list opt-in. A Google page's third-party assets
+  retain the identity of their own destination; mail.google.com and Google search remain Chrome.
+- **window.chrome:** previously there was no browser-shape repair beyond UA data. Normal pages preserve an existing
+  working extension runtime, fill absent `chrome.app` (uninstalled state), `chrome.csi` and `chrome.loadTimes` using
+  actual performance timing. No fake runtime or extension messaging is advertised on pages without that facility.
+  Firefox compatibility frames remove `window.chrome`.
+- **Automation:** `AutomationControlled` is appended to the existing disabled Blink features before app-ready,
+  preserving other switches. Frame `navigator.webdriver` reads false. There is no remote debugging port or new
+  `Runtime.enable` call in this implementation.
+- **Debugger:** source inspection found attachment in capture, privacy quota, teaching (`Runtime.enable`), tab audio
+  and extension inspection, plus test capture helpers. A single guard on `web-contents-created` refuses attachment
+  and debugger commands for sign-in WebContents. Top-level navigation and redirects into those hosts detach an
+  existing debugger before the sign-in document loads. This protection is independent of the compatibility switch.
+- **Plugins / MIME types / PDF:** `print.TAB_PREFS` already enables `plugins:true`. Chromium owns the real
+  PluginArray/MimeTypeArray, PDF MIME entries and `pdfViewerEnabled`; these are preserved, including a legitimately
+  disabled PDF viewer. No fake plugin arrays or fabricated PDF capability are installed. Hidden e2e asserts the
+  installed build's enabled viewer and five standard PDF plugin entries/two MIME entries.
+
+**Compatibility setting.** Settings › Privacy has `Google sign-in compatibility`, on by default, persisted as the
+validated boolean `googleSignIn.enabled`. Private settings use the existing in-memory copy. It applies on the next
+request/document/worker creation; changing it does not interrupt a page by reloading an in-progress form. The exact
+HTTPS hosts are `accounts.google.com` and `accounts.youtube.com` (HTTP identity is also used for the loopback-only
+fixtures). Other Google properties keep Chrome. Firefox 159 was the stable release on 2026-11-03:
+[Mozilla release notes](https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/159). This compatibility UA
+must be refreshed when it ages; it does not turn Chromium into Gecko or guarantee Google will accept the session.
+
+**Workers and limits.** Service workers use Electron's registered `service-worker` preload and per-worker synchronous
+IPC, checking the owning session and worker; facts come from the worker's own script URL. Electron answers a
+synchronous IPC with the first `returnValue` assignment, so both handlers compute the reply and assign it exactly once
+(an early `null` default had answered every frame and worker with no identity in real Electron). Frames use the registered
+web session and actual sender frame URL, never a renderer-supplied origin. Preloaded about:blank/srcdoc frames inherit their closest parent document’s policy;
+initial empty documents where Chromium does not run a preload can still expose native values. Dedicated and shared workers have no native
+Electron preload API, so same-origin/blob worker constructors bootstrap the same identity before the original classic
+script (`importScripts`) or module (`import`). Site CSP is never relaxed. Cross-origin workers retain native behavior;
+CSP that forbids blob workers can prevent the bootstrap. The bootstrap preserves worker location getters and relative fetch/Request/importScripts bases, and reuses shared
+worker URLs within a document. Cross-document SharedWorker sharing and module startup ordering can differ; these are remaining engine-level limitations, not claims of full Chrome or
+Firefox equivalence. Existing service workers need restarting to receive changed settings. Electron service-worker
+preload timing and real Google acceptance require the integrator's native run.
+
+**Rejected sign-in and consent.** A top-level `/signin/rejected` or `/vN/signin/rejected` on a compatibility host shows a small dot-art strip inside that tab's address bar. Its only action is
+`Import Google sign-in from Chrome`. Native buttons provide Tab/Enter, arrows focus the action, and Escape dismisses
+it for that tab and restores the address field (the bar stops the key so the shell's own Escape handler cannot blur the field again). Focus rings use `:focus-visible`; the strip consumes §76 time/curve
+and theme tokens, with no transitions under reduced motion. Only an actual import displays progress or failure.
+The strip never appears in private windows and import is also refused in main and the importer.
+
+The click explicitly authorises only Chrome Default's Google cookies into this profile's captured current space,
+through the existing importer transaction, backup, temporary database copy, Safe Storage Keychain prompt and cookie
+validation/write code. The fixed Google-only reader filters `google.com`, `youtube.com`, `gmail.com` and their true
+subdomains before decrypting; the orchestrator checks again before writing. No passwords/history/bookmarks/cards
+are selected. General `import:apply` cannot supply the internal restriction/space flags. Cookie values are erased
+through the existing cleanup and never returned to the shell. No changes to Keychain access or additional prompt
+bypass are made. Chrome profiles other than Default still use the full Import view.
+
+`google-signin:state` and `google-signin:import {tabId}` use main's existing own-window/unlocked-profile/main-frame
+shell checks. Import revalidates the active safe-integer tab id and its rejected URL, refuses concurrent recovery,
+and reloads `continue` only after a successful nonempty import while that same tab is still active and at the same
+URL. `continue` accepts only credential-free HTTPS Google/YouTube/Gmail URLs; an absent or unsafe continuation restarts
+the accounts origin after import. Test-only loopback hosts can stand in
+for accounts and continue; injection is refused outside test mode and never broadens cookie destinations. Empty,
+failed or cancelled imports leave the rejected tab in place with a fixed error. Import can finish after tab navigation,
+but cannot navigate the changed tab; it remains confined to the captured profile/space.
+
+**Validation.** `test/w8-google.js` is appended to `npm run check`: exact host boundaries, casing/all client hints,
+Chrome/Firefox main-world and worker realms, native PDF objects, settings validation, rejected/continue URL safety,
+CDP navigation refusal, identity sender/session checks and a real disposable Chromium import through a memory cookie
+jar, including backup-before-write and unrelated-host exclusion. No owner browser profile, Keychain, test-keys.env,
+Application Support/Dot or Applications folder is read by these tests.
+
+`test/e2eW8Google.js` is registered in full e2e and `DOT_E2E_ONLY=google`. Its `W8 Google …` checks cover loopback
+Firefox navigator/request identity, subresources, classic/module/service workers and service-worker fetch, normal
+Chrome/PDF identity, the Privacy toggle, private identity/import refusal, rejected-bar copy, untrusted senders,
+debugger refusal, Escape/arrows/Enter, Google-only fixture import and continue reload. All windows remain hidden.
+`passW8Google` adds `w8-google-rejected` through `test/shotW8Google.js`, one loopback-only rejected-sign-in scene.
+The baseline is **308 PNGs** (307 + 1), in `shot.js` and the e2e assertion/header. Electron e2e, native screenshots,
+real Keychain consent and actual Google sign-in are not run in this environment.

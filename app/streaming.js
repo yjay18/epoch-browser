@@ -72,7 +72,7 @@ const optedIn = ses => optIns.get(ses) || optIns.set(ses, new Set()).get(ses);
 const forget = ses => { optIns.delete(ses); };
 
 /** One web session: the hints on its requests, no DRM in its ghosts, the page preload. Spaces (normal and incognito) and isolated ghosts. */
-function hook(ses, privateWindow = false) {
+function hook(ses, privateWindow = false, profile = null) {
   ses.webRequest.onHeadersReceived({ urls: URLS, types: ['mainFrame'] }, (d, cb) => {
     const o = askableOrigin(d.url), set = optedIn(ses);
     if (o && asksFull(d.responseHeaders) && set.size < MAX_OPT_IN) set.add(o);
@@ -88,13 +88,13 @@ function hook(ses, privateWindow = false) {
   });
   ses.webRequest.onBeforeSendHeaders({ urls: URLS }, (d, cb) => {
     const o = askableOrigin(d.url), top = d.resourceType === 'mainFrame' ? o : topOf(d.webContents);
-    cb({ requestHeaders: withHints(d.url, d.requestHeaders, !!o && o === top && optedIn(ses).has(o)) });
+    cb({ requestHeaders: require('./google-signin').headers(d.url, d.requestHeaders, require('./google-signin').enabled(profile), !!o && o === top && optedIn(ses).has(o)) });
   });
   if (!ses.getPreloadScripts().some(s => s.id === 'dot-page')) ses.registerPreloadScript({ type: 'frame', id: 'dot-page', filePath: PRELOAD }); // a space's session can be hooked again after spaces.forget
   return ses;
 }
 
-function register() { require('./spaces').onSession((ses, _id, P) => hook(ses, P?.incognito === true)); }
+function register() { require('./spaces').onSession((ses, _id, P) => hook(ses, P?.incognito === true, P)); }
 
 module.exports = { CHROME_FULL, chromeFull, pageArgs, brands, header, withHints, withoutDrm, asksFull, hook, forget, register, PRELOAD };
 
