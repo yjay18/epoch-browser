@@ -108,7 +108,8 @@ function fillPage(op, a, fieldKind) {
     if (!token || token === 'cc-csc') return null;
     window.__dotFillField = el; // what a pick fills from; the fill checks it still has focus
     const r = el.getBoundingClientRect();
-    return { token, card: isCard(token), x: r.left, y: r.top, w: r.width, h: r.height };
+    const login = Array.from((el.form || document).querySelectorAll('input[type=password]')).some(usable); // a sign-in form: the vault's
+    return { token, card: isCard(token), login, x: r.left, y: r.top, w: r.width, h: r.height };
   }
 
   if (op === 'fill') {
@@ -209,6 +210,20 @@ function cardValues(c) {
     month: two(c.expMonth), year: String(c.expYear) };
 }
 const addressItem = x => ({ id: x.id, title: x.label || x.name || x.street[0] || x.email, sub: [x.street[0], x.city, x.postcode].filter(s => s && s !== (x.label || x.name || x.street[0])).join(', ') });
+/**
+ * The list for a field (hit: { token, card, login }): cards; else addresses, each fill shown once (identical saved
+ * addresses are one entry). An email or phone field lists that value (titled by it, entries without one left out),
+ * and a sign-in form's email field lists nothing: logins are the vault's job.
+ */
+function suggest(hit, cards, addresses) {
+  if (hit.card) return cards.map(cardItem);
+  if (hit.login && hit.token === 'email') return [];
+  const key = hit.token === 'email' ? 'email' : hit.token === 'tel' ? 'phone' : '', seen = new Set();
+  return addresses.filter(x => {
+    const fill = JSON.stringify(addressValues(x));
+    return (!key || x[key]) && !seen.has(fill) && seen.add(fill);
+  }).map(x => (key ? { id: x.id, title: x[key], sub: x.name } : addressItem(x)));
+}
 const cardItem = c => ({ id: c.id, title: c.nickname || 'Card', sub: `•••• ${c.last4} · ${two(c.expMonth)}/${two(c.expYear % 100)}` });
 
 /** Where the list goes (window pixels): under the field, else above it; inside the window. rect: CSS px in the tab's page. */
@@ -245,7 +260,7 @@ async function locate(wc) {
     if (Number.isInteger(r.frame)) { ox += n(r.x); oy += n(r.y); frame = frame.frames[r.frame]; continue; }
     const rect = { x: ox + n(r.x), y: oy + n(r.y), w: n(r.w), h: n(r.h) };
     if (typeof r.token !== 'string' || Object.values(rect).some(Number.isNaN)) return null;
-    return { frame, url: frame.url, token: r.token, card: r.card === true, rect };
+    return { frame, url: frame.url, token: r.token, card: r.card === true, login: r.login === true, rect };
   }
   return null;
 }
@@ -254,7 +269,10 @@ function popupOf(win, P, prefs) {
   const had = popups.get(win);
   if (had && !had.view.webContents.isDestroyed()) return had;
   const { WebContentsView } = require('electron');
-  const view = new WebContentsView({ webPreferences: { ...prefs, preload: path.join(__dirname, 'shell', 'preload-fill.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  // focusOnNavigation off: Electron focuses a window's view when its page loads in the active window (ReadyToCommitNavigation),
+  // so loading fill.html took the keys off the page's field and the before-input-event below never saw them
+  // (with it off the list never has focus and the field never sees a blur).
+  const view = new WebContentsView({ webPreferences: { ...prefs, focusOnNavigation: false, preload: path.join(__dirname, 'shell', 'preload-fill.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
   const wc = view.webContents;
   view.setBackgroundColor('#00000000');
   wc.on('will-navigate', e => e.preventDefault());
@@ -300,6 +318,8 @@ async function show(o) {
     else if (i.key === 'Escape') { e.preventDefault(); close(o.win); }
     else if (!/^(Shift|Meta|Control|Alt|CapsLock)$/.test(i.key)) close(o.win); // typing: the list goes (no filtering)
   });
+  // a click on the list (even its padding) makes it first responder: hand the keys straight back to the field
+  on(p.view.webContents, 'focus', () => { if (p.open === st && !o.wc.isDestroyed()) o.wc.focus(); });
   on(o.wc, 'did-start-navigation', d => { if (!d || d.isMainFrame !== false) close(o.win); });
   on(o.wc, 'destroyed', () => close(o.win));
   // focus left the page, and not for the list itself (a click on the list focuses its view first)
@@ -327,7 +347,7 @@ async function probe(tabId, w, click) {
   if (hit.card && !(secure(wc.getURL()) && secure(hit.url))) return; // cards: https (or loopback) pages and frames only
   const store = wallet.of(w.P);
   await store.ready;
-  const items = hit.card ? store.cards().map(cardItem) : store.addresses().map(addressItem);
+  const items = suggest(hit, store.cards(), store.addresses());
   if (!items.length || seqs.get(w.win) !== seq) return;
   await show({ ...w, tabId, wc, ...hit, items });
 }
@@ -428,6 +448,15 @@ if (require.main === module) {
   const ci = cardItem({ id: 'aaaaaaaaaaaaaaaa', nickname: '', name: 'Ann', last4: '4242', expMonth: 4, expYear: 2030 });
   assert.deepEqual(ci, { id: 'aaaaaaaaaaaaaaaa', title: 'Card', sub: '•••• 4242 · 04/30' });
   assert.deepEqual(addressItem({ id: 'b', label: 'Home', name: 'Ann', street: ['1 High St'], city: 'Leeds', postcode: 'LS1', email: '' }).sub, '1 High St, Leeds, LS1');
+  // the list: none for a sign-in form's email field; email and phone fields list that value; identical fills once
+  const A = (id, o = {}) => ({ id, label: '', name: 'Ann Lee', organisation: '', street: ['1 High St'], city: 'Leeds', region: '', postcode: 'LS1', country: 'GB', phone: '', email: '', ...o });
+  const book = [A('a', { label: 'Home', email: 'ann@x.test' }), A('b', { label: 'Copy', email: 'ann@x.test' }), A('c', { name: 'Bo Ray', street: ['9 Low Rd'], phone: '+44 1' })];
+  assert.deepEqual(suggest({ token: 'email', login: true }, [], book), [], 'a sign-in form gets no addresses');
+  assert.deepEqual(suggest({ token: 'address-line1', login: true }, [], book).map(i => i.id), ['a', 'c'], 'only its email field is left alone');
+  assert.deepEqual(suggest({ token: 'email' }, [], book), [{ id: 'a', title: 'ann@x.test', sub: 'Ann Lee' }]);
+  assert.deepEqual(suggest({ token: 'tel' }, [], book), [{ id: 'c', title: '+44 1', sub: 'Bo Ray' }]);
+  assert.deepEqual(suggest({ token: 'name' }, [], book).map(i => i.title), ['Home', 'Bo Ray'], 'same fill values: one entry, whatever the label or id');
+  assert.equal(suggest({ token: 'cc-number', card: true }, [{ id: 'k', nickname: '', last4: '4242', expMonth: 4, expYear: 2030 }], book).length, 1);
   // placement: under the field, above it when there is no room, inside the window
   assert.deepEqual(place({ x: 20, y: 40, w: 200, h: 24 }, { x: 0, y: 89 }, 1, [1000, 800], 2), { x: 20, y: 155, width: 260, height: 100 });
   assert.deepEqual(place({ x: 900, y: 650, w: 300, h: 24 }, { x: 0, y: 89 }, 1, [1000, 800], 9), { x: 700, y: 505, width: 300, height: 232 });

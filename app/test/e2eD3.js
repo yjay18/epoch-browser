@@ -7,7 +7,8 @@ const http = require('node:http');
 
 const EVENTS = `<script>window.__ev = []; window.__keys = [];
 for (const t of ['input', 'change']) document.addEventListener(t, e => __ev.push(t + ':' + (e.target.name || e.target.id)), true);
-document.addEventListener('keydown', e => __keys.push(e.key), true);</script>`;
+document.addEventListener('keydown', e => __keys.push(e.key), true);
+window.__blur = []; addEventListener('blur', e => __blur.push(e.target === window ? 'window' : e.target.name), true);</script>`;
 const COUNTRIES = '<option value="">Choose</option><option value="US">United States</option><option value="GB">United Kingdom</option><option value="FR">France</option>';
 const ADDRESS = (sec = 'shipping') => `
   <label>Full name <input name="${sec}-name" autocomplete="${sec} name"></label>
@@ -47,6 +48,8 @@ module.exports = async h => {
     if (p === '/d3/address') return html('Address', `<form method="post" action="/d3/done">${ADDRESS()}<button>Continue</button></form>`);
     if (p === '/d3/checkout') return html('Checkout', `<form method="post" action="/d3/done">${CARD}${ADDRESS('billing')}<button>Pay</button></form>`);
     if (p === '/d3/hold') return html('Hold', `<form method="post" action="/d3/done">${CARD}<button>Pay</button></form><script>document.addEventListener('submit', e => e.preventDefault())</script>`);
+    if (p === '/d3/login') return html('Sign in', `<form method="post" action="/d3/done"><label>Email <input name="email"></label><label>Password <input name="password" type="password"></label><button>Login</button></form>`);
+    if (p === '/d3/short') return html('Short', `<form method="post" action="/d3/done"><label>Full name <input name="name"></label><label>Street address <input name="street"></label><label>Email <input name="email"></label><button>Go</button></form>`);
     if (p === '/d3/plain') return html('Plain checkout', `<form method="post" action="/d3/done">${PLAIN}<button>Pay</button></form>`);
     if (p === '/d3/parent') return html('Parent', `<label>Name on card <input name="ccname" autocomplete="cc-name"></label>
       <iframe src="http://localhost:${port}/d3/frame" style="width:520px;height:120px;border:4px solid #888"></iframe>`);
@@ -154,6 +157,51 @@ module.exports = async h => {
     await ownerClick(AW, '[name=shipping-name]');
     await shown(); key(AW, 'A');
     check('typing closes it', !!await closed());
+
+    // ---------------- the field keeps the keys (the list never takes focus); sign-in forms; email lists; duplicates once ----------------
+    // A hidden window's pages are hidden (they drop key events) and every isFocused() there is false. So these tabs run
+    // unthrottled, take focus as a real click gives it, and focus is read where it lands: the page's active element, its
+    // document.hasFocus() and blur events, and the list's own document. (The theft itself, Electron focusing the list's
+    // page as it loads, happens only in an active window, so owner-fill's focusOnNavigation: false is not exercised here.)
+    const typeKey = (wc, ch) => { for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode: ch }); };
+    const focusedTab = async p => { const wc = tabs.wcOf(await open(at('127.0.0.1', p))); wc.setBackgroundThrottling(false); wc.focus(); await until(() => wc.executeJavaScript('document.hasFocus()')); return wc; };
+    const kept = async (wc, sel) => ({ ...await wc.executeJavaScript(`({ field: document.activeElement === document.querySelector(${JSON.stringify(sel)}), page: document.hasFocus(), blurs: __blur.slice() })`),
+      list: !!pop() && await pop().view.webContents.executeJavaScript('document.hasFocus()') });
+    const LIW = await focusedTab('/d3/login');
+    await ownerClick(LIW, '[name=email]'); await sleep(900);
+    check('a sign-in form\'s email field shows no addresses', !isOpen());
+    for (const ch of 'ann') typeKey(LIW, ch);
+    check('and typed characters land in it', !!await until(async () => await val(LIW, '[name=email]') === 'ann'), await val(LIW, '[name=email]'));
+    const home = store.addresses()[0];
+    await store.importMany('addresses', [{ ...home, id: undefined, at: undefined, label: 'Home again' }]);
+    const dup = store.addresses().find(a => a.label === 'Home again');
+    const SHW = await focusedTab('/d3/short');
+    await ownerClick(SHW, '[name=street]');
+    check('a short address form shows the list on a click', !!await shown());
+    check('two identical saved addresses show once', !!dup && (await until(() => pop().open && pop().open.items.length)) === 1, pop().open && pop().open.items.length);
+    await popText(); await sleep(300); // the list page has loaded and painted
+    let k = await kept(SHW, '[name=street]');
+    check('after mouse-up the field keeps focus and the list never takes it', k.field && k.page && !k.list && !k.blurs.length, k);
+    typeKey(SHW, 'Q');
+    check('a typed letter lands in the field and closes the list', !!await closed() && !!await until(async () => await val(SHW, '[name=street]') === 'Q'), await val(SHW, '[name=street]'));
+    await SHW.executeJavaScript(`document.querySelector('[name=street]').value = ''; true`);
+    await ownerClick(SHW, '[name=street]');
+    await shown(); await popText(); await sleep(300);
+    k = await kept(SHW, '[name=street]');
+    check('shown again by a second click, the field still keeps focus', k.field && k.page && !k.list && !k.blurs.length, k);
+    key(SHW, 'Down'); await until(() => pop().open && pop().open.sel === 0); await sleep(100);
+    k = await kept(SHW, '[name=street]');
+    check('moving the selection keeps it there too', k.field && k.page && !k.list && !k.blurs.length, k);
+    key(SHW, 'Return');
+    check('ArrowDown and Enter pick and fill the section', !!await until(async () => await val(SHW, '[name=street]') === '1 High St')
+      && await val(SHW, '[name=name]') === 'Ann Lee' && await val(SHW, '[name=email]') === 'ann@x.test');
+    check('the page saw the typed letter but never the keys the list took', JSON.stringify(await SHW.executeJavaScript('__keys')) === '["q"]', await SHW.executeJavaScript('__keys'));
+    await SHW.executeJavaScript(`document.querySelector('[name=email]').value = ''; true`);
+    await ownerClick(SHW, '[name=email]');
+    const et = await shown() && await popText();
+    check('an email field lists the saved email, titled by it, with the name under it', /^ann@x\.test\s+Ann Lee$/.test(et), et);
+    key(SHW, 'Escape'); await closed();
+    if (dup) await store.remove(dup.id);
 
     // ---------------- the page cannot open it: scripted focus and clicks, a click off the field ----------------
     const sc = await open(at('127.0.0.1', '/d3/scripted'));
