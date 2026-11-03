@@ -27,7 +27,8 @@
     } finally { importing = false; button.disabled = false; await refresh(); }
   });
   bar.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { e.preventDefault(); dismissed = tabId; bar.hidden = true; document.getElementById('cmd').focus(); }
+    // stopPropagation: the shell's window Escape handler would otherwise blur the address field again
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismissed = tabId; bar.hidden = true; document.getElementById('cmd').focus(); }
     else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) { e.preventDefault(); button.focus(); }
   });
   dot.on('tabs:update', refresh); dot.on('tab:active', refresh); refresh();

@@ -9998,7 +9998,9 @@ fixtures). Other Google properties keep Chrome. Firefox 159 was the stable relea
 must be refreshed when it ages; it does not turn Chromium into Gecko or guarantee Google will accept the session.
 
 **Workers and limits.** Service workers use Electron's registered `service-worker` preload and per-worker synchronous
-IPC, checking the owning session and worker; facts come from the worker's own script URL. Frames use the registered
+IPC, checking the owning session and worker; facts come from the worker's own script URL. Electron answers a
+synchronous IPC with the first `returnValue` assignment, so both handlers compute the reply and assign it exactly once
+(an early `null` default had answered every frame and worker with no identity in real Electron). Frames use the registered
 web session and actual sender frame URL, never a renderer-supplied origin. Preloaded about:blank/srcdoc frames inherit their closest parent document’s policy;
 initial empty documents where Chromium does not run a preload can still expose native values. Dedicated and shared workers have no native
 Electron preload API, so same-origin/blob worker constructors bootstrap the same identity before the original classic
@@ -10010,7 +10012,7 @@ preload timing and real Google acceptance require the integrator's native run.
 
 **Rejected sign-in and consent.** A top-level `/signin/rejected` or `/vN/signin/rejected` on a compatibility host shows a small dot-art strip inside that tab's address bar. Its only action is
 `Import Google sign-in from Chrome`. Native buttons provide Tab/Enter, arrows focus the action, and Escape dismisses
-it for that tab and restores the address field. Focus rings use `:focus-visible`; the strip consumes §76 time/curve
+it for that tab and restores the address field (the bar stops the key so the shell's own Escape handler cannot blur the field again). Focus rings use `:focus-visible`; the strip consumes §76 time/curve
 and theme tokens, with no transitions under reduced motion. Only an actual import displays progress or failure.
 The strip never appears in private windows and import is also refused in main and the importer.
 

@@ -165,9 +165,11 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
     const bindWorker = versionId => {
       const worker = ses.serviceWorkers.getWorkerFromVersionID(versionId);
       if (!worker || bound.has(worker)) return; bound.add(worker);
+      // Electron sends a sync reply on the first returnValue assignment, so each path assigns exactly once.
       worker.ipc.on('dot:google-identity', e => {
-        e.returnValue = null;
-        try { if (e.session === ses && e.serviceWorker === worker) e.returnValue = identity(worker.scriptURL, enabled(P)); } catch {}
+        let value = null;
+        try { if (e.session === ses && e.serviceWorker === worker) value = identity(worker.scriptURL, enabled(P)); } catch {}
+        e.returnValue = value;
       });
     };
     ses.serviceWorkers.on('running-status-changed', d => { try { if (d.runningStatus === 'starting' || d.runningStatus === 'running') bindWorker(d.versionId); } catch {} });
@@ -178,15 +180,14 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
     require('./spaces').onSession((ses, _id, P) => hook(ses, P));
     const { ipcMain } = require('electron');
     ipcMain.on('dot:google-identity', e => {
-      e.returnValue = null;
+      let value = null; // one assignment: the first returnValue set is the reply the frame gets
       try {
         const P = sessions.get(e.sender.session), f = e.senderFrame;
-        if (!sessions.has(e.sender.session) || !f) return;
         let frame = f;
-        while (/^about:(blank|srcdoc)/.test(frame.url) && frame.parent) frame = frame.parent;
-        if (!hostOf(frame.url)) return;
-        e.returnValue = identity(frame.url, enabled(P));
+        while (frame && /^about:(blank|srcdoc)/.test(frame.url) && frame.parent) frame = frame.parent;
+        if (sessions.has(e.sender.session) && frame && hostOf(frame.url)) value = identity(frame.url, enabled(P));
       } catch {}
+      e.returnValue = value;
     });
     ctx.handle('google-signin:state', (_p, { W }) => {
       const id = W.tabs.activeId(), wc = W.tabs.wcOf(id);

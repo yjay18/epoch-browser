@@ -22,17 +22,17 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W8 Google runner stays hidden', !owner.win.isVisible());
     G._setTestHosts(['127.0.0.1']); settings.set('googleSignIn', { enabled: true });
     const id = tabs.create({ url: at('/accounts') }); opened.push(id); await loaded(id); const wc = tabs.wcOf(id);
-    check('W8 Google fixture sees Firefox in the main world', firefox(await wc.executeJavaScript(snapshot)));
+    const main = await wc.executeJavaScript(snapshot); check('W8 Google fixture sees Firefox in the main world', firefox(main), main);
     const hit = hits.find(h => h.path === '/accounts');
     check('W8 Google requests use Firefox without any Sec-CH-UA', hit?.headers['user-agent'] === G.FIREFOX_UA && !Object.keys(hit.headers).some(k => k.startsWith('sec-ch-ua')));
     await until(() => hits.some(h => h.path === '/pixel'));
     check('W8 Google subresources use the same identity', hits.filter(h => h.host === '127.0.0.1').every(h => h.headers['user-agent'] === G.FIREFOX_UA && !Object.keys(h.headers).some(k => k.startsWith('sec-ch-ua'))));
     for (const module of [false, true]) {
       const v = await wc.executeJavaScript(`new Promise((resolve,reject)=>{const w=new Worker('/${module ? 'module' : 'worker'}.js',${module ? "{type:'module'}" : '{}'});const t=setTimeout(()=>{w.terminate();reject(Error('Worker timed out'));},5000);w.onmessage=e=>{clearTimeout(t);w.terminate();resolve(e.data)};w.onerror=e=>{clearTimeout(t);reject(Error(e.message))};})`);
-      check('W8 Google ' + (module ? 'module' : 'classic') + ' worker matches Firefox', firefox(v));
+      check('W8 Google ' + (module ? 'module' : 'classic') + ' worker matches Firefox', firefox(v), v);
     }
     const sw = await wc.executeJavaScript(`(async()=>{await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;const registrations=await navigator.serviceWorker.getRegistrations();const worker=registrations[0].active;return new Promise((resolve,reject)=>{const p=new MessageChannel(),t=setTimeout(()=>reject(Error('Service worker timed out')),5000);p.port1.onmessage=e=>{clearTimeout(t);resolve(e.data)};worker.postMessage('identity',[p.port2]);});})()`);
-    check('W8 Google service worker matches Firefox', firefox(sw));
+    check('W8 Google service worker matches Firefox', firefox(sw), sw);
     await until(() => hits.some(h => h.path === '/sw-request'));
     check('W8 Google service worker requests keep Firefox and no hints', hits.find(h => h.path === '/sw-request')?.headers['user-agent'] === G.FIREFOX_UA && !hits.find(h => h.path === '/sw-request')?.headers['sec-ch-ua']);
     await wc.executeJavaScript('navigator.serviceWorker.getRegistrations().then(rs=>Promise.all(rs.map(r=>r.unregister())))');
@@ -53,7 +53,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await require('../incognito').open(P0); const Pi = require('../incognito').childOf(P0); IW = mainExports.windowOf(Pi); await IW.shellReady;
     const privateId = IW.tabs.create({ url: at('/private') });
     await until(() => IW.tabs.wcOf(privateId) && !IW.tabs.wcOf(privateId).isLoading());
-    check('W8 Google private identity matches normal sign-in', firefox(await IW.tabs.wcOf(privateId).executeJavaScript(snapshot)) && !IW.win.isVisible());
+    const priv = await IW.tabs.wcOf(privateId).executeJavaScript(snapshot); check('W8 Google private identity matches normal sign-in', firefox(priv) && !IW.win.isVisible(), priv);
     const next = at('/continued'), rejected = at('/v3/signin/rejected?continue=' + encodeURIComponent(next));
     await load(IW.tabs.wcOf(privateId), rejected);
     check('W8 Google private windows never offer or run import', !(await invoke('google-signin:state', IW.shellView.webContents, {})).rejected && (await invoke('google-signin:import', IW.shellView.webContents, { tabId: privateId })).error === 'incognito');

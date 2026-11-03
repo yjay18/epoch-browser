@@ -75,9 +75,14 @@ function realm(o, worker = false) {
     const events = {}, sw = new EventEmitter(), registered = [];
     sw.getAllRunning = () => ({}); const ses = { registerPreloadScript: s => registered.push(s), serviceWorkers: sw };
     sessionHook(ses, 'home', P); assert.deepEqual(registered.map(s => s.type), ['frame', 'service-worker']);
-    const e = { sender: { session: ses }, senderFrame: { url: rejected } }; ipc['dot:google-identity'](e); assert.equal(e.returnValue.firefox, true);
-    const blank = { sender: { session: ses }, senderFrame: { url: 'about:blank', parent: { url: rejected } } }; ipc['dot:google-identity'](blank); assert.equal(blank.returnValue.firefox, true);
-    const outsider = { sender: { session: {} }, senderFrame: { url: rejected } }; ipc['dot:google-identity'](outsider); assert.equal(outsider.returnValue, null);
+    // Electron replies to a sync IPC on the first returnValue assignment; later assignments are lost.
+    const sync = o => { const r = []; return Object.defineProperties(o, { returnValue: { set: v => r.push(v), get: () => r[0] }, replies: { get: () => r.length } }); };
+    const e = sync({ sender: { session: ses }, senderFrame: { url: rejected } }); ipc['dot:google-identity'](e); assert.equal(e.returnValue.firefox, true); assert.equal(e.replies, 1);
+    const blank = sync({ sender: { session: ses }, senderFrame: { url: 'about:blank', parent: { url: rejected } } }); ipc['dot:google-identity'](blank); assert.equal(blank.returnValue.firefox, true); assert.equal(blank.replies, 1);
+    const outsider = sync({ sender: { session: {} }, senderFrame: { url: rejected } }); ipc['dot:google-identity'](outsider); assert.equal(outsider.returnValue, null); assert.equal(outsider.replies, 1);
+    const swMain = { ipc: new EventEmitter(), scriptURL: 'https://accounts.google.com/sw.js' }; sw.getWorkerFromVersionID = id => id === 4 ? swMain : undefined;
+    sw.emit('running-status-changed', { versionId: 4, runningStatus: 'starting' });
+    const swe = sync({ session: ses, serviceWorker: swMain }); swMain.ipc.emit('dot:google-identity', swe); assert.equal(swe.returnValue.firefox, true); assert.equal(swe.replies, 1);
     const W = { profile: P, tabs: { activeId: () => 7, wcOf: () => ({ getURL: () => rejected }), currentSpace: () => 'home' } };
     assert.equal(handlers['google-signin:state']({}, { W }).rejected, true);
     assert.equal((await handlers['google-signin:import']({ tabId: '7' }, { W, profile: P })).error, 'bad-input');
