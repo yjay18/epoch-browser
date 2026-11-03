@@ -246,7 +246,7 @@ const layoutKey = m => JSON.stringify(Object.entries(m.listAll().spaces).map(([s
 function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm = async () => false, signal, startId = m?.activeId(), onOpened, tabNumber } = {}) {
   let before = null, after = null, settled = false, conflicted = false, declined = false;
   const inactiveTargets = new Map();
-  let rechecks = 0; // inactive closes cancelled after a Yes: each one makes the next inactive close ask again
+  let rechecks = 0; // tab changes cancelled after a Yes: each one gives every later card a new key, so no Yes is reused
   const closed = [], opened = new Set(), touched = new Set(), changes = [], decisions = new Map();
   const all = () => Object.values(m.listAll().spaces).flatMap(s => s.tabs);
   const live = () => m && (!m.profile || require('./tabs').managerOf(m.activeId()) === m);
@@ -298,24 +298,27 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
     const inactiveClose = ['close_tabs', 'close_group'].includes(name) && ids.some(id => inactiveTargets.has(id)), sorted = ids?.slice().sort((a, b) => a - b);
     // An inactive close's Yes, here and in the chat's card cache, covers the tabs as listed (their activity) only
     const target = name === 'open_tab' ? input.url : JSON.stringify([sorted, name === 'group_tabs' ? [input.name, input.color, input.group] : null,
-      ...(inactiveClose ? [sorted.map(id => inactiveTargets.get(id)?.at ?? null), rechecks] : [])]);
+      ...(inactiveClose ? [sorted.map(id => inactiveTargets.get(id)?.at ?? null)] : []), rechecks]);
     const permission = name === 'close_group' ? 'close_tabs' : name;
     const key = permission + '\0' + target;
     const unchangedInactive = () => !inactiveClose || require('./tab-activity').selectionUnchanged(m, ids, inactiveTargets);
     if (!unchangedInactive()) throw new Error('these tabs changed or are in use');
-    if (inactiveClose || policy.reason || tainted() || !ownerAsked(name)) {
+    const asks = inactiveClose || policy.reason || tainted() || !ownerAsked(name);
+    if (asks) {
       if (!decisions.has(key)) decisions.set(key, Promise.resolve(confirm({ action: permission, target, question: policy.question || action + (name === 'open_tab' ? ' on ' + new URL(input.url).host : '') + '?', detail: name === 'close_tabs' || name === 'close_group' ? require('./tab-activity').closeDetails(m, ids) : undefined, reason: policy.reason, origin: policy.host || (name === 'open_tab' ? new URL(input.url).host : ''), signal })));
       if (!await decisions.get(key)) { declined = true; throw new Error('tab change declined; do not retry'); }
       if (name === 'open_tab') decisions.delete(key);
     }
 
-    check();
-    if (!unchangedInactive()) { rechecks++; throw new Error('these tabs changed or are in use'); }
-    if (requestedLayout !== layoutKey(m)) throw new Error('these tabs changed while asking');
+    try {
+      check();
+      if (!unchangedInactive()) throw new Error('these tabs changed or are in use');
+      if (requestedLayout !== layoutKey(m)) throw new Error('these tabs changed while asking');
+      // Revalidate after a permission card: native owner input and other tasks may have changed the target tabs.
+      if (ids?.some(id => !m.has(id) || info(m, id).s.pinned || m.isOwnerTyping?.(id) || busyTabs(P).includes(id))) throw new Error('these tabs changed or are in use');
+      if (g && name === 'group_tabs' && (!m.groupOf(g.id) || m.groupOf(g.id).tabs.some(id => m.isOwnerTyping?.(id) || busyTabs(P).includes(id)))) throw new Error('this group changed or is in use');
+    } catch (e) { if (asks) rechecks++; throw e; } // the cancelled Yes is spent, here and in the chat's card cache
     if (before && after !== requestedLayout) conflicted = true;
-    // Revalidate after a permission card: native owner input and other tasks may have changed the target tabs.
-    if (ids?.some(id => !m.has(id) || info(m, id).s.pinned || m.isOwnerTyping?.(id) || busyTabs(P).includes(id))) throw new Error('these tabs changed or are in use');
-    if (g && name === 'group_tabs' && (!m.groupOf(g.id) || m.groupOf(g.id).tabs.some(id => m.isOwnerTyping?.(id) || busyTabs(P).includes(id)))) throw new Error('this group changed or is in use');
     before ||= { spaces: m.listAll().spaces, active: m.activeId() };
     const oldIds = new Set(all().map(t => t.id));
     let result;

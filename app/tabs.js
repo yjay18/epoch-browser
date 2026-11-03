@@ -746,6 +746,7 @@ function createManager(o) {
     if (!ta || !tb || !alive(ta) || !alive(tb)) return { ok: false, error: 'no-tab', message: 'that tab is gone' };
     if (a === b || ta.space !== tb.space) return { ok: false, error: 'bad-input', message: 'pick two tabs of one space' };
     const was = visibleIds();
+    for (const x of was) require('./tab-activity').touch(tabs.get(x)); // a pane this pair replaces was in use until now (activate only sees the new pair)
     dropPair(a); dropPair(b);
     const s = { left: a, right: b, ratio: clampRatio(typeof ratio === 'number' && Number.isFinite(ratio) ? ratio : 0.5, avail()) };
     pairs.set(a, s); pairs.set(b, s);

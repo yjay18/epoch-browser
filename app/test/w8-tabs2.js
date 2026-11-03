@@ -62,9 +62,19 @@ function manager(profile) {
   await guard.call('list_tabs', { inactiveFor: 60 }); await assert.rejects(guard.call('close_tabs', { ids: [recent] }), /changed|in use/); assert(m.has(recent), 'use while approving cancels the close');
   await guard.call('list_tabs', { inactiveFor: 0 }); await assert.rejects(guard.call('close_tabs', { ids: [recent] }), /declined/);
   assert(asked.length === 2 && asked[0] !== asked[1] && m.has(recent), 'a cancelled Yes is never reused: the retry asks again under a new card key');
+  for (const taint of [false, true]) { // a reorder while the card waits cancels too; the retry asks again, inactive close or not
+    const moving = m.create({ url: 'https://moving.test/', activate: false, lastActiveAt: 0 }), cards = [];
+    const reorder = require('../tab-actions').chatTurn(P, m, { tainted: () => taint, confirm: async req => { cards.push(req.target); if (cards.length === 1) assert(m.move(moving, 0)); return cards.length === 1; } });
+    if (!taint) await reorder.call('list_tabs', { inactiveFor: 60 });
+    await assert.rejects(reorder.call('close_tabs', { ids: [moving] }), /changed while asking/);
+    await assert.rejects(reorder.call('close_tabs', { ids: [moving] }), /declined/);
+    assert(cards.length === 2 && cards[0] !== cards[1] && m.has(moving), 'a Yes cancelled by a layout change is never reused'); m.close(moving);
+  }
   const p1 = m.create({ url: 'https://pane-one.test/' }), p2 = m.create({ url: 'https://pane-two.test/', activate: false }); assert(m.split(p1, p2).ok); clock += 7200000;
   assert(m.setFullscreen(p1)); assert.equal(activity.minutesAgo(row(p2)), 0, 'the pane full screen hides was in use until then');
-  assert(m.setFullscreen(null) && m.unsplit(p1)); m.activate(b);
+  assert(m.setFullscreen(null) && m.unsplit(p1));
+  const p3 = m.create({ url: 'https://pane-three.test/', activate: false }); assert(m.split(p1, p2, { focus: 'left' }).ok); clock += 7200000;
+  assert(m.split(p1, p3).ok); assert.equal(activity.minutesAgo(row(p2)), 0, 'the pane a new split replaces was in use until then'); assert(m.unsplit(p1)); m.activate(b);
   const declined = require('../tab-actions').chatTurn(P, m, { tainted: () => false, confirm: async () => false });
   m.restoreActivity([{ id: recent, lastActiveAt: 0 }]);
   await declined.call('list_tabs', { inactiveFor: 60 }); await assert.rejects(declined.call('close_tabs', { ids: [recent] }), /declined/); assert(m.has(recent));

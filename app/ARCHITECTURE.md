@@ -10407,7 +10407,7 @@ the split-view pane check measures again until the panes and divider land (it fa
 
 `tab-activity.js` owns timestamp validation, inactive selection, bounded close-card details and turn-local research
 grouping. `tabs.js` tracks `lastActiveAt` separately from sleep/archive's `lastUsedAt`: activation, visible owner input
-and leaving the front update it (full screen hiding a split's other pane counts as leaving); a tab still in front
+and leaving the front update it (full screen hiding a split's other pane, or a new split replacing a pane, counts as leaving); a tab still in front
 (including either visible split pane) reports now. Creation
 initializes unknown activity to now. Session metadata keeps only safe, nonnegative integer timestamps no later than
 now. `session.js` retains them, and main restores background activity after activating the saved spaces and splits.
@@ -10422,7 +10422,7 @@ duration. Closing ids selected by that filter always uses the existing §104 Yes
 for every target. Per-row bounds keep all 500 possible targets within the card's 70,000-character detail limit.
 Activity, audibility, pin, typing and exact layout are checked again after approval, so use while a card waits cancels
 the close. The Yes covers the tabs as listed: the card key (in `tab-actions.js` and in the chat's card cache) carries
-each target's listed activity and a count of closes cancelled after a Yes, so a re-list and retry asks again. Existing Stop/No behavior, sender/profile/main-frame checks, Undo and reopen paths remain. Page/model
+each target's listed activity, and every tab card key carries a count of tab changes cancelled after a Yes (any post-approval check, layout included), so a retry asks again. Existing Stop/No behavior, sender/profile/main-frame checks, Undo and reopen paths remain. Page/model
 metadata conveys no authority, and no new IPC, page content, network request or persisted grant is introduced.
 
 Only docked owner chat (including bar-origin turns) creates a research tracker. The second real HTTP(S) tab opened
@@ -10443,8 +10443,8 @@ The switch supports Tab/Space, Enter, arrows to set its value and Escape back to
 settings switches, shared black/orange themes, §76 motion/reduced-motion behavior and focus-visible controls are reused; no surface or animation is added.
 
 `test/w8-tabs2.js`, appended to `npm run check`, uses fake Electron views, a fake clock and disposable storage. It
-covers timestamp tracking/restoration (split full screen too), private memory-only settings/activity, invalid
-timestamps/filters, inactive exclusions, Yes/revalidation/cancelled-Yes retry/Undo, one-versus-many groups, moved/ungrouped/renamed/split-owner tabs, docked-only browser
+covers timestamp tracking/restoration (split full screen and pane replacement too), private memory-only settings/activity, invalid
+timestamps/filters, inactive exclusions, Yes/revalidation/cancelled-Yes retry (activity and reorder)/Undo, one-versus-many groups, moved/ungrouped/renamed/split-owner tabs, docked-only browser
 routing, final-title Undo, kept background research, bounded card lists, fade validation and switch keyboard behavior. `test/e2eW8Tabs2.js`
 is the `tabs2` row in `test/e2e-suites.js` (its own group, after `google`; the `w6` mark now ends there), using loopback
 fixtures and a scripted provider:
