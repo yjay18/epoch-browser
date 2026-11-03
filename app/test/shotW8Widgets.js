@@ -7,7 +7,7 @@ module.exports=async({p,profile,tabs,S,loaded,until,fit,unfit,shoot,sleep,settle
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const base='http://127.0.0.1:'+server.address().port;
  const recipe={urls:[base+'/source'],instructions:'Read the fixture',shape:'data'},runtime={status:'idle',hasValue:true,checkedAt:Date.now(),updatedAt:Date.now()},backed=(type,title,data,grid={x:0,y:0,w:12,h:1})=>({id:'w8-widget-fixture',type,title,data,grid,recipe,schedule:0,runtime});
  try{
-  store.configure({paused:true,notifications:false});if(wr.dockOpen)await S('dot.chat.toggle()');d=store.create('Personal');
+  store.configure({paused:true,notifications:false});if(wr.dockOpen)await S('dot.chat.toggle()');d=store.create('Widget templates');
   const items=fixture.items(base).slice(0,8).map((x,i)=>{const row={...x};if(i===1)delete row.image;return row;}),first=store.add(d.id,backed('carousel','Upcoming game releases',{items}));
   tab=D.open(profile,d.id).tabId;await loaded(tab);require('../plugin-host').endTransition(profile);wc=tabs.wcOf(tab);const B=js=>wc.executeJavaScript(js);await until('widget designs mounted',()=>B("typeof load==='function'"));await fit(wc,tabs.viewOf(tab).getBounds());
   const draw=async(name,mode)=>{plugins.configure({theme:'dot-'+mode});await B('load()');await until('widget design '+name,()=>B(`document.documentElement.dataset.dotTheme==='dot-${mode}'&&!!document.querySelector('.widget-body')`));await B("document.querySelectorAll('.carousel-cover img').forEach(i=>i.loading='eager');true");await until('widget design images',()=>B("[...document.querySelectorAll('.carousel-cover img')].every(i=>i.complete&&i.naturalWidth>0)"));await sleep(settle);await shoot(p+name);};

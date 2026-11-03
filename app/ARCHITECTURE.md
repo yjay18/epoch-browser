@@ -9968,6 +9968,12 @@ navigation. Column changes and saved filter/sort edits reopen the popover and re
 adds Template, Toolbar and Chrome, and Reset clears visual overrides. Hidden omits only controls, retaining the
 validated view and table header sorting.
 
+The dashboard keeps a keyboard user's place. `load()` (every 30 s, on window focus and on store updates) skips the
+render when the snapshot and board are unchanged. A real re-render remembers the focused control by widget id plus
+tag, class, label and position, any typed text and selection, and an open view popover, then restores them.
+Timer/countdown (1 s) and clock/time-until (1 min) ticks rewrite only changed text nodes and progress values in place;
+a changed shape replaces the body with the same focus restore. Shelf/Timeline cover badges stay on one line.
+
 `widget-design.js` exposes attached-owner-chat `set_widget_design({widget,revision,template?,look?,css?})` and
 `set_dashboard_design({dashboard,revision,look?,css?})`, also appended to the dashboards skill. Each requires an
 unambiguous target on the attached dashboard and the current revision. Private windows refuse before storage.
