@@ -197,6 +197,7 @@ function clean(c) {
   return { id: c.id, title: short(c.title, MAX_TITLE) || 'chat', at: num(c.at) || 0, createdAt: num(c.createdAt) || num(c.at) || 0,
     ...(Array.isArray(c.contextWire) && compact.sizeOf(c.contextWire) <= HISTORY_CHARS ? { contextWire: omitRecall(textWire(c.contextWire)) } : {}),
     ...(c.contextTainted === true ? { contextTainted: true } : {}),
+    viewerUrls: require('./chat-viewer').urlsOnly(c.viewerUrls),
     ...(c.autoTitle === true ? { autoTitle: true } : {}), ...(c.renamed === true ? { renamed: true } : {}),
     ...(typeof c.dashboardId==='string'?{dashboardId:short(c.dashboardId,80),dashboardName:short(c.dashboardName,64)}:{}),...(c.lab===true?{lab:true}:{}),...(c.background===true?{background:true}:{}),provider: short(c.provider, 60), model: short(c.model, 200), messages };
 }
@@ -512,7 +513,7 @@ function create(c = {}) {
   /** Retention purge of what is in memory ('never' keeps this session's chats in memory, never on disk). */
   function purgeNow() {
     const r = retention();
-    if (r !== 'never') { const n = chats.length; chats = chats.filter(c => streams.has(c.id) || purge([c], r).length); if (n === chats.length) return persist(); }
+    if (r !== 'never') { const before = chats; chats = chats.filter(c => streams.has(c.id) || purge([c], r).length); for (const c of before) if (!chats.includes(c)) require('./chat-viewer').closeChat(prof, c.id); if (before.length === chats.length) return persist(); }
     emit('chat:update', { kind: 'list' });
     return persist();
   }
@@ -675,7 +676,7 @@ function create(c = {}) {
     }).catch(() => edits.keep());
   }
   /** One instant owner turn, with the same inline consent path as model tool calls. */
-  async function instant(p, text, nonce, sender) {
+  async function instant(p, text, nonce, sender, ownerWindow) {
     let chat = null;
     if (p.chatId != null) {
       chat = chats.find(c => c.id === p.chatId);
@@ -707,9 +708,10 @@ function create(c = {}) {
     chats = [chat, ...chats.filter(c => c !== chat)]; chat.at = now;
     if (p.fromBar) barChatId = chat.id;
     emit('chat:update', { kind: 'start', chatId: chat.id, nonce, fromBar: p.fromBar === true, lab: chat.lab === true, dashboardId: chat.dashboardId || null, dashboardName: chat.dashboardName || '', title: chat.title, user: pub(user), reply: pub(reply) });
+    const viewer = require('./chat-viewer').session(prof, chat.id, ownerWindow, sender, chat.viewerUrls);
     let r;
     try {
-      r = await abortable(require('./agent').quick({ text, profile: prof, signal: ctrl.signal,
+      r = await abortable(require('./agent').quick({ text, profile: prof, signal: ctrl.signal, viewer,
         confirm: consent.browser,
         createTab: async options => { const result = await edits.call('open_tab', { url: options.url || 'dot://home' }); m.activate(result.id); return result.id; } }), ctrl.signal);
       if (!r) r = { ok: false, error: 'refused', message: 'That command could not run' };
@@ -718,7 +720,7 @@ function create(c = {}) {
       const intent = require('./agent').quickIntent(text);
       if (r.ok && intent && ['site', 'search'].includes(intent.kind)) reply.toolSteps = toolSteps.clean([{ ...toolSteps.fromCall(intent.where === 'new' ? 'new_tab' : 'navigate', { url: intent.kind === 'search' ? intent.query : r.url }), state: 'done' }]);
     } catch (e) { if (e.code === 'stopped') { r = { ok: false, error: 'stopped', message: 'stopped' }; reply.stopped = true; } else { r = { ok: false, error: 'refused', message: e.message }; reply.error = short(e.message, 300); } }
-    finally { consent.dispose(); consents.delete(chat.id); streams.delete(chat.id); delete reply.streaming; }
+    finally { viewer?.end(); consent.dispose(); consents.delete(chat.id); streams.delete(chat.id); delete reply.streaming; }
     if (chat.contextWire) chat.contextWire.push(...toWire([user, reply], Infinity));
     persist(); emit('chat:update', { kind: 'done', chatId: chat.id, message: pub(reply) });
     offerTabEdits(edits, prompt);
@@ -753,7 +755,7 @@ function create(c = {}) {
     }
     // a simple command ("open youtube", "search for X") runs at once on the visible browser: no model call, no key needed
     if (!continuation && !attached.length && !p.selectionId && prof && p.lab !== true && !/^\/lab\s/i.test(text) && require('./agent').quickIntent(text)) {
-      const done = await instant(p, text, nonce, sender);
+      const done = await instant(p, text, nonce, sender, ownerWindow);
       if (done) return done;
     }
     const { sel, err } = choose(
@@ -812,6 +814,7 @@ function create(c = {}) {
       changed: () => { persist(); emit('chat:update', { kind: 'consent', chatId: chat.id, messageId: reply.id, consentCards: reply.consentCards }); } });
     consents.set(chat.id, consent);
     const turnPrompt = consent.prompt;
+    const viewer = require('./chat-viewer').session(prof, chat.id, ownerWindow, sender, chat.viewerUrls);
     const pageCalls = new Set();
     let toolCallId;
     try {
@@ -834,7 +837,7 @@ function create(c = {}) {
       if (prof) {
         if (typeof p.background === 'boolean') chat.background = p.background;
         browser = require('./agent').browserTools({
-          profile: prof,
+          profile: prof, viewer,
           goal: text,
           signal: ctrl.signal,
           tk,
@@ -871,8 +874,8 @@ function create(c = {}) {
       const requestBudget = Math.min(HISTORY_CHARS, deps().contextBudget || compact.budgetFor(sel.model, modelRow));
       const readBudget = Math.max(512, Math.floor((requestBudget - 10000) / 4));
       const pagesOn = () => setting('chat.readPages') !== false;
-      const pages = require('./page-context').session({ tabs: pageTabs, state: pageState, enabled: pagesOn, incognito: !!prof?.incognito,
-        currentId: currentPageId, ownerText: text, readBudget, consent, ownerIds: attached.filter(r => r.picked && !r.panel).map(r => r.tabId),
+      const pages = require('./page-context').session({ tabs: viewer ? viewer.adapter(pageTabs) : pageTabs, openedCurrent: () => viewer?.activeId, chatOpened: id => viewer?.owns(id), chatPages: () => viewer?.state().pages || [], state: pageState, enabled: pagesOn, incognito: !!prof?.incognito,
+        currentId: viewer?.activeId ?? currentPageId, ownerText: text, readBudget, consent, ownerIds: attached.filter(r => r.picked && !r.panel).map(r => r.tabId),
         readSource: deps().agent.READ_PAGE_JS, signal: ctrl.signal, maxReads: 6 - attached.length, safetyStart,
         onRead: (r, current) => { skills.state.viewTainted = skills.state.tabTainted = skills.state.dashboardTainted = true; (reply.pageReads ||= []).push({ title: toolSteps.text(r.title), host: toolSteps.host(r.url), current }); reply.pageReads = reply.pageReads.slice(-50); steps.read(r); } });
       skills.state.siteStyles = prof && require('./site-styles').ownerTurn(prof, {
@@ -1475,7 +1478,7 @@ function create(c = {}) {
   async function getChat(id) {
     await ready;
     const chat = find(id);
-    return chat ? { ok: true, chat: { ...summary(chat), messages: chat.messages.map(pub) } } : { ok: false, error: 'not-found', message: 'that chat is gone' };
+    return chat ? { ok: true, chat: { ...summary(chat), viewerUrls: require('./chat-viewer').urlsOnly(chat.viewerUrls, prof?.incognito), messages: chat.messages.map(pub) } } : { ok: false, error: 'not-found', message: 'that chat is gone' };
   }
   async function rename(id, title) {
     await ready;
@@ -1504,6 +1507,7 @@ function create(c = {}) {
     if (s) s.abort();
     const n = chats.length;
     schedules.clear(cid);
+    require('./chat-viewer').closeChat(prof, cid);
     chats = chats.filter(x => x.id !== cid);
     if (n !== chats.length) { persist(); emit('chat:update', { kind: 'list', deleted: cid }); }
     return { ok: true };
@@ -1558,6 +1562,7 @@ function create(c = {}) {
   const inst = { busy: () => streams.size > 0, requestText, textProvider, barSend, profile: prof, get ready() { return ready; }, get queue() { return queue; }, load: () => { ready = new Promise(r => { settle = r; }); return load(); },
     answerConsent: (input, trusted) => consents.get(input?.chatId)?.answer(input, trusted) || { ok: false, error: 'expired' },
     closeConsent: chatId => { consents.get(chatId)?.close(); return { ok: true }; },
+    saveViewer(id, urls) { const chat = find(id); if (!chat || prof?.incognito) return; const value = require('./chat-viewer').urlsOnly(urls); if (JSON.stringify(value) === JSON.stringify(chat.viewerUrls)) return; chat.viewerUrls = value; persist(); },
     confirmSchedule, voiceMessage, list, catalog, send, setLab, purgeNow, listView, historyView, stop, getChat, rename, remove, context, models, setModel, modeView, openLink, expand, setReasoning,
     _chats: () => chats,
     dispose() { schedules.clear(); for (const s of streams.values()) s.abort(); offSettings(); live.delete(inst); } };

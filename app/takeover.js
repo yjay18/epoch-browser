@@ -154,6 +154,7 @@ function bringFront(T) {
   const target = (T.focus != null && pages.find(p => p.isGhost && p.id === T.focus)) || pages[0];
   if (!target) return null;
   try {
+    if (target.isViewer) return target.show();
     if (target.isGhost && target.tabId == null) {
       const known = T.surfaced.get(target.id);
       if (known != null) { env.tabsOf(T.profile).activate(known); return known; }
@@ -343,6 +344,7 @@ function keepAndEnd(P, taskId) {
   const T = one(P, taskId);
   if (!T) return NOTHING;
   const cur = usedPages(T)[0];
+  if (cur?.isViewer) { const tabId = cur.show(); halt(T); return { ok: true, tabId }; }
   let tabId = cur && cur.tabId != null ? cur.tabId : null;
   if (cur && cur.isGhost) { try { const r = env.ghostOf(P).takeOver(cur.id); if (r && r.ok) tabId = r.tabId; } catch {} }
   T.surfaced.delete(cur && cur.id);
@@ -377,8 +379,9 @@ function watch(P, taskId, on) {
   if (on === false) { try { env.ghostOf(P).peek(null, false); } catch {} return { ok: true, watching: null }; }
   const T = one(P, taskId);
   if (!T) return NOTHING;
-  const g = usedPages(T, true).find(p => p && p.isGhost && p.tabId == null);
+  const g = usedPages(T, true).find(p => p && p.isGhost && (p.isViewer || p.tabId == null));
   if (!g) return { ok: false, error: 'not-found', message: 'this task works on a visible tab' };
+  if (g.isViewer) return { ok: true, watching: g.show() };
   const r = env.ghostOf(P).peek(g.id, true);
   return r && r.ok ? { ok: true, watching: g.id } : r || NOTHING;
 }
@@ -391,7 +394,8 @@ function show(P, taskId) {
   if (tabId == null) {
     const cur = usedPages(T)[0];
     try {
-      if (cur && cur.tabId != null) { env.tabsOf(P).activate(cur.tabId); tabId = cur.tabId; }
+      if (cur?.isViewer) { tabId = cur.show(); }
+      else if (cur && cur.tabId != null) { env.tabsOf(P).activate(cur.tabId); tabId = cur.tabId; }
       else tabId = env.tabsOf(P).openGhosts();
     } catch {}
   }

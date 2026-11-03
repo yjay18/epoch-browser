@@ -879,7 +879,7 @@ function frontId(m) {
  * comes to the front; the page already on screen is never opened twice.
  * @returns {Promise<null|{ok:true, summary:string, url?:string, tabId?:number}|{ok:false, error:string, message:string}>}
  */
-async function quick({ text, profile, log = () => {}, confirm, signal, createTab } = {}) {
+async function quick({ text, profile, log = () => {}, confirm, signal, createTab, viewer } = {}) {
   const q = quickIntent(text);
   const P = profileOr(profile), m = q && tabsOf(P);
   if (!q || !m) return null;
@@ -889,6 +889,7 @@ async function quick({ text, profile, log = () => {}, confirm, signal, createTab
   if (q.kind === 'dashboard' && !d) return { ok: false, error: 'not-found', message: `No dashboard called “${short(q.name, 40)}”` };
   if (d) { log({ kind: 'tool', text: `dashboard · ${d.name}` }); require('./dashboards').open(P, d.id); return { ok: true, summary: `Opened your ${d.name} dashboard` }; }
   if (q.kind === 'settings') { log({ kind: 'tool', text: 'settings' }); m.openSettings(); return { ok: true, summary: 'Opened Settings' }; }
+  if (q.kind === 'newtab' && viewer) { const pg = viewer.open('', true); return { ok: true, summary: 'Opened a new page', tabId: pg.tabId }; }
   if (q.kind === 'newtab') { const id = createTab ? await createTab({}) : m.create(); return { ok: true, summary: 'Opened a new tab', tabId: id }; }
   let url;
   if (q.kind === 'search') {
@@ -912,9 +913,10 @@ async function quick({ text, profile, log = () => {}, confirm, signal, createTab
   const id = frontId(m), cur = m.list().tabs.find(t => t.id === id);
   const summary = q.kind === 'search' ? `Searched for “${short(q.query, 60)}”` : `Opened ${host}`;
   log({ kind: 'tool', text: `${q.kind === 'search' ? 'search' : 'navigate'} · ${short(url, 120)}` });
-  if (cur && !cur.internal && cur.url === url && q.where !== 'new') return { ok: true, summary: `Already on ${host}`, url, tabId: id };
-  const reuse = cur && !cur.internal && q.where !== 'new' && (q.where === 'here' || cur.isHome || !/^https?:/i.test(cur.url));
-  const tabId = reuse ? id : createTab ? await createTab({ url: 'about:blank' }) : m.create({ url: 'about:blank' }), page = m.pageFor(tabId);
+  if (!viewer && cur && !cur.internal && cur.url === url && q.where !== 'new') return { ok: true, summary: `Already on ${host}`, url, tabId: id };
+  const reuse = !viewer && cur && !cur.internal && q.where !== 'new' && (q.where === 'here' || cur.isHome || !/^https?:/i.test(cur.url));
+  const viewerPage = viewer?.open(url, q.where === 'new');
+  const tabId = viewerPage ? viewerPage.tabId : reuse ? id : createTab ? await createTab({ url: 'about:blank' }) : m.create({ url: 'about:blank' }), page = viewerPage || m.pageFor(tabId);
   if (!page) return { ok: false, error: 'no-tab', message: 'no tab to act in' };
   const env = { page, profile: P, preapprovedUrl: url }, jump = { url: '' }, guard = guardFor(signal);
   const gate = navigationGate(env, P, jump, log), ownedGate = destination => gate(destination, page);
@@ -925,6 +927,7 @@ async function quick({ text, profile, log = () => {}, confirm, signal, createTab
   const restoreBlank = () => {
     if (/^https?:/i.test(page.url())) return;
     if (page.setGate?.(null, ownedGate) === false) return; // a newer task owns the tab now
+    if (viewerPage) { viewerPage.close(); return; }
     if (!reuse) { m.close(tabId); return; }
     const back = m.normalizeInput(cur.url), home = m.normalizeInput('');
     m.navigate(tabId, back.ok ? back.url : home.url);
@@ -1317,7 +1320,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
 // Chat owns the model loop; this lazy browser session shares /do's tool boundary, gates and takeover task. Front screen
 // first, as /do: the visible tab the owner was on at Send (a new visible tab when that is a Dot page, such as the chat
 // tab), new visible tabs for new_tab; ghosts only with the composer's Background switch on, or after the owner's Yes.
-function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState, pageSession, startTabId, unattended = false, scheduled = false }) {
+function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState, pageSession, startTabId, viewer, unattended = false, scheduled = false }) {
   const own = new AbortController();
   signal = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
   const guard = guardFor(signal), env = { unattended: unattended === true || scheduled === true, profile, page: null, ghosts: [], background: require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled !== false && (background === true || BACKGROUND.test(goal)) }, jump = { url: '' };
@@ -1363,6 +1366,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     return g;
   };
   env.open = dest => {
+    if (viewer) { const pg = viewer.open(dest); pg.setGate?.(url => gate(url, pg)); return pg; }
     if (env.background) return openGhost();
     const pg = front.open(dest, env.page);
     pg.setGate?.(url => gate(url, pg));
@@ -1371,19 +1375,21 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
   if (ghostApi(profile)) env.askBackground = reason => confirm({ action: 'Work in background tabs', target: 'Dot chat', question: 'Work in background tabs?', reason: short(String(reason || ''), 160), signal }); // the model's reason shows as the card's second line
   const settle = hb => {
     jump.url = ''; jump.page = null; jump.wait = null; jump.queue = [];
-    if (env.page?.gone) env.page = env.ghosts.filter(g => !g.gone).at(-1) || openGhost();
+    if (viewer && env.page?.gone) env.page = viewer.first();
+    else if (env.page?.gone) env.page = env.ghosts.filter(g => !g.gone).at(-1) || openGhost();
     else if (env.page && !env.page.isGhost && Number.isInteger(env.page.tabId) && !tabAlive(profile, env.page.tabId))
       env.page = front.opened.filter(pg => pg !== env.page && tabAlive(profile, pg.tabId)).at(-1) || front.first();
     for (const g of new Set([env.page, env.start, ...env.ghosts, ...front.opened])) if (g && !g.gone) g.setGate?.(url => gate(url, g));
     return hb;
   };
   async function initialize() {
-    if (initialized) return;
+    if (initialized && (!viewer || !env.page?.gone)) return;
     // Bind to the page at Send, even if a commands skill has since switched the visible tab.
-    env.page = env.start = env.background && !inTab ? openGhost() : front.first();
+    env.page = env.start = viewer ? viewer.first() : env.background && !inTab ? openGhost() : front.first();
+    if (viewer) { await env.page.ready; pageSession?.()?.registerOpened(env.page.tabId); }
     env.start.setGate?.(url => gate(url, env.start));
-    if (env.page.isGhost && startURL) env.preapprovedUrl = startURL;
-    if (env.page.isGhost && startURL) await runTool('navigate', { url: startURL }, { env, log, confirm, guard, jump, tk, settle }).catch(startFailed(log));
+    if (!viewer && env.page.isGhost && startURL) env.preapprovedUrl = startURL;
+    if (!viewer && env.page.isGhost && startURL) await runTool('navigate', { url: startURL }, { env, log, confirm, guard, jump, tk, settle }).catch(startFailed(log));
     initialized = true;
   }
   return {
@@ -1396,6 +1402,8 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
       return tabEdits.command(command);
     },
     async call(name, input) {
+      if (viewer && name === 'open_tab') return this.call('new_tab', input);
+      if (name === 'search') { name = 'navigate'; input = { url: input.query || input.url }; }
       if (require('./tab-actions').CHAT_TOOLS.includes(name)) {
         if (!tabState || typeof tabState().ownerMessage !== 'string') throw new Error('tab edits need an owner chat turn');
         tabEdits ||= require('./tab-actions').chatTurn(profile, tabManager, editOptions);
@@ -1414,18 +1422,27 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
         return tabEdits.call(name, input);
       }
       await initialize();
+      if (viewer) viewer.driving(env.page);
       const result = await runTool(name, input, { env, log, confirm, guard, jump, tk, settle, readPage });
+      if (viewer) {
+        viewer.driving(env.page);
+        if (result && result !== DECLINED && ['new_tab', 'navigate', 'click'].includes(name)) {
+          const tab = pageSession?.()?.renewOpened(env.page.tabId);
+          if (name === 'new_tab') return { ...result, id: env.page.tabId, tab, viewer: true, background: false };
+        }
+      }
       if (name === 'new_tab' && result?.ok && front.opened.includes(env.page) && pageSession?.())
         return { ...result, id: env.page.tabId, tab: pageSession().registerOpened(env.page.tabId) };
       // A page the chat moved itself (navigate, or a click that may load a new page) stays readable for the turn.
-      if ((name === 'navigate' || name === 'click') && result && result !== DECLINED && !env.page?.isGhost && env.page?.tabId != null && pageSession?.())
+      if (!viewer && (name === 'navigate' || name === 'click') && result && result !== DECLINED && !env.page?.isGhost && env.page?.tabId != null && pageSession?.())
         pageSession().renewOpened?.(env.page.tabId);
       return result;
     },
     /** The turn ended: gates off; background tabs close with a note, or the owner may keep them (ok: it finished). */
     close({ ok = false, note } = {}) {
       jump.closed = true; own.abort();
-      for (const g of new Set([env.page, env.start, ...env.ghosts, ...front.opened, ...editPages])) { try { g?.setGate?.(null); } catch {} }
+      viewer?.end();
+      for (const g of new Set([env.page, env.start, ...env.ghosts, ...front.opened, ...editPages, ...(viewer?.pages() || [])])) { try { g?.setGate?.(null); } catch {} }
       if (env.ghosts.length) return settleGhosts({ P: profile, ghosts: env.ghosts, ok, origin: 'Dot chat', note: typeof note === 'function' ? note : () => {} });
       return Promise.resolve(null);
     }
@@ -1528,7 +1545,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
   if (name === 'read_page') {
     log({ kind: 'tool', text: 'read_page' });
     step({ host: hostOf(page.url()).replace(/^www\./, '') });
-    return readPage ? guard(() => { assertAgentSite(page.url(), tk?.profile || env.profile); return readPage(page, !!(env.front?.opened.includes(page) || env.ghosts?.includes(page))); }) : require('./page-document').read(page, () => exec(READ_PAGE_JS));
+    return readPage ? guard(() => { assertAgentSite(page.url(), tk?.profile || env.profile); return readPage(page, !!(page.isViewer || env.front?.opened.includes(page) || env.ghosts?.includes(page))); }) : require('./page-document').read(page, () => exec(READ_PAGE_JS));
   }
   if (name === 'navigate') {
     const url = s('url').trim();

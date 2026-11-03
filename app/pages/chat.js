@@ -17,6 +17,7 @@ const S = {
   tasks: [],                 // this profile's takeover tasks (takeover:update): a reply's live step and paused state
   nonce: '', busy: false
 };
+const viewer = window.DotChatViewer?.install({ api, dock: DOCK, status });
 const ERRORS = { forbidden: 'Not allowed here', internal: 'Something went wrong', 'not-found': 'That is gone', busy: 'Still answering' };
 
 /** <tag class>text</tag>, children appended. Text always goes in as textContent. */
@@ -242,6 +243,7 @@ async function openChat(id, inserted = false) {
   const r = await call(api.get(id));
   if (!r.ok) { status(errText(r), true); return loadList(); }
   S.chatId = r.chat.id;
+  viewer?.bind(S.chatId);
   dashboardContext(r.chat.dashboardId, r.chat.dashboardName);
   $('lab').checked=r.chat.lab===true;document.body.classList.toggle('lab-on',$('lab').checked);
   setBg(r.chat.background === true);
@@ -266,6 +268,7 @@ function newChat() {
   selection = null; renderSelection();
   dashboardContext();
   voice.stop();
+  viewer?.bind(null);
   S.chatId = null; S.messages = []; S.live = null;
   loadModels(true); // back to the saved default
   $('lab').checked=false;document.body.classList.remove('lab-on');
@@ -517,6 +520,7 @@ function listen() {
     if (d.kind === 'start' && (d.fromBar || d.nonce && d.nonce === S.nonce)) { // our own send: adopt the chat and show both turns
       if(d.fromBar){if(S.chatId!==d.chatId)S.messages=[];setBusy(true);$('lab').checked=d.lab===true;document.body.classList.toggle('lab-on',d.lab===true);}
       S.chatId = d.chatId;
+      viewer?.bind(S.chatId);
       delete S.continueFrom;
       dashboardContext(d.dashboardId,d.dashboardName);
       $('title').textContent = d.title;

@@ -265,6 +265,7 @@ function createWindow(P, { fill, body } = {}) {
     win, barHeight: W.barH, viewPrefs: OFFSCREEN, profile: P, spaces: spaces.of(P),
     onChange: s => { W.readAloudLayout?.(); send(W, 'tabs:update', s); require('./phone').update(W); require('./media-player').refresh(W); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); require('./recall').seen(W); require('./captions').layout(W); },
     onActive: id => {
+      W.chatViewerLayout?.();
       navigation.changed(W);
       if (W.ghostsOpen) setGhosts(W, false);
       send(W, 'tab:active', { id }); require('./phone').update(W); require('./media-player').refresh(W);
@@ -379,6 +380,7 @@ function restore(m, body = {}) {
 /** P's window is gone: its runs, cards, ghosts and tasks end, its pages close, and a locked profile locks again. */
 function closeWindow(W) {
   const P = W.profile;
+  require('./chat-viewer').closeWindow(W);
   navigation.dispose(W);
   require('./phone').invalidate(W);
   require('./media-player').dispose(W);
@@ -490,6 +492,7 @@ function layout(W) {
   if (W.ghostView) {
     motion.place(W.win, W.ghostView, { x: left, y: bottom ? 0 : top, width: Math.max(0, width - left - right), height: Math.max(0, height - top) }, W.ghostsOpen && !page);
   }
+  W.chatViewerLayout?.();
   navigation.layout(W);
   W.listenLayout?.();
   W.readAloudLayout?.();
@@ -1289,6 +1292,7 @@ app.whenReady().then(async () => {
   require('./external-apps').register(ctx);
   require('./w6-memory').register(ctx);
   require('./chat-layout').register(ctx);
+  require('./chat-viewer').register({ ...ctx, raise: raiseShell });
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
   app.on('second-instance', (_e, argv, cwd) => {

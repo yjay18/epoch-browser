@@ -50,7 +50,8 @@ const DEFAULTS = Object.freeze({
   reasoning: require('./reasoning').DEFAULTS,
   chatLayout: require('./chat-layout').DEFAULTS,
   lab: { retention: '30d' },
-  googleSignIn: { enabled: true }
+  googleSignIn: { enabled: true },
+  chatViewerRatio: .5
 });
 const ENGINES = {
   duckduckgo: 'https://duckduckgo.com/?q=%s',
@@ -246,7 +247,8 @@ const VALIDATE = {
   reasoning(v) { try { return require('./reasoning').validate(v); } catch (e) { bad(e.message); } },
   chatLayout(v) { try { return require('./chat-layout').validate(v); } catch (e) { bad(e.message); } },
   lab(v) { v = obj(v); if (Object.keys(v).some(k => k !== 'retention') || typeof v.retention !== 'string' || !Object.hasOwn(require('./lab-cleanup').RETENTIONS, v.retention)) bad('invalid workspace retention'); return { retention: v.retention }; },
-  googleSignIn(v) { obj(v); return { enabled: bool(v.enabled, 'enabled') }; }
+  googleSignIn(v) { obj(v); return { enabled: bool(v.enabled, 'enabled') }; },
+  chatViewerRatio(v) { if (!Number.isFinite(v) || v < .25 || v > .75) bad('Invalid viewer width'); return v; }
 };
 
 /** @returns {{ok:true, value}|{ok:false, error:'bad-input', message:string}} prev: the key's current value */

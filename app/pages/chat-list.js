@@ -3,7 +3,7 @@
 window.DotChatList = { install({ api, dock, rename, remove, status }) {
   const $ = id => document.getElementById(id), side = $('side'), handle = $('chatListResize'), trigger = $('sideBtn');
   const docked = () => dock || document.body.classList.contains('dock');
-  const overlay = () => docked() || innerWidth <= 760;
+  const overlay = () => docked() || innerWidth <= 760 || document.body.classList.contains('viewer-open');
   let prefs = { width: 252, open: true }, shortcut = false, dragging = null, activeMenu = null;
   const glyph = (node, name) => { node.innerHTML = window.dotPanelPresets.symbol(name, 'currentColor'); };
   const isOpen = () => overlay() ? document.body.classList.contains('side-open') : !document.body.classList.contains('chat-list-hidden');

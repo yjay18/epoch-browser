@@ -64,7 +64,7 @@ function lockDown(ses, P) {
 const taskOf = id => { try { return require('./takeover').ghostInfo(id); } catch { return null; } };
 /** Public list for the badge, the panel and MCP (P's ghosts; none given = all). No WebContents leaks out. */
 function list(P) {
-  return [...ghosts.values()].filter(g => same(g, P)).map(g => {
+  return [...ghosts.values()].filter(g => same(g, P) && !g.embedded).map(g => {
     const t = taskOf(g.id);
     return { id: g.id, owner: g.owner, ownerKind: g.ownerKind, space: g.space, isolated: g.isolated, step: g.step, cost: g.cost, url: g.url, title: g.title,
       task: t ? t.task : null, ...(t?.needsYou ? { needsYou: true } : {}), paused: !!(t && t.paused), ...(g.shownAs != null ? { shownAs: g.shownAs } : {}),
@@ -161,7 +161,7 @@ function peekBounds(P, W = require('./profiles').windowOf(P)) {
   const tabs = W?.tabs || T(P), b = area(P, W), a = tabs.activeId();
   return W?.ghostsOpen || tabs.list().tabs.some(t => t.id === a && t.internal === 'ghosts') ? { ...b, y: b.y + PEEK_TOP, height: Math.max(0, b.height - PEEK_TOP) } : b;
 }
-function relayout() { for (const g of ghosts.values()) if (g.shownAs == null) { g.view.setBounds(peeking && peeking.id === g.id ? peekBounds(g.profile, peeking.window) : area(g.profile)); g.shield?.setBounds(area(g.profile)); } }
+function relayout() { for (const g of ghosts.values()) if (!g.embedded && g.shownAs == null) { g.view.setBounds(peeking && peeking.id === g.id ? peekBounds(g.profile, peeking.window) : area(g.profile)); g.shield?.setBounds(area(g.profile)); } }
 
 /** Is a ghost panel the tab on screen in P's window? Thumbnails are captured only then. */
 function watched(P) {
@@ -178,7 +178,7 @@ function watched(P) {
  * ghosts painting below a native opaque cover, even while the panel is closed.
  */
 function reveal(g, on) {
-  if (g.shownAs != null || (peeking && peeking.id === g.id) || g.wc.isDestroyed() || !!g.revealed === on) return;
+  if (g.embedded || g.shownAs != null || (peeking && peeking.id === g.id) || g.wc.isDestroyed() || !!g.revealed === on) return;
   const win = panelWindow(g.profile)?.win || winOf(g.profile);
   if (!win || win.isDestroyed()) return;
   g.revealed = on;
@@ -207,7 +207,7 @@ async function thumb(g, tries = 3) {
 /** One thumbnail round: ghosts paint (and get a picture) only while P's ghost panel is on screen. */
 function thumbRound() {
   for (const g of ghosts.values()) {
-    if (g.shownAs != null) continue;
+    if (g.embedded || g.shownAs != null) continue;
     const visiblePanel = watched(g.profile), on = visiblePanel || recording(g.profile);
     reveal(g, on);
     if (visiblePanel) thumb(g);
@@ -220,14 +220,14 @@ function thumbRound() {
  * isolated omitted = the settings default (ghost.session); space omitted = the current space.
  * onEnd(reason) runs once when the ghost goes away: 'closed' (handle/close), 'stop' (owner), 'takeover', 'gone'.
  */
-function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, profile } = {}) {
+function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, profile, embedded = false } = {}) {
   const P = profile || fallbackP(), win = ctx && winOf(P);
   if (!win) throw codeErr('internal', 'no window yet');
-  if (ownerKind === 'agent' && require('./settings-store').of(P).get('backgroundAgent')?.enabled === false) throw codeErr('refused', 'Background agent is off');
+  if (!embedded && ownerKind === 'agent' && require('./settings-store').of(P).get('backgroundAgent')?.enabled === false) throw codeErr('refused', 'Background agent is off');
   if (!KINDS.includes(ownerKind)) throw codeErr('bad-input', 'unknown owner kind');
   const who = clip(owner, 80) || ownerKind, p = prefs(P);
   const n = Number.isInteger(taskCount) ? taskCount : [...ghosts.values()].filter(g => same(g, P) && g.ownerKind === ownerKind && g.owner === who).length;
-  if (!underCap(ownerKind, n, p.cap)) throw codeErr('quota', `ghost tab limit reached (${p.cap} per task)`);
+  if (!embedded && !underCap(ownerKind, n, p.cap)) throw codeErr('quota', `ghost tab limit reached (${p.cap} per task)`);
   const spaces = require('./spaces').of(P), { WebContentsView, session } = require('electron');
   const sp = spaces.has(space) ? space : T(P).currentSpace();
   const pick = pickSession({ space: sp, isolated }, p.session, spaces.partitionOf);
@@ -246,7 +246,7 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
     contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true, nodeIntegrationInSubFrames: true, additionalArguments: require('./streaming').pageArgs(true, P?.incognito === true),
     disableHtmlFullscreenWindowResize: true } }); // pass FS: a ghost's page in full screen never takes the window full screen
   const g = { id: ++seq, profile: P, owner: who, ownerKind, space: sp, isolated: pick.isolated, step: '', cost: 0, url: '', title: '',
-    view, wc: view.webContents, ses, twin, hold, gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false };
+    embedded, view, wc: view.webContents, ses, twin, hold, gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false };
   try { require('./profiles').tag(g.wc, P); } catch {} // 17.3.2: every WebContents Dot makes names its profile
   g.closed = new Promise((_, reject) => { g.kill = reject; });
   g.closed.catch(() => {});
@@ -254,11 +254,11 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
   require('./safe-browsing').watch(P, g.wc);
   g.handle = handleOf(g);
   ghosts.set(g.id, g);
-  g.replay = require('./replays').start(P, g.wc, who);
+  g.replay = embedded ? null : require('./replays').start(P, g.wc, who);
   view.setBackgroundColor(require('./motion').color(P));
   view.setVisible(false);
   view.setBounds(area(P));
-  win.contentView.addChildView(view);
+  if (!embedded) win.contentView.addChildView(view);
   pc(P).raiseShell();
   if (!hooked.has(win)) { win.on('resize', relayout); hooked.add(win); }
   if (recording(P)) reveal(g, true);
@@ -304,7 +304,8 @@ function handleOf(g) {
     id: g.id, owner: g.owner, ownerKind: g.ownerKind, isGhost: true,
     isHome: false,
     /** set once the owner kept it as a normal tab at hand back: the visible tab it is (takeover brings that forward) */
-    get tabId() { return g.kept ? g.shownAs : undefined; },
+    get tabId() { return g.kept ? g.shownAs : g.viewerTabId; },
+    set tabId(id) { g.viewerTabId = id; },
     document: () => require('./page-document').track(wc).token,
     navigating: () => require('./page-document').navigating(wc),
     settle: () => require('./page-document').settle(wc),
@@ -356,6 +357,7 @@ function handleOf(g) {
     },
     /** -> {url, title, text, clickables} (agent.READ_PAGE_JS) */
     read: () => exec(require('./agent').READ_PAGE_JS),
+    capture: () => { alive(); return require('./page-capture').capture(wc); },
     /** Click the visible link/button whose label matches text. Refuses payment actions. */
     click: text => exec(inPage('click', { target: clip(text, 200) })),
     /** Type into the field whose label matches `into` (empty = the focused field). Refuses password/payment fields. */
@@ -429,7 +431,7 @@ function surface(id, { activate = true } = {}, P) {
   g.listeners = [];
   const tabId = tabs.create({ url: /^https?:/i.test(url) ? url : undefined, space: g.space, view: g.view, activate });
   if (tabs.viewOf(tabId) !== g.view) { tabs.close(tabId); wire(g); return { ok: false, error: 'internal', message: 'the ghost could not be shown as a tab' }; }
-  g.shownAs = tabId;
+  g.shownAs = tabId; g.embedded = false;
   g.revealed = false;
   const gone = () => end(g, 'gone'); // the owner closed it while paused
   g.wc.on('destroyed', gone); g.listeners.push(['destroyed', gone]);
@@ -475,7 +477,7 @@ function keep(id, P) {
 function release(g) {
   if (kept.get(g.id) !== g) return;
   kept.delete(g.id); g.kill(new Error('ghost tab closed'));
-  if (g.twin) toSpace(g, g.shownAs); // 31: a kept tab leaves the twin session for its space's own
+  if (g.twin) g.shownAs = toSpace(g, g.shownAs); // 31: a kept tab leaves the twin session for its space's own
   if (g.hold) { g.hold(); g.hold = null; }
 }
 /**
@@ -487,7 +489,8 @@ function toSpace(g, tabId) {
   let n = null;
   if (m && wc && !wc.isDestroyed()) {
     const url = wc.getURL(), sp = m.spaceOf(tabId), at = ((m.listAll().spaces[sp] || {}).tabs || []).findIndex(t => t.id === tabId), act = m.activeId() === tabId;
-    n = m.create({ url: /^https?:/i.test(url) ? url : undefined, space: sp, activate: act });
+    const h = wc.navigationHistory, history = h ? { entries: h.getAllEntries(), index: h.getActiveIndex() } : null;
+    n = m.create({ url: /^https?:/i.test(url) ? url : undefined, space: sp, activate: act, history });
     m.close(tabId, { quiet: true });
     if (at >= 0) m.move(n, at);
   }
@@ -594,8 +597,9 @@ function of(P) {
  * sized to its pane (a stale size would show through the split's see-through divider). */
 function paint() { relayout(); thumbRound(); }
 
+function contents(id, P) { const g = ghosts.get(id); return g && same(g, P) ? { view: g.view, wc: g.wc } : null; }
 module.exports = { of, DOT_AGENT_CAP, underCap, pickSession, list, open, get, close, takeOver, peek, surface, submerge, keep, refresh, closeAll, ownerOf, register, paint, panelClosed, raisePeek,
-  _views: P => [...ghosts.values()].filter(g => same(g, P)).map(g => ({ id: g.id, view: g.view, shield: g.shield, revealed: !!g.revealed })) }; // e2e: where each ghost's view is
+  _views: P => [...ghosts.values()].filter(g => same(g, P)).map(g => ({ id: g.id, view: g.view, shield: g.shield, revealed: !!g.revealed })), contents }; // e2e: where each ghost's view is
 
 // node ghost.js : cap logic, the public list() shape, session choice, IPC payload rules and the in-page refusals.
 if (require.main === module) {

@@ -1490,7 +1490,8 @@ module.exports = {
   close: viaTab('close', false), activate: viaTab('activate', false), navigate: viaTab('navigate', false), back: viaTab('back', false),
   forward: viaTab('forward', false), reload: viaTab('reload', false), stop: viaTab('stop', false), spaceOf: viaTab('spaceOf', null), wcOf: viaTab('wcOf', null),
   homeState: viaTab('homeState', noHome), homeRun: viaTab('homeRun', noHome), pageFor: viaTab('pageFor', null),
-  viewOf: viaTab('viewOf', null), detach: viaTab('detach', null)
+  viewOf: viaTab('viewOf', null), detach: viaTab('detach', null),
+  iconOf
 };
 
 // `npm run check` (node tabs.js): assert-based self-check of the URL rules. No Electron needed.

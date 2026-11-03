@@ -5,7 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 // Defense in depth: expose nothing unless this document is the chat page itself.
 if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathname)) {
-  const EVENTS = ['chat:delta', 'chat:update','prompt:ask','prompt:settled','takeover:update', 'voice:realtime-ended', 'voice:settings', 'voice:realtime-visibility', 'voice:closed']; // streamed reply text; chat start/done, list, mode changes; the live step and paused state
+  const EVENTS = ['chat:delta', 'chat:update','prompt:ask','prompt:settled','takeover:update', 'voice:realtime-ended', 'voice:settings', 'voice:realtime-visibility', 'voice:closed', 'chat:viewer-update']; // streamed reply text; chat start/done, list, mode changes; the live step and paused state
   const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
   const s = v => (typeof v === 'string' ? v : undefined);
   contextBridge.exposeInMainWorld('dotChat', {
@@ -57,7 +57,8 @@ if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathna
       ipcRenderer.on(event, handler);
       return () => ipcRenderer.removeListener(event, handler);
     },
-    mentions: () => call('chat:mentions', {})
+    mentions: () => call('chat:mentions', {}),
+    viewer: value => call('chat:viewer', value)
   });
 }
 

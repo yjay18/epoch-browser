@@ -10316,3 +10316,58 @@ debugger refusal, Escape/arrows/Enter, Google-only fixture import and continue r
 The baseline is **308 PNGs** (307 + 1), in `shot.js` and the e2e assertion/header. Electron e2e, native screenshots,
 real Keychain consent and actual Google sign-in are not run in this environment.
 
+
+## 114. In-chat browser viewer
+
+`chat-viewer.js` owns pages opened by turns sent from a full `dot://chat` tab. `pages/chat-viewer.js` and `.css`
+provide the split, page tabs, address, Back/Forward, Open as tab, Close and header toggle. The split starts at 50/50;
+pointer dragging and Left/Right/Home/End resize it between 25–75%, saved as the validated profile setting
+`chatViewerRatio`. The chat list becomes its existing drawer while the viewer is open. Page tabs support arrows,
+Home/End and normal button activation; Tab enters the native page through its focus target, and Escape returns to
+the viewer toggle. Shared page tokens cover feedback and entry; reduced motion removes the pulse and entry motion.
+No hint or helper copy, new dependency, web storage or general-purpose renderer bridge is added.
+
+`chat-store` establishes viewer authority from the actual sending WebContents and its bound window's chat-tab
+membership, never a renderer-supplied mode flag. Docked chat, `/do`, schedules and other callers retain their
+existing routing. `agent.browserTools` sends `new_tab`, `open_tab`, search/navigate, click and type to chat-owned
+ghosts. The instant open/search path uses the same viewer. Owner-tab listing, switching, grouping, closing and
+explicit numbered owner-page reads still use the real tab manager and its existing consent/typing checks.
+`page-context` receives a window-bound lookup adapter: viewer ids are negative, normal tab ids remain unchanged,
+and viewer numbers append after existing read numbers. `registerOpened`/`renewOpened` retain document/origin
+attestation, current-turn read budgets, Safe Browsing, account/payment refusals, redaction and taint. A subsequent
+turn can read a retained viewer page; sleeping pages wake only when needed. Viewer page capture uses the existing
+masked capture path. The built-in browsing skill's action names and APIs are unchanged.
+
+Ghosts accept a main-only `embedded` option. These pages use their chat's space session, sandbox and normal ghost
+permission/DRM/navigation gates, including extension-twin handling. They skip background replay, ghost-list
+thumbnails and generic ghost layout. The manager attaches just the selected native view at the pane's reported
+content rect, adds the chat tab's native origin, and raises that exact window's existing shell/popover layers.
+`chat:viewer` uses main's normal chat main-frame sender checks and additionally rejects docked/non-tab senders,
+unknown fields, invalid ids/ratios and rectangles outside that sender's own chat bounds. Resize, scroll, sidebar
+transitions and visibility report through timers/ResizeObserver, without animation-frame dependencies. Main
+rechecks containment on every layout and detaches on tab switch, minimization, fullscreen cover, chat reload,
+collapse or close. Native owner input pauses the task through existing takeover checkpoints; Take over and Watch
+bring its chat/page forward without surfacing a strip tab. Open as tab explicitly stops any current task and adopts
+the native view through ghost surface/keep, preserving Chromium's Back/Forward history. Extension twins use
+the existing conversion into the normal space session, now with the navigation-history snapshot restored; that
+conversion reloads the page and returns the replacement tab id.
+
+At most eight pages belong to a chat. Opening another removes the oldest inactive page, preserving the selected
+one. The pages survive turn completion and conversation switches while their chat tab remains open. Hidden idle
+pages release their renderer after ten minutes; busy or paused tasks are protected. Chat deletion/retention expiry,
+source destruction and window disposal close their views and remove listeners/timers. Only sanitized http(s) URLs
+are retained in the existing encrypted chat record's `viewerUrls`, never view handles, DOM, page text, title,
+icon or navigation history. Reopening restores URL records and creates native views on demand. Private windows
+write neither URLs nor split preferences. Existing §55 transport remains the HTTP boundary.
+
+`test/w8-chatview.js` is appended to npm check: real routing code under offline fakes, dock/owner-tool separation,
+cap/eviction, URL-only/private persistence, rect containment, native placement, switching/minimization,
+promotion/history, hidden sleep and lazy restoration. `test/e2eW8ChatView.js` is registered in the full suite and
+`DOT_E2E_ONLY=chatview`, using a scripted fake provider and loopback fixtures in the existing hidden test profile.
+Its checks cover constrained new/open/navigate and instant commands, unchanged strip count, contained native
+bounds, read_page, keyboard resize, detach/reattach, history-preserving promotion, forged web senders, chat deletion
+and unchanged dock routing. `passW8ChatView` calls `test/shotW8ChatView.js` for exactly two scenes:
+`w8-chatview-open-dark` (fixture plus two page tabs) and `w8-chatview-collapsed-light`. Baseline PNG expectations,
+shot header and e2e assertion rise exactly **316 → 318**. Electron e2e, screenshots and native visual/input proof
+must run in integration; this lane runs Node checks only, uses no owner profile/Keychain/installed app or live
+network, and makes no commit.

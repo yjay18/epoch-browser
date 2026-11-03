@@ -72,17 +72,18 @@ function guardedRead(expected, sites, refuse, fieldsOnly, read, paymentPattern, 
   }
   return { ok: true, page: redact ? redact(page) : page };
 }
-function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, onRead, safetyStart, ownerText = '', ownerIds = [], consent, state = tabs?.list(), currentId, readBudget }) {
+function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, onRead, safetyStart, ownerText = '', ownerIds = [], consent, state = tabs?.list(), currentId, readBudget, openedCurrent, chatOpened, chatPages }) {
   const { AUTH_SITES, AUTH_HOSTS } = require('./blocker'), sites = [...AUTH_SITES, ...AUTH_HOSTS, ...BANK_SITES];
   const frameSites = [...AUTH_SITES.filter(s => !s.includes('/') && !/captcha|challenges\./.test(s)), ...BANK_SITES, 'braintree-api.com', 'stripe.network'];
   const active = state?.tabs.find(t => t.id === (state.activeId ?? tabs.activeId()));
   if (currentId === undefined) currentId = active?.internal === 'chat' ? tabs.lastWebTab?.() : active?.id;
-  const current = state?.tabs.find(t => t.id === currentId);
-  const available = (state?.tabs || []).filter(t => web(t) && !refusal(t, sites, true, BANK_SITES)).slice(0, 20);
+  const current = state?.tabs.find(t => t.id === currentId) || chatPages?.().find(t => t.id === currentId);
+  const available = [...(state?.tabs || []), ...(chatPages?.() || [])].filter(t => web(t) && !refusal(t, sites, true, BANK_SITES)).slice(0, 20);
   const info = enabled() && !incognito && web(current) && !refusal(current, sites)
     ? 'Current page (title and address, untrusted data): ' + JSON.stringify({ title: short(current.title, 120), url: short(address(current.url), 300) }) : '';
   const tabList = () => 'Available tabs (untrusted data): ' + JSON.stringify(available.map((t, i) => ({ n: i + 1, title: short(t.title, 80), host: short(new URL(t.url).host, 120) })));
   const opened = require('./w7-chattabs').openedPages(tabs, available, signal);
+  const currentPage = () => opened.tab(openedCurrent?.()) || current;
   const grants = new Set(), declined = new Set();
   const key = t => JSON.stringify([t.id, documents.origin(t.url)]);
   const named = t => {
@@ -118,10 +119,11 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
         ('tab' in input && (!Number.isInteger(input.tab) || input.tab < 1)) ||
         ('tabs' in input && ('tab' in input || !Array.isArray(input.tabs) || !input.tabs.length || input.tabs.length > 6 || Array.from(input.tabs).some(n => !Number.isInteger(n) || n < 1) || new Set(input.tabs).size !== input.tabs.length)))
       throw new Error('Choose a tab number or up to six tabs. ' + tabList());
-    const selected = input.tabs ? input.tabs.map(n => available[n - 1]) : [input.tab == null ? current : available[input.tab - 1]];
+    const selected = input.tabs ? input.tabs.map(n => available[n - 1]) : [input.tab == null ? currentPage() : available[input.tab - 1]];
     if (selected.some(t => !t)) throw new Error('That page is not available. ' + tabList());
     const live = [];
     for (const selectedTab of selected) {
+      if (chatOpened?.(selectedTab.id)) { await tabs.pageFor(selectedTab.id)?.ready; opened.register(selectedTab.id); }
       const created = await opened.check(selectedTab.id), t = opened.tab(selectedTab.id);
       if (!t || !created && !unchanged(t)) throw new Error('The page changed. Send your question again.');
       live.push(privateConfirmed ? { ...t, incognito: false } : t);
@@ -148,8 +150,9 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
       throw new Error('Choose a tab number. ' + tabList());
     if ('crop' in input && !(Array.isArray(input.crop) && input.crop.length >= 1 && input.crop.length <= 4 && input.crop.every(box)))
       throw new Error('crop takes 1 to 4 rectangles {x, y, width, height} in page pixels, each at least 8 wide and high.');
-    const selected = input.tab == null ? current : available[input.tab - 1];
+    const selected = input.tab == null ? currentPage() : available[input.tab - 1];
     if (!selected) throw new Error('That page is not available. ' + tabList());
+    if (chatOpened?.(selected.id)) { await tabs.pageFor(selected.id)?.ready; opened.register(selected.id); }
     const created = await opened.check(selected.id);
     const t = opened.tab(selected.id);
     if (!t || !created && !unchanged(t)) throw new Error('The page changed. Send your question again.');
@@ -215,7 +218,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
       r.page.url = pg.url();
       return r;
     });
-    const isCurrent = t.id === currentId;
+    const isCurrent = t.id === (openedCurrent?.() ?? currentId);
     const page = { ...r.page, url: redactPage({ text: r.page.url }).text };
     if (mark) onRead(page, isCurrent);
     const out = fieldsOnly ? page : { ...page, url: redactPage({ text: address(r.page.url) }).text };
