@@ -287,3 +287,7 @@ async function privateAndTranslate(P, make, input, m, styles, wc, reset) {
     x.turn.answer(input(x), true); await pending; assert.equal(sent, 'selected-provider');
   } finally { chat.of = savedOf; reading.translate = savedTranslate; x.turn.dispose(); }
 }
+
+// Widget type names count as asking for a widget ("make a carousel"); vague edits still get a card.
+{ const C = require('../chat-consent'); for (const t of ['Make a carousel from http://x/releases', 'add a clock', 'create two charts']) require('node:assert').ok(C.creationAsked(t, 'widget'), t);
+  for (const t of ['make it bigger', 'make the page nicer', "don't create a chart"]) require('node:assert').ok(!C.creationAsked(t, 'widget'), t); }

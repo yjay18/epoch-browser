@@ -80,7 +80,8 @@ function turn({ chatId, message, signal, running, changed, source, tainted = () 
     dispose() { close(); signal?.removeEventListener('abort', abort); source?.removeListener?.('destroyed', abort); source?.removeListener?.('dot-chat-closed', abort); source?.removeListener?.('did-start-navigation', navigation); }
   };
 }
-const creationAsked = (owner, noun) => new RegExp('(?:\\b(?:create|make|add|build|want|need)\\b[^.!?]{0,120}\\b' + noun + '\\b|^/' + noun + '\\b)', 'i').test(owner) && !/\b(?:don.t|do not|never)\s+(?:create|make|add|build)\b/i.test(owner);
+const nouns = noun => noun === 'widget' ? '(?:widget|' + require('./widget-kit').TYPES.filter(t => /^[a-z-]+$/.test(t) && !['ai', 'image', 'watch', 'focus', 'capture'].includes(t)).join('|') + ')' : noun; // "make a carousel" asks for a widget
+const creationAsked = (owner, noun) => new RegExp('(?:\\b(?:create|make|add|build|want|need)\\b[^.!?]{0,120}\\b' + nouns(noun) + 's?\\b|^/' + noun + '\\b)', 'i').test(owner) && !/\b(?:don.t|do not|never)\s+(?:create|make|add|build)\b/i.test(owner);
 async function creation(state, noun, target, id = target) {
   const fast = creationAsked(state.ownerMessage || state.goal || '', noun);
   const action = noun === 'widget' ? 'Create a widget on' : 'Create dashboard';
