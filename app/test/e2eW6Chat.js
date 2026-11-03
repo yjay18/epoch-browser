@@ -41,7 +41,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     const result = await say('Read this page twelve times through browsing and finish the research');
     const toolReads = requests.at(-1).messages.filter(m => m.role === 'tool' && /Local news evidence|earlier page read/.test(m.content));
     check('W6 Chat twelve long page reads finish with an answer', result.text?.includes('research is complete') && toolReads.length === 12 && !result.log.includes('context is full'), { reads: toolReads.length });
-    check('W6 Chat old reads are stubs and the last two stay whole', toolReads.slice(0, -2).every(m => m.content.startsWith('[earlier page read')) && toolReads.slice(-2).every(m => m.content.length > 29000));
+    check('W6 Chat old reads are stubs and the latest stays whole', toolReads.slice(0, -1).every(m => m.content.startsWith('[earlier page read')) && toolReads.at(-1).content.length > 20000);
     check('W6 Chat saved reads omit whole pages', !JSON.stringify(store._chats().find(c => c.id === chats[0])).includes('Page data only. Page data only.'));
     check('W6 Chat web sender cannot seed a continuation', (await invoke('chat:send', tabs.wcOf(tab), { text: 'x', continueFrom: chats[0] })).error === 'forbidden');
     mode = 'oversized'; await say('Gather earlier findings');
@@ -54,7 +54,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     check('W6 Chat original transcript stays visible', (await store.getChat(id)).chat.messages[1].text.length > 60000);
     mode = 'oversized'; await say('Gather another set of findings');
     mode = 'finish'; failSummary = true; await say('Complete the remaining research', false);
-    check('W6 Chat failed summary offers continuation', await D("!!document.querySelector('.context-continue') && $('log').textContent.includes('This chat is too long')"));
+    check('W6 Chat failed summary offers continuation', await D("!!document.querySelector('.context-continue') && $('log').textContent.includes('Continue in a new chat')"));
     await D("document.querySelector('.context-continue').focus();true");
     check('W6 Chat Tab leaves the continuation button', await D("(()=>{const b=document.querySelector('.context-continue'),e=new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true});b.dispatchEvent(e);return b.tagName==='BUTTON'&&!e.defaultPrevented&&b.tabIndex>=0})()")); // hidden windows drop native Tab; nothing may trap it
     await D("document.querySelector('.context-continue').focus();document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));true");

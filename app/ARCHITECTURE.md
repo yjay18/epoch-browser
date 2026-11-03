@@ -9948,3 +9948,51 @@ External open/reveal are injected fakes. `passW7LabClean` delegates to `test/sho
 `w7-labclean-workspaces`; the shot constant, header and e2e count rise **299 → 300 PNGs**. Electron execution,
 capture generation and native visual/input proof require the integrator; this lane runs Node checks and does not commit.
 
+
+## 108. Turn context stays small
+
+`context-compact.shrinkRounds` is a pure, idempotent pass over chat's model wire, called after every tool round and
+before fitting inherited history. It keeps tool-call/result pairs and the latest successful read per page address,
+the latest site-style context per page, and the latest other result per action. Superseded reads become title/size
+stubs. Failed results retain only their error line, including structured `ok:false` results. Superseded assistant
+inputs retain the first 300 characters of each large string and its omitted KB count; the current draft stays whole.
+Changed prefixes unbind later Claude thinking blocks. The visible transcript and footer's cumulative input/output
+accounting are unchanged.
+
+Chat derives each read's budget from `budgetFor`/`windowFor`, with the existing 120,000-character request ceiling and
+space reserved for system/tools. `boundPage` accounts for JSON escaping and all returned fields, cuts text at sentence,
+line or element boundaries where available, and caps structure at 48 entries (fewer on small models). Automatic and
+browsing reads use it through the guarded `page-context` session; owner attachments and `pageText` use the same boundary
+cutting. Site-style context is bounded again after adding saved CSS, so the whole result takes about one quarter of
+the request budget. Existing URL/document, sensitive-field, Safe Browsing, page-reading switch and consent gates stay
+in place. No authority comes from page text or a summary.
+
+`fit` preserves the latest round and summarizes older history, with at most three tool-free summary calls across one
+owner turn. A previous turn's final tool round remains eligible for summarization on a later owner message. Each call
+uses the existing selected provider/session, §55 HTTP transport, spending gates, Stop and usage ledger. Exhaustion
+keeps the reply's text and offers the existing **Continue in a new chat** button. Its main-only seed is at most 3,000
+characters of summary plus a bounded latest-page title/address/text excerpt, marked untrusted; failure uses a short
+owner-task description, never serialized wire data. The existing profile/source-id/request/sender checks mint a new
+chat from this text seed only. Ordinary new chats inherit no wire. Encrypted retention and private memory-only storage
+are unchanged. The existing continuation UI retains §76 themes/motion, reduced-motion stillness, keyboard operation
+and `:focus-visible`; no new surface or helper copy is introduced.
+
+`test/w8-ctx.js`, appended to `npm run check`, covers latest-per-kind evidence, superseded CSS, error lines, pure and
+idempotent shrinking, escaped read budgets/outline caps, twelve 60 KB read/15 KB CSS rounds on a 128k model, older-only
+summaries, the three-summary turn cap, honest accounting, preserved replies and summary-only/fresh-chat wires. It uses
+fake SSE/fetch, fake encryption and temporary storage, with no Electron or external network.
+`test/e2eW8Ctx.js` runs in the full hidden suite and `DOT_E2E_ONLY=ctx`, using a >200 KB loopback fixture, scripted
+provider and synthetic key. Its checks are:
+
+- `W8 Ctx twelve restyle rounds complete`
+- `W8 Ctx provider request stays under the model budget`
+- `W8 Ctx superseded context and CSS shrink`
+- `W8 Ctx web sender cannot seed a continuation`
+- `W8 Ctx three summaries preserve the reply and offer continuation`
+- `W8 Ctx continuation seed is text summary and latest page only`
+- `W8 Ctx Continue in a new chat starts with a small wire`
+- `W8 Ctx a fresh chat inherits no previous wire`
+
+The W6 recovery checks now expect the latest same-page read and the continuation status wording. No shot scenes are
+added: the expected PNG count stays **307**. Electron e2e and screenshots require the integrator; this builder runs
+Node checks and syntax checks only. No dependency or commit is added.

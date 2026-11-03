@@ -129,7 +129,7 @@ function watch(P, id, wc, send, m) {
   wc.on('destroyed', s.dispose); return s.dispose;
 }
 // The callback is minted by chat-store for one Send, never by /do, MCP, a page or a plugin.
-function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () => true, state }) {
+function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () => true, state, readBudget }) {
   let confirmed = !P.incognito || of(P).privateConfirmed;
   const frontOnly = F.restyleCommand(text);
   return async (op, input = {}) => {
@@ -160,7 +160,7 @@ function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () 
       }
     }
     await guard(P, m, t, signal, frontOnly);
-    if (op === 'context') return { ...(await read()).page, host, css: store.get(host)?.css || '' };
+    if (op === 'context') return require('./context-compact').boundPage({ ...(await read()).page, host, css: store.get(host)?.css || '' }, readBudget);
     const result = await store.draft(host, css);
     const watched = [...watchers].find(s => s.P === P && s.id === t.id && s.wc === m.wcOf(t.id));
     await guard(P, m, t, signal, frontOnly);
