@@ -694,6 +694,7 @@ function createManager(o) {
     if (id != null && (!tabs.has(id) || !alive(tabs.get(id)) || !visibleIds().includes(id))) return false;
     const was = fsId != null ? tabs.get(fsId) : null, kids = opts.win.contentView.children || [];
     if (id != null && fsId == null) fsAt = kids.indexOf(tabs.get(id).view);
+    for (const x of visibleIds()) require('./tab-activity').touch(tabs.get(x)); // a pane full screen hides was in use until now (showOnly's rule)
     fsId = id ?? null;
     for (const t of tabs.values()) { place(t); t.view.setVisible(visibleIds().includes(t.id)); }
     syncSplit();
@@ -1207,6 +1208,7 @@ function createManager(o) {
     const t = tabOk(id), has = !!o && Object.hasOwn(o, 'group'), want = has ? o.group : undefined;
     if (!t || !Number.isInteger(index) || index < 0) return false;
     if (has && want !== null && !(Number.isInteger(want) && (gmap.get(want) || {}).space === t.space)) return false;
+    for (const x of unitOf(id)) T(x).moves = (T(x).moves || 0) + 1; // §115: research grouping leaves a moved tab alone
     // the shown tab dropped into a collapsed group is tucked away there: the group stays collapsed, the nearest tab shows
     const tuck = has && want !== null && gmap.get(want).collapsed && unitOf(id).includes(t.space === current ? active : lastActive.get(t.space));
     const ok = edit(t.space, () => {
@@ -1249,6 +1251,7 @@ function createManager(o) {
   function moveBy(id, dir) {
     const step = stepOf(id, dir);
     if (!step) return false;
+    for (const x of unitOf(id)) T(x).moves = (T(x).moves || 0) + 1;
     const space = T(id).space;
     return edit(space, () => {
       const us = unitsOf(space), k = us.findIndex(u => u.ids.includes(id)), u = us[k];
@@ -1419,7 +1422,7 @@ function createManager(o) {
     isInternalSender, homeTab, homeState, homeRun, pageFor, viewOf, detach, openerOf: id => (tabs.get(id) || {}).opener ?? null,
     refreshBackgrounds, idOf, noteBlocked, downloadStarted, owns, has: id => tabs.has(id), dispose,
     setMeta, split, unsplit, swapSplit, setSplitRatio, splitOf, splitDrag, isSplitter, recentTab, // pass D1 (25.2, 25.5)
-    move, moveBy, canMove, moveGroup, pin, group, addToGroup, ungroup, dissolveGroup, updateGroup, groups, groupOf, setMuted, // 27.2
+    move, moveBy, canMove, moveGroup, movesOf: id => tabs.get(id)?.moves || 0, pin, group, addToGroup, ungroup, dissolveGroup, updateGroup, groups, groupOf, setMuted, // 27.2
     discard, resourceTabs,
     resumeFocus(id,url){const t=tabs.get(id);if(t?.internal==='focus'){t.internal=null;replaceView(t,url);return true;}return false;},
     restoreActivity(entries) {

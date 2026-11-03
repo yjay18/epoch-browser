@@ -246,6 +246,7 @@ const layoutKey = m => JSON.stringify(Object.entries(m.listAll().spaces).map(([s
 function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm = async () => false, signal, startId = m?.activeId(), onOpened, tabNumber } = {}) {
   let before = null, after = null, settled = false, conflicted = false, declined = false;
   const inactiveTargets = new Map();
+  let rechecks = 0; // inactive closes cancelled after a Yes: each one makes the next inactive close ask again
   const closed = [], opened = new Set(), touched = new Set(), changes = [], decisions = new Map();
   const all = () => Object.values(m.listAll().spaces).flatMap(s => s.tabs);
   const live = () => m && (!m.profile || require('./tabs').managerOf(m.activeId()) === m);
@@ -294,10 +295,12 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
     const requestedLayout = layoutKey(m);
     if (declined) throw new Error('tab change declined; do not retry');
     const action = name === 'open_tab' ? 'Open a tab' : name === 'group_tabs' ? `Group ${ids.length} tabs as ${require('./chat-consent').quote(input.name)}` : name === 'ungroup_tabs' ? `Ungroup ${ids.length} tabs` : `Close ${ids.length} ${ids.length === 1 ? 'tab' : 'tabs'}`;
-    const target = name === 'open_tab' ? input.url : JSON.stringify([ids.slice().sort((a, b) => a - b), name === 'group_tabs' ? [input.name, input.color, input.group] : null]);
+    const inactiveClose = ['close_tabs', 'close_group'].includes(name) && ids.some(id => inactiveTargets.has(id)), sorted = ids?.slice().sort((a, b) => a - b);
+    // An inactive close's Yes, here and in the chat's card cache, covers the tabs as listed (their activity) only
+    const target = name === 'open_tab' ? input.url : JSON.stringify([sorted, name === 'group_tabs' ? [input.name, input.color, input.group] : null,
+      ...(inactiveClose ? [sorted.map(id => inactiveTargets.get(id)?.at ?? null), rechecks] : [])]);
     const permission = name === 'close_group' ? 'close_tabs' : name;
     const key = permission + '\0' + target;
-    const inactiveClose = ['close_tabs', 'close_group'].includes(name) && ids.some(id => inactiveTargets.has(id));
     const unchangedInactive = () => !inactiveClose || require('./tab-activity').selectionUnchanged(m, ids, inactiveTargets);
     if (!unchangedInactive()) throw new Error('these tabs changed or are in use');
     if (inactiveClose || policy.reason || tainted() || !ownerAsked(name)) {
@@ -307,7 +310,7 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
     }
 
     check();
-    if (!unchangedInactive()) throw new Error('these tabs changed or are in use');
+    if (!unchangedInactive()) { rechecks++; throw new Error('these tabs changed or are in use'); }
     if (requestedLayout !== layoutKey(m)) throw new Error('these tabs changed while asking');
     if (before && after !== requestedLayout) conflicted = true;
     // Revalidate after a permission card: native owner input and other tasks may have changed the target tabs.

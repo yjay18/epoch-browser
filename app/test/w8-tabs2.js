@@ -57,8 +57,14 @@ function manager(profile) {
   for (const bad of [{ inactiveFor: '60' }, { inactiveFor: -1 }, { inactiveFor: Infinity }, { inactiveFor: NaN }, { inactiveFor: 60, other: true }, []]) await assert.rejects(edit.call('list_tabs', bad));
   assert.equal((await edit.call('close_tabs', { ids: [idle] })).closed, 1); assert(!m.has(idle)); m.isOwnerTyping = isTyping; assert(edit.undo().ok, 'existing Undo reopens closed inactive tabs');
   const recent = m.create({ url: 'https://recent.test/', activate: false, lastActiveAt: 0 });
-  const guard = require('../tab-actions').chatTurn(P, m, { tainted: () => false, confirm: async () => { m.activate(recent); m.activate(b); return true; } });
+  const asked = [];
+  const guard = require('../tab-actions').chatTurn(P, m, { tainted: () => false, confirm: async req => { asked.push(req.target); if (asked.length > 1) return false; m.activate(recent); m.activate(b); return true; } });
   await guard.call('list_tabs', { inactiveFor: 60 }); await assert.rejects(guard.call('close_tabs', { ids: [recent] }), /changed|in use/); assert(m.has(recent), 'use while approving cancels the close');
+  await guard.call('list_tabs', { inactiveFor: 0 }); await assert.rejects(guard.call('close_tabs', { ids: [recent] }), /declined/);
+  assert(asked.length === 2 && asked[0] !== asked[1] && m.has(recent), 'a cancelled Yes is never reused: the retry asks again under a new card key');
+  const p1 = m.create({ url: 'https://pane-one.test/' }), p2 = m.create({ url: 'https://pane-two.test/', activate: false }); assert(m.split(p1, p2).ok); clock += 7200000;
+  assert(m.setFullscreen(p1)); assert.equal(activity.minutesAgo(row(p2)), 0, 'the pane full screen hides was in use until then');
+  assert(m.setFullscreen(null) && m.unsplit(p1)); m.activate(b);
   const declined = require('../tab-actions').chatTurn(P, m, { tainted: () => false, confirm: async () => false });
   m.restoreActivity([{ id: recent, lastActiveAt: 0 }]);
   await declined.call('list_tabs', { inactiveFor: 60 }); await assert.rejects(declined.call('close_tabs', { ids: [recent] }), /declined/); assert(m.has(recent));
@@ -73,6 +79,8 @@ function manager(profile) {
   m.updateGroup(gid, { name: 'My name' }); title = 'Other title'; group.sync(); assert.equal(m.groupOf(gid).name, 'My name');
   const early = activity.researchTurn(m, () => 'Early research'), e1 = add('https://early.test/'); early.add(e1); const owner = m.group([e1], { name: 'Keep' });
   const e2 = add('https://later.test/'); early.add(e2); assert.equal(row(e1).group, owner); assert.equal(row(e2).group, undefined, 'one remaining new tab never forms a group');
+  const moved = activity.researchTurn(m, () => 'Moved research'), o1 = add('https://moved.test/'); moved.add(o1); assert(m.move(o1, 0));
+  const o2 = add('https://after-move.test/'); moved.add(o2); assert.equal(row(o1).group, undefined, 'a tab the owner moved stays out of the group'); assert.equal(row(o2).group, undefined);
   const untouched = activity.researchTurn(m, () => 'Safe'), n1 = add('https://split.test/'); untouched.add(n1); m.split(n1, fresh, { activate: false }); const n2 = add('https://second.test/'); untouched.add(n2); assert.equal(row(fresh).group, undefined, 'a split cannot pull in an owner tab');
   const agent = require('../agent'), sb = require('../safe-browsing'), agentCheck = sb.agentCheck;
   const bm = manager(P); tabs.setCurrent(bm); bm.create({ url: 'https://start.test/' });

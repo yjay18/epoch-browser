@@ -36,15 +36,15 @@ const groupName = value => {
   return name[0].toUpperCase() + name.slice(1).toLowerCase();
 };
 function researchTurn(m, title) {
-  const opened = new Map(), seen = new Set();
+  const opened = new Map(), seen = new Set(), moves = new Map();
   let group = null, name = '';
   function sync() {
     const rows = Object.values(m.listAll().spaces).flatMap(s => s.tabs), eligible = [];
     for (const t of rows) {
       if (!opened.has(t.id)) continue;
       const expected = opened.get(t.id);
-      // A pin, split with an owner's tab, or a changed group belongs to the owner now.
-      if (t.pinned || (t.split && !opened.has(t.split.with)) || t.group != expected) { opened.delete(t.id); continue; }
+      // A pin, split with an owner's tab, a changed group or a move belongs to the owner now.
+      if (t.pinned || (t.split && !opened.has(t.split.with)) || t.group != expected || (m.movesOf?.(t.id) || 0) !== moves.get(t.id)) { opened.delete(t.id); continue; }
       if (!t.internal && !t.isHome && /^https?:/i.test(t.url)) eligible.push(t);
     }
     const existing = group == null ? null : m.groupOf(group);
@@ -63,6 +63,6 @@ function researchTurn(m, title) {
       if (existing.name === name && next !== name) { m.updateGroup(group, { name: next }); name = next; }
     }
   }
-  return { add(id) { if (!seen.has(id)) { seen.add(id); opened.set(id, undefined); } sync(); }, sync };
+  return { add(id) { if (!seen.has(id)) { seen.add(id); opened.set(id, undefined); moves.set(id, m.movesOf?.(id) || 0); } sync(); }, sync };
 }
 module.exports = { validTime, metadata, minutesAgo, touch, inactive, filter, selectionUnchanged, closeDetails, groupName, researchTurn };

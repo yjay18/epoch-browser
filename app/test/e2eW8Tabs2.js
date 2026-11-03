@@ -39,7 +39,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W8 Tabs2 sleeping fixture discards', await tabs.discard(sleeping));
     const opacity = () => S(`(()=>{const t=document.querySelector('.tab.sleeping:not(.leaving)[data-id="${sleeping}"]');return t&&['.t','.ico'].map(s=>Number(getComputedStyle(t.querySelector(s)).opacity));})()`);
     check('W8 Tabs2 sleeping title and icon stay opaque by default', !!await until(async () => JSON.stringify(await opacity()) === '[1,1]'));
+    // Settings opens once per window: one an earlier suite left in its space would take the strip away from the sleeping tab
+    for (const t of Object.values(tabs.listAll().spaces).flatMap(s => s.tabs)) if (t.internal === 'settings') tabs.close(t.id, { quiet: true });
     const settingsTab = tabs.openSettings(); await loaded(settingsTab); const settingsWC = tabs.wcOf(settingsTab);
+    check('W8 Tabs2 settings opens beside the sleeping tab', tabs.spaceOf(settingsTab) === space && tabs.currentSpace() === space);
     check('W8 Tabs2 a web sender cannot set fading', (await invoke('settings:set', tabs.wcOf(front), { key: 'fadeSleepingTabs', value: true })).error === 'forbidden');
     await settingsWC.executeJavaScript("openSettingsSection('browsing');true");
     await until(() => settingsWC.executeJavaScript("!!document.getElementById('fadeSleepingTabs')?.onkeydown")); // wired after settings:get, not just in the HTML

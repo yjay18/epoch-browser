@@ -10407,7 +10407,8 @@ the split-view pane check measures again until the panes and divider land (it fa
 
 `tab-activity.js` owns timestamp validation, inactive selection, bounded close-card details and turn-local research
 grouping. `tabs.js` tracks `lastActiveAt` separately from sleep/archive's `lastUsedAt`: activation, visible owner input
-and leaving the front update it; a tab still in front (including either visible split pane) reports now. Creation
+and leaving the front update it (full screen hiding a split's other pane counts as leaving); a tab still in front
+(including either visible split pane) reports now. Creation
 initializes unknown activity to now. Session metadata keeps only safe, nonnegative integer timestamps no later than
 now. `session.js` retains them, and main restores background activity after activating the saved spaces and splits.
 Legacy sessions start with fresh activity. Existing private-window save guards remain: activity and groups live only
@@ -10420,14 +10421,16 @@ infers inactivity from sleeping alone. The built-in browsing skill suggests 60 m
 duration. Closing ids selected by that filter always uses the existing §104 Yes card with quoted titles and hosts
 for every target. Per-row bounds keep all 500 possible targets within the card's 70,000-character detail limit.
 Activity, audibility, pin, typing and exact layout are checked again after approval, so use while a card waits cancels
-the close. Existing Stop/No behavior, sender/profile/main-frame checks, Undo and reopen paths remain. Page/model
+the close. The Yes covers the tabs as listed: the card key (in `tab-actions.js` and in the chat's card cache) carries
+each target's listed activity and a count of closes cancelled after a Yes, so a re-list and retry asks again. Existing Stop/No behavior, sender/profile/main-frame checks, Undo and reopen paths remain. Page/model
 metadata conveys no authority, and no new IPC, page content, network request or persisted grant is introduced.
 
 Only docked owner chat (including bar-origin turns) creates a research tracker. The second real HTTP(S) tab opened
 by the turn creates one group from the chat title (sentence case, at most 40 characters) and the next existing palette
 colour; one tab remains ungrouped, and later same-space tabs join. Both `open_tab` and front-screen `new_tab` feed the
 tracker. Background tabs promoted by **Keep these tabs** feed it too. Existing tabs never enter it; pins, splits with
-an existing owner tab, tabs the owner grouped/ungrouped, dissolved groups and owner-renamed groups are respected.
+an existing owner tab, tabs the owner grouped/ungrouped or moved (`move`/`moveBy` count moves per tab; `movesOf`),
+dissolved groups and owner-renamed groups are respected.
 The final generated chat title can update the group's original name; the trusted own-layout hook keeps opening Undo
 valid without accepting unrelated owner layout changes. Automatic grouping needs no Yes card; Ungroup remains the
 ordinary reversal. The full chat-tab path is unchanged.
@@ -10440,8 +10443,8 @@ The switch supports Tab/Space, Enter, arrows to set its value and Escape back to
 settings switches, shared black/orange themes, §76 motion/reduced-motion behavior and focus-visible controls are reused; no surface or animation is added.
 
 `test/w8-tabs2.js`, appended to `npm run check`, uses fake Electron views, a fake clock and disposable storage. It
-covers timestamp tracking/restoration, private memory-only settings/activity, invalid timestamps/filters, inactive
-exclusions, Yes/revalidation/Undo, one-versus-many groups, moved/ungrouped/renamed/split-owner tabs, docked-only browser
+covers timestamp tracking/restoration (split full screen too), private memory-only settings/activity, invalid
+timestamps/filters, inactive exclusions, Yes/revalidation/cancelled-Yes retry/Undo, one-versus-many groups, moved/ungrouped/renamed/split-owner tabs, docked-only browser
 routing, final-title Undo, kept background research, bounded card lists, fade validation and switch keyboard behavior. `test/e2eW8Tabs2.js`
 is the `tabs2` row in `test/e2e-suites.js` (its own group, after `google`; the `w6` mark now ends there), using loopback
 fixtures and a scripted provider:
@@ -10449,6 +10452,7 @@ fixtures and a scripted provider:
 - `W8 Tabs2 runner stays hidden`
 - `W8 Tabs2 sleeping fixture discards`
 - `W8 Tabs2 sleeping title and icon stay opaque by default`
+- `W8 Tabs2 settings opens beside the sleeping tab`
 - `W8 Tabs2 a web sender cannot set fading`
 - `W8 Tabs2 toggle restores half-opacity sleeping title and icon`
 - `W8 Tabs2 disabling fading restores awake appearance`
@@ -10459,7 +10463,9 @@ fixtures and a scripted provider:
 
 `passW8Tabs2` calls `test/shotW8Tabs2.js` for one research strip with a sleeping tab and fading off, restoring the
 space, tabs, layout and setting afterward. `shot.js` and e2e's fixed PNG totals increase by exactly one: **316 → 317**.
-The e2e fade check waits until the settings page has wired the switch (after `settings:get`), focuses the settings
+Settings opens once per window, so the e2e first closes a settings tab an earlier suite left (W7 Lab cleanup leaves
+one in its space); otherwise opening it switches the strip away from the sleeping tab and both fade checks fail in
+merged runs. The e2e fade check then waits until the settings page has wired the switch (after `settings:get`), focuses the settings
 view, then presses Return: the switch's own handler turns Enter into a click, as the section above intends. The
 merged `--only tabs2,w6tabs,chattabs,tabsread,spaces,performance,quick,ui` run passes, and the shot pass writes 317 PNGs.
 
