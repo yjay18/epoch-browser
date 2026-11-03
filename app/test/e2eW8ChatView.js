@@ -4,13 +4,15 @@ const http = require('node:http');
 module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke }) => {
   const chatModule = require('../chat-store'), chat = chatModule.of(P0), settings = require('../settings-store').of(P0), viewer = require('../chat-viewer'), ghosts = require('../ghost');
   const W = mainExports.windowOf(P0), saved = { ai: settings.get('ai'), chat: settings.get('chat'), active: tabs.activeId(), dock: W.dockOpen, ratio: settings.get('chatViewerRatio') };
-  let tab, wc, chatId, base, phase = 0, dockPhase = false; const ids = [], results = [], requests = [];
+  let tab, wc, chatId, base, phase = 0, dockPhase = false, readPhase = false, held = null; const ids = [], results = [], requests = [];
   const server = http.createServer((req, res) => {
     if (req.method !== 'POST') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<!doctype html><title>Viewer ${req.url}</title><main><h1>Viewer fixture ${req.url}</h1><p>chatview-evidence-${req.url}</p><a href="/three">Next page</a>${req.url === '/framed' ? `<iframe src="http://pay.test:${server.address().port}/frame"></iframe>` : ''}</main>`); }
     let raw = ''; req.on('data', b => raw += b); req.on('end', () => {
       const body = JSON.parse(raw); requests.push(body);
       for (const m of body.messages) if (m.role === 'tool') results.push(m.content);
       const action = (name, input) => ({ name: 'skill_call', input: { skill: 'browsing', action: name, input } });
+      if (readPhase && phase++) { held = res; return; } // after its top-level read_page the model keeps thinking until the test promotes the page
+      if (readPhase) { res.writeHead(200, { 'content-type': 'text/event-stream' }); return res.end('data: ' + JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'chatview_read', function: { name: 'read_page', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] }) + '\n\ndata: [DONE]\n\n'); }
       const script = dockPhase ? [ { name: 'use_skill', input: { name: 'browsing' } }, action('new_tab', { url: base + '/dock' }) ] : [
         { name: 'use_skill', input: { name: 'browsing' } }, action('new_tab', { url: base + '/one' }), action('navigate', { url: base + '/two' }),
         { name: 'read_page', input: {} }, action('new_tab', { url: base + '/three' }), action('open_tab', { url: base + '/four' })
@@ -70,6 +72,12 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const historyView = ghosts.contents(withHistory.id, P0).view;
     const moved = await invoke('chat:viewer', wc, { chatId, action: 'promote', id: withHistory.tabId }); ids.push({ tab: moved.tabId });
     check('W8 Chatview promotion retains navigation history', moved.ok && tabs.viewOf(moved.tabId) === historyView && tabs.wcOf(moved.tabId).navigationHistory.canGoBack());
+    phase = 0; readPhase = true;
+    await C(`$('input').value='What does this page say?';send();true`);
+    const thinking = await until(() => held, 20000), readPg = session.pages().find(pg => pg.tabId === session.activeId), readTask = !!readPg && require('../takeover').ghostInfo(readPg.id);
+    const promotedRead = readPg ? await invoke('chat:viewer', wc, { chatId, action: 'promote', id: readPg.tabId }) : {}; if (promotedRead.tabId) ids.push({ tab: promotedRead.tabId });
+    check('W8 Chatview Open as tab stops a turn that only read the page', !!thinking && !!readTask && promotedRead.ok && !!await until(() => C('!S.busy'), 10000), { readTask, promotedRead, busy: await C('S.busy') });
+    readPhase = false; held?.end(); held = null;
     const forbidden = await invoke('chat:viewer', tabs.wcOf(other), { chatId, action: 'bind' });
     check('W8 Chatview rejects a web sender', forbidden.error === 'forbidden');
     tabs.activate(other);

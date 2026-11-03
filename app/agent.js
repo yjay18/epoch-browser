@@ -1380,7 +1380,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     else if (env.page?.gone) env.page = env.ghosts.filter(g => !g.gone).at(-1) || openGhost();
     else if (env.page && !env.page.isGhost && Number.isInteger(env.page.tabId) && !tabAlive(profile, env.page.tabId))
       env.page = front.opened.filter(pg => pg !== env.page && tabAlive(profile, pg.tabId)).at(-1) || front.first();
-    for (const g of new Set([env.page, env.start, ...env.ghosts, ...front.opened])) if (g && !g.gone) g.setGate?.(url => gate(url, g));
+    for (const g of new Set([env.page, env.start, ...viewerPages, ...env.ghosts, ...front.opened])) if (g && !g.gone) g.setGate?.(url => gate(url, g));
     return hb;
   };
   async function initialize() {
@@ -1427,7 +1427,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
       const result = await runTool(name, input, { env, log, confirm, guard, jump, tk, settle, readPage });
       if (viewer) {
         viewer.driving(env.page);
-        if (result && result !== DECLINED && ['new_tab', 'navigate', 'click'].includes(name)) {
+        if (result && result !== DECLINED && ['new_tab', 'navigate', 'click', 'login', 'request_takeover'].includes(name)) {
           const tab = pageSession?.()?.renewOpened(env.page.tabId);
           if (name === 'new_tab') return { ...result, id: env.page.tabId, tab, viewer: true, background: false };
         }

@@ -20,7 +20,8 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   const source = new EventEmitter(); source.isDestroyed = () => false; source.send = (ch, d) => sent.push([ch, d]);
   const dock = new EventEmitter(); dock.isDestroyed = () => false;
   const children = new Set(), win = new EventEmitter(); win.contentView = { addChildView: v => children.add(v), removeChildView: v => children.delete(v) }; win.isMinimized = () => minimized;
-  const W = { profile: P, win, tabs: { idOf: wc => wc === source ? 7 : null, list: () => ({ activeId: active, tabs: [{ id: 7, internal: 'chat' }, { id: 9, url: 'https://owner.test/' }] }), activeId: () => active,
+  const source2 = new EventEmitter(); source2.isDestroyed = () => false; source2.send = () => {};
+  const W = { profile: P, win, tabs: { idOf: wc => wc === source ? 7 : wc === source2 ? 8 : null, list: () => ({ activeId: active, tabs: [{ id: 7, internal: 'chat' }, { id: 8, internal: 'chat' }, { id: 9, url: 'https://owner.test/' }] }), activeId: () => active,
     viewOf: () => ({ getBounds: () => bounds }), fullscreenId: () => null, spaceOf: () => 'home', activate: id => active = id } };
   const store = { getChat: async id => ({ ok: true, chat: { viewerUrls: [] } }), saveViewer: (id, urls) => saved.push({ id, urls }) };
   const gm = { open(options) {
@@ -46,6 +47,10 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   assert.equal((await call({ chatId: 'aaaaaaaaaaaaaaaa', action: 'layout', open: true, rect: { ...rect, width: 451 } })).error, 'bad-input');
   active = 9; V.layout(W); assert.ok(!children.has(g.view), 'switch detaches'); active = 7; V.layout(W); assert.ok(children.has(g.view), 'return attaches');
   minimized = true; V.layout(W); assert.ok(!children.has(g.view)); minimized = false; win.emit('restore'); assert.ok(children.has(g.view));
+  const twin = V.session(P, 'aaaaaaaaaaaaaaaa', W, source2); V.layout(W);
+  assert.ok(!first.closed && children.has(g.view), 'the same chat in a second full chat tab keeps the first tab\'s live pages');
+  assert.ok(session.open('https://a.test/still', true) && twin.state().pages.length === 0, 'the first tab\'s running turn keeps opening pages; the second tab has its own');
+  assert.ok(session.state().pages.length === 2); await call({ chatId: 'aaaaaaaaaaaaaaaa', action: 'select', id: first.tabId });
   g.wc.emit('input-event', {}, { type: 'mouseDown' }); assert.equal(paused.length, 1);
   g.wc.emit('input-event', {}, { type: 'keyDown', isTrusted: false }); assert.equal(paused.length, 1);
   for (let n = 0; n < 8; n++) { const pg = session.open('https://a.test/' + n, true); await pg.navigate('https://a.test/' + n); }
@@ -58,6 +63,7 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   assert.ok(session.state().pages.some(p => p.id === oldest), 'active oldest survives'); assert.ok(!session.state().pages.some(p => p.id === secondOldest), 'oldest inactive closes first');
   assert.ok(saved.every(s => Array.isArray(s.urls) && s.urls.every(u => typeof u === 'string')), 'only URLs are saved');
   const last = session.pages().at(-1), lastGhost = ghosts.get(last.id);
+  assert.ok(session.adapter(W.tabs).pageFor(last.tabId) === last && session.read().includes(last), 'a page read through the adapter joins the turn\'s task pages');
   await last.navigate('https://history.test/second');
   const promoted = await call({ chatId: 'aaaaaaaaaaaaaaaa', action: 'promote', id: last.tabId });
   assert.equal(promoted.tabId, 20); assert.equal(lastGhost.promoted, true); assert.equal(lastGhost.history.length, 2, 'same view keeps history');
@@ -88,11 +94,13 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   at = 'https://another.test/'; token = {};
   await assert.rejects(reading.call({}), /page changed/, 'owner navigation cannot renew the turn provenance');
   assert.equal((await readSession().call({})).page.text, 'Viewer evidence', 'retained pages can be read on the next turn');
-  const beforeFirstRead = readSession(), beforeFirstView = readSession(), chatMoved = readSession();
+  const beforeFirstRead = readSession(), beforeFirstView = readSession(), chatMoved = readSession(), agentRead = readSession();
   at = 'https://third.test/'; token = {};
   await assert.rejects(beforeFirstRead.call({}), /page changed/, 'navigation between Send and the first read needs a new question');
   await assert.rejects(beforeFirstView.view({}), /page changed/, 'view_page keeps the Send provenance too');
   chatMoved.renewOpened(-1); assert.equal((await chatMoved.call({})).page.text, 'Viewer evidence', 'a page the chat moved itself stays readable');
+  await assert.rejects(agentRead.readForAgent(readPage, true), /page changed/, 'the browsing read_page keeps the Send provenance too');
+  assert.equal((await chatMoved.readForAgent(readPage, true)).page.text, 'Viewer evidence', 'the browsing read_page reads a page the chat moved');
 
   const ghostSource = fs.readFileSync(path.join(__dirname, '../ghost.js'), 'utf8');
   let migration, migratedHistory, twinClosed = false;
@@ -104,7 +112,7 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   assert.equal(migration, 5); assert.equal(JSON.stringify(migratedHistory), JSON.stringify(history)); assert.equal(twinClosed, true, 'extension-twin promotion retains history in the normal session');
   const agent = fs.readFileSync(path.join(__dirname, '../agent.js'), 'utf8');
   let realOpened = 0, viewerOpened = 0, ownerCalls = 0, ended = false;
-  const pg = id => ({ tabId: id, url: () => 'https://fixture.test/', setGate() {}, navigate: async url => ({ ok: true, url }) });
+  const pg = id => ({ tabId: id, url: () => 'https://fixture.test/', setGate(fn) { this.gate = fn; }, navigate: async url => ({ ok: true, url }) });
   const real = { activeId: () => 9, currentSpace: () => 'home', pageFor: () => pg(9), list: () => ({ tabs: [] }) };
   const ownerTools = ['list_tabs', 'open_tab', 'switch_tab', 'group_tabs', 'close_tabs'];
   const browserFactory = vm.runInNewContext(agent.slice(agent.indexOf('function browserTools('), agent.indexOf('const lastUserBlocks')) + ';browserTools', {
@@ -126,6 +134,8 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   await runtime.call('new_tab', { url: 'https://fixture.test/third' });
   assert.equal(viewerOpened, 3); assert.equal(realOpened, 0, 'full chat never creates a strip tab');
   assert.ok(viewerOpenedPages.every(p => runtime.tabs().includes(p)), 'the task keeps every viewer page it opened, so the owner pausing or promoting any of them reaches it');
+  for (const p of runtime.tabs()) p.setGate(null); runtime.settle({ text: '' });
+  assert.ok(viewerOpenedPages.every(p => p.gate), 'hand-back restores the navigation gate on every viewer page the turn opened');
   for (const name of ['list_tabs', 'switch_tab', 'group_tabs', 'close_tabs']) await runtime.call(name, {});
   assert.equal(ownerCalls, 4, 'owner-tab tools keep the real tab manager'); await runtime.close(); assert.equal(ended, true);
   const dockRuntime = browserFactory({ profile: P, goal: 'browse' }); await dockRuntime.call('new_tab', { url: 'https://fixture.test/' }); assert.equal(realOpened, 1, 'dock uses the real tab path');

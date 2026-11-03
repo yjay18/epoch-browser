@@ -86,7 +86,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
   const currentPage = () => opened.tab(openedCurrent?.()) || current;
   // A viewer page kept from earlier turns is the chat's own only on the site it showed at Send, unless the chat has moved it since.
   const sentViewer = new Map((chatPages?.() || []).map(t => [t.id, documents.origin(t.url)])), moved = new Set();
-  const fromSend = id => !sentViewer.has(id) || moved.has(id) || documents.origin(tabs.pageFor(id)?.url()) === sentViewer.get(id);
+  const fromSend = (id, pg = tabs.pageFor(id)) => !sentViewer.has(id) || moved.has(id) || documents.origin(pg?.url()) === sentViewer.get(id);
   const grants = new Set(), declined = new Set();
   const key = t => JSON.stringify([t.id, documents.origin(t.url)]);
   const named = t => {
@@ -232,6 +232,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
   async function readForAgent(pg, opened = false) {
     const selected = state?.tabs.find(t => t.id === pg?.tabId);
     if (!selected && !opened) throw new Error('That page is not available.'); // Only the browser runtime can vouch for a task-created tab.
+    if (!fromSend(pg?.tabId, pg)) throw new Error('The page changed. Send your question again.');
     const t = { ...selected, id: pg?.tabId, url: pg?.url(), title: pg?.title() };
     await allow([t], false, opened, true);
     return read(pg, t, true);

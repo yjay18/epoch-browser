@@ -22,7 +22,8 @@ function fullSender(W, sender) {
   const id = W?.tabs?.idOf?.(sender);
   return id != null && W.tabs.list().tabs.some(t => t.id === id && t.internal === 'chat');
 }
-const find = (P, id) => [...records].find(r => r.P === P && r.chatId === id);
+// One record per chat per full chat tab: the same conversation in a second tab never closes the first tab's live pages.
+const find = (P, id, source) => [...records].find(r => r.P === P && r.chatId === id && r.source === source);
 function ratio(P) { return P?.incognito ? .5 : require('./settings-store').of(P).get('chatViewerRatio') || .5; }
 function state(r) {
   return { chatId: r.chatId, open: r.open, ratio: ratio(r.P), active: r.active, pages: r.pages.map(p => {
@@ -82,7 +83,7 @@ function dispose(r) {
   for (const p of r.pages) { clearTimeout(p.timer); detach(r, p); p.clean?.(); if (p.pg) { p.pg.gone = true; p.pg.close(); } }
   r.source.removeListener('destroyed', r.destroyed); r.source.removeListener('did-start-loading', r.loading);
 }
-function closeChat(P, chatId) { const r = find(P, chatId); if (r) dispose(r); }
+function closeChat(P, chatId) { for (const r of [...records]) if (r.P === P && r.chatId === chatId) dispose(r); }
 function closeWindow(W) { for (const r of [...records]) if (r.W === W) dispose(r); }
 function show(r, p) {
   r.active = p.id; r.open = true;
@@ -123,8 +124,7 @@ function wake(r, p) {
 }
 function session(P, chatId, W, source, saved = []) {
   if (!fullSender(W, source)) return null;
-  let r = find(P, chatId);
-  if (r && r.source !== source) dispose(r), r = null;
+  let r = find(P, chatId, source);
   if (!r) {
     r = { P, chatId, W, source, tabId: W.tabs.idOf(source), open: true, active: null, rect: null,
       pages: urlsOnly(saved).map(url => ({ id: --seq, url, title: '' })) };
@@ -137,6 +137,7 @@ function session(P, chatId, W, source, saved = []) {
       W.win.on('minimize', () => layout(W)); W.win.on('restore', () => layout(W));
     }
   }
+  const read = new Set(); // viewer pages this turn's reads and pictures used, so pausing or promoting one reaches the task
   const api = {
     open(dest, fresh = false) {
       if (!records.has(r)) throw Error('The chat is closed');
@@ -162,6 +163,7 @@ function session(P, chatId, W, source, saved = []) {
     driving(pg) { for (const p of r.pages) p.driving = p.pg === pg; if (pg) { const p = r.pages.find(p => p.pg === pg); if (p) r.active = p.id; } emit(r); layout(W); },
     end() { for (const p of r.pages) p.driving = false; emit(r); layout(W); },
     pages: () => r.pages.filter(p => p.pg).map(p => p.pg),
+    read: () => [...read].filter(pg => !pg.gone),
     adapter(tabs) {
       const rows = () => r.pages.map(p => ({ id: p.id, title: p.title, url: p.url }));
       return { list: () => ({ ...tabs.list(), tabs: [...tabs.list().tabs, ...rows()] }),
@@ -170,7 +172,7 @@ function session(P, chatId, W, source, saved = []) {
           const p = r.pages.find(p => p.id === id);
           if (!p) return tabs.pageFor(id);
           if (!p.pg) { const pg = wake(r, p); if (p.url) pg.ready = pg.navigate(p.url); }
-          return p.pg;
+          read.add(p.pg); return p.pg;
         }, activeId: () => r.active ?? tabs.activeId(), lastWebTab: () => r.active ?? tabs.lastWebTab() };
     },
     get activeId() { return r.active; },
@@ -189,11 +191,11 @@ function register(c) {
       if (p.chatId === null) return { ok: true, pages: [], ratio: ratio(P), open: false };
       const result = await require('./chat-store').of(P).getChat(p.chatId);
       if (!result.ok) return result;
-      const s = session(P, p.chatId, W, sender, result.chat.viewerUrls); const r = find(P, p.chatId);
+      const s = session(P, p.chatId, W, sender, result.chat.viewerUrls); const r = find(P, p.chatId, sender);
       r.rect = null; emit(r); layout(W); return { ok: true, ...s.state() };
     }
-    const r = find(P, p.chatId);
-    if (!r || r.source !== sender) return GONE;
+    const r = find(P, p.chatId, sender);
+    if (!r) return GONE;
     if (p.action === 'layout') {
       const bounds = W.tabs.viewOf(r.tabId)?.getBounds();
       const rect = p.rect === null ? null : paneRect(p.rect, bounds, sender.getZoomFactor?.() || 1);

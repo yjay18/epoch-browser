@@ -824,7 +824,7 @@ function create(c = {}) {
             profile: prof,
             owner: 'Dot chat',
             label: text,
-            tabs: () => browser?.tabs() || [],
+            tabs: () => [...new Set([...(browser?.tabs() || []), ...(viewer?.read() || [])])], // viewer pages read or pictured belong to the task too
             onStop: () => ctrl.abort()
           })
         : null;

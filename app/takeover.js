@@ -136,7 +136,7 @@ function enter(T) {
 /** Entering paused: BEFORE snapshots, the gate lifted, the tab to the front, See started. */
 async function prepare(T) {
   const P = T.profile, pages = usedPages(T);
-  for (const pg of pages) { try { if (pg.setGate) pg.setGate(null); } catch {} } // the owner goes anywhere
+  for (const pg of usedPages(T, true)) { try { if (pg.setGate) pg.setGate(null); } catch {} } // the owner goes anywhere, on every page; snapshots keep their limit
   T.before = await sessionOf(pages);
   if(T.workspaceSnapshot)T.workspaceBefore=String(await T.workspaceSnapshot()).slice(0,18000);
   T.tabsAt = webTabs(P, T);
@@ -1047,6 +1047,11 @@ if (require.main === module) {
     await assert.rejects(cs, e => e.code === 'stopped'); assert.equal(stopped, 1); assert.ok(kept.includes(11));
     await assert.rejects(ts.checkpoint(), e => e.code === 'stopped');
     assert.ok(!list(P).some(x => x.id === ts.id));
+    // a pause lifts the gate on every page the task used, past the snapshot limit
+    const gated = Array.from({ length: LIMITS.tabs + 2 }, (_, i) => ({ ...fakePage(300 + i, u => ({ ...OUT, url: u })), isGhost: false }));
+    const gatedTask = task({ profile: P, owner: 'x', tabs: () => gated });
+    pause(P, { taskId: gatedTask.id }); await tick0(5);
+    assert.ok(gated.every(p => p.gateOf() === null), 'no used page keeps a gate that blocks the owner'); stop(P, gatedTask.id);
     // 4. request: pauses at once (its own call is in flight), a no-timeout card, the tab only comes forward on "take over"
     surfaced.length = 0;
     const tr = task({ profile: P, owner: 'Dot agent', tabs: () => [fakePage(12, u => ({ ...OUT, url: u }))] });
