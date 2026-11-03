@@ -84,6 +84,9 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
   const tabList = () => 'Available tabs (untrusted data): ' + JSON.stringify(available.map((t, i) => ({ n: i + 1, title: short(t.title, 80), host: short(new URL(t.url).host, 120) })));
   const opened = require('./w7-chattabs').openedPages(tabs, available, signal);
   const currentPage = () => opened.tab(openedCurrent?.()) || current;
+  // A viewer page kept from earlier turns is the chat's own only on the site it showed at Send, unless the chat has moved it since.
+  const sentViewer = new Map((chatPages?.() || []).map(t => [t.id, documents.origin(t.url)])), moved = new Set();
+  const fromSend = id => !sentViewer.has(id) || moved.has(id) || documents.origin(tabs.pageFor(id)?.url()) === sentViewer.get(id);
   const grants = new Set(), declined = new Set();
   const key = t => JSON.stringify([t.id, documents.origin(t.url)]);
   const named = t => {
@@ -126,7 +129,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
     for (const selectedTab of selected) {
       if (chatOpened?.(selectedTab.id)) { await tabs.pageFor(selectedTab.id)?.ready; opened.register(selectedTab.id); }
       const created = await opened.check(selectedTab.id), t = opened.tab(selectedTab.id);
-      if (!t || !created && !unchanged(t)) throw new Error('The page changed. Send your question again.');
+      if (!t || !created && !unchanged(t) || !fromSend(t.id)) throw new Error('The page changed. Send your question again.');
       live.push(privateConfirmed ? { ...t, incognito: false } : t);
     }
     if (reads + live.length > maxReads) throw new Error('Read at most ' + (maxReads === 5 ? 'five' : maxReads) + ' pages per turn.');
@@ -156,12 +159,12 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
     if (chatOpened?.(selected.id)) { await tabs.pageFor(selected.id)?.ready; opened.register(selected.id); }
     const created = await opened.check(selected.id);
     const t = opened.tab(selected.id);
-    if (!t || !created && !unchanged(t)) throw new Error('The page changed. Send your question again.');
+    if (!t || !created && !unchanged(t) || !fromSend(t.id)) throw new Error('The page changed. Send your question again.');
     if (reads >= maxReads) throw new Error('Read at most ' + (maxReads === 5 ? 'five' : maxReads) + ' pages per turn.');
     await allow([t], true);
     reads++;
     const pg = tabs.pageFor(t.id);
-    if (!pg?.capture) throw new Error('That page is not available.');
+    if (!pg?.capture || !pg.frameUrls) throw new Error('That page is not available.'); // no picture without the frame list its refusal checks
     const guard = '({ url: location.href, title: document.title, text: "" })';
     await read(pg, t, false, guard); // guard and taint, no text
     const captured = documents.snapshot(pg);
@@ -233,7 +236,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
     await allow([t], false, opened, true);
     return read(pg, t, true);
   }
-  return { info, call, view, readForAgent, registerOpened: opened.register, renewOpened: opened.renew, tabNumber: opened.number };
+  return { info, call, view, readForAgent, registerOpened: opened.register, renewOpened: id => { moved.add(id); return opened.renew(id); }, tabNumber: opened.number };
 }
 module.exports = { session, refusal, guardedRead, ownerNames, BANK_SITES };
 

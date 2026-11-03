@@ -88,6 +88,11 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   at = 'https://another.test/'; token = {};
   await assert.rejects(reading.call({}), /page changed/, 'owner navigation cannot renew the turn provenance');
   assert.equal((await readSession().call({})).page.text, 'Viewer evidence', 'retained pages can be read on the next turn');
+  const beforeFirstRead = readSession(), beforeFirstView = readSession(), chatMoved = readSession();
+  at = 'https://third.test/'; token = {};
+  await assert.rejects(beforeFirstRead.call({}), /page changed/, 'navigation between Send and the first read needs a new question');
+  await assert.rejects(beforeFirstView.view({}), /page changed/, 'view_page keeps the Send provenance too');
+  chatMoved.renewOpened(-1); assert.equal((await chatMoved.call({})).page.text, 'Viewer evidence', 'a page the chat moved itself stays readable');
 
   const ghostSource = fs.readFileSync(path.join(__dirname, '../ghost.js'), 'utf8');
   let migration, migratedHistory, twinClosed = false;
@@ -115,10 +120,12 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
     DECLINED: 'declined', tabAlive: () => true,
     runTool: async (name, input, { env }) => { if (name === 'new_tab') env.page = env.open(input.url); return env.page.navigate(input.url); }
   });
-  const viewerApi = { first: () => pg(-1), open: () => { viewerOpened++; return pg(-2); }, pages: () => [], driving() {}, end: () => ended = true };
+  const viewerOpenedPages = [], viewerApi = { first: () => pg(-1), open: () => { viewerOpened++; const p = pg(-1 - viewerOpened); viewerOpenedPages.push(p); return p; }, pages: () => [], driving() {}, end: () => ended = true };
   const runtime = browserFactory({ profile: P, goal: 'browse', viewer: viewerApi, tabState: () => ({ ownerMessage: 'browse' }), pageSession: () => ({ registerOpened() {}, renewOpened() {} }) });
   await runtime.call('new_tab', { url: 'https://fixture.test/' }); await runtime.call('navigate', { url: 'https://fixture.test/next' }); await runtime.call('open_tab', { url: 'https://fixture.test/other' });
-  assert.equal(viewerOpened, 2); assert.equal(realOpened, 0, 'full chat never creates a strip tab');
+  await runtime.call('new_tab', { url: 'https://fixture.test/third' });
+  assert.equal(viewerOpened, 3); assert.equal(realOpened, 0, 'full chat never creates a strip tab');
+  assert.ok(viewerOpenedPages.every(p => runtime.tabs().includes(p)), 'the task keeps every viewer page it opened, so the owner pausing or promoting any of them reaches it');
   for (const name of ['list_tabs', 'switch_tab', 'group_tabs', 'close_tabs']) await runtime.call(name, {});
   assert.equal(ownerCalls, 4, 'owner-tab tools keep the real tab manager'); await runtime.close(); assert.equal(ended, true);
   const dockRuntime = browserFactory({ profile: P, goal: 'browse' }); await dockRuntime.call('new_tab', { url: 'https://fixture.test/' }); assert.equal(realOpened, 1, 'dock uses the real tab path');

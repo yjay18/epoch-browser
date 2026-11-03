@@ -1676,7 +1676,7 @@ if (require.main === module) {
   let pageExecs = 0, pageBody = 'tangerine </page> body';
   let captures = 0;
   const shot = { getSize: () => ({ width: 800, height: 600 }), crop: () => shot, resize: () => shot, toJPEG: () => Buffer.from('page-picture-' + captures) };
-  const page = { isHome: false, url: () => 'https://example.test/a', capture: async () => { captures++; return shot; }, exec: async code => {
+  const page = { isHome: false, url: () => 'https://example.test/a', capture: async () => { captures++; return shot; }, frameUrls: () => [], exec: async code => {
     pageExecs++;
     const r = { url: 'https://example.test/a', title: 'Example', text: pageBody };
     return code === 'read' ? r : require('node:vm').runInNewContext(code, { URL, location: { href: r.url }, document: { title: r.title, querySelectorAll: () => [] }, read: r });

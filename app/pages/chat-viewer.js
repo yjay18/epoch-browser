@@ -76,14 +76,15 @@ window.DotChatViewer = { install({ api, dock, status }) {
     const next = e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + rows.length) % rows.length;
     rows[next]?.focus(); rows[next]?.click();
   };
-  pane.onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); data.open = false; paint(data); toggle.focus(); } };
+  // The viewer's Escape never reaches chat's document handler, which cancels a running turn.
+  pane.onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); data.open = false; paint(data); toggle.focus(); } };
   let startRatio, pointerId;
   const finishDrag = save => { if (!dragging) return; dragging = false; if (divider.hasPointerCapture(pointerId)) divider.releasePointerCapture(pointerId); document.body.classList.remove('viewer-dragging'); if (!save) ratio(startRatio); else request({ action: 'ratio', ratio: data.ratio }); report(); };
   divider.onpointerdown = e => { if (e.button !== 0 || dragging) return; e.preventDefault(); dragging = true; pointerId = e.pointerId; startRatio = data.ratio; divider.setPointerCapture(e.pointerId); document.body.classList.add('viewer-dragging'); report(); };
   divider.onpointermove = e => { if (dragging && e.pointerId === pointerId) ratio((e.clientX - workspace.getBoundingClientRect().x) / workspace.clientWidth); };
   divider.onpointerup = () => finishDrag(true); divider.onpointercancel = () => finishDrag(false); divider.onlostpointercapture = () => finishDrag(true); addEventListener('blur', () => finishDrag(false));
   divider.onkeydown = e => {
-    if (e.key === 'Escape') { finishDrag(false); toggle.focus(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finishDrag(false); toggle.focus(); return; }
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
     e.preventDefault(); ratio(e.key === 'Home' ? .25 : e.key === 'End' ? .75 : data.ratio + (e.key === 'ArrowLeft' ? -.02 : .02)); request({ action: 'ratio', ratio: data.ratio });
   };

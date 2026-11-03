@@ -6,7 +6,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   const W = mainExports.windowOf(P0), saved = { ai: settings.get('ai'), chat: settings.get('chat'), active: tabs.activeId(), dock: W.dockOpen, ratio: settings.get('chatViewerRatio') };
   let tab, wc, chatId, base, phase = 0, dockPhase = false; const ids = [], results = [], requests = [];
   const server = http.createServer((req, res) => {
-    if (req.method !== 'POST') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<!doctype html><title>Viewer ${req.url}</title><main><h1>Viewer fixture ${req.url}</h1><p>chatview-evidence-${req.url}</p><a href="/three">Next page</a></main>`); }
+    if (req.method !== 'POST') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<!doctype html><title>Viewer ${req.url}</title><main><h1>Viewer fixture ${req.url}</h1><p>chatview-evidence-${req.url}</p><a href="/three">Next page</a>${req.url === '/framed' ? `<iframe src="http://pay.test:${server.address().port}/frame"></iframe>` : ''}</main>`); }
     let raw = ''; req.on('data', b => raw += b); req.on('end', () => {
       const body = JSON.parse(raw); requests.push(body);
       for (const m of body.messages) if (m.role === 'tool') results.push(m.content);
@@ -42,6 +42,12 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const callsBeforeInstant = requests.length;
     await C(`$('input').value='Open ${base}/instant';send();true`);
     check('W8 Chatview instant navigation also stays constrained', !!await until(() => session.state().pages.some(p => p.url === base + '/instant')) && requests.length === callsBeforeInstant && tabs.list().tabs.length === before);
+    const framed = session.open('', true); await framed.navigate(base + '/framed');
+    const sawFrame = await until(() => framed.frameUrls().some(u => u.includes('pay.test')), 10000);
+    const pictures = require('../page-context').session({ tabs: session.adapter(W.tabs), state: W.tabs.list(), enabled: () => true, incognito: false, currentId: framed.tabId, openedCurrent: () => session.activeId,
+      chatOpened: id => session.owns(id), chatPages: () => session.state().pages, onRead() {}, readSource: require('../agent').READ_PAGE_JS });
+    const refused = await pictures.view({}).then(() => 'captured', e => e.message);
+    check('W8 Chatview view_page refuses a viewer page with an embedded payment frame', !!sawFrame && /embedded sign-in or payment/.test(refused), { refused, frames: framed.frameUrls() });
     await invoke('chat:viewer', wc, { chatId, action: 'select', id: current.tabId });
     await until(() => view.getVisible());
     const other = tabs.create({ url: base + '/owner' }); ids.push({ tab: other }); await loaded(other);
@@ -50,6 +56,14 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W8 Chatview switching back reattaches the view', W.win.contentView.children.includes(view), { visible: view.getVisible(), n: W.win.contentView.children.length, state: session.state(), active: tabs.activeId(), tab });
     await C("$('viewerResize').focus();true"); wc.sendInputEvent({ type: 'keyDown', keyCode: 'Left' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Left' });
     check('W8 Chatview keyboard resizes the split', !!await until(() => C("$('viewerResize').getAttribute('aria-valuenow')==='48'")));
+    // Chat's document Escape cancels a running turn; the viewer's own Escape keys must stay inside the viewer.
+    const escape = () => { wc.focus(); for (const type of ['keyDown', 'keyUp']) wc.sendInputEvent({ type, keyCode: 'Escape' }); };
+    await C("window.chatEscapes=0;document.addEventListener('keydown',e=>{if(e.key==='Escape')chatEscapes++});$('viewerResize').focus();true"); escape();
+    const dividerEscaped = await until(() => C("document.activeElement===$('viewerToggle')"));
+    await C("$('viewerAddress').focus();true"); escape();
+    const paneEscaped = await until(() => C("!document.body.classList.contains('viewer-open')"));
+    check('W8 Chatview Escape in the viewer never reaches the chat cancel key', !!dividerEscaped && !!paneEscaped && await C('chatEscapes') === 0, { escapes: await C('chatEscapes') });
+    await C("$('viewerToggle').click();true"); await until(() => view.getVisible());
     const promoted = await invoke('chat:viewer', wc, { chatId, action: 'promote', id: current.tabId }); ids.push({ tab: promoted.tabId });
     check('W8 Chatview Open as tab adopts the existing view', promoted.ok && tabs.viewOf(promoted.tabId) === view && tabs.list().tabs.length === before + 2);
     const withHistory = session.pages().find(pg => pg.url() === base + '/two');

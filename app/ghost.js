@@ -358,6 +358,7 @@ function handleOf(g) {
     /** -> {url, title, text, clickables} (agent.READ_PAGE_JS) */
     read: () => exec(require('./agent').READ_PAGE_JS),
     capture: () => { alive(); return require('./page-capture').capture(wc); },
+    frameUrls: () => { alive(); return wc.mainFrame.framesInSubtree.map(f => f.url); }, // view_page refuses embedded sign-in and payment frames
     /** Click the visible link/button whose label matches text. Refuses payment actions. */
     click: text => exec(inPage('click', { target: clip(text, 200) })),
     /** Type into the field whose label matches `into` (empty = the focused field). Refuses password/payment fields. */

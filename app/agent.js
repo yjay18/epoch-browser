@@ -1326,7 +1326,8 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
   const guard = guardFor(signal), env = { unattended: unattended === true || scheduled === true, profile, page: null, ghosts: [], background: require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled !== false && (background === true || BACKGROUND.test(goal)) }, jump = { url: '' };
   env.chatConsent = () => tabState?.()?.consent;
   let initialized = false, startingPage = null, startURL = '', space, tabManager, tabEdits;
-  const editPages = [];
+  const editPages = [], viewerPages = []; // every viewer page this turn drove, so pausing, promoting and safety checks reach each one
+  const used = pg => { viewerPages.push(pg); return pg; };
   const ownerAsked = name => {
     const text = tabState?.().ownerMessage || '';
     const action = name === 'group_tabs' ? /\b(group(?:s|ed|ing)?|cluster(?:s)?|bundle|together)\b/i
@@ -1366,7 +1367,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     return g;
   };
   env.open = dest => {
-    if (viewer) { const pg = viewer.open(dest); pg.setGate?.(url => gate(url, pg)); return pg; }
+    if (viewer) { const pg = used(viewer.open(dest)); pg.setGate?.(url => gate(url, pg)); return pg; }
     if (env.background) return openGhost();
     const pg = front.open(dest, env.page);
     pg.setGate?.(url => gate(url, pg));
@@ -1375,7 +1376,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
   if (ghostApi(profile)) env.askBackground = reason => confirm({ action: 'Work in background tabs', target: 'Dot chat', question: 'Work in background tabs?', reason: short(String(reason || ''), 160), signal }); // the model's reason shows as the card's second line
   const settle = hb => {
     jump.url = ''; jump.page = null; jump.wait = null; jump.queue = [];
-    if (viewer && env.page?.gone) env.page = viewer.first();
+    if (viewer && env.page?.gone) env.page = used(viewer.first());
     else if (env.page?.gone) env.page = env.ghosts.filter(g => !g.gone).at(-1) || openGhost();
     else if (env.page && !env.page.isGhost && Number.isInteger(env.page.tabId) && !tabAlive(profile, env.page.tabId))
       env.page = front.opened.filter(pg => pg !== env.page && tabAlive(profile, pg.tabId)).at(-1) || front.first();
@@ -1393,7 +1394,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     initialized = true;
   }
   return {
-    tabs: () => [env.page, ...env.ghosts.slice().reverse(), ...front.opened.slice().reverse(), env.start].filter((g,i,a) => g && !g.gone && a.indexOf(g) === i),
+    tabs: () => [env.page, ...viewerPages.slice().reverse(), ...env.ghosts.slice().reverse(), ...front.opened.slice().reverse(), env.start].filter((g,i,a) => g && !g.gone && a.indexOf(g) === i),
     settle,
     tabEdits: () => tabEdits,
     tabCommand(command) {

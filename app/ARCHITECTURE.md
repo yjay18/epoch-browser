@@ -10411,7 +10411,7 @@ provide the split, page tabs, address, Back/Forward, Open as tab, Close and head
 pointer dragging and Left/Right/Home/End resize it between 25–75%, saved as the validated profile setting
 `chatViewerRatio`. The chat list becomes its existing drawer while the viewer is open. Page tabs support arrows,
 Home/End and normal button activation; Tab enters the native page through its focus target, and Escape returns to
-the viewer toggle. Shared page tokens cover feedback and entry; reduced motion removes the pulse and entry motion.
+the viewer toggle without reaching chat's own Escape, which cancels a running turn. Shared page tokens cover feedback and entry; reduced motion removes the pulse and entry motion.
 No hint or helper copy, new dependency, web storage or general-purpose renderer bridge is added.
 
 `chat-store` establishes viewer authority from the actual sending WebContents and its bound window's chat-tab
@@ -10422,8 +10422,10 @@ explicit numbered owner-page reads still use the real tab manager and its existi
 `page-context` receives a window-bound lookup adapter: viewer ids are negative, normal tab ids remain unchanged,
 and viewer numbers append after existing read numbers. `registerOpened`/`renewOpened` retain document/origin
 attestation, current-turn read budgets, Safe Browsing, account/payment refusals, redaction and taint. A subsequent
-turn can read a retained viewer page; sleeping pages wake only when needed. Viewer page capture uses the existing
-masked capture path. The built-in browsing skill's action names and APIs are unchanged.
+turn can read a retained viewer page; sleeping pages wake only when needed. Within a turn, a retained page is the
+chat's own only while it shows the site it showed at Send, unless the chat itself moved it. Viewer page capture uses
+the existing masked capture path; ghost handles expose their live frame list, so view_page's embedded sign-in and
+payment refusal applies. The built-in browsing skill's action names and APIs are unchanged.
 
 Ghosts accept a main-only `embedded` option. These pages use their chat's space session, sandbox and normal ghost
 permission/DRM/navigation gates, including extension-twin handling. They skip background replay, ghost-list
@@ -10433,7 +10435,8 @@ content rect, adds the chat tab's native origin, and raises that exact window's 
 unknown fields, invalid ids/ratios and rectangles outside that sender's own chat bounds. Resize, scroll, sidebar
 transitions and visibility report through timers/ResizeObserver, without animation-frame dependencies. Main
 rechecks containment on every layout and detaches on tab switch, minimization, fullscreen cover, chat reload,
-collapse or close. Native owner input pauses the task through existing takeover checkpoints; Take over and Watch
+collapse or close. The task's page list keeps every viewer page the turn drove. Native owner input on any of them pauses the task
+through existing takeover checkpoints; Take over and Watch
 bring its chat/page forward without surfacing a strip tab. Open as tab explicitly stops any current task and adopts
 the native view through ghost surface/keep, preserving Chromium's Back/Forward history. Extension twins use
 the existing conversion into the normal space session, now with the navigation-history snapshot restored; that
@@ -10452,7 +10455,7 @@ cap/eviction, URL-only/private persistence, rect containment, native placement, 
 promotion/history, hidden sleep and lazy restoration. `test/e2eW8ChatView.js` is the `chatview` row of `test/e2e-suites.js`
 (§113; its own group, right after `google`), using a scripted fake provider and loopback fixtures in the existing hidden test profile.
 Its checks cover constrained new/open/navigate and instant commands, unchanged strip count, contained native
-bounds, read_page, keyboard resize, detach/reattach, history-preserving promotion, forged web senders, chat deletion
+bounds, read_page, view_page's frame refusal, keyboard resize, viewer Escape staying out of chat's, detach/reattach, history-preserving promotion, forged web senders, chat deletion
 and unchanged dock routing. `passW8ChatView` calls `test/shotW8ChatView.js` for exactly two scenes:
 `w8-chatview-open-dark` (fixture plus two page tabs) and `w8-chatview-collapsed-light`. Baseline PNG expectations,
 shot header and e2e assertion rise exactly **316 → 318**. Everything runs hidden in the throwaway test profile, with no
