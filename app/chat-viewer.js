@@ -99,7 +99,7 @@ function wake(r, p) {
   Object.assign(p, { pg, view, wc });
   const listeners = [], on = (event, fn) => { wc.on(event, fn); listeners.push([event, fn]); };
   p.clean = () => { for (const [event, fn] of listeners) wc.removeListener(event, fn); p.clean = null; };
-  Object.assign(pg, { isViewer: true, tabId: p.id, show: () => show(r, p) });
+  Object.assign(pg, { isViewer: true, tabId: p.id, hostTabId: r.tabId, show: () => show(r, p) }); // hostTabId: the chat tab a task's viewer page keeps busy
   const update = () => {
     if (p.pg !== pg) return;
     p.url = /^https?:/i.test(wc.getURL()) ? wc.getURL() : p.url; p.title = wc.getTitle().slice(0, 200);

@@ -10479,7 +10479,10 @@ in memory, and the fade preference uses the private profile's memory settings co
 `list_tabs` adds `lastActive` (elapsed minutes, possibly fractional), `sleeping`, `audible` and `space`; existing group,
 pinned, active, start and read-number fields remain. Its optional `inactiveFor` accepts a finite nonnegative number
 of minutes and rejects unknown fields. It excludes the active, pinned, audible and owner-typing tabs, and never
-infers inactivity from sleeping alone. The built-in browsing skill suggests 60 minutes when the owner gives no
+infers inactivity from sleeping alone. It also excludes tabs a live (running or paused) task uses: a full chat tab counts
+whenever its in-chat viewer page (§114) is driven, because `chat-viewer.js` gives each viewer page its `hostTabId` and
+`takeover.list` reports that chat tab among the task's tabs, so every busy check (close cards before and after the Yes,
+menus, sleep, archive) keeps it. The built-in browsing skill suggests 60 minutes when the owner gives no
 duration. Closing ids selected by that filter always uses the existing §104 Yes card with quoted titles and hosts
 for every target. Per-row bounds keep all 500 possible targets within the card's 70,000-character detail limit.
 Activity, audibility, pin, typing and exact layout are checked again after approval, so use while a card waits cancels

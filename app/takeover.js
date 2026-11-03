@@ -406,7 +406,7 @@ function viewOf(T) {
   const pages = usedPages(T, true);
   return { id: T.id, owner: T.owner, ownerKind: T.ownerKind, state: T.state, mode: T.mode, why: T.why,
     ...(T.reason ? { reason: T.reason } : {}), ...(T.why === 'verification' ? { needs: 'Needs you' } : {}), ...(T.why === 'request' ? { needs: needsText(T.reason) } : {}), label: T.label,
-    tabs: [...new Set([...pages.filter(p => p.tabId != null).map(p => p.tabId), ...T.surfaced.values()])],
+    tabs: [...new Set([...pages.filter(p => p.tabId != null).map(p => p.tabId), ...pages.filter(p => p.hostTabId != null).map(p => p.hostTabId), ...T.surfaced.values()])], // a viewer page's chat tab is in use too
     ghosts: pages.filter(p => p.isGhost).map(p => p.id), surfaced: T.surfaced.size > 0, // a ghost is out as a visible tab
     ...(idle(T) ? { idle: true } : {}),
     ...(T.state === 'paused' && T.since ? { since: T.since } : {}), ...(T.why === 'cap' ? { capRaise: true } : {}),
