@@ -26,7 +26,4 @@ body.viewer-open #side { visibility:hidden; }
 body.viewer-open.side-open #side { visibility:visible; position:absolute; inset:0 auto 0 0; width:min(var(--side),86%); z-index:12; }
 body.viewer-open #main { grid-column:2; min-width:0; }
 body.viewer-open #top { gap:5px; padding-inline:12px; }
-body.viewer-open #composer.empty-input .composer-box { display:block; }
-body.viewer-open #composer.empty-input #input { width:100%; }
-body.viewer-open #composer.empty-input .row { max-width:100%; width:100%; }
 @media(prefers-reduced-motion:reduce) { #chatViewer { transition:none; } .viewer-tab.working .viewer-dot,.viewer-tab.working img { animation:none; } }
