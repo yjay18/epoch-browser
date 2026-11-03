@@ -1,6 +1,7 @@
 // Chat metadata and automatic reads are separate from the browsing agent's field-only read policy.
 'use strict';
 const documents = require('./page-document');
+const compact = require('./context-compact');
 const BANK_SITES = ['aib.ie', 'bankofireland.com', 'ptsb.ie', 'revolut.com', 'n26.com', 'wise.com', 'chase.com',
   'bankofamerica.com', 'wellsfargo.com', 'hsbc.com', 'barclays.co.uk', 'monzo.com', 'starlingbank.com', 'americanexpress.com', 'capitalone.com', 'citi.com',
   'schwab.com', 'fidelity.com', 'vanguard.com', 'coinbase.com', 'venmo.com', 'boi.ie',
@@ -73,7 +74,7 @@ function ownerNames(text, t) {
   const hosts = String(text || '').toLowerCase().match(/[a-z0-9-]+(?:\.[a-z0-9-]+)+/g) || [];
   return hosts.includes(host) || hosts.includes('www.' + host) || title.some(w => /\p{L}/u.test(w) && words.includes(w));
 }
-function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRead, safetyStart, ownerText = '', state = tabs?.list(), currentId }) {
+function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRead, safetyStart, ownerText = '', state = tabs?.list(), currentId, readBudget }) {
   const { AUTH_SITES, AUTH_HOSTS } = require('./blocker'), sites = [...AUTH_SITES, ...AUTH_HOSTS, ...BANK_SITES];
   const frameSites = [...AUTH_SITES.filter(s => !s.includes('/') && !/captcha|challenges\./.test(s)), ...BANK_SITES, 'braintree-api.com', 'stripe.network'];
   const active = state?.tabs.find(t => t.id === (state.activeId ?? tabs.activeId()));
@@ -172,7 +173,8 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
     });
     const isCurrent = t.id === currentId;
     if (mark) onRead(r.page, isCurrent);
-    return { page: fieldsOnly ? r.page : { ...r.page, url: address(r.page.url) }, current: isCurrent };
+    const page = fieldsOnly ? r.page : { ...r.page, url: address(r.page.url) };
+    return { page: compact.boundPage(page, readBudget), current: isCurrent };
   }
   async function readForAgent(pg, opened = false) {
     const selected = state?.tabs.find(t => t.id === pg?.tabId);

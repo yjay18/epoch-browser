@@ -76,7 +76,7 @@ async function main() {
     answer = 'y'.repeat(50000); const third = await store.send({ text: 'Another research task', provider: 'openrouter', model: 'deepseek-test' });
     failSummary = true;
     const failed = await store.send({ chatId: third.chatId, text: 'Finish this task', provider: 'openrouter', model: 'deepseek-test' });
-    assert.equal(failed.error, 'context-limit'); assert.equal(failed.message, 'This chat is too long');
+    assert.equal(failed.error, 'context-limit'); assert.equal(failed.message, 'Continue in a new chat');
     assert.equal((await store.getChat(third.chatId)).chat.messages.at(-1).continueChat, true);
     failSummary = false; answer = 'Continued.';
     const resumed = await store.send({ text: 'Finish this task', continueFrom: third.chatId, provider: 'openrouter', model: 'deepseek-test' });
