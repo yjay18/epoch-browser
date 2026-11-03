@@ -54,7 +54,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W7 Yes cards /restyle bigger text applies without a card', styles.state(host).draft && await color() === 'rgb(16, 32, 48)' && await C("S.messages.find(m=>m.role==='user').text==='/restyle bigger text' && !S.messages.at(-1).consentCards?.length && !document.querySelector('.chat-consent')"));
     check('W7 Yes cards /restyle shows Restyled Keep and Undo', !!await until(() => S("!document.getElementById('siteStyleDraft').hidden && document.getElementById('siteStyleDraft').textContent.includes('Restyled') && document.getElementById('siteStyleKeep').textContent==='Keep' && document.getElementById('siteStyleUndo').textContent==='Undo'")));
     await S("document.getElementById('siteStyleUndo').click();true"); await until(async () => await color() === initial);
-    flow(); await begin('yes'); await click('.consent-yes'); await until(() => C('!S.busy&&!S.live'), 30000);
+    flow(); await draft('yes');
     await until(() => S("!document.getElementById('siteStyleDraft').hidden")); await S("document.getElementById('siteStyleKeep').click();true");
     await until(() => styles.state(host).saved && !styles.state(host).draft); tabs.wcOf(web).reload(); await loaded(web);
     check('W7 Yes cards Keep survives a page reload', !!await until(async () => await color() === 'rgb(16, 32, 48)'));
