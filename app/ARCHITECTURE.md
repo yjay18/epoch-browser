@@ -10053,3 +10053,43 @@ Older Yes-card e2e keeps its sender/forgery/keyboard checks on a browser action 
 two consent shots now depict the retained private-session confirmation. `passW8Restyle` adds one split Compare
 scene with the Restyled bar; expected PNGs increase exactly **307 → 308**. Fixtures are local and profiles disposable;
 Electron e2e, screenshot rendering and visual acceptance remain unrun in this environment.
+
+## 110. Reading the owner's tabs
+
+`tab-aliases.js` matches only this turn's owner message against the Send snapshot: named groups (`AI tab group`,
+`the AI group`, `AI tabs`), full hosts, the site's registrable label, title words and adjacent joined title words,
+and the small Claude/Anthropic, OpenAI/Codex/ChatGPT, Command Code, OpenCode and Google AI/Gemini alias table.
+Generic references to all/open/these tabs grant nothing. Group membership and names come from the sending window's
+snapshot, never from page text or model claims. Current and task-opened tabs retain their fast paths.
+
+`read_page` accepts either `tab` or a unique `tabs: [n, …]` batch of one to six positive integers. Numbers stay tied
+to the existing bounded list; internal, incognito and hard-refused bank/payment hosts remain absent. Unnamed tabs
+suspend extraction on one §104 card listing their quoted titles and parsed hosts. A Yes covers those exact tabs on
+those origins for this turn; an account-page Yes is tracked separately. No blocks those tabs for this turn, including
+an overlapping batch; after two read-card declines the shared consent helper suppresses further cards. Turn end,
+Stop, close and timeout revoke pending authority. No new IPC or persisted grant is introduced; `chat:consent` keeps
+its checked chat main-frame sender and exact payload validation. Private chats and cards remain memory-only.
+
+Account, sign-in and billing routes/titles and the existing authentication-site list now require a read card with
+`It is an account or billing page.` Bank hosts (`BANK_SITES` and the existing bank-name host expression), credential
+URLs and visible password/card inputs stay refused. Account/billing pictures stay refused even after a text Yes;
+pictures also retain embedded sign-in/payment-frame refusal. Text still ignores unrelated embedded frames, whose
+contents are excluded by extraction. Live URL/title, document/origin, field and Safe Browsing checks surround the
+read, so approval cannot override them. Browsing-skill reads share naming/account consent and redaction while
+retaining their separate switch and read-budget behavior.
+
+`tab-read-redaction.js` runs inside the isolated-world guard before extracted data reaches main or the provider.
+It removes 13–19-digit card numbers, masked/ending card digits, IBANs, sort codes, account-number shapes, one-time
+codes beside `code`, and other email addresses from text, titles, clickables and structure. Only one unambiguous
+account email identified by an Account/Signed in as label or a semantic account-label element is retained; no input
+values are inspected. Returned URLs are checked first, then scrubbed too. Account-card No sends no page content.
+All automatic text reads share the redactor, including a page that changes route during extraction. Tool results
+keep the existing untrusted-data wrappers, taint and saved-read omission. Chat allows six reads minus existing
+attachments and caps each batch's combined text at the existing 30,000-character per-tool reserve.
+
+The existing §104 card renderer supplies both themes, §76 motion/reduced-motion tokens, focus-visible rings and
+Tab/Enter/Escape/arrows. Refusals are short statements without attachment phrase gates. No HTTP path changes;
+main-process requests still use §55's `http.js`. No dependencies or shot scenes are added: **307 PNGs** remains.
+`test/w8-tabsread.js` is appended to `npm run check`; `test/e2eW8TabsRead.js` is registered in the full e2e and as
+`DOT_E2E_ONLY=tabsread`. Fixtures use synthetic tabs, a disposable test profile and loopback fake pages/provider.
+Electron execution remains an integrator check because this worktree cannot launch it.
