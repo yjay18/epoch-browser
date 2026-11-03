@@ -838,6 +838,7 @@ function create(c = {}) {
         if (typeof p.background === 'boolean') chat.background = p.background;
         browser = require('./agent').browserTools({
           profile: prof, viewer,
+          researchTitle: () => chat.title, docked: !!turnWindow?.dock && (sender === turnWindow.dock.webContents || p.fromBar === true),
           goal: text,
           signal: ctrl.signal,
           tk,

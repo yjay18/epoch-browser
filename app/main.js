@@ -362,8 +362,8 @@ function restore(m, body = {}) {
   const activity = [];
   for (const [space, list] of Object.entries(body.spaces || {})) {
     if (!m.spaces.has(space) || !Array.isArray(list) || !list.length) continue;
-    const ids = list.map(t => m.create({ url: t.url, history: t.history, lastUsedAt: t.lastUsedAt, activate: false, space, lazy: true }));
-    list.forEach((t, i) => activity.push({ id: ids[i], lastUsedAt: t.lastUsedAt }));
+    const ids = list.map(t => m.create({ url: t.url, history: t.history, lastUsedAt: t.lastUsedAt, lastActiveAt: t.lastActiveAt, activate: false, space, lazy: true }));
+    list.forEach((t, i) => activity.push({ id: ids[i], lastUsedAt: t.lastUsedAt, lastActiveAt: t.lastActiveAt }));
     list.forEach((t, i) => { if (t.pinned === true) m.pin(ids[i], true); });
     ((body.groups && body.groups[space]) || []).forEach((g, gi) => {
       const mine = ids.filter((_, i) => list[i].group === gi);
@@ -1266,6 +1266,7 @@ app.whenReady().then(async () => {
       if (key === 'shortcuts' || key === 'siteKeywords') { send(W, 'shortcuts:update', { value: settings.of(P).get('shortcuts'), siteKeywords: settings.of(P).get('siteKeywords') }); if (focusedW()?.profile === P) buildMenu(); }
       if (key === 'sidebar') layout(W);
       if (key === 'schedules') send(W, 'routines:update', {});
+      if (key === 'fadeSleepingTabs') W.tabs.refresh();
       if (key === 'search') W.tabs.setSearchTemplate(settings.of(P).searchTemplate());
       if (key === 'bookmarks' && wantBarH(P) !== W.barH) { W.barH = wantBarH(P); layout(W); } // the bar re-reads bookmarks:list itself
       if (key === 'ai') send(W, 'usage:update', { ...usage.report(P), mode: providers.mode(P) }); // the bar's free/paid

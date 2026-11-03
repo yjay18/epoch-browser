@@ -434,12 +434,21 @@ function wireDownloads() {
 
 // ---------- 4b. browsing (pass D1): picture in picture, spelling ----------
 function renderBrowsing() {
+  $('fadeSleepingTabs').checked = S.settings.fadeSleepingTabs === true;
   $('archiveHours').value = String(S.settings.navigation.archiveHours);
   $('swipePages').checked = S.settings.navigation.swipe;
   $('pipAuto').checked = (S.settings.pip || {}).auto !== false;   // both default on (settings-store)
   $('spellOn').checked = (S.settings.spellcheck || {}).enabled !== false;
 }
 function wireBrowsing() {
+  $('fadeSleepingTabs').onchange = e => save('fadeSleepingTabs', e.target.checked, 'browsing', 'Saved');
+  $('fadeSleepingTabs').onkeydown = e => {
+    if (e.key === 'Escape') { e.preventDefault(); $('h-browsing').querySelector('button').focus(); }
+    else if (['Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+      e.preventDefault();
+      if (e.key === 'Enter' || e.target.checked !== ['ArrowRight', 'ArrowUp'].includes(e.key)) e.target.click();
+    }
+  };
   $('archiveHours').onchange = e => save('navigation', { ...S.settings.navigation, archiveHours: Number(e.target.value) }, 'browsing', 'Saved');
   $('swipePages').onchange = e => save('navigation', { ...S.settings.navigation, swipe: e.target.checked }, 'browsing', 'Saved');
   $('pipAuto').addEventListener('change', e => save('pip', { auto: e.target.checked }, 'browsing',
@@ -1321,7 +1330,7 @@ function wireLinks() {
 }
 
 const RENDER = { links: renderLinks, siteApps: renderSiteApps, navigation: renderBrowsing, sidebar: renderSidebarSettings, safeBrowsing: renderSafe, search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi, pip: renderBrowsing, spellcheck: renderBrowsing,
-  chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, translation: () => window.DotAISettings.defaults(), agent: renderSteps, agentSites: renderAgentSites, weather: renderWeather, reasoning: () => window.DotAISettings.defaults(), googleSignIn: () => { $('googleSignInOn').checked = S.settings.googleSignIn.enabled; } };
+  chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, translation: () => window.DotAISettings.defaults(), agent: renderSteps, agentSites: renderAgentSites, weather: renderWeather, reasoning: () => window.DotAISettings.defaults(), googleSignIn: () => { $('googleSignInOn').checked = S.settings.googleSignIn.enabled; }, fadeSleepingTabs: renderBrowsing };
 
 async function start() {
   if (!api) { $('settings').replaceChildren(el('p', 'empty', 'Open in Dot')); return; }

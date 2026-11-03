@@ -51,7 +51,8 @@ const DEFAULTS = Object.freeze({
   chatLayout: require('./chat-layout').DEFAULTS,
   lab: { retention: '30d' },
   googleSignIn: { enabled: true },
-  chatViewerRatio: .5
+  chatViewerRatio: .5,
+  fadeSleepingTabs: false
 });
 const ENGINES = {
   duckduckgo: 'https://duckduckgo.com/?q=%s',
@@ -248,7 +249,8 @@ const VALIDATE = {
   chatLayout(v) { try { return require('./chat-layout').validate(v); } catch (e) { bad(e.message); } },
   lab(v) { v = obj(v); if (Object.keys(v).some(k => k !== 'retention') || typeof v.retention !== 'string' || !Object.hasOwn(require('./lab-cleanup').RETENTIONS, v.retention)) bad('invalid workspace retention'); return { retention: v.retention }; },
   googleSignIn(v) { obj(v); return { enabled: bool(v.enabled, 'enabled') }; },
-  chatViewerRatio(v) { if (!Number.isFinite(v) || v < .25 || v > .75) bad('Invalid viewer width'); return v; }
+  chatViewerRatio(v) { if (!Number.isFinite(v) || v < .25 || v > .75) bad('Invalid viewer width'); return v; },
+  fadeSleepingTabs: v => bool(v, 'fade sleeping tabs')
 };
 
 /** @returns {{ok:true, value}|{ok:false, error:'bad-input', message:string}} prev: the key's current value */

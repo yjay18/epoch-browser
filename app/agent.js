@@ -1012,7 +1012,7 @@ async function askBackground(P, origin, reason, signal) {
  * research), the owner gets "Keep these tabs" (they become normal tabs). Never awaited by the task.
  * shortcut: "worth keeping" = finished and two or more web pages open; upgrade if the agent should judge it itself.
  */
-async function settleGhosts({ P, ghosts, ok, origin, note = () => {} }) {
+async function settleGhosts({ P, ghosts, ok, origin, onKept, note = () => {} }) {
   const live = ghosts.filter(g => g && !g.gone && /^https?:/i.test(g.url()));
   const closeAll = () => { for (const g of ghosts) { try { g.close(); } catch {} } };
   const pc = pctxOf(P), gm = ghostApi(P);
@@ -1025,7 +1025,7 @@ async function settleGhosts({ P, ghosts, ok, origin, note = () => {} }) {
   const choice = await pc.prompt({ kind: 'ghosts', origin, text: `${live.length} background tab${live.length > 1 ? 's' : ''} · ${hosts}`,
     choices: [{ id: 'keep', label: 'Keep these tabs' }, { id: 'close', label: 'Close them' }], safe: 'close' });
   if (choice !== 'keep') { closeAll(); note(`Closed ${live.length} background tab${live.length > 1 ? 's' : ''}`); return 'closed'; }
-  for (const g of live) { try { gm.takeOver(g.id); } catch {} }
+  for (const g of live) { try { const result = gm.takeOver(g.id); if (result?.ok) onKept?.(result.tabId); } catch {} }
   for (const g of ghosts) if (!live.includes(g)) { try { g.close(); } catch {} }
   note(`Kept ${live.length} tab${live.length > 1 ? 's' : ''}`);
   return 'kept';
@@ -1320,7 +1320,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
 // Chat owns the model loop; this lazy browser session shares /do's tool boundary, gates and takeover task. Front screen
 // first, as /do: the visible tab the owner was on at Send (a new visible tab when that is a Dot page, such as the chat
 // tab), new visible tabs for new_tab; ghosts only with the composer's Background switch on, or after the owner's Yes.
-function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState, pageSession, startTabId, viewer, unattended = false, scheduled = false }) {
+function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState, pageSession, startTabId, viewer, researchTitle, docked = false, unattended = false, scheduled = false }) {
   const own = new AbortController();
   signal = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
   const guard = guardFor(signal), env = { unattended: unattended === true || scheduled === true, profile, page: null, ghosts: [], background: require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled !== false && (background === true || BACKGROUND.test(goal)) }, jump = { url: '' };
@@ -1346,9 +1346,11 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     space = m.currentSpace();
     if (startingPage && !startingPage.isHome && /^https?:/i.test(startingPage.url())) startURL = startingPage.url();
   } catch {}
+  const research = docked && tabManager ? require('./tab-activity').researchTurn(tabManager, researchTitle || (() => goal)) : null;
+  const opened = id => { research?.add(id); return pageSession?.()?.registerOpened(id); };
   const editOptions = { signal, confirm, ownerAsked, tainted: () => tabState().tabTainted === true,
-    startId: startTabId, onOpened: id => pageSession?.()?.registerOpened(id), tabNumber: id => pageSession?.()?.tabNumber(id) };
-  const front = frontTabs(profile, startingPage ? startingPage.tabId : null, id => pageSession?.()?.registerOpened(id));
+    startId: startTabId, onOpened: opened, tabNumber: id => pageSession?.()?.tabNumber(id) };
+  const front = frontTabs(profile, startingPage ? startingPage.tabId : null, opened);
   env.front = front;
   const inTab = !!startingPage && USE_TAB.test(goal);
   const gate = navigationGate(env, profile, jump, log);
@@ -1425,6 +1427,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
       await initialize();
       if (viewer) viewer.driving(env.page);
       const result = await runTool(name, input, { env, log, confirm, guard, jump, tk, settle, readPage });
+      if (name === 'new_tab' && result?.ok) research?.sync();
       if (viewer) {
         viewer.driving(env.page);
         if (result && result !== DECLINED && ['new_tab', 'navigate', 'click', 'login', 'request_takeover'].includes(name)) {
@@ -1441,10 +1444,11 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     },
     /** The turn ended: gates off; background tabs close with a note, or the owner may keep them (ok: it finished). */
     close({ ok = false, note } = {}) {
+      if (research) { if (tabEdits) tabEdits.ownLayout(() => research.sync()); else research.sync(); }
       jump.closed = true; own.abort();
       viewer?.end();
       for (const g of new Set([env.page, env.start, ...env.ghosts, ...front.opened, ...editPages, ...(viewer?.pages() || [])])) { try { g?.setGate?.(null); } catch {} }
-      if (env.ghosts.length) return settleGhosts({ P: profile, ghosts: env.ghosts, ok, origin: 'Dot chat', note: typeof note === 'function' ? note : () => {} });
+      if (env.ghosts.length) return settleGhosts({ P: profile, ghosts: env.ghosts, ok, origin: 'Dot chat', onKept: id => research?.add(id), note: typeof note === 'function' ? note : () => {} });
       return Promise.resolve(null);
     }
   };

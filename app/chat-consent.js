@@ -60,7 +60,7 @@ function turn({ chatId, message, signal, running, changed, source, tainted = () 
   }
   return {
     ask,
-    browser: async req => await ask(req.action, req.scope || JSON.stringify([req.target, req.question || req.reason]), { question: req.question, reason: req.reason, origin: req.origin, signal: req.signal, cacheYes: tabs.has(req.action) && req.action !== 'open_tab' }) === true,
+    browser: async req => await ask(req.action, req.scope || JSON.stringify([req.target, req.question || req.reason]), { question: req.question, detail: req.detail, reason: req.reason, origin: req.origin, signal: req.signal, cacheYes: tabs.has(req.action) && req.action !== 'open_tab' }) === true,
     async prompt(req, options = {}) {
       const yes = req.choices?.find(c => ['yes', 'continue', 'allow', 'add'].includes(c.id));
       if (!yes) return req.safe;
