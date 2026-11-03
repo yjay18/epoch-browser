@@ -122,7 +122,7 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt, browserO
     const row = rows.find(r => r.name === input.skill);
     if (!row || !loaded.has(row.name)) S.bad('load the skill first');
     const action = row.snapshot.manifest.entries.skill.actions.find(a => a.name === input.action);
-    if (!action) S.bad('unknown skill action');
+    if (!action) S.bad('unknown action '+String(input.action).slice(0,100)+'; actions: '+row.snapshot.manifest.entries.skill.actions.map(a=>a.name).join(', '));
     // Revocation/disable takes effect even in an already-loaded conversation; edits need fresh approval.
     const current = catalog(P).find(r => r.id === row.id);
     if (
@@ -190,6 +190,7 @@ async function core(P, api, input, state) {
     const s = require('./settings-store').of(P);
     return api === 'settings.get' ? s.get(input.key) : s.set(input.key, input.value);
   }
+  if (['dashboards.set_widget_design','dashboards.set_dashboard_design'].includes(api)) return require('./widget-design').call(P,state,api.slice(11),input);
   if (api === 'dashboards.inspect') {dashboardTurn(state);if(require('./dashboards').of(P).get(input.id)?.id!==state.dashboardId)S.bad('inspect the attached dashboard only');return require('./dashboards').inspect(P,input.id,{model:state.model});}
   if (api === 'dashboards.list') return {...require('./dashboard-context').list(require('./dashboards').of(P).list()),types:require('./widget-types').of(P).list()};
   if (api === 'widget-types.create') {dashboardTurn(state);return require('./widget-types').of(P).add(input.type,state);}

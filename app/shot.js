@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, eight pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI, six Wave 2 navigation, eight Wave 2 keys, seven Wave 2 apps, four Wave 3 guard, six Wave 3 AI and four Wave 3 import and nine Wave 4 Layout and six Wave 4 Sources and nine Wave 4 Local scenes and two Wave 5 Base settings scenes and seven Wave 5 Listen and seven Wave 5 Image and seven Wave 5 Voice and nine W6 Tabs scenes and four Wave 6 UI scenes and two Wave 6 Spaces copy and six Wave 6 Downloads and four Wave 6 Browse and four Wave 6 Chat UI and three Wave 6 AI settings scenes and one reasoning picker scene and one Wave 6 Widget scene and three Wave 6 Memory and six Wave 6 Schedules scenes and four Wave 7 Widget view scenes and four Wave 7 Carousel scenes and one Lab workspaces scene and five W7 Yes cards and two W7 Restyle scenes (307 PNGs; --motion adds slow-motion frames with their own manifests), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI, six Wave 2 navigation, eight Wave 2 keys, seven Wave 2 apps, four Wave 3 guard, six Wave 3 AI and four Wave 3 import and nine Wave 4 Layout and six Wave 4 Sources and nine Wave 4 Local scenes and two Wave 5 Base settings scenes and seven Wave 5 Listen and seven Wave 5 Image and seven Wave 5 Voice and nine W6 Tabs scenes and four Wave 6 UI scenes and two Wave 6 Spaces copy and six Wave 6 Downloads and four Wave 6 Browse and four Wave 6 Chat UI and three Wave 6 AI settings scenes and one reasoning picker scene and one Wave 6 Widget scene and three Wave 6 Memory and six Wave 6 Schedules scenes and four Wave 7 Widget view scenes and four Wave 7 Carousel scenes and one Lab workspaces scene and five W7 Yes cards and two W7 Restyle scenes and six W8 Widget design scenes (313 PNGs; --motion adds slow-motion frames with their own manifests), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -13,7 +13,7 @@ const { nativeImage } = require('electron');
 const SIZES = [[1280, 800], [1440, 900]];
 const MOTION = process.argv.includes('--motion'); // slow-motion frames (§76) only on request: they outlast the normal run's deadline
 const W3_ANSWERS = { rewrite: 'Hello world. Thanks for the quick note, see you on Friday.', space: 'The Fresnel lens guided ships past the reef at night [1], and keepers read the tide from a brass gauge [1].', video: '[0:01] A welcome at the harbour\n[0:20] The tide turns at the lighthouse\n[0:41] A short goodbye' };
-const EXPECTED_PNGS = 307; // --motion frames (§76) keep their own manifests
+const EXPECTED_PNGS = 313; // --motion frames (§76) keep their own manifests
 const SETTLE_MS = 600; // a few frames after the DOM says ready; 300 ms caught stale frames on a loaded machine
 const TITLE = 'Account settings';
 const FIXTURE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${TITLE}</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ff6a2b'/%3E%3Cpath d='M9 9h9a7 7 0 0 1 0 14H9z' fill='white'/%3E%3C/svg%3E">
@@ -1652,6 +1652,10 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await require('./test/shotW7Wcar')({ p, profile, tabs, S, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS });
   }
 
+  async function passW8Widgets(p) {
+    await require('./test/shotW8Widgets')({ p, profile, tabs, S, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS });
+  }
+
   async function passW7LabClean(p) {
     await require('./test/shotW7LabClean')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS });
   }
@@ -2183,7 +2187,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
         if (!tabs.has(web)) web = tabs.create({ url }); // passTabs closed the fixture page; the phase scenes after it share a new one
-        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); await passWave3Guard(p); await passWave3Ai(p); await passWave3Import(p); await passWave4Layout(p); await passWave4Sources(p); await passWave4Local(p); await passWave5Base(p); await passWave5Listen(p); await passWave5Image(p); await passWave5Voice(p); await passW6Tabs(p); await passW6Ui(p); await passW6Spaces(p); await passW6Downloads(p); await passW6Browse(p); await passW6ChatUi(p); await passW6Widget(p); await passW6Mem(p); await passW6Aiset(p); await passW6Reasoning(p); await passW6Sched(p); await passW6SchedPanel(p); await passW7Wview(p); await passW7Wcar(p); await passW7LabClean(p); await passW7YesCards(p); await passW7Restyle(p); }
+        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); await passWave3Guard(p); await passWave3Ai(p); await passWave3Import(p); await passWave4Layout(p); await passWave4Sources(p); await passWave4Local(p); await passWave5Base(p); await passWave5Listen(p); await passWave5Image(p); await passWave5Voice(p); await passW6Tabs(p); await passW6Ui(p); await passW6Spaces(p); await passW6Downloads(p); await passW6Browse(p); await passW6ChatUi(p); await passW6Widget(p); await passW6Mem(p); await passW6Aiset(p); await passW6Reasoning(p); await passW6Sched(p); await passW6SchedPanel(p); await passW7Wview(p); await passW7Wcar(p); await passW7LabClean(p); await passW7YesCards(p); await passW7Restyle(p); await passW8Widgets(p); }
       tabs.close(web);
     }
     if (files.length !== EXPECTED_PNGS) throw new Error(`Expected ${EXPECTED_PNGS} PNGs, captured ${files.length}`);

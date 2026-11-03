@@ -8,7 +8,8 @@
  const column=v=>typeof v==='number'&&Number.isInteger(v)&&v>=0&&v<40?v:text(v,100);
  const formats=['plain','compact','currency','Jan 7','7 Jan 2027','relative'];
  function validate(v){
-  if(v==null)return {};if(JSON.stringify(v).length>64000)bad();keys(v,['filters','sort','search','limit','groupBy','highlights','columns','formats']);const out={};
+  if(v==null)return {};if(JSON.stringify(v).length>64000)bad();keys(v,['filters','sort','search','limit','groupBy','highlights','columns','formats','toolbar']);const out={};
+  if(v.toolbar!==undefined){if(!['inline','menu','hidden'].includes(v.toolbar))bad();out.toolbar=v.toolbar;}
   if(v.filters!==undefined)out.filters=bounded(v.filters,12).map(f=>{keys(f,['column','values']);return {column:column(f.column),values:[...new Set(bounded(f.values,100).map(x=>text(x,1000)))]};});
   if(v.sort!=null){keys(v.sort,['column','direction','kind']);if(!['asc','desc'].includes(v.sort.direction)||v.sort.kind!==undefined&&!['auto','text','date','number'].includes(v.sort.kind))bad();out.sort={column:column(v.sort.column),direction:v.sort.direction,...(v.sort.kind?{kind:v.sort.kind}:{})};}
   if(v.search!==undefined)out.search=typeof v.search==='boolean'?v.search:text(v.search,500);

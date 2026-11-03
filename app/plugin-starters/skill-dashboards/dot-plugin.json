@@ -274,6 +274,207 @@
             ],
             "additionalProperties": false
           }
+        },
+        {
+          "name": "set_widget_design",
+          "description": "Design the attached widget with a visual template, allow-listed look and scoped CSS. Uses drafts and Undo. Read list for revision.",
+          "api": "dashboards.set_widget_design",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "widget": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "integer"
+              },
+              "look": {
+                "type": "object",
+                "description": "Allow-listed design tokens; omitted keys stay as they are and null clears a key. density: compact/comfortable; chrome: card/flat/none.",
+                "properties": {
+                  "font": {
+                    "enum": [
+                      "sans",
+                      "mono",
+                      "dot",
+                      null
+                    ],
+                    "description": "dot = Dot's dot-matrix lettering"
+                  },
+                  "color": {
+                    "description": "Text: hex colour such as #ff6a2b, or null to clear"
+                  },
+                  "accent": {
+                    "description": "Accent (numbers' highlights, charts, progress): hex colour such as #ff6a2b, or null to clear"
+                  },
+                  "background": {
+                    "description": "Card background: hex colour such as #ff6a2b, or null to clear"
+                  },
+                  "border": {
+                    "description": "Card border: hex colour such as #ff6a2b, or null to clear"
+                  },
+                  "radius": {
+                    "description": "Corner radius in px, a whole number 0-32, or null"
+                  },
+                  "size": {
+                    "enum": [
+                      "small",
+                      "normal",
+                      "large",
+                      "huge",
+                      null
+                    ],
+                    "description": "Text size"
+                  },
+                  "density": {
+                    "enum": [
+                      "compact",
+                      "comfortable",
+                      null
+                    ]
+                  },
+                  "header": {
+                    "enum": [
+                      true,
+                      false,
+                      null
+                    ]
+                  },
+                  "footer": {
+                    "enum": [
+                      true,
+                      false,
+                      null
+                    ]
+                  },
+                  "colour": {
+                    "description": "Text: hex colour such as #ff6a2b, or null to clear"
+                  },
+                  "chrome": {
+                    "enum": [
+                      "card",
+                      "flat",
+                      "none",
+                      null
+                    ]
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              },
+              "css": {
+                "type": "string",
+                "maxLength": 8192
+              },
+              "template": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "widget",
+              "revision"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "set_dashboard_design",
+          "description": "Design the attached dashboard with a visual template, allow-listed look and scoped CSS. Uses drafts and Undo. Read list for revision.",
+          "api": "dashboards.set_dashboard_design",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "dashboard": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "integer"
+              },
+              "look": {
+                "type": "object",
+                "description": "Allow-listed design tokens; omitted keys stay as they are and null clears a key. density: compact/comfortable; chrome: card/flat/none.",
+                "properties": {
+                  "font": {
+                    "enum": [
+                      "sans",
+                      "mono",
+                      "dot",
+                      null
+                    ],
+                    "description": "dot = Dot's dot-matrix lettering"
+                  },
+                  "color": {
+                    "description": "Text: hex colour such as #ff6a2b, or null to clear"
+                  },
+                  "accent": {
+                    "description": "Accent (numbers' highlights, charts, progress): hex colour such as #ff6a2b, or null to clear"
+                  },
+                  "background": {
+                    "description": "Card background: hex colour such as #ff6a2b, or null to clear"
+                  },
+                  "border": {
+                    "description": "Card border: hex colour such as #ff6a2b, or null to clear"
+                  },
+                  "radius": {
+                    "description": "Corner radius in px, a whole number 0-32, or null"
+                  },
+                  "size": {
+                    "enum": [
+                      "small",
+                      "normal",
+                      "large",
+                      "huge",
+                      null
+                    ],
+                    "description": "Text size"
+                  },
+                  "density": {
+                    "enum": [
+                      "compact",
+                      "comfortable",
+                      null
+                    ]
+                  },
+                  "header": {
+                    "enum": [
+                      true,
+                      false,
+                      null
+                    ]
+                  },
+                  "footer": {
+                    "enum": [
+                      true,
+                      false,
+                      null
+                    ]
+                  },
+                  "colour": {
+                    "description": "Text: hex colour such as #ff6a2b, or null to clear"
+                  },
+                  "chrome": {
+                    "enum": [
+                      "card",
+                      "flat",
+                      "none",
+                      null
+                    ]
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              },
+              "css": {
+                "type": "string",
+                "maxLength": 8192
+              }
+            },
+            "required": [
+              "dashboard",
+              "revision"
+            ],
+            "additionalProperties": false
+          }
         }
       ],
       "apis": [
@@ -283,7 +484,9 @@
         "lab.widget",
         "dashboards.edit",
         "dashboards.inspect",
-        "widget-types.create"
+        "widget-types.create",
+        "dashboards.set_widget_design",
+        "dashboards.set_dashboard_design"
       ]
     }
   },
