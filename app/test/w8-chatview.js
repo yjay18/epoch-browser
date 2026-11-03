@@ -39,6 +39,11 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   V.register({ handle: (ch, fn, from) => { channels[ch] = fn; assert.equal(from, 'chat'); }, forProfile: () => ({ raiseShell() {} }) });
   const call = p => channels['chat:viewer'](p, { profile: P, W, sender: source });
   assert.equal(V.session(P, 'aaaaaaaaaaaaaaaa', W, dock), null, 'dock never gets a viewer');
+  W.tabs.splitOf = id => [7, 9].includes(id) ? { left: 7, right: 9 } : null; W.tabs.pageFor = id => id === 9 ? {} : null;
+  assert.equal(V.session(P, 'aaaaaaaaaaaaaaaa', W, source), null, 'a chat tab split beside a web page drives that page, not a viewer');
+  W.tabs.splitOf = id => [7, 8].includes(id) ? { left: 7, right: 8 } : null;
+  assert.ok(V.session(P, 'cccccccccccccccc', W, source), 'beside another Dot page the viewer still opens');
+  V.closeChat(P, 'cccccccccccccccc'); delete W.tabs.splitOf; delete W.tabs.pageFor;
   const session = V.session(P, 'aaaaaaaaaaaaaaaa', W, source);
   const first = session.open('https://a.test/'); await first.navigate('https://a.test/');
   const rect = { x: 450, y: 80, width: 450, height: 620 };

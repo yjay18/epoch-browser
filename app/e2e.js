@@ -1058,10 +1058,11 @@ async function main() {
   const closed = new Promise(res => win.once('closed', res));
   win.close(); await closed;
   const saved = JSON.parse(fs.readFileSync(path.join(pdir, 'session.json'), 'utf8'));
-  const basicSession = { ...saved, spaces: Object.fromEntries(Object.entries(saved.spaces).map(([name, state]) => [name, { ...state, tabs: state.tabs.map(t => { const { title, favicon, history, lastUsedAt, ...basic } = t; return basic; }) }])) };
+  const basicSession = { ...saved, spaces: Object.fromEntries(Object.entries(saved.spaces).map(([name, state]) => [name, { ...state, tabs: state.tabs.map(t => { const { title, favicon, history, lastUsedAt, lastActiveAt, ...basic } = t; return basic; }) }])) };
   check('session.json v2 keeps layout while adding bounded navigation metadata', JSON.stringify(basicSession) === JSON.stringify({ v: 2, current: WORK, spaces: {
     home: { tabs: [{ url: 'dot://home', active: false }, { url: BASE + '/', active: true }, { url: BASE + '/next', active: false }] },
     [WORK]: { tabs: [{ url: 'dot://home', active: false }, { url: BASE + '/?work', active: true }] } } }), saved);
+  check('session.json keeps lastActiveAt as a past timestamp only (§115)', Object.values(saved.spaces).flatMap(s => s.tabs).every(t => Number.isSafeInteger(t.lastActiveAt) && t.lastActiveAt > 0 && t.lastActiveAt <= Date.now()), saved);
   check('session navigation contains URLs and titles only', Object.values(saved.spaces).flatMap(s => s.tabs).every(t => !t.history || t.history.entries.length <= 100 && t.history.entries.every(e => Object.keys(e).every(k => ['url', 'title'].includes(k)))));
   check('session.json is the profile\'s own, owner-only', (fs.statSync(path.join(pdir, 'session.json')).mode & 0o777) === 0o600 && !fs.existsSync(path.join(userData, 'session.json')));
   // pass D1 (25.8): a damaged filter-list cache falls back to the shipped lists in the relaunch child

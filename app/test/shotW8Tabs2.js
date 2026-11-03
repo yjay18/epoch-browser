@@ -16,6 +16,7 @@ module.exports = async ({ p, profile, tabs, S, loaded, until, shoot, sleep, sett
     const make = async route => { const id = tabs.create({ url: base + route }); await loaded(id); return id; };
     const front = await make('/desk'), a = await make('/colour'), b = await make('/type'); tabs.activate(front);
     const turn = require('../tab-activity').researchTurn(tabs, () => 'Design research'); turn.add(a); turn.add(b);
+    await until('W8 Tabs2 preview capture', () => !tabs.wcOf(b).isBeingCaptured()); // the hover preview captures each loaded tab; a captured tab stays awake (§95)
     if (!await tabs.discard(b)) throw Error('W8 Tabs2 shot tab did not sleep');
     await until('W8 Tabs2 research strip with fading off', () => S(`!document.documentElement.classList.contains('fade-sleeping-tabs') && [...document.querySelectorAll('.tab:not(.leaving)')].some(t=>t.dataset.id==='${b}' && t.classList.contains('sleeping') && getComputedStyle(t.querySelector('.t')).opacity==='1')`));
     await sleep(settle); await shoot(p + 'w8-tabs2-research');

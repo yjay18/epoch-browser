@@ -122,8 +122,13 @@ function wake(r, p) {
   });
   return pg;
 }
+// A chat tab the owner split beside a web page drives that page (pass 6), so it gets no viewer for the turn.
+function besidePage(W, source) {
+  const id = W.tabs.idOf(source), s = W.tabs.splitOf?.(id), other = s && (s.left === id ? s.right : s.left);
+  return other != null && !!W.tabs.pageFor?.(other);
+}
 function session(P, chatId, W, source, saved = []) {
-  if (!fullSender(W, source)) return null;
+  if (!fullSender(W, source) || besidePage(W, source)) return null;
   let r = find(P, chatId, source);
   if (!r) {
     r = { P, chatId, W, source, tabId: W.tabs.idOf(source), open: true, active: null, rect: null,

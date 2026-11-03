@@ -10416,7 +10416,8 @@ No hint or helper copy, new dependency, web storage or general-purpose renderer 
 
 `chat-store` establishes viewer authority from the actual sending WebContents and its bound window's chat-tab
 membership, never a renderer-supplied mode flag. Docked chat, `/do`, schedules and other callers retain their
-existing routing. `agent.browserTools` sends `new_tab`, `open_tab`, search/navigate, click and type to chat-owned
+existing routing. A full chat tab the owner split beside a web page (§25.5) gets no viewer for that turn: its
+instant commands and browsing act on the page beside it and the pair stays, as in pass 6. `agent.browserTools` sends `new_tab`, `open_tab`, search/navigate, click and type to chat-owned
 ghosts. The instant open/search path uses the same viewer. Owner-tab listing, switching, grouping, closing and
 explicit numbered owner-page reads still use the real tab manager and its existing consent/typing checks.
 `page-context` receives a window-bound lookup adapter: viewer ids are negative, normal tab ids remain unchanged,
@@ -10523,7 +10524,8 @@ fixtures and a scripted provider:
 - `W8 Tabs2 close inactive tabs waits on a Yes card listing them`
 - `W8 Tabs2 Yes closes only the selected inactive tabs`
 
-`passW8Tabs2` calls `test/shotW8Tabs2.js` for one research strip with a sleeping tab and fading off, restoring the
+`passW8Tabs2` calls `test/shotW8Tabs2.js` for one research strip with a sleeping tab and fading off (it waits for the
+tab-hover preview capture to end first, since a captured tab stays awake (§95), as the `96-sleeping-tab` scene does), restoring the
 space, tabs, layout and setting afterward. `shot.js` and e2e's fixed PNG totals increase by exactly one: **316 → 317** on its own, **318 → 319** once merged after §114.
 Settings opens once per window, so the e2e first closes a settings tab an earlier suite left (W7 Lab cleanup leaves
 one in its space); otherwise opening it switches the strip away from the sleeping tab and both fade checks fail in
