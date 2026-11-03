@@ -708,7 +708,7 @@ function create(c = {}) {
     chats = [chat, ...chats.filter(c => c !== chat)]; chat.at = now;
     if (p.fromBar) barChatId = chat.id;
     emit('chat:update', { kind: 'start', chatId: chat.id, nonce, fromBar: p.fromBar === true, lab: chat.lab === true, dashboardId: chat.dashboardId || null, dashboardName: chat.dashboardName || '', title: chat.title, user: pub(user), reply: pub(reply) });
-    const viewer = require('./chat-viewer').session(prof, chat.id, ownerWindow, sender, chat.viewerUrls);
+    const viewer = require('./chat-viewer').turn(prof, chat.id, ownerWindow, sender, chat.viewerUrls);
     let r;
     try {
       r = await abortable(require('./agent').quick({ text, profile: prof, signal: ctrl.signal, viewer,
@@ -814,7 +814,7 @@ function create(c = {}) {
       changed: () => { persist(); emit('chat:update', { kind: 'consent', chatId: chat.id, messageId: reply.id, consentCards: reply.consentCards }); } });
     consents.set(chat.id, consent);
     const turnPrompt = consent.prompt;
-    const viewer = require('./chat-viewer').session(prof, chat.id, ownerWindow, sender, chat.viewerUrls);
+    const viewer = require('./chat-viewer').turn(prof, chat.id, ownerWindow, sender, chat.viewerUrls);
     const pageCalls = new Set();
     let toolCallId;
     try {

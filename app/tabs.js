@@ -1007,6 +1007,8 @@ function createManager(o) {
   function lastWebTab() {
     const a = tabs.get(active);
     if (a && !a.internal) return a.id;
+    const s = pairs.get(active), b = s && tabs.get(s.left === active ? s.right : s.left);
+    if (b && alive(b) && !b.internal) return b.id; // a Dot page split beside a page (25.5): the page beside it, what the owner sees
     const t = tabs.get(lastWeb.get(current));
     return t && alive(t) && t.space === current && !t.internal ? t.id : null;
   }
@@ -1754,6 +1756,7 @@ if (require.main === module) {
   // an address typed on a split's internal side: a new web tab takes that side
   const sset = D.openSettings(); D.split(r3, sset);
   assert.strictEqual(D.activeId(), sset, 'the active one of the two keeps focus');
+  assert.strictEqual(D.lastWebTab(), r3, 'a Dot page split beside a page: the page beside it, not the last web tab shown');
   D.navigate(sset, 'https://after.example/');
   const nw = D.activeId();
   assert.ok(nw !== sset && !D.has(sset) && D.wcOf(nw).getURL() === 'https://after.example/');

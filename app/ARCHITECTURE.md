@@ -10416,8 +10416,11 @@ No hint or helper copy, new dependency, web storage or general-purpose renderer 
 
 `chat-store` establishes viewer authority from the actual sending WebContents and its bound window's chat-tab
 membership, never a renderer-supplied mode flag. Docked chat, `/do`, schedules and other callers retain their
-existing routing. A full chat tab the owner split beside a web page (§25.5) gets no viewer for that turn: its
-instant commands and browsing act on the page beside it and the pair stays, as in pass 6. `agent.browserTools` sends `new_tab`, `open_tab`, search/navigate, click and type to chat-owned
+existing routing. A full chat tab the owner split beside a web page (§25.5) gets no viewer for that turn
+(`chat-viewer.turn`; binding a conversation there still works): a viewer kept from an earlier turn closes, its
+instant commands navigate the page beside it in place (a new tab only when asked) so the pair stays, and
+`tabs.lastWebTab` and `agent.frontId` both name that page from the Send-time tab, so "this page" reads and browser
+actions share one target. `agent.browserTools` sends `new_tab`, `open_tab`, search/navigate, click and type to chat-owned
 ghosts. The instant open/search path uses the same viewer. Owner-tab listing, switching, grouping, closing and
 explicit numbered owner-page reads still use the real tab manager and its existing consent/typing checks.
 `page-context` receives a window-bound lookup adapter: viewer ids are negative, normal tab ids remain unchanged,

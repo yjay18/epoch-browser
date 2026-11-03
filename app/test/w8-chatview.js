@@ -40,9 +40,17 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   const call = p => channels['chat:viewer'](p, { profile: P, W, sender: source });
   assert.equal(V.session(P, 'aaaaaaaaaaaaaaaa', W, dock), null, 'dock never gets a viewer');
   W.tabs.splitOf = id => [7, 9].includes(id) ? { left: 7, right: 9 } : null; W.tabs.pageFor = id => id === 9 ? {} : null;
-  assert.equal(V.session(P, 'aaaaaaaaaaaaaaaa', W, source), null, 'a chat tab split beside a web page drives that page, not a viewer');
+  assert.equal(V.turn(P, 'aaaaaaaaaaaaaaaa', W, source), null, 'a chat tab split beside a web page drives that page, not a viewer');
+  const bound = await call({ chatId: 'cccccccccccccccc', action: 'bind' });
+  assert.ok(bound.ok && Array.isArray(bound.pages), 'a conversation opened in a split still binds its viewer');
+  const kept = V.session(P, 'cccccccccccccccc', W, source), keptPg = kept.open('https://kept.test/'); await keptPg.navigate('https://kept.test/');
+  await call({ chatId: 'cccccccccccccccc', action: 'layout', open: true, rect: { x: 450, y: 80, width: 450, height: 620 } });
+  assert.ok(children.has(ghosts.get(keptPg.id).view)); const mark = sent.length;
+  assert.equal(V.turn(P, 'cccccccccccccccc', W, source), null);
+  assert.ok(!children.has(ghosts.get(keptPg.id).view) && sent.slice(mark).some(([ch, d]) => ch === 'chat:viewer-update' && d.open === false && d.pages.every(p => !p.driving)),
+    'a split-targeted turn hides the viewer kept from an earlier turn and tells the page');
   W.tabs.splitOf = id => [7, 8].includes(id) ? { left: 7, right: 8 } : null;
-  assert.ok(V.session(P, 'cccccccccccccccc', W, source), 'beside another Dot page the viewer still opens');
+  assert.ok(V.turn(P, 'cccccccccccccccc', W, source), 'beside another Dot page the viewer still opens');
   V.closeChat(P, 'cccccccccccccccc'); delete W.tabs.splitOf; delete W.tabs.pageFor;
   const session = V.session(P, 'aaaaaaaaaaaaaaaa', W, source);
   const first = session.open('https://a.test/'); await first.navigate('https://a.test/');

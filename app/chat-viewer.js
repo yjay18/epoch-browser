@@ -122,13 +122,19 @@ function wake(r, p) {
   });
   return pg;
 }
-// A chat tab the owner split beside a web page drives that page (pass 6), so it gets no viewer for the turn.
 function besidePage(W, source) {
   const id = W.tabs.idOf(source), s = W.tabs.splitOf?.(id), other = s && (s.left === id ? s.right : s.left);
   return other != null && !!W.tabs.pageFor?.(other);
 }
+// A turn's viewer. A chat tab the owner split beside a web page drives that page (pass 6): no viewer, and one kept from an earlier turn steps aside.
+function turn(P, chatId, W, source, saved) {
+  if (!fullSender(W, source) || !besidePage(W, source)) return session(P, chatId, W, source, saved);
+  const r = find(P, chatId, source);
+  if (r) { r.open = false; for (const p of r.pages) p.driving = false; emit(r); layout(W); }
+  return null;
+}
 function session(P, chatId, W, source, saved = []) {
-  if (!fullSender(W, source) || besidePage(W, source)) return null;
+  if (!fullSender(W, source)) return null;
   let r = find(P, chatId, source);
   if (!r) {
     r = { P, chatId, W, source, tabId: W.tabs.idOf(source), open: true, active: null, rect: null,
@@ -238,4 +244,4 @@ function register(c) {
     return BAD;
   }, 'chat');
 }
-module.exports = { CAP, SLEEP_MS, route, eviction, urlsOnly, rectInside, fullSender, session, register, layout, closeChat, closeWindow, paneRect };
+module.exports = { CAP, SLEEP_MS, route, eviction, urlsOnly, rectInside, fullSender, session, turn, register, layout, closeChat, closeWindow, paneRect };

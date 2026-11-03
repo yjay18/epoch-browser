@@ -868,8 +868,8 @@ function siteUrl(P, m, target) {
  * The tab the agent drives on the front screen: the active (focused) one, or, when that is a Dot page such as the chat
  * tab beside a page in a split view (ARCHITECTURE.md 25.5), the page beside it, which is what the owner sees.
  */
-function frontId(m) {
-  const id = m.activeId(), s = typeof m.splitOf === 'function' ? m.splitOf(id) : null;
+function frontId(m, id = m.activeId()) {
+  const s = typeof m.splitOf === 'function' ? m.splitOf(id) : null;
   const other = s && (s.left === id ? s.right : s.left);
   return s && !m.pageFor(id) && m.pageFor(other) ? other : id;
 }
@@ -883,6 +883,7 @@ async function quick({ text, profile, log = () => {}, confirm, signal, createTab
   const q = quickIntent(text);
   const P = profileOr(profile), m = q && tabsOf(P);
   if (!q || !m) return null;
+  const id = frontId(m), beside = id !== m.activeId(); // beside: a Dot page such as chat focused beside this page in a split, which drives it (25.5)
   const dashboards = (() => { try { return require('./dashboards').of(P).state.dashboards; } catch { return []; } })();
   const dash = name => dashboards.find(d => d.slug === name.toLowerCase() || d.name.toLowerCase() === name.toLowerCase());
   const d = q.kind === 'dashboard' ? dash(q.name) : q.kind === 'site' && !q.where && !/[./:]/.test(q.target) ? dash(q.target) : null; // "go to work": the owner's own dashboard first
@@ -910,11 +911,11 @@ async function quick({ text, profile, log = () => {}, confirm, signal, createTab
   try { await require('./safe-browsing').agentCheck(url, P); }
   catch (e) { log({ kind: 'error', text: e.message }); return { ok: false, error: e.code, message: e.message }; }
   const host = hostOf(url).replace(/^www\./, '');
-  const id = frontId(m), cur = m.list().tabs.find(t => t.id === id);
+  const cur = m.list().tabs.find(t => t.id === id);
   const summary = q.kind === 'search' ? `Searched for “${short(q.query, 60)}”` : `Opened ${host}`;
   log({ kind: 'tool', text: `${q.kind === 'search' ? 'search' : 'navigate'} · ${short(url, 120)}` });
   if (!viewer && cur && !cur.internal && cur.url === url && q.where !== 'new') return { ok: true, summary: `Already on ${host}`, url, tabId: id };
-  const reuse = !viewer && cur && !cur.internal && q.where !== 'new' && (q.where === 'here' || cur.isHome || !/^https?:/i.test(cur.url));
+  const reuse = !viewer && cur && !cur.internal && q.where !== 'new' && (q.where === 'here' || beside || cur.isHome || !/^https?:/i.test(cur.url));
   const viewerPage = viewer?.open(url, q.where === 'new');
   const tabId = viewerPage ? viewerPage.tabId : reuse ? id : createTab ? await createTab({ url: 'about:blank' }) : m.create({ url: 'about:blank' }), page = viewerPage || m.pageFor(tabId);
   if (!page) return { ok: false, error: 'no-tab', message: 'no tab to act in' };
@@ -1340,7 +1341,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     const m = require('./tabs').of(profile);
     tabManager = m;
     startTabId ??= m.activeId();
-    const fid = frontId(m);
+    const fid = frontId(m, startTabId); // the tab the owner sent from, so reads and actions share one Send-time target
     startingPage = m.pageFor(fid);
     if (startingPage && startingPage.tabId == null) startingPage.tabId = fid;
     space = m.currentSpace();
@@ -3166,7 +3167,10 @@ if (require.main === module && process.argv.includes('--selftest')) {
     let split48 = null; fakeM.splitOf = id => (split48 && (split48.left === id || split48.right === id) ? split48 : null);
     reset48('https://a.test/'); T48.active = 7; split48 = { left: 7, right: 1 }; // 7: the chat tab (a Dot page: no page handle)
     assert.equal(frontId(fakeM), 1, 'a Dot page focused in a split: the page beside it');
+    assert.equal(frontId({ ...fakeM, activeId: () => 2 }, 7), 1, 'from the tab the owner sent from, not the one active now');
     assert.deepEqual([(await quick({ text: 'go to example.org here' })).tabId, T48.made], [1, []], 'an instant command acts there, no new tab');
+    assert.deepEqual([(await quick({ text: 'open example.net' })).tabId, T48.made], [1, []], 'without "here" too: the pair stays on screen');
+    assert.notEqual((await quick({ text: 'open example.com in a new tab' })).tabId, 1, 'a new tab only when the owner asks for one');
     rec(2, 'https://b.test/'); T48.active = 2; split48 = { left: 1, right: 2 };
     assert.equal(frontId(fakeM), 2, 'two pages: the focused side');
     split48 = null; T48.active = 7; assert.equal(frontId(fakeM), 7, 'no split: the active tab'); delete fakeM.splitOf;
