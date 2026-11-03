@@ -2124,6 +2124,7 @@ function onTabs() {
   if (!menu.hidden) renderMenu();
 }
 dot.on('tabs:update', d => {
+  document.documentElement.classList.toggle('fade-sleeping-tabs', d?.fadeSleepingTabs === true);
   tabs = Array.isArray(d?.tabs) ? d.tabs : []; activeId = d?.activeId ?? activeId;
   groupList = (Array.isArray(d?.groups) ? d.groups : []).filter(g => Number.isInteger(g?.id) && typeof g.name === 'string')
     .map(g => ({ id: g.id, name: g.name.slice(0, 40), color: g.color, collapsed: g.collapsed === true }));

@@ -245,6 +245,7 @@ const layoutKey = m => JSON.stringify(Object.entries(m.listAll().spaces).map(([s
 /** One owner chat turn, bound to its starting window. Mutations use the same model and reopen path as the menus. */
 function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm = async () => false, signal, startId = m?.activeId(), onOpened, tabNumber } = {}) {
   let before = null, after = null, settled = false, conflicted = false, declined = false;
+  const inactiveTargets = new Map();
   const closed = [], opened = new Set(), touched = new Set(), changes = [], decisions = new Map();
   const all = () => Object.values(m.listAll().spaces).flatMap(s => s.tabs);
   const live = () => m && (!m.profile || require('./tabs').managerOf(m.activeId()) === m);
@@ -256,11 +257,15 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
   async function call(name, input = {}, policy = {}) {
     check();
     if (!CHAT_TOOLS.includes(name)) throw new Error('unknown tab tool');
-    if (name === 'list_tabs') return { ok: true, tabs: all().map(t => {
-      const g = t.group == null ? null : m.groupOf(t.group);
-      let host = ''; try { host = new URL(t.url).host; } catch {}
-      return { id: t.id, title: t.title, host, group: g ? { id: g.id, name: g.name, color: g.color } : null, pinned: !!t.pinned, start: t.id === startId, active: t.id === m.activeId(), ...(tabNumber?.(t.id) ? { n: tabNumber(t.id) } : {}) };
-    }), colors: COLORS };
+    if (name === 'list_tabs') {
+      const activity = require('./tab-activity'), now = Date.now(), rows = activity.filter(m, all(), input, now);
+      if (input.inactiveFor !== undefined) for (const t of rows) inactiveTargets.set(t.id, { minutes: input.inactiveFor, at: t.lastActiveAt });
+      return { ok: true, tabs: rows.map(t => {
+        const g = t.group == null ? null : m.groupOf(t.group);
+        let host = ''; try { host = new URL(t.url).host; } catch {}
+        return { id: t.id, title: t.title, host, group: g ? { id: g.id, name: g.name, color: g.color } : null, pinned: !!t.pinned, start: t.id === startId, active: t.id === m.activeId(), lastActive: t.id === m.activeId() ? 0 : activity.minutesAgo(t, now), sleeping: !!t.sleeping, audible: !!t.audible, space: t.space, ...(tabNumber?.(t.id) ? { n: tabNumber(t.id) } : {}) };
+      }), colors: COLORS };
+    }
     if (name === 'switch_tab') return require('./w7-chattabs').switchTab(m, input);
     let ids = input.ids, g;
     if (name === 'close_group') { g = m.groupOf(input.group); if (!g) throw new Error('no such group here'); ids = g.tabs; }
@@ -292,13 +297,17 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
     const target = name === 'open_tab' ? input.url : JSON.stringify([ids.slice().sort((a, b) => a - b), name === 'group_tabs' ? [input.name, input.color, input.group] : null]);
     const permission = name === 'close_group' ? 'close_tabs' : name;
     const key = permission + '\0' + target;
-    if (policy.reason || tainted() || !ownerAsked(name)) {
-      if (!decisions.has(key)) decisions.set(key, Promise.resolve(confirm({ action: permission, target, question: policy.question || action + (name === 'open_tab' ? ' on ' + new URL(input.url).host : '') + '?', reason: policy.reason, origin: policy.host || (name === 'open_tab' ? new URL(input.url).host : ''), signal })));
+    const inactiveClose = ['close_tabs', 'close_group'].includes(name) && ids.some(id => inactiveTargets.has(id));
+    const unchangedInactive = () => !inactiveClose || require('./tab-activity').selectionUnchanged(m, ids, inactiveTargets);
+    if (!unchangedInactive()) throw new Error('these tabs changed or are in use');
+    if (inactiveClose || policy.reason || tainted() || !ownerAsked(name)) {
+      if (!decisions.has(key)) decisions.set(key, Promise.resolve(confirm({ action: permission, target, question: policy.question || action + (name === 'open_tab' ? ' on ' + new URL(input.url).host : '') + '?', detail: name === 'close_tabs' || name === 'close_group' ? require('./tab-activity').closeDetails(m, ids) : undefined, reason: policy.reason, origin: policy.host || (name === 'open_tab' ? new URL(input.url).host : ''), signal })));
       if (!await decisions.get(key)) { declined = true; throw new Error('tab change declined; do not retry'); }
       if (name === 'open_tab') decisions.delete(key);
     }
 
     check();
+    if (!unchangedInactive()) throw new Error('these tabs changed or are in use');
     if (requestedLayout !== layoutKey(m)) throw new Error('these tabs changed while asking');
     if (before && after !== requestedLayout) conflicted = true;
     // Revalidate after a permission card: native owner input and other tasks may have changed the target tabs.
@@ -388,7 +397,10 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
     const text = out.join(' · ');
     return text ? text[0].toUpperCase() + text.slice(1) : '';
   }
-  return { call, command, undo, summary, keep: () => { settled = true; } };
+  return { call, command, undo, summary, keep: () => { settled = true; }, ownLayout(change) {
+    const previous = layoutKey(m); change();
+    if (before && after === previous) after = layoutKey(m);
+  } };
 }
 
 const quiet = p => { Promise.resolve(p).catch(() => {}); };
@@ -808,7 +820,7 @@ if (require.main === module) {
     M.active = 4;
     const baseline = M.listAll(), edits = chatTurn(P, M, { tainted: () => false, confirm: () => { throw new Error('owner edit asked first'); } });
     const listed = await edits.call('list_tabs');
-    assert.deepEqual(listed.colors, COLORS); assert.deepEqual(Object.keys(listed.tabs[0]), ['id', 'title', 'host', 'group', 'pinned', 'start', 'active']);
+    assert.deepEqual(listed.colors, COLORS); assert.deepEqual(Object.keys(listed.tabs[0]), ['id', 'title', 'host', 'group', 'pinned', 'start', 'active', 'lastActive', 'sleeping', 'audible', 'space']);
     assert.equal(listed.tabs[0].pinned, true); assert.equal(listed.tabs[1].group.name, 'Before');
     await assert.rejects(edits.call('close_tabs', { ids: [1, 2] }), /pinned/);
     await assert.rejects(edits.call('group_tabs', { ids: [1], name: 'No', color: PALETTE[0] }), /pinned/);

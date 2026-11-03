@@ -10316,3 +10316,68 @@ debugger refusal, Escape/arrows/Enter, Google-only fixture import and continue r
 The baseline is **308 PNGs** (307 + 1), in `shot.js` and the e2e assertion/header. Electron e2e, native screenshots,
 real Keychain consent and actual Google sign-in are not run in this environment.
 
+
+## 115. Tab activity, research groups and fading
+
+`tab-activity.js` owns timestamp validation, inactive selection, bounded close-card details and turn-local research
+grouping. `tabs.js` tracks `lastActiveAt` separately from sleep/archive's `lastUsedAt`: activation, visible owner input
+and leaving the front update it; a tab still in front (including either visible split pane) reports now. Creation
+initializes unknown activity to now. Session metadata keeps only safe, nonnegative integer timestamps no later than
+now. `session.js` retains them, and main restores background activity after activating the saved spaces and splits.
+Legacy sessions start with fresh activity. Existing private-window save guards remain: activity and groups live only
+in memory, and the fade preference uses the private profile's memory settings copy.
+
+`list_tabs` adds `lastActive` (elapsed minutes, possibly fractional), `sleeping`, `audible` and `space`; existing group,
+pinned, active, start and read-number fields remain. Its optional `inactiveFor` accepts a finite nonnegative number
+of minutes and rejects unknown fields. It excludes the active, pinned, audible and owner-typing tabs, and never
+infers inactivity from sleeping alone. The built-in browsing skill suggests 60 minutes when the owner gives no
+duration. Closing ids selected by that filter always uses the existing §104 Yes card with quoted titles and hosts
+for every target. Per-row bounds keep all 500 possible targets within the card's 70,000-character detail limit.
+Activity, audibility, pin, typing and exact layout are checked again after approval, so use while a card waits cancels
+the close. Existing Stop/No behavior, sender/profile/main-frame checks, Undo and reopen paths remain. Page/model
+metadata conveys no authority, and no new IPC, page content, network request or persisted grant is introduced.
+
+Only docked owner chat (including bar-origin turns) creates a research tracker. The second real HTTP(S) tab opened
+by the turn creates one group from the chat title (sentence case, at most 40 characters) and the next existing palette
+colour; one tab remains ungrouped, and later same-space tabs join. Both `open_tab` and front-screen `new_tab` feed the
+tracker. Background tabs promoted by **Keep these tabs** feed it too. Existing tabs never enter it; pins, splits with
+an existing owner tab, tabs the owner grouped/ungrouped, dissolved groups and owner-renamed groups are respected.
+The final generated chat title can update the group's original name; the trusted own-layout hook keeps opening Undo
+valid without accepting unrelated owner layout changes. Automatic grouping needs no Yes card; Ungroup remains the
+ordinary reversal. The full chat-tab path is unchanged.
+
+Settings › Browsing adds **Fade sleeping tabs**, alongside the unused-tab setting, with no helper copy. The new
+profile boolean `fadeSleepingTabs` defaults to false and rejects non-booleans. `tabs:update` carries the enabled
+preference to the strip and rail; setting changes refresh each window of the profile. Only
+`:root.fade-sleeping-tabs` enables the existing half-opacity title/icon and dotted LED. Off uses awake styling.
+The switch supports Tab/Space, Enter, arrows to set its value and Escape back to the section heading. Existing
+settings switches, shared black/orange themes, §76 motion/reduced-motion behavior and focus-visible controls are reused; no surface or animation is added.
+
+`test/w8-tabs2.js`, appended to `npm run check`, uses fake Electron views, a fake clock and disposable storage. It
+covers timestamp tracking/restoration, private memory-only settings/activity, invalid timestamps/filters, inactive
+exclusions, Yes/revalidation/Undo, one-versus-many groups, moved/ungrouped/renamed/split-owner tabs, docked-only browser
+routing, final-title Undo, kept background research, bounded card lists, fade validation and switch keyboard behavior. `test/e2eW8Tabs2.js`
+runs in the full hidden suite and with `DOT_E2E_ONLY=tabs2`, using loopback fixtures and a scripted provider:
+
+- `W8 Tabs2 runner stays hidden`
+- `W8 Tabs2 sleeping fixture discards`
+- `W8 Tabs2 sleeping title and icon stay opaque by default`
+- `W8 Tabs2 a web sender cannot set fading`
+- `W8 Tabs2 toggle restores half-opacity sleeping title and icon`
+- `W8 Tabs2 disabling fading restores awake appearance`
+- `W8 Tabs2 docked research opens two tabs in one named group`
+- `W8 Tabs2 inactive filter uses the fake clock and excludes pinned and active tabs`
+- `W8 Tabs2 close inactive tabs waits on a Yes card listing them`
+- `W8 Tabs2 Yes closes only the selected inactive tabs`
+
+`passW8Tabs2` calls `test/shotW8Tabs2.js` for one research strip with a sleeping tab and fading off, restoring the
+space, tabs, layout and setting afterward. `shot.js` and e2e's fixed PNG totals increase by exactly one: **316 → 317**.
+Two full `npm run check` runs passed. The final repeat hit the existing `history.js` CPU benchmark assertion,
+including isolated retries; all remaining checks and the affected feature checks pass. Syntax validation passes.
+Electron e2e, screenshots and visual/keyboard runtime proof remain for the integrator because this worktree cannot
+run Electron. No dependency or commit is added.
+
+Files: `tab-activity.js`, `tabs.js`, `session.js`, `main.js`, `tab-actions.js`, `agent.js`, `chat-store.js`,
+`chat-consent.js`, `settings-store.js`, `pages/settings.html`, `pages/settings.js`, `shell/shell.js`, `shell/shell.css`,
+`plugin-starters/skill-browsing/{dot-plugin.json,instructions.md}`, `test/{w8-tabs2,e2eW8Tabs2,shotW8Tabs2}.js`,
+`package.json`, `e2e.js`, `shot.js` and this section.

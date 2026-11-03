@@ -275,7 +275,7 @@ function createManager(o) {
     const warning = require('./safe-browsing').warningOf(wc);
     const url = warning ? warning.displayUrl : home ? HOME_LABEL : t.internal ? INTERNAL[t.internal].label : err ? (isHomeUrl(err.url) ? HOME_LABEL : err.url) : raw;
     return require('./page-document').stamp({
-      id: t.id,
+      id: t.id, lastActiveAt: visibleIds().includes(t.id) ? Date.now() : t.lastActiveAt,
       title: home ? 'Home' : t.internal ? INTERNAL[t.internal].title : err ? hostOf(err.url) : (title && title !== raw ? title : (t.lazy && t.savedTitle) || hostOf(raw)),
       url,
       loading: wc.isLoading(),
@@ -310,6 +310,7 @@ function createManager(o) {
     return {
       tabs: inSpace(current).map(stateOf), activeId: active, space: current, spaceLabel: labels.get(current) || current,
       spaces: sp.ids().map(name => ({ name, label: labels.get(name) || name, tabs: inSpace(name).length })),
+      ...(opts.profile && require('./settings-store').of(opts.profile).get('fadeSleepingTabs') ? { fadeSleepingTabs: true } : {}),
       groups: groups(current) // 27.2: the current space's groups, in strip order
     };
   }
@@ -449,6 +450,7 @@ function createManager(o) {
     on('input-event', (_e, i) => {
       if (GESTURES.has(i.type)) { t.gestureAt = Date.now(); focusSide(t); }
       if (visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false && ['keyDown', 'rawKeyDown'].includes(i.type) && !(i.modifiers || []).some(m => /control|meta|command/i.test(m))) t.ownerTyping = true;
+      if (visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false && (GESTURES.has(i.type) || ['keyDown', 'rawKeyDown', 'mouseWheel', 'touchStart'].includes(i.type))) require('./tab-activity').touch(t);
       if (opts.onInput && visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false) opts.onInput(t.id, { ...i, trusted: true, visible: true }); // trusted means Electron input-event (no isTrusted field); DOM events cannot reach it and the agent never uses sendInputEvent
     });
     on('focus', () => focusSide(t)); // pass D1 (25.5): a click or key in the other side of a split makes it the focused one
@@ -496,7 +498,7 @@ function createManager(o) {
    * An internal page gets its own preload and the default session (an incognito window's: its in-memory one); every other tab gets its space's session and no preload.
    * Activates it unless activate:false. @returns {number} id
    */
-  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null, lastUsedAt = null, homeDefault = true, dashboardId = null } = {}) {
+  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null, lastUsedAt = null, lastActiveAt = null, homeDefault = true, dashboardId = null } = {}) {
     const { WebContentsView } = require('electron');
     if (!sp.has(space)) space = current;
     if(homeDefault&&isHomeUrl(url)&&opts.profile){dashboardId=require('./dashboard-defaults').chosen(opts.profile,space);if(dashboardId)url=INTERNAL.dashboard.url;}
@@ -513,6 +515,7 @@ function createManager(o) {
     if (!internal && !adopt && !guest && isHomeUrl(url) && opts.profile && require('./plugins').isInitialized() && !homePlugin) url = pathToFileURL(path.join(P.PAGES_DIR, 'start.html')).href;
     const view = homePlugin ? homePlugin.view : adopt && !internal ? adopt : new WebContentsView(guest && !internal ? { webContents: guest } : { webPreferences: prefs });
     const t = { id: nextId++, view, plugin: homePlugin, backgroundId: homePlugin?.id || null, pending: url, favicon: undefined, closed: null, space, internal, dashboardId, blocked: 0, lazy: false, lastUsedAt: Number.isSafeInteger(lastUsedAt) && lastUsedAt >= 0 && lastUsedAt <= Date.now() ? lastUsedAt : Date.now(), gestureAt: 0, gate: null,
+      lastActiveAt: require('./tab-activity').validTime(lastActiveAt) ? lastActiveAt : Date.now(),
       opener: Number.isInteger(opener) ? opener : null, mediaPlaying: !!(adopt || guest) }; // the tab whose page opened this one (takeover ties pop-ups to a task)
     tabs.set(t.id, t);
     const profiles = require('./profiles');
@@ -641,6 +644,7 @@ function createManager(o) {
     const previous = current, wasVisible = visibleIds();
     active = id;
     t.lastUsedAt = Date.now();
+    require('./tab-activity').touch(t);
     current = t.space;
     if (previous !== current) require('./space-sleep').changed(m);
     t.seenAt = ++seen;
@@ -662,7 +666,11 @@ function createManager(o) {
     for (const x of shown) { const v = tabs.get(x); if (v && v.lazy) { if (v.sleeping && isHomeUrl(v.pending)) replaceView(v, HOME_URL); else if (v.savedHistory) restoreHistory(v, v.savedHistory, v.pending); else load(v, v.pending); } }
     // pass D1 (25.2): tabs that stop being visible hear it before their view hides (auto picture in picture)
     if (opts.onDeactivate) for (const x of wasVisible) if (!shown.includes(x) && tabs.has(x)) { try { opts.onDeactivate(x); } catch {} }
-    for (const x of tabs.values()) { if (wasVisible.includes(x.id) && !shown.includes(x.id)) x.lastUsedAt = Date.now(); x.view.setVisible(shown.includes(x.id)); }
+    for (const x of tabs.values()) {
+      if (wasVisible.includes(x.id) && !shown.includes(x.id)) x.lastUsedAt = Date.now();
+      if (wasVisible.includes(x.id) || shown.includes(x.id)) require('./tab-activity').touch(x);
+      x.view.setVisible(shown.includes(x.id));
+    }
     if (opts.onVisibility) opts.onVisibility();
     syncSplit();
   }
@@ -1415,8 +1423,9 @@ function createManager(o) {
     discard, resourceTabs,
     resumeFocus(id,url){const t=tabs.get(id);if(t?.internal==='focus'){t.internal=null;replaceView(t,url);return true;}return false;},
     restoreActivity(entries) {
-      for (const { id, lastUsedAt } of entries) {
+      for (const { id, lastUsedAt, lastActiveAt } of entries) {
         const t = tabs.get(id);
+        if (t && !visibleIds().includes(id) && require('./tab-activity').validTime(lastActiveAt)) t.lastActiveAt = lastActiveAt;
         if (t && !visibleIds().includes(id) && Number.isSafeInteger(lastUsedAt) && lastUsedAt >= 0 && lastUsedAt <= Date.now()) t.lastUsedAt = lastUsedAt;
       }
     },
