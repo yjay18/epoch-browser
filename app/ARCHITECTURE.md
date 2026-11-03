@@ -10374,6 +10374,13 @@ phaseA → w2apps → phaseB → w3import → w2keys → wave2nav → relaunch
 - `relaunch` reopens the saved session and needs `WORK`, `PB`, the split d1 leaves in `PB`, and the extension `ext`
   installs.
 
+A second group, `chattail`, keeps one serial stretch together:
+
+chattabs → chatui → wview → wcar → polish → dl → labclean → yescards → restyle → wdesign → stuck → ctx → restyle2
+
+`restyle2` passes alone and in the serial order, but fails (its Tab/arrow keys never reach the Restyle bar) when
+`chattabs` runs before it without the suites that follow chattabs in the serial order; found by bisecting chunk runs.
+
 Every other suite needs only the shared setup and can go in any chunk (the w6–w8 suites already ran that way
 through `DOT_E2E_ONLY`). The shot pass (`shot`, a child `electron . --shot`) is its own chunk.
 

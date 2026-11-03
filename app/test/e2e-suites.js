@@ -66,19 +66,19 @@ const SUITES = [
   ['copy', 'e2eW6Copy.js', 'W6 Copy checks ran to the end'],
   ['steps', 'e2eW6Steps.js', 'W6 Steps checks ran to the end'],
   ['markdown', 'e2eW6Markdown.js', 'W6 Markdown checks ran to the end'],
-  ['chattabs', 'e2eW7ChatTabs.js', 'W7 Chat tabs checks ran to the end'],
-  ['chatui', 'e2eW6ChatUi.js', 'W6 Chat UI checks ran to the end'],
-  ['wview', 'e2eW7Wview.js', 'W7 Wview checks ran to the end'],
-  ['wcar', 'e2eW7Wcar.js', 'W7 Wcar checks ran to the end'],
-  ['polish', 'e2eW7Polish.js', 'W7 Polish checks ran to the end'],
-  ['dl', 'e2eW7Dl.js', 'W7 Downloads checks ran to the end'],
-  ['labclean', 'e2eW7LabClean.js', 'W7 Lab cleanup checks ran to the end'],
-  ['yescards', 'e2eW7YesCards.js', 'W7 Yes cards checks ran to the end'],
-  ['restyle', 'e2eW7Restyle.js', 'W7 Restyle checks ran to the end'],
-  ['wdesign', 'e2eW8Widgets.js', 'W8 widget design checks ran to the end'],
-  ['stuck', 'e2eW7Stuck.js', 'W7 Stuck checks ran to the end'],
-  ['ctx', 'e2eW8Ctx.js', 'W8 Ctx checks ran to the end'],
-  ['restyle2', 'e2eW8Restyle.js', 'W8 Restyle checks ran to the end'],
+  ['chattabs', 'e2eW7ChatTabs.js', 'W7 Chat tabs checks ran to the end', 'chattail'],
+  ['chatui', 'e2eW6ChatUi.js', 'W6 Chat UI checks ran to the end', 'chattail'],
+  ['wview', 'e2eW7Wview.js', 'W7 Wview checks ran to the end', 'chattail'],
+  ['wcar', 'e2eW7Wcar.js', 'W7 Wcar checks ran to the end', 'chattail'],
+  ['polish', 'e2eW7Polish.js', 'W7 Polish checks ran to the end', 'chattail'],
+  ['dl', 'e2eW7Dl.js', 'W7 Downloads checks ran to the end', 'chattail'],
+  ['labclean', 'e2eW7LabClean.js', 'W7 Lab cleanup checks ran to the end', 'chattail'],
+  ['yescards', 'e2eW7YesCards.js', 'W7 Yes cards checks ran to the end', 'chattail'],
+  ['restyle', 'e2eW7Restyle.js', 'W7 Restyle checks ran to the end', 'chattail'],
+  ['wdesign', 'e2eW8Widgets.js', 'W8 widget design checks ran to the end', 'chattail'],
+  ['stuck', 'e2eW7Stuck.js', 'W7 Stuck checks ran to the end', 'chattail'],
+  ['ctx', 'e2eW8Ctx.js', 'W8 Ctx checks ran to the end', 'chattail'],
+  ['restyle2', 'e2eW8Restyle.js', 'W8 Restyle checks ran to the end', 'chattail'],
   ['tabsread', 'e2eW8TabsRead.js', 'W8 Tabs read checks ran to the end'],
   ['mention', 'e2eW8Mention.js', 'W8 Mention checks ran to the end'],
   ['google', 'e2eW8Google.js', 'W8 Google checks ran to the end'],
@@ -149,5 +149,6 @@ if (require.main === module) { // node test/e2e-suites.js: self-check
   a.deepStrictEqual(c.flatMap(b => b.names).sort(), [...all].sort(), 'every suite in exactly one chunk');
   for (const b of c) for (const g of groups(b.names)) a.deepStrictEqual(g.names, groups().find(x => x.group === g.group).names, 'a group is never split');
   a.ok(Object.values(MARKS).every(m => all.includes(m)));
+  for (const x of SUITES) if (x.group !== x.name) a.ok(!SUITES.some(y => y.name === x.group), 'a group name is never also a suite name: ' + x.group);
   console.log('e2e-suites ok');
 }
