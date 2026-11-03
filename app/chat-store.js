@@ -676,7 +676,7 @@ function create(c = {}) {
     }).catch(() => edits.keep());
   }
   /** One instant owner turn, with the same inline consent path as model tool calls. */
-  async function instant(p, text, nonce, sender, ownerWindow) {
+  async function instant(p, text, nonce, sender, ownerWindow, sent = {}) {
     let chat = null;
     if (p.chatId != null) {
       chat = chats.find(c => c.id === p.chatId);
@@ -708,10 +708,10 @@ function create(c = {}) {
     chats = [chat, ...chats.filter(c => c !== chat)]; chat.at = now;
     if (p.fromBar) barChatId = chat.id;
     emit('chat:update', { kind: 'start', chatId: chat.id, nonce, fromBar: p.fromBar === true, lab: chat.lab === true, dashboardId: chat.dashboardId || null, dashboardName: chat.dashboardName || '', title: chat.title, user: pub(user), reply: pub(reply) });
-    const viewer = require('./chat-viewer').turn(prof, chat.id, ownerWindow, sender, chat.viewerUrls);
+    const viewer = require('./chat-viewer').turn(prof, chat.id, ownerWindow, sender, chat.viewerUrls, sent.beside);
     let r;
     try {
-      r = await abortable(require('./agent').quick({ text, profile: prof, signal: ctrl.signal, viewer,
+      r = await abortable(require('./agent').quick({ text, profile: prof, signal: ctrl.signal, viewer, startTabId: sent.from, frontTab: sent.front,
         confirm: consent.browser,
         createTab: async options => { const result = await edits.call('open_tab', { url: options.url || 'dot://home' }); m.activate(result.id); return result.id; } }), ctrl.signal);
       if (!r) r = { ok: false, error: 'refused', message: 'That command could not run' };
@@ -735,6 +735,8 @@ function create(c = {}) {
     const pageState = pageTabs?.list();
     const activePage = pageState?.tabs.find(t => t.id === (pageState.activeId ?? pageTabs.activeId()));
     const currentPageId = (activePage?.internal === 'chat' ? pageTabs.lastWebTab?.() : activePage?.id) ?? null;
+    // Send-time target, resolved before any await: a split re-paired while the turn starts never moves reads or actions (25.5).
+    const sent = { from: pageState?.activeId, front: pageState?.activeId != null ? require('./agent').frontId(pageTabs, pageState.activeId) : undefined, beside: require('./chat-viewer').beside(ownerWindow, sender) };
     const safetyStart = require('./safe-browsing').warningVersion();
     await ready;
     await keysReady();
@@ -755,7 +757,7 @@ function create(c = {}) {
     }
     // a simple command ("open youtube", "search for X") runs at once on the visible browser: no model call, no key needed
     if (!continuation && !attached.length && !p.selectionId && prof && p.lab !== true && !/^\/lab\s/i.test(text) && require('./agent').quickIntent(text)) {
-      const done = await instant(p, text, nonce, sender, ownerWindow);
+      const done = await instant(p, text, nonce, sender, ownerWindow, sent);
       if (done) return done;
     }
     const { sel, err } = choose(
@@ -814,7 +816,7 @@ function create(c = {}) {
       changed: () => { persist(); emit('chat:update', { kind: 'consent', chatId: chat.id, messageId: reply.id, consentCards: reply.consentCards }); } });
     consents.set(chat.id, consent);
     const turnPrompt = consent.prompt;
-    const viewer = require('./chat-viewer').turn(prof, chat.id, ownerWindow, sender, chat.viewerUrls);
+    const viewer = require('./chat-viewer').turn(prof, chat.id, ownerWindow, sender, chat.viewerUrls, sent.beside);
     const pageCalls = new Set();
     let toolCallId;
     try {
@@ -844,7 +846,7 @@ function create(c = {}) {
           tk,
           background: chat.background === true,
           tabState: () => skills.state,
-          pageSession: () => pages, startTabId: pageState?.activeId,
+          pageSession: () => pages, startTabId: sent.from, frontTab: sent.front,
           readPage: async (pg, opened) => { pageCalls.add(toolCallId); return (await pages.readForAgent(pg, opened)).page; },
           onStop: () => ctrl.abort(),
           confirm: consent.browser
@@ -2205,6 +2207,11 @@ if (require.main === module) {
       const fullChatSend = C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'A general question' }, chatTabs);
       lastWeb = 2; await fullChatSend;
       assert.ok(JSON.stringify(reqs.at(-1).body).includes('captured.test') && !JSON.stringify(reqs.at(-1).body).includes('later.test'), 'full chat snapshots lastWebTab before awaiting ready');
+      const viewerMod = require('./chat-viewer'), realTurn = viewerMod.turn, realBeside = viewerMod.beside, turns = [];
+      let pairedAtSend = true; viewerMod.beside = () => pairedAtSend; viewerMod.turn = (...a) => { turns.push(a[5]); return null; };
+      try { const pairSend = C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'A general question' }, chatTabs); pairedAtSend = false; await pairSend; }
+      finally { viewerMod.turn = realTurn; viewerMod.beside = realBeside; }
+      assert.deepEqual(turns, [true], 'the split decision (viewer or the page beside) is taken at Send, before awaiting ready');
       for (const t of [{ id: 1, url: 'dot://settings', internal: 'settings' }, { id: 1, url: 'https://aib.ie/', title: 'Bank' }, { id: 1, url: 'https://example.test/', incognito: true }]) {
         const r = await C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'A general question' }, { ...tabs, list: () => ({ activeId: 1, tabs: [t] }) });
         assert.ok(r.ok);

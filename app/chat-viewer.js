@@ -126,9 +126,11 @@ function besidePage(W, source) {
   const id = W.tabs.idOf(source), s = W.tabs.splitOf?.(id), other = s && (s.left === id ? s.right : s.left);
   return other != null && !!W.tabs.pageFor?.(other);
 }
+const beside = (W, source) => fullSender(W, source) && besidePage(W, source);
 // A turn's viewer. A chat tab the owner split beside a web page drives that page (pass 6): no viewer, and one kept from an earlier turn steps aside.
-function turn(P, chatId, W, source, saved) {
-  if (!fullSender(W, source) || !besidePage(W, source)) return session(P, chatId, W, source, saved);
+// atSend: beside() taken when the owner pressed Send, so a split changed while the turn starts keeps that decision.
+function turn(P, chatId, W, source, saved, atSend = beside(W, source)) {
+  if (!atSend) return session(P, chatId, W, source, saved);
   const r = find(P, chatId, source);
   if (r) { r.open = false; for (const p of r.pages) p.driving = false; emit(r); layout(W); }
   return null;
@@ -244,4 +246,4 @@ function register(c) {
     return BAD;
   }, 'chat');
 }
-module.exports = { CAP, SLEEP_MS, route, eviction, urlsOnly, rectInside, fullSender, session, turn, register, layout, closeChat, closeWindow, paneRect };
+module.exports = { CAP, SLEEP_MS, route, eviction, urlsOnly, rectInside, fullSender, beside, session, turn, register, layout, closeChat, closeWindow, paneRect };

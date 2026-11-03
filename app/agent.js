@@ -879,11 +879,11 @@ function frontId(m, id = m.activeId()) {
  * comes to the front; the page already on screen is never opened twice.
  * @returns {Promise<null|{ok:true, summary:string, url?:string, tabId?:number}|{ok:false, error:string, message:string}>}
  */
-async function quick({ text, profile, log = () => {}, confirm, signal, createTab, viewer } = {}) {
+async function quick({ text, profile, log = () => {}, confirm, signal, createTab, viewer, startTabId, frontTab } = {}) {
   const q = quickIntent(text);
   const P = profileOr(profile), m = q && tabsOf(P);
   if (!q || !m) return null;
-  const id = frontId(m), beside = id !== m.activeId(); // beside: a Dot page such as chat focused beside this page in a split, which drives it (25.5)
+  const from = startTabId ?? m.activeId(), id = frontTab ?? frontId(m, from), beside = id !== from; // beside: a Dot page such as chat focused beside this page in a split, which drives it (25.5); frontTab: resolved at Send
   const dashboards = (() => { try { return require('./dashboards').of(P).state.dashboards; } catch { return []; } })();
   const dash = name => dashboards.find(d => d.slug === name.toLowerCase() || d.name.toLowerCase() === name.toLowerCase());
   const d = q.kind === 'dashboard' ? dash(q.name) : q.kind === 'site' && !q.where && !/[./:]/.test(q.target) ? dash(q.target) : null; // "go to work": the owner's own dashboard first
@@ -1321,7 +1321,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
 // Chat owns the model loop; this lazy browser session shares /do's tool boundary, gates and takeover task. Front screen
 // first, as /do: the visible tab the owner was on at Send (a new visible tab when that is a Dot page, such as the chat
 // tab), new visible tabs for new_tab; ghosts only with the composer's Background switch on, or after the owner's Yes.
-function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState, pageSession, startTabId, viewer, researchTitle, docked = false, unattended = false, scheduled = false }) {
+function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState, pageSession, startTabId, frontTab, viewer, researchTitle, docked = false, unattended = false, scheduled = false }) {
   const own = new AbortController();
   signal = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
   const guard = guardFor(signal), env = { unattended: unattended === true || scheduled === true, profile, page: null, ghosts: [], background: require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled !== false && (background === true || BACKGROUND.test(goal)) }, jump = { url: '' };
@@ -1341,7 +1341,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     const m = require('./tabs').of(profile);
     tabManager = m;
     startTabId ??= m.activeId();
-    const fid = frontId(m, startTabId); // the tab the owner sent from, so reads and actions share one Send-time target
+    const fid = frontTab ?? frontId(m, startTabId); // frontTab: resolved at Send, so reads and actions share one Send-time target
     startingPage = m.pageFor(fid);
     if (startingPage && startingPage.tabId == null) startingPage.tabId = fid;
     space = m.currentSpace();
@@ -1384,6 +1384,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     else if (env.page && !env.page.isGhost && Number.isInteger(env.page.tabId) && !tabAlive(profile, env.page.tabId))
       env.page = front.opened.filter(pg => pg !== env.page && tabAlive(profile, pg.tabId)).at(-1) || front.first();
     for (const g of new Set([env.page, env.start, ...viewerPages, ...env.ghosts, ...front.opened])) if (g && !g.gone) g.setGate?.(url => gate(url, g));
+    if (hb && !env.page?.isGhost && env.page?.tabId != null) pageSession?.()?.renewOpened?.(env.page.tabId); // the owner handed back this page: readable where they left it
     return hb;
   };
   async function initialize() {
@@ -3171,6 +3172,16 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepEqual([(await quick({ text: 'go to example.org here' })).tabId, T48.made], [1, []], 'an instant command acts there, no new tab');
     assert.deepEqual([(await quick({ text: 'open example.net' })).tabId, T48.made], [1, []], 'without "here" too: the pair stays on screen');
     assert.notEqual((await quick({ text: 'open example.com in a new tab' })).tabId, 1, 'a new tab only when the owner asks for one');
+    // Re-paired with page 2 while the turn starts: the target resolved at Send (page 1) keeps every action.
+    reset48('https://a.test/'); rec(2, 'https://b.test/'); T48.active = 7; split48 = { left: 7, right: 2 };
+    assert.deepEqual([(await quick({ text: 'go to example.org', startTabId: 7, frontTab: 1 })).tabId, T48.made, T48.navs.map(n => n[0])], [1, [], [1]], 'an instant command acts on the page beside the chat at Send');
+    const renews = [], repaired = browserTools({ profile: { id: 'repair-selftest' }, goal: 'browse', startTabId: 7, frontTab: 1, confirm: async () => true, onStop() {}, readPage: async pg => ({ tabId: pg.tabId }),
+      pageSession: () => ({ registerOpened() {}, renewOpened: id => renews.push(id) }) });
+    await repaired.call('navigate', { url: 'https://c.test/' });
+    assert.deepEqual([T48.recs.get(1).at, T48.recs.get(2).at], ['https://c.test/', 'https://b.test/'], 'a browser action drives the page beside the chat at Send, not the new pair');
+    renews.length = 0; repaired.settle({ text: 'handed back' });
+    assert.deepEqual(renews, [1], 'a hand-back renews the page the owner handed back');
+    await repaired.close();
     rec(2, 'https://b.test/'); T48.active = 2; split48 = { left: 1, right: 2 };
     assert.equal(frontId(fakeM), 2, 'two pages: the focused side');
     split48 = null; T48.active = 7; assert.equal(frontId(fakeM), 7, 'no split: the active tab'); delete fakeM.splitOf;

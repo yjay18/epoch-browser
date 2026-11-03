@@ -41,6 +41,9 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   assert.equal(V.session(P, 'aaaaaaaaaaaaaaaa', W, dock), null, 'dock never gets a viewer');
   W.tabs.splitOf = id => [7, 9].includes(id) ? { left: 7, right: 9 } : null; W.tabs.pageFor = id => id === 9 ? {} : null;
   assert.equal(V.turn(P, 'aaaaaaaaaaaaaaaa', W, source), null, 'a chat tab split beside a web page drives that page, not a viewer');
+  assert.equal(V.beside(W, source), true); assert.equal(V.beside(W, dock), false, 'only a full chat tab drives the page beside it');
+  assert.ok(V.turn(P, 'dddddddddddddddd', W, source, [], false), 'split only after Send: the viewer decided at Send still opens');
+  V.closeChat(P, 'dddddddddddddddd');
   const bound = await call({ chatId: 'cccccccccccccccc', action: 'bind' });
   assert.ok(bound.ok && Array.isArray(bound.pages), 'a conversation opened in a split still binds its viewer');
   const kept = V.session(P, 'cccccccccccccccc', W, source), keptPg = kept.open('https://kept.test/'); await keptPg.navigate('https://kept.test/');
@@ -52,6 +55,7 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   W.tabs.splitOf = id => [7, 8].includes(id) ? { left: 7, right: 8 } : null;
   assert.ok(V.turn(P, 'cccccccccccccccc', W, source), 'beside another Dot page the viewer still opens');
   V.closeChat(P, 'cccccccccccccccc'); delete W.tabs.splitOf; delete W.tabs.pageFor;
+  assert.equal(V.turn(P, 'eeeeeeeeeeeeeeee', W, source, [], true), null, 'unsplit after Send: still the page beside it, no viewer');
   const session = V.session(P, 'aaaaaaaaaaaaaaaa', W, source);
   const first = session.open('https://a.test/'); await first.navigate('https://a.test/');
   const rect = { x: 450, y: 80, width: 450, height: 620 };
@@ -114,6 +118,19 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   chatMoved.renewOpened(-1); assert.equal((await chatMoved.call({})).page.text, 'Viewer evidence', 'a page the chat moved itself stays readable');
   await assert.rejects(agentRead.readForAgent(readPage, true), /page changed/, 'the browsing read_page keeps the Send provenance too');
   assert.equal((await chatMoved.readForAgent(readPage, true)).page.text, 'Viewer evidence', 'the browsing read_page reads a page the chat moved');
+  // The page beside a chat in a split (a tab, not a viewer page) keeps its Send-time site for the browsing read too.
+  let besideAt = 'https://beside.test/a';
+  const besideRow = { id: 4, url: besideAt, title: 'Beside' }, besideDoc = {};
+  const besidePage = { tabId: 4, url: () => besideAt, title: () => 'Beside', document: () => besideDoc, navigating: () => false, settle: async () => {},
+    exec: async code => vm.runInNewContext(code, { URL, location: { href: besideAt }, document: { title: 'Beside', querySelectorAll: () => [] } }) };
+  const besideTabs = { list: () => ({ activeId: 7, tabs: [{ id: 7, internal: 'chat', url: 'dot://chat' }, besideRow] }), pageFor: id => id === 4 ? besidePage : null };
+  const besideSession = () => require('../page-context').session({ tabs: besideTabs, state: besideTabs.list(), enabled: () => true, incognito: false, currentId: 4,
+    onRead() {}, readSource: '({url:location.href,title:document.title,text:"Beside evidence"})' });
+  const besideSent = besideSession(), besideMoved = besideSession();
+  assert.ok((await besideSent.readForAgent(besidePage)).page, 'the page beside the chat at Send is read without a question');
+  besideAt = 'https://elsewhere.test/';
+  await assert.rejects(besideSent.readForAgent(besidePage), /page changed/, 'the page beside the chat moved itself to another site after Send: no read');
+  besideMoved.renewOpened(4); assert.ok((await besideMoved.readForAgent(besidePage)).page, 'after the task moved it (or a hand-back) it reads again');
 
   const ghostSource = fs.readFileSync(path.join(__dirname, '../ghost.js'), 'utf8');
   let migration, migratedHistory, twinClosed = false;

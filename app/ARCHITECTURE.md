@@ -10420,7 +10420,10 @@ existing routing. A full chat tab the owner split beside a web page (§25.5) get
 (`chat-viewer.turn`; binding a conversation there still works): a viewer kept from an earlier turn closes, its
 instant commands navigate the page beside it in place (a new tab only when asked) so the pair stays, and
 `tabs.lastWebTab` and `agent.frontId` both name that page from the Send-time tab, so "this page" reads and browser
-actions share one target. `agent.browserTools` sends `new_tab`, `open_tab`, search/navigate, click and type to chat-owned
+actions share one target. `chat-store.send` resolves that page and the viewer-or-beside decision before its first
+await, so a split re-paired while the turn starts never moves them. The page beside it keeps its Send-time site for
+the browsing `read_page` too (`page-context` attests every Send-time tab, not only viewer pages); a task navigation or
+the owner's hand-back renews it. `agent.browserTools` sends `new_tab`, `open_tab`, search/navigate, click and type to chat-owned
 ghosts. The instant open/search path uses the same viewer. Owner-tab listing, switching, grouping, closing and
 explicit numbered owner-page reads still use the real tab manager and its existing consent/typing checks.
 `page-context` receives a window-bound lookup adapter: viewer ids are negative, normal tab ids remain unchanged,

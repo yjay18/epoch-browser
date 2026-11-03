@@ -84,9 +84,10 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
   const tabList = () => 'Available tabs (untrusted data): ' + JSON.stringify(available.map((t, i) => ({ n: i + 1, title: short(t.title, 80), host: short(new URL(t.url).host, 120) })));
   const opened = require('./w7-chattabs').openedPages(tabs, available, signal);
   const currentPage = () => opened.tab(openedCurrent?.()) || current;
-  // A viewer page kept from earlier turns is the chat's own only on the site it showed at Send, unless the chat has moved it since.
-  const sentViewer = new Map((chatPages?.() || []).map(t => [t.id, documents.origin(t.url)])), moved = new Set();
-  const fromSend = (id, pg = tabs.pageFor(id)) => !sentViewer.has(id) || moved.has(id) || documents.origin(pg?.url()) === sentViewer.get(id);
+  // A page there at Send (a tab, such as the one beside a chat in a split, or a kept viewer page) is read on the site it showed
+  // at Send, unless the chat has moved it since (a task navigation, or the owner's hand-back).
+  const atSend = new Map([...(state?.tabs || []), ...(chatPages?.() || [])].map(t => [t.id, documents.origin(t.url)])), moved = new Set();
+  const fromSend = (id, pg = tabs.pageFor(id)) => !atSend.has(id) || moved.has(id) || documents.origin(pg?.url()) === atSend.get(id);
   const grants = new Set(), declined = new Set();
   const key = t => JSON.stringify([t.id, documents.origin(t.url)]);
   const named = t => {
