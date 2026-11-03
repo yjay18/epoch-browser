@@ -152,8 +152,10 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
   }
   async function read(pg, t, fieldsOnly, source = readSource, mark = true) {
     if (!pg) throw new Error('That page is not available.');
+    // Text reads never include another site's frame (innerText stops at iframes), so an embedded sign-in box such as
+    // Google One Tap doesn't block reading the page. Pictures do show frames, so view_page still refuses them.
     const frames = () => {
-      if (!fieldsOnly && (pg.frameUrls?.() || []).some(url => { try { return refusal({ url }, frameSites); } catch { return false; } }))
+      if (!fieldsOnly && source !== readSource && (pg.frameUrls?.() || []).some(url => { try { return refusal({ url }, frameSites); } catch { return false; } }))
         throw new Error('An embedded sign-in or payment page needs @page or @tab.');
     };
     const route = title => { if (!fieldsOnly) { const reason = refusal({ url: pg.url(), title }, sites); if (reason) throw new Error(reason); } };
@@ -234,7 +236,7 @@ if (require.main === module) {
     await assert.rejects(s.call({ other: true }), /Choose a tab number/);
     frameUrls = ['https://youtube.com/embed/123', 'https://recaptcha.net/badge'];
     assert.equal((await make().call({})).page.text, 'tangerine');
-    frameUrls = ['https://js.stripe.com/v3/']; await assert.rejects(make().call({}), /embedded sign-in/); frameUrls = [];
+    frameUrls = ['https://js.stripe.com/v3/', 'https://accounts.google.com/gsi/iframe/select']; assert.equal((await make().call({})).page.text, 'tangerine', 'text reads skip embedded sign-in and payment frames'); frameUrls = [];
     duringExec = 'https://example.test/changed'; await assert.rejects(make().call({}), /page changed/); duringExec = '';
     const url = list[0].url; afterExec = 'https://example.test/changed'; await assert.rejects(make().call({}), /page changed/); afterExec = ''; list[0].url = url;
     on = false; assert.equal(make().info, ''); const before = calls; await assert.rejects(s.call({}), /reading is off/); assert.equal(calls, before);
