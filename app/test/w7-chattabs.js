@@ -126,3 +126,15 @@ function fixture(options = {}) {
   await assert.rejects(skills.call('skill_call', { skill: 'browsing', action: 'switch_tab', input: { id: 1, extra: true } }), /unknown|unexpected|input|field/);
   console.log('w7-chattabs self-check ok');
 })().catch(e => { console.error(e); process.exitCode = 1; });
+
+// A tab the chat navigates itself stays readable; the owner's own navigation still counts as a change.
+(async () => {
+  const f = fixture(), s = f.pagesSession, pg = f.m.pageFor(2);
+  f.m.activate(2);
+  s.renewOpened(2); await tick(); await tick();
+  await pg.navigate('https://existing.test/next'); s.renewOpened(2); await tick(); await tick();
+  assert.equal((await s.call({ tab: s.tabNumber(2) })).page.text, 'Release on Friday', 'chat navigation stays readable');
+  await pg.navigate('https://elsewhere.test/'); // the owner moves the tab to another site
+  await assert.rejects(s.call({ tab: s.tabNumber(2) }), /page changed/i);
+  console.log('w7-chattabs renew self-check ok');
+})().catch(e => { console.error(e); process.exit(1); });

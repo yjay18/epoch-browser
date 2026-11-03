@@ -228,7 +228,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
     await allow([t], false, opened);
     return read(pg, t, true);
   }
-  return { info, call, view, readForAgent, registerOpened: opened.register, tabNumber: opened.number };
+  return { info, call, view, readForAgent, registerOpened: opened.register, renewOpened: opened.renew, tabNumber: opened.number };
 }
 module.exports = { session, refusal, guardedRead, ownerNames, BANK_SITES };
 

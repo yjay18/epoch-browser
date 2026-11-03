@@ -28,6 +28,15 @@ function openedPages(tabs, available, signal) {
     settling(entry, pg);
     return number(id);
   }
+  // The chat itself moved this tab (navigate, a link click): its new page is the chat's own, like a tab it opened.
+  function renew(id) {
+    const entry = opened.get(id), pg = tabs.pageFor(id);
+    if (!entry) return register(id);
+    if (!pg) return number(id);
+    entry.document = null; entry.wait = null;
+    settling(entry, pg);
+    return number(id);
+  }
   async function check(id) {
     const entry = opened.get(id);
     if (!entry) return false;
@@ -41,7 +50,7 @@ function openedPages(tabs, available, signal) {
     if (!same) throw Error('The page changed. Send your question again.');
     return true;
   }
-  return { register, number, check, tab, has: id => opened.has(id) };
+  return { register, renew, number, check, tab, has: id => opened.has(id) };
 }
 function switchTab(m, input) {
   if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(k => k !== 'id') || !Number.isInteger(input.id) || !m.has(input.id)) throw Error('pick a tab in this window');
