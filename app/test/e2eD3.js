@@ -159,55 +159,43 @@ module.exports = async h => {
     check('typing closes it', !!await closed());
 
     // ---------------- the field keeps the keys (the list never takes focus); sign-in forms; email lists; duplicates once ----------------
-    // A hidden window has no OS focus (every isFocused() is false), so focus is read in the pages: the field is the active
-    // element of a page that has focus and saw no blur, and the list's page never has focus.
+    // A hidden window's pages are hidden (they drop key events) and every isFocused() there is false. So these tabs run
+    // unthrottled, take focus as a real click gives it, and focus is read where it lands: the page's active element, its
+    // document.hasFocus() and blur events, and the list's own document. (The theft itself, Electron focusing the list's
+    // page as it loads, happens only in an active window, so owner-fill's focusOnNavigation: false is not exercised here.)
     const typeKey = (wc, ch) => { for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode: ch }); };
+    const focusedTab = async p => { const wc = tabs.wcOf(await open(at('127.0.0.1', p))); wc.setBackgroundThrottling(false); wc.focus(); await until(() => wc.executeJavaScript('document.hasFocus()')); return wc; };
     const kept = async (wc, sel) => ({ ...await wc.executeJavaScript(`({ field: document.activeElement === document.querySelector(${JSON.stringify(sel)}), page: document.hasFocus(), blurs: __blur.slice() })`),
-      list: !!pop() && (pop().view.webContents.isFocused() || await pop().view.webContents.executeJavaScript('document.hasFocus()')) });
-    if (process.env.X_EXP) {
-      const xx = await open(at('127.0.0.1', '/d3/short')), XW = tabs.wcOf(xx);
-      const st = async m => console.log('XP', m, JSON.stringify(await XW.executeJavaScript(`[document.hasFocus(), __blur.slice(), document.activeElement && document.activeElement.name, __keys.slice(), document.querySelector('[name=street]').value]`)));
-      await XW.executeJavaScript(`document.querySelector('[name=street]').focus(); true`); await sleep(300); await st('focused');
-      await XW.executeJavaScript(`window.__md = []; addEventListener('mousedown', e => __md.push(e.isTrusted), true); true`);
-      for (const type of ['mouseDown', 'mouseUp']) XW.sendInputEvent({ type, x: 5, y: 5, button: 'left', clickCount: 1 });
-      await sleep(300);
-      console.log('XP vis', JSON.stringify(await XW.executeJavaScript('[document.visibilityState, __md]')), JSON.stringify(await shell.executeJavaScript('document.visibilityState')));
-      return;
-    }
-    const li = await open(at('127.0.0.1', '/d3/login')), LIW = tabs.wcOf(li);
-    console.log('DBG0', JSON.stringify(await LIW.executeJavaScript(`[document.hasFocus(), __blur.slice(), document.activeElement.name]`)));
+      list: !!pop() && await pop().view.webContents.executeJavaScript('document.hasFocus()') });
+    const LIW = await focusedTab('/d3/login');
     await ownerClick(LIW, '[name=email]'); await sleep(900);
-    console.log('DBG1', JSON.stringify(await LIW.executeJavaScript(`[document.hasFocus(), __blur.slice(), document.activeElement.name]`)));
     check('a sign-in form\'s email field shows no addresses', !isOpen());
-    LIW.sendInputEvent({ type: 'char', keyCode: 'x' }); await sleep(200);
-    console.log('DBG3', JSON.stringify(await LIW.executeJavaScript(`[document.querySelector('[name=email]').value, __keys.slice()]`)));
-    LIW.sendInputEvent({ type: 'keyDown', keyCode: 'y' }); LIW.sendInputEvent({ type: 'char', keyCode: 'y' }); LIW.sendInputEvent({ type: 'keyUp', keyCode: 'y' }); await sleep(200);
-    console.log('DBG4', JSON.stringify(await LIW.executeJavaScript(`[document.querySelector('[name=email]').value, __keys.slice()]`)));
-    LIW.focus(); await sleep(200); LIW.sendInputEvent({ type: 'keyDown', keyCode: 'z' }); LIW.sendInputEvent({ type: 'char', keyCode: 'z' }); LIW.sendInputEvent({ type: 'keyUp', keyCode: 'z' }); await sleep(200);
-    console.log('DBG5', JSON.stringify(await LIW.executeJavaScript(`[document.querySelector('[name=email]').value, __keys.slice(), document.hasFocus()]`)));
     for (const ch of 'ann') typeKey(LIW, ch);
     check('and typed characters land in it', !!await until(async () => await val(LIW, '[name=email]') === 'ann'), await val(LIW, '[name=email]'));
     const home = store.addresses()[0];
     await store.importMany('addresses', [{ ...home, id: undefined, at: undefined, label: 'Home again' }]);
     const dup = store.addresses().find(a => a.label === 'Home again');
-    const sh = await open(at('127.0.0.1', '/d3/short')), SHW = tabs.wcOf(sh);
+    const SHW = await focusedTab('/d3/short');
     await ownerClick(SHW, '[name=street]');
     check('a short address form shows the list on a click', !!await shown());
     check('two identical saved addresses show once', !!dup && (await until(() => pop().open && pop().open.items.length)) === 1, pop().open && pop().open.items.length);
-    await sleep(300);
+    await popText(); await sleep(300); // the list page has loaded and painted
     let k = await kept(SHW, '[name=street]');
-    check('after mouse-up the field keeps focus and the list never takes it', k.field && k.page && !k.blurs.length && !k.list, k);
-    typeKey(SHW, 'Q'); await closed(); await sleep(300);
-    console.log('DBG2', JSON.stringify(await SHW.executeJavaScript(`[document.hasFocus(), __blur.slice(), document.activeElement.name, __keys.slice()]`)));
+    check('after mouse-up the field keeps focus and the list never takes it', k.field && k.page && !k.list && !k.blurs.length, k);
+    typeKey(SHW, 'Q');
     check('a typed letter lands in the field and closes the list', !!await closed() && !!await until(async () => await val(SHW, '[name=street]') === 'Q'), await val(SHW, '[name=street]'));
     await SHW.executeJavaScript(`document.querySelector('[name=street]').value = ''; true`);
     await ownerClick(SHW, '[name=street]');
-    await shown(); await sleep(300);
+    await shown(); await popText(); await sleep(300);
     k = await kept(SHW, '[name=street]');
-    check('shown again by a second click, the field still keeps focus', k.field && k.page && !k.blurs.length && !k.list, k);
-    key(SHW, 'Down'); key(SHW, 'Return');
+    check('shown again by a second click, the field still keeps focus', k.field && k.page && !k.list && !k.blurs.length, k);
+    key(SHW, 'Down'); await until(() => pop().open && pop().open.sel === 0); await sleep(100);
+    k = await kept(SHW, '[name=street]');
+    check('moving the selection keeps it there too', k.field && k.page && !k.list && !k.blurs.length, k);
+    key(SHW, 'Return');
     check('ArrowDown and Enter pick and fill the section', !!await until(async () => await val(SHW, '[name=street]') === '1 High St')
       && await val(SHW, '[name=name]') === 'Ann Lee' && await val(SHW, '[name=email]') === 'ann@x.test');
+    check('the page saw the typed letter but never the keys the list took', JSON.stringify(await SHW.executeJavaScript('__keys')) === '["q"]', await SHW.executeJavaScript('__keys'));
     await SHW.executeJavaScript(`document.querySelector('[name=email]').value = ''; true`);
     await ownerClick(SHW, '[name=email]');
     const et = await shown() && await popText();

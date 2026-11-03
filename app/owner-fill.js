@@ -269,7 +269,9 @@ function popupOf(win, P, prefs) {
   const had = popups.get(win);
   if (had && !had.view.webContents.isDestroyed()) return had;
   const { WebContentsView } = require('electron');
-  // focusOnNavigation off: loading fill.html would otherwise move keyboard focus off the page's field onto the list
+  // focusOnNavigation off: Electron focuses a window's view when its page loads in the active window (ReadyToCommitNavigation),
+  // so loading fill.html took the keys off the page's field and the before-input-event below never saw them
+  // (with it off the list never has focus and the field never sees a blur).
   const view = new WebContentsView({ webPreferences: { ...prefs, focusOnNavigation: false, preload: path.join(__dirname, 'shell', 'preload-fill.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
   const wc = view.webContents;
   view.setBackgroundColor('#00000000');
@@ -316,7 +318,8 @@ async function show(o) {
     else if (i.key === 'Escape') { e.preventDefault(); close(o.win); }
     else if (!/^(Shift|Meta|Control|Alt|CapsLock)$/.test(i.key)) close(o.win); // typing: the list goes (no filtering)
   });
-  on(p.view.webContents, 'focus', () => { if (p.open === st && !o.wc.isDestroyed()) o.wc.focus(); }); // the field keeps the keys
+  // a click on the list (even its padding) makes it first responder: hand the keys straight back to the field
+  on(p.view.webContents, 'focus', () => { if (p.open === st && !o.wc.isDestroyed()) o.wc.focus(); });
   on(o.wc, 'did-start-navigation', d => { if (!d || d.isMainFrame !== false) close(o.win); });
   on(o.wc, 'destroyed', () => close(o.win));
   // focus left the page, and not for the list itself (a click on the list focuses its view first)
