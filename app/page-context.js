@@ -92,13 +92,14 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
   };
   const account = t => !refusal(t, sites, true, BANK_SITES) && !!refusal(t, sites);
   const accountKey = t => key(t) + ':account';
-  async function allow(selected, picture = false, taskOpened = false) {
+  async function allow(selected, picture = false, taskOpened = false, fieldsOnly = false) {
     for (const t of selected) {
       const reason = refusal(t, sites, true, BANK_SITES);
       if (reason) throw Error(reason);
       if (picture && account(t)) throw Error('Pictures of account or billing pages are refused.');
     }
-    const pending = selected.filter(t => (!taskOpened && !named(t) && !grants.has(key(t))) || (account(t) && !grants.has(accountKey(t))));
+    // Account and billing approval guards page text; the browsing agent's field-only reads never carry values.
+    const pending = selected.filter(t => (!taskOpened && !named(t) && !grants.has(key(t))) || (!fieldsOnly && account(t) && !grants.has(accountKey(t))));
     if (!pending.length) return;
     if (!consent) throw Error(pending.some(account) ? 'Sign-in, account or billing page reading needs approval.' : 'Tab reading needs approval.');
     if (pending.some(t => declined.has(key(t)))) throw Error(DECLINED);
@@ -195,6 +196,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
     const route = async title => {
       if (documents.origin(pg.url()) !== documents.origin(t.url)) throw Error('The page changed. Send your question again.');
       const live = { ...t, url: pg.url(), title };
+      if (fieldsOnly) return; // the browsing agent's field-only reads follow its own navigation policy, as before
       if (source === readSource) await allow([live], false, true); // naming was checked before settling this read
       const reason = refusal(live, sites, source === readSource && grants.has(accountKey(t)), BANK_SITES);
       if (reason) throw new Error(reason);
@@ -228,7 +230,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
     const selected = state?.tabs.find(t => t.id === pg?.tabId);
     if (!selected && !opened) throw new Error('That page is not available.'); // Only the browser runtime can vouch for a task-created tab.
     const t = { ...selected, id: pg?.tabId, url: pg?.url(), title: pg?.title() };
-    await allow([t], false, opened);
+    await allow([t], false, opened, true);
     return read(pg, t, true);
   }
   return { info, call, view, readForAgent, registerOpened: opened.register, renewOpened: opened.renew, tabNumber: opened.number };

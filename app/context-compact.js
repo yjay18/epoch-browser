@@ -139,12 +139,11 @@ function pageData(text) {
   const p = /<page\b[^>]*url="([^"]*)"[^>]*title="([^"]*)">\n?([\s\S]*?)<\/page>/.exec(text);
   return p ? { url: p[1], title: p[2], text: p[3] } : null;
 }
+const pageBlocks = text => [...String(text).matchAll(/<page\b[^>]*url="([^"]*)"[^>]*title="([^"]*)">\n?([\s\S]*?)<\/page>/g)].map(m => ({ full: m[0], url: m[1], title: m[2], text: m[3] }));
 const callKind = call => [call?.name, call?.input?.skill, call?.input?.action, call?.input?.input?.op].filter(Boolean).join(':');
 function resultKind(call, text) {
   const page = pageData(text), kind = callKind(call);
-  // A batch read is keyed by every page in it, so re-reading one of them never drops the others' evidence.
-  const urls = typeof text === 'string' ? [...text.matchAll(/<page\b[^>]*url="([^"]*)"/g)].map(m => m[1]) : [];
-  if (page) return (call?.input?.skill === 'site-styles' && call.input.action === 'context' ? 'site context:' : 'page:') + (urls.length > 1 ? urls.join(' ') : page.url);
+  if (page) return (call?.input?.skill === 'site-styles' && call.input.action === 'context' ? 'site context:' : 'page:') + page.url;
   return kind;
 }
 /** Pure: superseded evidence and drafts shrink without dropping tool pairs or the latest result of any kind. */
@@ -158,7 +157,11 @@ function shrinkRounds(messages) {
       if (b.is_error || data?.ok === false) {
         b.content = short(String(data?.message || data?.error || text).split('\n')[0], 600);
         b.is_error = true;
-      } else latest.set(resultKind(calls.get(b.tool_use_id), text), b);
+      } else {
+        latest.set(resultKind(calls.get(b.tool_use_id), text), b);
+        // a batch read carries several pages: each page counts as its own latest read
+        const blocks = pageBlocks(text); if (blocks.length > 1) for (const p of blocks) latest.set('page:' + p.url, b);
+      }
     }
   }
   const trimInput = value => typeof value === 'string' && value.length > 300 && !/…\[\d+ KB omitted\]$/.test(value) ? value.slice(0, 300) + `…[${kb(value.slice(300))} KB omitted]`
@@ -166,7 +169,13 @@ function shrinkRounds(messages) {
   for (const m of out) for (const b of Array.isArray(m.content) ? m.content : []) {
     if (b?.type === 'tool_use' && latestCalls.get(callKind(b)) !== b) b.input = trimInput(b.input);
     if (b?.type !== 'tool_result' || b.is_error) continue;
-    const text = resultText(b.content), kind = resultKind(calls.get(b.tool_use_id), text);
+    const text = resultText(b.content), kind = resultKind(calls.get(b.tool_use_id), text), blocks = pageBlocks(text);
+    if (blocks.length > 1) { // shrink only the pages read again later; the others stay whole
+      let next = text;
+      for (const p of blocks) if (latest.get('page:' + p.url) !== b) next = next.replace(p.full, `[earlier page read: ${short(p.title || p.url, 120)} · ${kb(p.full)} KB · replaced by a newer read]`);
+      if (next !== text) b.content = next;
+      continue;
+    }
     if (!latest.has(kind) || latest.get(kind) === b || text.startsWith('[earlier ')) continue;
     const page = pageData(text);
     b.content = page ? `[earlier ${kind.startsWith('site context:') ? 'site context' : 'page read'}: ${short(page.title || page.url, 120)} · ${kb(text)} KB · replaced by a newer read]`

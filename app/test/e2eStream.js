@@ -56,6 +56,8 @@ module.exports = async h => {
     // ---- Widevine (castLabs' component updater): first run in this throwaway profile, so it downloads here ----
     let why = '';
     try { await Promise.race([components.whenReady(), new Promise((_, no) => setTimeout(() => no(new Error('no answer in 90 s')), 90000))]); } catch (e) { why = e.message; }
+    const wvOf = () => Object.values(components.status()).find(c => /widevine/i.test((c && c.title) || ''));
+    await until(() => !wvOf() || wvOf().status !== 'checking', 60000); // a fresh process may still be checking for an update after whenReady
     const st = components.status(), wv = Object.values(st).find(c => /widevine/i.test((c && c.title) || ''));
     const drm = !!(wv && wv.version);
     if (drm) check('ST components.status() reports Widevine installed and ready', /^(new|updated|up-to-date)$/.test(wv.status), st);

@@ -28,6 +28,8 @@ fetch('/sl/ads.js').then(r => r.text()).then(t => { log.fetch = 'len:' + t.lengt
 
 module.exports = async h => {
   const { check, until, sleep, tabs, W, loaded, P0 } = h;
+  // a reload, awaited on its own did-stop-loading instead of a fixed wait (10 s at most)
+  const reload = wc => new Promise(r => { const t = setTimeout(r, 10000); wc.once('did-stop-loading', () => { clearTimeout(t); r(); }); wc.reload(); });
   const blocker = require('../blocker'), settings = require('../settings-store').of(P0), ghost = require('../ghost'), { webContents } = require('electron');
   const FIX = path.join(__dirname, '..', 'adblock-lists', 'fixture');
   // one real filter line from the shipped uBlock filters: a set-constant of a plain name to a plain value
@@ -83,7 +85,7 @@ module.exports = async h => {
       await L(`location.href = ${JSON.stringify(at('real.test', '/sl/real?from=page'))}; true`);
       check('33 moving to another site in the same tab swaps in its scriptlets before its first script', await until(() => W(A).executeJavaScript(`window.seen`), 6000) === real[3]
         && !await W(A).executeJavaScript(`'log' in window`));
-      W(A).loadURL(at(HOST, '/sl/page')).catch(() => {}); await sleep(300); await loaded(A); // (Chromium's back skips an entry made without a gesture)
+      await W(A).loadURL(at(HOST, '/sl/page')).catch(() => {}); await loaded(A); // (Chromium's back skips an entry made without a gesture)
       check('33 and back to the first site: its set again', !!await until(() => L(`window.detect === 'clean' && log.aopr === 'ReferenceError'`), 6000), await L(`JSON.stringify([window.detect, window.log && log.aopr, location.href])`));
     }
     // a cross-origin frame on a listed host, inside a page with no rules of its own: the frame gets its host's scriptlets
@@ -100,7 +102,7 @@ module.exports = async h => {
     const dbg = W(A).debugger;
     let attached = false;
     try { dbg.attach('1.3'); attached = true; await dbg.sendCommand('Page.enable'); } catch {}
-    W(A).reload(); await sleep(300); await loaded(A);
+    await reload(W(A)); await loaded(A);
     check('33 an attached debugger (DevTools) changes nothing', attached && !!await until(() => L(`window.detect === 'clean' && log.aopr === 'ReferenceError'`), 6000));
     try { dbg.detach(); } catch {}
 
@@ -112,20 +114,19 @@ module.exports = async h => {
       const G = js => gwc.executeJavaScript(js);
       check('33 a ghost working for the agent gets none', !!gwc && await until(() => G(`window.log && log.aopr === 'read' && window.detect === 'ran'`), 6000) === true);
       const sf = ghost.surface(g.id, { activate: false }, P0);
-      gwc.reload(); await sleep(300); await until(() => !gwc.isLoading(), 10000);
+      await reload(gwc); await until(() => !gwc.isLoading(), 10000);
       check('33 surfaced as the owner\'s tab, it gets them', sf.ok && !!await until(() => G(`window.log && log.aopr === 'ReferenceError'`), 6000), sf);
       const sb = ghost.submerge(g.id, P0);
-      gwc.reload(); await sleep(300); await until(() => !gwc.isLoading(), 10000);
+      await reload(gwc); await until(() => !gwc.isLoading(), 10000);
       check('33 handed back to the agent, none again', sb.ok && !!ghost.ownerOf(gwc) && !!await until(() => G(`window.log && log.aopr === 'read' && window.detect === 'ran'`), 6000), sb);
     } finally { try { g.close(); } catch {} }
 
     // the site switch: Don't block on this site turns its scriptlets off too
     settings.set('blocker', { ...saved, enabled: true, exceptions: [...saved.exceptions, HOST] });
-    W(A).reload();
-    await sleep(300); await loaded(A);
+    await reload(W(A)); await loaded(A);
     check('33 an excepted site runs none of them', !!await until(() => L(`window.detect === 'ran' && window.wantAds === 1 && log.aopr === 'read'`), 6000), await L(`JSON.stringify([window.detect, window.wantAds, log.aopr])`));
     settings.set('blocker', { ...saved, enabled: true });
-    W(A).reload(); await sleep(300); await loaded(A);
+    await reload(W(A)); await loaded(A);
     check('33 switched back on, they run again', !!await until(() => L(`window.detect === 'clean' && log.aopr === 'ReferenceError'`), 6000), await L(`JSON.stringify([window.detect, log.aopr, location.href])`));
   } finally {
     blocker._setListUrls(null); blocker._setNow(null); settings.set('blocker', saved);

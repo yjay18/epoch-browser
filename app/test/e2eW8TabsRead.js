@@ -65,7 +65,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const reply = chat._chats().find(c => c.id === id).messages.at(-1), answer = { chatId: id, messageId: reply.id, cardId: reply.consentCards[0].id, yes: true };
     check('W8 tabsread web sender cannot grant a read', (await invoke('chat:consent', tabs.wcOf(opened[4]), answer)).error === 'forbidden');
     await yes(); await done();
-    check('W8 tabsread one Yes reads both and covers a repeat in the turn', toolText().includes('unnamed-copper-fixture') && toolText().includes('unnamed-violet-fixture') && await C("S.messages.at(-1).consentCards.length===1 && S.messages.at(-1).consentCards[0].answer==='Yes' && S.messages.at(-1).pageReads.length===3"), { tool: toolText().slice(0, 600), msg: await C("JSON.stringify({cards:S.messages.at(-1).consentCards,reads:S.messages.at(-1).pageReads,err:S.messages.at(-1).error})") });
+    {const t=toolText(),ui=await C("JSON.stringify({cards:S.messages.at(-1).consentCards.length,answer:S.messages.at(-1).consentCards[0]?.answer,reads:S.messages.at(-1).pageReads?.length})");
+    check('W8 tabsread one Yes reads both and covers a repeat in the turn', t.includes('unnamed-copper-fixture') && t.includes('unnamed-violet-fixture') && ui==='{"cards":1,"answer":"Yes","reads":3}', {copper:t.includes('unnamed-copper-fixture'),violet:t.includes('unnamed-violet-fixture'),ui,tail:t.slice(-600)});}
     await begin('Read account usage', [{ tab: number(billing) }]); await card();
     check('W8 tabsread billing card gives the reason before a read', await C("document.querySelector('.chat-consent-reason').textContent==='It is an account or billing page.' && document.querySelector('.chat-consent-question').textContent.startsWith('Read “Account usage”')") && !JSON.stringify(requests).includes('billing-credit-fixture'));
     await yes(); await done();

@@ -97,7 +97,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     check('W3 a page read again after Clear all is saved again', !!await until(async () => (await R.of(P0).status()).count === 1, 8000));
     await W(article).executeJavaScript(`setTimeout(() => { const i = document.createElement('input'); i.type = 'password'; document.body.append(i); setTimeout(() => i.remove(), 50); }, 100); true`);
     check('W3 a late password field revokes the saved page, even once removed', !!await until(async () => (await R.of(P0).status()).count === 0, 8000));
-    await sleep(1500);
+    await sleep(1500); // kept: past the dwell, a save would have happened
     check('W3 and it is not saved again while that document stays open', (await R.of(P0).status()).count === 0);
 
     // ---- C8 rewrite ----

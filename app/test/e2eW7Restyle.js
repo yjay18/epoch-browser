@@ -49,7 +49,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       if (!originals.has(c.id)) await chat.remove(c.id);
       else Object.assign(c, originals.get(c.id));
     }
-    settings.set('ai', saved.ai); settings.set('chat', saved.chat); chatModule._setDeps({ keys: undefined });
+    settings.set('ai', saved.ai); settings.set('chat', saved.chat); chatModule._setDeps(null);
     for (const id of opened) if (tabs.has(id)) tabs.close(id); if (tabs.has(saved.active)) tabs.activate(saved.active);
     if (W.dockOpen !== saved.dock) await S('dot.chat.toggle()'); await S('unecho();true');
     await new Promise(r => server.close(r));

@@ -66,7 +66,7 @@ module.exports=async ({check,until,tabs,loaded,W,P0,mainExports})=>{
   s.ready();
   check('dash the turn end shows one Accept / Discard bar',!!await until(()=>B(`!document.getElementById('draftBar').hidden&&document.querySelectorAll('#draftBar button').length===2`)));
   check('dash big clock uses bundled Doto without a dot mask',!!await until(()=>B(`(()=>{const n=document.querySelector('.widget-card[data-font="dot"] .widget-time-value');if(!n)return false;const st=getComputedStyle(n);return st.maskImage==='none'&&/Doto/.test(st.fontFamily)&&st.fontWeight==='700'&&getComputedStyle(n.closest('.widget-card')).borderRadius==='0px';})()`)));
-  check('dash body and timestamps use Geist without dot masks',await B(`(()=>{const n=document.querySelector('.widget-meta'),st=getComputedStyle(n);return st.maskImage==='none'&&/Geist/.test(st.fontFamily)&&!/Mono/.test(st.fontFamily);})()`));
+  check('dash body and timestamps use Geist without dot masks',await B(`(()=>{const n=document.querySelector('.widget-meta'),st=getComputedStyle(n);return st.maskImage==='none'&&/Geist/.test(st.fontFamily)&&!/Doto/.test(st.fontFamily); /* templates set meta in Geist Mono (§109); never dot masks or Doto */})()`));
   check('dash draft explains changed outlines',await B(`document.getElementById('draftText').textContent.includes('Green outlines')&&!!document.querySelector('[data-changed="true"]')`));
   check('dash placement keeps the asked column and span',!!await until(()=>B(`(()=>{const c=document.querySelector('[data-id="${countdown.id}"]');return c&&c.style.gridColumn.startsWith('7')&&c.style.gridColumn.includes('span 6');})()`)));
   await B(`document.getElementById('discard').click();true`);

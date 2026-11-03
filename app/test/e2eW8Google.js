@@ -19,6 +19,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   const firefox = v => v.ua === G.FIREFOX_UA && v.appVersion === '5.0 (Macintosh)' && v.platform === 'MacIntel' && v.uad === 'undefined' && v.chrome === 'undefined';
   let fx, IW;
   try {
+    // an earlier suite's space switch can leave a transition running (no frames when hidden, so it waits out its 10 s cap); Escape would skip it instead of reaching the bar
+    require('../plugin-host').endTransition(P0);
     check('W8 Google runner stays hidden', !owner.win.isVisible());
     G._setTestHosts(['127.0.0.1']); settings.set('googleSignIn', { enabled: true });
     const id = tabs.create({ url: at('/accounts') }); opened.push(id); await loaded(id); const wc = tabs.wcOf(id);
@@ -71,7 +73,9 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const key = keyCode => { shell.sendInputEvent({ type: 'keyDown', keyCode }); if (keyCode === 'Return') shell.sendInputEvent({ type: 'char', keyCode: '\r' }); shell.sendInputEvent({ type: 'keyUp', keyCode }); };
     await S("document.querySelector('#googleSignInBar button').focus();true"); key('Escape');
     check('W8 Google Escape dismisses the bar and restores the address field', !!await until(() => S("document.getElementById('googleSignInBar').hidden && document.activeElement.id==='cmd'")));
-    tabs.activate(normal); await until(() => S("document.getElementById('googleSignInBar').hidden")); tabs.activate(id); await until(() => S("!document.getElementById('googleSignInBar').hidden"));
+    // Escape already hid the bar, so wait for the bar's own refresh to see the other tab (it clears the status) before switching back
+    await S("document.querySelector('#googleSignInBar [role=status]').textContent='seen';true");
+    tabs.activate(normal); await until(() => S("document.getElementById('googleSignInBar').hidden && document.querySelector('#googleSignInBar [role=status]').textContent===''")); tabs.activate(id); await until(() => S("!document.getElementById('googleSignInBar').hidden"));
     await S("document.querySelector('#googleSignInBar button').focus();true"); key('Right'); key('Return');
     await until(() => wc.getURL() === next && !wc.isLoading(), 15000);
     const cookies = await wc.session.cookies.get({});

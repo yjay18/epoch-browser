@@ -20,9 +20,6 @@ async function main() {
   assert.ok(drafts[0].input.input.css.startsWith(css.slice(0, 300))); assert.match(drafts[0].input.input.css.slice(300), /^…\[\d+ KB omitted\]$/);
   assert.equal(drafts[1].input.input.css, css); assert.equal(get('a1'), 'Unsupported property');
   assert.deepEqual(C.shrinkRounds(shrunk), shrunk, 'round shrinking is idempotent');
-  const tagged = (url, t) => `<page n="1" url="${url}" title="${t}">\n${t}-evidence\n</page>`, batch = 'Page content:\n' + tagged('https://a.test/', 'A') + '\n' + tagged('https://b.test/', 'B');
-  const batchRead = C.shrinkRounds([call('b1', 'read_page', {}, 'browsing'), result('b1', batch), call('b2', 'read_page', {}, 'browsing'), result('b2', 'Page content:\n' + tagged('https://a.test/', 'A'))]);
-  assert.equal(batchRead[1].content[0].content, batch, 're-reading one page of a batch keeps the other pages');
   const errors = C.shrinkRounds([call('e', 'apply'), result('e', { ok: false, error: 'Invalid CSS\nUnneeded detail', detail: 'x'.repeat(60000) })]);
   assert.equal(errors.at(-1).content[0].content, 'Invalid CSS'); assert.equal(errors.at(-1).content[0].is_error, true);
   const bound = C.boundPage({ ...page(), text: 'A sentence with "quotes" and a \\ slash.\n'.repeat(6000), css }, 10000);
@@ -97,3 +94,11 @@ async function main() {
   console.log('w8 ctx self-check ok · stale rounds, bounded reads, three summaries and small continuations');
 }
 main().catch(e => { console.error(e); process.exitCode = 1; });
+
+// A batch read keeps every page that wasn't read again later; only the re-read page shrinks.
+{ const a = require('node:assert'), { shrinkRounds } = require('../context-compact');
+  const batch = 'Page content:\n<page n="1" url="u/4" title="Copper">\ncopper-text\n</page>\n<page n="2" url="u/5" title="Violet">\nviolet-text\n</page>';
+  const one = 'Page content:\n<page n="1" url="u/4" title="Copper">\ncopper-text\n</page>';
+  const use = id => ({ role: 'assistant', content: [{ type: 'tool_use', id, name: 'read_page', input: {} }] }), res = (id, content) => ({ role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] });
+  const out = shrinkRounds([use('a'), res('a', batch), use('b'), res('b', one)]);
+  a.ok(out[1].content[0].content.includes('violet-text') && !out[1].content[0].content.includes('copper-text') && out[3].content[0].content.includes('copper-text')); }

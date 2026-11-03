@@ -74,7 +74,7 @@ module.exports = async function pass4(h) {
   check('prices from the provider\'s own data, est. otherwise', row('fake-free:free').free === true && row('fake-free:free').priceSource === 'provider'
     && row('fake-pro').inPrice === 1 && row('fake-pro').outPrice === 2 && row('fake-pro').priceSource === 'provider' && row('plain-model').priceSource === 'est', or.models);
   const settled = modelGets();
-  await sleep(2500);
+  await sleep(2500); // kept: a poll would land in this window; nothing to wait for
   check('model lists are never polled', modelGets() === settled && settled > g0, { before: g0, settled, now: modelGets() });
   r = await I(`dotInternal.ai.refreshModels('openrouter')`);
   check('the refresh button fetches once more', r.ok && modelGets() === settled + 1 && r.at > or.at, { ok: r.ok, n: modelGets() - settled });
@@ -224,7 +224,7 @@ module.exports = async function pass4(h) {
   await capCard(); await answerCard('takeover');
   const tcap = await until(() => takeover.list(P0).find(t => t.state === 'paused' && t.why === 'cap'));
   const callsAt = calls;
-  await sleep(800);
+  await sleep(800); // kept: proves no model call happens meanwhile
   check('take over at the cap pauses the task: its ghost shows as a tab, nothing more is spent', !!tcap && tcap.capRaise === true && calls === callsAt
     && tabs.list().tabs.length === before + 1 && ghost.list().some(g => g.shownAs != null), { tcap, calls, callsAt });
   check('the strip offers "hand back · raises the cap"', !!await until(() => S(`!document.querySelector('#takeover').hidden && document.querySelector('#handBack').textContent === 'Hand back · raises the cap'`)));
@@ -341,7 +341,7 @@ module.exports = async function pass4(h) {
   const pw0 = posts.length;
   await W(L).executeJavaScript(`document.querySelector('[name=user]').value = 'ann@x.test'; document.querySelector('[name=pass]').value = 'mistyped-pw';
     document.querySelector('form').requestSubmit(); true`, true);
-  await until(() => posts.length > pw0); await loaded(L); await sleep(1500);
+  await until(() => posts.length > pw0); await loaded(L); await sleep(1500); // kept: a save offer would show by now
   check('a rejected sign-in (the form comes back) offers nothing', (await S(`document.querySelector('#prompt').hidden || document.querySelector('#prompt').dataset.kind !== 'login'`)) === true
     && posts.slice(pw0).some(p => p.url === '/login?wrong'));
   const vbin = path.join(pdir, 'vault.bin');
@@ -350,7 +350,7 @@ module.exports = async function pass4(h) {
   await S(`dot.nav.go(${JSON.stringify(BASE + '/pay')})`); await loaded(L); await sleep(400);
   await W(L).executeJavaScript(`document.querySelector('[name=user]').value = 'ann'; document.querySelector('[name=pin]').value = 'pw-on-a-payment-form'; document.querySelector('[name=cardnumber]').value = '4242424242424242';
     document.querySelector('form').requestSubmit(); true`, true);
-  await until(() => posts.length > posted); await sleep(1200);
+  await until(() => posts.length > posted); await sleep(1200); // kept: a save offer would show by now
   check('a payment form never offers to save', (await S(`document.querySelector('#prompt').hidden || document.querySelector('#prompt').dataset.kind !== 'login'`)) === true);
   let refused = null; try { await vault.save({ origin: BASE, username: 'card', password: '4242 4242 4242 4242' }); } catch (e) { refused = e.code || e.message; }
   check('the vault refuses to store a card number', !!refused && !vault.listFor(BASE).some(l => l.username === 'card'), refused);
