@@ -509,6 +509,7 @@ async function main() {
     if (only.has('yescards')) try { await require(APP + '/test/e2eW7YesCards.js')({ S, check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W7 Yes cards checks ran to the end', false, e.stack); }
     if (only.has('restyle')) try { await require(APP + '/test/e2eW7Restyle.js')({ S, check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W7 Restyle checks ran to the end', false, e.stack); }
     if (only.has('stuck')) try { await require(APP + '/test/e2eW7Stuck.js')({ S, check, until, tabs, loaded, P0, mainExports }); } catch (e) { check('W7 Stuck checks ran to the end', false, e.stack); }
+    if (only.has('tabsread')) try { await require(APP + '/test/e2eW8TabsRead.js')({ S, check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W8 Tabs read checks ran to the end', false, e.stack); }
     return finish();
   }
   // Integrator shortcut: DOT_E2E_UNTIL=<E|5c|6|panels|w6> stops the full run right after that suite, with the shell console check; the full run stays the gate.
@@ -1034,6 +1035,7 @@ async function main() {
   try { await require(APP + '/test/e2eW7YesCards.js')({ S, check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W7 Yes cards checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eW7Restyle.js')({ S, check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W7 Restyle checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eW7Stuck.js')({ S, check, until, tabs, loaded, P0, mainExports }); } catch (e) { check('W7 Stuck checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2eW8TabsRead.js')({ S, check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W8 Tabs read checks ran to the end', false, e.stack); }
   if (stopAt('w6')) return finish();
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
