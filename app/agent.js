@@ -1417,6 +1417,9 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
       const result = await runTool(name, input, { env, log, confirm, guard, jump, tk, settle, readPage });
       if (name === 'new_tab' && result?.ok && front.opened.includes(env.page) && pageSession?.())
         return { ...result, id: env.page.tabId, tab: pageSession().registerOpened(env.page.tabId) };
+      // A page the chat moved itself (navigate, or a click that may load a new page) stays readable for the turn.
+      if ((name === 'navigate' || name === 'click') && result && result !== DECLINED && !env.page?.isGhost && env.page?.tabId != null && pageSession?.())
+        pageSession().renewOpened?.(env.page.tabId);
       return result;
     },
     /** The turn ended: gates off; background tabs close with a note, or the owner may keep them (ok: it finished). */

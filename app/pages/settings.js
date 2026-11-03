@@ -1321,7 +1321,7 @@ function wireLinks() {
 }
 
 const RENDER = { links: renderLinks, siteApps: renderSiteApps, navigation: renderBrowsing, sidebar: renderSidebarSettings, safeBrowsing: renderSafe, search: renderSearch, downloads: renderDownloads, blocker: renderBlocker, ai: renderAi, pip: renderBrowsing, spellcheck: renderBrowsing,
-  chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, translation: () => window.DotAISettings.defaults(), agent: renderSteps, agentSites: renderAgentSites, weather: renderWeather, reasoning: () => window.DotAISettings.defaults() };
+  chat: renderChat, ghost: renderGhost, vault: renderVaultSetting, bookmarks: renderBookmarks, translation: () => window.DotAISettings.defaults(), agent: renderSteps, agentSites: renderAgentSites, weather: renderWeather, reasoning: () => window.DotAISettings.defaults(), googleSignIn: () => { $('googleSignInOn').checked = S.settings.googleSignIn.enabled; } };
 
 async function start() {
   if (!api) { $('settings').replaceChildren(el('p', 'empty', 'Open in Dot')); return; }
@@ -1338,6 +1338,11 @@ async function start() {
   S.spaces = normSpaces(r.spaces);
   wireSafe(); buildEngines(); wireProfiles(); wireStartPage(); wireWeather(); wireDownloads(); wireBrowsing(); wireAi(); wireAgentSites(); wireCaps(); wireSteps(); wirePlans(); wireSections(); wireWallet();
   wireSidebarSettings(); wireLinks();
+  $('googleSignInOn').addEventListener('change', async e => {
+    const r = await call(api.settings.set('googleSignIn', { enabled: e.target.checked }));
+    if (r.ok) S.settings.googleSignIn = r.value; else say('googleSignIn', r.message || 'Setting could not be saved', 'err');
+    RENDER.googleSignIn();
+  });
   wireClear(); fillClearSpaces();
   $('blockOn').addEventListener('change', e => setBlocker({ enabled: e.target.checked }, e.target.checked ? '✓ blocking ads and trackers' : '✓ blocking is off'));
   $('listsUpdate').addEventListener('click', updateLists);

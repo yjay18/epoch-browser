@@ -32,6 +32,8 @@
     if (name === 'use_skill') return { kind: 'skill', title: text(input.name) };
     const schedules = { create_schedule: 'Drafted schedule', list_schedules: 'Listed schedules', pause_schedule: 'Requested pause', resume_schedule: 'Requested resume', delete_schedule: 'Requested deletion', run_schedule_now: 'Requested run' };
     if (schedules[name]) return { kind: 'schedule', title: schedules[name], detail: text(input.name) };
+    if (name === 'set_widget_design') return { kind: 'tool', title: 'Designed widget' };
+    if (name === 'set_dashboard_design') return { kind: 'tool', title: 'Designed dashboard' };
     if (name === 'switch_tab') return { kind: 'tool', title: 'Switched tab' };
     return { kind: 'tool', title: text(name).replace(/_/g, ' ') };
   }

@@ -236,7 +236,8 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
   // session hook (spaces.prepare): streaming's hints and ghost DRM policy, the blocker with Safe Browsing, downloads, permissions.
   const spaceSes = pick.isolated ? null : spaces.sessionFor(sp), ext = require('./extensions');
   const twin = spaceSes && ext.inSession(spaceSes) ? ext.ghostTwin(spaceSes, P, sp) : null;
-  const ses = pick.isolated ? require('./streaming').hook(lockDown(session.fromPartition(pick.partition), P), P?.incognito === true) : twin ? twin.ses : spaceSes;
+  const ses = pick.isolated ? require('./streaming').hook(lockDown(session.fromPartition(pick.partition), P), P?.incognito === true, P) : twin ? twin.ses : spaceSes;
+  if (pick.isolated) require('./google-signin').hook(ses, P);
   if (pick.isolated) require('./blocker').attachSession(ses, P);
   const hold = spaceSes && !twin ? ext.holdSession(spaceSes) : null;
   // No IPC; only the web sessions' page preload, in every frame, told by --dot-ghost to turn DRM off (30). Test modes

@@ -42,7 +42,7 @@ function fixture(options = {}) {
   assert.equal((await f.pagesSession.call({ tab })).page.text, 'Release on Friday', 'new tab needs no owner name');
   assert.equal((await f.pagesSession.view({ tab })).images[0].mime, 'image/jpeg');
   assert.equal(f.taints, 2); assert.equal(f.captures, 1);
-  await assert.rejects(f.pagesSession.call({ tab: 1 }), /Name the tab/, 'existing tabs keep the naming guard');
+  await assert.rejects(f.pagesSession.call({ tab: 1 }), /Tab reading needs approval/, 'unnamed existing tabs need consent');
   const listing = await f.edits.call('list_tabs');
   assert.equal(listing.tabs.find(t => t.id === 1).start, true); assert.equal(listing.tabs.find(t => t.id === 1).active, true);
   assert.equal(listing.tabs.find(t => t.id === id).n, tab);
@@ -65,14 +65,14 @@ function fixture(options = {}) {
   try { await assert.rejects(foreign.edits.call('switch_tab', { id: 1 }), /no window/); }
   finally { tabs.managerOf = managerOf; }
   for (const url of ['https://research.test/login', 'https://aib.ie/', 'https://research.test/checkout']) {
-    const a = fixture(), o = a.open(url); await assert.rejects(a.pagesSession.call({ tab: o.tab }), /Sign-in, account, bank and payment/);
-    await assert.rejects(a.pagesSession.view({ tab: o.tab }), /Sign-in, account, bank and payment/); assert.equal(a.captures, 0);
+    const a = fixture(), o = a.open(url); await assert.rejects(a.pagesSession.call({ tab: o.tab }), /Sign-in, account|Bank and payment/);
+    await assert.rejects(a.pagesSession.view({ tab: o.tab }), /Pictures of account|Bank and payment/); assert.equal(a.captures, 0);
   }
-  for (const flag of ['password', 'payment', 'frames', 'incognito', 'internal']) {
+  for (const flag of ['password', 'payment', 'incognito', 'internal']) {
     const a = fixture(), o = a.open('https://research.test/'); const row = a.rows.find(t => t.id === o.id);
-    row[flag] = flag === 'frames' ? ['https://js.stripe.com/v3/'] : true;
-    await assert.rejects(a.pagesSession.call({ tab: o.tab }), /password field|payment field|embedded|Incognito|needs @page/);
-    await assert.rejects(a.pagesSession.view({ tab: o.tab }), /password field|payment field|embedded|Incognito|needs @page/); assert.equal(a.captures, 0);
+    row[flag] = true;
+    await assert.rejects(a.pagesSession.call({ tab: o.tab }), /password field|payment field|embedded|Incognito|cannot be read/);
+    await assert.rejects(a.pagesSession.view({ tab: o.tab }), /password field|payment field|embedded|Incognito|cannot be read/); assert.equal(a.captures, 0);
   }
   const slow = fixture(), o = slow.open('https://research.test/start'), row = slow.rows.find(t => t.id === o.id);
   row.loading = true; row.wait = new Promise(resolve => setTimeout(() => { row.token = {}; row.url = 'https://final.test/article'; row.loading = false; resolve(); }, 20));
@@ -126,3 +126,15 @@ function fixture(options = {}) {
   await assert.rejects(skills.call('skill_call', { skill: 'browsing', action: 'switch_tab', input: { id: 1, extra: true } }), /unknown|unexpected|input|field/);
   console.log('w7-chattabs self-check ok');
 })().catch(e => { console.error(e); process.exitCode = 1; });
+
+// A tab the chat navigates itself stays readable; the owner's own navigation still counts as a change.
+(async () => {
+  const f = fixture(), s = f.pagesSession, pg = f.m.pageFor(2);
+  f.m.activate(2);
+  s.renewOpened(2); await tick(); await tick();
+  await pg.navigate('https://existing.test/next'); s.renewOpened(2); await tick(); await tick();
+  assert.equal((await s.call({ tab: s.tabNumber(2) })).page.text, 'Release on Friday', 'chat navigation stays readable');
+  await pg.navigate('https://elsewhere.test/'); // the owner moves the tab to another site
+  await assert.rejects(s.call({ tab: s.tabNumber(2) }), /page changed/i);
+  console.log('w7-chattabs renew self-check ok');
+})().catch(e => { console.error(e); process.exit(1); });

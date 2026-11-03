@@ -2,6 +2,9 @@
 'use strict';
 const documents = require('./page-document');
 const compact = require('./context-compact');
+const { ownerNames } = require('./tab-aliases');
+const { redactPage } = require('./tab-read-redaction');
+const { quote, DECLINED } = require('./chat-consent');
 const BANK_SITES = ['aib.ie', 'bankofireland.com', 'ptsb.ie', 'revolut.com', 'n26.com', 'wise.com', 'chase.com',
   'bankofamerica.com', 'wellsfargo.com', 'hsbc.com', 'barclays.co.uk', 'monzo.com', 'starlingbank.com', 'americanexpress.com', 'capitalone.com', 'citi.com',
   'schwab.com', 'fidelity.com', 'vanguard.com', 'coinbase.com', 'venmo.com', 'boi.ie',
@@ -11,26 +14,28 @@ const web = t => !!t && !t.incognito && !t.internal && !t.isHome && !t.error && 
 const address = url => { const u = new URL(url); return u.origin + u.pathname; };
 
 // Self-contained: the same URL/title policy runs again beside extraction in the isolated world.
-function refusal(t, sites) {
-  if (t.incognito) return 'Incognito pages need @page or @tab.';
-  if (t.internal || t.isHome || t.error || !/^https?:\/\//i.test(t.url || '')) return 'This page needs @page or @tab.';
+function refusal(t, sites, allowAccount = false, banks = []) {
+  if (t.incognito) return 'Incognito page reading is refused.';
+  if (t.internal || t.isHome || t.error || !/^https?:\/\//i.test(t.url || '')) return 'This page cannot be read.';
   let u;
   try { u = new URL(t.url); } catch { return 'This page could not be checked.'; }
   const host = u.hostname.toLowerCase().replace(/\.$/, '');
   let route;
   try { route = decodeURIComponent(u.pathname + u.search + u.hash.replace(/^#/, '/')); } catch { route = u.pathname + u.search + u.hash.replace(/^#/, '/'); }
-  if (u.username || u.password) return 'This address contains sign-in details. Use @page or @tab.';
-  if (sites.some(s => { const i = s.indexOf('/'), h = i < 0 ? s : s.slice(0, i), p = i < 0 ? '' : s.slice(i); return (host === h || host.endsWith('.' + h)) && route.startsWith(p); }) ||
-      /bank|banking|credit|wallet|pay|americanexpress|capitalone|citi|schwab|fidelity|vanguard|coinbase|venmo|revolut|monzo|wise|aib|boi|ptsb/i.test(host) ||
+  if (u.username || u.password) return 'This address contains sign-in details.';
+  const matches = list => list.some(s => { const i = s.indexOf('/'), h = i < 0 ? s : s.slice(0, i), p = i < 0 ? '' : s.slice(i); return (host === h || host.endsWith('.' + h)) && route.startsWith(p); });
+  if (matches(banks) || /bank|banking|credit|wallet|pay|americanexpress|capitalone|citi|schwab|fidelity|vanguard|coinbase|venmo|revolut|monzo|wise|aib|boi|ptsb/i.test(host))
+    return 'Bank and payment sites cannot be read.';
+  if (!allowAccount && (matches(sites) ||
       /(?:^|[.\/_?=&-])(login|log-in|signin|sign-in|signup|sign-up|auth|oauth|accounts?|banks?|banking|cart|checkout|billing|payments?|pay)(?:$|[.\/_?=&-])/i.test(host + route) ||
-      /\b(sign[ -]?in|log[ -]?in|my account|account settings|checkout|payment|banking)\b/i.test(t.title || ''))
-    return 'Sign-in, account, bank and payment pages need @page or @tab.';
+      /\b(sign[ -]?in|log[ -]?in|my account|account settings|billing|checkout|payment|banking)\b/i.test(t.title || '')))
+    return 'Sign-in, account or billing page reading needs approval.';
   return '';
 }
-function guardedRead(expected, sites, refuse, fieldsOnly, read, paymentPattern) {
+function guardedRead(expected, sites, refuse, fieldsOnly, read, paymentPattern, allowAccount = false, banks = [], redact) {
   const changed = () => { try { return new URL(location.href).origin !== new URL(expected).origin; } catch { return true; } };
   if (changed()) return { ok: false, message: 'The page changed. Send your question again.' };
-  const reason = fieldsOnly ? '' : refuse({ url: location.href, title: document.title }, sites);
+  const reason = fieldsOnly ? '' : refuse({ url: location.href, title: document.title }, sites, allowAccount, banks);
   if (reason) return { ok: false, message: reason };
   let password = false, card = false;
   const scan = root => {
@@ -52,10 +57,10 @@ function guardedRead(expected, sites, refuse, fieldsOnly, read, paymentPattern) 
     }
   };
   scan(document);
-  if (password || card) return { ok: false, message: password ? 'This page has a password field. Use @page or @tab.' : 'This page has a payment field. Use @page or @tab.' };
+  if (password || card) return { ok: false, message: password ? 'This page has a password field.' : 'This page has a payment field.' };
   if (changed()) return { ok: false, message: 'The page changed. Send your question again.' };
   const page = read();
-  const after = fieldsOnly ? '' : refuse({ url: location.href, title: document.title }, sites);
+  const after = fieldsOnly ? '' : refuse({ url: location.href, title: document.title }, sites, allowAccount, banks);
   if (after) return { ok: false, message: after };
   if (page && typeof page === 'object' && typeof page.text === 'string') page.url = location.href;
   if (!fieldsOnly && page && typeof page.text === 'string') {
@@ -65,67 +70,92 @@ function guardedRead(expected, sites, refuse, fieldsOnly, read, paymentPattern) 
       role: String(e.getAttribute('role') || '').slice(0, 40), heading: /^H[1-3]$/.test(e.tagName) ? String(e.textContent || '').slice(0, 120) : ''
     }));
   }
-  return { ok: true, page };
+  return { ok: true, page: redact ? redact(page) : page };
 }
-function ownerNames(text, t) {
-  const words = String(text || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
-  const title = String(t.title || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
-  const host = new URL(t.url).hostname.replace(/^www\./, '').toLowerCase();
-  const hosts = String(text || '').toLowerCase().match(/[a-z0-9-]+(?:\.[a-z0-9-]+)+/g) || [];
-  return hosts.includes(host) || hosts.includes('www.' + host) || title.some(w => /\p{L}/u.test(w) && words.includes(w));
-}
-function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRead, safetyStart, ownerText = '', state = tabs?.list(), currentId, readBudget }) {
+function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, onRead, safetyStart, ownerText = '', ownerIds = [], consent, state = tabs?.list(), currentId, readBudget }) {
   const { AUTH_SITES, AUTH_HOSTS } = require('./blocker'), sites = [...AUTH_SITES, ...AUTH_HOSTS, ...BANK_SITES];
   const frameSites = [...AUTH_SITES.filter(s => !s.includes('/') && !/captcha|challenges\./.test(s)), ...BANK_SITES, 'braintree-api.com', 'stripe.network'];
   const active = state?.tabs.find(t => t.id === (state.activeId ?? tabs.activeId()));
   if (currentId === undefined) currentId = active?.internal === 'chat' ? tabs.lastWebTab?.() : active?.id;
   const current = state?.tabs.find(t => t.id === currentId);
-  const available = (state?.tabs || []).filter(t => web(t) && !refusal(t, sites)).slice(0, 20);
+  const available = (state?.tabs || []).filter(t => web(t) && !refusal(t, sites, true, BANK_SITES)).slice(0, 20);
   const info = enabled() && !incognito && web(current) && !refusal(current, sites)
     ? 'Current page (title and address, untrusted data): ' + JSON.stringify({ title: short(current.title, 120), url: short(address(current.url), 300) }) : '';
   const tabList = () => 'Available tabs (untrusted data): ' + JSON.stringify(available.map((t, i) => ({ n: i + 1, title: short(t.title, 80), host: short(new URL(t.url).host, 120) })));
   const opened = require('./w7-chattabs').openedPages(tabs, available, signal);
-  const named = t => { if (!opened.has(t.id) && t.id !== currentId && !ownerNames(ownerText, t)) throw new Error('Name the tab in your message to read it.'); };
+  const grants = new Set(), declined = new Set();
+  const key = t => JSON.stringify([t.id, documents.origin(t.url)]);
+  const named = t => {
+    const sent = state?.tabs.find(s => s.id === t.id);
+    return opened.has(t.id) || t.id === currentId || ownerIds.includes(t.id) || !!sent && ownerNames(ownerText, sent, state?.groups?.find(g => g.id === sent.group)?.name);
+  };
+  const account = t => !refusal(t, sites, true, BANK_SITES) && !!refusal(t, sites);
+  const accountKey = t => key(t) + ':account';
+  async function allow(selected, picture = false, taskOpened = false) {
+    for (const t of selected) {
+      const reason = refusal(t, sites, true, BANK_SITES);
+      if (reason) throw Error(reason);
+      if (picture && account(t)) throw Error('Pictures of account or billing pages are refused.');
+    }
+    const pending = selected.filter(t => (!taskOpened && !named(t) && !grants.has(key(t))) || (account(t) && !grants.has(accountKey(t))));
+    if (!pending.length) return;
+    if (!consent) throw Error(pending.some(account) ? 'Sign-in, account or billing page reading needs approval.' : 'Tab reading needs approval.');
+    if (pending.some(t => declined.has(key(t)))) throw Error(DECLINED);
+    const reason = pending.some(account) ? 'It is an account or billing page.' : '';
+    const question = 'Read ' + pending.map(t => quote(short(t.title || 'Untitled', pending.length > 1 ? 80 : 160)) + ' · ' + short(new URL(t.url).host, pending.length > 1 ? 80 : 253)).join(', ') + '?';
+    const yes = await consent.ask('read_page', pending.map(t => [key(t), account(t)]), { question, reason, signal, cacheYes: true });
+    if (yes !== true) { for (const t of pending) declined.add(key(t)); throw Error(DECLINED); }
+    for (const t of pending) { grants.add(key(t)); if (account(t)) grants.add(accountKey(t)); }
+  }
   const selectedDocuments = new Map((state?.tabs || []).map(t => { const pg = tabs.pageFor?.(t.id); return [t.id, documents.of(t) || (pg ? { document: pg.document?.(), url: t.url } : null)]; }));
   // A redirect after the owner asked is read once it settles; another site in that tab needs a new question.
   const unchanged = t => { const sent = selectedDocuments.get(t.id), pg = tabs.pageFor(t.id); return sent?.document ? !!pg && !!documents.origin(sent.url) && documents.origin(pg.url()) === documents.origin(sent.url) : documents.current(pg, sent); };
   let reads = 0;
   async function call(input = {}, { privateConfirmed = false } = {}) {
-    if (!enabled()) throw new Error('Page reading is off. Use @page or @tab.');
-    if (incognito && !privateConfirmed) throw new Error('Incognito pages need @page or @tab.');
-    if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(k => k !== 'tab') || ('tab' in input && (!Number.isInteger(input.tab) || input.tab < 1))) throw new Error('Choose a tab number. ' + tabList());
-    const selected = input.tab == null ? current : available[input.tab - 1];
-    if (!selected) throw new Error('That page is not available. ' + tabList());
-    named(selected);
-    const created = await opened.check(selected.id);
-    const t = opened.tab(selected.id);
-    if (!t || !created && !unchanged(t)) throw new Error('The page changed. Send your question again.');
-    const reason = refusal(privateConfirmed ? { ...t, incognito: false } : t, sites);
-    if (reason) throw new Error(reason);
-    if (++reads > maxReads) throw new Error('Read at most five pages per turn.');
-    return read(tabs.pageFor(t.id), t, false);
+    if (!enabled()) throw new Error('Page reading is off.');
+    if (incognito && !privateConfirmed) throw new Error('Incognito page reading is refused.');
+    if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(k => !['tab', 'tabs'].includes(k)) ||
+        ('tab' in input && (!Number.isInteger(input.tab) || input.tab < 1)) ||
+        ('tabs' in input && ('tab' in input || !Array.isArray(input.tabs) || !input.tabs.length || input.tabs.length > 6 || Array.from(input.tabs).some(n => !Number.isInteger(n) || n < 1) || new Set(input.tabs).size !== input.tabs.length)))
+      throw new Error('Choose a tab number or up to six tabs. ' + tabList());
+    const selected = input.tabs ? input.tabs.map(n => available[n - 1]) : [input.tab == null ? current : available[input.tab - 1]];
+    if (selected.some(t => !t)) throw new Error('That page is not available. ' + tabList());
+    const live = [];
+    for (const selectedTab of selected) {
+      const created = await opened.check(selectedTab.id), t = opened.tab(selectedTab.id);
+      if (!t || !created && !unchanged(t)) throw new Error('The page changed. Send your question again.');
+      live.push(privateConfirmed ? { ...t, incognito: false } : t);
+    }
+    if (reads + live.length > maxReads) throw new Error('Read at most ' + (maxReads === 5 ? 'five' : maxReads) + ' pages per turn.');
+    await allow(live);
+    const results = [];
+    for (const t of live) {
+      if (!opened.has(t.id) && !unchanged(t)) throw Error('The page changed. Send your question again.');
+      reads++;
+      results.push(await read(tabs.pageFor(t.id), t, false));
+    }
+    return input.tabs ? { pages: results } : results[0];
   }
-  // view_page: the same switch, owner-naming rule, URL/title/field refusals and read budget as read_page, then a picture
-  // through page-capture's masks (password, card and one-time-code fields painted over before encoding).
+  // view_page shares the switch, naming consent and budget; account pages stay refused.
+  // page-capture masks password, card and one-time-code fields before encoding.
   const SHOT_W = 1280, SHOT_BYTES = 1.5 * 1024 * 1024;
   const box = r => r && typeof r === 'object' && !Array.isArray(r) && Object.keys(r).every(k => ['x', 'y', 'width', 'height'].includes(k))
     && ['x', 'y', 'width', 'height'].every(k => Number.isFinite(r[k]) && r[k] >= 0) && r.width >= 8 && r.height >= 8;
   async function view(input = {}) {
-    if (!enabled()) throw new Error('Page reading is off. Use @page or @tab.');
-    if (incognito) throw new Error('Incognito pages need @page or @tab.');
+    if (!enabled()) throw new Error('Page reading is off.');
+    if (incognito) throw new Error('Incognito page reading is refused.');
     if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(k => k !== 'tab' && k !== 'crop') || ('tab' in input && (!Number.isInteger(input.tab) || input.tab < 1)))
       throw new Error('Choose a tab number. ' + tabList());
     if ('crop' in input && !(Array.isArray(input.crop) && input.crop.length >= 1 && input.crop.length <= 4 && input.crop.every(box)))
       throw new Error('crop takes 1 to 4 rectangles {x, y, width, height} in page pixels, each at least 8 wide and high.');
     const selected = input.tab == null ? current : available[input.tab - 1];
     if (!selected) throw new Error('That page is not available. ' + tabList());
-    named(selected);
     const created = await opened.check(selected.id);
     const t = opened.tab(selected.id);
     if (!t || !created && !unchanged(t)) throw new Error('The page changed. Send your question again.');
-    const reason = refusal(t, sites);
-    if (reason) throw new Error(reason);
-    if (++reads > maxReads) throw new Error('Read at most five pages per turn.');
+    if (reads >= maxReads) throw new Error('Read at most ' + (maxReads === 5 ? 'five' : maxReads) + ' pages per turn.');
+    await allow([t], true);
+    reads++;
     const pg = tabs.pageFor(t.id);
     if (!pg?.capture) throw new Error('That page is not available.');
     const guard = '({ url: location.href, title: document.title, text: "" })';
@@ -157,15 +187,27 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
     // Google One Tap doesn't block reading the page. Pictures do show frames, so view_page still refuses them.
     const frames = () => {
       if (!fieldsOnly && source !== readSource && (pg.frameUrls?.() || []).some(url => { try { return refusal({ url }, frameSites); } catch { return false; } }))
-        throw new Error('An embedded sign-in or payment page needs @page or @tab.');
+        throw new Error('Pictures of embedded sign-in or payment pages are refused.');
     };
-    const route = title => { if (!fieldsOnly) { const reason = refusal({ url: pg.url(), title }, sites); if (reason) throw new Error(reason); } };
+    const route = async title => {
+      if (documents.origin(pg.url()) !== documents.origin(t.url)) throw Error('The page changed. Send your question again.');
+      const live = { ...t, url: pg.url(), title };
+      if (source === readSource) await allow([live], false, true); // naming was checked before settling this read
+      const reason = refusal(live, sites, source === readSource && grants.has(accountKey(t)), BANK_SITES);
+      if (reason) throw new Error(reason);
+    };
     const r = await documents.read(pg, async before => {
       if (!fieldsOnly) await opened.check(t.id);
-      route(pg.title?.()); pg.safety?.(safetyStart); frames(); // the route's own refusal first: the frame list includes the page itself
-      const r = await pg.exec(`(${guardedRead})(${JSON.stringify(before.url)}, ${JSON.stringify(sites)}, (${refusal}), ${fieldsOnly}, () => (${source}))`);
+      await route(pg.title?.()); pg.safety?.(safetyStart); frames(); // the route's own refusal first: the frame list includes the page itself
+      const extract = () => pg.exec(`(${guardedRead})(${JSON.stringify(before.url)}, ${JSON.stringify(sites)}, (${refusal}), ${fieldsOnly}, () => (${source}), undefined, ${source === readSource && grants.has(accountKey(t))}, ${JSON.stringify(BANK_SITES)}, ${source === readSource ? `(${redactPage})` : 'undefined'})`);
+      let r = await extract();
       if (signal?.aborted) throw new Error('stopped');
-      route(pg.title?.() || r?.page?.title); pg.safety?.(safetyStart); frames();
+      await route(pg.title?.() || r?.page?.title); pg.safety?.(safetyStart); frames();
+      if (!r?.ok && /^Sign-in, account or billing/.test(r?.message || '') && grants.has(accountKey(t))) {
+        r = await extract();
+        if (signal?.aborted) throw new Error('stopped');
+        await route(pg.title?.() || r?.page?.title); pg.safety?.(safetyStart); frames();
+      }
       if (!r?.ok) throw new Error(r?.message || 'This page could not be checked.');
       if (!before.document && r.page?.url !== before.url) throw new Error('The page changed. Send your question again.');
       if (typeof r.page?.text !== 'string' || documents.origin(r.page.url) !== documents.origin(before.url)) throw new Error(documents.RELOADING);
@@ -174,17 +216,19 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads, onRea
       return r;
     });
     const isCurrent = t.id === currentId;
-    if (mark) onRead(r.page, isCurrent);
-    const page = fieldsOnly ? r.page : { ...r.page, url: address(r.page.url) };
-    return { page: compact.boundPage(page, readBudget), current: isCurrent };
+    const page = { ...r.page, url: redactPage({ text: r.page.url }).text };
+    if (mark) onRead(page, isCurrent);
+    const out = fieldsOnly ? page : { ...page, url: redactPage({ text: address(r.page.url) }).text };
+    return { page: compact.boundPage(out, readBudget), current: isCurrent };
   }
   async function readForAgent(pg, opened = false) {
     const selected = state?.tabs.find(t => t.id === pg?.tabId);
-    if (selected) named(selected);
-    else if (!opened) throw new Error('That page is not available.'); // Only the browser runtime can vouch for a task-created tab.
-    return read(pg, { id: pg?.tabId, url: pg?.url(), title: pg?.title() }, true);
+    if (!selected && !opened) throw new Error('That page is not available.'); // Only the browser runtime can vouch for a task-created tab.
+    const t = { ...selected, id: pg?.tabId, url: pg?.url(), title: pg?.title() };
+    await allow([t], false, opened);
+    return read(pg, t, true);
   }
-  return { info, call, view, readForAgent, registerOpened: opened.register, tabNumber: opened.number };
+  return { info, call, view, readForAgent, registerOpened: opened.register, renewOpened: opened.renew, tabNumber: opened.number };
 }
 module.exports = { session, refusal, guardedRead, ownerNames, BANK_SITES };
 
@@ -228,12 +272,12 @@ if (require.main === module) {
     assert.equal((await s.call({})).page.url, 'https://example.test/article');
     await assert.rejects(s.call({ tab: 99 }), e => {
       assert.ok(e.message.includes('"n":2') && e.message.includes('"host":"other.test"'));
-      assert.ok(!/secret|session|inbox|aib|accounts|Private bank|Sign in|\?|#/.test(e.message));
+      assert.ok(!/secret|session|inbox|aib|Private bank|\?|#/.test(e.message));
       return true;
     });
-    await assert.rejects(s.call({ tab: 2 }), /Name the tab/);
+    await assert.rejects(s.call({ tab: 2 }), /Tab reading needs approval/);
     assert.equal((await make({ ownerText: 'Read Other' }).call({ tab: 2 })).current, false);
-    assert.equal((await make({ ownerText: 'Read other.test' }).call({ tab: 3 })).page.url, 'https://other.test/duplicate', 'number selects duplicate titles');
+    assert.equal((await make({ ownerText: 'Read other.test' }).call({ tab: 4 })).page.url, 'https://other.test/duplicate', 'number selects duplicate titles');
     assert.deepEqual(markers, [['Example', true], ['Other', false], ['Other', false]]);
     await assert.rejects(s.call({ other: true }), /Choose a tab number/);
     frameUrls = ['https://youtube.com/embed/123', 'https://recaptcha.net/badge'];
@@ -242,16 +286,16 @@ if (require.main === module) {
     duringExec = 'https://example.test/changed'; await assert.rejects(make().call({}), /page changed/); duringExec = '';
     const url = list[0].url; afterExec = 'https://example.test/changed'; await assert.rejects(make().call({}), /page changed/); afterExec = ''; list[0].url = url;
     on = false; assert.equal(make().info, ''); const before = calls; await assert.rejects(s.call({}), /reading is off/); assert.equal(calls, before);
-    const browser = make(); list[0].url = 'https://example.test/account/login';
+    const browser = make({ consent: { ask: async () => true } }); list[0].url = 'https://example.test/account/login';
     for (let i = 0; i < 7; i++) assert.equal((await browser.readForAgent(pageFor(1))).page.text, 'tangerine', 'browsing ignores switch, URL refusal and automatic cap');
     list.push({ id: 8, url: 'https://accounts.example.test/checkout', title: 'Checkout' });
     await assert.rejects(browser.readForAgent(pageFor(8)), /not available/, 'a tab outside the snapshot needs task-created provenance');
     assert.equal((await browser.readForAgent(pageFor(8), true)).page.text, 'tangerine', 'browsing can read a sign-in/checkout tab opened by the task');
-    await assert.rejects(browser.readForAgent(pageFor(2)), /Name the tab/);
+    await assert.rejects(make().readForAgent(pageFor(2)), /Tab reading needs approval/);
     assert.equal((await make({ ownerText: 'Read other.test' }).readForAgent(pageFor(2))).page.text, 'tangerine');
     list[0].url = url; on = true;
     assert.equal(make({ incognito: true }).info, ''); await assert.rejects(make({ incognito: true }).call({}), /Incognito/);
-    selected = 3; const internal = make(); assert.equal(internal.info, ''); await assert.rejects(internal.call({}), /needs @page/);
+    selected = 3; const internal = make(); assert.equal(internal.info, ''); await assert.rejects(internal.call({}), /cannot be read/);
     selected = 1; const moved = make(); list[0] = { ...list[0], url: 'https://example.test/changed' }; await assert.rejects(moved.call({}), /page changed/);
     const capped = make(); for (let i = 0; i < 5; i++) await capped.call({}); await assert.rejects(capped.call({}), /at most five/);
     const many = make({ state: { activeId: 1, tabs: [...list, ...Array.from({ length: 40 }, (_, i) => ({ ...normal, id: 100 + i, title: 'Extra ' + i }))] } });
@@ -262,7 +306,7 @@ if (require.main === module) {
     let captures = 0, password = false; list[0] = { ...list[0], url };
     const img = (w, h) => ({ getSize: () => ({ width: w, height: h }), crop: r => img(r.width, r.height), resize: o => img(o.width, Math.round(h * o.width / w)), toJPEG: () => Buffer.from(`jpeg ${w}x${h}`) });
     const viewTabs = { ...tabs, pageFor: id => ({ ...pageFor(id), capture: async () => { captures++; return img(1600, 900); },
-      exec: async code => password ? { ok: false, message: 'This page has a password field. Use @page or @tab.' } : pageFor(id).exec(code) }) };
+      exec: async code => password ? { ok: false, message: 'This page has a password field.' } : pageFor(id).exec(code) }) };
     const v = (o = {}) => make({ tabs: viewTabs, ...o });
     markers = [];
     const seen = await v().view({});
@@ -274,12 +318,12 @@ if (require.main === module) {
     for (const crop of [[], [{ x: 0, y: 0, width: 2, height: 50 }], [{ x: -1, y: 0, width: 50, height: 50 }], Array(5).fill({ x: 0, y: 0, width: 50, height: 50 })])
       await assert.rejects(v().view({ crop }), /crop takes/);
     const c0 = captures;
-    await assert.rejects(v().view({ tab: 2 }), /Name the tab/);
-    await assert.rejects(v({ ownerText: 'look at Private bank' }).view({ tab: 4 }), /Choose a tab|not available/, 'bank tabs are not even listed');
+    await assert.rejects(v().view({ tab: 2 }), /Tab reading needs approval/);
+    await assert.rejects(v({ currentId: 4 }).view({}), /Bank and payment/, 'bank tabs are not even listed');
     await assert.rejects(v({ incognito: true }).view({}), /Incognito/);
     on = false; await assert.rejects(v().view({}), /reading is off/); on = true;
     password = true; await assert.rejects(v().view({}), /password field/); password = false;
-    selected = 5; await assert.rejects(v().view({}), /Sign-in, account, bank and payment|needs @page/); selected = 1;
+    selected = 5; await assert.rejects(v().view({}), /Pictures of account/); selected = 1;
     const vc = v(); for (let i = 0; i < 5; i++) await vc.view({}); await assert.rejects(vc.view({}), /at most five/, 'views share the read budget');
     assert.equal(captures, c0 + 5, 'no refused view takes a picture');
     frameUrls = ['https://js.stripe.com/v3/']; await assert.rejects(v().view({}), /embedded sign-in/); frameUrls = [];

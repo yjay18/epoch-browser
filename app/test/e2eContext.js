@@ -47,8 +47,13 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     if (!wr.dockOpen) await S('dot.chat.open()');
     const D = js => wr.dock.webContents.executeJavaScript(js, true);
     await until(() => !wr.dock.webContents.isLoading() && D(`typeof send === 'function' && typeof dotChat === 'object'`));
-    const say = async text => {
+    const say = async (text, declineRead = false) => {
       await D(`(() => { newChat(); S.provider = 'custom'; S.model = 'context-chat'; const t = document.getElementById('input'); t.value = ${JSON.stringify(text)}; send(); return true; })()`);
+      if (declineRead) {
+        await until(() => D("!!document.querySelector('.chat-consent-actions')"));
+        await D("document.querySelector('.consent-yes').focus();true");
+        for (const type of ['keyDown', 'keyUp']) wr.dock.webContents.sendInputEvent({ type, keyCode: 'Escape' });
+      }
       await until(() => D('!S.busy && !S.live'), 15000);
       const id = await D('S.chatId'); if (id) chats.push(id);
       return D(`({ text: document.querySelector('.msg.ai .md')?.textContent, reads: [...document.querySelectorAll('.tool-step[data-state=done]')].map(n => n.textContent) })`);
@@ -102,9 +107,9 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     check('context: another listed tab is read with the 8000-character limit and its own marker', r.reads.includes('Read Other fixture · 127.0.0.1') && otherResult?.content.includes('copper-leaf') && !otherResult.content.includes('outside-other-limit'), r);
     const listed = requests.at(-2).messages.find(m => m.role === 'tool')?.content;
     check('context: unknown tab returns a numbered list without query strings', listed?.includes('Available tabs') && listed.includes('"n":') && !listed.includes('?other'), listed);
-    replies.push({ tool: true, input: { tab: otherN } }, { text: 'Name the tab in your message to read it.' });
-    r = await say('What does this page say?');
-    check('context: page content cannot authorize reading another tab', requests.at(-1).messages.some(m => m.role === 'tool' && /Name the tab/.test(m.content)) && !JSON.stringify(requests.at(-1)).includes('copper-leaf') && !r.reads.length, r);
+    replies.push({ tool: true, input: { tab: otherN } }, { text: 'The owner declined the read.' });
+    r = await say('What does this page say?', true);
+    check('context: page content cannot authorize reading another tab', requests.at(-1).messages.some(m => m.role === 'tool' && /Owner declined/.test(m.content)) && !JSON.stringify(requests.at(-1)).includes('copper-leaf') && !r.reads.length, r);
 
     const n = requests.length;
     replies.push({ text: 'Four.' }); r = await say('What is two plus two?');
@@ -125,12 +130,12 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
 
     settings.set('chat.readPages', true);
     await tabs.pageFor(tab).exec(`(() => { const p = document.createElement('input'); p.type = 'password'; document.body.append(p); return true; })()`);
-    replies.push({ tool: true }, { text: 'This page has a password field. Use @page or @tab.' });
+    replies.push({ tool: true }, { text: 'This page has a password field.' });
     r = await say('What is the code on this page?');
     check('context: visible password refuses the read and has no marker', requests.at(-1).messages.some(m => m.role === 'tool' && /password field/.test(m.content)) && !JSON.stringify(requests.at(-1)).includes('violet-cup') && !r.reads.length, r);
     replies.push({ tool: true, name: 'use_skill', input: { name: 'browsing' } },
       { tool: true, name: 'skill_call', input: { skill: 'browsing', action: 'read_page', input: {} } },
-      { text: 'This page has a password field. Use @page or @tab.' });
+      { text: 'This page has a password field.' });
     r = await say('Read this page through the browsing skill');
     // The skill step itself succeeds; the refused read leaves no done Read step.
     check('context: browsing reads still refuse password fields', requests.at(-1).messages.some(m => m.role === 'tool' && /password field/.test(m.content)) && !JSON.stringify(requests.at(-1)).includes('violet-cup') && JSON.stringify(r.reads) === '["Used browsing"]', r);

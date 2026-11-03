@@ -15,4 +15,4 @@ function mediaOutline(selector){
  }).filter(x=>x.image||x.url||x.video);
 }
 const script=selector=>'('+mediaOutline.toString()+')('+JSON.stringify(selector||'')+')';
-module.exports={URL,SHAPE,releaseCalendar,script};
+module.exports={URL,SHAPE,releaseCalendar,script,enrich:(P,data,signal,options)=>require('./recipe-covers').enrich(P,data,signal,options)};

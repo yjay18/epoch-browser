@@ -75,9 +75,13 @@ const SUITES = [
   ['labclean', 'e2eW7LabClean.js', 'W7 Lab cleanup checks ran to the end'],
   ['yescards', 'e2eW7YesCards.js', 'W7 Yes cards checks ran to the end'],
   ['restyle', 'e2eW7Restyle.js', 'W7 Restyle checks ran to the end'],
+  ['wdesign', 'e2eW8Widgets.js', 'W8 widget design checks ran to the end'],
   ['stuck', 'e2eW7Stuck.js', 'W7 Stuck checks ran to the end'],
   ['ctx', 'e2eW8Ctx.js', 'W8 Ctx checks ran to the end'],
   ['restyle2', 'e2eW8Restyle.js', 'W8 Restyle checks ran to the end'],
+  ['tabsread', 'e2eW8TabsRead.js', 'W8 Tabs read checks ran to the end'],
+  ['mention', 'e2eW8Mention.js', 'W8 Mention checks ran to the end'],
+  ['google', 'e2eW8Google.js', 'W8 Google checks ran to the end'],
   ['mcp', null, 'MCP checks ran to the end'],
   ['packaged', null, 'packaged path checks ran to the end'],
   ['crash', null, 'crash recovery checks ran to the end'],
@@ -93,7 +97,7 @@ const SUITES = [
 // Shortcut names from before the table (DOT_E2E_ONLY=wave5 and so on).
 const ALIASES = { wave5: ['base', 'listen', 'image', 'voice'], aiset: ['aiset', 'reasoning'], sched: ['sched', 'schedpanel'] };
 // DOT_E2E_UNTIL=<mark> runs the full order up to and including this suite.
-const MARKS = { E: 'phaseE', '5c': 'pass5c', 6: 'pass6', panels: 'panels', w6: 'restyle2' };
+const MARKS = { E: 'phaseE', '5c': 'pass5c', 6: 'pass6', panels: 'panels', w6: 'google' };
 // Checks every process makes once (shared setup and whole-run checks): a merge counts each of them once.
 const SHARED = new Set(['(setup)', '(final)']);
 

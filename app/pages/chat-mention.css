@@ -1,0 +1,26 @@
+/* Caret popover; the page's shared tokens supply both themes and reduced motion. */
+.mention-picker {
+  position: fixed; z-index: 40; width: min(390px, calc(100vw - 16px)); padding: 4px;
+  overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line-strong); border-radius: 10px;
+  background: var(--panel); color: var(--fg); box-shadow: 0 10px 36px #0004;
+  opacity: 1; transform: none;
+  transition: opacity var(--t-quick) var(--ease-out), transform var(--t-base) var(--ease-out), display var(--t-quick) allow-discrete;
+}
+.mention-picker[hidden] { opacity: 0; transform: translateY(4px) scale(.98); }
+@starting-style { .mention-picker:not([hidden]) { opacity: 0; transform: translateY(4px) scale(.98); } }
+.mention-heading, .mention-space { height: 26px; padding: 5px 9px; font: 11px/16px var(--mono); color: var(--muted); }
+.mention-heading { color: var(--soft); }
+.mention-space { padding-left: 31px; }
+.mention-row { display: flex; align-items: center; gap: 9px; width: 100%; height: 40px; padding: 0 9px;
+  border: 0; border-radius: 6px; background: transparent; text-align: left; cursor: pointer; outline: none;
+  transition: background var(--t-quick) var(--ease-std); }
+.mention-row:hover { background: var(--hover); }
+.mention-row[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); transition: none; }
+.mention-row:focus-visible { outline: 1.5px solid var(--accent); outline-offset: -2px; }
+.mention-icon { flex: 0 0 14px; width: 14px; height: 14px; color: var(--accent); }
+.mention-icon img { width: 14px; height: 14px; object-fit: contain; }
+.mention-dots { background: radial-gradient(circle, currentColor .8px, transparent 1px) 0 0 / 4px 4px; border-radius: 50%; }
+.mention-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.mention-value { flex: 0 1 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 10.5px var(--mono); }
+@media (prefers-reduced-motion: reduce) { .mention-picker, .mention-picker[hidden] { transform: none !important; } }
+html.still .mention-picker { transform: none !important; }

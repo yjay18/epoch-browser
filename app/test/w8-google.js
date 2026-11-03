@@ -1,0 +1,107 @@
+// Plain Node: synthetic realms, hidden-runner policy and disposable importer fixtures only.
+'use strict';
+const assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const G = require('../google-signin'), settings = require('../settings-store'), spaces = require('../spaces'), importer = require('../importers');
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w8-google-'));
+const P = { id: 'google-check', dir: root }, handlers = {}, ipc = {};
+require('electron'); const electron = require.cache[require.resolve('electron')], originalElectron = electron.exports;
+const oldSession = spaces.onSession, oldSpaces = spaces.of, backup = require('../backup'), oldBackup = backup.beforeImport;
+let sessionHook;
+electron.exports = { ipcMain: { on: (name, fn) => { ipc[name] = fn; } } };
+spaces.onSession = fn => { sessionHook = fn; };
+assert.throws(() => G._setTestHosts(['127.0.0.1']));
+G.register({ isTest: true, app: { userAgentFallback: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) dot-browser/0.1 Chrome/156.0.8077.0 Electron/45 Safari/537.36' }, handle: (ch, fn, from) => { assert.equal(from, 'shell'); handlers[ch] = fn; } });
+function realm(o, worker = false) {
+  const c = vm.createContext({ o, URL, Blob, setTimeout });
+  vm.runInContext(`
+    class NavigatorUAData { get brands() { return [{brand:'Chromium',version:'156'},{brand:'Not:A-Brand',version:'8'}]; }
+      async getHighEntropyValues(hints) { return { brands: this.brands, fullVersionList: this.brands, uaFullVersion: '156.0.8077.0' }; }
+      toJSON() { return {brands:this.brands,mobile:false,platform:'macOS'}; } }
+    class Navigator { get userAgent() { return 'Electron'; } get appVersion() { return 'Electron'; } get platform() { return 'MacIntel'; }
+      get webdriver() { return true; } get userAgentData() { return this.data ||= new NavigatorUAData(); } }
+    globalThis.navigator = new Navigator(); globalThis.location = {href:'https://accounts.google.com/',origin:'https://accounts.google.com'};
+    navigator.plugins = {length:5}; navigator.mimeTypes = {length:2}; navigator.pdfViewerEnabled = true;
+    ${worker ? '' : 'globalThis.window = globalThis; globalThis.chrome = {};'}
+    (${G.installIdentity.toString()})(o);
+  `, c);
+  return c;
+}
+(async () => {
+  let fx;
+  try {
+    for (const h of G.ACCOUNTS) assert.ok(G.accounts('https://' + h + '/'));
+    for (const u of ['https://mail.google.com/', 'https://google.com/search', 'https://accounts.google.com.evil.test/', 'https://evilaccounts.google.com/', 'file://accounts.google.com/', 'https://x@accounts.google.com/']) assert.ok(!G.accounts(u), u);
+    assert.throws(() => G._setTestHosts(['accounts.evil.test'])); G._setTestHosts(['127.0.0.1']); assert.ok(G.accounts('http://127.0.0.1:8123/')); G._setTestHosts([]);
+    const input = { 'sEc-Ch-Ua': 'bad', 'SEC-CH-UA-ARCH': 'arm', 'Sec-CH-UA-Full-Version': 'bad', 'User-Agent': 'Electron', Accept: '*/*' };
+    const ff = G.headers('https://accounts.google.com/', input), cr = G.headers('https://mail.google.com/', input), off = G.headers('https://accounts.google.com/', input, false);
+    assert.equal(ff['User-Agent'], G.FIREFOX_UA); assert.ok(!Object.keys(ff).some(k => /^sec-ch-ua/i.test(k))); assert.equal(ff.Accept, '*/*');
+    for (const h of [cr, off]) { assert.match(h['User-Agent'], /Chrome\/156\.0\.0\.0/); assert.ok(!/Electron|dot-browser/.test(h['User-Agent'])); assert.match(h['sec-ch-ua'], /Google Chrome/); }
+    assert.equal(input['sEc-Ch-Ua'], 'bad');
+    for (const worker of [false, true]) for (const firefox of [false, true]) {
+      const o = G.identity('https://accounts.google.com/', firefox), c = realm(o, worker), n = c.navigator;
+      assert.equal(n.userAgent, o.ua); assert.equal(n.appVersion, o.appVersion); assert.equal(n.platform, o.platform); assert.equal(n.webdriver, false);
+      assert.equal(n.plugins.length, 5); assert.equal(n.mimeTypes.length, 2); assert.equal(n.pdfViewerEnabled, true);
+      if (firefox) { assert.equal(n.userAgentData, undefined); assert.equal(c.chrome, undefined); }
+      else { assert.equal(n.userAgentData.brands.length, 3); const high = await n.userAgentData.getHighEntropyValues(['fullVersionList']); assert.equal(high.uaFullVersion, o.version); assert.equal(high.fullVersionList.length, 3); if (!worker) { assert.equal(c.chrome.app.isInstalled, false); assert.equal(c.chrome.runtime, undefined); assert.equal(typeof c.chrome.csi, 'function'); assert.equal(typeof c.chrome.loadTimes, 'function'); } }
+    }
+    // Execute the actual worker bootstrap and preserve relative import/fetch bases.
+    const c = realm(G.identity('https://accounts.google.com/', true));
+    c.setTimeout = () => 0;
+    vm.runInContext(`class FakeWorker { constructor(url, opts) { this.url = url; this.opts = opts; } } globalThis.Worker=FakeWorker; globalThis.SharedWorker=FakeWorker;`, c);
+    vm.runInContext(`(${G.installIdentity.toString()})(o);globalThis.child = new Worker('./workers/child.js');globalThis.sharedA = new SharedWorker('./shared.js','owner');globalThis.sharedB = new SharedWorker('./shared.js','owner');`, c);
+    assert.equal(c.sharedA.url, c.sharedB.url);
+    const source = await require('node:buffer').resolveObjectURL(c.child.url).text();
+    const worker = vm.createContext({ URL, Blob, setTimeout: () => 0 });
+    vm.runInContext(`class Navigator {get userAgent(){return 'Electron'}get userAgentData(){return {}}}globalThis.navigator=new Navigator();class WorkerLocation {} globalThis.location=new WorkerLocation();globalThis.seen=[];globalThis.importScripts=(...urls)=>seen.push(...urls);globalThis.fetch=(url)=>{seen.push(url);return Promise.resolve(url)};`, worker);
+    vm.runInContext(source, worker);
+    assert.equal(worker.navigator.userAgent, G.FIREFOX_UA); assert.equal(worker.location.href, 'https://accounts.google.com/workers/child.js');
+    assert.equal(vm.runInContext('String(location)', worker), 'https://accounts.google.com/workers/child.js');
+    vm.runInContext(`importScripts('./nested.js');fetch('./request');`, worker);
+    assert.deepEqual(Array.from(worker.seen), ['https://accounts.google.com/workers/child.js', 'https://accounts.google.com/workers/nested.js', 'https://accounts.google.com/workers/request']);
+    URL.revokeObjectURL(c.child.url); URL.revokeObjectURL(c.sharedA.url);
+    const S = settings.of(P); assert.equal(S.get('googleSignIn').enabled, true); assert.ok(S.set('googleSignIn', { enabled: false }).ok); assert.equal(G.enabled(P), false);
+    assert.ok(!S.set('googleSignIn', { enabled: 'yes' }).ok); assert.ok(S.set('googleSignIn', { enabled: true }).ok); assert.equal(G.enabled(P), true);
+    const next = 'https://mail.google.com/mail/u/0/', rejected = 'https://accounts.google.com/v3/signin/rejected?continue=' + encodeURIComponent(next);
+    assert.equal(G.rejected(rejected), next); assert.ok(G.isRejected('https://accounts.google.com/v3/signin/rejected')); assert.ok(!G.isRejected('https://mail.google.com/signin/rejected')); assert.ok(!G.accounts('http://accounts.google.com/'));
+    for (const u of ['https://mail.google.com/signin/rejected?continue=' + next, 'https://accounts.google.com/signin/rejected', rejected.replace('rejected', 'challenge'), rejected.replace(encodeURIComponent(next), encodeURIComponent('https://evil.test/')), rejected.replace(encodeURIComponent(next), encodeURIComponent('javascript:alert(1)'))]) assert.equal(G.rejected(u), null);
+    for (const h of ['google.com', '.google.com', '.accounts.google.com', '.youtube.com', 'gmail.com']) assert.ok(G.googleCookie({ domain: h }));
+    for (const h of ['notgoogle.com', '.google.com.evil.test', 'google.com.', 'shop.test']) assert.ok(!G.googleCookie({ domain: h }));
+    // Already-attached CDP is removed before sign-in, and both attach and Runtime.enable are refused.
+    const { EventEmitter } = require('node:events'); let current = 'https://mail.google.com/', attached = true;
+    const wc = new EventEmitter(); Object.assign(wc, { getURL: () => current, debugger: { attach() { attached = true; }, isAttached: () => attached, detach() { attached = false; }, sendCommand: async () => 'ok' } });
+    G.guardDebugger(wc); wc.emit('did-start-navigation', { isMainFrame: true, url: rejected }); assert.equal(attached, false); assert.throws(() => wc.debugger.attach()); await assert.rejects(wc.debugger.sendCommand('Runtime.enable'));
+    current = rejected; wc.emit('did-navigate'); assert.throws(() => wc.debugger.attach()); current = next; wc.emit('did-navigate'); wc.debugger.attach(); assert.equal(attached, true);
+    // Only a registered web session/frame gets public identity facts; no renderer-supplied origin is accepted.
+    const events = {}, sw = new EventEmitter(), registered = [];
+    sw.getAllRunning = () => ({}); const ses = { registerPreloadScript: s => registered.push(s), serviceWorkers: sw };
+    sessionHook(ses, 'home', P); assert.deepEqual(registered.map(s => s.type), ['frame', 'service-worker']);
+    // Electron replies to a sync IPC on the first returnValue assignment; later assignments are lost.
+    const sync = o => { const r = []; return Object.defineProperties(o, { returnValue: { set: v => r.push(v), get: () => r[0] }, replies: { get: () => r.length } }); };
+    const e = sync({ sender: { session: ses }, senderFrame: { url: rejected } }); ipc['dot:google-identity'](e); assert.equal(e.returnValue.firefox, true); assert.equal(e.replies, 1);
+    const blank = sync({ sender: { session: ses }, senderFrame: { url: 'about:blank', parent: { url: rejected } } }); ipc['dot:google-identity'](blank); assert.equal(blank.returnValue.firefox, true); assert.equal(blank.replies, 1);
+    const outsider = sync({ sender: { session: {} }, senderFrame: { url: rejected } }); ipc['dot:google-identity'](outsider); assert.equal(outsider.returnValue, null); assert.equal(outsider.replies, 1);
+    const swMain = { ipc: new EventEmitter(), scriptURL: 'https://accounts.google.com/sw.js' }; sw.getWorkerFromVersionID = id => id === 4 ? swMain : undefined;
+    sw.emit('running-status-changed', { versionId: 4, runningStatus: 'starting' });
+    const swe = sync({ session: ses, serviceWorker: swMain }); swMain.ipc.emit('dot:google-identity', swe); assert.equal(swe.returnValue.firefox, true); assert.equal(swe.replies, 1);
+    const W = { profile: P, tabs: { activeId: () => 7, wcOf: () => ({ getURL: () => rejected }), currentSpace: () => 'home' } };
+    assert.equal(handlers['google-signin:state']({}, { W }).rejected, true);
+    assert.equal((await handlers['google-signin:import']({ tabId: '7' }, { W, profile: P })).error, 'bad-input');
+    assert.equal((await handlers['google-signin:import']({ tabId: 7 }, { W, profile: { incognito: true } })).error, 'incognito');
+    // The existing Chromium reader and transaction run against its fixture, with a memory cookie jar.
+    fx = require('../importers/fixture').fixture();
+    const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(path.join(fx.profile, 'Network/Cookies'));
+    const add = db.prepare('INSERT INTO cookies VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
+    for (const host of ['.google.com', 'accounts.google.com', '.youtube.com', '.gmail.com', '.google.com.evil.test']) add.run(host, 'w8-fixture', '', require('../importers/fixture').encrypt(Buffer.concat([require('node:crypto').createHash('sha256').update(host).digest(), Buffer.from(fx.cookieValue)]), fx.secret), '/', (BigInt(Date.now()) + 11644473600000n + 86400000n) * 1000n, 1, 1, 1, 1, 1, 2, ''); db.close();
+    importer.register({ isTest: true, handle() {}, forProfile: () => ({ send() {} }) });
+    importer._setOverrides({ profilePaths: { chrome: fx.profile }, secretProvider: () => fx.secret });
+    const cookies = []; let backed = false;
+    spaces.of = () => ({ sessionFor: space => { assert.equal(space, 'home'); return { cookies: { get: async () => [], set: async c => { assert.ok(backed); cookies.push({ ...c }); }, flushStore: async () => {} } }; } });
+    backup.beforeImport = async () => { backed = true; return root; };
+    const result = await importer.importGoogle(P, 'home'); assert.deepEqual(result, { ok: true }); assert.equal(cookies.length, 4); assert.ok(cookies.every(G.googleCookie));
+    assert.ok(!JSON.stringify(result).includes(fx.cookieValue)); assert.equal((await importer.importGoogle({ incognito: true }, 'home')).error, 'incognito');
+    console.log('w8-google self-check ok');
+  } finally {
+    fx?.cleanup(); importer._setOverrides({}); spaces.onSession = oldSession; spaces.of = oldSpaces; backup.beforeImport = oldBackup; electron.exports = originalElectron;
+    settings.of.drop(P.id); fs.rmSync(root, { recursive: true, force: true });
+  }
+})().catch(e => { console.error(e); process.exitCode = 1; });

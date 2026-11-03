@@ -9949,54 +9949,6 @@ External open/reveal are injected fakes. `passW7LabClean` delegates to `test/sho
 capture generation and native visual/input proof require the integrator; this lane runs Node checks and does not commit.
 
 
-## 108. Turn context stays small
-
-`context-compact.shrinkRounds` is a pure, idempotent pass over chat's model wire, called after every tool round and
-before fitting inherited history. It keeps tool-call/result pairs and the latest successful read per page address,
-the latest site-style context per page, and the latest other result per action. Superseded reads become title/size
-stubs. Failed results retain only their error line, including structured `ok:false` results. Superseded assistant
-inputs retain the first 300 characters of each large string and its omitted KB count; the current draft stays whole.
-Changed prefixes unbind later Claude thinking blocks. The visible transcript and footer's cumulative input/output
-accounting are unchanged.
-
-Chat derives each read's budget from `budgetFor`/`windowFor`, with the existing 120,000-character request ceiling and
-space reserved for system/tools. `boundPage` accounts for JSON escaping and all returned fields, cuts text at sentence,
-line or element boundaries where available, and caps structure at 48 entries (fewer on small models). Automatic and
-browsing reads use it through the guarded `page-context` session; owner attachments and `pageText` use the same boundary
-cutting. Site-style context is bounded again after adding saved CSS, so the whole result takes about one quarter of
-the request budget. Existing URL/document, sensitive-field, Safe Browsing, page-reading switch and consent gates stay
-in place. No authority comes from page text or a summary.
-
-`fit` preserves the latest round and summarizes older history, with at most three tool-free summary calls across one
-owner turn. A previous turn's final tool round remains eligible for summarization on a later owner message. Each call
-uses the existing selected provider/session, §55 HTTP transport, spending gates, Stop and usage ledger. Exhaustion
-keeps the reply's text and offers the existing **Continue in a new chat** button. Its main-only seed is at most 3,000
-characters of summary plus a bounded latest-page title/address/text excerpt, marked untrusted; failure uses a short
-owner-task description, never serialized wire data. The existing profile/source-id/request/sender checks mint a new
-chat from this text seed only. Ordinary new chats inherit no wire. Encrypted retention and private memory-only storage
-are unchanged. The existing continuation UI retains §76 themes/motion, reduced-motion stillness, keyboard operation
-and `:focus-visible`; no new surface or helper copy is introduced.
-
-`test/w8-ctx.js`, appended to `npm run check`, covers latest-per-kind evidence, superseded CSS, error lines, pure and
-idempotent shrinking, escaped read budgets/outline caps, twelve 60 KB read/15 KB CSS rounds on a 128k model, older-only
-summaries, the three-summary turn cap, honest accounting, preserved replies and summary-only/fresh-chat wires. It uses
-fake SSE/fetch, fake encryption and temporary storage, with no Electron or external network.
-`test/e2eW8Ctx.js` runs in the full hidden suite and `DOT_E2E_ONLY=ctx`, using a >200 KB loopback fixture, scripted
-provider and synthetic key. Its checks are:
-
-- `W8 Ctx twelve restyle rounds complete`
-- `W8 Ctx provider request stays under the model budget`
-- `W8 Ctx superseded context and CSS shrink`
-- `W8 Ctx web sender cannot seed a continuation`
-- `W8 Ctx three summaries preserve the reply and offer continuation`
-- `W8 Ctx continuation seed is text summary and latest page only`
-- `W8 Ctx Continue in a new chat starts with a small wire`
-- `W8 Ctx a fresh chat inherits no previous wire`
-
-The W6 recovery checks now expect the latest same-page read and the continuation status wording. No shot scenes are
-added: the expected PNG count stays **307**. Electron e2e and screenshots require the integrator; this builder runs
-Node checks and syntax checks only. No dependency or commit is added.
-
 ## 107. Restyle drafts, Compare and translated pages
 
 This overrides §61 and §104's restyle approval rules. `ownerTurn` still belongs to one owner Send, exact tab/URL,
@@ -10054,9 +10006,319 @@ two consent shots now depict the retained private-session confirmation. `passW8R
 scene with the Restyled bar; expected PNGs increase exactly **307 → 308**. Fixtures are local and profiles disposable;
 Electron e2e, screenshot rendering and visual acceptance remain unrun in this environment.
 
+## 108. Turn context stays small
+
+`context-compact.shrinkRounds` is a pure, idempotent pass over chat's model wire, called after every tool round and
+before fitting inherited history. It keeps tool-call/result pairs and the latest successful read per page address,
+the latest site-style context per page, and the latest other result per action. Superseded reads become title/size
+stubs. Failed results retain only their error line, including structured `ok:false` results. Superseded assistant
+inputs retain the first 300 characters of each large string and its omitted KB count; the current draft stays whole.
+Changed prefixes unbind later Claude thinking blocks. The visible transcript and footer's cumulative input/output
+accounting are unchanged.
+
+Chat derives each read's budget from `budgetFor`/`windowFor`, with the existing 120,000-character request ceiling and
+space reserved for system/tools. `boundPage` accounts for JSON escaping and all returned fields, cuts text at sentence,
+line or element boundaries where available, and caps structure at 48 entries (fewer on small models). Automatic and
+browsing reads use it through the guarded `page-context` session; owner attachments and `pageText` use the same boundary
+cutting. Site-style context is bounded again after adding saved CSS, so the whole result takes about one quarter of
+the request budget. Existing URL/document, sensitive-field, Safe Browsing, page-reading switch and consent gates stay
+in place. No authority comes from page text or a summary.
+
+`fit` preserves the latest round and summarizes older history, with at most three tool-free summary calls across one
+owner turn. A previous turn's final tool round remains eligible for summarization on a later owner message. Each call
+uses the existing selected provider/session, §55 HTTP transport, spending gates, Stop and usage ledger. Exhaustion
+keeps the reply's text and offers the existing **Continue in a new chat** button. Its main-only seed is at most 3,000
+characters of summary plus a bounded latest-page title/address/text excerpt, marked untrusted; failure uses a short
+owner-task description, never serialized wire data. The existing profile/source-id/request/sender checks mint a new
+chat from this text seed only. Ordinary new chats inherit no wire. Encrypted retention and private memory-only storage
+are unchanged. The existing continuation UI retains §76 themes/motion, reduced-motion stillness, keyboard operation
+and `:focus-visible`; no new surface or helper copy is introduced.
+
+`test/w8-ctx.js`, appended to `npm run check`, covers latest-per-kind evidence, superseded CSS, error lines, pure and
+idempotent shrinking, escaped read budgets/outline caps, twelve 60 KB read/15 KB CSS rounds on a 128k model, older-only
+summaries, the three-summary turn cap, honest accounting, preserved replies and summary-only/fresh-chat wires. It uses
+fake SSE/fetch, fake encryption and temporary storage, with no Electron or external network.
+`test/e2eW8Ctx.js` runs in the full hidden suite and `DOT_E2E_ONLY=ctx`, using a >200 KB loopback fixture, scripted
+provider and synthetic key. Its checks are:
+
+- `W8 Ctx twelve restyle rounds complete`
+- `W8 Ctx provider request stays under the model budget`
+- `W8 Ctx superseded context and CSS shrink`
+- `W8 Ctx web sender cannot seed a continuation`
+- `W8 Ctx three summaries preserve the reply and offer continuation`
+- `W8 Ctx continuation seed is text summary and latest page only`
+- `W8 Ctx Continue in a new chat starts with a small wire`
+- `W8 Ctx a fresh chat inherits no previous wire`
+
+The W6 recovery checks now expect the latest same-page read and the continuation status wording. No shot scenes are
+added: the expected PNG count stays **307**. Electron e2e and screenshots require the integrator; this builder runs
+Node checks and syntax checks only. No dependency or commit is added.
+
+## 109. Widget templates and design freedom
+
+`widget-templates.js` owns render-time visual defaults: carousel Poster/Shelf/Timeline, table Clean/Compact,
+list and feed Headlines/Cards, stat Big number, clock/timer/countdown Digits and note/checklist Paper. Existing
+widgets receive these defaults without a migration. `design.template` is separate from the existing saved-type
+`template` id; display conversions retain the visual choice and use the displayed type's default when necessary.
+Existing allow-listed styles continue to set card tokens. `pages/widget-templates.css` supplies shared light/dark
+chrome, 4px spacing, 15px/600 titles, 13px body and 11px mono metadata, with Doto values and typographic missing
+covers. Poster puts title/date over a gradient on the full cover; Shelf is a compact vertical shelf; Timeline
+adds month headings. Platform pills are quiet and relative-day chips are omitted visually. All controls retain
+focus-visible outlines and §76 motion/reduced-motion behavior.
+
+View validation appends `toolbar: inline|menu|hidden`. Inline defaults to one elastic row with a shrinking search,
+sideways-scrolling chips and compact sort/direction controls; it wraps below a 520px widget width. Menu uses the
+native top-layer popover with the same controls, viewport bounds, §76 discrete entry/exit, Escape/Tab and chip arrow
+navigation. Column changes and saved filter/sort edits reopen the popover and restore control focus. The editor
+adds Template, Toolbar and Chrome, and Reset clears visual overrides. Hidden omits only controls, retaining the
+validated view and table header sorting.
+
+The dashboard keeps a keyboard user's place. `load()` (every 30 s, on window focus and on store updates) skips the
+render when the snapshot and board are unchanged. A real re-render remembers the focused control by widget id plus
+tag, class, label and position, any typed text and selection, and an open view popover, then restores them.
+Timer/countdown (1 s) and clock/time-until (1 min) ticks rewrite only changed text nodes and progress values in place;
+a changed shape replaces the body with the same focus restore. Shelf/Timeline cover badges stay on one line.
+
+`widget-design.js` exposes attached-owner-chat `set_widget_design({widget,revision,template?,look?,css?})` and
+`set_dashboard_design({dashboard,revision,look?,css?})`, also appended to the dashboards skill. Each requires an
+unambiguous target on the attached dashboard and the current revision. Private windows refuse before storage.
+Look reuses `K.style`, appending chrome card/flat/none; density remains compact/comfortable and colour aliases color.
+Design edits use the existing in-memory drafts, Accept/Discard and one-version Undo. Only owner-submitted editor
+fields merge into a pending draft base. Reset all looks also clears design CSS/templates. Skill instructions teach
+template-first hierarchy, one accent and restrained spacing; unknown actions report the requested name and available
+action names. Tool status/step labels contain fixed prose, never CSS or raw results.
+
+`widget-design-css.js` wraps exported `site-style-format.js` helpers without changing that file. CSS input is at most
+8192 UTF-8 bytes. Each declaration is checked through the site's sanitizer; disallowed properties, external URLs,
+global html/body/:root selectors and root sibling escapes are dropped and returned in a short list. Only media-query
+nesting is supported. Small raster data images are allowed within the overall cap. Malformed CSS/forbidden lexical
+constructs fail closed. Canonical unscoped CSS is saved and revalidated at store boundaries; the renderer prefixes
+each selector with the exact escaped `[data-widget-id="…"]` or `[data-dashboard-id="…"]` on the grid. `:scope` targets
+that root, and design declarations receive important priority to override template defaults. Duplication consequently
+scopes to the new id without retaining the old root. No scripts, HTML, positioned overlays or new IPC channels are
+introduced; widget edits retain the existing dashboard/main-frame/profile sender gates and private refusal.
+
+`recipe-covers.js`, called by `recipe-carousel.enrich` from the recipe runner after kit validation, discovers missing
+carousel images from item-page og:image, then twitter:image. It processes at most 12 linked imageless items, three at
+a time, with a 4s per-page abort/race and 300KB streamed-body limit. Credential-free HTTP(S) only, no redirects,
+`credentials:omit` and `referrerPolicy:no-referrer`; all main requests use §55's global http.js transport. The profile's
+bounded `widget-covers.json` caches positive/negative URL results for one day, pruning expired entries. Incognito
+performs no discovery or cache reads/writes. Temporary recipe tests perform discovery without disk caching. Optional
+cache write failure does not discard valid recipe data. Covers still load as no-referrer images, and drafts retain
+the existing image-hold/Accept boundary. No cookies, credentials or page bodies enter the cache.
+
+`test/w8-widgets.js` is appended to npm check: all named templates render against both theme fixtures; production
+view DOM checks inline/menu/hidden, Escape and focus; CSS prefixing/blocked parts/data images/8KB cap; revisioned
+widget/dashboard designs, draft disk isolation, Accept/Undo, foreign/private/ownerless refusal, skill action discovery
+and useful errors; bounded cover requests, expiry/private/test cache rules, timeouts/oversize bodies and the actual
+recipe runner. All Node traffic is faked and profiles are temporary. `test/e2eW8Widgets.js` is registered in the full
+hidden suite and `DOT_E2E_ONLY=wdesign`: a loopback provider sets template/look/CSS and view in one turn, global CSS
+cannot hide the dashboard, Undo restores the base, the inline row fits 1280px, the menu opens/closes by keyboard, a
+fixture og:image becomes the cover, and web senders cannot edit. No clipboard or real provider is used.
+
+`passW8Widgets` delegates to `test/shotW8Widgets.js` for exactly six scenes: `w8-widgets-poster-dark`,
+`w8-widgets-shelf-light`, `w8-widgets-clean-dark`, `w8-widgets-stat-clock-dark`, `w8-widgets-headlines-light`,
+`w8-widgets-model-design-dark`. Fixtures use loopback PNGs, eager loading under hidden windows and timers; the custom
+scene uses the real design tool without a model request. Expected counts/header/e2e advance exactly **307 → 313**.
+Electron cannot run in this builder environment: native e2e, actual PNG capture and visual acceptance remain unrun.
+No dependencies, real profiles/keys, owner-facing test windows, commits or site-style sanitizer changes.
+
+New files: `widget-templates.js`, `widget-design.js`, `widget-design-css.js`, `recipe-covers.js`,
+`pages/widget-templates.css`, `test/w8-widgets.js`, `test/e2eW8Widgets.js`, `test/shotW8Widgets.js`.
+Localized integrations: `widget-kit.js`, `widget-view.js`, `widget-editor.js`, `carousel-widget.js`,
+`recipe-carousel.js`, `widget-service.js`, `dashboards.js`, `chat-store.js`, `chat-steps.js`, `skills.js`,
+`skill-format.js`, `pages/dashboard.html`, `pages/dashboard.js`, `pages/widget-view.js`, `pages/widget-editor.js`,
+`pages/ui-copy.js`, `data/widget-view-symbols.json`, `plugin-starters/skill-dashboards/dot-plugin.json`,
+`plugin-starters/skill-dashboards/instructions.md`, `test/pass5b.js`, `package.json`, `e2e.js`, `shot.js` and
+`ARCHITECTURE.md` (this section).
+## 110. Reading the owner's tabs
+
+`tab-aliases.js` matches only this turn's owner message against the Send snapshot: named groups (`AI tab group`,
+`the AI group`, `AI tabs`), full hosts, the site's registrable label, title words and adjacent joined title words,
+and the small Claude/Anthropic, OpenAI/Codex/ChatGPT, Command Code, OpenCode and Google AI/Gemini alias table.
+Generic references to all/open/these tabs grant nothing. Group membership and names come from the sending window's
+snapshot, never from page text or model claims. Current and task-opened tabs retain their fast paths.
+
+`read_page` accepts either `tab` or a unique `tabs: [n, …]` batch of one to six positive integers. Numbers stay tied
+to the existing bounded list; internal, incognito and hard-refused bank/payment hosts remain absent. Unnamed tabs
+suspend extraction on one §104 card listing their quoted titles and parsed hosts. A Yes covers those exact tabs on
+those origins for this turn; an account-page Yes is tracked separately. No blocks those tabs for this turn, including
+an overlapping batch; after two read-card declines the shared consent helper suppresses further cards. Turn end,
+Stop, close and timeout revoke pending authority. No new IPC or persisted grant is introduced; `chat:consent` keeps
+its checked chat main-frame sender and exact payload validation. Private chats and cards remain memory-only.
+
+Account, sign-in and billing routes/titles and the existing authentication-site list now require a read card with
+`It is an account or billing page.` Bank hosts (`BANK_SITES` and the existing bank-name host expression), credential
+URLs and visible password/card inputs stay refused. Account/billing pictures stay refused even after a text Yes;
+pictures also retain embedded sign-in/payment-frame refusal. Text still ignores unrelated embedded frames, whose
+contents are excluded by extraction. Live URL/title, document/origin, field and Safe Browsing checks surround the
+read, so approval cannot override them. Browsing-skill reads share naming/account consent and redaction while
+retaining their separate switch and read-budget behavior.
+
+`tab-read-redaction.js` runs inside the isolated-world guard before extracted data reaches main or the provider.
+It removes 13–19-digit card numbers, masked/ending card digits, IBANs, sort codes, account-number shapes, one-time
+codes beside `code`, and other email addresses from text, titles, clickables and structure. Only one unambiguous
+account email identified by an Account/Signed in as label or a semantic account-label element is retained; no input
+values are inspected. Returned URLs are checked first, then scrubbed too. Account-card No sends no page content.
+All automatic text reads share the redactor, including a page that changes route during extraction. Tool results
+keep the existing untrusted-data wrappers, taint and saved-read omission. Chat allows six reads minus existing
+attachments and caps each batch's combined text at the existing 30,000-character per-tool reserve.
+
+The existing §104 card renderer supplies both themes, §76 motion/reduced-motion tokens, focus-visible rings and
+Tab/Enter/Escape/arrows. Refusals are short statements without attachment phrase gates. No HTTP path changes;
+main-process requests still use §55's `http.js`. No dependencies or shot scenes are added: **307 PNGs** remains.
+`test/w8-tabsread.js` is appended to `npm run check`; `test/e2eW8TabsRead.js` is registered in the full e2e and as
+`DOT_E2E_ONLY=tabsread`. Fixtures use synthetic tabs, a disposable test profile and loopback fake pages/provider.
+Electron execution remains an integrator check because this worktree cannot launch it.
+## 111. @ picker
+
+`pages/chat-mention.js` and `.css` own the composer's caret-anchored picker and draft-only token map. An `@` at the
+start or after whitespace opens This page, Tabs (current space first, then each other space), Groups, Spaces and
+Side panels, hiding empty sections. Tab rows carry the already-cached favicon, title and host; group/space rows show
+counts. Fuzzy matching considers title, host, group and space names without changing section/space order. At most eight
+option rows fit before the list scrolls. Arrow keys select, Enter/Tab or a click picks, and Escape dismisses without
+changing the draft. Focus remains in the composer with listbox selection announced through `aria-activedescendant`.
+The popover opens from the caret, clamps to the viewport and flips above it when needed. It uses §76's shared motion
+and theme tokens, once-per-open row entries, instant keyboard highlights and stationary reduced motion. Caret sizing
+runs after the composer's resize; hidden renderers need no animation frames.
+
+Picks insert readable names such as `@Claude Platform`, `@AI group` and `@Work space`. The in-memory map tracks each
+occurrence's text span and exact kind/id, including duplicate names. Changes before a token shift its span; edits to
+its text or word boundaries drop that entry, restoring ordinary typed-name matching. New chat and successful Send's
+start event clear the map. Preview sends metadata only through the existing `chat:context` path and shows the expanded
+attachments in its existing chips. There is no new disk or browser storage, including in private windows.
+
+`chat-mention.js` supplies window-local inventory and validation. `chat:mentions {}` is registered for the existing
+trusted chat main-frame sender only, returning metadata without page content, URLs or member arrays. Send and preview
+accept `mentions: [{kind:'tab'|'group'|'space'|'panel'|'page',id}]`; the composer also supplies matching `mentionSpans`
+with validated start/end offsets, so picked names are excluded from legacy reference parsing. IDs, kinds, shapes,
+span boundaries and counts are checked again in main against the sender window's own live tab manager and visible
+owner panel. Foreign or closed targets fail before any page read or provider call. A page pick retains its exact tab
+when the active page changes. Groups and spaces expand web tabs in tab order; duplicate tabs/panels collapse, and
+picked plus typed refs share `MAX_REFS` (five). The inventory never consults another window, including in incognito;
+private windows have no owner panels. Favicons use cached image data only, adding no renderer network fetch.
+
+Resolved picks enter the same Send-time attachment snapshot and `readContext` path as typed `@tab`, retaining its
+explicit-attachment policy, page-document/Safe Browsing checks, untrusted-content fencing, text limits and taint.
+Panel picks retain the existing panel identity/address and before/after read guards. Only validated picked tab IDs
+also satisfy `page-context.js`'s owner-naming check for that turn; all other automatic-read checks and budgets stay in
+place. Typed `@page`, `@tab n`, `@name` and `@panel` keep their existing parser/resolver. No `read_page` tool handling,
+HTTP transport (§55), dependencies or other UI surfaces change.
+
+`test/w8-mention.js` is appended to npm check. It covers fuzzy ordering, token insertion/edit/removal/duplicate names,
+Send resolution after title changes, keyboard/click/dismissal and once-only motion, strict IPC/window validation,
+group/space expansion and the shared cap, owner-named page reads, legacy refs and incognito scope, using in-memory
+fixtures without network or real profiles. `test/e2eW8Mention.js` joins the full run and `DOT_E2E_ONLY=mention` with
+loopback pages and a scripted provider. Its checks are `W8 Mention @cl lists Claude Platform first`, `W8 Mention Enter
+inserts the readable token`, `W8 Mention send attaches the picked tab to the provider`, `W8 Mention @AI picks a group`,
+`W8 Mention group attaches its tabs`, `W8 Mention Escape closes without inserting`, `W8 Mention typed @tab 2 still
+attaches its page` and `W8 Mention refuses a web sender`. Keys use keyDown/char/keyUp where text is produced.
+`passW8Mention` delegates to `test/shotW8Mention.js` for one renderer-only dark scene, `w8-mention-picker-dark`, showing
+all five sections; its temporary tab/space/theme/layout are restored. The shot constant, header and e2e count rise
+**307 → 308 PNGs**. Node checks pass here; Electron e2e, captures and native visual/input proof remain for the
+integrator's runtime. No commit.
+
+## 112. Google sign-in
+
+`google-signin.js` owns the origin policy, sandboxed frame/service-worker preload, public identity facts and
+owner-only recovery. `streaming.js` remains the sole web-session header listener; no second listener replaces it.
+No main-process HTTP is added (§55). All changes use the existing sandbox/context isolation; pages and workers get
+no Node, IPC object, importer, credentials or profile paths. No dependency is added.
+
+**Identity findings and changes.** These are source findings, not a live fingerprint comparison or a claim that
+Google's private rejection checks have been reverse engineered:
+
+- **UA / appVersion:** the fallback stripped Electron and the app token and reduced Chrome's version, but there was
+  no per-origin identity policy. Main keeps that Chrome reduction. Every web request (including isolated ghost sessions), including redirects,
+  subresources and requests without a WebContents (service workers), now uses the same policy as the frame preload.
+  `navigator.userAgent`, `appVersion` and `platform` are set together, before page scripts. Normal hosts retain the
+  reduced Chrome UA and MacIntel; compatibility hosts use Firefox's macOS UA, `5.0 (Macintosh)` and MacIntel.
+- **UA data:** the original frame preload changed Chromium's two brands into Chrome's three and changed full
+  versions, but did not run in workers. The new service-worker preload and dedicated/module/shared worker bootstrap
+  apply the same three brands, `toJSON`, `getHighEntropyValues.fullVersionList` and `uaFullVersion`. Chrome versions
+  still follow `streaming.CHROME_FULL` and its existing Chrome-major check. Compatibility origins return undefined
+  for `navigator.userAgentData`, with no client-hint headers. `vendor` also follows the selected identity.
+- **Headers:** the existing request listener already had no resource-type restriction. Its policy now removes every
+  `Sec-CH-UA*` header, regardless of casing, in Firefox mode and sets the Firefox UA. Other destinations use Chrome's
+  existing low-entropy hints and first-party Accept-CH full-version-list opt-in. A Google page's third-party assets
+  retain the identity of their own destination; mail.google.com and Google search remain Chrome.
+- **window.chrome:** previously there was no browser-shape repair beyond UA data. Normal pages preserve an existing
+  working extension runtime, fill absent `chrome.app` (uninstalled state), `chrome.csi` and `chrome.loadTimes` using
+  actual performance timing. No fake runtime or extension messaging is advertised on pages without that facility.
+  Firefox compatibility frames remove `window.chrome`.
+- **Automation:** `AutomationControlled` is appended to the existing disabled Blink features before app-ready,
+  preserving other switches. Frame `navigator.webdriver` reads false. There is no remote debugging port or new
+  `Runtime.enable` call in this implementation.
+- **Debugger:** source inspection found attachment in capture, privacy quota, teaching (`Runtime.enable`), tab audio
+  and extension inspection, plus test capture helpers. A single guard on `web-contents-created` refuses attachment
+  and debugger commands for sign-in WebContents. Top-level navigation and redirects into those hosts detach an
+  existing debugger before the sign-in document loads. This protection is independent of the compatibility switch.
+- **Plugins / MIME types / PDF:** `print.TAB_PREFS` already enables `plugins:true`. Chromium owns the real
+  PluginArray/MimeTypeArray, PDF MIME entries and `pdfViewerEnabled`; these are preserved, including a legitimately
+  disabled PDF viewer. No fake plugin arrays or fabricated PDF capability are installed. Hidden e2e asserts the
+  installed build's enabled viewer and five standard PDF plugin entries/two MIME entries.
+
+**Compatibility setting.** Settings › Privacy has `Google sign-in compatibility`, on by default, persisted as the
+validated boolean `googleSignIn.enabled`. Private settings use the existing in-memory copy. It applies on the next
+request/document/worker creation; changing it does not interrupt a page by reloading an in-progress form. The exact
+HTTPS hosts are `accounts.google.com` and `accounts.youtube.com` (HTTP identity is also used for the loopback-only
+fixtures). Other Google properties keep Chrome. Firefox 159 was the stable release on 2026-11-03:
+[Mozilla release notes](https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/159). This compatibility UA
+must be refreshed when it ages; it does not turn Chromium into Gecko or guarantee Google will accept the session.
+
+**Workers and limits.** Service workers use Electron's registered `service-worker` preload and per-worker synchronous
+IPC, checking the owning session and worker; facts come from the worker's own script URL. Electron answers a
+synchronous IPC with the first `returnValue` assignment, so both handlers compute the reply and assign it exactly once
+(an early `null` default had answered every frame and worker with no identity in real Electron). Frames use the registered
+web session and actual sender frame URL, never a renderer-supplied origin. Preloaded about:blank/srcdoc frames inherit their closest parent document’s policy;
+initial empty documents where Chromium does not run a preload can still expose native values. Dedicated and shared workers have no native
+Electron preload API, so same-origin/blob worker constructors bootstrap the same identity before the original classic
+script (`importScripts`) or module (`import`). Site CSP is never relaxed. Cross-origin workers retain native behavior;
+CSP that forbids blob workers can prevent the bootstrap. The bootstrap preserves worker location getters and relative fetch/Request/importScripts bases, and reuses shared
+worker URLs within a document. Cross-document SharedWorker sharing and module startup ordering can differ; these are remaining engine-level limitations, not claims of full Chrome or
+Firefox equivalence. Existing service workers need restarting to receive changed settings. Electron service-worker
+preload timing and real Google acceptance require the integrator's native run.
+
+**Rejected sign-in and consent.** A top-level `/signin/rejected` or `/vN/signin/rejected` on a compatibility host shows a small dot-art strip inside that tab's address bar. Its only action is
+`Import Google sign-in from Chrome`. Native buttons provide Tab/Enter, arrows focus the action, and Escape dismisses
+it for that tab and restores the address field (the bar stops the key so the shell's own Escape handler cannot blur the field again). Focus rings use `:focus-visible`; the strip consumes §76 time/curve
+and theme tokens, with no transitions under reduced motion. Only an actual import displays progress or failure.
+The strip never appears in private windows and import is also refused in main and the importer.
+
+The click explicitly authorises only Chrome Default's Google cookies into this profile's captured current space,
+through the existing importer transaction, backup, temporary database copy, Safe Storage Keychain prompt and cookie
+validation/write code. The fixed Google-only reader filters `google.com`, `youtube.com`, `gmail.com` and their true
+subdomains before decrypting; the orchestrator checks again before writing. No passwords/history/bookmarks/cards
+are selected. General `import:apply` cannot supply the internal restriction/space flags. Cookie values are erased
+through the existing cleanup and never returned to the shell. No changes to Keychain access or additional prompt
+bypass are made. Chrome profiles other than Default still use the full Import view.
+
+`google-signin:state` and `google-signin:import {tabId}` use main's existing own-window/unlocked-profile/main-frame
+shell checks. Import revalidates the active safe-integer tab id and its rejected URL, refuses concurrent recovery,
+and reloads `continue` only after a successful nonempty import while that same tab is still active and at the same
+URL. `continue` accepts only credential-free HTTPS Google/YouTube/Gmail URLs; an absent or unsafe continuation restarts
+the accounts origin after import. Test-only loopback hosts can stand in
+for accounts and continue; injection is refused outside test mode and never broadens cookie destinations. Empty,
+failed or cancelled imports leave the rejected tab in place with a fixed error. Import can finish after tab navigation,
+but cannot navigate the changed tab; it remains confined to the captured profile/space.
+
+**Validation.** `test/w8-google.js` is appended to `npm run check`: exact host boundaries, casing/all client hints,
+Chrome/Firefox main-world and worker realms, native PDF objects, settings validation, rejected/continue URL safety,
+CDP navigation refusal, identity sender/session checks and a real disposable Chromium import through a memory cookie
+jar, including backup-before-write and unrelated-host exclusion. No owner browser profile, Keychain, test-keys.env,
+Application Support/Dot or Applications folder is read by these tests.
+
+`test/e2eW8Google.js` is registered in full e2e and `DOT_E2E_ONLY=google`. Its `W8 Google …` checks cover loopback
+Firefox navigator/request identity, subresources, classic/module/service workers and service-worker fetch, normal
+Chrome/PDF identity, the Privacy toggle, private identity/import refusal, rejected-bar copy, untrusted senders,
+debugger refusal, Escape/arrows/Enter, Google-only fixture import and continue reload. All windows remain hidden.
+`passW8Google` adds `w8-google-rejected` through `test/shotW8Google.js`, one loopback-only rejected-sign-in scene.
+The baseline is **308 PNGs** (307 + 1), in `shot.js` and the e2e assertion/header. Electron e2e, native screenshots,
+real Keychain consent and actual Google sign-in are not run in this environment.
+
 ## 113. Parallel e2e runs
 
-The full e2e suite (about 2,700 checks and the 308-PNG shot pass) used to run in one Electron process, one suite after
+The full e2e suite (about 2,800 checks and the 316-PNG shot pass) used to run in one Electron process, one suite after
 another: 16–45 minutes depending on how busy the Mac was. It now runs as chunks in separate processes, started only
 while the machine has room.
 

@@ -3,7 +3,7 @@
 module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke }) => {
   const apps = require('../external-apps'), D = require('../page-document'), settings = require('../settings-store').of(P0), chat = require('../chat-store');
   const W = mainExports.windowOf(P0), shell = W.shellView.webContents, S = code => shell.executeJavaScript(code, true), fixture = await require('./w6-browse-fixture').create();
-  const previous = tabs.activeId(), saved = { ai: settings.get('ai'), chat: settings.get('chat') }, made = [], chats = [], opens = [];
+  const previous = tabs.activeId(), saved = { ai: settings.get('ai'), chat: settings.get('chat'), dock: W.dockOpen }, made = [], chats = [], opens = [];
   const file = require('node:path').join(P0.dir, 'external-apps.json'), fs = require('node:fs'), prior = fs.existsSync(file) ? fs.readFileSync(file) : null;
   // The hidden window would align a page's timers to whole seconds; a foreground tab runs them on time.
   async function page(route) { const id = tabs.create({ url: fixture.base + route }); made.push(id); tabs.wcOf(id).setBackgroundThrottling(false); await loaded(id); return { id, wc: tabs.wcOf(id) }; }
@@ -19,11 +19,20 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     if (prior) fs.rmSync(file); apps._drop(P0);
     settings.set('ai', { ...saved.ai, provider: 'openai-compatible', model: 'w6-fixture', baseUrl: fixture.base + '/v1', mode: 'paid' }); settings.set('chat.readPages', true);
     chat._setDeps({ keys: { get: () => 'synthetic-w6-key', readyFor: async () => {} } });
-    for (const [route, expected] of [['/changing', 'Mac trade in orange'], ['/redirect', 'Second document copper'], ['/routed', 'Sign-in, account, bank and payment pages']]) {
+    for (const [route, expected] of [['/changing', 'Mac trade in orange'], ['/redirect', 'Second document copper'], ['/routed', 'Owner declined']]) {
       const { wc } = await page(route), at = fixture.requests.length;
       if (route === '/redirect') await until(() => fixture.pages.includes('/second')); // the question arrives while the redirect is in flight
       const before = D.snapshot(wc); fixture.replies.push({ tool: true }, { text: 'Fixture read finished.' });
-      const r = await chat.of(P0).send({ provider: 'custom', model: 'w6-fixture', text: 'Read the trade in details on this page' }); if (r.chatId) chats.push(r.chatId);
+      const sending = chat.of(P0).send({ provider: 'custom', model: 'w6-fixture', text: 'Read the trade in details on this page' });
+      if (route === '/routed') {
+        const waiting = await until(() => chat.of(P0)._chats().find(c => c.messages.at(-1)?.consentCards?.some(c => !c.answer)));
+        if (!W.dockOpen) await S('dot.chat.open()'); const cw = W.dock.webContents, C = code => cw.executeJavaScript(code);
+        await until(() => !cw.isLoading() && C("typeof openChat==='function'"));
+        await C(`openChat(${JSON.stringify(waiting.id)});true`); await until(() => C("!!document.querySelector('.chat-consent-actions')"));
+        await C("document.querySelector('.consent-yes').focus();true");
+        for (const type of ['keyDown', 'keyUp']) cw.sendInputEvent({ type, keyCode: 'Escape' });
+      }
+      const r = await sending; if (r.chatId) chats.push(r.chatId);
       const requests = fixture.requests.slice(at), tool = requests[1]?.messages.find(m => m.role === 'tool');
       check('W6 Browse fake-provider read_page ' + route, r.ok && requests.length === 2 && tool?.content.includes(expected), { r, tool: tool?.content?.slice(0, 220) });
       if (route === '/changing') check('W6 Browse History API rewrites preserve document identity', !!await until(() => D.current(wc, before) && wc.getURL().includes('/mac')));
@@ -78,6 +87,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     chat._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat);
     if (prior) require('../store').writePrivate(file, prior); else fs.rmSync(file, { force: true }); apps._drop(P0);
     apps._setDeps({ name: () => '', open: async () => {} });
+    if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
     for (const id of made) if (tabs.has(id)) tabs.close(id); if (tabs.has(previous)) tabs.activate(previous); await fixture.close();
   }
 };
