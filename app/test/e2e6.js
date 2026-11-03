@@ -177,12 +177,12 @@ module.exports = async h => {
       { text: 'Both lists are open.' });
     count = tabs.list().tabs.length;
     await say('compare the two documentary lists');
-    const askCard = await until(() => D(`(c => c && { text: c.querySelector('p').textContent, kind: c.dataset.kind })(document.querySelector('.prompt-card'))`), 10000);
-    check('6 the agent asks first: "Work in background tabs?" in the chat (and the bar)', !!askCard && askCard.kind === 'background' && /^Work in background tabs\? compare two lists at once$/.test(askCard.text)
-      && await S(`document.querySelector('#prompt').dataset.kind`) === 'background', askCard);
+    // Chat permission asks are Yes cards inside the reply (§104); only a trusted key press or click answers them.
+    const askCard = await until(() => D(`(c => c && { q: c.querySelector('.chat-consent-question').textContent, r: c.querySelector('.chat-consent-reason')?.textContent })(document.querySelector('.chat-consent:not([data-answer="Yes"]):not([data-answer="No"])'))`), 10000);
+    check('6 the agent asks first: "Work in background tabs?" as a Yes card in the reply', !!askCard && askCard.q === 'Work in background tabs?' && askCard.r === 'compare two lists at once', askCard);
     check('6 no ghost before the owner answers', ghost.list().length === 0);
-    await sleep(550); // a card takes clicks only after half a second
-    await D(`[...document.querySelectorAll('.prompt-card button')].find(b => b.textContent === 'Yes').click(); true`);
+    await D(`document.querySelector('.chat-consent:not([data-answer="Yes"]):not([data-answer="No"]) .consent-yes').focus(); true`);
+    for (const type of ['keyDown', 'char', 'keyUp']) dwc().sendInputEvent({ type, keyCode: 'Return' });
     const keep = await until(() => D(`(c => c && c.dataset.kind === 'ghosts' && c.querySelector('p').textContent)(document.querySelector('.prompt-card'))`), 10000);
     check('6 after Yes the agent works in background tabs (two ghosts, no new visible tab)', !!keep && ghost.list().length === 2 && ghost.list().every(g => g.owner === 'Dot chat')
       && tabs.list().tabs.length === count, { keep, ghosts: ghost.list().length });

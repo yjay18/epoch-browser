@@ -1368,7 +1368,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     pg.setGate?.(url => gate(url, pg));
     return pg;
   };
-  if (ghostApi(profile)) env.askBackground = () => confirm({ action: 'Work in background tabs', target: 'Dot chat', question: 'Work in background tabs?', signal });
+  if (ghostApi(profile)) env.askBackground = reason => confirm({ action: 'Work in background tabs', target: 'Dot chat', question: 'Work in background tabs?', reason: short(String(reason || ''), 160), signal }); // the model's reason shows as the card's second line
   const settle = hb => {
     jump.url = ''; jump.page = null; jump.wait = null; jump.queue = [];
     if (env.page?.gone) env.page = env.ghosts.filter(g => !g.gone).at(-1) || openGhost();
