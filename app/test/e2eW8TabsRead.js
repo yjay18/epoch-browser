@@ -70,7 +70,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W8 tabsread billing card gives the reason before a read', await C("document.querySelector('.chat-consent-reason').textContent==='It is an account or billing page.' && document.querySelector('.chat-consent-question').textContent.startsWith('Read “Account usage”')") && !JSON.stringify(requests).includes('billing-credit-fixture'));
     await yes(); await done();
     const body = JSON.stringify(requests.at(-1));
-    check('W8 tabsread billing Yes sends redacted text to the provider', toolText().includes('billing-credit-fixture $19.50') && body.includes('owner@example.test') && !/4242|1234|GB82|482913|other@elsewhere/.test(body));
+    {const leaks=(body.match(/4242|1234|GB82|482913|other@elsewhere/g)||[]),ctxAt=i=>body.slice(Math.max(0,i-60),i+40);check('W8 tabsread billing Yes sends redacted text to the provider', toolText().includes('billing-credit-fixture $19.50') && body.includes('owner@example.test') && !leaks.length, {hasCredit:toolText().includes('billing-credit-fixture $19.50'),owner:body.includes('owner@example.test'),leaks,around:leaks.map(l=>ctxAt(body.indexOf(l))),tool:toolText().slice(0,400)});}
     await begin('Read account usage', [{ tab: number(billing) }]); await card();
     await C("document.querySelector('.consent-yes').focus();true");
     for (const type of ['keyDown', 'keyUp']) wc.sendInputEvent({ type, keyCode: 'Escape' }); await done();

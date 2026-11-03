@@ -6,8 +6,12 @@ function redactPage(page) {
   if (typeof document !== 'undefined') for (const el of document.querySelectorAll('[data-account-email],[data-testid="account-email"],[aria-label="Account email"],[aria-label="Account"]')) labels.push(el.textContent || '');
   const own = [...new Set(labels.flatMap(s => s.match(email) || []).map(s => s.toLowerCase()))];
   const clean = value => String(value)
+    .replace(/â€¢/g, '•').replace(/â—\u008f?/g, '●') // UTF-8 bullets shown as Latin-1 when a page omits its charset
     .replace(/\b(?:card[ \t]*)?ending\s+in\s+\d{4}\b/gi, 'card')
     .replace(/(?<![•●*xX])(?:card[ \t]*)?[•●*xX]{4,}[ \t-]*\d{4}\b/g, 'card')
+    // any masking run (bullets, stars, or bullets garbled by a wrong page encoding) before a card's last four
+    .replace(/(?:card[ \t]*)?[^\p{L}\p{N}\s]{3,}[ \t\u00a0-]*\d{4}\b/gu, 'card')
+    .replace(/\blast\s*(?:4|four)(?:\s*digits)?\s*[:#-]?\s*\d{4}\b/gi, 'card')
     .replace(/\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}\b/gi, '[redacted]')
     .replace(/\b\d{2}[- ]\d{2}[- ]\d{2}\b/g, '[redacted]')
     .replace(/\b((?:account(?:\s*(?:number|no\.?))?|a\/c)\s*[:#-]?\s*)\d{8}\b/gi, '$1[redacted]')

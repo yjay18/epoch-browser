@@ -105,3 +105,8 @@ function fixture(ownerText = '', extra = {}) {
   assert(!/[@](?:tab|page)/.test(require('node:fs').readFileSync(require.resolve('../page-context'), 'utf8')), 'no refusal sends the owner to a phrase gate');
   console.log('w8-tabsread self-check ok');
 })().catch(e => { console.error(e); process.exitCode = 1; });
+
+// Masked card endings are removed even when the page's bullets arrive garbled by a missing charset.
+{ const { redactPage } = require('../tab-read-redaction'), a = require('node:assert');
+  for (const x of ['•••• 4242', 'â€¢â€¢â€¢â€¢ 4242', '**** 4242', '●●●● 4242', 'last four 4242', 'Visa ending in 4242']) a.ok(!/4242/.test(redactPage({ text: x }).text), x);
+  for (const x of ['Updated 2026', 'Price $19.50']) a.equal(redactPage({ text: x }).text, x); }
