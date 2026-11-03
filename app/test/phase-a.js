@@ -195,7 +195,7 @@ function windowRecord(P) {
       await assert.rejects(sidebar.readOwnerPanel(WA, expected, options), /payment field/); inputs = [];
       panel.webContents.title = 'Sign in'; await assert.rejects(sidebar.readOwnerPanel(WA, expected, options), /Sign-in/); panel.webContents.title = 'Inbox';
       panel.webContents.mainFrame.framesInSubtree = [{ url: 'https://accounts.google.com/' }];
-      await assert.rejects(sidebar.readOwnerPanel(WA, expected, options), /embedded sign-in/); panel.webContents.mainFrame.framesInSubtree = [];
+      assert.equal((await sidebar.readOwnerPanel(WA, expected, options)).text, 'visible inbox', 'text reads skip embedded sign-in frames'); panel.webContents.mainFrame.framesInSubtree = [];
       const before = readCount; WA.panelId = null;
       await assert.rejects(sidebar.readOwnerPanel(WA, expected, options), /changed/); assert.equal(readCount, before);
       WA.panelId = 'inbox'; assert.equal(sidebar.ownerPanel({ ...WA, profile: { ...A, incognito: true } }), null);
