@@ -157,7 +157,7 @@ async function main() {
   log(`${chunks.length} chunks, peak ${peak} at once, ${mins(total)} total; load ${loads[0]?.toFixed(1)} at start, ${Math.max(...loads).toFixed(1)} peak, ${sampleLoad().toFixed(1)} at end (${CORES} cores)`);
   for (const c of chunks) {
     const r = done.get(c.id);
-    log(`  chunk ${c.id}: ${mins(r.ms)} ${r.rerun ? `(rerun: ${r.rerun.failed.length} failed at load ${r.rerun.first.maxLoad.toFixed(1)}, ${r.checks.some(x => !x.ok) ? 'failed again' : 'passed alone'}) ` : ''}${c.names.join(',')}`);
+    log(`  chunk ${c.id}: ${mins(r.ms)} ${r.rerun ? `(rerun: ${r.rerun.failed.length} failed at load ${r.rerun.first.maxLoad.toFixed(1)}, ${r.checks.some(x => !x.ok) ? r.checks.filter(x => !x.ok).length + ' failed on the rerun' : 'passed alone'}) ` : ''}${c.names.join(',')}`);
   }
   const failed = all.filter(x => !x.ok).map(x => x.name);
   process.stdout.write(JSON.stringify({ ok: !failed.length, passed: all.length - failed.length, failed }) + '\n', () => process.exit(failed.length ? 1 : 0));
