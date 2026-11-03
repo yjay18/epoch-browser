@@ -10099,13 +10099,14 @@ check still covers only the suites up to `packaged`, as when it sat there in the
 **Dependency groups.** Suites in one group read state an earlier one left, so a chunk always holds the whole group,
 in serial order. There is one chained group, `main`:
 
-core → pass4 → pass45 → pass46 → pass5a → pass5b → widgets60 → pass5c → pass5d → pass5e → d1 → phaseC → permissions → ext →
+core → pass4 → pass45 → pass46 → pass5a → pass5b → widgets60 → pass5c → pass5d → pass5e → d1 → phaseC → permissions → safe → ext →
 phaseA → w2apps → phaseB → w3import → w2keys → wave2nav → relaunch
 
 - `core` (the inline pass-3 checks) makes the fixture tab `F` (pass4, pass45, pass46, pass5a read it) and the work
   space `WORK`/`WK` (wave2nav and relaunch read them).
 - `pass45` makes the second profile `PB`. 5a, 5b, widgets60, 5c, 5e, d1, C, permissions, A, w2apps, B, w3import and
-  w2keys check that their data stays out of it (without it those checks would pass vacuously or be skipped).
+  w2keys check that their data stays out of it (without it those checks would pass vacuously or be skipped); `safe`
+  makes its own second profile when there is none, which adds a check ("safe second profile window opens").
 - `pass5d` reads the provider keys the suites before it set (its model menu lists keyed providers), and `pass5e`'s
   inline completion ranks the history 5d leaves. Both were found by running the chunks: they failed outside the group.
 - `relaunch` reopens the saved session and needs `WORK`, `PB`, the split d1 leaves in `PB`, and the extension `ext`

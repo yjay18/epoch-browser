@@ -28,7 +28,7 @@ const SUITES = [
   ['phaseC', 'e2eC.js', 'Phase C checks ran to the end', 'main'],
   ['permissions', 'e2ePermissions.js', 'agent permission checks ran to the end', 'main'],
   ['asks', 'e2eAsks.js', 'agent question regression checks ran to the end'],
-  ['safe', 'e2eSafe.js', 'safe browsing checks ran to the end'],
+  ['safe', 'e2eSafe.js', 'safe browsing checks ran to the end', 'main'],
   ['stream', 'e2eStream.js', 'pass Streaming checks ran to the end'],
   ['scriptlets', 'e2eScriptlets.js', 'scriptlet checks ran to the end'],
   ['ext', 'e2eExt.js', 'extension checks ran to the end', 'main'],
