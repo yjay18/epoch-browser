@@ -42,7 +42,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const settingsTab = tabs.openSettings(); await loaded(settingsTab); const settingsWC = tabs.wcOf(settingsTab);
     check('W8 Tabs2 a web sender cannot set fading', (await invoke('settings:set', tabs.wcOf(front), { key: 'fadeSleepingTabs', value: true })).error === 'forbidden');
     await settingsWC.executeJavaScript("openSettingsSection('browsing');true");
-    await until(() => settingsWC.executeJavaScript("!!document.getElementById('fadeSleepingTabs')"));
+    await until(() => settingsWC.executeJavaScript("!!document.getElementById('fadeSleepingTabs')?.onkeydown")); // wired after settings:get, not just in the HTML
     settingsWC.focus(); await settingsWC.executeJavaScript("document.getElementById('fadeSleepingTabs').focus();true");
     for (const type of ['keyDown', 'char', 'keyUp']) settingsWC.sendInputEvent({ type, keyCode: 'Return' });
     check('W8 Tabs2 toggle restores half-opacity sleeping title and icon', !!await until(async () => settings.get('fadeSleepingTabs') && JSON.stringify(await opacity()) === '[0.5,0.5]'));

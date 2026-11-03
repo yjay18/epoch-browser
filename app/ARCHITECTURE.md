@@ -10459,10 +10459,9 @@ fixtures and a scripted provider:
 
 `passW8Tabs2` calls `test/shotW8Tabs2.js` for one research strip with a sleeping tab and fading off, restoring the
 space, tabs, layout and setting afterward. `shot.js` and e2e's fixed PNG totals increase by exactly one: **316 → 317**.
-Two full `npm run check` runs passed. The final repeat hit the existing `history.js` CPU benchmark assertion,
-including isolated retries; all remaining checks and the affected feature checks pass. Syntax validation passes.
-Electron e2e, screenshots and visual/keyboard runtime proof remain for the integrator because this worktree cannot
-run Electron. No dependency or commit is added.
+The e2e fade check waits until the settings page has wired the switch (after `settings:get`), focuses the settings
+view, then presses Return: the switch's own handler turns Enter into a click, as the section above intends. The
+merged `--only tabs2,w6tabs,chattabs,tabsread,spaces,performance,quick,ui` run passes, and the shot pass writes 317 PNGs.
 
 Files: `tab-activity.js`, `tabs.js`, `session.js`, `main.js`, `tab-actions.js`, `agent.js`, `chat-store.js`,
 `chat-consent.js`, `settings-store.js`, `pages/settings.html`, `pages/settings.js`, `shell/shell.js`, `shell/shell.css`,
