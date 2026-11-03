@@ -34,7 +34,7 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke, base }) 
     check('motion chat Stop shares Send geometry and uses a stop glyph', await C(`['send','stop'].every(id=>{const s=getComputedStyle($(id));return s.width==='28px'&&s.height==='28px'&&s.borderRadius==='50%';}) && $('stop').getAttribute('aria-label')==='Stop' && !!$('stop').querySelector('svg rect')`));
     const picked = await C(`({provider:S.provider,model:S.model,cat:S.cat})`);
     await C(`S.cat={providers:[]};S.provider='';S.model='';renderPick();true`);
-    check('W1 keyless composer makes Add a key primary and disables Send', await C(`$('send').disabled && $('modelBtn').classList.contains('nokey') && $('modelBtn').textContent.includes('Add a key') && $('newTop').textContent==='New chat'`));
+    check('W1 keyless composer makes Add a key primary and disables Send', await C(`$('send').disabled && $('modelBtn').classList.contains('nokey') && $('modelBtn').textContent.includes('Add a key') && $('newTop').getAttribute('aria-label')==='New chat'`));
     await C(`Object.assign(S,${JSON.stringify(picked)});renderPick();true`);
     await C(`$('addAttachment').click(); true`);
     check('R4: plus menu owns attachments and toggles', await C(`['selectPage','attachPanel','addPage','labFiles','lab','bg'].every(id=>$('attachmentMenu').contains($(id))) && !$('attachmentMenu').hidden`));
