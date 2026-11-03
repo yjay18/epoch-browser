@@ -121,10 +121,10 @@ module.exports = async h => {
       tabs.activate(B); await sleep(1200);
       check('auto: a muted background video stays in the page (its button still shows)', st(MU).video === true && st(MU).pip !== true && !await marked(W(MU)), st(MU));
       close(MU);
-      const SM = open(at('127.0.0.1', '/d1/video-small')); await loaded(SM); await sleep(1500);
+      const SM = open(at('127.0.0.1', '/d1/video-small')); await loaded(SM); await sleep(1500); // kept: the button would show by now
       check('a small clip (160x90) shows no picture-in-picture button', st(SM).video !== true, st(SM));
       close(SM); tabs.activate(A); await W(A).executeJavaScript(`document.getElementById('v').play(); true`); await until(() => st(A).video === true);
-      const C = open(at('127.0.0.1', '/d1/video-off')); await loaded(C); await sleep(1500);
+      const C = open(at('127.0.0.1', '/d1/video-off')); await loaded(C); await sleep(1500); // kept: the button would show by now
       r = await pip.toggle(P0, C);
       check('a video with disablePictureInPicture is never popped out', r.error === 'not-found' && r.message === 'no video to pop out here' && st(C).video !== true, r);
       r = await S(`dot.pip.toggle()`);
@@ -142,7 +142,7 @@ module.exports = async h => {
       await pip.toggle(P0, E); await until(() => st(E).pip === false);
       // a hostile embed that moves the whole tab once it has an activation: auto picture in picture never gives it one
       const N = open(at('news.test', '/d1/news')); await until(() => st(N).video === true, 12000); await ownerClick(W(N));
-      const newsUrl = W(N).getURL(); tabs.activate(B); await sleep(2500);
+      const newsUrl = W(N).getURL(); tabs.activate(B); await sleep(2500); // kept: room for the hostile frame to try
       const busy = W(N).mainFrame.framesInSubtree.find(f => f.url.includes('/d1/busy'));
       check('auto: another site\'s frame is never popped out or activated, so it cannot move the hidden tab', W(N).getURL() === newsUrl && st(N).pip !== true
         && !!busy && await busy.executeJavaScript('navigator.userActivation.hasBeenActive') === false && !hits.some(x => x.host === 'landing.test'), { url: W(N).getURL(), pip: st(N).pip });
@@ -336,10 +336,12 @@ module.exports = async h => {
       await sleep(600); if (ask) await I(`dot.prompt.reply(${JSON.stringify(ask.id)}, 'save')`);
       check('and goes to the Downloads folder like any download', !!await until(() => fs.existsSync(path.join(dl, 'incognito-report.txt')), 8000));
       const gone = new Promise(res => IW.win.once('closed', res));
-      IW.win.close(); await gone; await sleep(900);
-      let threw = null; try { require('../settings-store').of(Pi); } catch (e) { threw = e.code; }
-      check('closing it wipes the session: no cookies, no staging folder, no stores', incognito.childOf(P0) === null && mainExports.windowOf(Pi) === null
-        && (await ses.cookies.get({})).length === 0 && !fs.existsSync(path.join(P0.dir, 'downloads-staging-incognito')) && threw === 'incognito', threw);
+      IW.win.close(); await gone;
+      let threw = null;
+      const wiped = async () => { threw = null; try { require('../settings-store').of(Pi); } catch (e) { threw = e.code; }
+        return incognito.childOf(P0) === null && mainExports.windowOf(Pi) === null && (await ses.cookies.get({})).length === 0
+          && !fs.existsSync(path.join(P0.dir, 'downloads-staging-incognito')) && threw === 'incognito'; };
+      check('closing it wipes the session: no cookies, no staging folder, no stores', !!await until(wiped, 6000), threw);
       check('the dashboard\'s tracker cookie never reached the saved default session', (await session.defaultSession.cookies.get({ name: 'trk' })).length === 0
         && (await dses.cookies.get({})).length === 0);
       r = await S(`dot.incognito.open()`);
@@ -369,11 +371,14 @@ module.exports = async h => {
       const frameNow = async () => { tabs.activate(T); await sleep(120); return vb(T); };
       /** The two panes and the 6 px divider fill the content frame at the split's ratio. */
       const panesOk = async (focusId, label) => {
-        const f = await frameNow(); tabs.activate(focusId); await sleep(200);
-        const s = tabs.splitOf(focusId), l = vb(s.left), rr = vb(s.right), g = splitter() && splitter().getBounds();
-        const ok = !!g && l.x === f.x && l.y === f.y && l.height === f.height && rr.y === f.y && rr.height === f.height && g.x === l.x + l.width && g.width === 6
-          && g.y === f.y && g.height === f.height && rr.x === g.x + 6 && rr.x + rr.width === f.x + f.width && Math.abs(l.width - Math.round((f.width - 6) * s.ratio)) <= 1
-          && tabs.viewOf(s.left).getVisible() && tabs.viewOf(s.right).getVisible() && !tabs.viewOf(T).getVisible();
+        let f, s, l, rr, g, ok = false; // the layout and the divider view land after a relayout: measure again until they do (6 s at most)
+        for (const t0 = Date.now(); !ok && Date.now() - t0 < 6000;) {
+          f = await frameNow(); tabs.activate(focusId); await sleep(200);
+          s = tabs.splitOf(focusId); l = vb(s.left); rr = vb(s.right); g = splitter() && splitter().getBounds();
+          ok = !!g && l.x === f.x && l.y === f.y && l.height === f.height && rr.y === f.y && rr.height === f.height && g.x === l.x + l.width && g.width === 6
+            && g.y === f.y && g.height === f.height && rr.x === g.x + 6 && rr.x + rr.width === f.x + f.width && Math.abs(l.width - Math.round((f.width - 6) * s.ratio)) <= 1
+            && tabs.viewOf(s.left).getVisible() && tabs.viewOf(s.right).getVisible() && !tabs.viewOf(T).getVisible();
+        }
         check(`split panes and the divider fill the frame: ${label}`, ok, { f, l, rr, g, ratio: s.ratio });
       };
       tabs.activate(L);
@@ -403,9 +408,9 @@ module.exports = async h => {
       check('Print prints the focused side', r.ok && print._hooks().printed.at(-1).tabId === R, print._hooks().printed.at(-1));
       // layouts: vertical tabs, the bottom bar and the chat dock
       const store = plugins.of(P0), lay = o => { store.configure({ layout: { ...savedLayout, position: 'top', verticalTabs: false, autoHide: false, compact: false, ...o } }); Wr.win.emit('resize'); };
-      lay({ verticalTabs: true }); await sleep(400); await panesOk(R, 'vertical tabs');
-      lay({ position: 'bottom' }); await sleep(400); await panesOk(R, 'bottom bar');
-      lay({}); await S(`dot.chat.toggle()`); await until(() => Wr.dockOpen); await sleep(400); await panesOk(R, 'chat dock');
+      lay({ verticalTabs: true }); await panesOk(R, 'vertical tabs');
+      lay({ position: 'bottom' }); await panesOk(R, 'bottom bar');
+      lay({}); await S(`dot.chat.toggle()`); await until(() => Wr.dockOpen); await panesOk(R, 'chat dock');
       await S(`dot.chat.toggle()`); await until(() => !Wr.dockOpen);
       store.configure({ layout: savedLayout }); Wr.win.emit('resize'); await sleep(200);
       r = await S(`dot.split.swap()`);

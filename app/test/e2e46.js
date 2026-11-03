@@ -146,7 +146,7 @@ module.exports = async function pass46(h) {
     check('a check-in never pauses: the agent went on to the step cap unanswered', !!sc && calls === 12, { calls });
     check('the step cap pauses on a card: continue (+50 steps) / take over / stop', !!sc && /^Step cap\s+Dot agent Paused · this task reached its 12-step cap · .+ so far$/.test(sc.text)
       && /^continue:Continue \(\+50 steps\)/.test(sc.choices[0]) && JSON.stringify(sc.choices.map(x => x.split(':')[0])) === '["continue","takeover","stop"]', sc);
-    await sleep(1200);
+    await sleep(1200); // kept: proves nothing runs while the card waits
     check('while the card waits, nothing runs', calls === 12, { calls });
     await answerCard('continue');
     const sc2 = await until(async () => (await kindNow()) === 'steps' && card(), 15000);

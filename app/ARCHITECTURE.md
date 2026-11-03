@@ -282,7 +282,7 @@ your report. Never touch `road.html`, `cars/`, `gallery.html`, `index.html`. Nev
 | architect | `ARCHITECTURE.md`, `package.json` |
 
 `npm run check` = `node tabs.js && node session.js && node agent.js --selftest` (plain Node, no Electron) ·
-`npm run smoke` · `npm run e2e` (= `electron e2e.js`) · `npm run shot -- <dir>` (= `electron . --shot <dir>`).
+`npm run smoke` · `npm run e2e` (parallel chunks, §113; one process: `electron e2e.js`) · `npm run shot -- <dir>` (= `electron . --shot <dir>`).
 
 ### 13.1 Stacked bar (SHELL lays it out, MAIN sizes the views)
 
@@ -10053,3 +10053,78 @@ Older Yes-card e2e keeps its sender/forgery/keyboard checks on a browser action 
 two consent shots now depict the retained private-session confirmation. `passW8Restyle` adds one split Compare
 scene with the Restyled bar; expected PNGs increase exactly **307 → 308**. Fixtures are local and profiles disposable;
 Electron e2e, screenshot rendering and visual acceptance remain unrun in this environment.
+
+## 113. Parallel e2e runs
+
+The full e2e suite (about 2,700 checks and the 308-PNG shot pass) used to run in one Electron process, one suite after
+another: 16–45 minutes depending on how busy the Mac was. It now runs as chunks in separate processes, started only
+while the machine has room.
+
+**How to run it.** Every Electron run takes the shared lock `/tmp/dot-electron.lock` (mkdir-based); the runner waits
+for it and holds it for the whole run, releasing it on exit, errors and Ctrl-C.
+
+- `npm run e2e` = `node test/run-parallel.js`: adaptive parallel run, up to 4 chunks at once. The gate before an install.
+- `npm run e2e:serial` = `node test/run-parallel.js --serial`: the same chunks, one at a time (for a busy machine).
+- Options: `--serial`, `--max N` (at most N at once), `--no-shots` (skip the screenshot chunk), `--only <suite>[,<suite>]`
+  (focused run; each named suite brings its whole dependency group). Per change, run the focused suites; the full run
+  is for before an install.
+- One process, as before: `electron e2e.js` (takes no lock by itself; wrap it in the lock).
+
+Output matches one serial run: PASS/FAIL lines on stderr and one `{"ok","passed","failed"}` line on stdout. Checks every
+process makes (the shared setup's three and the two whole-run checks, `suite` `(setup)` and `(final)`) count once,
+and pass only if they pass in every chunk. A short summary follows on stderr: chunks, peak parallelism, total time,
+load at start/peak/end, time per chunk and any reruns.
+
+**e2e.js.** Suites are listed once, in serial order, in `test/e2e-suites.js` (`[name, file, "ran to the end" label,
+group]`); suites written inline in e2e.js (`core`, `mcp`, `packaged`, `crash`, `wave2nav`, `relaunch`, `migration`,
+`shot`) are functions in its `INLINE` map. Every process does the shared setup (fixture server on port 0, smoke boot,
+Road start page, the shell and helpers; no checks besides the three setup ones) in its own throwaway user-data folder
+(main.js's test mode), so processes never collide. Then it runs:
+
+- every suite (default), or
+- `DOT_E2E_SUITES=<suite>[,<suite>]`: exactly those suites, in serial order (what the runner passes), or
+- `DOT_E2E_ONLY=<suite>[,<suite>]`: the same with the old aliases (`wave5`; `aiset` adds `reasoning`, `sched` adds
+  `schedpanel`; `DOT_E2E_PREDOCK` still applies), or
+- `DOT_E2E_CHUNK=<k>/<n>`: chunk k of n, whole groups balanced by `test/e2e-timings.json`, or
+- `DOT_E2E_UNTIL=<E|5c|6|panels|w6>`: the serial order up to that suite.
+
+`DOT_E2E_TIMINGS=<file>` writes `{ms, suites: [{name, ms, checks}], checks: [{name, ok, suite}]}` at the end; the runner
+uses it to merge results, and `test/e2e-timings.json` keeps one serial run's suite times for balancing. The shell console
+check still covers only the suites up to `packaged`, as when it sat there in the serial run.
+
+**Dependency groups.** Suites in one group read state an earlier one left, so a chunk always holds the whole group,
+in serial order. There is one chained group, `main`:
+
+core → pass4 → pass45 → pass46 → pass5a → pass5b → widgets60 → pass5c → pass5d → pass5e → d1 → phaseC → permissions → ext →
+phaseA → w2apps → phaseB → w3import → w2keys → wave2nav → relaunch
+
+- `core` (the inline pass-3 checks) makes the fixture tab `F` (pass4, pass45, pass46, pass5a read it) and the work
+  space `WORK`/`WK` (wave2nav and relaunch read them).
+- `pass45` makes the second profile `PB`. 5a, 5b, widgets60, 5c, 5e, d1, C, permissions, A, w2apps, B, w3import and
+  w2keys check that their data stays out of it (without it those checks would pass vacuously or be skipped).
+- `pass5d` reads the provider keys the suites before it set (its model menu lists keyed providers), and `pass5e`'s
+  inline completion ranks the history 5d leaves. Both were found by running the chunks: they failed outside the group.
+- `relaunch` reopens the saved session and needs `WORK`, `PB`, the split d1 leaves in `PB`, and the extension `ext`
+  installs.
+
+Every other suite needs only the shared setup and can go in any chunk (the w6–w8 suites already ran that way
+through `DOT_E2E_ONLY`). The shot pass (`shot`, a child `electron . --shot`) is its own chunk.
+
+**Load rules** (test/run-parallel.js, with C = CPU cores):
+
+- The suites are split into about total/longest-group chunks (at most 8), longest group first onto the lightest
+  chunk; the shot pass is one more. Chunks start longest first.
+- One chunk starts at once. Every 10 s the runner samples the 1-minute load average and available memory (on macOS
+  free + inactive + speculative pages; `os.freemem()` counts only never-used pages). It starts one more chunk only
+  while load < 0.6 × C and more than 2.5 GB is available, up to 4 (`--max`) at once, at most one per 10 s.
+- Over 1.2 × C nothing new starts while anything runs; running chunks finish. With nothing running, the next chunk
+  always starts, so a busy machine degrades to one chunk at a time instead of stalling.
+- A chunk with failures that saw load over 1.5 × C at any sample is rerun once, alone, after the others, once load is
+  under 1.2 × C (or after three minutes of waiting). The rerun's result counts; the summary names the chunk and how
+  many checks failed the first time. A failure that repeats stays a failure.
+
+**Fixed waits.** Sleeps of 300 ms or more in e2e.js and test/*.js add up to about 95 s per run; most prove that
+something does *not* happen (no poll, no save offer, no pop-up, a card that ignores clicks for half a second), so they
+stay, and the costly ones now carry a one-line "kept:" comment. The ones waiting for a real event now wait for it:
+the scriptlet suite's reloads wait for `did-stop-loading`, the incognito wipe check polls for the wiped state, and
+the split-view pane check measures again until the panes and divider land (it failed under load with a fixed 200 ms).

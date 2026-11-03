@@ -307,7 +307,7 @@ module.exports = async h => {
     await until(() => !prompts(Wm).length);
     const sv2 = await open(at('127.0.0.1', '/d3/checkout'));
     await tabs.wcOf(sv2).executeJavaScript(fillNew);
-    await until(() => posts.length >= 2); await sleep(1500);
+    await until(() => posts.length >= 2); await sleep(1500); // kept: a save offer would show by now
     check('the same card and address are never offered again', !prompts(Wm).some(p => p.kind === 'autofill') && store.cards().length === nCards && store.addresses().length === nAddr, prompts(Wm));
 
     // ---------------- incognito: fills saved entries, never offers to save ----------------
@@ -322,7 +322,7 @@ module.exports = async h => {
       check('incognito: and fills them', !!await until(async () => await val(ITW, '[name=shipping-line1]') !== ''));
       await ITW.executeJavaScript(`(v => { for (const [n, x] of Object.entries(v)) document.querySelector('[name=' + n + ']').value = x; })(${JSON.stringify({ 'shipping-name': 'Cy Incog',
         'shipping-line1': '7 Hidden Ln', 'shipping-city': 'Bath', 'shipping-zip': 'BA1' })}); document.querySelector('form').requestSubmit(); true`);
-      await until(() => posts.some(p => p.body.includes('Hidden')), 6000); await sleep(1500);
+      await until(() => posts.some(p => p.body.includes('Hidden')), 6000); await sleep(1500); // kept: a save offer would show by now
       check('incognito: a new address is never offered or saved', !prompts(IWin).length && !store.addresses().some(a => a.street[0] === '7 Hidden Ln'), prompts(IWin));
       const gone = new Promise(res => IWin.win.once('closed', res)); IWin.win.close(); await gone;
     } else check('an incognito window opened', false);

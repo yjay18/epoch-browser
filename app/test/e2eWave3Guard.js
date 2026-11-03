@@ -79,11 +79,11 @@ module.exports = Object.assign(async ({ S, check, until, sleep, tabs, W, loaded,
     check('G the shield menu shows both switches and the count', !!await until(() => S(`!document.querySelector('#shieldPrint').hidden && document.querySelector('#shieldBanners').textContent === 'Reject cookie banners · 1' && document.querySelector('#shieldBanners').getAttribute('aria-checked') === 'true'`)));
     await S(`closeShield(); true`);
     const generic = await open(at('generic.test', '/generic'));
-    await sleep(1500);
+    await sleep(1500); // kept: the banner handler would have acted by now
     check('G a generic banner stays untouched without a recognized consent container', W(generic).getTitle() === 'Generic fixture'
       && await W(generic).executeJavaScript(`getComputedStyle(document.querySelector('.cookie-notice')).display !== 'none'`));
     const decoy = await open(at('decoy.test', '/decoy')), decoyInside = await open(at('decoy-in.test', '/decoy-inside'));
-    await sleep(1500);
+    await sleep(1500); // kept: a wrong click would have happened by now
     check('G a known reject id outside its consent container, or labelled Accept, is never clicked', W(decoy).getTitle() === 'Decoy fixture' && W(decoyInside).getTitle() === 'Decoy fixture');
     tabs.activate(cmp);
     r = await S(`dot.site.set(${cmpTarget}, {op:'cookies',value:false})`);
