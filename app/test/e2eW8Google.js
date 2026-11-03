@@ -73,7 +73,9 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const key = keyCode => { shell.sendInputEvent({ type: 'keyDown', keyCode }); if (keyCode === 'Return') shell.sendInputEvent({ type: 'char', keyCode: '\r' }); shell.sendInputEvent({ type: 'keyUp', keyCode }); };
     await S("document.querySelector('#googleSignInBar button').focus();true"); key('Escape');
     check('W8 Google Escape dismisses the bar and restores the address field', !!await until(() => S("document.getElementById('googleSignInBar').hidden && document.activeElement.id==='cmd'")));
-    tabs.activate(normal); await until(() => S("document.getElementById('googleSignInBar').hidden")); tabs.activate(id); await until(() => S("!document.getElementById('googleSignInBar').hidden"));
+    // Escape already hid the bar, so wait for the bar's own refresh to see the other tab (it clears the status) before switching back
+    await S("document.querySelector('#googleSignInBar [role=status]').textContent='seen';true");
+    tabs.activate(normal); await until(() => S("document.getElementById('googleSignInBar').hidden && document.querySelector('#googleSignInBar [role=status]').textContent===''")); tabs.activate(id); await until(() => S("!document.getElementById('googleSignInBar').hidden"));
     await S("document.querySelector('#googleSignInBar button').focus();true"); key('Right'); key('Return');
     await until(() => wc.getURL() === next && !wc.isLoading(), 15000);
     const cookies = await wc.session.cookies.get({});
