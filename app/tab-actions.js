@@ -259,7 +259,8 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
     check();
     if (!CHAT_TOOLS.includes(name)) throw new Error('unknown tab tool');
     if (name === 'list_tabs') {
-      const activity = require('./tab-activity'), now = Date.now(), rows = activity.filter(m, all(), input, now);
+      const activity = require('./tab-activity'), now = Date.now(), busy = input.inactiveFor === undefined ? [] : busyTabs(P);
+      const rows = activity.filter(m, all(), input, now).filter(t => !busy.includes(t.id)); // a tab the agent uses is never inactive
       if (input.inactiveFor !== undefined) for (const t of rows) inactiveTargets.set(t.id, { minutes: input.inactiveFor, at: t.lastActiveAt });
       return { ok: true, tabs: rows.map(t => {
         const g = t.group == null ? null : m.groupOf(t.group);

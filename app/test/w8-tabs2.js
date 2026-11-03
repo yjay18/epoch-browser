@@ -78,6 +78,17 @@ function manager(profile) {
   const declined = require('../tab-actions').chatTurn(P, m, { tainted: () => false, confirm: async () => false });
   m.restoreActivity([{ id: recent, lastActiveAt: 0 }]);
   await declined.call('list_tabs', { inactiveFor: 60 }); await assert.rejects(declined.call('close_tabs', { ids: [recent] }), /declined/); assert(m.has(recent));
+  // a full chat tab whose viewer page a live task drives is busy: never listed inactive, refused before and after the card
+  const takeover = require('../takeover'), chatTab = m.create({ url: 'https://chat-host.test/', activate: false, lastActiveAt: 0 });
+  const viewerPage = { isGhost: true, isViewer: true, tabId: -1, hostTabId: chatTab };
+  let tk = takeover.task({ profile: P, tabs: () => [viewerPage] });
+  assert(takeover.list(P)[0].tabs.includes(chatTab), 'a viewer page maps to its chat tab');
+  const busyEdit = require('../tab-actions').chatTurn(P, m, { tainted: () => false, confirm: async () => true });
+  assert(!(await busyEdit.call('list_tabs', { inactiveFor: 60 })).tabs.some(t => t.id === chatTab), 'a busy chat tab is not offered as inactive');
+  await assert.rejects(busyEdit.call('close_tabs', { ids: [chatTab] }), /agent/); tk.end();
+  const late = require('../tab-actions').chatTurn(P, m, { tainted: () => false, confirm: async () => { tk = takeover.task({ profile: P, tabs: () => [viewerPage] }); return true; } });
+  assert((await late.call('list_tabs', { inactiveFor: 60 })).tabs.some(t => t.id === chatTab));
+  await assert.rejects(late.call('close_tabs', { ids: [chatTab] }), /in use/); assert(m.has(chatTab), 'a task started during the card keeps its chat tab'); tk.end(); m.close(chatTab);
   let title = 'RESEARCH SOURCES'; const group = activity.researchTurn(m, () => title);
   const add = url => m.create({ url, activate: false });
   const r1 = add('https://one.test/'); group.add(r1); assert.equal(row(r1).group, undefined);

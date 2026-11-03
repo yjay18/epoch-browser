@@ -58,6 +58,7 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   assert.equal(V.turn(P, 'eeeeeeeeeeeeeeee', W, source, [], true), null, 'unsplit after Send: still the page beside it, no viewer');
   const session = V.session(P, 'aaaaaaaaaaaaaaaa', W, source);
   const first = session.open('https://a.test/'); await first.navigate('https://a.test/');
+  assert.equal(first.hostTabId, 7, 'a viewer page names its chat tab so a task on it keeps that tab busy');
   const rect = { x: 450, y: 80, width: 450, height: 620 };
   assert.equal((await call({ chatId: 'aaaaaaaaaaaaaaaa', action: 'layout', open: true, rect })).ok, true);
   const g = ghosts.get(first.id); assert.ok(children.has(g.view)); assert.equal(g.view.bounds.x, bounds.x + rect.x); assert.equal(g.view.bounds.y, bounds.y + rect.y);
