@@ -1384,7 +1384,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     else if (env.page && !env.page.isGhost && Number.isInteger(env.page.tabId) && !tabAlive(profile, env.page.tabId))
       env.page = front.opened.filter(pg => pg !== env.page && tabAlive(profile, pg.tabId)).at(-1) || front.first();
     for (const g of new Set([env.page, env.start, ...viewerPages, ...env.ghosts, ...front.opened])) if (g && !g.gone) g.setGate?.(url => gate(url, g));
-    if (hb && !env.page?.isGhost && env.page?.tabId != null) pageSession?.()?.renewOpened?.(env.page.tabId); // the owner handed back this page: readable where they left it
+    if (hb && (viewer || !env.page?.isGhost) && env.page?.tabId != null) pageSession?.()?.renewOpened?.(env.page.tabId); // the owner handed back this page (a tab or viewer page): readable where they left it
     return hb;
   };
   async function initialize() {
@@ -1439,8 +1439,8 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
       }
       if (name === 'new_tab' && result?.ok && front.opened.includes(env.page) && pageSession?.())
         return { ...result, id: env.page.tabId, tab: pageSession().registerOpened(env.page.tabId) };
-      // A page the chat moved itself (navigate, or a click that may load a new page) stays readable for the turn.
-      if (!viewer && (name === 'navigate' || name === 'click') && result && result !== DECLINED && !env.page?.isGhost && env.page?.tabId != null && pageSession?.())
+      // A page the chat moved itself (navigate, a click that may load a new page, or a sign-in's redirect) stays readable for the turn.
+      if (!viewer && ['navigate', 'click', 'login'].includes(name) && result && result !== DECLINED && !env.page?.isGhost && env.page?.tabId != null && pageSession?.())
         pageSession().renewOpened?.(env.page.tabId);
       return result;
     },
@@ -3181,6 +3181,11 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepEqual([T48.recs.get(1).at, T48.recs.get(2).at], ['https://c.test/', 'https://b.test/'], 'a browser action drives the page beside the chat at Send, not the new pair');
     renews.length = 0; repaired.settle({ text: 'handed back' });
     assert.deepEqual(renews, [1], 'a hand-back renews the page the owner handed back');
+    const trusted48 = require('./trusted-signin'), granted48 = trusted48.granted; trusted48.granted = async () => true;
+    setLogin(async () => { T48.recs.get(1).at = 'https://app.c.test/'; return { ok: true, username: 'ann' }; });
+    try { renews.length = 0; assert.equal(await repaired.call('login', { site: 'c.test' }), 'signed in as ann'); }
+    finally { setLogin(null); trusted48.granted = granted48; }
+    assert.deepEqual(renews, [1], 'a sign-in that redirects keeps the page readable, as navigate and click do');
     await repaired.close();
     rec(2, 'https://b.test/'); T48.active = 2; split48 = { left: 1, right: 2 };
     assert.equal(frontId(fakeM), 2, 'two pages: the focused side');

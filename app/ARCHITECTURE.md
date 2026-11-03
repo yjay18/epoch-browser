@@ -10422,8 +10422,11 @@ instant commands navigate the page beside it in place (a new tab only when asked
 `tabs.lastWebTab` and `agent.frontId` both name that page from the Send-time tab, so "this page" reads and browser
 actions share one target. `chat-store.send` resolves that page and the viewer-or-beside decision before its first
 await, so a split re-paired while the turn starts never moves them. The page beside it keeps its Send-time site for
-the browsing `read_page` too (`page-context` attests every Send-time tab, not only viewer pages); a task navigation or
-the owner's hand-back renews it. `agent.browserTools` sends `new_tab`, `open_tab`, search/navigate, click and type to chat-owned
+the browsing `read_page` too (`page-context` attests every Send-time tab, not only viewer pages); a task navigation,
+click or successful `login` (whose redirect may land on another site), or the owner's hand-back (pause, checkpoint or
+`request_takeover`, of a tab or a viewer page alike) renews it. `/restyle` from that chat checks and styles the page
+beside it (`site-styles.guard`'s front-page check uses `agent.frontId`); its draft still applies at once with the
+Keep/Undo/Compare bar, which shows once that page is focused. `agent.browserTools` sends `new_tab`, `open_tab`, search/navigate, click and type to chat-owned
 ghosts. The instant open/search path uses the same viewer. Owner-tab listing, switching, grouping, closing and
 explicit numbered owner-page reads still use the real tab manager and its existing consent/typing checks.
 `page-context` receives a window-bound lookup adapter: viewer ids are negative, normal tab ids remain unchanged,
@@ -10489,7 +10492,8 @@ of minutes and rejects unknown fields. It excludes the active, pinned, audible a
 infers inactivity from sleeping alone. It also excludes tabs a live (running or paused) task uses: a full chat tab counts
 whenever its in-chat viewer page (§114) is driven, because `chat-viewer.js` gives each viewer page its `hostTabId` and
 `takeover.list` reports that chat tab among the task's tabs, so every busy check (close cards before and after the Yes,
-menus, sleep, archive) keeps it. The built-in browsing skill suggests 60 minutes when the owner gives no
+menus, sleep, archive) keeps it. Both halves of a split holding a busy tab are left out too (a chat split beside the
+page its task drives): closing either half closes the pair, so listing the other would make the whole batch refuse. The built-in browsing skill suggests 60 minutes when the owner gives no
 duration. Closing ids selected by that filter always uses the existing §104 Yes card with quoted titles and hosts
 for every target. Per-row bounds keep all 500 possible targets within the card's 70,000-character detail limit.
 Activity, audibility, pin, typing and exact layout are checked again after approval, so use while a card waits cancels

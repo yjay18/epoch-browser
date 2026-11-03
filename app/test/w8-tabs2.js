@@ -89,6 +89,15 @@ function manager(profile) {
   const late = require('../tab-actions').chatTurn(P, m, { tainted: () => false, confirm: async () => { tk = takeover.task({ profile: P, tabs: () => [viewerPage] }); return true; } });
   assert((await late.call('list_tabs', { inactiveFor: 60 })).tabs.some(t => t.id === chatTab));
   await assert.rejects(late.call('close_tabs', { ids: [chatTab] }), /in use/); assert(m.has(chatTab), 'a task started during the card keeps its chat tab'); tk.end(); m.close(chatTab);
+  // a chat split beside the page a task drives: the chat half is not offered either, so closing what is listed still works
+  const half = m.create({ url: 'https://chat-half.test/' }), driven = m.create({ url: 'https://driven.test/', activate: false }), spare = m.create({ url: 'https://spare.test/', activate: false, lastActiveAt: 0 });
+  assert(m.split(half, driven).ok); m.activate(b);
+  tk = takeover.task({ profile: P, tabs: () => [{ tabId: driven }] });
+  const splitEdit = require('../tab-actions').chatTurn(P, m, { tainted: () => false, confirm: async () => true });
+  const offered = (await splitEdit.call('list_tabs', { inactiveFor: 0 })).tabs.map(t => t.id);
+  assert(!offered.includes(half) && !offered.includes(driven) && offered.includes(spare), 'neither half of a split a task uses is inactive');
+  assert.equal((await splitEdit.call('close_tabs', { ids: [spare] })).closed, 1, 'a listed tab closes beside the busy split');
+  tk.end(); m.close(half); m.close(driven);
   let title = 'RESEARCH SOURCES'; const group = activity.researchTurn(m, () => title);
   const add = url => m.create({ url, activate: false });
   const r1 = add('https://one.test/'); group.add(r1); assert.equal(row(r1).group, undefined);

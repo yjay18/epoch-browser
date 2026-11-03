@@ -69,7 +69,7 @@ async function guard(P, m, t, signal, frontOnly = false) {
   if (reason) bad('Site styles unavailable on sign-in, bank or payment pages');
   const check = () => {
     if (signal?.aborted || wc.isDestroyed() || wc.getURL() !== url) bad('The page changed');
-    if (frontOnly && m.activeId() !== t.id) bad('The page changed');
+    if (frontOnly && require('./agent').frontId(m) !== t.id) bad('The page changed'); // the front page, also beside a focused chat in a split (25.5)
     pg.safety?.();
     if ((pg.frameUrls?.() || []).some(url => /^https?:/.test(url) && policy.refusal({ url }, sites))) bad('An embedded sign-in or payment page prevents site styles');
   };

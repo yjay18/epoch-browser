@@ -73,6 +73,9 @@ const tick = () => new Promise(r => setImmediate(r));
     const act = turn();
     assert.equal((await act('apply', { css: allowed, hide: [] })).draft, true, 'page taint may create only a draft after an owner request');
     assert.ok(!fs.existsSync(file), 'drafts never reach disk'); assert.equal(inserted.size, 2);
+    const besideChat = { ...m, activeId: () => 9, splitOf: () => ({ left: 9, right: 1 }), pageFor: id => id === 9 ? null : pg }; // 9: a full chat tab focused in a split
+    assert.equal(await styles.guard(P, besideChat, tab(), undefined, true), wc, '/restyle: the page beside a focused chat is the front page');
+    await assert.rejects(styles.guard(P, { ...m, activeId: () => 9 }, tab(), undefined, true), /page changed/, '/restyle: a page off screen is not');
     await assert.rejects(store.resolve('example.test', 'keep', 'stale-draft'), /draft changed/);
     await store.resolve('example.test', 'undo'); assert.deepEqual([...inserted], [['owner-css', 'p{color:blue}']], 'Undo removes exactly our insertion');
     await act('apply', { css: allowed }); await store.resolve('example.test', 'keep');

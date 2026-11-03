@@ -744,7 +744,7 @@ function create(c = {}) {
     if (!text) return bad('type a message first');
     if (text.length > MAX_TEXT) return bad('that message is too long (16 000 characters at most)');
     if (require('./site-style-format').restyleCommand(text)) {
-      try { await require('./site-styles').guard(prof, pageTabs, activePage, undefined, true); }
+      try { await require('./site-styles').guard(prof, pageTabs, pageState?.tabs.find(t => t.id === sent.front), undefined, true); } // the front page: beside a focused chat in a split (25.5)
       catch (e) { return { ok: false, error: 'refused', message: e.message }; }
     }
     const nonce = typeof p.nonce === 'string' ? p.nonce.slice(0, 40) : '';
@@ -2212,6 +2212,11 @@ if (require.main === module) {
       try { const pairSend = C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'A general question' }, chatTabs); pairedAtSend = false; await pairSend; }
       finally { viewerMod.turn = realTurn; viewerMod.beside = realBeside; }
       assert.deepEqual(turns, [true], 'the split decision (viewer or the page beside) is taken at Send, before awaiting ready');
+      const stylesMod = require('./site-styles'), realGuard = stylesMod.guard, guarded = [];
+      stylesMod.guard = async (_P, _m, t) => { guarded.push(t?.id); throw new Error('guard fixture'); };
+      try { await C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: '/restyle cleaner' }, { ...chatTabs, splitOf: () => ({ left: 9, right: 1 }), pageFor: id => (id === 9 ? null : {}) }); }
+      finally { stylesMod.guard = realGuard; }
+      assert.deepEqual(guarded, [1], '/restyle from a full chat split beside a page checks that page, not the chat');
       for (const t of [{ id: 1, url: 'dot://settings', internal: 'settings' }, { id: 1, url: 'https://aib.ie/', title: 'Bank' }, { id: 1, url: 'https://example.test/', incognito: true }]) {
         const r = await C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'A general question' }, { ...tabs, list: () => ({ activeId: 1, tabs: [t] }) });
         assert.ok(r.ok);
