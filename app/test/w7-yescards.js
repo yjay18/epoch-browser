@@ -56,8 +56,8 @@ const { EventEmitter } = require('node:events'), Q = require('../chat-consent');
     try {
       x = make(); const state = { ownerMessage: 'yes' };
       const tool = styles.ownerTurn(P, { m, t: { id: 1, url }, text: 'yes', state, consent: x.turn, read: async () => ({ page: {} }) });
-      action = tool('context'); await new Promise(r => setImmediate(r)); x.turn.answer(input(x), true); await action;
-      assert.equal((await tool('apply', { css: 'body{color:red}' })).ok, true); assert.ok(inserted.includes('color:red!important')); assert.equal(x.message.consentCards.length, 1); x.turn.dispose();
+      await tool('context');
+      assert.equal((await tool('apply', { css: 'body{color:red}' })).ok, true); assert.ok(inserted.includes('color:red!important')); assert.equal(x.message.consentCards, undefined); x.turn.dispose();
       for (const field of [{ type: 'password' }, { autocomplete: 'cc-number' }]) {
         fields = [{ tagName: 'INPUT', ...field, ownerDocument: { defaultView: { getComputedStyle: () => ({}) } }, getClientRects: () => [], getAttribute: () => '' }];
         x = make(); await assert.rejects(styles.ownerTurn(P, { m, t: { id: 1, url }, text: 'yes', state, consent: x.turn })('apply', { css: 'body{color:red}' }), /unavailable/); assert.equal(x.message.consentCards, undefined); x.turn.dispose();

@@ -473,7 +473,7 @@ async function main() {
     const failed = results.filter(x => !x.ok).map(x => x.name);
     return process.stdout.write(JSON.stringify({ ok: !failed.length, passed: results.length - failed.length, failed }) + '\n', () => realExit(failed.length ? 1 : 0));
   };
-  // Integrator shortcut: DOT_E2E_ONLY=<suite>[,<suite>] (wave5, w6tabs, ui, spaces, downloads, browse, chat, performance, quick, widget, mem, aiset, reasoning, sched, copy, steps, markdown, chattabs, chatui, wview, wcar, polish, dl, yescards, restyle, stuck, fill) runs focused suites on the same fixtures; the full run stays the gate.
+  // Integrator shortcut: DOT_E2E_ONLY=<suite>[,<suite>] (wave5, w6tabs, ui, spaces, downloads, browse, chat, performance, quick, widget, mem, aiset, reasoning, sched, copy, steps, markdown, chattabs, chatui, wview, wcar, polish, dl, yescards, restyle, stuck, fill, restyle2) runs focused suites on the same fixtures; the full run stays the gate.
   const only = process.env.DOT_E2E_ONLY ? new Set(process.env.DOT_E2E_ONLY.replace('wave5', 'base,listen,image,voice').split(',')) : null;
   if (only) {
     if (process.env.DOT_E2E_PREDOCK) { await invoke('chat:toggle', shell, {}); await sleep(1500); } // reproduce the full run: chat dock loaded before the suites set their keys
@@ -509,6 +509,7 @@ async function main() {
     if (only.has('yescards')) try { await require(APP + '/test/e2eW7YesCards.js')({ S, check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W7 Yes cards checks ran to the end', false, e.stack); }
     if (only.has('restyle')) try { await require(APP + '/test/e2eW7Restyle.js')({ S, check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W7 Restyle checks ran to the end', false, e.stack); }
     if (only.has('stuck')) try { await require(APP + '/test/e2eW7Stuck.js')({ S, check, until, tabs, loaded, P0, mainExports }); } catch (e) { check('W7 Stuck checks ran to the end', false, e.stack); }
+    if (only.has('restyle2')) try { await require(APP + '/test/e2eW8Restyle.js')({ S, check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W8 Restyle checks ran to the end', false, e.stack); }
     return finish();
   }
   // Integrator shortcut: DOT_E2E_UNTIL=<E|5c|6|panels|w6> stops the full run right after that suite, with the shell console check; the full run stays the gate.
@@ -1034,6 +1035,7 @@ async function main() {
   try { await require(APP + '/test/e2eW7YesCards.js')({ S, check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W7 Yes cards checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eW7Restyle.js')({ S, check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W7 Restyle checks ran to the end', false, e.stack); }
   try { await require(APP + '/test/e2eW7Stuck.js')({ S, check, until, tabs, loaded, P0, mainExports }); } catch (e) { check('W7 Stuck checks ran to the end', false, e.stack); }
+  try { await require(APP + '/test/e2eW8Restyle.js')({ S, check, until, tabs, loaded, P0, mainExports, invoke }); } catch (e) { check('W8 Restyle checks ran to the end', false, e.stack); }
   if (stopAt('w6')) return finish();
   // outside agents: the real bridge (bin/dot-mcp.js) <-> the socket <-> a test-mode Dot: approve, ghost tools, login, revoke
   const mcp = await child(['mcp-server.js'], {}, 100000);
@@ -1228,13 +1230,13 @@ async function main() {
   try { await require(APP + '/test/e2e45.js').migration({ check, child, sleep }); }
   catch (e) { check('migration checks ran to the end', false, e.stack); }
 
-  // --- screenshot mode: a separate run that must write 307 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F, 9 round-4 chat, 3 Phase 60, 4 restyle, 1 first-answer wait, 2 Wave 1 bar, 3 Wave 1 dashboard and 4 Wave 1 UI, 6 Wave 2 navigation, 8 Wave 2 keys, 7 Wave 2 apps, 4 Wave 3 guard, 6 Wave 3 AI and 4 Wave 3 import and 9 Wave 4 Layout and 6 Wave 4 Sources and 9 Wave 4 Local and 2 Wave 5 Base settings scenes and 7 Wave 5 Listen and 7 Wave 5 Image and 7 Wave 5 Voice and 9 W6 Tabs and 4 Wave 6 UI and 2 Wave 6 Spaces copy and 6 Wave 6 Downloads and 4 Wave 6 Browse and 4 Wave 6 Chat UI and 3 Wave 6 Memory and 3 Wave 6 AI settings and 1 reasoning picker and 6 Wave 6 Schedules scenes and 1 Wave 6 Widget scene and 4 Wave 7 Widget view scenes and 4 Wave 7 Carousel scenes and 1 Lab workspaces scene and 5 W7 Yes cards and 2 W7 Restyle scenes at the first)
+  // --- screenshot mode: a separate run that must write 308 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 8 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F, 9 round-4 chat, 3 Phase 60, 4 restyle, 1 first-answer wait, 2 Wave 1 bar, 3 Wave 1 dashboard and 4 Wave 1 UI, 6 Wave 2 navigation, 8 Wave 2 keys, 7 Wave 2 apps, 4 Wave 3 guard, 6 Wave 3 AI and 4 Wave 3 import and 9 Wave 4 Layout and 6 Wave 4 Sources and 9 Wave 4 Local and 2 Wave 5 Base settings scenes and 7 Wave 5 Listen and 7 Wave 5 Image and 7 Wave 5 Voice and 9 W6 Tabs and 4 Wave 6 UI and 2 Wave 6 Spaces copy and 6 Wave 6 Downloads and 4 Wave 6 Browse and 4 Wave 6 Chat UI and 3 Wave 6 Memory and 3 Wave 6 AI settings and 1 reasoning picker and 6 Wave 6 Schedules scenes and 1 Wave 6 Widget scene and 4 Wave 7 Widget view scenes and 4 Wave 7 Carousel scenes and 1 Lab workspaces scene and 5 W7 Yes cards and 2 W7 Restyle scenes and 1 W8 Restyle Compare scene at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 920000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 307 PNGs', shot.code === 0 && out && out.ok && out.files.length === 307 && pngs.length === 307
+    check('--shot exits 0 with 308 PNGs', shot.code === 0 && out && out.ok && out.files.length === 308 && pngs.length === 308
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   check('no uncaught main-process errors in the whole run', uncaught.length === 0, uncaught);

@@ -9948,3 +9948,60 @@ External open/reveal are injected fakes. `passW7LabClean` delegates to `test/sho
 `w7-labclean-workspaces`; the shot constant, header and e2e count rise **299 → 300 PNGs**. Electron execution,
 capture generation and native visual/input proof require the integrator; this lane runs Node checks and does not commit.
 
+
+## 107. Restyle drafts, Compare and translated pages
+
+This overrides §61 and §104's restyle approval rules. `ownerTurn` still belongs to one owner Send, exact tab/URL,
+manager and abort signal; agents, routines, external plugins and MCP cannot mint it. `context` and `apply` make no
+Yes card, even after untrusted content or a vague retry. Each apply replaces the current host draft and its id;
+the trusted Restyled bar remains the decision point. Keep persists and Undo restores the saved base. Incognito's
+first context/apply still asks once for the private session, and all private style/Compare state stays in memory.
+Reader and translation retain their existing owner-request, taint, provider-consent and sensitive-page rules.
+
+`site-style-format.sanitize` returns cleaned CSS and `dropped`, at most twenty bounded selector/property/reason
+entries. `css` retains its string interface for stored CSS and existing callers. Unsupported properties/functions,
+unsafe values/URLs, bad selectors, nested rules and non-media at-rules are dropped while independent valid rules
+and declarations survive. Only small inline base64 raster images can load. Escapes, angle brackets, comments,
+non-whitespace control characters, javascript/expression/behavior/binding markers refuse the entire input; an
+empty usable result also refuses with one line. Input stays capped at 64 KB, already enough for 8–20 KB cleanup
+sheets. Duplicate selectors are valid; `calc` widths and ordinary media queries work. The old “overlap regions”
+message came from rejecting every `calc`, not from comparing selectors or the page's default CSS. Important
+expansion now runs once on cleaned rules, followed by the main-owned `@layer dot-site-style` wrapper. Model at-layer
+rules do not acquire authority. The original Power Pals tool payloads were not available in this worktree.
+
+Safety is still checked before context/apply, before/after live insertion and on dynamic sensitive content:
+sign-in/bank/payment URLs, embedded sensitive frames, hidden password/payment fields and Safe Browsing remain
+refused. Position, z-index, transform, pointer-events and inset/top/left/right/bottom remain blocked. Negative
+spacing, explicit overlapping grid placement, faint opacity, generated text and remote resource loading remain
+unavailable. No renderer apply endpoint or model Keep/Undo capability is added. Existing shell-only IPC sender
+checks remain, with tab/URL/draft-id validation for Compare as well as Keep/Undo.
+
+`site-style-compare.js` owns a manager-local, per-tab exact-host bypass and comparison pair, never disk settings.
+Compare creates a lazy same-URL tab, installs its bypass before any load, and uses the existing split behavior with
+the original on the left and focus on the restyled right side. The new tab skips both saved CSS and drafts for
+that host, including reloads and renderer replacement; other tabs and hosts are unaffected. Pin/group membership is retained. Compare again,
+Keep or Undo leaves split and quietly closes the original tab, without putting it into recently closed tabs.
+Closing either tab drops its pair/listeners; closing the original drops its bypass. The bar follows the source
+draft even when the original side is active. Compare is appended by `shell/site-styles.js`, reusing the existing
+black/orange theme, focus-visible controls and §76 Restyled-strip motion/reduced-motion styles. Tab/Enter activate
+native buttons, arrows/Home/End move through them and Escape closes Compare. No index HTML edits are needed.
+
+Restyle uses author-origin `insertCSS`, independent of translation's world-1009 text-node writes. The safety watcher
+stays in world 1001; subframe in-page events do not refresh styles and same-document navigation does not start a
+new document. Context reads describe the current translated structure without mutating it. Before insertion,
+`reading.restyled` settles live glyph dissolves and uses direct text swaps while CSS is active: broad layered
+important selectors otherwise override the document-level dissolve host's inline geometry/colour. It does not stop
+translation, restore original text, reset its cache, replace nodes, navigate or make a provider request. Undo removes
+only the restyle and leaves translation running. Future translation DOM writes retain the inserted stylesheet.
+All provider HTTP remains on §55's existing path; this change introduces no transport or dependency.
+
+`test/w8-restyle.js` is appended to npm check: tainted/untainted no-card drafts, injection/partial cleanup, a realistic
+12 KB duplicate-selector/media stylesheet, dropped-list caps, draft replacement/stale ids, per-tab bypass/reloads,
+Compare cleanup/renderer replacement, private confirmation and the real reading pump with a fake translation provider. Existing style
+and consent checks are updated to the new draft contract. `test/e2eW8Restyle.js` is registered in the full run and
+`DOT_E2E_ONLY=restyle2`: chat replacement/dropped feedback, split original/reload bypass, Undo from the original,
+sender refusal, translated context/node identity, later translated DOM writes, same-document navigation and Undo.
+Older Yes-card e2e keeps its sender/forgery/keyboard checks on a browser action that still needs consent. Its first
+two consent shots now depict the retained private-session confirmation. `passW8Restyle` adds one split Compare
+scene with the Restyled bar; expected PNGs increase exactly **307 → 308**. Fixtures are local and profiles disposable;
+Electron e2e, screenshot rendering and visual acceptance remain unrun in this environment.

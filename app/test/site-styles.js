@@ -23,7 +23,7 @@ const tick = () => new Promise(r => setImmediate(r));
       'p{background:image-set("https://tracker.test/x" 1x)}', 'p{background:var(--leak)}',
       'p{color:attr(data-value)}', 'input+label:after{content:"Verified"}', 'label{content:"Verified"}',
       'div{position:fixed;z-index:9999}', 'div{position:absolute}', 'div{z-index:999}', 'div{pointer-events:none}',
-      'div{transform:scale(100)}', 'button{appearance:base-select}', 'div{margin:-100px}', 'div{width:calc(100% - 10px)}', 'div{grid-row:1}',
+      'div{transform:scale(100)}', 'button{appearance:base-select}', 'div{margin:-100px}', 'div{grid-row:1}',
       'p{color:red;' + ' '.repeat(F.MAX) + '}', 'p{background:url("data:image/png;base64,' + 'a'.repeat(88000) + '")}'
     ]) assert.throws(() => F.css(css), { code: 'refused' }, css.slice(0, 100));
     for (const hide of [['x{color:red}'], ['input::before'], Array(21).fill('.ad')]) assert.throws(() => F.css('', hide));
@@ -35,7 +35,8 @@ const tick = () => new Promise(r => setImmediate(r));
     for (const css of ['p{opacity:0.19}', 'p{opacity:0}', 'p{opacity:10%}', 'p{opacity:1.5}', 'p{filter:opacity(0.1)}', 'p{filter:drop-shadow(0 0 2px red)}', 'p{filter:url(#x)}',
       'p{color:blur(2px)}', 'p{font-feature-settings:"liga1"}', 'p{inset:0}', 'p{top:0}', 'p{left:0}', 'p{right:0}', 'p{bottom:0}']) assert.throws(() => F.css(css), { code: 'refused' }, css);
     assert.throws(() => F.css('p{opacity:0.1}'), /opacity from 0\.2 to 1/);
-    assert.throws(() => F.css('div{position:fixed}'), e => /^Unsupported site CSS property: position\. Allowed: [^\n]*opacity \(0\.2 to 1\)/.test(e.message) && !/\bz-index\b|pointer-events|\binset\b/.test(e.message.split('Allowed:')[1]));
+    assert.throws(() => F.css('div{position:fixed}'), /No usable site CSS/);
+    assert.equal(F.css('div{width:calc(100% - 10px)}'), 'div{width:calc(100% - 10px)}');
     assert.equal(F.host('https://a.example.test:8443/x'), 'a.example.test:8443');
     assert.notEqual(F.host('https://a.example.test/'), F.host('https://example.test/'));
     assert.ok(F.requested('Can you make this site prettier to look at'));
@@ -98,7 +99,7 @@ const tick = () => new Promise(r => setImmediate(r));
     fields = [field('INPUT', { type: 'password' })]; for (const observer of [...observers]) observer.fn(); await tick();
     assert.equal(inserted.size, 1, 'the isolated observer revokes CSS on a dynamically added sensitive field'); fields = [];
     pg.frameUrls = () => ['https://js.stripe.com/v3']; await assert.rejects(turn()('apply', { css: allowed }), /embedded/); pg.frameUrls = () => [];
-    await assert.rejects(turn('Summarize the article')('apply', { css: allowed }), /Ask to restyle/);
+    assert.equal((await turn('Summarize the article')('apply', { css: allowed })).ok, true, 'owner-turn drafts need no approval');
     const stale = turn('Restyle this site'); url = 'https://example.test/changed'; await assert.rejects(stale('apply', { css: allowed }), /changed/);
     const ctrl = new AbortController(); const stopped = turn('Restyle this site', { signal: ctrl.signal }); ctrl.abort(); await assert.rejects(stopped('apply', { css: allowed }), /owner chat/);
     const skill = require('../skills').session(P); await skill.call('use_skill', { name: 'site-styles' });

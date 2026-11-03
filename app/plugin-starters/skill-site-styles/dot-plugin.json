@@ -13,7 +13,7 @@
       "actions": [
         {
           "name": "context",
-          "description": "Read guarded page structure and the current site CSS. If not requested outright, shows an inline Yes/No card.",
+          "description": "Read guarded live page structure and current site CSS without a card. Translated text stays in place.",
           "api": "site_styles.context",
           "input_schema": {
             "type": "object",
@@ -24,7 +24,7 @@
         },
         {
           "name": "apply",
-          "description": "Apply a live CSS restyle as a draft. If not requested outright, shows an inline Yes/No card. The owner must click Keep.",
+          "description": "Apply the full stylesheet in one reversible draft without a card. Valid CSS is kept; dropped lists selector, property and reason (up to 20). Iterate by replacing the draft this turn. The owner decides with Keep, Undo or Compare.",
           "api": "site_styles.apply",
           "input_schema": {
             "type": "object",

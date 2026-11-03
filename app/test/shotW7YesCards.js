@@ -8,8 +8,8 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await fit(wc, tabs.viewOf(id).getBounds());
     const icon = 'data:image/png;base64,' + require('node:fs').readFileSync(require('node:path').join(__dirname, 'fixtures/ext-basic/icon.png')).toString('base64');
     const scenes = [
-      [null, 'dark', 'waiting', { question: 'Restyle kremlin.ru?', origin: 'kremlin.ru' }],
-      ['Yes', 'light', 'answered', { question: 'Restyle kremlin.ru?', origin: 'kremlin.ru' }],
+      [null, 'dark', 'waiting', { question: 'Restyle kremlin.ru in this private session?', origin: 'kremlin.ru' }],
+      ['Yes', 'light', 'answered', { question: 'Restyle kremlin.ru in this private session?', origin: 'kremlin.ru' }],
       [null, 'dark', 'browser', { question: 'Click "Send" on app.slack.com?', origin: 'app.slack.com', tainted: true, reason: '"Send" may make a purchase, send, publish or delete something' }],
       [null, 'light', 'code', { question: 'Use "Release list" as a reusable widget type?', tainted: true, detail: 'javascript · table · source, limit\n' + Array.from({ length: 48 }, (_, i) => '// Script line ' + (i + 1)).join('\n') }],
       [null, 'dark', 'extension', { question: 'Add "Dot test extension" to Dot?', origin: 'chromewebstore.google.com', reason: 'It can read and change every site, including sign-in cookies', detail: 'a'.repeat(32), icon }]
