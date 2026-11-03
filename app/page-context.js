@@ -230,12 +230,15 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
     const out = fieldsOnly ? page : { ...page, url: redactPage({ text: address(r.page.url) }).text };
     return { page: compact.boundPage(out, readBudget), current: isCurrent };
   }
-  async function readForAgent(pg, opened = false) {
+  async function readForAgent(pg, taskOpened = false) {
     const selected = state?.tabs.find(t => t.id === pg?.tabId);
-    if (!selected && !opened) throw new Error('That page is not available.'); // Only the browser runtime can vouch for a task-created tab.
-    if (!fromSend(pg?.tabId, pg)) throw new Error('The page changed. Send your question again.');
+    if (!selected && !taskOpened) throw new Error('That page is not available.'); // Only the browser runtime can vouch for a task-created tab.
+    // A Send-time page the chat moved reads only on the site it settled on after that move (as the chat read's opened.check):
+    // a later redirect elsewhere needs a new question.
+    const id = pg?.tabId;
+    if (atSend.has(id) && moved.has(id) ? !await opened.check(id) : !fromSend(id, pg)) throw new Error('The page changed. Send your question again.');
     const t = { ...selected, id: pg?.tabId, url: pg?.url(), title: pg?.title() };
-    await allow([t], false, opened, true);
+    await allow([t], false, taskOpened, true);
     return read(pg, t, true);
   }
   return { info, call, view, readForAgent, registerOpened: opened.register, renewOpened: id => { moved.add(id); return opened.renew(id); }, tabNumber: opened.number };

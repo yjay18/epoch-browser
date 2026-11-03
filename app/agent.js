@@ -1384,7 +1384,9 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     else if (env.page && !env.page.isGhost && Number.isInteger(env.page.tabId) && !tabAlive(profile, env.page.tabId))
       env.page = front.opened.filter(pg => pg !== env.page && tabAlive(profile, pg.tabId)).at(-1) || front.first();
     for (const g of new Set([env.page, env.start, ...viewerPages, ...env.ghosts, ...front.opened])) if (g && !g.gone) g.setGate?.(url => gate(url, g));
-    if (hb && (viewer || !env.page?.isGhost) && env.page?.tabId != null) pageSession?.()?.renewOpened?.(env.page.tabId); // the owner handed back this page (a tab or viewer page): readable where they left it
+    // The owner handed back these pages (the driven page, and every surviving viewer page the turn drove or only read): readable where they left them.
+    if (hb) for (const pg of new Set([viewer || !env.page?.isGhost ? env.page : null, ...viewerPages, ...(viewer?.read?.() || [])]))
+      if (pg && !pg.gone && pg.tabId != null) pageSession?.()?.renewOpened?.(pg.tabId);
     return hb;
   };
   async function initialize() {

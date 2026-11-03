@@ -10424,7 +10424,7 @@ actions share one target. `chat-store.send` resolves that page and the viewer-or
 await, so a split re-paired while the turn starts never moves them. The page beside it keeps its Send-time site for
 the browsing `read_page` too (`page-context` attests every Send-time tab, not only viewer pages); a task navigation,
 click or successful `login` (whose redirect may land on another site), or the owner's hand-back (pause, checkpoint or
-`request_takeover`, of a tab or a viewer page alike) renews it. `/restyle` from that chat checks and styles the page
+`request_takeover`, of a tab or a viewer page alike) renews it, on the site it settles on: a later redirect to another site needs a new question for the browsing read as for the chat's. A hand-back renews every surviving viewer page the turn drove or only read, not just the page it was driving. `/restyle` from that chat checks and styles the page
 beside it (`site-styles.guard`'s front-page check uses `agent.frontId`); its draft still applies at once with the
 Keep/Undo/Compare bar, which shows once that page is focused. `agent.browserTools` sends `new_tab`, `open_tab`, search/navigate, click and type to chat-owned
 ghosts. The instant open/search path uses the same viewer. Owner-tab listing, switching, grouping, closing and

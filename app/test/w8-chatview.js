@@ -132,6 +132,11 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   besideAt = 'https://elsewhere.test/';
   await assert.rejects(besideSent.readForAgent(besidePage), /page changed/, 'the page beside the chat moved itself to another site after Send: no read');
   besideMoved.renewOpened(4); assert.ok((await besideMoved.readForAgent(besidePage)).page, 'after the task moved it (or a hand-back) it reads again');
+  besideAt = 'https://redirected.test/';
+  await assert.rejects(besideMoved.readForAgent(besidePage), /page changed/, 'a redirect after the move (a sign-in that settled, then moved on) needs a new question');
+  besideMoved.renewOpened(4); assert.ok((await besideMoved.readForAgent(besidePage)).page, 'the next move renews it on its new site');
+  at = 'https://fourth.test/'; token = {};
+  await assert.rejects(chatMoved.readForAgent(readPage, true), /page changed/, 'a moved viewer page is read only on the site it settled on');
 
   const ghostSource = fs.readFileSync(path.join(__dirname, '../ghost.js'), 'utf8');
   let migration, migratedHistory, twinClosed = false;
@@ -159,14 +164,15 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
     DECLINED: 'declined', tabAlive: () => true,
     runTool: async (name, input, { env }) => { if (name === 'new_tab') env.page = env.open(input.url); return env.page.navigate(input.url); }
   });
-  const viewerOpenedPages = [], renewed = [], viewerApi = { first: () => Object.assign(pg(-1), { isGhost: true }), open: () => { viewerOpened++; const p = Object.assign(pg(-1 - viewerOpened), { isGhost: true }); viewerOpenedPages.push(p); return p; }, pages: () => [], driving() {}, end: () => ended = true };
+  const viewerOpenedPages = [], renewed = [], viewerApi = { first: () => Object.assign(pg(-1), { isGhost: true }), open: () => { viewerOpened++; const p = Object.assign(pg(-1 - viewerOpened), { isGhost: true }); viewerOpenedPages.push(p); return p; }, pages: () => [], read: () => [readOnly, goneRead], driving() {}, end: () => ended = true };
+  const readOnly = Object.assign(pg(-9), { isGhost: true }), goneRead = Object.assign(pg(-8), { isGhost: true, gone: true });
   const runtime = browserFactory({ profile: P, goal: 'browse', viewer: viewerApi, tabState: () => ({ ownerMessage: 'browse' }), pageSession: () => ({ registerOpened() {}, renewOpened: id => renewed.push(id) }) });
   await runtime.call('new_tab', { url: 'https://fixture.test/' }); await runtime.call('navigate', { url: 'https://fixture.test/next' }); await runtime.call('open_tab', { url: 'https://fixture.test/other' });
   await runtime.call('new_tab', { url: 'https://fixture.test/third' });
   assert.equal(viewerOpened, 3); assert.equal(realOpened, 0, 'full chat never creates a strip tab');
   assert.ok(viewerOpenedPages.every(p => runtime.tabs().includes(p)), 'the task keeps every viewer page it opened, so the owner pausing or promoting any of them reaches it');
   for (const p of runtime.tabs()) p.setGate(null); renewed.length = 0; runtime.settle({ text: '' });
-  assert.deepEqual(renewed, [viewerOpenedPages.at(-1).tabId], 'a pause hand-back renews the viewer page the owner handed back, so the next read is not refused');
+  assert.deepEqual(renewed, [viewerOpenedPages.at(-1).tabId, ...viewerOpenedPages.slice(0, -1).map(p => p.tabId), -9], 'a pause hand-back renews every surviving viewer page the owner handed back, driven or only read, so the next read is not refused');
   assert.ok(viewerOpenedPages.every(p => p.gate), 'hand-back restores the navigation gate on every viewer page the turn opened');
   for (const name of ['list_tabs', 'switch_tab', 'group_tabs', 'close_tabs']) await runtime.call(name, {});
   assert.equal(ownerCalls, 4, 'owner-tab tools keep the real tab manager'); await runtime.close(); assert.equal(ended, true);
