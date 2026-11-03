@@ -38,7 +38,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const current = session.pages().find(pg => pg.tabId === session.activeId), view = ghosts.contents(current.id, P0).view;
     await until(() => view.getVisible());
     const rect = await C("(()=>{const b=$('viewerContent').getBoundingClientRect();return{x:Math.ceil(b.x),y:Math.ceil(b.y),width:Math.floor(b.right)-Math.ceil(b.x),height:Math.floor(b.bottom)-Math.ceil(b.y)}})()"), own = tabs.viewOf(tab).getBounds(), pane = viewer.paneRect(rect, own, wc.getZoomFactor()), b = view.getBounds();
-    check('W8 Chatview view bounds fit the reported pane', !!pane && b.x === own.x + pane.x && b.y === own.y + pane.y && b.width === pane.width && b.height === pane.height);
+    check('W8 Chatview view bounds fit the reported pane', !!pane && b.x === own.x + pane.x && b.y === own.y + pane.y && b.width === pane.width && b.height === pane.height, { rect, own, pane, b, zoom: wc.getZoomFactor(), hidden: await C('document.hidden'), vis: view.getVisible(), attached: W.win.contentView.children.includes(view), open: await C("document.body.classList.contains('viewer-open')") });
     const callsBeforeInstant = requests.length;
     await C(`$('input').value='Open ${base}/instant';send();true`);
     check('W8 Chatview instant navigation also stays constrained', !!await until(() => session.state().pages.some(p => p.url === base + '/instant')) && requests.length === callsBeforeInstant && tabs.list().tabs.length === before);
@@ -47,7 +47,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const other = tabs.create({ url: base + '/owner' }); ids.push({ tab: other }); await loaded(other);
     check('W8 Chatview switching away detaches the view', !W.win.contentView.children.includes(view));
     tabs.activate(tab); await until(() => view.getVisible());
-    check('W8 Chatview switching back reattaches the view', W.win.contentView.children.includes(view));
+    check('W8 Chatview switching back reattaches the view', W.win.contentView.children.includes(view), { visible: view.getVisible(), n: W.win.contentView.children.length, state: session.state(), active: tabs.activeId(), tab });
     await C("$('viewerResize').focus();true"); wc.sendInputEvent({ type: 'keyDown', keyCode: 'Left' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Left' });
     check('W8 Chatview keyboard resizes the split', !!await until(() => C("$('viewerResize').getAttribute('aria-valuenow')==='48'")));
     const promoted = await invoke('chat:viewer', wc, { chatId, action: 'promote', id: current.tabId }); ids.push({ tab: promoted.tabId });

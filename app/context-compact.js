@@ -142,7 +142,9 @@ function pageData(text) {
 const callKind = call => [call?.name, call?.input?.skill, call?.input?.action, call?.input?.input?.op].filter(Boolean).join(':');
 function resultKind(call, text) {
   const page = pageData(text), kind = callKind(call);
-  if (page) return (call?.input?.skill === 'site-styles' && call.input.action === 'context' ? 'site context:' : 'page:') + page.url;
+  // A batch read is keyed by every page in it, so re-reading one of them never drops the others' evidence.
+  const urls = typeof text === 'string' ? [...text.matchAll(/<page\b[^>]*url="([^"]*)"/g)].map(m => m[1]) : [];
+  if (page) return (call?.input?.skill === 'site-styles' && call.input.action === 'context' ? 'site context:' : 'page:') + (urls.length > 1 ? urls.join(' ') : page.url);
   return kind;
 }
 /** Pure: superseded evidence and drafts shrink without dropping tool pairs or the latest result of any kind. */

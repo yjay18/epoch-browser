@@ -17,7 +17,6 @@ const S = {
   tasks: [],                 // this profile's takeover tasks (takeover:update): a reply's live step and paused state
   nonce: '', busy: false
 };
-const viewer = window.DotChatViewer?.install({ api, dock: DOCK, status });
 const ERRORS = { forbidden: 'Not allowed here', internal: 'Something went wrong', 'not-found': 'That is gone', busy: 'Still answering' };
 
 /** <tag class>text</tag>, children appended. Text always goes in as textContent. */
@@ -38,6 +37,7 @@ function button(text, cls, label, onClick) {
 const call = async p => { try { return await p; } catch { return { ok: false, error: 'internal' }; } };
 const errText = r => (r && (r.message || ERRORS[r.error] || r.error)) || 'Something went wrong';
 const status = (text, err) => { const p = $('status'); p.textContent = sentence(text || ''); p.classList.toggle('err', !!err); };
+const viewer = window.DotChatViewer?.install({ api, dock: DOCK, status });
 
 // ---------- money and numbers ----------
 // money and spend words: pages/spend-words.js, the one formatter main and every page use

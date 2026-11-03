@@ -35,7 +35,7 @@ window.DotChatViewer = { install({ api, dock, status }) {
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (!chatId) return;
-      const open = data.open && !!data.pages.length && !dragging && !document.hidden;
+      const open = data.open && !!data.pages.length && !dragging; // main decides visibility (active tab, minimized, panels); document.hidden also covers occluded or hidden windows
       const b = content.getBoundingClientRect();
       const rect = open && b.width >= 1 && b.height >= 1 ? { x: Math.ceil(b.x), y: Math.ceil(b.y), width: Math.floor(b.right) - Math.ceil(b.x), height: Math.floor(b.bottom) - Math.ceil(b.y) } : null;
       const value = { chatId, action: 'layout', open: data.open, rect };
@@ -88,7 +88,7 @@ window.DotChatViewer = { install({ api, dock, status }) {
     e.preventDefault(); ratio(e.key === 'Home' ? .25 : e.key === 'End' ? .75 : data.ratio + (e.key === 'ArrowLeft' ? -.02 : .02)); request({ action: 'ratio', ratio: data.ratio });
   };
   new ResizeObserver(report).observe(content);
-  addEventListener('resize', report); addEventListener('scroll', report, true); document.addEventListener('visibilitychange', report);
+  addEventListener('resize', report); addEventListener('scroll', report, true);
   // Grid/sidebar motion changes the content rect between resize notifications too; native placement follows each timer tick.
   let tracking;
   workspace.addEventListener('transitionrun', () => { if (!tracking) tracking = setInterval(report, 16); });
