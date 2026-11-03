@@ -10093,3 +10093,50 @@ main-process requests still use §55's `http.js`. No dependencies or shot scenes
 `test/w8-tabsread.js` is appended to `npm run check`; `test/e2eW8TabsRead.js` is registered in the full e2e and as
 `DOT_E2E_ONLY=tabsread`. Fixtures use synthetic tabs, a disposable test profile and loopback fake pages/provider.
 Electron execution remains an integrator check because this worktree cannot launch it.
+## 111. @ picker
+
+`pages/chat-mention.js` and `.css` own the composer's caret-anchored picker and draft-only token map. An `@` at the
+start or after whitespace opens This page, Tabs (current space first, then each other space), Groups, Spaces and
+Side panels, hiding empty sections. Tab rows carry the already-cached favicon, title and host; group/space rows show
+counts. Fuzzy matching considers title, host, group and space names without changing section/space order. At most eight
+option rows fit before the list scrolls. Arrow keys select, Enter/Tab or a click picks, and Escape dismisses without
+changing the draft. Focus remains in the composer with listbox selection announced through `aria-activedescendant`.
+The popover opens from the caret, clamps to the viewport and flips above it when needed. It uses §76's shared motion
+and theme tokens, once-per-open row entries, instant keyboard highlights and stationary reduced motion. Caret sizing
+runs after the composer's resize; hidden renderers need no animation frames.
+
+Picks insert readable names such as `@Claude Platform`, `@AI group` and `@Work space`. The in-memory map tracks each
+occurrence's text span and exact kind/id, including duplicate names. Changes before a token shift its span; edits to
+its text or word boundaries drop that entry, restoring ordinary typed-name matching. New chat and successful Send's
+start event clear the map. Preview sends metadata only through the existing `chat:context` path and shows the expanded
+attachments in its existing chips. There is no new disk or browser storage, including in private windows.
+
+`chat-mention.js` supplies window-local inventory and validation. `chat:mentions {}` is registered for the existing
+trusted chat main-frame sender only, returning metadata without page content, URLs or member arrays. Send and preview
+accept `mentions: [{kind:'tab'|'group'|'space'|'panel'|'page',id}]`; the composer also supplies matching `mentionSpans`
+with validated start/end offsets, so picked names are excluded from legacy reference parsing. IDs, kinds, shapes,
+span boundaries and counts are checked again in main against the sender window's own live tab manager and visible
+owner panel. Foreign or closed targets fail before any page read or provider call. A page pick retains its exact tab
+when the active page changes. Groups and spaces expand web tabs in tab order; duplicate tabs/panels collapse, and
+picked plus typed refs share `MAX_REFS` (five). The inventory never consults another window, including in incognito;
+private windows have no owner panels. Favicons use cached image data only, adding no renderer network fetch.
+
+Resolved picks enter the same Send-time attachment snapshot and `readContext` path as typed `@tab`, retaining its
+explicit-attachment policy, page-document/Safe Browsing checks, untrusted-content fencing, text limits and taint.
+Panel picks retain the existing panel identity/address and before/after read guards. Only validated picked tab IDs
+also satisfy `page-context.js`'s owner-naming check for that turn; all other automatic-read checks and budgets stay in
+place. Typed `@page`, `@tab n`, `@name` and `@panel` keep their existing parser/resolver. No `read_page` tool handling,
+HTTP transport (§55), dependencies or other UI surfaces change.
+
+`test/w8-mention.js` is appended to npm check. It covers fuzzy ordering, token insertion/edit/removal/duplicate names,
+Send resolution after title changes, keyboard/click/dismissal and once-only motion, strict IPC/window validation,
+group/space expansion and the shared cap, owner-named page reads, legacy refs and incognito scope, using in-memory
+fixtures without network or real profiles. `test/e2eW8Mention.js` joins the full run and `DOT_E2E_ONLY=mention` with
+loopback pages and a scripted provider. Its checks are `W8 Mention @cl lists Claude Platform first`, `W8 Mention Enter
+inserts the readable token`, `W8 Mention send attaches the picked tab to the provider`, `W8 Mention @AI picks a group`,
+`W8 Mention group attaches its tabs`, `W8 Mention Escape closes without inserting`, `W8 Mention typed @tab 2 still
+attaches its page` and `W8 Mention refuses a web sender`. Keys use keyDown/char/keyUp where text is produced.
+`passW8Mention` delegates to `test/shotW8Mention.js` for one renderer-only dark scene, `w8-mention-picker-dark`, showing
+all five sections; its temporary tab/space/theme/layout are restored. The shot constant, header and e2e count rise
+**307 → 308 PNGs**. Node checks pass here; Electron e2e, captures and native visual/input proof remain for the
+integrator's runtime. No commit.

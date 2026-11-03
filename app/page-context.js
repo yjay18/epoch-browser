@@ -72,7 +72,7 @@ function guardedRead(expected, sites, refuse, fieldsOnly, read, paymentPattern, 
   }
   return { ok: true, page: redact ? redact(page) : page };
 }
-function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, onRead, safetyStart, ownerText = '', consent, state = tabs?.list(), currentId, readBudget }) {
+function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, onRead, safetyStart, ownerText = '', ownerIds = [], consent, state = tabs?.list(), currentId, readBudget }) {
   const { AUTH_SITES, AUTH_HOSTS } = require('./blocker'), sites = [...AUTH_SITES, ...AUTH_HOSTS, ...BANK_SITES];
   const frameSites = [...AUTH_SITES.filter(s => !s.includes('/') && !/captcha|challenges\./.test(s)), ...BANK_SITES, 'braintree-api.com', 'stripe.network'];
   const active = state?.tabs.find(t => t.id === (state.activeId ?? tabs.activeId()));
@@ -87,7 +87,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
   const key = t => JSON.stringify([t.id, documents.origin(t.url)]);
   const named = t => {
     const sent = state?.tabs.find(s => s.id === t.id);
-    return opened.has(t.id) || t.id === currentId || !!sent && ownerNames(ownerText, sent, state?.groups?.find(g => g.id === sent.group)?.name);
+    return opened.has(t.id) || t.id === currentId || ownerIds.includes(t.id) || !!sent && ownerNames(ownerText, sent, state?.groups?.find(g => g.id === sent.group)?.name);
   };
   const account = t => !refusal(t, sites, true, BANK_SITES) && !!refusal(t, sites);
   const accountKey = t => key(t) + ':account';
