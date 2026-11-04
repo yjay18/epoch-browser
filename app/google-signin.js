@@ -1,43 +1,42 @@
 // Google sign-in identity and owner-only recovery (ARCHITECTURE.md 112). Also the sandboxed frame/worker preload.
 'use strict';
 
-/** Runs before site code, with serialisable facts from main; no page-to-main capability is exposed. */
-function installIdentity(o) {
+/** Runs before site code, with serialisable facts from main; no page-to-main capability is exposed.
+ * g: the realm (a script-made same-origin frame's window when adopted); names and outer: shared with the parent realm,
+ * so either realm's toString prints the other's overrides as native. */
+function installIdentity(o, g = globalThis, names = new WeakMap(), outer = null) {
   if (!o) return;
-  const g = globalThis, n = g.navigator, p = Object.getPrototypeOf(n), define = Object.defineProperty;
-  const apply = Reflect.apply, original = Function.prototype.toString, names = new WeakMap();
+  const n = g.navigator, p = Object.getPrototypeOf(n), define = Object.defineProperty;
+  const apply = Reflect.apply, original = outer || g.Function.prototype.toString, page = 'document' in g;
   const native = (fn, name) => { define(fn, 'name', { configurable: true, value: name }); names.set(fn, `function ${name}() { [native code] }`); return fn; };
-  define(Function.prototype, 'toString', { configurable: true, writable: true, value: native({ toString() { return names.get(this) || apply(original, this, []); } }.toString, 'toString') });
+  define(g.Function.prototype, 'toString', { configurable: true, writable: true, value: native({ toString() { return names.get(this) || apply(original, this, []); } }.toString, 'toString') });
   const getter = (target, key, value) => {
     const original = Object.getOwnPropertyDescriptor(target, key)?.get;
     define(target, key, { configurable: true, enumerable: true, get: native(Object.getOwnPropertyDescriptor({ get value() { if (original) apply(original, this, []); return value; } }, 'value').get, 'get ' + key) });
   };
   getter(p, 'userAgent', o.ua); getter(p, 'appVersion', o.appVersion); getter(p, 'platform', o.platform);
-  if ('vendor' in n) getter(p, 'vendor', o.firefox ? '' : 'Google Inc.');
+  if ('vendor' in n) getter(p, 'vendor', 'Google Inc.');
   if ('webdriver' in n) getter(p, 'webdriver', false);
-  if (o.firefox) {
-    getter(p, 'userAgentData', undefined);
-    try { delete g.chrome; } catch {}
-  } else if (n.userAgentData) {
+  if (n.userAgentData) {
     const u = Object.getPrototypeOf(n.userAgentData), desc = Object.getOwnPropertyDescriptor(u, 'brands');
-    // The existing frame preload already supplies native-looking brands; workers need the same list.
+    // The existing frame preload already supplies native-looking brands; workers and script-made frames need the same list.
     if (!desc || n.userAgentData.brands.length !== 3) {
-      const brands = Object.freeze(o.brands.map(b => Object.freeze({ ...b })));
+      const brands = g.Object.freeze(g.JSON.parse(JSON.stringify(o.brands)).map(b => g.Object.freeze(b)));
       getter(u, 'brands', brands);
       const hev = u.getHighEntropyValues, then = Promise.prototype.then;
       define(u, 'getHighEntropyValues', { configurable: true, writable: true, value: native({ getHighEntropyValues(hints) {
         return apply(then, apply(hev, this, [hints]), [r => {
           if ('brands' in r) r.brands = brands;
-          if ('fullVersionList' in r) r.fullVersionList = o.fullBrands.map(b => ({ ...b }));
+          if ('fullVersionList' in r) r.fullVersionList = g.JSON.parse(JSON.stringify(o.fullBrands));
           if ('uaFullVersion' in r) r.uaFullVersion = o.version;
           return r;
         }]);
       } }.getHighEntropyValues, 'getHighEntropyValues') });
       const json = u.toJSON;
-      define(u, 'toJSON', { configurable: true, writable: true, value: native({ toJSON() { return { ...apply(json, this, []), brands }; } }.toJSON, 'toJSON') });
+      define(u, 'toJSON', { configurable: true, writable: true, value: native({ toJSON() { const r = apply(json, this, []); r.brands = brands; return r; } }.toJSON, 'toJSON') });
     }
   }
-  if (!o.firefox && typeof window !== 'undefined') {
+  if (page) {
     const chrome = g.chrome || (g.chrome = {});
     // No fake extension runtime: Chrome exposes runtime only where an extension connection is available.
     if (!chrome.app) chrome.app = {
@@ -75,6 +74,17 @@ function installIdentity(o) {
     const Request = g.Request;
     if (Request) g.Request = new Proxy(Request, { construct(target, args, newTarget) { return Reflect.construct(target, [typeof args[0] === 'string' ? resolve(args[0]) : args[0], ...args.slice(1)], newTarget); } });
   }
+  if (o.frames && page) {
+    // A script-made frame's initial empty document never runs a preload: it showed Electron's empty window.chrome,
+    // Chromium's two brands and the pre-branch version. Adopt such same-origin realms when the page first reaches them.
+    // shortcut: window[i] / frames[i] cannot be intercepted; upgrade if Electron runs preloads in initial documents.
+    const toString = g.Function.prototype.toString;
+    const adopt = w => { try { if (w && w !== g && w.origin === g.origin && !(w.chrome && w.chrome.app)) installIdentity(o, w, names, toString); } catch {} };
+    for (const C of [g.HTMLIFrameElement, g.HTMLFrameElement]) for (const key of ['contentWindow', 'contentDocument']) {
+      const d = C && Object.getOwnPropertyDescriptor(C.prototype, key); if (!d || !d.get) continue;
+      define(C.prototype, key, { ...d, get: native(Object.getOwnPropertyDescriptor({ get [key]() { const v = apply(d.get, this, []); adopt(key === 'contentWindow' ? v : v && v.defaultView); return v; } }, key).get, 'get ' + key) });
+    }
+  }
   // Keep Chromium's real PluginArray, MimeTypeArray and pdfViewerEnabled: they describe its working PDF viewer.
   // shortcut: blob workers need CSP permission and share within one document; replace when Electron adds worker preloads.
   for (const key of ['Worker', 'SharedWorker']) {
@@ -86,7 +96,7 @@ function installIdentity(o) {
       const opts = args[1], module = opts && typeof opts === 'object' && opts.type === 'module';
       const cacheKey = JSON.stringify([url.href, opts]);
       if (key === 'SharedWorker' && shared.has(cacheKey)) return Reflect.construct(target, [shared.get(cacheKey), opts], newTarget);
-      const boot = `(${installIdentity.toString()})(${JSON.stringify({ ...o, workerURL: url.href })});`;
+      const boot = `(${installIdentity.toString()})(${JSON.stringify({ ...o, frames: false, workerURL: url.href })});`;
       const src = boot + (module ? `await import(${JSON.stringify(url.href)});` : `importScripts(${JSON.stringify(url.href)});`);
       const blob = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
       try { const worker = Reflect.construct(target, [blob, opts], newTarget); if (key === 'SharedWorker') shared.set(cacheKey, blob); return worker; }
@@ -102,8 +112,6 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
 } else {
   const ACCOUNTS = Object.freeze(['accounts.google.com', 'accounts.youtube.com']);
   const COOKIE_HOSTS = Object.freeze(['google.com', 'youtube.com', 'gmail.com']);
-  // Firefox 159 is the release channel on 2026-11-03 (Mozilla release notes, 2026-10-27).
-  const FIREFOX_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0';
   let testHosts = [], testMode = false, chromeUA = '';
   const sessions = new WeakMap();
   const hostOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) && !u.username && !u.password ? u.hostname : ''; } catch { return ''; } };
@@ -114,17 +122,24 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
   };
   const enabled = P => !P || require('./settings-store').of(P).get('googleSignIn').enabled;
   const chromeUserAgent = ua => String(ua).replace(/ Electron\/\S+/g, '').replace(/(\(KHTML, like Gecko\)) .*?Chrome\/(\d+)[\d.]*/, '$1 Chrome/$2.0.0.0');
+  /** One Chrome identity everywhere (the engine really is Chromium); on sign-in hosts compatibility also adopts script-made frames. */
   function identity(url, on = true, ua = chromeUA || `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${parseInt(require('./package.json').chromeStable, 10)}.0.0.0 Safari/537.36`) {
-    const firefox = on && accounts(url), value = firefox ? FIREFOX_UA : chromeUserAgent(ua);
-    const s = require('./streaming'), version = s.CHROME_FULL || require('./package.json').chromeStable;
-    return { firefox, ua: value, appVersion: firefox ? '5.0 (Macintosh)' : value.replace(/^Mozilla\//, ''), platform: 'MacIntel', version,
-      brands: s.brands(version), fullBrands: s.brands(version, true) };
+    const value = chromeUserAgent(ua), s = require('./streaming'), version = s.CHROME_FULL || require('./package.json').chromeStable;
+    return { ua: value, appVersion: value.replace(/^Mozilla\//, ''), platform: 'MacIntel', version,
+      brands: s.brands(version), fullBrands: s.brands(version, true), frames: on && accounts(url) };
   }
-  function headers(url, input, on = true, full = false) {
-    const firefox = on && accounts(url), h = {};
+  // macOS as Chromium reports it (major.minor.bugfix); the page's getHighEntropyValues reads the same native value.
+  const osVersion = () => { const v = typeof process.getSystemVersion === 'function' ? String(process.getSystemVersion()) : ''; return v ? [...v.split('.'), '0', '0'].slice(0, 3).join('.') : ''; };
+  /** The high-entropy hints accounts.google.com asks for in Accept-CH (and delegates to every frame), with the values the page's JS sees. */
+  const highEntropy = version => ({ 'sec-ch-ua-arch': `"${process.arch === 'arm64' ? 'arm' : 'x86'}"`, 'sec-ch-ua-bitness': '"64"',
+    'sec-ch-ua-full-version': `"${version}"`, 'sec-ch-ua-model': '""', 'sec-ch-ua-platform-version': `"${osVersion()}"`, 'sec-ch-ua-wow64': '?0', 'sec-ch-ua-form-factors': '"Desktop"' });
+  /** top: the requesting tab's top-level origin, when there is one. */
+  function headers(url, input, on = true, full = false, top = null) {
+    const h = {}, id = identity(url), sign = on && (accounts(url) || accounts(top));
     for (const [k, v] of Object.entries(input || {})) if (!/^sec-ch-ua(?:-|$)/i.test(k) && !/^user-agent$/i.test(k)) h[k] = v;
-    h['User-Agent'] = identity(url, on).ua;
-    return firefox ? h : require('./streaming').withHints(url, h, full, identity(url, false).version);
+    h['User-Agent'] = id.ua;
+    const out = require('./streaming').withHints(url, h, full || sign, id.version);
+    return sign && out['sec-ch-ua'] ? Object.assign(out, highEntropy(id.version)) : out;
   }
   const isRejected = url => accounts(url) && /^\/(?:v\d+\/)?signin\/rejected\/?$/.test(new URL(url).pathname);
   function rejected(url) {
@@ -210,5 +225,5 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
       finally { busy.delete(P); }
     }, 'shell');
   }
-  module.exports = { ACCOUNTS, COOKIE_HOSTS, FIREFOX_UA, accounts, googleCookie, chromeUserAgent, identity, headers, rejected, isRejected, enabled, installIdentity, guardDebugger, hook, register, _setTestHosts };
+  module.exports = { ACCOUNTS, COOKIE_HOSTS, accounts, googleCookie, chromeUserAgent, identity, headers, rejected, isRejected, enabled, installIdentity, guardDebugger, hook, register, _setTestHosts };
 }

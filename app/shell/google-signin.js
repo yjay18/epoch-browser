@@ -7,7 +7,7 @@
   for (const [x, y] of [[3, 3], [7, 3], [11, 3], [3, 7], [11, 7], [3, 11], [7, 11], [11, 11]]) {
     const c = document.createElementNS(dots.namespaceURI, 'circle'); c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('r', '.8'); dots.append(c);
   }
-  const button = document.createElement('button'); button.type = 'button'; button.className = 'tk';
+  const button = document.createElement('button'); button.type = 'button'; button.className = 'gsi-import';
   button.textContent = 'Import Google sign-in from Chrome';
   const status = document.createElement('span'); status.setAttribute('role', 'status'); status.hidden = true;
   bar.append(dots, button, status); document.getElementById('term').append(bar);
@@ -31,5 +31,15 @@
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismissed = tabId; bar.hidden = true; document.getElementById('cmd').focus(); }
     else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) { e.preventDefault(); button.focus(); }
   });
+  // A tab's native tooltip drops into this row and covered the action: tab titles stay quiet while it shows.
+  const tabs = document.getElementById('tabs');
+  tabs.addEventListener('pointerover', e => {
+    const t = !bar.hidden && e.target.closest('[title]');
+    if (t && tabs.contains(t)) { t.dataset.gsiTitle = t.title; t.removeAttribute('title'); }
+  }, true);
+  tabs.addEventListener('pointerout', e => {
+    const t = e.target.closest('[data-gsi-title]');
+    if (t) { if (!t.title) t.title = t.dataset.gsiTitle; delete t.dataset.gsiTitle; }
+  }, true);
   dot.on('tabs:update', refresh); dot.on('tab:active', refresh); refresh();
 })();

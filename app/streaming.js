@@ -88,7 +88,7 @@ function hook(ses, privateWindow = false, profile = null) {
   });
   ses.webRequest.onBeforeSendHeaders({ urls: URLS }, (d, cb) => {
     const o = askableOrigin(d.url), top = d.resourceType === 'mainFrame' ? o : topOf(d.webContents);
-    cb({ requestHeaders: require('./google-signin').headers(d.url, d.requestHeaders, require('./google-signin').enabled(profile), !!o && o === top && optedIn(ses).has(o)) });
+    cb({ requestHeaders: require('./google-signin').headers(d.url, d.requestHeaders, require('./google-signin').enabled(profile), !!o && o === top && optedIn(ses).has(o), top) });
   });
   if (!ses.getPreloadScripts().some(s => s.id === 'dot-page')) ses.registerPreloadScript({ type: 'frame', id: 'dot-page', filePath: PRELOAD }); // a space's session can be hooked again after spaces.forget
   return ses;
