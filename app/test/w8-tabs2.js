@@ -6,9 +6,9 @@ const activity = require('../tab-activity'), settings = require('../settings-sto
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w8-tabs2-'));
 let next = 0;
 class Contents extends EventEmitter {
-  constructor() { super(); this.id = ++next; this.url = ''; this.mainFrame = {}; this.navigationHistory = { canGoBack: () => false, canGoForward: () => false, getAllEntries: () => [{ url: this.url }], getActiveIndex: () => 0 }; }
+  constructor() { super(); this.id = ++next; this.url = ''; this.mainFrame = {}; this.navigationHistory = { canGoBack: () => false, canGoForward: () => false, getAllEntries: () => [{ url: this.url }], getActiveIndex: () => 0, restore: async h => { this.url = h.entries[h.index].url; } }; }
   isDestroyed() { return !!this.destroyed; } getURL() { return this.url; } getTitle() { return 'Research'; } isLoading() { return false; }
-  isAudioMuted() { return false; } getZoomFactor() { return 1; } setWindowOpenHandler() {} focus() {} send() {} setZoomFactor() {} stop() {}
+  isAudioMuted() { return !!this.muted; } setAudioMuted(v) { this.muted = v; } getZoomFactor() { return 1; } setWindowOpenHandler() {} focus() {} send() {} setZoomFactor() {} stop() {}
   loadURL(url) { this.url = url; return Promise.resolve(); } loadFile(file) { this.url = require('node:url').pathToFileURL(file).href; return Promise.resolve(); }
   close() { this.destroyed = true; this.emit('destroyed'); }
 }
@@ -98,6 +98,60 @@ function manager(profile) {
   assert(!offered.includes(half) && !offered.includes(driven) && offered.includes(spare), 'neither half of a split a task uses is inactive');
   assert.equal((await splitEdit.call('close_tabs', { ids: [spare] })).closed, 1, 'a listed tab closes beside the busy split');
   tk.end(); m.close(half); m.close(driven);
+  // Bulk closes protect an in-flight pause and its whole split, then release fully paused tabs.
+  const actions = require('../tab-actions'), nav = require('../nav-extras');
+  for (const op of ['close-others', 'close-right', 'group']) {
+    for (const side of ['left', 'right']) {
+      const q = manager(P), keep = q.create({ url: 'https://keep.test/' }), left = q.create({ url: 'https://left.test/', activate: false }), right = q.create({ url: 'https://right.test/', activate: false }), extra = q.create({ url: 'https://extra.test/', activate: false });
+      tabs.setCurrent(q);
+      assert(q.split(left, right, { ratio: 0.6, activate: false }).ok);
+      const gid = q.group([left, right, extra], { name: 'Protected' });
+      const close = () => op === 'group' ? actions.groupMenuItems(q, gid, P).find(i => i.label === 'Close group').click() : actions.act(P, q, op, { id: keep });
+      tk = takeover.task({ profile: P, tabs: () => [{ tabId: side === 'left' ? left : right }] });
+      try {
+        await close();
+        assert(q.has(left) && q.has(right) && !q.has(extra), op + ': running task protects both split panes');
+        nav.reopen(P);
+        assert.deepEqual(q.splitOf(left), { left, right, ratio: 0.6 }, 'reopening the rest of the group keeps its protected split');
+        let settle; const inflight = tk.busy(new Promise(r => { settle = r; }));
+        takeover.pause(P, { taskId: tk.id }); assert.equal(tk.state(), 'pausing');
+        await close();
+        assert(q.has(left) && q.has(right), op + ': pausing task protects both panes until its action settles');
+        settle(); await inflight; assert.equal(tk.state(), 'paused');
+        await close(); assert(!q.has(left) && !q.has(right), op + ': fully paused task releases the split');
+      } finally { tk.end(); }
+    }
+  }
+  // Chat slash commands close ordinary targets even when a pinned tab is among the other/right tabs.
+  for (const command of ['/close others', '/close right']) {
+    const q = manager(P), keep = q.create({ url: 'https://keep.test/' }), pin = q.create({ url: 'https://pin.test/', activate: false }), other = q.create({ url: 'https://other.test/', activate: false });
+    q.pin(keep, true); q.pin(pin, true); q.activate(keep);
+    const turn = actions.chatTurn(P, q, { tainted: () => false });
+    assert.equal((await turn.command(command)).closed, 1, command);
+    assert(q.has(keep) && q.has(pin) && !q.has(other), command + ': pins stay while ordinary targets close');
+    assert(turn.undo().ok); assert(q.list().tabs.some(t => t.url === 'https://other.test/'));
+  }
+  // Native history failures still leave a complete batch for reopen and chat Undo.
+  for (const undo of [false, true]) {
+    const q = manager(P), keep = q.create({ url: 'https://keep.test/' }), left = q.create({ url: 'https://left.test/', activate: false }), right = q.create({ url: 'https://right.test/', activate: false });
+    tabs.setCurrent(q);
+    q.split(left, right, { ratio: 0.6, activate: false });
+    const gid = q.group([left, right], { name: 'Fallback', color: '#5aa9e6', collapsed: true }); q.setMuted(left, true);
+    q.wcOf(left).navigationHistory.getAllEntries = () => { throw Error('destroyed history'); };
+    const before = q.listAll().spaces.home, turn = actions.chatTurn(P, q, { tainted: () => false });
+    if (undo) assert.equal((await turn.call('close_group', { group: gid })).closed, 2);
+    else actions.groupMenuItems(q, gid, P).find(i => i.label === 'Close group').click();
+    const batch = nav.of(P).closed.at(-1).batch;
+    assert.deepEqual(batch.map(t => t.id).sort((a, b) => a - b), [left, right], 'history failure never omits a closed tab');
+    assert.equal(batch.find(t => t.id === left).history, undefined);
+    if (undo) assert(turn.undo().ok); else nav.reopen(P);
+    const restored = q.listAll().spaces.home;
+    assert.deepEqual(restored.tabs.map(t => [t.url, t.group, t.muted]), before.tabs.map(t => [t.url, t.group, t.muted]), 'fallback restores order, group and mute');
+    assert.deepEqual(restored.groups, before.groups);
+    const pair = restored.tabs.filter(t => t.split);
+    assert.equal(pair.length, 2); assert.equal(pair[0].split.with, pair[1].id); assert.equal(pair[0].split.ratio, 0.6);
+    assert(q.has(keep));
+  }
   let title = 'RESEARCH SOURCES'; const group = activity.researchTurn(m, () => title);
   const add = url => m.create({ url, activate: false });
   const r1 = add('https://one.test/'); group.add(r1); assert.equal(row(r1).group, undefined);

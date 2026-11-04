@@ -51,7 +51,7 @@ const rightOf = (m, id, i) => {
   const u = unitOf(m, id), end = Math.max(...u.map(x => i.strip.findIndex(t => t.id === x)));
   return i.strip.slice(end + 1).map(t => t.id);
 };
-const busyTabs = P => { try { return (tasksOf(P) || []).filter(T => T.state === 'running').flatMap(T => T.tabs || []); } catch { return []; } };
+const busyTabs = P => { try { return (tasksOf(P) || []).filter(T => T.state === 'running' || T.state === 'pausing').flatMap(T => T.tabs || []); } catch { return []; } };
 
 /** Why ids (whole units) cannot go to a new window, or null. */
 function refuseMove(P, m, ids, total, kind) {
@@ -113,10 +113,11 @@ function closeMany(P, m, ids, record, focus) {
   const rows = new Map(Object.values(state?.spaces || {}).flatMap(s => s.tabs).map(t => [t.id, t]));
   const targets = [...new Set(ids)].filter(id => {
     if (!m.has(id)) return false;
-    const t = rows.get(id);
-    const reason = t?.pinned ? 'pinned tabs stay' : m.isOwnerTyping?.(id) ? 'the owner is typing in this tab' : busy.includes(id) ? BUSY.message : null;
+    const unit = unitOf(m, id);
+    const reason = unit.some(id => rows.get(id)?.pinned) ? 'pinned tabs stay' : unit.some(id => m.isOwnerTyping?.(id)) ? 'the owner is typing in this tab' : unit.some(id => busy.includes(id)) ? BUSY.message : null;
     if (reason) { reasons.add(reason); return false; }
     try { snapshots.set(id, nav.snapshotTab(m, id, state)); } catch {}
+    if (!snapshots.get(id)) { reasons.add('could not save a tab for reopening'); return false; }
     return true;
   });
   // Read typing protection before switching away: isOwnerTyping only covers visible tabs.
@@ -398,7 +399,7 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
     const q = text.trim(), id = m.activeId(), i = info(m, id);
     if (!i) return NO_TAB;
     if (/^\/close (others|right)$/i.test(q)) {
-      const ids = (/others$/i.test(q) ? others : rightOf)(m, id, i);
+      const ids = (/others$/i.test(q) ? others : rightOf)(m, id, i).filter(id => !i.strip.find(t => t.id === id)?.pinned);
       return ids.length ? call('close_tabs', { ids }) : { ok: true, closed: 0 };
     }
     if (/^\/group(?: |$)/i.test(q)) {
@@ -648,18 +649,26 @@ if (require.main === module) {
     assert.deepEqual(await call({ op: 'close-right', id: 5 }), { ok: true, closed: 0 });
     assert.ok(M.tabs.some(t => t.id === 6), 'a pinned tab after it stays');
 
-    // One bad renderer or missing snapshot never stops the rest; only removed, recordable tabs enter one batch.
+    // A bad renderer loses only optional history; every removed tab enters one batch.
     {
       M = fake([1, 2, 3, 4, 5, 6].map(id => ({ id, group: 7 })), [{ id: 7, name: 'Research', color: G }]);
-      const nav = require('./nav-extras'), snapshot = nav.snapshotTab, close = M.close, before = batches.length;
+      const wcOf = M.wcOf, close = M.close, before = batches.length;
       M.close = (id, o) => { if (id === 2) throw Error('stale view'); const r = close(id, o); if (id === 3) throw Error('native teardown'); return r; };
-      nav.snapshotTab = (m, id, state) => { if (id === 4) return null; if (id === 5) throw Error('destroyed contents'); return snapshot(m, id, state); };
+      M.wcOf = id => { if (id === 4) throw Error('destroyed contents'); const wc = wcOf(id); if (id === 5) wc.navigationHistory.getAllEntries = () => { throw Error('destroyed history'); }; return wc; };
       sent.length = 0;
-      try { assert.equal(closeMany(P, M, [1, 2, 3, 4, 5, 6]), 5); } finally { nav.snapshotTab = snapshot; }
+      assert.equal(closeMany(P, M, [1, 2, 3, 4, 5, 6]), 5);
       assert.deepEqual(M.tabs.map(t => t.id), [2]);
       assert.equal(batches.length, before + 1);
-      assert.deepEqual(batches.at(-1)[1].map(t => [t.id, t.at, t.group.name, t.group.color]), [[1, 0, 'Research', G], [3, 2, 'Research', G], [6, 5, 'Research', G]]);
+      assert.deepEqual(batches.at(-1)[1].map(t => [t.id, t.at, t.group.name, t.group.color]), [1, 3, 4, 5, 6].map(id => [id, id - 1, 'Research', G]));
       assert.equal(sent.at(-1)[0], 'listen:error'); assert.match(sent.at(-1)[1].message, /could not be closed/);
+    }
+    {
+      M = fake([{ id: 1 }, { id: 2 }]);
+      const nav = require('./nav-extras'), snapshot = nav.snapshotTab, before = batches.length;
+      nav.snapshotTab = () => null;
+      try { assert.equal(closeMany(P, M, [2]), 0); } finally { nav.snapshotTab = snapshot; }
+      assert(M.has(2), 'a tab without a recoverable snapshot stays open'); assert.equal(batches.length, before);
+      assert.match(sent.at(-1)[1].message, /reopening/);
     }
     for (const op of ['close-others', 'close-right', 'group']) {
       M = fake([{ id: 0 }, { id: 1, pinned: true, group: 7 }, ...[2, 3, 4, 5, 6].map(id => ({ id, group: 7 }))], [{ id: 7 }]);
@@ -676,10 +685,10 @@ if (require.main === module) {
       assert.equal(sent.at(-1)[0], 'listen:error');
       for (const reason of ['pinned', 'typing', 'agent']) assert(sent.at(-1)[1].message.includes(reason));
     }
-    for (const state of ['running', 'paused', 'ended']) {
+    for (const state of ['running', 'pausing', 'paused', 'ended']) {
       M = fake([{ id: 1, group: 7 }, { id: 2, group: 7 }], [{ id: 7 }]); busy = [[2]]; taskState = state;
       const edit = chatTurn(P, M, { tainted: () => false });
-      if (state === 'running') await assert.rejects(edit.call('close_group', { group: 7 }), /agent/);
+      if (state === 'running' || state === 'pausing') await assert.rejects(edit.call('close_group', { group: 7 }), /agent/);
       else assert.equal((await edit.call('close_group', { group: 7 })).closed, 2, state + ' tasks do not hold a group open');
     }
     busy = []; taskState = 'running';

@@ -165,13 +165,19 @@ function onContextMenu(tabId, params, P) {
 /** The same in-memory state for ⌘⇧T and chat Undo; never written to disk. */
 function snapshotTab(m, id, state = m.listAll()) {
   const space = m.spaceOf(id), here = state.spaces[space], strip = here?.tabs || [], at = strip.findIndex(t => t.id === id), t = strip[at];
-  if (!t) return null;
-  const g = t.group == null ? null : here.groups?.find(g => g.id === t.group), wc = m.wcOf(id), h = wc?.getURL() && wc.navigationHistory;
-  let history = m.savedHistoryOf?.(id);
-  if (!history && h?.getAllEntries) {
-    const entries = h.getAllEntries(), index = h.getActiveIndex();
-    if (entries.length && index >= 0) history = { entries, index };
-  }
+  if (!t || typeof t.url !== 'string' || !t.url) return null;
+  const g = t.group == null ? null : here.groups?.find(g => g.id === t.group);
+  let history;
+  try {
+    history = m.savedHistoryOf?.(id);
+    if (!history) {
+      const wc = m.wcOf(id), h = wc?.getURL() && wc.navigationHistory;
+      if (h?.getAllEntries) {
+        const entries = h.getAllEntries(), index = h.getActiveIndex();
+        if (entries.length && index >= 0) history = { entries, index };
+      }
+    }
+  } catch {} // A stale renderer must not lose the captured address, place, group or split.
   return { id, url: t.url, space, at, ...(history ? { history } : {}), ...(t.muted ? { muted: true } : {}),
     ...(t.pinned ? { pinned: true } : {}), ...(t.split ? { split: t.split } : {}),
     ...(g ? { group: { id: g.id, name: g.name, color: g.color, collapsed: g.collapsed } } : {}) };
