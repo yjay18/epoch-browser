@@ -10265,9 +10265,10 @@ Google now accepts the session is confirmed only by the owner trying it.
 - **window.chrome:** previously there was no browser-shape repair beyond UA data. Normal pages preserve an existing
   working extension runtime, fill absent `chrome.app` (uninstalled state), `chrome.csi` and `chrome.loadTimes` using
   actual performance timing. No fake runtime or extension messaging is advertised on pages without that facility.
-- **Script-made frames:** with compatibility on, sign-in pages synchronously adopt same-origin initial frames on
-  DOM insertion, element access and popup creation (including indexed access), sharing native strings while keeping
-  replacement functions in the target realm and resolving document workers against `document.baseURI` and inherited `window.origin`.
+- **Script-made frames:** with compatibility on, sign-in pages adopt same-origin initial frames after DOM insertion
+  returns from the native call, on element access and on popup creation, sharing native strings while keeping
+  replacement functions in the target realm and resolving document workers against `document.baseURI` and the native inherited origin.
+  Round 2 captures the native origin getter for adoption/worker checks and allocates Chrome objects/results with the target realm's `Object`; reentrant custom-element callbacks can still retain native frame getters before insertion returns, which needs an engine hook for initial empty documents and has an intentionally failing check in `test/e2eW8Google.js`.
 - **Automation:** `AutomationControlled` is appended to the existing disabled Blink features before app-ready,
   preserving other switches. Frame `navigator.webdriver` reads false. There is no remote debugging port or new
   `Runtime.enable` call in this implementation.

@@ -17,7 +17,9 @@ const fakeNavigator = `globalThis.Function = Function; globalThis.Object = Objec
       toJSON() { return {brands:this.brands,mobile:false,platform:'macOS'}; } }
     class Navigator { get userAgent() { return 'Electron'; } get appVersion() { return 'Electron'; } get platform() { return 'MacIntel'; }
       get webdriver() { return true; } get userAgentData() { return this.data ||= new NavigatorUAData(); } }
-    globalThis.navigator = new Navigator(); globalThis.location = {href:'https://accounts.google.com/',origin:'https://accounts.google.com'}; globalThis.origin = location.origin; // an initial about:blank frame's location.origin is "null"; window.origin is the inherited one
+    globalThis.navigator = new Navigator(); globalThis.location = {href:'https://accounts.google.com/',origin:'https://accounts.google.com',inheritedOrigin:'https://accounts.google.com'};
+    Object.defineProperty(globalThis,'origin',{configurable:true,enumerable:true,get(){return this.location.inheritedOrigin;},set(value){Object.defineProperty(this,'origin',{configurable:true,enumerable:true,writable:true,value});}}); // replaceable; initial empty documents keep an inherited origin
+    globalThis.performance = {timing:{navigationStart:1000,domContentLoadedEventEnd:2000,responseStart:1500,loadEventEnd:2500},timeOrigin:1000,getEntriesByType(){return [];}};
     navigator.plugins = {length:5}; navigator.mimeTypes = {length:2}; navigator.pdfViewerEnabled = true;`;
 function realm(o, worker = false, install = true) {
   const c = vm.createContext({ o, URL, Blob, setTimeout });
@@ -59,6 +61,7 @@ function realm(o, worker = false, install = true) {
     // A script-made same-origin frame's initial document (no preload there): adopted on first contentWindow/contentDocument read.
     for (const on of [true, false]) for (const key of ['contentWindow', 'contentDocument']) {
       const top = realm(G.identity('https://accounts.google.com/', on)), child = realm(null, false, false);
+      if (on && key === 'contentDocument') delete child.chrome;
       top.child = child; vm.runInContext(`globalThis.frame = new HTMLIFrameElement(); frame.w = child; frame.${key};`, top);
       const cn = child.navigator, ts = vm.runInContext('Function.prototype.toString', child), topGet = vm.runInContext("Object.getOwnPropertyDescriptor(Object.getPrototypeOf(navigator), 'userAgent').get", top);
       if (!on) { assert.equal(cn.userAgent, 'Electron'); assert.equal(child.chrome.app, undefined); continue; }
@@ -72,9 +75,20 @@ function realm(o, worker = false, install = true) {
         assert.match(ts.call(fn), /\{ \[native code\] \}/);
         assert.throws(() => Reflect.construct(fn, []), TypeError, 'native methods stay non-constructable');
       }
+      const O = vm.runInContext('Object', child);
+      for (const value of [child.chrome, child.chrome.app, child.chrome.app.InstallState, child.chrome.app.RunningState, child.chrome.csi(), child.chrome.loadTimes()]) {
+        assert.equal(Object.getPrototypeOf(value), O.prototype, 'adopted Chrome objects belong to the child realm');
+        assert.equal(value.constructor, O, 'adopted Chrome objects resolve the child Object constructor');
+      }
       const before = child.navigator.userAgent; vm.runInContext('frame.contentWindow', top); assert.equal(child.navigator.userAgent, before, 'adopted once');
     }
-    { const top = realm(G.identity('https://accounts.google.com/')), other = realm(null, false, false); other.origin = 'https://evil.test';
+    for (const spoof of ["origin='https://different.test'", "child.origin='https://different.test'"]) {
+      const top = realm(G.identity('https://accounts.google.com/')), child = realm(null, false, false); top.child = child;
+      vm.runInContext(`${spoof}; const f=new HTMLIFrameElement(); f.w=child; new Node().appendChild(f);`, top);
+      assert.equal(child.navigator.userAgentData.brands.length, 3, 'replaced window.origin cannot skip indexed frame adoption');
+    }
+    { const top = realm(G.identity('https://accounts.google.com/')), other = realm(null, false, false);
+      vm.runInContext("location.inheritedOrigin='https://evil.test';origin='https://accounts.google.com';", other);
       top.child = other; vm.runInContext('const f = new HTMLIFrameElement(); f.w = child; f.contentWindow;', top); assert.equal(other.navigator.userAgent, 'Electron', 'other origins are never touched'); }
     // No contentWindow/contentDocument read: insertion and open must adopt before returning to the caller.
     for (const on of [true, false]) for (const access of ['new Node().appendChild(f); globalThis.w = frames[length - 1]', 'new Element().append(f); globalThis.w = window[length - 1]', 'globalThis.w = open()']) {
@@ -92,7 +106,7 @@ function realm(o, worker = false, install = true) {
       child.setTimeout = () => 0; top.child = child;
       vm.runInContext(`location.href = ${JSON.stringify(href)}; location.origin = 'null'; document.baseURI = 'https://accounts.google.com/base/';
         globalThis.Worker = globalThis.SharedWorker = class { constructor(url) { this.url = url; } };`, child);
-      vm.runInContext('const f = new HTMLIFrameElement(); f.w = child; f.contentWindow;', top);
+      vm.runInContext("origin='https://different.test';child.origin='https://also-different.test';const f = new HTMLIFrameElement(); f.w = child; f.contentWindow;", top);
       for (const C of ['Worker', 'SharedWorker']) for (const url of ['./worker.js', 'https://accounts.google.com/worker.js']) {
         const blob = vm.runInContext(`new ${C}(${JSON.stringify(url)}).url`, child);
         assert.match(blob, /^blob:/, href + ' ' + C + ' bootstraps relative and absolute same-origin URLs');
@@ -106,7 +120,7 @@ function realm(o, worker = false, install = true) {
     const c = realm(G.identity('https://accounts.google.com/', true));
     c.setTimeout = () => 0;
     vm.runInContext(`class FakeWorker { constructor(url, opts) { this.url = url; this.opts = opts; } } globalThis.Worker=FakeWorker; globalThis.SharedWorker=FakeWorker;`, c);
-    vm.runInContext(`(${G.installIdentity.toString()})(o);globalThis.child = new Worker('./workers/child.js');globalThis.sharedA = new SharedWorker('./shared.js','owner');globalThis.sharedB = new SharedWorker('./shared.js','owner');`, c);
+    vm.runInContext(`(${G.installIdentity.toString()})(o);origin='https://different.test';globalThis.child = new Worker('./workers/child.js');globalThis.sharedA = new SharedWorker('./shared.js','owner');globalThis.sharedB = new SharedWorker('./shared.js','owner');`, c);
     assert.equal(c.sharedA.url, c.sharedB.url);
     const source = await require('node:buffer').resolveObjectURL(c.child.url).text();
     const worker = vm.createContext({ URL, Blob, setTimeout: () => 0 });

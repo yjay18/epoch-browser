@@ -4,7 +4,7 @@
 /** Runs before site code, with serialisable facts from main; no page-to-main capability is exposed.
  * g: the realm (a script-made same-origin frame's window when adopted); names and outer: shared with the parent realm,
  * so either realm's toString prints the other's overrides as native. */
-function installIdentity(o, g = globalThis, names = new WeakMap(), outer = null) {
+function installIdentity(o, g = globalThis, names = new WeakMap(), outer = null, origin = Object.getOwnPropertyDescriptor(g, 'origin')?.get) {
   if (!o) return;
   const n = g.navigator, p = Object.getPrototypeOf(n), define = Object.defineProperty;
   const apply = Reflect.apply, local = g.Function.prototype.toString, original = outer || local, page = 'document' in g;
@@ -42,27 +42,28 @@ function installIdentity(o, g = globalThis, names = new WeakMap(), outer = null)
     }
   }
   if (page) {
-    const chrome = g.chrome || (g.chrome = {});
+    const object = value => g.Object.assign(new g.Object(), value);
+    const chrome = g.chrome || (g.chrome = new g.Object());
     // No fake extension runtime: Chrome exposes runtime only where an extension connection is available.
-    if (!chrome.app) chrome.app = {
-      isInstalled: false, InstallState: { DISABLED: 'disabled', INSTALLED: 'installed', NOT_INSTALLED: 'not_installed' },
-      RunningState: { CANNOT_RUN: 'cannot_run', READY_TO_RUN: 'ready_to_run', RUNNING: 'running' },
+    if (!chrome.app) chrome.app = object({
+      isInstalled: false, InstallState: object({ DISABLED: 'disabled', INSTALLED: 'installed', NOT_INSTALLED: 'not_installed' }),
+      RunningState: object({ CANNOT_RUN: 'cannot_run', READY_TO_RUN: 'ready_to_run', RUNNING: 'running' }),
       getDetails: native({ getDetails() { return null; } }.getDetails, 'getDetails'),
       getIsInstalled: native({ getIsInstalled() { return false; } }.getIsInstalled, 'getIsInstalled'),
       installState: native({ installState(cb) { if (typeof cb === 'function') queueMicrotask(() => cb('not_installed')); } }.installState, 'installState'),
       runningState: native({ runningState() { return 'cannot_run'; } }.runningState, 'runningState')
-    };
+    });
     const perf = g.performance;
     if (!chrome.csi) chrome.csi = native({ csi() {
-      const t = perf.timing; return { startE: t.navigationStart, onloadT: t.domContentLoadedEventEnd, pageT: Date.now() - t.navigationStart, tran: 15 };
+      const t = perf.timing; return object({ startE: t.navigationStart, onloadT: t.domContentLoadedEventEnd, pageT: Date.now() - t.navigationStart, tran: 15 });
     } }.csi, 'csi');
     if (!chrome.loadTimes) chrome.loadTimes = native({ loadTimes() {
       const t = perf.timing, nav = perf.getEntriesByType('navigation')[0], paint = perf.getEntriesByType('paint')[0];
-      return { requestTime: t.navigationStart / 1000, startLoadTime: t.navigationStart / 1000, commitLoadTime: t.responseStart / 1000,
+      return object({ requestTime: t.navigationStart / 1000, startLoadTime: t.navigationStart / 1000, commitLoadTime: t.responseStart / 1000,
         finishDocumentLoadTime: t.domContentLoadedEventEnd / 1000, finishLoadTime: t.loadEventEnd / 1000,
         firstPaintTime: paint ? (perf.timeOrigin + paint.startTime) / 1000 : 0, firstPaintAfterLoadTime: 0,
         navigationType: nav?.type === 'reload' ? 'Reload' : 'Other', wasFetchedViaSpdy: nav?.nextHopProtocol === 'h2',
-        wasNpnNegotiated: !!nav?.nextHopProtocol, npnNegotiatedProtocol: nav?.nextHopProtocol || 'unknown', wasAlternateProtocolAvailable: false, connectionInfo: nav?.nextHopProtocol || 'unknown' };
+        wasNpnNegotiated: !!nav?.nextHopProtocol, npnNegotiatedProtocol: nav?.nextHopProtocol || 'unknown', wasAlternateProtocolAvailable: false, connectionInfo: nav?.nextHopProtocol || 'unknown' });
     } }.loadTimes, 'loadTimes');
   }
   if (o.workerURL) {
@@ -80,9 +81,9 @@ function installIdentity(o, g = globalThis, names = new WeakMap(), outer = null)
     if (Request) g.Request = new Proxy(Request, { construct(target, args, newTarget) { return Reflect.construct(target, [typeof args[0] === 'string' ? resolve(args[0]) : args[0], ...args.slice(1)], newTarget); } });
   }
   if (o.frames && page) {
-    // Initial empty documents have no preload. Adopt before insertion/open returns, including indexed frame access.
+    // shortcut: reentrant callbacks can read indexed frames before refresh; closing this needs an engine hook for initial empty documents.
     const toString = g.Function.prototype.toString;
-    const adopt = w => { try { if (w && w !== g && w.origin === g.origin && !(w.chrome && w.chrome.app)) installIdentity(o, w, names, toString); } catch {} };
+    const adopt = w => { try { if (w && w !== g && apply(origin, w, []) === apply(origin, g, []) && !(w.chrome && w.chrome.app)) installIdentity(o, w, names, toString, origin); } catch {} };
     const refresh = () => { for (let i = 0; i < g.length; i++) adopt(g[i]); };
     for (const C of [g.HTMLIFrameElement, g.HTMLFrameElement]) for (const key of ['contentWindow', 'contentDocument']) {
       const d = C && Object.getOwnPropertyDescriptor(C.prototype, key); if (!d || !d.get) continue;
@@ -114,7 +115,7 @@ function installIdentity(o, g = globalThis, names = new WeakMap(), outer = null)
     const shared = new Map();
     g[key] = new Proxy(C, { construct(target, args, newTarget) {
       const url = new URL(String(args[0]), page ? g.document.baseURI : g.location.href);
-      if (url.origin !== (page ? g.origin : g.location.origin) && url.protocol !== 'blob:') return Reflect.construct(target, args, newTarget);
+      if (url.origin !== (page ? apply(origin, g, []) : g.location.origin) && url.protocol !== 'blob:') return Reflect.construct(target, args, newTarget);
       const opts = args[1], module = opts && typeof opts === 'object' && opts.type === 'module';
       const cacheKey = JSON.stringify([url.href, opts]);
       if (key === 'SharedWorker' && shared.has(cacheKey)) return Reflect.construct(target, [shared.get(cacheKey), opts], newTarget);
