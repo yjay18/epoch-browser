@@ -29,7 +29,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   const chromeUA = G.identity('https://accounts.google.com/').ua, hinted = h => /Google Chrome/.test(h?.['sec-ch-ua'] || '');
   const signIn = (v, worker = false) => v.ua === chromeUA && v.appVersion === chromeUA.slice(8) && v.platform === 'MacIntel' && v.uad === 'object' && /Google Chrome/.test(v.brands) && v.webdriver === (worker ? undefined : false) && v.chrome === (worker ? 'undefined' : 'object');
   const HIGH = ['sec-ch-ua-arch', 'sec-ch-ua-bitness', 'sec-ch-ua-full-version', 'sec-ch-ua-full-version-list', 'sec-ch-ua-model', 'sec-ch-ua-platform-version', 'sec-ch-ua-wow64', 'sec-ch-ua-form-factors'];
-  let fx, IW;
+  let fx, IW, failure;
   try {
     // an earlier suite's space switch can leave a transition running (no frames when hidden, so it waits out its 10 s cap); Escape would skip it instead of reaching the bar
     require('../plugin-host').endTransition(P0);
@@ -63,8 +63,11 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     wc.sendInputEvent({ type: 'mouseDown', x: 20, y: 20, button: 'left', clickCount: 1 }); wc.sendInputEvent({ type: 'mouseUp', x: 20, y: 20, button: 'left', clickCount: 1 });
     const popup = await wc.executeJavaScript(`(() => { const w=open('about:blank');if(!w)return null;try{return ${frameSnapshot};}finally{w.close();} })()`, true);
     for (const t of tabs.list().tabs) if (!beforePopup.has(t.id)) opened.push(t.id);
+    await until(() => opened.slice(1).every(id => !tabs.has(id)));
+    check('W9 Google self-closing popup leaves no tab behind', tabs.list().tabs.every(t => beforePopup.has(t.id)));
     check('W8 Google popup identity is ready when open returns', frameOK(popup), popup); tabs.activate(id);
     for (const doc of ['blank', 'srcdoc']) for (const shared of [false, true]) for (const module of [false, true]) for (const absolute of [false, true]) {
+      const step = `W8 Google ${doc} ${shared ? 'shared' : 'dedicated'} ${module ? 'module' : 'classic'} ${absolute ? 'absolute' : 'relative'} worker`;
       const v = await wc.executeJavaScript(`(async()=>{const f=document.createElement('iframe');
         const ready=${doc === 'srcdoc' ? "new Promise(r=>{f.onload=r;f.srcdoc='<!doctype html><title>Inherited</title>';})" : 'Promise.resolve()'};
         document.body.append(f);await ready;const w=frames[length-1],base=w.document.createElement('base');base.href=location.origin+'/base/';w.document.head.append(base);
@@ -72,9 +75,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
         try{return await new Promise((resolve,reject)=>{const url=${absolute ? "location.origin+'/'" : "'./'"}+${JSON.stringify(shared ? 'shared.js' : module ? 'module.js' : 'worker.js')};
           const worker=new w.${shared ? 'SharedWorker' : 'Worker'}(url,{type:${JSON.stringify(module ? 'module' : 'classic')}}),port=${shared ? 'worker.port' : 'worker'};
           const stop=()=>${shared ? 'port.close()' : 'worker.terminate()'},t=setTimeout(()=>{stop();reject(Error('Inherited worker timed out'));},5000);
-          port.onmessage=e=>{clearTimeout(t);stop();resolve(e.data)};worker.onerror=e=>{clearTimeout(t);stop();reject(Error(e.message))};});}finally{f.remove();}})()`);
+          port.onmessage=e=>{clearTimeout(t);stop();resolve(e.data)};worker.onerror=e=>{clearTimeout(t);stop();reject(Error(e.message||'Worker failed to load'))};});}finally{f.remove();}})()`)
+        .catch(error => { throw new Error(step + ': ' + error.message, { cause: error }); });
       const expected = at((absolute ? '/' : '/base/') + (shared ? 'shared.js' : module ? 'module.js' : 'worker.js'));
-      check(`W8 Google ${doc} ${shared ? 'shared' : 'dedicated'} ${module ? 'module' : 'classic'} ${absolute ? 'absolute' : 'relative'} worker`, signIn(v, true) && v.version === G.identity(at('/accounts')).version && v.scriptURL === expected, v);
+      check(step, signIn(v, true) && v.version === G.identity(at('/accounts')).version && v.scriptURL === expected, v);
     }
     for (const module of [false, true]) {
       const v = await wc.executeJavaScript(`new Promise((resolve,reject)=>{const saved=Object.getOwnPropertyDescriptor(window,'origin');let w;
@@ -146,9 +150,17 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W8 Google action imports only Google cookies then loads continue', cookies.filter(c => c.name === 'w8-google').length === 3 && cookies.filter(c => c.name === 'w8-google').every(G.googleCookie) && !cookies.some(c => c.value === fx.cookieValue && !G.googleCookie(c)) && wc.getURL() === next);
     check('W8 Google successful recovery clears the bar', !!await until(() => S("document.getElementById('googleSignInBar').hidden")));
     for (const c of cookies.filter(c => c.name === 'w8-google')) await wc.session.cookies.remove('https://' + c.domain.replace(/^\./, '') + c.path, c.name);
+  } catch (error) {
+    failure = error;
   } finally {
-    IW?.win.close(); importer._setOverrides({}); fx?.cleanup(); G._setTestHosts([]); settings.set('googleSignIn', saved);
-    for (const id of opened.reverse()) if (tabs.has(id)) tabs.close(id); if (tabs.has(previous)) tabs.activate(previous);
-    await new Promise(resolve => server.close(resolve));
+    const cleanupErrors = [];
+    const clean = fn => { try { fn(); } catch (error) { cleanupErrors.push(error); } };
+    clean(() => IW?.win.close()); clean(() => importer._setOverrides({})); clean(() => fx?.cleanup());
+    clean(() => G._setTestHosts([])); clean(() => settings.set('googleSignIn', saved));
+    for (const id of opened.reverse()) clean(() => { if (tabs.has(id)) tabs.close(id); });
+    clean(() => { if (tabs.has(previous)) tabs.activate(previous); });
+    try { await new Promise(resolve => server.close(resolve)); } catch (error) { cleanupErrors.push(error); }
+    if (failure) throw failure;
+    if (cleanupErrors.length) throw new AggregateError(cleanupErrors, 'W8 Google cleanup failed');
   }
 };

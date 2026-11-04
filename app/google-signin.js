@@ -120,10 +120,12 @@ function installIdentity(o, g = globalThis, names = new WeakMap(), outer = null,
       const cacheKey = JSON.stringify([url.href, opts]);
       if (key === 'SharedWorker' && shared.has(cacheKey)) return Reflect.construct(target, [shared.get(cacheKey), opts], newTarget);
       const boot = `(${installIdentity.toString()})(${JSON.stringify({ ...o, frames: false, workerURL: url.href })});`;
-      const src = boot + (module ? `await import(${JSON.stringify(url.href)});` : `importScripts(${JSON.stringify(url.href)});`);
+      // Static dependencies install identity first without yielding away the SharedWorker's initial connect event.
+      const bootstrap = module ? URL.createObjectURL(new Blob([boot], { type: 'text/javascript' })) : null;
+      const src = module ? `import ${JSON.stringify(bootstrap)};import ${JSON.stringify(url.href)};` : boot + `importScripts(${JSON.stringify(url.href)});`;
       const blob = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
       try { const worker = Reflect.construct(target, [blob, opts], newTarget); if (key === 'SharedWorker') shared.set(cacheKey, blob); return worker; }
-      finally { if (key !== 'SharedWorker') setTimeout(() => URL.revokeObjectURL(blob), 60000); }
+      finally { if (key !== 'SharedWorker') setTimeout(() => { URL.revokeObjectURL(blob); if (bootstrap) URL.revokeObjectURL(bootstrap); }, 60000); }
     } });
   }
 }
