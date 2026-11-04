@@ -62,9 +62,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     // Advance every viewer idle deadline while hidden; an adopted Chromium page must keep owner state.
     tabs.activate(home); viewer.layout(W); global.setTimeout = nativeTimeout;
     for (const { fn, t } of idleTimers) { clearTimeout(t); fn(); }
-    check('W9 Viewer2 hidden adopted pages survive idle sleep with unsaved form and history', !opikWC.isDestroyed() &&
+    check('W9 Viewer2 idle adopted pages return to the strip', !!await until(() => session.state().pages.length === 0 && tabs.list().tabs.some(t => tabs.wcOf(t.id) === opikWC)));
+    check('W9 Viewer2 returned idle pages keep unsaved form and history', !opikWC.isDestroyed() &&
       await opikWC.executeJavaScript("document.querySelector('#unsaved')?.value==='owner draft'") && opikWC.navigationHistory.canGoBack() && hits.get('/opik-pricing') === opikHits);
-    tabs.activate(full); viewer.layout(W);
+    tabs.activate(full); await viewer.expand(P0, W, chatId, full); viewer.layout(W);
     // 3. Owner asks to see their own tabs here: show_tabs, no card for an owner-asked move.
     const own = []; for (const p of ['/o1', '/o2', '/o3', '/o4']) { const id = tabs.create({ url: url(p), activate: false }); made.add(id); own.push(id); await loaded(id); }
     tabs.activate(full);
@@ -139,7 +140,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     try {
       mainExports.newWindow(P0, () => {}); second = mainExports.windowOf(P0);
       check('W9 Viewer2 another window is current before hand-back', second !== W);
-      viewer.closeChat(P0, windowChat);
+      await viewer.closeChat(P0, windowChat);
       const restored = tabs.list().tabs.find(t => t.url === url('/window-owner'));
       if (restored) made.add(restored.id);
       check('W9 Viewer2 deletion returns adopted pages to their original window', !!restored && tabs.viewOf(restored.id) === originalView &&

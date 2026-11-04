@@ -10573,7 +10573,9 @@ page the turn drives, frame refusals, busy chat tab, takeover. A tab whose sessi
 twin with its history restored (31: extensions never run in a page an AI drives); that one reloads. Tab-only state
 (navigation extras, autofill watch) comes off with `detach` and comes back with `surface`, as for a hand-back.
 Adopted pages are marked; the viewer's cap (eight) hands an adopted page back to the strip instead of closing it.
-They keep their live WebContents while hidden instead of taking the URL-only idle sleep path. Ghost adoption,
+Idle adopted pages return live to the strip after ten minutes; cold moves keep pending history and the originating
+space, and hand-back awaits readiness while extension adoption retains the original until restoration succeeds.
+Ghost adoption,
 surface and release bind to the originating tab manager/window. Extension-twin adoption awaits cookie seeding before
 restoring history (or its fallback load); the handle's `ready` covers both.
 
@@ -10630,7 +10632,7 @@ provider and loopback pages: docked research grouped, expand on the same chat, t
 show_tabs, seven tabs scrolling with keys, a declined card, the split dissolving, a read of the moved page, collapse to
 the dock as one group, expand again, close returning the pages, a new chat's draft and a forged sender.
 Adversarial regressions cover implicit-partner consent/busy races, post-card site changes, adopted-id provenance,
-origin-manager surface/release, hidden adopted-page retention, delayed twin-cookie readiness/fallback and the
+origin-manager surface/release, idle adopted-page return, delayed twin-cookie readiness/fallback and the
 nine-tab most-recent selection. Electron steps add native form/history retention past idle deadlines, second-window
 delete hand-back, and authenticated extension adoption with delayed cookies (`e2eExt`).
 `shotW8ChatView` now shows six viewer tabs; the PNG count stays **319**.

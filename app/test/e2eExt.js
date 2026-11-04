@@ -169,6 +169,26 @@ module.exports = async h => {
         hits.slice(beforeAdopt).some(h => h.url === '/x/adopt-auth' && h.cookie.includes('owner=signed-in')) &&
         !hits.slice(beforeAdopt).some(h => h.url === '/x/adopt-signin'));
     } finally { ext.ghostTwin = realTwin; releaseSeed(); adopted?.close(); await seedSession.clearStorageData(); }
+    // Collapse while the twin is still empty: the original stays until readiness, then returns in Home's session.
+    const viewer = require('../chat-viewer'), collapseChat = 'eeeeeeeeeeeeeeee', full = tabs.create({ url: tabs.CHAT_URL, space: 'home' }); opened.add(full);
+    const collapseSource = tabs.wcOf(full), authAgain = open(at('/x/page?t=adopt-back')); await loaded(authAgain);
+    await tabs.navigate(authAgain, at('/x/adopt-auth')); await loaded(authAgain);
+    const pendingTwin = realTwin(seedSession, P0, 'home'); await pendingTwin.ready;
+    let finishSeed, returning;
+    try {
+      ext.ghostTwin = () => ({ ...pendingTwin, ready: new Promise(r => finishSeed = r) });
+      viewer.showTabs(P0, collapseChat, Wr, collapseSource, [authAgain]);
+      let returned = false; returning = viewer.collapse(P0, Wr, collapseChat, collapseSource).then(ids => { returned = true; return ids; });
+      await sleep(150);
+      check('W9 collapse waits for cookie seeding and keeps the original page', !returned && tabs.has(authAgain));
+      await pendingTwin.ses.cookies.set({ url: at('/'), name: 'owner', value: 'signed-in' }); finishSeed();
+      const ids = await returning; for (const id of ids) opened.add(id);
+      const out = ids[0]; if (out != null) await loaded(out);
+      check('W9 delayed collapse returns the authenticated URL and history to its space session', out != null && W(out).getURL() === at('/x/adopt-auth') &&
+        W(out).session === ses && W(out).navigationHistory.canGoBack() && await W(out).executeJavaScript('document.title') === 'adopt authenticated');
+    } finally {
+      ext.ghostTwin = realTwin; finishSeed?.(); await returning; await viewer.closeChat(P0, collapseChat); tabs.close(full, { quiet: true });
+    }
     const g = ghost.open({ owner: 'extension test', ownerKind: 'plugin', profile: P0, space: 'home' });
     r = await g.navigate(at('/x/cookie'));
     const gTitle = await g.exec('document.title'), gMark = await g.exec('document.documentElement.dataset.dotExt || null');

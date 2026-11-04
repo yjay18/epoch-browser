@@ -1513,7 +1513,7 @@ function create(c = {}) {
     if (s) s.abort();
     const n = chats.length;
     schedules.clear(cid);
-    require('./chat-viewer').closeChat(prof, cid);
+    await require('./chat-viewer').closeChat(prof, cid);
     chats = chats.filter(x => x.id !== cid);
     if (n !== chats.length) { persist(); emit('chat:update', { kind: 'list', deleted: cid }); }
     return { ok: true };

@@ -312,6 +312,7 @@ function handleOf(g) {
     url: () => (wc.isDestroyed() ? '' : wc.getURL()),
     title: () => (wc.isDestroyed() ? '' : wc.getTitle()),
     exec,
+    restore: (history, url) => restore(g, history, url),
     safety(since) { require('./safe-browsing').assertPage(wc, since); },
     /** fn(url) -> boolean decides every main-frame navigation and redirect; null removes it (as tabs.pageFor). While the
      * ghost is a visible tab (surfaced or kept) the tab's own guard holds it. */
@@ -440,6 +441,15 @@ function surface(id, { activate = true } = {}, P) {
   emitSoon();
   return { ok: true, tabId };
 }
+/** Restore a cold page only after its authentication cookies arrive. */
+async function restore(g, history, url) {
+  await g.twin?.ready;
+  const alive = () => { if (ghosts.get(g.id) !== g || g.wc.isDestroyed()) throw Error('ghost tab closed'); };
+  alive();
+  try { if (history) await g.wc.navigationHistory.restore(history); else await g.wc.loadURL(url); }
+  catch { alive(); await g.wc.loadURL(url); }
+  alive();
+}
 /**
  * The inverse of surface for the in-chat viewer (§118): the owner's web tab leaves the strip and becomes an embedded ghost
  * on its own view, so its page and history stay (no reload). A session with extensions opens the page again, with its
@@ -452,14 +462,9 @@ function adopt(tabId, { owner, onEnd, manager, window } = {}, P) {
   if (ext.inSession(wc.session)) {
     const h = wc.navigationHistory, history = { entries: h.getAllEntries(), index: h.getActiveIndex() }, url = wc.getURL();
     const handle = open({ owner, ownerKind: 'agent', space, isolated: false, embedded: true, onEnd, profile: P, manager: m, window }), g = ghosts.get(handle.id);
-    handle.ready = (async () => {
-      await g.twin?.ready;
-      if (ghosts.get(g.id) !== g || g.wc.isDestroyed()) throw Error('ghost tab closed');
-      try { await g.wc.navigationHistory.restore(history); }
-      catch { if (ghosts.get(g.id) !== g || g.wc.isDestroyed()) throw Error('ghost tab closed'); await g.wc.loadURL(url); }
-    })();
-    handle.ready.catch(() => {}); // callers await ready; closing during cookie seeding must not leave an unhandled rejection
-    m.close(tabId, { quiet: true });
+    handle.originalTabId = tabId;
+    handle.ready = restore(g, history, url).then(() => { m.close(tabId, { quiet: true }); handle.originalTabId = null; });
+    handle.ready.catch(() => {}); // failed or cancelled adoption leaves the original tab and its history intact
     return handle;
   }
   const view = m.detach(tabId);

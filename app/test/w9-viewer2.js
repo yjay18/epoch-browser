@@ -5,15 +5,16 @@ const { EventEmitter } = require('node:events');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w9-viewer2-'));
 let next = 0, loads = 0;
 class Contents extends EventEmitter {
-  constructor() { super(); this.id = ++next; this.url = ''; this.history = []; this.mainFrame = {}; const c = this;
-    this.navigationHistory = { canGoBack: () => c.history.length > 1, canGoForward: () => false, getAllEntries: () => c.history.map(url => ({ url })), getEntryAtIndex: i => ({ url: c.history[i] }), getActiveIndex: () => c.history.length - 1 }; }
+  constructor() { super(); this.id = ++next; this.url = ''; this.history = []; this.index = -1; this.mainFrame = {}; const c = this;
+    this.navigationHistory = { canGoBack: () => c.index > 0, canGoForward: () => c.index < c.history.length - 1, getAllEntries: () => c.history.map(url => ({ url })), getEntryAtIndex: i => ({ url: c.history[i] }), getActiveIndex: () => c.index,
+      restore: async h => { c.history = h.entries.map(e => e.url); c.index = h.index; c.url = c.history[c.index]; } }; }
   isDestroyed() { return !!this.destroyed; } getURL() { return this.url; } getTitle() { return 'Page ' + this.url; } isLoading() { return false; }
   isAudioMuted() { return false; } getZoomFactor() { return 1; } setWindowOpenHandler() {} focus() {} send() {} setZoomFactor() {} stop() {} setAudioMuted() {}
-  loadURL(url) { loads++; this.url = url; this.history.push(url); return Promise.resolve(); } loadFile(file) { this.url = require('node:url').pathToFileURL(file).href; return Promise.resolve(); }
+  loadURL(url) { loads++; this.url = url; this.history = this.history.slice(0, this.index + 1).concat(url); this.index = this.history.length - 1; return Promise.resolve(); } loadFile(file) { this.url = require('node:url').pathToFileURL(file).href; return Promise.resolve(); }
   close() { this.destroyed = true; this.emit('destroyed'); }
 }
 class View {
-  constructor() { this.webContents = new Contents(); this.visible = false; }
+  constructor(options) { this.webContents = new Contents(); this.webContents.session = options?.webPreferences?.session; this.visible = false; }
   setVisible(v) { this.visible = v; } getVisible() { return this.visible; } setBounds(b) { this.bounds = b; } getBounds() { return this.bounds || { x: 0, y: 81, width: 1100, height: 719 }; } setBackgroundColor() {}
 }
 require.cache[require.resolve('electron')] = { exports: { WebContentsView: View } };
@@ -23,8 +24,8 @@ const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
 
 async function ghostRegressions() {
   const src = fs.readFileSync(path.join(__dirname, '../ghost.js'), 'utf8');
-  const functions = ['surface', 'adopt', 'submerge', 'keep', 'release', 'toSpace'].map(name => {
-    const start = src.indexOf('function ' + name + '('); return src.slice(start, src.indexOf('\n/**', start));
+  const functions = ['restore', 'surface', 'adopt', 'submerge', 'keep', 'release', 'toSpace'].map(name => {
+    const start = src.indexOf('function ' + name + '('); if (start < 0) return ''; return src.slice(src.slice(start - 6, start) === 'async ' ? start - 6 : start, src.indexOf('\n/**', start));
   }).join('\n');
   const ghosts = new Map(), kept = new Map(), view = new View(), wc = view.webContents;
   await wc.loadURL('https://owner.test/');
@@ -61,6 +62,7 @@ async function ghostRegressions() {
   const origin = { wcOf: () => wc, spaceOf: () => 'home', close: () => closed++ };
   let pg = G.adopt(5, { manager: origin });
   assert.ok(pg.ready && typeof pg.ready.then === 'function', 'adoption exposes cookie and history readiness');
+  assert.equal(closed, 0, 'original remains during seeding');
   await tick(); assert.equal(restoreCalls, 0, 'history cannot request a page before cookie seeding');
   resolveSeed(); await pg.ready; assert.equal(restoreCalls, 1); assert.equal(fallbackCalls, 0); assert.equal(closed, 1);
   seeded = false; failRestore = true; pg = G.adopt(5, { manager: origin });
@@ -68,25 +70,30 @@ async function ghostRegressions() {
   assert.equal(fallbackCalls, 1, 'fallback loading also waits for authentication cookies');
   seeded = false; pg = G.adopt(5, { manager: origin }); ghosts.delete(twinG.id); resolveSeed();
   await assert.rejects(pg.ready, /closed/, 'closing during seeding cancels restoration');
-  assert.equal(restoreCalls, 2); assert.equal(fallbackCalls, 1);
+  assert.equal(restoreCalls, 2); assert.equal(fallbackCalls, 1); assert.equal(closed, 2, 'cancelled adoption leaves the original');
+  seeded = false; pg = G.adopt(5, { manager: origin }); twinG.wc.loadURL = async () => { throw Error('offline'); }; resolveSeed();
+  await assert.rejects(pg.ready, /offline/); assert.equal(closed, 2, 'failed restoration and fallback keep the original history');
 }
 
 (async () => {
+  if (process.argv[2] === 'ghost') { await ghostRegressions(); console.log('ghost readiness regression ok'); process.exit(0); }
   await profiles.init(root);
   const P = profiles.fallback(), CHAT = 'abcdefabcdefabcd';
   const win = Object.assign(new EventEmitter(), { contentView: { addChildView() {}, removeChildView() {} }, getContentSize: () => [1100, 800], isMinimized: () => false, isDestroyed: () => false });
-  const spaces = { ids: () => ['home', 'work'], list: () => [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }], has: s => ['home', 'work'].includes(s), defaultId: () => 'home', sessionFor: () => ({}) };
+  const sessions = { home: {}, work: {} };
+  const spaces = { ids: () => ['home', 'work'], list: () => [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }], has: s => ['home', 'work'].includes(s), defaultId: () => 'home', sessionFor: space => sessions[space] };
   const m = tabs.createManager({ profile: P, win, spaces, barHeight: 81, raiseShell() {}, onActive() {}, onSlash() {}, onChange() {} });
   const W = { profile: P, win, tabs: m };
   const all = () => Object.values(m.listAll().spaces).flatMap(s => s.tabs), row = id => all().find(t => t.id === id);
   // Fake ghost manager: adopt takes the tab's own view out of the strip (as ghost.adopt does), surface puts it back.
   const ghosts = new Map(), saved = [];
-  let gid = 0, busy = [];
+  let gid = 0, busy = [], delayAdoption = false, seed;
   const timers = new Set();
   const timer = fn => { const t = { fn, unref() {} }; timers.add(t); return t; };
   const handle = (view, o) => {
-    const g = { id: ++gid, view, wc: view.webContents, onEnd: o.onEnd, manager: o.manager || m };
+    const g = { id: ++gid, view, wc: view.webContents, onEnd: o.onEnd, manager: o.manager || m, space: o.space };
     g.pg = { id: g.id, isGhost: true, url: () => g.wc.getURL(), title: () => g.wc.getTitle(), setGate() {}, settle: async () => {},
+      restore: async (history, url) => { if (history) await g.wc.navigationHistory.restore(history); else await g.wc.loadURL(url); g.wc.emit('did-navigate'); },
       navigate: async url => { await g.wc.loadURL(url); g.wc.emit('did-navigate'); return { ok: true, url }; },
       close() { if (g.kept) return; g.closed = true; g.wc.close(); g.onEnd?.(); },
       get tabId() { return g.kept ? g.shownAs : g.viewerTabId; }, set tabId(v) { g.viewerTabId = v; } };
@@ -94,8 +101,18 @@ async function ghostRegressions() {
   };
   const gm = {
     open: o => handle(new View(), o),
-    adopt(tabId, o) { const view = (o.manager || m).detach(tabId); return view ? handle(view, o) : null; },
-    surface(id) { const g = ghosts.get(id), tabId = g.manager.create({ url: g.wc.getURL(), view: g.view, activate: false }); g.shownAs = tabId; return { ok: true, tabId }; },
+    adopt(tabId, o) {
+      const manager = o.manager || m, wc = manager.wcOf(tabId), space = manager.spaceOf(tabId);
+      if (!/^https?:/.test(wc?.getURL() || '')) return null;
+      if (delayAdoption) {
+        const pg = handle(new View(), { ...o, space }), history = { entries: wc.navigationHistory.getAllEntries(), index: wc.navigationHistory.getActiveIndex() };
+        pg.originalTabId = tabId;
+        pg.ready = new Promise(resolve => seed = resolve).then(async () => { await pg.restore(history, wc.getURL()); manager.close(tabId, { quiet: true }); pg.originalTabId = null; });
+        return pg;
+      }
+      const view = manager.detach(tabId); return view ? handle(view, { ...o, space }) : null;
+    },
+    surface(id) { const g = ghosts.get(id), tabId = g.manager.create({ url: g.wc.getURL() || undefined, space: g.space, view: g.view, activate: false }); g.shownAs = tabId; return { ok: true, tabId }; },
     keep(id) { ghosts.get(id).kept = true; return { ok: true }; }
   };
   const deps = { './ghost': { of: () => gm, contents: id => ghosts.get(id) }, './takeover': { ghostInfo: () => null, list: () => [{ tabs: busy }], stop() {}, pause() {} },
@@ -108,6 +125,70 @@ async function ghostRegressions() {
   assert.equal(typeof V.expand, 'function', 'the viewer can take a chat\'s tabs in');
   V.register({ handle() {}, raise() {} });
 
+  async function regression(n) {
+    const id = String(n).repeat(16), chatTab = m.create({ url: tabs.CHAT_URL, space: 'work' }), source = m.wcOf(chatTab);
+    const s = V.session(P, id, W, source, n === 4 || n === 5 ? ['https://cold-a.test/', 'https://cold-b.test/'] : []);
+    const history = { entries: [{ url: 'https://history.test/back' }, { url: 'https://history.test/current' }, { url: 'https://history.test/forward' }], index: 1 };
+    if (n === 1) {
+      const tab = m.create({ url: history.entries[1].url, history, space: 'work', activate: false }); await settle();
+      delayAdoption = true; V.showTabs(P, id, W, source, [tab]); delayAdoption = false;
+      let done = false; const back = V.collapse(P, W, id, source).then(ids => { done = true; return ids; });
+      await settle(); assert.equal(done, false, '1: collapse waits for adoption readiness');
+      assert.ok(m.has(tab), '1: original remains until transfer succeeds');
+      seed(); const ids = await back;
+      assert.equal(row(ids[0]).url, history.entries[1].url, '1: delayed collapse returns the page, never Home');
+      assert.deepEqual(m.wcOf(ids[0]).navigationHistory.getAllEntries(), history.entries, '1: delayed collapse retains history');
+      assert.ok(!m.has(tab));
+    }
+    if (n === 2) {
+      const tab = m.create({ url: history.entries[1].url, history, space: 'work', activate: false }); await settle();
+      m.activate(chatTab); assert.ok(await m.discard(tab)); assert.ok(row(tab).sleeping);
+      const other = m.create({ url: 'https://history.test/other', space: 'work', activate: false });
+      V.showTabs(P, id, W, source, [tab, other]);
+      const cold = await V.collapse(P, W, id, source);
+      assert.deepEqual(m.savedHistoryOf(cold[0]), history, '2: cold hand-back retains back and forward history');
+      V.own(m, cold[0], id); m.activate(chatTab); await V.expand(P, W, id, chatTab);
+      const pg = s.adapter(m).pageFor(s.state().pages.find(p => p.url === history.entries[1].url).id); await pg.ready;
+      assert.deepEqual(ghosts.get(pg.id).wc.navigationHistory.getAllEntries(), history.entries, '2: waking restores the whole history');
+      assert.equal(ghosts.get(pg.id).wc.navigationHistory.getActiveIndex(), 1); assert.equal(ghosts.get(pg.id).space, 'work');
+    }
+    if (n === 3) {
+      source.setMaxListeners(0); // ten retained conversations share this fixture document
+      for (let i = 0; i < 10; i++) {
+        const conversation = 'a'.repeat(14) + String(i).padStart(2, '0'), ids = [];
+        for (let j = 0; j < 8; j++) ids.push(m.create({ url: `https://idle${i}-${j}.test/`, space: 'work', activate: false }));
+        V.showTabs(P, conversation, W, source, ids);
+      }
+      V.layout(W); assert.ok(timers.size >= 80, '3: hidden adopted pages receive idle timers');
+      const live = [...ghosts.values()].filter(g => /^https:\/\/idle/.test(g.wc.getURL())); live[0].wc.unsaved = 'draft';
+      for (const t of [...timers]) { timers.delete(t); t.fn(); } await settle();
+      assert.equal(all().filter(t => /^https:\/\/idle/.test(t.url)).length, 80, '3: all hidden conversations return their idle pages');
+      assert.ok(live.every(g => !g.wc.isDestroyed() && g.kept), '3: returned pages keep their live WebContents');
+      assert.equal(live[0].wc.unsaved, 'draft');
+      for (let i = 0; i < 10; i++) await V.closeChat(P, 'a'.repeat(14) + String(i).padStart(2, '0'));
+    }
+    if (n === 4) {
+      m.setSpace('home'); m.close(chatTab); await settle();
+      const back = all().filter(t => /cold-[ab]/.test(t.url));
+      assert.equal(back.length, 2); assert.ok(back.every(t => t.space === 'work' && m.wcOf(t.id).session === sessions.work), '4: inactive chat returns cold pages to its originating space and session');
+    }
+    if (n === 5) {
+      const back = await V.collapse(P, W, id, source);
+      const lazy = back.find(tab => m.wcOf(tab).getURL() === '');
+      assert.ok(lazy != null, '5: the unselected returned tab was never loaded');
+      m.activate(chatTab); assert.equal(await V.expand(P, W, id, chatTab), 2, '5: expand adopts loaded and lazy returned pages');
+      assert.ok(back.every(tab => !m.has(tab)), '5: no lazy tab is left behind');
+      const pg = s.first(); await pg.ready;
+      assert.match(pg.url(), /cold-[ab]/);
+    }
+    await V.closeChat(P, id); if (m.has(chatTab)) m.close(chatTab); await settle();
+    for (const t of all().filter(t => /history.test|cold-[ab]|idle[0-9]/.test(t.url))) m.close(t.id);
+    m.setSpace('home');
+    console.log('viewer regression ' + n + ' ok');
+  }
+  if (process.argv[2]) { await regression(Number(process.argv[2])); process.exit(0); }
+  for (let n = 1; n <= 5; n++) await regression(n);
+
   // The docked chat opened four research tabs (one pinned later) and the owner has a tab of their own.
   const a = m.create({ url: 'https://agentops.test/' }), b = m.create({ url: 'https://braintrust.test/' }), c = m.create({ url: 'https://opik.test/' });
   const pinned = m.create({ url: 'https://pinned.test/' }), mine = m.create({ url: 'https://owner.test/' }), usedElsewhere = m.create({ url: 'https://used.test/' });
@@ -116,7 +197,7 @@ async function ghostRegressions() {
   await m.wcOf(b).loadURL('https://braintrust.test/pricing'); // two history entries, no reload expected later
   const viewB = m.viewOf(b);
   busy = [usedElsewhere];
-  m.activate(c); m.activate(b);
+  m.activate(c); m.activate(b); await new Promise(r => setTimeout(r, 5));
   const chatTab = m.create({ url: tabs.CHAT_URL }), source = m.wcOf(chatTab);
   assert.equal(row(chatTab).internal, 'chat'); const loadsBefore = loads;
 
@@ -166,12 +247,15 @@ async function ghostRegressions() {
   assert.deepEqual(s2.state().pages.map(p => new URL(p.url).host), ['beside.test', 'x.test', 'y.test'], 'the page beside is the first viewer tab');
   assert.equal(s2.state().pages.find(p => p.id === s2.state().active).url, 'https://y.test/'); assert.equal(m.activeId(), chatTab2);
 
-  // Hidden adopted pages keep their WebContents, history and in-memory state past the sleep deadline.
+  // Idle adopted pages return to the strip with their live state, then expand back in.
   const adopted = s2.pages()[0], adoptedContents = ghosts.get(adopted.id).wc;
   adoptedContents.unsaved = 'draft'; V.layout(W);
   const pendingTimers = [...timers]; timers.clear(); for (const t of pendingTimers) t.fn();
   assert.ok(!adoptedContents.isDestroyed(), 'idle sleep cannot destroy an adopted page');
-  assert.equal(s2.pages()[0], adopted); assert.equal(adoptedContents.unsaved, 'draft');
+  await settle();
+  assert.ok(all().some(t => m.wcOf(t.id) === adoptedContents), 'idle adopted page returned to the strip');
+  assert.equal(adoptedContents.unsaved, 'draft');
+  busy = [usedElsewhere]; m.activate(chatTab2); await V.expand(P, W, CHAT, chatTab2);
 
   // A full viewer hands its oldest owner page back to the strip instead of closing it.
   const many = []; for (let i = 0; i < 6; i++) many.push(m.create({ url: `https://many${i}.test/`, activate: false }));
@@ -180,7 +264,7 @@ async function ghostRegressions() {
   // Deleting the chat: pages that were tabs go back, pages the chat opened close.
   const opened = s2.open('https://chat-opened.test/', true); await opened.navigate('https://chat-opened.test/');
   const count = all().filter(t => /many|x\.test|y\.test/.test(t.url)).length;
-  V.closeChat(P, CHAT);
+  await V.closeChat(P, CHAT);
   assert.equal(all().filter(t => /many|x\.test|y\.test/.test(t.url)).length, count + V.CAP - 1, 'adopted pages return on delete');
   assert.ok(ghosts.get(opened.id).closed && !all().some(t => t.url.includes('chat-opened')), 'chat-opened pages close on delete');
 
@@ -192,7 +276,7 @@ async function ghostRegressions() {
   const capped = V.session(P, CHAT, W, capSource).state();
   assert.equal(capped.pages.find(p => p.id === capped.active).url, 'https://cap0.test/', 'the most recent tab survives the cap');
   assert.deepEqual(capped.pages.map(p => new URL(p.url).host), ['cap0.test', ...Array.from({ length: 7 }, (_, i) => `cap${i + 2}.test`)]);
-  V.closeChat(P, CHAT); for (const id of all().filter(t => /cap[0-9]/.test(t.url)).map(t => t.id)) m.close(id);
+  await V.closeChat(P, CHAT); for (const id of all().filter(t => /cap[0-9]/.test(t.url)).map(t => t.id)) m.close(id);
 
   // show_tabs consent: tabs the chat opened move without a card; the owner's tabs need an owner ask or a Yes; the dock has no viewer.
   const actions = require('../tab-actions'), takeover = require('../takeover'), realList = takeover.list;

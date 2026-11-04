@@ -279,7 +279,7 @@ function createManager(o) {
       title: home ? 'Home' : t.internal ? INTERNAL[t.internal].title : err ? hostOf(err.url) : (title && title !== raw ? title : (t.lazy && t.savedTitle) || hostOf(raw)),
       url,
       loading: wc.isLoading(),
-      ...(t.sleeping ? { sleeping: true } : {}),
+      ...(t.sleeping ? { sleeping: true } : {}), ...(t.lazy ? { lazy: true } : {}),
       canGoBack: wc.navigationHistory.canGoBack() || !!t.boundaryBack?.length,
       canGoForward: wc.navigationHistory.canGoForward() || !!t.boundaryForward?.length,
       isHome: home,

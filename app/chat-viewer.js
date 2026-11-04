@@ -9,7 +9,7 @@ const owners = new WeakMap(), showing = new WeakMap(); // showing: full chat tab
 let ctx, seq = 0;
 const urlsOnly = (pages, privateWindow = false) => privateWindow ? [] : (Array.isArray(pages) ? pages : []).map(p => typeof p === 'string' ? p : p?.url).filter(u => typeof u === 'string' && u.length <= 8192 && /^https?:\/\//i.test(u) && (() => { try { return !!new URL(u).hostname; } catch { return false; } })()).slice(-CAP);
 const route = (full, name) => full && ['navigate', 'search', 'new_tab', 'open_tab', 'click', 'type'].includes(name) ? 'viewer' : 'tabs';
-const eviction = (pages, active) => pages.find(p => p.id !== active);
+const eviction = (pages, active) => pages.find(p => p.id !== active && !p.returning);
 function rectInside(rect, bounds) {
   return !!rect && typeof rect === 'object' && !Array.isArray(rect) && Object.keys(rect).length === 4 &&
     ['x', 'y', 'width', 'height'].every(k => Number.isInteger(rect[k])) && rect.x >= 0 && rect.y >= 0 && rect.width >= 1 && rect.height >= 1 &&
@@ -55,7 +55,8 @@ function detach(r, p) {
   p.view.setVisible(false); r.W.win.contentView.removeChildView(p.view); p.attached = false;
 }
 function sleep(r, p) {
-  if (p.adopted || !p.pg || p.driving || require('./takeover').ghostInfo(p.pg.id)) return;
+  if (!p.pg || p.driving || require('./takeover').ghostInfo(p.pg.id)) return;
+  if (p.adopted) return toTab(r, p);
   detach(r, p); p.clean?.();
   const pg = p.pg; p.pg = null; p.view = null; p.wc = null; pg.gone = true;
   pg.close();
@@ -69,7 +70,7 @@ function layout(W) {
       const on = visible && p.id === r.active;
       if (on && !p.pg && !p.waking) {
         p.waking = true;
-        Promise.resolve().then(async () => { if (!records.has(r) || !r.pages.includes(p)) return; const pg = wake(r, p); await pg.navigate(p.url); }).catch(() => {}).finally(() => { p.waking = false; emit(r); layout(W); });
+        Promise.resolve().then(async () => { if (!records.has(r) || !r.pages.includes(p)) return; const pg = wake(r, p); await pg.ready; }).catch(() => {}).finally(() => { p.waking = false; emit(r); layout(W); });
       }
       if (on) {
         clearTimeout(p.timer); p.timer = null;
@@ -78,7 +79,7 @@ function layout(W) {
         p.view.setBounds({ x: bounds.x + r.rect.x, y: bounds.y + r.rect.y, width: r.rect.width, height: r.rect.height }); p.view.setVisible(true);
       } else {
         detach(r, p);
-        if (!p.adopted && p.pg && !p.timer) { p.timer = setTimeout(() => { p.timer = null; sleep(r, p); layout(W); }, SLEEP_MS); p.timer.unref?.(); }
+        if (p.pg && !p.timer && !p.returning) { p.timer = setTimeout(() => { p.timer = null; sleep(r, p); layout(W); }, SLEEP_MS); p.timer.unref?.(); }
       }
     }
     if (visible) ctx?.raise?.(W);
@@ -94,6 +95,26 @@ function closePage(r, p) {
 function evict(r) { const p = eviction(r.pages, r.active); if (p?.adopted) toTab(r, p); else if (p) closePage(r, p); }
 /** A viewer page becomes an ordinary tab again: a live one keeps its view and history (surface/keep), a sleeping one opens lazily. */
 function toTab(r, page, owned = true) {
+  if (!records.has(r) || !r.pages.includes(page)) return GONE;
+  if (page.returning) return page.returning;
+  if (page.pg?.ready) {
+    const pg = page.pg;
+    page.returning = Promise.resolve(pg.ready).then(() => {
+      page.returning = null; pg.ready = null;
+      return r.pages.includes(page) ? toTab(r, page, owned) : GONE;
+    }, () => {
+      if (!records.has(r)) return GONE;
+      const tabId = pg.originalTabId;
+      page.returning = null;
+      if (tabId == null || !r.W.tabs.has(tabId)) {
+        detach(r, page); page.clean?.(); page.pg = null; page.view = null; page.wc = null; pg.gone = true; pg.close();
+        return toTab(r, page, owned);
+      }
+      closePage(r, page); if (owned) own(r.W.tabs, tabId, r.chatId);
+      return { ok: true, tabId };
+    });
+    return page.returning;
+  }
   let tabId = null;
   if (page.pg) {
     const pg = page.pg, takeover = require('./takeover'), task = takeover.ghostInfo(pg.id); if (task) takeover.stop(r.P, task.task);
@@ -102,16 +123,16 @@ function toTab(r, page, owned = true) {
     const result = require('./ghost').of(r.P).surface(pg.id, { activate: false });
     if (!result.ok) return result;
     require('./ghost').of(r.P).keep(pg.id); pg.close(); tabId = pg.tabId; page.pg = null; page.view = null; page.wc = null;
-  } else if (page.url) tabId = r.W.tabs.create({ url: page.url, space: r.W.tabs.spaceOf(r.tabId), activate: false, lazy: true });
+  } else if (page.url) tabId = r.W.tabs.create({ url: page.url, space: r.space, history: page.history, activate: false, lazy: true });
   closePage(r, page);
   if (owned) own(r.W.tabs, tabId, r.chatId);
   return { ok: true, tabId };
 }
 /** Every page (or those given) goes back to the strip, two or more as the chat's research group; activate shows the viewer's page. */
-function handBack(r, list = r.pages.slice(), { title = '', activate = false } = {}) {
+async function handBack(r, list = r.pages.slice(), { title = '', activate = false } = {}) {
   const m = r.W.tabs, front = r.active, ids = [];
   let shown = null;
-  for (const p of list) { const res = toTab(r, p); if (res.tabId != null) { ids.push(res.tabId); if (p.id === front) shown = res.tabId; } }
+  for (const p of list) { const res = await toTab(r, p); if (res.tabId != null) { ids.push(res.tabId); if (p.id === front) shown = res.tabId; } }
   const live = ids.filter(id => m.has?.(id) ?? true), space = live.length && m.spaceOf(live[0]);
   if (live.length >= 2 && live.every(id => m.spaceOf(id) === space)) {
     const { groupName } = require('./tab-activity'), { nextColor } = require('./tab-groups');
@@ -127,10 +148,10 @@ function adoptInto(r, ids, front = ids.at(-1)) {
   let shown = null, last = null, n = 0;
   for (const id of ids) {
     const t = rows.find(x => x.id === id); if (!t) continue;
-    if (r.pages.length >= CAP) evict(r);
+    if (r.pages.filter(p => !p.returning).length >= CAP) evict(r);
     const p = { id: --seq, url: t.url, title: t.title || '', adopted: true, sendTabId: id };
     r.pages.push(p);
-    if (t.sleeping) m.close(id, { quiet: true }); // never loaded: it opens from its address when shown
+    if (t.sleeping || t.lazy) { p.history = m.savedHistoryOf(id); m.close(id, { quiet: true }); } // cold: keep the pending address and history
     else if (!wake(r, p, id)) { r.pages = r.pages.filter(x => x !== p); continue; }
     last = p; n++; if (id === front) shown = p;
   }
@@ -143,14 +164,14 @@ function adoptInto(r, ids, front = ids.at(-1)) {
 function record(P, chatId, W, source, saved = []) {
   let r = find(P, chatId, source);
   if (!r) {
-    r = { P, chatId, W, source, tabId: W.tabs.idOf(source), open: true, active: null, rect: null,
+    r = { P, chatId, W, source, tabId: W.tabs.idOf(source), space: W.tabs.spaceOf(W.tabs.idOf(source)), open: true, active: null, rect: null,
       pages: urlsOnly(saved).map(url => ({ id: --seq, url, title: '' })) };
     r.active = r.pages[0]?.id ?? null;
     // The chat tab closed: its pages go back to the strip (never closed silently). A closing window (its tab still listed
     // when the page goes) just closes them; session restore keeps their URLs.
     r.destroyed = () => setImmediate(async () => {
       if (!records.has(r)) return;
-      if (r.pages.length && !r.W.win.isDestroyed?.() && !r.W.tabs.has?.(r.tabId)) { const title = await chatTitle(P, chatId); if (records.has(r)) handBack(r, r.pages.slice(), { title }); }
+      if (r.pages.length && !r.W.win.isDestroyed?.() && !r.W.tabs.has?.(r.tabId)) { const title = await chatTitle(P, chatId); if (records.has(r)) await handBack(r, r.pages.slice(), { title }); }
       dispose(r);
     });
     source.once('destroyed', r.destroyed);
@@ -215,7 +236,7 @@ function dispose(r) {
   r.source.removeListener('destroyed', r.destroyed); r.source.removeListener('did-start-loading', r.loading);
 }
 // Deleting a chat closes the pages it opened; pages that were the owner's tabs go back to the strip.
-function closeChat(P, chatId) { for (const r of [...records]) if (r.P === P && r.chatId === chatId) { handBack(r, r.pages.filter(p => p.adopted)); dispose(r); } }
+async function closeChat(P, chatId) { for (const r of [...records]) if (r.P === P && r.chatId === chatId) { await handBack(r, r.pages.filter(p => p.adopted)); dispose(r); } }
 function closeWindow(W) { for (const r of [...records]) if (r.W === W) dispose(r); }
 function show(r, p) {
   r.active = p.id; r.open = true;
@@ -226,7 +247,7 @@ function wake(r, p, tabId) {
   if (p.pg) return p.pg;
   const ghost = require('./ghost'), onEnd = () => { if (p.pg === pg && records.has(r)) closePage(r, p); };
   const origin = { manager: r.W.tabs, window: r.W.win };
-  const pg = tabId == null ? ghost.of(r.P).open({ owner: 'Dot chat', ownerKind: 'agent', space: r.W.tabs.spaceOf(r.tabId), isolated: false, embedded: true, onEnd, ...origin })
+  const pg = tabId == null ? ghost.of(r.P).open({ owner: 'Dot chat', ownerKind: 'agent', space: r.space, isolated: false, embedded: true, onEnd, ...origin })
     : ghost.of(r.P).adopt(tabId, { owner: 'Dot chat', onEnd, ...origin }); // an owner's tab moving in keeps its page and history
   if (!pg) return null;
   const { view, wc } = ghost.contents(pg.id, r.P);
@@ -255,6 +276,7 @@ function wake(r, p, tabId) {
     e.preventDefault(); r.open = false; layout(r.W); r.source.focus();
     r.source.send('chat:viewer-update', { ...state(r), focusToggle: true });
   });
+  if (tabId == null && p.url) { pg.ready = p.history ? pg.restore(p.history, p.url) : pg.navigate(p.url); pg.ready.catch(() => {}); }
   return pg;
 }
 function besidePage(W, source) {
@@ -279,7 +301,7 @@ function session(P, chatId, W, source, saved = []) {
       if (!records.has(r)) throw Error('The chat is closed');
       let p = !fresh && r.pages.find(p => p.id === r.active && (!p.url || p.url === dest));
       if (!p) {
-        if (r.pages.length >= CAP) evict(r);
+        if (r.pages.filter(p => !p.returning).length >= CAP) evict(r);
         p = { id: --seq, url: '', title: '' }; r.pages.push(p);
       }
       r.active = p.id; r.open = true;
@@ -291,8 +313,7 @@ function session(P, chatId, W, source, saved = []) {
       if (!records.has(r)) throw Error('The chat is closed');
       const p = r.pages.find(p => p.id === r.active);
       if (!p) return api.open('');
-      const cold = !p.pg, pg = wake(r, p); for (const page of r.pages) page.driving = page === p;
-      if (cold && p.url) pg.ready = pg.navigate(p.url);
+      const pg = wake(r, p); for (const page of r.pages) page.driving = page === p;
       return pg;
     },
     owns: id => r.pages.some(p => p.id === id),
@@ -307,7 +328,7 @@ function session(P, chatId, W, source, saved = []) {
         pageFor: id => {
           const p = r.pages.find(p => p.id === id);
           if (!p) return tabs.pageFor(id);
-          if (!p.pg) { const pg = wake(r, p); if (p.url) pg.ready = pg.navigate(p.url); }
+          if (!p.pg) wake(r, p);
           read.add(p.pg); return p.pg;
         }, activeId: () => r.active ?? tabs.activeId(), lastWebTab: () => r.active ?? tabs.lastWebTab() };
     },
@@ -350,7 +371,6 @@ function register(c) {
     if (p.action === 'select') { r.active = page.id; emit(r); layout(W); return { ok: true }; }
     if (p.action === 'close') { closePage(r, page); return { ok: true }; }
     if (p.action === 'promote') {
-      const pg = wake(r, page); if (page.url && !pg.url()) await pg.navigate(page.url);
       return toTab(r, page, false); // the owner took it out: expanding again leaves it in the strip
     }
     if (p.action === 'back' || p.action === 'forward') {
