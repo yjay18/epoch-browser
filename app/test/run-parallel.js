@@ -7,15 +7,16 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn, execFileSync } = require('node:child_process');
+const { execFileSync } = require('node:child_process');
 const suites = require('./e2e-suites');
 
 const APP = path.join(__dirname, '..');
-const LOCK = '/tmp/dot-electron.lock'; // shared with every other Electron run on this Mac (mkdir-based)
-const QUEUE = '/tmp/dot-electron.queue'; // first-come tickets for it (test/electron-lock.sh)
+const { lock, spawnLocked, killGroup } = require('./electron-lock');
 const CORES = os.cpus().length;
 const START_BELOW = 0.6 * CORES, HOLD_ABOVE = 1.2 * CORES, HIGH = 1.5 * CORES; // load average (1 min)
 const MIN_FREE = 2.5 * 2 ** 30, TICK = 10000, MAX_RERUN_WAIT = 180000;
+const IDLE_MIN = Number(process.env.DOT_E2E_IDLE_MIN || 8);
+if (!Number.isFinite(IDLE_MIN) || IDLE_MIN <= 0) throw new Error('DOT_E2E_IDLE_MIN must be positive minutes');
 
 const argv = process.argv.slice(2), flag = f => argv.includes(f), opt = f => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : null; };
 const serial = flag('--serial'), max = serial ? 1 : Math.max(1, Number(opt('--max')) || 4);
@@ -46,20 +47,28 @@ function plan() {
   return out.sort((a, b) => b.ms - a.ms).map((c, i) => ({ ...c, id: i + 1 }));
 }
 
-const children = new Set();
+const idleMinutes = chunk => process.env.DOT_E2E_IDLE_MIN ? IDLE_MIN : chunk.names.includes('shot') ? 20 : IDLE_MIN;
 /** Runs one chunk; resolves { checks, code, ms, maxLoad, stderr }. Never rejects. */
-function runChunk(chunk, sampleLoad) {
+function runChunk(chunk, sampleLoad, command = [require('electron'), 'e2e.js']) {
   const file = path.join(os.tmpdir(), `dot-e2e-chunk-${process.pid}-${chunk.id}-${Date.now()}.json`);
-  const t0 = Date.now();
+  const t0 = Date.now(), idleMin = idleMinutes(chunk);
   return new Promise(resolve => {
-    const p = spawn(require('electron'), ['e2e.js'], { cwd: APP, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
+    const p = spawnLocked(command, { cwd: APP,
       env: { ...process.env, DOT_E2E_SUITES: chunk.names.join(','), DOT_E2E_ONLY: '', DOT_E2E_TIMINGS: file } });
-    children.add(p);
-    let err = '', out = '', maxLoad = sampleLoad();
+    let err = '', out = '', maxLoad = sampleLoad(), lastOutput = Date.now(), timedOut = false;
     const watch = setInterval(() => { maxLoad = Math.max(maxLoad, sampleLoad()); }, TICK);
-    p.stdout.on('data', d => (out += d)); p.stderr.on('data', d => (err += d));
+    const idle = setInterval(() => {
+      if (!timedOut && Date.now() - lastOutput >= idleMin * 60000) {
+        timedOut = true;
+        log(`chunk ${chunk.id}: no output for ${idleMin} minutes; killing process group`);
+        killGroup(p);
+      }
+    }, Math.min(1000, idleMin * 60000));
+    p.stdout.on('data', d => { out += d; lastOutput = Date.now(); });
+    p.stderr.on('data', d => { err += d; lastOutput = Date.now(); });
+    p.on('error', e => { err += `\nharness spawn: ${e.message}`; });
     p.on('close', code => {
-      clearInterval(watch); children.delete(p);
+      clearInterval(watch); clearInterval(idle);
       let checks = null;
       try { checks = JSON.parse(fs.readFileSync(file, 'utf8')).checks; } catch {}
       fs.rmSync(file, { force: true });
@@ -68,36 +77,15 @@ function runChunk(chunk, sampleLoad) {
         checks.push({ name: `chunk ${chunk.id} (${chunk.names.join(',')}) ran to the end`, ok: false, suite: '(runner)' });
         err += `\nexit ${code}; stdout: ${out.slice(-400)}`;
       }
-      resolve({ checks, code, ms: Date.now() - t0, maxLoad: Math.max(maxLoad, sampleLoad()), stderr: err });
+      if (timedOut) {
+        const name = `chunk ${chunk.id} idle timeout: no output for ${idleMin} minutes`;
+        checks.push({ name, ok: false, suite: '(runner)' });
+        err += `\nFAIL ${name}\n`;
+        code = 1;
+      }
+      resolve({ checks, code, timedOut, ms: Date.now() - t0, maxLoad: Math.max(maxLoad, sampleLoad()), stderr: err });
     });
   });
-}
-
-/** Waits for the shared Electron lock, first come first served (a ticket in QUEUE, as test/electron-lock.sh does), and
- *  holds it until this process exits (errors and Ctrl-C included). Plain `until mkdir` waiters still race for it. */
-async function lock() {
-  fs.mkdirSync(QUEUE, { recursive: true });
-  const ticket = path.join(QUEUE, `${Date.now()}-${process.pid}`);
-  fs.writeFileSync(ticket, '');
-  let said = false, held = false;
-  const release = () => {
-    for (const c of children) try { process.kill(-c.pid, 'SIGTERM'); } catch {}
-    try { fs.rmSync(ticket, { force: true }); } catch {}
-    if (held) try { fs.rmdirSync(LOCK); } catch {}
-  };
-  process.on('exit', release);
-  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { log(`${sig}: stopping`); process.exit(130); });
-  for (;;) {
-    const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-    for (const t of fs.readdirSync(QUEUE)) if (!alive(Number(t.split('-')[1]))) fs.rmSync(path.join(QUEUE, t), { force: true });
-    const first = fs.readdirSync(QUEUE).sort()[0];
-    if (first === path.basename(ticket)) {
-      try { fs.mkdirSync(LOCK); held = true; fs.rmSync(ticket, { force: true }); break; } catch (e) { if (e.code !== 'EEXIST') throw e; }
-    }
-    if (!said) { log(`waiting for ${LOCK} (${fs.readdirSync(QUEUE).length} in the queue)`); said = true; }
-    await new Promise(r => setTimeout(r, 2000));
-  }
-  process.on('uncaughtException', e => { log('runner crashed: ' + (e && e.stack || e)); process.exit(3); });
 }
 
 async function main() {
@@ -117,7 +105,7 @@ async function main() {
       const failed = r.checks.filter(c => !c.ok).map(c => c.name);
       log(`chunk ${chunk.id} ${why === 'rerun' ? 'rerun ' : ''}done in ${mins(r.ms)}: ${failed.length ? failed.length + ' failed' : 'ok'} (peak load ${r.maxLoad.toFixed(1)})`);
       if (failed.length || r.code) for (const l of r.stderr.split('\n').filter(l => /^FAIL |harness|exit \d/.test(l)).slice(-30)) log('  ' + l.slice(0, 300));
-      if (why !== 'rerun' && failed.length && r.maxLoad > HIGH) reruns.push({ chunk, first: r, failed });
+      if (why !== 'rerun' && failed.length && !r.timedOut && r.maxLoad > HIGH) reruns.push({ chunk, first: r, failed });
       else done.set(chunk.id, { ...r, rerun: why === 'rerun' ? reruns.find(x => x.chunk === chunk) : null });
       wake();
     }));
@@ -163,11 +151,13 @@ async function main() {
   process.stdout.write(JSON.stringify({ ok: !failed.length, passed: all.length - failed.length, failed }) + '\n', () => process.exit(failed.length ? 1 : 0));
 }
 
-if (flag('--selftest')) { // node test/run-parallel.js --selftest: the plan covers every suite once, shots last unless asked
+async function selftest() { // the plan covers every suite once; lock/timeout fixtures never launch Electron
   const a = require('node:assert'), p = plan(), names = p.flatMap(c => c.names);
   a.deepStrictEqual([...names].sort(), suites.SUITES.map(s => s.name).sort(), 'every suite once');
   a.ok(p.some(c => c.names.length === 1 && c.names[0] === 'shot'), 'the shot pass is its own chunk');
   a.ok(available() > 0);
-  console.log(`run-parallel ok: ${p.length} chunks`); process.exit(0);
+  await require('./electron-lock-test')();
+  console.log(`run-parallel ok: ${p.length} chunks; lock and timeout checks passed`);
 }
-main();
+module.exports = { lock, runChunk };
+if (require.main === module) (flag('--selftest') ? selftest() : main()).catch(e => { console.error(e); process.exitCode = 1; });

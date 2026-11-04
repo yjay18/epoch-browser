@@ -10327,8 +10327,17 @@ while the machine has room.
 for it and holds it for the whole run, releasing it on exit, errors and Ctrl-C. Waiting is first come first served:
 each waiter drops a ticket (`<ms>-<pid>`) in `/tmp/dot-electron.queue`, and only the oldest live ticket may take the
 lock, so a run that just released it cannot take it straight back while others wait. `test/electron-lock.sh <cmd...>`
-does the same for any other command (`test/electron-lock.sh ./node_modules/.bin/electron e2e.js`). Older plain
-`until mkdir` loops still work; they simply take no ticket.
+uses the same Node helper for any other command (`test/electron-lock.sh ./node_modules/.bin/electron e2e.js`);
+replace legacy `until mkdir` loops with this wrapper.
+The helper holds an OS advisory guard (Perl `flock`), atomically publishes PID/OS start time and worker pgids via
+temp-file rename, treats EPERM as alive, gives ownerless directories 30 minutes, and reclaims via unique-directory
+rename and owner re-verification (restore if changed), killing and waiting for recorded groups before rename so a
+reclaimer crash cannot hide surviving groups. The shell wrapper forwards stdout/stderr, and gate exit kills remaining
+descendants before pipe close collects output and completes the command.
+`DOT_LOCK` and `DOT_LOCK_QUEUE` override the paths. A chunk with no stdout/stderr for 8 minutes fails and its process
+group is killed; the buffered `shot` chunk gets 20 minutes (`DOT_E2E_IDLE_MIN` overrides either limit).
+The shell wrapper also accepts an optional `DOT_LOCK_MAX_MIN` wall-clock cap, killing the command's process group,
+exiting 124 and releasing the lock. Timeout values are positive minutes (fractions allowed).
 
 - `npm run e2e` = `node test/run-parallel.js`: adaptive parallel run, up to 4 chunks at once. The gate before an install.
 - `npm run e2e:serial` = `node test/run-parallel.js --serial`: the same chunks, one at a time (for a busy machine).
