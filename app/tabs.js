@@ -386,6 +386,7 @@ function createManager(o) {
     if (t.internal === 'settings') for (const event of ['blur', 'did-start-loading']) on(event, () => { if (!wc.isDestroyed()) wc.setIgnoreMenuShortcuts?.(false); });
     // registered before `changed` so the resets are reported
     on('did-navigate', (_e, url) => {
+      if (t.restoring?.wc === wc) t.restoring.committed = true;
       t.favicon = undefined; t.blocked = 0; t.ownerTyping = false; t.mediaPlaying = false;
       const err = errorOf(url), target = err ? err.url : url;
       // Drop what failed loads of this URL left behind just before it: the blank entry Chromium commits for a failed URL
@@ -457,6 +458,7 @@ function createManager(o) {
     });
     on('input-event', (_e, i) => {
       if (GESTURES.has(i.type)) { t.gestureAt = Date.now(); focusSide(t); }
+      if (t.restoring?.committed && visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false && GESTURES.has(i.type)) t.restoring.cancelled = true;
       if (visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false && ['keyDown', 'rawKeyDown'].includes(i.type) && !(i.modifiers || []).some(m => /control|meta|command/i.test(m))) t.ownerTyping = true;
       if (visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false && (GESTURES.has(i.type) || ['keyDown', 'rawKeyDown', 'mouseWheel', 'touchStart'].includes(i.type))) require('./tab-activity').touch(t);
       if (opts.onInput && visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false) opts.onInput(t.id, { ...i, trusted: true, visible: true }); // trusted means Electron input-event (no isTrusted field); DOM events cannot reach it and the agent never uses sendInputEvent
@@ -1596,6 +1598,7 @@ if (require.main === module) {
         isDestroyed: () => wc.destroyed, getURL: () => wc.url, getTitle: () => '', isLoading: () => !!wc.loading, focus() {},
         navigationHistory: { canGoBack: () => false, canGoForward: () => false,
           getAllEntries: () => wc.restored?.entries || [{ url: wc.url }], getActiveIndex: () => wc.restored?.index || 0,
+          getEntryAtIndex: i => wc.navigationHistory.getAllEntries()[i],
           restore: h => { wc.restored = h; wc.url = h.entries[h.index].url; wc.emit('did-start-navigation', { isMainFrame: true, url: wc.url }); return wc.restoreWait || Promise.resolve(); } },
         getZoomFactor: () => 1, setWindowOpenHandler() {}, muted: false, isAudioMuted: () => wc.muted, setAudioMuted: v => { wc.muted = v; },
         loads: 0, loadURL: u => { wc.loads++; wc.url = u; return Promise.resolve(); }, loadFile: (f, q) => { wc.url = f; wc.query = q; return Promise.resolve(); },
@@ -2025,6 +2028,26 @@ if (require.main === module) {
       assert.deepStrictEqual(restored.wc.restored, history, 'refresh retains both back and forward entries');
       F.activate(restored.id); await flush();
       assert.equal(restored.wc.reloads, 1, 'showing the restored tab again does not refresh it');
+
+      for (const [input, committed, visible, reloads] of [
+        [{ type: 'keyDown' }, true, true, 0],
+        [{ type: 'rawKeyDown', modifiers: ['meta'] }, true, true, 0],
+        [{ type: 'mouseDown' }, true, true, 0],
+        [{ type: 'keyDown' }, false, true, 1],
+        [{ type: 'mouseDown' }, false, true, 1],
+        [{ type: 'keyDown', isTrusted: false }, true, true, 1],
+        [{ type: 'mouseDown', isTrusted: false }, true, true, 1],
+        [{ type: 'keyDown' }, true, false, 1],
+        [{ type: 'mouseMove' }, true, true, 1],
+      ]) {
+        const x = lazy(); F.activate(x.id);
+        if (committed) x.wc.emit('did-navigate', {}, history.entries[1].url);
+        if (!visible) F.activate(restored.id);
+        x.wc.emit('input-event', {}, input);
+        if (input.type === 'keyDown' && input.isTrusted !== false && visible) assert.ok(F.isOwnerTyping(x.id));
+        x.done.resolve(); await flush();
+        assert.equal(x.wc.reloads, reloads, `restore refresh after input: ${JSON.stringify({ input, committed, visible })}`);
+      }
 
       for (const positional of [false, true]) {
         const x = lazy(); F.activate(x.id);
